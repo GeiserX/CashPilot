@@ -6755,6 +6755,82 @@
     "text": "Mga serbisyo",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "I-share",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Gumawa ng larawang ipo-post, gamit ang sample na numero o sarili mong numero na naka-round",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, one {# earner app} other {# earner app}} sa {boxes, plural, one {# makina} other {# makina}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Ang self-hosted kong passive income",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "ngayong buwan",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Iba pa",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "SAMPLE NA NUMERO",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Libre at open source. Tumatakbo sa sarili mong hardware.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "I-download ang PNG",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Hindi mabasa ang mga numero mo, kaya sample ang ipinapakita ng card.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Isang 1200×630 na larawan para sa post. Ang browser mo ang gumuguhit nito, at walang lumalabas sa makinang ito maliban kung ise-save at ipo-post mo ito.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Mga numero ko, porsiyento lang",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Mga numero ko, bilang range",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Sample na numero",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Ina-round sa range o ipinapakita bilang porsiyento ang sarili mong mga numero. Hindi kailanman ipinapakita ng card ang eksaktong halaga, pangalan ng account, o pangalan ng makina.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Aling mga numero ang ipinapakita ng card",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Preview ng card",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.render_failed": {
+    "text": "Hindi nagawa ang card. I-reload ang pahina at subukang muli.",
+    "source": "5a3a78a0fc80"
+  },
+  "dashboard.share.title": {
+    "text": "Mag-share ng card",
+    "source": "5fec54901237"
+  },
   "dashboard.title": {
     "text": "Dashboard - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -13706,6 +13782,30 @@
   "settings.sections": {
     "text": "Mga seksyon",
     "source": "9bae918add9a"
+  },
+  "settings.share.badge": {
+    "text": "README badge",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "Ipa-publish mo ba ang homelab setup mo? Idagdag ang badge na ito sa README nito. Static na larawan ito na walang data mula sa install na ito, at hindi ito kailanman nilo-load ng page na ito.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "Mag-imbita ng kaibigan",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "Pinapatakbo at sinusubaybayan ng CashPilotClub ang mga passive-income app sa sarili mong hardware.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "May kilala ka bang gagamit nito? Ipadala sa kanila ang download page. Walang code, reward, o tracking ang link.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "I-share ang CashPilotClub",
+    "source": "61f655a54109"
   },
   "settings.title": {
     "text": "Settings - CashPilotClub",

@@ -6755,6 +6755,82 @@
     "text": "服务",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "分享",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "生成一张可发布的图片，使用示例数字或你自己的数字（已取整）",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{boxes, plural, other {# 台机器}}上的 {earners, plural, other {# 个收益应用}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "我的自托管被动收入",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "本月",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "其他",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "示例数字",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "免费且开源。运行在你自己的硬件上。",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "下载 PNG",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "无法读取你的数字，因此卡片显示示例。",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "一张 1200×630 的发布用图片。由你的浏览器绘制，除非你自己保存并发布，否则不会有任何内容离开这台机器。",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "我的数字，仅以百分比显示",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "我的数字，以区间显示",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "示例数字",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "你自己的数字会取整为区间或以百分比显示。卡片从不显示精确金额、账户名或机器名。",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "卡片显示哪些数字",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "卡片预览",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.render_failed": {
+    "text": "无法绘制卡片。请重新加载页面并重试。",
+    "source": "5a3a78a0fc80"
+  },
+  "dashboard.share.title": {
+    "text": "分享卡片",
+    "source": "5fec54901237"
+  },
   "dashboard.title": {
     "text": "仪表板 - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -13706,6 +13782,30 @@
   "settings.sections": {
     "text": "分区",
     "source": "9bae918add9a"
+  },
+  "settings.share.badge": {
+    "text": "README 徽章",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "要公开你的 homelab 配置？把这个徽章加到它的 README 里。这是一张静态图片，不含此安装的任何数据，本页面也从不加载它。",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "邀请朋友",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub 在你自己的硬件上运行并追踪被动收入应用。",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "认识会用得上的人？把下载页发给他们。链接不带任何代码、奖励或跟踪。",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "分享 CashPilotClub",
+    "source": "61f655a54109"
   },
   "settings.title": {
     "text": "设置 - CashPilotClub",

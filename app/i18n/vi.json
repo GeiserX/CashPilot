@@ -6755,6 +6755,82 @@
     "text": "Dịch vụ",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Chia sẻ",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Tạo ảnh để đăng, với số liệu mẫu hoặc số của bạn đã làm tròn",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, other {# ứng dụng kiếm tiền}} trên {boxes, plural, other {# máy}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Thu nhập thụ động tự lưu trữ của tôi",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "tháng này",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Khác",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "SỐ LIỆU MẪU",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Miễn phí và mã nguồn mở. Chạy trên phần cứng của chính bạn.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "Tải PNG",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Không đọc được số của bạn, nên thẻ hiển thị ví dụ.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Một ảnh 1200×630 để đăng bài. Trình duyệt của bạn vẽ nó, và không gì rời khỏi máy này trừ khi bạn tự lưu và đăng.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Số của tôi, chỉ dạng phần trăm",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Số của tôi, dạng khoảng",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Số liệu mẫu",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Số của bạn được làm tròn thành khoảng hoặc hiển thị dạng phần trăm. Thẻ không bao giờ hiển thị số tiền chính xác, tên tài khoản hay tên máy.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Thẻ hiển thị số liệu nào",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Xem trước thẻ",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.render_failed": {
+    "text": "Không thể tạo thẻ. Hãy tải lại trang rồi thử lại.",
+    "source": "5a3a78a0fc80"
+  },
+  "dashboard.share.title": {
+    "text": "Chia sẻ thẻ",
+    "source": "5fec54901237"
+  },
   "dashboard.title": {
     "text": "Bảng điều khiển - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -13706,6 +13782,30 @@
   "settings.sections": {
     "text": "Mục",
     "source": "9bae918add9a"
+  },
+  "settings.share.badge": {
+    "text": "Huy hiệu README",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "Bạn công khai cấu hình homelab của mình? Hãy thêm huy hiệu này vào README. Đây là ảnh tĩnh không chứa dữ liệu nào từ bản cài đặt này, và trang này không bao giờ tải nó.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "Mời bạn bè",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub chạy và theo dõi các ứng dụng thu nhập thụ động trên phần cứng của chính bạn.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "Bạn biết ai sẽ dùng nó? Hãy gửi họ trang tải về. Liên kết không kèm mã, phần thưởng hay theo dõi nào.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "Chia sẻ CashPilotClub",
+    "source": "61f655a54109"
   },
   "settings.title": {
     "text": "Cài đặt - CashPilotClub",

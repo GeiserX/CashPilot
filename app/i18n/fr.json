@@ -6755,6 +6755,82 @@
     "text": "Services",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Partager",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Créer une image à publier, avec des chiffres d'exemple ou les vôtres, arrondis",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, one {# app de gains} other {# apps de gains}} sur {boxes, plural, one {# machine} other {# machines}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Mon revenu passif auto-hébergé",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "ce mois-ci",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Autres",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "CHIFFRES D'EXEMPLE",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Libre et open source. Tourne sur votre propre matériel.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "Télécharger le PNG",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Impossible de lire vos chiffres : la carte affiche l'exemple.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Une image de 1200×630 pour une publication. Votre navigateur la dessine, et rien ne quitte cette machine sauf si vous l'enregistrez et la publiez vous-même.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Mes chiffres, en pourcentages uniquement",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Mes chiffres, en fourchette",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Chiffres d'exemple",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Vos chiffres sont arrondis à une fourchette ou affichés en pourcentages. La carte n'affiche jamais de montant exact, de nom de compte ni de nom de machine.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Les chiffres affichés sur la carte",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Aperçu de la carte",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.render_failed": {
+    "text": "Impossible de créer la carte. Rechargez la page et réessayez.",
+    "source": "5a3a78a0fc80"
+  },
+  "dashboard.share.title": {
+    "text": "Partager une carte",
+    "source": "5fec54901237"
+  },
   "dashboard.title": {
     "text": "Tableau de bord - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -13706,6 +13782,30 @@
   "settings.sections": {
     "text": "Sections",
     "source": "9bae918add9a"
+  },
+  "settings.share.badge": {
+    "text": "Badge pour le README",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "Vous publiez la configuration de votre homelab ? Ajoutez ce badge à son README. C'est une image statique sans aucune donnée de cette installation, et cette page ne la charge jamais.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "Inviter un ami",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub fait tourner et suit des applications de revenu passif sur votre propre matériel.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "Vous connaissez quelqu'un que ça intéresserait ? Envoyez-lui la page de téléchargement. Le lien ne contient ni code, ni récompense, ni suivi.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "Partager CashPilotClub",
+    "source": "61f655a54109"
   },
   "settings.title": {
     "text": "Paramètres - CashPilotClub",
