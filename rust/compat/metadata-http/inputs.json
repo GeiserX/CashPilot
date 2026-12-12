@@ -10,7 +10,34 @@
           {"id": 8, "definition": {"name": "Blue", "kind": "socks5", "rotating": true}}
         ],
         "workers": [{"id": 7, "name": "North"}]
-      }
+      },
+      "inventory": {
+        "proxies": [{"id": 3, "definition": {"name": "Amber", "kind": "http"}}],
+        "workers": [{"id": 7, "name": "North", "supported": true}],
+        "services": [
+          {"slug": "alpha", "name": "Alpha", "risk_source": "label_A", "devices_per_ip": 1,
+           "volumes": ["first", "second"], "records": [{"worker_id": 7, "volumes": ["third"]}]},
+          {"slug": "beta", "name": "Beta", "prohibited": true, "devices_per_ip": 0},
+          {"slug": "gamma", "unavailable": true}
+        ],
+        "outcomes": [{"proxy_id": 3, "worker_id": 7, "slug": "alpha", "deployed": true}]
+      },
+      "capped": {
+        "today": "2025-02-04",
+        "proxies": [
+          {"id": 3, "definition": {"name": "Amber", "kind": "http", "cap_gb": 2, "reset_day": 5},
+           "state": {"capped_at": "2025-02-03", "period_start": "2025-01-05"},
+           "copies": [{"worker_id": 7, "slug": "alpha", "stopped_by_cap": true}]}
+        ],
+        "workers": [{"id": 7, "name": "North", "supported": true}],
+        "outcomes": [{"proxy_id": 3, "worker_id": 7, "slug": "alpha",
+                      "started": true, "stopped": true, "removed": true}]
+      },
+      "orphan": {
+        "proxies": [{"id": 3, "definition": {"name": "Amber", "kind": "http"},
+                     "copies": [{"worker_id": 7, "slug": "alpha"}]}]
+      },
+      "edits": {"today": "2025-02-04"}
     },
     "requests": {
       "read": ["GET", "/api/proxies"],
@@ -19,7 +46,25 @@
       "missing-text": ["POST", "/api/proxies/import", {}],
       "edit-missing": ["PATCH", "/api/proxies/9", {"name": "Sample"}],
       "remove-used": ["DELETE", "/api/proxies/3"],
-      "remove": ["DELETE", "/api/proxies/8"]
+      "remove": ["DELETE", "/api/proxies/8"],
+      "needs": ["GET", "/api/proxies/3/copies/needs?slug=alpha"],
+      "recorded-needs": ["GET", "/api/proxies/3/copies/needs?slug=alpha&worker_id=7"],
+      "fallback-needs": ["GET", "/api/proxies/3/copies/needs?slug=alpha&worker_id=8"],
+      "refused-needs": ["GET", "/api/proxies/3/copies/needs?slug=beta"],
+      "unknown-needs": ["GET", "/api/proxies/3/copies/needs?slug=unknown"],
+      "unknown-copy": ["POST", "/api/proxies/3/copies", {"worker_id": 7, "slug": "unknown"}],
+      "unavailable-copy": ["POST", "/api/proxies/3/copies", {"worker_id": 7, "slug": "gamma"}],
+      "refused-copy": ["POST", "/api/proxies/3/copies", {"worker_id": 7, "slug": "beta"}],
+      "missing-ack": ["POST", "/api/proxies/3/copies", {"worker_id": 7, "slug": "alpha"}],
+      "add-copy": ["POST", "/api/proxies/3/copies", {"worker_id": 7, "slug": "alpha", "acknowledged": ["account_risk"]}],
+      "reset": ["POST", "/api/proxies/3/reset-usage"],
+      "start": ["POST", "/api/proxies/3/copies/7/alpha/start"],
+      "stop": ["POST", "/api/proxies/3/copies/7/alpha/stop"],
+      "invalid-command": ["POST", "/api/proxies/3/copies/7/alpha/unknown"],
+      "retire": ["DELETE", "/api/proxies/3/copies/7/alpha"],
+      "create-row": ["POST", "/api/proxies", {"name": "Indigo", "kind": "http"}],
+      "blank-name": ["PATCH", "/api/proxies/1", {"name": " "}],
+      "edit-row": ["PATCH", "/api/proxies/1", {"name": "Violet", "rotating": true, "cap_gb": 2, "reset_day": 5}]
     }
   },
   "compose": {

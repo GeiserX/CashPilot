@@ -48,6 +48,25 @@ def denied(*names, owner_only=True):
             yield name, 401 if role is None else 403, role
 
 
+def proxy_inventory():
+    group = "proxy-directory"
+    read = owner("read")
+    operations = ("needs", "add-copy", "reset", "stop", "retire")
+    yield scenario(group, "empty", *(owner(name, 404) for name in operations))
+    yield scenario(group, "capped", *denied(*operations), read,
+                   owner("start", 409), owner("add-copy", 409), owner("reset"), read,
+                   owner("reset"), owner("stop"), owner("start"), owner("invalid-command", 400),
+                   owner("retire"), read, owner("remove-used"), read)
+    yield scenario(group, "capped", owner("stop"), read, owner("reset"), read)
+    yield scenario(group, "orphan", owner("retire"), read, owner("remove-used"), read)
+    yield scenario(group, "inventory", owner("needs"), owner("recorded-needs"), owner("fallback-needs"),
+                   owner("refused-needs"), owner("unknown-needs", 404), owner("unknown-copy", 404),
+                   owner("unavailable-copy", 409), owner("refused-copy", 400), owner("missing-ack", 400),
+                   owner("add-copy"), read, owner("remove-used", 409), read)
+    yield scenario(group, "edits", ("create-row", 403, "writer"), owner("create-row"), read,
+                   ("edit-row", 403, "viewer"), owner("blank-name", 400), read, owner("edit-row"), read)
+
+
 def ready():
     read = owner("read")
     group = "proxy-directory"
@@ -91,6 +110,7 @@ def ready():
     yield scenario(group, "configured", owner("status"))
     yield scenario(group, "history", owner("status"), read, owner("expired"), owner("used"), owner("live"),
                    owner("revoke-used", 409), owner("revoke"), owner("live"), owner("revoke", 409), read)
+    yield from proxy_inventory()
 
 
 def incomplete():
