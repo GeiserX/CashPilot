@@ -188,6 +188,22 @@ def scenarios():
         schema = {"openapi": "3.1.0", "info": {"title": "Sample", "version": "1"}, "paths": paths}
         yield Scenario("api-docs", [Step("GET", "/api/openapi.json")], {"schema": schema})
 
+    # A declared slot makes the service known. There is no stored setting.
+    health = "/api/credentials/health"
+    clear = "/api/config/sample"
+    yield Scenario("service-settings", [
+        Step("GET", health, 401, None),
+        Step("GET", health, 403, "fleet"),
+        Step("GET", health, 403, "reader"),
+        Step("GET", health, role="viewer"),
+        Step("GET", health, role="writer"),
+        *denied("DELETE", clear),
+        Step("DELETE", "/api/config/missing", 404),
+        Step("DELETE", clear),
+        Step("DELETE", clear),
+        Step("GET", health),
+    ], {"services": [{"slug": "sample", "fields": [{"name": "slot"}]}]})
+
 
 def select(group):
     return [scenario for scenario in scenarios() if not group or scenario.group == group]
