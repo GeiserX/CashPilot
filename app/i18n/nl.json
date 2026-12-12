@@ -11651,6 +11651,86 @@
     "text": "{name} verdient ongeveer {gross} per maand tegenover {rent} huur. Zonder {missing, select, price {je elektriciteitsprijs} other {het stroomverbruik van deze machine}} kan CashPilot de elektriciteit niet meerekenen. {losing, select, yes {Alleen de huur kost al {net} per maand meer dan de machine verdient.} other {Dus kan CashPilot nog niet zeggen of de machine zichzelf terugverdient.}}",
     "source": "844929385066"
   },
+  "mapping.after": {
+    "text": "Na",
+    "source": "7b68fe551085"
+  },
+  "mapping.approve": {
+    "text": "Wijzigingen goedkeuren",
+    "source": "f0ec5cc55259"
+  },
+  "mapping.before": {
+    "text": "Voor",
+    "source": "9bb725005055"
+  },
+  "mapping.earned": {
+    "text": "Opgebouwd",
+    "source": "7c8d2df33a1b"
+  },
+  "mapping.effective": {
+    "text": "Vanaf",
+    "source": "218197693424"
+  },
+  "mapping.empty": {
+    "text": "Nog geen rekeningen gemeld.",
+    "source": "7c484681a960"
+  },
+  "mapping.error": {
+    "text": "Controle mislukt. Herlaad en probeer opnieuw.",
+    "source": "10cc3fc40d1a"
+  },
+  "mapping.future": {
+    "text": "Alleen voortaan · Vanaf morgen UTC. Eerdere totalen blijven gelijk.",
+    "source": "57b9b2182bf6"
+  },
+  "mapping.group": {
+    "text": "Groep",
+    "source": "34ca0e766088"
+  },
+  "mapping.hint": {
+    "text": "Kies bronnen van dezelfde rekening om die één keer te tellen. Houd verschillende rekeningen apart, ook bij gelijke saldi. Kies één gekoppelde of oude bron om die los te maken.",
+    "source": "5ecf22d61d4d"
+  },
+  "mapping.history": {
+    "text": "Inclusief historie · Bereken eerdere totalen opnieuw.",
+    "source": "16b8811ee557"
+  },
+  "mapping.link": {
+    "text": "Als één rekening tellen",
+    "source": "2ee535135fa4"
+  },
+  "mapping.preview": {
+    "text": "Voorbeeld",
+    "source": "324b134f57c7"
+  },
+  "mapping.saved": {
+    "text": "Opgeslagen",
+    "source": "b5c120b316c2"
+  },
+  "mapping.scope": {
+    "text": "Periode",
+    "source": "ca515ad95ce0"
+  },
+  "mapping.split": {
+    "text": "Apart tellen",
+    "source": "36669bf09839"
+  },
+  "mapping.stale": {
+    "text": "Voorbeeld verlopen. Bekijk het opnieuw voor goedkeuring.",
+    "source": "47764bf05899"
+  },
+  "mapping.title": {
+    "text": "Provideraccounts",
+    "source": "a701acdcc02f"
+  },
+  "mapping.total": {
+    "text": "Huidig saldo en totale inkomsten",
+    "source": "87ea0ac23856"
+  },
+  "mapping.unpriced": {
+    "text": "Uitgesloten van USD-inkomsten",
+    "source": "387f6b964888"
+  },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Even wachten na een recente fout van dit endpoint.",
     "source": "f440a1a2741f"

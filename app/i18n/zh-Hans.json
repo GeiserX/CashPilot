@@ -11651,6 +11651,86 @@
     "text": "{name} 每月收益约 {gross}，而租金为 {rent}。由于缺少{missing, select, price {你的电价} other {这台机器的功耗}}，CashPilot 无法计入电费。{losing, select, yes {仅租金一项每月就已比收益多出 {net}。} other {因此目前还无法判断这台机器能否收回成本。}}",
     "source": "844929385066"
   },
+  "mapping.after": {
+    "text": "更改后",
+    "source": "7b68fe551085"
+  },
+  "mapping.approve": {
+    "text": "批准更改",
+    "source": "f0ec5cc55259"
+  },
+  "mapping.before": {
+    "text": "更改前",
+    "source": "9bb725005055"
+  },
+  "mapping.earned": {
+    "text": "应计收益",
+    "source": "7c8d2df33a1b"
+  },
+  "mapping.effective": {
+    "text": "起始日期",
+    "source": "218197693424"
+  },
+  "mapping.empty": {
+    "text": "尚无账户报告。",
+    "source": "7c484681a960"
+  },
+  "mapping.error": {
+    "text": "无法验证更改，请刷新后重试。",
+    "source": "10cc3fc40d1a"
+  },
+  "mapping.future": {
+    "text": "仅将来 · 从明天（UTC）开始。历史总额保持不变。",
+    "source": "57b9b2182bf6"
+  },
+  "mapping.group": {
+    "text": "分组",
+    "source": "34ca0e766088"
+  },
+  "mapping.hint": {
+    "text": "选择同一账户的来源，仅计算一次。不同账户即使余额相同也应分开。选择一个已关联或旧版来源即可将其分开。",
+    "source": "5ecf22d61d4d"
+  },
+  "mapping.history": {
+    "text": "包含历史记录 · 同时重新计算过去的总额。",
+    "source": "16b8811ee557"
+  },
+  "mapping.link": {
+    "text": "算作一个账户",
+    "source": "2ee535135fa4"
+  },
+  "mapping.preview": {
+    "text": "预览",
+    "source": "324b134f57c7"
+  },
+  "mapping.saved": {
+    "text": "已保存",
+    "source": "b5c120b316c2"
+  },
+  "mapping.scope": {
+    "text": "生效时间",
+    "source": "ca515ad95ce0"
+  },
+  "mapping.split": {
+    "text": "单独计算",
+    "source": "36669bf09839"
+  },
+  "mapping.stale": {
+    "text": "预览已过期，请重新预览后再批准。",
+    "source": "47764bf05899"
+  },
+  "mapping.title": {
+    "text": "提供商账户",
+    "source": "a701acdcc02f"
+  },
+  "mapping.total": {
+    "text": "当前余额和累计收益",
+    "source": "87ea0ac23856"
+  },
+  "mapping.unpriced": {
+    "text": "未计入美元收益",
+    "source": "387f6b964888"
+  },
   "network_stats.backing_off_after_recent_failure": {
     "text": "此端点最近失败过，正在退避等待。",
     "source": "f440a1a2741f"

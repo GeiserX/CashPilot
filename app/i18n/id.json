@@ -11651,6 +11651,86 @@
     "text": "{name} menghasilkan sekitar {gross} per bulan dibandingkan sewa {rent}. Tanpa {missing, select, price {harga listrik Anda} other {konsumsi daya mesin ini}}, CashPilot tidak dapat menambahkan biaya listrik. {losing, select, yes {Sewanya saja sudah {net} per bulan lebih besar daripada penghasilannya.} other {Jadi CashPilot belum dapat mengatakan apakah mesin ini menutup biayanya sendiri.}}",
     "source": "844929385066"
   },
+  "mapping.after": {
+    "text": "Sesudah",
+    "source": "7b68fe551085"
+  },
+  "mapping.approve": {
+    "text": "Setujui perubahan",
+    "source": "f0ec5cc55259"
+  },
+  "mapping.before": {
+    "text": "Sebelum",
+    "source": "9bb725005055"
+  },
+  "mapping.earned": {
+    "text": "Terakumulasi",
+    "source": "7c8d2df33a1b"
+  },
+  "mapping.effective": {
+    "text": "Mulai",
+    "source": "218197693424"
+  },
+  "mapping.empty": {
+    "text": "Belum ada akun yang dilaporkan.",
+    "source": "7c484681a960"
+  },
+  "mapping.error": {
+    "text": "Perubahan tidak dapat diverifikasi. Muat ulang dan coba lagi.",
+    "source": "10cc3fc40d1a"
+  },
+  "mapping.future": {
+    "text": "Hanya ke depan · Mulai besok UTC. Total sebelumnya tetap.",
+    "source": "57b9b2182bf6"
+  },
+  "mapping.group": {
+    "text": "Grup",
+    "source": "34ca0e766088"
+  },
+  "mapping.hint": {
+    "text": "Pilih sumber akun yang sama agar dihitung sekali. Pisahkan akun berbeda meski saldonya sama. Pilih satu sumber tertaut atau lama untuk memisahkannya.",
+    "source": "5ecf22d61d4d"
+  },
+  "mapping.history": {
+    "text": "Sertakan riwayat · Hitung ulang juga total sebelumnya.",
+    "source": "16b8811ee557"
+  },
+  "mapping.link": {
+    "text": "Hitung sebagai satu akun",
+    "source": "2ee535135fa4"
+  },
+  "mapping.preview": {
+    "text": "Pratinjau",
+    "source": "324b134f57c7"
+  },
+  "mapping.saved": {
+    "text": "Tersimpan",
+    "source": "b5c120b316c2"
+  },
+  "mapping.scope": {
+    "text": "Waktu berlaku",
+    "source": "ca515ad95ce0"
+  },
+  "mapping.split": {
+    "text": "Hitung terpisah",
+    "source": "36669bf09839"
+  },
+  "mapping.stale": {
+    "text": "Pratinjau kedaluwarsa. Tinjau lagi sebelum menyetujui.",
+    "source": "47764bf05899"
+  },
+  "mapping.title": {
+    "text": "Akun penyedia",
+    "source": "a701acdcc02f"
+  },
+  "mapping.total": {
+    "text": "Saldo saat ini dan total penghasilan",
+    "source": "87ea0ac23856"
+  },
+  "mapping.unpriced": {
+    "text": "Tidak termasuk dalam penghasilan USD",
+    "source": "387f6b964888"
+  },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Menunda percobaan setelah kegagalan baru-baru ini dari endpoint ini.",
     "source": "f440a1a2741f"

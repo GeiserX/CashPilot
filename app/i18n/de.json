@@ -11651,6 +11651,86 @@
     "text": "{name} nimmt etwa {gross} im Monat ein, dem stehen {rent} Miete gegenüber. Ohne {missing, select, price {deinen Strompreis} other {die Leistungsaufnahme dieses Rechners}} kann CashPilot den Strom nicht einrechnen. {losing, select, yes {Allein die Miete kostet schon {net} im Monat mehr, als der Rechner einnimmt.} other {Daher lässt sich noch nicht sagen, ob sich der Rechner selbst trägt.}}",
     "source": "844929385066"
   },
+  "mapping.after": {
+    "text": "Nachher",
+    "source": "7b68fe551085"
+  },
+  "mapping.approve": {
+    "text": "Änderungen bestätigen",
+    "source": "f0ec5cc55259"
+  },
+  "mapping.before": {
+    "text": "Vorher",
+    "source": "9bb725005055"
+  },
+  "mapping.earned": {
+    "text": "Verdient",
+    "source": "7c8d2df33a1b"
+  },
+  "mapping.effective": {
+    "text": "Ab",
+    "source": "218197693424"
+  },
+  "mapping.empty": {
+    "text": "Noch keine Konten gemeldet.",
+    "source": "7c484681a960"
+  },
+  "mapping.error": {
+    "text": "Änderungen konnten nicht geprüft werden. Neu laden und erneut versuchen.",
+    "source": "10cc3fc40d1a"
+  },
+  "mapping.future": {
+    "text": "Nur künftig · Ab morgen UTC. Frühere Summen bleiben gleich.",
+    "source": "57b9b2182bf6"
+  },
+  "mapping.group": {
+    "text": "Gruppe",
+    "source": "34ca0e766088"
+  },
+  "mapping.hint": {
+    "text": "Wähle die Quellen desselben Kontos, um es einmal zu zählen. Halte verschiedene Konten auch bei gleichem Saldo getrennt. Wähle eine verknüpfte oder alte Quelle, um sie zu trennen.",
+    "source": "5ecf22d61d4d"
+  },
+  "mapping.history": {
+    "text": "Verlauf einbeziehen · Auch frühere Summen neu berechnen.",
+    "source": "16b8811ee557"
+  },
+  "mapping.link": {
+    "text": "Als ein Konto zählen",
+    "source": "2ee535135fa4"
+  },
+  "mapping.preview": {
+    "text": "Vorschau",
+    "source": "324b134f57c7"
+  },
+  "mapping.saved": {
+    "text": "Gespeichert",
+    "source": "b5c120b316c2"
+  },
+  "mapping.scope": {
+    "text": "Zeitraum",
+    "source": "ca515ad95ce0"
+  },
+  "mapping.split": {
+    "text": "Getrennt zählen",
+    "source": "36669bf09839"
+  },
+  "mapping.stale": {
+    "text": "Vorschau abgelaufen. Vor dem Bestätigen erneut anzeigen.",
+    "source": "47764bf05899"
+  },
+  "mapping.title": {
+    "text": "Anbieterkonten",
+    "source": "a701acdcc02f"
+  },
+  "mapping.total": {
+    "text": "Aktueller Saldo und bisherige Einnahmen",
+    "source": "87ea0ac23856"
+  },
+  "mapping.unpriced": {
+    "text": "Von USD-Einnahmen ausgeschlossen",
+    "source": "387f6b964888"
+  },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Pausiert nach einem kürzlichen Fehler dieses Endpunkts.",
     "source": "f440a1a2741f"

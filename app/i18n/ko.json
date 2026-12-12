@@ -11651,6 +11651,86 @@
     "text": "{name}의 월 수익은 약 {gross}이며 임대료는 {rent}입니다. {missing, select, price {전기 요금 단가가} other {이 머신의 소비 전력이}} 없으면 CashPilot이 전기료를 더할 수 없습니다. {losing, select, yes {임대료만으로도 이미 수익보다 매월 {net} 더 많이 듭니다.} other {따라서 이 머신이 비용을 충당하는지 아직 판단할 수 없습니다.}}",
     "source": "844929385066"
   },
+  "mapping.after": {
+    "text": "변경 후",
+    "source": "7b68fe551085"
+  },
+  "mapping.approve": {
+    "text": "변경 승인",
+    "source": "f0ec5cc55259"
+  },
+  "mapping.before": {
+    "text": "변경 전",
+    "source": "9bb725005055"
+  },
+  "mapping.earned": {
+    "text": "발생 수익",
+    "source": "7c8d2df33a1b"
+  },
+  "mapping.effective": {
+    "text": "시작일",
+    "source": "218197693424"
+  },
+  "mapping.empty": {
+    "text": "아직 보고된 계정이 없습니다.",
+    "source": "7c484681a960"
+  },
+  "mapping.error": {
+    "text": "변경 사항을 확인할 수 없습니다. 새로 고침 후 다시 시도하세요.",
+    "source": "10cc3fc40d1a"
+  },
+  "mapping.future": {
+    "text": "향후에만 · 내일 UTC부터 적용합니다. 과거 합계는 유지됩니다.",
+    "source": "57b9b2182bf6"
+  },
+  "mapping.group": {
+    "text": "그룹",
+    "source": "34ca0e766088"
+  },
+  "mapping.hint": {
+    "text": "같은 계정의 출처를 선택하면 한 번만 계산합니다. 잔액이 같아도 다른 계정은 따로 두세요. 연결된 출처나 이전 출처 하나를 선택해 분리할 수 있습니다.",
+    "source": "5ecf22d61d4d"
+  },
+  "mapping.history": {
+    "text": "기록 포함 · 과거 합계도 다시 계산합니다.",
+    "source": "16b8811ee557"
+  },
+  "mapping.link": {
+    "text": "하나의 계정으로 계산",
+    "source": "2ee535135fa4"
+  },
+  "mapping.preview": {
+    "text": "미리 보기",
+    "source": "324b134f57c7"
+  },
+  "mapping.saved": {
+    "text": "저장됨",
+    "source": "b5c120b316c2"
+  },
+  "mapping.scope": {
+    "text": "적용 기간",
+    "source": "ca515ad95ce0"
+  },
+  "mapping.split": {
+    "text": "따로 계산",
+    "source": "36669bf09839"
+  },
+  "mapping.stale": {
+    "text": "미리 보기가 만료되었습니다. 승인 전에 다시 확인하세요.",
+    "source": "47764bf05899"
+  },
+  "mapping.title": {
+    "text": "제공업체 계정",
+    "source": "a701acdcc02f"
+  },
+  "mapping.total": {
+    "text": "현재 잔액과 전체 수익",
+    "source": "87ea0ac23856"
+  },
+  "mapping.unpriced": {
+    "text": "USD 수익에서 제외됨",
+    "source": "387f6b964888"
+  },
   "network_stats.backing_off_after_recent_failure": {
     "text": "이 엔드포인트에서 최근 실패가 발생하여 잠시 재시도를 미루고 있습니다.",
     "source": "f440a1a2741f"
