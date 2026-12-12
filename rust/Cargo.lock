@@ -1271,14 +1271,19 @@ dependencies = [
 name = "cashpilot-web"
 version = "0.1.0"
 dependencies = [
+ "cashpilot-catalog-ui",
  "cashpilot-dashboard",
+ "cashpilot-fleet-ui",
  "cashpilot-i18n",
+ "cashpilot-pages-api",
+ "cashpilot-preferences-ui",
  "cashpilot-ui",
  "js-sys",
  "leptos",
  "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]
