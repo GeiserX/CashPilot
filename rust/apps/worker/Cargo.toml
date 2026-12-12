@@ -1,0 +1,10 @@
+[package]
+name = "cashpilot-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cashpilot-health = { path = "../../crates/health" }
+tokio = { version = "1", features = ["macros", "rt"] }
