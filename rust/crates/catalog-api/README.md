@@ -1,6 +1,7 @@
 # cashpilot-catalog-api
 
-In-process Tower replay of five server GET operations at CashPilot c3c833f4.
+In-process Tower replay of five server GET operations at CashPilot 12da51a6.
+Public catalog views omit monthly estimates while preserving the raw records.
 The host injects trusted `Extension(Caller { uid, role })` and optional
 `Extension(Fixture(json))` into each request. This crate has no authentication,
 persistent state, worker access or provider I/O. Use synthetic data only.

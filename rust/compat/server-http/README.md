@@ -8,8 +8,12 @@ binary. Both implementations read the same service descriptions and overlays.
 An invalid directory fails the run. Running the binary without arguments uses
 the current checkout's shipped catalog, as do normal application callers.
 
-Use a trusted sibling `server/` export of CashPilot
-`c3c833f44ac80b9286c31cd9650ce6cd307e5ebf`. The checker verifies a SHA-256
+Use two trusted sibling exports of CashPilot. The 11 catalog requests use
+`catalog-reference/` at `12da51a6985e53350cc5b7370bd09ab447e295f0`.
+The other 85 requests use `server/` at
+`c3c833f44ac80b9286c31cd9650ce6cd307e5ebf`. Both commits have identical
+`pyproject.toml` and `uv.lock` files and can share the same Python environment.
+Each batch uses its own ASGI process and Tower router. The checker verifies a SHA-256
 manifest of the application Python files, English messages, service YAML and
 JSON files, pyproject.toml and uv.lock before importing the app. It works
 without repository metadata. The manifest hashes sorted lines containing the
@@ -23,7 +27,7 @@ cargo clippy --locked --offline --no-deps -p cashpilot-server-http-replay --all-
 cargo test --locked --offline -p cashpilot-server-http-replay
 cargo build --locked --offline -p cashpilot-server-http-replay
 ../../server/.venv/bin/python -IB compat/server-http/check.py \
-  --source ../../server --candidate target/debug/cashpilot-server-http-replay
+  --source ../../server --catalog-source ../../catalog-reference --candidate target/debug/cashpilot-server-http-replay
 ```
 
 The default `--suite ready` selects 90 probes, including the original 73 GETs.
@@ -96,7 +100,9 @@ during requests. Its audit hook refuses network connections, DNS, listeners,
 external processes and disk databases. Use trusted inputs and a runner
 without secrets.
 
-The shipped catalog supplies the original catalog probes. New cases use
+The list, available services and Bitping detail probes compare full JSON
+against the public responses after #1289. The source YAML still contains
+monthly estimates. The checker never strips fields from either response. New cases use
 synthetic service definitions, worker reports, configuration, dates and
 environment values. Usage and activity windows end at Unix time zero.
 The quote cache clock is past the stale threshold.
