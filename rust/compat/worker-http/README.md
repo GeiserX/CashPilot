@@ -19,7 +19,7 @@ with separate 90-second timeouts. Neither needs network access.
 
 ## What the comparison covers
 
-The matrix contains 151 requests across 45 distinct method and route template
+The matrix contains 225 requests across 45 distinct method and route template
 pairs. The checker enumerates the worker at runtime, identifies the matching
 route for each ASGI scope and requires complete coverage of that inventory.
 It reports the operation lists on success.
@@ -27,7 +27,7 @@ It reports the operation lists on success.
 | Caller | Requests | Distinct operations |
 | --- | ---: | ---: |
 | Public | 14 | 9 |
-| Admitted | 101 | 35 |
+| Admitted | 175 | 35 |
 | Absent | 36 | 36 |
 
 The 35 admitted operations also have absent-caller cases. The only operation
@@ -37,15 +37,17 @@ eligibility refusal, with no host request. FastAPI can reject invalid input
 before checking identity, so every absent-caller case uses valid request
 syntax. The oracle checks whether the identity stub ran.
 
-Of the 44 operations exercised beyond the absent-caller check, 20 have a 2xx
-case and 24 cover errors only. The 2xx cases cover the eight GET and HEAD
-documentation operations, health, the landing page, status, containers,
-three empty observation lists, two empty deploy target lookups, empty proxy
-removal, runtime inventory and update information. Other cases exercise
-missing copies, validation and range boundaries, busy checks, simulated
-outages, update refusals and malformed backup inputs. Health cases include
-the exact stale heartbeat and daemon outage thresholds and one millisecond
-past them.
+The original 151 scenarios include successful responses for 20 operations.
+Another 74 use synthetic observations for container lifecycles, copies,
+deployments, updates, readiness reports and archive operations. In total
+42 operations have at least one expected 2xx. The per-copy deploy and
+Secure VM self-test cases cover errors only. Wallet coverage stops at the
+absent-caller refusal.
+
+The checker prints one result per method and path. A matching success
+requires agreement on the route, expected 2xx, status and full body.
+Full recorded parity requires that success and no mismatch for the same
+operation across any case. The comparison still fails on every difference.
 
 Both processes receive the same ordered JSON array of probes. Each probe
 contains `method`, `path`, `body`, `fixture` and `authorized`. Null input
