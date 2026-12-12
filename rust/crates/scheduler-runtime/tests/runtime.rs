@@ -306,6 +306,7 @@ async fn attempt_ack_starts_deadline_and_timeout_drains_before_retry() {
     advance(Duration::from_secs(2)).await;
     let view = idle(&handle).await;
     assert_eq!(view.health.alert, Some(CollectionAlert::TimedOut));
+    assert!(!view.health.collectors_ran_since_start);
     assert_eq!(fake.log().live, 0);
     assert!(fake.log().actions.contains(&Action::Cancel(run)));
     assert_eq!(fake.log().restored.last_collection_attempt, Some(false));
