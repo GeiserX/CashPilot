@@ -169,15 +169,17 @@ async fn handle(
         )
             .into_response());
     }
+    let worker_id = if matches!(path, UPDATE | INFO) {
+        validation::worker_id(parts.uri.query().unwrap_or_default())?
+    } else {
+        None
+    };
     authorize(caller, path != STATUS)?;
     let Extension(Fixture(f)) = fixture.unwrap_or_else(|| Extension(Fixture::default()));
     match path {
         STATUS => Ok(Json(release::status(&f["release"])).into_response()),
         ENV => Ok(Json(environment::info(&f["env"])).into_response()),
-        UPDATE | INFO => {
-            let id = validation::worker_id(parts.uri.query().unwrap_or_default())?;
-            worker::handle(&memory, &f, id, path == UPDATE).await
-        }
+        UPDATE | INFO => worker::handle(&memory, &f, worker_id, path == UPDATE).await,
         IMAGES if save => {
             let bytes = to_bytes(body, usize::MAX).await.map_err(|_| {
                 Failure(

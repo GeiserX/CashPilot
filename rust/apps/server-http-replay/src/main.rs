@@ -1,14 +1,14 @@
-//! Replay synthetic GETs through one server application without opening a listener.
+//! Replay synthetic requests through one server application without opening a listener.
 #![forbid(unsafe_code)]
 
 use axum::{
     Router,
     body::{Body, to_bytes},
-    http::{Request, header},
+    http::{Method, Request, header},
 };
 use cashpilot_server_application::{Caller, Observations, routes};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::{error::Error, io};
 use tower::ServiceExt;
 
@@ -31,6 +31,10 @@ struct Case {
     _group: Group,
     path: String,
     role: Option<String>,
+    method: Option<String>,
+    body: Option<Map<String, Value>>,
+    #[serde(default)]
+    fixture: Map<String, Value>,
 }
 
 impl Case {
@@ -38,10 +42,24 @@ impl Case {
         if !self.path.starts_with("/api/") {
             return Err("expected a local /api/ path".into());
         }
-        let mut request = Request::get(self.path)
+        let method = match self.method.as_deref().unwrap_or("GET") {
+            "GET" => Method::GET,
+            "POST" => Method::POST,
+            "PUT" => Method::PUT,
+            "DELETE" => Method::DELETE,
+            _ => return Err("unsupported replay method".into()),
+        };
+        let builder = Request::builder()
+            .method(method)
+            .uri(self.path)
             .header(header::ACCEPT_LANGUAGE, "en")
-            .extension(Observations(json!({})))
-            .body(Body::empty())?;
+            .extension(Observations(Value::Object(self.fixture)));
+        let mut request = match self.body {
+            Some(body) => builder
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(serde_json::to_vec(&body)?))?,
+            None => builder.body(Body::empty())?,
+        };
         if let Some(role) = self.role {
             request.extensions_mut().insert(Caller { uid: 1, role });
         }
@@ -85,7 +103,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::http::Method;
 
     fn assert_json(reply: &Value, status: u16, expected: Value) {
         assert_eq!(reply.as_array().unwrap().len(), 3);
@@ -200,6 +217,38 @@ mod tests {
         }
     }
 
+    #[tokio::test(flavor = "current_thread")]
+    async fn write_probes_reach_the_composed_routes_with_json_and_fixtures() {
+        let cases = serde_json::from_value(json!([
+            {"group":"activity","path":"/api/activity/settings","role":"owner","method":"POST",
+             "body":{"worker_id":7,"enabled":false},"fixture":{"activity":{"workers":[{"id":7}]}}},
+            {"group":"activity","path":"/api/activity/settings","role":"owner","method":"POST",
+             "body":{"worker_id":7,"enabled":false}},
+            {"group":"updates","path":"/api/image-updates","role":"owner","method":"PUT",
+             "body":{"mode":"notify","hour":13,"workers":{"7":"off"},"services":{"fixture":null}},
+             "fixture":{"updates":{"config":{"image_updates":{"last_run":"2025-01-07"}}}}},
+            {"group":"payout-registry","path":"/api/payout-registry/fixture/backup-confirm?worker_id=7",
+             "role":"owner","method":"DELETE"},
+            {"group":"readings","path":"/api/reminders/tax-export/done","role":"viewer","method":"POST"}
+        ])).unwrap();
+        let replies = replay(cases).await.unwrap();
+        assert_json(
+            &replies[0],
+            200,
+            json!({"worker_id":7,"enabled":false,"deleted_raw":0}),
+        );
+        assert_json(&replies[1], 404, json!({"detail":"Worker not found"}));
+        assert_json(
+            &replies[2],
+            200,
+            json!({"settings":{
+                "mode":"notify","hour":13,"workers":{"7":"off"},"services":{},"last_run":"2025-01-07"
+            }}),
+        );
+        assert_json(&replies[3], 200, json!({"ok":true}));
+        assert_json(&replies[4], 403, json!({"detail":"Owner access required"}));
+    }
+
     #[test]
     fn rejects_invalid_labels_extra_inputs_and_nonlocal_paths() {
         let anonymous: Case =
@@ -218,6 +267,11 @@ mod tests {
         ] {
             assert!(serde_json::from_value::<Case>(input).is_err());
         }
+        let unsupported: Case = serde_json::from_value(json!({
+            "group":"activity","path":"/api/audit","method":"PATCH"
+        }))
+        .unwrap();
+        assert!(unsupported.request().is_err());
         let case: Case = serde_json::from_value(json!({
             "group":"activity","path":"https://fixture.invalid/api/audit","role":"owner"
         }))

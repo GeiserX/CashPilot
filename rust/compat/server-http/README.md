@@ -1,4 +1,4 @@
-# Server GET replay
+# Server HTTP replay
 
 Run from the integrated candidate's `reviewed/rust/` directory on a disposable
 offline Linux runner. Prepare stable Rust, the integrated lockfile, cached
@@ -24,18 +24,19 @@ cargo build --locked --offline -p cashpilot-server-http-replay
   --source ../../server --candidate target/debug/cashpilot-server-http-replay
 ```
 
-The default `--suite ready` selects 73 GETs. This is the intended CI set,
-pending execution on the integrated workspace. Each group accepts a separate
-`--group` filter.
+The default `--suite ready` selects 90 probes, including the original 73 GETs.
+The 17 new success cases comprise eight GETs, seven POSTs, one PUT and one
+DELETE. Each group accepts a separate `--group` filter. These are fixture
+counts. Only a completed replay can establish parity.
 
-| Group | Ready GETs | Coverage under /api/ |
+| Group | Ready cases | New success probes under /api/ |
 | --- | ---: | --- |
-| catalog | 7 | Full ordered services list, deployed reader view, missing slug, denied collector metadata |
-| readings | 13 | Earnings, never-fetched exchange rates, unknown producer, redacted query errors, per-node access |
-| fleet-summary | 14 | Fleet counts, usage day clamps and bucket widths, duplicate and malformed query values, invalid egress flag |
-| activity | 22 | Audit, summary windows, container selection, invalid days and missing worker |
-| payout-registry | 8 | Empty injected service set, summary counts, balances and receipts |
-| updates | 9 | Unknown release, no online worker, malformed worker ID and image update defaults |
+| catalog | 8 | GET services/custom-fixture |
+| readings | 15 | GET services/fixture/producer-state, POST reminders/tax-export/done |
+| fleet-summary | 17 | GET fleet/economics, fleet/egress-groups and fleet/isolation-guide |
+| activity | 26 | GET activity/container, POST activity/settings, activity/delete and activity/asn/refresh |
+| payout-registry | 10 | POST and DELETE payout-registry/fixture/backup-confirm |
+| updates | 14 | GET update-info and env-info, POST update and image-updates/run, PUT image-updates |
 
 Each of the nine core paths covers successful access, no caller, fleet and
 reader roles. Owner-only core paths also reject viewers and writers. The
@@ -48,7 +49,11 @@ The first difference per request includes its JSON path.
 ### Incomplete cases
 
 Run separately to see potential differences. The same strict checks apply and
-a mismatch exits nonzero. Use `--suite all` to combine both sets.
+a mismatch exits nonzero. Use `--suite all` to combine both sets for 96 probes.
+Across both sets, each of the 33 method and path combinations has a 2xx case. The
+coverage report counts a success only after the comparison passes. Full
+credit requires every recorded case for the operation, including cases in
+the other suite.
 
 ```sh
 ../../server/.venv/bin/python -IB compat/server-http/check.py --source ../../server --suite incomplete
@@ -62,28 +67,42 @@ role guard. The candidate may return a role error first.
 
 ## Protocol and limits
 
-The executable takes one JSON array on stdin, for example
+The executable takes one JSON array on stdin. Method defaults to GET.
+The optional body is a JSON object. Fixture data is keyed by group and
+travels as a trusted request extension, separately from the HTTP body.
 
 ```json
-[{"group":"fleet-summary","path":"/api/fleet/summary","role":"reader"},
- {"group":"activity","path":"/api/audit","role":null}]
+[
+  {"group":"fleet-summary","path":"/api/fleet/summary","role":"reader"},
+  {"group":"activity","path":"/api/audit","role":null},
+  {"group":"activity","path":"/api/activity/settings","method":"POST","role":"owner",
+   "body":{"worker_id":7,"enabled":false},"fixture":{"activity":{"workers":[{"id":7}]}}}
+]
 ```
 
 It emits one ordered array of `[status, content_type, body_text]` triples.
-Each GET creates only the selected crate's router, with an empty fixture and
-a trusted caller of UID 1 when the role is present. Tower tests check that
-requests cannot fall through to another group or retain an earlier caller.
+The batch uses one shared server application. Tower dispatches by method
+and path. Each request gets its own observations and an optional caller
+of UID 1. Router clones share in-memory changes. The probes read defaults
+before mutations and compare immediate responses only.
 
-The reference runs the same batch through HTTPX ASGI transport without
-lifespan startup. It replaces user lookup, configuration and the registry's
-service observation. The catalog uses the pinned tree. Usage and activity
-windows end at Unix time zero. The quote cache clock is past the stale
-threshold. SQLite uses a fresh in-memory schema in query-only mode during
-requests. A private temporary home holds import-time state. The reference
-audit hook refuses network connections, DNS, listeners, external processes
-and disk databases. Use trusted inputs and a runner without secrets.
+The ASGI adapter regenerates the fixed cases from the suite and group
+filters. It accepts no HTTP requests on stdin. HTTPX uses ASGI transport
+without lifespan startup. The oracle uses a private temporary home,
+mocked caller lookup and a fresh in-memory SQLite schema in query-only mode
+during requests. Its audit hook refuses network connections, DNS, listeners,
+external processes and disk databases. Use trusted inputs and a runner
+without secrets.
 
-This covers English GETs with empty operational data. Populated ledgers,
-worker and activity rows, payout destinations, update feeds, real identity
-resolution, writes, provider integrations, production routing and headers
-beyond Content-Type are outside the replay.
+The shipped catalog supplies the original catalog probes. New cases use
+synthetic service definitions, worker reports, configuration, dates and
+environment values. Usage and activity windows end at Unix time zero.
+The quote cache clock is past the stale threshold.
+
+Database writes, downloads, notification refreshes and background jobs are
+inert mocks. The update probes use a mock worker transport driven by the
+synthetic worker report on the ASGI side and the synthetic worker router
+on the Tower side. They exercise server policy and response handling only.
+The replay does not
+verify persistence, actual worker updates, provider integrations, identity
+resolution, production routing or headers beyond Content-Type.

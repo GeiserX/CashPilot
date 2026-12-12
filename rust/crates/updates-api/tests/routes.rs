@@ -191,6 +191,16 @@ async fn worker_selection_distinguishes_missing_offline_desktop_and_ambiguous() 
         404,
     )
     .await;
+    call(
+        &app,
+        Some("writer"),
+        "GET",
+        "/api/update-info?worker_id=bad",
+        &f,
+        "",
+        422,
+    )
+    .await;
     let invalid = call(
         &app,
         OWNER,

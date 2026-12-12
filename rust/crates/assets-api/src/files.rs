@@ -123,7 +123,7 @@ fn file(request: &Request, path: &str) -> Option<Response> {
         .filter(|_| {
             headers
                 .get(header::IF_RANGE)
-                .is_none_or(|v| v == &etag_value || v == modified)
+                .is_none_or(|v| v == etag_value || v == modified)
         })
         .and_then(|v| v.to_str().ok());
     let media = HeaderValue::from_str(media).ok()?;

@@ -1,0 +1,258 @@
+#![cfg(feature = "ssr")]
+
+use axum::{
+    body::{Body, to_bytes},
+    http::{Request, header, response::Parts},
+};
+use cashpilot_pages_api::{Caller, Fixture, navigation::Page, routes};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+async fn request(
+    path: &str,
+    role: Option<&str>,
+    fixture: Value,
+    headers: &[(&str, &str)],
+) -> (Parts, String) {
+    let mut builder = Request::get(path).extension(Fixture(fixture));
+    if let Some(role) = role {
+        builder = builder.extension(Caller {
+            uid: 42,
+            role: role.to_owned(),
+        });
+    }
+    for &(key, value) in headers {
+        builder = builder.header(key, value);
+    }
+    let response = routes()
+        .oneshot(builder.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let (parts, body) = response.into_parts();
+    let bytes = to_bytes(body, 1024 * 1024).await.unwrap();
+    (parts, String::from_utf8(bytes.to_vec()).unwrap())
+}
+
+#[tokio::test]
+async fn caller_is_required_even_for_first_run_in_the_synthetic_host() {
+    for page in Page::ALL {
+        let (res, body) = request(page.path(), None, json!({"has_any_users":false}), &[]).await;
+        assert_eq!(res.status, 401);
+        assert_eq!(body, r#"{"detail":"Not authenticated"}"#);
+    }
+}
+
+#[tokio::test]
+async fn owner_navigation_tracks_the_current_page_and_preserves_tab_order() {
+    for path in [
+        "/",
+        "/fleet",
+        "/catalog",
+        "/payouts",
+        "/activity",
+        "/settings",
+        "/setup",
+    ] {
+        let (res, html) = request(path, Some("owner"), json!({}), &[]).await;
+        assert_eq!(res.status, 200, "{path}");
+        assert_eq!(
+            res.headers[header::CONTENT_TYPE],
+            "text/html; charset=utf-8"
+        );
+        assert!(html.starts_with("<!doctype html>"));
+        assert_eq!(html.matches("aria-current=\"page\"").count(), 1);
+        let nav = html
+            .split_once("<nav ")
+            .unwrap()
+            .1
+            .split_once("</nav>")
+            .unwrap()
+            .0;
+        let hrefs: Vec<_> = nav
+            .split("href=\"")
+            .skip(1)
+            .map(|a| a.split('"').next().unwrap())
+            .collect();
+        assert_eq!(
+            hrefs,
+            [
+                "/",
+                "/fleet",
+                "/catalog",
+                "/payouts",
+                "/activity",
+                "/settings"
+            ]
+        );
+        assert_eq!(html.matches("href=\"/setup\"").count(), 1);
+        assert!(html.contains("aria-label=\"Add service\""));
+        assert_eq!(html.contains("topbar-add active"), path == "/setup");
+        assert_eq!(html.contains("id=\"set-import\""), path == "/settings");
+        let link = html
+            .split("<a ")
+            .find(|a| {
+                a.split('>')
+                    .next()
+                    .unwrap()
+                    .contains("aria-current=\"page\"")
+            })
+            .unwrap();
+        assert!(link.contains(&format!("href=\"{path}\"")));
+        assert!(link.contains(" active\""));
+        assert!(!html.contains("<script"));
+    }
+}
+
+#[tokio::test]
+async fn other_roles_keep_setup_and_cannot_see_owner_links_or_follow_the_import_redirect() {
+    for role in ["writer", "viewer", "reader", "fleet", "OWNER"] {
+        for page in ["/", "/fleet", "/catalog", "/setup"] {
+            let (res, html) = request(page, Some(role), json!({}), &[]).await;
+            assert_eq!(res.status, 200);
+            let nav = html
+                .split_once("<nav ")
+                .unwrap()
+                .1
+                .split_once("</nav>")
+                .unwrap()
+                .0;
+            assert!(nav.contains("href=\"/setup\""));
+            assert!(!html.contains("topbar-add"));
+            for path in ["/settings", "/import", "/payouts", "/activity"] {
+                assert!(!html.contains(&format!("href=\"{path}\"")));
+            }
+        }
+        for path in ["/settings", "/import", "/payouts", "/activity"] {
+            let (res, body) = request(
+                path,
+                Some(role),
+                json!({"preferences":{"language":"ar"}}),
+                &[("accept-language", "es")],
+            )
+            .await;
+            assert_eq!(res.status, 403, "{role} {path}");
+            assert_eq!(body, r#"{"detail":"Se requiere acceso de propietario"}"#);
+            assert!(!res.headers.contains_key(header::LOCATION));
+            assert!(!res.headers.contains_key(header::SET_COOKIE));
+        }
+    }
+}
+
+#[tokio::test]
+async fn redirects_preserve_valid_mounts_and_reject_invalid_prefixes() {
+    for (base, expected) in [
+        ("/demo/", "/demo"),
+        ("//invalid", ""),
+        ("/a/../b", ""),
+        ("", ""),
+    ] {
+        let fixture = json!({"base_path":base});
+        let (res, body) = request("/import?ignored=1", Some("owner"), fixture.clone(), &[]).await;
+        assert_eq!(res.status, 307);
+        assert_eq!(res.headers[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            res.headers[header::LOCATION],
+            format!("{expected}/settings#set-import")
+        );
+        assert!(body.is_empty());
+        let (res, _) = request("/onboarding", Some("owner"), fixture, &[]).await;
+        assert_eq!(res.status, 303);
+        assert_eq!(res.headers[header::LOCATION], format!("{expected}/login"));
+    }
+}
+
+#[tokio::test]
+async fn first_run_uses_the_catalog_and_request_locale_without_account_preferences() {
+    let (res, html) = request(
+        "/onboarding",
+        Some("owner"),
+        json!({
+            "has_any_users": false, "base_path":"/demo",
+            "preferences":{"theme":"dark","language":"es"}
+        }),
+        &[("accept-language", "ar")],
+    )
+    .await;
+    assert_eq!(res.status, 200);
+    assert!(html.contains("lang=\"ar\""));
+    assert!(html.contains("dir=\"rtl\""));
+    assert!(html.contains("مرحبًا بك في CashPilot"));
+    assert!(html.contains("data-theme=\"classic\""));
+    assert!(html.contains("data-theme-fallback"));
+    assert!(html.contains("onboarding-provider-row"));
+    assert!(html.contains("rel=\"noopener noreferrer\""));
+    assert!(html.contains("href=\"/demo/setup\""));
+    assert!(!html.contains("<nav"));
+    assert!(!html.contains("<form"));
+    assert!(!res.headers.contains_key(header::SET_COOKIE));
+}
+
+#[tokio::test]
+async fn saved_language_and_theme_paint_the_shared_dashboard() {
+    let (res, html) = request("/", Some("viewer"), json!({
+        "base_path":"/demo", "preferences":{"theme":"sunrise","language":"es"},
+        "dashboard":{"summary":{"total":12.5,"totalKnown":true,"displayCurrency":"EUR"},
+            "services":[{"name":"<script>demo</script>","balance":0,"currency":"USD","status":"running"}]}
+    }), &[("accept-language","ar"), ("cookie","cp-lang=fr")]).await;
+    assert_eq!(res.status, 200);
+    assert!(html.contains("data-theme=\"sunrise\""));
+    assert!(html.contains("lang=\"es\""));
+    assert!(html.contains("dir=\"ltr\""));
+    assert!(html.contains("href=\"/demo/fleet\""));
+    assert!(html.contains("Panel"));
+    assert!(html.contains("lector"));
+    assert!(html.contains("12,50 EUR"));
+    assert!(html.contains("0,00 USD"));
+    assert!(html.contains("&lt;script"));
+    assert!(!html.contains("<script>"));
+    let cookies: Vec<_> = res
+        .headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|v| v.to_str().unwrap())
+        .collect();
+    assert_eq!(cookies.len(), 2);
+    assert!(cookies[0].contains("Max-Age=0; Path=/;"));
+    assert_eq!(
+        cookies[1],
+        "cp-lang=es; Max-Age=31536000; Path=/demo; SameSite=lax"
+    );
+}
+
+#[tokio::test]
+async fn stale_preferences_fall_back_and_matching_language_is_not_rewritten() {
+    for lang in ["retired", "es"] {
+        let (res, html) = request(
+            "/setup",
+            Some("viewer"),
+            json!({"preferences":{"theme":"old","language":lang}}),
+            &[
+                ("cookie", "cp-lang=ar; cp-lang=es"),
+                ("accept-language", "fr"),
+            ],
+        )
+        .await;
+        assert_eq!(res.status, 200);
+        assert!(html.contains("data-theme=\"classic\""));
+        assert!(html.contains("Añadir servicios"));
+        assert!(!res.headers.contains_key(header::SET_COOKIE));
+    }
+}
+
+#[tokio::test]
+async fn head_and_post_do_not_fall_through_to_page_rendering() {
+    for method in ["HEAD", "POST"] {
+        let response = routes()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri("/catalog")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 405);
+        assert_eq!(response.headers()[header::ALLOW], "GET");
+    }
+}

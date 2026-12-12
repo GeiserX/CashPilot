@@ -70,6 +70,6 @@ and `test_image_updates.py`.
 
 Synthetic English responses only. No production mount, host inspection, network,
 credentials, update execution, notification refresh, scheduling or persistence.
-Authorization runs before input validation. JSON decoder wording and uncommon
+Worker query validation precedes the inline role check. JSON decoder wording and uncommon
 integer coercions can differ from FastAPI. Worker preflight coverage follows
 the sibling simulator.

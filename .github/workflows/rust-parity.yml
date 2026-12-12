@@ -1,0 +1,72 @@
+name: Rust differential checks
+on:
+  push:
+    branches: ["validation/rust-parity"]
+concurrency:
+  group: cashpilot-offline-comparisons
+  cancel-in-progress: true
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: rust
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: c3c833f44ac80b9286c31cd9650ce6cd307e5ebf
+          path: reference
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Prepare the pinned ASGI application
+        id: reference
+        run: |
+          python3 -m pip install uv
+          uv sync --frozen --project ../reference --python 3.13 --no-install-project
+      - name: Compare control routes
+        run: |
+          cargo build --locked -p cashpilot-control-replay
+          ../reference/.venv/bin/python -IB compat/control-http/check.py --source ../reference --suite all
+      - name: Compare six service groups
+        if: "!cancelled() && steps.reference.outcome == 'success'"
+        run: |
+          cargo build --locked -p cashpilot-server-http-replay
+          ../reference/.venv/bin/python -IB compat/server-http/check.py --source ../reference --suite all
+      - name: Compare settings
+        if: "!cancelled() && steps.reference.outcome == 'success'"
+        run: |
+          cargo build --locked -p cashpilot-settings-replay
+          ../reference/.venv/bin/python -IB compat/settings-http/check.py --source ../reference --candidate target/debug/cashpilot-settings-replay
+      - name: Compare heartbeat
+        if: "!cancelled() && steps.reference.outcome == 'success'"
+        run: |
+          cargo build --locked -p cashpilot-heartbeat-http-replay
+          ../reference/.venv/bin/python -IB compat/heartbeat-http/check.py --source ../reference --candidate target/debug/cashpilot-heartbeat-http-replay
+      - name: Compare CSV
+        if: "!cancelled() && steps.reference.outcome == 'success'"
+        run: |
+          cargo build --locked -p cashpilot-income-http-replay
+          ../reference/.venv/bin/python -IB compat/income-http/check.py --source ../reference --candidate target/debug/cashpilot-income-http-replay
+      - name: Compare Prometheus families
+        if: "!cancelled() && steps.reference.outcome == 'success'"
+        run: |
+          export CASHPILOT_SERVER_REFERENCE="$GITHUB_WORKSPACE/reference"
+          export PYTHON="$GITHUB_WORKSPACE/reference/.venv/bin/python"
+          cargo test --locked -p cashpilot-metrics-api --test hosted -- --ignored
+      - name: Run all tests
+        if: "!cancelled()"
+        run: cargo test --workspace --locked --all-targets --no-fail-fast
+      - name: Check lints
+        if: "!cancelled()"
+        run: cargo clippy --workspace --all-targets --locked --no-deps --keep-going -- -D warnings
