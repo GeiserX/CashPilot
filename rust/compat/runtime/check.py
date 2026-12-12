@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections import Counter
 from contextlib import closing
 from http.client import HTTPConnection
 from pathlib import Path
@@ -16,6 +17,7 @@ from urllib.parse import urljoin
 
 HERE = Path(__file__).resolve().parent
 HEALTH = "/api/health"
+INGRESS = "/test-ingress"
 
 
 def cases(metrics):
@@ -31,19 +33,18 @@ def cases(metrics):
         }
 
     server = dict(scheduler_running=True, collection_interval_minutes=60, collection_age_ms=0, database_readable=True)
-    prefix = "/test-ingress"
-    ingress = {"X-Ingress-Path": prefix}
+    ingress = {"X-Ingress-Path": INGRESS}
     if metrics:
         # The second import trusts our loopback peer and reserves /metrics.
-        add("intact", server, url=prefix + HEALTH, **ingress)
-        add("stripped", server, **{"X-Forwarded-Prefix": prefix})
-        add("prefixed-redirect", server, 307, url=prefix + HEALTH + "/?probe=1", **ingress)
+        add("intact", server, url=INGRESS + HEALTH, **ingress)
+        add("stripped", server, **{"X-Forwarded-Prefix": INGRESS})
+        add("prefixed-redirect", server, 307, url=INGRESS + HEALTH + "/?probe=1", **ingress)
         add("clash", server, **{"X-Ingress-Path": "/metrics"})
         add("mount-clash", server, **{"X-Ingress-Path": "/static/js"})
         return tests
 
     add("healthy", server)
-    add("untrusted", server, 404, url=prefix + HEALTH, **ingress)
+    add("untrusted", server, 404, url=INGRESS + HEALTH, **ingress)
     add("stopped", dict(server, scheduler_running=False), 503)
     add("stale", dict(server, collection_interval_minutes=1, collection_age_ms=155_000), 503)
     add("unreadable", dict(server, database_readable=False), 503)
@@ -146,8 +147,18 @@ def compare(name, case, reference, candidate, elapsed):
         raise AssertionError(f"{name}\nASGI: {expected!r}\nRust: {actual!r}")
 
 
-def run(args, work, metrics):
-    tests = cases(metrics)
+def health_operation(case, metrics):
+    request = case["request"]
+    path = request["url"].split("?", 1)[0]
+    # Only the metrics-enabled run trusts the ingress prefix.
+    if metrics:
+        path = path.removeprefix(INGRESS)
+    if request["method"] == "GET" and path == HEALTH:
+        return f"{case['service']} GET {HEALTH}"
+    return None
+
+
+def run(args, work, metrics, tests):
     env = {
         "HOME": str(work),
         "TMPDIR": str(work),
@@ -179,6 +190,7 @@ def run(args, work, metrics):
         check=True,
     )
     replies = json.loads((work / "replies.json").read_text(encoding="utf-8"))
+    matched = {}
     for name, case in tests.items():
         binary = args.bin_dir / ("cashpilot-" + case["service"])
         try:
@@ -188,7 +200,9 @@ def run(args, work, metrics):
             exc.add_note(f"while probing {name}")
             raise
         print(f"Matched {name} ({actual[0]})")
+        matched[name] = replies[name][0]
     print(f"Metrics={metrics}: {len(snapshot['schema'])} OpenAPI operations and {len(tests)} health probes matched.")
+    return matched
 
 
 def main():
@@ -201,9 +215,29 @@ def main():
     args.bin_dir = args.bin_dir.resolve(strict=True)
     signal.signal(signal.SIGALRM, deadline)
     signal.signal(signal.SIGTERM, stop)
+    required = Counter()
+    matched = Counter()
+    successful = set()
     for metrics in (False, True):
+        tests = cases(metrics)
+        operations = {name: health_operation(case, metrics) for name, case in tests.items()}
+        required.update(op for op in operations.values() if op)
         with TemporaryDirectory(prefix="cashpilot-runtime-") as work:
-            run(args, Path(work), metrics)
+            results = run(args, Path(work), metrics, tests)
+        for name, status in results.items():
+            if operation := operations[name]:
+                matched[operation] += 1
+                if 200 <= status < 300:
+                    successful.add(operation)
+
+    # Both configurations must finish every comparison before reporting either route.
+    if matched != required:
+        raise SystemExit(f"Incomplete health comparisons: {matched} of {required}")
+    for service in ("server", "worker"):
+        operation = f"{service} GET {HEALTH}"
+        if operation not in successful:
+            raise SystemExit(f"{operation} has no matched 2xx response")
+        print(f"{operation} success=1 full=1 cases={matched[operation]}/{required[operation]}")
 
 
 if __name__ == "__main__":

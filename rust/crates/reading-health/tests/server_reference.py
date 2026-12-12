@@ -81,13 +81,16 @@ async def compare(connection, data):
         _require_reader=lambda _: None,
         _require_auth_api=lambda _: None,
     )
+    matched_scores = 0
     for case in data["scores"]:
         actual = await api.api_health_scores(None, case["days"])
         if actual != case["rows"]:
             raise AssertionError((case, actual))
+        matched_scores += 1
     actual = await api.api_earnings_flatlines(None)
     if actual != data["flatlines"]:
         raise AssertionError((data["flatlines"], actual))
+    return matched_scores, 1  # One complete flatlines response, regardless of row count.
 
 
 def main():
@@ -98,7 +101,8 @@ def main():
         connection.executescript(schema.read_text(encoding="utf-8"))
         seed = Path(__file__).parent / "support" / "seed.sql"
         connection.executescript(seed.read_text(encoding="utf-8"))
-        asyncio.run(compare(connection, data))
+        matched = asyncio.run(compare(connection, data))
+    json.dump(matched, sys.stdout)
 
 
 if __name__ == "__main__":
