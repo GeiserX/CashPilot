@@ -1306,7 +1306,8 @@ class TestApiDeploy:
 
     def test_deploy_repocket_emits_rp_env_keys(self, client, deploy_capture):
         """#82 guard at the deploy layer: the real repocket catalog entry must
-        produce RP_EMAIL/RP_API_KEY in the container spec sent to the worker.
+        produce RP_API_KEY in the container spec sent to the worker, and a deploy
+        must not ask for RP_EMAIL, which the 1.2.0 image never reads.
 
         Uses the real catalog (no get_service mock), so a future regression that
         renames the YAML keys OR a refactor of api_deploy that mangles env names
@@ -1329,15 +1330,14 @@ class TestApiDeploy:
         ):
             resp = client.post(
                 "/api/deploy/repocket",
-                json={"env": {"RP_EMAIL": "me@example.com", "RP_API_KEY": "12345678-1234-4abc-8def-123456789abc"}},
+                json={"env": {"RP_API_KEY": "12345678-1234-4abc-8def-123456789abc"}},
             )
             assert resp.status_code == 200, resp.text
             spec_env = captured["spec"]["env"]
-            assert set(spec_env) == {"RP_EMAIL", "RP_API_KEY"}, (
-                f"repocket container spec must carry exactly RP_EMAIL + RP_API_KEY, got {set(spec_env)}"
+            assert set(spec_env) == {"RP_API_KEY"}, (
+                f"repocket container spec must carry exactly RP_API_KEY, got {set(spec_env)}"
             )
             assert spec_env["RP_API_KEY"] == "12345678-1234-4abc-8def-123456789abc"
-            assert spec_env["RP_EMAIL"] == "me@example.com"
 
     @pytest.mark.parametrize(
         "key",
@@ -1349,8 +1349,8 @@ class TestApiDeploy:
         from app import catalog
 
         catalog.load_services()
-        previous = {"env": {"RP_EMAIL": "me@example.com", "RP_API_KEY": key}} if recorded else None
-        posted = {} if recorded else {"RP_EMAIL": "me@example.com", "RP_API_KEY": key}
+        previous = {"env": {"RP_API_KEY": key}} if recorded else None
+        posted = {} if recorded else {"RP_API_KEY": key}
         with (
             _auth_owner(),
             patch("app.main._resolve_worker_id", new_callable=AsyncMock, return_value=1),
@@ -1372,7 +1372,7 @@ class TestApiDeploy:
 
         catalog.load_services()
         valid = "12345678-1234-4ABC-BDEF-123456789ABC"
-        previous = {"env": {"RP_EMAIL": "me@example.com", "RP_API_KEY": "old-password" if replace else valid}}
+        previous = {"env": {"RP_API_KEY": "old-password" if replace else valid}}
         captured, capture = deploy_capture
         with (
             _auth_owner(),
@@ -1384,7 +1384,32 @@ class TestApiDeploy:
         ):
             resp = client.post("/api/deploy/repocket", json={"env": {"RP_API_KEY": f" {valid} " if replace else ""}})
         assert resp.status_code == 200, resp.text
-        assert captured["spec"]["env"] == {"RP_EMAIL": "me@example.com", "RP_API_KEY": valid}
+        assert captured["spec"]["env"] == {"RP_API_KEY": valid}
+
+    def test_repocket_redeploy_of_a_record_holding_the_old_email_still_works(self, client, deploy_capture):
+        """A deployment from before RP_EMAIL was dropped keeps redeploying.
+
+        Its recorded env still holds RP_EMAIL. The record wins for keys the
+        catalog no longer lists, and the image ignores the variable, so the
+        redeploy goes through with the key kept.
+        """
+        from app import catalog
+
+        catalog.load_services()
+        valid = "12345678-1234-4ABC-BDEF-123456789ABC"
+        previous = {"env": {"RP_EMAIL": "me@example.com", "RP_API_KEY": valid}}
+        captured, capture = deploy_capture
+        with (
+            _auth_owner(),
+            patch("app.main._resolve_worker_id", new_callable=AsyncMock, return_value=1),
+            patch("app.main.database.get_deployment_spec", new_callable=AsyncMock, return_value=previous),
+            patch("app.main._proxy_worker_deploy", side_effect=capture),
+            patch("app.main.database.save_deployment", new_callable=AsyncMock),
+            patch("app.main.database.record_health_event", new_callable=AsyncMock),
+        ):
+            resp = client.post("/api/deploy/repocket", json={"env": {}})
+        assert resp.status_code == 200, resp.text
+        assert captured["spec"]["env"]["RP_API_KEY"] == valid
 
     def test_deploy_forwards_resources_from_yaml(self, client, deploy_capture):
         """A resources block in the service YAML must reach the worker spec."""

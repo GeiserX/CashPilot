@@ -50,8 +50,7 @@ CashPilotClub asks you to retype it rather than run a shell to find out.
 2. Add `properties.conf`, plus `earnapp.txt` and `proxyrack.txt` if you have
    them. Leave the tool on "Tell from the files", or pick InternetIncome.
 3. Check the table. Tick the services you want and fill in any value marked
-   missing. Repocket needs your account email, which InternetIncome never asked
-   for.
+   missing.
 4. Press **Save the ticked services**, then deploy them to your workers from the
    same page.
 
@@ -59,7 +58,7 @@ CashPilotClub asks you to retype it rather than run a shell to find out.
 
 | InternetIncome app | Keys read | CashPilotClub service | What comes over |
 |---|---|---|---|
-| `repocket` | `REPOCKET_API` | Repocket | API key (add your email) |
+| `repocket` | `REPOCKET_API` | Repocket | API key |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | token |
 | `proxybase` | `PROXYBASE_ACCOUNT_ID` | ProxyBase | Access Token |
 | `proxyrack` | `PROXYRACK_API`, `proxyrack.txt` | ProxyRack | API key, device UUID |

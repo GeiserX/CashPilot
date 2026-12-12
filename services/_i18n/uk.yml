@@ -3035,20 +3035,14 @@ proxyrack.rating.pros.4.text:
   text: "ProxyRack каже, що керує проксі-мережами з 2014 року."
   source: "473ccf850af5"
 repocket.description:
-  text: "Repocket дає змогу отримувати пасивний дохід, ділячись невикористаним інтернет-трафіком. Найбільше заробляють домашні IP; IP VPS і дата-центрів приймаються за нижчими ставками. Docker-контейнер автентифікується за допомогою електронної пошти вашого акаунта та API-ключа з панелі Repocket.\n"
-  source: "5ce6c22f2c04"
+  text: "Repocket дає змогу отримувати пасивний дохід, ділячись невикористаним інтернет-трафіком. Найбільше заробляють домашні IP; IP VPS і дата-центрів приймаються за нижчими ставками. Docker-контейнеру потрібен лише API-ключ із панелі Repocket.\n"
+  source: "7063606e435d"
 repocket.short_description:
   text: "Обмін трафіком з автентифікацією через API-ключ"
   source: "b9d78adb614b"
-repocket.docker.env.RP_EMAIL.label:
-  text: "Електронна пошта"
-  source: "969ccbd3cf63"
 repocket.docker.env.RP_API_KEY.label:
   text: "API-ключ (UUIDv4, не пароль)"
   source: "97ec806e0e5a"
-repocket.docker.env.RP_EMAIL.description:
-  text: "Електронна пошта вашого акаунта Repocket"
-  source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
   text: "Ваш API-ключ Repocket — увійдіть на панелі керування Repocket і скопіюйте API-ключ, показаний на сторінці Bandwidth sharing у розділі «Use this API key with Docker» (це НЕ пароль від вашого акаунта). Потрібен акаунт? Зареєструйтеся за посиланням <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "f2a1eb6e3863"
