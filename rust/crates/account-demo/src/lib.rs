@@ -1,11 +1,12 @@
 //! An isolated account review. There is no entry point for a caller-supplied database.
 #![forbid(unsafe_code)]
 
+mod sample;
+
 use cashpilot_account_ui as ui;
 use cashpilot_account_workflow::{self as app, Caller, Error};
 use cashpilot_dashboard::Status;
 use cashpilot_dashboard_store::{Database, Service, snapshot};
-use cashpilot_earnings::{Reading, Stream};
 use cashpilot_income_export as income;
 use cashpilot_pricing::Rates;
 use cashpilot_store_server::{CredentialMigration, migrate};
@@ -23,7 +24,6 @@ const REPOCKET: Service<'static> = Service {
     name: "Repocket",
     status: Status::Unknown,
 };
-const SAMPLE_ID: &str = "00000000-0000-4000-8000-000000000001";
 
 // These are short-lived UI references. No registry ID or worker name crosses IPC.
 fn key() -> Result<String, Error> {
@@ -88,21 +88,7 @@ impl Demo {
             .map_err(|_| Error::Unavailable)?;
         let mut db = Connection::open(path).map_err(|_| Error::Unavailable)?;
         cashpilot_account_schema::upgrade(&mut db).map_err(|_| Error::Unavailable)?;
-        for source in ["server", "sample-desktop"] {
-            let stream = Stream::new(REPOCKET.slug, source, Some(SAMPLE_ID))
-                .map_err(|_| Error::Unavailable)?;
-            for (ago, balance) in [(2, 10.0), (1, 11.0), (0, 12.0)] {
-                let reading = Reading {
-                    day: NOW / 86400 - ago,
-                    balance,
-                    currency: "USD".into(),
-                    earned: None,
-                    fx_rate_usd: Some(1.0),
-                };
-                cashpilot_account_readings::write_balance(&mut db, &stream, &reading, None, NOW)
-                    .map_err(|_| Error::Unavailable)?;
-            }
-        }
+        sample::collect(&mut db, directory.path())?;
         Ok(Self {
             workflow: app::Workflow::open(db, || NOW),
             directory,

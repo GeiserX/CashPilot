@@ -13,6 +13,7 @@ fn main() {
     const KEYS: &[&str] = &[
         "dashboard.heading",
         "dashboard.money.balance",
+        "dashboard.chart.title",
         "base.total.title",
         "app.coll.incomplete",
         "app.status.unknown",

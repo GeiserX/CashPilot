@@ -569,16 +569,19 @@ dependencies = [
 name = "cashpilot-account-demo"
 version = "0.1.0"
 dependencies = [
- "cashpilot-account-readings",
  "cashpilot-account-schema",
+ "cashpilot-account-transfer",
  "cashpilot-account-ui",
  "cashpilot-account-workflow",
+ "cashpilot-collection-api",
+ "cashpilot-collection-runtime",
  "cashpilot-dashboard",
  "cashpilot-dashboard-store",
- "cashpilot-earnings",
  "cashpilot-i18n",
  "cashpilot-income-export",
  "cashpilot-pricing",
+ "cashpilot-readings",
+ "cashpilot-store-desktop",
  "cashpilot-store-server",
  "leptos",
  "rusqlite",
@@ -671,6 +674,8 @@ dependencies = [
  "cashpilot-account-history",
  "cashpilot-account-readings",
  "cashpilot-account-schema",
+ "cashpilot-collection-api",
+ "cashpilot-collection-runtime",
  "cashpilot-collectors",
  "cashpilot-dashboard",
  "cashpilot-dashboard-store",
@@ -876,6 +881,9 @@ name = "cashpilot-collection-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "cashpilot-account-history",
+ "cashpilot-account-readings",
+ "cashpilot-account-schema",
  "cashpilot-collection-runtime",
  "cashpilot-earnings",
  "cashpilot-notification-store",
@@ -886,6 +894,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tower",
 ]
@@ -973,11 +982,14 @@ dependencies = [
  "cashpilot-account-schema",
  "cashpilot-collectors",
  "cashpilot-dashboard",
+ "cashpilot-desktop-periods",
+ "cashpilot-desktop-pools",
  "cashpilot-earnings",
  "cashpilot-pricing",
  "cashpilot-readings",
  "cashpilot-store-desktop",
  "cashpilot-store-server",
+ "chrono",
  "rusqlite",
  "serde_json",
  "tempfile",
@@ -1065,6 +1077,50 @@ version = "0.1.0"
 dependencies = [
  "cashpilot-collectors",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "cashpilot-desktop-periods"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-desktop-pools",
+ "cashpilot-earnings",
+ "cashpilot-pricing",
+ "cashpilot-readings",
+ "chrono",
+ "serde",
+]
+
+[[package]]
+name = "cashpilot-desktop-periods-replay"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-desktop-periods",
+ "cashpilot-earnings",
+ "cashpilot-pricing",
+ "cashpilot-readings",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "cashpilot-desktop-pools"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-earnings",
+ "cashpilot-readings",
+]
+
+[[package]]
+name = "cashpilot-desktop-pools-replay"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-desktop-pools",
+ "cashpilot-earnings",
+ "cashpilot-income-export",
+ "cashpilot-readings",
+ "cashpilot-store-desktop",
  "serde_json",
 ]
 
@@ -1656,9 +1712,13 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "cashpilot-dashboard",
+ "cashpilot-dashboard-store",
  "cashpilot-demo",
+ "cashpilot-earnings-api",
  "cashpilot-health",
  "cashpilot-i18n",
+ "cashpilot-income-api",
+ "cashpilot-income-export",
  "cashpilot-web",
  "ipnet",
  "serde_json",

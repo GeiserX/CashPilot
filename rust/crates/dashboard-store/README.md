@@ -16,6 +16,11 @@ field, so callers that need both should call only `snapshot`.
   slug. A requested service with no history has an empty report.
 - `through` is the inclusive UTC day since the Unix epoch, computed as
   `now.div_euclid(86_400)`.
+- On the server, `dashboard.daily` sums each report's daily `accrued_usd`
+  over 30 UTC days ending at `through`. Account decisions, earlier baselines
+  and recorded prices come from those reports. A priced comparison of zero
+  counts. Days without gains show zero. With no priced comparisons in the
+  window, no current total or an invalid sum, the chart stays empty.
 
 The snapshot owns its results. Later closes or account decisions appear on
 the next read and leave earlier snapshots unchanged. Both APIs apply the same
@@ -100,10 +105,37 @@ Desktop follows the existing pricing policy and the daily account cases in
 through the requested UTC day. Go limits its summary to a recent window.
 The shared dashboard aggregates holdings by native unit and exposes no
 account IDs or per-account breakdown. Go selects the active pool address
-using local settings. This adapter has no address selection, so a requested
+using local settings. The generic snapshot has no address selection, so a requested
 pool with tagged closes returns `UnsupportedPool` instead of adding every
 address. The raw loader still returns the closes. Legacy pool reads retain
 the existing daily view and cannot establish the active address.
+
+For a Desktop dashboard with pools, use `desktop_holdings` and a map
+of service slugs to the host's resolved selectors. The active balance uses
+the last matching successful observation through the supplied UTC day.
+Missing selectors and unknown addresses produce an unavailable row.
+The ordinary services and pool matches share one SQLite read transaction.
+A caller's existing transaction stays open. For income exports, supply
+all observations to `cashpilot_desktop_pools::income_steps`. The active
+holding alone cannot reconstruct a previous address period.
+
+`desktop_overview(store, display, updated, active_hashes, inventory, rates, now)`
+takes the same arguments as `desktop_holdings` and returns
+`Result<DesktopOverview, DesktopOverviewError>`. Its `dashboard` and
+[`periods`](../desktop-periods/README.md) share one transaction, one daily
+load and one intraday load per requested pool. A caller's transaction stays
+open. Both results cover only the inventory. Periods retain unassigned gains
+and all pool address changes even when the active selector is unknown.
+Holdings and daily points end on the UTC day containing `now`. Following
+Desktop, the month ends at the latest retained observation, which can be
+later in a file with future dates. Errors distinguish `Dashboard(Error)`
+from `Periods(cashpilot_desktop_periods::Error)`.
+
+For Desktop charts use `desktop_overview`. Its `dashboard.daily` copies the
+30 labels and display-currency gains from `periods.daily` when the window
+has a convertible observation, a known total and valid gains. An empty install
+keeps its zero total and empty chart. Desktop `snapshot`, `dashboard` and
+`desktop_holdings` keep their existing payloads with `daily` omitted.
 
 The [integration tests](tests/dashboard.rs) use temporary files, read-only
 server reopens and query-only Desktop reads. They compare the same legacy

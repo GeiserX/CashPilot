@@ -127,6 +127,7 @@ mod tests {
         cache.complete(Ok(Dashboard {
             summary: Some(Default::default()),
             services: vec![],
+            daily: vec![],
         }));
         let replacement = joined.try_recv().unwrap().unwrap();
         assert!(replacement.summary.is_some());

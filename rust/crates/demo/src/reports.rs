@@ -1,4 +1,4 @@
-//! In-process only. Feed the same reopened database rows to all five GETs.
+//! In-process only. Feed the dashboard's reports to all five GETs.
 use std::sync::Arc;
 
 use axum::{
@@ -6,16 +6,13 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use cashpilot_dashboard_store::Database;
-use cashpilot_earnings::Ledger;
 use cashpilot_earnings_api::{Context, Snapshot, demo_router};
 use cashpilot_income_api::{Caller, Fixture, routes};
 use cashpilot_income_export::{HEADER, Service};
-use cashpilot_readings::{load_desktop, load_server};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-use super::{DAY, both_stores, demo_dashboard};
+use super::{DAY, desktop_snapshot, server_snapshot};
 
 async fn fetch(app: &Router, path: &str) -> Vec<u8> {
     let req = Request::get(format!("/api/earnings/{path}"))
@@ -39,20 +36,12 @@ async fn get(app: &Router, path: &str) -> Value {
 
 #[tokio::test]
 async fn both_reopened_stores_agree_on_dashboard_history_and_export() {
-    for (rows, display) in both_stores(|database| {
-        let rows = match database {
-            Database::Server { db, .. } => load_server(db),
-            Database::Desktop { store, .. } => load_desktop(store),
-        }
-        .unwrap();
-        (rows, demo_dashboard(database).unwrap().summary.unwrap())
-    }) {
-        let snapshot = Arc::new(Snapshot::new(&rows, Context::default()).unwrap());
+    for mut demo in [server_snapshot().unwrap(), desktop_snapshot().unwrap()] {
+        let display = demo.dashboard.summary.unwrap();
+        let snapshot = Arc::new(
+            Snapshot::from_reports(&demo.reports, demo.through, Context::default()).unwrap(),
+        );
         let app = demo_router(move || Some(snapshot.clone()), || DAY);
-        let mut ledger = Ledger::default();
-        for (stream, row) in &rows {
-            ledger.upsert(stream, row.clone()).unwrap();
-        }
         let summary = get(&app, "summary").await;
         assert_eq!(summary["total"], json!(display.total));
         assert_eq!(
@@ -77,7 +66,7 @@ async fn both_reopened_stores_agree_on_dashboard_history_and_export() {
                     && row["currency"] == "GRASS")
         );
 
-        let mut fixture = Fixture::new(1);
+        let mut fixture = Fixture::new(demo.through);
         for slug in ["grass", "repocket"] {
             fixture.reports.push((
                 Service {
@@ -85,7 +74,7 @@ async fn both_reopened_stores_agree_on_dashboard_history_and_export() {
                     category: "bandwidth",
                     pool: false,
                 },
-                ledger.report(slug, 1),
+                demo.reports.remove(slug).unwrap(),
             ));
         }
         let download = routes(fixture, |event| {

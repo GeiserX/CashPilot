@@ -151,6 +151,12 @@ jobs:
           cargo build --locked -p cashpilot-server -p cashpilot-worker
           ../reference/.venv/bin/python -IB compat/runtime/check.py --source ../reference --export "$RUNNER_TEMP/cashpilot-routes" | tee "$RUNNER_TEMP/http-results/runtime.txt"
 
+      - name: Compare demo chart data and CSV over the loopback listener
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-server --features demo
+          ../reference/.venv/bin/python -IB compat/demo-http/check.py --source ../reference --candidate target/debug/cashpilot-server
+
       - name: Build all ten HTTP replay clients with the same feature set
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: >-
@@ -449,6 +455,22 @@ jobs:
           (cd ../desktop-accounts-reference && GOWORK=off GOTOOLCHAIN=local go mod download)
           cargo build --locked -p cashpilot-desktop-account-replay
           python3 -IB compat/desktop-accounts/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop-account-replay
+
+      - name: Compare pool holdings and income downloads with Desktop
+        if: steps.desktop-accounts.outcome == 'success' && !cancelled()
+        run: |
+          GOMODCACHE="$(go env GOMODCACHE)"
+          export GOMODCACHE
+          cargo build --locked -p cashpilot-desktop-pools-replay
+          python3 -IB compat/desktop-pools/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop-pools-replay
+
+      - name: Verify all 30 daily points and calendar changes against Desktop
+        if: steps.desktop-accounts.outcome == 'success' && !cancelled()
+        run: |
+          GOMODCACHE="$(go env GOMODCACHE)"
+          export GOMODCACHE
+          cargo build --locked -p cashpilot-desktop-periods-replay
+          python3 -IB compat/desktop-periods/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop-periods-replay
 
   images:
     runs-on: ubuntu-latest
