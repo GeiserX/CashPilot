@@ -280,6 +280,18 @@ jobs:
           cargo build --locked -p cashpilot-earnings-replay
           ../reference/.venv/bin/python -IB compat/earnings/check.py --legacy ../reference --mapping ../mapping-reference --candidate target/debug/cashpilot-earnings-replay
 
+      - name: Check the v21 upgrade, v22 reopen and recovery with both readers
+        if: runner.os == 'Linux' && !cancelled() && steps.history.outcome == 'success' && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-account-upgrade-replay
+          ../history-reference/.venv/bin/python -IB compat/account-upgrade/check.py --legacy ../reference --mapping ../history-reference --candidate target/debug/cashpilot-account-upgrade-replay
+
+      - name: Compare owner previews and saved account rules on independent database copies
+        if: runner.os == 'Linux' && !cancelled() && steps.history.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-account-decisions-replay
+          ../history-reference/.venv/bin/python -IB compat/account-decisions/check.py --source ../history-reference --candidate target/debug/cashpilot-account-decisions-replay
+
       - name: Run Clippy
         if: '!cancelled()'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
