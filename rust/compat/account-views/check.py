@@ -23,11 +23,14 @@ CASES = {
     "legacy-linked": (12, 2, 3),
     "legacy-tie": (22, 4, 3),
     "pending": (24, 4, 3),
+    "join-today": (13, 5, 4),
+    "split-today": (26, 4, 4),
     "backfill": (12, 3, 4),
     "retired": (12, 4, 3),
     "counter-gap": (1, 2, 3),
     "quote-gap": (5, 13, 5),
     "window": (12, 2, 5),
+    "priced-zero": (0, 0, 1),
 }
 
 
@@ -45,7 +48,12 @@ def check_fixture(case, day, bodies):
         raise AssertionError(f"{case} unexpected daily gains {daily}")
     if len(breakdown) != 1 or breakdown[0]["balance"] != balance:
         raise AssertionError(f"{case} unexpected holdings {breakdown}")
-    eligible = None if case == "quote-gap" else case == "legacy-tie"
+    transition_delta = {"join-today": 13, "split-today": 14}
+    if case in transition_delta and breakdown[0]["delta"] != transition_delta[case]:
+        raise AssertionError(f"{case} unexpected first-day balance delta {breakdown}")
+    if case == "priced-zero" and (summary["total_bonus"] != 8 or summary["unpriced_platforms"]):
+        raise AssertionError(f"{case} unexpected pricing of the signup bonus {summary}")
+    eligible = None if case in {"quote-gap", "priced-zero"} else case == "legacy-tie"
     if breakdown[0]["cashout"]["eligible"] is not eligible:
         raise AssertionError(f"{case} unexpected individual cashout eligibility {breakdown}")
     if (
@@ -67,7 +75,7 @@ def replay(source, candidate, case):
         python = [sys.executable, "-IB", HERE / "reference.py", work, case, *PATHS]
         result = HISTORY["run"](python, source)
         before = HISTORY["fingerprint"](work)
-        actual = HISTORY["run"]([candidate, str(result["today"]), *PATHS], work)
+        actual = HISTORY["run"]([candidate, str(result["today"]), "2" if case == "priced-zero" else "0", *PATHS], work)
         if HISTORY["fingerprint"](work) != before:
             raise SystemExit(f"{case} replay changed the database or its directory")
 

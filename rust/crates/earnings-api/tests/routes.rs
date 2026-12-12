@@ -548,6 +548,30 @@ mod v22 {
     }
 
     #[tokio::test]
+    async fn a_zero_balance_uses_the_maximum_rate_only_with_complete_quotes() {
+        for (quote, expected_bonus) in [(Some(2.0), 8.0), (None, 0.0)] {
+            let mut ledger = Ledger::default();
+            for (source, rate) in [("mac", Some(4.0)), ("server", quote)] {
+                ledger
+                    .upsert(&account(source), close("node", 2, 0.0, "TOK", rate).1)
+                    .unwrap();
+            }
+            let summary = get(&report(&ledger, context()), "summary", 200).await;
+            assert_eq!(summary["total"], 0.0);
+            assert_eq!(summary["total_bonus"], expected_bonus);
+            assert_eq!(summary["total_adjusted"], 0.0);
+            assert_eq!(
+                summary["unpriced_platforms"],
+                if quote.is_some() {
+                    json!([])
+                } else {
+                    json!(["node"])
+                }
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn weighted_recorded_price_values_the_bonus_once_per_currency() {
         let mut ledger = Ledger::default();
         for (source, balance, rate) in [("mac", 2.0, 4.0), ("server", 6.0, 2.0)] {
