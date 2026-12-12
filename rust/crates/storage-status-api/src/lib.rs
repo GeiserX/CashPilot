@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod policy;
-pub use policy::{Caller, Failure, Fixture, Operation, StorageStatus};
+pub use policy::{Caller, DisplayPaths, Failure, Fixture, Operation, StorageStatus};
 
 use std::sync::{Arc, Mutex};
 
@@ -61,10 +61,11 @@ fn dispatch(state: Shared, request: Request, op: Operation) -> Reply {
     } else {
         None
     };
+    let paths = request.extensions().get::<DisplayPaths>();
     let result = state
         .lock()
         .map_err(|_| Failure::new(500, "Storage status unavailable"))
-        .and_then(|mut state| state.decide(op, caller, fixture));
+        .and_then(|mut state| state.decide_with_paths(op, caller, fixture, paths));
     match result {
         Ok(body) => (StatusCode::OK, Json(body)),
         Err(err) => (

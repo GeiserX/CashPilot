@@ -16,6 +16,13 @@ pub struct Caller {
 #[derive(Clone, Debug)]
 pub struct Fixture(pub Value);
 
+/// Host-supplied display labels only. These are never opened or used in placement decisions.
+#[derive(Clone, Debug)]
+pub struct DisplayPaths {
+    pub data_file: String,
+    pub external_file: Option<String>,
+}
+
 /// The storage operation a request asks for.
 #[derive(Clone, Copy, Debug)]
 pub enum Operation {
@@ -193,9 +200,15 @@ impl Status {
         self.copy == "same" && (self.file_outside || self.env_same)
     }
 
-    fn public(&self) -> Value {
+    fn public(&self, paths: Option<&DisplayPaths>) -> Value {
+        let file = if self.source == "file" {
+            paths.and_then(|p| p.external_file.as_deref())
+        } else {
+            None
+        };
         json!({
-            "source":self.source, "file":null, "file_inside":self.inside, "data_file":null,
+            "source":self.source, "file":file, "file_inside":self.inside,
+            "data_file":paths.map(|p| &p.data_file),
             "data_copy":self.copy, "env_same":self.env_same,
             "outside":(self.file_outside || self.source == "env") && self.copy == "none",
             "removable":self.removable()
@@ -293,6 +306,16 @@ impl StorageStatus {
         caller: Option<&Caller>,
         fixture: Option<&Fixture>,
     ) -> Result<Value, Failure> {
+        self.decide_with_paths(op, caller, fixture, None)
+    }
+
+    pub fn decide_with_paths(
+        &mut self,
+        op: Operation,
+        caller: Option<&Caller>,
+        fixture: Option<&Fixture>,
+        paths: Option<&DisplayPaths>,
+    ) -> Result<Value, Failure> {
         let caller = owner(caller)?;
         let input = Observations::parse(fixture)?;
         if matches!(op, Operation::Earners) {
@@ -311,7 +334,7 @@ impl StorageStatus {
             .ok_or_else(Failure::invalid)?
             .status(self.removed)?;
         if matches!(op, Operation::Status) {
-            return Ok(current.public());
+            return Ok(current.public(paths));
         }
         if !current.removable() {
             return Err(Failure::conflict());
@@ -337,6 +360,6 @@ impl StorageStatus {
             copy: "none",
             ..recheck
         }
-        .public())
+        .public(paths))
     }
 }
