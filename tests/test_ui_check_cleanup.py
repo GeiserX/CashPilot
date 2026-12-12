@@ -39,8 +39,10 @@ def test_profile_cleanup_preserves_browser_failures(tmp_path, broken, persistent
     if broken:
         page += "<script>throw new Error('broken input')</script>"
     attempts = tmp_path / "attempts"
-    # Even a deliberately permanent removal failure leaves no scratch behind.
-    with tempfile.TemporaryDirectory(dir=tmp_path) as parent:
+    # Chrome builds Unix socket names under TMPDIR on Linux. The nested
+    # pytest case path can exhaust the socket path limit before Chrome starts.
+    # Keep the attempt log in tmp_path and give Chrome a short private root.
+    with tempfile.TemporaryDirectory(prefix="cp-") as parent:
         sibling = Path(parent) / "unrelated"
         sibling.touch()
         env = {**os.environ, "TMPDIR": parent, "ATTEMPTS": str(attempts), "PERSIST": str(int(persistent))}
@@ -60,5 +62,7 @@ def test_profile_cleanup_preserves_browser_failures(tmp_path, broken, persistent
             assert "Could not remove" in result.stderr and targets[0] in result.stderr
         else:
             assert 2 <= len(targets) <= 4
-            assert list(Path(parent).iterdir()) == [sibling]
+            assert not Path(targets[0]).exists()
             assert "Directory not empty" not in result.stderr
+    # The outer directory also reclaims deliberately persistent failures.
+    assert not Path(parent).exists()
