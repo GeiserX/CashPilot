@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 LEGACY = "c3c833f44ac80b9286c31cd9650ce6cd307e5ebf"
-MAPPING = "c6c757bf8739fd5522cbaec22af97a035f65c87a"
+MAPPING = "2391fbcf78073e44a4550a60c1a745b3553a98a5"
 REFERENCE = Path(__file__).resolve().with_name("reference.py")
 ACCOUNTS = {"server": "00000000-0000-4000-8000-000000000001", "desktop": "00000000-0000-4000-8000-000000000002"}
 
@@ -88,12 +88,9 @@ LEGACY_DIFFERENCES = {
         "services": ([["USD", 12, 11, 12]] * 4, [["USD", 12, 11, 12]]),
     },
     ("late-close", "imported"): {
-        "dashboard_usd": (4.25, 2),
-        "latest": (2.25, 2),
-        "latest_usd": (2.25, 2),
-        "history": (SERVER_HISTORY + [[0, "USD", 2.25]], SERVER_HISTORY),
-        "services": ([["USD", 2, 1, 2], ["USD", 2.25, 1, 2.25]], [["USD", 2, 1, 2]]),
-        "daily_rate": (1.125, 1),
+        "dashboard_usd": (4.25, 2.25),
+        "history": (SERVER_HISTORY + [[0, "USD", 2.25]], SERVER_HISTORY[:-1] + [[0, "USD", 2.25]]),
+        "services": ([["USD", 2, 1, 2], ["USD", 2.25, 1, 2.25]], [["USD", 2.25, 1, 2.25]]),
     },
     ("switch", "initial"): {"dashboard_usd": (50, 0)},
 }
@@ -137,6 +134,11 @@ def compare(label, name, expected, actual):
                 raise SystemExit(f"{label}/{name}/{phase}/{field} (Python, Rust) expected {target!r}, got {pair!r}")
             if field in differences:
                 print(f"Known difference {label}/{name}/{phase}/{field} Python {pair[0]} Rust {pair[1]}")
+    if name == "late-close":
+        for side, result in [("Python", expected), ("Rust", actual)]:
+            close = result["imported"]
+            if (close["latest"], close["latest_usd"], close["daily_rate"]) != (2.25, 2.25, 1.125):
+                raise SystemExit(f"{label}/{name}/{side} expected the later untagged close and its daily rate")
     if "review" in expected:
         if expected["initial"] != expected["previewed"] or expected["initial"] != expected["refused"]:
             raise SystemExit(f"{label}/{name} changed before approval")

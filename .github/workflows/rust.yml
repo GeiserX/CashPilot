@@ -128,13 +128,13 @@ jobs:
           cargo build --locked -p cashpilot-server -p cashpilot-worker
           ../reference/.venv/bin/python -IB compat/runtime/check.py --source ../reference --export "$RUNNER_TEMP/cashpilot-routes"
 
-      - name: Check out the provisional account mapping reference
+      - name: Check out the merged account mapping reference
         id: mapping
         if: runner.os == 'Linux' && !cancelled()
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: c6c757bf8739fd5522cbaec22af97a035f65c87a
+          ref: 2391fbcf78073e44a4550a60c1a745b3553a98a5
           path: mapping-reference
 
       - name: Compare legacy and account-aware earnings queries on synthetic databases
