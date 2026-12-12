@@ -2,7 +2,7 @@
 
 Run on a disposable Ubuntu runner with Python 3.13, uv and stable Rust.
 The first twelve cases originally ran against `254ec12`. All 23 cases now
-use `49bbadf50d295894797844cd0e37ea1b253a7355`. Place the candidate and the
+use `2391fbcf78073e44a4550a60c1a745b3553a98a5`. Place the candidate and the
 trusted Python checkout in sibling directories. Name the Python checkout
 `mapping-reference`. Disable persisted checkout credentials,
 supply no secrets and keep user volumes unmounted. From the candidate's

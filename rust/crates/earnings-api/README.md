@@ -28,7 +28,7 @@ let app = demo_router(move || Some(snapshot.clone()), || 86_400);
 
 ## Revised account mapping
 
-For CashPilot `49bbadf`, use `Snapshot::from_mapped_ledger` with a
+For CashPilot `2391fbc`, use `Snapshot::from_mapped_ledger` with a
 `Ledger::account_mapping()` ledger or `Snapshot::from_mapped_reports`
 with its saved reports. The breakdown sums signed changes only for
 comparable accounts and supplies the largest balance in
