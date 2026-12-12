@@ -54,7 +54,7 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Check out the Python migration, fleet and HTTP reference
+      - name: Check out the pinned Python application
         id: reference
         if: runner.os == 'Linux' && !cancelled()
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,6 +62,12 @@ jobs:
           persist-credentials: false
           ref: c3c833f44ac80b9286c31cd9650ce6cd307e5ebf
           path: reference
+
+      - name: Compare job registration and notification decisions with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-domain-replay
+          python3 -IB compat/domain/check.py --source ../reference --candidate target/debug/cashpilot-domain-replay
 
       - name: Compare fleet messages
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
