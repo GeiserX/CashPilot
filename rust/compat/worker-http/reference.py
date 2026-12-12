@@ -3,11 +3,17 @@
 import asyncio
 import json
 import os
+import runpy
 import sys
 from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+
+SCENARIOS = {
+    name: runpy.run_path(str(Path(__file__).resolve().with_name(name + ".py")))
+    for name in ("archive_success", "copy_success", "direct_success", "plan_success", "readiness_success")
+}
 
 
 def isolate(work):
@@ -154,6 +160,8 @@ async def observe(client, worker, probe):
 
     with ExitStack() as stack:
         dependencies(stack, worker, probe["fixture"])
+        if scenario := probe["fixture"].get("_scenario"):
+            SCENARIOS[scenario]["configure"](stack, worker, probe)
         gate = stack.enter_context(patch.object(worker, "_verify_api_key", side_effect=identity))
         response = await client.request(
             probe["method"],
