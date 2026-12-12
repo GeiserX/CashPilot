@@ -441,7 +441,113 @@ fn vacuum_is_gated_across_restarts_and_only_records_success() {
         scheduler.finish(find(&startup, DbVacuum), at(10), Outcome::Success),
         [Action::SaveVacuumStamp(at(10).wall)]
     );
+    scheduler.vacuum_saved(at(10).wall, true);
+    assert_eq!(scheduler.last_vacuum_at(), Some(at(10).wall));
     assert!(!runs(&scheduler.tick(at(week + 1))).any(|r| r.job == DbVacuum));
+}
+
+#[test]
+fn a_failed_vacuum_stamp_write_keeps_the_next_weekly_run_eligible() {
+    let week = 7 * 86400;
+    // Startup vacuum one second after registration, as in the server.
+    let (mut scheduler, startup) = start();
+    let run = find(&startup, DbVacuum);
+    assert_eq!(
+        scheduler.finish(run, at(1), Outcome::Success),
+        [Action::SaveVacuumStamp(at(1).wall)]
+    );
+    // Not saved yet: the cooldown has not moved.
+    assert_eq!(scheduler.last_vacuum_at(), None);
+    scheduler.vacuum_saved(at(1).wall, false);
+    assert_eq!(scheduler.last_vacuum_at(), None);
+    let run = find(&scheduler.tick(at(week)), DbVacuum);
+    assert_eq!(
+        scheduler.finish(run, at(week + 5), Outcome::Success),
+        [Action::SaveVacuumStamp(at(week + 5).wall)]
+    );
+    scheduler.vacuum_saved(at(week + 5).wall, true);
+    assert_eq!(scheduler.last_vacuum_at(), Some(at(week + 5).wall));
+    // A later failed write keeps that saved stamp rather than clearing it.
+    let run = find(&scheduler.tick(at(3 * week)), DbVacuum);
+    scheduler.finish(run, at(3 * week + 1), Outcome::Success);
+    scheduler.vacuum_saved(at(3 * week + 1).wall, false);
+    assert_eq!(scheduler.last_vacuum_at(), Some(at(week + 5).wall));
+}
+
+#[test]
+fn a_confirmed_vacuum_stamp_holds_the_next_weekly_run() {
+    let week = 7 * 86400;
+    let (mut scheduler, startup) = start();
+    scheduler.finish(find(&startup, DbVacuum), at(1), Outcome::Success);
+    scheduler.vacuum_saved(at(1).wall, true);
+    assert_eq!(scheduler.last_vacuum_at(), Some(at(1).wall));
+    // One second short of a week: skipped, like the server's durable gate.
+    assert!(!runs(&scheduler.tick(at(week))).any(|r| r.job == DbVacuum));
+    assert!(runs(&scheduler.tick(at(2 * week))).any(|r| r.job == DbVacuum));
+}
+
+#[test]
+fn stale_and_duplicate_vacuum_save_reports_are_ignored() {
+    let restored = Restored {
+        last_vacuum_at: Some(sec(5)),
+        ..Default::default()
+    };
+    let (mut scheduler, startup) = Scheduler::start(Config::default(), at(0), at(0), restored);
+    // Reports with no pending stamp change nothing.
+    scheduler.vacuum_saved(at(0).wall, true);
+    assert_eq!(scheduler.last_vacuum_at(), Some(sec(5)));
+    scheduler.finish(find(&startup, DbVacuum), at(3), Outcome::Success);
+    // A report for a stamp that was never emitted is stale.
+    scheduler.vacuum_saved(at(2).wall, true);
+    assert_eq!(scheduler.last_vacuum_at(), Some(sec(5)));
+    scheduler.vacuum_saved(at(3).wall, true);
+    assert_eq!(scheduler.last_vacuum_at(), Some(at(3).wall));
+    // A late duplicate failure cannot roll the saved stamp back.
+    scheduler.vacuum_saved(at(3).wall, false);
+    assert_eq!(scheduler.last_vacuum_at(), Some(at(3).wall));
+    // Failed and cancelled vacuums ask for no write.
+    let (mut scheduler, startup) = start();
+    let run = find(&startup, DbVacuum);
+    assert_eq!(
+        scheduler.finish(run, at(1), Outcome::Failed),
+        [Action::Failed(run)]
+    );
+    assert_eq!(scheduler.last_vacuum_at(), None);
+}
+
+#[test]
+fn postprocessing_failure_after_gather_keeps_the_settling_latch() {
+    let (mut scheduler, _) = start();
+    let actions = scheduler.tick(at(3600));
+    let run = begin(&mut scheduler, &actions, at(3600));
+    scheduler.collectors_ran(run);
+    scheduler.finish(run, at(3601), Outcome::Failed);
+    let health = scheduler.health();
+    assert!(health.collectors_ran_since_start);
+    assert_eq!(health.alert, Some(CollectionAlert::Failed));
+    assert_eq!(health.last_success_wall, None);
+}
+
+#[test]
+fn failure_before_gather_and_stale_gather_reports_leave_the_latch_unset() {
+    let (mut scheduler, _) = start();
+    let actions = scheduler.tick(at(3600));
+    let Action::BeginCollection(run) = actions[0] else {
+        panic!()
+    };
+    // Before the attempt write is confirmed the report is premature.
+    scheduler.collectors_ran(run);
+    assert!(!scheduler.health().collectors_ran_since_start);
+    begin(&mut scheduler, &actions, at(3600));
+    scheduler.finish(run, at(3601), Outcome::Failed);
+    assert!(!scheduler.health().collectors_ran_since_start);
+    // A report from the finished run cannot mark the next one.
+    let next = scheduler.collect_now(at(3602));
+    let next = begin(&mut scheduler, &next, at(3602));
+    scheduler.collectors_ran(run);
+    assert!(!scheduler.health().collectors_ran_since_start);
+    scheduler.collectors_ran(next);
+    assert!(scheduler.health().collectors_ran_since_start);
 }
 
 #[test]
@@ -479,14 +585,16 @@ fn fake_driver_dispatches_every_job_for_a_week_without_misses_or_overlap() {
             match action {
                 Action::Run(run) => {
                     *counts.entry(run.job).or_insert(0usize) += 1;
+                    if run.job == Collect {
+                        scheduler.collectors_ran(run);
+                    }
                     pending.extend(scheduler.finish(run, now, Outcome::Success));
                 }
                 Action::BeginCollection(run) => {
                     pending.extend(scheduler.collection_started(run, now, true))
                 }
-                Action::StartFleetListener
-                | Action::SaveCollectionSuccess
-                | Action::SaveVacuumStamp(_) => {}
+                Action::SaveVacuumStamp(stamp) => scheduler.vacuum_saved(stamp, true),
+                Action::StartFleetListener | Action::SaveCollectionSuccess => {}
                 other => panic!("unexpected action {other:?}"),
             }
         }
