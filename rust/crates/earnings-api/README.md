@@ -45,15 +45,16 @@ to the supplied ledger.
 
 - Summary and breakdown use one current row per platform and currency.
   The latest date comes from current accounts only. The breakdown shows
-  their summed balance and signed change against their previous balances.
+  their summed balance and signed change within the same account series
+  and unit. On a link or split, a new series starts with zero previous
+  balance for this trend. Accruals still carry the prior winning close.
   Only the largest individual balance can satisfy a cashout minimum.
 - Apply the signup offset once per current platform and currency. Cached
   prices take precedence. With complete recorded coverage, the fallback
   rate is weighted by balance. With partial coverage, include the known
   USD subtotal, prorate the adjusted balance, and flag the platform once.
-  For a fully priced zero balance the ledger exposes no maximum recorded
-  rate. Without a cached rate the API can value the zero, but cannot
-  price a separate nonzero bonus as Python does in that case.
+  With complete coverage and zero balance, use the maximum recorded
+  quote to price a separate nonzero bonus, following the v22 query.
 - Daily and summary gains use the same recorded USD accruals. History
   groups observed balances by date, platform and currency, including
   retired accounts. Every v22 period caps the newest rows at 50,000.

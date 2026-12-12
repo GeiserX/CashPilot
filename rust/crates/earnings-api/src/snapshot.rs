@@ -159,7 +159,6 @@ fn latest_usd(rows: &Closes<'_>) -> f64 {
 enum Recorded {
     Rate(Option<f64>),
     Partial(f64),
-    PricedZero,
 }
 
 impl Recorded {
@@ -171,7 +170,7 @@ impl Recorded {
             return Self::Partial(priced);
         }
         if balance == 0.0 {
-            return Self::PricedZero;
+            return Self::Rate(value.maximum_rate);
         }
         let rate = priced / balance;
         if rate.is_finite() && rate > 0.0 {
@@ -216,7 +215,6 @@ impl<'a> Totals<'a> {
                     Recorded::Rate(Some(rate)) if rate.is_finite() && rate > 0.0 => {
                         Some(rate * amount)
                     }
-                    Recorded::PricedZero if amount == 0.0 => Some(0.0),
                     _ => None,
                 })
         };
