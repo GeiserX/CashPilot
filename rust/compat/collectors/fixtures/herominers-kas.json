@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "slug": "herominers-kas",
+  "source": "web",
+  "currency": "KAS",
+  "arguments": {
+    "address": "kaspa:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+  },
+  "cases": [
+    {
+      "id": "success",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/stats_address",
+          "status": 200,
+          "json": {
+            "stats": {
+              "balance": "40828934717",
+              "paid": "987654321",
+              "lastShare": "1799999999"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 408.28934717
+      }
+    },
+    {
+      "id": "one-sompi-stale",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/stats_address",
+          "status": 200,
+          "json": {
+            "stats": {
+              "balance": "1",
+              "lastShare": "1799900000"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 1e-08,
+        "warning": true
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/stats_address",
+          "status": 200,
+          "json": {
+            "stats": {
+              "balance": "0"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0
+      }
+    },
+    {
+      "id": "unseen",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/stats_address",
+          "status": 200,
+          "json": {
+            "error": "Not found"
+          }
+        }
+      ],
+      "expected": {
+        "state": "unknown",
+        "balance": null,
+        "error_kind": null
+      }
+    },
+    {
+      "id": "invalid-address",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/stats_address",
+          "status": 200,
+          "json": {
+            "error": "Invalid address"
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "auth"
+      }
+    },
+    {
+      "id": "numeric-units",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/stats_address",
+          "status": 200,
+          "json": {
+            "stats": {
+              "balance": 100
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
+      "id": "pool-denied",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/stats_address",
+          "status": 401,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "transient"
+      }
+    }
+  ],
+  "now_unix": 1800000000
+}
