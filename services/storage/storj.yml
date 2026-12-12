@@ -187,6 +187,8 @@ platforms: [docker, windows, linux]
 
 collector:
   type: api
+  # The built-in local dashboard URL also identifies a collection stream.
+  account_setting_optional: true
   # Days the balance can stand still while this works normally.
   # A new node is vetted by each satellite for about a month before it is
   # given much data, so a month of a still balance is normal at the start.
