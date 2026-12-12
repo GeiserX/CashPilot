@@ -1,0 +1,142 @@
+{
+  "proxy-directory": {
+    "fixtures": {
+      "empty": {},
+      "directory": {
+        "proxies": [
+          {"id": 3, "definition": {"name": "Amber", "kind": "http", "cap_gb": 2, "reset_day": 5},
+           "state": {"used_bytes": 512, "period_start": "2025-01-05"},
+           "copies": [{"worker_id": 7, "slug": "alpha", "stopped_by_cap": true}]},
+          {"id": 8, "definition": {"name": "Blue", "kind": "socks5", "rotating": true}}
+        ],
+        "workers": [{"id": 7, "name": "North"}]
+      }
+    },
+    "requests": {
+      "read": ["GET", "/api/proxies"],
+      "missing-name": ["POST", "/api/proxies", {}],
+      "bad-kind": ["POST", "/api/proxies", {"name": "Sample", "kind": "other"}],
+      "missing-text": ["POST", "/api/proxies/import", {}],
+      "edit-missing": ["PATCH", "/api/proxies/9", {"name": "Sample"}],
+      "remove-used": ["DELETE", "/api/proxies/3"],
+      "remove": ["DELETE", "/api/proxies/8"]
+    }
+  },
+  "compose": {
+    "fixtures": {
+      "empty": {},
+      "catalog": {
+        "services": [
+          {"slug": "alpha", "name": "Alpha", "docker": {"image": "preview-alpha:one", "image_by_arch": {"arm64": "preview-alpha:arm"}}},
+          {"slug": "beta", "name": "Beta", "docker": {"image": "preview-beta:two", "init": false, "stop_timeout": 24}},
+          {"slug": "retired", "name": "Retired", "status": "dead", "docker": {"image": "preview-old"}},
+          {"slug": "bare", "name": "Bare"}
+        ],
+        "workers": [{"id": 7}]
+      }
+    },
+    "requests": {
+      "all": ["GET", "/api/compose"],
+      "single": ["GET", "/api/compose/alpha"],
+      "arm": ["GET", "/api/compose/alpha?arch=aarch64&worker_id=7"],
+      "multi": ["POST", "/api/compose", {"slugs": ["beta", "absent", "alpha", "beta", "retired"]}],
+      "missing": ["GET", "/api/compose/absent"],
+      "retired": ["GET", "/api/compose/retired"],
+      "bare": ["GET", "/api/compose/bare"],
+      "empty-list": ["POST", "/api/compose", {"slugs": []}],
+      "missing-list": ["POST", "/api/compose", {}],
+      "bad-worker": ["GET", "/api/compose?worker_id=bad"],
+      "unknown-worker": ["GET", "/api/compose?worker_id=99&arch=bad"],
+      "bad-arch": ["GET", "/api/compose/alpha?arch=bad"],
+      "bad-arch-multi": ["POST", "/api/compose", {"slugs": ["alpha"], "arch": "bad", "worker_id": 99}]
+    }
+  },
+  "score-history": {
+    "fixtures": {
+      "empty": {},
+      "labels": {
+        "config": {"ip_checks": "local"},
+        "workers": [
+          {"system_info": {"egress_ip": "exit-blue"}},
+          {"system_info": {"egress_ip": "exit-mobile", "os": "Android"}},
+          {"system_info": {"egress_ip": "exit-green", "egress_network_type": "residential"}}
+        ],
+        "proxies": [
+          {"state": {"last_exit_ip": "exit-amber"}},
+          {"definition": {"rotating": true}, "state": {"last_test_exit_ip": "exit-violet"}}
+        ],
+        "history": {"exit-green": {"local": {"verdict": "good", "score": 100, "ip_type": "residential", "reasons": ["worker_says_residential"]}}}
+      },
+      "disabled": {"config": {"ip_checks": "off"}, "workers": [{"system_info": {"egress_ip": "exit-blue"}}]}
+    },
+    "requests": {
+      "read": ["GET", "/api/ip-scores"],
+      "refresh": ["POST", "/api/ip-scores/refresh", {"ip": "exit-blue"}],
+      "unknown": ["POST", "/api/ip-scores/refresh", {"ip": "exit-unknown"}],
+      "invalid": ["POST", "/api/ip-scores/refresh", {}],
+      "checks": ["GET", "/api/ip-checks"]
+    }
+  },
+  "supporter": {
+    "fixtures": {
+      "empty": {},
+      "stale": {"initial": {"verified": false}},
+      "named": {"initial": {"verified": true, "issued": "2024-06-09", "name": "  Sample   Club  "}},
+      "unnamed": {"initial": {"verified": true, "issued": "2024-02-29"}}
+    },
+    "requests": {
+      "read": ["GET", "/api/supporter-key"],
+      "invalid": ["PUT", "/api/supporter-key", {}],
+      "blank": ["PUT", "/api/supporter-key"],
+      "remove": ["DELETE", "/api/supporter-key"]
+    }
+  },
+  "identity-metadata": {
+    "fixtures": {
+      "empty": {"services": {}, "workers": {}, "records": {}, "rows": []},
+      "ledger": {
+        "services": {"alpha": {"name": "Alpha", "deployable": true, "fields": {"DISPLAY_NAME": "Display name"}}},
+        "workers": {"7": "North"}, "records": {},
+        "rows": [
+          {"id": 1, "slug": "alpha", "worker_id": 7, "key": "DISPLAY_NAME", "kind": "env", "status": "active"},
+          {"id": 2, "slug": "alpha", "worker_id": 9, "key": "DISPLAY_NAME", "kind": "env", "status": "retired", "instance": "p2"}
+        ]
+      }
+    },
+    "requests": {
+      "read": ["GET", "/api/identities"],
+      "reuse": ["GET", "/api/identities/reuse/alpha?key=DISPLAY_NAME&worker_id=7"],
+      "missing-field": ["GET", "/api/identities/reuse/alpha"],
+      "incomplete": ["POST", "/api/identities", {"slug": "alpha", "label": "Display name"}],
+      "remove-active": ["DELETE", "/api/identities/1"],
+      "remove": ["DELETE", "/api/identities/2"]
+    }
+  },
+  "enrollment": {
+    "fixtures": {
+      "empty": {"now": 1735689600},
+      "configured": {"now": 1735689600, "configured": true, "metadata_only": true},
+      "history": {
+        "now": 1735689600, "configured": true, "from_env": true, "metadata_only": true,
+        "records": [
+          {"id": 1, "name": "Past", "created_at": 1735686000, "expires_at": "2025-01-01 00:00:00"},
+          {"id": 4, "name": "Live", "created_at": 1735689600, "expires_at": "2025-01-01 01:00:00"},
+          {"id": 2, "name": "Used", "upgrade_mode": "managed", "client_id": 2, "created_at": 1735686000, "expires_at": "2025-01-01 00:00:00", "used_at": 1735686100},
+          {"id": 3, "name": "Revoked", "revoked": true, "created_at": 1735686600, "expires_at": "2025-01-01 00:10:00"}
+        ],
+        "workers": [{"id": 7, "client_id": 2, "online": true, "confirmed": true}]
+      }
+    },
+    "requests": {
+      "status": ["GET", "/api/fleet/api-key"],
+      "read": ["GET", "/api/fleet/enrollment-tokens"],
+      "live": ["GET", "/api/fleet/enrollment-tokens/4"],
+      "used": ["GET", "/api/fleet/enrollment-tokens/2?probe=false"],
+      "expired": ["GET", "/api/fleet/enrollment-tokens/1"],
+      "revoke": ["DELETE", "/api/fleet/enrollment-tokens/4"],
+      "revoke-used": ["DELETE", "/api/fleet/enrollment-tokens/2"],
+      "bad-name": ["POST", "/api/fleet/enrollment-tokens", {"name": "bad name", "ui_url": "", "address": ""}],
+      "bad-mode": ["POST", "/api/fleet/enrollment-tokens", {"name": "Box", "upgrade_mode": "bad", "ui_url": "", "address": ""}]
+    }
+  }
+}
