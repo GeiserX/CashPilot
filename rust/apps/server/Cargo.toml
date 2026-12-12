@@ -8,8 +8,12 @@ publish.workspace = true
 [features]
 demo = [
     "dep:cashpilot-dashboard",
+    "dep:cashpilot-dashboard-store",
     "dep:cashpilot-demo",
+    "dep:cashpilot-earnings-api",
     "dep:cashpilot-i18n",
+    "dep:cashpilot-income-api",
+    "dep:cashpilot-income-export",
     "dep:cashpilot-web",
     "axum/json",
     "tokio/sync",
@@ -17,9 +21,13 @@ demo = [
 
 [dependencies]
 cashpilot-dashboard = { path = "../../crates/dashboard", optional = true }
+cashpilot-dashboard-store = { path = "../../crates/dashboard-store", optional = true }
 cashpilot-demo = { path = "../../crates/demo", optional = true }
+cashpilot-earnings-api = { path = "../../crates/earnings-api", optional = true }
 cashpilot-health = { path = "../../crates/health" }
 cashpilot-i18n = { path = "../../crates/i18n", optional = true }
+cashpilot-income-api = { path = "../../crates/income-api", optional = true }
+cashpilot-income-export = { path = "../../crates/income-export", optional = true }
 cashpilot-web = { path = "../web", optional = true, default-features = false, features = ["ssr"] }
 tokio = { version = "1", features = ["macros", "rt"] }
 axum = { version = "0.8", default-features = false, features = ["tokio"] }
