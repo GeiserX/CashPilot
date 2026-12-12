@@ -9,16 +9,24 @@ and supply no secrets. Place these checkouts inside the candidate root.
 | `reference/` | `c3c833f44ac80b9286c31cd9650ce6cd307e5ebf` | Legacy main, untagged sources |
 | `mapping-reference/` | `2391fbcf78073e44a4550a60c1a745b3553a98a5` | Merged account mapping, including untagged sources |
 
+This ledger comparison uses the merged mapping pin, because the late untagged
+close follows the merged rules. The other account comparisons (eligibility,
+upgrade, history, import, owner decisions, earnings views and CSV) share the
+`history-reference/` checkout at `254ec122f98d9f741be9c400f5fe8b3c86693400`.
+`verify_reference.py` checks that checkout and its source contracts before
+those comparisons run. Keep the legacy reference fixed.
+
 From the candidate's `rust/` directory, run the following commands. Both
 pins have identical `pyproject.toml` and `uv.lock`. Each Python process loads
 the application from its own checkout using the same frozen environment.
 
 ```sh
+python3 -IB compat/earnings/verify_reference.py ../history-reference
 python -m pip install --only-binary=:all: uv
 uv sync --frozen --project ../reference --python 3.13 --no-install-project
 cargo build --locked -p cashpilot-earnings-replay
 ../reference/.venv/bin/python -IB compat/earnings/check.py \
-  --legacy ../reference --mapping ../mapping-reference \
+  --legacy ../reference --mapping ../history-reference \
   --candidate target/debug/cashpilot-earnings-replay
 ```
 
