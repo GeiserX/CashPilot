@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "Gering im reinen BEACON-Modus (nur ausgehend, keine eingehenden Ports). Der RELAY-Modus öffnet die Ports 53, 80, 443 und 2268 und liefert CDN-Verkehr aus, deshalb lehnt CashPilot ihn ab."
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "Registriere jeden BEACON auf app.blockcast.network mit der Hardware ID und dem Challenge Key, die `blockcastd init` ausgibt. Punkte gibt es nach 24 Stunden online."
-  source: "51c8a4248e24"
+  text: "Registriere jeden BEACON auf https://app.blockcast.network/?referral-code=GQ5pYd mit der Hardware ID und dem Challenge Key, die `blockcastd init` ausgibt. Punkte gibt es nach 24 Stunden online."
+  source: "413cf0b00028"
 blockcast.rating.cons.0.text:
   text: "Die BEACON-Dokumentation führt Belohnungen als „bald verfügbar“ und nennt weder eine Auszahlungsmethode noch einen Zeitplan."
   source: "72e4c2cc9d27"

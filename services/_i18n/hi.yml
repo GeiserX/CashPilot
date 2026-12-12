@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "केवल BEACON मोड में कम (केवल आउटबाउंड, कोई इनबाउंड पोर्ट नहीं)। RELAY मोड पोर्ट 53, 80, 443 और 2268 खोलता है और CDN ट्रैफ़िक देता है, इसलिए CashPilot उसे मना करता है।"
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "हर BEACON को app.blockcast.network पर `blockcastd init` से छपे Hardware ID और Challenge Key से रजिस्टर करें। 24 घंटे ऑनलाइन रहने के बाद पॉइंट शुरू होते हैं।"
-  source: "51c8a4248e24"
+  text: "हर BEACON को https://app.blockcast.network/?referral-code=GQ5pYd पर `blockcastd init` से छपे Hardware ID और Challenge Key से रजिस्टर करें। 24 घंटे ऑनलाइन रहने के बाद पॉइंट शुरू होते हैं।"
+  source: "413cf0b00028"
 blockcast.rating.cons.0.text:
   text: "BEACON दस्तावेज़ में रिवॉर्ड को जल्द आने वाला बताया गया है, और निकासी का कोई तरीका या शेड्यूल नहीं दिया गया है।"
   source: "72e4c2cc9d27"

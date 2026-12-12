@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "在仅 BEACON 模式下较低（仅出站，无入站端口）。RELAY 模式会开放端口 53、80、443 和 2268 并提供 CDN 流量，因此 CashPilot 拒绝使用它。"
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "用 `blockcastd init` 输出的 Hardware ID 和 Challenge Key 在 app.blockcast.network 注册每个 BEACON。在线 24 小时后开始计积分。"
-  source: "51c8a4248e24"
+  text: "用 `blockcastd init` 输出的 Hardware ID 和 Challenge Key 在 https://app.blockcast.network/?referral-code=GQ5pYd 注册每个 BEACON。在线 24 小时后开始计积分。"
+  source: "413cf0b00028"
 blockcast.rating.cons.0.text:
   text: "BEACON 文档将奖励列为即将推出，没有给出提现方式或时间表。"
   source: "72e4c2cc9d27"

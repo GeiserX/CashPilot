@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "Yalnızca BEACON modunda düşük (yalnızca giden trafik, gelen port yok). RELAY modu 53, 80, 443 ve 2268 portlarını açar ve CDN trafiği sunar, bu yüzden CashPilot onu reddeder."
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "Her BEACON'ı app.blockcast.network'te, `blockcastd init` komutunun yazdırdığı Hardware ID ve Challenge Key ile kaydedin. Puanlar 24 saat çevrimiçi kaldıktan sonra başlar."
-  source: "51c8a4248e24"
+  text: "Her BEACON'ı https://app.blockcast.network/?referral-code=GQ5pYd adresinde `blockcastd init` komutunun yazdırdığı Hardware ID ve Challenge Key ile kaydedin. Puanlar 24 saat çevrimiçi kaldıktan sonra başlar."
+  source: "413cf0b00028"
 blockcast.rating.cons.0.text:
   text: "BEACON belgeleri ödülleri yakında olarak listeler ve herhangi bir para çekme yöntemi ya da takvimi vermez."
   source: "72e4c2cc9d27"

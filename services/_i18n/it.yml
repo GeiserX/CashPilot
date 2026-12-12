@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "Basso in modalità solo BEACON (solo in uscita, nessuna porta in ingresso). La modalità RELAY apre le porte 53, 80, 443 e 2268 e serve traffico CDN, quindi CashPilot la rifiuta."
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "Registra ogni BEACON su app.blockcast.network con l'Hardware ID e la Challenge Key stampati da `blockcastd init`. I punti partono dopo 24 ore online."
-  source: "51c8a4248e24"
+  text: "Registra ogni BEACON su https://app.blockcast.network/?referral-code=GQ5pYd con l'Hardware ID e la Challenge Key stampati da `blockcastd init`. I punti partono dopo 24 ore online."
+  source: "413cf0b00028"
 blockcast.rating.cons.0.text:
   text: "La documentazione di BEACON indica le ricompense come in arrivo e non fornisce alcun metodo di prelievo né calendario."
   source: "72e4c2cc9d27"

@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "منخفض في وضع BEACON فقط (اتصالات صادرة فقط، دون منافذ واردة). يفتح وضع RELAY المنافذ 53 و80 و443 و2268 ويقدّم حركة CDN، لذلك يرفضه CashPilot."
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "سجّل كل BEACON في app.blockcast.network باستخدام Hardware ID وChallenge Key اللذين يطبعهما `blockcastd init`. تبدأ النقاط بعد 24 ساعة من الاتصال."
-  source: "51c8a4248e24"
+  text: "سجّل كل BEACON في https://app.blockcast.network/?referral-code=GQ5pYd باستخدام Hardware ID وChallenge Key اللذين يطبعهما `blockcastd init`. تبدأ النقاط بعد 24 ساعة من الاتصال."
+  source: "413cf0b00028"
 blockcast.rating.cons.0.text:
   text: "تذكر وثائق BEACON أن المكافآت قادمة قريبًا، ولا تقدّم أي طريقة للسحب ولا جدولًا زمنيًا له."
   source: "72e4c2cc9d27"
