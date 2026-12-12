@@ -42,7 +42,10 @@ docker:
       description: "Your Bitping account password. Used once to create the node session, which then persists in the data volume."
   ports: []
   volumes:
-    - "bitping-data:/root/.bitping"
+    # bitpingd keeps its session and node keypair in ~/.bitpingd/node.db
+    # (HOME=/root in the image), as Bitping's own install guide mounts it:
+    # https://bitping.com/help/nodes/installing-the-node (checked 2026-12-09).
+    - "bitping-data:/root/.bitpingd"
   command: ""
   network_mode: ""
   privileged: false
@@ -58,7 +61,7 @@ docker:
   notes: >
     Authentication is fully non-interactive: the daemon reads BITPING_EMAIL and
     BITPING_PASSWORD at startup and stores the resulting session in the
-    /root/.bitping volume mount.
+    /root/.bitpingd volume mount.
 
 requirements:
   residential_ip: false
@@ -97,7 +100,7 @@ platforms: [docker, windows, macos, linux]
 
 collector:
   type: api
-  notes: "Dashboard at app.bitping.com. Credentials persisted in /root/.bitping volume."
+  notes: "Dashboard at app.bitping.com. Credentials persisted in /root/.bitpingd volume."
   credential_hint: "Use your Bitping account email and password (same as <a href='https://nodes.bitping.com' target='_blank'>nodes.bitping.com</a>)."
 
 payout:
