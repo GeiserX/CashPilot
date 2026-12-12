@@ -33,3 +33,28 @@
   font-weight: 600;
 }
 #cp-screen:focus-visible { outline: 2px solid #46b37f; outline-offset: -2px; }
+
+/* Keep the category label legible when WebKitGTK paints native controls
+   with a light theme inside the dark desktop window. */
+#cp-screen .cp-catalog select {
+  appearance: none;
+  -webkit-appearance: none;
+  color-scheme: dark;
+  color: #e2e5e9;
+  background-color: #101214;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+                    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-size: .4rem .4rem;
+  background-repeat: no-repeat;
+  background-position: right 1.15rem center, right .75rem center;
+  padding-inline-end: 2.5rem;
+}
+#cp-screen .cp-catalog[dir="rtl"] select {
+  background-position: left .75rem center, left 1.15rem center;
+}
+@media (forced-colors: active) {
+  #cp-screen .cp-catalog select {
+    appearance: auto;
+    background-image: none;
+  }
+}
