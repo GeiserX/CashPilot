@@ -100,10 +100,19 @@ Desktop follows the existing pricing policy and the daily account cases in
 through the requested UTC day. Go limits its summary to a recent window.
 The shared dashboard aggregates holdings by native unit and exposes no
 account IDs or per-account breakdown. Go selects the active pool address
-using local settings. This adapter has no address selection, so a requested
+using local settings. The generic snapshot has no address selection, so a requested
 pool with tagged closes returns `UnsupportedPool` instead of adding every
 address. The raw loader still returns the closes. Legacy pool reads retain
 the existing daily view and cannot establish the active address.
+
+For a Desktop dashboard with pools, use `desktop_holdings` and a map
+of service slugs to the host's resolved selectors. The active balance uses
+the last matching successful observation through the supplied UTC day.
+Missing selectors and unknown addresses produce an unavailable row.
+The ordinary services and pool matches share one SQLite read transaction.
+A caller's existing transaction stays open. For income exports, supply
+all observations to `cashpilot_desktop_pools::income_steps`. The active
+holding alone cannot reconstruct a previous address period.
 
 The [integration tests](tests/dashboard.rs) use temporary files, read-only
 server reopens and query-only Desktop reads. They compare the same legacy
