@@ -11695,6 +11695,10 @@
     "text": "รวมประวัติ · คำนวณยอดรวมในอดีตใหม่ด้วย",
     "source": "16b8811ee557"
   },
+  "mapping.legacy": {
+    "text": "เดิม",
+    "source": "1432897a6136"
+  },
   "mapping.link": {
     "text": "นับเป็นบัญชีเดียว",
     "source": "2ee535135fa4"
@@ -11706,6 +11710,10 @@
   "mapping.saved": {
     "text": "บันทึกแล้ว",
     "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "แทนที่การเปลี่ยนแปลงที่กำหนดไว้สำหรับแหล่งที่เลือก",
+    "source": "a7765fd6dc4d"
   },
   "mapping.scope": {
     "text": "ช่วงเวลาที่ใช้",
@@ -11728,8 +11736,8 @@
     "source": "87ea0ac23856"
   },
   "mapping.unpriced": {
-    "text": "ไม่รวมในรายได้ USD",
-    "source": "387f6b964888"
+    "text": "บางยอดไม่มีอัตราแลกเปลี่ยนเป็น USD",
+    "source": "a04f06ff1db9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "หยุดพักชั่วคราวหลังจากปลายทางนี้ล้มเหลวเมื่อไม่นานนี้",

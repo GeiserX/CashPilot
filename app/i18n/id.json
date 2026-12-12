@@ -11695,6 +11695,10 @@
     "text": "Sertakan riwayat · Hitung ulang juga total sebelumnya.",
     "source": "16b8811ee557"
   },
+  "mapping.legacy": {
+    "text": "Lama",
+    "source": "1432897a6136"
+  },
   "mapping.link": {
     "text": "Hitung sebagai satu akun",
     "source": "2ee535135fa4"
@@ -11706,6 +11710,10 @@
   "mapping.saved": {
     "text": "Tersimpan",
     "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "Menggantikan perubahan terjadwal untuk sumber terpilih.",
+    "source": "a7765fd6dc4d"
   },
   "mapping.scope": {
     "text": "Waktu berlaku",
@@ -11728,8 +11736,8 @@
     "source": "87ea0ac23856"
   },
   "mapping.unpriced": {
-    "text": "Tidak termasuk dalam penghasilan USD",
-    "source": "387f6b964888"
+    "text": "Beberapa jumlah tidak memiliki kurs USD",
+    "source": "a04f06ff1db9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Menunda percobaan setelah kegagalan baru-baru ini dari endpoint ini.",

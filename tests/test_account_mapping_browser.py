@@ -29,7 +29,7 @@ def open_mapping(tab, url, *, linked=False, failure=None):
         }
         for key, name in zip(IDS, ("Studio", "Cabin"), strict=True)
     ]
-    accounts.append(dict(accounts[0], platform="Other", id="opaque-other", canonical_id=None))
+    accounts.append(dict(accounts[0], platform="Other", source="Loft", id="opaque-other", canonical_id=None))
 
     def respond(route):
         request = route.request
@@ -159,3 +159,38 @@ def test_separate_and_reject_failed_or_expired_preview(page, demo_url, failure):
     assert not card.locator("#mapping-review").is_visible()
     assert "private diagnostic" not in card.inner_text()
     assert card.get_by_role("button", name="Preview").is_enabled()
+
+
+def test_late_preview_cannot_restore_approval_after_an_edit(page, demo_url):  # noqa: F811
+    card, sent = open_mapping(page, demo_url)
+    for name in ("Studio", "Cabin"):
+        card.get_by_role("checkbox", name=name).check()
+    delayed = []
+
+    def hold(route):
+        delayed.append(route)
+        page.evaluate("n => window.heldPreviews = n", len(delayed))
+
+    page.route(f"**{API}/preview", hold)
+    preview = card.get_by_role("button", name="Preview")
+    preview.click()
+    page.wait_for_function("window.heldPreviews === 1")
+    card.get_by_role("radio", name="Include").check()
+    preview.click()
+    page.wait_for_function("window.heldPreviews === 2")
+    response = dict(
+        token="current",
+        before=totals(24, 4),
+        after=dict(totals(12, 2), unpriced=["Orbit"], accrued_native={"XMR": 0.125}),
+        changes=[],
+        effective_date="2026-01-01",
+    )
+    delayed[1].fulfill(json=response)
+    review = card.locator("#mapping-review")
+    review.get_by_text("0.125 XMR", exact=False).wait_for()
+    assert "missing USD rates" in review.inner_text()
+    with page.expect_event("requestfinished", predicate=lambda request: request == delayed[0].request):
+        delayed[0].fulfill(json=dict(response, token="stale", effective_date="2026-01-04"))
+    card.get_by_role("button", name="Approve").click()
+    card.get_by_text("Saved", exact=False).wait_for()
+    assert sent == [("apply", {"ids": IDS, "scope": "history", "token": "current", "approve": True})]

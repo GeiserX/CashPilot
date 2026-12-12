@@ -11695,6 +11695,10 @@
     "text": "Incluir histórico · Recalcular também os totais anteriores.",
     "source": "16b8811ee557"
   },
+  "mapping.legacy": {
+    "text": "Antiga",
+    "source": "1432897a6136"
+  },
   "mapping.link": {
     "text": "Contar como uma conta",
     "source": "2ee535135fa4"
@@ -11706,6 +11710,10 @@
   "mapping.saved": {
     "text": "Salvo",
     "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "Substitui as alterações agendadas das fontes selecionadas.",
+    "source": "a7765fd6dc4d"
   },
   "mapping.scope": {
     "text": "Período",
@@ -11728,8 +11736,8 @@
     "source": "87ea0ac23856"
   },
   "mapping.unpriced": {
-    "text": "Excluídos dos ganhos em USD",
-    "source": "387f6b964888"
+    "text": "Faltam taxas de câmbio em USD para alguns valores",
+    "source": "a04f06ff1db9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Aguardando antes de tentar de novo, após uma falha recente deste endpoint.",

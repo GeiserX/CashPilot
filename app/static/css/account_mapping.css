@@ -16,7 +16,14 @@
 #mapping-review td.c-num { white-space: pre-line; }
 #mapping-review tbody tr:first-child { background: var(--accent-soft); }
 #set-accounts .btn { max-width: 100%; white-space: normal; height: auto; min-height: 36px; }
+#mapping-effective { margin: 8px 0 12px; }
+#mapping-review tbody th { vertical-align: middle; }
+#mapping-review tbody tr:last-child th { border: none; }
 @media (max-width: 640px) {
   #mapping-sources label { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; }
   #mapping-sources bdi { grid-column: 2; margin: 0; }
+  #mapping-action { scroll-margin-top: 150px; }
+  #mapping-review tbody th { display: block; padding: 0 0 6px; border: none; font-weight: 600; }
+  #mapping-review tbody td[data-label]::before { display: block; }
+  #mapping-review tbody tr { padding: 10px; }
 }

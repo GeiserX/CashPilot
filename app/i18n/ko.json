@@ -11695,6 +11695,10 @@
     "text": "기록 포함 · 과거 합계도 다시 계산합니다.",
     "source": "16b8811ee557"
   },
+  "mapping.legacy": {
+    "text": "이전 형식",
+    "source": "1432897a6136"
+  },
   "mapping.link": {
     "text": "하나의 계정으로 계산",
     "source": "2ee535135fa4"
@@ -11706,6 +11710,10 @@
   "mapping.saved": {
     "text": "저장됨",
     "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "선택한 출처의 예약된 변경 사항을 대체합니다.",
+    "source": "a7765fd6dc4d"
   },
   "mapping.scope": {
     "text": "적용 기간",
@@ -11728,8 +11736,8 @@
     "source": "87ea0ac23856"
   },
   "mapping.unpriced": {
-    "text": "USD 수익에서 제외됨",
-    "source": "387f6b964888"
+    "text": "일부 금액의 USD 환율이 없습니다",
+    "source": "a04f06ff1db9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "이 엔드포인트에서 최근 실패가 발생하여 잠시 재시도를 미루고 있습니다.",

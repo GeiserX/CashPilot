@@ -11695,6 +11695,10 @@
     "text": "Включить историю · Пересчитать и прошлые итоги.",
     "source": "16b8811ee557"
   },
+  "mapping.legacy": {
+    "text": "Старый источник",
+    "source": "1432897a6136"
+  },
   "mapping.link": {
     "text": "Учитывать как один аккаунт",
     "source": "2ee535135fa4"
@@ -11706,6 +11710,10 @@
   "mapping.saved": {
     "text": "Сохранено",
     "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "Заменяет запланированные изменения для выбранных источников.",
+    "source": "a7765fd6dc4d"
   },
   "mapping.scope": {
     "text": "Период",
@@ -11728,8 +11736,8 @@
     "source": "87ea0ac23856"
   },
   "mapping.unpriced": {
-    "text": "Не учтены в доходах в USD",
-    "source": "387f6b964888"
+    "text": "Для некоторых сумм нет курса к USD",
+    "source": "a04f06ff1db9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Пауза после недавнего сбоя этой конечной точки.",

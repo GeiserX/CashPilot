@@ -11695,6 +11695,10 @@
     "text": "Isama ang kasaysayan · Kalkulahin muli pati ang mga dating kabuuan.",
     "source": "16b8811ee557"
   },
+  "mapping.legacy": {
+    "text": "Luma",
+    "source": "1432897a6136"
+  },
   "mapping.link": {
     "text": "Bilangin bilang isang account",
     "source": "2ee535135fa4"
@@ -11706,6 +11710,10 @@
   "mapping.saved": {
     "text": "Na-save",
     "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "Papalitan ang mga nakaiskedyul na pagbabago sa mga piniling pinagmulan.",
+    "source": "a7765fd6dc4d"
   },
   "mapping.scope": {
     "text": "Panahon",
@@ -11728,8 +11736,8 @@
     "source": "87ea0ac23856"
   },
   "mapping.unpriced": {
-    "text": "Hindi kasama sa kita sa USD",
-    "source": "387f6b964888"
+    "text": "Walang palitan sa USD para sa ilang halaga",
+    "source": "a04f06ff1db9"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Naghihintay muna matapos ang isang kamakailang pagpalya mula sa endpoint na ito.",
