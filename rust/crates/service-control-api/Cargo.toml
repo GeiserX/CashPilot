@@ -1,0 +1,18 @@
+[package]
+name = "cashpilot-service-control-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["json", "query"] }
+cashpilot-i18n = { path = "../i18n" }
+cashpilot-notifications = { path = "../notifications" }
+cashpilot-worker-api = { path = "../worker-api" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+form_urlencoded = "1"
+percent-encoding = "2"
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "macros", "sync"] }
+tower = { version = "0.5", features = ["util"] }

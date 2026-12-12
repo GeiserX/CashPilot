@@ -1,0 +1,13 @@
+{
+  "reason.fence.incomplete": "the LAN fence is not complete on this host, so the node stays stopped until the worker restores it",
+  "reason.fence.mode": "isolation is {mode} on this worker, and {service} runs only behind the LAN fence. {advice}",
+  "reason.fence.mode_unread": "the isolation mode could not be read ({error})",
+  "reason.fence.network_missing": "the {network} network does not exist, so the LAN fence is not in place",
+  "reason.fence.unread": "the LAN fence could not be read ({error})",
+  "reason.held.exited_after_start": "it exited right after its start",
+  "reason.held.failed_deploy": "its last deploy from CashPilot failed, so the worker keeps any container under this name stopped, one put back or started by hand included, until a deploy from CashPilot succeeds. Redeploy it from the CashPilot dashboard; starting it with Docker does not lift this",
+  "reason.held.no_address": "it started with no address on {network}, so it has no network",
+  "reason.held.records_unread": "the worker could not read its record of failed deploys or of restores that did not finish, so it starts no fence-gated node until it can. The worker's log says why",
+  "reason.held.restore_unfinished": "a restore of it did not finish, so its data may be half-written. Remove the service with its data from the CashPilot dashboard, then restore the backup again",
+  "reason.held.unread_after_start": "it could not be read back after its start ({error})"
+}
