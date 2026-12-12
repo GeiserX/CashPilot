@@ -504,6 +504,40 @@ async function main() {
     await evaluate("document.querySelector('.avatar-dropdown').classList.remove('open')");
   }
 
+  // A panel hanging off the left edge does not increase the page's scrollWidth.
+  // Check both edges, including either side of the 480 px breakpoint.
+  await waitFor(`document.readyState === 'complete' && !!document.querySelector('#notify-list .notify-item')`);
+  for (const w of [320, 340, 360, 375, 480, 481, 768, 1440]) {
+    await send("Emulation.setDeviceMetricsOverride", { width: w, height: 900, deviceScaleFactor: 1, mobile: false });
+    await sleep(300);
+    await evaluate("document.getElementById('notify-toggle').click()");
+    await waitFor("document.querySelector('#notify-dropdown').classList.contains('open')");
+    await sleep(200);
+    const r = await evaluate(MEASURE("#notify-dropdown"));
+    const panel = await evaluate(`(() => {
+      const b = document.querySelector('#notify-dropdown').getBoundingClientRect();
+      const bell = document.getElementById('notify-toggle').getBoundingClientRect();
+      return { left: b.left, right: b.right, width: b.width, vw: document.documentElement.clientWidth, bellRight: bell.right };
+    })()`);
+    // A long alert line ends in an ellipsis on purpose (style.css,
+    // .notify-item-msg), so cut-off text is not counted here. The panel
+    // itself must sit inside the window and keep a readable width.
+    const fits = w <= 480
+      ? panel.width >= panel.vw - 16
+      : panel.width === 360 && Math.abs(panel.right - panel.bellRight) <= 1;
+    const ok = fits && panel.left >= 0 && panel.right <= panel.vw + 1
+      && r.scrollWidth <= r.clientWidth && !r.past.length;
+    checked++;
+    if (!ok) failures++;
+    console.log(`${ok ? "ok  " : "FAIL"}  alerts panel open    ${String(w).padStart(4)} px  panel ${Math.round(panel.left)}..${Math.round(panel.right)} of ${panel.vw}  past the edge ${r.past.length}`);
+    if (!ok) for (const x of r.past) console.log(`        ${x}`);
+    if (SHOTS) {
+      const shot = await send("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width: w, height: 520, scale: 1 } });
+      fs.writeFileSync(`${SHOTS}/alerts-${w}.png`, Buffer.from(shot.data, "base64"));
+    }
+    await evaluate("document.getElementById('notify-toggle').click()");
+  }
+
   console.log(`theme ${THEME}: ${checked} page widths checked, ${rows} boxes on /fleet (${FIXTURE_WORKERS.length} long-name fixtures, one isolation report), ${failures} overflowing`);
   failures += controlFailures;
   if (THEME === "dark") {
