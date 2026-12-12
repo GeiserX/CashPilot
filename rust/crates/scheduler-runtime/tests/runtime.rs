@@ -3,7 +3,7 @@ use cashpilot_scheduler::{
     StartupStep,
 };
 use cashpilot_scheduler_runtime::{
-    Failed, Handle, IO_LIMIT, Jobs, Report, Snapshot, Stamp, Stamps, Step, Stopped, driver,
+    Failed, Gather, Handle, IO_LIMIT, Jobs, Report, Snapshot, Stamp, Stamps, Step, Stopped, driver,
 };
 use std::collections::{BTreeMap, VecDeque};
 use std::future::pending;
@@ -37,6 +37,7 @@ struct Log {
     fail: Option<Step>,
     hang: Option<Step>,
     live: usize,
+    fail_after_gather: bool,
 }
 
 #[derive(Default, Clone)]
@@ -122,6 +123,15 @@ impl Jobs for Fake {
         }
     }
 
+    async fn collect(&self, run: Run, gather: Gather) -> Outcome {
+        if self.log().fail_after_gather {
+            gather.finished().await.unwrap();
+            self.release.notified().await;
+            return Outcome::Failed;
+        }
+        self.run(run).await
+    }
+
     fn observe(&self, action: Action) {
         self.log().actions.push(action);
         if matches!(action, Action::Run(run) if run.job == Job::Collect && matches!(run.origin, Origin::Interval { .. }))
@@ -187,6 +197,7 @@ async fn ordered_startup_rates_failure_and_restore() {
     let (handle, owner) = fake.start(Config::default());
     let first = idle(&handle).await;
     assert_eq!(first.health.last_success_wall, Some(EPOCH));
+    assert_eq!(first.last_vacuum_at, Some(EPOCH));
     let mut steps: Vec<_> = BEFORE_START.iter().copied().map(Step::Startup).collect();
     steps.push(Step::StartFleetListener);
     assert_eq!(fake.log().steps, steps);
@@ -498,4 +509,45 @@ async fn aborting_the_owner_does_not_detach_its_children() {
     }
     assert_eq!(fake.log().live, 0);
     assert_eq!(handle.collect_now().await, Err(Stopped));
+}
+
+#[tokio::test(start_paused = true)]
+async fn gathered_is_visible_before_postprocessing_can_fail() {
+    let fake = Fake::default();
+    fake.log().fail_after_gather = true;
+    let (handle, owner) = fake.start(Config::default());
+    let view = until(&handle, |s| s.health.collectors_ran_since_start).await;
+    assert!(view.active.contains_key(&Job::Collect));
+    assert_eq!(view.health.last_success_wall, None);
+    fake.release.notify_one();
+    let view = idle(&handle).await;
+    assert!(view.health.collectors_ran_since_start);
+    assert_eq!(view.health.alert, Some(CollectionAlert::Failed));
+    assert_eq!(fake.log().restored.last_collection_attempt, Some(false));
+    stop(&handle, owner).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn failed_and_timed_out_vacuum_writes_never_start_the_cooldown() {
+    for write in [Write::Fail, Write::Block] {
+        let fake = Fake::default();
+        // Keep the collection attempt out of the stamp queue.
+        fake.reply(Job::ExchangeRates, Reply::Hang);
+        let block = matches!(write, Write::Block);
+        fake.log().saves.push_back(Some(write));
+        let (handle, owner) = fake.start(Config::default());
+        if block {
+            let view = until(&handle, |s| {
+                s.pending_writes == 1 && fake.log().saves.is_empty()
+            })
+            .await;
+            assert_eq!(view.last_vacuum_at, None);
+            advance(IO_LIMIT).await;
+        }
+        let view = until(&handle, |s| s.failed_writes == 1).await;
+        assert_eq!(view.last_vacuum_at, None);
+        assert_eq!(fake.log().restored.last_vacuum_at, None);
+        assert_eq!(fake.dispatched(Job::DbVacuum).len(), 1);
+        stop(&handle, owner).await;
+    }
 }
