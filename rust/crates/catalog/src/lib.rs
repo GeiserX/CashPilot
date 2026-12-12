@@ -61,6 +61,12 @@ impl Service {
     pub fn visible(&self) -> bool {
         matches!(self.status(), "active" | "beta")
     }
+
+    /// For a collector with a known account key, can it identify a stream?
+    /// Pass only key presence, including when the stored setting is empty.
+    pub fn account_stream_eligible(&self, key_present: bool) -> bool {
+        key_present || self.data["collector"]["account_setting_optional"] == true
+    }
 }
 
 /// A rejected document or an optional field dropped during loading.

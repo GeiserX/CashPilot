@@ -136,6 +136,9 @@ pub(crate) fn service(data: &mut Value, warn: &mut impl FnMut(&'static str)) -> 
             return Err("invalid proxy requirements");
         }
     }
+    if !flags(&data["collector"], &["account_setting_optional"]) {
+        return Err("collector.account_setting_optional must be a boolean");
+    }
     payouts(data)?;
     crate::docker::validate(data)?;
     if data.get("obligations").is_some() {
