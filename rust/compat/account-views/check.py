@@ -4,6 +4,7 @@ import argparse
 import runpy
 import sys
 from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -56,9 +57,9 @@ def check_fixture(case, day, bodies):
     if case == "priced-zero" and (summary["total_bonus"] != 8 or summary["unpriced_platforms"]):
         raise AssertionError(f"{case} unexpected pricing of the signup bonus {summary}")
     if case == "partial-bonus" and (summary["total_bonus"], summary["total_adjusted"], summary["earned_all_time"]) != (
-        0.2,
-        0.8,
-        0.8,
+        Decimal("0.2"),
+        Decimal("0.8"),
+        Decimal("0.8"),
     ):
         raise AssertionError(f"{case} unexpected partial bonus or lifetime {summary}")
     eligible = None if case in {"quote-gap", "priced-zero", "partial-bonus"} else case == "legacy-tie"
