@@ -6,6 +6,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+cashpilot-worker-api = { path = "../worker-api" }
+tower = { version = "0.5", features = ["util"] }
 axum = { version = "0.8", default-features = false, features = ["json"] }
 cashpilot-contracts.workspace = true
 cashpilot-earnings = { path = "../earnings" }
@@ -18,4 +20,3 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "macros"] }
-tower = { version = "0.5", features = ["util"] }

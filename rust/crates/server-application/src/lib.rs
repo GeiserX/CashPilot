@@ -19,6 +19,15 @@ pub struct Caller {
 #[derive(Clone, Debug, Default)]
 pub struct Observations(pub Value);
 
+impl Observations {
+    /// Scope a flat replay fixture to one group. Only a matching route can read it.
+    pub fn for_group(key: impl Into<String>, fixture: Value) -> Self {
+        let mut all = serde_json::Map::new();
+        all.insert(key.into(), fixture);
+        Self(Value::Object(all))
+    }
+}
+
 /// Build one application per synthetic dataset. Clones share group state.
 pub fn routes() -> Router {
     assemble(cashpilot_catalog_api::routes())
@@ -64,8 +73,28 @@ fn assemble(catalog: Router) -> Router {
         };
     }
 
-    Router::new()
-        .merge(group!(cashpilot_catalog_api, "catalog", catalog))
+    let app = Router::new();
+
+    #[cfg(feature = "control")]
+    let app = app
+        .merge(group!(cashpilot_service_control_api, "service-control"))
+        .merge(group!(cashpilot_claims_api, "claims"))
+        .merge(group!(cashpilot_worker_directory_api, "worker-directory"))
+        .merge(group!(cashpilot_import_api, "import"))
+        .merge(group!(cashpilot_deployment_api, "deployment"))
+        .merge(group!(cashpilot_assets_api, "assets"))
+        .merge(group!(cashpilot_collection_api, "collection"));
+
+    #[cfg(feature = "settings")]
+    let app = app
+        .merge(group!(cashpilot_user_directory_api, "user-directory"))
+        .merge(group!(cashpilot_service_settings_api, "service-settings"))
+        // Keep the standalone worker router's 404 from becoming app-wide.
+        .merge(group!(cashpilot_worker_health_api, "worker-health").reset_fallback())
+        .merge(group!(cashpilot_restore_api, "restore"))
+        .merge(group!(cashpilot_api_docs_api, "api-docs"));
+
+    app.merge(group!(cashpilot_catalog_api, "catalog", catalog))
         .merge(group!(cashpilot_readings_api, "readings"))
         .merge(group!(cashpilot_activity_api, "activity"))
         .merge(group!(cashpilot_updates_api, "updates"))

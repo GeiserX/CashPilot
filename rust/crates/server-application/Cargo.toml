@@ -5,14 +5,44 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+control = [
+    "dep:cashpilot-assets-api",
+    "dep:cashpilot-claims-api",
+    "dep:cashpilot-collection-api",
+    "dep:cashpilot-deployment-api",
+    "dep:cashpilot-import-api",
+    "dep:cashpilot-service-control-api",
+    "dep:cashpilot-worker-directory-api",
+]
+settings = [
+    "dep:cashpilot-api-docs-api",
+    "dep:cashpilot-restore-api",
+    "dep:cashpilot-service-settings-api",
+    "dep:cashpilot-user-directory-api",
+    "dep:cashpilot-worker-health-api",
+]
+
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["json"] }
 cashpilot-activity-api = { path = "../activity-api" }
+cashpilot-api-docs-api = { path = "../api-docs-api", optional = true }
+cashpilot-assets-api = { path = "../assets-api", optional = true }
 cashpilot-catalog-api = { path = "../catalog-api" }
+cashpilot-claims-api = { path = "../claims-api", optional = true }
+cashpilot-collection-api = { path = "../collection-api", optional = true }
+cashpilot-deployment-api = { path = "../deployment-api", optional = true }
 cashpilot-fleet-summary-api = { path = "../fleet-summary-api" }
+cashpilot-import-api = { path = "../import-api", optional = true }
 cashpilot-payout-registry-api = { path = "../payout-registry-api" }
 cashpilot-readings-api = { path = "../readings-api" }
+cashpilot-restore-api = { path = "../restore-api", optional = true }
+cashpilot-service-control-api = { path = "../service-control-api", optional = true }
+cashpilot-service-settings-api = { path = "../service-settings-api", optional = true }
 cashpilot-updates-api = { path = "../updates-api" }
+cashpilot-user-directory-api = { path = "../user-directory-api", optional = true }
+cashpilot-worker-directory-api = { path = "../worker-directory-api", optional = true }
+cashpilot-worker-health-api = { path = "../worker-health-api", optional = true }
 serde_json = "1"
 
 [dev-dependencies]

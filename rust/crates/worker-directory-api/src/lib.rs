@@ -20,6 +20,7 @@ use axum::{
     routing::{get, post},
 };
 use serde_json::{Value, json};
+use tower::ServiceExt;
 use validation::{Command, invalid, worker_id};
 
 #[derive(Clone, Debug)]
@@ -379,5 +380,37 @@ async fn command(
     let c = dashboard(user)?;
     let f = state.lock().unwrap().observations(fixture(input));
     let intent = intent(&c, &f, id, command)?;
-    Ok((Extension(intent), Json(json!({"status":"validated"}))).into_response())
+    // Only the fixture can supply observations. Reuse the worker lifecycle
+    // handler locally so a validation receipt cannot stand in for its result.
+    let lifecycle = &worker(&f, id)?["lifecycle"][&intent.slug];
+    if !lifecycle.is_object() || intent.command == "deploy" {
+        return Ok((Extension(intent), Json(json!({"status":"validated"}))).into_response());
+    }
+    let slug = &intent.slug;
+    if slug.is_empty()
+        || !slug
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return Err(Error::bad("Invalid service slug"));
+    }
+    let path = format!("/api/containers/{slug}");
+    let builder = if intent.command == "remove" {
+        axum::http::Request::delete(path)
+    } else {
+        axum::http::Request::post(format!("{path}/{}", intent.command))
+    };
+    let request = builder
+        .extension(cashpilot_worker_api::Authorized)
+        .extension(cashpilot_worker_api::Fixture(
+            json!({"lifecycle":lifecycle}),
+        ))
+        .body(axum::body::Body::empty())
+        .map_err(|_| Error::bad("Invalid worker request"))?;
+    let mut response = cashpilot_worker_api::routes()
+        .oneshot(request)
+        .await
+        .unwrap();
+    response.extensions_mut().insert(intent);
+    Ok(response)
 }
