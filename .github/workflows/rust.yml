@@ -283,7 +283,7 @@ jobs:
         if: runner.os == 'Linux' && !cancelled() && steps.mapping_verified.outcome == 'success'
         working-directory: history-reference
         run: |
-          uv sync --frozen --python 3.13 --no-install-project
+          uv sync --frozen --extra dev --python 3.13 --no-install-project
           .venv/bin/python -B -m pytest -q @../rust/compat/earnings/regressions.txt
 
       - name: Reopen Python account histories without changing any stored readings
