@@ -11,6 +11,7 @@ use axum::{
 };
 use cashpilot_i18n::{COOKIE, resolve_available};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 
 /// A trusted host observation, never derived from request credentials.
 #[derive(Clone, Debug)]
@@ -47,6 +48,37 @@ fn base_path(raw: &str) -> &str {
         path
     } else {
         ""
+    }
+}
+
+// Only filters and the selected provider slugs can come from the URL.
+// The service list and permissions always come from the host.
+fn panel<'a>(page: Page, role: Role, fixture: &'a Value, query: &str) -> Cow<'a, Value> {
+    let data = &fixture["screen"];
+    match page {
+        Page::Dashboard => Cow::Borrowed(&fixture["dashboard"]),
+        Page::Settings if data.is_null() => Cow::Borrowed(&fixture["preferences"]),
+        Page::Setup | Page::Catalog => {
+            let mut model = match data {
+                Value::Array(_) => json!({"services":data}),
+                Value::Object(_) => data.clone(),
+                _ => json!({}),
+            };
+            model["can_setup"] = json!(role == Role::Owner && model["can_setup"] != false);
+            let mut selected = Vec::new();
+            for (key, value) in form_urlencoded::parse(query.as_bytes()) {
+                match key.as_ref() {
+                    "q" | "category" => model[key.as_ref()] = Value::String(value.into_owned()),
+                    "service" => selected.push(Value::String(value.into_owned())),
+                    _ => {}
+                }
+            }
+            if !selected.is_empty() {
+                model["service"] = Value::Array(selected);
+            }
+            Cow::Owned(model)
+        }
+        _ => Cow::Borrowed(data),
     }
 }
 
@@ -108,7 +140,13 @@ fn handle(page: Page, request: Request) -> Response {
             let lang = locale(saved);
             let catalog = render::messages(lang);
             let theme = render::theme(prefs["theme"].as_str());
-            let html = render::document(page, role, base, theme, &catalog, &fixture["dashboard"]);
+            let data = panel(
+                page,
+                role,
+                fixture,
+                request.uri().query().unwrap_or_default(),
+            );
+            let html = render::document(page, role, base, theme, &catalog, &data);
             let mut response = Html(html).into_response();
             if saved == Some(lang) && cookie != saved {
                 let headers = response.headers_mut();

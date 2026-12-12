@@ -49,35 +49,7 @@ pub(super) fn installed(code: &str) -> bool {
 }
 
 fn table(code: &str) -> &'static Value {
-    TABLES[code].get_or_init(|| {
-        let mut table = read_json(&format!("i18n/{code}.json"));
-        table.as_object_mut().unwrap().retain(|key, _| {
-            key.ends_with(".heading")
-                || key.ends_with(".title")
-                || key.starts_with("base.nav.")
-                || key.starts_with("base.role.")
-                || key.starts_with("onboarding.providers.")
-                || key.starts_with("app.status.")
-                || key.starts_with("app.col.")
-                || matches!(
-                    key.as_str(),
-                    "api.not_authenticated"
-                        | "api.owner_access_required"
-                        | "base.home"
-                        | "base.add_service"
-                        | "settings.index.import"
-                        | "settings.import.sum"
-                        | "onboarding.welcome.lede"
-                        | "onboarding.done.add"
-                        | "dashboard.money.balance"
-                        | "dashboard.money.no_readings"
-                        | "app.coll.incomplete"
-                        | "app.row.no_reading"
-                        | "app.services.empty_title"
-                )
-        });
-        table
-    })
+    TABLES[code].get_or_init(|| read_json(&format!("i18n/{code}.json")))
 }
 
 pub(super) fn messages(code: &str) -> Catalog<'static> {
@@ -205,20 +177,24 @@ fn onboarding(base: &str, messages: &Catalog<'_>) -> impl IntoView + use<> {
     }
 }
 
-fn content(
-    page: Page,
-    base: &str,
-    messages: &Catalog<'_>,
-    dashboard: &Value,
-) -> impl IntoView + use<> {
-    if page == Page::Onboarding {
-        return onboarding(base, messages).into_any();
-    }
-    if page == Page::Dashboard
-        && let Ok(data) = serde_json::from_value::<Data>(dashboard.clone())
-    {
-        let (snapshot, labels) = project(&data, messages);
-        return view! { <Dashboard snapshot=snapshot labels=labels/> }.into_any();
+fn content(page: Page, base: &str, messages: &Catalog<'_>, data: &Value) -> impl IntoView + use<> {
+    match page {
+        Page::Onboarding => return onboarding(base, messages).into_any(),
+        Page::Catalog | Page::Setup => {
+            return cashpilot_catalog_ui::screen(data, messages, base, page == Page::Setup)
+                .into_any();
+        }
+        Page::Fleet | Page::Activity => {
+            return cashpilot_fleet_ui::screen(data, messages, page == Page::Activity).into_any();
+        }
+        Page::Payouts => return cashpilot_preferences_ui::screen(data, messages, true).into_any(),
+        Page::Dashboard => {
+            if let Ok(snapshot) = serde_json::from_value::<Data>(data.clone()) {
+                let (snapshot, labels) = project(&snapshot, messages);
+                return view! { <Dashboard snapshot=snapshot labels=labels/> }.into_any();
+            }
+        }
+        _ => {}
     }
     let import = (page == Page::Settings).then(|| {
         view! {
@@ -228,10 +204,16 @@ fn content(
             </section>
         }
     });
+    if page == Page::Settings {
+        return (
+            cashpilot_preferences_ui::screen(data, messages, false),
+            import,
+        )
+            .into_any();
+    }
     view! {
         <main class="page-content">
             <h1 class="page-title">{text(messages, &format!("{}.heading", id(page)))}</h1>
-            {import}
         </main>
     }
     .into_any()
@@ -243,15 +225,22 @@ pub(super) fn document(
     base: &str,
     theme: &'static str,
     messages: &Catalog<'_>,
-    dashboard: &Value,
+    data: &Value,
 ) -> String {
     Owner::new().with(|| {
         let first_run = page == Page::Onboarding;
         let bar = (!first_run).then(|| header_view(page, role, base, messages));
-        let body = content(page, base, messages, dashboard);
+        let body = content(page, base, messages, data);
         let title = text(messages, &format!("{}.title", id(page)));
         let lang = messages.locale();
-        let css = (page == Page::Dashboard).then(|| view! { <style>{DASHBOARD_CSS}</style> });
+        let css = match page {
+            Page::Dashboard => Some(DASHBOARD_CSS),
+            Page::Fleet | Page::Activity => Some(cashpilot_fleet_ui::CSS),
+            Page::Catalog | Page::Setup => Some(cashpilot_catalog_ui::CSS),
+            Page::Settings | Page::Payouts => Some(cashpilot_preferences_ui::CSS),
+            _ => None,
+        }
+        .map(|styles| view! { <style>{styles}</style> });
         let html = view! {
             <html lang=lang dir=direction(lang) data-theme=theme data-theme-fallback=first_run>
                 <head>

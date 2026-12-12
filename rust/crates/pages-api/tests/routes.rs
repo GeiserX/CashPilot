@@ -256,3 +256,43 @@ async fn head_and_post_do_not_fall_through_to_page_rendering() {
         assert_eq!(response.headers()[header::ALLOW], "GET");
     }
 }
+
+#[tokio::test]
+async fn shared_panels_render_one_localized_main_landmark() {
+    let catalog = include_str!("../../catalog-ui/fixtures/catalog.json");
+    let fleet = include_str!("../../fleet-ui/fixtures/screens.json");
+    let preferences = include_str!("../../preferences-ui/fixtures/screens.json");
+    for (path, input, class) in [
+        ("/catalog", catalog, "cp-catalog"),
+        ("/setup", catalog, "cp-catalog"),
+        ("/fleet", fleet, "cp-fleet"),
+        ("/activity", fleet, "cp-fleet"),
+        ("/settings", preferences, "cp-preferences"),
+        ("/payouts", preferences, "cp-preferences"),
+    ] {
+        let data: Value = serde_json::from_str(input).unwrap();
+        let (res, html) = request(
+            path,
+            Some("owner"),
+            json!({"screen":data,"preferences":{"language":"ar"}}),
+            &[],
+        )
+        .await;
+        assert_eq!(res.status, 200);
+        assert_eq!(html.matches("<main ").count(), 1, "{path}");
+        assert!(html.contains(&format!("<main class=\"{class}\"")), "{path}");
+        assert!(html.contains("dir=\"rtl\""));
+    }
+}
+
+#[tokio::test]
+async fn setup_query_filters_are_not_authority() {
+    let fixture = json!({"screen":[{"slug":"alpha","name":"Alpha","manual_only":false}],"base_path":"/panel"});
+    let path = "/setup?q=Alpha&service=alpha&can_setup=true";
+    let (_, owner) = request(path, Some("owner"), fixture.clone(), &[]).await;
+    assert!(owner.contains("value=\"Alpha\""));
+    assert!(owner.contains("name=\"service\""));
+    assert!(owner.contains("action=\"/panel/setup\""));
+    let (_, viewer) = request(path, Some("viewer"), fixture, &[]).await;
+    assert!(!viewer.contains("name=\"service\""));
+}

@@ -7,8 +7,8 @@ With default features disabled, Desktop can use `navigation::{Page, Role, Decisi
 | --- | --- |
 | `/onboarding` | 303 to `/login` when users exist, otherwise the standalone welcome and ranked provider links |
 | `/` | Dashboard frame and the shared read-only dashboard when data is supplied |
-| `/setup`, `/catalog`, `/fleet` | Signed-in frame and heading |
-| `/settings`, `/payouts`, `/activity` | Owner frame and heading, otherwise 403. Settings includes the import section heading and summary |
+| `/setup`, `/catalog`, `/fleet` | Provider selection, catalog filters and fleet observations |
+| `/settings`, `/payouts`, `/activity` | Owner preferences, payouts and activity observations, otherwise 403. Settings retains the import anchor |
 | `/import` | Owner 307 to `/settings#set-import` with `Cache-Control: no-store`, otherwise 403 |
 
 ## Replay
@@ -48,10 +48,12 @@ The host requires a caller on **all nine** routes, including first run. Missing 
 - `preferences.theme` falls back to the built-in default. Supported `preferences.language` wins over the last `cp-lang` preference and then `Accept-Language`. Only a changed saved language mirrors to `cp-lang`. Denials use the request language before reading preferences.
 - `dashboard` uses `cashpilot_dashboard::Dashboard`. Absent or invalid data leaves the heading alone. No totals or service observations are synthesized.
 
+- `screen` accepts the corresponding [catalog](../catalog-ui/fixtures/catalog.json), [fleet](../fleet-ui/fixtures/screens.json) or [preferences](../preferences-ui/fixtures/screens.json) data. The host supplies authorized observations for each page. Settings falls back to the caller’s own preferences. Catalog and setup accept `q`, `category` and repeated `service` query parameters. Only owners may select services, and selection never starts a deployment.
+
 ## Evidence and limits
 
 Pinned CashPilot `c3c833f` supplies `app/routers/pages.py`, the GET and provider helper in `app/routers/auth.py`, the page templates and `app/themes.json`. The adapter reads shipped messages, themes and public service metadata in the checkout layouts supported by `cashpilot_catalog_api::shipped_services`. The local resources must be present at runtime. Provider links use the catalog signup value or website verbatim, with normal HTML escaping. No provider is contacted.
 
 Tower cases follow the pinned add-service button, active navigation, themes, i18n, import and onboarding tests. The ranking unit case uses synthetic services. A separate policy test exercises the Desktop surface without SSR.
 
-This is partial Leptos SSR. The other screens' interactive bodies, account creation, pickers, alerts, live refresh, owner background-language persistence and scripts remain outside this crate. Anonymous browser redirects, authentication, session handling, proxy trust, static asset delivery and production mounting belong to the host. No external actions run.
+This is partial Leptos SSR. Persistent edits, account creation, pickers, alerts, live refresh, owner background-language persistence and scripts remain outside this crate. Anonymous browser redirects, authentication, session handling, proxy trust, static asset delivery and production mounting belong to the host. No external actions run.

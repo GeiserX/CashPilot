@@ -14,11 +14,19 @@ ssr = [
     "dep:cashpilot-dashboard",
     "dep:cashpilot-i18n",
     "dep:cashpilot-ui",
+    "dep:cashpilot-catalog-ui",
+    "dep:cashpilot-fleet-ui",
+    "dep:cashpilot-preferences-ui",
     "dep:leptos",
     "dep:serde_json",
+    "dep:form_urlencoded",
 ]
 
 [dependencies]
+form_urlencoded = { version = "1", optional = true }
+cashpilot-preferences-ui = { path = "../preferences-ui", optional = true }
+cashpilot-fleet-ui = { path = "../fleet-ui", optional = true }
+cashpilot-catalog-ui = { path = "../catalog-ui", optional = true }
 axum = { version = "0.8", default-features = false, features = ["json"], optional = true }
 cashpilot-catalog = { path = "../catalog", optional = true }
 cashpilot-catalog-api = { path = "../catalog-api", optional = true }

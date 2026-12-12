@@ -1,0 +1,59 @@
+.cp-preferences {
+  --cp-muted: #b2bac4;
+  --cp-line: #393f46;
+  --cp-panel: #1a1d21;
+  color-scheme: dark;
+  color: #e2e5e9;
+  background: #15171a;
+  font: 1rem/1.5 "IBM Plex Sans", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  max-inline-size: 65rem;
+  margin-inline: auto;
+  padding: clamp(.875rem, 4vw, 3rem);
+  overflow-wrap: anywhere;
+}
+.cp-preferences :is(h1, h2) { margin: 0; font-weight: 600; }
+.cp-preferences h1 { font-size: 1.45rem; }
+.cp-preferences dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 1px;
+  margin-block: 1.5rem 0;
+  border: 1px solid var(--cp-line);
+  background: var(--cp-line);
+}
+.cp-preferences dl > div { background: var(--cp-panel); padding: 1rem; }
+.cp-preferences dt { color: var(--cp-muted); font-size: .9rem; }
+.cp-preferences dd { margin: .25rem 0 0; font-weight: 500; }
+.cp-preferences section { margin-block-start: 1.75rem; }
+.cp-preferences h2 {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-block-end: .65rem;
+  font-size: 1.125rem;
+}
+.cp-preferences h2 span { color: var(--cp-muted); font-size: .95rem; }
+.cp-preferences table { inline-size: 100%; border-collapse: collapse; table-layout: fixed; }
+.cp-preferences :is(td, th, p) {
+  padding: .875rem .75rem;
+  border-block-end: 1px solid var(--cp-line);
+  text-align: start;
+  font-weight: 400;
+}
+.cp-preferences :is(thead th, p) {
+  background: var(--cp-panel);
+  color: var(--cp-muted);
+  font-size: .9375rem;
+  margin: 0;
+}
+.cp-preferences tbody th { font-weight: 500; }
+.cp-preferences small { display: block; color: var(--cp-muted); font-weight: 400; }
+.cp-preferences .cp-native { text-align: end; }
+.cp-preferences td.cp-native { font-family: "IBM Plex Mono", ui-monospace, monospace; }
+.cp-preferences:lang(ar) td.cp-native { font-family: inherit; }
+@media (max-width: 34rem) {
+  .cp-preferences :is(td, th, thead th) { padding: .75rem .25rem; font-size: .875rem; }
+  .cp-preferences .cp-native { inline-size: 36%; }
+}
