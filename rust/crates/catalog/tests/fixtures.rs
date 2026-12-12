@@ -149,13 +149,17 @@ fn translations_are_fresh_whitelisted_and_isolated() {
         r#"
 ok.description: {text: Hola, source: "185f8db32271"}
 ok.short_description: {text: Stale, source: "000000000000"}
-ok.referral.signup_url: {text: Changed, source: "185f8db32271"}
+ok.referral.signup_url: {text: Changed, source: "46db952107f8"}
 blank: {text: "  ", source: "185f8db32271"}
 "#,
     );
     let catalog = Catalog::load(root).unwrap();
     let service = catalog.get("ok").unwrap();
     let overlay = Overlay::load(root, " ES_mx ").unwrap();
+    assert_eq!(
+        overlay.translate("ok.referral.signup_url", "https://example.org/?ref=a%2Bb"),
+        "Changed"
+    );
     let es = overlay.localized(service);
     assert_eq!(es["description"], "Hola");
     assert_eq!(es["short_description"], "Hello");
@@ -180,6 +184,8 @@ blank: {text: "  ", source: "185f8db32271"}
 #[test]
 fn language_negotiation_skips_unsupported_and_respects_ties() {
     use cashpilot_catalog::negotiate_locale;
+    assert_eq!(negotiate_locale("en ;q=0.9, es;q=0.8"), "en");
+    assert_eq!(negotiate_locale("es;Q=0.1, en;q=0.9"), "en");
     assert_eq!(
         negotiate_locale("xx, *;q=0.99, zh-TW;q=0.8, pt;q=0.8"),
         "zh-Hans"
@@ -209,6 +215,7 @@ caps:
   - {key: container_prohibited, max_grade: B, reason: Terms}
   - {key: poor_payout_or_safety, max_grade: D, reason: Payments}
   - {key: thin_evidence, max_grade: C, reason: Missing, min_unknown: 1}
+  - {key: thin_evidence, max_grade: F, reason: Sparse, min_unknown: 2}
 kinds: {terms: Terms}
 "#,
     );
@@ -235,6 +242,7 @@ rating:
     let rating = catalog.get("rated").unwrap().rating();
     assert_eq!(rating["band_grade"], "A");
     assert_eq!(rating["grade"], "D");
+    assert_eq!(rating["thin_evidence"], true);
     assert_eq!(rating["caps"].as_array().unwrap().len(), 3);
     assert_eq!(rating["caps"][2]["key"], "thin_evidence");
     assert!(rating["caps"][2].get("min_unknown").is_none());
@@ -242,4 +250,90 @@ rating:
         rating["summary"],
         "D, 3 of 3, thin evidence: 1 of 3 criteria unchecked"
     );
+}
+
+#[test]
+fn malformed_optional_ratings_do_not_require_shared_rules() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    for raw in ["null", "false", "[good]", "unrated"] {
+        write(
+            root,
+            "example.yml",
+            &service("example", "active", &format!("rating: {raw}")),
+        );
+        let catalog = Catalog::load(root).unwrap();
+        assert_eq!(catalog.diagnostics().len(), 1);
+        let example = catalog.get("example").unwrap();
+        assert!(example.data().get("rating").is_none());
+        assert_eq!(example.rating()["rated"], false);
+    }
+    write(
+        root,
+        "example.yml",
+        &service("example", "active", "rating: {verdicts: {}}"),
+    );
+    assert_eq!(
+        Catalog::load(root).err().unwrap().kind(),
+        std::io::ErrorKind::NotFound
+    );
+}
+
+#[test]
+fn invalid_device_shapes_are_rejected_before_delivery() {
+    let dir = tempdir().unwrap();
+    for (pattern, valid) in [
+        ("node-[0-9]{4}", true),
+        ("(?i)node-[0-9]{4}", false),
+        ("a*", false),
+    ] {
+        let data = service("example", "active", "").replace("docker: {}",
+            &format!("docker: {{env: [{{key: NODE, per_device: true}}]}}\ndevice_link: {{id_env: NODE, steps: Register, id_shape: '{pattern}'}}"));
+        write(dir.path(), "example.yml", &data);
+        let catalog = Catalog::load(dir.path()).unwrap();
+        assert_eq!(catalog.get("example").is_some(), valid, "{pattern}");
+    }
+}
+
+#[test]
+fn duplicate_rating_criteria_are_rejected_and_percent_uses_the_original_value() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let rules = r#"
+criteria:
+  - {key: longevity, title: Longevity}
+  - {key: payout_record, title: Payout}
+points: {good: 1000, poor: 7, unknown: 0}
+bands: [{grade: A, min_percent: 0.34}]
+caps: []
+kinds: {terms: Terms}
+"#;
+    let data = service(
+        "example",
+        "active",
+        r#"
+rating:
+  reviewed_on: "2026-01-01"
+  verdicts: {longevity: unknown, payout_record: poor}
+  notes: {longevity: No records}
+  cons:
+    - {criterion: payout_record, text: Missed payments, kind: terms, checked_on: "2026-01-01"}
+"#,
+    );
+    write(root, "example.yml", &data);
+    write(
+        root,
+        "_ratings.yml",
+        &rules.replace("payout_record", "longevity"),
+    );
+    assert_eq!(
+        Catalog::load(root).err().unwrap().kind(),
+        std::io::ErrorKind::InvalidData
+    );
+    write(root, "_ratings.yml", rules);
+    let catalog = Catalog::load(root).unwrap();
+    let rating = catalog.get("example").unwrap().rating();
+    assert_eq!(rating["percent"], 0.3);
+    assert_eq!(rating["band_grade"], "A");
+    assert_eq!(rating["thin_evidence"], false);
 }

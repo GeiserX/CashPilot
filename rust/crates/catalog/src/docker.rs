@@ -191,8 +191,10 @@ fn environment(data: &Value) -> Check {
             || VARIABLE
                 .captures_iter(url)
                 .any(|c| !public.contains(&c[1]) || private.contains(&c[1]))
-            || !text(&link["id_shape"])
-            || pattern(&link["id_shape"]).is_none_or(|p| p.is_match(""))
+            || link["id_shape"]
+                .as_str()
+                .and_then(cashpilot_device_shape::DeviceShape::compile)
+                .is_none()
             || !flags(link, &["id_shape_unique"])
         {
             return Err("invalid device_link");
