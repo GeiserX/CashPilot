@@ -1,0 +1,20 @@
+[package]
+name = "cashpilot-dashboard-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cashpilot-dashboard = { path = "../dashboard" }
+cashpilot-earnings = { path = "../earnings" }
+cashpilot-pricing = { path = "../pricing" }
+cashpilot-readings = { path = "../readings" }
+cashpilot-store-desktop = { path = "../store-desktop" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[dev-dependencies]
+cashpilot-collectors = { path = "../collectors" }
+cashpilot-store-server = { path = "../store-server" }
+serde_json = "1"
+tempfile = "3"
