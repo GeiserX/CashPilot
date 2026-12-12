@@ -111,7 +111,8 @@ UTC date identify a reading. A later upload updates that day's close.
 
 **How readings count.** A tagged account starts independent of every other
 source. Legacy observations without an ID keep separate accruals per source
-and a single current snapshot per provider. When a source starts sending IDs,
+and a single current snapshot per provider. On the latest UTC day, the
+untagged row with the highest database ID wins. When a source starts sending IDs,
 its older untagged balance stops contributing to current holdings. Historical
 accruals stay untouched. To continue an old series, review and link the
 legacy and tagged streams. The next login setting change on the server
@@ -128,6 +129,14 @@ clamped separately per account. A currency change starts a baseline. A
 missing price breaks the USD baseline. Native exports can still contain
 amounts with unknown USD value. Holdings in different currencies stay
 separate. A pooled balance cannot establish cashout eligibility.
+The payout progress response and each breakdown row's `cashout` object
+report `projection_balance`, the largest individual balance used to compare
+with the minimum. The displayed total still includes all accounts.
+
+If an observer separates and reports late, its first gain starts from the
+group's last reading before the effective date. The continuing group's
+later gains belong to that group alone. Retention keeps the opening
+reading for each retained interval, even if a different observer supplied it.
 
 Python workers return a persistent random ID for each managed service copy
 from `GET /api/node-earnings`. The server records the reporting worker and
@@ -150,7 +159,7 @@ counter enter account reconciliation. Old workers can omit the ID.
    their before and after figures. Top-level figures cover this provider's
    current `balances` by currency and retained `accrued_usd` and
    `accrued_native`. Daily figures cover that day's readings and gains.
-   `unpriced` lists providers with missing prices. USD totals exclude
+   `unpriced` lists providers with missing prices, excluding points that have no USD price by design. USD totals exclude
    unpriced intervals.
 3. To accept, POST the same selection with the returned `token` and
    `"approve":true` to `/api/earnings/accounts/apply`. Success returns

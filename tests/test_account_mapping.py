@@ -359,3 +359,330 @@ async def test_default_endpoint_uses_the_catalog_to_register_a_stream(ledger, mo
     monkeypatch.setattr(catalog, "get_service", lambda slug: {"collector": {}})
     assert account_setting("storj", {}) is None
     assert account_setting("storj", {key: "http://node.example:14002"}) == key
+
+
+def _day(offset):
+    return (datetime.now(UTC).date() + timedelta(days=offset)).isoformat()
+
+
+async def _age_through(day):
+    async with await database._get_db() as db:
+        await db.execute("UPDATE earnings SET created_at=datetime('now','-900 days') WHERE date<=?", (day,))
+        await db.commit()
+
+
+async def _split_yesterday(account):
+    # Advance the approved rule's effective day without changing the machine clock.
+    row = next(a for a in (await routes.accounts({}))["accounts"] if a["account_id"] == account)
+    body = routes.Selection(ids=[row["id"]], scope="future")
+    preview = await routes.preview(body, {})
+    await routes.apply(routes.Approval(**body.model_dump(), approve=True, token=preview["token"]), {})
+    async with await database._get_db() as db:
+        await db.execute(
+            "UPDATE account_rules SET effective=? WHERE effective=?", (_day(-1), preview["effective_date"])
+        )
+        await db.commit()
+    return body
+
+
+@pytest.mark.parametrize("purge", [False, True])
+async def test_late_split_uses_the_last_group_winner_before_the_boundary(ledger, purge):
+    from unittest.mock import AsyncMock
+
+    from app import income_export
+
+    a, b = str(uuid4()), str(uuid4())
+    await database.upsert_earnings("pool", 10, date=_day(-2), account_id=a)
+    await database.upsert_earnings("pool", 9, date=_day(-2), account_id=b, source="desktop")
+    await group()
+    body = await _split_yesterday(b)
+    await database.upsert_earnings("pool", 30, date=_day(-1), account_id=a)
+    await database.upsert_earnings("pool", 12, date=_day(0), account_id=b, source="desktop")
+    if purge:
+        await _age_through(_day(-2))
+        await database.purge_old_data()
+    steps = [s async for s in database.iter_earned_steps()]
+    assert [(s.since, s.amount) for s in steps] == [(_day(-2), 20), (_day(-2), 2)]
+    assert await database.get_earned_by_platform() == {"pool": 22}
+    assert (await database.get_earnings_dashboard_summary())["today"] == 2
+    preview = await routes.preview(body, {})
+    assert preview["before"]["accrued_native"] == {"USD": 22}
+    assert preview["after"]["accrued_usd"] == 22
+    assert (await database.get_earnings_per_service())[0]["delta"] == 22
+    monthly = [
+        row
+        async for row in income_export.iter_koinly_rows(_day(-2), _day(0), "USD", AsyncMock(return_value={}), "accrual")
+    ]
+    assert sum(float(row[3]) for row in monthly) == 22
+
+
+async def test_retention_keeps_logical_predecessor_when_observer_changes(ledger):
+    await database.upsert_earnings("pool", 10, date=_day(-1), account_id=str(uuid4()))
+    await database.upsert_earnings("pool", 12, source="desktop", date=_day(0), account_id=str(uuid4()))
+    await group()
+    await database.upsert_earnings("inactive", 50, date=_day(-1))
+    await _age_through(_day(-1))
+    assert await database.get_earned_by_platform() == {"pool": 2, "inactive": 0}
+    await database.purge_old_data()
+    assert await database.get_earned_by_platform() == {"pool": 2}
+    assert [s.amount async for s in database.iter_earned_steps()] == [2]
+
+
+async def test_retention_keeps_split_anchor_even_if_old_group_has_a_newer_expired_row(ledger):
+    a, b = str(uuid4()), str(uuid4())
+    await database.upsert_earnings("pool", 10, date=_day(-2), account_id=a)
+    await database.upsert_earnings("pool", 9, date=_day(-2), source="desktop", account_id=b)
+    await group()
+    await _split_yesterday(b)
+    await database.upsert_earnings("pool", 30, date=_day(-1), account_id=a)
+    await database.upsert_earnings("pool", 31, date=_day(0), account_id=a)
+    await database.upsert_earnings("pool", 12, date=_day(0), source="desktop", account_id=b)
+    await _age_through(_day(-1))
+    await database.purge_old_data()
+    steps = [s async for s in database.iter_earned_steps() if s.date == _day(0)]
+    assert sorted(s.amount for s in steps) == [1, 2]
+    assert (await database.get_earnings_dashboard_summary())["today"] == 3
+
+
+async def test_retired_winner_uses_previous_logical_balance_and_ignores_initial_holdings(ledger):
+    key = "grass_access_token"
+    await database.set_config(key, "first")
+    server = await database.collector_account("grass", key, "first")
+    desktop = str(uuid4())
+    for day, amount in [(-1, 10), (0, 12)]:
+        await database.upsert_earnings("grass", amount, date=_day(day), account_id=server)
+        await database.upsert_earnings("grass", amount, date=_day(day), account_id=desktop, source="desktop")
+    await group()
+    await database.set_config(key, "second")
+    await database.upsert_earnings("grass", 90, account_id=str(uuid4()), source="other")
+    (row,) = await database.get_earnings_per_service()
+    assert row["balance"] == 102
+    assert row["prev_balance"] == 10
+    assert row["delta"] == 2
+
+
+async def test_legacy_last_id_wins_until_owner_chooses_server_priority(ledger):
+    await database.upsert_earnings("pool", 10, earned=20)
+    await database.upsert_earnings("pool", 12, source="desktop")
+    assert await database.get_latest_balance("pool") == 12
+    assert (await database.get_balance_history("pool"))[0]["balance"] == 12
+    proposal, _ = await group()
+    assert proposal["before"]["balances"] == {"USD": 12}
+    assert proposal["after"]["balances"] == {"USD": 10}
+    assert await database.get_latest_balance("pool") == 10
+
+
+async def test_tagged_cutover_compares_dates_within_the_same_source(ledger):
+    await database.upsert_earnings("pool", 10, date=_day(-1))
+    await database.upsert_earnings("pool", 20, date=_day(-1), account_id=str(uuid4()))
+    await database.upsert_earnings("pool", 2, date=_day(-1), source="desktop")
+    assert await database.get_latest_balance("pool") == 22
+    await database.upsert_earnings("pool", 3)
+    assert await database.get_latest_balance("pool") == 23
+
+
+async def test_tariff_clear_preserves_only_an_unchanged_active_token(ledger):
+    key = "grass_access_token"
+    await database.set_config_bulk({key: "first", "power_price_per_kwh": "0.3"})
+    account = await database.collector_account("grass", key, "first")
+    data = {key: "first", "power_price_per_kwh": "", "electricity_price_per_kwh": ""}
+    await database.set_tariff_config(data, {"price": "0.3", "currency": ""})
+    assert await database.collector_account("grass", key, "first") == account
+    await database.set_tariff_config({**data, key: "second"})
+    assert await database.collector_account("grass", key, "second") != account
+
+
+async def test_preview_points_are_unpriced_by_design(ledger):
+    await database.upsert_earnings("grass", 10, "GRASS")
+    preview, _ = await group()
+    assert preview["before"]["unpriced"] == preview["after"]["unpriced"] == []
+
+
+async def test_partial_price_bonus_reaches_balance_and_lifetime(ledger, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app import exchange_rates, main
+
+    monkeypatch.setattr(main, "_require_reader", lambda request: None)
+    monkeypatch.setattr(main, "_get_all_worker_containers", AsyncMock(return_value=[]))
+    monkeypatch.setattr(exchange_rates, "to_usd", lambda *args: None)
+    await database.set_config("pool_signup_bonus", "4")
+    for rate in (0.1, None):
+        await database.upsert_earnings("pool", 10, "MYST", fx_rate_usd=rate, account_id=str(uuid4()))
+    summary = await main.api_earnings_summary(None)
+    assert summary["total"] == 1
+    assert summary["total_bonus"] == 0.2
+    assert summary["total_adjusted"] == summary["earned_all_time"] == 0.8
+
+
+async def test_stale_write_is_distinct_from_an_unchanged_valid_sample(ledger):
+    key = "grass_access_token"
+    await database.set_config(key, "a")
+    account = await database.collector_account("grass", key, "a")
+
+    async def write():
+        return await database.upsert_earnings("grass", 10, fx_rate_usd=1, account_id=account, collector=True)
+
+    assert await write() is True
+    assert await write() is True
+    await database.set_config(key, "b")
+    assert await write() is False
+
+
+async def test_stale_collector_cannot_clear_alerts_or_record_a_recovery(ledger, monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    from app import collectors, main
+    from app.collectors.base import EarningsResult
+    from app.collectors.bytelixir import BytelixirCollector
+
+    key = "bytelixir_session_cookie"
+    await database.set_config(key, "first")
+    collector = BytelixirCollector(session_cookie="first")
+    alert = {"platform": "bytelixir", "kind": "collector", "error": "old failure"}
+    monkeypatch.setattr(main, "_collector_alerts", [alert])
+    monkeypatch.setattr(main, "_collected_ok_last_run", set())
+    monkeypatch.setattr(database, "get_deployments", AsyncMock(return_value=[{"slug": "bytelixir"}]))
+    monkeypatch.setattr(collectors, "make_collectors", lambda *_: [collector])
+    monkeypatch.setattr(collectors, "_close_stale", AsyncMock())
+    monkeypatch.setattr(main, "_get_all_worker_containers", AsyncMock(return_value=[]))
+    monkeypatch.setattr(main, "_flatline_check", AsyncMock(return_value=[]))
+    monkeypatch.setattr(main, "_record_balance_reads", reads := AsyncMock())
+    monkeypatch.setattr(main.metrics, "record_collection_end", end := Mock())
+    monkeypatch.setattr(main, "_detect_payout", detect := AsyncMock())
+    monkeypatch.setattr(database, "clear_alerts", clear := AsyncMock())
+    monkeypatch.setattr(main, "_spawn", lambda coro: coro.close())
+
+    async def rotate(active):
+        assert active.account_id == await database.collector_account("bytelixir", key, "first")
+        await database.set_config(key, "second")
+        return EarningsResult(platform="bytelixir", balance=5)
+
+    monkeypatch.setattr(main, "_collect_bounded", rotate)
+    await main._run_collection()
+    assert await database.get_earnings_summary() == []
+    reads.assert_awaited_once_with({})
+    assert "bytelixir" not in main._collected_ok_last_run
+    assert alert in main._collector_alerts
+    clear.assert_not_awaited()
+    detect.assert_not_awaited()
+    assert end.call_args.args[1:] == (False, 0, 1)
+
+
+async def test_bytelixir_fallback_uses_only_the_current_collector(ledger, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    import httpx
+
+    from app.collectors.bytelixir import BytelixirCollector
+
+    collector = BytelixirCollector(session_cookie="first")
+    account = str(uuid4())
+    collector.account_id = account
+    await database.upsert_earnings("bytelixir", 10, account_id=account)
+    await database.upsert_earnings("bytelixir", 9, account_id=str(uuid4()), source="desktop")
+    request = httpx.Request("GET", "https://example.invalid/en")
+    client = AsyncMock()
+    client.get.side_effect = [
+        httpx.Response(200, text="<p>missing</p>", request=request),
+        httpx.Response(200, json={"data": {"balance": "12"}}, request=request),
+    ]
+    monkeypatch.setattr(collector, "_get_client", lambda: client)
+    result = await collector.collect()
+    assert await database.get_latest_balance("bytelixir") == 19
+    assert result.balance == 12 and result.warning and result.error is None
+
+
+async def test_progress_uses_individual_balance_in_browser(ledger, monkeypatch):
+    import json
+    import subprocess
+    from pathlib import Path
+    from unittest.mock import AsyncMock
+
+    from app import main
+
+    for _ in range(2):
+        await database.upsert_earnings("sample", 6, account_id=str(uuid4()))
+    service = {"name": "Sample", "slug": "sample", "cashout": {"min_amount": 10, "currency": "USD"}}
+    monkeypatch.setattr(main, "_require_auth_api", lambda request: None)
+    monkeypatch.setattr(main.catalog, "get_service", lambda _: service)
+    monkeypatch.setattr(main, "_node_totals", AsyncMock(return_value={}))
+    monkeypatch.setattr(main, "_require_reader", lambda request: None)
+    (row,) = await main.api_earnings_breakdown(None)
+    assert row["delta"] == 0
+    assert row["balance"] == 12 and row["cashout"]["projection_balance"] == 6
+    assert row["cashout"]["eligible"] is False
+    data = await main.api_payout_progress(None, "sample")
+    assert data["current_balance"] == 12
+    assert data["projection"]["remaining"] == 4
+    js = (Path(__file__).parents[1] / "app/static/js/app.js").read_text()
+    render = js[js.index("async function loadPayoutProgress()") : js.index("function wirePayoutForm(")]
+    harness = """
+    const data = JSON.parse(process.argv[1]);
+    const card={dataset:{slug:"sample"},style:{}}, body={}, _canWrite=false;
+    const document={getElementById: id => id.endsWith('card')?card:body};
+    const api=async path=>path.includes('payout-progress')?data:{confirmed:[]};
+    const escapeHtml=String, formatAmount=String, wirePayoutForm=()=>{};
+    const t=(key,args)=>args?.min || key;
+    """
+    result = subprocess.run(
+        [
+            "node",
+            "-e",
+            harness + render + "loadPayoutProgress().then(()=>console.log(body.innerHTML))",
+            json.dumps(data),
+        ],
+        check=True,
+        text=True,
+        capture_output=True,
+    )
+    assert "width:60.0%" in result.stdout and 'aria-label="10"' in result.stdout
+    assert "12 USD" in result.stdout
+
+
+async def test_legacy_current_query_does_not_rescan_every_day_for_tags(ledger):
+    """Measure SQLite instructions, independent of the speed of the test machine."""
+    import sqlite3
+
+    with sqlite3.connect(database.DB_PATH) as db:
+
+        def cost(first, end):
+            db.executemany(
+                """INSERT INTO earnings(platform,source,date,balance)
+                   VALUES('pool','server',date('2000-01-01',?),?)""",
+                ((f"+{n} days", n) for n in range(first, end)),
+            )
+            ticks = 0
+
+            def tick():
+                nonlocal ticks
+                ticks += 1
+                return 0
+
+            db.set_progress_handler(tick, 1000)
+            (row,) = db.execute(database._LATEST_BALANCES).fetchall()
+            db.set_progress_handler(None, 0)
+            assert row[1] == end - 1
+            return ticks
+
+        small = cost(0, 2000)
+        large = cost(2000, 8000)
+        assert 0 < large < 6 * small
+
+
+async def test_split_freezes_missing_price_and_currency_at_the_boundary(ledger):
+    a, b = str(uuid4()), str(uuid4())
+    await database.upsert_earnings("pool", 10, "XMR", date=_day(-2), account_id=a)
+    await database.upsert_earnings("pool", 10, "XMR", date=_day(-2), account_id=b, source="desktop", fx_rate_usd=1)
+    await group()
+    body = await _split_yesterday(b)
+    await database.upsert_earnings("pool", 30, "USD", date=_day(-1), account_id=a)
+    await database.upsert_earnings("pool", 12, "XMR", date=_day(0), account_id=b, source="desktop", fx_rate_usd=1)
+    assert await database.get_earned_by_platform() == {"pool": 0}
+    assert [s.amount async for s in database.iter_earned_steps()] == [2]
+    proposal = await routes.preview(body, {})
+    assert proposal["before"] == proposal["after"]
+    assert proposal["before"]["accrued_native"] == {"XMR": 2}
+    assert proposal["before"]["accrued_usd"] == 0
+    assert proposal["before"]["unpriced"] == ["pool"]
+    assert {r["currency"]: r["delta"] for r in await database.get_earnings_per_service()} == {"XMR": 2, "USD": 0}

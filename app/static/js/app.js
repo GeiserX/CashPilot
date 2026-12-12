@@ -1598,8 +1598,10 @@ const CP = (() => {
     let bar = '';
     const remaining = projection.remaining;
     if (typeof remaining === 'number') {
-      const threshold = balance + remaining;
-      const pct = threshold > 0 ? Math.max(0, Math.min(100, (balance / threshold) * 100)) : 100;
+      // The headline is pooled. Only one account can reach a cash-out minimum.
+      const progressBalance = data.projection_balance ?? balance;
+      const threshold = progressBalance + remaining;
+      const pct = threshold > 0 ? Math.max(0, Math.min(100, (progressBalance / threshold) * 100)) : 100;
       const minimumLabel = (data.min_amount_exclusive ? '> ' : '') + formatAmount(threshold, data.balance_currency || card.dataset.currency);
       bar = `
         <div class="payout-progress-track" role="img"
@@ -1990,8 +1992,8 @@ const CP = (() => {
         case 'payout': {
           const coA = cashoutFor(a, breakdownMap[a.slug]);
           const coB = cashoutFor(b, breakdownMap[b.slug]);
-          const balA = (breakdownMap[a.slug] && breakdownMap[a.slug].balance) || a.balance || 0;
-          const balB = (breakdownMap[b.slug] && breakdownMap[b.slug].balance) || b.balance || 0;
+          const balA = coA.projection_balance ?? breakdownMap[a.slug]?.balance ?? a.balance ?? 0;
+          const balB = coB.projection_balance ?? breakdownMap[b.slug]?.balance ?? b.balance ?? 0;
           // Sorting by "closest to payout" needs the same like-for-like ratio;
           // otherwise a USD balance over a token minimum sorts nonsensically.
           va = coA.min_amount_comparable > 0 ? (balA / coA.min_amount_comparable) : -1;
@@ -3281,9 +3283,10 @@ const CP = (() => {
     // whether a rate was available. Recomputing it here is what let the two
     // disagree.
     const eligible = co.eligible === true;
-    const pctToMin = comparable && minAmount > 0 ? Math.min(100, (balance / minAmount) * 100) : 0;
+    const progressBalance = co.projection_balance ?? balance;
+    const pctToMin = comparable && minAmount > 0 ? Math.min(100, (progressBalance / minAmount) * 100) : 0;
     const progressBar = comparable && minAmount > 0 ? `
-      <div class="payout-progress" title="${formatCurrency(balance, currency)} / ${formatCurrency(minAmount, currency)}">
+      <div class="payout-progress" title="${formatCurrency(progressBalance, currency)} / ${formatCurrency(minAmount, currency)}">
         <div class="payout-progress-bar ${eligible ? 'eligible' : ''}" style="width:${pctToMin.toFixed(0)}%"></div>
       </div>
       <span class="payout-label">${pctToMin.toFixed(0)}%</span>
@@ -3939,8 +3942,9 @@ const CP = (() => {
         ? `<span class="claim-state ${stateClass}">${t('app.claim.eligible')}</span>`
         : `<span class="claim-state ${stateClass}">${t('app.claim.below')}</span>`;
 
-      const pctToMin = comparable && minAmount > 0 ? Math.min(100, (svc.balance / minAmount) * 100) : 0;
-      const remaining = comparable ? Math.max(0, minAmount - svc.balance) : 0;
+      const progressBalance = co.projection_balance ?? svc.balance;
+      const pctToMin = comparable && minAmount > 0 ? Math.min(100, (progressBalance / minAmount) * 100) : 0;
+      const remaining = comparable ? Math.max(0, minAmount - progressBalance) : 0;
       // An exclusive minimum is shown in the service's own unit, so the claim
       // figures beside it stay in that unit too: a converted balance next to an
       // unconverted minimum compares two currencies.
@@ -3952,7 +3956,7 @@ const CP = (() => {
       const progressSection = comparable && minAmount > 0 && !eligibilityUnknown ? `
         <div class="claim-progress">
           <div class="claim-figures">
-            <span>${t('app.claim.balance_html', { amount: claimAmount(svc.balance) })}</span>
+            <span>${t('app.claim.balance_html', { amount: claimAmount(progressBalance) })}</span>
             <span>${t('app.claim.minimum_html', { amount: minimumLabel })}</span>
           </div>
           ${co.min_amount_exclusive && !eligible && remaining === 0 ? '' : `<div class="payout-progress payout-progress-lg">

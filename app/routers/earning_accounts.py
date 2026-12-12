@@ -88,7 +88,10 @@ async def _figures(db: aiosqlite.Connection, params: dict, proposed: bool) -> tu
                     _add(target["accrued_native"], row, raw.amount)
                 if step is not None and step.rate is not None:
                     target["accrued_usd"] += step.rate * step.amount
-                if database._usd_rate(row["currency"], row["fx_rate_usd"]) is None:
+                if (
+                    database._is_a_pricing_gap(row["currency"])
+                    and database._usd_rate(row["currency"], row["fx_rate_usd"]) is None
+                ):
                     target["unpriced"] = [row["platform"]]
     return total, days
 

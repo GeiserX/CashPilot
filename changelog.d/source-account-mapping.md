@@ -1,1 +1,0 @@
-Owners can link earnings accounts across machines, preview changes to balances and daily accruals, and apply them to history or from tomorrow UTC. Separate accounts keep their own earnings and payout baselines.

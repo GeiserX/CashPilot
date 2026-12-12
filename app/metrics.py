@@ -467,17 +467,21 @@ async def _refresh_gauges() -> None:
     summary = await database.get_earnings_summary()
     m["earnings_balance"].clear()
     m["earnings_balance_usd"].clear()
-    total_usd = 0.0
+    by_platform: dict[str, float] = {}
     for row in summary:
         platform = row.get("platform", "unknown")
         balance = row.get("balance", 0.0)
         currency = row.get("currency", "USD")
         m["earnings_balance"].labels(platform=platform, currency=currency).set(balance)
         usd_val = exchange_rates.to_usd(balance, currency)
+        if usd_val is None and currency not in exchange_rates.UNPRICED_BY_DESIGN:
+            # Same stored, priced portion as the dashboard when quotes lapse.
+            usd_val = row.get("priced_usd")
         if usd_val is not None:
-            m["earnings_balance_usd"].labels(platform=platform).set(usd_val)
-            total_usd += usd_val
-    m["earnings_total_usd"].set(total_usd)
+            by_platform[platform] = by_platform.get(platform, 0.0) + usd_val
+    for platform, usd_val in by_platform.items():
+        m["earnings_balance_usd"].labels(platform=platform).set(usd_val)
+    m["earnings_total_usd"].set(sum(by_platform.values()))
 
     # -- Deployments --
     deployments = await database.get_deployments()
