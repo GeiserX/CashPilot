@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Run only inside a disposable D-Bus session and Xvfb display on hosted Linux.
+set -euo pipefail
+: "${RUNNER_TEMP:?}" "${DISPLAY:?}" "${DBUS_SESSION_BUS_ADDRESS:?}"
+binary="$(realpath "${1:?pass the packaged Desktop executable}")"
+scratch="$(mktemp -d "$RUNNER_TEMP/cashpilot-window.XXXXXXXX")"
+export HOME="$scratch" XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data"
+export XDG_CACHE_HOME="$scratch/cache" LANG=C.UTF-8
+export GDK_BACKEND=x11 GTK_THEME=Adwaita:dark LIBGL_ALWAYS_SOFTWARE=1
+export WEBKIT_DISABLE_DMABUF_RENDERER=1
+app=
+stop_window() {
+    if [[ -n "$app" ]]; then
+        kill "$app" 2>/dev/null || true
+        wait "$app" || true
+        app=
+    fi
+}
+cleanup() {
+    stop_window
+    rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP TERM INT
+
+# Fail if the GUI exits or never renders the expected localized heading.
+expect_text() {
+    local attempt
+    for ((attempt=1; attempt<=10; attempt++)); do
+        kill -0 "$app"
+        ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1200x800 -i "$DISPLAY" -frames:v 1 "$scratch/view.png"
+        if tesseract "$scratch/view.png" stdout 2>/dev/null | grep -iE "$1"; then
+            return
+        fi
+        sleep 1
+    done
+    echo "The Desktop window did not render $1" >&2
+    return 1
+}
+launch_window() {
+    "$binary" "$@" &
+    app=$!
+    local window
+    window="$(timeout 20s xdotool search --sync --onlyvisible --all --pid "$app" --name CashPilot | head -1)"
+    xdotool windowfocus "$window"
+    xdotool mousemove 1199 799
+}
+
+launch_window
+expect_text 'packetstream|grass'
+timeout 12s "$binary" --resume-setup
+expect_text 'pick services|add services'
+stop_window
+launch_window --resume-setup
+expect_text 'pick services|add services'
