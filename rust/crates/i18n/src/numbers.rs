@@ -5,6 +5,10 @@ pub fn plural_category(locale: &str, count: f64) -> &'static str {
         return "other";
     }
     let whole = n.fract() == 0.0;
+    // The server takes plural operands from the count as written. It writes
+    // counts below 1e-4 with six fixed decimals, so one that rounds to
+    // 0.000000 has no visible fraction (v = 0). The pl/ru/uk rules read v.
+    let no_fraction = whole || (n < 0.0001 && format!("{n:.6}") == "0.000000");
     let million = n != 0.0 && n % 1_000_000.0 == 0.0;
     let last = (n % 100.0) as u8;
     let unit = last % 10;
@@ -13,7 +17,7 @@ pub fn plural_category(locale: &str, count: f64) -> &'static str {
         "en" | "de" | "nl" | "tr" | "it" | "es" if n == 1.0 => "one",
         "fr" | "pt" if n < 2.0 => "one",
         "it" | "es" | "fr" | "pt" if million => "many",
-        "pl" | "ru" | "uk" if whole => {
+        "pl" | "ru" | "uk" if no_fraction => {
             if n == 1.0 || (lang != "pl" && unit == 1 && last != 11) {
                 "one"
             } else if (2..=4).contains(&unit) && !(12..=14).contains(&last) {

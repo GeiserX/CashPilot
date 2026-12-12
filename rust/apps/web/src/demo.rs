@@ -46,10 +46,11 @@ pub fn snapshot() -> Snapshot {
             native: value.and_then(|n| Amount::new(n, unit, |n| format!("{n:.2}"))),
         })
         .collect();
-    // 24.70 USD + 1.20 MYST at 0.172 USD. GRASS is unpriced by design.
+    // 24.70 USD + 1.20 MYST at 0.172 USD. GRASS is unpriced by design, but
+    // PacketStream's missing reading leaves the subtotal partial.
     let total = Amount::new(24.91, "USD", |n| format!("{n:.2}")).unwrap();
     Snapshot {
-        total: Total::Priced(total),
+        total: Total::Partial(total),
         services,
     }
 }

@@ -15,6 +15,9 @@ fn offline_document_and_hydration_share_the_same_body() {
     assert!(!html.contains("<script"));
     assert!(html.contains("Offline demo"));
     assert!(html.contains("24.91 USD"));
+    // PacketStream has no reading, so the demo total must not look complete.
+    assert!(html.contains("Some balances could not be priced"));
+    assert!(!html.contains("Across convertible services"));
     assert!(html.contains("1.20 MYST"));
     assert!(html.contains("9000.00 GRASS"));
     assert!(html.contains("aria-labelledby=\"cp-services\""));
