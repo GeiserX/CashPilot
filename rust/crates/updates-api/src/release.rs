@@ -1,0 +1,84 @@
+//! Pure release judgments for dashboard and worker cards.
+use cashpilot_contracts::{VersionComparison, compare_versions};
+use serde_json::{Value, json};
+use std::cmp::Ordering;
+
+fn current(value: &Value) -> &str {
+    value
+        .as_str()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .unwrap_or("dev")
+}
+
+fn parts(text: &str) -> impl Iterator<Item = &str> {
+    text.strip_prefix('v').unwrap_or(text).split('.')
+}
+
+fn number(part: &str) -> Option<u32> {
+    if part.len() > 9 || !part.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    part.parse().ok()
+}
+
+fn release(text: &str) -> Option<Vec<u32>> {
+    parts(text).map(number).collect()
+}
+
+// The display and dashboard series check only need the first two components.
+fn series(text: &str) -> Option<(u32, u32)> {
+    let mut fields = parts(text);
+    Some((number(fields.next()?)?, number(fields.next()?)?))
+}
+
+fn tag(value: &Value) -> Option<&str> {
+    let text = value.as_str()?.trim();
+    (text.starts_with('v')
+        && parts(text).count() == 3
+        && parts(text).all(|p| number(p).is_some() && (p == "0" || !p.starts_with('0'))))
+    .then_some(text)
+}
+
+pub fn is_newer(candidate: &str, running: &str) -> bool {
+    let (Some(a), Some(b)) = (release(candidate.trim()), release(running.trim())) else {
+        return false;
+    };
+    let n = a.len().max(b.len());
+    let pad = |v: Vec<u32>| v.into_iter().chain(std::iter::repeat(0)).take(n);
+    pad(a).cmp(pad(b)) == Ordering::Greater
+}
+
+pub fn status(check: &Value) -> Value {
+    let running = current(&check["current"]);
+    let latest = tag(&check["latest"]);
+    let security = super::rows(&check["security_tags"])
+        .filter_map(tag)
+        .filter(|t| is_newer(t, running))
+        .max_by_key(|t| release(t));
+    let comparison = series(running).zip(latest.and_then(series));
+    json!({
+        "enabled":check["enabled"].as_bool().unwrap_or(true),
+        "current":running, "latest":latest, "known":comparison.is_some(),
+        "behind":comparison.is_some_and(|(own, published)| published > own),
+        "security":security.is_some(), "security_latest":security
+    })
+}
+
+pub fn worker_card(reported: &Value, latest: &Value) -> Value {
+    let running = current(reported);
+    let latest = tag(latest);
+    let display = if series(running).is_some() {
+        format!("v{}", running.strip_prefix('v').unwrap_or(running))
+    } else {
+        running.to_owned()
+    };
+    // A malformed suffix can have a readable series but cannot be judged.
+    let comparison = compare_versions(latest, Some(running));
+    json!({
+        "current":running, "current_display":display, "latest":latest,
+        "known":comparison != VersionComparison::Unknown,
+        "behind":comparison == VersionComparison::Skewed && latest.and_then(series) > series(running),
+        "patch_available":comparison == VersionComparison::SameSeries && latest.is_some_and(|t| is_newer(t, running))
+    })
+}
