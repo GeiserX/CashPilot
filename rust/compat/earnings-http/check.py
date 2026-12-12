@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import runpy
 import subprocess
 import sys
 from datetime import UTC, date, datetime
@@ -12,6 +13,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
+SERVER = runpy.run_path(str(HERE.parent / "server-http/check.py"))
 PIN = "c3c833f44ac80b9286c31cd9650ce6cd307e5ebf"
 NOW = datetime(2024, 3, 1, 0, 0, 1, tzinfo=UTC)
 TODAY = (NOW.date() - date(1970, 1, 1)).days
@@ -228,13 +230,23 @@ def check_fixture(name, path, body):
 
 def compare(name, path, status, reference, candidate, strict):
     label = f"{name} GET {path}"
-    for source, (code, content_type, _) in (("ASGI", reference), ("Tower", candidate)):
-        if (code, content_type) != (status, "application/json"):
+    for source, reply in (("ASGI", reference), ("Tower", candidate)):
+        if not isinstance(reply, list) or len(reply) != 3:
+            raise ValueError(f"{source} malformed response")
+        code, content_type, _ = reply
+        if type(code) is not int or (code, content_type) != (status, "application/json"):
             raise AssertionError(
                 f"{label} expected {status} JSON, got {source} {code} {content_type} {source_body(reference, candidate)}"
             )
     expected, actual = [
-        json.loads(reply[2], parse_float=Decimal, parse_int=Decimal) for reply in (reference, candidate)
+        json.loads(
+            reply[2],
+            parse_float=Decimal,
+            parse_int=Decimal,
+            object_pairs_hook=SERVER["unique"],
+            parse_constant=SERVER["invalid_number"],
+        )
+        for reply in (reference, candidate)
     ]
     check_fixture(name, path, expected)
     if typed(expected) == typed(actual):
@@ -271,24 +283,36 @@ def main():
     args.candidate = args.candidate.resolve(strict=True)
     verify(args.source)
     print(f"Checking Python {PIN} against {args.candidate}", flush=True)
-    total = reordered = failures = 0
+    cases = []
+    failures = set()
+    reordered = set()
     counts = {"unavailable": 4, "measured-zero": 4, "pricing": 5, "sources": 6, "windows": 21}
     for name, (requests, case) in fixtures():
         if counts.pop(name, None) != len(requests):
             raise SystemExit(f"Unexpected earnings scenario or request count for {name}")
         reference, candidate = replay(args, case)
+        for side, replies in (("ASGI", reference), ("Tower", candidate)):
+            if not isinstance(replies, list) or len(replies) != len(requests):
+                raise SystemExit(f"{name} expected {len(requests)} ordered responses from {side}")
         for (path, status), expected, actual in zip(requests.items(), reference, candidate, strict=True):
-            total += 1
+            index = len(cases)
+            cases.append(SERVER["Case"](name, path, status=status))
             try:
-                reordered += compare(name, path, status, expected, actual, args.strict_order)
+                if compare(name, path, status, expected, actual, args.strict_order):
+                    reordered.add(index)
             except (AssertionError, KeyError, TypeError, ValueError, IndexError) as exc:
-                failures += 1
+                failures.add(index)
                 print(f"FAILED {name} GET {path}: {exc}", file=sys.stderr)
     if counts:
         raise SystemExit(f"Missing earnings scenarios: {sorted(counts)}")
+    # Tolerated SQL ties still differ from the reference's exact array order.
+    SERVER["coverage"](cases, cases, failures | reordered)
+    total = len(cases)
     if failures:
-        raise SystemExit(f"{failures} of {total} earnings requests failed")
-    print(f"{total} GETs checked, {total - reordered} exact JSON matches, {reordered} SQL tie order differences.")
+        raise SystemExit(f"{len(failures)} of {total} earnings requests failed")
+    print(
+        f"{total} GETs checked, {total - len(reordered)} exact JSON matches, {len(reordered)} SQL tie order differences."
+    )
 
 
 if __name__ == "__main__":

@@ -47,7 +47,9 @@ async fn pinned_registry_and_text_encoder() {
     let (media_type, bodies): (String, Vec<String>) =
         serde_json::from_slice(&result.stdout).unwrap();
     let app = routes();
-    assert_eq!(bodies.len(), inputs.len());
+    let total = inputs.len();
+    assert_eq!(bodies.len(), total);
+    let mut matched = 0;
     for (mut fixture, expected) in inputs.into_iter().zip(bodies) {
         fixture["enabled"] = json!(true);
         let request = Request::builder()
@@ -67,5 +69,9 @@ async fn pinned_registry_and_text_encoder() {
         );
         let bytes = to_bytes(response.into_body(), 128 * 1024).await.unwrap();
         assert_eq!(bytes.as_ref(), expected.as_bytes());
+        matched += 1;
     }
+    assert_eq!(matched, total);
+    assert!(matched > 0);
+    println!("\nserver GET /metrics success=1 full=1 cases={matched}/{total}");
 }
