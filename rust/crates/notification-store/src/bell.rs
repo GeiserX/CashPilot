@@ -36,6 +36,11 @@ pub struct Entry {
     pub error: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
+    /// The stored subject of a worker, Docker, proxied or stall alert. The
+    /// router hashes it into `focus_id`. Each entry carries its own, so
+    /// filtering out one restored alert never changes another one's focus.
+    #[serde(skip)]
+    pub focus_target: Option<String>,
 }
 
 impl Entry {
@@ -59,6 +64,9 @@ impl Entry {
             } else {
                 row.category.clone()
             },
+            focus_target: (matches!(row.kind.as_str(), "worker" | "docker" | "proxied" | "stall")
+                && !row.subject.is_empty())
+            .then(|| row.subject.clone()),
         }
     }
 
@@ -68,6 +76,7 @@ impl Entry {
             platform: platform.into(),
             error: error.into(),
             category: None,
+            focus_target: None,
         }
     }
 }

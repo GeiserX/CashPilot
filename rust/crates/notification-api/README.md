@@ -47,10 +47,9 @@ schema rejection, audit rollback, restart, HTTP methods and redirects.
 
 ## Fixture boundaries and gaps
 
-- The shared store rebuilds the persisted bell on each read. For worker,
-  Docker, proxied and stall entries, a second read of the newest 100 rows
-  recovers focus targets in distinct restoration order. If the sequences
-  of kinds differ, the router omits those hashes. Restored disabled accounts
+- The shared store rebuilds the persisted bell on each read. Each restored
+  worker, Docker, proxied and stall entry carries its stored subject, and the
+  router hashes it into `focus_id`, as Python does per entry. Restored disabled accounts
   use the platform name and an empty support URL without catalog enrichment.
 - `Fixture.alerts` appends synthetic Python-shaped in-memory rows after
   restored entries. Supply distinct rows with public display text and
