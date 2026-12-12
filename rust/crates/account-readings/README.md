@@ -13,11 +13,16 @@ UTC days since 1970-01-01 for `Reading.day`.
 - `write_balance` takes a trusted `cashpilot_earnings::Stream`, a `Reading`,
   an optional public payout address and the write time. Use it for a resolved
   balance, including a late observation of a previous day.
-- `write_collector` takes a local server stream, a successful
-  `cashpilot_collectors::Output`, the observation time and an optional USD
-  quote. The time also determines the UTC day. For a tagged collector the
-  pre-existing `collector_accounts` registration must still match at write
-  time. A rotated or retired stream returns `StaleStream`.
+- `write_collectors(db, readings, at)` accepts an iterator of
+  `(&Stream, &Output, Option<f64>)` tuples for successful local server
+  observations. Each output supplies its own payout address and the tuple
+  supplies its optional USD quote. All rows share one timestamp and UTC day.
+  The writer checks every tagged stream against its existing
+  `collector_accounts` registration under the write lock. A rotated or
+  retired stream rejects the whole batch with `StaleStream`. Success returns
+  the input count, including retries. An empty batch takes no lock.
+- `write_collector(db, stream, output, at, fx_rate_usd)` delegates one
+  observation to `write_collectors` and returns `()` on success.
 - `import_worker` takes one trusted, nonblank worker source, a slice of
   `WorkerReading` and the write time. Reserve `server` for local collection.
   The host decodes the request, enforces request limits and selects catalog

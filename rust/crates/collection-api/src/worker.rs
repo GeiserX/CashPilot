@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use cashpilot_account_readings::{self as account_readings, write_collectors};
 use cashpilot_collection_runtime::{Batch, Job, Runtime, Stream};
 use cashpilot_earnings::Reading;
 use cashpilot_notification_store::Store;
@@ -60,6 +61,54 @@ pub fn run_server_batch(
         write_server(&tx, stream, output, batch.observed_at, rate)?;
     }
     tx.commit()?;
+    Ok(batch)
+}
+
+/// Replay trusted local jobs against an upgraded v22 synthetic server.
+/// Only successful readings enter the writer's single transaction. A missing
+/// ByteLixir baseline comes from committed history for the exact stream.
+pub fn run_account_batch(
+    db: &mut Connection,
+    observed_at: i64,
+    mut jobs: Vec<Job>,
+    rates: &Rates,
+) -> Result<Batch, account_readings::Error> {
+    // Check before querying account_id, which does not exist on v21.
+    let version: i32 = db.query_row("PRAGMA main.user_version", [], |row| row.get(0))?;
+    if version != cashpilot_account_schema::SCHEMA_VERSION {
+        return Err(account_readings::Error::UnsupportedSchema);
+    }
+    for job in &mut jobs {
+        let stream = &job.stream;
+        if stream.platform() == "bytelixir" && job.context.previous_balance.is_none() {
+            job.context.previous_balance = db
+                .query_row(
+                    "SELECT balance FROM main.earnings
+                     WHERE platform=?1 AND source=?2 AND account_id=?3
+                       AND created_at <= datetime(?4, 'unixepoch')
+                     ORDER BY date DESC LIMIT 1",
+                    params![
+                        stream.platform(),
+                        stream.source(),
+                        stream.account_id().unwrap_or(""),
+                        observed_at
+                    ],
+                    |row| row.get(0),
+                )
+                .optional()?;
+        }
+    }
+
+    let batch = Runtime::default().run_batch(observed_at, jobs);
+    let readings = batch.readings().map(|(stream, output)| {
+        let rate = output
+            .currency
+            .as_ref()
+            .and_then(|unit| rates.get(unit))
+            .copied();
+        (stream, output, rate)
+    });
+    write_collectors(db, readings, batch.observed_at)?;
     Ok(batch)
 }
 
