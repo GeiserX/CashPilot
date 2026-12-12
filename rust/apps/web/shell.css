@@ -1,0 +1,13 @@
+body { margin: 0; color: #e2e5e9; background: #15171a; }
+body > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .75rem clamp(1rem, 4vw, 3rem);
+  border-block-end: 1px solid #353a41;
+  background: #1a1d21;
+  font: 600 1rem/1.5 "IBM Plex Sans", system-ui, sans-serif;
+}
+body > header span { font-size: .9rem; color: #aab1b9; font-weight: 400; }
