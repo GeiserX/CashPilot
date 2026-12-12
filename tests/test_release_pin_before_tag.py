@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_release_assets import FAKE_GH, _git, _jobs, _run, _step
+from tests.test_release_assets import FAKE_GH, _calls, _git, _jobs, _publishes, _run, _ship, _step
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / ".github/scripts/release_pins.py"
@@ -195,7 +195,7 @@ class TestTheTagStep:
             _git(other, "push", "-q", "origin", "HEAD:main")
         return origin
 
-    def _tag_step(self, rel, out, deploy_key="test-key"):
+    def _tag_step(self, rel, out, deploy_key="test-key", tag="v7.3.0"):
         tmp_path, _ = rel
         curl = tmp_path / "curl"
         curl.write_text('#!/bin/bash\necho \'{"ssh_keys": ["ssh-ed25519 AAAA"]}\'\n')
@@ -203,7 +203,7 @@ class TestTheTagStep:
         return _run(
             rel,
             _step("publish", name="Create and push tag")["run"],
-            TAG="v7.3.0",
+            TAG=tag,
             DEPLOY_KEY=deploy_key,
             BUILD=out["build"],
             MAIN=out["main"],
@@ -244,6 +244,40 @@ class TestTheTagStep:
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert _git(origin, "rev-parse", "refs/tags/v7.3.0^{commit}") == out["build"]
         assert _git(origin, "rev-parse", "refs/heads/main") == before
+
+    @staticmethod
+    def _tagged(tmp_path):
+        lines = (tmp_path / "output").read_text().splitlines()
+        return [line.split("=", 1)[1] for line in lines if line.startswith("commit=")][-1]
+
+    def test_the_release_ships_when_the_tag_is_on_the_pin_commit(self, rel):
+        """ship checks the tag at the pin commit, while the attestation names the build."""
+        tmp_path, remote = rel
+        _old_series_repo(tmp_path)
+        self._origin(tmp_path)
+        out = _pin(tmp_path, "v99.1.0")
+        proc = self._tag_step(rel, out, tag="v99.1.0")
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert self._tagged(tmp_path) == out["tag"] != out["build"]
+        # The old check compared the remote tag with GITHUB_SHA, the build.
+        stale = _ship(rel, build=out["build"], tag_commit=out["build"])
+        assert stale.returncode != 0
+        assert "Could not verify remote tag v99.1.0" in stale.stdout + stale.stderr
+        proc = _ship(rel, build=out["build"], tag_commit=self._tagged(tmp_path))
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert any(_publishes(call) for call in _calls(remote))
+
+    def test_the_release_ships_when_the_tag_falls_back_to_the_build_commit(self, rel):
+        tmp_path, remote = rel
+        _old_series_repo(tmp_path)
+        self._origin(tmp_path, moved=True)
+        out = _pin(tmp_path, "v99.1.0")
+        proc = self._tag_step(rel, out, tag="v99.1.0")
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert self._tagged(tmp_path) == out["build"]
+        proc = _ship(rel, build=out["build"], tag_commit=self._tagged(tmp_path))
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert any(_publishes(call) for call in _calls(remote))
 
     def test_a_rerun_accepts_its_own_tag(self, rel):
         tmp_path, _ = rel

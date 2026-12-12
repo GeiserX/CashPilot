@@ -94,6 +94,7 @@ ship() {
 	local subjects=("${FILES[@]}" SHA256SUMS)
 	local bundle_name=attestation.sigstore.json
 	[[ "$id" =~ ^[0-9]+$ ]] || { echo "::error::Missing release ID for $tag"; return 1; }
+	[[ "${TAG_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Missing the tagged commit for $tag"; return 1; }
 	local api="repos/$GITHUB_REPOSITORY/releases"
 	local endpoint="$api/$id"
 	release=$(gh api "$endpoint")
@@ -177,8 +178,10 @@ ship() {
 
 		# Auto Release is the only publisher and is serialized on main. Another
 		# writer can still change the tag, assets, or Latest between these reads and the PATCH.
-		if ! remote_commit=$(remote_tag_commit "$tag") || [[ "$remote_commit" != "$GITHUB_SHA" ]]; then
-			echo "::error::Could not verify remote tag $tag at $GITHUB_SHA before publication"
+		# The tag can sit on the pin commit above the build (TAG_COMMIT, from
+		# the tag step); GITHUB_SHA stays the build the attestation names.
+		if ! remote_commit=$(remote_tag_commit "$tag") || [[ "$remote_commit" != "$TAG_COMMIT" ]]; then
+			echo "::error::Could not verify remote tag $tag at $TAG_COMMIT before publication"
 			return 1
 		fi
 		current_listing=$(release_assets "$endpoint")
