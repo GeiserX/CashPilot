@@ -51,7 +51,7 @@ async fn send(
 #[tokio::test]
 async fn replay_readme() {
     let example = include_str!("../README.md")
-        .split_once("```json\n")
+        .split_once("```json")
         .unwrap()
         .1
         .split_once("```")
