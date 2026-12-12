@@ -528,6 +528,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-access-pages-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-catalog-api",
+ "cashpilot-i18n",
+ "cashpilot-pages-api",
+ "leptos",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-activity-api"
 version = "0.1.0"
 dependencies = [
@@ -596,6 +611,15 @@ dependencies = [
  "serde_json",
  "tokio",
  "tower",
+]
+
+[[package]]
+name = "cashpilot-catalog-ui"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-i18n",
+ "leptos",
+ "serde_json",
 ]
 
 [[package]]
@@ -775,6 +799,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-fleet-ui"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-i18n",
+ "chrono",
+ "leptos",
+ "serde_json",
+]
+
+[[package]]
 name = "cashpilot-health"
 version = "0.1.0"
 dependencies = [
@@ -852,6 +886,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-pages-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-catalog",
+ "cashpilot-catalog-api",
+ "cashpilot-catalog-ui",
+ "cashpilot-dashboard",
+ "cashpilot-fleet-ui",
+ "cashpilot-i18n",
+ "cashpilot-preferences-ui",
+ "cashpilot-ui",
+ "form_urlencoded",
+ "leptos",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-payout-registry-api"
 version = "0.1.0"
 dependencies = [
@@ -881,6 +935,16 @@ version = "0.1.0"
 dependencies = [
  "cashpilot-earnings",
  "chrono",
+ "serde_json",
+]
+
+[[package]]
+name = "cashpilot-preferences-ui"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-i18n",
+ "chrono",
+ "leptos",
  "serde_json",
 ]
 
