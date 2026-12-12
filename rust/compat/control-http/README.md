@@ -26,28 +26,45 @@ the integrated workspace is pending.
 
 | Group | Ready | Ready 200 | Ready 422 | Incomplete | Coverage |
 | --- | ---: | ---: | ---: | ---: | --- |
-| service-control | 87 | 9 | 6 | 6 | Status on three device types, aliases, logs, instance bounds, missing workers, removal flags and forgetting |
-| worker-directory | 52 | 15 | 0 | 10 | List, populated detail, malformed telemetry, deletion, retirement, command gates, imported history receipts and duplicate days |
-| import | 103 | 17 | 0 | 13 | Custom definitions and role-dependent views, slug collisions, size limits, detection, draft metadata, apply and duplicate selections |
-| claims | 90 | 20 | 18 | 2 | All seven reward and two obligation routes, manual rewards, logs, strict booleans, missing fields and multi-field errors |
-| deployment | 292 | 239 | 0 | 10 | Preflight, disclosure and risk for all 78 catalog entries, coverage, drift, device names, missing and unavailable targets |
+| service-control | 97 | 19 | 6 | 6 | Status on three device types, aliases, logs, instance bounds, missing workers, removal flags and forgetting |
+| worker-directory | 52 | 15 | 0 | 14 | List, populated detail, malformed telemetry, deletion, retirement, command gates and outcomes, imported history receipts and duplicate days |
+| import | 106 | 20 | 0 | 13 | Custom definitions and role-dependent views, slug collisions, size limits, detection, draft metadata and deployment, apply and duplicate selections |
+| claims | 95 | 25 | 18 | 2 | All seven reward and two obligation routes, manual rewards, status reads, resume, logs, strict booleans, missing fields and multi-field errors |
+| deployment | 296 | 243 | 0 | 10 | Preflight, disclosure and risk for all 78 catalog entries, coverage, drift, device names, deployment, copy retries and unavailable targets |
 | collection | 8 | 4 | 0 | 0 | Dispatch acknowledgment for owners and writers, ignored inputs and refusals |
 | assets | 28 | 17 | 0 | 0 | Public GET and HEAD for four static files and four languages, three 206 ranges, unknown assets and disabled docs |
-| Total | 660 | 321 | 24 | 41 | 701 cases including 330 HTTP 200, three HTTP 206 and 54 HTTP 422 |
+| Total | 682 | 343 | 24 | 45 | 727 cases including 356 expected HTTP 200, three HTTP 206 and 54 HTTP 422 |
 
-The 41 additional cases capture differences anticipated from source inspection.
+The original 701 probes retain their order and suite assignments. The first
+41 cases in `incomplete` capture historical differences. Some candidate code
+has since changed. Only a fresh comparison establishes agreement.
 
 * Six service and ten deployment validations exercise FastAPI's removal of
   input and context, masking of environment keys, and specific field paths.
 * Ten worker validation cases cover path integers, command fields, missing
-  client IDs, malformed readings and impossible dates. The Rust schema
-  errors use different types, messages or field locations.
+  client IDs, malformed readings and impossible dates.
 * Two import schema errors exercise input echoes. Two file errors exercise
   malformed JSON and the abbreviated encrypted-file notice. Nine complete
-  successful previews include the pinned tool-specific stop instructions,
-  which the candidate abbreviates.
+  successful previews include the pinned tool-specific stop instructions.
 * Two claims cases check JSON decoder diagnostics and invalid query data
-  without a caller. The candidate checks caller presence first.
+  without a caller.
+
+## Appended scenarios
+
+These 26 probes expect HTTP 200 across the 15 operations without a matched
+success in the earlier report. Numbers use one-based unfiltered `--suite all`
+order. The first 701 probes still run before them. The checker compares the
+full replies even for the four new `incomplete` cases.
+
+| Cases | Group | Observations |
+| --- | --- | --- |
+| 702–711 | service-control | Legacy stop and restart, second-instance start, stop and restart, default logs, one-line tail, oversized line limit, legacy removal of one copy and service removal of two copies. Volumes stay untouched. |
+| 712–715 | worker-directory | Writer start, stop, restart and remove. ASGI forwards the observed lifecycle result. The directory dispatches through the in-process worker for supplied lifecycle observations. |
+| 716–720 | claims | Fresh due amount, fresh not-due status, a cached due amount inside the cooldown, resume from a pause with and without a future hold. |
+| 721 | import | Auto-detected money4band preview with an enabled mystnode and a saved empty Mysterium draft. |
+| 722, 724 | import | Empty Mysterium draft deployment with one automatically selected worker and with worker 7 selected from two. The target reports the required feature. |
+| 723, 725 | deployment | First Anyone Protocol deployment with one automatically selected worker and with worker 7 selected from two. The latter requests one instance. |
+| 726–727 | deployment | Device-name retry with no pending copies, then an inventory with a routed original, a capped copy, an unreported copy and a nonpending copy. Only the capped and unreported copies yield notes, in order. |
 
 ## Protocol and isolation
 
@@ -79,13 +96,25 @@ rejects disk databases, file writes, network operations and process launches.
 SQLite uses a shared memory URI for handlers with multiple connections and
 resets after successful writes. The harness supplies synthetic caller, worker,
 clock, catalog, draft and configuration observations. It intercepts persistence
-of custom definitions and drafts, rejects provider and worker deployment calls,
-and checks collection dispatch with an inert job and scheduler. No accounts,
-external services, real worker actions or production state are required.
+of custom definitions and drafts and checks collection dispatch with an inert
+job and scheduler. No accounts, external services, real worker actions or
+production state are required.
+
+For lifecycle requests a transport substitute reads the selected copy and
+log chunks and models the worker's public acknowledgments. Only the directory
+parser needs a URI, for which the fixture uses a reserved `.invalid` name.
+Fresh reward checks use a status-only adapter. The reference stores the result
+in memory and reevaluates the item. Cached reads and resume forbid adapter
+calls. A generation number models a single unchanged account in Tower. ASGI
+gets only availability and the same public state, with no login values.
+Direct and draft deployments run the pinned server's normal policy and
+response construction. The harness observes one synthetic container ID,
+checks dispatch and save order, discards the plan and checks collection
+scheduling. Copy retries never reach a rebuild.
 
 Only use trusted code in an offline environment without secrets. This covers
 HTTP responses with synthetic observations. It excludes live identity,
 durable writes, cross-request history, actual collection results, provider
-actions, successful deployment, transport, compression, filesystem validators
+actions, real deployment or removal, transport, compression, filesystem validators
 and headers beyond Content-Type. Imported file observations are supplied
 separately to Rust. The candidate does not parse arbitrary uploaded settings.
