@@ -93,7 +93,7 @@ def _is_pinned(image: str) -> bool:
 
 
 _LABELS = {
-    DOCKER: "Run in Docker by CashPilotClub",
+    DOCKER: "Bandwidth, DePIN, storage and sensor earners in Docker",
     EXTENSION: "Browser extensions, apps, and self-managed nodes, tracked",
     GPU: "GPU compute, tracked",
     MINING: "Crypto mining",
@@ -144,6 +144,10 @@ def counts() -> dict[str, int]:
         "mining_pools": tracked_pools,
         "manual_miners": len(mining) - hosted_miners - tracked_pools,
         "collectors": len(COLLECTOR_MAP),
+        # The README pitch says how many providers' balances CashPilotClub reads.
+        # A collector kept for a dead provider (IPRoyal) reads nothing a new
+        # user can sign up for, so this count leaves it out.
+        "collectors_live": len(COLLECTOR_MAP.keys() & {s.get("slug") for s in live}),
     }
     out["tracked"] = out["extension"] + out["gpu"] + out["mining_pools"]
     # The comparison page says how many of the run-by-the-worker images are
@@ -153,7 +157,12 @@ def counts() -> dict[str, int]:
 
     run = _selected(DOCKER) + [s for s in mining if _is_dockerable(s)]
     out["pinned"] = sum(_is_pinned(s["docker"]["image"]) for s in run)
+    # The README says how many of them are pinned by digest, which a version
+    # tag is not: a tag can be moved to other code, a digest cannot.
+    out["digest_pinned"] = sum("@sha256:" in s["docker"]["image"] for s in run)
     out["noproxy"] = sum(proxies.refusal(s) is not None for s in run)
+    # How many category groups the live earners fall into, for the README.
+    out["groups"] = len({s.get("category") for s in live})
     for category in ("bandwidth", "depin", "compute", "storage", "mining", "sensors"):
         out[category] = sum(s.get("category") == category for s in live)
     return out

@@ -251,6 +251,20 @@ class TestGeneratedCounts:
         assert c["bandwidth"] + c["depin"] + c["compute"] + c["storage"] + c["mining"] + c["sensors"] == c["live"]
         assert 0 <= c["pinned"] <= c["docker"]
         assert 0 <= c["noproxy"] <= c["docker"]
+        assert 0 < c["collectors_live"] <= c["collectors"]
+        assert 0 < c["digest_pinned"] <= c["pinned"] <= c["docker"]
+        assert c["groups"] == len({s.get("category") for s in gen._live()})
+
+    def test_a_collector_for_a_dead_provider_is_not_counted_as_live(self, monkeypatch):
+        from app.collectors import COLLECTOR_MAP
+
+        live = {s["slug"] for s in gen._live()}
+        monkeypatch.setitem(COLLECTOR_MAP, "no-such-provider", object)
+        c = gen.counts()
+        assert "no-such-provider" not in live
+        assert c["collectors"] == len(COLLECTOR_MAP)
+        assert c["collectors_live"] == len(COLLECTOR_MAP.keys() & live)
+        assert c["collectors_live"] < c["collectors"]
 
     @pytest.mark.parametrize(
         ("image", "pinned"),
