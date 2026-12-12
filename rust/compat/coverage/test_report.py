@@ -16,8 +16,8 @@ class ReportTests(unittest.TestCase):
         expected = report.required()
         self.assertEqual(len(routes), 222)
         self.assertLessEqual(set(expected), routes)
-        self.assertEqual(len(expected), 193)
-        self.assertEqual(expected.total(), 198)
+        self.assertEqual(len(expected), 195)
+        self.assertEqual(expected.total(), 200)
         self.assertEqual(
             {key for key, count in expected.items() if count > 1},
             {
@@ -104,7 +104,7 @@ class ReportTests(unittest.TestCase):
             (path / "assets-http.txt").write_text((path / "control-http.txt").read_text())
             with self.assertRaises(ValueError):
                 list(report.suite_results(path, report.inventory()))
-            self.assertIn("| server | 177 | 177 | 148 | 148 | 148 |", output.getvalue())
+            self.assertIn("| server | 177 | 177 | 150 | 150 | 150 |", output.getvalue())
             self.assertIn("| worker | 45 | 45 | 45 | 45 | 45 |", output.getvalue())
 
 
