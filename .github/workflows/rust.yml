@@ -128,20 +128,29 @@ jobs:
           cargo build --locked -p cashpilot-server -p cashpilot-worker
           ../reference/.venv/bin/python -IB compat/runtime/check.py --source ../reference --export "$RUNNER_TEMP/cashpilot-routes"
 
-      - name: Build service, control and settings replay with the same router
+      - name: Build all ten HTTP replay clients with the same feature set
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        run: cargo build --locked -p cashpilot-control-replay -p cashpilot-settings-replay -p cashpilot-server-http-replay
+        run: >-
+          cargo build --locked
+          -p cashpilot-control-replay
+          -p cashpilot-settings-replay
+          -p cashpilot-server-http-replay
+          -p cashpilot-heartbeat-http-replay
+          -p cashpilot-income-http-replay
+          -p cashpilot-assets-replay
+          -p cashpilot-metadata-replay
+          -p cashpilot-preferences-http-replay
+          -p cashpilot-notifications-http-replay
+          -p cashpilot-payout-http-replay
 
       - name: Compare worker heartbeat responses with Python
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |
-          cargo build --locked -p cashpilot-heartbeat-http-replay
           ../reference/.venv/bin/python -IB compat/heartbeat-http/check.py --source ../reference --candidate target/debug/cashpilot-heartbeat-http-replay
 
       - name: Compare CSV downloads and audit events with Python
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |
-          cargo build --locked -p cashpilot-income-http-replay
           ../reference/.venv/bin/python -IB compat/income-http/check.py --source ../reference --candidate target/debug/cashpilot-income-http-replay
 
       - name: Compare catalog and fleet views with the existing server
@@ -168,7 +177,6 @@ jobs:
       - name: Compare static and translated asset bytes and cache validators
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |
-          cargo build --locked -p cashpilot-assets-replay
           ../reference/.venv/bin/python -IB compat/assets-http/check.py --source ../reference
 
       - name: Check Prometheus media type and payload against the reference encoder
@@ -184,25 +192,21 @@ jobs:
       - name: Compare directory metadata and Compose previews
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |
-          cargo build --locked -p cashpilot-metadata-replay
           ../reference/.venv/bin/python -IB compat/metadata-http/check.py --source ../reference --suite all
 
       - name: Compare preferences, setup and operating mode through ASGI and Tower
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |
-          cargo build --locked --offline -p cashpilot-preferences-http-replay
           ../reference/.venv/bin/python -IB compat/preferences-http/check.py --source ../reference --candidate target/debug/cashpilot-preferences-http-replay
 
       - name: Compare 19 notification and bell responses through ASGI and Tower
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |
-          cargo build --locked --offline -p cashpilot-notifications-http-replay
           ../reference/.venv/bin/python -IB compat/notifications-http/check.py --source ../reference --candidate target/debug/cashpilot-notifications-http-replay
 
       - name: Compare 37 payout responses through ASGI and Tower
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |
-          cargo build --locked --offline -p cashpilot-payout-http-replay
           ../reference/.venv/bin/python -IB compat/payout-http/check.py --source ../reference --candidate target/debug/cashpilot-payout-http-replay
 
       - name: Check out the provisional account mapping reference
