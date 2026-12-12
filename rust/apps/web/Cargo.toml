@@ -15,13 +15,49 @@ required-features = ["ssr"]
 
 [features]
 default = ["ssr"]
-ssr = ["cashpilot-ui/ssr", "leptos/ssr"]
+ssr = ["cashpilot-ui/ssr", "leptos/ssr", "dep:cashpilot-dashboard", "dep:cashpilot-i18n", "dep:serde_json"]
 hydrate = ["cashpilot-ui/hydrate", "leptos/hydrate", "dep:wasm-bindgen"]
 csr = ["cashpilot-ui/csr", "leptos/csr", "dep:wasm-bindgen"]
+desktop = [
+    "csr",
+    "dep:cashpilot-catalog-ui",
+    "cashpilot-catalog-ui/csr",
+    "dep:cashpilot-fleet-ui",
+    "cashpilot-fleet-ui/csr",
+    "dep:cashpilot-pages-api",
+    "dep:cashpilot-preferences-ui",
+    "cashpilot-preferences-ui/csr",
+    "dep:web-sys",
+    "dep:cashpilot-dashboard",
+    "dep:cashpilot-i18n",
+    "dep:serde_json",
+    "dep:js-sys",
+    "dep:wasm-bindgen-futures",
+]
 
 [dependencies]
+cashpilot-catalog-ui = { path = "../../crates/catalog-ui", default-features = false, optional = true }
+cashpilot-fleet-ui = { path = "../../crates/fleet-ui", default-features = false, optional = true }
+cashpilot-pages-api = { path = "../../crates/pages-api", default-features = false, optional = true }
+cashpilot-preferences-ui = { path = "../../crates/preferences-ui", default-features = false, optional = true }
+cashpilot-dashboard = { path = "../../crates/dashboard", default-features = false, features = ["view"], optional = true }
+cashpilot-i18n = { path = "../../crates/i18n", optional = true }
 cashpilot-ui = { path = "../../crates/ui", default-features = false }
 leptos = { version = "0.8", default-features = false }
+serde_json = { version = "1", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = { version = "0.3", optional = true }
 wasm-bindgen = { version = "0.2", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+web-sys = { version = "0.3", features = ["Element", "HtmlElement", "MouseEvent", "NodeList"], optional = true }
+
+[dev-dependencies]
+cashpilot-catalog-ui = { path = "../../crates/catalog-ui", default-features = false }
+cashpilot-fleet-ui = { path = "../../crates/fleet-ui", default-features = false }
+cashpilot-pages-api = { path = "../../crates/pages-api", default-features = false }
+cashpilot-preferences-ui = { path = "../../crates/preferences-ui", default-features = false }
+
+[build-dependencies]
+cashpilot-i18n = { path = "../../crates/i18n", optional = true }
+serde_json = { version = "1", optional = true }

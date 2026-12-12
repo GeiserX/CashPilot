@@ -1,0 +1,60 @@
+.cp-dashboard:is(.cp-actions, .cp-nav) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem;
+  padding-block-end: 0;
+}
+:is(.cp-actions, .cp-nav) button {
+  padding: .55rem 1rem;
+  border-radius: .25rem;
+  border: 1px solid var(--secondary);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+:is(.cp-actions, .cp-nav) button:focus-visible { outline: 2px solid #46b37f; outline-offset: 3px; }
+.cp-actions button:disabled { color: var(--secondary); cursor: wait; }
+.cp-dashboard.cp-nav {
+  gap: .5rem;
+  padding-block: 1rem;
+  border-block-end: 1px solid var(--line);
+}
+.cp-nav button {
+  min-block-size: 2.75rem;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.cp-nav button:hover { border-color: currentColor; }
+.cp-nav button[aria-current="page"] {
+  border-color: #46b37f;
+  box-shadow: inset 0 -3px #46b37f;
+  font-weight: 600;
+}
+#cp-screen:focus-visible { outline: 2px solid #46b37f; outline-offset: -2px; }
+
+/* Keep the category label legible when WebKitGTK paints native controls
+   with a light theme inside the dark desktop window. */
+#cp-screen .cp-catalog select {
+  appearance: none;
+  -webkit-appearance: none;
+  color-scheme: dark;
+  color: #e2e5e9;
+  background-color: #101214;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+                    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-size: .4rem .4rem;
+  background-repeat: no-repeat;
+  background-position: right 1.15rem center, right .75rem center;
+  padding-inline-end: 2.5rem;
+}
+#cp-screen .cp-catalog[dir="rtl"] select {
+  background-position: left .75rem center, left 1.15rem center;
+}
+@media (forced-colors: active) {
+  #cp-screen .cp-catalog select {
+    appearance: auto;
+    background-image: none;
+  }
+}
