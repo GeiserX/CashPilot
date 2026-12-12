@@ -304,3 +304,39 @@ async fn only_boolean_host_observations_are_accepted() {
     }
     assert_eq!(owner(&app, REMOVE, &ready).await.0, 200);
 }
+
+#[tokio::test]
+async fn only_authorized_status_can_show_host_labels_and_labels_never_decide_placement() {
+    use cashpilot_storage_status_api::DisplayPaths;
+
+    let app = routes().layer(axum::Extension(DisplayPaths {
+        data_file: "sample/copy".to_owned(),
+        external_file: Some("outside/other".to_owned()),
+    }));
+    let observation = json!({"storage": {
+        "source_file":true, "data_present":true, "data_readable":true, "data_matches":true,
+        "file_inside":true, "file_matches":true
+    }});
+    let (code, result) = owner(&app, STATUS, &observation).await;
+    assert_eq!(code, 200);
+    assert_eq!(result["file"], "outside/other");
+    assert_eq!(result["data_file"], "sample/copy");
+    assert_eq!(result["removable"], false);
+    let (_, other) = owner(
+        &app,
+        STATUS,
+        &json!({"storage":{"source_env":true,"data_present":false}}),
+    )
+    .await;
+    assert_eq!(other["file"], Value::Null);
+    let denied = send(
+        &app,
+        "GET",
+        STATUS,
+        Some((2, "viewer")),
+        &observation,
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(denied, (403, json!({"detail":"Owner access required"})));
+}

@@ -1744,6 +1744,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-storage-status-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-storage-status-api",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-store-desktop"
 version = "0.1.0"
 dependencies = [

@@ -227,3 +227,7 @@ server PUT /api/notifications
 server GET /api/mode
 server GET /api/preferences
 server POST /api/preferences
+
+# storage-status-http
+server GET /api/settings/earner-secrets
+server GET /api/settings/encryption-key
