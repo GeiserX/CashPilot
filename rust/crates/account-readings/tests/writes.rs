@@ -1,6 +1,6 @@
 use cashpilot_account_history::load;
 use cashpilot_account_readings::{
-    Error, WorkerReading, import_worker, write_balance, write_collector,
+    Error, WorkerReading, import_worker, write_balance, write_collector, write_collectors,
 };
 use cashpilot_account_schema::upgrade;
 use cashpilot_collectors::{Output, State};
@@ -24,6 +24,22 @@ fn database() -> (TempDir, Connection) {
 
 fn scalar<T: FromSql>(db: &Connection, sql: &str) -> T {
     db.query_row(sql, [], |r| r.get(0)).unwrap()
+}
+
+fn registered_stream(db: &Connection, platform: &str, id: &str) -> Stream {
+    db.execute(
+        "INSERT INTO collector_accounts VALUES(?1,?2,'synthetic')",
+        [platform, id],
+    )
+    .unwrap();
+    Stream::new(platform, "server", Some(id)).unwrap()
+}
+
+fn output(balance: f64, currency: &str, address: &str) -> Output {
+    let mut sample = Output::reading(balance);
+    sample.currency = Some(currency.into());
+    sample.payout_address = Some(address.into());
+    sample
 }
 
 fn row(id: Option<&str>, day: i64, balance: f64) -> WorkerReading<'_> {
@@ -238,6 +254,120 @@ fn collector_rejects_rotated_ids_nodes_and_missing_readings() {
 }
 
 #[test]
+fn collector_batch_keeps_each_address_quote_and_low_in_input_order() {
+    let (_dir, mut db) = database();
+    let pool = registered_stream(&db, "pool", A);
+    let grass = registered_stream(&db, "grass", B);
+    let first = output(2.0, " xmr ", "first");
+    let second = output(7.0, "usd", "second");
+    let latest = output(5.0, "XMR", "first");
+    let batch = [
+        (&pool, &first, Some(3.0)),
+        (&grass, &second, Some(9.0)),
+        (&pool, &latest, None),
+    ];
+    assert_eq!(write_collectors(&mut db, batch, DAY).unwrap(), 3);
+    assert_eq!(
+        write_collectors(&mut db, batch[1..].iter().copied(), DAY + 1).unwrap(),
+        2
+    );
+    assert!(scalar::<bool>(
+        &db,
+        "SELECT count(*)=2 FROM earnings WHERE source='server' AND date='1970-01-02'
+         AND unixepoch(created_at)=86400 AND (
+          (platform='pool' AND balance=5 AND currency='XMR' AND fx_rate_usd=3
+           AND payout_address='first' AND daily_low=2) OR
+          (platform='grass' AND balance=7 AND currency='USD' AND fx_rate_usd=1
+           AND payout_address='second' AND daily_low=7))"
+    ));
+    let ledger = load(&db).unwrap();
+    assert_eq!(ledger.raw(&pool).next().unwrap().balance, 5.0);
+    assert_eq!(ledger.raw(&grass).next().unwrap().balance, 7.0);
+}
+
+#[test]
+fn collector_batch_rejects_invalid_or_stale_tail_before_any_upsert() {
+    let (_dir, mut db) = database();
+    let grass = registered_stream(&db, "grass", A);
+    let other = Stream::new("grass", "peer", Some(A)).unwrap();
+    let stale = Stream::new("grass", "server", Some(B)).unwrap();
+    let sample = output(1.0, "USD", "first");
+    let before = db.total_changes();
+    {
+        let mut batch = |stream: &Stream, tail: &Output| {
+            write_collectors(&mut db, [(&grass, &sample, None), (stream, tail, None)], 0)
+        };
+        assert!(matches!(batch(&other, &sample), Err(Error::InvalidSource)));
+        assert!(matches!(batch(&stale, &sample), Err(Error::StaleStream)));
+        assert!(matches!(
+            batch(&grass, &Output::unknown()),
+            Err(Error::NoReading(State::Unknown))
+        ));
+        let mut bad = sample.clone();
+        bad.error = "synthetic failure".into();
+        assert!(matches!(batch(&grass, &bad), Err(Error::InvalidReading)));
+        bad.error.clear();
+        bad.nodes = Some(Vec::new());
+        assert!(matches!(
+            batch(&grass, &bad),
+            Err(Error::UnsupportedSettlement)
+        ));
+    }
+    assert_eq!(db.total_changes(), before);
+    assert!(db.is_autocommit());
+}
+
+#[test]
+fn collector_batch_rejects_retired_stream_even_with_matching_registration() {
+    let (_dir, mut db) = database();
+    let grass = registered_stream(&db, "grass", A);
+    let pool = registered_stream(&db, "pool", B);
+    let sample = output(1.0, "USD", "first");
+    write_collector(&mut db, &pool, &sample, 0, None).unwrap();
+    db.execute(
+        "UPDATE source_accounts SET retired=1 WHERE platform='pool'",
+        [],
+    )
+    .unwrap();
+    let before = db.total_changes();
+    assert!(matches!(
+        write_collectors(
+            &mut db,
+            [(&grass, &sample, None), (&pool, &sample, None)],
+            DAY
+        ),
+        Err(Error::StaleStream)
+    ));
+    assert_eq!(db.total_changes(), before);
+}
+
+#[test]
+fn collector_batch_rolls_back_closes_and_registrations_on_sql_failure() {
+    let (_dir, mut db) = database();
+    let grass = registered_stream(&db, "grass", A);
+    let pool = registered_stream(&db, "pool", B);
+    let sample = output(1.0, "USD", "first");
+    let batch = [(&grass, &sample, None), (&pool, &sample, None)];
+    db.execute_batch(
+        "CREATE TRIGGER stop_collection BEFORE INSERT ON earnings
+         WHEN NEW.platform='pool' BEGIN SELECT RAISE(ABORT,'synthetic failure'); END;",
+    )
+    .unwrap();
+    assert!(matches!(
+        write_collectors(&mut db, batch, 0),
+        Err(Error::Sqlite(_))
+    ));
+    assert!(db.is_autocommit());
+    assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM earnings"), 0);
+    assert_eq!(
+        scalar::<i64>(&db, "SELECT count(*) FROM source_accounts"),
+        0
+    );
+    db.execute_batch("DROP TRIGGER stop_collection").unwrap();
+    assert_eq!(write_collectors(&mut db, batch, 0).unwrap(), 2);
+}
+
+#[test]
 fn invalid_or_unsupported_tail_is_rejected_before_any_insert() {
     let (_dir, mut db) = database();
     let good = row(Some(A), 0, 1.0);
@@ -324,12 +454,19 @@ fn sql_failure_rolls_back_updates_inserts_and_trigger_registrations_then_retries
 #[test]
 fn empty_batch_takes_no_lock_and_nonempty_writes_require_v22() {
     let (_dir, mut db) = database();
+    let stream = registered_stream(&db, "grass", A);
+    let sample = output(1.0, "USD", "first");
     db.execute_batch("BEGIN").unwrap();
     assert_eq!(import_worker(&mut db, "peer", &[], 0).unwrap(), 0);
+    assert_eq!(write_collectors(&mut db, [], 0).unwrap(), 0);
     assert!(!db.is_autocommit());
     db.execute_batch("ROLLBACK; PRAGMA user_version=21")
         .unwrap();
     let rows = [row(None, 0, 1.0)];
+    assert!(matches!(
+        write_collectors(&mut db, [(&stream, &sample, None)], 0),
+        Err(Error::UnsupportedSchema)
+    ));
     assert!(matches!(
         import_worker(&mut db, "peer", &rows, 0),
         Err(Error::UnsupportedSchema)
