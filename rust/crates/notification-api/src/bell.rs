@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 
 use cashpilot_notification_store::{Entry, Error, Store};
 use serde_json::{Value, json};
@@ -27,7 +26,7 @@ pub(super) fn view(store: &Store<'_>, fixture: &Fixture, caller: Caller) -> Resu
             row
         })
         .collect();
-    restore_focus(store, &bell.alerts, &mut alerts)?;
+    restore_focus(&bell.alerts, &mut alerts);
     alerts.extend(
         fixture
             .alerts
@@ -56,33 +55,15 @@ fn focus_id(kind: &str, target: &str) -> Value {
     ))
 }
 
-// Store::bell resolves worker display names and strips copy suffixes. Recover
-// only the corresponding hashes in the store's newest-first, distinct order.
-// Never match by display name, since two workers can have the same name.
-fn restore_focus(store: &Store<'_>, entries: &[Entry], alerts: &mut [Value]) -> Result<(), Error> {
-    let focused = |kind: &str| matches!(kind, "worker" | "docker" | "proxied" | "stall");
-    if !entries.iter().any(|e| focused(&e.kind)) {
-        return Ok(());
-    }
-    let rows = store.list_alerts(100)?;
-    let mut seen = HashSet::new();
-    let targets: Vec<_> = rows
-        .iter()
-        .filter(|row| focused(&row.kind) && seen.insert((&row.kind, &row.subject)))
-        .collect();
-    let visible = entries.iter().enumerate().filter(|(_, e)| focused(&e.kind));
-    if visible
-        .clone()
-        .map(|(_, e)| &e.kind)
-        .eq(targets.iter().map(|row| &row.kind))
-    {
-        for ((index, _), row) in visible.zip(targets) {
-            if !row.subject.is_empty() {
-                alerts[index]["focus_id"] = focus_id(&row.kind, &row.subject);
-            }
+// Store::bell resolves worker display names and strips copy suffixes, but
+// each entry keeps its stored subject. Never match by display name, since two
+// workers can have the same name.
+fn restore_focus(entries: &[Entry], alerts: &mut [Value]) {
+    for (index, entry) in entries.iter().enumerate() {
+        if let Some(target) = &entry.focus_target {
+            alerts[index]["focus_id"] = focus_id(&entry.kind, target);
         }
     }
-    Ok(())
 }
 
 fn text<'a>(row: &'a Value, field: &str) -> Option<&'a str> {

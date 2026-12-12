@@ -311,6 +311,35 @@ async fn restored_bell_keeps_distinct_focus_targets_and_hides_private_fields() {
 }
 
 #[tokio::test]
+async fn filtered_restored_alert_keeps_other_focus_ids() {
+    // Python carries each restored entry's client_id with the entry, so
+    // dropping the "collection" worker alert leaves box2's focus untouched.
+    let (_dir, mut db) = database();
+    let data = fixture();
+    let mut store = Store::new(&mut db, &data.masks).unwrap();
+    for row in [
+        Alert::new("worker", "collection", "offline"),
+        Alert::new("worker", "box2", "offline"),
+    ] {
+        store.record_alert(&row, data.clock.utc).unwrap();
+    }
+    store.record_collection_attempt(false).unwrap();
+    let app = routes(db, data).unwrap();
+    let bell = get(&app, BELL, Caller::Viewer).await;
+    let alerts = bell["alerts"].as_array().unwrap();
+    assert!(
+        alerts
+            .iter()
+            .all(|a| a["kind"] != "worker" || a["platform"] != "collection")
+    );
+    let box2 = alerts.iter().find(|a| a["platform"] == "box2").unwrap();
+    assert_eq!(
+        box2["focus_id"],
+        json!(format!("{:x}", Sha256::digest(b"worker:box2")))
+    );
+}
+
+#[tokio::test]
 async fn extra_fields_and_reminders_are_projected_by_role() {
     let (_dir, db) = database();
     let mut data = fixture();
