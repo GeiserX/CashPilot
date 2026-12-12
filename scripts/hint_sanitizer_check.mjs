@@ -7,8 +7,8 @@
 // removed on its way to the DOM. It would have looked applied and had no
 // effect. Case 2 below pins exactly that.
 //
-// Requires a headless Chrome on port 9222 (see scripts/ui_check.sh).
-//   node scripts/hint_sanitizer_check.mjs
+// Start a private headless Chrome and run this check with:
+//   ./scripts/ui_check.sh --hint-sanitizer
 // Exits non-zero on any mismatch.
 import './i18n_stub.mjs';
 import {readFileSync} from 'node:fs';
