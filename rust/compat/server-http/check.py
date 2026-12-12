@@ -232,7 +232,9 @@ def replay(args, cases):
             env=env,
             timeout=90,
         )
-        candidate = subprocess.check_output([args.candidate], input=payload, cwd=work, env=env, timeout=60)
+        candidate = subprocess.check_output(
+            [args.candidate, args.source / "services"], input=payload, cwd=work, env=env, timeout=60
+        )
     return json.loads(reference), json.loads(candidate)
 
 
