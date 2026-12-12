@@ -1,0 +1,11 @@
+[package]
+name = "cashpilot-domain-replay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cashpilot-notifications = { path = "../../crates/notifications" }
+cashpilot-scheduler = { path = "../../crates/scheduler" }
+serde_json = "1"
