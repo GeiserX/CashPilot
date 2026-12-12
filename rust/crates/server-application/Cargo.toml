@@ -22,23 +22,53 @@ settings = [
     "dep:cashpilot-user-directory-api",
     "dep:cashpilot-worker-health-api",
 ]
+metadata = [
+    "dep:cashpilot-compose-api",
+    "dep:cashpilot-enrollment-api",
+    "dep:cashpilot-identity-metadata-api",
+    "dep:cashpilot-proxy-directory-api",
+    "dep:cashpilot-score-history-api",
+    "dep:cashpilot-supporter-api",
+]
+policies = [
+    "dep:cashpilot-account-policy-api",
+    "dep:cashpilot-protected-policy-api",
+    "dep:cashpilot-storage-status-api",
+]
+presentation = [
+    "dep:cashpilot-access-pages-api",
+    "dep:cashpilot-metrics-api",
+    "dep:cashpilot-pages-api",
+]
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["json"] }
+cashpilot-access-pages-api = { path = "../access-pages-api", optional = true }
+cashpilot-account-policy-api = { path = "../account-policy-api", optional = true }
 cashpilot-activity-api = { path = "../activity-api" }
 cashpilot-api-docs-api = { path = "../api-docs-api", optional = true }
 cashpilot-assets-api = { path = "../assets-api", optional = true }
 cashpilot-catalog-api = { path = "../catalog-api" }
 cashpilot-claims-api = { path = "../claims-api", optional = true }
 cashpilot-collection-api = { path = "../collection-api", optional = true }
+cashpilot-compose-api = { path = "../compose-api", optional = true }
 cashpilot-deployment-api = { path = "../deployment-api", optional = true }
+cashpilot-enrollment-api = { path = "../enrollment-api", optional = true }
 cashpilot-fleet-summary-api = { path = "../fleet-summary-api" }
+cashpilot-identity-metadata-api = { path = "../identity-metadata-api", optional = true }
 cashpilot-import-api = { path = "../import-api", optional = true }
+cashpilot-metrics-api = { path = "../metrics-api", optional = true }
+cashpilot-pages-api = { path = "../pages-api", optional = true }
 cashpilot-payout-registry-api = { path = "../payout-registry-api" }
+cashpilot-protected-policy-api = { path = "../protected-policy-api", optional = true }
+cashpilot-proxy-directory-api = { path = "../proxy-directory-api", optional = true }
 cashpilot-readings-api = { path = "../readings-api" }
 cashpilot-restore-api = { path = "../restore-api", optional = true }
+cashpilot-score-history-api = { path = "../score-history-api", optional = true }
 cashpilot-service-control-api = { path = "../service-control-api", optional = true }
 cashpilot-service-settings-api = { path = "../service-settings-api", optional = true }
+cashpilot-storage-status-api = { path = "../storage-status-api", optional = true }
+cashpilot-supporter-api = { path = "../supporter-api", optional = true }
 cashpilot-updates-api = { path = "../updates-api" }
 cashpilot-user-directory-api = { path = "../user-directory-api", optional = true }
 cashpilot-worker-directory-api = { path = "../worker-directory-api", optional = true }

@@ -235,6 +235,10 @@ async fn optional_groups_are_mounted_only_with_their_suite() {
     for (path, enabled) in [
         ("/api/status", cfg!(feature = "control")),
         ("/api/users", cfg!(feature = "settings")),
+        ("/api/openapi.json", cfg!(feature = "settings")),
+        ("/api/proxies", cfg!(feature = "metadata")),
+        ("/api/settings/encryption-key", cfg!(feature = "policies")),
+        ("/login", cfg!(feature = "presentation")),
     ] {
         send(
             &app,
@@ -243,6 +247,14 @@ async fn optional_groups_are_mounted_only_with_their_suite() {
             if enabled { 401 } else { 404 },
         )
         .await;
+    }
+    for path in ["/docs", "/openapi.json"] {
+        let response = send(&app, Request::get(path), "", 404).await;
+        // Only the assets router supplies a JSON body for these disabled paths.
+        assert_eq!(
+            response.headers().contains_key(header::CONTENT_TYPE),
+            cfg!(feature = "control")
+        );
     }
 }
 
@@ -410,7 +422,119 @@ async fn worker_detail_and_nested_health_use_independent_worker_lists() {
     let missing = send(&app, report(7), "", 404).await;
     assert_eq!(json_body(missing).await["detail"], "Worker not found");
     send(&app, report(8), "", 503).await;
-    for path in ["/docs", "/openapi.json"] {
-        send(&app, Request::get(path), "", 404).await;
+}
+
+#[cfg(feature = "metadata")]
+#[tokio::test(flavor = "current_thread")]
+async fn metadata_routes_keep_their_guards_and_leave_unknown_paths_to_the_app() {
+    let app = routes();
+    for path in [
+        "/api/proxies",
+        "/api/compose/demo",
+        "/api/ip-scores",
+        "/api/supporter-key",
+        "/api/identities",
+        "/api/fleet/api-key",
+    ] {
+        send(&app, Request::get(path), "", 401).await;
+        send(
+            &app,
+            Request::get(path).extension(caller(2, "fleet")),
+            "",
+            403,
+        )
+        .await;
     }
+    let missing = send(&app, Request::get("/api/unknown"), "", 404).await;
+    assert!(!missing.headers().contains_key(header::CONTENT_TYPE));
+
+    let status = |group| {
+        Request::get("/api/fleet/api-key")
+            .extension(caller(1, "owner"))
+            .extension(Observations::for_group(group, json!({"configured":true})))
+    };
+    for (group, expected) in [("enrollment", true), ("fleet-summary", false)] {
+        let response = send(&app, status(group), "", 200).await;
+        assert_eq!(json_body(response).await["is_set"], expected);
+    }
+}
+
+#[cfg(feature = "policies")]
+#[tokio::test(flavor = "current_thread")]
+async fn policy_routes_preserve_decisions_and_only_accept_host_observations() {
+    use cashpilot_account_policy_api::{Action, AuditDecision};
+
+    let app = routes();
+    let observations = Observations(json!({
+        "account-policy":{"target":{"id":7,"role":"viewer"},"current_ok":true,
+            "length":10,"differs":true,"status":"applied"},
+        "storage-status":{"workers":[{"online":true,"desktop":true}]},
+        "protected-policy":{"step_up":"confirmed"}
+    }));
+    let own = || {
+        Request::post("/api/users/me/password")
+            .extension(caller(7, "viewer"))
+            .extension(observations.clone())
+    };
+    let response = send(&app, own(), "", 200).await;
+    assert_eq!(
+        response.extensions().get::<AuditDecision>(),
+        Some(&AuditDecision {
+            actor_id: Some(7),
+            action: Action::ChangeOwn,
+            outcome: Ok(()),
+        })
+    );
+    send(&app, own(), "{}", 501).await;
+    let workers = Request::get("/api/settings/earner-secrets")
+        .extension(caller(7, "owner"))
+        .extension(observations.clone());
+    assert_eq!(
+        json_body(send(&app, workers, "", 200).await).await[0]["kind"],
+        "desktop"
+    );
+
+    // With metadata enabled this literal path neighbors the identity ID route.
+    let export = || {
+        Request::post("/api/identities/export").extension(cashpilot_protected_policy_api::Caller {
+            uid: 7,
+            role: "owner".into(),
+        })
+    };
+    send(&app, export(), "", 401).await;
+    send(&app, export().extension(caller(7, "owner")), "", 403).await;
+    let confirmed = export()
+        .extension(caller(7, "owner"))
+        .extension(observations);
+    let response = send(&app, confirmed, "", 501).await;
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+}
+
+#[cfg(feature = "presentation")]
+#[tokio::test(flavor = "current_thread")]
+async fn presentation_uses_separate_mounts_and_an_explicit_metrics_snapshot() {
+    let app = routes();
+    let observations = Observations(json!({
+        "access-pages":{"base_path":"/first","has_any_users":false},
+        "pages":{"base_path":"/demo"},
+        "metrics":{"enabled":true,"uptime_seconds":45}
+    }));
+    let get = |path: &'static str| Request::get(path).extension(observations.clone());
+    let login = get("/login").extension(caller(0, "anonymous"));
+    let redirect = send(&app, login, "", 303).await;
+    assert_eq!(redirect.headers()[header::LOCATION], "/first/onboarding");
+    let import = get("/import").extension(caller(7, "owner"));
+    let redirect = send(&app, import, "", 307).await;
+    assert_eq!(
+        redirect.headers()[header::LOCATION],
+        "/demo/settings#set-import"
+    );
+    send(&app, Request::get("/metrics"), "", 404).await;
+    send(&app, get("/metrics"), "", 401).await;
+    let scrape = get("/metrics").extension(caller(7, "reader"));
+    let response = send(&app, scrape, "", 200).await;
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        cashpilot_metrics_api::CONTENT_TYPE
+    );
 }
