@@ -132,6 +132,18 @@ jobs:
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: cargo build --locked -p cashpilot-control-replay -p cashpilot-settings-replay -p cashpilot-server-http-replay
 
+      - name: Compare worker heartbeat responses with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-heartbeat-http-replay
+          ../reference/.venv/bin/python -IB compat/heartbeat-http/check.py --source ../reference --candidate target/debug/cashpilot-heartbeat-http-replay
+
+      - name: Compare CSV downloads and audit events with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-income-http-replay
+          ../reference/.venv/bin/python -IB compat/income-http/check.py --source ../reference --candidate target/debug/cashpilot-income-http-replay
+
       - name: Compare catalog and fleet views with the existing server
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |
