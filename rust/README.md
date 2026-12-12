@@ -1,8 +1,13 @@
 # CashPilot Rust workspace
 
-The first executable checks heartbeat versions offline. It shares the
-`cashpilot-contracts` library with future applications through a local path
-dependency. The version checker uses only the Rust standard library.
+This workspace is under development alongside the Python and Go applications.
+Use synthetic databases only. The [compatibility guide](compat/README.md)
+maps the checks to their source revisions and lists the remaining limits.
+
+## Heartbeat versions
+
+The offline CLI shares `cashpilot-contracts` with the desktop shell.
+The version checker uses only the Rust standard library.
 
 Run these commands from this directory with stable Rust and rustfmt.
 The workspace uses edition 2024 and Cargo resolver 3.
@@ -56,9 +61,8 @@ an empty line.
 
 Place executable packages under `apps/*` and shared libraries under
 `crates/*`. Use the `cashpilot-` prefix, inherit workspace package settings
-and commit the shared lockfile. Keep the contract library independent of
-frameworks so the planned axum server, Leptos UI and Tauri 2 desktop app
-can reuse the same rules.
+and commit the shared lockfile. Keep shared rules independent of Axum, Leptos and Tauri so the headless
+worker can use them without a webview.
 
 On Linux, build the CLI with `cargo build --locked -p cashpilot-compat` and run
 `python3 compat/versions.py target/debug/cashpilot-compat` to compare the
