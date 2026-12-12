@@ -36,7 +36,7 @@ jobs:
           cmp ../reference/pyproject.toml ../history-reference/pyproject.toml
           cmp ../reference/uv.lock ../history-reference/uv.lock
           python -m pip install --only-binary=:all: uv
-          uv sync --frozen --project ../history-reference --python 3.13 --no-install-project
+          uv sync --frozen --extra dev --project ../history-reference --python 3.13 --no-install-project
       - name: Run the merged account and balance regression files
         working-directory: history-reference
         run: .venv/bin/python -B -m pytest -q @../rust/compat/earnings/regressions.txt
