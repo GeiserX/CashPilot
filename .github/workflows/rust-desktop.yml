@@ -1,0 +1,97 @@
+name: Rust desktop packages
+
+on:
+  push:
+    branches: ["rust/desktop-continuity"]
+  pull_request:
+    paths:
+      - "rust/packaging/desktop/**"
+      - "rust/apps/desktop/**"
+      - "rust/apps/web/**"
+      - "rust/crates/*-ui/**"
+      - "rust/crates/ui/**"
+      - ".github/workflows/rust-desktop.yml"
+
+concurrency:
+  group: rust-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: rust
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare one offline Leptos client for both native builds
+        run: |
+          rustup target add wasm32-unknown-unknown
+          version=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock", "rb"))["package"] if p["name"] == "wasm-bindgen"))')
+          cargo install wasm-bindgen-cli --version "=$version" --locked
+          cargo fetch --locked --target wasm32-unknown-unknown --target "$(rustc -vV | sed -n 's/^host: //p')"
+          sh apps/web/build.sh desktop
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-frontend
+          path: rust/apps/web/dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  native:
+    needs: frontend
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-frontend
+          path: rust/apps/web/dist
+      - name: Prepare WebKitGTK and a disposable Linux display
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth dbus-x11 ffmpeg xdotool tesseract-ocr
+      - name: Build and test the native application
+        run: |
+          cargo build --locked -p cashpilot-desktop --features gui
+          cargo test --locked -p cashpilot-desktop --features gui
+      - name: Verify the Linux archive, launch guard and setup navigation
+        if: runner.os == 'Linux'
+        run: |
+          python3 -IB packaging/desktop/linux/check.py --smoke target/debug/cashpilot-desktop
+          timeout -k 5s 90s dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash packaging/desktop/window.sh target/debug/cashpilot-desktop
+      - name: Verify the portable Windows executable without installing it
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          DESKTOP_RUNNER: ${{ runner.environment }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $env:RUNNER_TEMP 'CashPilot-Desktop-windows-amd64.exe'
+          $version = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages |
+              Where-Object { $_.name -eq 'cashpilot-desktop' } | Select-Object -ExpandProperty version
+          Copy-Item -LiteralPath target/debug/cashpilot-desktop.exe -Destination $exe
+          try {
+              ./packaging/desktop/windows/check.ps1 -Candidate $exe -ExpectedVersion $version
+          } finally {
+              Remove-Item -LiteralPath $exe
+          }
