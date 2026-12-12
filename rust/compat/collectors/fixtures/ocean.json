@@ -1,0 +1,133 @@
+{
+  "version": 1,
+  "slug": "ocean",
+  "source": "web",
+  "currency": "BTC",
+  "arguments": {
+    "address": "  BC1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ  "
+  },
+  "cases": [
+    {
+      "id": "success",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/statsnap/bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+          "status": 200,
+          "json": {
+            "result": {
+              "unpaid": "0.00571777",
+              "hashrate_300s": "250000",
+              "estimated_earn_next_block": "0.6"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0.00571777,
+        "hashrate": 250000,
+        "payout_address": "bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/statsnap/bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+          "status": 200,
+          "json": {
+            "result": {
+              "unpaid": "0.00000000"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0,
+        "payout_address": "bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+      }
+    },
+    {
+      "id": "block-payout",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/statsnap/bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+          "status": 200,
+          "json": {
+            "result": {
+              "unpaid": "0",
+              "estimated_payout_next_block": "0.1",
+              "hashrate_300s": "0"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0,
+        "payout_address": "bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        "warning": true,
+        "hashrate": 0
+      }
+    },
+    {
+      "id": "unseen",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/statsnap/bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+          "status": 200,
+          "json": {
+            "error": "No such user"
+          }
+        }
+      ],
+      "expected": {
+        "state": "unknown",
+        "balance": null,
+        "error_kind": null
+      }
+    },
+    {
+      "id": "missing-unpaid",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/statsnap/bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+          "status": 200,
+          "json": {
+            "result": {
+              "paid": "0.5"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
+      "id": "outage",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/statsnap/bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+          "status": 503,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "transient"
+      }
+    }
+  ],
+  "now_unix": 1800000000
+}
