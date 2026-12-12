@@ -20,6 +20,8 @@ For a candidate in `reviewed/`, run from `reviewed/rust/` and use
 preparation commands. The check itself runs offline and exits nonzero on
 drift, child failure or timeout. It accepts no database path.
 
+The gate imports the released `app` tree from a Git archive of the pinned commit.
+Only the dependencies come from the prepared virtual environment.
 The released `app.database.init_db()` creates a private SQLite file under
 `/tmp`. The check seeds [synthetic rows](../storage/rows.sql), a saved
 preference and an encrypted marker with a disposable key. It takes a SQLite
@@ -27,7 +29,9 @@ backup, runs `compat storage migrate --database PATH` twice on a copy and
 checks both results against [the target schema](../storage/server.sql).
 Both versions stamp 21. The upgrade must add `claim_state`, `claim_log` and
 `idx_claim_log_slug_at` while preserving existing rows, sequences, schema
-metadata, WAL and incremental vacuum.
+metadata, WAL and incremental vacuum. On disposable copies of the target and
+each migrated database, the gate inserts and deletes a claim, then checks
+that the next insert advances the ID instead of reusing it.
 
 Fresh release processes run initialization and application reads on an
 upgraded copy with populated claim tables and on a separate backup restore.

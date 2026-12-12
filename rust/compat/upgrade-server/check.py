@@ -7,6 +7,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+import tarfile
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -18,15 +19,21 @@ HERE = Path(__file__).resolve().parent
 RELEASE = "0d9e6f7616023c47091034f66896b0a0f533d126"
 
 
-def verify_checkout(source, home):
+def stage_release(source, home):
     env = {"PATH": os.defpath, "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1", "GIT_NO_LAZY_FETCH": "1"}
-    git = ["git", "--no-optional-locks", "-C", source]
+    git = ["git", "--no-replace-objects", "--no-optional-locks", "-C", source]
     head = subprocess.check_output([*git, "rev-parse", "HEAD"], env=env, text=True, timeout=10)
     storage.require(head.strip() == RELEASE, f"expected v3.7.0 checkout at {RELEASE}")
-    subprocess.run(
-        [*git, "diff", "--quiet", "HEAD", "--", "app", "pyproject.toml", "uv.lock"], env=env, check=True, timeout=10
-    )
     storage.require(Path(sys.prefix).resolve() == (source / ".venv").resolve(), "use the release .venv interpreter")
+    # Index flags and untracked modules can hide working-tree changes from git diff.
+    # Import only the pinned tree, while keeping the prepared interpreter.
+    archive = home / "release.tar"
+    staged = home / "reader"
+    staged.mkdir()
+    subprocess.run([*git, "archive", "--format=tar", "-o", archive, RELEASE, "app"], env=env, check=True, timeout=30)
+    with tarfile.open(archive) as files:
+        files.extractall(staged, filter="data")
+    return staged
 
 
 def release(source, path, key, action):
@@ -76,15 +83,26 @@ def expected_upgrade(original, before, directory):
     for key, value in before.items():
         if key != "objects":
             storage.require(target.get(key) == value, f"target fixture changed {key}")
-    return target
+    return expected, target
+
+
+def claim_ids(source, directory):
+    """A bare INTEGER PRIMARY KEY may reuse the highest deleted ID."""
+    probe = copy_database(source, directory)
+    insert = "INSERT INTO claim_log (slug, at, trigger, result) VALUES ('demo', '2025-01-02', 'manual', 'skip')"
+    with closing(sqlite3.connect(probe)) as db, db:
+        first = db.execute(insert).lastrowid
+        db.execute("DELETE FROM claim_log WHERE id=?", (first,))
+        second = db.execute(insert).lastrowid
+        return first, second
 
 
 def run(work, source, binary):
-    verify_checkout(source, work)
+    reader = stage_release(source, work)
     key = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
     original = work / "release" / "cashpilot.db"
     original.parent.mkdir()
-    release(source, original, key, "seed")
+    release(reader, original, key, "seed")
     before = storage.snapshot(original)
     storage.require(
         (before["user_version"], before["journal_mode"], before["auto_vacuum"]) == (21, "wal", 2),
@@ -95,12 +113,16 @@ def run(work, source, binary):
     print("PASS v3.7.0 initialization, synthetic reads and SQLite backup", flush=True)
 
     try:
-        expected = expected_upgrade(original, before, work / "expected")
+        target_db, expected = expected_upgrade(original, before, work / "expected")
+        target_ids = claim_ids(target_db, work / "target-ids")
+        storage.require(target_ids == (1, 2), "unexpected target claim_log allocation")
         migrated = copy_database(original, work / "candidate")
         for attempt in (1, 2):
             result = storage.candidate(binary, migrated)
             storage.require(result == 0, f"migration {attempt} exited {result}")
             storage.same(expected, storage.snapshot(migrated), f"migration {attempt}")
+            actual_ids = claim_ids(migrated, work / f"candidate-ids-{attempt}")
+            storage.require(actual_ids == target_ids, f"migration {attempt} changed claim_log ID allocation")
             print(f"PASS Rust migration {attempt} including schema and every row", flush=True)
 
         fallback = copy_database(migrated, work / "fallback")
@@ -113,13 +135,13 @@ def run(work, source, binary):
                 INSERT INTO claim_log (slug, at, trigger, result) VALUES ('demo', '2025-01-02', 'manual', 'skip');
             """)
         populated = storage.snapshot(fallback)
-        release(source, fallback, key, "reopen")
+        release(reader, fallback, key, "reopen")
         storage.same(populated, storage.snapshot(fallback), "v3.7.0 reopen after Rust")
         print("PASS v3.7.0 reopen of upgraded copy", flush=True)
     finally:
         restored = copy_database(backup, work / "restored")
         storage.same(before, storage.snapshot(restored), "restored backup")
-        release(source, restored, key, "reopen")
+        release(reader, restored, key, "reopen")
         storage.same(before, storage.snapshot(restored), "v3.7.0 reopen after restore")
         storage.same(before, storage.snapshot(original), "untouched release database")
         print("PASS independent recovery from pre-upgrade backup", flush=True)
