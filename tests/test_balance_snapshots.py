@@ -80,6 +80,15 @@ async def test_late_import_does_not_hide_settlement_earnings(local_db):
         await database.upsert_earnings_many(
             [{"platform": "node", "source": "mac", "date": day, "balance": balance + 0.1}]
         )
+    # Legacy imports keep the newest id. Only an explicit owner decision
+    # establishes that the two observations describe the same account.
+    from app.routers import earning_accounts as routes
+
+    assert await database.get_latest_balance("node") == 2.1
+    ids = [row["id"] for row in (await routes.accounts({}))["accounts"]]
+    selection = routes.Selection(ids=ids, scope="history")
+    proposal = await routes.preview(selection, {})
+    await routes.apply(routes.Approval(ids=ids, scope="history", token=proposal["token"], approve=True), {})
     history = await database.get_balance_history("node")
     assert payouts.daily_rate(history) == pytest.approx(1)
     assert (await database.get_earnings_summary())[0]["balance"] == 2

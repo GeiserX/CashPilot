@@ -92,37 +92,49 @@ def readings(*, balances: bool = False, current: bool = False, preview: bool = F
     A dry run substitutes a rule in this SELECT, without touching the ledger.
     """
     day = "date('now')" if current else "e.date"
-    rule = f"""(SELECT canonical FROM account_rules
-                 WHERE stream=a.id AND effective <= {day} ORDER BY effective DESC LIMIT 1)"""
+    # A rule may start days before its first observation. Its predecessor
+    # is the rule immediately before that boundary, even when the stream
+    # did not supply the previous group's winning row.
+    rules = "SELECT stream,effective,canonical FROM account_rules"
     if preview:
-        rule = f"""CASE WHEN a.id IN (SELECT value FROM json_each(:ids)) AND {day} >= :effective
-                      THEN :canonical ELSE {rule} END"""
-    fallback = "CASE WHEN account_id='' THEN 'legacy' ELSE stream END" if balances else "stream"
+        rules += """
+            WHERE effective < :effective OR stream NOT IN (SELECT value FROM json_each(:ids))
+            UNION ALL SELECT value,:effective,:canonical FROM json_each(:ids)"""
+    fallback = "CASE WHEN e.account_id='' THEN 'legacy' ELSE a.id END" if balances else "a.id"
     partition = "platform, series" if current else "platform, series, date"
     where = ["e.platform=:platform"] if platform else []
+    tagged = ""
     if current:
-        # An installation starts supplying ids, or changes its one configured
-        # server login. The old stream is still history, not another holding.
-        where.append("a.retired=0")
-        where.append("""(e.account_id<>'' OR NOT EXISTS (
-            SELECT 1 FROM earnings newer
-            WHERE newer.platform=e.platform AND newer.source=e.source AND newer.account_id<>''
-              AND newer.date>=e.date
-        ))""")
+        # Compute the cutover once per source, including retired tagged
+        # readings. A legacy-only stream must not rescan its history per row.
+        tagged = f"""LEFT JOIN (
+            SELECT platform,source,MAX(date) AS latest_tagged
+            FROM earnings WHERE account_id<>'' {"AND platform=:platform" if platform else ""}
+            GROUP BY platform, source
+        ) t ON t.platform=e.platform AND t.source=e.source"""
+        where += ["a.retired=0", "(e.account_id<>'' OR t.latest_tagged IS NULL OR e.date>t.latest_tagged)"]
     predicate = " WHERE " + " AND ".join(where) if where else ""
     return f"""
-        WITH registered AS (
-          SELECT e.*, a.id AS stream, {rule} AS mapped
+        WITH rules AS ({rules}), intervals AS (
+          SELECT *, LAG(canonical) OVER changes AS prior,
+                    LEAD(effective) OVER changes AS until
+          FROM rules WINDOW changes AS (PARTITION BY stream ORDER BY effective)
+        ), splits AS (
+          SELECT prior, json_group_array(DISTINCT effective) AS split_dates
+          FROM intervals WHERE prior IS NOT NULL GROUP BY prior
+        ), registered AS (
+          SELECT e.*, a.id AS stream, r.canonical AS mapped, r.effective AS boundary, s.split_dates,
+                 COALESCE(r.canonical,{fallback}) AS series, COALESCE(r.prior,{fallback}) AS prior_series
           FROM earnings e JOIN source_accounts a USING(platform,source,account_id)
+          LEFT JOIN intervals r ON r.stream=a.id AND r.effective<={day} AND (r.until IS NULL OR r.until>{day})
+          LEFT JOIN splits s ON s.prior=r.canonical
+          {tagged}
           {predicate}
-        ), grouped AS (
-          SELECT *, COALESCE(mapped,{fallback}) AS series FROM registered
         ), ranked AS (
-          SELECT *, LAG(series) OVER (PARTITION BY stream ORDER BY date) AS prior_series,
-            ROW_NUMBER() OVER (PARTITION BY {partition}
-              ORDER BY date DESC, (source='server') DESC, (earned IS NOT NULL) DESC,
-                       CASE WHEN series='legacy' THEN id END DESC, source, account_id, id DESC) AS rn
-          FROM grouped
+          SELECT *, ROW_NUMBER() OVER (PARTITION BY {partition}
+              ORDER BY date DESC, CASE WHEN series='legacy' THEN id END DESC,
+                       (source='server') DESC, (earned IS NOT NULL) DESC, source, account_id, id DESC) AS rn
+          FROM registered
         )
         SELECT * FROM ranked WHERE rn=1
     """

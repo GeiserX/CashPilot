@@ -2020,7 +2020,7 @@ async def upsert_earnings(
     account_id: str | None = None,
     collector: bool = False,
     account: PayoutAccount | None = None,
-) -> None:
+) -> bool:
     """Insert or update an earnings record for a platform + source + date.
 
     ``payout_address`` is the address the balance was read for, when the
@@ -2043,7 +2043,8 @@ async def upsert_earnings(
     source but nothing could ever write one, so a client's series could not exist.
 
     An account-scoped collector supplies the settings snapshot used for the
-    read. Discard a result if the account changed before the write.
+    read. False means that the account changed before the write. An
+    unchanged sample for the active account is still a successful read.
     """
     date = date or datetime.now(UTC).strftime("%Y-%m-%d")
     db = await _get_db()
@@ -2051,17 +2052,19 @@ async def upsert_earnings(
         # Insert a new reading, or update the existing platform+date row only
         # when the balance changed (we always want the latest reading). The
         # WHERE guard preserves created_at when the balance is unchanged.
-        await db.execute(
-            """
+        matches = """(? IS NULL OR EXISTS (
+                SELECT 1 FROM config WHERE key = ? AND value = ? AND updated_at IS ?
+            )) AND (NOT ? OR EXISTS (
+                SELECT 1 FROM collector_accounts WHERE platform=? AND account_id=?
+            ))"""
+        guard = (account.key if account else None, *(account or (None, None, None)), collector, platform, account_id)
+        cursor = await db.execute(
+            f"""
             INSERT INTO earnings
                 (platform, balance, currency, date, fx_rate_usd, source, account_id, earned, payout_address, daily_low, created_at)
             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                 CASE WHEN ? IS NULL THEN datetime('now') ELSE strftime('%Y-%m-%d %H:%M:%f', 'now') END
-            WHERE (? IS NULL OR EXISTS (
-                SELECT 1 FROM config WHERE key = ? AND value = ? AND updated_at IS ?
-            )) AND (NOT ? OR EXISTS (
-                SELECT 1 FROM collector_accounts WHERE platform=? AND account_id=?
-            ))
+            WHERE {matches}
             ON CONFLICT(platform, source, account_id, date) DO UPDATE SET
                 balance = excluded.balance,
                 currency = excluded.currency,
@@ -2124,16 +2127,19 @@ async def upsert_earnings(
                 payout_address,
                 balance,
                 account.key if account else None,
-                account.key if account else None,
-                *(account or (None, None, None)),
-                collector,
-                platform,
-                account_id,
+                *guard,
                 account.key if account else None,
                 account.key if account else None,
             ),
         )
+        accepted = True
+        if cursor.rowcount == 0 and (account or collector):
+            # SQLite reports zero both for a stale guard and a same-day
+            # no-op. Check the same guard before releasing the write lock.
+            check = await db.execute(f"SELECT {matches}", guard)
+            accepted = bool((await check.fetchone())[0])
         await db.commit()
+        return accepted
     finally:
         await db.close()
 
@@ -2405,25 +2411,29 @@ class _EarnedSteps:
         self.priced_only = priced_only
         self.unpriced: set[str] = set()
         self.previous: dict[tuple[str, str], tuple[str, float, float | None, str]] = {}
-        self.opening: dict[tuple[str, str], tuple[str, float, float | None, str] | None] = {}
-        self.day = ""
+        # Only split dates need a snapshot. Keep streaming exports bounded
+        # by the number of rules, even with years of daily readings.
+        self.pending: dict[tuple[str, str], list[str]] = {}
+        self.opening: dict[tuple[str, str, str], tuple[str, float, float | None, str] | None] = {}
         self.seen: set[tuple[str, str]] = set()
 
     def feed(self, row: aiosqlite.Row) -> EarnedStep | None:
         platform = row["platform"]
-        # Each row is a winner. A future split needs yesterday's winner
-        # even when the rest of its old group has already reported today.
         source = row["series"]
         series = (platform, source)
         day = row["date"]
-        if day != self.day:
-            self.opening.clear()
-            self.day = day
-        self.opening[series] = self.previous.get(series)
         before = self.previous.get(series)
-        if series not in self.seen and row["prior_series"] and row["prior_series"] != source:
-            prior = (platform, row["prior_series"])
-            before = self.opening.get(prior, self.previous.get(prior))
+        if row["split_dates"]:
+            if series not in self.pending:
+                self.pending[series] = sorted(json.loads(row["split_dates"]), reverse=True)
+            pending = self.pending[series]
+            # Freeze the last winner *before* the continuing group advances.
+            # This includes a missing baseline after an unpriced observation.
+            while pending and pending[-1] <= day:
+                self.opening[platform, source, pending.pop()] = before
+        if series not in self.seen and row["boundary"] and row["boundary"] > "0001-01-01":
+            prior = row["prior_series"]
+            before = self.opening.get((platform, prior, row["boundary"]), self.previous.get((platform, prior)))
         self.seen.add(series)
         currency = (row["currency"] or "USD").upper()
         rate = _usd_rate(currency, row["fx_rate_usd"])
@@ -2557,13 +2567,16 @@ async def get_earnings_per_service() -> list[dict[str, Any]]:
     try:
         cursor = await db.execute(
             f"""
-            WITH history AS (
-                SELECT *, LAG(balance) OVER daily AS previous, LAG(currency) OVER daily AS unit
-                FROM ({_DAILY_BALANCES}) WINDOW daily AS (PARTITION BY platform, series ORDER BY date)
-            )
+            WITH daily AS MATERIALIZED ({_DAILY_BALANCES}), current_rows AS ({_CURRENT})
             SELECT e.platform, SUM(e.balance) AS balance, MAX(e.balance) AS largest_balance, e.currency, MAX(e.date) AS date,
-                   SUM(CASE WHEN h.unit=e.currency THEN h.previous ELSE 0 END) AS prev_balance
-            FROM ({_CURRENT}) e LEFT JOIN history h ON e.id=h.id
+                   SUM(CASE WHEN h.currency=e.currency THEN h.balance ELSE 0 END) AS prev_balance,
+                   SUM(CASE WHEN h.currency=e.currency THEN e.balance-h.balance ELSE 0 END) AS delta
+            FROM current_rows e LEFT JOIN earnings h ON h.id=COALESCE(
+              (SELECT d.id FROM daily d WHERE d.platform=e.platform AND d.series=e.series
+                 AND d.date<e.date ORDER BY d.date DESC LIMIT 1),
+              CASE WHEN e.boundary>'0001-01-01' AND e.date>=e.boundary THEN
+                (SELECT d.id FROM daily d WHERE d.platform=e.platform AND d.series=e.prior_series
+                   AND d.date<e.boundary ORDER BY d.date DESC LIMIT 1) END)
             GROUP BY e.platform,e.currency ORDER BY balance DESC
             """
         )
@@ -2841,7 +2854,6 @@ async def set_tariff_config(data: dict[str, str], expected: dict[str, str] | Non
     A matching precondition allows the update. A mismatch leaves every key
     untouched. Report a clear only if the update removes the resolved price.
     """
-    pairs = [_config_write_values(key, value) for key, value in data.items()]
     DB_DIR.mkdir(parents=True, exist_ok=True)
     async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
         await db.execute("BEGIN IMMEDIATE")
@@ -2856,6 +2868,7 @@ async def set_tariff_config(data: dict[str, str], expected: dict[str, str] | Non
             if expected is not None and expected != {"price": price, "currency": currency}:
                 await db.rollback()
                 return {"status": "conflict", "power_price_per_kwh": price, "power_currency": currency}
+            pairs = await _collector_config_values(db, data)
             await db.executemany(
                 _UPSERT_CONFIG,
                 pairs,
@@ -6009,41 +6022,25 @@ async def purge_old_data() -> int:
     try:
         cutoff = f"-{RETENTION_DAYS} days"
         check_cutoff = f"-{HEALTH_CHECK_RETENTION_DAYS} days"
-        # A balance is a running total: income is the increase from one
-        # reading to the next in the same series (platform, source). So each
-        # series keeps its newest reading past retention, the predecessor of
-        # its oldest kept reading. Without it the oldest month loses its first
-        # increase on the day the purge runs, and an exported month changes.
-        # A series with no reading inside retention goes entirely, so a removed
-        # service's last balance does not stay in the dashboard total forever.
+        # Preserve the daily winner that opens each retained interval. The
+        # observer can change, and a split can still need an earlier winner
+        # than the one opening the continuing group. Decide before deleting.
         c1 = await db.execute(
-            """
-            DELETE FROM earnings
-            WHERE created_at < datetime('now', ?)
-              AND EXISTS (
-                SELECT 1 FROM earnings newer
-                WHERE newer.platform = earnings.platform
-                  AND newer.source = earnings.source
-                  AND newer.account_id = earnings.account_id
-                  AND newer.created_at < datetime('now', ?)
-                  AND (newer.date > earnings.date OR (newer.date = earnings.date AND newer.id > earnings.id))
+            f"""
+            DELETE FROM earnings WHERE created_at < :cutoff AND id NOT IN (
+              WITH daily AS MATERIALIZED ({_ACCRUAL}), history AS (
+                SELECT *, LAG(id) OVER (PARTITION BY platform, series ORDER BY date) AS prev
+                FROM daily
+              ), anchors AS (
+                SELECT COALESCE(prev, CASE WHEN boundary>'0001-01-01' THEN
+                    (SELECT d.id FROM daily d WHERE d.platform=h.platform AND d.series=h.prior_series
+                     AND d.date<h.boundary ORDER BY d.date DESC LIMIT 1) END) AS anchor
+                FROM history h WHERE h.created_at >= :cutoff
               )
+              SELECT anchor FROM anchors WHERE anchor IS NOT NULL
+            )
             """,
-            (cutoff, cutoff),
-        )
-        c1b = await db.execute(
-            """
-            DELETE FROM earnings
-            WHERE created_at < datetime('now', ?)
-              AND NOT EXISTS (
-                SELECT 1 FROM earnings kept
-                WHERE kept.platform = earnings.platform
-                  AND kept.source = earnings.source
-                  AND kept.account_id = earnings.account_id
-                  AND kept.created_at >= datetime('now', ?)
-              )
-            """,
-            (cutoff, cutoff),
+            {"cutoff": (datetime.now(UTC) - timedelta(days=RETENTION_DAYS)).strftime("%Y-%m-%d %H:%M:%S")},
         )
         c2 = await db.execute(
             "DELETE FROM health_events WHERE created_at < datetime('now', ?)",
@@ -6074,7 +6071,7 @@ async def purge_old_data() -> int:
             ((datetime.now(UTC) - timedelta(days=RETENTION_DAYS)).isoformat(),),
         )
         await db.commit()
-        return sum((c.rowcount or 0) for c in (c1, c1b, c2, c3, c4, c5, c6, c7, c8, c9, c10))
+        return sum((c.rowcount or 0) for c in (c1, c2, c3, c4, c5, c6, c7, c8, c9, c10))
     finally:
         _forget_health_scores()
         await db.close()
