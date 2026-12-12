@@ -200,6 +200,12 @@ jobs:
           export PYTHON="$GITHUB_WORKSPACE/reference/.venv/bin/python"
           cargo test --locked -p cashpilot-metrics-api --test hosted -- --ignored
 
+      - name: Compare directory metadata and Compose previews
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-metadata-replay
+          ../reference/.venv/bin/python -IB compat/metadata-http/check.py --source ../reference --suite all
+
       - name: Check out the provisional account mapping reference
         id: mapping
         if: runner.os == 'Linux' && !cancelled()
