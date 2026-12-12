@@ -378,14 +378,78 @@ fn server_rejects_source_fields_and_keeps_legacy_balances_unassigned() {
     assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM account_rules"), 0);
 }
 
-#[test]
-fn identical_local_ids_remain_separate_until_owner_approval_survives_reopen() {
+// The approved ledger must drive every projection, including the completed
+// month's CSV. Recreate all outputs on a fresh read before and after consent.
+async fn check_reports(ledger: &cashpilot_earnings::Ledger, held: f64, gained: f64) {
+    use axum::{
+        body::{Body, to_bytes},
+        http::{Request, StatusCode},
+    };
+    use cashpilot_earnings_api::{Context, Snapshot, demo_router};
+    use cashpilot_income_export::{Provider, Request as Export, Service as ExportService};
+    use std::sync::Arc;
+    use tower::ServiceExt;
+    let today = NOW / 86_400;
+    let snapshot =
+        Arc::new(Snapshot::from_ledger(ledger, &["repocket"], today, Context::default()).unwrap());
+    let app = demo_router(move || Some(snapshot.clone()), || NOW);
+    let get = async |path: &str| {
+        let request = Request::get(format!("/api/earnings/{path}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let data = to_bytes(response.into_body(), 65536).await.unwrap();
+        serde_json::from_slice::<Value>(&data).unwrap()
+    };
+    let summary = get("summary").await;
+    assert_eq!(summary["total"], held);
+    assert_eq!(summary["latest_reading"], "2024-12-31");
+    let daily = get("daily?days=4").await;
+    assert_eq!(
+        daily
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["amount"].as_f64().unwrap())
+            .sum::<f64>(),
+        gained
+    );
+    let breakdown = get("breakdown").await;
+    assert_eq!(breakdown.as_array().unwrap().len(), 1);
+    assert_eq!(breakdown[0]["balance"], held);
+    assert_eq!(breakdown[0]["last_updated"], "2024-12-31");
+    let history = get("history?period=all").await;
+    assert_eq!(history.as_array().unwrap().len(), 3);
+    assert_eq!(history[0]["balance"], held);
+
+    let report = ledger.report("repocket", today);
+    let provider = Provider {
+        service: ExportService {
+            slug: "repocket",
+            category: "bandwidth",
+            pool: false,
+        },
+        report: &report,
+    };
+    let csv = Export::server("2024-12-01", "2024-12-31", "USD", "koinly-accrual", today)
+        .unwrap()
+        .build(&[provider], &[], |_, _, _| panic!("USD requires no lookup"))
+        .unwrap()
+        .chunks
+        .concat();
+    assert_eq!(csv.lines().count(), 2);
+    assert!(csv.contains(&format!(",,,{gained},USD,,,{gained},USD,")));
+}
+
+#[tokio::test]
+async fn identical_local_ids_remain_separate_until_owner_approval_survives_reopen() {
     let (dir, mut remote) = host();
     for source in ["worker-a", "worker-b"] {
         let (_local_dir, mut local) = client();
-        close(&local, "2024-12-30", 10.0);
-        close(&local, "2024-12-31", 11.0);
-        close(&local, "2025-01-01", 12.0);
+        close(&local, "2024-12-29", 10.0);
+        close(&local, "2024-12-30", 11.0);
+        close(&local, "2024-12-31", 12.0);
         push(
             &mut local,
             Heartbeat {
@@ -400,7 +464,7 @@ fn identical_local_ids_remain_separate_until_owner_approval_survives_reopen() {
     }
     drop(remote);
     let path = dir.path().join("server.db");
-    let check = |held, gained| {
+    let check = async |held, gained| {
         let db = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         let view = dashboard(
             Database::Server {
@@ -425,8 +489,10 @@ fn identical_local_ids_remain_separate_until_owner_approval_survives_reopen() {
             Some(gained)
         );
         assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM earnings"), 6);
+        drop(db);
+        check_reports(&ledger, held, gained).await;
     };
-    check(24.0, 4.0);
+    check(24.0, 4.0).await;
     {
         let mut db = Connection::open(&path).unwrap();
         let mut decisions = Decisions::new(&mut db, || NOW);
@@ -445,12 +511,12 @@ fn identical_local_ids_remain_separate_until_owner_approval_survives_reopen() {
         let mut proposal = decisions.preview(owner, &selection).unwrap();
         assert_eq!(proposal.review().before.accrued_usd, Some(4.0));
         assert_eq!(proposal.review().after.accrued_usd, Some(2.0));
-        check(24.0, 4.0);
+        check(24.0, 4.0).await;
         decisions
             .confirm(owner, &selection, &mut proposal, true)
             .unwrap();
     }
-    check(12.0, 2.0);
+    check(12.0, 2.0).await;
 }
 
 #[test]

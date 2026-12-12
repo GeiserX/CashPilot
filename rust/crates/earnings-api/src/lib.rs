@@ -1,4 +1,4 @@
-//! GET-only CashPilot c3c833f4 earnings views for disposable synthetic data.
+//! GET-only CashPilot legacy and v22 earnings views for disposable synthetic data.
 //! This router has no authentication. Do not mount it on a production server.
 
 mod snapshot;

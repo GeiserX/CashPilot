@@ -15,14 +15,19 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["json"] }
 cashpilot-account-decisions = { path = "../account-decisions" }
 cashpilot-account-history = { path = "../account-history" }
 cashpilot-account-schema = { path = "../account-schema" }
 cashpilot-collectors = { path = "../collectors" }
 cashpilot-dashboard = { path = "../dashboard" }
 cashpilot-dashboard-store = { path = "../dashboard-store" }
+cashpilot-earnings-api = { path = "../earnings-api" }
+cashpilot-income-export = { path = "../income-export" }
 cashpilot-pricing = { path = "../pricing" }
 cashpilot-readings = { path = "../readings" }
 cashpilot-store-desktop = { path = "../store-desktop" }
 cashpilot-store-server = { path = "../store-server" }
 tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt"] }
+tower = { version = "0.5", features = ["util"] }
