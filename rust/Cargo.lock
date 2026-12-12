@@ -880,6 +880,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-preferences-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-i18n",
+ "cashpilot-store-server",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "cashpilot-preferences-http-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-preferences-api",
+ "cashpilot-store-server",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-pricing"
 version = "0.1.0"
 dependencies = [
