@@ -280,8 +280,26 @@ async fn shared_panels_render_one_localized_main_landmark() {
         .await;
         assert_eq!(res.status, 200);
         assert_eq!(html.matches("<main ").count(), 1, "{path}");
-        assert!(html.contains(&format!("<main class=\"{class}\"")), "{path}");
-        assert!(html.contains("dir=\"rtl\""));
+        // Leptos may serialize class after the ordinary HTML attributes.
+        let attributes = html
+            .split_once("<main ")
+            .unwrap()
+            .1
+            .split_once('>')
+            .unwrap()
+            .0;
+        for expected in [
+            format!("class=\"{class}\""),
+            "dir=\"rtl\"".into(),
+            "lang=\"ar\"".into(),
+        ] {
+            assert!(
+                attributes
+                    .split_ascii_whitespace()
+                    .any(|part| part == expected),
+                "{path}: {attributes}"
+            );
+        }
     }
 }
 
