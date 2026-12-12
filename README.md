@@ -87,7 +87,7 @@ Open [http://localhost:8080](http://localhost:8080). Get the one-time token from
 Other ways to install:
 
 - Unraid: in the Apps tab (Community Applications), search for CashPilot. Install CashPilot, its socket proxy and its worker. No Unraid licence yet? Buy one through our [referral link](https://unraid.net/pricing?via=b4de8c). Referral link: CashPilotClub earns 10% of a licence, at no extra cost to you.
-- Umbrel: add the community app store https://github.com/GeiserX/umbrel-app-store. It installs the dashboard only. The earners run on a CashPilotClub worker on another machine.
+- Umbrel: add the community app store https://github.com/GeiserX/umbrel-app-store. It installs the dashboard, a socket proxy and a worker, so the earners can run on the Umbrel itself.
 
 Each one is set up in [App stores](https://geiserx.github.io/CashPilot/app-stores/).
 
