@@ -1,4 +1,5 @@
-use regex::{Regex, RegexBuilder};
+use cashpilot_device_shape::DeviceShape;
+use regex::Regex;
 use serde_json::Value;
 use std::sync::LazyLock;
 
@@ -11,9 +12,8 @@ static PARAM: LazyLock<Regex> = LazyLock::new(|| {
 });
 static AUTH: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)((?:bearer|basic)\s+)[A-Za-z0-9._+/=-]+").unwrap());
-static GLOBAL_FLAGS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\(\?[aiLmsux]+\)").unwrap());
-static FALLBACK_SHAPE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new("[0-9A-Za-z_-]{16,}").unwrap());
+static FALLBACK_SHAPE: LazyLock<DeviceShape> =
+    LazyLock::new(|| DeviceShape::compile("[0-9A-Za-z_-]{16,}").unwrap());
 static FALLBACK_LINK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?i)https?://[^\s"'<>)]+"#).unwrap());
 
@@ -30,7 +30,7 @@ pub fn mask_device_id(id: &str) -> String {
 /// to one service. Pass all service documents, including hidden services.
 pub struct DeviceMasks {
     links: Vec<Regex>,
-    shapes: Vec<Regex>,
+    shapes: Vec<DeviceShape>,
 }
 
 impl DeviceMasks {
@@ -68,13 +68,7 @@ impl DeviceMasks {
                 || (slug.is_some() && service["slug"].as_str() == slug)
             {
                 let shape = link["id_shape"].as_str().unwrap_or_default();
-                // Global inline flags are invalid inside the server's wrapped
-                // expression. Use its conservative fallback for unusable rules.
-                let compiled = RegexBuilder::new(shape)
-                    .case_insensitive(true)
-                    .build()
-                    .ok()
-                    .filter(|re| !re.is_match("") && !GLOBAL_FLAGS.is_match(shape));
+                let compiled = DeviceShape::compile(shape);
                 masks
                     .shapes
                     .push(compiled.unwrap_or_else(|| FALLBACK_SHAPE.clone()));
@@ -100,24 +94,7 @@ impl DeviceMasks {
             text = text.replace(id, &mask_device_id(id));
         }
         for shape in &self.shapes {
-            // Rust regex has no lookaround. Inspect adjacent bytes without
-            // consuming separators shared by consecutive matches.
-            let mut output = String::new();
-            let mut last = 0;
-            for m in shape.find_iter(&text) {
-                let left = text.as_bytes()[..m.start()].last();
-                let right = text.as_bytes().get(m.end());
-                if left.is_some_and(u8::is_ascii_alphanumeric)
-                    || right.is_some_and(u8::is_ascii_alphanumeric)
-                {
-                    continue;
-                }
-                output.push_str(&text[last..m.start()]);
-                output.push_str(&mask_device_id(m.as_str()));
-                last = m.end();
-            }
-            output.push_str(&text[last..]);
-            text = output;
+            text = shape.replace_all(&text, mask_device_id);
         }
         text
     }

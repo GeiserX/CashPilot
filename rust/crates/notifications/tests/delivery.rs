@@ -214,3 +214,28 @@ fn suppressed_worker_keeps_row_but_waiting_reminders_release_it() {
         assert_eq!(ready.payloads().len(), 3);
     }
 }
+
+#[test]
+fn standalone_shapes_choose_complete_alternatives_and_share_delimiters() {
+    let service = json!({"device_link":{
+        "id_shape_unique":true,"id_shape":"node-[0-9a-f]{12}|node-[0-9a-f]{16}"
+    }});
+    let masks = DeviceMasks::from_catalog([&service], None);
+    assert_eq!(
+        masks.redact("device node-123456789abcdef0 down"),
+        "device ...def0 down"
+    );
+    assert_eq!(
+        masks.redact("NODE-123456789ABC,node-123456789abcdef0,node-111111111111"),
+        "...9ABC,...def0,...1111"
+    );
+    assert_eq!(
+        masks.redact("xnode-123456789abc node-123456789abcdef0g"),
+        "xnode-123456789abc node-123456789abcdef0g"
+    );
+    let short = json!({"device_link":{"id_shape_unique":true,"id_shape":"node-[0-9]{4}"}});
+    assert_eq!(
+        DeviceMasks::from_catalog([&short], None).redact("NODE-4567/NODE-1234"),
+        "...4567/...1234"
+    );
+}
