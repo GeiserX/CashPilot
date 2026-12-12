@@ -183,11 +183,19 @@ jobs:
           cargo build --locked -p cashpilot-earnings-replay
           ../reference/.venv/bin/python -IB compat/earnings/check.py --legacy ../reference --mapping ../mapping-reference --candidate target/debug/cashpilot-earnings-replay
 
+      - name: Check out public catalog responses after the earnings estimates were removed
+        if: runner.os == 'Linux' && !cancelled()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 12da51a6985e53350cc5b7370bd09ab447e295f0
+          path: catalog-reference
+
       - name: Compare catalog and fleet views with the existing server
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |
           cargo build --locked -p cashpilot-server-http-replay
-          ../reference/.venv/bin/python -IB compat/server-http/check.py --source ../reference --candidate target/debug/cashpilot-server-http-replay --suite all
+          ../reference/.venv/bin/python -IB compat/server-http/check.py --source ../reference --catalog-source ../catalog-reference --candidate target/debug/cashpilot-server-http-replay --suite all
 
       - name: Compare worker operations against the isolated Python application
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'

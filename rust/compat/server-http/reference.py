@@ -115,6 +115,7 @@ def observations(stack, case, catalog, database, main, ipgeo):
 
 async def observe(cases):
     import httpx
+
     from app import auth, catalog, database, exchange_rates, ipgeo, main
     from app.routers import activity
 
@@ -180,7 +181,7 @@ async def observe(cases):
 if __name__ == "__main__":
     # Only replay the checked-in cases, never arbitrary writes from stdin.
     checker = runpy.run_path(str(Path(__file__).with_name("check.py")))
-    probes = checker["select"](sys.argv[2], sys.argv[3])
+    probes = checker["select"](sys.argv[2], sys.argv[3:])
     isolate(Path(sys.argv[1]).resolve(strict=True))
     with redirect_stdout(sys.stderr):
         responses = asyncio.run(observe(probes))
