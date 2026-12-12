@@ -188,7 +188,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 12da51a6985e53350cc5b7370bd09ab447e295f0
+          ref: 7812c7bb63c58851cec1fda2b69435745d28d4ee
           path: catalog-reference
 
       - name: Compare catalog and fleet views with the existing server

@@ -15,8 +15,8 @@ from tempfile import TemporaryDirectory
 HERE = Path(__file__).resolve().parent
 PIN = "c3c833f44ac80b9286c31cd9650ce6cd307e5ebf"
 SOURCE_DIGEST = "04dfb59e81764d095bae141dcdd17f8a2c9345dea03a8b6300fe54d335297c6a"
-CATALOG_PIN = "12da51a6985e53350cc5b7370bd09ab447e295f0"
-CATALOG_DIGEST = "75f8da4f50541614ed077ffb9baad0e037de78b234c62f6dbe4b02c32ac36f42"
+CATALOG_PIN = "7812c7bb63c58851cec1fda2b69435745d28d4ee"
+CATALOG_DIGEST = "dba4c3618591f32c8057ff72b2ff207f5127a83474eec5079c7caec1f410adba"
 
 
 def verify(source, *, pin=PIN, expected=SOURCE_DIGEST):
@@ -113,6 +113,16 @@ def ready():
     yield Case("updates", "/api/image-updates", "writer", 403)
 
     yield from successes()
+    external = {"slug": "iproyal", "status": "external"}
+    for fixture in (
+        {"configured_keys": ["iproyal_email"]},
+        {"deployments": [{"slug": "iproyal", "status": "running"}]},
+        {"deployments": [external]},
+        {"containers": [{"slug": "iproyal"}]},
+        {"deployments": [external], "containers": [{"slug": "iproyal"}]},
+        {"configured_keys": ["iproyal_unrelated", "honeygain_email"]},
+    ):
+        yield Case("catalog", "/api/collectors/meta", fixture=fixture)
 
 
 def successes():

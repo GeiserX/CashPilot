@@ -94,7 +94,7 @@ pub(crate) fn detail(slug: &str, fixture: &Value, owner: bool) -> Option<Value> 
     }
     Some(json!({
         "slug":slug, "name":source["name"], "category":"custom", "status":"custom", "custom":true,
-        "description":format!("Added by you from {image}. CashPilot has not reviewed this image."),
+        "description":format!("Added by you from {image}. CashPilotClub has not reviewed this image."),
         "short_description":format!("Your image: {image}"), "docker":docker,
         "definition":definition, "warnings":warnings,
     }))
