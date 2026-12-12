@@ -39,6 +39,16 @@ async fn default_build_serves_only_health() {
         ("/api/health", StatusCode::SERVICE_UNAVAILABLE),
         ("/_demo", StatusCode::NOT_FOUND),
         ("/_demo/dashboard.json", StatusCode::NOT_FOUND),
+        ("/_demo/api/earnings/summary", StatusCode::NOT_FOUND),
+        ("/_demo/api/earnings/daily", StatusCode::NOT_FOUND),
+        ("/_demo/api/earnings/breakdown", StatusCode::NOT_FOUND),
+        ("/_demo/api/earnings/history", StatusCode::NOT_FOUND),
+        ("/_demo/api/earnings/income.csv", StatusCode::NOT_FOUND),
+        ("/api/earnings/summary", StatusCode::NOT_FOUND),
+        ("/api/earnings/daily", StatusCode::NOT_FOUND),
+        ("/api/earnings/breakdown", StatusCode::NOT_FOUND),
+        ("/api/earnings/history", StatusCode::NOT_FOUND),
+        ("/api/earnings/income.csv", StatusCode::NOT_FOUND),
     ] {
         let request = Request::get(path)
             .header(header::COOKIE, "cp-lang=ar")

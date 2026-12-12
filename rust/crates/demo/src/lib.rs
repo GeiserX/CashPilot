@@ -1,9 +1,9 @@
-//! Native, offline dashboard examples backed by disposable SQLite databases.
+//! Native, offline dashboard and earnings snapshots from disposable SQLite databases.
 #![cfg(not(target_family = "wasm"))]
 
 use cashpilot_collectors::{Context, Input, Output, Response, parse};
 use cashpilot_dashboard::{Dashboard, Status};
-use cashpilot_dashboard_store::{Database, Error, Service, dashboard};
+use cashpilot_dashboard_store::{Database, Error, Service, Snapshot, snapshot};
 use cashpilot_earnings::Stream;
 use cashpilot_pricing::Rates;
 use cashpilot_readings::{DESKTOP_SOURCE, write_desktop, write_server};
@@ -156,21 +156,20 @@ fn with_desktop<T>(
     })
 }
 
-fn demo_dashboard(database: Database<'_>) -> Result<Dashboard, &'static str> {
-    let data =
-        dashboard(database, &INVENTORY, &Rates::default(), DAY).map_err(|err| match err {
-            Error::InvalidInventory => "invalid demo inventory",
-            Error::Ledger(_) => "invalid demo reading",
-            Error::Readings(_) => match database {
-                Database::Server { .. } => "cannot load server demo",
-                Database::Desktop { .. } => "cannot load desktop demo",
-            },
-        })?;
+fn demo_snapshot(database: Database<'_>) -> Result<Snapshot, &'static str> {
+    let data = snapshot(database, &INVENTORY, &Rates::default(), DAY).map_err(|err| match err {
+        Error::InvalidInventory => "invalid demo inventory",
+        Error::Ledger(_) => "invalid demo reading",
+        Error::Readings(_) => match database {
+            Database::Server { .. } => "cannot load server demo",
+            Database::Desktop { .. } => "cannot load desktop demo",
+        },
+    })?;
 
     // An absent service still produces a row. Require both fixture readings,
     // while leaving PacketStream intentionally unknown.
     let measured = |name: &str, unit: &str| {
-        data.services.iter().any(|row| {
+        data.dashboard.services.iter().any(|row| {
             row.name == name && row.currency.as_deref() == Some(unit) && row.balance.is_some()
         })
     };
@@ -183,14 +182,24 @@ fn demo_dashboard(database: Database<'_>) -> Result<Dashboard, &'static str> {
     Ok(data)
 }
 
-/// Replay the bundled examples through a fresh server database.
-pub fn server_dashboard() -> Result<Dashboard, &'static str> {
-    with_server(demo_dashboard)
+/// Read the dashboard and its reports together from a fresh, reopened server demo.
+pub fn server_snapshot() -> Result<Snapshot, &'static str> {
+    with_server(demo_snapshot)
 }
 
-/// Replay the bundled examples through a fresh Desktop database.
+/// Read the dashboard and its reports together from a fresh, reopened Desktop demo.
+pub fn desktop_snapshot() -> Result<Snapshot, &'static str> {
+    with_desktop(demo_snapshot)
+}
+
+/// Return just the dashboard from [`server_snapshot`].
+pub fn server_dashboard() -> Result<Dashboard, &'static str> {
+    Ok(server_snapshot()?.dashboard)
+}
+
+/// Return just the dashboard from [`desktop_snapshot`].
 pub fn desktop_dashboard() -> Result<Dashboard, &'static str> {
-    with_desktop(demo_dashboard)
+    Ok(desktop_snapshot()?.dashboard)
 }
 
 #[cfg(test)]
@@ -205,6 +214,23 @@ fn both_stores<T>(read: impl Fn(Database<'_>) -> T) -> [T; 2] {
 mod tests {
     use super::*;
     use cashpilot_dashboard::Valuation;
+    use cashpilot_dashboard_store::dashboard;
+
+    #[test]
+    fn snapshots_keep_the_reports_behind_each_dashboard() {
+        let server = server_snapshot().unwrap();
+        let desktop = desktop_snapshot().unwrap();
+        assert_eq!(server.dashboard, server_dashboard().unwrap());
+        assert_eq!(desktop.dashboard, desktop_dashboard().unwrap());
+        assert_eq!(server.through, 1);
+        assert_eq!(desktop.through, 1);
+        assert_eq!(server.reports, desktop.reports);
+        assert_eq!(server.reports.len(), INVENTORY.len());
+        assert!(server.reports["packetstream"].days.is_empty());
+        assert_eq!(server.reports["repocket"].days[&0].balances["USD"], 0.0);
+        assert_eq!(server.reports["repocket"].days[&1].balances["USD"], 6.25);
+        assert_eq!(server.reports["grass"].days[&1].balances["GRASS"], 420.0);
+    }
 
     #[test]
     fn both_stores_preserve_the_zero_before_the_current_balance() {
