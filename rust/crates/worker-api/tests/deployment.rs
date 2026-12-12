@@ -634,3 +634,29 @@ async fn dry_run_failures_keep_their_individual_http_shapes() {
         format!("Docker refused the container: {}", "é".repeat(300))
     );
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn diagnostics_redact_a_query_from_the_scheme_on() {
+    for (message, shown) in [
+        (
+            "ref#1=https://example.invalid/demo?item=1",
+            "ref#1=https://example.invalid/demo?<redacted>",
+        ),
+        (
+            "see 'HTTPS://example.invalid/a?b=1' now",
+            "see 'HTTPS://example.invalid/a?<redacted>' now",
+        ),
+        (
+            "https://example.invalid/a#frag?b=1",
+            "https://example.invalid/a#frag?b=1",
+        ),
+        (
+            "https://example.invalid/a#x=http://example.invalid/b?c=1",
+            "https://example.invalid/a#x=http://example.invalid/b?<redacted>",
+        ),
+    ] {
+        let obs = json!({"outcome":{"kind":"runtime","message":message,"status_code":503}});
+        let error = post(LEGACY, json!({"image":"a"}), obs, 503).await;
+        assert_eq!(error, json!({"detail":shown}), "{message}");
+    }
+}
