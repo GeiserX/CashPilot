@@ -28,6 +28,10 @@ fn main() {
         "app.services.empty_title",
         "dashboard.cred.loading",
         "app.load_failed",
+        "dashboard.refresh",
+        "app.retry",
+        "app.stats.refresh_failed",
+        "app.services.refreshed",
     ];
 
     let mut catalogs = Map::new();

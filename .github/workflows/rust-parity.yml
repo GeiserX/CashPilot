@@ -54,6 +54,11 @@ jobs:
         run: |
           cargo build --locked -p cashpilot-worker-api --example replay
           ../reference/.venv/bin/python -IB compat/worker-http/check.py --source ../reference
+      - name: Compare assets and translations
+        if: "!cancelled() && steps.reference.outcome == 'success'"
+        run: |
+          cargo build --locked -p cashpilot-assets-replay
+          ../reference/.venv/bin/python -IB compat/assets-http/check.py --source ../reference
       - name: Compare public metadata
         if: "!cancelled() && steps.reference.outcome == 'success'"
         run: |

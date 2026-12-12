@@ -1,15 +1,14 @@
-//! Local dashboard and tray IPC on mount. Ordinary browser builds never enter this module.
-use super::{Header, catalog::dashboard_catalog, dashboard_view};
+//! Local dashboard and tray IPC. Ordinary browser builds never enter this module.
+use super::{
+    Header,
+    desktop_state::{Failure, State, content},
+};
 use cashpilot_dashboard::Dashboard;
 use cashpilot_i18n::{direction, resolve_desktop};
 use js_sys::{Array, Function, JSON, Object, Promise, Reflect};
 use leptos::prelude::*;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
-
-const NO_HOST: &str = "The desktop host is unavailable. Open this demo in CashPilot Desktop.";
-const FAILED: &str = "CashPilot Desktop could not load the demo dashboard.";
-const INVALID: &str = "CashPilot Desktop returned an invalid demo dashboard.";
 
 fn webview_locale() -> &'static str {
     let navigator =
@@ -33,14 +32,35 @@ fn webview_locale() -> &'static str {
     resolve_desktop("", &[], &ordered)
 }
 
-fn sync_tray_locale(core: &JsValue, invoke: &Function, locale: &str) {
+fn bridge() -> Result<(JsValue, Function), Failure> {
+    let tauri =
+        Reflect::get(&js_sys::global(), &"__TAURI__".into()).map_err(|_| Failure::NoHost)?;
+    let core = Reflect::get(&tauri, &"core".into()).map_err(|_| Failure::NoHost)?;
+    let invoke = Reflect::get(&core, &"invoke".into())
+        .and_then(|value| value.dyn_into::<Function>())
+        .map_err(|_| Failure::NoHost)?;
+    Ok((core, invoke))
+}
+
+async fn invoke_command(command: &str) -> Result<JsValue, Failure> {
+    let (core, invoke) = bridge()?;
+    let promise = invoke
+        .call1(&core, &command.into())
+        .map_err(|_| Failure::Failed)?
+        .dyn_into::<Promise>()
+        .map_err(|_| Failure::Invalid)?;
+    JsFuture::from(promise).await.map_err(|_| Failure::Failed)
+}
+
+fn sync_tray_locale(locale: &str) {
+    let Ok((core, invoke)) = bridge() else { return };
     let args = Object::new();
     if Reflect::set(&args, &"locale".into(), &locale.into()).is_err() {
         return;
     }
     // An older host may reject this command. Never delay or fail the dashboard.
     if let Ok(promise) = invoke
-        .call2(core, &"set_tray_locale".into(), &args)
+        .call2(&core, &"set_tray_locale".into(), &args)
         .and_then(|value| value.dyn_into::<Promise>())
     {
         spawn_local(async move {
@@ -49,70 +69,48 @@ fn sync_tray_locale(core: &JsValue, invoke: &Function, locale: &str) {
     }
 }
 
-async fn demo_dashboard(locale: &str) -> Result<Dashboard, &'static str> {
-    // Resolve window.__TAURI__.core.invoke at runtime so a missing global
-    // produces a visible error even when the assets open in a plain browser.
-    let tauri = Reflect::get(&js_sys::global(), &"__TAURI__".into()).map_err(|_| NO_HOST)?;
-    let core = Reflect::get(&tauri, &"core".into()).map_err(|_| NO_HOST)?;
-    let invoke = Reflect::get(&core, &"invoke".into())
-        .map_err(|_| NO_HOST)?
-        .dyn_into::<Function>()
-        .map_err(|_| NO_HOST)?;
-    sync_tray_locale(&core, &invoke, locale);
-    let promise = invoke
-        .call1(&core, &JsValue::from_str("demo_dashboard"))
-        .map_err(|_| FAILED)?
-        .dyn_into::<Promise>()
-        .map_err(|_| INVALID)?;
-    let payload = JsFuture::from(promise).await.map_err(|_| FAILED)?;
+async fn dashboard(command: &str) -> Result<Dashboard, Failure> {
+    let payload = invoke_command(command).await?;
     let json = JSON::stringify(&payload)
-        .map_err(|_| INVALID)?
+        .map_err(|_| Failure::Invalid)?
         .as_string()
-        .ok_or(INVALID)?;
-    serde_json::from_str(&json).map_err(|_| INVALID)
+        .ok_or(Failure::Invalid)?;
+    serde_json::from_str(&json).map_err(|_| Failure::Invalid)
+}
+
+fn load(state: RwSignal<State>) {
+    // Claim the request synchronously, before even a second click can start IPC.
+    let Some(request) = state.try_update(State::begin).flatten() else {
+        return;
+    };
+    spawn_local(async move {
+        if request.first() {
+            let native = invoke_command("desktop_locale")
+                .await
+                .ok()
+                .and_then(|v| v.as_string());
+            // A disposed owner or superseded request must never change the document or tray.
+            let Some((locale, heading)) = state
+                .try_update(|s| s.select_locale(request, native.as_deref()))
+                .flatten()
+            else {
+                return;
+            };
+            let doc = document();
+            if let Some(root) = doc.document_element() {
+                let _ = root.set_attribute("lang", locale);
+                let _ = root.set_attribute("dir", direction(locale));
+            }
+            doc.set_title(&format!("CashPilot · {heading}"));
+            sync_tray_locale(locale);
+        }
+        let result = dashboard(request.command).await;
+        let _ = state.try_update(|s| s.finish(request, result));
+    });
 }
 
 pub(super) fn app() -> impl IntoView {
-    let locale = webview_locale();
-    let catalog = dashboard_catalog(locale);
-    let doc = document();
-    if let Some(root) = doc.document_element() {
-        let _ = root.set_attribute("lang", catalog.locale());
-        let _ = root.set_attribute("dir", direction(catalog.locale()));
-    }
-    let heading = catalog.lookup("dashboard.heading").unwrap_or_default();
-    doc.set_title(&format!("CashPilot · {heading}"));
-
-    let (result, set_result) = signal(None);
-    spawn_local(async move {
-        set_result.set(Some(demo_dashboard(locale).await));
-    });
-    let content = move || {
-        result.with(|state| match state {
-            None => view! {
-                <main class="cp-dashboard">
-                    <p class="cp-total" role="status">
-                        {catalog.lookup("dashboard.cred.loading").unwrap_or_default().to_owned()}
-                    </p>
-                </main>
-            }
-            .into_any(),
-            Some(Err(message)) => {
-                let error = catalog.t(
-                    "app.load_failed",
-                    &serde_json::json!({"error": catalog.lookup("dashboard.heading")}),
-                );
-                view! {
-                    <main class="cp-dashboard">
-                        <p class="cp-total cp-warning" role="alert">
-                            {error} " " <bdi lang="en" dir="ltr">{*message}</bdi>
-                        </p>
-                    </main>
-                }
-                .into_any()
-            }
-            Some(Ok(data)) => dashboard_view(data, &catalog).into_any(),
-        })
-    };
-    view! { <Header/> {content} }
+    let state = RwSignal::new(State::new(webview_locale()));
+    load(state);
+    view! { <Header/> {content(state, move || load(state))} }
 }

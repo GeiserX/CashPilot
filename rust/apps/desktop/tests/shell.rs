@@ -71,3 +71,26 @@ fn package_uses_the_shared_static_client_and_one_local_capability() {
         ])
     );
 }
+
+#[test]
+fn local_permission_exposes_only_the_desktop_commands() {
+    let permission = include_str!("../permissions/local.toml");
+    assert!(permission.contains(r#"identifier = "desktop-local""#));
+    let allow = permission
+        .lines()
+        .find_map(|line| line.strip_prefix("commands.allow = "))
+        .unwrap();
+    let mut commands: Vec<&str> = serde_json::from_str(allow).unwrap();
+    commands.sort_unstable();
+    assert_eq!(
+        commands,
+        [
+            "demo_dashboard",
+            "desktop_info",
+            "desktop_locale",
+            "refresh_dashboard",
+            "set_tray_locale",
+            "take_setup_resume",
+        ]
+    );
+}

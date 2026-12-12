@@ -21,6 +21,9 @@ if [ "$mode" = hydrate ]; then
         -- --hydrate > "$out/index.html"
 else
     cat apps/web/shell.css crates/ui/src/dashboard.css > "$out/dashboard.css"
+    if [ "$mode" = desktop ]; then
+        cat apps/web/desktop.css >> "$out/dashboard.css"
+    fi
     {
         cat <<'HTML'
 <!doctype html>

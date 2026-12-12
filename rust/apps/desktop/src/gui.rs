@@ -1,7 +1,4 @@
-use std::sync::{
-    LazyLock,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 use tauri::{
@@ -12,7 +9,7 @@ use tauri::{
     webview::NewWindowResponse,
 };
 
-use crate::{cli, tray};
+use crate::{cli, dashboard, tray};
 
 const TITLE: &str = "CashPilotClub Desktop";
 const WINDOW: &str = "main";
@@ -20,14 +17,17 @@ const INSTANCE_ID: &str = "com.cashpilot.desktop.window";
 
 #[tauri::command]
 async fn demo_dashboard() -> Result<cashpilot_dashboard::Dashboard, &'static str> {
-    // The synthetic snapshot is immutable. Share one initialization, including
-    // a failed result, across concurrent requests and page reloads.
-    static SNAPSHOT: LazyLock<Result<cashpilot_dashboard::Dashboard, &'static str>> =
-        LazyLock::new(cashpilot_demo::desktop_dashboard);
+    dashboard::load(false).await
+}
 
-    tauri::async_runtime::spawn_blocking(|| LazyLock::force(&SNAPSHOT).clone())
-        .await
-        .map_err(|_| "demo-dashboard-worker-failed")?
+#[tauri::command]
+async fn refresh_dashboard() -> Result<cashpilot_dashboard::Dashboard, &'static str> {
+    dashboard::load(true).await
+}
+
+#[tauri::command]
+fn desktop_locale() -> String {
+    tray::preferred_locale(sys_locale::get_locales()).to_owned()
 }
 
 #[derive(Serialize)]
@@ -77,10 +77,8 @@ fn show_window(app: &AppHandle) {
 }
 
 fn install_tray(app: &AppHandle) -> tauri::Result<()> {
-    let locales: Vec<_> = sys_locale::get_locales().collect();
-    let tags: Vec<_> = locales.iter().map(String::as_str).collect();
-    let locale = cashpilot_i18n::resolve_desktop("", &tags, &[]);
-    let (show, quit) = tray::labels(locale).expect("every supported locale has tray labels");
+    let (show, quit) =
+        tray::labels(&desktop_locale()).expect("every supported locale has tray labels");
     let show = MenuItem::with_id(app, "show", show, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", quit, true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit])?;
@@ -138,6 +136,8 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
         )
         .invoke_handler(tauri::generate_handler![
             demo_dashboard,
+            refresh_dashboard,
+            desktop_locale,
             desktop_info,
             take_setup_resume,
             set_tray_locale
@@ -176,9 +176,20 @@ mod tests {
     }
 
     #[test]
-    fn demo_command_returns_a_stable_snapshot() {
+    fn system_locale_is_a_supported_picker_code() {
+        let locale = desktop_locale();
+        assert_eq!(cashpilot_i18n::supported(&locale), Some(locale.as_str()));
+        assert!(tray::labels(&locale).is_some());
+    }
+
+    #[test]
+    fn initial_read_and_refresh_replay_the_same_offline_fixtures() {
         let snapshot = tauri::async_runtime::block_on(demo_dashboard()).unwrap();
         assert!(!snapshot.services.is_empty());
+        assert_eq!(
+            tauri::async_runtime::block_on(refresh_dashboard()),
+            Ok(snapshot.clone())
+        );
         assert_eq!(
             tauri::async_runtime::block_on(demo_dashboard()),
             Ok(snapshot)

@@ -134,7 +134,7 @@ def workers():
     for suffix in ("isolation-check", "gvisor-check", "secure-vm/selftest", "isolation"):
         yield Scenario(group, list(denied("POST", base + suffix)))
 
-    for suffix in ("isolation-check", "gvisor-check"):
+    for suffix in ("isolation-check", "gvisor-check", "secure-vm/selftest", "isolation"):
         yield Scenario(group, [Step("POST", base + suffix, 404)])
         yield Scenario(group, [Step("POST", base + suffix, 503)], {"workers": [{"id": 7}]})
 
@@ -142,6 +142,14 @@ def workers():
               "kernel_why": "gVisor's kernel answered (gvisor)", "dns_why": "fixture resolved"}
     failed = {"name": "alternate", "error": "Synthetic observation unavailable"}
     finding = {"kind": "sample", "exposure": True, "detail": "Synthetic finding", "docs": "example"}
+    applied = {"applied": True, "backend": "nft", "applied_at": 1_700_000_000.25}
+    outside = [
+        {"name": "zeta", "running": True},
+        {"name": "beta", "running": False},
+        {"name": "alpha", "running": False},
+        {"name": "alpha", "running": True},
+        {"name": "zeta", "running": True},
+    ]
     for suffix, key, observations in [
         ("isolation-check", "check", {"findings": [], "complete": True}),
         ("isolation-check", "check", {"findings": [], "reason": "Incomplete sample"}),
@@ -149,6 +157,9 @@ def workers():
         ("gvisor-check", "gvisor", {"observations": []}),
         ("gvisor-check", "gvisor", {"observations": [passed]}),
         ("gvisor-check", "gvisor", {"observations": [passed, failed]}),
+        ("secure-vm/selftest", "selftest", {"confirmed_worker": True, "secure_vm": True, "accepted": True}),
+        ("isolation", "enable", {**applied, "outside": []}),
+        ("isolation", "enable", {**applied, "outside": outside}),
     ]:
         yield Scenario(group, [Step("POST", base + suffix)],
                        {"workers": [{**worker, "isolation": {key: observations}}]})
@@ -164,6 +175,18 @@ def scenarios():
         *denied("GET", "/api/openapi.json"),
         *(Step("GET", "/api/docs", 403, role) for role in ("fleet", "reader", "viewer", "writer")),
     ])
+    # Tower receives a synthetic route inventory including the hidden GETs.
+    # ASGI generates its own document from registered routes in reference.py.
+    hidden = {path: {"get": {}} for path in ("/api/docs", "/api/openapi.json")}
+    sample = {"get": {
+        "operationId": "sample",
+        "summary": "Sample observation",
+        "responses": {"204": {"description": "No sample"}},
+        "x-sample": {"labels": ["zeta", "alpha"], "enabled": False},
+    }}
+    for paths in (hidden, {**hidden, "/api/sample": sample}):
+        schema = {"openapi": "3.1.0", "info": {"title": "Sample", "version": "1"}, "paths": paths}
+        yield Scenario("api-docs", [Step("GET", "/api/openapi.json")], {"schema": schema})
 
 
 def select(group):

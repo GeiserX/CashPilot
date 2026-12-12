@@ -42,7 +42,7 @@ script uses cached dependencies and selects one rendering mode per build.
 | --- | --- | --- |
 | `sh apps/web/build.sh csr` | `apps/web/dist` | Fixed example, mounted in an empty body |
 | `sh apps/web/build.sh hydrate` | `apps/web/dist-hydrate` | Same example paired with the CLI's `--hydrate` output |
-| `sh apps/web/build.sh desktop` | `apps/web/dist` | Local Tauri dashboard and tray commands on mount |
+| `sh apps/web/build.sh desktop` | `apps/web/dist` | Local Tauri dashboard, locale and tray commands |
 
 The default mode is `csr`. The two CSR modes overwrite the same output,
 so build `desktop` last before packaging the GUI. Tauri's `frontendDist`
@@ -52,23 +52,42 @@ directory with Wasm as `application/wasm`. Module loading can fail over
 
 ## Desktop integration
 
-The opt-in `desktop` feature enables CSR. Only this Wasm build uses the
-Tauri bridge. Enable the global API in the native app, register and permit
-`demo_dashboard` for the local window, and return a serialized dashboard
-object. The WebView calls `window.__TAURI__.core.invoke("demo_dashboard")`
-without a payload. On mount it passes the ordered `navigator.languages`
-preferences (or `navigator.language` alone) to `resolve_desktop`. It applies
-the resulting locale to the document, dashboard and native tray. A failed
-`set_tray_locale` call leaves dashboard loading unaffected.
+The opt-in `desktop` feature enables CSR. Only this Wasm build uses
+`window.__TAURI__.core.invoke`. Enable the global API and permit these
+commands for the local window.
 
-It shows a loading status until the dashboard promise settles. Missing host,
-command failure and invalid response each show an alert. The offline demo
-marker and detailed IPC diagnostics stay in English with explicit language
-and direction attributes because the web catalogs have no matching messages.
-There is no fallback request, fixture substitution, polling or event listener.
-The native app owns storage.
+| Command | Arguments | Purpose |
+| --- | --- | --- |
+| `desktop_locale` | None | Return the canonical picker code on mount. |
+| `set_tray_locale` | `{ locale }` | Apply the chosen code to the native tray. |
+| `demo_dashboard` | None | Return the initial serialized dashboard. |
+| `refresh_dashboard` | None | Return a fresh dashboard in the same format. |
 
-For a smoke check, open the desktop bundle in the GUI and verify the
-command's synthetic total and service rows. Opening that same bundle in
-an ordinary browser should show the missing-host alert. Browser hydration
-and the Tauri runtime are outside the native SSR tests.
+If the locale command is missing, rejects or returns an unsupported code,
+the WebView uses `resolve_desktop` with the ordered `navigator.languages`
+preferences or the singular `navigator.language`. The chosen language sets
+the document title, language and direction, dashboard labels and tray.
+A tray failure leaves the dashboard available.
+
+Refresh and Retry use a native button. While a request is pending the
+button is disabled, the dashboard is marked busy and a live region reports
+loading. A second activation shares the pending request. A failed initial
+load offers another `demo_dashboard` call. Once a snapshot has loaded, both
+Refresh and Retry call `refresh_dashboard`. A rejection or invalid reply
+raises a localized alert and leaves the previous readings visible. A
+successful refresh replaces the readings and announces completion. Late
+results from an old request or a disposed view have no effect.
+
+The offline demo marker and the missing-host and invalid-response details
+use explicit English language and direction attributes. The WebView never
+displays raw IPC errors. It uses no polling, network fallback or substitute
+fixture. The native app owns storage.
+
+The native unit tests cover locale selection, command choice, concurrent
+activation, stale completions and rendered loading, error and recovery
+states. For a WebView smoke check, use a native locale different from the
+browser preference, verify the title, dashboard and tray, then activate
+Refresh from the keyboard. With a rejected refresh, check that Retry keeps
+the old rows until a successful response arrives. Opening the desktop
+bundle in a plain browser should show the missing-host alert. Native tests
+do not run WebView IPC or browser hydration.
