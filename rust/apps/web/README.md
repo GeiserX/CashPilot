@@ -56,8 +56,8 @@ directory with Wasm as `application/wasm`. Module loading can fail over
 
 ## Desktop integration
 
-The opt-in `desktop` feature enables CSR. The window opens on Dashboard
-and keeps the Offline demo marker on every screen. Navigation uses the
+The opt-in `desktop` feature enables CSR. The window normally opens on
+Dashboard and keeps the Offline demo marker on every screen. Navigation uses the
 owner layout from `cashpilot_pages_api::navigation` with default features
 disabled. This layout is a fixed demo choice and grants no account access.
 The localized buttons mark the current page. Switching pages updates the
@@ -81,16 +81,29 @@ screen and its controls alone.
 The desktop build includes the sibling styles in the local stylesheet.
 SSR, standalone CSR and hydration keep their dashboard-only output.
 
-Only the Desktop Wasm build uses
-`window.__TAURI__.core.invoke`. Enable the global API and permit these
-commands for the local window.
+Only the Desktop Wasm build uses `window.__TAURI__.core.invoke` and
+`window.__TAURI__.event.listen`. The local window already permits event
+registration and removal along with these commands.
 
 | Command | Arguments | Purpose |
 | --- | --- | --- |
+| `take_setup_resume` | None | Return and clear the pending setup flag. |
 | `desktop_locale` | None | Return the canonical picker code on mount. |
 | `set_tray_locale` | `{ locale }` | Apply the chosen code to the native tray. |
 | `demo_dashboard` | None | Return the initial serialized dashboard. |
 | `refresh_dashboard` | None | Return a fresh dashboard in the same format. |
+
+Launching with `--resume-setup` opens the same demo Setup screen as Add
+service. This also works when the window is already running. The WebView
+registers for `setup:resume` before its first read and coalesces wakeups during
+an in-flight read, ignoring event payloads. Only a boolean `true` opens Setup.
+The native flag combines launches that arrive before a single read.
+A rejected registration still allows the startup read. Failed reads leave
+the current page alone. Cleanup detaches the listener and ignores late replies.
+
+Entering Setup focuses the localized content group. Another request while
+Setup is open leaves the active control and checkbox selections in place.
+Resume does not restore saved data, run a checklist or install services.
 
 If the locale command is missing, rejects or returns an unsupported code,
 the WebView uses `resolve_desktop` with the ordered `navigator.languages`
@@ -115,13 +128,20 @@ substitute fixture. The native app owns storage.
 The native unit tests cover locale selection, command choice, concurrent
 activation, stale completions and rendered loading, error and recovery
 states. They also cover navigation order and current-page semantics, all
-20 message tables, RTL screens, link selection and refresh across pages.
+20 message tables, RTL screens, link selection, setup resume and refresh
+across pages. The Linux window check exercises both startup and second-instance requests.
 
 For a WebView smoke check, use a native locale different from the
 browser preference, verify the title, dashboard and tray, then activate
 Refresh from the keyboard. With a rejected refresh, check that Retry keeps
 the old rows until a successful response arrives. Opening the desktop
 bundle in a plain browser should show the missing-host alert.
+
+Launch with `--resume-setup` and verify that Add service is current and the
+named content group has focus. Toggle a checkbox, launch a second instance
+with the flag and verify selection and focus stay on that control. Switch
+to Settings, launch without the flag and verify Settings stays active.
+Repeat with the flag and check that focus moves to Setup.
 
 With a refresh pending, switch to Catalog. Filter for Sample Compute and
 press Enter on its Add link. Check that only Sample Compute is selected,

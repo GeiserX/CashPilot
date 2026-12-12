@@ -1,0 +1,43 @@
+# Disposable Linux x64 desktop archive check
+
+Use an isolated Linux x86_64 CI runner with Python 3.11+, GNU `readelf`
+and a trusted, already built [desktop GUI](../../../apps/desktop/README.md).
+The input must be an owner-executable regular file. Supply its direct path
+without symlinks or `..`. Run from the Rust workspace.
+
+```sh
+python3 packaging/desktop/linux/check.py target/release/cashpilot-desktop
+```
+
+The check follows the Linux step of CashPilot-Desktop's
+`.github/workflows/desktop-release.yml` at `26eaf87a`. It creates
+`CashPilot-Desktop-linux-amd64.tar.gz` in a fresh private directory under
+`/tmp`. It reopens the archive and requires exactly one regular file at the
+root, `CashPilot Desktop`, matching Tauri's `mainBinaryName`. The member
+has mode `0755`. The check copies its contents to a fixed path, verifies
+the size and SHA-256 against the input and checks the restored mode.
+It rejects other ELF architectures and requires a direct WebKitGTK 4.1
+dependency to distinguish the current GUI from the default Cargo stub.
+
+## Optional headless smoke check
+
+Use a disposable runner without credentials, with execution allowed under
+`/tmp` and the GUI's runtime libraries available. The input can also be
+the Tauri CLI output. For example, with a prebuilt copy at this path, run
+
+```sh
+python3 packaging/desktop/linux/check.py --smoke 'target/release/CashPilot Desktop'
+```
+
+Only `--smoke` executes the restored program. It runs with a private working
+directory, home and XDG paths, a minimal environment and a ten-second timeout.
+The malformed `--resume-setup=bad` flag must trigger the Rust launch guard's
+specific diagnostic and exit 2 before window, tray or instance setup. This
+checks the loader and argument handling. It does not exercise the webview,
+embedded client, tray, IPC, updates or compatibility with installed versions.
+The linkage check cannot establish build provenance. The temporary directory
+does not sandbox the executable.
+
+Both commands discard the archive and restored copy on normal exit or
+handled failure. The script has no build, installation, signing, upload
+or publication step. There is no release workflow integration or retained artifact.
