@@ -33,6 +33,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Prepare isolated comparison output
+        if: runner.os == 'Linux'
+        run: mkdir "$RUNNER_TEMP/http-results"
+
       - name: Check formatting
         run: cargo fmt --all --check
 
@@ -108,13 +112,15 @@ jobs:
 
       - name: Compare health scores and flatlines with Python
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
         run: |
-          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-reading-health --test hosted -- --ignored
+          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-reading-health --test hosted -- --ignored --nocapture | tee "$RUNNER_TEMP/http-results/reading-health.txt"
 
       - name: Compare net earnings and power estimates with Python
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
         run: |
-          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-net-earnings --test hosted -- --ignored
+          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-net-earnings --test hosted -- --ignored --nocapture | tee "$RUNNER_TEMP/http-results/net-earnings.txt"
 
       - name: Compare payout thresholds and projections with Python
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
@@ -138,11 +144,12 @@ jobs:
 
       - name: Compare ASGI routes and health responses with both binaries
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
         run: |
           python -m pip install --only-binary=:all: uv
           uv sync --frozen --project ../reference --python 3.13 --no-install-project
           cargo build --locked -p cashpilot-server -p cashpilot-worker
-          ../reference/.venv/bin/python -IB compat/runtime/check.py --source ../reference --export "$RUNNER_TEMP/cashpilot-routes"
+          ../reference/.venv/bin/python -IB compat/runtime/check.py --source ../reference --export "$RUNNER_TEMP/cashpilot-routes" | tee "$RUNNER_TEMP/http-results/runtime.txt"
 
       - name: Build all ten HTTP replay clients with the same feature set
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
@@ -161,69 +168,81 @@ jobs:
 
       - name: Compare worker heartbeat responses with Python
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
         run: |
-          ../reference/.venv/bin/python -IB compat/heartbeat-http/check.py --source ../reference --candidate target/debug/cashpilot-heartbeat-http-replay
+          ../reference/.venv/bin/python -IB compat/heartbeat-http/check.py --source ../reference --candidate target/debug/cashpilot-heartbeat-http-replay | tee "$RUNNER_TEMP/http-results/heartbeat-http.txt"
 
       - name: Compare CSV downloads and audit events with Python
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
         run: |
-          ../reference/.venv/bin/python -IB compat/income-http/check.py --source ../reference --candidate target/debug/cashpilot-income-http-replay
+          ../reference/.venv/bin/python -IB compat/income-http/check.py --source ../reference --candidate target/debug/cashpilot-income-http-replay | tee "$RUNNER_TEMP/http-results/income-http.txt"
 
       - name: Compare catalog and fleet views with the existing server
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
         run: |
-          ../reference/.venv/bin/python -IB compat/server-http/check.py --source ../reference --candidate target/debug/cashpilot-server-http-replay --suite all
+          ../reference/.venv/bin/python -IB compat/server-http/check.py --source ../reference --candidate target/debug/cashpilot-server-http-replay --suite all | tee "$RUNNER_TEMP/http-results/server-http.txt"
 
       - name: Compare worker operations with the existing worker
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
         run: |
           cargo build --locked -p cashpilot-worker-api --example replay
-          ../reference/.venv/bin/python -IB compat/worker-http/check.py --source ../reference
+          ../reference/.venv/bin/python -IB compat/worker-http/check.py --source ../reference | tee "$RUNNER_TEMP/http-results/worker-http.txt"
 
       - name: Compare service, claims, worker, collection and asset responses
         if: runner.os == 'Linux' && !cancelled()
+        shell: bash
         run: |
-          ../reference/.venv/bin/python -IB compat/control-http/check.py --source ../reference --candidate target/debug/cashpilot-control-replay --suite all
+          ../reference/.venv/bin/python -IB compat/control-http/check.py --source ../reference --candidate target/debug/cashpilot-control-replay --suite all | tee "$RUNNER_TEMP/http-results/control-http.txt"
 
       - name: Compare user directory, public settings and worker health
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
         run: |
-          ../reference/.venv/bin/python -IB compat/settings-http/check.py --source ../reference --candidate target/debug/cashpilot-settings-replay
+          ../reference/.venv/bin/python -IB compat/settings-http/check.py --source ../reference --candidate target/debug/cashpilot-settings-replay | tee "$RUNNER_TEMP/http-results/settings-http.txt"
 
       - name: Compare static and translated asset bytes and cache validators
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
         run: |
-          ../reference/.venv/bin/python -IB compat/assets-http/check.py --source ../reference
+          ../reference/.venv/bin/python -IB compat/assets-http/check.py --source ../reference | tee "$RUNNER_TEMP/http-results/assets-http.txt"
 
       - name: Check Prometheus media type and payload against the reference encoder
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
         run: |
           export CASHPILOT_SERVER_REFERENCE="$GITHUB_WORKSPACE/reference"
           export PYTHON="$GITHUB_WORKSPACE/reference/.venv/bin/python"
-          cargo test --locked -p cashpilot-metrics-api --test hosted -- --ignored
+          cargo test --locked -p cashpilot-metrics-api --test hosted -- --ignored --nocapture | tee "$RUNNER_TEMP/http-results/metrics-api.txt"
 
       - name: Check all fixture groups on one application
         run: cargo test --locked -p cashpilot-server-application --all-features
 
       - name: Compare directory metadata and Compose previews
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
         run: |
-          ../reference/.venv/bin/python -IB compat/metadata-http/check.py --source ../reference --suite all
+          ../reference/.venv/bin/python -IB compat/metadata-http/check.py --source ../reference --suite all | tee "$RUNNER_TEMP/http-results/metadata-http.txt"
 
       - name: Compare preferences, setup and operating mode through ASGI and Tower
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
         run: |
-          ../reference/.venv/bin/python -IB compat/preferences-http/check.py --source ../reference --candidate target/debug/cashpilot-preferences-http-replay
+          ../reference/.venv/bin/python -IB compat/preferences-http/check.py --source ../reference --candidate target/debug/cashpilot-preferences-http-replay | tee "$RUNNER_TEMP/http-results/preferences-http.txt"
 
       - name: Compare 19 notification and bell responses through ASGI and Tower
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
         run: |
-          ../reference/.venv/bin/python -IB compat/notifications-http/check.py --source ../reference --candidate target/debug/cashpilot-notifications-http-replay
+          ../reference/.venv/bin/python -IB compat/notifications-http/check.py --source ../reference --candidate target/debug/cashpilot-notifications-http-replay | tee "$RUNNER_TEMP/http-results/notifications-http.txt"
 
       - name: Compare 37 payout responses through ASGI and Tower
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
         run: |
-          ../reference/.venv/bin/python -IB compat/payout-http/check.py --source ../reference --candidate target/debug/cashpilot-payout-http-replay
+          ../reference/.venv/bin/python -IB compat/payout-http/check.py --source ../reference --candidate target/debug/cashpilot-payout-http-replay | tee "$RUNNER_TEMP/http-results/payout-http.txt"
 
       - name: Compare page decisions separately from localized markup
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
@@ -233,9 +252,18 @@ jobs:
 
       - name: Compare earnings views through ASGI and Tower
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
         run: |
           cargo build --locked -p cashpilot-earnings-http-replay
-          ../reference/.venv/bin/python -IB compat/earnings-http/check.py --source ../reference --candidate target/debug/cashpilot-earnings-http-replay --strict-order
+          ../reference/.venv/bin/python -IB compat/earnings-http/check.py --source ../reference --candidate target/debug/cashpilot-earnings-http-replay --strict-order | tee "$RUNNER_TEMP/http-results/earnings-http.txt"
+
+      - name: Report matched routes and complete HTTP comparisons
+        if: runner.os == 'Linux' && success()
+        shell: bash
+        run: |
+          python3 -B -m unittest discover -s compat/coverage
+          cargo test --locked -p cashpilot-application-replay --test inventory
+          python3 -IB compat/coverage/report.py --inventory-passed "$RUNNER_TEMP/http-results" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check out the provisional account mapping reference
         id: mapping

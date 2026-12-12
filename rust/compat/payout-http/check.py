@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import runpy
 import subprocess
 import sys
 from decimal import Decimal
@@ -9,6 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
+SERVER = runpy.run_path(str(HERE.parent / "server-http/check.py"))
 PIN = "c3c833f44ac80b9286c31cd9650ce6cd307e5ebf"
 NOW = "2024-03-01T19:05:47Z"
 STAMP = "2024-03-01 19:05:47"
@@ -166,8 +168,10 @@ def typed(value):
 
 
 def decode(reply, status):
+    if not isinstance(reply, list) or len(reply) != 3:
+        raise ValueError("Malformed payout response")
     code, content_type, body = reply
-    if (code, content_type) != (status, "application/json"):
+    if type(code) is not int or (code, content_type) != (status, "application/json"):
         raise ValueError(f"Expected HTTP {status} application/json")
     return json.loads(
         body, parse_int=Decimal, parse_float=Decimal, parse_constant=invalid_number, object_pairs_hook=unique
@@ -187,8 +191,10 @@ def main():
         raise SystemExit("Expected 37 uniquely named payout requests")
     print(f"Checking Python {PIN} against {candidate} at {NOW}", flush=True)
     reference, actual = replay(source, candidate, steps)
-    failures = 0
-    for (name, status, request), asgi, tower in zip(steps, reference, actual, strict=True):
+    cases = []
+    failures = set()
+    for index, ((name, status, request), asgi, tower) in enumerate(zip(steps, reference, actual, strict=True)):
+        cases.append(SERVER["Case"](name, request["path"], status=status, method=request["method"]))
         label = f"{name} {request['method']} {request['path']}"
         try:
             expected = decode(asgi, status)
@@ -197,10 +203,11 @@ def main():
             if typed(expected) != typed(decode(tower, status)):
                 raise ValueError("JSON bodies differ")
         except (ValueError, TypeError, KeyError, IndexError) as exc:
-            failures += 1
+            failures.add(index)
             print(f"FAILED {label} ({exc})\nASGI {asgi}\nTower {tower}", file=sys.stderr)
+    SERVER["coverage"](cases, cases, failures)
     if failures:
-        raise SystemExit(f"{failures} of {len(steps)} payout requests failed")
+        raise SystemExit(f"{len(failures)} of {len(steps)} payout requests failed")
     print(f"Matched all {len(steps)} payout requests across six operations.")
 
 
