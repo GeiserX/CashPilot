@@ -6,15 +6,16 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
+use cashpilot_dashboard_store::Database;
 use cashpilot_earnings::Ledger;
 use cashpilot_earnings_api::{Context, Snapshot, demo_router};
 use cashpilot_income_api::{Caller, Fixture, routes};
 use cashpilot_income_export::{HEADER, Service};
+use cashpilot_readings::{load_desktop, load_server};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-use super::{DAY, dashboard, desktop_readings, server_readings};
-use cashpilot_pricing::Host;
+use super::{DAY, both_stores, demo_dashboard};
 
 async fn fetch(app: &Router, path: &str) -> Vec<u8> {
     let req = Request::get(format!("/api/earnings/{path}"))
@@ -38,34 +39,26 @@ async fn get(app: &Router, path: &str) -> Value {
 
 #[tokio::test]
 async fn both_reopened_stores_agree_on_dashboard_history_and_export() {
-    let recorded = Default::default();
-    for (rows, host) in [
-        (
-            server_readings().unwrap(),
-            Host::Server {
-                fiat_updated: Some(DAY),
-                crypto_updated: Some(DAY),
-                recorded_usd: &recorded,
-            },
-        ),
-        (
-            desktop_readings().unwrap(),
-            Host::Desktop {
-                updated: Some(DAY),
-                display: "USD",
-            },
-        ),
-    ] {
+    for (rows, display) in both_stores(|database| {
+        let rows = match database {
+            Database::Server { db, .. } => load_server(db),
+            Database::Desktop { store, .. } => load_desktop(store),
+        }
+        .unwrap();
+        (rows, demo_dashboard(database).unwrap().summary.unwrap())
+    }) {
         let snapshot = Arc::new(Snapshot::new(&rows, Context::default()).unwrap());
         let app = demo_router(move || Some(snapshot.clone()), || DAY);
         let mut ledger = Ledger::default();
         for (stream, row) in &rows {
             ledger.upsert(stream, row.clone()).unwrap();
         }
-        let display = dashboard(rows, host).unwrap().summary.unwrap();
         let summary = get(&app, "summary").await;
         assert_eq!(summary["total"], json!(display.total));
-        assert_eq!(summary["unpriced_platforms"], json!([]));
+        assert_eq!(
+            summary["unpriced_platforms"],
+            json!(display.unpriced_platforms)
+        );
         assert_eq!(summary["latest_reading"], "1970-01-02");
         let chart = get(&app, "daily?days=2").await;
         assert_eq!(chart[1]["amount"], 6.25);

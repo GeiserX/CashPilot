@@ -8,6 +8,7 @@ publish.workspace = true
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 cashpilot-collectors = { path = "../collectors" }
 cashpilot-dashboard = { path = "../dashboard" }
+cashpilot-dashboard-store = { path = "../dashboard-store" }
 cashpilot-earnings = { path = "../earnings" }
 cashpilot-pricing = { path = "../pricing" }
 cashpilot-readings = { path = "../readings" }
