@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "desktop-local"
+description = "Read shell metadata, consume a pending setup request and change tray labels."
+commands.allow = ["desktop_info", "take_setup_resume", "set_tray_locale"]
