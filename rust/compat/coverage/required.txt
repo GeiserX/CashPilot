@@ -1,0 +1,229 @@
+# control-http
+server DELETE /api/custom-services/{slug}
+server DELETE /api/deployments/{slug}
+server DELETE /api/import/drafts/{slug}
+server DELETE /api/remove/{slug}
+server DELETE /api/services/{slug}
+server DELETE /api/workers/{worker_id}
+server GET /api/claims
+server GET /api/claims/{slug}/log
+server GET /api/custom-services
+server GET /api/disclosure/coverage
+server GET /api/import/drafts
+server GET /api/obligations
+server GET /api/services/{slug}/deploy-risk
+server GET /api/services/{slug}/disclosure
+server GET /api/services/{slug}/logs
+server GET /api/services/{slug}/preflight
+server GET /api/status
+server GET /api/workers
+server GET /api/workers/{worker_id}
+server GET /i18n/{locale}.js
+server GET /static/{path:path}
+server HEAD /i18n/{locale}.js
+server HEAD /static/{path:path}
+server POST /api/claims/{slug}/check
+server POST /api/claims/{slug}/claim
+server POST /api/claims/{slug}/mark
+server POST /api/claims/{slug}/resume
+server POST /api/collect
+server POST /api/custom-services
+server POST /api/deploy/{slug}
+server POST /api/deploy/{slug}/device-names
+server POST /api/deploy/{slug}/device-names/copies
+server POST /api/import/apply
+server POST /api/import/drafts/{slug}/deploy
+server POST /api/import/preview
+server POST /api/obligations/{slug}/{rule}
+server POST /api/restart/{slug}
+server POST /api/services/{slug}/drift/ignore
+server POST /api/services/{slug}/restart
+server POST /api/services/{slug}/start
+server POST /api/services/{slug}/stop
+server POST /api/stop/{slug}
+server POST /api/workers/earnings-import
+server POST /api/workers/retire
+server POST /api/workers/{worker_id}/command
+server PUT /api/claims/{slug}/auto
+server PUT /api/custom-services/{slug}
+
+# server-http
+server DELETE /api/payout-registry/{slug}/backup-confirm
+server GET /api/activity/container
+server GET /api/activity/summary
+server GET /api/audit
+server GET /api/collectors/meta
+server GET /api/earnings
+server GET /api/env-info
+server GET /api/exchange-rates
+server GET /api/fleet/economics
+server GET /api/fleet/egress-groups
+server GET /api/fleet/isolation-guide
+server GET /api/fleet/summary
+server GET /api/image-updates
+server GET /api/payout-balances
+server GET /api/payout-receipts
+server GET /api/payout-registry
+server GET /api/services
+server GET /api/services/available
+server GET /api/services/deployed
+server GET /api/services/{slug}
+server GET /api/services/{slug}/per-node-earnings
+server GET /api/services/{slug}/producer-state
+server GET /api/update-info
+server GET /api/update-status
+server GET /api/usage
+server POST /api/activity/asn/refresh
+server POST /api/activity/delete
+server POST /api/activity/settings
+server POST /api/image-updates/run
+server POST /api/payout-registry/{slug}/backup-confirm
+server POST /api/reminders/tax-export/done
+server POST /api/update
+server PUT /api/image-updates
+
+# settings-http
+server DELETE /api/config/{slug}
+server DELETE /api/users/{user_id}
+server GET /api/config
+server GET /api/credentials/health
+server GET /api/docs
+server GET /api/layers
+server GET /api/openapi.json
+server GET /api/users
+server PATCH /api/users/{user_id}
+server POST /api/config
+server POST /api/restore
+server POST /api/restore/upload
+server POST /api/workers/{worker_id}/gvisor-check
+server POST /api/workers/{worker_id}/isolation
+server POST /api/workers/{worker_id}/isolation-check
+server POST /api/workers/{worker_id}/runtime-choice
+server POST /api/workers/{worker_id}/secure-vm/selftest
+
+# worker-http
+worker DELETE /api/containers/{slug}
+worker DELETE /api/containers/{slug}/instances/{instance}
+worker DELETE /api/proxied/{slug}/{proxy_id}
+worker GET /
+worker GET /api/containers
+worker GET /api/containers/{slug}/deploy-checked
+worker GET /api/containers/{slug}/logs
+worker GET /api/health
+worker GET /api/health-probes
+worker GET /api/node-earnings
+worker GET /api/payout-addresses
+worker GET /api/proxied/{slug}/{proxy_id}/deploy
+worker GET /api/proxied/{slug}/{proxy_id}/logs
+worker GET /api/runtimes
+worker GET /api/status
+worker GET /api/update/info
+worker GET /docs
+worker GET /docs/oauth2-redirect
+worker GET /openapi.json
+worker GET /redoc
+worker HEAD /docs
+worker HEAD /docs/oauth2-redirect
+worker HEAD /openapi.json
+worker HEAD /redoc
+worker POST /api/containers/{slug}/backup
+worker POST /api/containers/{slug}/backup/verify
+worker POST /api/containers/{slug}/deploy
+worker POST /api/containers/{slug}/deploy-checked
+worker POST /api/containers/{slug}/image-check
+worker POST /api/containers/{slug}/restart
+worker POST /api/containers/{slug}/restore
+worker POST /api/containers/{slug}/start
+worker POST /api/containers/{slug}/stop
+worker POST /api/containers/{slug}/wallet-seed
+worker POST /api/isolation
+worker POST /api/isolation-check
+worker POST /api/layers/gvisor-check
+worker POST /api/proxied/{slug}/{proxy_id}/deploy
+worker POST /api/proxied/{slug}/{proxy_id}/restart
+worker POST /api/proxied/{slug}/{proxy_id}/start
+worker POST /api/proxied/{slug}/{proxy_id}/start-checked
+worker POST /api/proxied/{slug}/{proxy_id}/stop
+worker POST /api/proxy-test
+worker POST /api/secure-vm/selftest
+worker POST /api/update/self
+
+# assets-http
+server GET /i18n/{locale}.js
+server GET /static/{path:path}
+server HEAD /i18n/{locale}.js
+server HEAD /static/{path:path}
+
+# metadata-http
+server DELETE /api/fleet/enrollment-tokens/{token_id}
+server DELETE /api/identities/{identity_id}
+server DELETE /api/proxies/{proxy_id}
+server DELETE /api/proxies/{proxy_id}/copies/{worker_id}/{slug}
+server DELETE /api/supporter-key
+server GET /api/compose
+server GET /api/compose/{slug}
+server GET /api/fleet/api-key
+server GET /api/fleet/enrollment-tokens
+server GET /api/fleet/enrollment-tokens/{token_id}
+server GET /api/identities
+server GET /api/identities/reuse/{slug}
+server GET /api/ip-checks
+server GET /api/ip-scores
+server GET /api/proxies
+server GET /api/proxies/{proxy_id}/copies/needs
+server GET /api/supporter-key
+server PATCH /api/proxies/{proxy_id}
+server POST /api/compose
+server POST /api/fleet/enrollment-tokens
+server POST /api/identities
+server POST /api/ip-scores/refresh
+server POST /api/proxies
+server POST /api/proxies/import
+server POST /api/proxies/{proxy_id}/copies
+server POST /api/proxies/{proxy_id}/copies/{worker_id}/{slug}/{command}
+server POST /api/proxies/{proxy_id}/reset-usage
+server PUT /api/supporter-key
+
+# income-http
+server GET /api/earnings/income.csv
+
+# runtime
+server GET /api/health
+worker GET /api/health
+
+# reading-health
+server GET /api/health/scores
+server GET /api/earnings/flatlines
+
+# net-earnings
+server GET /api/earnings/net
+
+# heartbeat-http
+server POST /api/workers/heartbeat
+
+# metrics-api
+server GET /metrics
+
+# earnings-http
+server GET /api/earnings/summary
+server GET /api/earnings/daily
+server GET /api/earnings/breakdown
+server GET /api/earnings/history
+
+# payout-http
+server GET /api/earnings/payouts
+server POST /api/earnings/payouts
+server DELETE /api/earnings/payouts/{payout_id}
+server POST /api/earnings/payouts/{payout_id}/confirm
+server POST /api/earnings/payouts/{payout_id}/reject
+server GET /api/services/{slug}/payout-progress
+
+# notifications-http
+server GET /api/collector-alerts
+server GET /api/notifications
+server PUT /api/notifications
+
+# preferences-http
+server GET /api/mode
+server GET /api/preferences
+server POST /api/preferences

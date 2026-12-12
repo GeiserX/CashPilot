@@ -205,9 +205,12 @@ def main():
     reference = replay([sys.executable, "-IB", HERE / "reference.py"], payload, len(steps), source)
     actual = replay([candidate], payload, len(steps))
     failures = 0
+    matched_200 = 0
     for (label, _, status, facts), left, right in zip(steps, reference, actual, strict=True):
         try:
             compare(left, right, status, facts)
+            if left[0] == 200:
+                matched_200 += 1
         except (KeyError, TypeError, ValueError) as exc:
             failures += 1
             print(f"{label}: {exc}", file=sys.stderr)
@@ -217,6 +220,9 @@ def main():
     )
     if failures:
         raise SystemExit(1)
+    if not matched_200:
+        raise SystemExit("server POST /api/workers/heartbeat has no matched 2xx response")
+    print(f"server POST /api/workers/heartbeat success=1 full=1 cases={len(reference)}/{len(steps)}")
 
 
 if __name__ == "__main__":

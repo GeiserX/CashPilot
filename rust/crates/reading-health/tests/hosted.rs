@@ -20,6 +20,7 @@ async fn compare_pinned_server() {
         scores.push(json!({"days":days,"rows":rows}));
     }
     let flatlines = get(&app, FLATLINES, Some(Caller::Owner), StatusCode::OK).await;
+    let total_scores = scores.len();
     let catalog = context();
     let input = json!({
         "now": NOW, "names": catalog.names, "quiet_days": catalog.quiet_days,
@@ -29,8 +30,17 @@ async fn compare_pinned_server() {
         .args(["-IB", "tests/server_reference.py"])
         .arg(std::env::var_os("CASHPILOT_SERVER_REFERENCE").expect("reference checkout"))
         .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
         .spawn()
         .unwrap();
     serde_json::to_writer(child.stdin.take().unwrap(), &input).unwrap();
-    assert!(child.wait().unwrap().success());
+    let result = child.wait_with_output().unwrap();
+    assert!(result.status.success());
+    let (matched_scores, matched_flatlines): (usize, usize) =
+        serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(matched_scores, total_scores);
+    assert!(matched_scores > 0);
+    assert_eq!(matched_flatlines, 1);
+    println!("\nserver GET {SCORES} success=1 full=1 cases={matched_scores}/{total_scores}");
+    println!("server GET {FLATLINES} success=1 full=1 cases={matched_flatlines}/1");
 }
