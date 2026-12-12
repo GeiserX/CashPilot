@@ -36,6 +36,7 @@ dependencies = [
 name = "cashpilot-catalog"
 version = "0.1.0"
 dependencies = [
+ "cashpilot-device-shape",
  "chrono",
  "indexmap",
  "regex",
@@ -65,6 +66,13 @@ dependencies = [
 [[package]]
 name = "cashpilot-contracts"
 version = "0.1.0"
+
+[[package]]
+name = "cashpilot-device-shape"
+version = "0.1.0"
+dependencies = [
+ "regex",
+]
 
 [[package]]
 name = "cfg-if"

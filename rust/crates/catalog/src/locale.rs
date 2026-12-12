@@ -29,11 +29,11 @@ pub fn negotiate_locale(header: &str) -> &'static str {
     let mut weight = 0.0;
     for part in header.split(',') {
         let mut fields = part.trim().split(';');
-        let tag = fields.next().unwrap_or_default();
+        let tag = fields.next().unwrap_or_default().trim();
         let mut q = 1.0;
         for param in fields {
             let (key, value) = param.trim().split_once('=').unwrap_or((param.trim(), ""));
-            if key == "q" {
+            if key.trim().eq_ignore_ascii_case("q") {
                 q = value.trim().parse::<f64>().unwrap_or(0.0);
             }
         }
