@@ -615,6 +615,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-notification-store"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-notifications",
+ "cashpilot-scheduler",
+ "cashpilot-scheduler-runtime",
+ "cashpilot-store-server",
+ "chrono",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "cashpilot-notifications"
 version = "0.1.0"
 dependencies = [
@@ -626,6 +642,14 @@ dependencies = [
 [[package]]
 name = "cashpilot-scheduler"
 version = "0.1.0"
+
+[[package]]
+name = "cashpilot-scheduler-runtime"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-scheduler",
+ "tokio",
+]
 
 [[package]]
 name = "cashpilot-server"
