@@ -6,7 +6,8 @@ use cashpilot_assets_api::{Caller, Fixture, routes, versioned};
 use cashpilot_i18n::source_hash;
 use flate2::read::GzDecoder;
 use serde_json::{Value, json};
-use std::io::Read;
+use sha2::{Digest, Sha256};
+use std::{fs, io::Read, path::PathBuf};
 use tower::ServiceExt;
 
 const YEAR: &str = "public, max-age=31536000, immutable";
@@ -111,14 +112,62 @@ async fn bundle_preserves_order_fallback_and_unrendered_html() {
 }
 
 #[tokio::test]
+async fn shipped_catalogs_match_the_current_english_message_order() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let english = [
+        "../../../app/i18n/en.json",
+        "../../../../server/app/i18n/en.json",
+    ]
+    .into_iter()
+    .map(|name| root.join(name))
+    .find(|path| path.is_file())
+    .expect("shipped English catalog");
+    let source: Value = serde_json::from_slice(&fs::read(english).unwrap()).unwrap();
+    let keys = source.as_object().unwrap();
+    assert!(!keys.is_empty());
+    for locale in ["en", "es", "ar"] {
+        let path = format!("/i18n/{locale}.js");
+        let (status, headers, body) = send("GET", &path, Value::Null, &[]).await;
+        assert_eq!(status, 200, "{path}");
+        let digest = format!("{:x}", Sha256::digest(&body));
+        let expected_tag = format!(r#""{}""#, &digest[..16]);
+        assert_eq!(headers["etag"].to_str().unwrap(), expected_tag, "{path}");
+        let script = std::str::from_utf8(&body).unwrap();
+        let payload: Value = serde_json::from_str(
+            script
+                .strip_prefix("window.CP_I18N=")
+                .unwrap()
+                .strip_suffix(";\n")
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(payload["lang"], locale);
+        let messages = payload["messages"].as_object().unwrap();
+        assert!(messages.keys().eq(keys.keys()), "{path}");
+        if locale == "en" {
+            assert_eq!(messages, keys);
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires CASHPILOT_SERVER_REFERENCE at c3c833f4"]
 async fn pinned_catalogs_match_python_utf8_script_bytes() {
+    let root =
+        PathBuf::from(std::env::var_os("CASHPILOT_SERVER_REFERENCE").unwrap()).join("app/i18n");
+    let mut catalogs = json!({});
+    for locale in ["en", "es", "ar"] {
+        let raw = fs::read(root.join(format!("{locale}.json"))).unwrap();
+        catalogs[locale] = serde_json::from_slice(&raw).unwrap();
+    }
+    let fixture = json!({"catalogs": catalogs});
     // Python bundle_js at c3c833f4, all 3,544 keys in source order.
     for (path, length, tag) in [
         ("/i18n/en.js", 316206, "\"0dcc5a34822ecc42\""),
         ("/i18n/es.js", 357448, "\"a95c7b4ec4a04691\""),
         ("/i18n/ar.js", 460574, "\"965d7576c8fad8f0\""),
     ] {
-        let (status, h, body) = send("GET", path, Value::Null, &[]).await;
+        let (status, h, body) = send("GET", path, fixture.clone(), &[]).await;
         assert_eq!(status, 200, "{path}");
         assert_eq!(body.len(), length, "{path}");
         assert_eq!(h["etag"], tag, "{path}");
