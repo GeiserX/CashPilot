@@ -140,13 +140,20 @@ async fn handle(
             .into_response());
     }
 
-    let uid = owner(&request)?;
+    // FastAPI validates query scalars before the inline owner check.
+    let caller = owner(&request);
+    if expected != Method::GET
+        && let Err(error) = caller
+    {
+        return Err(error);
+    }
     let fixture = request
         .extensions_mut()
         .remove::<Fixture>()
         .map(|f| f.0)
         .unwrap_or_else(|| json!({}));
     let action = validation::parse(request).await?;
+    let uid = caller?;
     let mut records: Records = serde_json::from_value(fixture).map_err(|_| {
         Failure(
             StatusCode::INTERNAL_SERVER_ERROR,
