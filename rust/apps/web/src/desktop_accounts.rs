@@ -1,7 +1,10 @@
 //! One local review at a time. Never retain an action for retry.
 use super::desktop_pages::{ACCOUNT_TITLE, messages};
-use cashpilot_account_ui::{Response, Screen};
+use cashpilot_account_ui::{Response, ReviewResult};
 use leptos::prelude::*;
+
+// Match the account renderer's limit so invalid replies offer a fresh read.
+const MAX_CSV_BYTES: usize = 16 * 1024;
 
 pub(super) struct Request {
     generation: u64,
@@ -13,8 +16,15 @@ impl Request {
         serde_json::json!({ "action": &self.action }).to_string()
     }
 
-    fn accepts(&self, screen: &Screen) -> bool {
-        match (&self.action, &screen.preview) {
+    fn accepts(&self, result: &ReviewResult) -> bool {
+        if !result.screen.valid()
+            || !result.report.balance_usd.is_finite()
+            || !result.report.accrued_usd.is_finite()
+            || result.report.income_csv.len() > MAX_CSV_BYTES
+        {
+            return false;
+        }
+        match (&self.action, &result.screen.preview) {
             (Some(Response::Preview(selection)), Some(preview)) => {
                 let returned = &preview.selection;
                 selection.scope == returned.scope
@@ -22,7 +32,7 @@ impl Request {
                     && selection.ids.iter().all(|id| returned.ids.contains(id))
             }
             (Some(Response::Preview(_)), None) => false,
-            _ => screen.preview.is_none(),
+            _ => result.screen.preview.is_none(),
         }
     }
 }
@@ -32,7 +42,7 @@ enum Phase {
     #[default]
     Closed,
     Loading,
-    Ready(Box<Screen>),
+    Ready(Box<ReviewResult>),
     Failed,
 }
 
@@ -61,7 +71,7 @@ impl Review {
         }
         let allowed = match (&self.phase, &action) {
             (Phase::Failed, None) => true,
-            (Phase::Ready(screen), Some(response)) => match (&screen.preview, response) {
+            (Phase::Ready(result), Some(response)) => match (&result.screen.preview, response) {
                 (None, Response::Preview(_)) => true,
                 (Some(preview), Response::Cancel { key }) => key == &preview.key,
                 (Some(preview), Response::Confirm { key, selection }) => {
@@ -92,7 +102,7 @@ impl Review {
         })
     }
 
-    pub fn finish(&mut self, request: &Request, result: Option<Screen>) -> Option<Request> {
+    pub fn finish(&mut self, request: &Request, result: Option<ReviewResult>) -> Option<Request> {
         if self.pending != Some(request.generation) {
             return None;
         }
@@ -104,7 +114,7 @@ impl Review {
             return self.start(None);
         }
         self.phase = match result {
-            Some(screen) if request.accepts(&screen) => Phase::Ready(Box::new(screen)),
+            Some(data) if request.accepts(&data) => Phase::Ready(Box::new(data)),
             _ => Phase::Failed,
         };
         None
@@ -119,9 +129,9 @@ pub(super) fn content(
     review.with(|state| {
         let generation = state.generation;
         match &state.phase {
-            Phase::Ready(screen) => {
+            Phase::Ready(data) => {
                 let respond = Callback::new(move |response| submit(generation, Some(response)));
-                cashpilot_account_ui::screen(screen, &messages(locale), respond).into_any()
+                cashpilot_account_ui::review(data, &messages(locale), respond).into_any()
             }
             Phase::Failed => {
                 view! {
@@ -154,11 +164,26 @@ mod tests {
     use crate::desktop_pages::{Route, settings_navigation};
     use serde_json::{Value, json};
 
-    fn example() -> Screen {
-        serde_json::from_str(include_str!(
+    fn example() -> ReviewResult {
+        let screen: Value = serde_json::from_str(include_str!(
             "../../../crates/account-ui/fixtures/screen.json"
         ))
+        .unwrap();
+        serde_json::from_value(json!({
+            "screen": screen,
+            "report": {
+                "balance_usd": 24.0,
+                "accrued_usd": 4.0,
+                "income_csv": "service,amount\nrepocket,4.00\n"
+            }
+        }))
         .unwrap()
+    }
+
+    fn list() -> ReviewResult {
+        let mut data = example();
+        data.screen.preview = None;
+        data
     }
 
     fn args(request: &Request) -> Value {
@@ -189,12 +214,12 @@ mod tests {
         state.close();
         assert!(state.open().is_none());
         assert!(state.open().is_none());
-        let fresh = state.finish(&old, Some(Screen::default())).unwrap();
+        let fresh = state.finish(&old, Some(list())).unwrap();
         assert_eq!(args(&fresh), json!({"action": null}));
         assert!(matches!(state.phase, Phase::Loading));
         assert!(state.finish(&old, None).is_none());
         assert!(matches!(state.phase, Phase::Loading));
-        assert!(state.finish(&fresh, Some(Screen::default())).is_none());
+        assert!(state.finish(&fresh, Some(list())).is_none());
         assert!(state.finish(&fresh, None).is_none());
         assert!(matches!(state.phase, Phase::Ready(_)));
         state.close();
@@ -208,7 +233,7 @@ mod tests {
     fn preview_and_cancel_each_use_one_snapshot() {
         let mut state = Review::default();
         let mut list = example();
-        let preview = list.preview.take().unwrap();
+        let preview = list.screen.preview.take().unwrap();
         let first = state.open().unwrap();
         state.finish(&first, Some(list.clone()));
         let action = Response::Preview(preview.selection.clone());
@@ -245,7 +270,7 @@ mod tests {
             json!({"action": {"cancel": {"key": preview.key}}})
         );
         state.finish(&request, Some(list));
-        assert!(matches!(state.phase, Phase::Ready(screen) if screen.preview.is_none()));
+        assert!(matches!(state.phase, Phase::Ready(data) if data.screen.preview.is_none()));
     }
 
     #[test]
@@ -253,7 +278,7 @@ mod tests {
         Owner::new().with(|| {
             let review = RwSignal::new(Review::default());
             let mut list = example();
-            let preview = list.preview.take().unwrap();
+            let preview = list.screen.preview.take().unwrap();
             let initial = review.try_update(Review::open).flatten().unwrap();
             assert!(render(review).contains(r#"aria-busy="true""#));
             review.update(|s| {
@@ -272,7 +297,9 @@ mod tests {
             review.update(|s| {
                 s.finish(&request, Some(example()));
             });
-            assert!(render(review).contains("cpa-approval"));
+            let proposed = render(review);
+            assert!(proposed.contains("cpa-approval"));
+            assert!(proposed.contains("repocket,4.00"));
             let confirm = Response::Confirm {
                 key: preview.key.clone(),
                 selection: preview.selection.clone(),
@@ -300,6 +327,7 @@ mod tests {
             assert!(failed.contains(r#"role="alert""#));
             assert!(failed.contains("Reload account list"));
             assert!(!failed.contains("cpa-approval"));
+            assert!(!failed.contains("repocket,4.00"));
             assert!(!failed.contains("<input"));
             let reload = review
                 .try_update(|s| s.submit(approval.generation, None))
@@ -307,10 +335,36 @@ mod tests {
                 .unwrap();
             assert_eq!(args(&reload), json!({"action": null}));
             review.update(|s| {
+                list.report.income_csv = "service,amount\nrepocket,2.00\n".into();
+                list.report.balance_usd = 12.0;
+                list.report.accrued_usd = 2.0;
                 s.finish(&reload, Some(list));
             });
-            assert!(render(review).contains("<fieldset"));
+            let reloaded = render(review);
+            assert!(reloaded.contains("<fieldset"));
+            assert!(reloaded.contains("repocket,2.00"));
+            assert!(!reloaded.contains("repocket,4.00"));
         });
+    }
+
+    #[test]
+    fn invalid_screen_or_report_requires_a_fresh_read() {
+        let mut invalid = list();
+        invalid.screen.accounts[0].key.clear();
+        let mut bad_balance = list();
+        bad_balance.report.balance_usd = f64::NAN;
+        let mut bad_accrual = list();
+        bad_accrual.report.accrued_usd = f64::INFINITY;
+        let mut oversized = list();
+        oversized.report.income_csv = "x".repeat(MAX_CSV_BYTES + 1);
+        for result in [invalid, bad_balance, bad_accrual, oversized] {
+            let mut state = Review::default();
+            let initial = state.open().unwrap();
+            assert!(state.finish(&initial, Some(result)).is_none());
+            assert!(matches!(state.phase, Phase::Failed));
+            let reload = state.submit(initial.generation, None).unwrap();
+            assert_eq!(args(&reload), json!({"action": null}));
+        }
     }
 
     #[test]

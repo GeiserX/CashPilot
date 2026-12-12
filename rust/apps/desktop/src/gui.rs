@@ -19,7 +19,7 @@ const INSTANCE_ID: &str = "com.cashpilot.desktop.window";
 async fn demo_accounts(
     action: Option<cashpilot_account_ui::Response>,
     accounts: State<'_, Accounts>,
-) -> Result<cashpilot_account_ui::Screen, &'static str> {
+) -> Result<cashpilot_account_ui::ReviewResult, &'static str> {
     accounts.dispatch(action).await
 }
 

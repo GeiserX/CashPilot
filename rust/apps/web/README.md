@@ -94,13 +94,17 @@ to dashboard services, real accounts or credentials.
 Choose rows from one service and a time period, then preview the changes.
 Cancel to discard the proposal, or check the approval box and confirm.
 The WebView sends the shared component’s Serde `Response` as a JSON object.
-The local command returns a fresh `cashpilot_account_ui::Screen` object
-for each step. Only the Desktop build enables the component’s CSR feature.
+The local command returns a `cashpilot_account_ui::ReviewResult` for each
+step. Before calling `cashpilot_account_ui::review`, the WebView validates
+the screen, requires finite USD amounts and limits the CSV to 16 KiB.
+The balance, accrued income and income CSV
+reflect committed Repocket history even while a preview is open. The CSV
+appears as text. Only the Desktop build enables the component’s CSR feature.
 
 Each screen can send one action. Leaving drops the displayed selection and
 proposal. If you return before a call finishes, the WebView discards the old
 reply and requests a new list once the call settles. A rejected command or
-undecodable reply clears the controls and offers **Reload account list**.
+invalid reply clears the controls and report and offers **Reload account list**.
 An approval may already have taken effect, so reload always sends a null
 action and never resubmits a decision.
 

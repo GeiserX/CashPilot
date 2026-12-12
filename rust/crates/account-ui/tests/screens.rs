@@ -1,6 +1,8 @@
 #![cfg(feature = "ssr")]
 
-use cashpilot_account_ui::{Response, Scope, Screen, screen};
+use cashpilot_account_ui::{
+    CommittedReport, Response, ReviewResult, Scope, Screen, review, screen,
+};
 use cashpilot_i18n::{Catalog, source_hash};
 use leptos::prelude::*;
 use serde_json::{Value, json};
@@ -18,6 +20,128 @@ fn render_with(data: &Screen, messages: &Catalog<'_>) -> String {
 
 fn render(data: &Screen) -> String {
     render_with(data, &Catalog::web("en", &Value::Null, &Value::Null))
+}
+
+fn sample() -> ReviewResult {
+    let mut screen = fixture();
+    screen.accounts.truncate(2);
+    for account in &mut screen.accounts {
+        account.platform = "repocket".into();
+    }
+    ReviewResult {
+        screen,
+        report: CommittedReport {
+            balance_usd: 24.0,
+            accrued_usd: 4.0,
+            income_csv: "service,amount\nrepocket,4.00\n".into(),
+        },
+    }
+}
+
+fn render_review(data: &ReviewResult, messages: &Catalog<'_>) -> String {
+    Owner::new().with(|| {
+        let callback = Callback::new(|_: Response| panic!("event during render"));
+        review(data, messages, callback).to_html()
+    })
+}
+
+#[test]
+fn saved_history_stays_separate_from_the_proposal() {
+    let mut data = sample();
+    let messages = Catalog::web("en", &Value::Null, &Value::Null);
+    let html = render_review(&data, &messages);
+    assert_eq!(html.matches("<main").count(), 1);
+    let (saved, proposal) = html.split_once("</section>").unwrap();
+    for expected in [
+        "Committed history",
+        "Repocket",
+        "exclude the preview",
+        "Balance",
+        "24 USD",
+        "Earned in total",
+        "4 USD",
+        "<details",
+        "<summary",
+        "CashPilot CSV",
+        "repocket,4.00",
+    ] {
+        assert!(saved.contains(expected), "{expected}");
+    }
+    assert!(!saved.contains("12 USD"));
+    assert!(proposal.contains("Review changes"));
+    assert!(proposal.contains("12 USD"));
+    assert!(proposal.contains("Confirm"));
+    assert!(!html.contains("sample-"));
+    assert!(!render(&data.screen).contains("Committed history"));
+
+    data.screen.preview = None;
+    let picker = render_review(&data, &messages);
+    assert!(picker.contains("Committed history"));
+    assert!(picker.contains("repocket,4.00"));
+    assert!(picker.contains("<fieldset"));
+    assert!(!picker.contains("exclude the preview"));
+}
+
+#[test]
+fn report_uses_localized_labels_and_escaped_inline_csv() {
+    let mut data = sample();
+    data.report.balance_usd = 12.125;
+    data.report.accrued_usd = 0.00000017;
+    data.report.income_csv = "service,amount\n</pre><script>&,1.25\n".into();
+    let english = json!({
+        "app.col.balance": "Balance",
+        "app.progress.earned_total": "Earned in total",
+        "payouts.income.format_cashpilot": "CashPilot CSV (all rows)"
+    });
+    let translated = json!({
+        "app.col.balance": {"text": "Saldo", "source": source_hash("Balance")},
+        "app.progress.earned_total": {"text": "Ganado en total", "source": source_hash("Earned in total")},
+        "payouts.income.format_cashpilot": {"text": "CSV de CashPilot", "source": source_hash("CashPilot CSV (all rows)")}
+    });
+    let html = render_review(&data, &Catalog::web("es", &english, &translated));
+    for expected in [
+        "Saldo",
+        "Ganado en total",
+        "CSV de CashPilot",
+        "12,125 USD",
+        "0,00000017 USD",
+        "service,amount\n&lt;/pre",
+        "&lt;script",
+        "&amp;,1.25",
+    ] {
+        assert!(html.contains(expected), "{expected}");
+    }
+    for forbidden in ["<script", "href=", "download", "<form"] {
+        assert!(!html.contains(forbidden), "{forbidden}");
+    }
+    let rtl = render_review(&data, &Catalog::web("ar", &english, &Value::Null));
+    assert!(rtl.contains("dir=\"rtl\""));
+    assert!(rtl.contains("<bdi dir=\"ltr\""));
+    assert!(rtl.contains("<pre dir=\"ltr\""));
+    assert!(rtl.contains("Committed history"));
+}
+
+#[test]
+fn review_wire_shape_is_strict_and_invalid_reports_block_actions() {
+    let data = sample();
+    let mut wire = serde_json::to_value(&data).unwrap();
+    assert_eq!(
+        serde_json::from_value::<ReviewResult>(wire.clone()).unwrap(),
+        data
+    );
+    wire["report"]["extra"] = json!(true);
+    assert!(serde_json::from_value::<ReviewResult>(wire).is_err());
+    let mut invalid = [sample(), sample(), sample(), sample()];
+    invalid[0].report.balance_usd = f64::INFINITY;
+    invalid[1].report.accrued_usd = f64::NAN;
+    invalid[2].report.income_csv = "x".repeat(16 * 1024 + 1);
+    invalid[3].screen.accounts[0].key.clear();
+    for data in invalid {
+        let html = render_review(&data, &Catalog::web("en", &Value::Null, &Value::Null));
+        assert!(html.contains("role=\"alert\""));
+        assert!(!html.contains("<details"));
+        assert!(!html.contains("<button"));
+    }
 }
 
 #[test]
