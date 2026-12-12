@@ -14,8 +14,6 @@ Uprock is a DePIN (Decentralized Physical Infrastructure Network) platform that 
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $5 (estimate) |
-| Per | device |
 | Minimum payout | 250 UPT |
 | Payout frequency | On request |
 | Payment methods | Crypto |

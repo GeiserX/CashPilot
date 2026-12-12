@@ -12,8 +12,6 @@ Golem Network is a decentralized compute marketplace where you share CPU and GPU
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $50 (estimate) |
-| Per | device |
 | Minimum payout |  |
 | Payout frequency | Per task completion |
 | Payment methods | Crypto |

@@ -18,8 +18,6 @@ Presearch was a decentralized search engine where node operators ran Docker cont
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $30 (estimate) |
-| Per | node |
 | Minimum payout |  |
 | Payout frequency | Daily |
 | Payment methods | Crypto |

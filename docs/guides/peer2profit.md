@@ -19,8 +19,6 @@ Peer2Profit monetizes unused internet bandwidth by routing legitimate traffic th
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $5 (estimate) |
-| Per | device |
 | Minimum payout | $2 |
 | Payout frequency | On request |
 | Payment methods | Paypal, Crypto |

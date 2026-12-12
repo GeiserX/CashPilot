@@ -16,8 +16,6 @@ DAWN runs a validator network that checks bandwidth and coverage for the AI infr
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $5 (estimate) |
-| Per | device |
 | Minimum payout |  |
 | Payout frequency | Token airdrop (TBA) |
 | Payment methods | Crypto |

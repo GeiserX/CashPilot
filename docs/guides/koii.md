@@ -16,8 +16,6 @@ Koii Network was a Solana-based DePIN for distributed data, storage, and compute
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $0 (estimate) |
-| Per | node |
 | Minimum payout |  |
 | Payout frequency | Per task |
 | Payment methods | Crypto |

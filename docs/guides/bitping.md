@@ -12,8 +12,6 @@ Bitping is a decentralized network monitoring platform that pays you for running
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $5 (estimate) |
-| Per | device |
 | Minimum payout | $0.05 |
 | Payout frequency | On request |
 | Payment methods | Crypto |

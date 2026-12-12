@@ -14,7 +14,6 @@ App-store reviewers report payouts, and we have yet to receive one ourselves. Tr
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $3 (estimate) |
 | Payout methods | paypal, bank, giftcard |
 | Minimum payout | $5 |
 
@@ -45,7 +44,7 @@ There is no Docker image and no Linux client, so CashPilotClub cannot deploy Tre
 
 ## What to expect
 
-Trees App pays $0.10 per GB shared on a desktop, by its help centre. How much traffic you get depends on your connection speed and on demand in your area. The site's llms.txt claims $10-30 a month per device, which would need 100-300 GB shared a month at that rate. We have not measured it on our own fleet. Several Google Play reviewers say earnings slow down sharply after the first cash-out or as the balance nears the $5 minimum.
+Trees App pays $0.10 per GB shared on a desktop, by its help centre. How much traffic you get depends on your connection speed and on demand in your area. We have not measured it on our own fleet. Several Google Play reviewers say earnings slow down sharply after the first cash-out or as the balance nears the $5 minimum.
 
 You can run Trees App on several devices under one account, but each device must be on a different network (IP address). Two devices on the same Wi-Fi earn no more than one: only one of them works at a time.
 

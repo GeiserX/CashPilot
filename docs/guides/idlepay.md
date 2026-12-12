@@ -17,7 +17,6 @@ Not verified yet: we have found no independent proof that IdlePay pays out, the 
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $3 (estimate) |
 | Payout methods | crypto |
 | Minimum payout | $10 |
 

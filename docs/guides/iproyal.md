@@ -16,8 +16,6 @@ IPRoyal Pawns paid users for sharing unused residential bandwidth. Its CLI Docke
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $5 (estimate) |
-| Per | device |
 | Minimum payout | $5 |
 | Payout frequency | On request |
 | Payment methods | Paypal, Crypto, Giftcard |

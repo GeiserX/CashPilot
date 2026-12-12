@@ -14,8 +14,6 @@ ProxyLite monetizes your internet traffic by sharing bandwidth with verified org
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $3 (estimate) |
-| Per | device |
 | Minimum payout | $5 |
 | Payout frequency | On request |
 | Payment methods | Crypto, Paypal |

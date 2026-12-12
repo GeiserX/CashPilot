@@ -36,7 +36,6 @@ TEMPLATE = """# {name}
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | {earnings} |
 | Payout methods | {methods} |
 | Minimum payout | {minimum} |
 
@@ -113,9 +112,7 @@ def render(slug: str) -> str:
     if not service:
         raise SystemExit(f"No catalog entry for {slug!r}. Write services/<category>/{slug}.yml first.")
     reqs = service.get("requirements") or {}
-    earnings = service.get("earnings") or {}
     payment = service.get("payment") or {}
-    low, high = earnings.get("monthly_low"), earnings.get("monthly_high")
     website = service.get("website", "")
     signup = (service.get("referral") or {}).get("signup_url") or website
     note = referral_note(service)
@@ -132,7 +129,6 @@ def render(slug: str) -> str:
         header_url=signup if note else website,
         header_note=(f"\n>\n> {note}" if note else "") + (f"\n>\n> {typed}" if typed else ""),
         description=service.get("description", "").strip(),
-        earnings=(f"${low} - ${high} (estimate)" if low is not None and high is not None else "Not documented"),
         methods=", ".join(payment.get("methods") or []) or "Not documented",
         minimum=_fmt(payment.get("minimum_payout")),
         **residential_row(reqs),
