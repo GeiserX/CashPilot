@@ -210,11 +210,11 @@ async fn handle(
             )));
         }
         View::Deployed => deployed::rows(catalog, &fixture, caller.role != "reader"),
-        View::Collectors => collectors::metadata(catalog),
+        View::Collectors => collectors::metadata_for(catalog, &fixture),
     };
     Ok(Json(Value::Array(rows)))
 }
 
-pub use collectors::metadata as collector_metadata;
+pub use collectors::{metadata as collector_metadata, metadata_for as collector_metadata_for};
 pub use deployed::rows as deployed_services;
 pub use service::enrich;

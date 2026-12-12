@@ -1,6 +1,6 @@
 # cashpilot-catalog-api
 
-In-process Tower replay of five server GET operations at CashPilot 12da51a6.
+In-process Tower replay of five server GET operations at CashPilot 7812c7bb.
 Public catalog views omit monthly estimates while preserving the raw records.
 The host injects trusted `Extension(Caller { uid, role })` and optional
 `Extension(Fixture(json))` into each request. This crate has no authentication,
@@ -48,7 +48,11 @@ All fields are optional. Empty input has no observed deployments or balances.
 - `earnings[]` has platform, balance and currency. `health[]` has slug, score,
   uptime_pct, restarts and crashes. `alerts[]` has platform, kind and error.
   `account_disabled[]` lists affected slugs. `configured_keys[]` lists filled
-  setting names only.
+  setting names only. The owner form hides broken, dead and dropped providers
+  on a fresh setup. A filled collector setting, a managed deployment or a
+  worker-reported container keeps all repair fields visible. A cleared
+  external placeholder alone does not. Use `collector_metadata_for` to pass
+  these observations or `collector_metadata` for a fresh setup.
 
 ## Evidence and limits
 

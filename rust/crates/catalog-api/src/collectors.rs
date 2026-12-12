@@ -80,12 +80,35 @@ fn field(slug: &str, arg: &str) -> Value {
     json!({"key":format!("{slug}_{name}"), "label":label, "secret":secret, "required":!arg.starts_with('?')})
 }
 
-/// Owner-only form metadata. Hints use the English service document in this view.
+fn needs_repair_fields(slug: &str, args: &[&str], fixture: &Value) -> bool {
+    args.iter().any(|arg| {
+        let key = format!("{slug}_{}", arg.trim_start_matches('?'));
+        list(&fixture["configured_keys"])
+            .iter()
+            .any(|name| name.as_str() == Some(key.as_str()))
+    }) || list(&fixture["deployments"]).iter().any(|row| {
+        // An external row can outlive the login that created the placeholder.
+        row["slug"] == slug && row["status"] != "external"
+    }) || list(&fixture["containers"])
+        .iter()
+        .any(|row| row["slug"] == slug)
+}
+
+/// Owner-only form metadata for a fresh setup.
 pub fn metadata(catalog: &Catalog) -> Vec<Value> {
+    metadata_for(catalog, &Value::Null)
+}
+
+/// Existing collectors keep their repair fields even after a login is cleared.
+pub fn metadata_for(catalog: &Catalog, fixture: &Value) -> Vec<Value> {
     REGISTRY
         .iter()
-        .map(|&(slug, args)| {
-            let svc = catalog.get(slug).map(|s| s.data()).unwrap_or(&Value::Null);
+        .filter_map(|&(slug, args)| {
+            let service = catalog.get(slug);
+            if service.is_some_and(|s| !s.visible()) && !needs_repair_fields(slug, args, fixture) {
+                return None;
+            }
+            let svc = service.map(|s| s.data()).unwrap_or(&Value::Null);
             let fields: Vec<_> = args.iter().map(|arg| field(slug, arg)).collect();
             let mut entry = json!({
                 "slug":slug, "name":svc["name"].as_str().unwrap_or(slug), "fields":fields,
@@ -95,7 +118,7 @@ pub fn metadata(catalog: &Catalog) -> Vec<Value> {
             if present(hint) {
                 entry["hint"] = hint.clone();
             }
-            entry
+            Some(entry)
         })
         .collect()
 }

@@ -256,7 +256,8 @@ async fn recorded_routes_and_distinct_hosts_agree_on_detail_and_wizard() {
 async fn collector_registry_is_sorted_and_includes_optional_fields_and_original_hints() {
     let meta = get(META, "owner", json!({"locale":"es"})).await;
     let rows = meta.as_array().unwrap();
-    assert_eq!(rows.len(), 21);
+    assert_eq!(rows.len(), 20);
+    assert!(rows.iter().all(|row| row["slug"] != "iproyal"));
     assert!(
         rows.windows(2)
             .all(|w| w[0]["slug"].as_str() < w[1]["slug"].as_str())
@@ -277,6 +278,36 @@ async fn collector_registry_is_sorted_and_includes_optional_fields_and_original_
     );
     let detail = get("/api/services/storj", "viewer", Value::Null).await;
     assert_eq!(storj["hint"], detail["collector"]["credential_hint"]);
+}
+
+#[tokio::test]
+async fn retired_collector_fields_follow_existing_setups_per_request() {
+    let active = get(META, "owner", Value::Null).await;
+    assert_eq!(item(&active, "honeygain")["slug"], "honeygain");
+    let external = json!({"slug":"iproyal","status":"external"});
+    for fixture in [
+        json!({"configured_keys":["iproyal_email"]}),
+        json!({"configured_keys":["iproyal_password"],"deployments":[external]}),
+        json!({"deployments":[{"slug":"iproyal","status":"running"}]}),
+        json!({"deployments":[{"slug":"iproyal","status":"stopped"}]}),
+        json!({"containers":[{"slug":"iproyal"}]}),
+        json!({"deployments":[external],"containers":[{"slug":"iproyal"}]}),
+    ] {
+        let repaired = get(META, "owner", fixture).await;
+        let fields = &item(&repaired, "iproyal")["fields"];
+        assert_eq!(fields.as_array().unwrap().len(), 2);
+        assert_eq!(fields[0]["key"], "iproyal_email");
+        assert_eq!(fields[1]["key"], "iproyal_password");
+        assert_eq!(fields[1]["secret"], true);
+    }
+    for fixture in [
+        json!({"deployments":[external]}),
+        json!({"configured_keys":["iproyal_unrelated","honeygain_email"]}),
+        json!({"deployments":[{"slug":"honeygain","status":"running"}]}),
+        Value::Null,
+    ] {
+        assert_eq!(get(META, "owner", fixture).await, active);
+    }
 }
 
 #[tokio::test]
@@ -396,6 +427,10 @@ async fn custom_definition_redaction_and_image_tag_comparison() {
         "containers":[{"slug":"custom-demo","image":"docker.io/library/demo:1"}]
     });
     let owner = get("/api/services/custom-demo", "owner", f.clone()).await;
+    assert_eq!(
+        owner["description"],
+        "Added by you from demo:2. CashPilotClub has not reviewed this image."
+    );
     assert_eq!(owner["definition"]["env"][0]["value"], "Example");
     assert_eq!(owner["definition"]["env"][1]["value"], "");
     assert_eq!(owner["definition"]["env"][1]["is_set"], true);

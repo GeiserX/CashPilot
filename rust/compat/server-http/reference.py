@@ -81,6 +81,12 @@ def observations(stack, case, catalog, database, main, ipgeo):
         stack.enter_context(patch.object(obj, name, value))
 
     fixture = case.fixture
+    if case.path == "/api/collectors/meta":
+        # Presence alone matters. No setting values are read or sent to Tower.
+        saved = dict.fromkeys(fixture.get("configured_keys", []), True)
+        replace(database, "get_config", AsyncMock(return_value=saved))
+        replace(database, "get_deployments", AsyncMock(return_value=fixture.get("deployments", [])))
+        replace(main, "_get_all_worker_containers", AsyncMock(return_value=fixture.get("containers", [])))
     if "custom_services" in fixture:
         replace(database, "get_custom_service", AsyncMock(side_effect=fixture["custom_services"].get))
     if case.group == "payout-registry" or "services" in fixture:
