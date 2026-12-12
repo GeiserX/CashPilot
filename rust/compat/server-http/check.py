@@ -184,11 +184,16 @@ def coverage(selected, recorded, failures):
 
     def route(case):
         key = getattr(case, "method", "GET") + " " + case.path.split("?", 1)[0]
+        if key in {"GET /docs", "GET /openapi.json", "GET /i18n/unknown.txt", "HEAD /i18n/unknown.txt"}:
+            # Negative probes beyond the reference inventory do not create an operation.
+            return None
         return next(op for _, regex, op in patterns if regex.fullmatch(key))
 
     required = Counter(map(route, recorded))
     results = defaultdict(list)
     for index, case in enumerate(selected):
+        if route(case) is None:
+            continue
         results[route(case)].append((index not in failures, 200 <= case.status < 300))
     for name, rows in sorted(results.items()):
         success = any(ok and good for ok, good in rows)
