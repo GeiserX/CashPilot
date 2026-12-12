@@ -1523,6 +1523,8 @@ img { max-width: 100%; }
   font-style: italic;
   border-bottom: 1px dotted var(--border-color);
   cursor: help;
+  /* The product name is the longest word here; let it break in a narrow column. */
+  overflow-wrap: anywhere;
 }
 
 /* Irreplaceable state (CashPilot-e8u). The catalog's own wording is the
@@ -2719,6 +2721,11 @@ body.gate { display: flex; flex-direction: column; }
 @media (max-width: 400px) {
   .topnav { flex-wrap: wrap; height: auto; overflow-x: visible; }
   .topnav .sidebar-link { height: 32px; padding: 0 2px; }
+}
+/* Under 360 px the name and the top bar buttons no longer fit on one row, so
+   the brand shows the mark alone. The link keeps its aria-label. */
+@media (max-width: 359px) {
+  .topbar-brand span { display: none; }
 }
 
 /* ----- Classic night -----

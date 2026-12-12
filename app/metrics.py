@@ -51,12 +51,12 @@ def _init_metrics():
     # -- Build / system info --
     _metrics["build_info"] = Info(
         "cashpilot",
-        "CashPilot build information",
+        "CashPilotClub build information",
         registry=_registry,
     )
     _metrics["uptime_seconds"] = Gauge(
         "cashpilot_uptime_seconds",
-        "Seconds since CashPilot process started",
+        "Seconds since CashPilotClub process started",
         registry=_registry,
     )
 

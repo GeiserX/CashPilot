@@ -30,8 +30,8 @@ def main():
         (
             "worker docs",
             "worker_api",
-            'FastAPI(title="CashPilot Worker",',
-            'FastAPI(docs_url=None, title="CashPilot Worker",',
+            "app = FastAPI(title=",
+            "app = FastAPI(docs_url=None, title=",
         ),
         (
             "request model",

@@ -974,7 +974,9 @@ def dashboard_targets(ui_url: str | None = None) -> list[dict[str, Any]]:
         if ip.is_loopback or ip.is_unspecified:
             continue
         group = "overlay" if ip in ipaddress.ip_network("100.64.0.0/10") else "lan"
-        found.append({"group": group, "host": addr, "port": port, "label": "CashPilot dashboard", "via": "dashboard"})
+        found.append(
+            {"group": group, "host": addr, "port": port, "label": "CashPilotClub dashboard", "via": "dashboard"}
+        )
     return found
 
 

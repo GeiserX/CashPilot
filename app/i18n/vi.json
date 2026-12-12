@@ -412,8 +412,8 @@
     "source": "e293448292c3"
   },
   "activity.title": {
-    "text": "Hoạt động - CashPilot",
-    "source": "d3d85f12fdb2"
+    "text": "Hoạt động - CashPilotClub",
+    "source": "05317ffa36b7"
   },
   "activity.unknown": {
     "text": "không xác định",
@@ -428,8 +428,8 @@
     "source": "55cde67f19b9"
   },
   "alert.account_disabled": {
-    "text": "{name} đã vô hiệu hóa tài khoản này. Khởi động lại sẽ không giúp được gì: chỉ {name} mới có thể bật lại tài khoản, nên hãy liên hệ bộ phận hỗ trợ của họ. CashPilot để nguyên các container của dịch vụ này.",
-    "source": "45ce9a80687b"
+    "text": "{name} đã vô hiệu hóa tài khoản này. Khởi động lại sẽ không giúp được gì: chỉ {name} mới có thể bật lại tài khoản, nên hãy liên hệ bộ phận hỗ trợ của họ. CashPilotClub để nguyên các container của dịch vụ này.",
+    "source": "c70c4d981a48"
   },
   "alert.activity.mail": {
     "text": "{container} đã mở kết nối gửi thư tới {n, plural, one {# điểm đến} other {# điểm đến}} trên internet (cổng {ports}). Ứng dụng kiếm tiền không có lý do gì để gửi thư; đây là cách một nút thoát (exit node) khiến địa chỉ của bạn bị đưa vào danh sách nguồn thư rác.",
@@ -472,8 +472,8 @@
     "source": "8a2f2f658d93"
   },
   "alert.container.restart_policy": {
-    "text": "Chính sách khởi động lại của nó là “{policies}”, nên Docker sẽ không tự khởi động lại nó; triển khai lại nó từ CashPilot sẽ đặt unless-stopped.",
-    "source": "eec1e58e5954"
+    "text": "Chính sách khởi động lại của nó là “{policies}”, nên Docker sẽ không tự khởi động lại nó; triển khai lại nó từ CashPilotClub sẽ đặt unless-stopped.",
+    "source": "d326dec9ad5c"
   },
   "alert.container.start_it": {
     "text": "Hãy khởi động nó từ bảng điều khiển. Nếu bạn cố ý dừng nó, cũng hãy dừng nó từ bảng điều khiển: lệnh dừng từ đó sẽ giữ cho cảnh báo này im lặng.",
@@ -484,16 +484,16 @@
     "source": "a62b40d1f41e"
   },
   "alert.device.in_bell": {
-    "text": "Chủ sở hữu xem được ID đầy đủ và liên kết để thêm nó trong chuông thông báo của CashPilot.",
-    "source": "4555f8d249af"
+    "text": "Chủ sở hữu xem được ID đầy đủ và liên kết để thêm nó trong chuông thông báo của CashPilotClub.",
+    "source": "4eabe5205792"
   },
   "alert.device.unlinked": {
     "text": "{n, plural, =1 {Một thiết bị đã triển khai không có trong tài khoản {name} của bạn và không kiếm tiền cho ai cả: {masked}.} one {# thiết bị đã triển khai không có trong tài khoản {name} của bạn và không kiếm tiền cho ai cả: {masked}.} other {# thiết bị đã triển khai không có trong tài khoản {name} của bạn và không kiếm tiền cho ai cả: {masked}.}}",
     "source": "ad38ce0d3ee7"
   },
   "alert.docker": {
-    "text": "Worker “{name}” không kết nối được Docker từ {since} UTC. {fix} Cách làm: {doc} Các container của nó vẫn tiếp tục chạy, nhưng CashPilot không thể khởi động, dừng hay cập nhật chúng.",
-    "source": "7d7ddb724179"
+    "text": "Worker “{name}” không kết nối được Docker từ {since} UTC. {fix} Cách làm: {doc} Các container của nó vẫn tiếp tục chạy, nhưng CashPilotClub không thể khởi động, dừng hay cập nhật chúng.",
+    "source": "009bbea01e89"
   },
   "alert.docker.cause": {
     "text": "Nguyên nhân là một bản cập nhật Docker thay thế socket của nó. Gắn thư mục chứa socket vào proxy, thay vì chính tệp socket, sẽ ngăn việc này lặp lại.",
@@ -512,16 +512,16 @@
     "source": "f2b85b7ead89"
   },
   "alert.docker.title": {
-    "text": "CashPilot: worker “{name}” không kết nối được Docker",
-    "source": "459c9509d1b5"
+    "text": "CashPilotClub: worker “{name}” không kết nối được Docker",
+    "source": "ad8ab79b0c58"
   },
   "alert.flatline.never": {
-    "text": "{name} chưa kiếm được gì kể từ khi CashPilot bắt đầu đọc nó{span}. Nguyên nhân thường gặp: thiết bị chưa được liên kết với tài khoản của bạn, nhà cung cấp chưa có nhu cầu cho IP hoặc khu vực của bạn, hoặc không thể truy cập nút từ bên ngoài. Cảnh báo này tự hết khi số dư tăng.",
-    "source": "4d73a8bac2f4"
+    "text": "{name} chưa kiếm được gì kể từ khi CashPilotClub bắt đầu đọc nó{span}. Nguyên nhân thường gặp: thiết bị chưa được liên kết với tài khoản của bạn, nhà cung cấp chưa có nhu cầu cho IP hoặc khu vực của bạn, hoặc không thể truy cập nút từ bên ngoài. Cảnh báo này tự hết khi số dư tăng.",
+    "source": "162f9d898061"
   },
   "alert.flatline.never_since": {
-    "text": "{name} chưa kiếm được gì kể từ khi CashPilot bắt đầu đọc nó vào {since}{span}. Nguyên nhân thường gặp: thiết bị chưa được liên kết với tài khoản của bạn, nhà cung cấp chưa có nhu cầu cho IP hoặc khu vực của bạn, hoặc không thể truy cập nút từ bên ngoài. Cảnh báo này tự hết khi số dư tăng.",
-    "source": "60d1bf6e7995"
+    "text": "{name} chưa kiếm được gì kể từ khi CashPilotClub bắt đầu đọc nó vào {since}{span}. Nguyên nhân thường gặp: thiết bị chưa được liên kết với tài khoản của bạn, nhà cung cấp chưa có nhu cầu cho IP hoặc khu vực của bạn, hoặc không thể truy cập nút từ bên ngoài. Cảnh báo này tự hết khi số dư tăng.",
+    "source": "742c7b5065fb"
   },
   "alert.flatline.quiet": {
     "text": "{name} chưa kiếm được gì kể từ {last}{span}; {rhythm}. Nguyên nhân thường gặp: hiện chưa có nhu cầu cho IP hoặc khu vực của bạn, thiết bị đã bị hủy liên kết khỏi tài khoản của bạn, hoặc không thể truy cập nút từ bên ngoài. Các dịch vụ thường im ắng một thời gian rồi hoạt động trở lại; cảnh báo này tự hết khi số dư tăng.",
@@ -548,12 +548,12 @@
     "source": "12d6b06ece54"
   },
   "alert.missing.everywhere": {
-    "text": "CashPilot ghi nhận {name} là đã triển khai, nhưng không máy nào chạy nó, nên nó không kiếm tiền. Hãy triển khai lại, hoặc quên lần triển khai này nếu bạn đã cố ý gỡ nó.",
-    "source": "8b188173a79f"
+    "text": "CashPilotClub ghi nhận {name} là đã triển khai, nhưng không máy nào chạy nó, nên nó không kiếm tiền. Hãy triển khai lại, hoặc quên lần triển khai này nếu bạn đã cố ý gỡ nó.",
+    "source": "dde4e37d5dcb"
   },
   "alert.missing.everywhere_on": {
-    "text": "CashPilot ghi nhận {name} là đã triển khai (nó từng được triển khai trên {boxes}), nhưng không máy nào chạy nó, nên nó không kiếm tiền. Hãy triển khai lại, hoặc quên lần triển khai này nếu bạn đã cố ý gỡ nó.",
-    "source": "231523c2b377"
+    "text": "CashPilotClub ghi nhận {name} là đã triển khai (nó từng được triển khai trên {boxes}), nhưng không máy nào chạy nó, nên nó không kiếm tiền. Hãy triển khai lại, hoặc quên lần triển khai này nếu bạn đã cố ý gỡ nó.",
+    "source": "d122b64c17b5"
   },
   "alert.payout.pending": {
     "text": "Số dư đã giảm {amount} {currency} — đây có phải là một khoản thanh toán không? Hãy xác nhận hoặc từ chối.",
@@ -568,8 +568,8 @@
     "source": "311590e35772"
   },
   "alert.payout.reason": {
-    "text": "Số dư đã giảm {amount}, tức là ít nhất bằng mức thanh toán tối thiểu {threshold} của dịch vụ này. Điều đó thường có nghĩa là bạn đã được thanh toán — nhưng một lần điều chỉnh của nhà cung cấp có thể trông y hệt, nên CashPilot sẽ không ghi nhận nó là thu nhập cho đến khi bạn xác nhận.",
-    "source": "1e4a2e11e77f"
+    "text": "Số dư đã giảm {amount}, tức là ít nhất bằng mức thanh toán tối thiểu {threshold} của dịch vụ này. Điều đó thường có nghĩa là bạn đã được thanh toán — nhưng một lần điều chỉnh của nhà cung cấp có thể trông y hệt, nên CashPilotClub sẽ không ghi nhận nó là thu nhập cho đến khi bạn xác nhận.",
+    "source": "f4d74d13e76e"
   },
   "alert.proxied.age_hours": {
     "text": "{h} giờ {m} phút",
@@ -584,60 +584,60 @@
     "source": "d889355e2914"
   },
   "alert.proxied.copy_down_title": {
-    "text": "CashPilot: {earner} đã ngừng chạy",
-    "source": "bbfd78fd2f9e"
+    "text": "CashPilotClub: {earner} đã ngừng chạy",
+    "source": "54b58c016e16"
   },
   "alert.proxied.copy_missing": {
     "text": "{svc} qua {proxy} ({earner}) đã được thêm trên {box}, nhưng máy đó không còn chạy nó nữa, nên nó không kiếm tiền. Hãy thêm lại bản sao từ trang Đội máy, hoặc gỡ nó ở đó nếu bạn đã cố ý gỡ nó.",
     "source": "fd31728e8c71"
   },
   "alert.proxied.copy_missing_title": {
-    "text": "CashPilot: {earner} đã biến mất khỏi {box}",
-    "source": "dd0978b8128a"
+    "text": "CashPilotClub: {earner} đã biến mất khỏi {box}",
+    "source": "3541df765531"
   },
   "alert.proxied.needs_approval": {
-    "text": "Giới hạn lưu lượng của {proxy} không còn chặn các bản sao của nó (một kỳ mới đã bắt đầu, hoặc giới hạn đã được nâng lên hoặc tắt đi), nhưng CashPilot không khởi động lại {svc} ({earner}) trên {box}: việc đó sẽ thay thế một container mà worker không thể khớp với ID đã lưu. Hãy nhấn Khởi động cho bản sao này trong mục Proxy trên trang Đội máy để xem lại các container.",
-    "source": "9601247f268e"
+    "text": "Giới hạn lưu lượng của {proxy} không còn chặn các bản sao của nó (một kỳ mới đã bắt đầu, hoặc giới hạn đã được nâng lên hoặc tắt đi), nhưng CashPilotClub không khởi động lại {svc} ({earner}) trên {box}: việc đó sẽ thay thế một container mà worker không thể khớp với ID đã lưu. Hãy nhấn Khởi động cho bản sao này trong mục Proxy trên trang Đội máy để xem lại các container.",
+    "source": "c2f2e7a9c082"
   },
   "alert.proxied.needs_approval_title": {
-    "text": "CashPilot: {svc} trên {box} cần bạn phê duyệt để khởi động",
-    "source": "957a1bbe6b17"
+    "text": "CashPilotClub: {svc} trên {box} cần bạn phê duyệt để khởi động",
+    "source": "8a10500d7ff5"
   },
   "alert.proxied.no_reason": {
     "text": "worker không cho biết lý do",
     "source": "7201fb9800b4"
   },
   "alert.proxied.recovery_skipped_detail": {
-    "text": "CashPilot đã bỏ qua việc phục hồi {svc} qua {proxy} trên {box}. {reason}.",
-    "source": "ebf4ef5af0a6"
+    "text": "CashPilotClub đã bỏ qua việc phục hồi {svc} qua {proxy} trên {box}. {reason}.",
+    "source": "6c561d6eec52"
   },
   "alert.proxied.recovery_skipped_title": {
-    "text": "CashPilot: đã bỏ qua việc phục hồi {svc} trên {box}",
-    "source": "92c5b9e947da"
+    "text": "CashPilotClub: đã bỏ qua việc phục hồi {svc} trên {box}",
+    "source": "f9851acd13dd"
   },
   "alert.proxied.tunnel_down": {
     "text": "Đường hầm {tunnel} của {proxy} trên {box} không chạy từ {since} UTC, nên các bản sao đi ra qua nó ({copies}) không có lối ra và không kiếm tiền. Hãy khởi động một trong số chúng từ trang Đội máy, việc này sẽ đưa đường hầm trở lại, hoặc gỡ chúng ở đó nếu bạn đã cố ý gỡ đường hầm.",
     "source": "147053ec91e8"
   },
   "alert.proxied.tunnel_down_title": {
-    "text": "CashPilot: {tunnel} đã ngừng chạy",
-    "source": "d1c9c08a0925"
+    "text": "CashPilotClub: {tunnel} đã ngừng chạy",
+    "source": "52d360d32620"
   },
   "alert.proxied.tunnel_gone": {
     "text": "Đường hầm {tunnel} của {proxy} trên {box} đã biến mất, nên các bản sao đi ra qua nó ({copies}) không có lối ra và không kiếm tiền. Hãy khởi động một trong số chúng từ trang Đội máy, việc này sẽ đưa đường hầm trở lại, hoặc gỡ chúng ở đó nếu bạn đã cố ý gỡ đường hầm.",
     "source": "a2bcbda5bebd"
   },
   "alert.proxied.tunnel_gone_title": {
-    "text": "CashPilot: {tunnel} đã biến mất khỏi {box}",
-    "source": "f9986e2ebbe4"
+    "text": "CashPilotClub: {tunnel} đã biến mất khỏi {box}",
+    "source": "eda6facaaa35"
   },
   "alert.proxied.tunnel_stuck": {
-    "text": "Việc thay đổi đường hầm của {proxy} trên {box} đã bắt đầu cách đây {age}, và worker không thể hoàn tất nó. Lý do: {reason}. Các bản sao đã ở trong đường hầm mới {tunnel} ({copies}) đang chờ việc này, và CashPilot không thể biết chúng có kiếm tiền hay không cho đến khi nó hoàn tất. Worker thử lại ở mỗi tín hiệu hoạt động, nên cảnh báo này tự hết khi nguyên nhân được khắc phục. Nếu proxy ngừng hoạt động hoặc thông tin đăng nhập của nó sai, hãy sửa nó trong mục Proxy trên trang Đội máy.",
-    "source": "99a279ef2abb"
+    "text": "Việc thay đổi đường hầm của {proxy} trên {box} đã bắt đầu cách đây {age}, và worker không thể hoàn tất nó. Lý do: {reason}. Các bản sao đã ở trong đường hầm mới {tunnel} ({copies}) đang chờ việc này, và CashPilotClub không thể biết chúng có kiếm tiền hay không cho đến khi nó hoàn tất. Worker thử lại ở mỗi tín hiệu hoạt động, nên cảnh báo này tự hết khi nguyên nhân được khắc phục. Nếu proxy ngừng hoạt động hoặc thông tin đăng nhập của nó sai, hãy sửa nó trong mục Proxy trên trang Đội máy.",
+    "source": "36a06251c658"
   },
   "alert.proxied.tunnel_stuck_title": {
-    "text": "CashPilot: việc thay đổi đường hầm của {proxy} trên {box} bị kẹt",
-    "source": "ce82d7d69b2e"
+    "text": "CashPilotClub: việc thay đổi đường hầm của {proxy} trên {box} bị kẹt",
+    "source": "cfefd8024d7f"
   },
   "alert.proxy_cap.on": {
     "text": "{slug} trên {worker}",
@@ -652,8 +652,8 @@
     "source": "be331fa26685"
   },
   "alert.proxy_cap.stopped": {
-    "text": "{reason}. CashPilot đã dừng mọi bản sao chạy qua proxy này.",
-    "source": "624a36f00f85"
+    "text": "{reason}. CashPilotClub đã dừng mọi bản sao chạy qua proxy này.",
+    "source": "d856ae6d6451"
   },
   "alert.proxy_cap.unstopped": {
     "text": "{reason}. Chưa dừng được, đang thử lại ở mỗi tín hiệu hoạt động: {still}.",
@@ -664,92 +664,92 @@
     "source": "3e470d3ae39b"
   },
   "alert.stall": {
-    "text": "{name} trên {box} đã gửi {sent} mỗi giờ trong {hours, plural, one {# giờ} other {# giờ}}; các bản sao khác của nó gửi {peers} mỗi giờ. Nó vẫn chạy nhưng gần như không nhận được việc: hãy xem nhật ký của nó, và khởi động lại nó từ bảng điều khiển nếu tình trạng này kéo dài. CashPilot không tự khởi động lại nó.",
-    "source": "7abbb6f034de"
+    "text": "{name} trên {box} đã gửi {sent} mỗi giờ trong {hours, plural, one {# giờ} other {# giờ}}; các bản sao khác của nó gửi {peers} mỗi giờ. Nó vẫn chạy nhưng gần như không nhận được việc: hãy xem nhật ký của nó, và khởi động lại nó từ bảng điều khiển nếu tình trạng này kéo dài. CashPilotClub không tự khởi động lại nó.",
+    "source": "aab0bff553da"
   },
   "alert.stall.mb": {
     "text": "{mb} MB",
     "source": "a83ef288d840"
   },
   "alert.stall.title": {
-    "text": "CashPilot: {name} trên {box} gần như không có lưu lượng",
-    "source": "b8d7bf097888"
+    "text": "CashPilotClub: {name} trên {box} gần như không có lưu lượng",
+    "source": "3929b9f5d664"
   },
   "alert.stall.under_tenth_mb": {
     "text": "dưới {mb} MB",
     "source": "bc617a499add"
   },
   "alert.title.account_disabled": {
-    "text": "CashPilot: {name} đã vô hiệu hóa tài khoản của bạn",
-    "source": "94f07c038039"
+    "text": "CashPilotClub: {name} đã vô hiệu hóa tài khoản của bạn",
+    "source": "857efc748349"
   },
   "alert.title.activity_lan": {
-    "text": "CashPilot: {name} đã truy cập vào mạng của bạn",
-    "source": "93e246ddaa1f"
+    "text": "CashPilotClub: {name} đã truy cập vào mạng của bạn",
+    "source": "5e4edc79e8da"
   },
   "alert.title.activity_mail": {
-    "text": "CashPilot: {name} đã gửi thư",
-    "source": "0f7a44bec0b8"
+    "text": "CashPilotClub: {name} đã gửi thư",
+    "source": "169d53e72760"
   },
   "alert.title.collector": {
-    "text": "CashPilot: bộ thu thập {name} thất bại",
-    "source": "06b6121db594"
+    "text": "CashPilotClub: bộ thu thập {name} thất bại",
+    "source": "f58249b717da"
   },
   "alert.title.collector_auth": {
-    "text": "CashPilot: bộ thu thập {name} thất bại (thông tin đăng nhập bị từ chối)",
-    "source": "7543b41a8172"
+    "text": "CashPilotClub: bộ thu thập {name} thất bại (thông tin đăng nhập bị từ chối)",
+    "source": "dc9269e97653"
   },
   "alert.title.collector_shape": {
-    "text": "CashPilot: bộ thu thập {name} thất bại (trang đã thay đổi)",
-    "source": "f04ed6b23258"
+    "text": "CashPilotClub: bộ thu thập {name} thất bại (trang đã thay đổi)",
+    "source": "9caf8cea7f21"
   },
   "alert.title.collector_transient": {
-    "text": "CashPilot: bộ thu thập {name} thất bại (không kết nối được nhà cung cấp)",
-    "source": "1f013d9886a8"
+    "text": "CashPilotClub: bộ thu thập {name} thất bại (không kết nối được nhà cung cấp)",
+    "source": "558ac399f202"
   },
   "alert.title.device": {
-    "text": "CashPilot: thiết bị {name} không có trong tài khoản của bạn",
-    "source": "1512e887f7d9"
+    "text": "CashPilotClub: thiết bị {name} không có trong tài khoản của bạn",
+    "source": "cdb7019c443d"
   },
   "alert.title.flatline": {
-    "text": "CashPilot: {name} đã im ắng",
-    "source": "afea7d433510"
+    "text": "CashPilotClub: {name} đã im ắng",
+    "source": "3606a2a2b8fe"
   },
   "alert.title.missing_box": {
-    "text": "CashPilot: {name} đã biến mất khỏi một máy",
-    "source": "fd3cee1b8cb1"
+    "text": "CashPilotClub: {name} đã biến mất khỏi một máy",
+    "source": "465b4d535ba0"
   },
   "alert.title.missing_everywhere": {
-    "text": "CashPilot: {name} không chạy trên máy nào",
-    "source": "3e9a94d992a6"
+    "text": "CashPilotClub: {name} không chạy trên máy nào",
+    "source": "c17d58b88117"
   },
   "alert.title.notice": {
-    "text": "CashPilot: {name} cần bạn chú ý",
-    "source": "3db986ced058"
+    "text": "CashPilotClub: {name} cần bạn chú ý",
+    "source": "16885b149fe8"
   },
   "alert.title.payout": {
-    "text": "CashPilot: số dư {name} đã giảm — đây có phải là một khoản thanh toán không?",
-    "source": "70a9d95d8474"
+    "text": "CashPilotClub: số dư {name} đã giảm — đây có phải là một khoản thanh toán không?",
+    "source": "f5fb1dee3b0f"
   },
   "alert.title.proxy_cap": {
-    "text": "CashPilot: {name} đã đạt giới hạn lưu lượng",
-    "source": "8d64e580bb4e"
+    "text": "CashPilotClub: {name} đã đạt giới hạn lưu lượng",
+    "source": "e5fb4d3ede56"
   },
   "alert.title.stopped": {
-    "text": "CashPilot: {name} đã ngừng chạy",
-    "source": "b765363bc589"
+    "text": "CashPilotClub: {name} đã ngừng chạy",
+    "source": "dda42586ab23"
   },
   "alert.title.worker_offline": {
-    "text": "CashPilot: worker “{name}” đã ngoại tuyến",
-    "source": "b9ca950b3359"
+    "text": "CashPilotClub: worker “{name}” đã ngoại tuyến",
+    "source": "964b1304c084"
   },
   "alert.worker.offline": {
-    "text": "Worker “{name}”: không có tín hiệu hoạt động trong hơn {minutes, plural, one {# phút} other {# phút}}. Các container của nó vẫn tiếp tục chạy và kiếm tiền, nhưng CashPilot không thể thấy hay quản lý chúng cho đến khi nó kết nối lại.",
-    "source": "9344797dec5a"
+    "text": "Worker “{name}”: không có tín hiệu hoạt động trong hơn {minutes, plural, one {# phút} other {# phút}}. Các container của nó vẫn tiếp tục chạy và kiếm tiền, nhưng CashPilotClub không thể thấy hay quản lý chúng cho đến khi nó kết nối lại.",
+    "source": "99b56160cc67"
   },
   "alert.worker.offline_since": {
-    "text": "Ngoại tuyến từ {since} UTC. Các container của nó vẫn tiếp tục chạy và kiếm tiền, nhưng CashPilot không thể thấy hay quản lý chúng cho đến khi nó kết nối lại.",
-    "source": "ae5bd0346708"
+    "text": "Ngoại tuyến từ {since} UTC. Các container của nó vẫn tiếp tục chạy và kiếm tiền, nhưng CashPilotClub không thể thấy hay quản lý chúng cho đến khi nó kết nối lại.",
+    "source": "c83f01cbd2c6"
   },
   "api.action_must_one": {
     "text": "action phải là một trong {actions}",
@@ -792,8 +792,8 @@
     "source": "1bde66c94ca9"
   },
   "api.backup_not_service_cashpilot_s": {
-    "text": "Bản sao lưu này không thuộc về dịch vụ nào trong danh mục của CashPilot này.",
-    "source": "f98a0f7a78c3"
+    "text": "Bản sao lưu này không thuộc về dịch vụ nào trong danh mục của CashPilotClub này.",
+    "source": "8daebba96b10"
   },
   "api.backup_s_identity_already_runs": {
     "text": "Danh tính của bản sao lưu này đã chạy trên {elsewhere}. Hai máy dùng chung một danh tính sẽ trông như một nút đối với nhà cung cấp, và nhà cung cấp có thể gộp hoặc cấm chúng. Hãy gỡ dịch vụ ở đó trước; nếu máy đó đã mất hẳn, hãy xóa nó trên trang Đội máy. Nếu bạn biết giờ nó chạy một nút khác, hãy Quên các hàng của bản sao lưu này cho máy đó trong Cài đặt, ID thiết bị.",
@@ -840,8 +840,8 @@
     "source": "df65bd8cbc67"
   },
   "api.cannot_read_docker_right_now": {
-    "text": "{names} hiện không đọc được Docker, nên CashPilot không thể biết {slug} có chạy ở đó hay không.",
-    "source": "a70fc8a9bbb2"
+    "text": "{names} hiện không đọc được Docker, nên CashPilotClub không thể biết {slug} có chạy ở đó hay không.",
+    "source": "8b91d9fef16c"
   },
   "api.cannot_remove_last_owner": {
     "text": "Không thể gỡ chủ sở hữu cuối cùng",
@@ -852,32 +852,32 @@
     "source": "77d3b5aa5115"
   },
   "api.cashpilot_desktop_adds_copies_run": {
-    "text": "CashPilot Desktop chỉ thêm các bản sao chạy qua proxy trên chính máy tính đó. Hãy triển khai {name} qua proxy từ CashPilot Desktop trên máy đó. Chưa có gì được triển khai.",
-    "source": "02bbc196b5df"
+    "text": "CashPilotClub Desktop chỉ thêm các bản sao chạy qua proxy trên chính máy tính đó. Hãy triển khai {name} qua proxy từ CashPilotClub Desktop trên máy đó. Chưa có gì được triển khai.",
+    "source": "b5b43e6bdce3"
   },
   "api.cashpilot_desktop_cannot_take_request": {
-    "text": "CashPilot Desktop không thể nhận yêu cầu này từ bảng điều khiển.",
-    "source": "b1189e0adca8"
+    "text": "CashPilotClub Desktop không thể nhận yêu cầu này từ bảng điều khiển.",
+    "source": "b439111b1527"
   },
   "api.cashpilot_desktop_runs_one_copy": {
-    "text": "Từ đây, CashPilot Desktop chạy một bản sao của mỗi dịch vụ. Hãy thêm bản sao trên máy tính đó.",
-    "source": "cab3f528a406"
+    "text": "Từ đây, CashPilotClub Desktop chạy một bản sao của mỗi dịch vụ. Hãy thêm bản sao trên máy tính đó.",
+    "source": "3c2706dfb8f2"
   },
   "api.cashpilot_desktop_updates_itself_own": {
-    "text": "CashPilot Desktop tự cập nhật từ ứng dụng của chính nó. Hãy chọn một worker Docker ở đây.",
-    "source": "1ad25928927f"
+    "text": "CashPilotClub Desktop tự cập nhật từ ứng dụng của chính nó. Hãy chọn một worker Docker ở đây.",
+    "source": "f3954d7324c0"
   },
   "api.cashpilot_detected_cash_out_service": {
-    "text": "CashPilot đã phát hiện một lần rút tiền cho dịch vụ này đang chờ trong phần cảnh báo. Hãy xác nhận hoặc từ chối nó trước, để cùng một lần rút tiền không bị tính hai lần.",
-    "source": "196202df99ab"
+    "text": "CashPilotClub đã phát hiện một lần rút tiền cho dịch vụ này đang chờ trong phần cảnh báo. Hãy xác nhận hoặc từ chối nó trước, để cùng một lần rút tiền không bị tính hai lần.",
+    "source": "91e45460bcf8"
   },
   "api.cashpilot_did_not_make_file": {
-    "text": "Tệp này không do CashPilot này tạo ra, nên nó không thể biết danh tính hoặc ví bên trong là của ai. Hãy nhập {service} để vẫn khôi phục nó.",
-    "source": "4b1aeb58674a"
+    "text": "Tệp này không do CashPilotClub này tạo ra, nên nó không thể biết danh tính hoặc ví bên trong là của ai. Hãy nhập {service} để vẫn khôi phục nó.",
+    "source": "b781cd50d5f8"
   },
   "api.cashpilot_s_encryption_key_temporary": {
-    "text": "Khóa mã hóa của CashPilot là tạm thời, nên nó sẽ không lưu thông tin đăng nhập. Hãy đặt CASHPILOT_ENCRYPTION_KEY hoặc sửa thư mục dữ liệu, rồi khởi động lại.",
-    "source": "49965aa0b15c"
+    "text": "Khóa mã hóa của CashPilotClub là tạm thời, nên nó sẽ không lưu thông tin đăng nhập. Hãy đặt CASHPILOT_ENCRYPTION_KEY hoặc sửa thư mục dữ liệu, rồi khởi động lại.",
+    "source": "7ad8afae05a4"
   },
   "api.change_image_editing_custom_service": {
     "text": "Hãy đổi image bằng cách chỉnh sửa dịch vụ tùy chỉnh",
@@ -912,8 +912,8 @@
     "source": "5c80cd069b4e"
   },
   "api.confirm_targets.update_desktop": {
-    "text": "Hãy cập nhật CashPilot Desktop để nó có thể tự xác minh ID container.",
-    "source": "d5bfd7f0c2ba"
+    "text": "Hãy cập nhật CashPilotClub Desktop để nó có thể tự xác minh ID container.",
+    "source": "9d7dda5efb4f"
   },
   "api.confirm_targets.update_worker": {
     "text": "Hãy cập nhật worker này để nó có thể tự xác minh ID container.",
@@ -924,8 +924,8 @@
     "source": "3e470d3ae39b"
   },
   "api.container_already_exists_update_worker": {
-    "text": "Đã có một container. Hãy cập nhật worker để CashPilot có thể nhận diện nó trước khi thay thế.",
-    "source": "387245593ca0"
+    "text": "Đã có một container. Hãy cập nhật worker để CashPilotClub có thể nhận diện nó trước khi thay thế.",
+    "source": "b97dbfd2359d"
   },
   "api.container_changed_needs_approval_review": {
     "text": "Container đã thay đổi hoặc cần phê duyệt. Hãy xem lại nó và dùng Triển khai lại.",
@@ -1036,8 +1036,8 @@
     "source": "580d5cb2d339"
   },
   "api.device_only_reports_cashpilot_server": {
-    "text": "Thiết bị này chỉ báo cáo cho CashPilot, nên máy chủ không thể triển khai lên hay điều khiển nó. Hãy thêm dịch vụ trong ứng dụng CashPilot trên thiết bị đó, hoặc chọn một worker Docker.",
-    "source": "b07aaae6514b"
+    "text": "Thiết bị này chỉ báo cáo cho CashPilotClub, nên máy chủ không thể triển khai lên hay điều khiển nó. Hãy thêm dịch vụ trong ứng dụng CashPilotClub trên thiết bị đó, hoặc chọn một worker Docker.",
+    "source": "dde4db4087bb"
   },
   "api.did_not_say_whether_runs": {
     "text": "{box} không cho biết nó có chỉ chạy dịch vụ qua proxy hay không; hãy cập nhật nó. {name} giữ nguyên tuyến của nó; không có gì thay đổi.",
@@ -1136,8 +1136,8 @@
     "source": "4f95c7fe4e08"
   },
   "api.file_larger_than_any_backup": {
-    "text": "Tệp này lớn hơn mọi bản sao lưu mà CashPilot tạo ra.",
-    "source": "6229f43be33a"
+    "text": "Tệp này lớn hơn mọi bản sao lưu mà CashPilotClub tạo ra.",
+    "source": "d6ceaf8f806e"
   },
   "api.file_sealed_key_not_passphrase": {
     "text": "Tệp này được niêm phong bằng một khóa, không phải cụm mật khẩu. Khóa riêng của nó không bao giờ đi qua bảng điều khiển: hãy khôi phục nó bằng các bước dòng lệnh trong hướng dẫn sao lưu.",
@@ -1216,8 +1216,8 @@
     "source": "df9da4e2149d"
   },
   "api.invalid_cashpilot_desktop_deploy_request": {
-    "text": "Yêu cầu triển khai CashPilot Desktop không hợp lệ.",
-    "source": "e6df0ab42e5b"
+    "text": "Yêu cầu triển khai CashPilotClub Desktop không hợp lệ.",
+    "source": "e42bb3372eae"
   },
   "api.invalid_catalog_port": {
     "text": "Cổng danh mục không hợp lệ cho {slug}: {exc}",
@@ -1364,16 +1364,16 @@
     "source": "fce68cbe3479"
   },
   "api.node_already_runs_another_wallet": {
-    "text": "Nút này đã chạy với một ví khác, và CashPilot không thay thế ví. Để đổi ví, hãy gỡ dịch vụ cùng dữ liệu của nó trước. Chưa có gì được triển khai.",
-    "source": "452ee397aab6"
+    "text": "Nút này đã chạy với một ví khác, và CashPilotClub không thay thế ví. Để đổi ví, hãy gỡ dịch vụ cùng dữ liệu của nó trước. Chưa có gì được triển khai.",
+    "source": "7c77d1161555"
   },
   "api.not_authenticated": {
     "text": "Chưa xác thực",
     "source": "76d1efbeed2d"
   },
   "api.not_cashpilot_backup_bundle": {
-    "text": "Không phải gói sao lưu CashPilot.",
-    "source": "e4ebb344cab4"
+    "text": "Không phải gói sao lưu CashPilotClub.",
+    "source": "4cda1f331751"
   },
   "api.not_deployed_box_any_more": {
     "text": "{name} không còn được triển khai trên máy này nữa",
@@ -1420,8 +1420,8 @@
     "source": "0708852cb721"
   },
   "api.past_payout_needs_currency": {
-    "text": "Hãy cho biết lần rút tiền trước đây này được trả bằng loại tiền nào. CashPilot chỉ mặc định {currency} cho lần rút tiền ghi ngày hôm nay.",
-    "source": "6269e2f732d0"
+    "text": "Hãy cho biết lần rút tiền trước đây này được trả bằng loại tiền nào. CashPilotClub chỉ mặc định {currency} cho lần rút tiền ghi ngày hôm nay.",
+    "source": "28a76eefbfca"
   },
   "api.period_must_week_month_year": {
     "text": "period phải là week, month, year hoặc all",
@@ -1544,8 +1544,8 @@
     "source": "d0aa62b920e4"
   },
   "api.runs_only_machine_holds_wallet": {
-    "text": "{name} chỉ chạy trên máy giữ ví của nó. Hãy triển khai nó từ CashPilot Desktop trên máy đó.",
-    "source": "6be0d779d9ba"
+    "text": "{name} chỉ chạy trên máy giữ ví của nó. Hãy triển khai nó từ CashPilotClub Desktop trên máy đó.",
+    "source": "42aff674d754"
   },
   "api.runs_services_only_through_proxy": {
     "text": "{box} chỉ chạy dịch vụ qua proxy, nên {name} không thể chạy từ IP riêng của nó. Nó giữ nguyên tuyến của mình; không có gì thay đổi.",
@@ -1652,12 +1652,12 @@
     "source": "70bb04721950"
   },
   "api.terms_forbid_container": {
-    "text": "Điều khoản của {name} cấm chạy dịch vụ trong Docker, máy ảo hoặc dịch vụ hosting, nên CashPilot không chạy dịch vụ này qua proxy.",
-    "source": "bb4eaad9630d"
+    "text": "Điều khoản của {name} cấm chạy dịch vụ trong Docker, máy ảo hoặc dịch vụ hosting, nên CashPilotClub không chạy dịch vụ này qua proxy.",
+    "source": "00b82d7b8767"
   },
   "api.terms_forbid_container_source": {
-    "text": "Điều khoản của {name} cấm chạy dịch vụ trong Docker, máy ảo hoặc dịch vụ hosting, nên CashPilot không chạy dịch vụ này qua proxy ({source}).",
-    "source": "09cc57cfda37"
+    "text": "Điều khoản của {name} cấm chạy dịch vụ trong Docker, máy ảo hoặc dịch vụ hosting, nên CashPilotClub không chạy dịch vụ này qua proxy ({source}).",
+    "source": "229acd7a4995"
   },
   "api.terms_forbid_proxy": {
     "text": "Điều khoản của {name} cấm chạy nó qua proxy hoặc VPN.",
@@ -1724,8 +1724,8 @@
     "source": "190b9ba9d2aa"
   },
   "api.update_announce_only": {
-    "text": "Máy chủ này chỉ thông báo bản phát hành mới. Trong Cài đặt, Giới thiệu và cập nhật, hãy đặt Cập nhật từ CashPilot thành Cho phép cho máy chủ này, rồi thử lại.",
-    "source": "c241c70651c1"
+    "text": "Máy chủ này chỉ thông báo bản phát hành mới. Trong Cài đặt, Giới thiệu và cập nhật, hãy đặt Cập nhật từ CashPilotClub thành Cho phép cho máy chủ này, rồi thử lại.",
+    "source": "b4aae905e065"
   },
   "api.upgrade_mode_invalid": {
     "text": "Chế độ cập nhật phải là announce hoặc managed.",
@@ -1812,8 +1812,8 @@
     "source": "b6b7efccc62e"
   },
   "api.worker_has_not_confirmed_yet": {
-    "text": "Worker chưa xác nhận. CashPilot hỏi lại nó ở mỗi tín hiệu hoạt động và bỏ bản sao khi nó xác nhận.",
-    "source": "184b97e4c2dd"
+    "text": "Worker chưa xác nhận. CashPilotClub hỏi lại nó ở mỗi tín hiệu hoạt động và bỏ bản sao khi nó xác nhận.",
+    "source": "009141b984b9"
   },
   "api.worker_has_not_finished_enrolling": {
     "text": "Worker này chưa ghi danh xong, nên nó không thể kiểm tra xác nhận mật khẩu. Hãy chờ tín hiệu hoạt động tiếp theo của nó rồi thử lại.",
@@ -1848,12 +1848,12 @@
     "source": "85759d21a548"
   },
   "api.worker_s_address_cannot_parsed": {
-    "text": "Không thể phân tích địa chỉ của worker này, nên CashPilot không gửi gì cho nó.",
-    "source": "a0e673796ddf"
+    "text": "Không thể phân tích địa chỉ của worker này, nên CashPilotClub không gửi gì cho nó.",
+    "source": "2e4de66fe876"
   },
   "api.worker_s_address_plain_http": {
-    "text": "Địa chỉ của worker này là http:// thường tới {raw_url}, không phải địa chỉ riêng, nên CashPilot không gửi gì cho nó: khóa của nó sẽ đi qua internet mà không được mã hóa. Trên worker đó, hãy đặt CASHPILOT_WORKER_URL thành một địa chỉ https:// hoặc một địa chỉ http:// trong mạng riêng của bạn: {private_hosts_text}.",
-    "source": "3e66e46136fb"
+    "text": "Địa chỉ của worker này là http:// thường tới {raw_url}, không phải địa chỉ riêng, nên CashPilotClub không gửi gì cho nó: khóa của nó sẽ đi qua internet mà không được mã hóa. Trên worker đó, hãy đặt CASHPILOT_WORKER_URL thành một địa chỉ https:// hoặc một địa chỉ http:// trong mạng riêng của bạn: {private_hosts_text}.",
+    "source": "5d6157e1b8a9"
   },
   "api.worker_still_joining": {
     "text": "Máy chủ này chưa tham gia xong đội máy của bạn nên chưa có khóa được xác nhận. Hãy đợi nhịp tim tiếp theo của nó rồi thử lại.",
@@ -1872,8 +1872,8 @@
     "source": "9df409b68014"
   },
   "api.worker_too_old_keep_wallet": {
-    "text": "Worker này quá cũ để giữ seed ví bên ngoài CashPilot và bên ngoài thiết lập của container. Hãy cập nhật worker, rồi triển khai lại. Chưa có gì được triển khai.",
-    "source": "b28f06945a79"
+    "text": "Worker này quá cũ để giữ seed ví bên ngoài CashPilotClub và bên ngoài thiết lập của container. Hãy cập nhật worker, rồi triển khai lại. Chưa có gì được triển khai.",
+    "source": "446e628d5af1"
   },
   "api.worker_too_old_rebuild_without": {
     "text": "worker của nó quá cũ để dựng lại nó mà không khởi động một bản sao đang dừng; hãy cập nhật worker",
@@ -2032,24 +2032,24 @@
     "source": "842a4697fd0d"
   },
   "app.attn.disabled_why": {
-    "text": "{name} đã tắt tài khoản này, nên nó không kiếm được gì và CashPilot không thể đọc số dư của nó. Khởi động lại sẽ không giúp được: hãy liên hệ {name} để lấy lại tài khoản. CashPilot để nguyên các container của dịch vụ này.",
-    "source": "99eb281647ae"
+    "text": "{name} đã tắt tài khoản này, nên nó không kiếm được gì và CashPilotClub không thể đọc số dư của nó. Khởi động lại sẽ không giúp được: hãy liên hệ {name} để lấy lại tài khoản. CashPilotClub để nguyên các container của dịch vụ này.",
+    "source": "2a78033c21b4"
   },
   "app.attn.disabled_why_balance": {
-    "text": "{name} đã tắt tài khoản này, nên nó không kiếm được gì và số dư của nó không thể cập nhật: {amount} là số đọc gần nhất. Khởi động lại sẽ không giúp được: hãy liên hệ {name} để lấy lại tài khoản. CashPilot để nguyên các container của dịch vụ này.",
-    "source": "6dd4583688c7"
+    "text": "{name} đã tắt tài khoản này, nên nó không kiếm được gì và số dư của nó không thể cập nhật: {amount} là số đọc gần nhất. Khởi động lại sẽ không giúp được: hãy liên hệ {name} để lấy lại tài khoản. CashPilotClub để nguyên các container của dịch vụ này.",
+    "source": "e9005a828973"
   },
   "app.attn.drift": {
     "text": "container không khớp với danh mục: {what}. {fix}",
     "source": "dc50bec40994"
   },
   "app.attn.drift_fix": {
-    "text": "Hãy triển khai lại nó ở đây: CashPilot giữ các thiết lập đã dùng khi triển khai nó.",
-    "source": "06c867245756"
+    "text": "Hãy triển khai lại nó ở đây: CashPilotClub giữ các thiết lập đã dùng khi triển khai nó.",
+    "source": "cc8ddc1f5bba"
   },
   "app.attn.drift_no_record": {
-    "text": "CashPilot không có bản ghi về cách nó được triển khai, nên không thể dựng lại nó mà không mất các thiết lập. Hãy tạo lại nó với thiết lập ở trên, hoặc gỡ nó và triển khai lại từ trang dịch vụ.",
-    "source": "97c459b8d935"
+    "text": "CashPilotClub không có bản ghi về cách nó được triển khai, nên không thể dựng lại nó mà không mất các thiết lập. Hãy tạo lại nó với thiết lập ở trên, hoặc gỡ nó và triển khai lại từ trang dịch vụ.",
+    "source": "4468a2b2e5c8"
   },
   "app.attn.fix_credentials": {
     "text": "Sửa thông tin đăng nhập",
@@ -2076,32 +2076,32 @@
     "source": "25bf8e1a2393"
   },
   "app.attn.no_cred_check": {
-    "text": "CashPilot không thể kiểm tra hạn của thông tin đăng nhập. Hãy tải lại trang để thử lại.",
-    "source": "238a4b736772"
+    "text": "CashPilotClub không thể kiểm tra hạn của thông tin đăng nhập. Hãy tải lại trang để thử lại.",
+    "source": "c7ac4f08598f"
   },
   "app.attn.no_missing_check": {
-    "text": "CashPilot không thể kiểm tra xem mọi lượt triển khai đã ghi lại có còn chạy hay không. Hãy tải lại trang để thử lại.",
-    "source": "7953aa8fabc4"
+    "text": "CashPilotClub không thể kiểm tra xem mọi lượt triển khai đã ghi lại có còn chạy hay không. Hãy tải lại trang để thử lại.",
+    "source": "851bbe30639c"
   },
   "app.attn.no_payout_check": {
-    "text": "CashPilot không thể kiểm tra các khoản thanh toán đang chờ phản hồi. Hãy tải lại trang để thử lại.",
-    "source": "d7bc79f62dd0"
+    "text": "CashPilotClub không thể kiểm tra các khoản thanh toán đang chờ phản hồi. Hãy tải lại trang để thử lại.",
+    "source": "dfdeebd9f508"
   },
   "app.attn.no_reading": {
-    "text": "CashPilot không thể đọc số dư này. Con số hiển thị là số đọc gần nhất.",
-    "source": "0e93922bd723"
+    "text": "CashPilotClub không thể đọc số dư này. Con số hiển thị là số đọc gần nhất.",
+    "source": "1bda5f9fba59"
   },
   "app.attn.no_workers": {
-    "text": "CashPilot không thể tải danh sách worker, nên không thể biết máy nào đang báo cáo.",
-    "source": "f9c815d7f988"
+    "text": "CashPilotClub không thể tải danh sách worker, nên không thể biết máy nào đang báo cáo.",
+    "source": "34a1e9750111"
   },
   "app.attn.offline_box": {
-    "text": "chưa báo cáo kể từ {when}. Các container của nó có thể vẫn đang chạy, nhưng CashPilot không thấy chúng.",
-    "source": "5e642fb0f6fd"
+    "text": "chưa báo cáo kể từ {when}. Các container của nó có thể vẫn đang chạy, nhưng CashPilotClub không thấy chúng.",
+    "source": "301ba951f48c"
   },
   "app.attn.offline_phone": {
-    "text": "chưa báo cáo kể từ {when}. Các ứng dụng của nó có thể vẫn đang chạy, nhưng CashPilot không thấy chúng.",
-    "source": "310d72e4e6d2"
+    "text": "chưa báo cáo kể từ {when}. Các ứng dụng của nó có thể vẫn đang chạy, nhưng CashPilotClub không thấy chúng.",
+    "source": "e4003bc95edc"
   },
   "app.attn.open_fleet": {
     "text": "Mở đội máy",
@@ -2120,8 +2120,8 @@
     "source": "ca8108691834"
   },
   "app.attn.phone_unknown": {
-    "text": "điện thoại không thể biết ứng dụng này có đang chạy hay không. Hãy cấp cho ứng dụng CashPilot quyền truy cập thông báo và quyền truy cập dữ liệu sử dụng trên điện thoại để nó có thể kiểm tra.",
-    "source": "b59092592b3a"
+    "text": "điện thoại không thể biết ứng dụng này có đang chạy hay không. Hãy cấp cho ứng dụng CashPilotClub quyền truy cập thông báo và quyền truy cập dữ liệu sử dụng trên điện thoại để nó có thể kiểm tra.",
+    "source": "bafca7329187"
   },
   "app.attn.renew": {
     "text": "Gia hạn",
@@ -2208,8 +2208,8 @@
     "source": "6ee605008933"
   },
   "app.banner.update": {
-    "text": "Đã có CashPilot {latest} — bạn đang chạy {current}.",
-    "source": "01ecf4f8c665"
+    "text": "Đã có CashPilotClub {latest} — bạn đang chạy {current}.",
+    "source": "d057909cd799"
   },
   "app.banner.update_security": {
     "text": "CashPilotClub {version} sửa một lỗi bảo mật. Bạn đang chạy {current}.",
@@ -2368,8 +2368,8 @@
     "source": "9ea47b358a5a"
   },
   "app.cashout.hint": {
-    "text": "Dành cho một lần rút tiền mà CashPilot không ghi nhận được, chẳng hạn một lần thực hiện trước khi cài CashPilot. Nó được tính vào tổng thu nhập.",
-    "source": "00e41359bf44"
+    "text": "Dành cho một lần rút tiền mà CashPilotClub không ghi nhận được, chẳng hạn một lần thực hiện trước khi cài CashPilotClub. Nó được tính vào tổng thu nhập.",
+    "source": "b83f89ab5486"
   },
   "app.cashout.load_failed": {
     "text": "Không thể tải các lần rút tiền.",
@@ -2512,8 +2512,8 @@
     "source": "178e9aa44f6b"
   },
   "app.cat.third_party_image_title": {
-    "text": "Docker image do cộng đồng duy trì, không do nhà cung cấp hay CashPilot phát hành",
-    "source": "8c1b27ec08a2"
+    "text": "Docker image do cộng đồng duy trì, không do nhà cung cấp hay CashPilotClub phát hành",
+    "source": "00a167de4db6"
   },
   "app.cat.varies": {
     "text": "thay đổi",
@@ -2572,8 +2572,8 @@
     "source": "c833199531ac"
   },
   "app.claim.cannot_compare": {
-    "text": "Mức tối thiểu của nhà cung cấp này được đặt bằng {min} còn số dư được ghi bằng {currency}. Không có tỷ giá thì không thể so sánh hai số này, nên CashPilot sẽ không đoán. Hãy kiểm tra bảng điều khiển của chính nhà cung cấp.",
-    "source": "e001290fe895"
+    "text": "Mức tối thiểu của nhà cung cấp này được đặt bằng {min} còn số dư được ghi bằng {currency}. Không có tỷ giá thì không thể so sánh hai số này, nên CashPilotClub sẽ không đoán. Hãy kiểm tra bảng điều khiển của chính nhà cung cấp.",
+    "source": "504c42b4c78b"
   },
   "app.claim.cannot_tell": {
     "text": "Chưa thể biết",
@@ -2616,16 +2616,16 @@
     "source": "502fd8f6b295"
   },
   "app.claim.no_collector": {
-    "text": "CashPilot chưa có bộ thu thập thu nhập cho dịch vụ này, nên không thể đọc số dư. Nó có thể vẫn đang chạy và kiếm tiền — hãy kiểm tra bảng điều khiển của chính nhà cung cấp.",
-    "source": "8411c01a2630"
+    "text": "CashPilotClub chưa có bộ thu thập thu nhập cho dịch vụ này, nên không thể đọc số dư. Nó có thể vẫn đang chạy và kiếm tiền — hãy kiểm tra bảng điều khiển của chính nhà cung cấp.",
+    "source": "1903e08d7914"
   },
   "app.claim.none_read": {
     "text": "Chưa đọc được thu nhập nào cho dịch vụ này. Hãy thêm thông tin đăng nhập của nó trong Cài đặt → Thu thập thu nhập, hoặc chờ lần thu thập hằng giờ tiếp theo nếu bạn đã thêm rồi.",
     "source": "b43fc6df62c3"
   },
   "app.claim.not_in_catalog": {
-    "text": "{name} không có trong danh mục dịch vụ, nên CashPilot không biết gì về cách rút tiền của nó.",
-    "source": "272aedeadf0e"
+    "text": "{name} không có trong danh mục dịch vụ, nên CashPilotClub không biết gì về cách rút tiền của nó.",
+    "source": "f539bae33cda"
   },
   "app.claim.notes_html": {
     "text": "<strong>Ghi chú</strong> {notes}",
@@ -2908,12 +2908,12 @@
     "source": "9c76a4166b99"
   },
   "app.custom.banner_data_html": {
-    "text": "<strong>{title}.</strong> Bạn đã tự thêm <code>{image}</code>. Nó nhận các biến bạn đặt cho nó và chạy không có thêm capability nào, không có thiết bị, không dùng mạng máy chủ và không công bố cổng nào, với giới hạn bộ nhớ {mem}, và chỉ lưu dữ liệu trong volume riêng của nó, được gắn tại <code>{path}</code>. CashPilot không thể đọc thu nhập của nó, nên bảng điều khiển không hiển thị số dư cho nó. Chỉ chạy những image bạn tin tưởng.",
-    "source": "5159bbc51b19"
+    "text": "<strong>{title}.</strong> Bạn đã tự thêm <code>{image}</code>. Nó nhận các biến bạn đặt cho nó và chạy không có thêm capability nào, không có thiết bị, không dùng mạng máy chủ và không công bố cổng nào, với giới hạn bộ nhớ {mem}, và chỉ lưu dữ liệu trong volume riêng của nó, được gắn tại <code>{path}</code>. CashPilotClub không thể đọc thu nhập của nó, nên bảng điều khiển không hiển thị số dư cho nó. Chỉ chạy những image bạn tin tưởng.",
+    "source": "2c84a703ccfc"
   },
   "app.custom.banner_html": {
-    "text": "<strong>{title}.</strong> Bạn đã tự thêm <code>{image}</code>. Nó nhận các biến bạn đặt cho nó và chạy không có thêm capability nào, không có thiết bị, không dùng mạng máy chủ và không công bố cổng nào, với giới hạn bộ nhớ {mem}, và không giữ dữ liệu nào giữa các lần triển khai lại. CashPilot không thể đọc thu nhập của nó, nên bảng điều khiển không hiển thị số dư cho nó. Chỉ chạy những image bạn tin tưởng.",
-    "source": "a93f6a6cdf83"
+    "text": "<strong>{title}.</strong> Bạn đã tự thêm <code>{image}</code>. Nó nhận các biến bạn đặt cho nó và chạy không có thêm capability nào, không có thiết bị, không dùng mạng máy chủ và không công bố cổng nào, với giới hạn bộ nhớ {mem}, và không giữ dữ liệu nào giữa các lần triển khai lại. CashPilotClub không thể đọc thu nhập của nó, nên bảng điều khiển không hiển thị số dư cho nó. Chỉ chạy những image bạn tin tưởng.",
+    "source": "2f9c92df251f"
   },
   "app.custom.command": {
     "text": "Lệnh (không bắt buộc)",
@@ -2932,8 +2932,8 @@
     "source": "e2d0a54968ea"
   },
   "app.custom.delete_confirm": {
-    "text": "Xóa dịch vụ tùy chỉnh {slug}? CashPilot sẽ quên định nghĩa và các biến đã lưu của nó.",
-    "source": "32bab5e4d614"
+    "text": "Xóa dịch vụ tùy chỉnh {slug}? CashPilotClub sẽ quên định nghĩa và các biến đã lưu của nó.",
+    "source": "6bb2b83b418a"
   },
   "app.custom.deleted": {
     "text": "Đã xóa {slug}",
@@ -2948,12 +2948,12 @@
     "source": "2313fe21ea84"
   },
   "app.custom.editor_warning": {
-    "text": "CashPilot chưa xem xét image bạn thêm ở đây. Nó nhận các biến bạn đặt và chạy với cùng các hạn chế như mọi dịch vụ trong danh mục: không có thêm capability nào, không có thiết bị, không dùng mạng máy chủ, không công bố cổng nào. CashPilot không thể đọc thu nhập của nó.",
-    "source": "cc5e1ea54590"
+    "text": "CashPilotClub chưa xem xét image bạn thêm ở đây. Nó nhận các biến bạn đặt và chạy với cùng các hạn chế như mọi dịch vụ trong danh mục: không có thêm capability nào, không có thiết bị, không dùng mạng máy chủ, không công bố cổng nào. CashPilotClub không thể đọc thu nhập của nó.",
+    "source": "31e7c8ec5a9e"
   },
   "app.custom.empty": {
-    "text": "Chạy một image không có trong danh mục, từ Docker Hub hoặc bất kỳ registry nào. CashPilot triển khai nó với cùng các hạn chế như mọi dịch vụ trong danh mục, nhưng không thể đọc thu nhập của nó.",
-    "source": "2436b6650d4d"
+    "text": "Chạy một image không có trong danh mục, từ Docker Hub hoặc bất kỳ registry nào. CashPilotClub triển khai nó với cùng các hạn chế như mọi dịch vụ trong danh mục, nhưng không thể đọc thu nhập của nó.",
+    "source": "564077491be3"
   },
   "app.custom.env": {
     "text": "Biến môi trường",
@@ -3028,8 +3028,8 @@
     "source": "7e32a729b122"
   },
   "app.custom.title": {
-    "text": "Image do người dùng cung cấp, CashPilot chưa xem xét",
-    "source": "227f42221ab8"
+    "text": "Image do người dùng cung cấp, CashPilotClub chưa xem xét",
+    "source": "6c7d81dc98d3"
   },
   "app.custom.unchanged": {
     "text": "không đổi",
@@ -3076,12 +3076,12 @@
     "source": "4338bdb0808b"
   },
   "app.dep.desktop_one_copy": {
-    "text": "Từ đây, CashPilot Desktop chạy một bản sao của mỗi dịch vụ",
-    "source": "5e2dc6ef6975"
+    "text": "Từ đây, CashPilotClub Desktop chạy một bản sao của mỗi dịch vụ",
+    "source": "3d44ad7b257c"
   },
   "app.dep.desktop_title": {
-    "text": "CashPilot Desktop: nó chạy image mà danh mục riêng của nó ghim, một bản sao cho mỗi dịch vụ",
-    "source": "e3fb60d55175"
+    "text": "CashPilotClub Desktop: nó chạy image mà danh mục riêng của nó ghim, một bản sao cho mỗi dịch vụ",
+    "source": "a19505e98e35"
   },
   "app.dep.fill_required": {
     "text": "Hãy điền tất cả các trường bắt buộc",
@@ -3152,20 +3152,20 @@
     "source": "d72c3157d7d9"
   },
   "app.dep.rename_confirm": {
-    "text": "{slug}: các bản sao này vẫn dùng tên thiết bị mà mọi máy từng nhận trước khi CashPilot cấp cho mỗi máy một tên riêng.\n\n{lines}\n\nOK sẽ đổi tên chúng, để nhà cung cấp đếm từng máy riêng biệt. Nhà cung cấp có thể liệt kê chúng là thiết bị mới. Hủy sẽ giữ tên hiện tại.",
-    "source": "77655dcd676d"
+    "text": "{slug}: các bản sao này vẫn dùng tên thiết bị mà mọi máy từng nhận trước khi CashPilotClub cấp cho mỗi máy một tên riêng.\n\n{lines}\n\nOK sẽ đổi tên chúng, để nhà cung cấp đếm từng máy riêng biệt. Nhà cung cấp có thể liệt kê chúng là thiết bị mới. Hủy sẽ giữ tên hiện tại.",
+    "source": "34014382ddca"
   },
   "app.dep.rename_confirm_skipped": {
-    "text": "{slug}: các bản sao này vẫn dùng tên thiết bị mà mọi máy từng nhận trước khi CashPilot cấp cho mỗi máy một tên riêng.\n\n{lines}\n\nKhông được đổi tên:\n{skipped}\n\nOK sẽ đổi tên chúng, để nhà cung cấp đếm từng máy riêng biệt. Nhà cung cấp có thể liệt kê chúng là thiết bị mới. Hủy sẽ giữ tên hiện tại.",
-    "source": "e48d434fbd94"
+    "text": "{slug}: các bản sao này vẫn dùng tên thiết bị mà mọi máy từng nhận trước khi CashPilotClub cấp cho mỗi máy một tên riêng.\n\n{lines}\n\nKhông được đổi tên:\n{skipped}\n\nOK sẽ đổi tên chúng, để nhà cung cấp đếm từng máy riêng biệt. Nhà cung cấp có thể liệt kê chúng là thiết bị mới. Hủy sẽ giữ tên hiện tại.",
+    "source": "19f98605a6e4"
   },
   "app.dep.rename_missing": {
     "text": "• {box}: cần {missing}, nhưng không có bản ghi nào về nó. Hãy triển khai lại với các giá trị đó được điền để đổi tên.",
     "source": "ad8aa5b9572d"
   },
   "app.dep.rescale_confirm": {
-    "text": "Đổi số phiên bản cho {slug}? CashPilot sẽ thay thế các container hiện có của nó trên những máy mà bạn đã đổi số lượng.",
-    "source": "ea83c8f857e0"
+    "text": "Đổi số phiên bản cho {slug}? CashPilotClub sẽ thay thế các container hiện có của nó trên những máy mà bạn đã đổi số lượng.",
+    "source": "629f90ed55e0"
   },
   "app.dep.third_party_secret_ack": {
     "text": "Tôi hiểu container này dùng image bên thứ ba và sẽ nhận thông tin đăng nhập tài khoản của tôi.",
@@ -3332,8 +3332,8 @@
     "source": "4895f73177ab"
   },
   "app.env.note_html": {
-    "text": "Các giá trị này được đọc từ môi trường khi CashPilot khởi động, nên thay đổi ở đây sẽ không có hiệu lực. Hãy đặt nó trong <code>docker-compose.yml</code> của bạn rồi chạy <code>docker compose up -d</code>, hoặc thay đổi trong template Unraid rồi áp dụng. Cả hai cách đều tạo lại container; chỉ khởi động lại thì giá trị cũ vẫn được giữ. Lưu sẽ ghi lại giá trị nhưng không có gì đọc lại nó — trường này được giữ để một giá trị đã lưu sẵn vẫn hiển thị thay vì biến mất.",
-    "source": "921a22ea4746"
+    "text": "Các giá trị này được đọc từ môi trường khi CashPilotClub khởi động, nên thay đổi ở đây sẽ không có hiệu lực. Hãy đặt nó trong <code>docker-compose.yml</code> của bạn rồi chạy <code>docker compose up -d</code>, hoặc thay đổi trong template Unraid rồi áp dụng. Cả hai cách đều tạo lại container; chỉ khởi động lại thì giá trị cũ vẫn được giữ. Lưu sẽ ghi lại giá trị nhưng không có gì đọc lại nó — trường này được giữ để một giá trị đã lưu sẵn vẫn hiển thị thay vì biến mất.",
+    "source": "9b41a91c1585"
   },
   "app.env.only_unlocked": {
     "text": "Chỉ những cài đặt không bị khóa mới hiện ở đây.",
@@ -3404,16 +3404,16 @@
     "source": "f47f1edc44ed"
   },
   "app.es.do.desktop": {
-    "text": "Cập nhật CashPilot Desktop",
-    "source": "8cd91e4b89f6"
+    "text": "Cập nhật CashPilotClub Desktop",
+    "source": "b214f5a38500"
   },
   "app.es.do.desktop_env": {
-    "text": "Khởi động CashPilot Desktop với biến môi trường CASHPILOT_EARNER_SECRETS=file, rồi triển khai lại từng ứng dụng kiếm tiền",
-    "source": "38927a7dedc3"
+    "text": "Khởi động CashPilotClub Desktop với biến môi trường CASHPILOT_EARNER_SECRETS=file, rồi triển khai lại từng ứng dụng kiếm tiền",
+    "source": "cc80bb52b433"
   },
   "app.es.do.desktop_redeploy": {
-    "text": "{n, plural, other {Triển khai lại # ứng dụng kiếm tiền trong CashPilot Desktop}}",
-    "source": "cac6622b3c7c"
+    "text": "{n, plural, other {Triển khai lại # ứng dụng kiếm tiền trong CashPilotClub Desktop}}",
+    "source": "4007fc0d73ed"
   },
   "app.es.do.file_on": {
     "text": "Chế độ tệp đang bật",
@@ -3604,12 +3604,12 @@
     "source": "e76cfc634668"
   },
   "app.host.no_list": {
-    "text": "CashPilot không thể đọc danh sách worker, nên không biết máy chủ này",
-    "source": "9157804752dc"
+    "text": "CashPilotClub không thể đọc danh sách worker, nên không biết máy chủ này",
+    "source": "4806c87d16b1"
   },
   "app.host.unknown_host": {
-    "text": "CashPilot không biết máy chủ nào chạy dịch vụ này",
-    "source": "816e33fb1daa"
+    "text": "CashPilotClub không biết máy chủ nào chạy dịch vụ này",
+    "source": "d29cd906dde3"
   },
   "app.host.unreported": {
     "text": "{n, plural, one {# máy chủ} other {# máy chủ}} không báo cáo.",
@@ -3620,40 +3620,40 @@
     "source": "a039dd154df9"
   },
   "app.ids.add_first": {
-    "text": "Hãy thêm một máy và một dịch vụ vào CashPilot trước.",
-    "source": "889b7a55ba37"
+    "text": "Hãy thêm một máy và một dịch vụ vào CashPilotClub trước.",
+    "source": "1a0cfcb6b55c"
   },
   "app.ids.add_hint": {
-    "text": "Một ID mà CashPilot không dùng khi triển khai, chẳng hạn một ID có từ trước khi bạn dùng CashPilot. Nó được giữ ở đây và được đề xuất khi bạn triển khai lại dịch vụ này. CashPilot không coi nó là đang chạy trên máy.",
-    "source": "1222dcc6da78"
+    "text": "Một ID mà CashPilotClub không dùng khi triển khai, chẳng hạn một ID có từ trước khi bạn dùng CashPilotClub. Nó được giữ ở đây và được đề xuất khi bạn triển khai lại dịch vụ này. CashPilotClub không coi nó là đang chạy trên máy.",
+    "source": "3204932bdb21"
   },
   "app.ids.backup": {
-    "text": "Một tệp sao lưu do CashPilot này tạo hoặc khôi phục. Khôi phục lại nó không cần gõ xác nhận.",
-    "source": "c916e75a48d6"
+    "text": "Một tệp sao lưu do CashPilotClub này tạo hoặc khôi phục. Khôi phục lại nó không cần gõ xác nhận.",
+    "source": "ba349c0ef2ba"
   },
   "app.ids.box": {
     "text": "Máy",
     "source": "512fd3c6042c"
   },
   "app.ids.by_node": {
-    "text": "Do chính nút báo cáo, CashPilot không kiểm tra.",
-    "source": "8c16b4ce487d"
+    "text": "Do chính nút báo cáo, CashPilotClub không kiểm tra.",
+    "source": "6e0b5ac45772"
   },
   "app.ids.change": {
     "text": "Thay đổi",
     "source": "c0bf75bd78bf"
   },
   "app.ids.change_confirm": {
-    "text": "Đổi {label} của {service} trên {box}? CashPilot sẽ dựng lại các phiên bản của dịch vụ này trên worker này và các bản sao qua proxy đang chạy của nó. Nhà cung cấp có thể thấy thiết bị mới.",
-    "source": "d0238e8da5c3"
+    "text": "Đổi {label} của {service} trên {box}? CashPilotClub sẽ dựng lại các phiên bản của dịch vụ này trên worker này và các bản sao qua proxy đang chạy của nó. Nhà cung cấp có thể thấy thiết bị mới.",
+    "source": "9c1b8f091d90"
   },
   "app.ids.change_failed": {
     "text": "Không thể đổi ID: {error}",
     "source": "15d663ec97f6"
   },
   "app.ids.change_hint": {
-    "text": "CashPilot tạo lại container {service} trên {box} với ID mới, và không thay đổi gì khác. Đối với nhà cung cấp, đó là một thiết bị mới. Các bản sao thêm và các bản sao qua proxy của nó trên máy này nhận ID tạo từ ID mới: các bản đang chạy sẽ đổi ngay, còn một bản sao qua proxy đang dừng giữ ID cũ cho đến khi bạn thêm lại nó vào proxy của nó.",
-    "source": "e15809d1ec04"
+    "text": "CashPilotClub tạo lại container {service} trên {box} với ID mới, và không thay đổi gì khác. Đối với nhà cung cấp, đó là một thiết bị mới. Các bản sao thêm và các bản sao qua proxy của nó trên máy này nhận ID tạo từ ID mới: các bản đang chạy sẽ đổi ngay, còn một bản sao qua proxy đang dừng giữ ID cũ cho đến khi bạn thêm lại nó vào proxy của nó.",
+    "source": "723689b46a7b"
   },
   "app.ids.change_notes": {
     "text": "{service}: ghi chú thay đổi: {notes}",
@@ -3720,16 +3720,16 @@
     "source": "466c4de8c521"
   },
   "app.ids.forget": {
-    "text": "Quên ID thiết bị này? CashPilot sẽ không thể hiển thị hay đề xuất lại nó.",
-    "source": "0e57c8cfbdd7"
+    "text": "Quên ID thiết bị này? CashPilotClub sẽ không thể hiển thị hay đề xuất lại nó.",
+    "source": "fe6857c48b2a"
   },
   "app.ids.forget_failed": {
     "text": "Không thể quên ID: {error}",
     "source": "4dcefebdc296"
   },
   "app.ids.forget_pending": {
-    "text": "Quên ID thiết bị này? Worker chưa bao giờ xác nhận lần triển khai này, nên máy vẫn có thể khởi động với ID đó. Khi đó CashPilot sẽ không cảnh báo bạn trước khi một máy khác dùng cùng ID.",
-    "source": "40cf3f90a7e0"
+    "text": "Quên ID thiết bị này? Worker chưa bao giờ xác nhận lần triển khai này, nên máy vẫn có thể khởi động với ID đó. Khi đó CashPilotClub sẽ không cảnh báo bạn trước khi một máy khác dùng cùng ID.",
+    "source": "912c10a8d717"
   },
   "app.ids.form_failed": {
     "text": "Không thể tải các dịch vụ và máy: {error}",
@@ -3760,8 +3760,8 @@
     "source": "003487e02aaf"
   },
   "app.ids.no_offers": {
-    "text": "CashPilot không giữ ID cũ nào cho trường này.",
-    "source": "677ffa49245a"
+    "text": "CashPilotClub không giữ ID cũ nào cho trường này.",
+    "source": "afcdbdcdd7f4"
   },
   "app.ids.offers_failed": {
     "text": "Không thể đọc các ID cũ: {error}",
@@ -3852,12 +3852,12 @@
     "source": "0dd3d4b63107"
   },
   "app.image.hint": {
-    "text": "Để trống để dùng image của danh mục. Image tùy chỉnh nhận thông tin đăng nhập {name} của bạn và chạy với đúng những gì danh mục cấp cho {name}: không thêm capability, thiết bị hay cổng nào. CashPilot giữ nó qua mọi lần triển khai lại cho đến khi bạn xóa ô này.",
-    "source": "bcac1b8bed10"
+    "text": "Để trống để dùng image của danh mục. Image tùy chỉnh nhận thông tin đăng nhập {name} của bạn và chạy với đúng những gì danh mục cấp cho {name}: không thêm capability, thiết bị hay cổng nào. CashPilotClub giữ nó qua mọi lần triển khai lại cho đến khi bạn xóa ô này.",
+    "source": "cde780bc9d21"
   },
   "app.image.hint_catalog_html": {
-    "text": "Để trống để dùng image của danh mục (<code>{image}</code>). Image tùy chỉnh nhận thông tin đăng nhập {name} của bạn và chạy với đúng những gì danh mục cấp cho {name}: không thêm capability, thiết bị hay cổng nào. CashPilot giữ nó qua mọi lần triển khai lại cho đến khi bạn xóa ô này.",
-    "source": "b76b9110a48e"
+    "text": "Để trống để dùng image của danh mục (<code>{image}</code>). Image tùy chỉnh nhận thông tin đăng nhập {name} của bạn và chạy với đúng những gì danh mục cấp cho {name}: không thêm capability, thiết bị hay cổng nào. CashPilotClub giữ nó qua mọi lần triển khai lại cho đến khi bạn xóa ô này.",
+    "source": "5c6ca85ceff1"
   },
   "app.image.label": {
     "text": "Image",
@@ -3904,8 +3904,8 @@
     "source": "afc6cf7e238f"
   },
   "app.key.env_same": {
-    "text": "CASHPILOT_ENCRYPTION_KEY chứa cùng khóa đó. Hãy xóa bản sao trong thư mục dữ liệu, và từ đó trở đi CashPilot sẽ đọc khóa từ biến này.",
-    "source": "40c7bb91f6c6"
+    "text": "CASHPILOT_ENCRYPTION_KEY chứa cùng khóa đó. Hãy xóa bản sao trong thư mục dữ liệu, và từ đó trở đi CashPilotClub sẽ đọc khóa từ biến này.",
+    "source": "643b5b523e56"
   },
   "app.key.load_failed": {
     "text": "Không thể tải trạng thái khóa: {error}",
@@ -3928,8 +3928,8 @@
     "source": "86eecaab68b8"
   },
   "app.key.remove_text": {
-    "text": "Sau bước này, CashPilot chỉ có thể đọc thông tin đăng nhập của bạn bằng khóa mà bạn giữ bên ngoài thư mục dữ liệu. Hãy chắc chắn rằng bản sao đó an toàn trước.",
-    "source": "53358aec8075"
+    "text": "Sau bước này, CashPilotClub chỉ có thể đọc thông tin đăng nhập của bạn bằng khóa mà bạn giữ bên ngoài thư mục dữ liệu. Hãy chắc chắn rằng bản sao đó an toàn trước.",
+    "source": "0380ca54d003"
   },
   "app.key.remove_title": {
     "text": "Xóa {path}?",
@@ -3988,16 +3988,16 @@
     "source": "5a0186a04902"
   },
   "app.link.added_text": {
-    "text": "CashPilot đã thêm thiết bị này bằng thông tin đăng nhập được lưu trong Cài đặt → Thu thập thu nhập.",
-    "source": "ad42c6e9163b"
+    "text": "CashPilotClub đã thêm thiết bị này bằng thông tin đăng nhập được lưu trong Cài đặt → Thu thập thu nhập.",
+    "source": "dc24a10a3e4a"
   },
   "app.link.open": {
     "text": "Mở liên kết",
     "source": "aab63f85c7f1"
   },
   "app.link.retrying": {
-    "text": "Nhà cung cấp chưa biết thiết bị mới này. CashPilot sẽ tiếp tục thử thêm nó trong một ngày và báo cho bạn nếu không thể.",
-    "source": "c886f09ad469"
+    "text": "Nhà cung cấp chưa biết thiết bị mới này. CashPilotClub sẽ tiếp tục thử thêm nó trong một ngày và báo cho bạn nếu không thể.",
+    "source": "614745996341"
   },
   "app.link.title": {
     "text": "Liên kết thiết bị này với tài khoản của bạn",
@@ -4140,8 +4140,8 @@
     "source": "43e8a44d5bc9"
   },
   "app.obl.scope_short": {
-    "text": "Các mục này áp dụng cho tất cả những người dùng CashPilot này.",
-    "source": "6fbabfb723b7"
+    "text": "Các mục này áp dụng cho tất cả những người dùng CashPilotClub này.",
+    "source": "932398eef45f"
   },
   "app.obl.snooze": {
     "text": "Tạm hoãn",
@@ -4508,8 +4508,8 @@
     "source": "d7ba844f9ea5"
   },
   "app.rename.shared_note": {
-    "text": "{n, plural, one {# máy vẫn dùng} other {# máy vẫn dùng}} tên thiết bị mà mọi máy từng nhận trước khi CashPilot cấp cho mỗi máy một tên riêng, nên {slug} có thể tính chúng là một thiết bị.",
-    "source": "59f81dcef729"
+    "text": "{n, plural, one {# máy vẫn dùng} other {# máy vẫn dùng}} tên thiết bị mà mọi máy từng nhận trước khi CashPilotClub cấp cho mỗi máy một tên riêng, nên {slug} có thể tính chúng là một thiết bị.",
+    "source": "46ac2aafd701"
   },
   "app.restore.checking": {
     "text": "Đang kiểm tra tệp...",
@@ -4536,8 +4536,8 @@
     "source": "9e2c41120a9a"
   },
   "app.restore.known": {
-    "text": "CashPilot này biết tệp này:",
-    "source": "2de7f6710bbc"
+    "text": "CashPilotClub này biết tệp này:",
+    "source": "790c715bfc20"
   },
   "app.restore.live": {
     "text": "Danh tính này đang chạy, hoặc có thể đang khởi động, trên {boxes}. Hai máy dùng chung một danh tính sẽ trông như một nút đối với nhà cung cấp, và nhà cung cấp có thể gộp hoặc cấm chúng. Hãy gỡ nó ở đó trước.",
@@ -4572,8 +4572,8 @@
     "source": "a76e13b98392"
   },
   "app.restore.unknown_html": {
-    "text": "Tệp này không do CashPilot này tạo ra, nên nó không thể biết danh tính hoặc ví bên trong là của ai. Chỉ khôi phục tệp do chính bạn tạo. Để tiếp tục, hãy nhập <strong>{service}</strong>:",
-    "source": "4fea2e3af5bf"
+    "text": "Tệp này không do CashPilotClub này tạo ra, nên nó không thể biết danh tính hoặc ví bên trong là của ai. Chỉ khôi phục tệp do chính bạn tạo. Để tiếp tục, hãy nhập <strong>{service}</strong>:",
+    "source": "dc4520b80e74"
   },
   "app.restore.volume_html": {
     "text": "volume <code>{volume}</code> tại <code>{target}</code>",
@@ -4596,8 +4596,8 @@
     "source": "422db3ed72c7"
   },
   "app.risk.pool_external": {
-    "text": "Pool giữ phần thưởng cho đến ngưỡng thanh toán của nó. CashPilot liệt kê số dư pool được theo dõi là đã tích lũy. Khoản thanh toán sẽ về ví của bạn.",
-    "source": "70399bcd4de1"
+    "text": "Pool giữ phần thưởng cho đến ngưỡng thanh toán của nó. CashPilotClub liệt kê số dư pool được theo dõi là đã tích lũy. Khoản thanh toán sẽ về ví của bạn.",
+    "source": "0f1370701302"
   },
   "app.risk.pool_internal": {
     "text": "Pool giữ số dư của bạn trong tài khoản của nó cho đến khi bạn yêu cầu rút. Hãy kiểm tra số dư trên bảng điều khiển của pool.",
@@ -4616,8 +4616,8 @@
     "source": "db8a3c7695cf"
   },
   "app.route.ack.net_admin": {
-    "text": "Dịch vụ có NET_ADMIN, nên có thể thay đổi mạng trong namespace của chính nó. CashPilot cấp cho dịch vụ một namespace riêng, có lối ra duy nhất là một cổng kiểm soát giữ tường lửa của proxy. Dù vậy, dịch vụ vẫn ít bị kiềm chế hơn một dịch vụ không có quyền này.",
-    "source": "236da6f8dfea"
+    "text": "Dịch vụ có NET_ADMIN, nên có thể thay đổi mạng trong namespace của chính nó. CashPilotClub cấp cho dịch vụ một namespace riêng, có lối ra duy nhất là một cổng kiểm soát giữ tường lửa của proxy. Dù vậy, dịch vụ vẫn ít bị kiềm chế hơn một dịch vụ không có quyền này.",
+    "source": "f741cfd910cd"
   },
   "app.route.ack.net_raw": {
     "text": "Dịch vụ có NET_RAW, nên có thể gửi gói tin thô. Các gói tin chỉ đến được cổng kiểm soát của nó, nhưng dịch vụ vẫn ít bị kiềm chế hơn một dịch vụ không có quyền này.",
@@ -4712,8 +4712,8 @@
     "source": "494ca78f7374"
   },
   "app.row.custom_no_balance": {
-    "text": "CashPilot không thể đọc thu nhập của dịch vụ tùy chỉnh. Hãy kiểm tra trên bảng điều khiển của chính nhà cung cấp.",
-    "source": "5846619cded4"
+    "text": "CashPilotClub không thể đọc thu nhập của dịch vụ tùy chỉnh. Hãy kiểm tra trên bảng điều khiển của chính nhà cung cấp.",
+    "source": "ee802c35b0b3"
   },
   "app.row.disabled_title": {
     "text": "{name} đã vô hiệu hóa tài khoản này, nên số dư hiển thị là số đọc gần nhất và không thể cập nhật. Thông tin đăng nhập vẫn ổn; chỉ {name} mới có thể bật lại tài khoản.",
@@ -4752,8 +4752,8 @@
     "source": "2e4d5294ceeb"
   },
   "app.row.never_read": {
-    "text": "CashPilot chưa đọc được số dư nào cho dịch vụ này",
-    "source": "73c257f143f3"
+    "text": "CashPilotClub chưa đọc được số dư nào cho dịch vụ này",
+    "source": "2f41c003a14c"
   },
   "app.row.no_container_stats": {
     "text": "Docker không thể báo cáo số liệu của container này",
@@ -4776,8 +4776,8 @@
     "source": "612a3d5f7e4b"
   },
   "app.row.no_reading_title": {
-    "text": "CashPilot không thể đọc số dư này — hãy kiểm tra thông tin đăng nhập dùng để theo dõi thu nhập",
-    "source": "34601e994d8f"
+    "text": "CashPilotClub không thể đọc số dư này — hãy kiểm tra thông tin đăng nhập dùng để theo dõi thu nhập",
+    "source": "825f0e71147d"
   },
   "app.row.no_stats": {
     "text": "Docker không thể báo cáo số liệu cho dịch vụ này",
@@ -4804,8 +4804,8 @@
     "source": "9be36c17be98"
   },
   "app.row.outside_title": {
-    "text": "Được khởi động bên ngoài CashPilot — hãy quản lý nó ở nơi bạn đã khởi động",
-    "source": "37077c1b09f6"
+    "text": "Được khởi động bên ngoài CashPilotClub — hãy quản lý nó ở nơi bạn đã khởi động",
+    "source": "b49d46683902"
   },
   "app.row.payout_details": {
     "text": "Xem chi tiết thanh toán",
@@ -4856,8 +4856,8 @@
     "source": "4b8d64fae5d1"
   },
   "app.row.unmanaged_title": {
-    "text": "Container này được khởi động bên ngoài CashPilot, nên CashPilot không thể dừng, khởi động lại hay đọc nhật ký của nó.",
-    "source": "4ba7f3416f63"
+    "text": "Container này được khởi động bên ngoài CashPilotClub, nên CashPilotClub không thể dừng, khởi động lại hay đọc nhật ký của nó.",
+    "source": "2baf2d327919"
   },
   "app.row.unstable": {
     "text": "không ổn định · {crashes, plural, one {# lần sập} other {# lần sập}}",
@@ -4908,8 +4908,8 @@
     "source": "37b0cbc7aa64"
   },
   "app.services.locked_out_text": {
-    "text": "CashPilot đang chủ động từ chối khóa dùng chung cho {n, plural, =1 {worker này} other {các worker này}} vì việc ghi danh chưa bao giờ hoàn tất. Hãy nâng cấp lên worker phiên bản 1.0.0 trở lên. Với worker Docker, hãy đảm bảo /data có thể ghi và được lưu bền vững. Sau đó mở Đội máy và xóa {n, plural, =1 {worker đó} other {các worker đó}} để {n, plural, =1 {nó} other {chúng}} có thể ghi danh lại.",
-    "source": "08eb81ec2389"
+    "text": "CashPilotClub đang chủ động từ chối khóa dùng chung cho {n, plural, =1 {worker này} other {các worker này}} vì việc ghi danh chưa bao giờ hoàn tất. Hãy nâng cấp lên worker phiên bản 1.0.0 trở lên. Với worker Docker, hãy đảm bảo /data có thể ghi và được lưu bền vững. Sau đó mở Đội máy và xóa {n, plural, =1 {worker đó} other {các worker đó}} để {n, plural, =1 {nó} other {chúng}} có thể ghi danh lại.",
+    "source": "94be6ce6c81c"
   },
   "app.services.refreshed": {
     "text": "Đã làm mới dịch vụ",
@@ -4964,8 +4964,8 @@
     "source": "5761bab478df"
   },
   "app.set.attn.coll_failed_why": {
-    "text": "CashPilot không thể đọc {names}. Chuông cảnh báo liệt kê các lỗi.",
-    "source": "b886fc22994e"
+    "text": "CashPilotClub không thể đọc {names}. Chuông cảnh báo liệt kê các lỗi.",
+    "source": "df0b5ee01e7a"
   },
   "app.set.attn.coll_never_why": {
     "text": "Hãy chạy thu thập để kiểm tra các thông tin đăng nhập đã lưu.",
@@ -4980,8 +4980,8 @@
     "source": "366e8aa8a3b1"
   },
   "app.set.attn.coll_none_why": {
-    "text": "CashPilot chỉ hiển thị thu nhập của những dịch vụ có thông tin đăng nhập bạn thêm ở đây.",
-    "source": "3430891c5d70"
+    "text": "CashPilotClub chỉ hiển thị thu nhập của những dịch vụ có thông tin đăng nhập bạn thêm ở đây.",
+    "source": "84f8ec11dac5"
   },
   "app.set.attn.coll_partial": {
     "text": "{n, plural, other {# bộ thu thập thiếu một giá trị}}",
@@ -4992,8 +4992,8 @@
     "source": "d222e9749504"
   },
   "app.set.attn.coll_partial_why": {
-    "text": "CashPilot bỏ qua {names} cho đến khi mọi giá trị bắt buộc được đặt.",
-    "source": "48bd0b681e21"
+    "text": "CashPilotClub bỏ qua {names} cho đến khi mọi giá trị bắt buộc được đặt.",
+    "source": "1a1ee3bf347d"
   },
   "app.set.attn.coll_stale": {
     "text": "Việc thu thập đã dừng",
@@ -5072,16 +5072,16 @@
     "source": "a1dfde164cd9"
   },
   "app.set.attn.login_expired_why": {
-    "text": "Hiện CashPilot có thể không đọc được số dư đó. Hãy lưu thông tin đăng nhập mới.",
-    "source": "432f3d3e8b5c"
+    "text": "Hiện CashPilotClub có thể không đọc được số dư đó. Hãy lưu thông tin đăng nhập mới.",
+    "source": "a468b393c20e"
   },
   "app.set.attn.login_soon": {
     "text": "Thông tin đăng nhập {name} sắp hết hạn",
     "source": "28ddc33b409f"
   },
   "app.set.attn.login_soon_date": {
-    "text": "Thông tin này có thể ngừng hoạt động vào khoảng {date}. Hãy gia hạn để CashPilot tiếp tục đọc được số dư đó.",
-    "source": "ad4e85c389d1"
+    "text": "Thông tin này có thể ngừng hoạt động vào khoảng {date}. Hãy gia hạn để CashPilotClub tiếp tục đọc được số dư đó.",
+    "source": "3ad1eb9ec239"
   },
   "app.set.attn.login_soon_why": {
     "text": "Thông tin này sắp hết thời hạn sử dụng thông thường. Hãy gia hạn trước khi việc thu thập dừng lại.",
@@ -5092,8 +5092,8 @@
     "source": "a1423ca7e72d"
   },
   "app.set.attn.old_why": {
-    "text": "Hãy cập nhật worker CashPilot trên {boxes}.",
-    "source": "36131035f17b"
+    "text": "Hãy cập nhật worker CashPilotClub trên {boxes}.",
+    "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
     "text": "Không tải được một số mục kiểm tra. Hãy tải lại trang để thử lại.",
@@ -5368,12 +5368,12 @@
     "source": "721ae9495264"
   },
   "app.svc.forget_box_confirm": {
-    "text": "Quên lượt triển khai {slug} trên máy đó? Việc này chỉ xóa bản ghi của CashPilot; không container nào bị động đến.",
-    "source": "a619c9bfef43"
+    "text": "Quên lượt triển khai {slug} trên máy đó? Việc này chỉ xóa bản ghi của CashPilotClub; không container nào bị động đến.",
+    "source": "d013f0ae777a"
   },
   "app.svc.forget_confirm": {
-    "text": "Quên lượt triển khai {slug}? Việc này chỉ xóa bản ghi của CashPilot; không container nào bị động đến.",
-    "source": "7af6ffd691b5"
+    "text": "Quên lượt triển khai {slug}? Việc này chỉ xóa bản ghi của CashPilotClub; không container nào bị động đến.",
+    "source": "dbbea396623c"
   },
   "app.svc.forgotten": {
     "text": "Đã quên lượt triển khai {slug}",
@@ -5448,8 +5448,8 @@
     "source": "6497e4b3d7be"
   },
   "app.time.unreadable": {
-    "text": "CashPilot không thể đọc dấu thời gian này",
-    "source": "c9df710210d0"
+    "text": "CashPilotClub không thể đọc dấu thời gian này",
+    "source": "9b728f590596"
   },
   "app.update.already_running": {
     "text": "Đang có một lần cập nhật chạy — bảng điều khiển có thể khởi động lại bất cứ lúc nào. Hãy tải lại trang này sau một phút.",
@@ -5460,8 +5460,8 @@
     "source": "f21f6c421d91"
   },
   "app.update.confirm": {
-    "text": "Cập nhật CashPilot ngay? Thao tác này kéo các image mới nhất của dòng phiên bản bạn đã ghim và tạo lại các container CashPilot — bảng điều khiển sẽ tạm thời biến mất.",
-    "source": "8b9009df5984"
+    "text": "Cập nhật CashPilotClub ngay? Thao tác này kéo các image mới nhất của dòng phiên bản bạn đã ghim và tạo lại các container CashPilotClub — bảng điều khiển sẽ tạm thời biến mất.",
+    "source": "4635a3207d20"
   },
   "app.update.confirm_worker": {
     "text": "Cập nhật worker ngay? Thao tác này kéo image worker mới nhất của dòng phiên bản bạn đã ghim và tạo lại worker. Bảng điều khiển vẫn giữ nguyên; hãy cập nhật nó bằng docker compose pull && docker compose up -d.",
@@ -5484,16 +5484,16 @@
     "source": "f628e55991dd"
   },
   "app.update.mode_announce_note": {
-    "text": "CashPilot hiển thị bản phát hành mới cho máy chủ này và không bao giờ cập nhật nó. Chọn Cho phép để cập nhật nó từ đây. Dù chọn gì, pipeline của riêng bạn vẫn có thể tiếp tục cập nhật nó.",
-    "source": "28c5bff3be2d"
+    "text": "CashPilotClub hiển thị bản phát hành mới cho máy chủ này và không bao giờ cập nhật nó. Chọn Cho phép để cập nhật nó từ đây. Dù chọn gì, pipeline của riêng bạn vẫn có thể tiếp tục cập nhật nó.",
+    "source": "02a11f79e34e"
   },
   "app.update.mode_label": {
-    "text": "Cập nhật từ CashPilot",
-    "source": "c161e26b8dc3"
+    "text": "Cập nhật từ CashPilotClub",
+    "source": "464e99f2bc2b"
   },
   "app.update.mode_locked": {
-    "text": "Bị khóa trên máy chủ: worker của nó đặt CASHPILOT_UPGRADE_MODE, nên CashPilot chỉ thông báo bản phát hành mới ở đây. Hãy cập nhật nó bên ngoài CashPilot.",
-    "source": "09dd4b13ce3f"
+    "text": "Bị khóa trên máy chủ: worker của nó đặt CASHPILOT_UPGRADE_MODE, nên CashPilotClub chỉ thông báo bản phát hành mới ở đây. Hãy cập nhật nó bên ngoài CashPilotClub.",
+    "source": "60d254eb1ba9"
   },
   "app.update.mode_managed": {
     "text": "Cho phép",
@@ -5512,12 +5512,12 @@
     "source": "431fd48839ed"
   },
   "app.update.not_compose_html": {
-    "text": "Bản cài đặt này không do Docker Compose quản lý, nên CashPilot không thể tự cập nhật. Hãy cập nhật thủ công: kéo các image mới, rồi tạo lại các container <code>cashpilot-ui</code> và <code>cashpilot-worker</code> theo cách bạn đã tạo chúng. Nếu bản cài đặt ghim thẻ image, hãy đặt thẻ mới trước khi tạo lại container.",
-    "source": "ac863f02a9f4"
+    "text": "Bản cài đặt này không do Docker Compose quản lý, nên CashPilotClub không thể tự cập nhật. Hãy cập nhật thủ công: kéo các image mới, rồi tạo lại các container <code>cashpilot-ui</code> và <code>cashpilot-worker</code> theo cách bạn đã tạo chúng. Nếu bản cài đặt ghim thẻ image, hãy đặt thẻ mới trước khi tạo lại container.",
+    "source": "af7fce8e0398"
   },
   "app.update.patch_note": {
-    "text": "Cài bản vá mới nhất của dòng phiên bản bạn đã ghim và tạo lại các container CashPilot.",
-    "source": "176e12d00ff9"
+    "text": "Cài bản vá mới nhất của dòng phiên bản bạn đã ghim và tạo lại các container CashPilotClub.",
+    "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
     "text": "Hoặc sao chép các dòng từ \"# BEGIN socket proxy policy\" đến \"# END socket proxy policy\", và các dòng CASHPILOT_PROXY_POLICY, từ",
@@ -5656,12 +5656,12 @@
     "source": "855623417294"
   },
   "app.vol.desktop_critical": {
-    "text": "Không có gì bị gỡ khỏi {box}. Dữ liệu của {slug} ở đó chứa danh tính nút hoặc ví, và CashPilot Desktop chỉ xóa dữ liệu đó trên chính máy tính đó. Để chỉ gỡ container, hãy nhấn Gỡ lần nữa và giữ dữ liệu.",
-    "source": "4252842e7b7c"
+    "text": "Không có gì bị gỡ khỏi {box}. Dữ liệu của {slug} ở đó chứa danh tính nút hoặc ví, và CashPilotClub Desktop chỉ xóa dữ liệu đó trên chính máy tính đó. Để chỉ gỡ container, hãy nhấn Gỡ lần nữa và giữ dữ liệu.",
+    "source": "851e4a5ff764"
   },
   "app.vol.desktop_partial": {
-    "text": "Không có gì bị gỡ khỏi {box}. Dữ liệu của {slug} ở đó chứa một bản khôi phục dở dang, và CashPilot Desktop chỉ xóa dữ liệu đó trên chính máy tính đó. Gỡ không thể hoàn tất khi dữ liệu đó còn: hãy xóa nó trong CashPilot Desktop trên máy tính đó.",
-    "source": "22ef38bd862f"
+    "text": "Không có gì bị gỡ khỏi {box}. Dữ liệu của {slug} ở đó chứa một bản khôi phục dở dang, và CashPilotClub Desktop chỉ xóa dữ liệu đó trên chính máy tính đó. Gỡ không thể hoàn tất khi dữ liệu đó còn: hãy xóa nó trong CashPilotClub Desktop trên máy tính đó.",
+    "source": "5750411351db"
   },
   "app.vol.done_but": {
     "text": "{done}. {notes}",
@@ -5728,12 +5728,12 @@
     "source": "9d922bcd6d07"
   },
   "app.wallet.created_intro": {
-    "text": "CashPilot đã tạo một ví mới cho {slug} trên {box}. 12 từ này là cụm từ khôi phục của nó. CashPilot không giữ lại chúng.",
-    "source": "91e43e86572f"
+    "text": "CashPilotClub đã tạo một ví mới cho {slug} trên {box}. 12 từ này là cụm từ khôi phục của nó. CashPilotClub không giữ lại chúng.",
+    "source": "ed9e3002b136"
   },
   "app.wallet.hint": {
-    "text": "CashPilot không bao giờ lưu cụm từ khôi phục. Nó chỉ nằm trong volume dữ liệu riêng của nút, trên máy chạy nút đó. Cụm từ của ví mới chỉ hiển thị một lần, ngay sau khi triển khai: hãy ghi lại. Triển khai lại sẽ giữ ví mà nút đang có.",
-    "source": "32f991eead56"
+    "text": "CashPilotClub không bao giờ lưu cụm từ khôi phục. Nó chỉ nằm trong volume dữ liệu riêng của nút, trên máy chạy nút đó. Cụm từ của ví mới chỉ hiển thị một lần, ngay sau khi triển khai: hãy ghi lại. Triển khai lại sẽ giữ ví mà nút đang có.",
+    "source": "d0744604e67c"
   },
   "app.wallet.import": {
     "text": "Dùng ví tôi đã có",
@@ -5836,8 +5836,8 @@
     "source": "90dd1867abfc"
   },
   "app.wiz.install_app": {
-    "text": "Hãy cài ứng dụng trên thiết bị của bạn, sau đó CashPilot sẽ tự động theo dõi thu nhập của bạn.",
-    "source": "c124df6b46f5"
+    "text": "Hãy cài ứng dụng trên thiết bị của bạn, sau đó CashPilotClub sẽ tự động theo dõi thu nhập của bạn.",
+    "source": "d4e3415006ef"
   },
   "app.wiz.load_failed": {
     "text": "Không thể tải dịch vụ. API có đang chạy không?",
@@ -5856,8 +5856,8 @@
     "source": "2e227f3518de"
   },
   "app.wiz.no_image_html": {
-    "text": "<strong>Chỉ dành cho {platforms}.</strong> Không có image Docker, nên CashPilot không thể triển khai dịch vụ này.",
-    "source": "d77ed5aa45b0"
+    "text": "<strong>Chỉ dành cho {platforms}.</strong> Không có image Docker, nên CashPilotClub không thể triển khai dịch vụ này.",
+    "source": "3605b5237453"
   },
   "app.wiz.no_services": {
     "text": "Không tìm thấy dịch vụ nào cho các hạng mục đã chọn.",
@@ -5900,8 +5900,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.pool_html": {
-    "text": "<strong>Pool được theo dõi.</strong> CashPilot không chạy máy đào nào cho pool này. Hãy trỏ máy đào của bạn tới pool, rồi lưu địa chỉ nhận thanh toán, và CashPilot sẽ đọc số dư mà pool đang giữ cho bạn.",
-    "source": "2b4ceed6cff7"
+    "text": "<strong>Pool được theo dõi.</strong> CashPilotClub không chạy máy đào nào cho pool này. Hãy trỏ máy đào của bạn tới pool, rồi lưu địa chỉ nhận thanh toán, và CashPilotClub sẽ đọc số dư mà pool đang giữ cho bạn.",
+    "source": "e56e7bc2d004"
   },
   "app.wiz.pool_notice": {
     "text": "Pool được theo dõi — máy đào của bạn, địa chỉ nhận thanh toán của bạn",
@@ -6000,16 +6000,16 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "CashPilot không có tính năng đặt lại qua e-mail. Người chạy máy chủ có thể làm việc này từ console của container CashPilot UI: <code>python -m app.users list</code> liệt kê các tài khoản, sau đó <code>python -m app.users reset-password USERNAME</code> đặt mật khẩu mới. Dịch vụ, thu nhập và thông tin đăng nhập đã lưu của bạn không bị ảnh hưởng. Đừng xóa volume dữ liệu: làm vậy sẽ xóa thông tin đăng nhập đã lưu của bạn. Các bước đầy đủ: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "ccd5b443a8df"
+    "text": "CashPilotClub không có tính năng đặt lại qua e-mail. Người chạy máy chủ có thể làm việc này từ console của container CashPilotClub UI: <code>python -m app.users list</code> liệt kê các tài khoản, sau đó <code>python -m app.users reset-password USERNAME</code> đặt mật khẩu mới. Dịch vụ, thu nhập và thông tin đăng nhập đã lưu của bạn không bị ảnh hưởng. Đừng xóa volume dữ liệu: làm vậy sẽ xóa thông tin đăng nhập đã lưu của bạn. Các bước đầy đủ: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
+    "source": "08c4d8b21265"
   },
   "auth.have_account_html": {
     "text": "Đã có tài khoản? <a href=\"{base}/login\">Đăng nhập</a>",
     "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
-    "text": "Đăng nhập vào bản cài đặt CashPilot của bạn",
-    "source": "acec6631f063"
+    "text": "Đăng nhập vào bản cài đặt CashPilotClub của bạn",
+    "source": "e90396978951"
   },
   "auth.login.title": {
     "text": "Đăng nhập",
@@ -6108,8 +6108,8 @@
     "source": "1900151c214d"
   },
   "base.home": {
-    "text": "Trang chủ CashPilot",
-    "source": "dc5d32853859"
+    "text": "Trang chủ CashPilotClub",
+    "source": "c5d12fee2a3b"
   },
   "base.nav.activity": {
     "text": "Hoạt động",
@@ -6284,8 +6284,8 @@
     "source": "0b7ffade2c9c"
   },
   "catalog.title": {
-    "text": "Danh mục dịch vụ - CashPilot",
-    "source": "653e1ee431c2"
+    "text": "Danh mục dịch vụ - CashPilotClub",
+    "source": "f37c14ffc96d"
   },
   "claims.api.bad_mark": {
     "text": "Hãy đánh dấu là đã nhận hoặc đã bỏ qua.",
@@ -6756,8 +6756,8 @@
     "source": "604dce445e32"
   },
   "dashboard.title": {
-    "text": "Bảng điều khiển - CashPilot",
-    "source": "91edd9180b19"
+    "text": "Bảng điều khiển - CashPilotClub",
+    "source": "b49d8c7fc620"
   },
   "dashboard.usage.all_containers": {
     "text": "Tất cả container",
@@ -6800,8 +6800,8 @@
     "source": "75a288c0d689"
   },
   "dashboard.waiting.scope": {
-    "text": "Xong, Tạm hoãn và Tắt tiếng áp dụng cho mọi người dùng CashPilot này.",
-    "source": "a436348b1e60"
+    "text": "Xong, Tạm hoãn và Tắt tiếng áp dụng cho mọi người dùng CashPilotClub này.",
+    "source": "2c251430f99c"
   },
   "dashboard.waiting.settings": {
     "text": "Cài đặt thông báo",
@@ -6876,8 +6876,8 @@
     "source": "2f507e563410"
   },
   "err.captcha.cashpilot_captcha_provider_not_provider": {
-    "text": "CASHPILOT_CAPTCHA_PROVIDER={name} không phải là nhà cung cấp mà CashPilot biết. Hãy đặt nó thành một trong {providers}, hoặc xóa nó để tắt CAPTCHA khi đăng nhập.",
-    "source": "7adcb11886ec"
+    "text": "CASHPILOT_CAPTCHA_PROVIDER={name} không phải là nhà cung cấp mà CashPilotClub biết. Hãy đặt nó thành một trong {providers}, hoặc xóa nó để tắt CAPTCHA khi đăng nhập.",
+    "source": "c32a7252ecde"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address} không phải là địa chỉ IPv4",
@@ -6908,8 +6908,8 @@
     "source": "df860c6603a7"
   },
   "err.compose_generator.needs_gpu_cashpilot_cannot_tell": {
-    "text": "{name} cần GPU {vendor}, và CashPilot không xác định được worker này sẽ chuyển vào render node nào: {exc} Vì vậy dịch vụ này không có bản xuất compose cho worker này. Hãy triển khai nó từ bảng điều khiển.",
-    "source": "b2de9b7e99d0"
+    "text": "{name} cần GPU {vendor}, và CashPilotClub không xác định được worker này sẽ chuyển vào render node nào: {exc} Vì vậy dịch vụ này không có bản xuất compose cho worker này. Hãy triển khai nó từ bảng điều khiển.",
+    "source": "f4008a0c0b29"
   },
   "err.compose_generator.needs_gpu_which_compose_file": {
     "text": "{name} cần GPU {vendor}, mà một file compose chuyển vào qua render node của máy chạy nó, và các node này khác nhau giữa các máy. Hãy xuất nó cho worker sẽ chạy nó (worker_id), để file ghi đúng node của worker đó, hoặc triển khai nó từ bảng điều khiển.",
@@ -6920,8 +6920,8 @@
     "source": "a967f2975dad"
   },
   "err.compose_generator.runs_only_behind_cashpilot_worker": {
-    "text": "{name} chỉ chạy sau hàng rào LAN của một worker CashPilot, nên không có bản xuất Compose. Hãy triển khai nó từ bảng điều khiển.",
-    "source": "0f8acb4e1a2a"
+    "text": "{name} chỉ chạy sau hàng rào LAN của một worker CashPilotClub, nên không có bản xuất Compose. Hãy triển khai nó từ bảng điều khiển.",
+    "source": "22f05bc95845"
   },
   "err.compose_generator.service_has_no_docker_image": {
     "text": "Dịch vụ {slug} không có image Docker",
@@ -6936,8 +6936,8 @@
     "source": "e4c72ef4a9b0"
   },
   "err.custom_services.cashpilot_sets_variables_itself_worker": {
-    "text": "CashPilot tự đặt các biến {env_prefix}, nên worker từ chối {key}",
-    "source": "57a39b65ad08"
+    "text": "CashPilotClub tự đặt các biến {env_prefix}, nên worker từ chối {key}",
+    "source": "b8a0ac758653"
   },
   "err.custom_services.command_must_one_line_most": {
     "text": "Lệnh phải nằm trên một dòng, tối đa {max_command} ký tự",
@@ -6992,8 +6992,8 @@
     "source": "cd4cac92bbdf"
   },
   "err.database.cannot_persist_credential_encryption_key": {
-    "text": "Không thể lưu khóa mã hóa thông tin đăng nhập vào {fernet_key_file}: {fernet_key_persist_error}. Thông tin đăng nhập được mã hóa lúc này sẽ vĩnh viễn không đọc được sau khi khởi động lại, nên CashPilot từ chối khởi động. Hãy sửa quyền hoặc điểm gắn volume của thư mục dữ liệu (CASHPILOT_DATA_DIR), cung cấp khóa qua CASHPILOT_ENCRYPTION_KEY hoặc CASHPILOT_ENCRYPTION_KEY_FILE, hoặc đặt CASHPILOT_ALLOW_EPHEMERAL_KEY=true nếu bạn thực sự muốn một bản cài đặt dùng một lần.",
-    "source": "03003e0a9cb6"
+    "text": "Không thể lưu khóa mã hóa thông tin đăng nhập vào {fernet_key_file}: {fernet_key_persist_error}. Thông tin đăng nhập được mã hóa lúc này sẽ vĩnh viễn không đọc được sau khi khởi động lại, nên CashPilotClub từ chối khởi động. Hãy sửa quyền hoặc điểm gắn volume của thư mục dữ liệu (CASHPILOT_DATA_DIR), cung cấp khóa qua CASHPILOT_ENCRYPTION_KEY hoặc CASHPILOT_ENCRYPTION_KEY_FILE, hoặc đặt CASHPILOT_ALLOW_EPHEMERAL_KEY=true nếu bạn thực sự muốn một bản cài đặt dùng một lần.",
+    "source": "3e2e3dceaf91"
   },
   "err.database.credential_encryption_key_temporary": {
     "text": "khóa mã hóa thông tin đăng nhập chỉ là tạm thời",
@@ -7008,8 +7008,8 @@
     "source": "0c13e52edc6c"
   },
   "err.gpu.cashpilot_could_not_read_machine": {
-    "text": "CashPilot không đọc được GPU của máy này ({reason}), nên không thể chọn render node {vendor_names} để chuyển vào.",
-    "source": "b73484934fda"
+    "text": "CashPilotClub không đọc được GPU của máy này ({reason}), nên không thể chọn render node {vendor_names} để chuyển vào.",
+    "source": "e2c9e2d12752"
   },
   "err.gpu.empty": {
     "text": "{path} trống",
@@ -7140,8 +7140,8 @@
     "source": "073cfa0f91ae"
   },
   "err.layers.no_gvisor": {
-    "text": "Worker này không có runtime gVisor được đăng ký với --network=host (runsc-hostnet), thứ mà DNS của Docker cần trên mạng của CashPilot. Hãy chạy lệnh cài đặt gVisor từ trang Đội máy, hoặc giữ {service} ở Tiêu chuẩn (Standard).",
-    "source": "0436edbadb93"
+    "text": "Worker này không có runtime gVisor được đăng ký với --network=host (runsc-hostnet), thứ mà DNS của Docker cần trên mạng của CashPilotClub. Hãy chạy lệnh cài đặt gVisor từ trang Đội máy, hoặc giữ {service} ở Tiêu chuẩn (Standard).",
+    "source": "9b9de47b6d8b"
   },
   "err.layers.no_gvisor_raw": {
     "text": "{service} cần raw socket, và worker này không có runtime gVisor được đăng ký với --network=host và --net-raw (runsc-hostnet-raw). Hãy chạy lệnh cài đặt gVisor từ trang Đội máy, hoặc giữ {service} ở Tiêu chuẩn (Standard).",
@@ -7452,8 +7452,8 @@
     "source": "8849f080c20f"
   },
   "err.orchestrator.not_updating_docker_socket_proxy": {
-    "text": "Không cập nhật: Docker socket proxy sẽ từ chối tạo lại {refused}. Compose sẽ dừng giữa chừng. Có thể cho phép một thư mục trên máy chủ bằng cách thêm nó vào {env} trong tệp .env cạnh tệp compose của bạn; mọi thứ khác phải được bỏ khỏi các dịch vụ CashPilot trong tệp đó, hoặc hãy cập nhật thủ công: {manual}",
-    "source": "2e437d7e9e17"
+    "text": "Không cập nhật: Docker socket proxy sẽ từ chối tạo lại {refused}. Compose sẽ dừng giữa chừng. Có thể cho phép một thư mục trên máy chủ bằng cách thêm nó vào {env} trong tệp .env cạnh tệp compose của bạn; mọi thứ khác phải được bỏ khỏi các dịch vụ CashPilotClub trong tệp đó, hoặc hãy cập nhật thủ công: {manual}",
+    "source": "23fa21144145"
   },
   "err.orchestrator.not_updating_drift": {
     "text": "Không cập nhật: {drift}. Điều này xảy ra khi một cổng hoặc địa chỉ được đặt trên dòng lệnh (ví dụ CASHPILOT_UI_PORT=8088 docker compose up -d). Quá trình cập nhật không thể thấy shell của bạn, chỉ thấy tệp .env cạnh tệp compose của bạn. Hãy đặt các giá trị ở đó, hoặc cập nhật thủ công: {manual}",
@@ -7592,8 +7592,8 @@
     "source": "08f262647485"
   },
   "err.orchestrator.runs_init_system_main_process": {
-    "text": "{image} chạy một hệ thống init làm tiến trình chính (/sbin/init, thường là systemd), vốn cần một container đặc quyền có cây cgroup của máy chủ. CashPilot không bao giờ cấp quyền đó, nên container sẽ thoát ngay và khởi động lại mãi mãi. Hãy dùng tag không có init của image (thường là ':lite') hoặc image trong danh mục.",
-    "source": "0433645c9a30"
+    "text": "{image} chạy một hệ thống init làm tiến trình chính (/sbin/init, thường là systemd), vốn cần một container đặc quyền có cây cgroup của máy chủ. CashPilotClub không bao giờ cấp quyền đó, nên container sẽ thoát ngay và khởi động lại mãi mãi. Hãy dùng tag không có init của image (thường là ':lite') hoặc image trong danh mục.",
+    "source": "cfd9fb15f2a7"
   },
   "err.orchestrator.runtime_settings_give_runtime_which": {
     "text": "Thiết lập runtime gán cho {slug} runtime {runtime}, mà Docker daemon của máy chủ này không cung cấp. Có sẵn: {available}. Hãy đăng ký nó trong /etc/docker/daemon.json và khởi động lại Docker, hoặc thay đổi CASHPILOT_CONTAINER_RUNTIME.",
@@ -7728,16 +7728,16 @@
     "source": "102285c9d7bf"
   },
   "err.proxies.host_changed_type_again": {
-    "text": "Máy chủ hoặc cổng đã thay đổi, nên hãy nhập lại {what}, hoặc đánh dấu {remove} để lưu mà không có {n, plural, =1 {giá trị đó} one {# giá trị đó} other {các giá trị đó}}. CashPilot không bao giờ gửi một bí mật đã lưu tới một máy chủ khác với máy chủ mà bí mật đó được nhập cho.",
-    "source": "e30203aa0900"
+    "text": "Máy chủ hoặc cổng đã thay đổi, nên hãy nhập lại {what}, hoặc đánh dấu {remove} để lưu mà không có {n, plural, =1 {giá trị đó} one {# giá trị đó} other {các giá trị đó}}. CashPilotClub không bao giờ gửi một bí mật đã lưu tới một máy chủ khác với máy chủ mà bí mật đó được nhập cho.",
+    "source": "0c19d37a3d9d"
   },
   "err.proxies.host_must_host_name_ipv4": {
     "text": "Máy chủ phải là tên máy chủ hoặc địa chỉ IPv4",
     "source": "84648ff8c4c2"
   },
   "err.proxies.login_server_changed_type_again": {
-    "text": "Máy chủ đăng nhập đã thay đổi, nên hãy nhập lại {what}. CashPilot không bao giờ gửi một bí mật đã lưu tới máy chủ mà nó không được nhập cho.",
-    "source": "5ca16855de92"
+    "text": "Máy chủ đăng nhập đã thay đổi, nên hãy nhập lại {what}. CashPilotClub không bao giờ gửi một bí mật đã lưu tới máy chủ mà nó không được nhập cho.",
+    "source": "08962b645bdf"
   },
   "err.proxies.login_server_must_https_url": {
     "text": "Máy chủ đăng nhập phải là một URL https:// không có tên người dùng, mật khẩu, query hay fragment",
@@ -7852,12 +7852,12 @@
     "source": "8155e6eece0b"
   },
   "err.proxy_tunnel.container_named_cashpilot_did_not": {
-    "text": "Một container tên {final} không do CashPilot tạo đang cản đường",
-    "source": "e5054c3d52f3"
+    "text": "Một container tên {final} không do CashPilotClub tạo đang cản đường",
+    "source": "72cf51860262"
   },
   "err.proxy_tunnel.container_named_cashpilot_did_not_2": {
-    "text": "Một container tên {name} không do CashPilot tạo đang cản đường, nên {keep} và đường hầm của nó được giữ nguyên. Hãy gỡ hoặc đổi tên container đó rồi triển khai lại.",
-    "source": "c25bd71ca2c3"
+    "text": "Một container tên {name} không do CashPilotClub tạo đang cản đường, nên {keep} và đường hầm của nó được giữ nguyên. Hãy gỡ hoặc đổi tên container đó rồi triển khai lại.",
+    "source": "10ae2035759d"
   },
   "err.proxy_tunnel.copies_could_not_move_back": {
     "text": "{why}, và các bản sao của nó không thể chuyển trở lại vào {name} ({exc})",
@@ -7924,8 +7924,8 @@
     "source": "c951639b0d23"
   },
   "err.proxy_tunnel.could_not_record_good": {
-    "text": "CashPilot không thể lưu vào đĩa việc {name} {stopped, select, yes {đã bị dừng} other {không còn bị dừng}} ({exc})",
-    "source": "5acd1f25ff29"
+    "text": "CashPilotClub không thể lưu vào đĩa việc {name} {stopped, select, yes {đã bị dừng} other {không còn bị dừng}} ({exc})",
+    "source": "484771247089"
   },
   "err.proxy_tunnel.could_not_record_left": {
     "text": "Không ghi lại được rằng {name} {stopped, select, yes {đã bị dừng} other {không còn bị dừng}} ({exc}); nó được giữ nguyên",
@@ -7980,8 +7980,8 @@
     "source": "423923318c41"
   },
   "err.proxy_tunnel.holds_which_proxied_copy_never": {
-    "text": "{name} chứa {held, select, devices {thiết bị của máy chủ} requests {yêu cầu thiết bị} gpu {một quyền GPU của danh mục} other {{caps}}}, thứ mà một bản sao qua proxy không bao giờ được cấp, nên nó không được di chuyển, và mọi bản sao khác trong đường hầm của nó cũng vậy. Hãy gỡ {name}, rồi triển khai lại từ CashPilot nếu bạn muốn dùng nó.",
-    "source": "1b147a2e1e29"
+    "text": "{name} chứa {held, select, devices {thiết bị của máy chủ} requests {yêu cầu thiết bị} gpu {một quyền GPU của danh mục} other {{caps}}}, thứ mà một bản sao qua proxy không bao giờ được cấp, nên nó không được di chuyển, và mọi bản sao khác trong đường hầm của nó cũng vậy. Hãy gỡ {name}, rồi triển khai lại từ CashPilotClub nếu bạn muốn dùng nó.",
+    "source": "b7b60eccd393"
   },
   "err.proxy_tunnel.left_deploy_did_not_finish": {
     "text": "{name} được để lại bởi một lần triển khai chưa hoàn tất, nên nó được giữ nguyên",
@@ -8000,8 +8000,8 @@
     "source": "dff145ffbeeb"
   },
   "err.proxy_tunnel.network_named_cashpilot_did_not": {
-    "text": "Một mạng tên {name} không do CashPilot tạo đang gây cản trở",
-    "source": "0fa999060a6a"
+    "text": "Một mạng tên {name} không do CashPilotClub tạo đang gây cản trở",
+    "source": "6c5a22395941"
   },
   "err.proxy_tunnel.no_proxied_copy_through_proxy": {
     "text": "Không có bản sao qua proxy nào của {slug} qua proxy {proxy_id} trên worker này",
@@ -8284,8 +8284,8 @@
     "source": "91c5452c0b3f"
   },
   "err.wallet_seed.node_already_has_another_wallet": {
-    "text": "Nút này đã có một ví khác, và CashPilot không thay thế ví. Hãy hiện cụm từ khôi phục của nó từ bảng điều khiển trước; để đổi ví, hãy gỡ dịch vụ cùng dữ liệu của nó. Chưa triển khai gì.",
-    "source": "fdee605a814b"
+    "text": "Nút này đã có một ví khác, và CashPilotClub không thay thế ví. Hãy hiện cụm từ khôi phục của nó từ bảng điều khiển trước; để đổi ví, hãy gỡ dịch vụ cùng dữ liệu của nó. Chưa triển khai gì.",
+    "source": "4ed41f47c9cc"
   },
   "err.wallet_seed.node_has_no_wallet_file": {
     "text": "Nút này không có file ví.",
@@ -8296,20 +8296,20 @@
     "source": "f16873ceb588"
   },
   "err.wallet_seed.node_s_config_file_not": {
-    "text": "File cấu hình của nút không phải là một mapping YAML, nên CashPilot không thay đổi nó. Chưa triển khai gì.",
-    "source": "eaa2355b49bb"
+    "text": "File cấu hình của nút không phải là một mapping YAML, nên CashPilotClub không thay đổi nó. Chưa triển khai gì.",
+    "source": "b933ed73e266"
   },
   "err.wallet_seed.node_s_config_file_not_2": {
-    "text": "File cấu hình của nút không phải là YAML hợp lệ, nên CashPilot không thay đổi nó. Hãy sửa hoặc xóa nó, rồi triển khai lại. Chưa triển khai gì.",
-    "source": "4ae8c0bb2920"
+    "text": "File cấu hình của nút không phải là YAML hợp lệ, nên CashPilotClub không thay đổi nó. Hãy sửa hoặc xóa nó, rồi triển khai lại. Chưa triển khai gì.",
+    "source": "c3b0ad4725bd"
   },
   "err.wallet_seed.node_s_image_could_not": {
     "text": "Image của nút không tạo được ví. Chưa triển khai gì.",
     "source": "831f60fc3e41"
   },
   "err.wallet_seed.node_s_image_did_not": {
-    "text": "Image của nút không in ra một ví mà CashPilot đọc được. Chưa triển khai gì.",
-    "source": "0f084b7efb1e"
+    "text": "Image của nút không in ra một ví mà CashPilotClub đọc được. Chưa triển khai gì.",
+    "source": "3727900a9b5d"
   },
   "err.wallet_seed.not_bip39_words": {
     "text": "{n, plural, =1 {Từ {list} không phải là một từ BIP-39.} one {Các từ {list} không phải là từ BIP-39.} other {Các từ {list} không phải là từ BIP-39.}} Hãy kiểm tra chính tả.",
@@ -8352,8 +8352,8 @@
     "source": "cd589971234f"
   },
   "fleet.add.copy_selected": {
-    "text": "Trang này không dùng https, nên CashPilot không truy cập được bộ nhớ tạm. Văn bản đã được chọn, hãy nhấn Ctrl/Cmd+C.",
-    "source": "81096146b7ef"
+    "text": "Trang này không dùng https, nên CashPilotClub không truy cập được bộ nhớ tạm. Văn bản đã được chọn, hãy nhấn Ctrl/Cmd+C.",
+    "source": "db8bb79a5deb"
   },
   "fleet.add.deploy_image_html": {
     "text": "Triển khai <code>{image}</code> trên mỗi máy chủ, hoặc cài <a href=\"https://github.com/GeiserX/CashPilot-android\">ứng dụng Android</a> trên điện thoại của bạn.",
@@ -8364,8 +8364,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Trên máy tính có <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilot Desktop</a>, chọn <strong>Tham gia CashPilot của tôi</strong> (ở lần chạy đầu tiên, hoặc trong Cài đặt, mục <strong>Cách máy tính này chạy</strong>). Nhấn <strong>Sao chép</strong> bên dưới và dán khối văn bản vào <strong>Dán từ Thêm máy</strong>.",
-    "source": "14729f773e66"
+    "text": "Trên máy tính có <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, chọn <strong>Tham gia CashPilotClub của tôi</strong> (ở lần chạy đầu tiên, hoặc trong Cài đặt, mục <strong>Cách máy tính này chạy</strong>). Nhấn <strong>Sao chép</strong> bên dưới và dán khối văn bản vào <strong>Dán từ Thêm máy</strong>. Trong Desktop 1.7.0, tùy chọn tham gia có tên là “Join my CashPilot”.",
+    "source": "70fd9b0e69cb"
   },
   "fleet.add.docker_env": {
     "text": "Với worker Docker, hãy đặt các biến môi trường sau:",
@@ -8380,8 +8380,8 @@
     "source": "ec963ffc911b"
   },
   "fleet.add.key_note_html": {
-    "text": "Đây là khóa ghi danh. Đó là <code>CASHPILOT_API_KEY</code> trên container UI khi biến đó được đặt. Nếu không, CashPilot tạo khóa trong <code>/fleet/.fleet_key</code>. Hãy dùng cùng một khóa trên tất cả worker. Mỗi worker chỉ dùng khóa này để tham gia, sau đó nhận khóa riêng.",
-    "source": "6f7086cbc990"
+    "text": "Đây là khóa ghi danh. Đó là <code>CASHPILOT_API_KEY</code> trên container UI khi biến đó được đặt. Nếu không, CashPilotClub tạo khóa trong <code>/fleet/.fleet_key</code>. Hãy dùng cùng một khóa trên tất cả worker. Mỗi worker chỉ dùng khóa này để tham gia, sau đó nhận khóa riêng.",
+    "source": "66ddc3527277"
   },
   "fleet.add.loopback_html": {
     "text": "Trang này đang mở trên một địa chỉ loopback, mà máy chủ khác không thể truy cập. Hãy đặt địa chỉ LAN hoặc Tailscale của máy chủ này vào <code>CASHPILOT_UI_URL</code>. Bản cài đặt mặc định chỉ lắng nghe trên 127.0.0.1, nên hãy đặt <code>CASHPILOT_BIND_ADDR</code> trước (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">cách làm</a>).",
@@ -8408,8 +8408,8 @@
     "source": "64889907a987"
   },
   "fleet.add.way.desktop": {
-    "text": "Máy tính có CashPilot Desktop",
-    "source": "e7d8fea6c6e0"
+    "text": "Máy tính có CashPilotClub Desktop",
+    "source": "c76f4ea4f4bc"
   },
   "fleet.add.way.docker": {
     "text": "Docker",
@@ -8424,8 +8424,8 @@
     "source": "fd04ca1abbab"
   },
   "fleet.boxes.meta": {
-    "text": "Mỗi máy chạy một worker CashPilot. Các container được liệt kê theo thứ tự worker báo cáo.",
-    "source": "11cabf94e630"
+    "text": "Mỗi máy chạy một worker CashPilotClub. Các container được liệt kê theo thứ tự worker báo cáo.",
+    "source": "302208ee6e3a"
   },
   "fleet.boxes.title": {
     "text": "Máy",
@@ -8496,8 +8496,8 @@
     "source": "f81492c84446"
   },
   "fleet.copy.device_retrying": {
-    "text": "Thiết bị mới {id}: CashPilot sẽ tiếp tục thử thêm thiết bị vào tài khoản của bạn trong một ngày và báo cho bạn nếu không thể.",
-    "source": "fad337c33170"
+    "text": "Thiết bị mới {id}: CashPilotClub sẽ tiếp tục thử thêm thiết bị vào tài khoản của bạn trong một ngày và báo cho bạn nếu không thể.",
+    "source": "710f48761bca"
   },
   "fleet.copy.device_steps": {
     "text": "Thiết bị mới {id}: {steps}",
@@ -8544,8 +8544,8 @@
     "source": "db14a7206c45"
   },
   "fleet.copy.explain.f2_unknown_html": {
-    "text": "Lưu lượng của nó đi ra qua proxy. Nhà cung cấp thấy <strong>thêm một thiết bị</strong>. CashPilot chỉ kiểm tra rằng IP của proxy là một IP khác khi máy biết IP riêng của nó.",
-    "source": "faaecc45152b"
+    "text": "Lưu lượng của nó đi ra qua proxy. Nhà cung cấp thấy <strong>thêm một thiết bị</strong>. CashPilotClub chỉ kiểm tra rằng IP của proxy là một IP khác khi máy biết IP riêng của nó.",
+    "source": "0d2ed8b36922"
   },
   "fleet.copy.explain.f3_html": {
     "text": "<strong>Bản gốc không thay đổi.</strong> Nó tiếp tục chạy trên đường truyền riêng của máy.",
@@ -8556,8 +8556,8 @@
     "source": "5b637280e53a"
   },
   "fleet.copy.explain.f5": {
-    "text": "Một số dịch vụ không thể chạy sau proxy, và một số nhà cung cấp cấm dùng proxy. CashPilot từ chối loại thứ nhất, và yêu cầu bạn chấp nhận rủi ro của loại thứ hai.",
-    "source": "ab20fe2b2392"
+    "text": "Một số dịch vụ không thể chạy sau proxy, và một số nhà cung cấp cấm dùng proxy. CashPilotClub từ chối loại thứ nhất, và yêu cầu bạn chấp nhận rủi ro của loại thứ hai.",
+    "source": "21f4407b1261"
   },
   "fleet.copy.explain.hide": {
     "text": "Ẩn",
@@ -8620,8 +8620,8 @@
     "source": "bd354de5f8d8"
   },
   "fleet.copy.fact.device_unknown_ip": {
-    "text": "một thiết bị mới. Máy này không biết IP của chính nó, nên CashPilot không thể kiểm tra rằng IP của proxy là một IP khác.",
-    "source": "d7dcbe63787e"
+    "text": "một thiết bị mới. Máy này không biết IP của chính nó, nên CashPilotClub không thể kiểm tra rằng IP của proxy là một IP khác.",
+    "source": "1ac59ddadb7d"
   },
   "fleet.copy.fact.leaves": {
     "text": "Đi ra từ",
@@ -8680,16 +8680,16 @@
     "source": "c0e607995ef5"
   },
   "fleet.copy.lead": {
-    "text": "Chọn một máy, một dịch vụ đang chạy trên máy đó và một proxy. CashPilot sẽ kiểm tra dịch vụ trước khi bạn chạy bản sao.",
-    "source": "810921ce8f5a"
+    "text": "Chọn một máy, một dịch vụ đang chạy trên máy đó và một proxy. CashPilotClub sẽ kiểm tra dịch vụ trước khi bạn chạy bản sao.",
+    "source": "648d81e8baf4"
   },
   "fleet.copy.need_proxy": {
     "text": "Hãy thêm một proxy trước. Sau đó bạn có thể chạy một bản sao qua proxy đó.",
     "source": "fa1ec1e6c8c1"
   },
   "fleet.copy.needs_failed": {
-    "text": "CashPilot không đọc được những gì dịch vụ này cần khi chạy sau proxy này ({error}). Bản sao không thể chạy cho đến khi đọc được.",
-    "source": "ff273e29f44f"
+    "text": "CashPilotClub không đọc được những gì dịch vụ này cần khi chạy sau proxy này ({error}). Bản sao không thể chạy cho đến khi đọc được.",
+    "source": "9148181664b5"
   },
   "fleet.copy.no_box": {
     "text": "Chưa có máy nào chạy được bản sao qua proxy",
@@ -8744,8 +8744,8 @@
     "source": "98a2785bcdd8"
   },
   "fleet.copy.replace_one": {
-    "text": "Khởi động có thể cần thay thế container {id} của {slug} trên {box}. Cho phép CashPilot thay thế nó?",
-    "source": "234f590bb87e"
+    "text": "Khởi động có thể cần thay thế container {id} của {slug} trên {box}. Cho phép CashPilotClub thay thế nó?",
+    "source": "960abf550a48"
   },
   "fleet.copy.risks": {
     "text": "{n, plural, =1 {{name} có thể chạy qua proxy này sau khi bạn chấp nhận một rủi ro.} other {{name} có thể chạy qua proxy này sau khi bạn chấp nhận # rủi ro.}}",
@@ -8820,8 +8820,8 @@
     "source": "6a888c55c731"
   },
   "fleet.copy.why.exit_unseen": {
-    "text": "Chưa thấy điểm ra. CashPilot sẽ nhóm nó theo IP khi thấy điểm ra.",
-    "source": "51249c5c07fe"
+    "text": "Chưa thấy điểm ra. CashPilotClub sẽ nhóm nó theo IP khi thấy điểm ra.",
+    "source": "9d37db284d43"
   },
   "fleet.copy.why.failed": {
     "text": "Docker đánh dấu container của nó là đã chết.",
@@ -8960,8 +8960,8 @@
     "source": "d677190e0a99"
   },
   "fleet.econ.cost_rent_no_power_tip": {
-    "text": "tiền thuê mỗi tháng, chưa tính tiền điện mà CashPilot chưa thể định giá",
-    "source": "656501d6986f"
+    "text": "tiền thuê mỗi tháng, chưa tính tiền điện mà CashPilotClub chưa thể định giá",
+    "source": "85cbd2c1283b"
   },
   "fleet.econ.cost_rent_only_tip": {
     "text": "tiền thuê mỗi tháng",
@@ -9016,8 +9016,8 @@
     "source": "594b2bdd8e35"
   },
   "fleet.econ.net_before_power_tip": {
-    "text": "thực nhận mỗi tháng trước tiền điện, khoản mà CashPilot chưa thể định giá",
-    "source": "7802a32ef8e6"
+    "text": "thực nhận mỗi tháng trước tiền điện, khoản mà CashPilotClub chưa thể định giá",
+    "source": "303a098f083b"
   },
   "fleet.econ.net_tip": {
     "text": "thực nhận mỗi tháng",
@@ -9036,8 +9036,8 @@
     "source": "c9eb400e6d1e"
   },
   "fleet.econ.power_note": {
-    "text": "CashPilot cần công suất tiêu thụ của một máy để hiển thị chi phí điện của máy đó. Đặt ở mục Máy sẽ mở ô watt của máy đó trong bảng Máy.",
-    "source": "4802073de15a"
+    "text": "CashPilotClub cần công suất tiêu thụ của một máy để hiển thị chi phí điện của máy đó. Đặt ở mục Máy sẽ mở ô watt của máy đó trong bảng Máy.",
+    "source": "31cb4a60362f"
   },
   "fleet.econ.set_in_boxes": {
     "text": "Đặt ở mục Máy",
@@ -9068,8 +9068,8 @@
     "source": "02f4e924f006"
   },
   "fleet.empty.text": {
-    "text": "Chạy một worker CashPilot trên máy chủ và nó sẽ xuất hiện ở đây. Các bước nằm trong mục Thêm máy bên dưới.",
-    "source": "83de23064d60"
+    "text": "Chạy một worker CashPilotClub trên máy chủ và nó sẽ xuất hiện ở đây. Các bước nằm trong mục Thêm máy bên dưới.",
+    "source": "df02a9d8568c"
   },
   "fleet.empty.title": {
     "text": "Chưa có máy nào",
@@ -9092,8 +9092,8 @@
     "source": "72002c17dbdb"
   },
   "fleet.enroll.intro": {
-    "text": "Điền vào đây, CashPilot sẽ viết một lệnh để dán trên máy chủ mới. Lệnh chứa một mã thay cho khóa dùng chung. Mã chỉ dùng được một lần, trong vòng một giờ.",
-    "source": "e28f4a201e22"
+    "text": "Điền vào đây, CashPilotClub sẽ viết một lệnh để dán trên máy chủ mới. Lệnh chứa một mã thay cho khóa dùng chung. Mã chỉ dùng được một lần, trong vòng một giờ.",
+    "source": "3f12a7ac4492"
   },
   "fleet.enroll.make": {
     "text": "Tạo lệnh",
@@ -9116,8 +9116,8 @@
     "source": "cd92d1c7d3c7"
   },
   "fleet.enroll.run_this": {
-    "text": "Chạy lệnh này trên máy chủ mới, trong thư mục sẽ chứa CashPilot. Máy chủ cần Docker có Compose.",
-    "source": "f6e4bd3526ac"
+    "text": "Chạy lệnh này trên máy chủ mới, trong thư mục sẽ chứa CashPilotClub. Máy chủ cần Docker có Compose.",
+    "source": "134efd123db8"
   },
   "fleet.enroll.status.expired": {
     "text": "Mã đã hết hạn trước khi có máy chủ dùng. Hãy tạo lệnh mới.",
@@ -9172,8 +9172,8 @@
     "source": "75957e69250b"
   },
   "fleet.expected.credited_days": {
-    "text": "CashPilot có số đo cho {days, plural, one {# ngày} other {# ngày}}: pool đã ghi có {money}, so với khoảng {expected} dự kiến cho những ngày đó.",
-    "source": "badcabc01c89"
+    "text": "CashPilotClub có số đo cho {days, plural, one {# ngày} other {# ngày}}: pool đã ghi có {money}, so với khoảng {expected} dự kiến cho những ngày đó.",
+    "source": "90705b29c776"
   },
   "fleet.expected.line_html": {
     "text": "Dự kiến ở hashrate mà pool báo gần nhất ({rate}): <strong>{amount} {currency}</strong>{usd} trong 30 ngày, trước phí của pool. Đây là ước tính, không phải số tiền được nợ. {credited}",
@@ -9188,8 +9188,8 @@
     "source": "9fdbd7284373"
   },
   "fleet.expected.not_read": {
-    "text": "CashPilot chưa đọc được số tiền pool đã ghi có.",
-    "source": "c3bf030b34f5"
+    "text": "CashPilotClub chưa đọc được số tiền pool đã ghi có.",
+    "source": "af4d2dd3edbe"
   },
   "fleet.expected.tip": {
     "text": "Ước tính từ độ khó của mạng và phần thưởng trung bình của các block gần đây ({source}), trước phí của pool. Một pool có thể ghi có nhiều hơn hoặc ít hơn trong bất kỳ tháng nào.",
@@ -9264,8 +9264,8 @@
     "source": "809b05c7932a"
   },
   "fleet.fence.podman": {
-    "text": "Worker này chạy trên Podman, mà CashPilot chưa dựng hàng rào được, nên các ứng dụng kiếm tiền của nó nằm trên mạng mặc định của Podman và có thể truy cập LAN của bạn cũng như máy chủ này.",
-    "source": "f264ec820120"
+    "text": "Worker này chạy trên Podman, mà CashPilotClub chưa dựng hàng rào được, nên các ứng dụng kiếm tiền của nó nằm trên mạng mặc định của Podman và có thể truy cập LAN của bạn cũng như máy chủ này.",
+    "source": "5c515003b185"
   },
   "fleet.fence.still_outside": {
     "text": "{slug} (một bản vẫn đang chạy ngoài mạng cách ly)",
@@ -9296,28 +9296,28 @@
     "source": "aac88dff35e3"
   },
   "fleet.flag.desktop_report_tip": {
-    "text": "CashPilot Desktop chỉ báo cáo những gì chạy trên nó: nó không gửi địa chỉ nào để nhận lệnh. Để triển khai lên nó từ đây, trên bảng điều khiển của nó hãy bật “có thể khởi động và dừng dịch vụ trên máy tính này” và, trên Windows, cho phép nó qua Tường lửa Windows. Nó cũng cần một địa chỉ mạng riêng hoặc địa chỉ Tailscale.",
-    "source": "e3a5e57c44a7"
+    "text": "CashPilotClub Desktop chỉ báo cáo những gì chạy trên nó: nó không gửi địa chỉ nào để nhận lệnh. Để triển khai lên nó từ đây, trên bảng điều khiển của nó hãy bật “có thể khởi động và dừng dịch vụ trên máy tính này” và, trên Windows, cho phép nó qua Tường lửa Windows. Nó cũng cần một địa chỉ mạng riêng hoặc địa chỉ Tailscale.",
+    "source": "c48f6ebec265"
   },
   "fleet.flag.desktop_tip": {
-    "text": "CashPilot Desktop. Bạn có thể triển khai dịch vụ lên nó và dừng chúng từ đây. Nó chạy các image mà danh mục riêng của nó ghim.",
-    "source": "c7ba93ff6870"
+    "text": "CashPilotClub Desktop. Bạn có thể triển khai dịch vụ lên nó và dừng chúng từ đây. Nó chạy các image mà danh mục riêng của nó ghim.",
+    "source": "8cf9aae98b31"
   },
   "fleet.flag.docker_lost": {
     "text": "Không truy cập được Docker",
     "source": "a0417b0c644c"
   },
   "fleet.flag.docker_lost_other": {
-    "text": "Worker này vẫn báo cáo nhưng không truy cập được Docker, nên CashPilot không thể khởi động, dừng hay xem các container của nó. Hãy khởi động lại socket proxy trên máy đó (docker restart cashpilot-socket-proxy), hoặc khởi động lại worker nếu nó không có proxy.",
-    "source": "21682602f3d0"
+    "text": "Worker này vẫn báo cáo nhưng không truy cập được Docker, nên CashPilotClub không thể khởi động, dừng hay xem các container của nó. Hãy khởi động lại socket proxy trên máy đó (docker restart cashpilot-socket-proxy), hoặc khởi động lại worker nếu nó không có proxy.",
+    "source": "3603c7c2232a"
   },
   "fleet.flag.docker_lost_proxy": {
-    "text": "Worker này vẫn báo cáo nhưng không truy cập được Docker, nên CashPilot không thể khởi động, dừng hay xem các container của nó. Hãy khởi động lại socket proxy trên máy đó: docker restart cashpilot-socket-proxy.",
-    "source": "2f93fc043f92"
+    "text": "Worker này vẫn báo cáo nhưng không truy cập được Docker, nên CashPilotClub không thể khởi động, dừng hay xem các container của nó. Hãy khởi động lại socket proxy trên máy đó: docker restart cashpilot-socket-proxy.",
+    "source": "87ad2f8258d9"
   },
   "fleet.flag.docker_lost_socket": {
-    "text": "Worker này vẫn báo cáo nhưng không truy cập được Docker, nên CashPilot không thể khởi động, dừng hay xem các container của nó. Hãy khởi động lại container worker trên máy đó.",
-    "source": "814a83aa3e5e"
+    "text": "Worker này vẫn báo cáo nhưng không truy cập được Docker, nên CashPilotClub không thể khởi động, dừng hay xem các container của nó. Hãy khởi động lại container worker trên máy đó.",
+    "source": "c4bd55d3f1a7"
   },
   "fleet.flag.duplicate": {
     "text": "trùng tên",
@@ -9440,8 +9440,8 @@
     "source": "9c870aa6e5e9"
   },
   "fleet.identity.broken_html": {
-    "text": "Cổng đội máy đã đóng: <code>{path}</code> không phải là khóa hợp lệ. Hãy khôi phục nó từ bản sao lưu của bạn, hoặc xóa nó rồi khởi động lại CashPilot để tạo khóa mới. Với khóa mới, mọi máy hoặc điện thoại kiểm tra khóa của UI này đều phải được cấp khóa mới. Bảng điều khiển vẫn hoạt động.",
-    "source": "1c8ffc9ffa6b"
+    "text": "Cổng đội máy đã đóng: <code>{path}</code> không phải là khóa hợp lệ. Hãy khôi phục nó từ bản sao lưu của bạn, hoặc xóa nó rồi khởi động lại CashPilotClub để tạo khóa mới. Với khóa mới, mọi máy hoặc điện thoại kiểm tra khóa của UI này đều phải được cấp khóa mới. Bảng điều khiển vẫn hoạt động.",
+    "source": "299221469cf6"
   },
   "fleet.identity.copy": {
     "text": "Sao chép khóa",
@@ -9456,8 +9456,8 @@
     "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {
-    "text": "Cổng đội máy đã đóng: người dùng khác đọc được tệp khóa {path} của nó ({error}), và CashPilot không thể đặt nó thành riêng tư. Hãy chạy chmod 600 cho tệp, hoặc dùng chown giao tệp cho người dùng mà CashPilot chạy dưới tên, rồi khởi động lại CashPilot. CashPilot không bao giờ thay thế tệp này. Bảng điều khiển vẫn hoạt động.",
-    "source": "32e507376ef9"
+    "text": "Cổng đội máy đã đóng: người dùng khác đọc được tệp khóa {path} của nó ({error}), và CashPilotClub không thể đặt nó thành riêng tư. Hãy chạy chmod 600 cho tệp, hoặc dùng chown giao tệp cho người dùng mà CashPilotClub chạy dưới tên, rồi khởi động lại CashPilotClub. CashPilotClub không bao giờ thay thế tệp này. Bảng điều khiển vẫn hoạt động.",
+    "source": "74b43e2c4370"
   },
   "fleet.identity.note_html": {
     "text": "Nếu cổng <code>{port}</code> được công bố, máy và điện thoại có thể báo cáo qua TLS trên cổng đó khi chúng hỗ trợ. Khóa này được hiển thị để chúng kiểm tra khi đó. Cho đến lúc ấy, nó không ngăn máy khác giả làm UI này.",
@@ -9468,12 +9468,12 @@
     "source": "9e5af5a98a2a"
   },
   "fleet.identity.unreadable": {
-    "text": "Cổng đội máy đã đóng: CashPilot không đọc được tệp khóa {path} của nó ({error}). Hãy sửa chủ sở hữu hoặc quyền của tệp rồi khởi động lại CashPilot. CashPilot không bao giờ thay thế tệp này. Bảng điều khiển vẫn hoạt động.",
-    "source": "0ae6304873a4"
+    "text": "Cổng đội máy đã đóng: CashPilotClub không đọc được tệp khóa {path} của nó ({error}). Hãy sửa chủ sở hữu hoặc quyền của tệp rồi khởi động lại CashPilotClub. CashPilotClub không bao giờ thay thế tệp này. Bảng điều khiển vẫn hoạt động.",
+    "source": "0a1712880be0"
   },
   "fleet.identity.unwritable": {
-    "text": "Cổng đội máy đã đóng: CashPilot không ghi được khóa của nó vào {path} ({error}).",
-    "source": "b39a3690799c"
+    "text": "Cổng đội máy đã đóng: CashPilotClub không ghi được khóa của nó vào {path} ({error}).",
+    "source": "11cc5bac6f64"
   },
   "fleet.iso.a_probe": {
     "text": "một đầu dò",
@@ -9508,8 +9508,8 @@
     "source": "00f6ac7c7499"
   },
   "fleet.iso.fence": {
-    "text": "Hàng rào của CashPilot ({backend})",
-    "source": "cbb8e768eeef"
+    "text": "Hàng rào của CashPilotClub ({backend})",
+    "source": "ff8054c171dd"
   },
   "fleet.iso.fence_tip": {
     "text": "Mỗi dải bị chặn nhận một kết nối thử tới một địa chỉ không dùng; bộ đếm gói tin của chính hàng rào cho thấy nó đã loại bỏ kết nối đó.",
@@ -9628,12 +9628,12 @@
     "source": "7e6aaed3e951"
   },
   "fleet.locked_out_note": {
-    "text": "{w, plural, other {# worker bị chặn}}. CashPilot đang chủ động từ chối khóa dùng chung của {w, plural, =1 {nó} other {chúng}} vì quá trình ghi danh chưa bao giờ hoàn tất. Hãy nâng cấp lên worker phiên bản 1.0.0 trở lên. Với các worker Docker, hãy đảm bảo /data ghi được và lâu dài. Sau đó xóa {w, plural, =1 {nó} other {chúng}} bên dưới để {w, plural, =1 {nó} other {chúng}} có thể ghi danh lại.",
-    "source": "5b822b783b7d"
+    "text": "{w, plural, other {# worker bị chặn}}. CashPilotClub đang chủ động từ chối khóa dùng chung của {w, plural, =1 {nó} other {chúng}} vì quá trình ghi danh chưa bao giờ hoàn tất. Hãy nâng cấp lên worker phiên bản 1.0.0 trở lên. Với các worker Docker, hãy đảm bảo /data ghi được và lâu dài. Sau đó xóa {w, plural, =1 {nó} other {chúng}} bên dưới để {w, plural, =1 {nó} other {chúng}} có thể ghi danh lại.",
+    "source": "bc5c2e3d96f0"
   },
   "fleet.locked_out_note_hidden": {
-    "text": "{w, plural, other {# worker bị chặn}} ({hidden, plural, other {# container}} không được tính ở trên). CashPilot đang chủ động từ chối khóa dùng chung của {w, plural, =1 {nó} other {chúng}} vì quá trình ghi danh chưa bao giờ hoàn tất. Hãy nâng cấp lên worker phiên bản 1.0.0 trở lên. Với các worker Docker, hãy đảm bảo /data ghi được và lâu dài. Sau đó xóa {w, plural, =1 {worker bị chặn} other {các worker bị chặn}} bên dưới để {w, plural, =1 {nó} other {chúng}} có thể ghi danh lại.",
-    "source": "c2c84815c929"
+    "text": "{w, plural, other {# worker bị chặn}} ({hidden, plural, other {# container}} không được tính ở trên). CashPilotClub đang chủ động từ chối khóa dùng chung của {w, plural, =1 {nó} other {chúng}} vì quá trình ghi danh chưa bao giờ hoàn tất. Hãy nâng cấp lên worker phiên bản 1.0.0 trở lên. Với các worker Docker, hãy đảm bảo /data ghi được và lâu dài. Sau đó xóa {w, plural, =1 {worker bị chặn} other {các worker bị chặn}} bên dưới để {w, plural, =1 {nó} other {chúng}} có thể ghi danh lại.",
+    "source": "0ea60adc3c08"
   },
   "fleet.miner.ahead": {
     "text": "Thời điểm đọc đi trước đồng hồ của trình duyệt này",
@@ -9896,8 +9896,8 @@
     "source": "a61fdb853fc6"
   },
   "fleet.proxy.exits.rotating": {
-    "text": "IP lối ra thay đổi theo mỗi kết nối, nên CashPilot không nhóm các bản sao này theo IP.",
-    "source": "015b68b9d4eb"
+    "text": "IP lối ra thay đổi theo mỗi kết nối, nên CashPilotClub không nhóm các bản sao này theo IP.",
+    "source": "0f38f6073c07"
   },
   "fleet.proxy.exits.rotating_ip": {
     "text": "Luân phiên",
@@ -9916,8 +9916,8 @@
     "source": "53fa3e14d6c1"
   },
   "fleet.proxy.exits.unseen": {
-    "text": "Chưa được nhóm cho đến khi CashPilot thấy lối ra của nó.",
-    "source": "66660d460b1c"
+    "text": "Chưa được nhóm cho đến khi CashPilotClub thấy lối ra của nó.",
+    "source": "989674fd8827"
   },
   "fleet.proxy.exits.unseen_ip": {
     "text": "Chưa thấy lối ra",
@@ -9972,16 +9972,16 @@
     "source": "3e535e115c57"
   },
   "fleet.proxy.help.rotating": {
-    "text": "Đánh dấu khi nhà cung cấp cấp một IP lối ra mới cho mỗi kết nối. Khi đó CashPilot sẽ không nhóm các bản sao này theo IP.",
-    "source": "3856ec4a4111"
+    "text": "Đánh dấu khi nhà cung cấp cấp một IP lối ra mới cho mỗi kết nối. Khi đó CashPilotClub sẽ không nhóm các bản sao này theo IP.",
+    "source": "b2b4be350d19"
   },
   "fleet.proxy.help.rotating_title": {
     "text": "IP lối ra luân phiên",
     "source": "fa0506c6880f"
   },
   "fleet.proxy.help.stored": {
-    "text": "CashPilot không bao giờ hiển thị người dùng hoặc mật khẩu đã lưu. Để trống ô để giữ nguyên. Nếu bạn thay đổi máy chủ hoặc cổng, hãy nhập lại hoặc đánh dấu Xóa.",
-    "source": "96197a513d6a"
+    "text": "CashPilotClub không bao giờ hiển thị người dùng hoặc mật khẩu đã lưu. Để trống ô để giữ nguyên. Nếu bạn thay đổi máy chủ hoặc cổng, hãy nhập lại hoặc đánh dấu Xóa.",
+    "source": "812fd93299ef"
   },
   "fleet.proxy.help.stored_title": {
     "text": "Thông tin bí mật đã lưu",
@@ -10300,8 +10300,8 @@
     "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
-    "text": "Nó bị xóa khỏi đội máy ở đây và ngừng báo cáo. Nó không tự tham gia lại: trên máy tính đó, hãy mở Cài đặt, chọn Chạy mọi thứ ở đây, rồi Tham gia CashPilot của tôi.",
-    "source": "5054ae29443d"
+    "text": "Nó bị xóa khỏi đội máy ở đây và ngừng báo cáo. Nó không tự tham gia lại: trên máy tính đó, hãy mở Cài đặt, chọn Chạy mọi thứ ở đây, rồi Tham gia CashPilotClub của tôi. Trong Desktop 1.7.0, tùy chọn tham gia có tên là “Join my CashPilot”.",
+    "source": "de3b7e9b9476"
   },
   "fleet.remove.after_worker": {
     "text": "Nó bị xóa khỏi đội máy ở đây, nhưng bản thân worker vẫn tiếp tục chạy. Nó sẽ tự ghi danh lại sau vài phút tín hiệu hoạt động bị từ chối. Để đưa nó trở lại ngay, hãy xóa /data/.worker_key trên máy chủ đó và khởi động lại container.",
@@ -10348,8 +10348,8 @@
     "source": "462b641b2054"
   },
   "fleet.row.id_tip": {
-    "text": "client_id của worker này, id mà CashPilot dùng để nhận diện nó. Hai hàng cùng tên luôn có id khác nhau; đây là cách phân biệt hàng nào là hàng nào.",
-    "source": "15aa1271d206"
+    "text": "client_id của worker này, id mà CashPilotClub dùng để nhận diện nó. Hai hàng cùng tên luôn có id khác nhau; đây là cách phân biệt hàng nào là hàng nào.",
+    "source": "2a384fc956b8"
   },
   "fleet.row.isolation_tip": {
     "text": "Khởi động hai container đầu dò ngắn hạn trên máy chủ này và cho thấy một ứng dụng kiếm tiền có thể truy cập những gì: LAN của bạn, máy chủ này, một mạng overlay như Tailscale, metadata đám mây. Không thay đổi quy tắc tường lửa nào.",
@@ -10388,8 +10388,8 @@
     "source": "5331264535ca"
   },
   "fleet.row.rent_tip": {
-    "text": "Số tiền bạn trả mỗi tháng để thuê máy này, chẳng hạn một VPS, theo đơn vị tiền tệ hiển thị bên cạnh ô. Tiền thuê được lưu cùng đơn vị tiền tệ đó. CashPilot trừ tiền thuê vào số tiền máy kiếm được.",
-    "source": "efe1a9cc9b3b"
+    "text": "Số tiền bạn trả mỗi tháng để thuê máy này, chẳng hạn một VPS, theo đơn vị tiền tệ hiển thị bên cạnh ô. Tiền thuê được lưu cùng đơn vị tiền tệ đó. CashPilotClub trừ tiền thuê vào số tiền máy kiếm được.",
+    "source": "e42f3b8ee6c0"
   },
   "fleet.row.rent_unit": {
     "text": "{currency} mỗi tháng",
@@ -10412,8 +10412,8 @@
     "source": "6b679babfe8e"
   },
   "fleet.row.watts_tip": {
-    "text": "Công suất tại ổ cắm mà máy này tiêu thụ, tính bằng watt. Không có nó, CashPilot không thể cho biết chi phí vận hành máy.",
-    "source": "ec02c8f2abb4"
+    "text": "Công suất tại ổ cắm mà máy này tiêu thụ, tính bằng watt. Không có nó, CashPilotClub không thể cho biết chi phí vận hành máy.",
+    "source": "a703aebdabf9"
   },
   "fleet.save": {
     "text": "Lưu",
@@ -10448,8 +10448,8 @@
     "source": "f4ccae29e1bb"
   },
   "fleet.title": {
-    "text": "Đội máy - CashPilot",
-    "source": "03e16879821f"
+    "text": "Đội máy - CashPilotClub",
+    "source": "335d042242fc"
   },
   "fleet.unfenced.confirm": {
     "text": "Triển khai lại {service} để chuyển nó vào sau hàng rào LAN?\n\n- Worker đọc danh tính của nút, thay container trên mạng có hàng rào và kiểm tra container mới có cùng danh tính.\n- Volume dữ liệu được giữ lại. Nếu danh tính khác, nút sẽ bị giữ ở trạng thái dừng và volume được để nguyên.\n- Nút ngừng hoạt động dưới một phút.",
@@ -10492,8 +10492,8 @@
     "source": "66cacd2c116d"
   },
   "fleet.unreachable_note": {
-    "text": "{hidden, plural, one {# container} other {# container}} trên {w, plural, one {# worker không truy cập được} other {# worker không truy cập được}} không được tính ở trên. Chúng vẫn tiếp tục chạy và kiếm tiền khi worker của chúng ngoại tuyến. Chỉ là CashPilot hiện không thấy được chúng.",
-    "source": "38a98859656b"
+    "text": "{hidden, plural, one {# container} other {# container}} trên {w, plural, one {# worker không truy cập được} other {# worker không truy cập được}} không được tính ở trên. Chúng vẫn tiếp tục chạy và kiếm tiền khi worker của chúng ngoại tuyến. Chỉ là CashPilotClub hiện không thấy được chúng.",
+    "source": "447036e4767d"
   },
   "fleet.unreachable_note_unknown": {
     "text": "{w, plural, one {# worker không truy cập được} other {# worker không truy cập được}} không báo cáo container nào trước khi ngoại tuyến. Những gì đang chạy ở đó lúc này không được tính ở trên.",
@@ -10508,8 +10508,8 @@
     "source": "41a0e82020e8"
   },
   "fleet.updates.box.desktop": {
-    "text": "CashPilot Desktop tự cập nhật các ứng dụng của mình.",
-    "source": "730aa3fb3fed"
+    "text": "CashPilotClub Desktop tự cập nhật các ứng dụng của mình.",
+    "source": "fb9618ee6f73"
   },
   "fleet.updates.box.no_docker": {
     "text": "Hiện không kết nối được tới Docker trên máy này, nên các ứng dụng của máy không được kiểm tra.",
@@ -10548,8 +10548,8 @@
     "source": "cf9c7aa24a26"
   },
   "fleet.updates.explain": {
-    "text": "Container của một ứng dụng chỉ thay đổi khi registry của nó có bản build mới. Container mới phải chạy {seconds, plural, one {# giây} other {# giây}} mà không gặp lỗi, nếu không CashPilot sẽ đưa container cũ trở lại. Bản build nào không vượt qua bước kiểm tra này sẽ không được thử lại trên máy đó.",
-    "source": "cffc6a30db2a"
+    "text": "Container của một ứng dụng chỉ thay đổi khi registry của nó có bản build mới. Container mới phải chạy {seconds, plural, one {# giây} other {# giây}} mà không gặp lỗi, nếu không CashPilotClub sẽ đưa container cũ trở lại. Bản build nào không vượt qua bước kiểm tra này sẽ không được thử lại trên máy đó.",
+    "source": "4a33a66c3571"
   },
   "fleet.updates.fleet_label": {
     "text": "Mọi ứng dụng trên mọi máy",
@@ -10684,20 +10684,20 @@
     "source": "798fc1886a7e"
   },
   "fleet.version.android_skew": {
-    "text": "Điện thoại này đang dùng bản phát hành CashPilot Android cũ hơn bản mới nhất đã công bố ({ref}). Hãy cài APK mới hơn từ trang phát hành trên GitHub.",
-    "source": "3df5b6ba4ba6"
+    "text": "Điện thoại này đang dùng bản phát hành CashPilotClub Android cũ hơn bản mới nhất đã công bố ({ref}). Hãy cài APK mới hơn từ trang phát hành trên GitHub.",
+    "source": "89e1c4114cb3"
   },
   "fleet.version.available": {
     "text": "Đã có v{version}",
     "source": "05c3af5b9331"
   },
   "fleet.version.available_announce_tip": {
-    "text": "Đã có bản phát hành mới hơn. CashPilot chỉ thông báo nó cho máy chủ này. Để cập nhật từ bảng điều khiển, hãy cho phép cập nhật máy chủ này trong Cài đặt, Giới thiệu và cập nhật.",
-    "source": "525238b9f38c"
+    "text": "Đã có bản phát hành mới hơn. CashPilotClub chỉ thông báo nó cho máy chủ này. Để cập nhật từ bảng điều khiển, hãy cho phép cập nhật máy chủ này trong Cài đặt, Giới thiệu và cập nhật.",
+    "source": "ec402150bcff"
   },
   "fleet.version.available_locked_tip": {
-    "text": "Đã có bản phát hành mới hơn. Worker của máy chủ này đặt CASHPILOT_UPGRADE_MODE, nên hãy cập nhật nó bên ngoài CashPilot.",
-    "source": "80e4acbe24fe"
+    "text": "Đã có bản phát hành mới hơn. Worker của máy chủ này đặt CASHPILOT_UPGRADE_MODE, nên hãy cập nhật nó bên ngoài CashPilotClub.",
+    "source": "2d898df19027"
   },
   "fleet.version.available_managed_tip": {
     "text": "Đã có bản phát hành mới hơn. Hãy cập nhật máy chủ này trong Cài đặt, Giới thiệu và cập nhật.",
@@ -10716,8 +10716,8 @@
     "source": "ff5a99fee866"
   },
   "fleet.version.unknown_tip": {
-    "text": "Worker này có từ trước khi có tính năng báo phiên bản, nên CashPilot không biết nó là bản phát hành nào. Hãy cập nhật nó để biết.",
-    "source": "651aae92102d"
+    "text": "Worker này có từ trước khi có tính năng báo phiên bản, nên CashPilotClub không biết nó là bản phát hành nào. Hãy cập nhật nó để biết.",
+    "source": "2d0dabead1d8"
   },
   "fleet.version.worker_skew": {
     "text": "Worker này thuộc một dòng phát hành khác với UI ({ref}). Hãy cập nhật bên nào đang cũ hơn. Trên Unraid, UI và worker là hai ứng dụng riêng, nên cập nhật một bên sẽ không cập nhật bên kia.",
@@ -10844,8 +10844,8 @@
     "source": "ca6144f6fa3b"
   },
   "import.extra.deployed": {
-    "text": "đã được CashPilot triển khai",
-    "source": "c2186dd2936e"
+    "text": "đã được CashPilotClub triển khai",
+    "source": "14edfd58ba3d"
   },
   "import.extra.draft": {
     "text": "một lần nhập trước đã được lưu; lưu lần này sẽ thay thế nó",
@@ -10896,8 +10896,8 @@
     "source": "0f1dd6a34618"
   },
   "import.none": {
-    "text": "Các file này không thiết lập dịch vụ nào mà CashPilot có thể chuyển sang.",
-    "source": "bf141741cb60"
+    "text": "Các file này không thiết lập dịch vụ nào mà CashPilotClub có thể chuyển sang.",
+    "source": "9285bc346a31"
   },
   "import.not_imported": {
     "text": "Chưa nhập",
@@ -11104,12 +11104,12 @@
     "source": "b23a6a8439c0"
   },
   "isolation_check.cashpilot_s_firewall_table_host": {
-    "text": "Bảng tường lửa của CashPilot trên máy chủ này không chứa đủ mọi quy tắc cần có, nên một dải mà nó định chặn có thể truy cập được. Worker ghi lại bảng này trong vòng 5 phút và trước lần triển khai tiếp theo; hãy kiểm tra lại sau đó.",
-    "source": "7c1282f1f621"
+    "text": "Bảng tường lửa của CashPilotClub trên máy chủ này không chứa đủ mọi quy tắc cần có, nên một dải mà nó định chặn có thể truy cập được. Worker ghi lại bảng này trong vòng 5 phút và trước lần triển khai tiếp theo; hãy kiểm tra lại sau đó.",
+    "source": "184f6254d757"
   },
   "isolation_check.cashpilot_s_firewall_table_not": {
-    "text": "Bảng tường lửa của CashPilot không có trên máy chủ này. Các ứng dụng kiếm tiền trên mạng của nó không có internet cho đến khi worker ghi lại bảng, việc mà nó thử mỗi 5 phút và trước mỗi lần triển khai.",
-    "source": "fbe6d95568ca"
+    "text": "Bảng tường lửa của CashPilotClub không có trên máy chủ này. Các ứng dụng kiếm tiền trên mạng của nó không có internet cho đến khi worker ghi lại bảng, việc mà nó thử mỗi 5 phút và trước mỗi lần triển khai.",
+    "source": "7a7a9b76a6fc"
   },
   "isolation_check.does_not_blackhole_customers_redeploy": {
     "text": "{service} ({container}) không chặn {missing} đối với lưu lượng mà nó chuyển tải cho người khác. Hãy triển khai lại nó từ bảng điều khiển để nhận danh sách của danh mục.",
@@ -11120,8 +11120,8 @@
     "source": "5e3623072df8"
   },
   "isolation_check.earner_s_test_connection_not": {
-    "text": "Kết nối thử của một ứng dụng kiếm tiền không bị chặn bởi quy tắc riêng của CashPilot cho {ranges}. Có thứ gì đó trên máy chủ này định tuyến lưu lượng đó vòng qua hàng rào.",
-    "source": "d84118eebe7e"
+    "text": "Kết nối thử của một ứng dụng kiếm tiền không bị chặn bởi quy tắc riêng của CashPilotClub cho {ranges}. Có thứ gì đó trên máy chủ này định tuyến lưu lượng đó vòng qua hàng rào.",
+    "source": "04424739c4cc"
   },
   "isolation_check.group.host": {
     "text": "Máy chủ này",
@@ -11168,8 +11168,8 @@
     "source": "8088db50ccdd"
   },
   "isolation_check.no_network.podman": {
-    "text": "Worker này chạy trên Podman, nền tảng mà CashPilot chưa thể dựng hàng rào, nên các ứng dụng kiếm tiền này nằm trên mạng mặc định của Podman và có thể truy cập LAN của bạn và máy chủ này: {names}.",
-    "source": "fe077c36b2c9"
+    "text": "Worker này chạy trên Podman, nền tảng mà CashPilotClub chưa thể dựng hàng rào, nên các ứng dụng kiếm tiền này nằm trên mạng mặc định của Podman và có thể truy cập LAN của bạn và máy chủ này: {names}.",
+    "source": "81b01981bfb3"
   },
   "isolation_check.no_network.unset": {
     "text": "CASHPILOT_CONTAINER_NETWORK chưa được đặt, nên các ứng dụng kiếm tiền này nằm trên bridge mặc định của Docker cạnh các container khác của bạn và không quy tắc nào có thể tách riêng chúng ra: {names}.",
@@ -11220,8 +11220,8 @@
     "source": "210e7b5b35dd"
   },
   "lan_isolation.cashpilot_reads_service_s_earnings": {
-    "text": "CashPilot đọc thu nhập của dịch vụ này từ một địa chỉ bạn cấu hình ({url_args}), nên UI phải luôn truy cập được địa chỉ đó.",
-    "source": "a138f0fa588a"
+    "text": "CashPilotClub đọc thu nhập của dịch vụ này từ một địa chỉ bạn cấu hình ({url_args}), nên UI phải luôn truy cập được địa chỉ đó.",
+    "source": "8776a047f50c"
   },
   "lan_isolation.port_must_accept_inbound_connections": {
     "text": "Cổng {port} phải chấp nhận kết nối đến, nếu không nút không thể làm việc của nó.",
@@ -11276,16 +11276,16 @@
     "source": "d92a6475eea2"
   },
   "layers.cmd.dev_build": {
-    "text": "Giao diện CashPilot này là một bản dựng phát triển, nên không thể ghim lệnh vào một bản phát hành. Hãy chạy một image đã phát hành để có lệnh.",
-    "source": "518777060326"
+    "text": "Giao diện CashPilotClub này là một bản dựng phát triển, nên không thể ghim lệnh vào một bản phát hành. Hãy chạy một image đã phát hành để có lệnh.",
+    "source": "86fd2140f746"
   },
   "layers.cmd.not_shipped": {
-    "text": "Image giao diện CashPilot này không có {name}, nên không thể kiểm tra bản tải xuống.",
-    "source": "62b36a4ab7b5"
+    "text": "Image giao diện CashPilotClub này không có {name}, nên không thể kiểm tra bản tải xuống.",
+    "source": "7d1f463cb026"
   },
   "layers.cmd.unknown": {
-    "text": "{name} không phải là một trình trợ giúp của CashPilot.",
-    "source": "295acdc22e01"
+    "text": "{name} không phải là một trình trợ giúp của CashPilotClub.",
+    "source": "8ad5f320b334"
   },
   "layers.copied": {
     "text": "Đã sao chép",
@@ -11576,8 +11576,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "{name} đã kiếm được {gross} trong tháng trước. Nếu không có {missing, select, price {giá điện của bạn} other {mức tiêu thụ điện của máy này}}, CashPilot không thể biết số đó có đủ bù tiền điện hay không, và đoán thì còn tệ hơn là không nói.",
-    "source": "ef79d650153d"
+    "text": "{name} đã kiếm được {gross} trong tháng trước. Nếu không có {missing, select, price {giá điện của bạn} other {mức tiêu thụ điện của máy này}}, CashPilotClub không thể biết số đó có đủ bù tiền điện hay không, và đoán thì còn tệ hơn là không nói.",
+    "source": "e078c9d7e526"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "{name} không kiếm được gì đo lường được trong 30 ngày qua, nên nó lỗ tiền ở bất kỳ mức giá điện nào.",
@@ -11624,8 +11624,8 @@
     "source": "794089879a6f"
   },
   "machine_economics.not_reporting_cashpilot_cannot_see": {
-    "text": "{name} không báo cáo, nên CashPilot không thể thấy nó kiếm được bao nhiêu. Không có gì ở đây cho biết nó có đáng chạy hay không. Các số liệu cuối cùng nó gửi không phải là bằng chứng về hiện tại.",
-    "source": "94de10b3e3b4"
+    "text": "{name} không báo cáo, nên CashPilotClub không thể thấy nó kiếm được bao nhiêu. Không có gì ở đây cho biết nó có đáng chạy hay không. Các số liệu cuối cùng nó gửi không phải là bằng chứng về hiện tại.",
+    "source": "60ee77c089c5"
   },
   "machine_economics.rent_earns_against": {
     "text": "{name} kiếm được khoảng {gross} mỗi tháng{heat, select, none {} other {, nhiệt của nó đáng giá khoảng {heat},}} so với {rent} tiền thuê{power, select, none {} other { và khoảng {power} tiền điện}}.",
@@ -11640,16 +11640,16 @@
     "source": "89958a26420b"
   },
   "machine_economics.rent_no_earnings_read": {
-    "text": "{name} tốn {rent} tiền thuê mỗi tháng{power, select, none {} unknown {, cộng với tiền điện mà CashPilot chưa thể định giá} other { và khoảng {power} tiền điện}}. CashPilot chưa đọc được máy này kiếm được bao nhiêu, nên chưa thể so sánh hai khoản.",
-    "source": "1352c6c9c741"
+    "text": "{name} tốn {rent} tiền thuê mỗi tháng{power, select, none {} unknown {, cộng với tiền điện mà CashPilotClub chưa thể định giá} other { và khoảng {power} tiền điện}}. CashPilotClub chưa đọc được máy này kiếm được bao nhiêu, nên chưa thể so sánh hai khoản.",
+    "source": "6453c5f6ac09"
   },
   "machine_economics.rent_no_rate": {
-    "text": "{name} đã đặt tiền thuê, nhưng hiện chưa có tỷ giá quy đổi sang USD, nên CashPilot không thể so sánh tiền thuê với số tiền máy kiếm được.",
-    "source": "fec3c1fd3a55"
+    "text": "{name} đã đặt tiền thuê, nhưng hiện chưa có tỷ giá quy đổi sang USD, nên CashPilotClub không thể so sánh tiền thuê với số tiền máy kiếm được.",
+    "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "{name} kiếm được khoảng {gross} mỗi tháng so với {rent} tiền thuê. Nếu không có {missing, select, price {giá điện của bạn} other {mức tiêu thụ điện của máy này}}, CashPilot không thể cộng thêm tiền điện. {losing, select, yes {Riêng tiền thuê đã tốn hơn số tiền máy kiếm được {net} mỗi tháng.} other {Vì vậy chưa thể biết máy này có tự bù được chi phí hay không.}}",
-    "source": "844929385066"
+    "text": "{name} kiếm được khoảng {gross} mỗi tháng so với {rent} tiền thuê. Nếu không có {missing, select, price {giá điện của bạn} other {mức tiêu thụ điện của máy này}}, CashPilotClub không thể cộng thêm tiền điện. {losing, select, yes {Riêng tiền thuê đã tốn hơn số tiền máy kiếm được {net} mỗi tháng.} other {Vì vậy chưa thể biết máy này có tự bù được chi phí hay không.}}",
+    "source": "65efc8d21ee9"
   },
   "mapping.after": {
     "text": "Sau",
@@ -11760,12 +11760,12 @@
     "source": "dc5a4ca6d7bc"
   },
   "obligations.credential.loss": {
-    "text": "CashPilot ngừng đọc số dư này, nên các lời nhắc khác của nó trở nên lỗi thời.",
-    "source": "6c08673a025d"
+    "text": "CashPilotClub ngừng đọc số dư này, nên các lời nhắc khác của nó trở nên lỗi thời.",
+    "source": "be88f602006c"
   },
   "obligations.credential.title": {
-    "text": "Gia hạn {field} của {name} trong CashPilot",
-    "source": "bc99f598f404"
+    "text": "Gia hạn {field} của {name} trong CashPilotClub",
+    "source": "e57c2df0f1f6"
   },
   "obligations.due": {
     "text": "{day} {month}, {year}",
@@ -11836,16 +11836,16 @@
     "source": "9df7910bd125"
   },
   "obligations.push.cash_out": {
-    "text": "CashPilot: có thể rút tiền từ {name}",
-    "source": "a87a10746d7b"
+    "text": "CashPilotClub: có thể rút tiền từ {name}",
+    "source": "e69d9b06b896"
   },
   "obligations.push.closes": {
     "text": "Hạn đóng vào ngày {day} {month} {year}, vào một giờ mà nhà cung cấp không nêu rõ, nên ngày hôm trước là ngày an toàn cuối cùng.",
     "source": "e33382305835"
   },
   "obligations.push.closing": {
-    "text": "CashPilot: {name}, hãy {action, select, claim {nhận thưởng} withdraw {rút tiền} keep-active {giữ cho nó hoạt động} renew {gia hạn thông tin xác thực} other {{action}}} ngay nếu bạn vẫn còn kịp, hôm nay là ngày đóng",
-    "source": "171355453f33"
+    "text": "CashPilotClub: {name}, hãy {action, select, claim {nhận thưởng} withdraw {rút tiền} keep-active {giữ cho nó hoạt động} renew {gia hạn thông tin xác thực} other {{action}}} ngay nếu bạn vẫn còn kịp, hôm nay là ngày đóng",
+    "source": "c3e2208a8180"
   },
   "obligations.push.due_by": {
     "text": "Hạn chót: {due}.",
@@ -11856,40 +11856,40 @@
     "source": "8b698d0c2563"
   },
   "obligations.push.overdue": {
-    "text": "CashPilot: {name}, hãy {action, select, claim {nhận thưởng} withdraw {rút tiền} keep-active {giữ cho nó hoạt động} renew {gia hạn thông tin đăng nhập} other {{action}}} ngay, đã quá hạn",
-    "source": "d5969f000e7e"
+    "text": "CashPilotClub: {name}, hãy {action, select, claim {nhận thưởng} withdraw {rút tiền} keep-active {giữ cho nó hoạt động} renew {gia hạn thông tin đăng nhập} other {{action}}} ngay, đã quá hạn",
+    "source": "4ba2e3ec20ee"
   },
   "obligations.push.plain": {
-    "text": "CashPilot: {name}, hãy {action, select, claim {nhận thưởng} withdraw {rút tiền} keep-active {giữ cho nó hoạt động} renew {gia hạn thông tin đăng nhập} other {{action}}}",
-    "source": "6164a5446bcd"
+    "text": "CashPilotClub: {name}, hãy {action, select, claim {nhận thưởng} withdraw {rút tiền} keep-active {giữ cho nó hoạt động} renew {gia hạn thông tin đăng nhập} other {{action}}}",
+    "source": "14717fb55dc7"
   },
   "obligations.push.recheck": {
-    "text": "CashPilot: {name}, khoản thanh toán đã đến chưa?",
-    "source": "9b586553db52"
+    "text": "CashPilotClub: {name}, khoản thanh toán đã đến chưa?",
+    "source": "76fafce4846f"
   },
   "obligations.push.today": {
-    "text": "CashPilot: {name}, hãy {action, select, claim {nhận thưởng} withdraw {rút tiền} keep-active {giữ cho nó hoạt động} renew {gia hạn thông tin đăng nhập} other {{action}}} chậm nhất trong hôm nay",
-    "source": "8e12dbb3cba7"
+    "text": "CashPilotClub: {name}, hãy {action, select, claim {nhận thưởng} withdraw {rút tiền} keep-active {giữ cho nó hoạt động} renew {gia hạn thông tin đăng nhập} other {{action}}} chậm nhất trong hôm nay",
+    "source": "48e0bdf886cb"
   },
   "obligations.push.tomorrow": {
-    "text": "CashPilot: {name}, hãy {action, select, claim {nhận thưởng} withdraw {rút tiền} keep-active {giữ cho nó hoạt động} renew {gia hạn thông tin đăng nhập} other {{action}}} chậm nhất vào ngày mai",
-    "source": "6d3ed613a501"
+    "text": "CashPilotClub: {name}, hãy {action, select, claim {nhận thưởng} withdraw {rút tiền} keep-active {giữ cho nó hoạt động} renew {gia hạn thông tin đăng nhập} other {{action}}} chậm nhất vào ngày mai",
+    "source": "5e1c717804e2"
   },
   "obligations.push.within": {
-    "text": "CashPilot: {name}, hãy {action, select, claim {nhận thưởng} withdraw {rút tiền} keep-active {giữ cho nó hoạt động} renew {gia hạn thông tin đăng nhập} other {{action}}} trong vòng {days, plural, one {# ngày} other {# ngày}}",
-    "source": "0cdf0f9fd075"
+    "text": "CashPilotClub: {name}, hãy {action, select, claim {nhận thưởng} withdraw {rút tiền} keep-active {giữ cho nó hoạt động} renew {gia hạn thông tin đăng nhập} other {{action}}} trong vòng {days, plural, one {# ngày} other {# ngày}}",
+    "source": "07dcce7beb68"
   },
   "obligations.push.written_off": {
     "text": "Nhà cung cấp có thể đã xóa sổ khoản này, và số dư có thể đã mất.",
     "source": "a265a1bdba11"
   },
   "obligations.summary.body": {
-    "text": "{names}. Hãy mở bảng điều khiển CashPilot, mục Tiền đang chờ, để xem từng mục.",
-    "source": "e402e8b102ca"
+    "text": "{names}. Hãy mở bảng điều khiển CashPilotClub, mục Tiền đang chờ, để xem từng mục.",
+    "source": "2f691f43b644"
   },
   "obligations.summary.title": {
-    "text": "CashPilot: {n, plural, one {# việc} other {# việc}} cần làm trước khi bạn mất tiền",
-    "source": "dead4ddc659c"
+    "text": "CashPilotClub: {n, plural, one {# việc} other {# việc}} cần làm trước khi bạn mất tiền",
+    "source": "82442500a9fa"
   },
   "onboarding.back": {
     "text": "Quay lại",
@@ -11940,8 +11940,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Liên kết Đăng ký có thể chứa mã giới thiệu hỗ trợ CashPilot mà không tốn thêm chi phí nào cho bạn.",
-    "source": "154015fa4558"
+    "text": "Liên kết Đăng ký có thể chứa mã giới thiệu hỗ trợ CashPilotClub mà không tốn thêm chi phí nào cho bạn.",
+    "source": "d57d4942a682"
   },
   "onboarding.providers.grade": {
     "text": "Hạng {grade}",
@@ -11996,12 +11996,12 @@
     "source": "6333fe326dd2"
   },
   "onboarding.title": {
-    "text": "Chào mừng - CashPilot",
-    "source": "4afd8eb9c438"
+    "text": "Chào mừng - CashPilotClub",
+    "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Hiển thị một lần trong nhật ký container khi CashPilot khởi động lần đầu, trên dòng bắt đầu bằng &ldquo;Setup token to create the owner account&rdquo;. Chạy <code>docker logs cashpilot-ui</code> để xem. Mã này chứng minh bạn là người đã cài đặt CashPilot, để không ai khác có thể chiếm tài khoản chủ sở hữu trước.",
-    "source": "e1184d50ebb4"
+    "text": "Hiển thị một lần trong nhật ký container khi CashPilotClub khởi động lần đầu, trên dòng bắt đầu bằng &ldquo;Setup token to create the owner account&rdquo;. Chạy <code>docker logs cashpilot-ui</code> để xem. Mã này chứng minh bạn là người đã cài đặt CashPilotClub, để không ai khác có thể chiếm tài khoản chủ sở hữu trước.",
+    "source": "0c564fc16ad9"
   },
   "onboarding.token.missing": {
     "text": "Cần có mã thiết lập. Hãy tìm nó trong nhật ký máy chủ (docker logs cashpilot-ui) trên dòng bắt đầu bằng “Setup token to create the owner account”.",
@@ -12028,8 +12028,8 @@
     "source": "c0bb787aa59e"
   },
   "onboarding.welcome.title": {
-    "text": "Chào mừng đến với CashPilot",
-    "source": "a93477472e4f"
+    "text": "Chào mừng đến với CashPilotClub",
+    "source": "5517dfae1cab"
   },
   "payouts.actionable.desc": {
     "text": "Các dịch vụ này đang chạy và cần một địa chỉ mà bạn chưa cung cấp. Số tiền chúng kiếm được có thể đang đi đến nơi bạn không truy cập được.",
@@ -12064,8 +12064,8 @@
     "source": "531a46c57021"
   },
   "payouts.addr.unchecked_outside": {
-    "text": "Đặt bên ngoài CashPilot, chưa kiểm tra",
-    "source": "d953b56656f8"
+    "text": "Đặt bên ngoài CashPilotClub, chưa kiểm tra",
+    "source": "a4f3ea83107e"
   },
   "payouts.addr.unchecked_record": {
     "text": "Không có bản ghi triển khai để đọc trên một số máy",
@@ -12188,8 +12188,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "Các dịch vụ này lưu danh tính nút, keystore hoặc ví trên đĩa, và không nơi nào khác giữ bản sao. CashPilot từ chối xóa các volume này, nhưng không thể bảo vệ chúng khỏi một ổ đĩa bị xóa sạch, một máy được dựng lại hay <code>docker volume rm</code>. Hãy giữ một bản sao ở nơi khác, rồi đánh dấu từng máy là đã sao lưu. Trang này sẽ hỏi lại khi volume thay đổi, và sau sáu tháng. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Cách khôi phục</a>, hoặc <a href=\"{base}/settings#set-restore\">khôi phục từ Cài đặt</a>.",
-    "source": "50438d605db5"
+    "text": "Các dịch vụ này lưu danh tính nút, keystore hoặc ví trên đĩa, và không nơi nào khác giữ bản sao. CashPilotClub từ chối xóa các volume này, nhưng không thể bảo vệ chúng khỏi một ổ đĩa bị xóa sạch, một máy được dựng lại hay <code>docker volume rm</code>. Hãy giữ một bản sao ở nơi khác, rồi đánh dấu từng máy là đã sao lưu. Trang này sẽ hỏi lại khi volume thay đổi, và sau sáu tháng. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Cách khôi phục</a>, hoặc <a href=\"{base}/settings#set-restore\">khôi phục từ Cài đặt</a>.",
+    "source": "1ea387cf506d"
   },
   "payouts.critical.tag": {
     "text": "Hãy sao lưu những thứ này",
@@ -12232,8 +12232,8 @@
     "source": "ebcc20a82a48"
   },
   "payouts.export.note": {
-    "text": "Được mã hóa trên máy, trước khi rời khỏi máy. Nếu mất cụm mật khẩu hoặc khóa riêng tư, không ai có thể mở file này, kể cả CashPilot.",
-    "source": "813518ca205a"
+    "text": "Được mã hóa trên máy, trước khi rời khỏi máy. Nếu mất cụm mật khẩu hoặc khóa riêng tư, không ai có thể mở file này, kể cả CashPilotClub.",
+    "source": "b2b41401730f"
   },
   "payouts.export.passphrase": {
     "text": "Cụm mật khẩu (12+ ký tự)",
@@ -12304,8 +12304,8 @@
     "source": "2f343666aaa8"
   },
   "payouts.income.format_cashpilot": {
-    "text": "CSV của CashPilot (tất cả các hàng)",
-    "source": "9c9d06871433"
+    "text": "CSV của CashPilotClub (tất cả các hàng)",
+    "source": "da0f19e27c53"
   },
   "payouts.income.format_koinly_accrual": {
     "text": "Koinly universal: thu nhập (cơ sở dồn tích)",
@@ -12360,8 +12360,8 @@
     "source": "47c9e307780b"
   },
   "payouts.lede_html": {
-    "text": "Mọi dịch vụ trong danh mục, các máy chạy nó và địa chỉ mà nó thanh toán vào. <em>Chạy trên</em> lấy từ báo cáo riêng của từng máy, không phải từ những gì CashPilot từng triển khai. Địa chỉ được đọc từ cấu hình mà từng máy <em>thực sự được triển khai</em> với, hoặc từ container đang chạy khi địa chỉ được đặt bên trong nó, nên những gì bạn thấy ở đây là những gì các máy của bạn thực sự đang dùng. Các dịch vụ bạn chưa triển khai được thu gọn ở dưới cùng: thời điểm để biết một dịch vụ cần ví là <em>trước khi</em> bạn triển khai nó.",
-    "source": "20fa02b86662"
+    "text": "Mọi dịch vụ trong danh mục, các máy chạy nó và địa chỉ mà nó thanh toán vào. <em>Chạy trên</em> lấy từ báo cáo riêng của từng máy, không phải từ những gì CashPilotClub từng triển khai. Địa chỉ được đọc từ cấu hình mà từng máy <em>thực sự được triển khai</em> với, hoặc từ container đang chạy khi địa chỉ được đặt bên trong nó, nên những gì bạn thấy ở đây là những gì các máy của bạn thực sự đang dùng. Các dịch vụ bạn chưa triển khai được thu gọn ở dưới cùng: thời điểm để biết một dịch vụ cần ví là <em>trước khi</em> bạn triển khai nó.",
+    "source": "7d12b636fa96"
   },
   "payouts.load_failed": {
     "text": "Không tải được đích thanh toán: {error}",
@@ -12412,8 +12412,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "Cột on-chain cũng cho biết đã từng có gì đến mỗi địa chỉ hay chưa. Số dư thấp không chứng minh điều gì, vì bạn có thể đã chuyển tiền đi, nên CashPilot đọc các giao dịch chuyển đến. CashPilot chỉ báo khoản thanh toán có vẻ bị trễ đối với dịch vụ tự thanh toán khi đạt một ngưỡng mà bạn không thể thay đổi, sau khi số dư đã ở mức cao hơn ngưỡng đó và vẫn tiếp tục tăng suốt một tuần mà chưa từng có gì đến.",
-    "source": "7e460ac73542"
+    "text": "Cột on-chain cũng cho biết đã từng có gì đến mỗi địa chỉ hay chưa. Số dư thấp không chứng minh điều gì, vì bạn có thể đã chuyển tiền đi, nên CashPilotClub đọc các giao dịch chuyển đến. CashPilotClub chỉ báo khoản thanh toán có vẻ bị trễ đối với dịch vụ tự thanh toán khi đạt một ngưỡng mà bạn không thể thay đổi, sau khi số dư đã ở mức cao hơn ngưỡng đó và vẫn tiếp tục tăng suốt một tuần mà chưa từng có gì đến.",
+    "source": "fd03392c2a47"
   },
   "payouts.rcpt.seen": {
     "text": "đã có giao dịch chuyển đến",
@@ -12428,16 +12428,16 @@
     "source": "875847149664"
   },
   "payouts.rcpt.why.ethereum_classic": {
-    "text": "Không có trình khám phá nào mà CashPilot dùng được có liệt kê các giao dịch chuyển Ethereum Classic.",
-    "source": "5ccfadb3401b"
+    "text": "Không có trình khám phá nào mà CashPilotClub dùng được có liệt kê các giao dịch chuyển Ethereum Classic.",
+    "source": "965c58912210"
   },
   "payouts.rcpt.why.explorer_failed": {
-    "text": "Không đọc được trình khám phá. CashPilot sẽ thử lại sau vài phút.",
-    "source": "62cee2d1aa56"
+    "text": "Không đọc được trình khám phá. CashPilotClub sẽ thử lại sau vài phút.",
+    "source": "f6100cfb2c33"
   },
   "payouts.rcpt.why.incomplete": {
-    "text": "Lịch sử quá dài để đọc hết, hoặc một khoản thanh toán vẫn đang chờ xử lý, nên CashPilot chưa thể xác định.",
-    "source": "9f4bc18cf15e"
+    "text": "Lịch sử quá dài để đọc hết, hoặc một khoản thanh toán vẫn đang chờ xử lý, nên CashPilotClub chưa thể xác định.",
+    "source": "64ee770f9e63"
   },
   "payouts.rcpt.why.invalid_address": {
     "text": "Địa chỉ này không hợp lệ cho chuỗi của nó.",
@@ -12460,16 +12460,16 @@
     "source": "7b0c287d0f31"
   },
   "payouts.rcpt.why.rate_limited": {
-    "text": "Trình khám phá đang giới hạn yêu cầu. CashPilot sẽ thử lại sau vài phút.",
-    "source": "7be832b7a9f6"
+    "text": "Trình khám phá đang giới hạn yêu cầu. CashPilotClub sẽ thử lại sau vài phút.",
+    "source": "7bc9673f137b"
   },
   "payouts.rcpt.why.solana": {
     "text": "Khoản thanh toán token Solana được chuyển vào một tài khoản token không có trong lịch sử của địa chỉ này.",
     "source": "7e547864890e"
   },
   "payouts.rcpt.why.unknown": {
-    "text": "CashPilot không xác định được đã có gì đến địa chỉ này hay chưa.",
-    "source": "09e1e77ae0a9"
+    "text": "CashPilotClub không xác định được đã có gì đến địa chỉ này hay chưa.",
+    "source": "86f15998ba5c"
   },
   "payouts.rest.title": {
     "text": "Chưa triển khai",
@@ -12552,8 +12552,8 @@
     "source": "26630d6dd294"
   },
   "payouts.title": {
-    "text": "Khoản thanh toán - CashPilot",
-    "source": "2ac00f97275f"
+    "text": "Khoản thanh toán - CashPilotClub",
+    "source": "2cd0103142ed"
   },
   "payouts.you_have_reached_minimum_can": {
     "text": "Bạn đã đạt mức tối thiểu {threshold} — có thể rút tiền ngay bây giờ.",
@@ -12568,8 +12568,8 @@
     "source": "32f2b38a91fe"
   },
   "preflight.already_running_behind_same_public": {
-    "text": "{name} đã chạy trên {where}, sau cùng một địa chỉ công khai ({shared_ip}) với máy này. Chưa ai ghi nhận dịch vụ này cho phép bao nhiêu thiết bị trên mỗi IP, nên CashPilot không thể cho bạn biết như vậy là ổn hay lãng phí — hãy xem điều khoản của nhà cung cấp trước khi trông cậy vào bản thứ hai.",
-    "source": "ca3b28e8f1ad"
+    "text": "{name} đã chạy trên {where}, sau cùng một địa chỉ công khai ({shared_ip}) với máy này. Chưa ai ghi nhận dịch vụ này cho phép bao nhiêu thiết bị trên mỗi IP, nên CashPilotClub không thể cho bạn biết như vậy là ổn hay lãng phí — hãy xem điều khoản của nhà cung cấp trước khi trông cậy vào bản thứ hai.",
+    "source": "361536087bc1"
   },
   "preflight.already_running_behind_same_public_2": {
     "text": "{name} đã chạy trên {where}, sau cùng một địa chỉ công khai ({shared_ip}). Dịch vụ này không ghi nhận giới hạn thiết bị trên mỗi IP, nhưng cả hai bản vẫn dùng chung một kết nối, nên hãy kỳ vọng cả hai kiếm được xấp xỉ mức một bản đang kiếm chứ không gấp đôi.",
@@ -12608,32 +12608,32 @@
     "source": "192e02f7e20c"
   },
   "preflight.machine_has_nvidia_gpu_reaches": {
-    "text": "Máy này có GPU NVIDIA. {name} chỉ truy cập được nó qua NVIDIA Container Toolkit, mà CashPilot không thấy được từ đây. Nếu chưa cài, hãy cài nó ({toolkit_url}) và chạy `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` trước khi triển khai.",
-    "source": "759c6e07cf82"
+    "text": "Máy này có GPU NVIDIA. {name} chỉ truy cập được nó qua NVIDIA Container Toolkit, mà CashPilotClub không thấy được từ đây. Nếu chưa cài, hãy cài nó ({toolkit_url}) và chạy `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` trước khi triển khai.",
+    "source": "f9f1f1b3a12e"
   },
   "preflight.machine_identifies_itself_hosted_vps": {
     "text": "Máy này tự nhận là máy chủ hosting/VPS, còn dịch vụ này yêu cầu IP dân cư. Địa chỉ trung tâm dữ liệu thường bị phát hiện và từ chối — hãy kỳ vọng kiếm được rất ít hoặc không gì cả, và có thể bị cấm tài khoản.",
     "source": "0a9181e05ae9"
   },
   "preflight.machine_publishes_no_build_only": {
-    "text": "Máy này là {fam} ({machine}) và {name} không phát hành bản dựng nào cho nó, chỉ có {have}. Container sẽ không khởi động: Docker kéo nhầm bản dựng và nó dừng với lỗi 'exec format error'. Ngoại lệ duy nhất là Docker chạy image ngoại lai qua giả lập (Docker Desktop với Rosetta, hoặc binfmt/qemu), điều mà CashPilot không kiểm tra được.",
-    "source": "0cffd846eae2"
+    "text": "Máy này là {fam} ({machine}) và {name} không phát hành bản dựng nào cho nó, chỉ có {have}. Container sẽ không khởi động: Docker kéo nhầm bản dựng và nó dừng với lỗi 'exec format error'. Ngoại lệ duy nhất là Docker chạy image ngoại lai qua giả lập (Docker Desktop với Rosetta, hoặc binfmt/qemu), điều mà CashPilotClub không kiểm tra được.",
+    "source": "8ed070b10967"
   },
   "preflight.needs_least_disk_you_can": {
     "text": "Cần ít nhất {min_storage} dung lượng đĩa mà bạn có thể dành ra trong nhiều tháng. Khoản thanh toán lưu trữ tích lũy chậm và một phần số dư bị giữ lại và bị tịch thu nếu nút bị bỏ sớm — chạy một nút trong một tháng còn tệ hơn là không chạy chút nào.",
     "source": "089036910f64"
   },
   "preflight.needs_residential_ip_vps_datacentre": {
-    "text": "Dịch vụ này cần IP dân cư. Trên VPS hoặc kết nối trung tâm dữ liệu, nó thường kiếm được ít hơn nhiều, hoặc tài khoản bị cấm luôn. CashPilot không kiểm tra được loại kết nối của bạn, nên điều này do bạn tự kiểm tra.",
-    "source": "a670030ae375"
+    "text": "Dịch vụ này cần IP dân cư. Trên VPS hoặc kết nối trung tâm dữ liệu, nó thường kiếm được ít hơn nhiều, hoặc tài khoản bị cấm luôn. CashPilotClub không kiểm tra được loại kết nối của bạn, nên điều này do bạn tự kiểm tra.",
+    "source": "d1e6133c58c2"
   },
   "preflight.nothing_stands_out_should_work": {
     "text": "Không có gì đáng chú ý — {name} sẽ hoạt động bình thường ở đây.",
     "source": "257e0147aba5"
   },
   "preflight.provider_forbids_running_software_docker": {
-    "text": "Nhà cung cấp này cấm chạy phần mềm của họ trong container Docker, trên máy ảo, trên máy chủ gia đình, hoặc để kiếm tiền — đó chính xác là những gì CashPilot làm. Hình phạt họ nêu là chấm dứt tài khoản không báo trước và hủy mọi khoản thanh toán đang chờ. Triển khai dịch vụ này ở đây nghĩa là bạn biết rõ và chấp nhận rủi ro đó.",
-    "source": "db83d6dede6e"
+    "text": "Nhà cung cấp này cấm chạy phần mềm của họ trong container Docker, trên máy ảo, trên máy chủ gia đình, hoặc để kiếm tiền — đó chính xác là những gì CashPilotClub làm. Hình phạt họ nêu là chấm dứt tài khoản không báo trước và hủy mọi khoản thanh toán đang chờ. Triển khai dịch vụ này ở đây nghĩa là bạn biết rõ và chấp nhận rủi ro đó.",
+    "source": "58b0f8ef22b4"
   },
   "preflight.shares_gpu_already_running_machine": {
     "text": "{name} dùng chung GPU với {sharing}, vốn đã chạy trên máy này. Hãy kỳ vọng mỗi dịch vụ kiếm được ít hơn so với khi chạy một mình.",
@@ -12644,8 +12644,8 @@
     "source": "f160bc8a46bd"
   },
   "preflight.wants_least_below_still_runs": {
-    "text": "Cần ít nhất {min_bandwidth}. Dưới mức đó nó vẫn chạy, chỉ kiếm được ít hơn theo tỷ lệ. CashPilot không đo kết nối của bạn.",
-    "source": "ecd1da928594"
+    "text": "Cần ít nhất {min_bandwidth}. Dưới mức đó nó vẫn chạy, chỉ kiếm được ít hơn theo tỷ lệ. CashPilotClub không đo kết nối của bạn.",
+    "source": "917e6c7379dc"
   },
   "preflight.will_most_likely_earn_nothing": {
     "text": "{name} rất có thể sẽ không kiếm được gì ở đây. Bạn vẫn có thể triển khai nó.",
@@ -12708,8 +12708,8 @@
     "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
-    "text": "CashPilot chưa thể dùng hàng rào giữ các ứng dụng kiếm tiền tránh xa LAN trên Podman: API tương thích Docker của nó không giữ các cài đặt mạng mà hàng rào dựa vào, nên {service, select, them {chúng} other {{service}}} không thể nằm sau hàng rào trên worker này. Chạy {it, select, them {chúng} other {nó}} trên Docker hoặc trên mạng riêng của bạn (CASHPILOT_CONTAINER_NETWORK).",
-    "source": "0d9af079ff6d"
+    "text": "CashPilotClub chưa thể dùng hàng rào giữ các ứng dụng kiếm tiền tránh xa LAN trên Podman: API tương thích Docker của nó không giữ các cài đặt mạng mà hàng rào dựa vào, nên {service, select, them {chúng} other {{service}}} không thể nằm sau hàng rào trên worker này. Chạy {it, select, them {chúng} other {nó}} trên Docker hoặc trên mạng riêng của bạn (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "97c693733ca2"
   },
   "reason.fence.network_missing": {
     "text": "mạng {network} không tồn tại, nên hàng rào LAN chưa được dựng",
@@ -12724,8 +12724,8 @@
     "source": "a08fb80b9b30"
   },
   "reason.held.failed_deploy": {
-    "text": "lần triển khai gần nhất của nó từ CashPilot đã thất bại, nên worker giữ dừng mọi container mang tên này, kể cả container được đặt lại hoặc khởi động thủ công, cho đến khi một lần triển khai từ CashPilot thành công. Hãy triển khai lại nó từ bảng điều khiển CashPilot; khởi động nó bằng Docker không gỡ bỏ được việc này",
-    "source": "1f8e65d484f7"
+    "text": "lần triển khai gần nhất của nó từ CashPilotClub đã thất bại, nên worker giữ dừng mọi container mang tên này, kể cả container được đặt lại hoặc khởi động thủ công, cho đến khi một lần triển khai từ CashPilotClub thành công. Hãy triển khai lại nó từ bảng điều khiển CashPilotClub; khởi động nó bằng Docker không gỡ bỏ được việc này",
+    "source": "f2f8c5132f98"
   },
   "reason.held.no_address": {
     "text": "nó khởi động mà không có địa chỉ trên {network}, nên nó không có mạng",
@@ -12736,8 +12736,8 @@
     "source": "63e81624cd02"
   },
   "reason.held.restore_unfinished": {
-    "text": "một lần khôi phục nó chưa hoàn tất, nên dữ liệu của nó có thể chỉ được ghi một nửa. Hãy gỡ dịch vụ cùng dữ liệu của nó từ bảng điều khiển CashPilot, rồi khôi phục lại bản sao lưu",
-    "source": "df335b3cc4db"
+    "text": "một lần khôi phục nó chưa hoàn tất, nên dữ liệu của nó có thể chỉ được ghi một nửa. Hãy gỡ dịch vụ cùng dữ liệu của nó từ bảng điều khiển CashPilotClub, rồi khôi phục lại bản sao lưu",
+    "source": "d83142d49060"
   },
   "reason.held.unread_after_start": {
     "text": "không đọc lại được nó sau khi khởi động ({error})",
@@ -12808,8 +12808,8 @@
     "source": "e0da96bcf3ee"
   },
   "reason.tunnel.name_taken": {
-    "text": "Một container tên {name} không do CashPilot tạo đang giữ cái tên mà đường hầm mới cần.",
-    "source": "713d0d61b762"
+    "text": "Một container tên {name} không do CashPilotClub tạo đang giữ cái tên mà đường hầm mới cần.",
+    "source": "d12e7dd93404"
   },
   "reason.tunnel.recovery_skipped_target_changed": {
     "text": "Đã bỏ qua khôi phục vì một container trong tunnel này không khớp với ID đã lưu của worker, hoặc worker chưa có ID đã lưu cho container đó.",
@@ -12824,12 +12824,12 @@
     "source": "20bf152393b6"
   },
   "reminders.tax.closed": {
-    "text": "Hãy tải xuống bản xuất thu nhập năm {year} để khai thuế trước ngày 1 tháng 2. Sau đó, CashPilot bắt đầu xóa các số liệu đọc đầu tiên của năm {year}.",
-    "source": "a002e412c5a1"
+    "text": "Hãy tải xuống bản xuất thu nhập năm {year} để khai thuế trước ngày 1 tháng 2. Sau đó, CashPilotClub bắt đầu xóa các số liệu đọc đầu tiên của năm {year}.",
+    "source": "0df66e85a23e"
   },
   "reminders.tax.push_title": {
-    "text": "CashPilot: hãy tải xuống bản xuất thu nhập năm {year}",
-    "source": "a3f767b6ece8"
+    "text": "CashPilotClub: hãy tải xuống bản xuất thu nhập năm {year}",
+    "source": "a673d4e5428e"
   },
   "secure_vm.add_intro": {
     "text": "Chạy các ứng dụng kiếm tiền bên trong một VM có hàng rào trên máy chủ này. Hãy chạy lệnh này trên máy chủ với quyền root. Lệnh sẽ hỏi khóa đội máy của bạn và cho biết trước những gì nó sẽ làm.",
@@ -12968,8 +12968,8 @@
     "source": "d806e20ba8d0"
   },
   "settings.about.learn_body_html": {
-    "text": "<p>CashPilot kiểm tra GitHub để tìm bản phát hành mới nhất. Nút này chạy <code>docker compose pull &amp;&amp; docker compose up -d</code> giúp bạn, từ một container trợ giúp chạy một lần.</p><p>Nó cài bản vá mới nhất của dòng image mà file compose của bạn ghim. Chuyển sang một dòng mới hơn nghĩa là phải sửa các tag image: hãy đọc <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> trước, rồi cập nhật máy chủ UI trước và từng worker sau đó.</p><p>Bản cài đặt không do Compose quản lý sẽ nhận các lệnh thủ công thay thế.</p>",
-    "source": "6c82b6c266df"
+    "text": "<p>CashPilotClub kiểm tra GitHub để tìm bản phát hành mới nhất. Nút này chạy <code>docker compose pull &amp;&amp; docker compose up -d</code> giúp bạn, từ một container trợ giúp chạy một lần.</p><p>Nó cài bản vá mới nhất của dòng image mà file compose của bạn ghim. Chuyển sang một dòng mới hơn nghĩa là phải sửa các tag image: hãy đọc <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> trước, rồi cập nhật máy chủ UI trước và từng worker sau đó.</p><p>Bản cài đặt không do Compose quản lý sẽ nhận các lệnh thủ công thay thế.</p>",
+    "source": "035f5a933fa0"
   },
   "settings.about.sum": {
     "text": "Phiên bản mà mỗi máy chủ đang chạy, và một nút cập nhật nó giúp bạn.",
@@ -13016,12 +13016,12 @@
     "source": "ea1093920421"
   },
   "settings.collection.learn_body_html": {
-    "text": "<p>Chỉ những dịch vụ có bộ thu thập tích hợp mới được liệt kê. Mỗi bộ thu thập đọc số dư của bạn tại nhà cung cấp bằng thông tin đăng nhập bạn nhập ở đây.</p><p>Lưu chỉ gửi các trường của dịch vụ đó. Một bí mật bạn để trống sẽ giữ giá trị đã lưu.</p><p>CashPilot tự thu thập, cứ 60 phút một lần trừ khi <code>CASHPILOT_COLLECT_INTERVAL</code> quy định khác. Thu thập ngay đọc mọi dịch vụ cùng lúc, và bảng điều khiển hiển thị kết quả sau giây lát.</p>",
-    "source": "141e9c64bb49"
+    "text": "<p>Chỉ những dịch vụ có bộ thu thập tích hợp mới được liệt kê. Mỗi bộ thu thập đọc số dư của bạn tại nhà cung cấp bằng thông tin đăng nhập bạn nhập ở đây.</p><p>Lưu chỉ gửi các trường của dịch vụ đó. Một bí mật bạn để trống sẽ giữ giá trị đã lưu.</p><p>CashPilotClub tự thu thập, cứ 60 phút một lần trừ khi <code>CASHPILOT_COLLECT_INTERVAL</code> quy định khác. Thu thập ngay đọc mọi dịch vụ cùng lúc, và bảng điều khiển hiển thị kết quả sau giây lát.</p>",
+    "source": "42e8620f9eef"
   },
   "settings.collection.sum": {
-    "text": "Thông tin đăng nhập mà CashPilot dùng để đọc số dư của bạn tại mỗi dịch vụ. Bạn không cần triển khai một dịch vụ để theo dõi nó: chỉ cần thêm thông tin đăng nhập của bạn.",
-    "source": "b25d86c9d8d2"
+    "text": "Thông tin đăng nhập mà CashPilotClub dùng để đọc số dư của bạn tại mỗi dịch vụ. Bạn không cần triển khai một dịch vụ để theo dõi nó: chỉ cần thêm thông tin đăng nhập của bạn.",
+    "source": "2964de3a1408"
   },
   "settings.collection.title": {
     "text": "Thu thập thu nhập",
@@ -13088,8 +13088,8 @@
     "source": "1b141944c214"
   },
   "settings.env.learn": {
-    "text": "Tìm hiểu thêm: những cài đặt nào không bao giờ thay đổi được khi CashPilot đang chạy",
-    "source": "d770cc7e8a7c"
+    "text": "Tìm hiểu thêm: những cài đặt nào không bao giờ thay đổi được khi CashPilotClub đang chạy",
+    "source": "5524b78ce4db"
   },
   "settings.env.learn_body_html": {
     "text": "<p>Một cài đặt được truyền bằng Docker <code>-e</code> sẽ hiển thị là bị khóa. Ba cài đặt hoàn toàn không thể thay đổi khi đang chạy:</p><ul><li>Khóa phiên ký các phiên đăng nhập đang được sử dụng.</li><li>Thư mục dữ liệu là nơi chứa cơ sở dữ liệu đang mở.</li><li>Khóa đội máy là thứ mà các worker đã ghi danh đang giữ.</li></ul>",
@@ -13100,8 +13100,8 @@
     "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "Các cài đặt CashPilot chỉ đọc một lần, khi khởi động. Để thay đổi, hãy đặt nó trong tệp compose hoặc mẫu Unraid của bạn, rồi tạo lại container: chạy docker compose up -d hoặc áp dụng mẫu. Chỉ khởi động lại thì giá trị cũ vẫn được giữ.",
-    "source": "4b5d23230931"
+    "text": "Các cài đặt CashPilotClub chỉ đọc một lần, khi khởi động. Để thay đổi, hãy đặt nó trong tệp compose hoặc mẫu Unraid của bạn, rồi tạo lại container: chạy docker compose up -d hoặc áp dụng mẫu. Chỉ khởi động lại thì giá trị cũ vẫn được giữ.",
+    "source": "a1e7fa4b5da4"
   },
   "settings.env.title": {
     "text": "Môi trường",
@@ -13132,8 +13132,8 @@
     "source": "5aa6c4765a82"
   },
   "settings.identities.learn_body_html": {
-    "text": "<p>Một id vẫn ở đây sau khi bạn gỡ dịch vụ của nó. Dùng nó để tìm thiết bị tại nhà cung cấp, hoặc để gán cùng id đó cho một máy mới.</p><ul><li>Mỗi lần Hiện và Sao chép đều được ghi vào nhật ký kiểm tra.</li><li>Mật khẩu, khóa và cụm từ khôi phục ví không bao giờ được lưu ở đây.</li><li>Thay đổi gán một id mới cho máy. Thêm một id giữ lại một id mà CashPilot không dùng khi triển khai.</li><li>Tải xuống tất cả yêu cầu mật khẩu của bạn, vì tệp chứa đầy đủ mọi id.</li></ul>",
-    "source": "a5cc221bda51"
+    "text": "<p>Một id vẫn ở đây sau khi bạn gỡ dịch vụ của nó. Dùng nó để tìm thiết bị tại nhà cung cấp, hoặc để gán cùng id đó cho một máy mới.</p><ul><li>Mỗi lần Hiện và Sao chép đều được ghi vào nhật ký kiểm tra.</li><li>Mật khẩu, khóa và cụm từ khôi phục ví không bao giờ được lưu ở đây.</li><li>Thay đổi gán một id mới cho máy. Thêm một id giữ lại một id mà CashPilotClub không dùng khi triển khai.</li><li>Tải xuống tất cả yêu cầu mật khẩu của bạn, vì tệp chứa đầy đủ mọi id.</li></ul>",
+    "source": "edd61921de8b"
   },
   "settings.identities.sum": {
     "text": "Id thiết bị mà mỗi dịch vụ được triển khai cùng, theo từng máy. Giá trị được ẩn cho đến khi bạn hiện hoặc sao chép nó.",
@@ -13168,8 +13168,8 @@
     "source": "1225bc58150a"
   },
   "settings.import.learn_body_html": {
-    "text": "<p>Không có gì trong các tệp được chạy hay tải về. CashPilot không giữ lại các tệp.</p><p>Các bản nhập đã lưu được giữ ở đây, ở dạng mã hóa, để sau này bạn có thể triển khai chúng lên thêm máy.</p>",
-    "source": "96e09a8fe881"
+    "text": "<p>Không có gì trong các tệp được chạy hay tải về. CashPilotClub không giữ lại các tệp.</p><p>Các bản nhập đã lưu được giữ ở đây, ở dạng mã hóa, để sau này bạn có thể triển khai chúng lên thêm máy.</p>",
+    "source": "ed6e4727d710"
   },
   "settings.import.paste": {
     "text": "Hoặc dán một tệp thay thế",
@@ -13184,8 +13184,8 @@
     "source": "7cab1bba9efe"
   },
   "settings.import.step2_wait": {
-    "text": "Hãy kiểm tra tệp của bạn trước. Sau đó bước này sẽ liệt kê từng dịch vụ mà CashPilot có thể chuyển sang.",
-    "source": "a4a75073f3ca"
+    "text": "Hãy kiểm tra tệp của bạn trước. Sau đó bước này sẽ liệt kê từng dịch vụ mà CashPilotClub có thể chuyển sang.",
+    "source": "5e3a90e218cd"
   },
   "settings.import.step3": {
     "text": "Triển khai",
@@ -13196,8 +13196,8 @@
     "source": "d2b93e0000ef"
   },
   "settings.import.sum": {
-    "text": "Chuyển các dịch vụ của bạn từ money4band, CashFactory hoặc InternetIncome sang. CashPilot hiển thị những gì tìm thấy trước khi lưu bất cứ thứ gì.",
-    "source": "3bcadbc4469c"
+    "text": "Chuyển các dịch vụ của bạn từ money4band, CashFactory hoặc InternetIncome sang. CashPilotClub hiển thị những gì tìm thấy trước khi lưu bất cứ thứ gì.",
+    "source": "4e55666e833b"
   },
   "settings.index.aria": {
     "text": "Các mục cài đặt",
@@ -13424,12 +13424,12 @@
     "source": "71c48e92a37b"
   },
   "settings.key.step_reveal": {
-    "text": "Hiện khóa và sao chép nó. CashPilot hỏi mật khẩu của bạn trước và ghi lần hiện khóa vào nhật ký kiểm toán.",
-    "source": "2fff7668adc1"
+    "text": "Hiện khóa và sao chép nó. CashPilotClub hỏi mật khẩu của bạn trước và ghi lần hiện khóa vào nhật ký kiểm toán.",
+    "source": "99b984c1b9d8"
   },
   "settings.key.sum": {
-    "text": "Một khóa duy nhất giải mã mọi thông tin đăng nhập mà CashPilot lưu trữ.",
-    "source": "1e10389dc6c8"
+    "text": "Một khóa duy nhất giải mã mọi thông tin đăng nhập mà CashPilotClub lưu trữ.",
+    "source": "ffac5331de3d"
   },
   "settings.key.title": {
     "text": "Khóa mã hóa thông tin đăng nhập",
@@ -13476,8 +13476,8 @@
     "source": "67b696468610"
   },
   "settings.notify.desc": {
-    "text": "Chọn những gì làm phiền bạn: số trên chuông và các thông báo đẩy đến điện thoại của bạn. Danh sách ở chuông và Bảng điều khiển luôn hiển thị mọi sự cố. Các lựa chọn này áp dụng cho tất cả mọi người dùng CashPilot này.",
-    "source": "db5920777918"
+    "text": "Chọn những gì làm phiền bạn: số trên chuông và các thông báo đẩy đến điện thoại của bạn. Danh sách ở chuông và Bảng điều khiển luôn hiển thị mọi sự cố. Các lựa chọn này áp dụng cho tất cả mọi người dùng CashPilotClub này.",
+    "source": "d56f5f1071ab"
   },
   "settings.notify.ex.activity": {
     "text": "Một ứng dụng kiếm tiền đã gửi thư hoặc dò quét mạng của bạn",
@@ -13560,16 +13560,16 @@
     "source": "26d1024a2795"
   },
   "settings.notify.no_channel": {
-    "text": "Chưa thiết lập kênh nào, nên không có thông báo đẩy nào được gửi ra khỏi CashPilot. Chuông là nơi duy nhất hiển thị cảnh báo.",
-    "source": "76b73f2461c0"
+    "text": "Chưa thiết lập kênh nào, nên không có thông báo đẩy nào được gửi ra khỏi CashPilotClub. Chuông là nơi duy nhất hiển thị cảnh báo.",
+    "source": "489ab0c2048c"
   },
   "settings.notify.preset.everything": {
     "text": "Tất cả",
     "source": "75304cf77db0"
   },
   "settings.notify.preset.everything_desc": {
-    "text": "Mọi cảnh báo và mọi nhắc nhở. CashPilot bắt đầu với thiết lập này.",
-    "source": "ff7ef3aec387"
+    "text": "Mọi cảnh báo và mọi nhắc nhở. CashPilotClub bắt đầu với thiết lập này.",
+    "source": "b15a7a174571"
   },
   "settings.notify.preset.money": {
     "text": "Chỉ tiền",
@@ -13708,8 +13708,8 @@
     "source": "9bae918add9a"
   },
   "settings.title": {
-    "text": "Cài đặt - CashPilot",
-    "source": "6ef94c8edc55"
+    "text": "Cài đặt - CashPilotClub",
+    "source": "4da0e2bfad73"
   },
   "setup.back": {
     "text": "Quay lại",
@@ -13828,8 +13828,8 @@
     "source": "8e76a94ac832"
   },
   "setup.title": {
-    "text": "Trình hướng dẫn cài đặt - CashPilot",
-    "source": "8c4bf3709594"
+    "text": "Trình hướng dẫn cài đặt - CashPilotClub",
+    "source": "560346b2cdd7"
   },
   "update.asks": {
     "text": "{name}, vốn yêu cầu {why}",
@@ -13920,8 +13920,8 @@
     "source": "85e73adc0d30"
   },
   "worker.cashpilot_sets_variables_itself_refused": {
-    "text": "CashPilot tự đặt các biến {env_prefix}; đã từ chối: {blocked_env}",
-    "source": "abbda9f27e76"
+    "text": "CashPilotClub tự đặt các biến {env_prefix}; đã từ chối: {blocked_env}",
+    "source": "28be4cb0babf"
   },
   "worker.container_deployment_failed": {
     "text": "Triển khai container thất bại",
@@ -13980,8 +13980,8 @@
     "source": "6105924ecae1"
   },
   "worker.file_not_cashpilot_backup_bundle": {
-    "text": "File đó không phải là gói sao lưu CashPilot",
-    "source": "bfa2ba22bbaf"
+    "text": "File đó không phải là gói sao lưu CashPilotClub",
+    "source": "487d804ae580"
   },
   "worker.file_sealed_key_not_passphrase": {
     "text": "File này được niêm phong bằng một khóa, không phải cụm mật khẩu. Khóa riêng tư của nó không bao giờ đi qua bảng điều khiển: hãy khôi phục nó bằng các bước dòng lệnh trong hướng dẫn sao lưu.",
@@ -14232,8 +14232,8 @@
     "source": "86c5df67c43f"
   },
   "worker.update_cashpilot_desktop_confirm_exact": {
-    "text": "Hãy cập nhật CashPilot-Desktop để xác nhận đúng container trước khi thay thế nó.",
-    "source": "bdd0b6611372"
+    "text": "Hãy cập nhật CashPilotClub Desktop để xác nhận đúng container trước khi thay thế nó.",
+    "source": "cfa2abb43bfb"
   },
   "worker.volume_mount_blocked": {
     "text": "Gắn volume “{source}” bị chặn",
@@ -14252,8 +14252,8 @@
     "source": "c9ed2fe49054"
   },
   "worker.worker_runs_replaces_existing_container": {
-    "text": "Worker này chạy {version, select, none {một bản CashPilot mới hơn} other {CashPilot {version}}} và chỉ thay thế một container hiện có khi UI xác nhận container nào bị thay thế, mà UI này quá cũ để làm việc đó. Hãy cập nhật UI, rồi {then, select, start {Khởi động bản sao một lần nữa} other {triển khai lại}}. Không có gì thay đổi.",
-    "source": "f535e7acbaea"
+    "text": "Worker này chạy {version, select, none {một bản CashPilotClub mới hơn} other {CashPilotClub {version}}} và chỉ thay thế một container hiện có khi UI xác nhận container nào bị thay thế, mà UI này quá cũ để làm việc đó. Hãy cập nhật UI, rồi {then, select, start {Khởi động bản sao một lần nữa} other {triển khai lại}}. Không có gì thay đổi.",
+    "source": "b731378ab4a9"
   },
   "worker.worker_s_docker_daemon_did": {
     "text": "Docker daemon của worker không phản hồi, nên nó không thể chạy lượt kiểm tra.",

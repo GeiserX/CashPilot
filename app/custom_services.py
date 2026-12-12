@@ -292,7 +292,7 @@ def as_service(slug: str, definition: dict[str, Any], *, reveal: bool) -> dict[s
         "category": "custom",
         "status": "custom",
         "custom": True,
-        "description": f"Added by you from {image}. CashPilot has not reviewed this image.",
+        "description": f"Added by you from {image}. CashPilotClub has not reviewed this image.",
         "short_description": f"Your image: {image}",
         "docker": docker,
     }

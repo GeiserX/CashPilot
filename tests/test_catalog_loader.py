@@ -306,7 +306,7 @@ class TestGpuBlock:
             ({"devices": ["/dev/kfd:/dev/kfd"]}, "docker.devices /dev/kfd: a GPU comes only through"),
             (
                 {"env": [{"key": "NVIDIA_VISIBLE_DEVICES"}]},
-                "docker.env key NVIDIA_VISIBLE_DEVICES: CashPilot sets the NVIDIA_ variables itself",
+                "docker.env key NVIDIA_VISIBLE_DEVICES: CashPilotClub sets the NVIDIA_ variables itself",
             ),
         ],
     )

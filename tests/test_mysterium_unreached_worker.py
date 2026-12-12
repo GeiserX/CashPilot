@@ -19,7 +19,7 @@ from app import credential_test, database, main
 from app.collectors.base import KIND_UNREAD
 from tests.test_mysterium_node_balance import CLOUD, _collector, _node
 
-NOWHERE = "ran on no CashPilot worker"
+NOWHERE = "ran on no CashPilotClub worker"
 
 
 def _collect(readings, *, known=(), unreached=(), readers=None, settling=False):
@@ -65,8 +65,8 @@ class TestANodeReadBefore:
 
     def test_when_it_was_the_only_node_the_error_names_the_worker_too(self):
         result = _collect([], known={"0xaa", "0xbb"}, unreached=["box-a"])
-        assert result.error.startswith("CashPilot couldn't reach worker box-a to read node 0xaa;")
-        assert "node 0xbb" in result.error and "No CashPilot worker could read" not in result.error
+        assert result.error.startswith("CashPilotClub couldn't reach worker box-a to read node 0xaa;")
+        assert "node 0xbb" in result.error and "No CashPilotClub worker could read" not in result.error
         assert result.error_kind == KIND_UNREAD
         assert credential_test.classify(result.error, result.error_kind) == credential_test.OK
 
@@ -87,19 +87,21 @@ class TestANodeNoWorkerEverReported:
     def test_with_nothing_read_a_missed_node_keeps_its_unreached_worker(self):
         # 0xaa was read before on box-a, 0xbb never: the error still names box-a.
         result = _collect([], known={"0xaa"}, unreached=["box-a"])
-        assert result.error.startswith("CashPilot couldn't reach worker box-a to read node 0xaa;")
-        assert "No CashPilot worker could read" in result.error and "0xbb" in result.error
+        assert result.error.startswith("CashPilotClub couldn't reach worker box-a to read node 0xaa;")
+        assert "No CashPilotClub worker could read" in result.error and "0xbb" in result.error
 
     def test_with_nothing_read_and_no_node_list_the_unreached_workers_are_named(self):
         client, c = _collector(None)
         with patch("app.collectors.mystnodes.httpx.AsyncClient", return_value=client):
             c.node_readings, c.unreached_workers = [], ["box-a", "box-b"]
             result = asyncio.run(c.collect())
-        assert result.error.startswith("CashPilot couldn't reach workers box-a, box-b. No CashPilot worker could read")
+        assert result.error.startswith(
+            "CashPilotClub couldn't reach workers box-a, box-b. No CashPilotClub worker could read"
+        )
 
     def test_control_with_nothing_read_it_is_still_the_error(self):
         result = _collect([])
-        assert result.error.startswith("No CashPilot worker could read")
+        assert result.error.startswith("No CashPilotClub worker could read")
 
 
 # --- The UI side --------------------------------------------------------------

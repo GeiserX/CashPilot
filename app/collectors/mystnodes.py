@@ -134,7 +134,7 @@ class MystNodesCollector(BaseCollector):
             return EarningsResult(
                 platform=self.platform,
                 balance=0.0,
-                error=" ".join(missed) + " CashPilot tries again on the next collection.",
+                error=" ".join(missed) + " CashPilotClub tries again on the next collection.",
                 error_kind=base.KIND_UNREAD,
             )
         if not nodes:
@@ -149,14 +149,14 @@ class MystNodesCollector(BaseCollector):
                     # with none to explain, the workers that did not answer are named.
                     "".join(f"{m} " for m in missed)
                     + (
-                        f"CashPilot couldn't reach {'worker' if len(unreached) == 1 else 'workers'} "
+                        f"CashPilotClub couldn't reach {'worker' if len(unreached) == 1 else 'workers'} "
                         f"{', '.join(unreached)}. "
                         if unreached and not missed
                         else ""
                     )
-                    + "No CashPilot worker could read a Mysterium node's own balance"
+                    + "No CashPilotClub worker could read a Mysterium node's own balance"
                     + (f" ({', '.join(unread)})" if unread else "")
-                    + ". CashPilot reads it inside the node, so the node has to run on a CashPilot worker "
+                    + ". CashPilotClub reads it inside the node, so the node has to run on a CashPilotClub worker "
                     "that is online and up to date. MystNodes' cloud total covers the last 30 days only, "
                     "so it is not used."
                 ),
@@ -171,9 +171,9 @@ class MystNodesCollector(BaseCollector):
         if never:
             which = "1 online node" if len(never) == 1 else f"{len(never)} online nodes"
             sentences.append(
-                f"{which} on your MystNodes account ran on no CashPilot worker this time, so the Mysterium "
+                f"{which} on your MystNodes account ran on no CashPilotClub worker this time, so the Mysterium "
                 f"balance leaves out what they hold, or uses what they last reported: {', '.join(never)}. "
-                "CashPilot can only read a node that runs on one of its workers."
+                "CashPilotClub can only read a node that runs on one of its workers."
             )
         warning = " ".join(sentences) or None
         return EarningsResult(
@@ -199,7 +199,9 @@ class MystNodesCollector(BaseCollector):
         if unreached and (reader is None or reader in unreached):
             where = reader or ", ".join(unreached)
             worker = "worker" if reader or len(unreached) == 1 else "workers"
-            return f"CashPilot couldn't reach {worker} {where} to read node {node}; the balance uses its last reading."
+            return (
+                f"CashPilotClub couldn't reach {worker} {where} to read node {node}; the balance uses its last reading."
+            )
         last = f", last read on {reader}" if reader else ""
         return f"No worker reported node {node} this time{last}; the balance uses its last reading."
 

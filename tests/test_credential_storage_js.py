@@ -186,7 +186,7 @@ class TestTheEarnerCredentialsCard:
             (
                 _box(kind="desktop", mode=None, in_file=None, in_config=None),
                 "Too old to say",
-                "Update CashPilot Desktop",
+                "Update CashPilotClub Desktop",
             ),
             (_box(kind="desktop", mode="file", in_file=None, in_config=None), "A file", "File mode is on"),
         ],
@@ -211,9 +211,12 @@ class TestTheEarnerCredentialsCard:
     @pytest.mark.parametrize(
         ("row", "todo"),
         [
-            (_box(kind="desktop", mode="env", in_config=4), "Start CashPilot Desktop with the environment variable"),
-            (_box(kind="desktop", mode="unavailable", in_config=4), "Update CashPilot Desktop"),
-            (_box(kind="desktop", mode="file", in_file=1, in_config=2), "Redeploy 2 earners in CashPilot Desktop"),
+            (
+                _box(kind="desktop", mode="env", in_config=4),
+                "Start CashPilotClub Desktop with the environment variable",
+            ),
+            (_box(kind="desktop", mode="unavailable", in_config=4), "Update CashPilotClub Desktop"),
+            (_box(kind="desktop", mode="file", in_file=1, in_config=2), "Redeploy 2 earners in CashPilotClub Desktop"),
             (_box(kind="desktop", mode="file", in_file=3, in_config=0), "Nothing to do"),
         ],
     )

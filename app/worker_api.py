@@ -1516,7 +1516,7 @@ async def lifespan(app: FastAPI):
     global _heartbeat_task, _fence_task, _activity_task, _guard_task, _started_at
 
     _started_at = time.monotonic()
-    logger.info("CashPilot Worker '%s' starting", WORKER_NAME)
+    logger.info("CashPilotClub Worker '%s' starting", WORKER_NAME)
     docker_mode = "direct" if await asyncio.to_thread(orchestrator.docker_available) else "monitor-only"
     logger.info(
         "Docker: %s (%s)", docker_mode, "through the socket proxy" if orchestrator.proxied() else "direct socket"
@@ -1577,10 +1577,10 @@ async def lifespan(app: FastAPI):
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
-    logger.info("CashPilot Worker stopped")
+    logger.info("CashPilotClub Worker stopped")
 
 
-app = FastAPI(title="CashPilot Worker", version=version.current(), lifespan=lifespan)
+app = FastAPI(title="CashPilotClub Worker", version=version.current(), lifespan=lifespan)
 # Answers that a person reads come in the language the dashboard asks for.
 app.add_middleware(LocaleMiddleware)
 
@@ -1678,7 +1678,7 @@ async def worker_status_page(request: Request):
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>CashPilot Worker — {_esc(WORKER_NAME)}</title>
+    <title>CashPilotClub Worker — {_esc(WORKER_NAME)}</title>
     <meta http-equiv="refresh" content="30">
     <style>
         * {{ margin:0; padding:0; box-sizing:border-box; }}
@@ -1697,7 +1697,7 @@ async def worker_status_page(request: Request):
     </style>
 </head>
 <body>
-    <h1>CashPilot Worker</h1>
+    <h1>CashPilotClub Worker</h1>
     <div class="card">
         <h2>Worker Info</h2>
         <div class="info">
