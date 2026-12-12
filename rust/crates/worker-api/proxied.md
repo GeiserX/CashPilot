@@ -35,6 +35,12 @@ one inventory across clones of the same router. The first such request
 seeds it. Later requests still read their own catalog and observations.
 Creating a new router starts a separate sequence.
 
+The [HTTP replay](../../compat/worker-http/README.md) uses a fresh inventory
+per deploy. The first new copy ID is the lowercase SHA-256 hex digest of
+`fixture:1:<copy name>` and the tunnel ID is the digest of its name. The
+Python doubles use the names chosen by the worker so both IDs remain part
+of the response comparison.
+
 - Each copy needs a unique pair of `slug` and integer `proxy_id` plus
   a nonempty `container_id`. Status defaults to `running`. Optional flags
   are `held`, `tripped`, `unfinished`, `recovery_conflict`, `routed`,

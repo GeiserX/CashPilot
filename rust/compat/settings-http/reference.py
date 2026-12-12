@@ -2,17 +2,20 @@
 
 import asyncio
 import json
+import os
 import runpy
 import sys
 from contextlib import ExitStack, asynccontextmanager, contextmanager, redirect_stdout
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import partial
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 HERE = Path(__file__).resolve().parent
 CONTROL = runpy.run_path(str(HERE.parent / "control-http/reference.py"))
+CASES = runpy.run_path(str(HERE / "cases.py"))
 
 
 def unexpected(*args, **kwargs):
@@ -144,11 +147,114 @@ async def seed(database, fixture):
     await db.commit()
 
 
+def restore_worker(row):
+    info = {"features": row.get("features", [])}
+    if row.get("android"):
+        info["os"] = "Android"
+    if row.get("desktop"):
+        info["device_type"] = "desktop"
+    containers = [{"slug": slug, "status": "running"} for slug in row.get("runs", [])]
+    return {
+        "id": row["id"],
+        "name": row.get("name"),
+        "status": row.get("status"),
+        "system_info": json.dumps(info),
+        "containers": json.dumps(containers),
+    }
+
+
+@contextmanager
+def restore_storage(scenario):
+    """One virtual staging slot. Keep both handlers and the entire preview calculation."""
+    import aiosqlite
+    from app import database, main
+
+    for step in scenario.steps:
+        if step.method != "POST" or step.role != "owner":
+            raise AssertionError("Expected an owner metadata probe")
+        if step.path == "/api/restore/upload" and step.body is None:
+            continue
+        body = step.body or {}
+        if (
+            step.path != "/api/restore"
+            or set(body) != {"upload_id", "worker_id"}
+            or body["upload_id"] != "simulation-1"
+            or type(body["worker_id"]) is not int
+        ):
+            raise AssertionError("Expected a public restore selection")
+
+    upload = scenario.fixture["upload"]
+    sample = CASES["public_sample"](upload["slug"])
+    staged = BytesIO()
+    path = os.path.join(main._restore_dir(), "simulation-1")
+
+    async def stream(request):
+        if await request.body():
+            raise AssertionError("Only empty metadata requests are allowed")
+        yield sample
+
+    def header(filename):
+        if filename != path or not staged.closed:
+            raise AssertionError("Expected the closed virtual staging slot")
+        return {"mode": upload["mode"], "metadata": {"slug": upload["slug"]}}
+
+    async def records(sha256, slug=None, origins=None):
+        rows = []
+        for row in scenario.fixture.get("ledger", []):
+            own = row["sha256"] == sha256
+            if own or (row["slug"] == slug and row["origin"] in (origins or set())):
+                when = datetime.fromtimestamp(row["first_seen"], UTC).strftime("%Y-%m-%d %H:%M:%S")
+                rows.append({**row, "file": own, "here": None, "first_seen": when})
+        return rows
+
+    # Replace module-local dependencies only. No file, timer or database is opened.
+    storage = SimpleNamespace(
+        path=os.path,
+        O_WRONLY=os.O_WRONLY,
+        O_CREAT=os.O_CREAT,
+        O_EXCL=os.O_EXCL,
+        makedirs=Mock(),
+        open=Mock(return_value=staged),
+        fdopen=lambda fd, mode: fd,
+        remove=unexpected,
+    )
+    timer = Mock()
+    clock = SimpleNamespace(get_running_loop=lambda: SimpleNamespace(call_later=timer))
+    labels = SimpleNamespace(token_urlsafe={16: "sample", 18: "simulation-1"}.__getitem__)
+    with ExitStack() as stack:
+        for name, value in {
+            "os": storage,
+            "asyncio": clock,
+            "secrets": labels,
+            "_restore_sweep": Mock(),
+            "_restore_uploads": {},
+            "_restore_receiving": set(),
+            "_restore_inflight": set(),
+            "_RestoreStream": stream,
+            "_read_bundle_header": header,
+            "require_step_up": unexpected,
+            "_deploy": unexpected,
+        }.items():
+            stack.enter_context(patch.object(main, name, value))
+        stack.enter_context(patch.object(aiosqlite, "connect", unexpected))
+        stack.enter_context(patch.object(database, "get_deployment_spec", AsyncMock(return_value=None)))
+        stack.enter_context(patch.object(database, "backup_records", records))
+        stack.enter_context(patch.object(database, "add_audit_event", AsyncMock(return_value=None)))
+        yield
+        storage.open.assert_called_once_with(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        timer.assert_called_once_with(main.RESTORE_UPLOAD_TTL, main._restore_expire, "simulation-1")
+
+
 @asynccontextmanager
 async def scenario_storage(scenario):
     import aiosqlite
 
     from app import collectors, database, main
+
+    if scenario.group == "restore" and scenario.fixture.get("simulation") is True:
+        with restore_storage(scenario):
+            yield
+        return
 
     if not any(
         step.path == "/api/credentials/health" or step.path.startswith("/api/config/")
@@ -229,11 +335,15 @@ async def observe(scenarios):
             for scenario in scenarios:
                 fixture = scenario.fixture
                 workers = {row["id"]: row for row in fixture.get("workers", [])}
+                service = fixture.get("catalog", {}).get
+                if scenario.group == "restore" and fixture.get("simulation") is True:
+                    workers = {key: restore_worker(row) for key, row in workers.items()}
+                    service = catalog.get_service
                 with (
                     sample_schema(main.app, fixture),
                     patch.object(database, "get_worker", AsyncMock(side_effect=workers.get)),
                     patch.object(database, "list_workers", AsyncMock(return_value=list(workers.values()))),
-                    patch.object(catalog, "get_service", fixture.get("catalog", {}).get),
+                    patch.object(catalog, "get_service", service),
                     patch.object(http_client, "async_client", lambda factory, timeout: report_client(workers, timeout)),
                 ):
                     async with scenario_storage(scenario):
@@ -246,7 +356,7 @@ async def observe(scenarios):
 
 
 if __name__ == "__main__":
-    selected = runpy.run_path(str(HERE / "cases.py"))["select"](sys.argv[2])
+    selected = CASES["select"](sys.argv[2])
     CONTROL["isolate"](Path(sys.argv[1]).resolve(strict=True))
     with redirect_stdout(sys.stderr):
         result = asyncio.run(observe(selected))

@@ -86,6 +86,8 @@ impl Replay {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Save {
+    // The differential uses the source field name with a boolean intent only.
+    #[serde(alias = "key")]
     save: bool,
 }
 

@@ -31,6 +31,30 @@ struct Step {
 }
 
 impl Step {
+    fn restore_metadata(&self, observations: &Observations) -> bool {
+        let fixture = &observations.0["restore"];
+        if self.role.as_deref() != Some("owner")
+            || fixture["simulation"] != true
+            || !fixture["upload"].is_object()
+            || !fixture.as_object().is_some_and(|fields| {
+                fields.keys().all(|key| {
+                    matches!(key.as_str(), "simulation" | "upload" | "workers" | "ledger")
+                })
+            })
+        {
+            return false;
+        }
+        match self.path.as_str() {
+            "/api/restore/upload" => self.body.is_none(),
+            "/api/restore" => self.body.as_ref().is_some_and(|body| {
+                body.as_object().is_some_and(|fields| fields.len() == 2)
+                    && body["upload_id"] == "simulation-1"
+                    && body["worker_id"].is_i64()
+            }),
+            _ => false,
+        }
+    }
+
     fn empty_service_probe(&self) -> bool {
         matches!(
             (self.method.as_str(), self.path.as_str()),
@@ -40,7 +64,7 @@ impl Step {
     }
 
     fn request(self, observations: Observations) -> Result<Request<Body>> {
-        // Keep the probe allowlist independent of the fixture label.
+        // Restore metadata requires a scoped fixture as well as an allowed path.
         let denied = self.role.as_deref() != Some("owner") && self.body.is_none();
         let allowed = match (self.method.as_str(), self.path.as_str()) {
             _ if self.empty_service_probe() => self.body.is_none(),
@@ -55,7 +79,10 @@ impl Step {
             ("PATCH" | "DELETE", path) => path
                 .strip_prefix("/api/users/")
                 .is_some_and(|id| id.parse::<i64>().is_ok()),
-            ("POST", "/api/restore" | "/api/restore/upload") | ("GET", "/api/docs") => denied,
+            ("POST", "/api/restore" | "/api/restore/upload") => {
+                denied || self.restore_metadata(&observations)
+            }
+            ("GET", "/api/docs") => denied,
             ("GET", "/api/openapi.json")
             | ("POST", "/api/workers/7/secure-vm/selftest" | "/api/workers/7/isolation") => {
                 self.body.is_none()
@@ -247,6 +274,75 @@ mod tests {
                 body
             );
         }
+    }
+
+    #[tokio::test]
+    async fn restore_selection_requires_a_preview_in_the_same_scenario() {
+        let fixture = json!({
+            "simulation":true,
+            "upload":{"bytes":256,"sha256":"a".repeat(64),"header_bytes":128,
+                      "valid_header":true,"version":1,"mode":"passphrase","slug":"mysterium"},
+            "workers":[{"id":7,"name":"alpha","status":"online","features":["state_restore"]}]
+        });
+        let upload = json!({"method":"POST","path":"/api/restore/upload","role":"owner"});
+        let choose = json!({"method":"POST","path":"/api/restore","role":"owner",
+                            "body":{"upload_id":"simulation-1","worker_id":7}});
+        let scenarios = serde_json::from_value(json!([
+            {"group":"restore","fixture":fixture,"steps":[upload,choose]},
+            {"group":"restore","fixture":fixture,"steps":[choose]}
+        ]))
+        .unwrap();
+        let replies = replay(scenarios).await.unwrap();
+        assert_eq!(replies.len(), 3);
+        for (reply, status) in replies.iter().zip([200, 400, 404]) {
+            assert_eq!(reply[0], status);
+            assert_eq!(reply[1], "application/json");
+        }
+        let body =
+            |i: usize| serde_json::from_str::<Value>(replies[i][2].as_str().unwrap()).unwrap();
+        assert_eq!(
+            body(0),
+            json!({
+                "upload_id":"simulation-1","slug":"mysterium","service":"MystNodes",
+                "bytes":256,"sha256":"a".repeat(64),"known":false,"history":[],
+                "live_ids":[],"live_on":[],"runs_on":[],"container":"cashpilot-mysterium",
+                "creates":[{"target":"/var/lib/mysterium-node","volume":"mysterium-data"}],
+                "workers":[{"id":7,"name":"alpha","ok":true,"why":"","plain_http":false}]
+            })
+        );
+        assert_eq!(body(1)["detail"]["error"], "restore_confirm_required");
+        assert_eq!(
+            body(2),
+            json!({"detail":"That backup file is no longer here. Choose it again."})
+        );
+    }
+
+    #[test]
+    fn restore_metadata_rejects_payloads_extra_fields_and_outcomes() {
+        let fixture = json!({"simulation":true,"upload":{}});
+        let step = Step {
+            method: "POST".into(),
+            path: "/api/restore/upload".into(),
+            role: Some("owner".into()),
+            body: Some(json!({})),
+        };
+        let observations = Observations::for_group("restore", fixture.clone());
+        assert!(step.request(observations.clone()).is_err());
+        let mut step = Step {
+            method: "POST".into(),
+            path: "/api/restore".into(),
+            role: Some("owner".into()),
+            body: Some(json!({"upload_id":"simulation-1","worker_id":7,"extra":true})),
+        };
+        assert!(!step.restore_metadata(&observations));
+        step.body = Some(json!({"upload_id":"simulation-1","worker_id":7}));
+        assert!(!step.restore_metadata(&Observations::for_group("api-docs", fixture.clone())));
+        let mut with_outcome = fixture;
+        with_outcome["outcome"] = json!({"kind":"restored","files":1,"started":true});
+        assert!(
+            step.request(Observations::for_group("restore", with_outcome))
+                .is_err()
+        );
     }
 
     #[tokio::test]
