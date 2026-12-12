@@ -538,6 +538,7 @@ jobs:
       # no tag and no GitHub Release, as on 2026-11-01 with v1.61.1. No
       # workflow runs on a tag push, so the deploy key's push starts nothing.
       - name: Create and push tag
+        id: tag
         env:
           DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
           # Only to read GitHub's host keys, as in the last step.
@@ -546,6 +547,10 @@ jobs:
           MAIN: ${{ steps.pins.outputs.main }}
         run: |
           set -euo pipefail
+          # The commit the remote tag ends on: the pin commit after the atomic
+          # push, the build commit otherwise. The ship step checks the tag
+          # against it, while GITHUB_SHA stays the build the assets attest.
+          tagged() { echo "commit=$1" >> "$GITHUB_OUTPUT"; }
           checkout=$(git rev-parse HEAD)
           build=${BUILD:-$checkout}
           main=${MAIN:-$checkout}
@@ -567,6 +572,7 @@ jobs:
               exit 1
             fi
             echo "Tag $TAG is already on the remote at $checkout."
+            tagged "$checkout"
             exit 0
           else
             status=$?
@@ -587,6 +593,7 @@ jobs:
           if [ -z "$DEPLOY_KEY" ]; then
             echo "::warning::secret RELEASE_DEPLOY_KEY is not set; pushing $TAG with GITHUB_TOKEN, which GitHub refuses when main's workflows changed during the build"
             git push origin "refs/tags/$TAG"
+            tagged "$checkout"
             exit 0
           fi
           key="$RUNNER_TEMP/tag_deploy_key"
@@ -600,13 +607,16 @@ jobs:
           if [ "$main" != "$build" ]; then
             if git push --atomic "git@github.com:${GITHUB_REPOSITORY}.git" "$main:refs/heads/main" "refs/tags/$TAG"; then
               echo "Pushed $TAG on $checkout and its pins to main ($main)."
+              tagged "$checkout"
               exit 0
             fi
             echo "::warning::main moved while $TAG was built, so $TAG goes on the build commit and its pins follow after the release"
             git checkout -q --detach "$build"
+            checkout=$build
             git tag -f -a "$TAG" -m "Release $TAG" "$build"
           fi
           git push "git@github.com:${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
+          tagged "$checkout"
 
       - name: Check whether a release already exists
         id: release-state
@@ -665,6 +675,7 @@ jobs:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_ID: ${{ steps.release-state.outputs.id || steps.draft.outputs.id }}
+          TAG_COMMIT: ${{ steps.tag.outputs.commit }}
         run: .github/scripts/release-assets.sh ship "$TAG" "$RELEASE_ID" "$RUNNER_TEMP/assets" "$BUNDLE"
 
       # The changelog and the pins land on main itself, not on the tagged commit:
