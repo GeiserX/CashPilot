@@ -2,7 +2,7 @@
 
 > **Category:** DePIN | **Status:** Active
 >
-> **Website:** [passiveapp.com](https://passiveapp.com/i/bqpC4M)
+> **Website:** [PassiveApp](https://passiveapp.com/i/bqpC4M)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 

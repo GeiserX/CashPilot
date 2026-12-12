@@ -3,6 +3,7 @@ slug: antgain
 category: bandwidth
 # beta until the entry has run on our own fleet.
 status: beta
+payout_unverified: true
 website: https://antgain.app
 support_url: https://antgain.app/contact
 description: >
@@ -43,7 +44,7 @@ docker:
       label: "API key"
       required: true
       secret: true
-      description: "Sign in at <a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> and find <b>API Key</b> in Account Settings. Click <b>Generate API Key</b> if there is none yet, then copy it. Keep it private, like a password. If you regenerate it, redeploy every AntGain container with the new key and keep its volume. Need an account? Sign up with <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
+      description: "Sign in to your AntGain dashboard and find <b>API Key</b> in Account Settings. Click <b>Generate API Key</b> if there is none yet, then copy it. Keep it private, like a password. If you regenerate it, redeploy every AntGain container with the new key and keep its volume. Need an account? Sign up with <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
     - key: ANTGAIN_DOCKER_AUTO_UPDATE
       label: "Update the client at start"
       required: false
@@ -196,7 +197,7 @@ rating:
     kind: terms
     source: https://antgain.app/terms
     checked_on: "2026-12-09"
-  - text: The antgain.app domain was registered on 8 September 2025.
+  - text: The AntGain domain was registered on 8 September 2025.
     criterion: longevity
     kind: press
     source: https://pubapi.registry.google/rdap/domain/antgain.app

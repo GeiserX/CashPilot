@@ -68,7 +68,7 @@ encrypted (see [What a proxy can be](#what-a-proxy-can-be)).
 Routing hides the box's IP from the service's own traffic: its connections,
 its name lookups and its registration with the provider's servers. It does not
 hide it from what you do outside the container. Your login to the provider's
-website, an earnings collector CashPilot runs from the UI's own connection, and
+website, an earnings collector CashPilotClub runs from the UI's own connection, and
 a referral or payout page you open in your browser all come from wherever they
 run. If the provider must never link the account to your home IP, open its
 website through the same exit too.
@@ -95,8 +95,9 @@ compose file can. The deploy form marks such a box **proxy only**.
 | SOCKS5 | host, port, optional user and password | TCP only: the tunnel lets out only TCP to the proxy's port, so SOCKS5 UDP relays are dropped. Name lookups still work (see [DNS](#dns)). Not encrypted: the user, the password and any plain-HTTP traffic cross the network in the clear. |
 | HTTP CONNECT | host, port, optional user and password | TCP only. Name lookups still work (see [DNS](#dns)). Not encrypted, as SOCKS5. |
 | Tailscale exit node | an auth key and the exit node's 100.x address | Traffic leaves from the exit node's connection, UDP included. See [Tailscale exit nodes](#tailscale-exit-nodes). |
+| WireGuard VPN | the `.conf` file your VPN provider gives you | Traffic leaves from the VPN server, UDP included, encrypted to it. See [WireGuard VPNs](#wireguard-vpns). |
 
-Any provider works. Nothing in CashPilot is specific to one.
+Any provider works. Nothing in CashPilotClub is specific to one.
 
 Credentials are encrypted at rest like every other secret. The API and the
 page never send them back: an edit form leaves those boxes empty, and leaving
@@ -131,8 +132,76 @@ Many residential providers rotate the exit IP on every connection unless you
 ask for a sticky session, and the session or country options usually go inside
 the user name (for example `user-session-abc123`). Check your provider's
 documentation for the exact format. If you leave rotation on, tick **Rotating
-exit IP**, because the exit IP CashPilot shows is sampled once when the tunnel
+exit IP**, because the exit IP CashPilotClub shows is sampled once when the tunnel
 starts.
+
+### Add many at once
+
+**Paste a list** on the Fleet page takes the list your proxy seller gives
+you, or the `proxies.txt` of another tool, one proxy per line:
+
+| Shape | Example |
+|---|---|
+| URL | `socks5://user:password@gate.example.net:7000`, `http://203.0.113.20:8080` |
+| user and password first | `user:password@gate.example.net:7000` |
+| host and port only | `gate.example.net:7000` |
+| host, port, user, password | `gate.example.net:7000:user:password` |
+| user, password, host, port | `user:password:gate.example.net:7000` |
+| separated by commas or tabs | `gate.example.net,7000,user,password` |
+
+`socks5h://` and `socks://` are read as SOCKS5, since the tunnel always
+resolves names through the proxy. A line with no scheme takes the type you
+pick for the list. Lines that start with `#` are skipped. `https://` and
+`socks4://` proxies, and IPv6 addresses, are refused: the tunnel speaks
+SOCKS5 and HTTP CONNECT over IPv4.
+
+A password may hold `:`, `@`, `/`, `'`, `"`, `$`, a comma or a space. In a
+URL, write the user and password percent-encoded, as URLs need. The other
+shapes have limits:
+
+- `host:port:user:password`: the password is the last field and keeps every
+  character, `:` too.
+- `user:password@host:port`: the user name ends at the first `:` and the
+  password runs to the last `@`, so the password may hold `:` and `@`. The
+  user name cannot hold `:`.
+- `user:password:host:port`: exactly four fields, so the password cannot
+  hold `:`.
+- Separated by commas, tabs or spaces: the line splits at its first three
+  separators, so the password keeps any after them, but spaces at its start
+  and end are dropped.
+
+The preview shows only that a line has a password, never the password, so it
+cannot show where one was cut. For a password with spaces at either end, or
+with `:` in the `user:password:host:port` shape, use a URL with the password
+percent-encoded. In the four-field
+shapes the host must be an IPv4 address or a name with a dot. A line that
+still fits two shapes, such as `user.name:1234:gate.example.net:8080` or
+`alice.example:1234:pw@gate.example.net:8080`, is refused rather than
+guessed: write it as a URL.
+
+**Check the list** reads every line and adds nothing. The table shows the
+type, host and port of each line, whether it has a user and a password (never
+their values), and why a line is refused. A line with the same host, port,
+user and password as an earlier line, or as a proxy you already added, is
+marked as such and skipped. Another user or another password on the same
+server is another proxy: sellers put a sticky session or a country in either.
+**Add** then adds every ready line in one step, with the cap, stop
+percentage, reset day and **Rotating exit IP** you set for the list. If
+adding fails part way, none are added.
+
+![The Add many proxies box after Check the list: ten pasted lines, four ready, one already added as isp-west 1, one the same as an earlier line, and three refused with the reason: an https proxy, a line that fits two shapes, and an IPv6 address](images/screenshots/proxy-paste-list.png)
+
+Each proxy is named after the **Name** you give, with a number, or after its
+host and port. A number a proxy you already have uses is skipped. A name never holds the user, since a seller's user name can
+carry your account or session id.
+
+Nothing is tested or started by the import. Test each proxy from its row
+before you run copies through it.
+
+From the API: `POST /api/proxies/import` with `{"text": "...",
+"default_kind": "socks5", "dry_run": true}` returns the same table as JSON;
+`"dry_run": false` adds the ready lines. A request without `dry_run` is a
+check only.
 
 ## How it works
 
@@ -259,12 +328,12 @@ that tunnel stays with it, until its own Start moves it. So the old tunnel can
 still be listed after a replacement that worked. Host devices and the capabilities
 that reach a tunnel's firewall (`NET_ADMIN`, `NET_RAW`, `SYS_ADMIN`) are never
 carried into a shared tunnel: a copy in one gets none, so a copy there that has
-one was not made by CashPilot. Into an
+one was not made by CashPilotClub. Into an
 [isolated tunnel](#copies-that-need-net_admin-or-net_raw), only `NET_ADMIN`,
 `NET_RAW` and `/dev/net/tun` are carried. Its move is refused before a new tunnel is built, and the error
 names that copy. The other copies in its tunnel stay as they were too, because
 they move only together. To unblock them, remove the copy the error names,
-then deploy it again from CashPilot if you want it. The new container gets
+then deploy it again from CashPilotClub if you want it. The new container gets
 every capability dropped except the ones the old one added, and
 `no-new-privileges`, as every proxied copy does, whatever the old one had.
 Recreating a
@@ -307,7 +376,7 @@ instead, never the shared one. Either move recreates the copy, so a provider
 that keeps its device id inside the container sees a new device once.
 
 What this cannot cover: someone who starts a tunnel container by hand
-(`docker start`), or a second CashPilot worker on the same Docker daemon,
+(`docker start`), or a second CashPilotClub worker on the same Docker daemon,
 which does not share the lock. The check after the start then stops an
 earner that joined the new run, but packets it sent before that check have
 left. The tests in `tests/test_proxy_tunnel_real_docker.py` show the rest on
@@ -355,6 +424,12 @@ environment or the recorded command. tun2proxy takes the URL on its command
 line, which is visible inside the tunnel container's own process list; the
 earner has a separate process namespace and cannot see it. Anyone with the
 host's Docker socket can, as they can see every earner's credentials today.
+
+A WireGuard file reaches the tunnel the same way, as root-only files. The keys
+go to the kernel with `wg setconf` from a file, never on a command line, so
+they are not in the tunnel's process list either. The file the tunnel gets
+holds only the keys: the worker takes out the address, the resolver and the
+server, and sends those as files of their own.
 
 ### One tunnel per proxy
 
@@ -407,7 +482,7 @@ hardening of both containers and everything you set up. What changes:
   is created.
 - **A copy stuck in a state a restart clears restarts in place.** A health
   signal in the service's catalog entry that asks for a restart
-  (`restart: true`) covers copies through a proxy too. CashPilot reads the
+  (`restart: true`) covers copies through a proxy too. CashPilotClub reads the
   copy's logs over the signal's window and, while the signal holds, restarts
   that container inside its tunnel, at most once every 6 hours. It never stops
   and starts the copy, so the copy keeps its device id, and a copy you or the
@@ -473,6 +548,17 @@ own session to a proxy that trusts the box's IP and ask for the proxy's own
 network. A host without cgroup v2, or a kernel that cannot match on it, keeps
 the older rule and the tunnel's log says so.
 
+A WireGuard tunnel has no tun2proxy, and needs none of this. Lookups go
+through the VPN to the resolver from the file's `DNS` line, or to 1.1.1.1
+when the file names none, so the VPN server answers them and your own
+resolver never sees them. Two resolvers cannot be reached through the VPN:
+the VPN server's own address, and an address on the box's own network, such
+as Docker's bridge gateway. For those, lookups go to 1.1.1.1 through the VPN
+instead, and the tunnel's log says so. An isolated copy's lookups go to
+the same resolver as its gate's. The firewall judges each answer's address as above.
+An earner cannot reach the WireGuard server outside the VPN either: only
+WireGuard's marked packets go to it ([WireGuard VPNs](#wireguard-vpns)).
+
 <a id="what-cannot-run-through-a-proxy"></a>
 
 ## What runs through a proxy
@@ -488,11 +574,11 @@ follow it there. Others cannot, and the form says why before anything starts.
 | A published port (inbound connections) | Refused. Those connections reach the box, never the proxy's address. Run it directly on the box. |
 | A GPU, or a host device other than `/dev/net/tun` | Refused. |
 | `SYS_ADMIN` or `ALL` | Refused. They reach past any network namespace. |
-| UDP | Refused through SOCKS5 or HTTP CONNECT: the tunnel lets out only TCP to the proxy. A Tailscale exit node carries it. |
+| UDP | Refused through SOCKS5 or HTTP CONNECT: the tunnel lets out only TCP to the proxy. A Tailscale exit node or a WireGuard VPN carries it. |
 | A named volume | Runs. A copy gets a fresh volume of its own (below). |
 | A host folder | A copy is refused: it would share the folder with the original. A routed service keeps its folder, as it is the same service. |
 | `NET_ADMIN`, `NET_RAW` or `/dev/net/tun` | Runs in an isolated tunnel, after you tick each one (below). |
-| Inbound UDP ports (Mysterium) | Runs through a Tailscale exit node, after you tick that nobody can reach it there. It can earn less or nothing. The worker refuses it through any other proxy, or without the tick. |
+| Inbound UDP ports (Mysterium) | Runs through a Tailscale exit node or a WireGuard VPN, after you tick that nobody can reach it there. It can earn less or nothing. The worker refuses it through a SOCKS5 or HTTP proxy, or without the tick. |
 
 What this means for each Docker earner the catalog had refused before:
 
@@ -500,7 +586,7 @@ What this means for each Docker earner the catalog had refused before:
 | --- | --- |
 | URnetwork, ProxyBase | Runs. Each copy gets its own data volume. |
 | Bitping | Runs after you tick `NET_RAW`. |
-| Mysterium | Runs through a Tailscale exit node only, after you tick `NET_ADMIN`, `/dev/net/tun` and no inbound connections. |
+| Mysterium | Runs through a Tailscale exit node or a WireGuard VPN, after you tick `NET_ADMIN`, `/dev/net/tun` and no inbound connections. |
 | Storj, Sia, Anyone Protocol | Refused: each needs a published port for inbound connections. |
 | SRBMiner-Multi and every Kryptex Pool entry (Ergo, Pearl, Quai, Quantus, Ravencoin, Xelis) | Refused: they need the GPU. |
 | EarnApp | Refused: its terms forbid running it in Docker, a VM or hosting. |
@@ -541,7 +627,7 @@ rely on the copy.
 
 The worker reads a Mysterium node's balance from the node itself only for the
 service's own containers. A Mysterium copy, or a routed Mysterium, adds no
-balance to the dashboard. Its node shows on mystnodes.com.
+balance to the dashboard. The node appears in your MystNodes dashboard.
 
 ### Copies that need NET_ADMIN or NET_RAW
 
@@ -643,7 +729,7 @@ only when you start it, on a fresh tunnel and a fresh gate.
 
 ### Commercial proxy services
 
-A copy that CashPilot starts can still earn nothing, because the proxy
+A copy that CashPilotClub starts can still earn nothing, because the proxy
 service decides what it will carry. Many commercial residential and ISP
 proxy services refuse to connect to other bandwidth-sharing services, so
 the earner never reaches its own servers. Some also connect only to ports 80
@@ -734,12 +820,12 @@ Some providers add a new device to your account only after its client has
 been connecting for a while. [ProxyRack](https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn)
 knows a new device about five minutes after it first connects, so an add
 right at deploy is refused. This holds for a proxied copy as much as for a
-deploy on the box. When the provider says "not yet", CashPilot keeps the
+deploy on the box. When the provider says "not yet", CashPilotClub keeps the
 device and tries again: first after 6 minutes, then at doubling intervals up
 to 4 hours apart. After 24 hours without success it stops and sends a notice,
-to the bell and to your notification channel, with the manual step. It needs that provider's credentials saved in CashPilot.
+to the bell and to your notification channel, with the manual step. It needs that provider's credentials saved in CashPilotClub.
 While it is still trying, the dashboard does not ask you to add the device by
-hand. A redeploy after CashPilot gave up starts a new 24 hours; a redeploy
+hand. A redeploy after CashPilotClub gave up starts a new 24 hours; a redeploy
 while it is still trying keeps the current window.
 
 ## Exit IPs and grouping
@@ -771,7 +857,7 @@ to the old address.
 ## Editing a proxy
 
 The copies on a box keep the settings their tunnel was last started with. An
-edit (a new password, host, port, type, auth key or exit node) reaches them the
+edit (a new password, host, port, type, auth key, exit node or WireGuard file) reaches them the
 next time any copy through that proxy on that box is started from the page or
 by a cap reset. If the tunnel is stopped, the worker writes the proxy's current
 settings into it and starts it. If it is running for other copies, the worker
@@ -780,6 +866,15 @@ one and restarts it with its copies (see
 [One tunnel per proxy](#one-tunnel-per-proxy)). To apply an edit now, press
 **Stop**, then **Start** on one copy on each box. A restart the heartbeat does,
 after a reboot or a Docker restart, uses the settings of the last start.
+
+A WireGuard proxy with copies takes only edits that keep its private key: a
+new name, cap or other settings, or a file for the same key with a new server
+address, resolver or MTU. A file with another private key, or another type,
+is refused while the proxy has copies, stopped ones included, because their
+tunnels still run the old key. Remove the copies first, or add the new file
+as a new proxy. A file with the same key is applied as above, but without the
+throwaway tunnel: a second tunnel with the same key would knock the running
+one off the VPN server, so a failed start puts the old file back instead.
 
 This needs a worker at least as new as the UI; an older worker only looks the
 host name up again, and a copy on it keeps the rest until you remove it and run
@@ -947,6 +1042,99 @@ To keep it running there as well, add a proxied copy instead:
    them again on another worker.
 3. Add its copy through the exit node.
 
+## WireGuard VPNs
+
+A WireGuard proxy sends its copies through a VPN server. Most VPN providers
+let you download a WireGuard file for one server: a `.conf` with an
+`[Interface]` and a `[Peer]` section. Pick one server in your provider's app
+or site, download its file, then paste it into **WireGuard file** or pick it
+under **Or pick the .conf file**. Each proxy is one server. For a second exit,
+add the file of a second server as a second proxy.
+
+One file is one tunnel. The VPN server keeps one connection per file and
+answers only the last one it heard, so two tunnels with the same file knock
+each other off. A WireGuard proxy therefore carries the copies of one tunnel:
+copies that share it on one box, or one copy that runs alone (a copy that
+needs `NET_ADMIN`, `NET_RAW` or the tun device, or a routed service). For
+another box or another copy that runs alone, download a second file from
+your provider and add it as a second proxy. A second proxy with the same file
+is refused. **Test** is refused while the proxy
+has copies, because it would start a second tunnel; each copy's
+row shows the exit it gets. When a copy is replaced (a restart with a new
+file, a move), the new tunnel can overlap the old one for a few seconds,
+and the copy may lose its connection briefly.
+
+![The WireGuard proxy form after a save: the file is stored, and only the server, tunnel address, resolver, MTU and the start of the server's key show](images/screenshots/proxy-wireguard.png)
+
+The file holds a private key, so it is stored like a password: encrypted, and
+never shown again. The page shows only what tells two files apart: the
+server's address and port, the tunnel address, the resolver, the MTU and the
+first 8 characters of the server's public key. A new file replaces the stored
+one. With no new file, an edit keeps it.
+
+CashPilotClub reads the file itself and never runs `wg-quick`. It takes only
+the keys it knows. It refuses a file that holds anything else, and names the
+key for the keys in this table, or the line number for any other key or
+section, so no text from the file is shown back:
+
+| Key | What happens |
+|---|---|
+| `PrivateKey`, `PublicKey`, `PresharedKey` | Used. Each must be a WireGuard key (44 characters of base64). |
+| `Address` | The first IPv4 address, as `/32`. IPv6 addresses are left out: the tunnel runs on IPv4. A file with no IPv4 address is refused. |
+| `DNS` | The first IPv4 address in the list that is not loopback, link-local or multicast. Names and IPv6 resolvers are left out, and the others in the list are never tried. Lookups go to 1.1.1.1 through the VPN in three cases only: the file has no such address, the address is the VPN server's own, or it is on the box's own network. A resolver that is simply down is not replaced: lookups fail until it answers. |
+| `MTU` | 1280 to 1500. 1420 when the file has none. |
+| `ListenPort` | Ignored. |
+| `Endpoint` | A host name or an IPv4 address, and a port. The worker looks the name up again before each start, so a server that moves needs no new file. An IPv6 endpoint is refused. |
+| `AllowedIPs` | Must send all IPv4 traffic through the VPN (`0.0.0.0/0`, or `0.0.0.0/1` and `128.0.0.0/1`). A file that sends only part of it is refused, because the rest would leave by your own line. |
+| `PersistentKeepalive` | 0 to 600 seconds. 25 when the file has none, says off or says 0. |
+| `PreUp`, `PostUp`, `PreDown`, `PostDown` | Refused. These run commands on the worker. |
+| `Table`, `FwMark`, `SaveConfig` | Refused. The tunnel sets these itself. |
+| A second `[Peer]`, any other key or section | Refused. |
+
+The tunnel is the same tunnel as for the other kinds
+([How it works](#how-it-works)), with kernel WireGuard as its way out:
+
+- **Only WireGuard's own packets leave.** WireGuard marks the packets it sends
+  to the server, and the firewall lets out only those marked packets, only to
+  the server's address and port. An earner cannot set that mark, because it has
+  no `NET_ADMIN` in the tunnel. A copy that needs `NET_ADMIN` or `NET_RAW` runs
+  behind a gate ([Copies that need NET_ADMIN or NET_RAW](#copies-that-need-net_admin-or-net_raw)).
+- **The VPN's own network stays closed.** Private, link-local and tailnet
+  addresses are dropped before they reach the VPN, and so is all IPv6. The one
+  exception is the resolver from the file's `DNS` line: providers put it at a
+  private address inside the tunnel, so port 53 there is let through, and
+  nothing else at that address.
+- **It fails closed.** With the server down, no traffic goes anywhere. The
+  copies stay running and wait. When the tunnel stops, its WireGuard interface
+  is deleted with it, and the watchdog deletes it as it trips. If the server
+  has not answered for 3 minutes, the tunnel's ready file says so
+  (`"stale":true`), and it goes again at the next answer.
+- **UDP works.** WireGuard carries any IP traffic, so services that need UDP
+  can run through it. Inbound ports do not: a VPN server forwards no port to
+  you. Mysterium runs through it, as through a Tailscale exit node, after you
+  tick that nobody can reach it there.
+
+`scripts/vpn_leak_test.sh` proves this against a real Docker daemon and a
+WireGuard server of its own, with a made-up internet. While the tunnel runs,
+and with the server stopped, the earner reaches no LAN address, no gateway,
+nothing on the VPN's own network and no name that points at a private
+address, and a capture on the tunnel's real interface sees only WireGuard's
+own packets to the server. The earner's own UDP to the server's port is
+caught there too. A lookup of a random name never shows up as a plain DNS
+packet on the box. With wg0 deleted, the hold loop stopped or killed, or the
+firewall changed, the tunnel ends, wg0 goes and the earner reaches nothing.
+The escape check, the capture and the DNS check, run against a tunnel opened
+on purpose, see the leak.
+
+The worker's host needs the `wireguard` kernel module. Linux has it built in
+since 5.6, and most NAS systems ship it. Where it is missing, the start fails
+with "this host cannot make a WireGuard interface". Load it with
+`modprobe wireguard` on the host, or use a SOCKS5 or HTTP proxy instead.
+
+Read your VPN provider's terms before you run earners through it. Some VPN
+providers forbid reselling or sharing the connection, and some earners forbid
+VPNs ([What runs through a proxy](#what-runs-through-a-proxy)).
+
 ## From the command line or an agent
 
 Everything on the page goes through the UI's API, so a script or an agent such
@@ -991,6 +1179,24 @@ curl -s -H @"$AUTH" "$UI/api/proxies"
 curl -s -H @"$AUTH" -X POST "$UI/api/proxies/$PROXY/copies/$WORKER/earnfm/stop"
 curl -s -H @"$AUTH" -X POST "$UI/api/proxies/$PROXY/copies/$WORKER/earnfm/start"
 curl -s -H @"$AUTH" -X DELETE "$UI/api/proxies/$PROXY/copies/$WORKER/earnfm"
+)
+```
+
+A WireGuard proxy takes the whole file as one JSON string. `jq --rawfile`
+reads it from disk, so the private key is never on a command line. This
+example stands alone, with its own key file:
+
+```bash
+( # a subshell, so the trap below removes the key file however it ends
+UI=http://localhost:8080
+AUTH=$(mktemp) || exit 1
+trap 'rm -f "$AUTH"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+printf 'Authorization: Bearer %s\n' "$CASHPILOT_ADMIN_API_KEY" >"$AUTH"
+jq -n --rawfile conf ./vpn-amsterdam.conf '{"name": "VPN Amsterdam", "kind": "wireguard", "wg_config": $conf}' |
+  curl -sf -H @"$AUTH" -H 'Content-Type: application/json' -X POST "$UI/api/proxies" --data @- | jq -er .id
 )
 ```
 

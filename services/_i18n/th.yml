@@ -263,14 +263,17 @@ blockcast.rating.pros.0.text:
   text: "Blockcast เผยแพร่อิมเมจ Docker และไฟล์ Compose สำหรับโหนด BEACON"
   source: "c5115599c760"
 bytebenefit.description:
-  text: "Bytebenefit เป็นบริการแชร์แบนด์วิดท์ที่จ่ายเงินผ่าน PayPal และ คริปโทเคอร์เรนซี ไม่มีอิมเมจ Docker อย่างเป็นทางการ ไคลเอนต์คือแอปเดสก์ท็อป Windows และแอป Android บริการอยู่ที่ bytebenefit.io -- โดเมนเก่า bytebenefit.com ถูกทิ้งและถูกพักไว้ในตลาดซื้อขายโดเมน จึงเคยถูกทำเครื่องหมายว่าเลิกให้บริการไว้ที่นี่\n"
-  source: "09cc1e5dcca5"
+  text: "Bytebenefit เป็นบริการแชร์แบนด์วิดท์ที่จ่ายเงินผ่าน PayPal และ คริปโทเคอร์เรนซี ไม่มีอิมเมจ Docker อย่างเป็นทางการ ไคลเอนต์คือแอปเดสก์ท็อป Windows และแอป Android\n"
+  source: "2202f0fce15b"
 bytebenefit.short_description:
   text: "แชร์แบนด์วิดท์ - จ่ายผ่าน PayPal/คริปโทเคอร์เรนซี แอปเดสก์ท็อป/Android"
   source: "dac3dc1a1dfa"
 bytebenefit.earnings.notes:
   text: "ไม่มีอิมเมจ Docker มีเฉพาะแอปเดสก์ท็อป Windows และแอป Android"
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "เมื่อร้องขอ"
   source: "be820103712e"
@@ -302,8 +305,8 @@ bytebenefit.rating.pros.3.text:
   text: "ByteBenefit ระบุว่า Saler Pte. Ltd. เป็นผู้ดำเนินการ"
   source: "25601bf96e4c"
 bytelixir.description:
-  text: "Bytelixir ช่วยสร้างรายได้แบบพาสซีฟจากการแชร์แบนด์วิดท์อินเทอร์เน็ตที่ไม่ได้ใช้ รองรับเฉพาะ Windows และ Android — คำถามที่พบบ่อยอย่างเป็นทางการระบุว่าไม่มีแผนทำไคลเอนต์สำหรับ Linux หรือ Docker ไม่รองรับ iOS และไม่มีเวอร์ชัน macOS รายได้ขึ้นอยู่กับตำแหน่งที่ตั้งเป็นอย่างมาก ติดตามได้ที่แดชบอร์ดเว็บ dash.bytelixir.com ไม่มีอิมเมจ Docker\n"
-  source: "2ec58eb10494"
+  text: "Bytelixir ช่วยสร้างรายได้แบบพาสซีฟจากการแชร์แบนด์วิดท์อินเทอร์เน็ตที่ไม่ได้ใช้ รองรับเฉพาะ Windows และ Android — คำถามที่พบบ่อยอย่างเป็นทางการระบุว่าไม่มีแผนทำไคลเอนต์สำหรับ Linux หรือ Docker ไม่รองรับ iOS และไม่มีเวอร์ชัน macOS รายได้ขึ้นอยู่กับตำแหน่งที่ตั้งเป็นอย่างมาก ติดตามรายได้ในแดชบอร์ด Bytelixir ไม่มีอิมเมจ Docker\n"
+  source: "eabc5ef37ea9"
 bytelixir.short_description:
   text: "แชร์แบนด์วิดท์ - Windows + Android เท่านั้น"
   source: "071f817595d7"
@@ -317,11 +320,11 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.label:
   text: "โทเค็น XSRF"
   source: "a40b4091608e"
 bytelixir.docker.env.BYTELIXIR_SESSION_COOKIE.description:
-  text: "เข้าสู่ระบบที่ <a href=\"https://dash.bytelixir.com\">dash.bytelixir.com</a> กด F12 → Application → ขยาย <b>Cookies</b> ในแถบด้านซ้าย → คลิกรายการย่อย <code>https://dash.bytelixir.com</code> → ในรายการคุกกี้ทางขวา หา <code>bytelixir_session</code> → คัดลอก Value (JWT ยาวที่ขึ้นต้นด้วย eyJ)"
-  source: "e555d739498a"
+  text: "เข้าสู่ระบบที่ แดชบอร์ด Bytelixir กด F12 → Application → ขยาย <b>Cookies</b> ในแถบด้านซ้าย → คลิกรายการเว็บไซต์ Bytelixir → ในรายการคุกกี้ทางขวา หา <code>bytelixir_session</code> → คัดลอก Value (JWT ยาวที่ขึ้นต้นด้วย eyJ)"
+  source: "a1cbe801d97f"
 bytelixir.docker.env.BYTELIXIR_REMEMBER_WEB.description:
-  text: "ตำแหน่งเดียวกัน (Cookies → <code>https://dash.bytelixir.com</code>) → หาคุกกี้ชื่อ <code>remember_web_...</code> → คัดลอก Value (ไม่บังคับ ช่วยให้เซสชันอยู่ได้นานขึ้น)"
-  source: "af3d0da7126a"
+  text: "ตำแหน่งเดียวกัน (Cookies → รายการเว็บไซต์ Bytelixir) → หาคุกกี้ชื่อ <code>remember_web_...</code> → คัดลอก Value (ไม่บังคับ ช่วยให้เซสชันอยู่ได้นานขึ้น)"
+  source: "b3c20e1c31ea"
 bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "ตำแหน่งเดียวกัน → หา <code>XSRF-TOKEN</code> → คัดลอก Value (ไม่บังคับ)"
   source: "e638c59de75d"
@@ -338,8 +341,8 @@ bytelixir.payout.notes:
   text: "Bytelixir เก็บยอดคงเหลือไว้ ที่อยู่กระเป๋าเงินจะพิมพ์ลงในคำขอจ่ายเงินแต่ละครั้ง และไม่เคยบันทึกไว้ในคอนเทนเนอร์"
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "เข้าสู่ระบบที่ <a href='https://dash.bytelixir.com' target='_blank'>dash.bytelixir.com</a> โดย<b>ติ๊ก Remember Me</b> กด F12 → Application → ขยาย <b>Cookies</b> ในแถบด้านซ้าย → คลิก <code>https://dash.bytelixir.com</code> แล้วคัดลอกสามค่า: <b>bytelixir_session</b>, <b>remember_web_…</b> (ค่ายาวที่ขึ้นต้นด้วยคำนำหน้านั้น) และ <b>XSRF-TOKEN</b> คุกกี้เซสชันอย่างเดียวจะหมดอายุประมาณสองชั่วโมงหลังคัดลอก การเก็บข้อมูลจึงจะหยุดในบ่ายวันเดียวกัน คุกกี้ remember_web อยู่ได้หนึ่งปีและเป็นตัวที่ทำให้ยังทำงานต่อได้"
-  source: "5a3362c1c9fa"
+  text: "เข้าสู่ระบบที่ แดชบอร์ด Bytelixir โดย<b>ติ๊ก Remember Me</b> กด F12 → Application → ขยาย <b>Cookies</b> ในแถบด้านซ้าย → คลิก รายการเว็บไซต์ Bytelixir แล้วคัดลอกสามค่า: <b>bytelixir_session</b>, <b>remember_web_…</b> (ค่ายาวที่ขึ้นต้นด้วยคำนำหน้านั้น) และ <b>XSRF-TOKEN</b> คุกกี้เซสชันอย่างเดียวจะหมดอายุประมาณสองชั่วโมงหลังคัดลอก การเก็บข้อมูลจึงจะหยุดในบ่ายวันเดียวกัน คุกกี้ remember_web อยู่ได้หนึ่งปีและเป็นตัวที่ทำให้ยังทำงานต่อได้"
+  source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "50% ของกำไรของผู้ที่ได้รับการแนะนำตลอดชีพ"
   source: "04db04d249f2"
@@ -487,6 +490,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "ยังไม่ได้ระบุ: CashPilot ยังไม่ได้ตรวจสอบว่าบริการนี้เก็บรายได้ของคุณไว้ที่ใด"
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "20% ของรางวัลตลอดอายุการใช้งานของคนที่คุณแนะนำ 10% ของรางวัลตลอดอายุการใช้งานของคนที่พวกเขาแนะนำ และ 5% ของรางวัลจากการแนะนำในระดับถัดไป DAWN ระบุว่าอัตราเหล่านี้อาจเปลี่ยนแปลงได้"
+  source: "2f2c4dcfe01c"
+dawn.referral.bonus.referee:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "ข้อกำหนดของ Dawn ไม่ได้รับประกันว่าคะแนน validator จะนำไปแลกได้หรือจะมีการแจกโทเค็น"
   source: "db9270240861"
@@ -563,8 +572,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "UUID ของโหนด"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "ID ของโหนด EarnApp: sdk-node- ตามด้วยอักขระฐานสิบหกตัวพิมพ์เล็ก 32 ตัว ตามที่ 'earnapp showid' แสดง หลังติดตั้งใช้งาน ให้ลิงก์หนึ่งครั้งโดยเปิด https://earnapp.com/r/ ตามด้วย UUID นี้ ขณะที่เข้าสู่ระบบ EarnApp อยู่ โหนดที่ยังไม่ได้ลิงก์จะมีรายได้ แต่จะไม่เข้ายอดคงเหลือเลย"
-  source: "8338c981f36e"
+  text: "รหัสโหนดจาก 'earnapp showid' (sdk-node- ตามด้วยเลขฐานสิบหก 32 ตัวที่ใช้ตัวพิมพ์เล็ก) หลังดีพลอย ให้เข้าสู่ระบบ EarnApp แล้วเปิดที่อยู่สำหรับเชื่อมอุปกรณ์จากล็อกของคอนเทนเนอร์ หากคุณไม่เห็นที่อยู่ ให้ขอให้เจ้าของ CashPilot เชื่อมโหนดให้ รายได้จะเข้ายอดคงเหลือหลังจากเชื่อมโหนดแล้ว"
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จและรีสตาร์ทซ้ำๆ จึงมีรายได้น้อยหรือไม่มีเลย ให้รีสตาร์ทสำเนานี้ หากยังเกิดขึ้นอีก ให้ตรวจสอบการเชื่อมต่ออินเทอร์เน็ตของเครื่องนี้"
   source: "5a0ef895b7d5"
@@ -584,8 +593,8 @@ earnapp.payout.notes:
   text: "EarnApp เก็บยอดคงเหลือไว้ แลกเป็น Amazon/Wise/PayPal"
   source: "7694deaf42b8"
 earnapp.collector.credential_hint:
-  text: "เข้าสู่ระบบที่ <a href='https://earnapp.com' target='_blank'>earnapp.com</a> กด F12 → Application → Cookies แล้วคัดลอกค่า <b>oauth-refresh-token</b>"
-  source: "9058ca90793f"
+  text: "เข้าสู่ระบบที่ แดชบอร์ด EarnApp กด F12 → Application → Cookies แล้วคัดลอกค่า <b>oauth-refresh-token</b>"
+  source: "3974e31c3ae2"
 earnapp.referral.bonus.referrer:
   text: "10% ของรายได้ของผู้ที่ได้รับการแนะนำตลอดชีพ จ่ายเพิ่มจากส่วนของเขา"
   source: "981b8c4109b7"
@@ -653,8 +662,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "คีย์ API"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "เข้าสู่ระบบที่ <a href=\"https://app.earn.fm\">app.earn.fm</a> → คลิกไอคอนโปรไฟล์ (มุมขวาบน) → Account Settings → คัดลอก API Key (รูปแบบ UUID)"
-  source: "ffda6d89eec7"
+  text: "เข้าสู่ระบบที่ แดชบอร์ด Earn.fm → คลิกไอคอนโปรไฟล์ (มุมขวาบน) → Account Settings → คัดลอก API Key (รูปแบบ UUID)"
+  source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "แพลตฟอร์มค่อนข้างใหม่ รายได้แตกต่างกันตามตำแหน่งที่ตั้งและแบนด์วิดท์ที่มี"
   source: "8fc36f3ab110"
@@ -668,8 +677,8 @@ earnfm.payout.notes:
   text: "Earn.fm เก็บยอดคงเหลือไว้ ถอนได้เมื่อร้องขอ"
   source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "ใช้อีเมลและรหัสผ่านบัญชี Earn.fm (เหมือนกับที่ใช้เข้าสู่ระบบ <a href='https://app.earn.fm' target='_blank'>app.earn.fm</a>)"
-  source: "cd2a625dffa6"
+  text: "ใช้อีเมลและรหัสผ่านบัญชี Earn.fm"
+  source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "10% ของรายได้ของผู้ที่ได้รับการแนะนำตลอดชีพ"
   source: "f0262d54b65c"
@@ -736,6 +745,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "ยังไม่ได้ระบุ: CashPilot ยังไม่ได้ตรวจสอบว่าบริการนี้เก็บรายได้ของคุณไว้ที่ใด"
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "8% ของรายได้ของผู้ที่คุณแนะนำแต่ละคน ตลอดชีพ และ 5% จากคนที่เขาแนะนำต่อ โดย eBesucher จ่ายเพิ่มให้"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "ข้อกำหนดอนุญาตให้ eBesucher ระงับรายได้หรือเรียกคืนเครดิตที่จ่ายไปแล้ว หากพบการละเมิดกฎ"
   source: "bacd195a0667"
@@ -872,8 +887,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "โทเค็นการเข้าถึง"
   source: "f9db72ced1ee"
 grass.docker.env.GRASS_ACCESS_TOKEN.description:
-  text: "เข้าสู่ระบบที่ <a href=\"https://app.grass.io\">app.grass.io</a> กด F12 → Application → Local Storage → คลิก <code>https://app.grass.io</code> → คัดลอกค่า <code>token</code>"
-  source: "635dbccffc75"
+  text: "เข้าสู่ระบบที่ แดชบอร์ด Grass กด F12 → Application → Local Storage → คลิก รายการเว็บไซต์ Grass → คัดลอกค่า <code>token</code>"
+  source: "f6e2cc81efee"
 grass.earnings.notes:
   text: "คะแนน Grass เป็นตัวกำหนดส่วนแบ่งรางวัลในแต่ละรอบ สะสมคะแนนผ่านส่วนขยายเบราว์เซอร์หรือแอป"
   source: "66ac1fbd78c3"
@@ -881,14 +896,14 @@ grass.payment.frequency:
   text: "แอร์ดรอปตามรอบ Epoch"
   source: "4feb7a217efd"
 grass.cashout.notes:
-  text: "รางวัลมาในรูปการแจกเป็นระยะที่ต้องเคลมบนแดชบอร์ด Grass การแจกของ Stage 2 (กิจกรรมตั้งแต่ตุลาคม 2024 ถึงมิถุนายน 2026) จ่ายเป็น USDC ให้เคลมที่ app.grass.io/dashboard ไม่เกินวันที่ 22 มกราคม 2027 หรือเร็วกว่านั้นหากมีการเคลมส่วนแบ่งครบทั้งหมดก่อน Grass จะเก็บรางวัลที่ไม่ได้เคลมไว้"
-  source: "b46ff0a210b4"
+  text: "รางวัลมาในรูปการแจกเป็นระยะที่ต้องเคลมบนแดชบอร์ด Grass การแจกของ Stage 2 (กิจกรรมตั้งแต่ตุลาคม 2024 ถึงมิถุนายน 2026) จ่ายเป็น USDC ให้เคลมที่ แดชบอร์ด Grass ไม่เกินวันที่ 22 มกราคม 2027 หรือเร็วกว่านั้นหากมีการเคลมส่วนแบ่งครบทั้งหมดก่อน Grass จะเก็บรางวัลที่ไม่ได้เคลมไว้"
+  source: "5118720a8f8d"
 grass.payout.notes:
   text: "ระบบจะสะสมคะแนนไว้ รับ USDC สำหรับระยะที่ 2 ได้จากแดชบอร์ด Grass รอบก่อนหน้าจ่ายเป็น GRASS"
   source: "268aa09a937a"
 grass.collector.credential_hint:
-  text: "เข้าสู่ระบบที่ <a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a> กด F12 → Application → Local Storage แล้วคัดลอกค่า <b>accessToken</b>"
-  source: "67fc88ee45fb"
+  text: "เข้าสู่ระบบที่ แดชบอร์ด Grass กด F12 → Application → Local Storage แล้วคัดลอกค่า <b>accessToken</b>"
+  source: "d9665fdbf0ab"
 grass.referral.bonus.referrer:
   text: "20% ของคะแนนเวลาออนไลน์ของผู้ที่แนะนำโดยตรง 10% ในระดับที่สอง และ 5% ในระดับที่สาม"
   source: "6f5f70c2d5cd"
@@ -899,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass จะเก็บส่วนแบ่ง Stage 2 ทั้งหมดที่ยังไม่ได้เคลมเมื่อสิ้นวันที่ 22 ม.ค. 2027 และช่วงเวลาอาจปิดเร็วกว่านั้นเมื่อมีการเคลมส่วนแบ่งครบทั้งหมดแล้ว"
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "เข้าสู่ระบบ app.grass.io ด้วยบัญชีที่ใช้ใน Stage 2 เปิดใช้งาน Grass Wallet เปิดแท็บ Allocation แล้วยืนยัน เคลมที่ app.grass.io เท่านั้น ไม่มีคะแนน Stage 2 ใช่ไหม ปิดการเตือนนี้"
-  source: "f8719e8c31fc"
+  text: "เข้าสู่ระบบ แดชบอร์ด Grass ด้วยบัญชีที่ใช้ใน Stage 2 เปิดใช้งาน Grass Wallet เปิดแท็บ Allocation แล้วยืนยัน เคลมที่ app.grass.io เท่านั้น ไม่มีคะแนน Stage 2 ใช่ไหม ปิดการเตือนนี้"
+  source: "66ab576e1387"
 grass.disclosure.sells:
   text: "แบนด์วิดท์สำหรับการดึงข้อมูลเว็บ Grass ส่งคำขอดึงข้อมูลเว็บสาธารณะผ่านการเชื่อมต่อที่อยู่อาศัยของผู้ใช้ เพื่อสร้างชุดข้อมูลสำหรับฝึก AI"
   source: "da10595ee245"
@@ -1076,8 +1091,8 @@ honeygain.payout.notes:
   text: "Honeygain เก็บยอดคงเหลือไว้ ถอนได้เมื่อร้องขอ"
   source: "cd21f1bead11"
 honeygain.collector.credential_hint:
-  text: "ใช้อีเมลและรหัสผ่านบัญชี Honeygain (เหมือนกับ <a href='https://dashboard.honeygain.com' target='_blank'>dashboard.honeygain.com</a>)"
-  source: "fd0be22aeb14"
+  text: "ใช้อีเมลและรหัสผ่านบัญชี Honeygain"
+  source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
   text: "30% ในโหมด Honeygain"
   source: "8ceb9f8116af"
@@ -1172,8 +1187,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "คีย์ลงทะเบียน"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "เข้าสู่ระบบที่ <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (ยืนยันอีเมลก่อน) กรอกข้อมูลในส่วน <b>Enrollment keys</b> แล้วคลิก Create คีย์จะขึ้นต้นด้วย <code>ipk_</code> และแสดงเพียงครั้งเดียว คีย์เดียวเชื่อมได้หลายเครื่อง โดยแต่ละคอนเทนเนอร์จะใช้จำนวนครั้งการใช้งานของคีย์ไปหนึ่งครั้ง คีย์จะถูกอ่านเฉพาะตอนเริ่มทำงานครั้งแรก หลังจากนั้นการเข้าสู่ระบบจะเก็บอยู่ในวอลุ่ม ยังไม่มีบัญชี? สมัครได้ที่ <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "a6c0d28b15f2"
+  text: "ยืนยันอีเมลก่อน แล้วเข้าสู่ระบบแดชบอร์ด IdlePay เปิดหน้าอุปกรณ์ กรอกข้อมูลในส่วน <b>Enrollment keys</b> แล้วคลิก Create คีย์จะขึ้นต้นด้วย <code>ipk_</code> และแสดงเพียงครั้งเดียว คีย์เดียวเชื่อมได้หลายเครื่อง โดยแต่ละคอนเทนเนอร์จะใช้จำนวนครั้งการใช้งานของคีย์ไปหนึ่งครั้ง คีย์จะถูกอ่านเฉพาะตอนเริ่มทำงานครั้งแรก หลังจากนั้นการเข้าสู่ระบบจะเก็บอยู่ในวอลุ่ม ยังไม่มีบัญชี? สมัครได้ที่ <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "สร้างคีย์ลงทะเบียนในเมนู Devices ของแดชบอร์ด IdlePay แต่ละเครื่องต้องมีวอลุ่มของตัวเอง: การคัดลอกวอลุ่มไปยังเครื่องอื่นจะทำให้โทเค็นอุปกรณ์เดียวกันปรากฏจากสอง IP ซึ่ง IdlePay จะระบุว่าเป็นโทเค็นที่ถูกโคลน"
   source: "e6d2717a9588"
@@ -1193,14 +1208,14 @@ idlepay.payout.notes:
   text: "ยอดคงเหลือเก็บไว้ที่ IdlePay ถอนเป็น USDT เมื่อร้องขอ เลือกเชนได้ในการถอนแต่ละครั้ง"
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "ใช้อีเมลและรหัสผ่านบัญชี IdlePay (ชุดเดียวกับที่ใช้ที่ <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>) ตัวเก็บข้อมูลไม่รองรับการเข้าสู่ระบบแบบสองปัจจัย ยังไม่มีบัญชี? สมัครได้ที่ <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>"
-  source: "7a7e5ea1777b"
+  text: "ใช้อีเมลและรหัสผ่านบัญชี IdlePay ตัวเก็บข้อมูลไม่รองรับการเข้าสู่ระบบแบบสองปัจจัย"
+  source: "99de0770c12b"
 idlepay.referral.bonus.referrer:
   text: "10% ของรายได้ของผู้ที่ได้รับการแนะนำ โดย IdlePay จ่ายเพิ่มให้ ไม่มีวันสิ้นสุด เมื่อผู้ที่ได้รับการแนะนำ 3 รายมีรายได้รายละ $1"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "ไม่ได้รับอะไรเพิ่ม โบนัสนี้ไม่ลดรายได้ของผู้ที่ได้รับการแนะนำ"
-  source: "b6b6374e2363"
+  text: "ไม่มีโบนัสสมัคร ส่วนแบ่งของผู้แนะนำไม่เคยลดรายได้ของผู้ถูกแนะนำ"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "IdlePay รับที่อยู่ของศูนย์ข้อมูลและ VPS ในอัตรา $0.05/GB ซึ่งเป็นครึ่งหนึ่งของอัตราอินเทอร์เน็ตบ้าน และได้ทราฟฟิกน้อยกว่า กฎของ IdlePay ห้ามแอบอ้างที่อยู่ของศูนย์ข้อมูลว่าเป็นที่อยู่อินเทอร์เน็ตบ้าน"
   source: "9eca7f46cada"
@@ -2198,8 +2213,8 @@ mysterium.docker.health_probe.checks.1.means:
   text: "เซสชัน VPN ห้าครั้งล่าสุดของโหนดบน ${WORKER_NAME} แต่ละครั้งจบลงหลังจากประมาณหนึ่งนาทีโดยไม่มีการรับส่งข้อมูล โหนดจึงไม่มีรายได้ทั้งที่ดูเหมือนออนไลน์ สาเหตุที่น่าจะเป็นคือเราเตอร์ที่อยู่หน้า ${WORKER_NAME}: เมื่อแพ็กเก็ตจากภายนอกมาถึงพอร์ตหนึ่ง เราเตอร์จะเขียนพอร์ตต้นทางของคำตอบหลังจากนั้นของโหนดจากพอร์ตนั้นใหม่ และทุกเซสชันเริ่มด้วยแพ็กเก็ตแบบนั้น (การตรวจพอร์ตของโหนดเอง) ผู้ซื้อจึงทิ้งคำตอบของโหนด ช่วงพอร์ตที่กว้างขึ้นไม่ช่วย ดูวิธีทดสอบและวิธีแก้ในคู่มือ: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports สถานะนี้จะหายไปเมื่อมีเซสชันรับส่งข้อมูลได้"
   source: "bfb5d5c77bf3"
 mysterium.earnings.notes:
-  text: "รายได้เป็นโทเค็น MYST IP ที่อยู่อาศัยได้มากกว่าอย่างเห็นได้ชัด WebUI ของโหนดอยู่ที่พอร์ต 4449 สำหรับการจัดการ และโดยค่าเริ่มต้นจะเผยแพร่เฉพาะบนเครื่องที่รันอยู่ (127.0.0.1) หากต้องการเข้าจากเครื่องอื่น ให้เปิด SSH tunnel ก่อน (ssh -L 14449:127.0.0.1:4449 ตามด้วยที่อยู่ของเครื่องที่รันโหนด แล้วเปิด http://127.0.0.1:14449 พอร์ตในเครื่อง 14449 จะไม่ชนกับโหนดบนเครื่องของตนเอง) หรือเพิ่มที่อยู่ใน UI_ADDRESS (ดู WebUI address ในคู่มือ Mysterium) รับ VPS แนะนำอย่างยิ่งให้ส่งต่อพอร์ต UDP 23000-23029 (ค่าเริ่มต้นของ UDP_PORTS) -- หากไม่ทำ โหนดจะได้สถานะ Strict NAT และเซสชัน VPN จำนวนมากจะล้มเหลว ทำให้รายได้ลดลงอย่างมาก สำคัญ: หลังรันครั้งแรก ให้ตั้งกระเป๋าเงินผู้รับประโยชน์ (settlement) ผ่าน WebUI หรือ CLI ของโหนดให้ตรงกับบัญชี mystnodes.com -- เพื่อเชื่อมรายได้บนเชนเข้ากับแดชบอร์ดบนคลาวด์"
-  source: "d969069dbae3"
+  text: "รายได้เป็นโทเค็น MYST IP ที่อยู่อาศัยได้มากกว่าอย่างเห็นได้ชัด WebUI ของโหนดอยู่ที่พอร์ต 4449 สำหรับการจัดการ และโดยค่าเริ่มต้นจะเผยแพร่เฉพาะบนเครื่องที่รันอยู่ (127.0.0.1) หากต้องการเข้าจากเครื่องอื่น ให้เปิด SSH tunnel ก่อน (ssh -L 14449:127.0.0.1:4449 ตามด้วยที่อยู่ของเครื่องที่รันโหนด แล้วเปิด http://127.0.0.1:14449 พอร์ตในเครื่อง 14449 จะไม่ชนกับโหนดบนเครื่องของตนเอง) หรือเพิ่มที่อยู่ใน UI_ADDRESS (ดู WebUI address ในคู่มือ Mysterium) รับ VPS แนะนำอย่างยิ่งให้ส่งต่อพอร์ต UDP 23000-23029 (ค่าเริ่มต้นของ UDP_PORTS) -- หากไม่ทำ โหนดจะได้สถานะ Strict NAT และเซสชัน VPN จำนวนมากจะล้มเหลว ทำให้รายได้ลดลงอย่างมาก สำคัญ: หลังรันครั้งแรก ให้ตั้งกระเป๋าเงินผู้รับประโยชน์ (settlement) ผ่าน WebUI หรือ CLI ของโหนดให้ตรงกับบัญชี MystNodes -- เพื่อเชื่อมรายได้บนเชนเข้ากับแดชบอร์ดบนคลาวด์"
+  source: "6b907767d949"
 mysterium.payment.minimum_payout:
   text: "5 MYST"
   source: "6295c6ec8d64"
@@ -2213,8 +2228,8 @@ mysterium.payout.notes:
   text: "กระเป๋าเงินผู้รับประโยชน์ตั้งค่าหลังการติดตั้งใช้งาน ผ่าน TequilAPI หรือ WebUI ของโหนด -- ไม่ได้ตั้งผ่านตัวแปรสภาพแวดล้อม จึงอ่านจากสเปกของคอนเทนเนอร์ไม่ได้"
   source: "1f9c67dc895a"
 mysterium.collector.credential_hint:
-  text: "ใช้อีเมลและรหัสผ่านบัญชี MystNodes (เหมือนกับ <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)"
-  source: "33e956b7b9ad"
+  text: "ใช้อีเมลและรหัสผ่านบัญชี MystNodes"
+  source: "ce65d2808f14"
 mysterium.referral.bonus.referrer:
   text: "1% ถึง 5% ของรายได้รายเดือนจากเพื่อนที่ผ่านเกณฑ์ ตามเลเวล (เพื่อนผ่านเกณฑ์เมื่อออนไลน์ 14 วันในเดือนนั้น; เฉพาะ IP ที่พักอาศัย)"
   source: "0988f6e5e5c1"
@@ -2296,6 +2311,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "เปิดแอป Nodepay แล้วเช็กอินรายวันให้เสร็จ"
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "เอกสารปัจจุบันของ Nodepay ผูกรางวัลสัญญาณไว้กับการมีส่วนร่วมอย่างแข็งขัน เช่น การตอบคำถามและการแชร์สัญญาณ"
   source: "dd770aea7b63"
@@ -2420,8 +2441,8 @@ nosana.short_description:
   text: "การประมวลผล GPU บน Solana - โทเค็น NOS"
   source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "GPU ระดับสูงกว่าได้มากกว่า รายได้ขึ้นอยู่กับงานที่มีและรุ่น GPU ต้องใช้ GPU NVIDIA, Linux, Docker และ Nosana CLI จ่ายเป็นโทเค็น NOS บน Solana"
-  source: "86aaa13b7c21"
+  text: "รายได้ขึ้นอยู่กับงานที่มีและรุ่น GPU ต้องใช้ GPU NVIDIA, Linux, Docker และ Nosana CLI จ่ายเป็นโทเค็น NOS บน Solana"
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "ต่องานที่เสร็จ"
   source: "4d299a0eeedb"
@@ -2612,8 +2633,8 @@ packetstream.docker.env.CID.label:
   text: "Client ID"
   source: "8726db013948"
 packetstream.docker.env.CID.description:
-  text: "เข้าสู่ระบบที่ <a href=\"https://packetstream.io/dashboard\">packetstream.io/dashboard</a> → คลิก Setup ในแถบด้านข้าง → CID จะแสดงอยู่ในคำสั่ง Docker"
-  source: "98b278da2ff7"
+  text: "เข้าสู่ระบบที่ แดชบอร์ด PacketStream → คลิก Setup ในแถบด้านข้าง → CID จะแสดงอยู่ในคำสั่ง Docker"
+  source: "f378c6946954"
 packetstream.docker.health_signals.0.means:
   text: "PacketStream ปฏิเสธที่อยู่ IP ของสำเนานี้เพราะไม่ใช่ IP ที่อยู่อาศัย จึงไม่มีรายได้ ให้รันบนเครื่องที่ใช้อินเทอร์เน็ตบ้าน หรือลบสำเนานี้"
   source: "fd7c962a931b"
@@ -2633,8 +2654,8 @@ packetstream.payout.notes:
   text: "PacketStream เก็บยอดคงเหลือไว้ ถอนได้เมื่อร้องขอ"
   source: "cf5fc7ddda3b"
 packetstream.collector.credential_hint:
-  text: "เข้าสู่ระบบที่ <a href='https://packetstream.io' target='_blank'>packetstream.io</a> กด F12 → Application → Cookies แล้วคัดลอกค่าคุกกี้ <b>auth</b> (เป็น JWT)"
-  source: "15bae9d455f5"
+  text: "เข้าสู่ระบบที่ แดชบอร์ด PacketStream กด F12 → Application → Cookies แล้วคัดลอกค่าคุกกี้ <b>auth</b> (เป็น JWT)"
+  source: "a966455defb9"
 packetstream.referral.bonus.referrer:
   text: "20% ของรายได้จากแบนด์วิดท์ของผู้ที่ได้รับการแนะนำ (โบนัส Packeter ช่วงเวลาจำกัด)"
   source: "964a44bb9e65"
@@ -2720,8 +2741,8 @@ passiveapp.rating.cons.0.text:
   text: "ข้อกำหนดอนุญาตให้ Passive App ยกเลิกรายได้สะสมได้ หากข้อมูลบัญชีไม่ถูกต้อง ล้าสมัย หรือไม่ครบถ้วน"
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "ข้อกำหนดระบุ PassiveApp.com เป็นคู่สัญญา และไม่ได้ระบุชื่อบริษัทตามกฎหมาย"
-  source: "d3b93a773e98"
+  text: "ข้อกำหนดระบุผู้ให้บริการด้วยชื่อโดเมนเท่านั้น โดยไม่ระบุชื่อบริษัท"
+  source: "31dcb0968c3a"
 passiveapp.rating.cons.2.text:
   text: "Passive App ยกเลิกรายได้สะสมได้ หากระงับหรือปิดบัญชีเนื่องจากข้อมูลที่เห็นว่าไม่ถูกต้อง ล้าสมัย หรือไม่ครบถ้วน"
   source: "0ca0385cbab5"
@@ -2744,8 +2765,8 @@ proxybase.description:
   text: "ProxyBase เป็นแพลตฟอร์มแชร์แบนด์วิดท์ที่จ่ายเงินเป็นคริปโตให้ผู้ใช้สำหรับการแชร์การเชื่อมต่ออินเทอร์เน็ตที่ไม่ได้ใช้ ไคลเอนต์เพียร์ยืนยันตัวตนด้วย Access Token จากแดชบอร์ด IP ที่อยู่อาศัยได้มากที่สุด แต่ก็รองรับ IP ศูนย์ข้อมูลด้วย มีอิมเมจ Docker อย่างเป็นทางการแบบหลายสถาปัตยกรรม (amd64/arm64/armv7)\n"
   source: "7a558682be11"
 proxybase.short_description:
-  text: "proxybase.org - แชร์แบนด์วิดท์ จ่ายเป็นคริปโต ยืนยันตัวตนด้วย Access Token ไม่มีการสร้างกระเป๋าเงิน"
-  source: "5224bb16fee4"
+  text: "ProxyBase - แชร์แบนด์วิดท์ จ่ายเป็นคริปโต ยืนยันตัวตนด้วย Access Token ไม่มีการสร้างกระเป๋าเงิน"
+  source: "9ce191987134"
 proxybase.docker.env.ID.label:
   text: "Access Token"
   source: "f9db72ced1ee"
@@ -2753,8 +2774,8 @@ proxybase.docker.env.NAME.label:
   text: "ชื่ออุปกรณ์"
   source: "6415f86bc24f"
 proxybase.docker.env.ID.description:
-  text: "เข้าสู่ระบบที่ <a href=\"https://peer.proxybase.org/dashboard/login?referral=nXzS3c6iTO\">peer.proxybase.org/dashboard</a> → คัดลอก Access Token (แสดงอยู่ในคำสั่ง Docker บนหน้าการตั้งค่า)"
-  source: "3571c2e99729"
+  text: "เข้าสู่ระบบที่ แดชบอร์ด ProxyBase → คัดลอก Access Token (แสดงอยู่ในคำสั่ง Docker บนหน้าการตั้งค่า)"
+  source: "52c25f326a14"
 proxybase.docker.env.NAME.description:
   text: "ชื่อใดก็ได้ (ไม่มีช่องว่าง) เพื่อระบุอุปกรณ์นี้ในแดชบอร์ด ProxyBase"
   source: "906ebedecbc7"
@@ -2773,6 +2794,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "รายได้สะสมเข้าบัญชี ProxyBase ที่ Access Token นั้นเป็นของ และถอนจากแดชบอร์ดเมื่อร้องขอ ไคลเอนต์เพียร์ไม่มีกระเป๋าเงิน และคอนเทนเนอร์ไม่เก็บสถานะใดๆ -- docker.volumes ว่างเปล่า อย่าสับสนกับ proxybase-xyz (ProxyBase Markets องค์กรเดียวกัน) ซึ่งสร้างกระเป๋าเงินในเครื่องจริงและประกาศเป็นวอลุ่มสำคัญ"
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "ProxyBase เปลี่ยนไคลเอนต์เพียร์ในปี 2026 และปิดแบ็กเอนด์เดิม คอนเทนเนอร์ที่ใช้อิมเมจเก่าจึงยังทำงานอยู่แต่หยุดมีรายได้"
   source: "452b38e35357"
@@ -2801,8 +2828,8 @@ proxybase-xyz.description:
   text: "ProxyBase Markets เป็นตลาดพร็อกซี SOCKS5 ที่สร้างมาสำหรับเอเจนต์ AI ผู้ขายเรียกใช้ daemon แบบ CLI ขนาดเล็กที่เขียนด้วย Rust ซึ่งเชื่อมต่อผ่าน WebSocket เพื่อส่งต่อทราฟฟิกของผู้ซื้อผ่านการเชื่อมต่ออินเทอร์เน็ตของผู้ขาย และได้รับ USDC บน Tempo Chain ต่อ GB ที่ขาย รองรับทั้งโหมด direct (แบนด์วิดท์ของตนเอง) และ upstream (ขายต่อพร็อกซีภายนอก) พร้อมการเชื่อมต่อใหม่อัตโนมัติ ผู้ซื้อซื้อเซสชันพร็อกซีตามประเทศ ISP และแบนด์วิดท์ การชำระเงินผ่าน Machine Payments Protocol (MPP) บน Tempo Chain ลิงก์แนะนำมีไว้สำหรับผู้ซื้อ: ผู้ซื้อที่เปิดคอนโซลผ่านลิงก์นี้จะได้รับเพิ่ม 10% ในการฝากเงินครั้งแรก\n"
   source: "f130fd8beea7"
 proxybase-xyz.short_description:
-  text: "proxybase.xyz - ตลาด SOCKS5 สำหรับเอเจนต์ AI จ่ายเป็น USDC สร้างกระเป๋าเงินที่วอลุ่มเก็บสำเนาคีย์เพียงชุดเดียว"
-  source: "818327893d5b"
+  text: "ProxyBase Markets - ตลาด SOCKS5 สำหรับเอเจนต์ AI จ่ายเป็น USDC สร้างกระเป๋าเงินที่วอลุ่มเก็บสำเนาคีย์เพียงชุดเดียว"
+  source: "f7e6c3b1e399"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "URL ของ Backend API"
   source: "b5e52c6b16d5"
@@ -2876,8 +2903,8 @@ proxylite.docker.env.USER_ID.label:
   text: "ID ผู้ใช้"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "เข้าสู่ระบบที่ <a href=\"https://lk.proxylite.ru\">lk.proxylite.ru</a> → User ID แสดงอยู่บนหน้าหลักของแดชบอร์ดข้างอีเมล ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
-  source: "e6a7e1aa42c4"
+  text: "เข้าสู่ระบบที่ แดชบอร์ด ProxyLite → User ID แสดงอยู่บนหน้าหลักของแดชบอร์ดข้างอีเมล ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
+  source: "36bfbcb98154"
 proxylite.earnings.notes:
   text: "IP ที่อยู่อาศัยได้มากกว่า รับการเชื่อมต่อ VPS/ศูนย์ข้อมูลในอัตราที่ต่ำกว่า"
   source: "d4c0149d1143"
@@ -2939,8 +2966,8 @@ proxyrack.docker.env.UUID.description:
   text: "ID ฐานสิบหก 64 อักขระที่ไม่ซ้ำกันต่ออุปกรณ์ สร้างด้วย: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "เข้าสู่ระบบที่ <a href=\"https://peer.proxyrack.com\">peer.proxyrack.com</a> → API Key แสดงอยู่บนหน้าหลักของแดชบอร์ด (หากใส่ไว้ จะลงทะเบียนอุปกรณ์อัตโนมัติ) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
-  source: "96df71a6ca26"
+  text: "เข้าสู่ระบบที่ แดชบอร์ด ProxyRack → API Key แสดงอยู่บนหน้าหลักของแดชบอร์ด (หากใส่ไว้ จะลงทะเบียนอุปกรณ์อัตโนมัติ) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
+  source: "1828492ae022"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "ชื่อที่จำง่ายของอุปกรณ์ในแดชบอร์ด"
   source: "df01af60b81c"
@@ -2966,8 +2993,14 @@ proxyrack.payout.notes:
   text: "ProxyRack เก็บยอดคงเหลือไว้ ถอนได้เมื่อร้องขอ"
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "เข้าสู่ระบบที่ <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a> กด F12 → Network หาคำขอ API ใดก็ได้ แล้วคัดลอกค่าส่วนหัว <b>Api-Key</b> ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
-  source: "8f7aa2aa70be"
+  text: "เข้าสู่ระบบที่ แดชบอร์ด ProxyRack กด F12 → Network หาคำขอ API ใดก็ได้ แล้วคัดลอกค่าส่วนหัว <b>Api-Key</b>"
+  source: "c5fcf5042733"
+proxyrack.referral.bonus.referrer:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "Proxyrack ระบุขีดจำกัด 500 อุปกรณ์ต่อบัญชี และไม่มีขีดจำกัดต่อ IP รับ IP ศูนย์ข้อมูลแต่จะจัดเป็นอัตราที่ต่ำกว่า"
   source: "7825f1f0ee9e"
@@ -3017,8 +3050,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "อีเมลบัญชี Repocket"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "คีย์ API ของ Repocket — เข้าสู่ระบบที่ <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> แล้วคัดลอกคีย์ API ที่แสดงใต้ \"Use this API key with Docker\" บนหน้า Bandwidth sharing (ไม่ใช่รหัสผ่านบัญชี) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "7e1eafc8a20f"
+  text: "คีย์ API ของ Repocket — เข้าสู่ระบบที่ แดชบอร์ด Repocket แล้วคัดลอกคีย์ API ที่แสดงใต้ \"Use this API key with Docker\" บนหน้า Bandwidth sharing (ไม่ใช่รหัสผ่านบัญชี) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "f2a1eb6e3863"
 repocket.earnings.notes:
   text: "IP ที่อยู่อาศัยได้มากกว่า รับ IP ของ VPS/ศูนย์ข้อมูลแต่ในอัตราที่ต่ำกว่า"
   source: "aca747392709"
@@ -3035,8 +3068,8 @@ repocket.payout.notes:
   text: "Repocket เก็บยอดคงเหลือไว้ ถอนได้เมื่อร้องขอ"
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "ใช้อีเมลและรหัสผ่านบัญชี Repocket (เหมือนกับ <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>"
-  source: "a2beef19fce1"
+  text: "ใช้อีเมลและรหัสผ่านบัญชี Repocket"
+  source: "8ec1e1042ed2"
 repocket.referral.bonus.referrer:
   text: "$2 เมื่อผู้ที่ได้รับการแนะนำมีรายได้ $7 จากนั้น 5% ของรายได้ของเขาตลอดชีพ"
   source: "cac3b7365190"
@@ -3221,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "ไดเรกทอรีพื้นที่จัดเก็บ"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "วลีกู้คืน BIP-39 ที่ควบคุมกระเป๋าเงิน Siacoin ของโฮสต์ สร้างด้วย `docker run --rm ghcr.io/siafoundation/hostd seed` และสำรองไว้ -- นี่คือทางเดียวที่จะเข้าถึงรายได้"
-  source: "b6567587dec1"
+  text: "วลีกู้คืน BIP-39 ที่ควบคุมกระเป๋าเงิน Siacoin ของโฮสต์ CashPilotClub สร้างให้ตอนติดตั้งและแสดงเพียงครั้งเดียว ไคลเอนต์รุ่นเก่าจะขอวลีนี้ที่นี่ และสร้างเองได้ด้วย `docker run --rm ghcr.io/siafoundation/hostd seed` สำรองไว้ -- นี่คือทางเดียวที่จะเข้าถึงรายได้"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "รหัสผ่านสำหรับเว็บ UI และ API ในเครื่องของ hostd (BasicAuth) ใช้วลีรหัสผ่านยาวๆ ใดก็ได้"
   source: "8008360c6e3f"
@@ -3329,8 +3362,8 @@ spide.rating.cons.0.text:
   text: "Spide อาจยกเลิกรายได้สะสมหากเชื่อว่าข้อมูลบัญชีไม่ถูกต้องหรือไม่ครบถ้วน"
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "ข้อกำหนดของ Spide ระบุผู้ดำเนินการเพียงว่า Spide.network"
-  source: "97624ab8758e"
+  text: "ข้อกำหนดระบุผู้ให้บริการด้วยชื่อโดเมนเท่านั้น โดยไม่ระบุชื่อบริษัท"
+  source: "31dcb0968c3a"
 spide.rating.cons.2.text:
   text: "ข้อกำหนดของ Spide ห้ามใช้แอปบนเซิร์ฟเวอร์ หรือใช้ร่วมกับ VPN หรือพร็อกซี"
   source: "dd88a607f49c"
@@ -3476,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "พาธบนโฮสต์ในฮาร์ดดิสก์แบบจานหมุน (HDD) สำหรับเก็บข้อมูล Storj ต้องมีพื้นที่ว่างอย่างน้อย 550GB"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "ก่อนรันครั้งแรก ให้เริ่มต้นการตั้งค่าโหนดพื้นที่จัดเก็บ: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "ก่อนรันครั้งแรก ให้เริ่มต้นการตั้งค่าโหนดพื้นที่จัดเก็บ: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "ข้อมูลระบุตัวตนของโหนด ID ผูกกับ proof-of-work และใช้เวลาหลายชั่วโมงในการสร้างใหม่ และสร้างขึ้นใหม่จากข้อมูลสำรองของสิ่งอื่นไม่ได้ หากสูญหาย ยอดเงินที่ถูกหักเก็บไว้จะถูกริบ"
   source: "23b24ee72d12"
@@ -3844,6 +3877,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "ยังไม่ได้ระบุ: CashPilot ยังไม่ได้ตรวจสอบว่าบริการนี้เก็บรายได้ของคุณไว้ที่ใด"
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "20% ของคะแนนจากเวลาที่ส่วนขยายทำงานของคนที่คุณเชิญ และ 10% ของคะแนนประเภทเดียวกันของคนที่พวกเขาเชิญ ตราบใดที่คนเหล่านั้นยังเปิดส่วนขยายให้ทำงาน เพิ่มอีก 2,500 TNTIP เมื่อคนที่คุณเชิญให้ส่วนขยายทำงานผ่านอินเทอร์เน็ตบ้านครบ 100 ชั่วโมง"
+  source: "322c22bd4697"
+titan.referral.bonus.referee:
+  text: "5,000 TNTIP เมื่อคุณให้ส่วนขยายทำงานผ่านอินเทอร์เน็ตบ้านครบ 100 ชั่วโมง"
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "เครือข่ายทดสอบ Galileo ของ Titan จ่ายรางวัลให้โหนดเป็น TNT4 โหนดที่ออนไลน์แต่ไม่ได้รับมอบหมายงานจะไม่มีรายได้"
   source: "ff1b6fe92d90"
@@ -3884,8 +3923,8 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.label:
   text: "ชื่ออุปกรณ์"
   source: "155106be1173"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
-  text: "เข้าสู่ระบบที่ <a href=\"https://app.traffmonetizer.io/sign-in?aff=2111758\">app.traffmonetizer.io</a> กด F12 → Application → Local Storage → คลิก <code>https://app.traffmonetizer.io</code> → คัดลอกค่า <code>authToken</code> (ประมาณ 54 อักขระ: ตัวเลข ตามด้วย <code>|</code> แล้วตามด้วยตัวอักษรและตัวเลข)"
-  source: "94912e2bae8a"
+  text: "เข้าสู่ระบบที่ แดชบอร์ด Traffmonetizer กด F12 → Application → Local Storage → คลิก รายการเว็บไซต์ Traffmonetizer → คัดลอกค่า <code>authToken</code> (ประมาณ 54 อักขระ: ตัวเลข ตามด้วย <code>|</code> แล้วตามด้วยตัวอักษรและตัวเลข)"
+  source: "d334a8b208cc"
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "ชื่อที่แสดงในแดชบอร์ดสำหรับจัดการอุปกรณ์"
   source: "89a674907060"
@@ -3908,8 +3947,8 @@ traffmonetizer.payout.notes:
   text: "USDT บนเชนที่บันทึกไว้ในการตั้งค่าการรับเงินของโปรไฟล์ (Solana, TON, Arbitrum หรือ Tron) หรือโอนผ่านธนาคาร ที่อยู่เก็บไว้ในการตั้งค่าของ Traffmonetizer ไม่ใช่ในคอนเทนเนอร์"
   source: "d0692ca0a738"
 traffmonetizer.collector.credential_hint:
-  text: "เข้าสู่ระบบที่ <a href='https://app.traffmonetizer.io/sign-in?aff=2111758' target='_blank'>app.traffmonetizer.io</a> กด F12 → Application → Local Storage → ค่า <b>authToken</b> (ประมาณ 54 อักขระ: ตัวเลข ตามด้วย <code>|</code> แล้วตามด้วยตัวอักษรและตัวเลข)"
-  source: "8e328668bca3"
+  text: "เข้าสู่ระบบที่ แดชบอร์ด Traffmonetizer กด F12 → Application → Local Storage → ค่า <b>authToken</b> (ประมาณ 54 อักขระ: ตัวเลข ตามด้วย <code>|</code> แล้วตามด้วยตัวอักษรและตัวเลข)"
+  source: "124e0499316a"
 traffmonetizer.referral.bonus.referrer:
   text: "10% ของการจ่ายเงินทุกครั้งที่ผู้ที่ได้รับการแนะนำขอ"
   source: "5f4e86916609"
@@ -4034,8 +4073,8 @@ unmineable.disclosure.isp_risk:
   text: "เครือข่ายและตัวแปลง DNS บางแห่งบล็อกการเชื่อมต่อกับพูลขุด"
   source: "6e2ea365730d"
 unmineable.disclosure.account_rules:
-  text: "ไม่ต้องมีบัญชี ที่อยู่และเหรียญคือข้อมูลระบุตัวตน และทุกคนอ่านสถิติได้ที่ unmineable.com"
-  source: "1e3669950a46"
+  text: "ไม่ต้องมีบัญชี ที่อยู่และเหรียญคือข้อมูลระบุตัวตน และทุกคนอ่านสถิติได้ที่ unMineable"
+  source: "a3e09810ac63"
 unmineable.rating.cons.0.text:
   text: "รางวัลที่ยังไม่ได้เคลมอาจถูกริบ หากไม่มีรางวัลจากการขุดหรือการแนะนำเลยเป็นเวลาหกเดือน"
   source: "7b6fa0f071ee"
@@ -4090,6 +4129,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "เปิดแอป UpRock บนแต่ละอุปกรณ์แล้วเช็กอิน"
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "10% ของรายได้การขุดของผู้ที่คุณแนะนำในสัปดาห์แรก จากนั้น 1% ตราบที่เขายังขุดอยู่ จ่ายเป็น UPT"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "ไม่มีการเผยแพร่"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "UpRock ไม่ให้เซิร์ฟเวอร์และเครื่องเสมือนได้รับอัตราพื้นฐานแบบ IP ที่อยู่อาศัยของแอป"
   source: "73d4e14c0225"
@@ -4124,8 +4169,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "รหัสผ่าน"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "อีเมลบัญชี URnetwork (ที่ใช้เข้าสู่ระบบ <a href=\"https://ur.io\" target=\"_blank\">ur.io</a>) บัญชีที่สร้างด้วยการเข้าสู่ระบบผ่าน Google/Apple ต้องตั้งรหัสผ่านก่อน ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
-  source: "d3842d2e50db"
+  text: "อีเมลบัญชี URnetwork บัญชีที่สร้างด้วยการเข้าสู่ระบบผ่าน Google/Apple ต้องตั้งรหัสผ่านก่อน ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
+  source: "d15533056fb7"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "รหัสผ่านบัญชี URnetwork (ไม่มีช่องว่าง) ใช้สำหรับการเข้าสู่ระบบ auth-provide ของผู้ให้บริการ จากนั้นเซสชันจะเก็บไว้ในวอลุ่มข้อมูล"
   source: "e8c9783f68ce"
@@ -4169,8 +4214,8 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork จ่ายค่าธรรมเนียมเครือข่ายเองเมื่อเคลมรางวัล settlement v2 แทนผู้ใช้"
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai เป็นตลาด GPU บนคลาวด์ที่ปล่อยเช่า GPU NVIDIA ให้นักวิจัยและนักพัฒนาด้าน AI/ML เป็นแพลตฟอร์มที่ใช้ Docker เป็นหลักและตั้งราคารายชั่วโมงเองได้ GPU ของคุณจะมีรายได้เฉพาะเมื่อมีผู้เช่า ต้องใช้ GPU NVIDIA ที่มีไดรเวอร์รุ่นใหม่และการเชื่อมต่ออินเทอร์เน็ตที่เสถียร รายได้ขึ้นอยู่กับรุ่น GPU กลยุทธ์การตั้งราคา และความต้องการของตลาดเป็นอย่างมาก\n"
-  source: "db5da7a9492b"
+  text: "Vast.ai เป็นตลาด GPU บนคลาวด์ที่ปล่อยเช่า GPU NVIDIA ให้นักวิจัยและนักพัฒนาด้าน AI/ML เป็นแพลตฟอร์มที่ใช้ Docker เป็นหลักและตั้งราคารายชั่วโมงเองได้ ต้องใช้ GPU NVIDIA ที่มีไดรเวอร์รุ่นใหม่และการเชื่อมต่ออินเทอร์เน็ตที่เสถียร รายได้ขึ้นอยู่กับรุ่น GPU กลยุทธ์การตั้งราคา และความต้องการของตลาดเป็นอย่างมาก\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
   text: "ตลาด GPU - ตั้งราคาเอง"
   source: "ed7c99e3703b"
@@ -4181,8 +4226,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "คีย์ API ของโฮสต์ Vast.ai จากแดชบอร์ด"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "GPU มีรายได้เฉพาะเมื่อมีผู้เช่า และ RTX 4090 ได้มากกว่า RTX 3090 อัตราการใช้งานแตกต่างกัน ต้องใช้ GPU NVIDIA โฮสต์ Linux, Docker และ nvidia-container-toolkit ตั้งราคาเองได้"
-  source: "d8dd6846420f"
+  text: "อัตราการใช้งานแตกต่างกัน ต้องใช้ GPU NVIDIA โฮสต์ Linux, Docker และ nvidia-container-toolkit ตั้งราคาเองได้"
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "รายสัปดาห์ (วันศุกร์)"
   source: "08d2916f2ff6"
@@ -4235,14 +4280,14 @@ vast-ai.rating.pros.4.text:
   text: "ผู้รีวิวบน Trustpilot สามรายที่เป็นโฮสต์บน Vast.ai รายงานในเดือนกรกฎาคมและสิงหาคม 2026 ว่าฝ่ายสนับสนุนตอบกลับเรื่องปัญหาของเครื่องที่โฮสต์ไว้ หนึ่งรายบอกว่ากว่าจะได้คำตอบแรกต้องติดต่อกลับไปกลับมาอยู่บ้าง"
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter เป็นแพลตฟอร์มแชร์แบนด์วิดท์ที่มีให้ใช้บน Windows, Mac, Linux และ Android อ้างว่าจ่ายสูงสุด $1/GB ของแบนด์วิดท์ที่แชร์ โดยมีเกณฑ์จ่ายเงินขั้นต่ำ $20 แพลตฟอร์มทำงานคล้ายแอปแชร์แบนด์วิดท์ทั่วไป โดยส่งทราฟฟิกที่ถูกกฎหมายผ่านการเชื่อมต่อแบบที่อยู่อาศัย\n"
-  source: "4c6a5b747327"
+  text: "Wipter เป็นแพลตฟอร์มแชร์แบนด์วิดท์ที่มีให้ใช้บน Windows, Mac, Linux และ Android แพลตฟอร์มทำงานคล้ายแอปแชร์แบนด์วิดท์ทั่วไป โดยส่งทราฟฟิกที่ถูกกฎหมายผ่านการเชื่อมต่อแบบที่อยู่อาศัย\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "แชร์แบนด์วิดท์ - อ้างว่าได้สูงสุด $1/GB จ่ายขั้นต่ำ $20"
-  source: "01d7d7fa2c7d"
+  text: "แชร์แบนด์วิดท์ - จ่ายขั้นต่ำ $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "อ้างว่าได้สูงสุด $1/GB แต่รายได้จริงต่ำกว่านั้น จ่ายขั้นต่ำ $20 รายได้แตกต่างกันมากตามตำแหน่งที่ตั้งและความต้องการ"
-  source: "2be529de3995"
+  text: "จ่ายขั้นต่ำ $20 รายได้แตกต่างกันมากตามตำแหน่งที่ตั้งและความต้องการ"
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "เมื่อร้องขอ"
   source: "be820103712e"
@@ -4370,8 +4415,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "อัปเดตไคลเอนต์เมื่อเริ่มทำงาน"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "เข้าสู่ระบบที่ <a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> แล้วหา <b>API Key</b> ใน Account Settings ถ้ายังไม่มี ให้คลิก <b>Generate API Key</b> แล้วคัดลอก เก็บเป็นความลับเหมือนรหัสผ่าน ถ้าสร้างคีย์ใหม่ ให้ติดตั้งใช้งานคอนเทนเนอร์ AntGain ทุกตัวใหม่ด้วยคีย์ใหม่ และเก็บวอลุ่มเดิมไว้ ยังไม่มีบัญชี? สมัครได้ที่ <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
-  source: "e7e72c801d3e"
+  text: "เข้าสู่ระบบที่ แดชบอร์ด AntGain แล้วหา <b>API Key</b> ใน Account Settings ถ้ายังไม่มี ให้คลิก <b>Generate API Key</b> แล้วคัดลอก เก็บเป็นความลับเหมือนรหัสผ่าน ถ้าสร้างคีย์ใหม่ ให้ติดตั้งใช้งานคอนเทนเนอร์ AntGain ทุกตัวใหม่ด้วยคีย์ใหม่ และเก็บวอลุ่มเดิมไว้ ยังไม่มีบัญชี? สมัครได้ที่ <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
+  source: "cf65cf046f19"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "ปล่อยไว้ที่ 0 ใน CashPilotClub การอัปเดตตอนเริ่มทำงานเขียนไคลเอนต์ไม่ได้ (คอนเทนเนอร์ไม่มีสิทธิ์เขียนทับในฐานะ root) ค่า 1 จึงเพียงบันทึกว่าการอัปเดตล้มเหลว AntGain ยังอัปเดตไคลเอนต์ที่กำลังทำงานอยู่ได้"
   source: "268a96979c09"
@@ -4418,8 +4463,8 @@ antgain.rating.cons.0.text:
   text: "AntGain ไม่ระบุชื่อบริษัท ที่อยู่ หรือเขตอำนาจศาลในข้อกำหนด นโยบายความเป็นส่วนตัว หรือหน้า About และ Contact ช่องทางติดต่อมีเพียงแบบฟอร์มฝ่ายสนับสนุนและที่อยู่อีเมลหนึ่งรายการ"
   source: "8be83c841f22"
 antgain.rating.cons.1.text:
-  text: "โดเมน antgain.app จดทะเบียนเมื่อวันที่ 8 กันยายน 2025"
-  source: "8b97128fca38"
+  text: "โดเมน AntGain จดทะเบียนเมื่อวันที่ 8 กันยายน 2025"
+  source: "8e2a30aeb58b"
 antgain.rating.cons.2.text:
   text: "ข้อกำหนดอธิบายว่าเป็นบริการแชร์แบนด์วิดท์ที่นำความจุอินเทอร์เน็ตของคุณไปให้ใช้งาน แต่ทั้งข้อกำหนดและหน้าความช่วยเหลือไม่ได้บอกว่าใครใช้ความจุนั้น ใช้เพื่ออะไร หรือตรวจสอบลูกค้าเหล่านั้นอย่างไร"
   source: "809c7cd971f4"
@@ -4550,11 +4595,11 @@ kryptex-etc.rating.pros.6.text:
   text: "Kryptex เปิดให้เข้าถึงพูลขุดโดยตรงในเดือนสิงหาคม 2022"
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "ยังไม่ได้รับการพิสูจน์: รายงานการจ่ายเงินเพียงอย่างเดียวที่เราพบคือรีวิวในร้านแอป Trees App จ่ายเงินสำหรับแบนด์วิดท์อินเทอร์เน็ตที่อุปกรณ์ของคุณแชร์ขณะที่แอปทำงาน ศูนย์ช่วยเหลือระบุอัตรา $0.10 ต่อ GB ที่แชร์บนเดสก์ท็อป Trees Research Inc. ขายแบนด์วิดท์นั้นให้บริษัทในเครือคือ Proxidize Ltd ซึ่งนำไปขายต่อเพื่อการวิจัยตลาด การเปรียบเทียบราคา และการติดตามผลการค้นหา และ Trees Research Inc. นำเงินจากการแชร์ที่เข้าเกณฑ์ไปสนับสนุนการปลูกต้นไม้ ไม่มีอิมเมจ Docker และไม่มีไคลเอนต์ Linux CashPilotClub จึงติดตั้งใช้งานให้ไม่ได้: คุณต้องติดตั้งแอป Windows, macOS หรือ Android เอง มีรายได้เพียงอุปกรณ์เดียวต่อเครือข่าย (ที่อยู่ IP) การจ่ายเงินผ่าน Tremendous ตั้งแต่ $5 ไปยัง PayPal, Cash App, Venmo, บัตรเติมเงิน, บัตรของขวัญ หรือบัญชีธนาคารในบางภูมิภาค\n"
-  source: "d79490c9e191"
+  text: "ผู้ใช้รายงานในรีวิวบนร้านแอปว่าได้รับเงินแล้ว ส่วนเรายังไม่ได้รับเงินด้วยตัวเอง Trees App จ่ายเงินสำหรับแบนด์วิดท์อินเทอร์เน็ตที่อุปกรณ์ของคุณแชร์ขณะที่แอปทำงาน ศูนย์ช่วยเหลือระบุอัตรา $0.10 ต่อ GB ที่แชร์บนเดสก์ท็อป Trees Research Inc. ขายแบนด์วิดท์นั้นให้บริษัทในเครือคือ Proxidize Ltd ซึ่งนำไปขายต่อเพื่อการวิจัยตลาด การเปรียบเทียบราคา และการติดตามผลการค้นหา และ Trees Research Inc. นำเงินจากการแชร์ที่เข้าเกณฑ์ไปสนับสนุนการปลูกต้นไม้ ไม่มีอิมเมจ Docker และไม่มีไคลเอนต์ Linux CashPilotClub จึงติดตั้งใช้งานให้ไม่ได้: คุณต้องติดตั้งแอป Windows, macOS หรือ Android เอง มีรายได้เพียงอุปกรณ์เดียวต่อเครือข่าย (ที่อยู่ IP) การจ่ายเงินผ่าน Tremendous ตั้งแต่ $5 ไปยัง PayPal, Cash App, Venmo, บัตรเติมเงิน, บัตรของขวัญ หรือบัญชีธนาคารในบางภูมิภาค\n"
+  source: "b00e75f427e5"
 trees-app.short_description:
-  text: "ยังไม่ได้รับการพิสูจน์ แอปแชร์แบนด์วิดท์ - $0.10/GB บนเดสก์ท็อป ขั้นต่ำ $5 ผ่าน Tremendous"
-  source: "ee2b4bdf3c23"
+  text: "แอปแชร์แบนด์วิดท์ - $0.10/GB บนเดสก์ท็อป ขั้นต่ำ $5 ผ่าน Tremendous"
+  source: "90ef2a69e45d"
 trees-app.earnings.notes:
   text: "ศูนย์ช่วยเหลือระบุ $0.10 ต่อ GB ที่แชร์บนเดสก์ท็อป และระบุว่ารายได้ขึ้นอยู่กับความเร็วอินเทอร์เน็ตและความต้องการในพื้นที่ของคุณ ดังนั้นรายได้ของอุปกรณ์จึงขึ้นอยู่กับจำนวน GB ที่แชร์ ยังไม่ได้วัดผลบนกลุ่มเครื่องของเราเอง รายได้ที่ผู้รีวิวบน Google Play รายงานอาจรวมโบนัสสมัคร $2 และรายได้จากการแนะนำ"
   source: "6c13abe1513f"
@@ -4562,8 +4607,8 @@ trees-app.payment.frequency:
   text: "เมื่อร้องขอ"
   source: "be820103712e"
 trees-app.cashout.notes:
-  text: "ขอถอนเงินในแอปหรือที่หน้า Balance บน dashboard.trees.app เมื่อยอดคงเหลือถึง $5 Trees App ตรวจสอบการถอนครั้งแรกด้วยมือภายใน 1-3 วันทำการ ครั้งต่อ ๆ ไปมักดำเนินการทันทีหรือภายใน 24 ชั่วโมง เงินจะมาเป็นอีเมลของ Tremendous จาก \"Trees App via Tremendous\" คลิก Redeem แล้วเลือก PayPal, Cash App, Venmo, บัตรเติมเงิน, บัตรของขวัญ หรือการโอนเข้าบัญชีธนาคารในบางภูมิภาค มีค่าธรรมเนียมดำเนินการซึ่งไม่คงที่ ขึ้นอยู่กับช่องทางและภูมิภาค และ Tremendous จะแสดงค่าธรรมเนียมก่อนคุณยืนยัน"
-  source: "69eeb5cf5672"
+  text: "ขอถอนเงินในแอปหรือที่หน้า Balance บน แดชบอร์ด Trees App เมื่อยอดคงเหลือถึง $5 Trees App ตรวจสอบการถอนครั้งแรกด้วยมือภายใน 1-3 วันทำการ ครั้งต่อ ๆ ไปมักดำเนินการทันทีหรือภายใน 24 ชั่วโมง เงินจะมาเป็นอีเมลของ Tremendous จาก \"Trees App via Tremendous\" คลิก Redeem แล้วเลือก PayPal, Cash App, Venmo, บัตรเติมเงิน, บัตรของขวัญ หรือการโอนเข้าบัญชีธนาคารในบางภูมิภาค มีค่าธรรมเนียมดำเนินการซึ่งไม่คงที่ ขึ้นอยู่กับช่องทางและภูมิภาค และ Tremendous จะแสดงค่าธรรมเนียมก่อนคุณยืนยัน"
+  source: "3ab34951f76a"
 trees-app.payout.notes:
   text: "ยอดคงเหลือเก็บไว้ที่ Trees Research Inc. และจ่ายเป็น USD ผ่าน Tremendous เมื่อร้องขอ ไม่มีที่อยู่กระเป๋าเงิน จึงไม่มียอดคงเหลือบนเชนให้แสดง"
   source: "e39dffc5ab9c"
@@ -4622,17 +4667,20 @@ trees-app.rating.cons.10.text:
   text: "ผู้รีวิวหลายรายบน Google Play บอกว่ารายได้ลดลงอย่างมากหลังการถอนเงินครั้งแรก หรือเมื่อใกล้ถึงขั้นต่ำ $5"
   source: "d6ad2f615282"
 trees-app.rating.cons.11.text:
-  text: "โดเมน trees.app จดทะเบียนเมื่อเดือนมีนาคม 2025"
-  source: "f1510b733294"
+  text: "โดเมน Trees App จดทะเบียนเมื่อเดือนมีนาคม 2025"
+  source: "b00e85daf867"
 trees-app.rating.pros.0.text:
   text: "ผู้รีวิวหลายรายบน Google Play บอกว่าถอนเงินได้ระหว่างเดือนกรกฎาคมถึงธันวาคม 2026 เช่น ในรีวิววันที่ 18 กรกฎาคม และ 2 พฤศจิกายน"
   source: "357473be8b95"
 trees-app.rating.pros.1.text:
-  text: "ถอนเงินได้ตั้งแต่ $5 และรับเงินผ่าน PayPal บัญชีธนาคาร หรือบัตรของขวัญได้"
-  source: "d61def561fa0"
+  text: "ถอนเงินผ่าน PayPal บัญชีธนาคาร หรือบัตรของขวัญได้ ขึ้นอยู่กับภูมิภาค"
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "ข้อกำหนดระบุชื่อผู้ซื้อคือ Proxidize Ltd และการใช้งานของลูกค้า เช่น การวิจัยตลาด การเปรียบเทียบราคา และการติดตามผลการค้นหา"
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "ข้อกำหนดระบุชื่อผู้ดำเนินการคือ Trees Research Inc. ซึ่งเป็นบริษัทจดทะเบียนในรัฐ Delaware ที่มีที่อยู่ใน New York"
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "ถอนเงินได้ตั้งแต่ $5"
+  source: "a05ba8be0bae"

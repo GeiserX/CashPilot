@@ -1243,6 +1243,14 @@
     "text": "Invalid na URL scheme ng worker: {scheme}",
     "source": "5f2a43782014"
   },
+  "api.ipq.bad_mode": {
+    "text": "Dapat off, local o online ang IP checks",
+    "source": "ae9fc1c3d73a"
+  },
+  "api.ipq.unknown_egress": {
+    "text": "Hindi exit address ng fleet na ito ang address na iyan",
+    "source": "e82b76e1b57d"
+  },
   "api.keeps_data_host_folder": {
     "text": "Itinatago ng {name} ang data nito sa isang folder sa host, na pagsasaluhan ng kopya at ng orihinal.",
     "source": "d64e73dcffe3"
@@ -1430,6 +1438,10 @@
   "api.proxied_copy_stopped": {
     "text": "Nakahinto ang proxied copy.",
     "source": "af37637b5585"
+  },
+  "api.proxy_import.send_text": {
+    "text": "Ipadala ang listahan bilang JSON na may field na \"text\".",
+    "source": "cd7c7a5cac55"
   },
   "api.proxy_reached_cap": {
     "text": "Naabot na ng proxy na ito ang limit nito",
@@ -1635,6 +1647,10 @@
     "text": "Tumatakbo pa ang {slug} sa {names}. Doon na lang ito alisin.",
     "source": "21326830b051"
   },
+  "api.supporter_key_invalid": {
+    "text": "Hindi ito valid na supporter key. I-paste ang buong key na ipinadala sa iyo.",
+    "source": "70bb04721950"
+  },
   "api.terms_forbid_container": {
     "text": "Ipinagbabawal ng mga tuntunin ng {name} na patakbuhin ito sa Docker, sa isang virtual machine o sa isang hosting service, kaya hindi ito pinapatakbo ng CashPilot sa pamamagitan ng proxy.",
     "source": "bb4eaad9630d"
@@ -1676,8 +1692,8 @@
     "source": "2a63c97e5840"
   },
   "api.udp_needs_tailscale": {
-    "text": "Dumadaan sa UDP ang trapiko ng {name}, na hindi pinapadaan ng SOCKS5 o HTTP proxy. Gumamit na lang ng Tailscale exit node.",
-    "source": "a29d1e7f242c"
+    "text": "Dumadaan sa UDP ang trapiko ng {name}, na hindi pinapadaan ng SOCKS5 o HTTP proxy. Gumamit na lang ng Tailscale exit node o WireGuard VPN.",
+    "source": "fae1126a3088"
   },
   "api.unknown_architecture_use_one": {
     "text": "Hindi kilalang architecture na ''{value}'': gumamit ng isa sa {families}",
@@ -1742,6 +1758,30 @@
   "api.whoever_sees_seed_phrase_can": {
     "text": "Ang sinumang makakita ng seed phrase ay makakagastos ng wallet na ito. Ilagay ang password mo para makita ito.",
     "source": "2361d90be148"
+  },
+  "api.wireguard_file_in_use": {
+    "text": "Nasa {proxy} na ang WireGuard file na ito. Ang isang file ay isang tunnel, at magtatanggalan ng koneksyon ang dalawang proxy na gumagamit nito. Mag-download ng ibang file mula sa VPN provider mo para sa proxy na ito.",
+    "source": "cb677464d5d7"
+  },
+  "api.wireguard_key_in_use": {
+    "text": "May mga kopya ang proxy na ito, at ginagamit ng mga tunnel nila ang kasalukuyang WireGuard file nito hanggang magsimula ulit ang bawat isa. Alisin muna ang mga kopya nito bago bigyan ng bagong file o ibang uri, o idagdag ang bagong file bilang bagong proxy. Maaaring i-save ngayon ang bagong pangalan o ibang setting.",
+    "source": "1cc0c78a5fac"
+  },
+  "api.wireguard_one_tunnel": {
+    "text": "Hindi maaaring tumakbo ang {name} sa {proxy}: ang isang WireGuard file ay isang tunnel, at ginagamit na ang tunnel na iyon sa ibang lugar, o kailangan ng {name} ng sariling tunnel. Magdagdag ng pangalawang WireGuard proxy para dito, gamit ang ibang file mula sa VPN provider mo.",
+    "source": "49e2ef3246a2"
+  },
+  "api.wireguard_one_tunnel_edit": {
+    "text": "Hindi maaaring maging WireGuard VPN ang proxy na ito: tumatakbo ang mga kopya nito sa higit sa isang tunnel, at ang isang WireGuard file ay isang tunnel. Mag-alis ng mga kopya hanggang magkakasama sila sa iisang box at walang tumatakbong mag-isa, o magdagdag ng bagong WireGuard proxy.",
+    "source": "05b771ae0fc2"
+  },
+  "api.wireguard_test_in_use": {
+    "text": "May mga kopya ang VPN na ito, kaya magsisimula ang test ng pangalawang tunnel gamit ang parehong WireGuard file, at isa lang ang pinapanatili ng VPN server: mawawalan ng koneksyon ang mga kopya. Ipinapakita ng row ng bawat kopya ang exit na nakukuha nito.",
+    "source": "1f6ec5e29ffb"
+  },
+  "api.wireguard_test_running": {
+    "text": "May tumatakbong test ng VPN na ito. Subukan ulit kapag tapos na: gagamitin ng isa pang tunnel ngayon ang parehong WireGuard file, at isa lang ang pinapanatili ng VPN server.",
+    "source": "c4daae82708a"
   },
   "api.worker_answered_without_backup": {
     "text": "Sumagot ang worker nang walang backup.",
@@ -1850,6 +1890,10 @@
   "api.worker_too_old_run_service": {
     "text": "Masyadong luma ang worker na ito para patakbuhin ang isang serbisyo nang higit sa isang beses. I-update muna ang worker.",
     "source": "b9fabe787de5"
+  },
+  "api.worker_too_old_wireguard": {
+    "text": "Masyadong luma ang worker na ito para sa WireGuard VPN. I-update muna ito sa pinakabagong bersyon.",
+    "source": "ba80e9654e49"
   },
   "api.worker_url_has_no_host": {
     "text": "Walang host ang URL ng worker",
@@ -3211,10 +3255,6 @@
     "text": "{methods} (min {min})",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "Dashboard ng provider",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "Alisin sa makinang ito",
     "source": "b28ddc016f02"
@@ -4359,6 +4399,10 @@
     "text": "Gumagamit ng naka-cache na exchange rate ng {currency} — nabigo ang huling pag-refresh, kaya maaaring luma na ang mga na-convert na halaga.",
     "source": "b9c3310c3fab"
   },
+  "app.rating.checked": {
+    "text": "nasuri noong {date}",
+    "source": "a0264cd54509"
+  },
   "app.rating.cited_html": {
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">pinagmulan</a>, nasuri noong {date}",
     "source": "5b1efa632ea7"
@@ -4632,8 +4676,8 @@
     "source": "b2a281eb8b91"
   },
   "app.route.udp_hint": {
-    "text": "Kailangan nito ng UDP, kaya Tailscale exit node lang ang makapagdadala nito. Hindi kaya ng SOCKS5 o HTTP proxy.",
-    "source": "104b6eac7d93"
+    "text": "Kailangan nito ng UDP, kaya Tailscale exit node o WireGuard VPN lang ang makapagdadala nito. Hindi kaya ng SOCKS5 o HTTP proxy.",
+    "source": "76e98698289e"
   },
   "app.route.via_proxy": {
     "text": "sa pamamagitan ng proxy",
@@ -5295,6 +5339,30 @@
     "text": "Ilagay ang password mo para magpatuloy.",
     "source": "5c0cb6434704"
   },
+  "app.supporter.load_failed": {
+    "text": "Hindi mabasa ang supporter key: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "Supporter — salamat!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "Supporter — salamat, {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "Naalis ang key.",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "Na-save ang key. Salamat sa suporta mo.",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "Hindi valid ang naka-save na key. I-paste ulit o alisin ito.",
+    "source": "ed01f0fc531d"
+  },
   "app.svc.action_failed": {
     "text": "{action, select, restart {nabigo ang restart: {error}} stop {nabigo ang paghinto: {error}} start {nabigo ang pagsisimula: {error}} other {nabigo ang {action}: {error}}}",
     "source": "721ae9495264"
@@ -5735,10 +5803,6 @@
     "text": "Ang mga credential sa itaas ang nagpapatakbo ng serbisyo. Para makita rin ang <strong>balanse</strong> nito sa dashboard, magdagdag ng mga credential sa pagsubaybay ng kita sa <a {attrs}>Settings → Pangongolekta ng kita</a> pagkatapos mag-deploy. Opsyonal ito — kumikita ang serbisyo alinman ang piliin mo.",
     "source": "f8762bd4a0c2"
   },
-  "app.wiz.dashboard": {
-    "text": "Dashboard",
-    "source": "67b696468610"
-  },
   "app.wiz.deploy_name": {
     "text": "I-deploy ang {name}",
     "source": "a004503a50fe"
@@ -5940,8 +6004,8 @@
     "source": "ccd5b443a8df"
   },
   "auth.have_account_html": {
-    "text": "May account ka na? <a href=\"/login\">Mag-sign in</a>",
-    "source": "e625f802c68e"
+    "text": "May account ka na? <a href=\"{base}/login\">Mag-sign in</a>",
+    "source": "134e6ace6c56"
   },
   "auth.login.subtitle": {
     "text": "Mag-sign in sa CashPilot instance mo",
@@ -6222,6 +6286,366 @@
   "catalog.title": {
     "text": "Katalogo ng serbisyo - CashPilot",
     "source": "653e1ee431c2"
+  },
+  "claims.api.bad_mark": {
+    "text": "Markahan ito bilang na-claim o nilaktawan.",
+    "source": "49b7467fa931"
+  },
+  "claims.api.busy": {
+    "text": "May isa pang claim na tumatakbo. Subukang muli pagkalipas ng isang minuto.",
+    "source": "386a0ef62ffb"
+  },
+  "claims.api.no_reward": {
+    "text": "Walang daily reward na ginagamit dito ang serbisyong ito.",
+    "source": "ae3815a141aa"
+  },
+  "claims.api.not_due": {
+    "text": "Walang ma-claim sa ngayon.",
+    "source": "8bc83b534adc"
+  },
+  "claims.api.not_offered": {
+    "text": "Hindi ito kayang i-claim ng CashPilotClub. Buksan na lang ang page ng provider.",
+    "source": "f001541b579c"
+  },
+  "claims.api.not_paused": {
+    "text": "Hindi naka-pause ang auto-claim para sa serbisyong ito.",
+    "source": "5e767d1cbacf"
+  },
+  "claims.api.owner_only": {
+    "text": "Ang may-ari lang ang makakapagpahintulot sa CashPilotClub na mag-claim gamit ang naka-save na login.",
+    "source": "26b798516d29"
+  },
+  "claims.api.paused": {
+    "text": "Naka-pause ang pag-claim para sa serbisyong ito. I-claim muna ito sa page ng provider.",
+    "source": "b346d8a21e86"
+  },
+  "claims.api.wait": {
+    "text": "Pumalya ang huling subok, kaya maghihintay ang CashPilotClub nang ilang minuto bago muling magtanong sa provider.",
+    "source": "f011b8cec01d"
+  },
+  "claims.auto.confirm": {
+    "text": "Magsa-sign in ang CashPilotClub sa {name} gamit ang naka-save mong login at iki-claim ang reward kapag puwede na, hindi hihigit sa isang beses bawat {window}. Hindi ito ipinagbabawal ng mga tuntunin ng {name}, pero hindi rin nila ito binabanggit. Maaari mo itong i-off anumang oras.",
+    "source": "320a01522b59"
+  },
+  "claims.auto.confirm_ok": {
+    "text": "I-on",
+    "source": "5a1f096a0d8d"
+  },
+  "claims.auto.confirm_title": {
+    "text": "Hayaan ang CashPilotClub na i-claim ang {name} para sa iyo?",
+    "source": "4bd1ca519dc1"
+  },
+  "claims.auto.forbidden": {
+    "text": "Hindi ito kine-claim ng CashPilotClub para sa iyo: ipinagbabawal ng mga tuntunin ng {name} ang anumang access maliban sa sarili nilang site o app.",
+    "source": "ed6e2016641c"
+  },
+  "claims.auto.next_soon": {
+    "text": "Susunod na subok: sa loob ng 30 minuto",
+    "source": "fb59768a6a70"
+  },
+  "claims.auto.next_try": {
+    "text": "Susunod na subok: {time}",
+    "source": "f727a76df760"
+  },
+  "claims.auto.no_adapter": {
+    "text": "Pinapayagan ito ng mga tuntunin ng {name}, pero hindi pa ito kayang i-claim ng CashPilotClub.",
+    "source": "256a803c2195"
+  },
+  "claims.auto.no_credentials": {
+    "text": "I-save ang login ng {name} sa Settings para ma-claim ito ng CashPilotClub.",
+    "source": "4a5589063b17"
+  },
+  "claims.auto.offered": {
+    "text": "Hindi ito ipinagbabawal ng mga tuntunin ng {name}, kaya maaaring i-claim ito ng CashPilotClub gamit ang naka-save mong login.",
+    "source": "75cdf6c08d2a"
+  },
+  "claims.auto.on": {
+    "text": "Naka-on ang auto-claim",
+    "source": "3b38fc7793c3"
+  },
+  "claims.auto.per_day": {
+    "text": "araw",
+    "source": "944c27e5b97a"
+  },
+  "claims.auto.per_month": {
+    "text": "buwan",
+    "source": "a5c7d1719e28"
+  },
+  "claims.auto.per_rolling": {
+    "text": "{n, plural, =1 {oras} one {# oras} other {# oras}}",
+    "source": "21864f7eee47"
+  },
+  "claims.auto.switch": {
+    "text": "Awtomatikong i-claim ito para sa akin",
+    "source": "4e9edecd712b"
+  },
+  "claims.auto.terms": {
+    "text": "Mga tuntunin sa {host}",
+    "source": "6e976bbc6267"
+  },
+  "claims.auto.terms_checked": {
+    "text": "Mga tuntunin sa {host}, sinuri noong {date}",
+    "source": "686ce3662851"
+  },
+  "claims.auto.unknown": {
+    "text": "Hindi ito kine-claim ng CashPilotClub para sa iyo: hindi malinaw na pinapayagan ito ng mga tuntunin ng {name}.",
+    "source": "4c512d462e67"
+  },
+  "claims.bell.needs_you": {
+    "text": " — kailangan ka",
+    "source": "63196ee37ef6"
+  },
+  "claims.check": {
+    "text": "Suriin ngayon",
+    "source": "2937cffb37ab"
+  },
+  "claims.check_failed": {
+    "text": "Hindi masuri ang mga daily reward. Hindi ibig sabihin nito na ayos na ang lahat.",
+    "source": "32f8adcc594c"
+  },
+  "claims.claim": {
+    "text": "I-claim",
+    "source": "4ca41db02825"
+  },
+  "claims.detail.title": {
+    "text": "Daily reward",
+    "source": "e144792b10b4"
+  },
+  "claims.in_app": {
+    "text": "I-claim ito sa {name} app.",
+    "source": "8b1830aaa173"
+  },
+  "claims.in_extension": {
+    "text": "I-claim ito sa {name} browser extension.",
+    "source": "4d1896ebe280"
+  },
+  "claims.last": {
+    "text": "Huli: {result}, {time}",
+    "source": "642b728a6ca1"
+  },
+  "claims.log.amount": {
+    "text": "Halaga",
+    "source": "49e96d7cdf58"
+  },
+  "claims.log.by": {
+    "text": "Ginawa ng",
+    "source": "125466b821c6"
+  },
+  "claims.log.empty": {
+    "text": "Wala pang naitalang claim.",
+    "source": "3cbe9d8ded68"
+  },
+  "claims.log.result": {
+    "text": "Resulta",
+    "source": "6e7d50e84f47"
+  },
+  "claims.log.time": {
+    "text": "Oras",
+    "source": "33b93476cf59"
+  },
+  "claims.log.title": {
+    "text": "Log ng claim",
+    "source": "7842d952d599"
+  },
+  "claims.mark_claimed": {
+    "text": "Na-claim ko na",
+    "source": "c74d2f498b81"
+  },
+  "claims.mark_skipped": {
+    "text": "Hindi ngayon",
+    "source": "e54eb51617b3"
+  },
+  "claims.needs_you": {
+    "text": "Huminto na ang CashPilotClub sa pag-claim nito. Nagpakita ang provider ng captcha o tinanggihan nito ang naka-save na login. I-claim ito sa page ng provider.",
+    "source": "9860632b9e87"
+  },
+  "claims.next": {
+    "text": "Susunod mula {time}",
+    "source": "390e89e5d421"
+  },
+  "claims.open": {
+    "text": "Buksan ang {name}",
+    "source": "f687d18152a5"
+  },
+  "claims.opened_ask": {
+    "text": "Binuksan {time}. Nakuha mo ba?",
+    "source": "63c667174808"
+  },
+  "claims.paused.auth": {
+    "text": "Huminto ang auto-claim: tinanggihan ng {name} ang naka-save na login. Ayusin ang login sa Settings, pagkatapos ay pindutin ang Ituloy.",
+    "source": "820d4dd22196"
+  },
+  "claims.paused.captcha": {
+    "text": "Huminto ang auto-claim: nagpakita ang {name} ng captcha. Ikaw mismo ang mag-claim nito sa page ng {name}, pagkatapos ay pindutin ang Ituloy.",
+    "source": "5a7f3ddb4b1e"
+  },
+  "claims.paused.failures": {
+    "text": "Huminto ang auto-claim: nabigo ang mga huling claim. Ikaw mismo ang mag-claim nito sa page ng {name}, pagkatapos ay pindutin ang Ituloy.",
+    "source": "19dbd44fedd3"
+  },
+  "claims.paused.other": {
+    "text": "Huminto ang auto-claim. Ang may-ari lang ang makakapagtuloy nito.",
+    "source": "357f558c3968"
+  },
+  "claims.push.auth": {
+    "text": "Tinanggihan ng {name} ang naka-save na login, kaya huminto ang auto-claim. Ayusin ang login ng {name} sa Settings, pagkatapos ay pindutin ang Ituloy sa CashPilotClub.",
+    "source": "b968d2250f0d"
+  },
+  "claims.push.captcha": {
+    "text": "Nagpakita ang {name} ng captcha, kaya huminto ang auto-claim. Ikaw mismo ang mag-claim nito sa page ng {name}, pagkatapos ay pindutin ang Ituloy sa CashPilotClub.",
+    "source": "0ae7df23ce47"
+  },
+  "claims.push.claimed": {
+    "text": "Na-claim ng CashPilotClub ang reward ng {name} para sa iyo.",
+    "source": "c3b75da4f1aa"
+  },
+  "claims.push.claimed_title": {
+    "text": "Na-claim ng CashPilotClub ang {name}",
+    "source": "9588fb374cc3"
+  },
+  "claims.push.failures": {
+    "text": "Nabigo ang mga huling claim para sa {name}, kaya huminto ang auto-claim. Ikaw mismo ang mag-claim nito sa page ng {name}, pagkatapos ay pindutin ang Ituloy sa CashPilotClub.",
+    "source": "e28b00dd2746"
+  },
+  "claims.push.needs_you_title": {
+    "text": "Kailangan ka ng CashPilotClub: {name}",
+    "source": "eee604d8ecb8"
+  },
+  "claims.result.auth": {
+    "text": "Tinanggihan ang login",
+    "source": "e9058a737ec5"
+  },
+  "claims.result.captcha": {
+    "text": "Captcha, kailangan ka",
+    "source": "fa88f548a6c8"
+  },
+  "claims.result.claimed": {
+    "text": "Na-claim",
+    "source": "ddcd2779294a"
+  },
+  "claims.result.error": {
+    "text": "Error",
+    "source": "54a0e8c17ebb"
+  },
+  "claims.result.not_due": {
+    "text": "Walang ma-claim",
+    "source": "ef999ce72659"
+  },
+  "claims.result.opened": {
+    "text": "Binuksan ang page",
+    "source": "c72f3ab619b6"
+  },
+  "claims.result.rate_limited": {
+    "text": "Sobrang daming request",
+    "source": "802600d12446"
+  },
+  "claims.result.skipped": {
+    "text": "Nilaktawan",
+    "source": "12698ce1ea5c"
+  },
+  "claims.result.turned_off": {
+    "text": "Na-off ang auto-claim",
+    "source": "f3fc39928802"
+  },
+  "claims.resume": {
+    "text": "Ituloy",
+    "source": "d640c7421da0"
+  },
+  "claims.tag.done": {
+    "text": "Na-claim na",
+    "source": "ddcd2779294a"
+  },
+  "claims.tag.due": {
+    "text": "I-claim na",
+    "source": "38a9b6639737"
+  },
+  "claims.tag.needs_you": {
+    "text": "Kailangan ka",
+    "source": "74b6abdf5969"
+  },
+  "claims.tag.unknown": {
+    "text": "Hindi alam",
+    "source": "b764cdc0eab7"
+  },
+  "claims.tag.waiting": {
+    "text": "Wala pa",
+    "source": "5beceebdcca4"
+  },
+  "claims.title": {
+    "text": "Mga daily reward",
+    "source": "a7724e65df90"
+  },
+  "claims.toast.auto_off": {
+    "text": "Naka-off ang auto-claim.",
+    "source": "b5402398ec84"
+  },
+  "claims.toast.auto_on": {
+    "text": "Naka-on ang auto-claim.",
+    "source": "660f7639af5d"
+  },
+  "claims.toast.claimed": {
+    "text": "Na-claim.",
+    "source": "d3cb6a6ed572"
+  },
+  "claims.toast.claimed_amount": {
+    "text": "Na-claim ang {amount}.",
+    "source": "20c8b73a5c3a"
+  },
+  "claims.toast.failed": {
+    "text": "Hindi na-claim: {result}.",
+    "source": "b89f04eba4c7"
+  },
+  "claims.toast.marked_claimed": {
+    "text": "Minarkahang na-claim.",
+    "source": "3a95279b2d33"
+  },
+  "claims.toast.marked_skipped": {
+    "text": "Nilaktawan sa ngayon.",
+    "source": "ac141452bc5a"
+  },
+  "claims.toast.not_due": {
+    "text": "Walang ma-claim sa ngayon.",
+    "source": "8bc83b534adc"
+  },
+  "claims.toast.resumed": {
+    "text": "Susubukan ulit ng auto-claim sa loob ng 30 minuto.",
+    "source": "a4e54ab7181f"
+  },
+  "claims.trigger.auto": {
+    "text": "Auto-claim",
+    "source": "0a4535063860"
+  },
+  "claims.trigger.manual": {
+    "text": "Claim button",
+    "source": "685f353d5cdf"
+  },
+  "claims.trigger.system": {
+    "text": "CashPilotClub",
+    "source": "c083c7278321"
+  },
+  "claims.trigger.user": {
+    "text": "Ikaw",
+    "source": "08b041935798"
+  },
+  "claims.unknown_why": {
+    "text": "Hindi nasuri sa nakaraang 6 na oras",
+    "source": "12c6dadb4cac"
+  },
+  "claims.waiting_amount": {
+    "text": "{amount} na naghihintay",
+    "source": "f6ccc8ed173d"
+  },
+  "claims.window.day": {
+    "text": "Isang beses sa isang araw (nire-reset sa 00:00 UTC)",
+    "source": "500950b5364d"
+  },
+  "claims.window.month": {
+    "text": "Isang beses sa isang buwan",
+    "source": "13b9e185df18"
+  },
+  "claims.window.rolling": {
+    "text": "{n, plural, =1 {Bawat oras} one {Bawat # oras} other {Bawat # oras}}",
+    "source": "8d3355c6f918"
   },
   "cleartext.private_hosts": {
     "text": "localhost, isang LAN, link-local o Tailscale IP (10.x.x.x, 172.16-31.x.x, 192.168.x.x, 169.254.x.x, 100.64-127.x.x, o IPv6 fc00::/7 o fe80::/10), isang pangalang iisa ang label gaya ng cashpilot-ui, o isang pangalan sa ilalim ng .local, .lan, .home.arpa, .internal o .ts.net",
@@ -7352,8 +7776,64 @@
     "source": "d6f34615a832"
   },
   "err.proxies.type_must_socks5_http_tailscale": {
-    "text": "Dapat socks5, http o tailscale ang uri",
-    "source": "8b3fd9a59e1b"
+    "text": "Dapat socks5, http, tailscale o wireguard ang uri",
+    "source": "5c52f7db4992"
+  },
+  "err.proxies.wireguard_needs_file": {
+    "text": "I-paste ang WireGuard file na ibinigay ng VPN provider mo, o piliin ito sa \"O piliin ang .conf file\".",
+    "source": "00378ac02ee8"
+  },
+  "err.proxy_import.ambiguous_shape": {
+    "text": "Hindi matukoy ng CashPilotClub kung alin ang host at alin ang user name sa linyang ito. Isulat ito bilang URL: socks5://user:password@host:port.",
+    "source": "a2c64e8f0865"
+  },
+  "err.proxy_import.bad_host": {
+    "text": "Hindi host name o IPv4 address ang host.",
+    "source": "8c7909cb56a6"
+  },
+  "err.proxy_import.default_kind": {
+    "text": "Pumili ng SOCKS5 o HTTP bilang uri para sa mga linyang walang nakasaad na uri.",
+    "source": "8e641e06571f"
+  },
+  "err.proxy_import.https_proxy": {
+    "text": "Hindi suportado ang https:// proxy. Gamitin ang SOCKS5 o HTTP address ng provider.",
+    "source": "a7ef1c5038dd"
+  },
+  "err.proxy_import.ipv6_host": {
+    "text": "Hindi suportado ang mga IPv6 address, dahil tumatakbo sa IPv4 ang tunnel. Gamitin ang IPv4 address o host name ng provider.",
+    "source": "19d781d8ec76"
+  },
+  "err.proxy_import.no_port": {
+    "text": "Walang nakitang port. Isulat ang linya bilang host:port.",
+    "source": "ed306278d3b3"
+  },
+  "err.proxy_import.password_without_user": {
+    "text": "May password ang linyang ito pero walang user name.",
+    "source": "df1232d0213a"
+  },
+  "err.proxy_import.path_in_url": {
+    "text": "Nagtatapos sa port ang proxy address: walang path, query o fragment pagkatapos nito.",
+    "source": "2de4b2c1911e"
+  },
+  "err.proxy_import.socks4": {
+    "text": "Hindi suportado ang SOCKS4. Gamitin ang SOCKS5 address ng provider.",
+    "source": "ddcd7c195019"
+  },
+  "err.proxy_import.too_long": {
+    "text": "Masyadong mahaba ang listahan. Mag-paste ng hanggang {n} character lang bawat beses.",
+    "source": "db8eb68d9ee3"
+  },
+  "err.proxy_import.too_many": {
+    "text": "Mahigit {n} proxy ang nasa listahan. Magdagdag ng hanggang {n} lang bawat beses.",
+    "source": "697a0e9539ad"
+  },
+  "err.proxy_import.unknown_scheme": {
+    "text": "Hindi kilalang uri ng proxy. Gumamit ng socks5://, socks5h:// o http://.",
+    "source": "bf9490c484a0"
+  },
+  "err.proxy_import.unknown_shape": {
+    "text": "Hindi mabasa ng CashPilotClub ang linyang ito. Gumamit ng host:port, host:port:user:password, user:password@host:port o URL.",
+    "source": "bf06b2cc5ecf"
   },
   "err.proxy_tunnel.another_change_proxy_s_tunnel": {
     "text": "May ibang pagbabago sa tunnel ng proxy na ito na nagsimula {leftover} s na ang nakalipas at maaaring tumatakbo pa. Subukang muli pagkalipas ng ilang minuto.",
@@ -7719,6 +8199,74 @@
     "text": "walang release tag sa sagot",
     "source": "ad97e8480d94"
   },
+  "err.vpn_config.bad_address": {
+    "text": "May address ang linyang Address na walang makagagamit (loopback, link-local, multicast o broadcast). Gamitin ang file na ibinigay ng VPN provider mo.",
+    "source": "d7ab2337ea43"
+  },
+  "err.vpn_config.bad_endpoint": {
+    "text": "Dapat host name o IPv4 address ang linyang Endpoint, kasunod ang colon at port mula 1 hanggang 65535.",
+    "source": "95214b5e9bb6"
+  },
+  "err.vpn_config.bad_keepalive": {
+    "text": "Dapat off o bilang ng segundo mula 0 hanggang 600 ang PersistentKeepalive.",
+    "source": "a72e3e32dff7"
+  },
+  "err.vpn_config.bad_key": {
+    "text": "Hindi WireGuard key ang {key}. Ang key ay 44 na character ng base64, na nagtatapos sa =.",
+    "source": "48687e2eff54"
+  },
+  "err.vpn_config.bad_line": {
+    "text": "Hindi pangalan ng section o linyang Key = value ang linya {line}.",
+    "source": "827dfb85e41e"
+  },
+  "err.vpn_config.bad_mtu": {
+    "text": "Dapat numero mula 1280 hanggang 1500 ang MTU.",
+    "source": "8574f0327393"
+  },
+  "err.vpn_config.empty": {
+    "text": "I-paste ang WireGuard file, o piliin ito sa \"O piliin ang .conf file\".",
+    "source": "f857dc8ede59"
+  },
+  "err.vpn_config.endpoint_ipv6": {
+    "text": "IPv6 address ang Endpoint. Tumatakbo sa IPv4 ang tunnel: humingi sa VPN provider mo ng file na IPv4 o host name ang endpoint.",
+    "source": "cb175d6dd22b"
+  },
+  "err.vpn_config.no_ipv4_address": {
+    "text": "Walang IPv4 address ang linyang Address. Tumatakbo sa IPv4 ang tunnel: humingi sa VPN provider mo ng file na mayroon nito.",
+    "source": "22b245db9400"
+  },
+  "err.vpn_config.not_full_tunnel": {
+    "text": "Dapat ipadaan ng AllowedIPs ang lahat ng trapiko sa tunnel (0.0.0.0/0). Bahagi lang ang ipinapadaan ng file na ito, kaya maaaring lumabas ang isang earner app sa sarili mong linya.",
+    "source": "d3e819b8185b"
+  },
+  "err.vpn_config.one_interface": {
+    "text": "Dapat eksaktong isa ang [Interface] section ng file.",
+    "source": "66af87bfc7de"
+  },
+  "err.vpn_config.one_peer": {
+    "text": "Dapat eksaktong isa ang [Peer] section ng file. Pumili ng isang server sa app ng VPN provider mo at i-download ang file nito.",
+    "source": "8b829b75c759"
+  },
+  "err.vpn_config.runs_command": {
+    "text": "Nagpapatakbo ng command sa worker ang {key}. Hindi nagpapatakbo ang CashPilotClub ng mga command mula sa VPN file: burahin ang linyang {key}.",
+    "source": "09249d1aac29"
+  },
+  "err.vpn_config.set_by_tunnel": {
+    "text": "Ang CashPilotClub mismo ang nagse-set ng {key}: burahin ang linyang {key}.",
+    "source": "1826b1cb45c7"
+  },
+  "err.vpn_config.too_long": {
+    "text": "Mas mahaba sa {n} byte ang file. Mas maliit nang malayo sa 1 KB ang isang WireGuard file: tingnan kung tama ang file na pinili mo.",
+    "source": "abf39350b79e"
+  },
+  "err.vpn_config.unknown_key": {
+    "text": "May key ang linya {line} na hindi kilala ng CashPilotClub, kaya hindi nito hinuhulaan kung ano ang ginagawa nito. Burahin ang linya o humingi sa VPN provider mo ng simpleng WireGuard file.",
+    "source": "fa8e1e72133d"
+  },
+  "err.vpn_config.unknown_section": {
+    "text": "May section ang linya {line} na wala sa WireGuard. [Interface] at [Peer] lang ang pinapayagan.",
+    "source": "30c18b92d46f"
+  },
   "err.wallet_seed.deploy_mounts_nothing_where_node": {
     "text": "Walang mina-mount ang deploy na ito sa {folder}, kung saan iniingatan ng node ang wallet nito. Walang na-deploy.",
     "source": "2e0ad6dfab84"
@@ -7854,6 +8402,10 @@
   "fleet.add.title": {
     "text": "Magdagdag ng makina",
     "source": "a4ebd0524e22"
+  },
+  "fleet.add.via_prefix_html": {
+    "text": "Nakabukas ang page na ito sa ilalim ng path prefix ng isang proxy, gaya ng sidebar ng Home Assistant, at hindi magagamit ng worker ang address na iyon. Ilagay ang LAN o Tailscale address ng server na ito at ang sariling port ng dashboard sa <code>CASHPILOT_UI_URL</code>, at tiyaking maaabot ang port na iyon. Sa Home Assistant, buksan ito sa Configuration tab ng add-on. Sa 127.0.0.1 lang nakikinig bilang default ang isang Docker Compose install, kaya i-set muna ang <code>CASHPILOT_BIND_ADDR</code> (<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/fleet.md#adding-remote-workers\">paano</a>).",
+    "source": "64889907a987"
   },
   "fleet.add.way.desktop": {
     "text": "Computer na may CashPilot Desktop",
@@ -9443,6 +9995,14 @@
     "text": "Tailscale exit node",
     "source": "df0992a1f2ce"
   },
+  "fleet.proxy.help.wireguard": {
+    "text": "Ang isang proxy ay isang VPN server. Ang CashPilotClub mismo ang nagbabasa ng file at hindi kailanman pinapatakbo ang mga command nito: tinatanggihan ang file na may PostUp o ibang hook, pati ang file na bahagi lang ng trapiko ang ipinapadaan sa VPN.",
+    "source": "d358482033cf"
+  },
+  "fleet.proxy.help.wireguard_title": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
+  },
   "fleet.proxy.host": {
     "text": "Host",
     "source": "4a823118b9ba"
@@ -9454,6 +10014,10 @@
   "fleet.proxy.kept_login": {
     "text": "pinapanatili kung blangko, maliban kung magbago ang login server",
     "source": "bc8972859c30"
+  },
+  "fleet.proxy.kept_wg": {
+    "text": "pinapanatili kung blangko; papalitan ito ng bagong file",
+    "source": "54979df5ec1d"
   },
   "fleet.proxy.kind": {
     "text": "Uri",
@@ -9467,9 +10031,17 @@
     "text": "Dinadala ang TCP at UDP.",
     "source": "36b7081eede1"
   },
+  "fleet.proxy.kind_help.wireguard": {
+    "text": "Dinadala ang TCP at UDP, naka-encrypt hanggang sa VPN server.",
+    "source": "1941577ec197"
+  },
   "fleet.proxy.kind_tailscale": {
     "text": "Tailscale exit node",
     "source": "df0992a1f2ce"
+  },
+  "fleet.proxy.kind_wireguard": {
+    "text": "WireGuard VPN",
+    "source": "4b7588225951"
   },
   "fleet.proxy.login": {
     "text": "Login server",
@@ -9602,6 +10174,130 @@
   "fleet.proxy.user_stored": {
     "text": "May naka-save na user.",
     "source": "92b203a8e752"
+  },
+  "fleet.proxy.wg_no_dns": {
+    "text": "1.1.1.1 sa pamamagitan ng VPN",
+    "source": "74d4e51a1f98"
+  },
+  "fleet.proxy.wg_summary": {
+    "text": "Naka-store: server {endpoint}, tunnel address {address}, resolver {dns}, MTU {mtu}, server key {peer}…",
+    "source": "736016c1d15a"
+  },
+  "fleet.proxy.wgconf": {
+    "text": "WireGuard file",
+    "source": "d7203c273c54"
+  },
+  "fleet.proxy.wgconf_hint": {
+    "text": "I-paste ang .conf file na ibinibigay ng VPN provider mo para sa isang server, o piliin ito sa ibaba. Naka-encrypt itong sine-save at hindi na muling ipapakita.",
+    "source": "19b733c498f2"
+  },
+  "fleet.proxy.wgconf_stored": {
+    "text": "May naka-store na WireGuard file.",
+    "source": "276220db0364"
+  },
+  "fleet.proxy.wgfile": {
+    "text": "O piliin ang .conf file",
+    "source": "ea9453f1420e"
+  },
+  "fleet.proxy.wireguard_server": {
+    "text": "WireGuard {server}",
+    "source": "10991bc4c7bc"
+  },
+  "fleet.proxy_import.add": {
+    "text": "{n, plural, one {Magdagdag ng # proxy} other {Magdagdag ng # proxy}}",
+    "source": "284666f6951e"
+  },
+  "fleet.proxy_import.added": {
+    "text": "{n, plural, one {Nagdagdag ng # proxy} other {Nagdagdag ng # proxy}}. I-test ang bawat isa bago ka magpatakbo ng mga kopya sa pamamagitan nito.",
+    "source": "f8779d9ca003"
+  },
+  "fleet.proxy_import.button": {
+    "text": "Mag-paste ng listahan",
+    "source": "27f2ffab45f6"
+  },
+  "fleet.proxy_import.check": {
+    "text": "Suriin ang listahan",
+    "source": "9cff0a4a9965"
+  },
+  "fleet.proxy_import.col.check": {
+    "text": "Pagsusuri",
+    "source": "9d60841e0a78"
+  },
+  "fleet.proxy_import.col.type": {
+    "text": "Uri",
+    "source": "baaddf70fb5d"
+  },
+  "fleet.proxy_import.default_kind": {
+    "text": "Uri para sa mga linyang wala nito",
+    "source": "d6ee2dc0b415"
+  },
+  "fleet.proxy_import.dup_line": {
+    "text": "Kapareho ng linya {line}",
+    "source": "2ff660f068ff"
+  },
+  "fleet.proxy_import.dup_proxy": {
+    "text": "Naidagdag na bilang {name}",
+    "source": "4e1a9b2f48cf"
+  },
+  "fleet.proxy_import.file": {
+    "text": "O magbasa ng file",
+    "source": "81a0985ccb71"
+  },
+  "fleet.proxy_import.help": {
+    "text": "Isang proxy bawat linya: mga socks5://, socks5h:// o http:// URL, user:password@host:port, host:port, host:port:user:password, user:password:host:port, o host, port, user at password na pinaghihiwalay ng mga kuwit o tab. Nilalaktawan ang mga linyang nagsisimula sa #.",
+    "source": "2fa2af33f67c"
+  },
+  "fleet.proxy_import.lead": {
+    "text": "I-paste ang listahang ibinigay sa iyo ng nagbebenta ng proxy mo, o ang proxies.txt ng ibang tool. Sinusuri muna ng CashPilotClub ang bawat linya at walang idinadagdag hangga't hindi mo kinukumpirma.",
+    "source": "6d59fb2d3ed0"
+  },
+  "fleet.proxy_import.none": {
+    "text": "wala",
+    "source": "140bedbf9c3f"
+  },
+  "fleet.proxy_import.nothing": {
+    "text": "Walang maidadagdag",
+    "source": "8f071f29d39b"
+  },
+  "fleet.proxy_import.prefix": {
+    "text": "Pangalan",
+    "source": "dcd1d5223f73"
+  },
+  "fleet.proxy_import.prefix_hint": {
+    "text": "Ipapangalan ang bawat proxy dito kasama ang isang numero: isp 1, isp 2. Kapag blangko, ipapangalan ang bawat isa sa host at port nito.",
+    "source": "c2622e4884b7"
+  },
+  "fleet.proxy_import.ready": {
+    "text": "Handa",
+    "source": "5fa7aac5375c"
+  },
+  "fleet.proxy_import.secrets_note": {
+    "text": "Naka-encrypt na sine-save ang mga user at password at hindi na muling ipapakita.",
+    "source": "8c09ba0f5190"
+  },
+  "fleet.proxy_import.set": {
+    "text": "naka-set",
+    "source": "6ee0eb490ff8"
+  },
+  "fleet.proxy_import.shared": {
+    "text": "Para sa bawat proxy sa listahan",
+    "source": "f3f2d6f1c534"
+  },
+  "fleet.proxy_import.summary": {
+    "text": "{ok} handa na, {dup} naroon na, {bad} kailangang ayusin.",
+    "source": "79e55d630515"
+  },
+  "fleet.proxy_import.terms_note": {
+    "text": "Ipinagbabawal ng ilang serbisyo ang mga proxy at VPN sa kanilang mga tuntunin. Tinatanggihan ng CashPilotClub ang mga kopya ng mga iyon, at hinihiling sa iyong tanggapin ang panganib sa account para sa mga maaaring mag-suspend sa iyo.",
+    "source": "409b0eec07ea"
+  },
+  "fleet.proxy_import.text": {
+    "text": "Mga proxy",
+    "source": "29c4349715f3"
+  },
+  "fleet.proxy_import.title": {
+    "text": "Magdagdag ng maraming proxy",
+    "source": "5f1460332743"
   },
   "fleet.remove.after_desktop": {
     "text": "Aalisin ito sa fleet dito at titigil itong mag-ulat. Hindi ito kusang sasali muli: sa computer na iyon, buksan ang Settings, piliin ang Patakbuhin ang lahat dito, saka ang Sumali sa CashPilot ko.",
@@ -10250,6 +10946,162 @@
   "import.tool.auto": {
     "text": "Tukuyin mula sa mga file",
     "source": "873f57478d9c"
+  },
+  "ipq.badge": {
+    "text": "{type} · {verdict}",
+    "source": "a8c0958ed738"
+  },
+  "ipq.badge_unknown": {
+    "text": "Walang score ang IP",
+    "source": "956db14c3ab5"
+  },
+  "ipq.box_line_tip": {
+    "text": "Ang sariling public address ng makinang ito, ayon sa nakikita ng worker nito",
+    "source": "fcaffb65b7b3"
+  },
+  "ipq.reason.abuse_reported": {
+    "text": "Na-report dahil sa abuso",
+    "source": "34aa67bacecd"
+  },
+  "ipq.reason.business": {
+    "text": "Sabi ng isang online check, business line ito",
+    "source": "d7b8dc800373"
+  },
+  "ipq.reason.drop_listed": {
+    "text": "Nasa Spamhaus DROP: isang na-hijack o kriminal na range",
+    "source": "c9956fb91fc9"
+  },
+  "ipq.reason.high_risk": {
+    "text": "Mataas na risk score ang ibinigay ng isang online check",
+    "source": "f8539af1e5dd"
+  },
+  "ipq.reason.hosting_guess": {
+    "text": "Mukhang pangalan ng hosting company ang pangalan ng network nito",
+    "source": "0eb5fefff701"
+  },
+  "ipq.reason.hosting_list": {
+    "text": "Nasa listahan ng datacenter",
+    "source": "93b70bdc0f4d"
+  },
+  "ipq.reason.hosting_remote": {
+    "text": "Sabi ng isang online check, datacenter ito",
+    "source": "200ad156cdd3"
+  },
+  "ipq.reason.ipsum_listed": {
+    "text": "Nasa 3 o higit pang threat feed (IPsum)",
+    "source": "d98e03a53b71"
+  },
+  "ipq.reason.mobile": {
+    "text": "Sabi ng isang online check, mobile line ito",
+    "source": "96b6b0079f64"
+  },
+  "ipq.reason.no_data": {
+    "text": "Wala pang listahan o network table na nakakakilala rito",
+    "source": "76cafb8635be"
+  },
+  "ipq.reason.proxy": {
+    "text": "Na-flag bilang proxy",
+    "source": "e5c8089d684c"
+  },
+  "ipq.reason.residential": {
+    "text": "Sabi ng isang online check, home line ito",
+    "source": "add84511f4f7"
+  },
+  "ipq.reason.residential_asn": {
+    "text": "Pag-aari ng isang home provider ang network nito (network table lang)",
+    "source": "9e682eadcc8d"
+  },
+  "ipq.reason.tor_exit": {
+    "text": "Isang Tor exit",
+    "source": "94d77be05307"
+  },
+  "ipq.reason.vpn": {
+    "text": "Na-flag bilang VPN",
+    "source": "86def61468b0"
+  },
+  "ipq.reason.worker_says_hosting": {
+    "text": "Sabi ng worker, tumatakbo ang makina sa isang datacenter",
+    "source": "d1e5f81501fa"
+  },
+  "ipq.reason.worker_says_residential": {
+    "text": "Sabi ng worker, nasa home line ang makina",
+    "source": "f09ebcccbf3b"
+  },
+  "ipq.tip.asn": {
+    "text": "Network AS{number} {name} ({country})",
+    "source": "b86a39a6b7b6"
+  },
+  "ipq.tip.custom": {
+    "text": "sarili mong serbisyo",
+    "source": "b5a6deeb7440"
+  },
+  "ipq.tip.local": {
+    "text": "Naka-score mula sa mga lokal na listahan lang. Hindi kasama ang mga online na resulta.",
+    "source": "a33496f605f5"
+  },
+  "ipq.tip.online": {
+    "text": "Na-check online sa {sources}",
+    "source": "0d194994a916"
+  },
+  "ipq.tip.pending": {
+    "text": "May nakapilang online check.",
+    "source": "3400769f3a0f"
+  },
+  "ipq.tip.score": {
+    "text": "Kalidad ng IP {score}/100: {verdict}",
+    "source": "bc0b280e86a6"
+  },
+  "ipq.tip.unknown": {
+    "text": "Hindi alam ang kalidad ng IP: wala pang basehan",
+    "source": "f17422d01b09"
+  },
+  "ipq.type.business": {
+    "text": "Business",
+    "source": "76f68a75f01e"
+  },
+  "ipq.type.hosting": {
+    "text": "Datacenter",
+    "source": "730da5d73c76"
+  },
+  "ipq.type.mobile": {
+    "text": "Mobile",
+    "source": "cbaad3cf4a65"
+  },
+  "ipq.type.proxy": {
+    "text": "Proxy",
+    "source": "a68ee4167406"
+  },
+  "ipq.type.residential": {
+    "text": "Bahay",
+    "source": "3a78695388b3"
+  },
+  "ipq.type.tor": {
+    "text": "Tor",
+    "source": "e7121e9ff0bc"
+  },
+  "ipq.type.unknown": {
+    "text": "Hindi alam",
+    "source": "b764cdc0eab7"
+  },
+  "ipq.type.vpn": {
+    "text": "VPN",
+    "source": "2762a0671924"
+  },
+  "ipq.verdict.fair": {
+    "text": "katamtaman",
+    "source": "1869c9d2a11e"
+  },
+  "ipq.verdict.good": {
+    "text": "maganda",
+    "source": "770e607624d6"
+  },
+  "ipq.verdict.poor": {
+    "text": "mahina",
+    "source": "4e3795d05d9d"
+  },
+  "ipq.verdict.unknown": {
+    "text": "hindi alam",
+    "source": "b23a6a8439c0"
   },
   "isolation_check.cashpilot_s_firewall_table_host": {
     "text": "Hindi kumpleto ang mga rule na dapat nasa firewall table ng CashPilot sa host na ito, kaya maaaring maabot ang isang range na dapat nitong i-block. Isinusulat itong muli ng worker sa loob ng 5 minuto at bago ang susunod na deploy; suriin ulit pagkatapos noon.",
@@ -11000,8 +11852,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "Maaaring may kasamang referral code ang mga link sa Mag-sign Up na sumusuporta sa CashPilot nang walang dagdag na gastos sa iyo. May plain link din sa tabi ng bawat referral link.",
-    "source": "c3767ade47c9"
+    "text": "Maaaring may kasamang referral code ang mga link sa Mag-sign Up na sumusuporta sa CashPilot nang walang dagdag na gastos sa iyo.",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "Marka {grade}",
@@ -11248,8 +12100,8 @@
     "source": "920e413c7d41"
   },
   "payouts.critical.desc_html": {
-    "text": "Nag-iingat ang mga serbisyong ito ng node identity, keystore o wallet sa disk, at walang ibang may hawak ng kopya. Tumatanggi ang CashPilot na burahin ang mga volume na ito, pero hindi nito sila maipagtatanggol sa nabura na disk, muling binuong makina o <code>docker volume rm</code>. Mag-ingat ng kopya sa ibang lugar, saka markahan ang bawat makina bilang may backup. Magtatanong muli ang page kapag nagbago ang volume, at pagkalipas ng anim na buwan. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Paano mag-restore</a>, o <a href=\"/settings#set-restore\">mag-restore mula sa Settings</a>.",
-    "source": "0ea0f2fe135a"
+    "text": "Nag-iingat ang mga serbisyong ito ng node identity, keystore o wallet sa disk, at walang ibang may hawak ng kopya. Tumatanggi ang CashPilot na burahin ang mga volume na ito, pero hindi nito sila maipagtatanggol sa nabura na disk, muling binuong makina o <code>docker volume rm</code>. Mag-ingat ng kopya sa ibang lugar, saka markahan ang bawat makina bilang may backup. Magtatanong muli ang page kapag nagbago ang volume, at pagkalipas ng anim na buwan. <a href=\"https://geiserx.github.io/CashPilot/backup/\" target=\"_blank\" rel=\"noopener\">Paano mag-restore</a>, o <a href=\"{base}/settings#set-restore\">mag-restore mula sa Settings</a>.",
+    "source": "50438d605db5"
   },
   "payouts.critical.tag": {
     "text": "I-backup ang mga ito",
@@ -11416,8 +12268,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "Mga crypto tax tool para sa mga file na ito, may ilan na may diskwento: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">Mga tool at diskwento</a>.",
-    "source": "bbf7b6daccfb"
+    "text": "Mga crypto tax tool para sa file na ito: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (10% diskwento gamit ang code na <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (10% diskwento gamit ang code na <code>G962413</code>) at <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">iba pa</a>. Mga referral link: kumikita ang CashPilotClub ng komisyon sa mga bayad na plan, nang walang dagdag na gastos sa iyo.",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "Bawat serbisyo sa katalogo, ang mga makinang nagpapatakbo nito at ang address na pinagbabayaran nito. Ang <em>Tumatakbo sa</em> ay galing sa sariling ulat ng bawat makina, hindi sa minsang na-deploy ng CashPilot. Binabasa ang mga address mula sa spec na <em>talagang ginamit</em> sa pag-deploy sa bawat makina, o mula sa tumatakbong container kapag sa loob nito naka-set ang address, kaya ang nakikita mo rito ay ang talagang ginagamit ng mga makina mo. Nakatiklop sa ibaba ang mga serbisyong hindi mo pa na-deploy: ang oras para malaman na kailangan ng wallet ang isang serbisyo ay <em>bago</em> mo ito i-deploy.",
@@ -11731,6 +12583,10 @@
     "text": "user",
     "source": "04f8996da763"
   },
+  "proxies.secret.wg_config": {
+    "text": "WireGuard file",
+    "source": "d7203c273c54"
+  },
   "reason.fence.incomplete": {
     "text": "hindi kumpleto ang bakod sa LAN sa host na ito, kaya mananatiling nakahinto ang node hanggang maibalik ito ng worker",
     "source": "c1feb875836a"
@@ -11915,6 +12771,10 @@
     "text": "Dalawang worker ang may pangalang {name}. Palitan ang pangalan ng isa, para malaman ng isang Secure VM kung aling computer ang host nito.",
     "source": "34e8f02bdb7d"
   },
+  "secure_vm.cmd.via_prefix": {
+    "text": "Hindi maaabot ng isang Secure VM ang UI sa pamamagitan ng Home Assistant. Buksan ang CashPilotClub sa sarili nitong address (port 8080 bilang default) para makuha ang install command.",
+    "source": "f24202e6b001"
+  },
   "secure_vm.docs": {
     "text": "Paano gumagana ang Secure VM",
     "source": "32dc3fc87f22"
@@ -12007,14 +12867,6 @@
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
   },
-  "service_detail.plain_link": {
-    "text": "Gumamit ng plain link",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "Buksan ang website ng provider nang walang referral code",
-    "source": "799ad0268d41"
-  },
   "settings.about.api_link": {
     "text": "Sanggunian ng API",
     "source": "484ee9bb6e51"
@@ -12034,6 +12886,30 @@
   "settings.about.sum": {
     "text": "Ang version na pinapatakbo ng bawat server, at isang button na nag-a-update nito para sa iyo.",
     "source": "730a12526944"
+  },
+  "settings.about.support_html": {
+    "text": "Gusto mo ba ang CashPilotClub? Suportahan ito sa <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> o <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a>.",
+    "source": "cfd94b745dbd"
+  },
+  "settings.about.supporter.body": {
+    "text": "Kung sinusuportahan mo ang CashPilotClub, i-paste dito ang key na ipinadala sa iyo. Nagdadagdag lang ito ng marka ng pasasalamat sa page na ito. Walang naka-lock sa CashPilotClub kung wala ito, at offline itong sinusuri ng server na ito.",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "Ang key mo",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "Alisin ang key",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "I-save ang key",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "Supporter key",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "Tungkol at mga update",
@@ -12262,6 +13138,162 @@
   "settings.index.import": {
     "text": "Mag-import mula sa ibang tool",
     "source": "7b9fc512fc73"
+  },
+  "settings.ip_checks.age_days": {
+    "text": "{n, plural, one {na-update # araw na ang nakalipas} other {na-update # araw na ang nakalipas}}",
+    "source": "21dd3410cf19"
+  },
+  "settings.ip_checks.age_hours": {
+    "text": "na-update {n} oras na ang nakalipas",
+    "source": "9da7f752535b"
+  },
+  "settings.ip_checks.age_minutes": {
+    "text": "na-update {n} min na ang nakalipas",
+    "source": "ad3dc9df2844"
+  },
+  "settings.ip_checks.custom": {
+    "text": "Sa online mode, natatanggap din ng sarili mong serbisyo sa {host} (CASHPILOT_IP_REPUTATION_URL) ang bawat address.",
+    "source": "e79878105838"
+  },
+  "settings.ip_checks.env_locked": {
+    "text": "Ang CASHPILOT_IP_CHECKS sa UI container ang nagtatakda ng mode, kaya hindi mo ito mababago rito.",
+    "source": "f53e6b2c5734"
+  },
+  "settings.ip_checks.key_label": {
+    "text": "API key para sa {host}",
+    "source": "4651b7db4ac8"
+  },
+  "settings.ip_checks.key_remove": {
+    "text": "Alisin ang key",
+    "source": "81c45fd9b904"
+  },
+  "settings.ip_checks.key_required": {
+    "text": "Kailangan ng key",
+    "source": "5dfb8dfd15b5"
+  },
+  "settings.ip_checks.key_set": {
+    "text": "Na-save ang key",
+    "source": "a45a97cbb780"
+  },
+  "settings.ip_checks.learn": {
+    "text": "Ano ang lumalabas sa CashPilotClub",
+    "source": "93b9243d3a1e"
+  },
+  "settings.ip_checks.learn_body_html": {
+    "text": "<p>Walang ipinapadalang exit address kahit saan ang local mode. Nagda-download ito ng mga public list nang buo, gaya ng pag-check ng update.</p><p>Ipinapadala ng online mode ang bawat exit address, at ang address lang, sa bawat serbisyo sa ibaba. Isang line lang ang nakikita ng serbisyong iyon, na nagtatanong tungkol sa lahat ng exit mo.</p><p>Pinangangalanan ng <a href=\"https://geiserx.github.io/CashPilot/ip-quality/\" target=\"_blank\" rel=\"noopener noreferrer\">gabay</a> ang bawat listahan at serbisyo.</p>",
+    "source": "5ccf1f807707"
+  },
+  "settings.ip_checks.list.dc": {
+    "text": "Mga datacenter range (X4BNet)",
+    "source": "8fb3a43fa4de"
+  },
+  "settings.ip_checks.list.dc_asn": {
+    "text": "Mga datacenter network (X4BNet)",
+    "source": "231d430c3c03"
+  },
+  "settings.ip_checks.list.drop": {
+    "text": "Spamhaus DROP",
+    "source": "d89675696c43"
+  },
+  "settings.ip_checks.list.drop_asn": {
+    "text": "Spamhaus ASN-DROP",
+    "source": "796f984d1280"
+  },
+  "settings.ip_checks.list.ipsum": {
+    "text": "Mga threat feed (IPsum level 3)",
+    "source": "1a7d49ee7199"
+  },
+  "settings.ip_checks.list.network": {
+    "text": "Network table (iptoasn.com)",
+    "source": "b7446d54883f"
+  },
+  "settings.ip_checks.list.tor": {
+    "text": "Mga Tor exit (Tor Project)",
+    "source": "75cab0e5d351"
+  },
+  "settings.ip_checks.list.vpn": {
+    "text": "Mga VPN range (X4BNet)",
+    "source": "dbd403ba820a"
+  },
+  "settings.ip_checks.list.vpn_asn": {
+    "text": "Mga VPN network (X4BNet)",
+    "source": "42b7786d8b3f"
+  },
+  "settings.ip_checks.list_missing": {
+    "text": "Hindi pa na-download",
+    "source": "c4427d1cf241"
+  },
+  "settings.ip_checks.list_rows": {
+    "text": "{n, plural, one {# entry} other {# entry}}",
+    "source": "66bfd8f0a18c"
+  },
+  "settings.ip_checks.lists": {
+    "text": "Mga listahan",
+    "source": "308d5a0903f2"
+  },
+  "settings.ip_checks.load_failed": {
+    "text": "Hindi ma-load ang settings ng IP checks",
+    "source": "968eb4e5e0d4"
+  },
+  "settings.ip_checks.mode.local": {
+    "text": "Local",
+    "source": "8c31e6e72230"
+  },
+  "settings.ip_checks.mode.local_help": {
+    "text": "Ang default. Nagbibigay ng score mula sa mga public list na na-download nang buo. Walang exit address na lumalabas sa CashPilotClub.",
+    "source": "60728dd31a1f"
+  },
+  "settings.ip_checks.mode.off": {
+    "text": "Naka-off",
+    "source": "ca7981b46ecf"
+  },
+  "settings.ip_checks.mode.off_help": {
+    "text": "Walang score. Walang dina-download o ipinapadala.",
+    "source": "e9f125b66719"
+  },
+  "settings.ip_checks.mode.online": {
+    "text": "Online",
+    "source": "0d21bd52022c"
+  },
+  "settings.ip_checks.mode.online_help": {
+    "text": "Local, at may lookup din ng bawat exit address sa mga serbisyo sa ibaba. Natatanggap ng bawat isa ang address.",
+    "source": "918abebff467"
+  },
+  "settings.ip_checks.paused": {
+    "text": "Naka-pause nang {minutes} min dahil sa rate limit",
+    "source": "e28747e118d6"
+  },
+  "settings.ip_checks.save": {
+    "text": "I-save",
+    "source": "1509f561f241"
+  },
+  "settings.ip_checks.save_failed": {
+    "text": "Hindi ma-save ang settings ng IP checks",
+    "source": "fac6dba43c41"
+  },
+  "settings.ip_checks.saved": {
+    "text": "Na-save ang IP checks",
+    "source": "8db43f537535"
+  },
+  "settings.ip_checks.source_use": {
+    "text": "{used} sa {cap} lookup ngayong araw",
+    "source": "47958bda1155"
+  },
+  "settings.ip_checks.sources": {
+    "text": "Mga online na serbisyo",
+    "source": "c04debea5412"
+  },
+  "settings.ip_checks.sources_help": {
+    "text": "Sa online mode lang ginagamit. Ang exit address lang ang natatanggap ng bawat isa, wala nang iba. Naka-encrypt ang pag-iimbak ng mga key at hindi na muling ipapakita.",
+    "source": "b2bb59501fed"
+  },
+  "settings.ip_checks.sum": {
+    "text": "Bigyan ng score ang bawat address na nilalabasan ng mga earner app mo: bahay o datacenter, VPN o Tor, at mga abuse list.",
+    "source": "beca9ccd9436"
+  },
+  "settings.ip_checks.title": {
+    "text": "IP checks",
+    "source": "0fbe0e632b8c"
   },
   "settings.key.copy": {
     "text": "Kopyahin",
@@ -12596,8 +13628,8 @@
     "source": "76900f1bfd16"
   },
   "setup.categories.import_html": {
-    "text": "Galing ka ba sa money4band, CashFactory o InternetIncome? <a href=\"/import\">Ilipat ang mga setting mo</a> sa halip na i-type muli ang mga ito.",
-    "source": "88f175d3c7cf"
+    "text": "Galing ka ba sa money4band, CashFactory o InternetIncome? <a href=\"{base}/import\">Ilipat ang mga setting mo</a> sa halip na i-type muli ang mga ito.",
+    "source": "e7312ecee7b6"
   },
   "setup.categories.lede": {
     "text": "Pumili ng isa o higit pa. Ililista ng susunod na hakbang ang mga serbisyong akma.",
@@ -13028,8 +14060,8 @@
     "source": "0689b44cc356"
   },
   "worker.proxied_copy_udp_needs_tailscale": {
-    "text": "Dumadaan sa UDP ang trapiko ng serbisyong ito, na hindi pinapadaan ng SOCKS5 o HTTP proxy. Gumamit na lang ng Tailscale exit node.",
-    "source": "b6571eb4920c"
+    "text": "Dumadaan sa UDP ang trapiko ng serbisyong ito, na hindi pinapadaan ng SOCKS5 o HTTP proxy. Gumamit na lang ng Tailscale exit node o WireGuard VPN.",
+    "source": "67d2a650f161"
   },
   "worker.proxied_copy_volume_own": {
     "text": "Dapat sarili ng isang proxied copy ang volume nito (may pangalang …-p{proxy_id}), hindi kailanman ang sa direktang serbisyo",

@@ -2,7 +2,7 @@
 
 > **Category:** DePIN | **Status:** Active
 >
-> **Website:** [nodle.com](https://join.nodle.com/p/YDFoLA4iO08LI7igSskPjw)
+> **Website:** [Nodle](https://join.nodle.com/p/YDFoLA4iO08LI7igSskPjw)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
@@ -36,7 +36,7 @@ Nodle uses smartphone Bluetooth to create IoT infrastructure. The app passively 
 
 ### 1. Install the app
 
-Download the Nodle app from [Google Play](https://play.google.com/store/apps/details?id=io.nodle.cash) or [App Store](https://apps.apple.com/app/nodle-cash/id1480763553). There is no Docker image — Nodle is mobile-only and uses your phone's Bluetooth to detect nearby IoT devices.
+Nodle is mobile-only and uses your phone's Bluetooth to detect nearby IoT devices. There is no Docker image.
 
 To join through the CashPilot invite, open [the invite link](https://join.nodle.com/p/YDFoLA4iO08LI7igSskPjw) on your phone, install Nodle from there, then open the link again so the app reads the invite.
 

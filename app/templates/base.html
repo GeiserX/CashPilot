@@ -5,13 +5,14 @@
 <html lang="{{ lang() }}" dir="{{ lang_dir() }}"{% if saved_theme in theme_config.ids %} data-theme="{{ saved_theme }}"{% endif %}>
 <head>
   <meta charset="UTF-8">
+  {% include "_base_path.html" %}
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
   <title>{% block title %}CashPilot{% endblock %}</title>
-  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="icon" type="image/svg+xml" href="{{ base }}/static/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="/static/css/style.css?v={{ app_version() }}">
+  <link rel="stylesheet" href="{{ base }}/static/css/style.css?v={{ app_version() }}">
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" data-async-style>
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"></noscript>
   <script nonce="{{ csp_nonce(request) }}">
@@ -45,7 +46,7 @@
   <!-- One bar, no sidebar: the page is the fleet, the chrome stays out of its way. -->
   <div class="main-content">
     <header class="topbar">
-      <a href="/" class="topbar-brand" aria-label="{{ t('base.home') }}">
+      <a href="{{ base }}/" class="topbar-brand" aria-label="{{ t('base.home') }}">
       <svg width="20" height="20" viewBox="0 0 256 256" role="img" aria-label="CashPilot">
         <defs>
           <linearGradient id="cpSun" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -75,26 +76,26 @@
         <span>CashPilot</span>
       </a>
       <nav class="topnav" aria-label="{{ t('base.nav.aria') }}">
-        <a href="/" class="sidebar-link {% if active_page == 'dashboard' %}active{% endif %}" data-key="d">{{ t('base.nav.dashboard') }}</a>
-        <a href="/fleet" class="sidebar-link {% if active_page == 'fleet' %}active{% endif %}" data-key="f">{{ t('base.nav.fleet') }}</a>
-        <a href="/catalog" class="sidebar-link {% if active_page == 'catalog' %}active{% endif %}" data-key="c">{{ t('base.nav.catalog') }}</a>
+        <a href="{{ base }}/" class="sidebar-link {% if active_page == 'dashboard' %}active{% endif %}" data-key="d">{{ t('base.nav.dashboard') }}</a>
+        <a href="{{ base }}/fleet" class="sidebar-link {% if active_page == 'fleet' %}active{% endif %}" data-key="f">{{ t('base.nav.fleet') }}</a>
+        <a href="{{ base }}/catalog" class="sidebar-link {% if active_page == 'catalog' %}active{% endif %}" data-key="c">{{ t('base.nav.catalog') }}</a>
         {% if user and user.r == 'owner' %}
         <!-- Owner-only, matching /payouts and /api/payout-registry. This view maps
              one person to all of their wallets at once. -->
-        <a href="/payouts" class="sidebar-link {% if active_page == 'payouts' %}active{% endif %}" data-key="p">{{ t('base.nav.payouts') }}</a>
-        <a href="/activity" class="sidebar-link {% if active_page == 'activity' %}active{% endif %}" data-key="n">{{ t('base.nav.activity') }}</a>
-        <a href="/settings" class="sidebar-link {% if active_page == 'settings' %}active{% endif %}" data-key="s">{{ t('base.nav.settings') }}</a>
+        <a href="{{ base }}/payouts" class="sidebar-link {% if active_page == 'payouts' %}active{% endif %}" data-key="p">{{ t('base.nav.payouts') }}</a>
+        <a href="{{ base }}/activity" class="sidebar-link {% if active_page == 'activity' %}active{% endif %}" data-key="n">{{ t('base.nav.activity') }}</a>
+        <a href="{{ base }}/settings" class="sidebar-link {% if active_page == 'settings' %}active{% endif %}" data-key="s">{{ t('base.nav.settings') }}</a>
         {% elif user %}
         <!-- Only the owner can deploy (/api/deploy), so the others get no Add
              button. They still reach the wizard's categories and sign-up links. -->
-        <a href="/setup" class="sidebar-link {% if active_page == 'setup' %}active{% endif %}" data-key="a">{{ t('base.nav.setup') }}</a>
+        <a href="{{ base }}/setup" class="sidebar-link {% if active_page == 'setup' %}active{% endif %}" data-key="a">{{ t('base.nav.setup') }}</a>
         {% endif %}
       </nav>
       <div class="topbar-right">
         {% if user and user.r == 'owner' %}
         <!-- The one thing in the bar you DO rather than look at, so it is a
              button, not the last tab. -->
-        <a href="/setup" class="btn btn-primary btn-sm topbar-add{% if active_page == 'setup' %} active{% endif %}" data-key="a" aria-label="{{ t('base.add_service') }}"{% if active_page == 'setup' %} aria-current="page"{% endif %}><span aria-hidden="true">+</span><span class="topbar-add-label" aria-hidden="true"> {{ t('base.add_service') }}</span></a>
+        <a href="{{ base }}/setup" class="btn btn-primary btn-sm topbar-add{% if active_page == 'setup' %} active{% endif %}" data-key="a" aria-label="{{ t('base.add_service') }}"{% if active_page == 'setup' %} aria-current="page"{% endif %}><span aria-hidden="true">+</span><span class="topbar-add-label" aria-hidden="true"> {{ t('base.add_service') }}</span></a>
         {% endif %}
         <div class="topbar-earnings" title="{{ t('base.total.title') }}">
           <span id="topbar-total">&mdash;</span>
@@ -140,7 +141,7 @@
               {{ t('base.change_password') }}
             </button>
             <div class="avatar-dropdown-divider"></div>
-            <form method="post" action="/logout" style="display:contents">
+            <form method="post" action="{{ base }}/logout" style="display:contents">
               <button type="submit" class="avatar-dropdown-item avatar-dropdown-logout">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
                 {{ t('base.sign_out') }}
@@ -300,8 +301,8 @@
   {% endif %}
   <script async src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js" integrity="sha384-T/4KgSWuZEPozpPz7rnnp/5lDSnpY1VPJCojf1S81uTHS1E38qgLfMgVsAeRCWc4" crossorigin="anonymous"></script>
   {% include "_i18n_scripts.html" %}
-  <script src="/static/js/app.js?v={{ app_version() }}"></script>
+  <script src="{{ base }}/static/js/app.js?v={{ app_version() }}"></script>
   {% block scripts %}{% endblock %}
-  <script src="/static/js/delegate.js?v={{ app_version() }}"></script>
+  <script src="{{ base }}/static/js/delegate.js?v={{ app_version() }}"></script>
 </body>
 </html>

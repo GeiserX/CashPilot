@@ -1,5 +1,5 @@
 ---
-source_hash: 628d6341873a
+source_hash: 345ff0f4f61d
 ---
 # Eksport dochodów do celów podatkowych { #income-export-for-taxes }
 
@@ -110,7 +110,7 @@ Przed usunięciem pasującego wiersza z pliku CSV oznacz zsynchronizowaną wpła
 
 Koinly może odrzucić tag przy wpłacie fiat, takiej jak wypłata w USD na PayPal. Wtedy nie liczy tego wiersza jako dochodu. Sprawdź raport dochodów w Koinly i weź dochód fiat z CashPilot CSV, jeśli Koinly go pomija.
 
-Zaimportuj plik do portfela Koinly jako własny plik CSV. Nie masz jeszcze konta Koinly? Możesz zarejestrować się przez [link polecający](https://koinly.io/?via=FFF185D5) CashPilot (nic cię to nie kosztuje; Koinly płaci projektowi prowizję od płatnych planów) albo wejść bezpośrednio na [koinly.io](https://koinly.io).
+Zaimportuj plik do portfela Koinly jako własny plik CSV. Nie masz jeszcze konta Koinly? Możesz zarejestrować się przez [link polecający](https://koinly.io/?via=FFF185D5) CashPilot (nic cię to nie kosztuje; Koinly płaci projektowi prowizję od płatnych planów).
 
 ## Import do innego narzędzia { #import-into-another-tool }
 
@@ -136,7 +136,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Sformatuj Date jako YYYY-MM-DD HH:mm:ss w UTC. Ustaw Received Amount z amount, a Received Currency z coin. Oba pola Sent zostaw puste. Dla znanych wartości przypisz local_value i local_currency do opcjonalnych Net Worth Amount i Net Worth Currency. W kolumnie Tag użyj mining lub reward, gdy to pasuje. Description i TxHash są opcjonalne. [Szablon Universal w Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-Nie masz jeszcze konta Koinly? Możesz zarejestrować się przez [link polecający](https://koinly.io/?via=FFF185D5) CashPilot (nic cię to nie kosztuje; Koinly płaci projektowi prowizję od płatnych planów) albo wejść bezpośrednio na [koinly.io](https://koinly.io).
+Nie masz jeszcze konta Koinly? Możesz zarejestrować się przez [link polecający](https://koinly.io/?via=FFF185D5) CashPilot (nic cię to nie kosztuje; Koinly płaci projektowi prowizję od płatnych planów).
 
 ### CoinTracking { #cointracking }
 

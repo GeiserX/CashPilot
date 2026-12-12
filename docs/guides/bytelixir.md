@@ -2,13 +2,13 @@
 
 > **Category:** Bandwidth Sharing | **Status:** Active
 >
-> **Website:** [bytelixir.com](https://bytelixir.com/r/OYEIRE0VSZBZ)
+> **Website:** [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
 ## Description
 
-Bytelixir lets you earn passive income by sharing unused internet bandwidth. Supports Windows and Android only: the official FAQ states no Linux or Docker client is planned, iOS is unsupported, and macOS is not offered. Earnings depend heavily on location. Web dashboard at dash.bytelixir.com for tracking. No Docker image available.
+Bytelixir lets you earn passive income by sharing unused internet bandwidth. Supports Windows and Android only: the official FAQ states no Linux or Docker client is planned, iOS is unsupported, and macOS is not offered. Earnings depend heavily on location. Track your earnings in your Bytelixir dashboard. No Docker image available.
 
 ## Earning Estimates
 
@@ -46,14 +46,13 @@ Sign up at [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ).
 
 ### 2. Install the app
 
-Download the Windows or Android app from the **Download** section of your dashboard at
-[dash.bytelixir.com](https://dash.bytelixir.com); those are the only supported platforms,
-and the official FAQ states no Linux or Docker client is planned.
+Open **Download** in your Bytelixir dashboard to get the Windows or Android app.
+The official FAQ says Bytelixir has no plans for a Linux or Docker client.
 
 ### 3. Track earnings in CashPilot
 
 There is no container to deploy; CashPilot tracks Bytelixir's earnings through your
-dashboard session. Log in at dash.bytelixir.com with **Remember Me** ticked, press F12 →
+dashboard session. Sign in to Bytelixir with **Remember Me** ticked, press F12 →
 Application → Cookies, and paste three values under **Settings → Earnings collection**:
 `bytelixir_session`, `remember_web_…` and `XSRF-TOKEN`. The session cookie alone expires
 about two hours after you copy it; the `remember_web` cookie lasts about a year and is what

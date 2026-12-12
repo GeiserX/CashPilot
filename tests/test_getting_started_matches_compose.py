@@ -51,7 +51,7 @@ def test_the_prerequisites_name_the_compose_version_the_file_needs():
 
 def test_the_page_says_one_cashpilot_per_docker_host():
     prereqs = _page().split("## Quick Start", 1)[0]
-    assert "One CashPilot per Docker host" in prereqs
+    assert "One CashPilotClub per Docker host" in prereqs
 
 
 def test_every_compose_file_says_one_cashpilot_per_docker_host():

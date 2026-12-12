@@ -24,7 +24,7 @@ import socket
 import time
 import urllib.parse
 import weakref
-from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Iterable, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
@@ -47,6 +47,7 @@ from app import (
     activity_ui,
     arch,
     auth,
+    base_path,
     captcha,
     catalog,
     compose_generator,
@@ -67,6 +68,7 @@ from app import (
     i18n,
     image_updates,
     income_export,
+    ip_quality,
     ipgeo,
     lan_isolation,
     layers_ui,
@@ -91,6 +93,7 @@ from app import (
     preflight,
     producer_state,
     proxies,
+    proxy_import,
     ratings,
     setup_token,
     state_backup,
@@ -99,6 +102,7 @@ from app import (
     update_check,
     usage,
     version,
+    vpn_config,
     wallet_seed,
 )
 from app.collectors.base import REGISTER_PENDING
@@ -171,6 +175,48 @@ def _spawn(coro) -> asyncio.Task:
 
     task.add_done_callback(_on_done)
     return task
+
+
+def _queue_ip_quality(ip: str | None) -> None:
+    """Start a background quality lookup for an egress address the UI has just learned.
+
+    Nothing is sent unless IP checks are known to be ``online``: in ``off`` and
+    ``local``, and before the UI has read its config once since start, no
+    address leaves the UI, not even to ``CASHPILOT_IP_REPUTATION_URL``. A page
+    load, a Settings save or the hourly IP checks job (first run 2 min 15 s
+    after start) reads it; until then a heartbeat queues nothing, and a later
+    one queues the address again. Nothing happens either
+    for a private address, for one with a cached verdict, or for one already
+    being looked up. Never blocks and never raises: the page reads the cache.
+    """
+    try:
+        if ip_quality.online() is not True:
+            return
+        addr = ipgeo.claim_lookup(egress.public_ip(ip))
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Could not queue an IP quality lookup: %s", type(exc).__name__)
+        return
+    if addr:
+        _spawn(ipgeo.classify_ip_in_thread(addr, require_online=True))
+    # The per-egress score's own sources (app/ip_quality.py).
+    ip_quality.queue(ip)
+
+
+_custom_rep_sem: asyncio.Semaphore | None = None
+
+
+async def _run_custom_reputation_batch(addrs: list[str]) -> None:
+    """Run claimed custom-URL reputation lookups with bounded concurrency off the request path."""
+    global _custom_rep_sem
+    if _custom_rep_sem is None:
+        _custom_rep_sem = asyncio.Semaphore(4)
+    sem = _custom_rep_sem
+
+    async def _one(addr: str) -> None:
+        async with sem:
+            await ipgeo.classify_ip_in_thread(addr, require_online=True)
+
+    await asyncio.gather(*(_one(a) for a in addrs), return_exceptions=True)
 
 
 # Login rate limiting moved to app.login_rate_limit (bead sux) — it was the last
@@ -1722,7 +1768,10 @@ async def _push_alert(
         except Exception as exc:  # noqa: BLE001
             undeduped = False
             logger.warning("Could not un-dedupe alert %s after failed delivery: %s", alert_id, exc)
-        if undeduped:
+        # A row that carries push_pending (database.PUSH_PENDING_KINDS) and
+        # survived still retries: record_alert hands its id back.
+        retries = undeduped or kind in database.PUSH_PENDING_KINDS
+        if retries:
             logger.warning(
                 "No notification target accepted the %s alert for %s — will retry on the next cycle",
                 kind,
@@ -1736,7 +1785,7 @@ async def _push_alert(
                 kind,
                 subject,
             )
-        return not undeduped
+        return not retries
     return True
 
 
@@ -3069,7 +3118,7 @@ _probe_hints: dict[tuple[str, int, int], list[str]] = {}
 _probe_state: dict[tuple[str, int, int], tuple[str, dict[int, tuple[bool, float]]]] = {}
 PROBE_STALE_SECONDS = 24 * 3600
 # Why a probe went unread when the worker's catalog differs from this one.
-PROBE_OTHER_VERSION = "the worker runs another version of CashPilot"
+PROBE_OTHER_VERSION = "the worker runs another version of CashPilotClub"
 
 
 _DOCKER_POOLS = ipaddress.ip_network("172.16.0.0/12")
@@ -3329,11 +3378,11 @@ async def _sweep_windowed_signals() -> None:
                     if "socket proxy" in unreadable:
                         advice = ""
                     elif unreadable.startswith(PROBE_OTHER_VERSION):
-                        advice = f" Update CashPilot on {worker_name} and here to the same version."
+                        advice = f" Update CashPilotClub on {worker_name} and here to the same version."
                     else:
                         advice = " Check that the node runs normally and look at its logs."
                     probed.append(
-                        f"CashPilot has not been able to read this node's own API on {worker_name} "
+                        f"CashPilotClub has not been able to read this node's own API on {worker_name} "
                         f"({unreadable}), so part of what it checks on the node is unchecked.{advice}"
                     )
                 if state:
@@ -3642,6 +3691,12 @@ async def lifespan(app: FastAPI):
     captcha.check_startup()
     await database.init_db()
     await database.connect_shared()
+    # Initialize the IP-check mode before accepting requests so one-shot proxy
+    # tests can trigger custom lookups immediately; stays fail-closed on error.
+    try:
+        await ip_quality.read_config()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks could not read the config at startup: %s", type(exc).__name__)
     await _restore_background_locale()
     await _load_notification_prefs()
     # Warm the per-user session-epoch cache (password changes + delete/demote
@@ -3776,6 +3831,19 @@ async def lifespan(app: FastAPI):
         coalesce=True,
         misfire_grace_time=300,
     )
+    # IP checks (docs/ip-quality.md): refresh the downloaded lists when due and
+    # purge old answers. First run two minutes after start, so a restart in
+    # "online" mode starts looking up again without waiting an hour.
+    scheduler.add_job(
+        _run_ip_checks_hourly,
+        "interval",
+        hours=1,
+        start_date=datetime.now(UTC) + timedelta(minutes=2, seconds=15),
+        id="ip_checks_hourly",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
+    )
     scheduler.add_job(
         _run_vacuum,
         "interval",
@@ -3867,6 +3935,21 @@ async def lifespan(app: FastAPI):
         coalesce=True,
         misfire_grace_time=300,
     )
+    # Daily rewards auto-claim (app/routers/claims.py, docs/daily-rewards.md).
+    # The tick only compares each service's next_attempt_at, where the jitter
+    # lives, and acts for none until the owner switches one on. Two minutes and
+    # 45 seconds out of step with the whole-minute jobs, as the health check is,
+    # so its writes never meet theirs. Not run at startup.
+    scheduler.add_job(
+        claims_router.claims_tick,
+        "interval",
+        minutes=30,
+        start_date=datetime.now(UTC) + timedelta(minutes=2, seconds=45),
+        id="claims_tick",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
+    )
     # A backup file uploaded for a restore and then left goes at
     # RESTORE_UPLOAD_TTL on its own timer (_restore_expire); this sweep also
     # deletes a file in the folder no upload of this process knows.
@@ -3931,6 +4014,11 @@ async def lifespan(app: FastAPI):
     # Shutdown
     await fleet_listener.stop()
     scheduler.shutdown(wait=False)
+    # Before the database closes: the IP checks consumer may be reading the config.
+    try:
+        await ip_quality.stop()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks: could not stop the lookup queue (%s)", type(exc).__name__)
     await database.close_shared()
     from app.collectors import close_all_collectors
 
@@ -4011,7 +4099,7 @@ class _SameOriginMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         if (
             request.method in _UNSAFE_METHODS
-            and auth.SESSION_COOKIE in request.cookies
+            and auth.session_cookie_name(request) in request.cookies
             and not _is_same_origin(request)
         ):
             return JSONResponse(
@@ -4028,12 +4116,16 @@ app.add_middleware(_SameOriginMiddleware)
 
 
 # Security headers middleware
-def _content_security_policy(nonce: str, extra: dict[str, tuple[str, ...]] | None = None) -> str:
+def _content_security_policy(
+    nonce: str, extra: dict[str, tuple[str, ...]] | None = None, framed_by_self: bool = False
+) -> str:
     """The CSP for one response. ``extra`` adds origins per directive.
 
     Without ``extra`` there is no frame-src, so frames fall back to
     default-src 'self'. With a frame-src origin, 'self' stays in it, so adding
-    an origin never takes that fallback away.
+    an origin never takes that fallback away. ``framed_by_self`` lets a page of
+    the same origin frame this one: Home Assistant shows an add-on's dashboard
+    in a frame on its own page (app/base_path.py), and only such a request gets it.
     """
     extra = extra or {}
 
@@ -4052,7 +4144,7 @@ def _content_security_policy(nonce: str, extra: dict[str, tuple[str, ...]] | Non
         "img-src 'self' data:; "
         f"connect-src 'self'{more('connect-src')}; "
         f"{frame_src}"
-        "frame-ancestors 'none'; "
+        f"frame-ancestors {"'self'" if framed_by_self else "'none'"}; "
         "base-uri 'none'; "
         "object-src 'none'; "
         "form-action 'self'"
@@ -4069,7 +4161,11 @@ class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
         request.state.csp_nonce = nonce
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
+        # A request that came through a trusted prefix proxy (Home Assistant's
+        # ingress, app/base_path.py) is shown in a frame on that proxy's page,
+        # which has the same origin. Every other request may not be framed.
+        framed = bool(base_path.of(request))
+        response.headers["X-Frame-Options"] = "SAMEORIGIN" if framed else "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         # script-src no longer allows 'unsafe-inline' (bead guw). Inline event
@@ -4093,7 +4189,7 @@ class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
         # login page with the CAPTCHA off, gets the policy unchanged.
         captcha_cfg = getattr(request.state, "captcha", None)
         response.headers["Content-Security-Policy"] = _content_security_policy(
-            nonce, captcha_cfg.provider.csp if captcha_cfg is not None else None
+            nonce, captcha_cfg.provider.csp if captcha_cfg is not None else None, framed_by_self=framed
         )
         # HSTS only when the request is actually HTTPS, so plain-HTTP local dev is never
         # pinned to https (which would hard-break it). Behind a trusted proxy that
@@ -4107,6 +4203,9 @@ class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
 app.add_middleware(_SecurityHeadersMiddleware)
 # Outermost, so every request, its error pages included, knows its language.
 app.add_middleware(i18n.LocaleMiddleware)
+# Outside even that: the prefix a trusted proxy names (Home Assistant's ingress)
+# must be in the scope before anything routes, redirects or renders a link.
+app.add_middleware(base_path.BasePathMiddleware)
 
 
 @app.exception_handler(RequestValidationError)
@@ -4132,12 +4231,15 @@ async def _validation_error_handler(request: Request, exc: RequestValidationErro
     # serialisable either. Encoding then sanitising fixes both without changing
     # the body for any error that was already fine.
     errors = exc.errors()
-    if request.url.path.startswith(("/api/proxies", "/api/deploy/", "/api/workers/", "/api/services/")):
+    # The route path, not the browser's: under a proxy's prefix (Home
+    # Assistant's ingress) the browser's path starts with that prefix.
+    path = base_path.route_path(request)
+    if path.startswith(("/api/proxies", "/api/deploy/", "/api/workers/", "/api/services/")):
         # A proxy body carries its password or auth key, a deploy its env and
         # a wallet seed phrase, a reveal the password, and the default 422
         # echoes the rejected input.
         errors = [{k: v for k, v in err.items() if k not in ("input", "ctx")} for err in errors]
-        if request.url.path.startswith("/api/deploy/"):
+        if path.startswith("/api/deploy/"):
             for error in errors:
                 loc = error.get("loc", ())
                 if len(loc) > 2 and loc[:2] == ("body", "env"):
@@ -6273,7 +6375,9 @@ async def _check_route(
             status_code=409,
             detail=t("api.worker_too_old_deploy_service"),
         )
+    _require_kind_feature((proxy.get("definition") or {}).get("kind"), features)
     await _require_isolation_feature(svc, features)
+    await _require_one_wireguard_tunnel(proxy, worker_id, slug, svc, routed=True)
 
 
 def _acknowledge_refusal(name: str, missing: list[str], *, kept: bool = False) -> HTTPException:
@@ -6345,18 +6449,20 @@ async def _deploy_routed(
     # All under the copy's lock, which a removal takes too (_remove_copy): one
     # that starts meanwhile waits, so it can never finish first and leave the
     # earner this deploy makes running without its record.
-    async with _proxy_copy_lock(proxy_id, worker_id, slug):
+    async with _proxy_copy_lock(proxy_id, worker_id, slug), _routing_now(proxy_id, worker_id, slug):
         async with _proxy_state_lock(proxy_id):
             fresh = await _proxy_or_404(proxy_id)
             if fresh["state"].get("capped_at"):
                 raise HTTPException(
                     status_code=409, detail=fresh["state"].get("cap_reason") or t("api.proxy_reached_traffic_cap")
                 )
+            # Again under the lock the adds save under (_check_route ran before it).
+            await _require_one_wireguard_tunnel(fresh, worker_id, slug, svc, routed=True)
             definition = fresh["definition"]
             had_record = any(
                 c["worker_id"] == worker_id and c["slug"] == slug for c in await database.list_proxied_copies(proxy_id)
             )
-            await database.save_proxied_copy(proxy_id, worker_id, slug, acknowledged)
+            await database.save_proxied_copy(proxy_id, worker_id, slug, acknowledged, runs_alone=True)
         # As on the direct path: the ids are held before the worker can start
         # anything, and a hold that cannot be written sends nothing.
         try:
@@ -9133,7 +9239,7 @@ async def _send_worker_deploy(
             key = str(instance) if proxy_id is None else f"p{proxy_id}"
             if current != "none" and expected == "none":
                 await _ask_deploy_confirmation(worker_id, slug, {key: current}, old=True)
-            product = "CashPilot-Desktop" if await _worker_is_desktop(worker_id) else "the worker"
+            product = "CashPilotClub Desktop" if await _worker_is_desktop(worker_id) else "the worker"
             raise HTTPException(
                 status_code=409,
                 detail={
@@ -9399,12 +9505,135 @@ async def _proxy_worker_call(
         raise HTTPException(status_code=exc.status_code, detail=_mask(exc.detail, proxies.secret_values(definition)))
 
 
-async def _require_proxy_feature(worker_id: int) -> None:
-    if "proxy_tunnel" not in await _worker_features(worker_id):
+async def _require_proxy_feature(worker_id: int, kind: str | None = None) -> None:
+    features = await _worker_features(worker_id)
+    if "proxy_tunnel" not in features:
         raise HTTPException(
             status_code=409,
             detail=t("api.worker_too_old_run_copies"),
         )
+    _require_kind_feature(kind, features)
+
+
+#: Routed deploys on their way (proxy id, worker id, slug). Their copy record
+#: goes in before the worker is asked, and the route in the deployment record
+#: only once it answered: meanwhile the copy runs alone all the same.
+_ROUTING_NOW: set[tuple[int, int, str]] = set()
+
+
+@contextlib.asynccontextmanager
+async def _routing_now(proxy_id: int, worker_id: int, slug: str) -> AsyncIterator[None]:
+    key = (int(proxy_id), int(worker_id), slug)
+    _ROUTING_NOW.add(key)
+    try:
+        yield
+    finally:
+        _ROUTING_NOW.discard(key)
+
+
+async def _wireguard_copy_tunnels(proxy_id: int) -> list[tuple[int, str, bool]]:
+    """Each recorded copy through ``proxy_id`` as (worker id, slug, runs alone),
+    for proxies.wireguard_tunnels."""
+    out = []
+    for c in await database.list_proxied_copies(proxy_id):
+        svc = catalog.get_service(c["slug"]) or await _custom_service(c["slug"], reveal=False) or {}
+        recorded = await database.get_deployment_spec(c["slug"], worker_id=c["worker_id"])
+        # What the copy was built as (save_proxied_copy), and what its record
+        # says now: a direct redeploy changes the record, not the copy.
+        alone = (
+            bool(c.get("runs_alone"))
+            or proxies.runs_alone(recorded, svc)
+            or proxies.route_of(recorded) == proxy_id
+            or (int(proxy_id), int(c["worker_id"]), c["slug"]) in _ROUTING_NOW
+        )
+        out.append((c["worker_id"], c["slug"], alone))
+    return out
+
+
+#: WireGuard proxies a Test runs for now (api_test_proxy): its throwaway tunnel
+#: holds the key, so no copy starts meanwhile.
+_WG_TESTING: set[int] = set()
+#: After a Test that got no answer, how long the key stays held: the worker
+#: removes its throwaway tunnel when its own wait ends (proxy_tunnel.test).
+_WG_TEST_GRACE = 30.0
+
+
+def _release_wireguard_test(proxy_id: int, after: float) -> None:
+    if after <= 0:
+        _WG_TESTING.discard(proxy_id)
+        return
+    asyncio.get_running_loop().call_later(after, _WG_TESTING.discard, proxy_id)
+
+
+#: Orders the WireGuard file checks of creates and edits (_require_own_wireguard_file).
+_WG_FILE_LOCK = asyncio.Lock()
+
+
+def _wireguard_key(definition: dict[str, Any] | None) -> str:
+    """The private key of a WireGuard definition, or "" for any other kind."""
+    if (definition or {}).get("kind") != "wireguard":
+        return ""
+    try:
+        return vpn_config.parse_wireguard(str((definition or {}).get("wg_config") or "")).private_key
+    except vpn_config.VpnConfigError:
+        return ""
+
+
+async def _require_own_wireguard_file(definition: dict[str, Any], proxy_id: int | None = None) -> None:
+    """One file is one tunnel, across proxies too: a second proxy with the same
+    private key would run a second tunnel with it. Run under _WG_FILE_LOCK."""
+    if definition.get("kind") != "wireguard":
+        return
+    mine = vpn_config.parse_wireguard(str(definition.get("wg_config") or "")).private_key
+    for other in await database.list_proxies():
+        theirs = other.get("definition") or {}
+        if other["id"] == proxy_id or theirs.get("kind") != "wireguard":
+            continue
+        try:
+            key = vpn_config.parse_wireguard(str(theirs.get("wg_config") or "")).private_key
+        except vpn_config.VpnConfigError:
+            continue
+        if hmac.compare_digest(key.encode(), mine.encode()):
+            raise HTTPException(
+                status_code=409,
+                detail=t("api.wireguard_file_in_use", proxy=theirs.get("name") or f"#{other['id']}"),
+            )
+
+
+async def _require_one_wireguard_tunnel(
+    proxy: dict[str, Any],
+    worker_id: int,
+    slug: str,
+    svc: dict[str, Any],
+    *,
+    routed: bool,
+    recorded: dict[str, Any] | None = None,
+) -> None:
+    """One WireGuard file is one peer on the VPN server. Two tunnels with its
+    key knock each other off: the server answers only the last one it heard.
+    So a WireGuard proxy carries the copies of one tunnel: those that share
+    it on one box, or one copy that runs alone."""
+    if (proxy.get("definition") or {}).get("kind") != "wireguard":
+        return
+    if int(proxy["id"]) in _WG_TESTING:
+        raise HTTPException(status_code=409, detail=t("api.wireguard_test_running"))
+    copies = [c for c in await _wireguard_copy_tunnels(proxy["id"]) if (c[0], c[1]) != (worker_id, slug)]
+    copies.append((worker_id, slug, routed or proxies.runs_alone(recorded, svc)))
+    if len(proxies.wireguard_tunnels(copies)) > 1:
+        raise HTTPException(
+            status_code=409,
+            detail=t(
+                "api.wireguard_one_tunnel",
+                name=svc.get("name") or slug,
+                proxy=(proxy.get("definition") or {}).get("name") or f"#{proxy['id']}",
+            ),
+        )
+
+
+def _require_kind_feature(kind: str | None, features: list[str] | set[str]) -> None:
+    """A worker older than a proxy kind refuses it only as an unknown type: say why instead."""
+    if kind == "wireguard" and "proxy_wireguard" not in features:
+        raise HTTPException(status_code=409, detail=t("api.worker_too_old_wireguard"))
 
 
 @app.get("/api/proxies")
@@ -9422,8 +9651,36 @@ async def api_list_proxies(request: Request, _auth: dict[str, Any] = Depends(_re
         # The boxes whose own line is this proxy's exit: a copy of a service that
         # already runs there gains nothing. A rotating exit has no one IP.
         view["same_as_lines"] = [] if p["id"] in rotating else proxies.lines_on(workers, view["last_exit_ip"])
-        view["ip_quality"] = egress.classify_egress_ip(view["last_exit_ip"], lookup=False)
         views.append(view)
+    # The exit as seen inside the tunnel, never the box's own line. A rotating
+    # proxy is scored from its last test exit only (cache-only, no auto-queue).
+    ver = ip_quality.config_version()
+    config = await database.get_config() or {}
+    current_mode = ip_quality.mode(config)
+    static_items: dict[str, str | None] = {}
+    rotating_items: dict[str, str | None] = {}
+    target_ips: list[str | None] = []
+    for p, view in zip(items, views, strict=True):
+        if p["id"] in rotating:
+            tip = egress.public_ip((p.get("state") or {}).get("last_test_exit_ip"))
+            target_ips.append(tip)
+            if tip:
+                rotating_items[tip] = None
+        else:
+            tip = egress.public_ip(view.get("last_exit_ip"))
+            target_ips.append(tip)
+            if tip:
+                static_items[tip] = None
+    for tip in static_items:
+        rotating_items.pop(tip, None)
+    found = await _ip_scores(static_items, config, config_ver=ver)
+    if rotating_items:
+        rot_found = await _ip_scores(rotating_items, config, refresh=False, config_ver=ver)
+        found = {**rot_found, **found}
+    for view, tip in zip(views, target_ips, strict=True):
+        score = found.get(tip or "")
+        view["ip_score"] = score
+        view["ip_quality"] = ip_quality.legacy(score) if score else _fallback_ip_quality(tip, current_mode)
     return {
         "proxies": views,
         "exits": proxies.proxy_exits(workers, rotating),
@@ -9442,12 +9699,80 @@ async def api_create_proxy(request: Request, _auth: dict[str, Any] = Depends(_re
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except ValueError:
         raise HTTPException(status_code=400, detail=t("api.send_proxy_json_object")) from None
-    proxy_id = await database.create_proxy(definition)
+    async with _WG_FILE_LOCK:
+        await _require_own_wireguard_file(definition)
+        proxy_id = await database.create_proxy(definition)
     if definition.get("reset_day"):
         # The first period starts now; with no start the first hourly sweep
         # would take it for a missed reset and zero what was counted so far.
         await database.update_proxy_state(proxy_id, proxies.reset_state({}, datetime.now(UTC).date()))
     return proxies.public_view(await _proxy_or_404(proxy_id))
+
+
+#: Settings one paste shares across its proxies; the rest come from each line.
+_IMPORT_SHARED = ("rotating", "cap_gb", "cap_threshold_pct", "reset_day")
+_IMPORT_LOCK = asyncio.Lock()
+
+
+@app.post("/api/proxies/import")
+async def api_import_proxies(request: Request, _auth: dict[str, Any] = Depends(_require_owner)) -> dict[str, Any]:
+    """Read a pasted list of proxies (app/proxy_import.py) and, unless it is a
+    dry run, add every line that is ready in one transaction.
+
+    A dry run is the default, so a client that leaves ``dry_run`` out gets the
+    preview, never a list of proxies it did not confirm. The answer never holds
+    a user, a password or a line's text: only what the preview table shows."""
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail=t("api.send_proxy_json_object")) from None
+    if not isinstance(body, dict) or not isinstance(body.get("text"), str):
+        raise HTTPException(status_code=400, detail=t("api.proxy_import.send_text"))
+    try:
+        lines = proxy_import.parse(body["text"], str(body.get("default_kind") or "socks5"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    shared = {k: body[k] for k in _IMPORT_SHARED if k in body}
+    # The shared settings are checked once, on a stand-in, so a bad cap is one
+    # error for the request rather than the same error on every line.
+    try:
+        proxies.clean_definition({**shared, "name": "x", "kind": "socks5", "host": "example.net", "port": 1})
+    except proxies.ProxyInputError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    # One import at a time: two Adds that overlapped would each read the stored
+    # list before the other wrote it, and both would add every line.
+    async with _IMPORT_LOCK:
+        stored = {p["id"]: p["definition"] for p in await database.list_proxies()}
+        proxy_import.mark_stored(lines, proxy_import.existing_keys(stored))
+        taken = {str(d.get("name") or "") for d in stored.values()}
+        names = proxy_import.names(lines, str(body.get("name_prefix") or ""), taken)
+        ready: list[tuple[proxy_import.Line, dict[str, Any]]] = []
+        for line in lines:
+            if not line.ok:
+                continue
+            try:
+                ready.append(
+                    (line, proxies.clean_definition(proxy_import.definition(line, names[line.number], shared)))
+                )
+            except proxies.ProxyInputError as exc:
+                line.error = str(exc)
+        added: list[dict[str, int]] = []
+        if body.get("dry_run", True) is False and ready:
+            today = datetime.now(UTC).date()
+            # As for one proxy: a reset day starts its first period now.
+            items = [(d, proxies.reset_state({}, today) if d.get("reset_day") else {}) for _, d in ready]
+            ids = await database.create_proxies(items)
+            added = [{"line": line.number, "id": pid} for (line, _), pid in zip(ready, ids, strict=True)]
+    return {
+        "lines": [line.view() for line in lines],
+        "added": added,
+        "counts": {
+            "ok": len(ready),
+            "duplicate": sum(1 for x in lines if x.duplicate_of_line or x.duplicate_of_proxy),
+            "error": sum(1 for x in lines if x.error),
+            "added": len(added),
+        },
+    }
 
 
 @app.patch("/api/proxies/{proxy_id}")
@@ -9467,7 +9792,26 @@ async def api_update_proxy(
             definition = proxies.clean_definition(body if isinstance(body, dict) else {}, current["definition"])
         except proxies.ProxyInputError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
-        await database.update_proxy_definition(proxy_id, definition)
+        # The copies' tunnels run the old key until each is started again, so
+        # the key stays this proxy's while it has copies: no new key, and no
+        # other kind, which would free the old one for another proxy.
+        if (
+            _wireguard_key(current["definition"])
+            and _wireguard_key(current["definition"]) != _wireguard_key(definition)
+            and await database.list_proxied_copies(proxy_id)
+        ):
+            raise HTTPException(status_code=409, detail=t("api.wireguard_key_in_use"))
+        # A proxy made WireGuard keeps its copies: they must already fit in one
+        # tunnel (_require_one_wireguard_tunnel).
+        if (
+            definition.get("kind") == "wireguard"
+            and (current["definition"] or {}).get("kind") != "wireguard"
+            and len(proxies.wireguard_tunnels(await _wireguard_copy_tunnels(proxy_id))) > 1
+        ):
+            raise HTTPException(status_code=409, detail=t("api.wireguard_one_tunnel_edit"))
+        async with _WG_FILE_LOCK:
+            await _require_own_wireguard_file(definition, proxy_id)
+            await database.update_proxy_definition(proxy_id, definition)
         # A cap turned on starts a fresh period; one turned off or raised above
         # this period's use lifts the stop and starts the copies it stopped.
         state, release = proxies.cap_change(
@@ -9506,10 +9850,23 @@ async def api_test_proxy(
     """Bring up a throwaway tunnel on a worker and report the exit IP and country it gets."""
     proxy = await _proxy_or_404(proxy_id)
     worker_id = await _resolve_worker_id(worker_id)
-    await _require_proxy_feature(worker_id)
     definition = proxy["definition"]
+    await _require_proxy_feature(worker_id, definition.get("kind"))
+    # A test is a second tunnel with the same WireGuard key. The VPN server
+    # answers only the last peer it heard, so the copies would lose theirs.
+    # Checked and reserved under the lock the adds check under, so no copy
+    # starts while the test runs, and no second test either.
     worker = await database.get_worker(worker_id) or {}
     box = str(worker.get("name") or f"worker {worker_id}")
+    wireguard = definition.get("kind") == "wireguard"
+    if wireguard:
+        async with _proxy_state_lock(proxy_id):
+            if await database.list_proxied_copies(proxy_id):
+                raise HTTPException(status_code=409, detail=t("api.wireguard_test_in_use"))
+            if proxy_id in _WG_TESTING:
+                raise HTTPException(status_code=409, detail=t("api.wireguard_test_running"))
+            _WG_TESTING.add(proxy_id)
+    settled = False
     try:
         result = await _proxy_worker_call(
             worker_id,
@@ -9519,7 +9876,12 @@ async def api_test_proxy(
             json={"proxy": proxies.worker_proxy_spec(definition)},
             timeout=90,
         )
+        # The worker answered, so its throwaway tunnel is gone (proxy_tunnel.test).
+        settled = True
     except HTTPException as exc:
+        # The worker said why, so it removed its tunnel too. A timeout or no
+        # answer may leave it running for a while yet.
+        settled = exc.status_code < 500
         # Kept on the proxy, so the reason outlives the toast that showed it.
         await _patch_proxy_state(
             proxy_id,
@@ -9533,6 +9895,9 @@ async def api_test_proxy(
             },
         )
         raise
+    finally:
+        if wireguard:
+            _release_wireguard_test(proxy_id, 0 if settled else _WG_TEST_GRACE)
     now_iso = datetime.now(UTC).isoformat(timespec="seconds")
     exit_ip = egress.public_ip(result.get("exit_ip"))
     country = str(result.get("country") or "") or None
@@ -9540,11 +9905,14 @@ async def api_test_proxy(
         proxy_id,
         {
             "last_exit_ip": exit_ip,
+            "last_test_exit_ip": exit_ip,
             "last_country": country,
             "last_checked_at": now_iso,
             "last_test": {"ok": True, "at": now_iso, "worker": box, "error": ""},
         },
     )
+    # The test is the one place a rotating proxy's exit is looked up.
+    _queue_ip_quality(exit_ip)
     return {"exit_ip": exit_ip, "country": country, "ms": result.get("ms"), "worker": box}
 
 
@@ -9707,8 +10075,13 @@ async def _refresh_proxied_copies(
                 raise ValueError(
                     f"it now needs an acknowledgement it does not have ({', '.join(missing)}); add it again"
                 )
-            if "proxied_if_running" not in await _worker_features(worker_id):
+            features = await _worker_features(worker_id)
+            if "proxied_if_running" not in features:
                 raise ValueError(t("api.worker_too_old_rebuild_without"))
+            try:
+                _require_kind_feature(((await _proxy_or_404(pid))["definition"] or {}).get("kind"), features)
+            except HTTPException as exc:
+                raise ValueError(exc.detail) from None
             earner = await _proxied_earner(recorded, docker_conf, worker_id, pid)
             # Its new ids are held from the shared-id check until the ledger row is
             # written, and taken before the copy lock, as a deploy takes them.
@@ -9746,6 +10119,8 @@ async def _refresh_proxied_copies(
                 approved = (expected or {}).get(f"p{pid}", "none")
                 if approved == "none":
                     raise ValueError(t("api.current_container_needs_replacement_approval"))
+                # Built from the new record, the copy may need a tunnel of its own now.
+                await _require_one_wireguard_tunnel(proxy, worker_id, slug, svc, routed=False, recorded=recorded)
                 await _send_worker_deploy(
                     worker_id,
                     slug,
@@ -9767,6 +10142,8 @@ async def _refresh_proxied_copies(
                 # is still the record; a newer one means this rebuild left
                 # the copy on the old name, and it is marked.
                 await database.settle_proxied_copy_rename_pending(pid, worker_id, slug, recorded)
+                if proxies.runs_alone(recorded, svc):
+                    await database.mark_proxied_copy_alone(pid, worker_id, slug)
                 # The copy runs its new device name now: the ledger retires the old
                 # one. Under the lock, so a later deploy of this copy writes after it.
                 try:
@@ -9866,7 +10243,7 @@ async def api_add_proxied_copy(
     # Only what this service needs is kept: a stale tick from another service never travels.
     acknowledged = [key for key in proxies.acknowledgements(svc) if key in set(body.acknowledged)]
     worker_id = await _resolve_worker_id(body.worker_id)
-    await _require_proxy_feature(worker_id)
+    await _require_proxy_feature(worker_id, definition.get("kind"))
     await _require_isolation_feature(svc, await _worker_features(worker_id))
     recorded = await database.get_deployment_spec(slug, worker_id=worker_id)
     if not recorded:
@@ -9874,6 +10251,7 @@ async def api_add_proxied_copy(
             status_code=409,
             detail=t("api.deploy_worker_first_proxied_copy", name=svc.get("name") or slug),
         )
+    await _require_one_wireguard_tunnel(proxy, worker_id, slug, svc, routed=False, recorded=recorded)
     if proxies.route_of(recorded) == proxy_id:
         raise HTTPException(
             status_code=409, detail=t("api.already_runs_through_proxy_worker", name=svc.get("name") or slug)
@@ -9910,10 +10288,15 @@ async def api_add_proxied_copy(
                 status_code=409, detail=fresh["state"].get("cap_reason") or t("api.proxy_reached_traffic_cap")
             )
         definition = fresh["definition"]
+        # Again under the lock the other adds and routed deploys save under, so
+        # two at once cannot both pass on the same list.
+        await _require_one_wireguard_tunnel(fresh, worker_id, slug, svc, routed=False, recorded=recorded)
         had_record = any(
             c["worker_id"] == worker_id and c["slug"] == slug for c in await database.list_proxied_copies(proxy_id)
         )
-        await database.save_proxied_copy(proxy_id, worker_id, slug, acknowledged)
+        await database.save_proxied_copy(
+            proxy_id, worker_id, slug, acknowledged, runs_alone=proxies.runs_alone(recorded, svc)
+        )
     # Under the copy's lock, as a rename's rebuild of it: whichever deploy
     # reaches the worker last also sets the mark last. Built from the record
     # read above, so a copy a rename left on the old device name is on the new
@@ -10365,6 +10748,9 @@ async def _start_proxied_copy(
     pid = proxy["id"]
     if expected is not None and expected != "none" and not re.fullmatch(r"[0-9a-f]{64}", expected):
         raise HTTPException(status_code=422, detail=t("api.expected_full_docker_container_id"))
+    # Start, a cap reset and a release all come here: a proxy edited to
+    # WireGuard after its copies were added must not reach an older worker.
+    _require_kind_feature(proxy["definition"].get("kind"), await _worker_features(worker_id))
     body: dict[str, Any] = {"proxy": proxies.worker_proxy_spec(proxy["definition"]), "expected_container": expected}
     if expected_containers is not None:
         body["expected_containers"] = expected_containers
@@ -10473,6 +10859,12 @@ async def _account_proxy_traffic(worker_id: int, entries: list[Any]) -> None:
                 continue
             state, crossed = proxies.account(proxy["state"], proxy["definition"], worker_id, counted, now)
             await database.update_proxy_state(proxy_id, state)
+        # A proxy's exit, seen from inside its tunnel. Derived from reported exits
+        # on recorded copies independently of traffic counters. A rotating proxy has
+        # a new exit on every reading, so it is looked up only when tested.
+        if not (proxy["definition"] or {}).get("rotating"):
+            for exit_ip in dict.fromkeys(ip for e in counted if (ip := egress.public_ip(e.get("exit_ip")))):
+                _queue_ip_quality(exit_ip)
         if not state.get("capped_at"):
             # A reset whose start failed leaves the copy marked as the cap's and
             # down; while the proxy stays uncapped, every heartbeat tries again.
@@ -11333,6 +11725,9 @@ async def _reminder_bell(owner: bool) -> list[dict[str, Any]]:
     passes. Every role sees it, as on Money waiting, and Done there or here
     hides it for the household. ``tax_export``: the yearly income-export
     reminder, to the owner only, because only the owner can download it.
+    ``claim``: an auto-claim that stopped and needs the owner
+    (claims_router.bell), to the owner only, because only the owner can
+    press Resume.
     """
     now = await _obligations_now()
     today = now.date()
@@ -11364,6 +11759,13 @@ async def _reminder_bell(owner: bool) -> list[dict[str, Any]]:
                     "can_done": item.can_done,
                 }
             )
+    if owner:
+        # Auto-claim stopped and waits for Resume: listed here even when the
+        # push failed, waits for quiet hours or is switched off.
+        try:
+            entries.extend(await claims_router.bell(locale))
+        except Exception as exc:  # noqa: BLE001 - the other reminders still show
+            logger.warning("Bell: could not check auto-claim: %s", type(exc).__name__)
     if owner and (year := await _tax_reminder(today)) is not None:
         entries.append(
             {
@@ -11510,17 +11912,38 @@ async def api_fleet_egress_groups(request: Request, check_ip_quality: bool = Fal
     _require_auth_api(request)
     workers = [_decoded_worker(w) for w in await database.list_workers()]
     groups = egress.group_by_egress(workers)
+    ver = ip_quality.config_version()
+    config = await database.get_config() or {}
+    current_mode = ip_quality.mode(config)
+    # Exclude phone-only egress groups from scoring and lookups; a group shared
+    # with any non-phone worker remains eligible using non-phone hints.
+    eligible: dict[str, str | None] = {}
+    for g in groups:
+        ip = g["egress_ip"]
+        if not ip:
+            continue
+        non_phone = [w for w in g["workers"] if not _is_phone(w.get("system_info") or {})]
+        if non_phone:
+            eligible[ip] = ip_quality.shared_hint({egress.network_type_of(w) for w in non_phone})
+    # The operator's own URL gets an address only when IP checks are online.
+    # Run claimed lookups in bounded background work without delaying the response.
+    if check_ip_quality and current_mode == "online":
+        claimed = [a for a in {ipgeo.claim_lookup(ip) for ip in eligible} if a]
+        if claimed:
+            _spawn(_run_custom_reputation_batch(claimed))
+    found = await _ip_scores(eligible, config, config_ver=ver)
     return {
         "groups": [
             {
                 "egress_ip": g["egress_ip"],
                 "known": g["known"],
                 "network_type": g["network_type"],
-                "ip_quality": egress.classify_egress_ip(
-                    g["egress_ip"],
-                    fallback_network_type=g["network_type"],
-                    lookup=check_ip_quality,
+                "ip_quality": (
+                    ip_quality.legacy(found[g["egress_ip"]])
+                    if g["egress_ip"] in found
+                    else _fallback_ip_quality(g["egress_ip"], current_mode, fallback_network_type=g["network_type"])
                 ),
+                "ip_score": found.get(g["egress_ip"] or ""),
                 "shared": g["shared"],
                 "worker_count": g["worker_count"],
                 "workers": [
@@ -14154,6 +14577,11 @@ async def api_set_config(
     # not a mode.
     _check_upgrade_modes(dict(body.data))
     sanitized = {k: _sanitize_credential(v) for k, v in body.data.items()}
+    if ip_quality.CONFIG_KEY in sanitized:
+        try:
+            sanitized[ip_quality.CONFIG_KEY] = ip_quality.clean_mode(sanitized[ip_quality.CONFIG_KEY])
+        except ValueError:
+            raise HTTPException(status_code=400, detail=t("api.ipq.bad_mode")) from None
     before = await database.get_config() or {}
     _pair_rent_currencies(sanitized)
     _check_upgrade_modes(sanitized)
@@ -14226,7 +14654,22 @@ async def api_set_config(
             await database.save_deployment(slug=slug, container_id="", status="external")
             logger.info("Tracking %s from stored credentials (no container deployed by CashPilot)", slug)
 
+    if any(k == ip_quality.CONFIG_KEY or k in ip_quality.KEY_CONFIG.values() for k in sanitized):
+        ip_quality.note_config(stored, is_save=True)
+    await _recheck_claim_consent()
     return response
+
+
+async def _recheck_claim_consent() -> None:
+    """A login removed or changed to another account ends auto-claim consent now, not at the next tick.
+
+    Best effort: the settings are already saved, and the tick and the claims
+    panel check the same again (claims_router.items).
+    """
+    try:
+        await claims_router.recheck_consent()
+    except Exception as exc:  # noqa: BLE001 - never fail a settings save over it
+        logger.warning("Daily rewards: could not recheck auto-claim consent: %s", type(exc).__name__)
 
 
 @app.delete("/api/config/{slug}")
@@ -14254,6 +14697,7 @@ async def api_clear_service_config(request: Request, slug: str) -> dict[str, str
     if existing and (existing.get("status") or "") == "external":
         await database.remove_deployment(slug)
 
+    await _recheck_claim_consent()
     logger.info("Cleared credentials for %s", slug)
     return {"status": "cleared"}
 
@@ -14904,6 +15348,10 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
             raise HTTPException(status_code=401, detail=t("api.enroll_token_refused"))
         raise HTTPException(status_code=401, detail=t("api.invalid_missing_per_worker_key"))
     metrics.record_heartbeat(body.name)
+    # The box's own line: look up its quality once per new address, in the
+    # background. A phone is skipped: its carrier address moves with it.
+    if isinstance(body.system_info, dict) and not _is_phone(body.system_info):
+        _queue_ip_quality(body.system_info.get("egress_ip"))
     # Hourly CPU, memory and traffic per container for the dashboard's usage
     # graphs. Never allowed to reject a heartbeat: losing one sample costs a
     # minute of data.
@@ -15219,11 +15667,46 @@ async def _run_activity_hourly() -> None:
     await _refresh_activity_bell()
 
 
+async def _run_ip_checks_hourly() -> None:
+    """Refresh the IP-check lists and the network table when due; purge old answers. Never raises."""
+    try:
+        config = await ip_quality.read_config()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks could not read the config: %s", type(exc).__name__)
+        return
+    if ip_quality.mode(config) != "off":
+
+        def _refresh_lists_if_due() -> dict[str, Any]:
+            due = ip_quality.lists_due()
+            return ip_quality.refresh_lists(due) if due else {}
+
+        def _refresh_ipgeo_if_due() -> int | None:
+            return ipgeo.download() if ipgeo.needs_refresh() else None
+
+        try:
+            done = await asyncio.to_thread(_refresh_lists_if_due)
+            if done:
+                logger.info("IP checks: lists refreshed %s", done)
+            rows = await asyncio.to_thread(_refresh_ipgeo_if_due)
+            if rows is not None:
+                logger.info("IP checks: network table refreshed (%d ranges)", rows)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("IP checks: refresh failed (%s)", type(exc).__name__)
+    # Retention cleanup runs independently of mode (30-day deletion guarantee),
+    # while keeping answers for egresses that are still active in the fleet.
+    try:
+        known = await ip_checks_router.known_egresses()
+        await asyncio.to_thread(ip_quality.purge, None, list(known))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks: cache purge failed (%s)", type(exc).__name__)
+
+
 @app.get("/api/workers")
 async def api_list_workers(request: Request) -> list[dict[str, Any]]:
     """List all registered workers."""
     user = _require_auth_api(request)
     workers = await database.list_workers()
+    ver = ip_quality.config_version()
     config = await database.get_config() or {}
     ui_version = version.current()
     for w in workers:
@@ -15275,7 +15758,52 @@ async def api_list_workers(request: Request) -> list[dict[str, Any]]:
         # Why this box gets no commands at all: its address is plain http to a
         # public host (worker_proxy.plain_http_refusal). None when it is fine.
         w["url_refused"] = plain_http_refusal(w["url"]) if w.get("url") else None
+    # How good each box's own line is for earning (app/ip_quality.py). Never for
+    # a phone: its carrier address moves with it. Reads only, never waits.
+    lines: dict[str, set[str]] = {}
+    for w in workers:
+        si = w.get("system_info") or {}
+        if not _is_phone(si) and (ip := egress.egress_of(w)):
+            lines.setdefault(ip, set()).add(egress.network_type_of(w))
+    found = await _ip_scores({ip: ip_quality.shared_hint(hints) for ip, hints in lines.items()}, config, config_ver=ver)
+    for w in workers:
+        ip = None if _is_phone(w.get("system_info") or {}) else egress.egress_of(w)
+        w["egress_score"] = found.get(ip) if ip else None
     return workers
+
+
+async def _ip_scores(
+    items: dict[str, str | None],
+    config: dict[str, Any] | None = None,
+    *,
+    refresh: bool = True,
+    config_ver: int | None = None,
+) -> dict[str, dict[str, Any]]:
+    """ip_quality.scores, never raising: a broken list file must not break a page."""
+    if not items:
+        return {}
+    try:
+        return await ip_quality.scores(items, config, refresh=refresh, config_ver=config_ver)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks: could not score egresses (%s)", type(exc).__name__)
+        return {}
+
+
+def _fallback_ip_quality(
+    ip: str | None,
+    current_mode: str,
+    *,
+    fallback_network_type: str = egress.UNKNOWN,
+) -> dict[str, Any]:
+    """Fallback legacy ip_quality that respects the selected IP-check mode."""
+    if current_mode == "off":
+        return ip_quality.legacy(ip_quality.score(ip, local=None, answers=None, current_mode="off"))
+    return egress.classify_egress_ip(
+        ip,
+        fallback_network_type=fallback_network_type,
+        lookup=False,
+        allow_remote=(current_mode == "online"),
+    )
 
 
 def _public_worker_miners(info: dict[str, Any], *, show_pool_user: bool) -> None:
@@ -17444,13 +17972,16 @@ async def _restore_upload(
 from app.routers import activity as activity_router  # noqa: E402
 from app.routers import api_docs as api_docs_router  # noqa: E402
 from app.routers import auth as auth_router  # noqa: E402
+from app.routers import claims as claims_router  # noqa: E402
 from app.routers import credential_storage as credential_storage_router  # noqa: E402
 from app.routers import importers as importers_router  # noqa: E402
+from app.routers import ip_checks as ip_checks_router  # noqa: E402
 from app.routers import layers as layers_router  # noqa: E402
 from app.routers import notifications as notifications_router  # noqa: E402
 from app.routers import obligations as obligations_router  # noqa: E402
 from app.routers import pages as pages_router  # noqa: E402
 from app.routers import secure_vm as secure_vm_router  # noqa: E402
+from app.routers import supporter as supporter_router  # noqa: E402
 from app.routers import users as users_router  # noqa: E402
 
 app.include_router(activity_router.router)
@@ -17460,15 +17991,30 @@ app.include_router(auth_router.router)
 app.include_router(pages_router.router)
 app.include_router(users_router.router)
 app.include_router(importers_router.router)
+app.include_router(ip_checks_router.router)
 app.include_router(obligations_router.router)
+app.include_router(claims_router.router)
 app.include_router(notifications_router.router)
 app.include_router(credential_storage_router.router)
 app.include_router(api_docs_router.router)
+app.include_router(supporter_router.router)
 # The router may not import main (tests/test_login_rate_limit.py), so main
 # hands in the evaluation, which reads main's worker and alert state. Looked
 # up at call time, so a test that patches app.main._evaluate_obligations lands.
 obligations_router.evaluate = lambda: _evaluate_obligations()
 notifications_router.now = lambda: _obligations_now()
+claims_router.local_now = lambda: _obligations_now()
+# Alert kind "claim" (notify_prefs "reminders"): a claim the job made, or a
+# pause that needs the owner. Looked up at call time, as the lines above.
+claims_router.push = lambda *args, **kwargs: _push_alert(*args, **kwargs)
+
+
+async def _claims_in_use() -> set[str]:
+    summary = {r["platform"]: r for r in await database.get_earnings_summary()}
+    return await _services_in_use(summary)
+
+
+claims_router.in_use = lambda: _claims_in_use()
 
 
 # The two import routes that need api_set_config and api_deploy. Their logic

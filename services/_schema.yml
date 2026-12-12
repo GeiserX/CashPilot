@@ -334,6 +334,8 @@
 #         source: "https://www.honeygain.com/terms-of-use/"   https:// only
 #         checked_on: "2026-11-04"
 #     pros:                       same shape as cons
+#   Omit source when the supporting page would be an alternate sign-up route
+#   and no suitable reference page is available. Keep the rating text and date.
 #   A fair or poor verdict needs at least one con citing that criterion, a good
 #   one at least one pro. requirements.container_prohibited: true requires
 #   terms_fit: poor. A user_reports item must show a pattern: at least three

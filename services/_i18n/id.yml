@@ -263,14 +263,17 @@ blockcast.rating.pros.0.text:
   text: "Blockcast memublikasikan image Docker dan file Compose untuk node BEACON-nya."
   source: "c5115599c760"
 bytebenefit.description:
-  text: "Bytebenefit adalah layanan berbagi bandwidth yang membayar melalui PayPal dan mata uang kripto. Tidak ada image Docker resmi; kliennya adalah aplikasi desktop Windows dan aplikasi Android. Layanan ini berada di bytebenefit.io -- domain lama bytebenefit.com ditinggalkan dan diparkir di marketplace, itulah sebabnya dulu layanan ini ditandai mati di sini.\n"
-  source: "09cc1e5dcca5"
+  text: "Bytebenefit adalah layanan berbagi bandwidth yang membayar melalui PayPal dan mata uang kripto. Tidak ada image Docker resmi; kliennya adalah aplikasi desktop Windows dan aplikasi Android.\n"
+  source: "2202f0fce15b"
 bytebenefit.short_description:
   text: "Berbagi bandwidth - pembayaran PayPal/mata uang kripto, aplikasi desktop/Android"
   source: "dac3dc1a1dfa"
 bytebenefit.earnings.notes:
   text: "Tidak ada image Docker. Hanya aplikasi desktop Windows dan aplikasi Android."
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "Sesuai permintaan"
   source: "be820103712e"
@@ -302,8 +305,8 @@ bytebenefit.rating.pros.3.text:
   text: "ByteBenefit menyebut Saler Pte. Ltd. sebagai operatornya."
   source: "25601bf96e4c"
 bytelixir.description:
-  text: "Bytelixir memungkinkan Anda memperoleh penghasilan pasif dengan berbagi bandwidth internet yang tidak terpakai. Hanya mendukung Windows dan Android — FAQ resmi menyatakan tidak ada rencana klien Linux atau Docker, iOS tidak didukung, dan macOS tidak tersedia. Penghasilan sangat bergantung pada lokasi. Dasbor web di dash.bytelixir.com untuk pemantauan. Tidak ada image Docker.\n"
-  source: "2ec58eb10494"
+  text: "Bytelixir memungkinkan Anda memperoleh penghasilan pasif dengan berbagi bandwidth internet yang tidak terpakai. Hanya mendukung Windows dan Android — FAQ resmi menyatakan tidak ada rencana klien Linux atau Docker, iOS tidak didukung, dan macOS tidak tersedia. Penghasilan sangat bergantung pada lokasi. Pantau penghasilan di dasbor Bytelixir. Tidak ada image Docker.\n"
+  source: "eabc5ef37ea9"
 bytelixir.short_description:
   text: "Berbagi bandwidth - hanya Windows + Android"
   source: "071f817595d7"
@@ -317,11 +320,11 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.label:
   text: "Token XSRF"
   source: "a40b4091608e"
 bytelixir.docker.env.BYTELIXIR_SESSION_COOKIE.description:
-  text: "Masuk di <a href=\"https://dash.bytelixir.com\">dash.bytelixir.com</a>, tekan F12 → Application → buka <b>Cookies</b> di sidebar kiri → klik sub-item <code>https://dash.bytelixir.com</code> → di daftar cookie sebelah kanan, cari <code>bytelixir_session</code> → salin Value-nya (JWT panjang yang diawali eyJ)"
-  source: "e555d739498a"
+  text: "Masuk di dasbor Bytelixir, tekan F12 → Application → buka <b>Cookies</b> di sidebar kiri → klik entri situs Bytelixir → di daftar cookie sebelah kanan, cari <code>bytelixir_session</code> → salin Value-nya (JWT panjang yang diawali eyJ)"
+  source: "a1cbe801d97f"
 bytelixir.docker.env.BYTELIXIR_REMEMBER_WEB.description:
-  text: "Di lokasi yang sama (Cookies → <code>https://dash.bytelixir.com</code>) → cari cookie bernama <code>remember_web_...</code> → salin Value-nya (opsional, memperpanjang masa berlaku sesi)"
-  source: "af3d0da7126a"
+  text: "Di lokasi yang sama (Cookies → entri situs Bytelixir) → cari cookie bernama <code>remember_web_...</code> → salin Value-nya (opsional, memperpanjang masa berlaku sesi)"
+  source: "b3c20e1c31ea"
 bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "Di lokasi yang sama → cari <code>XSRF-TOKEN</code> → salin Value-nya (opsional)"
   source: "e638c59de75d"
@@ -338,8 +341,8 @@ bytelixir.payout.notes:
   text: "Saldo disimpan oleh Bytelixir; alamat dompet diketik di setiap permintaan pembayaran, tidak pernah disimpan di kontainer."
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "Masuk di <a href='https://dash.bytelixir.com' target='_blank'>dash.bytelixir.com</a> <b>dengan mencentang Remember Me</b>, tekan F12 → Application → buka <b>Cookies</b> di sidebar kiri → klik <code>https://dash.bytelixir.com</code>, lalu salin tiga nilai: <b>bytelixir_session</b>, <b>remember_web_…</b> (yang panjang dan diawali prefiks itu) dan <b>XSRF-TOKEN</b>. Cookie sesi saja kedaluwarsa sekitar dua jam setelah Anda menyalinnya, sehingga pengumpulan berhenti pada sore yang sama; cookie remember_web berlaku setahun dan itulah yang membuatnya tetap berfungsi."
-  source: "5a3362c1c9fa"
+  text: "Masuk di dasbor Bytelixir <b>dengan mencentang Remember Me</b>, tekan F12 → Application → buka <b>Cookies</b> di sidebar kiri → klik entri situs Bytelixir, lalu salin tiga nilai: <b>bytelixir_session</b>, <b>remember_web_…</b> (yang panjang dan diawali prefiks itu) dan <b>XSRF-TOKEN</b>. Cookie sesi saja kedaluwarsa sekitar dua jam setelah Anda menyalinnya, sehingga pengumpulan berhenti pada sore yang sama; cookie remember_web berlaku setahun dan itulah yang membuatnya tetap berfungsi."
+  source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "50% dari keuntungan mereka seumur hidup"
   source: "04db04d249f2"
@@ -487,6 +490,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "Belum ditentukan: CashPilot belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "20% dari imbalan seumur hidup orang yang Anda referensikan, 10% dari imbalan seumur hidup orang yang mereka referensikan, dan 5% dari imbalan di tingkat berikutnya. Menurut DAWN, persentase ini bisa berubah."
+  source: "2f2c4dcfe01c"
+dawn.referral.bonus.referee:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "Ketentuan Dawn tidak memberikan jalur yang dijamin bagi poin validator untuk ditukarkan atau untuk distribusi token."
   source: "db9270240861"
@@ -563,8 +572,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "UUID node"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "ID node EarnApp Anda: sdk-node- diikuti 32 karakter heksadesimal huruf kecil, seperti yang ditampilkan 'earnapp showid'. Setelah menerapkan, tautkan sekali dengan membuka https://earnapp.com/r/ diikuti UUID ini saat masuk ke EarnApp; node yang tidak ditautkan tetap menghasilkan, tetapi tidak ada yang masuk ke saldo Anda"
-  source: "8338c981f36e"
+  text: "ID node dari 'earnapp showid' (sdk-node- diikuti 32 karakter heksadesimal huruf kecil). Setelah deployment, masuk ke EarnApp dan buka alamat penautan perangkat dari log kontainer. Jika alamat tidak terlihat, minta pemilik CashPilot untuk menautkan node. Penghasilan masuk ke saldo setelah node ditautkan."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp terus gagal menjangkau servernya dan terus restart, sehingga menghasilkan sedikit atau tidak sama sekali. Restart salinan ini; jika terus terjadi, periksa koneksi internet mesin ini."
   source: "5a0ef895b7d5"
@@ -584,8 +593,8 @@ earnapp.payout.notes:
   text: "Saldo disimpan oleh EarnApp; ditukarkan ke Amazon/Wise/PayPal."
   source: "7694deaf42b8"
 earnapp.collector.credential_hint:
-  text: "Masuk di <a href='https://earnapp.com' target='_blank'>earnapp.com</a>, tekan F12 → Application → Cookies, salin nilai <b>oauth-refresh-token</b>."
-  source: "9058ca90793f"
+  text: "Masuk di dasbor EarnApp, tekan F12 → Application → Cookies, salin nilai <b>oauth-refresh-token</b>."
+  source: "3974e31c3ae2"
 earnapp.referral.bonus.referrer:
   text: "10% dari penghasilan mereka seumur hidup, dibayar di luar penghasilan mereka"
   source: "981b8c4109b7"
@@ -653,8 +662,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "Kunci API"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "Masuk di <a href=\"https://app.earn.fm\">app.earn.fm</a> → klik ikon profil Anda (kanan atas) → Account Settings → salin API Key (format UUID)"
-  source: "ffda6d89eec7"
+  text: "Masuk di dasbor Earn.fm → klik ikon profil Anda (kanan atas) → Account Settings → salin API Key (format UUID)"
+  source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "Platform yang relatif baru. Penghasilan bervariasi menurut lokasi dan ketersediaan bandwidth."
   source: "8fc36f3ab110"
@@ -668,8 +677,8 @@ earnfm.payout.notes:
   text: "Saldo disimpan oleh Earn.fm; ditarik sesuai permintaan."
   source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "Gunakan email dan kata sandi akun Earn.fm Anda (sama dengan login <a href='https://app.earn.fm' target='_blank'>app.earn.fm</a>)."
-  source: "cd2a625dffa6"
+  text: "Gunakan email dan kata sandi akun Earn.fm Anda."
+  source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "10% dari penghasilan mereka seumur hidup"
   source: "f0262d54b65c"
@@ -736,6 +745,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "Belum ditentukan: CashPilot belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "8% dari penghasilan setiap referal, seumur hidup, ditambah 5% dari orang yang mereka referensikan; eBesucher membayarnya sebagai tambahan"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "Ketentuannya mengizinkan eBesucher membekukan penghasilan atau menarik kembali kredit yang telah dibayarkan jika menemukan pelanggaran aturan."
   source: "bacd195a0667"
@@ -872,8 +887,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "Token akses"
   source: "f9db72ced1ee"
 grass.docker.env.GRASS_ACCESS_TOKEN.description:
-  text: "Masuk di <a href=\"https://app.grass.io\">app.grass.io</a>, tekan F12 → Application → Local Storage → klik <code>https://app.grass.io</code> → salin nilai <code>token</code>"
-  source: "635dbccffc75"
+  text: "Masuk di dasbor Grass, tekan F12 → Application → Local Storage → klik entri situs Grass → salin nilai <code>token</code>"
+  source: "f6e2cc81efee"
 grass.earnings.notes:
   text: "Poin Grass menentukan bagian Anda dari imbalan berkala. Kumpulkan poin dengan ekstensi browser atau aplikasi."
   source: "66ac1fbd78c3"
@@ -881,14 +896,14 @@ grass.payment.frequency:
   text: "Airdrop berbasis epoch"
   source: "4feb7a217efd"
 grass.cashout.notes:
-  text: "Reward datang sebagai distribusi berkala yang diklaim di dasbor Grass. Distribusi Stage 2 (aktivitas Oktober 2024 hingga Juni 2026) dibayar dalam USDC: klaim di app.grass.io/dashboard paling lambat 22 Januari 2027, atau lebih awal jika semua alokasi sudah diklaim lebih dulu. Grass menyimpan reward yang tidak diklaim."
-  source: "b46ff0a210b4"
+  text: "Reward datang sebagai distribusi berkala yang diklaim di dasbor Grass. Distribusi Stage 2 (aktivitas Oktober 2024 hingga Juni 2026) dibayar dalam USDC: klaim di dasbor Grass paling lambat 22 Januari 2027, atau lebih awal jika semua alokasi sudah diklaim lebih dulu. Grass menyimpan reward yang tidak diklaim."
+  source: "5118720a8f8d"
 grass.payout.notes:
   text: "Poin terus terkumpul. Klaim USDC Tahap 2 di dasbor Grass. Distribusi sebelumnya dibayarkan dalam GRASS."
   source: "268aa09a937a"
 grass.collector.credential_hint:
-  text: "Masuk di <a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>, tekan F12 → Application → Local Storage, salin nilai <b>accessToken</b>."
-  source: "67fc88ee45fb"
+  text: "Masuk di dasbor Grass, tekan F12 → Application → Local Storage, salin nilai <b>accessToken</b>."
+  source: "d9665fdbf0ab"
 grass.referral.bonus.referrer:
   text: "20% dari poin waktu aktif referal langsung, 10% di tingkat kedua, 5% di tingkat ketiga"
   source: "6f5f70c2d5cd"
@@ -899,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass menyimpan setiap alokasi Stage 2 yang tidak diklaim paling lambat 22 Jan 2027, dan jendelanya bisa tutup lebih awal jika semua alokasi sudah diklaim."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Masuk di app.grass.io dengan akun yang Anda gunakan di Stage 2, aktifkan Grass Wallet, buka tab Allocation, dan konfirmasi. Klaim hanya di app.grass.io. Tidak punya poin Stage 2? Bisukan pengingat ini."
-  source: "f8719e8c31fc"
+  text: "Masuk di dasbor Grass dengan akun yang Anda gunakan di Stage 2, aktifkan Grass Wallet, buka tab Allocation, dan konfirmasi. Klaim hanya di app.grass.io. Tidak punya poin Stage 2? Bisukan pengingat ini."
+  source: "66ab576e1387"
 grass.disclosure.sells:
   text: "Bandwidth untuk web scraping. Grass merutekan permintaan web scraping publik melalui koneksi residensial Anda untuk membangun dataset pelatihan AI."
   source: "da10595ee245"
@@ -1076,8 +1091,8 @@ honeygain.payout.notes:
   text: "Saldo disimpan oleh Honeygain; ditarik sesuai permintaan."
   source: "cd21f1bead11"
 honeygain.collector.credential_hint:
-  text: "Gunakan email dan kata sandi akun Honeygain Anda (sama dengan <a href='https://dashboard.honeygain.com' target='_blank'>dashboard.honeygain.com</a>)."
-  source: "fd0be22aeb14"
+  text: "Gunakan email dan kata sandi akun Honeygain Anda."
+  source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
   text: "30% dalam mode Honeygain"
   source: "8ceb9f8116af"
@@ -1172,8 +1187,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Kunci pendaftaran"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Masuk di <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (konfirmasi email Anda terlebih dahulu), isi <b>Enrollment keys</b> lalu klik Create. Kunci diawali dengan <code>ipk_</code> dan hanya ditampilkan sekali. Satu kunci dapat menautkan beberapa mesin; setiap kontainer memakai satu jatah penggunaannya. Kunci hanya dibaca saat start pertama, dan setelah itu sesi masuk tetap tersimpan di volume. Perlu akun? Daftar melalui <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "a6c0d28b15f2"
+  text: "Konfirmasi email Anda terlebih dahulu, lalu masuk ke dasbor IdlePay. Buka Perangkat, isi <b>Enrollment keys</b> lalu klik Create. Kunci diawali dengan <code>ipk_</code> dan hanya ditampilkan sekali. Satu kunci dapat menautkan beberapa mesin; setiap kontainer memakai satu jatah penggunaannya. Kunci hanya dibaca saat start pertama, dan setelah itu sesi masuk tetap tersimpan di volume. Perlu akun? Daftar melalui <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "Buat kunci pendaftaran di bagian Devices pada dasbor IdlePay. Setiap mesin memerlukan volume sendiri: menyalin volume ke mesin lain membuat token perangkat yang sama muncul dari dua IP, yang ditandai IdlePay sebagai token kloningan."
   source: "e6d2717a9588"
@@ -1193,14 +1208,14 @@ idlepay.payout.notes:
   text: "Saldo disimpan oleh IdlePay; ditarik sesuai permintaan dalam USDT. Jaringan dipilih untuk setiap penarikan."
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "Gunakan email dan kata sandi akun IdlePay Anda (sama seperti di <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Masuk dengan autentikasi dua faktor tidak didukung oleh kolektor. Perlu akun? Daftar melalui <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
-  source: "7a7e5ea1777b"
+  text: "Gunakan email dan kata sandi akun IdlePay Anda. Masuk dengan autentikasi dua faktor tidak didukung oleh kolektor."
+  source: "99de0770c12b"
 idlepay.referral.bonus.referrer:
   text: "10% dari penghasilan orang yang direferensikan, dibayar tambahan oleh IdlePay, tanpa batas waktu, setelah 3 orang yang direferensikan masing-masing menghasilkan $1"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "Tidak ada tambahan; bonus ini tidak pernah mengurangi penghasilan orang yang direferensikan"
-  source: "b6b6374e2363"
+  text: "Tidak ada bonus pendaftaran; bagian perujuk tidak pernah mengurangi penghasilan orang yang dirujuk"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "IdlePay menerima alamat pusat data dan VPS dengan tarif $0.05/GB, setengah dari tarif rumah, dan dengan lalu lintas yang lebih sedikit. Aturannya melarang menyamarkan alamat pusat data sebagai alamat rumah."
   source: "9eca7f46cada"
@@ -2198,8 +2213,8 @@ mysterium.docker.health_probe.checks.1.means:
   text: "Lima sesi VPN terakhir dari node di ${WORKER_NAME} masing-masing berakhir setelah sekitar satu menit tanpa memindahkan data, sehingga node tidak menghasilkan apa pun meskipun terlihat online. Kemungkinan penyebabnya adalah router di depan ${WORKER_NAME}: begitu paket dari luar mencapai sebuah port, router menulis ulang port sumber dari jawaban node berikutnya dari port itu, dan setiap sesi dimulai dengan paket seperti itu (pemeriksaan port oleh node itu sendiri), sehingga pembeli membuang jawaban node. Rentang port yang lebih lebar tidak membantu. Lihat pengujian dan perbaikannya di panduan: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports Peringatan ini hilang begitu ada sesi yang membawa data."
   source: "bfb5d5c77bf3"
 mysterium.earnings.notes:
-  text: "Penghasilan dalam token MYST. IP residensial menghasilkan jauh lebih banyak. WebUI node di port 4449 untuk pengelolaan, secara default hanya dipublikasikan di mesin tempat node berjalan (127.0.0.1); dari mesin lain, buka terowongan SSH terlebih dahulu (ssh -L 14449:127.0.0.1:4449 diikuti alamat mesin node, lalu buka http://127.0.0.1:14449; port lokal 14449 agar tidak bentrok dengan node di mesin Anda sendiri), atau tambahkan alamat ke UI_ADDRESS (lihat WebUI address di panduan Mysterium). VPS diterima. Penerusan port UDP 23000-23029 (default UDP_PORTS) sangat dianjurkan -- tanpanya, node mendapat status Strict NAT dan banyak sesi VPN gagal, sehingga pendapatan sangat berkurang. Penting: setelah pertama kali dijalankan, atur dompet penerima (settlement) melalui WebUI node atau CLI agar sesuai dengan akun mystnodes.com Anda -- ini menautkan penghasilan on-chain ke dasbor cloud Anda."
-  source: "d969069dbae3"
+  text: "Penghasilan dalam token MYST. IP residensial menghasilkan jauh lebih banyak. WebUI node di port 4449 untuk pengelolaan, secara default hanya dipublikasikan di mesin tempat node berjalan (127.0.0.1); dari mesin lain, buka terowongan SSH terlebih dahulu (ssh -L 14449:127.0.0.1:4449 diikuti alamat mesin node, lalu buka http://127.0.0.1:14449; port lokal 14449 agar tidak bentrok dengan node di mesin Anda sendiri), atau tambahkan alamat ke UI_ADDRESS (lihat WebUI address di panduan Mysterium). VPS diterima. Penerusan port UDP 23000-23029 (default UDP_PORTS) sangat dianjurkan -- tanpanya, node mendapat status Strict NAT dan banyak sesi VPN gagal, sehingga pendapatan sangat berkurang. Penting: setelah pertama kali dijalankan, atur dompet penerima (settlement) melalui WebUI node atau CLI agar sesuai dengan akun MystNodes Anda -- ini menautkan penghasilan on-chain ke dasbor cloud Anda."
+  source: "6b907767d949"
 mysterium.payment.minimum_payout:
   text: "5 MYST"
   source: "6295c6ec8d64"
@@ -2213,8 +2228,8 @@ mysterium.payout.notes:
   text: "Dompet penerima diatur SETELAH penerapan, melalui TequilAPI atau WebUI node -- bukan lewat variabel lingkungan, sehingga tidak dapat dibaca dari spesifikasi kontainer."
   source: "1f9c67dc895a"
 mysterium.collector.credential_hint:
-  text: "Gunakan email dan kata sandi akun MystNodes Anda (sama dengan <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
-  source: "33e956b7b9ad"
+  text: "Gunakan email dan kata sandi akun MystNodes Anda."
+  source: "ce65d2808f14"
 mysterium.referral.bonus.referrer:
   text: "1% hingga 5% dari penghasilan bulanan teman yang memenuhi syarat, sesuai level (teman memenuhi syarat dengan 14 hari aktif dalam sebulan; hanya IP residensial)"
   source: "0988f6e5e5c1"
@@ -2296,6 +2311,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "Buka aplikasi Nodepay dan selesaikan check-in harian."
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "Dokumentasi Nodepay saat ini mengaitkan reward sinyal dengan kontribusi aktif seperti menjawab prompt dan membagikan sinyal."
   source: "dd770aea7b63"
@@ -2420,8 +2441,8 @@ nosana.short_description:
   text: "Komputasi GPU di Solana - token NOS"
   source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "GPU kelas atas menghasilkan lebih banyak. Penghasilan bergantung pada ketersediaan pekerjaan dan model GPU. Memerlukan GPU NVIDIA, Linux, Docker, dan Nosana CLI. Pembayaran dalam token NOS di Solana."
-  source: "86aaa13b7c21"
+  text: "Penghasilan bergantung pada ketersediaan pekerjaan dan model GPU. Memerlukan GPU NVIDIA, Linux, Docker, dan Nosana CLI. Pembayaran dalam token NOS di Solana."
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "Per penyelesaian pekerjaan"
   source: "4d299a0eeedb"
@@ -2612,8 +2633,8 @@ packetstream.docker.env.CID.label:
   text: "Client ID"
   source: "8726db013948"
 packetstream.docker.env.CID.description:
-  text: "Masuk di <a href=\"https://packetstream.io/dashboard\">packetstream.io/dashboard</a> → klik Setup di sidebar → CID Anda ditampilkan di perintah Docker"
-  source: "98b278da2ff7"
+  text: "Masuk di dasbor PacketStream → klik Setup di sidebar → CID Anda ditampilkan di perintah Docker"
+  source: "f378c6946954"
 packetstream.docker.health_signals.0.means:
   text: "PacketStream menolak alamat IP salinan ini karena bukan residensial, sehingga salinan ini tidak menghasilkan apa pun. Jalankan di mesin yang koneksi internetnya adalah jaringan rumahan, atau hapus salinan ini."
   source: "fd7c962a931b"
@@ -2633,8 +2654,8 @@ packetstream.payout.notes:
   text: "Saldo disimpan oleh PacketStream; ditarik sesuai permintaan."
   source: "cf5fc7ddda3b"
 packetstream.collector.credential_hint:
-  text: "Masuk di <a href='https://packetstream.io' target='_blank'>packetstream.io</a>, tekan F12 → Application → Cookies, salin nilai cookie <b>auth</b> (berupa JWT)."
-  source: "15bae9d455f5"
+  text: "Masuk di dasbor PacketStream, tekan F12 → Application → Cookies, salin nilai cookie <b>auth</b> (berupa JWT)."
+  source: "a966455defb9"
 packetstream.referral.bonus.referrer:
   text: "20% dari penghasilan bandwidth mereka (bonus Packeter waktu terbatas)"
   source: "964a44bb9e65"
@@ -2720,8 +2741,8 @@ passiveapp.rating.cons.0.text:
   text: "Ketentuan mengizinkan Passive App membatalkan penghasilan yang sudah terkumpul karena informasi akun yang tidak akurat, usang, atau tidak lengkap."
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "Ketentuan menyebutkan PassiveApp.com sebagai pihak yang berkontrak dan tidak mencantumkan nama badan hukum perusahaan."
-  source: "d3b93a773e98"
+  text: "Ketentuan hanya menyebut nama domain operator, tanpa nama perusahaan."
+  source: "31dcb0968c3a"
 passiveapp.rating.cons.2.text:
   text: "Passive App dapat membatalkan penghasilan yang sudah terkumpul jika menangguhkan atau menutup akun karena informasi yang dianggapnya tidak akurat, usang, atau tidak lengkap."
   source: "0ca0385cbab5"
@@ -2744,8 +2765,8 @@ proxybase.description:
   text: "ProxyBase adalah platform berbagi bandwidth yang membayar pengguna dalam mata uang kripto karena berbagi koneksi internet yang tidak terpakai. Anda mengautentikasi klien peer dengan Access Token dari dasbor Anda. IP residensial menghasilkan paling banyak, tetapi IP pusat data juga didukung. Image Docker resmi multi-arsitektur (amd64/arm64/armv7).\n"
   source: "7a558682be11"
 proxybase.short_description:
-  text: "proxybase.org - berbagi bandwidth, pembayaran kripto, autentikasi Access Token. Tidak ada dompet yang dibuat"
-  source: "5224bb16fee4"
+  text: "ProxyBase - berbagi bandwidth, pembayaran kripto, autentikasi Access Token. Tidak ada dompet yang dibuat"
+  source: "9ce191987134"
 proxybase.docker.env.ID.label:
   text: "Access Token"
   source: "f9db72ced1ee"
@@ -2753,8 +2774,8 @@ proxybase.docker.env.NAME.label:
   text: "Nama perangkat"
   source: "6415f86bc24f"
 proxybase.docker.env.ID.description:
-  text: "Masuk di <a href=\"https://peer.proxybase.org/dashboard/login?referral=nXzS3c6iTO\">peer.proxybase.org/dashboard</a> → salin Access Token Anda (ditampilkan di perintah Docker pada halaman penyiapan)"
-  source: "3571c2e99729"
+  text: "Masuk di dasbor ProxyBase → salin Access Token Anda (ditampilkan di perintah Docker pada halaman penyiapan)"
+  source: "52c25f326a14"
 proxybase.docker.env.NAME.description:
   text: "Nama apa saja (tanpa spasi) untuk mengenali perangkat ini di dasbor ProxyBase Anda"
   source: "906ebedecbc7"
@@ -2773,6 +2794,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "Penghasilan terkumpul di AKUN ProxyBase pemilik Access Token, dan ditarik dari dasbor sesuai permintaan. Klien peer tidak menyimpan dompet dan kontainer tidak menyimpan state -- docker.volumes kosong. Jangan tertukar dengan proxybase-xyz (ProxyBase Markets, organisasi yang sama), yang memang membuat dompet lokal dan menyatakannya sebagai volume penting."
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "ProxyBase mengganti klien peer pada 2026 dan mematikan backend lama, sehingga kontainer dengan image lama tetap berjalan tetapi berhenti menghasilkan."
   source: "452b38e35357"
@@ -2801,8 +2828,8 @@ proxybase-xyz.description:
   text: "ProxyBase Markets adalah marketplace proxy SOCKS5 yang dibuat untuk agen AI. Penjual menjalankan daemon CLI Rust ringan yang terhubung melalui WebSocket untuk meneruskan lalu lintas pembeli melalui koneksi internet mereka, dan mendapatkan USDC di Tempo Chain per GB yang terjual. Mendukung mode direct (bandwidth sendiri) dan upstream (menjual ulang proxy eksternal) dengan sambung ulang otomatis. Pembeli membeli sesi proxy berdasarkan negara, ISP, dan bandwidth. Pembayaran mengalir melalui Machine Payments Protocol (MPP) di Tempo Chain. Tautan referal ditujukan untuk pembeli: pembeli yang membuka konsol melalui tautan itu mendapat tambahan 10% pada setoran pertamanya.\n"
   source: "f130fd8beea7"
 proxybase-xyz.short_description:
-  text: "proxybase.xyz - marketplace SOCKS5 untuk agen AI, pembayaran USDC. Membuat dompet yang volumenya menyimpan satu-satunya salinan kunci"
-  source: "818327893d5b"
+  text: "ProxyBase Markets - marketplace SOCKS5 untuk agen AI, pembayaran USDC. Membuat dompet yang volumenya menyimpan satu-satunya salinan kunci"
+  source: "f7e6c3b1e399"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "URL API backend"
   source: "b5e52c6b16d5"
@@ -2876,8 +2903,8 @@ proxylite.docker.env.USER_ID.label:
   text: "User ID"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "Masuk di <a href=\"https://lk.proxylite.ru\">lk.proxylite.ru</a> → User ID Anda ditampilkan di halaman utama dasbor di samping email Anda. Belum punya akun? Daftar dengan <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
-  source: "e6a7e1aa42c4"
+  text: "Masuk di dasbor ProxyLite → User ID Anda ditampilkan di halaman utama dasbor di samping email Anda. Belum punya akun? Daftar dengan <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
+  source: "36bfbcb98154"
 proxylite.earnings.notes:
   text: "IP residensial menghasilkan lebih banyak. Koneksi VPS/pusat data diterima dengan tarif lebih rendah."
   source: "d4c0149d1143"
@@ -2939,8 +2966,8 @@ proxyrack.docker.env.UUID.description:
   text: "ID heksadesimal 64 karakter yang unik per perangkat. Buat dengan: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "Masuk di <a href=\"https://peer.proxyrack.com\">peer.proxyrack.com</a> → Kunci API ditampilkan di halaman utama dasbor (mendaftarkan perangkat secara otomatis jika diisi). Belum punya akun? Daftar dengan <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
-  source: "96df71a6ca26"
+  text: "Masuk di dasbor ProxyRack → Kunci API ditampilkan di halaman utama dasbor (mendaftarkan perangkat secara otomatis jika diisi). Belum punya akun? Daftar dengan <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
+  source: "1828492ae022"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "Nama yang mudah dikenali untuk perangkat di dasbor"
   source: "df01af60b81c"
@@ -2966,8 +2993,14 @@ proxyrack.payout.notes:
   text: "Saldo disimpan oleh ProxyRack; ditarik sesuai permintaan."
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "Masuk di <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>, tekan F12 → Network, cari permintaan API mana pun dan salin nilai header <b>Api-Key</b>. Belum punya akun? Daftar dengan <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>."
-  source: "8f7aa2aa70be"
+  text: "Masuk di dasbor ProxyRack, tekan F12 → Network, cari permintaan API mana pun dan salin nilai header <b>Api-Key</b>."
+  source: "c5fcf5042733"
+proxyrack.referral.bonus.referrer:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "Proxyrack mendokumentasikan batas 500 perangkat per AKUN dan tanpa batas per IP. IP pusat data diterima tetapi diklasifikasikan ulang ke tarif lebih rendah."
   source: "7825f1f0ee9e"
@@ -3017,8 +3050,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "Email akun Repocket Anda"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Kunci API Repocket Anda — masuk di <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> dan salin kunci API yang ditampilkan di bawah \"Use this API key with Docker\" di halaman Bandwidth sharing (ini BUKAN kata sandi akun Anda). Belum punya akun? Daftar dengan <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "7e1eafc8a20f"
+  text: "Kunci API Repocket Anda — masuk di dasbor Repocket dan salin kunci API yang ditampilkan di bawah \"Use this API key with Docker\" di halaman Bandwidth sharing (ini BUKAN kata sandi akun Anda). Belum punya akun? Daftar dengan <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "f2a1eb6e3863"
 repocket.earnings.notes:
   text: "IP residensial menghasilkan lebih banyak. IP VPS/pusat data diterima tetapi dengan tarif lebih rendah."
   source: "aca747392709"
@@ -3035,8 +3068,8 @@ repocket.payout.notes:
   text: "Saldo disimpan oleh Repocket; ditarik sesuai permintaan."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Gunakan email dan kata sandi akun Repocket Anda (sama dengan <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Belum punya akun? Daftar dengan <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "a2beef19fce1"
+  text: "Gunakan email dan kata sandi akun Repocket Anda."
+  source: "8ec1e1042ed2"
 repocket.referral.bonus.referrer:
   text: "$2 begitu orang yang diajak menghasilkan $7, lalu 5% dari penghasilan mereka seumur hidup"
   source: "cac3b7365190"
@@ -3221,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "Direktori penyimpanan"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "Frasa pemulihan BIP-39 yang mengendalikan dompet Siacoin host. Buat dengan `docker run --rm ghcr.io/siafoundation/hostd seed` dan cadangkan -- ini SATU-SATUNYA cara untuk menjangkau penghasilan"
-  source: "b6567587dec1"
+  text: "Frasa pemulihan BIP-39 yang mengendalikan dompet Siacoin host. CashPilotClub membuatnya saat Anda deploy dan menampilkannya sekali; klien yang lebih lama memintanya di sini, dan Anda dapat membuatnya dengan `docker run --rm ghcr.io/siafoundation/hostd seed`. Cadangkan -- ini SATU-SATUNYA cara untuk menjangkau penghasilan"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "Kata sandi untuk UI web hostd dan API lokal (BasicAuth). Frasa sandi panjang apa saja"
   source: "8008360c6e3f"
@@ -3329,8 +3362,8 @@ spide.rating.cons.0.text:
   text: "Spide dapat membatalkan penghasilan yang sudah terkumpul jika menganggap detail akun tidak akurat atau tidak lengkap."
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "Ketentuan Spide hanya menyebut operatornya sebagai Spide.network."
-  source: "97624ab8758e"
+  text: "Ketentuan hanya menyebut nama domain operator, tanpa nama perusahaan."
+  source: "31dcb0968c3a"
 spide.rating.cons.2.text:
   text: "Ketentuan Spide melarang penggunaan aplikasinya di server atau dengan VPN maupun proxy."
   source: "dd88a607f49c"
@@ -3476,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Path host di hard disk (HDD) untuk penyimpanan data Storj. Memerlukan ruang kosong minimal 550GB"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "Sebelum pertama kali dijalankan, inisialisasi konfigurasi node penyimpanan: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "Sebelum pertama kali dijalankan, inisialisasi konfigurasi node penyimpanan: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "Identitas node. ID-nya terikat proof-of-work dan butuh berjam-jam untuk dibuat ulang, dan tidak dapat dibuat ulang dari cadangan data lain. Kehilangannya berarti kehilangan saldo pembayaran yang ditahan."
   source: "23b24ee72d12"
@@ -3844,6 +3877,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "Belum ditentukan: CashPilot belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "20% dari poin waktu aktif orang yang Anda undang dan 10% dari poin orang yang mereka undang, selama mereka menjalankan ekstensi. Tambahan 2.500 TNTIP saat salah satu orang yang Anda undang mencapai 100 jam penggunaan ekstensi melalui koneksi internet rumah."
+  source: "322c22bd4697"
+titan.referral.bonus.referee:
+  text: "5.000 TNTIP setelah Anda mencapai 100 jam penggunaan ekstensi melalui koneksi internet rumah."
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "Testnet Galileo milik Titan membayar imbalan node dalam TNT4. Node yang online tidak memperoleh apa pun jika tidak mendapat tugas."
   source: "ff1b6fe92d90"
@@ -3884,8 +3923,8 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.label:
   text: "Nama perangkat"
   source: "155106be1173"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
-  text: "Masuk di <a href=\"https://app.traffmonetizer.io/sign-in?aff=2111758\">app.traffmonetizer.io</a>, tekan F12 → Application → Local Storage → klik <code>https://app.traffmonetizer.io</code> → salin nilai <code>authToken</code> (sekitar 54 karakter: angka, sebuah <code>|</code>, lalu huruf dan angka)"
-  source: "94912e2bae8a"
+  text: "Masuk di dasbor Traffmonetizer, tekan F12 → Application → Local Storage → klik entri situs Traffmonetizer → salin nilai <code>authToken</code> (sekitar 54 karakter: angka, sebuah <code>|</code>, lalu huruf dan angka)"
+  source: "d334a8b208cc"
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Nama yang ditampilkan di dasbor untuk pengelolaan perangkat"
   source: "89a674907060"
@@ -3908,8 +3947,8 @@ traffmonetizer.payout.notes:
   text: "USDT di jaringan yang disimpan di pengaturan pembayaran profil (Solana, TON, Arbitrum, atau Tron), atau transfer bank. Alamatnya disimpan di pengaturan Traffmonetizer, bukan di kontainer."
   source: "d0692ca0a738"
 traffmonetizer.collector.credential_hint:
-  text: "Masuk di <a href='https://app.traffmonetizer.io/sign-in?aff=2111758' target='_blank'>app.traffmonetizer.io</a>, tekan F12 → Application → Local Storage → nilai <b>authToken</b> (sekitar 54 karakter: angka, sebuah <code>|</code>, lalu huruf dan angka)."
-  source: "8e328668bca3"
+  text: "Masuk di dasbor Traffmonetizer, tekan F12 → Application → Local Storage → nilai <b>authToken</b> (sekitar 54 karakter: angka, sebuah <code>|</code>, lalu huruf dan angka)."
+  source: "124e0499316a"
 traffmonetizer.referral.bonus.referrer:
   text: "10% dari setiap pembayaran yang mereka minta"
   source: "5f4e86916609"
@@ -4034,8 +4073,8 @@ unmineable.disclosure.isp_risk:
   text: "Beberapa jaringan dan resolver DNS memblokir koneksi ke pool penambangan."
   source: "6e2ea365730d"
 unmineable.disclosure.account_rules:
-  text: "Tidak perlu akun. Alamat dan koin adalah identitasnya, dan siapa pun dapat membaca statistiknya di unmineable.com."
-  source: "1e3669950a46"
+  text: "Tidak perlu akun. Alamat dan koin adalah identitasnya, dan siapa pun dapat membaca statistiknya di unMineable."
+  source: "a3e09810ac63"
 unmineable.rating.cons.0.text:
   text: "Reward yang belum diklaim dapat hangus setelah enam bulan tanpa reward penambangan atau referal."
   source: "7b6fa0f071ee"
@@ -4090,6 +4129,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "Buka aplikasi UpRock di setiap perangkat dan lakukan check-in."
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "10% dari penghasilan mining referal pada minggu pertama, lalu 1% selama mereka masih mining, dalam UPT"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "Tidak ada yang dipublikasikan"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "UpRock melarang server dan mesin virtual mendapatkan tarif dasar residensial aplikasi."
   source: "73d4e14c0225"
@@ -4124,8 +4169,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "Kata sandi"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "Email akun URnetwork Anda (login yang Anda gunakan di <a href=\"https://ur.io\" target=\"_blank\">ur.io</a>). Akun yang dibuat melalui login Google/Apple perlu mengatur kata sandi terlebih dahulu. Belum punya akun? Daftar dengan <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
-  source: "d3842d2e50db"
+  text: "Email akun URnetwork Anda. Akun yang dibuat melalui login Google/Apple perlu mengatur kata sandi terlebih dahulu. Belum punya akun? Daftar dengan <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
+  source: "d15533056fb7"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "Kata sandi akun URnetwork Anda (tanpa spasi). Digunakan oleh login auth-provide milik penyedia; setelah itu sesi tersimpan di volume data."
   source: "e8c9783f68ce"
@@ -4169,8 +4214,8 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork membayar biaya jaringan saat mengklaim reward settlement v2 atas nama Anda."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai adalah marketplace cloud GPU tempat Anda menyewakan GPU NVIDIA Anda kepada peneliti dan pengembang AI/ML. Platform berbasis Docker tempat Anda menetapkan sendiri harga per jam. GPU Anda hanya menghasilkan selama disewa. Memerlukan GPU NVIDIA dengan driver terbaru dan koneksi internet yang stabil. Pendapatan sangat bergantung pada model GPU, strategi harga, dan permintaan pasar.\n"
-  source: "db5da7a9492b"
+  text: "Vast.ai adalah marketplace cloud GPU tempat Anda menyewakan GPU NVIDIA Anda kepada peneliti dan pengembang AI/ML. Platform berbasis Docker tempat Anda menetapkan sendiri harga per jam. Memerlukan GPU NVIDIA dengan driver terbaru dan koneksi internet yang stabil. Pendapatan sangat bergantung pada model GPU, strategi harga, dan permintaan pasar.\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
   text: "Marketplace GPU - tetapkan harga sendiri"
   source: "ed7c99e3703b"
@@ -4181,8 +4226,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "Kunci API host Vast.ai dari dasbor"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "GPU hanya menghasilkan selama disewa, dan RTX 4090 menghasilkan lebih banyak daripada RTX 3090. Tingkat pemakaian bervariasi. Memerlukan GPU NVIDIA, host Linux, Docker, dan nvidia-container-toolkit. Tetapkan harga sendiri."
-  source: "d8dd6846420f"
+  text: "Tingkat pemakaian bervariasi. Memerlukan GPU NVIDIA, host Linux, Docker, dan nvidia-container-toolkit. Tetapkan harga sendiri."
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "Mingguan (hari Jumat)"
   source: "08d2916f2ff6"
@@ -4235,14 +4280,14 @@ vast-ai.rating.pros.4.text:
   text: "Tiga pengulas Trustpilot yang menjadi host di Vast.ai melaporkan, pada Juli dan Agustus 2026, bahwa tim dukungan menjawab mereka tentang masalah pada mesin yang mereka host. Satu orang mengatakan jawaban pertama butuh beberapa kali bolak-balik."
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter adalah platform berbagi bandwidth yang tersedia di Windows, Mac, Linux, dan Android. Platform ini mengklaim membayar hingga $1/GB bandwidth yang dibagikan dengan ambang pembayaran minimum $20. Platform ini bekerja mirip dengan aplikasi berbagi bandwidth tradisional, meneruskan lalu lintas yang sah melalui koneksi residensial.\n"
-  source: "4c6a5b747327"
+  text: "Wipter adalah platform berbagi bandwidth yang tersedia di Windows, Mac, Linux, dan Android. Platform ini bekerja mirip dengan aplikasi berbagi bandwidth tradisional, meneruskan lalu lintas yang sah melalui koneksi residensial.\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "Berbagi bandwidth - klaim hingga $1/GB, pembayaran min $20"
-  source: "01d7d7fa2c7d"
+  text: "Berbagi bandwidth - pembayaran min $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "Mengklaim hingga $1/GB tetapi penghasilan nyata lebih rendah. Pembayaran minimum $20. Penghasilan sangat bervariasi menurut lokasi dan permintaan."
-  source: "2be529de3995"
+  text: "Pembayaran minimum $20. Penghasilan sangat bervariasi menurut lokasi dan permintaan."
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "Sesuai permintaan"
   source: "be820103712e"
@@ -4370,8 +4415,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "Perbarui klien saat start"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "Masuk di <a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> dan cari <b>API Key</b> di Account Settings. Klik <b>Generate API Key</b> jika belum ada, lalu salin. Rahasiakan kunci ini seperti kata sandi. Jika Anda membuatnya ulang, terapkan ulang setiap kontainer AntGain dengan kunci baru dan pertahankan volumenya. Perlu akun? Daftar melalui <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
-  source: "e7e72c801d3e"
+  text: "Masuk di dasbor AntGain dan cari <b>API Key</b> di Account Settings. Klik <b>Generate API Key</b> jika belum ada, lalu salin. Rahasiakan kunci ini seperti kata sandi. Jika Anda membuatnya ulang, terapkan ulang setiap kontainer AntGain dengan kunci baru dan pertahankan volumenya. Perlu akun? Daftar melalui <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
+  source: "cf65cf046f19"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "Biarkan 0. Di CashPilotClub, pembaruan saat start tidak dapat menulis klien (kontainer tidak punya override tulis sebagai root), jadi nilai 1 hanya mencatat pembaruan yang gagal. AntGain tetap dapat memperbarui klien yang sedang berjalan."
   source: "268a96979c09"
@@ -4418,8 +4463,8 @@ antgain.rating.cons.0.text:
   text: "AntGain tidak menyebutkan nama perusahaan, alamat, atau yurisdiksi di ketentuan, kebijakan privasi, maupun halaman About atau Contact-nya. Satu-satunya kontak adalah formulir dukungan dan sebuah alamat email."
   source: "8be83c841f22"
 antgain.rating.cons.1.text:
-  text: "Domain antgain.app didaftarkan pada 8 September 2025."
-  source: "8b97128fca38"
+  text: "Domain AntGain didaftarkan pada 8 September 2025."
+  source: "8e2a30aeb58b"
 antgain.rating.cons.2.text:
   text: "Ketentuan menggambarkan layanan berbagi bandwidth yang menyediakan kapasitas internet Anda, tetapi baik ketentuan maupun halaman bantuan tidak menyebutkan siapa yang memakai kapasitas itu, untuk apa, atau bagaimana pelanggan tersebut diperiksa."
   source: "809c7cd971f4"
@@ -4550,11 +4595,11 @@ kryptex-etc.rating.pros.6.text:
   text: "Kryptex membuka pool penambangannya untuk akses langsung pada Agustus 2022."
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "Belum terbukti: satu-satunya laporan pembayaran yang kami temukan adalah ulasan di toko aplikasi. Trees App membayar bandwidth internet yang dibagikan perangkat Anda selama aplikasinya berjalan. Pusat bantuannya menyebut $0.10 per GB yang dibagikan di desktop. Trees Research Inc. menjual bandwidth itu ke afiliasinya, Proxidize Ltd, yang menjualnya kembali untuk riset pasar, perbandingan harga, dan pemantauan hasil pencarian, dan Trees Research Inc. mendanai penanaman pohon dari berbagi yang memenuhi syarat. Tidak ada image Docker maupun klien Linux, jadi CashPilotClub tidak dapat menerapkannya: Anda sendiri yang memasang aplikasi Windows, macOS, atau Android. Hanya satu perangkat per jaringan (alamat IP) yang menghasilkan. Pembayaran dikirim melalui Tremendous mulai $5, ke PayPal, Cash App, Venmo, kartu prabayar, kartu hadiah, atau, di beberapa wilayah, rekening bank.\n"
-  source: "d79490c9e191"
+  text: "Pengguna melaporkan telah menerima pembayaran dalam ulasan di toko aplikasi, dan kami sendiri belum menerima pembayaran. Trees App membayar bandwidth internet yang dibagikan perangkat Anda selama aplikasinya berjalan. Pusat bantuannya menyebut $0.10 per GB yang dibagikan di desktop. Trees Research Inc. menjual bandwidth itu ke afiliasinya, Proxidize Ltd, yang menjualnya kembali untuk riset pasar, perbandingan harga, dan pemantauan hasil pencarian, dan Trees Research Inc. mendanai penanaman pohon dari berbagi yang memenuhi syarat. Tidak ada image Docker maupun klien Linux, jadi CashPilotClub tidak dapat menerapkannya: Anda sendiri yang memasang aplikasi Windows, macOS, atau Android. Hanya satu perangkat per jaringan (alamat IP) yang menghasilkan. Pembayaran dikirim melalui Tremendous mulai $5, ke PayPal, Cash App, Venmo, kartu prabayar, kartu hadiah, atau, di beberapa wilayah, rekening bank.\n"
+  source: "b00e75f427e5"
 trees-app.short_description:
-  text: "Belum terbukti. Aplikasi berbagi bandwidth - $0.10/GB di desktop, minimum $5 melalui Tremendous"
-  source: "ee2b4bdf3c23"
+  text: "Aplikasi berbagi bandwidth - $0.10/GB di desktop, minimum $5 melalui Tremendous"
+  source: "90ef2a69e45d"
 trees-app.earnings.notes:
   text: "Pusat bantuan menyebut $0.10 per GB yang dibagikan di desktop, dan menyatakan penghasilan bergantung pada kecepatan internet dan permintaan di daerah Anda, sehingga penghasilan sebuah perangkat bergantung pada berapa GB yang dibagikannya. Belum diukur di armada kami sendiri. Penghasilan yang dilaporkan pengulas Google Play mungkin sudah termasuk bonus pendaftaran $2 dan penghasilan referal."
   source: "6c13abe1513f"
@@ -4562,8 +4607,8 @@ trees-app.payment.frequency:
   text: "Sesuai permintaan"
   source: "be820103712e"
 trees-app.cashout.notes:
-  text: "Ajukan pencairan di aplikasi atau di halaman Balance di dashboard.trees.app begitu saldo mencapai $5. Trees App meninjau pencairan pertama secara manual, dalam 1-3 hari kerja; pencairan berikutnya biasanya langsung diproses atau dalam 24 jam. Pembayaran datang sebagai email Tremendous dari \"Trees App via Tremendous\". Klik Redeem lalu pilih PayPal, Cash App, Venmo, kartu prabayar, kartu hadiah, atau, di beberapa wilayah, transfer bank. Ada biaya pemrosesan; biayanya tidak tetap, bergantung pada metode dan wilayah, dan Tremendous menampilkannya sebelum Anda mengonfirmasi."
-  source: "69eeb5cf5672"
+  text: "Ajukan pencairan di aplikasi atau di halaman Balance di dasbor Trees App begitu saldo mencapai $5. Trees App meninjau pencairan pertama secara manual, dalam 1-3 hari kerja; pencairan berikutnya biasanya langsung diproses atau dalam 24 jam. Pembayaran datang sebagai email Tremendous dari \"Trees App via Tremendous\". Klik Redeem lalu pilih PayPal, Cash App, Venmo, kartu prabayar, kartu hadiah, atau, di beberapa wilayah, transfer bank. Ada biaya pemrosesan; biayanya tidak tetap, bergantung pada metode dan wilayah, dan Tremendous menampilkannya sebelum Anda mengonfirmasi."
+  source: "3ab34951f76a"
 trees-app.payout.notes:
   text: "Saldo disimpan oleh Trees Research Inc. dan dibayarkan dalam USD melalui Tremendous sesuai permintaan. Tidak ada alamat dompet, jadi tidak ada saldo on-chain yang bisa ditampilkan."
   source: "e39dffc5ab9c"
@@ -4622,17 +4667,20 @@ trees-app.rating.cons.10.text:
   text: "Beberapa pengulas Google Play mengatakan penghasilan melambat tajam setelah pencairan pertama atau saat mendekati minimum $5."
   source: "d6ad2f615282"
 trees-app.rating.cons.11.text:
-  text: "Domain trees.app didaftarkan pada Maret 2025."
-  source: "f1510b733294"
+  text: "Domain Trees App didaftarkan pada Maret 2025."
+  source: "b00e85daf867"
 trees-app.rating.pros.0.text:
   text: "Beberapa pengulas Google Play mengatakan mereka mencairkan dana antara Juli dan Desember 2026, misalnya dalam ulasan tanggal 18 Juli dan 2 November."
   source: "357473be8b95"
 trees-app.rating.pros.1.text:
-  text: "Pencairan mulai $5 dan dapat dikirim ke PayPal, rekening bank, atau kartu hadiah."
-  source: "d61def561fa0"
+  text: "Pencairan bisa melalui PayPal, rekening bank, atau kartu hadiah, tergantung wilayah."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "Ketentuan menyebutkan pembelinya, Proxidize Ltd, dan penggunaan oleh pelanggannya, seperti riset pasar, perbandingan harga, dan pemantauan hasil pencarian."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "Ketentuan menyebutkan operatornya, Trees Research Inc., sebuah perusahaan Delaware dengan alamat di New York."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "Pencairan tersedia mulai $5."
+  source: "a05ba8be0bae"

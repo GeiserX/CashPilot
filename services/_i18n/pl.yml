@@ -263,14 +263,17 @@ blockcast.rating.pros.0.text:
   text: "Blockcast publikuje obraz Docker i plik Compose dla swojego węzła BEACON."
   source: "c5115599c760"
 bytebenefit.description:
-  text: "Bytebenefit to usługa udostępniania przepustowości, która płaci przez PayPal i kryptowaluty. Nie ma oficjalnego obrazu Docker; klientami są aplikacja na Windows i aplikacja na Androida. Usługa działa pod adresem bytebenefit.io -- stara domena bytebenefit.com została porzucona i jest wystawiona na sprzedaż na giełdzie domen, dlatego kiedyś była tu oznaczona jako martwa.\n"
-  source: "09cc1e5dcca5"
+  text: "Bytebenefit to usługa udostępniania przepustowości, która płaci przez PayPal i kryptowaluty. Nie ma oficjalnego obrazu Docker; klientami są aplikacja na Windows i aplikacja na Androida.\n"
+  source: "2202f0fce15b"
 bytebenefit.short_description:
   text: "Udostępnianie przepustowości - wypłaty PayPal/kryptowaluty, aplikacja desktopowa/Android"
   source: "dac3dc1a1dfa"
 bytebenefit.earnings.notes:
   text: "Brak obrazu Docker. Tylko aplikacje na Windows i Androida."
   source: "981d492a84fb"
+bytebenefit.payment.minimum_payout:
+  text: "3 Coins"
+  source: "73e710eeb004"
 bytebenefit.payment.frequency:
   text: "Na żądanie"
   source: "be820103712e"
@@ -302,8 +305,8 @@ bytebenefit.rating.pros.3.text:
   text: "ByteBenefit wskazuje Saler Pte. Ltd. jako swojego operatora."
   source: "25601bf96e4c"
 bytelixir.description:
-  text: "Bytelixir pozwala zarabiać dochód pasywny, udostępniając nieużywaną przepustowość internetu. Obsługuje tylko Windows i Androida — oficjalne FAQ mówi, że klient na Linuksa ani Dockera nie jest planowany, iOS nie jest obsługiwany, a macOS nie jest oferowany. Zarobki mocno zależą od lokalizacji. Do śledzenia służy panel WWW pod adresem dash.bytelixir.com. Brak obrazu Docker.\n"
-  source: "2ec58eb10494"
+  text: "Bytelixir pozwala zarabiać dochód pasywny, udostępniając nieużywaną przepustowość internetu. Obsługuje tylko Windows i Androida — oficjalne FAQ mówi, że klient na Linuksa ani Dockera nie jest planowany, iOS nie jest obsługiwany, a macOS nie jest oferowany. Zarobki mocno zależą od lokalizacji. Śledź zarobki w panelu Bytelixir. Brak obrazu Docker.\n"
+  source: "eabc5ef37ea9"
 bytelixir.short_description:
   text: "Udostępnianie przepustowości - tylko Windows + Android"
   source: "071f817595d7"
@@ -317,11 +320,11 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.label:
   text: "Token XSRF"
   source: "a40b4091608e"
 bytelixir.docker.env.BYTELIXIR_SESSION_COOKIE.description:
-  text: "Zaloguj się na <a href=\"https://dash.bytelixir.com\">dash.bytelixir.com</a>, naciśnij F12 → Application → rozwiń <b>Cookies</b> na lewym pasku bocznym → kliknij podpozycję <code>https://dash.bytelixir.com</code> → na liście ciasteczek po prawej znajdź <code>bytelixir_session</code> → skopiuj jego Value (długi JWT zaczynający się od eyJ)"
-  source: "e555d739498a"
+  text: "Zaloguj się na panelu Bytelixir, naciśnij F12 → Application → rozwiń <b>Cookies</b> na lewym pasku bocznym → kliknij wpis witryny Bytelixir → na liście ciasteczek po prawej znajdź <code>bytelixir_session</code> → skopiuj jego Value (długi JWT zaczynający się od eyJ)"
+  source: "a1cbe801d97f"
 bytelixir.docker.env.BYTELIXIR_REMEMBER_WEB.description:
-  text: "To samo miejsce (Cookies → <code>https://dash.bytelixir.com</code>) → znajdź ciasteczko o nazwie <code>remember_web_...</code> → skopiuj jego Value (opcjonalne, wydłuża czas trwania sesji)"
-  source: "af3d0da7126a"
+  text: "To samo miejsce (Cookies → wpis witryny Bytelixir) → znajdź ciasteczko o nazwie <code>remember_web_...</code> → skopiuj jego Value (opcjonalne, wydłuża czas trwania sesji)"
+  source: "b3c20e1c31ea"
 bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "To samo miejsce → znajdź <code>XSRF-TOKEN</code> → skopiuj jego Value (opcjonalne)"
   source: "e638c59de75d"
@@ -338,8 +341,8 @@ bytelixir.payout.notes:
   text: "Saldo przechowuje Bytelixir; adres portfela wpisujesz w każdym zleceniu wypłaty i nigdy nie jest zapisywany w kontenerze."
   source: "58e23889cb05"
 bytelixir.collector.credential_hint:
-  text: "Zaloguj się na <a href='https://dash.bytelixir.com' target='_blank'>dash.bytelixir.com</a>, <b>zaznaczając Remember Me</b>, naciśnij F12 → Application → rozwiń <b>Cookies</b> na lewym pasku bocznym → kliknij <code>https://dash.bytelixir.com</code>, a potem skopiuj trzy wartości: <b>bytelixir_session</b>, <b>remember_web_…</b> (ta długa, zaczynająca się od tego prefiksu) i <b>XSRF-TOKEN</b>. Samo ciasteczko sesji wygasa około dwóch godzin po skopiowaniu, więc zbieranie danych zatrzymuje się jeszcze tego samego popołudnia; ciasteczko remember_web działa rok i to ono utrzymuje zbieranie."
-  source: "5a3362c1c9fa"
+  text: "Zaloguj się na panelu Bytelixir, <b>zaznaczając Remember Me</b>, naciśnij F12 → Application → rozwiń <b>Cookies</b> na lewym pasku bocznym → kliknij wpis witryny Bytelixir, a potem skopiuj trzy wartości: <b>bytelixir_session</b>, <b>remember_web_…</b> (ta długa, zaczynająca się od tego prefiksu) i <b>XSRF-TOKEN</b>. Samo ciasteczko sesji wygasa około dwóch godzin po skopiowaniu, więc zbieranie danych zatrzymuje się jeszcze tego samego popołudnia; ciasteczko remember_web działa rok i to ono utrzymuje zbieranie."
+  source: "aaa808fc0c8f"
 bytelixir.referral.bonus.referrer:
   text: "50% ich zysku dożywotnio"
   source: "04db04d249f2"
@@ -487,6 +490,12 @@ dawn.cashout.notes:
 dawn.payout.notes:
   text: "Jeszcze nieustalone: CashPilot nie sprawdził jeszcze, gdzie ta usługa przechowuje Twoje zarobki."
   source: "8d61a71de590"
+dawn.referral.bonus.referrer:
+  text: "20% nagród, które polecone przez ciebie osoby zdobędą przez cały okres uczestnictwa, 10% nagród zdobytych przez osoby, które one polecą, przez cały okres ich uczestnictwa oraz 5% nagród z kolejnego poziomu poleceń. DAWN podaje, że stawki mogą się zmienić."
+  source: "2f2c4dcfe01c"
+dawn.referral.bonus.referee:
+  text: "Brak opublikowanych informacji"
+  source: "93cfc7b8043f"
 dawn.rating.cons.0.text:
   text: "Regulamin Dawn nie gwarantuje punktom walidatora żadnej drogi do wymiany ani dystrybucji tokenów."
   source: "db9270240861"
@@ -563,8 +572,8 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "UUID węzła"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "ID Twojego węzła EarnApp: sdk-node-, a po nim 32 małe znaki szesnastkowe, tak jak wypisuje je 'earnapp showid'. Po wdrożeniu połącz go raz, otwierając https://earnapp.com/r/ z tym UUID na końcu po zalogowaniu się w EarnApp; niepołączony węzeł zarabia, ale nic nie trafia na Twoje saldo"
-  source: "8338c981f36e"
+  text: "Identyfikator węzła z 'earnapp showid' (sdk-node-, po którym następują 32 małe znaki szesnastkowe). Po wdrożeniu zaloguj się do EarnApp i otwórz zapisany w logu kontenera adres do powiązania urządzenia. Jeśli nie widzisz adresu, poproś właściciela CashPilot o powiązanie węzła. Zarobki trafią na Twoje saldo po powiązaniu węzła."
+  source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp ciągle nie może połączyć się ze swoimi serwerami i restartuje się, więc zarabia mało albo nic. Zrestartuj tę kopię; jeśli problem się powtarza, sprawdź połączenie internetowe tej maszyny."
   source: "5a0ef895b7d5"
@@ -584,8 +593,8 @@ earnapp.payout.notes:
   text: "Saldo przechowuje EarnApp; wypłacane na Amazon/Wise/PayPal."
   source: "7694deaf42b8"
 earnapp.collector.credential_hint:
-  text: "Zaloguj się na <a href='https://earnapp.com' target='_blank'>earnapp.com</a>, naciśnij F12 → Application → Cookies, skopiuj wartość <b>oauth-refresh-token</b>."
-  source: "9058ca90793f"
+  text: "Zaloguj się na panelu EarnApp, naciśnij F12 → Application → Cookies, skopiuj wartość <b>oauth-refresh-token</b>."
+  source: "3974e31c3ae2"
 earnapp.referral.bonus.referrer:
   text: "10% ich zarobków dożywotnio, wypłacane ponad ich zarobki"
   source: "981b8c4109b7"
@@ -653,8 +662,8 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "Klucz API"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "Zaloguj się na <a href=\"https://app.earn.fm\">app.earn.fm</a> → kliknij ikonę profilu (w prawym górnym rogu) → Account Settings → skopiuj API Key (w formacie UUID)"
-  source: "ffda6d89eec7"
+  text: "Zaloguj się na panelu Earn.fm → kliknij ikonę profilu (w prawym górnym rogu) → Account Settings → skopiuj API Key (w formacie UUID)"
+  source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "Stosunkowo nowa platforma. Zarobki zależą od lokalizacji i dostępnej przepustowości."
   source: "8fc36f3ab110"
@@ -668,8 +677,8 @@ earnfm.payout.notes:
   text: "Saldo przechowuje Earn.fm; wypłacane na żądanie."
   source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "Użyj e-maila i hasła swojego konta Earn.fm (tych samych co przy logowaniu na <a href='https://app.earn.fm' target='_blank'>app.earn.fm</a>)."
-  source: "cd2a625dffa6"
+  text: "Użyj e-maila i hasła swojego konta Earn.fm."
+  source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "10% ich zarobków dożywotnio"
   source: "f0262d54b65c"
@@ -736,6 +745,12 @@ ebesucher.cashout.notes:
 ebesucher.payout.notes:
   text: "Jeszcze nieustalone: CashPilot nie sprawdził jeszcze, gdzie ta usługa przechowuje Twoje zarobki."
   source: "8d61a71de590"
+ebesucher.referral.bonus.referrer:
+  text: "8% zarobków każdej poleconej osoby, dożywotnio, plus 5% od osób, które ona poleci; eBesucher płaci to dodatkowo"
+  source: "0fede1f29d48"
+ebesucher.referral.bonus.referee:
+  text: "Brak opublikowanych informacji"
+  source: "93cfc7b8043f"
 ebesucher.rating.cons.0.text:
   text: "Regulamin pozwala eBesucher zamrozić zarobki lub odzyskać wypłacone kredyty, jeśli wykryje naruszenie zasad."
   source: "bacd195a0667"
@@ -872,8 +887,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "Token dostępu"
   source: "f9db72ced1ee"
 grass.docker.env.GRASS_ACCESS_TOKEN.description:
-  text: "Zaloguj się na <a href=\"https://app.grass.io\">app.grass.io</a>, naciśnij F12 → Application → Local Storage → kliknij <code>https://app.grass.io</code> → skopiuj wartość <code>token</code>"
-  source: "635dbccffc75"
+  text: "Zaloguj się na panelu Grass, naciśnij F12 → Application → Local Storage → kliknij wpis witryny Grass → skopiuj wartość <code>token</code>"
+  source: "f6e2cc81efee"
 grass.earnings.notes:
   text: "Punkty Grass określają Twój udział w okresowych nagrodach. Zdobywaj punkty przez rozszerzenie przeglądarki lub aplikację."
   source: "66ac1fbd78c3"
@@ -881,14 +896,14 @@ grass.payment.frequency:
   text: "Airdrop według epok"
   source: "4feb7a217efd"
 grass.cashout.notes:
-  text: "Nagrody przychodzą jako okresowe dystrybucje odbierane w panelu Grass. Dystrybucja Stage 2 (aktywność od października 2024 do czerwca 2026) jest wypłacana w USDC: odbierz ją na app.grass.io/dashboard do 22 stycznia 2027 albo wcześniej, jeśli wszystkie przydziały zostaną odebrane przed tym terminem. Grass zatrzymuje nieodebrane nagrody."
-  source: "b46ff0a210b4"
+  text: "Nagrody przychodzą jako okresowe dystrybucje odbierane w panelu Grass. Dystrybucja Stage 2 (aktywność od października 2024 do czerwca 2026) jest wypłacana w USDC: odbierz ją na panelu Grass do 22 stycznia 2027 albo wcześniej, jeśli wszystkie przydziały zostaną odebrane przed tym terminem. Grass zatrzymuje nieodebrane nagrody."
+  source: "5118720a8f8d"
 grass.payout.notes:
   text: "Punkty się gromadzą. Odbierz USDC za etap 2 w panelu Grass. Poprzednie wypłaty realizowano w GRASS."
   source: "268aa09a937a"
 grass.collector.credential_hint:
-  text: "Zaloguj się na <a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>, naciśnij F12 → Application → Local Storage, skopiuj wartość <b>accessToken</b>."
-  source: "67fc88ee45fb"
+  text: "Zaloguj się na panelu Grass, naciśnij F12 → Application → Local Storage, skopiuj wartość <b>accessToken</b>."
+  source: "d9665fdbf0ab"
 grass.referral.bonus.referrer:
   text: "20% punktów za czas działania bezpośrednio poleconych osób, 10% na drugim poziomie, 5% na trzecim"
   source: "6f5f70c2d5cd"
@@ -899,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass zatrzymuje każdy przydział Stage 2 nieodebrany do 22 stycznia 2027, a okno może zamknąć się wcześniej, gdy wszystkie przydziały zostaną odebrane."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Zaloguj się na app.grass.io kontem używanym w Stage 2, aktywuj Grass Wallet, otwórz kartę Allocation i potwierdź. Odbieraj tylko na app.grass.io. Nie masz punktów ze Stage 2? Wycisz to przypomnienie."
-  source: "f8719e8c31fc"
+  text: "Zaloguj się na panelu Grass kontem używanym w Stage 2, aktywuj Grass Wallet, otwórz kartę Allocation i potwierdź. Odbieraj tylko na app.grass.io. Nie masz punktów ze Stage 2? Wycisz to przypomnienie."
+  source: "66ab576e1387"
 grass.disclosure.sells:
   text: "Przepustowość do web scrapingu. Grass kieruje publiczne żądania web scrapingu przez Twoje domowe łącze, aby budować zbiory danych do trenowania AI."
   source: "da10595ee245"
@@ -1076,8 +1091,8 @@ honeygain.payout.notes:
   text: "Saldo przechowuje Honeygain; wypłacane na żądanie."
   source: "cd21f1bead11"
 honeygain.collector.credential_hint:
-  text: "Użyj e-maila i hasła swojego konta Honeygain (tych samych co w <a href='https://dashboard.honeygain.com' target='_blank'>dashboard.honeygain.com</a>)."
-  source: "fd0be22aeb14"
+  text: "Użyj e-maila i hasła swojego konta Honeygain."
+  source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
   text: "30% w trybie Honeygain"
   source: "8ceb9f8116af"
@@ -1172,8 +1187,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Klucz rejestracyjny"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Zaloguj się na <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (najpierw potwierdź e-mail), wypełnij <b>Enrollment keys</b> i kliknij Create. Klucz zaczyna się od <code>ipk_</code> i jest pokazywany tylko raz. Jeden klucz może połączyć kilka maszyn; każdy kontener zużywa jedno z jego użyć. Klucz jest odczytywany tylko przy pierwszym uruchomieniu, a potem zalogowanie zostaje na wolumenie. Potrzebujesz konta? Zarejestruj się przez <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "a6c0d28b15f2"
+  text: "Najpierw potwierdź e-mail, a potem zaloguj się do panelu IdlePay. Otwórz Urządzenia, wypełnij <b>Enrollment keys</b> i kliknij Create. Klucz zaczyna się od <code>ipk_</code> i jest pokazywany tylko raz. Jeden klucz może połączyć kilka maszyn; każdy kontener zużywa jedno z jego użyć. Klucz jest odczytywany tylko przy pierwszym uruchomieniu, a potem zalogowanie zostaje na wolumenie. Potrzebujesz konta? Zarejestruj się przez <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  source: "1aa877fb50cd"
 idlepay.docker.setup:
   text: "Utwórz klucz rejestracyjny w sekcji Devices w panelu IdlePay. Każda maszyna potrzebuje własnego wolumenu: skopiowanie wolumenu na inną maszynę sprawia, że ten sam token urządzenia pojawia się z dwóch IP, a IdlePay oznacza to jako sklonowany token."
   source: "e6d2717a9588"
@@ -1193,14 +1208,14 @@ idlepay.payout.notes:
   text: "Saldo przechowuje IdlePay; wypłacane na żądanie w USDT. Sieć wybiera się przy każdej wypłacie."
   source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "Użyj adresu e-mail i hasła do konta IdlePay (tych samych co na <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Kolektor nie obsługuje logowania dwuskładnikowego. Potrzebujesz konta? Zarejestruj się przez <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
-  source: "7a7e5ea1777b"
+  text: "Użyj adresu e-mail i hasła do konta IdlePay. Kolektor nie obsługuje logowania dwuskładnikowego."
+  source: "99de0770c12b"
 idlepay.referral.bonus.referrer:
   text: "10% tego, co zarabia polecony, dopłacane przez IdlePay, bez daty końcowej, gdy 3 poleconych zarobi po $1"
   source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "Nic dodatkowego; premia nigdy nie zmniejsza zarobków poleconego"
-  source: "b6b6374e2363"
+  text: "Brak bonusu za rejestrację; udział polecającego nigdy nie zmniejsza zarobków poleconej osoby"
+  source: "834e8957be51"
 idlepay.requirements.hosting_note:
   text: "IdlePay akceptuje adresy z centrów danych i VPS po $0.05/GB, czyli za połowę stawki domowej, i z mniejszym ruchem. Jego zasady zabraniają podawania adresu z centrum danych jako domowego."
   source: "9eca7f46cada"
@@ -2198,8 +2213,8 @@ mysterium.docker.health_probe.checks.1.means:
   text: "Ostatnie pięć sesji VPN węzła na ${WORKER_NAME} kończyło się po około minucie bez przesłania danych, więc węzeł nic nie zarabia, choć wygląda na aktywny. Prawdopodobną przyczyną jest router przed ${WORKER_NAME}: gdy pakiet z zewnątrz dotrze do portu, router przepisuje port źródłowy kolejnych odpowiedzi węzła z tego portu, a każda sesja zaczyna się od takiego pakietu (własnej kontroli portów węzła), więc kupujący odrzucają odpowiedzi węzła. Szerszy zakres portów nie pomoże. Zobacz test i rozwiązania w przewodniku: https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports Komunikat zniknie, gdy jakaś sesja prześle dane."
   source: "bfb5d5c77bf3"
 mysterium.earnings.notes:
-  text: "Zarobki w tokenach MYST. IP domowe zarabiają znacznie więcej. WebUI węzła na porcie 4449 służy do zarządzania i domyślnie jest publikowane tylko na maszynie, na której działa (127.0.0.1); z innej maszyny najpierw otwórz tunel SSH (ssh -L 14449:127.0.0.1:4449 i adres maszyny, na której działa węzeł, a potem otwórz w przeglądarce http://127.0.0.1:14449; lokalny port 14449, aby nie kolidował z węzłem na Twojej własnej maszynie) albo dodaj adres do UI_ADDRESS (zobacz WebUI address w przewodniku Mysterium). VPS akceptowane. Przekierowanie portów UDP 23000-23029 (domyślne UDP_PORTS) jest mocno zalecane -- bez niego węzły dostają status Strict NAT, a wiele sesji VPN się nie udaje, co poważnie obniża przychód. Ważne: po pierwszym uruchomieniu ustaw portfel beneficjenta (rozliczeniowy) przez WebUI węzła lub CLI zgodnie ze swoim kontem mystnodes.com -- to łączy zarobki on-chain z Twoim panelem w chmurze."
-  source: "d969069dbae3"
+  text: "Zarobki w tokenach MYST. IP domowe zarabiają znacznie więcej. WebUI węzła na porcie 4449 służy do zarządzania i domyślnie jest publikowane tylko na maszynie, na której działa (127.0.0.1); z innej maszyny najpierw otwórz tunel SSH (ssh -L 14449:127.0.0.1:4449 i adres maszyny, na której działa węzeł, a potem otwórz w przeglądarce http://127.0.0.1:14449; lokalny port 14449, aby nie kolidował z węzłem na Twojej własnej maszynie) albo dodaj adres do UI_ADDRESS (zobacz WebUI address w przewodniku Mysterium). VPS akceptowane. Przekierowanie portów UDP 23000-23029 (domyślne UDP_PORTS) jest mocno zalecane -- bez niego węzły dostają status Strict NAT, a wiele sesji VPN się nie udaje, co poważnie obniża przychód. Ważne: po pierwszym uruchomieniu ustaw portfel beneficjenta (rozliczeniowy) przez WebUI węzła lub CLI zgodnie ze swoim kontem MystNodes -- to łączy zarobki on-chain z Twoim panelem w chmurze."
+  source: "6b907767d949"
 mysterium.payment.minimum_payout:
   text: "5 MYST"
   source: "6295c6ec8d64"
@@ -2213,8 +2228,8 @@ mysterium.payout.notes:
   text: "Portfel beneficjenta ustawia się PO wdrożeniu, przez TequilAPI lub WebUI węzła -- nie przez zmienną środowiskową, więc nie da się go odczytać ze specyfikacji kontenera."
   source: "1f9c67dc895a"
 mysterium.collector.credential_hint:
-  text: "Użyj e-maila i hasła swojego konta MystNodes (tych samych co w <a href='https://my.mystnodes.com' target='_blank'>my.mystnodes.com</a>)."
-  source: "33e956b7b9ad"
+  text: "Użyj e-maila i hasła swojego konta MystNodes."
+  source: "ce65d2808f14"
 mysterium.referral.bonus.referrer:
   text: "Od 1% do 5% miesięcznych zarobków zakwalifikowanych znajomych, zależnie od poziomu (znajomy kwalifikuje się po 14 dniach pracy w miesiącu; tylko domowe adresy IP)"
   source: "0988f6e5e5c1"
@@ -2296,6 +2311,12 @@ nodepay.daily_reward.what:
 nodepay.daily_reward.how:
   text: "Otwórz aplikację Nodepay i wykonaj codzienny check-in."
   source: "14b23e661d9d"
+nodepay.referral.bonus.referrer:
+  text: "Brak opublikowanych informacji"
+  source: "93cfc7b8043f"
+nodepay.referral.bonus.referee:
+  text: "Brak opublikowanych informacji"
+  source: "93cfc7b8043f"
 nodepay.rating.cons.0.text:
   text: "Aktualna dokumentacja Nodepay wiąże nagrody za sygnały z aktywnym wkładem, takim jak odpowiadanie na pytania i udostępnianie sygnałów."
   source: "dd770aea7b63"
@@ -2420,8 +2441,8 @@ nosana.short_description:
   text: "Moc obliczeniowa GPU na Solanie - tokeny NOS"
   source: "5c0c1354d098"
 nosana.earnings.notes:
-  text: "Mocniejsze karty zarabiają więcej. Zarobki zależą od dostępności zadań i modelu GPU. Wymaga karty NVIDIA, Linuksa, Dockera i Nosana CLI. Płatności w tokenie NOS na Solanie."
-  source: "86aaa13b7c21"
+  text: "Zarobki zależą od dostępności zadań i modelu GPU. Wymaga karty NVIDIA, Linuksa, Dockera i Nosana CLI. Płatności w tokenie NOS na Solanie."
+  source: "8fa0b44d0748"
 nosana.payment.frequency:
   text: "Po ukończeniu każdego zadania"
   source: "4d299a0eeedb"
@@ -2612,8 +2633,8 @@ packetstream.docker.env.CID.label:
   text: "Client ID"
   source: "8726db013948"
 packetstream.docker.env.CID.description:
-  text: "Zaloguj się na <a href=\"https://packetstream.io/dashboard\">packetstream.io/dashboard</a> → kliknij Setup na pasku bocznym → Twój CID jest widoczny w poleceniu Docker"
-  source: "98b278da2ff7"
+  text: "Zaloguj się na panelu PacketStream → kliknij Setup na pasku bocznym → Twój CID jest widoczny w poleceniu Docker"
+  source: "f378c6946954"
 packetstream.docker.health_signals.0.means:
   text: "PacketStream odrzuca adres IP tej kopii jako niedomowy, więc nic ona nie zarabia. Uruchom ją na maszynie podłączonej do domowego łącza internetowego albo usuń tę kopię."
   source: "fd7c962a931b"
@@ -2633,8 +2654,8 @@ packetstream.payout.notes:
   text: "Saldo przechowuje PacketStream; wypłacane na żądanie."
   source: "cf5fc7ddda3b"
 packetstream.collector.credential_hint:
-  text: "Zaloguj się na <a href='https://packetstream.io' target='_blank'>packetstream.io</a>, naciśnij F12 → Application → Cookies, skopiuj wartość ciasteczka <b>auth</b> (to JWT)."
-  source: "15bae9d455f5"
+  text: "Zaloguj się na panelu PacketStream, naciśnij F12 → Application → Cookies, skopiuj wartość ciasteczka <b>auth</b> (to JWT)."
+  source: "a966455defb9"
 packetstream.referral.bonus.referrer:
   text: "20% ich zarobków z przepustowości (czasowy bonus Packeter)"
   source: "964a44bb9e65"
@@ -2720,8 +2741,8 @@ passiveapp.rating.cons.0.text:
   text: "Regulamin pozwala Passive App anulować zgromadzone zarobki z powodu niedokładnych, nieaktualnych lub niepełnych danych konta."
   source: "823292774ed4"
 passiveapp.rating.cons.1.text:
-  text: "Regulamin podaje PassiveApp.com jako stronę umowy i nie podaje prawnej nazwy firmy."
-  source: "d3b93a773e98"
+  text: "Warunki identyfikują operatora wyłącznie przez nazwę domeny i nie podają nazwy firmy."
+  source: "31dcb0968c3a"
 passiveapp.rating.cons.2.text:
   text: "Passive App może anulować zgromadzone zarobki, jeśli zawiesi lub zamknie konto z powodu danych, które uzna za niedokładne, nieaktualne lub niepełne."
   source: "0ca0385cbab5"
@@ -2744,8 +2765,8 @@ proxybase.description:
   text: "ProxyBase to platforma udostępniania przepustowości, która płaci użytkownikom w kryptowalutach za udostępnianie nieużywanego łącza internetowego. Klienta peer uwierzytelniasz tokenem dostępu (Access Token) z panelu. Najwięcej zarabiają IP domowe, ale obsługiwane są też IP z centrów danych. Oficjalny wieloarchitekturowy obraz Docker (amd64/arm64/armv7).\n"
   source: "7a558682be11"
 proxybase.short_description:
-  text: "proxybase.org - udostępnianie przepustowości, wypłaty w kryptowalutach, logowanie tokenem dostępu. Żaden portfel nie jest generowany"
-  source: "5224bb16fee4"
+  text: "ProxyBase - udostępnianie przepustowości, wypłaty w kryptowalutach, logowanie tokenem dostępu. Żaden portfel nie jest generowany"
+  source: "9ce191987134"
 proxybase.docker.env.ID.label:
   text: "Token dostępu"
   source: "f9db72ced1ee"
@@ -2753,8 +2774,8 @@ proxybase.docker.env.NAME.label:
   text: "Nazwa urządzenia"
   source: "6415f86bc24f"
 proxybase.docker.env.ID.description:
-  text: "Zaloguj się na <a href=\"https://peer.proxybase.org/dashboard/login?referral=nXzS3c6iTO\">peer.proxybase.org/dashboard</a> → skopiuj swój Access Token (widoczny w poleceniu Docker na stronie konfiguracji)"
-  source: "3571c2e99729"
+  text: "Zaloguj się na panelu ProxyBase → skopiuj swój Access Token (widoczny w poleceniu Docker na stronie konfiguracji)"
+  source: "52c25f326a14"
 proxybase.docker.env.NAME.description:
   text: "Dowolna nazwa (bez spacji) identyfikująca to urządzenie w Twoim panelu ProxyBase"
   source: "906ebedecbc7"
@@ -2773,6 +2794,12 @@ proxybase.cashout.notes:
 proxybase.payout.notes:
   text: "Zarobki narastają na KONCIE ProxyBase, do którego należy token dostępu, i są wypłacane z panelu na żądanie. Klient peer nie ma portfela, a kontener nie przechowuje stanu -- docker.volumes jest puste. Nie myl z proxybase-xyz (ProxyBase Markets, ta sama organizacja), który naprawdę tworzy lokalny portfel i deklaruje go jako krytyczny wolumen."
   source: "3b630846bb51"
+proxybase.referral.bonus.referrer:
+  text: "Brak opublikowanych informacji"
+  source: "93cfc7b8043f"
+proxybase.referral.bonus.referee:
+  text: "Brak opublikowanych informacji"
+  source: "93cfc7b8043f"
 proxybase.rating.cons.0.text:
   text: "ProxyBase zmienił klienta peer w 2026 i wyłączył stary backend, więc kontenery na starym obrazie dalej działały, ale przestały zarabiać."
   source: "452b38e35357"
@@ -2801,8 +2828,8 @@ proxybase-xyz.description:
   text: "ProxyBase Markets to rynek proxy SOCKS5 stworzony dla agentów AI. Sprzedawcy uruchamiają lekki demon CLI w Rust, który łączy się przez WebSocket i przekazuje ruch kupujących przez ich łącze internetowe, zarabiając USDC w sieci Tempo Chain za każdy sprzedany GB. Obsługuje tryb bezpośredni (własna przepustowość) i upstream (odsprzedaż zewnętrznych proxy) z automatycznym ponownym łączeniem. Kupujący kupują sesje proxy według kraju, dostawcy internetu i przepustowości. Płatności przechodzą przez Machine Payments Protocol (MPP) w sieci Tempo Chain. Link polecający jest dla kupujących: kupujący, który otworzy przez niego konsolę, dostaje 10% więcej przy pierwszej wpłacie.\n"
   source: "f130fd8beea7"
 proxybase-xyz.short_description:
-  text: "proxybase.xyz - rynek SOCKS5 dla agentów AI, wypłaty w USDC. Generuje portfel, którego wolumen przechowuje jedyną kopię klucza"
-  source: "818327893d5b"
+  text: "ProxyBase Markets - rynek SOCKS5 dla agentów AI, wypłaty w USDC. Generuje portfel, którego wolumen przechowuje jedyną kopię klucza"
+  source: "f7e6c3b1e399"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "URL API backendu"
   source: "b5e52c6b16d5"
@@ -2876,8 +2903,8 @@ proxylite.docker.env.USER_ID.label:
   text: "ID użytkownika"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "Zaloguj się na <a href=\"https://lk.proxylite.ru\">lk.proxylite.ru</a> → Twój User ID jest widoczny na głównej stronie panelu obok e-maila. Potrzebujesz konta? Zarejestruj się przez <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
-  source: "e6a7e1aa42c4"
+  text: "Zaloguj się na panelu ProxyLite → Twój User ID jest widoczny na głównej stronie panelu obok e-maila. Potrzebujesz konta? Zarejestruj się przez <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
+  source: "36bfbcb98154"
 proxylite.earnings.notes:
   text: "IP domowe zarabiają więcej. Łącza VPS i z centrów danych są akceptowane po niższych stawkach."
   source: "d4c0149d1143"
@@ -2939,8 +2966,8 @@ proxyrack.docker.env.UUID.description:
   text: "Unikalny 64-znakowy szesnastkowy ID dla każdego urządzenia. Wygeneruj go poleceniem: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "Zaloguj się na <a href=\"https://peer.proxyrack.com\">peer.proxyrack.com</a> → klucz API jest widoczny na głównej stronie panelu (jeśli go podasz, urządzenie zarejestruje się automatycznie). Potrzebujesz konta? Zarejestruj się przez <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
-  source: "96df71a6ca26"
+  text: "Zaloguj się na panelu ProxyRack → klucz API jest widoczny na głównej stronie panelu (jeśli go podasz, urządzenie zarejestruje się automatycznie). Potrzebujesz konta? Zarejestruj się przez <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
+  source: "1828492ae022"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "Przyjazna nazwa urządzenia w panelu"
   source: "df01af60b81c"
@@ -2966,8 +2993,14 @@ proxyrack.payout.notes:
   text: "Saldo przechowuje ProxyRack; wypłacane na żądanie."
   source: "08371935705e"
 proxyrack.collector.credential_hint:
-  text: "Zaloguj się na <a href='https://peer.proxyrack.com' target='_blank'>peer.proxyrack.com</a>, naciśnij F12 → Network, znajdź dowolne zapytanie API i skopiuj wartość nagłówka <b>Api-Key</b>. Potrzebujesz konta? Zarejestruj się przez <a href='https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn' target='_blank'>peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>."
-  source: "8f7aa2aa70be"
+  text: "Zaloguj się na panelu ProxyRack, naciśnij F12 → Network, znajdź dowolne zapytanie API i skopiuj wartość nagłówka <b>Api-Key</b>."
+  source: "c5fcf5042733"
+proxyrack.referral.bonus.referrer:
+  text: "Brak opublikowanych informacji"
+  source: "93cfc7b8043f"
+proxyrack.referral.bonus.referee:
+  text: "Brak opublikowanych informacji"
+  source: "93cfc7b8043f"
 proxyrack.requirements.note:
   text: "Proxyrack podaje limit 500 urządzeń na KONTO i brak limitu na IP. IP z centrów danych są akceptowane, ale przenoszone do niższej stawki."
   source: "7825f1f0ee9e"
@@ -3017,8 +3050,8 @@ repocket.docker.env.RP_EMAIL.description:
   text: "E-mail Twojego konta Repocket"
   source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Twój klucz API Repocket — zaloguj się na <a href=\"https://app.repocket.com/dashboard/share-internet\">repocket.com</a> i skopiuj klucz API widoczny na stronie Bandwidth sharing w sekcji „Use this API key with Docker” (to NIE jest hasło do konta). Potrzebujesz konta? Zarejestruj się przez <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "7e1eafc8a20f"
+  text: "Twój klucz API Repocket — zaloguj się na panelu Repocket i skopiuj klucz API widoczny na stronie Bandwidth sharing w sekcji „Use this API key with Docker” (to NIE jest hasło do konta). Potrzebujesz konta? Zarejestruj się przez <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
+  source: "f2a1eb6e3863"
 repocket.earnings.notes:
   text: "IP domowe zarabiają więcej. IP z VPS i centrów danych są akceptowane, ale po niższych stawkach."
   source: "aca747392709"
@@ -3035,8 +3068,8 @@ repocket.payout.notes:
   text: "Saldo przechowuje Repocket; wypłacane na żądanie."
   source: "433a8673024f"
 repocket.collector.credential_hint:
-  text: "Użyj e-maila i hasła swojego konta Repocket (tych samych co w <a href='https://app.repocket.com/dashboard/share-internet' target='_blank'>repocket.com</a>). Potrzebujesz konta? Zarejestruj się przez <a href='https://link.repocket.com/b1zM' target='_blank'>link.repocket.com/b1zM</a>."
-  source: "a2beef19fce1"
+  text: "Użyj e-maila i hasła swojego konta Repocket."
+  source: "8ec1e1042ed2"
 repocket.referral.bonus.referrer:
   text: "$2, gdy polecona osoba zarobi $7, a potem 5% jej zarobków dożywotnio"
   source: "cac3b7365190"
@@ -3221,8 +3254,8 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.label:
   text: "Katalog danych"
   source: "e5e630e5c8d5"
 sia-hostd.docker.env.HOSTD_WALLET_SEED.description:
-  text: "Fraza seed BIP-39, która kontroluje portfel Siacoin hosta. Wygeneruj ją poleceniem `docker run --rm ghcr.io/siafoundation/hostd seed` i zrób jej kopię zapasową -- to JEDYNY sposób dostępu do zarobków"
-  source: "b6567587dec1"
+  text: "Fraza seed BIP-39, która kontroluje portfel Siacoin hosta. CashPilotClub tworzy ją przy wdrożeniu i pokazuje raz; starszy klient prosi o nią tutaj, a możesz ją wygenerować poleceniem `docker run --rm ghcr.io/siafoundation/hostd seed`. Zrób jej kopię zapasową -- to JEDYNY sposób dostępu do zarobków"
+  source: "da2ed891c632"
 sia-hostd.docker.env.HOSTD_API_PASSWORD.description:
   text: "Hasło do interfejsu WWW hostd i lokalnego API (BasicAuth). Dowolne długie hasło"
   source: "8008360c6e3f"
@@ -3329,8 +3362,8 @@ spide.rating.cons.0.text:
   text: "Spide może anulować naliczone zarobki, jeśli uzna, że dane konta są nieprawidłowe lub niekompletne."
   source: "dca3017f048f"
 spide.rating.cons.1.text:
-  text: "Regulamin Spide wskazuje operatora jedynie jako Spide.network."
-  source: "97624ab8758e"
+  text: "Warunki identyfikują operatora wyłącznie przez nazwę domeny i nie podają nazwy firmy."
+  source: "31dcb0968c3a"
 spide.rating.cons.2.text:
   text: "Regulamin Spide zabrania używania jego aplikacji na serwerach lub z VPN-ami albo proxy."
   source: "dd88a607f49c"
@@ -3476,8 +3509,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Ścieżka na hoście, na dysku talerzowym (HDD), na dane Storj. Wymaga co najmniej 550GB wolnego miejsca"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "Przed pierwszym uruchomieniem zainicjuj konfigurację węzła: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest\n"
-  source: "8dbddeb01bd7"
+  text: "Przed pierwszym uruchomieniem zainicjuj konfigurację węzła: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "2d4cd46cc535"
 storj.docker.critical_volumes.0.holds:
   text: "Tożsamość węzła. Jej ID jest powiązane z proof-of-work, a ponowne wygenerowanie zajmuje godziny; nie da się jej odtworzyć z kopii zapasowej czegokolwiek innego. Jej utrata oznacza przepadek wstrzymanego salda wypłat."
   source: "23b24ee72d12"
@@ -3844,6 +3877,12 @@ titan.payment.frequency:
 titan.payout.notes:
   text: "Jeszcze nieustalone: CashPilot nie sprawdził jeszcze, gdzie ta usługa przechowuje Twoje zarobki."
   source: "8d61a71de590"
+titan.referral.bonus.referrer:
+  text: "20% punktów za czas działania rozszerzenia osób, które zaprosisz, i 10% takich punktów od osób zaproszonych przez nie, dopóki używają rozszerzenia. Dodatkowo 2500 TNTIP, gdy zaproszona przez ciebie osoba uzbiera 100 godzin działania rozszerzenia przez domowe łącze."
+  source: "322c22bd4697"
+titan.referral.bonus.referee:
+  text: "5000 TNTIP po zebraniu 100 godzin działania rozszerzenia przez domowe łącze."
+  source: "a3e474a9b3b7"
 titan.rating.cons.0.text:
   text: "Sieć testowa Galileo firmy Titan wypłacała nagrody dla węzłów w TNT4. Węzeł online bez przydzielonego zadania nic nie zarabiał."
   source: "ff1b6fe92d90"
@@ -3884,8 +3923,8 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.label:
   text: "Nazwa urządzenia"
   source: "155106be1173"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.description:
-  text: "Zaloguj się na <a href=\"https://app.traffmonetizer.io/sign-in?aff=2111758\">app.traffmonetizer.io</a>, naciśnij F12 → Application → Local Storage → kliknij <code>https://app.traffmonetizer.io</code> → skopiuj wartość <code>authToken</code> (około 54 znaków: cyfry, znak <code>|</code>, a potem litery i cyfry)"
-  source: "94912e2bae8a"
+  text: "Zaloguj się na panelu Traffmonetizer, naciśnij F12 → Application → Local Storage → kliknij wpis witryny Traffmonetizer → skopiuj wartość <code>authToken</code> (około 54 znaków: cyfry, znak <code>|</code>, a potem litery i cyfry)"
+  source: "d334a8b208cc"
 traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Nazwa wyświetlana w panelu do zarządzania urządzeniami"
   source: "89a674907060"
@@ -3908,8 +3947,8 @@ traffmonetizer.payout.notes:
   text: "USDT w sieci zapisanej w ustawieniach wypłat profilu (Solana, TON, Arbitrum lub Tron) albo przelew bankowy. Adres jest w ustawieniach Traffmonetizer, a nie w kontenerze."
   source: "d0692ca0a738"
 traffmonetizer.collector.credential_hint:
-  text: "Zaloguj się na <a href='https://app.traffmonetizer.io/sign-in?aff=2111758' target='_blank'>app.traffmonetizer.io</a>, naciśnij F12 → Application → Local Storage → wartość <b>authToken</b> (około 54 znaków: cyfry, znak <code>|</code>, a potem litery i cyfry)."
-  source: "8e328668bca3"
+  text: "Zaloguj się na panelu Traffmonetizer, naciśnij F12 → Application → Local Storage → wartość <b>authToken</b> (około 54 znaków: cyfry, znak <code>|</code>, a potem litery i cyfry)."
+  source: "124e0499316a"
 traffmonetizer.referral.bonus.referrer:
   text: "10% każdej wypłaty, którą zlecą"
   source: "5f4e86916609"
@@ -4034,8 +4073,8 @@ unmineable.disclosure.isp_risk:
   text: "Niektóre sieci i serwery DNS blokują połączenia z pulami kopania."
   source: "6e2ea365730d"
 unmineable.disclosure.account_rules:
-  text: "Konto nie jest potrzebne. Tożsamością są adres i moneta, a ich statystyki każdy może odczytać na unmineable.com."
-  source: "1e3669950a46"
+  text: "Konto nie jest potrzebne. Tożsamością są adres i moneta, a ich statystyki każdy może odczytać na unMineable."
+  source: "a3e09810ac63"
 unmineable.rating.cons.0.text:
   text: "Nieodebrane nagrody mogą przepaść po sześciu miesiącach bez nagrody za kopanie lub polecenie."
   source: "7b6fa0f071ee"
@@ -4090,6 +4129,12 @@ uprock.daily_reward.what:
 uprock.daily_reward.how:
   text: "Otwórz aplikację UpRock na każdym urządzeniu i zrób check-in."
   source: "35a38abd3112"
+uprock.referral.bonus.referrer:
+  text: "10% zarobków z kopania poleconej osoby w jej pierwszym tygodniu, potem 1%, dopóki kopie, w UPT"
+  source: "5952b5fe58b4"
+uprock.referral.bonus.referee:
+  text: "Brak opublikowanych informacji"
+  source: "93cfc7b8043f"
 uprock.rating.cons.0.text:
   text: "UpRock nie pozwala serwerom i maszynom wirtualnym zarabiać domowej stawki podstawowej aplikacji."
   source: "73d4e14c0225"
@@ -4124,8 +4169,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "Hasło"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "E-mail Twojego konta URnetwork (login, którego używasz na <a href=\"https://ur.io\" target=\"_blank\">ur.io</a>). Konta utworzone przez logowanie Google/Apple muszą najpierw mieć ustawione hasło. Potrzebujesz konta? Zarejestruj się przez <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
-  source: "d3842d2e50db"
+  text: "E-mail Twojego konta URnetwork. Konta utworzone przez logowanie Google/Apple muszą najpierw mieć ustawione hasło. Potrzebujesz konta? Zarejestruj się przez <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
+  source: "d15533056fb7"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "Hasło Twojego konta URnetwork (bez spacji). Używane przy logowaniu auth-provide dostawcy; sesja jest potem przechowywana w wolumenie danych."
   source: "e8c9783f68ce"
@@ -4169,8 +4214,8 @@ urnetwork.rating.pros.4.text:
   text: "URnetwork płaci opłatę sieciową, gdy w Twoim imieniu odbiera nagrody settlement v2."
   source: "3d9a5e23b7a9"
 vast-ai.description:
-  text: "Vast.ai to chmurowy rynek GPU, na którym wynajmujesz swoją kartę NVIDIA badaczom i programistom AI/ML. Platforma natywnie oparta na Dockerze, na której samodzielnie ustalasz stawki godzinowe. Twoja karta zarabia tylko wtedy, gdy jest wynajęta. Wymaga karty NVIDIA z aktualnymi sterownikami i stabilnego łącza internetowego. Przychód mocno zależy od modelu GPU, strategii cenowej i popytu na rynku.\n"
-  source: "db5da7a9492b"
+  text: "Vast.ai to chmurowy rynek GPU, na którym wynajmujesz swoją kartę NVIDIA badaczom i programistom AI/ML. Platforma natywnie oparta na Dockerze, na której samodzielnie ustalasz stawki godzinowe. Wymaga karty NVIDIA z aktualnymi sterownikami i stabilnego łącza internetowego. Przychód mocno zależy od modelu GPU, strategii cenowej i popytu na rynku.\n"
+  source: "c766e59acdfe"
 vast-ai.short_description:
   text: "Rynek GPU - ustalasz własne ceny"
   source: "ed7c99e3703b"
@@ -4181,8 +4226,8 @@ vast-ai.docker.env.VAST_API_KEY.description:
   text: "Klucz API hosta Vast.ai z panelu"
   source: "434902a5680d"
 vast-ai.earnings.notes:
-  text: "Karta zarabia tylko wtedy, gdy jest wynajęta, a RTX 4090 zarabia więcej niż RTX 3090. Wykorzystanie bywa różne. Wymaga karty NVIDIA, hosta z Linuksem, Dockera i nvidia-container-toolkit. Ceny ustalasz samodzielnie."
-  source: "d8dd6846420f"
+  text: "Wykorzystanie bywa różne. Wymaga karty NVIDIA, hosta z Linuksem, Dockera i nvidia-container-toolkit. Ceny ustalasz samodzielnie."
+  source: "ee0bd1e940c4"
 vast-ai.payment.frequency:
   text: "Co tydzień (w piątki)"
   source: "08d2916f2ff6"
@@ -4235,14 +4280,14 @@ vast-ai.rating.pros.4.text:
   text: "Trzech recenzentów na Trustpilot, którzy udostępniają maszyny na Vast.ai, pisze w lipcu i sierpniu 2026, że wsparcie odpowiedziało im w sprawie problemu z udostępnianą maszyną. Jeden pisze, że do pierwszej odpowiedzi trzeba było kilka razy wymienić wiadomości."
   source: "e7d528f59830"
 wipter.description:
-  text: "Wipter to platforma udostępniania przepustowości dostępna na Windows, Mac, Linuksa i Androida. Deklaruje wypłatę do $1/GB udostępnionej przepustowości przy minimalnym progu wypłaty $20. Platforma działa podobnie jak klasyczne aplikacje udostępniania przepustowości, kierując legalny ruch przez łącza domowe.\n"
-  source: "4c6a5b747327"
+  text: "Wipter to platforma udostępniania przepustowości dostępna na Windows, Mac, Linuksa i Androida. Platforma działa podobnie jak klasyczne aplikacje udostępniania przepustowości, kierując legalny ruch przez łącza domowe.\n"
+  source: "0c5294cd92c9"
 wipter.short_description:
-  text: "Udostępnianie przepustowości - deklaruje do $1/GB, min. wypłata $20"
-  source: "01d7d7fa2c7d"
+  text: "Udostępnianie przepustowości - min. wypłata $20"
+  source: "98dd1c34aeb2"
 wipter.earnings.notes:
-  text: "Deklaruje do $1/GB, ale rzeczywiste zarobki są niższe. Minimalna wypłata $20. Zarobki mocno zależą od lokalizacji i popytu."
-  source: "2be529de3995"
+  text: "Minimalna wypłata $20. Zarobki mocno zależą od lokalizacji i popytu."
+  source: "aedc12f86679"
 wipter.payment.frequency:
   text: "Na żądanie"
   source: "be820103712e"
@@ -4370,8 +4415,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "Aktualizuj klienta przy starcie"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "Zaloguj się na <a href=\"https://antgain.app/dashboard/settings\">antgain.app/dashboard/settings</a> i znajdź <b>API Key</b> w Account Settings. Jeśli klucza jeszcze nie ma, kliknij <b>Generate API Key</b>, a potem go skopiuj. Zachowaj go w tajemnicy, jak hasło. Jeśli wygenerujesz go ponownie, wdróż ponownie każdy kontener AntGain z nowym kluczem i zachowaj jego wolumen. Potrzebujesz konta? Zarejestruj się przez <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
-  source: "e7e72c801d3e"
+  text: "Zaloguj się na panelu AntGain i znajdź <b>API Key</b> w Account Settings. Jeśli klucza jeszcze nie ma, kliknij <b>Generate API Key</b>, a potem go skopiuj. Zachowaj go w tajemnicy, jak hasło. Jeśli wygenerujesz go ponownie, wdróż ponownie każdy kontener AntGain z nowym kluczem i zachowaj jego wolumen. Potrzebujesz konta? Zarejestruj się przez <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
+  source: "cf65cf046f19"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "Zostaw 0. W CashPilotClub aktualizacja przy starcie nie może zapisać klienta (kontener jako root nie ma uprawnienia do obchodzenia ochrony przed zapisem), więc 1 tylko zapisuje w logu nieudaną aktualizację. AntGain nadal może aktualizować działającego klienta."
   source: "268a96979c09"
@@ -4418,8 +4463,8 @@ antgain.rating.cons.0.text:
   text: "AntGain nie podaje nazwy firmy, adresu ani jurysdykcji w regulaminie, polityce prywatności ani na stronach About i Contact. Jedyne kontakty to formularz pomocy technicznej i adres e-mail."
   source: "8be83c841f22"
 antgain.rating.cons.1.text:
-  text: "Domenę antgain.app zarejestrowano 8 września 2025."
-  source: "8b97128fca38"
+  text: "Domenę AntGain zarejestrowano 8 września 2025."
+  source: "8e2a30aeb58b"
 antgain.rating.cons.2.text:
   text: "Regulamin opisuje usługę udostępniania przepustowości, która udostępnia Twoją przepustowość internetu, ale ani on, ani strony pomocy nie mówią, kto z niej korzysta, w jakim celu ani jak ci klienci są sprawdzani."
   source: "809c7cd971f4"
@@ -4550,11 +4595,11 @@ kryptex-etc.rating.pros.6.text:
   text: "Kryptex otworzył swoje pule kopania na bezpośredni dostęp w sierpniu 2022 roku."
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "Jeszcze nieudowodnione: jedyne relacje o wypłatach, jakie znaleźliśmy, to opinie w sklepach z aplikacjami. Trees App płaci za przepustowość internetu, którą Twoje urządzenie udostępnia, gdy działa aplikacja. Centrum pomocy podaje $0.10 za GB udostępniony na komputerze. Trees Research Inc. sprzedaje tę przepustowość swojej spółce powiązanej Proxidize Ltd, która odsprzedaje ją do badań rynku, porównywania cen i monitorowania wyników wyszukiwania, a z kwalifikującego się udostępniania finansuje sadzenie drzew. Nie ma obrazu Docker ani klienta na Linuksa, więc CashPilotClub nie może go wdrożyć: aplikację na Windows, macOS lub Androida instalujesz samodzielnie. Zarabia tylko jedno urządzenie na sieć (adres IP). Wypłaty idą przez Tremendous od $5, na PayPal, Cash App, Venmo, karty przedpłacone, karty podarunkowe lub, w niektórych regionach, na konto bankowe.\n"
-  source: "d79490c9e191"
+  text: "Użytkownicy piszą w opiniach w sklepach z aplikacjami, że otrzymali wypłaty, a my nie otrzymaliśmy jeszcze żadnej. Trees App płaci za przepustowość internetu, którą Twoje urządzenie udostępnia, gdy działa aplikacja. Centrum pomocy podaje $0.10 za GB udostępniony na komputerze. Trees Research Inc. sprzedaje tę przepustowość swojej spółce powiązanej Proxidize Ltd, która odsprzedaje ją do badań rynku, porównywania cen i monitorowania wyników wyszukiwania, a z kwalifikującego się udostępniania finansuje sadzenie drzew. Nie ma obrazu Docker ani klienta na Linuksa, więc CashPilotClub nie może go wdrożyć: aplikację na Windows, macOS lub Androida instalujesz samodzielnie. Zarabia tylko jedno urządzenie na sieć (adres IP). Wypłaty idą przez Tremendous od $5, na PayPal, Cash App, Venmo, karty przedpłacone, karty podarunkowe lub, w niektórych regionach, na konto bankowe.\n"
+  source: "b00e75f427e5"
 trees-app.short_description:
-  text: "Jeszcze nieudowodnione. Aplikacja do udostępniania przepustowości - $0.10/GB na komputerze, minimum $5 przez Tremendous"
-  source: "ee2b4bdf3c23"
+  text: "Aplikacja do udostępniania przepustowości - $0.10/GB na komputerze, minimum $5 przez Tremendous"
+  source: "90ef2a69e45d"
 trees-app.earnings.notes:
   text: "Centrum pomocy podaje $0.10 za GB udostępniony na komputerze i mówi, że zarobki zależą od szybkości internetu i popytu w Twojej okolicy, więc to, ile zarabia urządzenie, zależy od tego, ile GB udostępnia. Niezmierzone na naszej własnej flocie. Zarobki podawane przez recenzentów w Google Play mogą obejmować bonus $2 za rejestrację i zarobki z poleceń."
   source: "6c13abe1513f"
@@ -4562,8 +4607,8 @@ trees-app.payment.frequency:
   text: "Na żądanie"
   source: "be820103712e"
 trees-app.cashout.notes:
-  text: "Zleć wypłatę w aplikacji lub na stronie Balance w dashboard.trees.app, gdy saldo osiągnie $5. Trees App sprawdza pierwszą ręcznie, w ciągu 1-3 dni roboczych; kolejne są zwykle realizowane od razu lub w ciągu 24 godzin. Wypłata przychodzi jako e-mail z Tremendous od \"Trees App via Tremendous\". Kliknij Redeem i wybierz PayPal, Cash App, Venmo, kartę przedpłaconą, kartę podarunkową lub, w niektórych regionach, przelew bankowy. Pobierana jest opłata za realizację; nie jest stała, zależy od metody i regionu, a Tremendous pokazuje ją przed potwierdzeniem."
-  source: "69eeb5cf5672"
+  text: "Zleć wypłatę w aplikacji lub na stronie Balance w panelu Trees App, gdy saldo osiągnie $5. Trees App sprawdza pierwszą ręcznie, w ciągu 1-3 dni roboczych; kolejne są zwykle realizowane od razu lub w ciągu 24 godzin. Wypłata przychodzi jako e-mail z Tremendous od \"Trees App via Tremendous\". Kliknij Redeem i wybierz PayPal, Cash App, Venmo, kartę przedpłaconą, kartę podarunkową lub, w niektórych regionach, przelew bankowy. Pobierana jest opłata za realizację; nie jest stała, zależy od metody i regionu, a Tremendous pokazuje ją przed potwierdzeniem."
+  source: "3ab34951f76a"
 trees-app.payout.notes:
   text: "Saldo przechowuje Trees Research Inc. i wypłaca je na żądanie w USD przez Tremendous. Nie ma adresu portfela, więc nie ma salda on-chain do pokazania."
   source: "e39dffc5ab9c"
@@ -4622,17 +4667,20 @@ trees-app.rating.cons.10.text:
   text: "Kilku recenzentów w Google Play mówi, że zarobki mocno spadają po pierwszej wypłacie lub w pobliżu minimum $5."
   source: "d6ad2f615282"
 trees-app.rating.cons.11.text:
-  text: "Domenę trees.app zarejestrowano w marcu 2025."
-  source: "f1510b733294"
+  text: "Domenę Trees App zarejestrowano w marcu 2025."
+  source: "b00e85daf867"
 trees-app.rating.pros.0.text:
   text: "Kilku recenzentów w Google Play mówi, że wypłaciło środki między lipcem a grudniem 2026, np. w recenzjach z 18 lipca i 2 listopada."
   source: "357473be8b95"
 trees-app.rating.pros.1.text:
-  text: "Wypłaty zaczynają się od $5 i mogą trafić na PayPal, konto bankowe lub karty podarunkowe."
-  source: "d61def561fa0"
+  text: "W zależności od regionu można otrzymać wypłatę przez PayPal, na konto bankowe lub w formie kart podarunkowych."
+  source: "b6f4d11d7143"
 trees-app.rating.pros.2.text:
   text: "Regulamin wskazuje nabywcę, Proxidize Ltd, i zastosowania jego klientów, takie jak badania rynku, porównywanie cen i monitorowanie wyników wyszukiwania."
   source: "d4b4cac00086"
 trees-app.rating.pros.3.text:
   text: "Regulamin wskazuje operatora, Trees Research Inc., spółkę z Delaware z adresem w Nowym Jorku."
   source: "179bbd1d9e0f"
+trees-app.rating.pros.4.text:
+  text: "Wypłaty są możliwe od $5."
+  source: "a05ba8be0bae"

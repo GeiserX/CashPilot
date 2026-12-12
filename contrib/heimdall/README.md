@@ -1,6 +1,6 @@
 # Heimdall app submission
 
-Everything needed to list CashPilot on [Heimdall](https://apps.heimdall.site/)
+Everything needed to list CashPilotClub on [Heimdall](https://apps.heimdall.site/)
 as an **enhanced** app: a tile showing live earnings and running-service count,
 not just a link.
 
@@ -10,7 +10,7 @@ API they call. Nothing here is used at runtime.
 ## Why enhanced rather than foundation
 
 Heimdall apps build their own HTTP request attributes, so they can send an
-`Authorization` header; 25 apps in their repo already do. CashPilot already
+`Authorization` header; 25 apps in their repo already do. CashPilotClub already
 accepts Bearer auth (`app/auth.py`, checked before the session cookie), so an
 enhanced tile needs **no server change at all**.
 
@@ -37,7 +37,7 @@ Their process requires a **request first**, and warns that poorly made requests
 are deleted. Steps 1–2 are a web form and cannot be scripted.
 
 1. Go to <https://apps.heimdall.site/> and click **Request a new application**.
-   CashPilot is not among their 660 apps, so a request is required. Fill in:
+   CashPilotClub is not among their 660 apps, so a request is required. Fill in:
 
    | Field | Value |
    |---|---|

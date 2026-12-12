@@ -1,10 +1,10 @@
 # Moving your Mysterium node behind the fence
 
-Through 2.0.6, CashPilot ran a [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
+Through 2.0.6, CashPilotClub ran a [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE)
 node on the host's network. From 2.0.7 it runs in its own network namespace
 on the fenced earner bridge, like every other earner, and the worker starts it
 only once the LAN fence is confirmed. That is the `on` isolation mode. On a
-network of your own (`CASHPILOT_CONTAINER_NETWORK`) CashPilot writes and checks
+network of your own (`CASHPILOT_CONTAINER_NETWORK`) CashPilotClub writes and checks
 no fence, so your firewall rules, tested from inside the node, are what keep it
 off your LAN.
 [Mysterium on the fenced bridge](isolation.md#mysterium-on-the-fenced-bridge)
@@ -21,7 +21,7 @@ redeploy it. Nothing moves on its own, so you choose when.
   sends to your LAN, the host, a tailnet or cloud metadata.
 - Its UDP range (`UDP_PORTS`) is published 1:1 on the host, so the forward on
   your router stays the same, as long as the range does. A node deployed
-  before CashPilot set `UDP_PORTS` comes back on the catalog's default range,
+  before CashPilotClub set `UDP_PORTS` comes back on the catalog's default range,
   not the ports it used before: after the redeploy, run
   `docker inspect cashpilot-mysterium --format '{{range .Config.Env}}{{println .}}{{end}}' | grep UDP_PORTS`
   and make the router forward match that range. Read [Choosing the UDP port range](#choosing-the-udp-port-range)
@@ -63,8 +63,8 @@ The node runs only in two modes:
 
 | Mode | Where the node runs |
 |---|---|
-| `on` | behind CashPilot's fence, on `cashpilot-isolated` |
-| your own network (`CASHPILOT_CONTAINER_NETWORK` set) | on your network. CashPilot writes no fence there, so your firewall rules are the only thing keeping it off your LAN |
+| `on` | behind CashPilotClub's fence, on `cashpilot-isolated` |
+| your own network (`CASHPILOT_CONTAINER_NETWORK` set) | on your network. CashPilotClub writes no fence there, so your firewall rules are the only thing keeping it off your LAN |
 
 In any other mode the worker refuses the deploy before it touches the running
 node, and the message says what to do:
@@ -73,7 +73,7 @@ node, and the message says what to do:
 |---|---|
 | "isolation is legacy on this worker ... Switch isolation on in Fleet, then redeploy MystNodes." | On the **Fleet** page, press **Turn on isolation** for that worker. |
 | "isolation is off on this worker ... Set CASHPILOT_ISOLATION=auto on this worker and recreate the worker's container ... Then switch isolation on in Fleet and redeploy MystNodes." | Change the worker's environment and recreate the worker (`docker compose -f docker-compose.worker.yml up -d` on a worker-only host). Then, on the **Fleet** page, press **Turn on isolation** for that worker. |
-| "isolation is unsupported on this worker ... Run it on Docker with isolation on, or on your own network (CASHPILOT_CONTAINER_NETWORK)." | The worker runs on Podman, which CashPilot cannot fence. Move the node to a Docker host, or bring your own network and rules. |
+| "isolation is unsupported on this worker ... Run it on Docker with isolation on, or on your own network (CASHPILOT_CONTAINER_NETWORK)." | The worker runs on Podman, which CashPilotClub cannot fence. Move the node to a Docker host, or bring your own network and rules. |
 
 The Fleet page shows each worker's mode. [Modes](isolation.md#modes) has the
 full table.

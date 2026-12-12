@@ -42,7 +42,7 @@ earnings:
   monthly_high: 100
   currency: USD
   per: "GPU"
-  notes: "Higher-end GPUs earn more. Earnings depend on job availability and GPU model. Requires NVIDIA GPU, Linux, Docker, and Nosana CLI. Payments in NOS token on Solana."
+  notes: "Earnings depend on job availability and GPU model. Requires NVIDIA GPU, Linux, Docker, and Nosana CLI. Payments in NOS token on Solana."
 
 cashout:
   method: redirect

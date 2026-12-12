@@ -580,7 +580,7 @@ class TestRegisterRoute:
 
 class TestLogout:
     def test_logout_redirects(self, client):
-        with patch("app.main.auth.clear_session_cookie", side_effect=lambda r: r):
+        with patch("app.main.auth.clear_session_cookie", side_effect=lambda r, *_: r):
             resp = client.post("/logout", follow_redirects=False)
             assert resp.status_code == 303
 
@@ -2969,6 +2969,8 @@ class TestLifespanScheduler:
                 patch("app.main._run_proxy_cap_resets", new_callable=AsyncMock),
                 patch("app.main._check_windowed_signals", new_callable=AsyncMock),
                 patch("app.main.close_all_collectors", new_callable=AsyncMock, create=True),
+                # The real stop runs (it touches no DB); the spy only counts it.
+                patch("app.main.ip_quality.stop", new_callable=AsyncMock, side_effect=main_mod.ip_quality.stop) as stop,
             ):
                 async with main_mod.lifespan(main_mod.app):
                     sched = main_mod.scheduler
@@ -3010,6 +3012,12 @@ class TestLifespanScheduler:
                         # App image updates: a tick that starts the daily run
                         # at the owner's hour. NOT spawned at startup.
                         "image_updates",
+                        # IP checks: list refresh and answer purge, first run
+                        # two minutes after start. NOT spawned at startup.
+                        "ip_checks_hourly",
+                        # Daily rewards auto-claim: compares next_attempt_at
+                        # and acts for no service until the owner opts in.
+                        "claims_tick",
                     }
                     # Every job carries the hardening kwargs (audit fix).
                     for job in jobs.values():
@@ -3025,6 +3033,9 @@ class TestLifespanScheduler:
                         assert tick <= main_mod.update_check.RETRY_AFTER_FAILURE_SECONDS / 2, job_id
                     # The error/missed listener is attached.
                     assert len(sched._listeners) >= 1
+                    stop.assert_not_awaited()
+                # Shutdown stops the IP checks lookup queue.
+                stop.assert_awaited_once()
 
         asyncio.run(_run())
 

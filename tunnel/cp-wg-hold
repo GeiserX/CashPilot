@@ -1,0 +1,48 @@
+#!/bin/sh
+# The tunnel process of a WireGuard copy (cp-tunnel, kind wireguard).
+#
+# Kernel WireGuard has no process: wg0 carries the earner's traffic for as
+# long as it exists. cp-tunnel's main loop ends the run when its tunnel
+# process ends, so this loop stands in for one. It ends when wg0 is gone, and
+# when it is stopped it deletes wg0 first, so nothing is carried after the
+# run that set it up (DESIGN item 1). cp-watch deletes it on a trip too.
+#
+# A handshake alone is no proof of an exit (cp-tunnel's probe is), but no
+# handshake for 180 s means the server stopped answering: with a keepalive of
+# 25 s a live tunnel shakes hands every 2 minutes. Then /run/ready says
+# "stale":true, and again without it once a handshake comes, so the worker can
+# show that no traffic goes through the VPN. The copies keep running: the
+# firewall still lets nothing out but through wg0.
+set -u
+
+STALE_AFTER=${CP_WG_STALE_AFTER:-180}
+
+leave() {
+    trap - TERM INT
+    ip link del wg0 2>/dev/null || true
+    exit 0
+}
+trap leave TERM INT
+
+mark() {
+    [ -f /run/ready ] || return 0
+    now=$(cat /run/ready 2>/dev/null) || return 0
+    base=$(printf '%s' "$now" | sed 's/,"stale":true}/}/')
+    if [ "$1" = stale ]; then want=$(printf '%s' "$base" | sed 's/}$/,"stale":true}/'); else want=$base; fi
+    [ "$want" = "$now" ] && return 0
+    printf '%s\n' "$want" >/run/ready.wg && mv /run/ready.wg /run/ready
+    # cp-watch writes /run/tripped before it removes /run/ready, so a ready
+    # written in between is taken back here, as cp-tunnel's probe does.
+    [ ! -e /run/tripped ] || rm -f /run/ready
+}
+
+while ip link show wg0 >/dev/null 2>&1; do
+    # One peer, so one line: "<public key>\t<epoch seconds, 0 for never>".
+    last=$(wg show wg0 latest-handshakes 2>/dev/null | awk '{print $2; exit}')
+    case "$last" in "" | *[!0-9]*) last=0 ;; esac
+    if [ $(($(date +%s) - last)) -gt "$STALE_AFTER" ]; then mark stale; else mark fresh; fi
+    # In the background and waited for, so a stop is handled at once.
+    sleep 5 &
+    wait $! 2>/dev/null || true
+done
+exit 0

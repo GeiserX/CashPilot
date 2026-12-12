@@ -6,6 +6,7 @@ to instantiate collectors for all currently deployed services.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from typing import Any
 
@@ -20,6 +21,7 @@ from app.collectors.herominers import HeroMinersKaspaCollector
 from app.collectors.honeygain import HoneygainCollector
 from app.collectors.idlepay import IdlePayCollector
 from app.collectors.iproyal import IPRoyalCollector
+from app.collectors.mysterium_claim import MysteriumClaimAdapter
 from app.collectors.mystnodes import MystNodesCollector
 from app.collectors.ocean import OceanCollector
 from app.collectors.packetstream import PacketStreamCollector
@@ -209,6 +211,41 @@ def _collector_kwargs(slug: str, config: dict[str, str]) -> tuple[dict[str, str]
         elif val:
             kwargs[arg_name] = val
     return kwargs, missing
+
+
+#: Claim adapters (app/claim_adapters.py), per slug. A new entry needs a live
+#: read of the provider's terms first (services/_schema.yml, daily_reward).
+CLAIM_ADAPTERS: dict[str, type] = {"mysterium": MysteriumClaimAdapter}
+
+
+def has_credentials(slug: str, config: dict[str, str]) -> bool:
+    """Whether every required credential of ``slug``'s collector is saved."""
+    return slug in COLLECTOR_MAP and not _collector_kwargs(slug, config)[1]
+
+
+def login_fingerprint(slug: str, config: dict[str, str]) -> str | None:
+    """A sha256 of who the saved login is, or None without full credentials.
+
+    Built from the collector's required args that are not secret (an email, a
+    username, a payout address), never from a password or a token, so a new
+    password for the same account keeps the fingerprint and another account
+    changes it. Values are compared trimmed and lower-cased, as providers
+    match an email. A collector whose only args are secrets has no identity
+    to compare: every login of it gives the same fingerprint.
+    """
+    if not has_credentials(slug, config):
+        return None
+    # Late: app.database needs aiosqlite, which the catalog scripts that read
+    # COLLECTOR_MAP (scripts/generate_readme_tables.py) run without.
+    from app.database import _is_secret_key
+
+    parts = [slug]
+    for arg in _COLLECTOR_ARGS.get(slug, []):
+        key = f"{slug}_{arg}"
+        if arg.startswith("?") or _is_secret_key(key):
+            continue
+        parts.append(f"{arg}={config.get(key, '').strip().lower()}")
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()
 
 
 def build_collector(slug: str, config: dict[str, str]) -> BaseCollector | None:

@@ -20,6 +20,8 @@ CasaOS 앱 스토어에 열려 있는 풀 리퀘스트의 패키지는 여전히
 
 ### Unraid Community Applications { #unraid-community-applications }
 
+Unraid에는 라이선스가 필요합니다. 아직 없다면 저희 [추천 링크](https://unraid.net/pricing?via=b4de8c)를 통해 구입할 수 있습니다. 추천 링크: CashPilotClub이 라이선스 가격의 10%를 받으며, 사용자에게는 추가 비용이 없습니다.
+
 Apps 탭에서 **CashPilot**을 검색하고 세 템플릿을 설치하십시오:
 `cashpilot`(대시보드), `cashpilot-socket-proxy`, `cashpilot-worker`입니다.
 

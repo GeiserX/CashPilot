@@ -174,8 +174,8 @@ disclosure:
     unMineable.
   isp_risk: Some networks and DNS resolvers block mining pool connections.
   account_rules: >-
-    No account is needed. The address and coin are the identity, and anyone
-    can read their stats on unmineable.com.
+    No account is needed. The address and coin are the identity, and anyone can read their
+    stats on unMineable.
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.

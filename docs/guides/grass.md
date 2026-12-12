@@ -2,7 +2,7 @@
 
 > **Category:** DePIN | **Status:** Active
 >
-> **Website:** [grass.io](https://app.grass.io/register?referralCode=kn8FNEPnUr2tMqE)
+> **Website:** [Grass](https://app.grass.io/register?referralCode=kn8FNEPnUr2tMqE)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
@@ -20,7 +20,7 @@ Grass is a decentralized network that lets you sell your unused bandwidth for AI
 | Payout frequency | Epoch-based distribution |
 | Payment methods | Crypto (USDC for Stage 2) |
 
-> Earns Grass Points. Stage 2 allocations are paid in **USDC** and must be claimed on `app.grass.io/dashboard` before **2027-01-22** (or earlier if all allocations are claimed first); unclaimed rewards are forfeited. Browser extension or desktop app required.
+> Earns Grass Points. Stage 2 allocations are paid in **USDC** and must be claimed in your Grass dashboard before **2027-01-22** (or earlier if all allocations are claimed first); unclaimed rewards are forfeited. Claim only on app.grass.io. Browser extension or desktop app required.
 
 ## Requirements
 
@@ -46,7 +46,7 @@ CashPilot cannot deploy Grass. The catalog has no Docker image for it, so its ro
 
 ### 3. Track earnings in CashPilot
 
-CashPilot can read your Grass points. Open **Settings**, find Grass under **Earnings collection**, paste the access token from your browser's Local Storage on app.grass.io (the hint under the field says where to find it) and click **Save credentials**.
+CashPilot can read your Grass points. Open **Settings**, find Grass under **Earnings collection**, paste the access token from your browser's Local Storage for your Grass dashboard (the hint under the field says where to find it) and click **Save credentials**.
 
 ## Docker Configuration
 

@@ -2,7 +2,7 @@
 
 > **Category:** Bandwidth Sharing | **Status:** Active
 >
-> **Website:** [packetstream.io](https://packetstream.io/?psr=7xgZ)
+> **Website:** [PacketStream](https://packetstream.io/?psr=7xgZ)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
@@ -46,7 +46,7 @@ Sign up at [PacketStream](https://packetstream.io/?psr=7xgZ).
 
 ### 2. Get your credentials
 
-Log in at [packetstream.io/dashboard](https://packetstream.io/dashboard), click **Setup** in the sidebar, and copy your CID from the Docker command shown there.
+Sign in to your PacketStream dashboard, click **Setup** in the sidebar, and copy your CID from the Docker command shown there.
 
 ### 3. Deploy with CashPilot
 
