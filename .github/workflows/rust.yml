@@ -144,6 +144,22 @@ jobs:
           cargo build --locked -p cashpilot-earnings-replay
           ../reference/.venv/bin/python -IB compat/earnings/check.py --legacy ../reference --mapping ../mapping-reference --candidate target/debug/cashpilot-earnings-replay
 
+      - name: Check out the account schema and history reference
+        if: runner.os == 'Linux' && !cancelled()
+        id: history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 254ec122f98d9f741be9c400f5fe8b3c86693400
+          path: history-reference
+
+      - name: Reopen Python account histories without changing any stored readings
+        if: runner.os == 'Linux' && !cancelled() && steps.history.outcome == 'success'
+        run: |
+          uv sync --frozen --project ../history-reference --python 3.13 --no-install-project
+          cargo build --locked -p cashpilot-account-history-replay
+          ../history-reference/.venv/bin/python -IB compat/account-history/check.py --source ../history-reference --candidate target/debug/cashpilot-account-history-replay
+
       - name: Run Clippy
         if: '!cancelled()'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings

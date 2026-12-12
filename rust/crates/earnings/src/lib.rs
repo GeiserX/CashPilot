@@ -254,6 +254,58 @@ impl Ledger {
         Ok(())
     }
 
+    /// Rehydrate previously approved timelines from a trusted storage snapshot.
+    /// Call once after loading raw closes, before marking retired sources. Never
+    /// feed client input here. New decisions require preview and confirmation.
+    pub fn restore_rules(
+        &mut self,
+        rules: impl IntoIterator<Item = (Stream, Day, String)>,
+    ) -> Result<(), Error> {
+        // Build the entire snapshot separately. A duplicate or missing source
+        // must not leave even one provider with partially installed decisions.
+        let mut staged = BTreeMap::<String, Rules>::new();
+        let mut groups = BTreeMap::new();
+        for (stream, day, canonical) in rules {
+            let provider = self
+                .providers
+                .get(&stream.platform)
+                .ok_or(Error::InvalidStream)?;
+            let history = provider.streams.get(&stream).ok_or(Error::InvalidStream)?;
+            if history.retired {
+                return Err(Error::Retired);
+            }
+            if !provider.rules.by_stream.is_empty() || canonical.trim().is_empty() {
+                return Err(Error::InvalidSelection);
+            }
+            let timeline = staged.entry(stream.platform.clone()).or_default();
+            let group = *groups
+                .entry((stream.platform.clone(), canonical))
+                .or_insert_with(|| {
+                    let id = Group(timeline.next_group);
+                    timeline.next_group += 1;
+                    id
+                });
+            if timeline
+                .by_stream
+                .entry(stream)
+                .or_default()
+                .insert(day, group)
+                .is_some()
+            {
+                return Err(Error::InvalidSelection);
+            }
+        }
+        for (platform, rules) in staged {
+            let provider = self
+                .providers
+                .get_mut(&platform)
+                .expect("validated provider");
+            provider.rules = rules;
+            provider.revision = Arc::new(());
+        }
+        Ok(())
+    }
+
     /// Retire a rotated collector without deleting its history or accepting late results.
     pub fn retire(&mut self, stream: &Stream) -> Result<(), Error> {
         let provider = self
