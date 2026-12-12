@@ -574,6 +574,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-earnings"
+version = "0.1.0"
+
+[[package]]
 name = "cashpilot-fleet"
 version = "0.1.0"
 dependencies = [
@@ -600,6 +604,19 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
 ]
+
+[[package]]
+name = "cashpilot-notifications"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "cashpilot-scheduler"
+version = "0.1.0"
 
 [[package]]
 name = "cashpilot-server"
