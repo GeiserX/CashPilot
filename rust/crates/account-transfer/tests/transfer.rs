@@ -1,0 +1,477 @@
+use cashpilot_account_decisions::{Caller, Scope, Selection, Service as Decisions};
+use cashpilot_account_transfer::{Error, Heartbeat, Outcome, push, receive};
+use cashpilot_dashboard::Status;
+use cashpilot_dashboard_store::{Database, Service, dashboard};
+use cashpilot_pricing::Rates;
+use cashpilot_store_desktop::{self as desktop, DATABASE_NAME};
+use cashpilot_store_server::{self as server, CredentialMigration::SkipForCompatibility};
+use rusqlite::{Connection, OpenFlags, params, types::FromSql};
+use serde_json::{Value, json};
+use tempfile::{TempDir, tempdir};
+
+const NOW: i64 = 1_735_689_600; // 2025-01-01 UTC
+const ID: &str = "0faeca01-0000-4000-8000-000000000001";
+const CATALOG: &[(&str, &str)] = &[("repocket", "USD"), ("anyone", "ANYONE")];
+const READY: Heartbeat<'static> = Heartbeat {
+    target: "  https://example.invalid/// ",
+    client_id: "desktop",
+    sent_worker_key: true,
+    received_worker_key: false,
+    earnings_account_ids: true,
+};
+
+fn client() -> (TempDir, Connection) {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join(DATABASE_NAME);
+    desktop::migrate(&path).unwrap();
+    let mut db = Connection::open(path).unwrap();
+    cashpilot_desktop_accounts::upgrade(&mut db).unwrap();
+    (dir, db)
+}
+
+fn host() -> (TempDir, Connection) {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("server.db");
+    server::migrate(&path, SkipForCompatibility).unwrap();
+    let mut db = Connection::open(path).unwrap();
+    cashpilot_account_schema::upgrade(&mut db).unwrap();
+    (dir, db)
+}
+
+fn scalar<T: FromSql>(db: &Connection, sql: &str) -> T {
+    db.query_row(sql, [], |row| row.get(0)).unwrap()
+}
+
+fn close(db: &Connection, date: &str, amount: f64) {
+    db.execute(
+        "INSERT INTO earnings(platform, account_id, balance, currency, created_at, pool_address_hash)
+         VALUES('repocket', ?1, ?2, ' USD ', ?3, 'private')",
+        params![ID, amount, date],
+    ).unwrap();
+}
+
+fn checkpoint(db: &Connection) -> i64 {
+    scalar(
+        db,
+        "SELECT coalesce(max(through_id),0) FROM earnings_imports",
+    )
+}
+
+#[test]
+fn only_confirmed_capable_heartbeats_send_and_only_tagged_closes_cross() {
+    let (dir, mut local) = client();
+    let (_server_dir, mut remote) = host();
+    local
+        .execute_batch(
+            "INSERT INTO earnings(platform,balance,currency,created_at)
+         VALUES('repocket',99,'USD','2025-01-01')",
+        )
+        .unwrap();
+    close(&local, "2023-01-01", 77.0);
+    close(&local, "2025-01-01", 10.0);
+    close(&local, "2025-01-01", 11.0);
+    local
+        .execute(
+            "INSERT INTO earnings(platform,account_id,balance,currency,created_at,fx_rate_usd)
+         VALUES('anyone',?1,8,'ANYONE','2024-12-31',0.25)",
+            [ID],
+        )
+        .unwrap();
+    for (sent, received, capable) in [
+        (false, false, true),
+        (false, true, true),
+        (true, true, true),
+        (true, false, false),
+    ] {
+        let heartbeat = Heartbeat {
+            sent_worker_key: sent,
+            received_worker_key: received,
+            earnings_account_ids: capable,
+            ..READY
+        };
+        assert_eq!(
+            push(&mut local, heartbeat, NOW, || true, |_, _| panic!()).unwrap(),
+            Outcome::Ineligible
+        );
+    }
+    assert_eq!(checkpoint(&local), 0);
+
+    let writer = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+    let result = push(&mut local, READY, NOW, || true, |endpoint, body| {
+        assert_eq!(endpoint, "https://example.invalid/api/workers/earnings-import");
+        assert_eq!(serde_json::from_slice::<Value>(body).unwrap(), json!({
+            "client_id": "desktop", "readings": [
+                {"account_id":ID,"slug":"anyone","balance":8.0,"date":"2024-12-31","currency":"ANYONE","fx_rate_usd":0.25},
+                {"account_id":ID,"slug":"repocket","balance":11.0,"date":"2025-01-01","currency":"USD"}
+            ]
+        }));
+        // This new close must survive the acknowledgement of the earlier snapshot.
+        close(&writer, "2025-01-01", 12.0);
+        receive(&mut remote, "worker-a", CATALOG, NOW, body)
+    }).unwrap();
+    assert_eq!(
+        result,
+        Outcome::Confirmed {
+            through: 5,
+            imported: 2,
+            skipped: 0
+        }
+    );
+    drop(writer);
+    drop(local);
+    let mut local = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+    assert_eq!(
+        scalar::<f64>(&local, "SELECT balance FROM earnings WHERE account_id=''"),
+        99.0
+    );
+    let normalized = Heartbeat {
+        target: "https://example.invalid",
+        ..READY
+    };
+    let result = push(
+        &mut local,
+        normalized,
+        NOW,
+        || true,
+        |_, body| receive(&mut remote, "worker-a", CATALOG, NOW, body),
+    )
+    .unwrap();
+    assert_eq!(
+        result,
+        Outcome::Confirmed {
+            through: 6,
+            imported: 1,
+            skipped: 0
+        }
+    );
+    assert_eq!(
+        scalar::<i64>(
+            &remote,
+            "SELECT count(*) FROM earnings WHERE source='worker-a'"
+        ),
+        2
+    );
+    assert_eq!(
+        scalar::<f64>(
+            &remote,
+            "SELECT balance FROM earnings WHERE platform='repocket'"
+        ),
+        12.0
+    );
+    assert_eq!(
+        scalar::<f64>(
+            &remote,
+            "SELECT fx_rate_usd FROM earnings WHERE platform='anyone'"
+        ),
+        0.25
+    );
+    assert_eq!(
+        push(&mut local, READY, NOW, || true, |_, _| panic!()).unwrap(),
+        Outcome::CaughtUp
+    );
+}
+
+#[test]
+fn lost_second_reply_replays_committed_chunks_without_duplicate_streams() {
+    let (dir, mut local) = client();
+    let (_server_dir, mut remote) = host();
+    local
+        .execute_batch(
+            "WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<1001)
+         INSERT INTO earnings(platform,account_id,balance,currency,created_at)
+         SELECT 'repocket',printf('ace00000-0000-4000-8000-%012x',i),i,'USD','2025-01-01' FROM ids",
+        )
+        .unwrap();
+    let mut requests = Vec::new();
+    let failed = push(
+        &mut local,
+        READY,
+        NOW,
+        || true,
+        |_, body| {
+            requests.push(body.to_vec());
+            let reply = receive(&mut remote, "worker-a", CATALOG, NOW, body)?;
+            if requests.len() == 2 {
+                return Err(Error::Transport);
+            }
+            Ok(reply)
+        },
+    );
+    assert!(matches!(failed, Err(Error::Transport)));
+    assert_eq!(checkpoint(&local), 0);
+    assert_eq!(
+        scalar::<i64>(&remote, "SELECT count(*) FROM earnings"),
+        1001
+    );
+    drop(local);
+
+    let mut local = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+    let mut replay = requests.iter();
+    let mut sizes = Vec::new();
+    let result = push(
+        &mut local,
+        READY,
+        NOW,
+        || true,
+        |_, body| {
+            assert_eq!(body, replay.next().unwrap().as_slice());
+            let request: Value = serde_json::from_slice(body).unwrap();
+            sizes.push(request["readings"].as_array().unwrap().len());
+            receive(&mut remote, "worker-a", CATALOG, NOW + 1, body)
+        },
+    )
+    .unwrap();
+    assert_eq!(sizes, [1000, 1]);
+    assert_eq!(
+        result,
+        Outcome::Confirmed {
+            through: 1001,
+            imported: 1001,
+            skipped: 0
+        }
+    );
+    assert_eq!(checkpoint(&local), 1001);
+    assert_eq!(
+        scalar::<i64>(&remote, "SELECT count(*) FROM earnings"),
+        1001
+    );
+    assert_eq!(
+        scalar::<i64>(&remote, "SELECT count(*) FROM source_accounts"),
+        1001
+    );
+}
+
+#[test]
+fn incomplete_replies_and_pairing_changes_leave_the_previous_bound_intact() {
+    let (_dir, mut db) = client();
+    close(&db, "2024-12-30", 10.0);
+    push(
+        &mut db,
+        READY,
+        NOW,
+        || true,
+        |_, _| Ok(br#"{"status":"ok","imported":1}"#.to_vec()),
+    )
+    .unwrap();
+    close(&db, "2024-12-31", 11.0);
+    close(&db, "2025-01-01", 12.0);
+    for reply in [
+        r#"{"status":"ok","imported":1}"#,
+        r#"{"status":"ok","imported":1,"skipped":["other"]}"#,
+        r#"{"status":"ok","imported":3}"#,
+        r#"{"status":"error","imported":2}"#,
+        r#"{"status":"ok","imported":2,"skipped":["repocket"]}"#,
+        "malformed",
+    ] {
+        let result = push(
+            &mut db,
+            READY,
+            NOW,
+            || true,
+            |_, _| Ok(reply.as_bytes().to_vec()),
+        );
+        assert!(matches!(
+            result,
+            Err(Error::Incomplete | Error::InvalidResponse)
+        ));
+        assert_eq!(checkpoint(&db), 1);
+    }
+    let current = std::cell::Cell::new(true);
+    let result = push(
+        &mut db,
+        READY,
+        NOW,
+        || current.get(),
+        |_, _| {
+            current.set(false);
+            Ok(br#"{"status":"ok","imported":2}"#.to_vec())
+        },
+    );
+    assert!(matches!(result, Err(Error::Cancelled)));
+    assert_eq!(checkpoint(&db), 1);
+}
+
+#[test]
+fn explicit_catalog_skips_account_for_each_day() {
+    let (_dir, mut db) = client();
+    let (_server_dir, mut remote) = host();
+    close(&db, "2024-12-31", 11.0);
+    close(&db, "2025-01-01", 12.0);
+    let result = push(
+        &mut db,
+        READY,
+        NOW,
+        || true,
+        |_, body| {
+            let reply = receive(&mut remote, "trusted", &[], NOW, body)?;
+            assert_eq!(
+                serde_json::from_slice::<Value>(&reply).unwrap(),
+                json!({"status":"ok","imported":0,"skipped":["repocket"],"source":"trusted"})
+            );
+            Ok(reply)
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        result,
+        Outcome::Confirmed {
+            through: 2,
+            imported: 0,
+            skipped: 2
+        }
+    );
+    assert_eq!(scalar::<i64>(&remote, "SELECT count(*) FROM earnings"), 0);
+}
+
+#[test]
+fn server_rejects_source_fields_and_keeps_legacy_balances_unassigned() {
+    let (_dir, mut db) = host();
+    let row = json!({"slug":"repocket","balance":99.0,"date":"2025-01-01"});
+    let mut payload = json!({"client_id":"untrusted", "readings":[row]});
+    let import = |db: &mut Connection, payload: &Value| {
+        receive(
+            db,
+            "trusted",
+            CATALOG,
+            NOW,
+            &serde_json::to_vec(payload).unwrap(),
+        )
+    };
+    import(&mut db, &payload).unwrap();
+    payload["readings"][0]["account_id"] = json!(ID);
+    payload["readings"][0]["balance"] = json!(10.0);
+    import(&mut db, &payload).unwrap();
+    payload["readings"][0]["source"] = json!("server");
+    assert!(matches!(
+        import(&mut db, &payload),
+        Err(Error::InvalidRequest)
+    ));
+    payload["readings"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("source");
+    payload["source"] = json!("other");
+    assert!(matches!(
+        import(&mut db, &payload),
+        Err(Error::InvalidRequest)
+    ));
+    assert!(matches!(
+        import(
+            &mut db,
+            &json!({"client_id":"desktop","readings":vec![row;2001]})
+        ),
+        Err(Error::InvalidRequest)
+    ));
+    assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM earnings"), 2);
+    assert_eq!(
+        scalar::<f64>(
+            &db,
+            "SELECT balance FROM earnings WHERE source='trusted' AND account_id=''"
+        ),
+        99.0
+    );
+    assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM account_rules"), 0);
+}
+
+#[test]
+fn identical_local_ids_remain_separate_until_owner_approval_survives_reopen() {
+    let (dir, mut remote) = host();
+    for source in ["worker-a", "worker-b"] {
+        let (_local_dir, mut local) = client();
+        close(&local, "2024-12-30", 10.0);
+        close(&local, "2024-12-31", 11.0);
+        close(&local, "2025-01-01", 12.0);
+        push(
+            &mut local,
+            READY,
+            NOW,
+            || true,
+            |_, body| receive(&mut remote, source, CATALOG, NOW, body),
+        )
+        .unwrap();
+    }
+    drop(remote);
+    let path = dir.path().join("server.db");
+    let check = |held, gained| {
+        let db = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let view = dashboard(
+            Database::Server {
+                db: &db,
+                fiat_updated: Some(NOW),
+                crypto_updated: Some(NOW),
+            },
+            &[Service {
+                slug: "repocket",
+                name: "Repocket",
+                status: Status::Running,
+            }],
+            &Rates::default(),
+            NOW,
+        )
+        .unwrap();
+        assert_eq!(view.services[0].balance, Some(held));
+        assert_eq!(view.summary.unwrap().total, Some(held));
+        let ledger = cashpilot_account_history::load(&db).unwrap();
+        assert_eq!(
+            ledger.report("repocket", NOW / 86_400).total.accrued_usd,
+            Some(gained)
+        );
+        assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM earnings"), 6);
+    };
+    check(24.0, 4.0);
+    {
+        let mut db = Connection::open(&path).unwrap();
+        let mut decisions = Decisions::new(&mut db, || NOW);
+        let owner = Caller::Owner(1);
+        let accounts = decisions.accounts(owner).unwrap();
+        assert_eq!(accounts.len(), 2);
+        assert!(
+            accounts
+                .iter()
+                .all(|a| a.account_id.as_deref() == Some(ID) && a.canonical_id.is_none())
+        );
+        let selection = Selection {
+            ids: accounts.into_iter().map(|a| a.id).collect(),
+            scope: Scope::History,
+        };
+        let mut proposal = decisions.preview(owner, &selection).unwrap();
+        assert_eq!(proposal.review().before.accrued_usd, Some(4.0));
+        assert_eq!(proposal.review().after.accrued_usd, Some(2.0));
+        check(24.0, 4.0);
+        decisions
+            .confirm(owner, &selection, &mut proposal, true)
+            .unwrap();
+    }
+    check(12.0, 2.0);
+}
+
+#[test]
+fn server_refusal_and_checkpoint_write_failure_both_allow_replay() {
+    let (_dir, mut local) = client();
+    let (_server_dir, mut remote) = host();
+    close(&local, "2025-01-01", 12.0);
+    let mut attempt = |db: &mut Connection, source: &str| {
+        push(
+            db,
+            READY,
+            NOW,
+            || true,
+            |_, body| receive(&mut remote, source, CATALOG, NOW, body),
+        )
+    };
+    assert!(matches!(
+        attempt(&mut local, "server"),
+        Err(Error::Server(_))
+    ));
+    assert_eq!(checkpoint(&local), 0);
+    local.execute_batch("PRAGMA query_only=ON").unwrap();
+    assert!(matches!(
+        attempt(&mut local, "worker-a"),
+        Err(Error::Desktop(_))
+    ));
+    assert_eq!(checkpoint(&local), 0);
+    local.execute_batch("PRAGMA query_only=OFF").unwrap();
+    attempt(&mut local, "worker-a").unwrap();
+    assert_eq!(checkpoint(&local), 1);
+    assert_eq!(scalar::<i64>(&remote, "SELECT count(*) FROM earnings"), 1);
+}

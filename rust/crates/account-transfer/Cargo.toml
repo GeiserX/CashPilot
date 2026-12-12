@@ -1,0 +1,26 @@
+[package]
+name = "cashpilot-account-transfer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cashpilot-account-readings = { path = "../account-readings" }
+cashpilot-desktop-accounts = { path = "../desktop-accounts" }
+cashpilot-earnings = { path = "../earnings" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[dev-dependencies]
+cashpilot-account-decisions = { path = "../account-decisions" }
+cashpilot-account-history = { path = "../account-history" }
+cashpilot-account-schema = { path = "../account-schema" }
+cashpilot-dashboard = { path = "../dashboard" }
+cashpilot-dashboard-store = { path = "../dashboard-store" }
+cashpilot-pricing = { path = "../pricing" }
+cashpilot-store-desktop = { path = "../store-desktop" }
+cashpilot-store-server = { path = "../store-server" }
+tempfile = "3"
