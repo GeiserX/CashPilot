@@ -1,3 +1,4 @@
+use cashpilot_account_schema::upgrade;
 use cashpilot_collectors::Output;
 use cashpilot_dashboard::{Dashboard, Status, Valuation};
 use cashpilot_dashboard_store::{Database, Error, Service, dashboard};
@@ -40,17 +41,29 @@ fn desktop(store: &Store) -> Database<'_> {
     }
 }
 
-fn reopened(seed: impl FnOnce(&Connection, &mut Store)) -> (TempDir, Connection, Store) {
+fn legacy_server() -> (TempDir, Connection) {
     let dir = tempdir().unwrap();
     let path = dir.path().join("server.db");
     migrate(&path, SkipForCompatibility).unwrap();
-    let db = Connection::open(&path).unwrap();
+    (dir, Connection::open(path).unwrap())
+}
+
+fn read_only_server(dir: &TempDir) -> Connection {
+    Connection::open_with_flags(
+        dir.path().join("server.db"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap()
+}
+
+fn reopened(seed: impl FnOnce(&Connection, &mut Store)) -> (TempDir, Connection, Store) {
+    let (dir, db) = legacy_server();
     let mut store = Store::open(dir.path()).unwrap();
     seed(&db, &mut store);
     db.close().unwrap();
     store.close().unwrap();
 
-    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let db = read_only_server(&dir);
     let store = Store::open(dir.path()).unwrap();
     // Store::open completes its migration before the read-only boundary.
     store
@@ -252,4 +265,216 @@ fn mismatched_schema_and_ambiguous_inventory_fail_explicitly() {
             Err(Error::InvalidInventory)
         ));
     }
+}
+
+#[test]
+fn persisted_links_change_holdings_and_gains_after_read_only_reopen() {
+    let (dir, mut db) = legacy_server();
+    upgrade(&mut db).unwrap();
+    use cashpilot_account_decisions::{Caller, Scope, Selection, Service as Decisions};
+    use cashpilot_account_readings::{WorkerReading, import_worker, write_balance};
+    use cashpilot_earnings::Reading;
+    // Identical local IDs on two sources do not imply a shared account.
+    let id = Some("0faeca01-0000-4000-8000-000000000001");
+    let local = Stream::new(REPOCKET.slug, "server", id).unwrap();
+    let mut imported = Vec::new();
+    for (offset, balance) in [(-2, 10.0), (-1, 11.0), (0, 12.0)] {
+        let reading = Reading {
+            day: NOW / DAY + offset,
+            balance,
+            currency: "USD".into(),
+            fx_rate_usd: Some(1.0),
+            earned: None,
+        };
+        write_balance(&mut db, &local, &reading, None, NOW).unwrap();
+        imported.push(WorkerReading {
+            platform: REPOCKET.slug,
+            account_id: id,
+            reading,
+        });
+    }
+    for _ in 0..2 {
+        assert_eq!(
+            import_worker(&mut db, "desktop", &imported, NOW).unwrap(),
+            3
+        );
+    }
+    db.close().unwrap();
+
+    let check = |held, accrued| {
+        let db = read_only_server(&dir);
+        let rates = Rates::default();
+        let result = dashboard(server(&db), &[REPOCKET], &rates, NOW).unwrap();
+        assert_eq!(result.services.len(), 1);
+        assert_eq!(result.services[0].balance, Some(held));
+        assert_eq!(result.services[0].unit(), "USD");
+        assert_eq!(result.summary.unwrap().valuation(), Valuation::Priced(held));
+
+        // This monotonically rising fixture earns exactly the change in holdings.
+        let first = dashboard(server(&db), &[REPOCKET], &rates, NOW - 2 * DAY).unwrap();
+        assert_eq!(held - first.services[0].balance.unwrap(), accrued);
+        let report = cashpilot_account_history::load(&db)
+            .unwrap()
+            .report("repocket", NOW / DAY);
+        assert_eq!(report.total.accrued_usd, Some(accrued));
+        assert_eq!(db.total_changes(), 0);
+    };
+    check(24.0, 4.0);
+
+    let mut db = Connection::open(dir.path().join("server.db")).unwrap();
+    {
+        let mut decisions = Decisions::new(&mut db, || NOW);
+        let owner = Caller::Owner(1);
+        let accounts = decisions.accounts(owner).unwrap();
+        assert_eq!(accounts.len(), 2);
+        let selection = Selection {
+            ids: accounts.into_iter().map(|a| a.id).collect(),
+            scope: Scope::History,
+        };
+        let mut proposal = decisions.preview(owner, &selection).unwrap();
+        assert_eq!(proposal.review().before.accrued_usd, Some(4.0));
+        assert_eq!(proposal.review().after.accrued_usd, Some(2.0));
+        assert_eq!(proposal.review().changes.len(), 3);
+        check(24.0, 4.0);
+        decisions
+            .confirm(owner, &selection, &mut proposal, true)
+            .unwrap();
+        assert!(
+            decisions
+                .confirm(owner, &selection, &mut proposal, true)
+                .is_err()
+        );
+    }
+    let count: i64 = db
+        .query_row("SELECT COUNT(*) FROM earnings", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 6);
+    db.close().unwrap();
+    check(12.0, 2.0);
+}
+
+#[test]
+fn upgrading_legacy_closes_preserves_the_dashboard_and_recorded_prices() {
+    let (dir, mut db) = legacy_server();
+    for (source, amount) in [("worker-a", 12.0), ("worker-z", 8.0)] {
+        let stream = Stream::new("anyone", source, None).unwrap();
+        write_server(
+            &db,
+            &stream,
+            &observation(amount, "ANYONE"),
+            NOW,
+            Some(0.25),
+        )
+        .unwrap();
+    }
+    let inventory = [TOKEN, REPOCKET];
+    let rates = Rates::default();
+    let before = dashboard(server(&db), &inventory, &rates, NOW).unwrap();
+    assert_eq!(before.services[0].balance, Some(8.0));
+    assert_eq!(before.services[1].currency, None);
+    assert_eq!(
+        before.summary.as_ref().unwrap().valuation(),
+        Valuation::Partial(2.0)
+    );
+    assert_eq!(
+        db.query_row("PRAGMA main.user_version", [], |row| row.get::<_, i32>(0))
+            .unwrap(),
+        21
+    );
+    upgrade(&mut db).unwrap();
+    db.close().unwrap();
+
+    let db = read_only_server(&dir);
+    assert_eq!(
+        dashboard(server(&db), &inventory, &rates, NOW).unwrap(),
+        before
+    );
+    assert_eq!(db.total_changes(), 0);
+}
+
+#[test]
+fn account_quotes_are_scoped_to_the_winning_close_and_currency() {
+    let (_dir, mut db) = legacy_server();
+    upgrade(&mut db).unwrap();
+    db.execute_batch(
+        "INSERT INTO earnings(platform,source,account_id,date,balance,currency,fx_rate_usd) VALUES
+         ('anyone','server','0faeca01-0000-4000-8000-000000000001','2025-01-01',8,'ANYONE',NULL),
+         ('anyone','worker','0faeca01-0000-4000-8000-000000000001','2025-01-01',4,'ANYONE',0.25),
+         ('anyone','server','0faeca01-0000-4000-8000-000000000002','2025-01-01',6,'EUR',NULL);",
+    )
+    .unwrap();
+    let mut rates = Rates::default();
+    let result = dashboard(server(&db), &[TOKEN], &rates, NOW).unwrap();
+    let native: Vec<_> = result
+        .services
+        .iter()
+        .map(|row| (row.unit(), row.balance))
+        .collect();
+    assert_eq!(native, [("ANYONE", Some(12.0)), ("EUR", Some(6.0))]);
+    let summary = result.summary.unwrap();
+    assert_eq!(summary.valuation(), Valuation::Partial(1.0));
+    assert_eq!(summary.unpriced_platforms, ["anyone"]);
+    assert!(summary.rates_stale);
+
+    rates.crypto_usd.insert("ANYONE".into(), 0.5);
+    rates.fiat.insert("EUR".into(), 0.75);
+    let priced = dashboard(server(&db), &[TOKEN], &rates, NOW).unwrap();
+    assert_eq!(priced.services, result.services);
+    assert_eq!(priced.summary.unwrap().valuation(), Valuation::Priced(14.0));
+
+    // The server wins a same-day link. Its missing quote cannot be filled
+    // with the losing worker's recorded price, even in a caller transaction.
+    let tx = db.transaction().unwrap();
+    tx.execute(
+        "INSERT INTO account_rules(stream,effective,canonical)
+         SELECT id,'2025-01-01','shared' FROM source_accounts
+         WHERE account_id='0faeca01-0000-4000-8000-000000000001'",
+        [],
+    )
+    .unwrap();
+    let linked = dashboard(server(&tx), &[TOKEN], &Rates::default(), NOW).unwrap();
+    assert_eq!(linked.services[0].balance, Some(8.0));
+    let summary = linked.summary.unwrap();
+    assert_eq!(summary.valuation(), Valuation::Unpriced);
+    assert_eq!(summary.total, None);
+    assert_eq!(summary.unpriced_platforms, ["anyone"]);
+    tx.rollback().unwrap();
+}
+
+#[test]
+fn incomplete_or_invalid_account_history_never_falls_back_or_repairs() {
+    let (_dir, mut db) = legacy_server();
+    let read = |db: &Connection| dashboard(server(db), &[REPOCKET], &Rates::default(), NOW);
+    for partial in [
+        "PRAGMA main.user_version = 22",
+        "PRAGMA main.user_version = 23",
+        "ALTER TABLE earnings ADD COLUMN account_id TEXT NOT NULL DEFAULT ''",
+    ] {
+        let tx = db.transaction().unwrap();
+        tx.execute_batch(partial).unwrap();
+        assert!(read(&tx).is_err(), "{partial}");
+        tx.rollback().unwrap();
+    }
+    upgrade(&mut db).unwrap();
+    db.execute(
+        "INSERT INTO earnings(platform,date,balance) VALUES ('repocket','2025-01-01',5)",
+        [],
+    )
+    .unwrap();
+    for damage in [
+        "DROP TABLE account_rules",
+        "DROP TABLE source_accounts",
+        "DELETE FROM source_accounts",
+        "UPDATE earnings SET currency=' '",
+    ] {
+        let tx = db.transaction().unwrap();
+        tx.execute_batch(damage).unwrap();
+        let before = tx.total_changes();
+        assert!(read(&tx).is_err(), "{damage}");
+        assert_eq!(tx.total_changes(), before);
+        tx.rollback().unwrap();
+    }
+    let tx = db.transaction().unwrap();
+    assert_eq!(read(&tx).unwrap().services[0].balance, Some(5.0));
+    tx.rollback().unwrap();
 }

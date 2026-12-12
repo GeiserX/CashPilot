@@ -543,6 +543,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-account-decisions"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-account-history",
+ "cashpilot-account-schema",
+ "cashpilot-earnings",
+ "rusqlite",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
 name = "cashpilot-account-history"
 version = "0.1.0"
 dependencies = [
@@ -572,6 +584,19 @@ dependencies = [
  "serde_json",
  "tokio",
  "tower",
+]
+
+[[package]]
+name = "cashpilot-account-readings"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-account-history",
+ "cashpilot-account-schema",
+ "cashpilot-collectors",
+ "cashpilot-earnings",
+ "cashpilot-store-server",
+ "rusqlite",
+ "tempfile",
 ]
 
 [[package]]
@@ -813,6 +838,10 @@ dependencies = [
 name = "cashpilot-dashboard-store"
 version = "0.1.0"
 dependencies = [
+ "cashpilot-account-decisions",
+ "cashpilot-account-history",
+ "cashpilot-account-readings",
+ "cashpilot-account-schema",
  "cashpilot-collectors",
  "cashpilot-dashboard",
  "cashpilot-earnings",
