@@ -1,0 +1,37 @@
+{
+  "web": {
+    "revision": "c3c833f44ac80b9286c31cd9650ce6cd307e5ebf",
+    "files": {
+      "app/database.py": "c02a19bf1ce5c3a7a871b9e7a70bc7ebbc21fc5b",
+      "app/main.py": "daf3d5fef55c60e1e606f387f58c31a78b429245",
+      "app/placement.py": "5b223d99031ce3019c7ac9e838f56b26589194ea",
+      "app/version.py": "7fc252cab0ea627ffcc305297253035ee138f244",
+      "app/worker_api.py": "14e5e33cec9b9297ab2b20130a2c403427b48dd1",
+      "tests/test_activity_ui.py": "89c5551b92fae71b5effb73b62fd046976bca5c9",
+      "tests/test_activity_worker.py": "2992186d10a1a1b4cd82c8cddce3e54db094840c",
+      "tests/test_beads_batch_33.py": "b627833ba6ac8fddb39149882b99b62d0b682325",
+      "tests/test_beads_batch_54.py": "e3f41957d76e67027d6d1e87af0031bab9bdc659",
+      "tests/test_beads_batch_63.py": "107c12cd6c49fa8ebb449a8e3baeb4e5aa6c5b03",
+      "tests/test_proxied_copy_removal.py": "6abefb5af84877ba4a0699ad26a3e7d6ed9a6c8f",
+      "tests/test_worker_api_coverage.py": "5f6429ee63e6061e1fcc4e6988e78242cbb1eca0",
+      "tests/test_workers.py": "15a504f0e5a367ef802af48ca40f5de045e41b3d"
+    }
+  },
+  "desktop": {
+    "revision": "26eaf87ae58ee6db7867257ef38bd1bbe07abf74",
+    "files": {
+      "heartbeat_traffic.go": "148e799f2cbca4501df66f7e6692761f93c5872e",
+      "heartbeat_traffic_test.go": "cf4034de29bcdfd6234d4d3d45793fa553de7c4c",
+      "internal/upstream/earnings_test.go": "35bc70fbfc79b4571114a1f3ad129e1f90ef08cb",
+      "internal/upstream/import.go": "9c3a285733d0892ee39d68c36dfff8f4f54bef19",
+      "internal/upstream/import_test.go": "0c02ab4ede96bed677ffd506519f57e9b015d962",
+      "internal/upstream/upstream.go": "948985598e9b732ac01c6b9a319bbe1f897fe115",
+      "internal/upstream/upstream_test.go": "66a3bde622be636e729bbc8413413d7b6ca325eb",
+      "upstream_client.go": "5f2e7c0e068fe373f5cef77330679410d33992d1",
+      "upstream_commands_test.go": "de2336ea02abae3169b60bfaa5c454c30821f071",
+      "upstream_history_test.go": "2a7db167fddde5122d6dddbbd8f1c2e92ae1c151",
+      "worker_api.go": "7e832aa154911d1e98944cb03cbdc297e10d10a7",
+      "worker_api_test.go": "e930d813d7970c8baa7a0c8dd4fa15df9889778c"
+    }
+  }
+}

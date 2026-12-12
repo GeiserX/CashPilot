@@ -11651,6 +11651,94 @@
     "text": "{name} guadagna circa {gross} al mese a fronte di {rent} di affitto. Senza {missing, select, price {il tuo prezzo dell'elettricità} other {il consumo di questa macchina}}, CashPilotClub non può aggiungere l'elettricità. {losing, select, yes {Il solo affitto costa già {net} al mese più di quanto guadagna.} other {Quindi non può ancora dire se la macchina si ripaga.}}",
     "source": "65efc8d21ee9"
   },
+  "mapping.after": {
+    "text": "Dopo",
+    "source": "7b68fe551085"
+  },
+  "mapping.approve": {
+    "text": "Approva modifiche",
+    "source": "f0ec5cc55259"
+  },
+  "mapping.before": {
+    "text": "Prima",
+    "source": "9bb725005055"
+  },
+  "mapping.earned": {
+    "text": "Maturato",
+    "source": "7c8d2df33a1b"
+  },
+  "mapping.effective": {
+    "text": "Dal",
+    "source": "218197693424"
+  },
+  "mapping.empty": {
+    "text": "Nessun conto segnalato.",
+    "source": "7c484681a960"
+  },
+  "mapping.error": {
+    "text": "Verifica non riuscita. Ricarica e riprova.",
+    "source": "10cc3fc40d1a"
+  },
+  "mapping.future": {
+    "text": "Solo futuro · Da domani UTC. I totali passati restano invariati.",
+    "source": "57b9b2182bf6"
+  },
+  "mapping.group": {
+    "text": "Gruppo",
+    "source": "34ca0e766088"
+  },
+  "mapping.hint": {
+    "text": "Seleziona le fonti dello stesso conto per conteggiarlo una volta. Tieni separati i conti diversi anche se i saldi coincidono. Scegli una fonte collegata o precedente per separarla.",
+    "source": "5ecf22d61d4d"
+  },
+  "mapping.history": {
+    "text": "Includi cronologia · Ricalcola anche i totali passati.",
+    "source": "16b8811ee557"
+  },
+  "mapping.legacy": {
+    "text": "Precedente",
+    "source": "1432897a6136"
+  },
+  "mapping.link": {
+    "text": "Conta come unico conto",
+    "source": "2ee535135fa4"
+  },
+  "mapping.preview": {
+    "text": "Anteprima",
+    "source": "324b134f57c7"
+  },
+  "mapping.saved": {
+    "text": "Salvato",
+    "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "Sostituisce le modifiche programmate per le fonti selezionate.",
+    "source": "a7765fd6dc4d"
+  },
+  "mapping.scope": {
+    "text": "Periodo",
+    "source": "ca515ad95ce0"
+  },
+  "mapping.split": {
+    "text": "Conta separatamente",
+    "source": "36669bf09839"
+  },
+  "mapping.stale": {
+    "text": "Anteprima scaduta. Ripetila prima di approvare.",
+    "source": "47764bf05899"
+  },
+  "mapping.title": {
+    "text": "Conti dei fornitori",
+    "source": "a701acdcc02f"
+  },
+  "mapping.total": {
+    "text": "Saldo attuale e guadagni dalla prima rilevazione",
+    "source": "a3cb5640009b"
+  },
+  "mapping.unpriced": {
+    "text": "Alcuni importi non hanno un tasso di cambio in USD",
+    "source": "a04f06ff1db9"
+  },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Attesa prima di riprovare dopo un errore recente di questo endpoint.",
     "source": "f440a1a2741f"
@@ -11860,8 +11948,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "Crea account presso i fornitori che intendi eseguire prima del deploy. Ordinati per idoneità e sicurezza misurate, mai per commissione.",
-    "source": "30827e7ed244"
+    "text": "Crea account presso i fornitori che intendi eseguire prima del deploy.",
+    "source": "8a541e3d4938"
   },
   "onboarding.providers.signup": {
     "text": "Registrati",

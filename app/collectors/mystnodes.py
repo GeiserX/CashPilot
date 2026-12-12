@@ -186,6 +186,7 @@ class MystNodesCollector(BaseCollector):
                     "node": n["node"],
                     "balance": float(n["balance"]),
                     "lifetime": float(n["lifetime"]),
+                    **{k: n[k] for k in ("worker_id", "account_id") if k in n},
                     **{k: float(n[k]) for k in ("settled_net", "settled_fees") if n.get(k) is not None},
                 }
                 for n in nodes

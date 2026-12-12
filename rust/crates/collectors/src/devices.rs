@@ -1,0 +1,244 @@
+use crate::{ErrorKind, Input, Output, Response, number, status_error};
+use serde_json::Value;
+use std::borrow::Cow;
+
+pub fn parse(slug: &str, input: &Input) -> Output {
+    let response = match slug {
+        "earnapp" => {
+            // Rotation is best effort. Only the balance response determines success.
+            input.get("/dashboard/api/sec/rotate_xsrf");
+            input.get("/dashboard/api/money")
+        }
+        "grass" => grass_get(input, "/retrieveUser"),
+        "honeygain" => {
+            const PATH: &str = "/api/v1/users/balances";
+            let first = input.get(PATH);
+            // Authentication is stubbed in replay. A 401 repeats the balance request once.
+            if first.status == 401 {
+                input.get(PATH)
+            } else {
+                first
+            }
+        }
+        "idlepay" => input.get("/api/overview"),
+        "salad" => input.get("/api/v1/profile/balance"),
+        _ => return Output::unclassified("unsupported collector"),
+    };
+
+    // Only Grass explicitly classifies an exhausted rate limit as transient.
+    if response.status == 429 && slug != "grass" {
+        return Output::unclassified("HTTP 429");
+    }
+    if let Some(error) = status_error(response.status) {
+        return error;
+    }
+    let Some(body) = json(response) else {
+        return if slug == "idlepay" {
+            Output::error(ErrorKind::Shape)
+        } else {
+            Output::unclassified("JSONDecodeError")
+        };
+    };
+
+    match slug {
+        "earnapp" => earnapp(input, &body),
+        "grass" => grass(input, &body),
+        "honeygain" => balance_field(&body, &["data", "payout", "usd_cents"], 100.0),
+        "idlepay" => idlepay(&body),
+        "salad" => balance_field(&body, &["currentBalance"], 1.0),
+        _ => unreachable!(),
+    }
+}
+
+fn json(response: &Response) -> Option<Cow<'_, Value>> {
+    match &response.text {
+        Some(text) => serde_json::from_str(text).ok().map(Cow::Owned),
+        None => Some(Cow::Borrowed(&response.json)),
+    }
+}
+
+fn reading(amount: f64) -> Output {
+    // Round the actual binary float to four decimal places, like Python round(x, 4).
+    // Multiplying by 10,000 first can move the value onto a false tie.
+    Output::reading(format!("{amount:.4}").parse().expect("formatted float"))
+}
+
+// Python float() also accepts booleans unless the collector rejects them explicitly.
+fn float(value: &Value) -> Option<f64> {
+    match value {
+        Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
+        _ => number(value),
+    }
+}
+
+// Chained dict.get calls default missing keys but fail on a non-object parent.
+fn field<'a>(mut value: &'a Value, path: &[&str]) -> Result<Option<&'a Value>, &'static str> {
+    for key in path {
+        let object = value
+            .as_object()
+            .ok_or("AttributeError: expected an object")?;
+        let Some(child) = object.get(*key) else {
+            return Ok(None);
+        };
+        value = child;
+    }
+    Ok(Some(value))
+}
+
+fn balance_field(body: &Value, path: &[&str], divisor: f64) -> Output {
+    match field(body, path) {
+        Err(message) => Output::unclassified(message),
+        Ok(None | Some(Value::Null)) => Output::error(ErrorKind::Shape),
+        Ok(Some(raw)) => match float(raw) {
+            Some(value) => reading(value / divisor),
+            None => Output::unclassified("invalid numeric balance"),
+        },
+    }
+}
+
+fn idlepay(body: &Value) -> Output {
+    let balance = &body["balance"];
+    // Both parts must be JSON numbers, even when one is zero.
+    match (balance["available"].as_f64(), balance["estimated"].as_f64()) {
+        (Some(available), Some(estimated)) => reading((available + estimated) / 1_000_000.0),
+        _ => Output::error(ErrorKind::Shape),
+    }
+}
+
+fn earnapp(input: &Input, body: &Value) -> Output {
+    if let Some(error) = body.get("error") {
+        let message = match error {
+            _ if !truthy(error) => "EarnApp returned an error with no message".to_owned(),
+            Value::String(s) if s.trim().is_empty() => {
+                "collection failed with no error message".to_owned()
+            }
+            Value::String(s) => s.clone(),
+            _ => error.to_string(),
+        };
+        return Output::unclassified(message);
+    }
+    let Some(balance) = number(&body["balance"]) else {
+        return Output::error(ErrorKind::Shape);
+    };
+    Output {
+        unlinked_devices: unlinked_devices(input),
+        ..reading(balance)
+    }
+}
+
+fn unlinked_devices(input: &Input) -> Option<Vec<String>> {
+    if input.context.device_ids.is_empty() {
+        return None;
+    }
+    let response = input.get("/dashboard/api/devices");
+    if !(200..300).contains(&response.status) {
+        return None;
+    }
+    let body = json(response)?;
+    let mut missing = input.context.device_ids.clone();
+    // An unreadable list leaves linkage unknown, even if some entries were usable.
+    let devices = match body.as_ref() {
+        Value::Array(devices) => devices,
+        // Python also iterates strings and dictionaries. Only empty ones can
+        // complete the lookup without trying to read a UUID from a string.
+        Value::String(s) if s.is_empty() => return Some(missing.into_iter().collect()),
+        Value::Object(map) if map.is_empty() => return Some(missing.into_iter().collect()),
+        _ => return None,
+    };
+    for device in devices {
+        match device.get("uuid")? {
+            Value::String(uuid) => {
+                missing.remove(uuid);
+            }
+            Value::Array(_) | Value::Object(_) => return None,
+            _ => {} // Other hashable scalars cannot match a deployed string ID.
+        }
+    }
+    Some(missing.into_iter().collect())
+}
+
+fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64() != Some(0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
+}
+
+fn grass_get<'a>(input: &'a Input, path: &str) -> &'a Response {
+    let mut response = input.get(path);
+    for _ in 0..3 {
+        if response.status != 429 {
+            break;
+        }
+        response = input.get(path);
+    }
+    response
+}
+
+fn grass(input: &Input, body: &Value) -> Output {
+    match field(body, &["result", "data", "totalPoints"]) {
+        Err(message) => return Output::unclassified(message),
+        Ok(Some(raw)) => match float(raw) {
+            Some(points) if points > 0.0 => return reading(points),
+            // Python accepts a NaN string as a float, but it never passes
+            // the positive-points test. Keep other bad inputs as errors.
+            None if !raw
+                .as_str()
+                .is_some_and(|s| s.trim().parse::<f64>().is_ok_and(f64::is_nan)) =>
+            {
+                return Output::unclassified("invalid totalPoints");
+            }
+            _ => (),
+        },
+        Ok(None) => (),
+    }
+
+    let response = grass_get(input, "/activeDevices");
+    if let Some(error) = status_error(response.status) {
+        return error;
+    }
+    let Some(body) = json(response) else {
+        return Output::unclassified("JSONDecodeError");
+    };
+    if !body.is_object() {
+        return Output::unclassified("AttributeError: expected an object");
+    }
+    let Some(devices) = body["result"].get("data") else {
+        return Output::error(ErrorKind::Shape);
+    };
+    if !truthy(devices) {
+        return reading(0.0);
+    }
+    let Some(devices) = devices.as_array() else {
+        return Output::unclassified("invalid device list");
+    };
+
+    let mut total = 0.0;
+    for device in devices {
+        let Some(points) = device_points(device) else {
+            return Output::unclassified("invalid device data");
+        };
+        total += points;
+    }
+    // The reference uses -1 as its active-device rate-limit sentinel.
+    if total == -1.0 {
+        return Output::error(ErrorKind::Transient);
+    }
+    reading(total)
+}
+
+fn device_points(device: &Value) -> Option<f64> {
+    let object = device.as_object()?;
+    let value = |key: &str, default| object.get(key).map_or(Some(default), float);
+    let uptime = value("aggUptime", 0.0)?;
+    let score = value("ipScore", 0.0)?;
+    let multiplier = value("multiplier", 1.0)?;
+    if uptime <= 0.0 || score <= 0.0 {
+        return Some(0.0);
+    }
+    Some((uptime / 3600.0) * 50.0 * (score / 100.0) * multiplier)
+}

@@ -11651,6 +11651,94 @@
     "text": "{name} rapporte environ {gross} par mois face à {rent} de loyer. Sans {missing, select, price {votre prix de l'électricité} other {la consommation électrique de cette machine}}, CashPilotClub ne peut pas ajouter l'électricité. {losing, select, yes {Le loyer seul coûte déjà {net} par mois de plus que ce que la machine rapporte.} other {Il ne peut donc pas encore dire si la machine est rentable.}}",
     "source": "65efc8d21ee9"
   },
+  "mapping.after": {
+    "text": "Après",
+    "source": "7b68fe551085"
+  },
+  "mapping.approve": {
+    "text": "Approuver les modifications",
+    "source": "f0ec5cc55259"
+  },
+  "mapping.before": {
+    "text": "Avant",
+    "source": "9bb725005055"
+  },
+  "mapping.earned": {
+    "text": "Gains",
+    "source": "7c8d2df33a1b"
+  },
+  "mapping.effective": {
+    "text": "À partir du",
+    "source": "218197693424"
+  },
+  "mapping.empty": {
+    "text": "Aucun compte signalé.",
+    "source": "7c484681a960"
+  },
+  "mapping.error": {
+    "text": "Vérification impossible. Rechargez et réessayez.",
+    "source": "10cc3fc40d1a"
+  },
+  "mapping.future": {
+    "text": "À venir uniquement · Dès demain UTC. Les totaux passés restent inchangés.",
+    "source": "57b9b2182bf6"
+  },
+  "mapping.group": {
+    "text": "Groupe",
+    "source": "34ca0e766088"
+  },
+  "mapping.hint": {
+    "text": "Sélectionnez les sources du même compte pour le compter une seule fois. Gardez les comptes distincts séparés même si leurs soldes sont égaux. Sélectionnez une source liée ou ancienne pour la séparer.",
+    "source": "5ecf22d61d4d"
+  },
+  "mapping.history": {
+    "text": "Inclure l’historique · Recalculer aussi les totaux passés.",
+    "source": "16b8811ee557"
+  },
+  "mapping.legacy": {
+    "text": "Ancienne",
+    "source": "1432897a6136"
+  },
+  "mapping.link": {
+    "text": "Compter comme un seul compte",
+    "source": "2ee535135fa4"
+  },
+  "mapping.preview": {
+    "text": "Aperçu",
+    "source": "324b134f57c7"
+  },
+  "mapping.saved": {
+    "text": "Enregistré",
+    "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "Remplace les modifications prévues pour les sources sélectionnées.",
+    "source": "a7765fd6dc4d"
+  },
+  "mapping.scope": {
+    "text": "Période",
+    "source": "ca515ad95ce0"
+  },
+  "mapping.split": {
+    "text": "Compter séparément",
+    "source": "36669bf09839"
+  },
+  "mapping.stale": {
+    "text": "Aperçu expiré. Relancez-le avant de valider.",
+    "source": "47764bf05899"
+  },
+  "mapping.title": {
+    "text": "Comptes des fournisseurs",
+    "source": "a701acdcc02f"
+  },
+  "mapping.total": {
+    "text": "Solde actuel et gains depuis le premier relevé",
+    "source": "a3cb5640009b"
+  },
+  "mapping.unpriced": {
+    "text": "Certains montants n’ont pas de taux en USD",
+    "source": "a04f06ff1db9"
+  },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Nouvel essai différé après un échec récent de ce point de terminaison.",
     "source": "f440a1a2741f"
@@ -11860,8 +11948,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "Créez des comptes chez les fournisseurs que vous prévoyez d'exécuter avant de déployer. Classés par adéquation et sécurité mesurées, jamais par commission.",
-    "source": "30827e7ed244"
+    "text": "Créez des comptes chez les fournisseurs que vous prévoyez d'exécuter avant de déployer.",
+    "source": "8a541e3d4938"
   },
   "onboarding.providers.signup": {
     "text": "S'inscrire",

@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "BEACON 전용 모드에서는 낮습니다(아웃바운드 전용, 인바운드 포트 없음). RELAY 모드는 포트 53, 80, 443, 2268을 열고 CDN 트래픽을 제공하므로 CashPilot은 이를 거부합니다."
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "`blockcastd init`이 출력하는 Hardware ID와 Challenge Key로 app.blockcast.network에 각 BEACON을 등록하십시오. 포인트는 24시간 온라인 이후 시작됩니다."
-  source: "51c8a4248e24"
+  text: "`blockcastd init`이 출력하는 Hardware ID와 Challenge Key로 Blockcast 웹 앱(https://app.blockcast.network/?referral-code=GQ5pYd)에 각 BEACON을 등록하십시오. 포인트는 24시간 온라인 이후 시작됩니다."
+  source: "413cf0b00028"
 blockcast.rating.cons.0.text:
   text: "BEACON 문서에는 보상이 곧 제공 예정으로 표시되어 있으며, 출금 방법이나 일정은 나와 있지 않습니다."
   source: "72e4c2cc9d27"
@@ -329,8 +329,8 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "같은 위치 → <code>XSRF-TOKEN</code> 찾기 → Value 복사(선택 사항)"
   source: "e638c59de75d"
 bytelixir.earnings.notes:
-  text: "수익은 위치에 따라 다릅니다($2-50/월). Docker 이미지가 없습니다. 데스크톱 앱이나 Android 앱이 필요합니다."
-  source: "9c8718533f05"
+  text: "수익은 위치에 따라 다릅니다. Docker 이미지가 없습니다. 데스크톱 앱이나 Android 앱이 필요합니다."
+  source: "308217a3029f"
 bytelixir.payment.frequency:
   text: "요청 시"
   source: "be820103712e"
@@ -404,8 +404,8 @@ clore-ai.short_description:
   text: "GPU 마켓플레이스 - NVIDIA GPU 임대, CLORE, BTC 또는 USD 스테이블코인으로 지급"
   source: "a124538d51cc"
 clore-ai.earnings.notes:
-  text: "직접 정한 가격으로, 임대된 시간(분)에 대해서만 지급됩니다. 범위의 상단인 $490은 분 단위로 등록한 RTX 4090 한 장에 대한 Clore 자체의 상한선입니다('up to ~$490/month'). 더 작은 카드는 덜 벌고, 놀고 있는 카드는 아무것도 벌지 못합니다. Clore는 임대마다 5%(온디맨드) 또는 1.25%(스팟)를 가져가며, 임차인이 CLORE 대신 BTC, USDT 또는 USDC로 결제하면 15%를 추가로 가져갑니다."
-  source: "d13b02266fce"
+  text: "직접 정한 가격으로, 임대된 시간(분)에 대해서만 지급됩니다. 범위의 상단은 분 단위로 등록한 RTX 4090 한 장에 대한 Clore 자체의 상한선입니다. 더 작은 카드는 덜 벌고, 놀고 있는 카드는 아무것도 벌지 못합니다. Clore는 임대마다 5%(온디맨드) 또는 1.25%(스팟)를 가져가며, 임차인이 CLORE 대신 BTC, USDT 또는 USDC로 결제하면 15%를 추가로 가져갑니다."
+  source: "67f9521b33e6"
 clore-ai.payment.minimum_payout:
   text: "200 CLORE"
   source: "c1424a955e0e"
@@ -458,8 +458,8 @@ clore-ai.rating.cons.2.text:
   text: "지급은 암호화폐(CLORE, BTC, USDT 또는 USDC)로만 하며, 임차인이 BTC, USDT 또는 USDC로 결제한 임대에서는 Clore가 15%를 추가로 가져갑니다. 단, 호스트가 CLORE를 예치하면 이를 줄일 수 있습니다."
   source: "3c92c0ec25bd"
 clore-ai.rating.cons.3.text:
-  text: "호스트는 임대된 시간(분)에 대해서만 지급받으며, RTX 4090에 대한 Clore의 수치는 카드 한 장 기준의 상한선(\"up to ~$490/month\")입니다."
-  source: "7c9e0446e764"
+  text: "호스트는 임대된 시간(분)에 대해서만 지급받으며, Clore가 RTX 4090에 대해 제시하는 수익은 카드 한 장 기준의 상한선입니다."
+  source: "2f54757dc72f"
 clore-ai.rating.cons.4.text:
   text: "기본 사용에는 KYC가 필요 없지만, 큰 금액을 출금하거나 규정 준수가 필요한 경우 Clore가 신원 확인을 요구할 수 있습니다."
   source: "273c4f99bf2e"
@@ -932,8 +932,8 @@ grass.disclosure.account_rules:
   text: "가정용 IP만 허용합니다. Grass는 상시 출금 대신 주기적인 에포크 기반 에어드롭으로 보상을 배포하며, 수령하지 않은 Stage 2 할당은 2027년 1월 22일에 만료됩니다."
   source: "a6b71e4a7bb6"
 grass.rating.cons.0.text:
-  text: "보상은 에어드롭 시즌을 통해서만 지급됩니다. 오래 운영한 노드 운영자들은 시즌 2 예상치가 몇 달러에서 수십 달러 초반 수준이라고 보고했습니다."
-  source: "ebf2e9c97963"
+  text: "보상은 에어드롭 시즌을 통해서만 지급됩니다. 오래 운영한 노드 운영자들은 시즌 2 예상치가 적다고 보고했습니다."
+  source: "68659159e8b6"
 grass.rating.cons.1.text:
   text: "첫 에어드롭은 200만 명이 넘는 사용자에게 나뉘어 포인트당 보상이 적다는 반발을 샀습니다."
   source: "9ff2dd4985d5"
@@ -1271,8 +1271,8 @@ ionet.short_description:
   text: "AI용 탈중앙화 GPU 네트워크 - NVIDIA GPU 필요"
   source: "fe3c9f266aaf"
 ionet.earnings.notes:
-  text: "VRAM 8GB+의 NVIDIA GPU가 필요합니다. RTX 4090으로 $500-1000/월을 번다는 주장이 있습니다(실제로는 더 낮을 가능성이 큼)."
-  source: "758e456cefa1"
+  text: "VRAM 8GB+의 NVIDIA GPU가 필요합니다. RTX 4090에 대해 주장되는 수익은 실제로 버는 금액보다 높을 가능성이 큽니다."
+  source: "a1785612d959"
 ionet.payment.frequency:
   text: "에포크 단위"
   source: "75743e03bad2"
@@ -2414,8 +2414,8 @@ nodle.referral.bonus.referrer:
   text: "초대로 가입한 새 활성 사용자 한 명당 NODL 보상(Nodle은 금액을 공개하지 않음)"
   source: "03308fe33661"
 nodle.rating.cons.0.text:
-  text: "한 리뷰어는 3~4년 동안 약 $3을 벌었다고 보고하며, 다른 리뷰어들은 일일 수익이 급격히 줄었다고 보고합니다."
-  source: "70cce6bcf8bc"
+  text: "한 리뷰어는 3~4년 동안 아주 적은 금액을 벌었다고 보고하며, 다른 리뷰어들은 일일 수익이 급격히 줄었다고 보고합니다."
+  source: "c8eb48c9ffdb"
 nodle.rating.cons.1.text:
   text: "보상은 NODL 토큰으로만 지급됩니다. 대기 중인 보상을 수령하려면 수수료를 낼 소량의 사용 가능한 NODL이 필요합니다."
   source: "d8598fdc3244"
@@ -3146,8 +3146,8 @@ salad.short_description:
   text: "AI용 GPU 공유 - Windows 전용, 기프트 카드 또는 현금 지급"
   source: "4665796e0965"
 salad.earnings.notes:
-  text: "수익은 GPU 모델과 작업 가용성에 따라 다릅니다. RTX 3060 ~$1-3/일. Windows 전용입니다. 네이티브 앱이며 Docker는 지원하지 않습니다. 기프트 카드, 게임 또는 PayPal로 교환할 수 있습니다."
-  source: "7d2dd00d66b6"
+  text: "수익은 GPU 모델과 작업 가용성에 따라 다릅니다. Windows 전용입니다. 네이티브 앱이며 Docker는 지원하지 않습니다. 기프트 카드, 게임 또는 PayPal로 교환할 수 있습니다."
+  source: "578d914d4136"
 salad.payment.frequency:
   text: "요청 시"
   source: "be820103712e"
@@ -3410,8 +3410,8 @@ srbminer-multi.docker.runtime_reason:
   text: "gVisor는 GPU를 이 서비스에 전달할 수 없습니다."
   source: "302a2b5c988f"
 srbminer-multi.earnings.notes:
-  text: "전기 요금을 빼기 전의 총 추정치입니다. 2026-11-25 hashrate.no는 약 142 W를 소비하는 RTX 4070의 Pearl 수익을 하루 약 $2.45로 추정했습니다. 저희가 직접 측정하지는 않았습니다. Pearl은 새로운 코인이며 가격과 난이도가 빠르게 바뀝니다. 수익이 나는지 보려면 GPU의 소비 전력과 전기 요금을 확인하십시오."
-  source: "e7b856e43825"
+  text: "전기 요금을 빼기 전의 총 추정치입니다. 저희가 직접 측정하지는 않았습니다. Pearl은 새로운 코인이며 가격과 난이도가 빠르게 바뀝니다. 수익이 나는지 보려면 GPU의 소비 전력과 전기 요금을 확인하십시오."
+  source: "f91c1fb28502"
 srbminer-multi.payment.minimum_payout:
   text: "1 PRL(HeroMiners)"
   source: "4b77c18046d5"
@@ -3644,8 +3644,8 @@ supportxmr.rating.pros.0.text:
   text: "SupportXMR 설정에서는 채굴 사용자 이름으로 Monero 지급 주소를 입력하도록 요구합니다."
   source: "f54e5334cb91"
 swarm-bee.description:
-  text: "Swarm은 Gnosis Chain 위의 탈중앙화 스토리지 및 콘텐츠 배포 네트워크입니다. Ethereum Swarm의 공식 Bee 풀 노드를 실행해 암호화된 청크를 저장하고, xBZZ 보상을 받는 스토리지 재분배 라운드에 참여합니다. 노드가 수익을 내기 전에 Gnosis Chain RPC 엔드포인트를 제공하고 최소 10 xBZZ(환불 불가)를 스테이크해야 합니다. 가스비로 쓸 xDAI도 노드 지갑에 약간 넣어 두세요. Swarm의 2026년 7월 State of the Network 보고서에 따르면 스테이크 중인 활성 노드는 월평균 11.14 xBZZ를 받았습니다(관측 가격 기준 월 $1 미만)."
-  source: "c4129baebce2"
+  text: "Swarm은 Gnosis Chain 위의 탈중앙화 스토리지 및 콘텐츠 배포 네트워크입니다. Ethereum Swarm의 공식 Bee 풀 노드를 실행해 암호화된 청크를 저장하고, xBZZ 보상을 받는 스토리지 재분배 라운드에 참여합니다. 노드가 수익을 내기 전에 Gnosis Chain RPC 엔드포인트를 제공하고 최소 10 xBZZ(환불 불가)를 스테이크해야 합니다. 가스비로 쓸 xDAI도 노드 지갑에 약간 넣어 두세요."
+  source: "5ae7d7161c7e"
 swarm-bee.short_description:
   text: "Ethereum Swarm Bee 스토리지 노드: 공식 Docker 이미지, Gnosis Chain에서 xBZZ 획득"
   source: "c9850d1746b0"
@@ -3710,8 +3710,8 @@ swarm-bee.docker.critical_volumes.0.holds:
   text: "노드의 암호화된 Ethereum/Gnosis 키스토어, 수표장 상태, 로컬 청크 저장소입니다. 키스토어를 잃으면 노드의 지갑, 수표장, 스테이크한 xBZZ에 접근할 수 없게 됩니다."
   source: "52ff04353a3b"
 swarm-bee.earnings.notes:
-  text: "Swarm의 2026년 7월 State of the Network 보고서에 따르면 스테이크 중인 활성 노드는 월평균 11.14 xBZZ를 받았습니다(관측 가격 기준 월 $1 미만). 보상은 확률적 스토리지 재분배 라운드에서 얻으며 환불 불가 10 xBZZ 스테이크가 필요합니다."
-  source: "316aa61783bc"
+  text: "보상은 확률적 스토리지 재분배 라운드에서 얻으며 환불 불가 10 xBZZ 스테이크가 필요합니다. 보상의 달러 가치는 xBZZ 가격에 따라 달라집니다."
+  source: "0d8c7cbe532d"
 swarm-bee.payment.frequency:
   text: "요청 시(재분배 라운드)"
   source: "2c4965eaa578"
@@ -3980,8 +3980,8 @@ traffmonetizer.rating.cons.2.text:
   text: "암호화폐 또는 $1,000부터의 은행 송금만 가능합니다. PayPal은 없어졌고, 요청은 달러 단위로만 지급됩니다."
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "2023년부터 2025년까지 Trustpilot 리뷰어 네 명이 기기 네 대로 하루 1센트, 또는 $10에 도달하는 데 거의 2년이 걸리는 등 수익이 매우 느리다고 보고합니다."
-  source: "16701da2a495"
+  text: "2023년부터 2025년까지 Trustpilot 리뷰어 네 명이 수익이 매우 느리다고 보고하며, 그중 한 명은 기기 네 대를 사용했습니다."
+  source: "63f9f1b64225"
 traffmonetizer.rating.cons.4.text:
   text: "약관에 따르면 Traffmonetizer는 계정 정보가 부정확하다고 의심되면 계정을 정지하고 적립된 수익을 취소할 수 있습니다."
   source: "9c1973b88b5e"
@@ -4031,8 +4031,8 @@ unmineable.docker.env.WALLET.description:
   text: "해당 코인의 공개 주소입니다. 메모나 태그가 필요한 코인은 지원되지 않습니다."
   source: "8f546391732c"
 unmineable.earnings.notes:
-  text: "전기 요금을 빼기 전의 총 추정치이며, unMineable의 전환 비율로 선택한 코인으로 지급됩니다. 2026-11-25 기준 RandomX 1 kH/s는 월 약 $1의 가치였습니다. 데스크톱 CPU를 스레드 절반으로 돌리면 전력이 30~50 W 더 들 수 있습니다. 수익이 나는지 보려면 실제 사용량과 전기 요금을 확인하십시오."
-  source: "cfe83489865c"
+  text: "전기 요금을 빼기 전의 총 추정치이며, unMineable의 전환 비율로 선택한 코인으로 지급됩니다. 수익은 RandomX 해시레이트에 비례합니다. 데스크톱 CPU를 스레드 절반으로 돌리면 전력이 30~50 W 더 들 수 있습니다. 수익이 나는지 보려면 실제 사용량과 전기 요금을 확인하십시오."
+  source: "5ee68e178ae8"
 unmineable.payment.minimum_payout:
   text: "unMineable이 코인마다 정함(2026-11-26 기준 0.03 XMR)"
   source: "490f58bdea80"
@@ -4352,8 +4352,8 @@ xmrig.docker.env.RANDOMX_MODE.label:
   text: "RandomX 모드"
   source: "bbfb4f45c178"
 xmrig.earnings.notes:
-  text: "전기 요금을 빼기 전의 총 추정치입니다. 2026-11-25 기준, 관측된 XMR 가격과 네트워크 난이도에서 1 kH/s는 월 약 $1의 가치였습니다. 데스크톱 CPU를 스레드 절반으로 돌리면 전력이 30~50 W 더 들 수 있습니다. 수익이 나는지 보려면 실제 사용량과 전기 요금을 확인하십시오."
-  source: "917ca0ef4712"
+  text: "전기 요금을 빼기 전의 총 추정치입니다. 수익은 해시레이트에 비례하며 XMR 가격과 네트워크 난이도에 따라 달라집니다. 데스크톱 CPU를 스레드 절반으로 돌리면 전력이 30~50 W 더 들 수 있습니다. 수익이 나는지 보려면 실제 사용량과 전기 요금을 확인하십시오."
+  source: "79795e362f36"
 xmrig.payment.minimum_payout:
   text: "0.003 XMR(MoneroOcean, 기준액을 낮춘 경우)"
   source: "69f37901c92d"
@@ -4424,8 +4424,8 @@ antgain.docker.setup:
   text: "AntGain 대시보드의 Account Settings에서 API 키를 복사하십시오. 머신마다 별도의 볼륨이 필요합니다. AntGain은 노드의 데이터나 Docker 볼륨을 다른 활성 기기로 절대 복사하지 말라고 안내합니다. CashPilotClub은 ANTGAIN_DOCKER_AUTO_UPDATE를 0으로 설정하므로, 컨테이너가 시작할 때 고정된 클라이언트를 교체하지 않습니다. AntGain은 실행 중인 클라이언트를 계속 업데이트할 수 있습니다."
   source: "a3250d152c3b"
 antgain.earnings.notes:
-  text: "AntGain은 GB당 요율도 수익 수치도 공개하지 않습니다. 표시되는 트래픽은 현금 가치가 아니며, 수익은 수요와 기록된 트래픽에 따라 달라지고, 연결된 노드에도 트래픽이 없는 기간이 있을 수 있다고 밝힙니다. $1 상한은 신중하게 잡은 임시 값이며 측정값이 아닙니다. 아직 자체 플릿에서 측정하지 않았습니다."
-  source: "060304ac1151"
+  text: "AntGain은 GB당 요율도 수익 수치도 공개하지 않습니다. 표시되는 트래픽은 현금 가치가 아니며, 수익은 수요와 기록된 트래픽에 따라 달라지고, 연결된 노드에도 트래픽이 없는 기간이 있을 수 있다고 밝힙니다. 범위의 상단은 신중하게 잡은 임시 값이며 측정값이 아닙니다. 아직 자체 플릿에서 측정하지 않았습니다."
+  source: "05a4159edeac"
 antgain.payment.frequency:
   text: "요청 시"
   source: "be820103712e"
@@ -4508,8 +4508,8 @@ kryptex-etc.docker.runtime_reason:
   text: "gVisor는 GPU를 이 서비스에 전달할 수 없습니다."
   source: "302a2b5c988f"
 kryptex-etc.earnings.notes:
-  text: "Kryptex의 수치가 아닌 저희의 추정치이며, 전기 요금은 반영하지 않았습니다. 2026-12-09 기준 ETC 네트워크의 해시레이트는 약 151 TH/s였고, 약 13.75초마다 블록당 1.6384 ETC가 지급되었으며, ETC 가격은 약 $4.66였습니다. 이때 60 MH/s 카드는 하루에 약 0.004 ETC, 약 $0.02, 30일이면 약 $0.57를 법니다. 이는 1% 풀 수수료와 0.65% 채굴기 수수료를 빼기 전 금액입니다. 수익은 해시레이트에 비례하므로 한 달에 $1를 벌려면 약 100 MH/s가 필요합니다. Kryptex는 네트워크 난이도가 높아 GPU로 ETC를 채굴하는 것은 쓸모없다고 말합니다. 대개 전기 요금이 벌어들이는 코인보다 더 많이 듭니다."
-  source: "723d2082cb17"
+  text: "수익에서 전기 요금은 차감하지 않았습니다. 수익은 해시레이트에 비례하며 ETC 가격과 네트워크 난이도에 따라 달라집니다. 수익에서 1% 풀 수수료와 0.65% 채굴기 수수료가 빠집니다. Kryptex는 네트워크 난이도가 높아 GPU로 ETC를 채굴하는 것은 쓸모없다고 말합니다. 대개 전기 요금이 벌어들이는 코인보다 더 많이 듭니다."
+  source: "e99f0afa7c4e"
 kryptex-etc.payment.minimum_payout:
   text: "Lightning으로 0.00001 BTC(다른 방법은 다름)"
   source: "134616d8ae98"
@@ -4601,8 +4601,8 @@ trees-app.short_description:
   text: "대역폭 공유 앱 - 데스크톱 $0.10/GB, Tremendous를 통해 최소 $5"
   source: "90ef2a69e45d"
 trees-app.earnings.notes:
-  text: "도움말 센터에 따르면 데스크톱에서 공유하면 GB당 $0.10이며, 수익은 인터넷 속도와 지역의 수요에 따라 달라집니다. 이 요율이면 한 달 $3은 30 GB에 해당합니다. 사이트의 llms.txt는 기기당 한 달 $10-30을 주장하는데, 공개된 요율로는 한 달에 100-300 GB가 필요합니다. 자체 플릿에서 측정하지 않았습니다. 일부 Google Play 리뷰어는 한 달에 $7처럼 이 상한보다 많은 금액을 보고하지만, 그 수치에는 $2 가입 보너스와 추천 수익이 포함되었을 수 있습니다."
-  source: "10851ce5b7a4"
+  text: "도움말 센터에 따르면 데스크톱에서 공유하면 GB당 $0.10이며, 수익은 인터넷 속도와 지역의 수요에 따라 달라집니다. 따라서 기기가 버는 금액은 공유하는 GB 양에 따라 달라집니다. 자체 플릿에서 측정하지 않았습니다. Google Play 리뷰어가 보고하는 수익에는 $2 가입 보너스와 추천 수익이 포함되었을 수 있습니다."
+  source: "6c13abe1513f"
 trees-app.payment.frequency:
   text: "요청 시"
   source: "be820103712e"
@@ -4661,8 +4661,8 @@ trees-app.rating.cons.8.text:
   text: "개인정보 처리방침은 필요한 경우 정부 발급 신분증 정보와 제재 대상 심사를 명시합니다."
   source: "fe2e4895f99b"
 trees-app.rating.cons.9.text:
-  text: "사이트의 llms.txt는 기기당 한 달 $10-30을 주장합니다. 도움말 센터의 $0.10/GB 요율로는 한 달에 100-300 GB를 공유해야 합니다."
-  source: "8aeacd01f0d0"
+  text: "사이트의 llms.txt는 기기당 월 수익 수치를 주장하는데, 도움말 센터의 $0.10/GB 요율로는 그 수치를 벌려면 한 달에 100-300 GB를 공유해야 합니다."
+  source: "121e0c9eeac2"
 trees-app.rating.cons.10.text:
   text: "여러 Google Play 리뷰어는 첫 현금 인출 후나 최소 금액 $5에 가까워지면 수익이 크게 줄어든다고 말합니다."
   source: "d6ad2f615282"
@@ -4670,8 +4670,8 @@ trees-app.rating.cons.11.text:
   text: "Trees App 도메인은 2025년 3월에 등록되었습니다."
   source: "b00e85daf867"
 trees-app.rating.pros.0.text:
-  text: "여러 Google Play 리뷰어가 2026년 7월에서 12월 사이에 현금 인출을 했다고 말합니다. 예: \"already cashed out 7 bucks in one month\"(11월 2일), \"made $5 in three days and cashed out\"(7월 18일)."
-  source: "1ea300be239d"
+  text: "여러 Google Play 리뷰어가 2026년 7월에서 12월 사이에 현금 인출을 했다고 말합니다. 예: 7월 18일 및 11월 2일 리뷰."
+  source: "357473be8b95"
 trees-app.rating.pros.1.text:
   text: "지역에 따라 PayPal, 은행 계좌 또는 기프트 카드로 받을 수 있습니다."
   source: "b6f4d11d7143"

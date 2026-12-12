@@ -11651,6 +11651,94 @@
     "text": "{name} की हर महीने लगभग {gross} कमाई होती है, जबकि किराया {rent} है। {missing, select, price {आपकी बिजली की क़ीमत} other {इस मशीन की बिजली खपत}} के बिना CashPilotClub बिजली का खर्च नहीं जोड़ सकता। {losing, select, yes {अकेला किराया ही कमाई से हर महीने {net} ज़्यादा पड़ता है।} other {इसलिए वह अभी नहीं बता सकता कि मशीन अपना खर्च निकाल पाती है या नहीं।}}",
     "source": "65efc8d21ee9"
   },
+  "mapping.after": {
+    "text": "बाद में",
+    "source": "7b68fe551085"
+  },
+  "mapping.approve": {
+    "text": "बदलाव मंज़ूर करें",
+    "source": "f0ec5cc55259"
+  },
+  "mapping.before": {
+    "text": "पहले",
+    "source": "9bb725005055"
+  },
+  "mapping.earned": {
+    "text": "अर्जित",
+    "source": "7c8d2df33a1b"
+  },
+  "mapping.effective": {
+    "text": "से",
+    "source": "218197693424"
+  },
+  "mapping.empty": {
+    "text": "अभी किसी खाते की जानकारी नहीं मिली।",
+    "source": "7c484681a960"
+  },
+  "mapping.error": {
+    "text": "बदलाव सत्यापित नहीं हो सके। फिर लोड करके दोबारा कोशिश करें।",
+    "source": "10cc3fc40d1a"
+  },
+  "mapping.future": {
+    "text": "केवल आगे · कल UTC से। पिछले योग वही रहेंगे।",
+    "source": "57b9b2182bf6"
+  },
+  "mapping.group": {
+    "text": "समूह",
+    "source": "34ca0e766088"
+  },
+  "mapping.hint": {
+    "text": "एक ही खाते को एक बार गिनने के लिए उसके स्रोत चुनें। शेष बराबर होने पर भी अलग खातों को अलग रखें। किसी जुड़े या पुराने स्रोत को अलग करने के लिए केवल उसे चुनें।",
+    "source": "5ecf22d61d4d"
+  },
+  "mapping.history": {
+    "text": "इतिहास शामिल करें · पिछले योग भी दोबारा गणना करें।",
+    "source": "16b8811ee557"
+  },
+  "mapping.legacy": {
+    "text": "पुराना",
+    "source": "1432897a6136"
+  },
+  "mapping.link": {
+    "text": "एक खाते के रूप में गिनें",
+    "source": "2ee535135fa4"
+  },
+  "mapping.preview": {
+    "text": "पूर्वावलोकन",
+    "source": "324b134f57c7"
+  },
+  "mapping.saved": {
+    "text": "सहेजा गया",
+    "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "चुने हुए स्रोतों के लिए निर्धारित बदलावों की जगह लेगा।",
+    "source": "a7765fd6dc4d"
+  },
+  "mapping.scope": {
+    "text": "लागू करने का समय",
+    "source": "ca515ad95ce0"
+  },
+  "mapping.split": {
+    "text": "अलग गिनें",
+    "source": "36669bf09839"
+  },
+  "mapping.stale": {
+    "text": "पूर्वावलोकन की अवधि समाप्त हो गई। मंज़ूरी से पहले फिर से देखें।",
+    "source": "47764bf05899"
+  },
+  "mapping.title": {
+    "text": "प्रदाता के खाते",
+    "source": "a701acdcc02f"
+  },
+  "mapping.total": {
+    "text": "मौजूदा शेष और पहली रीडिंग के बाद से हुई कमाई",
+    "source": "a3cb5640009b"
+  },
+  "mapping.unpriced": {
+    "text": "कुछ राशियों की USD दरें उपलब्ध नहीं हैं",
+    "source": "a04f06ff1db9"
+  },
   "network_stats.backing_off_after_recent_failure": {
     "text": "इस एंडपॉइंट से हाल की एक विफलता के बाद कुछ देर रुका जा रहा है।",
     "source": "f440a1a2741f"
@@ -11860,8 +11948,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "डिप्लॉय करने से पहले उन प्रदाताओं के साथ खाते बनाएं जिन्हें आप चलाना चाहते हैं। मापी गई उपयुक्तता और सुरक्षा के क्रम में, कभी कमीशन के आधार पर नहीं।",
-    "source": "30827e7ed244"
+    "text": "डिप्लॉय करने से पहले उन प्रदाताओं के साथ खाते बनाएं जिन्हें आप चलाना चाहते हैं।",
+    "source": "8a541e3d4938"
   },
   "onboarding.providers.signup": {
     "text": "साइन अप",

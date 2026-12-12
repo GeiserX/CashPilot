@@ -58,6 +58,7 @@ from app import (
     database,
     disclosure,
     drift,
+    earning_accounts,
     egress,
     enrollment,
     exchange_rates,
@@ -1790,7 +1791,9 @@ async def _push_alert(
 
 
 @i18n.owner_text
-async def _detect_payout(result: Any, *, account: database.PayoutAccount | None = None) -> dict[str, str] | None:
+async def _detect_payout(
+    result: Any, *, account: database.PayoutAccount | None = None, previous: float | None | Literal["lookup"] = "lookup"
+) -> dict[str, str] | None:
     """Notice a balance drop that looks like a cashout, and ask.
 
     Never records income on its own. A balance also falls for a provider
@@ -1807,10 +1810,13 @@ async def _detect_payout(result: Any, *, account: database.PayoutAccount | None 
     try:
         # Another currency means the user switched coins: no drop to compare.
         # A balance read before the account changed belongs to its old tier.
-        if account_key := catalog.payout_account_key(result.platform):
-            previous = await database.get_latest_balance(result.platform, result.currency, account_key=account_key)
-        else:
-            previous = await database.get_latest_balance(result.platform, result.currency)
+        # Collection supplies the pre-write snapshot, including explicit
+        # None for the very first reading. Direct callers still look it up.
+        if previous == "lookup":
+            if account_key := catalog.payout_account_key(result.platform):
+                previous = await database.get_latest_balance(result.platform, result.currency, account_key=account_key)
+            else:
+                previous = await database.get_latest_balance(result.platform, result.currency)
         if previous is None:
             return None
         try:
@@ -2559,7 +2565,7 @@ async def _run_collection() -> None:
                 config = await database.get_config() or {}
                 if not isinstance(config, dict):
                     config = {}
-                from app.collectors import _close_stale, make_collectors
+                from app.collectors import _close_stale, account_setting, make_collectors
 
                 collectors = make_collectors(deployments, config)
                 await _close_stale()
@@ -2571,8 +2577,12 @@ async def _run_collection() -> None:
                 # Platforms whose collector was asked to check deployed device ids.
                 device_checked: set[str] = set()
                 payout_accounts: dict[str, database.PayoutAccount] = {}
+                streams: dict[str, str | None] = {}
                 for c in collectors:
                     slug = getattr(c, "platform", "")
+                    if setting := account_setting(slug, config):
+                        streams[slug] = await database.collector_account(slug, setting, config.get(setting, ""))
+                        c.account_id = streams[slug]
                     if account_key := catalog.payout_account_key(slug):
                         account = await database.payout_account(account_key)
                         if account and account.value == config.get(account_key):
@@ -2609,6 +2619,15 @@ async def _run_collection() -> None:
                 balance_reads: dict[str, datetime] = {}
                 disabled_now: dict[str, datetime] = {}
                 unlinked_ok: set[str] = set()
+
+                def keep_unverified_alerts(platform: str) -> None:
+                    # A stale sample proves neither a recovery nor a new failure.
+                    alerts.extend(
+                        a
+                        for a in _collector_alerts
+                        if a.get("platform") == platform and a.get("kind") in ("collector", "notice")
+                    )
+
                 for result in results:
                     if isinstance(result, Exception):
                         # Redacted BEFORE it is logged. A collector exception is
@@ -2616,6 +2635,10 @@ async def _run_collection() -> None:
                         # which for several providers IS the live credential.
                         logger.warning("Collector raised exception: %s", notify.redact(str(result)))
                         success = False
+                        continue
+                    stream = streams.get(result.platform)
+                    if result.platform in streams and stream is None:
+                        keep_unverified_alerts(result.platform)
                         continue
                     account = payout_accounts.get(result.platform)
                     if (account_key := catalog.payout_account_key(result.platform)) and (
@@ -2628,6 +2651,7 @@ async def _run_collection() -> None:
                             "Skipped the %s reading: its account setting is missing or changed since collection started",
                             result.platform,
                         )
+                        keep_unverified_alerts(result.platform)
                         continue
                     account_args = {"account": account} if account is not None else {}
                     if result.error:
@@ -2680,9 +2704,55 @@ async def _run_collection() -> None:
                                 )
                             )
                     else:
+                        earned = None
+                        previous = None
+                        if getattr(result, "nodes", None) is not None:
+                            # Read node by node (issue #488): the balance is every
+                            # known node's unsettled amount, and it falls by itself
+                            # each time a node settles, so it is never asked about
+                            # as a payout. The running total carries the earnings.
+                            totals = await database.record_node_figures(result.platform, result.nodes, result.currency)
+                            result.balance = totals["balance"]
+                            earned = totals["earned"]
+                        else:
+                            # Compare against the last reading BEFORE writing the new
+                            # one: a payout is only visible as the step between two
+                            # snapshots.
+                            try:
+                                previous = await database.get_latest_balance(
+                                    result.platform,
+                                    result.currency,
+                                    account_id=stream,
+                                    account_key=catalog.payout_account_key(result.platform),
+                                )
+                            except Exception as exc:
+                                logger.warning("Could not check previous balance for %s: %s", result.platform, exc)
+                        accepted = await database.upsert_earnings(
+                            platform=result.platform,
+                            balance=result.balance,
+                            currency=result.currency,
+                            # Snapshot the rate now. to_usd(1.0, cur) is the cur -> USD
+                            # rate (1.0 for USD, None if unknown); rates are only cached
+                            # live, so this is the only chance to record what this reading
+                            # was actually worth.
+                            fx_rate_usd=exchange_rates.to_usd(1.0, result.currency),
+                            earned=earned,
+                            payout_address=getattr(result, "payout_address", None),
+                            date=getattr(result, "observed_on", None),
+                            **({"account_id": stream, "collector": True} if stream else {}),
+                            **account_args,
+                        )
+                        if accepted is False:
+                            logger.info("Discarded %s reading after account change", result.platform)
+                            keep_unverified_alerts(result.platform)
+                            continue
+                        if getattr(result, "nodes", None) is None:
+                            payout_alert = await _detect_payout(result, previous=previous, **account_args)
+                            if payout_alert:
+                                alerts.append(payout_alert)
                         # A caveat on a SUCCESSFUL reading. It is shown, because the
                         # figure is partial and the user should know, but it is not
-                        # a failure: the balance below is stored exactly as any other.
+                        # a failure: the reading has already been stored.
                         platform_retrying = retrying.get(result.platform, set())
                         if unlinked := _unlinked_devices_warning(result, platform_retrying):
                             result.warning = f"{result.warning} {unlinked}" if result.warning else unlinked
@@ -2739,36 +2809,6 @@ async def _run_collection() -> None:
                             # the stored row so the NEXT warning pushes again rather
                             # than being deduped into silence forever.
                             await database.clear_alerts("notice", result.platform)
-                        earned = None
-                        if getattr(result, "nodes", None) is not None:
-                            # Read node by node (issue #488): the balance is every
-                            # known node's unsettled amount, and it falls by itself
-                            # each time a node settles, so it is never asked about
-                            # as a payout. The running total carries the earnings.
-                            totals = await database.record_node_figures(result.platform, result.nodes, result.currency)
-                            result.balance = totals["balance"]
-                            earned = totals["earned"]
-                        else:
-                            # Compare against the last reading BEFORE writing the new
-                            # one: a payout is only visible as the step between two
-                            # snapshots.
-                            payout_alert = await _detect_payout(result, **account_args)
-                            if payout_alert:
-                                alerts.append(payout_alert)
-                        await database.upsert_earnings(
-                            platform=result.platform,
-                            balance=result.balance,
-                            currency=result.currency,
-                            # Snapshot the rate now. to_usd(1.0, cur) is the cur -> USD
-                            # rate (1.0 for USD, None if unknown); rates are only cached
-                            # live, so this is the only chance to record what this reading
-                            # was actually worth.
-                            fx_rate_usd=exchange_rates.to_usd(1.0, result.currency),
-                            earned=earned,
-                            payout_address=getattr(result, "payout_address", None),
-                            date=getattr(result, "observed_on", None),
-                            **account_args,
-                        )
                         logger.info("Collected %s: %.4f %s", result.platform, result.balance, result.currency)
                         if getattr(result, "hashrate", None) is not None:
                             _pool_hashrate[result.platform] = (float(result.hashrate), datetime.now(UTC).isoformat())
@@ -11246,6 +11286,14 @@ async def api_earnings_summary(request: Request) -> dict[str, Any]:
                 # Points are not money, so leaving them out does not make the
                 # Total partial; the card shows them in their own units.
                 unpriced_platforms.append(slug)
+                # One account can lack a rate while another holds a priced
+                # balance in the same currency. Keep the known portion.
+                partial = float(e.get("priced_usd") or 0)
+                summary["total"] = round(summary["total"] + partial, 2)
+                if balance > 0:
+                    adjusted_partial = partial * adjusted / balance
+                    total_adjusted += adjusted_partial
+                    total_bonus_usd += partial - adjusted_partial
             adj_usd = _to_usd_with_stored(adjusted, currency, stored_rate)
             if adj_usd is not None:
                 total_adjusted += adj_usd
@@ -11374,11 +11422,12 @@ async def api_earnings_breakdown(request: Request) -> list[dict[str, Any]]:
         )
         min_amount = payouts.min_payout(svc, after_first=after_first)
         balance = float(row["balance"])
+        projection_balance = float(row.get("largest_balance", balance))
         eligible, comparable_min = payouts.cashout_eligibility(
-            balance, svc, row.get("currency"), after_first=after_first
+            projection_balance, svc, row.get("currency"), after_first=after_first
         )
         prev_balance = float(row.get("prev_balance", 0))
-        delta = balance - prev_balance
+        delta = row.get("delta", balance - prev_balance)
 
         # Signup bonus offset (stored in config as {slug}_signup_bonus)
         signup_bonus = 0.0
@@ -11400,6 +11449,7 @@ async def api_earnings_breakdown(request: Request) -> list[dict[str, Any]]:
             "delta": round(delta, 12),
             "cashout": {
                 "eligible": eligible,
+                "projection_balance": round(projection_balance, 12),
                 "min_amount": min_amount,
                 "min_amount_exclusive": cashout.get("min_exclusive") is True,
                 # The threshold in the same unit as the balance above, or None
@@ -12844,10 +12894,13 @@ async def api_payout_progress(request: Request, slug: str) -> dict[str, Any]:
     # Expressing the minimum in the BALANCE's unit keeps the comparison honest
     # and leaves the balance itself untouched.
     minimum = payouts.min_payout_in(service, balance_currency, after_first=after_first)
-    comparable = minimum is not None or payouts.min_payout(service) is None
+    multiple = bool(history and "largest_balance" in history[-1])
+    comparable = not multiple and (minimum is not None or payouts.min_payout(service) is None)
+    projection_balance = history[-1]["largest_balance"] if multiple and known else current
     return {
         "slug": slug,
         "current_balance": round(current, 12) if known else None,
+        "projection_balance": round(projection_balance, 12) if known else None,
         # What the numbers above are actually in, so nothing has to assume.
         "balance_currency": balance_currency,
         "record_currency": record_currency,
@@ -12858,9 +12911,8 @@ async def api_payout_progress(request: Request, slug: str) -> dict[str, Any]:
         # value, and labelling that with None leaves the consumer holding a
         # threshold it cannot attribute to any unit.
         "min_amount_currency": (balance_currency if (minimum is not None and balance_currency) else declared_currency),
-        # False only when a real minimum exists and could not be brought into
-        # the balance's unit. The card hides the comparison rather than drawing
-        # a bar out of two different currencies.
+        # A pooled balance is not directly comparable to a single minimum.
+        # Use projection_balance for progress in the balance currency.
         "comparable": comparable,
         # Lifetime counts CONFIRMED payouts only. A probable one folded in here
         # would let a single misread drop inflate earnings forever, invisibly.
@@ -12879,7 +12931,9 @@ async def api_payout_progress(request: Request, slug: str) -> dict[str, Any]:
         # null-check onto every caller. The misleading part was never this
         # field; it was the card rendering a 0%-of-minimum bar from it, which
         # is fixed where the card is drawn.
-        "projection": payouts.project(current, service, history, balance_currency, after_first=after_first),
+        "projection": payouts.project(
+            projection_balance, service, [] if multiple else history, balance_currency, after_first=after_first
+        ),
     }
 
 
@@ -13525,6 +13579,7 @@ async def _read_node_figures(slug: str, unreached: list[str] | None = None) -> l
         rows = result.get("nodes") if isinstance(result, dict) else None
         found = [r for r in rows or [] if isinstance(r, dict) and r.get("slug") == slug and not r.get("error")]
         for r in found:
+            r["worker_id"] = worker_id
             if r.get("node"):
                 _node_reader[str(r["node"]).lower()] = names[worker_id]
         await _record_node_identities(slug, worker_id, [(r.get("node"), r.get("instance")) for r in found])
@@ -13540,6 +13595,12 @@ async def _read_node_figures(slug: str, unreached: list[str] | None = None) -> l
             if not (math.isfinite(balance) and math.isfinite(lifetime) and 0 <= balance <= lifetime):
                 continue
             reading: dict[str, Any] = {"node": str(row.get("node") or ""), "balance": balance, "lifetime": lifetime}
+            if "account_id" in row:
+                if not isinstance(row["account_id"], str) or not re.fullmatch(
+                    earning_accounts.UUID4_PATTERN, row["account_id"]
+                ):
+                    continue
+                reading.update(account_id=row["account_id"], worker_id=row["worker_id"])
             # The settlement sums are optional: a node whose history could not
             # be read still counts, it only adds nothing to the fee share.
             try:
@@ -15034,6 +15095,15 @@ class EarningsReading(BaseModel):
     """One historical balance reading from a paired client."""
 
     slug: str
+    account_id: str | None = Field(default=None, pattern=earning_accounts.UUID4_PATTERN)
+
+    @field_validator("account_id")
+    @classmethod
+    def _optional_uuid(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("Omit account_id for a legacy reading")
+        return value
+
     #: allow_inf_nan=False because JSON's `NaN` and `Infinity` -- which Python's
     #: parser accepts even though the spec does not -- are otherwise stored
     #: verbatim. One NaN balance poisons every delta taken from that series
@@ -15085,16 +15155,9 @@ class EarningsImport(BaseModel):
 async def api_worker_earnings_import(request: Request, body: EarningsImport) -> dict[str, Any]:
     """Accept a paired client's historical earnings under its own source.
 
-    This exists because the server and a Desktop can both have been reading the
-    SAME provider account. Their readings must not be merged into one series:
-    earnings are clamped deltas between consecutive readings, so interleaving two
-    samplers makes every drop clamp to zero and the total comes out
-    systematically understated. Each client's rows therefore land under its own
-    ``source`` and are differenced separately.
-
-    Idempotent by construction: the (platform, source, date) unique index means a
-    re-pair or a retried import UPDATES a day rather than adding a second reading
-    for it, which would difference against itself and read as zero.
+    The raw upsert key is provider, authenticated source, source-local
+    account and UTC day. Only owner-approved rules can combine streams
+    when reading totals. Repeated uploads update the same daily snapshot.
     """
     cid = (body.client_id or "").strip()
     if not cid:
@@ -15106,7 +15169,7 @@ async def api_worker_earnings_import(request: Request, body: EarningsImport) -> 
     # here would let anyone with that token write a history for any client_id
     # they cared to name. A heartbeat is idempotent status; this is durable
     # money data, so it gets the stricter bar.
-    if state != "ok":
+    if state != "ok" or cid == "server":
         raise HTTPException(
             status_code=403,
             detail=(t("api.importing_earnings_requires_worker_s")),
@@ -15134,6 +15197,7 @@ async def api_worker_earnings_import(request: Request, body: EarningsImport) -> 
                 "date": reading.date,
                 "fx_rate_usd": reading.fx_rate_usd,
                 "source": cid,
+                **({"account_id": reading.account_id} if reading.account_id else {}),
             }
         )
 
@@ -15460,6 +15524,7 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
     # without needing a second, broader credential. Absent when it cannot be
     # produced -- the key is omitted rather than sent as an empty object, so a
     # client can tell "unknown" from "nothing earned" (CashPilot-android-35t).
+    resp["earnings_account_ids"] = True
     earnings = await _earnings_for_worker(body)
     if earnings is not None:
         resp["earnings"] = earnings
@@ -17974,6 +18039,7 @@ from app.routers import api_docs as api_docs_router  # noqa: E402
 from app.routers import auth as auth_router  # noqa: E402
 from app.routers import claims as claims_router  # noqa: E402
 from app.routers import credential_storage as credential_storage_router  # noqa: E402
+from app.routers import earning_accounts as account_router  # noqa: E402
 from app.routers import importers as importers_router  # noqa: E402
 from app.routers import ip_checks as ip_checks_router  # noqa: E402
 from app.routers import layers as layers_router  # noqa: E402
@@ -17994,6 +18060,7 @@ app.include_router(importers_router.router)
 app.include_router(ip_checks_router.router)
 app.include_router(obligations_router.router)
 app.include_router(claims_router.router)
+app.include_router(account_router.router)
 app.include_router(notifications_router.router)
 app.include_router(credential_storage_router.router)
 app.include_router(api_docs_router.router)

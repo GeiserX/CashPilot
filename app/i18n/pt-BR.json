@@ -11651,6 +11651,94 @@
     "text": "{name} ganha cerca de {gross} por mês contra {rent} de aluguel. Sem {missing, select, price {o preço da sua eletricidade} other {o consumo de energia desta máquina}}, o CashPilotClub não consegue incluir a eletricidade. {losing, select, yes {Só o aluguel já custa {net} por mês a mais do que ela ganha.} other {Por isso, ainda não dá para dizer se a máquina se paga.}}",
     "source": "65efc8d21ee9"
   },
+  "mapping.after": {
+    "text": "Depois",
+    "source": "7b68fe551085"
+  },
+  "mapping.approve": {
+    "text": "Aprovar alterações",
+    "source": "f0ec5cc55259"
+  },
+  "mapping.before": {
+    "text": "Antes",
+    "source": "9bb725005055"
+  },
+  "mapping.earned": {
+    "text": "Acumulado",
+    "source": "7c8d2df33a1b"
+  },
+  "mapping.effective": {
+    "text": "A partir de",
+    "source": "218197693424"
+  },
+  "mapping.empty": {
+    "text": "Nenhuma conta informada.",
+    "source": "7c484681a960"
+  },
+  "mapping.error": {
+    "text": "Não foi possível verificar as alterações. Recarregue e tente de novo.",
+    "source": "10cc3fc40d1a"
+  },
+  "mapping.future": {
+    "text": "Apenas daqui em diante · A partir de amanhã UTC. Os totais anteriores permanecem iguais.",
+    "source": "57b9b2182bf6"
+  },
+  "mapping.group": {
+    "text": "Grupo",
+    "source": "34ca0e766088"
+  },
+  "mapping.hint": {
+    "text": "Selecione as fontes da mesma conta para contá-la uma vez. Mantenha contas diferentes separadas mesmo com saldos iguais. Selecione uma fonte vinculada ou antiga para separá-la.",
+    "source": "5ecf22d61d4d"
+  },
+  "mapping.history": {
+    "text": "Incluir histórico · Recalcular também os totais anteriores.",
+    "source": "16b8811ee557"
+  },
+  "mapping.legacy": {
+    "text": "Antiga",
+    "source": "1432897a6136"
+  },
+  "mapping.link": {
+    "text": "Contar como uma conta",
+    "source": "2ee535135fa4"
+  },
+  "mapping.preview": {
+    "text": "Prévia",
+    "source": "324b134f57c7"
+  },
+  "mapping.saved": {
+    "text": "Salvo",
+    "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "Substitui as alterações agendadas das fontes selecionadas.",
+    "source": "a7765fd6dc4d"
+  },
+  "mapping.scope": {
+    "text": "Período",
+    "source": "ca515ad95ce0"
+  },
+  "mapping.split": {
+    "text": "Contar separadamente",
+    "source": "36669bf09839"
+  },
+  "mapping.stale": {
+    "text": "A prévia expirou. Gere outra antes de aprovar.",
+    "source": "47764bf05899"
+  },
+  "mapping.title": {
+    "text": "Contas de provedores",
+    "source": "a701acdcc02f"
+  },
+  "mapping.total": {
+    "text": "Saldo atual e ganhos desde a primeira leitura",
+    "source": "a3cb5640009b"
+  },
+  "mapping.unpriced": {
+    "text": "Faltam taxas de câmbio em USD para alguns valores",
+    "source": "a04f06ff1db9"
+  },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Aguardando antes de tentar de novo, após uma falha recente deste endpoint.",
     "source": "f440a1a2741f"
@@ -11860,8 +11948,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "Crie contas nos provedores que pretende executar antes de implantar. Ordenados por adequação e segurança medidas, nunca por comissão.",
-    "source": "30827e7ed244"
+    "text": "Crie contas nos provedores que pretende executar antes de implantar.",
+    "source": "8a541e3d4938"
   },
   "onboarding.providers.signup": {
     "text": "Cadastrar",

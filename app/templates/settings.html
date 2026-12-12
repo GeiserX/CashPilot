@@ -4,6 +4,10 @@
 {% block page %}settings{% endblock %}
 {% block topbar_title %}{{ t('settings.heading') }}{% endblock %}
 
+{% block head %}
+<link rel="stylesheet" href="{{ base }}/static/css/account_mapping.css?v={{ app_version() }}">
+{% endblock %}
+
 {% block content %}
 {#- One card per section, each with the same parts: a title, a status chip, one
     summary line, the controls, then disclosures. The ids and titles are the ones
@@ -23,6 +27,7 @@
   <div>
   <p class="idx-group">{{ t('settings.index.group.earnings') }}</p>
   <a href="#set-collection" data-idx="set-collection"><span class="idx-l">{{ t('settings.collection.title') }}</span><span class="idx-s" data-idx-status="set-collection"></span></a>
+  <a href="#set-accounts" data-idx="set-accounts"><span class="idx-l">{{ t('mapping.title') }}</span></a>
   <a href="#credential-health-card" id="credential-health-link" data-idx="credential-health-card" hidden><span class="idx-l">{{ t('settings.health.title') }}</span><span class="idx-s" data-idx-status="credential-health-card"></span></a>
   <a href="#set-notifications" data-idx="set-notifications"><span class="idx-l">{{ t('settings.notify.title') }}</span><span class="idx-s" data-idx-status="set-notifications"></span></a>
   <p class="idx-group">{{ t('settings.index.group.devices') }}</p>
@@ -77,6 +82,8 @@
     <div class="learn-body">{{ t('settings.collection.learn_body_html') }}</div>
   </details>
 </section>
+
+{% include "_account_mapping.html" %}
 
 <!-- Credential health.
      Several providers issue short-lived session cookies — a few hours in the
@@ -392,6 +399,7 @@ services:
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ base }}/static/js/account_mapping.js?v={{ app_version() }}"></script>
 <script src="{{ base }}/static/js/import.js?v={{ app_version() }}"></script>
 <script src="{{ base }}/static/js/ip_quality.js?v={{ app_version() }}"></script>
 {% endblock %}

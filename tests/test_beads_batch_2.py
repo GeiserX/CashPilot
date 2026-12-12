@@ -75,18 +75,42 @@ class TestThePayoutCardDoesNotInventProgress:
         source = APP_JS.read_text(encoding="utf-8")
         assert "${escapeHtml(money(data.lifetime_earned || 0))}</div>" not in source
 
-    def test_the_projection_is_kept(self):
-        """NOT_ENOUGH_DATA says WHY there is no estimate; null does not.
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("balances", "largest", "state", "remaining", "days"),
+        [
+            ([12], None, "not_enough_data", 8, None),
+            ([10, 11, 12], None, "projected", 8, 8),
+            # Neither account can cash out even though the combined balance exceeds 20.
+            ([20, 22, 24], 12, "not_enough_data", 8, None),
+        ],
+    )
+    async def test_the_projection_is_kept(self, balances, largest, state, remaining, days):
+        """The card gets an explanation even when it cannot give a date."""
+        from app import main
 
-        Nulling it broke an existing test that was right to object.
-        """
-        source = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
-        # Matched on the CALL, not its full argument list. Pinning the arguments
-        # made this fail when project() gained the balance's currency — a change
-        # that has nothing to do with what this test is protecting, which is
-        # that the field is populated rather than nulled.
-        assert '"projection": payouts.project(current, service, history' in source
-        assert '"projection": None' not in source
+        history = [
+            {"date": f"2026-01-0{day}", "balance": balance, "currency": "USD"}
+            for day, balance in enumerate(balances, 1)
+        ]
+        if largest is not None:
+            history[-1]["largest_balance"] = largest
+        service = {"slug": "sample", "cashout": {"min_amount": 20, "currency": "USD"}}
+        with (
+            patch.object(main, "_require_auth_api", lambda r: None),
+            patch.object(main.catalog, "get_service", return_value=service),
+            patch.object(main.database, "get_latest_balance", AsyncMock(return_value=balances[-1])),
+            patch.object(main.database, "get_balance_history", AsyncMock(return_value=history)),
+            patch.object(main.database, "get_payouts", AsyncMock(return_value=[])),
+            patch.object(main, "_node_totals", AsyncMock(return_value={})),
+        ):
+            out = await main.api_payout_progress(MagicMock(), "sample")
+        assert out["current_balance"] == balances[-1]
+        projection = out["projection"]
+        assert projection["state"] == state
+        assert projection["remaining"] == remaining
+        assert projection["days"] == days
+        assert projection["summary"]
 
     @pytest.mark.asyncio
     async def test_a_never_read_service_reports_null_lifetime(self):

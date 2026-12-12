@@ -11651,6 +11651,94 @@
     "text": "{name} zarabia około {gross} miesięcznie wobec {rent} za wynajem. Bez {missing, select, price {twojej ceny prądu} other {poboru mocy tej maszyny}} CashPilotClub nie może doliczyć prądu. {losing, select, yes {Sam wynajem kosztuje już o {net} miesięcznie więcej, niż maszyna zarabia.} other {Nie może więc jeszcze stwierdzić, czy maszyna na siebie zarabia.}}",
     "source": "65efc8d21ee9"
   },
+  "mapping.after": {
+    "text": "Po",
+    "source": "7b68fe551085"
+  },
+  "mapping.approve": {
+    "text": "Zatwierdź zmiany",
+    "source": "f0ec5cc55259"
+  },
+  "mapping.before": {
+    "text": "Przed",
+    "source": "9bb725005055"
+  },
+  "mapping.earned": {
+    "text": "Naliczono",
+    "source": "7c8d2df33a1b"
+  },
+  "mapping.effective": {
+    "text": "Od",
+    "source": "218197693424"
+  },
+  "mapping.empty": {
+    "text": "Nie zgłoszono jeszcze kont.",
+    "source": "7c484681a960"
+  },
+  "mapping.error": {
+    "text": "Nie udało się sprawdzić zmian. Odśwież i spróbuj ponownie.",
+    "source": "10cc3fc40d1a"
+  },
+  "mapping.future": {
+    "text": "Tylko przyszłość · Od jutra UTC. Poprzednie sumy pozostaną bez zmian.",
+    "source": "57b9b2182bf6"
+  },
+  "mapping.group": {
+    "text": "Grupa",
+    "source": "34ca0e766088"
+  },
+  "mapping.hint": {
+    "text": "Wybierz źródła tego samego konta, aby liczyć je raz. Różne konta zostaw osobno, nawet przy równym saldzie. Wybierz jedno połączone lub starsze źródło, aby je rozdzielić.",
+    "source": "5ecf22d61d4d"
+  },
+  "mapping.history": {
+    "text": "Uwzględnij historię · Przelicz także poprzednie sumy.",
+    "source": "16b8811ee557"
+  },
+  "mapping.legacy": {
+    "text": "Starsze źródło",
+    "source": "1432897a6136"
+  },
+  "mapping.link": {
+    "text": "Licz jako jedno konto",
+    "source": "2ee535135fa4"
+  },
+  "mapping.preview": {
+    "text": "Podgląd",
+    "source": "324b134f57c7"
+  },
+  "mapping.saved": {
+    "text": "Zapisano",
+    "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "Zastępuje zaplanowane zmiany dla wybranych źródeł.",
+    "source": "a7765fd6dc4d"
+  },
+  "mapping.scope": {
+    "text": "Okres",
+    "source": "ca515ad95ce0"
+  },
+  "mapping.split": {
+    "text": "Licz osobno",
+    "source": "36669bf09839"
+  },
+  "mapping.stale": {
+    "text": "Podgląd wygasł. Odśwież go przed zatwierdzeniem.",
+    "source": "47764bf05899"
+  },
+  "mapping.title": {
+    "text": "Konta u dostawców",
+    "source": "a701acdcc02f"
+  },
+  "mapping.total": {
+    "text": "Bieżące saldo i zarobki od pierwszego odczytu",
+    "source": "a3cb5640009b"
+  },
+  "mapping.unpriced": {
+    "text": "Dla niektórych kwot brakuje kursu USD",
+    "source": "a04f06ff1db9"
+  },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Wstrzymano próby po niedawnym błędzie tego punktu końcowego.",
     "source": "f440a1a2741f"
@@ -11860,8 +11948,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "Utwórz konta u dostawców, których planujesz uruchomić przed wdrożeniem. Uporządkowani według zmierzonego dopasowania i bezpieczeństwa, nigdy według prowizji.",
-    "source": "30827e7ed244"
+    "text": "Utwórz konta u dostawców, których planujesz uruchomić przed wdrożeniem.",
+    "source": "8a541e3d4938"
   },
   "onboarding.providers.signup": {
     "text": "Zarejestruj się",

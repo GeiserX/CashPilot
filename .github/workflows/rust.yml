@@ -1,0 +1,49 @@
+name: Rust
+
+on:
+  pull_request:
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust.yml"
+  push:
+    branches: ["rust/**"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: rust
+
+jobs:
+  check:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Run workspace tests including contract fixtures
+        run: cargo test --workspace --all-targets --locked
+
+      # Cargo's --all-targets excludes doctests.
+      - name: Run documentation tests
+        run: cargo test --workspace --doc --locked
+
+      - name: Compare the CLI with Python heartbeat warnings
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --locked -p cashpilot-compat
+          python3 compat/versions.py target/debug/cashpilot-compat

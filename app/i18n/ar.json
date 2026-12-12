@@ -11651,6 +11651,94 @@
     "text": "تربح الآلة {name} نحو {gross} شهريًا مقابل {rent} إيجارًا. بدون {missing, select, price {سعر الكهرباء لديك} other {استهلاك هذه الآلة للطاقة}}، لا يستطيع CashPilotClub إضافة تكلفة الكهرباء. {losing, select, yes {الإيجار وحده يكلّف بالفعل {net} شهريًا أكثر مما تربحه.} other {لذا لا يمكنه أن يحدد بعد ما إذا كانت الآلة تغطي تكلفتها.}}",
     "source": "65efc8d21ee9"
   },
+  "mapping.after": {
+    "text": "بعد",
+    "source": "7b68fe551085"
+  },
+  "mapping.approve": {
+    "text": "الموافقة على التغييرات",
+    "source": "f0ec5cc55259"
+  },
+  "mapping.before": {
+    "text": "قبل",
+    "source": "9bb725005055"
+  },
+  "mapping.earned": {
+    "text": "المستحق",
+    "source": "7c8d2df33a1b"
+  },
+  "mapping.effective": {
+    "text": "من",
+    "source": "218197693424"
+  },
+  "mapping.empty": {
+    "text": "لم تُرسل أي حسابات بعد.",
+    "source": "7c484681a960"
+  },
+  "mapping.error": {
+    "text": "تعذّر التحقق من التغييرات. أعد التحميل وحاول مجددًا.",
+    "source": "10cc3fc40d1a"
+  },
+  "mapping.future": {
+    "text": "المستقبل فقط · بدءًا من الغد بتوقيت UTC. تبقى المجاميع السابقة كما هي.",
+    "source": "57b9b2182bf6"
+  },
+  "mapping.group": {
+    "text": "المجموعة",
+    "source": "34ca0e766088"
+  },
+  "mapping.hint": {
+    "text": "حدّد مصادر الحساب نفسه لاحتسابه مرة واحدة. أبقِ الحسابات المختلفة منفصلة حتى لو تساوت الأرصدة. اختر مصدرًا مرتبطًا أو قديمًا لفصله.",
+    "source": "5ecf22d61d4d"
+  },
+  "mapping.history": {
+    "text": "تضمين السجل · إعادة حساب المجاميع السابقة أيضًا.",
+    "source": "16b8811ee557"
+  },
+  "mapping.legacy": {
+    "text": "قديم",
+    "source": "1432897a6136"
+  },
+  "mapping.link": {
+    "text": "احتساب كحساب واحد",
+    "source": "2ee535135fa4"
+  },
+  "mapping.preview": {
+    "text": "معاينة",
+    "source": "324b134f57c7"
+  },
+  "mapping.saved": {
+    "text": "تم الحفظ",
+    "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "يستبدل التغييرات المجدولة للمصادر المحددة.",
+    "source": "a7765fd6dc4d"
+  },
+  "mapping.scope": {
+    "text": "وقت التطبيق",
+    "source": "ca515ad95ce0"
+  },
+  "mapping.split": {
+    "text": "احتساب منفصل",
+    "source": "36669bf09839"
+  },
+  "mapping.stale": {
+    "text": "انتهت صلاحية المعاينة. أعد المعاينة قبل الموافقة.",
+    "source": "47764bf05899"
+  },
+  "mapping.title": {
+    "text": "حسابات مقدمي الخدمة",
+    "source": "a701acdcc02f"
+  },
+  "mapping.total": {
+    "text": "الرصيد الحالي والأرباح منذ أول قراءة",
+    "source": "a3cb5640009b"
+  },
+  "mapping.unpriced": {
+    "text": "سعر الصرف بالدولار غير متاح لبعض المبالغ",
+    "source": "a04f06ff1db9"
+  },
   "network_stats.backing_off_after_recent_failure": {
     "text": "تأجيل المحاولات بعد فشل حديث في نقطة النهاية هذه.",
     "source": "f440a1a2741f"
@@ -11860,8 +11948,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "أنشئ حسابات لدى المزوّدين الذين تنوي تشغيلهم قبل النشر. مرتّبون حسب الملاءمة والأمان المُقاسين، وليس العمولة أبداً.",
-    "source": "30827e7ed244"
+    "text": "أنشئ حسابات لدى المزوّدين الذين تنوي تشغيلهم قبل النشر.",
+    "source": "8a541e3d4938"
   },
   "onboarding.providers.signup": {
     "text": "التسجيل",

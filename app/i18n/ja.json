@@ -11651,6 +11651,94 @@
     "text": "{name} の収益は月約 {gross} で、これに対してレンタル料は {rent} です。{missing, select, price {お使いの電気料金} other {このマシンの消費電力}}がわからないため、CashPilotClub は電気代を加算できません。{losing, select, yes {レンタル料だけで、すでに収益より月 {net} 多くかかっています。} other {そのため、このマシンが元を取れているかはまだ判断できません。}}",
     "source": "65efc8d21ee9"
   },
+  "mapping.after": {
+    "text": "変更後",
+    "source": "7b68fe551085"
+  },
+  "mapping.approve": {
+    "text": "変更を承認",
+    "source": "f0ec5cc55259"
+  },
+  "mapping.before": {
+    "text": "変更前",
+    "source": "9bb725005055"
+  },
+  "mapping.earned": {
+    "text": "発生額",
+    "source": "7c8d2df33a1b"
+  },
+  "mapping.effective": {
+    "text": "開始日",
+    "source": "218197693424"
+  },
+  "mapping.empty": {
+    "text": "アカウントの報告はまだありません。",
+    "source": "7c484681a960"
+  },
+  "mapping.error": {
+    "text": "変更を確認できません。再読み込みしてお試しください。",
+    "source": "10cc3fc40d1a"
+  },
+  "mapping.future": {
+    "text": "今後のみ · 明日（UTC）から。過去の合計は変わりません。",
+    "source": "57b9b2182bf6"
+  },
+  "mapping.group": {
+    "text": "グループ",
+    "source": "34ca0e766088"
+  },
+  "mapping.hint": {
+    "text": "同じアカウントの情報源を選ぶと、1 件として集計します。残高が同じでも、別のアカウントは分けてください。連携済みまたは旧形式の情報源を 1 件選ぶと分離できます。",
+    "source": "5ecf22d61d4d"
+  },
+  "mapping.history": {
+    "text": "履歴を含める · 過去の合計も再計算します。",
+    "source": "16b8811ee557"
+  },
+  "mapping.legacy": {
+    "text": "旧形式",
+    "source": "1432897a6136"
+  },
+  "mapping.link": {
+    "text": "1 アカウントとして集計",
+    "source": "2ee535135fa4"
+  },
+  "mapping.preview": {
+    "text": "プレビュー",
+    "source": "324b134f57c7"
+  },
+  "mapping.saved": {
+    "text": "保存しました",
+    "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "選択した情報源の変更予定を上書きします。",
+    "source": "a7765fd6dc4d"
+  },
+  "mapping.scope": {
+    "text": "適用期間",
+    "source": "ca515ad95ce0"
+  },
+  "mapping.split": {
+    "text": "別々に集計",
+    "source": "36669bf09839"
+  },
+  "mapping.stale": {
+    "text": "プレビューの期限が切れました。承認前に再度確認してください。",
+    "source": "47764bf05899"
+  },
+  "mapping.title": {
+    "text": "プロバイダーのアカウント",
+    "source": "a701acdcc02f"
+  },
+  "mapping.total": {
+    "text": "現在の残高と初回計測時からの収益",
+    "source": "a3cb5640009b"
+  },
+  "mapping.unpriced": {
+    "text": "一部の金額に USD 換算レートがありません",
+    "source": "a04f06ff1db9"
+  },
   "network_stats.backing_off_after_recent_failure": {
     "text": "このエンドポイントで最近失敗したため、間隔を空けています。",
     "source": "f440a1a2741f"
@@ -11860,8 +11948,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "デプロイ前に利用予定のプロバイダーのアカウントを作成します。紹介報酬ではなく、実測された適合性と安全性順に並んでいます。",
-    "source": "30827e7ed244"
+    "text": "デプロイ前に利用予定のプロバイダーのアカウントを作成します。",
+    "source": "8a541e3d4938"
   },
   "onboarding.providers.signup": {
     "text": "登録",

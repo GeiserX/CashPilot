@@ -11651,6 +11651,94 @@
     "text": "{name} verdient ongeveer {gross} per maand tegenover {rent} huur. Zonder {missing, select, price {je elektriciteitsprijs} other {het stroomverbruik van deze machine}} kan CashPilotClub de elektriciteit niet meerekenen. {losing, select, yes {Alleen de huur kost al {net} per maand meer dan de machine verdient.} other {Dus kan CashPilotClub nog niet zeggen of de machine zichzelf terugverdient.}}",
     "source": "65efc8d21ee9"
   },
+  "mapping.after": {
+    "text": "Na",
+    "source": "7b68fe551085"
+  },
+  "mapping.approve": {
+    "text": "Wijzigingen goedkeuren",
+    "source": "f0ec5cc55259"
+  },
+  "mapping.before": {
+    "text": "Voor",
+    "source": "9bb725005055"
+  },
+  "mapping.earned": {
+    "text": "Opgebouwd",
+    "source": "7c8d2df33a1b"
+  },
+  "mapping.effective": {
+    "text": "Vanaf",
+    "source": "218197693424"
+  },
+  "mapping.empty": {
+    "text": "Nog geen rekeningen gemeld.",
+    "source": "7c484681a960"
+  },
+  "mapping.error": {
+    "text": "Controle mislukt. Herlaad en probeer opnieuw.",
+    "source": "10cc3fc40d1a"
+  },
+  "mapping.future": {
+    "text": "Alleen voortaan · Vanaf morgen UTC. Eerdere totalen blijven gelijk.",
+    "source": "57b9b2182bf6"
+  },
+  "mapping.group": {
+    "text": "Groep",
+    "source": "34ca0e766088"
+  },
+  "mapping.hint": {
+    "text": "Kies bronnen van dezelfde rekening om die één keer te tellen. Houd verschillende rekeningen apart, ook bij gelijke saldi. Kies één gekoppelde of oude bron om die los te maken.",
+    "source": "5ecf22d61d4d"
+  },
+  "mapping.history": {
+    "text": "Inclusief historie · Bereken eerdere totalen opnieuw.",
+    "source": "16b8811ee557"
+  },
+  "mapping.legacy": {
+    "text": "Oud",
+    "source": "1432897a6136"
+  },
+  "mapping.link": {
+    "text": "Als één rekening tellen",
+    "source": "2ee535135fa4"
+  },
+  "mapping.preview": {
+    "text": "Voorbeeld",
+    "source": "324b134f57c7"
+  },
+  "mapping.saved": {
+    "text": "Opgeslagen",
+    "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "Vervangt geplande wijzigingen voor de gekozen bronnen.",
+    "source": "a7765fd6dc4d"
+  },
+  "mapping.scope": {
+    "text": "Periode",
+    "source": "ca515ad95ce0"
+  },
+  "mapping.split": {
+    "text": "Apart tellen",
+    "source": "36669bf09839"
+  },
+  "mapping.stale": {
+    "text": "Voorbeeld verlopen. Bekijk het opnieuw voor goedkeuring.",
+    "source": "47764bf05899"
+  },
+  "mapping.title": {
+    "text": "Provideraccounts",
+    "source": "a701acdcc02f"
+  },
+  "mapping.total": {
+    "text": "Huidig saldo en inkomsten sinds de eerste meting",
+    "source": "a3cb5640009b"
+  },
+  "mapping.unpriced": {
+    "text": "Voor sommige bedragen ontbreekt een USD-koers",
+    "source": "a04f06ff1db9"
+  },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Even wachten na een recente fout van dit endpoint.",
     "source": "f440a1a2741f"
@@ -11860,8 +11948,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "Maak accounts aan bij de aanbieders die je wilt draaien voordat je uitrolt. Gerangschikt op gemeten geschiktheid en veiligheid, nooit op commissie.",
-    "source": "30827e7ed244"
+    "text": "Maak accounts aan bij de aanbieders die je wilt draaien voordat je uitrolt.",
+    "source": "8a541e3d4938"
   },
   "onboarding.providers.signup": {
     "text": "Aanmelden",

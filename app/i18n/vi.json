@@ -11651,6 +11651,94 @@
     "text": "{name} kiếm được khoảng {gross} mỗi tháng so với {rent} tiền thuê. Nếu không có {missing, select, price {giá điện của bạn} other {mức tiêu thụ điện của máy này}}, CashPilotClub không thể cộng thêm tiền điện. {losing, select, yes {Riêng tiền thuê đã tốn hơn số tiền máy kiếm được {net} mỗi tháng.} other {Vì vậy chưa thể biết máy này có tự bù được chi phí hay không.}}",
     "source": "65efc8d21ee9"
   },
+  "mapping.after": {
+    "text": "Sau",
+    "source": "7b68fe551085"
+  },
+  "mapping.approve": {
+    "text": "Phê duyệt thay đổi",
+    "source": "f0ec5cc55259"
+  },
+  "mapping.before": {
+    "text": "Trước",
+    "source": "9bb725005055"
+  },
+  "mapping.earned": {
+    "text": "Đã tích lũy",
+    "source": "7c8d2df33a1b"
+  },
+  "mapping.effective": {
+    "text": "Từ",
+    "source": "218197693424"
+  },
+  "mapping.empty": {
+    "text": "Chưa có tài khoản nào được báo cáo.",
+    "source": "7c484681a960"
+  },
+  "mapping.error": {
+    "text": "Không thể xác minh thay đổi. Tải lại và thử lại.",
+    "source": "10cc3fc40d1a"
+  },
+  "mapping.future": {
+    "text": "Chỉ tương lai · Từ ngày mai theo UTC. Giữ nguyên tổng cũ.",
+    "source": "57b9b2182bf6"
+  },
+  "mapping.group": {
+    "text": "Nhóm",
+    "source": "34ca0e766088"
+  },
+  "mapping.hint": {
+    "text": "Chọn các nguồn của cùng một tài khoản để chỉ tính một lần. Giữ riêng các tài khoản khác nhau dù số dư bằng nhau. Chọn một nguồn đã liên kết hoặc nguồn cũ để tách.",
+    "source": "5ecf22d61d4d"
+  },
+  "mapping.history": {
+    "text": "Bao gồm lịch sử · Tính lại cả tổng trước đây.",
+    "source": "16b8811ee557"
+  },
+  "mapping.legacy": {
+    "text": "Nguồn cũ",
+    "source": "1432897a6136"
+  },
+  "mapping.link": {
+    "text": "Tính là một tài khoản",
+    "source": "2ee535135fa4"
+  },
+  "mapping.preview": {
+    "text": "Xem trước",
+    "source": "324b134f57c7"
+  },
+  "mapping.saved": {
+    "text": "Đã lưu",
+    "source": "b5c120b316c2"
+  },
+  "mapping.scheduled": {
+    "text": "Thay thế thay đổi đã lên lịch cho các nguồn đã chọn.",
+    "source": "a7765fd6dc4d"
+  },
+  "mapping.scope": {
+    "text": "Thời điểm áp dụng",
+    "source": "ca515ad95ce0"
+  },
+  "mapping.split": {
+    "text": "Tính riêng",
+    "source": "36669bf09839"
+  },
+  "mapping.stale": {
+    "text": "Bản xem trước đã hết hạn. Xem lại trước khi duyệt.",
+    "source": "47764bf05899"
+  },
+  "mapping.title": {
+    "text": "Tài khoản nhà cung cấp",
+    "source": "a701acdcc02f"
+  },
+  "mapping.total": {
+    "text": "Số dư hiện tại và thu nhập kể từ lần ghi nhận đầu tiên",
+    "source": "a3cb5640009b"
+  },
+  "mapping.unpriced": {
+    "text": "Một số khoản tiền thiếu tỷ giá USD",
+    "source": "a04f06ff1db9"
+  },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Đang tạm ngừng thử sau một lần lỗi gần đây từ endpoint này.",
     "source": "f440a1a2741f"
@@ -11860,8 +11948,8 @@
     "source": "0b3b2bc1aeef"
   },
   "onboarding.providers.lede": {
-    "text": "Tạo tài khoản với các nhà cung cấp bạn dự định chạy trước khi triển khai. Sắp xếp theo mức độ phù hợp và an toàn đã đo lường, không bao giờ theo hoa hồng.",
-    "source": "30827e7ed244"
+    "text": "Tạo tài khoản với các nhà cung cấp bạn dự định chạy trước khi triển khai.",
+    "source": "8a541e3d4938"
   },
   "onboarding.providers.signup": {
     "text": "Đăng ký",

@@ -238,7 +238,9 @@ class BytelixirCollector(BaseCollector):
                 return self._fallback_unusable(f"The API gave only the withdrawable balance, ${balance:.2f}")
             from app import database
 
-            previous = await database.get_latest_balance(self.platform)
+            previous = await database.get_latest_balance(
+                self.platform, **({"account_id": self.account_id} if self.account_id else {})
+            )
             if previous is None:
                 return self._fallback_unusable(
                     f"The API gave only the withdrawable balance, ${balance:.2f}, "
