@@ -1,6 +1,6 @@
 //! Blocking balance adapters for migrated, synthetic databases.
 //! Callers supply the trusted stream and observation time in Unix seconds.
-//! Loaders return daily inputs for `cashpilot_earnings::Ledger::upsert`.
+//! Daily loaders provide ledger inputs. Pool history retains intraday observations.
 
 use cashpilot_collectors::{Output, State};
 use cashpilot_earnings::{Reading, Stream};
@@ -11,6 +11,16 @@ use std::fmt;
 
 /// The Desktop file has a single implicit local source.
 pub const DESKTOP_SOURCE: &str = "desktop";
+
+/// One successful Desktop pool observation, including the original insert ID.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PoolRow {
+    pub id: i64,
+    pub stream: Stream,
+    pub reading: Reading,
+    /// Opaque selector, possibly empty on historical rows.
+    pub pool_hash: String,
+}
 
 #[derive(Debug)]
 pub enum Error {
@@ -33,7 +43,7 @@ impl fmt::Display for Error {
             Self::UnsupportedAccount => "this store does not accept account IDs",
             Self::UnsupportedSource => "Desktop accepts only its local source",
             Self::UnsupportedNodes => "node settlement accounting is unavailable",
-            Self::UnsupportedPool => "Desktop pool address selection is unavailable",
+            Self::UnsupportedPool => "unsupported Desktop pool or missing pool hash",
             Self::UnsupportedSchema => "unsupported earnings schema",
             Self::Sqlite(_) => "earnings database operation failed",
             Self::Desktop(_) => "Desktop write failed",
@@ -193,6 +203,30 @@ pub fn write_desktop(
     at: i64,
     fx_rate_usd: Option<f64>,
 ) -> Result<()> {
+    append_desktop(store, stream, output, at, fx_rate_usd, None)
+}
+
+/// Append a pool reading using the caller's already-resolved, nonblank hash.
+/// Any payout address in the collector output is ignored.
+pub fn write_desktop_pool(
+    store: &mut Store,
+    stream: &Stream,
+    output: &Output,
+    at: i64,
+    fx_rate_usd: Option<f64>,
+    pool_hash: &str,
+) -> Result<()> {
+    append_desktop(store, stream, output, at, fx_rate_usd, Some(pool_hash))
+}
+
+fn append_desktop(
+    store: &mut Store,
+    stream: &Stream,
+    output: &Output,
+    at: i64,
+    fx_rate_usd: Option<f64>,
+    pool_hash: Option<&str>,
+) -> Result<()> {
     let accounts = store.has_accounts();
     if !accounts && stream.account_id().is_some() {
         return Err(Error::UnsupportedAccount);
@@ -201,9 +235,12 @@ pub fn write_desktop(
     if stream.source() != DESKTOP_SOURCE {
         return Err(Error::UnsupportedSource);
     }
-    if output.payout_address.is_some() || is_desktop_pool(stream.platform()) {
-        return Err(Error::UnsupportedPool);
-    }
+    let pool = is_desktop_pool(stream.platform());
+    let hash = match pool_hash {
+        Some(hash) if pool && !hash.trim().is_empty() => hash,
+        None if !pool && output.payout_address.is_none() => "",
+        _ => return Err(Error::UnsupportedPool),
+    };
     store
         .write(|tx| {
             if !desktop_schema_matches(tx, accounts)? {
@@ -212,18 +249,22 @@ pub fn write_desktop(
             if let Some(account) = stream.account_id() {
                 tx.execute(
                     "INSERT INTO main.earnings(
-                         platform, balance, currency, fx_rate_usd, created_at, account_id)
-                     VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%SZ', ?5, 'unixepoch'), ?6)",
+                         platform, balance, currency, fx_rate_usd, created_at, pool_address_hash, account_id)
+                     VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%SZ', ?5, 'unixepoch'), ?6, ?7)",
                     params![
                         stream.platform(), value.balance, value.currency,
-                        value.fx_rate_usd, at, account
+                        value.fx_rate_usd, at, hash, account
                     ],
                 )?;
             } else {
                 tx.execute(
-                    "INSERT INTO main.earnings(platform, balance, currency, fx_rate_usd, created_at)
-                     VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%SZ', ?5, 'unixepoch'))",
-                    params![stream.platform(), value.balance, value.currency, value.fx_rate_usd, at],
+                    "INSERT INTO main.earnings(
+                         platform, balance, currency, fx_rate_usd, created_at, pool_address_hash)
+                     VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%SZ', ?5, 'unixepoch'), ?6)",
+                    params![
+                        stream.platform(), value.balance, value.currency,
+                        value.fx_rate_usd, at, hash
+                    ],
                 )?;
             }
             Ok(())
@@ -250,34 +291,75 @@ pub fn load_server(db: &Connection) -> Result<Vec<(Stream, Reading)>> {
 /// Read the last successful insert per platform, local account and UTC day.
 /// Keep unassigned closes separate. Intraday rows and failures stay on disk.
 pub fn load_desktop(store: &Store) -> Result<Vec<(Stream, Reading)>> {
-    let db = store.connection();
-    if !db.is_autocommit() {
-        return desktop_rows(db, store.has_accounts());
-    }
-    let snapshot = Transaction::new_unchecked(db, TransactionBehavior::Deferred)?;
-    let rows = desktop_rows(&snapshot, store.has_accounts())?;
-    snapshot.commit()?;
-    Ok(rows)
+    desktop_snapshot(store, |db, account| {
+        load(
+            db,
+            &format!(
+                "SELECT platform, ?1, unixepoch(date(created_at)) / 86400,
+                        balance, currency, NULL, fx_rate_usd, {account}
+                 FROM main.earnings WHERE id IN (
+                     SELECT MAX(id) FROM main.earnings WHERE error = ''
+                     GROUP BY platform, date(created_at), {account}
+                 ) ORDER BY date(created_at), id"
+            ),
+            [DESKTOP_SOURCE],
+        )
+    })
 }
 
-fn desktop_rows(db: &Connection, accounts: bool) -> Result<Vec<(Stream, Reading)>> {
+/// Return every success for a supported Desktop pool through the inclusive
+/// UTC epoch day, ordered by day and insert ID across all accounts and hashes.
+pub fn load_pool(store: &Store, slug: &str, through: i64) -> Result<Vec<PoolRow>> {
+    if !is_desktop_pool(slug) {
+        return Err(Error::UnsupportedPool);
+    }
+    desktop_snapshot(store, |db, account| {
+        let mut stmt = db.prepare(&format!(
+            "SELECT platform, ?1, unixepoch(date(created_at)) / 86400 AS day,
+                    balance, currency, NULL, fx_rate_usd, {account}, id, pool_address_hash
+             FROM main.earnings
+             WHERE platform = ?2 AND error = '' AND unixepoch(date(created_at)) / 86400 <= ?3
+             ORDER BY day, id"
+        ))?;
+        let mut rows = stmt.query(params![DESKTOP_SOURCE, slug, through])?;
+        let mut values = Vec::new();
+        while let Some(row) = rows.next()? {
+            let (stream, reading) = decode(row)?;
+            values.push(PoolRow {
+                id: row.get(8)?,
+                stream,
+                reading,
+                pool_hash: row.get(9)?,
+            });
+        }
+        Ok(values)
+    })
+}
+
+// Keep layout checks and reads together, borrowing the caller's snapshot if present.
+fn desktop_snapshot<T>(
+    store: &Store,
+    read: impl FnOnce(&Connection, &str) -> Result<T>,
+) -> Result<T> {
+    let db = store.connection();
+    let snapshot = if db.is_autocommit() {
+        Some(Transaction::new_unchecked(
+            db,
+            TransactionBehavior::Deferred,
+        )?)
+    } else {
+        None
+    };
+    let accounts = store.has_accounts();
     if !desktop_schema_matches(db, accounts)? {
         return Err(Error::UnsupportedSchema);
     }
-    // Use the same key for projection and grouping. Both fragments are constants.
     let account = if accounts { "account_id" } else { "''" };
-    load(
-        db,
-        &format!(
-            "SELECT platform, ?1, unixepoch(date(created_at)) / 86400,
-                balance, currency, NULL, fx_rate_usd, {account}
-         FROM main.earnings WHERE id IN (
-             SELECT MAX(id) FROM main.earnings WHERE error = ''
-             GROUP BY platform, date(created_at), {account}
-         ) ORDER BY date(created_at), id"
-        ),
-        [DESKTOP_SOURCE],
-    )
+    let rows = read(db, account)?;
+    if let Some(snapshot) = snapshot {
+        snapshot.commit()?;
+    }
+    Ok(rows)
 }
 
 fn load(
@@ -289,21 +371,25 @@ fn load(
     let mut rows = stmt.query(bindings)?;
     let mut values = Vec::new();
     while let Some(row) = rows.next()? {
-        let account: String = row.get(7)?;
-        let stream = Stream::new(
-            &row.get::<_, String>(0)?,
-            &row.get::<_, String>(1)?,
-            (!account.is_empty()).then_some(account.as_str()),
-        )
-        .map_err(|_| Error::InvalidReading)?;
-        let value = reading(
-            row.get(2)?,
-            row.get(3)?,
-            &row.get::<_, String>(4)?,
-            row.get(5)?,
-            row.get(6)?,
-        )?;
-        values.push((stream, value));
+        values.push(decode(row)?);
     }
     Ok(values)
+}
+
+fn decode(row: &rusqlite::Row<'_>) -> Result<(Stream, Reading)> {
+    let account: String = row.get(7)?;
+    let stream = Stream::new(
+        &row.get::<_, String>(0)?,
+        &row.get::<_, String>(1)?,
+        (!account.is_empty()).then_some(account.as_str()),
+    )
+    .map_err(|_| Error::InvalidReading)?;
+    let value = reading(
+        row.get(2)?,
+        row.get(3)?,
+        &row.get::<_, String>(4)?,
+        row.get(5)?,
+        row.get(6)?,
+    )?;
+    Ok((stream, value))
 }

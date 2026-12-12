@@ -1,0 +1,10 @@
+[package]
+name = "cashpilot-desktop-pools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cashpilot-earnings = { path = "../earnings" }
+cashpilot-readings = { path = "../readings" }

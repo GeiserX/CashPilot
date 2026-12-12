@@ -45,6 +45,31 @@ and blank units fail. Currency codes are trimmed and uppercased. USD has rate
 absent or invalid price treated as unknown. Rates never carry across units.
 Existing server settlement counters flow into `Reading::earned`.
 
+## Desktop pools
+
+Both layouts support `2miners-etc`, `herominers-kas`, `ocean`, `supportxmr`
+and `unmineable`. For these slugs, `write_desktop` still refuses a successful
+reading. Use `write_desktop_pool(&mut store, &stream, &output, unix_seconds,
+fx_rate_usd, pool_hash)` with a nonblank, already-resolved `&str` from the
+trusted caller. It appends through the same validation and writer lock,
+persists the supplied string verbatim in `pool_address_hash` and ignores
+any payout address in the output. The adapter never derives a hash.
+
+`load_pool(&store, slug, through_day)` returns `Vec<PoolRow>`. Each row
+contains the original `id: i64`, `stream: Stream`, `reading: Reading` and
+`pool_hash: String`. Like Desktop's `ListPoolBalances`, it keeps every
+success, including same-day retries, hash changes and legacy empty hashes.
+Rows span all accounts for that slug, ordered by UTC day then insert ID.
+The inclusive upper bound is an epoch day. There is no lower bound, so
+earlier observations remain available for opening balances. Callers can
+derive the income closes used by `ListIncomeDailyReadings` by taking the
+last row per stream, day and hash.
+
+Both Desktop loaders reuse an active transaction on the store connection.
+Open one around multiple loads to share a snapshot. Otherwise each load
+takes its own snapshot. Pool selection and income calculations stay with
+the caller.
+
 ## Staging limits
 
 The trusted host supplies each ID. Go resolves a selector during collection.
@@ -54,18 +79,17 @@ serves as an ID. The Desktop handle selects the layout. A stale baseline
 handle after a peer upgrade fails reads and writes until reopened in account
 mode. Keep the schema stable during use.
 
-The loader returns all daily closes, including future dates and unassigned
+`load_desktop` returns all daily closes, including future dates and unassigned
 history, in day and insert order. Go sets a lower date bound and orders by
 platform within each day. Use [dashboard-store](../dashboard-store/README.md)
 for the Desktop current-holdings policy when unassigned readings continue
 after tagged collection starts.
 
-Node settlement writes and Desktop pool writes need additional state and
-return explicit errors. The Desktop loader is the daily dashboard view only.
-Pool-specific income history, account rotation checks, credentials, bulk
-imports, failure logging, alerts, device lists, hashrate and payout processing
-remain outside this adapter. A warning on a successful balance does not block
-the write. The caller retains the original output for any ancillary processing.
+Node settlement writes return an explicit error. Account rotation checks,
+credentials, bulk imports, failure logging, alerts, device lists, hashrate
+and payout processing remain outside this adapter. A warning on a successful
+balance does not block the write. The caller retains the original output for
+any ancillary processing.
 
 ## Hosted CI
 
@@ -81,5 +105,6 @@ The integration tests use temporary databases and existing JSON fixtures.
 They replay Repocket and Grass, close and reopen both stores, and check
 ledger reports. Other cases cover retries, parallel sources, FX and unit
 changes, Desktop tagged retries, failed attempts, stale handles, legacy
-counters, an unknown pool response and rejected writes. No provider requests
-or application startup are needed.
+counters, intraday pool history, concurrent snapshots, an unknown pool
+response and rejected writes. No provider requests or application startup
+are needed.
