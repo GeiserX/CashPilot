@@ -70,12 +70,21 @@ pub struct Report {
     pub steps: Vec<Step>,
     projection: Vec<Step>,
     recorded: BTreeMap<String, RecordedValue>,
+    latest_days: BTreeMap<String, Day>,
 }
 
 impl Report {
     /// Only current winning closes contribute. No historical prices are carried forward.
     pub fn recorded_value(&self, currency: &str) -> Option<RecordedValue> {
         self.recorded.get(&currency.to_ascii_uppercase()).copied()
+    }
+
+    /// Latest date contributing to a current holding in the requested unit.
+    /// Newer historical entries can belong to retired or switched accounts.
+    pub fn latest_day(&self, currency: &str) -> Option<Day> {
+        self.latest_days
+            .get(&currency.to_ascii_uppercase())
+            .copied()
     }
 
     /// Filter only after selecting each account's latest reading.
@@ -245,6 +254,11 @@ impl Provider {
                 .get(&pick.close.ordinal)
                 .copied()
                 .unwrap_or_default();
+            report
+                .latest_days
+                .entry(row.currency.clone())
+                .and_modify(|day| *day = (*day).max(row.day))
+                .or_insert(row.day);
             let largest = report
                 .largest
                 .entry(row.currency.clone())
