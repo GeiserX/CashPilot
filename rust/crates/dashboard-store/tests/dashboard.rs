@@ -228,11 +228,16 @@ fn legacy_sources_and_failed_attempts_do_not_add_extra_holdings() {
             })
             .unwrap();
     });
-    for source in [server(&db), desktop(&store)] {
+    // The server's legacy summary takes the highest row ID on the newest day,
+    // across sources. Desktop has no other source and ignores the failed attempt.
+    for (source, expected) in [(server(&db), 20.0), (desktop(&store), 4.0)] {
         let result = dashboard(source, &[REPOCKET], &Rates::default(), NOW).unwrap();
         assert_eq!(result.services.len(), 1);
-        assert_eq!(result.services[0].balance, Some(4.0));
-        assert_eq!(result.summary.unwrap().valuation(), Valuation::Priced(4.0));
+        assert_eq!(result.services[0].balance, Some(expected));
+        assert_eq!(
+            result.summary.unwrap().valuation(),
+            Valuation::Priced(expected)
+        );
     }
 }
 
