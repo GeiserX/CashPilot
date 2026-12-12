@@ -151,6 +151,12 @@ jobs:
           cargo build --locked -p cashpilot-server -p cashpilot-worker
           ../reference/.venv/bin/python -IB compat/runtime/check.py --source ../reference --export "$RUNNER_TEMP/cashpilot-routes" | tee "$RUNNER_TEMP/http-results/runtime.txt"
 
+      - name: Compare demo chart data and CSV over the loopback listener
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-server --features demo
+          ../reference/.venv/bin/python -IB compat/demo-http/check.py --source ../reference --candidate target/debug/cashpilot-server
+
       - name: Build all ten HTTP replay clients with the same feature set
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: >-
