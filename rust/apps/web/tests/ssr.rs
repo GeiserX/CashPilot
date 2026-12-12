@@ -14,6 +14,15 @@ fn offline_document_and_hydration_share_the_same_body() {
     assert!(html.starts_with("<!doctype html>"));
     assert!(!html.contains("<script"));
     assert!(html.contains("Offline demo"));
+    for desktop_only in [
+        "<nav",
+        "cp-screen",
+        "cp-catalog",
+        "cp-preferences",
+        "cp-fleet",
+    ] {
+        assert!(!html.contains(desktop_only));
+    }
     assert!(html.contains("24.91 USD"));
     // PacketStream has no reading, so the demo total must not look complete.
     assert!(html.contains("Some balances could not be priced"));
