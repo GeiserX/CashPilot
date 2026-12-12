@@ -58,3 +58,18 @@ jobs:
         run: |
           python3 -m pip install --only-binary=:all: PyYAML==6.0.3 MarkupSafe==3.0.3
           cargo test --locked -p cashpilot-catalog --test parity python_parity -- --ignored --nocapture
+
+      - name: Check out the account mapping reference
+        if: runner.os == 'Linux'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 254ec122f98d9f741be9c400f5fe8b3c86693400
+          persist-credentials: false
+          path: mapping-reference
+          sparse-checkout: app/collectors
+
+      - name: Compare optional account settings with the Python collector registry
+        if: runner.os == 'Linux'
+        run: |
+          export CASHPILOT_MAPPING_REFERENCE="$GITHUB_WORKSPACE/mapping-reference"
+          cargo test --locked --offline -p cashpilot-catalog --test hosted -- --ignored
