@@ -183,7 +183,7 @@ class TestThePinCommits:
 class TestTheTagStep:
     def _origin(self, tmp_path, moved=False):
         origin = tmp_path / "origin.git"
-        _git(tmp_path, "init", "--bare", "-q", str(origin))
+        _git(tmp_path, "init", "--bare", "-q", "-b", "main", str(origin))
         _git(tmp_path, "remote", "add", "origin", str(origin))
         # The step pushes to git@github.com; send that to the local bare repo.
         _git(tmp_path, "config", "url." + str(origin) + ".insteadOf", "git@github.com:example/project.git")
