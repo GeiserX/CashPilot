@@ -2,7 +2,7 @@
 
 > **Category:** Bandwidth Sharing | **Status:** Active
 >
-> **Website:** [spide.network](https://spide.network/register.html?f3bc51)
+> **Website:** [Spide](https://spide.network/register.html?f3bc51)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 

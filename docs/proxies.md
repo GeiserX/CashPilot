@@ -68,7 +68,7 @@ encrypted (see [What a proxy can be](#what-a-proxy-can-be)).
 Routing hides the box's IP from the service's own traffic: its connections,
 its name lookups and its registration with the provider's servers. It does not
 hide it from what you do outside the container. Your login to the provider's
-website, an earnings collector CashPilot runs from the UI's own connection, and
+website, an earnings collector CashPilotClub runs from the UI's own connection, and
 a referral or payout page you open in your browser all come from wherever they
 run. If the provider must never link the account to your home IP, open its
 website through the same exit too.
@@ -97,7 +97,7 @@ compose file can. The deploy form marks such a box **proxy only**.
 | Tailscale exit node | an auth key and the exit node's 100.x address | Traffic leaves from the exit node's connection, UDP included. See [Tailscale exit nodes](#tailscale-exit-nodes). |
 | WireGuard VPN | the `.conf` file your VPN provider gives you | Traffic leaves from the VPN server, UDP included, encrypted to it. See [WireGuard VPNs](#wireguard-vpns). |
 
-Any provider works. Nothing in CashPilot is specific to one.
+Any provider works. Nothing in CashPilotClub is specific to one.
 
 Credentials are encrypted at rest like every other secret. The API and the
 page never send them back: an edit form leaves those boxes empty, and leaving
@@ -132,7 +132,7 @@ Many residential providers rotate the exit IP on every connection unless you
 ask for a sticky session, and the session or country options usually go inside
 the user name (for example `user-session-abc123`). Check your provider's
 documentation for the exact format. If you leave rotation on, tick **Rotating
-exit IP**, because the exit IP CashPilot shows is sampled once when the tunnel
+exit IP**, because the exit IP CashPilotClub shows is sampled once when the tunnel
 starts.
 
 ### Add many at once
@@ -328,12 +328,12 @@ that tunnel stays with it, until its own Start moves it. So the old tunnel can
 still be listed after a replacement that worked. Host devices and the capabilities
 that reach a tunnel's firewall (`NET_ADMIN`, `NET_RAW`, `SYS_ADMIN`) are never
 carried into a shared tunnel: a copy in one gets none, so a copy there that has
-one was not made by CashPilot. Into an
+one was not made by CashPilotClub. Into an
 [isolated tunnel](#copies-that-need-net_admin-or-net_raw), only `NET_ADMIN`,
 `NET_RAW` and `/dev/net/tun` are carried. Its move is refused before a new tunnel is built, and the error
 names that copy. The other copies in its tunnel stay as they were too, because
 they move only together. To unblock them, remove the copy the error names,
-then deploy it again from CashPilot if you want it. The new container gets
+then deploy it again from CashPilotClub if you want it. The new container gets
 every capability dropped except the ones the old one added, and
 `no-new-privileges`, as every proxied copy does, whatever the old one had.
 Recreating a
@@ -376,7 +376,7 @@ instead, never the shared one. Either move recreates the copy, so a provider
 that keeps its device id inside the container sees a new device once.
 
 What this cannot cover: someone who starts a tunnel container by hand
-(`docker start`), or a second CashPilot worker on the same Docker daemon,
+(`docker start`), or a second CashPilotClub worker on the same Docker daemon,
 which does not share the lock. The check after the start then stops an
 earner that joined the new run, but packets it sent before that check have
 left. The tests in `tests/test_proxy_tunnel_real_docker.py` show the rest on
@@ -482,7 +482,7 @@ hardening of both containers and everything you set up. What changes:
   is created.
 - **A copy stuck in a state a restart clears restarts in place.** A health
   signal in the service's catalog entry that asks for a restart
-  (`restart: true`) covers copies through a proxy too. CashPilot reads the
+  (`restart: true`) covers copies through a proxy too. CashPilotClub reads the
   copy's logs over the signal's window and, while the signal holds, restarts
   that container inside its tunnel, at most once every 6 hours. It never stops
   and starts the copy, so the copy keeps its device id, and a copy you or the
@@ -627,7 +627,7 @@ rely on the copy.
 
 The worker reads a Mysterium node's balance from the node itself only for the
 service's own containers. A Mysterium copy, or a routed Mysterium, adds no
-balance to the dashboard. Its node shows on mystnodes.com.
+balance to the dashboard. The node appears in your MystNodes dashboard.
 
 ### Copies that need NET_ADMIN or NET_RAW
 
@@ -729,7 +729,7 @@ only when you start it, on a fresh tunnel and a fresh gate.
 
 ### Commercial proxy services
 
-A copy that CashPilot starts can still earn nothing, because the proxy
+A copy that CashPilotClub starts can still earn nothing, because the proxy
 service decides what it will carry. Many commercial residential and ISP
 proxy services refuse to connect to other bandwidth-sharing services, so
 the earner never reaches its own servers. Some also connect only to ports 80
@@ -820,12 +820,12 @@ Some providers add a new device to your account only after its client has
 been connecting for a while. [ProxyRack](https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn)
 knows a new device about five minutes after it first connects, so an add
 right at deploy is refused. This holds for a proxied copy as much as for a
-deploy on the box. When the provider says "not yet", CashPilot keeps the
+deploy on the box. When the provider says "not yet", CashPilotClub keeps the
 device and tries again: first after 6 minutes, then at doubling intervals up
 to 4 hours apart. After 24 hours without success it stops and sends a notice,
-to the bell and to your notification channel, with the manual step. It needs that provider's credentials saved in CashPilot.
+to the bell and to your notification channel, with the manual step. It needs that provider's credentials saved in CashPilotClub.
 While it is still trying, the dashboard does not ask you to add the device by
-hand. A redeploy after CashPilot gave up starts a new 24 hours; a redeploy
+hand. A redeploy after CashPilotClub gave up starts a new 24 hours; a redeploy
 while it is still trying keeps the current window.
 
 ## Exit IPs and grouping

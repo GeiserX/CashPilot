@@ -12,7 +12,7 @@ defensible on its own; together they are impossible to guess.
 
     - **Credential-encryption key**: the **file wins**. Switching keys would make
       every stored credential unreadable, so `CASHPILOT_ENCRYPTION_KEY_FILE` beats `/data/.fernet_key`,
-      which beats `CASHPILOT_ENCRYPTION_KEY`, and CashPilot logs loudly when they
+      which beats `CASHPILOT_ENCRYPTION_KEY`, and CashPilotClub logs loudly when they
       differ. A key that decrypts none of the stored credentials stops the start.
     - **Session-signing key**: the **environment wins**. Sessions are cheap to
       invalidate, so `CASHPILOT_SECRET_KEY` takes precedence and the file is only
@@ -25,7 +25,7 @@ defensible on its own; together they are impossible to guess.
 | Variable | Default | What it does | Precedence |
 |---|---|---|---|
 | `CASHPILOT_SECRET_KEY` | generated | Signs session cookies. | **Env wins**, then `/data/.secret_key`, then a generated key that is persisted. A known-placeholder value is ignored. |
-| `CASHPILOT_ENCRYPTION_KEY_FILE` | unset | Path to a file that holds the Fernet key for credentials at rest, kept outside the data folder (a Docker secret or a file a secret manager writes). See [Encryption key outside the data folder](encryption-key.md). | **Wins over everything.** A missing or broken file stops the start; CashPilot never falls back. |
+| `CASHPILOT_ENCRYPTION_KEY_FILE` | unset | Path to a file that holds the Fernet key for credentials at rest, kept outside the data folder (a Docker secret or a file a secret manager writes). See [Encryption key outside the data folder](encryption-key.md). | **Wins over everything.** A missing or broken file stops the start; CashPilotClub never falls back. |
 | `CASHPILOT_ENCRYPTION_KEY` | generated | Fernet key for credentials at rest. | **File wins.** `CASHPILOT_ENCRYPTION_KEY_FILE`, then an existing `/data/.fernet_key`, beat this. The env key is used only when neither exists, and it is never written into `/data`. |
 | `CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS` | `false` | `true` lets the UI start on a key that decrypts none of the stored credentials, for when the old key is really lost. Enter the credentials again, then remove it. | - |
 | `CASHPILOT_ALLOW_EPHEMERAL_KEY` | `false` | Allow starting when the encryption key cannot be persisted. | - |
@@ -35,10 +35,10 @@ defensible on its own; together they are impossible to guess.
 | `CASHPILOT_DATA_DIR` | `/data` | Where the database and keys live. | - |
 | `CASHPILOT_FLEET_DIR` | `/fleet` | Where the shared enrolment key lives. | - |
 | `CASHPILOT_FLEET_PORT` | `8443` | The port the UI opens for its TLS [fleet port](fleet.md#the-fleet-port), which serves the two box routes. `off` keeps it closed. Set `off` as a container variable (`docker run -e`, Unraid) or outside Docker, never in the `.env` of a compose install, where it would become the port mapping `off:off` and `docker compose up` would fail; in a compose install, remove the fleet port line under `ports:` to keep it unpublished. The compose files also read it (see below). | - |
-| `CASHPILOT_BASE_URL` | unset | The URL you open CashPilot at. When it starts with `https`, session cookies get the `Secure` flag (unless `CASHPILOT_SECURE_COOKIE` says otherwise). | - |
+| `CASHPILOT_BASE_URL` | unset | The URL you open CashPilotClub at. When it starts with `https`, session cookies get the `Secure` flag (unless `CASHPILOT_SECURE_COOKIE` says otherwise). | - |
 | `CASHPILOT_SECURE_COOKIE` | auto | `true` forces the `Secure` cookie flag on, `false` forces it off. Unset, it is on when `CASHPILOT_BASE_URL` is `https` or a trusted proxy reports HTTPS. | - |
 | `CASHPILOT_SESSION_EPOCH` | `0` | A Unix timestamp: sessions issued before it are rejected. Set it to the current time to sign everyone out. | - |
-| `CASHPILOT_TRUSTED_PROXY` | off | Set to `1` (or `true`) only when the UI sits behind exactly one reverse proxy you control. CashPilot then trusts `X-Forwarded-For` for the client address and `X-Forwarded-Proto` for the `Secure` cookie flag. Whatever this is set to, the proxy must pass the original `Host` header or send `X-Forwarded-Host`: a signed-in browser's changes are refused with 403 when its page address matches neither. | - |
+| `CASHPILOT_TRUSTED_PROXY` | off | Set to `1` (or `true`) only when the UI sits behind exactly one reverse proxy you control. CashPilotClub then trusts `X-Forwarded-For` for the client address and `X-Forwarded-Proto` for the `Secure` cookie flag. Whatever this is set to, the proxy must pass the original `Host` header or send `X-Forwarded-Host`: a signed-in browser's changes are refused with 403 when its page address matches neither. | - |
 | `CASHPILOT_BASE_PATH_PROXIES` | unset | IP addresses or CIDR ranges, comma-separated, of reverse proxies that serve the dashboard under a path prefix and name it in `X-Ingress-Path` or `X-Forwarded-Prefix` (Home Assistant's ingress proxy is `172.30.32.2`). A request from one of them gets the prefix in every link, redirect and cookie, and may be framed by a page of the same origin. Its session cookie is `cashpilot_session_ingress`, so a sign-in on the dashboard's own address does not count under the prefix. The header from any other client is ignored, and so is a prefix that is also the start of one of the dashboard's own paths, such as `/api`, `/fleet` or `/api/services/honeygain`. A proxy that reaches the dashboard from `127.0.0.1` (a sidecar in its network namespace) and sends `X-Forwarded-For` is not matched, because Uvicorn puts the forwarded client's address in its place: the prefix is then ignored, never trusted for the client. It does not change what `CASHPILOT_TRUSTED_PROXY` trusts. | - |
 | `CASHPILOT_COLLECT_INTERVAL` | `60` | Minutes between earnings collections. | - |
 | `CASHPILOT_COLLECT_TIMEOUT` | auto | Timeout in seconds for one earnings collection run. An unset or non-positive value uses the smaller of 600 seconds and 80% of the collection interval. A positive value is capped at 90% of the interval. | - |
@@ -59,7 +59,8 @@ defensible on its own; together they are impossible to guess.
 | `CASHPILOT_WORKER_ALLOW_METADATA` | `false` | Allow proxying to cloud metadata IPs. Leave off. | - |
 | `CASHPILOT_WORKER_URL_POLICY` | `permissive` | How worker URLs are validated. `permissive` accepts any address except loopback, link-local and cloud metadata, so LAN, Tailscale and public addresses all pass. `strict` accepts only `CASHPILOT_WORKER_ALLOWED_HOSTS`. In both, a public address must use `https://`: the UI sends no worker key over plain `http://` to a host that is not private ([the rule](fleet.md#plain-http-only-on-your-own-network)). | - |
 | `CASHPILOT_ACTIVITY_ASN_URL` | iptoasn.com's `ip2asn-combined.tsv.gz` | Where the [Activity](activity.md) page's network and country table is downloaded from, weekly while a box has Activity on. Empty disables the download; networks and countries then read as unknown unless you place `/data/ipgeo.sqlite` by hand. | - |
-| `CASHPILOT_IP_REPUTATION_URL` | `https://api.ipapi.is/?q={ip}` | HTTPS URL template used by the UI to classify worker and proxy egress IPs (residential, hosting/datacenter, or proxy/VPN) with a 6-hour in-memory cache. Must use `https://`; set empty to disable remote lookups and fall back to local signals. | - |
+| `CASHPILOT_IP_CHECKS` | unset (the Settings choice, `local` by default) | `off`, `local` or `online`: how the UI scores each egress address ([IP quality](ip-quality.md)). Overrides Settings → IP checks. `off` and `local` send no egress address anywhere, not even to `CASHPILOT_IP_REPUTATION_URL`. Only `online` sends addresses, to the services named on that page and to `CASHPILOT_IP_REPUTATION_URL` when it is set. | - |
+| `CASHPILOT_IP_REPUTATION_URL` | unset (off) | HTTPS URL template, with `{ip}` where the address goes, that the UI uses to classify egress addresses as residential, hosting/datacenter, mobile, or proxy/VPN. It is used only when IP checks are `online` (`CASHPILOT_IP_CHECKS` or Settings → IP checks). In `off` and `local` mode, or when it is unset or empty, no address is sent to it. When it is set and IP checks are online, the UI looks up an address in the background the first time a worker reports it as its own public IP, the first time a heartbeat reports it as a proxy's exit (rotating proxies excepted), and when you test a proxy. Only the address is sent, to this URL's host, and no redirect is followed. A verdict is kept in memory for 6 hours, a failure for 5 minutes. After an HTTP 429 the UI sends nothing until the service's `Retry-After`, or until the next UTC day. Must use `https://`. ipapi.is gives the datacenter, VPN and proxy flags only with a key since September 2026, for example `https://api.ipapi.is/?q={ip}&key=YOUR_KEY`. | - |
 | `CASHPILOT_ONCHAIN_URL_<CHAIN>` | Chain's public explorer or RPC | Base URL for a [Payouts lookup](onchain.md). Set an empty value in the UI container to turn off the chain. | - |
 | `CASHPILOT_ETHERSCAN_API_KEY` | unset | Your own Etherscan API key. With it, [Payouts](onchain.md) checks whether anything ever arrived at an Ethereum or Polygon payout address. Without it, those addresses say "receipts not checked". The key never appears in logs. | - |
 
@@ -99,7 +100,7 @@ A script reads it from a file only its user can read, or from a secret store, ne
 | `CASHPILOT_UPGRADE_MODE` | unset | `announce` makes this worker refuse every update the dashboard asks for, whatever the server's mode in **Settings**, **About and updates** says. Unset, empty or `managed` leaves it to that mode. Any other value also locks ([updates from the dashboard](fleet.md#updates-from-the-dashboard)). | Wins over the dashboard. |
 | `CASHPILOT_PIDS_LIMIT` | `512` | `pids` limit applied to managed containers. A value that is not a positive integer falls back to the default. | - |
 | `CASHPILOT_ISOLATION` | `auto` | `auto`, `on` or `off`. With `auto`, a new install fences its earners off your LAN, the host, your tailnet and cloud metadata, and an upgraded install whose earners are on Docker's default bridge keeps them there until you turn isolation on from the Fleet page. `on` fences from the start; `off` keeps Docker's default bridge. See [LAN isolation by default](isolation.md#lan-isolation-by-default). | - |
-| `CASHPILOT_FENCE_EXITS` | unset | Public IPv4 addresses and host names (a dynamic DNS name) of your other internet lines, separated by commas. The fence drops the earners' traffic to each of them, as it drops this box's own public IP. The public IPs of your other CashPilot boxes are dropped with no setting. See [Your other internet lines](isolation.md#your-other-internet-lines). | - |
+| `CASHPILOT_FENCE_EXITS` | unset | Public IPv4 addresses and host names (a dynamic DNS name) of your other internet lines, separated by commas. The fence drops the earners' traffic to each of them, as it drops this box's own public IP. The public IPs of your other CashPilotClub boxes are dropped with no setting. See [Your other internet lines](isolation.md#your-other-internet-lines). | - |
 | `CASHPILOT_PROXIED_ONLY` | `false` | `true` makes the worker refuse to start any earner outside one of its proxy tunnels: a deploy without a route, a redeploy of a direct service, an extra copy and Start or Restart of a direct service all fail, and a direct service already running is stopped at the worker's start and every 30 seconds after. The UI cannot change it. See [A worker that runs only routed services](proxies.md#a-worker-that-runs-only-routed-services). | - |
 | `CASHPILOT_SECURE_VM_OF` | - | Set by `cashpilot-vm` inside a Linux Secure VM only (`scripts/cashpilot-vm`): the name of the worker on the host that runs the VM. The worker then reports itself as that host's Secure VM, and `cashpilot-vm remove` can ask the UI to forget it. Do not set it on any other worker. | - |
 | `CASHPILOT_EARNER_SECRETS` | `env` | `file` creates each catalog earner without its secret values in Docker's container config: they reach it through a file the worker writes before the start. See [Earner credentials outside Docker](earner-secrets.md). | - |
@@ -107,8 +108,8 @@ A script reads it from a file only its user can read, or from a secret store, ne
 | `CASHPILOT_MINERS` | empty | Comma-separated AxeOS and cgminer addresses on the worker's network. See [LAN miner readings](mining-devices.md). | - |
 | `CASHPILOT_HELPER_IMAGE` | the worker's own image | The image the LAN fence's helper and the isolation, gVisor and activity probes run from when the worker cannot see its own container. The Home Assistant add-on sets it to the worker image pinned by digest, because it hides its own container from the worker on purpose. Without it, the fence helper uses `drumsergio/cashpilot-worker:<worker version>` and the probes report that they have no image. | - |
 | `CASHPILOT_FENCE_BACKEND` | `auto` | For testing only: `legacy` makes the fence use `iptables-legacy` on a host that has nf_tables, `nft` forces nf_tables. `auto` picks nf_tables when the kernel has it. | - |
-| `CASHPILOT_CONTAINER_NETWORK` | unset | A bridge network you created, which containers that would land on Docker's default bridge join instead, so your own host firewall rules can confine them. Setting it turns off CashPilot's own fence on that worker, including its drops of your public IPs. Host-networked services are unaffected. The worker never creates it; a deploy is refused while it is missing. See [Protecting your home network](home-network-security.md). | - |
-| `CASHPILOT_CONTAINER_DNS` | `1.1.1.1,9.9.9.9` | DNS servers, IP addresses separated by commas, for containers on CashPilot's isolated network or on `CASHPILOT_CONTAINER_NETWORK`. Other containers and the host keep the Docker daemon's list. Set it empty to give the isolated containers the daemon's list too. Applies when a container is next deployed. See [name lookups](home-network-security.md#name-lookups-need-a-resolver-the-rules-allow). | - |
+| `CASHPILOT_CONTAINER_NETWORK` | unset | A bridge network you created, which containers that would land on Docker's default bridge join instead, so your own host firewall rules can confine them. Setting it turns off CashPilotClub's own fence on that worker, including its drops of your public IPs. Host-networked services are unaffected. The worker never creates it; a deploy is refused while it is missing. See [Protecting your home network](home-network-security.md). | - |
+| `CASHPILOT_CONTAINER_DNS` | `1.1.1.1,9.9.9.9` | DNS servers, IP addresses separated by commas, for containers on CashPilotClub's isolated network or on `CASHPILOT_CONTAINER_NETWORK`. Other containers and the host keep the Docker daemon's list. Set it empty to give the isolated containers the daemon's list too. Applies when a container is next deployed. See [name lookups](home-network-security.md#name-lookups-need-a-resolver-the-rules-allow). | - |
 | `CASHPILOT_CONTAINER_RUNTIME` | unset | A Docker runtime, such as a gVisor runtime you registered in `daemon.json`, for containers on bridge networking. Host-networked services are unaffected by it. A deploy is refused while the daemon does not provide it. Wins over the runtime chosen on the Fleet page, which then shows the choice locked. See [gVisor](home-network-security.md#7-gvisor-optional). | - |
 | `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES` | unset | Per-service exceptions, `slug=runtime` separated by commas, e.g. `bitping=runsc-hostnet-raw`. `slug=runc` runs that service under `runc`, the runtime Docker ships with, whatever the daemon's default is. Bridge networking only, like `CASHPILOT_CONTAINER_RUNTIME`, and it wins over the Fleet page too. | - |
 | `CASHPILOT_TUNNEL_IMAGE` | `drumsergio/cashpilot-tunnel:<worker version>` | The tunnel image for [proxied copies](proxies.md), for a mirror or a test build. Only an exact version tag or a digest is accepted, never `latest`. | - |
@@ -134,7 +135,7 @@ and DRM information from sysfs. If it cannot detect the GPU, it reports
 ### NVIDIA in a standalone Compose stack
 
 The [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
-is a prerequisite. If you manage a Compose service outside CashPilot, add
+is a prerequisite. If you manage a Compose service outside CashPilotClub, add
 one GPU request to that service. Choose one of the following forms.
 
 === "Shorthand"
@@ -165,7 +166,7 @@ with `device_ids` when you need to select particular cards.
 
 ## Compose-level
 
-These are read by the compose files, not by CashPilot itself.
+These are read by the compose files, not by CashPilotClub itself.
 
 | Variable | Default | What it does |
 |---|---|---|
@@ -282,7 +283,7 @@ an architecture the provider does not publish.
   already have. It does receive the service's credentials, so use an image you trust.
 - An image that boots systemd (its main process is `/sbin/init`, and its own docs ask for
   `--privileged`) is refused at deploy time with that reason: it needs the host's cgroup tree,
-  which CashPilot never grants, so it would exit 255 and restart forever with empty logs. Pick
+  which CashPilotClub never grants, so it would exit 255 and restart forever with empty logs. Pick
   the image's non-systemd tag instead, usually `lite` (`venatum/earnapp:lite`, never
   `venatum/earnapp`).
 - The dashboard marks such an instance **custom image** and judges "update available" against
@@ -299,7 +300,7 @@ To run an image the catalog does not list at all, add it as a
 
 ## Update check
 
-CashPilot asks GitHub once a day whether a newer release exists, and shows a
+CashPilotClub asks GitHub once a day whether a newer release exists, and shows a
 dismissible banner if there is one. A fleet running 33 releases behind with no
 indication anywhere is the problem this solves.
 
@@ -354,7 +355,7 @@ place alerts show. The owner chooses what interrupts the household in
 **Settings** > **Notifications**. These choices change only the bell number and
 the pushes. The bell list and the Dashboard always show every problem.
 
-- **Start from** has four presets: Everything (how CashPilot starts), Only
+- **Start from** has four presets: Everything (how CashPilotClub starts), Only
   money, Only problems and Nothing. A preset ticks the boxes below it. Nothing
   changes until you save.
 - **What to tell me about** has one row per kind of alert: Money waiting
@@ -367,14 +368,14 @@ the pushes. The bell list and the Dashboard always show every problem.
   day means the quiet time that starts on it. Times use the first owner's
   timezone from Settings, then the container's `TZ`, then UTC. Money waiting
   reminders always wait for quiet hours to end. You choose what else still
-  pushes in quiet hours: every alert (how CashPilot starts), urgent problems
+  pushes in quiet hours: every alert (how CashPilotClub starts), urgent problems
   only, or nothing. Urgent means a login the provider refused, a disabled
   account, a stopped or missing earner, a box that is offline or lost Docker,
   or a copy that lost its proxy. An alert held back in quiet hours is not sent
   later. The bell still lists it.
 - **Muted reminders** lists every muted reminder, with **Unmute**.
 
-The choices apply to everyone who uses this CashPilot. They are stored in the
+The choices apply to everyone who uses this CashPilotClub. They are stored in the
 UI's database, so they survive an upgrade and a restart.
 
 ## Themes

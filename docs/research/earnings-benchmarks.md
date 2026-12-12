@@ -7,7 +7,7 @@ will be judged against.
 
 ## Why publish at all
 
-CashPilot's reference fleet holds something the "passive income" content farms
+CashPilotClub's reference fleet holds something the "passive income" content farms
 fake: measured, multi-month, per-service earnings. An honest "what these
 services actually paid" page is more useful than anything currently ranking,
 and every reader lands one click away from the per-service guides — which

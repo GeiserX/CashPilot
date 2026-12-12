@@ -2,7 +2,7 @@
 
 > **Category:** mining | **Status:** Beta
 >
-> **Website:** [pool.kryptex.com](https://pool.kryptex.com/?ref=2444cca8)
+> **Website:** [Kryptex Pool](https://pool.kryptex.com/?ref=2444cca8)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
@@ -33,7 +33,7 @@ Mine Ethereum Classic (ETC) with SRBMiner-Multi on one NVIDIA GPU with at least 
 
     <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
-2. Verify your email on kryptex.com. Kryptex's account-mining guide asks for a verified email before you mine to the account.
+2. Verify the email address on your Kryptex account. Kryptex's account-mining guide asks for a verified email before you mine to the account.
 3. Set up a Linux amd64 CashPilotClub worker with an NVIDIA GPU that has at least 5 GB of memory, and the [NVIDIA Container Toolkit](../gpu.md).
 4. Select **Kryptex Pool (Ethereum Classic)** in the **Mining** catalog. Enter the verified account email and a worker name. The worker name takes up to 32 Latin letters and digits, with no spaces, dashes or other characters. Use a different name for each machine.
 5. Deploy. CashPilotClub grants one NVIDIA GPU and connects SRBMiner-Multi to `etc.kryptex.network:8033` over TLS with the `etchash` algorithm. The miner sends the login as `email/worker`. Check **Pool Workers** in your Kryptex account a few minutes after the miner starts.
@@ -64,7 +64,7 @@ If you rent the worker, check the host's mining policy. Some hosts, including He
 
 ## Fees and withdrawals
 
-SRBMiner-Multi keeps 0.65% of hashing time on `etchash` as its miner fee. See the [SRBMiner-Multi 3.9.0 fee list](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md). Kryptex lists a separate 1% Ethereum Classic PPS+ pool fee on the [ETC pool page](https://pool.kryptex.com/en/etc).
+SRBMiner-Multi keeps 0.65% of hashing time on `etchash` as its miner fee. See the [SRBMiner-Multi 3.9.0 fee list](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md). Kryptex charges a separate 1% Ethereum Classic PPS+ pool fee. Its [CashPilot rating](https://geiserx.github.io/CashPilot/ratings/#kryptex-etc) records where Kryptex states it.
 
 Kryptex converts the ETC you mine to Bitcoin and keeps it in your account. From **Request payment**, choose a payout method and confirm the request by email. Bitcoin Lightning takes 2% and starts at 0.00001 BTC. On-chain Bitcoin costs 0.00003 BTC and starts at 0.00025 BTC. Check the [Kryptex withdrawal limits and fees](https://www.kryptex.com/en/fees) for the method you choose.
 

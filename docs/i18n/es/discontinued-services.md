@@ -1,5 +1,5 @@
 ---
-source_hash: 5fc2a7c978d7
+source_hash: 8b82fc3cb2ac
 ---
 # Servicios descontinuados y rotos { #discontinued-and-broken-services }
 
@@ -19,7 +19,6 @@ Servicios que evaluamos pero que ya no están en el catálogo porque murieron, e
 | IPRoyal Pawns | Muerto | Pawns.app dejó de ofrecer el uso compartido de ancho de banda en 2026 ([fuente](https://pawns.app/llm-info/)). Su CLI ya no tiene nada con qué ganar, así que el catálogo lo marca como muerto y lo oculta | dic. 2026 |
 | BlockMesh (Perceptron) | Retirado | Cambió de marca, exige el modo de desarrollador del navegador, poco fiable | mar. 2026 |
 | Filecoin | No viable | Solo para empresas (mínimo 10 TiB, exige infraestructura de centro de datos) | mar. 2026 |
-| AntGain | No incluido (activo) | Activo, con la imagen oficial `pinors/antgain-cli`; se mantiene fuera del catálogo hasta verificar las condiciones del referido y confirmar los pagos | nov. 2026 |
 | Bearshare | Muerto | `bearshare.app` muestra una página de verificación WHOIS de Namecheap; la imagen no se actualiza desde sep. 2024 | nov. 2026 |
 | Nockpool | Cerrado | Cerrado según el sitio oficial ("NockPool is closed") | nov. 2026 |
 | ProHashing | Clausurado | El pool de minería se clausuró según el sitio oficial ("PROHASHING is now shutdown") | nov. 2026 |

@@ -68,6 +68,7 @@ from app import (
     i18n,
     image_updates,
     income_export,
+    ip_quality,
     ipgeo,
     lan_isolation,
     layers_ui,
@@ -174,6 +175,48 @@ def _spawn(coro) -> asyncio.Task:
 
     task.add_done_callback(_on_done)
     return task
+
+
+def _queue_ip_quality(ip: str | None) -> None:
+    """Start a background quality lookup for an egress address the UI has just learned.
+
+    Nothing is sent unless IP checks are known to be ``online``: in ``off`` and
+    ``local``, and before the UI has read its config once since start, no
+    address leaves the UI, not even to ``CASHPILOT_IP_REPUTATION_URL``. A page
+    load, a Settings save or the hourly IP checks job (first run 2 min 15 s
+    after start) reads it; until then a heartbeat queues nothing, and a later
+    one queues the address again. Nothing happens either
+    for a private address, for one with a cached verdict, or for one already
+    being looked up. Never blocks and never raises: the page reads the cache.
+    """
+    try:
+        if ip_quality.online() is not True:
+            return
+        addr = ipgeo.claim_lookup(egress.public_ip(ip))
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Could not queue an IP quality lookup: %s", type(exc).__name__)
+        return
+    if addr:
+        _spawn(ipgeo.classify_ip_in_thread(addr, require_online=True))
+    # The per-egress score's own sources (app/ip_quality.py).
+    ip_quality.queue(ip)
+
+
+_custom_rep_sem: asyncio.Semaphore | None = None
+
+
+async def _run_custom_reputation_batch(addrs: list[str]) -> None:
+    """Run claimed custom-URL reputation lookups with bounded concurrency off the request path."""
+    global _custom_rep_sem
+    if _custom_rep_sem is None:
+        _custom_rep_sem = asyncio.Semaphore(4)
+    sem = _custom_rep_sem
+
+    async def _one(addr: str) -> None:
+        async with sem:
+            await ipgeo.classify_ip_in_thread(addr, require_online=True)
+
+    await asyncio.gather(*(_one(a) for a in addrs), return_exceptions=True)
 
 
 # Login rate limiting moved to app.login_rate_limit (bead sux) — it was the last
@@ -1725,7 +1768,10 @@ async def _push_alert(
         except Exception as exc:  # noqa: BLE001
             undeduped = False
             logger.warning("Could not un-dedupe alert %s after failed delivery: %s", alert_id, exc)
-        if undeduped:
+        # A row that carries push_pending (database.PUSH_PENDING_KINDS) and
+        # survived still retries: record_alert hands its id back.
+        retries = undeduped or kind in database.PUSH_PENDING_KINDS
+        if retries:
             logger.warning(
                 "No notification target accepted the %s alert for %s — will retry on the next cycle",
                 kind,
@@ -1739,7 +1785,7 @@ async def _push_alert(
                 kind,
                 subject,
             )
-        return not undeduped
+        return not retries
     return True
 
 
@@ -3645,6 +3691,12 @@ async def lifespan(app: FastAPI):
     captcha.check_startup()
     await database.init_db()
     await database.connect_shared()
+    # Initialize the IP-check mode before accepting requests so one-shot proxy
+    # tests can trigger custom lookups immediately; stays fail-closed on error.
+    try:
+        await ip_quality.read_config()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks could not read the config at startup: %s", type(exc).__name__)
     await _restore_background_locale()
     await _load_notification_prefs()
     # Warm the per-user session-epoch cache (password changes + delete/demote
@@ -3779,6 +3831,19 @@ async def lifespan(app: FastAPI):
         coalesce=True,
         misfire_grace_time=300,
     )
+    # IP checks (docs/ip-quality.md): refresh the downloaded lists when due and
+    # purge old answers. First run two minutes after start, so a restart in
+    # "online" mode starts looking up again without waiting an hour.
+    scheduler.add_job(
+        _run_ip_checks_hourly,
+        "interval",
+        hours=1,
+        start_date=datetime.now(UTC) + timedelta(minutes=2, seconds=15),
+        id="ip_checks_hourly",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
+    )
     scheduler.add_job(
         _run_vacuum,
         "interval",
@@ -3870,6 +3935,21 @@ async def lifespan(app: FastAPI):
         coalesce=True,
         misfire_grace_time=300,
     )
+    # Daily rewards auto-claim (app/routers/claims.py, docs/daily-rewards.md).
+    # The tick only compares each service's next_attempt_at, where the jitter
+    # lives, and acts for none until the owner switches one on. Two minutes and
+    # 45 seconds out of step with the whole-minute jobs, as the health check is,
+    # so its writes never meet theirs. Not run at startup.
+    scheduler.add_job(
+        claims_router.claims_tick,
+        "interval",
+        minutes=30,
+        start_date=datetime.now(UTC) + timedelta(minutes=2, seconds=45),
+        id="claims_tick",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
+    )
     # A backup file uploaded for a restore and then left goes at
     # RESTORE_UPLOAD_TTL on its own timer (_restore_expire); this sweep also
     # deletes a file in the folder no upload of this process knows.
@@ -3934,6 +4014,11 @@ async def lifespan(app: FastAPI):
     # Shutdown
     await fleet_listener.stop()
     scheduler.shutdown(wait=False)
+    # Before the database closes: the IP checks consumer may be reading the config.
+    try:
+        await ip_quality.stop()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks: could not stop the lookup queue (%s)", type(exc).__name__)
     await database.close_shared()
     from app.collectors import close_all_collectors
 
@@ -9566,8 +9651,36 @@ async def api_list_proxies(request: Request, _auth: dict[str, Any] = Depends(_re
         # The boxes whose own line is this proxy's exit: a copy of a service that
         # already runs there gains nothing. A rotating exit has no one IP.
         view["same_as_lines"] = [] if p["id"] in rotating else proxies.lines_on(workers, view["last_exit_ip"])
-        view["ip_quality"] = egress.classify_egress_ip(view["last_exit_ip"], lookup=False)
         views.append(view)
+    # The exit as seen inside the tunnel, never the box's own line. A rotating
+    # proxy is scored from its last test exit only (cache-only, no auto-queue).
+    ver = ip_quality.config_version()
+    config = await database.get_config() or {}
+    current_mode = ip_quality.mode(config)
+    static_items: dict[str, str | None] = {}
+    rotating_items: dict[str, str | None] = {}
+    target_ips: list[str | None] = []
+    for p, view in zip(items, views, strict=True):
+        if p["id"] in rotating:
+            tip = egress.public_ip((p.get("state") or {}).get("last_test_exit_ip"))
+            target_ips.append(tip)
+            if tip:
+                rotating_items[tip] = None
+        else:
+            tip = egress.public_ip(view.get("last_exit_ip"))
+            target_ips.append(tip)
+            if tip:
+                static_items[tip] = None
+    for tip in static_items:
+        rotating_items.pop(tip, None)
+    found = await _ip_scores(static_items, config, config_ver=ver)
+    if rotating_items:
+        rot_found = await _ip_scores(rotating_items, config, refresh=False, config_ver=ver)
+        found = {**rot_found, **found}
+    for view, tip in zip(views, target_ips, strict=True):
+        score = found.get(tip or "")
+        view["ip_score"] = score
+        view["ip_quality"] = ip_quality.legacy(score) if score else _fallback_ip_quality(tip, current_mode)
     return {
         "proxies": views,
         "exits": proxies.proxy_exits(workers, rotating),
@@ -9792,11 +9905,14 @@ async def api_test_proxy(
         proxy_id,
         {
             "last_exit_ip": exit_ip,
+            "last_test_exit_ip": exit_ip,
             "last_country": country,
             "last_checked_at": now_iso,
             "last_test": {"ok": True, "at": now_iso, "worker": box, "error": ""},
         },
     )
+    # The test is the one place a rotating proxy's exit is looked up.
+    _queue_ip_quality(exit_ip)
     return {"exit_ip": exit_ip, "country": country, "ms": result.get("ms"), "worker": box}
 
 
@@ -10743,6 +10859,12 @@ async def _account_proxy_traffic(worker_id: int, entries: list[Any]) -> None:
                 continue
             state, crossed = proxies.account(proxy["state"], proxy["definition"], worker_id, counted, now)
             await database.update_proxy_state(proxy_id, state)
+        # A proxy's exit, seen from inside its tunnel. Derived from reported exits
+        # on recorded copies independently of traffic counters. A rotating proxy has
+        # a new exit on every reading, so it is looked up only when tested.
+        if not (proxy["definition"] or {}).get("rotating"):
+            for exit_ip in dict.fromkeys(ip for e in counted if (ip := egress.public_ip(e.get("exit_ip")))):
+                _queue_ip_quality(exit_ip)
         if not state.get("capped_at"):
             # A reset whose start failed leaves the copy marked as the cap's and
             # down; while the proxy stays uncapped, every heartbeat tries again.
@@ -11603,6 +11725,9 @@ async def _reminder_bell(owner: bool) -> list[dict[str, Any]]:
     passes. Every role sees it, as on Money waiting, and Done there or here
     hides it for the household. ``tax_export``: the yearly income-export
     reminder, to the owner only, because only the owner can download it.
+    ``claim``: an auto-claim that stopped and needs the owner
+    (claims_router.bell), to the owner only, because only the owner can
+    press Resume.
     """
     now = await _obligations_now()
     today = now.date()
@@ -11634,6 +11759,13 @@ async def _reminder_bell(owner: bool) -> list[dict[str, Any]]:
                     "can_done": item.can_done,
                 }
             )
+    if owner:
+        # Auto-claim stopped and waits for Resume: listed here even when the
+        # push failed, waits for quiet hours or is switched off.
+        try:
+            entries.extend(await claims_router.bell(locale))
+        except Exception as exc:  # noqa: BLE001 - the other reminders still show
+            logger.warning("Bell: could not check auto-claim: %s", type(exc).__name__)
     if owner and (year := await _tax_reminder(today)) is not None:
         entries.append(
             {
@@ -11780,17 +11912,38 @@ async def api_fleet_egress_groups(request: Request, check_ip_quality: bool = Fal
     _require_auth_api(request)
     workers = [_decoded_worker(w) for w in await database.list_workers()]
     groups = egress.group_by_egress(workers)
+    ver = ip_quality.config_version()
+    config = await database.get_config() or {}
+    current_mode = ip_quality.mode(config)
+    # Exclude phone-only egress groups from scoring and lookups; a group shared
+    # with any non-phone worker remains eligible using non-phone hints.
+    eligible: dict[str, str | None] = {}
+    for g in groups:
+        ip = g["egress_ip"]
+        if not ip:
+            continue
+        non_phone = [w for w in g["workers"] if not _is_phone(w.get("system_info") or {})]
+        if non_phone:
+            eligible[ip] = ip_quality.shared_hint({egress.network_type_of(w) for w in non_phone})
+    # The operator's own URL gets an address only when IP checks are online.
+    # Run claimed lookups in bounded background work without delaying the response.
+    if check_ip_quality and current_mode == "online":
+        claimed = [a for a in {ipgeo.claim_lookup(ip) for ip in eligible} if a]
+        if claimed:
+            _spawn(_run_custom_reputation_batch(claimed))
+    found = await _ip_scores(eligible, config, config_ver=ver)
     return {
         "groups": [
             {
                 "egress_ip": g["egress_ip"],
                 "known": g["known"],
                 "network_type": g["network_type"],
-                "ip_quality": egress.classify_egress_ip(
-                    g["egress_ip"],
-                    fallback_network_type=g["network_type"],
-                    lookup=check_ip_quality,
+                "ip_quality": (
+                    ip_quality.legacy(found[g["egress_ip"]])
+                    if g["egress_ip"] in found
+                    else _fallback_ip_quality(g["egress_ip"], current_mode, fallback_network_type=g["network_type"])
                 ),
+                "ip_score": found.get(g["egress_ip"] or ""),
                 "shared": g["shared"],
                 "worker_count": g["worker_count"],
                 "workers": [
@@ -14424,6 +14577,11 @@ async def api_set_config(
     # not a mode.
     _check_upgrade_modes(dict(body.data))
     sanitized = {k: _sanitize_credential(v) for k, v in body.data.items()}
+    if ip_quality.CONFIG_KEY in sanitized:
+        try:
+            sanitized[ip_quality.CONFIG_KEY] = ip_quality.clean_mode(sanitized[ip_quality.CONFIG_KEY])
+        except ValueError:
+            raise HTTPException(status_code=400, detail=t("api.ipq.bad_mode")) from None
     before = await database.get_config() or {}
     _pair_rent_currencies(sanitized)
     _check_upgrade_modes(sanitized)
@@ -14496,7 +14654,22 @@ async def api_set_config(
             await database.save_deployment(slug=slug, container_id="", status="external")
             logger.info("Tracking %s from stored credentials (no container deployed by CashPilot)", slug)
 
+    if any(k == ip_quality.CONFIG_KEY or k in ip_quality.KEY_CONFIG.values() for k in sanitized):
+        ip_quality.note_config(stored, is_save=True)
+    await _recheck_claim_consent()
     return response
+
+
+async def _recheck_claim_consent() -> None:
+    """A login removed or changed to another account ends auto-claim consent now, not at the next tick.
+
+    Best effort: the settings are already saved, and the tick and the claims
+    panel check the same again (claims_router.items).
+    """
+    try:
+        await claims_router.recheck_consent()
+    except Exception as exc:  # noqa: BLE001 - never fail a settings save over it
+        logger.warning("Daily rewards: could not recheck auto-claim consent: %s", type(exc).__name__)
 
 
 @app.delete("/api/config/{slug}")
@@ -14524,6 +14697,7 @@ async def api_clear_service_config(request: Request, slug: str) -> dict[str, str
     if existing and (existing.get("status") or "") == "external":
         await database.remove_deployment(slug)
 
+    await _recheck_claim_consent()
     logger.info("Cleared credentials for %s", slug)
     return {"status": "cleared"}
 
@@ -15174,6 +15348,10 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
             raise HTTPException(status_code=401, detail=t("api.enroll_token_refused"))
         raise HTTPException(status_code=401, detail=t("api.invalid_missing_per_worker_key"))
     metrics.record_heartbeat(body.name)
+    # The box's own line: look up its quality once per new address, in the
+    # background. A phone is skipped: its carrier address moves with it.
+    if isinstance(body.system_info, dict) and not _is_phone(body.system_info):
+        _queue_ip_quality(body.system_info.get("egress_ip"))
     # Hourly CPU, memory and traffic per container for the dashboard's usage
     # graphs. Never allowed to reject a heartbeat: losing one sample costs a
     # minute of data.
@@ -15489,11 +15667,46 @@ async def _run_activity_hourly() -> None:
     await _refresh_activity_bell()
 
 
+async def _run_ip_checks_hourly() -> None:
+    """Refresh the IP-check lists and the network table when due; purge old answers. Never raises."""
+    try:
+        config = await ip_quality.read_config()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks could not read the config: %s", type(exc).__name__)
+        return
+    if ip_quality.mode(config) != "off":
+
+        def _refresh_lists_if_due() -> dict[str, Any]:
+            due = ip_quality.lists_due()
+            return ip_quality.refresh_lists(due) if due else {}
+
+        def _refresh_ipgeo_if_due() -> int | None:
+            return ipgeo.download() if ipgeo.needs_refresh() else None
+
+        try:
+            done = await asyncio.to_thread(_refresh_lists_if_due)
+            if done:
+                logger.info("IP checks: lists refreshed %s", done)
+            rows = await asyncio.to_thread(_refresh_ipgeo_if_due)
+            if rows is not None:
+                logger.info("IP checks: network table refreshed (%d ranges)", rows)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("IP checks: refresh failed (%s)", type(exc).__name__)
+    # Retention cleanup runs independently of mode (30-day deletion guarantee),
+    # while keeping answers for egresses that are still active in the fleet.
+    try:
+        known = await ip_checks_router.known_egresses()
+        await asyncio.to_thread(ip_quality.purge, None, list(known))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks: cache purge failed (%s)", type(exc).__name__)
+
+
 @app.get("/api/workers")
 async def api_list_workers(request: Request) -> list[dict[str, Any]]:
     """List all registered workers."""
     user = _require_auth_api(request)
     workers = await database.list_workers()
+    ver = ip_quality.config_version()
     config = await database.get_config() or {}
     ui_version = version.current()
     for w in workers:
@@ -15545,7 +15758,52 @@ async def api_list_workers(request: Request) -> list[dict[str, Any]]:
         # Why this box gets no commands at all: its address is plain http to a
         # public host (worker_proxy.plain_http_refusal). None when it is fine.
         w["url_refused"] = plain_http_refusal(w["url"]) if w.get("url") else None
+    # How good each box's own line is for earning (app/ip_quality.py). Never for
+    # a phone: its carrier address moves with it. Reads only, never waits.
+    lines: dict[str, set[str]] = {}
+    for w in workers:
+        si = w.get("system_info") or {}
+        if not _is_phone(si) and (ip := egress.egress_of(w)):
+            lines.setdefault(ip, set()).add(egress.network_type_of(w))
+    found = await _ip_scores({ip: ip_quality.shared_hint(hints) for ip, hints in lines.items()}, config, config_ver=ver)
+    for w in workers:
+        ip = None if _is_phone(w.get("system_info") or {}) else egress.egress_of(w)
+        w["egress_score"] = found.get(ip) if ip else None
     return workers
+
+
+async def _ip_scores(
+    items: dict[str, str | None],
+    config: dict[str, Any] | None = None,
+    *,
+    refresh: bool = True,
+    config_ver: int | None = None,
+) -> dict[str, dict[str, Any]]:
+    """ip_quality.scores, never raising: a broken list file must not break a page."""
+    if not items:
+        return {}
+    try:
+        return await ip_quality.scores(items, config, refresh=refresh, config_ver=config_ver)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("IP checks: could not score egresses (%s)", type(exc).__name__)
+        return {}
+
+
+def _fallback_ip_quality(
+    ip: str | None,
+    current_mode: str,
+    *,
+    fallback_network_type: str = egress.UNKNOWN,
+) -> dict[str, Any]:
+    """Fallback legacy ip_quality that respects the selected IP-check mode."""
+    if current_mode == "off":
+        return ip_quality.legacy(ip_quality.score(ip, local=None, answers=None, current_mode="off"))
+    return egress.classify_egress_ip(
+        ip,
+        fallback_network_type=fallback_network_type,
+        lookup=False,
+        allow_remote=(current_mode == "online"),
+    )
 
 
 def _public_worker_miners(info: dict[str, Any], *, show_pool_user: bool) -> None:
@@ -17714,13 +17972,16 @@ async def _restore_upload(
 from app.routers import activity as activity_router  # noqa: E402
 from app.routers import api_docs as api_docs_router  # noqa: E402
 from app.routers import auth as auth_router  # noqa: E402
+from app.routers import claims as claims_router  # noqa: E402
 from app.routers import credential_storage as credential_storage_router  # noqa: E402
 from app.routers import importers as importers_router  # noqa: E402
+from app.routers import ip_checks as ip_checks_router  # noqa: E402
 from app.routers import layers as layers_router  # noqa: E402
 from app.routers import notifications as notifications_router  # noqa: E402
 from app.routers import obligations as obligations_router  # noqa: E402
 from app.routers import pages as pages_router  # noqa: E402
 from app.routers import secure_vm as secure_vm_router  # noqa: E402
+from app.routers import supporter as supporter_router  # noqa: E402
 from app.routers import users as users_router  # noqa: E402
 
 app.include_router(activity_router.router)
@@ -17730,15 +17991,30 @@ app.include_router(auth_router.router)
 app.include_router(pages_router.router)
 app.include_router(users_router.router)
 app.include_router(importers_router.router)
+app.include_router(ip_checks_router.router)
 app.include_router(obligations_router.router)
+app.include_router(claims_router.router)
 app.include_router(notifications_router.router)
 app.include_router(credential_storage_router.router)
 app.include_router(api_docs_router.router)
+app.include_router(supporter_router.router)
 # The router may not import main (tests/test_login_rate_limit.py), so main
 # hands in the evaluation, which reads main's worker and alert state. Looked
 # up at call time, so a test that patches app.main._evaluate_obligations lands.
 obligations_router.evaluate = lambda: _evaluate_obligations()
 notifications_router.now = lambda: _obligations_now()
+claims_router.local_now = lambda: _obligations_now()
+# Alert kind "claim" (notify_prefs "reminders"): a claim the job made, or a
+# pause that needs the owner. Looked up at call time, as the lines above.
+claims_router.push = lambda *args, **kwargs: _push_alert(*args, **kwargs)
+
+
+async def _claims_in_use() -> set[str]:
+    summary = {r["platform"]: r for r in await database.get_earnings_summary()}
+    return await _services_in_use(summary)
+
+
+claims_router.in_use = lambda: _claims_in_use()
 
 
 # The two import routes that need api_set_config and api_deploy. Their logic

@@ -51,7 +51,8 @@ class Group:
 GROUPS: tuple[Group, ...] = (
     Group(
         "reminders",
-        ("obligation", "reminder"),
+        # "claim": the daily rewards auto-claim claimed one, or stopped and needs you.
+        ("obligation", "reminder", "claim"),
         "money",
         bell=True,
         label=lambda: t("settings.notify.kind.reminders"),
@@ -98,10 +99,11 @@ _BY_KIND = {kind: g for g in GROUPS for kind in g.kinds}
 #: Problems that still push in quiet hours set to "Urgent problems only": an
 #: earner or a box that stopped, and an account that was locked out. A collector
 #: failure is urgent only when the provider refused the login (the caller says so).
-#: Kinds the hourly job works out again each run, so quiet hours make them wait
-#: rather than drop them: a Money waiting reminder reached at night goes out at
-#: the first run after quiet hours end.
-WAITS = frozenset({"obligation", "reminder"})
+#: Kinds whose job sends them again, so quiet hours make them wait rather than
+#: drop them: a Money waiting reminder reached at night goes out at the first
+#: hourly run after quiet hours end, and an auto-claim push ("claim", kept in
+#: claim_state.notify_pending) at the first auto-claim run after that.
+WAITS = frozenset({"obligation", "reminder", "claim"})
 
 URGENT_KINDS = frozenset({"account_disabled", "container", "missing", "worker", "docker", "proxied"})
 

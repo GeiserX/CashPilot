@@ -449,7 +449,8 @@ class TestTheRealCatalog:
         result = ratings.for_service(svc)
         assert result["rated"] and result["grade"] in ratings.GRADE_ORDER
         for item in svc["rating"].get("cons", []) + svc["rating"].get("pros", []):
-            assert item["source"].startswith("https://")
+            if "source" in item:
+                assert item["source"].startswith("https://")
 
     def test_earnapp_forbids_containers_so_b_is_its_highest_possible_grade(self):
         service = catalog.get_service("earnapp")
@@ -575,6 +576,12 @@ def _page_urls(markdown: str) -> set[str]:
 
 
 class TestDocsPage:
+    def test_uncited_items_keep_their_check_date(self):
+        from scripts import generate_ratings_page as gen
+
+        item = {"text": "The pool charges a fee.", "checked_on": "2026-11-29"}
+        assert gen._cited(item) == "The pool charges a fee. Checked 2026-11-29."
+
     def test_the_generated_page_is_current(self):
         from scripts import generate_ratings_page as gen
 

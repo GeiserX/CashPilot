@@ -1,5 +1,5 @@
 ---
-source_hash: 30ef1bb808ef
+source_hash: 1a166efa0926
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -23,7 +23,7 @@ printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f
     --tls on --user MINING_USERNAME/Worker1
 ```
 
-[पूल पेज पर स्वीकार किए गए शेयर देखें।](https://pool.kryptex.com/xtm-c29)
+अपने माइनिंग उपयोगकर्ता नाम के लिए Kryptex Pool के आँकड़ों में स्वीकार किए गए शेयर देखें।
 
 - माइनर शुल्क 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
 - Kryptex पूल शुल्क 2% (PROP). मूल कॉइन में न्यूनतम भुगतान 200 XTM.

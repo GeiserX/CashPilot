@@ -2,7 +2,7 @@
 
 > **Category:** Bandwidth Sharing | **Status:** Active
 >
-> **Website:** [earn.fm](https://earn.fm/ref/GEISYB91)
+> **Website:** [Earn.fm](https://earn.fm/ref/GEISYB91)
 >
 > <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
@@ -47,7 +47,7 @@ Sign up at [Earn.fm](https://earn.fm/ref/GEISYB91).
 
 ### 2. Get your API key
 
-After signing up, go to [app.earn.fm](https://app.earn.fm) > Account Settings and copy your UUID API key.
+After signing up, open **Account Settings** in your Earn.fm dashboard and copy your UUID API key.
 
 ### 3. Deploy with CashPilot
 
@@ -68,4 +68,4 @@ Earn.fm also offers a supplier tier called **Fleetshare** for larger fleets. Fle
 
 | Variable | Label | Required | Secret | Description |
 |----------|-------|:--------:|:------:|-------------|
-| `EARNFM_TOKEN` | API Key | Yes | Yes | UUID API key from app.earn.fm > Account Settings |
+| `EARNFM_TOKEN` | API Key | Yes | Yes | UUID API key from **Account Settings** in your Earn.fm dashboard |

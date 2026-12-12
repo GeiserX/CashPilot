@@ -1795,6 +1795,26 @@ section { margin-bottom: 28px; }
 }
 .money-waiting .attn-foot .btn-link { padding: 0 2px; }
 
+/* ----- Daily rewards (the Money waiting rows, docs/daily-rewards.md) ----- */
+.daily-rewards { margin-top: 16px; }
+.claim-row.attn-ok { border-left-color: var(--success); }
+.claim-row.attn-ok .attn-tag { color: var(--success); }
+.claim-asked { color: var(--text-secondary); }
+.claim-auto { font-size: var(--fs-2); color: var(--text-secondary); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.claim-clause { display: block; flex: 1 0 100%; padding: 2px 0 2px 10px; border-left: 1px solid var(--border-light); color: var(--text-primary); font-style: italic; overflow-wrap: anywhere; }
+.claim-terms { color: var(--text-secondary); text-decoration: underline; text-underline-offset: 3px; }
+.claim-terms:hover { color: var(--text-primary); }
+#daily-reward-body > p { margin: 0 0 8px; }
+.claim-auto { margin-top: 10px; }
+.claim-switch { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; cursor: pointer; }
+.claim-switch input:disabled { cursor: not-allowed; }
+.claim-auto-state { font-size: var(--fs-2); color: var(--text-secondary); margin: 6px 0 0; }
+.claim-log-h { margin-top: 14px; margin-bottom: 4px; }
+.claim-log { width: 100%; border-collapse: collapse; font-size: var(--fs-2); }
+.claim-log th, .claim-log td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--border-color); }
+.claim-log th { color: var(--text-muted); font-weight: 600; }
+.claim-log td:first-child { font-family: var(--font-mono); white-space: nowrap; }
+
 /* ----- Settings > Notifications (one self-contained block, laid out by its own width) ----- */
 .nt { container: nt / inline-size; }
 .nt-group { border: 0; padding: 0; margin: 0 0 24px; min-width: 0; max-width: 900px; }
@@ -2212,6 +2232,17 @@ input[type="checkbox"] { accent-color: var(--text-primary); }
 .flag { font-size: var(--fs-1); margin-left: 8px; padding: 0 4px; border: 1px solid var(--border-light); border-radius: 2px; color: var(--text-secondary); font-weight: 400; }
 .flag-warn { color: var(--warning); border-color: var(--warning); }
 .flag-fail { color: var(--error); border-color: var(--error); font-weight: 600; }
+.flag-ok { color: var(--success); border-color: var(--success); }
+/* IP quality per egress (ip_quality.js): the badge keeps its words on one line. */
+.flag.ipq { white-space: nowrap; cursor: help; }
+.fleet-table .w-egress { margin-top: 2px; }
+.fleet-table .w-egress .flag { margin-left: 4px; }
+.ipq-modes { border: 0; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
+.ipq-mode { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.ipq-mode input { margin-top: 3px; }
+.ipq-lists, .ipq-sources { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 4px; }
+.ipq-source { display: grid; gap: 4px; padding: 8px 0; border-top: 1px solid var(--border-light); }
+.ipq-source .form-input { width: 100%; max-width: 40ch; }
 .flag-link { font-size: var(--fs-1); margin-left: 6px; }
 .ctr-list { display: flex; flex-wrap: wrap; gap: 3px 14px; max-width: 520px; }
 /* A chip is inline text, not a flex row, so a long slug wraps like a word,
@@ -3096,6 +3127,10 @@ body.gate { display: flex; flex-direction: column; }
 .about-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--border-color); margin-bottom: 4px; }
 .about-grid > div { padding: 8px 12px; border-right: 1px solid var(--border-color); min-width: 0; }
 .about-grid > div:last-child { border-right: none; }
+/* Settings > About: the optional supporter key's thank-you mark (app/supporter_key.py). */
+.supporter-mark { margin: 8px 0 0; color: var(--success); font-size: var(--fs-2); }
+.supporter-key-input { width: 100%; font-family: var(--font-mono, monospace); font-size: var(--fs-2); margin-bottom: 8px; resize: vertical; }
+#supporter-key-remove[hidden] { display: none; }
 .about-k { font-size: var(--fs-1); color: var(--text-muted); }
 .about-v { font-family: var(--font-mono); font-size: var(--fs-2); color: var(--text-primary); margin-top: 2px; overflow-wrap: anywhere; }
 #key-status { overflow-wrap: anywhere; }

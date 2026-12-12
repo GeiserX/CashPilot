@@ -1243,6 +1243,14 @@
     "text": "สคีม URL ของเวิร์กเกอร์ไม่ถูกต้อง: {scheme}",
     "source": "5f2a43782014"
   },
+  "api.ipq.bad_mode": {
+    "text": "การตรวจ IP ต้องเป็น off, local หรือ online",
+    "source": "ae9fc1c3d73a"
+  },
+  "api.ipq.unknown_egress": {
+    "text": "ที่อยู่นั้นไม่ใช่ที่อยู่ขาออกของกลุ่มเครื่องนี้",
+    "source": "e82b76e1b57d"
+  },
   "api.keeps_data_host_folder": {
     "text": "{name} เก็บข้อมูลไว้ในโฟลเดอร์บนโฮสต์ ซึ่งสำเนาจะใช้ร่วมกับต้นฉบับ",
     "source": "d64e73dcffe3"
@@ -1638,6 +1646,10 @@
   "api.still_runs_remove_there_instead": {
     "text": "{slug} ยังทำงานอยู่บน {names} โปรดลบที่นั่นแทน",
     "source": "21326830b051"
+  },
+  "api.supporter_key_invalid": {
+    "text": "นี่ไม่ใช่คีย์ผู้สนับสนุนที่ถูกต้อง วางคีย์ที่ได้รับมาทั้งหมด",
+    "source": "70bb04721950"
   },
   "api.terms_forbid_container": {
     "text": "ข้อกำหนดของ {name} ห้ามเรียกใช้ใน Docker เครื่องเสมือน หรือบริการโฮสติ้ง CashPilot จึงไม่เรียกใช้ผ่านพร็อกซี",
@@ -3219,10 +3231,6 @@
     "text": "{methods} (ขั้นต่ำ {min})",
     "source": "d4f887d9d0c7"
   },
-  "app.detail.provider_dashboard": {
-    "text": "แดชบอร์ดของผู้ให้บริการ",
-    "source": "42638bec8a54"
-  },
   "app.detail.remove_box": {
     "text": "ลบออกจากเครื่องนี้",
     "source": "b28ddc016f02"
@@ -4363,6 +4371,10 @@
     "text": "กำลังใช้อัตราแลกเปลี่ยน {currency} ที่แคชไว้ — การรีเฟรชครั้งล่าสุดล้มเหลว ตัวเลขที่แปลงค่าจึงอาจไม่เป็นปัจจุบัน",
     "source": "b9c3310c3fab"
   },
+  "app.rating.checked": {
+    "text": "ตรวจสอบเมื่อ {date}",
+    "source": "a0264cd54509"
+  },
   "app.rating.cited_html": {
     "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">แหล่งที่มา</a> ตรวจสอบเมื่อ {date}",
     "source": "5b1efa632ea7"
@@ -5299,6 +5311,30 @@
     "text": "โปรดป้อนรหัสผ่านเพื่อดำเนินการต่อ",
     "source": "5c0cb6434704"
   },
+  "app.supporter.load_failed": {
+    "text": "อ่านคีย์ผู้สนับสนุนไม่ได้: {error}",
+    "source": "7ac4059a3832"
+  },
+  "app.supporter.mark": {
+    "text": "ผู้สนับสนุน — ขอบคุณ!",
+    "source": "de77bd7da8f7"
+  },
+  "app.supporter.mark_named": {
+    "text": "ผู้สนับสนุน — ขอบคุณ {name}!",
+    "source": "936d0afd8bf9"
+  },
+  "app.supporter.removed": {
+    "text": "ลบคีย์แล้ว",
+    "source": "e1d3cae0be73"
+  },
+  "app.supporter.saved": {
+    "text": "บันทึกคีย์แล้ว ขอบคุณสำหรับการสนับสนุน",
+    "source": "b437162ddf7c"
+  },
+  "app.supporter.stored_invalid": {
+    "text": "คีย์ที่บันทึกไว้ไม่ถูกต้อง วางใหม่อีกครั้งหรือลบออก",
+    "source": "ed01f0fc531d"
+  },
   "app.svc.action_failed": {
     "text": "{action, select, restart {รีสตาร์ตไม่สำเร็จ: {error}} stop {หยุดไม่สำเร็จ: {error}} start {เริ่มไม่สำเร็จ: {error}} other {{action} ไม่สำเร็จ: {error}}}",
     "source": "721ae9495264"
@@ -5738,10 +5774,6 @@
   "app.wiz.collector_notice_html": {
     "text": "ข้อมูลรับรองด้านบนใช้รันบริการ หากต้องการดู<strong>ยอดคงเหลือ</strong>บนแดชบอร์ดด้วย ให้เพิ่มข้อมูลรับรองสำหรับติดตามรายได้ใน<a {attrs}>การตั้งค่า → การเก็บข้อมูลรายได้</a>หลังติดตั้งใช้งาน ขั้นตอนนี้ไม่บังคับ — บริการสร้างรายได้ได้ทั้งสองแบบ",
     "source": "f8762bd4a0c2"
-  },
-  "app.wiz.dashboard": {
-    "text": "แดชบอร์ด",
-    "source": "67b696468610"
   },
   "app.wiz.deploy_name": {
     "text": "ติดตั้งใช้งาน {name}",
@@ -6226,6 +6258,366 @@
   "catalog.title": {
     "text": "แคตตาล็อกบริการ - CashPilot",
     "source": "653e1ee431c2"
+  },
+  "claims.api.bad_mark": {
+    "text": "ทำเครื่องหมายว่าเคลมแล้วหรือข้ามแล้ว",
+    "source": "49b7467fa931"
+  },
+  "claims.api.busy": {
+    "text": "มีการเคลมอื่นกำลังทำงานอยู่ โปรดลองอีกครั้งในอีกหนึ่งนาที",
+    "source": "386a0ef62ffb"
+  },
+  "claims.api.no_reward": {
+    "text": "บริการนี้ไม่มีรางวัลรายวันที่ใช้งานอยู่ที่นี่",
+    "source": "ae3815a141aa"
+  },
+  "claims.api.not_due": {
+    "text": "ขณะนี้ไม่มีอะไรให้เคลม",
+    "source": "8bc83b534adc"
+  },
+  "claims.api.not_offered": {
+    "text": "CashPilotClub เคลมรางวัลนี้ไม่ได้ โปรดเปิดหน้าของผู้ให้บริการแทน",
+    "source": "f001541b579c"
+  },
+  "claims.api.not_paused": {
+    "text": "การเคลมอัตโนมัติของบริการนี้ไม่ได้หยุดชั่วคราว",
+    "source": "5e767d1cbacf"
+  },
+  "claims.api.owner_only": {
+    "text": "มีเพียงเจ้าของเท่านั้นที่อนุญาตให้ CashPilotClub เคลมด้วยข้อมูลเข้าสู่ระบบที่บันทึกไว้ได้",
+    "source": "26b798516d29"
+  },
+  "claims.api.paused": {
+    "text": "การเคลมของบริการนี้หยุดชั่วคราวอยู่ โปรดเคลมในหน้าของผู้ให้บริการก่อน",
+    "source": "b346d8a21e86"
+  },
+  "claims.api.wait": {
+    "text": "การลองครั้งล่าสุดล้มเหลว CashPilotClub จึงรอสักครู่ก่อนถามผู้ให้บริการอีกครั้ง",
+    "source": "f011b8cec01d"
+  },
+  "claims.auto.confirm": {
+    "text": "CashPilotClub จะเข้าสู่ระบบ {name} ด้วยข้อมูลเข้าสู่ระบบที่บันทึกไว้ และเคลมรางวัลเมื่อถึงเวลา ไม่เกินหนึ่งครั้งต่อ {window} เงื่อนไขของ {name} ไม่ได้ห้ามไว้ แต่ก็ไม่ได้กล่าวถึงเช่นกัน คุณปิดได้ทุกเมื่อ",
+    "source": "320a01522b59"
+  },
+  "claims.auto.confirm_ok": {
+    "text": "เปิด",
+    "source": "5a1f096a0d8d"
+  },
+  "claims.auto.confirm_title": {
+    "text": "ให้ CashPilotClub เคลม {name} แทนคุณไหม?",
+    "source": "4bd1ca519dc1"
+  },
+  "claims.auto.forbidden": {
+    "text": "CashPilotClub ไม่เคลมรางวัลนี้แทน เพราะเงื่อนไขของ {name} ห้ามการเข้าถึงใดๆ นอกจากผ่านเว็บไซต์หรือแอปของตนเอง",
+    "source": "ed6e2016641c"
+  },
+  "claims.auto.next_soon": {
+    "text": "ลองครั้งถัดไป: ภายใน 30 นาที",
+    "source": "fb59768a6a70"
+  },
+  "claims.auto.next_try": {
+    "text": "ลองครั้งถัดไป: {time}",
+    "source": "f727a76df760"
+  },
+  "claims.auto.no_adapter": {
+    "text": "เงื่อนไขของ {name} อนุญาต แต่ CashPilotClub ยังเคลมรางวัลนี้ไม่ได้",
+    "source": "256a803c2195"
+  },
+  "claims.auto.no_credentials": {
+    "text": "บันทึกข้อมูลเข้าสู่ระบบ {name} ในการตั้งค่า เพื่อให้ CashPilotClub เคลมได้",
+    "source": "4a5589063b17"
+  },
+  "claims.auto.offered": {
+    "text": "เงื่อนไขของ {name} ไม่ได้ห้ามไว้ CashPilotClub จึงเคลมรางวัลนี้ได้ด้วยข้อมูลเข้าสู่ระบบที่บันทึกไว้",
+    "source": "75cdf6c08d2a"
+  },
+  "claims.auto.on": {
+    "text": "เปิดเคลมอัตโนมัติอยู่",
+    "source": "3b38fc7793c3"
+  },
+  "claims.auto.per_day": {
+    "text": "วัน",
+    "source": "944c27e5b97a"
+  },
+  "claims.auto.per_month": {
+    "text": "เดือน",
+    "source": "a5c7d1719e28"
+  },
+  "claims.auto.per_rolling": {
+    "text": "{n, plural, =1 {ชั่วโมง} other {# ชั่วโมง}}",
+    "source": "21864f7eee47"
+  },
+  "claims.auto.switch": {
+    "text": "เคลมให้ฉันโดยอัตโนมัติ",
+    "source": "4e9edecd712b"
+  },
+  "claims.auto.terms": {
+    "text": "เงื่อนไขบน {host}",
+    "source": "6e976bbc6267"
+  },
+  "claims.auto.terms_checked": {
+    "text": "เงื่อนไขบน {host} ตรวจสอบเมื่อ {date}",
+    "source": "686ce3662851"
+  },
+  "claims.auto.unknown": {
+    "text": "CashPilotClub ไม่เคลมรางวัลนี้แทน เพราะเงื่อนไขของ {name} ไม่ได้อนุญาตไว้อย่างชัดเจน",
+    "source": "4c512d462e67"
+  },
+  "claims.bell.needs_you": {
+    "text": " — ต้องดำเนินการ",
+    "source": "63196ee37ef6"
+  },
+  "claims.check": {
+    "text": "ตรวจสอบตอนนี้",
+    "source": "2937cffb37ab"
+  },
+  "claims.check_failed": {
+    "text": "ตรวจสอบรางวัลรายวันไม่ได้ ซึ่งไม่ได้หมายความว่าทุกอย่างเรียบร้อย",
+    "source": "32f8adcc594c"
+  },
+  "claims.claim": {
+    "text": "เคลม",
+    "source": "4ca41db02825"
+  },
+  "claims.detail.title": {
+    "text": "รางวัลรายวัน",
+    "source": "e144792b10b4"
+  },
+  "claims.in_app": {
+    "text": "เคลมในแอป {name}",
+    "source": "8b1830aaa173"
+  },
+  "claims.in_extension": {
+    "text": "เคลมในส่วนขยายเบราว์เซอร์ {name}",
+    "source": "4d1896ebe280"
+  },
+  "claims.last": {
+    "text": "ล่าสุด: {result}, {time}",
+    "source": "642b728a6ca1"
+  },
+  "claims.log.amount": {
+    "text": "จำนวนเงิน",
+    "source": "49e96d7cdf58"
+  },
+  "claims.log.by": {
+    "text": "โดย",
+    "source": "125466b821c6"
+  },
+  "claims.log.empty": {
+    "text": "ยังไม่มีการเคลมที่บันทึกไว้",
+    "source": "3cbe9d8ded68"
+  },
+  "claims.log.result": {
+    "text": "ผลลัพธ์",
+    "source": "6e7d50e84f47"
+  },
+  "claims.log.time": {
+    "text": "เวลา",
+    "source": "33b93476cf59"
+  },
+  "claims.log.title": {
+    "text": "บันทึกการเคลม",
+    "source": "7842d952d599"
+  },
+  "claims.mark_claimed": {
+    "text": "เคลมเองแล้ว",
+    "source": "c74d2f498b81"
+  },
+  "claims.mark_skipped": {
+    "text": "ข้ามวันนี้",
+    "source": "e54eb51617b3"
+  },
+  "claims.needs_you": {
+    "text": "CashPilotClub หยุดเคลมรางวัลนี้แล้ว ผู้ให้บริการแสดง CAPTCHA หรือปฏิเสธข้อมูลเข้าสู่ระบบที่บันทึกไว้ โปรดเคลมในหน้าของผู้ให้บริการ",
+    "source": "9860632b9e87"
+  },
+  "claims.next": {
+    "text": "ครั้งถัดไปตั้งแต่ {time}",
+    "source": "390e89e5d421"
+  },
+  "claims.open": {
+    "text": "เปิด {name}",
+    "source": "f687d18152a5"
+  },
+  "claims.opened_ask": {
+    "text": "เปิดเมื่อ {time} ได้รับแล้วหรือยัง?",
+    "source": "63c667174808"
+  },
+  "claims.paused.auth": {
+    "text": "เคลมอัตโนมัติหยุดแล้ว: {name} ปฏิเสธข้อมูลเข้าสู่ระบบที่บันทึกไว้ โปรดแก้ไขข้อมูลเข้าสู่ระบบในการตั้งค่า แล้วกด ดำเนินการต่อ",
+    "source": "820d4dd22196"
+  },
+  "claims.paused.captcha": {
+    "text": "เคลมอัตโนมัติหยุดแล้ว: {name} แสดง CAPTCHA โปรดเคลมเองในหน้าของ {name} แล้วกด ดำเนินการต่อ",
+    "source": "5a7f3ddb4b1e"
+  },
+  "claims.paused.failures": {
+    "text": "เคลมอัตโนมัติหยุดแล้ว: การเคลมครั้งล่าสุดล้มเหลว โปรดเคลมเองในหน้าของ {name} แล้วกด ดำเนินการต่อ",
+    "source": "19dbd44fedd3"
+  },
+  "claims.paused.other": {
+    "text": "เคลมอัตโนมัติหยุดแล้ว มีเพียงเจ้าของเท่านั้นที่ดำเนินการต่อได้",
+    "source": "357f558c3968"
+  },
+  "claims.push.auth": {
+    "text": "{name} ปฏิเสธข้อมูลเข้าสู่ระบบที่บันทึกไว้ เคลมอัตโนมัติจึงหยุด โปรดแก้ไขข้อมูลเข้าสู่ระบบ {name} ในการตั้งค่า แล้วกด ดำเนินการต่อ ใน CashPilotClub",
+    "source": "b968d2250f0d"
+  },
+  "claims.push.captcha": {
+    "text": "{name} แสดง CAPTCHA เคลมอัตโนมัติจึงหยุด โปรดเคลมเองในหน้าของ {name} แล้วกด ดำเนินการต่อ ใน CashPilotClub",
+    "source": "0ae7df23ce47"
+  },
+  "claims.push.claimed": {
+    "text": "CashPilotClub เคลมรางวัลของ {name} ให้คุณแล้ว",
+    "source": "c3b75da4f1aa"
+  },
+  "claims.push.claimed_title": {
+    "text": "CashPilotClub เคลม {name} แล้ว",
+    "source": "9588fb374cc3"
+  },
+  "claims.push.failures": {
+    "text": "การเคลมครั้งล่าสุดของ {name} ล้มเหลว เคลมอัตโนมัติจึงหยุด โปรดเคลมเองในหน้าของ {name} แล้วกด ดำเนินการต่อ ใน CashPilotClub",
+    "source": "e28b00dd2746"
+  },
+  "claims.push.needs_you_title": {
+    "text": "CashPilotClub ต้องให้คุณดำเนินการ: {name}",
+    "source": "eee604d8ecb8"
+  },
+  "claims.result.auth": {
+    "text": "ข้อมูลเข้าสู่ระบบถูกปฏิเสธ",
+    "source": "e9058a737ec5"
+  },
+  "claims.result.captcha": {
+    "text": "CAPTCHA ต้องดำเนินการ",
+    "source": "fa88f548a6c8"
+  },
+  "claims.result.claimed": {
+    "text": "เคลมแล้ว",
+    "source": "ddcd2779294a"
+  },
+  "claims.result.error": {
+    "text": "ข้อผิดพลาด",
+    "source": "54a0e8c17ebb"
+  },
+  "claims.result.not_due": {
+    "text": "ไม่มีอะไรให้เคลม",
+    "source": "ef999ce72659"
+  },
+  "claims.result.opened": {
+    "text": "เปิดหน้าแล้ว",
+    "source": "c72f3ab619b6"
+  },
+  "claims.result.rate_limited": {
+    "text": "คำขอมากเกินไป",
+    "source": "802600d12446"
+  },
+  "claims.result.skipped": {
+    "text": "ข้ามแล้ว",
+    "source": "12698ce1ea5c"
+  },
+  "claims.result.turned_off": {
+    "text": "ปิดเคลมอัตโนมัติแล้ว",
+    "source": "f3fc39928802"
+  },
+  "claims.resume": {
+    "text": "ดำเนินการต่อ",
+    "source": "d640c7421da0"
+  },
+  "claims.tag.done": {
+    "text": "เคลมแล้ว",
+    "source": "ddcd2779294a"
+  },
+  "claims.tag.due": {
+    "text": "เคลมเลย",
+    "source": "38a9b6639737"
+  },
+  "claims.tag.needs_you": {
+    "text": "ต้องดำเนินการ",
+    "source": "74b6abdf5969"
+  },
+  "claims.tag.unknown": {
+    "text": "ไม่ทราบ",
+    "source": "b764cdc0eab7"
+  },
+  "claims.tag.waiting": {
+    "text": "ยังไม่มี",
+    "source": "5beceebdcca4"
+  },
+  "claims.title": {
+    "text": "รางวัลรายวัน",
+    "source": "a7724e65df90"
+  },
+  "claims.toast.auto_off": {
+    "text": "เคลมอัตโนมัติปิดอยู่",
+    "source": "b5402398ec84"
+  },
+  "claims.toast.auto_on": {
+    "text": "เคลมอัตโนมัติเปิดอยู่",
+    "source": "660f7639af5d"
+  },
+  "claims.toast.claimed": {
+    "text": "เคลมแล้ว",
+    "source": "d3cb6a6ed572"
+  },
+  "claims.toast.claimed_amount": {
+    "text": "เคลม {amount} แล้ว",
+    "source": "20c8b73a5c3a"
+  },
+  "claims.toast.failed": {
+    "text": "เคลมไม่สำเร็จ: {result}",
+    "source": "b89f04eba4c7"
+  },
+  "claims.toast.marked_claimed": {
+    "text": "ทำเครื่องหมายว่าเคลมแล้ว",
+    "source": "3a95279b2d33"
+  },
+  "claims.toast.marked_skipped": {
+    "text": "ข้ามครั้งนี้แล้ว",
+    "source": "ac141452bc5a"
+  },
+  "claims.toast.not_due": {
+    "text": "ขณะนี้ไม่มีอะไรให้เคลม",
+    "source": "8bc83b534adc"
+  },
+  "claims.toast.resumed": {
+    "text": "เคลมอัตโนมัติจะลองอีกครั้งภายใน 30 นาที",
+    "source": "a4e54ab7181f"
+  },
+  "claims.trigger.auto": {
+    "text": "เคลมอัตโนมัติ",
+    "source": "0a4535063860"
+  },
+  "claims.trigger.manual": {
+    "text": "ปุ่มเคลม",
+    "source": "685f353d5cdf"
+  },
+  "claims.trigger.system": {
+    "text": "CashPilotClub",
+    "source": "c083c7278321"
+  },
+  "claims.trigger.user": {
+    "text": "คุณ",
+    "source": "08b041935798"
+  },
+  "claims.unknown_why": {
+    "text": "ไม่ได้ตรวจสอบในช่วง 6 ชั่วโมงที่ผ่านมา",
+    "source": "12c6dadb4cac"
+  },
+  "claims.waiting_amount": {
+    "text": "{amount} รออยู่",
+    "source": "f6ccc8ed173d"
+  },
+  "claims.window.day": {
+    "text": "วันละครั้ง (รีเซ็ตเวลา 00:00 UTC)",
+    "source": "500950b5364d"
+  },
+  "claims.window.month": {
+    "text": "เดือนละครั้ง",
+    "source": "13b9e185df18"
+  },
+  "claims.window.rolling": {
+    "text": "{n, plural, =1 {ทุกชั่วโมง} other {ทุก # ชั่วโมง}}",
+    "source": "8d3355c6f918"
   },
   "cleartext.private_hosts": {
     "text": "localhost, IP ของ LAN, link-local หรือ Tailscale (10.x.x.x, 172.16-31.x.x, 192.168.x.x, 169.254.x.x, 100.64-127.x.x หรือ IPv6 fc00::/7 หรือ fe80::/10) ชื่อแบบส่วนเดียว เช่น cashpilot-ui หรือชื่อภายใต้ .local, .lan, .home.arpa, .internal หรือ .ts.net",
@@ -10527,6 +10919,162 @@
     "text": "ระบุจากไฟล์",
     "source": "873f57478d9c"
   },
+  "ipq.badge": {
+    "text": "{type} · {verdict}",
+    "source": "a8c0958ed738"
+  },
+  "ipq.badge_unknown": {
+    "text": "IP ยังไม่มีคะแนน",
+    "source": "956db14c3ab5"
+  },
+  "ipq.box_line_tip": {
+    "text": "ที่อยู่สาธารณะของเครื่องนี้เอง ตามที่เวิร์กเกอร์ของเครื่องเห็น",
+    "source": "fcaffb65b7b3"
+  },
+  "ipq.reason.abuse_reported": {
+    "text": "ถูกรายงานว่าใช้ในทางที่ผิด",
+    "source": "34aa67bacecd"
+  },
+  "ipq.reason.business": {
+    "text": "การตรวจออนไลน์ระบุว่าเป็นสายธุรกิจ",
+    "source": "d7b8dc800373"
+  },
+  "ipq.reason.drop_listed": {
+    "text": "อยู่ใน Spamhaus DROP: ช่วงที่ถูกยึดหรือใช้ก่ออาชญากรรม",
+    "source": "c9956fb91fc9"
+  },
+  "ipq.reason.high_risk": {
+    "text": "การตรวจออนไลน์ให้คะแนนความเสี่ยงสูง",
+    "source": "f8539af1e5dd"
+  },
+  "ipq.reason.hosting_guess": {
+    "text": "ชื่อเครือข่ายดูเหมือนบริษัทโฮสติ้ง",
+    "source": "0eb5fefff701"
+  },
+  "ipq.reason.hosting_list": {
+    "text": "อยู่ในรายการดาต้าเซ็นเตอร์",
+    "source": "93b70bdc0f4d"
+  },
+  "ipq.reason.hosting_remote": {
+    "text": "การตรวจออนไลน์ระบุว่าเป็นดาต้าเซ็นเตอร์",
+    "source": "200ad156cdd3"
+  },
+  "ipq.reason.ipsum_listed": {
+    "text": "อยู่ในฟีดภัยคุกคาม 3 แห่งขึ้นไป (IPsum)",
+    "source": "d98e03a53b71"
+  },
+  "ipq.reason.mobile": {
+    "text": "การตรวจออนไลน์ระบุว่าเป็นสายมือถือ",
+    "source": "96b6b0079f64"
+  },
+  "ipq.reason.no_data": {
+    "text": "ยังไม่มีรายการหรือตารางเครือข่ายใดรู้จักที่อยู่นี้",
+    "source": "76cafb8635be"
+  },
+  "ipq.reason.proxy": {
+    "text": "ถูกระบุว่าเป็นพร็อกซี",
+    "source": "e5c8089d684c"
+  },
+  "ipq.reason.residential": {
+    "text": "การตรวจออนไลน์ระบุว่าเป็นสายบ้าน",
+    "source": "add84511f4f7"
+  },
+  "ipq.reason.residential_asn": {
+    "text": "เครือข่ายเป็นของผู้ให้บริการอินเทอร์เน็ตบ้าน (จากตารางเครือข่ายเท่านั้น)",
+    "source": "9e682eadcc8d"
+  },
+  "ipq.reason.tor_exit": {
+    "text": "ทางออก Tor",
+    "source": "94d77be05307"
+  },
+  "ipq.reason.vpn": {
+    "text": "ถูกระบุว่าเป็น VPN",
+    "source": "86def61468b0"
+  },
+  "ipq.reason.worker_says_hosting": {
+    "text": "เวิร์กเกอร์แจ้งว่าเครื่องทำงานอยู่ในดาต้าเซ็นเตอร์",
+    "source": "d1e5f81501fa"
+  },
+  "ipq.reason.worker_says_residential": {
+    "text": "เวิร์กเกอร์แจ้งว่าเครื่องใช้สายอินเทอร์เน็ตบ้าน",
+    "source": "f09ebcccbf3b"
+  },
+  "ipq.tip.asn": {
+    "text": "เครือข่าย AS{number} {name} ({country})",
+    "source": "b86a39a6b7b6"
+  },
+  "ipq.tip.custom": {
+    "text": "บริการของคุณเอง",
+    "source": "b5a6deeb7440"
+  },
+  "ipq.tip.local": {
+    "text": "ให้คะแนนจากรายการในเครื่องเท่านั้น ไม่รวมผลลัพธ์ออนไลน์",
+    "source": "a33496f605f5"
+  },
+  "ipq.tip.online": {
+    "text": "ตรวจออนไลน์ที่ {sources} แล้ว",
+    "source": "0d194994a916"
+  },
+  "ipq.tip.pending": {
+    "text": "การตรวจออนไลน์อยู่ในคิว",
+    "source": "3400769f3a0f"
+  },
+  "ipq.tip.score": {
+    "text": "คุณภาพ IP {score}/100: {verdict}",
+    "source": "bc0b280e86a6"
+  },
+  "ipq.tip.unknown": {
+    "text": "ไม่ทราบคุณภาพ IP: ยังไม่มีข้อมูล",
+    "source": "f17422d01b09"
+  },
+  "ipq.type.business": {
+    "text": "ธุรกิจ",
+    "source": "76f68a75f01e"
+  },
+  "ipq.type.hosting": {
+    "text": "ดาต้าเซ็นเตอร์",
+    "source": "730da5d73c76"
+  },
+  "ipq.type.mobile": {
+    "text": "มือถือ",
+    "source": "cbaad3cf4a65"
+  },
+  "ipq.type.proxy": {
+    "text": "พร็อกซี",
+    "source": "a68ee4167406"
+  },
+  "ipq.type.residential": {
+    "text": "บ้าน",
+    "source": "3a78695388b3"
+  },
+  "ipq.type.tor": {
+    "text": "Tor",
+    "source": "e7121e9ff0bc"
+  },
+  "ipq.type.unknown": {
+    "text": "ไม่ทราบ",
+    "source": "b764cdc0eab7"
+  },
+  "ipq.type.vpn": {
+    "text": "VPN",
+    "source": "2762a0671924"
+  },
+  "ipq.verdict.fair": {
+    "text": "พอใช้",
+    "source": "1869c9d2a11e"
+  },
+  "ipq.verdict.good": {
+    "text": "ดี",
+    "source": "770e607624d6"
+  },
+  "ipq.verdict.poor": {
+    "text": "แย่",
+    "source": "4e3795d05d9d"
+  },
+  "ipq.verdict.unknown": {
+    "text": "ไม่ทราบ",
+    "source": "b23a6a8439c0"
+  },
   "isolation_check.cashpilot_s_firewall_table_host": {
     "text": "ตารางไฟร์วอลล์ของ CashPilot บนโฮสต์นี้มีกฎไม่ครบทุกข้อที่ควรมี ช่วงที่ตั้งใจจะบล็อกจึงอาจเข้าถึงได้ เวิร์กเกอร์จะเขียนตารางใหม่ภายใน 5 นาทีและก่อนการติดตั้งใช้งานครั้งถัดไป โปรดตรวจสอบอีกครั้งหลังจากนั้น",
     "source": "7c1282f1f621"
@@ -11276,8 +11824,8 @@
     "source": "31fbef162594"
   },
   "onboarding.providers.disclosure": {
-    "text": "ลิงก์สมัครอาจมีรหัสแนะนำที่ช่วยสนับสนุน CashPilot โดยไม่มีค่าใช้จ่ายเพิ่มเติมสำหรับคุณ และทุกผู้ให้บริการที่มีลิงก์แนะนำจะมีลิงก์ปกติอยู่ข้างกันด้วย",
-    "source": "c3767ade47c9"
+    "text": "ลิงก์สมัครอาจมีรหัสแนะนำที่ช่วยสนับสนุน CashPilot โดยไม่มีค่าใช้จ่ายเพิ่มเติมสำหรับคุณ",
+    "source": "154015fa4558"
   },
   "onboarding.providers.grade": {
     "text": "เกรด {grade}",
@@ -11692,8 +12240,8 @@
     "source": "20510f2d0f2f"
   },
   "payouts.income.tools_html": {
-    "text": "เครื่องมือภาษีคริปโตสำหรับไฟล์เหล่านี้ บางรายการมีส่วนลด: <a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">เครื่องมือและส่วนลด</a>",
-    "source": "bbf7b6daccfb"
+    "text": "เครื่องมือภาษีคริปโตสำหรับไฟล์นี้: <a href=\"https://koinly.io/?via=FFF185D5\" target=\"_blank\" rel=\"noopener\">Koinly</a>, <a href=\"https://coinledger.io?fpr=yzipn7\" target=\"_blank\" rel=\"noopener\">CoinLedger</a> (ลด 10% ด้วยโค้ด <code>CRYPTOTAX10</code>), <a href=\"https://cointracking.info?ref=G962413\" target=\"_blank\" rel=\"noopener\">CoinTracking</a> (ลด 10% ด้วยโค้ด <code>G962413</code>) และ<a href=\"https://geiserx.github.io/CashPilot/tools/#crypto-taxes-and-wallets\" target=\"_blank\" rel=\"noopener\">อื่น ๆ</a> ลิงก์แนะนำ: CashPilotClub ได้รับค่าคอมมิชชันจากแพ็กเกจแบบชำระเงิน โดยไม่มีค่าใช้จ่ายเพิ่มสำหรับคุณ",
+    "source": "47c9e307780b"
   },
   "payouts.lede_html": {
     "text": "ทุกบริการในแคตตาล็อก เครื่องที่รันบริการนั้น และที่อยู่ที่บริการจ่ายเงินให้ <em>ทำงานบน</em> มาจากรายงานของแต่ละเครื่องเอง ไม่ได้มาจากสิ่งที่ CashPilot เคยติดตั้งใช้งาน ที่อยู่อ่านจากข้อกำหนดที่ใช้ <em>ติดตั้งใช้งานจริง</em> บนแต่ละเครื่อง หรือจากคอนเทนเนอร์ที่กำลังทำงานเมื่อที่อยู่ตั้งค่าไว้ภายในคอนเทนเนอร์ สิ่งที่เห็นที่นี่จึงเป็นสิ่งที่เครื่องของคุณใช้อยู่จริง บริการที่คุณยังไม่ได้ติดตั้งใช้งานจะถูกพับไว้ที่ด้านล่าง: เวลาที่ควรรู้ว่าบริการต้องใช้กระเป๋าเงินคือ <em>ก่อน</em> ติดตั้งใช้งาน",
@@ -12291,14 +12839,6 @@
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
   },
-  "service_detail.plain_link": {
-    "text": "ใช้ลิงก์ปกติ",
-    "source": "c2c166d3b1f9"
-  },
-  "service_detail.plain_link_title": {
-    "text": "เปิดเว็บไซต์ผู้ให้บริการโดยไม่ใช้รหัสแนะนำ",
-    "source": "799ad0268d41"
-  },
   "settings.about.api_link": {
     "text": "ข้อมูลอ้างอิง API",
     "source": "484ee9bb6e51"
@@ -12318,6 +12858,30 @@
   "settings.about.sum": {
     "text": "เวอร์ชันที่แต่ละเซิร์ฟเวอร์ใช้งาน และปุ่มที่อัปเดตให้คุณ",
     "source": "730a12526944"
+  },
+  "settings.about.support_html": {
+    "text": "ชอบ CashPilotClub ไหม สนับสนุนได้ทาง <a href=\"https://github.com/sponsors/GeiserX\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Sponsors</a> หรือ <a href=\"https://www.buymeacoffee.com/geiser\" target=\"_blank\" rel=\"noopener noreferrer\">Buy Me a Coffee</a>",
+    "source": "cfd94b745dbd"
+  },
+  "settings.about.supporter.body": {
+    "text": "หากสนับสนุน CashPilotClub ให้วางคีย์ที่ได้รับไว้ที่นี่ คีย์นี้เพียงเพิ่มเครื่องหมายขอบคุณในหน้านี้ ไม่มีสิ่งใดใน CashPilotClub ถูกล็อกไว้หากไม่มีคีย์ และเซิร์ฟเวอร์นี้ตรวจสอบคีย์แบบออฟไลน์",
+    "source": "0a9800f32353"
+  },
+  "settings.about.supporter.label": {
+    "text": "คีย์",
+    "source": "10d7b222c4b9"
+  },
+  "settings.about.supporter.remove": {
+    "text": "ลบคีย์",
+    "source": "81c45fd9b904"
+  },
+  "settings.about.supporter.save": {
+    "text": "บันทึกคีย์",
+    "source": "b6e0aef2a9f1"
+  },
+  "settings.about.supporter.summary": {
+    "text": "คีย์ผู้สนับสนุน",
+    "source": "1f1ab7d084e1"
   },
   "settings.about.title": {
     "text": "เกี่ยวกับและการอัปเดต",
@@ -12546,6 +13110,162 @@
   "settings.index.import": {
     "text": "นำเข้าจากเครื่องมืออื่น",
     "source": "7b9fc512fc73"
+  },
+  "settings.ip_checks.age_days": {
+    "text": "{n, plural, other {อัปเดตเมื่อ # วันก่อน}}",
+    "source": "21dd3410cf19"
+  },
+  "settings.ip_checks.age_hours": {
+    "text": "อัปเดตเมื่อ {n} ชม. ก่อน",
+    "source": "9da7f752535b"
+  },
+  "settings.ip_checks.age_minutes": {
+    "text": "อัปเดตเมื่อ {n} นาทีก่อน",
+    "source": "ad3dc9df2844"
+  },
+  "settings.ip_checks.custom": {
+    "text": "ในโหมดออนไลน์ บริการของคุณเองที่ {host} (CASHPILOT_IP_REPUTATION_URL) จะได้รับทุกที่อยู่ด้วย",
+    "source": "e79878105838"
+  },
+  "settings.ip_checks.env_locked": {
+    "text": "CASHPILOT_IP_CHECKS บนคอนเทนเนอร์ UI เป็นตัวกำหนดโหมด จึงเปลี่ยนที่นี่ไม่ได้",
+    "source": "f53e6b2c5734"
+  },
+  "settings.ip_checks.key_label": {
+    "text": "คีย์ API สำหรับ {host}",
+    "source": "4651b7db4ac8"
+  },
+  "settings.ip_checks.key_remove": {
+    "text": "ลบคีย์",
+    "source": "81c45fd9b904"
+  },
+  "settings.ip_checks.key_required": {
+    "text": "ต้องใช้คีย์",
+    "source": "5dfb8dfd15b5"
+  },
+  "settings.ip_checks.key_set": {
+    "text": "บันทึกคีย์แล้ว",
+    "source": "a45a97cbb780"
+  },
+  "settings.ip_checks.learn": {
+    "text": "อะไรบ้างที่ออกจาก CashPilotClub",
+    "source": "93b9243d3a1e"
+  },
+  "settings.ip_checks.learn_body_html": {
+    "text": "<p>โหมดในเครื่องไม่ส่งที่อยู่ขาออกไปที่ใดเลย แต่จะดาวน์โหลดรายการสาธารณะทั้งชุด เหมือนการตรวจหาอัปเดต</p><p>โหมดออนไลน์ส่งที่อยู่ขาออกแต่ละรายการ และส่งเฉพาะที่อยู่ ไปยังแต่ละบริการด้านล่าง บริการนั้นจะเห็นสายเดียวที่ถามถึงทางออกทั้งหมดของคุณ</p><p><a href=\"https://geiserx.github.io/CashPilot/ip-quality/\" target=\"_blank\" rel=\"noopener noreferrer\">คู่มือ</a>ระบุทุกรายการและทุกบริการ</p>",
+    "source": "5ccf1f807707"
+  },
+  "settings.ip_checks.list.dc": {
+    "text": "ช่วงของดาต้าเซ็นเตอร์ (X4BNet)",
+    "source": "8fb3a43fa4de"
+  },
+  "settings.ip_checks.list.dc_asn": {
+    "text": "เครือข่ายดาต้าเซ็นเตอร์ (X4BNet)",
+    "source": "231d430c3c03"
+  },
+  "settings.ip_checks.list.drop": {
+    "text": "Spamhaus DROP",
+    "source": "d89675696c43"
+  },
+  "settings.ip_checks.list.drop_asn": {
+    "text": "Spamhaus ASN-DROP",
+    "source": "796f984d1280"
+  },
+  "settings.ip_checks.list.ipsum": {
+    "text": "ฟีดภัยคุกคาม (IPsum ระดับ 3)",
+    "source": "1a7d49ee7199"
+  },
+  "settings.ip_checks.list.network": {
+    "text": "ตารางเครือข่าย (iptoasn.com)",
+    "source": "b7446d54883f"
+  },
+  "settings.ip_checks.list.tor": {
+    "text": "ทางออก Tor (Tor Project)",
+    "source": "75cab0e5d351"
+  },
+  "settings.ip_checks.list.vpn": {
+    "text": "ช่วง VPN (X4BNet)",
+    "source": "dbd403ba820a"
+  },
+  "settings.ip_checks.list.vpn_asn": {
+    "text": "เครือข่าย VPN (X4BNet)",
+    "source": "42b7786d8b3f"
+  },
+  "settings.ip_checks.list_missing": {
+    "text": "ยังไม่ได้ดาวน์โหลด",
+    "source": "c4427d1cf241"
+  },
+  "settings.ip_checks.list_rows": {
+    "text": "{n, plural, other {# รายการ}}",
+    "source": "66bfd8f0a18c"
+  },
+  "settings.ip_checks.lists": {
+    "text": "รายการ",
+    "source": "308d5a0903f2"
+  },
+  "settings.ip_checks.load_failed": {
+    "text": "โหลดการตั้งค่าการตรวจ IP ไม่ได้",
+    "source": "968eb4e5e0d4"
+  },
+  "settings.ip_checks.mode.local": {
+    "text": "ในเครื่อง",
+    "source": "8c31e6e72230"
+  },
+  "settings.ip_checks.mode.local_help": {
+    "text": "ค่าเริ่มต้น ให้คะแนนจากรายการสาธารณะที่ดาวน์โหลดทั้งชุด ไม่มีที่อยู่ขาออกใดออกจาก CashPilotClub",
+    "source": "60728dd31a1f"
+  },
+  "settings.ip_checks.mode.off": {
+    "text": "ปิด",
+    "source": "ca7981b46ecf"
+  },
+  "settings.ip_checks.mode.off_help": {
+    "text": "ไม่ให้คะแนน ไม่ดาวน์โหลดหรือส่งสิ่งใด",
+    "source": "e9f125b66719"
+  },
+  "settings.ip_checks.mode.online": {
+    "text": "ออนไลน์",
+    "source": "0d21bd52022c"
+  },
+  "settings.ip_checks.mode.online_help": {
+    "text": "แบบในเครื่อง และค้นหาที่อยู่ขาออกแต่ละรายการที่บริการด้านล่างด้วย แต่ละบริการจะได้รับที่อยู่นั้น",
+    "source": "918abebff467"
+  },
+  "settings.ip_checks.paused": {
+    "text": "หยุดชั่วคราว {minutes} นาทีหลังติดขีดจำกัดอัตรา",
+    "source": "e28747e118d6"
+  },
+  "settings.ip_checks.save": {
+    "text": "บันทึก",
+    "source": "1509f561f241"
+  },
+  "settings.ip_checks.save_failed": {
+    "text": "บันทึกการตั้งค่าการตรวจ IP ไม่ได้",
+    "source": "fac6dba43c41"
+  },
+  "settings.ip_checks.saved": {
+    "text": "บันทึกการตรวจ IP แล้ว",
+    "source": "8db43f537535"
+  },
+  "settings.ip_checks.source_use": {
+    "text": "วันนี้ค้นหาไป {used} จาก {cap} ครั้ง",
+    "source": "47958bda1155"
+  },
+  "settings.ip_checks.sources": {
+    "text": "บริการออนไลน์",
+    "source": "c04debea5412"
+  },
+  "settings.ip_checks.sources_help": {
+    "text": "ใช้ในโหมดออนไลน์เท่านั้น แต่ละบริการได้รับเฉพาะที่อยู่ขาออก ไม่มีอย่างอื่น คีย์จะถูกจัดเก็บแบบเข้ารหัสและจะไม่แสดงอีก",
+    "source": "b2bb59501fed"
+  },
+  "settings.ip_checks.sum": {
+    "text": "ให้คะแนนแต่ละที่อยู่ที่แอปหารายได้ของคุณใช้ออกอินเทอร์เน็ต: บ้านหรือดาต้าเซ็นเตอร์ VPN หรือ Tor และรายการการใช้ในทางที่ผิด",
+    "source": "beca9ccd9436"
+  },
+  "settings.ip_checks.title": {
+    "text": "การตรวจ IP",
+    "source": "0fbe0e632b8c"
   },
   "settings.key.copy": {
     "text": "คัดลอก",

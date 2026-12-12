@@ -20,6 +20,8 @@ den Socket selbst hält, ist das root auf dem Host.
 
 ### Unraid Community Applications { #unraid-community-applications }
 
+Unraid braucht eine Lizenz. Wenn du noch keine hast, kannst du sie über unseren [Empfehlungslink](https://unraid.net/pricing?via=b4de8c) kaufen. Empfehlungslink: CashPilotClub erhält 10 % des Lizenzpreises, ohne Mehrkosten für dich.
+
 Suche im Tab Apps nach **CashPilot** und installiere drei Vorlagen:
 `cashpilot` (das Dashboard), `cashpilot-socket-proxy` und `cashpilot-worker`.
 

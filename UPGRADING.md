@@ -1,4 +1,4 @@
-# Upgrading CashPilot
+# Upgrading CashPilotClub
 
 **Read this before upgrading.** Each major release has its own section, newest
 first: what changed in that version, then how to upgrade, step by step. Between
@@ -16,7 +16,7 @@ pin both images to the same tag for exactly this reason.
 
 **Back up `/data` first.** `cashpilot.db` holds your earnings history and
 `.fernet_key` decrypts every stored credential; without that key they cannot be
-recovered. [Backing up and restoring CashPilot](docs/backup-restore.md) has the
+recovered. [Backing up and restoring CashPilotClub](docs/backup-restore.md) has the
 commands, and [Backing up node identities](docs/backup.md) covers the rest.
 
 ---
@@ -25,13 +25,13 @@ commands, and [Backing up node identities](docs/backup.md) covers the rest.
 
 **Affects you if** your worker runs behind `cashpilot-socket-proxy`. Your
 compose file pins the proxy, and the in-app update never recreates it, so
-pulling new CashPilot images leaves the old proxy running.
+pulling new CashPilotClub images leaves the old proxy running.
 
 **Why move.** sockguard 2.4.10 refuses a container that clears Docker's list
 of masked or read-only paths, but not one that replaces the list with its own.
 Docker then protects only the paths in the new list, so a compromised worker
 could start a root container with `/proc/sys` writable, a known way to root
-on the host. sockguard 3.0.0 refuses any such list. CashPilot never sends one.
+on the host. sockguard 3.0.0 refuses any such list. CashPilotClub never sends one.
 
 **Your settings stay as they are.** sockguard 3.0.0 reads the same policy and
 the same `CASHPILOT_COMPOSE_DIR` and `CASHPILOT_PROXY_BIND_MOUNTS` entries, by
@@ -45,7 +45,7 @@ the same rules.
    cashpilot-socket-proxy app, set **Repository** to that line, and apply.
 2. With Compose, run `docker compose up -d cashpilot-socket-proxy` with the
    same `-p` (or `COMPOSE_PROJECT_NAME`), `-f` and `--env-file` options you
-   started CashPilot with. Another project name makes `up` fail on the proxy's
+   started CashPilotClub with. Another project name makes `up` fail on the proxy's
    fixed container name and leaves the old proxy running. On Unraid, applying
    the app in step 1 already recreated the proxy, so skip to step 3. Either
    way, the worker reconnects to the new proxy by itself.
@@ -57,14 +57,14 @@ the same rules.
 
 ## After 3.4.0: updates from the dashboard are opt-in per server
 
-**Affects you if** you update CashPilot with the button in **Settings**,
+**Affects you if** you update CashPilotClub with the button in **Settings**,
 **About and updates**. Every server now starts in **Announce only**: the card
 and the Fleet page show the newest release, and the button is gone. To get it
 back for a server, pick that server in the card and set **Updates from
-CashPilot** to **Allowed**. Nothing else changes, and the update itself works
+CashPilotClub** to **Allowed**. Nothing else changes, and the update itself works
 as before.
 
-**If your own pipeline updates CashPilot**, you can now lock a server against
+**If your own pipeline updates CashPilotClub**, you can now lock a server against
 dashboard updates. Add `CASHPILOT_UPGRADE_MODE=announce` to the `.env` next to
 its compose file. Then run `docker compose up -d` with the same `-f` options
 you started it with (`-f docker-compose.worker.yml` on a worker-only server).
@@ -97,12 +97,12 @@ variables unset the proxy allows no host path, so the flaw does not reach
 you, but take the new proxy anyway.
 
 Your compose file pins the proxy, and the in-app update never recreates it.
-Pulling new CashPilot images leaves the old proxy running.
+Pulling new CashPilotClub images leaves the old proxy running.
 
 **Check your entries first.** sockguard 2.4.10 refuses to start when an
 entry of either variable has a trailing slash, `//`, `.` or `..`, and it binds
 an entry only as itself, never a folder under it. Print the values Compose
-will use, with the same `-f` and `--env-file` options you started CashPilot
+will use, with the same `-f` and `--env-file` options you started CashPilotClub
 with, so a shell variable that overrides the file shows too:
 
 ```sh
@@ -125,7 +125,7 @@ outside the compose folder: list that file, or a folder that holds it, exactly.
    cashpilot-worker app, set **Proxy bind mounts** to the same list and
    apply (a restart keeps the old value), and go on with step 3.
 2. Run `docker compose up -d cashpilot-socket-proxy cashpilot-worker`, with
-   the same `-f` and `--env-file` options you started CashPilot with (without
+   the same `-f` and `--env-file` options you started CashPilotClub with (without
    its settings file Compose gives the proxy no entries at all). The worker
    reads the same entries, so a worker left running keeps the old ones after
    you change them. Then check with
@@ -148,7 +148,7 @@ outside the compose folder: list that file, or a folder that holds it, exactly.
    Stop each one listed (`docker stop <name>`) before anything else, so none
    can change your folders while you check them. Then check that no entry is
    a link: `readlink -f <entry>` must print the entry itself. Then redeploy
-   each one from CashPilot, so it is created again through the new proxy, or
+   each one from CashPilotClub, so it is created again through the new proxy, or
    remove it. A redeploy whose source is not exactly one of your entries is
    refused; remove that container. Keep your entries apart from each other
    and from your compose folder, as
@@ -180,7 +180,7 @@ of `docker-compose.yml` in the command. If the command fails or
 `docker-compose.new.yml` is empty, stop and keep your file. Otherwise check the
 diff, move `docker-compose.new.yml` over the file you read, then run
 `docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`
-with the same `-f` and `--env-file` options you started CashPilot with. Without
+with the same `-f` and `--env-file` options you started CashPilotClub with. Without
 its settings file, Compose gives the proxy no bind-mount entries. Or take this
 release's compose file. On Unraid, follow the policy steps in
 [App stores](docs/app-stores.md#unraid-community-applications).
@@ -285,7 +285,7 @@ If your file has another name, put that name after `-f`.
 
 ### What changed in 3.0
 
-CashPilot 3.0 changes how the UI and the workers agree on which container to
+CashPilotClub 3.0 changes how the UI and the workers agree on which container to
 replace. A worker now replaces a running container only when the UI names that
 exact container. A 2.x UI cannot do that, so a 3.0 worker under a 2.x UI
 refuses to replace anything. That is why this release is a major version: the
@@ -296,7 +296,7 @@ adds mining, GPU grants and new earnings figures.
 
 - **A redeploy cannot replace the wrong container.** Before 3.0, a redeploy
   replaced whatever container had the service's name. A container that
-  changed outside CashPilot could be replaced, and the files in it lost. In
+  changed outside CashPilotClub could be replaced, and the files in it lost. In
   3.0 the UI shows you the container IDs it is about to replace, and the
   worker refuses if the container changed in the meantime. Proxied copies get
   the same check on Start and on tunnel recovery.
@@ -314,7 +314,7 @@ adds mining, GPU grants and new earnings figures.
 - A proxied copy saves the full Docker ID of its container. A copy whose ID is
   not saved yet, or changed, asks for your approval on its next Start.
   Automatic recovery skips such a copy and shows an alert on the Fleet page.
-- From the Fleet page you can deploy to a joined CashPilot Desktop, and stop
+- From the Fleet page you can deploy to a joined CashPilotClub Desktop, and stop
   and start its services, once it runs Desktop 2.0.
   [Fleet dashboard](docs/fleet.md#fleet-dashboard)
 
@@ -326,7 +326,7 @@ adds mining, GPU grants and new earnings figures.
   [KRig for Kryptex Pool](docs/guides/kryptex-pearl.md) on an NVIDIA GPU. The
   CPU thread setting caps the threads the miner starts, also on virtual
   machines.
-- **Pool balances without a key.** CashPilot reads the unpaid balance of
+- **Pool balances without a key.** CashPilotClub reads the unpaid balance of
   [OCEAN](docs/guides/ocean.md), [SupportXMR](docs/guides/supportxmr.md),
   [HeroMiners Kaspa](docs/guides/herominers-kas.md),
   [2Miners ETC](docs/guides/2miners-etc.md) and unMineable from your public
@@ -377,7 +377,7 @@ change, rename and proxied rebuild of a container that already runs. It also
 refuses the Start of a proxied copy made before 3.0 when that Start must move
 the copy into a new tunnel. Such a copy has no saved container ID yet. It
 stays down, also when the traffic cap reset would start it again. The 2.x UI
-shows the worker's answer: "This worker runs CashPilot v3.0.x and replaces an
+shows the worker's answer: "This worker runs CashPilotClub v3.0.x and replaces an
 existing container only when the UI confirms which container it replaces, and
 this UI is too old to do that. Update the UI, then redeploy. Nothing was
 changed." The worker names its exact version where this quote has 3.0.x.
@@ -483,7 +483,7 @@ of `docker-compose.yml` in the command. If the command fails or
 `docker-compose.new.yml` is empty, stop and keep your file. Otherwise check the
 diff, move `docker-compose.new.yml` over the file you read, then run
 `docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`
-with the same `-f` and `--env-file` options you started CashPilot with. Without
+with the same `-f` and `--env-file` options you started CashPilotClub with. Without
 its settings file, Compose gives the proxy no bind-mount entries. Or take this
 release's compose file.
 
@@ -510,11 +510,11 @@ starts with `NVIDIA_`, or a custom service uses an NVIDIA GPU.
 
 **What to do.** Remove the `NVIDIA_` variables from the service before you
 redeploy it. Run a GPU workload that the catalog does not grant outside
-CashPilot, or ask for a catalog entry.
+CashPilotClub, or ask for a catalog entry.
 
 ### API scripts and cashpilot-mcp: a replacement asks for confirmation
 
-**Affects you if** a script or an AI agent calls the CashPilot API, or you use
+**Affects you if** a script or an AI agent calls the CashPilotClub API, or you use
 [cashpilot-mcp](https://github.com/GeiserX/cashpilot-mcp).
 
 - No owner route replaces a running container in one call any more. These
@@ -622,10 +622,10 @@ the Fleet page.
 
 ### Companion apps
 
-**Affects you if** you use CashPilot Desktop, cashpilot-mcp, the Android app or
+**Affects you if** you use CashPilotClub Desktop, cashpilot-mcp, the Android app or
 the Home Assistant integration with this server.
 
-- **[CashPilot Desktop](https://github.com/GeiserX/CashPilot-Desktop) 2.0.0 or
+- **[CashPilotClub Desktop](https://github.com/GeiserX/CashPilot-Desktop) 2.0.0 or
   later** takes server commands (deploy, stop, start) from a 3.0 server. It offers its command address only to a server that
   says it can command a Desktop safely, and 3.0 is the first such release.
   Under a 2.x server, Desktop 2.0 only reports what runs on it. Desktop 1.7.0
@@ -637,7 +637,7 @@ the Home Assistant integration with this server.
 - **[cashpilot-mcp](https://github.com/GeiserX/cashpilot-mcp) 0.4.1 or later**
   is needed to redeploy a running service, because it sends the confirmation
   that 3.0 asks for.
-- CashPilot Desktop 2.0 has its own upgrade steps. Its pairing moves to a new
+- CashPilotClub Desktop 2.0 has its own upgrade steps. Its pairing moves to a new
   file once, so a later downgrade to 1.x needs a new join. When the server
   refuses its key (HTTP 401), you must join again by hand. It also refuses
   `NVIDIA_` variables, so a 1.x custom service that sets one cannot be
@@ -646,7 +646,7 @@ the Home Assistant integration with this server.
   Assistant integration talk to 3.0 as they did to 2.x. They need no update.
   Home Assistant shows every balance in USD with 2 decimals, so a coin balance
   from a mining pool shows wrong there (0.0006 XMR shows as 0.00). Read coin
-  balances in CashPilot.
+  balances in CashPilotClub.
 
 **What to do.** Upgrade this server to 3.0 before you upgrade a Desktop to
 2.0. Update cashpilot-mcp to 0.4.1.
@@ -699,12 +699,12 @@ On Unraid, edit each app and set **Repository** to
 
 ## After 2.3.0: the fleet key no longer reads the dashboard, and `/data` closes to other users
 
-**Affects you if** a dashboard tile, widget or script calls the CashPilot API
+**Affects you if** a dashboard tile, widget or script calls the CashPilotClub API
 with the shared fleet key (`CASHPILOT_API_KEY`), or if something other than
-CashPilot reads its `/data` folder.
+CashPilotClub reads its `/data` folder.
 
 - The fleet key only enrolls workers. Every dashboard API route now answers it
-  with 403 "The fleet key only enrolls workers". Workers, CashPilot Desktop and
+  with 403 "The fleet key only enrolls workers". Workers, CashPilotClub Desktop and
   the Android app are not affected: they only send heartbeats and earnings
   imports, which still take it.
 - The UI and the worker now create their files for their own user alone
@@ -723,7 +723,7 @@ CashPilot reads its `/data` folder.
 
 ## After 2.0.6: redeploy Mysterium once to move it off the host network
 
-**Affects you if** you run Mysterium through CashPilot. Through 2.0.6 the node
+**Affects you if** you run Mysterium through CashPilotClub. Through 2.0.6 the node
 ran on the host's network with `NET_ADMIN`, so a compromised node or a
 malicious image update could rewrite the host's firewall, the LAN fence
 included, and reach your LAN, your tailnet and every other container. Later
@@ -803,7 +803,7 @@ folder. Back it up first, as for the redeploy.
 
 ### What changed in 2.0
 
-CashPilot 2.0 adds no big feature of its own. It closes a run of releases,
+CashPilotClub 2.0 adds no big feature of its own. It closes a run of releases,
 1.62 to 1.73, that changed what the worker can do on your host, how far an
 earner can reach into your network, and how many IPs one box can earn on.
 Several of those releases need a step from you when you upgrade, so they get a
@@ -859,7 +859,7 @@ The proxy labels every container, volume and network the worker creates with
 `cashpilot.deployed-by=worker`, and refuses the worker everything without that
 label. On a host that runs the dashboard and a worker together, a compromised
 worker can no longer read the dashboard's `/data`. That folder holds
-`.fernet_key`, the key that decrypts every login CashPilot stores. Nor can it
+`.fernet_key`, the key that decrypts every login CashPilotClub stores. Nor can it
 read the keys in the dashboard container's environment. It cannot touch
 containers you started by hand either.
 
@@ -908,7 +908,7 @@ numbers and the install steps.
 ##### Node identities are backed up before you can lose them
 
 Some earners keep state that has no copy anywhere else: a Mysterium keystore,
-a Storj identity. CashPilot refuses to delete those volumes unless you ask for
+a Storj identity. CashPilotClub refuses to delete those volumes unless you ask for
 it explicitly. The Payouts page lists them under **Back these up**, one line
 per box, with an encrypted **Download backup** button. A box that has been
 backed up asks again when its volume changes or after six months.
@@ -965,16 +965,16 @@ CONNECT. [Proxied copies](docs/proxies.md) covers setup and DNS.
   [App stores](docs/app-stores.md)
 - **Catalog.** At 2.0.0 the catalog held 40 active services and 1 in beta: 17
   ran in Docker, 24 were tracked, and 15 had a balance collector.
-  [How CashPilot compares](docs/comparison.md) sets today's catalog against
+  [How CashPilotClub compares](docs/comparison.md) sets today's catalog against
   five other stacks, every cell sourced.
 
 #### Companion apps in 2.0
 
-- **[CashPilot Desktop 1.0](https://github.com/GeiserX/CashPilot-Desktop)**
+- **[CashPilotClub Desktop 1.0](https://github.com/GeiserX/CashPilot-Desktop)**
   runs the same catalog as an app for macOS (Apple Silicon), Windows and
   Linux. It works as a full dashboard or as a worker that joins this one, and
   pins every service image by digest.
-- **[CashPilot for Android 1.0](https://github.com/GeiserX/CashPilot-android)**
+- **[CashPilotClub for Android 1.0](https://github.com/GeiserX/CashPilot-android)**
   reports a phone's earning apps to the
   [Fleet page](docs/fleet.md#fleet-dashboard) next to your servers. It ships
   from GitHub releases and is waiting for review on
@@ -1031,7 +1031,7 @@ the socket to the proxy. Set `CASHPILOT_COMPOSE_DIR=/folder/with/the/compose/fil
 in `.env` if you want the in-app update, which opens the symlink path
 described above. On a GPU host, read
 [the socket proxy section](#docker-socket-proxy-take-the-new-compose-file-once)
-first: the proxy refuses to recreate a CashPilot service with a GPU.
+first: the proxy refuses to recreate a CashPilotClub service with a GPU.
 
 #### 3. Start it
 
@@ -1079,7 +1079,7 @@ Two things work differently afterwards:
 - On the host where the dashboard and a worker run together, the in-app update
   updates the worker only. Update the dashboard with
   `docker compose pull && docker compose up -d`.
-- Earners you started by hand, or from a compose file CashPilot exported, no
+- Earners you started by hand, or from a compose file CashPilotClub exported, no
   longer show in the dashboard. They keep running and earning.
 
 If you came from 1.69 or older, your earners are still on Docker's default
@@ -1121,7 +1121,7 @@ from before the socket proxy leaves the proxy running: remove it with
 2.4.7 is built with Go 1.27.4, which fixes a crash in Go's HTTP server
 (GO-2026-6859 / CVE-2026-97054). The proxy serves HTTP over the socket, so
 2.4.6 and older carry that crash. Your compose file pins the proxy image, so
-pulling new CashPilot images, or an in-app update, leaves the old proxy
+pulling new CashPilotClub images, or an in-app update, leaves the old proxy
 running.
 
 **What to do**, on every host that runs a worker:
@@ -1138,7 +1138,7 @@ running.
 **Affects you if** your worker runs behind `cashpilot-socket-proxy`. sockguard
 2.4.5 panics when it decodes a malformed zstd frame (GO-2026-6865 /
 CVE-2026-116591); 2.4.6 fixes it. Your compose file pins the proxy image, so
-pulling new CashPilot images, or an in-app update, leaves 2.4.5 running.
+pulling new CashPilotClub images, or an in-app update, leaves 2.4.5 running.
 
 **What to do**, on every host that runs a worker:
 
@@ -1155,7 +1155,7 @@ pulling new CashPilot images, or an in-app update, leaves 2.4.5 running.
 
 **Affects you if** your worker runs behind `cashpilot-socket-proxy`. Until now
 a compromised worker on the UI's host could read the UI's `/data`, including
-`.fernet_key`, the key that decrypts every login CashPilot stores, and the
+`.fernet_key`, the key that decrypts every login CashPilotClub stores, and the
 keys in the UI container's environment. The proxy now lets the worker reach
 only the containers, volumes and networks it created
 ([what that closes](docs/security-defaults.md#docker-socket-proxy)).
@@ -1168,9 +1168,9 @@ only the containers, volumes and networks it created
   `docker compose pull && docker compose up -d`. The update card says so.
   Worker-only hosts are not affected.
 - **Earners you started yourself disappear from the worker**: one started by
-  hand, or from a compose file CashPilot exported. The worker can no longer see
+  hand, or from a compose file CashPilotClub exported. The worker can no longer see
   them, so the dashboard stops listing them as external services. They keep
-  running and earning; only CashPilot's view of them goes.
+  running and earning; only CashPilotClub's view of them goes.
 
 **What to do.**
 
@@ -1204,7 +1204,7 @@ do and exits.
 A volume that a container you started also uses, or one with a custom driver,
 is left as it was, with a warning in that log. The earner keeps running and
 the worker still sees and controls it, but redeploying it (an update included)
-is refused while it uses that volume. Move its data to a volume CashPilot
+is refused while it uses that volume. Move its data to a volume CashPilotClub
 creates, or redeploy it on a new one.
 
 **What is left behind, and how to remove it.** Nothing is deleted for you:
@@ -1284,7 +1284,7 @@ no longer mounts the socket.
 2. Replace your compose file with the new `docker-compose.yml` (or
    `docker-compose.fleet.yml`, or `docker-compose.worker.yml` on a worker-only
    server). Keep your own changes, except these: the proxy refuses to recreate
-   a CashPilot service with a GPU (`devices: /dev/dri`, `gpus`, an NVIDIA
+   a CashPilotClub service with a GPU (`devices: /dev/dri`, `gpus`, an NVIDIA
    reservation), and the **Update** button says so before it starts. On a
    GPU host, stay on your old compose file for now.
 3. Only if you want the in-app update: add your compose folder to the `.env`
@@ -1361,7 +1361,7 @@ earners as exposed. If you already run your own rules with
 
 ## v1.46.0: redeploy Mysterium once to close the tailnet to its customers
 
-**Affects you if** you run Mysterium through CashPilot and deployed it before
+**Affects you if** you run Mysterium through CashPilotClub and deployed it before
 v1.46.0. Otherwise **no action is required**.
 
 **What changed.** The node blocks a list of private ranges for its VPN
@@ -1379,9 +1379,11 @@ Mysterium from the dashboard. The identity stays in its data volume. Details:
 
 ---
 
-## v1.36.6: a Mysterium node deployed by CashPilot has to be redeployed once
+<a id="v1366-a-mysterium-node-deployed-by-cashpilot-has-to-be-redeployed-once"></a>
 
-**Affects you if** you run Mysterium (MystNodes) through CashPilot. Check on the
+## v1.36.6: a Mysterium node deployed by CashPilotClub has to be redeployed once
+
+**Affects you if** you run Mysterium (MystNodes) through CashPilotClub. Check on the
 host that runs it:
 
 ```bash
@@ -1391,7 +1393,7 @@ docker logs cashpilot-mysterium 2>&1 | grep -c 'PERM_SUDOERS'
 `0` means **no action is required**. Anything else means the node has been
 online, listed and earning nothing.
 
-**What changed.** CashPilot starts every service with all Linux capabilities
+**What changed.** CashPilotClub starts every service with all Linux capabilities
 dropped and adds back only what the service's catalog entry declares. Mysterium
 declared `NET_ADMIN` alone. Its node configures the VPN interface and firewall
 through `sudo`, and sudo needs `SETUID` and `SETGID`, so since v1.15.0 every
@@ -1413,10 +1415,10 @@ and not earning.
    docker inspect cashpilot-mysterium --format '{{range .Mounts}}{{.Type}} {{.Name}}{{.Source}} -> {{.Destination}}{{println}}{{end}}'
    ```
 
-   `volume mysterium-data...` is what CashPilot creates: open Mysterium in the
+   `volume mysterium-data...` is what CashPilotClub creates: open Mysterium in the
    dashboard and **redeploy** it, and the node keeps its identity and
    reputation. A `bind` mount means the container was created or changed outside
-   CashPilot. On v1.36.7 or newer a redeploy keeps the mounts the container has
+   CashPilotClub. On v1.36.7 or newer a redeploy keeps the mounts the container has
    now, so redeploy it from the dashboard too. On v1.36.6 exactly, a redeploy
    would move it onto the `mysterium-data` volume, which is a different
    identity: upgrade first, or recreate that container by hand with the same
@@ -1504,13 +1506,15 @@ produced a months-old bug report against a bug that had already been fixed.
 
 ---
 
-## v1.5.0: CashPilot refuses to start if it cannot persist its encryption key
+<a id="v150-cashpilot-refuses-to-start-if-it-cannot-persist-its-encryption-key"></a>
+
+## v1.5.0: CashPilotClub refuses to start if it cannot persist its encryption key
 
 **Affects you if** your `/data` is not writable. **No action is required** if it
 is a normal bind mount or volume.
 
 **What changed.** Credentials are encrypted with a key at `/data/.fernet_key`. If
-that could not be written, CashPilot used to carry on with a key that died with
+that could not be written, CashPilotClub used to carry on with a key that died with
 the process, so everything encrypted during that run became unreadable on the
 next restart. It now refuses to start instead.
 
@@ -1616,7 +1620,7 @@ You don't handle keys by hand: this all happens on the next heartbeat.
 
 ### Upgrade from 0.x
 
-**Affects you if** you run CashPilot 0.x: the UI and its workers must both
+**Affects you if** you run CashPilotClub 0.x: the UI and its workers must both
 move to v1.0.0.
 
 **What breaks if you do nothing.** A worker left on a 0.x image under a v1.0.0

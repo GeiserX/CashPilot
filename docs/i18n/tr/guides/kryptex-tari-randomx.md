@@ -1,5 +1,5 @@
 ---
-source_hash: 53a30b122cec
+source_hash: 9ef2e3b24524
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -11,7 +11,7 @@ Tari RandomX madenciliği için CPU üzerinde XMRig çalıştırın.
 
 CashPilot’ta kataloğu açın, Madencilik’i ve ardından Kryptex Pool (Tari RandomX) seçeneğini seçin. Madencilik kullanıcı adını ve worker adını girin, ardından çalıştırın.
 
-[Havuz sayfasında kabul edilen payları kontrol edin.](https://pool.kryptex.com/xtm-rx)
+Madencilik kullanıcı adınız için Kryptex Pool istatistiklerinden kabul edilen payları kontrol edin.
 
 - Madenci ücreti 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Kryptex havuz ücreti 2% (PROP). Kazılan para biriminde minimum ödeme 200 XTM.

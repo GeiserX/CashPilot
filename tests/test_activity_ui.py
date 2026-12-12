@@ -1048,7 +1048,7 @@ class TestIpgeoCaps:
 
         monkeypatch.setattr(ipgeo, "db_path", lambda: tmp_path / "ipgeo.sqlite")
         monkeypatch.setattr(ipgeo, "MAX_DOWNLOAD_BYTES", 4096)
-        monkeypatch.setattr(ipgeo.httpx, "stream", lambda *a, **k: Ctx())
+        monkeypatch.setattr(ipgeo, "_open_stream", lambda *a, **k: Ctx())
         with pytest.raises(ValueError):
             ipgeo._download("https://example.invalid/t.gz")
         assert not (tmp_path / "ipgeo.tsv.gz.tmp").exists()
@@ -1071,7 +1071,7 @@ class TestIpgeoCaps:
                 return False
 
         monkeypatch.setattr(ipgeo, "db_path", lambda: tmp_path / "ipgeo.sqlite")
-        monkeypatch.setattr(ipgeo.httpx, "stream", lambda *a, **k: Ctx())
+        monkeypatch.setattr(ipgeo, "_open_stream", lambda *a, **k: Ctx())
         monkeypatch.setattr(ipgeo, "MIN_ROWS", 1)
         with pytest.raises(ValueError):
             ipgeo._download("https://example.invalid/t.gz")

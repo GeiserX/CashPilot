@@ -296,9 +296,18 @@ def mining_facts(service: dict[str, Any]) -> dict[str, Any] | None:
         return None
     payout = service.get("payout")
     model = payout.get("model") if isinstance(payout, dict) else None
+    facts = dict(mining)
+    referral = service.get("referral") or {}
+    if referral.get("code"):
+        # With a referral code, the referral link is the only link to the
+        # provider we offer. A fee source on the provider's own site would be a
+        # second, plain way to its sign-up, so the deploy card leaves it out.
+        own = {_registrable_domain(referral.get("signup_url")), _registrable_domain(service.get("website"))} - {None}
+        if _registrable_domain(facts.get("dev_fee_source")) in own:
+            facts.pop("dev_fee_source")
     # The deploy card says where rewards wait. Only an external payout reaches
     # the user's wallet; an internal one stays on the pool's account.
-    return {**mining, "payout_model": model} if model else dict(mining)
+    return {**facts, "payout_model": model} if model else facts
 
 
 def _finite_positive(value: Any) -> bool:

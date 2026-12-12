@@ -2,7 +2,7 @@
 
 !!! info "Looking for the UI's own data?"
 
-    This page is about the identities your SERVICES generate. CashPilot's own
+    This page is about the identities your SERVICES generate. CashPilotClub's own
     database and its credential-encryption key are a separate job; see
     [Backup and Restore](backup-restore.md). Losing `.fernet_key` makes every
     stored credential permanently undecryptable, so that page matters more.
@@ -14,16 +14,16 @@ reputation with it. Redeploying gives you a *new* node, starting from zero.
 
 Most people never back these up, because nothing tells them the files exist.
 
-CashPilot knows which mounts matter: the catalog marks them `critical_volumes`,
+CashPilotClub knows which mounts matter: the catalog marks them `critical_volumes`,
 the same list the delete guard refuses on, so it can export exactly those.
 
 ## The one thing to understand first
 
 !!! danger "Lose the passphrase and the backup is gone"
 
-    There is **no recovery**. Not by CashPilot, not by resetting anything, not
-    by asking anyone. This is deliberate: a backup CashPilot could recover is a
-    backup that anyone who compromises CashPilot can also recover.
+    There is **no recovery**. Not by CashPilotClub, not by resetting anything, not
+    by asking anyone. This is deliberate: a backup CashPilotClub could recover is a
+    backup that anyone who compromises CashPilotClub can also recover.
 
     Write the passphrase down somewhere that is not the machine being backed up.
 
@@ -37,14 +37,14 @@ file can read its service slug, worker name, targets and payload SHA-256
 digest. It never holds key material. Apart from the
 passphrase below, plaintext key material never crosses the fleet network and
 never sits in the dashboard's memory. A passphrase is the one secret that crosses: it goes once from the UI to
-the worker, in the export or restore request that uses it, and CashPilot never
+the worker, in the export or restore request that uses it, and CashPilotClub never
 stores or logs it.
 
-**You choose the target**, and CashPilot cannot decrypt either kind:
+**You choose the target**, and CashPilotClub cannot decrypt either kind:
 
-- **A recipient public key** (preferred). An X25519 public key. CashPilot never
+- **A recipient public key** (preferred). An X25519 public key. CashPilotClub never
   sees the private half, so it *cannot* open the bundle even in principle. Use
-  your own, or have CashPilot generate a pair and keep the private key yourself.
+  your own, or have CashPilotClub generate a pair and keep the private key yourself.
 - **A passphrase**, which is used to derive a key and then discarded with the
   request. Minimum 12 characters, because the realistic attack on a stolen
   bundle is offline guessing, and length is the only defence. You type it
@@ -77,7 +77,7 @@ The Payouts page lists every running service with state like this under
   container is paused for the second or two the read takes.
 - **I have a backup** is for state you already copy with your own tools.
 
-![The Back these up card on the Payouts page: one line per box, with a confirmed backup shown quietly with its date, a box whose volume changed asked to back up again, and the I have a backup and Download backup buttons](images/screenshots/payouts-backups.png)
+![The Back these up card on the Payouts page: one line per box, with a confirmed backup shown quietly with its date, a box with no confirmed backup asked to back one up, and the I have a backup and Download backup buttons](images/screenshots/payouts-backups.png)
 
 Either one marks that box as backed up, with the date. Once every box is
 marked, the warning folds into one quiet line.
@@ -119,12 +119,12 @@ identity sits on a named Docker volume. The rules:
   the command line steps below for it.
 - **Owner only, with your password.** The worker checks a one-use approval for
   this service, this box and this exact file. The admin API key cannot restore.
-- **Files it does not know need the name typed.** CashPilot keeps the SHA-256
+- **Files it does not know need the name typed.** CashPilotClub keeps the SHA-256
   of every file it exports (the Device ids list shows them). For any other
   file, you type the service name, because nobody can tell from the file whose
   identity or wallet is inside. A file exported before this record existed is
   one of these: the preview names the boxes that run the service now.
-- **One identity, one box.** CashPilot links every file of one node, so two
+- **One identity, one box.** CashPilotClub links every file of one node, so two
   files of the same node count as one: exports by the volume they were read
   from, and an export of a node that came from a restore to the file it was
   restored from, however many times the node moved. The restore is refused,
@@ -187,7 +187,7 @@ identity sits on a named Docker volume. The rules:
   socket removes the volume and makes its own under the name in the instant
   between that read and the delete, Docker deletes the new one. Keeping every
   volume to close that gap would make every delete you confirm impossible.
-  A record from an older CashPilot names the volume without the label. When
+  A record from an older CashPilotClub names the volume without the label. When
   the box can no longer tell whether such a volume is the restore's, it keeps
   the volume and keeps the service held, and the answer names the volume.
   The hold ends only once that volume is gone, and no Remove deletes it:
@@ -197,7 +197,7 @@ identity sits on a named Docker volume. The rules:
 - **Nothing kept.** The file waits in a private folder under the data folder.
   It is deleted once the restore runs, or 15 minutes after it arrived if no
   restore uses it. A restore that is running at that moment keeps the file
-  until it ends, and then the file is deleted. If CashPilot stops before then,
+  until it ends, and then the file is deleted. If CashPilotClub stops before then,
   it deletes the file when it starts again. The passphrase goes to the worker in that one
   request and is never stored or logged.
 
@@ -252,16 +252,16 @@ The volume name and the path are the ones in the service's catalog entry
 (`docker.volumes`); for a bind mount, mount the host folder instead of the
 volume. The archive keeps each file's owner and mode.
 
-If the service is already running with a new identity, remove it in CashPilot
+If the service is already running with a new identity, remove it in CashPilotClub
 first, keeping its volumes, and move that volume's contents aside before step 2.
 
-**3. Deploy the service** on that box from CashPilot. It finds the restored
+**3. Deploy the service** on that box from CashPilotClub. It finds the restored
 volume and starts with the old identity. Check it is the same one, for
 Mysterium with
 `docker exec cashpilot-mysterium wget -qO- http://127.0.0.1:4050/identities`.
 
 To make a key pair for recipient mode, run the same tool with `keygen`. Keep
-the private key offline; give CashPilot only the public one.
+the private key offline; give CashPilotClub only the public one.
 
 ## Is my backup actually any good?
 
@@ -283,52 +283,54 @@ It answers three ways:
 
 Some services do not keep their identity in a volume. They take it from the
 deploy: a device UUID (EarnApp, ProxyRack, Spide, SpeedShare) or a device name.
-CashPilot keeps these values in **Settings > Device ids**, so you can find the
+CashPilotClub keeps these values in **Settings > Device ids**, so you can find the
 device at the provider later or give a new box the same id. Only a signed-in
 owner sees this section. An API key cannot read it.
 
 - **The list.** Each row shows the service, the field, the box, the copy and
-  the state: in use, removed, or entered by you. It also shows when CashPilot
+  the state: in use, removed, or entered by you. It also shows when CashPilotClub
   first and last saw the id. A row stays after you remove or redeploy the
   service. Only **Forget** deletes it. The list also holds the Mysterium node
   identity that the node reports, and the SHA-256 of each `.cpbackup` file
-  CashPilot made or restored.
+  CashPilotClub made or restored.
 - **Show and Copy.** A value stays hidden until you press Show or Copy. Each
   press writes a row to the audit log before the value leaves the server. If
   that row cannot be written, you get an error and no value.
 - **Change an id.** A row that is in use and that a deploy set has a
   **Change** button. Use it to give a running service a new device UUID or
   device name on one box, without removing it. Type the new id, or press
-  **Use one this service had before** to pick an earlier one. CashPilot checks
+  **Use one this service had before** to pick an earlier one. CashPilotClub checks
   the id as the deploy form does: the shape the service needs, such as
   `sdk-node-` and 32 hex characters for EarnApp, and one word with no spaces.
-  If another box runs that id, CashPilot asks first. Docker sets a container's
-  settings when it creates it, so CashPilot makes that one container again with
+  If another box runs that id, CashPilotClub asks first. Docker sets a container's
+  settings when it creates it, so CashPilotClub makes that one container again with
   the new id and keeps every other setting. Nothing else on the box changes.
   The old id stays in the list as removed. The provider sees a new device, so
-  link it to your account if the service asks for that (EarnApp:
-  `earnapp.com/r/<new UUID>`). Extra copies and proxied copies on that box use
+  link it to your account if needed. For EarnApp, sign in and open the device-link
+  address from the new container's log. Docker keeps that log from the container's
+  start, so `docker logs cashpilot-earnapp 2>&1 | grep -i link` finds it even after
+  the log view in CashPilotClub has scrolled past it. Extra copies and proxied copies on that box use
   ids made from the box's id. The running ones change with it. A stopped
   proxied copy keeps its old id until you add it to its proxy again. A proxied
   copy whose new id already runs on another box keeps its old id too, and
-  CashPilot says so. A service
+  CashPilotClub says so. A service
   the catalog marks broken, dead or dropped has no **Change** button, because
-  CashPilot no longer deploys it. Each change writes an `identity_change` row
+  CashPilotClub no longer deploys it. Each change writes an `identity_change` row
   to the audit log, without the id.
-- **Add an id.** Use this for an id that CashPilot did not deploy with, for
-  example one from before you used CashPilot. Pick the service, the box, the
+- **Add an id.** Use this for an id that CashPilotClub did not deploy with, for
+  example one from before you used CashPilotClub. Pick the service, the box, the
   copy and the field, and paste the id. The id must be one word of up to 256
   letters, digits or `_ . : @ + = / -`. The row says "Entered by you", and its
-  creation goes to the audit log. CashPilot does not treat this id as running
+  creation goes to the audit log. CashPilotClub does not treat this id as running
   on the box. So it never makes a deploy ask about an id that another box
   uses. When you deploy that service again, **Use one this service had before**
   offers it for that field. Type the field as the list shows it (`Node UUID`)
-  or as its setting (`EARNAPP_UUID`), in any letter case: CashPilot keeps it
+  or as its setting (`EARNAPP_UUID`), in any letter case: CashPilotClub keeps it
   under the setting. A field name the service does not have is kept as you
   typed it, but no deploy offers it.
 - **Download all.** This gives you a JSON file with every row in full: the
   service, the field, the value, the box, the copy, the state, and the first
-  seen, last seen and removed times. CashPilot asks for your password first.
+  seen, last seen and removed times. CashPilotClub asks for your password first.
   It writes an `identity_export` row to the audit log before the file leaves
   the server. If that row cannot be written, you get an error and no file.
   The file holds ids that let whoever has them claim the device, so store it
@@ -347,5 +349,5 @@ The list is also in `cashpilot.db`, so a backup of the database and
   If a service's state is re-downloadable, a backup teaches a false habit; if it
   is genuinely irreplaceable and missing from the catalog, that is a catalog bug
   worth reporting.
-- Credentials in CashPilot's own database are a different thing, protected by a
+- Credentials in CashPilotClub's own database are a different thing, protected by a
   different key. This feature is only about state inside service containers.
