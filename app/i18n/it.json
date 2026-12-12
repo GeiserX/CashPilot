@@ -6755,6 +6755,82 @@
     "text": "Servizi",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Condividi",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Crea un'immagine da pubblicare, con numeri di esempio o i tuoi, arrotondati",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{earners, plural, one {# app di guadagno} other {# app di guadagno}} su {boxes, plural, one {# macchina} other {# macchine}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Il mio reddito passivo self-hosted",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "questo mese",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Altro",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "NUMERI DI ESEMPIO",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Libero e open source. Gira sul tuo hardware.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "Scarica PNG",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Impossibile leggere i tuoi numeri, quindi la scheda mostra l'esempio.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Un'immagine 1200×630 per un post. La disegna il tuo browser, e nulla lascia questa macchina a meno che tu non la salvi e la pubblichi.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "I miei numeri, solo come percentuali",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "I miei numeri, come intervallo",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Numeri di esempio",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "I tuoi numeri vengono arrotondati a un intervallo o mostrati come percentuali. La scheda non mostra mai un importo esatto, un nome account o il nome di una macchina.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Quali numeri mostra la scheda",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Anteprima della scheda",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.render_failed": {
+    "text": "Impossibile creare la scheda. Ricarica la pagina e riprova.",
+    "source": "5a3a78a0fc80"
+  },
+  "dashboard.share.title": {
+    "text": "Condividi una scheda",
+    "source": "5fec54901237"
+  },
   "dashboard.star.dismiss": {
     "text": "Ignora",
     "source": "48845bff334a"
@@ -13750,6 +13826,30 @@
   "settings.sections": {
     "text": "Sezioni",
     "source": "9bae918add9a"
+  },
+  "settings.share.badge": {
+    "text": "Badge per il README",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "Pubblichi la configurazione del tuo homelab? Aggiungi questo badge al suo README. È un'immagine statica senza dati di questa installazione, e questa pagina non la carica mai.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "Invita un amico",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub esegue e monitora app di reddito passivo sul tuo hardware.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "Conosci qualcuno a cui servirebbe? Mandagli la pagina di download. Il link non porta codici, premi né tracciamento.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "Condividi CashPilotClub",
+    "source": "61f655a54109"
   },
   "settings.title": {
     "text": "Impostazioni - CashPilotClub",

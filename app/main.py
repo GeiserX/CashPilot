@@ -4796,7 +4796,9 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
             "memory": f"{agg['total_mem']:.1f} MB" if agg.get("measured") else None,
             "stats_unknown": agg.get("unknown_stats", 0),
             "image": agg["image"],
-            "category": agg["instances"][0].get("category", ""),
+            # The container's label, else the catalog's: a container created
+            # without the label (an older worker, an external one) still sorts.
+            "category": agg["instances"][0].get("category") or ((svc or {}).get("category") or ""),
             "health_score": health.get("score"),
             "uptime_pct": health.get("uptime_pct"),
             "restarts_7d": health.get("restarts", 0),
@@ -12825,11 +12827,14 @@ async def api_income_csv(
         await chunks.aclose()
         raise
     name = "income" if format == "cashpilot" else format
+    # The brand goes in the filename only, never in a row: a comment or footer
+    # row breaks importers that read every line as data (Koinly's Universal
+    # template, KOINLY_HEADER in app/income_export.py).
     return StreamingResponse(
         income_export.resume(first, chunks),
         media_type="text/csv; charset=utf-8",
         headers={
-            "Content-Disposition": f'attachment; filename="cashpilot-{name}-{start}_{end}-{currency}.csv"',
+            "Content-Disposition": f'attachment; filename="{name}-{start}_{end}-{currency}-cashpilotclub.csv"',
             "Cache-Control": "no-store",
         },
     )

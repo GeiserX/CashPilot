@@ -1,0 +1,42 @@
+# Server SQLite migration
+
+`cashpilot-store-server` ports the server schema and upgrade steps through
+version 21 from CashPilot `c3c833f4`. The embedded SQL is the server's
+`_SCHEMA`. The unique earnings index follows the guarded column additions.
+The CLI accepts only an explicit path to an offline scratch database.
+
+```sh
+cashpilot-store-server compat storage migrate --database /temporary/case/cashpilot.db
+```
+
+The command returns 0 on success, 1 on migration failure and 2 for usage
+errors. Use a private synthetic server file. The command creates the file
+if absent. The parent directory must exist. Desktop has its own file format.
+
+The blocking Rust API is `migrate(path, CredentialMigration)`. The CLI selects
+`SkipForCompatibility` to leave credential values opaque. `RequireConversion`
+fails before opening the file. Legacy plaintext conversion and application
+startup remain outside this compatibility tool.
+
+Every supported version, including an unstamped file (0), runs the schema
+guards. Negative versions and versions above 21 are rejected before enabling
+WAL. Schema replay, seeding, deduplication, worker rebuild and the version
+stamp share one immediate transaction. This also rolls back work that the
+Python migration could commit before a later failure. WAL mode can persist
+after rollback. An orphaned `workers_new` or unexpected columns in a
+pre-client-ID worker table stop migration to avoid losing data.
+
+## Verification
+
+From the Rust workspace after integrating the dependency lockfile and
+caching dependencies, use Python 3.12+ and the pinned server source tree.
+
+```sh
+cargo test --locked --offline -p cashpilot-store-server
+cargo build --locked --offline -p cashpilot-store-server
+python3 compat/storage/check.py --source .. --revision c3c833f4 \
+  --candidate "$PWD/target/debug/cashpilot-store-server"
+```
+
+For an extracted source tree, pass its directory to `--source` and omit
+`--revision`. The checker validates source digests before running migrations.

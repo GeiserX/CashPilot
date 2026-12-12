@@ -408,13 +408,24 @@ const CP = (() => {
     if (overlay) overlay.classList.add('open');
   }
 
+  // A modal that keeps state while open (the share card) hears this when it closes.
+  function _modalClosed(overlay) {
+    overlay.dispatchEvent(new Event('cp-modal-closed', { bubbles: true }));
+  }
+
   function closeModal(id) {
     const overlay = document.getElementById(id);
-    if (overlay) overlay.classList.remove('open');
+    if (overlay && overlay.classList.contains('open')) {
+      overlay.classList.remove('open');
+      _modalClosed(overlay);
+    }
   }
 
   function closeAllModals() {
-    document.querySelectorAll('.modal-overlay.open').forEach(m => m.classList.remove('open'));
+    document.querySelectorAll('.modal-overlay.open').forEach((m) => {
+      m.classList.remove('open');
+      _modalClosed(m);
+    });
   }
 
   // Close modals on overlay click or Escape
@@ -1862,6 +1873,214 @@ const CP = (() => {
       toast(err.message, 'error');
     }
   }
+
+  // ---- Share card (app/static/js/share_card.js) ----------------------------
+  // A sample fleet by default, with no amount. The user's own only when they
+  // pick them, and then as a rounded range of a real reading or as
+  // percentages, never an exact amount or a name.
+  // The PNG is drawn here and saved by the user: nothing is sent anywhere.
+  let _shareLogo = null;
+  let _shareReal = null;
+  // Each render takes the next number, and closing the modal takes one too. A
+  // render whose number is no longer current writes nothing after an await, so
+  // a slow older render never draws over the mode the user picked since.
+  let _shareGen = 0;
+  let _shareDone = null;
+  let _shareOpener = null;
+
+  function _shareUsd(amount, currency) {
+    const v = Number(amount);
+    if (!Number.isFinite(v)) return null;
+    const cur = String(currency || 'USD').toUpperCase();
+    if (cur === 'USD') return v;
+    const crypto = _exchangeRates.crypto_usd && _exchangeRates.crypto_usd[cur];
+    if (crypto) return v * crypto;
+    const fiat = _exchangeRates.fiat && _exchangeRates.fiat[cur];
+    return fiat ? v / fiat : null;
+  }
+
+  async function _shareRealData() {
+    const [summary, deployed, fleet] = await Promise.all([
+      api('/api/earnings/summary'),
+      api('/api/services/deployed'),
+      api('/api/fleet/summary'),
+    ]);
+    const rows = Array.isArray(deployed) ? deployed : [];
+    const byCategory = {};
+    rows.forEach((row) => {
+      if (!row || !row.balance_known || !(Number(row.balance) > 0)) return;
+      const usd = _shareUsd(row.balance, row.currency);
+      if (usd == null || !(usd > 0)) return;
+      const cat = row.category || 'other';
+      byCategory[cat] = (byCategory[cat] || 0) + usd;
+    });
+    // Before the first reading there is no month to show, not a month of $0.
+    return {
+      monthUsd: summary && summary.has_readings ? Number(summary.month) || 0 : null,
+      earners: rows.length,
+      boxes: Number(fleet && fleet.total_workers) || 0,
+      byCategory,
+    };
+  }
+
+  function _shareText() {
+    const lang = document.documentElement.lang || 'en';
+    const money = new Intl.NumberFormat(lang, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+    const pct = new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 0 });
+    return {
+      headline: t('dashboard.share.card.headline'),
+      month: t('dashboard.share.card.month'),
+      fleet: (earners, boxes) => t('dashboard.share.card.fleet', { earners, boxes }),
+      sample: t('dashboard.share.card.sample'),
+      tagline: t('dashboard.share.card.tagline'),
+      category: (c) => (c === 'other' ? t('dashboard.share.card.other') : categoryLabel(c, true)),
+      money: (usd) => money.format(usd),
+      percent: (n) => pct.format(n / 100),
+    };
+  }
+
+  // The logo and the web fonts get 3 s at most. The fonts come from Google
+  // Fonts, and on a box that blocks it the wait would last the network timeout,
+  // with Download off all that time; the card draws in the fallback font instead.
+  function _shareWait(promise) {
+    return Promise.race([promise, new Promise((resolve) => setTimeout(resolve, 3000))]);
+  }
+
+  // Draw the picked mode. Resolves true when this render drew the card.
+  async function _shareDraw(gen) {
+    const canvas = document.getElementById('share-canvas');
+    const card = window.CPShareCard;
+    const picked = document.querySelector('input[name="share-mode"]:checked');
+    let mode = picked ? picked.value : 'sample';
+    const error = document.getElementById('share-error');
+    if (error) error.hidden = true;
+    const unread = document.getElementById('share-no-reading');
+    if (unread) unread.hidden = true;
+    if (!canvas || !card) return false;
+    if (mode !== 'sample') {
+      try {
+        const real = _shareReal || await _shareRealData();
+        if (gen !== _shareGen) return false;
+        _shareReal = real;
+      } catch (err) {
+        if (gen !== _shareGen) return false;
+        // Never a half-real card: the sample, and the reason.
+        mode = 'sample';
+        if (error) error.hidden = false;
+      }
+    }
+    if (!_shareLogo) {
+      const logo = new Image();
+      logo.src = (globalThis.CP_BASE || '') + '/static/favicon.svg';
+      try {
+        const decoded = await _shareWait(logo.decode().then(() => true));
+        _shareLogo = decoded ? logo : null;
+      } catch (err) { _shareLogo = null; }
+    }
+    if (document.fonts && document.fonts.ready) await _shareWait(document.fonts.ready);
+    if (gen !== _shareGen) return false;
+    if (unread) unread.hidden = !(mode === 'range' && _shareReal && _shareReal.monthUsd == null);
+    card.draw(canvas.getContext('2d'), card.model(mode, _shareReal), _shareText(), _shareLogo);
+    return true;
+  }
+
+  // Download stays off until the current render has drawn, so it never saves
+  // a blank or an outdated canvas.
+  function renderShareCard() {
+    _shareGen += 1;
+    const gen = _shareGen;
+    const download = document.getElementById('share-download');
+    const canvas = document.getElementById('share-canvas');
+    const failure = document.getElementById('share-render-error');
+    if (canvas) canvas.hidden = true;
+    if (download) download.disabled = true;
+    if (failure) failure.hidden = true;
+    _shareDone = _shareDraw(gen)
+      .catch(() => false)
+      .then((drawn) => {
+        if (gen !== _shareGen) return false;
+        if (download) download.disabled = !drawn;
+        if (canvas) canvas.hidden = !drawn;
+        if (failure) failure.hidden = drawn;
+        return drawn;
+      });
+    return _shareDone;
+  }
+
+  function openShareCard() {
+    // Every open starts on the sample: real numbers are picked each time.
+    const sample = document.querySelector('input[name="share-mode"][value="sample"]');
+    if (sample) sample.checked = true;
+    _shareReal = null;
+    _shareOpener = document.activeElement;
+    const overlay = document.getElementById('share-modal');
+    if (overlay) overlay.inert = false;
+    // Hide any previous personal preview before the dialog becomes visible.
+    renderShareCard();
+    openModal('share-modal');
+    // Focus moves into the dialog: the picked mode, where the choice is made.
+    const first = document.querySelector('input[name="share-mode"]:checked');
+    if (first && first.focus) first.focus();
+  }
+
+  // Closed by any route (the X, Escape, a click outside): drop a render in
+  // flight, take the controls out of the tab order, give focus back.
+  function _shareClosed() {
+    _shareGen += 1;
+    _shareDone = null;
+    const overlay = document.getElementById('share-modal');
+    if (overlay) overlay.inert = true;
+    const opener = _shareOpener;
+    _shareOpener = null;
+    if (opener && opener.focus && document.contains(opener)) opener.focus();
+  }
+
+  // Tab and Shift+Tab stay inside the open dialog.
+  function _shareTrapTab(event) {
+    if (event.key !== 'Tab') return;
+    const overlay = document.getElementById('share-modal');
+    if (!overlay || !overlay.classList.contains('open')) return;
+    const items = Array.from(overlay.querySelectorAll('button, input, [tabindex]:not([tabindex="-1"])'))
+      .filter((n) => !n.disabled && n.offsetParent !== null);
+    if (!items.length) return;
+    const firstItem = items[0];
+    const lastItem = items[items.length - 1];
+    const inside = overlay.contains(document.activeElement);
+    if (event.shiftKey && (!inside || document.activeElement === firstItem)) {
+      event.preventDefault();
+      lastItem.focus();
+    } else if (!event.shiftKey && (!inside || document.activeElement === lastItem)) {
+      event.preventDefault();
+      firstItem.focus();
+    }
+  }
+
+  async function downloadShareCard() {
+    const canvas = document.getElementById('share-canvas');
+    if (!canvas) return;
+    const gen = _shareGen;
+    if (!_shareDone || !(await _shareDone) || gen !== _shareGen) return;
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'cashpilotclub-card.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }, 'image/png');
+  }
+
+  document.addEventListener('change', (event) => {
+    const el = event.target;
+    if (el && el.name === 'share-mode') renderShareCard();
+  });
+  document.addEventListener('cp-modal-closed', (event) => {
+    if (event.target && event.target.id === 'share-modal') _shareClosed();
+  });
+  document.addEventListener('keydown', _shareTrapTab);
 
   async function loadDashboardStats() {
     try {
@@ -7027,6 +7246,25 @@ const CP = (() => {
     links.forEach(a => { const el = document.getElementById(a.dataset.idx); if (el) watch.observe(el); });
   }
 
+  // "Invite a friend" (Settings, About): the plain download page, through the
+  // system share sheet where the browser has one, else copied. No code, no
+  // reward and no tracking parameter go with it, and nothing is sent anywhere
+  // by CashPilotClub. A closed share sheet is the user's answer, not an error.
+  const INVITE_URL = 'https://cashpilot.club/download/';
+
+  async function inviteFriend() {
+    const data = { title: 'CashPilotClub', text: t('settings.share.invite_message'), url: INVITE_URL };
+    if (typeof navigator.share === 'function' && (typeof navigator.canShare !== 'function' || navigator.canShare(data))) {
+      try {
+        await navigator.share(data);
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    await copyText(INVITE_URL);
+  }
+
   // A Copy button next to a block of code copies that block. The button carries
   // data-copy, not data-action: the delegated handler does not pass the element.
   async function copyCode(button) {
@@ -9607,6 +9845,8 @@ const CP = (() => {
     closeModal,
     closeAllModals,
     loadEarningsChart,
+    openShareCard,
+    downloadShareCard,
     loadUsagePanel,
     setUsageDays,
     restartService,
@@ -9620,6 +9860,7 @@ const CP = (() => {
     toggleLogWrap,
     deployService,
     copyText,
+    inviteFriend,
     toggleWizardService,
     wizardNext,
     wizardPrev,

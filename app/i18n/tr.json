@@ -6755,6 +6755,82 @@
     "text": "Hizmetler",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "Paylaş",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "Paylaşmak için örnek sayılarla ya da yuvarlanmış kendi sayılarınızla bir resim oluşturun",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{boxes, plural, other {# makinede}} {earners, plural, other {# kazanç uygulaması}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "Kendi sunucumdaki pasif gelirim",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "bu ay",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "Diğer",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "ÖRNEK SAYILAR",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "Ücretsiz ve açık kaynak. Kendi donanımınızda çalışır.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "PNG indir",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "Sayılarınız okunamadı, bu yüzden kart örneği gösteriyor.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "Bir gönderi için 1200×630 boyutunda bir resim. Tarayıcınız çizer; siz kaydedip paylaşmadıkça bu makineden hiçbir şey çıkmaz.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "Benim sayılarım, yalnızca yüzde olarak",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "Benim sayılarım, aralık olarak",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "Örnek sayılar",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "Kendi sayılarınız bir aralığa yuvarlanır ya da yüzde olarak gösterilir. Kart hiçbir zaman tam tutarı, hesap adını ya da makine adını göstermez.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "Kartın gösterdiği sayılar",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "Kart önizlemesi",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.render_failed": {
+    "text": "Kart oluşturulamadı. Sayfayı yenileyip tekrar deneyin.",
+    "source": "5a3a78a0fc80"
+  },
+  "dashboard.share.title": {
+    "text": "Kart paylaş",
+    "source": "5fec54901237"
+  },
   "dashboard.star.dismiss": {
     "text": "Kapat",
     "source": "48845bff334a"
@@ -13750,6 +13826,30 @@
   "settings.sections": {
     "text": "Bölümler",
     "source": "9bae918add9a"
+  },
+  "settings.share.badge": {
+    "text": "README rozeti",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "Homelab kurulumunuzu mu yayımlıyorsunuz? Bu rozeti README dosyasına ekleyin. Bu kurulumdan hiçbir veri içermeyen statik bir resimdir ve bu sayfa onu hiç yüklemez.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "Arkadaş davet et",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub, pasif gelir uygulamalarını kendi donanımınızda çalıştırır ve izler.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "Kullanacak birini mi tanıyorsunuz? İndirme sayfasını gönderin. Bağlantıda kod, ödül ya da izleme yoktur.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "CashPilotClub'ı paylaşın",
+    "source": "61f655a54109"
   },
   "settings.title": {
     "text": "Ayarlar - CashPilotClub",

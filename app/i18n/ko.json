@@ -6755,6 +6755,82 @@
     "text": "서비스",
     "source": "604dce445e32"
   },
+  "dashboard.share.button": {
+    "text": "공유",
+    "source": "29887a5ff984"
+  },
+  "dashboard.share.button_title": {
+    "text": "게시할 이미지를 만듭니다. 예시 숫자나 반올림한 내 숫자를 씁니다",
+    "source": "1bcf0d48b6c5"
+  },
+  "dashboard.share.card.fleet": {
+    "text": "{boxes, plural, other {머신 #대}}에서 {earners, plural, other {수익 앱 #개}}",
+    "source": "0796228b889f"
+  },
+  "dashboard.share.card.headline": {
+    "text": "내 셀프 호스팅 패시브 인컴",
+    "source": "a9b336f7f06e"
+  },
+  "dashboard.share.card.month": {
+    "text": "이번 달",
+    "source": "5510b12a582a"
+  },
+  "dashboard.share.card.other": {
+    "text": "기타",
+    "source": "f97e9da0e3b8"
+  },
+  "dashboard.share.card.sample": {
+    "text": "예시 숫자",
+    "source": "93e2cd45127a"
+  },
+  "dashboard.share.card.tagline": {
+    "text": "무료 오픈 소스. 내 하드웨어에서 실행됩니다.",
+    "source": "b49a51848ba7"
+  },
+  "dashboard.share.download": {
+    "text": "PNG 다운로드",
+    "source": "c61867c5855b"
+  },
+  "dashboard.share.failed": {
+    "text": "내 숫자를 읽지 못해 카드에 예시가 표시됩니다.",
+    "source": "7129166b061e"
+  },
+  "dashboard.share.intro": {
+    "text": "게시용 1200×630 이미지입니다. 브라우저가 그리며, 직접 저장해 게시하지 않는 한 이 기기에서 아무것도 나가지 않습니다.",
+    "source": "898d214055b3"
+  },
+  "dashboard.share.mode.percent": {
+    "text": "내 숫자, 비율로만",
+    "source": "d8a365d4c754"
+  },
+  "dashboard.share.mode.range": {
+    "text": "내 숫자, 범위로",
+    "source": "93d0d827c8eb"
+  },
+  "dashboard.share.mode.sample": {
+    "text": "예시 숫자",
+    "source": "12fb350fc761"
+  },
+  "dashboard.share.mode_note": {
+    "text": "내 숫자는 범위로 반올림하거나 비율로 표시합니다. 카드에는 정확한 금액, 계정 이름, 기기 이름이 절대 나오지 않습니다.",
+    "source": "25330b49d5f2"
+  },
+  "dashboard.share.modes": {
+    "text": "카드에 표시할 숫자",
+    "source": "9406499ba40a"
+  },
+  "dashboard.share.preview": {
+    "text": "카드 미리보기",
+    "source": "f951bb10d225"
+  },
+  "dashboard.share.render_failed": {
+    "text": "카드를 그릴 수 없습니다. 페이지를 새로고침한 후 다시 시도하세요.",
+    "source": "5a3a78a0fc80"
+  },
+  "dashboard.share.title": {
+    "text": "카드 공유",
+    "source": "5fec54901237"
+  },
   "dashboard.star.dismiss": {
     "text": "닫기",
     "source": "48845bff334a"
@@ -13750,6 +13826,30 @@
   "settings.sections": {
     "text": "섹션",
     "source": "9bae918add9a"
+  },
+  "settings.share.badge": {
+    "text": "README 배지",
+    "source": "a79dc6cbe0bf"
+  },
+  "settings.share.badge_text": {
+    "text": "홈랩 구성을 공개하나요? README에 이 배지를 추가하세요. 이 설치의 데이터가 전혀 없는 정적 이미지이며, 이 페이지는 그것을 불러오지 않습니다.",
+    "source": "2baf8d1ea952"
+  },
+  "settings.share.invite": {
+    "text": "친구 초대",
+    "source": "1efe5a1a01e2"
+  },
+  "settings.share.invite_message": {
+    "text": "CashPilotClub는 내 하드웨어에서 패시브 인컴 앱을 실행하고 추적합니다.",
+    "source": "2d9bbb10d123"
+  },
+  "settings.share.invite_text": {
+    "text": "쓸 만한 사람을 알고 있나요? 다운로드 페이지를 보내 주세요. 링크에는 코드, 보상, 추적이 전혀 없습니다.",
+    "source": "1a35f838a215"
+  },
+  "settings.share.title": {
+    "text": "CashPilotClub 공유",
+    "source": "61f655a54109"
   },
   "settings.title": {
     "text": "설정 - CashPilotClub",

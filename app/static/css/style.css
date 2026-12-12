@@ -2444,6 +2444,14 @@ body.gate { display: flex; flex-direction: column; }
 
 /* Modals: three widths, picked by what the modal holds. */
 .modal-sm { max-width: 440px; }
+/* Share card modal: the 1200x630 canvas shown at the modal's width. */
+.share-body { display: flex; flex-direction: column; gap: 10px; }
+.share-intro, .share-note { margin: 0; font-size: var(--fs-2); color: var(--text-secondary); line-height: 1.45; }
+.share-error { color: var(--warning); }
+.share-canvas { width: 100%; height: auto; aspect-ratio: 1200 / 630; border: 1px solid var(--border-color); }
+.share-modes { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-2); }
+.share-modes label { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
+.share-actions { display: flex; justify-content: flex-end; }
 .modal-md { max-width: 700px; }
 .modal-lg { max-width: 860px; }
 .modal-xl { width: 96%; max-width: 1600px; }
@@ -3024,9 +3032,14 @@ body.gate { display: flex; flex-direction: column; }
 /* Code with a copy button that never sits on the text */
 .codebox { display: flex; align-items: flex-start; gap: 8px; background: var(--bg-input); border: 1px solid var(--border-color);
   margin: 6px 0 8px; max-width: 800px; padding: 6px 6px 6px 12px; }
+/* break-spaces, not pre-wrap: pre-wrap lets a space at the end of a wrapped
+   line hang past the box, and a long snippet (the README badge) wraps at one. */
 .codebox pre { flex: 1 1 auto; min-width: 0; margin: 0; padding: 3px 0; font-size: var(--fs-2); line-height: 1.5; color: var(--text-primary);
-  white-space: pre-wrap; overflow-wrap: anywhere; background: none; border: none; }
+  white-space: break-spaces; overflow-wrap: anywhere; background: none; border: none; }
 .codebox .btn { flex: none; }
+.s-share { border-top: 1px solid var(--border-color); padding-top: 12px; }
+.s-share .sub-h + .s-sum { margin-bottom: 4px; }
+.s-share .codebox + .sub-h { margin-top: 14px; }
 
 /* Tables inside cards */
 .s-table { width: 100%; border-collapse: collapse; }
