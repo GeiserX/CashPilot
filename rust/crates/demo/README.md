@@ -15,6 +15,11 @@ Desktop initialization. Both pass the reopened handle, the same ordered
 inventory and a fixed UTC clock to [dashboard-store](../dashboard-store/README.md).
 The snapshot owns its data after the temporary directory is removed.
 
+For repeated Desktop reads, `DesktopFixture::new()` replays the cases once.
+Each `dashboard()` reads the same query-only store and projects the same
+calendar as `desktop_dashboard()`. Call `close()` to report cleanup errors.
+Dropping the fixture also closes SQLite before removing the directory.
+
 The first UTC day records a measured zero for Repocket. At the next midnight
 the dashboard shows 6.25 USD for Repocket, 420 GRASS for Grass and an unknown
 balance and currency for PacketStream. Service statuses remain unknown.

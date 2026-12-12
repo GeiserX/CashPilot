@@ -1,0 +1,1 @@
+- Desktop can exercise its foreground helper with a disposable collection database and no webview. Normal launches and installed services are unchanged.
