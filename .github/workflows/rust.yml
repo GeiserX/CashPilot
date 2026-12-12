@@ -177,6 +177,12 @@ jobs:
           cargo build --locked -p cashpilot-earnings-replay
           ../reference/.venv/bin/python -IB compat/earnings/check.py --legacy ../reference --mapping ../mapping-reference --candidate target/debug/cashpilot-earnings-replay
 
+      - name: Compare worker operations against the isolated Python application
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-worker-api --example replay
+          ../reference/.venv/bin/python -IB compat/worker-http/check.py --source ../reference
+
       - name: Run Clippy
         if: '!cancelled()'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
