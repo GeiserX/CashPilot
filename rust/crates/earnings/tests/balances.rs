@@ -266,3 +266,181 @@ fn zero_is_a_measurement_and_multiple_units_need_an_explicit_filter() {
     assert_eq!(report.latest(Some("USD")), Some(0.0));
     assert_eq!(report.latest(Some("XMR")), Some(1.0));
 }
+
+fn split(ledger: &mut Ledger) {
+    let [server, mac] = pair();
+    ledger
+        .restore_rules([
+            (server, Day::MIN, "shared".into()),
+            (mac.clone(), Day::MIN, "shared".into()),
+            (mac, 2, "split".into()),
+        ])
+        .unwrap();
+}
+
+#[test]
+fn late_split_uses_the_pre_boundary_winner_even_after_retention() {
+    for keep_losing_row in [true, false] {
+        let [server, mac] = pair();
+        let mut ledger = Ledger::default();
+        ledger.upsert(&server, usd(1, 10.0)).unwrap();
+        if keep_losing_row {
+            ledger.upsert(&mac, usd(1, 9.0)).unwrap();
+        }
+        ledger.upsert(&server, usd(2, 30.0)).unwrap();
+        ledger.upsert(&mac, usd(3, 12.0)).unwrap();
+        split(&mut ledger);
+        let report = ledger.report("node", 3);
+        assert_eq!(report.account_count, 2);
+        assert_eq!(report.latest(None), Some(42.0));
+        assert_eq!(report.previous["USD"], 20.0);
+        assert_eq!(report.delta["USD"], 22.0);
+        assert_eq!(report.total.accrued_usd, Some(22.0));
+        assert_eq!(report.days[&3].accrued_usd, Some(2.0));
+        assert_eq!(report.daily_rate("USD", 1), Some(11.0));
+        assert_eq!(
+            report
+                .steps
+                .iter()
+                .map(|s| (s.since, s.day, s.amount))
+                .collect::<Vec<_>>(),
+            [(1, 2, 20.0), (1, 3, 2.0)]
+        );
+        ledger.upsert(&server, usd(3, 31.0)).unwrap();
+        let later = ledger.report("node", 3);
+        assert_eq!(later.days[&3].accrued_usd, Some(3.0));
+        assert_eq!(later.delta["USD"], 3.0);
+    }
+}
+
+#[test]
+fn late_split_preserves_an_unquoted_opening_and_rejects_a_currency_switch() {
+    let [server, mac] = pair();
+    let mut ledger = Ledger::default();
+    // A missing quote must not revive an older priced baseline.
+    ledger.upsert(&server, xmr(0, 10.0, Some(1.0))).unwrap();
+    ledger.upsert(&server, xmr(1, 10.0, None)).unwrap();
+    ledger.upsert(&mac, xmr(1, 10.0, Some(1.0))).unwrap();
+    ledger.upsert(&server, usd(2, 30.0)).unwrap();
+    ledger.upsert(&mac, xmr(3, 12.0, Some(1.0))).unwrap();
+    split(&mut ledger);
+    let report = ledger.report("node", 3);
+    assert_eq!(report.previous["USD"], 0.0);
+    assert_eq!(report.delta["USD"], 0.0);
+    assert_eq!(report.previous["XMR"], 10.0);
+    assert_eq!(report.delta["XMR"], 2.0);
+    assert_eq!(report.steps.len(), 1);
+    assert_eq!(report.steps[0].closing_rate_usd, Some(1.0));
+    assert_eq!(report.steps[0].usd, None);
+    let selection = Selection {
+        streams: vec![mac],
+        scope: Scope::Future,
+    };
+    let preview = ledger.preview(1, 3 * 86400, &selection).unwrap();
+    let review = preview.review();
+    assert_eq!(review.before, review.after);
+    assert!(review.before.unpriced);
+    assert_eq!(review.before.accrued_usd, None);
+    assert_eq!(review.before.accrued_native.len(), 1);
+    assert_eq!(review.before.accrued_native["XMR"], 2.0);
+}
+
+#[test]
+fn retired_daily_winner_and_an_initial_holding_do_not_inflate_the_trend() {
+    let [server, mac] = pair();
+    let mut ledger = Ledger::account_mapping();
+    for stream in [&server, &mac] {
+        ledger.upsert(stream, usd(1, 10.0)).unwrap();
+        ledger.upsert(stream, usd(2, 12.0)).unwrap();
+    }
+    link(&mut ledger);
+    ledger.retire(&server).unwrap();
+    ledger
+        .upsert(&legacy("node", "other"), usd(2, 90.0))
+        .unwrap();
+    let report = ledger.report("node", 2);
+    assert_eq!(report.account_count, 2);
+    assert_eq!(report.latest(None), Some(102.0));
+    assert_eq!(report.previous["USD"], 10.0);
+    assert_eq!(report.delta["USD"], 2.0);
+    ledger.upsert(&mac, usd(3, 1.0)).unwrap();
+    let settled = ledger.report("node", 3);
+    assert_eq!(settled.delta["USD"], -11.0);
+    assert_eq!(settled.days[&3].accrued_usd, Some(0.0));
+}
+
+#[test]
+fn legacy_row_id_wins_until_an_explicit_mapping_prefers_the_server() {
+    let mut ledger = Ledger::default();
+    let server = legacy("node", "server");
+    let mac = legacy("node", "mac");
+    ledger.upsert(&server, counter(1, 8.0, 18.0)).unwrap();
+    ledger.upsert(&mac, usd(1, 12.0)).unwrap();
+    ledger.upsert(&server, counter(1, 10.0, 20.0)).unwrap();
+    let selection = Selection {
+        streams: vec![server, mac],
+        scope: Scope::History,
+    };
+    let old = ledger.preview(1, 86400, &selection).unwrap();
+    ledger.restore_rules([]).unwrap();
+    assert_eq!(
+        ledger.confirm(&old, 1, 86400, &selection, true),
+        Err(cashpilot_earnings::Error::StalePreview)
+    );
+    let report = ledger.report("node", 1);
+    assert_eq!(report.account_count, 1);
+    assert_eq!(report.latest(None), Some(12.0));
+    assert_eq!(report.days[&1].balances["USD"], 12.0);
+    let preview = ledger.preview(1, 86400, &selection).unwrap();
+    assert_eq!(preview.review().before.balances["USD"], 12.0);
+    assert_eq!(preview.review().after.balances["USD"], 10.0);
+    ledger
+        .confirm(&preview, 1, 86400, &selection, true)
+        .unwrap();
+    assert_eq!(ledger.report("node", 1).latest(None), Some(10.0));
+}
+
+#[test]
+fn points_are_not_pricing_gaps_and_zero_holdings_count_across_units() {
+    let [server, mac] = pair();
+    let mut ledger = Ledger::account_mapping();
+    ledger.upsert(&server, usd(1, 0.0)).unwrap();
+    ledger
+        .upsert(
+            &mac,
+            Reading {
+                currency: "GRASS".into(),
+                ..usd(1, 10.0)
+            },
+        )
+        .unwrap();
+    let report = ledger.report("node", 1);
+    assert_eq!(report.account_count, 2);
+    assert_eq!(report.delta["USD"], 0.0);
+    assert_eq!(report.delta["GRASS"], 0.0);
+    assert!(!report.days[&1].unpriced);
+    let selection = Selection {
+        streams: vec![mac],
+        scope: Scope::History,
+    };
+    let preview = ledger.preview(1, 86400, &selection).unwrap();
+    assert!(!preview.review().before.unpriced);
+    assert!(!preview.review().after.unpriced);
+}
+
+#[test]
+fn split_freezes_the_adjusted_counter_across_a_settlement() {
+    let [server, mac] = pair();
+    let mut ledger = Ledger::default();
+    ledger.upsert(&server, counter(0, 9.0, 99.0)).unwrap();
+    // The fallback gain advances the shared counter to 100 before the split.
+    ledger.upsert(&mac, usd(1, 10.0)).unwrap();
+    ledger.upsert(&server, counter(2, 30.0, 120.0)).unwrap();
+    ledger.upsert(&mac, counter(3, 1.0, 102.0)).unwrap();
+    split(&mut ledger);
+    let report = ledger.report("node", 3);
+    assert_eq!(report.days[&3].accrued_usd, Some(2.0));
+    assert_eq!(report.total.accrued_usd, Some(23.0));
+    assert_eq!(report.previous["USD"], 20.0);
+    assert_eq!(report.delta["USD"], 11.0);
+}

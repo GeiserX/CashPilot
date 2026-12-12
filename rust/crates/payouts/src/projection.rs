@@ -183,6 +183,67 @@ pub fn project(
     out
 }
 
+/// Inputs to the revised server progress card. A pooled holding can be used
+/// for lifetime earnings but its rate cannot predict an individual cashout.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Progress {
+    pub current_balance: Option<f64>,
+    pub currency: String,
+    /// Present when the recent history identifies multiple current accounts.
+    pub largest_balance: Option<f64>,
+    pub daily_rate: Option<f64>,
+}
+
+impl Progress {
+    /// Supply the inclusive start of the balance history window. As in
+    /// get_balance_history, only recent history supplies a unit and a maximum.
+    pub fn from_report(report: &Report, since: Day) -> Self {
+        let currency = report
+            .days
+            .range(since..)
+            .rev()
+            .find_map(|(_, day)| day.balances.keys().next_back())
+            .cloned()
+            .unwrap_or_default();
+        let multiple = !currency.is_empty() && report.account_count > 1;
+        Self {
+            current_balance: report.latest(None),
+            largest_balance: if multiple {
+                report.largest.values().copied().reduce(f64::max)
+            } else {
+                None
+            },
+            daily_rate: if multiple {
+                None
+            } else {
+                report.daily_rate(&currency, since)
+            },
+            currency,
+        }
+    }
+
+    /// A mixed-unit holding has no single headline or projection balance.
+    pub fn projection_balance(&self) -> Option<f64> {
+        self.current_balance
+            .map(|total| self.largest_balance.unwrap_or(total))
+    }
+
+    pub fn project(&self, policy: Cashout<'_>, tier: Tier, rates: Rates<'_>) -> Projection {
+        project(
+            Some(self.projection_balance().unwrap_or_default()),
+            Some(policy),
+            &policy.payout_currency(&self.currency),
+            tier,
+            if self.largest_balance.is_some() {
+                None
+            } else {
+                self.daily_rate
+            },
+            rates,
+        )
+    }
+}
+
 /// Account-mapped variant. Multiple accounts cannot pool their balances to
 /// qualify for a payout. The native rate is the report's provider-wide rate.
 pub fn project_report(

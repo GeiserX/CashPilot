@@ -3,9 +3,9 @@ use axum::{
     body::{Body, to_bytes},
     http::Request,
 };
-use cashpilot_payout_api::{Caller, Context, Service, demo_router};
+use cashpilot_payout_api::{Caller, Context, Service, demo_router, demo_router_with_progress};
 use cashpilot_payout_store::server;
-use cashpilot_payouts::{Cashout, Rates, detect};
+use cashpilot_payouts::{Cashout, Progress, Rates, detect};
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -399,6 +399,53 @@ async fn synthetic_callers_cannot_be_selected_by_query_and_viewers_cannot_mutate
     }
     call(&app, Some(Caller::Owner), "HEAD", BASE, "", 405).await;
     assert_eq!(get(&app, BASE).await["probable"][0]["id"], 1);
+}
+
+#[tokio::test]
+async fn mapped_progress_keeps_twelve_held_and_reports_sixty_percent_of_ten() {
+    let mut context = Context::default();
+    context.services.insert(
+        "sample".into(),
+        Service {
+            cashout: Cashout {
+                min_amount: Some(10.0),
+                currency: "USD",
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    );
+    let progress = Progress {
+        current_balance: Some(12.0),
+        currency: "USD".into(),
+        largest_balance: Some(6.0),
+        daily_rate: Some(2.0),
+    };
+    let app = demo_router_with_progress(
+        context,
+        now,
+        |db| {
+            db.execute_batch(
+                "INSERT INTO payouts(platform,amount,confirmed,detected_at)
+                 VALUES ('sample',3,1,'2026-02-28 12:00:00');",
+            )
+        },
+        [("sample".into(), progress)].into(),
+    )
+    .unwrap();
+    let data = get(&app, "/api/services/sample/payout-progress").await;
+    assert_eq!(data["current_balance"], 12.0);
+    assert_eq!(data["lifetime_earned"], 15.0);
+    assert_eq!(data["comparable"], false);
+    assert_eq!(data["projection_balance"], 6.0);
+    assert_eq!(data["projection"]["remaining"], 4.0);
+    assert_eq!(data["projection"]["state"], "not_enough_data");
+    assert!(data["projection"]["days"].is_null());
+    // The browser derives its threshold and fill from these two fields.
+    let balance = data["projection_balance"].as_f64().unwrap();
+    let threshold = balance + data["projection"]["remaining"].as_f64().unwrap();
+    assert_eq!(threshold, 10.0);
+    assert_eq!(balance / threshold * 100.0, 60.0);
 }
 
 #[tokio::test]

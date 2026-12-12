@@ -91,7 +91,7 @@ fn quotes(amounts: &Amounts) -> Vec<(&str, f64)> {
 struct Balance<'a> {
     currency: &'a str,
     amount: f64,
-    previous: f64,
+    delta: f64,
     largest: f64,
 }
 
@@ -122,7 +122,7 @@ impl Service<'_> {
             "signup_bonus": rounded(bonus, 12),
             "currency": row.currency,
             "last_updated": updated,
-            "delta": rounded(row.amount - row.previous, 12),
+            "delta": rounded(row.delta, 12),
             "cashout": {
                 "eligible": check.eligible,
                 "min_amount": policy.min_payout(self.tier),
@@ -182,10 +182,18 @@ impl Recorded {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Revision {
+    #[default]
+    Baseline,
+    Mapped,
+}
+
 // Round the USD subtotal first, then each converted holding in platform
 // order. Legacy and v22 supply different selections of current balances.
 #[derive(Default)]
 struct Totals<'a> {
+    revision: Revision,
     converted: Vec<f64>,
     adjusted: f64,
     bonus: f64,
@@ -229,7 +237,11 @@ impl<'a> Totals<'a> {
                 if let Recorded::Partial(priced) = recorded {
                     self.converted.push(priced);
                     if balance > 0.0 {
-                        self.adjusted += priced * adjusted / balance;
+                        let adjusted_partial = priced * adjusted / balance;
+                        self.adjusted += adjusted_partial;
+                        if self.revision == Revision::Mapped {
+                            self.bonus += priced - adjusted_partial;
+                        }
                     }
                 }
             }
@@ -347,7 +359,7 @@ impl Snapshot {
                             Balance {
                                 currency: &row.currency,
                                 amount: row.balance,
-                                previous: before,
+                                delta: row.balance - before,
                                 largest: row.balance,
                             },
                             &updated,
@@ -387,6 +399,27 @@ impl Snapshot {
         through: i64,
         context: Context<'_>,
     ) -> Result<Self, SnapshotError> {
+        Self::project_ledger(ledger, platforms, through, context, Revision::Baseline)
+    }
+
+    /// Revised account mapping dashboard with comparable trends, individual
+    /// payout balances and signup offsets on the priced share of holdings.
+    pub fn from_mapped_ledger(
+        ledger: &Ledger,
+        platforms: &[&str],
+        through: Day,
+        context: Context<'_>,
+    ) -> Result<Self, SnapshotError> {
+        Self::project_ledger(ledger, platforms, through, context, Revision::Mapped)
+    }
+
+    fn project_ledger(
+        ledger: &Ledger,
+        platforms: &[&str],
+        through: Day,
+        context: Context<'_>,
+        revision: Revision,
+    ) -> Result<Self, SnapshotError> {
         let unique = platforms.iter().copied().collect::<BTreeSet<_>>();
         Self::project(
             unique
@@ -394,6 +427,7 @@ impl Snapshot {
                 .map(|slug| (slug, ledger.report(slug, through))),
             through,
             context,
+            revision,
         )
     }
 
@@ -408,6 +442,21 @@ impl Snapshot {
             reports.iter().map(|(slug, report)| (slug.as_str(), report)),
             through,
             context,
+            Revision::Baseline,
+        )
+    }
+
+    /// Use the same revised dashboard rules with already selected reports.
+    pub fn from_mapped_reports(
+        reports: &BTreeMap<String, Report>,
+        through: Day,
+        context: Context<'_>,
+    ) -> Result<Self, SnapshotError> {
+        Self::project(
+            reports.iter().map(|(slug, report)| (slug.as_str(), report)),
+            through,
+            context,
+            Revision::Mapped,
         )
     }
 
@@ -415,6 +464,7 @@ impl Snapshot {
         reports: impl IntoIterator<Item = (&'a str, R)>,
         through: Day,
         context: Context<'_>,
+        revision: Revision,
     ) -> Result<Self, SnapshotError> {
         checked_date(through)?;
         let fiat = quotes(&context.rates.fiat);
@@ -423,7 +473,10 @@ impl Snapshot {
             fiat_per_usd: &fiat,
             usd_per_token: &tokens,
         };
-        let mut totals = Totals::default();
+        let mut totals = Totals {
+            revision,
+            ..Default::default()
+        };
         let mut usd = 0.0;
         let mut latest = None;
         let mut breakdown = Vec::new();
@@ -458,22 +511,30 @@ impl Snapshot {
                     amount,
                     Recorded::from_value(recorded, amount),
                 );
+                let largest = *report
+                    .largest
+                    .get(currency)
+                    .ok_or(SnapshotError::InvalidReading)?;
                 let balance = Balance {
                     currency,
                     amount,
-                    previous: *report
-                        .previous
-                        .get(currency)
-                        .ok_or(SnapshotError::InvalidReading)?,
-                    largest: *report
-                        .largest
-                        .get(currency)
-                        .ok_or(SnapshotError::InvalidReading)?,
+                    delta: match revision {
+                        Revision::Baseline => {
+                            amount
+                                - *report
+                                    .previous
+                                    .get(currency)
+                                    .ok_or(SnapshotError::InvalidReading)?
+                        }
+                        Revision::Mapped => report.delta.get(currency).copied().unwrap_or_default(),
+                    },
+                    largest,
                 };
-                breakdown.push((
-                    amount,
-                    service.entry(slug, balance, &updated.to_string(), payout_rates),
-                ));
+                let mut row = service.entry(slug, balance, &updated.to_string(), payout_rates);
+                if revision == Revision::Mapped {
+                    row["cashout"]["projection_balance"] = json!(rounded(largest, 12));
+                }
+                breakdown.push((amount, row));
             }
             for (&day, figures) in &report.days {
                 let date = checked_date(day)?.to_string();
