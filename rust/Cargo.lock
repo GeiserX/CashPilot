@@ -980,6 +980,7 @@ dependencies = [
  "cashpilot-readings",
  "cashpilot-store-desktop",
  "cashpilot-store-server",
+ "chrono",
  "rusqlite",
  "serde_json",
  "tempfile",

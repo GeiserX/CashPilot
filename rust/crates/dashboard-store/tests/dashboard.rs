@@ -134,20 +134,26 @@ fn both_files_preserve_historical_zero_points_and_missing_rows() {
         assert!(view.reports["packetstream"].days.is_empty());
         let current = view.dashboard;
         let wire = serde_json::to_value(&current).unwrap();
-        assert_eq!(
-            wire,
-            json!({
-                "summary": {"total":6.25,"displayCurrency":"USD","hasReadings":presence,
-                            "totalKnown":true,"ratesStale":false,"unpricedPlatforms":[]},
-                "services":[
-                    {"name":"Repocket","status":"running","balance":6.25,"currency":"USD"},
-                    {"name":"Grass","status":"stopped","balance":420.0,"currency":"GRASS"},
-                    {"name":"PacketStream","status":"unknown","balance":null,"currency":null}
-                ]
-            })
-        );
+        let mut expected = json!({
+            "summary": {"total":6.25,"displayCurrency":"USD","hasReadings":presence,
+                        "totalKnown":true,"ratesStale":false,"unpricedPlatforms":[]},
+            "services":[
+                {"name":"Repocket","status":"running","balance":6.25,"currency":"USD"},
+                {"name":"Grass","status":"stopped","balance":420.0,"currency":"GRASS"},
+                {"name":"PacketStream","status":"unknown","balance":null,"currency":null}
+            ]
+        });
+        if matches!(source, Database::Server { .. }) {
+            let mut daily: Vec<_> = (3..=31)
+                .map(|day| json!({"date": format!("Dec {day:02}"), "amount": 0.0}))
+                .collect();
+            daily.push(json!({"date": "Jan 01", "amount": 6.25}));
+            expected["daily"] = daily.into();
+        }
+        assert_eq!(wire, expected);
         assert_eq!(serde_json::from_value::<Dashboard>(wire).unwrap(), current);
         let previous = dashboard(source, &inventory, &rates, NOW - 1).unwrap();
+        assert!(previous.daily.is_empty());
         assert_eq!(previous.services[0].balance, Some(0.0));
         assert_eq!(previous.services[1].balance, None);
         assert_eq!(
@@ -160,6 +166,66 @@ fn both_files_preserve_historical_zero_points_and_missing_rows() {
         (db.total_changes(), store.connection().total_changes()),
         before
     );
+}
+
+#[test]
+fn server_daily_sums_recorded_gains_with_an_opening_before_the_window() {
+    let (_dir, db) = legacy_server();
+    let usd = Stream::new(REPOCKET.slug, "server", None).unwrap();
+    let token = Stream::new(TOKEN.slug, "server", None).unwrap();
+    for (offset, balance, tokens, price) in [
+        (-31, 0.0, 0.0, Some(1.0)),
+        (-30, 10.0, 20.0, Some(1.0)),
+        (-29, 12.0, 24.0, Some(0.25)),
+        (0, 0.0, 30.0, None),
+    ] {
+        let at = NOW + offset * DAY;
+        write_server(&db, &usd, &observation(balance, "USD"), at, None).unwrap();
+        write_server(&db, &token, &observation(tokens, "ANYONE"), at, price).unwrap();
+    }
+    let mut rates = Rates::default();
+    rates.crypto_usd.insert("ANYONE".into(), 50.0);
+    let read = |inventory: &[Service<'_>], at| {
+        dashboard(server(&db), inventory, &rates, at).unwrap().daily
+    };
+    let daily = read(&[REPOCKET, TOKEN], NOW);
+    assert_eq!(daily.len(), 30);
+    assert_eq!(daily[0].date, "Dec 03");
+    assert_eq!(daily[0].amount, 3.0);
+    assert_eq!(read(&[TOKEN], NOW)[0].amount, 1.0);
+    assert!(daily[1..].iter().all(|point| point.amount == 0.0));
+    // With no current quote the token has historical earnings but no total.
+    let unpriced = dashboard(server(&db), &[TOKEN], &Rates::default(), NOW).unwrap();
+    assert_eq!(unpriced.summary.unwrap().total, None);
+    assert!(unpriced.daily.is_empty());
+
+    // After the first day rolls out, only the USD reset is measurable.
+    let zero = read(&[REPOCKET], NOW + DAY);
+    assert_eq!(zero.len(), 30);
+    assert!(zero.iter().all(|point| point.amount == 0.0));
+    assert!(read(&[TOKEN], NOW + DAY).is_empty());
+    assert!(read(&[REPOCKET, TOKEN], NOW + 30 * DAY).is_empty());
+}
+
+#[test]
+fn overflowing_daily_sum_leaves_the_current_valuation_intact() {
+    let (_dir, db) = legacy_server();
+    for service in [REPOCKET, TOKEN] {
+        let stream = Stream::new(service.slug, "server", None).unwrap();
+        for (offset, balance) in [(-2, 0.0), (-1, 1.0e308), (0, 1.0)] {
+            write_server(
+                &db,
+                &stream,
+                &observation(balance, "USD"),
+                NOW + offset * DAY,
+                None,
+            )
+            .unwrap();
+        }
+    }
+    let view = dashboard(server(&db), &[REPOCKET, TOKEN], &Rates::default(), NOW).unwrap();
+    assert_eq!(view.summary.unwrap().total, Some(2.0));
+    assert!(view.daily.is_empty());
 }
 
 #[test]
@@ -204,11 +270,13 @@ fn missing_history_unknown_money_and_known_partial_zero_are_distinct() {
         (desktop(&store), Valuation::Priced(0.0)),
     ] {
         let first = dashboard(source, &[REPOCKET], &rates, NOW - 1).unwrap();
+        assert!(first.daily.is_empty());
         assert_eq!(first.services[0].balance, None);
         assert_eq!(first.summary.unwrap().valuation(), empty);
 
         // Yesterday's price cannot fill today's gap.
         let token = dashboard(source, &[TOKEN], &rates, NOW).unwrap();
+        assert!(token.daily.is_empty());
         assert_eq!(token.services[0].balance, Some(8.0));
         let summary = token.summary.unwrap();
         assert_eq!(summary.valuation(), Valuation::Unpriced);
@@ -351,6 +419,17 @@ fn persisted_links_change_holdings_and_gains_after_read_only_reopen() {
         let rates = Rates::default();
         let view = snapshot(server(&db), &[REPOCKET], &rates, NOW).unwrap();
         let result = view.dashboard;
+        assert_eq!(
+            result,
+            dashboard(server(&db), &[REPOCKET], &rates, NOW).unwrap()
+        );
+        assert_eq!(result.daily.len(), 30);
+        assert_eq!(result.daily[28].amount, accrued / 2.0);
+        assert_eq!(result.daily[29].amount, accrued / 2.0);
+        assert_eq!(
+            result.daily.iter().map(|point| point.amount).sum::<f64>(),
+            accrued
+        );
         assert_eq!(result.services.len(), 1);
         assert_eq!(result.services[0].balance, Some(held));
         assert_eq!(result.services[0].unit(), "USD");
@@ -803,19 +882,24 @@ fn reopened_overview_keeps_intraday_pool_gains_for_every_selector() {
             NOW,
         )
         .unwrap();
-        assert_eq!(
-            view.dashboard,
-            desktop_holdings(
-                &store,
-                "USD",
-                Some(NOW),
-                &selectors,
-                &inventory,
-                &rates,
-                NOW,
-            )
-            .unwrap()
-        );
+        let holdings = desktop_holdings(
+            &store,
+            "USD",
+            Some(NOW),
+            &selectors,
+            &inventory,
+            &rates,
+            NOW,
+        )
+        .unwrap();
+        assert!(holdings.daily.is_empty());
+        assert_eq!(view.dashboard.summary, holdings.summary);
+        assert_eq!(view.dashboard.services, holdings.services);
+        assert_eq!(view.dashboard.daily.len(), 30);
+        for (point, period) in view.dashboard.daily.iter().zip(&view.periods.daily) {
+            assert_eq!(point.date, period.day);
+            assert_eq!(point.amount, period.amount);
+        }
         assert_eq!(view.dashboard.services[1].balance, Some(23.0));
         assert_eq!(view.dashboard.services[2].balance, Some(3.0));
         view
@@ -893,6 +977,8 @@ fn overview_scopes_history_to_inventory_and_keeps_each_account_baseline() {
     // and the unassigned series still earns against its own prior close.
     assert_eq!(view.dashboard.services[0].balance, Some(25.0));
     assert_eq!(view.dashboard.summary.unwrap().total, Some(12.5));
+    assert_eq!(view.dashboard.daily[28].amount, 2.5);
+    assert_eq!(view.dashboard.daily[29].amount, 5.0);
     assert_eq!(view.periods.daily[28].amount, 2.5);
     assert_eq!(view.periods.today, 5.0);
     assert_eq!(view.periods.today_change, 100.0);
@@ -914,6 +1000,10 @@ fn overview_distinguishes_inventory_and_period_errors() {
             now,
         )
     };
+    let empty = read(&[REPOCKET], NOW).unwrap();
+    assert_eq!(empty.dashboard.summary.unwrap().total, Some(0.0));
+    assert!(empty.dashboard.daily.is_empty());
+    assert_eq!(empty.periods.daily.len(), 30);
     assert!(matches!(
         read(&[REPOCKET, REPOCKET], NOW),
         Err(DesktopOverviewError::Dashboard(Error::InvalidInventory))
