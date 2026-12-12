@@ -1,0 +1,16 @@
+[package]
+name = "cashpilot-account-income-replay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["json"] }
+cashpilot-account-history = { path = "../../crates/account-history" }
+cashpilot-income-api = { path = "../../crates/income-api" }
+cashpilot-income-export = { path = "../../crates/income-export" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt"] }
+tower = { version = "0.5", features = ["util"] }
