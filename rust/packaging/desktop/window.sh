@@ -48,6 +48,14 @@ launch_window() {
 
 launch_window
 expect_text 'packetstream|grass'
+# Sixth tab is Settings. Skip Add Service to open the local owner review.
+# A rendered report requires a successful round trip to the native store.
+xdotool key --repeat 6 --delay 90 Tab
+xdotool key Return
+expect_text 'synthetic account review'
+xdotool key --repeat 2 --delay 90 Tab
+xdotool key Return
+expect_text 'committed history'
 timeout 12s "$binary" --resume-setup
 expect_text 'pick services|add services'
 stop_window
