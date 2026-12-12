@@ -89,6 +89,12 @@ pub fn routes() -> Router {
         .merge(group!(cashpilot_protected_policy_api, "protected-policy"))
         .merge(group!(cashpilot_storage_status_api, "storage-status"));
 
+    #[cfg(feature = "presentation")]
+    let app = app
+        .merge(group!(cashpilot_access_pages_api, "access-pages"))
+        .merge(group!(cashpilot_metrics_api, "metrics"))
+        .merge(group!(cashpilot_pages_api, "pages"));
+
     app.merge(group!(cashpilot_catalog_api, "catalog"))
         .merge(group!(cashpilot_readings_api, "readings"))
         .merge(group!(cashpilot_activity_api, "activity"))
