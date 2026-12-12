@@ -6,6 +6,7 @@ import json
 import shutil
 import subprocess
 from collections import defaultdict
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -15,7 +16,7 @@ import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
 
-from app import catalog, deps
+from app import catalog, deps, i18n
 from app.main import app
 from app.routers.auth import onboarding_signup_providers
 
@@ -161,6 +162,55 @@ def test_javascript_surfaces_have_one_signup_link_per_provider(js_pages, surface
         state = "deployed" if service["deployed"] else "undeployed"
         cases.append((f"{service['slug']} ({state})", expected, _provider_links(html, service)))
     _check_links(cases)
+
+
+def test_catalog_discloses_referrals_below_the_grid(monkeypatch):
+    monkeypatch.setattr("app.auth.get_current_user", lambda request: {"uid": 1, "u": "owner", "r": "owner"})
+    monkeypatch.setattr("app.database.get_user_preferences", AsyncMock(return_value={}))
+    response = TestClient(app).get("/catalog", headers={"Accept-Language": "en"})
+    assert response.status_code == 200
+    after_grid = response.text.split('id="catalog-grid"', 1)[1]
+    assert f'<p class="referral-note">{i18n.source()["catalog.referral_note"]}</p>' in after_grid
+
+
+def test_detail_discloses_the_referral_and_bonus_beside_signup(js_pages):
+    services, pages = js_pages
+    messages = i18n.source()
+    for service, html in zip(services, pages["renderServiceDetail"], strict=True):
+        ref = service.get("referral") or {}
+        links = unescape(html.split('class="sd-links"', 1)[1].split("</div>", 1)[0])
+        if not ref.get("code"):
+            assert 'class="referral-note"' not in links, service["slug"]
+            continue
+        after_signup = links.split(f'href="{_signup(service)}"', 1)[1]
+        bonus = (ref.get("bonus") or {}).get("referee")
+        note = messages["app.ref.note_bonus_html"].format(bonus=bonus) if bonus else messages["app.ref.note"]
+        assert f'<p class="referral-note">{note}</p>' in after_signup, service["slug"]
+        assert "N/A" not in after_signup, service["slug"]
+
+
+def test_manual_codes_can_be_copied_from_visit_and_detail(js_pages):
+    services, pages = js_pages
+    messages = i18n.source()
+    checked = set()
+    for service, row, detail in zip(services, pages["renderCatalogCard"], pages["renderServiceDetail"], strict=True):
+        ref = service.get("referral") or {}
+        code = ref.get("code_entry")
+        if not code:
+            continue
+        args = {"name": service["name"], "code": code}
+        instruction = messages["app.ref.type_code_html"].format(**args)
+        label = messages["app.ref.copy_label"].format(**args)
+        assert instruction in unescape(detail), service["slug"]
+        for surface, html in [("catalog", row), ("detail", detail)]:
+            if surface == "catalog" and (service["deployed"] or not service["manual_only"]):
+                continue
+            after_link = unescape(html).split(f'href="{_signup(service)}"', 1)[1]
+            button = after_link.split("</button>", 1)[0]
+            assert f'data-action="copyText" data-a1="{code}"' in button, service["slug"]
+            assert f'aria-label="{label}"' in button, service["slug"]
+            checked.add((surface, service["slug"]))
+    assert {("catalog", "dawn"), ("detail", "dawn")} <= checked
 
 
 def test_credential_hints_never_pair_a_referral_link_with_another_link():
