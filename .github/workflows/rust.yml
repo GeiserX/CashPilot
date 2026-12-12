@@ -399,6 +399,25 @@ jobs:
           cargo build --locked -p cashpilot-desktop-collector-replay
           python3 -IB compat/collectors-desktop/run.py ../collector-reference --candidate target/debug/cashpilot-desktop-collector-replay
 
+      - name: Check out the Desktop account import reference
+        id: desktop-accounts
+        if: steps.go.outcome == 'success' && !cancelled()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: GeiserX/CashPilot-Desktop
+          persist-credentials: false
+          ref: 968759f19db9b2c45f8f99561a05dea6d0df57ad
+          path: desktop-accounts-reference
+
+      - name: Compare Desktop import batches and durable checkpoints against Go
+        if: steps.desktop-accounts.outcome == 'success' && !cancelled()
+        run: |
+          GOMODCACHE="$(go env GOMODCACHE)"
+          export GOMODCACHE
+          (cd ../desktop-accounts-reference && GOWORK=off GOTOOLCHAIN=local go mod download)
+          cargo build --locked -p cashpilot-desktop-account-replay
+          python3 -IB compat/desktop-accounts/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop-account-replay
+
   images:
     runs-on: ubuntu-latest
     timeout-minutes: 15
