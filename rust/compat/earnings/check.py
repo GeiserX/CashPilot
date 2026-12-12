@@ -2,13 +2,15 @@
 
 import argparse
 import json
+import runpy
 import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 LEGACY = "c3c833f44ac80b9286c31cd9650ce6cd307e5ebf"
-MAPPING = "c6c757bf8739fd5522cbaec22af97a035f65c87a"
+HISTORY = runpy.run_path(str(Path(__file__).resolve().parents[1] / "account-history/check.py"))
+MAPPING = HISTORY["PIN"]
 REFERENCE = Path(__file__).resolve().with_name("reference.py")
 ACCOUNTS = {"server": "00000000-0000-4000-8000-000000000001", "desktop": "00000000-0000-4000-8000-000000000002"}
 
@@ -162,6 +164,8 @@ def main():
         if source is None:
             continue
         verify(source, pin)
+        if label == "mapping":
+            HISTORY["verify"](source)
         print(f"Checking {label} {pin}", flush=True)
         for name, fixture in fixtures(label == "mapping"):
             payload = json.dumps(fixture, allow_nan=False)
