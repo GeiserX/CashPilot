@@ -23,6 +23,23 @@ async fn send(
     body: Value,
     expected: u16,
 ) -> (Value, Intents) {
+    let data = if body.is_null() {
+        Body::empty()
+    } else {
+        Body::from(body.to_string())
+    };
+    send_raw(app, f, role, method, path, data, expected).await
+}
+
+async fn send_raw(
+    app: &Router,
+    f: &Value,
+    role: &str,
+    method: &str,
+    path: &str,
+    data: Body,
+    expected: u16,
+) -> (Value, Intents) {
     let mut req = Request::builder()
         .method(method)
         .uri(path)
@@ -34,11 +51,6 @@ async fn send(
             role: role.into(),
         })
     }
-    let data = if body.is_null() {
-        Body::empty()
-    } else {
-        Body::from(body.to_string())
-    };
     let response = app.clone().oneshot(req.body(data).unwrap()).await.unwrap();
     let intents = response
         .extensions()
@@ -195,6 +207,96 @@ async fn gates_validation_and_unavailable() {
         )
         .await;
         assert_eq!(v, json!({"detail":"Could not check"}));
+    }
+}
+
+#[tokio::test]
+async fn log_limit_is_validated_before_caller_and_service_lookup() {
+    let app = routes();
+    let f = fixture();
+    for role in ["", "fleet"] {
+        let (v, intents) = send(
+            &app,
+            &f,
+            role,
+            "GET",
+            "/api/claims/missing/log?limit=bad",
+            Value::Null,
+            422,
+        )
+        .await;
+        assert_eq!(
+            v,
+            json!({"detail":[{
+                "type":"int_parsing", "loc":["query","limit"], "input":"bad",
+                "msg":"Input should be a valid integer, unable to parse string as an integer"
+            }]})
+        );
+        assert!(intents.operations.is_empty() && intents.audits.is_empty());
+    }
+    for (role, status) in [("", 401), ("fleet", 403)] {
+        send(
+            &app,
+            &f,
+            role,
+            "GET",
+            "/api/claims/missing/log?limit=bad&limit=2",
+            Value::Null,
+            status,
+        )
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn mark_body_validation_precedes_authentication() {
+    let app = routes();
+    let f = fixture();
+    let mark = "/api/claims/missing/mark";
+    let (v, _) = send(&app, &f, "", "POST", mark, json!({}), 422).await;
+    assert_eq!(v["detail"][0]["loc"], json!(["body", "result"]));
+    send(&app, &f, "", "POST", mark, json!({"result":"claimed"}), 401).await;
+}
+
+#[tokio::test]
+async fn malformed_json_uses_decoder_reasons_and_character_offsets() {
+    let app = routes();
+    let f = fixture();
+    let key = "Expecting property name enclosed in double quotes";
+    for (raw, offset, reason) in [
+        ("{", 1, key),
+        ("{\n  x", 4, key),
+        ("{\"é\": {\n ", 9, key),
+        (r#"{"result":}"#, 10, "Expecting value"),
+        (r#"{"result""#, 9, "Expecting ':' delimiter"),
+        (r#"{"result" 1}"#, 10, "Expecting ':' delimiter"),
+        (
+            r#"{"result":"unfinished"#,
+            10,
+            "Unterminated string starting at",
+        ),
+        (r#"{"result":1"#, 11, "Expecting ',' delimiter"),
+        ("{} {}", 3, "Extra data"),
+    ] {
+        let (v, intents) = send_raw(
+            &app,
+            &f,
+            "owner",
+            "POST",
+            "/api/claims/missing/mark",
+            Body::from(raw),
+            422,
+        )
+        .await;
+        assert_eq!(
+            v,
+            json!({"detail":[{
+                "type":"json_invalid", "loc":["body",offset], "msg":"JSON decode error",
+                "input":{}, "ctx":{"error":reason}
+            }]}),
+            "{raw:?}"
+        );
+        assert!(intents.operations.is_empty() && intents.audits.is_empty());
     }
 }
 

@@ -2,7 +2,7 @@
 //! use a filename as a filesystem path.
 use crate::{Error, list, pairs, string};
 use regex::Regex;
-use serde_json::{Value, json};
+use serde_json::{Value, json, value::RawValue};
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     sync::LazyLock,
@@ -13,6 +13,12 @@ pub(crate) static SOURCES: LazyLock<Value> =
 pub(crate) static CATALOG: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("catalog.json")).unwrap());
 static TEMPLATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^<>]*>|your[A-Z]{3,}").unwrap());
+
+fn file_error(key: &str, name: &str) -> Error {
+    static EN: LazyLock<HashMap<String, String>> =
+        LazyLock::new(|| serde_json::from_str(include_str!("en.json")).unwrap());
+    Error::bad(EN[key].replace("{name}", name))
+}
 
 pub(crate) fn placeholder(text: &str) -> bool {
     text.trim().is_empty() || TEMPLATE.is_match(text)
@@ -65,7 +71,7 @@ fn checked<'a>(body: &Value, fixture: &'a Value) -> Result<Vec<&'a Value>, Error
         return Err(Error::bad("At most 4 files at a time."));
     }
     let mut total = 0;
-    let mut observations = Vec::new();
+    let mut checked_files = Vec::new();
     for (i, file) in files.iter().enumerate() {
         let content = file["content"]
             .as_str()
@@ -83,13 +89,14 @@ fn checked<'a>(body: &Value, fixture: &'a Value) -> Result<Vec<&'a Value>, Error
             name = format!("file {}", i + 1);
         }
         if content.contains('\0') {
-            return Err(Error::bad(format!("{name} is not a text file.")));
+            return Err(file_error("err.importers_parse.not_text_file", &name));
         }
         let text = content.trim_start_matches('\u{feff}');
         if text.trim_start().starts_with("M4B_ENCRYPTED:") {
-            return Err(Error::bad(format!(
-                "{name} is an encrypted money4band 5.0 file."
-            )));
+            return Err(file_error(
+                "err.importers_parse.encrypted_money4band",
+                &name,
+            ));
         }
         if text.lines().count() > 5000 {
             return Err(Error::bad(format!(
@@ -99,15 +106,26 @@ fn checked<'a>(body: &Value, fixture: &'a Value) -> Result<Vec<&'a Value>, Error
         if text.lines().any(|line| line.len() > 8192) {
             return Err(Error::bad(format!("{name} has a line longer than 8 KiB.")));
         }
-        let observation = fixture["import_files"].get(text).filter(|v| v.is_object());
-        observations.push(observation);
+        checked_files.push((name, text));
     }
-    observations
+    // Check syntax only after all uploads pass the size and text limits.
+    // RawValue borrows the JSON without decoding settings or storing values.
+    for (name, text) in &checked_files {
+        if text.trim_start().starts_with('{') && serde_json::from_str::<&RawValue>(text).is_err() {
+            return Err(file_error("err.importers_parse.not_valid_json", name));
+        }
+    }
+    checked_files
         .into_iter()
-        .map(|v| {
-            v.ok_or_else(|| {
-                Error::bad("Could not tell which tool wrote these files. Pick the tool you used.")
-            })
+        .map(|(_, text)| {
+            fixture["import_files"]
+                .get(text)
+                .filter(|v| v.is_object())
+                .ok_or_else(|| {
+                    Error::bad(
+                        "Could not tell which tool wrote these files. Pick the tool you used.",
+                    )
+                })
         })
         .collect()
 }
@@ -264,7 +282,7 @@ pub(crate) fn read<'a>(body: &'a Value, f: &'a Value) -> Result<Input<'a>, Error
             skipped.push(skip(spec, key));
         }
     }
-    let mut notices = vec![format!("Stop {} first.", string(&spec["name"]))];
+    let mut notices = vec![string(&spec["stop"]).to_owned()];
     if skipped
         .iter()
         .any(|s| string(&s["reason"]).contains("Proxies"))

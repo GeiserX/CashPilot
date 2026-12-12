@@ -1,5 +1,5 @@
 use super::{
-    Error, Messages, Op, error, integer, invalid, list, name, present, slug_of, text, worker,
+    Error, Messages, Op, Validation, error, integer, list, name, present, slug_of, text, worker,
 };
 use axum::http::StatusCode as Code;
 use regex::Regex;
@@ -28,95 +28,27 @@ pub(super) struct Request {
     route: Option<i64>,
     route_acknowledged: Option<Vec<String>>,
 }
-pub(super) fn request(op: Op, bytes: &[u8]) -> Result<Request, Error> {
+pub(super) fn request(op: Op, bytes: &[u8], mut validation: Validation) -> Result<Request, Error> {
     if op == Op::Ignore {
+        validation.finish()?;
         return Ok(Request::default());
     }
     let mut raw: Value = if bytes.is_empty() {
         Value::Null
     } else {
         serde_json::from_slice(bytes).map_err(|_| {
-            invalid(
-                json!(["body", 0]),
-                "json_invalid",
-                "JSON decode error",
-                json!({}),
-            )
+            Validation::invalid(json!(["body", 0]), "json_invalid", "JSON decode error")
         })?
     };
-    if raw.is_null() {
-        return if op == Op::Copies {
-            Ok(Request::default())
-        } else {
-            Err(invalid(
-                json!(["body"]),
-                "missing",
-                "Field required",
-                Value::Null,
-            ))
-        };
+    if raw.is_null() && op == Op::Copies {
+        validation.finish()?;
+        return Ok(Request::default());
     }
-    if !raw.is_object() {
-        return Err(invalid(
-            json!(["body"]),
-            "model_attributes_type",
-            "Input should be a valid dictionary or object to extract fields from",
-            Value::Null,
-        ));
-    }
-    if let Some(b) = raw.get("replace_existing")
-        && !b.is_boolean()
-    {
-        return Err(invalid(
-            json!(["body", "replace_existing"]),
-            "bool_type",
-            "Input should be a valid boolean",
-            if b.is_number() {
-                b.clone()
-            } else {
-                Value::Null
-            },
-        ));
-    }
-    for key in ["instances", "route"] {
-        if let Some(v) = raw.get(key).filter(|v| !v.is_null()) {
-            let n = integer(v).ok_or_else(|| {
-                invalid(
-                    json!(["body", key]),
-                    "int_parsing",
-                    "Input should be a valid integer, unable to parse string as an integer",
-                    Value::Null,
-                )
-            })?;
-            raw[key] = n.into();
-        }
-    }
-    if let Some(obj) = raw.as_object_mut() {
-        // No secret-bearing choices are part of this simulation.
-        obj.retain(|k, _| {
-            matches!(
-                k.as_str(),
-                "env"
-                    | "replace_existing"
-                    | "expected_containers"
-                    | "hostname"
-                    | "instances"
-                    | "image"
-                    | "rename_devices"
-                    | "allow_shared_identity"
-                    | "route"
-                    | "route_acknowledged"
-            )
-        });
-    }
-    serde_json::from_value(raw).map_err(|_| {
-        invalid(
-            json!(["body"]),
-            "value_error",
-            "Invalid deploy request",
-            Value::Null,
-        )
-    })
+    validation.deploy(&mut raw);
+    validation.finish()?;
+    // Serde ignores fields outside the simulation, including secret-bearing choices.
+    serde_json::from_value(raw)
+        .map_err(|_| Validation::invalid(json!(["body"]), "value_error", "Invalid deploy request"))
 }
 
 pub(super) struct Input<'a> {
@@ -212,12 +144,7 @@ impl Plans {
         };
         if op == Op::Ignore {
             let id = id.ok_or_else(|| {
-                invalid(
-                    json!(["query", "worker_id"]),
-                    "missing",
-                    "Field required",
-                    Value::Null,
-                )
+                Validation::invalid(json!(["query", "worker_id"]), "missing", "Field required")
             })?;
             self.ignored.insert(
                 format!("{slug}|{id}"),

@@ -263,8 +263,11 @@ impl Preview {
             .iter()
             .map(|(target, volume)| json!({"target":target,"volume":volume}))
             .collect();
-        let (live_ids, live_on): (Vec<_>, Vec<_>) =
-            self.live.iter().map(|(id, name)| (id, name)).unzip();
+        let (live_ids, live_on): (Vec<_>, Vec<_>) = self
+            .live
+            .iter()
+            .map(|(id, name)| (*id, name.as_str()))
+            .unzip();
         json!({
             "upload_id":id,"slug":entry.slug,"service":self.service.name,"bytes":entry.bytes,
             "sha256":entry.sha256,"known":self.known,"history":self.history,

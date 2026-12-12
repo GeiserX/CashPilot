@@ -23,7 +23,8 @@ custom services. The pure `custom::Definition`, `custom::Services` and
 The following fixture supplies an observation for the preview request
 `{"files":[{"name":"sample","content":"one"}]}`. Add
 `"slugs":["honeygain"]` to apply. File content is an opaque fixture ID.
-Unknown IDs are refused. No pasted settings are parsed.
+Unknown IDs are refused. Object-shaped uploads get a JSON syntax check
+without decoding settings. Only the fixture supplies observed fields.
 
 ```json
 {
@@ -60,12 +61,14 @@ Unknown IDs are refused. No pasted settings are parsed.
 
 Pinned to server c3c833f, compat/http/routes.jsonl, app/main.py,
 app/custom_services.py, app/database.py, app/routers/importers.py and
-app/importers/parse.py. The embedded JSON projects source mappings from
-app/importers/sources.yml (command instructions removed) and display,
-eligibility and field metadata for the referenced services. Tower cases
-follow tests/test_custom_services.py and tests/test_importers_routes.py.
+app/importers/parse.py. The embedded JSON includes source mappings and
+stop notices from app/importers/sources.yml, file errors from app/i18n/en.json
+and display, eligibility and field metadata for the referenced services.
+All instructions in notices are display text only. Tower cases follow
+tests/test_custom_services.py and tests/test_importers_routes.py.
 
-English errors only. Validation omits input echoes and uses stricter model
-types in some cases. Stop and encrypted-file notices are abbreviated. No
-raw parser, secret storage, encryption, identity or password checks, worker
-transport, full deploy policy, device linking, deployment or collector writes.
+English errors only. Invalid worker IDs include the public query value.
+Missing custom fields report an empty input object to keep settings private.
+Some model types are stricter. No settings parser, secret storage,
+encryption, identity or password checks, worker transport, full deploy
+policy, device linking, deployment or collector writes.

@@ -52,4 +52,7 @@ In-memory only. No authentication, credential handling, database, legacy
 identity reconstruction, live lookups, remote calls or command execution.
 Validation covers the outer command gates and literal address checks. It
 excludes approvals, device claims, deployment schemas and side effects.
-English messages and simplified schema errors. No production mounting.
+Schema errors report field locations in model order and omit rejected inputs
+and validator context. Date messages use the English keys from the pinned
+server. Path IDs still use Rust integer parsing, and the fleet model requires
+JSON numbers for balances and exchange rates. No production mounting.

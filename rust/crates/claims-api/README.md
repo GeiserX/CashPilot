@@ -4,8 +4,10 @@
 per synthetic household. Clones share the in-memory log, consent, cached
 statuses and reminders. Every request takes trusted extensions
 `Caller { uid: i64, role: String }` and `Fixture(serde_json::Value)`.
-Missing callers get 401. The fleet role is refused. The reader role can only
-read. Writers can act on ordinary reminders, open a page and mark a reward.
+The router validates query parameters and request bodies before checking the
+caller. Valid requests without a caller get 401. The fleet role is refused.
+Readers can only read. Writers can act on ordinary reminders, open a page and
+mark a reward.
 Owners can also act on expiry reminders and simulate provider operations.
 
 | Method | Path | Behavior |
@@ -67,6 +69,7 @@ crate on a test host and save stdout to a temporary file. Set
 The Python script loads the pinned pure engines and selected handler bodies
 with in-memory substitutes for dependencies. Role enforcement and validation
 are tested separately in Rust. The default trace checks statuses and selected
-fields. Malformed JSON diagnostics use serde's parser wording. No live
-concurrency timing, locale negotiation, scheduled execution or pushes are
-covered.
+fields. Common JSON syntax errors use Python decoder messages and character
+offsets. The mapping depends on serde_json diagnostic wording and does not
+cover every malformed token or encoding. No live concurrency timing, locale
+negotiation, scheduled execution or pushes are covered.

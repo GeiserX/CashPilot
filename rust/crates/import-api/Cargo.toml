@@ -9,7 +9,7 @@ publish.workspace = true
 axum = { version = "0.8", default-features = false, features = ["json", "query"] }
 indexmap = "2"
 regex = "1"
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }

@@ -135,6 +135,7 @@ fn header_view(
         .collect_view();
     let add = nav.add_service.map(|page| {
         let label = text(messages, "base.add_service");
+        let accessible = label.clone();
         let class = if page == active {
             "btn btn-primary btn-sm topbar-add active"
         } else {
@@ -142,7 +143,7 @@ fn header_view(
         };
         view! {
             <a href=format!("{base}{}", page.path()) class=class data-key=shortcut(page)
-                aria-label=label.clone() aria-current=(page == active).then_some("page")>
+                aria-label=accessible aria-current=(page == active).then_some("page")>
                 <span aria-hidden="true">"+"</span><span class="topbar-add-label">{label}</span>
             </a>
         }

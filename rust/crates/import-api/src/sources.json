@@ -16,6 +16,7 @@
   "tools": {
     "money4band": {
       "name": "money4band",
+      "stop": "Stop money4band first: choose 'Stop apps stack' in its menu, or run `docker compose down` in its folder.",
       "markers": {
         "keys": ["STACK_PROXY_URL","STACK_PROXY_ENABLED","STACK_PROXY","M4B_DASHBOARD_PORT","M4B_WATCHTOWER_SCOPE","REPOCKET_APIKEY","PROXYRACK_APIKEY","PROXYRACK_DEVICE_UUID","EARNAPP_DEVICE_UUID"],
         "values": {"COMPOSE_PROJECT_NAME":"money4band"}
@@ -61,6 +62,7 @@
     },
     "cashfactory": {
       "name": "CashFactory",
+      "stop": "Stop CashFactory first: run `docker compose down` in its folder, then remove its Portainer and Watchtower containers, which hold the Docker socket.",
       "markers": {
         "keys": ["_COMPOSE_PROJECT_STACK_ID","EARNAPP_DEVICE_ID","PROXYRACK_HOST_UUID"],
         "values": {"_COMPOSE_PROJECT_NAME":"cashfactory"}
@@ -85,6 +87,7 @@
     },
     "internetincome": {
       "name": "InternetIncome",
+      "stop": "Stop InternetIncome first: run `sudo bash internetIncome.sh --delete` in its folder.",
       "markers": {
         "keys": ["IPROYALS_EMAIL","IPROYALS_PASSWORD","EARN_FM_API","REPOCKET_API","UR_AUTH_TOKEN","USE_PROXIES","PROXYRACK_API","PROXYBASE_ACCOUNT_ID","CLOSE_ALL_PORTS","earnapp.txt","proxyrack.txt"],
         "values": {}

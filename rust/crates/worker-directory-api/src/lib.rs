@@ -3,6 +3,7 @@
 
 mod imports;
 mod projection;
+mod validation;
 pub use imports::{Batch, Imports, Original};
 pub use projection::{detail, list};
 
@@ -18,9 +19,8 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use cashpilot_fleet::history::Import;
-use serde::Deserialize;
 use serde_json::{Value, json};
+use validation::{Command, invalid, worker_id};
 
 #[derive(Clone, Debug)]
 pub struct Caller {
@@ -54,7 +54,7 @@ impl Error {
         Self(StatusCode::NOT_FOUND, json!("Worker not found"))
     }
 
-    fn invalid(loc: Value, msg: &str) -> Self {
+    fn value_error(loc: Value, msg: &str) -> Self {
         Self(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!([{"loc":loc,"msg":msg,"type":"value_error"}]),
@@ -182,31 +182,10 @@ fn owner(c: &Caller) -> Result<(), Error> {
     Ok(())
 }
 
-fn worker_id(raw: &str) -> Result<i64, Error> {
-    raw.trim().parse().map_err(|_| {
-        Error::invalid(
-            json!(["path", "worker_id"]),
-            "Input should be a valid integer",
-        )
-    })
-}
-
 fn object(body: Body) -> Result<Value, Error> {
-    match body {
-        Ok(Json(v)) if v.is_object() => Ok(v),
-        _ => Err(Error::invalid(json!(["body"]), "Expected a JSON object")),
-    }
-}
-
-fn client_id(body: &Value) -> Result<&str, Error> {
-    let cid = body["client_id"]
-        .as_str()
-        .ok_or_else(|| Error::invalid(json!(["body", "client_id"]), "Expected a string"))?
-        .trim();
-    if cid.is_empty() {
-        return Err(Error::bad("client_id required"));
-    }
-    Ok(cid)
+    let body = body.map(|Json(v)| v).unwrap_or_default();
+    validation::object(&body).map_err(|e| invalid(vec![e]))?;
+    Ok(body)
 }
 
 const IMPORT_DENIED: &str = "Importing earnings requires this worker's own key. Send a heartbeat first to complete enrollment, then retry.";
@@ -257,13 +236,10 @@ async fn show(
     input: Input,
     Path(raw): Path<String>,
 ) -> Result<Json<Value>, Error> {
+    let id = worker_id(&raw).map_err(|e| invalid(vec![e]))?;
     let c = dashboard(user)?;
     let f = state.lock().unwrap().observations(fixture(input));
-    Ok(Json(detail(
-        worker(&f, worker_id(&raw)?)?,
-        &f["now"],
-        c.role == "owner",
-    )))
+    Ok(Json(detail(worker(&f, id)?, &f["now"], c.role == "owner")))
 }
 
 async fn delete(
@@ -272,10 +248,11 @@ async fn delete(
     input: Input,
     Path(raw): Path<String>,
 ) -> Result<Json<Value>, Error> {
+    let id = worker_id(&raw).map_err(|e| invalid(vec![e]))?;
     owner(&dashboard(user)?)?;
     let mut state = state.lock().unwrap();
     let f = state.observations(fixture(input));
-    state.remove(&f, worker_id(&raw)?)
+    state.remove(&f, id)
 }
 
 async fn retire(
@@ -284,9 +261,14 @@ async fn retire(
     input: Input,
     body: Body,
 ) -> Result<Json<Value>, Error> {
-    let c = caller(user)?;
     let body = object(body)?;
-    let cid = client_id(&body)?;
+    let cid = validation::client_id(&body)
+        .map_err(|e| invalid(vec![e]))?
+        .trim();
+    let c = caller(user)?;
+    if cid.is_empty() {
+        return Err(Error::bad("client_id required"));
+    }
     let mut state = state.lock().unwrap();
     let f = state.observations(fixture(input));
     let row = confirmed(&c, &f, cid, RETIRE_DENIED)?;
@@ -304,19 +286,12 @@ async fn import(
     input: Input,
     body: Body,
 ) -> Result<Json<Value>, Error> {
-    let c = caller(user)?;
     let body = object(body)?;
-    if !body["client_id"].is_string() {
-        return Err(Error::invalid(
-            json!(["body", "client_id"]),
-            "Expected a string",
-        ));
-    }
-    let body: Import = serde_json::from_value(body)
-        .map_err(|_| Error::invalid(json!(["body", "readings"]), "Expected a list"))?;
     let f = fixture(input);
     let catalog = imports::catalog(&f);
+    let body = imports::parse(body, &catalog.today)?;
     let batch = Batch::validate(&catalog, body)?;
+    let c = caller(user)?;
     let mut state = state.lock().unwrap();
     let f = state.observations(f);
     let row = confirmed(&c, &f, batch.client_id(), IMPORT_DENIED)?;
@@ -324,26 +299,18 @@ async fn import(
     Ok(Json(json!(receipt)))
 }
 
-#[derive(Deserialize)]
-struct Command {
-    command: String,
-    #[serde(default)]
-    slug: String,
-    #[serde(default)]
-    spec: BTreeMap<String, serde::de::IgnoredAny>,
-    #[serde(default, rename = "allow_shared_identity")]
-    _allow_shared_identity: bool,
-}
-
 /// Validate a dashboard request. No executable payload enters the intent.
 pub fn validate_command(c: &Caller, f: &Value, id: i64, body: Value) -> Result<Intent, Error> {
+    let (id, command) = validation::command(Ok(id), &body)?;
+    intent(c, f, id, command)
+}
+
+fn intent(c: &Caller, f: &Value, id: i64, body: Command) -> Result<Intent, Error> {
     let Command {
         command,
         slug,
-        spec,
-        ..
-    } = serde_json::from_value(body)
-        .map_err(|_| Error::invalid(json!(["body", "command"]), "Invalid worker command"))?;
+        updater_options,
+    } = body;
     if command == "deploy" {
         owner(c)?;
         let status = array(&f["services"])
@@ -364,7 +331,7 @@ pub fn validate_command(c: &Caller, f: &Value, id: i64, body: Value) -> Result<I
                 )),
             ));
         }
-        if spec.contains_key("settle_seconds") || spec.contains_key("expect_image") {
+        if updater_options {
             return Err(Error::bad(
                 "settle_seconds and expect_image are set by the image updater only.",
             ));
@@ -407,8 +374,10 @@ async fn command(
     Path(raw): Path<String>,
     body: Body,
 ) -> Result<Response, Error> {
+    let body = body.map(|Json(v)| v).unwrap_or_default();
+    let (id, command) = validation::command(worker_id(&raw), &body)?;
     let c = dashboard(user)?;
     let f = state.lock().unwrap().observations(fixture(input));
-    let intent = validate_command(&c, &f, worker_id(&raw)?, object(body)?)?;
+    let intent = intent(&c, &f, id, command)?;
     Ok((Extension(intent), Json(json!({"status":"validated"}))).into_response())
 }

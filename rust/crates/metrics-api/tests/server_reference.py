@@ -26,7 +26,9 @@ tree.body = [
     node for node in tree.body
     if getattr(node, "name", None) in {"_init_metrics", "_refresh_gauges", "_normalize_path"}
     or (isinstance(node, ast.Assign) and node.targets[0].id in
-        {"_PATH_SLUG_RE", "_WORKER_ID_RE", "_KNOWN_PREFIXES", "_REFRESH_TTL"})
+        {"_PATH_SLUG_RE", "_WORKER_ID_RE", "_KNOWN_PREFIXES"})
+    or (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+        and node.target.id == "_REFRESH_TTL")
 ]
 collector = compile(tree, str(source), "exec")
 

@@ -154,18 +154,23 @@ async fn handle(
         .unwrap_or_default();
     let slug = params.get("slug").map_or("", String::as_str);
     let worker_id = if op == Op::Deploy {
-        let invalid = || {
-            Error::model(
-                json!(["query", "worker_id"]),
-                "int_parsing",
-                "Input should be a valid integer, unable to parse string as an integer",
+        let invalid = |worker_id: Option<&str>| {
+            // Only the public worker selector belongs in this error.
+            Error::new(
+                422,
+                json!([{
+                    "loc":["query","worker_id"],
+                    "type":"int_parsing",
+                    "msg":"Input should be a valid integer, unable to parse string as an integer",
+                    "input":worker_id,
+                }]),
             )
         };
         let Query(query) =
-            Query::<HashMap<String, String>>::try_from_uri(req.uri()).map_err(|_| invalid())?;
+            Query::<HashMap<String, String>>::try_from_uri(req.uri()).map_err(|_| invalid(None))?;
         query
             .get("worker_id")
-            .map(|id| id.trim().parse::<i64>().map_err(|_| invalid()))
+            .map(|id| id.trim().parse::<i64>().map_err(|_| invalid(Some(id))))
             .transpose()?
     } else {
         None

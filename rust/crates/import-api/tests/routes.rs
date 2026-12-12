@@ -196,6 +196,93 @@ async fn preview_is_read_only_and_apply_only_remembers_names() {
 }
 
 #[tokio::test]
+async fn validation_inputs_exclude_custom_settings_and_unrelated_query_parameters() {
+    let app = routes();
+    let f = Value::Null;
+    let expected = json!({"detail":[
+        {"loc":["body","name"],"type":"missing","msg":"Field required","input":{}},
+        {"loc":["body","image"],"type":"missing","msg":"Field required","input":{}}
+    ]});
+    for body in [
+        json!({}),
+        json!({"env":[{"key":"DEMO","secret":true,"value":"marker"}],"command":"marker","other":"marker"}),
+    ] {
+        assert_eq!(owner(&app, &f, "POST", CUSTOM, body, 422).await, expected);
+    }
+    let path = "/api/import/drafts/absent/deploy?worker_id=%20bad%20&other=marker";
+    let response = send(&app, "owner", &f, "POST", path, String::new(), 422).await;
+    assert_eq!(
+        response,
+        json!({"detail":[{
+            "loc":["query","worker_id"],"type":"int_parsing","input":" bad ",
+            "msg":"Input should be a valid integer, unable to parse string as an integer"
+        }]})
+    );
+}
+
+#[tokio::test]
+async fn file_errors_preserve_catalog_text_and_never_decode_settings() {
+    let app = routes();
+    let f = Value::Null;
+    for (content, expected) in [
+        ("\u{feff}  {invalid marker", "demo is not valid JSON."),
+        ("{} marker", "demo is not valid JSON."),
+        (
+            r#"{"apps":{}}"#,
+            "Could not tell which tool wrote these files. Pick the tool you used.",
+        ),
+        (
+            " M4B_ENCRYPTED:marker",
+            concat!(
+                "demo is an encrypted money4band 5.0 file. In your money4band folder, run ",
+                "`config edit` with the release file for your system (for example ",
+                "`./Money4Band-linux-amd64 config edit`), or `python run.py config edit` from source. ",
+                "Copy the decrypted JSON it opens, and paste it here."
+            ),
+        ),
+    ] {
+        let body = json!({"files":[{"name":"de\nmo","content":content}], "slugs":["demo"]});
+        for path in [PREVIEW, APPLY] {
+            let error = owner(&app, &f, "POST", path, body.clone(), 400).await;
+            assert_eq!(error, json!({"detail":expected}));
+        }
+    }
+    let body = json!({"files":[{"content":"{"},{"content":"marker\0"}]});
+    let error = owner(&app, &f, "POST", PREVIEW, body, 400).await;
+    assert_eq!(error, json!({"detail":"file 2 is not a text file."}));
+}
+
+#[tokio::test]
+async fn first_notice_is_the_catalog_stop_text_for_the_selected_tool() {
+    let app = routes();
+    let f = fixture();
+    for (id, tool, stop) in [
+        (
+            "one",
+            "money4band",
+            "Stop money4band first: choose 'Stop apps stack' in its menu, or run `docker compose down` in its folder.",
+        ),
+        (
+            "two",
+            "internetincome",
+            "Stop InternetIncome first: run `sudo bash internetIncome.sh --delete` in its folder.",
+        ),
+        (
+            "three",
+            "cashfactory",
+            "Stop CashFactory first: run `docker compose down` in its folder, then remove its Portainer and Watchtower containers, which hold the Docker socket.",
+        ),
+    ] {
+        for source in ["auto", tool] {
+            let body = json!({"source":source,"files":[{"content":id}]});
+            let preview = owner(&app, &f, "POST", PREVIEW, body, 200).await;
+            assert_eq!(preview["source"], tool);
+            assert_eq!(preview["notices"][0], stop);
+        }
+    }
+}
+
+#[tokio::test]
 async fn file_and_body_limits_never_reflect_the_upload() {
     let app = routes();
     let f = fixture();

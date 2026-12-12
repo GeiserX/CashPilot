@@ -116,6 +116,61 @@ async fn role_guards_and_query_precedence() {
 }
 
 #[tokio::test]
+async fn scoped_query_errors_redact_every_input_in_parameter_order() {
+    let replay = Replay::default();
+    let r = replay.routes();
+    let f = direct();
+    let integer = |key: &str| {
+        json!({"type":"int_parsing","loc":["query",key],
+            "msg":"Input should be a valid integer, unable to parse string as an integer"})
+    };
+    let boolean = |key: &str| {
+        json!({"type":"bool_parsing","loc":["query",key],
+            "msg":"Input should be a valid boolean, unable to interpret input"})
+    };
+    for (method, path) in [
+        ("POST", "/api/services/demo/start"),
+        ("POST", "/api/services/demo/stop"),
+        ("POST", "/api/services/demo/restart"),
+        ("GET", "/api/services/demo/logs"),
+        ("DELETE", "/api/services/demo"),
+    ] {
+        let uri = format!("{path}?worker_id=no");
+        assert_eq!(
+            call(&r, &f, "owner", method, &uri, 422).await,
+            json!({"detail":[integer("worker_id")]}),
+            "{path}"
+        );
+    }
+    let logs = "/api/services/demo/logs?instance=x&worker_id=&lines=abc";
+    assert_eq!(
+        call(&r, &f, "owner", "GET", logs, 422).await,
+        json!({"detail":[integer("lines"), integer("worker_id"), integer("instance")]})
+    );
+    let remove = "/api/services/demo?only_if_restore_unfinished=x&allow_delete_critical=&delete_volumes=bad&worker_id=no";
+    assert_eq!(
+        call(&r, &f, "owner", "DELETE", remove, 422).await,
+        json!({"detail":[integer("worker_id"), boolean("delete_volumes"),
+            boolean("allow_delete_critical"), boolean("only_if_restore_unfinished")]})
+    );
+    assert!(replay.records().await.is_none());
+}
+
+#[tokio::test]
+async fn flat_query_errors_keep_rejected_inputs() {
+    let path = "/api/remove/demo?allow_delete_critical=&worker_id=no";
+    assert_eq!(
+        call(&routes(), &direct(), "", "DELETE", path, 422).await,
+        json!({"detail":[
+            {"type":"int_parsing","loc":["query","worker_id"],"input":"no",
+             "msg":"Input should be a valid integer, unable to parse string as an integer"},
+            {"type":"bool_parsing","loc":["query","allow_delete_critical"],"input":"",
+             "msg":"Input should be a valid boolean, unable to interpret input"}
+        ]})
+    );
+}
+
+#[tokio::test]
 async fn heartbeat_projection_keeps_order_unknowns_and_only_public_fields() {
     let f = json!({"workers":[
         {"id":1,"status":"offline","containers":[{"slug":"gone"}]},

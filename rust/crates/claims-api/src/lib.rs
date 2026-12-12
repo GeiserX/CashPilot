@@ -267,15 +267,12 @@ async fn handle(
         )
             .into_response());
     }
-    let caller = request
-        .extensions_mut()
-        .remove::<Caller>()
-        .ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "api.not_authenticated"))?;
-    let fixture = request
-        .extensions_mut()
-        .remove::<Fixture>()
-        .ok_or_else(unavailable)?;
+    let caller = request.extensions_mut().remove::<Caller>();
+    let fixture = request.extensions_mut().remove::<Fixture>();
+    // FastAPI validates query and body parameters before the handler checks the caller.
     let body = validation::parse(op, request).await?;
+    let caller = caller.ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "api.not_authenticated"))?;
+    let fixture = fixture.ok_or_else(unavailable)?;
     op.allow(&caller.role)?;
     let mut scene: Scene = serde_json::from_value(fixture.0).map_err(|_| unavailable())?;
     scene.prepare()?;

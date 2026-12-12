@@ -1,12 +1,14 @@
 //! A daily close and its original observations serve different purposes.
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::LazyLock};
 
 use cashpilot_earnings::Stream;
 use cashpilot_fleet::Rejection;
 use cashpilot_fleet::history::{Catalog, History, IMPORT_LIMIT, Import, Receipt};
 use chrono::NaiveDate;
+use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::validation::{self, MISSING, MODEL, Problem, STRING, invalid, required_string};
 use super::{Error, array, text};
 
 pub struct Original {
@@ -75,7 +77,7 @@ impl<'a> Batch<'a> {
             let slug = text(&row["slug"]).trim();
             let stream = if !slug.is_empty() && catalog.catalog.contains(slug) {
                 let invalid_id = || {
-                    Error::invalid(
+                    Error::value_error(
                         json!(["body", "readings", index, "account_id"]),
                         "Invalid account ID",
                     )
@@ -134,53 +136,113 @@ pub(crate) fn catalog(f: &Value) -> Catalog {
     }
 }
 
+// Keep the fleet model as the authority for valid batches. When client_id is
+// invalid, collect independent list errors too, in EarningsImport field order.
+pub(super) fn parse(body: Value, today: &str) -> Result<Import, Error> {
+    let list_error =
+        || Problem("list_type", "Input should be a valid list").at(json!(["body", "readings"]));
+    if let Err(problem) = validation::client_id(&body) {
+        let mut errors = vec![problem];
+        match body.get("readings") {
+            Some(Value::Array(rows)) => reading_errors(rows, today, &mut errors),
+            Some(_) => errors.push(list_error()),
+            None => (),
+        }
+        return Err(invalid(errors));
+    }
+    // Once client_id is a string, only the optional list can fail to decode.
+    Import::deserialize(body).map_err(|_| invalid(vec![list_error()]))
+}
+
 fn invalid_batch(body: &Import, today: &str) -> Error {
-    if body.readings.len() > IMPORT_LIMIT {
-        return Error::invalid(
+    let mut errors = Vec::new();
+    reading_errors(&body.readings, today, &mut errors);
+    if errors.is_empty() {
+        return Error::value_error(
             json!(["body", "readings"]),
-            "List should have at most 2000 items",
+            "Invalid readings or fixture date",
         );
     }
-    // Locate schema errors without echoing any input values.
-    for (index, row) in body.readings.iter().enumerate() {
-        for (field, valid) in [
-            ("slug", row["slug"].is_string()),
-            ("balance", row["balance"].is_number()),
-            ("date", row["date"].is_string()),
-            ("currency", row.get("currency").is_none_or(Value::is_string)),
-            (
-                "fx_rate_usd",
-                row["fx_rate_usd"].is_null() || row["fx_rate_usd"].is_number(),
-            ),
-        ] {
-            if !valid {
-                return Error::invalid(
-                    json!(["body", "readings", index, field]),
-                    "Invalid reading",
-                );
+    invalid(errors)
+}
+
+fn reading_errors(rows: &[Value], today: &str, errors: &mut Vec<Value>) {
+    if rows.len() > IMPORT_LIMIT {
+        errors.push(json!({
+            "type": "too_long", "loc": ["body", "readings"],
+            "msg": format!("List should have at most {IMPORT_LIMIT} items after validation, not {}", rows.len())
+        }));
+        return;
+    }
+    for (index, row) in rows.iter().enumerate() {
+        if !row.is_object() {
+            errors.push(MODEL.at(json!(["body", "readings", index])));
+            continue;
+        }
+        // Keep the model declaration order even when several fields fail.
+        let mut report = |field: &str, problem: Problem| {
+            errors.push(problem.at(json!(["body", "readings", index, field])));
+        };
+        if let Err(problem) = required_string(row.get("slug")) {
+            report("slug", problem);
+        }
+        if let Some(problem) = number_error(row.get("balance")) {
+            report("balance", problem);
+        }
+        match required_string(row.get("date")) {
+            Err(problem) => report("date", problem),
+            Ok(date) => {
+                if let Some(problem) = date_error(date.trim(), today) {
+                    report("date", problem);
+                }
             }
         }
-        let date = text(&row["date"]).trim();
-        let message = if date.len() != 10
-            || !date.bytes().enumerate().all(|(i, c)| {
-                if matches!(i, 4 | 7) {
-                    c == b'-'
-                } else {
-                    c.is_ascii_digit()
-                }
-            }) {
-            "date must be YYYY-MM-DD"
-        } else if date.starts_with("0000") || date.parse::<NaiveDate>().is_err() {
-            "date must be a real calendar date"
-        } else if date > today {
-            "date cannot be in the future"
-        } else {
-            continue;
-        };
-        return Error::invalid(json!(["body", "readings", index, "date"]), message);
+        if row.get("currency").is_some_and(|v| !v.is_string()) {
+            report("currency", STRING);
+        }
+        if !row["fx_rate_usd"].is_null()
+            && let Some(problem) = number_error(row.get("fx_rate_usd"))
+        {
+            report("fx_rate_usd", problem);
+        }
     }
-    Error::invalid(
-        json!(["body", "readings"]),
-        "Invalid readings or fixture date",
-    )
+}
+
+fn number_error(value: Option<&Value>) -> Option<Problem> {
+    Some(match value {
+        None => MISSING,
+        Some(Value::Number(_)) => return None,
+        Some(Value::String(s)) => match s.trim().parse::<f64>() {
+            Ok(n) if !n.is_finite() => Problem("finite_number", "Input should be a finite number"),
+            Err(_) => Problem(
+                "float_parsing",
+                "Input should be a valid number, unable to parse string as a number",
+            ),
+            Ok(_) => Problem("float_type", "Input should be a valid number"),
+        },
+        _ => Problem("float_type", "Input should be a valid number"),
+    })
+}
+
+fn date_error(date: &str, today: &str) -> Option<Problem> {
+    static EN: LazyLock<Value> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("en.json")).expect("English date messages")
+    });
+    let key = if date.len() != 10
+        || !date.bytes().enumerate().all(|(i, c)| match i {
+            4 | 7 => c == b'-',
+            _ => c.is_ascii_digit(),
+        }) {
+        "api.date_must_yyyy_mm_dd"
+    } else if date.starts_with("0000") || date.parse::<NaiveDate>().is_err() {
+        "api.date_must_real_calendar_date"
+    } else if date > today {
+        "api.date_cannot_future"
+    } else {
+        return None;
+    };
+    Some(Problem(
+        "value_error",
+        EN[key].as_str().expect("date message"),
+    ))
 }

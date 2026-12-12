@@ -433,14 +433,21 @@ async fn batch_limit_counts_input_even_for_duplicate_days() {
 async fn calendar_validation_precedes_identity_lookup_and_has_a_field_location() {
     let app = routes();
     let f = fixture();
-    for date in ["bad", "2026-02-29", "2026-02-01"] {
+    for (date, message) in [
+        ("bad", "Value error, date must be YYYY-MM-DD"),
+        (
+            "2026-02-29",
+            "Value error, date must be a real calendar date",
+        ),
+        ("2026-02-01", "Value error, date cannot be in the future"),
+    ] {
         let body =
             json!({"client_id":"missing","readings":[{"slug":"unknown","date":date,"balance":1}]});
         let (code, result) = upload(&app, &f, 99, body).await;
         assert_eq!(code, 422);
         assert_eq!(
-            result["detail"][0]["loc"],
-            json!(["body", "readings", 0, "date"])
+            result,
+            json!({"detail":[{"loc":["body", "readings", 0, "date"],"type":"value_error","msg":message}]})
         );
     }
     assert_eq!(upload(&app, &f, 1, json!({"readings":[]})).await.0, 422);
@@ -475,4 +482,94 @@ async fn enrollment_boundary_and_public_address_warning() {
             .1["locked_out"],
         false
     );
+}
+
+#[tokio::test]
+async fn worker_path_and_body_errors_are_typed_and_redacted() {
+    let app = routes();
+    let f = fixture();
+    let path_error = json!({
+        "type":"int_parsing", "loc":["path","worker_id"],
+        "msg":"Input should be a valid integer, unable to parse string as an integer"
+    });
+    for method in ["GET", "DELETE"] {
+        assert_eq!(
+            send(&app, &f, "owner", 1, method, "/bad", Value::Null).await,
+            (422, json!({"detail":[path_error]}), None)
+        );
+    }
+    let missing_client =
+        json!({"type":"missing","loc":["body","client_id"],"msg":"Field required"});
+    for path in ["/earnings-import", "/retire"] {
+        assert_eq!(
+            send(&app, &f, "worker", 1, "POST", path, json!({})).await,
+            (422, json!({"detail":[missing_client]}), None)
+        );
+    }
+    let command_type = json!({"type":"string_type","loc":["body","command"],"msg":"Input should be a valid string"});
+    let spec_type = json!({"type":"dict_type","loc":["body","spec"],"msg":"Input should be a valid dictionary"});
+    for (input, error) in [
+        (
+            json!({}),
+            json!({"type":"missing","loc":["body","command"],"msg":"Field required"}),
+        ),
+        (json!({"command":2}), command_type.clone()),
+        (json!({"command":"stop","spec":[]}), spec_type.clone()),
+    ] {
+        assert_eq!(
+            send(&app, &f, "owner", 1, "POST", "/77/command", input).await,
+            (422, json!({"detail":[error]}), None)
+        );
+    }
+    let input = json!({"command":null,"spec":["private"],"step_up_password":{"hidden":true}});
+    assert_eq!(
+        send(&app, &f, "owner", 1, "POST", "/bad/command", input).await,
+        (
+            422,
+            json!({"detail":[path_error, command_type, spec_type,
+                {"type":"string_type","loc":["body","step_up_password"],"msg":"Input should be a valid string"}
+            ]}),
+            None
+        )
+    );
+}
+
+#[tokio::test]
+async fn invalid_readings_report_every_field_in_model_order_without_committing() {
+    let state = Shared::default();
+    let app = routes_with_state(state.clone());
+    let f = fixture();
+    let missing = json!([
+        {"loc":["body","readings",0,"slug"],"type":"missing","msg":"Field required"},
+        {"loc":["body","readings",0,"balance"],"type":"missing","msg":"Field required"}
+    ]);
+    let body = json!({"client_id":"desk","readings":[{"date":"2024-01-01"}]});
+    assert_eq!(
+        upload(&app, &f, 1, body).await,
+        (422, json!({"detail":missing}))
+    );
+
+    let body = json!({"client_id":null,"readings":[
+        {"slug":"grass","balance":1,"date":"2024-02-29"},
+        {"date":"2024-02-30","balance":null,"slug":2,"currency":false,"fx_rate_usd":"NaN"},
+        {"slug":"unmapped","balance":2,"date":"bad"}
+    ]});
+    assert_eq!(
+        upload(&app, &f, 1, body).await,
+        (
+            422,
+            json!({"detail":[
+                {"loc":["body","client_id"],"type":"string_type","msg":"Input should be a valid string"},
+                {"loc":["body","readings",1,"slug"],"type":"string_type","msg":"Input should be a valid string"},
+                {"loc":["body","readings",1,"balance"],"type":"float_type","msg":"Input should be a valid number"},
+                {"loc":["body","readings",1,"date"],"type":"value_error","msg":"Value error, date must be a real calendar date"},
+                {"loc":["body","readings",1,"currency"],"type":"string_type","msg":"Input should be a valid string"},
+                {"loc":["body","readings",1,"fx_rate_usd"],"type":"finite_number","msg":"Input should be a finite number"},
+                {"loc":["body","readings",2,"date"],"type":"value_error","msg":"Value error, date must be YYYY-MM-DD"}
+            ]})
+        )
+    );
+    let directory = state.lock().unwrap();
+    assert!(directory.imports.originals().is_empty());
+    assert!(directory.imports.series().is_empty());
 }

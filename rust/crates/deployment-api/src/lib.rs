@@ -3,9 +3,11 @@
 mod plan;
 mod preflight;
 mod risk;
+mod validation;
 pub use plan::{catalog_fingerprint, device_hostname};
 pub use preflight::assess;
 pub use risk::{coverage, deploy_risk, disclosure, parse_verdict};
+use validation::Validation;
 
 use axum::{
     Extension, Json, Router,
@@ -172,30 +174,10 @@ fn error(code: StatusCode, detail: impl Into<Value>) -> Error {
     let detail: Value = detail.into();
     (code, Json(json!({"detail":detail})))
 }
-fn invalid(location: Value, kind: &str, message: &str, input: Value) -> Error {
-    error(
-        StatusCode::UNPROCESSABLE_ENTITY,
-        json!([{"type":kind,"loc":location,"msg":message,"input":input}]),
-    )
-}
 fn query(raw: Option<&str>) -> HashMap<String, String> {
     url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes())
         .into_owned()
         .collect()
-}
-fn number(q: &HashMap<String, String>, key: &str) -> Result<Option<i64>, Error> {
-    q.get(key)
-        .map(|s| {
-            s.trim().parse().map_err(|_| {
-                invalid(
-                    json!(["query", key]),
-                    "int_parsing",
-                    "Input should be a valid integer, unable to parse string as an integer",
-                    json!(s),
-                )
-            })
-        })
-        .transpose()
 }
 fn context<'a>(
     app: &'a App,
@@ -272,8 +254,10 @@ async fn read(
         Op::Risk => deploy_risk(svc, &m),
         Op::Preflight => {
             let q = query(uri.query());
-            let id = number(&q, "worker_id")?;
-            let instances = number(&q, "instances")?;
+            let mut validation = Validation::default();
+            let id = validation.number(&q, "worker_id");
+            let instances = validation.number(&q, "instances");
+            validation.finish()?;
             if let Some(id) = id
                 && worker(&f, id).is_null()
             {
@@ -317,8 +301,9 @@ async fn write(
     body: Bytes,
 ) -> Result<([(&'static str, &'static str); 1], Json<Value>), Error> {
     let (m, f) = context(&app, &headers, fixture, caller, true)?;
-    let id = number(&query(uri.query()), "worker_id")?;
-    let body = plan::request(op, &body)?;
+    let mut validation = Validation::default();
+    let id = validation.number(&query(uri.query()), "worker_id");
+    let body = plan::request(op, &body, validation)?;
     let svc = app.snapshot.catalog.get(&slug).map(Service::data);
     let result = app.plans.lock().expect("plan state").apply(plan::Input {
         op,

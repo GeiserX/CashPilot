@@ -58,6 +58,80 @@ fn int_field(source: &str, key: &str, value: &Value, errors: &mut Vec<Value>) ->
     0
 }
 
+// Given a prefix inside a JSON string, find the opening quote, skipping escaped quotes.
+fn before_string(text: &str) -> &str {
+    for (i, _) in text.rmatch_indices('"') {
+        let prefix = &text[..i];
+        let escapes = prefix.len() - prefix.trim_end_matches('\\').len();
+        if escapes.is_multiple_of(2) {
+            return prefix;
+        }
+    }
+    text
+}
+
+// FastAPI reports the JSON decoder's reason and zero-based character position.
+// serde_json exposes line and byte column, with the syntax reason only in Display.
+fn json_error(bytes: &[u8], err: serde_json::Error) -> Failure {
+    let byte = if err.is_eof() {
+        bytes.len()
+    } else {
+        let line_start = bytes
+            .split_inclusive(|b| *b == b'\n')
+            .take(err.line().saturating_sub(1))
+            .map(<[u8]>::len)
+            .sum::<usize>();
+        line_start + err.column().saturating_sub(1)
+    };
+    let before = String::from_utf8_lossy(&bytes[..byte]);
+    let prefix = before.trim_end();
+    let mut position: &str = &before;
+    let diagnostic = err.to_string();
+    let reason = diagnostic.split(" at line ").next().unwrap_or_default();
+    let message = match reason {
+        "key must be a string" => "Expecting property name enclosed in double quotes",
+        "EOF while parsing an object" if prefix.ends_with(['{', ',']) => {
+            "Expecting property name enclosed in double quotes"
+        }
+        "EOF while parsing an object"
+            if prefix
+                .strip_suffix('"')
+                .is_some_and(|text| before_string(text).trim_end().ends_with(['{', ','])) =>
+        {
+            "Expecting ':' delimiter"
+        }
+        "expected `:`" => "Expecting ':' delimiter",
+        "EOF while parsing a list" if prefix.ends_with(['[', ',']) => "Expecting value",
+        "EOF while parsing an object"
+        | "EOF while parsing a list"
+        | "expected `,` or `}`"
+        | "expected `,` or `]`" => "Expecting ',' delimiter",
+        "trailing characters" => "Extra data",
+        "trailing comma" => {
+            position = prefix.strip_suffix(',').unwrap_or(prefix);
+            if bytes.get(byte) == Some(&b']') {
+                "Illegal trailing comma before end of array"
+            } else {
+                "Illegal trailing comma before end of object"
+            }
+        }
+        "EOF while parsing a string" => {
+            position = before_string(&before);
+            "Unterminated string starting at"
+        }
+        "invalid escape" => {
+            position = before.strip_suffix('\\').unwrap_or(&before);
+            "Invalid \\escape"
+        }
+        _ => "Expecting value",
+    };
+    let offset = position.chars().count();
+    invalid(vec![json!({
+        "type":"json_invalid", "loc":["body",offset], "msg":"JSON decode error",
+        "input":{}, "ctx":{"error":message}
+    })])
+}
+
 async fn body(request: Request) -> Result<Value, Failure> {
     let is_json = request
         .headers()
@@ -87,22 +161,7 @@ async fn body(request: Request) -> Result<Value, Failure> {
     } else if !is_json {
         json!(String::from_utf8_lossy(&bytes))
     } else {
-        serde_json::from_slice(&bytes).map_err(|err| {
-            let offset = if err.is_eof() {
-                bytes.len()
-            } else {
-                bytes
-                    .split(|b| *b == b'\n')
-                    .take(err.line().saturating_sub(1))
-                    .map(|line| line.len() + 1)
-                    .sum::<usize>()
-                    + err.column().saturating_sub(1)
-            };
-            invalid(vec![
-                json!({"type":"json_invalid", "loc":["body",offset], "msg":"JSON decode error",
-                "input":{}, "ctx":{"error":err.to_string()}}),
-            ])
-        })?
+        serde_json::from_slice(&bytes).map_err(|err| json_error(&bytes, err))?
     };
     if input.is_object() {
         return Ok(input);

@@ -426,3 +426,112 @@ async fn preview_for_unrecorded_worker_respects_typed_name_and_hostname() {
         assert_eq!(result["missing"], json!([]));
     }
 }
+
+#[tokio::test]
+async fn deployment_validation_reports_redacted_field_errors() {
+    let app = routes();
+    let int_message = "Input should be a valid integer, unable to parse string as an integer";
+    let deploy = "/api/deploy/absent";
+    for (path, body, location, kind, message) in [
+        (
+            "/api/services/honeygain/preflight?instances=invalid",
+            None,
+            json!(["query", "instances"]),
+            "int_parsing",
+            int_message,
+        ),
+        (
+            "/api/services/honeygain/drift/ignore",
+            None,
+            json!(["query", "worker_id"]),
+            "missing",
+            "Field required",
+        ),
+        (
+            "/api/services/honeygain/drift/ignore?worker_id=invalid",
+            None,
+            json!(["query", "worker_id"]),
+            "int_parsing",
+            int_message,
+        ),
+        (deploy, None, json!(["body"]), "missing", "Field required"),
+        (
+            "/api/deploy/absent?worker_id=invalid",
+            Some(json!({})),
+            json!(["query", "worker_id"]),
+            "int_parsing",
+            int_message,
+        ),
+        (
+            deploy,
+            Some(json!({"replace_existing": 1})),
+            json!(["body", "replace_existing"]),
+            "bool_type",
+            "Input should be a valid boolean",
+        ),
+        (
+            deploy,
+            Some(json!({"env": {"SYNTHETIC_NAME": false}})),
+            json!(["body", "env", "<environment key>"]),
+            "string_type",
+            "Input should be a valid string",
+        ),
+        (
+            deploy,
+            Some(json!({"instances": "invalid"})),
+            json!(["body", "instances"]),
+            "int_parsing",
+            int_message,
+        ),
+        (
+            deploy,
+            Some(json!({"route_acknowledged": [3]})),
+            json!(["body", "route_acknowledged", 0]),
+            "string_type",
+            "Input should be a valid string",
+        ),
+        (
+            deploy,
+            Some(json!({"expected_containers": []})),
+            json!(["body", "expected_containers"]),
+            "dict_type",
+            "Input should be a valid dictionary",
+        ),
+    ] {
+        let result = call(&app, path, "owner", &json!({}), body, 422).await;
+        assert_eq!(
+            result,
+            json!({"detail":[{"type":kind,"loc":location,"msg":message}]}),
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn deploy_routes_collect_nested_errors_in_schema_order_after_owner_check() {
+    let app = routes();
+    let body = json!({
+        "route_acknowledged": ["first", false, 3],
+        "expected_containers": {"copy": 2},
+        "env": {"SYNTHETIC_KEY": ["invented value"]},
+    });
+    for path in [DEPLOY, NAMES, COPIES] {
+        let path = format!("{path}?worker_id=invalid");
+        for (role, status) in [("", 401), ("writer", 403)] {
+            let response = call(&app, &path, role, &json!({}), Some(body.clone()), status).await;
+            assert!(response["detail"].is_string());
+        }
+        let response = call(&app, &path, "owner", &json!({}), Some(body.clone()), 422).await;
+        assert_eq!(
+            response,
+            json!({"detail":[
+                {"type":"int_parsing","loc":["query","worker_id"],"msg":"Input should be a valid integer, unable to parse string as an integer"},
+                {"type":"string_type","loc":["body","env","<environment key>"],"msg":"Input should be a valid string"},
+                {"type":"string_type","loc":["body","expected_containers","copy"],"msg":"Input should be a valid string"},
+                {"type":"string_type","loc":["body","route_acknowledged",1],"msg":"Input should be a valid string"},
+                {"type":"string_type","loc":["body","route_acknowledged",2],"msg":"Input should be a valid string"}
+            ]}),
+            "{path}"
+        );
+    }
+}

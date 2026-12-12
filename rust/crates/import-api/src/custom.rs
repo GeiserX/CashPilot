@@ -74,7 +74,9 @@ fn model(body: &Value) -> Result<(), Error> {
         let loc = json!(["body", key]);
         match body.get(key) {
             None if matches!(key, "name" | "image") => {
-                errors.push(json!({"loc":loc,"type":"missing","msg":"Field required"}))
+                // A missing field normally includes the whole parent object. Keep
+                // the object shape without reflecting env, command or extra keys.
+                errors.push(json!({"loc":loc,"type":"missing","msg":"Field required","input":{}}))
             }
             Some(v) if key == "env" => {
                 if !v.is_array() {

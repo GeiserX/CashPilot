@@ -175,6 +175,14 @@ struct Options {
 impl Options {
     fn parse(endpoint: Endpoint, query: &HashMap<String, String>) -> Result<Self> {
         let mut errors = vec![];
+        let mut invalid = |key: &str, raw: &str, kind: &str, msg: &str| {
+            // Python omits input and context on every /api/services/ validation error.
+            let mut detail = json!({"type":kind,"loc":["query",key],"msg":msg});
+            if !endpoint.scoped {
+                detail["input"] = json!(raw);
+            }
+            errors.push(detail);
+        };
         let mut number = |key: &str| -> Option<i64> {
             let raw = query.get(key)?;
             let trimmed = raw.trim();
@@ -184,8 +192,12 @@ impl Options {
             };
             text.parse()
                 .map_err(|_| {
-                    errors.push(json!({"type":"int_parsing","loc":["query",key],"input":raw,
-                "msg":"Input should be a valid integer, unable to parse string as an integer"}))
+                    invalid(
+                        key,
+                        raw,
+                        "int_parsing",
+                        "Input should be a valid integer, unable to parse string as an integer",
+                    )
                 })
                 .ok()
         };
@@ -194,6 +206,7 @@ impl Options {
             lines: 50,
             ..Self::default()
         };
+        // FastAPI reports errors in parameter declaration order, regardless of query order.
         if endpoint.action == Action::Logs {
             opts.lines = number("lines").unwrap_or(50).min(1000);
         }
@@ -210,9 +223,11 @@ impl Options {
                     "true" | "yes" | "on" | "t" | "y" | "1" => true,
                     "false" | "no" | "off" | "f" | "n" | "0" => false,
                     _ => {
-                        errors.push(
-                            json!({"type":"bool_parsing","loc":["query",key],"input":raw,
-                            "msg":"Input should be a valid boolean, unable to interpret input"}),
+                        invalid(
+                            key,
+                            raw,
+                            "bool_parsing",
+                            "Input should be a valid boolean, unable to interpret input",
                         );
                         false
                     }
