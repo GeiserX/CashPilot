@@ -10,14 +10,18 @@ on:
 permissions:
   contents: read
 
+# Three jobs. `checks` runs the browser-free harnesses and the real-browser
+# checks. `pytest` runs the whole suite, split into shards that run at once:
+# in one job it took about 17 minutes under coverage, and a PR waited about
+# 23. `test` is the check branch protection requires: it passes only when
+# every other job passed, every collected test ran in exactly one shard, and
+# the combined coverage reaches 90%.
 jobs:
-  test:
+  checks:
     runs-on: ubuntu-latest
-    # A green run takes about 17 minutes, most of it the suite under coverage; it
-    # took 37 to 44 until the socket-policy tests stopped reparsing the catalog.
     # On 2026-11-14 a hung test held runners until GitHub's six-hour default
     # and queued every other PR behind them.
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -222,12 +226,121 @@ jobs:
             THEME="$t" ./scripts/fleet_overflow_check.sh
           done
 
+  pytest:
+    name: pytest (shard ${{ matrix.shard }} of 4)
+    runs-on: ubuntu-latest
+    # One shard takes about a quarter of the 17 minutes. A hung test still
+    # ends its shard long before GitHub's six-hour default.
+    timeout-minutes: 30
+    strategy:
+      # Every shard runs to the end, so one red run lists every failure.
+      fail-fast: false
+      matrix:
+        # Change the count here and in the two "of 4" / "/4" below together;
+        # tests/test_ci_shards.py fails when they disagree.
+        shard: [1, 2, 3, 4]
+    env:
+      CASHPILOT_TEST_SHARD: ${{ matrix.shard }}/4
+      CASHPILOT_TEST_SHARD_REPORT: shard-report-${{ matrix.shard }}.json
+      COVERAGE_FILE: .coverage.shard-${{ matrix.shard }}
+      # tests/test_proxy_tunnel_real_docker.py runs only with this set. The
+      # runner has a Docker daemon, and nothing else ran these tests.
+      CASHPILOT_REAL_DOCKER: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Tags are needed by the compose-pin drift test, which compares the
+          # pinned image tag against the newest RELEASED version. checkout does
+          # not fetch tags by default, so without this the test finds none and
+          # skips — decorative in the one place it is meant to run.
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+
+      # Some tests run the node harnesses themselves.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      # The backup block's zsh tests skip without zsh, and the runner has none.
+      - name: Install zsh
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends zsh
+
+      # From the lockfile, for the reason given in the checks job.
+      - name: Install uv
+        run: pip install uv --quiet
+
+      - name: Install dependencies
+        run: uv sync --frozen --extra dev
+
       # One pass only. The suite used to run twice, plain and then with
       # coverage, and the two passes together reached the 45-minute timeout
       # (run 46113417282, 2026-11-28). The coverage pass fails on the same
-      # test failures, so the plain pass proved nothing extra.
-      - name: Run tests with coverage
-        run: uv run pytest tests/ --tb=short --cov=app --cov-report=term-missing --cov-report=xml --cov-fail-under=90
+      # test failures, so the plain pass proved nothing extra. Each shard
+      # collects the whole suite and keeps its own modules (tests/shards.py);
+      # -rs lists every skipped test with its reason.
+      - name: Run this shard of the tests with coverage
+        run: uv run pytest tests/ --tb=short -rs --cov=app --cov-report=
+
+      - name: Keep the shard's coverage and report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-shard-${{ matrix.shard }}
+          path: |
+            .coverage.shard-${{ matrix.shard }}
+            shard-report-${{ matrix.shard }}.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+
+  test:
+    needs: [checks, pytest]
+    # Runs when a shard failed too, so the required check is red, never
+    # skipped: a skipped required check can read as passed.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Every check and every shard passed
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          SHARDS: ${{ needs.pytest.result }}
+        run: |
+          echo "checks: $CHECKS, shards: $SHARDS"
+          [ "$CHECKS" = success ] && [ "$SHARDS" = success ]
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+
+      - name: Install uv
+        run: pip install uv --quiet
+
+      - name: Install dependencies
+        run: uv sync --frozen --extra dev
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-shard-*
+          path: shards
+          merge-multiple: true
+
+      # A shard that ran nothing, or a split that lost a module, would make
+      # the suite smaller with every job still green.
+      - name: Every collected test ran in exactly one shard
+        run: python -I .github/scripts/test-shards-check.py shards
+
+      - name: Combined coverage
+        run: |
+          uv run coverage combine shards
+          uv run coverage report --show-missing --fail-under=90
+          uv run coverage xml -o coverage.xml
 
       - name: Upload coverage reports
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
