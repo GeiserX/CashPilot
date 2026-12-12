@@ -3,7 +3,7 @@ use axum::{
     Json,
     response::{IntoResponse, Response},
 };
-use cashpilot_earnings::{Amounts, Day, Ledger, Reading, RecordedValue, Stream};
+use cashpilot_earnings::{Amounts, Day, Ledger, Reading, RecordedValue, Report, Stream};
 use cashpilot_payouts::{
     Cashout, Payout, Rates as PayoutRates, Tier, cashout_eligibility, server_totals,
 };
@@ -11,6 +11,7 @@ use cashpilot_pricing::{Rates, is_points};
 use chrono::{DateTime, Datelike, NaiveDate};
 use serde::Serialize;
 use serde_json::{Value, json};
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Synthetic service metadata. Supply the translated notes and the tier for
@@ -386,6 +387,35 @@ impl Snapshot {
         through: i64,
         context: Context<'_>,
     ) -> Result<Self, SnapshotError> {
+        let unique = platforms.iter().copied().collect::<BTreeSet<_>>();
+        Self::project(
+            unique
+                .into_iter()
+                .map(|slug| (slug, ledger.report(slug, through))),
+            through,
+            context,
+        )
+    }
+
+    /// Borrow the very same reports as the dashboard and exporter. The
+    /// caller supplies a single inventory and its inclusive UTC cutoff.
+    pub fn from_reports(
+        reports: &BTreeMap<String, Report>,
+        through: Day,
+        context: Context<'_>,
+    ) -> Result<Self, SnapshotError> {
+        Self::project(
+            reports.iter().map(|(slug, report)| (slug.as_str(), report)),
+            through,
+            context,
+        )
+    }
+
+    fn project<'a, R: Borrow<Report>>(
+        reports: impl IntoIterator<Item = (&'a str, R)>,
+        through: Day,
+        context: Context<'_>,
+    ) -> Result<Self, SnapshotError> {
         checked_date(through)?;
         let fiat = quotes(&context.rates.fiat);
         let tokens = quotes(&context.rates.crypto_usd);
@@ -400,8 +430,15 @@ impl Snapshot {
         let mut per_day = BTreeMap::new();
         let mut history = Vec::new();
 
-        for slug in platforms.iter().copied().collect::<BTreeSet<_>>() {
-            let report = ledger.report(slug, through);
+        for (slug, report) in reports {
+            let report = report.borrow();
+            if report
+                .days
+                .last_key_value()
+                .is_some_and(|(&day, _)| day > through)
+            {
+                return Err(SnapshotError::InvalidDate);
+            }
             let service = context.services.get(slug).copied().unwrap_or_default();
             for (currency, &amount) in &report.total.balances {
                 // Retired streams can still have newer rows in daily history.
@@ -424,26 +461,32 @@ impl Snapshot {
                 let balance = Balance {
                     currency,
                     amount,
-                    previous: report.previous[currency],
-                    largest: report.largest[currency],
+                    previous: *report
+                        .previous
+                        .get(currency)
+                        .ok_or(SnapshotError::InvalidReading)?,
+                    largest: *report
+                        .largest
+                        .get(currency)
+                        .ok_or(SnapshotError::InvalidReading)?,
                 };
                 breakdown.push((
                     amount,
                     service.entry(slug, balance, &updated.to_string(), payout_rates),
                 ));
             }
-            for (day, figures) in report.days {
+            for (&day, figures) in &report.days {
                 let date = checked_date(day)?.to_string();
                 if let Some(gain) = figures.accrued_usd {
                     *per_day.entry(day).or_insert(0.0) += gain;
                 }
-                for (currency, balance) in figures.balances {
+                for (currency, &balance) in &figures.balances {
                     history.push(HistoryRow {
                         day,
                         date: date.clone(),
                         platform: slug.to_owned(),
                         balance,
-                        currency,
+                        currency: currency.clone(),
                     });
                 }
             }
