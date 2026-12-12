@@ -1,13 +1,15 @@
-use super::{Failed, IO_LIMIT, Jobs, Stamp, Stamps};
+use super::{Command, Failed, Gather, IO_LIMIT, Jobs, Stamp, Stamps};
 use cashpilot_scheduler::{Action, Job, Outcome, Run};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
+use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, Id, JoinError, JoinSet};
 use tokio::time::timeout;
 
 /// Join errors do not carry the task output. Keep run identity outside each
 /// future so panics and aborted jobs can still release exactly their own lock.
 pub(super) struct Tasks<J, S> {
+    commands: mpsc::Sender<Command>,
     pub jobs: Arc<J>,
     pub stamps: Arc<S>,
     pub running: JoinSet<Outcome>,
@@ -18,8 +20,9 @@ pub(super) struct Tasks<J, S> {
 }
 
 impl<J: Jobs, S: Stamps> Tasks<J, S> {
-    pub fn new(jobs: J, stamps: S) -> Self {
+    pub fn new(jobs: J, stamps: S, commands: mpsc::Sender<Command>) -> Self {
         Self {
+            commands,
             jobs: Arc::new(jobs),
             stamps: Arc::new(stamps),
             running: JoinSet::new(),
@@ -35,7 +38,16 @@ impl<J: Jobs, S: Stamps> Tasks<J, S> {
         match action {
             Action::Run(run) => {
                 let jobs = self.jobs.clone();
-                let handle = self.running.spawn(async move { jobs.run(run).await });
+                let handle = if run.job == Job::Collect {
+                    let gather = Gather {
+                        run,
+                        commands: self.commands.clone(),
+                    };
+                    self.running
+                        .spawn(async move { jobs.collect(run, gather).await })
+                } else {
+                    self.running.spawn(async move { jobs.run(run).await })
+                };
                 self.handles.insert(handle.id(), (run, handle));
             }
             Action::Cancel(run) => {
@@ -107,20 +119,14 @@ impl<J: Jobs, S: Stamps> Tasks<J, S> {
         }
     }
 
-    pub fn written(
-        &mut self,
-        result: Result<Result<(), Failed>, JoinError>,
-    ) -> Option<(Run, bool)> {
+    pub fn written(&mut self, result: Result<Result<(), Failed>, JoinError>) -> (Stamp, bool) {
         let saved = matches!(result, Ok(Ok(())));
         if !saved {
             self.failed_writes = self.failed_writes.saturating_add(1);
         }
         let stamp = self.writes.pop_front().expect("tracked write");
         self.write_front();
-        match stamp {
-            Stamp::Attempt(run) => Some((run, saved)),
-            Stamp::Success | Stamp::Vacuum(_) => None,
-        }
+        (stamp, saved)
     }
 
     pub async fn drain(&mut self) {

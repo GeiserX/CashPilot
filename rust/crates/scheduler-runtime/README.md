@@ -1,6 +1,6 @@
 # CashPilot scheduler runtime
 
-This library drives `cashpilot-scheduler` at Rust revision `21e0b0dc` on
+This library drives `cashpilot-scheduler` on
 Tokio 1. It owns the scheduler, the timer wait, all job tasks and the stamp
 writer. Applications supply the actual operations. The crate opens no
 connections and uses no credentials or environment variables.
@@ -43,7 +43,7 @@ not imply that the job or its write succeeded. Requests after shutdown
 return `Stopped`.
 
 `snapshot` reports the clock, collection health, active runs including
-pending attempts, next interval times, release stamps, outstanding writes
+pending attempts, next interval times, release stamps, the last saved vacuum time, outstanding writes
 and write failures. A successful snapshot means the scheduler is running.
 `Jobs::observe` receives every dispatched action in order, including
 misses, failures, overlaps and cancellations. Keep this callback short and
@@ -72,6 +72,10 @@ The reference is CashPilot server `c3c833f4`, especially `lifespan`,
   inside the collection job to `COLLECTOR_CONCURRENCY`. Return
   `Outcome::Collection { configured, platforms_ok }` for a completed gather
   even when every provider failed. Use `Failed` for a run-level failure.
+  If work after gathering can fail, override `Jobs::collect` and await
+  `gather.finished()` as soon as the gather returns. This sets the settling
+  flag before postprocessing. A job that returns its gather outcome directly
+  can use the default implementation, which calls `Jobs::run`.
   A worker panic is treated as failure. Job identity survives a panic or
   abort, so a timed-out collection keeps its lock until its task exits.
 * Implement `Stamps::save` as a cancellation-safe, committed write.
@@ -79,7 +83,9 @@ The reference is CashPilot server `c3c833f4`, especially `lifespan`,
   acknowledgement starts the collection deadline. A failed attempt write
   prevents collection. `Success` replaces that status with true. A failed
   success write preserves in-memory health. `Vacuum(at)` saves the UTC
-  completion time since the Unix epoch. A single FIFO writer prevents an
+  completion time since the Unix epoch. Only a successful write advances the
+  cooldown. A failure or timeout preserves the previous saved time.
+  A single FIFO writer prevents an
   old success from overwriting a newer attempt while other jobs continue.
 * Shutdown stops the listener and scheduler, cancels and joins jobs and
   the stamp writer, stops IP checks, closes the database and finally
@@ -104,9 +110,7 @@ timeout and can be interrupted with the control handle.
 
 The host implements the startup checks, provider calls, persistence format,
 fleet and IP services, notifications, release payloads and per-row retry
-logic. The optional early `collectors_ran` signal is not forwarded during
-postprocessing. The scheduler observes the completed gather through its
-outcome. The crate supplies no server route or process signal handler.
+logic. The crate supplies no server route or process signal handler.
 
 ## Hosted checks
 
