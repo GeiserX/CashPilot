@@ -1568,6 +1568,11 @@ img { max-width: 100%; }
 .onboarding-provider-code { font-size: var(--fs-1); color: var(--text-muted); margin-top: 2px; }
 .onboarding-provider-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .onboarding-providers-note { margin-bottom: 16px; }
+/* First-run onboarding: the optional alerts card on the last step. */
+.onboarding-alerts { margin: 16px 0; padding: 12px 14px; border: 1px solid var(--border-color); border-radius: var(--radius); }
+.onboarding-alerts-title { font-size: var(--fs-3); font-weight: 600; color: var(--text-primary); margin: 0 0 6px; }
+.onboarding-ntfy-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0 6px; }
+.onboarding-ntfy-line code { font-family: var(--font-mono); font-size: var(--fs-2); word-break: break-all; user-select: all; }
 
 /* ================================================================
    Console components
@@ -1663,6 +1668,12 @@ section { margin-bottom: 28px; }
 .inline-note { font-size: var(--fs-2); padding: 4px 0 4px 10px; border-left: 2px solid var(--border-strong); margin: 0 0 16px; color: var(--text-secondary); }
 .inline-note-warn { border-left-color: var(--warning); }
 .inline-note-fail { border-left-color: var(--error); color: var(--text-primary); }
+/* The one-time star note: a quiet line, never a banner or a modal. */
+.star-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; border-left-color: var(--accent-secondary); }
+.star-note[hidden] { display: none; }
+.star-note a { color: var(--accent-secondary); text-decoration: underline; text-underline-offset: 2px; }
+.star-note-close { margin-left: auto; border: 0; background: transparent; color: var(--text-secondary); font-size: var(--fs-4); line-height: 1; cursor: pointer; padding: 0 4px; }
+.star-note-close:hover { color: var(--text-primary); }
 
 /* ----- Figures strip -----
    One row of figures between hairlines. On the dashboard the balance leads at

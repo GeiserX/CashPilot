@@ -2834,6 +2834,22 @@ async def set_config(key: str, value: str) -> None:
         await db.close()
 
 
+async def set_config_if_absent(key: str, value: str) -> None:
+    """Set an initial value without overwriting a concurrent update."""
+    db = await _get_db()
+    try:
+        _, stored, scoped, _ = _config_write_values(key, value)
+        await db.execute(
+            """INSERT INTO config (key, value, updated_at)
+               VALUES (?, ?, CASE WHEN ? THEN strftime('%Y-%m-%d %H:%M:%f', 'now') ELSE datetime('now') END)
+               ON CONFLICT(key) DO NOTHING""",
+            (key, stored, scoped),
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+
 async def set_config_bulk(data: dict[str, str]) -> None:
     """Upsert multiple config entries at once. Secrets are encrypted at rest."""
     db = await _get_db()

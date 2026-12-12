@@ -74,6 +74,17 @@
   <div class="attn-list" id="daily-rewards-list"></div>
 </section>
 
+{% if user and user.r in ('owner', 'writer') %}
+<!-- One note, once per install, after the first payout someone confirms
+     (app/routers/star_prompt.py). A click on the link or on the cross ends it
+     for good. A plain link: nothing is sent anywhere. -->
+<p class="inline-note star-note" id="star-note" hidden>
+  <span>{{ t('dashboard.star.text') }}</span>
+  <a href="https://github.com/GeiserX/CashPilot" target="_blank" rel="noopener noreferrer" data-action="starPromptDone" data-a1="clicked">{{ t('dashboard.star.link') }}</a>
+  <button type="button" class="star-note-close" data-action="starPromptDone" data-a1="dismissed" aria-label="{{ t('dashboard.star.dismiss') }}" title="{{ t('dashboard.star.dismiss') }}">&times;</button>
+</p>
+{% endif %}
+
 <!-- What needs a person, first. Failing containers and collectors come from
      the workers and the collector alerts; the payout question keeps its own
      list because nothing counts as earned until it is answered. -->

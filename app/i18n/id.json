@@ -6831,6 +6831,18 @@
     "text": "Bagikan kartu",
     "source": "5fec54901237"
   },
+  "dashboard.star.dismiss": {
+    "text": "Tutup",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Beri bintang di GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Pembayaran Anda telah dikonfirmasi. Jika CashPilotClub membantu, bintang di GitHub membantu orang lain menemukannya.",
+    "source": "9c037ab1326f"
+  },
   "dashboard.title": {
     "text": "Dasbor - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -11967,6 +11979,34 @@
     "text": "CashPilotClub: {n, plural, other {# hal}} yang harus dilakukan sebelum Anda kehilangan uang",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "Disalin",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "Salin",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub dapat mengirim masalah dan pertanyaan pembayaran ke ntfy, webhook, atau Telegram, sehingga Anda tahu tanpa membuka dasbor. Kanal diatur di file .env server. Anda dapat melewati ini dan mengaturnya nanti.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "Buat topik ntfy pribadi",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "Tambahkan baris ini ke file <code>.env</code> di samping <code>docker-compose.yml</code>, jalankan <code>docker compose up -d</code>, lalu berlangganan topik yang sama di aplikasi ntfy. Namanya acak dan dibuat di browser ini, jadi hanya orang yang memilikinya yang dapat membaca peringatan Anda.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "Lebih suka webhook atau Telegram? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">Cara mengatur kanal</a>. Pilih apa yang dikirim di <a href=\"{base}/settings#set-notifications\">Pengaturan &gt; Notifikasi</a>.",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "Terima peringatan di ponsel Anda (opsional)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "Kembali",
     "source": "76900f1bfd16"
@@ -12076,24 +12116,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Ditampilkan sekali di log kontainer saat CashPilotClub pertama kali dijalankan, pada baris yang diawali &ldquo;Setup token to create the owner account&rdquo;. Jalankan <code>docker logs cashpilot-ui</code> untuk melihatnya. Token ini membuktikan bahwa Anda adalah orang yang memasang CashPilotClub ini, sehingga tidak ada orang lain yang dapat mengklaim akun pemilik lebih dulu.",
-    "source": "0c564fc16ad9"
+    "text": "Ditampilkan sekali di log kontainer saat CashPilotClub pertama kali dijalankan, pada baris yang diawali &ldquo;{marker}&rdquo;. Jalankan <code>docker logs cashpilot-ui</code> untuk melihatnya. Token ini membuktikan bahwa Anda adalah orang yang memasang CashPilotClub ini, sehingga tidak ada orang lain yang dapat mengklaim akun pemilik lebih dulu.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "Token penyiapan wajib diisi. Temukan di log server (docker logs cashpilot-ui) pada baris yang diawali \"Setup token to create the owner account\".",
-    "source": "84fba3115830"
+    "text": "Token penyiapan wajib diisi. Temukan di log server (docker logs cashpilot-ui) pada baris yang diawali \"{marker}\".",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Dicetak di log server saat pertama kali dijalankan",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Token penyiapan itu tidak diterima. Salin dari log server (docker logs cashpilot-ui) — baris yang diawali \"Setup token to create the owner account\".",
-    "source": "4c24173c90c2"
+    "text": "Token penyiapan itu tidak diterima. Salin dari log server (docker logs cashpilot-ui) — baris yang diawali \"{marker}\".",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Buat akun pemilik",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Pindah dari money4band, CashFactory, atau InternetIncome? Buat akun pemilik dulu, lalu buka <a href=\"{base}/import\">Pengaturan → Impor dari alat lain</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Jalankan layanan bandwidth, penyimpanan, dan komputasi di mesin Anda sendiri, dan lihat penghasilan masing-masing di satu tempat.",

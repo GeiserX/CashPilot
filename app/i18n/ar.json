@@ -6831,6 +6831,18 @@
     "text": "مشاركة بطاقة",
     "source": "5fec54901237"
   },
+  "dashboard.star.dismiss": {
+    "text": "إخفاء",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "ضع نجمة على GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "تم تأكيد دفعتك. إذا ساعدك CashPilotClub، فإن نجمة على GitHub تساعد الآخرين على العثور عليه.",
+    "source": "9c037ab1326f"
+  },
   "dashboard.title": {
     "text": "لوحة التحكم - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -11967,6 +11979,34 @@
     "text": "CashPilotClub: {n, plural, zero {# أمر يجب القيام به} one {أمر واحد يجب القيام به} two {أمران يجب القيام بهما} few {# أمور يجب القيام بها} many {# أمرًا يجب القيام به} other {# أمر يجب القيام به}} قبل أن تخسر المال",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "تم النسخ",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "نسخ",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "يمكن لـ CashPilotClub إرسال المشكلات وأسئلة الدفعات إلى ntfy أو webhook أو Telegram، فتعرف بها دون فتح لوحة التحكم. تُضبط القناة في ملف .env على الخادم. يمكنك تخطي هذا وإعداده لاحقًا.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "أنشئ موضوع ntfy خاصًا",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "أضف هذا السطر إلى ملف <code>.env</code> بجانب <code>docker-compose.yml</code>، وشغّل <code>docker compose up -d</code>، ثم اشترك في الموضوع نفسه في تطبيق ntfy. الاسم عشوائي ومُنشأ في هذا المتصفح، فلا يقرأ تنبيهاتك إلا من يملكه.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "تفضّل webhook أو Telegram؟ <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">كيفية إعداد قناة</a>. اختر ما يُرسَل في <a href=\"{base}/settings#set-notifications\">الإعدادات &gt; الإشعارات</a>.",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "استلم التنبيهات على هاتفك (اختياري)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "رجوع",
     "source": "76900f1bfd16"
@@ -12076,24 +12116,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "يظهر مرة واحدة في سجلات الحاوية عند أول تشغيل لـ CashPilotClub، في سطر يبدأ بـ &ldquo;Setup token to create the owner account&rdquo;. شغّل <code>docker logs cashpilot-ui</code> لرؤيته. إنه يثبت أنك الشخص الذي ثبّت هذا، كي لا يستطيع أحد غيرك المطالبة بحساب المالك أولًا.",
-    "source": "0c564fc16ad9"
+    "text": "يظهر مرة واحدة في سجلات الحاوية عند أول تشغيل لـ CashPilotClub، في سطر يبدأ بـ &ldquo;{marker}&rdquo;. شغّل <code>docker logs cashpilot-ui</code> لرؤيته. إنه يثبت أنك الشخص الذي ثبّت هذا، كي لا يستطيع أحد غيرك المطالبة بحساب المالك أولًا.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "رمز الإعداد مطلوب. ستجده في سجلات الخادم (docker logs cashpilot-ui) في السطر الذي يبدأ بـ \"Setup token to create the owner account\".",
-    "source": "84fba3115830"
+    "text": "رمز الإعداد مطلوب. ستجده في سجلات الخادم (docker logs cashpilot-ui) في السطر الذي يبدأ بـ \"{marker}\".",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "يُطبع في سجلات الخادم عند التشغيل الأول",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "لم يُقبل رمز الإعداد هذا. انسخه من سجلات الخادم (docker logs cashpilot-ui)، من السطر الذي يبدأ بـ \"Setup token to create the owner account\".",
-    "source": "4c24173c90c2"
+    "text": "لم يُقبل رمز الإعداد هذا. انسخه من سجلات الخادم (docker logs cashpilot-ui)، من السطر الذي يبدأ بـ \"{marker}\".",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "إنشاء حساب المالك",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "هل تنتقل من money4band أو CashFactory أو InternetIncome؟ أنشئ حساب المالك أولًا، ثم افتح <a href=\"{base}/import\">الإعدادات ← الاستيراد من أداة أخرى</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "شغّل خدمات عرض النطاق والتخزين والحوسبة على آلاتك الخاصة، واطّلع على ما تربحه كل منها في مكان واحد.",

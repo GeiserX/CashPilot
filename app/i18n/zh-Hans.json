@@ -6831,6 +6831,18 @@
     "text": "分享卡片",
     "source": "5fec54901237"
   },
+  "dashboard.star.dismiss": {
+    "text": "关闭",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "在 GitHub 上点星",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "你的收款已确认。如果 CashPilotClub 对你有帮助，在 GitHub 上点一颗星能让更多人找到它。",
+    "source": "9c037ab1326f"
+  },
   "dashboard.title": {
     "text": "仪表板 - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -11967,6 +11979,34 @@
     "text": "CashPilotClub：有 {n, plural, other {# 件事}}需要处理，以免损失资金",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "已复制",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "复制",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub 可以把故障提醒和需要你回答的收款问题推送到 ntfy、Webhook 或 Telegram，你不用打开仪表板也能知道。通知渠道在服务器的 .env 文件中设置。你可以先跳过，以后再设置。",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "生成私有 ntfy 主题",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "把这一行加到 <code>docker-compose.yml</code> 旁边的 <code>.env</code> 文件中，运行 <code>docker compose up -d</code>，然后在 ntfy 应用中订阅同一个主题。主题名是在此浏览器中随机生成的，只有知道它的人才能读到你的警报。",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "想用 Webhook 或 Telegram？请看<a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">如何设置通知渠道</a>。推送哪些内容可在<a href=\"{base}/settings#set-notifications\">设置 &gt; 通知</a>中选择。",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "在手机上接收警报（可选）",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "返回",
     "source": "76900f1bfd16"
@@ -12076,24 +12116,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "CashPilotClub 首次启动时会在容器日志中显示一次，所在行以&ldquo;Setup token to create the owner account&rdquo;开头。运行 <code>docker logs cashpilot-ui</code> 即可查看。它证明你就是安装此程序的人，这样其他人就无法抢先占用所有者账户。",
-    "source": "0c564fc16ad9"
+    "text": "CashPilotClub 首次启动时会在容器日志中显示一次，所在行以&ldquo;{marker}&rdquo;开头。运行 <code>docker logs cashpilot-ui</code> 即可查看。它证明你就是安装此程序的人，这样其他人就无法抢先占用所有者账户。",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "需要设置令牌。请在服务器日志（docker logs cashpilot-ui）中以“Setup token to create the owner account”开头的那一行找到它。",
-    "source": "84fba3115830"
+    "text": "需要设置令牌。请在服务器日志（docker logs cashpilot-ui）中以“{marker}”开头的那一行找到它。",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "首次启动时打印在服务器日志中",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "该设置令牌未被接受。请从服务器日志（docker logs cashpilot-ui）中复制它——就是以“Setup token to create the owner account”开头的那一行。",
-    "source": "4c24173c90c2"
+    "text": "该设置令牌未被接受。请从服务器日志（docker logs cashpilot-ui）中复制它——就是以“{marker}”开头的那一行。",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "创建所有者账户",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "从 money4band、CashFactory 或 InternetIncome 迁移过来？请先创建所有者账户，然后打开<a href=\"{base}/import\">设置 → 从其他工具导入</a>。",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "在你自己的机器上运行带宽、存储和算力服务，并在一个地方查看每个服务的收益。",

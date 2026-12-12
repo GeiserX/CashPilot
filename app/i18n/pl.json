@@ -6831,6 +6831,18 @@
     "text": "Udostępnij kartę",
     "source": "5fec54901237"
   },
+  "dashboard.star.dismiss": {
+    "text": "Zamknij",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Daj gwiazdkę na GitHubie",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Wypłata została potwierdzona. Jeśli CashPilotClub ci pomógł, gwiazdka na GitHubie pomoże innym go znaleźć.",
+    "source": "9c037ab1326f"
+  },
   "dashboard.title": {
     "text": "Panel - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -11967,6 +11979,34 @@
     "text": "CashPilotClub: {n, plural, one {# rzecz} few {# rzeczy} many {# rzeczy} other {# rzeczy}} do zrobienia, zanim stracisz pieniądze",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "Skopiowano",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "Kopiuj",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub może wysyłać problemy i pytania o wypłaty do ntfy, webhooka lub Telegrama, więc dowiesz się o nich bez otwierania panelu. Kanał ustawia się w pliku .env na serwerze. Możesz to pominąć i skonfigurować później.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "Utwórz prywatny temat ntfy",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "Dodaj ten wiersz do pliku <code>.env</code> obok <code>docker-compose.yml</code>, uruchom <code>docker compose up -d</code>, a potem zasubskrybuj ten sam temat w aplikacji ntfy. Nazwa jest losowa i powstała w tej przeglądarce, więc twoje alerty przeczytają tylko osoby, które ją znają.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "Wolisz webhook lub Telegram? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">Jak skonfigurować kanał</a>. Co jest wysyłane, wybierzesz w <a href=\"{base}/settings#set-notifications\">Ustawienia &gt; Powiadomienia</a>.",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "Otrzymuj alerty na telefon (opcjonalnie)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "Wstecz",
     "source": "76900f1bfd16"
@@ -12076,24 +12116,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Wyświetlany raz w logach kontenera przy pierwszym uruchomieniu CashPilotClub, w wierszu zaczynającym się od &ldquo;Setup token to create the owner account&rdquo;. Uruchom <code>docker logs cashpilot-ui</code>, aby go zobaczyć. Dowodzi, że jesteś osobą, która to zainstalowała, więc nikt inny nie przejmie konta właściciela przed tobą.",
-    "source": "0c564fc16ad9"
+    "text": "Wyświetlany raz w logach kontenera przy pierwszym uruchomieniu CashPilotClub, w wierszu zaczynającym się od &ldquo;{marker}&rdquo;. Uruchom <code>docker logs cashpilot-ui</code>, aby go zobaczyć. Dowodzi, że jesteś osobą, która to zainstalowała, więc nikt inny nie przejmie konta właściciela przed tobą.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "Token konfiguracji jest wymagany. Znajdziesz go w logach serwera (docker logs cashpilot-ui) w wierszu zaczynającym się od „Setup token to create the owner account”.",
-    "source": "84fba3115830"
+    "text": "Token konfiguracji jest wymagany. Znajdziesz go w logach serwera (docker logs cashpilot-ui) w wierszu zaczynającym się od „{marker}”.",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Wypisany w logach serwera przy pierwszym uruchomieniu",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Ten token konfiguracji nie został zaakceptowany. Skopiuj go z logów serwera (docker logs cashpilot-ui) – z wiersza zaczynającego się od „Setup token to create the owner account”.",
-    "source": "4c24173c90c2"
+    "text": "Ten token konfiguracji nie został zaakceptowany. Skopiuj go z logów serwera (docker logs cashpilot-ui) – z wiersza zaczynającego się od „{marker}”.",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Utwórz konto właściciela",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Przechodzisz z money4band, CashFactory lub InternetIncome? Najpierw utwórz konto właściciela, a potem przejdź do <a href=\"{base}/import\">Ustawienia → Import z innego narzędzia</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Uruchamiaj usługi przepustowości, przestrzeni dyskowej i mocy obliczeniowej na własnych maszynach i sprawdzaj w jednym miejscu, ile zarabia każda z nich.",

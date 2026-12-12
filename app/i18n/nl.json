@@ -6831,6 +6831,18 @@
     "text": "Kaart delen",
     "source": "5fec54901237"
   },
+  "dashboard.star.dismiss": {
+    "text": "Sluiten",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Ster geven op GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Je uitbetaling is bevestigd. Heeft CashPilotClub je geholpen? Een ster op GitHub helpt anderen het te vinden.",
+    "source": "9c037ab1326f"
+  },
   "dashboard.title": {
     "text": "Dashboard - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -11967,6 +11979,34 @@
     "text": "CashPilotClub: {n, plural, one {# ding} other {# dingen}} te doen voordat je geld verliest",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "Gekopieerd",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "Kopiëren",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub kan problemen en vragen over uitbetalingen naar ntfy, een webhook of Telegram sturen, zodat je ervan hoort zonder het dashboard te openen. Het kanaal stel je in het .env-bestand van de server in. Je kunt dit overslaan en later instellen.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "Maak een privé-ntfy-topic",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "Voeg deze regel toe aan het bestand <code>.env</code> naast <code>docker-compose.yml</code>, voer <code>docker compose up -d</code> uit en abonneer je daarna op hetzelfde topic in de ntfy-app. De naam is willekeurig en in deze browser gemaakt, dus alleen wie hem heeft kan je meldingen lezen.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "Liever een webhook of Telegram? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">Zo stel je een kanaal in</a>. Kies wat er verstuurd wordt in <a href=\"{base}/settings#set-notifications\">Instellingen &gt; Meldingen</a>.",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "Meldingen op je telefoon (optioneel)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "Terug",
     "source": "76900f1bfd16"
@@ -12076,24 +12116,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Eén keer getoond in de containerlogboeken toen CashPilotClub voor het eerst startte, op een regel die begint met &ldquo;Setup token to create the owner account&rdquo;. Voer <code>docker logs cashpilot-ui</code> uit om hem te zien. Hij bewijst dat jij degene bent die dit heeft geïnstalleerd, zodat niemand anders het eigenaarsaccount eerder kan claimen.",
-    "source": "0c564fc16ad9"
+    "text": "Eén keer getoond in de containerlogboeken toen CashPilotClub voor het eerst startte, op een regel die begint met &ldquo;{marker}&rdquo;. Voer <code>docker logs cashpilot-ui</code> uit om hem te zien. Hij bewijst dat jij degene bent die dit heeft geïnstalleerd, zodat niemand anders het eigenaarsaccount eerder kan claimen.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "Het installatietoken is verplicht. Je vindt het in de serverlogboeken (docker logs cashpilot-ui) op de regel die begint met “Setup token to create the owner account”.",
-    "source": "84fba3115830"
+    "text": "Het installatietoken is verplicht. Je vindt het in de serverlogboeken (docker logs cashpilot-ui) op de regel die begint met “{marker}”.",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Bij de eerste start in de serverlogboeken afgedrukt",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Dat installatietoken is niet geaccepteerd. Kopieer het uit de serverlogboeken (docker logs cashpilot-ui) — de regel die begint met “Setup token to create the owner account”.",
-    "source": "4c24173c90c2"
+    "text": "Dat installatietoken is niet geaccepteerd. Kopieer het uit de serverlogboeken (docker logs cashpilot-ui) — de regel die begint met “{marker}”.",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Het eigenaarsaccount aanmaken",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Stap je over van money4band, CashFactory of InternetIncome? Maak eerst het eigenaarsaccount aan en ga daarna naar <a href=\"{base}/import\">Instellingen → Importeren uit een andere tool</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Draai diensten voor bandbreedte, opslag en rekenkracht op je eigen machines, en zie op één plek wat elke dienst verdient.",

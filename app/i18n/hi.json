@@ -6831,6 +6831,18 @@
     "text": "कार्ड शेयर करें",
     "source": "5fec54901237"
   },
+  "dashboard.star.dismiss": {
+    "text": "हटाएँ",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "GitHub पर स्टार दें",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "आपके भुगतान की पुष्टि हो गई है। अगर CashPilotClub से आपको मदद मिली, तो GitHub पर एक स्टार दूसरों को इसे ढूँढने में मदद करता है।",
+    "source": "9c037ab1326f"
+  },
   "dashboard.title": {
     "text": "डैशबोर्ड - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -11967,6 +11979,34 @@
     "text": "CashPilotClub: पैसा खोने से पहले करने के लिए {n, plural, one {# काम} other {# काम}}",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "कॉपी हो गया",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "कॉपी करें",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub समस्याएँ और भुगतान से जुड़े सवाल ntfy, किसी webhook या Telegram पर भेज सकता है, ताकि आपको डैशबोर्ड खोले बिना पता चल जाए। चैनल सर्वर की .env फ़ाइल में सेट होता है। आप इसे छोड़कर बाद में सेट कर सकते हैं।",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "एक निजी ntfy टॉपिक बनाएँ",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "यह पंक्ति <code>docker-compose.yml</code> के पास वाली <code>.env</code> फ़ाइल में जोड़ें, <code>docker compose up -d</code> चलाएँ, फिर ntfy ऐप में उसी टॉपिक को सब्सक्राइब करें। नाम रैंडम है और इसी ब्राउज़र में बना है, इसलिए केवल वही लोग आपके अलर्ट पढ़ सकते हैं जिनके पास यह नाम है।",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "इसके बजाय webhook या Telegram? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">चैनल कैसे सेट करें</a>। क्या भेजा जाए, यह <a href=\"{base}/settings#set-notifications\">सेटिंग्स &gt; सूचनाएँ</a> में चुनें।",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "अपने फ़ोन पर अलर्ट पाएँ (वैकल्पिक)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "वापस",
     "source": "76900f1bfd16"
@@ -12076,24 +12116,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "CashPilotClub के पहली बार शुरू होने पर कंटेनर लॉग में एक बार दिखाया जाता है, उस पंक्ति में जो &ldquo;Setup token to create the owner account&rdquo; से शुरू होती है। इसे देखने के लिए <code>docker logs cashpilot-ui</code> चलाएँ। इससे साबित होता है कि आप ही वह व्यक्ति हैं जिसने इसे इंस्टॉल किया, ताकि कोई और पहले स्वामी खाते पर दावा न कर सके।",
-    "source": "0c564fc16ad9"
+    "text": "CashPilotClub के पहली बार शुरू होने पर कंटेनर लॉग में एक बार दिखाया जाता है, उस पंक्ति में जो &ldquo;{marker}&rdquo; से शुरू होती है। इसे देखने के लिए <code>docker logs cashpilot-ui</code> चलाएँ। इससे साबित होता है कि आप ही वह व्यक्ति हैं जिसने इसे इंस्टॉल किया, ताकि कोई और पहले स्वामी खाते पर दावा न कर सके।",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "सेटअप टोकन ज़रूरी है। इसे सर्वर लॉग (docker logs cashpilot-ui) में उस पंक्ति में खोजें जो \"Setup token to create the owner account\" से शुरू होती है।",
-    "source": "84fba3115830"
+    "text": "सेटअप टोकन ज़रूरी है। इसे सर्वर लॉग (docker logs cashpilot-ui) में उस पंक्ति में खोजें जो \"{marker}\" से शुरू होती है।",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "पहली बार शुरू होने पर सर्वर लॉग में छपा होता है",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "वह सेटअप टोकन स्वीकार नहीं किया गया। इसे सर्वर लॉग (docker logs cashpilot-ui) से कॉपी करें — वह पंक्ति जो \"Setup token to create the owner account\" से शुरू होती है।",
-    "source": "4c24173c90c2"
+    "text": "वह सेटअप टोकन स्वीकार नहीं किया गया। इसे सर्वर लॉग (docker logs cashpilot-ui) से कॉपी करें — वह पंक्ति जो \"{marker}\" से शुरू होती है।",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "स्वामी खाता बनाएँ",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "money4band, CashFactory या InternetIncome से आ रहे हैं? पहले स्वामी खाता बनाएँ, फिर <a href=\"{base}/import\">सेटिंग्स → किसी दूसरे टूल से इंपोर्ट करें</a> पर जाएँ।",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "अपनी मशीनों पर बैंडविड्थ, स्टोरेज और कंप्यूट सेवाएँ चलाएँ, और एक ही जगह देखें कि हर एक कितना कमाती है।",

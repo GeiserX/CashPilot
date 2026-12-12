@@ -6831,6 +6831,18 @@
     "text": "Partager une carte",
     "source": "5fec54901237"
   },
+  "dashboard.star.dismiss": {
+    "text": "Masquer",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Ajouter une étoile sur GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Votre paiement est confirmé. Si CashPilotClub vous a aidé, une étoile sur GitHub aide d'autres personnes à le trouver.",
+    "source": "9c037ab1326f"
+  },
   "dashboard.title": {
     "text": "Tableau de bord - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -11967,6 +11979,34 @@
     "text": "CashPilotClub : {n, plural, one {# chose} other {# choses}} à faire avant de perdre de l'argent",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "Copié",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "Copier",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub peut envoyer les problèmes et les questions de paiement à ntfy, à un webhook ou à Telegram, pour que vous soyez prévenu sans ouvrir le tableau de bord. Le canal se règle dans le fichier .env du serveur. Vous pouvez passer cette étape et le configurer plus tard.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "Créer un sujet ntfy privé",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "Ajoutez cette ligne au fichier <code>.env</code> à côté de <code>docker-compose.yml</code>, lancez <code>docker compose up -d</code>, puis abonnez-vous au même sujet dans l'app ntfy. Le nom est aléatoire et créé dans ce navigateur : seules les personnes qui le connaissent peuvent lire vos alertes.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "Plutôt un webhook ou Telegram ? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">Comment configurer un canal</a>. Choisissez ce qui est envoyé dans <a href=\"{base}/settings#set-notifications\">Paramètres &gt; Notifications</a>.",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "Recevez les alertes sur votre téléphone (facultatif)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "Retour",
     "source": "76900f1bfd16"
@@ -12076,24 +12116,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Affiché une seule fois dans les journaux du conteneur au premier démarrage de CashPilotClub, sur une ligne commençant par « Setup token to create the owner account ». Lancez <code>docker logs cashpilot-ui</code> pour le voir. Il prouve que vous êtes la personne qui a installé CashPilotClub, pour que personne d'autre ne puisse s'approprier le compte propriétaire avant vous.",
-    "source": "0c564fc16ad9"
+    "text": "Affiché une seule fois dans les journaux du conteneur au premier démarrage de CashPilotClub, sur une ligne commençant par « {marker} ». Lancez <code>docker logs cashpilot-ui</code> pour le voir. Il prouve que vous êtes la personne qui a installé CashPilotClub, pour que personne d'autre ne puisse s'approprier le compte propriétaire avant vous.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "Le jeton de configuration est obligatoire. Vous le trouverez dans les journaux du serveur (docker logs cashpilot-ui), sur la ligne commençant par « Setup token to create the owner account ».",
-    "source": "84fba3115830"
+    "text": "Le jeton de configuration est obligatoire. Vous le trouverez dans les journaux du serveur (docker logs cashpilot-ui), sur la ligne commençant par « {marker} ».",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Affiché dans les journaux du serveur au premier démarrage",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Ce jeton de configuration n'a pas été accepté. Copiez-le depuis les journaux du serveur (docker logs cashpilot-ui) — la ligne commençant par « Setup token to create the owner account ».",
-    "source": "4c24173c90c2"
+    "text": "Ce jeton de configuration n'a pas été accepté. Copiez-le depuis les journaux du serveur (docker logs cashpilot-ui) — la ligne commençant par « {marker} ».",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Créer le compte propriétaire",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Vous venez de money4band, CashFactory ou InternetIncome ? Créez d'abord le compte propriétaire, puis ouvrez <a href=\"{base}/import\">Paramètres → Importer depuis un autre outil</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Faites tourner des services de bande passante, de stockage et de calcul sur vos propres machines, et voyez ce que chacun rapporte au même endroit.",

@@ -6831,6 +6831,18 @@
     "text": "Chia sẻ thẻ",
     "source": "5fec54901237"
   },
+  "dashboard.star.dismiss": {
+    "text": "Bỏ qua",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "Gắn sao trên GitHub",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Khoản thanh toán của bạn đã được xác nhận. Nếu CashPilotClub có ích, một ngôi sao trên GitHub giúp người khác tìm thấy nó.",
+    "source": "9c037ab1326f"
+  },
   "dashboard.title": {
     "text": "Bảng điều khiển - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -11967,6 +11979,34 @@
     "text": "CashPilotClub: {n, plural, one {# việc} other {# việc}} cần làm trước khi bạn mất tiền",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "Đã sao chép",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "Sao chép",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub có thể đẩy các sự cố và câu hỏi về khoản thanh toán tới ntfy, một webhook hoặc Telegram, để bạn biết mà không cần mở bảng điều khiển. Kênh được đặt trong tệp .env của máy chủ. Bạn có thể bỏ qua bước này và thiết lập sau.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "Tạo chủ đề ntfy riêng tư",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "Thêm dòng này vào tệp <code>.env</code> cạnh <code>docker-compose.yml</code>, chạy <code>docker compose up -d</code>, rồi đăng ký cùng chủ đề đó trong ứng dụng ntfy. Tên được tạo ngẫu nhiên trong trình duyệt này, nên chỉ người có tên mới đọc được cảnh báo của bạn.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "Muốn dùng webhook hoặc Telegram? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">Cách thiết lập kênh</a>. Chọn nội dung được đẩy đi trong <a href=\"{base}/settings#set-notifications\">Cài đặt &gt; Thông báo</a>.",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "Nhận cảnh báo trên điện thoại (tùy chọn)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "Quay lại",
     "source": "76900f1bfd16"
@@ -12076,24 +12116,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "Hiển thị một lần trong nhật ký container khi CashPilotClub khởi động lần đầu, trên dòng bắt đầu bằng &ldquo;Setup token to create the owner account&rdquo;. Chạy <code>docker logs cashpilot-ui</code> để xem. Mã này chứng minh bạn là người đã cài đặt CashPilotClub, để không ai khác có thể chiếm tài khoản chủ sở hữu trước.",
-    "source": "0c564fc16ad9"
+    "text": "Hiển thị một lần trong nhật ký container khi CashPilotClub khởi động lần đầu, trên dòng bắt đầu bằng &ldquo;{marker}&rdquo;. Chạy <code>docker logs cashpilot-ui</code> để xem. Mã này chứng minh bạn là người đã cài đặt CashPilotClub, để không ai khác có thể chiếm tài khoản chủ sở hữu trước.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "Cần có mã thiết lập. Hãy tìm nó trong nhật ký máy chủ (docker logs cashpilot-ui) trên dòng bắt đầu bằng “Setup token to create the owner account”.",
-    "source": "84fba3115830"
+    "text": "Cần có mã thiết lập. Hãy tìm nó trong nhật ký máy chủ (docker logs cashpilot-ui) trên dòng bắt đầu bằng “{marker}”.",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "Được in trong nhật ký máy chủ ở lần khởi động đầu tiên",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Mã thiết lập đó không được chấp nhận. Hãy sao chép nó từ nhật ký máy chủ (docker logs cashpilot-ui) — dòng bắt đầu bằng “Setup token to create the owner account”.",
-    "source": "4c24173c90c2"
+    "text": "Mã thiết lập đó không được chấp nhận. Hãy sao chép nó từ nhật ký máy chủ (docker logs cashpilot-ui) — dòng bắt đầu bằng “{marker}”.",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Tạo tài khoản chủ sở hữu",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "Chuyển từ money4band, CashFactory hoặc InternetIncome sang? Hãy tạo tài khoản chủ sở hữu trước, rồi vào <a href=\"{base}/import\">Cài đặt → Nhập từ công cụ khác</a>.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Chạy các dịch vụ băng thông, lưu trữ và điện toán trên chính máy của bạn, và xem mỗi dịch vụ kiếm được bao nhiêu tại một nơi.",

@@ -155,6 +155,13 @@ class TestFormsAndLinksUnderThePrefix:
         # auth.have_account_html, from the translations.
         assert f'href="{PREFIX}/login"' in resp.text
 
+    @pytest.mark.usefixtures("signed_out")
+    def test_onboarding_links_stay_under_the_prefix(self, trusted):
+        with patch("app.main.database.has_any_users", new_callable=AsyncMock, return_value=False):
+            html = _get("/onboarding").text
+        assert f'href="{PREFIX}/import"' in html
+        assert f'href="{PREFIX}/settings#set-notifications"' in html
+
     def test_without_a_prefix_the_form_posts_to_the_root(self):
         with _no_auth(), patch("app.main.database.has_any_users", new_callable=AsyncMock, return_value=True):
             html = _get("/login").text
@@ -165,6 +172,8 @@ class TestFormsAndLinksUnderThePrefix:
         [
             ("auth.have_account_html", "/login"),
             ("payouts.critical.desc_html", "/settings#set-restore"),
+            ("onboarding.alerts.other_html", "/settings#set-notifications"),
+            ("onboarding.welcome.import_html", "/import"),
             ("setup.categories.import_html", "/import"),
         ],
     )

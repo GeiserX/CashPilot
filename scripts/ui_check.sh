@@ -96,7 +96,16 @@ for _ in {1..60}; do
     if [[ "$MODE" == --onboarding ]]; then
       node scripts/ui_check.mjs "$base/onboarding"
     else
-      sed -nE 's/.*one-time setup token to create the owner account: ([^ ]+).*/\1/p' "$WORK/ui.log" |
+      python -c '
+import sys
+from app.setup_token import LOG_MARKER
+
+for line in sys.stdin:
+    _, marker, rest = line.partition(LOG_MARKER + ": ")
+    if marker:
+        print(rest.split()[0])
+        break
+' < "$WORK/ui.log" |
         node scripts/first_boot_check.mjs "$base" -
     fi
     exit

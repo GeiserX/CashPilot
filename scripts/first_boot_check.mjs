@@ -59,6 +59,23 @@ const result = await ev(`(async () => {
 })()`);
 console.log('after Create Account:', JSON.stringify(result));
 
+// Registration must leave the new owner signed in for the alerts card.
+const alerts = await ev(`(async () => {
+  document.querySelector('#step-3 [data-action="goToStep"][data-a1="4"]').click();
+  const status = document.getElementById('onboarding-alerts-status');
+  for (let i = 0; i < 100 && !status.textContent.trim(); i++) {
+    await new Promise(r => setTimeout(r, 100));
+  }
+  document.querySelector('#onboarding-alerts [data-action="makeNtfyTopic"]').click();
+  const line = document.getElementById('onboarding-ntfy-env').textContent;
+  return JSON.stringify({
+    visible: !!document.querySelector('#step-4.active #onboarding-alerts'),
+    channelsLoaded: !!status.textContent.trim(),
+    topicGenerated: line.startsWith('CASHPILOT_NTFY_URL=https://ntfy.sh/cashpilotclub-'),
+  });
+})()`);
+console.log('optional alerts     :', JSON.stringify(alerts));
+
 // The real proof: does the account now exist? Ask the server, not the page.
 const after = await fetch(base + '/login', {redirect: 'manual'});
 const hasOwner = after.status === 200;
@@ -66,6 +83,7 @@ console.log('login returned 200  :', hasOwner);
 console.log('csp violations      :', violations.length ? violations : 'none');
 console.log('js errors           :', errors.length ? errors : 'none');
 
-const ok = landed.hasTokenField && result.step3Visible && !result.errorShown && hasOwner && !violations.length && !errors.length;
+const ok = landed.hasTokenField && result.step3Visible && !result.errorShown && hasOwner
+  && alerts.visible && alerts.channelsLoaded && alerts.topicGenerated && !violations.length && !errors.length;
 console.log(ok ? '\nRESULT: PASS — a new user can install' : '\nRESULT: FAIL');
 process.exit(ok ? 0 : 1);

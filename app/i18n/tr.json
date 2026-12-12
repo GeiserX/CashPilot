@@ -6831,6 +6831,18 @@
     "text": "Kart paylaş",
     "source": "5fec54901237"
   },
+  "dashboard.star.dismiss": {
+    "text": "Kapat",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "GitHub'da yıldız ver",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "Ödemeniz onaylandı. CashPilotClub işinize yaradıysa GitHub'da bir yıldız, başkalarının da onu bulmasına yardımcı olur.",
+    "source": "9c037ab1326f"
+  },
   "dashboard.title": {
     "text": "Pano - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -11967,6 +11979,34 @@
     "text": "CashPilotClub: para kaybetmeden önce yapılacak {n, plural, one {# iş} other {# iş}}",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "Kopyalandı",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "Kopyala",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub sorunları ve ödeme sorularını ntfy'a, bir webhook'a veya Telegram'a gönderebilir; böylece paneli açmadan haberdar olursunuz. Kanal, sunucunun .env dosyasında ayarlanır. Bu adımı atlayıp daha sonra ayarlayabilirsiniz.",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "Özel bir ntfy konusu oluştur",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "Bu satırı <code>docker-compose.yml</code> dosyasının yanındaki <code>.env</code> dosyasına ekleyin, <code>docker compose up -d</code> komutunu çalıştırın, ardından ntfy uygulamasında aynı konuya abone olun. Ad rastgeledir ve bu tarayıcıda oluşturuldu; uyarılarınızı yalnızca bu ada sahip olanlar okuyabilir.",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "Bunun yerine webhook veya Telegram mı? <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">Kanal nasıl kurulur</a>. Neyin gönderileceğini <a href=\"{base}/settings#set-notifications\">Ayarlar &gt; Bildirimler</a> bölümünden seçin.",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "Uyarıları telefonunuza alın (isteğe bağlı)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "Geri",
     "source": "76900f1bfd16"
@@ -12076,24 +12116,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "CashPilotClub ilk başladığında konteyner günlüklerinde, &ldquo;Setup token to create the owner account&rdquo; ile başlayan bir satırda bir kez gösterilir. Görmek için <code>docker logs cashpilot-ui</code> çalıştırın. Bunu kuran kişinin siz olduğunuzu kanıtlar, böylece başka hiç kimse sahip hesabını sizden önce alamaz.",
-    "source": "0c564fc16ad9"
+    "text": "CashPilotClub ilk başladığında konteyner günlüklerinde, &ldquo;{marker}&rdquo; ile başlayan bir satırda bir kez gösterilir. Görmek için <code>docker logs cashpilot-ui</code> çalıştırın. Bunu kuran kişinin siz olduğunuzu kanıtlar, böylece başka hiç kimse sahip hesabını sizden önce alamaz.",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "Kurulum belirteci gereklidir. Onu sunucu günlüklerinde (docker logs cashpilot-ui) \"Setup token to create the owner account\" ile başlayan satırda bulun.",
-    "source": "84fba3115830"
+    "text": "Kurulum belirteci gereklidir. Onu sunucu günlüklerinde (docker logs cashpilot-ui) \"{marker}\" ile başlayan satırda bulun.",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "İlk başlatmada sunucu günlüklerine yazdırılır",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "Bu kurulum belirteci kabul edilmedi. Onu sunucu günlüklerinden (docker logs cashpilot-ui), \"Setup token to create the owner account\" ile başlayan satırdan kopyalayın.",
-    "source": "4c24173c90c2"
+    "text": "Bu kurulum belirteci kabul edilmedi. Onu sunucu günlüklerinden (docker logs cashpilot-ui), \"{marker}\" ile başlayan satırdan kopyalayın.",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "Sahip hesabını oluştur",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "money4band, CashFactory veya InternetIncome'dan mı geçiyorsunuz? Önce sahip hesabını oluşturun, sonra <a href=\"{base}/import\">Ayarlar → Başka bir araçtan içe aktar</a> seçeneğine gidin.",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "Bant genişliği, depolama ve işlem gücü hizmetlerini kendi makinelerinizde çalıştırın ve her birinin ne kazandığını tek bir yerde görün.",

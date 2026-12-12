@@ -6831,6 +6831,18 @@
     "text": "カードを共有",
     "source": "5fec54901237"
   },
+  "dashboard.star.dismiss": {
+    "text": "閉じる",
+    "source": "48845bff334a"
+  },
+  "dashboard.star.link": {
+    "text": "GitHub でスターを付ける",
+    "source": "9000a7b3a285"
+  },
+  "dashboard.star.text": {
+    "text": "支払いが確認されました。CashPilotClub が役に立ったなら、GitHub でスターを付けると他の人が見つけやすくなります。",
+    "source": "9c037ab1326f"
+  },
   "dashboard.title": {
     "text": "ダッシュボード - CashPilotClub",
     "source": "b49d8c7fc620"
@@ -11967,6 +11979,34 @@
     "text": "CashPilotClub: お金を失う前にやるべきことが {n, plural, other {# 件}}あります",
     "source": "82442500a9fa"
   },
+  "onboarding.alerts.copied": {
+    "text": "コピーしました",
+    "source": "8d525e5f158b"
+  },
+  "onboarding.alerts.copy": {
+    "text": "コピー",
+    "source": "e21f935f11d7"
+  },
+  "onboarding.alerts.lede": {
+    "text": "CashPilotClub は、問題や支払いに関する質問を ntfy、Webhook、Telegram に送信できます。ダッシュボードを開かなくても気づけます。チャネルはサーバーの .env ファイルで設定します。この手順はスキップして、後で設定することもできます。",
+    "source": "53fbeaf905dc"
+  },
+  "onboarding.alerts.ntfy_button": {
+    "text": "非公開の ntfy トピックを作成",
+    "source": "9556ef08afd1"
+  },
+  "onboarding.alerts.ntfy_steps_html": {
+    "text": "この行を <code>docker-compose.yml</code> と同じ場所にある <code>.env</code> ファイルに追加し、<code>docker compose up -d</code> を実行してから、ntfy アプリで同じトピックを購読してください。名前はこのブラウザーで作られたランダムなものなので、名前を知っている人だけがアラートを読めます。",
+    "source": "1803e663259a"
+  },
+  "onboarding.alerts.other_html": {
+    "text": "Webhook や Telegram を使う場合は <a href=\"https://geiserx.github.io/CashPilot/configuration/#notifications\" target=\"_blank\" rel=\"noopener noreferrer\">チャネルの設定方法</a> を参照してください。送信する内容は <a href=\"{base}/settings#set-notifications\">設定 &gt; 通知</a> で選べます。",
+    "source": "38e9e71bcf3f"
+  },
+  "onboarding.alerts.title": {
+    "text": "スマートフォンでアラートを受け取る (任意)",
+    "source": "e0a4d3b079a0"
+  },
   "onboarding.back": {
     "text": "戻る",
     "source": "76900f1bfd16"
@@ -12076,24 +12116,28 @@
     "source": "73fa3475fb2e"
   },
   "onboarding.token.hint_html": {
-    "text": "CashPilotClub の初回起動時に、コンテナのログに 1 回だけ表示されます。「Setup token to create the owner account」で始まる行です。<code>docker logs cashpilot-ui</code> を実行すると確認できます。このトークンは、あなたがこれをインストールした本人であることを証明するもので、他の人が先にオーナーアカウントを取得できないようにします。",
-    "source": "0c564fc16ad9"
+    "text": "CashPilotClub の初回起動時に、コンテナのログに 1 回だけ表示されます。「{marker}」で始まる行です。<code>docker logs cashpilot-ui</code> を実行すると確認できます。このトークンは、あなたがこれをインストールした本人であることを証明するもので、他の人が先にオーナーアカウントを取得できないようにします。",
+    "source": "b311bd4bb7f3"
   },
   "onboarding.token.missing": {
-    "text": "セットアップトークンが必要です。サーバーログ (docker logs cashpilot-ui) の「Setup token to create the owner account」で始まる行にあります。",
-    "source": "84fba3115830"
+    "text": "セットアップトークンが必要です。サーバーログ (docker logs cashpilot-ui) の「{marker}」で始まる行にあります。",
+    "source": "1ae6a5902d9a"
   },
   "onboarding.token.ph": {
     "text": "初回起動時にサーバーログに出力されます",
     "source": "e6f3fce1ab59"
   },
   "onboarding.token.rejected": {
-    "text": "そのセットアップトークンは受け付けられませんでした。サーバーログ (docker logs cashpilot-ui) の「Setup token to create the owner account」で始まる行からコピーしてください。",
-    "source": "4c24173c90c2"
+    "text": "そのセットアップトークンは受け付けられませんでした。サーバーログ (docker logs cashpilot-ui) の「{marker}」で始まる行からコピーしてください。",
+    "source": "5f5f2aaf127b"
   },
   "onboarding.welcome.button": {
     "text": "オーナーアカウントを作成",
     "source": "86d5bf1babbc"
+  },
+  "onboarding.welcome.import_html": {
+    "text": "money4band、CashFactory、InternetIncome から移行しますか？まずオーナーアカウントを作成し、その後、<a href=\"{base}/import\">設定 → 別のツールからインポート</a> を開いてください。",
+    "source": "1504d0fc27a2"
   },
   "onboarding.welcome.lede": {
     "text": "帯域、ストレージ、コンピュートのサービスを自分のマシンで実行し、それぞれの収益を 1 か所で確認できます。",
