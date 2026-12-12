@@ -4,9 +4,9 @@ set -eu
 cd "$(dirname "$0")/../.."
 mode=${1:-csr}
 case "$mode" in
-    csr) out=apps/web/dist ;;
+    csr|desktop) out=apps/web/dist ;;
     hydrate) out=apps/web/dist-hydrate ;;
-    *) echo "usage: sh apps/web/build.sh [csr|hydrate]" >&2; exit 2 ;;
+    *) echo "usage: sh apps/web/build.sh [csr|hydrate|desktop]" >&2; exit 2 ;;
 esac
 
 cargo build --locked --offline --release --target-dir target \
@@ -21,6 +21,9 @@ if [ "$mode" = hydrate ]; then
         -- --hydrate > "$out/index.html"
 else
     cat apps/web/shell.css crates/ui/src/dashboard.css > "$out/dashboard.css"
+    if [ "$mode" = desktop ]; then
+        cat apps/web/desktop.css >> "$out/dashboard.css"
+    fi
     {
         cat <<'HTML'
 <!doctype html>
