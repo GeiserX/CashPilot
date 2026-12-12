@@ -51,7 +51,7 @@ exposed by `withGlobalTauri`.
 
 | Command | Contract |
 | --- | --- |
-| `demo_accounts` | Pass `{ action: null }` to read the current `cashpilot_account_ui::Screen`. Pass a serialized `cashpilot_account_ui::Response` as `action` to preview, cancel or confirm a selection and receive the resulting screen. |
+| `demo_accounts` | Pass `{ action: null }` to read the list or a serialized `cashpilot_account_ui::Response` as `action` to preview, cancel or confirm. Each success returns a `cashpilot_account_ui::ReviewResult` with `screen` and `report`. |
 | `demo_dashboard` | Returns the last successful synthetic `cashpilot_dashboard::Dashboard`. Runs the demo on a cold read. |
 | `refresh_dashboard` | Replays the bundled fixtures in a fresh temporary database and returns the same dashboard type. |
 | `desktop_locale` | Returns the first supported system preference as a canonical picker code, falling back to `en`. The tray uses the same rule at startup. |
@@ -60,11 +60,15 @@ exposed by `withGlobalTauri`.
 | `set_tray_locale` | Accepts a supported picker code in `locale` and changes Show and Quit for this session. |
 
 The first account request creates a disposable SQLite demo for this app.
-Tauri's blocking pool runs initialization and each action under one lock.
+Tauri's blocking pool holds one lock through initialization, dispatch and
+the read of committed Repocket USD totals and income CSV. A preview leaves
+the committed report unchanged.
 The account session survives page reloads and dashboard refreshes until
 the app exits. A failed initialization (`demo-accounts-init-failed`) can
 be retried on the next call. A failed dispatch (`demo-accounts-dispatch-failed`)
-leaves the demo in place. A worker or lock failure returns
+leaves the demo in place. A report read can fail (`demo-accounts-report-failed`)
+after a confirmation commits. Reload with a null action to check the result
+without replaying the confirmation. A worker or lock failure returns
 `demo-accounts-worker-failed`. The shell never logs account requests,
 screens or underlying errors.
 

@@ -2,7 +2,7 @@ name: Rust desktop packages
 
 on:
   push:
-    branches: ["rust/desktop-continuity", "rust/account-review"]
+    branches: ["rust/desktop-continuity", "rust/account-review", "rust/reviewed-income"]
   pull_request:
     paths:
       - "rust/packaging/desktop/**"

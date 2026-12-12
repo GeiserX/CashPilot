@@ -1,13 +1,19 @@
 mod review;
 
-use super::{Account, Figures, Preview, Response, Scope, Screen, Selection, Source, model};
-use cashpilot_i18n::{Catalog, direction};
+use super::{
+    Account, CommittedReport, Figures, Preview, Response, ReviewResult, Scope, Screen, Selection,
+    Source, model,
+};
+use cashpilot_i18n::{Catalog, decimal, direction};
 use leptos::prelude::*;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 pub const CSS: &str = include_str!("account.css");
+
+// The local sample covers just three days. Never truncate an income row.
+const MAX_CSV_BYTES: usize = 16 * 1024;
 
 static EN: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("en.json")).expect("account messages"));
@@ -141,6 +147,51 @@ fn platform(
     }
 }
 
+fn committed(
+    report: &CommittedReport,
+    pending: bool,
+    messages: &Catalog<'_>,
+) -> impl IntoView + use<> {
+    let usd = |value: f64| {
+        let digits = value
+            .to_string()
+            .split_once('.')
+            .map_or(0, |(_, fraction)| fraction.len());
+        format!("{} USD", decimal(messages.locale(), value, digits))
+    };
+    view! {
+        <section class="cpa-committed" aria-labelledby="cpa-committed-title">
+            <h2 id="cpa-committed-title">
+                {text(messages, "accounts.committed")}" · "<bdi>"Repocket"</bdi>
+            </h2>
+            {pending.then(|| view! { <p>{text(messages, "accounts.preview_pending")}</p> })}
+            <dl>
+                <div>
+                    <dt>{text(messages, "app.col.balance")}</dt>
+                    <dd><bdi dir="ltr">{usd(report.balance_usd)}</bdi></dd>
+                </div>
+                <div>
+                    <dt>{text(messages, "app.progress.earned_total")}</dt>
+                    <dd><bdi dir="ltr">{usd(report.accrued_usd)}</bdi></dd>
+                </div>
+            </dl>
+            <details>
+                <summary>{text(messages, "payouts.income.format_cashpilot")}</summary>
+                <pre dir="ltr">{report.income_csv.clone()}</pre>
+            </details>
+        </section>
+    }
+}
+
+/// Show the committed Repocket sample alongside the same picker or preview as `screen`.
+pub fn review_result(
+    data: &ReviewResult,
+    messages: &Catalog<'_>,
+    respond: Callback<Response>,
+) -> impl IntoView + use<> {
+    page(&data.screen, Some(&data.report), messages, respond)
+}
+
 /// Render one screen per snapshot under a Leptos owner. Replace the screen
 /// after a response, including when the host rejects a proposal.
 pub fn screen(
@@ -148,8 +199,26 @@ pub fn screen(
     messages: &Catalog<'_>,
     respond: Callback<Response>,
 ) -> impl IntoView + use<> {
+    page(data, None, messages, respond)
+}
+
+fn page(
+    data: &Screen,
+    report: Option<&CommittedReport>,
+    messages: &Catalog<'_>,
+    respond: Callback<Response>,
+) -> impl IntoView + use<> {
     let lang = messages.locale();
-    let body = if !data.valid() {
+    let valid = data.valid()
+        && report.is_none_or(|r| {
+            r.balance_usd.is_finite()
+                && r.accrued_usd.is_finite()
+                && r.income_csv.len() <= MAX_CSV_BYTES
+        });
+    let summary = report
+        .filter(|_| valid)
+        .map(|r| committed(r, data.preview.is_some(), messages));
+    let body = if !valid {
         view! { <p role="alert">{text(messages, "accounts.invalid")}</p> }.into_any()
     } else if let Some(preview) = &data.preview {
         review::review(&data.accounts, preview, messages, respond).into_any()
@@ -177,6 +246,7 @@ pub fn screen(
     view! {
         <main class="cp-accounts" lang=lang dir=direction(lang)>
             <h1>{text(messages, "accounts.title")}</h1>
+            {summary}
             {body}
         </main>
     }

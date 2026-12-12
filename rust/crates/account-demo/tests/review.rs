@@ -1,6 +1,7 @@
 use cashpilot_account_demo::Demo;
 use cashpilot_account_ui::{Preview, Response, Scope, Screen, Selection};
 use cashpilot_account_workflow::Error;
+use cashpilot_income_export::HEADER;
 
 fn select(screen: &Screen, scope: Scope) -> Selection {
     Selection {
@@ -19,6 +20,34 @@ fn confirm(p: &Preview) -> Response {
         key: p.key.clone(),
         selection: p.selection.clone(),
     }
+}
+
+#[test]
+fn committed_totals_and_income_change_only_after_history_approval() {
+    const DEC: &str = "2024-12-31,2024-12-30,earned,repocket,USD,1,1,1,USD,1,1,\r\n";
+    const JAN: &str = "2025-01-01,2024-12-31,earned,repocket,USD,1,1,1,USD,1,1,\r\n";
+    let mut demo = Demo::new().unwrap();
+    let rows = demo.dispatch(None).unwrap();
+    let initial = demo.report().unwrap();
+    assert_eq!((initial.balance_usd, initial.accrued_usd), (24.0, 4.0));
+    assert_eq!(
+        initial.income_csv,
+        format!("{HEADER}\r\n{DEC}{DEC}{JAN}{JAN}")
+    );
+
+    let pending = preview(&mut demo, &rows, Scope::History);
+    assert_eq!(demo.report().unwrap(), initial);
+    let rows = demo
+        .dispatch(Some(Response::Cancel { key: pending.key }))
+        .unwrap();
+    assert_eq!(demo.report().unwrap(), initial);
+
+    let approved = preview(&mut demo, &rows, Scope::History);
+    assert_eq!(demo.report().unwrap(), initial);
+    demo.dispatch(Some(confirm(&approved))).unwrap();
+    let linked = demo.report().unwrap();
+    assert_eq!((linked.balance_usd, linked.accrued_usd), (12.0, 2.0));
+    assert_eq!(linked.income_csv, format!("{HEADER}\r\n{DEC}{JAN}"));
 }
 
 #[test]
@@ -97,7 +126,10 @@ fn reload_cancel_and_an_independent_window_cannot_apply_an_earlier_review() {
         Err(Error::StaleList)
     );
     let renewed = preview(&mut demo, &reloaded, Scope::Future);
+    let committed = demo.report().unwrap();
+    assert_eq!((committed.balance_usd, committed.accrued_usd), (24.0, 4.0));
     let accepted = demo.dispatch(Some(confirm(&renewed))).unwrap();
+    assert_eq!(demo.report().unwrap(), committed);
     for row in accepted.accounts {
         assert!(row.group.is_none());
         assert_eq!(

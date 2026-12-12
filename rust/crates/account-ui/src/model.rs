@@ -4,6 +4,24 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) const LIMIT: usize = 256;
 
+/// The current account screen and the saved history it was prepared against.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewResult {
+    pub screen: Screen,
+    pub report: CommittedReport,
+}
+
+/// Host-supplied totals and income rows for the synthetic Repocket USD sample.
+/// A pending grouping proposal has no effect on these values.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CommittedReport {
+    pub balance_usd: f64,
+    pub accrued_usd: f64,
+    pub income_csv: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Screen {

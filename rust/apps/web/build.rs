@@ -49,6 +49,8 @@ fn main() {
         // account-ui supplies its own fallback for account-specific messages.
         // Include the existing shared labels in the web catalog.
         "app.cancel".to_owned(),
+        "app.progress.earned_total".to_owned(),
+        "payouts.income.format_cashpilot".to_owned(),
         "app.col.balance".to_owned(),
         "app.col.service".to_owned(),
         "app.status.unknown".to_owned(),
