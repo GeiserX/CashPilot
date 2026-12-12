@@ -13,6 +13,12 @@ mod desktop;
 ))]
 mod desktop_state;
 
+#[cfg(any(
+    all(test, feature = "ssr"),
+    all(target_arch = "wasm32", feature = "desktop")
+))]
+mod desktop_pages;
+
 use cashpilot_ui::Dashboard;
 use leptos::prelude::*;
 
