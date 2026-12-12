@@ -8,6 +8,10 @@ on:
   push:
     branches: ["rust/**"]
 
+concurrency:
+  group: rust-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -48,7 +52,13 @@ jobs:
           cargo build --locked -p cashpilot-compat
           python3 compat/versions.py target/debug/cashpilot-compat
 
-      - name: Check out the Python migration and fleet reference
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.os == 'Linux'
+        with:
+          python-version: "3.13"
+
+      - name: Check out the Python migration, fleet and HTTP reference
+        id: reference
         if: runner.os == 'Linux'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,3 +75,11 @@ jobs:
             target/debug/cashpilot-fleet |
             python3 compat/fleet/check.py --source ../reference --actual -
           python3 compat/storage/check.py --source ../reference --candidate target/debug/cashpilot-store-server
+
+      - name: Compare ASGI routes and health responses with both binaries
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          python -m pip install --only-binary=:all: uv
+          uv sync --frozen --project ../reference --python 3.13 --no-install-project
+          cargo build --locked -p cashpilot-server -p cashpilot-worker
+          ../reference/.venv/bin/python -IB compat/runtime/check.py --source ../reference --export "$RUNNER_TEMP/cashpilot-routes"
