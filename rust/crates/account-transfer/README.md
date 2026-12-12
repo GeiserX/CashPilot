@@ -6,10 +6,11 @@ network client, credential access, pairing store or background task.
 
 ## Host contract
 
-1. Prepare a private Desktop copy with the Desktop migrator followed by
-   `cashpilot_desktop_accounts::upgrade`. Prepare a separate v21 server
-   copy in compatibility mode and run `cashpilot_account_schema::upgrade`.
-   Reopen upgraded files directly with SQLite. Use idle, journaled connections.
+1. Use `Store::open_with_accounts` on a private Desktop copy to run the
+   baseline and account migrations in one locked transaction. Close the
+   store and open a dedicated SQLite connection for transfer. Prepare a
+   separate v21 server copy with `cashpilot_account_schema::upgrade`.
+   Use idle, journaled connections.
 2. Call `push` after a successful heartbeat. Supply UTC Unix seconds, a
    target and client ID, and three facts from the heartbeat. Desktop must
    have sent its own worker key, received no replacement, and seen
@@ -23,8 +24,8 @@ network client, credential access, pairing store or background task.
    response body or an error. For a local round trip, call
    `receive(&mut server, source, catalog, now_unix, body)` inside it.
    The trusted host chooses the worker source independently of `client_id`
-   and supplies a slice of (slug, default currency) pairs. The fallback
-   unit applies only when a reading omits its unit or sends an empty one.
+   and supplies the accepted slugs. The trimmed client ID must agree with
+   the trusted source. An omitted or empty currency defaults to USD.
 
 ## Acknowledgements and retries
 

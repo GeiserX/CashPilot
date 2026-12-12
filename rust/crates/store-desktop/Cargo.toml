@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+cashpilot-desktop-accounts = { path = "../desktop-accounts" }
 fastrand = "2"
 rusqlite = { version = "0.37", features = ["bundled"] }
 

@@ -1,12 +1,17 @@
 //! Build a shared dashboard from a migrated, synthetic SQLite database.
 //! The caller owns the connection, inventory, cached quotes and UTC clock.
 
-use std::{collections::BTreeMap, fmt};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+};
 
 use cashpilot_dashboard::{Dashboard, NativeRow, Status};
 use cashpilot_earnings::{Ledger, Reading, Stream};
 use cashpilot_pricing::{Host, Rates};
-use cashpilot_readings::{Error as ReadingsError, load_desktop, load_server};
+use cashpilot_readings::{
+    DESKTOP_SOURCE, Error as ReadingsError, is_desktop_pool, load_desktop, load_server,
+};
 use cashpilot_store_desktop::Store;
 use rusqlite::Connection;
 
@@ -60,11 +65,34 @@ impl std::error::Error for Error {
     }
 }
 
-fn legacy_ledger(rows: Vec<(Stream, Reading)>) -> Result<Ledger, Error> {
+fn replay(rows: Vec<(Stream, Reading)>) -> Result<Ledger, Error> {
     // Keep loader order for same-day legacy source ties.
     let mut ledger = Ledger::default();
     for (stream, reading) in rows {
         ledger.upsert(&stream, reading).map_err(Error::Ledger)?;
+    }
+    Ok(ledger)
+}
+
+fn desktop_ledger(store: &Store, inventory: &[Service<'_>], through: i64) -> Result<Ledger, Error> {
+    let rows = load_desktop(store).map_err(Error::Readings)?;
+    let tagged: BTreeSet<_> = rows
+        .iter()
+        .filter(|(stream, row)| stream.account_id().is_some() && row.day <= through)
+        .map(|(stream, _)| stream.platform().to_owned())
+        .collect();
+    let mut ledger = replay(rows)?;
+    for platform in tagged {
+        if is_desktop_pool(&platform) && inventory.iter().any(|service| service.slug == platform) {
+            // Summing every address would misstate the configured pool balance.
+            return Err(Error::Readings(ReadingsError::UnsupportedPool));
+        }
+        // Desktop #553 excludes unassigned holdings even if a later legacy
+        // close exists. Retire only in this as-of view, preserving all gains.
+        let legacy = Stream::new(&platform, DESKTOP_SOURCE, None).map_err(Error::Ledger)?;
+        if ledger.raw(&legacy).next().is_some() {
+            ledger.retire(&legacy).map_err(Error::Ledger)?;
+        }
     }
     Ok(ledger)
 }
@@ -77,9 +105,7 @@ fn server_ledger(db: &Connection) -> Result<Ledger, Error> {
         .query_row("PRAGMA main.user_version", [], |row| row.get(0))
         .map_err(|error| Error::Readings(ReadingsError::Sqlite(error)))?;
     match version {
-        cashpilot_store_server::SCHEMA_VERSION => {
-            legacy_ledger(load_server(db).map_err(Error::Readings)?)
-        }
+        cashpilot_store_server::SCHEMA_VERSION => replay(load_server(db).map_err(Error::Readings)?),
         cashpilot_account_schema::SCHEMA_VERSION => {
             cashpilot_account_history::load(db).map_err(|error| match error {
                 HistoryError::UnsupportedSchema => {
@@ -96,8 +122,8 @@ fn server_ledger(db: &Connection) -> Result<Ledger, Error> {
 
 /// Read the daily closes through the UTC day containing `now` (Unix seconds).
 /// The inventory scopes both the native rows and the pre-bonus valuation.
-/// Server v22 restores persisted account rules. Server v21 and Desktop replay
-/// legacy closes. This blocking call never opens, migrates or writes a database.
+/// Server v22 restores persisted account rules. Desktop keeps local UUIDs
+/// distinct. This blocking call never opens, migrates or writes a database.
 pub fn dashboard(
     database: Database<'_>,
     inventory: &[Service<'_>],
@@ -106,6 +132,7 @@ pub fn dashboard(
 ) -> Result<Dashboard, Error> {
     // Ledger reports already contain the recorded prices of winning closes.
     let recorded_usd = BTreeMap::new();
+    let through = now.div_euclid(86_400);
     let (ledger, host) = match database {
         Database::Server {
             db,
@@ -124,12 +151,11 @@ pub fn dashboard(
             display,
             updated,
         } => (
-            legacy_ledger(load_desktop(store).map_err(Error::Readings)?)?,
+            desktop_ledger(store, inventory, through)?,
             Host::Desktop { display, updated },
         ),
     };
 
-    let through = now.div_euclid(86_400);
     let mut reports = BTreeMap::new();
     let mut services = Vec::with_capacity(inventory.len());
     for service in inventory {

@@ -79,6 +79,7 @@ impl std::error::Error for Error {
 #[serde(deny_unknown_fields)]
 struct Payload<T> {
     client_id: String,
+    #[serde(default)]
     readings: T,
 }
 
@@ -86,7 +87,11 @@ struct Payload<T> {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ImportReading {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "present_account_id",
+        skip_serializing_if = "Option::is_none"
+    )]
     account_id: Option<String>,
     slug: String,
     balance: f64,
@@ -95,6 +100,11 @@ struct ImportReading {
     currency: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     fx_rate_usd: Option<f64>,
+}
+
+// An older client omits the field. An explicit null is not a legacy ID.
+fn present_account_id<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(de).map(Some)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -199,47 +209,59 @@ pub fn push(
 }
 
 /// Import a JSON body on a synthetic v22 server. Only the host chooses the
-/// worker source. The catalog lists known slugs and their fallback units.
+/// worker source. The catalog lists known slugs. Missing units default to USD.
 /// A missing account ID keeps a legacy reading unassigned.
 pub fn receive(
     db: &mut Connection,
     source: &str,
-    catalog: &[(&str, &str)],
+    catalog: &[&str],
     now_unix: i64,
     body: &[u8],
 ) -> Result<Vec<u8>, Error> {
     let payload: Payload<Vec<ImportReading>> =
         serde_json::from_slice(body).map_err(|_| Error::InvalidRequest)?;
-    if payload.client_id.trim().is_empty() || payload.readings.len() > SERVER_LIMIT {
+    if source.is_empty()
+        || source == "server"
+        || source != payload.client_id.trim()
+        || payload.readings.len() > SERVER_LIMIT
+    {
         return Err(Error::InvalidRequest);
     }
     let mut rows = Vec::with_capacity(payload.readings.len());
-    let mut skipped = Vec::new();
+    let mut skipped = std::collections::BTreeSet::new();
     for r in &payload.readings {
-        let Some(&(_, unit)) = catalog.iter().find(|(slug, _)| *slug == r.slug) else {
-            if !skipped.contains(&r.slug) {
-                skipped.push(r.slug.clone());
-            }
-            continue;
-        };
-        let date = r
-            .date
+        // The Python input model validates every row before catalog filtering.
+        let date_text = r.date.trim();
+        let date = date_text
             .parse::<NaiveDate>()
             .map_err(|_| Error::InvalidRequest)?;
-        if r.date.len() != 10 || date.to_string() != r.date {
-            return Err(Error::InvalidRequest);
-        }
         let day = date
             .signed_duration_since(DateTime::UNIX_EPOCH.date_naive())
             .num_days();
+        if date_text.len() != 10
+            || date.to_string() != date_text
+            || date_text.starts_with("0000")
+            || day > now_unix.div_euclid(86_400)
+        {
+            return Err(Error::InvalidRequest);
+        }
+        let slug = match r.slug.trim() {
+            "" => "(blank)",
+            value => value,
+        };
+        Stream::new(slug, source, r.account_id.as_deref()).map_err(|_| Error::InvalidRequest)?;
+        if slug == "(blank)" || !catalog.contains(&slug) {
+            skipped.insert(slug.to_owned());
+            continue;
+        }
         rows.push(WorkerReading {
-            platform: &r.slug,
+            platform: slug,
             account_id: r.account_id.as_deref(),
             reading: Reading {
                 day,
                 balance: r.balance,
                 currency: if r.currency.is_empty() {
-                    unit.into()
+                    "USD".into()
                 } else {
                     r.currency.clone()
                 },
@@ -252,7 +274,7 @@ pub fn receive(
     serde_json::to_vec(&Response {
         status: "ok".into(),
         imported,
-        skipped: Some(skipped),
+        skipped: Some(skipped.into_iter().collect()),
         source: source.into(),
     })
     .map_err(|_| Error::InvalidResponse)

@@ -1,9 +1,10 @@
 # Desktop account imports
 
-Use an idle SQLite connection to a private synthetic copy already migrated by
-`cashpilot-store-desktop`. Call `upgrade` to apply the optional account changes
-from Desktop #553 at `968759f1`. The base migrator rejects the extended schema,
-so reopen an upgraded copy directly with rusqlite.
+Use `cashpilot_store_desktop::Store::open_with_accounts` to create, upgrade
+or reopen a private synthetic Desktop copy with the optional account changes
+from Desktop #553 at `968759f1`. The store calls `upgrade_in_transaction`
+inside its migration. For an idle SQLite connection already migrated to the
+Desktop baseline, `upgrade` still manages its own transaction.
 
 The upgrade appends `earnings.account_id` with an empty default and adds
 `earnings_accounts` and `earnings_imports` in one immediate transaction.

@@ -4,9 +4,9 @@
 
 use cashpilot_collectors::{Output, State};
 use cashpilot_earnings::{Reading, Stream};
-use cashpilot_store_desktop::Store;
+use cashpilot_store_desktop::{Error as StoreError, Store};
 use cashpilot_store_server::SCHEMA_VERSION;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::fmt;
 
 /// The Desktop file has a single implicit local source.
@@ -30,10 +30,10 @@ impl fmt::Display for Error {
         f.write_str(match self {
             Self::NoReading(_) => "collector did not return a reading",
             Self::InvalidReading => "invalid balance, currency, counter or stream",
-            Self::UnsupportedAccount => "this adapter cannot store account IDs",
+            Self::UnsupportedAccount => "this store does not accept account IDs",
             Self::UnsupportedSource => "Desktop accepts only its local source",
             Self::UnsupportedNodes => "node settlement accounting is unavailable",
-            Self::UnsupportedPool => "Desktop pool address hashing is unavailable",
+            Self::UnsupportedPool => "Desktop pool address selection is unavailable",
             Self::UnsupportedSchema => "unsupported earnings schema",
             Self::Sqlite(_) => "earnings database operation failed",
             Self::Desktop(_) => "Desktop write failed",
@@ -59,7 +59,7 @@ impl From<rusqlite::Error> for Error {
 
 type Result<T> = std::result::Result<T, Error>;
 
-fn check_schema(db: &Connection, version: i32) -> Result<()> {
+fn check_server_schema(db: &Connection) -> Result<()> {
     let actual: i32 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     // Never project a future tagged table onto legacy streams, even if the
     // version stamp was left unchanged.
@@ -69,10 +69,37 @@ fn check_schema(db: &Connection, version: i32) -> Result<()> {
         [],
         |row| row.get(0),
     )?;
-    if actual != version || tagged {
+    if actual != SCHEMA_VERSION || tagged {
         return Err(Error::UnsupportedSchema);
     }
     Ok(())
+}
+
+// The handle determines the mode. A peer can upgrade a baseline file after
+// open, so recheck the layout in the same snapshot as the read or append.
+fn desktop_schema_matches(db: &Connection, accounts: bool) -> rusqlite::Result<bool> {
+    let version: i32 = db.query_row("PRAGMA main.user_version", [], |row| row.get(0))?;
+    let application: i32 = db.query_row("PRAGMA main.application_id", [], |row| row.get(0))?;
+    let column: Option<bool> = db
+        .query_row(
+            "SELECT type='TEXT' AND [notnull]=1 AND dflt_value IS quote('') AND hidden=0
+             FROM pragma_table_xinfo('earnings','main') WHERE name='account_id' COLLATE NOCASE",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let tables: i32 = db.query_row(
+        "SELECT count(*) FROM main.sqlite_schema
+         WHERE type='table' AND name IN ('earnings_accounts', 'earnings_imports')",
+        [],
+        |row| row.get(0),
+    )?;
+    let layout_matches = if accounts {
+        column == Some(true) && tables == 2
+    } else {
+        column.is_none() && tables == 0
+    };
+    Ok(version == 0 && application == 0 && layout_matches)
 }
 
 fn reading(
@@ -101,9 +128,6 @@ fn reading(
 }
 
 fn collect(stream: &Stream, output: &Output, at: i64, rate: Option<f64>) -> Result<Reading> {
-    if stream.account_id().is_some() {
-        return Err(Error::UnsupportedAccount);
-    }
     if output.state != State::Reading {
         return Err(Error::NoReading(output.state));
     }
@@ -131,8 +155,11 @@ pub fn write_server(
     at: i64,
     fx_rate_usd: Option<f64>,
 ) -> Result<()> {
+    if stream.account_id().is_some() {
+        return Err(Error::UnsupportedAccount);
+    }
     let value = collect(stream, output, at, fx_rate_usd)?;
-    check_schema(db, SCHEMA_VERSION)?;
+    check_server_schema(db)?;
     db.execute(
         include_str!("server.sql"),
         params![
@@ -148,7 +175,17 @@ pub fn write_server(
     Ok(())
 }
 
+/// The active payout address for these providers cannot be inferred from a stream ID.
+pub fn is_desktop_pool(platform: &str) -> bool {
+    matches!(
+        platform,
+        "2miners-etc" | "herominers-kas" | "ocean" | "supportxmr" | "unmineable"
+    )
+}
+
 /// Append one successful local observation through the Desktop writer lock.
+/// Only a store opened with `Store::open_with_accounts` accepts a caller-supplied
+/// UUID. An omitted ID stays unassigned even on that layout.
 pub fn write_desktop(
     store: &mut Store,
     stream: &Stream,
@@ -156,63 +193,89 @@ pub fn write_desktop(
     at: i64,
     fx_rate_usd: Option<f64>,
 ) -> Result<()> {
+    let accounts = store.has_accounts();
+    if !accounts && stream.account_id().is_some() {
+        return Err(Error::UnsupportedAccount);
+    }
     let value = collect(stream, output, at, fx_rate_usd)?;
     if stream.source() != DESKTOP_SOURCE {
         return Err(Error::UnsupportedSource);
     }
-    if output.payout_address.is_some()
-        || matches!(
-            stream.platform(),
-            "2miners-etc" | "herominers-kas" | "ocean" | "supportxmr" | "unmineable"
-        )
-    {
+    if output.payout_address.is_some() || is_desktop_pool(stream.platform()) {
         return Err(Error::UnsupportedPool);
     }
-    check_schema(store.connection(), 0)?;
     store
         .write(|tx| {
-            tx.execute(
-                "INSERT INTO earnings(platform, balance, currency, fx_rate_usd, created_at)
-             VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%SZ', ?5, 'unixepoch'))",
-                params![
-                    stream.platform(),
-                    value.balance,
-                    value.currency,
-                    value.fx_rate_usd,
-                    at
-                ],
-            )?;
+            if !desktop_schema_matches(tx, accounts)? {
+                return Err(StoreError::Unsupported("earnings layout changed".into()));
+            }
+            if let Some(account) = stream.account_id() {
+                tx.execute(
+                    "INSERT INTO main.earnings(
+                         platform, balance, currency, fx_rate_usd, created_at, account_id)
+                     VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%SZ', ?5, 'unixepoch'), ?6)",
+                    params![
+                        stream.platform(), value.balance, value.currency,
+                        value.fx_rate_usd, at, account
+                    ],
+                )?;
+            } else {
+                tx.execute(
+                    "INSERT INTO main.earnings(platform, balance, currency, fx_rate_usd, created_at)
+                     VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%SZ', ?5, 'unixepoch'))",
+                    params![stream.platform(), value.balance, value.currency, value.fx_rate_usd, at],
+                )?;
+            }
             Ok(())
         })
-        .map_err(Error::Desktop)
+        .map_err(|error| match error {
+            StoreError::Unsupported(_) => Error::UnsupportedSchema,
+            other => Error::Desktop(other),
+        })
 }
 
 /// Keep every server source, including parallel readings on the same date.
 pub fn load_server(db: &Connection) -> Result<Vec<(Stream, Reading)>> {
-    check_schema(db, SCHEMA_VERSION)?;
+    check_server_schema(db)?;
     load(
         db,
         "SELECT platform, source,
                 CASE WHEN date = date(date, '+0 days') THEN unixepoch(date) / 86400 END,
-                balance, currency, earned, fx_rate_usd
+                balance, currency, earned, fx_rate_usd, ''
          FROM earnings ORDER BY date, id",
         [],
     )
 }
 
-/// Read the last successful insert per platform and UTC day. Intraday rows,
-/// including any failures, remain in the Desktop file.
+/// Read the last successful insert per platform, local account and UTC day.
+/// Keep unassigned closes separate. Intraday rows and failures stay on disk.
 pub fn load_desktop(store: &Store) -> Result<Vec<(Stream, Reading)>> {
     let db = store.connection();
-    check_schema(db, 0)?;
+    if !db.is_autocommit() {
+        return desktop_rows(db, store.has_accounts());
+    }
+    let snapshot = Transaction::new_unchecked(db, TransactionBehavior::Deferred)?;
+    let rows = desktop_rows(&snapshot, store.has_accounts())?;
+    snapshot.commit()?;
+    Ok(rows)
+}
+
+fn desktop_rows(db: &Connection, accounts: bool) -> Result<Vec<(Stream, Reading)>> {
+    if !desktop_schema_matches(db, accounts)? {
+        return Err(Error::UnsupportedSchema);
+    }
+    // Use the same key for projection and grouping. Both fragments are constants.
+    let account = if accounts { "account_id" } else { "''" };
     load(
         db,
-        "SELECT platform, ?1, unixepoch(date(created_at)) / 86400,
-                balance, currency, NULL, fx_rate_usd
-         FROM earnings WHERE id IN (
-             SELECT MAX(id) FROM earnings WHERE error = ''
-             GROUP BY platform, date(created_at)
-         ) ORDER BY date(created_at), id",
+        &format!(
+            "SELECT platform, ?1, unixepoch(date(created_at)) / 86400,
+                balance, currency, NULL, fx_rate_usd, {account}
+         FROM main.earnings WHERE id IN (
+             SELECT MAX(id) FROM main.earnings WHERE error = ''
+             GROUP BY platform, date(created_at), {account}
+         ) ORDER BY date(created_at), id"
+        ),
         [DESKTOP_SOURCE],
     )
 }
@@ -226,8 +289,13 @@ fn load(
     let mut rows = stmt.query(bindings)?;
     let mut values = Vec::new();
     while let Some(row) = rows.next()? {
-        let stream = Stream::new(&row.get::<_, String>(0)?, &row.get::<_, String>(1)?, None)
-            .map_err(|_| Error::InvalidReading)?;
+        let account: String = row.get(7)?;
+        let stream = Stream::new(
+            &row.get::<_, String>(0)?,
+            &row.get::<_, String>(1)?,
+            (!account.is_empty()).then_some(account.as_str()),
+        )
+        .map_err(|_| Error::InvalidReading)?;
         let value = reading(
             row.get(2)?,
             row.get(3)?,

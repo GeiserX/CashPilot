@@ -50,6 +50,7 @@ fn fresh_schema_matches_go_inventory_and_reopen_metadata() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("nested").join("data");
     let store = Store::open(&data).unwrap();
+    assert!(!store.has_accounts());
     let db = store.connection();
     let inventory = include_str!("../../../compat/storage/desktop.txt");
     // Text comparison only. The inventory includes redundant ALTERs and
@@ -80,6 +81,7 @@ fn fresh_schema_matches_go_inventory_and_reopen_metadata() {
     assert!(data.join(DATABASE_NAME).is_file());
     assert!(!data.join("cashpilot.db").exists());
     let reopened = Store::open(data).unwrap();
+    assert!(!reopened.has_accounts());
     let db = reopened.connection();
     assert_eq!(metadata(db), before);
     assert_eq!(scalar::<String>(db, "PRAGMA journal_mode"), "wal");
@@ -87,6 +89,129 @@ fn fresh_schema_matches_go_inventory_and_reopen_metadata() {
     assert_eq!(scalar::<i64>(db, "PRAGMA busy_timeout"), 250);
     assert_eq!(scalar::<String>(db, "PRAGMA integrity_check"), "ok");
     assert!(rows(db, "PRAGMA foreign_key_check").is_empty());
+}
+
+#[test]
+fn explicit_account_upgrade_preserves_legacy_readings_and_reopens_after_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(DATABASE_NAME);
+    migrate(&path).unwrap();
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(
+        "ALTER TABLE earnings DROP COLUMN pool_address_hash;
+         ALTER TABLE earnings DROP COLUMN fx_rate_usd;
+         INSERT INTO earnings(platform,balance,currency,created_at) VALUES ('p',1,'USD','then');",
+    )
+    .unwrap();
+    drop(db);
+
+    let mut store = Store::open_with_accounts(dir.path()).unwrap();
+    assert!(store.has_accounts());
+    assert!(scalar::<bool>(
+        store.connection(),
+        "SELECT account_id='' AND pool_address_hash='' AND fx_rate_usd IS NULL AND balance=1
+         FROM earnings WHERE id=1"
+    ));
+    store
+        .write(|tx| {
+            tx.execute_batch(
+                "INSERT INTO earnings_accounts VALUES('p',X'00FF','local');
+                 INSERT INTO earnings(platform,account_id,balance,currency,created_at)
+                    VALUES ('p','local',2,'USD','later');
+                 INSERT INTO earnings_imports VALUES('server','client',2);",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let before = metadata(store.connection());
+    store.close().unwrap();
+
+    assert!(matches!(
+        Store::open(dir.path()),
+        Err(Error::Unsupported(_))
+    ));
+    assert!(matches!(migrate(&path), Err(Error::Unsupported(_))));
+    let reopened = Store::open_with_accounts(dir.path()).unwrap();
+    assert!(reopened.has_accounts());
+    let db = reopened.connection();
+    assert_eq!(metadata(db), before);
+    assert!(scalar::<bool>(
+        db,
+        "SELECT (SELECT account_id FROM earnings WHERE id=1)=''
+             AND (SELECT account_id FROM earnings WHERE id=2)='local'
+             AND (SELECT lookup FROM earnings_accounts WHERE account_id='local')=X'00FF'
+             AND (SELECT through_id FROM earnings_imports WHERE target='server' AND client='client')=2"
+    ));
+}
+
+#[test]
+fn accepts_desktop_553_column_order_and_standalone_upgrade() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+    // Fresh Desktop #553 places account_id before fx_rate_usd.
+    db.execute_batch(
+        "CREATE TABLE earnings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            platform TEXT NOT NULL,
+            balance REAL NOT NULL,
+            currency TEXT NOT NULL,
+            error TEXT NOT NULL DEFAULT '',
+            error_kind TEXT NOT NULL DEFAULT '',
+            pool_address_hash TEXT NOT NULL DEFAULT '',
+            account_id TEXT NOT NULL DEFAULT '',
+            fx_rate_usd REAL,
+            created_at TEXT NOT NULL
+        );
+        INSERT INTO earnings(platform,account_id,balance,currency,created_at)
+            VALUES ('p','existing',3,'USD','then');",
+    )
+    .unwrap();
+    cashpilot_desktop_accounts::upgrade(&mut db).unwrap();
+    drop(db);
+    let store = Store::open_with_accounts(dir.path()).unwrap();
+    assert!(store.has_accounts());
+    assert_eq!(
+        scalar::<String>(store.connection(), "SELECT account_id FROM earnings"),
+        "existing"
+    );
+}
+
+#[test]
+fn account_opt_in_rejects_unknown_or_incompatible_schema_before_wal() {
+    for sql in [
+        "ALTER TABLE earnings ADD COLUMN account_id TEXT DEFAULT ''",
+        "ALTER TABLE earnings ADD COLUMN account_id TEXT NOT NULL DEFAULT 'assigned'",
+        "CREATE TABLE earnings_accounts (
+            platform TEXT NOT NULL, lookup BLOB NOT NULL, account_id TEXT NOT NULL,
+            PRIMARY KEY(platform, lookup) )",
+        "CREATE TABLE earnings_imports(target TEXT, client TEXT, through_id INTEGER)",
+        "CREATE TABLE earnings_imports (
+            target TEXT NOT NULL, client TEXT NOT NULL, through_id INTEGER NOT NULL,
+            PRIMARY KEY(target,client) )",
+        "ALTER TABLE earnings ADD COLUMN account_id TEXT NOT NULL DEFAULT '';
+         ALTER TABLE earnings ADD COLUMN future TEXT",
+        "CREATE TABLE unknown(x)",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_NAME);
+        migrate(&path).unwrap();
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(
+            scalar::<String>(&db, "PRAGMA journal_mode=DELETE"),
+            "delete"
+        );
+        db.execute_batch(sql).unwrap();
+        drop(db);
+        let before = std::fs::read(&path).unwrap();
+        assert!(
+            matches!(
+                Store::open_with_accounts(dir.path()),
+                Err(Error::Unsupported(_))
+            ),
+            "{sql}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
 }
 
 #[test]

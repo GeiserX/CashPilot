@@ -5,6 +5,7 @@
 mod schema;
 
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior};
+use schema::Layout;
 use std::fmt;
 use std::fs::DirBuilder;
 use std::path::Path;
@@ -71,11 +72,27 @@ fn retry_busy<T>(budget: Duration, mut attempt: impl FnMut() -> Result<T>) -> Re
 /// One connection per handle, shared by neither a pool nor a background task.
 pub struct Store {
     db: Connection,
+    layout: Layout,
 }
 
 impl Store {
+    /// Open the baseline Desktop schema without opting into account imports.
     pub fn open(data_dir: impl AsRef<Path>) -> Result<Self> {
-        let data_dir = data_dir.as_ref();
+        Self::open_dir(data_dir.as_ref(), Layout::Baseline)
+    }
+
+    /// Open or reopen a Desktop #553 copy. Upgrade the baseline and account
+    /// schema together under one writer lock, leaving older readings unassigned.
+    pub fn open_with_accounts(data_dir: impl AsRef<Path>) -> Result<Self> {
+        Self::open_dir(data_dir.as_ref(), Layout::Accounts)
+    }
+
+    /// Whether this handle opened with the account schema installed.
+    pub fn has_accounts(&self) -> bool {
+        matches!(self.layout, Layout::Accounts)
+    }
+
+    fn open_dir(data_dir: &Path, layout: Layout) -> Result<Self> {
         let mut builder = DirBuilder::new();
         builder.recursive(true);
         #[cfg(unix)]
@@ -84,17 +101,17 @@ impl Store {
             builder.mode(0o700);
         }
         builder.create(data_dir).map_err(Error::Io)?;
-        Self::open_file(&data_dir.join(DATABASE_NAME), schema::SEED_REMOVALS)
+        Self::open_file(&data_dir.join(DATABASE_NAME), layout, schema::SEED_REMOVALS)
     }
 
-    fn open_file(path: &Path, seed: &str) -> Result<Self> {
+    fn open_file(path: &Path, layout: Layout, seed: &str) -> Result<Self> {
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
             | OpenFlags::SQLITE_OPEN_CREATE
             | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let mut db = Connection::open_with_flags(path, flags)?;
         db.busy_timeout(BUSY_TIMEOUT)?;
         db.pragma_update(None, "foreign_keys", true)?;
-        let expected = schema::Reference::new()?;
+        let expected = schema::Reference::new(layout)?;
 
         // WAL is persistent and cannot be enabled inside the migration. Check
         // compatibility before changing it, then recheck under the writer lock.
@@ -109,11 +126,10 @@ impl Store {
             Ok(())
         })?;
 
-        let mut store = Self { db };
+        let mut store = Self { db, layout };
         store.write(|tx| {
             expected.validate(tx)?;
-            schema::upgrade(tx, seed)?;
-            Ok(())
+            layout.upgrade(tx, seed)
         })?;
         Ok(store)
     }
@@ -147,7 +163,7 @@ pub fn migrate(path: impl AsRef<Path>) -> Result<()> {
     if path.file_name() != Some(std::ffi::OsStr::new(DATABASE_NAME)) {
         return Err(Error::Unsupported(format!("expected {DATABASE_NAME}")));
     }
-    Store::open_file(path, schema::SEED_REMOVALS)?.close()
+    Store::open_file(path, Layout::Baseline, schema::SEED_REMOVALS)?.close()
 }
 
 #[cfg(test)]
@@ -174,6 +190,7 @@ mod tests {
 
         let failed = Store::open_file(
             &path,
+            Layout::Baseline,
             "INSERT INTO removed_services(slug) VALUES ('partial');
             INSERT INTO no_such_table VALUES (1)",
         );
@@ -206,6 +223,48 @@ mod tests {
             )
             .unwrap();
         assert!(succeeded);
+    }
+
+    #[test]
+    fn account_failure_rolls_back_both_upgrades() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_NAME);
+        migrate(&path).unwrap();
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(
+            "DROP TABLE removed_services;
+             ALTER TABLE earnings DROP COLUMN fx_rate_usd;
+             INSERT INTO earnings(platform,balance,currency,created_at) VALUES ('p',2,'USD','then');",
+        )
+        .unwrap();
+        drop(db);
+
+        // Inject a conflict after validation, so the account upgrade fails
+        // only after it has appended account_id and created earnings_imports.
+        let failed = Store::open_file(
+            &path,
+            Layout::Accounts,
+            "CREATE TABLE earnings_accounts(old TEXT)",
+        );
+        assert!(matches!(failed, Err(Error::Unsupported(_))));
+        let db = Connection::open(&path).unwrap();
+        let rolled_back: bool = db
+            .query_row(
+                "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema
+                 WHERE name IN ('removed_services','earnings_accounts','earnings_imports'))
+             AND NOT EXISTS (SELECT 1 FROM pragma_table_info('earnings')
+                 WHERE name IN ('fx_rate_usd','account_id'))
+             AND (SELECT balance FROM earnings)=2",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(rolled_back);
+        drop(db);
+        Store::open_with_accounts(dir.path())
+            .unwrap()
+            .close()
+            .unwrap();
     }
 
     #[test]
