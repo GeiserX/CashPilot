@@ -649,6 +649,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-store-desktop"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+ "rusqlite",
+ "tempfile",
+]
+
+[[package]]
 name = "cashpilot-store-server"
 version = "0.1.0"
 dependencies = [

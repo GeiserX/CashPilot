@@ -1,0 +1,350 @@
+use cashpilot_store_desktop::{DATABASE_NAME, Error, Store, migrate};
+use rusqlite::types::{FromSql, Value};
+use rusqlite::{Connection, ErrorCode};
+use std::collections::BTreeSet;
+
+fn scalar<T: FromSql>(db: &Connection, sql: &str) -> T {
+    db.query_row(sql, [], |row| row.get(0)).unwrap()
+}
+
+fn rows(db: &Connection, sql: &str) -> Vec<Vec<Value>> {
+    let mut stmt = db.prepare(sql).unwrap();
+    let count = stmt.column_count();
+    stmt.query_map([], |row| {
+        (0..count)
+            .map(|i| row.get(i))
+            .collect::<rusqlite::Result<Vec<Value>>>()
+    })
+    .unwrap()
+    .collect::<rusqlite::Result<_>>()
+    .unwrap()
+}
+
+fn metadata(db: &Connection) -> Vec<Vec<Vec<Value>>> {
+    [
+        "SELECT s.name,c.* FROM sqlite_schema s, pragma_table_xinfo(s.name) c
+         WHERE s.type='table' ORDER BY s.name,c.cid",
+        "SELECT s.name,i.name,i.[unique],i.origin,i.partial,x.*
+         FROM sqlite_schema s, pragma_index_list(s.name) i, pragma_index_xinfo(i.name) x
+         WHERE s.type='table' ORDER BY s.name,i.name,x.seqno",
+        "SELECT s.name,f.* FROM sqlite_schema s, pragma_foreign_key_list(s.name) f
+         WHERE s.type='table' ORDER BY s.name,f.id,f.seq",
+        "SELECT name,seq FROM sqlite_sequence ORDER BY name",
+        "PRAGMA user_version",
+        "PRAGMA application_id",
+    ]
+    .iter()
+    .map(|sql| rows(db, sql))
+    .collect()
+}
+
+fn compact(sql: &str) -> String {
+    sql.replace("IF NOT EXISTS ", "")
+        .trim_end_matches(';')
+        .split_ascii_whitespace()
+        .collect()
+}
+
+#[test]
+fn fresh_schema_matches_go_inventory_and_reopen_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("nested").join("data");
+    let store = Store::open(&data).unwrap();
+    let db = store.connection();
+    let inventory = include_str!("../../../compat/storage/desktop.txt");
+    // Text comparison only. The inventory includes redundant ALTERs and
+    // cannot be executed as a migration. Two columns are appended even on
+    // a fresh fleet_devices table.
+    let mut expected = BTreeSet::new();
+    for line in inventory.lines().filter(|line| line.starts_with("CREATE ")) {
+        let mut sql = compact(line);
+        if line.starts_with("CREATE TABLE IF NOT EXISTS fleet_devices ") {
+            assert_eq!(sql.pop(), Some(')'));
+            sql.push_str(",api_key_encTEXTNOTNULLDEFAULT'',reportTEXTNOTNULLDEFAULT'')");
+        }
+        expected.insert(sql);
+    }
+    let actual: BTreeSet<_> = db
+        .prepare("SELECT sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'")
+        .unwrap()
+        .query_map([], |row| Ok(compact(&row.get::<_, String>(0)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(expected.len(), 27 + 11);
+    assert_eq!(actual, expected);
+    assert_eq!(scalar::<i64>(db, "PRAGMA user_version"), 0);
+    assert_eq!(scalar::<i64>(db, "PRAGMA application_id"), 0);
+    let before = metadata(db);
+    store.close().unwrap();
+    assert!(data.join(DATABASE_NAME).is_file());
+    assert!(!data.join("cashpilot.db").exists());
+    let reopened = Store::open(data).unwrap();
+    let db = reopened.connection();
+    assert_eq!(metadata(db), before);
+    assert_eq!(scalar::<String>(db, "PRAGMA journal_mode"), "wal");
+    assert_eq!(scalar::<i64>(db, "PRAGMA foreign_keys"), 1);
+    assert_eq!(scalar::<i64>(db, "PRAGMA busy_timeout"), 250);
+    assert_eq!(scalar::<String>(db, "PRAGMA integrity_check"), "ok");
+    assert!(rows(db, "PRAGMA foreign_key_check").is_empty());
+}
+
+#[test]
+fn guarded_upgrades_preserve_history_defaults_routes_and_opaque_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(DATABASE_NAME);
+    migrate(&path).unwrap();
+    let db = Connection::open(&path).unwrap();
+    let inventory = include_str!("../../../compat/storage/desktop.txt");
+    for line in inventory.lines().filter(|line| line.starts_with("ALTER ")) {
+        let words: Vec<_> = line.split_ascii_whitespace().collect();
+        db.execute_batch(&format!(
+            "ALTER TABLE {} DROP COLUMN {}",
+            words[2], words[5]
+        ))
+        .unwrap();
+    }
+    db.execute_batch(
+        "DROP TABLE obligation_state;
+         DROP TABLE securevm_placements;
+         INSERT INTO deployments(slug,container_id,name,image,status,runtime,created_at,updated_at)
+           VALUES ('a','c1','one','i','running','docker','then','then'),
+                  ('b','c2','two','i','running','docker','then','then');
+         INSERT INTO proxied_copies VALUES (1,'a',1,'then');
+         INSERT INTO securevm_sweeps(install_id,swept_at,removed) VALUES ('vm',1,'[\"old\"]');
+         INSERT INTO earnings(id,platform,balance,currency,created_at) VALUES (9,'a',0.125,'XMR','then');
+         INSERT INTO fleet_devices(name,kind,created_at,updated_at) VALUES ('pi','worker','then','then');
+         INSERT INTO credentials VALUES ('a', 'opaque+/==','then');
+         INSERT INTO proxies(value,state,created_at,updated_at) VALUES (x'00ff0102',x'800011','then','then');
+         INSERT INTO routes VALUES ('a',1,'then');
+         INSERT INTO custom_services(slug,value,created_at,updated_at) VALUES ('test',x'0080ff','then','then');",
+    ).unwrap();
+    drop(db);
+
+    migrate(&path).unwrap();
+    let db = Connection::open(&path).unwrap();
+    for query in [
+        "SELECT count(*)=2 AND count(DISTINCT generation)=2 FROM deployments
+         WHERE length(generation)=16 AND generation NOT GLOB '*[^0-9a-f]*'
+         AND instances=1 AND custom_image='' AND wallet_address=''",
+        "SELECT stopped_by_cap=1 AND stopped_by_owner=0 AND tripped=0 AND acknowledged='' FROM proxied_copies",
+        "SELECT done=0 AND owed='[]' AND removed='[\"old\"]' FROM securevm_sweeps",
+        "SELECT balance=0.125 AND currency='XMR' AND error_kind='' AND pool_address_hash='' AND fx_rate_usd IS NULL FROM earnings",
+        "SELECT api_key_hash='' AND key_confirmed=0 AND egress_ip='' AND api_key_enc='' AND report='' FROM fleet_devices",
+        "SELECT count(*)=0 FROM obligation_state",
+        "SELECT count(*)=0 FROM securevm_placements",
+        "SELECT group_concat(name)= 'id,platform,balance,currency,error,created_at,error_kind,pool_address_hash,fx_rate_usd'
+         FROM (SELECT name FROM pragma_table_info('earnings') ORDER BY cid)",
+    ] {
+        assert!(scalar::<bool>(&db, query), "{query}");
+    }
+    db.execute_batch(
+        "UPDATE securevm_sweeps SET done=1;
+         ALTER TABLE securevm_sweeps DROP COLUMN owed;
+         UPDATE fleet_devices SET api_key_enc=x'ff001122',report='opaque';
+         UPDATE deployments SET custom_image='pinned',instances=3,wallet_address='public' WHERE slug='a';
+         INSERT INTO earnings(platform,balance,currency,error_kind,pool_address_hash,fx_rate_usd,created_at)
+            VALUES ('b',0.5,'USD','unread','hash',1.25,'later');
+         INSERT INTO payouts(platform,amount,currency,paid_on,created_at)
+            VALUES ('a',0.25,'XMR','2026-01-01','then');",
+    ).unwrap();
+    let snapshot = |db: &Connection| {
+        [
+            "credentials",
+            "proxies",
+            "custom_services",
+            "routes",
+            "deployments",
+            "earnings",
+            "payouts",
+            "fleet_devices",
+        ]
+        .map(|table| rows(db, &format!("SELECT * FROM {table} ORDER BY rowid")))
+    };
+    let data = snapshot(&db);
+    drop(db);
+    migrate(&path).unwrap();
+    let db = Connection::open(&path).unwrap();
+    assert!(scalar::<bool>(
+        &db,
+        "SELECT done=1 AND owed='[]' FROM securevm_sweeps"
+    ));
+    assert_eq!(snapshot(&db), data);
+    let before = metadata(&db);
+    drop(db);
+    migrate(&path).unwrap();
+    let db = Connection::open(&path).unwrap();
+    assert_eq!(metadata(&db), before);
+    assert_eq!(snapshot(&db), data);
+    assert_eq!(scalar::<i64>(&db, "SELECT max(id) FROM earnings"), 10);
+    assert!(scalar::<bool>(
+        &db,
+        "SELECT typeof(value)='text' AND value='opaque+/==' FROM credentials"
+    ));
+    assert!(scalar::<bool>(
+        &db,
+        "SELECT value=x'00ff0102' AND state=x'800011' FROM proxies"
+    ));
+    assert!(scalar::<bool>(
+        &db,
+        "SELECT value=x'0080ff' FROM custom_services"
+    ));
+    assert!(scalar::<bool>(
+        &db,
+        "SELECT proxy_id=1 FROM routes WHERE slug='a'"
+    ));
+}
+
+#[test]
+fn fleet_prefers_latest_then_highest_id_and_reinstates_uniqueness() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(DATABASE_NAME);
+    migrate(&path).unwrap();
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(
+        "DROP INDEX idx_fleet_devices_kind_name;
+         INSERT INTO fleet_devices(name,kind,endpoint,last_seen,api_key_enc,created_at,updated_at)
+         VALUES ('pi','worker','old','01','old','',''),
+                ('pi','worker','new','03',x'00ff','',''),
+                ('pi','worker','mid','02','mid','',''),
+                ('pi','mobile','other','02','other','',''),
+                ('pc','worker','first','04','first','',''),
+                ('pc','worker','last','04','last','','');",
+    )
+    .unwrap();
+    drop(db);
+    for _ in 0..2 {
+        migrate(&path).unwrap();
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(
+            scalar::<String>(
+                &db,
+                "SELECT group_concat(id) FROM (SELECT id FROM fleet_devices ORDER BY id)"
+            ),
+            "2,4,6"
+        );
+        assert!(scalar::<bool>(
+            &db,
+            "SELECT endpoint='new' AND api_key_enc=x'00ff' FROM fleet_devices WHERE id=2"
+        ));
+        assert_eq!(
+            scalar::<i64>(
+                &db,
+                "SELECT seq FROM sqlite_sequence WHERE name='fleet_devices'"
+            ),
+            6
+        );
+        let err = db.execute("INSERT INTO fleet_devices(kind,name,created_at,updated_at) VALUES ('worker','pi','','')", []).unwrap_err();
+        assert_eq!(
+            err.sqlite_error_code(),
+            Some(ErrorCode::ConstraintViolation)
+        );
+    }
+}
+
+#[test]
+fn removals_follow_last_lifecycle_event_and_seed_only_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(DATABASE_NAME);
+    migrate(&path).unwrap();
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(
+        "DROP TABLE removed_services;
+         INSERT INTO credentials VALUES ('only','opaque','then'),('gone','opaque','then');
+         INSERT INTO deployments(slug,container_id,name,image,status,runtime,created_at,updated_at)
+            VALUES ('live','c','live','i','running','docker','then','then');
+         INSERT INTO runtime_events(slug,event,created_at) VALUES
+            ('gone','deployed','later'),('gone','removed','then'),('gone','health_down','later'),
+            ('live','removed','then'),
+            ('back','removed','then'),('back','deployed','later'),
+            ('restore','removed','then'),('restore','restored','later'),
+            ('copy','removed','then'),('copy','proxied_deployed','later');",
+    )
+    .unwrap();
+    drop(db);
+    migrate(&path).unwrap();
+    let db = Connection::open(&path).unwrap();
+    assert_eq!(
+        scalar::<String>(
+            &db,
+            "SELECT group_concat(slug||'/'||removed_at) FROM removed_services"
+        ),
+        "gone/then"
+    );
+    db.execute("DELETE FROM removed_services", []).unwrap();
+    drop(db);
+    migrate(&path).unwrap();
+    let db = Connection::open(&path).unwrap();
+    assert_eq!(
+        scalar::<i64>(&db, "SELECT count(*) FROM removed_services"),
+        0
+    );
+}
+
+#[test]
+fn unsupported_layouts_are_rejected_before_switching_journal_or_writing() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = dir.path().join("cashpilot.db");
+    assert!(matches!(migrate(&server), Err(Error::Unsupported(_))));
+    assert!(!server.exists());
+
+    for sql in [
+        "PRAGMA user_version=21",
+        "PRAGMA application_id=1",
+        "CREATE TABLE earnings(platform TEXT,source TEXT,date TEXT,balance REAL)",
+        "CREATE TABLE credentials(slug TEXT PRIMARY KEY, value TEXT, updated_at TEXT)",
+        "CREATE TABLE squat(x); CREATE INDEX routes ON squat(x)",
+        "CREATE VIEW routes AS SELECT 1",
+        "CREATE TABLE routes(slug TEXT PRIMARY KEY,proxy_id INTEGER NOT NULL,created_at TEXT NOT NULL);
+         CREATE TRIGGER routes AFTER INSERT ON routes BEGIN SELECT 1; END",
+    ] {
+        let case = tempfile::tempdir().unwrap();
+        let path = case.path().join(DATABASE_NAME);
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(sql).unwrap();
+        drop(db);
+        let before = std::fs::read(&path).unwrap();
+        let err = migrate(&path).unwrap_err();
+        assert!(matches!(err, Error::Unsupported(_)), "{err}");
+        if sql.contains("INDEX routes") {
+            assert!(err.to_string().contains("routes"));
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+}
+
+#[test]
+fn reject_future_columns_or_a_conflicting_fleet_index() {
+    for sql in [
+        "ALTER TABLE fleet_devices ADD COLUMN future TEXT",
+        "DROP INDEX idx_fleet_devices_kind_name;
+         CREATE INDEX idx_fleet_devices_kind_name ON fleet_devices(name,kind)",
+        "ALTER TABLE earnings DROP COLUMN balance",
+        "ALTER TABLE deployments DROP COLUMN generation;
+         ALTER TABLE deployments ADD COLUMN generation INTEGER NOT NULL DEFAULT 0",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_NAME);
+        migrate(&path).unwrap();
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(sql).unwrap();
+        let before = metadata(&db);
+        drop(db);
+        assert!(
+            matches!(migrate(&path), Err(Error::Unsupported(_))),
+            "{sql}"
+        );
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(metadata(&db), before);
+    }
+}
+
+#[test]
+fn a_non_sqlite_file_is_never_reinitialized() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(DATABASE_NAME);
+    let original = [0xAB; 4096];
+    std::fs::write(&path, original).unwrap();
+    assert!(migrate(&path).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+}
