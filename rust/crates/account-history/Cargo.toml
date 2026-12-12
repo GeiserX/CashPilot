@@ -1,0 +1,15 @@
+[package]
+name = "cashpilot-account-history"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cashpilot-earnings = { path = "../earnings" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[dev-dependencies]
+cashpilot-account-schema = { path = "../account-schema" }
+tempfile = "3"
+cashpilot-store-server = { path = "../store-server" }

@@ -528,6 +528,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-account-history"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-account-schema",
+ "cashpilot-earnings",
+ "cashpilot-store-server",
+ "rusqlite",
+ "tempfile",
+]
+
+[[package]]
+name = "cashpilot-account-history-replay"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-account-history",
+ "cashpilot-earnings",
+ "rusqlite",
+ "serde_json",
+]
+
+[[package]]
+name = "cashpilot-account-schema"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-store-server",
+ "rusqlite",
+ "tempfile",
+]
+
+[[package]]
 name = "cashpilot-activity-api"
 version = "0.1.0"
 dependencies = [
