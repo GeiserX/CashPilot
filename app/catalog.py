@@ -17,6 +17,7 @@ import math
 import re
 import signal
 import sys
+import unicodedata
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -1200,15 +1201,18 @@ def priority_key(service: dict[str, Any]) -> tuple[bool, int]:
     return (priority is None, priority if isinstance(priority, int) else 0)
 
 
-def catalog_order_key(service: dict[str, Any]) -> tuple[bool, int, str, str]:
+def catalog_order_key(service: dict[str, Any]) -> tuple[bool, int, str, bytes]:
     """The order of the Catalog page: priority first, then category, then name.
 
     filterCatalog in app/static/js/app.js sorts the page this way, and
     tests/test_catalog_page_order_js.py checks that it matches this key. Use it
     for any other list of the catalog, such as the onboarding sign-up step.
-    Names compare without case; equal keys keep the catalog order (stable sort).
+    Ignore case and combining marks. Equal keys keep the catalog order.
     """
-    return (*priority_key(service), str(service.get("category", "")), str(service.get("name", "")).lower())
+    name = unicodedata.normalize("NFD", str(service.get("name", "")).lower())
+    folded = "".join(c for c in name if not unicodedata.category(c).startswith("M"))
+    # JavaScript compares strings by UTF-16 code unit, including supplementary characters.
+    return (*priority_key(service), str(service.get("category", "")), folded.encode("utf-16-be"))
 
 
 def is_service_file(path: Path, root: Path | None = None) -> bool:
