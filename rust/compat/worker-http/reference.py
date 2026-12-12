@@ -181,7 +181,11 @@ async def observe(client, worker, probe):
             if response.headers["content-type"].startswith("application/json")
             else response.content.decode()
         )
-    return {"status": response.status_code, "body": body}
+    return {
+        "status": response.status_code,
+        "content_type": response.headers.get("content-type"),
+        "body": body,
+    }
 
 
 async def capture(probes):
