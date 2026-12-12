@@ -1,0 +1,100 @@
+# Disposable Linux image candidates
+
+These recipes package precompiled Rust binaries for an offline health replay.
+They are experimental and unsuitable for production or upgrades. No image
+build or runtime measurements are included.
+
+## Prepare the two local images
+
+Use a disconnected Linux machine with Bash, GNU coreutils, a local Docker
+Engine on the default Unix endpoint and a local builder with a cached,
+trusted `debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e` base. Use a clean machine with no registry
+credentials or remote builders. Keep it disconnected throughout. Build
+network settings alone cannot prevent a builder from resolving a missing base.
+The digest pins the tested base. Record its local image ID when comparing runs.
+
+Start in `rust/` with trusted, native Linux executables already available in
+`target/release/`. Use the default features and an architecture, loader,
+glibc and shared libraries compatible with that base. No compiler, package
+download or application source is needed in the build context.
+
+```bash
+(
+  set -eu
+  stage=$(mktemp -d)
+  trap 'rm -rf -- "$stage"' EXIT
+  export HOME="$stage" DOCKER_CONFIG="$stage/config"
+  unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH BUILDX_BUILDER BUILDKIT_HOST
+  docker image inspect --format '{{.Id}}' debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+  for role in server worker; do
+    recipe=Dockerfile
+    if [ "$role" = worker ]; then recipe=Dockerfile.worker; fi
+    mkdir "$stage/$role"
+    install -m 0644 "packaging/docker/$recipe" "$stage/$role/Dockerfile"
+    install -m 0644 packaging/docker/probe.sh "$stage/$role/"
+    install -m 0755 "target/release/cashpilot-$role" "$stage/$role/"
+    docker build --pull=false --network=none --load \
+      -t "cashpilot-rust-$role:disposable" "$stage/$role"
+  done
+)
+```
+
+## Smoke and measure
+
+From `rust/`, with only those local images, run the following command.
+
+```bash
+packaging/docker/smoke.sh
+```
+
+The script checks declared ports and volumes, then starts four fresh
+containers by local image ID with pulls disabled. It ignores host Docker
+configuration, drops capabilities, runs as UID 1000 with a read-only root,
+disables external networking and uses private tmpfs mounts at `/data`,
+`/fleet` and `/tmp`. There are no host mounts, published ports or credentials.
+The host CLI needs access to its local engine. Neither application gets that
+access.
+
+Each role first has no observations and must return HTTP 503 with
+`{"status":"unavailable"}`. The second run supplies a synthetic
+`--state-json` snapshot and requires HTTP 200 with the expected compact JSON.
+The worker's reachable Docker state is simulated. The Bash probe sends
+a direct HTTP/1.1 GET to `127.0.0.1` inside the container and reads the
+response through connection close. It handles these two small, fixed-length
+responses only. Docker's own health check accepts only 200, so an image
+started without a snapshot will eventually be marked unhealthy.
+
+Probes have a three-second timeout. The harness starts at most ten probes
+per case within 15 seconds of invoking Docker start, with a 200 ms retry
+delay. Each Docker CLI call has an eight-second timeout and two seconds
+of kill grace. A final call may extend past the startup budget. Exit, HUP,
+INT and TERM trigger cleanup of the recorded container and its anonymous
+volumes. A daemon failure or forced interruption before Docker records the
+container ID can leave state behind. Use a disposable engine. The harness
+leaves the preloaded images in place.
+
+On success stdout contains four tab-separated rows plus the header. Use the
+exit status to distinguish a complete run from partial results.
+
+- `image_bytes` is Docker's local image size including shared layers, counted
+  separately for each image.
+- `pid1_rss_kib` samples the Rust process's Linux `VmRSS` after the response.
+  It excludes probe processes and does not measure peak or total cgroup usage.
+- `start_to_response_ms` measures from just before Docker start through the
+  first matching response using host uptime at 10 ms resolution. It includes
+  CLI, engine, exec and retry overhead. Creation and image assembly are excluded.
+
+## Compatibility boundary
+
+The [install baseline](../../compat/install/README.md) at `c3c833f4` declares
+server TCP ports 8080 and 8443, worker TCP port 8081 and only the `/data`
+image volume for each role. Compose supplies `/fleet` separately. The recipes
+match that metadata, the `/app` workdir, health path and health check schedule.
+The [disposable Rust listeners](../../crates/health/README.md) bind only
+container loopback on 8080 and 8081. Nothing listens on 8443. The smoke
+checks invoke the probe directly without waiting for Docker's health timer.
+
+There is no live scheduler, database, Docker control, heartbeat, fleet TLS,
+migration, Python CLI compatibility, entrypoint ownership repair or deployment
+integration in this exercise. Do not substitute these tags into existing
+installations, attach real state or infer readiness from synthetic responses.
