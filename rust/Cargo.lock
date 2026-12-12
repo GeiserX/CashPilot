@@ -526,6 +526,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-catalog"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "indexmap 2.14.2",
+ "regex",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sha2 0.10.9",
+ "tempfile",
+ "url",
+]
+
+[[package]]
 name = "cashpilot-collectors"
 version = "0.1.0"
 dependencies = [
@@ -538,6 +553,14 @@ name = "cashpilot-compat"
 version = "0.1.0"
 dependencies = [
  "cashpilot-contracts",
+]
+
+[[package]]
+name = "cashpilot-config"
+version = "0.1.0"
+dependencies = [
+ "ipnet",
+ "regex",
 ]
 
 [[package]]
@@ -592,6 +615,15 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
+]
+
+[[package]]
+name = "cashpilot-desktop-collector-replay"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-collectors",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -667,6 +699,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-heartbeat"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-contracts",
+ "cashpilot-fleet",
+ "cashpilot-health",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "cashpilot-heartbeat-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-fleet",
+ "cashpilot-heartbeat",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-i18n"
 version = "0.1.0"
 dependencies = [
@@ -711,6 +768,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-notification-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-notification-store",
+ "cashpilot-notifications",
+ "cashpilot-store-server",
+ "chrono",
+ "rusqlite",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-notification-store"
 version = "0.1.0"
 dependencies = [
@@ -733,6 +807,55 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "cashpilot-notifications-http-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-notification-api",
+ "cashpilot-notifications",
+ "cashpilot-store-server",
+ "chrono",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "cashpilot-payout-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-payout-store",
+ "cashpilot-payouts",
+ "cashpilot-pricing",
+ "cashpilot-store-server",
+ "chrono",
+ "form_urlencoded",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "cashpilot-payout-http-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-payout-api",
+ "cashpilot-payouts",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
@@ -804,6 +927,21 @@ name = "cashpilot-scheduler-runtime"
 version = "0.1.0"
 dependencies = [
  "cashpilot-scheduler",
+ "tokio",
+]
+
+[[package]]
+name = "cashpilot-scheduler-store"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-notification-store",
+ "cashpilot-notifications",
+ "cashpilot-scheduler",
+ "cashpilot-scheduler-runtime",
+ "cashpilot-store-server",
+ "chrono",
+ "rusqlite",
+ "tempfile",
  "tokio",
 ]
 
@@ -3926,6 +4064,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "ryu"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
+
+[[package]]
 name = "same-file"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4085,11 +4229,26 @@ version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash 0.2.0",
+ "indexmap 2.14.2",
  "itoa",
  "memchr",
  "serde",
  "serde_core",
  "zmij",
+]
+
+[[package]]
+name = "serde_norway"
+version = "0.9.42"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e408f29489b5fd500fab51ff1484fc859bb655f32c671f307dcd733b72e8168c"
+dependencies = [
+ "indexmap 2.14.2",
+ "itoa",
+ "ryu",
+ "serde",
+ "unsafe-libyaml-norway",
 ]
 
 [[package]]
@@ -5200,6 +5359,12 @@ name = "unicode-xid"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
+
+[[package]]
+name = "unsafe-libyaml-norway"
+version = "0.2.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b39abd59bf32521c7f2301b52d05a6a2c975b6003521cbd0c6dc1582f0a22104"
 
 [[package]]
 name = "url"
