@@ -2431,10 +2431,6 @@
     "text": "Ação",
     "source": "64cff1319d2f"
   },
-  "app.cat.col.estimate": {
-    "text": "Est. por mês",
-    "source": "f693e1f8e676"
-  },
   "app.cat.col.grade": {
     "text": "Avaliação",
     "source": "839e20fb3599"
@@ -2459,10 +2455,6 @@
     "text": "Detalhes",
     "source": "45989de49fb7"
   },
-  "app.cat.estimate": {
-    "text": "{low}-{high} / {per}",
-    "source": "7f62273ab327"
-  },
   "app.cat.grade_label": {
     "text": "{name}: avaliação {grade}, os contras e as fontes",
     "source": "c2f891493a45"
@@ -2470,10 +2462,6 @@
   "app.cat.manage": {
     "text": "Gerenciar",
     "source": "5a23444828db"
-  },
-  "app.cat.month": {
-    "text": "mês",
-    "source": "a5c7d1719e28"
   },
   "app.cat.needs_residential": {
     "text": "IP residencial",
@@ -2514,10 +2502,6 @@
   "app.cat.third_party_image_title": {
     "text": "Imagem Docker mantida pela comunidade, não publicada pelo provedor nem pelo CashPilotClub",
     "source": "00a167de4db6"
-  },
-  "app.cat.varies": {
-    "text": "varia",
-    "source": "467ae055376b"
   },
   "app.category.bandwidth": {
     "text": "Largura de banda",
@@ -3203,14 +3187,6 @@
     "text": "Implantado em {n, plural, one {# máquina} other {# máquinas}}",
     "source": "892c133a9dd5"
   },
-  "app.detail.estimate": {
-    "text": "{low}-{high} por {per}",
-    "source": "4c0da20ed62b"
-  },
-  "app.detail.estimated": {
-    "text": "Ganhos estimados",
-    "source": "79a45c6cdcdb"
-  },
   "app.detail.everywhere": {
     "text": "Já está em todos os workers disponíveis.",
     "source": "a257596cebef"
@@ -3270,10 +3246,6 @@
   "app.detail.sign_up_or_in": {
     "text": "Cadastre-se ou entre em {name}",
     "source": "8429fd19c300"
-  },
-  "app.detail.varies": {
-    "text": "Varia",
-    "source": "6ac55b6ca2ae"
   },
   "app.drift.ignore_confirm": {
     "text": "Ignorar isto para {slug} nesta máquina? Volta a aparecer se o catálogo mudar a forma como este serviço roda; uma edição nas observações ou na descrição dele não o traz de volta.",

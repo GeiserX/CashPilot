@@ -1717,13 +1717,23 @@ def service_strings(slug: str, locale: str | None) -> dict[str, str]:
     return {key[len(prefix) :]: translate(key, text, locale) for key, text in translatable_strings(svc).items()}
 
 
+# The catalog's monthly earnings estimate. What a service pays changes too often
+# for a fixed range to stay true, so no copy that leaves for a reader carries it.
+# The YAML and the schema keep the fields for now.
+ESTIMATE_FIELDS = ("monthly_low", "monthly_high", "per")
+
+
 def localized_service(service: dict[str, Any], locale: str | None) -> dict[str, Any]:
     """A deep copy of a service with every user-visible string in the locale.
 
-    Anything without a fresh translation keeps its English text, and every
-    other field is untouched, so the copy works wherever the original does.
+    Anything without a fresh translation keeps its English text. The earnings
+    estimate (ESTIMATE_FIELDS) is left out; every other field is untouched, so
+    the copy works wherever the original does.
     """
     out = copy.deepcopy(service)
+    if isinstance(out.get("earnings"), dict):
+        for field in ESTIMATE_FIELDS:
+            out["earnings"].pop(field, None)
     if match_locale(locale) == SOURCE_LOCALE:
         return out
     for key, container, k in list(_service_slots(out)):

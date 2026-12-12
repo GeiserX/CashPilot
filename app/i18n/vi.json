@@ -2431,10 +2431,6 @@
     "text": "Thao tác",
     "source": "64cff1319d2f"
   },
-  "app.cat.col.estimate": {
-    "text": "Ước tính mỗi tháng",
-    "source": "f693e1f8e676"
-  },
   "app.cat.col.grade": {
     "text": "Điểm",
     "source": "839e20fb3599"
@@ -2459,10 +2455,6 @@
     "text": "Chi tiết",
     "source": "45989de49fb7"
   },
-  "app.cat.estimate": {
-    "text": "{low}-{high} / {per}",
-    "source": "7f62273ab327"
-  },
   "app.cat.grade_label": {
     "text": "{name}: điểm {grade}, các nhược điểm và nguồn của nó",
     "source": "c2f891493a45"
@@ -2470,10 +2462,6 @@
   "app.cat.manage": {
     "text": "Quản lý",
     "source": "5a23444828db"
-  },
-  "app.cat.month": {
-    "text": "tháng",
-    "source": "a5c7d1719e28"
   },
   "app.cat.needs_residential": {
     "text": "IP dân cư",
@@ -2514,10 +2502,6 @@
   "app.cat.third_party_image_title": {
     "text": "Docker image do cộng đồng duy trì, không do nhà cung cấp hay CashPilotClub phát hành",
     "source": "00a167de4db6"
-  },
-  "app.cat.varies": {
-    "text": "thay đổi",
-    "source": "467ae055376b"
   },
   "app.category.bandwidth": {
     "text": "Băng thông",
@@ -3203,14 +3187,6 @@
     "text": "Đã triển khai trên {n, plural, one {# máy} other {# máy}}",
     "source": "892c133a9dd5"
   },
-  "app.detail.estimate": {
-    "text": "{low}-{high} mỗi {per}",
-    "source": "4c0da20ed62b"
-  },
-  "app.detail.estimated": {
-    "text": "Thu nhập ước tính",
-    "source": "79a45c6cdcdb"
-  },
   "app.detail.everywhere": {
     "text": "Đã có trên mọi worker khả dụng.",
     "source": "a257596cebef"
@@ -3270,10 +3246,6 @@
   "app.detail.sign_up_or_in": {
     "text": "Đăng ký hoặc đăng nhập vào {name}",
     "source": "8429fd19c300"
-  },
-  "app.detail.varies": {
-    "text": "Thay đổi",
-    "source": "6ac55b6ca2ae"
   },
   "app.drift.ignore_confirm": {
     "text": "Bỏ qua điều này cho {slug} trên máy này? Nó sẽ hiện lại nếu danh mục thay đổi cách dịch vụ này chạy; việc sửa ghi chú hoặc mô tả của nó sẽ không làm nó hiện lại.",

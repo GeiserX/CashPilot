@@ -2431,10 +2431,6 @@
     "text": "การดำเนินการ",
     "source": "64cff1319d2f"
   },
-  "app.cat.col.estimate": {
-    "text": "ประมาณการต่อเดือน",
-    "source": "f693e1f8e676"
-  },
   "app.cat.col.grade": {
     "text": "เกรด",
     "source": "839e20fb3599"
@@ -2459,10 +2455,6 @@
     "text": "รายละเอียด",
     "source": "45989de49fb7"
   },
-  "app.cat.estimate": {
-    "text": "{low}-{high} / {per}",
-    "source": "7f62273ab327"
-  },
   "app.cat.grade_label": {
     "text": "{name}: เกรด {grade} พร้อมข้อเสียและแหล่งอ้างอิง",
     "source": "c2f891493a45"
@@ -2470,10 +2462,6 @@
   "app.cat.manage": {
     "text": "จัดการ",
     "source": "5a23444828db"
-  },
-  "app.cat.month": {
-    "text": "เดือน",
-    "source": "a5c7d1719e28"
   },
   "app.cat.needs_residential": {
     "text": "IP ที่อยู่อาศัย",
@@ -2514,10 +2502,6 @@
   "app.cat.third_party_image_title": {
     "text": "อิมเมจ Docker ที่ดูแลโดยชุมชน ไม่ได้เผยแพร่โดยผู้ให้บริการหรือ CashPilotClub",
     "source": "00a167de4db6"
-  },
-  "app.cat.varies": {
-    "text": "แตกต่างกันไป",
-    "source": "467ae055376b"
   },
   "app.category.bandwidth": {
     "text": "แบนด์วิดท์",
@@ -3203,14 +3187,6 @@
     "text": "ติดตั้งใช้งานบน {n, plural, other {# เครื่อง}}",
     "source": "892c133a9dd5"
   },
-  "app.detail.estimate": {
-    "text": "{low}-{high} ต่อ{per}",
-    "source": "4c0da20ed62b"
-  },
-  "app.detail.estimated": {
-    "text": "รายได้โดยประมาณ",
-    "source": "79a45c6cdcdb"
-  },
   "app.detail.everywhere": {
     "text": "มีอยู่บนเวิร์กเกอร์ทุกตัวที่ใช้ได้แล้ว",
     "source": "a257596cebef"
@@ -3270,10 +3246,6 @@
   "app.detail.sign_up_or_in": {
     "text": "สมัครหรือเข้าสู่ระบบ {name}",
     "source": "8429fd19c300"
-  },
-  "app.detail.varies": {
-    "text": "แตกต่างกันไป",
-    "source": "6ac55b6ca2ae"
   },
   "app.drift.ignore_confirm": {
     "text": "เพิกเฉยเรื่องนี้สำหรับ {slug} บนเครื่องนี้หรือไม่? จะแสดงอีกครั้งหากแคตตาล็อกเปลี่ยนวิธีรันบริการนี้ ส่วนการแก้ไขหมายเหตุหรือคำอธิบายจะไม่ทำให้แสดงอีก",

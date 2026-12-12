@@ -2431,10 +2431,6 @@
     "text": "Azione",
     "source": "64cff1319d2f"
   },
-  "app.cat.col.estimate": {
-    "text": "Stima al mese",
-    "source": "f693e1f8e676"
-  },
   "app.cat.col.grade": {
     "text": "Voto",
     "source": "839e20fb3599"
@@ -2459,10 +2455,6 @@
     "text": "Dettagli",
     "source": "45989de49fb7"
   },
-  "app.cat.estimate": {
-    "text": "{low}-{high} / {per}",
-    "source": "7f62273ab327"
-  },
   "app.cat.grade_label": {
     "text": "{name}: voto {grade}, i suoi contro e le fonti",
     "source": "c2f891493a45"
@@ -2470,10 +2462,6 @@
   "app.cat.manage": {
     "text": "Gestisci",
     "source": "5a23444828db"
-  },
-  "app.cat.month": {
-    "text": "mese",
-    "source": "a5c7d1719e28"
   },
   "app.cat.needs_residential": {
     "text": "IP residenziale",
@@ -2514,10 +2502,6 @@
   "app.cat.third_party_image_title": {
     "text": "Immagine Docker mantenuta dalla community, non pubblicata dal fornitore né da CashPilotClub",
     "source": "00a167de4db6"
-  },
-  "app.cat.varies": {
-    "text": "variabile",
-    "source": "467ae055376b"
   },
   "app.category.bandwidth": {
     "text": "Banda",
@@ -3203,14 +3187,6 @@
     "text": "Distribuito su {n, plural, one {# macchina} other {# macchine}}",
     "source": "892c133a9dd5"
   },
-  "app.detail.estimate": {
-    "text": "{low}-{high} al {per}",
-    "source": "4c0da20ed62b"
-  },
-  "app.detail.estimated": {
-    "text": "Guadagni stimati",
-    "source": "79a45c6cdcdb"
-  },
   "app.detail.everywhere": {
     "text": "Già presente su ogni worker disponibile.",
     "source": "a257596cebef"
@@ -3270,10 +3246,6 @@
   "app.detail.sign_up_or_in": {
     "text": "Registrati o accedi a {name}",
     "source": "8429fd19c300"
-  },
-  "app.detail.varies": {
-    "text": "Variabile",
-    "source": "6ac55b6ca2ae"
   },
   "app.drift.ignore_confirm": {
     "text": "Ignorare questa segnalazione per {slug} su questa macchina? Ricompare se il catalogo cambia il modo in cui funziona questo servizio; una modifica alle sue note o alla sua descrizione non la fa ricomparire.",

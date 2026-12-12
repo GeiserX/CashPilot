@@ -2431,10 +2431,6 @@
     "text": "Tindakan",
     "source": "64cff1319d2f"
   },
-  "app.cat.col.estimate": {
-    "text": "Perk. per bulan",
-    "source": "f693e1f8e676"
-  },
   "app.cat.col.grade": {
     "text": "Peringkat",
     "source": "839e20fb3599"
@@ -2459,10 +2455,6 @@
     "text": "Detail",
     "source": "45989de49fb7"
   },
-  "app.cat.estimate": {
-    "text": "{low}-{high} / {per}",
-    "source": "7f62273ab327"
-  },
   "app.cat.grade_label": {
     "text": "{name}: peringkat {grade}, kekurangan dan sumbernya",
     "source": "c2f891493a45"
@@ -2470,10 +2462,6 @@
   "app.cat.manage": {
     "text": "Kelola",
     "source": "5a23444828db"
-  },
-  "app.cat.month": {
-    "text": "bulan",
-    "source": "a5c7d1719e28"
   },
   "app.cat.needs_residential": {
     "text": "IP residensial",
@@ -2514,10 +2502,6 @@
   "app.cat.third_party_image_title": {
     "text": "Image Docker yang dikelola komunitas, bukan diterbitkan oleh penyedia atau CashPilotClub",
     "source": "00a167de4db6"
-  },
-  "app.cat.varies": {
-    "text": "bervariasi",
-    "source": "467ae055376b"
   },
   "app.category.bandwidth": {
     "text": "Bandwidth",
@@ -3203,14 +3187,6 @@
     "text": "Diterapkan di {n, plural, other {# mesin}}",
     "source": "892c133a9dd5"
   },
-  "app.detail.estimate": {
-    "text": "{low}-{high} per {per}",
-    "source": "4c0da20ed62b"
-  },
-  "app.detail.estimated": {
-    "text": "Perkiraan penghasilan",
-    "source": "79a45c6cdcdb"
-  },
   "app.detail.everywhere": {
     "text": "Sudah ada di setiap worker yang tersedia.",
     "source": "a257596cebef"
@@ -3270,10 +3246,6 @@
   "app.detail.sign_up_or_in": {
     "text": "Daftar atau masuk ke {name}",
     "source": "8429fd19c300"
-  },
-  "app.detail.varies": {
-    "text": "Bervariasi",
-    "source": "6ac55b6ca2ae"
   },
   "app.drift.ignore_confirm": {
     "text": "Abaikan ini untuk {slug} di mesin ini? Pemberitahuan ini muncul lagi jika katalog mengubah cara layanan ini berjalan; perubahan pada catatan atau deskripsinya tidak memunculkannya kembali.",

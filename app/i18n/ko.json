@@ -2431,10 +2431,6 @@
     "text": "작업",
     "source": "64cff1319d2f"
   },
-  "app.cat.col.estimate": {
-    "text": "월 예상",
-    "source": "f693e1f8e676"
-  },
   "app.cat.col.grade": {
     "text": "등급",
     "source": "839e20fb3599"
@@ -2459,10 +2455,6 @@
     "text": "세부 정보",
     "source": "45989de49fb7"
   },
-  "app.cat.estimate": {
-    "text": "{low}-{high} / {per}",
-    "source": "7f62273ab327"
-  },
   "app.cat.grade_label": {
     "text": "{name}: 등급 {grade}, 단점 및 출처",
     "source": "c2f891493a45"
@@ -2470,10 +2462,6 @@
   "app.cat.manage": {
     "text": "관리",
     "source": "5a23444828db"
-  },
-  "app.cat.month": {
-    "text": "월",
-    "source": "a5c7d1719e28"
   },
   "app.cat.needs_residential": {
     "text": "가정용 IP",
@@ -2514,10 +2502,6 @@
   "app.cat.third_party_image_title": {
     "text": "제공업체나 CashPilotClub이 게시한 것이 아닌 커뮤니티 유지보수 Docker 이미지입니다",
     "source": "00a167de4db6"
-  },
-  "app.cat.varies": {
-    "text": "다양함",
-    "source": "467ae055376b"
   },
   "app.category.bandwidth": {
     "text": "대역폭",
@@ -3203,14 +3187,6 @@
     "text": "{n, plural, other {머신 #대에 배포됨}}",
     "source": "892c133a9dd5"
   },
-  "app.detail.estimate": {
-    "text": "{per}당 {low}-{high}",
-    "source": "4c0da20ed62b"
-  },
-  "app.detail.estimated": {
-    "text": "예상 수익",
-    "source": "79a45c6cdcdb"
-  },
   "app.detail.everywhere": {
     "text": "이미 사용 가능한 모든 워커에 있습니다.",
     "source": "a257596cebef"
@@ -3270,10 +3246,6 @@
   "app.detail.sign_up_or_in": {
     "text": "{name}에 가입 또는 로그인",
     "source": "8429fd19c300"
-  },
-  "app.detail.varies": {
-    "text": "다양함",
-    "source": "6ac55b6ca2ae"
   },
   "app.drift.ignore_confirm": {
     "text": "이 머신의 {slug}에 대해 이 항목을 무시하시겠습니까? 카탈로그가 이 서비스의 실행 방식을 바꾸면 다시 표시되며, 참고 사항이나 설명만 수정된 경우에는 다시 표시되지 않습니다.",

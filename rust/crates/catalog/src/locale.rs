@@ -89,6 +89,12 @@ impl Overlay {
 
     pub fn localized(&self, service: &Service) -> Value {
         let mut data = service.data().clone();
+        // Match Python's localized_service even for English. Keep the raw record intact.
+        if let Some(Value::Object(earnings)) = data.get_mut("earnings") {
+            for field in ["monthly_low", "monthly_high", "per"] {
+                earnings.shift_remove(field);
+            }
+        }
         if self.locale != "en" {
             visit(&mut data, |path, text| {
                 let key = format!("{}.{path}", service.slug());

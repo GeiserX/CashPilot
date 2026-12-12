@@ -2431,10 +2431,6 @@
     "text": "Akcja",
     "source": "64cff1319d2f"
   },
-  "app.cat.col.estimate": {
-    "text": "Szac. miesięcznie",
-    "source": "f693e1f8e676"
-  },
   "app.cat.col.grade": {
     "text": "Ocena",
     "source": "839e20fb3599"
@@ -2459,10 +2455,6 @@
     "text": "Szczegóły",
     "source": "45989de49fb7"
   },
-  "app.cat.estimate": {
-    "text": "{low}-{high} / {per}",
-    "source": "7f62273ab327"
-  },
   "app.cat.grade_label": {
     "text": "{name}: ocena {grade}, jej wady i źródła",
     "source": "c2f891493a45"
@@ -2470,10 +2462,6 @@
   "app.cat.manage": {
     "text": "Zarządzaj",
     "source": "5a23444828db"
-  },
-  "app.cat.month": {
-    "text": "miesiąc",
-    "source": "a5c7d1719e28"
   },
   "app.cat.needs_residential": {
     "text": "IP domowy",
@@ -2514,10 +2502,6 @@
   "app.cat.third_party_image_title": {
     "text": "Obraz Docker utrzymywany przez społeczność, nieopublikowany przez dostawcę ani CashPilotClub",
     "source": "00a167de4db6"
-  },
-  "app.cat.varies": {
-    "text": "różnie",
-    "source": "467ae055376b"
   },
   "app.category.bandwidth": {
     "text": "Przepustowość",
@@ -3203,14 +3187,6 @@
     "text": "Wdrożono na {n, plural, one {# maszynie} few {# maszynach} many {# maszynach} other {# maszyny}}",
     "source": "892c133a9dd5"
   },
-  "app.detail.estimate": {
-    "text": "{low}-{high} na {per}",
-    "source": "4c0da20ed62b"
-  },
-  "app.detail.estimated": {
-    "text": "Szacowane zarobki",
-    "source": "79a45c6cdcdb"
-  },
   "app.detail.everywhere": {
     "text": "Już na każdym dostępnym workerze.",
     "source": "a257596cebef"
@@ -3270,10 +3246,6 @@
   "app.detail.sign_up_or_in": {
     "text": "Zarejestruj się lub zaloguj w {name}",
     "source": "8429fd19c300"
-  },
-  "app.detail.varies": {
-    "text": "Różnie",
-    "source": "6ac55b6ca2ae"
   },
   "app.drift.ignore_confirm": {
     "text": "Ignorować to dla {slug} na tej maszynie? Pojawi się ponownie, jeśli katalog zmieni sposób uruchamiania tej usługi; zmiana jej uwag lub opisu tego nie przywraca.",

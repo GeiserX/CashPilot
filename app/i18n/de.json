@@ -2431,10 +2431,6 @@
     "text": "Aktion",
     "source": "64cff1319d2f"
   },
-  "app.cat.col.estimate": {
-    "text": "Gesch. pro Monat",
-    "source": "f693e1f8e676"
-  },
   "app.cat.col.grade": {
     "text": "Note",
     "source": "839e20fb3599"
@@ -2459,10 +2455,6 @@
     "text": "Details",
     "source": "45989de49fb7"
   },
-  "app.cat.estimate": {
-    "text": "{low}-{high} / {per}",
-    "source": "7f62273ab327"
-  },
   "app.cat.grade_label": {
     "text": "{name}: Note {grade}, Nachteile und Quellen",
     "source": "c2f891493a45"
@@ -2470,10 +2462,6 @@
   "app.cat.manage": {
     "text": "Verwalten",
     "source": "5a23444828db"
-  },
-  "app.cat.month": {
-    "text": "Monat",
-    "source": "a5c7d1719e28"
   },
   "app.cat.needs_residential": {
     "text": "Residential-IP",
@@ -2514,10 +2502,6 @@
   "app.cat.third_party_image_title": {
     "text": "Von der Community gepflegtes Docker-Image, nicht vom Anbieter oder von CashPilotClub veröffentlicht",
     "source": "00a167de4db6"
-  },
-  "app.cat.varies": {
-    "text": "variiert",
-    "source": "467ae055376b"
   },
   "app.category.bandwidth": {
     "text": "Bandbreite",
@@ -3203,14 +3187,6 @@
     "text": "Bereitgestellt auf {n, plural, one {# Rechner} other {# Rechnern}}",
     "source": "892c133a9dd5"
   },
-  "app.detail.estimate": {
-    "text": "{low}-{high} pro {per}",
-    "source": "4c0da20ed62b"
-  },
-  "app.detail.estimated": {
-    "text": "Geschätzte Einnahmen",
-    "source": "79a45c6cdcdb"
-  },
   "app.detail.everywhere": {
     "text": "Bereits auf jedem verfügbaren Worker.",
     "source": "a257596cebef"
@@ -3270,10 +3246,6 @@
   "app.detail.sign_up_or_in": {
     "text": "Bei {name} registrieren oder anmelden",
     "source": "8429fd19c300"
-  },
-  "app.detail.varies": {
-    "text": "Variiert",
-    "source": "6ac55b6ca2ae"
   },
   "app.drift.ignore_confirm": {
     "text": "Dies für {slug} auf diesem Rechner ignorieren? Es erscheint wieder, wenn der Katalog ändert, wie dieser Dienst läuft; eine Änderung seiner Hinweise oder Beschreibung bringt es nicht zurück.",

@@ -2142,7 +2142,6 @@ input[type="checkbox"] { accent-color: var(--text-primary); }
 .catalog-table .cat-kind, .catalog-table .cat-plat, .catalog-table .cat-needs { color: var(--text-secondary); font-size: var(--fs-2); }
 .catalog-table .cat-plat { max-width: 220px; }
 .catalog-table .num, .catalog-table th.num { text-align: right; }
-.catalog-table .cat-est { font-family: var(--font-mono); font-size: var(--fs-2); white-space: nowrap; }
 .catalog-table .cat-act { text-align: right; width: 1%; white-space: nowrap; padding-right: 0; }
 .catalog-table .cat-act-code { display: block; margin-top: 4px; white-space: normal; }
 .catalog-table .cat-act-code .btn { white-space: normal; line-height: 1.2; }
@@ -2550,9 +2549,9 @@ body.gate { display: flex; flex-direction: column; }
 /* ----- Responsive ----- */
 @media (max-width: 1100px) {
   .dash-split { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  /* Just above 768 px all seven catalog columns still show; headers and the
-     estimate wrap so the table fits instead of scrolling in 713 px. */
-  .catalog-table thead th, .catalog-table .cat-est { white-space: normal; }
+  /* Just above 768 px all six catalog columns still show; headers wrap so
+     the table fits instead of scrolling in 713 px. */
+  .catalog-table thead th { white-space: normal; }
   /* The Grade column took the slack: Manage and Add now stack in this range
      too, or a wide fallback font pushes the table past 713 px at 769. */
   .catalog-table .cat-act { white-space: normal; }
@@ -2677,18 +2676,17 @@ body.gate { display: flex; flex-direction: column; }
   /* Headers hide by class with their cells, so a new column cannot shift them. */
   .catalog-table .cat-plat, .catalog-table .cat-needs, .catalog-table .cat-kind,
   .catalog-table .cat-col-plat, .catalog-table .cat-col-needs, .catalog-table .cat-col-kind { display: none; }
-  .catalog-table .cat-est { white-space: normal; }
   /* 320 px: the five filters wrap and long service words break, instead of
      pushing the page sideways. */
   .filter-tabs { flex-wrap: wrap; }
   .catalog-table .cat-svc { overflow-wrap: anywhere; }
   /* Add and Details stack rather than widen the table. */
   .catalog-table .cat-act { white-space: normal; }
-  /* Four columns at 320 px with the Grade column: tighter cell padding keeps
+  /* Three columns at 320 px with the Grade column: tighter cell padding keeps
      them inside the window with a wide fallback font. */
   .catalog-table thead th, .catalog-table td { padding-left: 6px; padding-right: 6px; }
   .catalog-table th:first-child, .catalog-table td:first-child { padding-left: 0; }
-  /* Headers wrap too ("Est. per / month"). */
+  /* Headers wrap too. */
   .catalog-table thead th { white-space: normal; }
   /* Narrower box columns in the placement grid, so eight boxes still fit 320 px. */
   .placement-table td { padding-left: 3px; padding-right: 3px; }

@@ -2431,10 +2431,6 @@
     "text": "Действие",
     "source": "64cff1319d2f"
   },
-  "app.cat.col.estimate": {
-    "text": "Оценка в месяц",
-    "source": "f693e1f8e676"
-  },
   "app.cat.col.grade": {
     "text": "Рейтинг",
     "source": "839e20fb3599"
@@ -2459,10 +2455,6 @@
     "text": "Подробнее",
     "source": "45989de49fb7"
   },
-  "app.cat.estimate": {
-    "text": "{low}–{high} / {per}",
-    "source": "7f62273ab327"
-  },
   "app.cat.grade_label": {
     "text": "{name}: рейтинг {grade}, недостатки и источники",
     "source": "c2f891493a45"
@@ -2470,10 +2462,6 @@
   "app.cat.manage": {
     "text": "Управлять",
     "source": "5a23444828db"
-  },
-  "app.cat.month": {
-    "text": "мес.",
-    "source": "a5c7d1719e28"
   },
   "app.cat.needs_residential": {
     "text": "домашний IP",
@@ -2514,10 +2502,6 @@
   "app.cat.third_party_image_title": {
     "text": "Образ Docker поддерживается сообществом и не опубликован провайдером или CashPilotClub",
     "source": "00a167de4db6"
-  },
-  "app.cat.varies": {
-    "text": "по-разному",
-    "source": "467ae055376b"
   },
   "app.category.bandwidth": {
     "text": "Трафик",
@@ -3203,14 +3187,6 @@
     "text": "Развёрнут на {n, plural, one {# машине} few {# машинах} many {# машинах} other {# машины}}",
     "source": "892c133a9dd5"
   },
-  "app.detail.estimate": {
-    "text": "{low}–{high} за {per}",
-    "source": "4c0da20ed62b"
-  },
-  "app.detail.estimated": {
-    "text": "Ожидаемый заработок",
-    "source": "79a45c6cdcdb"
-  },
   "app.detail.everywhere": {
     "text": "Уже на всех доступных воркерах.",
     "source": "a257596cebef"
@@ -3270,10 +3246,6 @@
   "app.detail.sign_up_or_in": {
     "text": "Зарегистрируйтесь или войдите в {name}",
     "source": "8429fd19c300"
-  },
-  "app.detail.varies": {
-    "text": "По-разному",
-    "source": "6ac55b6ca2ae"
   },
   "app.drift.ignore_confirm": {
     "text": "Игнорировать это для {slug} на этой машине? Предупреждение появится снова, если каталог изменит способ запуска этого сервиса; правка его примечаний или описания его не вернёт.",

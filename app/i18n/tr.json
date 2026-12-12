@@ -2431,10 +2431,6 @@
     "text": "İşlem",
     "source": "64cff1319d2f"
   },
-  "app.cat.col.estimate": {
-    "text": "Tahm. aylık",
-    "source": "f693e1f8e676"
-  },
   "app.cat.col.grade": {
     "text": "Derece",
     "source": "839e20fb3599"
@@ -2459,10 +2455,6 @@
     "text": "Ayrıntılar",
     "source": "45989de49fb7"
   },
-  "app.cat.estimate": {
-    "text": "{low}-{high} / {per}",
-    "source": "7f62273ab327"
-  },
   "app.cat.grade_label": {
     "text": "{name}: derece {grade}, eksileri ve kaynakları",
     "source": "c2f891493a45"
@@ -2470,10 +2462,6 @@
   "app.cat.manage": {
     "text": "Yönet",
     "source": "5a23444828db"
-  },
-  "app.cat.month": {
-    "text": "ay",
-    "source": "a5c7d1719e28"
   },
   "app.cat.needs_residential": {
     "text": "ev IP'si",
@@ -2514,10 +2502,6 @@
   "app.cat.third_party_image_title": {
     "text": "Sağlayıcı veya CashPilotClub tarafından değil, topluluk tarafından sürdürülen Docker imajı",
     "source": "00a167de4db6"
-  },
-  "app.cat.varies": {
-    "text": "değişken",
-    "source": "467ae055376b"
   },
   "app.category.bandwidth": {
     "text": "Bant genişliği",
@@ -3203,14 +3187,6 @@
     "text": "{n, plural, one {# makinede dağıtıldı} other {# makinede dağıtıldı}}",
     "source": "892c133a9dd5"
   },
-  "app.detail.estimate": {
-    "text": "{per} başına {low}-{high}",
-    "source": "4c0da20ed62b"
-  },
-  "app.detail.estimated": {
-    "text": "Tahmini kazanç",
-    "source": "79a45c6cdcdb"
-  },
   "app.detail.everywhere": {
     "text": "Zaten kullanılabilir her worker'da var.",
     "source": "a257596cebef"
@@ -3270,10 +3246,6 @@
   "app.detail.sign_up_or_in": {
     "text": "{name} için kaydol veya giriş yap",
     "source": "8429fd19c300"
-  },
-  "app.detail.varies": {
-    "text": "Değişken",
-    "source": "6ac55b6ca2ae"
   },
   "app.drift.ignore_confirm": {
     "text": "Bu makinede {slug} için bu yoksayılsın mı? Katalog bu hizmetin çalışma şeklini değiştirirse yeniden görünür; notlarında veya açıklamasında yapılan bir düzenleme onu geri getirmez.",
