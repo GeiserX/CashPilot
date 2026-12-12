@@ -25,17 +25,24 @@ trap 'exit 1' HUP TERM INT
 
 # Fail if the GUI exits or never renders the expected localized heading.
 expect_text() {
-    local attempt
+    local attempt image
     for ((attempt=1; attempt<=10; attempt++)); do
         kill -0 "$app"
         ffmpeg -nostdin -loglevel error -y -f x11grab -video_size 1200x800 -i "$DISPLAY" -frames:v 1 "$scratch/view.png"
-        if tesseract "$scratch/view.png" stdout --psm "${2:-3}" 2>/dev/null | grep -iE "$1"; then
+        image="$scratch/view.png"
+        if [[ "${2:-3}" == 6 ]]; then
+            # At native size the small zero in the chart can read as an at sign.
+            # Enlarge the pixels before OCR, retaining the exact numeric assertion.
+            ffmpeg -nostdin -loglevel error -y -i "$image" -vf scale=iw*2:ih*2:flags=lanczos -frames:v 1 "$scratch/detail.png"
+            image="$scratch/detail.png"
+        fi
+        if tesseract "$image" stdout --psm "${2:-3}" 2>/dev/null | grep -iE "$1"; then
             return
         fi
         sleep 1
     done
     echo "The Desktop window did not render $1" >&2
-    tesseract "$scratch/view.png" stdout 2>/dev/null | grep -iE 'settings|account|committed|USD|setup|review|earned|Jan' >&2 || true
+    tesseract "$image" stdout --psm "${2:-3}" 2>/dev/null | grep -iE 'settings|account|committed|USD|setup|review|earned|Jan' >&2 || true
     return 1
 }
 launch_window() {
