@@ -9,7 +9,7 @@ use std::collections::btree_map::Entry;
 use std::sync::Arc;
 
 mod report;
-pub use report::{Amounts, Figures, Report, Step};
+pub use report::{Amounts, Figures, RecordedValue, Report, Step};
 
 /// UTC days since 1970-01-01. All timestamps passed to preview/confirm are Unix seconds.
 pub type Day = i64;
