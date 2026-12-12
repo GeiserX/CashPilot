@@ -4508,8 +4508,8 @@ kryptex-etc.docker.runtime_reason:
   text: "gVisor では GPU をこのサービスに渡せません。"
   source: "302a2b5c988f"
 kryptex-etc.earnings.notes:
-  text: "収益はハッシュレートに比例し、ETC の価格とネットワークの難易度によって変動します。そこから 1% のプール手数料と 0.65% のマイナー手数料が差し引かれます。Kryptex は、ネットワークの難易度が高いため GPU での ETC マイニングは無意味だとしています。通常は、電気代が得られるコインの額を上回ります。"
-  source: "c6d060020bd6"
+  text: "収益から電気代は差し引かれていません。収益はハッシュレートに比例し、ETC の価格とネットワークの難易度によって変動します。そこから 1% のプール手数料と 0.65% のマイナー手数料が差し引かれます。Kryptex は、ネットワークの難易度が高いため GPU での ETC マイニングは無意味だとしています。通常は、電気代が得られるコインの額を上回ります。"
+  source: "e99f0afa7c4e"
 kryptex-etc.payment.minimum_payout:
   text: "Lightning で 0.00001 BTC(他の方法は異なります)"
   source: "134616d8ae98"

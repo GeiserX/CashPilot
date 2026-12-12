@@ -4508,8 +4508,8 @@ kryptex-etc.docker.runtime_reason:
   text: "gVisor는 GPU를 이 서비스에 전달할 수 없습니다."
   source: "302a2b5c988f"
 kryptex-etc.earnings.notes:
-  text: "수익은 해시레이트에 비례하며 ETC 가격과 네트워크 난이도에 따라 달라집니다. 수익에서 1% 풀 수수료와 0.65% 채굴기 수수료가 빠집니다. Kryptex는 네트워크 난이도가 높아 GPU로 ETC를 채굴하는 것은 쓸모없다고 말합니다. 대개 전기 요금이 벌어들이는 코인보다 더 많이 듭니다."
-  source: "c6d060020bd6"
+  text: "수익에서 전기 요금은 차감하지 않았습니다. 수익은 해시레이트에 비례하며 ETC 가격과 네트워크 난이도에 따라 달라집니다. 수익에서 1% 풀 수수료와 0.65% 채굴기 수수료가 빠집니다. Kryptex는 네트워크 난이도가 높아 GPU로 ETC를 채굴하는 것은 쓸모없다고 말합니다. 대개 전기 요금이 벌어들이는 코인보다 더 많이 듭니다."
+  source: "e99f0afa7c4e"
 kryptex-etc.payment.minimum_payout:
   text: "Lightning으로 0.00001 BTC(다른 방법은 다름)"
   source: "134616d8ae98"

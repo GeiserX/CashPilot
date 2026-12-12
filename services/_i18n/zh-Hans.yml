@@ -4508,8 +4508,8 @@ kryptex-etc.docker.runtime_reason:
   text: "gVisor 无法将 GPU 直通给它。"
   source: "302a2b5c988f"
 kryptex-etc.earnings.notes:
-  text: "收益与算力成正比，并随 ETC 价格和全网难度变动。1% 的矿池费和 0.65% 的挖矿软件费会从中扣除。Kryptex 表示，由于全网难度很高，用 GPU 挖 ETC 毫无用处。电费通常会超过挖到的币的价值。"
-  source: "c6d060020bd6"
+  text: "收益尚未扣除电费。收益与算力成正比，并随 ETC 价格和全网难度变动。1% 的矿池费和 0.65% 的挖矿软件费会从中扣除。Kryptex 表示，由于全网难度很高，用 GPU 挖 ETC 毫无用处。电费通常会超过挖到的币的价值。"
+  source: "e99f0afa7c4e"
 kryptex-etc.payment.minimum_payout:
   text: "通过 Lightning 为 0.00001 BTC（其他方式各不相同）"
   source: "134616d8ae98"

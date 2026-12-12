@@ -4508,8 +4508,8 @@ kryptex-etc.docker.runtime_reason:
   text: "gVisor GPU'yu ona aktaramaz."
   source: "302a2b5c988f"
 kryptex-etc.earnings.notes:
-  text: "Kazanç hash oranıyla orantılıdır ve ETC fiyatı ile ağ zorluğuna göre değişir. %1 havuz ücreti ve %0.65 madenci ücreti bundan düşülür. Kryptex, ağın yüksek zorluğu nedeniyle ETC'nin GPU ile kazılmasının faydasız olduğunu söyler. Elektrik genellikle kazanılan coinlerden daha pahalıya gelir."
-  source: "c6d060020bd6"
+  text: "Elektrik giderleri kazançtan düşülmemiştir. Kazanç hash oranıyla orantılıdır ve ETC fiyatı ile ağ zorluğuna göre değişir. %1 havuz ücreti ve %0.65 madenci ücreti bundan düşülür. Kryptex, ağın yüksek zorluğu nedeniyle ETC'nin GPU ile kazılmasının faydasız olduğunu söyler. Elektrik genellikle kazanılan coinlerden daha pahalıya gelir."
+  source: "e99f0afa7c4e"
 kryptex-etc.payment.minimum_payout:
   text: "Lightning ile 0.00001 BTC (diğer yöntemler değişir)"
   source: "134616d8ae98"

@@ -4508,8 +4508,8 @@ kryptex-etc.docker.runtime_reason:
   text: "gVisor no puede darle acceso a la GPU."
   source: "302a2b5c988f"
 kryptex-etc.earnings.notes:
-  text: "Las ganancias crecen con el hashrate y varían con el precio de ETC y la dificultad de la red. La comisión del pool del 1% y la comisión de minero del 0.65% se descuentan de ellas. Kryptex dice que minar ETC con GPU es inútil por la alta dificultad de la red. La electricidad suele costar más que las monedas ganadas."
-  source: "c6d060020bd6"
+  text: "Las ganancias no descuentan el coste de la electricidad. Las ganancias crecen con el hashrate y varían con el precio de ETC y la dificultad de la red. La comisión del pool del 1% y la comisión de minero del 0.65% se descuentan de ellas. Kryptex dice que minar ETC con GPU es inútil por la alta dificultad de la red. La electricidad suele costar más que las monedas ganadas."
+  source: "e99f0afa7c4e"
 kryptex-etc.payment.minimum_payout:
   text: "0.00001 BTC por Lightning (otros métodos varían)"
   source: "134616d8ae98"

@@ -4508,8 +4508,8 @@ kryptex-etc.docker.runtime_reason:
   text: "gVisor không thể chuyển GPU cho dịch vụ này."
   source: "302a2b5c988f"
 kryptex-etc.earnings.notes:
-  text: "Thu nhập tỷ lệ với hashrate và biến động theo giá ETC và độ khó của mạng. Phí pool 1% và phí thợ đào 0.65% được trừ vào đó. Kryptex nói việc đào ETC bằng GPU là vô ích vì độ khó của mạng cao. Tiền điện thường sẽ cao hơn giá trị số coin kiếm được."
-  source: "c6d060020bd6"
+  text: "Thu nhập này chưa trừ chi phí điện. Thu nhập tỷ lệ với hashrate và biến động theo giá ETC và độ khó của mạng. Phí pool 1% và phí thợ đào 0.65% được trừ vào đó. Kryptex nói việc đào ETC bằng GPU là vô ích vì độ khó của mạng cao. Tiền điện thường sẽ cao hơn giá trị số coin kiếm được."
+  source: "e99f0afa7c4e"
 kryptex-etc.payment.minimum_payout:
   text: "0.00001 BTC qua Lightning (các phương thức khác thay đổi)"
   source: "134616d8ae98"

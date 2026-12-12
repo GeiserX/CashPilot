@@ -47,23 +47,43 @@ PER_TIME = re.compile(
     re.IGNORECASE,
 )
 TYPICAL = r"\b(?:typical(?:ly)?|expected|averag(?:e|ed|es|ing)|estimat(?:e|ed|es|ing)|ceilings?)\b"
-# The amount a "typical" or "estimate" word leads to, within one clause. A fee,
-# minimum or price in between means the amount is that, not earnings.
+# Look for an amount within the same clause as the estimate.
 TYPICAL_BEFORE = re.compile(rf"{TYPICAL}(?P<gap>[^.;:()]{{0,40}}?){AMOUNT}", re.IGNORECASE)
 TYPICAL_AFTER = re.compile(rf"{AMOUNT}\s+{TYPICAL}", re.IGNORECASE)
 NOT_EARNINGS = re.compile(
     r"\b(?:fees?|minimum|min|payouts?|withdrawals?|threshold|hardware|stake|price[ds]?|bonus|costs?)\b", re.IGNORECASE
 )
 PER_UNIT = re.compile(r"(?:/|per\s+)\s*(?:[KMGT]i?B|bytes?)\b", re.IGNORECASE)
-CHARGE_BEFORE = re.compile(r"\b(?:fees?|costs?|price)\s*(?:(?:is|of|:)\s*)?$", re.IGNORECASE)
+CHARGE_AFTER = re.compile(
+    rf"(?:\s*(?:/|per\s+){PERIOD})?\s+(?:(?:subscription|service|network|transaction)\s+)?(?:fees?|costs?|price)\b",
+    re.IGNORECASE,
+)
+CHARGE_BEFORE = re.compile(r"\b(?:fees?|costs?|price)\s*(?:(?:is|are|of|:)\s*)?$", re.IGNORECASE)
+TERM_BEFORE = re.compile(rf"{NOT_EARNINGS.pattern}\s*(?:(?:is|are|of|:)\s*)?$", re.IGNORECASE)
+DEDUCTION = re.compile(r"\b(?:after|before|minus|less|net of|excluding|including)\s+(?:\w+\s+)?$", re.IGNORECASE)
+
+
+def _labels_amount(before: str, label: re.Pattern[str]) -> bool:
+    """In “earnings after fees are $5”, the amount describes earnings."""
+    match = label.search(before)
+    return match is not None and not DEDUCTION.search(before[: match.start()])
 
 
 def earnings_figures(text: str) -> list[str]:
     """Every typical or time-based earnings figure in ``text``, as quoted from it."""
-    found = [m.group(0) for m in PER_TIME.finditer(text) if not CHARGE_BEFORE.search(text[: m.start()])]
+    found = [
+        m.group(0)
+        for m in PER_TIME.finditer(text)
+        if not _labels_amount(text[: m.start()], CHARGE_BEFORE) and not CHARGE_AFTER.match(text[m.end() :])
+    ]
     for m in TYPICAL_BEFORE.finditer(text):
         after = text[m.end() :].lstrip()
-        if NOT_EARNINGS.search(m.group("gap")) or NOT_EARNINGS.match(after) or PER_UNIT.match(after):
+        if (
+            _labels_amount(m.group("gap"), TERM_BEFORE)
+            or CHARGE_AFTER.match(text[m.end() :])
+            or NOT_EARNINGS.match(after)
+            or PER_UNIT.match(after)
+        ):
             continue
         found.append(m.group(0))
     found += [m.group(0) for m in TYPICAL_AFTER.finditer(text) if not NOT_EARNINGS.match(text[m.end() :].lstrip())]
@@ -95,6 +115,10 @@ def test_setup_text_is_checked():
         "docker.setup": "Setup instructions",
         "docker.env.0.description": "Field description",
     }
+
+
+def test_a_later_fee_does_not_hide_earnings():
+    assert earnings_figures("Earn $5/month and pay a $2/month subscription fee.") == ["$5/month"]
 
 
 def test_the_catalogue_was_found():
@@ -138,6 +162,10 @@ def test_no_typical_or_time_based_earnings_figure(path: Path):
         "season 2 estimates in the single to low double-digit dollar range",
         "The $1 ceiling is a cautious placeholder",
         "Expected earnings are $5.",
+        "Expected earnings after fees are $5.",
+        "Expected earnings before costs are $5.",
+        "Expected earnings after transaction fees are $5/month.",
+        "Earn $5/month after paying a subscription fee.",
         "against a typical USD 3-6 a month",
     ],
 )
@@ -152,6 +180,11 @@ def test_the_guard_flags(text: str):
         "The typical rate is $0.10/GB.",
         "An average of $1 per TB stored per month.",
         "There is a subscription fee of $2/month.",
+        "A $2/month subscription fee applies.",
+        "A $2/month fee applies.",
+        "A typical $2/month subscription fee applies.",
+        "The expected subscription fee is $2.",
+        "The average cost is $2/month.",
         "A $5 average fee applies.",
         "Wipter claims to pay up to $1/GB.",
         "get paid $1.35/TB stored per month plus $1/TB egress",

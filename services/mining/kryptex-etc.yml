@@ -122,8 +122,9 @@ earnings:
   currency: USD
   per: GPU
   notes: >-
-    Earnings scale with hashrate and move with the ETC price and network
-    difficulty. The 1% pool fee and the 0.65% miner fee come off them. Kryptex says GPU mining of ETC is useless
+    Earnings before electricity costs scale with hashrate and vary with
+    the ETC price and network difficulty. The 1% pool fee and the 0.65%
+    miner fee come off them. Kryptex says GPU mining of ETC is useless
     because of the network's high difficulty. Electricity will usually cost
     more than the coins earned.
 
