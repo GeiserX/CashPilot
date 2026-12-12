@@ -2,16 +2,68 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import socket
 import subprocess
 import tempfile
+import time
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import pytest
 
 CHECK = Path(__file__).resolve().parents[1] / "scripts" / "ui_check.sh"
+
+
+@contextmanager
+def _chrome_temp_dir():
+    # Chrome children can still write directly to TMPDIR after ui_check.sh
+    # has removed its own work directory. Retry only that race.
+    parent = tempfile.mkdtemp(prefix="cp-")
+    try:
+        yield parent
+    finally:
+        for delay in (0.1, 0.3, 1):
+            try:
+                shutil.rmtree(parent)
+                break
+            except OSError as exc:
+                if exc.errno != errno.ENOTEMPTY:
+                    raise
+                time.sleep(delay)
+        else:
+            shutil.rmtree(parent)
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_outer_cleanup_handles_late_chrome_writes(tmp_path, monkeypatch, persistent):
+    # Leave persistent failures inside pytest's own cleanup scope.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    delays = []
+    monkeypatch.setattr(time, "sleep", delays.append)
+    rmdir = os.rmdir
+    attempts = 0
+
+    def late_write(path, **kwargs):
+        nonlocal attempts
+        if path == parent:
+            attempts += 1
+            # Write after rmtree scanned the directory but before the real rmdir.
+            if attempts == 1 or persistent:
+                (Path(parent) / "late-write").touch()
+        rmdir(path, **kwargs)
+
+    expected = pytest.raises(OSError) if persistent else nullcontext()
+    with expected as error, _chrome_temp_dir() as parent:
+        monkeypatch.setattr(os, "rmdir", late_write)
+    if persistent:
+        assert error.value.errno == errno.ENOTEMPTY
+        assert attempts == 4 and delays == [0.1, 0.3, 1]
+    else:
+        assert attempts == 2 and delays == [0.1]
+        assert not Path(parent).exists()
 
 
 def test_waits_for_private_chrome_port():
@@ -28,7 +80,7 @@ def test_waits_for_private_chrome_port():
     }
     source "$0" --hint-sanitizer
     """
-    with socket.socket() as occupied, tempfile.TemporaryDirectory(prefix="cp-") as parent:
+    with socket.socket() as occupied, _chrome_temp_dir() as parent:
         occupied.bind(("127.0.0.1", 0))
         occupied.listen()
         port = str(occupied.getsockname()[1])
@@ -71,7 +123,7 @@ def test_profile_cleanup_preserves_browser_failures(tmp_path, broken, persistent
     # Chrome builds Unix socket names under TMPDIR on Linux. The nested
     # pytest case path can exhaust the socket path limit before Chrome starts.
     # Keep the attempt log in tmp_path and give Chrome a short private root.
-    with tempfile.TemporaryDirectory(prefix="cp-") as parent:
+    with _chrome_temp_dir() as parent:
         sibling = Path(parent) / "unrelated"
         sibling.touch()
         env = {**os.environ, "TMPDIR": parent, "ATTEMPTS": str(attempts), "PERSIST": str(int(persistent))}
