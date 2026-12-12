@@ -103,6 +103,17 @@ def proxy_inventory():
     )
 
 
+def supporter_saves():
+    group = "supporter"
+    read, save = owner("read"), owner("save")
+    yield scenario(group, "empty", owner("save", 400), read)
+    yield scenario(group, "save-named", read, *denied("save"), read, save, read,
+                   owner("invalid", 400), read, owner("remove"), read)
+    yield scenario(group, "replace-unnamed", read, save, read, save, read)
+    yield scenario(group, "replace-stale", read, save, read)
+    yield scenario(group, "refused", read, owner("save", 400), read)
+
+
 def ready():
     read = owner("read")
     group = "proxy-directory"
@@ -230,6 +241,7 @@ def ready():
         read,
     )
     yield from proxy_inventory()
+    yield from supporter_saves()
 
 
 def incomplete():
