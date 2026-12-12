@@ -28,7 +28,7 @@ async fn configure(proxies: &str, metrics: bool) -> impl FnOnce(Router) -> Route
 async fn default_build_serves_only_health() {
     use axum::{
         body::Body,
-        http::{Request, StatusCode},
+        http::{Request, StatusCode, header},
     };
     use tower::ServiceExt;
 
@@ -40,11 +40,14 @@ async fn default_build_serves_only_health() {
         ("/_demo", StatusCode::NOT_FOUND),
         ("/_demo/dashboard.json", StatusCode::NOT_FOUND),
     ] {
-        let request = Request::get(path).body(Body::empty()).unwrap();
-        assert_eq!(
-            app.clone().oneshot(request).await.unwrap().status(),
-            status,
-            "{path}"
-        );
+        let request = Request::get(path)
+            .header(header::COOKIE, "cp-lang=ar")
+            .header(header::ACCEPT_LANGUAGE, "de")
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), status, "{path}");
+        assert!(!response.headers().contains_key(header::CONTENT_LANGUAGE));
+        assert!(!response.headers().contains_key(header::VARY));
     }
 }

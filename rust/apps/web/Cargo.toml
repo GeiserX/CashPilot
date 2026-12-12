@@ -38,3 +38,7 @@ serde_json = { version = "1", optional = true }
 js-sys = { version = "0.3", optional = true }
 wasm-bindgen = { version = "0.2", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }
+
+[build-dependencies]
+cashpilot-i18n = { path = "../../crates/i18n", optional = true }
+serde_json = { version = "1", optional = true }

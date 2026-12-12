@@ -12,6 +12,11 @@ for the rendered dashboard and `/_demo/dashboard.json` for the underlying data.
 The default build has neither route. Without an observation snapshot the
 health endpoint returns 503, independently of the demo. Stop with Ctrl-C.
 
+The HTML route selects a supported `cp-lang` cookie first, then a weighted
+`Accept-Language` preference and finally English. It renders and caches each
+requested language separately. The JSON representation uses the same
+snapshot for every language. The standalone example stays in English.
+
 The [desktop shell](apps/desktop/README.md) uses the same model through
 a local command. Both hosts replay two synthetic provider histories, close
 and reopen separate temporary SQLite stores and build the same view.

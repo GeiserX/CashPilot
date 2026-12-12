@@ -1,7 +1,7 @@
 #![cfg(feature = "ssr")]
 
 use cashpilot_dashboard::{Dashboard, Summary};
-use cashpilot_web::render_dashboard;
+use cashpilot_web::{render_dashboard, render_dashboard_localized};
 use serde_json::json;
 
 #[test]
@@ -56,4 +56,68 @@ fn empty_history_and_unavailable_valuation_do_not_use_the_static_fixture() {
     let html = render_dashboard(&data);
     assert!(html.contains("Nothing collected yet"));
     assert!(!html.contains("0.00 USD"));
+}
+
+#[test]
+fn spanish_localizes_labels_and_both_kinds_of_amounts() {
+    let data: Dashboard = serde_json::from_value(json!({
+        "summary": {"totalKnown": true, "total": 7.25, "displayCurrency": "EUR"},
+        "services": [{"name": "One", "status": "running", "balance": 0.0001, "currency": "MYST"}]
+    }))
+    .unwrap();
+    let html = render_dashboard_localized(&data, "es-MX");
+    for text in [
+        r#"<html lang="es" dir="ltr">"#,
+        "<title>CashPilot · Panel</title>",
+        "Saldo",
+        "En ejecución",
+        "7,25 EUR",
+        "0,0001 MYST",
+    ] {
+        assert!(html.contains(text), "missing {text}");
+    }
+}
+
+#[test]
+fn arabic_uses_rtl_on_the_page_and_dashboard_and_keeps_values_isolated() {
+    let data: Dashboard = serde_json::from_value(json!({
+        "services": [{"name": "<script>bad()</script>", "status": "running", "balance": 0, "currency": "<img>"}]
+    }))
+    .unwrap();
+    let html = render_dashboard_localized(&data, "ar-EG");
+    assert!(html.contains(r#"<html lang="ar" dir="rtl">"#));
+    let main = html
+        .split_once("<main ")
+        .unwrap()
+        .1
+        .split_once('>')
+        .unwrap()
+        .0;
+    assert!(main.contains(r#"lang="ar""#));
+    assert!(main.contains(r#"dir="rtl""#));
+    for text in [
+        "لوحة التحكم",
+        "الرصيد",
+        "قيد التشغيل",
+        r#"<bdi dir="ltr""#,
+        "0.00 &lt;img",
+        "&lt;script",
+    ] {
+        assert!(html.contains(text), "missing {text}");
+    }
+    assert!(!html.contains("<script"));
+    assert!(!html.contains("<img"));
+}
+
+#[test]
+fn document_language_uses_only_canonical_picker_codes() {
+    let data = Dashboard::default();
+    let english = render_dashboard(&data);
+    for tag in ["en", "", "xx-ZZ", r#"xx" onload="bad()"#] {
+        assert_eq!(render_dashboard_localized(&data, tag), english);
+    }
+    for (tag, code) in [("pt_PT", "pt-BR"), ("zh-CN", "zh-Hans"), ("tl", "fil")] {
+        let html = render_dashboard_localized(&data, tag);
+        assert!(html.contains(&format!(r#"<html lang="{code}" dir="ltr">"#)));
+    }
 }

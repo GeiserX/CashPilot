@@ -786,6 +786,7 @@ dependencies = [
  "cashpilot-dashboard",
  "cashpilot-demo",
  "cashpilot-health",
+ "cashpilot-i18n",
  "cashpilot-web",
  "ipnet",
  "serde_json",
