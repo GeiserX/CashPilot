@@ -8,8 +8,8 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-PIN = "254ec122f98d9f741be9c400f5fe8b3c86693400"
-SOURCE_DIGEST = "ac4ff28927bc4a8e8ae4ca0c42db1bbc982e8a7fba6759d206a97df378529783"
+PIN = "49bbadf50d295894797844cd0e37ea1b253a7355"
+SOURCE_DIGEST = "63c3fad733e0667cc31ab78823fce7122c09794e101015227ae2cfcbab6cee2e"
 REFERENCE = Path(__file__).resolve().with_name("reference.py")
 
 # Latest native balance, accrued USD, number of physical daily closes.

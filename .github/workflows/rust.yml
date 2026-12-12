@@ -81,7 +81,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 254ec122f98d9f741be9c400f5fe8b3c86693400
+          ref: 49bbadf50d295894797844cd0e37ea1b253a7355
           path: history-reference
 
       - name: Verify the account reference before running any mapping comparisons
