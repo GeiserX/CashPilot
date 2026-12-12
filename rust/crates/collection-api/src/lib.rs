@@ -1,7 +1,9 @@
 //! Offline POST /api/collect. Only host extensions supply callers and observations.
 mod worker;
 
-pub use worker::{Failure, Memory, Pending, Rates, collection_outcome, run_server_batch};
+pub use worker::{
+    Failure, Memory, Pending, Rates, collection_outcome, run_account_batch, run_server_batch,
+};
 
 use axum::{Extension, Json, Router, extract::State, http::StatusCode, routing::post};
 use cashpilot_collection_runtime::{Context, Job, Response, Stream};

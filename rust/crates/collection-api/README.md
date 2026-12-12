@@ -54,13 +54,31 @@ tests in `tests/collect.rs` cover guards, shared overlaps, cancellation,
 empty and partial runs, unknown/error history, measured zero, baseline
 recovery, failed writes and a ledger delta across three kinds of retry.
 
+## Account batches (v22)
+
+`run_account_batch(db, observed_at, jobs, &rates)` accepts an idle, upgraded
+synthetic SQLite connection and Unix seconds. The host builds local runtime
+jobs with the existing collector UUIDv4 or `None` for legacy history. The
+HTTP route and `run_server_batch` remain on v21.
+
+A missing ByteLixir baseline uses the latest committed close available at
+the observation time for that exact platform, source and account. Supply
+an explicit baseline only for the same stream. Lookups precede the write
+transaction. Serialize gathers if they share a database.
+
+The returned `Batch` retains every attempt. Only readings, including warnings
+and measured zero, go to `write_collectors` with matching USD quotes from
+`Rates`. Stale registrations, unsupported node settlement and write failures
+abort the entire write. See `tests/account_batch.rs` for isolation, retries
+and ledger reloads from temporary SQLite files.
+
 ## Limits
 
-Replay runs inline, with in-memory SQLite and no timer, live transport,
+HTTP replay runs inline, with in-memory SQLite and no timer, live transport,
 credentials, background tasks, real deadlines or production mount. The
 fresh schema uses the server SQL and migration's daily unique index.
-Daily upserts follow submission order within a day. Tagged accounts and
-node settlement are unsupported. A storage error rolls back the whole
+Daily upserts follow submission order within a day. HTTP replay accepts only untagged
+streams. Neither worker performs node settlement. A storage error rolls back the whole
 gather, which can differ from the server's individual writes. Deployment
 discovery, payout detection, alert delivery, device reconciliation,
 localization and restart recovery remain outside this crate.
