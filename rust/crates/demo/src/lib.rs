@@ -15,6 +15,7 @@ use serde_json::Value;
 use tempfile::{Builder, TempDir};
 
 const DAY: i64 = 86_400;
+const DESKTOP_DISPLAY: &str = "USD";
 const REPOCKET: &str = include_str!("../../../compat/collectors/fixtures/repocket.json");
 const GRASS: &str = include_str!("../../../compat/collectors/fixtures/grass.json");
 
@@ -133,27 +134,64 @@ fn with_server<T>(
     })
 }
 
-fn with_desktop<T>(
-    read: impl FnOnce(Database<'_>) -> Result<T, &'static str>,
-) -> Result<T, &'static str> {
-    let dir = scratch()?;
-    // Store::open migrates the Desktop schema before accepting writes.
-    let mut store = Store::open(dir.path()).map_err(|_| "cannot initialize desktop demo")?;
-    replay(DESKTOP_SOURCE, |stream, output, at| {
-        write_desktop(&mut store, stream, output, at, None)
-    })?;
-    store.close().map_err(|_| "cannot close desktop demo")?;
+/// One synthetic Desktop store, reopened in query-only mode for repeated reads.
+pub struct DesktopFixture {
+    // Fields drop in declaration order. Release SQLite before removing its files.
+    store: Store,
+    dir: TempDir,
+}
 
-    let store = Store::open(dir.path()).map_err(|_| "cannot reopen desktop demo")?;
-    store
-        .connection()
-        .execute_batch("PRAGMA query_only = ON")
-        .map_err(|_| "cannot make desktop demo read-only")?;
-    read(Database::Desktop {
-        store: &store,
-        display: "USD",
-        updated: Some(DAY),
-    })
+impl DesktopFixture {
+    /// Seed a new private temporary directory with the bundled collector cases.
+    pub fn new() -> Result<Self, &'static str> {
+        Self::open(scratch()?)
+    }
+
+    fn open(dir: TempDir) -> Result<Self, &'static str> {
+        // On an early return each local handle drops before the directory argument.
+        let mut store = Store::open(dir.path()).map_err(|_| "cannot initialize desktop demo")?;
+        replay(DESKTOP_SOURCE, |stream, output, at| {
+            write_desktop(&mut store, stream, output, at, None)
+        })?;
+        store.close().map_err(|_| "cannot close desktop demo")?;
+
+        let store = Store::open(dir.path()).map_err(|_| "cannot reopen desktop demo")?;
+        store
+            .connection()
+            .execute_batch("PRAGMA query_only = ON")
+            .map_err(|_| "cannot make desktop demo read-only")?;
+        Ok(Self { store, dir })
+    }
+
+    fn database(&self) -> Database<'_> {
+        Database::Desktop {
+            store: &self.store,
+            display: DESKTOP_DISPLAY,
+            updated: Some(DAY),
+        }
+    }
+
+    /// Project native holdings and the calendar together at the fixed demo time.
+    pub fn dashboard(&self) -> Result<Dashboard, &'static str> {
+        desktop_overview(
+            &self.store,
+            DESKTOP_DISPLAY,
+            Some(DAY),
+            &Default::default(),
+            &INVENTORY,
+            &Rates::default(),
+            DAY,
+        )
+        .map(|view| view.dashboard)
+        .map_err(|_| "cannot project the desktop demo")
+    }
+
+    /// Attempt directory removal even if closing the connection fails.
+    pub fn close(self) -> Result<(), &'static str> {
+        let closed = self.store.close().map_err(|_| "cannot close desktop demo");
+        let removed = self.dir.close().map_err(|_| "cannot remove desktop demo");
+        closed.and(removed)
+    }
 }
 
 fn demo_snapshot(database: Database<'_>) -> Result<Snapshot, &'static str> {
@@ -189,7 +227,7 @@ pub fn server_snapshot() -> Result<Snapshot, &'static str> {
 
 /// Read the dashboard and its reports together from a fresh, reopened Desktop demo.
 pub fn desktop_snapshot() -> Result<Snapshot, &'static str> {
-    with_desktop(demo_snapshot)
+    demo_snapshot(DesktopFixture::new()?.database())
 }
 
 /// Return just the dashboard from [`server_snapshot`].
@@ -200,34 +238,14 @@ pub fn server_dashboard() -> Result<Dashboard, &'static str> {
 /// Read holdings and the Desktop calendar together for the native window.
 /// The export snapshot keeps the unmodified ledger and has no calendar series.
 pub fn desktop_dashboard() -> Result<Dashboard, &'static str> {
-    with_desktop(|database| {
-        let Database::Desktop {
-            store,
-            display,
-            updated,
-        } = database
-        else {
-            return Err("expected the desktop store");
-        };
-        desktop_overview(
-            store,
-            display,
-            updated,
-            &Default::default(),
-            &INVENTORY,
-            &Rates::default(),
-            DAY,
-        )
-        .map(|view| view.dashboard)
-        .map_err(|_| "cannot project the desktop demo")
-    })
+    DesktopFixture::new()?.dashboard()
 }
 
 #[cfg(test)]
 fn both_stores<T>(read: impl Fn(Database<'_>) -> T) -> [T; 2] {
     [
         with_server(|db| Ok(read(db))).unwrap(),
-        with_desktop(|db| Ok(read(db))).unwrap(),
+        read(DesktopFixture::new().unwrap().database()),
     ]
 }
 
@@ -236,6 +254,48 @@ mod tests {
     use super::*;
     use cashpilot_dashboard::Valuation;
     use cashpilot_dashboard_store::dashboard;
+    use cashpilot_store_desktop::DATABASE_NAME;
+
+    #[test]
+    fn desktop_fixture_removes_the_directory_after_failed_initialization() {
+        let dir = scratch().unwrap();
+        let path = dir.path().to_owned();
+        std::fs::write(path.join(DATABASE_NAME), [0xff; 512]).unwrap();
+        assert_eq!(
+            DesktopFixture::open(dir).err(),
+            Some("cannot initialize desktop demo")
+        );
+        assert!(!path.try_exists().unwrap());
+    }
+
+    #[test]
+    fn desktop_fixture_reuses_the_query_only_store_until_close() {
+        let fixture = DesktopFixture::new().unwrap();
+        let path = fixture.dir.path().to_owned();
+        assert!(path.join(DATABASE_NAME).is_file());
+        let db = fixture.store.connection();
+        let query_only: bool = db
+            .query_row("PRAGMA query_only", [], |row| row.get(0))
+            .unwrap();
+        assert!(query_only);
+        let first = fixture.dashboard().unwrap();
+        assert_eq!(fixture.dashboard().unwrap(), first);
+        let rows: i64 = db
+            .query_row("SELECT count(*) FROM earnings", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 3);
+        fixture.close().unwrap();
+        assert!(!path.try_exists().unwrap());
+    }
+
+    #[test]
+    fn desktop_fixture_removes_the_directory_on_drop() {
+        let fixture = DesktopFixture::new().unwrap();
+        let path = fixture.dir.path().to_owned();
+        assert!(path.join(DATABASE_NAME).is_file());
+        drop(fixture);
+        assert!(!path.try_exists().unwrap());
+    }
 
     #[test]
     fn snapshots_keep_the_reports_behind_each_dashboard() {
