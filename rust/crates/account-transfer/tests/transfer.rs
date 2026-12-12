@@ -1,7 +1,7 @@
 use cashpilot_account_decisions::{Caller, Scope, Selection, Service as Decisions};
 use cashpilot_account_transfer::{Error, Heartbeat, Outcome, push, receive};
 use cashpilot_dashboard::Status;
-use cashpilot_dashboard_store::{Database, Service, dashboard};
+use cashpilot_dashboard_store::{Database, Service, snapshot};
 use cashpilot_pricing::Rates;
 use cashpilot_store_desktop::{self as desktop, DATABASE_NAME};
 use cashpilot_store_server::{self as server, CredentialMigration::SkipForCompatibility};
@@ -380,7 +380,7 @@ fn server_rejects_source_fields_and_keeps_legacy_balances_unassigned() {
 
 // The approved ledger must drive every projection, including the completed
 // month's CSV. Recreate all outputs on a fresh read before and after consent.
-async fn check_reports(ledger: &cashpilot_earnings::Ledger, held: f64, gained: f64) {
+async fn check_reports(view: &cashpilot_dashboard_store::Snapshot, held: f64, gained: f64) {
     use axum::{
         body::{Body, to_bytes},
         http::{Request, StatusCode},
@@ -389,9 +389,9 @@ async fn check_reports(ledger: &cashpilot_earnings::Ledger, held: f64, gained: f
     use cashpilot_income_export::{Provider, Request as Export, Service as ExportService};
     use std::sync::Arc;
     use tower::ServiceExt;
-    let today = NOW / 86_400;
+    let today = view.through;
     let snapshot =
-        Arc::new(Snapshot::from_ledger(ledger, &["repocket"], today, Context::default()).unwrap());
+        Arc::new(Snapshot::from_reports(&view.reports, today, Context::default()).unwrap());
     let app = demo_router(move || Some(snapshot.clone()), || NOW);
     let get = async |path: &str| {
         let request = Request::get(format!("/api/earnings/{path}"))
@@ -423,14 +423,14 @@ async fn check_reports(ledger: &cashpilot_earnings::Ledger, held: f64, gained: f
     assert_eq!(history.as_array().unwrap().len(), 3);
     assert_eq!(history[0]["balance"], held);
 
-    let report = ledger.report("repocket", today);
+    let report = &view.reports["repocket"];
     let provider = Provider {
         service: ExportService {
             slug: "repocket",
             category: "bandwidth",
             pool: false,
         },
-        report: &report,
+        report,
     };
     let csv = Export::server("2024-12-01", "2024-12-31", "USD", "koinly-accrual", today)
         .unwrap()
@@ -466,7 +466,7 @@ async fn identical_local_ids_remain_separate_until_owner_approval_survives_reope
     let path = dir.path().join("server.db");
     let check = async |held, gained| {
         let db = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-        let view = dashboard(
+        let view = snapshot(
             Database::Server {
                 db: &db,
                 fiat_updated: Some(NOW),
@@ -481,16 +481,12 @@ async fn identical_local_ids_remain_separate_until_owner_approval_survives_reope
             NOW,
         )
         .unwrap();
-        assert_eq!(view.services[0].balance, Some(held));
-        assert_eq!(view.summary.unwrap().total, Some(held));
-        let ledger = cashpilot_account_history::load(&db).unwrap();
-        assert_eq!(
-            ledger.report("repocket", NOW / 86_400).total.accrued_usd,
-            Some(gained)
-        );
+        assert_eq!(view.dashboard.services[0].balance, Some(held));
+        assert_eq!(view.dashboard.summary.as_ref().unwrap().total, Some(held));
+        assert_eq!(view.reports["repocket"].total.accrued_usd, Some(gained));
         assert_eq!(scalar::<i64>(&db, "SELECT count(*) FROM earnings"), 6);
         drop(db);
-        check_reports(&ledger, held, gained).await;
+        check_reports(&view, held, gained).await;
     };
     check(24.0, 4.0).await;
     {
