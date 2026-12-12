@@ -301,7 +301,11 @@ def daily_rate(history: list[dict[str, Any]] | None) -> float | None:
         # The running total when both carry one (issue #488): a node's
         # settlement drops the balance, and skipping that step would drop a
         # whole day of earnings from the rate with it.
-        if older.get("earned") is not None and newer.get("earned") is not None:
+        if older.get("currency") != newer.get("currency"):
+            continue
+        if "gain" in newer:
+            step = float(newer["gain"])
+        elif older.get("earned") is not None and newer.get("earned") is not None:
             step = float(newer["earned"]) - float(older["earned"])
         else:
             step = float(newer["balance"]) - float(older["balance"])
