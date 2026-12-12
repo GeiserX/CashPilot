@@ -1,0 +1,1 @@
+The experimental Rust workspace now exercises the existing earnings and income download routes with synthetic data and checks payout history in both SQLite formats. Separate fixtures compare the old earnings queries with account mapping.

@@ -15,13 +15,26 @@ required-features = ["ssr"]
 
 [features]
 default = ["ssr"]
-ssr = ["cashpilot-ui/ssr", "leptos/ssr"]
+ssr = ["cashpilot-ui/ssr", "leptos/ssr", "dep:cashpilot-dashboard", "dep:cashpilot-i18n", "dep:serde_json"]
 hydrate = ["cashpilot-ui/hydrate", "leptos/hydrate", "dep:wasm-bindgen"]
 csr = ["cashpilot-ui/csr", "leptos/csr", "dep:wasm-bindgen"]
+desktop = [
+    "csr",
+    "dep:cashpilot-dashboard",
+    "dep:cashpilot-i18n",
+    "dep:serde_json",
+    "dep:js-sys",
+    "dep:wasm-bindgen-futures",
+]
 
 [dependencies]
+cashpilot-dashboard = { path = "../../crates/dashboard", default-features = false, features = ["view"], optional = true }
+cashpilot-i18n = { path = "../../crates/i18n", optional = true }
 cashpilot-ui = { path = "../../crates/ui", default-features = false }
 leptos = { version = "0.8", default-features = false }
+serde_json = { version = "1", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = { version = "0.3", optional = true }
 wasm-bindgen = { version = "0.2", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }

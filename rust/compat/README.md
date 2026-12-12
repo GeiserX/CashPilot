@@ -13,3 +13,10 @@ The [hosted job](../../.github/workflows/rust-contracts.yml) checks out four imm
 | [Defensive tests](safety/manifest.json) | Inventories existing sources and acceptance criteria. Run the original suites separately for test results. |
 
 A successful reference job establishes reproducibility. Report candidate parity separately, with the candidate revision, exercised cases and any omissions. To advance a reference, review the source changes and update the pinned checkout, corresponding fixtures and documentation together. Preserve old upgrade examples when a schema changes.
+
+## Checking the dashboard
+
+- [Readings](../crates/readings/README.md) replays provider responses into both stores. The adapters reject tagged writes until the database and protocol changes are available.
+- [Earnings replay](earnings/README.md) checks the ledger against both the legacy server and the provisional account mapping implementation.
+- [HTTP replay](earnings-http/README.md) compares 40 authorized requests. Hosted CI includes --strict-order to catch changes in the ordering of tied history rows.
+- [Runtime checks](runtime/README.md) compare Python route metadata and exercise the two disposable Rust health endpoints.

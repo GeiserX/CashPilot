@@ -1,0 +1,97 @@
+# Offline earnings API
+
+`cashpilot_earnings_api::demo_router(provider, clock) -> axum::Router` builds
+a standalone, unauthenticated router for disposable synthetic data. Keep it
+out of production. The crate starts no listener and reads no files, network,
+credentials, databases or system clock.
+
+Prepare immutable snapshots outside the request path. The provider returns
+`Option<Arc<Snapshot>>` and the clock returns UTC Unix seconds as `i64`. Both
+are synchronous, nonblocking, thread-safe callbacks. A valid GET observes
+the provider once and samples the clock once if a snapshot is available.
+
+```rust
+use cashpilot_earnings::{Reading, Stream};
+use cashpilot_earnings_api::{Context, Snapshot, demo_router};
+use std::sync::Arc;
+
+let rows = [(Stream::new("example", "server", None).unwrap(), Reading {
+    day: 1, balance: 6.25, currency: "USD".into(),
+    earned: None, fx_rate_usd: None,
+})];
+let context = Context {
+    active_services: Some(0), payouts: Some(&[]), ..Default::default()
+};
+let snapshot = Arc::new(Snapshot::new(&rows, context).unwrap());
+let app = demo_router(move || Some(snapshot.clone()), || 86_400);
+```
+
+## Contract
+
+The oracle is CashPilot `c3c833f4`, `app/main.py` lines 11198–11426,
+`_validation_error_handler`, `_to_usd_with_stored` and `app/database.py`
+lines 2229–2293 and 2353–2593. The Tower cases in `tests/routes.rs` name
+the matching Python tests. They run against in-memory Rust fixtures.
+
+| GET path | Behavior |
+| --- | --- |
+| `/api/earnings/summary` | Legacy numeric totals, UTC today and month, change from yesterday's unrounded gain, null month change, presence and latest date, worker count, signup offsets, omitted platforms, payouts and lifetime earnings. |
+| `/api/earnings/daily` | Default seven days, inclusive range 1–365. Exactly that many UTC days ending today, oldest first, with zero-filled gaps and English labels such as `Jan 01`. |
+| `/api/earnings/breakdown` | Raw balance descending, signed previous-date delta, twelve decimal places of native precision, clamped adjusted balance and nested cashout data. Eligibility uses the raw balance. |
+| `/api/earnings/history` | Default `week`. Include the cutoff date 7, 30 or 365 days ago for `week`, `month` or `year`. Only `all` caps the result at 50,000. Sort by date descending then platform ascending and omit source, counter and FX. |
+
+`cashpilot-earnings` supplies per-source gains for both chart and cards.
+The opening reading contributes no gain. A currency change or missing price
+breaks the baseline. A pair of counters survives a settlement. Price the
+clamped native gain at the recorded closing rate. Current holdings instead
+use `cashpilot-pricing` cached rates, then positive finite recorded rates.
+Unpriced GRASS points do not count as an omission. Round the USD subtotal
+and then each converted holding in platform order.
+
+The old SQL has three different selections. Gross USD includes every row
+on each platform's last USD day, even after switching units. Adjustments and
+non-USD additions use just the greatest ID on the latest day. Breakdown
+pairs every latest row with every row on the previous observed date. These
+quirks can produce duplicate rows or different gross and adjusted totals.
+The legacy month and history queries have no upper date cutoff.
+
+Unknown query keys are ignored and the last scalar wins. Out-of-range
+integer days and invalid periods return English 400 detail strings.
+Malformed days use a 422 detail array with the decoded input. Non-GET
+methods including HEAD return 405 with `Allow: GET`. A single trailing
+slash redirects with 307 and keeps the query. A missing snapshot or a clock
+outside the supported calendar returns a demo-specific 503. Other paths
+retain the enclosing router's fallback.
+
+## Inputs and limits
+
+- Pass one untagged daily close per platform and source in ascending database
+  ID order within ties. Use uppercase currency codes, UTC days since 1970,
+  finite balances and counters, and years 1–9999. Duplicate closes, account
+  IDs and invalid readings or dates fail snapshot construction. There is
+  no ingestion, account mapping or persistent state.
+- Supply synthetic quotes, active worker count, catalog names, translated
+  notes, unmodified URLs, signup bonus strings and current-account payout
+  tiers. `cashpilot-payouts` handles eligibility and lifetime arithmetic.
+  The caller resolves tiers and replaces overlapping confirmations with net
+  node settlements before construction. A missing worker or payout read is
+  null. Use `Some(&[])` for a successful empty payout read.
+- This covers English responses for already authorized callers. There is
+  no authentication, locale selection, proxy integration, OpenAPI or
+  production mount. Query parsing covers ordinary signed decimal integers,
+  separators and zero fractions. Exotic Pydantic coercions and exact
+  floating-point summation order across SQLite versions are unverified.
+  For ties with no SQL secondary ordering, history retains input order and
+  breakdown uses platform then input order. Use bounded fixtures because
+  the legacy breakdown join can expand quadratically with source count.
+
+## Hosted verification
+
+From the integrated Rust workspace on a hosted runner with a refreshed
+workspace lockfile and cached dependencies, run
+
+```sh
+cargo fmt --check -p cashpilot-earnings-api
+cargo test --locked --offline -p cashpilot-earnings-api
+cargo clippy --locked --offline -p cashpilot-earnings-api --all-targets -- -D warnings
+```
