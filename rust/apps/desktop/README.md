@@ -35,11 +35,34 @@ controls while the shared page lacks title bar controls. Closing the last
 window ends the shell. Show restores and focuses the window. Quit exits.
 The tray uses the system language preferences with English fallback.
 
+## Disposable foreground mode
+
+The `headless` feature runs the synthetic dashboard without a web build,
+window, tray or instance lock. From the Rust workspace run
+
+```sh
+cargo test --locked --offline -p cashpilot-desktop --features headless
+cargo run --locked --offline -p cashpilot-desktop --features headless -- --daemon --disposable
+```
+
+Supply exactly `--daemon --disposable` in either order. Extra arguments,
+aliases, values, either flag alone and the pair without `headless` exit 2.
+The process stays in the foreground and never installs or registers a service.
+Both features can be enabled together. On Windows, builds with `headless`
+retain a console for Ctrl-C even when `gui` is also enabled.
+
+The first successful refresh of the temporary SQLite store prints and
+flushes `desktop ready`. Refreshes reuse the store every 60 seconds and
+run one at a time. SIGINT or SIGTERM on Unix and Ctrl-C on Windows let any
+active refresh finish. After closing and removing the store, a clean exit
+prints and flushes `desktop stopped`. Failures exit 1 with a fixed diagnostic
+on stderr. The process never prints dashboard data.
+
 ## Launch and IPC
 
-Both dash forms of the legacy flags are recognized. Helper, VM, password
-and uninstall modes exit 2 before GUI startup. Unrecognized OS arguments
-are ignored. An ordinary launch without the GUI feature exits 1.
+Both dash forms of the legacy flags are recognized. Unsupported helper,
+VM, password and uninstall modes exit 2 before GUI startup. Ordinary
+launches ignore unrecognized OS arguments and exit 1 without the GUI feature.
 The single-instance plugin runs before window creation. Its callback can
 bring the window forward and signal a resume request. It never sends raw
 arguments or a working directory to the page.
@@ -72,8 +95,8 @@ without replaying the confirmation. A worker or lock failure returns
 `demo-accounts-worker-failed`. The shell never logs account requests,
 screens or underlying errors.
 
-Cold reads and refreshes share one in-flight replay of
-`cashpilot_demo::desktop_dashboard` on Tauri's blocking pool. During a
+Cold reads and refreshes share one in-flight replay through
+`cashpilot_desktop_core::Core` on Tauri's blocking pool. During a
 refresh, `demo_dashboard` still serves the previous snapshot. Success
 atomically replaces the process cache, even if the requesting page reloads.
 The fixtures are fixed, so a fresh replay can return identical values.
