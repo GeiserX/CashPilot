@@ -18,7 +18,7 @@ const SAMPLE_ID: &str = "00000000-0000-4000-8000-000000000001";
 // These are short-lived UI references. No registry ID or worker name crosses IPC.
 fn key() -> Result<String, Error> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
-    NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+    NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
         .map(|n| format!("sample-{n}"))
         .map_err(|_| Error::Unavailable)
 }
