@@ -6823,6 +6823,10 @@
     "text": "कार्ड का पूर्वावलोकन",
     "source": "f951bb10d225"
   },
+  "dashboard.share.render_failed": {
+    "text": "कार्ड नहीं बन सका। पेज फिर से लोड करें और दोबारा कोशिश करें।",
+    "source": "5a3a78a0fc80"
+  },
   "dashboard.share.title": {
     "text": "कार्ड शेयर करें",
     "source": "5fec54901237"

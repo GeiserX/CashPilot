@@ -1705,6 +1705,7 @@
   "dashboard.share.mode_note": "Your own numbers are rounded to a range or shown as percentages. The card never shows an exact amount, an account name or a box name.",
   "dashboard.share.modes": "Which numbers the card shows",
   "dashboard.share.preview": "Preview of the share card",
+  "dashboard.share.render_failed": "Could not draw the card. Reload the page and try again.",
   "dashboard.share.title": "Share a card",
   "dashboard.title": "Dashboard - CashPilotClub",
   "dashboard.usage.all_containers": "All containers",

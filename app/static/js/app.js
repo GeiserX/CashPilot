@@ -1920,13 +1920,13 @@ const CP = (() => {
   async function _shareDraw(gen) {
     const canvas = document.getElementById('share-canvas');
     const card = window.CPShareCard;
-    if (!canvas || !card) return false;
     const picked = document.querySelector('input[name="share-mode"]:checked');
     let mode = picked ? picked.value : 'sample';
     const error = document.getElementById('share-error');
     if (error) error.hidden = true;
     const unread = document.getElementById('share-no-reading');
     if (unread) unread.hidden = true;
+    if (!canvas || !card) return false;
     if (mode !== 'sample') {
       try {
         const real = _shareReal || await _shareRealData();
@@ -1960,12 +1960,19 @@ const CP = (() => {
     _shareGen += 1;
     const gen = _shareGen;
     const download = document.getElementById('share-download');
+    const canvas = document.getElementById('share-canvas');
+    const failure = document.getElementById('share-render-error');
+    if (canvas) canvas.hidden = true;
     if (download) download.disabled = true;
+    if (failure) failure.hidden = true;
     _shareDone = _shareDraw(gen)
       .catch(() => false)
       .then((drawn) => {
-        if (gen === _shareGen && download) download.disabled = false;
-        return drawn && gen === _shareGen;
+        if (gen !== _shareGen) return false;
+        if (download) download.disabled = !drawn;
+        if (canvas) canvas.hidden = !drawn;
+        if (failure) failure.hidden = drawn;
+        return drawn;
       });
     return _shareDone;
   }
@@ -1978,11 +1985,12 @@ const CP = (() => {
     _shareOpener = document.activeElement;
     const overlay = document.getElementById('share-modal');
     if (overlay) overlay.inert = false;
+    // Hide any previous personal preview before the dialog becomes visible.
+    renderShareCard();
     openModal('share-modal');
     // Focus moves into the dialog: the picked mode, where the choice is made.
     const first = document.querySelector('input[name="share-mode"]:checked');
     if (first && first.focus) first.focus();
-    renderShareCard();
   }
 
   // Closed by any route (the X, Escape, a click outside): drop a render in

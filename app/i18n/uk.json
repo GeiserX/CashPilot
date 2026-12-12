@@ -6823,6 +6823,10 @@
     "text": "Попередній перегляд картки",
     "source": "f951bb10d225"
   },
+  "dashboard.share.render_failed": {
+    "text": "Не вдалося створити картку. Перезавантажте сторінку та спробуйте ще раз.",
+    "source": "5a3a78a0fc80"
+  },
   "dashboard.share.title": {
     "text": "Поділитися карткою",
     "source": "5fec54901237"

@@ -6823,6 +6823,10 @@
     "text": "Voorbeeld van de kaart",
     "source": "f951bb10d225"
   },
+  "dashboard.share.render_failed": {
+    "text": "De kaart kon niet worden gemaakt. Laad de pagina opnieuw en probeer het nog eens.",
+    "source": "5a3a78a0fc80"
+  },
   "dashboard.share.title": {
     "text": "Kaart delen",
     "source": "5fec54901237"

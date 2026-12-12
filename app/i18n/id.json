@@ -6823,6 +6823,10 @@
     "text": "Pratinjau kartu",
     "source": "f951bb10d225"
   },
+  "dashboard.share.render_failed": {
+    "text": "Kartu tidak dapat dibuat. Muat ulang halaman dan coba lagi.",
+    "source": "5a3a78a0fc80"
+  },
   "dashboard.share.title": {
     "text": "Bagikan kartu",
     "source": "5fec54901237"

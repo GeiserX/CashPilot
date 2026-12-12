@@ -6823,6 +6823,10 @@
     "text": "Kart önizlemesi",
     "source": "f951bb10d225"
   },
+  "dashboard.share.render_failed": {
+    "text": "Kart oluşturulamadı. Sayfayı yenileyip tekrar deneyin.",
+    "source": "5a3a78a0fc80"
+  },
   "dashboard.share.title": {
     "text": "Kart paylaş",
     "source": "5fec54901237"

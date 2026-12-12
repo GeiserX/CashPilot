@@ -34,11 +34,17 @@ const C = window.CPShareCard;
 const job = JSON.parse(process.argv[process.argv.length - 1]);
 const texts = [];
 const aligns = [];
+const fleetLines = [];
+const size = font => Number(font.match(/(\d+)px/)[1]);
 const noop = () => {};
 const ctx = new Proxy({ direction: job.dir || 'inherit', textAlign: 'start' }, {
   get(target, prop) {
-    if (prop === 'fillText') return (s) => { texts.push(String(s)); aligns.push(target.textAlign); };
-    if (prop === 'measureText') return (s) => ({ width: String(s).length * 10 });
+    if (prop === 'fillText') return (s, x, y, maxWidth) => {
+      texts.push(String(s));
+      aligns.push(target.textAlign);
+      if (y === 340) fleetLines.push({ size: size(target.font), width: Math.min(ctx.measureText(s).width, maxWidth ?? Infinity) });
+    };
+    if (prop === 'measureText') return (s) => ({ width: String(s).length * size(target.font) * 0.5 });
     if (prop === 'createLinearGradient') return () => ({ addColorStop: noop });
     if (prop in target) return target[prop];
     return noop;
@@ -47,7 +53,7 @@ const ctx = new Proxy({ direction: job.dir || 'inherit', textAlign: 'start' }, {
 });
 const text = {
   headline: 'HEAD', month: 'MONTH', sample: 'SAMPLE', tagline: 'TAG',
-  fleet: (e, b) => `${e} earners on ${b} boxes`,
+  fleet: (e, b) => job.fleet || `${e} earners on ${b} boxes`,
   category: (c) => c, money: (v) => `$${v}`, percent: (n) => `${n}%`,
 };
 const out = {};
@@ -59,6 +65,7 @@ if (job.mode !== undefined) {
   C.draw(ctx, m, text, null);
   out.texts = texts;
   out.aligns = aligns;
+  out.fleetLines = fleetLines;
 }
 out.size = [C.W, C.H];
 console.log(JSON.stringify(out));
@@ -122,6 +129,32 @@ def test_the_split_rounds_to_five_and_folds_small_shares_into_other():
         {"category": "bandwidth", "pct": 25},
         {"category": "other", "pct": 75},
     ]
+
+
+@pytest.mark.parametrize(
+    ("balances", "expected"),
+    [
+        ({"bandwidth": 34, "mining": 33, "storage": 33}, [35, 35, 30]),
+        ({"bandwidth": 42, "mining": 32, "storage": 26}, [45, 30, 25]),
+        ({"bandwidth": 49, "mining": 49, "storage": 2}, [50, 45, 5]),
+        ({"bandwidth": 50, "mining": 50}, [50, 50]),
+    ],
+)
+def test_share_legend_allocates_exactly_one_hundred_percent(balances, expected):
+    split = _run({"split": balances})["split"]
+    assert [entry["pct"] for entry in split] == expected
+    assert sum(expected) == 100
+    if balances.get("storage") == 2:
+        assert split[-1]["category"] == "other"
+
+
+def test_sample_fleet_shrinks_only_when_it_would_clip():
+    short = _run({"mode": "sample"})["fleetLines"][0]
+    assert short["size"] == 76
+    polish = _run({"mode": "sample", "fleet": "12 aplikacji zarobkowych na 3 maszynach"})["fleetLines"][0]
+    assert 32 <= polish["size"] < 76 and polish["width"] <= 1200 - 2 * 72
+    longest = _run({"mode": "sample", "fleet": "X" * 100})["fleetLines"][0]
+    assert longest == {"size": 32, "width": 1200 - 2 * 72}
 
 
 def test_sample_is_the_default_and_says_so():
@@ -228,7 +261,7 @@ const listeners = {};
 let mode = 'sample';
 const els = {};
 const el = (id) => (els[id] ||= {
-  id, hidden: true, disabled: false, inert: true, classList: { add() {}, remove() {}, contains() { return false; } },
+  id, hidden: id !== 'share-canvas', disabled: false, inert: true, classList: { add() {}, remove() {}, contains() { return false; } },
   getContext: () => ({}), toBlob: (cb) => { blobs.push(id); },
   focus() {}, querySelectorAll: () => [],
 });
@@ -250,12 +283,13 @@ const doc = {
   contains: () => true,
 };
 class FakeImage { decode() { return Promise.resolve(); } }
+const hiddenAtOpen = [];
 const env = {
   api: (url) => (apiGate ? apiGate.p : Promise.resolve({})).then(() => (url.includes('deployed') ? [] : { month: 37, total_workers: 2 })),
   _exchangeRates: {},
   t: (k) => k,
   categoryLabel: (c) => c,
-  openModal: () => {},
+  openModal: () => hiddenAtOpen.push(el('share-canvas').hidden),
   document: doc,
   window: { CPShareCard: { model: (m) => ({ mode: m }), draw: (ctx, m) => draws.push(m.mode) } },
   Image: FakeImage,
@@ -269,7 +303,33 @@ const closeShare = () => (listeners['cp-modal-closed'] || []).forEach((fn) => fn
 
 (async () => {
   const out = {};
-  if (scenario === 'stale') {
+  if (scenario === 'missing' || scenario === 'throws') {
+    const card = env.window.CPShareCard;
+    env.window.CPShareCard = scenario === 'missing' ? null : { ...card, draw() { throw new Error('draw'); } };
+    api.openShareCard();
+    await tick();
+    const state = () => [el('share-download').disabled, el('share-render-error').hidden, el('share-canvas').hidden];
+    out.failed = state();
+    await api.downloadShareCard();
+    out.blobs = blobs.length;
+    env.window.CPShareCard = card;
+    await api.renderShareCard();
+    out.retried = state();
+  } else if (scenario === 'reopen') {
+    api.openShareCard();
+    await tick();
+    pick('range');
+    await tick();
+    out.personal = [draws.at(-1), el('share-canvas').hidden];
+    closeShare();
+    fontsGate = deferred();
+    api.openShareCard();
+    await tick();
+    out.pending = [hiddenAtOpen.at(-1), el('share-canvas').hidden, el('share-download').disabled];
+    fontsGate.resolve();
+    await tick();
+    out.ready = [draws.at(-1), el('share-canvas').hidden, el('share-download').disabled];
+  } else if (scenario === 'stale') {
     api.openShareCard();
     await tick();
     draws.length = 0;
@@ -332,6 +392,21 @@ def _app(scenario: str) -> dict:
     got = json.loads(out.stdout)
     assert "error" not in got, got
     return got
+
+
+@pytest.mark.parametrize("scenario", ["missing", "throws"])
+def test_failed_share_draw_disables_download_and_retry_clears_error(scenario):
+    got = _app(scenario)
+    assert got["failed"] == [True, False, True] and got["blobs"] == 0
+    assert got["retried"] == [False, True, False]
+    assert 'id="share-render-error"' in DASHBOARD.read_text(encoding="utf-8")
+
+
+def test_reopening_never_exposes_the_previous_personal_preview():
+    got = _app("reopen")
+    assert got["personal"] == ["range", False]
+    assert got["pending"] == [True, True, True]
+    assert got["ready"] == ["sample", False, False]
 
 
 def test_an_older_render_that_finishes_late_does_not_overwrite_the_card():

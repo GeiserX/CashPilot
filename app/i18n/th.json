@@ -6823,6 +6823,10 @@
     "text": "ตัวอย่างการ์ด",
     "source": "f951bb10d225"
   },
+  "dashboard.share.render_failed": {
+    "text": "สร้างการ์ดไม่ได้ โปรดโหลดหน้าเว็บใหม่แล้วลองอีกครั้ง",
+    "source": "5a3a78a0fc80"
+  },
   "dashboard.share.title": {
     "text": "แชร์การ์ด",
     "source": "5fec54901237"

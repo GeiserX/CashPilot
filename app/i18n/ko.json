@@ -6823,6 +6823,10 @@
     "text": "카드 미리보기",
     "source": "f951bb10d225"
   },
+  "dashboard.share.render_failed": {
+    "text": "카드를 그릴 수 없습니다. 페이지를 새로고침한 후 다시 시도하세요.",
+    "source": "5a3a78a0fc80"
+  },
   "dashboard.share.title": {
     "text": "카드 공유",
     "source": "5fec54901237"

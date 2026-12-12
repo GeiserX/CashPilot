@@ -6823,6 +6823,10 @@
     "text": "Preview ng card",
     "source": "f951bb10d225"
   },
+  "dashboard.share.render_failed": {
+    "text": "Hindi nagawa ang card. I-reload ang pahina at subukang muli.",
+    "source": "5a3a78a0fc80"
+  },
   "dashboard.share.title": {
     "text": "Mag-share ng card",
     "source": "5fec54901237"

@@ -6823,6 +6823,10 @@
     "text": "卡片预览",
     "source": "f951bb10d225"
   },
+  "dashboard.share.render_failed": {
+    "text": "无法绘制卡片。请重新加载页面并重试。",
+    "source": "5a3a78a0fc80"
+  },
   "dashboard.share.title": {
     "text": "分享卡片",
     "source": "5fec54901237"

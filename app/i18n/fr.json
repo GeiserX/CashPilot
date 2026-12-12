@@ -6823,6 +6823,10 @@
     "text": "Aperçu de la carte",
     "source": "f951bb10d225"
   },
+  "dashboard.share.render_failed": {
+    "text": "Impossible de créer la carte. Rechargez la page et réessayez.",
+    "source": "5a3a78a0fc80"
+  },
   "dashboard.share.title": {
     "text": "Partager une carte",
     "source": "5fec54901237"

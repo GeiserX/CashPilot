@@ -71,27 +71,25 @@
   function split(byCategory) {
     const entries = Object.entries(byCategory || {}).filter(([, v]) => Number.isFinite(v) && v > 0);
     const total = entries.reduce((sum, [, v]) => sum + v, 0);
-    if (!(total > 0)) return [];
+    if (!(total > 0) || !Number.isFinite(total)) return [];
     const parts = [];
     let other = 0;
     for (const [category, v] of entries) {
       const pct = (v / total) * 100;
-      if (pct < MIN_SHARE || !CATEGORY_COLORS[category] || category === 'other') other += pct;
+      if (pct < MIN_SHARE || !Object.hasOwn(CATEGORY_COLORS, category) || category === 'other') other += pct;
       else parts.push({ category, pct });
     }
-    const rounded = parts
-      .map(p => ({ category: p.category, pct: Math.round(p.pct / 5) * 5 }))
-      .filter(p => p.pct > 0);
-    // A folded share stays visible as Other, at 5 or more, even when it rounds
-    // to 0; the largest share gives back what that adds past 100.
-    if (other > 0) {
-      const pct = Math.max(5, Math.round(other / 5) * 5);
-      const over = rounded.reduce((sum, p) => sum + p.pct, pct) - 100;
-      if (over > 0 && pct > Math.round(other / 5) * 5) {
-        const largest = rounded.reduce((a, b) => (b.pct > a.pct ? b : a), rounded[0]);
-        if (largest) largest.pct -= Math.min(over, largest.pct - 5);
+    if (other > 0) parts.push({ category: 'other', pct: other });
+    // Give every visible category (including a tiny Other) one five-point
+    // share. Award the remaining shares to the largest shortfall, so the
+    // legend and bar always divide the same 100 percent.
+    const rounded = parts.map(p => ({ category: p.category, pct: MIN_SHARE }));
+    for (let used = rounded.length * MIN_SHARE; used < 100; used += MIN_SHARE) {
+      let best = 0;
+      for (let i = 1; i < parts.length; i += 1) {
+        if (parts[i].pct - rounded[i].pct > parts[best].pct - rounded[best].pct) best = i;
       }
-      rounded.push({ category: 'other', pct });
+      rounded[best].pct += MIN_SHARE;
     }
     // Largest first, "other" always last.
     rounded.sort((a, b) => (a.category === 'other') - (b.category === 'other') || b.pct - a.pct);
@@ -177,8 +175,14 @@
       ctx.fillText(fleet, PAD, 414);
     } else {
       ctx.fillStyle = COLORS.text;
-      ctx.font = `700 76px ${FONT}`;
-      ctx.fillText(fleet, PAD, 340);
+      const width = W - 2 * PAD;
+      let size = 76;
+      ctx.font = `700 ${size}px ${FONT}`;
+      while (size > 32 && ctx.measureText(fleet).width > width) {
+        size -= 4;
+        ctx.font = `700 ${size}px ${FONT}`;
+      }
+      ctx.fillText(fleet, PAD, 340, width);
     }
 
     // The split: one bar, then its legend.

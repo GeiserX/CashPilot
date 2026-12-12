@@ -6823,6 +6823,10 @@
     "text": "Anteprima della scheda",
     "source": "f951bb10d225"
   },
+  "dashboard.share.render_failed": {
+    "text": "Impossibile creare la scheda. Ricarica la pagina e riprova.",
+    "source": "5a3a78a0fc80"
+  },
   "dashboard.share.title": {
     "text": "Condividi una scheda",
     "source": "5fec54901237"
