@@ -4,7 +4,7 @@ The first executable checks heartbeat versions offline. It shares the
 `cashpilot-contracts` library with future applications through a local path
 dependency. The version checker uses only the Rust standard library.
 
-Run these commands from this directory with Rust 1.85 or later and rustfmt.
+Run these commands from this directory with stable Rust and rustfmt.
 The workspace uses edition 2024 and Cargo resolver 3.
 
 ```sh
