@@ -412,12 +412,13 @@ impl Resources {
             ("mem_limit", &self.mem_limit),
             ("mem_reservation", &self.mem_reservation),
         ] {
-            if let Some(value) = value {
-                if !matches(r"^\d+[bkmgBKMG]?$", value) {
-                    return Err(bad(format!(
-                        "Invalid {field} '{value}': expected a size like '768m' or '2g'"
-                    )));
-                }
+            if let Some(value) = value
+                .as_deref()
+                .filter(|v| !matches(r"^\d+[bkmgBKMG]?$", v))
+            {
+                return Err(bad(format!(
+                    "Invalid {field} '{value}': expected a size like '768m' or '2g'"
+                )));
             }
         }
         if let Some(n) = self.oom_score_adj.filter(|n| !(-1000..=1000).contains(n)) {
