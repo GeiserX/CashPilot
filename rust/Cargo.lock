@@ -625,6 +625,36 @@ name = "cashpilot-earnings"
 version = "0.1.0"
 
 [[package]]
+name = "cashpilot-earnings-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-earnings",
+ "cashpilot-payouts",
+ "cashpilot-pricing",
+ "chrono",
+ "form_urlencoded",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "cashpilot-earnings-http-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-earnings",
+ "cashpilot-earnings-api",
+ "cashpilot-payouts",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-earnings-replay"
 version = "0.1.0"
 dependencies = [
