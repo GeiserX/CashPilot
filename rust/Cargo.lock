@@ -526,6 +526,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-activity-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "form_urlencoded",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-catalog"
 version = "0.1.0"
 dependencies = [
@@ -538,6 +551,19 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "url",
+]
+
+[[package]]
+name = "cashpilot-catalog-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-catalog",
+ "cashpilot-i18n",
+ "indexmap 2.14.2",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
@@ -624,6 +650,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-fleet-summary-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-i18n",
+ "chrono",
+ "form_urlencoded",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-health"
 version = "0.1.0"
 dependencies = [
@@ -675,6 +715,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-payout-registry-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "form_urlencoded",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-payout-store"
 version = "0.1.0"
 dependencies = [
@@ -716,6 +768,23 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "cashpilot-readings-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-config",
+ "cashpilot-earnings",
+ "cashpilot-income-export",
+ "cashpilot-pricing",
+ "chrono",
+ "form_urlencoded",
+ "regex",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
