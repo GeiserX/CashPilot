@@ -25,9 +25,10 @@ fi
 
 UI_PID=""
 CHROME_PID=""
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/cashpilot-ui.XXXXXXXX")"
 # shellcheck disable=SC2329 # Called by the EXIT trap.
 cleanup() {
+  local status=$? delay
   if [[ -n "$UI_PID" ]]; then
     kill "$UI_PID" 2>/dev/null || true
     wait "$UI_PID" 2>/dev/null || true
@@ -36,7 +37,19 @@ cleanup() {
     kill "$CHROME_PID" 2>/dev/null || true
     wait "$CHROME_PID" 2>/dev/null || true
   fi
-  rm -rf "$WORK"
+  # A Chrome child can still write to the profile after its parent exits.
+  # Keep the browser result and only report removal errors that persist.
+  for delay in 0.1 0.3 1; do
+    if rm -rf -- "$WORK" 2>/dev/null; then
+      exit "$status"
+    fi
+    sleep "$delay" || break
+  done
+  if ! rm -rf -- "$WORK"; then
+    echo "Could not remove browser check directory: $WORK" >&2
+    if [[ "$status" == 0 ]]; then status=2; fi
+  fi
+  exit "$status"
 }
 trap cleanup EXIT
 
