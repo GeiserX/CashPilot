@@ -1,12 +1,13 @@
-"""Replay existing proxied copies with in-memory Docker observations and marker records.
+"""Replay proxied copies with in-memory Docker observations and marker records.
 
 Both start routes use an empty body and an already running synthetic tunnel. Its
-readiness observation is fixed data. No proxy settings, commands, host services,
-or persistent records are used. The worker still chooses the target, checks holds,
+readiness observation is fixed data. Deploy accepts a reserved .invalid name
+only as input to validation. The worker still chooses the target, checks holds,
 deployment records and readiness, filters log chunks, and decides what to remove.
 """
 
 import json
+from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -15,12 +16,16 @@ NOW = 100_000
 PEER = {"slug": "peer", "proxy_id": 7, "container_id": "copy-b"}
 
 
+def group(copies, ip, country):
+    facts = {"exit_ip": ip, "country": country}
+    return {"_scenario": "copy_success", "proxied": {"copies": copies, "observations": {"demo/7": facts}}}
+
+
 def fixture(*, peer=False, **state):
     copies = [{"slug": "demo", "proxy_id": 7, "container_id": "copy-a", **state}]
     if peer:
         copies.append(PEER)
-    facts = {"exit_ip": "192.0.2.7", "country": "FI"}
-    return {"_scenario": "copy_success", "proxied": {"copies": copies, "observations": {"demo/7": facts}}}
+    return group(copies, "192.0.2.7", "FI")
 
 
 def cases(add):
@@ -77,6 +82,15 @@ def cases(add):
     add(f"DELETE {PROXY}", fixture=fixture())
     add(f"DELETE {PROXY}", fixture=fixture(peer=True))
     add(f"DELETE {PROXY}", fixture=fixture(tunnel_missing=True))
+
+    deploy = f"POST {PROXY}/deploy"
+    body = {"earner": {"image": "demo"}, "proxy": {"kind": "http", "host": "fixture.invalid", "port": 8080}}
+    # Join a peer's shared tunnel, then independently replace a running copy.
+    add(deploy, body=body, fixture=group([PEER], "192.0.2.8", "ES"))
+    replacement = {**body, "expected_container": "copy-a", "only_if_running": True}
+    add(deploy, body=replacement, fixture=fixture())
+    add(deploy, 409, body=replacement, fixture=fixture(held=True))
+    add(deploy, 409, body={**replacement, "expected_container": "stale"}, fixture=fixture())
 
 
 class Container:
@@ -144,9 +158,11 @@ def configure(stack, worker, probe):
     data = probe["fixture"]["proxied"]
     selected = data["copies"][0]
     labels = {proxy.LABEL_MANAGED: "true", proxy.LABEL_PROXY: str(selected["proxy_id"])}
+    deploying = probe["method"] == "POST" and probe["path"].endswith("/deploy")
+    tunnel_name = proxy.shared_tunnel_name(selected["proxy_id"])
     tunnel = Container(
-        proxy.shared_tunnel_name(selected["proxy_id"]),
-        "shared-id",
+        tunnel_name,
+        sha256(tunnel_name.encode()).hexdigest() if deploying else "shared-id",
         {**labels, proxy.LABEL_SERVICE: proxy.SHARED_SLUG, proxy.LABEL_ROLE: proxy.ROLE_TUNNEL},
     )
     if not selected.get("not_ready"):
@@ -171,7 +187,39 @@ def configure(stack, worker, probe):
 
     client = SimpleNamespace(containers=Inventory(containers))
     stack.enter_context(patch.object(worker.orchestrator, "_get_client", return_value=client))
-    stack.enter_context(patch.object(worker.orchestrator, "time", SimpleNamespace(time=lambda: NOW)))
+    if deploying:
+        configure_deploy(stack, worker, tunnel)
+    else:
+        stack.enter_context(patch.object(worker.orchestrator, "time", SimpleNamespace(time=lambda: NOW)))
     stack.enter_context(patch.object(proxy, "_read_names", lambda path: set(markers.get(path, ()))))
     stack.enter_context(patch.object(proxy, "_write_names", markers.__setitem__))
     stack.enter_context(patch.object(proxy, "_flush_unchanged", return_value=None))
+
+
+def configure_deploy(stack, worker, tunnel):
+    """Keep both proxy_tunnel.deploy and the ASGI handler responsible for their own replies."""
+    proxy = worker.proxy_tunnel
+
+    def ready(client, proxy_id, settings, own_ip, *, slug, isolated, **kwargs):
+        if own_ip is not None or isolated or slug is not None or settings["host"] != "fixture.invalid":
+            raise AssertionError("Expected the synthetic shared tunnel")
+        return client.containers.get(proxy.shared_tunnel_name(proxy_id)), json.loads(tunnel.ready)
+
+    def create(*, name, network_mode, on_created, command, **kwargs):
+        if network_mode != f"container:{tunnel.id}" or command is not None:
+            raise AssertionError("Unexpected synthetic copy request")
+        # Each probe has a fresh inventory. Use the first fixture revision and
+        # the name chosen by Python, independently of the Tower response.
+        cid = sha256(f"fixture:1:{name}".encode()).hexdigest()
+        on_created(cid)
+        return cid
+
+    stack.enter_context(patch.object(worker, "_copy_starts", {}))
+    stack.enter_context(patch.object(worker._catalog, "get_service", return_value=None))
+    stack.enter_context(patch.object(worker, "_own_egress_ip", return_value=None))
+    stack.enter_context(patch.object(proxy.route_gate, "routed", return_value={}))
+    stack.enter_context(patch.object(proxy, "secret_files", return_value={}))
+    stack.enter_context(patch.object(proxy, "tunnel_image", return_value="fixture"))
+    stack.enter_context(patch.object(worker.orchestrator, "_pull_until", return_value=None))
+    stack.enter_context(patch.object(proxy, "_ensure_tunnel", ready))
+    stack.enter_context(patch.object(worker.orchestrator, "deploy_raw", create))

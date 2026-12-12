@@ -15,16 +15,17 @@ cargo build --offline --locked -p cashpilot-metadata-replay
 ```
 
 The debug binary is the default. Use `--group score-history` or another
-group below to narrow a run. The full matrix has 271 comparisons across 28
-operations. `--suite ready` selects the original 189 cases and 72 additional
-inventory comparisons. `--suite incomplete` selects the same 10 regressions.
+group below to narrow a run. The full matrix has 297 comparisons across 28
+operations. `--suite ready` selects the original 189 cases, 72 inventory
+comparisons and 26 supporter comparisons. `--suite incomplete` selects the
+same 10 regressions.
 
 | Group | Ready | Incomplete | Scope |
 | --- | ---: | ---: | --- |
 | `proxy-directory` | 110 | 0 | Empty and populated lists, create and edit projections, invalid forms, delete conflicts, copy needs and refusals, copy status and retirement, usage reset and readback. |
 | `compose` | 18 | 6 | Single, all and multi-service exports. Empty selections, missing image, retired service, unknown worker, architecture validation and error precedence. |
 | `score-history` | 28 | 1 | Empty, disabled and local scores, owner visibility of static and rotating proxy labels, phone filtering, empty checks inventory, known and unknown refresh labels. |
-| `supporter` | 33 | 0 | Empty, stale, named and unnamed public views, invalid and absent PUT bodies, repeated removal and readback. |
+| `supporter` | 59 | 0 | Empty, stale, named and unnamed views, owner saves and replacements, denied and invalid writes, removal and readback. |
 | `identity-metadata` | 30 | 1 | Empty and populated lists, empty reuse and unknown field, incomplete addition, retained active row, retired row removal and repeated DELETE. |
 | `enrollment` | 42 | 2 | Presence and origin booleans, empty and newest-first lists, expiry at the exact deadline, live, used and revoked details, worker association, revocation with readback, unconfigured and invalid forms. |
 
@@ -106,9 +107,13 @@ revoke decisions, and a fixed UTC enrollment clock. No worker is contacted.
   the local result from worker hints without Rust's assessment fixture.
   Settings use source IDs as public labels and absent tables. Refresh has an
   inert queue. Remote answers, budgets, caches and real providers are excluded.
-- Supporter verification is a public observation. The original projection and
-  name cleanup run with a presence label. No valid save, cryptography or
-  credential material is exercised.
+- Both routers receive `{"key":true}` for the supporter `save` form. This
+  boolean selects a prevalidated public candidate from the fixture. The pinned
+  owner guard, PUT handler, name cleanup and view run unchanged. The reference
+  substitutes public observations and stores only an `initial` or `candidate`
+  label in memory. Checks cover replacement, repeat saves, readback, removal
+  and unchanged state after refusal. Success covers public metadata only.
+  No credential handling, verification or activation runs.
 - Identity rows contain public field names and no values. No change, reveal,
   export, successful addition or populated reuse is attempted. Enrollment
   uses public IDs and configuration booleans only. Creation, probing, commands

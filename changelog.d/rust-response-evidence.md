@@ -1,0 +1,1 @@
+- Compare successful restore previews, supporter profile changes and worker copy results against the original handlers using disposable observations.
