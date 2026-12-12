@@ -31,7 +31,7 @@ ARG CASHPILOT_VERSION=dev
 ENV CASHPILOT_VERSION=$CASHPILOT_VERSION
 
 LABEL maintainer="Sergio Fernandez <9169332+GeiserX@users.noreply.github.com>"
-LABEL org.opencontainers.image.description="CashPilot - Self-hosted passive income orchestrator"
+LABEL org.opencontainers.image.description="CashPilotClub - Self-hosted passive income orchestrator"
 LABEL org.opencontainers.image.url="https://github.com/GeiserX/CashPilot"
 LABEL org.opencontainers.image.source="https://github.com/GeiserX/CashPilot"
 LABEL org.opencontainers.image.licenses="GPL-3.0"

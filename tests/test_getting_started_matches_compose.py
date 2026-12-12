@@ -56,7 +56,7 @@ def test_the_page_says_one_cashpilot_per_docker_host():
 
 def test_every_compose_file_says_one_cashpilot_per_docker_host():
     for name in ("docker-compose.yml", "docker-compose.fleet.yml", "docker-compose.worker.yml"):
-        assert "ONE CashPilot per Docker host" in (ROOT / name).read_text(encoding="utf-8"), name
+        assert "ONE CashPilotClub per Docker host" in (ROOT / name).read_text(encoding="utf-8"), name
 
 
 def test_moving_series_sends_the_reader_to_upgrading_ui_first():

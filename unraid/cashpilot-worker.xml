@@ -8,7 +8,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/GeiserX/CashPilot/issues</Support>
   <Project>https://github.com/GeiserX/CashPilot</Project>
-  <Overview>(CashPilot UI and CashPilot Socket Proxy required separately) CashPilot Worker is the Docker agent that deploys and monitors passive income containers on this server. It reports container health back to the CashPilot UI via heartbeats every 60 seconds.&#xD;
+  <Overview>(CashPilotClub UI and CashPilotClub Socket Proxy required separately) CashPilotClub Worker is the Docker agent that deploys and monitors passive income containers on this server. It reports container health back to the CashPilotClub UI via heartbeats every 60 seconds.&#xD;
 [br][br]&#xD;
 The worker has no Docker socket. It reaches Docker only through the cashpilot-socket-proxy container, which refuses every Docker call the worker does not make. Install and start that template first, and give both the same Filtered socket folder.&#xD;
 [br][br]&#xD;
@@ -16,9 +16,9 @@ The worker has no Docker socket. It reaches Docker only through the cashpilot-so
 [br][br]&#xD;
 The earners are fenced off your LAN, this server and your tailnet by default (LAN isolation, under advanced settings).&#xD;
 [br][br]&#xD;
-Deploy one worker per server. Each worker manages local containers and reports status to the central CashPilot UI dashboard.&#xD;
+Deploy one worker per server. Each worker manages local containers and reports status to the central CashPilotClub UI dashboard.&#xD;
 [br][br]&#xD;
-[b]Required:[/b] Set CASHPILOT_UI_URL to point to your CashPilot UI instance (e.g. http://192.168.1.100:8080) and use the same CASHPILOT_API_KEY as the UI.&#xD;
+[b]Required:[/b] Set CASHPILOT_UI_URL to point to your CashPilotClub UI instance (e.g. http://192.168.1.100:8080) and use the same CASHPILOT_API_KEY as the UI.&#xD;
 [br][br]&#xD;
 The worker exposes a minimal status page on port 8081 showing connection status and local container list.&#xD;
 [br][br]&#xD;
@@ -28,7 +28,7 @@ More info: https://github.com/GeiserX/CashPilot</Overview>
   <TemplateURL>https://raw.githubusercontent.com/GeiserX/docker-templates/main/drumsergio/cashpilot-worker.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/GeiserX/docker-templates/main/drumsergio/images/cashpilot.png</Icon>
   <ExtraSearchTerms>passive income bandwidth sharing earnings money</ExtraSearchTerms>
-  <Requires>CashPilot UI container (cashpilot) must be running and accessible, and the cashpilot-socket-proxy container must run on this server</Requires>
+  <Requires>CashPilotClub UI container (cashpilot) must be running and accessible, and the cashpilot-socket-proxy container must run on this server</Requires>
   <Config Name="Worker Port" Target="8081" Default="8081" Mode="tcp" Description="Port for the worker mini-UI and API" Type="Port" Display="always" Required="true" Mask="false"/>
   <Config Name="Filtered socket" Target="/run/cashpilot-docker" Default="/var/run/cashpilot-docker" Mode="rw" Description="The folder where cashpilot-socket-proxy serves the filtered Docker socket. Use the same host folder as the proxy. Never mount /var/run/docker.sock here." Type="Path" Display="always" Required="true" Mask="false"/>
   <Config Name="Docker host" Target="DOCKER_HOST" Default="unix:///run/cashpilot-docker/docker.sock" Mode="" Description="How the worker reaches Docker: the proxy's filtered socket. Leave as is." Type="Variable" Display="advanced" Required="true" Mask="false"/>
@@ -36,8 +36,8 @@ More info: https://github.com/GeiserX/CashPilot</Overview>
   <Config Name="Proxy bind mounts" Target="CASHPILOT_PROXY_BIND_MOUNTS" Default="" Mode="" Description="The same comma-separated list as the proxy's Allowed bind mounts, so the worker can say what to set before the proxy refuses a host-folder bind. Leave empty for none." Type="Variable" Display="advanced" Required="false" Mask="false"/>
   <Config Name="Data" Target="/data" Default="/mnt/user/appdata/cashpilot-worker" Mode="rw" Description="Worker configuration and state persistence" Type="Path" Display="always" Required="true" Mask="false"/>
   <Config Name="TZ" Target="TZ" Default="America/New_York" Mode="" Description="Timezone (e.g. America/New_York, Europe/London)" Type="Variable" Display="always" Required="false" Mask="false"/>
-  <Config Name="UI URL" Target="CASHPILOT_UI_URL" Default="http://192.168.1.100:8080" Mode="" Description="URL of the CashPilot UI instance (e.g. http://192.168.1.100:8080). Worker sends heartbeats here." Type="Variable" Display="always" Required="true" Mask="false"/>
-  <Config Name="API Key" Target="CASHPILOT_API_KEY" Default="" Mode="" Description="Shared API key for UI authentication. Must match the key set on the CashPilot UI." Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="UI URL" Target="CASHPILOT_UI_URL" Default="http://192.168.1.100:8080" Mode="" Description="URL of the CashPilotClub UI instance (e.g. http://192.168.1.100:8080). Worker sends heartbeats here." Type="Variable" Display="always" Required="true" Mask="false"/>
+  <Config Name="API Key" Target="CASHPILOT_API_KEY" Default="" Mode="" Description="Shared API key for UI authentication. Must match the key set on the CashPilotClub UI." Type="Variable" Display="always" Required="true" Mask="true"/>
   <Config Name="Worker Name" Target="CASHPILOT_WORKER_NAME" Default="unraid" Mode="" Description="Human-readable name for this worker shown in the UI dashboard. Defaults to hostname if empty." Type="Variable" Display="always" Required="false" Mask="false"/>
   <Config Name="LAN miners" Target="CASHPILOT_MINERS" Default="" Mode="" Description="Comma-separated AxeOS and cgminer addresses on the LAN, such as axeos://192.168.1.50,cgminer://192.168.1.51:4028." Type="Variable" Display="advanced" Required="false" Mask="false"/>
   <Config Name="LAN isolation" Target="CASHPILOT_ISOLATION" Default="auto" Mode="" Description="auto fences the earners off your LAN, this server, your tailnet and cloud metadata on a new install; an existing install keeps its earners where they are until you turn isolation on from the Fleet page. on forces it, off keeps Docker's default bridge. Set Settings, Docker, Preserve user defined networks to Yes, or the earners stay down after each reboot until the worker moves them back. See https://geiserx.github.io/CashPilot/isolation/" Type="Variable" Display="advanced" Required="false" Mask="false"/>
