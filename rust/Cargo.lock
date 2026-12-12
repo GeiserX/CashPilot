@@ -556,6 +556,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-config"
+version = "0.1.0"
+dependencies = [
+ "ipnet",
+ "regex",
+]
+
+[[package]]
 name = "cashpilot-contracts"
 version = "0.1.0"
 
