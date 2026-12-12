@@ -153,6 +153,12 @@ jobs:
         run: |
           ../reference/.venv/bin/python -IB compat/settings-http/check.py --source ../reference --candidate target/debug/cashpilot-settings-replay
 
+      - name: Compare static and translated asset bytes and cache validators
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-assets-replay
+          ../reference/.venv/bin/python -IB compat/assets-http/check.py --source ../reference
+
       - name: Check Prometheus media type and payload against the reference encoder
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |

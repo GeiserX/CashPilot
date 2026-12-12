@@ -270,12 +270,11 @@ async fn a_stale_if_range_reverts_to_the_entire_file() {
     .await;
     assert_eq!(status, 200);
     assert_eq!(body, b"0123456789");
-    assert_eq!(
-        send("GET", SCRIPT, snapshot(), &[("range", "bytes=10-")])
-            .await
-            .0,
-        416
-    );
+    let (status, headers, body) = send("GET", SCRIPT, snapshot(), &[("range", "bytes=10-")]).await;
+    assert_eq!(status, 416);
+    assert_eq!(headers["content-type"], "text/plain; charset=utf-8");
+    assert_eq!(headers["content-range"], "bytes */10");
+    assert!(body.is_empty());
 }
 
 #[tokio::test]
