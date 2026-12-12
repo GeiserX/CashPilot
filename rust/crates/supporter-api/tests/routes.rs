@@ -131,6 +131,38 @@ async fn save_replace_and_clear_across_clones() {
 }
 
 #[tokio::test]
+async fn source_field_accepts_only_a_boolean_save_intent_with_a_candidate() {
+    let app = routes();
+    let intent = r#"{"key":true}"#;
+    let invalid =
+        json!({"detail":"This is not a valid supporter key. Paste the whole key you were sent."});
+    check(&app, "PUT", OWNER, None, intent, 400, invalid.clone()).await;
+    for body in [
+        r#"{"key":false}"#,
+        r#"{"key":1}"#,
+        r#"{"key":"true"}"#,
+        r#"{"key":true,"save":true}"#,
+        r#"{"key":true,"key":true}"#,
+        r#"{"key":true,"name":"Override"}"#,
+    ] {
+        check(
+            &app,
+            "PUT",
+            OWNER,
+            Some(candidate()),
+            body,
+            400,
+            invalid.clone(),
+        )
+        .await;
+    }
+    check(&app, "GET", OWNER, None, "", 200, empty()).await;
+    check(&app, "PUT", OWNER, Some(candidate()), intent, 200, saved()).await;
+    check(&app, "PUT", OWNER, None, intent, 400, invalid).await;
+    check(&app, "GET", OWNER, None, "", 200, saved()).await;
+}
+
+#[tokio::test]
 async fn stale_preference_is_removable_and_never_reseeded() {
     let app = routes();
     let stale = json!({"initial":{"verified":false,"name":"Hidden","issued":"2026-01-01"}});
