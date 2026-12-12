@@ -45,6 +45,5 @@ Pinned CashPilot `c3c833f` sources include `app/main.py`, `app/routers/activity.
 `app/deps.py`, `tests/test_activity_ui.py` and the [route baseline](../../compat/http/routes.jsonl).
 No capture, downloads, ingestion, persistence, session handling or production mount.
 Deletion markers cover the whole fixture for that worker, including later requests.
-The host supplies any updated ASN observations. Errors use English. Role checks
-precede malformed input validation. JSON parser diagnostics and integers outside
+The host supplies any updated ASN observations. Errors use English. Query validation precedes the owner check on GET. Writes check the role first. JSON parser diagnostics and integers outside
 the signed 64-bit range can differ from FastAPI.
