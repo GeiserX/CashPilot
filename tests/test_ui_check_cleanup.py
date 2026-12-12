@@ -1,9 +1,10 @@
-"""A late Chrome profile write must not replace the result of the browser check."""
+"""The browser check uses its own Chrome profile and preserves its result during cleanup."""
 
 from __future__ import annotations
 
 import os
 import shutil
+import socket
 import subprocess
 import tempfile
 from pathlib import Path
@@ -11,6 +12,34 @@ from pathlib import Path
 import pytest
 
 CHECK = Path(__file__).resolve().parents[1] / "scripts" / "ui_check.sh"
+
+
+def test_waits_for_private_chrome_port():
+    """An inherited debug port must never receive even the readiness probe."""
+    if not shutil.which("node") and not os.environ.get("CI"):
+        pytest.skip("Node is unavailable")
+    probe = r"""
+    curl() {
+      if [[ "${!#}" == "http://127.0.0.1:$OCCUPIED_PORT/json/version" ]]; then
+        echo "probed inherited port" >&2
+        exit 73
+      fi
+      command curl "$@"
+    }
+    source "$0" --hint-sanitizer
+    """
+    with socket.socket() as occupied, tempfile.TemporaryDirectory(prefix="cp-") as parent:
+        occupied.bind(("127.0.0.1", 0))
+        occupied.listen()
+        port = str(occupied.getsockname()[1])
+        env = {**os.environ, "TMPDIR": parent, "OCCUPIED_PORT": port, "CHROME_DEBUG_PORT": port}
+        result = subprocess.run(
+            ["bash", "-c", probe, str(CHECK)], env=env, capture_output=True, text=True, timeout=90, check=False
+        )
+        if result.returncode == 2 and "No Chrome/Chromium" in result.stderr and not os.environ.get("CI"):
+            pytest.skip("Chrome is unavailable")
+        assert result.returncode == 0, result.stderr
+
 
 # Only intercept the wrapper's rm, never Chrome's own commands. Recreate the
 # directory as if a child wrote to the profile during removal. Return a code

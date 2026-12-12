@@ -56,16 +56,17 @@ trap cleanup EXIT
 # Chrome chooses a free port and records it in its private profile. Never
 # drive an unrelated browser already listening on the default port.
 "$CHROME" --headless=new --disable-gpu --no-first-run \
-  --remote-debugging-port="${CHROME_DEBUG_PORT:-0}" --user-data-dir="$WORK/profile" about:blank \
+  --remote-debugging-port=0 --user-data-dir="$WORK/profile" about:blank \
   >"$WORK/chrome.log" 2>&1 &
 CHROME_PID=$!
 ready=false
 for _ in {1..30}; do
   kill -0 "$CHROME_PID" 2>/dev/null || break
-  if [[ -s "$WORK/profile/DevToolsActivePort" ]]; then
-    read -r CHROME_DEBUG_PORT < "$WORK/profile/DevToolsActivePort"
-  fi
-  if [[ -n ${CHROME_DEBUG_PORT:-} ]] && curl -fs -m 2 "http://127.0.0.1:$CHROME_DEBUG_PORT/json/version" >/dev/null; then
+  if [[ -s "$WORK/profile/DevToolsActivePort" ]] &&
+     read -r port < "$WORK/profile/DevToolsActivePort" &&
+     [[ "$port" =~ ^[1-9][0-9]*$ ]] &&
+     curl -fs -m 2 "http://127.0.0.1:$port/json/version" >/dev/null; then
+    export CHROME_DEBUG_PORT="$port"
     ready=true
     break
   fi
@@ -76,8 +77,6 @@ if [[ "$ready" != true ]]; then
   tail -n 12 "$WORK/chrome.log" >&2 || true
   exit 2
 fi
-export CHROME_DEBUG_PORT
-
 case "$MODE" in
   --hint-sanitizer) node scripts/hint_sanitizer_check.mjs; exit ;;
   --onboarding|--first-boot) ;;

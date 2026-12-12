@@ -1,1 +1,0 @@
-- CI now opens onboarding in Chrome, creates the first owner on a fresh installation and checks how provider hints render. A late Chrome profile write no longer masks the result.
