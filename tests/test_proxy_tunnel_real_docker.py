@@ -147,7 +147,7 @@ def lab():
         # Pulled first, with retries: the build then finds alpine here, and a
         # short Docker Hub outage costs a retry instead of a red check.
         for ref in (ALPINE, SOCAT):
-            pull_pinned(client, ref)
+            pull_pinned(client, ref, registry=lambda n: "127.0.0.1:9/" if n == 1 else "")
         dockerfile = f"FROM {ALPINE}\nRUN apk add --no-cache {NFTABLES}\n"
         with_retries(
             f"build with {NFTABLES}",
