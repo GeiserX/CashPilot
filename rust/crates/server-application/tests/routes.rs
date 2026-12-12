@@ -238,6 +238,7 @@ async fn optional_groups_are_mounted_only_with_their_suite() {
         ("/api/openapi.json", cfg!(feature = "settings")),
         ("/api/proxies", cfg!(feature = "metadata")),
         ("/api/settings/encryption-key", cfg!(feature = "policies")),
+        ("/login", cfg!(feature = "presentation")),
     ] {
         send(
             &app,
@@ -507,4 +508,33 @@ async fn policy_routes_preserve_decisions_and_only_accept_host_observations() {
         .extension(observations);
     let response = send(&app, confirmed, "", 501).await;
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+}
+
+#[cfg(feature = "presentation")]
+#[tokio::test(flavor = "current_thread")]
+async fn presentation_uses_separate_mounts_and_an_explicit_metrics_snapshot() {
+    let app = routes();
+    let observations = Observations(json!({
+        "access-pages":{"base_path":"/first","has_any_users":false},
+        "pages":{"base_path":"/demo"},
+        "metrics":{"enabled":true,"uptime_seconds":45}
+    }));
+    let get = |path: &'static str| Request::get(path).extension(observations.clone());
+    let login = get("/login").extension(caller(0, "anonymous"));
+    let redirect = send(&app, login, "", 303).await;
+    assert_eq!(redirect.headers()[header::LOCATION], "/first/onboarding");
+    let import = get("/import").extension(caller(7, "owner"));
+    let redirect = send(&app, import, "", 307).await;
+    assert_eq!(
+        redirect.headers()[header::LOCATION],
+        "/demo/settings#set-import"
+    );
+    send(&app, Request::get("/metrics"), "", 404).await;
+    send(&app, get("/metrics"), "", 401).await;
+    let scrape = get("/metrics").extension(caller(7, "reader"));
+    let response = send(&app, scrape, "", 200).await;
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        cashpilot_metrics_api::CONTENT_TYPE
+    );
 }

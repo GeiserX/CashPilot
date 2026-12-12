@@ -1075,6 +1075,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-pages-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-pages-api",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-payout-api"
 version = "0.1.0"
 dependencies = [
@@ -1296,6 +1308,7 @@ name = "cashpilot-server-application"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "cashpilot-access-pages-api",
  "cashpilot-account-policy-api",
  "cashpilot-activity-api",
  "cashpilot-api-docs-api",
@@ -1309,6 +1322,8 @@ dependencies = [
  "cashpilot-fleet-summary-api",
  "cashpilot-identity-metadata-api",
  "cashpilot-import-api",
+ "cashpilot-metrics-api",
+ "cashpilot-pages-api",
  "cashpilot-payout-registry-api",
  "cashpilot-protected-policy-api",
  "cashpilot-proxy-directory-api",
