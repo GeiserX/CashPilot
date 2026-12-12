@@ -49,7 +49,7 @@ the worse clock. A stale cached quote remains usable for display.
 
 ## Shared dashboard behavior
 
-For the server metrics at `49bbadf`, call `Rates::platform_usd(&report)`
+For the server metrics at `2391fbc`, call `Rates::platform_usd(&report)`
 once per platform. It adds each currency at full precision, using cached
 prices first and the recorded USD subtotal when only some accounts have
 quotes. A measured zero produces `Some(0.0)`. Points and entirely

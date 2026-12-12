@@ -6,6 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 
 COMPAT = Path(__file__).resolve().parents[1]
+BALANCE_TESTS = "3adf9de0769d172d2cb500bd55e98da7d284a43383f42274e797906268b82bac"
 
 
 def checker(name):
@@ -32,6 +33,8 @@ def main():
     history["verify"](source)
     if sha256((source / "tests/test_account_mapping.py").read_bytes()).hexdigest() != decisions["TEST_DIGEST"]:
         raise SystemExit(f"Review the mapping regression cases at {pin}")
+    if sha256((source / "tests/test_balance_snapshots.py").read_bytes()).hexdigest() != BALANCE_TESTS:
+        raise SystemExit(f"Review the balance snapshot regression cases at {pin}")
     print(f"Verified mapping source, fixtures and dependency inputs at {pin}")
 
 
