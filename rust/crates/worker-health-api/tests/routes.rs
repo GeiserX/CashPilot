@@ -402,7 +402,7 @@ async fn readiness_order_and_timeout_are_specific_to_the_operation() {
 #[tokio::test(flavor = "current_thread")]
 async fn documented_examples_replay() {
     let data = include_str!("../README.md")
-        .split_once("```json\n")
+        .split_once("```json")
         .unwrap()
         .1
         .split_once("```")
