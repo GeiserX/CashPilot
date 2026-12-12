@@ -583,6 +583,36 @@ name = "cashpilot-earnings"
 version = "0.1.0"
 
 [[package]]
+name = "cashpilot-earnings-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-earnings",
+ "cashpilot-payouts",
+ "cashpilot-pricing",
+ "chrono",
+ "form_urlencoded",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
+name = "cashpilot-earnings-http-replay"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-earnings",
+ "cashpilot-earnings-api",
+ "cashpilot-payouts",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-earnings-replay"
 version = "0.1.0"
 dependencies = [
@@ -624,6 +654,19 @@ name = "cashpilot-income-export"
 version = "0.1.0"
 dependencies = [
  "cashpilot-earnings",
+]
+
+[[package]]
+name = "cashpilot-net-earnings"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-pricing",
+ "form_urlencoded",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
@@ -679,6 +722,22 @@ dependencies = [
  "cashpilot-dashboard",
  "cashpilot-earnings",
  "serde_json",
+]
+
+[[package]]
+name = "cashpilot-reading-health"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-store-server",
+ "chrono",
+ "form_urlencoded",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
