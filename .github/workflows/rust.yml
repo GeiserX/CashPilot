@@ -89,3 +89,32 @@ jobs:
       - name: Run Clippy
         if: '!cancelled()'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile disposable default server and worker binaries
+        run: cargo build --locked --release -p cashpilot-server -p cashpilot-worker
+      - name: Probe both isolated images without publishing
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          stage=$(mktemp -d)
+          trap 'rm -rf -- "$stage"' EXIT
+          export HOME="$stage" DOCKER_CONFIG="$stage/config"
+          docker pull debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+          docker image inspect --format '{{.Id}}' debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+          for role in server worker; do
+            recipe=Dockerfile
+            if [ "$role" = worker ]; then recipe=Dockerfile.worker; fi
+            mkdir "$stage/$role"
+            install -m 0644 "packaging/docker/$recipe" "$stage/$role/Dockerfile"
+            install -m 0644 packaging/docker/probe.sh "$stage/$role/"
+            install -m 0755 "target/release/cashpilot-$role" "$stage/$role/"
+            docker build --pull=false --network=none --load -t "cashpilot-rust-$role:disposable" "$stage/$role"
+          done
+          timeout --kill-after=30s 130s bash packaging/docker/smoke.sh
