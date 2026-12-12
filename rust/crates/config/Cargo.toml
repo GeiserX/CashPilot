@@ -1,0 +1,10 @@
+[package]
+name = "cashpilot-config"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ipnet = "2"
+regex = "1"

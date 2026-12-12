@@ -1,0 +1,16 @@
+[package]
+name = "cashpilot-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cashpilot-health = { path = "../../crates/health" }
+tokio = { version = "1", features = ["macros", "rt"] }
+axum = { version = "0.8", default-features = false, features = ["tokio"] }
+ipnet = "2"
+serde_json = "1"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
