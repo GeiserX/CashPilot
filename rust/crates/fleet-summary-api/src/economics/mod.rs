@@ -1,0 +1,328 @@
+mod assessment;
+mod heat;
+
+use super::{Snapshot, Worker, array, flag, number, round, t, text, timestamp};
+use assessment::{Machine, totals};
+use chrono::{DateTime, NaiveDate, Utc};
+use heat::Heat;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+
+fn money(v: f64) -> f64 {
+    round(v, 4)
+}
+
+struct Tariff<'a> {
+    currency: &'a str,
+    local: Option<f64>,
+    rate: Option<f64>,
+    today: NaiveDate,
+}
+
+impl Tariff<'_> {
+    fn price(&self) -> Option<f64> {
+        self.local
+            .zip(self.rate)
+            .map(|(n, r)| n * r)
+            .filter(|p| p.is_finite() && *p > 0.0)
+    }
+    fn local_price(&self, usd: &Value) -> Value {
+        let Some(price) = usd.as_f64() else {
+            return Value::Null;
+        };
+        if let Some(rate) = self.rate {
+            json!({"currency":self.currency,"price_per_kwh":money(price/rate)})
+        } else {
+            json!({"currency":"USD","price_per_kwh":price})
+        }
+    }
+    fn assess(&self, machine: Machine, cfg: &Value, prefix: &str) -> Value {
+        let heat = Heat::read(cfg, prefix, self.rate, self.today);
+        let mut row = machine.assess(self.price(), &heat);
+        row["heat_settings"] = heat.settings;
+        row["heat_prefix"] = json!(prefix);
+        row["break_even_tariff"] = self.local_price(&row["break_even_price_per_kwh"]);
+        row["break_even_tariff_heating"] =
+            self.local_price(&row["break_even_price_per_kwh_heating"]);
+        row
+    }
+}
+
+fn configured(v: &Value) -> bool {
+    v.is_boolean() || v.is_number() || !text(v).trim().is_empty()
+}
+
+fn complete(w: &Worker) -> bool {
+    let info = w.info();
+    (w.phone || info["device_type"] == "desktop" || flag(&info["docker_available"]))
+        && ["containers_listed", "proxied_listed", "routes_read"]
+            .iter()
+            .all(|&k| info[k] != false)
+        && !info.get("proxied").is_some_and(Value::is_null)
+}
+
+impl Snapshot {
+    fn usd_rate(&self, cur: &str) -> Option<f64> {
+        if cur == "USD" {
+            Some(1.0)
+        } else {
+            number(&self.raw["rates_usd"][cur]).filter(|n| *n > 0.0)
+        }
+    }
+
+    fn tariff(&self) -> Tariff<'_> {
+        let cfg = &self.raw["config"];
+        let currency = cfg["power_currency"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("EUR");
+        let canonical = &cfg["power_price_per_kwh"];
+        let local = number(
+            if configured(canonical) && canonical.as_f64() != Some(0.0) {
+                canonical
+            } else {
+                &cfg["electricity_price_per_kwh"]
+            },
+        )
+        .filter(|n| *n > 0.0);
+        let today = text(&self.raw["today"]).parse().unwrap_or_else(|_| {
+            DateTime::<Utc>::from_timestamp(self.now, 0)
+                .unwrap()
+                .date_naive()
+        });
+        Tariff {
+            currency,
+            local,
+            rate: self.usd_rate(currency),
+            today,
+        }
+    }
+
+    fn measured(&self, slug: &str) -> bool {
+        self.raw["measured"].as_array().map_or_else(
+            || number(&self.raw["earned"][slug]).is_some(),
+            |slugs| slugs.iter().any(|s| s == slug),
+        )
+    }
+
+    fn expected(&self, slug: &str, svc: &Value, measured: bool) -> Value {
+        let observation = &self.raw["pool_hashrate"][slug];
+        let Some(hashrate) = number(&observation["hashrate_hs"]).filter(|n| *n >= 0.0) else {
+            return Value::Null;
+        };
+        if !text(&svc["payment"]["currency"]).eq_ignore_ascii_case("BTC") {
+            return Value::Null;
+        }
+        let stats = &self.raw["network_stats"];
+        let mut out = json!({"estimate":true,"currency":"BTC","hashrate_hs":hashrate,"measured_at":observation["measured_at"]});
+        let inputs = number(&stats["difficulty"])
+            .filter(|n| *n > 0.0)
+            .zip(number(&stats["reward_btc_per_block"]).filter(|n| *n >= 0.0));
+        if let Some((difficulty, reward)) = inputs
+            && stats["state"] == "known"
+        {
+            let daily = hashrate * 86400.0 / (difficulty * 4294967296.0) * reward;
+            let usd = |coin: f64| self.usd_rate("BTC").map(|rate| money(coin * rate));
+            out["state"] = json!("known");
+            out["source"] = stats["source"].clone();
+            out["monthly_coin"] = json!(round(daily * 30.0, 8));
+            out["monthly_usd"] = json!(usd(daily * 30.0));
+            out["credited_days"] = Value::Null;
+            if measured
+                && let Some(days) = self.raw["covered_days"][slug].as_u64().filter(|&d| d > 0)
+            {
+                let credit = daily * days as f64;
+                out["credited_days"] = json!(days);
+                out["credited_days_coin"] = json!(round(credit, 8));
+                out["credited_days_usd"] = json!(usd(credit));
+            }
+        } else {
+            out["state"] = match stats["state"].as_str() {
+                None | Some("known") => json!("unreachable"),
+                Some(s) => json!(s),
+            };
+            out["detail"] = stats["detail"].clone();
+        }
+        out
+    }
+
+    fn miners(&self, price: Option<f64>) -> Vec<Value> {
+        let mut estimates = Vec::new();
+        for worker in self.workers.iter().filter(|w| w.online()) {
+            let mut seen = HashSet::new();
+            for d in array(&worker.info()["miners"]["devices"]).iter().take(64) {
+                let target = text(&d["target"]);
+                if !target.starts_with("miner-")
+                    || !target
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                {
+                    continue;
+                }
+                let Some(read_at) = timestamp(&d["read_at"]) else {
+                    continue;
+                };
+                if !seen.insert(target)
+                    || d["ok"] != true
+                    || !(0..=180).contains(&self.now.saturating_sub(read_at))
+                {
+                    continue;
+                }
+                let Some(watts) = d["watts"].as_f64().filter(|n| (0.0..=20000.0).contains(n))
+                else {
+                    continue;
+                };
+                estimates.push(json!({"worker":worker.name(),"target":target,"watts":watts,
+                    "monthly_cost":price.map(|p|watts/1000.0*730.0*p),"quality":"device-reported"}));
+            }
+        }
+        estimates
+    }
+
+    fn worker_row(&self, w: &Worker, tariff: &Tariff<'_>, gross: f64, measured: bool) -> Value {
+        let cfg = &self.raw["config"];
+        let client = w.row["client_id"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| w.id.to_string());
+        let prefix = format!("worker_{client}");
+        let setting = |key: &str| &cfg[format!("{prefix}_{key}")];
+        let legacy = |key: &str| {
+            let current = setting(key);
+            if configured(current) {
+                current
+            } else {
+                &cfg[format!("worker_{}_{key}", w.id)]
+            }
+        };
+        let metered = if configured(setting("unmetered")) {
+            !flag(setting("unmetered"))
+        } else {
+            w.info()["metered"].as_bool().unwrap_or(true)
+        };
+        let local = number(setting("rent")).filter(|n| *n > 0.0);
+        let currency = text(setting("rent_currency")).trim().to_uppercase();
+        let rent = local
+            .zip(self.usd_rate(if currency.is_empty() {
+                tariff.currency
+            } else {
+                &currency
+            }))
+            .map(|(r, fx)| r * fx);
+        let machine = Machine {
+            name: w.name(),
+            gross: w.online().then_some(gross),
+            measured,
+            watts: number(legacy("watts")),
+            metered,
+            dedicated: flag(legacy("dedicated")),
+            rent,
+            rent_unpriced: local.is_some() && rent.is_none(),
+        };
+        let mut row = tariff.assess(machine, cfg, &prefix);
+        row["kind"] = json!("machine");
+        row["client_id"] = json!(client);
+        row
+    }
+
+    pub fn economics(&self) -> Value {
+        let tariff = self.tariff();
+        let cfg = &self.raw["config"];
+        // Count copies, including routed ones, in heartbeat order. A stopped
+        // copy still hosts a share of the service's 30-day gross.
+        let mut copies = Vec::new();
+        let mut counts = HashMap::<&str, usize>::new();
+        for w in self.workers.iter().filter(|w| w.online()) {
+            let routed = array(&w.info()["proxied"])
+                .iter()
+                .filter(|e| !w.phone && e["routed"] == true);
+            for item in w.items().iter().chain(routed) {
+                let slug = text(&item["slug"]);
+                if !slug.is_empty() {
+                    *counts.entry(slug).or_default() += 1;
+                    copies.push((slug, w.id));
+                }
+            }
+        }
+        let earned = |slug: &str| number(&self.raw["earned"][slug]).unwrap_or_default();
+        let mut attributed = HashMap::<i64, (f64, bool)>::new();
+        for (slug, id) in copies {
+            let data = attributed.entry(id).or_default();
+            data.0 += earned(slug) / counts[slug] as f64;
+            data.1 |= self.measured(slug);
+        }
+        let mut rows: Vec<_> = self
+            .workers
+            .iter()
+            .map(|w| {
+                let (gross, measured) = attributed
+                    .get(&w.id)
+                    .copied()
+                    .unwrap_or_else(|| (0.0, complete(w)));
+                self.worker_row(w, &tariff, gross, measured)
+            })
+            .collect();
+        let mut seen = HashSet::new();
+        for deployment in array(&self.raw["deployments"]) {
+            let slug = text(&deployment["slug"]);
+            if deployment["status"] != "external" || counts.contains_key(slug) || !seen.insert(slug)
+            {
+                continue;
+            }
+            let Some(service) = self.service(slug) else {
+                continue;
+            };
+            if service["category"] != "mining" && service["requirements"]["gpu"] != true {
+                continue;
+            }
+            let prefix = format!("power_device_{slug}");
+            let watts = number(&cfg[format!("{prefix}_watts")]).filter(|w| *w >= 1.0);
+            let measured = self.measured(slug);
+            let machine = Machine {
+                name: service["name"].as_str().unwrap_or(slug).to_owned(),
+                gross: measured.then(|| earned(slug)),
+                measured,
+                watts,
+                metered: true,
+                dedicated: true,
+                rent: None,
+                rent_unpriced: false,
+            };
+            let mut row = tariff.assess(machine, cfg, &prefix);
+            let accrued = service["collector"]["accrual"] == "pool";
+            if accrued && measured {
+                row["summary"] = json!(format!(
+                    "{} Earnings accrued at the pool during this period.",
+                    text(&row["summary"])
+                ))
+            }
+            row["kind"] = json!("device");
+            row["slug"] = json!(slug);
+            row["watts"] = json!(watts);
+            row["gross_basis"] = json!(if accrued { "accrued" } else { "earned" });
+            row["expected"] = self.expected(slug, service, measured);
+            rows.push(row);
+        }
+        let mut result = totals(rows);
+        let miners = self.miners(tariff.price());
+        let mut costs = miners.iter().filter_map(|m| m["monthly_cost"].as_f64());
+        result["lan_miners_monthly_cost"] = json!(
+            costs
+                .next()
+                .map(|first| money(costs.fold(first, |a, b| a + b)))
+        );
+        result["lan_miners"] = Value::Array(miners);
+        result["currency"] = json!("USD");
+        result["tariff_currency"] = json!(tariff.currency);
+        result["tariff_price_per_kwh"] = json!(tariff.local);
+        if tariff.local.is_some() && tariff.rate.is_none() {
+            result["fx_unavailable"] = json!(true);
+            result["cost_unavailable_reason"] = json!(format!(
+                "Your electricity tariff is in {0} and earnings are recorded in USD. No {0}-to-USD rate is available right now, so a running cost would be two different currencies subtracted from each other.",
+                tariff.currency
+            ));
+        }
+        result
+    }
+}
