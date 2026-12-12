@@ -103,8 +103,8 @@ jobs:
           stage=$(mktemp -d)
           trap 'rm -rf -- "$stage"' EXIT
           export HOME="$stage" DOCKER_CONFIG="$stage/config"
-          docker pull debian:bookworm-slim
-          docker image inspect --format '{{.Id}}' debian:bookworm-slim
+          docker pull debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+          docker image inspect --format '{{.Id}}' debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
           for role in server worker; do
             recipe=Dockerfile
             if [ "$role" = worker ]; then recipe=Dockerfile.worker; fi

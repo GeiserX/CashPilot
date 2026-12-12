@@ -8,10 +8,10 @@ build or runtime measurements are included.
 
 Use a disconnected Linux machine with Bash, GNU coreutils, a local Docker
 Engine on the default Unix endpoint and a local builder with a cached,
-trusted `debian:bookworm-slim` base. Use a clean machine with no registry
+trusted `debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e` base. Use a clean machine with no registry
 credentials or remote builders. Keep it disconnected throughout. Build
 network settings alone cannot prevent a builder from resolving a missing base.
-The tag is mutable. Record its local image ID when comparing runs.
+The digest pins the tested base. Record its local image ID when comparing runs.
 
 Start in `rust/` with trusted, native Linux executables already available in
 `target/release/`. Use the default features and an architecture, loader,
@@ -25,7 +25,7 @@ download or application source is needed in the build context.
   trap 'rm -rf -- "$stage"' EXIT
   export HOME="$stage" DOCKER_CONFIG="$stage/config"
   unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH BUILDX_BUILDER BUILDKIT_HOST
-  docker image inspect --format '{{.Id}}' debian:bookworm-slim
+  docker image inspect --format '{{.Id}}' debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
   for role in server worker; do
     recipe=Dockerfile
     if [ "$role" = worker ]; then recipe=Dockerfile.worker; fi
