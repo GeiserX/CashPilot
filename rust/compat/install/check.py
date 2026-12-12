@@ -34,7 +34,7 @@ class Source:
             paths = [folder] if folder else []
             return self.git("ls-tree", "-r", "--name-only", self.revision, "--", *paths).splitlines()
         return sorted(
-            str(p.relative_to(self.root))
+            p.relative_to(self.root).as_posix()
             for p in (self.root / folder).rglob("*")
             if ".git" not in p.parts and p.is_file()
         )
@@ -52,7 +52,7 @@ def select(obj, fields):
 
 def shell(text):
     return [
-        line.strip()
+        line
         for line in text.splitlines()
         if line.strip() and (not line.lstrip().startswith("#") or line.startswith("#!"))
     ]
@@ -72,7 +72,11 @@ def docker(text):
         elif key == "HEALTHCHECK":
             options, command = value.split(" CMD ", 1)
             result[key] = [*shlex.split(options), *json.loads(command)]
-        elif key in ("COPY", "RUN") and any(
+        elif key == "COPY":
+            # Only instructions in the final stage survive the FROM reset.
+            # Keep flags and destinations as well as every active source.
+            result.setdefault("COPY", []).append(value)
+        elif key == "RUN" and any(
             part in value
             for part in (
                 "entrypoint.sh",
@@ -85,6 +89,18 @@ def docker(text):
         ):
             result.setdefault(key, []).append(value)
     return result
+
+
+def copied_modules(image):
+    modules = set()
+    for command in image.get("COPY", []):
+        args = shlex.split(command)
+        if any(arg.startswith("--from=") for arg in args):
+            continue
+        for name in args[:-1]:
+            if re.fullmatch(r"app/[\w/]+\.py", name):
+                modules.add(name)
+    return modules
 
 
 def compose(text):
@@ -226,14 +242,14 @@ def expression(n):
     return "=" + ast.unparse(n)
 
 
-def python_contract(text):
+def python_contract(text, module="<fixture>"):
     tree = ast.parse(text)
     env, constants, decisions, chains = {}, {}, {}, {}
     for n in tree.body:
         if isinstance(n, (ast.Assign, ast.AnnAssign)):
             key = ast.unparse(n.targets[0] if isinstance(n, ast.Assign) else n.target)
             if key in CONSTANTS:
-                constants[key] = expression(n.value)
+                constants[f"{module}:{key}"] = expression(n.value)
             if key == "CHAINS" and isinstance(n.value, ast.Dict):
                 for chain in n.value.values:
                     slug = chain.args[0].value.upper().replace("-", "_")
@@ -258,21 +274,27 @@ def python_contract(text):
                 parts.append("raise " + ast.unparse(step.exc.func))
             if isinstance(step, ast.Return):
                 parts.append(ast.unparse(step))
-            if isinstance(step, ast.Assign) and ast.unparse(step.targets[0]) in (
-                "_fernet_key_source",
-                "key_file",
-                "use_secure",
-                "ctx",
-                "chosen",
-                "key",
-                "value",
-                "endpoints",
-                "override",
-                "custom",
+            if isinstance(step, ast.Assign) and (
+                name == "configured_port"
+                or ast.unparse(step.targets[0])
+                in (
+                    "_fernet_key_source",
+                    "key_file",
+                    "use_secure",
+                    "ctx",
+                    "chosen",
+                    "key",
+                    "value",
+                    "endpoints",
+                    "override",
+                    "custom",
+                )
             ):
                 parts.append(ast.unparse(step))
         decisions[name] = parts
-    for n in ast.walk(tree):
+    # Preserve each lookup in source order within its module. Line numbers
+    # order the list but do not enter the fixture, so comments can move.
+    for n in sorted(ast.walk(tree), key=lambda node: (getattr(node, "lineno", 0), getattr(node, "col_offset", 0))):
         if isinstance(n, ast.BoolOp) and isinstance(n.values[0], ast.Name) and n.values[0].id == "WORKER_URL":
             decisions["advertised_url"] = ast.unparse(n)
         if (
@@ -284,7 +306,7 @@ def python_contract(text):
             and isinstance(n.slice, ast.Constant)
             and isinstance(n.ctx, ast.Load)
         ):
-            env.setdefault(n.slice.value, set()).add("=required")
+            env.setdefault(n.slice.value, []).append([module, "required"])
         if isinstance(n, ast.FunctionDef) and n.name == "endpoint_variable":
             decisions["endpoint_variable"] = [ast.unparse(s) for s in n.body if isinstance(s, ast.Return)]
         if not isinstance(n, ast.Call) or not isinstance(n.func, ast.Attribute) or not n.args:
@@ -294,14 +316,14 @@ def python_contract(text):
         key = n.args[0]
         if isinstance(key, ast.Constant) and isinstance(key.value, str):
             default = expression(n.args[1]) if len(n.args) > 1 else None
-            env.setdefault(key.value, set()).add(default)
+            env.setdefault(key.value, []).append([module, ast.unparse(n.func), default])
         elif ast.unparse(key) in ("BIND_MOUNTS_ENV", "orchestrator.COMPOSE_DIR_ENV", "variable"):
             decisions[ast.unparse(key)] = ast.unparse(n)
     return {
-        "defaults": {k: sorted(v, key=repr) for k, v in sorted(env.items())},
+        "defaults": env,
         "chain_defaults": chains,
         "constants": constants,
-        "precedence": decisions,
+        "precedence": {f"{module}:{key}": value for key, value in decisions.items()},
     }
 
 
@@ -327,12 +349,20 @@ def cashpilot(src):
         path = f"app/{module}.py"
         result[path] = cli(src.read(path))
     # Both images include the worker modules, the UI also copies the rest of app/.
-    shared = set(re.findall(r"\bapp/[\w/]+\.py\b", worker))
+    shared = copied_modules(result["Dockerfile.worker"])
     modules = {p for p in src.files("app") if p.endswith(".py")}
     for role, paths in (("shared", shared), ("ui_only", modules - shared)):
         if not paths:
             raise ValueError("missing Python modules")
-        result[role] = python_contract(src.read(*sorted(paths)))
+        group = {"defaults": {}, "chain_defaults": {}, "constants": {}, "precedence": {}}
+        for path in sorted(paths):
+            contract = python_contract(src.read(path), path)
+            for key, lookups in contract.pop("defaults").items():
+                group["defaults"].setdefault(key, []).extend(lookups)
+            for key, values in contract.items():
+                group[key].update(values)
+        group["defaults"] = dict(sorted(group["defaults"].items()))
+        result[role] = group
     return result
 
 
@@ -413,6 +443,17 @@ def negative_checks():
         (compose, "services: {ui: {environment: {APP_PORT: 8080}}}", "8080", "8081"),
         (compose, "services: {ui: {}}\nx-casaos: {main: ui}", "main: ui", "main: worker"),
         (ha, "docs/images/banner.svg", "docs/images/banner.svg", "worker/config.yaml"),
+        (shell, '  IFS="\n"', 'IFS="', 'IFS=" '),
+        (docker, "COPY app/version.py ./app/", "COPY", "# COPY"),
+        (docker, "COPY app/version.py ./app/", "./app/", "./other/"),
+        (python_contract, "def configured_port():\n raw = value.strip().lower()\n port = int(raw)", ".lower()", ""),
+        (python_contract, "def configured_port():\n raw = value.strip().lower()\n port = int(raw)", "int(raw)", "raw"),
+        (
+            python_contract,
+            'a = os.environ.get("X", "")\nb = os.environ.get("X", "")\nc = os.environ["X"]',
+            'a = os.environ.get("X", "")',
+            'a = os.environ["X"]',
+        ),
     ]
     for index, (extract, original, before, after) in enumerate(cases, 1):
         modified = original.replace(before, after)
@@ -420,7 +461,17 @@ def negative_checks():
             original, modified = [original], [modified]
         if not list(diffs(extract(original), extract(modified), "test")):
             raise ValueError(f"undetected mutation {index}")
-    print(f"PASS {len(cases)} synthetic negative checks")
+    both = {}
+    decisions = {}
+    for module in ("app/auth.py", "app/deps.py"):
+        projection = python_contract("_TRUST_PROXY = True\ndef configured_port(): return 8080", module)
+        both.update(projection["constants"])
+        decisions.update(projection["precedence"])
+    if len(both) != 2 or len(decisions) != 2:
+        raise ValueError("duplicate module constants collapsed")
+    if copied_modules(docker("# COPY app/version.py ./app/\nCOPY app/test.py ./app/")) != {"app/test.py"}:
+        raise ValueError("inactive worker COPY")
+    print(f"PASS {len(cases) + 2} synthetic negative checks")
 
 
 def main():
@@ -435,7 +486,15 @@ def main():
     if args.self_test:
         negative_checks()
         return 0
-    reference = yaml.safe_load(HERE.with_name("reference.yml").read_text(encoding="utf-8"))
+    try:
+        reference = yaml.safe_load(HERE.with_name("reference.yml").read_text(encoding="utf-8"))
+        if not isinstance(reference, dict) or not all(
+            isinstance(reference.get(key), kind) for key, kind in (("cashpilot", dict), ("umbrel", dict), ("ha", list))
+        ):
+            raise ValueError("invalid reference structure")
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        print(f"ERROR reference input ({type(exc).__name__})", file=sys.stderr)
+        return 2
     failures = []
     for name, extract in (("cashpilot", cashpilot), ("umbrel", umbrel), ("ha", lambda src: ha(src.files()))):
         root = args.source if name == "cashpilot" else getattr(args, name)

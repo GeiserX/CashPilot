@@ -5,7 +5,12 @@ cashpilot:
     ENV: &id001 [CASHPILOT_VERSION=$CASHPILOT_VERSION, PYTHONDONTWRITEBYTECODE=1, PYTHONUNBUFFERED=1, 'PATH=/app/.venv/bin:$PATH']
     RUN: &id002 ['adduser -D -u 1000 cashpilot  && mkdir -p /data && chown cashpilot:root /data', chmod +x /entrypoint.sh]
     WORKDIR: [/app]
-    COPY: [app/ ./app/, scripts/cashpilot-gvisor scripts/cashpilot-vm ./scripts/, entrypoint.sh /entrypoint.sh]
+    COPY:
+    - --from=builder /build/.venv ./.venv
+    - app/ ./app/
+    - services/ ./services/
+    - scripts/cashpilot-gvisor scripts/cashpilot-vm ./scripts/
+    - entrypoint.sh /entrypoint.sh
     VOLUME: [/data]
     EXPOSE: ['8080', '8443']
     ENTRYPOINT: [/entrypoint.sh]
@@ -31,11 +36,46 @@ cashpilot:
     RUN: *id002
     WORKDIR: [/app]
     COPY:
+    - --from=builder /build/.venv ./.venv
+    - app/__init__.py ./app/
+    - app/i18n/__init__.py app/i18n/*.json ./app/i18n/
+    - app/constants.py ./app/
+    - app/fleet_key.py ./app/
+    - app/cleartext.py ./app/
+    - app/log_redaction.py ./app/
+    - app/egress.py ./app/
     - app/state_backup.py ./app/
+    - app/step_up.py ./app/
+    - app/route_gate.py ./app/
+    - app/version.py ./app/
+    - app/worker_api.py ./app/
     - app/worker_retire.py ./app/
+    - app/miner_read.py ./app/
+    - app/orchestrator.py ./app/
+    - app/custom_services.py ./app/
+    - app/isolation_check.py ./app/
+    - app/layers.py ./app/
+    - app/gvisor_check.py ./app/
     - app/socket_policy.py ./app/
     - app/owner_migrate.py ./app/
+    - app/lan_fence.py ./app/
+    - app/proxy_tunnel.py ./app/
+    - app/vpn_config.py ./app/
+    - app/activity.py ./app/
+    - app/procnet.py ./app/
+    - app/onchain.py ./app/
+    - app/payout_read.py ./app/
+    - app/wallet_seed.py app/bip39_english.txt ./app/
+    - app/node_read.py ./app/
+    - app/health_probe.py ./app/
+    - app/arch.py ./app/
+    - app/catalog.py ./app/
+    - app/ratings.py ./app/
+    - app/traffic_stall.py ./app/
+    - app/gpu.py ./app/
+    - app/secret_env.py ./app/
     - --from=builder /build/shim/cashpilot-env /usr/local/lib/cashpilot/cashpilot-env
+    - services/ ./services/
     - entrypoint.sh /entrypoint.sh
     VOLUME: [/data]
     EXPOSE: ['8081']
@@ -56,46 +96,17 @@ cashpilot:
       except Exception:
           sys.exit(1)
     CMD: [python, -m, uvicorn, 'app.worker_api:app', --host, 0.0.0.0, --port, '8081', --no-access-log]
-  entrypoint.sh:
-  - '#!/bin/sh'
-  - umask 077
-  - if [ "$(id -u)" != "0" ]; then
-  - exec "$@"
-  - fi
-  - chown cashpilot:root /data 2>/dev/null || true
-  - chmod 700 /data 2>/dev/null || true
-  - "CP_DATA_MOUNTS=$(awk '$5 ~ \"^/data/\" { print $5 }' /proc/self/mountinfo 2>/dev/null)"
-  - export CP_DATA_MOUNTS
-  - "find /data -xdev -user 0 \\( -type d -o \\( -type f -links 1 \\) \\) -exec sh -c '"
-  - set -f
-  - IFS="
-  - '"'
-  - for f; do
-  - for m in $CP_DATA_MOUNTS; do
-  - m=$(printf "%bx" "$m")
-  - m=${m%x}
-  - case "$f" in "$m" | "$m"/*) continue 2 ;; esac
-  - done
-  - chown cashpilot:root "$f"
-  - "done' sh {} + 2>/dev/null || true"
-  - unset CP_DATA_MOUNTS
-  - if [ -d "/fleet" ]; then
-  - chown cashpilot:root /fleet 2>/dev/null || true
-  - fi
-  - SOCK=/var/run/docker.sock
-  - case "${DOCKER_HOST:-}" in
-  - unix:///run/cashpilot-docker/*) SOCK= ;;
-  - esac
-  - if [ -n "$SOCK" ] && [ -S "$SOCK" ]; then
-  - "SOCK_GID=$(stat -c '%g' \"$SOCK\" 2>/dev/null || stat -f '%g' \"$SOCK\" 2>/dev/null)"
-  - if [ -n "$SOCK_GID" ] && [ "$SOCK_GID" != "0" ]; then
-  - addgroup -g "$SOCK_GID" -S docker 2>/dev/null || true
-  - addgroup cashpilot docker 2>/dev/null || true
-  - else
-  - addgroup cashpilot root 2>/dev/null || true
-  - fi
-  - fi
-  - exec su-exec cashpilot "$@"
+  entrypoint.sh: ['#!/bin/sh', umask 077, 'if [ "$(id -u)" != "0" ]; then', '  exec "$@"', fi, 'chown cashpilot:root /data
+      2>/dev/null || true', chmod 700 /data 2>/dev/null || true, 'CP_DATA_MOUNTS=$(awk ''$5 ~ "^/data/" { print $5 }'' /proc/self/mountinfo
+      2>/dev/null)', export CP_DATA_MOUNTS, find /data -xdev -user 0 \( -type d -o \( -type f -links 1 \) \) -exec sh -c
+      ', '  set -f', '  IFS="', '"', '  for f; do', '    for m in $CP_DATA_MOUNTS; do', '      m=$(printf "%bx" "$m")',
+    '      m=${m%x}', '      case "$f" in "$m" | "$m"/*) continue 2 ;; esac', '    done', '    chown cashpilot:root "$f"',
+    '  done'' sh {} + 2>/dev/null || true', unset CP_DATA_MOUNTS, 'if [ -d "/fleet" ]; then', '  chown cashpilot:root /fleet
+      2>/dev/null || true', fi, SOCK=/var/run/docker.sock, 'case "${DOCKER_HOST:-}" in', '  unix:///run/cashpilot-docker/*)
+      SOCK= ;;', esac, 'if [ -n "$SOCK" ] && [ -S "$SOCK" ]; then', '  SOCK_GID=$(stat -c ''%g'' "$SOCK" 2>/dev/null ||
+      stat -f ''%g'' "$SOCK" 2>/dev/null)', '  if [ -n "$SOCK_GID" ] && [ "$SOCK_GID" != "0" ]; then', '    addgroup -g
+      "$SOCK_GID" -S docker 2>/dev/null || true', '    addgroup cashpilot docker 2>/dev/null || true', '  else', '    addgroup
+      cashpilot root 2>/dev/null || true', '  fi', fi, exec su-exec cashpilot "$@"]
   docker-compose.yml:
     volumes: &id004
       cashpilot_data: null
@@ -736,328 +747,290 @@ cashpilot:
   shared:
     defaults:
       CASHPILOT_ALLOWED_VOLUME_ROOTS:
-      - ""
+      - [app/worker_api.py, os.getenv, '']
       CASHPILOT_API_KEY:
-      - ""
+      - [app/fleet_key.py, os.getenv, '']
       CASHPILOT_COMPOSE_DIR:
-      - ""
-      CASHPILOT_CONTAINER_DNS: ['1.1.1.1,9.9.9.9']
+      - [app/orchestrator.py, os.getenv, '']
+      - [app/orchestrator.py, os.getenv, '']
+      CASHPILOT_CONTAINER_DNS:
+      - [app/orchestrator.py, os.getenv, '1.1.1.1,9.9.9.9']
       CASHPILOT_CONTAINER_NETWORK:
-      - ""
+      - [app/orchestrator.py, os.getenv, '']
       CASHPILOT_CONTAINER_RUNTIME:
-      - ""
+      - [app/orchestrator.py, os.getenv, '']
       CASHPILOT_CONTAINER_RUNTIME_OVERRIDES:
-      - ""
-      CASHPILOT_DATA_DIR: [/data]
+      - [app/orchestrator.py, os.getenv, '']
+      CASHPILOT_DATA_DIR:
+      - [app/lan_fence.py, os.getenv, /data]
+      - [app/orchestrator.py, os.getenv, /data]
+      - [app/orchestrator.py, os.getenv, /data]
+      - [app/orchestrator.py, os.getenv, /data]
+      - [app/orchestrator.py, os.getenv, /data]
+      - [app/proxy_tunnel.py, os.getenv, /data]
+      - [app/proxy_tunnel.py, os.getenv, /data]
+      - [app/proxy_tunnel.py, os.getenv, /data]
+      - [app/proxy_tunnel.py, os.getenv, /data]
+      - [app/proxy_tunnel.py, os.getenv, /data]
+      - [app/proxy_tunnel.py, os.getenv, /data]
+      - [app/proxy_tunnel.py, os.getenv, /data]
+      - [app/proxy_tunnel.py, os.getenv, /data]
+      - [app/proxy_tunnel.py, os.getenv, /data]
+      - [app/route_gate.py, os.getenv, /data]
+      - [app/worker_api.py, os.getenv, /data]
+      - [app/worker_api.py, os.getenv, /data]
       CASHPILOT_DRIFT_WARNINGS:
-      - ""
+      - [app/constants.py, os.getenv, '']
       CASHPILOT_EARNER_SECRETS:
-      - ""
+      - [app/secret_env.py, os.getenv, '']
       CASHPILOT_EGRESS_DETECT:
-      - ""
+      - [app/egress.py, os.getenv, '']
       CASHPILOT_EGRESS_IP:
-      - ""
+      - [app/worker_api.py, os.getenv, '']
       CASHPILOT_EGRESS_IP_URL:
-      - ""
+      - [app/worker_api.py, os.getenv, '']
       CASHPILOT_ENROLL_TOKEN:
-      - ""
-      CASHPILOT_FENCE_BACKEND: [auto]
+      - [app/worker_api.py, os.getenv, '']
+      CASHPILOT_FENCE_BACKEND:
+      - [app/lan_fence.py, os.getenv, auto]
       CASHPILOT_FENCE_EXITS:
-      - ""
-      CASHPILOT_FLEET_DIR: [/fleet]
+      - [app/lan_fence.py, os.getenv, '']
+      CASHPILOT_FLEET_DIR:
+      - [app/fleet_key.py, os.getenv, /fleet]
       CASHPILOT_HELPER_IMAGE:
-      - ""
-      CASHPILOT_ISOLATION: [auto]
+      - [app/orchestrator.py, os.getenv, '']
+      CASHPILOT_ISOLATION:
+      - [app/lan_fence.py, os.getenv, auto]
       CASHPILOT_MIGRATE_COMPOSE_VOLUMES:
-      - ""
+      - [app/owner_migrate.py, os.environ.get, '']
       CASHPILOT_MINERS:
-      - ""
-      CASHPILOT_PIDS_LIMIT: [null]
-      CASHPILOT_PORT: ['8081']
-      CASHPILOT_PROXIED_ONLY: [null]
+      - [app/worker_api.py, os.getenv, '']
+      CASHPILOT_PIDS_LIMIT:
+      - [app/orchestrator.py, os.getenv, null]
+      CASHPILOT_PORT:
+      - [app/worker_api.py, os.getenv, '8081']
+      CASHPILOT_PROXIED_ONLY:
+      - [app/route_gate.py, os.getenv, null]
       CASHPILOT_PROXY_BIND_MOUNTS:
-      - ""
+      - [app/worker_api.py, os.getenv, '']
       CASHPILOT_PROXY_POLICY:
-      - ""
+      - [app/orchestrator.py, os.getenv, '']
       CASHPILOT_SECURE_VM_OF:
-      - ""
-      CASHPILOT_SHIM_BINARY: [/usr/local/lib/cashpilot/cashpilot-env]
-      CASHPILOT_TUNNEL_IMAGE: [null]
+      - [app/worker_api.py, os.getenv, '']
+      CASHPILOT_SHIM_BINARY:
+      - [app/secret_env.py, os.getenv, /usr/local/lib/cashpilot/cashpilot-env]
+      CASHPILOT_TUNNEL_IMAGE:
+      - [app/proxy_tunnel.py, os.getenv, null]
       CASHPILOT_UI_URL:
-      - ""
-      - null
-      CASHPILOT_UPGRADE_MODE: [null]
-      CASHPILOT_VERSION: [null]
-      CASHPILOT_WORKER_NAME: [=socket.gethostname()]
-      CASHPILOT_WORKER_NETWORK: [null]
+      - [app/isolation_check.py, os.getenv, '']
+      - [app/lan_fence.py, os.getenv, null]
+      - [app/worker_api.py, os.getenv, '']
+      CASHPILOT_UPGRADE_MODE:
+      - [app/orchestrator.py, os.getenv, null]
+      - [app/orchestrator.py, os.getenv, null]
+      CASHPILOT_VERSION:
+      - [app/version.py, os.getenv, null]
+      CASHPILOT_WORKER_NAME:
+      - [app/worker_api.py, os.getenv, =socket.gethostname()]
+      CASHPILOT_WORKER_NETWORK:
+      - [app/worker_api.py, os.getenv, null]
       CASHPILOT_WORKER_URL:
-      - ""
+      - [app/worker_api.py, os.getenv, '']
       DOCKER_HOST:
-      - ""
-      - =required
+      - [app/gpu.py, os.environ.get, '']
+      - [app/layers.py, os.environ.get, '']
+      - [app/orchestrator.py, os.getenv, '']
+      - [app/orchestrator.py, required]
+      - [app/owner_migrate.py, os.environ.get, '']
+      - [app/owner_migrate.py, os.environ.get, '']
+      - [app/worker_api.py, os.environ.get, '']
       PROBE_CONTAINER:
-      - ""
-      PROBE_CTX: [null]
-      PROBE_MODE: [null]
+      - [app/procnet.py, os.environ.get, '']
+      PROBE_CTX:
+      - [app/procnet.py, os.environ.get, null]
+      PROBE_MODE:
+      - [app/procnet.py, os.environ.get, null]
     chain_defaults: {CASHPILOT_ONCHAIN_URL_ETHEREUM: 'https://ethereum-rpc.publicnode.com', CASHPILOT_ONCHAIN_URL_ETHEREUM_CLASSIC: 'https://geth-at.etc-network.info',
       CASHPILOT_ONCHAIN_URL_POLYGON: 'https://polygon-bor-rpc.publicnode.com', CASHPILOT_ONCHAIN_URL_SOLANA: 'https://api.mainnet-beta.solana.com',
       CASHPILOT_ONCHAIN_URL_BITCOIN: 'https://mempool.space/api', CASHPILOT_ONCHAIN_URL_KASPA: 'https://api.kaspa.org'}
-    constants:
-      _FLEET_KEY_DIR: "=Path(os.getenv('CASHPILOT_FLEET_DIR', '/fleet'))"
-      _FLEET_KEY_FILE: "=_FLEET_KEY_DIR / '.fleet_key'"
-      _SETTING: "=os.getenv('CASHPILOT_ISOLATION', 'auto').strip().lower() or 'auto'"
-      _BACKEND: "=os.getenv('CASHPILOT_FENCE_BACKEND', 'auto').strip().lower() or 'auto'"
-      _SECRET_URL_ENV_PREFIX: CASHPILOT_ONCHAIN_URL_
-      COMPOSE_DIR_ENV: CASHPILOT_COMPOSE_DIR
-      BIND_MOUNTS_ENV: CASHPILOT_PROXY_BIND_MOUNTS
-      _PIDS_LIMIT_DEFAULT: 512
-      MODE_FILE: file
-      MODE_ENV_VALUE: env
-      MODES: "=('generate', 'import', 'migrate', 'keep')"
-      ENROLL_TOKEN: "=os.getenv('CASHPILOT_ENROLL_TOKEN', '').strip()"
-      API_KEY: "='' if ENROLL_TOKEN and (not fleet_key.env_key()) else fleet_key.resolve_fleet_key()"
-      WORKER_NAME: "=os.getenv('CASHPILOT_WORKER_NAME', socket.gethostname())"
-      WORKER_PORT: "=int(os.getenv('CASHPILOT_PORT', '8081'))"
-      WORKER_URL: "=os.getenv('CASHPILOT_WORKER_URL', '')"
-      _WORKER_KEY_FILE: "=Path(os.getenv('CASHPILOT_DATA_DIR', '/data')) / '.worker_key'"
-      _WORKER_ID_FILE: "=Path(os.getenv('CASHPILOT_DATA_DIR', '/data')) / '.worker_id'"
+    constants: {'app/fleet_key.py:_FLEET_KEY_DIR': '=Path(os.getenv(''CASHPILOT_FLEET_DIR'', ''/fleet''))', 'app/fleet_key.py:_FLEET_KEY_FILE': =_FLEET_KEY_DIR
+        / '.fleet_key', 'app/lan_fence.py:_SETTING': '=os.getenv(''CASHPILOT_ISOLATION'', ''auto'').strip().lower() or ''auto''',
+      'app/lan_fence.py:_BACKEND': '=os.getenv(''CASHPILOT_FENCE_BACKEND'', ''auto'').strip().lower() or ''auto''', 'app/log_redaction.py:_SECRET_URL_ENV_PREFIX': CASHPILOT_ONCHAIN_URL_,
+      'app/orchestrator.py:COMPOSE_DIR_ENV': CASHPILOT_COMPOSE_DIR, 'app/orchestrator.py:BIND_MOUNTS_ENV': CASHPILOT_PROXY_BIND_MOUNTS,
+      'app/orchestrator.py:_PIDS_LIMIT_DEFAULT': 512, 'app/secret_env.py:MODE_FILE': file, 'app/secret_env.py:MODE_ENV_VALUE': env,
+      'app/wallet_seed.py:MODES': '=(''generate'', ''import'', ''migrate'', ''keep'')', 'app/worker_api.py:ENROLL_TOKEN': '=os.getenv(''CASHPILOT_ENROLL_TOKEN'',
+        '''').strip()', 'app/worker_api.py:API_KEY': ='' if ENROLL_TOKEN and (not fleet_key.env_key()) else fleet_key.resolve_fleet_key(),
+      'app/worker_api.py:WORKER_NAME': '=os.getenv(''CASHPILOT_WORKER_NAME'', socket.gethostname())', 'app/worker_api.py:WORKER_PORT': '=int(os.getenv(''CASHPILOT_PORT'',
+        ''8081''))', 'app/worker_api.py:WORKER_URL': '=os.getenv(''CASHPILOT_WORKER_URL'', '''')', 'app/worker_api.py:_WORKER_KEY_FILE': '=Path(os.getenv(''CASHPILOT_DATA_DIR'',
+        ''/data'')) / ''.worker_key''', 'app/worker_api.py:_WORKER_ID_FILE': '=Path(os.getenv(''CASHPILOT_DATA_DIR'', ''/data''))
+        / ''.worker_id'''}
     precedence:
-      drift_warnings_enabled:
-      - "return os.getenv('CASHPILOT_DRIFT_WARNINGS', '').strip().lower() not in {'0', 'off', 'false', 'no'}"
-      detection_off:
-      - "return os.getenv('CASHPILOT_EGRESS_DETECT', '').strip().lower() in {'0', 'off', 'false', 'no'}"
-      env_key:
-      - "return raw if raw.strip() else ''"
-      resolve_fleet_key:
-      - key = env_key()
-      - if key
-      - return key
-      - if _resolved is not None and _resolved[0] == _FLEET_KEY_FILE
-      - return _resolved[1]
-      - if _FLEET_KEY_FILE.is_file()
-      - if stored
-      - return stored
-      - if _reported_read_failure != signature
-      - return new_key
-      - if stored
-      - return stored
-      - if _reported_failure != signature
-      - "return ''"
-      setting:
-      - "return _SETTING if _SETTING in ('auto', 'on', 'off') else 'auto'"
-      resolve_mode:
-      - if _orchestrator()._CONTAINER_NETWORK
-      - return MODE_OPERATOR
-      - chosen = setting()
-      - "if chosen == 'off'"
-      - return MODE_OFF
-      - if is_podman(client)
-      - return MODE_UNSUPPORTED
-      - "if chosen == 'on' or _remembered_on() or managed_network(client) is not None or _bound_to_removed_network(client)\
-        \ or (not default_bridge_earners(client))"
-      - return MODE_ON
-      - return MODE_LEGACY
-      _read_pids_limit: [if not raw, return _PIDS_LIMIT_DEFAULT, value = int(raw), return _PIDS_LIMIT_DEFAULT, if value <=
-          0, return _PIDS_LIMIT_DEFAULT, return value]
-      upgrade_locked:
-      - "if raw is None or raw == ''"
-      - return False
-      - "return raw.strip().lower() != 'managed'"
-      proxied_only:
-      - "return (os.getenv('CASHPILOT_PROXIED_ONLY') or '').strip().lower() in ('1', 'true', 'yes', 'on')"
-      CASHPILOT_EARNER_SECRETS:
-      - "value = os.getenv('CASHPILOT_EARNER_SECRETS', '').strip().lower()"
-      - return MODE_FILE if value == MODE_FILE else MODE_ENV_VALUE
-      _active_key: [return _worker_key or API_KEY]
-      _heartbeat_key: [return _worker_key or ENROLL_TOKEN or API_KEY]
-      _detect_network_type: [if declared != egress.UNKNOWN, return declared, if detected != egress.UNKNOWN, return detected,
-        return egress.UNKNOWN]
-      _detect_egress_ip:
-      - if egress.detection_off()
-      - return None
-      - if cached and age < _EGRESS_TTL_SECONDS
-      - return cached
-      - if not cached and fetched_at and (age < _EGRESS_FAILURE_TTL_SECONDS)
-      - return None
-      - "override = os.getenv('CASHPILOT_EGRESS_IP', '').strip()"
-      - if override
-      - if confirmed
-      - return confirmed
-      - "custom = os.getenv('CASHPILOT_EGRESS_IP_URL', '').strip()"
-      - endpoints = [custom] if custom else list(_EGRESS_ENDPOINTS)
-      - if remaining <= 0
-      - if found
-      - return found
-      - return None
-      endpoint_variable:
-      - "return f\"CASHPILOT_ONCHAIN_URL_{self.slug.upper().replace('-', '_')}\""
-      advertised_url: "WORKER_URL or f'http://{_get_local_ip()}:{WORKER_PORT}'"
-      variable: os.environ.get(variable, spec.rpc)
-      orchestrator.COMPOSE_DIR_ENV: "os.getenv(orchestrator.COMPOSE_DIR_ENV, '')"
-      BIND_MOUNTS_ENV: "os.getenv(BIND_MOUNTS_ENV, '')"
+      app/constants.py:drift_warnings_enabled: ['return os.getenv(''CASHPILOT_DRIFT_WARNINGS'', '''').strip().lower() not
+          in {''0'', ''off'', ''false'', ''no''}']
+      app/egress.py:detection_off: ['return os.getenv(''CASHPILOT_EGRESS_DETECT'', '''').strip().lower() in {''0'', ''off'',
+          ''false'', ''no''}']
+      app/fleet_key.py:env_key: [return raw if raw.strip() else '']
+      app/fleet_key.py:resolve_fleet_key: [key = env_key(), if key, return key, 'if _resolved is not None and _resolved[0]
+          == _FLEET_KEY_FILE', 'return _resolved[1]', if _FLEET_KEY_FILE.is_file(), if stored, return stored, if _reported_read_failure
+          != signature, return new_key, if stored, return stored, if _reported_failure != signature, return '']
+      app/lan_fence.py:setting: ['return _SETTING if _SETTING in (''auto'', ''on'', ''off'') else ''auto''']
+      app/lan_fence.py:resolve_mode: [if _orchestrator()._CONTAINER_NETWORK, return MODE_OPERATOR, chosen = setting(), if
+          chosen == 'off', return MODE_OFF, if is_podman(client), return MODE_UNSUPPORTED, if chosen == 'on' or _remembered_on()
+          or managed_network(client) is not None or _bound_to_removed_network(client) or (not default_bridge_earners(client)),
+        return MODE_ON, return MODE_LEGACY]
+      app/onchain.py:endpoint_variable: ['return f"CASHPILOT_ONCHAIN_URL_{self.slug.upper().replace(''-'', ''_'')}"']
+      app/onchain.py:variable: os.environ.get(variable, spec.rpc)
+      app/orchestrator.py:_read_pids_limit: [if not raw, return _PIDS_LIMIT_DEFAULT, value = int(raw), return _PIDS_LIMIT_DEFAULT,
+        if value <= 0, return _PIDS_LIMIT_DEFAULT, return value]
+      app/orchestrator.py:upgrade_locked: [if raw is None or raw == '', return False, return raw.strip().lower() != 'managed']
+      app/orchestrator.py:BIND_MOUNTS_ENV: os.getenv(BIND_MOUNTS_ENV, '')
+      app/route_gate.py:proxied_only: ['return (os.getenv(''CASHPILOT_PROXIED_ONLY'') or '''').strip().lower() in (''1'',
+          ''true'', ''yes'', ''on'')']
+      app/secret_env.py:CASHPILOT_EARNER_SECRETS: ['value = os.getenv(''CASHPILOT_EARNER_SECRETS'', '''').strip().lower()',
+        return MODE_FILE if value == MODE_FILE else MODE_ENV_VALUE]
+      app/worker_api.py:_active_key: [return _worker_key or API_KEY]
+      app/worker_api.py:_heartbeat_key: [return _worker_key or ENROLL_TOKEN or API_KEY]
+      app/worker_api.py:_detect_network_type: [if declared != egress.UNKNOWN, return declared, if detected != egress.UNKNOWN,
+        return detected, return egress.UNKNOWN]
+      app/worker_api.py:_detect_egress_ip: [if egress.detection_off(), return None, if cached and age < _EGRESS_TTL_SECONDS,
+        return cached, if not cached and fetched_at and (age < _EGRESS_FAILURE_TTL_SECONDS), return None, 'override = os.getenv(''CASHPILOT_EGRESS_IP'',
+          '''').strip()', if override, if confirmed, return confirmed, 'custom = os.getenv(''CASHPILOT_EGRESS_IP_URL'',
+          '''').strip()', 'endpoints = [custom] if custom else list(_EGRESS_ENDPOINTS)', if remaining <= 0, if found, return
+          found, return None]
+      app/worker_api.py:advertised_url: WORKER_URL or f'http://{_get_local_ip()}:{WORKER_PORT}'
+      app/worker_api.py:orchestrator.COMPOSE_DIR_ENV: os.getenv(orchestrator.COMPOSE_DIR_ENV, '')
   ui_only:
     defaults:
       CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS:
-      - ""
-      CASHPILOT_ACTIVITY_ASN_URL: [=DEFAULT_URL]
+      - [app/database.py, os.getenv, '']
+      CASHPILOT_ACTIVITY_ASN_URL:
+      - [app/ipgeo.py, os.getenv, =DEFAULT_URL]
       CASHPILOT_ADMIN_API_KEY:
-      - ""
+      - [app/auth.py, os.getenv, '']
       CASHPILOT_ALLOW_EPHEMERAL_KEY:
-      - ""
+      - [app/database.py, os.getenv, '']
       CASHPILOT_BASE_PATH_PROXIES:
-      - ""
+      - [app/base_path.py, os.getenv, '']
       CASHPILOT_BASE_URL:
-      - ""
+      - [app/auth.py, os.getenv, '']
       CASHPILOT_CAPTCHA_PROVIDER:
-      - ""
+      - [app/captcha.py, os.environ.get, '']
       CASHPILOT_CAPTCHA_SECRET_KEY:
-      - ""
+      - [app/captcha.py, os.environ.get, '']
       CASHPILOT_CAPTCHA_SITE_KEY:
-      - ""
-      CASHPILOT_COLLECT_INTERVAL: ['60']
+      - [app/captcha.py, os.environ.get, '']
+      CASHPILOT_COLLECT_INTERVAL:
+      - [app/main.py, os.getenv, '60']
       CASHPILOT_COLLECT_TIMEOUT:
-      - ""
-      CASHPILOT_DATA_DIR: [/data, =DEFAULT_DATA_DIR]
+      - [app/main.py, os.getenv, '']
+      CASHPILOT_DATA_DIR:
+      - [app/auth.py, os.getenv, /data]
+      - [app/database.py, os.getenv, /data]
+      - [app/fleet_tls.py, os.getenv, /data]
+      - [app/users.py, os.getenv, =DEFAULT_DATA_DIR]
       CASHPILOT_ENCRYPTION_KEY:
-      - ""
+      - [app/database.py, os.getenv, '']
       CASHPILOT_ENCRYPTION_KEY_FILE:
-      - ""
+      - [app/database.py, os.getenv, '']
       CASHPILOT_ETHERSCAN_API_KEY:
-      - ""
+      - [app/payout_receipts.py, os.environ.get, '']
       CASHPILOT_FLEET_PORT:
-      - ""
-      CASHPILOT_HOSTNAME_PREFIX: [cashpilot]
+      - [app/fleet_tls.py, os.getenv, '']
+      CASHPILOT_HOSTNAME_PREFIX:
+      - [app/main.py, os.getenv, cashpilot]
       CASHPILOT_IP_CHECKS:
-      - ""
-      CASHPILOT_IP_REPUTATION_URL: [=DEFAULT_REPUTATION_URL]
+      - [app/ip_quality.py, os.getenv, '']
+      - [app/ip_quality.py, os.getenv, '']
+      - [app/routers/ip_checks.py, os.getenv, '']
+      CASHPILOT_IP_REPUTATION_URL:
+      - [app/ipgeo.py, os.getenv, =DEFAULT_REPUTATION_URL]
       CASHPILOT_METRICS_ENABLED:
-      - ""
+      - [app/metrics.py, os.getenv, '']
       CASHPILOT_METRICS_TOKEN:
-      - ""
+      - [app/metrics.py, os.getenv, '']
       CASHPILOT_NTFY_URL:
-      - ""
+      - [app/notify.py, os.getenv, '']
+      - [app/notify.py, os.getenv, '']
       CASHPILOT_READONLY_API_KEY:
-      - ""
+      - [app/auth.py, os.getenv, '']
       CASHPILOT_SECRET_KEY:
-      - ""
-      CASHPILOT_SECURE_COOKIE: [auto]
-      CASHPILOT_SESSION_EPOCH: ['0']
+      - [app/auth.py, os.getenv, '']
+      - [app/users.py, os.getenv, '']
+      CASHPILOT_SECURE_COOKIE:
+      - [app/auth.py, os.getenv, auto]
+      CASHPILOT_SESSION_EPOCH:
+      - [app/auth.py, os.getenv, '0']
       CASHPILOT_TELEGRAM_BOT_TOKEN:
-      - ""
+      - [app/notify.py, os.getenv, '']
+      - [app/notify.py, os.getenv, '']
       CASHPILOT_TELEGRAM_CHAT_ID:
-      - ""
+      - [app/notify.py, os.getenv, '']
+      - [app/notify.py, os.getenv, '']
       CASHPILOT_TRUSTED_PROXY:
-      - ""
+      - [app/auth.py, os.getenv, '']
+      - [app/deps.py, os.getenv, '']
+      - [app/main.py, os.getenv, '']
       CASHPILOT_UPDATE_CHECK:
-      - ""
+      - [app/update_check.py, os.getenv, '']
       CASHPILOT_WEBHOOK_URL:
-      - ""
+      - [app/notify.py, os.getenv, '']
+      - [app/notify.py, os.getenv, '']
       CASHPILOT_WORKER_ALLOWED_HOSTS:
-      - ""
-      CASHPILOT_WORKER_ALLOW_METADATA: ['false']
-      CASHPILOT_WORKER_URL_POLICY: [permissive]
-      SSL_CERT_DIR: [null]
-      SSL_CERT_FILE: [null]
-      TZ: [null]
+      - [app/worker_proxy.py, os.getenv, '']
+      CASHPILOT_WORKER_ALLOW_METADATA:
+      - [app/worker_proxy.py, os.getenv, 'false']
+      CASHPILOT_WORKER_URL_POLICY:
+      - [app/worker_proxy.py, os.getenv, permissive]
+      SSL_CERT_DIR:
+      - [app/http_client.py, os.environ.get, null]
+      SSL_CERT_FILE:
+      - [app/http_client.py, os.environ.get, null]
+      TZ:
+      - [app/main.py, os.environ.get, null]
     chain_defaults: {}
-    constants:
-      _SESSION_EPOCH: "=float(os.getenv('CASHPILOT_SESSION_EPOCH', '0'))"
-      _SECURE_COOKIE: "=os.getenv('CASHPILOT_SECURE_COOKIE', 'auto').lower()"
-      _SECURE_COOKIE_TRUE: "={'true', '1', 'yes', 'on'}"
-      _SECURE_COOKIE_FALSE: "={'false', '0', 'no', 'off'}"
-      _TRUST_PROXY: "=os.getenv('CASHPILOT_TRUSTED_PROXY', '').strip().lower() in ('1', 'true', 'yes', 'on')"
-      HEADERS: "=(b'x-ingress-path', b'x-forwarded-prefix')"
-      _TRUSTED: "=_networks(os.getenv('CASHPILOT_BASE_PATH_PROXIES', ''))"
-      DB_DIR: "=Path(os.getenv('CASHPILOT_DATA_DIR', '/data'))"
-      DB_PATH: "=DB_DIR / 'cashpilot.db'"
-      _FERNET_KEY_FILE: "=DB_DIR / '.fernet_key'"
-      _TRUTHY: "={'1', 'true', 'yes', 'on'}"
-      WORKER_PORT: 8081
-      DEFAULT_FLEET_PORT: 8443
-      MODES: "=('off', 'local', 'online')"
-      DEFAULT_MODE: local
-      DEFAULT_URL: https://iptoasn.com/data/ip2asn-combined.tsv.gz
-      DEFAULT_REPUTATION_URL: ""
-      METRICS_ENABLED: "=os.getenv('CASHPILOT_METRICS_ENABLED', '').lower() in ('1', 'true', 'yes')"
-      DEFAULT_DATA_DIR: /data
-      _WORKER_URL_POLICY: "=os.getenv('CASHPILOT_WORKER_URL_POLICY', 'permissive').strip().lower()"
-      _WORKER_ALLOW_METADATA: "=os.getenv('CASHPILOT_WORKER_ALLOW_METADATA', 'false').strip().lower() == 'true'"
+    constants: {'app/auth.py:_SESSION_EPOCH': '=float(os.getenv(''CASHPILOT_SESSION_EPOCH'', ''0''))', 'app/auth.py:_SECURE_COOKIE': '=os.getenv(''CASHPILOT_SECURE_COOKIE'',
+        ''auto'').lower()', 'app/auth.py:_SECURE_COOKIE_TRUE': '={''true'', ''1'', ''yes'', ''on''}', 'app/auth.py:_SECURE_COOKIE_FALSE': '={''false'',
+        ''0'', ''no'', ''off''}', 'app/auth.py:_TRUST_PROXY': '=os.getenv(''CASHPILOT_TRUSTED_PROXY'', '''').strip().lower()
+        in (''1'', ''true'', ''yes'', ''on'')', 'app/base_path.py:HEADERS': '=(b''x-ingress-path'', b''x-forwarded-prefix'')',
+      'app/base_path.py:_TRUSTED': '=_networks(os.getenv(''CASHPILOT_BASE_PATH_PROXIES'', ''''))', 'app/database.py:DB_DIR': '=Path(os.getenv(''CASHPILOT_DATA_DIR'',
+        ''/data''))', 'app/database.py:DB_PATH': =DB_DIR / 'cashpilot.db', 'app/database.py:_FERNET_KEY_FILE': =DB_DIR /
+        '.fernet_key', 'app/database.py:_TRUTHY': '={''1'', ''true'', ''yes'', ''on''}', 'app/deps.py:_TRUST_PROXY': '=os.getenv(''CASHPILOT_TRUSTED_PROXY'',
+        '''').strip().lower() in (''1'', ''true'', ''yes'', ''on'')', 'app/enrollment.py:WORKER_PORT': 8081, 'app/fleet_tls.py:DEFAULT_FLEET_PORT': 8443,
+      'app/image_updates.py:MODES': '=(OFF, NOTIFY, AUTO)', 'app/ip_quality.py:MODES': '=(''off'', ''local'', ''online'')',
+      'app/ip_quality.py:DEFAULT_MODE': local, 'app/ipgeo.py:DEFAULT_URL': 'https://iptoasn.com/data/ip2asn-combined.tsv.gz',
+      'app/ipgeo.py:DEFAULT_REPUTATION_URL': '', 'app/metrics.py:METRICS_ENABLED': '=os.getenv(''CASHPILOT_METRICS_ENABLED'',
+        '''').lower() in (''1'', ''true'', ''yes'')', 'app/users.py:DEFAULT_DATA_DIR': /data, 'app/worker_proxy.py:_WORKER_URL_POLICY': '=os.getenv(''CASHPILOT_WORKER_URL_POLICY'',
+        ''permissive'').strip().lower()', 'app/worker_proxy.py:_WORKER_ALLOW_METADATA': '=os.getenv(''CASHPILOT_WORKER_ALLOW_METADATA'',
+        ''false'').strip().lower() == ''true'''}
     precedence:
-      _resolve_secret_key:
-      - if env_key and env_key not in _KNOWN_DEFAULTS
-      - return env_key
-      - if env_key in _KNOWN_DEFAULTS and env_key
-      - "key_file = data_dir / '.secret_key'"
-      - if key_file.is_file()
-      - if stored and stored not in _KNOWN_DEFAULTS
-      - return stored
-      - return new_key
-      set_session_cookie:
-      - if _SECURE_COOKIE in _SECURE_COOKIE_TRUE
-      - use_secure = True
-      - if _SECURE_COOKIE in _SECURE_COOKIE_FALSE
-      - use_secure = False
-      - "use_secure = os.getenv('CASHPILOT_BASE_URL', '').startswith('https')"
-      - if not use_secure and request is not None and _TRUST_PROXY
-      - "use_secure = request.headers.get('x-forwarded-proto', '').lower() == 'https'"
-      - return response
-      _load_or_create_fernet:
-      - if env_raw
-      - if (external := key_file_env())
-      - if key is None
-      - return Fernet(Fernet.generate_key())
-      - if env_key and env_key != key
-      - _fernet_key_source = KEY_SOURCE_FILE
-      - return Fernet(key)
-      - if _FERNET_KEY_FILE.is_file()
-      - if raw
-      - if env_invalid
-      - if env_key and env_key != raw.encode()
-      - _fernet_key_source = KEY_SOURCE_DATA
-      - return fernet
-      - if unusable
-      - return Fernet(Fernet.generate_key())
-      - if env_invalid
-      - return Fernet(Fernet.generate_key())
-      - if env_key
-      - _fernet_key_source = KEY_SOURCE_ENV
-      - return Fernet(env_key)
-      - key = Fernet.generate_key()
-      - _fernet_key_source = KEY_SOURCE_GENERATED
-      - return Fernet(key)
-      verify_encryption_key_persisted:
-      - if _fernet_key_error
-      - raise RuntimeError
-      - if not _fernet_key_is_ephemeral
-      - return
-      - "if os.getenv('CASHPILOT_ALLOW_EPHEMERAL_KEY', '').strip().lower() in _TRUTHY"
-      - return
-      - raise RuntimeError
-      configured_port:
-      - "if raw == 'off'"
-      - return None
-      - if not raw
-      - return DEFAULT_FLEET_PORT
-      - raise ValueError
-      - if not 1 <= port <= 65535
-      - raise ValueError
-      - return port
-      dashboard_host:
-      - "ctx = uvicorn.main.make_context('uvicorn', list(args[1:]), resilient_parsing=True)"
-      - "return ctx.params['host']"
-      dashboard_port:
-      - "ctx = uvicorn.main.make_context('uvicorn', list(args[1:]), resilient_parsing=True)"
-      - return None
-      - return port if isinstance(port, int) else None
-      CASHPILOT_IP_CHECKS:
-      - if env in MODES
-      - return env
-      - "value = str((config or {}).get(CONFIG_KEY) or '').strip().lower()"
-      - return value if value in MODES else DEFAULT_MODE
-      _collection_timeout_seconds: [if COLLECTION_TIMEOUT_SEC is not None and COLLECTION_TIMEOUT_SEC > 0, 'return min(float(COLLECTION_TIMEOUT_SEC),
-          interval_sec * 0.9)', 'return min(600.0, interval_sec * 0.8)']
-      CASHPILOT_UPDATE_CHECK:
-      - "return os.getenv('CASHPILOT_UPDATE_CHECK', '').strip().lower() not in {'0', 'off', 'false', 'no'}"
+      app/auth.py:_resolve_secret_key: [if env_key and env_key not in _KNOWN_DEFAULTS, return env_key, if env_key in _KNOWN_DEFAULTS
+          and env_key, key_file = data_dir / '.secret_key', if key_file.is_file(), if stored and stored not in _KNOWN_DEFAULTS,
+        return stored, return new_key]
+      app/auth.py:set_session_cookie: [if _SECURE_COOKIE in _SECURE_COOKIE_TRUE, use_secure = True, if _SECURE_COOKIE in
+          _SECURE_COOKIE_FALSE, use_secure = False, 'use_secure = os.getenv(''CASHPILOT_BASE_URL'', '''').startswith(''https'')',
+        if not use_secure and request is not None and _TRUST_PROXY, 'use_secure = request.headers.get(''x-forwarded-proto'',
+          '''').lower() == ''https''', return response]
+      app/database.py:_load_or_create_fernet: [if env_raw, 'if (external := key_file_env())', if key is None, return Fernet(Fernet.generate_key()),
+        if env_key and env_key != key, _fernet_key_source = KEY_SOURCE_FILE, return Fernet(key), if _FERNET_KEY_FILE.is_file(),
+        if raw, if env_invalid, if env_key and env_key != raw.encode(), _fernet_key_source = KEY_SOURCE_DATA, return fernet,
+        if unusable, return Fernet(Fernet.generate_key()), if env_invalid, return Fernet(Fernet.generate_key()), if env_key,
+        _fernet_key_source = KEY_SOURCE_ENV, return Fernet(env_key), key = Fernet.generate_key(), _fernet_key_source = KEY_SOURCE_GENERATED,
+        return Fernet(key)]
+      app/database.py:verify_encryption_key_persisted: [if _fernet_key_error, raise RuntimeError, if not _fernet_key_is_ephemeral,
+        return, 'if os.getenv(''CASHPILOT_ALLOW_EPHEMERAL_KEY'', '''').strip().lower() in _TRUTHY', return, raise RuntimeError]
+      app/fleet_tls.py:configured_port: ['raw = os.getenv(''CASHPILOT_FLEET_PORT'', '''').strip().lower()', if raw == 'off',
+        return None, if not raw, return DEFAULT_FLEET_PORT, port = int(raw), raise ValueError, if not 1 <= port <= 65535,
+        raise ValueError, return port]
+      app/fleet_tls.py:dashboard_host: ['ctx = uvicorn.main.make_context(''uvicorn'', list(args[1:]), resilient_parsing=True)',
+        'return ctx.params[''host'']']
+      app/fleet_tls.py:dashboard_port: ['ctx = uvicorn.main.make_context(''uvicorn'', list(args[1:]), resilient_parsing=True)',
+        return None, 'return port if isinstance(port, int) else None']
+      app/ip_quality.py:CASHPILOT_IP_CHECKS: [if env in MODES, return env, 'value = str((config or {}).get(CONFIG_KEY) or
+          '''').strip().lower()', return value if value in MODES else DEFAULT_MODE]
+      app/main.py:_collection_timeout_seconds: [if COLLECTION_TIMEOUT_SEC is not None and COLLECTION_TIMEOUT_SEC > 0, 'return
+          min(float(COLLECTION_TIMEOUT_SEC), interval_sec * 0.9)', 'return min(600.0, interval_sec * 0.8)']
+      app/update_check.py:CASHPILOT_UPDATE_CHECK: ['return os.getenv(''CASHPILOT_UPDATE_CHECK'', '''').strip().lower() not
+          in {''0'', ''off'', ''false'', ''no''}']
 umbrel:
   manifest:
     manifestVersion: 2.0
@@ -1146,13 +1119,7 @@ umbrel:
         networks: [cashpilot]
         depends_on: [socket-proxy, ui]
   exports: ['export APP_CASHPILOT_FLEET_KEY="$(derive_entropy "${app_entropy_identifier}-fleet-enrollment")"']
-  pre-start:
-  - '#!/usr/bin/env bash'
-  - set -euo pipefail
-  - app_data_dir="$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/..")"
-  - data_root="${APP_DATA_ROOT:-${app_data_dir}/data}"
-  - if [[ ! -d "${data_root}/worker" ]]; then
-  - mkdir -p "${data_root}/worker"
-  - chown 1000:1000 "${data_root}/worker"
-  - fi
+  pre-start: ['#!/usr/bin/env bash', set -euo pipefail, 'app_data_dir="$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/..")"',
+    'data_root="${APP_DATA_ROOT:-${app_data_dir}/data}"', 'if [[ ! -d "${data_root}/worker" ]]; then', '  mkdir -p "${data_root}/worker"',
+    '  chown 1000:1000 "${data_root}/worker"', fi]
 ha: []
