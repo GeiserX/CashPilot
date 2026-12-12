@@ -20,6 +20,12 @@ mod desktop_state;
     all(test, feature = "ssr"),
     all(target_arch = "wasm32", feature = "desktop")
 ))]
+mod desktop_accounts;
+
+#[cfg(any(
+    all(test, feature = "ssr"),
+    all(target_arch = "wasm32", feature = "desktop")
+))]
 mod desktop_pages;
 
 use cashpilot_ui::Dashboard;

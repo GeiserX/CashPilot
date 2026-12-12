@@ -8,9 +8,11 @@ builds extract the dashboard messages and their source stamps from all 20
 web catalogs. Missing or stale translations fall back to English per key.
 Keep the dashboard key list in `build.rs` in sync with the shared labels.
 The script also extracts a separate table for Desktop navigation and screens.
-It uses the three UI crates' `src/en.json` files as key lists. All language
-tables, including English, come from the same `app/i18n` checkout. Only
-Desktop and native unit tests include the extra table.
+It reads the catalog, preferences and fleet message inventories and includes
+the web labels shared with the account screen. These language tables come
+from the same `app/i18n` checkout. Only Desktop and native unit tests include
+the extra table. The account component supplies English fallback copy for
+review instructions that have no web equivalent.
 The demo needs no network service, remote assets or runtime translation files.
 
 ## Server and standalone HTML
@@ -81,6 +83,29 @@ screen and its controls alone.
 The desktop build includes the sibling styles in the local stylesheet.
 SSR, standalone CSR and hydration keep their dashboard-only output.
 
+### Synthetic account review
+
+Open **Settings → Synthetic account review** to try grouping sample rows.
+The review has its own title, current-page marker and main landmark.
+**Back to Settings** returns to the settings sample. The example runs
+entirely on synthetic accounts in the local host. It has no connection
+to dashboard services, real accounts or credentials.
+
+Choose rows from one service and a time period, then preview the changes.
+Cancel to discard the proposal, or check the approval box and confirm.
+The WebView sends the shared component’s Serde `Response` as a JSON object.
+The local command returns a fresh `cashpilot_account_ui::Screen` object
+for each step. Only the Desktop build enables the component’s CSR feature.
+
+Each screen can send one action. Leaving drops the displayed selection and
+proposal. If you return before a call finishes, the WebView discards the old
+reply and requests a new list once the call settles. A rejected command or
+undecodable reply clears the controls and offers **Reload account list**.
+An approval may already have taken effect, so reload always sends a null
+action and never resubmits a decision.
+
+### Desktop commands
+
 Only the Desktop Wasm build uses `window.__TAURI__.core.invoke` and
 `window.__TAURI__.event.listen`. The local window already permits event
 registration and removal along with these commands.
@@ -92,6 +117,7 @@ registration and removal along with these commands.
 | `set_tray_locale` | `{ locale }` | Apply the chosen code to the native tray. |
 | `demo_dashboard` | None | Return the initial serialized dashboard. |
 | `refresh_dashboard` | None | Return a fresh dashboard in the same format. |
+| `demo_accounts` | `{ "action": null }` or `{ "action": <Response> }` | List synthetic accounts or process a preview, cancellation or confirmation. |
 
 Launching with `--resume-setup` opens the same demo Setup screen as Add
 service. This also works when the window is already running. The WebView
@@ -129,7 +155,15 @@ The native unit tests cover locale selection, command choice, concurrent
 activation, stale completions and rendered loading, error and recovery
 states. They also cover navigation order and current-page semantics, all
 20 message tables, RTL screens, link selection, setup resume and refresh
-across pages. The Linux window check exercises both startup and second-instance requests.
+across pages. Account tests cover command payloads, duplicate actions,
+re-entry during a pending call, single landmarks and recovery after approval.
+The Linux window check exercises both startup and second-instance requests.
+
+For a keyboard check, open the account example from Settings. Verify focus,
+the title and the isolation notice. Preview two rows, cancel and preview
+again. Check that approval enables Confirm. After a rejected confirmation,
+verify that only the list can be reloaded. Leave using Back to Settings,
+then reopen the example and use `--resume-setup` to switch to Setup.
 
 For a WebView smoke check, use a native locale different from the
 browser preference, verify the title, dashboard and tray, then activate

@@ -1,4 +1,4 @@
-//! In-memory owner demo. Only the dashboard has a host data source.
+//! Local desktop navigation and bundled owner samples.
 use super::desktop_state::{State, content};
 use cashpilot_i18n::{Catalog, SOURCE, direction};
 use cashpilot_pages_api::navigation::{Page, Role};
@@ -29,21 +29,29 @@ static FLEET: LazyLock<Value> = LazyLock::new(|| {
     .expect("invalid fleet demo")
 });
 
-fn messages(locale: &'static str) -> Catalog<'static> {
+pub(super) fn messages(locale: &'static str) -> Catalog<'static> {
     Catalog::web(locale, &MESSAGES[SOURCE], &MESSAGES[locale])
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Route {
-    pub page: Page,
-    service: Option<String>,
+pub(super) enum Route {
+    Page(Page),
+    Setup(String),
+    Accounts,
 }
+
+pub(super) const ACCOUNT_TITLE: &str = "Synthetic account review";
 
 impl Route {
     pub fn initial() -> Self {
-        Self {
-            page: Page::Dashboard,
-            service: None,
+        Self::Page(Page::Dashboard)
+    }
+
+    pub fn page(&self) -> Option<Page> {
+        match self {
+            Self::Page(page) => Some(*page),
+            Self::Setup(_) => Some(Page::Setup),
+            Self::Accounts => None,
         }
     }
 
@@ -55,11 +63,16 @@ impl Route {
 
     fn navigate(route: RwSignal<Self>, page: Page) {
         // Even writing an identical route remounts the shared checkbox form.
-        if route.try_with_untracked(|current| current.page != page) == Some(true) {
-            route.set(Self {
-                page,
-                service: None,
-            });
+        if route.try_with_untracked(|current| current.page() != Some(page)) == Some(true) {
+            route.set(Self::Page(page));
+        }
+    }
+
+    fn switch_review(route: RwSignal<Self>, reviewing: bool) {
+        match (reviewing, route.try_get_untracked()) {
+            (false, Some(Self::Page(Page::Settings))) => route.set(Self::Accounts),
+            (true, Some(Self::Accounts)) => route.set(Self::Page(Page::Settings)),
+            _ => {}
         }
     }
 
@@ -77,14 +90,14 @@ impl Route {
             .providers
             .into_iter()
             .find(|p| data.can_setup && !p.manual_only && p.slug == slug)?;
-        Some(Self {
-            page,
-            service: Some(provider.slug),
-        })
+        Some(Self::Setup(provider.slug))
     }
 
     pub fn heading(&self, locale: &'static str) -> String {
-        let key = match self.page {
+        let Some(page) = self.page() else {
+            return ACCOUNT_TITLE.to_owned();
+        };
+        let key = match page {
             Page::Dashboard => "dashboard.heading",
             Page::Fleet => "fleet.heading",
             Page::Catalog => "catalog.heading",
@@ -103,25 +116,25 @@ impl Route {
         state: RwSignal<State>,
         refresh: F,
     ) -> impl IntoView + use<F> {
-        if self.page == Page::Dashboard {
+        let page = self.page().expect("owner page");
+        if page == Page::Dashboard {
             return content(state, refresh).into_any();
         }
         let labels = messages(locale);
-        match self.page {
+        match page {
             Page::Catalog | Page::Setup => {
                 let mut data = (*CATALOG).clone();
-                if let Some(slug) = &self.service {
+                if let Self::Setup(slug) = self {
                     data["service"] = Value::String(slug.clone());
                 }
-                cashpilot_catalog_ui::screen(&data, &labels, "", self.page == Page::Setup)
-                    .into_any()
+                cashpilot_catalog_ui::screen(&data, &labels, "", page == Page::Setup).into_any()
             }
             Page::Settings | Page::Payouts => {
-                cashpilot_preferences_ui::screen(&PREFERENCES, &labels, self.page == Page::Payouts)
+                cashpilot_preferences_ui::screen(&PREFERENCES, &labels, page == Page::Payouts)
                     .into_any()
             }
             Page::Fleet | Page::Activity => {
-                cashpilot_fleet_ui::screen(&FLEET, &labels, self.page == Page::Activity).into_any()
+                cashpilot_fleet_ui::screen(&FLEET, &labels, page == Page::Activity).into_any()
             }
             _ => unreachable!("outside owner navigation"),
         }
@@ -147,7 +160,7 @@ pub(super) fn navigation(locale: &'static str, route: RwSignal<Route>) -> impl I
                 Page::Setup => "base.add_service",
                 Page::Onboarding | Page::Import => unreachable!("outside owner navigation"),
             };
-            let current = move || route.with(|r| (r.page == page).then_some("page"));
+            let current = move || route.with(|r| (r.page() == Some(page)).then_some("page"));
             view! {
                 <button type="button" aria-controls="cp-screen" aria-current=current
                     on:click=move |_| Route::navigate(route, page)>
@@ -164,6 +177,28 @@ pub(super) fn navigation(locale: &'static str, route: RwSignal<Route>) -> impl I
     }
 }
 
+// Settings and account-ui each provide a complete main landmark.
+pub(super) fn settings_navigation(route: RwSignal<Route>) -> impl IntoView {
+    let reviewing = match route.get() {
+        Route::Page(Page::Settings) => false,
+        Route::Accounts => true,
+        _ => return None,
+    };
+    let label = if reviewing {
+        "Back to Settings"
+    } else {
+        ACCOUNT_TITLE
+    };
+    Some(view! {
+        <nav class="cp-dashboard cp-nav" lang="en" dir="ltr" aria-label="Account example">
+            <button type="button" aria-controls="cp-screen"
+                on:click=move |_| Route::switch_review(route, reviewing)>{label}</button>
+            {reviewing.then(|| view! { <strong aria-current="page">{ACCOUNT_TITLE}</strong> })}
+            <span>"This isolated example uses synthetic accounts. It cannot read or change dashboard service data."</span>
+        </nav>
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,10 +206,7 @@ mod tests {
     use cashpilot_i18n::LANGUAGES;
 
     fn page(page: Page) -> Route {
-        Route {
-            page,
-            service: None,
-        }
+        Route::Page(page)
     }
 
     #[test]
@@ -207,6 +239,34 @@ mod tests {
                     assert_eq!(button.contains(r#"aria-current="page""#), index == active);
                 }
             }
+        });
+    }
+
+    #[test]
+    fn account_review_is_a_local_settings_destination_with_its_own_title() {
+        Owner::new().with(|| {
+            let route = RwSignal::new(Route::initial());
+            assert!(!settings_navigation(route).to_html().contains(ACCOUNT_TITLE));
+            Route::navigate(route, Page::Settings);
+            let settings = settings_navigation(route).to_html();
+            assert!(settings.contains(ACCOUNT_TITLE));
+            assert!(settings.contains(r#"aria-controls="cp-screen""#));
+            assert!(!settings.contains("href="));
+            Route::switch_review(route, false);
+            Route::switch_review(route, false);
+            assert_eq!(route.get_untracked().heading("es"), ACCOUNT_TITLE);
+            let nav = navigation("es", route).to_html();
+            assert!(!nav.contains("aria-current"));
+            let back = settings_navigation(route).to_html();
+            assert!(back.contains("Back to Settings"));
+            assert!(back.contains(r#"aria-current="page""#));
+            assert!(!back.contains("href="));
+            Route::switch_review(route, true);
+            assert_eq!(route.get_untracked(), page(Page::Settings));
+            Route::resume_setup(route);
+            Route::switch_review(route, true);
+            Route::switch_review(route, false);
+            assert_eq!(route.get_untracked(), page(Page::Setup));
         });
     }
 
@@ -289,7 +349,7 @@ mod tests {
                     Route::setup_link(&format!("#{href}")).as_ref(),
                     Some(&route)
                 );
-                assert_eq!(route.page, Page::Setup);
+                assert_eq!(route.page(), Some(Page::Setup));
                 let setup = route.screen("en", state, || {}).to_html();
                 let selected: Vec<_> = setup
                     .split("<input ")
@@ -317,8 +377,13 @@ mod tests {
         Owner::new().with(|| {
             let route = RwSignal::new(Route::initial());
             let state = RwSignal::new(State::new("es"));
-            for start in [Page::Dashboard, Page::Catalog, Page::Settings] {
-                route.set(page(start));
+            for start in [
+                page(Page::Dashboard),
+                page(Page::Catalog),
+                page(Page::Settings),
+                Route::Accounts,
+            ] {
+                route.set(start);
                 Route::resume_setup(route);
                 let setup = route.get_untracked();
                 assert_eq!(setup, page(Page::Setup));
@@ -365,7 +430,7 @@ mod tests {
         Owner::new().with(|| {
             let state = RwSignal::new(State::new("en"));
             let home = Route::initial();
-            assert_eq!(home.page, Page::Dashboard);
+            assert_eq!(home.page(), Some(Page::Dashboard));
             let request = state.try_update(State::begin).flatten().unwrap();
             assert!(
                 home.screen("en", state, || {})
