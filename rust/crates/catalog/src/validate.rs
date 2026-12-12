@@ -224,7 +224,13 @@ fn plain(v: &Value, limit: usize) -> bool {
 
 fn domain(v: &Value) -> Option<String> {
     let url = https(v)?;
-    let mut parts = url.host_str()?.split('.').rev().filter(|p| !p.is_empty());
+    // Only DNS names have a registrable suffix. The URL parser has
+    // already canonicalized IPv4 and IPv6 addresses.
+    let host = url.host_str()?;
+    if url.domain().is_none() {
+        return Some(host.to_owned());
+    }
+    let mut parts = host.split('.').rev().filter(|p| !p.is_empty());
     let tld = parts.next()?;
     let label = parts.next()?;
     if tld.len() == 2
@@ -364,4 +370,27 @@ fn daily_reward(r: &Value, service: &Value) -> bool {
         && date(&auto["checked"])
         && ((auto["verdict"] != "forbidden" && auto["clause"].is_null())
             || plain(&auto["clause"], 400))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::own_link;
+    use serde_json::json;
+
+    #[test]
+    fn action_links_use_the_complete_ip_or_the_dns_suffix() {
+        for (site, target, allowed) in [
+            ("192.0.2.1", "198.51.2.1", false),
+            ("192.0.2.1", "192.0.2.1", true),
+            ("[2001:db8::1]", "[2001:db8::2]", false),
+            ("[2001:db8::1]", "[2001:db8:0::1]", true),
+            ("www.example.org", "rewards.example.org", true),
+        ] {
+            let service = json!({"website":format!("https://{site}")});
+            assert_eq!(
+                own_link(&json!(format!("https://{target}/claim")), &service),
+                allowed
+            );
+        }
+    }
 }

@@ -481,6 +481,7 @@ dependencies = [
 name = "cashpilot-catalog"
 version = "0.1.0"
 dependencies = [
+ "cashpilot-device-shape",
  "chrono",
  "indexmap 2.14.2",
  "regex",
@@ -523,6 +524,13 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
+]
+
+[[package]]
+name = "cashpilot-device-shape"
+version = "0.1.0"
+dependencies = [
+ "regex",
 ]
 
 [[package]]
