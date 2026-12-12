@@ -10,8 +10,8 @@ mod projection;
 pub use detection::{Probable, balance_change, detect, looks_like_payout};
 pub use lifetime::{Lifetime, Payout, Totals, lifetime_earned, server_totals};
 pub use projection::{
-    MAX_PROJECTION_DAYS, MIN_DAYS_FOR_PROJECTION, Point, Projection, State, daily_rate, project,
-    project_report,
+    MAX_PROJECTION_DAYS, MIN_DAYS_FOR_PROJECTION, Point, Progress, Projection, State, daily_rate,
+    project, project_report,
 };
 
 /// Rates from one snapshot. Fiat is quoted in units per dollar, tokens in

@@ -75,3 +75,12 @@ jobs:
         run: |
           cargo build --locked -p cashpilot-account-income-replay
           ../history-reference/.venv/bin/python -IB compat/account-income/check.py --source ../history-reference --candidate target/debug/cashpilot-account-income-replay
+      - name: Test revised account behavior
+        if: "!cancelled() && steps.verify.outcome == 'success'"
+        run: |
+          packages=(-p cashpilot-earnings -p cashpilot-account-history -p cashpilot-earnings-api -p cashpilot-payout-api -p cashpilot-payouts -p cashpilot-pricing -p cashpilot-metrics-api)
+          cargo test --locked --no-fail-fast "${packages[@]}"
+      - name: Lint revised account behavior
+        if: "!cancelled() && steps.verify.outcome == 'success'"
+        run: |
+          cargo clippy --locked -p cashpilot-earnings -p cashpilot-account-history -p cashpilot-earnings-api -p cashpilot-payout-api -p cashpilot-payouts -p cashpilot-pricing -p cashpilot-metrics-api --all-targets -- -D warnings

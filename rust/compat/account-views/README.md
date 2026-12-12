@@ -1,7 +1,7 @@
 # Account-aware earnings GET replay
 
 This standalone differential targets CashPilot
-`254ec122f98d9f741be9c400f5fe8b3c86693400` and SQLite schema v22.
+`49bbadf50d295894797844cd0e37ea1b253a7355` and SQLite schema v22.
 It contributes **no baseline HTTP coverage credit**. Record its result and
 candidate revision separately.
 
@@ -68,9 +68,9 @@ numbers and duplicate keys or non-finite numbers fail the replay.
   change with a missing quote check history, deltas and priced gains.
 - The window case extends the linked fixture with identical closes seven
   and eight days ago. Only the seven-day boundary belongs in weekly history.
-- On the day two streams join, the new group has no earlier balance
-  for its trend. A split leaves one group with the prior 12 and starts a
-  second group. The resulting balance deltas are 13 and 14 respectively.
+- On the day two streams join, the surviving balance of 13 has a
+  predecessor of 12. After a split each account starts from that same
+  pre-split close. The resulting balance deltas are 1 and 2 respectively.
   The earned amounts still use the previous close, giving weekly gains of
   5 and 4.
 - With two zero XMR balances and valid recorded prices of 2 and 4,

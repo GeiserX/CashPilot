@@ -13,6 +13,15 @@ optional node lifetime. Supply uppercase quotes through `Context.rates`
 and a function returning a synthetic `DateTime<Utc>`. Each time-dependent
 request reads the clock once.
 
+For the progress endpoint at `49bbadf`, use
+`demo_router_with_progress(context, clock, seed, progress)`. Key the map by
+service slug and supply `cashpilot_payouts::Progress::from_report(&report, today - 30)`
+for each mapped service. Refresh the snapshots when the day or ledger
+changes. A pooled 12 USD held as two 6 USD balances returns
+`current_balance = 12`, `projection_balance = 6` and `comparable = false`.
+With a 10 USD minimum, 4 remains. Confirmed payouts add to the pooled
+lifetime figure. Unlisted slugs retain the original SQLite progress query.
+
 The server migration accepts filenames only. Setup migrates an empty
 temporary database with `SkipForCompatibility`, copies it into SQLite
 memory using the backup API, and drops the temporary directory before

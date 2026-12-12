@@ -48,7 +48,7 @@ def check_fixture(case, day, bodies):
         raise AssertionError(f"{case} unexpected daily gains {daily}")
     if len(breakdown) != 1 or breakdown[0]["balance"] != balance:
         raise AssertionError(f"{case} unexpected holdings {breakdown}")
-    transition_delta = {"join-today": 13, "split-today": 14}
+    transition_delta = {"join-today": 1, "split-today": 2}
     if case in transition_delta and breakdown[0]["delta"] != transition_delta[case]:
         raise AssertionError(f"{case} unexpected first-day balance delta {breakdown}")
     if case == "priced-zero" and (summary["total_bonus"] != 8 or summary["unpriced_platforms"]):
@@ -106,8 +106,15 @@ def main():
     candidate = args.candidate.resolve(strict=True)
     HISTORY["verify"](source)
     print(f"Checking Python {HISTORY['PIN']} against {candidate}", flush=True)
+    failures = []
     for case in CASES:
-        replay(source, candidate, case)
+        try:
+            replay(source, candidate, case)
+        except (SystemExit, AssertionError, ValueError) as exc:
+            failures.append(case)
+            print(f"{case} failed: {exc}", file=sys.stderr, flush=True)
+    if failures:
+        raise SystemExit(f"{len(failures)}/{len(CASES)} fixtures failed: {', '.join(failures)}")
     print(f"{len(CASES) * len(PATHS)} matching account-view GETs. No baseline HTTP coverage credit.")
 
 
