@@ -117,6 +117,12 @@ jobs:
           cargo build --locked -p cashpilot-server -p cashpilot-worker
           ../reference/.venv/bin/python -IB compat/runtime/check.py --source ../reference --export "$RUNNER_TEMP/cashpilot-routes"
 
+      - name: Compare earnings views through ASGI and Tower
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-earnings-http-replay
+          ../reference/.venv/bin/python -IB compat/earnings-http/check.py --source ../reference --candidate target/debug/cashpilot-earnings-http-replay --strict-order
+
       - name: Check out the provisional account mapping reference
         id: mapping
         if: runner.os == 'Linux' && !cancelled()
