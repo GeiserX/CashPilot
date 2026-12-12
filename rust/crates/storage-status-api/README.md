@@ -8,7 +8,7 @@ boolean persists. Create another router for an independent replay.
 
 | Owner operation | Decision |
 | --- | --- |
-| GET /api/settings/encryption-key | Derive source, copy state, outside protection and removability. Both path fields are always null. |
+| GET /api/settings/encryption-key | Derive source, copy state, outside protection and removability. The host may supply public path labels with the typed `DisplayPaths` extension. Without it both values remain null. Only a file source displays the external path. Labels never affect placement decisions. |
 | GET /api/settings/earner-secrets | Report worker kind, mode and covered container counts. |
 | POST /api/settings/encryption-key/remove-data-copy | Check safety, confirmation, then fresh safety evidence. On success mark the synthetic copy absent and return the new status. |
 
