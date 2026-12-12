@@ -46,6 +46,11 @@ jobs:
       - name: Run documentation tests
         run: cargo test --workspace --doc --locked
 
+      - name: Check the localized dashboard adapter against the shared UI
+        run: |
+          cargo clippy --locked -p cashpilot-dashboard --features view,cashpilot-ui/ssr --all-targets -- -D warnings
+          cargo test --locked -p cashpilot-dashboard --features view,cashpilot-ui/ssr
+
       - name: Compare the CLI with Python heartbeat warnings
         if: runner.os == 'Linux'
         run: |

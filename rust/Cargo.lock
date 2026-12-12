@@ -560,6 +560,17 @@ name = "cashpilot-contracts"
 version = "0.1.0"
 
 [[package]]
+name = "cashpilot-dashboard"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-earnings",
+ "cashpilot-i18n",
+ "cashpilot-ui",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cashpilot-desktop"
 version = "0.1.0"
 dependencies = [
