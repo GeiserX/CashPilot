@@ -1,0 +1,18 @@
+[package]
+name = "cashpilot-dashboard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+view = ["dep:cashpilot-i18n", "dep:cashpilot-ui"]
+
+[dependencies]
+cashpilot-earnings = { path = "../earnings" }
+cashpilot-i18n = { path = "../i18n", optional = true }
+cashpilot-ui = { path = "../ui", default-features = false, optional = true }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

@@ -542,6 +542,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-collection-runtime"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-collectors",
+ "cashpilot-earnings",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cashpilot-collectors"
 version = "0.1.0"
 dependencies = [
@@ -569,6 +579,17 @@ name = "cashpilot-contracts"
 version = "0.1.0"
 
 [[package]]
+name = "cashpilot-dashboard"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-earnings",
+ "cashpilot-i18n",
+ "cashpilot-ui",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cashpilot-desktop"
 version = "0.1.0"
 dependencies = [
@@ -580,6 +601,15 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
+]
+
+[[package]]
+name = "cashpilot-desktop-collector-replay"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-collectors",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -601,6 +631,15 @@ dependencies = [
 [[package]]
 name = "cashpilot-earnings"
 version = "0.1.0"
+
+[[package]]
+name = "cashpilot-earnings-replay"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-earnings",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "cashpilot-fleet"
@@ -656,6 +695,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-income-export"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-earnings",
+]
+
+[[package]]
 name = "cashpilot-notification-store"
 version = "0.1.0"
 dependencies = [
@@ -682,6 +728,50 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-payout-store"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-payouts",
+ "cashpilot-store-desktop",
+ "cashpilot-store-server",
+ "chrono",
+ "rusqlite",
+ "tempfile",
+]
+
+[[package]]
+name = "cashpilot-payouts"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-earnings",
+ "chrono",
+ "serde_json",
+]
+
+[[package]]
+name = "cashpilot-pricing"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-dashboard",
+ "cashpilot-earnings",
+ "serde_json",
+]
+
+[[package]]
+name = "cashpilot-readings"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-collectors",
+ "cashpilot-dashboard",
+ "cashpilot-earnings",
+ "cashpilot-store-desktop",
+ "cashpilot-store-server",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "cashpilot-scheduler"
 version = "0.1.0"
 
@@ -690,6 +780,21 @@ name = "cashpilot-scheduler-runtime"
 version = "0.1.0"
 dependencies = [
  "cashpilot-scheduler",
+ "tokio",
+]
+
+[[package]]
+name = "cashpilot-scheduler-store"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-notification-store",
+ "cashpilot-notifications",
+ "cashpilot-scheduler",
+ "cashpilot-scheduler-runtime",
+ "cashpilot-store-server",
+ "chrono",
+ "rusqlite",
+ "tempfile",
  "tokio",
 ]
 
