@@ -23,7 +23,8 @@ else
     cat apps/web/shell.css crates/ui/src/dashboard.css > "$out/dashboard.css"
     if [ "$mode" = desktop ]; then
         cat crates/catalog-ui/src/catalog.css crates/preferences-ui/src/screens.css \
-            crates/fleet-ui/src/fleet.css apps/web/desktop.css >> "$out/dashboard.css"
+            crates/fleet-ui/src/fleet.css crates/account-ui/src/account.css \
+            apps/web/desktop.css >> "$out/dashboard.css"
     fi
     {
         cat <<'HTML'

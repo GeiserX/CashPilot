@@ -1,0 +1,1 @@
+Desktop’s experimental Settings screen can preview, cancel and approve a grouping of two sample accounts. The shared view shows current holdings, earned income and changes for each affected day. The example uses a disposable database and leaves the dashboard and user history untouched.

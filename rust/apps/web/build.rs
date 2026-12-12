@@ -46,6 +46,15 @@ fn main() {
         "base.nav.settings".to_owned(),
         "base.add_service".to_owned(),
         "dashboard.heading".to_owned(),
+        // account-ui supplies its own fallback for account-specific messages.
+        // Include the existing shared labels in the web catalog.
+        "app.cancel".to_owned(),
+        "app.col.balance".to_owned(),
+        "app.col.service".to_owned(),
+        "app.status.unknown".to_owned(),
+        "base.stepup.confirm".to_owned(),
+        "dashboard.usage.server".to_owned(),
+        "fleet.col.box".to_owned(),
     ]);
     for component in ["catalog-ui", "preferences-ui", "fleet-ui"] {
         let path = format!("../../crates/{component}/src/en.json");
