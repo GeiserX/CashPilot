@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "BEACON 전용 모드에서는 낮습니다(아웃바운드 전용, 인바운드 포트 없음). RELAY 모드는 포트 53, 80, 443, 2268을 열고 CDN 트래픽을 제공하므로 CashPilot은 이를 거부합니다."
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "`blockcastd init`이 출력하는 Hardware ID와 Challenge Key로 app.blockcast.network에 각 BEACON을 등록하십시오. 포인트는 24시간 온라인 이후 시작됩니다."
-  source: "51c8a4248e24"
+  text: "`blockcastd init`이 출력하는 Hardware ID와 Challenge Key로 Blockcast 웹 앱(https://app.blockcast.network/?referral-code=GQ5pYd)에 각 BEACON을 등록하십시오. 포인트는 24시간 온라인 이후 시작됩니다."
+  source: "413cf0b00028"
 blockcast.rating.cons.0.text:
   text: "BEACON 문서에는 보상이 곧 제공 예정으로 표시되어 있으며, 출금 방법이나 일정은 나와 있지 않습니다."
   source: "72e4c2cc9d27"

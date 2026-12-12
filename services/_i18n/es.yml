@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "Bajo en modo solo BEACON (solo de salida, sin puertos de entrada). El modo RELAY abre los puertos 53, 80, 443 y 2268 y sirve tráfico de CDN, así que CashPilot lo rechaza."
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "Registra cada BEACON en app.blockcast.network con el Hardware ID y la Challenge Key que muestra `blockcastd init`. Los puntos empiezan tras 24 horas en línea."
-  source: "51c8a4248e24"
+  text: "Registra cada BEACON en https://app.blockcast.network/?referral-code=GQ5pYd con el Hardware ID y la Challenge Key que muestra `blockcastd init`. Los puntos empiezan tras 24 horas en línea."
+  source: "413cf0b00028"
 blockcast.rating.cons.0.text:
   text: "La documentación de BEACON indica que las recompensas llegarán próximamente y no ofrece ningún método ni calendario para retirar."
   source: "72e4c2cc9d27"
@@ -4595,7 +4595,7 @@ kryptex-etc.rating.pros.6.text:
   text: "Kryptex abrió sus pools de minería al acceso directo en agosto de 2022."
   source: "3c8d6d513ec6"
 trees-app.description:
-  text: "En las reseñas de las tiendas de aplicaciones hay usuarios que dicen haber cobrado, y nosotros aún no hemos recibido ningún pago. Trees App paga por el ancho de banda de internet que comparte tu dispositivo mientras su app está en marcha. Su centro de ayuda indica $0.10 por GB compartido en un equipo de escritorio. Trees Research Inc. vende ese ancho de banda a su filial Proxidize Ltd, que lo revende para estudios de mercado, comparación de precios y seguimiento de resultados de búsqueda, y financia la plantación de árboles con el uso compartido que cumple los requisitos. No hay imagen de Docker ni cliente para Linux, así que CashPilotClub no puede desplegarla: instalas tú mismo la app de Windows, macOS o Android. Solo gana un dispositivo por red (dirección IP). Los pagos se hacen a través de Tremendous desde $5, a PayPal, Cash App, Venmo, tarjetas prepago, tarjetas regalo o, en algunas regiones, una cuenta bancaria.\n"
+  text: "En las reseñas de las tiendas de aplicaciones hay usuarios que dicen haber cobrado, y nosotros aún no hemos recibido ningún pago. Trees App paga por el ancho de banda de internet que comparte tu dispositivo mientras su app está en marcha. Su centro de ayuda indica $0.10 por GB compartido en un equipo de escritorio. Trees Research Inc. vende ese ancho de banda a su empresa afiliada Proxidize Ltd, que lo revende para estudios de mercado, comparación de precios y seguimiento de resultados de búsqueda, y financia la plantación de árboles con el uso compartido que cumple los requisitos. No hay imagen de Docker ni cliente para Linux, así que CashPilotClub no puede desplegarla: instalas tú mismo la app de Windows, macOS o Android. Solo gana un dispositivo por red (dirección IP). Los pagos se hacen a través de Tremendous desde $5, a PayPal, Cash App, Venmo, tarjetas prepago, tarjetas regalo o, en algunas regiones, una cuenta bancaria.\n"
   source: "b00e75f427e5"
 trees-app.short_description:
   text: "App de ancho de banda compartido: $0.10/GB en escritorio, mínimo de $5 vía Tremendous"
@@ -4619,7 +4619,7 @@ trees-app.referral.bonus.referee:
   text: "Bono de registro de $2"
   source: "c3a99b6ac7da"
 trees-app.disclosure.sells:
-  text: "Ancho de banda. Trees Research Inc. lo vende a su filial Proxidize Ltd, que revende el acceso a clientes empresariales para usos como estudios de mercado, comparación de precios y seguimiento de resultados de búsqueda."
+  text: "Ancho de banda. Trees Research Inc. lo vende a su empresa afiliada Proxidize Ltd, que revende el acceso a clientes empresariales para usos como estudios de mercado, comparación de precios y seguimiento de resultados de búsqueda."
   source: "fe7fd75e4e5d"
 trees-app.disclosure.third_party_traffic:
   text: "Sí. Tu dispositivo se convierte en un nodo de una red de proxies, y los sitios web ven el tráfico de los clientes de Proxidize como si viniera de tu dirección IP."
@@ -4631,7 +4631,7 @@ trees-app.disclosure.isp_risk:
   text: "Real. El tráfico de los clientes sale con tu IP, así que los sitios web pueden bloquearte o mostrarte comprobaciones de seguridad, y tu ISP puede enviarte avisos por abuso. Las condiciones advierten de que algunos ISP, caseros y empleadores restringen el ancho de banda compartido o el uso de proxies, y te hacen responsable de cumplir sus normas."
   source: "2d283e116ab6"
 trees-app.disclosure.account_rules:
-  text: "Una cuenta por persona, mayor de 18 años: nada de cuentas para otra persona, cuentas duplicadas ni compartir o vender una cuenta. Se pueden usar varios dispositivos con una cuenta, pero solo gana uno por red (dirección IP). Nada de autorreferidos, bots ni cuentas compradas para referidos. Los dispositivos deben ser tuyos o estar bajo tu control. Las condiciones prohíben las VPN, las máquinas virtuales, los emuladores, las granjas de dispositivos y las herramientas automáticas usadas para falsear tu ubicación, identidad, dispositivo o tráfico. No hay nada que reclamar automáticamente: cada cobro se solicita a mano."
+  text: "Una cuenta por persona, de 18 años o más: nada de cuentas para otra persona, cuentas duplicadas ni compartir o vender una cuenta. Se pueden usar varios dispositivos con una cuenta, pero solo gana uno por red (dirección IP). Nada de autorreferidos, bots ni cuentas compradas para referidos. Los dispositivos deben ser tuyos o estar bajo tu control. Las condiciones prohíben las VPN, las máquinas virtuales, los emuladores, las granjas de dispositivos y las herramientas automáticas usadas para falsear tu ubicación, identidad, dispositivo o tráfico. No hay nada que reclamar automáticamente: cada cobro se solicita a mano."
   source: "839cb17f6c30"
 trees-app.rating.cons.0.text:
   text: "Cada retirada paga una comisión de procesamiento que no es fija y depende del método y la región."

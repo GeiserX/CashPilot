@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "BEACON のみのモードでは低いです（送信のみで受信ポートなし）。RELAY モードはポート 53、80、443、2268 を開いて CDN トラフィックを配信するため、CashPilot は拒否します。"
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "各 BEACON を、`blockcastd init` が表示する Hardware ID と Challenge Key で app.blockcast.network に登録してください。ポイントはオンラインで 24 時間たってから始まります。"
-  source: "51c8a4248e24"
+  text: "各 BEACON を、`blockcastd init` が表示する Hardware ID と Challenge Key で https://app.blockcast.network/?referral-code=GQ5pYd に登録してください。ポイントはオンラインで 24 時間たってから始まります。"
+  source: "413cf0b00028"
 blockcast.rating.cons.0.text:
   text: "BEACON のドキュメントでは報酬は近日対応予定とされ、出金の方法やスケジュールは示されていません。"
   source: "72e4c2cc9d27"

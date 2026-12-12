@@ -110,7 +110,7 @@ blockcast.disclosure.sells: "Network reachability and CDN telemetry signals (BEA
 blockcast.disclosure.third_party_traffic: "No. BEACON is an outbound-only node that reports network telemetry and reachability; it does not route third-party web traffic through your IP. Never enable Blockcast RELAY mode on a home network."
 blockcast.disclosure.data_collected: "Node Hardware ID, Challenge Key registration, the browser's location (the registration page asks for location access), public IP address, and outbound network measurement telemetry sent to Blockcast's controller."
 blockcast.disclosure.isp_risk: "Low in BEACON-only mode (outbound-only, no inbound ports). RELAY mode opens ports 53, 80, 443, and 2268 and serves CDN traffic, so CashPilot refuses it."
-blockcast.disclosure.account_rules: "Register each BEACON in app.blockcast.network using the Hardware ID and Challenge Key printed by `blockcastd init`. Points start after 24 hours online."
+blockcast.disclosure.account_rules: "Register each BEACON at https://app.blockcast.network/?referral-code=GQ5pYd using the Hardware ID and Challenge Key printed by `blockcastd init`. Points start after 24 hours online."
 blockcast.rating.cons.0.text: "The BEACON documentation lists rewards as coming soon and gives no cash-out method or schedule."
 blockcast.rating.cons.1.text: "Blockcast’s BEACON documentation gives no monetary value for its rewards."
 blockcast.rating.cons.2.text: "Blockcast describes delivery for streaming and gaming services. Its participation guide does not explain how those customers are screened."

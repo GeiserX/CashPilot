@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "ต่ำในโหมด BEACON อย่างเดียว (ขาออกเท่านั้น ไม่มีพอร์ตขาเข้า) โหมด RELAY เปิดพอร์ต 53, 80, 443 และ 2268 และให้บริการทราฟฟิก CDN ดังนั้น CashPilot จึงปฏิเสธ"
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "ลงทะเบียน BEACON แต่ละตัวที่ app.blockcast.network ด้วย Hardware ID และ Challenge Key ที่ `blockcastd init` แสดง คะแนนเริ่มหลังออนไลน์ 24 ชั่วโมง"
-  source: "51c8a4248e24"
+  text: "ลงทะเบียน BEACON แต่ละตัวที่ https://app.blockcast.network/?referral-code=GQ5pYd ด้วย Hardware ID และ Challenge Key ที่ `blockcastd init` แสดง คะแนนเริ่มหลังออนไลน์ 24 ชั่วโมง"
+  source: "413cf0b00028"
 blockcast.rating.cons.0.text:
   text: "เอกสาร BEACON ระบุว่ารางวัลจะมาเร็ว ๆ นี้ และไม่ได้ระบุวิธีถอนเงินหรือกำหนดการ"
   source: "72e4c2cc9d27"
