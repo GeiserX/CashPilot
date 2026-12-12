@@ -1,0 +1,197 @@
+//! Read-only snapshots of the CashPilot services directory.
+//!
+//! Load a new snapshot to reload the catalog. Service data and computed ratings
+//! are separate, so consumers can use the original document shape. Nothing in
+//! the catalog is interpolated, executed or fetched.
+
+mod docker;
+mod locale;
+mod ratings;
+mod validate;
+
+use indexmap::IndexMap;
+pub use locale::{LOCALES, Overlay, match_locale, negotiate_locale};
+use ratings::Rules;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+pub struct Service {
+    path: PathBuf,
+    source: Vec<u8>,
+    data: Value,
+    rating: Value,
+}
+
+impl Service {
+    /// Path relative to the services directory.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Exact file bytes, including comments, line endings and quoted scalars.
+    pub fn source(&self) -> &[u8] {
+        &self.source
+    }
+
+    /// Validated service in English, including fields unknown to this crate.
+    pub fn data(&self) -> &Value {
+        &self.data
+    }
+
+    /// Computed provider grade and evidence, in app.ratings.for_service shape.
+    pub fn rating(&self) -> &Value {
+        &self.rating
+    }
+
+    pub fn slug(&self) -> &str {
+        self.data["slug"].as_str().unwrap()
+    }
+
+    pub fn category(&self) -> &str {
+        self.data["category"].as_str().unwrap()
+    }
+
+    pub fn status(&self) -> &str {
+        self.data["status"].as_str().unwrap()
+    }
+
+    pub fn visible(&self) -> bool {
+        matches!(self.status(), "active" | "beta")
+    }
+}
+
+/// A rejected document or an optional field dropped during loading.
+/// No input values are included in diagnostics.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub path: PathBuf,
+    pub reason: &'static str,
+}
+
+#[derive(Default)]
+pub struct Catalog {
+    services: Vec<Service>,
+    by_slug: HashMap<String, usize>,
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl Catalog {
+    /// Load a services directory. Invalid documents are skipped with diagnostics.
+    /// Missing directories give an empty catalog. I/O failures and unusable
+    /// shared grading rules for rated services fail the load.
+    pub fn load(root: impl AsRef<Path>) -> io::Result<Self> {
+        let root = root.as_ref();
+        if !root.try_exists()? || !root.is_dir() {
+            return Ok(Self::default());
+        }
+        let mut paths = Vec::new();
+        discover(root, Path::new(""), &mut paths)?;
+        // Python walks .yml and .yaml separately before a stable priority sort.
+        paths.sort_by(|a, b| {
+            (a.extension().unwrap() == "yaml", a).cmp(&(b.extension().unwrap() == "yaml", b))
+        });
+        let mut catalog = Self::default();
+        let mut rules = None;
+        for path in paths {
+            let source = fs::read(root.join(&path))?;
+            let mut warn = |reason| {
+                catalog.diagnostics.push(Diagnostic {
+                    path: path.clone(),
+                    reason,
+                })
+            };
+            let Ok(mut data) = serde_norway::from_slice::<Value>(&source) else {
+                warn("invalid YAML");
+                continue;
+            };
+            if let Err(reason) = validate::service(&mut data, &mut warn) {
+                warn(reason);
+                continue;
+            }
+            let rating = if data.get("rating").is_some() {
+                if rules.is_none() {
+                    rules = Some(Rules::load(root)?);
+                }
+                let rules = rules.as_ref().unwrap();
+                if rules.valid(&data) {
+                    rules.grade(&data)
+                } else {
+                    warn("invalid rating dropped");
+                    data.as_object_mut().unwrap().shift_remove("rating");
+                    ratings::unrated()
+                }
+            } else {
+                ratings::unrated()
+            };
+            catalog.services.push(Service {
+                path,
+                source,
+                data,
+                rating,
+            });
+        }
+        catalog.services.sort_by_key(|s| {
+            let priority = s.data["priority"].as_u64();
+            (priority.is_none(), priority)
+        });
+        catalog.by_slug = catalog
+            .services
+            .iter()
+            .enumerate()
+            .map(|(index, service)| (service.slug().to_owned(), index))
+            .collect();
+        Ok(catalog)
+    }
+
+    /// All statuses in catalog order, including hidden services.
+    pub fn services(&self) -> &[Service] {
+        &self.services
+    }
+
+    pub fn visible(&self) -> impl Iterator<Item = &Service> {
+        self.services.iter().filter(|service| service.visible())
+    }
+
+    /// All statuses, retaining first-seen category order and catalog order within each group.
+    pub fn by_category(&self) -> IndexMap<&str, Vec<&Service>> {
+        let mut groups = IndexMap::new();
+        for service in self.services() {
+            groups
+                .entry(service.category())
+                .or_insert_with(Vec::new)
+                .push(service);
+        }
+        groups
+    }
+
+    /// As in Python, the last service in catalog order wins a duplicate slug.
+    pub fn get(&self, slug: &str) -> Option<&Service> {
+        self.by_slug.get(slug).map(|&index| &self.services[index])
+    }
+
+    pub fn diagnostics(&self) -> &[Diagnostic] {
+        &self.diagnostics
+    }
+}
+
+fn discover(root: &Path, relative: &Path, paths: &mut Vec<PathBuf>) -> io::Result<()> {
+    for entry in fs::read_dir(root.join(relative))? {
+        let entry = entry?;
+        if entry.file_name().as_encoded_bytes().starts_with(b"_") {
+            continue;
+        }
+        let path = relative.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            discover(root, &path, paths)?;
+        } else if matches!(
+            path.extension().and_then(|e| e.to_str()),
+            Some("yml" | "yaml")
+        ) {
+            paths.push(path);
+        }
+    }
+    Ok(())
+}
