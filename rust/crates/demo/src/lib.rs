@@ -3,7 +3,7 @@
 
 use cashpilot_collectors::{Context, Input, Output, Response, parse};
 use cashpilot_dashboard::{Dashboard, Status};
-use cashpilot_dashboard_store::{Database, Error, Service, Snapshot, snapshot};
+use cashpilot_dashboard_store::{Database, Error, Service, Snapshot, desktop_overview, snapshot};
 use cashpilot_earnings::Stream;
 use cashpilot_pricing::Rates;
 use cashpilot_readings::{DESKTOP_SOURCE, write_desktop, write_server};
@@ -197,9 +197,30 @@ pub fn server_dashboard() -> Result<Dashboard, &'static str> {
     Ok(server_snapshot()?.dashboard)
 }
 
-/// Return just the dashboard from [`desktop_snapshot`].
+/// Read holdings and the Desktop calendar together for the native window.
+/// The export snapshot keeps the unmodified ledger and has no calendar series.
 pub fn desktop_dashboard() -> Result<Dashboard, &'static str> {
-    Ok(desktop_snapshot()?.dashboard)
+    with_desktop(|database| {
+        let Database::Desktop {
+            store,
+            display,
+            updated,
+        } = database
+        else {
+            return Err("expected the desktop store");
+        };
+        desktop_overview(
+            store,
+            display,
+            updated,
+            &Default::default(),
+            &INVENTORY,
+            &Rates::default(),
+            DAY,
+        )
+        .map(|view| view.dashboard)
+        .map_err(|_| "cannot project the desktop demo")
+    })
 }
 
 #[cfg(test)]
@@ -221,7 +242,11 @@ mod tests {
         let server = server_snapshot().unwrap();
         let desktop = desktop_snapshot().unwrap();
         assert_eq!(server.dashboard, server_dashboard().unwrap());
-        assert_eq!(desktop.dashboard, desktop_dashboard().unwrap());
+        let native = desktop_dashboard().unwrap();
+        assert_eq!(desktop.dashboard.services, native.services);
+        assert_eq!(desktop.dashboard.summary, native.summary);
+        assert!(desktop.dashboard.daily.is_empty());
+        assert_eq!(server.dashboard.daily, native.daily);
         assert_eq!(server.through, 1);
         assert_eq!(desktop.through, 1);
         assert_eq!(server.reports, desktop.reports);
@@ -273,6 +298,11 @@ mod tests {
         let data = roundtrip(server_dashboard().unwrap());
         let desktop = roundtrip(desktop_dashboard().unwrap());
         assert_eq!(data.services, desktop.services);
+        assert_eq!(data.daily, desktop.daily);
+        assert_eq!(data.daily.len(), 30);
+        assert_eq!(data.daily[29].date, "Jan 02");
+        assert_eq!(data.daily[29].amount, 6.25);
+        assert!(data.daily[..29].iter().all(|point| point.amount == 0.0));
         let desktop_summary = desktop.summary.unwrap();
         assert_eq!(desktop_summary.has_readings, None);
         assert_eq!(desktop_summary.valuation(), Valuation::Priced(6.25));

@@ -20,6 +20,7 @@ fn props(report: &Report, summary: Summary, catalog: &Catalog<'_>)
     let data = Dashboard {
         summary: Some(summary),
         services: NativeRow::from_report("Example", Status::Running, report),
+        daily: vec![],
     };
     view::project(&data, catalog)
 }
@@ -30,6 +31,15 @@ and historical price gaps describe earnings over time. The host supplies
 the current pre-bonus `total`, `displayCurrency`, `hasReadings`, `totalKnown`,
 `ratesStale` and `unpricedPlatforms`. The shared wire format uses camelCase
 and accepts snake_case summary fields.
+
+Hosts can supply `Dashboard.daily` as a chronological list of `DailyPoint`
+values such as `{"date":"Jan 02","amount":0.0}`. Omitted lists default to
+empty and empty lists are omitted from JSON. Supply local date labels and
+finite, nonnegative gains in the summary's display currency. The view keeps
+host order and raw values, formats amounts like the headline and looks up
+`dashboard.chart.title` with the fallback “Earned per day”. Known totals,
+including partial and zero totals, can show measured zero gains. An unavailable
+total, empty list, blank label or invalid gain hides the entire chart.
 
 - Desktop `26eaf87a` needs `totalKnown: true` and a finite total. A stale rate
   or an omitted platform marks a known total partial, even at zero.

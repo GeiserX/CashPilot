@@ -121,3 +121,24 @@ fn document_language_uses_only_canonical_picker_codes() {
         assert!(html.contains(&format!(r#"<html lang="{code}" dir="ltr">"#)));
     }
 }
+
+#[test]
+fn daily_earnings_follow_the_selected_locale_and_hide_absent_history() {
+    let mut data: Dashboard = serde_json::from_value(json!({
+        "summary": {"totalKnown": true, "total": 7.25, "displayCurrency": "EUR"},
+        "services": [],
+        "daily": [
+            {"date": "Jan 01", "amount": 0},
+            {"date": "Jan 02", "amount": 1.75}
+        ]
+    }))
+    .unwrap();
+    let html = render_dashboard_localized(&data, "es-MX");
+    assert!(html.contains("Ganado por día"));
+    assert!(html.contains("1,75 EUR"));
+    assert!(html.contains("0,00 EUR"));
+    assert!(render_dashboard_localized(&data, "ar").contains("الربح اليومي"));
+
+    data.daily.clear();
+    assert!(!render_dashboard_localized(&data, "es").contains("Ganado por día"));
+}

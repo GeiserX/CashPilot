@@ -27,3 +27,9 @@ and the serialized dashboards. For each host the [report test](src/reports.rs)
 passes the reports to `Snapshot::from_reports` with the default earnings
 context, then moves the Grass and Repocket reports into the income CSV
 fixture with no payouts. All five in-process GETs use the dashboard's cutoff.
+
+The native window uses `desktop_dashboard()` to read holdings and the 30-day
+Desktop calendar together. The export fixture uses `desktop_snapshot()` for
+its underlying ledger without chart data. The server sample compares all
+30 chart points with the JSON earnings route. Both clients display the same
+6.25 USD gain on January 2 in this two-day fixture.
