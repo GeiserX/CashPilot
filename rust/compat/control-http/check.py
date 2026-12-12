@@ -42,6 +42,19 @@ def candidate_request(case, source):
             # Only the same pinned, public input bytes as StaticFiles reads.
             # The router selects its own MIME, range, status and body.
             request["fixture"] = {"assets": {name: (source / relative).read_bytes().decode()}}
+    elif case.path.startswith("/i18n/"):
+        # Send raw catalog inputs, never a pre-rendered reference response.
+        path = case.path.partition("?")[0]
+        locales = ["en"]
+        for locale in ("es", "ar", "fr"):
+            if path == f"/i18n/{locale}.js":
+                locales.append(locale)
+        request["fixture"] = {
+            "catalogs": {
+                code: json.loads((source / "app/i18n" / f"{code}.json").read_bytes())
+                for code in locales
+            }
+        }
     return request
 
 
@@ -56,6 +69,8 @@ def replay(args, cases):
             [sys.executable, "-IB", HERE / "reference.py", work, args.suite, args.group or ""],
             stdin=subprocess.DEVNULL, cwd=args.source, env=env, timeout=120,
         )
+        # The deployment simulation caches the catalog once per replay process.
+        env["CASHPILOT_REPLAY_SERVICES"] = str(args.source / "services")
         candidate = subprocess.check_output(
             [args.candidate], input=payload, cwd=work, env=env, timeout=90,
         )
@@ -78,7 +93,7 @@ def compare(case, left, right):
     if case.method == "GET" and case.status == 200 and not left[2]:
         raise ValueError("empty reference asset")
     if left[2] != right[2]:
-        offset = next((i for i, (a, b) in enumerate(zip(left[2], right[2])) if a != b),
+        offset = next((i for i, (a, b) in enumerate(zip(left[2], right[2], strict=False)) if a != b),
                       min(len(left[2]), len(right[2])))
         raise ValueError(f"asset differs at character {offset} (lengths {len(left[2])}, {len(right[2])})")
 
