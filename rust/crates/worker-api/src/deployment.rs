@@ -1,7 +1,10 @@
 //! Stateless dry-run adapter for the worker's direct deploy endpoints.
 //! See deployment.md for the external observations under Fixture["deployment"].
 
-use std::collections::{BTreeSet, HashMap};
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::LazyLock,
+};
 
 use axum::{
     Extension, Json, Router,
@@ -10,6 +13,7 @@ use axum::{
     http::{StatusCode, Uri},
     routing::{get, post},
 };
+use regex::Regex;
 use serde_json::{Value, json};
 
 pub fn routes() -> Router {
@@ -988,25 +992,12 @@ fn runtime_status(outcome: &Value) -> StatusCode {
 }
 
 // Synthetic diagnostics are already safe text. Suppress HTTP query strings
-// before applying the worker's whitespace normalization and character limit.
+// as the worker's redact_urls does, before its whitespace normalization and
+// character limit: the match starts at the scheme, wherever it is in a word.
 fn diagnostic(message: &str) -> String {
-    let mut result = String::new();
-    for chunk in message.split_inclusive(|c: char| c.is_whitespace() || matches!(c, '\'' | '"')) {
-        let word = chunk.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '\'' | '"'));
-        if let Some((base, _)) = word.split_once('?')
-            && !base.contains('#')
-            && ["http://", "https://"]
-                .iter()
-                .any(|scheme| base.to_ascii_lowercase().contains(*scheme))
-        {
-            result.push_str(base);
-            result.push_str("?<redacted>");
-            result.push_str(&chunk[word.len()..]);
-        } else {
-            result.push_str(chunk);
-        }
-    }
-    result
+    static QUERY: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"(?i)(https?://[^\s?#'"]+)\?[^\s'"]*"#).unwrap());
+    QUERY.replace_all(message, "${1}?<redacted>").into_owned()
 }
 
 fn success(outcome: &Value) -> Json<Value> {
