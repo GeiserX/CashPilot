@@ -16,6 +16,11 @@ field, so callers that need both should call only `snapshot`.
   slug. A requested service with no history has an empty report.
 - `through` is the inclusive UTC day since the Unix epoch, computed as
   `now.div_euclid(86_400)`.
+- On the server, `dashboard.daily` sums each report's daily `accrued_usd`
+  over 30 UTC days ending at `through`. Account decisions, earlier baselines
+  and recorded prices come from those reports. A priced comparison of zero
+  counts. Days without gains show zero. With no priced comparisons in the
+  window, no current total or an invalid sum, the chart stays empty.
 
 The snapshot owns its results. Later closes or account decisions appear on
 the next read and leave earlier snapshots unchanged. Both APIs apply the same
@@ -125,6 +130,12 @@ Holdings and daily points end on the UTC day containing `now`. Following
 Desktop, the month ends at the latest retained observation, which can be
 later in a file with future dates. Errors distinguish `Dashboard(Error)`
 from `Periods(cashpilot_desktop_periods::Error)`.
+
+For Desktop charts use `desktop_overview`. Its `dashboard.daily` copies the
+30 labels and display-currency gains from `periods.daily` when the window
+has a convertible observation, a known total and valid gains. An empty install
+keeps its zero total and empty chart. Desktop `snapshot`, `dashboard` and
+`desktop_holdings` keep their existing payloads with `daily` omitted.
 
 The [integration tests](tests/dashboard.rs) use temporary files, read-only
 server reopens and query-only Desktop reads. They compare the same legacy
