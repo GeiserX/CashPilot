@@ -6,14 +6,19 @@ use std::{
     fmt,
 };
 
-use cashpilot_dashboard::{Dashboard, NativeRow, Status};
-use cashpilot_earnings::{Ledger, Reading, Report, Stream};
+use cashpilot_dashboard::{DailyPoint, Dashboard, NativeRow, Status};
+use cashpilot_desktop_periods::Periods;
+use cashpilot_earnings::{Day, Ledger, Reading, Report, Stream};
 use cashpilot_pricing::{Host, Rates};
 use cashpilot_readings::{
-    DESKTOP_SOURCE, Error as ReadingsError, is_desktop_pool, load_desktop, load_server,
+    DESKTOP_SOURCE, Error as ReadingsError, PoolRow, is_desktop_pool, load_desktop, load_pool,
+    load_server,
 };
 use cashpilot_store_desktop::Store;
-use rusqlite::Connection;
+use chrono::DateTime;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
+
+const CHART_DAYS: usize = 30;
 
 /// Pair each store with its pricing policy. Refresh times are Unix seconds,
 /// or `None` if there has been no successful refresh.
@@ -87,6 +92,14 @@ fn replay(rows: Vec<(Stream, Reading)>) -> Result<Ledger, Error> {
 
 fn desktop_ledger(store: &Store, inventory: &[Service<'_>], through: i64) -> Result<Ledger, Error> {
     let rows = load_desktop(store).map_err(Error::Readings)?;
+    desktop_history(rows, inventory, through)
+}
+
+fn desktop_history(
+    rows: Vec<(Stream, Reading)>,
+    inventory: &[Service<'_>],
+    through: i64,
+) -> Result<Ledger, Error> {
     let tagged: BTreeSet<_> = rows
         .iter()
         .filter(|(stream, row)| stream.account_id().is_some() && row.day <= through)
@@ -179,6 +192,17 @@ pub fn snapshot(
         ),
     };
 
+    project(ledger, host, inventory, rates, now)
+}
+
+fn project(
+    ledger: Ledger,
+    host: Host<'_>,
+    inventory: &[Service<'_>],
+    rates: &Rates,
+    now: i64,
+) -> Result<Snapshot, Error> {
+    let through = now.div_euclid(86_400);
     let mut reports = BTreeMap::new();
     let mut services = Vec::with_capacity(inventory.len());
     for service in inventory {
@@ -197,13 +221,245 @@ pub fn snapshot(
         .iter()
         .map(|(slug, report)| (slug.as_str(), report))
         .collect();
+    let summary = rates.summary(&by_slug, host, now);
+    let daily = match host {
+        Host::Server { .. } if summary.total.is_some() => {
+            server_daily(&reports, through).unwrap_or_default()
+        }
+        // Desktop needs its own display rates and intraday pool periods.
+        _ => Vec::new(),
+    };
     let dashboard = Dashboard {
-        summary: Some(rates.summary(&by_slug, host, now)),
+        summary: Some(summary),
         services,
+        daily,
     };
     Ok(Snapshot {
         dashboard,
         reports,
         through,
     })
+}
+
+/// Use mapped accruals, including their pre-window baselines and closing quotes.
+/// A measured zero is distinct from a window without any priced comparisons.
+fn server_daily(reports: &BTreeMap<String, Report>, through: Day) -> Option<Vec<DailyPoint>> {
+    let first = through + 1 - CHART_DAYS as Day;
+    let mut amounts = [0.0_f64; CHART_DAYS];
+    let mut observed = false;
+    for report in reports.values() {
+        for (&day, figures) in report.days.range(first..=through) {
+            if let Some(gain) = figures.accrued_usd {
+                amounts[(day - first) as usize] += gain;
+                observed = true;
+            }
+        }
+    }
+    if !observed {
+        return None;
+    }
+    (first..=through)
+        .zip(amounts)
+        .map(|(day, amount)| {
+            if !amount.is_finite() || amount < 0.0 {
+                return None;
+            }
+            let date = DateTime::from_timestamp(day.checked_mul(86_400)?, 0)?;
+            Some(DailyPoint {
+                date: date.format("%b %d").to_string(),
+                amount,
+            })
+        })
+        .collect()
+}
+
+/// Read Desktop holdings when the host has resolved the configured pool
+/// selectors. A missing, blank or unknown selector contributes no holding.
+/// The selected close is for valuation only, never an export baseline.
+pub fn desktop_holdings(
+    store: &Store,
+    display: &str,
+    updated: Option<i64>,
+    active_hashes: &BTreeMap<&str, &str>,
+    inventory: &[Service<'_>],
+    rates: &Rates,
+    now: i64,
+) -> Result<Dashboard, Error> {
+    let history = DesktopInputs::load(store, inventory, |slug| {
+        selector(active_hashes, slug).map(|_| now.div_euclid(86_400))
+    })?;
+    history.holdings(display, updated, active_hashes, inventory, rates, now)
+}
+
+/// Current Desktop holdings and historical earnings from one SQLite snapshot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DesktopOverview {
+    pub dashboard: Dashboard,
+    pub periods: Periods,
+}
+
+/// Keep calendar projection failures separate from the existing dashboard API.
+#[derive(Debug)]
+pub enum DesktopOverviewError {
+    Dashboard(Error),
+    Periods(cashpilot_desktop_periods::Error),
+}
+
+impl fmt::Display for DesktopOverviewError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Dashboard(error) => fmt::Display::fmt(error, f),
+            Self::Periods(error) => write!(f, "cannot project Desktop earnings: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for DesktopOverviewError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Dashboard(error) => Some(error),
+            Self::Periods(error) => Some(error),
+        }
+    }
+}
+
+/// Read the same holdings as [`desktop_holdings`] plus the selected services'
+/// historical earnings. Selectors affect only current balances. Each pool's
+/// full sequence of successful observations supplies its address periods.
+pub fn desktop_overview(
+    store: &Store,
+    display: &str,
+    updated: Option<i64>,
+    active_hashes: &BTreeMap<&str, &str>,
+    inventory: &[Service<'_>],
+    rates: &Rates,
+    now: i64,
+) -> Result<DesktopOverview, DesktopOverviewError> {
+    // The Desktop month ends at the latest observation. Apply the as-of day
+    // separately to holdings, even when the file contains future observations.
+    let history = DesktopInputs::load(store, inventory, |_| Some(Day::MAX))
+        .map_err(DesktopOverviewError::Dashboard)?;
+    let through = now.div_euclid(86_400);
+    let display = match display.trim() {
+        "" => "USD",
+        unit => unit,
+    };
+    let periods =
+        cashpilot_desktop_periods::project(&history.rows, &history.pools, through, rates, display)
+            .map_err(DesktopOverviewError::Periods)?;
+    // Desktop also returns a zero total and 30 zero periods on an empty install.
+    // Check the underlying observations before consuming them for holdings.
+    let window = through + 1 - CHART_DAYS as Day..=through;
+    let observed = history
+        .rows
+        .iter()
+        .map(|(_, reading)| reading)
+        .chain(history.pools.iter().map(|row| &row.reading))
+        .any(|reading| {
+            window.contains(&reading.day)
+                && rates
+                    .to_display(reading.balance, &reading.currency, display)
+                    .is_some()
+        });
+    let mut dashboard = history
+        .holdings(display, updated, active_hashes, inventory, rates, now)
+        .map_err(DesktopOverviewError::Dashboard)?;
+    if observed
+        && dashboard
+            .summary
+            .as_ref()
+            .is_some_and(|s| s.total.is_some())
+        && periods
+            .daily
+            .iter()
+            .all(|point| point.amount.is_finite() && point.amount >= 0.0)
+    {
+        dashboard.daily = periods
+            .daily
+            .iter()
+            .map(|point| DailyPoint {
+                date: point.day.clone(),
+                amount: point.amount,
+            })
+            .collect();
+    }
+    Ok(DesktopOverview { dashboard, periods })
+}
+
+fn selector<'a>(active_hashes: &BTreeMap<&str, &'a str>, slug: &str) -> Option<&'a str> {
+    active_hashes
+        .get(slug)
+        .copied()
+        .filter(|hash| !hash.trim().is_empty())
+}
+
+struct DesktopInputs {
+    rows: Vec<(Stream, Reading)>,
+    pools: Vec<PoolRow>,
+}
+
+impl DesktopInputs {
+    fn load(
+        store: &Store,
+        inventory: &[Service<'_>],
+        pool_through: impl Fn(&str) -> Option<Day>,
+    ) -> Result<Self, Error> {
+        let slugs: BTreeSet<_> = inventory.iter().map(|service| service.slug).collect();
+        if slugs.len() != inventory.len() || slugs.iter().any(|slug| slug.trim().is_empty()) {
+            return Err(Error::InvalidInventory);
+        }
+
+        let db = store.connection();
+        let sqlite = |error| Error::Readings(ReadingsError::Sqlite(error));
+        let tx = db
+            .is_autocommit()
+            .then(|| Transaction::new_unchecked(db, TransactionBehavior::Deferred))
+            .transpose()
+            .map_err(sqlite)?;
+        let mut rows = load_desktop(store).map_err(Error::Readings)?;
+        rows.retain(|(stream, _)| {
+            slugs.contains(stream.platform()) && !is_desktop_pool(stream.platform())
+        });
+        // Pool daily closes lose same-day switches. Keep each provider's
+        // ordered observations together for both projections.
+        let mut pools = Vec::new();
+        for slug in slugs.into_iter().filter(|slug| is_desktop_pool(slug)) {
+            if let Some(through) = pool_through(slug) {
+                pools.extend(load_pool(store, slug, through).map_err(Error::Readings)?);
+            }
+        }
+        if let Some(tx) = tx {
+            tx.commit().map_err(sqlite)?;
+        }
+        Ok(Self { rows, pools })
+    }
+
+    fn holdings(
+        self,
+        display: &str,
+        updated: Option<i64>,
+        active_hashes: &BTreeMap<&str, &str>,
+        inventory: &[Service<'_>],
+        rates: &Rates,
+        now: i64,
+    ) -> Result<Dashboard, Error> {
+        let through = now.div_euclid(86_400);
+        let mut ledger = desktop_history(self.rows, inventory, through)?;
+        for history in self
+            .pools
+            .chunk_by(|a, b| a.stream.platform() == b.stream.platform())
+        {
+            let Some(hash) = selector(active_hashes, history[0].stream.platform()) else {
+                continue;
+            };
+            let end = history.partition_point(|row| row.reading.day <= through);
+            if let Some(row) = cashpilot_desktop_pools::active(&history[..end], hash) {
+                ledger
+                    .upsert(&row.stream, row.reading.clone())
+                    .map_err(Error::Ledger)?;
+            }
+        }
+        let host = Host::Desktop { display, updated };
+        Ok(project(ledger, host, inventory, rates, now)?.dashboard)
+    }
 }

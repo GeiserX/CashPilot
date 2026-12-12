@@ -1,14 +1,18 @@
 use cashpilot_account_schema::upgrade;
 use cashpilot_collectors::Output;
 use cashpilot_dashboard::{Dashboard, Status, Valuation};
-use cashpilot_dashboard_store::{Database, Error, Service, dashboard, snapshot};
+use cashpilot_dashboard_store::{
+    Database, DesktopOverviewError, Error, Service, dashboard, desktop_holdings, desktop_overview,
+    snapshot,
+};
 use cashpilot_earnings::Stream;
 use cashpilot_pricing::Rates;
-use cashpilot_readings::{DESKTOP_SOURCE, write_desktop, write_server};
+use cashpilot_readings::{DESKTOP_SOURCE, write_desktop, write_desktop_pool, write_server};
 use cashpilot_store_desktop::Store;
 use cashpilot_store_server::{CredentialMigration::SkipForCompatibility, migrate};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::json;
+use std::collections::BTreeMap;
 use tempfile::{TempDir, tempdir};
 
 // Midnight UTC, 2025-01-01.
@@ -130,20 +134,26 @@ fn both_files_preserve_historical_zero_points_and_missing_rows() {
         assert!(view.reports["packetstream"].days.is_empty());
         let current = view.dashboard;
         let wire = serde_json::to_value(&current).unwrap();
-        assert_eq!(
-            wire,
-            json!({
-                "summary": {"total":6.25,"displayCurrency":"USD","hasReadings":presence,
-                            "totalKnown":true,"ratesStale":false,"unpricedPlatforms":[]},
-                "services":[
-                    {"name":"Repocket","status":"running","balance":6.25,"currency":"USD"},
-                    {"name":"Grass","status":"stopped","balance":420.0,"currency":"GRASS"},
-                    {"name":"PacketStream","status":"unknown","balance":null,"currency":null}
-                ]
-            })
-        );
+        let mut expected = json!({
+            "summary": {"total":6.25,"displayCurrency":"USD","hasReadings":presence,
+                        "totalKnown":true,"ratesStale":false,"unpricedPlatforms":[]},
+            "services":[
+                {"name":"Repocket","status":"running","balance":6.25,"currency":"USD"},
+                {"name":"Grass","status":"stopped","balance":420.0,"currency":"GRASS"},
+                {"name":"PacketStream","status":"unknown","balance":null,"currency":null}
+            ]
+        });
+        if matches!(source, Database::Server { .. }) {
+            let mut daily: Vec<_> = (3..=31)
+                .map(|day| json!({"date": format!("Dec {day:02}"), "amount": 0.0}))
+                .collect();
+            daily.push(json!({"date": "Jan 01", "amount": 6.25}));
+            expected["daily"] = daily.into();
+        }
+        assert_eq!(wire, expected);
         assert_eq!(serde_json::from_value::<Dashboard>(wire).unwrap(), current);
         let previous = dashboard(source, &inventory, &rates, NOW - 1).unwrap();
+        assert!(previous.daily.is_empty());
         assert_eq!(previous.services[0].balance, Some(0.0));
         assert_eq!(previous.services[1].balance, None);
         assert_eq!(
@@ -156,6 +166,66 @@ fn both_files_preserve_historical_zero_points_and_missing_rows() {
         (db.total_changes(), store.connection().total_changes()),
         before
     );
+}
+
+#[test]
+fn server_daily_sums_recorded_gains_with_an_opening_before_the_window() {
+    let (_dir, db) = legacy_server();
+    let usd = Stream::new(REPOCKET.slug, "server", None).unwrap();
+    let token = Stream::new(TOKEN.slug, "server", None).unwrap();
+    for (offset, balance, tokens, price) in [
+        (-31, 0.0, 0.0, Some(1.0)),
+        (-30, 10.0, 20.0, Some(1.0)),
+        (-29, 12.0, 24.0, Some(0.25)),
+        (0, 0.0, 30.0, None),
+    ] {
+        let at = NOW + offset * DAY;
+        write_server(&db, &usd, &observation(balance, "USD"), at, None).unwrap();
+        write_server(&db, &token, &observation(tokens, "ANYONE"), at, price).unwrap();
+    }
+    let mut rates = Rates::default();
+    rates.crypto_usd.insert("ANYONE".into(), 50.0);
+    let read = |inventory: &[Service<'_>], at| {
+        dashboard(server(&db), inventory, &rates, at).unwrap().daily
+    };
+    let daily = read(&[REPOCKET, TOKEN], NOW);
+    assert_eq!(daily.len(), 30);
+    assert_eq!(daily[0].date, "Dec 03");
+    assert_eq!(daily[0].amount, 3.0);
+    assert_eq!(read(&[TOKEN], NOW)[0].amount, 1.0);
+    assert!(daily[1..].iter().all(|point| point.amount == 0.0));
+    // With no current quote the token has historical earnings but no total.
+    let unpriced = dashboard(server(&db), &[TOKEN], &Rates::default(), NOW).unwrap();
+    assert_eq!(unpriced.summary.unwrap().total, None);
+    assert!(unpriced.daily.is_empty());
+
+    // After the first day rolls out, only the USD reset is measurable.
+    let zero = read(&[REPOCKET], NOW + DAY);
+    assert_eq!(zero.len(), 30);
+    assert!(zero.iter().all(|point| point.amount == 0.0));
+    assert!(read(&[TOKEN], NOW + DAY).is_empty());
+    assert!(read(&[REPOCKET, TOKEN], NOW + 30 * DAY).is_empty());
+}
+
+#[test]
+fn overflowing_daily_sum_leaves_the_current_valuation_intact() {
+    let (_dir, db) = legacy_server();
+    for service in [REPOCKET, TOKEN] {
+        let stream = Stream::new(service.slug, "server", None).unwrap();
+        for (offset, balance) in [(-2, 0.0), (-1, 1.0e308), (0, 1.0)] {
+            write_server(
+                &db,
+                &stream,
+                &observation(balance, "USD"),
+                NOW + offset * DAY,
+                None,
+            )
+            .unwrap();
+        }
+    }
+    let view = dashboard(server(&db), &[REPOCKET, TOKEN], &Rates::default(), NOW).unwrap();
+    assert_eq!(view.summary.unwrap().total, Some(2.0));
+    assert!(view.daily.is_empty());
 }
 
 #[test]
@@ -200,11 +270,13 @@ fn missing_history_unknown_money_and_known_partial_zero_are_distinct() {
         (desktop(&store), Valuation::Priced(0.0)),
     ] {
         let first = dashboard(source, &[REPOCKET], &rates, NOW - 1).unwrap();
+        assert!(first.daily.is_empty());
         assert_eq!(first.services[0].balance, None);
         assert_eq!(first.summary.unwrap().valuation(), empty);
 
         // Yesterday's price cannot fill today's gap.
         let token = dashboard(source, &[TOKEN], &rates, NOW).unwrap();
+        assert!(token.daily.is_empty());
         assert_eq!(token.services[0].balance, Some(8.0));
         let summary = token.summary.unwrap();
         assert_eq!(summary.valuation(), Valuation::Unpriced);
@@ -347,6 +419,17 @@ fn persisted_links_change_holdings_and_gains_after_read_only_reopen() {
         let rates = Rates::default();
         let view = snapshot(server(&db), &[REPOCKET], &rates, NOW).unwrap();
         let result = view.dashboard;
+        assert_eq!(
+            result,
+            dashboard(server(&db), &[REPOCKET], &rates, NOW).unwrap()
+        );
+        assert_eq!(result.daily.len(), 30);
+        assert_eq!(result.daily[28].amount, accrued / 2.0);
+        assert_eq!(result.daily[29].amount, accrued / 2.0);
+        assert_eq!(
+            result.daily.iter().map(|point| point.amount).sum::<f64>(),
+            accrued
+        );
         assert_eq!(result.services.len(), 1);
         assert_eq!(result.services[0].balance, Some(held));
         assert_eq!(result.services[0].unit(), "USD");
@@ -661,4 +744,273 @@ fn tagged_pool_closes_require_address_selection_and_bad_ids_never_become_legacy(
         snapshot(desktop(&store), &[REPOCKET], &Rates::default(), NOW),
         Err(Error::Readings(cashpilot_readings::Error::InvalidReading))
     ));
+}
+
+#[test]
+fn configured_pool_can_recover_a_same_day_zero_without_adding_other_addresses() {
+    let dir = tempdir().unwrap();
+    let mut store = Store::open_with_accounts(dir.path()).unwrap();
+    let service = Service {
+        slug: "supportxmr",
+        ..TOKEN
+    };
+    let stream = Stream::new(
+        service.slug,
+        DESKTOP_SOURCE,
+        Some("0faeca01-0000-4000-8000-000000000001"),
+    )
+    .unwrap();
+    for (at, hash, value) in [
+        (NOW - DAY, "first", 3.0),
+        (NOW, "first", 0.0),
+        (NOW, "second", 5.0),
+        (NOW + DAY, "first", 9.0),
+    ] {
+        write_desktop_pool(
+            &mut store,
+            &stream,
+            &observation(value, "XMR"),
+            at,
+            Some(2.0),
+            hash,
+        )
+        .unwrap();
+    }
+    let legacy = Stream::new(REPOCKET.slug, DESKTOP_SOURCE, None).unwrap();
+    write_desktop(&mut store, &legacy, &observation(4.0, "USD"), NOW, None).unwrap();
+    store.close().unwrap();
+
+    let store = Store::open_with_accounts(dir.path()).unwrap();
+    let mut rates = Rates::default();
+    rates.crypto_usd.insert("XMR".into(), 2.0);
+    let read = |key: Option<&str>| {
+        let selectors: BTreeMap<_, _> = key.map(|k| (service.slug, k)).into_iter().collect();
+        desktop_holdings(
+            &store,
+            "USD",
+            Some(NOW),
+            &selectors,
+            &[service, REPOCKET],
+            &rates,
+            NOW,
+        )
+        .unwrap()
+    };
+    let db = store.connection();
+    let changes = db.total_changes();
+    let first = read(Some("first"));
+    assert_eq!(first.services[0].balance, Some(0.0));
+    assert_eq!(first.summary.unwrap().total, Some(4.0));
+    assert!(db.is_autocommit());
+    db.execute_batch("BEGIN DEFERRED").unwrap();
+    let second = read(Some("second"));
+    assert_eq!(second.services[0].balance, Some(5.0));
+    assert_eq!(second.summary.unwrap().total, Some(14.0));
+    assert!(!db.is_autocommit());
+    db.execute_batch("ROLLBACK").unwrap();
+    for missing in [None, Some(""), Some("unknown")] {
+        let view = read(missing);
+        assert_eq!(view.services[0].balance, None);
+        assert_eq!(view.summary.unwrap().total, Some(4.0));
+    }
+    assert_eq!(db.total_changes(), changes);
+}
+
+#[test]
+fn reopened_overview_keeps_intraday_pool_gains_for_every_selector() {
+    let dir = tempdir().unwrap();
+    let mut store = Store::open_with_accounts(dir.path()).unwrap();
+    let pool = Service {
+        slug: "supportxmr",
+        ..TOKEN
+    };
+    let other = Service {
+        slug: "ocean",
+        ..TOKEN
+    };
+    let inventory = [pool, other, REPOCKET];
+    let account = Some("0faeca01-0000-4000-8000-000000000001");
+    let stream = Stream::new(pool.slug, DESKTOP_SOURCE, account).unwrap();
+    let ocean = Stream::new(other.slug, DESKTOP_SOURCE, account).unwrap();
+    // At two USD per XMR the three periods earn (2 + 3 + 1) * 2 today.
+    // Tomorrow's close affects the latest month endpoint only.
+    for (source, at, hash, value) in [
+        (&stream, NOW - DAY, "a", 10.0),
+        (&stream, NOW, "a", 12.0),
+        (&stream, NOW, "b", 100.0),
+        (&stream, NOW, "b", 103.0),
+        (&stream, NOW, "a", 7.0),
+        (&stream, NOW, "a", 8.0),
+        (&stream, NOW + DAY, "a", 9.0),
+        (&ocean, NOW - DAY, "a", 20.0),
+        (&ocean, NOW, "a", 23.0),
+    ] {
+        write_desktop_pool(
+            &mut store,
+            source,
+            &observation(value, "XMR"),
+            at,
+            None,
+            hash,
+        )
+        .unwrap();
+    }
+    let ordinary = Stream::new(REPOCKET.slug, DESKTOP_SOURCE, None).unwrap();
+    for (at, value) in [(NOW - DAY, 2.0), (NOW, 3.0)] {
+        write_desktop(&mut store, &ordinary, &observation(value, "USD"), at, None).unwrap();
+    }
+    store.close().unwrap();
+
+    let store = Store::open_with_accounts(dir.path()).unwrap();
+    let db = store.connection();
+    db.execute_batch("PRAGMA query_only = ON").unwrap();
+    let changes = db.total_changes();
+    let mut rates = Rates::default();
+    rates.crypto_usd.insert("XMR".into(), 2.0);
+    let read = |key: Option<&str>| {
+        let mut selectors = BTreeMap::from([(other.slug, "a")]);
+        if let Some(key) = key {
+            selectors.insert(pool.slug, key);
+        }
+        let view = desktop_overview(
+            &store,
+            "USD",
+            Some(NOW),
+            &selectors,
+            &inventory,
+            &rates,
+            NOW,
+        )
+        .unwrap();
+        let holdings = desktop_holdings(
+            &store,
+            "USD",
+            Some(NOW),
+            &selectors,
+            &inventory,
+            &rates,
+            NOW,
+        )
+        .unwrap();
+        assert!(holdings.daily.is_empty());
+        assert_eq!(view.dashboard.summary, holdings.summary);
+        assert_eq!(view.dashboard.services, holdings.services);
+        assert_eq!(view.dashboard.daily.len(), 30);
+        for (point, period) in view.dashboard.daily.iter().zip(&view.periods.daily) {
+            assert_eq!(point.date, period.day);
+            assert_eq!(point.amount, period.amount);
+        }
+        assert_eq!(view.dashboard.services[1].balance, Some(23.0));
+        assert_eq!(view.dashboard.services[2].balance, Some(3.0));
+        view
+    };
+    let first = read(Some("a"));
+    assert!(db.is_autocommit());
+    assert_eq!(first.dashboard.services[0].balance, Some(8.0));
+    // The second pool adds six USD and the ordinary service adds one.
+    assert_eq!(first.periods.today, 19.0);
+    assert_eq!(first.periods.month, 21.0);
+    assert_eq!(first.periods.daily.len(), 30);
+    assert_eq!(first.periods.daily[29].day, "Jan 01");
+    assert_eq!(first.periods.daily[29].amount, 19.0);
+
+    db.execute_batch("BEGIN DEFERRED").unwrap();
+    for (key, balance) in [
+        (Some("b"), Some(103.0)),
+        (Some("unknown"), None),
+        (Some("  "), None),
+        (None, None),
+    ] {
+        let view = read(key);
+        assert_eq!(view.dashboard.services[0].balance, balance);
+        assert_eq!(view.periods, first.periods);
+        assert!(!db.is_autocommit());
+    }
+    db.execute_batch("ROLLBACK").unwrap();
+    assert_eq!(db.total_changes(), changes);
+}
+
+#[test]
+fn overview_scopes_history_to_inventory_and_keeps_each_account_baseline() {
+    let dir = tempdir().unwrap();
+    let mut store = Store::open_with_accounts(dir.path()).unwrap();
+    let [a, b] = [
+        "0faeca01-0000-4000-8000-000000000001",
+        "0faeca01-0000-4000-8000-000000000002",
+    ]
+    .map(|id| Stream::new(REPOCKET.slug, DESKTOP_SOURCE, Some(id)).unwrap());
+    let legacy = Stream::new(REPOCKET.slug, DESKTOP_SOURCE, None).unwrap();
+    let outside = Stream::new(TOKEN.slug, DESKTOP_SOURCE, None).unwrap();
+    for (stream, balances) in [
+        (&a, [8.0, 10.0, 0.0]),
+        (&b, [20.0, 22.0, 25.0]),
+        (&legacy, [90.0, 91.0, 98.0]),
+        (&outside, [0.0, 100.0, 500.0]),
+    ] {
+        for (offset, balance) in [-2, -1, 0].into_iter().zip(balances) {
+            write_desktop(
+                &mut store,
+                stream,
+                &observation(balance, "USD"),
+                NOW + offset * DAY,
+                None,
+            )
+            .unwrap();
+        }
+    }
+    store.close().unwrap();
+
+    let store = Store::open_with_accounts(dir.path()).unwrap();
+    let mut rates = Rates::default();
+    rates.fiat.insert("EUR".into(), 0.5);
+    let view = desktop_overview(
+        &store,
+        "EUR",
+        Some(NOW),
+        &BTreeMap::new(),
+        &[REPOCKET],
+        &rates,
+        NOW,
+    )
+    .unwrap();
+    // Only tagged holdings count. Account A's reset cannot cancel B's gain,
+    // and the unassigned series still earns against its own prior close.
+    assert_eq!(view.dashboard.services[0].balance, Some(25.0));
+    assert_eq!(view.dashboard.summary.unwrap().total, Some(12.5));
+    assert_eq!(view.dashboard.daily[28].amount, 2.5);
+    assert_eq!(view.dashboard.daily[29].amount, 5.0);
+    assert_eq!(view.periods.daily[28].amount, 2.5);
+    assert_eq!(view.periods.today, 5.0);
+    assert_eq!(view.periods.today_change, 100.0);
+    assert_eq!(view.periods.month, 5.0);
+}
+
+#[test]
+fn overview_distinguishes_inventory_and_period_errors() {
+    let dir = tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    let read = |inventory: &[Service<'_>], now| {
+        desktop_overview(
+            &store,
+            "USD",
+            None,
+            &BTreeMap::new(),
+            inventory,
+            &Rates::default(),
+            now,
+        )
+    };
+    let empty = read(&[REPOCKET], NOW).unwrap();
+    assert_eq!(empty.dashboard.summary.unwrap().total, Some(0.0));
+    assert!(empty.dashboard.daily.is_empty());
+    assert_eq!(empty.periods.daily.len(), 30);
+    assert!(matches!(
+        read(&[REPOCKET, REPOCKET], NOW),
+        Err(DesktopOverviewError::Dashboard(Error::InvalidInventory))
+    ));
+    assert!(matches!(
+        read(&[REPOCKET], i64::MAX),
+        Err(DesktopOverviewError::Periods(_))
+    ));
+    assert!(store.connection().is_autocommit());
 }

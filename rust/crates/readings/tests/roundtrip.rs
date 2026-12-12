@@ -2,7 +2,8 @@ use cashpilot_collectors::{Context, Input, Output, Response, State, parse};
 use cashpilot_dashboard::{Dashboard, NativeRow, Status};
 use cashpilot_earnings::{Ledger, Reading, Stream};
 use cashpilot_readings::{
-    DESKTOP_SOURCE, Error, load_desktop, load_server, write_desktop, write_server,
+    DESKTOP_SOURCE, Error, PoolRow, load_desktop, load_pool, load_server, write_desktop,
+    write_desktop_pool, write_server,
 };
 use cashpilot_store_desktop::Store;
 use cashpilot_store_server::{CredentialMigration::SkipForCompatibility, migrate};
@@ -117,6 +118,7 @@ fn real_parser_to_both_stores_and_earnings_after_reopen() {
         // current run state or the current price of a point.
         let dashboard = Dashboard {
             summary: None,
+            daily: vec![],
             services: ["repocket", "grass", "packetstream"]
                 .into_iter()
                 .flat_map(|slug| {
@@ -409,6 +411,21 @@ fn desktop_rejects_stale_handles_and_partial_account_layouts() {
             ),
             Err(Error::UnsupportedSchema)
         ));
+        assert!(matches!(
+            load_pool(store, "ocean", 0),
+            Err(Error::UnsupportedSchema)
+        ));
+        assert!(matches!(
+            write_desktop_pool(
+                store,
+                &stream("ocean", DESKTOP_SOURCE),
+                &amount(1.0, "BTC"),
+                0,
+                None,
+                "pool-A"
+            ),
+            Err(Error::UnsupportedSchema)
+        ));
         let count: i64 = store
             .connection()
             .query_row("SELECT COUNT(*) FROM earnings", [], |r| r.get(0))
@@ -432,4 +449,175 @@ fn desktop_rejects_stale_handles_and_partial_account_layouts() {
             .unwrap();
         check(&mut accounts);
     }
+}
+
+#[test]
+fn pool_history_keeps_successes_across_hash_changes_in_utc_day_then_id_order() {
+    let dir = tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let pool = stream("supportxmr", DESKTOP_SOURCE);
+    for (time, balance, hash) in [
+        (DAY, 8.0, "future"),
+        (DAY - 1, 0.0, "A"),
+        (30, 2.0, "A"),
+        (10, 3.0, "B"),
+    ] {
+        let output = Output {
+            payout_address: Some("ignored-synthetic-marker".into()),
+            ..amount(balance, " xmr ")
+        };
+        write_desktop_pool(&mut store, &pool, &output, time, Some(150.0), hash).unwrap();
+    }
+    store
+        .write(|tx| {
+            tx.execute_batch(
+                "INSERT INTO earnings(platform,balance,currency,error,created_at) VALUES
+                 ('supportxmr',1,'XMR','','1970-01-01T00:30:00+01:00'),
+                 ('supportxmr',9,'XMR','failed','1970-01-01T12:00:00Z'),
+                 ('ocean',10,'BTC','','1970-01-01T12:00:00Z')",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    store.close().unwrap();
+
+    let store = Store::open(dir.path()).unwrap();
+    let rows: Vec<PoolRow> = load_pool(&store, pool.platform(), 0).unwrap();
+    assert!(rows.iter().all(|r| r.stream == pool));
+    assert_eq!(
+        rows.iter()
+            .map(|r| (r.id, r.reading.day, r.reading.balance, r.pool_hash.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            (5, -1, 1.0, ""),
+            (2, 0, 0.0, "A"),
+            (3, 0, 2.0, "A"),
+            (4, 0, 3.0, "B")
+        ]
+    );
+    assert_eq!(rows[1].reading.currency, "XMR");
+    assert_eq!(rows[1].reading.fx_rate_usd, Some(150.0));
+    assert_eq!(rows[1].reading.earned, None);
+    assert_eq!(load_pool(&store, pool.platform(), -1).unwrap(), &rows[..1]);
+    assert_eq!(
+        load_pool(&store, pool.platform(), 1)
+            .unwrap()
+            .last()
+            .unwrap()
+            .id,
+        1
+    );
+    let closes = load_desktop(&store).unwrap();
+    assert_eq!(
+        closes
+            .iter()
+            .find(|(s, r)| s == &pool && r.day == 0)
+            .unwrap()
+            .1
+            .balance,
+        3.0
+    );
+}
+
+#[test]
+fn pool_history_uses_the_callers_snapshot_and_preserves_local_accounts() {
+    let dir = tempdir().unwrap();
+    let mut writer = Store::open_with_accounts(dir.path()).unwrap();
+    let reader = Store::open_with_accounts(dir.path()).unwrap();
+    let unassigned = stream("ocean", DESKTOP_SOURCE);
+    let tagged = Stream::new(
+        "ocean",
+        DESKTOP_SOURCE,
+        Some("00000000-0000-4000-8000-000000000001"),
+    )
+    .unwrap();
+    let output = amount(2.0, "BTC");
+    write_desktop_pool(&mut writer, &unassigned, &output, 0, None, "A").unwrap();
+    let snapshot = reader.connection().unchecked_transaction().unwrap();
+    assert_eq!(load_desktop(&reader).unwrap().len(), 1);
+    write_desktop_pool(&mut writer, &tagged, &output, 1, Some(-1.0), "A").unwrap();
+    let rows = load_pool(&reader, "ocean", 0).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].stream, unassigned);
+    snapshot.commit().unwrap();
+    let rows = load_pool(&reader, "ocean", 0).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].stream, tagged);
+    assert_eq!(rows[1].pool_hash, "A");
+    assert_eq!(rows[1].reading.fx_rate_usd, None);
+
+    writer
+        .write(|tx| {
+            tx.execute(
+                "UPDATE earnings SET account_id = 'malformed' WHERE account_id <> ''",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(matches!(
+        load_pool(&reader, "ocean", 0),
+        Err(Error::InvalidReading)
+    ));
+    assert!(reader.connection().is_autocommit());
+}
+
+#[test]
+fn pool_writes_require_a_selector_supported_stream_and_valid_success() {
+    let dir = tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let pool = stream("ocean", DESKTOP_SOURCE);
+    let tagged = Stream::new(
+        "ocean",
+        DESKTOP_SOURCE,
+        Some("00000000-0000-4000-8000-000000000001"),
+    )
+    .unwrap();
+    let good = amount(1.0, "BTC");
+    assert!(matches!(
+        write_desktop(&mut store, &pool, &good, 0, None),
+        Err(Error::UnsupportedPool)
+    ));
+    let mut attempt = |key: &Stream, output: &Output, hash: &str| {
+        write_desktop_pool(&mut store, key, output, 0, None, hash)
+    };
+    for hash in ["", "  "] {
+        assert!(matches!(
+            attempt(&pool, &good, hash),
+            Err(Error::UnsupportedPool)
+        ));
+    }
+    assert!(matches!(
+        attempt(&stream("grass", DESKTOP_SOURCE), &good, "A"),
+        Err(Error::UnsupportedPool)
+    ));
+    assert!(matches!(
+        attempt(&stream("ocean", "peer"), &good, "A"),
+        Err(Error::UnsupportedSource)
+    ));
+    assert!(matches!(
+        attempt(&tagged, &good, "A"),
+        Err(Error::UnsupportedAccount)
+    ));
+    assert!(matches!(
+        attempt(&pool, &Output::unknown(), "A"),
+        Err(Error::NoReading(State::Unknown))
+    ));
+    assert!(matches!(
+        attempt(&pool, &amount(f64::NAN, "BTC"), "A"),
+        Err(Error::NoReading(State::Error))
+    ));
+    let malformed = Output {
+        balance: Some(f64::INFINITY),
+        ..good
+    };
+    assert!(matches!(
+        attempt(&pool, &malformed, "A"),
+        Err(Error::InvalidReading)
+    ));
+    assert!(matches!(
+        load_pool(&store, "grass", 0),
+        Err(Error::UnsupportedPool)
+    ));
+    assert!(load_desktop(&store).unwrap().is_empty());
 }
