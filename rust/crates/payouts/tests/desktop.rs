@@ -225,3 +225,29 @@ fn display_totals_preserve_recorded_quotes_and_unknowns() {
         None
     );
 }
+
+#[test]
+fn missing_display_quote_preserves_unpriced_confirmations_in_any_order() {
+    let unpriced = Payout {
+        amount: 10.0,
+        currency: "MYST",
+        fx_rate_usd: None,
+        confirmed: true,
+    };
+    let priced = Payout {
+        fx_rate_usd: Some(0.25),
+        ..unpriced
+    };
+    let pending = Payout {
+        confirmed: false,
+        ..unpriced
+    };
+    let single = desktop::totals(Some(10.0), Some(&[unpriced]), "XYZ", FX);
+    assert_eq!(single.unpriced_payouts, 1);
+    for rows in [[unpriced, priced, pending], [priced, pending, unpriced]] {
+        let totals = desktop::totals(Some(10.0), Some(&rows), "XYZ", FX);
+        assert_eq!(totals.unpriced_payouts, 1);
+        assert_eq!(totals.paid_out, None);
+        assert_eq!(totals.earned_all_time, None);
+    }
+}

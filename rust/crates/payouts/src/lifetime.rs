@@ -76,7 +76,7 @@ pub(super) fn totals(
     let Some(rows) = ledger else {
         return Totals::default();
     };
-    let mut paid = 0.0;
+    let mut paid = Some(0.0);
     let mut unpriced = 0;
     for row in rows.iter().filter(|p| p.confirmed) {
         let rate = if usd_parity && row.currency == "USD" {
@@ -88,17 +88,18 @@ pub(super) fn totals(
             unpriced += 1;
             continue;
         };
-        let Some(display) = display_per_usd else {
-            return Totals::default();
-        };
-        paid += row.amount * rate * display;
-        if !paid.is_finite() {
-            return Totals::default();
-        }
+        // Keep scanning confirmed rows even when the total cannot be valued.
+        paid = paid
+            .zip(display_per_usd)
+            .map(|(sum, display)| sum + row.amount * rate * display)
+            .filter(|sum| sum.is_finite());
     }
     Totals {
-        paid_out: Some(paid),
-        earned_all_time: balance.map(|b| b + paid).filter(|v| v.is_finite()),
+        paid_out: paid,
+        earned_all_time: balance
+            .zip(paid)
+            .map(|(b, sum)| b + sum)
+            .filter(|v| v.is_finite()),
         unpriced_payouts: unpriced,
     }
 }
