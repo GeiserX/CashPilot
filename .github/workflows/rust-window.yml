@@ -49,6 +49,7 @@ jobs:
           trap 'kill "$app" 2>/dev/null || true; wait "$app" || true' EXIT
           window="$(timeout 20s xdotool search --sync --onlyvisible --name 'CashPilot' | head -1)"
           xdotool windowfocus "$window"
+          xdotool mousemove 1199 799
           sleep 6
           ffmpeg -loglevel error -f x11grab -video_size 1200x800 -i "$DISPLAY" -frames:v 1 "$out/initial.png"
           ffmpeg -loglevel error -f x11grab -video_size 1200x800 -framerate 16 -i "$DISPLAY" -t 6 -vcodec libx264 -pix_fmt yuv420p -movflags +faststart "$out/refresh.mp4" &
