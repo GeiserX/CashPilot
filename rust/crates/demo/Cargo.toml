@@ -1,0 +1,18 @@
+[package]
+name = "cashpilot-demo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+cashpilot-collectors = { path = "../collectors" }
+cashpilot-dashboard = { path = "../dashboard" }
+cashpilot-earnings = { path = "../earnings" }
+cashpilot-readings = { path = "../readings" }
+cashpilot-store-desktop = { path = "../store-desktop" }
+cashpilot-store-server = { path = "../store-server" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
