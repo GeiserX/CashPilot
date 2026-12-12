@@ -184,16 +184,15 @@ fn grass(input: &Input, body: &Value) -> Output {
         Err(message) => return Output::unclassified(message),
         Ok(Some(raw)) => match float(raw) {
             Some(points) if points > 0.0 => return reading(points),
-            Some(_) => (),
             // Python accepts a NaN string as a float, but it never passes
             // the positive-points test. Keep other bad inputs as errors.
-            None if raw
+            None if !raw
                 .as_str()
                 .is_some_and(|s| s.trim().parse::<f64>().is_ok_and(f64::is_nan)) =>
             {
-                ()
+                return Output::unclassified("invalid totalPoints");
             }
-            None => return Output::unclassified("invalid totalPoints"),
+            _ => (),
         },
         Ok(None) => (),
     }
