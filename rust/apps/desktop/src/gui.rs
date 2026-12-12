@@ -1,0 +1,139 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use serde::Serialize;
+use tauri::{
+    AppHandle, Emitter, Manager, State, WebviewWindowBuilder, Wry,
+    image::Image,
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+    webview::NewWindowResponse,
+};
+
+use crate::{cli, tray};
+
+const TITLE: &str = "CashPilotClub Desktop";
+const WINDOW: &str = "main";
+const INSTANCE_ID: &str = "com.cashpilot.desktop.window";
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopInfo {
+    name: &'static str,
+    version: &'static str,
+    setup_available: bool,
+}
+
+#[tauri::command]
+fn desktop_info() -> DesktopInfo {
+    DesktopInfo {
+        name: TITLE,
+        version: cashpilot_contracts::desktop_version(
+            option_env!("CASHPILOT_BUILD_TAG").unwrap_or_default(),
+        ),
+        setup_available: false,
+    }
+}
+
+// The event is a wakeup only. A second launch before the page starts
+// listening must also be visible on the first poll.
+#[tauri::command]
+fn take_setup_resume(pending: State<'_, AtomicBool>) -> bool {
+    pending.swap(false, Ordering::AcqRel)
+}
+
+struct TrayItems {
+    show: MenuItem<Wry>,
+    quit: MenuItem<Wry>,
+}
+
+#[tauri::command]
+fn set_tray_locale(locale: String, items: State<'_, TrayItems>) -> Result<(), &'static str> {
+    let (show, quit) = tray::labels(&locale).ok_or("unsupported-locale")?;
+    items.show.set_text(show).map_err(|_| "tray-unavailable")?;
+    items.quit.set_text(quit).map_err(|_| "tray-unavailable")
+}
+
+fn show_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(WINDOW) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+fn install_tray(app: &AppHandle) -> tauri::Result<()> {
+    let locales: Vec<_> = sys_locale::get_locales().collect();
+    let tags: Vec<_> = locales.iter().map(String::as_str).collect();
+    let locale = cashpilot_i18n::resolve_desktop("", &tags, &[]);
+    let (show, quit) = tray::labels(locale).expect("every supported locale has tray labels");
+    let show = MenuItem::with_id(app, "show", show, true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", quit, true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit])?;
+    TrayIconBuilder::new()
+        .icon(Image::from_bytes(include_bytes!(
+            "../icons/solarized-sun.png"
+        ))?)
+        .icon_as_template(true)
+        .tooltip(TITLE)
+        .menu(&menu)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "show" => show_window(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .build(app)?;
+    app.manage(TrayItems { show, quit });
+    Ok(())
+}
+
+pub fn run(launch: cli::Launch) -> tauri::Result<()> {
+    if launch.resume_setup {
+        eprintln!("CashPilotClub Desktop: the setup checklist is unavailable in this build");
+    }
+    tauri::Builder::default()
+        .manage(AtomicBool::new(launch.resume_setup))
+        .plugin(
+            tauri_plugin_single_instance::Builder::new()
+                .dbus_id(INSTANCE_ID)
+                .callback(|app, argv, _| {
+                    // Ignore the working directory, executable and all payloads.
+                    // Never dispatch service modes from an instance notification.
+                    let Ok(launch) = cli::route(argv.into_iter().skip(1)) else {
+                        return;
+                    };
+                    if launch.resume_setup {
+                        app.state::<AtomicBool>().store(true, Ordering::Release);
+                        let _ = app.emit_to(WINDOW, "setup:resume", ());
+                    }
+                    show_window(app);
+                })
+                .build(),
+        )
+        .invoke_handler(tauri::generate_handler![
+            desktop_info,
+            take_setup_resume,
+            set_tray_locale
+        ])
+        .setup(|app| {
+            install_tray(app.handle())?;
+            let config = &app.config().app.windows[0];
+            WebviewWindowBuilder::from_config(app, config)?
+                .prevent_overflow()
+                .on_navigation(|url| {
+                    #[cfg(target_os = "windows")]
+                    let origin = ("http", Some("tauri.localhost"));
+                    #[cfg(not(target_os = "windows"))]
+                    let origin = ("tauri", Some("localhost"));
+
+                    (url.scheme(), url.host_str()) == origin
+                        && url.port().is_none()
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                })
+                .on_new_window(|_, _| NewWindowResponse::Deny)
+                .on_download(|_, _| false)
+                .build()?;
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+}
