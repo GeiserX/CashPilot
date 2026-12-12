@@ -42,11 +42,24 @@ fn package_uses_the_shared_static_client_and_one_local_capability() {
     assert_eq!(config["bundle"]["active"], false);
     assert_eq!(config["build"]["frontendDist"], "../web/dist");
     assert!(config["build"].get("devUrl").is_none());
+    assert_eq!(config["app"]["withGlobalTauri"], true);
+    let windows = config["app"]["windows"].as_array().unwrap();
+    assert_eq!(windows.len(), 1);
+    assert_eq!(windows[0]["label"], "main");
+    assert_eq!(windows[0]["create"], false);
+    assert!(windows[0].get("url").is_none());
+    let csp = config["app"]["security"]["csp"].as_str().unwrap();
+    let directives: Vec<_> = csp.split(';').map(str::trim).collect();
+    assert!(directives.contains(&"default-src 'none'"));
+    assert!(directives.contains(&"script-src 'self' 'wasm-unsafe-eval'"));
+    assert!(directives.contains(&"connect-src 'self' ipc: http://ipc.localhost"));
+    assert!(directives.contains(&"frame-src 'none'"));
     let caps = config["app"]["security"]["capabilities"]
         .as_array()
         .unwrap();
     assert_eq!(caps.len(), 1);
     assert_eq!(caps[0]["windows"], json!(["main"]));
+    assert!(caps[0].get("webviews").is_none());
     assert_eq!(caps[0]["local"], true);
     assert!(caps[0].get("remote").is_none());
     assert_eq!(

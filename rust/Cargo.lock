@@ -599,6 +599,8 @@ name = "cashpilot-desktop"
 version = "0.1.0"
 dependencies = [
  "cashpilot-contracts",
+ "cashpilot-dashboard",
+ "cashpilot-demo",
  "cashpilot-i18n",
  "serde",
  "serde_json",

@@ -1,4 +1,7 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    LazyLock,
+    atomic::{AtomicBool, Ordering},
+};
 
 use serde::Serialize;
 use tauri::{
@@ -14,6 +17,18 @@ use crate::{cli, tray};
 const TITLE: &str = "CashPilotClub Desktop";
 const WINDOW: &str = "main";
 const INSTANCE_ID: &str = "com.cashpilot.desktop.window";
+
+#[tauri::command]
+async fn demo_dashboard() -> Result<cashpilot_dashboard::Dashboard, &'static str> {
+    // The synthetic snapshot is immutable. Share one initialization, including
+    // a failed result, across concurrent requests and page reloads.
+    static SNAPSHOT: LazyLock<Result<cashpilot_dashboard::Dashboard, &'static str>> =
+        LazyLock::new(cashpilot_demo::desktop_dashboard);
+
+    tauri::async_runtime::spawn_blocking(|| LazyLock::force(&SNAPSHOT).clone())
+        .await
+        .map_err(|_| "demo-dashboard-worker-failed")?
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -86,6 +101,18 @@ fn install_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+fn is_local_navigation(url: &tauri::Url) -> bool {
+    #[cfg(target_os = "windows")]
+    let origin = ("http", Some("tauri.localhost"));
+    #[cfg(not(target_os = "windows"))]
+    let origin = ("tauri", Some("localhost"));
+
+    (url.scheme(), url.host_str()) == origin
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
 pub fn run(launch: cli::Launch) -> tauri::Result<()> {
     if launch.resume_setup {
         eprintln!("CashPilotClub Desktop: the setup checklist is unavailable in this build");
@@ -110,6 +137,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
+            demo_dashboard,
             desktop_info,
             take_setup_resume,
             set_tray_locale
@@ -119,21 +147,41 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             let config = &app.config().app.windows[0];
             WebviewWindowBuilder::from_config(app, config)?
                 .prevent_overflow()
-                .on_navigation(|url| {
-                    #[cfg(target_os = "windows")]
-                    let origin = ("http", Some("tauri.localhost"));
-                    #[cfg(not(target_os = "windows"))]
-                    let origin = ("tauri", Some("localhost"));
-
-                    (url.scheme(), url.host_str()) == origin
-                        && url.port().is_none()
-                        && url.username().is_empty()
-                        && url.password().is_none()
-                })
+                .on_navigation(is_local_navigation)
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .on_download(|_, _| false)
                 .build()?;
             Ok(())
         })
         .run(tauri::generate_context!())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_bundled_origin_can_navigate() {
+        let origin = if cfg!(target_os = "windows") {
+            "http://tauri.localhost"
+        } else {
+            "tauri://localhost"
+        };
+        let allowed = |url: &str| is_local_navigation(&tauri::Url::parse(url).unwrap());
+        assert!(allowed(&format!("{origin}/index.html")));
+        assert!(!allowed(&format!("{origin}:8080/")));
+        assert!(!allowed(&format!("{origin}.example.org/")));
+        assert!(!allowed("https://example.org/"));
+        assert!(!allowed("about:blank"));
+    }
+
+    #[test]
+    fn demo_command_returns_a_stable_snapshot() {
+        let snapshot = tauri::async_runtime::block_on(demo_dashboard()).unwrap();
+        assert!(!snapshot.services.is_empty());
+        assert_eq!(
+            tauri::async_runtime::block_on(demo_dashboard()),
+            Ok(snapshot)
+        );
+    }
 }

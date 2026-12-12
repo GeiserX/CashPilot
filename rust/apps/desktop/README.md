@@ -1,8 +1,9 @@
 # CashPilotClub Desktop
 
-This shell embeds the shared Leptos CSR demo. All dashboard readings are
-synthetic. The shell opens no listener and has no service, data migration,
-keychain, container, VM, installation, startup or update operations.
+This shell embeds the shared Leptos CSR demo. The native demo replays
+synthetic readings through a temporary SQLite database. It leaves existing
+data untouched. The shell opens no listener and has no service, keychain,
+container, VM, installation, startup or update operations.
 
 ## Build boundaries
 
@@ -21,11 +22,14 @@ and tray support. On Linux use a desktop session with D-Bus and AppIndicator.
 Windows needs an installed WebView2 runtime.
 
 ```sh
-sh apps/web/build.sh csr
+sh apps/web/build.sh desktop
 cargo build --locked --offline -p cashpilot-desktop --features gui
+cargo test --locked --offline -p cashpilot-desktop --features gui
 ```
 
-The GUI embeds `../web/dist` with Tauri's custom protocol. It has no
+Both the `desktop` and standalone `csr` builds write to `../web/dist`.
+Build `desktop` last so the GUI embeds the IPC client. The GUI serves the
+assets with Tauri's custom protocol. It has no
 development server URL. The native frame supplies move, minimize and close
 controls while the shared page lacks title bar controls. Closing the last
 window ends the shell. Show restores and focuses the window. Quit exits.
@@ -40,16 +44,24 @@ The single-instance plugin runs before window creation. Its callback can
 bring the window forward and signal a resume request. It never sends raw
 arguments or a working directory to the page.
 
-Only the local main window has command permissions.
+Only the local main window has command permissions. Its webview accepts
+navigation only within the bundled origin and denies new windows. The
+desktop client uses `window.__TAURI__.core.invoke("demo_dashboard")`
+without arguments. Tauri exposes this API through `withGlobalTauri`.
 
 | Command | Contract |
 | --- | --- |
+| `demo_dashboard` | Returns the synthetic `cashpilot_dashboard::Dashboard` from the native demo. |
 | `desktop_info` | Returns `name`, `version` and `setupAvailable`. An unstamped build returns an empty version. The optional compile-time tag is `CASHPILOT_BUILD_TAG`. |
 | `take_setup_resume` | Returns and clears the pending `--resume-setup` boolean. Listen for `setup:resume` before the first read and read again on each event. |
 | `set_tray_locale` | Accepts a supported picker code in `locale` and changes Show and Quit for this session. |
 
-The current demo does not invoke these commands. A resume request records
-intent only. There is no setup checklist, journal or RunOnce integration.
+The first call runs `cashpilot_demo::desktop_dashboard` on Tauri's blocking
+pool. Concurrent calls and reloads share one result for the life of the
+process. The promise rejects with the demo's static error message on failure
+or `demo-dashboard-worker-failed` if the worker fails. Restart the shell to
+retry initialization. A resume request records intent only. There is no
+setup checklist, journal or RunOnce integration.
 
 ## Package compatibility
 
