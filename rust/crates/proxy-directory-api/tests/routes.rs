@@ -286,6 +286,9 @@ async fn only_observed_worker_results_change_copy_status() {
             .await["status"],
         "started"
     );
+    // The same deployed copy that starts with {} refuses an unsupported option.
+    h.call("POST", "/4/copies/7/demo/start", json!({"extra":true}), 501)
+        .await;
     h.call("DELETE", "/4", Value::Null, 409).await;
     assert_eq!(
         h.call("DELETE", "/4/copies/7/demo", Value::Null, 202).await["status"],
@@ -336,8 +339,6 @@ async fn refused_missing_and_unsupported_inputs_do_not_create_records() {
     h.fixture["services"][0]["prohibited"] = json!(false);
     h.fixture["services"][0]["records"] = json!([]);
     h.call("POST", "/4/copies", body, 409).await;
-    h.call("POST", "/4/copies/7/demo/start", json!({"extra":true}), 501)
-        .await;
     assert_eq!(h.list().await["proxies"][0]["copies"], json!([]));
     h.fixture["workers"][0]["line"] = json!("unmarked");
     h.call("GET", "", Value::Null, 422).await;
