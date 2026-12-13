@@ -76,8 +76,10 @@ fn assemble(catalog: Router) -> Router {
     let app = Router::new();
 
     #[cfg(feature = "control")]
+    let control = group!(cashpilot_service_control_api, "service-control");
+    #[cfg(feature = "control")]
     let app = app
-        .merge(group!(cashpilot_service_control_api, "service-control"))
+        .merge(control.clone())
         .merge(group!(cashpilot_claims_api, "claims"))
         .merge(group!(cashpilot_worker_directory_api, "worker-directory"))
         .merge(group!(cashpilot_import_api, "import"))
@@ -94,10 +96,23 @@ fn assemble(catalog: Router) -> Router {
         .merge(group!(cashpilot_restore_api, "restore"))
         .merge(group!(cashpilot_api_docs_api, "api-docs"));
 
-    app.merge(group!(cashpilot_catalog_api, "catalog", catalog))
+    let app = app
+        .merge(group!(cashpilot_catalog_api, "catalog", catalog))
         .merge(group!(cashpilot_readings_api, "readings"))
         .merge(group!(cashpilot_activity_api, "activity"))
         .merge(group!(cashpilot_updates_api, "updates"))
         .merge(group!(cashpilot_payout_registry_api, "payout-registry"))
-        .merge(group!(cashpilot_fleet_summary_api, "fleet-summary"))
+        .merge(group!(cashpilot_fleet_summary_api, "fleet-summary"));
+
+    // Starlette tries the next route when a literal path lacks the method, but
+    // axum stops at the literal. Send DELETE at the catalog literals to the
+    // control router, where it matches /api/services/{slug} as in Python.
+    #[cfg(feature = "control")]
+    let app = ["/api/services/available", "/api/services/deployed"]
+        .into_iter()
+        .fold(app, |app, path| {
+            app.route(path, axum::routing::delete_service(control.clone()))
+        });
+
+    app
 }
