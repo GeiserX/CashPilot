@@ -2954,7 +2954,9 @@ desktop_persist_first() {
   render_wrapper >"$WRAPPER.new"
   chmod 0755 "$WRAPPER.new"
   mv -f "$WRAPPER.new" "$WRAPPER"
-  mkdir -p "$DESKTOP_DIR"
+  # Made readable at once: under a umask of 077 it would be root's alone until
+  # the chmod, and Desktop could not read a folder an install stopped in.
+  [ -d "$DESKTOP_DIR" ] || mkdir -m 0755 "$DESKTOP_DIR"
   chown 0:0 "$DESKTOP_DIR"
   chmod 0755 "$DESKTOP_DIR"
   INSTALL_ID=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
@@ -3266,15 +3268,29 @@ install_absent() {
     die "a remove did not finish, so a disk may still be left. Finish it first: sudo $BIN remove"
   fi
   # One Secure VM per computer, whichever product set it up.
-  # An older install that stopped before its wrapper left the folder alone:
-  # $BIN, or this script itself, then runs the same remove.
   if [ -e "$DESKTOP_DIR" ]; then
-    local undo="sudo $WRAPPER remove"
-    if [ ! -x "$WRAPPER" ]; then
-      if [ -x "$BIN" ]; then undo="sudo $BIN remove"; else undo="sudo bash $(readlink -f "$0") remove"; fi
+    local undo
+    if undo=$(desktop_undo_command); then
+      die "a Secure VM set up by CashPilot Desktop is here, or its removal did not finish. Undo it in Desktop first, or run: $undo"
     fi
-    die "a Secure VM set up by CashPilot Desktop is here, or its removal did not finish. Undo it in Desktop first, or run: $undo"
+    die "a Secure VM set up by CashPilot Desktop is here, or its removal did not finish, and no command to undo it is left on this computer. Run remove with a saved copy of this script: sudo bash cashpilot-vm remove"
   fi
+}
+
+# The command that undoes a Desktop install from a shell, for a folder that
+# blocks the install. The wrapper runs $BIN, so it counts only with $BIN
+# there; $BIN alone runs the same remove. An older install that stopped
+# before both left the folder alone: then this script's own file, quoted for
+# the shell (it can sit in a folder named anything). Not in Desktop mode,
+# where that file is Desktop's temporary copy, gone once this run ends.
+# Fails when no command exists.
+desktop_undo_command() {
+  local self
+  if [ -x "$WRAPPER" ] && [ -x "$BIN" ]; then echo "sudo $WRAPPER remove"; return 0; fi
+  if [ -x "$BIN" ]; then echo "sudo $BIN remove"; return 0; fi
+  is_desktop && return 1
+  self=$(readlink -f "$0" 2>/dev/null) && [ -f "$self" ] || return 1
+  printf 'sudo bash %q remove\n' "$self"
 }
 
 check_resources() {

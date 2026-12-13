@@ -5809,14 +5809,13 @@ if (desktop_persist_first) 2>/dev/null; then :; else echo "refused wrote=$([ -e 
     assert _ok(_desktop(body, listing, env={"CPVM_SCRIPT": str(SCRIPT)})).strip() == want
 
 
-@pytest.mark.parametrize("fail", ["none", "script", "wrapper", "older-install"])
+@pytest.mark.parametrize("fail", ["none", "script", "wrapper"])
 def test_a_desktop_install_makes_its_folder_only_once_undo_can_run(fail):
     # While $DESKTOP_DIR is there, install_absent refuses another install and
     # Desktop offers Undo, which runs the wrapper. An install that stops
     # before the wrapper is in place must not leave the folder: nothing could
     # then undo it, and nothing could install again. The wrapper and the
-    # script it runs come first; the folder last. A folder an older install
-    # left alone gets a command that runs without the wrapper.
+    # script it runs come first; the folder last.
     body = r"""
 F=$1
 readlink() { echo "$CPVM_SCRIPT"; }; chown() { :; }; sysctl() { echo 1; }; render_wrapper() { echo wrapper; }
@@ -5827,7 +5826,7 @@ case "$F" in
 esac
 # Not in a condition, so set -e stops the install at the failed step, as in cmd_install.
 set +e
-if [ "$F" = older-install ]; then mkdir -p "$DESKTOP_DIR"; else (set -e; desktop_persist_first) 2>/dev/null; fi
+(set -e; desktop_persist_first) 2>/dev/null
 for f in "$DESKTOP_DIR" "$WRAPPER" "$BIN"; do if [ -e "$f" ]; then echo "HAVE ${f#"$T"/}"; fi; done
 load_conf() { return 1; }
 (install_absent) 2>&1 | sed -n "s|.*or run: |UNDO |p" | sed "s|$T/|T/|"
@@ -5838,8 +5837,67 @@ true
         "none": ["HAVE desktop", "HAVE wrapper", "HAVE bin", "UNDO sudo T/wrapper remove"],
         "script": [],
         "wrapper": ["HAVE bin"],
-        "older-install": ["HAVE desktop", f"UNDO sudo bash {SCRIPT} remove"],
     }[fail]
+    assert out == want, out
+
+
+def test_a_desktop_folder_an_install_stopped_in_is_readable_under_any_umask():
+    # The install stops right after it made the folder (chown failed). Under a
+    # umask of 077 the folder must still read as 0755, or Desktop cannot see
+    # what is in it.
+    body = r"""
+readlink() { echo "$CPVM_SCRIPT"; }; chown() { return 1; }; sysctl() { echo 1; }; render_wrapper() { echo wrapper; }
+firewalld_saved_trusted() { echo docker0; }; install_step() { :; }; PKG_MANAGER=apt
+umask 077
+set +e
+(set -e; desktop_persist_first) 2>/dev/null
+stat -c %a "$DESKTOP_DIR"
+"""
+    assert _ok(_desktop(body, env={"CPVM_SCRIPT": str(SCRIPT)})).split() == ["755"]
+
+
+@pytest.mark.parametrize(
+    "case", ["both", "wrapper-without-bin", "bin-only", "semicolon-folder", "spaces", "desktop-copy", "no-self"]
+)
+def test_the_undo_command_for_a_blocking_folder_exists_and_is_one_safe_command(case):
+    # A folder blocks the install. The message names a command the user runs
+    # as root: one that exists, with this script's path quoted when that is
+    # the command. A path is never spliced in raw ("; id" would run as root),
+    # and Desktop's temporary copy of the script is never named.
+    body = r"""
+C=$1; mkdir -p "$DESKTOP_DIR"; load_conf() { return 1; }
+printf '#!/bin/sh\n' >"$T/w"; chmod 755 "$T/w"
+case "$C" in
+  both) cp "$T/w" "$WRAPPER"; cp "$T/w" "$BIN" ;;
+  wrapper-without-bin) cp "$T/w" "$WRAPPER" ;;
+  bin-only) cp "$T/w" "$BIN" ;;
+esac
+SELF="$T/x;id/cashpilot-vm"
+case "$C" in spaces | wrapper-without-bin) SELF="$T/my saved copy/cash pilot vm" ;; esac
+mkdir -p "${SELF%/*}"; cp "$T/w" "$SELF"
+DESKTOP=0; [ "$C" != desktop-copy ] || DESKTOP=1
+if [ "$C" = no-self ]; then readlink() { return 1; }; else readlink() { echo "$SELF"; }; fi
+msg=$( (install_absent) 2>&1 || true)
+undo=$(sed -n 's/.*or run: //p' <<<"$msg")
+if [ -z "$undo" ]; then
+  grep -q "no command to undo it is left" <<<"$msg" && echo NONE
+  grep -qF "$T" <<<"$msg" && echo "LEAKED-PATH"
+  exit 0
+fi
+# How a shell reads it: one command and its words, nothing more.
+eval "words=( $undo )"
+printf 'WORD %s\n' "${words[@]}" | sed "s|$T/|T/|"
+"""
+    out = _ok(_desktop(body, case)).splitlines()
+    want = {
+        "both": ["WORD sudo", "WORD T/wrapper", "WORD remove"],
+        "wrapper-without-bin": ["WORD sudo", "WORD bash", "WORD T/my saved copy/cash pilot vm", "WORD remove"],
+        "bin-only": ["WORD sudo", "WORD T/bin", "WORD remove"],
+        "semicolon-folder": ["WORD sudo", "WORD bash", "WORD T/x;id/cashpilot-vm", "WORD remove"],
+        "spaces": ["WORD sudo", "WORD bash", "WORD T/my saved copy/cash pilot vm", "WORD remove"],
+        "desktop-copy": ["NONE"],
+        "no-self": ["NONE"],
+    }[case]
     assert out == want, out
 
 
