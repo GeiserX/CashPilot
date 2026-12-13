@@ -5410,6 +5410,39 @@ cat "$T/at-grant"
 
 
 @needs_flock
+@pytest.mark.parametrize("start", ["yes", "no"])
+def test_start_while_a_leaking_proof_still_runs_is_not_undone_by_the_proofs_end(start):
+    # A probe answers the guest from past the fence: the proof cuts and holds
+    # at once. The user clicks Start while the proof's other probes still
+    # run: Start takes the hold back under the fence lock, moves gen, and the
+    # guard raises the link. The proof's end must not hold and cut again, or
+    # Start does nothing until a second click. Without Start the leak stays
+    # held and cut.
+    body = r"""
+START=$1; echo 5 >"$RUN_DIR/cut.count"; echo 3 >"$RUN_DIR/gen"
+cat >>"$T/stubs.sh" <<'STUB'
+write_status() { :; }; canary_stop() { :; }; systemctl() { :; }
+guard_pass() { link_lock; nsx ip link set cpvm-tap up; link_unlock; }
+STUB
+source "$T/stubs.sh"
+selftest_once() {
+  selftest_hold_answer "192.168.1.10 22 reached" "lan 192.168.1.10 22"
+  [ -e "$T/down" ] && [ -e "$STATE/leak" ] && echo "CUT-AT-PROBE"
+  [ "$START" = no ] || child desktop_start
+  SELFTEST_LINES="FAIL  lan 192.168.1.10:22 answered the guest (reached)"$'\n'; return 1
+}
+proof_desktop || true
+grep -o '"leak": [a-z]*' "$RUN_DIR/proof.json"
+[ -e "$T/down" ] && echo DOWN || echo UP
+leak_held && echo HELD || echo NOT-HELD
+echo "gen=$(gen_read)"
+"""
+    out = _two_process(body, True, start).splitlines()
+    want = ["UP", "NOT-HELD", "gen=4"] if start == "yes" else ["DOWN", "HELD", "gen=3"]
+    assert out == ["CUT-AT-PROBE", '"leak": true', *want], out
+
+
+@needs_flock
 @pytest.mark.parametrize("finder", ["proof", "proof-marker-unwritable", "verify"])
 def test_a_confirmed_leak_takes_the_link_down_before_its_marker_and_holds_it(finder):
     # A proof or a plain Desktop verify sees a forbidden target answer the

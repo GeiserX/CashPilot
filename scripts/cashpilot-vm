@@ -929,12 +929,18 @@ leak_held() { [ -e "$STATE/leak" ] || [ -e "$RUN_DIR/leak" ]; }
 # stopped. Then the tap goes down once more: a raise that came between the
 # first lower and the hold read no hold, and the raise's own second look may
 # have come before the hold too. The bookkeeping under the lock is the
-# caller's.
+# caller's. LEAK_HOLD_WRITTEN says a hold was written: only then can a hold
+# that is gone have been taken back by Start.
+LEAK_HOLD_WRITTEN=0
 leak_hold() {
   nsx ip link set "$TAP" down 2>/dev/null || true
-  if ! { : >"$STATE/leak"; } 2>/dev/null; then
+  if { : >"$STATE/leak"; } 2>/dev/null; then
+    LEAK_HOLD_WRITTEN=1
+  else
     log "the leak's hold could not be written to $STATE; it is held under $RUN_DIR until the next boot"
-    if ! { mkdir -p "$RUN_DIR" && : >"$RUN_DIR/leak"; } 2>/dev/null; then
+    if { mkdir -p "$RUN_DIR" && : >"$RUN_DIR/leak"; } 2>/dev/null; then
+      LEAK_HOLD_WRITTEN=1
+    else
       log "FAILED: no hold for the leak could be written, so the guest is stopped"
       systemctl stop --no-block cashpilot-vm.service >/dev/null 2>&1 || true
     fi
@@ -2265,7 +2271,7 @@ proof_desktop() {
   # unreadable: nothing to prove now. The probes run outside the lock.
   snap0=$(fence_snapshot) || return 0
   [ "${snap0##* }" = up ] || return 0
-  gen0=$(awk '{print $2}' <<<"$snap0"); t0=$SECONDS
+  gen0=$(awk '{print $2}' <<<"$snap0"); t0=$SECONDS LEAK_HOLD_WRITTEN=0
   echo "$(date +%s) $gen0" >"$RUN_DIR/proof.attempt"
   # Who runs the proof, so a run killed past its EXIT trap (the OOM killer,
   # kill -9, systemd's timeout) never reads as running.
@@ -2289,10 +2295,12 @@ proof_desktop() {
   # A leak is cut and held before any wait (leak_hold), the moment its probe
   # answered: guard_connect reads the hold under the lock, before and after
   # a raise, so any later raise becomes a cut. systemd may kill this run
-  # during the wait below, and the leak must outlive that.
+  # during the wait below, and the leak must outlive that. A hold the probe
+  # already wrote is not written again here: Start may have taken it back
+  # since, and only the end look, under the lock, can tell.
   if [ "$leak" = true ]; then
     was=${SELFTEST_LEAK_WAS:-$(tap_state)}
-    leak_hold
+    [ "$LEAK_HOLD_WRITTEN" = 1 ] || leak_hold
   fi
   # The end look waits for the lock and keeps it through the write. 20 s at
   # most, so 90 s of probes and this wait stay inside the unit's 120 s.
@@ -2313,9 +2321,15 @@ proof_desktop() {
     "$(date +%s)" "$gen0" "$ok" "$leak" "$earners" "$(json_list "${plines[@]}")" >"$tmp" && mv -f "$tmp" "$RUN_DIR/proof.json"
   # The bookkeeping of the cut, under the lock: the count, the proven cut,
   # and the record for the page, by the tap as it was before this run
-  # lowered it. Without the lock the next pass proves the cut.
+  # lowered it. Without the lock the next pass proves the cut. Start takes
+  # the hold back and moves gen under this lock: a hold this run wrote that
+  # is gone, with gen moved, is Start's, and this run neither holds nor
+  # cuts again. The guard proves the new gen.
   if [ "$leak" = true ]; then
-    if [ "$LINK_LOCKED" = 1 ]; then
+    if [ "$LINK_LOCKED" = 1 ] && [ "$LEAK_HOLD_WRITTEN" = 1 ] && ! leak_held && [ "$(gen_read)" != "$gen0" ]; then
+      log "Start took back the leak's hold while the proof ran; the guard proves the fence again"
+    elif [ "$LINK_LOCKED" = 1 ]; then
+      leak_hold
       guard_cut "the proof found a leak" "$was" || true
     elif [ "$was" != down ]; then
       record_cut "the proof found a leak"
