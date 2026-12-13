@@ -1335,6 +1335,7 @@ write_status() {
 # PID the kernel gave to another process since never matches.
 proc_id() {
   local s
+  [[ "$1" =~ ^[0-9]+$ ]] || return 1
   s=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
   # The name in brackets may hold spaces, so the split starts after it, at
   # the state (field 3). With the PID put first, field 22, the start time,
@@ -2148,7 +2149,12 @@ proof_desktop() {
   echo "$(date +%s) $gen0" >"$RUN_DIR/proof.attempt"
   # Who runs the proof, so a run killed past its EXIT trap (the OOM killer,
   # kill -9, systemd's timeout) never reads as running.
-  proc_id $$ >"$RUN_DIR/proof.running" || true
+  # Written whole or not at all: a reader never sees half a marker.
+  if proc_id "$BASHPID" >"$RUN_DIR/proof.running.tmp"; then
+    mv -f "$RUN_DIR/proof.running.tmp" "$RUN_DIR/proof.running" || true
+  else
+    rm -f "$RUN_DIR/proof.running.tmp"
+  fi
   write_status || true
   trap 'rm -f "$RUN_DIR/proof.running"; canary_stop' EXIT
   PROOF_DEADLINE=$((t0 + 90)) GUEST_SSH_TIMEOUT=30 SELFTEST_HOLD_LEAK=1 selftest_once quiet || rc=1
