@@ -55,9 +55,9 @@ impl<'a> Target<'a> {
         if !review && !check_direct {
             return Ok(());
         }
+        let explicit = self.body.expected_containers.is_some();
         let mut targets = json!({});
         let mut lines = Vec::new();
-        let mut mismatch = false;
         for key in keys {
             if targets.get(&key).is_some() {
                 continue;
@@ -65,16 +65,23 @@ impl<'a> Target<'a> {
             if !review && !target_id(self.expected(&key)) {
                 return Err(self.fail(Code::UNPROCESSABLE_ENTITY, "api.expected_container_id_none"));
             }
-            let Some(target) = self.observed_target(&key) else {
-                targets[&key] = json!("none");
-                continue;
-            };
+            // No reported container is no container: `require_deploy_target`
+            // compares "none" (app/orchestrator.py:519-524).
+            let target = self.observed_target(&key).unwrap_or("none");
             if !review && self.expected(&key) == target {
                 continue;
             }
+            // An explicit approval that no longer matches is refused as the
+            // worker refuses it, with the current id (app/worker_api.py:2655-2659,
+            // forwarded by app/main.py:8460-8466).
+            if !review && explicit {
+                return Err(error(
+                    Code::CONFLICT,
+                    json!({"error":"deploy_target_changed","message":self.m.t("api.container_changed_needs_approval_review", &Value::Null),"current_container":target}),
+                ));
+            }
             targets[&key] = json!(target);
             if target == "none" {
-                mismatch = true;
                 continue;
             }
             let label = if key.starts_with('p') {
@@ -88,12 +95,6 @@ impl<'a> Target<'a> {
             ));
         }
         if lines.is_empty() {
-            if mismatch && !review {
-                return Err(self.fail(
-                    Code::CONFLICT,
-                    "api.container_changed_needs_approval_review",
-                ));
-            }
             return Ok(());
         }
         let worker = self.w["name"]
@@ -132,6 +133,10 @@ impl<'a> Target<'a> {
                 .find(|e| visible && e["proxy_id"] == pid && slug_of(e) == self.slug)
                 .unwrap_or(&Value::Null);
             let held = &entry["held"];
+            let proxy = list(&self.f["proxies"])
+                .iter()
+                .find(|p| p["id"] == pid)
+                .unwrap_or(&Value::Null);
             let note = if present(&copy["removing_since"])
                 || present(&copy["stopped_by_cap"])
                 || held == true
@@ -159,15 +164,19 @@ impl<'a> Target<'a> {
                     ))
                 } else if !self.has("proxied_if_running") {
                     Some(self.m.t("api.worker_too_old_rebuild_without", &Value::Null))
+                } else if proxy["kind"] == "wireguard" && !self.has("proxy_wireguard") {
+                    // app/main.py:10078-10084 (`_require_kind_feature`, main.py:9633-9636).
+                    Some(self.m.t("api.worker_too_old_wireguard", &Value::Null))
+                } else if present(&proxy["state"]["capped_at"]) {
+                    // The proxy-wide cap, checked apart from the row's flag (app/main.py:10108-10109).
+                    Some(self.m.t("api.proxy_reached_traffic_cap_2", &Value::Null))
                 } else if self.expected(&key) == "none" {
                     Some(self.m.t(
                         "api.current_container_needs_replacement_approval",
                         &Value::Null,
                     ))
-                } else if self
-                    .observed_target(&key)
-                    .is_some_and(|actual| actual != self.expected(&key))
-                {
+                } else if self.observed_target(&key).unwrap_or("none") != self.expected(&key) {
+                    // An unreported copy reads "none", which never matches an approved id.
                     Some(
                         self.m
                             .t("api.container_changed_needs_approval_review", &Value::Null),
