@@ -670,7 +670,10 @@ def test_release_assets_attestation_retries_then_fails_the_job():
     assert second["if"] == "steps.attest.outcome == 'failure'"
     assert last["if"] == "steps.attest.outcome == 'failure' && steps.attest-2.outcome == 'failure'"
     ship = _step("publish", name="Upload the assets, then check them as a user would")
+    # A failed try can still report a bundle-path it never wrote, so each
+    # candidate counts only when its own try succeeded, in try order.
     assert ship["env"]["BUNDLE"] == (
-        "${{ steps.attest.outputs.bundle-path || steps.attest-2.outputs.bundle-path"
-        " || steps.attest-3.outputs.bundle-path }}"
+        "${{ (steps.attest.outcome == 'success' && steps.attest.outputs.bundle-path)"
+        " || (steps.attest-2.outcome == 'success' && steps.attest-2.outputs.bundle-path)"
+        " || (steps.attest-3.outcome == 'success' && steps.attest-3.outputs.bundle-path) }}"
     )
