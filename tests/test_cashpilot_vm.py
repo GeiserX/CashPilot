@@ -2944,6 +2944,29 @@ def test_remove_does_not_take_a_process_that_only_names_the_guest_for_a_running_
     assert "HAVE desktop" not in r["lines"]
 
 
+def test_remove_kills_only_the_guests_qemu_never_a_command_that_names_it():
+    # 4242 is the guest's QEMU; 5151 is an admin's `watch pgrep -af
+    # process=cashpilot-vm`. Undo stops the guest, and leaves the admin's
+    # command alone: no kill of 5151, and no pkill by the guest's name.
+    r = _remove_run(
+        _DESKTOP_INSTALLED.replace("write_install_json", "L_USER_CREATED=false L_IP_FORWARD_WAS=1; write_install_json")
+        + r"""
+pgrep() { [ -e "$T/qemu-gone" ] || echo 4242; echo 5151; }
+readlink() {
+  case "$1" in
+    /proc/4242/exe) echo /usr/bin/qemu-system-x86_64 ;; /proc/5151/exe) echo /usr/bin/watch ;;
+    *) command readlink "$@" ;;
+  esac
+}
+kill() { call "kill $*"; case " $* " in *" 4242 "*) touch "$T/qemu-gone" ;; esac; }
+pkill() { call "pkill $*"; }
+"""
+    )
+    calls = [ln[5:] for ln in r["lines"] if ln.startswith("CALL ")]
+    assert any(c.startswith("kill") and "4242" in c for c in calls), calls
+    assert not any("5151" in c or c.startswith("pkill") for c in calls), calls
+
+
 @pytest.mark.parametrize("fw", [True, False])
 def test_remove_reports_only_what_was_there_to_take_out(fw):
     # No firewalld entry and no host chain: neither is reported as removed.

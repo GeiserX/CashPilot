@@ -4733,7 +4733,10 @@ cmd_remove() {
   # Everything below also runs for a half-finished install. A guard pass stops
   # when the config is gone; the marker keeps the disk path until the disk goes.
   if [ -f "$CONF" ]; then mv -f "$CONF" "$CONF.removing"; fi
-  pkill -f 'process=cashpilot-vm' 2>/dev/null || true
+  # The guest's QEMU only: a command that merely names the guest (an
+  # admin's `watch pgrep -af process=cashpilot-vm`) is not the guest's.
+  local qpid
+  for qpid in $(guest_qemu_pids 2>/dev/null || true); do kill "$qpid" 2>/dev/null || true; done
   [ -n "${NET_BASE:-}" ] || { NET_BASE=10.213.0; derive_net; }
   HOST_PORT=${HOST_PORT:-0}
   # The host's rules and the namespace go under the fence lock, after the
