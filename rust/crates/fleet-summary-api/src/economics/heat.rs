@@ -56,13 +56,15 @@ impl Heat {
                 parsed["cop"] = json!(cop);
             }
             "fuel" => {
-                let Some((price, fx)) = number(&result.settings["heat_price"])
+                let Some(price) = number(&result.settings["heat_price"])
                     .filter(|n| *n > 0.0)
                     .zip(rate)
+                    .map(|(price, fx)| price * fx)
+                    .filter(|p| p.is_finite() && *p > 0.0)
                 else {
                     return result;
                 };
-                parsed["price"] = json!(price * fx);
+                parsed["price"] = json!(price);
             }
             _ => return result,
         }

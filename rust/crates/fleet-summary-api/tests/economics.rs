@@ -137,3 +137,49 @@ async fn external_devices_keep_unpriced_estimates_distinct_from_credited_days() 
     assert_eq!(result["monthly_net"], 6.54);
     assert!(result["lan_miners_monthly_cost"].is_null());
 }
+
+#[tokio::test]
+async fn overflowing_fuel_heat_price_is_not_activated() {
+    let result = economics(json!({
+        "today": "2026-12-15",
+        "rates_usd": {"EUR": 2.0},
+        "config": {
+            "power_currency": "EUR",
+            "power_price_per_kwh": "0.10",
+            "worker_1_watts": "100",
+            "worker_1_heat": "fuel",
+            "worker_1_heat_price": "1e308",
+            "worker_1_heat_months": "12"
+        },
+        "workers": [{"id": 1, "name": "box", "status": "online", "containers": [{"slug": "a"}]}],
+        "earned": {"a": 10}
+    }))
+    .await;
+    let row = &result["machines"][0];
+    assert!(row.get("heat").is_none());
+    assert!(row.get("heat_credit").is_none());
+    assert!(row.get("heat_covers_all_in_season").is_none());
+}
+
+#[tokio::test]
+async fn overflowing_rent_conversion_matches_oracle_without_losing_money() {
+    let result = economics(json!({
+        "rates_usd": {"EUR": 2.0},
+        "config": {
+            "power_currency": "EUR",
+            "worker_1_unmetered": "true",
+            "worker_1_rent": "1e308",
+            "worker_1_rent_currency": "EUR"
+        },
+        "workers": [{"id": 1, "name": "box", "status": "online", "containers": [{"slug": "a"}]}],
+        "earned": {"a": 10},
+        "measured": ["a"]
+    }))
+    .await;
+    let row = &result["machines"][0];
+    assert_eq!(row["verdict"], "not_metered");
+    assert!(row["monthly_cost"].is_null());
+    assert!(row["monthly_net"].is_null());
+    assert_eq!(result["losing_money"], json!([]));
+    assert_eq!(result["cost_unknown_for"], 0);
+}
