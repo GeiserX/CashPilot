@@ -1225,15 +1225,19 @@ firewalld_saved_trusted() {
 # ---------------------------------------------------------------------------
 
 write_guard_state() {
-  local state=$1 reason=$2
+  local state=$1 reason=$2 path=${3:-}
   mkdir -p "$RUN_DIR"
   printf '{"state": %s, "reason": %s, "checked_at": %s}\n' \
     "$(json_str "$state")" "$(json_str "$reason")" "$(date +%s)" >"$RUN_DIR/fence.json.tmp"
   mv "$RUN_DIR/fence.json.tmp" "$RUN_DIR/fence.json"
   # The same, one line each, for write_status, with the boot-clock time of
   # the check: a later status write must not make an old result look fresh.
+  # Then the path this result is about, in the same file: an ok goes with the
+  # network its pass checked ($3), never with a later read, or a network
+  # change that gen does not show yet would carry the old ok to Desktop.
   if is_desktop; then
-    printf '%s\n%s\n%s\n' "$state" "${reason//$'\n'/ }" "$(uptime_now || true)" >"$RUN_DIR/guard.state.tmp" && mv -f "$RUN_DIR/guard.state.tmp" "$RUN_DIR/guard.state"
+    [ -n "$path" ] || path=$(status_path_json)
+    printf '%s\n%s\n%s\n%s\n' "$state" "${reason//$'\n'/ }" "$(uptime_now || true)" "$path" >"$RUN_DIR/guard.state.tmp" && mv -f "$RUN_DIR/guard.state.tmp" "$RUN_DIR/guard.state"
   fi
 }
 
@@ -1305,16 +1309,39 @@ proof_running() {
   [ "$now" = "$want" ]
 }
 
+# The host's network as status.json's path: the guest's way out, the main
+# default route and the host's addresses, which Desktop compares with its own
+# view. One line.
+status_path_json() {
+  local path="" uplink="" gw="" main_default=null addrs=() a v
+  if path=$(guest_path 2>/dev/null); then read -r uplink gw <<<"$path"; fi
+  v=$(ip -4 route show default table main 2>/dev/null | awk 'NR == 1 {
+    d = ""; g = ""; for (i = 2; i < NF; i++) { if ($i == "dev") d = $(i + 1); if ($i == "via") g = $(i + 1) }
+    print d, g }')
+  if [ -n "$v" ]; then
+    read -r a v <<<"$v"
+    main_default="{\"dev\": $(json_str "$a"), \"gateway\": $(json_str "$v")}"
+  fi
+  while read -r a; do [ -n "$a" ] && addrs+=("$a"); done < <(host_addrs 2>/dev/null || true)
+  printf '{"uplink": %s, "gateway": %s, "main_default": %s, "addrs": %s}\n' \
+    "$(json_str "$uplink")" "$(json_str "$gw")" "$main_default" "$(json_list "${addrs[@]}")"
+}
+
+# No path recorded with the guard's result (none yet, or a guard.state an
+# older script wrote): one that matches no network, so no ok is trusted.
+NO_PATH_JSON='{"uplink": "", "gateway": "", "main_default": null, "addrs": []}'
+
 status_json() {
   local install_id="" boot_id="" up="" gen=0 state=unknown reason="" host_rules=failed guest=stopped stopped=false
-  local inet=null ginet=null path="" uplink="" gw="" main_default=null addrs=() a running=false v
+  local inet=null ginet=null path="" running=false v
   [ -f "$DESKTOP_DIR/install.json" ] && install_id=$(ij_str install_id "$DESKTOP_DIR/install.json")
   boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)
   read -r v 2>/dev/null <"$RUN_DIR/gen" || v=""
   [[ "$v" =~ ^[0-9]+$ ]] && gen=$v
   if [ -f "$RUN_DIR/guard.state" ]; then
-    { read -r state; read -r reason; read -r up; } <"$RUN_DIR/guard.state" || true
+    { read -r state; read -r reason; read -r up; read -r path; } <"$RUN_DIR/guard.state" || true
   fi
+  [ "${path:0:1}" = "{" ] || path=$NO_PATH_JSON
   [[ "$up" =~ ^[0-9]+(\.[0-9]+)?$ ]] || up=null
   read -r v 2>/dev/null <"$RUN_DIR/host_rules" || v=""
   [ "$v" = ok ] && host_rules=ok
@@ -1325,21 +1352,11 @@ status_json() {
   read -r v 2>/dev/null <"$RUN_DIR/guest_internet_up" || v=""
   [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] && ginet=$v
   proof_running && running=true
-  if path=$(guest_path 2>/dev/null); then read -r uplink gw <<<"$path"; fi
-  v=$(ip -4 route show default table main 2>/dev/null | awk 'NR == 1 {
-    d = ""; g = ""; for (i = 2; i < NF; i++) { if ($i == "dev") d = $(i + 1); if ($i == "via") g = $(i + 1) }
-    print d, g }')
-  if [ -n "$v" ]; then
-    read -r a v <<<"$v"
-    main_default="{\"dev\": $(json_str "$a"), \"gateway\": $(json_str "$v")}"
-  fi
-  while read -r a; do [ -n "$a" ] && addrs+=("$a"); done < <(host_addrs 2>/dev/null || true)
   printf '{"schema": 1, "install_id": %s, "boot_id": %s, "checked_at": %s, "checked_up": %s, "gen": %s,\n' \
     "$(json_str "$install_id")" "$(json_str "$boot_id")" "$(date +%s)" "$up" "$gen"
   printf ' "guard": {"state": %s, "reason": %s}, "tap": %s, "guest": %s, "stopped": %s, "host_rules": %s,\n' \
     "$(json_str "$state")" "$(json_str "$reason")" "$(json_str "$(tap_state)")" "$(json_str "$guest")" "$stopped" "$(json_str "$host_rules")"
-  printf ' "internet_ok_up": %s, "guest_internet_up": %s, "path": {"uplink": %s, "gateway": %s, "main_default": %s, "addrs": %s},\n' \
-    "$inet" "$ginet" "$(json_str "$uplink")" "$(json_str "$gw")" "$main_default" "$(json_list "${addrs[@]}")"
+  printf ' "internet_ok_up": %s, "guest_internet_up": %s, "path": %s,\n' "$inet" "$ginet" "$path"
   printf ' "cuts": %s, "last_cut": %s, "proof_running": %s, "proof": %s}\n' \
     "$(json_file_or "$RUN_DIR/cuts.json" "[" "[]")" "$(json_file_or "$RUN_DIR/last_cut.json" "{" null)" \
     "$running" "$(json_file_or "$RUN_DIR/proof.json" "{" null)"
@@ -1498,7 +1515,7 @@ guard_gen_own() {
 
 # The inputs of the network this pass checked (Desktop mode), and the netwatch
 # event count noted before them.
-PASS_INPUTS="" PASS_EVENTS=""
+PASS_INPUTS="" PASS_EVENTS="" PASS_PATH=""
 # Raises the guest's link under the fence lock, which ends the pass's hold of
 # it. In Desktop mode only while gen holds what this pass noted plus its own
 # increments, and while the network reads as the one this pass checked: a
@@ -1660,6 +1677,10 @@ guard_check() {
     # handled here as net-changed would: cut, and gen moves.
     inputs=$(path_inputs 2>/dev/null) || inputs=unreadable
     PASS_INPUTS=$inputs
+    # The path status.json gets with this pass's ok, read after the event
+    # count the pass noted: a change since then moves that count, and
+    # guard_pass_current lets no ok through.
+    PASS_PATH=$(status_path_json)
     if [ -f "$RUN_DIR/path.inputs" ] && [ "$inputs" != "$(cat "$RUN_DIR/path.inputs" 2>/dev/null || true)" ]; then
       guard_cut "the network changed" || { guard_fail "could not cut the guest"; return 1; }
       guard_gen_own || { guard_fail "the generation counter could not be written"; return 1; }
@@ -1786,7 +1807,7 @@ guard_check() {
       link_unlock
       return 2
     fi
-    write_guard_state ok "$reason"
+    write_guard_state ok "$reason" "$PASS_PATH"
     write_status || warn "the status for Desktop could not be written"
     link_unlock
     guest_restart_if_halted
