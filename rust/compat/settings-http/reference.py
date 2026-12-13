@@ -182,6 +182,7 @@ def restore_worker(row):
 def restore_storage(scenario):
     """One virtual staging slot. Keep both handlers and the entire preview calculation."""
     import aiosqlite
+
     from app import database, main
 
     for step in scenario.steps:
