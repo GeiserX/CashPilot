@@ -11,8 +11,8 @@ Checked, in every page under docs/ (English and docs/i18n/<locale>/), except
 the pages in SKIPPED:
 
 * no table row holds an earnings range: a "Monthly range" row, or a cell that
-  is a money range starting at zero ("$0 - $5 (estimate)", "0 - 2 EUR"), in any
-  language;
+  is a money range ("$0 - $5 (estimate)", "0 - 2 EUR"), in any language, unless
+  the row's label names a cost ("| Hardware cost | $200-500 |");
 * no sentence states a money amount per hour, day, week, month or year, or a
   "typical", "average", "estimate" or "ceiling" amount (the patterns of
   tests/test_catalog_no_typical_earnings.py, which guards the catalogue text);
@@ -83,6 +83,35 @@ def _range_cell(cell: str) -> bool:
 
 RANGE_LABEL = re.compile(r"^\s*monthly\s+(?:range|earnings|estimate)\b", re.IGNORECASE)
 
+# Words that say an amount is a cost, a fee or a price, not earnings, in the
+# docs' 20 languages. A table row whose label holds one ("| Hardware cost |
+# $200-500 |") may state a range, and a translated sentence that holds one just
+# before its amount ("Strom kostet 20 $ im Monat") may state a monthly figure.
+COST_WORDS = re.compile(
+    r"\b(?:fees?|minimum|min|payouts?|withdrawals?|threshold|hardware|stake|price[ds]?|bonus|costs?|rent"
+    r"|electricity|power|bill)\b"  # en
+    r"|cost[oe]s?|cuesta|precio|tarifa|comisi[oó]n|electricidad"  # es
+    r"|kosten|kostet|preis|geb[uü]hr|strom"  # de
+    r"|co[uû]t(?:e|ent)?|prix|frais|[ée]lectricit[ée]"  # fr
+    r"|costa|prezzo|commissione|elettricit[àa]"  # it
+    r"|custos?|custa|pre[çc]o|taxa|energia"  # pt-BR
+    r"|kost\b|prijs|stroom"  # nl
+    r"|koszt\w*|cena|op[łl]at\w*|pr[aą]d"  # pl
+    r"|сто[иі]\w*|цен\w*|комисси\w*|электричеств\w*"  # ru
+    r"|варт[іо]ст\w*|кошту\w*|ціна|комісі\w*|електро\w*"  # uk
+    r"|maliyet\w*|fiyat\w*|[üu]cret\w*|elektrik"  # tr
+    r"|تكلف\w*|سعر|رسوم|كهرباء"  # ar
+    r"|लागत|कीमत|शुल्क|बिजली"  # hi
+    r"|biaya|harga|listrik"  # id
+    r"|gastos|presyo|bayad|kuryente"  # fil
+    r"|費用|コスト|価格|料金|電気代|電力"  # ja
+    r"|비용|가격|요금|수수료|전기"  # ko
+    r"|ค่าใช้จ่าย|ราคา|ค่าธรรมเนียม|ค่าไฟ"  # th
+    r"|chi phí|tiền điện|giá"  # vi
+    r"|成本|费用|价格|电费|手续费",  # zh-Hans
+    re.IGNORECASE,
+)
+
 
 def range_rows(markdown: str) -> list[str]:
     """Every table row of ``markdown`` that states an earnings range."""
@@ -91,7 +120,8 @@ def range_rows(markdown: str) -> list[str]:
         if not line.lstrip().startswith("|"):
             continue
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if any(RANGE_LABEL.match(c) for c in cells) or any(_range_cell(c) for c in cells[1:]):
+        earnings_range = not COST_WORDS.search(cells[0]) and any(_range_cell(c) for c in cells[1:])
+        if earnings_range or any(RANGE_LABEL.match(c) for c in cells):
             rows.append(line.strip())
     return rows
 
@@ -193,9 +223,44 @@ PERIOD_NEAR_MONEY = re.compile(
 )
 
 
+# A published per-unit rate ("$1.35/TB", "$0.10 pro GB"): the amount is for a
+# unit of service, not a period, so it is taken out before the period check.
+PER_UNIT_MONEY = re.compile(
+    rf"{_MONEY}\s*(?:/\s*|\b(?:per|pro|por|par|je|за|لكل)\s+)(?:[KMGT]i?B|kWh|Mbps|Gbps)\b",
+    re.IGNORECASE,
+)
+
+
+# Words for "earns" in the same languages. "Paga la electricidad y gana $30 al
+# mes" names a cost, then an earning: the amount is the earning.
+EARN_WORDS = re.compile(
+    r"earn|gana|verdien|gagn|guadagn|ganh|zarab|зарабат|приносит|заробля|kazan|يكسب|يربح|कमा"
+    r"|menghasilkan|kumikita|稼|벌|ได้รับ|kiếm|赚",
+    re.IGNORECASE,
+)
+
+
+def _named_a_cost(clause: str) -> bool:
+    """Whether ``clause`` calls the amount after it a cost, not an earning."""
+    costs = [m.end() for m in COST_WORDS.finditer(clause)]
+    earns = [m.end() for m in EARN_WORDS.finditer(clause)]
+    return bool(costs) and (not earns or costs[-1] > earns[-1])
+
+
 def translated_figures(text: str) -> list[str]:
-    """Every money amount next to a word for a period, in a translated page."""
-    return [m.group(0) for m in PERIOD_NEAR_MONEY.finditer(text)]
+    """Every money amount next to a word for a period, in a translated page.
+
+    A per-unit rate is not one, and neither is an amount the same clause calls
+    a cost, fee or price ("Strom kostet 20 $ im Monat").
+    """
+    text = PER_UNIT_MONEY.sub(" ", text)
+    found = []
+    for m in PERIOD_NEAR_MONEY.finditer(text):
+        clause = re.split(r"[.。;；:：!?！？]", text[max(0, m.start() - 40) : m.start()])[-1]
+        if _named_a_cost(clause):
+            continue
+        found.append(m.group(0))
+    return found
 
 
 FENCE = re.compile(r"^(\s*)(```|~~~).*?^\1\2[^\n]*$", re.MULTILINE | re.DOTALL)
@@ -294,6 +359,7 @@ def test_the_guide_stub_writes_no_range():
     "row",
     [
         "| Monthly range | $0 - $300 (estimate) |",
+        "| Earnings | $50-200 |",
         "| Monthly range | $0 today |",
         "| Monthly range | 0 - 2 EUR (estimate) |",
         "| Monthly range | $0 - $2 per TB stored (estimate) |",
@@ -342,6 +408,9 @@ def test_the_row_guard_flags(row: str):
         "| Storj | $1.35/TB stored, $1/TB egress |",
         "| [Sia (hostd)](sia-hostd.md) | Storage 256GB | Docker | $0 | active |",
         "| Payout frequency | On request (auto-redeem available: PayPal $10 min, Wise $10 min, Amazon $50 min) |",
+        "| Hardware cost | $200-500 |",
+        "| Hardware | $350-400 (Deeper Connect router) |",
+        "| Hardware-Kosten | 200-500 $ |",
     ],
 )
 def test_the_row_guard_keeps(row: str):
@@ -402,6 +471,8 @@ def test_the_prose_guard_keeps(text: str):
         "自宅のサーバー 1 台で月に約 $30〜$100 になり",
         "每月大约能赚 $30 到 $100",
         "홈 서버 한 대는 한 달에 약 $30~$100를 벌며",
+        "Gana $30 al mes.",
+        "Paga la electricidad y gana $30 al mes.",
     ],
 )
 def test_the_translated_guard_flags(text: str):
@@ -414,6 +485,9 @@ def test_the_translated_guard_flags(text: str):
         "| Honeygain | अपने बैलेंस की निकासी करें | पहली बार $20 तक पहुँचने के 24 महीने बाद |",
         "Pago mínimo de $20. PayPal cobra una comisión.",
         "Los pagos se envían cada mes a partir de 5 MYST.",
+        "Strom kostet 20 $ im Monat.",
+        "$1.35/TB gespeichert pro Monat",
+        "La electricidad cuesta unos $20 al mes.",
     ],
 )
 def test_the_translated_guard_keeps(text: str):
