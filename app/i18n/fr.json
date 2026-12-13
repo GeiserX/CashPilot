@@ -9327,6 +9327,10 @@
     "text": "Ce worker tourne sous Podman, que CashPilotClub ne sait pas encore entourer d'une barrière : ses apps de gains se trouvent donc sur le réseau par défaut de Podman et peuvent joindre votre LAN et cet hôte.",
     "source": "5c515003b185"
   },
+  "fleet.fence.restarting": {
+    "text": "En redémarrage, donc laissées telles quelles : {names}. Docker continue de redémarrer chacune sur son ancien réseau ; chacune est déplacée la prochaine fois que vous la déployez.",
+    "source": "d0b425ebf704"
+  },
   "fleet.fence.still_outside": {
     "text": "{slug} (une instance tourne encore hors du réseau isolé)",
     "source": "ac5a8fc7b8b0"

@@ -9327,6 +9327,10 @@
     "text": "Worker này chạy trên Podman, mà CashPilotClub chưa dựng hàng rào được, nên các ứng dụng kiếm tiền của nó nằm trên mạng mặc định của Podman và có thể truy cập LAN của bạn cũng như máy chủ này.",
     "source": "5c515003b185"
   },
+  "fleet.fence.restarting": {
+    "text": "Đang khởi động lại nên được giữ nguyên: {names}. Docker tiếp tục khởi động lại từng cái trên mạng cũ; mỗi cái sẽ chuyển khi bạn triển khai lại lần tới.",
+    "source": "d0b425ebf704"
+  },
   "fleet.fence.still_outside": {
     "text": "{slug} (một bản vẫn đang chạy ngoài mạng cách ly)",
     "source": "ac5a8fc7b8b0"

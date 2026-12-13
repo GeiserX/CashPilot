@@ -9327,6 +9327,10 @@
     "text": "此工作节点运行在 Podman 上，CashPilotClub 目前还无法为其设置隔离墙，因此其收益应用位于 Podman 的默认网络上，可以访问你的局域网和此主机。",
     "source": "5c515003b185"
   },
+  "fleet.fence.restarting": {
+    "text": "正在重启，因此暂不处理：{names}。Docker 会在旧网络上不断重启它们；每个都会在你下次部署时迁移。",
+    "source": "d0b425ebf704"
+  },
   "fleet.fence.still_outside": {
     "text": "{slug}（有一个实例仍在隔离网络之外运行）",
     "source": "ac5a8fc7b8b0"

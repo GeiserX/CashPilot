@@ -1017,6 +1017,19 @@ class TestReconcile:
         state, _helper = _reconcile(_docker(_network(), earners=earners), "auto")
         assert state["earners_outside"] == ["earnapp"] and state["earners_outside_stopped"] == ["storj"]
 
+    def test_restarting_earners_are_not_called_stopped(self):
+        """Docker keeps a restarting earner coming back on its old network, so it is not stopped."""
+        earners = [
+            _container("cashpilot-earnapp"),
+            _container("cashpilot-honeygain", status="restarting"),
+            _container("cashpilot-storj", status="exited"),
+        ]
+        for client in (_docker(earners=earners), _docker(_network(), earners=earners)):
+            state, _helper = _reconcile(client, "auto")
+            assert state["earners_outside"] == ["earnapp"]
+            assert state["earners_outside_restarting"] == ["honeygain"]
+            assert state["earners_outside_stopped"] == ["storj"]
+
 
 def _orphan(name, network_id, status="exited", error=""):
     c = _container(name, lan_fence.NETWORK_NAME, (lan_fence.NETWORK_NAME,), status=status)
@@ -1943,6 +1956,8 @@ const out = {
   onlyStopped: renderFence({id: 3, name: 'box'}, {features: feat, isolation: {mode: 'on', fence: {state: 'applied'}, earners_outside: [], earners_outside_stopped: ['storj']}}),
   operator: renderFence({id: 3, name: 'box'}, {features: feat, isolation: {mode: 'operator', network: 'my-net', fence: {state: 'n/a'}, earners_outside: ['proxyrack'], earners_outside_stopped: ['storj']}}),
   operatorOnlyStopped: renderFence({id: 3, name: 'box'}, {features: feat, isolation: {mode: 'operator', network: 'my-net', fence: {state: 'n/a'}, earners_outside: [], earners_outside_stopped: ['storj']}}),
+  onlyRestarting: renderFence({id: 3, name: 'box'}, {features: feat, isolation: {mode: 'on', fence: {state: 'applied'}, earners_outside: [], earners_outside_restarting: ['honeygain'], earners_outside_stopped: []}}),
+  operatorRestarting: renderFence({id: 3, name: 'box'}, {features: feat, isolation: {mode: 'operator', network: 'my-net', fence: {state: 'n/a'}, earners_outside: [], earners_outside_restarting: ['honeygain'], earners_outside_stopped: ['storj']}}),
   operatorQuiet: renderFence({id: 3, name: 'box'}, {features: feat, isolation: {mode: 'operator', network: 'my-net', fence: {state: 'n/a'}, earners_outside: []}}),
 };
 await enableFence(3, 'box');
@@ -1994,6 +2009,15 @@ class TestTheFleetPage:
         only = out["operatorOnlyStopped"]
         assert "not set up on my-net" in only and "storj" in only and "Redeploy each one" in only
         assert "Stopped, so left alone: storj" in only
+
+    def test_a_restarting_earner_is_not_called_stopped(self):
+        out = self._render()
+        only = out["onlyRestarting"]
+        assert "Restarting, so left alone: honeygain" in only and "when you next deploy it" in only
+        assert "Stopped" not in only
+        both = out["operatorRestarting"]
+        assert "not set up on my-net" in both and "honeygain, storj" in both
+        assert "Restarting, so left alone: honeygain" in both and "Stopped, so left alone: storj" in both
 
     def test_the_switch_moves_each_earner_in_turn(self):
         out = self._render()
