@@ -1,15 +1,22 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+/// The caller as the host has already authenticated it.
+///
+/// This API never authenticates anyone: it trusts the uid and role it is given.
 #[derive(Clone, Debug)]
 pub struct Caller {
     pub uid: i64,
     pub role: String,
 }
 
+/// Trusted observations from the host: storage state, the recheck, workers and
+/// the confirmation result. This API never reads storage or checks a password
+/// itself; it decides only from these facts.
 #[derive(Clone, Debug)]
 pub struct Fixture(pub Value);
 
+/// The storage operation a request asks for.
 #[derive(Clone, Copy, Debug)]
 pub enum Operation {
     Status,
@@ -17,6 +24,7 @@ pub enum Operation {
     Remove,
 }
 
+/// A refusal: the HTTP status and the JSON `detail` to send back.
 #[derive(Debug)]
 pub struct Failure {
     pub status: u16,
@@ -268,6 +276,17 @@ pub struct StorageStatus {
 }
 
 impl StorageStatus {
+    /// Decide one request from the caller and the observations in `fixture`.
+    ///
+    /// `Status` and `Earners` only read. `Remove` deletes the key file once and
+    /// then remembers it: every later `Status` reports the copy as removed.
+    ///
+    /// # Errors
+    ///
+    /// 401 without a caller and 403 for any role but owner; 422 for malformed or
+    /// missing observations; 409 when the key file is not removable or changed
+    /// between the check and the recheck; a confirmation failure when the
+    /// supplied confirmation does not pass; 500 when the observed deletion failed.
     pub fn decide(
         &mut self,
         op: Operation,
