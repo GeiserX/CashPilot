@@ -567,8 +567,9 @@ net_up_steps() {
   fi
   nsx sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 || return 1
   nsx ip link set lo up || return 1
-  # A pair whose namespace end is still in the host's namespace (a move that
-  # failed) is made again: the steps below would fail on it on every pass.
+  # A pair whose namespace end is still in the host's namespace (an older
+  # script's move that failed) is made again: the steps below would fail on
+  # it on every pass.
   # The host's end whose peer is not in this namespace (it went with a stale
   # namespace a QEMU still held) is made again too, or every pass would skip
   # the pair below and fail on the missing peer. Only a pair net_up made
@@ -590,12 +591,12 @@ net_up_steps() {
     ip link del "$VETH_HOST" || return 1
   fi
   if ! ip link show "$VETH_HOST" >/dev/null 2>&1; then
-    ip link add "$VETH_HOST" type veth peer name "$VETH_NS" || return 1
-    # The alias goes on both ends before the move. A pair without it, or
-    # left half moved, would never be made again: the next pass finds the
-    # host's end and skips this, so it goes.
-    if ! ip link set dev "$VETH_HOST" alias "$VETH_ALIAS" || ! ip link set dev "$VETH_NS" alias "$VETH_ALIAS" ||
-      ! ip link set "$VETH_NS" netns "$NS"; then
+    # The namespace's end is made in the namespace, so no pair is ever half
+    # moved. The alias goes on both ends: a pair without it would never be
+    # made again (the next pass finds the host's end and skips this), so it
+    # goes.
+    ip link add "$VETH_HOST" type veth peer name "$VETH_NS" netns "$NS" || return 1
+    if ! ip link set dev "$VETH_HOST" alias "$VETH_ALIAS" || ! nsx ip link set dev "$VETH_NS" alias "$VETH_ALIAS"; then
       ip link del "$VETH_HOST" 2>/dev/null || true
       return 1
     fi
