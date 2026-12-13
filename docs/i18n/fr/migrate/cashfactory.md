@@ -1,17 +1,17 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: a277b10f447b
 ---
 # Migrer depuis CashFactory { #moving-from-cashfactory }
 
-CashPilot peut lire le `.env` de CashFactory et reprendre vos identifiants de services, pour que
-vous n'ayez pas à les saisir à nouveau. Vous vérifiez tout avant que CashPilot ne l'enregistre.
+CashPilotClub peut lire le `.env` de CashFactory et reprendre vos identifiants de services, pour que
+vous n'ayez pas à les saisir à nouveau. Vous vérifiez tout avant que CashPilotClub ne l'enregistre.
 
 ## Avant de commencer { #before-you-start }
 
-Il vous faut le compte propriétaire de CashPilot et au moins un worker CashPilot.
+Il vous faut le compte propriétaire de CashPilotClub et au moins un worker CashPilotClub.
 
 Arrêtez CashFactory sur une machine avant d'y déployer les mêmes services depuis
-CashPilot. Deux copies derrière une même connexion gagnent comme une seule, et un même identifiant d'appareil
+CashPilotClub. Deux copies derrière une même connexion gagnent comme une seule, et un même identifiant d'appareil
 EarnApp ne doit pas tourner deux fois. Exécutez `docker compose down` dans le dossier
 de CashFactory. Son
 [fichier compose](https://github.com/OlivierGaland/CashFactory/blob/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94/docker-compose.yml)
@@ -25,7 +25,7 @@ Utilisez le fichier `.env` de votre dossier CashFactory, celui que vous avez rem
 l'[exemple](https://github.com/OlivierGaland/CashFactory/blob/0ff4bd0c3b020d82c91e095db43ba5c9e356ac94/.env).
 
 Docker Compose lit ce fichier, et il développe `$` dans les valeurs qui ne sont pas entre
-guillemets simples. Une telle valeur n'est pas ce que le fichier affiche, donc CashPilot vous demande
+guillemets simples. Une telle valeur n'est pas ce que le fichier affiche, donc CashPilotClub vous demande
 de la ressaisir plutôt que de deviner.
 
 ## Comment importer { #how-to-import }
@@ -40,7 +40,7 @@ de la ressaisir plutôt que de deviner.
 
 ## Ce qui est repris { #what-comes-over }
 
-| App CashFactory | Clés lues | Service CashPilot | Ce qui est repris |
+| App CashFactory | Clés lues | Service CashPilotClub | Ce qui est repris |
 |---|---|---|---|
 | `earnapp` | `EARNAPP_DEVICE_ID` | EarnApp | identifiant d'appareil, pour que votre appareil lié continue de gagner |
 | `honeygain` | `HONEYGAIN_EMAIL`, `HONEYGAIN_PASSWD` | Honeygain | e-mail, mot de passe |
@@ -59,19 +59,19 @@ du tableau.
 
 ## Ce qui n'est jamais repris { #what-never-comes-over }
 
-- **`DEVICE_NAME`.** CashPilot nomme chaque appareil d'après le worker sur lequel il tourne, pour que
+- **`DEVICE_NAME`.** CashPilotClub nomme chaque appareil d'après le worker sur lequel il tourne, pour que
   deux workers ne signalent jamais le même nom. Vos anciens appareils restent listés comme
   hors ligne dans le tableau de bord de chaque fournisseur jusqu'à ce que vous les y supprimiez.
 - **Bitping.** CashFactory conserve l'identifiant Bitping dans un volume Docker, pas dans
   `.env`, donc l'import n'a rien à lire et n'affiche aucune ligne Bitping. Saisissez
   l'identifiant dans le formulaire de déploiement de Bitping.
-- **Portainer et Watchtower.** CashPilot gère et met à jour ses propres
+- **Portainer et Watchtower.** CashPilotClub gère et met à jour ses propres
   conteneurs.
 
 ## Suivi des gains { #earnings-tracking }
 
 Pour Honeygain et IPRoyal Pawns, l'identifiant du conteneur est aussi celui du compte,
-donc CashPilot remplit également leurs identifiants de collecte des gains, sauf si vous les avez déjà
+donc CashPilotClub remplit également leurs identifiants de collecte des gains, sauf si vous les avez déjà
 définis dans **Settings** (Paramètres). Pour tous les autres services, ajoutez l'identifiant de collecte des gains dans
 **Settings > Earnings collection** (Paramètres > Collecte des gains).
 
@@ -79,7 +79,7 @@ définis dans **Settings** (Paramètres). Pour tous les autres services, ajoutez
 
 - Rien dans le fichier n'est exécuté ni développé, et aucune adresse qu'il contient n'est consultée.
 - Le fichier est lu une fois et n'est pas conservé. Ce que vous enregistrez est stocké chiffré, comme
-  tous les autres identifiants dans CashPilot.
+  tous les autres identifiants dans CashPilotClub.
 - Les secrets n'apparaissent sur la page que sous la forme **set** (défini).
 - Les imports enregistrés restent sur la page d'import jusqu'à ce que vous appuyiez sur **Forget** (Oublier), pour que vous puissiez
   les déployer plus tard sur d'autres workers.

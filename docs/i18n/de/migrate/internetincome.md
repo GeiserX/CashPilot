@@ -1,18 +1,18 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 85c26825370c
 ---
 # Umstieg von InternetIncome { #moving-from-internetincome }
 
-CashPilot kann die `properties.conf` von InternetIncome lesen, dazu die Dateien, in denen es
+CashPilotClub kann die `properties.conf` von InternetIncome lesen, dazu die Dateien, in denen es
 die Geräte-IDs von EarnApp und ProxyRack aufbewahrt, und sie übernehmen. Du prüfst
-alles, bevor CashPilot es speichert.
+alles, bevor CashPilotClub es speichert.
 
 ## Bevor du anfängst { #before-you-start }
 
-Du brauchst das Eigentümerkonto von CashPilot und mindestens einen CashPilot-Worker.
+Du brauchst das Eigentümerkonto von CashPilotClub und mindestens einen CashPilotClub-Worker.
 
 Stoppe InternetIncome auf einem Rechner, bevor du dort dieselben Dienste aus
-CashPilot bereitstellst. Zwei Kopien hinter einer Verbindung verdienen wie eine, und dieselbe Geräte-ID
+CashPilotClub bereitstellst. Zwei Kopien hinter einer Verbindung verdienen wie eine, und dieselbe Geräte-ID
 darf nicht zweimal laufen. Führe im Ordner von InternetIncome Folgendes aus:
 
 ```bash
@@ -35,7 +35,7 @@ Aus dem Ordner von InternetIncome:
 - `proxyrack.txt`, wenn du ProxyRack betrieben hast. Eine Geräte-UUID pro Zeile
   ([Zeilen 817 bis 827](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh#L817-L827)).
 
-CashPilot nimmt das erste Gerät in jeder Datei: das, das dein Haupt-Container
+CashPilotClub nimmt das erste Gerät in jeder Datei: das, das dein Haupt-Container
 verwendet hat, und das, das du mit deinem Konto verknüpft hast. Die anderen Zeilen gehörten zu Proxy-Kopien,
 und die Seite sagt dir, wie viele sie weggelassen hat.
 
@@ -45,7 +45,7 @@ Ein Wert in einfachen Anführungszeichen wird so genommen, wie er geschrieben is
 [properties.conf](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/properties.conf)
 raten. Ein Wert außerhalb einfacher Anführungszeichen, der `$`, einen Backtick, ein Leerzeichen oder
 ein anderes Zeichen enthält, das die Shell verändern würde, ist nicht das, was die Datei zeigt, daher
-bittet CashPilot dich, ihn neu einzutippen, statt eine Shell laufen zu lassen, um es herauszufinden.
+bittet CashPilotClub dich, ihn neu einzutippen, statt eine Shell laufen zu lassen, um es herauszufinden.
 
 ## So importierst du { #how-to-import }
 
@@ -60,7 +60,7 @@ bittet CashPilot dich, ihn neu einzutippen, statt eine Shell laufen zu lassen, u
 
 ## Was übernommen wird { #what-comes-over }
 
-| App in InternetIncome | Gelesene Schlüssel | Dienst in CashPilot | Was übernommen wird |
+| App in InternetIncome | Gelesene Schlüssel | Dienst in CashPilotClub | Was übernommen wird |
 |---|---|---|---|
 | `repocket` | `REPOCKET_API` | Repocket | API-Schlüssel (füge deine E-Mail hinzu) |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | Token |
@@ -81,17 +81,17 @@ Diese Apps werden aufgeführt, aber nicht übernommen:
 
 | App in InternetIncome | Warum |
 |---|---|
-| `urnetwork` | InternetIncome verwendet ein Sitzungs-Token. CashPilot meldet URnetwork mit deiner E-Mail und deinem Passwort an. |
-| `grass` | Grass läuft als Browser-Erweiterung. CashPilot verfolgt es nur, mit dem Access Token aus dem Grass-Dashboard. |
-| `titan`, `ebesucher`, `wipter` | CashPilot verfolgt diese, aber es gibt keinen Container zum Bereitstellen. |
+| `urnetwork` | InternetIncome verwendet ein Sitzungs-Token. CashPilotClub meldet URnetwork mit deiner E-Mail und deinem Passwort an. |
+| `grass` | Grass läuft als Browser-Erweiterung. CashPilotClub verfolgt es nur, mit dem Access Token aus dem Grass-Dashboard. |
+| `titan`, `ebesucher`, `wipter` | CashPilotClub verfolgt diese, aber es gibt keinen Container zum Bereitstellen. |
 | `peer2profit` | Nicht mehr verfügbar. |
 
-Einstellungen für Apps, die CashPilot nicht hat (antGain, Adnade und andere), werden
+Einstellungen für Apps, die CashPilotClub nicht hat (antGain, Adnade und andere), werden
 mit Namen als nicht gelesen aufgeführt.
 
 ## Was nie übernommen wird { #what-never-comes-over }
 
-- **`DEVICE_NAME`.** CashPilot benennt jedes Gerät nach dem Worker, auf dem es läuft, damit
+- **`DEVICE_NAME`.** CashPilotClub benennt jedes Gerät nach dem Worker, auf dem es läuft, damit
   zwei Worker nie denselben Namen melden. Deine alten Geräte bleiben im Dashboard jedes Anbieters
   als offline aufgeführt, bis du sie dort entfernst.
 - **Proxys** (`USE_PROXIES`, `proxies.txt`). Füge jeden im Bereich **Proxies** (Proxys)
@@ -107,13 +107,13 @@ mit Namen als nicht gelesen aufgeführt.
 ## Verfolgung der Einnahmen { #earnings-tracking }
 
 Bei Honeygain, IPRoyal Pawns und Bitping ist der Login des Containers auch der
-Login des Kontos, daher füllt CashPilot auch ihre Zugangsdaten für die Einnahmen aus, außer du
+Login des Kontos, daher füllt CashPilotClub auch ihre Zugangsdaten für die Einnahmen aus, außer du
 hast sie bereits in **Settings** (Einstellungen) gesetzt. Bei jedem anderen Dienst fügst du den Login für die Einnahmen
 unter **Settings > Earnings collection** (Einstellungen > Erfassung der Einnahmen) hinzu.
 
 ## Mysterium { #mysterium }
 
-Der Import schaltet Mysterium ein, aber CashPilot startet einen neuen Node mit einer neuen
+Der Import schaltet Mysterium ein, aber CashPilotClub startet einen neuen Node mit einer neuen
 Identität. Der Keystore des alten Nodes und alle nicht abgerechneten Einnahmen bleiben im
 Ordner `mysterium-data` von InternetIncome. Rechne sie zuerst ab oder folge der
 [Mysterium-Anleitung](../guides/mysterium.md), um die Identität mitzunehmen.
@@ -122,7 +122,7 @@ Ordner `mysterium-data` von InternetIncome. Rechne sie zuerst ab oder folge der
 
 - Nichts in den Dateien wird ausgeführt oder erweitert, und keine Adresse darin wird abgerufen.
 - Die Dateien werden einmal gelesen und nicht behalten. Was du speicherst, wird verschlüsselt gespeichert, wie
-  alle anderen Zugangsdaten in CashPilot.
+  alle anderen Zugangsdaten in CashPilotClub.
 - Geheimnisse werden auf der Seite nur als **set** (gesetzt) angezeigt.
 - Gespeicherte Importe bleiben auf der Importseite, bis du **Forget** (Vergessen) drückst, damit du
   sie später auf weiteren Workern bereitstellen kannst.

@@ -1,16 +1,16 @@
 ---
-source_hash: 658d0230d184
+source_hash: 53b0e7200529
 ---
 # Fonctionnement { #how-it-works }
 
-CashPilot repose sur une architecture séparée **interface + worker**. L'interface ne touche jamais Docker : toutes les opérations sur les conteneurs passent par les workers. Cette séparation est un principe de conception central, et c'est elle qui permet de gérer un parc de plusieurs serveurs.
+CashPilotClub repose sur une architecture séparée **interface + worker**. L'interface ne touche jamais Docker : toutes les opérations sur les conteneurs passent par les workers. Cette séparation est un principe de conception central, et c'est elle qui permet de gérer un parc de plusieurs serveurs.
 
 ## Composants { #components }
 
 | Composant | Image | Port | Accès à Docker | Rôle |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | Non | Tableau de bord web, collecte des gains, catalogue des services, stockage des identifiants, planification |
-| **CashPilot Worker** | `drumsergio/cashpilot-worker` | 8081 | Via `cashpilot-socket-proxy` | Cycle de vie des conteneurs Docker, remontée de leur santé, signaux de vie vers l'interface |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | Non | Tableau de bord web, collecte des gains, catalogue des services, stockage des identifiants, planification |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | Via `cashpilot-socket-proxy` | Cycle de vie des conteneurs Docker, remontée de leur santé, signaux de vie vers l'interface |
 
 Il n'existe **pas de mode autonome**. Chaque serveur qui exécute des conteneurs Docker a besoin d'un worker. L'interface est uniquement un tableau de bord et un planificateur : elle peut tourner sur n'importe quelle machine, y compris une machine sans Docker.
 
@@ -66,8 +66,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 

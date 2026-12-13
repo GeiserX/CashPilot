@@ -1,5 +1,5 @@
 ---
-source_hash: 19f0780235eb
+source_hash: f1e643acda15
 ---
 # Mga madalas itanong { #faq }
 
@@ -35,19 +35,19 @@ echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
 docker compose up -d
 ```
 
-Panatilihin ang value sa `.env`, o ilipat ito sa isang key file ([gabay](encryption-key.md)). Hindi isinusulat ng CashPilot sa `/data` ang key mula sa variable, kaya ang susunod na pagsisimula nang wala ito ay walang key na makakabasa sa mga na-restore na credential, at tumatanggi itong magsimula. Laging nananaig ang file sa `/data` sa environment variable, kaya ang pagtatakda ng `CASHPILOT_ENCRYPTION_KEY` sa isang instance na may key na ay walang binabago at ligtas. Pinipigilan ang pagsisimula ng key na walang nade-decrypt na kahit isa sa mga naka-imbak na credential, kaya hindi makakalusot ang maling value.
+Panatilihin ang value sa `.env`, o ilipat ito sa isang key file ([gabay](encryption-key.md)). Hindi isinusulat ng CashPilotClub sa `/data` ang key mula sa variable, kaya ang susunod na pagsisimula nang wala ito ay walang key na makakabasa sa mga na-restore na credential, at tumatanggi itong magsimula. Laging nananaig ang file sa `/data` sa environment variable, kaya ang pagtatakda ng `CASHPILOT_ENCRYPTION_KEY` sa isang instance na may key na ay walang binabago at ligtas. Pinipigilan ang pagsisimula ng key na walang nade-decrypt na kahit isa sa mga naka-imbak na credential, kaya hindi makakalusot ang maling value.
 
 Para tuluyang mailayo ang key sa data folder, tingnan ang [Encryption key sa labas ng data folder](encryption-key.md).
 
-Kung hindi talaga maisulat ng CashPilot ang key sa disk, dahil hindi masusulatan o hindi naka-mount ang `/data`, tumatanggi itong magsimula sa halip na i-encrypt ang iyong mga credential gamit ang key na mawawala sa susunod na restart. Itakda ang `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` kung talagang iyon ang gusto mo.
+Kung hindi talaga maisulat ng CashPilotClub ang key sa disk, dahil hindi masusulatan o hindi naka-mount ang `/data`, tumatanggi itong magsimula sa halip na i-encrypt ang iyong mga credential gamit ang key na mawawala sa susunod na restart. Itakda ang `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` kung talagang iyon ang gusto mo.
 
 <a id="forgot-password"></a>
 
 ### Nakalimutan ang password o username { #forgot-password-or-username }
 
-Walang reset sa e-mail ang CashPilot. Ang nagpapatakbo ng server ang nagre-reset ng password mula sa console ng container ng CashPilot UI. Hindi naaapektuhan ang iyong mga serbisyo, kita at naka-save na credential: naka-encrypt ang mga ito gamit ang `/data/.fernet_key`, hindi gamit ang iyong password.
+Walang reset sa e-mail ang CashPilotClub. Ang nagpapatakbo ng server ang nagre-reset ng password mula sa console ng container ng CashPilotClub UI. Hindi naaapektuhan ang iyong mga serbisyo, kita at naka-save na credential: naka-encrypt ang mga ito gamit ang `/data/.fernet_key`, hindi gamit ang iyong password.
 
-Kailangan ng command na `python -m app.users` ang CashPilot 2.3 o mas bago. Sa 2.2 o mas luma, pumapalya ito nang may `No module named app.users`. Mag-update muna: sa Docker Compose, palitan ang mga tag na `drumsergio/cashpilot` at `drumsergio/cashpilot-worker` sa `2.3` o mas bago (ang pin gaya ng `2.2` o `2.2.9` ay nananatili sa release na iyon), pagkatapos patakbuhin ang `docker compose up -d` ([Pag-update ng CashPilot](getting-started.md#updating-cashpilot)). Sa Unraid, i-update ang container.
+Kailangan ng command na `python -m app.users` ang CashPilotClub 2.3 o mas bago. Sa 2.2 o mas luma, pumapalya ito nang may `No module named app.users`. Mag-update muna: sa Docker Compose, palitan ang mga tag na `drumsergio/cashpilot` at `drumsergio/cashpilot-worker` sa `2.3` o mas bago (ang pin gaya ng `2.2` o `2.2.9` ay nananatili sa release na iyon), pagkatapos patakbuhin ang `docker compose up -d` ([Pag-update ng CashPilotClub](getting-started.md#updating-cashpilot)). Sa Unraid, i-update ang container.
 
 1. Ilista ang mga account. Ipinapakita rin nito ang username na nakalimutan mo. Case-sensitive ang mga username.
 
@@ -68,7 +68,7 @@ Kailangan ng command na `python -m app.users` ang CashPilot 2.3 o mas bago. Sa 2
 3. Kung may ibang taong maaaring nakapasok sa account, i-restart na ngayon ang container ng UI (`docker restart cashpilot-ui`). Ang mga browser na naka-sign in pa bilang user na iyon ay nasa-sign out lang pagkatapos ng restart. Kung nakalimutan mo lang ang password, opsyonal ang restart.
 4. Mag-sign in gamit ang bagong password, pagkatapos palitan ito mula sa avatar menu (kanang itaas), **Change password** (Palitan ang password).
 
-Nakadepende ang pangalan ng container sa kung paano mo in-install ang CashPilot:
+Nakadepende ang pangalan ng container sa kung paano mo in-install ang CashPilotClub:
 
 | Install | Container ng UI |
 |---|---|
@@ -119,19 +119,19 @@ Ang path na walang database ay nagbibigay ng error na "no database", at walang g
 
 **Huwag** burahin ang data volume: binubura niyon ang `/data/.fernet_key` at kasama nito ang bawat naka-save na credential. **Huwag** ding magbura ng mga row mula sa table na `users`.
 
-**Paano ko ganap na aalisin ang CashPilot?**
+**Paano ko ganap na aalisin ang CashPilotClub?**
 
-Inaalis lang ng `docker compose down -v` ang sariling mga container ng CashPilot. Patuloy na tumatakbo ang mga serbisyong na-deploy nito, at nananatili ang kanilang data, ang nabakurang network at isang firewall table. Inaalis ng [Ganap na pag-alis ng CashPilot](uninstall.md) ang lahat ng iyon, sinasabi kung ano ang tuluyang mawawala, at ipinapakita kung paano tiyaking walang natira.
+Inaalis lang ng `docker compose down -v` ang sariling mga container ng CashPilotClub. Patuloy na tumatakbo ang mga serbisyong na-deploy nito, at nananatili ang kanilang data, ang nabakurang network at isang firewall table. Inaalis ng [Ganap na pag-alis ng CashPilotClub](uninstall.md) ang lahat ng iyon, sinasabi kung ano ang tuluyang mawawala, at ipinapakita kung paano tiyaking walang natira.
 
 **Paano naman ang seguridad?**
 
-Bawat serbisyong dine-deploy ng CashPilot ay tumatakbo sa sarili nitong container na tinanggalan ng bawat Linux capability (may ilang serbisyong nagbabalik lang ng mga idinedeklara nila) at may nakatakdang `--security-opt no-new-privileges`, kaya hindi makakakuha ng pribilehiyo ang isang proseso sa loob. Hindi nakikita ng mga container ang filesystem ng iyong host lampas sa mga volume na idinedeklara ng serbisyo. Sa bagong install, binabakuran din sila ng worker palayo sa iyong LAN, sa host, sa iyong tailnet at sa cloud metadata, kaya naaabot nila ang internet at walang lokal ([Isolation ng network](isolation.md)). Sa Podman, hindi available ang bakod: tumatakbo ang mga earner app sa default na network ng Podman, na nakakaabot sa iyong LAN, at sinasabi iyon ng pahinang **Fleet** (Fleet) (inililista ng [Isolation ng network](isolation.md) ang mga opsyon). Ang install na na-upgrade mula sa release bago ang 1.70 ay nananatiling may mga earner app sa default na bridge ng Docker, na nakakaabot sa iyong LAN, hanggang i-click mo ang **Turn on isolation** (I-on ang isolation) sa pahinang **Fleet** (Fleet). Mula 2.0.7, tumatakbo na rin ang Mysterium sa likod ng bakod; ang node na na-deploy hanggang 2.0.6 ay nananatili sa network ng host hanggang i-redeploy mo ito ([Paglipat ng iyong Mysterium node sa likod ng bakod](mysterium-fence.md)). Ang [Pagprotekta sa iyong home network](home-network-security.md) ang tumatalakay sa paglalagay ng firewall sa sarili mong bridge sa halip. Naka-encrypt habang naka-imbak ang mga credential ng serbisyo gamit ang Fernet symmetric encryption. Walang access sa Docker ang UI. Sa mga kasamang compose file, hindi kailanman binibigyan ang worker ng hilaw na Docker socket: naaabot nito ang Docker sa pamamagitan ng `cashpilot-socket-proxy`, na tumatanggi sa mga privileged container at sa pag-bind ng `/` o ng socket (maliban kung ilalagay mo ang isa sa mga ito, o isang folder sa itaas ng socket, sa `CASHPILOT_PROXY_BIND_MOUNTS` o `CASHPILOT_COMPOSE_DIR`: tinatanggap iyon ng proxy nang walang tanong), at nililimitahan ang worker sa mga container, volume at network na may owner label nito ([mga default sa seguridad](security-defaults.md)). Ang TrueNAS app, at ang Unraid worker na na-install bago ang proxy template, ay nagma-mount pa rin ng hilaw na socket sa worker, na katumbas ng root sa host ([mga app store](app-stores.md)).
+Bawat serbisyong dine-deploy ng CashPilotClub ay tumatakbo sa sarili nitong container na tinanggalan ng bawat Linux capability (may ilang serbisyong nagbabalik lang ng mga idinedeklara nila) at may nakatakdang `--security-opt no-new-privileges`, kaya hindi makakakuha ng pribilehiyo ang isang proseso sa loob. Hindi nakikita ng mga container ang filesystem ng iyong host lampas sa mga volume na idinedeklara ng serbisyo. Sa bagong install, binabakuran din sila ng worker palayo sa iyong LAN, sa host, sa iyong tailnet at sa cloud metadata, kaya naaabot nila ang internet at walang lokal ([Isolation ng network](isolation.md)). Sa Podman, hindi available ang bakod: tumatakbo ang mga earner app sa default na network ng Podman, na nakakaabot sa iyong LAN, at sinasabi iyon ng pahinang **Fleet** (Fleet) (inililista ng [Isolation ng network](isolation.md) ang mga opsyon). Ang install na na-upgrade mula sa release bago ang 1.70 ay nananatiling may mga earner app sa default na bridge ng Docker, na nakakaabot sa iyong LAN, hanggang i-click mo ang **Turn on isolation** (I-on ang isolation) sa pahinang **Fleet** (Fleet). Mula 2.0.7, tumatakbo na rin ang Mysterium sa likod ng bakod; ang node na na-deploy hanggang 2.0.6 ay nananatili sa network ng host hanggang i-redeploy mo ito ([Paglipat ng iyong Mysterium node sa likod ng bakod](mysterium-fence.md)). Ang [Pagprotekta sa iyong home network](home-network-security.md) ang tumatalakay sa paglalagay ng firewall sa sarili mong bridge sa halip. Naka-encrypt habang naka-imbak ang mga credential ng serbisyo gamit ang Fernet symmetric encryption. Walang access sa Docker ang UI. Sa mga kasamang compose file, hindi kailanman binibigyan ang worker ng hilaw na Docker socket: naaabot nito ang Docker sa pamamagitan ng `cashpilot-socket-proxy`, na tumatanggi sa mga privileged container at sa pag-bind ng `/` o ng socket (maliban kung ilalagay mo ang isa sa mga ito, o isang folder sa itaas ng socket, sa `CASHPILOT_PROXY_BIND_MOUNTS` o `CASHPILOT_COMPOSE_DIR`: tinatanggap iyon ng proxy nang walang tanong), at nililimitahan ang worker sa mga container, volume at network na may owner label nito ([mga default sa seguridad](security-defaults.md)). Ang TrueNAS app, at ang Unraid worker na na-install bago ang proxy template, ay nagma-mount pa rin ng hilaw na socket sa worker, na katumbas ng root sa host ([mga app store](app-stores.md)).
 
-Gayunpaman, walang setup na hindi tinatablan. Nagpapatakbo ka pa rin ng third-party na software na nagruruta ng panlabas na traffic sa iyong network. Malaki ang ibinabawas ng isolation ng Docker sa attack surface kumpara sa direktang pagpapatakbo ng mga serbisyong ito sa iyong host, pero hindi nito inaalis ang lahat ng panganib. Inirerekomenda naming patakbuhin ang CashPilot sa isang nakalaang makina o VLAN, panatilihing updated ang Docker at ang OS ng iyong host, at suriin ang open-source na code ng anumang serbisyo bago ito i-deploy.
+Gayunpaman, walang setup na hindi tinatablan. Nagpapatakbo ka pa rin ng third-party na software na nagruruta ng panlabas na traffic sa iyong network. Malaki ang ibinabawas ng isolation ng Docker sa attack surface kumpara sa direktang pagpapatakbo ng mga serbisyong ito sa iyong host, pero hindi nito inaalis ang lahat ng panganib. Inirerekomenda naming patakbuhin ang CashPilotClub sa isang nakalaang makina o VLAN, panatilihing updated ang Docker at ang OS ng iyong host, at suriin ang open-source na code ng anumang serbisyo bago ito i-deploy.
 
 **Ano ang nangyayari kapag nag-crash ang container ng isang serbisyo?**
 
-Patuloy na binabantayan ng CashPilot ang kalusugan ng mga container. Kapag hindi inaasahang lumabas ang container ng isang serbisyo, awtomatiko itong nire-restart. Ipinapakita ng dashboard ang uptime at status ng kalusugan para sa bawat tumatakbong serbisyo.
+Patuloy na binabantayan ng CashPilotClub ang kalusugan ng mga container. Kapag hindi inaasahang lumabas ang container ng isang serbisyo, awtomatiko itong nire-restart. Ipinapakita ng dashboard ang uptime at status ng kalusugan para sa bawat tumatakbong serbisyo.
 
 **Hindi magsimula ang aking Mysterium node pagkatapos ng redeploy. Bakit?**
 
@@ -139,7 +139,7 @@ Ang pinakakaraniwang dahilan ay isang port sa UDP range nito na hawak na ng iban
 
 **Tumatakbo ang aking proxied copy pero walang kinikita. Bakit?**
 
-Maaaring tumanggi ang proxy na kumonekta sa mga server ng earner app na iyon, o pinapayagan lang ang mga port 80 at 443. Sinusuri lang ng **Test** (Subukan) ng CashPilot kung naaabot ng proxy ang internet. Ipinapakita ng [Subukan ang mga server ng earner app sa pamamagitan ng proxy](proxies.md#probe-an-earners-servers-through-the-proxy) kung paano tingnan ang sariling host at port ng earner app.
+Maaaring tumanggi ang proxy na kumonekta sa mga server ng earner app na iyon, o pinapayagan lang ang mga port 80 at 443. Sinusuri lang ng **Test** (Subukan) ng CashPilotClub kung naaabot ng proxy ang internet. Ipinapakita ng [Subukan ang mga server ng earner app sa pamamagitan ng proxy](proxies.md#probe-an-earners-servers-through-the-proxy) kung paano tingnan ang sariling host at port ng earner app.
 
 **Aling mga serbisyo ang mabigat, at saan dapat tumakbo ang mga ito?**
 
@@ -149,7 +149,7 @@ Ang mga storage node, relay at VPN exit, at ang GPU na trabaho ang pinakamalakas
 
 ### Nawalan ng Docker ang worker pagkatapos ng update ng Docker { #the-worker-lost-docker-after-a-docker-update }
 
-**Ang nakikita mo.** Nananatiling online ang worker sa pahinang **Fleet** (Fleet), pero hindi kayang simulan, ihinto o i-update ng CashPilot ang mga container nito. Ipinapakita ng pahinang **Fleet** (Fleet) ang **Docker unreachable** (Hindi maabot ang Docker) sa tabi ng worker. Pagkalipas ng 10 minuto, pumapalya ang healthcheck ng worker (ipinapakita ng `docker ps` ang worker bilang `unhealthy`). Pagkalipas ng 30 minuto, sinasabi ng bell at ng iyong mga notification na hindi maabot ng worker ang Docker. Ipinapakita ng `docker logs cashpilot-socket-proxy` ang `upstream Docker socket unreachable`, at sa kasalukuyang compose file, ipinapakita ng `docker ps` ang proxy bilang `unhealthy` sa loob ng mga 3 minuto. Patuloy na tumatakbo ang iyong mga earner app.
+**Ang nakikita mo.** Nananatiling online ang worker sa pahinang **Fleet** (Fleet), pero hindi kayang simulan, ihinto o i-update ng CashPilotClub ang mga container nito. Ipinapakita ng pahinang **Fleet** (Fleet) ang **Docker unreachable** (Hindi maabot ang Docker) sa tabi ng worker. Pagkalipas ng 10 minuto, pumapalya ang healthcheck ng worker (ipinapakita ng `docker ps` ang worker bilang `unhealthy`). Pagkalipas ng 30 minuto, sinasabi ng bell at ng iyong mga notification na hindi maabot ng worker ang Docker. Ipinapakita ng `docker logs cashpilot-socket-proxy` ang `upstream Docker socket unreachable`, at sa kasalukuyang compose file, ipinapakita ng `docker ps` ang proxy bilang `unhealthy` sa loob ng mga 3 minuto. Patuloy na tumatakbo ang iyong mga earner app.
 
 **Dahilan.** Bina-bind ng mga kasamang compose file ang socket file na `/var/run/docker.sock` sa `cashpilot-socket-proxy`. Hawak ng file bind ang iisang file na iyon. Nire-restart ng update ng Docker (halimbawa, ang `unattended-upgrades` na nag-i-install ng bagong `docker-ce`) ang Docker, at gumagawa ang Docker ng bagong socket file sa parehong path. Kapag naka-on ang live-restore ng Docker, patuloy na tumatakbo ang proxy sa restart na iyon at hawak pa rin ang lumang file. Walang sumasagot sa lumang file.
 
@@ -188,4 +188,4 @@ Pagkatapos, patakbuhin ang `docker compose up -d`. Gumagana rin ang parehong pag
 - Sa rootless Docker, nasa `/run/user/<your uid>` ang socket, na hiwalay na mount. Gamitin ang folder na iyon bilang `source`.
 - Sa Podman, panatilihin ang file bind. Hindi pa namin nasusubukan doon ang folder bind.
 
-Pinapanatili ng mga kasamang file ang file bind, dahil kailangan ng folder bind ang Compose 2.30 at Linux, at sinusuportahan din ng CashPilot ang mas lumang release ng Compose at ang Docker Desktop. Wala sa mas bagong compose file na dina-download mo ang iyong pagbabago, kaya gawin itong muli pagkatapos mong palitan ang file.
+Pinapanatili ng mga kasamang file ang file bind, dahil kailangan ng folder bind ang Compose 2.30 at Linux, at sinusuportahan din ng CashPilotClub ang mas lumang release ng Compose at ang Docker Desktop. Wala sa mas bagong compose file na dina-download mo ang iyong pagbabago, kaya gawin itong muli pagkatapos mong palitan ang file.

@@ -1,5 +1,5 @@
 ---
-source_hash: 394dce27a20d
+source_hash: bcbdbb904f57
 ---
 # Premiers pas { #getting-started }
 
@@ -19,16 +19,16 @@ source_hash: 394dce27a20d
     ```
 
 - Un hôte Linux, macOS ou Windows (amd64 ou arm64)
-- Au moins 1 Go de RAM disponible pour CashPilot et les services qu'il gère
-- **Un seul CashPilot par hôte Docker.** Lisez l'avertissement ci-dessous.
+- Au moins 1 Go de RAM disponible pour CashPilotClub et les services qu'il gère
+- **Un seul CashPilotClub par hôte Docker.** Lisez l'avertissement ci-dessous.
 
-!!! warning "Un seul CashPilot par hôte Docker"
-    N'exécutez pas deux installations de CashPilot sur un même hôte Docker. Les fichiers compose
+!!! warning "Un seul CashPilotClub par hôte Docker"
+    N'exécutez pas deux installations de CashPilotClub sur un même hôte Docker. Les fichiers compose
     utilisent des noms de conteneur fixes (`cashpilot-ui`, `cashpilot-worker`,
     `cashpilot-socket-proxy`), donc une seconde copie du fichier échoue sur un conflit
     de noms. Si vous les renommez pour contourner ce conflit, les deux installations partagent
     toujours l'hôte. Chaque worker gère tous les conteneurs qui portent
-    les étiquettes de CashPilot, quelle que soit l'installation qui les a créés. Chaque tableau de bord liste,
+    les étiquettes de CashPilotClub, quelle que soit l'installation qui les a créés. Chaque tableau de bord liste,
     arrête et remplace donc les apps de gains de l'autre. Les deux partagent aussi le
     réseau `cashpilot-isolated`, les noms des apps de gains (`cashpilot-<service>`),
     leurs ports sur l'hôte et des volumes comme `mysterium-data`. Pour une seconde
@@ -75,7 +75,7 @@ Ouvrez [http://localhost:8080](http://localhost:8080) dans votre navigateur. Com
     gardez votre propre correspondance de port modifiée : la mise à jour depuis l'application l'accepte aussi.
 
 !!! warning "Jeton de configuration initiale requis"
-    Au premier démarrage, CashPilot génère un jeton de configuration à usage unique et l'écrit dans les journaux du conteneur **cashpilot-ui** :
+    Au premier démarrage, CashPilotClub génère un jeton de configuration à usage unique et l'écrit dans les journaux du conteneur **cashpilot-ui** :
 
     ```bash
     docker compose logs cashpilot-ui
@@ -98,7 +98,7 @@ Deux types de service demandent un examen plus attentif d'abord : les services q
 
 ### 4. Ajouter des services avec l'assistant { #4-add-services-with-the-wizard }
 
-Une fois le compte propriétaire créé, **Add services** (Ajouter des services) ouvre l'assistant de configuration ; plus tard, le bouton **+ Add service** (+ Ajouter un service) de la barre supérieure l'ouvre à nouveau. Choisissez des catégories, puis des services. Pour chaque service, l'assistant affiche un lien **Sign Up** (S'inscrire), ne demande que les identifiants dont ce service a besoin (e-mail et mot de passe, jeton d'API, etc.) et vous laisse choisir les workers sur lesquels l'exécuter. Cliquez sur **Deploy** (Déployer) et CashPilot télécharge l'image, crée le conteneur et commence à le surveiller.
+Une fois le compte propriétaire créé, **Add services** (Ajouter des services) ouvre l'assistant de configuration ; plus tard, le bouton **+ Add service** (+ Ajouter un service) de la barre supérieure l'ouvre à nouveau. Choisissez des catégories, puis des services. Pour chaque service, l'assistant affiche un lien **Sign Up** (S'inscrire), ne demande que les identifiants dont ce service a besoin (e-mail et mot de passe, jeton d'API, etc.) et vous laisse choisir les workers sur lesquels l'exécuter. Cliquez sur **Deploy** (Déployer) et CashPilotClub télécharge l'image, crée le conteneur et commence à le surveiller.
 
 ### 5. Suivre le tout sur le tableau de bord { #5-watch-it-on-the-dashboard }
 
@@ -108,8 +108,8 @@ Le tableau de bord affiche chaque service déployé avec son état et son solde,
 
 ```mermaid
 graph LR
-    A[User] -->|Browse & Configure| B[CashPilot UI<br>Port 8080]
-    B -->|Deploy Commands| C[CashPilot Worker<br>Port 8081]
+    A[User] -->|Browse & Configure| B[CashPilotClub UI<br>Port 8080]
+    B -->|Deploy Commands| C[CashPilotClub Worker<br>Port 8081]
     C -->|Docker API| D[Service Containers]
     D -->|Health & Status| C
     C -->|Heartbeat| B
@@ -167,7 +167,7 @@ Le port web de l'interface dans le conteneur est fixé à `8080` (défini par le
     [sécurité par défaut](security-defaults.md) vous dit de ne pas faire.
 
 !!! warning "Accès au socket Docker"
-    Le worker gère les conteneurs des services via Docker, mais il ne monte pas `/var/run/docker.sock`. Le conteneur `cashpilot-socket-proxy` détient le socket et ne transmet au worker que les appels qu'il fait, en refusant les conteneurs privilégiés et les montages de dossiers de l'hôte que vous n'avez pas listés ([ce qu'il refuse](security-defaults.md#docker-socket-proxy)). La mise à jour depuis l'application est facultative : elle ne fonctionne qu'avec `CASHPILOT_COMPOSE_DIR=<this folder>` dans le `.env` à côté du fichier compose, et ce réglage permet aux conteneurs de monter ce dossier, ce qui affaiblit le proxy ([ce que cela coûte](security-defaults.md#docker-socket-proxy)). Laissez-le vide et mettez à jour avec `docker compose pull && docker compose up -d`. Le worker contrôle quand même tous les conteneurs de l'hôte, donc exécutez CashPilot sur une machine ou un VLAN dédié pour une meilleure sécurité.
+    Le worker gère les conteneurs des services via Docker, mais il ne monte pas `/var/run/docker.sock`. Le conteneur `cashpilot-socket-proxy` détient le socket et ne transmet au worker que les appels qu'il fait, en refusant les conteneurs privilégiés et les montages de dossiers de l'hôte que vous n'avez pas listés ([ce qu'il refuse](security-defaults.md#docker-socket-proxy)). La mise à jour depuis l'application est facultative : elle ne fonctionne qu'avec `CASHPILOT_COMPOSE_DIR=<this folder>` dans le `.env` à côté du fichier compose, et ce réglage permet aux conteneurs de monter ce dossier, ce qui affaiblit le proxy ([ce que cela coûte](security-defaults.md#docker-socket-proxy)). Laissez-le vide et mettez à jour avec `docker compose pull && docker compose up -d`. Le worker contrôle quand même tous les conteneurs de l'hôte, donc exécutez CashPilotClub sur une machine ou un VLAN dédié pour une meilleure sécurité.
 
 !!! tip "Persistance de la clé secrète"
     Les identifiants sont chiffrés avec `CASHPILOT_ENCRYPTION_KEY`, **pas** avec `CASHPILOT_SECRET_KEY`, qui ne signe que les sessions de connexion. La clé de chiffrement est générée automatiquement au premier lancement et stockée dans `/data/.fernet_key`. **Sauvegardez ce fichier.** Si le volume est recréé sans lui, une nouvelle clé est générée et tous les identifiants stockés deviennent définitivement illisibles. `CASHPILOT_ENCRYPTION_KEY` sert à restaurer cette sauvegarde ; le fichier de clé l'emporte toujours, donc le définir sur une instance saine ne change rien.
@@ -175,7 +175,7 @@ Le port web de l'interface dans le conteneur est fixé à `8080` (défini par le
 !!! tip "Mots de passe et secrets dans l'interface"
     Changez votre propre mot de passe à tout moment depuis le menu de l'avatar -> **Change password** (Changer le mot de passe) (disponible pour tous les rôles) ; cela ferme vos autres sessions. Dans **Settings** (Paramètres), les secrets stockés sont en écriture seule : saisissez une valeur pour la changer, ou laissez le champ vide pour garder l'actuelle. Les identifiants enregistrés ne sont jamais renvoyés au navigateur.
 
-## Mettre à jour CashPilot { #updating-cashpilot }
+## Mettre à jour CashPilotClub { #updating-cashpilot }
 
 Le fichier compose épingle une série majeure.mineure, comme `drumsergio/cashpilot:X.Y`, donc `pull` récupère le correctif le plus récent de cette série :
 
@@ -192,14 +192,14 @@ la dernière image.
 **Depuis le tableau de bord.** **Settings** (Paramètres), **About and updates** (À propos et mises à jour) exécute ces deux mêmes
 commandes pour vous depuis un conteneur d'aide à courte durée de vie. Ce conteneur lit vos
 fichiers compose et le `.env` à côté d'eux (ou les fichiers que vous avez passés avec
-`--env-file`), jamais le shell depuis lequel vous avez lancé CashPilot. Imaginons que vous l'ayez lancé avec `CASHPILOT_UI_PORT=8088 docker compose up -d`.
+`--env-file`), jamais le shell depuis lequel vous avez lancé CashPilotClub. Imaginons que vous l'ayez lancé avec `CASHPILOT_UI_PORT=8088 docker compose up -d`.
 La mise à jour remettrait le tableau de bord sur 8080, donc elle s'arrête et vous explique pourquoi
 à la place. Mettez cette valeur dans `.env` et le bouton fonctionne.
 
-Chaque serveur démarre en **Announce only** (Annoncer seulement) : CashPilot affiche ses nouvelles versions et ne le met jamais à jour. Réglez **Updates from CashPilot** (Mises à jour par CashPilot) sur **Allowed** (Autorisées) pour ce serveur dans la même carte pour obtenir le bouton.
+Chaque serveur démarre en **Announce only** (Annoncer seulement) : CashPilotClub affiche ses nouvelles versions et ne le met jamais à jour. Réglez **Updates from CashPilotClub** (Mises à jour par CashPilotClub) sur **Allowed** (Autorisées) pour ce serveur dans la même carte pour obtenir le bouton.
 
 !!! note "Vous n'avez **pas** besoin de recompiler"
-    CashPilot fournit des images multi-architectures précompilées sur Docker Hub
+    CashPilotClub fournit des images multi-architectures précompilées sur Docker Hub
     ([`drumsergio/cashpilot`](https://hub.docker.com/r/drumsergio/cashpilot),
     [`drumsergio/cashpilot-worker`](https://hub.docker.com/r/drumsergio/cashpilot-worker)).
     `docker compose build` / `--build` ne sert que si vous compilez volontairement
@@ -229,15 +229,15 @@ par exemple avec une entrée cron quotidienne :
 ```
 
 Ou faites tourner un outil de mise à jour automatique comme [Watchtower](https://containrrr.dev/watchtower/)
-ou [Diun](https://crazymax.dev/diun/) sur les conteneurs de CashPilot. Ces outils
-sont facultatifs. CashPilot n'intègre pas d'outil de mise à jour.
+ou [Diun](https://crazymax.dev/diun/) sur les conteneurs de CashPilotClub. Ces outils
+sont facultatifs. CashPilotClub n'intègre pas d'outil de mise à jour.
 
 ### Nettoyer les anciennes images { #cleaning-up-old-images }
 
-CashPilot ne supprime une image qu'après qu'une [mise à jour de l'image d'une app](image-updates.md)
+CashPilotClub ne supprime une image qu'après qu'une [mise à jour de l'image d'une app](image-updates.md)
 l'a remplacée, et seulement sur un worker qui a accès au socket Docker brut. Sinon, chaque
 mise à jour et chaque redéploiement peut laisser l'image précédente sur le disque. Sur un parc de test de trois serveurs, les anciennes
-images de CashPilot et des apps de gains totalisaient environ 3 Go. C'est peu à côté
+images de CashPilotClub et des apps de gains totalisaient environ 3 Go. C'est peu à côté
 de ce que les autres programmes du même hôte laissent d'habitude derrière eux, alors examinez
 l'hôte entier :
 
@@ -247,7 +247,7 @@ docker system df
 
 La valeur `RECLAIMABLE` de la ligne `Images` correspond à ce que Docker pourrait libérer.
 
-**Pourquoi CashPilot ne le fait pas pour vous.** Le worker accède à Docker via
+**Pourquoi CashPilotClub ne le fait pas pour vous.** Le worker accède à Docker via
 le proxy de socket. Pour les images, le proxy lui permet d'en télécharger une et d'en lire une par son nom,
 et rien d'autre. Il ne peut ni lister les images de l'hôte ni en supprimer une. Un worker qui
 le pourrait verrait et supprimerait aussi les images de tous les autres programmes de l'hôte.
@@ -280,7 +280,7 @@ Dans cron, `--force` saute la confirmation.
     volontairement et les images que vous avez compilées localement et ne pouvez pas retélécharger.
 
 **Étape 2 : supprimer les anciens tags épinglés.** Une image épinglée sur une version garde son tag
-après votre passage à une version plus récente, donc `prune` l'ignore. Ces images de CashPilot sont
+après votre passage à une version plus récente, donc `prune` l'ignore. Ces images de CashPilotClub sont
 épinglées :
 
 | Dépôt | Ce qui l'épingle |
@@ -331,7 +331,7 @@ Vérifiez l'espace libre du système de fichiers qui contient le répertoire con
 
 ## Services pris en charge { #supported-services }
 
-CashPilot prend en charge **<!-- n:live -->66<!-- /n --> services** actifs ou en bêta, répartis en six catégories :
+CashPilotClub prend en charge **<!-- n:live -->66<!-- /n --> services** actifs ou en bêta, répartis en six catégories :
 
 - **Partage de bande passante** (<!-- n:bandwidth -->19<!-- /n -->) : partagez votre bande passante internet pour des revenus passifs
 - **DePIN** (<!-- n:depin -->17<!-- /n -->) : réseaux d'infrastructure physique décentralisés
@@ -340,7 +340,7 @@ CashPilot prend en charge **<!-- n:live -->66<!-- /n --> services** actifs ou en
 - **Minage** (<!-- n:mining -->19<!-- /n -->) : déployez un mineur ou suivez un pool par son adresse de paiement ([Minage](mining.md))
 - **Capteurs** : diffusez des données de correction GNSS depuis une [station onocoy](guides/onocoy.md)
 
-Parmi eux, **<!-- n:docker -->32<!-- /n -->** peuvent être déployés et gérés automatiquement via Docker. Le catalogue suit les <!-- n:tracked -->31<!-- /n --> services externes (<!-- n:extension -->20<!-- /n --> extensions de navigateur, apps ou nœuds autogérés, <!-- n:gpu -->7<!-- /n --> nœuds GPU, <!-- n:mining_pools -->4<!-- /n --> pools de minage). CashPilot lit leurs soldes là où un collecteur existe. <!-- n:manual_miners -->3<!-- /n --> autres entrées de minage renvoient à des guides de configuration externe et aux tableaux de bord des fournisseurs.
+Parmi eux, **<!-- n:docker -->32<!-- /n -->** peuvent être déployés et gérés automatiquement via Docker. Le catalogue suit les <!-- n:tracked -->31<!-- /n --> services externes (<!-- n:extension -->20<!-- /n --> extensions de navigateur, apps ou nœuds autogérés, <!-- n:gpu -->7<!-- /n --> nœuds GPU, <!-- n:mining_pools -->4<!-- /n --> pools de minage). CashPilotClub lit leurs soldes là où un collecteur existe. <!-- n:manual_miners -->3<!-- /n --> autres entrées de minage renvoient à des guides de configuration externe et aux tableaux de bord des fournisseurs.
 
 Parcourez le catalogue complet dans la section [Guides des services](guides/index.md).
 
@@ -350,4 +350,4 @@ Parcourez le catalogue complet dans la section [Guides des services](guides/inde
 - [Gestion du parc](fleet.md) -- Déployer sur plusieurs serveurs
 - [Protéger votre réseau domestique](home-network-security.md) -- Tenir les conteneurs à l'écart de votre réseau local, et savoir quand gVisor aide
 - [Guides des services](guides/index.md) -- Instructions de configuration détaillées pour chaque service
-- [Supprimer complètement CashPilot](uninstall.md) -- Supprimer tout ce qu'il a créé, pour repartir de zéro ou pour partir
+- [Supprimer complètement CashPilotClub](uninstall.md) -- Supprimer tout ce qu'il a créé, pour repartir de zéro ou pour partir

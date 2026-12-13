@@ -1,16 +1,16 @@
 ---
-source_hash: 658d0230d184
+source_hash: 53b0e7200529
 ---
 # كيف يعمل { #how-it-works }
 
-يستخدم CashPilot بنية مقسّمة إلى **واجهة + عامل**. لا تتعامل الواجهة مع Docker أبدًا -- فكل عمليات الحاويات تمر عبر العمّال. هذا الفصل مبدأ أساسي في التصميم، وهو ما يتيح إدارة أسطول متعدد الخوادم.
+يستخدم CashPilotClub بنية مقسّمة إلى **واجهة + عامل**. لا تتعامل الواجهة مع Docker أبدًا -- فكل عمليات الحاويات تمر عبر العمّال. هذا الفصل مبدأ أساسي في التصميم، وهو ما يتيح إدارة أسطول متعدد الخوادم.
 
 ## المكوّنات { #components }
 
 | المكوّن | صورة الحاوية | المنفذ | الوصول إلى Docker | الغرض |
 |-----------|-------|:----:|:-------------:|---------|
-| **CashPilot UI** | `drumsergio/cashpilot` | 8080 | لا | لوحة التحكم على الويب، وجمع الأرباح، وكتالوج الخدمات، وتخزين بيانات الاعتماد، والجدولة |
-| **CashPilot Worker** | `drumsergio/cashpilot-worker` | 8081 | عبر `cashpilot-socket-proxy` | دورة حياة حاويات Docker، والإبلاغ عن السلامة، ونبضات الاتصال إلى الواجهة |
+| **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | لا | لوحة التحكم على الويب، وجمع الأرباح، وكتالوج الخدمات، وتخزين بيانات الاعتماد، والجدولة |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | عبر `cashpilot-socket-proxy` | دورة حياة حاويات Docker، والإبلاغ عن السلامة، ونبضات الاتصال إلى الواجهة |
 
 لا يوجد **أي وضع مستقل**. كل خادم يشغّل حاويات Docker يحتاج إلى عامل. الواجهة مجرد لوحة تحكم وأداة جدولة -- يمكن أن تعمل على أي جهاز، بما في ذلك جهاز بلا Docker.
 
@@ -66,8 +66,8 @@ cashpilot/
 ```mermaid
 sequenceDiagram
     participant User
-    participant UI as CashPilot UI
-    participant Worker as CashPilot Worker
+    participant UI as CashPilotClub UI
+    participant Worker as CashPilotClub Worker
     participant Docker as Docker Engine
     participant APIs as Service APIs
 

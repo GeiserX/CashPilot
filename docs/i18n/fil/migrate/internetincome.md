@@ -1,18 +1,18 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 85c26825370c
 ---
 # Paglipat mula sa InternetIncome { #moving-from-internetincome }
 
-Kayang basahin ng CashPilot ang `properties.conf` ng InternetIncome, at ang mga file kung saan
+Kayang basahin ng CashPilotClub ang `properties.conf` ng InternetIncome, at ang mga file kung saan
 nito itinatago ang mga device id mo sa EarnApp at ProxyRack, at ilipat ang mga ito. Sinusuri mo
-ang lahat bago ito i-save ng CashPilot.
+ang lahat bago ito i-save ng CashPilotClub.
 
 ## Bago ka magsimula { #before-you-start }
 
-Kailangan mo ang account ng may-ari sa CashPilot at hindi bababa sa isang CashPilot worker.
+Kailangan mo ang account ng may-ari sa CashPilotClub at hindi bababa sa isang CashPilotClub worker.
 
 Ihinto ang InternetIncome sa isang makina bago mo i-deploy doon ang parehong mga serbisyo mula sa
-CashPilot. Kumikita bilang isa ang dalawang kopya sa likod ng iisang koneksyon, at hindi dapat tumakbo nang dalawang beses ang parehong device id.
+CashPilotClub. Kumikita bilang isa ang dalawang kopya sa likod ng iisang koneksyon, at hindi dapat tumakbo nang dalawang beses ang parehong device id.
 Sa folder ng InternetIncome, patakbuhin ang:
 
 ```bash
@@ -35,7 +35,7 @@ Mula sa folder ng InternetIncome:
 - `proxyrack.txt`, kung pinatakbo mo ang ProxyRack. Isang device UUID bawat linya
   ([mga linya 817 hanggang 827](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/internetIncome.sh#L817-L827)).
 
-Kinukuha ng CashPilot ang unang device sa bawat file: ang ginamit ng iyong pangunahing container
+Kinukuha ng CashPilotClub ang unang device sa bawat file: ang ginamit ng iyong pangunahing container
 at ang ini-link mo sa iyong account. Pag-aari ng mga proxy copy ang ibang mga linya,
 at sinasabi sa iyo ng pahina kung ilan ang hindi nito isinama.
 
@@ -45,7 +45,7 @@ Kinukuha nang eksakto ang value na nasa single quote, gaya ng payo ng mga commen
 [properties.conf](https://github.com/engageub/InternetIncome/blob/db9338ab5a77539db8420476742af647b6cf82e5/properties.conf).
 Ang value na wala sa single quote na may `$`, backtick, espasyo o
 ibang character na babaguhin ng shell ay hindi ang ipinapakita ng file, kaya
-hinihiling ng CashPilot na i-type mo itong muli sa halip na magpatakbo ng shell para malaman.
+hinihiling ng CashPilotClub na i-type mo itong muli sa halip na magpatakbo ng shell para malaman.
 
 ## Paano mag-import { #how-to-import }
 
@@ -59,7 +59,7 @@ hinihiling ng CashPilot na i-type mo itong muli sa halip na magpatakbo ng shell 
 
 ## Ano ang nalilipat { #what-comes-over }
 
-| App sa InternetIncome | Mga key na binabasa | Serbisyo sa CashPilot | Ano ang nalilipat |
+| App sa InternetIncome | Mga key na binabasa | Serbisyo sa CashPilotClub | Ano ang nalilipat |
 |---|---|---|---|
 | `repocket` | `REPOCKET_API` | Repocket | API key (idagdag ang iyong email) |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | token |
@@ -80,17 +80,17 @@ Nakalista ang mga app na ito pero hindi inililipat:
 
 | App sa InternetIncome | Bakit |
 |---|---|
-| `urnetwork` | Gumagamit ang InternetIncome ng session token. Sina-sign in ng CashPilot ang URnetwork gamit ang iyong email at password. |
-| `grass` | Tumatakbo ang Grass bilang browser extension. Sinusubaybayan lang ito ng CashPilot, gamit ang access token mula sa dashboard ng Grass. |
-| `titan`, `ebesucher`, `wipter` | Sinusubaybayan ng CashPilot ang mga ito, pero walang container na ide-deploy. |
+| `urnetwork` | Gumagamit ang InternetIncome ng session token. Sina-sign in ng CashPilotClub ang URnetwork gamit ang iyong email at password. |
+| `grass` | Tumatakbo ang Grass bilang browser extension. Sinusubaybayan lang ito ng CashPilotClub, gamit ang access token mula sa dashboard ng Grass. |
+| `titan`, `ebesucher`, `wipter` | Sinusubaybayan ng CashPilotClub ang mga ito, pero walang container na ide-deploy. |
 | `peer2profit` | Hindi na available. |
 
-Ang mga setting para sa mga app na wala sa CashPilot (antGain, Adnade at iba pa) ay
+Ang mga setting para sa mga app na wala sa CashPilotClub (antGain, Adnade at iba pa) ay
 nakalista ayon sa pangalan bilang hindi nabasa.
 
 ## Ano ang hindi kailanman nalilipat { #what-never-comes-over }
 
-- **`DEVICE_NAME`.** Pinapangalanan ng CashPilot ang bawat device ayon sa worker na pinagtatakbuhan nito, kaya
+- **`DEVICE_NAME`.** Pinapangalanan ng CashPilotClub ang bawat device ayon sa worker na pinagtatakbuhan nito, kaya
   hindi kailanman nag-uulat ang dalawang worker ng parehong pangalan. Nananatiling nakalista bilang
   offline ang mga luma mong device sa dashboard ng bawat provider hanggang alisin mo sila roon.
 - **Mga proxy** (`USE_PROXIES`, `proxies.txt`). Idagdag ang bawat isa sa seksyong **Proxies** (Mga proxy)
@@ -106,13 +106,13 @@ nakalista ayon sa pangalan bilang hindi nabasa.
 ## Pagsubaybay sa kita { #earnings-tracking }
 
 Para sa Honeygain, IPRoyal Pawns at Bitping, ang login ng container ay siya ring
-login ng account, kaya pinupunan din ng CashPilot ang kanilang mga credential para sa kita, maliban kung
+login ng account, kaya pinupunan din ng CashPilotClub ang kanilang mga credential para sa kita, maliban kung
 naitakda mo na sila sa **Settings** (Mga setting). Para sa bawat ibang serbisyo, idagdag ang login para sa kita
 sa **Settings > Earnings collection** (Mga setting > Pagkolekta ng kita).
 
 ## Mysterium { #mysterium }
 
-Ino-on ng pag-import ang Mysterium, pero nagsisimula ang CashPilot ng bagong node na may bagong
+Ino-on ng pag-import ang Mysterium, pero nagsisimula ang CashPilotClub ng bagong node na may bagong
 identity. Nananatili ang keystore ng lumang node at anumang hindi pa na-settle na kita sa
 folder na `mysterium-data` ng InternetIncome. I-settle muna sila, o sundin ang
 [gabay sa Mysterium](../guides/mysterium.md) para mailipat ang identity.
@@ -121,7 +121,7 @@ folder na `mysterium-data` ng InternetIncome. I-settle muna sila, o sundin ang
 
 - Walang pinapatakbo o ine-expand sa mga file, at walang address sa mga ito na kinukuha.
 - Binabasa nang isang beses ang mga file at hindi itinatago. Naka-encrypt na iniimbak ang sine-save mo, gaya ng
-  bawat ibang credential sa CashPilot.
+  bawat ibang credential sa CashPilotClub.
 - Ipinapakita lang ang mga secret bilang **set** (nakatakda) sa pahina.
 - Nananatili ang mga naka-save na import sa pahina ng import hanggang pindutin mo ang **Forget** (Kalimutan), para
   mai-deploy mo sila sa mas maraming worker sa ibang pagkakataon.
