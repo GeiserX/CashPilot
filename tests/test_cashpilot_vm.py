@@ -1899,7 +1899,7 @@ mkdir -p "$DESKTOP_DIR"; (umask 077; mkdir "$STATUS_DIR")
 tap_state() { echo up; }; guest_pid() { echo 1; }; guest_path() { echo "eth0 192.168.1.1"; }
 host_addrs() { printf '%s\n' 192.168.1.10 100.101.102.103; }
 ip() { echo "default via 192.168.1.1 dev eth0 proto dhcp"; }
-write_guard_state ok "drift repaired"; echo ok >"$RUN_DIR/host_rules"; echo 7 >"$RUN_DIR/gen"
+write_guard_state ok "drift repaired" "$(status_path_json)"; echo ok >"$RUN_DIR/host_rules"; echo 7 >"$RUN_DIR/gen"
 echo '{"checked_at": 1, "gen": 7, "ok": true, "leak": false, "lines": []}' >"$RUN_DIR/proof.json"
 touch "$STATE/stopped"
 write_status
@@ -1931,7 +1931,7 @@ def test_a_status_write_after_the_guard_keeps_the_guards_own_check_time():
     # of the write: a dead guard's ok goes stale at 150 s.
     body = r"""
 tap_state() { echo up; }; guest_pid() { return 1; }; guest_path() { echo "eth0 192.168.1.1"; }; ip() { :; }; host_addrs() { :; }
-uptime_now() { echo 100.00; }; write_guard_state ok match
+uptime_now() { echo 100.00; }; write_guard_state ok match "$(status_path_json)"
 uptime_now() { echo 220.00; }; write_status
 cat "$STATUS_DIR/status.json"
 """
@@ -2421,8 +2421,8 @@ guard_pass() {
   case "$CASE" in
     guard-fails) write_guard_state failed "the route x overlaps"; return 1 ;;
     guard-skipped) write_guard_state failed "the route x overlaps"; return 0 ;;
-    tap-down) write_guard_state ok match; touch "$T/down" ;;
-    *) write_guard_state ok match ;;
+    tap-down) write_guard_state ok match '{"uplink": "eth0", "gateway": "192.168.1.1", "main_default": null, "addrs": ["192.168.1.10"]}'; touch "$T/down" ;;
+    *) write_guard_state ok match '{"uplink": "eth0", "gateway": "192.168.1.1", "main_default": null, "addrs": ["192.168.1.10"]}' ;;
   esac
 }
 systemctl() {
@@ -4143,9 +4143,10 @@ def test_a_route_that_takes_the_guests_network_later_cuts_it():
         """eval "$(declare -f net_conflict | sed 's/^net_conflict/real_net_conflict/')"\n"""
         + _GUARD_DESKTOP
         + r"""
-touch "$T/up"; path_inputs() { echo p; }
+touch "$T/up"; path_inputs() { echo p; }; host_addrs() { echo 192.168.1.10; }
 net_conflict() { real_net_conflict "$@"; }
 ip() {
+  [ "$*" != "-4 route show default table main" ] || return 0
   [ "$*" = "-4 route show table all" ] || return 1
   # The guest's own veth: never a conflict.
   echo "10.213.0.4/30 dev cpvm-host proto kernel scope link src 10.213.0.5"
@@ -5940,13 +5941,13 @@ addrs() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(s["
 guard_pass
 real_write_status; addrs >>"$T/seen"
 cat "$T/seen"
-# A guard.state an older script wrote has no path: it matches no network.
+# A guard.state an older script wrote has no path: no ok, and it matches no network.
 printf 'ok\nmatch\n100\n' >"$RUN_DIR/guard.state"; real_write_status; addrs
 """
     )
     out = _ok(_desktop(body)).splitlines()
     assert out[:-1] and set(out[:-1]) == {"ok 192.168.1.10"}, out
-    assert out[-1] == "ok"
+    assert out[-1] == "failed none"
 
 
 # A guest_run with the host stubbed: the tap reads as $T/tap says (missing:
@@ -6062,3 +6063,108 @@ rc=0; (guest_run --daemonize) 2>/dev/null || rc=$?; echo "rc=$rc"; cat "$CALLS"
 """
     )
     assert _ok(_desktop(body)).splitlines() == ["rc=0", "net_up", "launch tap=down guard-lock-fd=closed"]
+
+
+def _path_matches(p: dict, h: dict) -> bool:
+    """CashPilot-Desktop's PathMatches (internal/linuxvm/host.go): the same
+    main default route, or none on both, and the same address set."""
+    if (p["main_default"] is None) != (h["main_default"] is None):
+        return False
+    if p["main_default"] is not None and p["main_default"] != h["main_default"]:
+        return False
+    return sorted(set(p["addrs"])) == sorted(set(h["addrs"]))
+
+
+def _host_view_addrs_only(addrs: list[str]) -> bool:
+    """Whether a list could be Desktop's HostAddrs: IPv4 addresses only."""
+    try:
+        return all(isinstance(ipaddress.ip_address(a), ipaddress.IPv4Address) for a in addrs)
+    except ValueError:
+        return False
+
+
+@needs_flock
+@pytest.mark.parametrize("guard_state", ["ok\nmatch\n100\n", "ok\nmatch\n", "ok\n", "ok\nmatch\n100\nnot json\n"])
+def test_a_guard_result_without_its_network_is_never_an_ok_for_any_host(guard_state):
+    # A guard.state an older script wrote (three lines) or one cut short has
+    # no path. Its result must not read ok, and its path must equal no view
+    # Desktop can take of any host: not even an offline one, which reads
+    # no default route and no address.
+    body = r"""
+mkdir -p "$DESKTOP_DIR"; tap_state() { echo up; }; guest_pid() { return 1; }
+printf '%s' "$1" >"$RUN_DIR/guard.state"; write_status; cat "$STATUS_DIR/status.json"
+"""
+    status = json.loads(_ok(_desktop(body, guard_state)))
+    assert status["guard"]["state"] != "ok", status["guard"]
+    path = status["path"]
+    assert isinstance(path["addrs"], list)  # Desktop's ParseStatus needs the list
+    assert not _path_matches(path, {"main_default": None, "addrs": []})
+    assert not _host_view_addrs_only(path["addrs"]), path
+
+
+@needs_flock
+@pytest.mark.parametrize("state", ["ok", "failed"])
+def test_a_guard_result_written_without_its_network_never_takes_a_later_one(state):
+    # The pass read the network with 192.168.1.10; the host then moved to
+    # 192.168.1.77. A result written with no path of its own must not carry
+    # that later address to Desktop (an ok next to it would be trusted for
+    # the new network), and an ok without its network is no ok.
+    body = r"""
+mkdir -p "$DESKTOP_DIR"; tap_state() { echo up; }; guest_pid() { return 1; }
+echo 192.168.1.10 >"$T/addrs"; host_addrs() { cat "$T/addrs"; }
+guest_path() { echo "eth0 192.168.1.1"; }; ip() { echo "default via 192.168.1.1 dev eth0"; }
+echo 192.168.1.77 >"$T/addrs"
+write_guard_state "$1" "the pass"; write_status; cat "$STATUS_DIR/status.json"
+"""
+    status = json.loads(_ok(_desktop(body, state)))
+    assert "192.168.1.77" not in status["path"]["addrs"], status
+    assert status["guard"]["state"] == "failed", status["guard"]
+
+
+@needs_flock
+def test_a_status_write_after_an_address_change_keeps_the_passs_own_network():
+    # The pass checked 192.168.1.10 and wrote its ok; the address changes
+    # before the next status write, and a cut publishes a failed. Neither
+    # write may show the new address: Desktop must not see a fresh path
+    # beside a verdict about the old network.
+    body = r"""
+mkdir -p "$DESKTOP_DIR"; tap_state() { echo up; }; guest_pid() { return 1; }
+echo 192.168.1.10 >"$T/addrs"; host_addrs() { cat "$T/addrs"; }
+guest_path() { echo "eth0 192.168.1.1"; }; ip() { echo "default via 192.168.1.1 dev eth0"; }
+p=$(status_path_json); write_guard_state ok match "$p"
+echo 192.168.1.77 >"$T/addrs"
+show() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(s["guard"]["state"], *s["path"]["addrs"])' "$STATUS_DIR/status.json"; }
+write_status; show
+guard_cut_published "the network changed"; show
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out[0] == "ok 192.168.1.10", out
+    assert out[1].split()[0] == "failed" and "192.168.1.77" not in out[1], out
+
+
+@needs_flock
+@pytest.mark.parametrize("fails", ["route", "addr", "none"])
+def test_a_pass_that_cannot_read_the_hosts_network_writes_no_ok(fails):
+    # A failed `ip` read is not a host without a default route or without
+    # addresses: the pass must not publish that as the network beside an ok.
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+FAILS=$1; touch "$T/up"; path_inputs() { echo same; }; guest_path() { echo "eth0 192.168.1.1"; }
+host_addrs() { [ "$FAILS" != addr ] || return 1; echo 192.168.1.10; }
+ip() {
+  if [ "$*" = "-4 route show default table main" ]; then
+    [ "$FAILS" != route ] || return 1
+    echo "default via 192.168.1.1 dev eth0"
+  fi
+  return 0
+}
+rc=0; guard_pass || rc=$?
+echo "rc=$rc $(head -1 "$RUN_DIR/guard.state") tap=$(tap_state)"
+"""
+    )
+    out = _ok(_desktop(body, fails)).strip()
+    if fails == "none":
+        assert out == "rc=0 ok tap=up", out
+    else:
+        assert out == "rc=1 failed tap=down", out
