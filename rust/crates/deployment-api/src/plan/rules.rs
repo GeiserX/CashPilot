@@ -256,6 +256,11 @@ impl Target<'_> {
                 provided.push(k)
             }
             if var["secret"] == true {
+                // Check a posted secret against its constraint, then drop it unstored.
+                // A presence flag alone carries no value to check.
+                if !posted.is_empty() && !valid(var, posted) {
+                    invalid.push(label(var));
+                }
                 continue;
             }
             let typed = !posted.is_empty()
@@ -280,12 +285,7 @@ impl Target<'_> {
             } else {
                 default.replace("{hostname}", &host)
             };
-            if !value.is_empty()
-                && (var["port_range"] == true && !port_range(&value)
-                    || var["pattern"].as_str().is_some_and(|pattern| {
-                        Regex::new(&format!("^(?:{pattern})$")).is_ok_and(|r| !r.is_match(&value))
-                    }))
-            {
+            if !value.is_empty() && !valid(var, &value) {
                 invalid.push(label(var));
             }
             if default.contains("{hostname}") {
@@ -529,4 +529,10 @@ impl Target<'_> {
         next["custom_image"] = image.into();
         Ok((next, self.divergence()))
     }
+}
+fn valid(var: &Value, value: &str) -> bool {
+    !(var["port_range"] == true && !port_range(value)
+        || var["pattern"].as_str().is_some_and(|pattern| {
+            Regex::new(&format!("^(?:{pattern})$")).is_ok_and(|r| !r.is_match(value))
+        }))
 }
