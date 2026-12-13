@@ -113,7 +113,7 @@ def describe(state: str, bytes_per_second: float | None) -> str:
             "The container has moved essentially no data since the last check. "
             "For a bandwidth service that can simply mean nobody is buying right now."
         )
-    return "CashPilot could not measure this container's network traffic."
+    return "CashPilotClub could not measure this container's network traffic."
 
 
 def _human(bytes_per_second: float | None) -> str:

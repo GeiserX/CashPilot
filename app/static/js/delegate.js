@@ -55,3 +55,9 @@ document.addEventListener('click', (event) => {
   run(el.dataset.then, []);
 });
 
+// A middle click opens the repository without firing the primary click handler.
+document.addEventListener('auxclick', (event) => {
+  if (event.button === 1 && event.target.closest('#star-note a[data-action="starPromptDone"]')) {
+    CP.starPromptDone('clicked');
+  }
+});

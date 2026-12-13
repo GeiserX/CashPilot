@@ -314,7 +314,7 @@ class TestAHeldNodeSaysWhy:
             held, _ = _guard([node])
         node.stop.assert_called_once()
         why = held["cashpilot-mysterium"]
-        assert "put back or started by hand" in why and "Redeploy it from the CashPilot dashboard" in why
+        assert "put back or started by hand" in why and "Redeploy it from the CashPilotClub dashboard" in why
         assert any(
             "Stopping cashpilot-mysterium" in r.message and "Redeploy it from" in r.message for r in caplog.records
         )
@@ -337,8 +337,8 @@ class TestAHeldNodeSaysWhy:
             {"_down_since": datetime.now(UTC), "_node": "w1", "restart_policy": "no", "held": lan_fence.FAILED_DEPLOY}
         ]
         message = main._container_down_message("mysterium", copies)
-        assert "The worker keeps it stopped: its last deploy from CashPilot failed" in message
-        assert "Redeploy it from the CashPilot dashboard" in message
+        assert "The worker keeps it stopped: its last deploy from CashPilotClub failed" in message
+        assert "Redeploy it from the CashPilotClub dashboard" in message
 
     def test_the_dashboard_offers_a_redeploy_for_a_held_copy(self):
 

@@ -45,6 +45,11 @@ def _mock_response(payload: dict, *, scheme: str = "https", status_code: int = 2
 
 
 class TestHttpsIpReputation:
+    @pytest.fixture(autouse=True)
+    def _lookups_on(self, monkeypatch):
+        # Lookups are off by default; these tests turn them on and mock the request.
+        monkeypatch.setenv("CASHPILOT_IP_REPUTATION_URL", "https://api.ipapi.is/?q={ip}&key=test-key")
+
     def setup_method(self):
         ipgeo.clear_reputation_cache()
 
@@ -145,7 +150,8 @@ class TestHttpsIpReputation:
         assert cached["quality"] == "good"
         assert cached["source"] == "https"
 
-    def test_fleet_egress_groups_endpoint_surfaces_ip_quality(self):
+    def test_fleet_egress_groups_endpoint_surfaces_ip_quality(self, monkeypatch):
+        monkeypatch.setenv("CASHPILOT_IP_CHECKS", "local")
         import json
 
         from app import main

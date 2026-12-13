@@ -28,16 +28,65 @@ runs:
         GH_TOKEN: ${{ github.token }}
       run: .github/scripts/image-signing.sh plan
 
-    - name: Sign the pushed index by digest
+    - id: sign
+      name: Sign the pushed index by digest
       if: ${{ !cancelled() && steps.plan.outputs.sign == 'true' }}
       shell: bash
       env:
         IMAGE: ${{ inputs.image }}
         DIGEST: ${{ inputs.digest }}
-      run: cosign sign --yes "$IMAGE@$DIGEST"
+        WORKFLOW: ${{ inputs.workflow }}
+      run: .github/scripts/image-signing.sh sign
 
-    - name: Attest build provenance in the registry
+    - id: attest
+      name: Attest build provenance in the registry
       if: ${{ !cancelled() && steps.plan.outputs.attest == 'true' }}
+      continue-on-error: true
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-name: index.docker.io/${{ inputs.image }}
+        subject-digest: ${{ inputs.digest }}
+        push-to-registry: true
+        create-storage-record: false
+
+    - id: attest-check-2
+      name: Check whether attestation landed before retry 2
+      if: ${{ !cancelled() && steps.plan.outputs.attest == 'true' && steps.attest.outcome == 'failure' }}
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        DIGEST: ${{ inputs.digest }}
+        WORKFLOW: ${{ inputs.workflow }}
+        GH_TOKEN: ${{ github.token }}
+        RETRY_DELAY: "15"
+      run: .github/scripts/image-signing.sh check-attest
+
+    - id: attest-retry-2
+      name: Attest build provenance in the registry (attempt 2)
+      if: ${{ !cancelled() && steps.attest-check-2.outputs.attest == 'true' }}
+      continue-on-error: true
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-name: index.docker.io/${{ inputs.image }}
+        subject-digest: ${{ inputs.digest }}
+        push-to-registry: true
+        create-storage-record: false
+
+    - id: attest-check-3
+      name: Check whether attestation landed before retry 3
+      if: ${{ !cancelled() && steps.attest-retry-2.outcome == 'failure' }}
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        DIGEST: ${{ inputs.digest }}
+        WORKFLOW: ${{ inputs.workflow }}
+        GH_TOKEN: ${{ github.token }}
+        RETRY_DELAY: "45"
+      run: .github/scripts/image-signing.sh check-attest
+
+    - id: attest-retry-3
+      name: Attest build provenance in the registry (attempt 3)
+      if: ${{ !cancelled() && steps.attest-check-3.outputs.attest == 'true' }}
       uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
       with:
         subject-name: index.docker.io/${{ inputs.image }}
@@ -53,4 +102,13 @@ runs:
         DIGEST: ${{ inputs.digest }}
         WORKFLOW: ${{ inputs.workflow }}
         GH_TOKEN: ${{ github.token }}
+        PLAN_OUTCOME: ${{ steps.plan.outcome }}
+        SIGN_OUTCOME: ${{ steps.sign.outcome }}
+        SIGNATURE_BUNDLE: ${{ steps.sign.outputs.bundle }}
+        ATTEST_OUTCOME: ${{ steps.attest.outcome }}
+        ATTEST_CHECK_2_NEEDED: ${{ steps.attest-check-2.outputs.attest }}
+        ATTEST_RETRY_2_OUTCOME: ${{ steps.attest-retry-2.outcome }}
+        ATTEST_CHECK_3_NEEDED: ${{ steps.attest-check-3.outputs.attest }}
+        ATTEST_RETRY_3_OUTCOME: ${{ steps.attest-retry-3.outcome }}
+        ATTESTATION_BUNDLE: ${{ steps.attest-retry-3.outcome == 'success' && steps.attest-retry-3.outputs.bundle-path || steps.attest-retry-2.outcome == 'success' && steps.attest-retry-2.outputs.bundle-path || steps.attest.outcome == 'success' && steps.attest.outputs.bundle-path || '' }}
       run: .github/scripts/image-signing.sh verify

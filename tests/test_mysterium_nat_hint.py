@@ -105,7 +105,7 @@ def test_without_a_lan_address_the_hint_says_this_machine(url):
 def test_a_copy_deployed_before_the_setting_is_told_to_redeploy_first():
     """It runs without --udp.ports, so forwarding the default alone changes nothing."""
     hints, _ = _sweep(FAILING, recorded={"env": {"UI_ADDRESS": "127.0.0.1"}})
-    assert hints[0].startswith("This copy was deployed before CashPilot set these values")
+    assert hints[0].startswith("This copy was deployed before CashPilotClub set these values")
     assert "redeploy it from the dashboard first" in hints[0]
 
 

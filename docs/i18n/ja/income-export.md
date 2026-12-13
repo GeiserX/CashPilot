@@ -1,5 +1,5 @@
 ---
-source_hash: 628d6341873a
+source_hash: 345ff0f4f61d
 ---
 # 税金用の収入エクスポート { #income-export-for-taxes }
 
@@ -110,7 +110,7 @@ Koinly ファイルはそれぞれ 1 つの会計基準に従います。現金�
 
 Koinly は、PayPal への USD の支払いのような法定通貨の入金に対するタグを受け付けないことがあります。その場合、その行は収入として数えられません。Koinly の収入レポートを確認し、Koinly が法定通貨の収入を含めていない場合は、CashPilot CSV から取ってください。
 
-ファイルは、カスタム CSV ファイルとして Koinly のウォレットにインポートします。まだ Koinly のアカウントがない場合は、CashPilot の[紹介リンク](https://koinly.io/?via=FFF185D5)から登録するか(あなたに費用はかかりません。有料プランでは、Koinly がこのプロジェクトに手数料を支払います)、直接 [koinly.io](https://koinly.io) にアクセスしてください。
+ファイルは、カスタム CSV ファイルとして Koinly のウォレットにインポートします。まだ Koinly のアカウントがない場合は、CashPilot の[紹介リンク](https://koinly.io/?via=FFF185D5)から登録できます(あなたに費用はかかりません。有料プランでは、Koinly がこのプロジェクトに手数料を支払います)。
 
 ## ほかのツールにインポートする { #import-into-another-tool }
 
@@ -136,7 +136,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Date は UTC で YYYY-MM-DD HH:mm:ss の形式にします。Received Amount には amount を、Received Currency には coin を設定します。2 つの Sent の欄は空のままにします。値がわかっている場合は、local_value と local_currency を任意の Net Worth Amount と Net Worth Currency に対応させます。必要に応じて、Tag の列に mining または reward を使います。Description と TxHash は任意です。[Koinly Universal テンプレート](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-まだ Koinly のアカウントがない場合は、CashPilot の[紹介リンク](https://koinly.io/?via=FFF185D5)から登録するか(あなたに費用はかかりません。有料プランでは、Koinly がこのプロジェクトに手数料を支払います)、直接 [koinly.io](https://koinly.io) にアクセスしてください。
+まだ Koinly のアカウントがない場合は、CashPilot の[紹介リンク](https://koinly.io/?via=FFF185D5)から登録できます(あなたに費用はかかりません。有料プランでは、Koinly がこのプロジェクトに手数料を支払います)。
 
 ### CoinTracking { #cointracking }
 

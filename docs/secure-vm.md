@@ -18,7 +18,7 @@ host
                  └─ runc only for earners that need it (Mysterium)
 ```
 
-The Secure VM is a CashPilot worker. The Fleet page shows it under its host as
+The Secure VM is a CashPilotClub worker. The Fleet page shows it under its host as
 "Secure VM on <host>". To put an earner in it, deploy that earner to the Secure
 VM's worker. Both workers leave through the same public IP, so the egress
 warning about shared IPs is still right.
@@ -66,7 +66,7 @@ line, so it is not in your shell history. Then it:
    SHA-512 before the first boot.
 3. Writes the fence and checks it.
 4. Starts the guest. On its first boot the guest installs Docker, gVisor
-   (pinned by release and SHA-512), the socket proxy and the CashPilot worker
+   (pinned by release and SHA-512), the socket proxy and the CashPilotClub worker
    (its compose file pinned by SHA-256).
 5. Waits for the worker to enrol with your UI.
 6. Runs the self-test.

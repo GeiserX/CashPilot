@@ -1,5 +1,5 @@
 ---
-source_hash: 628d6341873a
+source_hash: 345ff0f4f61d
 ---
 # Export van inkomsten voor de belasting { #income-export-for-taxes }
 
@@ -110,7 +110,7 @@ Voordat je een overeenkomende rij uit de CSV verwijdert, geef je de gesynchronis
 
 Koinly kan een tag op een fiatstorting weigeren, zoals een uitbetaling in USD naar PayPal. Koinly telt die rij dan niet als inkomsten. Controleer het inkomstenrapport van Koinly, en haal fiatinkomsten uit de CashPilot-CSV als Koinly ze weglaat.
 
-Importeer het bestand in een Koinly-wallet als eigen CSV-bestand (custom CSV). Nog geen Koinly-account? Je kunt je aanmelden via de [doorverwijzingslink](https://koinly.io/?via=FFF185D5) van CashPilot (het kost je niets; Koinly betaalt het project een commissie op betaalde abonnementen) of rechtstreeks naar [koinly.io](https://koinly.io) gaan.
+Importeer het bestand in een Koinly-wallet als eigen CSV-bestand (custom CSV). Nog geen Koinly-account? Je kunt je aanmelden via de [doorverwijzingslink](https://koinly.io/?via=FFF185D5) van CashPilot (het kost je niets; Koinly betaalt het project een commissie op betaalde abonnementen).
 
 ## Importeren in een andere tool { #import-into-another-tool }
 
@@ -136,7 +136,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Noteer Date als YYYY-MM-DD HH:mm:ss in UTC. Vul Received Amount met amount en Received Currency met coin. Laat beide Sent-velden leeg. Koppel bij bekende waarden local_value en local_currency aan de optionele Net Worth Amount en Net Worth Currency. Gebruik de kolom Tag voor mining of reward waar dat past. Description en TxHash zijn optioneel. [Universal-template van Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-Nog geen Koinly-account? Je kunt je aanmelden via de [doorverwijzingslink](https://koinly.io/?via=FFF185D5) van CashPilot (het kost je niets; Koinly betaalt het project een commissie op betaalde abonnementen) of rechtstreeks naar [koinly.io](https://koinly.io) gaan.
+Nog geen Koinly-account? Je kunt je aanmelden via de [doorverwijzingslink](https://koinly.io/?via=FFF185D5) van CashPilot (het kost je niets; Koinly betaalt het project een commissie op betaalde abonnementen).
 
 ### CoinTracking { #cointracking }
 

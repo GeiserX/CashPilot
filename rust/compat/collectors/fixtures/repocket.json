@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "slug": "repocket",
+  "source": "web",
+  "currency": "USD",
+  "arguments": {},
+  "cases": [
+    {
+      "id": "desktop-success",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/reports/current",
+          "status": 200,
+          "json": {
+            "centsCredited": 625
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 6.25
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/reports/current",
+          "status": 200,
+          "json": {
+            "centsCredited": 0
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0
+      }
+    },
+    {
+      "id": "missing-or-invalid",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/reports/current",
+          "status": 200,
+          "json": {
+            "centsCredited": null
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
+      "id": "denied",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/reports/current",
+          "status": 403,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "auth"
+      }
+    },
+    {
+      "id": "outage",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/reports/current",
+          "status": 503,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "transient"
+      }
+    }
+  ]
+}

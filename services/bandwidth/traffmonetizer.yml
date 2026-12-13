@@ -183,8 +183,8 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/traffmonetizer.yml
     checked_on: "2026-11-04"
-  - text: Four Trustpilot reviewers from 2023 to 2025 report very slow earnings, such as one cent a day
-      across four devices, or almost two years to reach $10.
+  - text: Four Trustpilot reviewers from 2023 to 2025 report very slow earnings, one of them across four
+      devices.
     criterion: earnings_realism
     kind: user_reports
     source: https://www.trustpilot.com/review/traffmonetizer.com

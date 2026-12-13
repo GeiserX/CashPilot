@@ -1,0 +1,181 @@
+//! Build a shared dashboard from a migrated, synthetic SQLite database.
+//! The caller owns the connection, inventory, cached quotes and UTC clock.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+};
+
+use cashpilot_dashboard::{Dashboard, NativeRow, Status};
+use cashpilot_earnings::{Ledger, Reading, Stream};
+use cashpilot_pricing::{Host, Rates};
+use cashpilot_readings::{
+    DESKTOP_SOURCE, Error as ReadingsError, is_desktop_pool, load_desktop, load_server,
+};
+use cashpilot_store_desktop::Store;
+use rusqlite::Connection;
+
+/// Pair each store with its pricing policy. Refresh times are Unix seconds,
+/// or `None` if there has been no successful refresh.
+#[derive(Clone, Copy)]
+pub enum Database<'a> {
+    Server {
+        db: &'a Connection,
+        fiat_updated: Option<i64>,
+        crypto_updated: Option<i64>,
+    },
+    Desktop {
+        store: &'a Store,
+        display: &'a str,
+        updated: Option<i64>,
+    },
+}
+
+/// Ordered inventory supplied by the host. Only the slug joins to earnings.
+#[derive(Clone, Copy, Debug)]
+pub struct Service<'a> {
+    pub slug: &'a str,
+    pub name: &'a str,
+    pub status: Status,
+}
+
+#[derive(Debug)]
+pub enum Error {
+    InvalidInventory,
+    Readings(ReadingsError),
+    Ledger(cashpilot_earnings::Error),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidInventory => f.write_str("expected unique nonblank service slugs"),
+            Self::Readings(error) => write!(f, "cannot load dashboard readings: {error}"),
+            Self::Ledger(error) => write!(f, "cannot replay dashboard readings: {error:?}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Readings(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+fn replay(rows: Vec<(Stream, Reading)>) -> Result<Ledger, Error> {
+    // Keep loader order for same-day legacy source ties.
+    let mut ledger = Ledger::default();
+    for (stream, reading) in rows {
+        ledger.upsert(&stream, reading).map_err(Error::Ledger)?;
+    }
+    Ok(ledger)
+}
+
+fn desktop_ledger(store: &Store, inventory: &[Service<'_>], through: i64) -> Result<Ledger, Error> {
+    let rows = load_desktop(store).map_err(Error::Readings)?;
+    let tagged: BTreeSet<_> = rows
+        .iter()
+        .filter(|(stream, row)| stream.account_id().is_some() && row.day <= through)
+        .map(|(stream, _)| stream.platform().to_owned())
+        .collect();
+    let mut ledger = replay(rows)?;
+    for platform in tagged {
+        if is_desktop_pool(&platform) && inventory.iter().any(|service| service.slug == platform) {
+            // Summing every address would misstate the configured pool balance.
+            return Err(Error::Readings(ReadingsError::UnsupportedPool));
+        }
+        // Desktop #553 excludes unassigned holdings even if a later legacy
+        // close exists. Retire only in this as-of view, preserving all gains.
+        let legacy = Stream::new(&platform, DESKTOP_SOURCE, None).map_err(Error::Ledger)?;
+        if ledger.raw(&legacy).next().is_some() {
+            ledger.retire(&legacy).map_err(Error::Ledger)?;
+        }
+    }
+    Ok(ledger)
+}
+
+fn server_ledger(db: &Connection) -> Result<Ledger, Error> {
+    use cashpilot_account_history::Error as HistoryError;
+
+    // Each loader rechecks its schema. Never retry a failed account read as legacy.
+    let version: i32 = db
+        .query_row("PRAGMA main.user_version", [], |row| row.get(0))
+        .map_err(|error| Error::Readings(ReadingsError::Sqlite(error)))?;
+    match version {
+        cashpilot_store_server::SCHEMA_VERSION => replay(load_server(db).map_err(Error::Readings)?),
+        cashpilot_account_schema::SCHEMA_VERSION => {
+            cashpilot_account_history::load(db).map_err(|error| match error {
+                HistoryError::UnsupportedSchema => {
+                    Error::Readings(ReadingsError::UnsupportedSchema)
+                }
+                HistoryError::InvalidHistory => Error::Readings(ReadingsError::InvalidReading),
+                HistoryError::Sqlite(error) => Error::Readings(ReadingsError::Sqlite(error)),
+                HistoryError::Ledger(error) => Error::Ledger(error),
+            })
+        }
+        _ => Err(Error::Readings(ReadingsError::UnsupportedSchema)),
+    }
+}
+
+/// Read the daily closes through the UTC day containing `now` (Unix seconds).
+/// The inventory scopes both the native rows and the pre-bonus valuation.
+/// Server v22 restores persisted account rules. Desktop keeps local UUIDs
+/// distinct. This blocking call never opens, migrates or writes a database.
+pub fn dashboard(
+    database: Database<'_>,
+    inventory: &[Service<'_>],
+    rates: &Rates,
+    now: i64,
+) -> Result<Dashboard, Error> {
+    // Ledger reports already contain the recorded prices of winning closes.
+    let recorded_usd = BTreeMap::new();
+    let through = now.div_euclid(86_400);
+    let (ledger, host) = match database {
+        Database::Server {
+            db,
+            fiat_updated,
+            crypto_updated,
+        } => (
+            server_ledger(db)?,
+            Host::Server {
+                fiat_updated,
+                crypto_updated,
+                recorded_usd: &recorded_usd,
+            },
+        ),
+        Database::Desktop {
+            store,
+            display,
+            updated,
+        } => (
+            desktop_ledger(store, inventory, through)?,
+            Host::Desktop { display, updated },
+        ),
+    };
+
+    let mut reports = BTreeMap::new();
+    let mut services = Vec::with_capacity(inventory.len());
+    for service in inventory {
+        if service.slug.trim().is_empty() || reports.contains_key(service.slug) {
+            return Err(Error::InvalidInventory);
+        }
+        let report = ledger.report(service.slug, through);
+        services.extend(NativeRow::from_report(
+            service.name,
+            service.status,
+            &report,
+        ));
+        reports.insert(service.slug, report);
+    }
+    let by_slug = reports
+        .iter()
+        .map(|(&slug, report)| (slug, report))
+        .collect();
+    Ok(Dashboard {
+        summary: Some(rates.summary(&by_slug, host, now)),
+        services,
+    })
+}

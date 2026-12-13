@@ -111,7 +111,7 @@ class TestOfflineTransition:
         assert r.record.await_args.args[0] == "worker"
         assert r.record.await_args.args[1] == "cid-charlie"  # identity, not the name
         assert "charlie" in r.record.await_args.args[2]  # the name travels in the message
-        assert r.sends == [("CashPilot: worker 'charlie' went offline", "worker", "cid-charlie")]
+        assert r.sends == [("CashPilotClub: worker 'charlie' went offline", "worker", "cid-charlie")]
         entry = next(a for a in main._collector_alerts if a["kind"] == "worker")
         assert entry["platform"] == "charlie"
         assert entry["client_id"] == "cid-charlie"
@@ -202,10 +202,14 @@ class TestWarmRestoresWorkerAlerts:
         with (
             patch("app.main.database.list_alerts", new_callable=AsyncMock, return_value=stored),
             patch("app.main.database.list_workers", new_callable=AsyncMock, return_value=[_worker_row()]),
-            patch("app.main.database.get_earnings_summary", new_callable=AsyncMock, return_value=[]),
+            # Another test may have left a failed attempt in the shared database.
+            # Restore that case explicitly alongside the two persisted alerts.
+            patch("app.main.database.last_collection_attempt", new_callable=AsyncMock, return_value=False),
         ):
             _run(_warm_collector_alerts())
-        by_kind = {a["kind"]: a for a in main._collector_alerts}
+        (collection,) = (a for a in main._collector_alerts if a["platform"] == "collection")
+        assert "failed" in collection["error"]
+        by_kind = {a["kind"]: a for a in main._collector_alerts if a is not collection}
         assert by_kind["worker"]["platform"] == "charlie"  # resolved for display
         assert by_kind["worker"]["client_id"] == "cid-charlie"  # identity kept
         assert "notice" in by_kind
@@ -216,7 +220,7 @@ class TestWarmRestoresWorkerAlerts:
         with (
             patch("app.main.database.list_alerts", new_callable=AsyncMock, return_value=stored),
             patch("app.main.database.list_workers", new_callable=AsyncMock, return_value=[]),
-            patch("app.main.database.get_earnings_summary", new_callable=AsyncMock, return_value=[]),
+            patch("app.main.database.last_collection_attempt", new_callable=AsyncMock, return_value=None),
         ):
             _run(_warm_collector_alerts())
         entry = next(a for a in main._collector_alerts if a["kind"] == "worker")

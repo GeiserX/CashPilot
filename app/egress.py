@@ -225,15 +225,17 @@ def classify_egress_ip(
     *,
     fallback_network_type: str = UNKNOWN,
     lookup: bool = False,
+    allow_remote: bool = True,
 ) -> dict[str, Any]:
     """Return IP type/quality metadata for an egress address.
 
     Uses cached (or live HTTPS when ``lookup=True``) classification from
-    ``app.ipgeo`` and falls back to the local ``fallback_network_type`` signal
-    (such as DMI hosting detection) when remote classification is unavailable.
+    ``app.ipgeo`` (when ``allow_remote=True``) and falls back to the local
+    ``fallback_network_type`` signal (such as DMI hosting detection) when remote
+    classification is unavailable or disallowed by the selected IP-check mode.
     """
     addr = public_ip(ip)
-    if addr is not None:
+    if addr is not None and allow_remote:
         try:
             ipgeo = importlib.import_module("app.ipgeo")
         except ImportError:

@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "Mababa sa BEACON-only mode (papalabas lang, walang papasok na port). Binubuksan ng RELAY mode ang mga port 53, 80, 443 at 2268 at nagsisilbi ng CDN traffic, kaya tinatanggihan ito ng CashPilot."
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "I-register ang bawat BEACON sa app.blockcast.network gamit ang Hardware ID at Challenge Key na ipinapakita ng `blockcastd init`. Nagsisimula ang points pagkatapos ng 24 oras online."
-  source: "51c8a4248e24"
+  text: "I-register ang bawat BEACON sa https://app.blockcast.network/?referral-code=GQ5pYd gamit ang Hardware ID at Challenge Key na ipinapakita ng `blockcastd init`. Nagsisimula ang points pagkatapos ng 24 oras online."
+  source: "413cf0b00028"
 blockcast.rating.cons.0.text:
   text: "Nakalista sa dokumentasyon ng BEACON na malapit na ang rewards, at walang ibinibigay na paraan o iskedyul ng cash-out."
   source: "72e4c2cc9d27"
@@ -329,8 +329,8 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "Parehong lokasyon → hanapin ang <code>XSRF-TOKEN</code> → kopyahin ang Value nito (opsyonal)"
   source: "e638c59de75d"
 bytelixir.earnings.notes:
-  text: "Nag-iiba ang kita ayon sa lokasyon ($2-50/buwan). Walang Docker image. Kailangan ang desktop app o Android app."
-  source: "9c8718533f05"
+  text: "Nag-iiba ang kita ayon sa lokasyon. Walang Docker image. Kailangan ang desktop app o Android app."
+  source: "308217a3029f"
 bytelixir.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
@@ -404,8 +404,8 @@ clore-ai.short_description:
   text: "GPU marketplace - paupahan ang mga NVIDIA GPU, bayad sa CLORE, BTC o USD stablecoin"
   source: "a124538d51cc"
 clore-ai.earnings.notes:
-  text: "Binabayaran lang para sa mga minutong naka-rent, sa presyong itinakda mo. Ang pinakamataas sa range, $490, ay ang sariling ceiling ng Clore para sa isang RTX 4090 na nakalista kada minuto ('up to ~$490/month'); mas maliit ang kita ng mas maliliit na card at walang kinikita ang card na idle. Kinukuha ng Clore ang 5% (on-demand) o 1.25% (spot) ng bawat rental, dagdag pa ang 15% kapag nagbayad ang renter sa BTC, USDT o USDC sa halip na CLORE."
-  source: "d13b02266fce"
+  text: "Binabayaran lang para sa mga minutong naka-rent, sa presyong itinakda mo. Ang pinakamataas sa range ay ang sariling ceiling ng Clore para sa isang RTX 4090 na nakalista kada minuto; mas maliit ang kita ng mas maliliit na card at walang kinikita ang card na idle. Kinukuha ng Clore ang 5% (on-demand) o 1.25% (spot) ng bawat rental, dagdag pa ang 15% kapag nagbayad ang renter sa BTC, USDT o USDC sa halip na CLORE."
+  source: "67f9521b33e6"
 clore-ai.payment.minimum_payout:
   text: "200 CLORE"
   source: "c1424a955e0e"
@@ -458,8 +458,8 @@ clore-ai.rating.cons.2.text:
   text: "Crypto lang ang mga payout (CLORE, BTC, USDT o USDC), at kumukuha ang Clore ng dagdag na 15% sa rental na binayaran ng renter sa BTC, USDT o USDC, maliban kung mag-lock ang host ng CLORE para mabawasan ito."
   source: "3c92c0ec25bd"
 clore-ai.rating.cons.3.text:
-  text: "Binabayaran lang ang host para sa mga minutong naka-rent, at ang numero ng Clore para sa RTX 4090 ay ceiling (\"up to ~$490/month\") para sa isang card lang."
-  source: "7c9e0446e764"
+  text: "Binabayaran lang ang host para sa mga minutong naka-rent, at ang kitang sinasabi ng Clore para sa RTX 4090 ay ceiling para sa isang card lang."
+  source: "2f54757dc72f"
 clore-ai.rating.cons.4.text:
   text: "Walang KYC para sa basic na paggamit, pero puwedeng humingi ang Clore ng identity verification para sa malalaking withdrawal o compliance case."
   source: "273c4f99bf2e"
@@ -932,8 +932,8 @@ grass.disclosure.account_rules:
   text: "Residential IP lang; namamahagi ang Grass ng mga reward sa pamamagitan ng mga pana-panahong airdrop na batay sa epoch sa halip na tuloy-tuloy na cash-out, at mag-e-expire sa 22 Enero 2027 ang mga Stage 2 allocation na hindi na-claim."
   source: "a6b71e4a7bb6"
 grass.rating.cons.0.text:
-  text: "Sa mga airdrop season lang dumarating ang mga reward. Iniulat ng mga matagal nang node operator na nasa ilang dolyar hanggang mababang dalawang-digit na dolyar ang tantiya nila para sa season 2."
-  source: "ebf2e9c97963"
+  text: "Sa mga airdrop season lang dumarating ang mga reward. Iniulat ng mga matagal nang node operator na maliit ang tantiya nila para sa season 2."
+  source: "68659159e8b6"
 grass.rating.cons.1.text:
   text: "Umani ng batikos ang unang airdrop dahil sa maliit na reward kada point, na hinati sa mahigit dalawang milyong user."
   source: "9ff2dd4985d5"
@@ -1271,8 +1271,8 @@ ionet.short_description:
   text: "Decentralized GPU network para sa AI - kailangan ng NVIDIA GPU"
   source: "fe3c9f266aaf"
 ionet.earnings.notes:
-  text: "Kailangan ng NVIDIA GPU na may 8GB+ VRAM. May mga nagsasabing $500-1000/buwan para sa RTX 4090 (sa totoo, malamang mas mababa ang aktwal na kita)."
-  source: "758e456cefa1"
+  text: "Kailangan ng NVIDIA GPU na may 8GB+ VRAM. Malamang mas mataas ang sinasabing kita para sa RTX 4090 kaysa sa aktwal nitong kinikita."
+  source: "a1785612d959"
 ionet.payment.frequency:
   text: "Batay sa epoch"
   source: "75743e03bad2"
@@ -2414,8 +2414,8 @@ nodle.referral.bonus.referrer:
   text: "Isang NODL reward para sa bawat bagong aktibong user na sasali gamit ang invite (hindi inilalathala ng Nodle ang halaga)"
   source: "03308fe33661"
 nodle.rating.cons.0.text:
-  text: "Iniulat ng isang reviewer na mga $3 ang kinita niya sa loob ng tatlo hanggang apat na taon; iniulat naman ng iba na matindi ang pagbaba ng araw-araw na kita."
-  source: "70cce6bcf8bc"
+  text: "Iniulat ng isang reviewer na napakaliit ang kinita niya sa loob ng tatlo hanggang apat na taon; iniulat naman ng iba na matindi ang pagbaba ng araw-araw na kita."
+  source: "c8eb48c9ffdb"
 nodle.rating.cons.1.text:
   text: "NODL token lang ang reward. Para ma-claim ang mga pending na reward, kailangan ng kaunting available na NODL pambayad sa fee."
   source: "d8598fdc3244"
@@ -3146,8 +3146,8 @@ salad.short_description:
   text: "GPU sharing para sa AI - Windows lang, payout sa gift card o cash"
   source: "4665796e0965"
 salad.earnings.notes:
-  text: "Nakadepende ang kita sa modelo ng GPU at sa dami ng trabaho. RTX 3060 ~$1-3/araw. Windows lang. Native app, walang Docker support. Puwedeng i-redeem sa gift card, laro o PayPal."
-  source: "7d2dd00d66b6"
+  text: "Nakadepende ang kita sa modelo ng GPU at sa dami ng trabaho. Windows lang. Native app, walang Docker support. Puwedeng i-redeem sa gift card, laro o PayPal."
+  source: "578d914d4136"
 salad.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
@@ -3410,8 +3410,8 @@ srbminer-multi.docker.runtime_reason:
   text: "Hindi kayang ipasa ng gVisor ang GPU dito."
   source: "302a2b5c988f"
 srbminer-multi.earnings.notes:
-  text: "Gross na tantiya bago ang kuryente. Noong 2026-11-25, tinantiya ng hashrate.no na mga $2.45 kada araw sa Pearl para sa RTX 4070 na kumukonsumo ng mga 142 W. Hindi pa namin ito nasusukat. Bagong coin ang Pearl, at mabilis magbago ang presyo at difficulty nito. Tingnan ang konsumo ng iyong GPU at ang presyo ng kuryente mo para malaman kung sulit ito."
-  source: "e7b856e43825"
+  text: "Gross na tantiya bago ang kuryente. Hindi pa namin ito nasusukat. Bagong coin ang Pearl, at mabilis magbago ang presyo at difficulty nito. Tingnan ang konsumo ng iyong GPU at ang presyo ng kuryente mo para malaman kung sulit ito."
+  source: "f91c1fb28502"
 srbminer-multi.payment.minimum_payout:
   text: "1 PRL (HeroMiners)"
   source: "4b77c18046d5"
@@ -3644,8 +3644,8 @@ supportxmr.rating.pros.0.text:
   text: "Humihingi ang setup ng SupportXMR ng Monero payout address bilang mining username."
   source: "f54e5334cb91"
 swarm-bee.description:
-  text: "Ang Swarm ay isang decentralized na storage at content distribution network sa Gnosis Chain. Patakbuhin ang opisyal na Bee full node ng Ethereum Swarm para mag-imbak ng mga naka-encrypt na chunk at sumali sa mga storage redistribution round kapalit ng xBZZ rewards. Kailangan mong magbigay ng Gnosis Chain RPC endpoint at mag-stake ng hindi bababa sa 10 xBZZ (hindi na maibabalik) bago kumita ang node, at magtabi ng kaunting xDAI sa wallet ng node para sa gas. Sa State of the Network report ng Swarm noong Hulyo 2026, nag-average ang mga aktibong node na may stake ng 11.14 xBZZ kada buwan (wala pang $1/buwan sa naobserbahang presyo)."
-  source: "c4129baebce2"
+  text: "Ang Swarm ay isang decentralized na storage at content distribution network sa Gnosis Chain. Patakbuhin ang opisyal na Bee full node ng Ethereum Swarm para mag-imbak ng mga naka-encrypt na chunk at sumali sa mga storage redistribution round kapalit ng xBZZ rewards. Kailangan mong magbigay ng Gnosis Chain RPC endpoint at mag-stake ng hindi bababa sa 10 xBZZ (hindi na maibabalik) bago kumita ang node, at magtabi ng kaunting xDAI sa wallet ng node para sa gas."
+  source: "5ae7d7161c7e"
 swarm-bee.short_description:
   text: "Ethereum Swarm Bee storage node: opisyal na Docker image, kumita ng xBZZ sa Gnosis Chain"
   source: "c9850d1746b0"
@@ -3710,8 +3710,8 @@ swarm-bee.docker.critical_volumes.0.holds:
   text: "Ang naka-encrypt na Ethereum/Gnosis keystore ng node, ang estado ng chequebook at ang lokal na chunk store. Kapag nawala ang keystore, mawawala ang access sa wallet ng node, sa chequebook at sa naka-stake na xBZZ."
   source: "52ff04353a3b"
 swarm-bee.earnings.notes:
-  text: "Sa State of the Network report ng Swarm noong Hulyo 2026, nag-average ang mga aktibong node na may stake ng 11.14 xBZZ kada buwan (wala pang $1/buwan sa naobserbahang presyo). Napapanalunan ang rewards sa mga probabilistic na storage redistribution round at kailangan ng 10 xBZZ stake na hindi na maibabalik."
-  source: "316aa61783bc"
+  text: "Napapanalunan ang rewards sa mga probabilistic na storage redistribution round at kailangan ng 10 xBZZ stake na hindi na maibabalik. Gumagalaw ang halaga nito sa dolyar kasabay ng presyo ng xBZZ."
+  source: "0d8c7cbe532d"
 swarm-bee.payment.frequency:
   text: "Kapag hiniling (mga redistribution round)"
   source: "2c4965eaa578"
@@ -3980,8 +3980,8 @@ traffmonetizer.rating.cons.2.text:
   text: "Crypto o bank wire mula $1,000 lang; wala nang PayPal, at buong dolyar lang ang ibinabayad ng request."
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "Iniulat ng apat na reviewer sa Trustpilot mula 2023 hanggang 2025 na napakabagal ng kita, gaya ng isang sentimo kada araw sa apat na device, o halos dalawang taon bago umabot sa $10."
-  source: "16701da2a495"
+  text: "Iniulat ng apat na reviewer sa Trustpilot mula 2023 hanggang 2025 na napakabagal ng kita, ang isa sa kanila sa apat na device."
+  source: "63f9f1b64225"
 traffmonetizer.rating.cons.4.text:
   text: "Pinapayagan ng mga termino ang Traffmonetizer na i-suspend ang mga account at kanselahin ang naipong kita kung pinaghihinalaan nitong hindi tumpak ang impormasyon ng account."
   source: "9c1973b88b5e"
@@ -4031,8 +4031,8 @@ unmineable.docker.env.WALLET.description:
   text: "Ang iyong public address para sa coin na iyon. Hindi suportado ang mga coin na nangangailangan ng memo o tag."
   source: "8f546391732c"
 unmineable.earnings.notes:
-  text: "Gross na tantiya bago ang kuryente, binabayaran sa coin mo ayon sa conversion rate ng unMineable. Noong 2026-11-25, ang 1 kH/s ng RandomX ay nagkakahalaga ng mga $1 kada buwan. Ang desktop CPU na nasa kalahati ng mga thread nito ay puwedeng kumonsumo ng dagdag na 30 hanggang 50 W. Tingnan ang totoong konsumo mo at ang presyo ng kuryente para malaman kung sulit ito."
-  source: "cfe83489865c"
+  text: "Gross na tantiya bago ang kuryente, binabayaran sa coin mo ayon sa conversion rate ng unMineable. Sumasabay ang kita sa RandomX hashrate mo. Ang desktop CPU na nasa kalahati ng mga thread nito ay puwedeng kumonsumo ng dagdag na 30 hanggang 50 W. Tingnan ang totoong konsumo mo at ang presyo ng kuryente para malaman kung sulit ito."
+  source: "5ee68e178ae8"
 unmineable.payment.minimum_payout:
   text: "Itinatakda ng unMineable kada coin (0.03 XMR noong 2026-11-26)"
   source: "490f58bdea80"
@@ -4352,8 +4352,8 @@ xmrig.docker.env.RANDOMX_MODE.label:
   text: "RandomX mode"
   source: "bbfb4f45c178"
 xmrig.earnings.notes:
-  text: "Gross na tantiya bago ang kuryente. Noong 2026-11-25, ang 1 kH/s ay nagkakahalaga ng mga $1 kada buwan sa naobserbahang presyo ng XMR at network difficulty. Ang desktop CPU na nasa kalahati ng mga thread nito ay puwedeng kumonsumo ng dagdag na 30 hanggang 50 W. Tingnan ang totoong konsumo mo at ang presyo ng kuryente para malaman kung sulit ito."
-  source: "917ca0ef4712"
+  text: "Gross na tantiya bago ang kuryente. Sumasabay ang kita sa hashrate mo at gumagalaw ito kasabay ng presyo ng XMR at ng network difficulty. Ang desktop CPU na nasa kalahati ng mga thread nito ay puwedeng kumonsumo ng dagdag na 30 hanggang 50 W. Tingnan ang totoong konsumo mo at ang presyo ng kuryente para malaman kung sulit ito."
+  source: "79795e362f36"
 xmrig.payment.minimum_payout:
   text: "0.003 XMR (MoneroOcean, pagkatapos mo itong ibaba)"
   source: "69f37901c92d"
@@ -4424,8 +4424,8 @@ antgain.docker.setup:
   text: "Kopyahin ang API key mula sa Account Settings sa dashboard ng AntGain. Kailangan ng bawat makina ang sarili nitong volume: sinasabi ng AntGain na huwag kailanman kopyahin ang data o Docker volume ng isang node sa ibang aktibong device. Itinatakda ng CashPilotClub ang ANTGAIN_DOCKER_AUTO_UPDATE sa 0, kaya hindi pinapalitan ng container ang naka-pin na client kapag nag-start ito. Kaya pa ring i-update ng AntGain ang tumatakbong client."
   source: "a3250d152c3b"
 antgain.earnings.notes:
-  text: "Walang inilalathalang rate kada GB o halaga ng kita ang AntGain. Sinasabi nitong hindi halagang pera ang ipinapakitang traffic, nakadepende ang kita sa demand at sa naitalang traffic, at puwedeng may mga panahong walang traffic ang isang nakakonektang node. Isang maingat na placeholder ang $1 na ceiling, hindi isang sukat. Hindi pa nasusukat sa sarili naming fleet."
-  source: "060304ac1151"
+  text: "Walang inilalathalang rate kada GB o halaga ng kita ang AntGain. Sinasabi nitong hindi halagang pera ang ipinapakitang traffic, nakadepende ang kita sa demand at sa naitalang traffic, at puwedeng may mga panahong walang traffic ang isang nakakonektang node. Isang maingat na placeholder ang pinakamataas sa range, hindi isang sukat. Hindi pa nasusukat sa sarili naming fleet."
+  source: "05a4159edeac"
 antgain.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
@@ -4508,8 +4508,8 @@ kryptex-etc.docker.runtime_reason:
   text: "Hindi kayang ipasa ng gVisor ang GPU dito."
   source: "302a2b5c988f"
 kryptex-etc.earnings.notes:
-  text: "Tantiya namin ito, hindi numero ng Kryptex, bago ang kuryente. Noong 2026-12-09, tumatakbo ang ETC network sa mga 151 TH/s, nagbabayad ang isang block ng 1.6384 ETC halos bawat 13.75 segundo, at nasa mga $4.66 ang presyo ng ETC. Noon, kumikita ang isang 60 MH/s na card ng mga 0.004 ETC kada araw, mga $0.02, o mga $0.57 sa loob ng 30 araw, bago ang 1% na pool fee at ang 0.65% na miner fee. Sumasabay ang kita sa hashrate, kaya kailangan ng mga 100 MH/s para sa $1 kada buwan. Sinasabi ng Kryptex na walang silbi ang GPU mining ng ETC dahil sa mataas na difficulty ng network. Kadalasang mas malaki ang gastos sa kuryente kaysa sa halaga ng kinikitang coin."
-  source: "723d2082cb17"
+  text: "Hindi pa ibinabawas sa kita ang gastos sa kuryente. Sumasabay ang kita sa hashrate at gumagalaw ito kasabay ng presyo ng ETC at ng difficulty ng network. Ibinabawas dito ang 1% na pool fee at ang 0.65% na miner fee. Sinasabi ng Kryptex na walang silbi ang GPU mining ng ETC dahil sa mataas na difficulty ng network. Kadalasang mas malaki ang gastos sa kuryente kaysa sa halaga ng kinikitang coin."
+  source: "e99f0afa7c4e"
 kryptex-etc.payment.minimum_payout:
   text: "0.00001 BTC sa Lightning (iba-iba sa ibang paraan)"
   source: "134616d8ae98"
@@ -4601,8 +4601,8 @@ trees-app.short_description:
   text: "Bandwidth sharing app - $0.10/GB sa desktop, $5 na minimum sa Tremendous"
   source: "90ef2a69e45d"
 trees-app.earnings.notes:
-  text: "Ayon sa help centre, $0.10 kada GB na shine-share sa desktop, at nakadepende ang kita sa bilis ng internet at sa demand sa lugar mo. Sa rate na iyon, 30 GB ang katumbas ng $3 kada buwan. Sinasabi ng llms.txt ng site na $10-30 kada buwan kada device, na nangangailangan ng 100-300 GB kada buwan sa inilathalang rate. Hindi pa nasusukat sa sarili naming fleet. May ilang reviewer sa Google Play na nag-uulat ng higit sa ceiling na ito, gaya ng $7 sa isang buwan, pero puwedeng kasama sa mga numero nila ang $2 na sign-up bonus at kita mula sa referral."
-  source: "10851ce5b7a4"
+  text: "Ayon sa help centre, $0.10 kada GB na shine-share sa desktop, at nakadepende ang kita sa bilis ng internet at sa demand sa lugar mo, kaya nakadepende ang kinikita ng isang device sa dami ng GB na shine-share nito. Hindi pa nasusukat sa sarili naming fleet. Puwedeng kasama sa kitang iniuulat ng mga reviewer sa Google Play ang $2 na sign-up bonus at kita mula sa referral."
+  source: "6c13abe1513f"
 trees-app.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
@@ -4661,8 +4661,8 @@ trees-app.rating.cons.8.text:
   text: "Inililista ng privacy policy ang mga detalye ng government ID at sanctions screening kung kinakailangan."
   source: "fe2e4895f99b"
 trees-app.rating.cons.9.text:
-  text: "Sinasabi ng llms.txt ng site na $10-30 kada buwan kada device. Sa $0.10/GB ng help centre, kailangan diyan ng 100-300 GB na shine-share kada buwan."
-  source: "8aeacd01f0d0"
+  text: "Sinasabi ng llms.txt ng site ang isang buwanang halaga ng kita kada device na nangangailangan ng 100-300 GB na shine-share kada buwan sa $0.10/GB ng help centre."
+  source: "121e0c9eeac2"
 trees-app.rating.cons.10.text:
   text: "Sinasabi ng ilang reviewer sa Google Play na biglang bumabagal ang kita pagkatapos ng unang cash-out o kapag malapit na sa $5 na minimum."
   source: "d6ad2f615282"
@@ -4670,8 +4670,8 @@ trees-app.rating.cons.11.text:
   text: "Nairehistro ang domain na Trees App noong Marso 2025."
   source: "b00e85daf867"
 trees-app.rating.pros.0.text:
-  text: "Sinasabi ng ilang reviewer sa Google Play na nakapag-cash out sila sa pagitan ng Hulyo at Disyembre 2026, halimbawa \"nakapag-cash out na ng 7 dolyar sa isang buwan\" (2 Nobyembre) at \"kumita ng $5 sa tatlong araw at nag-cash out\" (18 Hulyo)."
-  source: "1ea300be239d"
+  text: "Sinasabi ng ilang reviewer sa Google Play na nakapag-cash out sila sa pagitan ng Hulyo at Disyembre 2026, halimbawa sa mga review noong 18 Hulyo at 2 Nobyembre."
+  source: "357473be8b95"
 trees-app.rating.pros.1.text:
   text: "Depende sa rehiyon, puwedeng mag-cash out sa PayPal, sa bank account, o bilang gift card."
   source: "b6f4d11d7143"

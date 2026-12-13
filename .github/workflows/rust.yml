@@ -1,0 +1,466 @@
+name: Rust
+
+on:
+  pull_request:
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust.yml"
+  push:
+    branches: ["rust/**"]
+
+concurrency:
+  group: rust-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# CI builds are thrown away, so incremental compiler state is wasted work.
+env:
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    working-directory: rust
+
+jobs:
+  check:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare isolated comparison output
+        if: runner.os == 'Linux'
+        run: mkdir "$RUNNER_TEMP/http-results"
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Run workspace tests including contract fixtures
+        run: cargo test --workspace --all-targets --locked
+
+      # Cargo's --all-targets excludes doctests.
+      - name: Run documentation tests
+        run: cargo test --workspace --doc --locked
+
+      - name: Check the localized dashboard adapter against the shared UI
+        run: |
+          cargo clippy --locked -p cashpilot-dashboard --features view,cashpilot-ui/ssr --all-targets -- -D warnings
+          cargo test --locked -p cashpilot-dashboard --features view,cashpilot-ui/ssr
+
+      - name: Exercise the shared dashboard through the disposable Axum host
+        if: runner.os == 'Linux'
+        run: |
+          cargo clippy --locked -p cashpilot-server --features demo --all-targets -- -D warnings
+          cargo test --locked -p cashpilot-server --features demo
+
+      - name: Compare the CLI with Python heartbeat warnings
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --locked -p cashpilot-compat
+          python3 compat/versions.py target/debug/cashpilot-compat
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.os == 'Linux' && !cancelled()
+        with:
+          python-version: "3.13"
+
+      - name: Compare catalog records and localized views with Python
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m pip install --only-binary=:all: PyYAML==6.0.3 MarkupSafe==3.0.3
+          cargo test --locked -p cashpilot-catalog --test parity python_parity -- --ignored --nocapture
+
+      - name: Check out the reference for account history and optional settings
+        if: runner.os == 'Linux' && !cancelled()
+        id: history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 254ec122f98d9f741be9c400f5fe8b3c86693400
+          path: history-reference
+
+      - name: Compare optional account settings with the Python collector registry
+        if: runner.os == 'Linux'
+        run: |
+          export CASHPILOT_MAPPING_REFERENCE="$GITHUB_WORKSPACE/history-reference"
+          cargo test --locked --offline -p cashpilot-catalog --test hosted -- --ignored
+
+      - name: Check out the pinned Python application
+        id: reference
+        if: runner.os == 'Linux' && !cancelled()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: c3c833f44ac80b9286c31cd9650ce6cd307e5ebf
+          path: reference
+
+      - name: Compare English, Spanish and Arabic scripts with pinned Python catalog bytes
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-assets-api --test routes pinned_catalogs_match_python_utf8_script_bytes -- --ignored --exact
+
+      - name: Compare job registration and notification decisions with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-domain-replay
+          python3 -IB compat/domain/check.py --source ../reference --candidate target/debug/cashpilot-domain-replay
+
+      - name: Compare currency conversions and dashboard valuations with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-pricing --test hosted -- --ignored
+
+      - name: Compare health scores and flatlines with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
+        run: |
+          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-reading-health --test hosted -- --ignored --nocapture | tee "$RUNNER_TEMP/http-results/reading-health.txt"
+
+      - name: Compare net earnings and power estimates with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
+        run: |
+          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-net-earnings --test hosted -- --ignored --nocapture | tee "$RUNNER_TEMP/http-results/net-earnings.txt"
+
+      - name: Compare payout thresholds and projections with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          CASHPILOT_PAYOUTS_PY="$(realpath ../reference/app/payouts.py)" cargo test --locked -p cashpilot-payouts --test python -- --ignored
+
+      - name: Compare fleet messages
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
+        run: |
+          cargo build --locked -p cashpilot-fleet
+          python3 compat/fleet/check.py --source ../reference --emit |
+            target/debug/cashpilot-fleet |
+            python3 compat/fleet/check.py --source ../reference --actual -
+
+      - name: Compare server upgrades and Python reopen
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-store-server
+          python3 compat/storage/check.py --source ../reference --candidate target/debug/cashpilot-store-server
+
+      - name: Compare ASGI routes and health responses with both binaries
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
+        run: |
+          python -m pip install --only-binary=:all: uv
+          uv sync --frozen --project ../reference --python 3.13 --no-install-project
+          cargo build --locked -p cashpilot-server -p cashpilot-worker
+          ../reference/.venv/bin/python -IB compat/runtime/check.py --source ../reference --export "$RUNNER_TEMP/cashpilot-routes" | tee "$RUNNER_TEMP/http-results/runtime.txt"
+
+      - name: Build all ten HTTP replay clients with the same feature set
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: >-
+          cargo build --locked
+          -p cashpilot-control-replay
+          -p cashpilot-settings-replay
+          -p cashpilot-server-http-replay
+          -p cashpilot-heartbeat-http-replay
+          -p cashpilot-income-http-replay
+          -p cashpilot-assets-replay
+          -p cashpilot-metadata-replay
+          -p cashpilot-preferences-http-replay
+          -p cashpilot-notifications-http-replay
+          -p cashpilot-payout-http-replay
+
+      - name: Compare worker heartbeat responses with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
+        run: |
+          ../reference/.venv/bin/python -IB compat/heartbeat-http/check.py --source ../reference --candidate target/debug/cashpilot-heartbeat-http-replay | tee "$RUNNER_TEMP/http-results/heartbeat-http.txt"
+
+      - name: Compare CSV downloads and audit events with Python
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
+        run: |
+          ../reference/.venv/bin/python -IB compat/income-http/check.py --source ../reference --candidate target/debug/cashpilot-income-http-replay | tee "$RUNNER_TEMP/http-results/income-http.txt"
+
+      - name: Check out public catalog responses after the earnings estimates were removed
+        if: runner.os == 'Linux' && !cancelled()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 7812c7bb63c58851cec1fda2b69435745d28d4ee
+          path: catalog-reference
+
+      - name: Compare catalog and fleet views with the existing server
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
+        run: |
+          ../reference/.venv/bin/python -IB compat/server-http/check.py --source ../reference --catalog-source ../catalog-reference --candidate target/debug/cashpilot-server-http-replay --suite all | tee "$RUNNER_TEMP/http-results/server-http.txt"
+
+      - name: Compare worker operations with the existing worker
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
+        run: |
+          cargo build --locked -p cashpilot-worker-api --example replay
+          ../reference/.venv/bin/python -IB compat/worker-http/check.py --source ../reference | tee "$RUNNER_TEMP/http-results/worker-http.txt"
+
+      - name: Compare service, claims, worker, collection and asset responses
+        if: runner.os == 'Linux' && !cancelled()
+        shell: bash
+        run: |
+          ../reference/.venv/bin/python -IB compat/control-http/check.py --source ../reference --candidate target/debug/cashpilot-control-replay --suite all | tee "$RUNNER_TEMP/http-results/control-http.txt"
+
+      - name: Compare user directory, public settings and worker health
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
+        run: |
+          ../reference/.venv/bin/python -IB compat/settings-http/check.py --source ../reference --candidate target/debug/cashpilot-settings-replay | tee "$RUNNER_TEMP/http-results/settings-http.txt"
+
+      - name: Compare static and translated asset bytes and cache validators
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
+        run: |
+          ../reference/.venv/bin/python -IB compat/assets-http/check.py --source ../reference | tee "$RUNNER_TEMP/http-results/assets-http.txt"
+
+      - name: Check Prometheus media type and payload against the reference encoder
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
+        run: |
+          export CASHPILOT_SERVER_REFERENCE="$GITHUB_WORKSPACE/reference"
+          export PYTHON="$GITHUB_WORKSPACE/reference/.venv/bin/python"
+          cargo test --locked -p cashpilot-metrics-api --test hosted -- --ignored --nocapture | tee "$RUNNER_TEMP/http-results/metrics-api.txt"
+
+      - name: Check all fixture groups on one application
+        run: cargo test --locked -p cashpilot-server-application --all-features
+
+      - name: Compare directory metadata and Compose previews
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
+        run: |
+          ../reference/.venv/bin/python -IB compat/metadata-http/check.py --source ../reference --suite all | tee "$RUNNER_TEMP/http-results/metadata-http.txt"
+
+      - name: Compare preferences, setup and operating mode through ASGI and Tower
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
+        run: |
+          ../reference/.venv/bin/python -IB compat/preferences-http/check.py --source ../reference --candidate target/debug/cashpilot-preferences-http-replay | tee "$RUNNER_TEMP/http-results/preferences-http.txt"
+
+      - name: Compare 19 notification and bell responses through ASGI and Tower
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
+        run: |
+          ../reference/.venv/bin/python -IB compat/notifications-http/check.py --source ../reference --candidate target/debug/cashpilot-notifications-http-replay | tee "$RUNNER_TEMP/http-results/notifications-http.txt"
+
+      - name: Compare 37 payout responses through ASGI and Tower
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
+        run: |
+          ../reference/.venv/bin/python -IB compat/payout-http/check.py --source ../reference --candidate target/debug/cashpilot-payout-http-replay | tee "$RUNNER_TEMP/http-results/payout-http.txt"
+
+      - name: Compare page decisions separately from localized markup
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-pages-replay
+          ../reference/.venv/bin/python -IB compat/pages-http/check.py --source ../reference
+
+      - name: Compare earnings views through ASGI and Tower
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        shell: bash
+        run: |
+          cargo build --locked -p cashpilot-earnings-http-replay
+          ../reference/.venv/bin/python -IB compat/earnings-http/check.py --source ../reference --candidate target/debug/cashpilot-earnings-http-replay --strict-order | tee "$RUNNER_TEMP/http-results/earnings-http.txt"
+
+      - name: Report matched routes and complete HTTP comparisons
+        if: runner.os == 'Linux' && success()
+        shell: bash
+        run: |
+          python3 -B -m unittest discover -s compat/coverage
+          cargo test --locked -p cashpilot-application-replay --test inventory
+          python3 -IB compat/coverage/report.py --inventory-passed "$RUNNER_TEMP/http-results" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check out the merged account mapping reference
+        id: mapping
+        if: runner.os == 'Linux' && !cancelled()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 2391fbcf78073e44a4550a60c1a745b3553a98a5
+          path: mapping-reference
+
+      - name: Compare legacy and account-aware earnings queries on synthetic databases
+        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success' && steps.mapping.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-earnings-replay
+          ../reference/.venv/bin/python -IB compat/earnings/check.py --legacy ../reference --mapping ../mapping-reference --candidate target/debug/cashpilot-earnings-replay
+
+      - name: Reopen Python account histories without changing any stored readings
+        if: runner.os == 'Linux' && !cancelled() && steps.history.outcome == 'success'
+        run: |
+          uv sync --frozen --project ../history-reference --python 3.13 --no-install-project
+          cargo build --locked -p cashpilot-account-history-replay
+          ../history-reference/.venv/bin/python -IB compat/account-history/check.py --source ../history-reference --candidate target/debug/cashpilot-account-history-replay
+
+      - name: Check the v21 upgrade, v22 reopen and recovery with both readers
+        if: runner.os == 'Linux' && !cancelled() && steps.history.outcome == 'success' && steps.reference.outcome == 'success'
+        run: |
+          cargo build --locked -p cashpilot-account-upgrade-replay
+          ../history-reference/.venv/bin/python -IB compat/account-upgrade/check.py --legacy ../reference --mapping ../history-reference --candidate target/debug/cashpilot-account-upgrade-replay
+
+      - name: Compare owner previews and saved account rules on independent database copies
+        if: runner.os == 'Linux' && !cancelled() && steps.history.outcome == 'success'
+        run: |
+          python3 -B -m unittest discover -s compat/account-decisions -p 'test_*.py'
+          cargo build --locked -p cashpilot-account-decisions-replay
+          ../history-reference/.venv/bin/python -IB compat/account-decisions/check.py --source ../history-reference --candidate target/debug/cashpilot-account-decisions-replay
+
+      - name: Run Clippy
+        if: '!cancelled()'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile the shared web client in separate rendering modes
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build --locked --target wasm32-unknown-unknown -p cashpilot-web --lib --no-default-features --features csr
+          cargo build --locked --target wasm32-unknown-unknown -p cashpilot-web --lib --no-default-features --features hydrate
+          cargo build --locked --target wasm32-unknown-unknown -p cashpilot-web --lib --no-default-features --features desktop
+
+  desktop:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the offline client with a matching wasm-bindgen CLI
+        run: |
+          rustup target add wasm32-unknown-unknown
+          version=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock", "rb"))["package"] if p["name"] == "wasm-bindgen"))')
+          cargo install wasm-bindgen-cli --version "=$version" --locked
+          cargo fetch --locked --target wasm32-unknown-unknown --target "$(rustc -vV | sed -n 's/^host: //p')"
+          sh apps/web/build.sh desktop
+      - name: Compile and check the native shell against the embedded client
+        run: |
+          cargo build --locked -p cashpilot-desktop --features gui
+          cargo test --locked -p cashpilot-desktop --features gui
+  upgrades:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out the released server v3.7.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 0d9e6f7616023c47091034f66896b0a0f533d126
+          path: release
+
+      - name: Check out Desktop v2.3.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: GeiserX/CashPilot-Desktop
+          ref: 0d0c3c0205666faabbffbce9bb091fdaf1e8e680
+          path: CashPilot-Desktop
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: go
+        with:
+          go-version: "1.26.12"
+          cache: false
+
+      - name: Upgrade a v3.7.0 database twice and verify Python reopen and restore
+        run: |
+          python -m pip install --only-binary=:all: uv
+          uv sync --frozen --project ../release --python 3.13 --no-install-project
+          cargo build --locked -p cashpilot-store-server
+          ../release/.venv/bin/python -IB compat/upgrade-server/check.py --source ../release --candidate target/debug/cashpilot-store-server
+
+      - name: Upgrade a Desktop v2.3.0 database twice and verify Go reopen and restore
+        if: steps.go.outcome == 'success' && !cancelled()
+        run: |
+          (cd ../CashPilot-Desktop && GOWORK=off GOTOOLCHAIN=local go mod download)
+          cargo build --locked -p cashpilot-store-desktop --example compat_upgrade
+          python3 -IB compat/upgrade-desktop/run.py ../CashPilot-Desktop
+
+      - name: Check out the Go collector reference
+        id: collector-reference
+        if: steps.go.outcome == 'success' && !cancelled()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: GeiserX/CashPilot-Desktop
+          persist-credentials: false
+          ref: 26eaf87ae58ee6db7867257ef38bd1bbe07abf74
+          path: collector-reference
+
+      - name: Compare 28 offline Desktop collector responses with Rust
+        if: steps.collector-reference.outcome == 'success' && !cancelled()
+        run: |
+          (cd ../collector-reference && GOWORK=off GOTOOLCHAIN=local go mod download)
+          cargo build --locked -p cashpilot-desktop-collector-replay
+          python3 -IB compat/collectors-desktop/run.py ../collector-reference --candidate target/debug/cashpilot-desktop-collector-replay
+
+      - name: Check out the Desktop account import reference
+        id: desktop-accounts
+        if: steps.go.outcome == 'success' && !cancelled()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: GeiserX/CashPilot-Desktop
+          persist-credentials: false
+          ref: 968759f19db9b2c45f8f99561a05dea6d0df57ad
+          path: desktop-accounts-reference
+
+      - name: Compare Desktop import batches and durable checkpoints against Go
+        if: steps.desktop-accounts.outcome == 'success' && !cancelled()
+        run: |
+          GOMODCACHE="$(go env GOMODCACHE)"
+          export GOMODCACHE
+          (cd ../desktop-accounts-reference && GOWORK=off GOTOOLCHAIN=local go mod download)
+          cargo build --locked -p cashpilot-desktop-account-replay
+          python3 -IB compat/desktop-accounts/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop-account-replay
+
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile disposable default server and worker binaries
+        run: cargo build --locked --release -p cashpilot-server -p cashpilot-worker
+      - name: Probe both isolated images without publishing
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          stage=$(mktemp -d)
+          trap 'rm -rf -- "$stage"' EXIT
+          export HOME="$stage" DOCKER_CONFIG="$stage/config"
+          docker pull debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+          docker image inspect --format '{{.Id}}' debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+          for role in server worker; do
+            recipe=Dockerfile
+            if [ "$role" = worker ]; then recipe=Dockerfile.worker; fi
+            mkdir "$stage/$role"
+            install -m 0644 "packaging/docker/$recipe" "$stage/$role/Dockerfile"
+            install -m 0644 packaging/docker/probe.sh "$stage/$role/"
+            install -m 0755 "target/release/cashpilot-$role" "$stage/$role/"
+            docker build --pull=false --network=none --load -t "cashpilot-rust-$role:disposable" "$stage/$role"
+          done
+          timeout --kill-after=30s 130s bash packaging/docker/smoke.sh

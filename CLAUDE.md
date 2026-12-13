@@ -1,4 +1,4 @@
-# CLAUDE.md — CashPilot
+# CLAUDE.md — CashPilotClub
 
 ## Overview
 Self-hosted passive income platform with a web UI that guides setup, deploys Docker containers for <!-- n:docker -->32<!-- /n --> services, and tracks <!-- n:tracked -->31<!-- /n --> more (browser extensions, desktop apps, self-managed nodes, GPU compute and mining pools) across bandwidth sharing, DePIN, storage, compute and mining. Collectors read the balances of <!-- n:collectors -->21<!-- /n --> providers into one earnings history. `scripts/generate_readme_tables.py` writes every count marked `<!-- n:... -->` in this file, and its `--check` fails when one is stale.
@@ -108,14 +108,14 @@ cashpilot/
 
 ## UI + Worker Architecture
 
-CashPilot is split into two **always-separate** components. The UI never touches Docker — all container operations go through workers.
+CashPilotClub is split into two **always-separate** components. The UI never touches Docker — all container operations go through workers.
 
 ### Components
 
 | Component | Description |
 |-----------|-------------|
-| **CashPilot UI** | The single web dashboard. Collects all earnings centrally, shows global fleet view, manages workers. **Has NO Docker socket.** Can be hosted anywhere. Only ONE UI instance exists. |
-| **CashPilot Worker** | Agent running on each server that has Docker. **Reaches Docker through the socket proxy** (`cashpilot-socket-proxy`) in the shipped compose files and the Unraid templates; the TrueNAS listing still mounts the raw socket. Manages local containers, reports status to UI via heartbeats. Has a minimal config page. |
+| **CashPilotClub UI** | The single web dashboard. Collects all earnings centrally, shows global fleet view, manages workers. **Has NO Docker socket.** Can be hosted anywhere. Only ONE UI instance exists. |
+| **CashPilotClub Worker** | Agent running on each server that has Docker. **Reaches Docker through the socket proxy** (`cashpilot-socket-proxy`) in the shipped compose files and the Unraid templates; the TrueNAS listing still mounts the raw socket. Manages local containers, reports status to UI via heartbeats. Has a minimal config page. |
 
 Two separate Docker images:
 - **`drumsergio/cashpilot`** — UI image: FastAPI, Jinja2, templates, static assets, collectors, APScheduler. **No Docker SDK.**
@@ -153,7 +153,7 @@ Two separate Docker images:
 
 | Variable | Required | Default | Description |
 |----------|:--------:|---------|-------------|
-| `CASHPILOT_UI_URL` | Yes | -- | URL of the CashPilot UI |
+| `CASHPILOT_UI_URL` | Yes | -- | URL of the CashPilotClub UI |
 | `CASHPILOT_API_KEY` | Yes | -- | Shared API key for worker-to-UI auth |
 | `CASHPILOT_WORKER_NAME` | No | hostname | Human-readable name for this worker |
 | `CASHPILOT_WORKER_NETWORK` | No | detected | `residential`/`hosting`; overrides the DMI-vendor guess |
@@ -246,11 +246,11 @@ Runs only when `release.yml` calls it (`workflow_call`) or by hand (`workflow_di
 
 ### Service-Specific: MystNodes / Mysterium
 
-- No env var links the node to a MystNodes account. The catalog's only settings are `UI_ADDRESS` and `UDP_PORTS`. Link it from the node's own WebUI or CLI by setting the beneficiary (settlement) wallet to match the mystnodes.com account, as the catalog's `earnings.notes` says. CashPilot's collector logs in to MystNodes with email and password (Settings → Earnings collection), and the worker reads balance and lifetime from the node's TequilAPI inside the container (`app/node_read.py`).
+- No env var links the node to a MystNodes account. The catalog's only settings are `UI_ADDRESS` and `UDP_PORTS`. Link it from the node's own WebUI or CLI by setting the beneficiary (settlement) wallet to match the mystnodes.com account, as the catalog's `earnings.notes` says. CashPilotClub's collector logs in to MystNodes with email and password (Settings → Earnings collection), and the worker reads balance and lifetime from the node's TequilAPI inside the container (`app/node_read.py`).
 - Node identity lives in Docker volume (`mysterium-data:/var/lib/mysterium-node/keystore/`). Deleting volume = new identity.
 - Registration is blockchain-based (Polygon). Hermes "internal error" = temporary server issue.
 - Image: `mysteriumnetwork/myst` (NOT `mysteriumnet/myst`).
-- **Needs `/dev/net/tun`, not just `NET_ADMIN`.** Without the device the node starts, registers and advertises normally but cannot carry wireguard/dvpn traffic — so it looks healthy, earns nothing, and MystNodes emails "unable to track its status". Diagnose with `docker exec <container> wget -qO- http://127.0.0.1:4050/node/monitoring-agent-statuses` (look for `tun_device_problem`; 4050 is never published on the host, so a host-side `curl` always fails) and `docker exec <container> ls -l /dev/net/tun`. **Fixed in v1.5.1+:** the catalog declares it (`docker.devices` in `services/bandwidth/mysterium.yml`), so a CashPilot-deployed container gets it automatically; only containers created before that need recreating. A container created between v1.5.1 and v1.36.6 has the device but lacks the `SETUID` and `SETGID` capabilities, which the node also needs to carry traffic, so it needs recreating too (`docs/guides/mysterium.md`). The device ceiling in `app/worker_api.py` (`_ALLOWED_DEVICES`) is `/dev/net/tun` alone, and a service may only request what its own catalog entry declares. A GPU is a separate grant (`docker.gpu`, `app/gpu.py`, `docs/gpu.md`): the worker adds the NVIDIA device request or the render nodes itself, from its own catalog, never for a custom service or a proxied copy, and stamps `NVIDIA_VISIBLE_DEVICES=void` on every container without an NVIDIA grant. See `docs/guides/mysterium.md` for the full runbook.
+- **Needs `/dev/net/tun`, not just `NET_ADMIN`.** Without the device the node starts, registers and advertises normally but cannot carry wireguard/dvpn traffic — so it looks healthy, earns nothing, and MystNodes emails "unable to track its status". Diagnose with `docker exec <container> wget -qO- http://127.0.0.1:4050/node/monitoring-agent-statuses` (look for `tun_device_problem`; 4050 is never published on the host, so a host-side `curl` always fails) and `docker exec <container> ls -l /dev/net/tun`. **Fixed in v1.5.1+:** the catalog declares it (`docker.devices` in `services/bandwidth/mysterium.yml`), so a CashPilotClub-deployed container gets it automatically; only containers created before that need recreating. A container created between v1.5.1 and v1.36.6 has the device but lacks the `SETUID` and `SETGID` capabilities, which the node also needs to carry traffic, so it needs recreating too (`docs/guides/mysterium.md`). The device ceiling in `app/worker_api.py` (`_ALLOWED_DEVICES`) is `/dev/net/tun` alone, and a service may only request what its own catalog entry declares. A GPU is a separate grant (`docker.gpu`, `app/gpu.py`, `docs/gpu.md`): the worker adds the NVIDIA device request or the render nodes itself, from its own catalog, never for a custom service or a proxied copy, and stamps `NVIDIA_VISIBLE_DEVICES=void` on every container without an NVIDIA grant. See `docs/guides/mysterium.md` for the full runbook.
 - A container recreate is safe: the identity lives in the mounted data dir, not the container. Always confirm the address is unchanged afterwards via `docker exec <container> wget -qO- http://127.0.0.1:4050/identities`.
 
 ## Collector Implementation Status

@@ -19,6 +19,8 @@ CasaOS アプリストアへの未マージのプルリクエストにあるパ�
 
 ### Unraid Community Applications { #unraid-community-applications }
 
+Unraid にはライセンスが必要です。まだお持ちでない場合は、私たちの[紹介リンク](https://unraid.net/pricing?via=b4de8c)から購入できます。紹介リンクです。CashPilotClub がライセンス価格の 10% を受け取りますが、あなたの費用は増えません。
+
 Apps タブで **CashPilot** を検索し、3 つのテンプレートをインストールします。
 `cashpilot`(ダッシュボード)、`cashpilot-socket-proxy`、`cashpilot-worker` です。
 

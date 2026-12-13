@@ -364,6 +364,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
 
 {% block scripts %}
 {% include "_secure_vm.html" %}
+<script src="{{ base }}/static/js/ip_quality.js?v={{ app_version() }}"></script>
 <script nonce="{{ csp_nonce(request) }}">
 (function() {
   let fleetTimer = null;
@@ -899,6 +900,13 @@ CASHPILOT_WORKER_NAME=server-name</code>
     }
 
     const flag = (cls, title, text) => `<span class="flag flag-${cls}"${title ? ` title="${title}"` : ''}>${text}</span>`;
+    // The box's own public line and its IP quality badge (docs/ip-quality.md).
+    const egressLine = (w) => {
+      const ip = (w.system_info || {}).egress_ip;
+      const badge = typeof CPIpScore !== 'undefined' ? CPIpScore.badge(w.egress_score) : '';
+      if (!ip || !badge) return '';
+      return `<div class="cell-sub w-egress"><span class="cell-mono" title="${esc(t('ipq.box_line_tip'))}">${brk(ip)}</span> ${badge}</div>`;
+    };
     let rows = '';
     for (const w of workers) {
       const isOnline = w.status === 'online';
@@ -966,6 +974,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
           <td class="w-sys" data-label="${t('fleet.col.system')}">
             <span>${brk(sysInfo.os || '-')}${sysInfo.os_version ? ' ' + brk(sysInfo.os_version) : ''}</span>
             <div class="cell-sub cell-mono"><span class="w-arch">${brk(sysInfo.arch || '-')}</span> <span>${brk(w.url || '-')}</span></div>
+            ${egressLine(w)}
           </td>
           <td class="w-ver">${version}</td>
           <td class="w-seen${isOnline && !isLockedOut ? '' : ' text-fail'}" data-label="${t('fleet.col.last_seen')}" title="${esc(CP.fmtTimestamp(w.last_heartbeat).title)}">${esc(CP.fmtTimestamp(w.last_heartbeat).text)}</td>
@@ -2311,8 +2320,8 @@ CASHPILOT_WORKER_NAME=server-name</code>
     const target = p.kind === 'tailscale' ? esc(t('fleet.proxy.tailscale_exit', { node: p.exit_node }))
       : p.kind === 'wireguard' ? esc(t('fleet.proxy.wireguard_server', { server: `${p.host}:${p.port}` }))
       : `${esc(p.kind)} ${esc(p.host)}:${esc(p.port)}`;
-    const ipq = p.ip_quality && p.ip_quality.ip_type && p.ip_quality.ip_type !== 'unknown'
-      ? ` <span class="flag${p.ip_quality.quality === 'poor' ? ' flag-warn' : ''}">${esc(p.ip_quality.ip_type)}</span>` : '';
+    const ipq = scoreBadge(p.ip_score) || (p.ip_quality && p.ip_quality.ip_type && p.ip_quality.ip_type !== 'unknown'
+      ? ` <span class="flag${p.ip_quality.quality === 'poor' ? ' flag-warn' : ''}">${esc(p.ip_quality.ip_type)}</span>` : '');
     const exit = p.last_exit_ip ? `<span class="px-v">${exitText(p.last_exit_ip, p.last_country)}${p.rotating ? esc(t('fleet.proxy.rotating_suffix')) : ''}${ipq}</span>`
       : `<span class="px-v c-dim">${t('fleet.proxy.not_tested')}</span>`;
     const lastTest = p.last_test;
@@ -2370,6 +2379,20 @@ CASHPILOT_WORKER_NAME=server-name</code>
   // Exit IPs that providers see. The groups, the box lines behind each IP and
   // the services that leave from one IP twice all come from the server
   // (proxies.proxy_exits), so the rule lives in one place.
+  // IP quality badge (app/static/js/ip_quality.js), with a leading space, or ''.
+  function scoreBadge(score) {
+    const html = typeof CPIpScore !== 'undefined' ? CPIpScore.badge(score) : '';
+    return html ? ' ' + html : '';
+  }
+
+  // The score the page already has for an exit: from the proxy that saw it, or the box whose own line it is.
+  function scoreOf(ip) {
+    const p = _proxies.find((x) => x.last_exit_ip === ip && x.ip_score);
+    if (p) return p.ip_score;
+    const w = _workers.find((x) => (x.system_info || {}).egress_ip === ip && x.egress_score);
+    return w ? w.egress_score : null;
+  }
+
   function renderExits(exits) {
     const box = document.getElementById('proxy-exits');
     const countryOf = (ip) => (_proxies.find((p) => p.last_exit_ip === ip) || {}).last_country;
@@ -2390,7 +2413,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
       } else {
         meaning = `<td class="meaning">${esc(t('fleet.proxy.exits.ok', { n: new Set(g.members.map((m) => m.slug)).size }))}</td>`;
       }
-      rows.push(`<tr><td class="ip">${exitText(g.exit_ip, countryOf(g.exit_ip))}</td><td>${byBox(g.members)}${lines}</td>${meaning}</tr>`);
+      rows.push(`<tr><td class="ip">${exitText(g.exit_ip, countryOf(g.exit_ip))}${scoreBadge(scoreOf(g.exit_ip))}</td><td>${byBox(g.members)}${lines}</td>${meaning}</tr>`);
     });
     exits.filter((g) => g.rotating).forEach((g) => rows.push(`<tr><td class="ip c-dim">${t('fleet.proxy.exits.rotating_ip')}</td><td>${byBox(g.members)}</td><td class="meaning c-dim">${t('fleet.proxy.exits.rotating')}</td></tr>`));
     exits.filter((g) => !g.known && !g.rotating).forEach((g) => rows.push(`<tr><td class="ip c-dim">${t('fleet.proxy.exits.unseen_ip')}</td><td>${byBox(g.members)}</td><td class="meaning c-dim">${t('fleet.proxy.exits.unseen')}</td></tr>`));

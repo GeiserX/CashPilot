@@ -2280,7 +2280,13 @@ class TestDashboardTarget:
         with patch("app.isolation_check.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("192.168.1.20", 8080))]):
             got = isolation_check.dashboard_targets("http://cashpilot-ui:8080")
         assert got == [
-            {"group": "lan", "host": "192.168.1.20", "port": 8080, "label": "CashPilot dashboard", "via": "dashboard"}
+            {
+                "group": "lan",
+                "host": "192.168.1.20",
+                "port": 8080,
+                "label": "CashPilotClub dashboard",
+                "via": "dashboard",
+            }
         ]
 
     def test_a_tailnet_ui_is_an_overlay_target(self):
@@ -2301,7 +2307,7 @@ class TestDashboardTarget:
                     "group": "lan",
                     "host": "192.168.1.20",
                     "port": 8080,
-                    "label": "CashPilot dashboard",
+                    "label": "CashPilotClub dashboard",
                     "via": "dashboard",
                     "ok": True,
                 },

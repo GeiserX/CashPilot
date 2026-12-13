@@ -20,6 +20,8 @@ socket itu sendiri, itu setara dengan root di host.
 
 ### Unraid Community Applications { #unraid-community-applications }
 
+Unraid memerlukan lisensi. Jika Anda belum punya, Anda bisa membelinya melalui [tautan referal](https://unraid.net/pricing?via=b4de8c) kami. Tautan referal: CashPilotClub mendapat 10% dari harga lisensi, tanpa biaya tambahan bagi Anda.
+
 Cari **CashPilot** di tab Apps dan pasang tiga template:
 `cashpilot` (dasbor), `cashpilot-socket-proxy`, dan `cashpilot-worker`.
 

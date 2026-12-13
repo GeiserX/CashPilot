@@ -1,0 +1,9 @@
+name: Example
+slug: example
+category: depin
+status: active
+description: Hello
+short_description: Keep the stale English text
+docker: {}
+referral:
+  signup_url: "https://example.test/join?ref=A%2BB&source=fixture"

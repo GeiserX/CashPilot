@@ -1,0 +1,220 @@
+{
+  "version": 1,
+  "slug": "mysterium",
+  "source": "web",
+  "currency": "MYST",
+  "arguments": {},
+  "cases": [
+    {
+      "id": "deduplicate",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/node",
+          "status": 200,
+          "json": {
+            "nodes": [
+              {
+                "identity": "alpha",
+                "nodeStatus": {
+                  "online": true
+                }
+              },
+              {
+                "identity": "beta",
+                "nodeStatus": {
+                  "online": true
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 1.75,
+        "nodes": [
+          {
+            "node": "alpha",
+            "balance": 1.25,
+            "lifetime": 7.5,
+            "settled_fees": 0.125
+          },
+          {
+            "node": "beta",
+            "balance": 0.5,
+            "lifetime": 3
+          }
+        ]
+      },
+      "context": {
+        "node_readings": [
+          {
+            "node": "alpha",
+            "balance": 7,
+            "lifetime": 7.5,
+            "settled_fees": 0.125
+          },
+          {
+            "node": "beta",
+            "balance": 0.5,
+            "lifetime": 3
+          },
+          {
+            "node": "alpha",
+            "balance": 1.25,
+            "lifetime": 7.5,
+            "settled_fees": 0.125
+          }
+        ]
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/node",
+          "status": 200,
+          "json": {
+            "nodes": [
+              {
+                "identity": "alpha",
+                "nodeStatus": {
+                  "online": true
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0,
+        "nodes": [
+          {
+            "node": "alpha",
+            "balance": 0,
+            "lifetime": 9
+          }
+        ]
+      },
+      "context": {
+        "node_readings": [
+          {
+            "node": "alpha",
+            "balance": 0,
+            "lifetime": 9
+          }
+        ]
+      }
+    },
+    {
+      "id": "partial",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/node",
+          "status": 200,
+          "json": {
+            "nodes": [
+              {
+                "identity": "alpha",
+                "nodeStatus": {
+                  "online": true
+                }
+              },
+              {
+                "identity": "beta",
+                "nodeStatus": {
+                  "online": true
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 1.25,
+        "nodes": [
+          {
+            "node": "alpha",
+            "balance": 1.25,
+            "lifetime": 7.5,
+            "settled_fees": 0.125
+          }
+        ],
+        "warning": true
+      },
+      "context": {
+        "node_readings": [
+          {
+            "node": "alpha",
+            "balance": 1.25,
+            "lifetime": 7.5,
+            "settled_fees": 0.125
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-readings",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/node",
+          "status": 200,
+          "json": {
+            "nodes": [
+              {
+                "identity": "alpha",
+                "nodeStatus": {
+                  "online": true
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "unread"
+      }
+    },
+    {
+      "id": "failed-reading",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/node",
+          "status": 200,
+          "json": {
+            "nodes": [
+              {
+                "identity": "alpha",
+                "nodeStatus": {
+                  "online": true
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "unread"
+      },
+      "context": {
+        "node_readings": [
+          {
+            "node": "alpha",
+            "error": "unreachable"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-# Backing up and restoring CashPilot
+# Backing up and restoring CashPilotClub { #backing-up-and-restoring-cashpilot }
 
 Two files decide whether a restore works. If you read nothing else on this page,
 read this box.
@@ -14,7 +14,7 @@ read this box.
 
     Back up **both**, always, together.
 
-This page covers the CashPilot UI's own data. Backing up the *node identities*
+This page covers the CashPilotClub UI's own data. Backing up the *node identities*
 your services generate (the Mysterium keystore and friends) is a separate job
 and lives in [Backing Up Node Identities](backup.md).
 
@@ -48,13 +48,65 @@ similar name. `CASHPILOT_SECRET_KEY` signs sessions. `CASHPILOT_ENCRYPTION_KEY`
 is the credential key. Restoring the wrong one gets you a working login and
 unreadable credentials.
 
-There are two other volumes, and neither is precious:
+There are two other volumes:
 
 - `cashpilot_fleet_owned` (`/fleet/.fleet_key`): the shared enrollment key. Shared by
   the UI and its co-located worker. If you lose it, set `CASHPILOT_API_KEY`
   explicitly or let it regenerate and re-enroll the workers.
-- `cashpilot_worker_data_owned` (`/data/.worker_key`): that worker's own issued key.
-  Lose it and the worker re-enrolls on its next heartbeat. Nothing is destroyed.
+- `cashpilot_worker_data_owned`: the worker's `/data`. It holds more than a key,
+  so back up the whole folder, as [The worker's `/data`](#the-workers-data) shows.
+
+### The worker's `/data` { #the-workers-data }
+
+Every worker, on this host or another one, keeps these files in its own `/data`
+(`CASHPILOT_DATA_DIR`):
+
+| Path | What it is | Lose it and… |
+|---|---|---|
+| `.worker_id` | The worker's identity, written at its first start | the UI refuses its heartbeats; after about ten it drops its key and enrolls as a new box, and you remove the old row on **Fleet**. Restoring the file avoids both |
+| `.worker_key` | The worker's own key, issued at enrolment | the UI refuses its heartbeats while its row on **Fleet** exists. Restore the file, or remove the row so it enrolls again on its next heartbeat; an enrollment token works once, so make a new one with **Add a box** |
+| `.node-accounts.db` | SQLite: a random account id per service copy on this worker | every copy gets a new account id, so earnings no longer match the earlier readings of that copy |
+| `.isolation_on` | Records that the LAN fence is on | stopped earners on the default bridge can be taken for an upgraded install |
+| `.fence_gated_stopped`, `.fence_gated_failed`, `.fence_gated_identity/` | Fence-gated earners you stopped, earners a failed deploy left, and node identities a redeploy is checking | the worker can start an earner you stopped, or one a failed deploy left |
+| `.restore_unfinished` | A service restore that has not finished | the worker no longer holds that service while the restore is unfinished |
+| `.routed` | The proxy each routed service went through last | the worker loses which proxy each service used |
+| `.proxied_*` | Holds, trips and deploy records of [proxied copies](proxies.md) | the worker can start a copy you or the cap stopped, or lose track of a failed redeploy |
+
+Most of these files appear only when the feature that writes them is in use.
+Copy the whole folder rather than picking files. The worker container is
+`cashpilot-worker` in the shipped compose files. If you set
+`CASHPILOT_DATA_DIR`, put that path in `DATA` below.
+
+Stop the worker while you copy, so the account database is not written halfway
+through. Only its heartbeat pauses; the earners keep running. Each run writes a
+new folder, named to the second:
+
+```bash
+DATA=/data
+BACKUP="cashpilot-worker-backup-$(date +%Y%m%d-%H%M%S)"
+docker stop cashpilot-worker &&
+( umask 077 && docker cp "cashpilot-worker:$DATA" "$BACKUP" ) ;
+docker start cashpilot-worker
+```
+
+To restore, stop the worker and copy the backup into it. Then replace
+everything in its data folder with that copy, so no file made after the backup
+stays behind, and start it. The swap runs only when the copy arrived with its
+`.worker_id`, and the files go back to the folder's owner.
+
+```bash
+DATA=/data
+BACKUP=cashpilot-worker-backup-YYYYMMDD-HHMMSS
+docker stop cashpilot-worker &&
+docker cp "$BACKUP/." "cashpilot-worker:$DATA/.restore-incoming" &&
+docker run --rm --user 0 --entrypoint sh --volumes-from cashpilot-worker \
+  -e DATA="$DATA" "$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)" -c '
+    cd "$DATA" && [ -f .restore-incoming/.worker_id ] &&
+    find . -mindepth 1 -maxdepth 1 ! -name .restore-incoming -exec rm -rf {} + &&
+    cp -R .restore-incoming/. . && rm -rf .restore-incoming &&
+    chown -R "$(stat -c %u:%g .)" .' &&
+docker start cashpilot-worker
+```
 
     The worker's `/data` is a **separate volume from the UI's, deliberately**.
     The worker drives Docker, which is close to root on the host: through the
@@ -151,7 +203,7 @@ and made its own keys: the restore replaces them.
 Compose names the volume after your project (for example
 `cashpilot_cashpilot_data`), not plain `cashpilot_data`. So the restore never
 names the volume. It writes through the UI container's own `/data` mount, with
-the CashPilot image you already have.
+the CashPilotClub image you already have.
 
 If the backup may have leaked, or you rotated the session key after you took it,
 do not let its session key come back: anyone who holds that copy can sign a
@@ -170,7 +222,7 @@ the shell that ran them. A relative or an absolute path both work.
 
 On a new machine, the block first creates the containers with
 `docker compose create`, because the restore needs the UI container to exist.
-Skip that line if CashPilot is already installed. The block then puts the files
+Skip that line if CashPilotClub is already installed. The block then puts the files
 back together, into the volume the UI really mounts. The parentheses keep
 `set -e` and the `trap` out of your shell.
 
@@ -298,7 +350,7 @@ key.
 
 That message means exactly what it says: the database was restored and the key
 was not. Put the original `.fernet_key` back. **The credentials cannot be
-recovered any other way.** The key CashPilot made on that start is deleted
+recovered any other way.** The key CashPilotClub made on that start is deleted
 again, so the next start with the right key works.
 
 ### Restoring the key from a secret instead
@@ -321,7 +373,7 @@ credentials stops the start. The recipes are in
 
 ---
 
-## Things CashPilot refuses to do, and why
+## Things CashPilotClub refuses to do, and why { #things-cashpilot-refuses-to-do-and-why }
 
 Three refusals you may run into. All three are the software declining to destroy
 something.

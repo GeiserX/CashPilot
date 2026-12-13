@@ -75,7 +75,7 @@ Every catalog service with a secret variable and a published image:
 
 Not covered:
 
-- **Custom services.** They always keep the plain environment. CashPilot does
+- **Custom services.** They always keep the plain environment. CashPilotClub does
   not know which of their variables are secret.
 - **Services with no secret variable.** Nothing to move.
 - **A service whose catalog entry says `docker.secrets_in_file: false`.** That
@@ -104,7 +104,7 @@ Be clear about the limits:
   its environment, so `/proc/<pid>/environ` and `docker exec <earner> env`
   show them. The volume is a folder under `/var/lib/docker/volumes`, readable
   by root.
-- **The CashPilot database still holds them, encrypted.** This setting is
+- **The CashPilotClub database still holds them, encrypted.** This setting is
   about the copy Docker keeps. To keep the database's key away from the
   database, see [Encryption key outside the data folder](encryption-key.md).
 

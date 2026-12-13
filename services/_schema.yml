@@ -424,7 +424,10 @@
 #   monthly_high: 5
 #   currency: USD
 #   per: "device" | "TB" | "GPU" | "node" (the unit the monthly range is for; shown as "/ <per>")
-#   notes: ""
+#   notes: ""  how earnings vary. Never state typical earnings: no money amount per hour, day,
+#             month or year, and no typical, average or estimated amount. Such figures go stale.
+#             Per-unit rates ($/GB), minimums, fees and hardware prices are fine.
+#             Applies to every text field (tests/test_catalog_no_typical_earnings.py).
 
 # cashout:
 #   method: redirect | api | manual | auto
@@ -604,6 +607,9 @@
 #   type: api | scrape | manual | auto
 #     - auto: earnings accrue/settle automatically; no active collection needed
 #   notes: "Implementation hints for the earnings collector" (for developers)
+#   account_setting_optional: true   (optional, defaults to false)
+#     Register a source account even when the collector is using its built-in
+#     default endpoint. A later explicit setting starts a fresh stream.
 #   accrual: pool   (optional)
 #     The balance this collector reads is credit a third party holds and may
 #     never pay (a pool's unpaid balance, immature rewards). Its increases are

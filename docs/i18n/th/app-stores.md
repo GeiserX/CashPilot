@@ -21,6 +21,8 @@ socket เอง นั่นเท่ากับเป็น root บนโฮ
 
 ### Unraid Community Applications { #unraid-community-applications }
 
+Unraid ต้องใช้ไลเซนส์ หากคุณยังไม่มี สามารถซื้อได้ผ่าน[ลิงก์แนะนำ](https://unraid.net/pricing?via=b4de8c)ของเรา ลิงก์แนะนำ: CashPilotClub ได้รับ 10% ของราคาไลเซนส์ โดยไม่มีค่าใช้จ่ายเพิ่มสำหรับคุณ
+
 ค้นหา **CashPilot** ในแท็บ Apps แล้วติดตั้งสามเทมเพลต:
 `cashpilot` (แดชบอร์ด), `cashpilot-socket-proxy` และ `cashpilot-worker`
 

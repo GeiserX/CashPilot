@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "slug": "idlepay",
+  "source": "web",
+  "currency": "USD",
+  "arguments": {},
+  "cases": [
+    {
+      "id": "success",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/api/overview",
+          "status": 200,
+          "json": {
+            "balance": {
+              "available": 4250000,
+              "estimated": 500000,
+              "paid": 1000000
+            },
+            "min_payout": 10000000
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 4.75
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/api/overview",
+          "status": 200,
+          "json": {
+            "balance": {
+              "available": 0,
+              "estimated": 0,
+              "paid": 5555
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0
+      }
+    },
+    {
+      "id": "missing-or-invalid",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/api/overview",
+          "status": 200,
+          "json": {
+            "balance": {
+              "available": 4
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
+      "id": "denied",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/api/overview",
+          "status": 401,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "auth"
+      }
+    },
+    {
+      "id": "outage",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/api/overview",
+          "status": 503,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "transient"
+      }
+    },
+    {
+      "id": "boolean",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/api/overview",
+          "status": 200,
+          "json": {
+            "balance": {
+              "available": true,
+              "estimated": 0
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    }
+  ]
+}

@@ -146,6 +146,6 @@ def _warning(result: dict, now: float | None = None) -> str | None:
     if unpaid == 0 and next_payout is not None and next_payout > 0:
         notes.append(
             "OCEAN pays this address in every block it finds, so the unpaid balance stays at 0. "
-            "CashPilot cannot count those payouts yet."
+            "CashPilotClub cannot count those payouts yet."
         )
     return " ".join(notes) or None

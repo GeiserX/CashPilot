@@ -89,6 +89,13 @@ class TestQuietHours:
         assert not notify_prefs.in_quiet_hours(at(6, 15, 30), s)
         assert not notify_prefs.in_quiet_hours(at(5, 14), s)
 
+    @pytest.mark.parametrize("hour", range(24))
+    def test_auto_claim_pushes_wait_like_the_other_reminders(self, hour):
+        """The auto-claim job sends a held push again (claim_state.notify_pending)."""
+        allowed = notify_prefs.should_push("claim", at(2, hour), settings=notify_prefs.defaults())
+        assert allowed is (9 <= hour < 21)
+        assert "claim" in notify_prefs.WAITS
+
     def test_off_is_never_quiet_and_reminders_push_at_night(self):
         s = settings(on=False)
         assert not notify_prefs.in_quiet_hours(at(0, 3), s)
@@ -126,7 +133,7 @@ class TestKinds:
         assert notify_prefs.defaults()["kinds"]["reminders"] == {"push": True, "badge": True}
         s = notify_prefs.normalize({"kinds": {"reminders": {"badge": False, "push": False}}})
         assert s["kinds"]["reminders"] == {"push": False, "badge": False}
-        assert set(notify_prefs.badge_off_kinds(s)) == {"obligation", "reminder"}
+        assert set(notify_prefs.badge_off_kinds(s)) == {"obligation", "reminder", "claim"}
 
     def test_every_kind_that_pushes_or_rings_has_a_group(self):
         """A new alert kind with no group would ignore every choice in Settings."""

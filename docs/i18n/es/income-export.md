@@ -1,5 +1,5 @@
 ---
-source_hash: 628d6341873a
+source_hash: 345ff0f4f61d
 ---
 # Exportación de ingresos para impuestos { #income-export-for-taxes }
 
@@ -110,7 +110,7 @@ Antes de quitar una fila que coincida del CSV, etiqueta el depósito sincronizad
 
 Koinly puede rechazar una etiqueta en un depósito fiat, como un pago en USD a PayPal. En ese caso no cuenta esa fila como ingreso. Revisa el informe de ingresos de Koinly y toma los ingresos fiat del CSV de CashPilot si Koinly los deja fuera.
 
-Importa el archivo en una billetera de Koinly como archivo CSV personalizado. ¿Aún no tienes cuenta de Koinly? Puedes registrarte con el [enlace de referido](https://koinly.io/?via=FFF185D5) de CashPilot (no te cuesta nada; Koinly paga al proyecto una comisión por los planes de pago) o ir directamente a [koinly.io](https://koinly.io).
+Importa el archivo en una billetera de Koinly como archivo CSV personalizado. ¿Aún no tienes cuenta de Koinly? Puedes registrarte con el [enlace de referido](https://koinly.io/?via=FFF185D5) de CashPilot (no te cuesta nada; Koinly paga al proyecto una comisión por los planes de pago).
 
 ## Importar en otra herramienta { #import-into-another-tool }
 
@@ -136,7 +136,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Da a Date el formato YYYY-MM-DD HH:mm:ss en UTC. Rellena Received Amount con amount y Received Currency con coin. Deja en blanco los dos campos Sent. Para los valores conocidos, asigna local_value y local_currency a las columnas opcionales Net Worth Amount y Net Worth Currency. Usa la columna Tag para mining o reward cuando corresponda. Description y TxHash son opcionales. [Plantilla Universal de Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-¿Aún no tienes cuenta de Koinly? Puedes registrarte con el [enlace de referido](https://koinly.io/?via=FFF185D5) de CashPilot (no te cuesta nada; Koinly paga al proyecto una comisión por los planes de pago) o ir directamente a [koinly.io](https://koinly.io).
+¿Aún no tienes cuenta de Koinly? Puedes registrarte con el [enlace de referido](https://koinly.io/?via=FFF185D5) de CashPilot (no te cuesta nada; Koinly paga al proyecto una comisión por los planes de pago).
 
 ### CoinTracking { #cointracking }
 

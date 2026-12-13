@@ -1,5 +1,5 @@
 ---
-source_hash: 628d6341873a
+source_hash: 345ff0f4f61d
 ---
 # Vergi için gelir dışa aktarımı { #income-export-for-taxes }
 
@@ -110,7 +110,7 @@ Eşleşen bir satırı CSV'den kaldırmadan önce eşitlenen para girişini Koin
 
 Koinly, PayPal'a yapılan bir USD ödemesi gibi itibari para yatırmalarında bir etiketi reddedebilir. Bu durumda o satırı gelir olarak saymaz. Koinly'nin gelir raporunu kontrol edin ve Koinly itibari para gelirini dışarıda bırakırsa onu CashPilot CSV'den alın.
 
-Dosyayı bir Koinly cüzdanına özel CSV dosyası olarak içe aktarın. Henüz Koinly hesabınız yok mu? CashPilot [referans bağlantısı](https://koinly.io/?via=FFF185D5) üzerinden kaydolabilirsiniz (size hiçbir maliyeti yoktur; Koinly ücretli planlarda projeye komisyon öder) ya da doğrudan [koinly.io](https://koinly.io) adresine gidebilirsiniz.
+Dosyayı bir Koinly cüzdanına özel CSV dosyası olarak içe aktarın. Henüz Koinly hesabınız yok mu? CashPilot [referans bağlantısı](https://koinly.io/?via=FFF185D5) üzerinden kaydolabilirsiniz (size hiçbir maliyeti yoktur; Koinly ücretli planlarda projeye komisyon öder).
 
 ## Başka bir araca aktarma { #import-into-another-tool }
 
@@ -136,7 +136,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Date'i UTC'de YYYY-MM-DD HH:mm:ss biçiminde yazın. Received Amount'u amount'tan, Received Currency'yi coin'den ayarlayın. İki Sent alanını da boş bırakın. Bilinen değerler için local_value ve local_currency'yi isteğe bağlı Net Worth Amount ve Net Worth Currency sütunlarına eşleyin. Uygun olduğunda mining veya reward için Tag sütununu kullanın. Description ve TxHash isteğe bağlıdır. [Koinly Universal şablonu](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-Henüz Koinly hesabınız yok mu? CashPilot [referans bağlantısı](https://koinly.io/?via=FFF185D5) üzerinden kaydolabilirsiniz (size hiçbir maliyeti yoktur; Koinly ücretli planlarda projeye komisyon öder) ya da doğrudan [koinly.io](https://koinly.io) adresine gidebilirsiniz.
+Henüz Koinly hesabınız yok mu? CashPilot [referans bağlantısı](https://koinly.io/?via=FFF185D5) üzerinden kaydolabilirsiniz (size hiçbir maliyeti yoktur; Koinly ücretli planlarda projeye komisyon öder).
 
 ### CoinTracking { #cointracking }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 628d6341873a
+source_hash: 345ff0f4f61d
 ---
 # Експорт доходу для податків { #income-export-for-taxes }
 
@@ -110,7 +110,7 @@ Koinly визначає ціну податкового звіту за кіль
 
 Koinly може відхилити тег для фіатного надходження, як-от виплати в USD на PayPal. Тоді він не зараховує цей рядок як дохід. Перевірте звіт про дохід у Koinly і візьміть фіатний дохід із CashPilot CSV, якщо Koinly його пропускає.
 
-Імпортуйте файл у гаманець Koinly як власний CSV-файл. Ще немає акаунта Koinly? Ви можете зареєструватися через [реферальне посилання](https://koinly.io/?via=FFF185D5) CashPilot (вам це нічого не коштує; Koinly платить проєкту комісію з платних тарифів) або перейти безпосередньо на [koinly.io](https://koinly.io).
+Імпортуйте файл у гаманець Koinly як власний CSV-файл. Ще немає акаунта Koinly? Ви можете зареєструватися через [реферальне посилання](https://koinly.io/?via=FFF185D5) CashPilot (вам це нічого не коштує; Koinly платить проєкту комісію з платних тарифів).
 
 ## Імпорт в інший інструмент { #import-into-another-tool }
 
@@ -136,7 +136,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Форматуйте Date як YYYY-MM-DD HH:mm:ss в UTC. Заповніть Received Amount з amount, а Received Currency з coin. Залиште обидва поля Sent порожніми. Для відомих значень зіставте local_value і local_currency з необов'язковими Net Worth Amount і Net Worth Currency. Використовуйте стовпець Tag для mining або reward, де це доречно. Description і TxHash необов'язкові. [Шаблон Koinly Universal](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-Ще немає акаунта Koinly? Ви можете зареєструватися через [реферальне посилання](https://koinly.io/?via=FFF185D5) CashPilot (вам це нічого не коштує; Koinly платить проєкту комісію з платних тарифів) або перейти безпосередньо на [koinly.io](https://koinly.io).
+Ще немає акаунта Koinly? Ви можете зареєструватися через [реферальне посилання](https://koinly.io/?via=FFF185D5) CashPilot (вам це нічого не коштує; Koinly платить проєкту комісію з платних тарифів).
 
 ### CoinTracking { #cointracking }
 

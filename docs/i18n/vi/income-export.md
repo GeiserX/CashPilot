@@ -1,5 +1,5 @@
 ---
-source_hash: 628d6341873a
+source_hash: 345ff0f4f61d
 ---
 # Xuất thu nhập để khai thuế { #income-export-for-taxes }
 
@@ -110,7 +110,7 @@ Trước khi xóa hàng khớp khỏi CSV, hãy gắn thẻ khoản nạp đã �
 
 Koinly có thể từ chối tag trên một khoản nạp bằng tiền pháp định, chẳng hạn một khoản thanh toán USD vào PayPal. Khi đó Koinly không tính hàng đó là thu nhập. Hãy kiểm tra báo cáo thu nhập của Koinly, và lấy thu nhập bằng tiền pháp định từ file CSV của CashPilot nếu Koinly bỏ sót.
 
-Nhập file vào một ví Koinly dưới dạng file CSV tùy chỉnh. Chưa có tài khoản Koinly? Bạn có thể đăng ký qua [liên kết giới thiệu](https://koinly.io/?via=FFF185D5) của CashPilot (bạn không mất thêm chi phí nào; Koinly trả hoa hồng cho dự án trên các gói trả phí) hoặc truy cập trực tiếp [koinly.io](https://koinly.io).
+Nhập file vào một ví Koinly dưới dạng file CSV tùy chỉnh. Chưa có tài khoản Koinly? Bạn có thể đăng ký qua [liên kết giới thiệu](https://koinly.io/?via=FFF185D5) của CashPilot (bạn không mất thêm chi phí nào; Koinly trả hoa hồng cho dự án trên các gói trả phí).
 
 ## Nhập vào công cụ khác { #import-into-another-tool }
 
@@ -136,7 +136,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Định dạng Date là YYYY-MM-DD HH:mm:ss theo UTC. Đặt Received Amount từ amount và Received Currency từ coin. Để trống cả hai trường Sent. Với các giá trị đã biết, ánh xạ local_value và local_currency sang các cột tùy chọn Net Worth Amount và Net Worth Currency. Dùng cột Tag cho mining hoặc reward khi phù hợp. Description và TxHash là tùy chọn. [Template Universal của Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-Chưa có tài khoản Koinly? Bạn có thể đăng ký qua [liên kết giới thiệu](https://koinly.io/?via=FFF185D5) của CashPilot (bạn không mất thêm chi phí nào; Koinly trả hoa hồng cho dự án trên các gói trả phí) hoặc truy cập trực tiếp [koinly.io](https://koinly.io).
+Chưa có tài khoản Koinly? Bạn có thể đăng ký qua [liên kết giới thiệu](https://koinly.io/?via=FFF185D5) của CashPilot (bạn không mất thêm chi phí nào; Koinly trả hoa hồng cho dự án trên các gói trả phí).
 
 ### CoinTracking { #cointracking }
 

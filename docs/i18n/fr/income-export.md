@@ -1,5 +1,5 @@
 ---
-source_hash: 628d6341873a
+source_hash: 345ff0f4f61d
 ---
 # Export des revenus pour les impôts { #income-export-for-taxes }
 
@@ -110,7 +110,7 @@ Avant de retirer une ligne correspondante du CSV, ajoutez un tag au dépôt sync
 
 Koinly peut refuser un tag sur un dépôt en monnaie fiat, comme un paiement en USD vers PayPal. Il ne compte alors pas cette ligne comme revenu. Vérifiez le rapport de revenus de Koinly, et reprenez les revenus en monnaie fiat du CSV CashPilot si Koinly les omet.
 
-Importez le fichier dans un portefeuille Koinly en tant que fichier CSV personnalisé. Pas encore de compte Koinly ? Vous pouvez vous inscrire via le [lien de parrainage](https://koinly.io/?via=FFF185D5) de CashPilot (cela ne vous coûte rien ; Koinly verse une commission au projet sur les formules payantes) ou aller directement sur [koinly.io](https://koinly.io).
+Importez le fichier dans un portefeuille Koinly en tant que fichier CSV personnalisé. Pas encore de compte Koinly ? Vous pouvez vous inscrire via le [lien de parrainage](https://koinly.io/?via=FFF185D5) de CashPilot (cela ne vous coûte rien ; Koinly verse une commission au projet sur les formules payantes).
 
 ## Importer dans un autre outil { #import-into-another-tool }
 
@@ -136,7 +136,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Formatez Date en YYYY-MM-DD HH:mm:ss en UTC. Remplissez Received Amount à partir de amount et Received Currency à partir de coin. Laissez les deux champs Sent vides. Pour les valeurs connues, associez local_value et local_currency aux colonnes facultatives Net Worth Amount et Net Worth Currency. Utilisez la colonne Tag pour mining ou reward selon le cas. Description et TxHash sont facultatifs. [Modèle Universal de Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-Pas encore de compte Koinly ? Vous pouvez vous inscrire via le [lien de parrainage](https://koinly.io/?via=FFF185D5) de CashPilot (cela ne vous coûte rien ; Koinly verse une commission au projet sur les formules payantes) ou aller directement sur [koinly.io](https://koinly.io).
+Pas encore de compte Koinly ? Vous pouvez vous inscrire via le [lien de parrainage](https://koinly.io/?via=FFF185D5) de CashPilot (cela ne vous coûte rien ; Koinly verse une commission au projet sur les formules payantes).
 
 ### CoinTracking { #cointracking }
 
