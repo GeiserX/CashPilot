@@ -7168,9 +7168,11 @@ def _build_image_slug_map() -> dict[str, str]:
         if image:
             # Map both "image" and "image:latest" to the slug
             mapping[image] = svc["slug"]
+            # An external container on another tag or digest of the same
+            # repository is still this service: the status paths fall back to
+            # this key when the exact reference misses.
+            mapping.setdefault(_image_repository(image), svc["slug"])
             if "@" in image:
-                # A digest-pinned image: an external container on an older
-                # digest of the same repository is still this service.
                 mapping[image.split("@")[0]] = svc["slug"]
             elif ":" not in image:
                 mapping[f"{image}:latest"] = svc["slug"]

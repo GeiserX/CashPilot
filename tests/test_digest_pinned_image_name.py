@@ -125,3 +125,14 @@ class TestBothStatusPaths:
         old = _container(_image(digests=["proxybase/old-cli@sha256:1"]), cid="managed-old", slug="proxybase")
         [entry] = self._run(fn, [[old], [old]])
         assert main._image_outdated(entry["image"], PINNED) is True
+
+    def test_an_external_container_on_the_previous_tag_and_digest_is_recognised(self, fn):
+        """A tag-and-digest pin moves both: the old relay must still map by its repository."""
+        pinned = catalog.get_service("anyone-protocol")["docker"]["image"]
+        old = "drumsergio/cashpilot-anyone:0.4.10.2-r2"
+        old_pin = f"{old}@sha256:f32eddfd84cbad4e11e89b92eda985c208f38957f7e3515e665fdbda453a5506"
+        assert orchestrator._image_repository(pinned) == "drumsergio/cashpilot-anyone"
+        assert pinned != old_pin
+        external = _container(_image(tags=[old], digests=[old_pin]), cid="external-old-anyone", created_from=old_pin)
+        [entry] = self._run(fn, [[], [external]])
+        assert entry["slug"] == "anyone-protocol"
