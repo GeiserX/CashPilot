@@ -2952,7 +2952,11 @@ install_lock() {
 
 # The first thing a Desktop install writes, before any package or file it may
 # have to take back. From here on Undo works: the folder, this script at $BIN,
-# the wrapper, and install.json with how the host was before.
+# the wrapper, and install.json with how the host was before. The folder
+# comes last: while it is there, install_absent refuses another install and
+# Desktop offers Undo, which runs the wrapper. Without the folder, a wrapper
+# or $BIN left by an install that stopped is inert, and the next install
+# writes both again.
 desktop_persist_first() {
   local self fw
   self=$(readlink -f "$0")
@@ -2960,13 +2964,13 @@ desktop_persist_first() {
   # Undo keeps a trusted entry that was there before: an unreadable list is
   # not "absent", so the install does not start on it.
   fw=$(firewalld_saved_trusted) || die "firewalld's trusted interfaces could not be read; try again once firewalld answers"
-  mkdir -p "$DESKTOP_DIR"
-  chown 0:0 "$DESKTOP_DIR"
-  chmod 0755 "$DESKTOP_DIR"
   install -m 755 "$self" "$BIN"
   render_wrapper >"$WRAPPER.new"
   chmod 0755 "$WRAPPER.new"
   mv -f "$WRAPPER.new" "$WRAPPER"
+  mkdir -p "$DESKTOP_DIR"
+  chown 0:0 "$DESKTOP_DIR"
+  chmod 0755 "$DESKTOP_DIR"
   INSTALL_ID=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
   INSTALL_PHASE=installing INSTALL_PID=$$
   BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)
@@ -3276,8 +3280,14 @@ install_absent() {
     die "a remove did not finish, so a disk may still be left. Finish it first: sudo $BIN remove"
   fi
   # One Secure VM per computer, whichever product set it up.
+  # An older install that stopped before its wrapper left the folder alone:
+  # $BIN, or this script itself, then runs the same remove.
   if [ -e "$DESKTOP_DIR" ]; then
-    die "a Secure VM set up by CashPilot Desktop is here, or its removal did not finish. Undo it in Desktop first, or run: sudo $WRAPPER remove"
+    local undo="sudo $WRAPPER remove"
+    if [ ! -x "$WRAPPER" ]; then
+      if [ -x "$BIN" ]; then undo="sudo $BIN remove"; else undo="sudo bash $(readlink -f "$0") remove"; fi
+    fi
+    die "a Secure VM set up by CashPilot Desktop is here, or its removal did not finish. Undo it in Desktop first, or run: $undo"
   fi
 }
 

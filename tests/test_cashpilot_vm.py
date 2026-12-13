@@ -5689,6 +5689,40 @@ if (desktop_persist_first) 2>/dev/null; then :; else echo "refused wrote=$([ -e 
     assert _ok(_desktop(body, listing, env={"CPVM_SCRIPT": str(SCRIPT)})).strip() == want
 
 
+@pytest.mark.parametrize("fail", ["none", "script", "wrapper", "older-install"])
+def test_a_desktop_install_makes_its_folder_only_once_undo_can_run(fail):
+    # While $DESKTOP_DIR is there, install_absent refuses another install and
+    # Desktop offers Undo, which runs the wrapper. An install that stops
+    # before the wrapper is in place must not leave the folder: nothing could
+    # then undo it, and nothing could install again. The wrapper and the
+    # script it runs come first; the folder last. A folder an older install
+    # left alone gets a command that runs without the wrapper.
+    body = r"""
+F=$1
+readlink() { echo "$CPVM_SCRIPT"; }; chown() { :; }; sysctl() { echo 1; }; render_wrapper() { echo wrapper; }
+firewalld_saved_trusted() { echo docker0; }; install_step() { :; }; PKG_MANAGER=apt
+case "$F" in
+  script) install() { return 1; } ;;
+  wrapper) mv() { return 1; } ;;
+esac
+# Not in a condition, so set -e stops the install at the failed step, as in cmd_install.
+set +e
+if [ "$F" = older-install ]; then mkdir -p "$DESKTOP_DIR"; else (set -e; desktop_persist_first) 2>/dev/null; fi
+for f in "$DESKTOP_DIR" "$WRAPPER" "$BIN"; do if [ -e "$f" ]; then echo "HAVE ${f#"$T"/}"; fi; done
+load_conf() { return 1; }
+(install_absent) 2>&1 | sed -n "s|.*or run: |UNDO |p" | sed "s|$T/|T/|"
+true
+"""
+    out = _ok(_desktop(body, fail, env={"CPVM_SCRIPT": str(SCRIPT)})).splitlines()
+    want = {
+        "none": ["HAVE desktop", "HAVE wrapper", "HAVE bin", "UNDO sudo T/wrapper remove"],
+        "script": [],
+        "wrapper": ["HAVE bin"],
+        "older-install": ["HAVE desktop", f"UNDO sudo bash {SCRIPT} remove"],
+    }[fail]
+    assert out == want, out
+
+
 def test_only_a_connection_or_a_refusal_holds_a_leak():
     # An error such as Network_is_unreachable can come from the guest itself,
     # with no packet past the fence: it fails the self-test, but sets no hold.
