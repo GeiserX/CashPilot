@@ -9443,13 +9443,13 @@ const CP = (() => {
     // failed poll now that the fetch succeeded.
     badge.style.background = '';
     badge.title = unavailable ? t('app.bell.unavailable') : '';
+    if (payload) _badgeOffSeen = payload.badge_off || [];
     if (alerts.length) {
       // Settings > Notifications can leave kinds out of the number. The list
       // below still shows them: the choice changes what interrupts, not what
       // the bell holds.
       // A failed read keeps the last exclusions it knew; with none known it
       // shows the unavailable mark rather than a number that may count them.
-      if (payload) _badgeOffSeen = payload.badge_off || [];
       const badgeOff = _badgeOffSeen && new Set(_badgeOffSeen);
       const counted = badgeOff ? alerts.filter(a => !badgeOff.has(a.kind || 'collector')) : [];
       badge.style.display = counted.length || unavailable ? '' : 'none';

@@ -1,0 +1,1 @@
+- Refresh `_badgeOffSeen` on every successful collector-alerts poll (including zero-alert responses), and report empty URL lists accurately in `scripts/check_referral_terms.py`.
