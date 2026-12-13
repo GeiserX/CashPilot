@@ -87,6 +87,15 @@ fn check_empty(query: RawQuery, body: Option<Empty>) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Python's `_json_body` keeps only a JSON object. Serde would also accept a
+/// struct written as a positional array, so check the shape first.
+fn object<T: serde::de::DeserializeOwned>(body: Result<Json<Value>, JsonRejection>) -> Option<T> {
+    match body {
+        Ok(Json(value @ Value::Object(_))) => serde_json::from_value(value).ok(),
+        _ => None,
+    }
+}
+
 fn invalid_integer(location: &str, field: &str) -> Failure {
     Failure::new(
         422,
@@ -121,12 +130,12 @@ async fn create(
     actor: Actor,
     input: Input,
     query: RawQuery,
-    body: Result<Json<Create>, JsonRejection>,
+    body: Result<Json<Value>, JsonRejection>,
 ) -> Reply {
     dispatch(state, actor, input, |ledger, owner| {
         check_empty(query, None)?;
-        let Json(create) =
-            body.map_err(|_| Failure::message(400, "api.give_service_field_name_id"))?;
+        let create =
+            object(body).ok_or_else(|| Failure::message(400, "api.give_service_field_name_id"))?;
         ledger.create(owner, create)
     })
 }
@@ -151,13 +160,13 @@ async fn change(
     input: Input,
     target: Target,
     query: RawQuery,
-    body: Result<Json<Change>, JsonRejection>,
+    body: Result<Json<Value>, JsonRejection>,
 ) -> Reply {
     dispatch(state, actor, input, |ledger, owner| {
         check_empty(query, None)?;
         let id = row_id(target)?;
-        let Json(change) =
-            body.map_err(|_| Failure::message(422, "api.expected_container_ids_indexed_instance"))?;
+        let change = object(body)
+            .ok_or_else(|| Failure::message(422, "api.expected_container_ids_indexed_instance"))?;
         ledger.change(owner, id, change)
     })
 }

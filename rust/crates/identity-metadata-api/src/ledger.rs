@@ -246,6 +246,8 @@ impl Ledger {
                     .services
                     .get(&row.slug)
                     .is_some_and(|svc| svc.approves(&row.key))
+                // Manual-only names never come from a deploy.
+                || (row.kind == Kind::Env && !seed.services[&row.slug].fields.contains_key(&row.key))
                 || row.copy_label().is_none()
                 || (row.kind == Kind::Manual) != (row.status == Status::Manual)
                 || (row.pending() && row.kind != Kind::Env)
