@@ -553,9 +553,20 @@ net_up_steps() {
   fi
   nsx sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 || return 1
   nsx ip link set lo up || return 1
+  # A pair whose namespace end is still in the host's namespace (a move that
+  # failed before this check existed) is made again: the steps below would
+  # fail on it on every pass.
+  if ip link show "$VETH_NS" >/dev/null 2>&1; then
+    ip link del "$VETH_NS" || return 1
+  fi
   if ! ip link show "$VETH_HOST" >/dev/null 2>&1; then
     ip link add "$VETH_HOST" type veth peer name "$VETH_NS" || return 1
-    ip link set "$VETH_NS" netns "$NS" || return 1
+    # A pair left half moved would never be made again: the next pass finds
+    # the host's end and skips this, so it goes.
+    if ! ip link set "$VETH_NS" netns "$NS"; then
+      ip link del "$VETH_HOST" 2>/dev/null || true
+      return 1
+    fi
   fi
   sysctl -qw "net.ipv6.conf.$VETH_HOST.disable_ipv6=1" || true
   ip addr replace "$VH_IP/30" dev "$VETH_HOST" || return 1

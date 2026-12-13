@@ -5811,3 +5811,46 @@ svc_start; cat "$CALLS"
         "systemctl start cashpilot-vm-guard.timer count=[ab 0]",
         "systemctl start cashpilot-vm.service count=[ab 0]",
     ]
+
+
+@pytest.mark.parametrize("heal", [False, True])
+def test_a_veth_pair_whose_move_into_the_namespace_failed_is_never_left_behind(heal):
+    # The namespace end stays in the host's namespace when the move fails. The
+    # next pass finds the host's end, skips the creation, and its address step
+    # fails on every pass after: the guest's network stays down until remove.
+    # The pair goes with the failure, and a pair already left like that (heal)
+    # is made again.
+    out = _run(
+        """
+HEAL=$1; CALLS=$(mktemp); T=$(mktemp -d); [ "$HEAL" = yes ] && touch "$T/cpvm-host" "$T/cpvm-ns"
+ns_exists() { :; }; sysctl() { :; }; nsx() { :; }; warn() { :; }; host_rules_ensure() { :; }; ns_inode() { echo 1; }
+ip() {
+  echo "ip $*" >>"$CALLS"
+  case "$*" in
+    "link show "*) [ -e "$T/$3" ] ;;
+    "link add cpvm-host type veth peer name cpvm-ns") touch "$T/cpvm-host" "$T/cpvm-ns" ;;
+    "link del "*) rm -f "$T/cpvm-host" "$T/cpvm-ns" ;;
+    "link set cpvm-ns netns "*) [ "$HEAL" = yes ] || return 1; rm -f "$T/cpvm-ns" ;;
+    *) return 0 ;;
+  esac
+}
+net_up_steps && echo STEPS=0 || echo STEPS=1
+ls "$T"; grep -E '^ip link (add|del|set cpvm-ns)' "$CALLS"
+""",
+        "yes" if heal else "no",
+    )
+    if heal:
+        assert out.splitlines() == [
+            "STEPS=0",
+            "cpvm-host",
+            "ip link del cpvm-ns",
+            "ip link add cpvm-host type veth peer name cpvm-ns",
+            "ip link set cpvm-ns netns cashpilot-vm",
+        ]
+    else:
+        assert out.splitlines() == [
+            "STEPS=1",
+            "ip link add cpvm-host type veth peer name cpvm-ns",
+            "ip link set cpvm-ns netns cashpilot-vm",
+            "ip link del cpvm-host",
+        ]
