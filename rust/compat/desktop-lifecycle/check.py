@@ -58,12 +58,16 @@ def process(command, cwd, env, timeout, **streams):
                 signal.alarm(timeout)
                 yield child
             finally:
-                signal.alarm(0)
-                handle(defer)
-                if child.returncode is None:
-                    with suppress(ProcessLookupError):
-                        os.killpg(child.pid, signal.SIGKILL)
-                    child.wait()
+                # A signal can land between these two steps, before defer is
+                # installed. The child must still be killed and reaped then.
+                try:
+                    signal.alarm(0)
+                    handle(defer)
+                finally:
+                    if child.returncode is None:
+                        with suppress(ProcessLookupError):
+                            os.killpg(child.pid, signal.SIGKILL)
+                        child.wait()
     finally:
         handle(interrupt)
     if pending:
