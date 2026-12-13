@@ -1,0 +1,43 @@
+name: Configuration names
+
+# The Rust workflow runs this lint on every rust/** change. This workflow runs
+# it when a shipped file outside rust/ names a variable, so a new or renamed
+# CASHPILOT_ variable fails until the configuration schema knows it.
+on:
+  pull_request:
+    paths:
+      - "docker-compose*.yml"
+      - "Dockerfile*"
+      - "entrypoint.sh"
+      - "README.md"
+      - "UPGRADING.md"
+      - "docs/**"
+      - "unraid/**"
+      - "contrib/**"
+      - "scripts/cashpilot-vm"
+      - "scripts/cashpilot-gvisor"
+      - ".github/workflows/config-names.yml"
+
+concurrency:
+  group: config-names-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check shipped variable names against the schema
+        run: cargo test --locked -p cashpilot-config --test lint --test generated

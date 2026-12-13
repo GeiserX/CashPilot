@@ -1,0 +1,10 @@
+# Names in the product prefix that are not CashPilot settings. The name lint
+# (tests/lint.rs) accepts these, and a running binary does not warn about them.
+# Every entry must still appear in a scanned file; the lint fails on a stale one.
+CASHPILOT_INSTALL            # README.md: the install script's heredoc delimiter
+CASHPILOT_DAEMON_JSON        # scripts/cashpilot-gvisor: the installer's own input
+CASHPILOT_BUILD_TAG          # build time only, read by option_env! in the Desktop build
+CASHPILOT_EXEC_SENDS_NO_ENV  # socket proxy policy: an internal marker on exec requests
+CASHPILOT_READ_ONLY          # cashpilot-mcp's own switch, named in compose comments
+CASHPILOT_URL                # cashpilot-mcp's own setting, in a design mock-up
+CASHPILOT_TOKEN              # cashpilot-mcp's own setting, in a design mock-up

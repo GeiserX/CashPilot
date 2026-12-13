@@ -1,52 +1,67 @@
 # cashpilot-config
 
-This crate parses a snapshot of public, credential-free settings from CashPilot
-`c3c833f4`. Provide a lookup over an in-memory map. Missing keys return `None`
-and explicit empty values return `Some("")`. The worker also takes its hostname.
+The one settings reader for the CashPilot server and worker. Every variable is
+declared once in `src/schema.rs`: its name, type, default, who reads it, what a
+bad value does, and its 3.x name if it changed. The parsers, `check`, the
+generated docs and forms, and the drift lint all read that table.
 
 ```rust
-use cashpilot_config::{ServerSettings, WorkerSettings};
-use std::collections::HashMap;
+use cashpilot_config::{Env, ServerSettings, WorkerSettings};
 
-let values = HashMap::from([("CASHPILOT_FLEET_PORT", "off")]);
-let server = ServerSettings::parse(|key| values.get(key).copied()).unwrap();
-let worker = WorkerSettings::parse("node", |key| values.get(key).copied()).unwrap();
+let env = Env::from_pairs([("CASHPILOT_FLEET_PORT", "off")]);
+let server = ServerSettings::read(&env).settings.unwrap();
+let worker = WorkerSettings::read(&env, "node").settings.unwrap();
 assert_eq!(server.fleet_port, Ok(None));
 assert_eq!(worker.advertised_url("10.0.0.2"), "http://10.0.0.2:8081");
 ```
 
-The role-specific lookups cover 53 `CASHPILOT_*` names including the separate
-`migration_volumes` function, plus `TZ`, `SSL_CERT_FILE`, `SSL_CERT_DIR` and
-`DOCKER_HOST`. See `tests/settings.rs` for the exact lists, pinned Python
-test names and synthetic inputs. Defaults follow the application before Compose
-interpolation. Each parse takes a new snapshot, including settings Python reads
-on demand.
+## Reading
 
-- Invalid collection numbers, session epochs, CAPTCHA providers or advertised
-  worker ports fail parsing. The fleet port has a separate result so the
-  dashboard can run with a failed listener.
-- Container DNS, runtime override and tunnel image errors stay with the
-  relevant operation. Miner errors identify entries by position. Supply the
-  Linux worker's realpath mapping to `allowed_volume_roots`. The callback
-  and result use POSIX strings on every client. Unresolved paths, non-absolute
-  results, backslashes and unresolved parent components grant nothing.
-- The caller handles time zone validation, IP detection, DNS resolution,
-  connection policy, filesystem checks, Docker capabilities and credential
-  requirements such as CAPTCHA key presence. Parsing alone authorizes no action.
+- `Env::from_process()` takes one snapshot at start: the `CASHPILOT_` names
+  and the other names the schema knows, such as `TZ` and `DOCKER_HOST`.
+  `Env::from_pairs` and `Env::from_lookup` build one for tests and tools.
+- `ServerSettings::read` and `WorkerSettings::read` return the settings, every
+  finding, the refusals and the keys they consulted. `parse` is the short form
+  that returns the first refusal as an error.
+- `check::server` and `check::worker` add the folder checks and the secrets,
+  and return a `Report` with each key's effective value and source. The
+  binaries run the same evaluation at start, so `check` refuses exactly when
+  the start would. `check::run` is the `check [--upgrade] [--json]` command:
+  exit 0 ready, 1 the start would refuse, 2 warnings or meaning changes.
 
-## Boundaries
+## Grammar
 
-The lookup must exclude credentials, including secrets embedded in paths.
-The parser never requests API, signing, encryption or CAPTCHA key values,
-enrollment or metrics tokens, Telegram settings, webhook or ntfy URLs,
-`CASHPILOT_IP_REPUTATION_URL` or any `CASHPILOT_ONCHAIN_URL_*` override.
-The encryption file option is a path only. Stored operational endpoints reject
-`@`, `?` and `#` to avoid retaining userinfo, queries or fragments. This also
-excludes benign URLs containing those characters. Debug output and errors omit
-input values.
+One grammar for every value: booleans are `1/0/true/false/yes/no/on/off` in
+any case, lists are comma-separated, URLs are parsed and may carry userinfo, a
+query and a fragment, and an empty value means unset. The exception is
+`CASHPILOT_UPGRADE_MODE`, where spaces alone keep updates locked, as in 3.x.
 
-Compose-only publication settings, subprocess probes and Uvicorn arguments
-are outside the parser. Numeric input uses ASCII digits and 64-bit integers.
-IP parsing uses unscoped literals and a fixed set of special-use ranges, which
-can differ from other Python `ipaddress` versions. No process environment,
-files, credentials, services or local interfaces are read.
+A bad value refuses to start only where 3.x crashed on it. Otherwise the 3.x
+fallback stays and the start logs a warning. Errors name the key and the value
+and never a secret:
+`CASHPILOT_COLLECT_INTERVAL: expected a whole number of minutes, got "6o" (from the environment)`.
+Where 4.x reads a value differently from 3.x, `check` lists it as a meaning
+change.
+
+## Secrets
+
+`secrets` resolves each secret from `<NAME>_FILE`, then the variable, and for
+the three stored keys their 3.x order with the stored file. A `Secret` never
+prints its value, and URLs in messages lose their user name and password.
+Nothing in this crate writes a file: a missing key is reported as generated at
+start.
+
+## Generated files and the lint
+
+`generate::files()` renders the configuration reference, the env examples, the
+Unraid fields and the worker's compose environment list. `tests/generated.rs`
+fails while `rust/packaging/config/` differs from them; run
+`CPTEST_BLESS=1 cargo test -p cashpilot-config --test generated` to rewrite
+them. `tests/lint.rs` fails when a shipped file names a `CASHPILOT_` variable
+that is neither in the schema nor in `lint-exclusions.txt`, or when an
+exclusion is no longer used.
+
+Container DNS, runtime overrides and the tunnel image keep their errors with
+the operation that uses them, as in 3.x. Supply the Linux worker's realpath
+mapping to `allowed_volume_roots`; the callback and result use POSIX strings
+on every client.

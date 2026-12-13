@@ -1,0 +1,2 @@
+<!-- Generated from rust/crates/config/src/schema.rs. Do not edit: run `CPTEST_BLESS=1 cargo test -p cashpilot-config --test generated`. -->
+<Config Name="Allowed bind mounts" Target="CASHPILOT_PROXY_BIND_MOUNTS" Default="" Mode="" Description="Host folders, comma-separated, that earners may bind. The socket proxy gets the same list." Type="Variable" Display="advanced" Required="false" Mask="false"/>

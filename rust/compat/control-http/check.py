@@ -69,10 +69,9 @@ def replay(args, cases):
             env=env,
             timeout=120,
         )
-        # The deployment simulation caches the catalog once per replay process.
-        env["CASHPILOT_REPLAY_SERVICES"] = str(args.source / "services")
+        # The deployment simulation loads this catalog once per replay process.
         candidate = subprocess.check_output(
-            [args.candidate],
+            [args.candidate, "--deployment-services", str((args.source / "services").resolve())],
             input=payload,
             cwd=work,
             env=env,
