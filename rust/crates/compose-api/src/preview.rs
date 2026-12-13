@@ -140,12 +140,17 @@ impl Docker {
         Ok(env)
     }
 
+    /// As Python `int()`: booleans count as 0 or 1 and floats truncate toward zero.
     fn grace(&self) -> i64 {
-        self.stop_timeout
-            .as_i64()
-            .or_else(|| self.stop_timeout.as_str()?.trim().parse().ok())
-            .filter(|n| *n > 0)
-            .unwrap_or(30)
+        let whole = |f: f64| (f.is_finite() && f.abs() < i64::MAX as f64).then(|| f.trunc() as i64);
+        match &self.stop_timeout {
+            Value::Bool(b) => Some(i64::from(*b)),
+            Value::Number(n) => n.as_i64().or_else(|| whole(n.as_f64()?)),
+            Value::String(s) => s.trim().parse().ok(),
+            _ => None,
+        }
+        .filter(|n| *n > 0)
+        .unwrap_or(30)
     }
 
     fn render(&self, service: &Service, image: &str) -> Result<Value, PreviewError> {

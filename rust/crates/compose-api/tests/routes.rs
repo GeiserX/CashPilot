@@ -444,6 +444,31 @@ async fn other_invalid_requests_return_ordered_field_errors_without_input() {
 }
 
 #[test]
+fn numeric_grace_truncates_like_python_int() {
+    // app/compose_generator.py:264-269 applies int() before the positivity check.
+    for (timeout, expected) in [
+        (json!(7.0), "7s"),
+        (json!(7.9), "7s"),
+        (json!(0.5), "30s"),
+        (json!(-2.5), "30s"),
+        (json!(true), "1s"),
+        (json!(false), "30s"),
+        (json!("7.0"), "30s"),
+    ] {
+        let inventory: Inventory = serde_json::from_value(json!({"services":[
+            {"slug":"tiles","docker":{"image":"preview-tiles","stop_timeout":timeout}}
+        ]}))
+        .unwrap();
+        let raw = inventory.preview(Selection::All, None, None).unwrap();
+        let doc: Value = serde_norway::from_str(&raw).unwrap();
+        assert_eq!(
+            doc["services"]["cashpilot-tiles"]["stop_grace_period"], expected,
+            "{timeout}"
+        );
+    }
+}
+
+#[test]
 fn unusable_grace_and_non_mapping_resources_fall_back_to_public_defaults() {
     for timeout in [json!(0), json!(-1), json!("later"), Value::Null] {
         let inventory: Inventory = serde_json::from_value(json!({"services":[
