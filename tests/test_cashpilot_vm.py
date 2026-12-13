@@ -5666,6 +5666,53 @@ done
 
 
 @needs_flock
+@pytest.mark.parametrize("fail", ["proof-still-runs", "fence-lock", "gen"])
+def test_a_start_that_cannot_take_back_a_leaks_hold_changes_nothing(fail):
+    # A stopped guest whose last proof found a leak. Start cannot take the
+    # hold back: a proof outlasts its wait (it lets go later, as a real one
+    # ends), or the fence lock or gen fails. Start must fail with its retry
+    # line last on stderr, the one Desktop shows, and change nothing: no
+    # unit started or enabled, no guard pass, the Stop markers and the hold
+    # kept, gen where it was.
+    body = r"""
+export FAIL=$1
+echo 3 >"$RUN_DIR/gen"; : >"$STATE/leak"; : >"$STATE/stopped"; : >"$RUN_DIR/stopped"; : >"$T/calls"
+cat >>"$T/stubs.sh" <<'STUB'
+write_status() { echo write_status >>"$T/calls"; }
+systemctl() { echo "systemctl $*" >>"$T/calls"; }
+guard_pass() { echo guard_pass >>"$T/calls"; }
+STUB
+H=""
+if [ "$FAIL" = proof-still-runs ]; then
+  flock "$RUN_DIR/proof.lock" sleep 8 &
+  H=$!
+  until ! flock -n "$RUN_DIR/proof.lock" true; do sleep 0.05; done
+fi
+rc=0
+child '
+START_PROOF_WAIT=1
+case "$FAIL" in
+  fence-lock) link_lock() { return 1; } ;;
+  gen) gen_bump() { return 1; } ;;
+esac
+desktop_start
+' >/dev/null 2>"$T/err" || rc=$?
+[ -z "$H" ] || wait "$H"
+echo "RC=$rc"
+echo "LAST=$(tail -n 1 "$T/err")"
+echo "CALLS=$(tr '\n' ' ' <"$T/calls")"
+[ -e "$STATE/stopped" ] && echo "STOPPED-STATE kept" || echo "STOPPED-STATE gone"
+[ -e "$RUN_DIR/stopped" ] && echo "STOPPED-RUN kept" || echo "STOPPED-RUN gone"
+[ -e "$STATE/leak" ] && echo "HOLD kept" || echo "HOLD gone"
+echo "GEN=$(cat "$RUN_DIR/gen")"
+"""
+    out = _two_process(body, True, fail).splitlines()
+    assert out[0] == "RC=1", out
+    assert out[1].startswith("LAST=cashpilot-vm: ") and out[1].endswith("try Start again in a minute"), out
+    assert out[2:] == ["CALLS=", "STOPPED-STATE kept", "STOPPED-RUN kept", "HOLD kept", "GEN=3"], out
+
+
+@needs_flock
 @pytest.mark.parametrize("finder", ["proof", "proof-marker-unwritable", "verify"])
 def test_a_confirmed_leak_takes_the_link_down_before_its_marker_and_holds_it(finder):
     # A proof or a plain Desktop verify sees a forbidden target answer the

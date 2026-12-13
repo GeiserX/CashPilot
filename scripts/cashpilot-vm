@@ -4429,12 +4429,15 @@ desktop_stop() {
   return "$rc"
 }
 
+# How long Start waits for a running proof. The proof unit's
+# TimeoutStartSec is 120 s (cashpilot-vm-proof.service, written by
+# svc_install); then systemd sends SIGTERM and, after the unit's stop timeout
+# (systemd's default of 90 s, the unit sets none), SIGKILL. A proof holds its
+# lock for 210 s at the most, and 20 s more is the margin. A verify holds it
+# as long as its probes run, which no unit caps.
+START_PROOF_WAIT=230
 desktop_start() {
   local rc=0
-  local proof_held=0
-  # No pass connects the guest without the watcher; once it counts, it starts
-  # one. Before the lock, which no wait on systemd is held under.
-  systemctl start cashpilot-vm-netwatch.service || rc=1
   # Start also takes back the hold of a proof that found a leak: the guard
   # proves the fence again once the guest is up. The leaking proof is of the
   # current gen, so gen moves: the next pass proves at once, not 5 minutes
@@ -4443,31 +4446,35 @@ desktop_start() {
   # Never while a proof or verify runs: Start waits for the proof lock they
   # hold to their end. Their probes then all come before Start, so every leak
   # they see is held and cut first, and Start takes back a hold that no
-  # running probe can write again. 130 s, as verify waits: a proof is capped
-  # at 120 s. Without the proof lock the hold stays. The order of the locks:
-  # the proof lock, then the fence lock; both go before the guard pass, which
-  # takes the guard lock first.
+  # running probe can write again. The order of the locks: the proof lock,
+  # then the fence lock; both go before the guard pass, which takes the guard
+  # lock first. A hold that cannot be taken back (the wait runs out, or the
+  # fence lock or gen fails) changes nothing: the hold, the Stop marker, the
+  # watcher and the unit stay as they were, and Start ends at once, so its
+  # retry line is the last one on stderr, the one Desktop shows.
   if leak_held; then
     mkdir -p "$RUN_DIR"
     exec 7>"$RUN_DIR/proof.lock"
-    if flock -w 130 7; then
-      proof_held=1
-    else
-      warn "a proof still runs after 130 s, so the leak's hold stays; try Start again in a minute"
-      rc=1
-    fi
+    flock -w "$START_PROOF_WAIT" 7 ||
+      die "a proof or verify still runs after $START_PROOF_WAIT s, so nothing was changed and the leak's hold stays; try Start again in a minute"
+    link_lock 120 ||
+      die "the fence lock could not be taken, so nothing was changed and the leak's hold stays; try Start again in a minute"
+    gen_bump ||
+      die "the generation counter could not be written, so nothing was changed and the leak's hold stays; try Start again in a minute"
+    rm -f "$STATE/leak" "$RUN_DIR/leak"
+    link_unlock
+    exec 7>&-
   fi
+  # No pass connects the guest without the watcher; once it counts, it starts
+  # one. Before the lock, which no wait on systemd is held under.
+  systemctl start cashpilot-vm-netwatch.service || rc=1
   if link_lock 120; then
-    if [ "$proof_held" = 1 ] && leak_held; then
-      if gen_bump; then rm -f "$STATE/leak" "$RUN_DIR/leak"; else rc=1; fi
-    fi
     rm -f "$STATE/stopped" "$RUN_DIR/stopped"
     systemctl enable -q --now --no-block cashpilot-vm.service || rc=1
     link_unlock
   else
     rc=1
   fi
-  exec 7>&-
   guard_pass || rc=1
   write_status || rc=1
   return "$rc"
