@@ -1094,8 +1094,8 @@ honeygain.collector.credential_hint:
   text: "Honeygain hesabınızın e-posta adresini ve şifresini kullanın."
   source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
-  text: "Honeygain modunda %30"
-  source: "8ceb9f8116af"
+  text: "Honeygain modunda %25'e kadar"
+  source: "8d71464e9c90"
 honeygain.referral.bonus.referee:
   text: "Bu bağlantıyla $3 kayıt bonusu"
   source: "9ee5d2215305"
