@@ -125,8 +125,18 @@ impl Validation {
                 "env" | "expected_containers" => self.mapping(field, value),
                 "hostname" | "image" if !value.is_string() => self.string(json!(["body", field])),
                 "instances" | "route" => {
+                    // Pydantic's lax int takes an integral float (1.0 -> 1).
+                    let float = value.as_f64().filter(|_| value.is_f64());
                     if let Some(n) = integer(value) {
                         *value = n.into();
+                    } else if let Some(f) = float.filter(|f| f.fract() == 0.0) {
+                        *value = (f as i64).into();
+                    } else if float.is_some() {
+                        self.push(
+                            json!(["body", field]),
+                            "int_from_float",
+                            "Input should be a valid integer, got a number with a fractional part",
+                        );
                     } else if value.is_string() {
                         self.push(json!(["body", field]), "int_parsing", INT_PARSING);
                     } else {
