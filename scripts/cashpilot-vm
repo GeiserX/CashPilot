@@ -929,18 +929,12 @@ leak_held() { [ -e "$STATE/leak" ] || [ -e "$RUN_DIR/leak" ]; }
 # stopped. Then the tap goes down once more: a raise that came between the
 # first lower and the hold read no hold, and the raise's own second look may
 # have come before the hold too. The bookkeeping under the lock is the
-# caller's. LEAK_HOLD_WRITTEN says a hold was written: only then can a hold
-# that is gone have been taken back by Start.
-LEAK_HOLD_WRITTEN=0
+# caller's.
 leak_hold() {
   nsx ip link set "$TAP" down 2>/dev/null || true
-  if { : >"$STATE/leak"; } 2>/dev/null; then
-    LEAK_HOLD_WRITTEN=1
-  else
+  if ! { : >"$STATE/leak"; } 2>/dev/null; then
     log "the leak's hold could not be written to $STATE; it is held under $RUN_DIR until the next boot"
-    if { mkdir -p "$RUN_DIR" && : >"$RUN_DIR/leak"; } 2>/dev/null; then
-      LEAK_HOLD_WRITTEN=1
-    else
+    if ! { mkdir -p "$RUN_DIR" && : >"$RUN_DIR/leak"; } 2>/dev/null; then
       log "FAILED: no hold for the leak could be written, so the guest is stopped"
       systemctl stop --no-block cashpilot-vm.service >/dev/null 2>&1 || true
     fi
@@ -2271,7 +2265,7 @@ proof_desktop() {
   # unreadable: nothing to prove now. The probes run outside the lock.
   snap0=$(fence_snapshot) || return 0
   [ "${snap0##* }" = up ] || return 0
-  gen0=$(awk '{print $2}' <<<"$snap0"); t0=$SECONDS LEAK_HOLD_WRITTEN=0
+  gen0=$(awk '{print $2}' <<<"$snap0"); t0=$SECONDS
   echo "$(date +%s) $gen0" >"$RUN_DIR/proof.attempt"
   # Who runs the proof, so a run killed past its EXIT trap (the OOM killer,
   # kill -9, systemd's timeout) never reads as running.
@@ -2295,12 +2289,10 @@ proof_desktop() {
   # A leak is cut and held before any wait (leak_hold), the moment its probe
   # answered: guard_connect reads the hold under the lock, before and after
   # a raise, so any later raise becomes a cut. systemd may kill this run
-  # during the wait below, and the leak must outlive that. A hold the probe
-  # already wrote is not written again here: Start may have taken it back
-  # since, and only the end look, under the lock, can tell.
+  # during the wait below, and the leak must outlive that.
   if [ "$leak" = true ]; then
     was=${SELFTEST_LEAK_WAS:-$(tap_state)}
-    [ "$LEAK_HOLD_WRITTEN" = 1 ] || leak_hold
+    leak_hold
   fi
   # The end look waits for the lock and keeps it through the write. 20 s at
   # most, so 90 s of probes and this wait stay inside the unit's 120 s.
@@ -2321,15 +2313,9 @@ proof_desktop() {
     "$(date +%s)" "$gen0" "$ok" "$leak" "$earners" "$(json_list "${plines[@]}")" >"$tmp" && mv -f "$tmp" "$RUN_DIR/proof.json"
   # The bookkeeping of the cut, under the lock: the count, the proven cut,
   # and the record for the page, by the tap as it was before this run
-  # lowered it. Without the lock the next pass proves the cut. Start takes
-  # the hold back and moves gen under this lock: a hold this run wrote that
-  # is gone, with gen moved, is Start's, and this run neither holds nor
-  # cuts again. The guard proves the new gen.
+  # lowered it. Without the lock the next pass proves the cut.
   if [ "$leak" = true ]; then
-    if [ "$LINK_LOCKED" = 1 ] && [ "$LEAK_HOLD_WRITTEN" = 1 ] && ! leak_held && [ "$(gen_read)" != "$gen0" ]; then
-      log "Start took back the leak's hold while the proof ran; the guard proves the fence again"
-    elif [ "$LINK_LOCKED" = 1 ]; then
-      leak_hold
+    if [ "$LINK_LOCKED" = 1 ]; then
       guard_cut "the proof found a leak" "$was" || true
     elif [ "$was" != down ]; then
       record_cut "the proof found a leak"
@@ -4428,15 +4414,34 @@ desktop_stop() {
 
 desktop_start() {
   local rc=0
+  local proof_held=0
   # No pass connects the guest without the watcher; once it counts, it starts
   # one. Before the lock, which no wait on systemd is held under.
   systemctl start cashpilot-vm-netwatch.service || rc=1
+  # Start also takes back the hold of a proof that found a leak: the guard
+  # proves the fence again once the guest is up. The leaking proof is of the
+  # current gen, so gen moves: the next pass proves at once, not 5 minutes
+  # after the leak was found.
+  #
+  # Never while a proof or verify runs: Start waits for the proof lock they
+  # hold to their end. Their probes then all come before Start, so every leak
+  # they see is held and cut first, and Start takes back a hold that no
+  # running probe can write again. 130 s, as verify waits: a proof is capped
+  # at 120 s. Without the proof lock the hold stays. The order of the locks:
+  # the proof lock, then the fence lock; both go before the guard pass, which
+  # takes the guard lock first.
+  if leak_held; then
+    mkdir -p "$RUN_DIR"
+    exec 7>"$RUN_DIR/proof.lock"
+    if flock -w 130 7; then
+      proof_held=1
+    else
+      warn "a proof still runs after 130 s, so the leak's hold stays; try Start again in a minute"
+      rc=1
+    fi
+  fi
   if link_lock 120; then
-    # Start also takes back the hold of a proof that found a leak: the guard
-    # proves the fence again once the guest is up. The leaking proof is of
-    # the current gen, so gen moves: the next pass proves at once, not 5
-    # minutes after the leak was found.
-    if leak_held; then
+    if [ "$proof_held" = 1 ] && leak_held; then
       if gen_bump; then rm -f "$STATE/leak" "$RUN_DIR/leak"; else rc=1; fi
     fi
     rm -f "$STATE/stopped" "$RUN_DIR/stopped"
@@ -4445,6 +4450,7 @@ desktop_start() {
   else
     rc=1
   fi
+  exec 7>&-
   guard_pass || rc=1
   write_status || rc=1
   return "$rc"

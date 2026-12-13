@@ -5465,37 +5465,101 @@ cat "$T/at-grant"
     assert out == ["at-grant leak=yes tap=down", 'KEPT "leak": true', "DOWN", "HELD"], out
 
 
+# Every order of the events that can meet a running Desktop proof: Start (S),
+# a network change (N: gen moves and the link goes down, under the fence
+# lock), a guard pass (G: it raises the link unless the guest is held down)
+# and a hold that goes by any other way (U). Each ordered pick of them fires
+# between the two probes or after the last one, before the proof's end look.
+_PROOF_EVENTS = "SNGU"
+
+
+def _event_orders() -> list[str]:
+    from itertools import permutations
+
+    out = [""]
+    for k in range(1, len(_PROOF_EVENTS) + 1):
+        out += ["".join(p) for p in permutations(_PROOF_EVENTS, k)]
+    return out
+
+
 @needs_flock
-@pytest.mark.parametrize("start", ["yes", "no"])
-def test_start_while_a_leaking_proof_still_runs_is_not_undone_by_the_proofs_end(start):
-    # A probe answers the guest from past the fence: the proof cuts and holds
-    # at once. The user clicks Start while the proof's other probes still
-    # run: Start takes the hold back under the fence lock, moves gen, and the
-    # guard raises the link. The proof's end must not hold and cut again, or
-    # Start does nothing until a second click. Without Start the leak stays
-    # held and cut.
+@pytest.mark.parametrize(("leak_a", "leak_b"), [(0, 0), (1, 0), (0, 1), (1, 1)])
+def test_no_order_of_start_net_change_guard_and_proof_leaves_a_seen_leak_connected(leak_a, leak_b):
+    # The proof holds the proof lock, as cmd_proof does. The invariant, after
+    # the proof ends, Start ends and one more guard pass: a leak a probe saw
+    # after the last time Start took a hold back is held, with the link down.
+    # Without such a leak, a Start is never undone: no hold, link up.
+    orders = _event_orders()
     body = r"""
-START=$1; echo 5 >"$RUN_DIR/cut.count"; echo 3 >"$RUN_DIR/gen"
+LA=$1; LB=$2; shift 2
 cat >>"$T/stubs.sh" <<'STUB'
 write_status() { :; }; canary_stop() { :; }; systemctl() { :; }
-guard_pass() { link_lock; nsx ip link set cpvm-tap up; link_unlock; }
+guard_pass() { link_lock; guard_connect || true; link_unlock; }
 STUB
 source "$T/stubs.sh"
-selftest_once() {
-  selftest_hold_answer "192.168.1.10 22 reached" "lan 192.168.1.10 22"
-  [ -e "$T/down" ] && [ -e "$STATE/leak" ] && echo "CUT-AT-PROBE"
-  [ "$START" = no ] || child desktop_start
-  SELFTEST_LINES="FAIL  lan 192.168.1.10:22 answered the guest (reached)"$'\n'; return 1
+start_child() {
+  local waited=0
+  eval "real_$(declare -f gen_bump)"
+  gen_bump() { real_gen_bump && echo lift >>"$T/log"; }
+  flock() {
+    if [ "$1" = -w ] && [ "${*: -1}" = 7 ]; then
+      command flock -n 7 && return 0
+      waited=1; echo blocked >"$T/main.fifo"
+    fi
+    command flock "$@"
+  }
+  desktop_start >/dev/null 2>&1 || true
+  [ "$waited" = 1 ] || echo done >"$T/main.fifo"
 }
-proof_desktop || true
-grep -o '"leak": [a-z]*' "$RUN_DIR/proof.json"
-[ -e "$T/down" ] && echo DOWN || echo UP
-leak_held && echo HELD || echo NOT-HELD
-echo "gen=$(gen_read)"
+fire() {
+  local e
+  for e in $(grep -o . <<<"$EVENTS"); do
+    case "$e" in
+      S) start_child & SP=$!; read -r -t 30 msg <&4 ;;
+      N) (link_lock; gen_bump; nsx ip link set cpvm-tap down; link_unlock) ;;
+      G) (link_lock; guard_connect || true; link_unlock) ;;
+      U) rm -f "$STATE/leak" "$RUN_DIR/leak" ;;
+    esac
+  done
+}
+probe() {
+  [ "$1" = 1 ] || return 0
+  selftest_hold_answer "192.168.1.$2 22 reached" "lan 192.168.1.$2 22"
+  echo probe-leak >>"$T/log"
+  SELFTEST_LINES+="FAIL  lan 192.168.1.$2:22 answered the guest (reached)"$'\n'
+}
+selftest_once() {
+  SELFTEST_LEAK_WAS="" SELFTEST_LINES=""
+  probe "$LA" 10
+  [ "$SLOT" != mid ] || fire
+  probe "$LB" 11
+  [ "$SLOT" != late ] || fire
+  [ -z "$SELFTEST_LINES" ] || return 1
+  SELFTEST_LINES="ok x"
+}
+for SLOT in mid late; do
+  for EVENTS in "$@"; do
+    [ -n "$EVENTS" ] || [ "$SLOT" = mid ] || continue
+    rm -rf "$RUN_DIR" "$STATE" "$T/down"; mkdir -p "$RUN_DIR" "$STATE"; : >"$T/log"
+    echo 5 >"$RUN_DIR/cut.count"; echo 3 >"$RUN_DIR/gen"; echo "ab 0" >"$RUN_DIR/net.events"
+    SP=""
+    exec 7>"$RUN_DIR/proof.lock"; flock 7
+    proof_desktop >/dev/null 2>&1 || true
+    exec 7>&-
+    [ -z "$SP" ] || wait "$SP"
+    (link_lock; guard_connect || true; link_unlock)
+    after=$(awk '/^lift$/ {n = 0; next} /^probe-leak$/ {n++} END {print n + 0}' "$T/log")
+    held=no; leak_held && held=yes
+    tap=up; [ ! -e "$T/down" ] || tap=down
+    if [ "$after" -gt 0 ]; then want="yes down"; else want="no up"; fi
+    if [ "$held $tap" = "$want" ]; then echo OK; else echo "FAIL $SLOT ${EVENTS:-none}: held=$held tap=$tap, want $want; log $(tr '\n' ' ' <"$T/log")"; fi
+  done
+done
 """
-    out = _two_process(body, True, start).splitlines()
-    want = ["UP", "NOT-HELD", "gen=4"] if start == "yes" else ["DOWN", "HELD", "gen=3"]
-    assert out == ["CUT-AT-PROBE", '"leak": true', *want], out
+    out = _two_process(body, True, str(leak_a), str(leak_b), *orders).splitlines()
+    fails = [ln for ln in out if ln != "OK"]
+    assert not fails, fails
+    assert len(out) == 2 * len(orders) - 1
 
 
 @needs_flock
