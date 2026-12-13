@@ -57,6 +57,7 @@ impl Machine {
             );
             return row;
         };
+        let rent = self.rent.filter(|r| r.is_finite() && *r > 0.0);
         if self.rent_unpriced {
             row["gross_unread"] = json!(!self.measured);
             describe(&mut row, "rent_no_rate", json!({"name":name}), false);
@@ -74,7 +75,7 @@ impl Machine {
         };
         let draw = self.watts.filter(|w| *w > 0.0);
         let power = draw.zip(price).filter(|_| self.metered);
-        if self.rent.is_none() && !self.metered {
+        if rent.is_none() && !self.metered {
             row["verdict"] = json!("not_metered");
             row.as_object_mut().unwrap().remove("break_even_watts");
             if heating {
@@ -88,7 +89,7 @@ impl Machine {
             );
             return row;
         }
-        if self.rent.is_none()
+        if rent.is_none()
             && self.measured
             && let Some(watts) = draw
         {
@@ -97,7 +98,7 @@ impl Machine {
             row["quality"] = json!("estimated");
             heat.break_even(&mut row, base);
         }
-        if self.rent.is_none() && power.is_none() {
+        if rent.is_none() && power.is_none() {
             if self.measured && draw.is_some() && gross <= 0.0 {
                 describe(
                     &mut row,
@@ -129,7 +130,7 @@ impl Machine {
             if heating {
                 row["heat_credit"] = json!(money(credit))
             }
-            if self.rent.is_none() {
+            if rent.is_none() {
                 row["break_even_watts"] = json!(round(gross * 1000.0 / (730.0 * price), 1));
                 if !self.measured {
                     row["break_even_price_per_kwh"] = Value::Null
@@ -141,7 +142,7 @@ impl Machine {
                 row["electricity_unknown"] = json!(true)
             }
         }
-        let cost = electricity + self.rent.unwrap_or_default();
+        let cost = electricity + rent.unwrap_or_default();
         let net = gross - cost + credit;
         let verdict = if net < 0.0 {
             "losing_money"
@@ -158,7 +159,7 @@ impl Machine {
         row["monthly_cost"] = json!(money(cost));
         row["monthly_net"] = json!(money(net));
         row["verdict"] = json!(verdict);
-        if let Some(rent) = self.rent {
+        if let Some(rent) = rent {
             row["monthly_rent"] = json!(money(rent));
             row["break_even_price_per_kwh"] = Value::Null;
             let incomplete = self.metered && power.is_none();
