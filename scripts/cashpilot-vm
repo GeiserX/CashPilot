@@ -2199,10 +2199,17 @@ guest_run() {
   # come up over an open link the fence does not cover: an up tap needs an
   # exact match with the golden copy, or it goes down first, and the guard
   # connects it after its next check.
-  # A fingerprint that could not be read is no match.
-  local live
-  if tap_up && { ! live=$(ns_fingerprint) || ! fp_same "$live" "$(cat "$STATE/fence.golden" 2>/dev/null)"; }; then
-    link_cut || die "the guest's link did not go down, so the guest is not started"
+  # A fingerprint that could not be read is no match. A tap that cannot be
+  # read may be up: no start over it. link_cut alone proves nothing here:
+  # with no QEMU yet, its fallback counts the guest as gone, whatever the tap
+  # reads, so the tap itself must read down after it.
+  local live tap
+  tap=$(tap_state)
+  [ "$tap" != unreadable ] || die "the guest's link could not be read, so the guest is not started"
+  if [ "$tap" = up ] && { ! live=$(ns_fingerprint) || ! fp_same "$live" "$(cat "$STATE/fence.golden" 2>/dev/null)"; }; then
+    if ! link_cut || [ "$(tap_state)" != down ]; then
+      die "the guest's link did not go down, so the guest is not started"
+    fi
   fi
   # QEMU must not inherit the fence lock: it would hold it for its whole life.
   link_unlock
