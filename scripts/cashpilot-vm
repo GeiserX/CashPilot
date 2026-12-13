@@ -546,6 +546,19 @@ net_up() {
   return "$rc"
 }
 
+# The peer of a veth in the host's namespace, as `ip -d` names it: its name
+# when it is in this namespace too, ifN when it is in another. Fails for a
+# link that is no veth, or that cannot be read.
+veth_peer() {
+  local out name
+  out=$(ip -o -d link show dev "$1" 2>/dev/null) || return 1
+  [[ "$out" =~ \\[[:space:]]+veth([[:space:]]|$) ]] || return 1
+  read -r _ name _ <<<"$out"
+  name=${name%:}
+  [[ "$name" == "$1@"?* ]] || return 1
+  printf '%s\n' "${name#"$1@"}"
+}
+
 net_up_steps() {
   # Each step is checked by hand: the guard calls this with errexit off.
   if ! ns_exists; then
@@ -555,9 +568,24 @@ net_up_steps() {
   nsx ip link set lo up || return 1
   # A pair whose namespace end is still in the host's namespace (a move that
   # failed before this check existed) is made again: the steps below would
-  # fail on it on every pass.
+  # fail on it on every pass. Only a veth whose peer is the host's end is
+  # ours; another link by that name is left alone, and net_up fails.
   if ip link show "$VETH_NS" >/dev/null 2>&1; then
+    if [ "$(veth_peer "$VETH_NS")" != "$VETH_HOST" ]; then
+      warn "$VETH_NS on this computer is not the guest's veth, so it is left alone"
+      return 1
+    fi
     ip link del "$VETH_NS" || return 1
+  fi
+  # The host's end whose peer is not in this namespace (it went with a stale
+  # namespace a QEMU still held) is made again too, or every pass would skip
+  # the pair below and fail on the missing peer. Only a veth goes.
+  if ip link show "$VETH_HOST" >/dev/null 2>&1 && ! nsx ip link show "$VETH_NS" >/dev/null 2>&1; then
+    if ! veth_peer "$VETH_HOST" >/dev/null; then
+      warn "$VETH_HOST on this computer is not the guest's veth, so it is left alone"
+      return 1
+    fi
+    ip link del "$VETH_HOST" || return 1
   fi
   if ! ip link show "$VETH_HOST" >/dev/null 2>&1; then
     ip link add "$VETH_HOST" type veth peer name "$VETH_NS" || return 1
