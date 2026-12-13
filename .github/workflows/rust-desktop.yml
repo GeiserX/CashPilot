@@ -5,11 +5,7 @@ on:
     branches: ["rust/desktop-continuity", "rust/account-review", "rust/reviewed-income"]
   pull_request:
     paths:
-      - "rust/packaging/desktop/**"
-      - "rust/apps/desktop/**"
-      - "rust/apps/web/**"
-      - "rust/crates/*-ui/**"
-      - "rust/crates/ui/**"
+      - "rust/**"
       - ".github/workflows/rust-desktop.yml"
 
 concurrency:
