@@ -164,6 +164,14 @@ async fn info_uses_worker_version_and_live_lock() {
     let older = call(&app, OWNER, "GET", INFO, &f, "", 200).await.body;
     assert_eq!(older["behind"], true);
     assert_eq!(older["patch_available"], false);
+    // Python str.strip removes U+001C..U+001F before every comparison.
+    f["workers"][0]["system_info"] = json!({"version":"\u{1c}3.5.9"});
+    let separated = call(&app, OWNER, "GET", INFO, &f, "", 200).await.body;
+    assert_eq!(separated["current"], "3.5.9");
+    assert_eq!(separated["current_display"], "v3.5.9");
+    assert_eq!(separated["known"], true);
+    assert_eq!(separated["patch_available"], true);
+    assert!(release::is_newer("v3.5.11", "\u{1c}3.5.9"));
     f["workers"][0]["system_info"] = json!({"version":11});
     assert_eq!(
         call(&app, OWNER, "GET", INFO, &f, "", 200).await.body["current"],
