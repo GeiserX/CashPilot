@@ -1261,7 +1261,8 @@ json_file_or() {
 # counter), host_rules (ok or failed, from the last pass), internet_ok_up (the
 # uptime of the last egress lookup from the namespace that worked),
 # guest_internet_up (the same for the guest's own check), cuts.json
-# (a JSON array), last_cut.json, proof.json (a JSON object) and proof.running.
+# (a JSON array), last_cut.json, proof.json (a JSON object) and proof.running
+# (the running proof's process, see proof_running).
 write_status() {
   is_desktop || return 0
   local tmp rc=1 took=0
@@ -1276,6 +1277,32 @@ write_status() {
   fi
   [ "$took" = 0 ] || link_unlock
   return "$rc"
+}
+
+# A process as "pid start": its start time in clock ticks since boot, so a
+# PID the kernel gave to another process since never matches.
+proc_id() {
+  local s
+  s=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
+  # The name in brackets may hold spaces, so the split starts after it, at
+  # the state (field 3). With the PID put first, field 22, the start time,
+  # is word 21.
+  s=${s##*) }
+  # shellcheck disable=SC2086 # the split is the point
+  set -- "$1" $s
+  [[ "${21:-}" =~ ^[0-9]+$ ]] || return 1
+  printf '%s %s\n' "$1" "${21}"
+}
+
+# A proof is running only when its marker names a process that is still
+# that process. A marker with no process in it (an older script wrote an
+# empty one) proves nothing.
+proof_running() {
+  local want="" now
+  read -r want 2>/dev/null <"$RUN_DIR/proof.running" || true
+  [ -n "$want" ] || return 1
+  now=$(proc_id "${want%% *}") || return 1
+  [ "$now" = "$want" ]
 }
 
 status_json() {
@@ -1297,7 +1324,7 @@ status_json() {
   [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] && inet=$v
   read -r v 2>/dev/null <"$RUN_DIR/guest_internet_up" || v=""
   [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] && ginet=$v
-  [ -e "$RUN_DIR/proof.running" ] && running=true
+  proof_running && running=true
   if path=$(guest_path 2>/dev/null); then read -r uplink gw <<<"$path"; fi
   v=$(ip -4 route show default table main 2>/dev/null | awk 'NR == 1 {
     d = ""; g = ""; for (i = 2; i < NF; i++) { if ($i == "dev") d = $(i + 1); if ($i == "via") g = $(i + 1) }
@@ -2033,7 +2060,9 @@ proof_desktop() {
   [ "${snap0##* }" = up ] || return 0
   gen0=$(awk '{print $2}' <<<"$snap0"); t0=$SECONDS
   echo "$(date +%s) $gen0" >"$RUN_DIR/proof.attempt"
-  : >"$RUN_DIR/proof.running"
+  # Who runs the proof, so a run killed past its EXIT trap (the OOM killer,
+  # kill -9, systemd's timeout) never reads as running.
+  proc_id $$ >"$RUN_DIR/proof.running" || true
   write_status || true
   trap 'rm -f "$RUN_DIR/proof.running"; canary_stop' EXIT
   PROOF_DEADLINE=$((t0 + 90)) GUEST_SSH_TIMEOUT=30 SELFTEST_HOLD_LEAK=1 selftest_once quiet || rc=1
