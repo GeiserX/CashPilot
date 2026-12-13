@@ -503,3 +503,25 @@ async fn routes_with_catalog_rejects_nonexistent_path_and_accepts_empty_dir() {
 
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[tokio::test]
+async fn owner_projection_never_returns_a_stored_secret_value() {
+    // Python stores the secret value itself and masks it on every read
+    // (custom_services.masked): value "" and is_set from the stored value.
+    let sentinel = format!("not-a-credential-{}", std::process::id());
+    let f = json!({
+        "custom_services":{"custom-demo":{"name":"Demo","image":"demo:2",
+            "env":[{"key":"PRIVATE","secret":true,"value":sentinel}]}}
+    });
+    for role in ["owner", "viewer"] {
+        let body = get("/api/services/custom-demo", role, f.clone()).await;
+        let field = &body["definition"]["env"][0];
+        assert_eq!(field["secret"], true, "{role}");
+        assert_eq!(field["is_set"], true, "{role}");
+        assert_eq!(field["value"], "", "{role}");
+        assert!(
+            !body.to_string().contains(&sentinel),
+            "{role} response leaks the secret"
+        );
+    }
+}
