@@ -54,7 +54,13 @@ fn printable(v: &Value, max: usize) -> Option<String> {
 }
 
 fn read_at(v: &Value) -> Option<String> {
-    timestamp(v).map(|d| d.to_rfc3339())
+    // As Python isoformat(): whole microseconds, six digits, none when zero.
+    let at = timestamp(v)?;
+    let whole = at.format("%Y-%m-%dT%H:%M:%S");
+    Some(match at.timestamp_subsec_micros() {
+        0 => format!("{whole}+00:00"),
+        micros => format!("{whole}.{micros:06}+00:00"),
+    })
 }
 
 fn miners(snapshot: &Value, owner: bool) -> Value {
