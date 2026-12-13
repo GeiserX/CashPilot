@@ -222,8 +222,8 @@ pub struct Ledger {
 }
 
 impl Ledger {
-    /// Use the server account mapping rules for legacy ties, previous balances
-    /// and price warnings. Default ledgers retain the older snapshot contract.
+    /// Use the server account mapping rules for previous balances and price
+    /// warnings. Both modes keep the highest row ID on a legacy tie.
     pub fn account_mapping() -> Self {
         Self {
             account_mapping: true,
