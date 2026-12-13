@@ -15,6 +15,10 @@ concurrency:
 permissions:
   contents: read
 
+# CI builds are thrown away, so incremental compiler state is wasted work.
+env:
+  CARGO_INCREMENTAL: "0"
+
 defaults:
   run:
     working-directory: rust
