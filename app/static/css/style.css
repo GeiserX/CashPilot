@@ -1378,7 +1378,9 @@ img { max-width: 100%; }
 /* A phone: each table row becomes a block, every cell under its own label. */
 @media (max-width: 768px) {
   .fleet-table.tidy, .fleet-table.tidy tbody, .fleet-table.tidy tr, .fleet-table.tidy td { display: block; width: auto; }
-  .fleet-table.tidy thead, .fleet-table.tidy colgroup { display: none; }
+  .fleet-table.tidy colgroup { display: none; }
+  /* Hidden from sight only: screen readers keep the column headers. */
+  .fleet-table.tidy thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .fleet-table.tidy tr { padding: 8px 0; border-bottom: 1px solid var(--border-color); }
   .fleet-table.tidy td { border: none !important; padding: 2px 0 !important; text-align: left !important; white-space: normal !important; }
   .fleet-table.tidy td[data-label]::before { content: attr(data-label); display: inline-block; min-width: 8em; margin-right: 8px;
@@ -2572,7 +2574,8 @@ body.gate { display: flex; flex-direction: column; }
 @media (max-width: 1100px) {
   #services-table-container { overflow-x: visible; }
   #services-table-container .breakdown-table, #services-table-container .breakdown-table tbody { display: block; }
-  #services-table-container .breakdown-table thead { display: none; }
+  /* Hidden from sight only: screen readers keep the column headers. */
+  #services-table-container .breakdown-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   #services-table-container .breakdown-table tr {
     display: grid; grid-template-columns: repeat(5, auto) minmax(0, 1fr) auto; column-gap: 16px; row-gap: 4px;
     grid-template-areas:
@@ -2651,7 +2654,8 @@ body.gate { display: flex; flex-direction: column; }
   /* Payout rows stack the same way: name and on-chain balance, then status
      and model, then the address on its own line where it can wrap. */
   .payout-table, .payout-table tbody { display: block; }
-  .payout-table thead { display: none; }
+  /* Hidden from sight only: screen readers keep the column headers. */
+  .payout-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .payout-table tr {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 3px;
     grid-template-areas: "name bal" "state model" "runs runs" "addr addr" "chain chain";
@@ -2716,7 +2720,9 @@ body.gate { display: flex; flex-direction: column; }
 @media (max-width: 1100px) {
   #fleet-workers.table-scroll { overflow-x: visible; }
   .fleet-table, .fleet-table tbody { display: block; }
-  .fleet-table thead { display: none; }
+  /* Hidden from sight only: screen readers keep the column headers. The
+     .tidy tables keep a visible head down to 768 px. */
+  .fleet-table:not(.tidy) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .fleet-table tr.worker-row {
     /* The version takes at most 40% and wraps at its spaces, so it never
        squeezes the name at 320 px. */
