@@ -25,6 +25,11 @@ def equal(label, actual, expected):
             raise SystemExit(f"{label} different fields {actual.keys()} vs {expected.keys()}")
         for key, value in expected.items():
             equal(f"{label}/{key}", actual[key], value)
+    elif isinstance(expected, list) and isinstance(actual, list):
+        if len(actual) != len(expected):
+            raise SystemExit(f"{label} expected {len(expected)} items, got {len(actual)}")
+        for index, (item, value) in enumerate(zip(actual, expected, strict=True)):
+            equal(f"{label}[{index}]", item, value)
     elif actual != expected or isinstance(actual, bool) != isinstance(expected, bool):
         raise SystemExit(f"{label} expected {expected!r}, got {actual!r}")
 

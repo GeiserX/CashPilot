@@ -450,6 +450,27 @@ fn account_quotes_are_scoped_to_the_winning_close_and_currency() {
 fn incomplete_or_invalid_account_history_never_falls_back_or_repairs() {
     let (_dir, mut db) = legacy_server();
     let read = |db: &Connection| dashboard(server(db), &[REPOCKET], &Rates::default(), NOW);
+    // A failed read must also leave the schema and version as it found them.
+    let state = |db: &Connection| {
+        let version: i64 = db
+            .query_row("PRAGMA main.user_version", [], |r| r.get(0))
+            .unwrap();
+        let mut stmt = db
+            .prepare("SELECT type, name, sql FROM main.sqlite_schema ORDER BY type, name")
+            .unwrap();
+        let schema = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        (version, schema, db.total_changes())
+    };
     for partial in [
         "PRAGMA main.user_version = 22",
         "PRAGMA main.user_version = 23",
@@ -457,7 +478,9 @@ fn incomplete_or_invalid_account_history_never_falls_back_or_repairs() {
     ] {
         let tx = db.transaction().unwrap();
         tx.execute_batch(partial).unwrap();
+        let before = state(&tx);
         assert!(read(&tx).is_err(), "{partial}");
+        assert_eq!(state(&tx), before, "{partial}");
         tx.rollback().unwrap();
     }
     upgrade(&mut db).unwrap();
@@ -474,9 +497,9 @@ fn incomplete_or_invalid_account_history_never_falls_back_or_repairs() {
     ] {
         let tx = db.transaction().unwrap();
         tx.execute_batch(damage).unwrap();
-        let before = tx.total_changes();
+        let before = state(&tx);
         assert!(read(&tx).is_err(), "{damage}");
-        assert_eq!(tx.total_changes(), before);
+        assert_eq!(state(&tx), before, "{damage}");
         tx.rollback().unwrap();
     }
     let tx = db.transaction().unwrap();
