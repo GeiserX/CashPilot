@@ -2912,6 +2912,7 @@ for f in "$WRAPPER" "$BIN" "$DESKTOP_DIR"; do [ -e "$f" ] && echo "HAVE2 ${f#$T/
 _GUEST_QEMU_4242 = (
     'readlink() { if [ "$1" = /proc/4242/exe ]; then echo /usr/bin/qemu-system-x86_64; '
     'else command readlink "$@"; fi; }\n'
+    "proc_real_uid() { echo 0; }\n"
 )
 
 
@@ -2952,6 +2953,7 @@ def test_remove_kills_only_the_guests_qemu_never_a_command_that_names_it():
         _DESKTOP_INSTALLED.replace("write_install_json", "L_USER_CREATED=false L_IP_FORWARD_WAS=1; write_install_json")
         + r"""
 pgrep() { [ -e "$T/qemu-gone" ] || echo 4242; echo 5151; }
+proc_real_uid() { echo 0; } # the stand-in QEMU is root's
 readlink() {
   case "$1" in
     /proc/4242/exe) echo /usr/bin/qemu-system-x86_64 ;; /proc/5151/exe) echo /usr/bin/watch ;;
@@ -2985,6 +2987,7 @@ def test_the_guests_qemu_is_found_under_a_wrapped_program_name(exe, counted):
         """
 EXE=$1
 pgrep() { echo 4242; }
+proc_real_uid() { echo 0; } # the stand-in QEMU is root's
 readlink() { if [ "$1" = /proc/4242/exe ]; then echo "$EXE"; else return 1; fi; }
 echo "pids=$(guest_qemu_pids)"
 """,
@@ -3758,6 +3761,7 @@ def test_a_process_that_only_names_the_guest_is_not_taken_for_its_qemu():
         """
 RUN_DIR=$(mktemp -d); echo 4026532111 >"$RUN_DIR/ns.inode"; ns_inode() { echo 4026532111; }
 pgrep() { [ -n "${GUEST_UP:-}" ] && echo 4242; echo 5151; }
+proc_real_uid() { echo 0; } # the stand-in QEMU is root's
 readlink() {
   case "$1" in
     /proc/4242/ns/net) echo "net:[4026532111]" ;; /proc/4242/exe) echo "/usr/bin/qemu-system-x86_64 (deleted)" ;;
@@ -3814,6 +3818,7 @@ QEMU_NS=$1; T=$(mktemp -d); RUN_DIR=$T; log() { :; }; echo 4026532111 >"$RUN_DIR
 ns_inode() { echo 4026532111; }
 nsx() { [ "$*" = "ip -o link show cpvm-tap" ] && echo "5: cpvm-tap: <BROADCAST,MULTICAST> mtu 1500 state DOWN"; return 0; }
 pgrep() { [ -e "$T/stopped" ] && return 1; echo 4242; }
+proc_real_uid() { echo 0; } # the stand-in QEMU is root's
 readlink() { case "$1" in /proc/4242/ns/net) echo "net:[$QEMU_NS]" ;; /proc/4242/exe) echo /usr/bin/qemu-system-x86_64 ;; *) return 1 ;; esac; }
 systemctl() { case "$1" in kill) touch "$T/stopped" ;; show) echo 0 ;; esac; }
 rc=0; link_cut || rc=$?; echo "rc=$rc"; [ -e "$T/stopped" ] && echo STOPPED || echo RUNNING
@@ -3836,6 +3841,7 @@ HANDLE=$1; T=$(mktemp -d); RUN_DIR=$T; log() { :; }; echo 4026532111 >"$RUN_DIR/
 ns_inode() { [ -n "$HANDLE" ] && echo "$HANDLE"; }
 nsx() { [ "$*" = "ip -o link show cpvm-tap" ] && echo "5: cpvm-tap: <BROADCAST,MULTICAST> mtu 1500 state DOWN"; return 0; }
 pgrep() { [ -e "$T/stopped" ] && return 1; echo 4242; }
+proc_real_uid() { echo 0; } # the stand-in QEMU is root's
 readlink() { case "$1" in /proc/4242/ns/net) echo "net:[4026532111]" ;; /proc/4242/exe) echo /usr/bin/qemu-system-x86_64 ;; *) return 1 ;; esac; }
 systemctl() { case "$1" in kill) touch "$T/stopped" ;; show) echo 0 ;; esac; }
 rc=0; link_cut || rc=$?; echo "rc=$rc"; [ -e "$T/stopped" ] && echo STOPPED || echo RUNNING
@@ -6049,6 +6055,42 @@ printf 'WORD %s\n' "${words[@]}" | sed "s|$T/|T/|"
         "no-self": ["NONE"],
     }[case]
     assert out == want, out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="needs /proc")
+def test_another_users_qemu_named_after_the_guest_is_not_the_guest():
+    # Any user can run a copy of QEMU with the guest's name in its command
+    # line. Counted, it would keep the guest cut and Undo stuck. Only a QEMU
+    # of root or of the guest's user is the guest's. A real process here, of
+    # this test's user (nobody, when the suite runs as root).
+    body = r"""
+pgrep() { command pgrep "$@"; }
+cp "$(command -v sleep)" "$T/qemu-system-x86_64"; chmod 755 "$T" "${T%/*}" "$T/qemu-system-x86_64"
+run=()
+[ "$(id -u)" != 0 ] || run=(setpriv --reuid 65534 --regid 65534 --clear-groups)
+"${run[@]}" bash -c 'exec -a "qemu-system-x86_64 -name cashpilot-vm,process=cashpilot-vm" "$0" 30' "$T/qemu-system-x86_64" &
+F=$!
+started=no
+for _ in $(seq 100); do
+  grep -qa 'process=cashpilot-vm' "/proc/$F/cmdline" 2>/dev/null &&
+    grep -q '^Name:.qemu-system' "/proc/$F/status" 2>/dev/null && { started=yes; break; }
+  sleep 0.05
+done
+echo "STARTED $started"
+# Root without CAP_SYS_PTRACE (a container's) cannot read another user's
+# program link; guest_qemu_pids then fails closed, and nothing here is shown.
+[ "$(readlink "/proc/$F/exe" 2>/dev/null)" = "$T/qemu-system-x86_64" ] || { echo EXE-UNREADABLE; kill "$F"; exit 0; }
+echo "UID-NOT-OURS $([ "$(proc_real_uid "$F")" != 0 ] && echo yes)"
+echo "COUNTED $(guest_qemu_pids | grep -cx "$F" || true)"
+# The same process with a uid of root's: then it is counted.
+proc_real_uid() { echo 0; }
+echo "AS-ROOT $(guest_qemu_pids | grep -cx "$F" || true)"
+kill "$F"
+"""
+    out = _ok(_desktop(body)).splitlines()
+    if out == ["STARTED yes", "EXE-UNREADABLE"]:
+        pytest.skip("root without CAP_SYS_PTRACE cannot read another user's /proc/<pid>/exe")
+    assert out == ["STARTED yes", "UID-NOT-OURS yes", "COUNTED 0", "AS-ROOT 1"], out
 
 
 def test_only_a_connection_or_a_refusal_holds_a_leak():

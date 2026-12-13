@@ -701,10 +701,14 @@ link_cut_once() {
 # or `ps | grep` carries it in the host's namespace, and so does `ip netns
 # exec` in the moment before it enters the guest's namespace. Fails when the
 # list cannot be known: pgrep itself failed (exit 2 or more; 1 is no match),
-# or a process that is still there has a program that cannot be read. A
-# process that exited since pgrep is simply gone.
+# or a process that is still there has a program or a user that cannot be
+# read. A process that exited since pgrep is simply gone.
+#
+# Root starts the guest's QEMU and it drops to $SVC_USER, so only a QEMU of
+# root or of $SVC_USER counts. Any user can run a copy of QEMU under the
+# guest's name; counted, it would keep the guest cut and Undo stuck.
 guest_qemu_pids() {
-  local pid exe pids rc=0
+  local pid exe uid pids rc=0 svc="" svc_read=0
   pids=$(guest_pgrep 2>/dev/null) || rc=$?
   [ "$rc" -le 1 ] || return 1
   for pid in $pids; do
@@ -713,9 +717,27 @@ guest_qemu_pids() {
       continue
     fi
     # NixOS runs it as .qemu-system-x86_64-wrapped.
-    case "${exe##*/}" in qemu-* | .qemu-*) echo "$pid" ;; esac
+    case "${exe##*/}" in qemu-* | .qemu-*) ;; *) continue ;; esac
+    if ! uid=$(proc_real_uid "$pid"); then
+      [ ! -e "/proc/$pid" ] || return 1
+      continue
+    fi
+    if [ "$uid" != 0 ]; then
+      # From the file useradd wrote it to: no name service to answer for it.
+      if [ "$svc_read" = 0 ]; then
+        svc=$(awk -F: -v u="$SVC_USER" '$1 == u {print $3; exit}' /etc/passwd) || return 1
+        svc_read=1
+      fi
+      if [ -z "$svc" ] || [ "$uid" != "$svc" ]; then continue; fi
+    fi
+    echo "$pid"
   done
 }
+
+# The real uid of a process. It cannot set that, nor hide it as it can its
+# /proc folder's owner: a process that makes itself non-dumpable reads as
+# root's there.
+proc_real_uid() { awk '/^Uid:/ {print $2; f = 1; exit} END {exit !f}' "/proc/$1/status" 2>/dev/null; }
 
 # pgrep for the guest's processes: 0 some, 1 none, 2 or more unknown. With
 # no pgrep on the host, none only when remove read a ledger that says host
