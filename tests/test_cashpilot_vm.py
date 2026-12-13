@@ -3510,7 +3510,7 @@ def test_a_guest_the_guard_stopped_starts_again_once_the_fence_checks_out():
 CALLS=$(mktemp); GUARD_LOCKED=1; load_conf() { :; }; CONF=$(mktemp); RUN_DIR=$(mktemp -d); log() { :; }
 is_unraid() { return 1; }; nsx() { return 1; }; pgrep() { return 1; }
 systemctl() { echo "systemctl $*" >>"$CALLS"; [ "$1" = show ] && echo 0; return 0; }
-desired_set up
+echo up >"$RUN_DIR/desired"
 link_cut >/dev/null; echo "desired=$(desired_read)" >>"$CALLS"
 ns_ready() { :; }; guest_in_ns() { :; }; host_rules_ensure() { :; }; link_connect() { :; }; tap_up() { :; }
 render_ns_rules() { echo rules; }; echo rules >"$STATE/fence.rules"; echo g >"$STATE/fence.golden"; ns_fingerprint() { echo g; }
@@ -3580,7 +3580,7 @@ def test_a_guest_the_user_stopped_is_not_started_by_the_guard(how):
 HOW=$1; is_unraid() { return 1; }; log() { :; }; need_root() { :; }; load_conf() { :; }
 systemctl() { echo "systemctl $*" >>"$T/calls"; [ "$1" = show ] && echo 0; return 0; }
 guest_stop() { :; }; link_cut() { :; }; write_status() { :; }; nsx() { :; }
-desired_set up
+echo up >"$RUN_DIR/desired"
 if [ "$HOW" = server-stop ]; then DESKTOP=0; main stop; else desktop_stop; fi
 : >"$T/calls"; guest_restart_if_wanted; cat "$T/calls"; ls "$RUN_DIR" | { grep -vxe link.lock -e net.events -e desired || true; }
 desired_read
@@ -4129,7 +4129,7 @@ nsx() {
 [ "$DISK" = writable ] || ln -s "$T/gone/stopped" "$STATE/stopped"
 rc=0; desktop_stop 2>/dev/null || rc=$?; echo "stop rc=$rc"
 guest_held_down && echo HELD || echo NOT-HELD
-desired_set up; : >"$T/calls"; guest_restart_if_wanted; grep -c start "$T/calls" || true
+echo up >"$RUN_DIR/desired"; : >"$T/calls"; guest_restart_if_wanted; grep -c start "$T/calls" || true
 desktop_start >/dev/null 2>&1 || true
 guest_held_down && echo HELD || echo NOT-HELD
 """
@@ -5035,7 +5035,7 @@ def test_a_stop_cannot_be_undone_by_a_guard_restart_already_under_way():
     # restart's read and its start hold the fence lock, and Stop's cut waits
     # for it, so Stop's own stop of the unit comes last and wins.
     body = r"""
-echo 5 >"$RUN_DIR/cut.count"; desired_set up
+echo 5 >"$RUN_DIR/cut.count"; echo up >"$RUN_DIR/desired"
 cat >>"$T/stubs.sh" <<'STUB'
 write_status() { :; }; guest_in_ns() { :; }
 systemctl() { [ "$1" != show ] || { echo 0; return 0; }; echo "$*" >>"$T/sys"; }
@@ -5988,10 +5988,17 @@ guest_pid() { [ -e "$T/launched" ] && echo 4242; }
 # (`cashpilot-vm-qemu` in its command line, so guest_pid takes it), and the
 # test reads at the end whether one still runs. On Unraid it is started by
 # setsid; on systemd by the unit's `run`, through an `ip netns exec` on PATH,
-# and `systemctl stop` kills what the unit runs. The hooks in $T: net-up-fails
-# (the first net_up fails), qemu-fails (the next QEMU exits before its PID
-# file), stop-before-pid (a `stop` runs between the start of QEMU and its
-# PID file).
+# and `systemctl stop` runs the unit's ExecStop (`shutdown`) while what the
+# unit runs still lives, then kills it, as systemd does; `systemctl kill`
+# kills it, and systemd then runs ExecStop with EXIT_CODE set. The hooks in
+# $T: net-up-fails (the first net_up fails), qemu-fails (the next QEMU exits
+# before its PID file), qemu-slow (the next QEMU never writes its PID file),
+# stop-before-pid (a `stop` runs between the start of QEMU and its PID file),
+# stop-after-read (a `stop` starts right after guest_run read the desired
+# state), outside-ns (the guest reads as outside the fence's namespace),
+# kill-not-reaped (a `systemctl kill` is not yet seen when the stop after it
+# comes), system-state and restart-job (what systemctl reports), and
+# real-guest-stop (the script's own guest_stop).
 _LIFE = r"""
 SCRIPT_PATH=$1
 mkdir -p "$T/path" "$CONF_DIR"; : >"$CONF"; echo rules >"$STATE/fence.rules"; echo g >"$STATE/fence.golden"
@@ -6007,8 +6014,19 @@ chmod +x "$T/path/ip"
 DESKTOP=0; NET_BASE=10.213.0; derive_net
 need_root() { :; }; load_conf() { :; }; log() { :; }; warn() { :; }; chown() { :; }; selftest_if_asked() { :; }
 qemu_bin() { echo /bin/true; }; qemu_args() { printf '%s\0' -name x; }; pgrep() { return 1; }
-guest_in_ns() { :; }; host_rules_ensure() { :; }; apply_ns_rules() { :; }; render_ns_rules() { echo rules; }; ns_fingerprint() { echo g; }
-ns_exists() { :; }; ns_ready() { [ -e "$T/tap" ]; }
+guest_in_ns() { [ ! -e "$T/outside-ns" ]; }; host_rules_ensure() { :; }; apply_ns_rules() { :; }; render_ns_rules() { echo rules; }; ns_fingerprint() { echo g; }
+ns_exists() { :; }; ns_ready() { [ -e "$T/tap" ]; }; guest_ssh() { return 1; }
+guest_qemu_pids() { local p; for p in $(cat "$T/qemus" 2>/dev/null); do grep -q cashpilot-vm-qemu "/proc/$p/cmdline" 2>/dev/null && echo "$p"; done; return 0; }
+eval "real_desired_read() $(declare -f desired_read | tail -n +2)"
+desired_read() {
+  real_desired_read
+  if [ "${FUNCNAME[1]}" = guest_run ] && [ -e "$T/stop-after-read" ]; then
+    rm -f "$T/stop-after-read"
+    # Not the lock guest_run holds: a stop of its own, from another process.
+    ( exec 8>&- 9>&-; "$BIN" stop >/dev/null 2>&1; touch "$T/stop-done" ) </dev/null >/dev/null 2>&1 &
+    sleep 0.5
+  fi
+}
 net_up() { if [ -e "$T/net-up-fails" ]; then rm -f "$T/net-up-fails"; return 1; fi; [ -e "$T/tap" ] || echo down >"$T/tap"; }
 tap_up() { [ "$(cat "$T/tap" 2>/dev/null)" = up ]; }
 nsx() {
@@ -6019,7 +6037,7 @@ nsx() {
   esac
   return 0
 }
-guest_stop() { local pid; pid=$(guest_pid) || return 0; kill "$pid" 2>/dev/null || true; }
+[ -e "$T/real-guest-stop" ] || guest_stop() { local pid; pid=$(guest_pid) || return 0; kill "$pid" 2>/dev/null || true; }
 stop_between() {
   [ -e "$T/stop-before-pid" ] || return 0
   rm -f "$T/stop-before-pid"
@@ -6030,17 +6048,27 @@ setsid() {
   local q fd9=closed; [ -e "/proc/$BASHPID/fd/9" ] && fd9=open
   echo "launch guard-lock-fd=$fd9" >>"$T/calls"
   if [ -e "$T/qemu-fails" ]; then rm -f "$T/qemu-fails"; return 1; fi
+  if [ -e "$T/qemu-slow" ]; then rm -f "$T/qemu-slow"; echo "$BASHPID" >>"$T/qemus"; exec -a cashpilot-vm-qemu sleep 30; fi
   bash -c 'exec -a cashpilot-vm-qemu sleep 30' </dev/null >/dev/null 2>&1 &
   q=$!; echo "$q" >>"$T/qemus"
   stop_between
   echo "$q" >"$RUN_DIR/qemu.pid"
   wait "$q" || true
 }
+unit_alive() { local p; for p in $(cat "$T/unit" 2>/dev/null); do kill -0 "$p" 2>/dev/null && return 0; done; return 1; }
+unit_kill() { local p; for p in $(cat "$T/unit" 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done; }
 systemctl() {
   local p
   case "$*" in
     "start --no-block cashpilot-vm.service") echo start >>"$T/jobs" ;;
-    "stop cashpilot-vm.service") echo stop >>"$T/calls"; for p in $(cat "$T/unit" 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done ;;
+    "stop cashpilot-vm.service" | "stop --no-block cashpilot-vm.service")
+      echo stop >>"$T/calls"
+      if unit_alive; then "$BIN" shutdown </dev/null >/dev/null 2>&1 || true; fi
+      unit_kill ;;
+    "kill -s KILL cashpilot-vm.service")
+      if [ ! -e "$T/kill-not-reaped" ]; then unit_kill; EXIT_CODE=killed "$BIN" shutdown </dev/null >/dev/null 2>&1 || true; fi ;;
+    "is-system-running") cat "$T/system-state" 2>/dev/null || echo running ;;
+    "list-jobs --no-legend cashpilot-vm.service") [ ! -e "$T/restart-job" ] || echo "7 cashpilot-vm.service restart running" ;;
     "show -p MainPID --value cashpilot-vm.service")
       for p in $(cat "$T/unit" 2>/dev/null); do kill -0 "$p" 2>/dev/null && { echo "$p"; return 0; }; done; echo 0 ;;
   esac
@@ -6056,6 +6084,16 @@ run_job() {
   echo "$!" >>"$T/unit"; echo "$!" >>"$T/qemus"
 }
 qemu_started() { local p; for p in $(cat "$T/unit"); do grep -q cashpilot-vm-qemu "/proc/$p/cmdline" 2>/dev/null && return 0; done; return 1; }
+# systemd runs the starts the guard queued, and the test waits for their QEMU.
+run_jobs() {
+  [ -s "$T/jobs" ] || return 0
+  cat "$T/jobs" >>"$T/jobs.done"; : >"$T/jobs"; run_job
+  local i; for i in $(seq 50); do qemu_started && break; sleep 0.1; done
+}
+running() { local p n=0; for p in $(cat "$T/qemus" 2>/dev/null); do grep -q cashpilot-vm-qemu "/proc/$p/cmdline" 2>/dev/null && n=$((n + 1)); done; echo "$n"; }
+# A QEMU the guest runs, that no start of this script made: an older
+# script's, or one with no PID file.
+stray_qemu() { bash -c 'exec -a cashpilot-vm-qemu sleep 30' </dev/null >/dev/null 2>&1 & echo "$!" >>"$T/qemus"; [ -z "${1:-}" ] || echo "$!" >>"$T/unit"; }
 end() {
   local p alive=0 i
   for i in $(seq 100); do [ ! -e "$T/stop-wait" ] || [ -e "$T/stop-done" ] && break; sleep 0.1; done
@@ -6139,6 +6177,173 @@ for p in $(cat "$T/unit"); do kill -9 "$p" 2>/dev/null || true; done
         assert "qemu-started" in out, out
 
 
+_SYSTEMD = 'echo "is_unraid() { return 1; }" >>"$T/stubs.sh"\n'
+_UNRAID = 'echo "is_unraid() { :; }" >>"$T/stubs.sh"\n'
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@needs_flock
+@pytest.mark.parametrize("mode", ["unraid", "systemd"])
+def test_a_stop_while_a_start_reads_the_desired_state_holds_for_good(mode):
+    # A `stop` starts right after guest_run read "up". guest_run must not
+    # write anything after its read that could undo the stop's down: the
+    # guest ends stopped, and three guard passes after it start nothing.
+    body = (
+        _LIFE
+        + (_UNRAID if mode == "unraid" else _SYSTEMD)
+        + r"""
+echo down >"$T/tap"; echo up >"$RUN_DIR/desired"; touch "$T/stop-after-read"
+"$BIN" guard >/dev/null 2>&1 || true
+run_jobs
+for _ in $(seq 100); do [ -e "$T/stop-done" ] && break; sleep 0.1; done
+echo "after-stop running=$(running) desired=$(cat "$RUN_DIR/desired")"
+for _ in 1 2 3; do "$BIN" guard >/dev/null 2>&1 || true; run_jobs; done
+sleep 0.3
+echo "after-3-passes running=$(running) desired=$(cat "$RUN_DIR/desired") tap=$(cat "$T/tap")"
+for p in $(cat "$T/qemus" 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
+"""
+    )
+    out = _ok(_desktop(body, str(SCRIPT))).splitlines()
+    assert out == ["after-stop running=0 desired=down", "after-3-passes running=0 desired=down tap=down"], out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@needs_flock
+@pytest.mark.parametrize("case", ["pid-file-never-written", "stop-finds-qemu-without-pid-file"])
+def test_a_qemu_without_its_pid_file_is_never_left_running(case):
+    # pid-file-never-written: QEMU runs but writes no PID file within
+    # guest_run's wait; guest_run gives up, and its QEMU must go with it,
+    # or nothing would know it is the guest. stop-finds-qemu-without-pid-file:
+    # a QEMU of the guest runs with no PID file; `stop` must find and end it.
+    body = (
+        _LIFE
+        + _UNRAID
+        + r"""
+touch "$T/real-guest-stop"; echo down >"$T/tap"
+if [ "$2" = pid-file-never-written ]; then
+  touch "$T/qemu-slow"; "$BIN" start >/dev/null 2>&1 || true
+else
+  echo up >"$RUN_DIR/desired"; stray_qemu
+  echo "before running=$(running)"
+  "$BIN" stop >/dev/null 2>&1 || true
+fi
+echo "running=$(running)"
+for p in $(cat "$T/qemus" 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
+"""
+    )
+    out = _ok(_desktop(body, str(SCRIPT), case)).splitlines()
+    if case == "pid-file-never-written":
+        assert out == ["running=0"], out
+    else:
+        assert out == ["before running=1", "running=0"], out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@needs_flock
+@pytest.mark.parametrize("mode", ["unraid", "systemd"])
+def test_the_guard_holds_a_stopped_guest_down_in_every_mode(mode):
+    # The record says down, yet a QEMU of the guest runs over an up tap and a
+    # fence that matches: a start that raced a stop. The guard keeps the
+    # tap down, stops that QEMU, and starts nothing.
+    body = (
+        _LIFE
+        + (_UNRAID if mode == "unraid" else _SYSTEMD)
+        + r"""
+echo up >"$T/tap"; echo down >"$RUN_DIR/desired"; stray_qemu unit
+echo "before running=$(running)"
+for _ in 1 2; do "$BIN" guard >/dev/null 2>&1 || true; run_jobs; done
+sleep 0.3
+echo "running=$(running) tap=$(cat "$T/tap") launches=$(grep -c launch "$T/calls" || true) starts=$(cat "$T/jobs.done" 2>/dev/null | wc -l)"
+for p in $(cat "$T/qemus" 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
+"""
+    )
+    out = _ok(_desktop(body, str(SCRIPT))).splitlines()
+    assert out == ["before running=1", "running=0 tap=down launches=0 starts=0"], out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@needs_flock
+@pytest.mark.parametrize(
+    ("mode", "case"),
+    [("systemd", "running-no-record"), ("unraid", "running-no-record"), ("systemd", "halted-marker")],
+)
+def test_a_guest_an_older_script_left_comes_back_after_a_guard_halt(mode, case):
+    # The script is upgraded under a running guest: there is no desired
+    # state yet (running-no-record), or the older guard had halted the guest
+    # and left its marker (halted-marker). A guard halt, then a pass that
+    # finds the fence as it should be, must start the guest again.
+    body = (
+        _LIFE
+        + (_UNRAID if mode == "unraid" else _SYSTEMD)
+        + r"""
+echo down >"$T/tap"
+case "$2" in
+  # The guest an older script started: its QEMU and PID file, the unit's
+  # main process on systemd, and no record at all.
+  running-no-record) stray_qemu unit; tail -1 "$T/qemus" >"$RUN_DIR/qemu.pid" ;;
+  halted-marker) touch "$RUN_DIR/halted" ;;
+esac
+echo "before running=$(running) desired=$(cat "$RUN_DIR/desired" 2>/dev/null || echo none)"
+if [ "$2" = running-no-record ]; then
+  touch "$T/outside-ns"; "$BIN" guard >/dev/null 2>&1 || true; rm -f "$T/outside-ns"; sleep 0.2
+  echo "halted running=$(running)"
+fi
+"$BIN" guard >/dev/null 2>&1 || true; run_jobs; sleep 0.3
+echo "after running=$(running) desired=$(cat "$RUN_DIR/desired" 2>/dev/null || echo none) halted=$([ -e "$RUN_DIR/halted" ] && echo yes || echo no)"
+for p in $(cat "$T/qemus" 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
+"""
+    )
+    out = _ok(_desktop(body, str(SCRIPT), case)).splitlines()
+    if case == "running-no-record":
+        assert out == ["before running=1 desired=none", "halted running=0", "after running=1 desired=up halted=no"], out
+    else:
+        assert out == ["before running=0 desired=none", "after running=1 desired=up halted=no"], out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@needs_flock
+@pytest.mark.parametrize(
+    "how", ["systemctl-stop", "crash", "guard-halt", "guard-halt-not-reaped", "system-going-down", "restart"]
+)
+def test_only_a_stop_someone_asked_for_keeps_the_systemd_guest_down(how):
+    # systemctl-stop: a stop someone asked for, which must hold through three
+    # guard passes. The rest are no such stop, and the guest comes back: its
+    # own end (systemd sets EXIT_CODE), the guard's own halt (also when its
+    # kill is not yet seen and its stop finds the unit running), the computer
+    # going down (/run goes, and the boot starts it), and a restart. The
+    # guard's halt never waits on itself: its own stop of the unit runs the
+    # unit's ExecStop while the guard holds the fence lock.
+    body = (
+        _LIFE
+        + _SYSTEMD
+        + r"""
+source "$T/stubs.sh"
+echo down >"$T/tap"; echo up >"$RUN_DIR/desired"
+run_job; for _ in $(seq 50); do qemu_started && break; sleep 0.1; done
+echo "before running=$(running)"
+case "$2" in
+  systemctl-stop) systemctl stop cashpilot-vm.service ;;
+  crash) unit_kill; EXIT_CODE=killed "$BIN" shutdown >/dev/null 2>&1 || true ;;
+  guard-halt) touch "$T/outside-ns"; "$BIN" guard >/dev/null 2>&1 || true; rm -f "$T/outside-ns" ;;
+  guard-halt-not-reaped) touch "$T/outside-ns" "$T/kill-not-reaped"; "$BIN" guard >/dev/null 2>&1 || true; rm -f "$T/outside-ns" "$T/kill-not-reaped" ;;
+  system-going-down) echo stopping >"$T/system-state"; systemctl stop cashpilot-vm.service; rm -f "$T/system-state" ;;
+  restart) touch "$T/restart-job"; systemctl stop cashpilot-vm.service; rm -f "$T/restart-job" ;;
+esac
+sleep 0.2
+echo "stopped running=$(running) desired=$(cat "$RUN_DIR/desired") secs-under-10=$((SECONDS < 10))"
+for _ in 1 2 3; do "$BIN" guard >/dev/null 2>&1 || true; run_jobs; done
+sleep 0.3
+echo "after running=$(running)"
+for p in $(cat "$T/qemus" 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
+"""
+    )
+    out = _ok(_desktop(body, str(SCRIPT), how)).splitlines()
+    if how == "systemctl-stop":
+        assert out == ["before running=1", "stopped running=0 desired=down secs-under-10=1", "after running=0"], out
+    else:
+        assert out == ["before running=1", "stopped running=0 desired=up secs-under-10=1", "after running=1"], out
+
+
 @pytest.mark.parametrize(
     ("tap", "golden", "cut", "want"),
     [
@@ -6169,8 +6374,9 @@ desired_read
     )
     out = _ok(_desktop(body, tap, golden, cut)).splitlines()
     assert out[0] == want, out
-    # A refused start leaves the desired state up: the guard starts it later.
-    assert out[1] == "up", out
+    # guest_run never writes the desired state, a refused start included: a
+    # boot's start (none) leaves none, which the guard adopts once a guest runs.
+    assert out[1] == "none", out
     if tap == "up" and golden == "other" and cut == "ok":
         assert "launch tap=down" in _ok(_desktop(body + 'cat "$CALLS"\n', tap, golden, cut))
 

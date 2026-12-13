@@ -199,6 +199,25 @@ no forbidden target answers during the open run, the probes prove nothing, and
 the check fails even when the green run passes. With `--json`, the open run's
 lines go to stderr, so stdout holds only the JSON result.
 
+## Stop and start
+
+```bash
+sudo cashpilot-vm stop
+sudo cashpilot-vm start
+```
+
+A stop holds until `cashpilot-vm start`. That is true for `cashpilot-vm stop`,
+for `systemctl stop` or `systemctl disable --now` of `cashpilot-vm.service`,
+and for a stop of `cashpilot-vm-net.service`, which the guest needs. While the
+guest is stopped, the guard keeps its link down and stops any QEMU of it that
+runs. A bare `systemctl start cashpilot-vm.service` then starts nothing, and
+its log says to run `cashpilot-vm start`.
+
+The guard starts the guest again by itself in three cases: it stopped the
+guest itself to cut it off, the guest crashed, or its start failed. It does
+that on its first pass that finds the fence as it should be. A reboot starts
+the guest as before. A `systemctl restart` of the unit also starts it again.
+
 ## Status and remove
 
 ```bash
