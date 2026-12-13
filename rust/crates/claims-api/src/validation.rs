@@ -10,7 +10,7 @@ fn invalid(errors: Vec<Value>) -> Failure {
     Failure(StatusCode::UNPROCESSABLE_ENTITY, Value::Array(errors))
 }
 
-fn integer(text: &str) -> Option<i64> {
+fn integer(text: &str) -> Result<i64, (&'static str, &'static str)> {
     let value = text.trim();
     let digits = value.strip_prefix(['+', '-']).unwrap_or(value);
     let (whole, fraction) = digits.split_once('.').unwrap_or((digits, "0"));
@@ -20,25 +20,29 @@ fn integer(text: &str) -> Option<i64> {
         || fraction.is_empty()
         || !fraction.bytes().all(|c| c == b'0')
     {
-        return None;
+        return Err((
+            "int_parsing",
+            "Input should be a valid integer, unable to parse string as an integer",
+        ));
     }
     let digits = whole.replace('_', "");
+    if digits.len() > 4300 {
+        return Err((
+            "int_parsing_size",
+            "Unable to parse input string as an integer, exceeded maximum size",
+        ));
+    }
     let n = digits.parse::<i128>().unwrap_or(i128::MAX);
     let signed = if value.starts_with('-') { -n } else { n };
-    Some(signed.clamp(i64::MIN as i128, i64::MAX as i128) as i64)
+    Ok(signed.clamp(i64::MIN as i128, i64::MAX as i128) as i64)
 }
 
 fn int_field(source: &str, key: &str, value: &Value, errors: &mut Vec<Value>) -> i64 {
     let (kind, msg) = match value {
-        Value::String(text) => {
-            if let Some(n) = integer(text) {
-                return n;
-            }
-            (
-                "int_parsing",
-                "Input should be a valid integer, unable to parse string as an integer",
-            )
-        }
+        Value::String(text) => match integer(text) {
+            Ok(n) => return n,
+            Err(error) => error,
+        },
         Value::Bool(b) => return i64::from(*b),
         Value::Number(n) => {
             if let Some(n) = n.as_i64() {

@@ -61,6 +61,16 @@ pub fn image_warnings(image: &str) -> Vec<&'static str> {
     }
 }
 
+fn env_value(value: &Value) -> String {
+    match value {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        Value::Bool(true) => "True".into(),
+        Value::Bool(false) => "False".into(),
+        other => other.to_string(),
+    }
+}
+
 fn model(body: &Value) -> Result<(), Error> {
     if !body.is_object() {
         return Err(Error::model(
@@ -155,17 +165,14 @@ impl Definition {
                     .iter()
                     .any(|f| f["key"] == key && f["secret"] == true && f["is_set"] == true)
             });
-            let raw = if secret { "" } else { string(&field["value"]) };
-            if raw.chars().count() > 4096 || raw.contains('\0') {
+            let value = env_value(&field["value"]);
+            if value.chars().count() > 4096 || value.contains('\0') {
                 return Err(Error::bad(format!(
                     "The value of {key} is too long or holds a NUL character"
                 )));
             }
-            let is_set = !raw.is_empty()
-                || keep
-                || (secret
-                    && (field["is_set"] == true
-                        || field["value"].as_str().is_some_and(|v| !v.is_empty())));
+            let raw = if secret { "" } else { value.as_str() };
+            let is_set = !value.is_empty() || keep || (secret && field["is_set"] == true);
             env.push(json!({"key":key,"secret":secret,"is_set":is_set,"value":raw}));
         }
         let command = string(&body["command"]).trim();
