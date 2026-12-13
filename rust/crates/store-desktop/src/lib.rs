@@ -1,0 +1,248 @@
+//! Blocking SQLite adapter for offline Desktop migration and compatibility checks.
+//! The caller supplies a private scratch directory. No keyring, crypto or service
+//! initialization occurs here. Opaque encrypted fields are never decoded.
+
+mod schema;
+
+use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior};
+use std::fmt;
+use std::fs::DirBuilder;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+pub const DATABASE_NAME: &str = "cashpilot-desktop.db";
+const BUSY_TIMEOUT: Duration = Duration::from_millis(250);
+const RETRY_BUDGET: Duration = Duration::from_secs(30);
+const RETRY_PAUSE_NS: u64 = 50_000_000;
+
+#[derive(Debug)]
+pub enum Error {
+    Io(std::io::Error),
+    Sqlite(rusqlite::Error),
+    Unsupported(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(err) => err.fmt(f),
+            Self::Sqlite(err) => err.fmt(f),
+            Self::Unsupported(reason) => write!(f, "unsupported Desktop database ({reason})"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(err) => Some(err),
+            Self::Sqlite(err) => Some(err),
+            Self::Unsupported(_) => None,
+        }
+    }
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(err: rusqlite::Error) -> Self {
+        Self::Sqlite(err)
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+fn retry_busy<T>(budget: Duration, mut attempt: impl FnMut() -> Result<T>) -> Result<T> {
+    let deadline = Instant::now() + budget;
+    loop {
+        match attempt() {
+            Err(Error::Sqlite(err)) if err.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return Err(Error::Sqlite(err));
+                }
+                // Restart SQLite's short busy handler at a different phase from a peer.
+                let pause = Duration::from_nanos(fastrand::u64(..RETRY_PAUSE_NS));
+                std::thread::sleep(pause.min(remaining));
+            }
+            other => return other,
+        }
+    }
+}
+
+/// One connection per handle, shared by neither a pool nor a background task.
+pub struct Store {
+    db: Connection,
+}
+
+impl Store {
+    pub fn open(data_dir: impl AsRef<Path>) -> Result<Self> {
+        let data_dir = data_dir.as_ref();
+        let mut builder = DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(data_dir).map_err(Error::Io)?;
+        Self::open_file(&data_dir.join(DATABASE_NAME), schema::SEED_REMOVALS)
+    }
+
+    fn open_file(path: &Path, seed: &str) -> Result<Self> {
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_CREATE
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let mut db = Connection::open_with_flags(path, flags)?;
+        db.busy_timeout(BUSY_TIMEOUT)?;
+        db.pragma_update(None, "foreign_keys", true)?;
+        let expected = schema::Reference::new()?;
+
+        // WAL is persistent and cannot be enabled inside the migration. Check
+        // compatibility before changing it, then recheck under the writer lock.
+        retry_busy(RETRY_BUDGET, || {
+            let read = db.transaction()?;
+            expected.validate(&read)?;
+            read.commit()?;
+            let mode: String = db.query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))?;
+            if !mode.eq_ignore_ascii_case("wal") {
+                return Err(Error::Unsupported("WAL unavailable".into()));
+            }
+            Ok(())
+        })?;
+
+        let mut store = Self { db };
+        store.write(|tx| {
+            expected.validate(tx)?;
+            schema::upgrade(tx, seed)?;
+            Ok(())
+        })?;
+        Ok(store)
+    }
+
+    /// Use for reads. All changes should go through `write`.
+    pub fn connection(&self) -> &Connection {
+        &self.db
+    }
+
+    /// Acquire the writer lock before reading mutable state. A busy error can
+    /// replay the whole transaction, so keep external side effects out of `op`.
+    pub fn write<T>(&mut self, mut op: impl FnMut(&Transaction<'_>) -> Result<T>) -> Result<T> {
+        retry_busy(RETRY_BUDGET, || {
+            let tx = self
+                .db
+                .transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let value = op(&tx)?;
+            tx.commit()?;
+            Ok(value)
+        })
+    }
+
+    pub fn close(self) -> Result<()> {
+        self.db.close().map_err(|(_, err)| Error::Sqlite(err))
+    }
+}
+
+/// Create or upgrade one explicitly named Desktop database and close it.
+pub fn migrate(path: impl AsRef<Path>) -> Result<()> {
+    let path = path.as_ref();
+    if path.file_name() != Some(std::ffi::OsStr::new(DATABASE_NAME)) {
+        return Err(Error::Unsupported(format!("expected {DATABASE_NAME}")));
+    }
+    Store::open_file(path, schema::SEED_REMOVALS)?.close()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_seed_rolls_back_schema_dedupe_backfill_and_partial_seed_before_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_NAME);
+        migrate(&path).unwrap();
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(
+            "DROP TABLE removed_services;
+             DROP INDEX idx_fleet_devices_kind_name;
+             ALTER TABLE securevm_sweeps DROP COLUMN owed;
+             INSERT INTO runtime_events(slug,event,created_at) VALUES ('gone','removed','then');
+             INSERT INTO deployments(slug,container_id,name,image,status,runtime,created_at,updated_at)
+               VALUES ('live','c','n','i','running','docker','then','then');
+             INSERT INTO fleet_devices(kind,name,created_at,updated_at)
+               VALUES ('worker','a','then','then'),('worker','a','then','then');",
+        ).unwrap();
+        drop(db);
+
+        let failed = Store::open_file(
+            &path,
+            "INSERT INTO removed_services(slug) VALUES ('partial');
+            INSERT INTO no_such_table VALUES (1)",
+        );
+        assert!(matches!(failed, Err(Error::Sqlite(_))));
+        let db = Connection::open(&path).unwrap();
+        let check = |query| {
+            db.query_row(query, [], |row| row.get::<_, bool>(0))
+                .unwrap()
+        };
+        assert!(check(
+            "SELECT count(*)=0 FROM sqlite_schema WHERE name IN ('removed_services','idx_fleet_devices_kind_name')"
+        ));
+        assert!(check(
+            "SELECT count(*)=0 FROM pragma_table_info('securevm_sweeps') WHERE name='owed'"
+        ));
+        assert!(check("SELECT count(*)=2 FROM fleet_devices"));
+        assert!(check("SELECT generation='' FROM deployments"));
+        drop(db);
+
+        migrate(&path).unwrap();
+        let db = Connection::open(&path).unwrap();
+        let succeeded: bool = db
+            .query_row(
+                "SELECT (SELECT group_concat(slug) FROM removed_services)='gone'
+             AND (SELECT count(*) FROM fleet_devices)=1
+             AND (SELECT length(generation) FROM deployments)=16
+             AND EXISTS(SELECT 1 FROM pragma_table_info('securevm_sweeps') WHERE name='owed')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(succeeded);
+    }
+
+    #[test]
+    fn retry_budget_expires_and_other_errors_do_not_replay() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path()).unwrap();
+        let peer = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+        peer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let error = retry_busy(Duration::ZERO, || {
+            store.db.execute("DELETE FROM routes", [])?;
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(
+            matches!(error, Error::Sqlite(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy))
+        );
+        peer.execute_batch("ROLLBACK").unwrap();
+
+        let mut attempts = 0;
+        let error = store
+            .write(|tx| {
+                attempts += 1;
+                tx.execute("INSERT INTO routes VALUES('a',1,'then')", [])?;
+                tx.execute("INSERT INTO routes VALUES('a',2,'later')", [])?;
+                Ok(())
+            })
+            .unwrap_err();
+        assert!(
+            matches!(error, Error::Sqlite(e) if e.sqlite_error_code() == Some(ErrorCode::ConstraintViolation))
+        );
+        assert_eq!(attempts, 1);
+        store.close().unwrap();
+        let reopened = Store::open(dir.path()).unwrap();
+        let count: i64 = reopened
+            .db
+            .query_row("SELECT count(*) FROM routes", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+}

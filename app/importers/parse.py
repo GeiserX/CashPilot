@@ -398,7 +398,7 @@ def _apps_from_json(files: list[FileSettings], spec: dict[str, Any], skipped: li
             node = data.get(top)
             if top in ("proxies", "notifications") and not (isinstance(node, dict) and node.get("enabled")):
                 continue
-            reason = _not_carried_reason(top, spec) or "CashPilot does not read this setting."
+            reason = _not_carried_reason(top, spec) or "CashPilotClub does not read this setting."
             skipped.append({"key": top, "reason": reason})
         apps_conf = data.get("apps") or {}
         if not isinstance(apps_conf, dict):
@@ -408,7 +408,7 @@ def _apps_from_json(files: list[FileSettings], spec: dict[str, Any], skipped: li
                 continue
             app_spec = apps_spec.get(app_name)
             if app_spec is None:
-                skipped.append({"key": str(app_name)[:80], "reason": "CashPilot has no such service."})
+                skipped.append({"key": str(app_name)[:80], "reason": "CashPilotClub has no such service."})
                 continue
             values: dict[str, Value] = {}
             for env_key, src in (app_spec.get("fields") or {}).items():
@@ -470,7 +470,7 @@ def _apps_from_env(files: list[FileSettings], spec: dict[str, Any], skipped: lis
         if not value.retype and (value.text or "").strip().lower() in ("", "false"):
             continue  # blank or false: the old tool's way of saying "off"
         reason = _not_carried_reason(key, spec)
-        skipped.append({"key": key, "reason": reason or "CashPilot does not read this setting."})
+        skipped.append({"key": key, "reason": reason or "CashPilotClub does not read this setting."})
     return found
 
 
@@ -502,7 +502,7 @@ def build_preview(
     proxies = sum(1 for s in skipped if "Proxies" in s["reason"])
     if proxies:
         notices.append(
-            "Proxy settings were found and left out. CashPilot deploys each service on the worker's own "
+            "Proxy settings were found and left out. CashPilotClub deploys each service on the worker's own "
             "connection first; a proxied copy then runs beside it, and you can stop the original if you want "
             "the service on the proxy only. Add each proxy in the Proxies section of the Fleet page, then run "
             "copies of your services through it."
@@ -543,7 +543,7 @@ def _row(app: _App, svc: dict[str, Any], extra: dict[str, str]) -> dict[str, Any
         return {
             **row,
             "state": "not_deployable",
-            "reason": "CashPilot tracks this service, but there is nothing to deploy for it.",
+            "reason": "CashPilotClub tracks this service, but there is nothing to deploy for it.",
             "selected": False,
         }
 

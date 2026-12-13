@@ -361,6 +361,11 @@ const CP = (() => {
 
   function capFirst(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; }
 
+  // A catalog platform id as people write it: macos is macOS and ios is iOS,
+  // which capitalising the first letter gets wrong.
+  const PLATFORM_NAMES = { macos: 'macOS', ios: 'iOS', 'browser-extension': 'Browser extension' };
+  function platformName(p) { return PLATFORM_NAMES[p] || capFirst(p); }
+
   // A container status as a label. The states Docker names are translated; any
   // other status shows as it came, capitalised.
   function statusLabelOf(s) {
@@ -408,13 +413,24 @@ const CP = (() => {
     if (overlay) overlay.classList.add('open');
   }
 
+  // A modal that keeps state while open (the share card) hears this when it closes.
+  function _modalClosed(overlay) {
+    overlay.dispatchEvent(new Event('cp-modal-closed', { bubbles: true }));
+  }
+
   function closeModal(id) {
     const overlay = document.getElementById(id);
-    if (overlay) overlay.classList.remove('open');
+    if (overlay && overlay.classList.contains('open')) {
+      overlay.classList.remove('open');
+      _modalClosed(overlay);
+    }
   }
 
   function closeAllModals() {
-    document.querySelectorAll('.modal-overlay.open').forEach(m => m.classList.remove('open'));
+    document.querySelectorAll('.modal-overlay.open').forEach((m) => {
+      m.classList.remove('open');
+      _modalClosed(m);
+    });
   }
 
   // Close modals on overlay click or Escape
@@ -506,19 +522,9 @@ const CP = (() => {
 
   let _ratesLoaded = false;
 
-  // The catalog and an open service detail may have drawn their estimates
-  // before the first rates came. Only the detail's estimate is redrawn:
-  // redrawing the modal would throw away the deploy form.
-  function redrawEstimates() {
-    if (document.body.dataset.page === 'catalog' && catalogServices.length) filterCatalog();
-    const openEstimate = document.getElementById('sd-estimate');
-    if (openEstimate && _detailSvc) openEstimate.innerHTML = detailEstimate(_detailSvc);
-  }
-
   async function loadExchangeRates() {
     try {
       _exchangeRates = await api('/api/exchange-rates');
-      if (!_ratesLoaded) redrawEstimates();
       _ratesLoaded = true;
     } catch (err) {
       console.warn('Could not refresh exchange rates, keeping previous values:', err);
@@ -526,14 +532,21 @@ const CP = (() => {
     renderStaleRateNotice();
   }
 
+  // Approval can finish while the initial Settings summary is still in flight.
+  // Invalidate that read before awaiting either rates or the new summary.
+  let topbarEarningsRevision = 0;
   async function loadTopbarEarnings() {
+    const revision = ++topbarEarningsRevision;
+    setTextContent('topbar-total', '—');
     try {
-      await loadExchangeRates();
-      const data = await api('/api/earnings/summary');
-      setTextContent('topbar-total', formatCurrency(data.total || 0));
+      if (!_ratesLoaded) await loadExchangeRates();
+      if (revision !== topbarEarningsRevision) return;
+      const data = await api('/api/earnings/summary', { cache: 'no-store' });
+      if (revision === topbarEarningsRevision && Number.isFinite(data?.total)) {
+        setTextContent('topbar-total', formatCurrency(data.total));
+      }
     } catch (err) {
-      // Keep whatever was already shown rather than fabricating $0.
-      console.warn('Could not refresh topbar earnings, keeping previous value:', err);
+      console.warn('Could not refresh topbar earnings:', err);
     }
   }
 
@@ -547,6 +560,7 @@ const CP = (() => {
       loadMoneyWaiting(),
       loadDailyRewards(),
       loadUsagePanel(),
+      loadStarPrompt(),
     ]);
 
     // Auto-refresh every hour
@@ -706,6 +720,10 @@ const CP = (() => {
         responsive: true,
         maintainAspectRatio: false,
         animation: false,
+        // A day label sits centred on its midnight tick, and the last one can
+        // fall near the right edge, where 'inner' align does not reach because
+        // the last tick has no label. Room for half of "Dec 1" keeps it whole.
+        layout: { padding: { right: 20 } },
         interaction: { mode: 'index', intersect: false },
         plugins: {
           legend: { display: false },
@@ -1598,8 +1616,10 @@ const CP = (() => {
     let bar = '';
     const remaining = projection.remaining;
     if (typeof remaining === 'number') {
-      const threshold = balance + remaining;
-      const pct = threshold > 0 ? Math.max(0, Math.min(100, (balance / threshold) * 100)) : 100;
+      // The headline is pooled. Only one account can reach a cash-out minimum.
+      const progressBalance = data.projection_balance ?? balance;
+      const threshold = progressBalance + remaining;
+      const pct = threshold > 0 ? Math.max(0, Math.min(100, (progressBalance / threshold) * 100)) : 100;
       const minimumLabel = (data.min_amount_exclusive ? '> ' : '') + formatAmount(threshold, data.balance_currency || card.dataset.currency);
       bar = `
         <div class="payout-progress-track" role="img"
@@ -1802,13 +1822,57 @@ const CP = (() => {
 
   async function confirmPayout(payoutId, platform) {
     try {
-      await api(`/api/earnings/payouts/${encodeURIComponent(payoutId)}/confirm`, { method: 'POST' });
+      const res = await api(`/api/earnings/payouts/${encodeURIComponent(payoutId)}/confirm`, { method: 'POST' });
       toast(platform ? t('app.payq.confirmed', { platform }) : t('app.payq.confirmed_generic'), 'success');
+      showStarPrompt(Boolean(res && res.star_prompt));
       // The totals move as a direct result, so refresh them alongside the queue
       // rather than leaving the user to wonder whether it took effect.
       await Promise.all([loadPayoutQueue(), loadDashboardStats(), loadCollectorAlerts()]);
     } catch (err) {
       toast(err.message, 'error');
+    }
+  }
+
+  // The one-time star note (app/routers/star_prompt.py). The first payout
+  // someone confirms arms it; the link or the cross ends it for the install.
+  // It is only on the Dashboard, and only for people who can confirm payouts.
+  // Each reverse-proxy prefix can serve a different installation.
+  const starPromptKey = 'cp-star-pending:' + (globalThis.CP_BASE || '');
+
+  function showStarPrompt(show) {
+    const note = document.getElementById('star-note');
+    if (note) note.hidden = !show;
+  }
+
+  async function loadStarPrompt() {
+    if (!_canWrite || !document.getElementById('star-note')) return;
+    let pending;
+    try { pending = localStorage.getItem(starPromptKey); } catch { /* storage blocked */ }
+    if (pending === 'clicked' || pending === 'dismissed') return starPromptDone(pending);
+    try {
+      if ((await api('/api/star-prompt')).show) showStarPrompt(true);
+    } catch (err) {
+      // Keep the current state. A payout may have been confirmed during the request.
+    }
+  }
+
+  async function starPromptDone(action) {
+    // A late response from the initial load must not bring the note back.
+    showStarPrompt(false);
+    document.getElementById('star-note')?.remove();
+    // Save before sending so closing the page mid-request also retries on the next load.
+    try { localStorage.setItem(starPromptKey, action); } catch { /* still send the answer */ }
+    let reply;
+    try {
+      reply = await api('/api/star-prompt', { method: 'POST', body: { action } });
+    } catch (err) {
+      console.warn('Could not save the star note state:', err);
+      return;
+    }
+    if (reply?.show === false) {
+      try {
+        if (localStorage.getItem(starPromptKey) === action) localStorage.removeItem(starPromptKey);
+      } catch { /* storage blocked */ }
     }
   }
 
@@ -1823,6 +1887,214 @@ const CP = (() => {
       toast(err.message, 'error');
     }
   }
+
+  // ---- Share card (app/static/js/share_card.js) ----------------------------
+  // A sample fleet by default, with no amount. The user's own only when they
+  // pick them, and then as a rounded range of a real reading or as
+  // percentages, never an exact amount or a name.
+  // The PNG is drawn here and saved by the user: nothing is sent anywhere.
+  let _shareLogo = null;
+  let _shareReal = null;
+  // Each render takes the next number, and closing the modal takes one too. A
+  // render whose number is no longer current writes nothing after an await, so
+  // a slow older render never draws over the mode the user picked since.
+  let _shareGen = 0;
+  let _shareDone = null;
+  let _shareOpener = null;
+
+  function _shareUsd(amount, currency) {
+    const v = Number(amount);
+    if (!Number.isFinite(v)) return null;
+    const cur = String(currency || 'USD').toUpperCase();
+    if (cur === 'USD') return v;
+    const crypto = _exchangeRates.crypto_usd && _exchangeRates.crypto_usd[cur];
+    if (crypto) return v * crypto;
+    const fiat = _exchangeRates.fiat && _exchangeRates.fiat[cur];
+    return fiat ? v / fiat : null;
+  }
+
+  async function _shareRealData() {
+    const [summary, deployed, fleet] = await Promise.all([
+      api('/api/earnings/summary'),
+      api('/api/services/deployed'),
+      api('/api/fleet/summary'),
+    ]);
+    const rows = Array.isArray(deployed) ? deployed : [];
+    const byCategory = {};
+    rows.forEach((row) => {
+      if (!row || !row.balance_known || !(Number(row.balance) > 0)) return;
+      const usd = _shareUsd(row.balance, row.currency);
+      if (usd == null || !(usd > 0)) return;
+      const cat = row.category || 'other';
+      byCategory[cat] = (byCategory[cat] || 0) + usd;
+    });
+    // Before the first reading there is no month to show, not a month of $0.
+    return {
+      monthUsd: summary && summary.has_readings ? Number(summary.month) || 0 : null,
+      earners: rows.length,
+      boxes: Number(fleet && fleet.total_workers) || 0,
+      byCategory,
+    };
+  }
+
+  function _shareText() {
+    const lang = document.documentElement.lang || 'en';
+    const money = new Intl.NumberFormat(lang, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+    const pct = new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 0 });
+    return {
+      headline: t('dashboard.share.card.headline'),
+      month: t('dashboard.share.card.month'),
+      fleet: (earners, boxes) => t('dashboard.share.card.fleet', { earners, boxes }),
+      sample: t('dashboard.share.card.sample'),
+      tagline: t('dashboard.share.card.tagline'),
+      category: (c) => (c === 'other' ? t('dashboard.share.card.other') : categoryLabel(c, true)),
+      money: (usd) => money.format(usd),
+      percent: (n) => pct.format(n / 100),
+    };
+  }
+
+  // The logo and the web fonts get 3 s at most. The fonts come from Google
+  // Fonts, and on a box that blocks it the wait would last the network timeout,
+  // with Download off all that time; the card draws in the fallback font instead.
+  function _shareWait(promise) {
+    return Promise.race([promise, new Promise((resolve) => setTimeout(resolve, 3000))]);
+  }
+
+  // Draw the picked mode. Resolves true when this render drew the card.
+  async function _shareDraw(gen) {
+    const canvas = document.getElementById('share-canvas');
+    const card = window.CPShareCard;
+    const picked = document.querySelector('input[name="share-mode"]:checked');
+    let mode = picked ? picked.value : 'sample';
+    const error = document.getElementById('share-error');
+    if (error) error.hidden = true;
+    const unread = document.getElementById('share-no-reading');
+    if (unread) unread.hidden = true;
+    if (!canvas || !card) return false;
+    if (mode !== 'sample') {
+      try {
+        const real = _shareReal || await _shareRealData();
+        if (gen !== _shareGen) return false;
+        _shareReal = real;
+      } catch (err) {
+        if (gen !== _shareGen) return false;
+        // Never a half-real card: the sample, and the reason.
+        mode = 'sample';
+        if (error) error.hidden = false;
+      }
+    }
+    if (!_shareLogo) {
+      const logo = new Image();
+      logo.src = (globalThis.CP_BASE || '') + '/static/favicon.svg';
+      try {
+        const decoded = await _shareWait(logo.decode().then(() => true));
+        _shareLogo = decoded ? logo : null;
+      } catch (err) { _shareLogo = null; }
+    }
+    if (document.fonts && document.fonts.ready) await _shareWait(document.fonts.ready);
+    if (gen !== _shareGen) return false;
+    if (unread) unread.hidden = !(mode === 'range' && _shareReal && _shareReal.monthUsd == null);
+    card.draw(canvas.getContext('2d'), card.model(mode, _shareReal), _shareText(), _shareLogo);
+    return true;
+  }
+
+  // Download stays off until the current render has drawn, so it never saves
+  // a blank or an outdated canvas.
+  function renderShareCard() {
+    _shareGen += 1;
+    const gen = _shareGen;
+    const download = document.getElementById('share-download');
+    const canvas = document.getElementById('share-canvas');
+    const failure = document.getElementById('share-render-error');
+    if (canvas) canvas.hidden = true;
+    if (download) download.disabled = true;
+    if (failure) failure.hidden = true;
+    _shareDone = _shareDraw(gen)
+      .catch(() => false)
+      .then((drawn) => {
+        if (gen !== _shareGen) return false;
+        if (download) download.disabled = !drawn;
+        if (canvas) canvas.hidden = !drawn;
+        if (failure) failure.hidden = drawn;
+        return drawn;
+      });
+    return _shareDone;
+  }
+
+  function openShareCard() {
+    // Every open starts on the sample: real numbers are picked each time.
+    const sample = document.querySelector('input[name="share-mode"][value="sample"]');
+    if (sample) sample.checked = true;
+    _shareReal = null;
+    _shareOpener = document.activeElement;
+    const overlay = document.getElementById('share-modal');
+    if (overlay) overlay.inert = false;
+    // Hide any previous personal preview before the dialog becomes visible.
+    renderShareCard();
+    openModal('share-modal');
+    // Focus moves into the dialog: the picked mode, where the choice is made.
+    const first = document.querySelector('input[name="share-mode"]:checked');
+    if (first && first.focus) first.focus();
+  }
+
+  // Closed by any route (the X, Escape, a click outside): drop a render in
+  // flight, take the controls out of the tab order, give focus back.
+  function _shareClosed() {
+    _shareGen += 1;
+    _shareDone = null;
+    const overlay = document.getElementById('share-modal');
+    if (overlay) overlay.inert = true;
+    const opener = _shareOpener;
+    _shareOpener = null;
+    if (opener && opener.focus && document.contains(opener)) opener.focus();
+  }
+
+  // Tab and Shift+Tab stay inside the open dialog.
+  function _shareTrapTab(event) {
+    if (event.key !== 'Tab') return;
+    const overlay = document.getElementById('share-modal');
+    if (!overlay || !overlay.classList.contains('open')) return;
+    const items = Array.from(overlay.querySelectorAll('button, input, [tabindex]:not([tabindex="-1"])'))
+      .filter((n) => !n.disabled && n.offsetParent !== null);
+    if (!items.length) return;
+    const firstItem = items[0];
+    const lastItem = items[items.length - 1];
+    const inside = overlay.contains(document.activeElement);
+    if (event.shiftKey && (!inside || document.activeElement === firstItem)) {
+      event.preventDefault();
+      lastItem.focus();
+    } else if (!event.shiftKey && (!inside || document.activeElement === lastItem)) {
+      event.preventDefault();
+      firstItem.focus();
+    }
+  }
+
+  async function downloadShareCard() {
+    const canvas = document.getElementById('share-canvas');
+    if (!canvas) return;
+    const gen = _shareGen;
+    if (!_shareDone || !(await _shareDone) || gen !== _shareGen) return;
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'cashpilotclub-card.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }, 'image/png');
+  }
+
+  document.addEventListener('change', (event) => {
+    const el = event.target;
+    if (el && el.name === 'share-mode') renderShareCard();
+  });
+  document.addEventListener('cp-modal-closed', (event) => {
+    if (event.target && event.target.id === 'share-modal') _shareClosed();
+  });
+  document.addEventListener('keydown', _shareTrapTab);
 
   async function loadDashboardStats() {
     try {
@@ -1990,8 +2262,8 @@ const CP = (() => {
         case 'payout': {
           const coA = cashoutFor(a, breakdownMap[a.slug]);
           const coB = cashoutFor(b, breakdownMap[b.slug]);
-          const balA = (breakdownMap[a.slug] && breakdownMap[a.slug].balance) || a.balance || 0;
-          const balB = (breakdownMap[b.slug] && breakdownMap[b.slug].balance) || b.balance || 0;
+          const balA = coA.projection_balance ?? breakdownMap[a.slug]?.balance ?? a.balance ?? 0;
+          const balB = coB.projection_balance ?? breakdownMap[b.slug]?.balance ?? b.balance ?? 0;
           // Sorting by "closest to payout" needs the same like-for-like ratio;
           // otherwise a USD balance over a token minimum sorts nonsensically.
           va = coA.min_amount_comparable > 0 ? (balA / coA.min_amount_comparable) : -1;
@@ -3281,9 +3553,10 @@ const CP = (() => {
     // whether a rate was available. Recomputing it here is what let the two
     // disagree.
     const eligible = co.eligible === true;
-    const pctToMin = comparable && minAmount > 0 ? Math.min(100, (balance / minAmount) * 100) : 0;
+    const progressBalance = co.projection_balance ?? balance;
+    const pctToMin = comparable && minAmount > 0 ? Math.min(100, (progressBalance / minAmount) * 100) : 0;
     const progressBar = comparable && minAmount > 0 ? `
-      <div class="payout-progress" title="${formatCurrency(balance, currency)} / ${formatCurrency(minAmount, currency)}">
+      <div class="payout-progress" title="${formatCurrency(progressBalance, currency)} / ${formatCurrency(minAmount, currency)}">
         <div class="payout-progress-bar ${eligible ? 'eligible' : ''}" style="width:${pctToMin.toFixed(0)}%"></div>
       </div>
       <span class="payout-label">${pctToMin.toFixed(0)}%</span>
@@ -3939,8 +4212,9 @@ const CP = (() => {
         ? `<span class="claim-state ${stateClass}">${t('app.claim.eligible')}</span>`
         : `<span class="claim-state ${stateClass}">${t('app.claim.below')}</span>`;
 
-      const pctToMin = comparable && minAmount > 0 ? Math.min(100, (svc.balance / minAmount) * 100) : 0;
-      const remaining = comparable ? Math.max(0, minAmount - svc.balance) : 0;
+      const progressBalance = co.projection_balance ?? svc.balance;
+      const pctToMin = comparable && minAmount > 0 ? Math.min(100, (progressBalance / minAmount) * 100) : 0;
+      const remaining = comparable ? Math.max(0, minAmount - progressBalance) : 0;
       // An exclusive minimum is shown in the service's own unit, so the claim
       // figures beside it stay in that unit too: a converted balance next to an
       // unconverted minimum compares two currencies.
@@ -3952,7 +4226,7 @@ const CP = (() => {
       const progressSection = comparable && minAmount > 0 && !eligibilityUnknown ? `
         <div class="claim-progress">
           <div class="claim-figures">
-            <span>${t('app.claim.balance_html', { amount: claimAmount(svc.balance) })}</span>
+            <span>${t('app.claim.balance_html', { amount: claimAmount(progressBalance) })}</span>
             <span>${t('app.claim.minimum_html', { amount: minimumLabel })}</span>
           </div>
           ${co.min_amount_exclusive && !eligible && remaining === 0 ? '' : `<div class="payout-progress payout-progress-lg">
@@ -4661,7 +4935,7 @@ const CP = (() => {
       // A pool tracked by payout address: there is no app to install.
       manualNotice = `<div class="manual-notice">${t('app.wiz.pool_notice')}</div>`;
     } else if (isManual) {
-      const platforms = (svc.platforms || []).map(p => p.charAt(0).toUpperCase() + p.slice(1)).join('/');
+      const platforms = (svc.platforms || []).map(platformName).join('/');
       manualNotice = `<div class="manual-notice">${t('app.wiz.platform_only', { platforms: platforms || 'Desktop' })}</div>`;
     }
 
@@ -4831,7 +5105,7 @@ const CP = (() => {
 
     // Manual-only services: show signup link + earnings tracking notice + any env fields
     if (svc.manual_only) {
-      const platforms = (svc.platforms || []).map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(', ');
+      const platforms = (svc.platforms || []).map(platformName).join(', ');
       const manualEnvFields = envInputFields(svc, svc.docker && svc.docker.env);
       const manualBtnLabel = accountRequired ? t('app.wiz.sign_up_for', { name: escapeHtml(svc.name) }) : t('app.wiz.visit_name', { name: escapeHtml(svc.name) });
       return `
@@ -5461,29 +5735,26 @@ const CP = (() => {
     // priority first (1 first, the services that pay the project best), then
     // the rest by category and name. Priority first matches the API, the
     // wizard, the README and Desktop. The tail sorts by category like Desktop,
-    // but compares names without case, so "io.net" sorts among the i's.
+    // with the same locale-independent name key as catalog.catalog_order_key.
     const rank = x => (Number.isInteger(x.priority) ? x.priority : Infinity);
+    const nameKey = x => String(x.name).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+    const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
     const byPriority = (x, y) => (rank(x) - rank(y))
-      || String(x.category).localeCompare(String(y.category))
-      || String(x.name).toLowerCase().localeCompare(String(y.name).toLowerCase());
+      || compare(x.category, y.category)
+      || compare(nameKey(x), nameKey(y));
     const running = filtered.filter(x => x.deployed).sort(byPriority);
     const rest = filtered.filter(x => !x.deployed).sort(byPriority);
     const group = (label, rows) => rows.length
-      ? `<tbody class="cat-group"><tr class="cat-group-row"><th colspan="7" scope="colgroup">${label} <span class="count">${rows.length}</span></th></tr>${rows.map(renderCatalogCard).join('')}</tbody>`
+      ? `<tbody class="cat-group"><tr class="cat-group-row"><th colspan="6" scope="colgroup">${label} <span class="count">${rows.length}</span></th></tr>${rows.map(renderCatalogCard).join('')}</tbody>`
       : '';
     container.innerHTML = `
       <table class="catalog-table">
         <thead><tr>
           <th scope="col">${t('app.cat.col.service')}</th><th scope="col" class="cat-col-kind">${t('app.cat.col.kind')}</th><th scope="col" class="cat-col-plat">${t('app.cat.col.runs_on')}</th>
-          <th scope="col" class="num">${t('app.cat.col.estimate')}</th><th scope="col" class="cat-col-grade">${t('app.cat.col.grade')}</th><th scope="col" class="cat-col-needs">${t('app.cat.col.needs')}</th><th scope="col"><span class="sr-only">${t('app.cat.col.action')}</span></th>
+          <th scope="col" class="cat-col-grade">${t('app.cat.col.grade')}</th><th scope="col" class="cat-col-needs">${t('app.cat.col.needs')}</th><th scope="col"><span class="sr-only">${t('app.cat.col.action')}</span></th>
         </tr></thead>
         ${group(t('app.cat.running'), running)}${group(t('app.cat.not_running'), rest)}
       </table>`;
-  }
-
-  // A catalog estimate is in whole dollars; a bound under a dollar keeps its cents.
-  function estimateAmount(usd) {
-    return formatCurrency(usd, 'USD', 'whole');
   }
 
   function isThirdPartyImage(svc) {
@@ -5533,9 +5804,6 @@ const CP = (() => {
   }
 
   function renderCatalogCard(svc) {
-    const earning = svc.earnings
-      ? t('app.cat.estimate', { low: estimateAmount(svc.earnings.monthly_low), high: estimateAmount(svc.earnings.monthly_high), per: escapeHtml(svc.earnings.per || t('app.cat.month')) })
-      : t('app.cat.varies');
     const isDeployed = svc.deployed || false;
     const broken = svc.status === 'broken';
 
@@ -5576,7 +5844,7 @@ const CP = (() => {
     // Platform list — add Docker if service has a Docker image
     const allPlatforms = [...(svc.platforms || [])];
     if (hasDocker && !allPlatforms.includes('docker')) allPlatforms.unshift('docker');
-    const platforms = allPlatforms.map(p => escapeHtml(p)).join(', ');
+    const platforms = allPlatforms.map(p => escapeHtml(platformName(p))).join(', ');
 
     const needs = [];
     // A service that also pays on a VPS (vps_ip true) prefers a home IP; it does not need one.
@@ -5596,7 +5864,6 @@ const CP = (() => {
       </td>
       <td class="cat-kind">${escapeHtml(categoryLabel(svc.category, true))}</td>
       <td class="cat-plat">${platforms || `<span class="muted">${t('app.cat.none_listed')}</span>`}</td>
-      <td class="num cat-est">${escapeHtml(earning)}</td>
       <td class="cat-grade">${(svc.rating_result && svc.rating_result.rated)
         ? `<a class="grade-link" href="https://geiserx.github.io/CashPilot/ratings/#${encodeURIComponent(svc.slug || '')}" target="_blank" rel="noopener" aria-label="${escapeHtml(t('app.cat.grade_label', { name: svc.name, grade: svc.rating_result.grade }))}">${gradeBadge(svc.rating_result)}</a>`
         : gradeBadge(svc.rating_result)}</td>
@@ -5893,15 +6160,7 @@ const CP = (() => {
     }
   }
 
-  function detailEstimate(svc) {
-    return svc.earnings
-      ? t('app.detail.estimate', { low: estimateAmount(svc.earnings.monthly_low), high: estimateAmount(svc.earnings.monthly_high), per: svc.earnings.per || t('app.cat.month') })
-      : t('app.detail.varies');
-  }
-
   function renderServiceDetail(svc, workers) {
-    const earning = detailEstimate(svc);
-
     const isDeployed = svc.deployed || false;
     const signupUrl = svc.referral && svc.referral.signup_url
       ? svc.referral.signup_url
@@ -5937,10 +6196,6 @@ const CP = (() => {
       <div class="detail-item">
         <div class="detail-label">${t('app.detail.category')}</div>
         <div class="detail-value">${escapeHtml(categoryLabel(svc.category))}</div>
-      </div>
-      <div class="detail-item">
-        <div class="detail-label">${t('app.detail.estimated')}</div>
-        <div class="detail-value num" id="sd-estimate">${earning}</div>
       </div>
       <div class="detail-item">
         <div class="detail-label">${t('app.detail.payout')}</div>
@@ -6982,6 +7237,25 @@ const CP = (() => {
       pick();
     }, { rootMargin: '-120px 0px -55% 0px' });
     links.forEach(a => { const el = document.getElementById(a.dataset.idx); if (el) watch.observe(el); });
+  }
+
+  // "Invite a friend" (Settings, About): the plain download page, through the
+  // system share sheet where the browser has one, else copied. No code, no
+  // reward and no tracking parameter go with it, and nothing is sent anywhere
+  // by CashPilotClub. A closed share sheet is the user's answer, not an error.
+  const INVITE_URL = 'https://cashpilot.club/download/';
+
+  async function inviteFriend() {
+    const data = { title: 'CashPilotClub', text: t('settings.share.invite_message'), url: INVITE_URL };
+    if (typeof navigator.share === 'function' && (typeof navigator.canShare !== 'function' || navigator.canShare(data))) {
+      try {
+        await navigator.share(data);
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    await copyText(INVITE_URL);
   }
 
   // A Copy button next to a block of code copies that block. The button carries
@@ -9556,6 +9830,7 @@ const CP = (() => {
 
   return {
     api,
+    loadTopbarEarnings,
     partitionFiatCodes,
     checkForUpdate,
     toast,
@@ -9563,6 +9838,8 @@ const CP = (() => {
     closeModal,
     closeAllModals,
     loadEarningsChart,
+    openShareCard,
+    downloadShareCard,
     loadUsagePanel,
     setUsageDays,
     restartService,
@@ -9576,6 +9853,7 @@ const CP = (() => {
     toggleLogWrap,
     deployService,
     copyText,
+    inviteFriend,
     toggleWizardService,
     wizardNext,
     wizardPrev,
@@ -9655,6 +9933,7 @@ const CP = (() => {
     loadDeployRisk,
     confirmPayout,
     rejectPayout,
+    starPromptDone,
     obligationDone,
     obligationSnooze,
     obligationMute,

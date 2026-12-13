@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "slug": "vast-ai",
+  "source": "desktop",
+  "currency": "USD",
+  "arguments": {},
+  "cases": [
+    {
+      "id": "desktop-success",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/users/me/machine-earnings",
+          "status": 200,
+          "json": {
+            "per_machine": [
+              {
+                "gpu_earn": 2,
+                "sto_earn": 0.5,
+                "bwu_earn": 0.25,
+                "bwd_earn": 0.25
+              },
+              {
+                "gpu_earn": 1,
+                "sto_earn": 0.5
+              }
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 4.5
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/users/me/machine-earnings",
+          "status": 200,
+          "json": {
+            "current": {
+              "balance": 0,
+              "total": 0,
+              "credit": 0
+            },
+            "per_machine": [],
+            "per_day": []
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0
+      }
+    },
+    {
+      "id": "malformed",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/users/me/machine-earnings",
+          "status": 200,
+          "text": "{\"per_machine\":["
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": null
+      }
+    }
+  ]
+}

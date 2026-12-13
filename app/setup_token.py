@@ -20,11 +20,33 @@ it survives restarts until consumed.
 from __future__ import annotations
 
 import hmac
+import logging
 import secrets
+
+# The start of the log line that carries the token. The welcome page names it
+# through the {marker} placeholder of onboarding.token.*, so the hint and the
+# log read the same words and cannot drift apart again. Keep it English: the
+# log is English whatever language the page is in.
+LOG_MARKER = "Setup token to create the owner account"
 
 # The token currently required for first-run registration, or ``None`` when no
 # first-run gate is active (owner already exists, or not yet initialised).
 _active: str | None = None
+
+
+def announce(logger: logging.Logger, token: str) -> None:
+    """Write the one log line that carries the setup token.
+
+    Startup and ``/register`` both call this, so there is one wording to find.
+    The line starts with :data:`LOG_MARKER`, which is what the welcome page
+    tells the user to look for.
+    """
+    logger.warning(
+        "%s: %s  (first run: no account exists yet. Enter it on the welcome page or at /register. "
+        "It is shown only here and never put in a URL, so it stays out of proxy logs and browser history.)",
+        LOG_MARKER,
+        token,
+    )
 
 
 def generate() -> str:

@@ -1,1 +1,0 @@
-- Show the live catalog totals and install options at the top of the README, with details on network isolation and Docker access.

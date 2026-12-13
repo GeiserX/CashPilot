@@ -14,8 +14,8 @@
 // Exits non-zero on any CSP violation or uncaught error, so it can gate a
 // change rather than merely describe one.
 const [,, url] = process.argv;
-const port = 9222;
-const res = await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`, {method: 'PUT'});
+const port = process.env.CHROME_DEBUG_PORT || 9222;
+const res = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, {method: 'PUT'});
 const target = await res.json();
 const ws = new WebSocket(target.webSocketDebuggerUrl);
 let id = 0;
@@ -44,7 +44,8 @@ const inline = await send('Runtime.evaluate', {
   expression: `JSON.stringify({
     onclick: document.querySelectorAll('[onclick]').length,
     dataAction: document.querySelectorAll('[data-action]').length,
-    title: document.title
+    title: document.title,
+    onboarding: !!document.getElementById("register-form")
   })`, returnByValue: true});
 const seen = JSON.parse(inline.result.value);
 console.log(`page          : ${seen.title}`);
@@ -56,4 +57,8 @@ ws.close();
 
 // A CSP violation or an uncaught error means the page is broken in a way no
 // static check would have caught, which is the entire reason this exists.
+if (new URL(url).pathname === '/onboarding' && !seen.onboarding) {
+  console.error('The onboarding form did not load');
+  process.exit(1);
+}
 if (violations.length || errors.length) process.exit(1);

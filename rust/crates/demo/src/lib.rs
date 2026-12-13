@@ -1,0 +1,281 @@
+//! Native, offline dashboard examples backed by disposable SQLite databases.
+#![cfg(not(target_family = "wasm"))]
+
+use cashpilot_collectors::{Context, Input, Output, Response, parse};
+use cashpilot_dashboard::{Dashboard, Status};
+use cashpilot_dashboard_store::{Database, Error, Service, dashboard};
+use cashpilot_earnings::Stream;
+use cashpilot_pricing::Rates;
+use cashpilot_readings::{DESKTOP_SOURCE, write_desktop, write_server};
+use cashpilot_store_desktop::Store;
+use cashpilot_store_server::{CredentialMigration::SkipForCompatibility, migrate};
+use rusqlite::Connection;
+use serde::Deserialize;
+use serde_json::Value;
+use tempfile::{Builder, TempDir};
+
+const DAY: i64 = 86_400;
+const REPOCKET: &str = include_str!("../../../compat/collectors/fixtures/repocket.json");
+const GRASS: &str = include_str!("../../../compat/collectors/fixtures/grass.json");
+
+const INVENTORY: [Service<'static>; 3] = [
+    Service {
+        slug: "repocket",
+        name: "Repocket",
+        status: Status::Unknown,
+    },
+    Service {
+        slug: "grass",
+        name: "Grass",
+        status: Status::Unknown,
+    },
+    Service {
+        slug: "packetstream",
+        name: "PacketStream",
+        status: Status::Unknown,
+    },
+];
+
+fn scratch() -> Result<TempDir, &'static str> {
+    let mut builder = Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    builder
+        .prefix("cashpilot-demo-")
+        .tempdir()
+        .map_err(|_| "cannot create demo directory")
+}
+
+#[derive(Deserialize)]
+struct Fixture {
+    slug: String,
+    arguments: Value,
+    now_unix: Option<i64>,
+    cases: Vec<Case>,
+}
+
+#[derive(Deserialize)]
+struct Case {
+    id: String,
+    responses: Vec<JsonResponse>,
+}
+
+#[derive(Deserialize)]
+struct JsonResponse {
+    method: String,
+    path_suffix: String,
+    status: u16,
+    json: Value,
+}
+
+fn replay(
+    source: &str,
+    mut write: impl FnMut(&Stream, &Output, i64) -> Result<(), cashpilot_readings::Error>,
+) -> Result<(), &'static str> {
+    // Two adjacent UTC dates preserve the measured zero as a separate close.
+    for (json, id, at) in [
+        (REPOCKET, "zero", DAY - 1),
+        (REPOCKET, "desktop-success", DAY),
+        (GRASS, "success", DAY),
+    ] {
+        let fixture: Fixture = serde_json::from_str(json).map_err(|_| "invalid demo fixture")?;
+        let case = fixture
+            .cases
+            .into_iter()
+            .find(|case| case.id == id)
+            .ok_or("missing demo case")?;
+        let responses = case
+            .responses
+            .into_iter()
+            .map(|r| Response {
+                method: r.method,
+                path_suffix: r.path_suffix,
+                status: r.status,
+                json: r.json,
+                text: None,
+                final_path: None,
+            })
+            .collect();
+        let input = Input::new(
+            fixture.arguments,
+            fixture.now_unix,
+            Context::default(),
+            responses,
+        );
+        let output = parse(&fixture.slug, input).map_err(|_| "cannot replay demo case")?;
+        let stream = Stream::new(&fixture.slug, source, None).map_err(|_| "invalid demo stream")?;
+        write(&stream, &output, at).map_err(|_| "cannot store demo reading")?;
+    }
+    Ok(())
+}
+
+fn with_server<T>(
+    read: impl FnOnce(Database<'_>) -> Result<T, &'static str>,
+) -> Result<T, &'static str> {
+    let dir = scratch()?;
+    let path = dir.path().join("server.db");
+    migrate(&path, SkipForCompatibility).map_err(|_| "cannot migrate server demo")?;
+    let db = Connection::open(&path).map_err(|_| "cannot open server demo")?;
+    replay("server", |stream, output, at| {
+        write_server(&db, stream, output, at, None)
+    })?;
+    db.close().map_err(|_| "cannot close server demo")?;
+
+    let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|_| "cannot reopen server demo")?;
+    read(Database::Server {
+        db: &db,
+        fiat_updated: Some(DAY),
+        crypto_updated: Some(DAY),
+    })
+}
+
+fn with_desktop<T>(
+    read: impl FnOnce(Database<'_>) -> Result<T, &'static str>,
+) -> Result<T, &'static str> {
+    let dir = scratch()?;
+    // Store::open migrates the Desktop schema before accepting writes.
+    let mut store = Store::open(dir.path()).map_err(|_| "cannot initialize desktop demo")?;
+    replay(DESKTOP_SOURCE, |stream, output, at| {
+        write_desktop(&mut store, stream, output, at, None)
+    })?;
+    store.close().map_err(|_| "cannot close desktop demo")?;
+
+    let store = Store::open(dir.path()).map_err(|_| "cannot reopen desktop demo")?;
+    store
+        .connection()
+        .execute_batch("PRAGMA query_only = ON")
+        .map_err(|_| "cannot make desktop demo read-only")?;
+    read(Database::Desktop {
+        store: &store,
+        display: "USD",
+        updated: Some(DAY),
+    })
+}
+
+fn demo_dashboard(database: Database<'_>) -> Result<Dashboard, &'static str> {
+    let data =
+        dashboard(database, &INVENTORY, &Rates::default(), DAY).map_err(|err| match err {
+            Error::InvalidInventory => "invalid demo inventory",
+            Error::Ledger(_) => "invalid demo reading",
+            Error::Readings(_) => match database {
+                Database::Server { .. } => "cannot load server demo",
+                Database::Desktop { .. } => "cannot load desktop demo",
+            },
+        })?;
+
+    // An absent service still produces a row. Require both fixture readings,
+    // while leaving PacketStream intentionally unknown.
+    let measured = |name: &str, unit: &str| {
+        data.services.iter().any(|row| {
+            row.name == name && row.currency.as_deref() == Some(unit) && row.balance.is_some()
+        })
+    };
+    if !measured("Repocket", "USD") {
+        return Err("missing demo USD balance");
+    }
+    if !measured("Grass", "GRASS") {
+        return Err("missing demo points");
+    }
+    Ok(data)
+}
+
+/// Replay the bundled examples through a fresh server database.
+pub fn server_dashboard() -> Result<Dashboard, &'static str> {
+    with_server(demo_dashboard)
+}
+
+/// Replay the bundled examples through a fresh Desktop database.
+pub fn desktop_dashboard() -> Result<Dashboard, &'static str> {
+    with_desktop(demo_dashboard)
+}
+
+#[cfg(test)]
+fn both_stores<T>(read: impl Fn(Database<'_>) -> T) -> [T; 2] {
+    [
+        with_server(|db| Ok(read(db))).unwrap(),
+        with_desktop(|db| Ok(read(db))).unwrap(),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cashpilot_dashboard::Valuation;
+
+    #[test]
+    fn both_stores_preserve_the_zero_before_the_current_balance() {
+        for previous in
+            both_stores(|db| dashboard(db, &INVENTORY, &Rates::default(), DAY - 1).unwrap())
+        {
+            assert_eq!(previous.services[0].balance, Some(0.0));
+            assert_eq!(previous.services[0].currency.as_deref(), Some("USD"));
+            assert_eq!(previous.services[1].balance, None);
+            assert_eq!(previous.services[2].balance, None);
+            assert_eq!(
+                previous.summary.unwrap().valuation(),
+                Valuation::Priced(0.0)
+            );
+        }
+    }
+
+    #[test]
+    fn grass_stays_native_even_with_a_spurious_quote() {
+        let mut rates = Rates::default();
+        rates.crypto_usd.insert("GRASS".into(), 10.0);
+        for data in both_stores(|db| dashboard(db, &INVENTORY, &rates, DAY).unwrap()) {
+            assert_eq!(data.services[1].balance, Some(420.0));
+            assert_eq!(data.services[1].currency.as_deref(), Some("GRASS"));
+            let summary = data.summary.unwrap();
+            assert_eq!(summary.valuation(), Valuation::Priced(6.25));
+            assert!(summary.unpriced_platforms.is_empty());
+        }
+    }
+
+    #[test]
+    fn both_hosts_send_the_same_valuation_and_native_rows() {
+        fn roundtrip(data: Dashboard) -> Dashboard {
+            let decoded: Dashboard =
+                serde_json::from_slice(&serde_json::to_vec(&data).unwrap()).unwrap();
+            assert_eq!(decoded, data);
+            decoded
+        }
+
+        let data = roundtrip(server_dashboard().unwrap());
+        let desktop = roundtrip(desktop_dashboard().unwrap());
+        assert_eq!(data.services, desktop.services);
+        let desktop_summary = desktop.summary.unwrap();
+        assert_eq!(desktop_summary.has_readings, None);
+        assert_eq!(desktop_summary.valuation(), Valuation::Priced(6.25));
+        assert!(desktop_summary.unpriced_platforms.is_empty());
+        let summary = data.summary.unwrap();
+        assert_eq!(summary.valuation(), Valuation::Priced(6.25));
+        assert_eq!(summary.display_currency.as_deref(), Some("USD"));
+        assert!(summary.unpriced_platforms.is_empty());
+        assert_eq!(summary.has_readings, Some(true));
+        assert_eq!(summary.total_known, Some(true));
+        assert!(!summary.rates_stale);
+        let rows: Vec<_> = data
+            .services
+            .iter()
+            .map(|row| {
+                assert_eq!(row.status, Status::Unknown);
+                (row.name.as_str(), row.balance, row.currency.as_deref())
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("Repocket", Some(6.25), Some("USD")),
+                ("Grass", Some(420.0), Some("GRASS")),
+                ("PacketStream", None, None),
+            ]
+        );
+    }
+}
+
+#[cfg(test)]
+mod reports;

@@ -1,4 +1,4 @@
-# The CashPilot glossary: one chosen word per product term, per locale.
+# The CashPilotClub glossary: one chosen word per product term, per locale.
 #
 # Every surface (web UI, Desktop, Android, cashpilot.club, the docs, the
 # service catalog) uses these words, so the same thing has the same name
@@ -44,32 +44,32 @@ register:
 
 terms:
   cashpilot:
-    en: "CashPilot"
+    en: "CashPilotClub"
     kind: "brand"
     note: "The product. Never translated, never declined, never transliterated."
-    es: "CashPilot"
-    pt-BR: "CashPilot"
-    fr: "CashPilot"
-    de: "CashPilot"
-    it: "CashPilot"
-    nl: "CashPilot"
-    pl: "CashPilot"
-    ru: "CashPilot"
-    uk: "CashPilot"
-    tr: "CashPilot"
-    ar: "CashPilot"
-    hi: "CashPilot"
-    id: "CashPilot"
-    vi: "CashPilot"
-    th: "CashPilot"
-    fil: "CashPilot"
-    zh-Hans: "CashPilot"
-    ja: "CashPilot"
-    ko: "CashPilot"
+    es: "CashPilotClub"
+    pt-BR: "CashPilotClub"
+    fr: "CashPilotClub"
+    de: "CashPilotClub"
+    it: "CashPilotClub"
+    nl: "CashPilotClub"
+    pl: "CashPilotClub"
+    ru: "CashPilotClub"
+    uk: "CashPilotClub"
+    tr: "CashPilotClub"
+    ar: "CashPilotClub"
+    hi: "CashPilotClub"
+    id: "CashPilotClub"
+    vi: "CashPilotClub"
+    th: "CashPilotClub"
+    fil: "CashPilotClub"
+    zh-Hans: "CashPilotClub"
+    ja: "CashPilotClub"
+    ko: "CashPilotClub"
   secure-vm:
     en: "Secure VM"
     kind: "brand"
-    note: "The one virtual machine per computer that CashPilot puts earners in, as an extra layer. On Desktop it is a Windows 11 Pro VM that runs the earners that exist only as desktop apps. In the web UI it is a QEMU/KVM VM on a Linux host that runs a CashPilot worker and its containers, fenced off the LAN, the host and the tailnet. A feature name, so it stays in English; a sentence around it may explain it (\"the Secure VM, a virtual machine\")."
+    note: "The one virtual machine per computer that CashPilotClub puts earners in, as an extra layer. On Desktop it is a Windows 11 Pro VM that runs the earners that exist only as desktop apps. In the web UI it is a QEMU/KVM VM on a Linux host that runs a CashPilotClub worker and its containers, fenced off the LAN, the host and the tailnet. A feature name, so it stays in English; a sentence around it may explain it (\"the Secure VM, a virtual machine\")."
     es: "Secure VM"
     pt-BR: "Secure VM"
     fr: "Secure VM"
@@ -138,7 +138,7 @@ terms:
   earner:
     en: "earner"
     kind: "term"
-    note: "One earning app that CashPilot runs for the user: a provider's client in a container (or in the Secure VM). Not the person. Plural \"earners\"."
+    note: "One earning app that CashPilotClub runs for the user: a provider's client in a container (or in the Secure VM). Not the person. Plural \"earners\"."
     es: "app de ingresos"
     pt-BR: "app de renda"
     fr: "app de gains"
@@ -161,7 +161,7 @@ terms:
   service:
     en: "service"
     kind: "term"
-    note: "One entry in the catalog: a provider's earning program as CashPilot knows it (Honeygain, Storj...). A deployed service runs as an earner."
+    note: "One entry in the catalog: a provider's earning program as CashPilotClub knows it (Honeygain, Storj...). A deployed service runs as an earner."
     es: "servicio"
     pt-BR: "serviço"
     fr: "service"
@@ -184,7 +184,7 @@ terms:
   provider:
     en: "provider"
     kind: "term"
-    note: "The company that runs an earning program and pays the user. CashPilot is never the provider."
+    note: "The company that runs an earning program and pays the user. CashPilotClub is never the provider."
     es: "proveedor"
     pt-BR: "provedor"
     fr: "fournisseur"
@@ -207,7 +207,7 @@ terms:
   catalog:
     en: "catalog"
     kind: "term"
-    note: "The list of services CashPilot supports, and the page that shows it."
+    note: "The list of services CashPilotClub supports, and the page that shows it."
     es: "catálogo"
     pt-BR: "catálogo"
     fr: "catalogue"
@@ -253,7 +253,7 @@ terms:
   worker:
     en: "worker"
     kind: "term"
-    note: "The CashPilot agent on a machine with Docker; it starts and stops the earners there and reports to the UI. It is also the container's name (cashpilot-worker), so most locales keep the English word."
+    note: "The CashPilotClub agent on a machine with Docker; it starts and stops the earners there and reports to the UI. It is also the container's name (cashpilot-worker), so most locales keep the English word."
     es: "worker"
     pt-BR: "worker"
     fr: "worker"
@@ -437,7 +437,7 @@ terms:
   earnings:
     en: "earnings"
     kind: "term"
-    note: "Money the user earned, summed over a period, as CashPilot collected it."
+    note: "Money the user earned, summed over a period, as CashPilotClub collected it."
     es: "ganancias"
     pt-BR: "ganhos"
     fr: "gains"
@@ -805,7 +805,7 @@ terms:
   fence:
     en: "fence"
     kind: "term"
-    note: "The firewall rules CashPilot puts around earners so they cannot reach the user's LAN, the host, the tailnet or cloud metadata."
+    note: "The firewall rules CashPilotClub puts around earners so they cannot reach the user's LAN, the host, the tailnet or cloud metadata."
     es: "barrera"
     pt-BR: "barreira"
     fr: "barrière"
@@ -989,7 +989,7 @@ terms:
   collector:
     en: "collector"
     kind: "term"
-    note: "The part of CashPilot that reads a provider's balance with the user's login, once an hour."
+    note: "The part of CashPilotClub that reads a provider's balance with the user's login, once an hour."
     es: "recolector"
     pt-BR: "coletor"
     fr: "collecteur"
@@ -1081,7 +1081,7 @@ terms:
   external:
     en: "External"
     kind: "term"
-    note: "Badge: a service the user runs outside CashPilot's containers (an extension, a phone app), shown for its earnings only."
+    note: "Badge: a service the user runs outside CashPilotClub's containers (an extension, a phone app), shown for its earnings only."
     es: "Externo"
     pt-BR: "Externo"
     fr: "Externe"
@@ -1265,7 +1265,7 @@ terms:
   rating:
     en: "rating"
     kind: "term"
-    note: "CashPilot's letter grade (A to F) for a provider, from published evidence."
+    note: "CashPilotClub's letter grade (A to F) for a provider, from published evidence."
     es: "calificación"
     pt-BR: "avaliação"
     fr: "note"
@@ -1334,7 +1334,7 @@ terms:
   backup:
     en: "backup"
     kind: "term"
-    note: "A file holding CashPilot's settings and ids, made so the user can restore them. Verb: back up. Restoring is the separate term restore."
+    note: "A file holding CashPilotClub's settings and ids, made so the user can restore them. Verb: back up. Restoring is the separate term restore."
     es: "copia de seguridad"
     pt-BR: "backup"
     fr: "sauvegarde"
@@ -1518,7 +1518,7 @@ terms:
   activity:
     en: "activity"
     kind: "term"
-    note: "The page that lists what CashPilot and its workers did (deploys, restarts, alerts)."
+    note: "The page that lists what CashPilotClub and its workers did (deploys, restarts, alerts)."
     es: "actividad"
     pt-BR: "atividade"
     fr: "activité"

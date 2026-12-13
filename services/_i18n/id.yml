@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "Rendah dalam mode BEACON saja (khusus koneksi keluar, tanpa port masuk). Mode RELAY membuka port 53, 80, 443, dan 2268 serta melayani lalu lintas CDN, jadi CashPilot menolaknya."
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "Daftarkan setiap BEACON di app.blockcast.network dengan Hardware ID dan Challenge Key yang ditampilkan `blockcastd init`. Poin dimulai setelah 24 jam online."
-  source: "51c8a4248e24"
+  text: "Daftarkan setiap BEACON di https://app.blockcast.network/?referral-code=GQ5pYd dengan Hardware ID dan Challenge Key yang ditampilkan `blockcastd init`. Poin dimulai setelah 24 jam online."
+  source: "413cf0b00028"
 blockcast.rating.cons.0.text:
   text: "Dokumentasi BEACON mencantumkan reward sebagai segera hadir dan tidak memberikan metode maupun jadwal tarik dana."
   source: "72e4c2cc9d27"
@@ -329,8 +329,8 @@ bytelixir.docker.env.BYTELIXIR_XSRF_TOKEN.description:
   text: "Di lokasi yang sama → cari <code>XSRF-TOKEN</code> → salin Value-nya (opsional)"
   source: "e638c59de75d"
 bytelixir.earnings.notes:
-  text: "Penghasilan bervariasi menurut lokasi ($2-50/bulan). Tidak ada image Docker. Memerlukan aplikasi desktop atau aplikasi Android."
-  source: "9c8718533f05"
+  text: "Penghasilan bervariasi menurut lokasi. Tidak ada image Docker. Memerlukan aplikasi desktop atau aplikasi Android."
+  source: "308217a3029f"
 bytelixir.payment.frequency:
   text: "Sesuai permintaan"
   source: "be820103712e"
@@ -404,8 +404,8 @@ clore-ai.short_description:
   text: "Marketplace GPU - sewakan GPU NVIDIA, dibayar dalam CLORE, BTC, atau stablecoin USD"
   source: "a124538d51cc"
 clore-ai.earnings.notes:
-  text: "Hanya dibayar untuk menit yang disewa, dengan harga yang Anda tetapkan. Ujung atas kisaran, $490, adalah batas atas versi Clore sendiri untuk satu RTX 4090 yang disewakan per menit ('hingga ~$490/bulan'); kartu yang lebih kecil menghasilkan lebih sedikit dan kartu yang menganggur tidak menghasilkan apa pun. Clore mengambil 5% (on-demand) atau 1.25% (spot) dari setiap sewa, ditambah 15% jika penyewa membayar dengan BTC, USDT, atau USDC alih-alih CLORE."
-  source: "d13b02266fce"
+  text: "Hanya dibayar untuk menit yang disewa, dengan harga yang Anda tetapkan. Ujung atas kisaran adalah batas atas versi Clore sendiri untuk satu RTX 4090 yang disewakan per menit; kartu yang lebih kecil menghasilkan lebih sedikit dan kartu yang menganggur tidak menghasilkan apa pun. Clore mengambil 5% (on-demand) atau 1.25% (spot) dari setiap sewa, ditambah 15% jika penyewa membayar dengan BTC, USDT, atau USDC alih-alih CLORE."
+  source: "67f9521b33e6"
 clore-ai.payment.minimum_payout:
   text: "200 CLORE"
   source: "c1424a955e0e"
@@ -458,8 +458,8 @@ clore-ai.rating.cons.2.text:
   text: "Pembayaran hanya dalam kripto (CLORE, BTC, USDT, atau USDC), dan Clore mengambil tambahan 15% dari sewa yang dibayar penyewa dengan BTC, USDT, atau USDC, kecuali host mengunci CLORE untuk memangkasnya."
   source: "3c92c0ec25bd"
 clore-ai.rating.cons.3.text:
-  text: "Host hanya dibayar untuk menit yang disewa, dan angka Clore untuk RTX 4090 adalah batas atas (\"hingga ~$490/bulan\") untuk satu kartu."
-  source: "7c9e0446e764"
+  text: "Host hanya dibayar untuk menit yang disewa, dan penghasilan yang dikutip Clore untuk RTX 4090 adalah batas atas untuk satu kartu."
+  source: "2f54757dc72f"
 clore-ai.rating.cons.4.text:
   text: "Penggunaan dasar tidak memerlukan KYC, tetapi Clore dapat meminta verifikasi identitas untuk penarikan besar atau kasus kepatuhan."
   source: "273c4f99bf2e"
@@ -932,8 +932,8 @@ grass.disclosure.account_rules:
   text: "Hanya IP residensial; Grass membagikan reward melalui airdrop berkala berbasis epoch, bukan tarik dana berkelanjutan, dan alokasi Stage 2 yang tidak diklaim kedaluwarsa pada 22 Januari 2027."
   source: "a6b71e4a7bb6"
 grass.rating.cons.0.text:
-  text: "Reward hanya datang melalui musim airdrop. Operator node lama melaporkan perkiraan musim 2 di kisaran beberapa dolar hingga belasan dolar."
-  source: "ebf2e9c97963"
+  text: "Reward hanya datang melalui musim airdrop. Operator node lama melaporkan perkiraan musim 2 yang kecil."
+  source: "68659159e8b6"
 grass.rating.cons.1.text:
   text: "Airdrop pertama menuai protes karena reward per poin yang kecil, terbagi ke lebih dari dua juta pengguna."
   source: "9ff2dd4985d5"
@@ -1271,8 +1271,8 @@ ionet.short_description:
   text: "Jaringan GPU terdesentralisasi untuk AI - memerlukan GPU NVIDIA"
   source: "fe3c9f266aaf"
 ionet.earnings.notes:
-  text: "Memerlukan GPU NVIDIA dengan VRAM 8GB+. Klaim untuk RTX 4090 sebesar $500-1000/bulan (kemungkinan lebih rendah dalam praktiknya)."
-  source: "758e456cefa1"
+  text: "Memerlukan GPU NVIDIA dengan VRAM 8GB+. Klaim penghasilan untuk RTX 4090 kemungkinan lebih tinggi daripada yang dihasilkannya dalam praktik."
+  source: "a1785612d959"
 ionet.payment.frequency:
   text: "Berbasis epoch"
   source: "75743e03bad2"
@@ -2414,8 +2414,8 @@ nodle.referral.bonus.referrer:
   text: "Reward NODL untuk setiap pengguna aktif baru yang bergabung melalui undangan (Nodle tidak memublikasikan jumlahnya)"
   source: "03308fe33661"
 nodle.rating.cons.0.text:
-  text: "Seorang pengulas melaporkan sekitar $3 yang diperoleh selama tiga hingga empat tahun; yang lain melaporkan penghasilan harian turun tajam."
-  source: "70cce6bcf8bc"
+  text: "Seorang pengulas melaporkan penghasilan yang sangat kecil selama tiga hingga empat tahun; yang lain melaporkan penghasilan harian turun tajam."
+  source: "c8eb48c9ffdb"
 nodle.rating.cons.1.text:
   text: "Reward hanya berupa token NODL. Klaim reward yang tertunda memerlukan sedikit NODL yang tersedia untuk membayar biayanya."
   source: "d8598fdc3244"
@@ -3146,8 +3146,8 @@ salad.short_description:
   text: "Berbagi GPU untuk AI - hanya Windows, pembayaran kartu hadiah atau tunai"
   source: "4665796e0965"
 salad.earnings.notes:
-  text: "Penghasilan bergantung pada model GPU dan ketersediaan pekerjaan. RTX 3060 ~$1-3/hari. Hanya Windows. Aplikasi native, tidak mendukung Docker. Dapat ditukar dengan kartu hadiah, game, atau PayPal."
-  source: "7d2dd00d66b6"
+  text: "Penghasilan bergantung pada model GPU dan ketersediaan pekerjaan. Hanya Windows. Aplikasi native, tidak mendukung Docker. Dapat ditukar dengan kartu hadiah, game, atau PayPal."
+  source: "578d914d4136"
 salad.payment.frequency:
   text: "Sesuai permintaan"
   source: "be820103712e"
@@ -3410,8 +3410,8 @@ srbminer-multi.docker.runtime_reason:
   text: "gVisor tidak dapat meneruskan GPU ke layanan ini."
   source: "302a2b5c988f"
 srbminer-multi.earnings.notes:
-  text: "Perkiraan kotor sebelum biaya listrik. Pada 2026-11-25 hashrate.no memperkirakan sekitar $2.45 per hari untuk Pearl dengan RTX 4070 yang menarik daya sekitar 142 W. Kami belum mengukurnya. Pearl adalah koin baru, dan harga serta tingkat kesulitannya berubah cepat. Periksa konsumsi daya GPU Anda dan harga listrik Anda untuk melihat apakah ini menguntungkan."
-  source: "e7b856e43825"
+  text: "Perkiraan kotor sebelum biaya listrik. Kami belum mengukurnya. Pearl adalah koin baru, dan harga serta tingkat kesulitannya berubah cepat. Periksa konsumsi daya GPU Anda dan harga listrik Anda untuk melihat apakah ini menguntungkan."
+  source: "f91c1fb28502"
 srbminer-multi.payment.minimum_payout:
   text: "1 PRL (HeroMiners)"
   source: "4b77c18046d5"
@@ -3644,8 +3644,8 @@ supportxmr.rating.pros.0.text:
   text: "Penyiapan SupportXMR meminta alamat pembayaran Monero sebagai nama pengguna penambangan."
   source: "f54e5334cb91"
 swarm-bee.description:
-  text: "Swarm adalah jaringan penyimpanan dan distribusi konten terdesentralisasi di Gnosis Chain. Jalankan node penuh Bee resmi dari Ethereum Swarm untuk menyimpan potongan data terenkripsi dan ikut putaran redistribusi penyimpanan demi reward xBZZ. Anda harus menyediakan endpoint RPC Gnosis Chain dan men-stake minimal 10 xBZZ (tidak dapat dikembalikan) sebelum node bisa menghasilkan, serta menyimpan sedikit xDAI di dompet node untuk biaya gas. Dalam laporan State of the Network Swarm Juli 2026, node aktif dengan stake rata-rata mendapat 11.14 xBZZ per bulan (di bawah $1/bulan pada harga yang teramati)."
-  source: "c4129baebce2"
+  text: "Swarm adalah jaringan penyimpanan dan distribusi konten terdesentralisasi di Gnosis Chain. Jalankan node penuh Bee resmi dari Ethereum Swarm untuk menyimpan potongan data terenkripsi dan ikut putaran redistribusi penyimpanan demi reward xBZZ. Anda harus menyediakan endpoint RPC Gnosis Chain dan men-stake minimal 10 xBZZ (tidak dapat dikembalikan) sebelum node bisa menghasilkan, serta menyimpan sedikit xDAI di dompet node untuk biaya gas."
+  source: "5ae7d7161c7e"
 swarm-bee.short_description:
   text: "Node penyimpanan Ethereum Swarm Bee: image Docker resmi, dapatkan xBZZ di Gnosis Chain"
   source: "c9850d1746b0"
@@ -3710,8 +3710,8 @@ swarm-bee.docker.critical_volumes.0.holds:
   text: "Keystore Ethereum/Gnosis node yang terenkripsi, status chequebook, dan penyimpanan potongan data lokal. Kehilangan keystore berarti kehilangan akses ke dompet node, chequebook, dan xBZZ yang di-stake."
   source: "52ff04353a3b"
 swarm-bee.earnings.notes:
-  text: "Dalam laporan State of the Network Swarm Juli 2026, node aktif dengan stake rata-rata mendapat 11.14 xBZZ per bulan (di bawah $1/bulan pada harga yang teramati). Reward dimenangkan dalam putaran redistribusi penyimpanan yang bersifat probabilistik dan memerlukan stake 10 xBZZ yang tidak dapat dikembalikan."
-  source: "316aa61783bc"
+  text: "Reward dimenangkan dalam putaran redistribusi penyimpanan yang bersifat probabilistik dan memerlukan stake 10 xBZZ yang tidak dapat dikembalikan. Nilai dolarnya berubah mengikuti harga xBZZ."
+  source: "0d8c7cbe532d"
 swarm-bee.payment.frequency:
   text: "Atas permintaan (putaran redistribusi)"
   source: "2c4965eaa578"
@@ -3980,8 +3980,8 @@ traffmonetizer.rating.cons.2.text:
   text: "Hanya kripto atau transfer bank mulai $1.000; PayPal sudah tidak ada, dan permintaan hanya membayar dalam dolar bulat."
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "Empat pengulas Trustpilot dari 2023 hingga 2025 melaporkan penghasilan yang sangat lambat, seperti satu sen per hari di empat perangkat, atau hampir dua tahun untuk mencapai $10."
-  source: "16701da2a495"
+  text: "Empat pengulas Trustpilot dari 2023 hingga 2025 melaporkan penghasilan yang sangat lambat, salah satunya di empat perangkat."
+  source: "63f9f1b64225"
 traffmonetizer.rating.cons.4.text:
   text: "Ketentuannya mengizinkan Traffmonetizer menangguhkan akun dan membatalkan penghasilan yang terkumpul jika mencurigai informasi akun tidak akurat."
   source: "9c1973b88b5e"
@@ -4031,8 +4031,8 @@ unmineable.docker.env.WALLET.description:
   text: "Alamat publik Anda untuk koin tersebut. Koin yang memerlukan memo atau tag tidak didukung."
   source: "8f546391732c"
 unmineable.earnings.notes:
-  text: "Perkiraan kotor sebelum biaya listrik, dibayar dalam koin Anda dengan kurs konversi unMineable. Pada 2026-11-25, 1 kH/s RandomX bernilai sekitar $1 per bulan. CPU desktop dengan separuh thread-nya bisa menarik daya tambahan 30 hingga 50 W. Periksa pemakaian Anda yang sebenarnya dan harga listrik untuk melihat apakah ini menguntungkan."
-  source: "cfe83489865c"
+  text: "Perkiraan kotor sebelum biaya listrik, dibayar dalam koin Anda dengan kurs konversi unMineable. Penghasilan sebanding dengan hashrate RandomX Anda. CPU desktop dengan separuh thread-nya bisa menarik daya tambahan 30 hingga 50 W. Periksa pemakaian Anda yang sebenarnya dan harga listrik untuk melihat apakah ini menguntungkan."
+  source: "5ee68e178ae8"
 unmineable.payment.minimum_payout:
   text: "Ditetapkan per koin oleh unMineable (0.03 XMR pada 2026-11-26)"
   source: "490f58bdea80"
@@ -4352,8 +4352,8 @@ xmrig.docker.env.RANDOMX_MODE.label:
   text: "Mode RandomX"
   source: "bbfb4f45c178"
 xmrig.earnings.notes:
-  text: "Perkiraan kotor sebelum biaya listrik. Pada 2026-11-25, 1 kH/s bernilai sekitar $1 per bulan pada harga XMR dan tingkat kesulitan jaringan yang teramati. CPU desktop dengan separuh thread-nya bisa menarik daya tambahan 30 hingga 50 W. Periksa pemakaian Anda yang sebenarnya dan harga listrik untuk melihat apakah ini menguntungkan."
-  source: "917ca0ef4712"
+  text: "Perkiraan kotor sebelum biaya listrik. Penghasilan sebanding dengan hashrate Anda dan berubah mengikuti harga XMR serta tingkat kesulitan jaringan. CPU desktop dengan separuh thread-nya bisa menarik daya tambahan 30 hingga 50 W. Periksa pemakaian Anda yang sebenarnya dan harga listrik untuk melihat apakah ini menguntungkan."
+  source: "79795e362f36"
 xmrig.payment.minimum_payout:
   text: "0.003 XMR (MoneroOcean, setelah Anda menurunkannya)"
   source: "69f37901c92d"
@@ -4424,8 +4424,8 @@ antgain.docker.setup:
   text: "Salin kunci API dari Account Settings di dasbor AntGain. Setiap mesin memerlukan volume sendiri: AntGain melarang menyalin data node atau volume Docker ke perangkat aktif lain. CashPilotClub mengatur ANTGAIN_DOCKER_AUTO_UPDATE ke 0, sehingga kontainer tidak mengganti klien versi tetap saat start. AntGain tetap dapat memperbarui klien yang sedang berjalan."
   source: "a3250d152c3b"
 antgain.earnings.notes:
-  text: "AntGain tidak memublikasikan tarif per GB maupun angka penghasilan. AntGain menyatakan bahwa lalu lintas yang ditampilkan bukan nilai uang, penghasilan bergantung pada permintaan dan lalu lintas yang tercatat, dan node yang terhubung bisa mengalami periode tanpa lalu lintas. Batas atas $1 adalah angka sementara yang hati-hati, bukan hasil pengukuran. Belum diukur di armada kami sendiri."
-  source: "060304ac1151"
+  text: "AntGain tidak memublikasikan tarif per GB maupun angka penghasilan. AntGain menyatakan bahwa lalu lintas yang ditampilkan bukan nilai uang, penghasilan bergantung pada permintaan dan lalu lintas yang tercatat, dan node yang terhubung bisa mengalami periode tanpa lalu lintas. Ujung atas kisaran adalah angka sementara yang hati-hati, bukan hasil pengukuran. Belum diukur di armada kami sendiri."
+  source: "05a4159edeac"
 antgain.payment.frequency:
   text: "Sesuai permintaan"
   source: "be820103712e"
@@ -4508,8 +4508,8 @@ kryptex-etc.docker.runtime_reason:
   text: "gVisor tidak dapat meneruskan GPU ke layanan ini."
   source: "302a2b5c988f"
 kryptex-etc.earnings.notes:
-  text: "Perkiraan kami, bukan angka dari Kryptex, sebelum biaya listrik. Pada 2026-12-09 jaringan ETC berjalan di sekitar 151 TH/s, satu blok membayar 1.6384 ETC kira-kira setiap 13.75 detik, dan harga ETC sekitar $4.66. Kartu 60 MH/s saat itu menghasilkan sekitar 0.004 ETC per hari, sekitar $0.02, atau sekitar $0.57 dalam 30 hari, sebelum biaya pool 1% dan biaya miner 0.65%. Penghasilan sebanding dengan hashrate, jadi $1 per bulan memerlukan sekitar 100 MH/s. Kryptex menyatakan penambangan ETC dengan GPU tidak berguna karena tingkat kesulitan jaringan yang tinggi. Biaya listrik biasanya lebih besar daripada nilai koin yang dihasilkan."
-  source: "723d2082cb17"
+  text: "Penghasilan ini belum dikurangi biaya listrik. Penghasilan sebanding dengan hashrate dan berubah mengikuti harga ETC serta tingkat kesulitan jaringan. Biaya pool 1% dan biaya miner 0.65% dipotong dari penghasilan itu. Kryptex menyatakan penambangan ETC dengan GPU tidak berguna karena tingkat kesulitan jaringan yang tinggi. Biaya listrik biasanya lebih besar daripada nilai koin yang dihasilkan."
+  source: "e99f0afa7c4e"
 kryptex-etc.payment.minimum_payout:
   text: "0.00001 BTC melalui Lightning (metode lain bervariasi)"
   source: "134616d8ae98"
@@ -4601,8 +4601,8 @@ trees-app.short_description:
   text: "Aplikasi berbagi bandwidth - $0.10/GB di desktop, minimum $5 melalui Tremendous"
   source: "90ef2a69e45d"
 trees-app.earnings.notes:
-  text: "Pusat bantuan menyebut $0.10 per GB yang dibagikan di desktop, dan menyatakan penghasilan bergantung pada kecepatan internet dan permintaan di daerah Anda. $3 per bulan setara dengan 30 GB pada tarif itu. llms.txt di situsnya mengklaim $10-30 per bulan per perangkat, yang memerlukan 100-300 GB per bulan pada tarif yang dipublikasikan. Belum diukur di armada kami sendiri. Beberapa pengulas Google Play melaporkan lebih dari batas atas ini, misalnya $7 dalam sebulan, tetapi angka mereka mungkin sudah termasuk bonus pendaftaran $2 dan penghasilan referal."
-  source: "10851ce5b7a4"
+  text: "Pusat bantuan menyebut $0.10 per GB yang dibagikan di desktop, dan menyatakan penghasilan bergantung pada kecepatan internet dan permintaan di daerah Anda, sehingga penghasilan sebuah perangkat bergantung pada berapa GB yang dibagikannya. Belum diukur di armada kami sendiri. Penghasilan yang dilaporkan pengulas Google Play mungkin sudah termasuk bonus pendaftaran $2 dan penghasilan referal."
+  source: "6c13abe1513f"
 trees-app.payment.frequency:
   text: "Sesuai permintaan"
   source: "be820103712e"
@@ -4661,8 +4661,8 @@ trees-app.rating.cons.8.text:
   text: "Kebijakan privasi mencantumkan data tanda pengenal resmi pemerintah dan pemeriksaan sanksi jika diwajibkan."
   source: "fe2e4895f99b"
 trees-app.rating.cons.9.text:
-  text: "llms.txt di situsnya mengklaim $10-30 per bulan per perangkat. Dengan tarif $0.10/GB dari pusat bantuan, itu memerlukan 100-300 GB yang dibagikan per bulan."
-  source: "8aeacd01f0d0"
+  text: "llms.txt di situsnya mengklaim angka penghasilan bulanan per perangkat yang memerlukan 100-300 GB yang dibagikan per bulan dengan tarif $0.10/GB dari pusat bantuan."
+  source: "121e0c9eeac2"
 trees-app.rating.cons.10.text:
   text: "Beberapa pengulas Google Play mengatakan penghasilan melambat tajam setelah pencairan pertama atau saat mendekati minimum $5."
   source: "d6ad2f615282"
@@ -4670,8 +4670,8 @@ trees-app.rating.cons.11.text:
   text: "Domain Trees App didaftarkan pada Maret 2025."
   source: "b00e85daf867"
 trees-app.rating.pros.0.text:
-  text: "Beberapa pengulas Google Play mengatakan mereka mencairkan dana antara Juli dan Desember 2026, misalnya \"sudah mencairkan 7 dolar dalam sebulan\" (2 November) dan \"dapat $5 dalam tiga hari lalu dicairkan\" (18 Juli)."
-  source: "1ea300be239d"
+  text: "Beberapa pengulas Google Play mengatakan mereka mencairkan dana antara Juli dan Desember 2026, misalnya dalam ulasan tanggal 18 Juli dan 2 November."
+  source: "357473be8b95"
 trees-app.rating.pros.1.text:
   text: "Pencairan bisa melalui PayPal, rekening bank, atau kartu hadiah, tergantung wilayah."
   source: "b6f4d11d7143"

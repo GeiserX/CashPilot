@@ -1,0 +1,9 @@
+date,period_start,kind,service,coin,amount,usd_rate,usd_value,local_currency,local_rate,local_value,method
+2025-11-13,,payout,ocean,BTC,0.00012345,,,EUR,0.9,,wallet
+2025-11-15,2025-11-13,earned,honeygain,USD,5,1,5,EUR,0.92,4.6,
+2025-11-15,2025-11-13,accrued,ocean,BTC,0.00012345,100000,12.345,EUR,0.92,11.3574,
+2025-11-15,2025-11-13,accrued,unmineable,KAS,2.5,,,EUR,0.92,,
+2025-11-16,,payout,honeygain,USD,12.5,1,12.5,EUR,0.92,11.5,card
+2025-11-17,2025-11-16,earned,honeygain,USD,1,1,1,EUR,0.95,0.95,
+2025-11-17,2025-11-15,accrued,unmineable,KAS,0.5,0.5,0.25,EUR,0.95,0.2375,
+2025-11-17,,payout,mysterium,MYST,8,0.25,2,EUR,0.95,1.9,crypto

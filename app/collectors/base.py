@@ -139,6 +139,7 @@ class BaseCollector(abc.ABC):
     """
 
     platform: str = ""
+    account_id: str | None = None
 
     def __init__(self) -> None:
         self._client: httpx.AsyncClient | None = None

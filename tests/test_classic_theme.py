@@ -209,7 +209,8 @@ def test_schema_version_counts_the_theme_column():
     # 14 added the theme column; 15 added the Activity tables; 16 added import_drafts;
     # 17 added health_events.worker_id; 18 added audit_events; 19 added device_identities;
     # 20 added device_identities.holders; 21 added earnings.payout_address and daily_low.
-    assert database.SCHEMA_VERSION == 21
+    # 22 added source account IDs and owner-approved earnings mappings.
+    assert database.SCHEMA_VERSION == 22
 
 
 def test_classic_success_hover_stays_white_but_not_on_claim_icons():

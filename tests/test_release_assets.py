@@ -408,9 +408,9 @@ def tagged_release(release):
     return release
 
 
-def _ship(release, *, fail_upload="", bundle_extra="first", bundle_sha=None):
+def _ship(release, *, fail_upload="", bundle_extra="first", bundle_sha=None, build=None, tag_commit=None):
     tmp_path, _ = release
-    checkout = _git(tmp_path, "rev-parse", "HEAD")
+    checkout = build or _git(tmp_path, "rev-parse", "HEAD")
     runner = tmp_path / "runner"
     assets = runner / "assets"
     assets.mkdir(parents=True, exist_ok=True)
@@ -430,6 +430,7 @@ def _ship(release, *, fail_upload="", bundle_extra="first", bundle_sha=None):
         TAG="v99.1.0",
         RELEASE_ID="10",
         GITHUB_SHA=checkout,
+        TAG_COMMIT=tag_commit or checkout,
         BUNDLE=str(bundle),
         FAIL_UPLOAD=fail_upload,
     )
@@ -552,6 +553,7 @@ def test_publish_job_resolves_one_release_id(release, state, expected):
         assert draft["id"] == "draft"
         assert draft["if"] == "!steps.release-state.outputs.id"
         assert ship["env"]["RELEASE_ID"] == "${{ steps.release-state.outputs.id || steps.draft.outputs.id }}"
+        assert ship["env"]["TAG_COMMIT"] == "${{ steps.tag.outputs.commit }}"
 
 
 def test_identical_assets_attested_at_another_commit_block_publication(tagged_release):
