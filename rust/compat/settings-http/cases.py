@@ -225,19 +225,24 @@ def scenarios():
     yield from workers()
     for path in ("/api/restore", "/api/restore/upload"):
         yield Scenario("restore", list(denied("POST", path)))
-    yield Scenario("api-docs", [
-        *denied("GET", "/api/openapi.json"),
-        *(Step("GET", "/api/docs", 403, role) for role in ("fleet", "reader", "viewer", "writer")),
-    ])
+    yield Scenario(
+        "api-docs",
+        [
+            *denied("GET", "/api/openapi.json"),
+            *(Step("GET", "/api/docs", 403, role) for role in ("fleet", "reader", "viewer", "writer")),
+        ],
+    )
     # Tower receives a synthetic route inventory including the hidden GETs.
     # ASGI generates its own document from registered routes in reference.py.
     hidden = {path: {"get": {}} for path in ("/api/docs", "/api/openapi.json")}
-    sample = {"get": {
-        "operationId": "sample",
-        "summary": "Sample observation",
-        "responses": {"204": {"description": "No sample"}},
-        "x-sample": {"labels": ["zeta", "alpha"], "enabled": False},
-    }}
+    sample = {
+        "get": {
+            "operationId": "sample",
+            "summary": "Sample observation",
+            "responses": {"204": {"description": "No sample"}},
+            "x-sample": {"labels": ["zeta", "alpha"], "enabled": False},
+        }
+    }
     for paths in (hidden, {**hidden, "/api/sample": sample}):
         schema = {"openapi": "3.1.0", "info": {"title": "Sample", "version": "1"}, "paths": paths}
         yield Scenario("api-docs", [Step("GET", "/api/openapi.json")], {"schema": schema})
@@ -245,18 +250,22 @@ def scenarios():
     # A declared slot makes the service known. There is no stored setting.
     health = "/api/credentials/health"
     clear = "/api/config/sample"
-    yield Scenario("service-settings", [
-        Step("GET", health, 401, None),
-        Step("GET", health, 403, "fleet"),
-        Step("GET", health, 403, "reader"),
-        Step("GET", health, role="viewer"),
-        Step("GET", health, role="writer"),
-        *denied("DELETE", clear),
-        Step("DELETE", "/api/config/missing", 404),
-        Step("DELETE", clear),
-        Step("DELETE", clear),
-        Step("GET", health),
-    ], {"services": [{"slug": "sample", "fields": [{"name": "slot"}]}]})
+    yield Scenario(
+        "service-settings",
+        [
+            Step("GET", health, 401, None),
+            Step("GET", health, 403, "fleet"),
+            Step("GET", health, 403, "reader"),
+            Step("GET", health, role="viewer"),
+            Step("GET", health, role="writer"),
+            *denied("DELETE", clear),
+            Step("DELETE", "/api/config/missing", 404),
+            Step("DELETE", clear),
+            Step("DELETE", clear),
+            Step("GET", health),
+        ],
+        {"services": [{"slug": "sample", "fields": [{"name": "slot"}]}]},
+    )
 
 
 def select(group):

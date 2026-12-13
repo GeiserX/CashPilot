@@ -27,22 +27,33 @@ def sample_schema(app, fixture):
 
     from fastapi import APIRouter, Response
     from fastapi.openapi.utils import get_openapi
+
     from app.routers import api_docs
 
     # Only the choice of inventory is shared. Generate the document independently
     # with FastAPI, including the reference router's two hidden GETs.
     router = APIRouter()
     if "/api/sample" in fixture["schema"]["paths"]:
+
         @router.get(
-            "/api/sample", operation_id="sample", summary="Sample observation",
-            status_code=204, response_class=Response, response_description="No sample",
+            "/api/sample",
+            operation_id="sample",
+            summary="Sample observation",
+            status_code=204,
+            response_class=Response,
+            response_description="No sample",
             openapi_extra={"x-sample": {"labels": ["zeta", "alpha"], "enabled": False}},
         )
         async def sample():
             raise AssertionError("Schema metadata only")
 
-    generate = partial(get_openapi, title="Sample", version="1", openapi_version="3.1.0",
-                       routes=[*api_docs.router.routes, *router.routes])
+    generate = partial(
+        get_openapi,
+        title="Sample",
+        version="1",
+        openapi_version="3.1.0",
+        routes=[*api_docs.router.routes, *router.routes],
+    )
     with patch.object(app, "openapi", generate):
         yield
 
@@ -53,8 +64,10 @@ def applied_report(facts):
     # Project a previously observed state. Never call enable() or apply_fence().
     if facts["applied"] is not True:
         raise AssertionError("Expected an applied observation")
-    inventory = [SimpleNamespace(name=row["name"], labels={}, status="running" if row["running"] else "exited")
-                 for row in facts["outside"]]
+    inventory = [
+        SimpleNamespace(name=row["name"], labels={}, status="running" if row["running"] else "exited")
+        for row in facts["outside"]
+    ]
     state = {"mode": lan_fence.MODE_ON, "network": lan_fence.NETWORK_NAME}
     with (
         patch.object(lan_fence, "_state", state),
@@ -153,8 +166,7 @@ async def scenario_storage(scenario):
     from app import collectors, database, main
 
     if not any(
-        step.path == "/api/credentials/health" or step.path.startswith("/api/config/")
-        for step in scenario.steps
+        step.path == "/api/credentials/health" or step.path.startswith("/api/config/") for step in scenario.steps
     ):
         try:
             await seed(database, scenario.fixture)
@@ -248,8 +260,9 @@ async def observe(scenarios):
                         for step in scenario.steps:
                             caller.return_value = {"uid": 1, "u": "sample", "r": step.role} if step.role else None
                             response = await client.request(step.method, step.path, json=step.body)
-                            replies.append([response.status_code, response.headers.get("content-type"),
-                                            response.content.decode()])
+                            replies.append(
+                                [response.status_code, response.headers.get("content-type"), response.content.decode()]
+                            )
     return replies
 
 
