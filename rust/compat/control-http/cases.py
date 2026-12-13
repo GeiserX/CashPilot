@@ -518,8 +518,14 @@ def import_observation(body):
 def successful_controls():
     # "url" is just a presence marker except in the directory's URI parser.
     # These workers have no transport. Their only state is this request's snapshot.
-    worker = {"id": 7, "name": "Sample", "status": "online", "url": "synthetic",
-              "system_info": "{}", "containers": "[]"}
+    worker = {
+        "id": 7,
+        "name": "Sample",
+        "status": "online",
+        "url": "synthetic",
+        "system_info": "{}",
+        "containers": "[]",
+    }
     first = {"instance": 1, "name": "sample-one", "logs": [{"text": "ready\n"}]}
     second = {"instance": 2, "name": "sample-two", "logs": [{"text": "old\n"}, {"text": "tail\n"}]}
     # One line beyond each limit makes off-by-one errors visible in the body.
@@ -527,8 +533,11 @@ def successful_controls():
     capped_tail = {**second, "logs": [{"text": "omit\n" + "line\n" * 1000}]}
 
     def lifecycle(*copies, directory=False):
-        row = {**worker, "lifecycle": {"sample": {"copies": copies}},
-               "containers": json.dumps([{"slug": "sample", "instance": c["instance"]} for c in copies])}
+        row = {
+            **worker,
+            "lifecycle": {"sample": {"copies": copies}},
+            "containers": json.dumps([{"slug": "sample", "instance": c["instance"]} for c in copies]),
+        }
         if directory:
             row["url"] = "https://fixture.invalid"
         return {"workers": [row]}
@@ -549,17 +558,35 @@ def successful_controls():
 
     # Compare actual worker responses rather than validation receipts.
     for command in ("start", "stop", "restart", "remove"):
-        yield Case("worker-directory", "POST", "/api/workers/7/command", role="writer",
-                   body={"command": command, "slug": "sample"},
-                   fixture=lifecycle(first, directory=True), incomplete=True)
+        yield Case(
+            "worker-directory",
+            "POST",
+            "/api/workers/7/command",
+            role="writer",
+            body={"command": command, "slug": "sample"},
+            fixture=lifecycle(first, directory=True),
+            incomplete=True,
+        )
 
-    reward = {"slug": "sample", "name": "Sample", "daily_reward": {
-        "exists": True, "what": "Daily reward", "window": "day", "claim": "dashboard",
-        "auto_claim": {"verdict": "allowed"},
-    }}
+    reward = {
+        "slug": "sample",
+        "name": "Sample",
+        "daily_reward": {
+            "exists": True,
+            "what": "Daily reward",
+            "window": "day",
+            "claim": "dashboard",
+            "auto_claim": {"verdict": "allowed"},
+        },
+    }
     paused = {"auto_enabled": 1, "account": 1, "paused": "captcha", "failures": 2, "posts": 1}
-    cached = {"status_at": "2024-03-01T11:59:30+00:00", "status_account": 1, "status_due": 1,
-              "status_amount": 2.5, "status_currency": "PTS"}
+    cached = {
+        "status_at": "2024-03-01T11:59:30+00:00",
+        "status_account": 1,
+        "status_due": 1,
+        "status_amount": 2.5,
+        "status_currency": "PTS",
+    }
     for action, state, outcome in [
         ("check", {}, {"result": "due", "amount": 3.5, "currency": "PTS"}),
         ("check", {}, {"result": "not_due"}),
@@ -568,37 +595,68 @@ def successful_controls():
         ("resume", {**paused, "hold_until": "2024-03-01T13:00:00+00:00"}, None),
     ]:
         observation = {"adapter": True, "account": 1, "status": outcome}
-        yield Case("claims", "POST", f"/api/claims/sample/{action}", fixture={
-            "now": "2024-03-01T12:00:00+00:00", "services": [reward], "in_use": ["sample"],
-            "observations": {"sample": observation}, "seed": {"claim_state": {"sample": state}},
-        })
+        yield Case(
+            "claims",
+            "POST",
+            f"/api/claims/sample/{action}",
+            fixture={
+                "now": "2024-03-01T12:00:00+00:00",
+                "services": [reward],
+                "in_use": ["sample"],
+                "observations": {"sample": observation},
+                "seed": {"claim_state": {"sample": state}},
+            },
+        )
 
     draft = {"slug": "mysterium", "source": "money4band", "imported_at": "2024-03-01 12:00:00", "keys": []}
     preview = {"files": [{"name": "example", "content": '{"apps":{"mystnode":{"enabled":true}}}'}]}
-    yield Case("import", "POST", "/api/import/preview", body=preview,
-               fixture={**import_observation(preview), "import_drafts": [draft]})
+    yield Case(
+        "import",
+        "POST",
+        "/api/import/preview",
+        body=preview,
+        fixture={**import_observation(preview), "import_drafts": [draft]},
+    )
     for query in ("", "?worker_id=7"):
         # The explicit selection would be ambiguous if the handler ignored it.
         others = [{**worker, "id": 8, "name": "Other", "can_command": True}] if query else []
-        yield Case("import", "POST", "/api/import/drafts/mysterium/deploy" + query,
-                   body={} if query else "", fixture={
-                       "import_drafts": [draft],
-                       "workers": [*others, {**worker, "can_command": True, "system_info": '{"features":["fence_gated"]}'}],
-                       "deploy_observations": [{"slug": "mysterium", "worker_id": 7, "container_id": "draft-copy"}],
-                   })
+        yield Case(
+            "import",
+            "POST",
+            "/api/import/drafts/mysterium/deploy" + query,
+            body={} if query else "",
+            fixture={
+                "import_drafts": [draft],
+                "workers": [*others, {**worker, "can_command": True, "system_info": '{"features":["fence_gated"]}'}],
+                "deploy_observations": [{"slug": "mysterium", "worker_id": 7, "container_id": "draft-copy"}],
+            },
+        )
         observed = {"anyone-protocol": {"container_id": "direct-copy"}}
-        yield Case("deployment", "POST", "/api/deploy/anyone-protocol" + query,
-                   body={"instances": 1} if query else {},
-                   fixture={"workers": [*others, {**worker, "observations": observed}]})
+        yield Case(
+            "deployment",
+            "POST",
+            "/api/deploy/anyone-protocol" + query,
+            body={"instances": 1} if query else {},
+            fixture={"workers": [*others, {**worker, "observations": observed}]},
+        )
 
     record = {"slug": "bitping", "worker_id": 7, "spec": {"instances": 1, "route": {"proxy_id": 1}}}
     copy = {"slug": "bitping", "worker_id": 7, "rename_pending": True}
-    for copies in ([], [
-        {**copy, "proxy_id": 1}, {**copy, "proxy_id": 2, "stopped_by_cap": True},
-        {**copy, "proxy_id": 3}, {**copy, "proxy_id": 4, "rename_pending": False},
-    ]):
-        yield Case("deployment", "POST", "/api/deploy/bitping/device-names/copies?worker_id=7",
-                   fixture={"workers": [worker], "deployments": [record], "proxied_copies": copies})
+    for copies in (
+        [],
+        [
+            {**copy, "proxy_id": 1},
+            {**copy, "proxy_id": 2, "stopped_by_cap": True},
+            {**copy, "proxy_id": 3},
+            {**copy, "proxy_id": 4, "rename_pending": False},
+        ],
+    ):
+        yield Case(
+            "deployment",
+            "POST",
+            "/api/deploy/bitping/device-names/copies?worker_id=7",
+            fixture={"workers": [worker], "deployments": [record], "proxied_copies": copies},
+        )
 
 
 def select(suite, group):

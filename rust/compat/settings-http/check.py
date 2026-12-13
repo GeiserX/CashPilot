@@ -21,10 +21,17 @@ def replay(args, scenarios):
         env = {"HOME": str(work), "TMPDIR": str(work), "TZ": "UTC", "LC_ALL": "C"}
         reference = subprocess.check_output(
             [sys.executable, "-IB", HERE / "reference.py", work, args.group or ""],
-            stdin=subprocess.DEVNULL, cwd=args.source, env=env, timeout=120,
+            stdin=subprocess.DEVNULL,
+            cwd=args.source,
+            env=env,
+            timeout=120,
         )
         candidate = subprocess.check_output(
-            [args.candidate], input=payload, cwd=work, env=env, timeout=60,
+            [args.candidate],
+            input=payload,
+            cwd=work,
+            env=env,
+            timeout=60,
         )
     return json.loads(reference), json.loads(candidate)
 
@@ -56,8 +63,9 @@ def main():
         except (ValueError, TypeError) as error:
             failures.add(index)
             failed[group] += 1
-            print(f"#{index + 1} {group} {step.role or 'anonymous'} {step.method} {step.path} — {error}",
-                  file=sys.stderr)
+            print(
+                f"#{index + 1} {group} {step.role or 'anonymous'} {step.method} {step.path} — {error}", file=sys.stderr
+            )
     SERVER["coverage"]([step for _, step in cases], [step for s in recorded for step in s.steps], failures)
     for group, count in Counter(group for group, _ in cases).items():
         print(f"{group} matched {count - failed[group]}/{count}")

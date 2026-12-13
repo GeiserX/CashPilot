@@ -23,19 +23,23 @@ if hashlib.sha256(raw).hexdigest() != "5b3c3187eaf1305e2280671515d070726a39b1162
 
 tree = ast.parse(raw)
 tree.body = [
-    node for node in tree.body
+    node
+    for node in tree.body
     if getattr(node, "name", None) in {"_init_metrics", "_refresh_gauges", "_normalize_path"}
-    or (isinstance(node, ast.Assign) and node.targets[0].id in
-        {"_PATH_SLUG_RE", "_WORKER_ID_RE", "_KNOWN_PREFIXES"})
-    or (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
-        and node.target.id == "_REFRESH_TTL")
+    or (isinstance(node, ast.Assign) and node.targets[0].id in {"_PATH_SLUG_RE", "_WORKER_ID_RE", "_KNOWN_PREFIXES"})
+    or (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == "_REFRESH_TTL")
 ]
 collector = compile(tree, str(source), "exec")
 
 
 def render(data):
-    env = dict(contextlib=contextlib, re=re, _metrics={}, _last_refresh=-100,
-               time=SimpleNamespace(time=lambda: data.get("now", 0)))
+    env = dict(
+        contextlib=contextlib,
+        re=re,
+        _metrics={},
+        _last_refresh=-100,
+        time=SimpleNamespace(time=lambda: data.get("now", 0)),
+    )
     exec(collector, env)
     db = SimpleNamespace(
         list_workers=AsyncMock(return_value=data.get("workers", [])),
@@ -43,11 +47,14 @@ def render(data):
         get_deployments=AsyncMock(return_value=data.get("deployments", [])),
         get_health_scores=AsyncMock(return_value=data.get("health_scores", [])),
     )
-    app = SimpleNamespace(database=db, exchange_rates=SimpleNamespace(
-        to_usd=lambda amount, currency: amount if currency == "USD" else None))
+    app = SimpleNamespace(
+        database=db,
+        exchange_rates=SimpleNamespace(to_usd=lambda amount, currency: amount if currency == "USD" else None),
+    )
     catalog = SimpleNamespace(get_services=lambda: [None] * data.get("services_available_total", 0))
-    with patch.dict(sys.modules, {"app": app, "app.catalog": catalog}), patch(
-        "time.time", return_value=data.get("created_at", 0)
+    with (
+        patch.dict(sys.modules, {"app": app, "app.catalog": catalog}),
+        patch("time.time", return_value=data.get("created_at", 0)),
     ):
         env["_init_metrics"]()
         metrics = env["_metrics"]

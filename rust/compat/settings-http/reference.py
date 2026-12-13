@@ -37,8 +37,10 @@ def runtime_report(facts):
     runtimes = [{"name": row["name"], "gvisor": True, "hostnet": True} for row in rows]
     # The passing sample only needs a release label and a Boolean observation.
     # judge() constructs its explanations independently of the Tower fixture.
-    probes = [{"error": row["error"]} if "error" in row else {"release": "gvisor" if row["kernel"] else "", "dns": row["dns"]}
-              for row in rows]
+    probes = [
+        {"error": row["error"]} if "error" in row else {"release": "gvisor" if row["kernel"] else "", "dns": row["dns"]}
+        for row in rows
+    ]
     with (
         patch.object(check, "DNS_NAME", "fixture"),
         patch.object(check, "datetime", SimpleNamespace(now=lambda tz: datetime.fromtimestamp(0, tz))),
@@ -127,9 +129,11 @@ async def observe(scenarios):
         patch.object(version, "current", return_value="dev"),
     ):
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=main.app), base_url="http://fixture.invalid",
+            transport=httpx.ASGITransport(app=main.app),
+            base_url="http://fixture.invalid",
             headers={"Accept-Language": "en", "Accept-Encoding": "identity"},
-            trust_env=False, follow_redirects=False,
+            trust_env=False,
+            follow_redirects=False,
         ) as client:
             for scenario in scenarios:
                 fixture = scenario.fixture
@@ -138,15 +142,20 @@ async def observe(scenarios):
                     patch.object(database, "get_worker", AsyncMock(side_effect=workers.get)),
                     patch.object(database, "list_workers", AsyncMock(return_value=list(workers.values()))),
                     patch.object(catalog, "get_service", fixture.get("catalog", {}).get),
-                    patch.object(http_client, "async_client", lambda factory, timeout: report_client(workers, timeout)),
+                    patch.object(
+                        http_client,
+                        "async_client",
+                        lambda factory, timeout, workers=workers: report_client(workers, timeout),
+                    ),
                 ):
                     try:
                         await seed(database, fixture)
                         for step in scenario.steps:
                             caller.return_value = {"uid": 1, "u": "sample", "r": step.role} if step.role else None
                             response = await client.request(step.method, step.path, json=step.body)
-                            replies.append([response.status_code, response.headers.get("content-type"),
-                                            response.content.decode()])
+                            replies.append(
+                                [response.status_code, response.headers.get("content-type"), response.content.decode()]
+                            )
                     finally:
                         await database.close_shared()
     return replies
