@@ -5918,3 +5918,32 @@ rc=0; (guest_run) 2>/dev/null || rc=$?; echo "rc=$rc"
     assert ("link_cut" in out) is (tap == "up" and golden != "g")
     if not starts:
         assert out[-1] == "rc=1"
+
+
+@needs_flock
+def test_the_guards_ok_goes_out_with_the_network_its_pass_checked():
+    # A host address that changes during or after a pass, before net-changed
+    # moves gen, must not reach status.json beside that pass's ok: Desktop's
+    # PathMatches would take the old ok as one for the new network.
+    body = (
+        r"""
+eval "real_$(declare -f write_status)"
+"""
+        + _GUARD_DESKTOP
+        + r"""
+mkdir -p "$DESKTOP_DIR"; touch "$T/up"; path_inputs() { echo same; }; echo 192.168.1.10 >"$T/addrs"
+host_addrs() { cat "$T/addrs"; }; guest_path() { echo "eth0 192.168.1.1"; }; ip() { echo "default via 192.168.1.1 dev eth0"; }
+# The change lands during the pass, after its look at the network.
+render_ns_rules() { echo 192.168.1.77 >"$T/addrs"; echo rules; }
+write_status() { real_write_status; addrs >>"$T/seen"; }
+addrs() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(s["guard"]["state"], *s["path"]["addrs"])' "$STATUS_DIR/status.json"; }
+guard_pass
+real_write_status; addrs >>"$T/seen"
+cat "$T/seen"
+# A guard.state an older script wrote has no path: it matches no network.
+printf 'ok\nmatch\n100\n' >"$RUN_DIR/guard.state"; real_write_status; addrs
+"""
+    )
+    out = _ok(_desktop(body)).splitlines()
+    assert out[:-1] and set(out[:-1]) == {"ok 192.168.1.10"}, out
+    assert out[-1] == "ok"
