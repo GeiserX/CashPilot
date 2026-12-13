@@ -205,6 +205,9 @@ pub struct Simulation {
     next: u64,
     uploads: HashMap<String, Upload>,
     records: Vec<Record>,
+    /// Ledger rows a successful retry settled: the pending rows of that file
+    /// on that worker present in the ledger when it succeeded.
+    settled: Vec<(String, String, i64, i64, Option<String>)>,
 }
 
 impl Simulation {
@@ -342,6 +345,18 @@ impl Simulation {
                 started,
                 here,
             } => {
+                // Only attempts already written when this one succeeded are
+                // settled; a pending row written later is a newer attempt.
+                self.settled.extend(
+                    obs.ledger
+                        .iter()
+                        .filter(|r| {
+                            r.source == Source::Pending
+                                && r.sha256 == row.sha256
+                                && r.worker_id == worker_id
+                        })
+                        .map(Record::key),
+                );
                 self.records.retain(|r| {
                     !(r.source == Source::Pending
                         && r.sha256 == row.sha256
