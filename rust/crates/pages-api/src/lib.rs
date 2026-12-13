@@ -12,4 +12,5 @@ mod render;
 
 #[cfg(feature = "ssr")]
 pub use http::{Caller, Fixture, routes};
+#[cfg(feature = "ssr")]
 pub use render::use_page_resources;
