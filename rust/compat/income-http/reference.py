@@ -64,6 +64,7 @@ def caller(role):
 
 async def observe(case):
     import httpx
+
     from app import auth, catalog, database, income_export, main
 
     services = {

@@ -11,9 +11,9 @@ import json
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
-from types import ModuleType, SimpleNamespace as NS
+from types import ModuleType
+from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
-
 
 ROOT = Path(sys.argv[1]) / "app"
 CASE = json.loads(Path(__file__).with_name("scenario.json").read_text())
@@ -35,10 +35,7 @@ def pure(name):
     module.t = t
     path = ROOT / f"{name}.py"
     tree = ast.parse(path.read_text())
-    tree.body = [
-        node for node in tree.body
-        if not (isinstance(node, ast.ImportFrom) and node.module == "app.i18n")
-    ]
+    tree.body = [node for node in tree.body if not (isinstance(node, ast.ImportFrom) and node.module == "app.i18n")]
     exec(compile(tree, str(path), "exec"), vars(module))
     return module
 
@@ -104,19 +101,34 @@ def identity(request):
 handlers = dict(
     auth=NS(require_role=lambda user, role: user["r"] == role),
     deps=NS(_require_reader=identity, _require_writer=identity, _require_owner=identity),
-    catalog=NS(get_service=SERVICES.get, get_services=lambda: FIX["services"], localized_service=lambda svc, locale: svc),
-    database=NS(
-        add_audit_event=AsyncMock(), get_claim_state=AsyncMock(return_value=state),
-        set_claim_state=put_claim, get_obligation_state=AsyncMock(return_value=reminders),
-        set_obligation_action=put_reminder, get_config=AsyncMock(return_value={}),
-        add_claim_log=add_log, get_claim_log=get_log,
+    catalog=NS(
+        get_service=SERVICES.get, get_services=lambda: FIX["services"], localized_service=lambda svc, locale: svc
     ),
-    t=t, HTTPException=HTTPException, claims=claims, obligations=obligations,
-    i18n=NS(current=lambda: "en"), _now=lambda: NOW, _marks=marks,
-    login_fingerprint=account, has_credentials=lambda slug, config: account(slug, config) is not None,
-    _in_use=AsyncMock(return_value=set(FIX["in_use"])), _evaluate=evaluate,
+    database=NS(
+        add_audit_event=AsyncMock(),
+        get_claim_state=AsyncMock(return_value=state),
+        set_claim_state=put_claim,
+        get_obligation_state=AsyncMock(return_value=reminders),
+        set_obligation_action=put_reminder,
+        get_config=AsyncMock(return_value={}),
+        add_claim_log=add_log,
+        get_claim_log=get_log,
+    ),
+    t=t,
+    HTTPException=HTTPException,
+    claims=claims,
+    obligations=obligations,
+    i18n=NS(current=lambda: "en"),
+    _now=lambda: NOW,
+    _marks=marks,
+    login_fingerprint=account,
+    has_credentials=lambda slug, config: account(slug, config) is not None,
+    _in_use=AsyncMock(return_value=set(FIX["in_use"])),
+    _evaluate=evaluate,
     claim_adapters=NS(has_adapter=lambda slug: OBS.get(slug, {}).get("adapter", False)),
-    claim_lock=asyncio.Lock(), run_adapter=synthetic, timedelta=timedelta,
+    claim_lock=asyncio.Lock(),
+    run_adapter=synthetic,
+    timedelta=timedelta,
 )
 
 
@@ -136,10 +148,25 @@ def load(name, helpers, constants):
     exec(compile(ast.fix_missing_locations(tree), str(path), "exec"), handlers)
 
 
-load("claims", {
-    "items", "_login_changed", "_status_for", "_item", "record", "close_claim_reminders",
-    "store_status", "_uid", "held", "_paused", "_window_satisfied", "_locked_state", "pause_on",
-}, {"MARKS", "CHECK_COOLDOWN", "OFFER_REASONS"})
+load(
+    "claims",
+    {
+        "items",
+        "_login_changed",
+        "_status_for",
+        "_item",
+        "record",
+        "close_claim_reminders",
+        "store_status",
+        "_uid",
+        "held",
+        "_paused",
+        "_window_satisfied",
+        "_locked_state",
+        "pause_on",
+    },
+    {"MARKS", "CHECK_COOLDOWN", "OFFER_REASONS"},
+)
 load("obligations", {"_known_rule", "_done_for"}, {"ACTIONS", "SNOOZE_DAYS"})
 
 
@@ -158,8 +185,11 @@ async def run():
         else:
             fn = "api_" + group
         if body is not None:
-            kwargs["body"] = NS(days=body.get("days"), occurrence=body.get("occurrence"),
-                                **{k: v for k, v in body.items() if k not in ("days", "occurrence")})
+            kwargs["body"] = NS(
+                days=body.get("days"),
+                occurrence=body.get("occurrence"),
+                **{k: v for k, v in body.items() if k not in ("days", "occurrence")},
+            )
         try:
             pair = [200, await handlers[fn](**kwargs)]
         except HTTPException as error:
