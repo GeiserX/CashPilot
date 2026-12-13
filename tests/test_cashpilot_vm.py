@@ -6232,3 +6232,30 @@ echo "rc=$rc host=$(ls "$T/host" | tr '\n' ' ')ns=$(ls "$T/ns" | tr '\n' ' ')"; 
     else:
         assert out[0] == "rc=0 host=cpvm-host ns=cpvm-ns ", out
         assert "add cpvm-host" in out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+def test_a_pid_that_is_not_a_number_has_no_process_id():
+    out = _run(
+        """
+for p in "" self "1 2" "../1" 1x; do proc_id "$p" >/dev/null && echo "yes [$p]" || echo "no [$p]"; done
+proc_id "$$" >/dev/null && echo "yes self" || echo "no self"
+"""
+    )
+    assert out.splitlines() == ["no []", "no [self]", "no [1 2]", "no [../1]", "no [1x]", "yes self"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+def test_a_proof_killed_past_its_trap_never_reads_as_running():
+    # The marker names the process that runs the proof, also when that is a
+    # subshell: once it is killed with -9 (no EXIT trap), the proof is over.
+    body = r"""
+fence_snapshot() { echo "1 1 up"; }; write_status() { :; }; canary_stop() { :; }; selftest_once() { sleep 5; }
+( proof_desktop ) >/dev/null 2>&1 &
+P=$!
+for _ in $(seq 100); do [ -s "$RUN_DIR/proof.running" ] && break; sleep 0.1; done
+proof_running && echo RUNNING || echo NOT-RUNNING
+kill -9 "$P"; wait "$P" 2>/dev/null || true
+proof_running && echo RUNNING || echo NOT-RUNNING
+"""
+    assert _ok(_desktop(body)).split() == ["RUNNING", "NOT-RUNNING"]
