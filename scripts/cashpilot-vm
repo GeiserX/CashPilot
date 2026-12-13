@@ -154,6 +154,7 @@ CONF="$CONF_DIR/config"
 # 1 once this process holds the guard lock (guard_pass, verify_lock).
 GUARD_LOCKED=0
 RUN_DIR=/run/cashpilot-vm
+UNIT_DIR=/etc/systemd/system
 LOG_TAG=cashpilot-vm
 # Desktop mode (install --desktop). DESKTOP_DIR is root's and readable by all:
 # install.json and the owner's worker.key live there, and only Desktop mode
@@ -680,8 +681,7 @@ link_cut_once() {
   nsx ip link set "$TAP" down 2>/dev/null || true
   if [ "$(tap_state)" = down ] && guest_in_ns; then return 0; fi
   log "the guest's link did not read down in the fence's namespace, so the guest is stopped"
-  guest_halt
-  if guest_gone; then return 0; fi
+  if guest_halt && guest_gone; then return 0; fi
   log "FAILED: could not cut the guest"
   return 1
 }
@@ -772,35 +772,68 @@ desired_set_locked() {
   return "$rc"
 }
 
-# The guard's halt of a guest whose link it could not prove down: a kill,
-# with no power-off over ssh and no wait for one. It records nothing: under
-# systemd the kill is a failure, so Restart= starts the guest again; on
-# Unraid the record stays up. A unit that is stopping is left to its stop,
-# which powers the guest off and kills what is left.
+# The halt of a guest whose link could not be proven down: a kill, with no
+# power-off over ssh and no wait for one. It records nothing: under systemd
+# the kill is a failure, so Restart= starts the guest again; on Unraid the
+# record stays up. A unit that is stopping is left to its stop, which powers
+# the guest off and kills what is left. Every QEMU of the guest goes first,
+# one outside the unit too, then the unit's processes. Not from inside the
+# unit (its gate, `run --check`): that kill would end this process first.
+# There the halt fails, so the start fails, and systemd tries again.
 guest_halt() {
   local pid i
+  if ! is_unraid && [ "$(systemctl show -p ActiveState --value cashpilot-vm.service 2>/dev/null)" = deactivating ]; then
+    log "the guest's unit is stopping, so its own stop ends the guest"
+    return 0
+  fi
+  for pid in $(guest_qemu_pids); do kill -9 "$pid" 2>/dev/null || true; done
   if ! is_unraid; then
-    if [ "$(systemctl show -p ActiveState --value cashpilot-vm.service 2>/dev/null)" = deactivating ]; then
-      log "the guest's unit is stopping, so its own stop ends the guest"
-      return 0
+    if in_guest_unit; then
+      log "the guest's link could not be proven down while its unit starts; the start fails, and systemd tries again"
+      return 1
     fi
     systemctl kill -s KILL cashpilot-vm.service >/dev/null 2>&1 || true
   fi
-  for pid in $(guest_qemu_pids); do kill -9 "$pid" 2>/dev/null || true; done
   for ((i = 0; i < 10; i++)); do
     guest_gone && return 0
     sleep 0.5
   done
 }
 
-# Unraid: a stop's down, first in every pass, under the fence lock. The tap
-# stays down (guest_held_down keeps every raise of the pass down too), and
-# any QEMU of the guest is stopped: a backstop for a start that raced a stop.
+# This process runs in the guest's unit.
+in_guest_unit() { grep -qs '/cashpilot-vm\.service$' /proc/self/cgroup; }
+
+# An older script's state, once, after this one was copied over it: the
+# guard's halt marker ($RUN_DIR/halted; only a halt wrote it, never a stop),
+# and on Unraid a guest it started with no record. The guest counts as
+# wanted: under systemd its unit starts (its gate checks the link), unless
+# Desktop's Stop holds it; on Unraid the record says up. Never over a stop's
+# down. Under the fence lock.
+legacy_adopt() {
+  local pids
+  [ "$LINK_LOCKED" = 1 ] || return 1
+  if is_unraid; then
+    if [ "$(desired_read)" = none ] && { [ -e "$RUN_DIR/halted" ] || { pids=$(guest_qemu_pids) && [ -n "$pids" ]; }; }; then
+      desired_set up || return 1
+      log "an older script's guest counts as wanted: the guard starts it again after a halt"
+    fi
+  elif [ -e "$RUN_DIR/halted" ] && ! { is_desktop && stop_held; }; then
+    systemctl start --no-block cashpilot-vm.service >/dev/null 2>&1 || return 1
+    log "an older script's guard had stopped the guest; its unit starts again"
+  fi
+  rm -f "$RUN_DIR/halted"
+}
+
+# First in every pass, under the fence lock: an older script's state
+# (legacy_adopt), and Unraid's down. The tap stays down (guest_held_down
+# keeps every raise of the pass down too), and any QEMU of the guest is
+# stopped: a backstop for a start that raced a stop.
 guard_desired() {
-  is_unraid || return 0
+  is_unraid || [ -e "$RUN_DIR/halted" ] || return 0
   local took=0 rc=0 pids pid
   if [ "$LINK_LOCKED" != 1 ]; then link_lock || return 1; took=1; fi
-  if [ "$(desired_read)" = down ]; then
+  legacy_adopt || rc=1
+  if is_unraid && [ "$(desired_read)" = down ]; then
     if [ "$(tap_state)" != down ]; then link_cut || rc=1; fi
     if pids=$(guest_qemu_pids); then
       if [ -n "$pids" ]; then
@@ -1745,6 +1778,7 @@ guard_pass() {
     rm -f "$RUN_DIR/hold"
     log "a red test ended without putting the fence back; the guard repairs it now"
   fi
+  units_refresh || log "the units could not be checked against this script's; the next pass tries again"
   if ! is_desktop; then
     local src=0
     guard_check || src=$?
@@ -2474,7 +2508,18 @@ svc_install() {
     unraid_install
     return
   fi
-  cat >/etc/systemd/system/cashpilot-vm-net.service <<EOF
+  units_write
+  systemctl daemon-reload
+  local units=(cashpilot-vm-net.service cashpilot-vm.service cashpilot-vm-guard.timer)
+  is_desktop && units+=(cashpilot-vm-netwatch.service)
+  # Desktop mode enables them for boot only once the guest's path checked out.
+  SVC_UNITS=("${units[@]}")
+  is_desktop || systemctl enable -q "${units[@]}"
+}
+
+# The units as this script writes them, into $UNIT_DIR.
+units_write() {
+  cat >"$UNIT_DIR/cashpilot-vm-net.service" <<EOF
 [Unit]
 Description=CashPilot Secure VM: network namespace and fence
 Wants=network-online.target
@@ -2492,9 +2537,10 @@ EOF
   # The guest: systemd alone says it runs (desired_read). Wants=, not
   # Requires=: a network unit that failed at boot must not stop the guest
   # unit for good. Its gate (ExecStartPre) fails until the guest's link reads
-  # down or matches the fence, and every failure, of the gate, of QEMU or the guard's kill, is tried
-  # again after RestartSec with no start limit, so no failure is for good.
-  cat >/etc/systemd/system/cashpilot-vm.service <<EOF
+  # down or matches the fence. Every failure (the gate's, QEMU's, the guard's
+  # kill) is tried again after RestartSec with no start limit, so no failure
+  # is for good.
+  cat >"$UNIT_DIR/cashpilot-vm.service" <<EOF
 [Unit]
 Description=CashPilot Secure VM: the guest
 Wants=cashpilot-vm-net.service
@@ -2513,7 +2559,7 @@ RestartSec=20
 [Install]
 WantedBy=multi-user.target
 EOF
-  cat >/etc/systemd/system/cashpilot-vm-guard.service <<EOF
+  cat >"$UNIT_DIR/cashpilot-vm-guard.service" <<EOF
 [Unit]
 Description=CashPilot Secure VM: fence guard
 After=cashpilot-vm-net.service
@@ -2522,7 +2568,7 @@ After=cashpilot-vm-net.service
 Type=oneshot
 ExecStart=$BIN guard
 EOF
-  cat >/etc/systemd/system/cashpilot-vm-guard.timer <<EOF
+  cat >"$UNIT_DIR/cashpilot-vm-guard.timer" <<EOF
 [Unit]
 Description=CashPilot Secure VM: fence guard every 60 s
 
@@ -2539,7 +2585,7 @@ EOF
   # probes take, as it did inside the guard.
   local proof_cap=infinity
   is_desktop && proof_cap=120
-  cat >/etc/systemd/system/cashpilot-vm-proof.service <<EOF
+  cat >"$UNIT_DIR/cashpilot-vm-proof.service" <<EOF
 [Unit]
 Description=CashPilot Secure VM: proof of the fence
 After=cashpilot-vm-net.service
@@ -2549,9 +2595,8 @@ Type=oneshot
 ExecStart=$BIN proof
 TimeoutStartSec=$proof_cap
 EOF
-  local units=(cashpilot-vm-net.service cashpilot-vm.service cashpilot-vm-guard.timer)
   if is_desktop; then
-    cat >/etc/systemd/system/cashpilot-vm-netwatch.service <<EOF
+    cat >"$UNIT_DIR/cashpilot-vm-netwatch.service" <<EOF
 [Unit]
 Description=CashPilot Secure VM: cut the guest on a network change
 After=cashpilot-vm-net.service
@@ -2565,26 +2610,48 @@ RestartSec=2
 [Install]
 WantedBy=multi-user.target
 EOF
-    units+=(cashpilot-vm-netwatch.service)
   fi
+}
+
+# A script copied over an older one keeps the older one's units: the guard
+# writes each unit on disk that differs from what units_write writes (it adds
+# none), then reloads systemd. Under the guard lock, once the config is there: remove takes that
+# lock before it deletes the units.
+units_refresh() {
+  is_unraid && return 0
+  local new u changed=0
+  new=$(mktemp -d "$RUN_DIR/units.XXXXXX") || return 1
+  if ! UNIT_DIR=$new units_write; then rm -rf "$new"; return 1; fi
+  for u in "$new"/*; do
+    [ -e "$UNIT_DIR/${u##*/}" ] || continue
+    [ "$(cat "$u")" != "$(cat "$UNIT_DIR/${u##*/}")" ] || continue
+    if ! { cp "$u" "$UNIT_DIR/${u##*/}.new" && mv -f "$UNIT_DIR/${u##*/}.new" "$UNIT_DIR/${u##*/}"; }; then
+      rm -rf "$new"
+      return 1
+    fi
+    changed=1
+  done
+  rm -rf "$new"
+  [ "$changed" = 1 ] || return 0
+  log "the units were an older script's; they are written as this one writes them"
   systemctl daemon-reload
-  # Desktop mode enables them for boot only once the guest's path checked out.
-  SVC_UNITS=("${units[@]}")
-  is_desktop || systemctl enable -q "${units[@]}"
 }
 
 svc_start() {
   if is_unraid; then
     # An explicit start: up, so the guard starts the guest on its first pass
     # that finds the fence as it should be.
-    desired_set_locked up || warn "the guest's desired state could not be written, so the guard may not start it"
+    desired_set_locked up || die "the start could not be recorded under the fence lock, so the guard would not start the guest; run cashpilot-vm start again"
     # One way to start the guest on Unraid: the guard's, the pass the cron
     # line runs every minute. This one runs it now. A pass that fails (the
     # namespace or the public IP is not there yet at boot) starts nothing,
     # and the next one does.
     guard_pass || warn "the fence is not checked yet; the guard starts the guest once it is, within a minute"
   else
-    systemctl start cashpilot-vm-net.service
+    # The guest's unit sets the namespace up itself and retries until it can,
+    # so a net unit that fails here stops nothing else.
+    systemctl start cashpilot-vm-net.service ||
+      warn "the guest's network namespace could not be set up yet; the guest starts once it can"
     # Desktop mode: no pass connects the guest until the watcher publishes
     # its count. The watcher starts a pass once it has, but that start queues
     # nothing while the timer's first pass runs, so the timer starts only
@@ -2610,7 +2677,7 @@ svc_remove() {
   if is_desktop; then units=(cashpilot-vm-netwatch.service "${units[@]}"); fi
   for u in "${units[@]}"; do
     systemctl disable -q --now "$u" 2>/dev/null || true
-    rm -f "/etc/systemd/system/$u"
+    rm -f "$UNIT_DIR/$u"
   done
   systemctl daemon-reload
   systemctl reset-failed 2>/dev/null || true
@@ -2621,7 +2688,7 @@ units_present() {
   local u
   for u in cashpilot-vm-netwatch.service cashpilot-vm-proof.service cashpilot-vm-guard.timer \
     cashpilot-vm-guard.service cashpilot-vm.service cashpilot-vm-net.service; do
-    if [ -e "/etc/systemd/system/$u" ]; then echo "$u"; fi
+    if [ -e "$UNIT_DIR/$u" ]; then echo "$u"; fi
   done
 }
 
@@ -4325,7 +4392,7 @@ leftovers() {
     left+=("host firewall rules")
   fi
   for u in "${units[@]}"; do
-    [ -e "/etc/systemd/system/$u" ] && left+=("unit $u")
+    [ -e "$UNIT_DIR/$u" ] && left+=("unit $u")
   done
   [ -e "$STATE" ] && left+=("folder $STATE")
   [ -e "$CONF_DIR" ] && left+=("folder $CONF_DIR")
