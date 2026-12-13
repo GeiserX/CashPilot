@@ -13,22 +13,6 @@ group. Each start day is inclusive and the next rule for that stream ends
 the previous interval. The ledger selects daily and current balances and
 computes gains from the recorded counters and prices.
 
-## Explicit retention
-
-For a disposable v22 server copy, call
-`cashpilot_account_history::retain(&mut connection, cutoff)` with a UTC
-cutoff in Unix seconds. It starts its own immediate transaction and returns
-the number of earnings rows deleted. It checks the snapshot, requires
-journaling and accepts server creation timestamps in seconds or milliseconds.
-Loading alone never purges data.
-
-The [retention rules](https://github.com/GeiserX/CashPilot/blob/2391fbc/app/database.py)
-use `created_at` to keep all rows at or after the cutoff. Observation dates
-determine which older daily winners to keep. A new observer can inherit
-another source's close. A late split can need a winner from before the split
-even when the continuing group has a newer opening balance. Registrations,
-rules and other tables remain intact. Reload to see the retained snapshot.
-
 ## Reference cases
 
 The original load cases follow CashPilot #1326 at `254ec12`. The schema comes from [database.py](https://github.com/GeiserX/CashPilot/blob/254ec12/app/database.py).
