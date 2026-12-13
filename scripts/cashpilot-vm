@@ -4481,14 +4481,14 @@ leftovers() {
   if ! is_desktop; then [ -e "$BIN" ] && left+=("file $BIN"); fi
   is_desktop && [ -e "$NETNS_ETC/$NS" ] && left+=("folder $NETNS_ETC/$NS")
   [ -e "$RUN_DIR" ] && left+=("folder $RUN_DIR")
-  # pgrep: 1 is no match; 2 or more is a list that could not be read.
-  local prc=0
-  guest_pgrep >/dev/null 2>&1 || prc=$?
-  case "$prc" in
-    0) left+=("a running guest") ;;
-    1) ;;
-    *) left+=("the guest's processes (they could not be read)") ;;
-  esac
+  # Only a QEMU counts: an admin's `pgrep -af process=cashpilot-vm` carries
+  # the guest's name too.
+  local gpids
+  if ! gpids=$(guest_qemu_pids 2>/dev/null); then
+    left+=("the guest's processes (they could not be read)")
+  elif [ -n "$gpids" ]; then
+    left+=("a running guest")
+  fi
   # Desktop mode leaves a user or a trusted-zone entry that was there before
   # the install: its ledger says what was its own.
   if id "$SVC_USER" >/dev/null 2>&1; then
@@ -4758,9 +4758,9 @@ cmd_remove() {
   # The gate in Desktop opens at removed: once the disk is gone and no guest
   # process is left. install.json keeps its id, network and ledger, so a
   # later run can still read them.
-  local prc=0
-  guest_pgrep >/dev/null 2>&1 || prc=$?
-  if is_desktop && [ "$have_ij" = 1 ] && [ "$disk_gone" = 1 ] && [ "$prc" = 1 ]; then
+  local guest_left=1 qpids
+  if qpids=$(guest_qemu_pids 2>/dev/null) && [ -z "$qpids" ]; then guest_left=0; fi
+  if is_desktop && [ "$have_ij" = 1 ] && [ "$disk_gone" = 1 ] && [ "$guest_left" = 0 ]; then
     INSTALL_PHASE=removed
     write_install_json || warn "could not write $DESKTOP_DIR/install.json"
   fi

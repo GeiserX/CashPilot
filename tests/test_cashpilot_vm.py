@@ -2908,18 +2908,40 @@ for f in "$WRAPPER" "$BIN" "$DESKTOP_DIR"; do [ -e "$f" ] && echo "HAVE2 ${f#$T/
     assert not any(ln.startswith("HAVE2") or ln.startswith("CALL2 userdel") for ln in lines), lines
 
 
+# 4242 runs QEMU: the guest's own process, not just its name.
+_GUEST_QEMU_4242 = (
+    'readlink() { if [ "$1" = /proc/4242/exe ]; then echo /usr/bin/qemu-system-x86_64; '
+    'else command readlink "$@"; fi; }\n'
+)
+
+
 def test_remove_never_reports_removed_while_a_guest_process_is_left():
     # The disk goes, but a QEMU of the guest still runs: Desktop's gate must
     # stay shut, or the earners start on the host while their VM copies run.
     r = _remove_run(
         _DESKTOP_INSTALLED.replace("write_install_json", "L_USER_CREATED=false L_IP_FORWARD_WAS=1; write_install_json")
         + "pgrep() { echo 4242; }\n"
+        + _GUEST_QEMU_4242
     )
     lines = r["lines"]
     assert "RC=1" in lines
     assert "PHASE=removing" in lines
     assert "a running guest" in r["json"]["left"]
     assert {"HAVE wrapper", "HAVE bin", "HAVE desktop"} <= set(lines)
+
+
+def test_remove_does_not_take_a_process_that_only_names_the_guest_for_a_running_guest():
+    # The guest is gone. 5151 is an admin's `watch pgrep -af process=cashpilot-vm`:
+    # its command line matches, its program is not QEMU. Undo must still
+    # reach removed and finish, not report a running guest forever.
+    r = _remove_run(
+        _DESKTOP_INSTALLED.replace("write_install_json", "L_USER_CREATED=false L_IP_FORWARD_WAS=1; write_install_json")
+        + "pgrep() { echo 5151; }\n"
+        + 'readlink() { if [ "$1" = /proc/5151/exe ]; then echo /usr/bin/watch; else command readlink "$@"; fi; }\n'
+    )
+    assert "RC=0" in r["lines"], r["lines"]
+    assert r["json"]["left"] == [], r["json"]
+    assert "HAVE desktop" not in r["lines"]
 
 
 @pytest.mark.parametrize("fw", [True, False])
