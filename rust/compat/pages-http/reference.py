@@ -14,6 +14,7 @@ CONTROL = runpy.run_path(str(HERE.parent / "control-http/reference.py"))
 
 async def observe(cases):
     import httpx
+
     from app import auth, base_path, database, deps, i18n, main
 
     async def mounted(scope, receive, send):
