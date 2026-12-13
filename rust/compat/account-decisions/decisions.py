@@ -48,8 +48,9 @@ async def rejected(operation):
 
 
 def denied_roles():
-    from app import auth, deps
     from fastapi import HTTPException
+
+    from app import auth, deps
 
     outcomes = []
     for principal in (None, {"r": "reader"}, {"r": "fleet"}):
