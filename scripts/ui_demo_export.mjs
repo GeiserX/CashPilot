@@ -92,6 +92,18 @@ export function apiAnswer(res, body) {
   return status === 200 ? body : { __status: status, body };
 }
 
+// One API answer from the page. A server error is reported before the body is
+// read: a plain-text 500 has no JSON to keep, but the export must still fail
+// on it rather than ship a demo whose chart cannot load.
+export async function captureApi(res, key, api, problems, where) {
+  if (res.status() >= 500) problems.push(`${where}: ${key} answered ${res.status()}`);
+  // A refusal is kept as one too: the app asks some endpoints a viewer
+  // may not read (403) and copes with the answer, as it does live.
+  let body;
+  try { body = await res.json(); } catch { return; /* not JSON: leave it out */ }
+  api[key] = apiAnswer(res, body);
+}
+
 async function main() {
   // Loaded here, not at the top, so the tests can import the helpers below
   // without Playwright installed.
@@ -127,12 +139,7 @@ async function main() {
       const url = new URL(res.url());
       if (url.origin !== base || req.method() !== 'GET') return;
       if (url.pathname.startsWith('/api/')) {
-        // A refusal is kept as one too: the app asks some endpoints a viewer
-        // may not read (403) and copes with the answer, as it does live.
-        let body;
-        try { body = await res.json(); } catch { return; /* not JSON: leave it out */ }
-        api[url.pathname + url.search] = apiAnswer(res, body);
-        if (res.status() >= 500) problems.push(`${p.path}: ${url.pathname}${url.search} answered ${res.status()}`);
+        await captureApi(res, url.pathname + url.search, api, problems, p.path);
       } else if (/^\/(static|i18n)\//.test(url.pathname)) {
         try { assets.set(url.pathname, await res.body()); } catch { /* redirected or empty */ }
       }

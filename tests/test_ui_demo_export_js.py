@@ -54,6 +54,21 @@ const { pathToFileURL } = require('node:url');
     ok: () => status >= 200 && status < 300,
     status: () => status,
   }, body);
+  // A reply as Playwright gives it, with a body that may not be JSON.
+  const reply = (status, text) => ({
+    ok: () => status >= 200 && status < 300,
+    status: () => status,
+    json: async () => JSON.parse(text),
+  });
+  out.captured = {};
+  out.problems = [];
+  for (const [key, status, text] of [
+    ['/api/usage?days=7', 500, 'Internal Server Error'],
+    ['/api/broken', 502, '{"detail": "down"}'],
+    ['/api/plain', 200, 'not json'],
+    ['/api/fine', 200, '{"ok": true}'],
+  ]) await mod.captureApi(reply(status, text), key, out.captured, out.problems, '/');
+
   const bundle = {
     '/api/usage?days=7': capture(200, { worker_id: 2, points: [1] }),
     '/api/usage?days=30&worker_id=2': { worker_id: 2, points: [1, 2, 3] },
@@ -159,3 +174,12 @@ def test_the_demo_hides_sign_out(run):
     hidden = run["css"].split("{ display: none !important; }")[0]
     assert 'form[action="/logout"]' in hidden
     assert ".avatar-dropdown-divider" in hidden
+
+
+def test_a_server_error_is_reported_even_when_its_body_is_not_json(run):
+    assert run["problems"] == ["/: /api/usage?days=7 answered 500", "/: /api/broken answered 502"]
+    # A JSON error is kept with its status; a body that is not JSON is left out.
+    assert run["captured"] == {
+        "/api/broken": {"__status": 502, "body": {"detail": "down"}},
+        "/api/fine": {"ok": True},
+    }
