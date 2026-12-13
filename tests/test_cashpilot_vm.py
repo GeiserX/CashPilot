@@ -6085,7 +6085,17 @@ def _host_view_addrs_only(addrs: list[str]) -> bool:
 
 
 @needs_flock
-@pytest.mark.parametrize("guard_state", ["ok\nmatch\n100\n", "ok\nmatch\n", "ok\n", "ok\nmatch\n100\nnot json\n"])
+@pytest.mark.parametrize(
+    "guard_state",
+    [
+        "ok\nmatch\n100\n",
+        "ok\nmatch\n",
+        "ok\n",
+        "ok\nmatch\n100\nnot json\n",
+        "ok\nmatch\n100\n{\n",
+        'ok\nmatch\n100\n{"uplink": "eth0", "gateway": "192.168.1.1", "main_default": null, "addrs": ["192.168.1.10"\n',
+    ],
+)
 def test_a_guard_result_without_its_network_is_never_an_ok_for_any_host(guard_state):
     # A guard.state an older script wrote (three lines) or one cut short has
     # no path. Its result must not read ok, and its path must equal no view
@@ -6101,6 +6111,21 @@ printf '%s' "$1" >"$RUN_DIR/guard.state"; write_status; cat "$STATUS_DIR/status.
     assert isinstance(path["addrs"], list)  # Desktop's ParseStatus needs the list
     assert not _path_matches(path, {"main_default": None, "addrs": []})
     assert not _host_view_addrs_only(path["addrs"]), path
+
+
+@pytest.mark.parametrize("routes", ["", "default via 192.168.1.1 dev eth0"])
+def test_a_host_with_no_default_route_has_the_path_desktop_reads_for_it(routes):
+    # An empty main table is no default route: Desktop's MainDefault reads
+    # null for it, so the path must say null, or no ok ever matches a host
+    # without a default route.
+    body = r"""
+R=$1; host_addrs() { echo 192.168.1.10; }; guest_path() { return 1; }
+ip() { [ "$*" != "-4 route show default table main" ] || printf '%s' "$R"; }
+status_path_json
+"""
+    path = json.loads(_ok(_desktop(body, routes)))
+    host = {"main_default": None if not routes else {"dev": "eth0", "gateway": "192.168.1.1"}, "addrs": ["192.168.1.10"]}
+    assert _path_matches(path, host), path
 
 
 @needs_flock

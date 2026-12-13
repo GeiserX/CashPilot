@@ -1275,7 +1275,7 @@ write_guard_state() {
   # with a later read, or a network change that gen does not show yet would
   # carry the old result to Desktop. A result without that network is no ok,
   # and its path matches no network.
-  if is_desktop && { [ "${path:0:1}" != "{" ] || [ "$path" = "$NO_PATH_JSON" ]; }; then
+  if is_desktop && ! path_json_ok "$path"; then
     path=$NO_PATH_JSON
     if [ "$state" != failed ]; then
       state=failed reason="the guard's check recorded no network with its result, so the result is not trusted"
@@ -1371,10 +1371,13 @@ status_path_json() {
   if path=$(guest_path 2>/dev/null); then read -r uplink gw <<<"$path"; fi
   routes=$(ip -4 route show default table main 2>/dev/null) || return 1
   list=$(host_addrs 2>/dev/null) || return 1
-  v=$(awk 'NR == 1 {
-    d = ""; g = ""; for (i = 2; i < NF; i++) { if ($i == "dev") d = $(i + 1); if ($i == "via") g = $(i + 1) }
-    print d, g }' <<<"$routes")
-  if [ -n "$v" ]; then
+  # No output is no default route (null), as Desktop reads it. A first line
+  # with no dev or via (a multipath or a reject route) is a route with an
+  # empty dev and gateway.
+  if [ -n "$routes" ]; then
+    v=$(awk 'NR == 1 {
+      d = ""; g = ""; for (i = 2; i < NF; i++) { if ($i == "dev") d = $(i + 1); if ($i == "via") g = $(i + 1) }
+      print d, g }' <<<"$routes")
     read -r a v <<<"$v"
     main_default="{\"dev\": $(json_str "$a"), \"gateway\": $(json_str "$v")}"
   fi
@@ -1389,6 +1392,15 @@ status_path_json() {
 # holds a word that is no address, which no host ever reports.
 NO_PATH_JSON='{"uplink": "", "gateway": "", "main_default": null, "addrs": ["none"]}'
 
+# Whether a line is a path exactly as status_path_json writes it. Anything
+# else (a line cut short, a file an older script wrote) is no path: the
+# result it goes with is no ok, and status.json carries NO_PATH_JSON.
+path_json_ok() {
+  local s='"([^"\\]|\\.)*"' re
+  re="^\\{\"uplink\": $s, \"gateway\": $s, \"main_default\": (null|\\{\"dev\": $s, \"gateway\": $s\\}), \"addrs\": \\[($s(, $s)*)?\\]\\}$"
+  [[ "$1" =~ $re ]] && [ "$1" != "$NO_PATH_JSON" ]
+}
+
 status_json() {
   local install_id="" boot_id="" up="" gen=0 state=unknown reason="" host_rules=failed guest=stopped stopped=false
   local inet=null ginet=null path="" running=false v
@@ -1401,7 +1413,7 @@ status_json() {
   fi
   # A result with no path (a guard.state an older script wrote, or one cut
   # short) is about no network: never an ok.
-  if [ "${path:0:1}" != "{" ] || [ "$path" = "$NO_PATH_JSON" ]; then
+  if ! path_json_ok "$path"; then
     path=$NO_PATH_JSON
     if [ "$state" = ok ]; then
       state=failed reason="the guard's result has no network recorded with it, so it is not trusted"
@@ -1745,7 +1757,7 @@ guard_check() {
     # The path status.json gets with this pass's ok, read after the event
     # count the pass noted: a change since then moves that count, and
     # guard_pass_current lets no ok through.
-    if ! PASS_PATH=$(status_path_json) || [ "${PASS_PATH:0:1}" != "{" ]; then
+    if ! PASS_PATH=$(status_path_json) || ! path_json_ok "$PASS_PATH"; then
       PASS_PATH=""
       guard_cut "this computer's routes or addresses could not be read" || { guard_fail "could not cut the guest"; return 1; }
       guard_fail "this computer's routes or addresses could not be read, so no check can be tied to a network; the guest stays cut off"
