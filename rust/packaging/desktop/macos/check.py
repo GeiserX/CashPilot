@@ -23,7 +23,28 @@ STEM = "cashpilot-desktop"
 PRODUCT = "CashPilotClub Desktop"
 EXECUTABLE = "CashPilot Desktop"
 IDENTIFIER = "com.wails.cashpilot-desktop"
-LOCALES = "en es pt-BR fr de it nl pl ru uk tr ar hi id vi th fil zh-Hans ja ko".split()
+LOCALES = [
+    "en",
+    "es",
+    "pt-BR",
+    "fr",
+    "de",
+    "it",
+    "nl",
+    "pl",
+    "ru",
+    "uk",
+    "tr",
+    "ar",
+    "hi",
+    "id",
+    "vi",
+    "th",
+    "fil",
+    "zh-Hans",
+    "ja",
+    "ko",
+]
 
 
 def require(condition, message):
@@ -40,9 +61,7 @@ def check_binary(binary, arch):
     require(actual == arch, f"Expected only {arch}, found {actual}")
     require("EXECUTE" in run("otool", "-hv", binary), "Expected a Mach-O executable")
     # The default headless Cargo target has the same filename.
-    require(
-        "/WebKit.framework/" in run("otool", "-L", binary), "Missing WebKit GUI linkage"
-    )
+    require("/WebKit.framework/" in run("otool", "-L", binary), "Missing WebKit GUI linkage")
     build = run("xcrun", "vtool", "-show-build", binary)
     if "LC_BUILD_VERSION" in build:
         require(re.search(r"(?m)^\s*platform\s+MACOS\s*$", build), "Expected macOS")

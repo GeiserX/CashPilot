@@ -5,7 +5,6 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import platform
 import shutil
 import stat
@@ -13,6 +12,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from pathlib import Path
 
 ARCHIVE = "CashPilot-Desktop-linux-amd64.tar.gz"
 MEMBER = "CashPilot Desktop"
@@ -80,24 +80,35 @@ def verify(archive, size, digest):
 def check_gui(binary, smoke):
     root = str(binary.parent)
     env = {
-        "PATH": "/usr/bin:/bin", "LC_ALL": "C", "HOME": root, "TMPDIR": root,
-        "XDG_RUNTIME_DIR": root, "XDG_CONFIG_HOME": root, "XDG_DATA_HOME": root,
-        "XDG_CACHE_HOME": root, "XDG_STATE_HOME": root,
+        "PATH": "/usr/bin:/bin",
+        "LC_ALL": "C",
+        "HOME": root,
+        "TMPDIR": root,
+        "XDG_RUNTIME_DIR": root,
+        "XDG_CONFIG_HOME": root,
+        "XDG_DATA_HOME": root,
+        "XDG_CACHE_HOME": root,
+        "XDG_STATE_HOME": root,
     }
     # The default Cargo stub accepts the same launch flags as the GUI.
     dynamic = subprocess.run(
-        ["readelf", "-dW", binary], cwd=root, env=env, check=True,
-        capture_output=True, timeout=15,
+        ["readelf", "-dW", binary],
+        cwd=root,
+        env=env,
+        check=True,
+        capture_output=True,
+        timeout=15,
     )
-    if not any(
-        b"(NEEDED)" in line and b"[libwebkit2gtk-4.1.so." in line
-        for line in dynamic.stdout.splitlines()
-    ):
+    if not any(b"(NEEDED)" in line and b"[libwebkit2gtk-4.1.so." in line for line in dynamic.stdout.splitlines()):
         raise ValueError("expected the Tauri GUI with a WebKitGTK 4.1 dependency")
     if smoke:
         result = subprocess.run(
-            [binary, "--resume-setup=bad"], cwd=root, env=env,
-            stdin=subprocess.DEVNULL, capture_output=True, timeout=10,
+            [binary, "--resume-setup=bad"],
+            cwd=root,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=10,
         )
         expected = b"CashPilotClub Desktop: --resume-setup is unsupported in this build\n"
         if result.returncode != 2 or result.stdout or result.stderr != expected:
