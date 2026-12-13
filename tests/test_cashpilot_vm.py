@@ -3140,6 +3140,28 @@ for f in "$WRAPPER" "$BIN" "$DESKTOP_DIR"; do if [ -e "$f" ]; then echo "HAVE2 $
     assert not any(ln.startswith("HAVE2") for ln in lines), lines
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="the stand-in for $BIN needs bash 4 at /usr/bin/env bash")
+def test_an_install_that_stopped_before_its_ledger_is_undone_through_the_wrapper():
+    # The folder, the wrapper and $BIN, and no install.json yet: Desktop's
+    # Undo runs `sh $WRAPPER remove` in a fresh process, with no network
+    # named anywhere. It must finish and report, not die on an unset name.
+    body = r"""
+T=$(mktemp -d); printf "%s" "$REMOVE_STUBS" >"$T/stubs.sh"; source "$T/stubs.sh"
+mkdir -p "$DESKTOP_DIR"
+printf '#!/usr/bin/env bash\nset -euo pipefail\nsource %q\nT=%q; source "$T/stubs.sh"\nmain "$@"\n' "$SCRIPT_FILE" "$T" >"$BIN"
+chmod 755 "$BIN"; render_wrapper >"$WRAPPER"
+rc=0; env -u NET_BASE sh "$WRAPPER" remove >"$T/out" 2>"$T/err" || rc=$?
+echo "RC=$rc"; echo "OUT=$(cat "$T/out")"; sed 's/^/ERR /' "$T/err"
+for f in "$WRAPPER" "$BIN" "$DESKTOP_DIR"; do if [ -e "$f" ]; then echo "HAVE ${f#"$T"/}"; fi; done
+true
+"""
+    out = _ok(_desktop(body, env={"REMOVE_STUBS": _REMOVE_STUBS, "SCRIPT_FILE": str(SCRIPT)})).splitlines()
+    assert out[0] == "RC=0", "\n".join(out)
+    result = json.loads(out[1][4:])
+    assert result["left"] == [] and [i.rsplit("/", 1)[-1] for i in result["removed"]] == ["desktop", "wrapper", "bin"]
+    assert not any(ln.startswith("HAVE") for ln in out), out
+
+
 def test_with_no_install_json_remove_deletes_only_what_came_before_it():
     r = _remove_run('mkdir -p "$DESKTOP_DIR" "$T/units"; touch "$WRAPPER" "$BIN" "$T/user" "$T/fw"\n')
     lines = r["lines"]

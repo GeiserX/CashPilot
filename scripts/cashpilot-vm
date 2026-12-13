@@ -4652,6 +4652,9 @@ cmd_remove() {
       # be an install whose rules are still loaded.
       [ "$L_HOST_FW_STARTED" != false ] || HOST_FW_NEVER_STARTED=1
     fi
+    # An install that stopped before its first install.json names no network:
+    # the default one, as load_conf takes it.
+    NET_BASE=${NET_BASE:-10.213.0}
     derive_net
   fi
   if [ "$json" = 1 ] && [ "$installed" = 1 ] && ! is_desktop; then
