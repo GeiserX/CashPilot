@@ -230,7 +230,7 @@ pub fn award(value: &Value) -> Outcome {
             if raw.is_null() || raw == "" || raw == false {
                 return idle("not awarded");
             }
-            match number(raw) {
+            match raw.as_bool().map(f64::from).or_else(|| number(raw)) {
                 Some(n) if n > 0. => Outcome {
                     result: "due",
                     amount: Some(n),
