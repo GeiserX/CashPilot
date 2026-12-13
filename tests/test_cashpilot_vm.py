@@ -846,7 +846,7 @@ def test_net_up_fails_when_any_step_fails_and_the_guard_then_stops(step):
 STEP=$1; CALLS=$(mktemp)
 ns_exists() { :; }; sysctl() { :; }; warn() { :; }; host_rules_ensure() { :; }
 RUN_DIR=$(mktemp -d); ns_inode() { echo 4026532001; }
-ip() { [ "$STEP" = veth ] && [ "$*" = "addr replace 10.213.0.5/30 dev cpvm-host" ] && return 1; return 0; }
+ip() { [ "$STEP" = veth ] && [ "$*" = "addr replace 10.213.0.5/30 dev cpvm-host" ] && return 1; [ "$*" != "link show cpvm-ns" ]; }
 nsx() { [ "$STEP" = tap-gateway ] && [ "$*" = "ip addr replace 10.213.0.1/30 dev cpvm-tap" ] && return 1; return 0; }
 net_up && echo NET=0 || echo NET=1
 # The guard: a namespace that is not ready runs net_up, and stops on its failure.
@@ -882,7 +882,7 @@ def test_net_up_does_not_fail_on_the_host_rules():
     # They carry the guest's traffic, not its fence; the guard puts them back.
     out = _run(
         """
-ns_exists() { :; }; sysctl() { :; }; ip() { :; }; nsx() { :; }; host_rules_ensure() { return 1; }
+ns_exists() { :; }; sysctl() { :; }; ip() { [ "$*" != "link show cpvm-ns" ]; }; nsx() { :; }; host_rules_ensure() { return 1; }
 RUN_DIR=$(mktemp -d); ns_inode() { echo 4026532001; }
 net_up 2>/dev/null && echo NET=0 || echo NET=1
 """
@@ -3714,7 +3714,7 @@ echo "rc=$rc tap $(tap_state)"
 def test_net_up_records_the_namespace_it_set_up_and_fails_without_it():
     out = _run(
         """
-ns_exists() { :; }; sysctl() { :; }; ip() { :; }; nsx() { :; }; host_rules_ensure() { :; }
+ns_exists() { :; }; sysctl() { :; }; ip() { [ "$*" != "link show cpvm-ns" ]; }; nsx() { :; }; host_rules_ensure() { :; }
 RUN_DIR=$(mktemp -d)/run
 ns_inode() { echo 4026532111; }; net_up && cat "$RUN_DIR/ns.inode"
 ns_inode() { return 1; }; net_up && echo NET=0 || echo NET=1
@@ -4593,7 +4593,7 @@ nsx() {
   esac
   return 0
 }
-guest_in_ns() { :; }; ns_exists() { :; }; sysctl() { :; }; ip() { :; }; host_rules_ensure() { :; }
+guest_in_ns() { :; }; ns_exists() { :; }; sysctl() { :; }; ip() { [ "$*" != "link show cpvm-ns" ]; }; host_rules_ensure() { :; }
 ns_inode() { echo 4026532111; }
 echo 7 >"$RUN_DIR/cut.count"; count >"$T/before"
 "$EVENT"
@@ -5174,7 +5174,7 @@ def test_a_guard_cannot_raise_the_link_while_net_up_repairs_the_host_rules_under
     body = r"""
 touch "$T/conf"; echo same >"$RUN_DIR/path.inputs"; echo R >"$STATE/fence.rules"; echo G >"$STATE/fence.golden"
 cat >>"$T/stubs.sh" <<'EOF'
-ip() { return 0; }; ns_exists() { :; }; ns_ready() { :; }; ns_inode() { echo 1; }; has() { return 1; }
+ip() { [ "$*" != "link show cpvm-ns" ]; }; ns_exists() { :; }; ns_ready() { :; }; ns_inode() { echo 1; }; has() { return 1; }
 sysctl() { [ "$*" != "-n net.ipv4.ip_forward" ] || echo 1; }
 guest_path() { echo "eth0 192.168.1.1"; }; path_inputs() { echo same; }; net_conflict() { :; }
 render_ns_rules() { echo R; }; ns_fingerprint() { echo G; }
@@ -5830,6 +5830,7 @@ ip() {
   echo "ip $*" >>"$CALLS"
   case "$*" in
     "link show "*) [ -e "$T/$3" ] ;;
+    "-o -d link show dev cpvm-ns") [ -e "$T/cpvm-ns" ] && echo '6: cpvm-ns@cpvm-host: <BROADCAST> mtu 1500\    link/ether aa:bb:cc:dd:ee:ff \    veth addrgenmode eui64' ;;
     "link add cpvm-host type veth peer name cpvm-ns") touch "$T/cpvm-host" "$T/cpvm-ns" ;;
     "link del "*) rm -f "$T/cpvm-host" "$T/cpvm-ns" ;;
     "link set cpvm-ns netns "*) [ "$HEAL" = yes ] || return 1; rm -f "$T/cpvm-ns" ;;
@@ -6168,3 +6169,66 @@ echo "rc=$rc $(head -1 "$RUN_DIR/guard.state") tap=$(tap_state)"
         assert out == "rc=0 ok tap=up", out
     else:
         assert out == "rc=1 failed tap=down", out
+
+
+# The host's namespace and the guest's as folders of links: a file per link,
+# holding its kind and its peer as `ip -d` names it.
+_LINKS = r"""
+mkdir -p "$T/host" "$T/ns"; CALLS=$T/calls; : >"$CALLS"
+ns_exists() { :; }; sysctl() { :; }; warn() { :; }; host_rules_ensure() { :; }; ns_inode() { echo 4026532001; }
+ip() {
+  local kind peer
+  case "$1 $2" in
+    "link show") [ -e "$T/host/$3" ] ;;
+    "-o -d")
+      [ -e "$T/host/$6" ] || return 1; read -r kind peer <"$T/host/$6"
+      printf '9: %s%s: <BROADCAST,MULTICAST> mtu 1500\\    link/ether aa:bb:cc:dd:ee:ff \\    %s addrgenmode eui64 \n' "$6" "${peer:+@$peer}" "$kind" ;;
+    "link del")
+      [ -e "$T/host/$3" ] || return 1; read -r kind peer <"$T/host/$3"; rm -f "$T/host/$3"; echo "del $3" >>"$CALLS"
+      if [ "$kind" = veth ]; then rm -f "$T/host/$peer"; [ "${peer#if}" = "$peer" ] || rm -f "$T/ns/cpvm-ns"; fi ;;
+    "link add")
+      [ ! -e "$T/host/$3" ] && [ ! -e "$T/host/$8" ] || return 1
+      echo "veth $8" >"$T/host/$3"; echo "veth $3" >"$T/host/$8"; echo "add $3" >>"$CALLS" ;;
+    "link set")
+      if [ "${4:-}" = netns ]; then
+        [ -e "$T/host/$3" ] || return 1; mv "$T/host/$3" "$T/ns/$3"; echo "veth if9" >"$T/host/cpvm-host"
+      fi ;;
+  esac
+}
+nsx() {
+  case "$*" in
+    *" cpvm-ns"|*" cpvm-ns up"|*" cpvm-ns "*|"ip route replace default via"*) [ -e "$T/ns/cpvm-ns" ] ;;
+    *) return 0 ;;
+  esac
+}
+"""
+
+
+@pytest.mark.parametrize("case", ["clean", "half-moved", "orphaned-host-end", "foreign-ns-name", "foreign-host-name"])
+def test_net_up_heals_only_the_guests_own_veth(case):
+    # half-moved: the pair is whole in the host's namespace. orphaned: the
+    # host's end is left, its peer went with a stale namespace a QEMU held.
+    # Both are made again. A link of another kind that has the guest's name
+    # is someone else's: it stays, and net_up fails.
+    body = (
+        _LINKS
+        + r"""
+case "$1" in
+  half-moved) echo "veth cpvm-ns" >"$T/host/cpvm-host"; echo "veth cpvm-host" >"$T/host/cpvm-ns" ;;
+  orphaned-host-end) echo "veth if42" >"$T/host/cpvm-host" ;;
+  foreign-ns-name) echo "dummy" >"$T/host/cpvm-ns" ;;
+  foreign-host-name) echo "dummy" >"$T/host/cpvm-host" ;;
+esac
+rc=0; net_up_steps 2>/dev/null || rc=$?
+echo "rc=$rc host=$(ls "$T/host" | tr '\n' ' ')ns=$(ls "$T/ns" | tr '\n' ' ')"; cat "$CALLS"
+"""
+    )
+    out = _ok(_desktop(body, case)).splitlines()
+    if case in ("foreign-ns-name", "foreign-host-name"):
+        assert out[0].startswith("rc=1"), out
+        assert not any(ln.startswith("del") for ln in out), out
+        name = "cpvm-ns" if case == "foreign-ns-name" else "cpvm-host"
+        assert f"{name} " in out[0].split("host=")[1].split("ns=")[0], out
+    else:
+        assert out[0] == "rc=0 host=cpvm-host ns=cpvm-ns ", out
+        assert "add cpvm-host" in out
