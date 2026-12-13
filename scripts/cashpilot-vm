@@ -726,9 +726,32 @@ guest_in_ns() {
   return 0
 }
 
+# The guest's desired state, one record for every way it starts and stops:
+# up (it should run) or down (a stop said so); none at boot, as $RUN_DIR is
+# in /run. Start writes up; `cashpilot-vm stop`, Desktop's Stop, a failed
+# install and remove write down, first, before they cut or stop anything.
+# Every start reads it: guest_run under the fence lock before it starts
+# QEMU, and again once QEMU runs (a detached start); the guard's restart
+# under the lock. A down read there starts nothing, or stops what started.
+# So a stop that lands while a start is on its way wins: either the start
+# reads down, or the stop finds the guest it started. Nothing but a start
+# writes up, so no retry undoes a stop. A raw `systemctl stop` of the units
+# writes nothing: the record still says up, and the guard's next pass that
+# finds the fence as it should be starts the guest again. `cashpilot-vm
+# stop` is the stop that holds.
+desired_read() {
+  local v=""
+  read -r v 2>/dev/null <"$RUN_DIR/desired" || true
+  case "$v" in up | down) echo "$v" ;; *) echo none ;; esac
+}
+desired_set() {
+  mkdir -p "$RUN_DIR" && printf '%s\n' "$1" >"$RUN_DIR/desired.$BASHPID" &&
+    mv -f "$RUN_DIR/desired.$BASHPID" "$RUN_DIR/desired"
+}
+
 # Stops the guest whatever its link says: through systemd, which then does
-# not restart it, or with a kill on Unraid. Under systemd the marker tells the
-# guard to start the guest again once the fence checks out. The kill comes
+# not restart it, or with a kill on Unraid. The desired state stays up, so
+# the guard starts the guest again once the fence checks out. The kill comes
 # first there too: the unit's own stop asks the guest to power off over ssh
 # and waits a minute before any signal, and this is a cut of a guest whose
 # link is not proven down. The stop right after it cancels the restart.
@@ -738,43 +761,33 @@ guest_halt() {
     for pid in $(guest_qemu_pids); do kill -9 "$pid" 2>/dev/null || true; done
     sleep 1
   else
-    mkdir -p "$RUN_DIR" && : >"$RUN_DIR/halted" || true
     systemctl kill -s KILL cashpilot-vm.service >/dev/null 2>&1 || true
     systemctl stop cashpilot-vm.service >/dev/null 2>&1 || true
   fi
 }
 
-# The way back from guest_halt, after a pass that found the fence as it
-# should be: the guard starts the guest it stopped, as systemd restarted a
-# killed one before. guest_run never brings it up over a link the fence does
-# not cover. A guest that `stop` or Desktop's Stop took down stays down.
-# The read of Stop's marker and the start hold the fence lock: Stop takes
-# it after its marker and before it stops the unit, so either this reads
-# the marker, or the start is queued before Stop's stop, which then wins.
-# --no-block: the start does not wait for the guest, whose start takes the
-# lock too.
+# The guard's start, after a pass that found the fence as it should be: a
+# guest that should run (desired up) and does not (the guard stopped it, its
+# start was refused, QEMU failed to start) starts. guest_run never brings it
+# up over a link the fence does not cover. The read and the start hold the
+# fence lock. --no-block: the start does not wait for the guest, whose start
+# takes the lock too, and reads the desired state again under it.
 # Unraid has no unit: the start is guest_run itself, in a subshell that shares
-# this process's hold of the fence lock (its unlock closes only its own copy),
-# so no `stop` lands between the read of the marker and the start. The
-# subshell closes the other locks' descriptors first: a QEMU that inherited
-# the guard lock would hold it for its whole life. A start guest_run refuses
-# writes the marker again.
-guest_restart_if_halted() {
-  [ -e "$RUN_DIR/halted" ] || return 0
+# this process's hold of the fence lock (its unlock closes only its own copy).
+# The subshell closes the other locks' descriptors first: a QEMU that
+# inherited the guard lock would hold it for its whole life.
+guest_restart_if_wanted() {
+  [ "$(desired_read)" = up ] || return 0
   local took=0
   if [ "$LINK_LOCKED" != 1 ]; then link_lock || return 0; took=1; fi
-  if [ ! -e "$RUN_DIR/halted" ]; then
+  if [ "$(desired_read)" != up ] || { is_desktop && stop_held; }; then
     :
-  elif is_desktop && stop_held; then
-    rm -f "$RUN_DIR/halted"
   elif is_unraid; then
-    rm -f "$RUN_DIR/halted"
     if ! guest_pid >/dev/null 2>&1 && (exec 6>&- 7>&- 9>&-; guest_run --daemonize) >/dev/null; then
-      log "the guest's start had been refused; the fence checks out, so the guest starts now"
+      log "the guest was not running; the fence checks out, so the guest starts"
     fi
-  elif systemctl start --no-block cashpilot-vm.service >/dev/null 2>&1; then
-    rm -f "$RUN_DIR/halted"
-    log "the guard had stopped the guest to cut it off; the fence checks out, so the guest starts again"
+  elif guest_gone && systemctl start --no-block cashpilot-vm.service >/dev/null 2>&1; then
+    log "the guest was not running; the fence checks out, so the guest starts"
   fi
   [ "$took" = 0 ] || link_unlock
   return 0
@@ -1892,7 +1905,7 @@ guard_check() {
     write_guard_state ok "$reason" "$PASS_PATH"
     write_status || warn "the status for Desktop could not be written"
     link_unlock
-    guest_restart_if_halted
+    guest_restart_if_wanted
     return 0
   fi
   # The host's rules carry the guest's traffic and the worker port; they are
@@ -1910,7 +1923,7 @@ guard_check() {
   [ -s "$STATE/provisioned" ] && push_state_to_guest
   # The fence matched, whatever the host's rules did: they never let the
   # guest onto the LAN, so a guest the guard stopped comes back now.
-  guest_restart_if_halted
+  guest_restart_if_wanted
   return "$rc"
 }
 
@@ -2296,23 +2309,26 @@ qemu_args() {
     "${drop[@]}" "${sandbox[@]}"
 }
 
-# guest_run's refusal. The halted marker goes first, so the guard's next pass
-# that finds the fence as it should be starts the guest again
-# (guest_restart_if_halted), through guest_run's checks once more.
-guest_run_refused() {
-  { mkdir -p "$RUN_DIR" && : >"$RUN_DIR/halted"; } 2>/dev/null || true
-  die "$1"
-}
-
 # Runs in the foreground (systemd) or, with --daemonize, detached (Unraid).
 guest_run() {
   load_conf || die "not installed"
   local q args=()
   q=$(qemu_bin) || die "QEMU is not installed"
   mkdir -p "$RUN_DIR"
+  # The desired state, under the fence lock (desired_read): a stop said down,
+  # so nothing starts, and systemd does not restart a run that ends with 0.
+  # Any other start makes it up (none: the boot's start), so a start that is
+  # refused below, or a QEMU that fails, is started again by the guard.
+  link_lock || die "the fence lock could not be taken, so the guest is not started"
+  if [ "$(desired_read)" = down ]; then
+    link_unlock
+    log "the guest was stopped, so it is not started; cashpilot-vm start starts it"
+    exit 0
+  fi
+  desired_set up || warn "the guest's desired state could not be written; the guard may not start it again"
   # ns_ready, not ns_exists: a net_up that stopped half way leaves the
   # namespace without its tap, and only net_up makes the tap.
-  ns_ready || net_up || guest_run_refused "the guest's network namespace could not be set up, so the guest is not started"
+  ns_ready || net_up || die "the guest's network namespace could not be set up, so the guest is not started"
   # A restart (systemd restarts the guest after a crash or a kill) must never
   # come up over an open link the fence does not cover: an up tap needs an
   # exact match with the golden copy, or it goes down first, and the guard
@@ -2321,7 +2337,7 @@ guest_run() {
   # read may be up: no start over it. link_cut alone proves nothing here:
   # with no QEMU yet, its fallback counts the guest as gone, whatever the tap
   # reads, so the tap itself must read down after it.
-  # A refused start leaves the halted marker: the guard's next pass that
+  # A refused start leaves the desired state up: the guard's next pass that
   # finds the fence as it should be starts the guest again, through this
   # same check. Unraid needs it: its hook runs start once, and cron runs
   # only the guard.
@@ -2332,11 +2348,11 @@ guest_run() {
     up)
       if ! live=$(ns_fingerprint) || ! fp_same "$live" "$(cat "$STATE/fence.golden" 2>/dev/null)"; then
         if ! link_cut || [ "$(tap_state)" != down ]; then
-          guest_run_refused "the guest's link did not go down, so the guest is not started"
+          die "the guest's link did not go down, so the guest is not started"
         fi
       fi
       ;;
-    *) guest_run_refused "the guest's link could not be read, so the guest is not started" ;;
+    *) die "the guest's link could not be read, so the guest is not started" ;;
   esac
   # QEMU must not inherit the fence lock: it would hold it for its whole life.
   link_unlock
@@ -2351,9 +2367,17 @@ guest_run() {
     # refuses that fork, and QEMU exits 1 without a word.
     rm -f "$RUN_DIR/qemu.pid"
     setsid ip netns exec "$NS" "$q" "${args[@]}" </dev/null >"$STATE/qemu.log" 2>&1 &
-    local i
+    local i pid
     for ((i = 0; i < 20; i++)); do
-      guest_pid >/dev/null && return 0
+      if pid=$(guest_pid); then
+        # A stop that came after the read above found no QEMU yet: it said
+        # down first, so this read sees it, and the QEMU goes.
+        if [ "$(desired_read)" = down ]; then
+          kill -9 "$pid" 2>/dev/null || true
+          die "the guest was stopped while it started, so it is stopped again"
+        fi
+        return 0
+      fi
       kill -0 $! 2>/dev/null || break
       sleep 0.5
     done
@@ -2488,9 +2512,15 @@ EOF
 }
 
 svc_start() {
+  # An explicit start: the desired state says up, so the guard starts the
+  # guest on its first pass that finds the fence as it should be.
+  desired_set up || warn "the guest's desired state could not be written, so the guard may not start it"
   if is_unraid; then
-    "$BIN" net-up
-    guest_pid >/dev/null || "$BIN" run --daemonize
+    # One way to start the guest on Unraid: the guard's, the pass the cron
+    # line runs every minute. This one runs it now. A pass that fails (the
+    # namespace or the public IP is not there yet at boot) starts nothing,
+    # and the next one does.
+    guard_pass || warn "the fence is not checked yet; the guard starts the guest once it is, within a minute"
   else
     systemctl start cashpilot-vm-net.service
     # Desktop mode: no pass connects the guest until the watcher publishes
@@ -3675,6 +3705,7 @@ verify_lock() {
 # The EXIT trap of an install that stops before the first boot is over.
 install_failed() {
   [ -f "$STATE/seed.img" ] || return 0
+  desired_set down || true
   if is_unraid; then guest_stop; else systemctl stop cashpilot-vm.service >/dev/null 2>&1 || guest_stop; fi
   rm -f "$STATE/seed.img"
   say "The guest is stopped, and its first-boot disk, which held the fleet key, is deleted."
@@ -4160,6 +4191,7 @@ cmd_status() {
 # for the guest's shutdown (it can wait on the guest's ssh for a minute).
 desktop_stop() {
   local rc=0
+  desired_set down || rc=1
   nsx ip link set "$TAP" down 2>/dev/null || true
   # A disk that takes no marker: under /run, so the guard keeps the link
   # down while the unit stops; the unit is disabled, so it stays down at boot.
@@ -4185,6 +4217,7 @@ desktop_start() {
     link_unlock
   fi
   rm -f "$STATE/stopped" "$RUN_DIR/stopped"
+  desired_set up || rc=1
   # No pass connects the guest without the watcher; once it counts, it starts one.
   systemctl start cashpilot-vm-netwatch.service || rc=1
   systemctl enable -q --now cashpilot-vm.service || rc=1
@@ -4412,6 +4445,7 @@ cmd_remove() {
     mapfile -t had_units < <(units_present)
     # Only a list that was read names a guest, or its absence.
     if pids=$(guest_qemu_pids) && [ -n "$pids" ]; then had_guest=1; fi
+    desired_set down 2>/dev/null || true
     svc_remove
     guest_stop
     still=$(units_present)
@@ -4568,7 +4602,7 @@ main() {
       guard_pass || warn "the fence is not checked yet; the guest starts cut off and the guard tries again every 60 s"
       write_status || warn "the status for Desktop could not be written"
       ;;
-    net-down) need_root; load_conf || { link_down_unconfigured; exit 0; }; link_cut; rm -f "$RUN_DIR/halted" ;;
+    net-down) need_root; load_conf || { link_down_unconfigured; exit 0; }; link_cut ;;
     run) need_root; guest_run "$@" ;;
     shutdown) need_root; load_conf || exit 0; guest_stop ;;
     start)
@@ -4576,17 +4610,23 @@ main() {
       if is_desktop; then desktop_start; else svc_start; fi
       ;;
     stop)
-      need_root; load_conf || { link_down_unconfigured; exit 0; }
-      # A guest this stop takes down stays down: the guard restarts only one
-      # it stopped itself.
+      need_root
+      # A guest this stop takes down stays down: the desired state says down
+      # first, before anything else, and no retry starts it (desired_read).
+      desired_set down || warn "the guest's desired state could not be written, so the guard may start it again"
+      load_conf || { link_down_unconfigured; exit 0; }
       # The link goes down before the wait for the guest's shutdown. Server
       # mode has no Stop marker, so its cut and lock are held through that
       # wait: a guard pass meanwhile cannot raise the link.
+      # systemd's stop also cancels a start the guard queued, and ends one
+      # that runs before QEMU wrote its pid file, which guest_stop needs.
       if is_desktop; then
         desktop_stop
       else
         nsx ip link set "$TAP" down 2>/dev/null || true
-        link_cut; guest_stop; rm -f "$RUN_DIR/halted"; link_unlock
+        link_cut
+        is_unraid || systemctl stop cashpilot-vm.service >/dev/null 2>&1 || true
+        guest_stop; link_unlock
       fi
       ;;
     unraid-boot) need_root; unraid_boot ;;
