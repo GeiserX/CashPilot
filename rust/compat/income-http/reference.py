@@ -82,8 +82,11 @@ async def observe(case):
         currency = request.url.params["to"]
         if currency not in case["fx"]:
             return httpx.Response(404)
-        _, end = request.url.path.split("..")
-        rates = {day: {currency: value} for day, value in case["fx"][currency].items() if day <= end}
+        start, end = request.url.path.rsplit("/", 1)[1].split("..")
+        # Like Frankfurter: the latest quote on or before the start, then the quotes through the end.
+        table = case["fx"][currency]
+        opening = max((day for day in table if day <= start), default=start)
+        rates = {day: {currency: value} for day, value in table.items() if opening <= day <= end}
         return httpx.Response(200, json={"base": "USD", "rates": rates})
 
     events = []

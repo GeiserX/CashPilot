@@ -4,6 +4,7 @@ import argparse
 import json
 import subprocess
 import sys
+from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -134,11 +135,25 @@ def reject_constant(value):
 
 
 def decode(raw):
-    return json.loads(raw, object_pairs_hook=unique, parse_constant=reject_constant)
+    # Decimal keeps every digit, so 1.23460000000000001 stays apart from 1.2346.
+    return json.loads(raw, object_pairs_hook=unique, parse_constant=reject_constant, parse_float=Decimal)
+
+
+def tagged(value):
+    if isinstance(value, float):
+        value = Decimal(repr(value))
+    if isinstance(value, Decimal):
+        # Compare decimals by exact value, never equal to an integer or a boolean.
+        return {"decimal": str(value.normalize())}
+    if isinstance(value, dict):
+        return {key: tagged(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [tagged(item) for item in value]
+    return value
 
 
 def canonical(value):
-    return json.dumps(value, sort_keys=True, allow_nan=False)
+    return json.dumps(tagged(value), sort_keys=True, allow_nan=False)
 
 
 def replay(command, payload, count, source=None):
@@ -192,6 +207,12 @@ def main():
     source = args.source.resolve(strict=True)
     candidate = args.candidate.resolve(strict=True)
     verify(source)
+    # Positive control: the comparison must tell these responses apart.
+    for left, right in (("1.23460000000000001", "1.2346"), ("1.0", "1"), ("1", "true"), ("1e1", "10")):
+        if canonical(decode(left)) == canonical(decode(right)):
+            raise SystemExit(f"The comparison cannot tell {left} from {right}")
+    if canonical(decode("1.23460")) != canonical(1.2346):
+        raise SystemExit("The comparison splits equal decimals")
     steps = list(cases())
     payload = json.dumps(
         dict(
