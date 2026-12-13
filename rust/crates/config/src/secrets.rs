@@ -1,0 +1,338 @@
+//! Secret values. Each secret also accepts `<NAME>_FILE`, which wins over the
+//! variable itself. The three keys with a stored file keep their 3.x order
+//! (§3.2). Nothing here writes a file: a missing key is reported as generated
+//! at start, and the start itself writes it.
+use crate::{
+    Env, Source,
+    grammar::{Finding, InvalidSetting, Level},
+    schema::{self, Key},
+};
+use base64::Engine;
+use std::{
+    fmt, fs,
+    path::{Path, PathBuf},
+};
+
+/// A secret value. It never prints itself.
+#[derive(Clone, Eq, PartialEq)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret(<hidden>)")
+    }
+}
+
+impl fmt::Display for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<hidden>")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resolved {
+    pub secret: Option<Secret>,
+    pub source: Source,
+}
+
+impl Resolved {
+    fn unset() -> Self {
+        Self {
+            secret: None,
+            source: Source::Unset,
+        }
+    }
+}
+
+/// Session-key values that 3.x ignored (app/users.py KNOWN_DEFAULT_SECRET_KEYS).
+pub const PLACEHOLDERS: &[&str] = &["changeme-generate-a-random-secret", "changeme"];
+
+pub(crate) struct Reader<'e> {
+    env: &'e Env,
+    pub findings: Vec<Finding>,
+    pub refusals: Vec<InvalidSetting>,
+}
+
+impl<'e> Reader<'e> {
+    pub fn new(env: &'e Env) -> Self {
+        Self {
+            env,
+            findings: Vec::new(),
+            refusals: Vec::new(),
+        }
+    }
+
+    fn refuse(&mut self, key: &str, expected: String, got: Option<String>) {
+        let error = InvalidSetting {
+            key: key.to_owned(),
+            expected,
+            got,
+        };
+        self.findings.push(Finding {
+            key: key.to_owned(),
+            level: Level::Refuse,
+            message: error.to_string(),
+        });
+        self.refusals.push(error);
+    }
+
+    fn warn(&mut self, key: &str, message: String) {
+        self.findings.push(Finding {
+            key: key.to_owned(),
+            level: Level::Warn,
+            message,
+        });
+    }
+
+    /// `<NAME>_FILE`, then the variable. `None` means neither is set.
+    fn direct(&mut self, key: &'static Key) -> Option<Resolved> {
+        let file_name = key.file_name().expect("secret keys accept _FILE");
+        let from_env = self
+            .env
+            .raw(key.name)
+            .filter(|raw| !raw.trim().is_empty())
+            .map(str::to_owned);
+        let path = self
+            .env
+            .raw(&file_name)
+            .map(str::trim)
+            .filter(|raw| !raw.is_empty());
+        if let Some(path) = path {
+            let path = PathBuf::from(path);
+            return match fs::read_to_string(&path) {
+                Err(error) => {
+                    self.refuse(
+                        &file_name,
+                        format!("a readable file ({})", error.kind()),
+                        Some(path.display().to_string()),
+                    );
+                    Some(Resolved::unset())
+                }
+                Ok(text) if text.trim().is_empty() => {
+                    self.refuse(
+                        &file_name,
+                        "a file that holds the value".into(),
+                        Some(path.display().to_string()),
+                    );
+                    Some(Resolved::unset())
+                }
+                Ok(text) => {
+                    let value = text.trim().to_owned();
+                    if from_env.as_deref().is_some_and(|env| env != value) {
+                        self.warn(
+                            key.name,
+                            format!(
+                                "{} and {file_name} are both set and differ; the file wins",
+                                key.name
+                            ),
+                        );
+                    }
+                    Some(Resolved {
+                        secret: Some(Secret(value)),
+                        source: Source::File(path),
+                    })
+                }
+            };
+        }
+        from_env.map(|value| Resolved {
+            secret: Some(Secret(value)),
+            source: Source::Environment,
+        })
+    }
+
+    /// Any secret without a stored file: `_FILE`, then the variable, then unset or default.
+    pub fn plain(&mut self, key: &'static Key) -> Resolved {
+        self.direct(key).unwrap_or(Resolved {
+            secret: None,
+            source: match key.default {
+                schema::Default::Value(value) if !value.is_empty() => Source::Default,
+                _ => Source::Unset,
+            },
+        })
+    }
+
+    /// `_FILE` > environment > `<data>/.secret_key` > generate (app/auth.py).
+    pub fn session_key(&mut self, data_dir: &Path) -> Resolved {
+        let key = schema::key("CASHPILOT_SECRET_KEY");
+        if let Some(resolved) = self.direct(key) {
+            let placeholder = resolved
+                .secret
+                .as_ref()
+                .is_some_and(|s| PLACEHOLDERS.contains(&s.expose()));
+            if !placeholder {
+                return resolved;
+            }
+            self.warn(
+                key.name,
+                format!(
+                    "{} is a known placeholder and is ignored; remove it or set a random value",
+                    key.name
+                ),
+            );
+        }
+        let stored = data_dir.join(".secret_key");
+        if let Ok(text) = fs::read_to_string(&stored) {
+            let text = text.trim();
+            if !text.is_empty() && !PLACEHOLDERS.contains(&text) {
+                return Resolved {
+                    secret: Some(Secret(text.to_owned())),
+                    source: Source::Stored(stored),
+                };
+            }
+        }
+        Resolved {
+            secret: None,
+            source: Source::Generated(stored),
+        }
+    }
+
+    /// `_FILE` > environment > `<fleet>/.fleet_key` > generate (app/fleet_key.py).
+    /// A worker never generates the shared key.
+    pub fn fleet_key(&mut self, fleet_dir: &Path, generate: bool) -> Resolved {
+        let key = schema::key("CASHPILOT_API_KEY");
+        let stored = fleet_dir.join(".fleet_key");
+        let file = fs::read_to_string(&stored)
+            .ok()
+            .map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty());
+        if let Some(resolved) = self.direct(key) {
+            if let (Some(secret), Some(file)) = (&resolved.secret, &file)
+                && secret.expose() != file
+            {
+                self.warn(
+                    key.name,
+                    format!(
+                        "{} differs from the key stored in {}; the variable wins",
+                        key.name,
+                        stored.display()
+                    ),
+                );
+            }
+            return resolved;
+        }
+        match file {
+            Some(text) => Resolved {
+                secret: Some(Secret(text)),
+                source: Source::Stored(stored),
+            },
+            None if generate => Resolved {
+                secret: None,
+                source: Source::Generated(stored),
+            },
+            None => Resolved::unset(),
+        }
+    }
+
+    /// `_FILE` > `<data>/.fernet_key` > environment > generate (app/database.py).
+    /// The stored key wins over the variable, with a warning, as in 3.x.
+    pub fn encryption_key(&mut self, data_dir: &Path) -> Resolved {
+        const NAME: &str = "CASHPILOT_ENCRYPTION_KEY";
+        const FILE: &str = "CASHPILOT_ENCRYPTION_KEY_FILE";
+        let env_value = self
+            .env
+            .raw(NAME)
+            .map(str::trim)
+            .filter(|raw| !raw.is_empty())
+            .map(str::to_owned);
+        let env_valid = env_value.as_deref().map(fernet_key);
+        let external = self
+            .env
+            .raw(FILE)
+            .map(str::trim)
+            .filter(|raw| !raw.is_empty());
+        if let Some(path) = external {
+            let path = PathBuf::from(path);
+            let shown = Some(path.display().to_string());
+            return match fs::read_to_string(&path) {
+                Err(error) => {
+                    self.refuse(FILE, format!("a readable file ({})", error.kind()), shown);
+                    Resolved::unset()
+                }
+                Ok(text) if !fernet_key(text.trim()) => {
+                    self.refuse(FILE, "a file that holds only a Fernet key".into(), shown);
+                    Resolved::unset()
+                }
+                Ok(text) => {
+                    if env_value.as_deref().is_some_and(|env| env != text.trim()) {
+                        self.warn(
+                            NAME,
+                            format!("{NAME} differs from the key in {FILE}; the file wins"),
+                        );
+                    }
+                    Resolved {
+                        secret: Some(Secret(text.trim().to_owned())),
+                        source: Source::File(path),
+                    }
+                }
+            };
+        }
+        let stored = data_dir.join(".fernet_key");
+        match fs::read_to_string(&stored) {
+            Ok(text) if !text.trim().is_empty() => {
+                let text = text.trim();
+                if !fernet_key(text) {
+                    self.refuse(
+                        NAME,
+                        format!("a valid Fernet key in {}", stored.display()),
+                        None,
+                    );
+                    return Resolved::unset();
+                }
+                if env_valid == Some(false) {
+                    self.warn(
+                        NAME,
+                        format!("{NAME} is not a valid Fernet key and is ignored; the key stored in {} wins", stored.display()),
+                    );
+                } else if env_value.as_deref().is_some_and(|env| env != text) {
+                    self.warn(
+                        NAME,
+                        format!(
+                            "{NAME} differs from the key stored in {}; the stored key wins, because a different key cannot read the stored credentials",
+                            stored.display()
+                        ),
+                    );
+                }
+                return Resolved {
+                    secret: Some(Secret(text.to_owned())),
+                    source: Source::Stored(stored),
+                };
+            }
+            Err(error) if stored.exists() => {
+                self.refuse(
+                    NAME,
+                    format!("a readable {} ({})", stored.display(), error.kind()),
+                    None,
+                );
+                return Resolved::unset();
+            }
+            _ => {}
+        }
+        match (env_value, env_valid) {
+            (Some(value), Some(true)) => Resolved {
+                secret: Some(Secret(value)),
+                source: Source::Environment,
+            },
+            (Some(_), _) => {
+                self.refuse(NAME, "a urlsafe-base64 32-byte Fernet key".into(), None);
+                Resolved::unset()
+            }
+            (None, _) => Resolved {
+                secret: None,
+                source: Source::Generated(stored),
+            },
+        }
+    }
+}
+
+/// A Fernet key: 32 bytes in urlsafe base64.
+pub fn fernet_key(raw: &str) -> bool {
+    base64::engine::general_purpose::URL_SAFE
+        .decode(raw.trim())
+        .is_ok_and(|bytes| bytes.len() == 32)
+}

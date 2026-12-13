@@ -23,7 +23,7 @@ use std::{
     collections::HashMap,
     fs, io,
     path::Path as FsPath,
-    sync::{Arc, LazyLock, Mutex},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 #[derive(Clone)]
@@ -125,21 +125,33 @@ enum Op {
     Copies,
 }
 
+static CATALOG: OnceLock<Arc<Snapshot>> = OnceLock::new();
+
+/// Choose the services tree once, before the first `routes()` call. The host
+/// decides; this library never reads the process environment. Later calls
+/// with another tree are refused, so every router shares one catalog.
+pub fn use_catalog(root: impl AsRef<FsPath>) -> io::Result<()> {
+    let root = root.as_ref();
+    if !root.is_absolute() || !root.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the services tree must be an absolute directory",
+        ));
+    }
+    let snapshot = Arc::new(Snapshot::load(root)?);
+    CATALOG.set(snapshot).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "the catalog is already chosen",
+        )
+    })
+}
+
 /// A new simulation with an independent write history. Clones share that history.
+/// Without [`use_catalog`], tests and development builds read the checkout's
+/// own services tree.
 pub fn routes() -> Router {
-    static SNAPSHOT: LazyLock<Arc<Snapshot>> = LazyLock::new(|| {
-        // The offline comparison supplies the verified services tree once at
-        // process startup. Request parameters never choose a filesystem path.
-        if let Some(path) = std::env::var_os("CASHPILOT_REPLAY_SERVICES") {
-            let root = FsPath::new(&path);
-            assert!(
-                root.is_absolute() && root.is_dir(),
-                "invalid replay catalog"
-            );
-            return Arc::new(
-                Snapshot::load(root).expect("load pinned replay catalog and messages"),
-            );
-        }
+    let snapshot = CATALOG.get_or_init(|| {
         let base = FsPath::new(env!("CARGO_MANIFEST_DIR"));
         let root = [
             "../../../services",
@@ -152,7 +164,7 @@ pub fn routes() -> Router {
         .expect("CashPilot services directory");
         Arc::new(Snapshot::load(&root).expect("CashPilot catalog and messages"))
     });
-    router(Arc::clone(&SNAPSHOT))
+    router(Arc::clone(snapshot))
 }
 pub fn routes_with_catalog(root: impl AsRef<FsPath>) -> io::Result<Router> {
     Ok(router(Arc::new(Snapshot::load(root.as_ref())?)))

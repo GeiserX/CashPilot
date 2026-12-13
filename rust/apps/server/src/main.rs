@@ -3,17 +3,45 @@ mod base_path;
 mod demo;
 
 use axum::Router;
+use cashpilot_config::{Env, check};
 use cashpilot_health::{Server, run_disposable};
+use ipnet::IpNet;
+use std::process::ExitCode;
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> std::io::Result<()> {
-    let proxies = std::env::var("CASHPILOT_BASE_PATH_PROXIES").unwrap_or_default();
-    let metrics = std::env::var("CASHPILOT_METRICS_ENABLED").unwrap_or_default();
-    let metrics = matches!(metrics.to_ascii_lowercase().as_str(), "1" | "true" | "yes");
-    run_disposable::<Server>(configure(&proxies, metrics).await).await
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let env = Env::from_process();
+    if args.first().map(String::as_str) == Some("check") {
+        let (output, code) = check::run(check::Role::Server, &args[1..], &env, "");
+        print!("{output}");
+        return ExitCode::from(code);
+    }
+    // The start runs the same evaluation as check, so both refuse alike.
+    let (report, settings) = check::server(&env);
+    for finding in report.startup_lines() {
+        eprintln!("{finding}");
+    }
+    let Some(settings) = settings else {
+        return ExitCode::FAILURE;
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("start the runtime");
+    let proxies = settings.base_path_proxies;
+    let metrics = settings.metrics_enabled;
+    match runtime
+        .block_on(async { run_disposable::<Server>(configure(proxies, metrics).await).await })
+    {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
-async fn configure(proxies: &str, metrics: bool) -> impl FnOnce(Router) -> Router + '_ {
+async fn configure(proxies: Vec<IpNet>, metrics: bool) -> impl FnOnce(Router) -> Router {
     #[cfg(feature = "demo")]
     let demo = demo::routes().await;
     move |routes: Router| {
@@ -33,7 +61,7 @@ async fn default_build_serves_only_health() {
     use tower::ServiceExt;
 
     let health = cashpilot_health::routes(|| async { None::<(Server, _)> });
-    let wrap = configure("", false).await;
+    let wrap = configure(Vec::new(), false).await;
     let app = wrap(health);
     for (path, status) in [
         ("/api/health", StatusCode::SERVICE_UNAVAILABLE),

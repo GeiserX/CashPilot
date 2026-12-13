@@ -85,6 +85,16 @@ async fn replay(case: Case) -> Result<Value, Box<dyn Error>> {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
+    // The comparison passes the verified services tree, so the deployment
+    // simulation reads the same disclosures as the reference.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.as_slice() {
+        [] => {}
+        [flag, services] if flag == "--deployment-services" => {
+            cashpilot_deployment_api::use_catalog(services)?;
+        }
+        _ => return Err("usage: cashpilot-control-replay [--deployment-services DIR]".into()),
+    }
     let cases: Vec<Case> = serde_json::from_reader(io::stdin().lock())?;
     let mut replies = Vec::with_capacity(cases.len());
     for case in cases {

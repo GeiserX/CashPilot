@@ -942,8 +942,12 @@ dependencies = [
 name = "cashpilot-config"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "ipnet",
  "regex",
+ "serde_json",
+ "tempfile",
+ "url",
 ]
 
 [[package]]
@@ -955,6 +959,7 @@ name = "cashpilot-control-replay"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "cashpilot-deployment-api",
  "cashpilot-server-application",
  "serde",
  "serde_json",
@@ -1132,7 +1137,7 @@ dependencies = [
  "cashpilot-readings",
  "cashpilot-store-desktop",
  "serde_json",
- ]
+]
 
 [[package]]
 name = "cashpilot-device-shape"
@@ -1729,6 +1734,7 @@ name = "cashpilot-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "cashpilot-config",
  "cashpilot-dashboard",
  "cashpilot-dashboard-store",
  "cashpilot-demo",
@@ -1947,6 +1953,7 @@ dependencies = [
 name = "cashpilot-worker"
 version = "0.1.0"
 dependencies = [
+ "cashpilot-config",
  "cashpilot-health",
  "tokio",
 ]

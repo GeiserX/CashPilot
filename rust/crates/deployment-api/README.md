@@ -11,10 +11,12 @@ request extensions. Missing callers receive 401. Reader and fleet roles receive
 403. POSTs require an owner. The catalog and message tables come from the
 server checkout via `cashpilot-catalog` and `cashpilot-i18n`. An explicit
 `routes_with_catalog(services_dir)` expects sibling `app/i18n` tables.
-The offline comparison sets `CASHPILOT_REPLAY_SERVICES` in the child process
-before the first `routes()` call. It selects the same verified services directory
-as the reference. A missing or relative directory fails initialization. Each
-router keeps independent simulated writes while reusing the immutable catalog.
+The host chooses the services tree with `use_catalog(dir)` before the first
+`routes()` call; the library reads no environment. The offline comparison passes
+the same verified services directory as the reference. A missing or relative
+directory is refused with an error. Without a choice, tests and development
+builds read the checkout's own tree. Each router keeps independent simulated
+writes while reusing the immutable catalog.
 
 | Method and path | Decision |
 | --- | --- |
