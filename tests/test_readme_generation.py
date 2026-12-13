@@ -251,6 +251,20 @@ class TestGeneratedCounts:
         assert c["bandwidth"] + c["depin"] + c["compute"] + c["storage"] + c["mining"] + c["sensors"] == c["live"]
         assert 0 <= c["pinned"] <= c["docker"]
         assert 0 <= c["noproxy"] <= c["docker"]
+        assert 0 < c["collectors_live"] <= c["collectors"]
+        assert 0 < c["digest_pinned"] <= c["pinned"] <= c["docker"]
+        assert c["groups"] == len({s.get("category") for s in gen._live()})
+
+    def test_a_collector_for_a_dead_provider_is_not_counted_as_live(self, monkeypatch):
+        from app.collectors import COLLECTOR_MAP
+
+        live = {s["slug"] for s in gen._live()}
+        monkeypatch.setitem(COLLECTOR_MAP, "no-such-provider", object)
+        c = gen.counts()
+        assert "no-such-provider" not in live
+        assert c["collectors"] == len(COLLECTOR_MAP)
+        assert c["collectors_live"] == len(COLLECTOR_MAP.keys() & live)
+        assert c["collectors_live"] < c["collectors"]
 
     @pytest.mark.parametrize(
         ("image", "pinned"),
@@ -287,3 +301,39 @@ class TestGeneratedCounts:
         "16+" and "40+" went stale, so it names no number at all."""
         blurb = (ROOT / ".ghost-portfolio.yml").read_text(encoding="utf-8")
         assert not re.search(r"\d", blurb), blurb
+
+
+class TestTheEarnerCountsShownFirst:
+    """The README badge and docs/catalog-stats.json come from the catalog."""
+
+    def _values(self, **over):
+        values = dict(gen.counts())
+        values.update(over)
+        return values
+
+    def test_the_badge_bakes_in_the_live_count(self):
+        out = gen.badge(self._values(live=71))
+        assert "https://img.shields.io/badge/earners-71-" in out
+        assert 'alt="71 earners"' in out
+
+    def test_the_readme_carries_the_real_badge(self):
+        assert gen.badge(gen.counts()) in README.read_text(encoding="utf-8")
+
+    def test_the_published_stats_file_is_current(self):
+        published = (ROOT / gen.STATS_FILE).read_text(encoding="utf-8")
+        assert published == gen.stats(gen.counts())
+        import json
+
+        data = json.loads(published)
+        assert data["earners"] == gen.counts()["live"]
+        assert sum(data["categories"].values()) == data["earners"]
+
+    def test_the_drift_check_fails_on_a_stale_stats_file(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.setattr(gen, "ROOT", tmp_path)
+        for name in gen.COUNTED_FILES:
+            (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / name).write_text((ROOT / name).read_text(encoding="utf-8"), encoding="utf-8")
+        (tmp_path / gen.STATS_FILE).write_text('{"earners": 1}\n', encoding="utf-8")
+        monkeypatch.setattr(sys, "argv", ["generate_readme_tables.py", "--check"])
+        assert gen.main() == 1
+        assert gen.STATS_FILE in capsys.readouterr().err
