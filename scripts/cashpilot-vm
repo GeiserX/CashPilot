@@ -4565,6 +4565,31 @@ desktop_remove_result() {
   if [ "$json" = 1 ]; then printf '%s\n' "$out" >&3; fi
 }
 
+# Desktop mode: the entry points of the next Undo, the last thing remove
+# takes. The folder goes first, the wrapper and $BIN only once it is gone: a
+# folder that will not go keeps a way to run Undo again. A wrapper that will
+# not go gets its folder back, so the wrapper still runs the next Undo, which
+# finds no install.json and takes only these three. What stays is in
+# ENTRY_LEFT, one per line; fails when anything stays.
+ENTRY_LEFT=""
+desktop_entry_points_remove() {
+  local f
+  ENTRY_LEFT=""
+  if ! rm -rf "$DESKTOP_DIR" 2>/dev/null || [ -e "$DESKTOP_DIR" ]; then
+    ENTRY_LEFT="folder $DESKTOP_DIR"
+    return 1
+  fi
+  rm -f "$WRAPPER" "$BIN" 2>/dev/null || true
+  if [ -e "$WRAPPER" ]; then
+    { mkdir -p "$DESKTOP_DIR" && chown 0:0 "$DESKTOP_DIR" && chmod 0755 "$DESKTOP_DIR"; } 2>/dev/null || true
+  fi
+  [ -d "$DESKTOP_DIR" ] || REMOVED+=("folder $DESKTOP_DIR")
+  for f in "$WRAPPER" "$BIN"; do
+    if [ -e "$f" ]; then ENTRY_LEFT+="${ENTRY_LEFT:+$'\n'}file $f"; else REMOVED+=("file $f"); fi
+  done
+  [ -z "$ENTRY_LEFT" ]
+}
+
 cmd_remove() {
   local yes=0 json=0 a
   for a in "$@"; do
@@ -4624,9 +4649,14 @@ cmd_remove() {
     # these three. One that is there but cannot be read may come from an
     # install that went much further: the whole remove below runs, and the
     # three stay unless nothing else is left.
-    rm -f "$WRAPPER" "$BIN"
-    rm -rf "$DESKTOP_DIR" "$RUN_DIR" "$RUN_DIR.lock"
-    REMOVED+=("file $WRAPPER" "file $BIN" "folder $DESKTOP_DIR")
+    rm -rf "$RUN_DIR" "$RUN_DIR.lock"
+    if ! desktop_entry_points_remove; then
+      LEFT=$ENTRY_LEFT
+      desktop_remove_result "$json"
+      say "Removed, but these are still here:"
+      printf '  %s\n' "$LEFT"
+      return 1
+    fi
     desktop_remove_result "$json"
     say "Removed the unfinished install's wrapper, script and folder."
     return 0
@@ -4771,16 +4801,9 @@ cmd_remove() {
     # The entry points of the next Undo go last, and only with nothing left:
     # the ledger first, and the commands only once it is gone, so a folder
     # that will not go keeps a way to run Undo again.
-    if [ -z "$left" ]; then
-      if rm -rf "$DESKTOP_DIR" && [ ! -e "$DESKTOP_DIR" ]; then
-        REMOVED+=("folder $DESKTOP_DIR")
-        rm -f "$WRAPPER" "$BIN"
-        [ -e "$WRAPPER" ] || REMOVED+=("file $WRAPPER")
-        [ -e "$BIN" ] || REMOVED+=("file $BIN")
-      else
-        left="folder $DESKTOP_DIR"
-        LEFT=$left
-      fi
+    if [ -z "$left" ] && ! desktop_entry_points_remove; then
+      left=$ENTRY_LEFT
+      LEFT=$left
     fi
     desktop_remove_result "$json"
   fi

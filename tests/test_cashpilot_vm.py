@@ -3057,11 +3057,45 @@ true
     assert out[2:] == []
 
 
+def test_an_undo_that_cannot_delete_its_wrapper_reports_it_and_keeps_a_way_to_run_again():
+    # Everything else is gone, but /usr/local/sbin will not let the wrapper
+    # and $BIN go (read-only, immutable). Undo must not stop silently with
+    # its folder gone and the wrapper refusing to run: it reports both as
+    # left, puts the folder back so the wrapper still runs, and a second run
+    # (through that wrapper, with no install.json) finishes.
+    r = _remove_run(
+        _DESKTOP_INSTALLED.replace("write_install_json", "L_USER_CREATED=false L_IP_FORWARD_WAS=1; write_install_json")
+        + r"""
+chown() { :; }
+rm() {
+  local a; for a in "$@"; do if [ "$a" = "$WRAPPER" ] || [ "$a" = "$BIN" ]; then [ ! -e "$T/ro" ] || return 1; fi; done
+  command rm "$@"
+}
+touch "$T/ro"
+""",
+        after=r"""
+rm -f "$T/ro" "$T/out"
+rc=0; (cmd_remove --yes --json) >"$T/out" 2>"$T/err" || rc=$?
+echo "RC2=$rc"; echo "OUT2=$(cat "$T/out")"
+for f in "$WRAPPER" "$BIN" "$DESKTOP_DIR"; do if [ -e "$f" ]; then echo "HAVE2 ${f#"$T"/}"; fi; done
+""",
+    )
+    lines = r["lines"]
+    assert "RC=1" in lines, lines
+    assert [item.rsplit("/", 1)[-1] for item in r["json"]["left"]] == ["wrapper", "bin"], r["json"]
+    assert not any(item.endswith("/desktop") for item in r["json"]["removed"]), r["json"]
+    assert {"HAVE wrapper", "HAVE bin", "HAVE desktop", "HAVE status/remove.json"} <= set(lines)
+    second = json.loads(next(ln[5:] for ln in lines if ln.startswith("OUT2=")))
+    assert "RC2=0" in lines and second["left"] == [], lines
+    assert [item.rsplit("/", 1)[-1] for item in second["removed"]] == ["desktop", "wrapper", "bin"]
+    assert not any(ln.startswith("HAVE2") for ln in lines), lines
+
+
 def test_with_no_install_json_remove_deletes_only_what_came_before_it():
     r = _remove_run('mkdir -p "$DESKTOP_DIR" "$T/units"; touch "$WRAPPER" "$BIN" "$T/user" "$T/fw"\n')
     lines = r["lines"]
     assert "RC=0" in lines
-    assert [item.rsplit("/", 1)[-1] for item in r["json"]["removed"]] == ["wrapper", "bin", "desktop"]
+    assert [item.rsplit("/", 1)[-1] for item in r["json"]["removed"]] == ["desktop", "wrapper", "bin"]
     assert [ln for ln in lines if ln.startswith("HAVE")] == ["HAVE status/remove.json"]
     assert not any(ln.startswith("CALL") for ln in lines), lines
 
