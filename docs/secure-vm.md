@@ -206,17 +206,35 @@ sudo cashpilot-vm stop
 sudo cashpilot-vm start
 ```
 
-A stop holds until `cashpilot-vm start`. That is true for `cashpilot-vm stop`,
-for `systemctl stop` or `systemctl disable --now` of `cashpilot-vm.service`,
-and for a stop of `cashpilot-vm-net.service`, which the guest needs. While the
-guest is stopped, the guard keeps its link down and stops any QEMU of it that
-runs. A bare `systemctl start cashpilot-vm.service` then starts nothing, and
-its log says to run `cashpilot-vm start`.
+A stop holds until you start the guest again. systemd keeps that record.
+`cashpilot-vm stop`, `systemctl stop cashpilot-vm.service` and
+`systemctl disable --now` all leave the unit inactive. Nothing restarts an
+inactive unit, and the guard never starts the guest. `cashpilot-vm start` or
+`systemctl start cashpilot-vm.service` starts it again. CashPilot Desktop's Stop
+also disables the unit, so the guest stays stopped after a reboot.
 
-The guard starts the guest again by itself in three cases: it stopped the
-guest itself to cut it off, the guest crashed, or its start failed. It does
-that on its first pass that finds the fence as it should be. A reboot starts
-the guest as before. A `systemctl restart` of the unit also starts it again.
+The guest comes back by itself after a crash, and after the guard kills it.
+The guard kills the guest only when it cannot take the guest's link down. It
+does not kill a guest whose unit is already stopping. systemd sees the kill as
+a failure and starts the guest again after 20 seconds
+(`Restart=on-failure`). Each start first runs `cashpilot-vm run --check`.
+That check fails until the guest's network namespace is ready and its link
+reads down or matches the fence. The unit has no start limit, so systemd
+retries every 20 seconds for as long as the check fails.
+
+At boot, the guest's unit starts even when `cashpilot-vm-net.service` failed.
+The check sets the namespace up itself and fails until that works. Then
+the guest starts. A stop of `cashpilot-vm-net.service` cuts the guest's link. It does
+not stop the guest.
+
+On Unraid, which has no systemd, the script keeps the record in
+`/run/cashpilot-vm/desired`. Only `cashpilot-vm start` and
+`cashpilot-vm stop` write it, and so do the array's mount and unmount hooks,
+which run them. A stop writes it before it reads the config, so a stop holds
+even when the config is missing. The guard only reads the record. While it
+says stopped, the guard keeps the guest's link down and stops any QEMU of the
+guest. While it says started, the guard starts a guest that is not running,
+on its first pass that finds the fence as it should be.
 
 ## Status and remove
 
