@@ -292,6 +292,7 @@ async fn copy_retry_excludes_route_and_preserves_capped_copies() {
         {"slug":"honeygain","worker_id":7,"proxy_id":3,"rename_pending":true,"acknowledged":["account_risk"]}]);
     f["workers"][0]["system_info"]["proxied"] =
         json!([{"slug":"honeygain","proxy_id":3,"status":"running","held":false}]);
+    f["workers"][0]["observations"]["honeygain"]["targets"] = json!({"p3":"0123456789ab"});
     let before = call(&app, NAMES, "owner", &f, Some(json!({})), 200).await;
     assert_eq!(
         before["copies"],
