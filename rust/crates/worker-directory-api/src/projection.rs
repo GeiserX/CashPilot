@@ -1,7 +1,7 @@
 use cashpilot_contracts::{VersionComparison, compare_versions};
 use cashpilot_fleet_summary_api::Snapshot;
 use cashpilot_updates_api::{release::is_newer, upgrade_mode};
-use chrono::{DateTime, NaiveDateTime, Utc};
+use chrono::{DateTime, NaiveDateTime, TimeDelta, Utc};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -26,15 +26,20 @@ pub(super) fn flag(v: &Value) -> bool {
         )
 }
 
-fn timestamp(v: &Value) -> Option<i64> {
+fn timestamp(v: &Value) -> Option<DateTime<Utc>> {
     let s = text(v);
     v.as_i64()
-        .or_else(|| DateTime::parse_from_rfc3339(s).ok().map(|d| d.timestamp()))
+        .and_then(|secs| DateTime::<Utc>::from_timestamp(secs, 0))
+        .or_else(|| {
+            DateTime::parse_from_rfc3339(s)
+                .ok()
+                .map(|d| d.with_timezone(&Utc))
+        })
         .or_else(|| {
             NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S%.f")
                 .or_else(|_| s.parse())
                 .ok()
-                .map(|d| d.and_utc().timestamp())
+                .map(|d| d.and_utc())
         })
 }
 
@@ -49,7 +54,7 @@ fn printable(v: &Value, max: usize) -> Option<String> {
 }
 
 fn read_at(v: &Value) -> Option<String> {
-    DateTime::<Utc>::from_timestamp(timestamp(v)?, 0).map(|d| d.to_rfc3339())
+    timestamp(v).map(|d| d.to_rfc3339())
 }
 
 fn miners(snapshot: &Value, owner: bool) -> Value {
@@ -191,9 +196,12 @@ pub fn detail(raw: &Value, now: &Value, owner: bool) -> Value {
     row["running_count"] = json!(running);
     let enrollment = if flag(&raw["key_confirmed"]) {
         "confirmed"
-    } else if timestamp(&raw["key_issued_at"])
-        .is_some_and(|at| timestamp(now).unwrap_or(0).saturating_sub(at) > 86400)
-    {
+    } else if timestamp(&raw["key_issued_at"]).is_some_and(|at| {
+        timestamp(now)
+            .unwrap_or(DateTime::UNIX_EPOCH)
+            .signed_duration_since(at)
+            > TimeDelta::seconds(86400)
+    }) {
         "incomplete"
     } else {
         "pending"
@@ -392,10 +400,11 @@ pub(super) fn check_address(raw: &str) -> Result<(), super::Error> {
         .host()
         .ok_or_else(|| Error::bad("Worker URL has no host"))?
         .to_ascii_lowercase();
+    let host = host.trim_end_matches('.');
     if let Some(reason) = url_refused(raw) {
         return Err(Error::bad(&reason));
     }
-    if matches!(host.as_str(), "localhost" | "localhost.localdomain") {
+    if matches!(host, "localhost" | "localhost.localdomain") {
         return Err(Error::bad("Worker URL points to localhost"));
     }
     if let Ok(ip) = host.trim_matches(['[', ']']).parse::<IpAddr>() {

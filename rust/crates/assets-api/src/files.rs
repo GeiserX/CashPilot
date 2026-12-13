@@ -135,7 +135,7 @@ fn file(request: &Request, path: &str) -> Option<Response> {
                 return Some(
                     (
                         StatusCode::RANGE_NOT_SATISFIABLE,
-                        [(header::CONTENT_RANGE, format!("*/{len}"))],
+                        [(header::CONTENT_RANGE, format!("bytes */{len}"))],
                     )
                         .into_response(),
                 );
@@ -145,11 +145,13 @@ fn file(request: &Request, path: &str) -> Option<Response> {
             }
         };
         let span = format!("bytes {}-{}/{len}", range.start, range.end - 1);
-        let mut response = representation(request, bytes[range].to_vec(), media, true);
-        *response.status_mut() = StatusCode::PARTIAL_CONTENT;
-        response
-            .headers_mut()
-            .insert(header::CONTENT_RANGE, span.parse().ok()?);
+        let slice = bytes[range].to_vec();
+        let slice_len = slice.len();
+        let mut response = (StatusCode::PARTIAL_CONTENT, slice).into_response();
+        let headers = response.headers_mut();
+        headers.insert(header::CONTENT_TYPE, media);
+        headers.insert(header::CONTENT_LENGTH, slice_len.into());
+        headers.insert(header::CONTENT_RANGE, span.parse().ok()?);
         response
     } else {
         let mut response = representation(request, bytes, media, true);

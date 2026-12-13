@@ -82,12 +82,38 @@ fn tag(bytes: &[u8]) -> String {
     format!("\"{:.16}\"", digest)
 }
 
+fn compression_excluded(media: &HeaderValue) -> bool {
+    let Ok(raw) = media.to_str() else {
+        return false;
+    };
+    let kind = raw
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    matches!(
+        kind.as_str(),
+        "application/gzip"
+            | "application/x-gzip"
+            | "application/zip"
+            | "font/woff"
+            | "font/woff2"
+            | "image/avif"
+            | "image/gif"
+            | "image/jpeg"
+            | "image/png"
+            | "image/webp"
+            | "text/event-stream"
+    ) || matches!(kind.split('/').next(), Some("audio" | "video"))
+}
+
 fn representation(request: &Request, bytes: Vec<u8>, media: HeaderValue, file: bool) -> Response {
     // StaticFiles suppresses the body before GZipMiddleware sees a HEAD.
     // The JS handler produces a full Response even for HEAD.
     let eligible = bytes.len() >= 1024
         && !(file && request.method() == axum::http::Method::HEAD)
-        && !media.as_bytes().starts_with(b"text/event-stream");
+        && !compression_excluded(&media);
     let gzip = eligible
         && request
             .headers()
