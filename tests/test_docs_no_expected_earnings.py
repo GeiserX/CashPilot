@@ -86,6 +86,13 @@ TYPICAL_BEFORE = re.compile(rf"{TYPICAL}(?P<gap>[^.;:()]{{0,40}}?){AMOUNT}", re.
 # "$490 is Clore.ai's own ceiling": the word can also follow the amount, a few words on.
 # A dot inside a name ("Clore.ai") does not end the clause.
 TYPICAL_AFTER = re.compile(rf"{AMOUNT}(?P<gap>(?:[^.;:()]|\.(?=\S)){{0,30}}?){TYPICAL}", re.IGNORECASE)
+# "$0 - $300 (estimate)": the old range's marker, in brackets after the amount.
+# TYPICAL_AFTER stops at "(", so the bracket needs its own pattern. The words are
+# the ones the old range rows used in each language.
+PAREN_ESTIMATE = re.compile(
+    rf"{AMOUNT}\s*\(\s*~?\s*(?:{TYPICAL}|est\.|estimaci[oó]n|sch[aä]tzung|تقدير|tantya)",
+    re.IGNORECASE,
+)
 NOT_EARNINGS = re.compile(
     r"\b(?:fees?|minimum|min|payouts?|withdrawals?|threshold|hardware|stake|price[ds]?|bonus|costs?|rent)\b",
     re.IGNORECASE,
@@ -145,6 +152,7 @@ def earnings_figures(text: str) -> list[str]:
             continue
         found.append(m.group(0))
     found += [m.group(0) for m in TYPICAL_AFTER.finditer(text) if not NOT_EARNINGS.search(m.group("gap"))]
+    found += [m.group(0) for m in PAREN_ESTIMATE.finditer(text)]
     return found
 
 
@@ -237,6 +245,10 @@ def test_the_row_guard_keeps(row: str):
         "active staking nodes averaged 11.14 xBZZ per month (under $1/month at observed prices)",
         "A machine that earns about $3 a month breaks even on electricity at about $0.10/kWh",
         "Users report around $5 a month per device.",
+        "Earnings: $0 - $300 (estimate).",
+        "Earnings: $0 - $300 ( estimated ).",
+        "Ganancias: $0 - $5 (estimación).",
+        "About $3 (est.) for a home connection.",
     ],
 )
 def test_the_prose_guard_flags(text: str):
@@ -259,6 +271,8 @@ def test_the_prose_guard_flags(text: str):
         "Minimum $15. Methods: USDT on BEP20 or Polygon ($1 fee) or TRC20 ($3 fee).",
         "signing up through this link gives you a $1 (10,000 Coins) welcome bonus.",
         "What you earn depends only on your hashrate. CashPilot gives no monthly estimate.",
+        "Minimum payout $4 ($2 after the first payout).",
+        "Cash out from $10 (PayPal) or $5 (crypto).",
     ],
 )
 def test_the_prose_guard_keeps(text: str):
