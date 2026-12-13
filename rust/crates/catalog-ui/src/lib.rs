@@ -226,6 +226,7 @@ pub fn screen(
     let legend = (setup && can_setup).then(|| {
         view! {
             <legend>{text(messages, "setup.services.title")}</legend>
+            <input type="hidden" name="picked" value="1"/>
         }
     });
     let submit = cfg!(any(feature = "ssr", feature = "hydrate")).then(|| {

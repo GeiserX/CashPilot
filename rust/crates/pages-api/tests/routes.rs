@@ -314,3 +314,42 @@ async fn setup_query_filters_are_not_authority() {
     let (_, viewer) = request(path, Some("viewer"), fixture, &[]).await;
     assert!(!viewer.contains("name=\"service\""));
 }
+
+#[tokio::test]
+async fn first_run_shows_the_manual_referral_code_to_type_and_copy() {
+    let (res, html) = request(
+        "/onboarding",
+        Some("owner"),
+        json!({"has_any_users": false}),
+        &[],
+    )
+    .await;
+    assert_eq!(res.status, 200);
+    // Dawn's link cannot fill in the code (services/depin/dawn.yml).
+    assert!(
+        !html.contains("onboarding.providers.code"),
+        "a message key reached the page"
+    );
+    assert!(html.contains("<code>2QLQV97F</code>"));
+    assert!(html.contains("data-code=\"2QLQV97F\""));
+    assert!(html.contains("data-action=\"copyReferralCode\""));
+}
+
+#[tokio::test]
+async fn an_owner_can_submit_setup_with_every_service_unchecked() {
+    let fixture = json!({"screen":{"services":[{"slug":"alpha","name":"Alpha","manual_only":false}],"service":["alpha"]}});
+    let checked =
+        |html: &str| html.split("name=\"service\"").count() == 2 && html.contains(" checked");
+    let (_, first) = request("/setup", Some("owner"), fixture.clone(), &[]).await;
+    assert!(first.contains("name=\"picked\""));
+    assert!(
+        checked(&first),
+        "the fixture default is kept on a first visit"
+    );
+    let (_, cleared) = request("/setup?picked=1", Some("owner"), fixture, &[]).await;
+    assert!(cleared.contains("name=\"service\""));
+    assert!(
+        !cleared.contains(" checked"),
+        "an empty submission clears the default"
+    );
+}
