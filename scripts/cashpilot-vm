@@ -2968,8 +2968,7 @@ install_lock() {
 # writes both again.
 desktop_persist_first() {
   local self fw
-  self=$(readlink -f "$0")
-  grep -q '^readonly CPVM_VERSION=' "$self" 2>/dev/null || die "run this script from its file (sudo bash cashpilot-vm install ...), not from a pipe"
+  self=$(self_file) || die "run this script from its file (sudo bash cashpilot-vm install ...), not from a pipe"
   # Undo keeps a trusted entry that was there before: an unreadable list is
   # not "absent", so the install does not start on it.
   fw=$(firewalld_saved_trusted) || die "firewalld's trusted interfaces could not be read; try again once firewalld answers"
@@ -3312,8 +3311,20 @@ desktop_undo_command() {
   if [ -x "$WRAPPER" ] && [ -x "$BIN" ]; then echo "sudo $WRAPPER remove"; return 0; fi
   if [ -x "$BIN" ]; then echo "sudo $BIN remove"; return 0; fi
   is_desktop && return 1
-  self=$(readlink -f "$0" 2>/dev/null) && [ -f "$self" ] || return 1
+  self=$(self_file) || return 1
   printf 'sudo bash %q remove\n' "$self"
+}
+
+# This script's own file, when it runs from one (sudo bash cashpilot-vm ...).
+# Fails otherwise: run from a pipe or a string, $0 names the shell (bash), and
+# a file of that name in the working folder is anyone's. The file must be the
+# one bash reads this script from, and carry this script's marker.
+self_file() {
+  local self src
+  self=$(readlink -f "$0" 2>/dev/null) && [ -f "$self" ] || return 1
+  src=$(readlink -f "${BASH_SOURCE[-1]}" 2>/dev/null) && [ "$src" = "$self" ] || return 1
+  grep -q '^readonly CPVM_VERSION=' "$self" 2>/dev/null || return 1
+  echo "$self"
 }
 
 check_resources() {
@@ -3683,6 +3694,9 @@ cmd_install() {
   [[ "$NET_BASE" =~ ^10\.([0-9]{1,3})\.([0-9]{1,2})$ ]] && [ "${BASH_REMATCH[1]}" -le 255 ] && [ "${BASH_REMATCH[2]}" -lt 63 ] ||
     die "--net must be 10.x.y with y below 63 (the guest's Docker networks use 10.x.63.0 and up)"
   derive_net
+  # Before preflight: its message for a folder that blocks the install names
+  # this script's file, and an install copies it to $BIN.
+  self_file >/dev/null || die "run this script from its file (sudo bash cashpilot-vm install ...), not from a pipe"
   preflight
   if is_desktop; then
     HOST_WORKER=desktop
@@ -3847,8 +3861,7 @@ EOF
   CPVM_HOME=$STATE write_conf >"$CONF"
   if ! is_desktop; then
     local self
-    self=$(readlink -f "$0")
-    grep -q '^readonly CPVM_VERSION=' "$self" 2>/dev/null || die "run this script from its file (sudo bash cashpilot-vm install ...), not from a pipe"
+    self=$(self_file) || die "run this script from its file (sudo bash cashpilot-vm install ...), not from a pipe"
     install -m 755 "$self" "$BIN"
   fi
   svc_install

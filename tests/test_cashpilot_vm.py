@@ -6030,7 +6030,7 @@ case "$C" in
 esac
 SELF="$T/x;id/cashpilot-vm"
 case "$C" in spaces | wrapper-without-bin) SELF="$T/my saved copy/cash pilot vm" ;; esac
-mkdir -p "${SELF%/*}"; cp "$T/w" "$SELF"
+mkdir -p "${SELF%/*}"; printf '#!/bin/bash\nreadonly CPVM_VERSION=1\n' >"$SELF"
 DESKTOP=0; [ "$C" != desktop-copy ] || DESKTOP=1
 if [ "$C" = no-self ]; then readlink() { return 1; }; else readlink() { echo "$SELF"; }; fi
 msg=$( (install_absent) 2>&1 || true)
@@ -6055,6 +6055,33 @@ printf 'WORD %s\n' "${words[@]}" | sed "s|$T/|T/|"
         "no-self": ["NONE"],
     }[case]
     assert out == want, out
+
+
+@pytest.mark.parametrize("step", ["blocking-folder", "install"])
+def test_a_run_not_from_this_scripts_file_never_names_another_file_to_run_as_root(step):
+    # Piped in, or run from a string, $0 is "bash", and readlink -f resolves
+    # it against the working folder, where anyone can leave a file named bash
+    # (carrying this script's marker, too). The message for a blocking folder
+    # must not offer it as "sudo bash ./bash remove", and the install refuses
+    # before preflight, whose message that is.
+    body = r"""
+STEP=$1; cd "$T"; printf '#!/bin/bash\nreadonly CPVM_VERSION=1\nid\n' >"$T/bash"
+BASH_ARGV0=bash
+load_conf() { return 1; }; preflight() { echo PREFLIGHT; }
+if [ "$STEP" = blocking-folder ]; then
+  mkdir -p "$DESKTOP_DIR"; DESKTOP=0
+  msg=$( (install_absent) 2>&1 || true)
+else
+  msg=$( (cmd_install --ui http://192.168.1.5:8080) 2>&1 || true)
+fi
+grep -q 'or run: ' <<<"$msg" && echo "OFFERED $(sed -n 's/.*or run: //p' <<<"$msg" | sed "s|$T/|T/|")"
+grep -q "no command to undo it is left" <<<"$msg" && echo NONE
+grep -q "not from a pipe" <<<"$msg" && echo REFUSED
+grep -q PREFLIGHT <<<"$msg" && echo PREFLIGHT
+true
+"""
+    out = _ok(_desktop(body, step)).splitlines()
+    assert out == {"blocking-folder": ["NONE"], "install": ["REFUSED"]}[step], out
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="needs /proc")
