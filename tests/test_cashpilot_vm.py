@@ -5825,12 +5825,11 @@ svc_start; cat "$CALLS"
 
 
 @pytest.mark.parametrize("heal", [False, True])
-def test_a_veth_pair_whose_move_into_the_namespace_failed_is_never_left_behind(heal):
-    # The namespace end stays in the host's namespace when the move fails. The
-    # next pass finds the host's end, skips the creation, and its address step
-    # fails on every pass after: the guest's network stays down until remove.
-    # The pair goes with the failure, and a pair already left like that (heal)
-    # is made again.
+def test_a_veth_pair_is_never_left_half_made(heal):
+    # The namespace's end is made in the namespace, so no move into it can
+    # fail half way. A pair an older script left whole in the host's
+    # namespace (heal) is made again; a new pair whose alias cannot be set
+    # goes at once, or the next pass would skip it and never prove it ours.
     out = _run(
         """
 HEAL=$1; CALLS=$(mktemp); T=$(mktemp -d); [ "$HEAL" = yes ] && touch "$T/cpvm-host" "$T/cpvm-ns"
@@ -5840,9 +5839,9 @@ ip() {
   case "$*" in
     "link show "*) [ -e "$T/$3" ] ;;
     "-o -d link show dev cpvm-ns") [ -e "$T/cpvm-ns" ] && echo '6: cpvm-ns@cpvm-host: <BROADCAST> mtu 1500\\    link/ether aa:bb:cc:dd:ee:ff \\    veth addrgenmode eui64 \\    alias cashpilot-vm' ;;
-    "link add cpvm-host type veth peer name cpvm-ns") touch "$T/cpvm-host" "$T/cpvm-ns" ;;
+    "link add cpvm-host type veth peer name cpvm-ns netns cashpilot-vm") touch "$T/cpvm-host" ;;
+    "link set dev cpvm-host alias cashpilot-vm") [ "$HEAL" = yes ] ;;
     "link del "*) rm -f "$T/cpvm-host" "$T/cpvm-ns" ;;
-    "link set cpvm-ns netns "*) [ "$HEAL" = yes ] || return 1; rm -f "$T/cpvm-ns" ;;
     *) return 0 ;;
   esac
 }
@@ -5856,14 +5855,12 @@ ls "$T"; grep -E '^ip link (add|del|set cpvm-ns)' "$CALLS"
             "STEPS=0",
             "cpvm-host",
             "ip link del cpvm-ns",
-            "ip link add cpvm-host type veth peer name cpvm-ns",
-            "ip link set cpvm-ns netns cashpilot-vm",
+            "ip link add cpvm-host type veth peer name cpvm-ns netns cashpilot-vm",
         ]
     else:
         assert out.splitlines() == [
             "STEPS=1",
-            "ip link add cpvm-host type veth peer name cpvm-ns",
-            "ip link set cpvm-ns netns cashpilot-vm",
+            "ip link add cpvm-host type veth peer name cpvm-ns netns cashpilot-vm",
             "ip link del cpvm-host",
         ]
 
@@ -6343,8 +6340,10 @@ ip() {
       [ -e "$T/host/$3" ] || return 1; read -r kind peer alias <"$T/host/$3"; rm -f "$T/host/$3"; echo "del $3" >>"$CALLS"
       if [ "$kind" = veth ]; then rm -f "$T/host/$peer"; [ "${peer#if}" = "$peer" ] || rm -f "$T/ns/cpvm-ns"; fi ;;
     "link add")
-      [ ! -e "$T/host/$3" ] && [ ! -e "$T/host/$8" ] || return 1
-      link "$3" veth "$8"; link "$8" veth "$3"; echo "add $3" >>"$CALLS" ;;
+      # The namespace's end is made in the namespace: `... peer name cpvm-ns netns <ns>`.
+      [ "${9:-} ${10:-}" = "netns cashpilot-vm" ] || return 1
+      [ ! -e "$T/host/$3" ] && [ ! -e "$T/ns/$8" ] || return 1
+      link "$3" veth if9; echo "veth $3 -" >"$T/ns/$8"; echo "add $3" >>"$CALLS" ;;
     "link set")
       if [ "$3 ${5:-}" = "dev alias" ]; then
         [ -e "$T/host/$4" ] || return 1; read -r kind peer alias <"$T/host/$4"; link "$4" "$kind" "$peer" "$6"
