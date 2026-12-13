@@ -1,10 +1,7 @@
 //! app/base_path.py trusts the direct peer only. The proxy can strip its prefix
 //! or forward it intact. Strip it once, before axum chooses a route.
 
-use std::{
-    net::{IpAddr, SocketAddr},
-    sync::Arc,
-};
+use std::{net::SocketAddr, sync::Arc};
 
 use axum::{
     Router,
@@ -21,16 +18,9 @@ struct Policy {
     paths: Vec<String>,
 }
 
-pub(super) fn apply(routes: Router, raw: &str, metrics: bool) -> Router {
-    let proxies = raw
-        .split(',')
-        .filter_map(|item| {
-            let item = item.trim();
-            item.parse::<IpNet>()
-                .ok()
-                .or_else(|| item.parse::<IpAddr>().ok().map(IpNet::from))
-        })
-        .collect();
+/// The proxies come from the one settings parser (cashpilot-config), which
+/// also accepts netmask spellings such as 10.0.0.0/255.0.0.0.
+pub(super) fn apply(routes: Router, proxies: Vec<IpNet>, metrics: bool) -> Router {
     let policy = Policy {
         proxies,
         paths: server_paths(metrics),
@@ -175,7 +165,15 @@ mod tests {
     use tower::ServiceExt;
 
     fn app(proxies: &str) -> Router {
-        apply(routes(|| async { None::<(Server, _)> }), proxies, false)
+        let settings = cashpilot_config::ServerSettings::parse(|key| {
+            (key == "CASHPILOT_BASE_PATH_PROXIES").then_some(proxies)
+        })
+        .unwrap();
+        apply(
+            routes(|| async { None::<(Server, _)> }),
+            settings.base_path_proxies,
+            false,
+        )
     }
 
     fn get(path: &str, peer: &str, header: &str, prefix: &str) -> Request {
@@ -250,6 +248,20 @@ mod tests {
             redirect.headers()["location"].to_str().unwrap(),
             format!("{PREFIX}/api/health?a=b")
         );
+    }
+
+    #[tokio::test]
+    async fn netmask_proxies_are_trusted() {
+        let response = app("10.0.0.0/255.0.0.0")
+            .oneshot(get(
+                &format!("{PREFIX}/api/health"),
+                "10.2.3.4:5",
+                "x-ingress-path",
+                PREFIX,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[tokio::test]

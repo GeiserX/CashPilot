@@ -1,4 +1,7 @@
-use crate::{InvalidSetting, csv, endpoint, number};
+use crate::{
+    InvalidSetting,
+    grammar::{self, Ctx, csv},
+};
 use regex::Regex;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -8,7 +11,6 @@ use std::{
 
 pub struct Containers {
     pub docker_host: String,
-    pub proxy_policy: String,
     pub pids_limit: u64,
     pub network: String,
     pub runtime: String,
@@ -19,69 +21,98 @@ pub struct Containers {
     pub tunnel_image: Result<String, InvalidSetting>,
 }
 
+fn deferred(ctx: &mut Ctx<'_>, key: &'static str, raw: &str, expected: &str) -> InvalidSetting {
+    ctx.invalid(key, raw, expected);
+    InvalidSetting {
+        key: key.into(),
+        expected: expected.to_owned(),
+        got: Some(raw.to_owned()),
+    }
+}
+
 impl Containers {
-    pub(crate) fn parse<'a>(
-        get: &mut impl FnMut(&'static str) -> Option<&'a str>,
-        version: &str,
-    ) -> Result<Self, InvalidSetting> {
-        let dns = csv(get("CASHPILOT_CONTAINER_DNS").unwrap_or("1.1.1.1,9.9.9.9"))
-            .map(|s| {
-                s.parse::<IpAddr>()
-                    .map(|_| s.to_owned())
-                    .map_err(|_| InvalidSetting {
-                        key: "CASHPILOT_CONTAINER_DNS",
-                        expected: "comma-separated IP addresses",
-                    })
-            })
-            .collect();
-        let runtime_overrides =
-            csv(get("CASHPILOT_CONTAINER_RUNTIME_OVERRIDES").unwrap_or_default())
+    pub(crate) fn parse(ctx: &mut Ctx<'_>, version: &str) -> Self {
+        let dns = match ctx.value("CASHPILOT_CONTAINER_DNS") {
+            None => Ok(vec!["1.1.1.1".to_owned(), "9.9.9.9".to_owned()]),
+            Some(raw) => match csv(raw).find(|s| s.parse::<IpAddr>().is_err()) {
+                Some(_) => Err(deferred(
+                    ctx,
+                    "CASHPILOT_CONTAINER_DNS",
+                    raw,
+                    "comma-separated IP addresses",
+                )),
+                None => Ok(csv(raw).map(str::to_owned).collect()),
+            },
+        };
+        let runtime_overrides = match ctx.value("CASHPILOT_CONTAINER_RUNTIME_OVERRIDES") {
+            None => Ok(BTreeMap::new()),
+            Some(raw) => csv(raw)
                 .map(|entry| {
                     entry
                         .split_once('=')
                         .map(|(slug, runtime)| (slug.trim(), runtime.trim()))
                         .filter(|(slug, runtime)| !slug.is_empty() && !runtime.is_empty())
                         .map(|(slug, runtime)| (slug.to_owned(), runtime.to_owned()))
-                        .ok_or(InvalidSetting {
-                            key: "CASHPILOT_CONTAINER_RUNTIME_OVERRIDES",
-                            expected: "slug=runtime pairs",
-                        })
                 })
-                .collect();
-        Ok(Self {
-            docker_host: endpoint(get("DOCKER_HOST").unwrap_or_default().trim(), "DOCKER_HOST")?,
-            proxy_policy: get("CASHPILOT_PROXY_POLICY")
-                .unwrap_or_default()
-                .trim()
-                .into(),
-            pids_limit: get("CASHPILOT_PIDS_LIMIT")
-                .and_then(|s| number::<u64>(s, "CASHPILOT_PIDS_LIMIT", "a positive integer").ok())
-                .filter(|&n| n > 0)
-                .unwrap_or(512),
-            network: get("CASHPILOT_CONTAINER_NETWORK")
-                .unwrap_or_default()
-                .trim()
-                .into(),
-            runtime: get("CASHPILOT_CONTAINER_RUNTIME")
-                .unwrap_or_default()
-                .trim()
-                .into(),
+                .collect::<Option<BTreeMap<_, _>>>()
+                .ok_or_else(|| {
+                    deferred(
+                        ctx,
+                        "CASHPILOT_CONTAINER_RUNTIME_OVERRIDES",
+                        raw,
+                        "service=runtime pairs",
+                    )
+                }),
+        };
+        let docker_host = ctx.url("DOCKER_HOST", grammar::DOCKER).unwrap_or_default();
+        for name in ["DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_CONFIG"] {
+            ctx.value(name);
+        }
+        let pids_limit = match ctx.value("CASHPILOT_PIDS_LIMIT") {
+            None => 512,
+            Some(raw) => match grammar::number::<u64>(raw).filter(|&n| n > 0) {
+                Some(limit) => limit,
+                None => {
+                    ctx.invalid("CASHPILOT_PIDS_LIMIT", raw, "a whole number above 0");
+                    512
+                }
+            },
+        };
+        let network = ctx.text("CASHPILOT_CONTAINER_NETWORK").unwrap_or_default();
+        let runtime = ctx.text("CASHPILOT_CONTAINER_RUNTIME").unwrap_or_default();
+        let mounts = Mounts::parse(ctx);
+        let helper_image_override = ctx.text("CASHPILOT_HELPER_IMAGE").and_then(|image| {
+            let valid = image.len() <= 255 && IMAGE_REF.is_match(&image);
+            if !valid {
+                ctx.invalid(
+                    "CASHPILOT_HELPER_IMAGE",
+                    &image,
+                    "a lowercase image reference",
+                );
+            }
+            valid.then_some(image)
+        });
+        let tunnel = ctx.text("CASHPILOT_TUNNEL_IMAGE");
+        let tunnel_image = match tunnel_image(tunnel.as_deref().unwrap_or_default(), version) {
+            Err(error) if tunnel.is_some() => Err(deferred(
+                ctx,
+                "CASHPILOT_TUNNEL_IMAGE",
+                tunnel.as_deref().unwrap_or_default(),
+                &error.expected,
+            )),
+            other => other,
+        };
+        Self {
+            docker_host,
+            pids_limit,
+            network,
+            runtime,
             runtime_overrides,
             dns,
-            mounts: Mounts::parse(
-                get("CASHPILOT_COMPOSE_DIR").unwrap_or_default(),
-                get("CASHPILOT_PROXY_BIND_MOUNTS").unwrap_or_default(),
-                get("CASHPILOT_ALLOWED_VOLUME_ROOTS").unwrap_or_default(),
-            ),
-            helper_image_override: get("CASHPILOT_HELPER_IMAGE")
-                .map(str::trim)
-                .filter(|s| s.len() <= 255 && IMAGE_REF.is_match(s))
-                .map(str::to_owned),
-            tunnel_image: tunnel_image(
-                get("CASHPILOT_TUNNEL_IMAGE").unwrap_or_default().trim(),
-                version,
-            ),
-        })
+            mounts,
+            helper_image_override,
+            tunnel_image,
+        }
     }
 
     /// The daemon supplies DNS outside the isolated bridge. Invalid overrides
@@ -90,7 +121,7 @@ impl Containers {
         if network.unwrap_or_default().is_empty() {
             return Ok(None);
         }
-        let entries = self.dns.as_deref().map_err(|err| *err)?;
+        let entries = self.dns.as_deref().map_err(Clone::clone)?;
         Ok((!entries.is_empty()).then_some(entries))
     }
 
@@ -131,8 +162,9 @@ fn tunnel_image(raw: &str, version: &str) -> Result<String, InvalidSetting> {
         let tag = name.rsplit_once(':').map_or("", |(_, tag)| tag);
         if !raw.contains("@sha256:") && floating(&tag.to_ascii_lowercase()) {
             return Err(InvalidSetting {
-                key: "CASHPILOT_TUNNEL_IMAGE",
-                expected: "a fixed tag or digest",
+                key: "CASHPILOT_TUNNEL_IMAGE".into(),
+                expected: "a fixed tag or digest".into(),
+                got: Some(raw.to_owned()),
             });
         }
         return Ok(raw.to_owned());
@@ -140,8 +172,10 @@ fn tunnel_image(raw: &str, version: &str) -> Result<String, InvalidSetting> {
     let lower = version.to_ascii_lowercase();
     if version == "dev" || floating(lower.strip_prefix('v').unwrap_or(&lower)) {
         return Err(InvalidSetting {
-            key: "CASHPILOT_VERSION",
-            expected: "a release for the default tunnel image",
+            key: "CASHPILOT_TUNNEL_IMAGE".into(),
+            expected: "a fixed tag or digest; a development build has no default tunnel image"
+                .into(),
+            got: None,
         });
     }
     Ok(format!(
@@ -158,13 +192,26 @@ pub struct Mounts {
 }
 
 impl Mounts {
-    fn parse(compose: &str, binds: &str, roots: &str) -> Self {
+    fn parse(ctx: &mut Ctx<'_>) -> Self {
         fn bind(raw: &str) -> Option<String> {
             if !raw.starts_with('/') || raw.trim() != raw {
                 return None;
             }
             let entry = raw.trim_end_matches('/');
             Some(if entry.is_empty() { "/" } else { entry }.into())
+        }
+        let compose = ctx.value("CASHPILOT_COMPOSE_DIR").unwrap_or_default();
+        let binds = ctx.value("CASHPILOT_PROXY_BIND_MOUNTS").unwrap_or_default();
+        let roots = ctx
+            .value("CASHPILOT_ALLOWED_VOLUME_ROOTS")
+            .unwrap_or_default();
+        // 3.x also split this list at colons on the worker. Keep that, and say so.
+        if binds.contains(':') {
+            ctx.push(
+                "CASHPILOT_PROXY_BIND_MOUNTS",
+                grammar::Level::Warn,
+                "CASHPILOT_PROXY_BIND_MOUNTS: separate folders with commas; colons still split entries on the worker but not on the socket proxy".into(),
+            );
         }
         let proxy_bind_mounts: Vec<_> = binds.split(',').filter_map(bind).collect();
         Self {

@@ -1,6 +1,7 @@
 use crate::{
-    Common, Containers, FenceExits, InvalidSetting, Miners, addresses::public_ip, enabled,
-    endpoint, normalized, number, opted_in, path,
+    Common, Containers, Env, FenceExits, InvalidSetting, Loaded, Miners,
+    addresses::public_ip,
+    grammar::{self, Ctx, Level},
 };
 use std::{net::IpAddr, path::PathBuf};
 
@@ -33,34 +34,35 @@ pub enum Egress {
 }
 
 impl Egress {
-    fn parse<'a>(
-        get: &mut impl FnMut(&'static str) -> Option<&'a str>,
-    ) -> Result<Self, InvalidSetting> {
-        if !enabled(get("CASHPILOT_EGRESS_DETECT")) {
-            return Ok(Self::Disabled);
+    fn parse(ctx: &mut Ctx<'_>) -> Self {
+        if !ctx.boolean("CASHPILOT_EGRESS_DETECT") {
+            return Self::Disabled;
         }
-        if let Some(ip) = get("CASHPILOT_EGRESS_IP").and_then(public_ip) {
-            return Ok(Self::Fixed(ip));
+        if let Some(raw) = ctx.value("CASHPILOT_EGRESS_IP") {
+            match public_ip(raw) {
+                Some(ip) => return Self::Fixed(ip),
+                None => ctx.invalid("CASHPILOT_EGRESS_IP", raw, "a public IP address"),
+            }
         }
-        let custom = get("CASHPILOT_EGRESS_IP_URL").unwrap_or_default().trim();
-        Ok(Self::Detect(if custom.is_empty() {
-            vec![
+        Self::Detect(match ctx.url("CASHPILOT_EGRESS_IP_URL", grammar::HTTP) {
+            Some(custom) => vec![custom],
+            None => vec![
                 "https://api.ipify.org".into(),
                 "https://ifconfig.me/ip".into(),
                 "https://icanhazip.com".into(),
-            ]
-        } else {
-            vec![endpoint(custom, "CASHPILOT_EGRESS_IP_URL")?]
-        }))
+            ],
+        })
     }
 }
 
 pub struct WorkerSettings {
     pub common: Common,
     pub name: String,
-    pub ui_url: String,
-    pub worker_url: String,
-    pub advertised_port: i64,
+    pub ui_url: Option<String>,
+    pub worker_url: Option<String>,
+    pub bind_address: Option<IpAddr>,
+    /// Only the legacy `CASHPILOT_PORT`, used while `CASHPILOT_WORKER_URL` is unset.
+    pub legacy_port: Option<i64>,
     pub secure_vm_of: String,
     pub network: NetworkType,
     pub egress: Egress,
@@ -76,68 +78,143 @@ pub struct WorkerSettings {
 }
 
 impl WorkerSettings {
-    pub fn parse<'a>(
-        hostname: &str,
-        mut get: impl FnMut(&'static str) -> Option<&'a str>,
-    ) -> Result<Self, InvalidSetting> {
-        let common = Common::parse(&mut get);
-        let upgrade = get("CASHPILOT_UPGRADE_MODE").unwrap_or_default();
-        Ok(Self {
-            name: get("CASHPILOT_WORKER_NAME").unwrap_or(hostname).into(),
-            ui_url: endpoint(
-                get("CASHPILOT_UI_URL").unwrap_or_default(),
-                "CASHPILOT_UI_URL",
-            )?,
-            worker_url: endpoint(
-                get("CASHPILOT_WORKER_URL").unwrap_or_default(),
-                "CASHPILOT_WORKER_URL",
-            )?,
-            // worker_api.py only calls int(). This port never binds a listener.
-            advertised_port: number(
-                get("CASHPILOT_PORT").unwrap_or("8081"),
-                "CASHPILOT_PORT",
-                "an integer",
-            )?,
-            secure_vm_of: get("CASHPILOT_SECURE_VM_OF")
-                .unwrap_or_default()
-                .trim()
-                .chars()
-                .take(64)
-                .collect(),
-            network: match normalized(get("CASHPILOT_WORKER_NETWORK")).as_str() {
-                "residential" => NetworkType::Residential,
-                "hosting" => NetworkType::Hosting,
-                _ => NetworkType::Unknown,
-            },
-            egress: Egress::parse(&mut get)?,
-            miners: Miners::parse(get("CASHPILOT_MINERS").unwrap_or_default()),
-            isolation: match normalized(get("CASHPILOT_ISOLATION")).as_str() {
-                "on" => Isolation::On,
-                "off" => Isolation::Off,
-                _ => Isolation::Auto,
-            },
-            fence_backend: match normalized(get("CASHPILOT_FENCE_BACKEND")).as_str() {
-                "nft" => FenceBackend::Nft,
-                "legacy" => FenceBackend::Legacy,
-                _ => FenceBackend::Auto,
-            },
-            fence_exits: FenceExits::parse(get("CASHPILOT_FENCE_EXITS").unwrap_or_default()),
-            proxied_only: opted_in(get("CASHPILOT_PROXIED_ONLY")),
-            upgrade_locked: !upgrade.is_empty() && !upgrade.trim().eq_ignore_ascii_case("managed"),
-            file_secrets: normalized(get("CASHPILOT_EARNER_SECRETS")) == "file",
-            shim_binary: path(
-                get("CASHPILOT_SHIM_BINARY").unwrap_or("/usr/local/lib/cashpilot/cashpilot-env"),
-            ),
-            containers: Containers::parse(&mut get, &common.version)?,
-            common,
-        })
+    /// Read one snapshot. Every problem becomes a finding; refusals leave no settings.
+    pub fn read(env: &Env, hostname: &str) -> Loaded<Self> {
+        let mut ctx = Ctx::new(env);
+        let settings = Self::parse_ctx(&mut ctx, hostname);
+        let refused = !ctx.refusals.is_empty();
+        Loaded {
+            settings: (!refused).then_some(settings),
+            findings: ctx.findings,
+            refusals: ctx.refusals,
+            consulted: ctx.consulted,
+        }
     }
 
+    /// Read a lookup over names. Missing keys and empty values are unset.
+    pub fn parse<'a>(
+        hostname: &str,
+        get: impl FnMut(&'static str) -> Option<&'a str>,
+    ) -> Result<Self, InvalidSetting> {
+        Self::read(&Env::from_lookup(get), hostname).into_result()
+    }
+
+    fn parse_ctx(ctx: &mut Ctx<'_>, hostname: &str) -> Self {
+        let common = Common::parse(ctx);
+        let name = ctx
+            .value("CASHPILOT_WORKER_NAME")
+            .map_or_else(|| hostname.to_owned(), |raw| raw.trim().to_owned());
+        let ui_url = ctx.url("CASHPILOT_UI_URL", grammar::HTTP);
+        let worker_url = ctx.url("CASHPILOT_WORKER_URL", grammar::HTTP);
+        let bind_address = ctx.value("CASHPILOT_WORKER_BIND_ADDR").and_then(|raw| {
+            let parsed = raw.trim().parse::<IpAddr>().ok();
+            if parsed.is_none() {
+                ctx.invalid("CASHPILOT_WORKER_BIND_ADDR", raw, "an IP address");
+            }
+            parsed
+        });
+        // 3.x called int() at import, so a bad value still refuses (§3.4).
+        let legacy_port = ctx.integer::<i64>("CASHPILOT_PORT", "a whole number");
+        if legacy_port.is_some() && worker_url.is_none() {
+            ctx.push(
+                "CASHPILOT_PORT",
+                Level::Warn,
+                "CASHPILOT_PORT is no longer used and only goes into the advertised address while CASHPILOT_WORKER_URL is unset; set CASHPILOT_WORKER_URL instead".into(),
+            );
+        }
+        let secure_vm_of = ctx
+            .text("CASHPILOT_SECURE_VM_OF")
+            .unwrap_or_default()
+            .chars()
+            .take(64)
+            .collect();
+        let network = match ctx.choice("CASHPILOT_WORKER_NETWORK") {
+            Some("residential") => NetworkType::Residential,
+            Some("hosting") => NetworkType::Hosting,
+            _ => NetworkType::Unknown,
+        };
+        let egress = Egress::parse(ctx);
+        let miners = Miners::parse(ctx.value("CASHPILOT_MINERS").unwrap_or_default());
+        for error in &miners.errors {
+            let message = match error {
+                crate::MinerError::TooMany => {
+                    "CASHPILOT_MINERS: more than 64 entries; none are used".to_owned()
+                }
+                crate::MinerError::Malformed(i) => {
+                    format!(
+                        "CASHPILOT_MINERS: entry {i} is not an axeos:// or cgminer:// address; it is skipped"
+                    )
+                }
+                crate::MinerError::AddressNotAllowed(i) => {
+                    format!(
+                        "CASHPILOT_MINERS: entry {i} is not a private LAN address; it is skipped"
+                    )
+                }
+            };
+            ctx.push("CASHPILOT_MINERS", Level::Warn, message);
+        }
+        let isolation = match ctx.choice("CASHPILOT_ISOLATION") {
+            Some("on") => Isolation::On,
+            Some("off") => Isolation::Off,
+            _ => Isolation::Auto,
+        };
+        let fence_backend = match ctx.choice("CASHPILOT_FENCE_BACKEND") {
+            Some("nft") => FenceBackend::Nft,
+            Some("legacy") => FenceBackend::Legacy,
+            _ => FenceBackend::Auto,
+        };
+        let fence_exits = FenceExits::parse(ctx.value("CASHPILOT_FENCE_EXITS").unwrap_or_default());
+        let proxied_only = ctx.boolean("CASHPILOT_PROXIED_ONLY");
+        // Unset or empty unlocks, managed unlocks, anything else locks (orchestrator.py).
+        let upgrade_locked = match ctx.value("CASHPILOT_UPGRADE_MODE") {
+            None => false,
+            Some(raw) => match raw.trim().to_ascii_lowercase().as_str() {
+                "managed" => false,
+                // Spaces alone: a meaning finding says it stays locked (§3.4).
+                "announce" | "" => true,
+                _ => {
+                    ctx.invalid("CASHPILOT_UPGRADE_MODE", raw, "managed or announce");
+                    true
+                }
+            },
+        };
+        let file_secrets = ctx.choice("CASHPILOT_EARNER_SECRETS") == Some("file");
+        let shim_binary = ctx.path("CASHPILOT_SHIM_BINARY");
+        let containers = Containers::parse(ctx, &common.version);
+        Self {
+            common,
+            name,
+            ui_url,
+            worker_url,
+            bind_address,
+            legacy_port,
+            secure_vm_of,
+            network,
+            egress,
+            miners,
+            isolation,
+            fence_backend,
+            fence_exits,
+            proxied_only,
+            upgrade_locked,
+            file_secrets,
+            shim_binary,
+            containers,
+        }
+    }
+
+    /// The address the dashboard uses to reach this worker (§3.6).
     pub fn advertised_url(&self, local_ip: &str) -> String {
-        if self.worker_url.is_empty() {
-            format!("http://{local_ip}:{}", self.advertised_port)
-        } else {
-            self.worker_url.clone()
+        if let Some(url) = &self.worker_url {
+            return url.clone();
+        }
+        let port = self
+            .legacy_port
+            .unwrap_or(i64::from(crate::WORKER_LISTEN_PORT));
+        match self.bind_address.filter(|ip| !ip.is_unspecified()) {
+            Some(IpAddr::V6(ip)) => format!("http://[{ip}]:{port}"),
+            Some(ip) => format!("http://{ip}:{port}"),
+            None => format!("http://{local_ip}:{port}"),
         }
     }
 
@@ -160,7 +237,7 @@ impl WorkerSettings {
 pub fn migration_volumes<'a>(
     mut get: impl FnMut(&'static str) -> Option<&'a str>,
 ) -> Vec<(&'a str, &'a str)> {
-    crate::csv(get("CASHPILOT_MIGRATE_COMPOSE_VOLUMES").unwrap_or_default())
+    grammar::csv(get("CASHPILOT_MIGRATE_COMPOSE_VOLUMES").unwrap_or_default())
         .filter_map(|item| item.split_once('='))
         .filter(|(old, new)| !old.is_empty() && !new.is_empty())
         .collect()

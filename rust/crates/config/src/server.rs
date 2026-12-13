@@ -1,7 +1,8 @@
 use crate::{
-    Common, InvalidSetting,
+    Common, Env, InvalidSetting, Loaded,
     addresses::{AllowedHosts, network},
-    boolean, csv, enabled, endpoint, normalized, number, opted_in,
+    grammar::{self, Ctx, csv},
+    schema,
 };
 use ipnet::IpNet;
 use std::path::PathBuf;
@@ -22,7 +23,7 @@ pub enum IpChecks {
 
 impl IpChecks {
     fn parse(value: Option<&str>) -> Option<Self> {
-        match normalized(value).as_str() {
+        match value?.trim().to_ascii_lowercase().as_str() {
             "off" => Some(Self::Off),
             "local" => Some(Self::Local),
             "online" => Some(Self::Online),
@@ -33,119 +34,155 @@ impl IpChecks {
 
 pub struct ServerSettings {
     pub common: Common,
-    /// A failed fleet listener does not prevent dashboard startup.
+    /// A bad fleet port closes the listener. It does not stop the dashboard.
     pub fleet_port: Result<Option<u16>, InvalidSetting>,
     pub hostname_prefix: String,
     pub collect_interval_minutes: i64,
     pub collect_timeout_seconds: Option<f64>,
     pub session_epoch: f64,
-    /// None means auto detection, including for unrecognized spellings.
+    /// None means auto detection.
     pub secure_cookie: Option<bool>,
-    pub base_url_https: bool,
+    pub base_url: Option<String>,
     pub trusted_proxy: bool,
     pub base_path_proxies: Vec<IpNet>,
     pub metrics_enabled: bool,
     pub update_check: bool,
     pub allow_ephemeral_key: bool,
     pub accept_unreadable_credentials: bool,
-    /// A path only. Credential handling and file checks belong to the host.
-    pub encryption_key_file: Option<PathBuf>,
     pub captcha_provider: Option<CaptchaProvider>,
+    pub captcha_site_key: Option<String>,
     pub strict_worker_urls: bool,
     pub worker_allow_metadata: bool,
     pub worker_allowed_hosts: AllowedHosts,
     pub ip_checks_override: Option<IpChecks>,
     pub activity_asn_url: String,
+    pub ip_reputation_url: Option<String>,
+    pub telegram_chat_id: Option<String>,
     pub timezone: Option<String>,
     pub ssl_cert_file: Option<PathBuf>,
     pub ssl_cert_dir: Option<PathBuf>,
 }
 
 impl ServerSettings {
+    /// Read one snapshot. Every problem becomes a finding; refusals leave no settings.
+    pub fn read(env: &Env) -> Loaded<Self> {
+        let mut ctx = Ctx::new(env);
+        let settings = Self::parse_ctx(&mut ctx);
+        let refused = !ctx.refusals.is_empty();
+        Loaded {
+            settings: (!refused).then_some(settings),
+            findings: ctx.findings,
+            refusals: ctx.refusals,
+            consulted: ctx.consulted,
+        }
+    }
+
+    /// Read a lookup over names. Missing keys and empty values are unset.
     pub fn parse<'a>(
-        mut get: impl FnMut(&'static str) -> Option<&'a str>,
+        get: impl FnMut(&'static str) -> Option<&'a str>,
     ) -> Result<Self, InvalidSetting> {
-        let timeout = get("CASHPILOT_COLLECT_TIMEOUT")
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        let captcha_provider = match normalized(get("CASHPILOT_CAPTCHA_PROVIDER")).as_str() {
-            "" => None,
-            "turnstile" => Some(CaptchaProvider::Turnstile),
-            "hcaptcha" => Some(CaptchaProvider::Hcaptcha),
-            "recaptcha" => Some(CaptchaProvider::Recaptcha),
-            _ => {
-                return Err(InvalidSetting {
-                    key: "CASHPILOT_CAPTCHA_PROVIDER",
-                    expected: "turnstile, hcaptcha, recaptcha or empty",
-                });
-            }
+        Self::read(&Env::from_lookup(get)).into_result()
+    }
+
+    fn parse_ctx(ctx: &mut Ctx<'_>) -> Self {
+        let common = Common::parse(ctx);
+        let fleet_port = fleet_port(ctx);
+        let hostname_prefix = ctx
+            .value("CASHPILOT_HOSTNAME_PREFIX")
+            .unwrap_or("cashpilot")
+            .to_owned();
+        let collect_interval_minutes = ctx
+            .integer("CASHPILOT_COLLECT_INTERVAL", "a whole number of minutes")
+            .unwrap_or(60);
+        let collect_timeout_seconds =
+            ctx.integer("CASHPILOT_COLLECT_TIMEOUT", "a number of seconds");
+        let session_epoch = ctx
+            .integer("CASHPILOT_SESSION_EPOCH", "a number of seconds since 1970")
+            .unwrap_or(0.);
+        let secure_cookie = match ctx.value("CASHPILOT_SECURE_COOKIE") {
+            None => None,
+            Some(raw) if raw.trim().eq_ignore_ascii_case("auto") => None,
+            Some(raw) => grammar::boolean(raw).or_else(|| {
+                ctx.invalid(
+                    "CASHPILOT_SECURE_COOKIE",
+                    raw,
+                    &schema::Type::BoolOrAuto.describe(),
+                );
+                None
+            }),
         };
-        Ok(Self {
-            common: Common::parse(&mut get),
-            fleet_port: fleet_port(get("CASHPILOT_FLEET_PORT")),
-            hostname_prefix: get("CASHPILOT_HOSTNAME_PREFIX")
-                .unwrap_or("cashpilot")
-                .into(),
-            collect_interval_minutes: number(
-                get("CASHPILOT_COLLECT_INTERVAL").unwrap_or("60"),
-                "CASHPILOT_COLLECT_INTERVAL",
-                "integer minutes",
-            )?,
-            collect_timeout_seconds: timeout
-                .map(|value| number(value, "CASHPILOT_COLLECT_TIMEOUT", "numeric seconds"))
-                .transpose()?,
-            session_epoch: number(
-                get("CASHPILOT_SESSION_EPOCH").unwrap_or("0"),
-                "CASHPILOT_SESSION_EPOCH",
-                "a numeric timestamp",
-            )?,
-            // auth.py and metrics.py lowercase these two values without stripping.
-            secure_cookie: boolean(
-                &get("CASHPILOT_SECURE_COOKIE")
-                    .unwrap_or("auto")
-                    .to_ascii_lowercase(),
-            ),
-            base_url_https: get("CASHPILOT_BASE_URL")
-                .unwrap_or_default()
-                .starts_with("https"),
-            trusted_proxy: opted_in(get("CASHPILOT_TRUSTED_PROXY")),
-            base_path_proxies: csv(get("CASHPILOT_BASE_PATH_PROXIES").unwrap_or_default())
-                .filter_map(network)
-                .collect(),
-            metrics_enabled: matches!(
-                get("CASHPILOT_METRICS_ENABLED")
-                    .unwrap_or_default()
-                    .to_ascii_lowercase()
-                    .as_str(),
-                "1" | "true" | "yes"
-            ),
-            update_check: enabled(get("CASHPILOT_UPDATE_CHECK")),
-            allow_ephemeral_key: opted_in(get("CASHPILOT_ALLOW_EPHEMERAL_KEY")),
-            accept_unreadable_credentials: opted_in(get("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")),
-            encryption_key_file: get("CASHPILOT_ENCRYPTION_KEY_FILE")
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(PathBuf::from),
+        let base_url = ctx.url("CASHPILOT_BASE_URL", grammar::HTTP);
+        let trusted_proxy = ctx.boolean("CASHPILOT_TRUSTED_PROXY");
+        let mut base_path_proxies = Vec::new();
+        if let Some(raw) = ctx.value("CASHPILOT_BASE_PATH_PROXIES") {
+            for entry in csv(raw) {
+                match network(entry) {
+                    Some(net) => base_path_proxies.push(net),
+                    None => ctx.invalid(
+                        "CASHPILOT_BASE_PATH_PROXIES",
+                        entry,
+                        "an IP address or network",
+                    ),
+                }
+            }
+        }
+        let metrics_enabled = ctx.boolean("CASHPILOT_METRICS_ENABLED");
+        let update_check = ctx.boolean("CASHPILOT_UPDATE_CHECK");
+        let allow_ephemeral_key = ctx.boolean("CASHPILOT_ALLOW_EPHEMERAL_KEY");
+        let accept_unreadable_credentials = ctx.boolean("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS");
+        let captcha_provider = ctx
+            .choice("CASHPILOT_CAPTCHA_PROVIDER")
+            .map(|name| match name {
+                "turnstile" => CaptchaProvider::Turnstile,
+                "hcaptcha" => CaptchaProvider::Hcaptcha,
+                _ => CaptchaProvider::Recaptcha,
+            });
+        let captcha_site_key = ctx.text("CASHPILOT_CAPTCHA_SITE_KEY");
+        let strict_worker_urls = ctx.choice("CASHPILOT_WORKER_URL_POLICY") == Some("strict");
+        let worker_allow_metadata = ctx.boolean("CASHPILOT_WORKER_ALLOW_METADATA");
+        let worker_allowed_hosts = AllowedHosts::parse(
+            ctx.value("CASHPILOT_WORKER_ALLOWED_HOSTS")
+                .unwrap_or_default(),
+        );
+        let ip_checks_override = ctx
+            .choice("CASHPILOT_IP_CHECKS")
+            .and_then(|v| IpChecks::parse(Some(v)));
+        let activity_asn_url = ctx
+            .url("CASHPILOT_ACTIVITY_ASN_URL", grammar::HTTP)
+            .unwrap_or_else(|| "https://iptoasn.com/data/ip2asn-combined.tsv.gz".into());
+        let ip_reputation_url = ctx.url("CASHPILOT_IP_REPUTATION_URL", grammar::HTTP);
+        let telegram_chat_id = ctx.text("CASHPILOT_TELEGRAM_CHAT_ID");
+        let timezone = ctx.text("TZ").filter(|tz| !tz.eq_ignore_ascii_case("utc"));
+        let ssl_cert_file = ctx.optional_path("SSL_CERT_FILE");
+        let ssl_cert_dir = ctx.optional_path("SSL_CERT_DIR");
+        Self {
+            common,
+            fleet_port,
+            hostname_prefix,
+            collect_interval_minutes,
+            collect_timeout_seconds,
+            session_epoch,
+            secure_cookie,
+            base_url,
+            trusted_proxy,
+            base_path_proxies,
+            metrics_enabled,
+            update_check,
+            allow_ephemeral_key,
+            accept_unreadable_credentials,
             captcha_provider,
-            strict_worker_urls: normalized(get("CASHPILOT_WORKER_URL_POLICY")) == "strict",
-            worker_allow_metadata: normalized(get("CASHPILOT_WORKER_ALLOW_METADATA")) == "true",
-            worker_allowed_hosts: AllowedHosts::parse(
-                get("CASHPILOT_WORKER_ALLOWED_HOSTS").unwrap_or_default(),
-            ),
-            ip_checks_override: IpChecks::parse(get("CASHPILOT_IP_CHECKS")),
-            activity_asn_url: endpoint(
-                get("CASHPILOT_ACTIVITY_ASN_URL")
-                    .unwrap_or("https://iptoasn.com/data/ip2asn-combined.tsv.gz")
-                    .trim(),
-                "CASHPILOT_ACTIVITY_ASN_URL",
-            )?,
-            timezone: get("TZ")
-                .map(str::trim)
-                .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("utc"))
-                .map(str::to_owned),
-            ssl_cert_file: get("SSL_CERT_FILE").map(PathBuf::from),
-            ssl_cert_dir: get("SSL_CERT_DIR").map(PathBuf::from),
-        })
+            captcha_site_key,
+            strict_worker_urls,
+            worker_allow_metadata,
+            worker_allowed_hosts,
+            ip_checks_override,
+            activity_asn_url,
+            ip_reputation_url,
+            telegram_chat_id,
+            timezone,
+            ssl_cert_file,
+            ssl_cert_dir,
+        }
     }
 
     pub fn database_path(&self) -> PathBuf {
@@ -162,13 +199,18 @@ impl ServerSettings {
     }
 
     pub fn use_secure_cookie(&self, forwarded_proto: Option<&str>) -> bool {
+        let base_url_https = self
+            .base_url
+            .as_deref()
+            .is_some_and(|url| url.starts_with("https"));
         self.secure_cookie.unwrap_or(
-            self.base_url_https
+            base_url_https
                 || (self.trusted_proxy
                     && forwarded_proto.is_some_and(|s| s.eq_ignore_ascii_case("https"))),
         )
     }
 
+    /// The environment wins over the dashboard's saved value (§3.2).
     pub fn ip_checks(&self, saved: Option<&str>) -> IpChecks {
         self.ip_checks_override
             .or_else(|| IpChecks::parse(saved))
@@ -176,20 +218,24 @@ impl ServerSettings {
     }
 }
 
-fn fleet_port(raw: Option<&str>) -> Result<Option<u16>, InvalidSetting> {
+fn fleet_port(ctx: &mut Ctx<'_>) -> Result<Option<u16>, InvalidSetting> {
     const KEY: &str = "CASHPILOT_FLEET_PORT";
-    match normalized(raw).as_str() {
-        "" => Ok(Some(8443)),
-        "off" => Ok(None),
-        value => {
-            let port = number::<i64>(value, KEY, "a port number or off")?;
-            if !(1..=65535).contains(&port) {
-                return Err(InvalidSetting {
-                    key: KEY,
-                    expected: "a port from 1 through 65535 or off",
-                });
-            }
-            Ok(Some(port as u16))
+    let Some(raw) = ctx.value(KEY) else {
+        return Ok(Some(8443));
+    };
+    if raw.trim().eq_ignore_ascii_case("off") {
+        return Ok(None);
+    }
+    match grammar::number::<i64>(raw) {
+        Some(port @ 1..=65535) => Ok(Some(port as u16)),
+        _ => {
+            let expected = schema::Type::PortOrOff.describe();
+            ctx.invalid(KEY, raw, &expected);
+            Err(InvalidSetting {
+                key: KEY.into(),
+                expected,
+                got: Some(raw.to_owned()),
+            })
         }
     }
 }

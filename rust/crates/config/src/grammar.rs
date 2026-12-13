@@ -1,0 +1,373 @@
+//! One grammar for every value (§3.4) and the findings a parse produces.
+use crate::{
+    env::Env,
+    schema::{self, Invalid, Key, Status, Type},
+};
+use std::{fmt, path::PathBuf};
+
+/// How serious a finding is, most serious first.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Level {
+    /// The start refuses. `check` exits 1.
+    Refuse,
+    /// The start continues with a fallback and logs the warning. `check` exits 2.
+    Warn,
+    /// 4.x reads the value differently from 3.x. `check` lists it and exits 2.
+    Meaning,
+    /// A legacy or constant name. `check` lists it. The start stays silent.
+    Legacy,
+    /// No longer used. The start logs one line. `check` lists it.
+    Ignored,
+    /// The environment sets a value the dashboard would otherwise own.
+    Environment,
+}
+
+impl Level {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Refuse => "refusals",
+            Self::Warn => "warnings",
+            Self::Meaning => "meaning_changes",
+            Self::Legacy => "legacy",
+            Self::Ignored => "ignored",
+            Self::Environment => "environment_owned",
+        }
+    }
+
+    /// Whether the start logs findings of this level.
+    pub fn logged_at_start(self) -> bool {
+        matches!(self, Self::Refuse | Self::Warn | Self::Ignored)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Finding {
+    pub key: String,
+    pub level: Level,
+    pub message: String,
+}
+
+impl fmt::Display for Finding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+/// A value the start refuses, named in the §3.4 error format.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InvalidSetting {
+    pub key: String,
+    pub expected: String,
+    /// `None` for secrets, whose values never appear in a message.
+    pub got: Option<String>,
+}
+
+impl fmt::Display for InvalidSetting {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: expected {}", self.key, self.expected)?;
+        if let Some(got) = &self.got {
+            write!(f, ", got {}", quote(got))?;
+        }
+        f.write_str(" (from the environment)")
+    }
+}
+
+impl std::error::Error for InvalidSetting {}
+
+/// Quote a value for a message. Long values are cut, control characters escaped.
+pub(crate) fn quote(raw: &str) -> String {
+    const LIMIT: usize = 80;
+    let mut shown: String = raw.chars().take(LIMIT).collect();
+    if shown.len() < raw.len() {
+        shown.push('…');
+    }
+    format!("\"{}\"", shown.escape_debug())
+}
+
+/// The uniform boolean grammar.
+pub(crate) fn boolean(raw: &str) -> Option<bool> {
+    boolean_untrimmed(&raw.trim().to_ascii_lowercase())
+}
+
+pub(crate) fn boolean_untrimmed(lowercase: &str) -> Option<bool> {
+    match lowercase {
+        "1" | "true" | "yes" | "on" => Some(true),
+        "0" | "false" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+/// Python's int() and float() accept `_` only between two digits.
+pub(crate) fn number<T: std::str::FromStr>(raw: &str) -> Option<T> {
+    let raw = raw.trim();
+    if !raw.contains('_') {
+        return raw.parse().ok();
+    }
+    let bytes = raw.as_bytes();
+    for (i, _) in raw.match_indices('_') {
+        if i == 0
+            || !bytes[i - 1].is_ascii_digit()
+            || !bytes.get(i + 1).is_some_and(u8::is_ascii_digit)
+        {
+            return None;
+        }
+    }
+    raw.replace('_', "").parse().ok()
+}
+
+pub(crate) fn csv(raw: &str) -> impl Iterator<Item = &str> {
+    raw.split(',').map(str::trim).filter(|s| !s.is_empty())
+}
+
+/// Parse an endpoint URL. Userinfo, a query and a fragment are allowed.
+pub(crate) fn url(raw: &str, schemes: &[&str]) -> Option<url::Url> {
+    let parsed = url::Url::parse(raw.trim()).ok()?;
+    let scheme_ok = schemes.contains(&parsed.scheme());
+    let host_ok = parsed.has_host() || matches!(parsed.scheme(), "unix" | "npipe");
+    (scheme_ok && host_ok).then_some(parsed)
+}
+
+pub(crate) const HTTP: &[&str] = &["http", "https"];
+pub(crate) const DOCKER: &[&str] = &["unix", "npipe", "tcp", "ssh", "http", "https"];
+
+/// A URL for logs and `check`: any password or user name becomes `***`.
+pub fn redact_url(raw: &str) -> String {
+    match url::Url::parse(raw.trim()) {
+        Ok(mut parsed) if !parsed.username().is_empty() || parsed.password().is_some() => {
+            let _ = parsed.set_username("***");
+            let _ = parsed.set_password(None);
+            parsed.to_string()
+        }
+        Ok(_) => raw.trim().to_owned(),
+        // Never echo something that might hold credentials in a form we cannot parse.
+        Err(_) if raw.contains('@') => "<unparsable address hidden>".into(),
+        Err(_) => raw.trim().to_owned(),
+    }
+}
+
+/// A value for messages: secrets never appear, URLs lose their credentials.
+pub(crate) fn shown(key: &Key, raw: &str) -> Option<String> {
+    if key.secret {
+        None
+    } else if matches!(key.ty, Type::Url | Type::DockerHost) {
+        Some(redact_url(raw))
+    } else {
+        Some(raw.to_owned())
+    }
+}
+
+/// Reads keys from one environment snapshot and collects every finding.
+pub(crate) struct Ctx<'e> {
+    pub env: &'e Env,
+    pub findings: Vec<Finding>,
+    pub refusals: Vec<InvalidSetting>,
+    /// Keys this parse consulted, in order.
+    pub consulted: Vec<&'static str>,
+}
+
+impl<'e> Ctx<'e> {
+    pub fn new(env: &'e Env) -> Self {
+        Self {
+            env,
+            findings: Vec::new(),
+            refusals: Vec::new(),
+            consulted: Vec::new(),
+        }
+    }
+
+    /// The value as set, or `None` when unset or empty. Records meaning changes.
+    pub fn value(&mut self, name: &'static str) -> Option<&'e str> {
+        let key = schema::key(name);
+        self.consulted.push(name);
+        let raw = self.env.raw(name)?;
+        if let Some(meaning) = key.meaning
+            && let Some((old, new)) = meaning(raw)
+        {
+            self.meaning(key, raw, old, new);
+        }
+        // UPGRADE_MODE keeps its 3.x lock for spaces alone (§3.4).
+        if raw.trim().is_empty() && !(name == "CASHPILOT_UPGRADE_MODE" && !raw.is_empty()) {
+            if let Some(old) = key.blank {
+                self.push(
+                    key.name,
+                    Level::Meaning,
+                    format!(
+                        "{}: an empty value now means unset, so the default ({}); 3.x read it as {old}",
+                        key.name,
+                        key.default.describe()
+                    ),
+                );
+            }
+            return None;
+        }
+        Some(raw)
+    }
+
+    fn meaning(&mut self, key: &Key, raw: &str, old: &str, new: &str) {
+        let value = shown(key, raw).map_or_else(String::new, |v| format!("={}", quote(&v)));
+        let message = if old == new {
+            format!("{}{value} still means {new}, as in 3.x", key.name)
+        } else {
+            format!("{}{value} now means {new}; 3.x read it as {old}", key.name)
+        };
+        self.push(key.name, Level::Meaning, message);
+    }
+
+    pub fn push(&mut self, key: &str, level: Level, message: String) {
+        self.findings.push(Finding {
+            key: key.to_owned(),
+            level,
+            message,
+        });
+    }
+
+    /// Apply the key's policy to a value the grammar rejected.
+    pub fn invalid(&mut self, name: &'static str, raw: &str, expected: &str) {
+        let key = schema::key(name);
+        let error = InvalidSetting {
+            key: key.name.to_owned(),
+            expected: expected.to_owned(),
+            got: shown(key, raw),
+        };
+        match key.invalid {
+            Invalid::Refuse => {
+                self.push(key.name, Level::Refuse, error.to_string());
+                self.refusals.push(error);
+            }
+            Invalid::Fallback(fallback) => {
+                self.push(key.name, Level::Warn, format!("{error}; using {fallback}"));
+            }
+            Invalid::Deferred(effect) => {
+                self.push(key.name, Level::Warn, format!("{error}; {effect}"));
+            }
+            Invalid::Skip => {
+                self.push(
+                    key.name,
+                    Level::Warn,
+                    format!("{error}; that entry is skipped"),
+                );
+            }
+        }
+    }
+
+    pub fn boolean(&mut self, name: &'static str) -> bool {
+        let fallback = default_bool(name);
+        match self.value(name) {
+            None => fallback,
+            Some(raw) => boolean(raw).unwrap_or_else(|| {
+                self.invalid(name, raw, &Type::Bool.describe());
+                fallback
+            }),
+        }
+    }
+
+    pub fn integer<T: std::str::FromStr>(
+        &mut self,
+        name: &'static str,
+        expected: &str,
+    ) -> Option<T> {
+        let raw = self.value(name)?;
+        let parsed = number(raw);
+        if parsed.is_none() {
+            self.invalid(name, raw, expected);
+        }
+        parsed
+    }
+
+    pub fn choice(&mut self, name: &'static str) -> Option<&'static str> {
+        let Type::Enum(values) = schema::key(name).ty else {
+            unreachable!("{name} is not an enum")
+        };
+        let raw = self.value(name)?;
+        let wanted = raw.trim().to_ascii_lowercase();
+        let found = values.iter().copied().find(|v| *v == wanted);
+        if found.is_none() {
+            self.invalid(name, raw, &schema::one_of(values));
+        }
+        found
+    }
+
+    pub fn url(&mut self, name: &'static str, schemes: &[&str]) -> Option<String> {
+        let raw = self.value(name)?;
+        if url(raw, schemes).is_none() {
+            let expected = schema::key(name).ty.describe();
+            self.invalid(name, raw, &expected);
+            // A deferred value keeps failing where 3.x failed: at use.
+            return matches!(schema::key(name).invalid, Invalid::Deferred(_))
+                .then(|| raw.trim().to_owned());
+        }
+        Some(raw.trim().to_owned())
+    }
+
+    pub fn text(&mut self, name: &'static str) -> Option<String> {
+        self.value(name).map(|raw| raw.trim().to_owned())
+    }
+
+    pub fn path(&mut self, name: &'static str) -> PathBuf {
+        let raw = self.value(name).map(str::trim);
+        let default = match schema::key(name).default {
+            schema::Default::Value(value) => value,
+            _ => "",
+        };
+        crate::clean_path(raw.unwrap_or(default))
+    }
+
+    pub fn optional_path(&mut self, name: &'static str) -> Option<PathBuf> {
+        self.value(name).map(|raw| PathBuf::from(raw.trim()))
+    }
+}
+
+fn default_bool(name: &str) -> bool {
+    match schema::key(name).default {
+        schema::Default::Value(value) => boolean(value).expect("schema default is a boolean"),
+        _ => false,
+    }
+}
+
+/// Findings for names in the environment that are not plain current settings.
+pub(crate) fn names(env: &Env, role_reads: impl Fn(&Key) -> bool) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for name in env.names() {
+        if env.raw(name).is_none_or(|raw| raw.trim().is_empty()) {
+            continue;
+        }
+        match schema::lookup(name) {
+            Some(key) if !role_reads(key) => {}
+            Some(key) => {
+                let (level, message) = match key.status {
+                    Status::Keep => continue,
+                    Status::Legacy(instead) => (
+                        Level::Legacy,
+                        format!(
+                            "{name} is a legacy name and still works; the current name is {instead}"
+                        ),
+                    ),
+                    Status::Constant(why) => (
+                        Level::Legacy,
+                        format!("{name} is no longer a setting: {why}"),
+                    ),
+                    Status::Ignored(why) | Status::Removed(why) => (
+                        Level::Ignored,
+                        format!("{name} is no longer used and is harmless to keep: {why}"),
+                    ),
+                };
+                findings.push(Finding {
+                    key: name.to_owned(),
+                    level,
+                    message,
+                });
+            }
+            None if name.starts_with("CASHPILOT_") && !schema::exclusions().any(|n| n == name) => {
+                findings.push(Finding {
+                    key: name.to_owned(),
+                    level: Level::Warn,
+                    message: format!(
+                        "{name} is not a CashPilot setting and is ignored; check the spelling"
+                    ),
+                });
+            }
+            None => {}
+        }
+    }
+    findings
+}

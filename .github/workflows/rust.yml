@@ -538,3 +538,21 @@ jobs:
             docker build --pull=false --network=none --load -t "cashpilot-rust-$role:disposable" "$stage/$role"
           done
           timeout --kill-after=30s 130s bash packaging/docker/smoke.sh
+      - name: Check that a default compose install of both images is ready
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          for role in server worker; do
+            status=0
+            report=$(timeout --kill-after=5s 60s docker run --rm --pull=never --network=none \
+              --user 1000:0 --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+              --tmpfs /data:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=0,mode=0700 \
+              --tmpfs /fleet:rw,noexec,nosuid,nodev,size=1m,uid=1000,gid=0,mode=0700 \
+              --entrypoint "/app/cashpilot-$role" "cashpilot-rust-$role:disposable" check --json) || status=$?
+            printf '%s\n' "$report"
+            if [ "$status" != 0 ]; then
+              echo "$role check exited $status; a default install must be ready" >&2
+              exit 1
+            fi
+            python3 -IB -c 'import json, sys; r = json.loads(sys.argv[1]); assert r["exit"] == 0 and not r["refusals"] and not r["warnings"], r' "$report"
+          done

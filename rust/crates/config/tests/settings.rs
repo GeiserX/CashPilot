@@ -1,4 +1,5 @@
-//! Offline cases from CashPilot c3c833f4. All inputs here are synthetic.
+//! Offline cases from CashPilot c3c833f4, read with the 4.x grammar (§3.4).
+//! Where 4.x reads a value differently, the case says so. All inputs are synthetic.
 use cashpilot_config::*;
 use std::{
     collections::BTreeSet,
@@ -17,53 +18,45 @@ fn worker(values: &[(&str, &str)]) -> WorkerSettings {
     .unwrap()
 }
 
-// tests/test_configuration_reference.py and compat/install/reference.yml.
-// A lookup for any extra key (even one with no value) must fail this test.
+fn consulted(loaded_keys: &[&'static str]) -> BTreeSet<&'static str> {
+    loaded_keys.iter().copied().collect()
+}
+
+// Each role consults only schema keys it owns. The keys a parse does not
+// consult are named here, so a key that drops out of the parse fails the test.
 #[test]
-fn each_role_requests_only_its_public_keys() {
-    let common = "DATA_DIR DRIFT_WARNINGS FLEET_DIR VERSION";
-    let expected = |options: &str, extra: &[&str]| -> BTreeSet<String> {
-        common
-            .split_whitespace()
-            .chain(options.split_whitespace())
-            .map(|name| format!("CASHPILOT_{name}"))
-            .chain(extra.iter().map(|s| s.to_string()))
-            .collect()
-    };
-    let mut keys = BTreeSet::new();
-    ServerSettings::parse(|key| {
-        keys.insert(key.to_owned());
-        (key == "CASHPILOT_CAPTCHA_PROVIDER").then_some("hcaptcha")
-    })
-    .unwrap();
-    assert_eq!(
-        keys,
-        expected(
-            "ACCEPT_UNREADABLE_CREDENTIALS ACTIVITY_ASN_URL ALLOW_EPHEMERAL_KEY
-        BASE_PATH_PROXIES BASE_URL CAPTCHA_PROVIDER COLLECT_INTERVAL COLLECT_TIMEOUT
-        ENCRYPTION_KEY_FILE FLEET_PORT HOSTNAME_PREFIX IP_CHECKS METRICS_ENABLED SECURE_COOKIE
-        SESSION_EPOCH TRUSTED_PROXY UPDATE_CHECK WORKER_ALLOWED_HOSTS WORKER_ALLOW_METADATA
-        WORKER_URL_POLICY",
-            &["SSL_CERT_DIR", "SSL_CERT_FILE", "TZ"]
-        )
-    );
-    keys.clear();
-    WorkerSettings::parse("node", |key| {
-        keys.insert(key.to_owned());
-        None
-    })
-    .unwrap();
-    assert_eq!(
-        keys,
-        expected(
-            "ALLOWED_VOLUME_ROOTS COMPOSE_DIR CONTAINER_DNS CONTAINER_NETWORK
-        CONTAINER_RUNTIME CONTAINER_RUNTIME_OVERRIDES EARNER_SECRETS EGRESS_DETECT EGRESS_IP
-        EGRESS_IP_URL FENCE_BACKEND FENCE_EXITS HELPER_IMAGE ISOLATION MINERS PIDS_LIMIT PORT
-        PROXIED_ONLY PROXY_BIND_MOUNTS PROXY_POLICY SECURE_VM_OF SHIM_BINARY TUNNEL_IMAGE UI_URL
-        UPGRADE_MODE WORKER_NAME WORKER_NETWORK WORKER_URL",
-            &["DOCKER_HOST"]
-        )
-    );
+fn each_role_consults_only_its_own_schema_keys() {
+    let server_read = ServerSettings::read(&Env::default());
+    let worker_read = WorkerSettings::read(&Env::default(), "node");
+    for (keys, role) in [
+        (consulted(&server_read.consulted), check::Role::Server),
+        (consulted(&worker_read.consulted), check::Role::Worker),
+    ] {
+        for name in &keys {
+            let key = schema::lookup(name).expect("every consulted key is in the schema");
+            assert!(role.reads(key), "{name} is not a {} key", role.name());
+            assert!(!key.secret, "{name}: secrets go through the secrets module");
+        }
+        let unread: BTreeSet<_> = schema::keys()
+            .iter()
+            .filter(|key| role.reads(key) && !key.secret && !keys.contains(key.name))
+            .map(|key| key.name)
+            .collect();
+        // The version is built in and ignored names are only listed by
+        // `check`. The worker's migration and identity keys have their own readers.
+        let mut expected: BTreeSet<_> = schema::keys()
+            .iter()
+            .filter(|key| role.reads(key) && !key.secret && !key.current())
+            .map(|key| key.name)
+            .collect();
+        if role == check::Role::Worker {
+            expected.extend(["CASHPILOT_MIGRATE_COMPOSE_VOLUMES", "CASHPILOT_UI_KEY"]);
+            // A legacy name still works, and the old port still feeds the address.
+            expected.remove("CASHPILOT_ALLOWED_VOLUME_ROOTS");
+            expected.remove("CASHPILOT_PORT");
+        }
+        assert_eq!(unread, expected, "{} keys the parse skips", role.name());
+    }
     let pairs = migration_volumes(|key| {
         assert_eq!(key, "CASHPILOT_MIGRATE_COMPOSE_VOLUMES");
         Some("a=b, =z,skip, a=c=d, old = new ")
@@ -96,7 +89,7 @@ fn defaults_are_python_defaults_before_compose_interpolation() {
         "https://iptoasn.com/data/ip2asn-combined.tsv.gz"
     );
     assert_eq!(w.name, "node");
-    assert!(w.ui_url.is_empty());
+    assert_eq!(w.ui_url, None);
     assert_eq!(w.advertised_url("10.0.0.1"), "http://10.0.0.1:8081");
     assert_eq!(w.worker_id_path(), Path::new("/data/.worker_id"));
     assert_eq!(
@@ -117,37 +110,47 @@ fn defaults_are_python_defaults_before_compose_interpolation() {
     assert!(matches!(w.egress, Egress::Detect(ref urls) if urls.len() == 3));
 }
 
+// 3.x kept an explicit empty value; 4.x reads every empty value as unset (§3.4).
 #[test]
-fn explicit_empty_values_and_paths() {
+fn empty_values_mean_unset() {
     let s = server(&[
         ("CASHPILOT_DATA_DIR", ""),
         ("CASHPILOT_HOSTNAME_PREFIX", ""),
         ("CASHPILOT_ACTIVITY_ASN_URL", "  "),
-        ("CASHPILOT_ENCRYPTION_KEY_FILE", " /external/key "),
         ("CASHPILOT_FLEET_DIR", "relative"),
-        ("CASHPILOT_VERSION", " "),
+        ("CASHPILOT_VERSION", " v9.9.9 "),
         ("SSL_CERT_DIR", ""),
         ("TZ", " UTC "),
     ]);
-    assert_eq!(s.common.data_dir, Path::new("."));
-    assert_eq!(s.database_path(), Path::new("cashpilot.db"));
+    assert_eq!(s.common.data_dir, Path::new("/data"));
+    assert_eq!(s.database_path(), Path::new("/data/cashpilot.db"));
     assert_eq!(s.common.fleet_dir, Path::new("relative"));
-    assert_eq!(
-        s.encryption_key_file.as_deref(),
-        Some(Path::new("/external/key"))
-    );
-    assert_eq!(s.ssl_cert_dir, Some(PathBuf::new()));
+    assert_eq!(s.ssl_cert_dir, None);
     assert_eq!(s.timezone, None);
+    // The version is built in; the variable no longer changes it.
     assert_eq!(s.common.version, "dev");
-    assert!(s.hostname_prefix.is_empty() && s.activity_asn_url.is_empty());
+    assert_eq!(s.hostname_prefix, "cashpilot");
+    assert_eq!(
+        s.activity_asn_url,
+        "https://iptoasn.com/data/ip2asn-combined.tsv.gz"
+    );
     let w = worker(&[
         ("CASHPILOT_WORKER_NAME", ""),
         ("CASHPILOT_CONTAINER_DNS", " , "),
         ("CASHPILOT_SHIM_BINARY", ""),
+        ("CASHPILOT_PORT", ""),
     ]);
-    assert_eq!(w.name, "");
-    assert_eq!(w.shim_binary, Path::new("."));
+    assert_eq!(w.name, "node");
+    assert_eq!(
+        w.shim_binary,
+        Path::new("/usr/local/lib/cashpilot/cashpilot-env")
+    );
     assert!(w.containers.dns(Some("bridge")).unwrap().is_none());
+    assert_eq!(w.legacy_port, None);
+    let w = worker(&[("CASHPILOT_SSL", ""), ("SSL_CERT_FILE", " /certs/a.pem ")]);
+    assert_eq!(w.name, "node");
+    let s = server(&[("SSL_CERT_FILE", " /certs/a.pem ")]);
+    assert_eq!(s.ssl_cert_file, Some(PathBuf::from("/certs/a.pem")));
 }
 
 // tests/test_fleet_tls.py::test_fleet_port_setting and
@@ -179,14 +182,35 @@ fn only_the_fleet_listener_checks_the_port_range() {
         ("CASHPILOT_PORT", "70000"),
         ("CASHPILOT_WORKER_URL", "http://box:9090/"),
     ]);
-    assert_eq!(w.advertised_port, 70000);
+    assert_eq!(w.legacy_port, Some(70000));
     assert_eq!(w.advertised_url("10.0.0.1"), "http://box:9090/");
+    let w = worker(&[("CASHPILOT_PORT", "9000")]);
+    assert_eq!(w.advertised_url("10.0.0.1"), "http://10.0.0.1:9000");
     assert_eq!(
-        WorkerSettings::parse("node", |k| (k == "CASHPILOT_PORT").then_some(""))
+        WorkerSettings::parse("node", |k| (k == "CASHPILOT_PORT").then_some("80a"))
             .unwrap_err()
             .key,
         "CASHPILOT_PORT"
     );
+}
+
+#[test]
+fn a_specific_bind_address_is_advertised() {
+    let w = worker(&[("CASHPILOT_WORKER_BIND_ADDR", " 192.168.1.20 ")]);
+    assert_eq!(w.advertised_url("10.0.0.1"), "http://192.168.1.20:8081");
+    let w = worker(&[("CASHPILOT_WORKER_BIND_ADDR", "fd00::20")]);
+    assert_eq!(w.advertised_url("10.0.0.1"), "http://[fd00::20]:8081");
+    for any in ["0.0.0.0", "::"] {
+        let w = worker(&[("CASHPILOT_WORKER_BIND_ADDR", any)]);
+        assert_eq!(w.advertised_url("10.0.0.1"), "http://10.0.0.1:8081");
+    }
+    let w = worker(&[
+        ("CASHPILOT_WORKER_BIND_ADDR", "192.168.1.20"),
+        ("CASHPILOT_WORKER_URL", "https://box.lan/"),
+    ]);
+    assert_eq!(w.advertised_url("10.0.0.1"), "https://box.lan/");
+    let w = worker(&[("CASHPILOT_WORKER_BIND_ADDR", "not-an-ip")]);
+    assert_eq!(w.bind_address, None);
 }
 
 // app/main.py::_collection_timeout_seconds and tests/test_collection_run_timeout.py.
@@ -216,13 +240,18 @@ fn timeouts_clamp_only_after_parsing() {
     ] {
         let err = ServerSettings::parse(|k| (k == key).then_some("invalid-input")).unwrap_err();
         assert_eq!(err.key, key);
-        assert!(!format!("{err:?} {err}").contains("invalid-input"));
+        assert_eq!(err.got.as_deref(), Some("invalid-input"));
+        assert!(
+            err.to_string()
+                .ends_with(", got \"invalid-input\" (from the environment)")
+        );
     }
 }
 
-// app/auth.py, app/metrics.py, app/worker_proxy.py, app/database.py and tests/test_main_routes.py.
+// One boolean grammar for every switch (§3.4). The keys whose 3.x reading
+// differs are listed by `check` as meaning changes (tests/grammar.rs).
 #[test]
-fn different_switches_keep_their_own_aliases_and_whitespace_rules() {
+fn every_switch_reads_the_same_booleans() {
     for raw in ["1", "TRUE", "Yes", "on", " on ", " true ", "off", "unknown"] {
         let s = server(&[
             ("CASHPILOT_METRICS_ENABLED", raw),
@@ -233,15 +262,12 @@ fn different_switches_keep_their_own_aliases_and_whitespace_rules() {
             ("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS", raw),
         ]);
         let truthy = !matches!(raw, "off" | "unknown");
-        assert_eq!(s.metrics_enabled, matches!(raw, "1" | "TRUE" | "Yes"));
-        assert_eq!(s.worker_allow_metadata, matches!(raw, "TRUE" | " true "));
+        assert_eq!(s.metrics_enabled, truthy);
+        assert_eq!(s.worker_allow_metadata, truthy);
         assert_eq!(s.trusted_proxy, truthy);
         assert_eq!(s.allow_ephemeral_key, truthy);
         assert_eq!(s.accept_unreadable_credentials, truthy);
-        assert_eq!(
-            s.use_secure_cookie(None),
-            matches!(raw, "1" | "TRUE" | "Yes" | "on")
-        );
+        assert_eq!(s.use_secure_cookie(None), truthy);
         assert_eq!(s.use_secure_cookie(Some("HTTPS")), truthy);
         assert_eq!(
             worker(&[("CASHPILOT_PROXIED_ONLY", raw)]).proxied_only,
@@ -255,11 +281,9 @@ fn different_switches_keep_their_own_aliases_and_whitespace_rules() {
             ("CASHPILOT_DRIFT_WARNINGS", raw),
             ("CASHPILOT_UPDATE_CHECK", raw),
         ]);
-        assert_eq!(
-            s.use_secure_cookie(None),
-            matches!(raw, " NO " | "" | "unknown")
-        );
-        assert_eq!(s.update_check, matches!(raw, "" | "unknown"));
+        let unset_or_bad = matches!(raw, "" | "unknown");
+        assert_eq!(s.use_secure_cookie(None), unset_or_bad);
+        assert_eq!(s.update_check, unset_or_bad);
         assert_eq!(s.common.drift_warnings, s.update_check);
         assert_eq!(
             matches!(
@@ -277,7 +301,7 @@ fn host_networks_and_mode_precedence() {
     let s = server(&[
         (
             "CASHPILOT_BASE_PATH_PROXIES",
-            "172.30.32.2,10.1.2.3/8,bad,fd00::1/64",
+            "172.30.32.2,10.1.2.3/8,bad,fd00::1/64,192.168.1.7/255.255.255.0",
         ),
         ("CASHPILOT_WORKER_URL_POLICY", " Strict "),
         (
@@ -292,7 +316,12 @@ fn host_networks_and_mode_precedence() {
             .iter()
             .map(ToString::to_string)
             .collect::<Vec<_>>(),
-        ["172.30.32.2/32", "10.0.0.0/8", "fd00::/64"]
+        [
+            "172.30.32.2/32",
+            "10.0.0.0/8",
+            "fd00::/64",
+            "192.168.1.0/24"
+        ]
     );
     assert!(s.strict_worker_urls);
     assert_eq!(s.worker_allowed_hosts.suffixes, ["lan"]);
@@ -302,6 +331,7 @@ fn host_networks_and_mode_precedence() {
         s.worker_allowed_hosts.networks[0].to_string(),
         "192.168.1.0/24"
     );
+    // The environment wins over the dashboard (D1).
     assert_eq!(s.ip_checks(Some("off")), IpChecks::Online);
     assert_eq!(s.captcha_provider, Some(CaptchaProvider::Recaptcha));
     assert_eq!(
@@ -334,7 +364,8 @@ fn worker_fallbacks_and_upgrade_lock() {
     ] {
         assert_eq!(
             worker(&[("CASHPILOT_UPGRADE_MODE", raw)]).upgrade_locked,
-            !matches!(raw, "" | " Managed ")
+            !matches!(raw, "" | " Managed "),
+            "{raw:?}"
         );
     }
     let w = worker(&[
@@ -365,11 +396,7 @@ fn worker_fallbacks_and_upgrade_lock() {
 // tests/test_egress.py and app/worker_api.py::_detect_egress_ip.
 #[test]
 fn egress_override_precedes_the_custom_endpoint() {
-    let w = WorkerSettings::parse("node", |key| {
-        assert_ne!(key, "CASHPILOT_EGRESS_IP_URL");
-        (key == "CASHPILOT_EGRESS_IP").then_some(" ::ffff:1.1.1.1 ")
-    })
-    .unwrap();
+    let w = worker(&[("CASHPILOT_EGRESS_IP", " ::ffff:1.1.1.1 ")]);
     assert!(matches!(w.egress,Egress::Fixed(ip) if ip.to_string()=="1.1.1.1"));
     for raw in [
         "10.0.0.1",
@@ -428,7 +455,8 @@ fn deployment_errors_leave_the_worker_available() {
     assert_eq!(c.runtime_overrides.unwrap()["a"], "test");
 }
 
-// tests/test_proxy_tunnel.py and test_socket_proxy.py.
+// tests/test_proxy_tunnel.py and test_socket_proxy.py. The version is built
+// in, so a development build has no tunnel tag of its own.
 #[test]
 fn helper_and_tunnel_have_distinct_image_rules() {
     let w = worker(&[
@@ -441,8 +469,8 @@ fn helper_and_tunnel_have_distinct_image_rules() {
         Some("registry.example:5000/x:1")
     );
     assert_eq!(
-        w.containers.tunnel_image.unwrap(),
-        "drumsergio/cashpilot-tunnel:1.64.0"
+        w.containers.tunnel_image.unwrap_err().key,
+        "CASHPILOT_TUNNEL_IMAGE"
     );
     let w = worker(&[("CASHPILOT_HELPER_IMAGE", "a/UPPER")]);
     assert_eq!(w.helper_image(None, false), None);
@@ -464,14 +492,18 @@ fn helper_and_tunnel_have_distinct_image_rules() {
             .tunnel_image
             .is_err()
     );
-    let digest = format!("example/tunnel@sha256:{}", "a".repeat(64));
-    assert_eq!(
-        worker(&[("CASHPILOT_TUNNEL_IMAGE", &digest)])
-            .containers
-            .tunnel_image
-            .unwrap(),
-        digest
-    );
+    for image in [
+        format!("example/tunnel@sha256:{}", "a".repeat(64)),
+        "example/tunnel:1.64.0".to_owned(),
+    ] {
+        assert_eq!(
+            worker(&[("CASHPILOT_TUNNEL_IMAGE", &image)])
+                .containers
+                .tunnel_image
+                .unwrap(),
+            image
+        );
+    }
 }
 
 // tests/test_worker_api_coverage.py and test_socket_proxy.py.
@@ -492,7 +524,6 @@ fn volume_roots_need_both_lexical_and_resolved_checks() {
     ])
     .containers;
     assert!(c.proxied() && c.local_endpoint());
-    assert_eq!(c.proxy_policy, "test");
     assert_eq!(c.mounts.proxy_bind_mounts, ["/mnt/user/service"]);
     assert_eq!(c.mounts.proxy_bind_roots, ["/project", "/mnt/user/service"]);
     assert!(c.mounts.allowed_volume_roots(|_| None).is_empty());
@@ -510,6 +541,11 @@ fn volume_roots_need_both_lexical_and_resolved_checks() {
             String::from("/data/a/b")
         ])
     );
+    for host in ["ssh://user@box", "tcp://10.0.0.2:2376"] {
+        let c = worker(&[("DOCKER_HOST", host)]).containers;
+        assert_eq!(c.docker_host, host);
+        assert!(!c.local_endpoint());
+    }
 }
 
 #[test]
@@ -571,6 +607,8 @@ fn miners_deduplicate_and_preserve_good_entries() {
     );
 }
 
+// Debug output never shows a value. A URL may carry a user name, a password,
+// a query and a fragment (§3.4); messages hide the user name and password.
 #[test]
 fn diagnostics_omit_injected_values() {
     let w = worker(&[
@@ -581,13 +619,30 @@ fn diagnostics_omit_injected_values() {
     let s = server(&[("CASHPILOT_HOSTNAME_PREFIX", "marker")]);
     assert!(!format!("{w:?} {:?} {:?} {s:?}", w.miners, w.containers).contains("marker"));
     for raw in [
-        "https://marker@example",
-        "https://example/?marker",
-        "https://example/#marker",
+        "https://marker:pw@example",
+        "https://example/?query",
+        "https://example/#fragment",
     ] {
-        let err = WorkerSettings::parse("node", |k| (k == "CASHPILOT_UI_URL").then_some(raw))
-            .unwrap_err();
-        assert_eq!(err.key, "CASHPILOT_UI_URL");
-        assert!(!format!("{err} {err:?}").contains("marker"));
+        let w = worker(&[("CASHPILOT_UI_URL", raw)]);
+        assert_eq!(w.ui_url.as_deref(), Some(raw));
     }
+    let read = WorkerSettings::read(
+        &Env::from_pairs([("CASHPILOT_UI_URL", "ftp://marker:secret@example")]),
+        "node",
+    );
+    let text: Vec<_> = read.findings.iter().map(|f| f.message.as_str()).collect();
+    assert_eq!(read.findings.len(), 1, "{text:?}");
+    assert!(
+        text[0].starts_with("CASHPILOT_UI_URL: expected "),
+        "{text:?}"
+    );
+    assert!(
+        !text[0].contains("marker") && !text[0].contains("secret"),
+        "{text:?}"
+    );
+    assert_eq!(
+        redact_url("https://user:pw@host/p?q#f"),
+        "https://***@host/p?q#f"
+    );
+    assert_eq!(redact_url("not a url @ all"), "<unparsable address hidden>");
 }

@@ -90,9 +90,9 @@ UTF-8 content and MIME type, including empty HEAD bodies. Static bytes are
 public fixture inputs read from the verified export. The replay supplies the
 verified English messages and the requested language's raw catalog to Tower.
 Each implementation builds its own locale bundles, including fallback order
-and escaping. The checker sets
-`CASHPILOT_REPLAY_SERVICES` only in the Rust child process so the deployment
-simulation also reads the verified service files, including disclosures.
+and escaping. The checker passes `--deployment-services` to the Rust child
+process so the deployment simulation also reads the verified service files,
+including disclosures.
 
 The reference accepts only the fixed case set. HTTPX uses ASGI without lifespan
 startup, an isolated environment and temporary home. A Python audit hook
