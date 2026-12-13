@@ -21,10 +21,17 @@ def replay(args, scenarios):
         env = {"HOME": str(work), "TMPDIR": str(work), "TZ": "UTC", "LC_ALL": "C"}
         reference = subprocess.check_output(
             [sys.executable, "-IB", HERE / "reference.py", args.group or "", args.suite],
-            stdin=subprocess.DEVNULL, cwd=args.source, env=env, timeout=120,
+            stdin=subprocess.DEVNULL,
+            cwd=args.source,
+            env=env,
+            timeout=120,
         )
         candidate = subprocess.check_output(
-            [args.candidate], input=payload, cwd=work, env=env, timeout=60,
+            [args.candidate],
+            input=payload,
+            cwd=work,
+            env=env,
+            timeout=60,
         )
     return json.loads(reference), json.loads(candidate)
 
@@ -32,9 +39,13 @@ def replay(args, scenarios):
 def decode(side, group, step, reply):
     if group != "compose" or step.status != 200:
         return SERVER["body"](side, step, reply)
-    if (not isinstance(reply, list) or len(reply) != 3
-            or reply[:2] != [200, "text/plain; charset=utf-8"] or not isinstance(reply[2], str)
-            or not reply[2]):
+    if (
+        not isinstance(reply, list)
+        or len(reply) != 3
+        or reply[:2] != [200, "text/plain; charset=utf-8"]
+        or not isinstance(reply[2], str)
+        or not reply[2]
+    ):
         raise ValueError(f"{side} expected HTTP 200 and a nonempty UTF-8 text/plain response")
     return reply[2].encode("utf-8")
 
@@ -66,15 +77,19 @@ def main():
             expected = decode("ASGI", group, step, left)
             actual = decode("Tower", group, step, right)
             if isinstance(expected, bytes) and expected != actual:
-                offset = next((i for i, (a, b) in enumerate(zip(expected, actual)) if a != b),
-                              min(len(expected), len(actual)))
+                offset = next(
+                    (i for i, (a, b) in enumerate(zip(expected, actual, strict=False)) if a != b),
+                    min(len(expected), len(actual)),
+                )
                 raise ValueError(f"Compose first differs at byte {offset} (ASGI {len(expected)}, Tower {len(actual)})")
             SERVER["compare"](expected, actual)
         except (ValueError, TypeError) as error:
             failures.add(index)
             failed[group] += 1
-            print(f"#{index + 1} {group}/{step.name} {step.role or 'anonymous'} {step.method} {step.path} — {error}",
-                  file=sys.stderr)
+            print(
+                f"#{index + 1} {group}/{step.name} {step.role or 'anonymous'} {step.method} {step.path} — {error}",
+                file=sys.stderr,
+            )
     SERVER["coverage"]([step for _, step in cases], [step for s in recorded for step in s.steps], failures)
     for group, count in Counter(group for group, _ in cases).items():
         print(f"{group} matched {count - failed[group]}/{count}")

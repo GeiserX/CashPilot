@@ -31,9 +31,11 @@ async def observe(work, group):
     ):
         i18n.reload()
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=main.app), base_url="http://fixture.invalid",
+            transport=httpx.ASGITransport(app=main.app),
+            base_url="http://fixture.invalid",
             headers={"Accept-Language": "en", "Accept-Encoding": "identity"},
-            trust_env=False, follow_redirects=False,
+            trust_env=False,
+            follow_redirects=False,
         ) as client:
             for case in cases:
                 if group and case.group != group:

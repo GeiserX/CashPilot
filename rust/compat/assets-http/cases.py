@@ -33,8 +33,14 @@ IMAGE = "/static/img/test%20image.png"
 SPANISH = "/i18n/es.js"
 GZIP = {"accept-encoding": "gzip"}
 OBSERVED = (
-    "accept-ranges", "cache-control", "content-encoding", "content-length",
-    "content-range", "etag", "last-modified", "vary",
+    "accept-ranges",
+    "cache-control",
+    "content-encoding",
+    "content-length",
+    "content-range",
+    "etag",
+    "last-modified",
+    "vary",
 )
 
 

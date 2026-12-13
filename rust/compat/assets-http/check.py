@@ -42,10 +42,17 @@ def replay(args):
         env = {"HOME": str(work), "TMPDIR": str(work), "TZ": "UTC", "LC_ALL": "C"}
         reference = subprocess.check_output(
             [sys.executable, "-IB", HERE / "reference.py", work, args.group or ""],
-            stdin=subprocess.DEVNULL, cwd=args.source, env=env, timeout=120,
+            stdin=subprocess.DEVNULL,
+            cwd=args.source,
+            env=env,
+            timeout=120,
         )
         candidate = subprocess.check_output(
-            [args.candidate], input=payload, cwd=work, env=env, timeout=60,
+            [args.candidate],
+            input=payload,
+            cwd=work,
+            env=env,
+            timeout=60,
         )
     return recorded, cases, json.loads(reference), json.loads(candidate)
 
@@ -75,10 +82,9 @@ def unpack(side, case, reply):
         raw = gzip.decompress(raw)
         if not raw:
             raise ValueError(f"{side} empty gzip payload")
-    elif status == 304:
-        # An empty Tower body may carry a framework-generated zero length.
-        if headers.pop("content-length", "0") != "0":
-            raise ValueError(f"{side} unexpected 304 length")
+    # An empty Tower body may carry a framework-generated zero length.
+    elif status == 304 and headers.pop("content-length", "0") != "0":
+        raise ValueError(f"{side} unexpected 304 length")
     return headers, raw
 
 
@@ -87,8 +93,10 @@ def compare(case, left, right):
     actual_headers, actual = unpack("Tower", case, right)
     SERVER["compare"](expected_headers, actual_headers, "headers")
     if expected != actual:
-        offset = next((i for i, (a, b) in enumerate(zip(expected, actual)) if a != b),
-                      min(len(expected), len(actual)))
+        offset = next(
+            (i for i, (a, b) in enumerate(zip(expected, actual, strict=False)) if a != b),
+            min(len(expected), len(actual)),
+        )
         raise ValueError(f"body differs at byte {offset} (lengths {len(expected)}, {len(actual)})")
 
 
@@ -114,8 +122,10 @@ def main():
         except (TypeError, ValueError, OSError, EOFError, zlib.error) as error:
             failures.add(index)
             failed[case.group] += 1
-            print(f"#{index + 1} {case.group} {case.role or 'anonymous'} {case.method} {case.path} — {error}",
-                  file=sys.stderr)
+            print(
+                f"#{index + 1} {case.group} {case.role or 'anonymous'} {case.method} {case.path} — {error}",
+                file=sys.stderr,
+            )
     SERVER["coverage"](cases, recorded, failures)
     for group, count in Counter(case.group for case in cases).items():
         print(f"{group} matched {count - failed[group]}/{count}")
