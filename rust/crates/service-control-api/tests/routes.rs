@@ -436,7 +436,7 @@ async fn pending_proxy_removal_keeps_placement_and_retries_only_unconfirmed_copi
     assert_eq!(answer["containers"][0], "cashpilot-demo-p8");
     let refusal = call(&r, &f, "writer", "DELETE", "/api/deployments/demo", 409).await;
     assert_eq!(refusal["detail"], answer["note"]);
-    f["workers"][0]["proxied"]["observations"] = json!({});
+    f["workers"][0]["proxied"]["observations"] = json!({"demo/8":{"deploying":true}});
     let answer = call(&r, &f, "writer", "DELETE", "/api/services/demo", 200).await;
     assert_eq!(answer["status"], "removed");
     assert_eq!(answer["containers"][0], "cashpilot-demo-p9");

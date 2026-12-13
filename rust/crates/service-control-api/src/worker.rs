@@ -193,7 +193,7 @@ impl<'a> Target<'a> {
             lifecycle = json!({})
         }
         if removed {
-            lifecycle = json!({"copies":[]});
+            lifecycle["copies"] = json!([]);
         } else if lifecycle.get("copies").is_none() {
             let copies: Vec<_> = rows(&self.worker["containers"])
                 .iter()
