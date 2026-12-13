@@ -7,6 +7,14 @@ pub(super) fn keys(copies: &[&Value]) -> Vec<String> {
         .map(|c| format!("p{}", c["proxy_id"]))
         .collect()
 }
+/// The sender's `_DEPLOY_TARGET_ID`: `none` or 12 to 64 lowercase hex digits.
+fn target_id(id: &str) -> bool {
+    id == "none"
+        || (12..=64).contains(&id.len())
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
 impl<'a> Target<'a> {
     pub(super) fn copies(
         &self,
@@ -53,6 +61,9 @@ impl<'a> Target<'a> {
         for key in keys {
             if targets.get(&key).is_some() {
                 continue;
+            }
+            if !review && !target_id(self.expected(&key)) {
+                return Err(self.fail(Code::UNPROCESSABLE_ENTITY, "api.expected_container_id_none"));
             }
             let Some(target) = self.observed_target(&key) else {
                 targets[&key] = json!("none");
