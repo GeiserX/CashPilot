@@ -96,3 +96,25 @@ fn subsecond_timestamps_preserve_precision_for_enrollment_and_miners() {
     assert_eq!(at_boundary["enrollment"], "pending");
     assert_eq!(at_boundary["locked_out"], false);
 }
+
+#[test]
+fn read_at_prints_microseconds_like_python_isoformat() {
+    let raw = |at: &str| {
+        json!({"id": 4, "name": "Rig", "client_id": "rig", "status": "online",
+               "url": "https://rig.invalid", "key_confirmed": true,
+               "system_info": {"miners": {"read_at": at, "devices": []}}})
+    };
+    let now = json!("2026-01-31T00:00:00Z");
+    for (input, expected) in [
+        ("2026-01-30T23:59:00.5Z", "2026-01-30T23:59:00.500000+00:00"),
+        (
+            "2026-01-30T23:59:00.123456789Z",
+            "2026-01-30T23:59:00.123456+00:00",
+        ),
+        ("2026-01-30T23:59:00.000000Z", "2026-01-30T23:59:00+00:00"),
+        ("2026-01-30T23:59:00Z", "2026-01-30T23:59:00+00:00"),
+    ] {
+        let row = detail(&raw(input), &now, true);
+        assert_eq!(row["system_info"]["miners"]["read_at"], expected, "{input}");
+    }
+}
