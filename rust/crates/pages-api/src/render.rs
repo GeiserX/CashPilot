@@ -14,10 +14,24 @@ use std::{
     sync::{LazyLock, OnceLock},
 };
 
+static RESOURCES: OnceLock<std::path::PathBuf> = OnceLock::new();
+
+/// Read page text, themes and languages from another server checkout's `app`
+/// folder. A replay tool calls this once, before its first request, so pages
+/// render from the same files as the Python app it is compared with. The
+/// server never calls it and keeps the shipped files. Returns false when the
+/// folder was already chosen.
+pub fn use_page_resources(app: std::path::PathBuf) -> bool {
+    RESOURCES.set(app).is_ok()
+}
+
 // Reuse the server checkout layout supported by catalog-api. The only file
 // names come from the language registry and the built-in theme specification.
 fn resource(name: &str) -> std::path::PathBuf {
-    shipped_services().parent().unwrap().join("app").join(name)
+    match RESOURCES.get() {
+        Some(app) => app.join(name),
+        None => shipped_services().parent().unwrap().join("app").join(name),
+    }
 }
 
 fn read_json(name: &str) -> Value {

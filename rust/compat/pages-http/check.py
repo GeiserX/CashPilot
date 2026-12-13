@@ -42,7 +42,7 @@ def replay(args, cases):
             timeout=120,
         )
         candidate = subprocess.check_output(
-            [args.candidate],
+            [args.candidate, "--resources", args.source / "app"],
             input=payload,
             cwd=work,
             env=env,

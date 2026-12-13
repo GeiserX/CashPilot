@@ -76,6 +76,15 @@ async fn replay(case: Case) -> Result<Value, Box<dyn Error>> {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
+    // `--resources <app folder>` renders from the compared server's own files.
+    let mut args = std::env::args_os().skip(1);
+    match (args.next(), args.next(), args.next()) {
+        (None, None, None) => {}
+        (Some(flag), Some(app), None) if flag == "--resources" => {
+            cashpilot_pages_api::use_page_resources(app.into());
+        }
+        _ => return Err("usage: cashpilot-pages-replay [--resources <app folder>]".into()),
+    }
     let cases: Vec<Case> = serde_json::from_reader(io::stdin().lock())?;
     let mut replies = Vec::with_capacity(cases.len());
     for case in cases {
