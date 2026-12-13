@@ -721,12 +721,25 @@ guest_halt() {
 # the marker, or the start is queued before Stop's stop, which then wins.
 # --no-block: the start does not wait for the guest, whose start takes the
 # lock too.
+# Unraid has no unit: the start is guest_run itself, in a subshell that shares
+# this process's hold of the fence lock (its unlock closes only its own copy),
+# so no `stop` lands between the read of the marker and the start. The
+# subshell closes the other locks' descriptors first: a QEMU that inherited
+# the guard lock would hold it for its whole life. A start guest_run refuses
+# writes the marker again.
 guest_restart_if_halted() {
   [ -e "$RUN_DIR/halted" ] || return 0
   local took=0
   if [ "$LINK_LOCKED" != 1 ]; then link_lock || return 0; took=1; fi
-  if is_desktop && stop_held; then
+  if [ ! -e "$RUN_DIR/halted" ]; then
+    :
+  elif is_desktop && stop_held; then
     rm -f "$RUN_DIR/halted"
+  elif is_unraid; then
+    rm -f "$RUN_DIR/halted"
+    if ! guest_pid >/dev/null 2>&1 && (exec 6>&- 7>&- 9>&-; guest_run --daemonize) >/dev/null; then
+      log "the guest's start had been refused; the fence checks out, so the guest starts now"
+    fi
   elif systemctl start --no-block cashpilot-vm.service >/dev/null 2>&1; then
     rm -f "$RUN_DIR/halted"
     log "the guard had stopped the guest to cut it off; the fence checks out, so the guest starts again"
@@ -2209,13 +2222,23 @@ qemu_args() {
     "${drop[@]}" "${sandbox[@]}"
 }
 
+# guest_run's refusal. The halted marker goes first, so the guard's next pass
+# that finds the fence as it should be starts the guest again
+# (guest_restart_if_halted), through guest_run's checks once more.
+guest_run_refused() {
+  { mkdir -p "$RUN_DIR" && : >"$RUN_DIR/halted"; } 2>/dev/null || true
+  die "$1"
+}
+
 # Runs in the foreground (systemd) or, with --daemonize, detached (Unraid).
 guest_run() {
   load_conf || die "not installed"
   local q args=()
   q=$(qemu_bin) || die "QEMU is not installed"
   mkdir -p "$RUN_DIR"
-  ns_exists || net_up
+  # ns_ready, not ns_exists: a net_up that stopped half way leaves the
+  # namespace without its tap, and only net_up makes the tap.
+  ns_ready || net_up || guest_run_refused "the guest's network namespace could not be set up, so the guest is not started"
   # A restart (systemd restarts the guest after a crash or a kill) must never
   # come up over an open link the fence does not cover: an up tap needs an
   # exact match with the golden copy, or it goes down first, and the guard
@@ -2224,14 +2247,23 @@ guest_run() {
   # read may be up: no start over it. link_cut alone proves nothing here:
   # with no QEMU yet, its fallback counts the guest as gone, whatever the tap
   # reads, so the tap itself must read down after it.
+  # A refused start leaves the halted marker: the guard's next pass that
+  # finds the fence as it should be starts the guest again, through this
+  # same check. Unraid needs it: its hook runs start once, and cron runs
+  # only the guard.
   local live tap
   tap=$(tap_state)
-  [ "$tap" != unreadable ] || die "the guest's link could not be read, so the guest is not started"
-  if [ "$tap" = up ] && { ! live=$(ns_fingerprint) || ! fp_same "$live" "$(cat "$STATE/fence.golden" 2>/dev/null)"; }; then
-    if ! link_cut || [ "$(tap_state)" != down ]; then
-      die "the guest's link did not go down, so the guest is not started"
-    fi
-  fi
+  case "$tap" in
+    down) ;;
+    up)
+      if ! live=$(ns_fingerprint) || ! fp_same "$live" "$(cat "$STATE/fence.golden" 2>/dev/null)"; then
+        if ! link_cut || [ "$(tap_state)" != down ]; then
+          guest_run_refused "the guest's link did not go down, so the guest is not started"
+        fi
+      fi
+      ;;
+    *) guest_run_refused "the guest's link could not be read, so the guest is not started" ;;
+  esac
   # QEMU must not inherit the fence lock: it would hold it for its whole life.
   link_unlock
   # The console log is for first-boot problems; keep it small.
@@ -4480,7 +4512,7 @@ main() {
         desktop_stop
       else
         nsx ip link set "$TAP" down 2>/dev/null || true
-        link_cut; guest_stop; link_unlock; rm -f "$RUN_DIR/halted"
+        link_cut; guest_stop; rm -f "$RUN_DIR/halted"; link_unlock
       fi
       ;;
     unraid-boot) need_root; unraid_boot ;;
