@@ -9328,7 +9328,7 @@
     "source": "5c515003b185"
   },
   "fleet.fence.restarting": {
-    "text": "En redémarrage, donc laissées telles quelles : {names}. Docker continue de redémarrer chacune sur son ancien réseau ; chacune est déplacée la prochaine fois que vous la déployez.",
+    "text": "En redémarrage, donc laissées telles quelles : {names}. Docker continue de redémarrer chacune sur son ancien réseau ; chacune est déplacée la prochaine fois que vous la déployez.",
     "source": "d0b425ebf704"
   },
   "fleet.fence.still_outside": {
