@@ -72,9 +72,23 @@ async fn every_canonical_method_reaches_its_group_guard() {
         ("GET", "/api/fleet/egress-groups"),
         ("GET", "/api/fleet/isolation-guide"),
     ] {
-        let request = || Request::builder().method(method).uri(path);
-        send(&app, request(), "", 401).await;
-        send(&app, request().extension(caller(2, "fleet")), "", 403).await;
+        // The activity writes validate their body before the inline owner
+        // check, as FastAPI does, so they need a valid body to reach it.
+        let body = match path {
+            "/api/activity/settings" => r#"{"worker_id":1,"enabled":true}"#,
+            "/api/activity/delete" => r#"{"worker_id":1}"#,
+            _ => "",
+        };
+        let request = || {
+            let builder = Request::builder().method(method).uri(path);
+            if body.is_empty() {
+                builder
+            } else {
+                builder.header(header::CONTENT_TYPE, "application/json")
+            }
+        };
+        send(&app, request(), body, 401).await;
+        send(&app, request().extension(caller(2, "fleet")), body, 403).await;
     }
 }
 
