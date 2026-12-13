@@ -38,7 +38,7 @@ def _pin(name: str, script: Path = SCRIPT) -> str:
 _ROOT_PATHS = r"""
 _RP=$(mktemp -d)
 RUN_DIR=$_RP/run; DESKTOP_DIR=$_RP/desktop; STATUS_DIR=$_RP/status; WRAPPER=$_RP/wrapper; BIN=$_RP/bin
-CONF_DIR=$_RP/conf; CONF=$_RP/conf/config; NETNS_ETC=$_RP/netns
+CONF_DIR=$_RP/conf; CONF=$_RP/conf/config; NETNS_ETC=$_RP/netns; UNIT_DIR=$_RP/units
 """
 
 
@@ -1698,7 +1698,7 @@ set -euo pipefail
 source "$1"; shift
 T=$(mktemp -d)
 DESKTOP=1; OWNER_UID=$(id -u)
-DESKTOP_DIR=$T/desktop; WRAPPER=$T/wrapper; BIN=$T/bin; RUN_DIR=$T/run; STATUS_DIR=$T/status
+DESKTOP_DIR=$T/desktop; WRAPPER=$T/wrapper; BIN=$T/bin; RUN_DIR=$T/run; STATUS_DIR=$T/status; UNIT_DIR=$T/units
 CONF_DIR=$T/conf; CONF=$T/conf/config; NETNS_ETC=$T/netns
 STATE=$T/state/cashpilot-vm; mkdir -p "$STATE" "$RUN_DIR"
 NET_BASE=10.213.0; derive_net
@@ -2201,7 +2201,7 @@ def test_a_desktop_install_whose_path_check_fails_enables_nothing_for_boot(tmp_p
     body = (
         r"""
 mkdir -p "$T/units"
-eval "$(declare -f svc_install | sed "s|/etc/systemd/system|$T/units|g; 1s/^svc_install/real_svc_install/")"
+eval "$(declare -f svc_install | sed "1s/^svc_install/real_svc_install/")"
 """
         + _INSTALL_STUBS
         + r"""
@@ -2340,7 +2340,7 @@ def test_a_desktop_install_runs_without_a_terminal(tmp_path):
     body = (
         r"""
 mkdir -p "$T/units"
-eval "$(declare -f svc_install | sed "s|/etc/systemd/system|$T/units|g; 1s/^svc_install/real_svc_install/")"
+eval "$(declare -f svc_install | sed "1s/^svc_install/real_svc_install/")"
 """
         + _INSTALL_STUBS
         + r"""
@@ -2477,7 +2477,7 @@ getent() { [ "$2" = 1000 ]; }; preflight() { echo PREFLIGHT; }; is_unraid() { re
 # Every host fact remove reads, as a file under $T. Sourced after the script,
 # by the test body and by the stand-in for $BIN that the wrapper execs.
 _REMOVE_STUBS = r"""
-DESKTOP_DIR=$T/desktop; WRAPPER=$T/wrapper; BIN=$T/bin; RUN_DIR=$T/run; STATUS_DIR=$T/status
+DESKTOP_DIR=$T/desktop; WRAPPER=$T/wrapper; BIN=$T/bin; RUN_DIR=$T/run; STATUS_DIR=$T/status; UNIT_DIR=$T/units
 CONF_DIR=$T/conf; CONF=$T/conf/config; NETNS_ETC=$T/netns
 need_root() { :; }; flock() { :; }; is_unraid() { return 1; }
 call() { echo "$*" >>"$T/calls"; }
@@ -2500,8 +2500,6 @@ userdel() { call "userdel $*"; rm -f "$T/user"; }
 pkg_present() { :; }; rpm() { :; }
 # A unit that cannot be deleted stays while $T/stuck exists.
 svc_remove() { local u; for u in "$T"/units/*; do [ -e "$T/stuck" ] || rm -f "$u"; done; }
-eval "$(declare -f leftovers | sed "s|/etc/systemd/system|$T/units|")"
-eval "$(declare -f units_present | sed "s|/etc/systemd/system|$T/units|")"
 """
 
 # A finished Desktop install: config, install.json with its ledger, the
@@ -4802,7 +4800,6 @@ def test_the_units_carry_the_proof_and_desktop_modes_network_watcher(desktop):
     body = r"""
 DESKTOP=$1; mkdir -p "$T/units"; is_unraid() { return 1; }
 systemctl() { echo "systemctl $*" >>"$T/calls"; }
-eval "$(declare -f svc_install | sed "s|/etc/systemd/system|$T/units|g")"
 svc_install; ls "$T/units" | tr '\n' ' '; echo; grep -h '^\(ExecStart\|ExecStopPost\|Type\|TimeoutStartSec\|Restart\)=' "$T"/units/cashpilot-vm-{proof,netwatch}.service 2>/dev/null || true
 # Desktop mode enables them after the path check, from SVC_UNITS.
 grep enable "$T/calls" || echo "deferred: ${SVC_UNITS[*]}"
@@ -4940,7 +4937,7 @@ guard_pass; echo "match gen=$(gen_read)"
 # process that would block on a lock first tells the paused one to go on
 # (the flock wrapper), so the order of events is forced in both directions.
 _TWO_PROCESS_STUBS = r"""
-RUN_DIR=$T/run; STATE=$T/state/cashpilot-vm; STATUS_DIR=$T/status; DESKTOP_DIR=$T/desktop; CONF=$T/conf
+RUN_DIR=$T/run; STATE=$T/state/cashpilot-vm; STATUS_DIR=$T/status; DESKTOP_DIR=$T/desktop; CONF=$T/conf; UNIT_DIR=$T/units
 WRAPPER=$T/wrapper; BIN=$T/bin; CONF_DIR=$T/confdir; NETNS_ETC=$T/netns
 NET_BASE=10.213.0; derive_net
 log() { :; }; warn() { :; }; need_root() { :; }; load_conf() { :; }; pgrep() { return 1; }
@@ -5034,7 +5031,9 @@ echo "COUNT=$(cat "$RUN_DIR/cut.count")"
 @needs_flock
 def test_desktop_start_and_stop_never_leave_the_marker_of_one_beside_the_unit_of_the_other():
     # Start is paused right where it asks systemd to start the unit, and
-    # Stop runs meanwhile. Each writes the marker and asks systemd under the
+    # Stop runs meanwhile. The stub logs the calls and runs nothing: with
+    # --no-block, systemd runs the unit's jobs in the order the calls came and
+    # the last one wins, so the order of the log is the unit's end state. Each writes the marker and asks systemd under the
     # fence lock, so Stop waits for Start: the last word to systemd and the
     # marker agree (a stopped unit and the marker). Before, Start asked
     # systemd after it let go of the lock, after Stop: a started unit beside
@@ -6006,7 +6005,11 @@ guest_pid() { [ -e "$T/launched" ] && echo 4242; }
 # RestartSec, deactivating) and a queued start in $T/job. systemctl changes
 # them as systemd does: a start queues a job; a stop cancels a queued start
 # or a pending restart, and stops a running unit through its ExecStop
-# (`shutdown`); a kill kills what the unit runs. sd_tick, in the test's own
+# (`shutdown`); a kill kills every process of the unit ($T/unit, and in
+# $T/cgroup its gate and run, so a kill from the gate kills the gate). A
+# --no-block call is carried out at once: systemd runs its jobs in the order
+# they came, the last one for the unit wins, and no test here sends one
+# while another process waits on systemd. sd_tick, in the test's own
 # shell, is systemd's loop: a main process that ended runs ExecStop with
 # EXIT_CODE set, then a failure waits for its restart and a clean end leaves
 # the unit inactive (sd_reap, alone: RestartSec is not over yet); a pending restart (RestartSec is over) or a queued job
@@ -6033,7 +6036,7 @@ exec -a cashpilot-vm-qemu sleep 30
 IP
 chmod +x "$T/path/ip"
 {
-  declare -p T RUN_DIR STATE CONF CONF_DIR DESKTOP_DIR STATUS_DIR NETNS_ETC BIN WRAPPER
+  declare -p T RUN_DIR STATE CONF CONF_DIR DESKTOP_DIR STATUS_DIR NETNS_ETC BIN WRAPPER UNIT_DIR
   cat <<'STUBS'
 DESKTOP=0; NET_BASE=10.213.0; derive_net
 need_root() { :; }; load_conf() { [ ! -e "$T/no-conf" ]; }; log() { :; }; warn() { :; }; chown() { :; }; selftest_if_asked() { :; }
@@ -6092,6 +6095,7 @@ setsid() {
   wait "$q" || true
 }
 unit_state() { cat "$T/unit-state" 2>/dev/null || echo inactive; }
+in_guest_unit() { grep -qx "$$" "$T/cgroup" 2>/dev/null; }
 unit_alive() { local p; for p in $(cat "$T/unit" 2>/dev/null); do alive "$p" && return 0; done; return 1; }
 unit_kill() { local p; for p in $(cat "$T/unit" 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done; }
 systemctl() {
@@ -6107,7 +6111,10 @@ systemctl() {
         unit_kill
       fi
       echo inactive >"$T/unit-state" ;;
-    "kill -s KILL cashpilot-vm.service") echo kill >>"$T/calls"; [ -e "$T/kill-not-reaped" ] || unit_kill ;;
+    # Every process of the unit, the caller too when it is one: its gate.
+    "kill -s KILL cashpilot-vm.service")
+      echo kill >>"$T/calls"
+      [ -e "$T/kill-not-reaped" ] || for p in $(cat "$T/unit" "$T/cgroup" 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done ;;
     "is-system-running") cat "$T/system-state" 2>/dev/null || echo running ;;
     "list-jobs --no-legend cashpilot-vm.service") [ ! -e "$T/restart-job" ] || echo "7 cashpilot-vm.service restart running" ;;
     "show -p MainPID --value cashpilot-vm.service")
@@ -6131,10 +6138,10 @@ source "$T/stubs.sh"
 unit_start() {
   local u i
   if grep -q '^ExecStartPre=\$BIN run --check$' "$SCRIPT_PATH" &&
-    ! PATH="$T/path:$PATH" "$BIN" run --check </dev/null >/dev/null 2>&1; then
+    ! ( echo "$BASHPID" >>"$T/cgroup"; PATH="$T/path:$PATH" exec "$BIN" run --check </dev/null >/dev/null 2>&1 ); then
     echo gate-failed >>"$T/calls"; echo auto-restart >"$T/unit-state"; return 0
   fi
-  PATH="$T/path:$PATH" "$BIN" run </dev/null >/dev/null 2>&1 &
+  ( echo "$BASHPID" >>"$T/cgroup"; PATH="$T/path:$PATH" exec "$BIN" run </dev/null >/dev/null 2>&1 ) &
   u=$!; echo "$u" >>"$T/unit"; echo "$u" >>"$T/qemus"; echo active >"$T/unit-state"
   for i in $(seq 200); do is_qemu "$u" || ! alive "$u" && break; sleep 0.05; done
 }
@@ -6462,13 +6469,147 @@ for p in $(cat "$T/qemus" 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; don
     ], out
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@needs_flock
+def test_the_units_gate_kills_a_stray_qemu_and_never_its_own_unit():
+    # A QEMU of the guest runs outside the unit and outside the fence's
+    # namespace, over an up tap whose fence does not match. The unit's gate
+    # (`run --check`) cuts the link and halts the guest: the stray goes. A
+    # kill of the unit from the gate would end the gate before that, and a
+    # second QEMU would start beside the stray. The gate fails instead, and
+    # systemd's next try starts the one guest.
+    body = (
+        _LIFE
+        + _SYSTEMD
+        + r"""
+echo up >"$T/tap"; echo other >"$STATE/fence.golden"; touch "$T/outside-ns"
+stray_qemu; S=$(tail -1 "$T/qemus")
+systemctl start cashpilot-vm.service; sd_tick
+echo "first-try stray=$(is_qemu "$S" && echo 1 || echo 0) state=$(unit_state)"
+rm -f "$T/outside-ns"; sd_tick
+echo "next-try running=$(running) stray=$(is_qemu "$S" && echo 1 || echo 0) state=$(unit_state)"
+for p in $(cat "$T/qemus" 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
+"""
+    )
+    out = _ok(_desktop(body, str(SCRIPT))).splitlines()
+    assert out == ["first-try stray=0 state=auto-restart", "next-try running=1 stray=0 state=active"], out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@needs_flock
+@pytest.mark.parametrize("marker", ["halted", "none"])
+def test_a_systemd_guest_an_older_scripts_guard_halted_starts_again_once(marker):
+    # The script was copied over an older one whose guard had halted the
+    # guest: its marker, and an inactive unit. Only a halt wrote that marker,
+    # so the guard starts the unit once and drops the marker. With no marker
+    # the inactive unit is a stop, and nothing starts it.
+    body = (
+        _LIFE
+        + _SYSTEMD
+        + r"""
+echo down >"$T/tap"; [ "$2" = none ] || touch "$RUN_DIR/halted"
+for _ in 1 2 3; do "$BIN" guard >/dev/null 2>&1 || true; sd_tick; done
+echo "running=$(running) marker=$([ -e "$RUN_DIR/halted" ] && echo yes || echo no) starts=$(grep -cx start "$T/calls" || true)"
+for p in $(cat "$T/qemus" 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
+"""
+    )
+    out = _ok(_desktop(body, str(SCRIPT), marker)).splitlines()
+    want = "running=1 marker=no starts=1" if marker == "halted" else "running=0 marker=no starts=0"
+    assert out == [want], out
+
+
+@needs_flock
+def test_an_older_scripts_halt_marker_starts_no_guest_that_desktops_stop_holds():
+    body = r"""
+DESKTOP=1; is_unraid() { return 1; }; log() { :; }
+systemctl() { echo "systemctl $*" >>"$T/calls"; }
+touch "$RUN_DIR/halted" "$STATE/stopped"
+guard_desired; echo "marker=$([ -e "$RUN_DIR/halted" ] && echo yes || echo no)"; cat "$T/calls" 2>/dev/null || true
+"""
+    assert _ok(_desktop(body)).splitlines() == ["marker=no"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@needs_flock
+@pytest.mark.parametrize("case", ["running-no-record", "halted-marker", "stopped"])
+def test_an_unraid_guest_an_older_script_left_counts_as_wanted_once(case):
+    # The script was copied over an older one, which kept no record: its
+    # guest runs (or its guard's halt marker is there), and the record reads
+    # none. The guard takes that guest as wanted, once: after a halt it
+    # comes back. A stop's down is never overwritten.
+    body = (
+        _LIFE
+        + _UNRAID
+        + r"""
+echo down >"$T/tap"
+case "$2" in
+  running-no-record) stray_qemu; tail -1 "$T/qemus" >"$RUN_DIR/qemu.pid" ;;
+  halted-marker) touch "$RUN_DIR/halted" ;;
+  stopped) echo down >"$RUN_DIR/desired"; touch "$RUN_DIR/halted" ;;
+esac
+"$BIN" guard >/dev/null 2>&1 || true
+touch "$T/outside-ns"; "$BIN" guard >/dev/null 2>&1 || true; rm -f "$T/outside-ns"
+for _ in 1 2; do "$BIN" guard >/dev/null 2>&1 || true; done
+echo "running=$(running) desired=$(cat "$RUN_DIR/desired" 2>/dev/null || echo none) marker=$([ -e "$RUN_DIR/halted" ] && echo yes || echo no)"
+for p in $(cat "$T/qemus" 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
+"""
+    )
+    out = _ok(_desktop(body, str(SCRIPT), case)).splitlines()
+    want = "running=0 desired=down marker=no" if case == "stopped" else "running=1 desired=up marker=no"
+    assert out == [want], out
+
+
+@needs_flock
+def test_the_guard_writes_an_older_scripts_units_as_this_one_writes_them():
+    # A script copied over an older one leaves the older one's units: here
+    # its guest unit, with Requires= and no gate. The guard's pass writes it
+    # as svc_install would, reloads systemd once, and adds no unit.
+    body = r"""
+DESKTOP=0; is_unraid() { return 1; }; log() { :; }; load_conf() { :; }; guard_check() { :; }
+systemctl() { echo "systemctl $*" >>"$T/calls"; }
+mkdir -p "$UNIT_DIR" "$(dirname "$CONF")"; : >"$CONF"
+printf '[Unit]\nRequires=cashpilot-vm-net.service\n[Service]\nExecStart=%s run\nRestart=on-failure\nRestartSec=10\n' "$BIN" >"$UNIT_DIR/cashpilot-vm.service"
+guard_pass; guard_pass
+grep -c '^ExecStartPre=' "$UNIT_DIR/cashpilot-vm.service" || true
+mkdir "$T/fresh"; UNIT_DIR=$T/fresh units_write; cmp -s "$T/fresh/cashpilot-vm.service" "$UNIT_DIR/cashpilot-vm.service" && echo same
+ls "$UNIT_DIR"; cat "$T/calls"
+"""
+    assert _ok(_desktop(body)).splitlines() == ["1", "same", "cashpilot-vm.service", "systemctl daemon-reload"]
+
+
+def test_a_server_start_goes_on_when_the_net_unit_fails():
+    # The guest's unit sets the namespace up itself and retries, so a net
+    # unit that fails must not keep the guard's timer and the guest's unit
+    # from starting.
+    body = r"""
+DESKTOP=0; is_unraid() { return 1; }; warn() { :; }
+systemctl() { echo "systemctl $*" >>"$T/calls"; [ "$*" != "start cashpilot-vm-net.service" ]; }
+set +e; (set -e; svc_start); echo "rc=$?"; set -e; cat "$T/calls"
+"""
+    assert _ok(_desktop(body)).splitlines() == [
+        "rc=0",
+        "systemctl start cashpilot-vm-net.service",
+        "systemctl start cashpilot-vm-guard.timer",
+        "systemctl start cashpilot-vm.service",
+    ]
+
+
+@needs_flock
+def test_an_unraid_start_that_cannot_record_up_fails():
+    body = r"""
+is_unraid() { :; }; warn() { :; }; desired_set() { return 1; }; guard_pass() { echo guard_pass >>"$T/calls"; }
+set +e; (set -e; svc_start) 2>/dev/null; echo "rc=$?"; set -e; cat "$T/calls" 2>/dev/null || true
+"""
+    assert _ok(_desktop(body)).splitlines() == ["rc=1"]
+
+
 def test_the_guest_unit_retries_its_gated_start_for_good_and_needs_no_net_unit():
     # The unit systemd gets: no hard dependency on the net unit (a failed net
     # unit would stop the guest's start for good), a gate before every start,
     # every failure tried again after 15 to 30 s, and no start limit, so a gate
     # that keeps failing never leaves the unit failed for good.
     text = SCRIPT.read_text()
-    unit = re.search(r"cat >/etc/systemd/system/cashpilot-vm\.service <<EOF\n(.*?)\nEOF\n", text, re.S).group(1)
+    unit = re.search(r'cat >"\$UNIT_DIR/cashpilot-vm\.service" <<EOF\n(.*?)\nEOF\n', text, re.S).group(1)
     head, service = unit.split("[Service]")
     lines = unit.splitlines()
     assert "Wants=cashpilot-vm-net.service" in lines and "After=cashpilot-vm-net.service" in lines
