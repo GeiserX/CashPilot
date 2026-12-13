@@ -5772,10 +5772,11 @@ def test_a_restarted_guest_on_an_up_tap_needs_a_fingerprint_that_was_read(read):
     # A failed read can print the same text as a good one (the nft part is
     # only a header when nft has no rules): it is no match.
     body = r"""
-READ=$1; load_conf() { :; }; qemu_bin() { echo qemu; }; ns_exists() { :; }; tap_up() { :; }
+READ=$1; load_conf() { :; }; qemu_bin() { echo qemu; }; ns_exists() { :; }
+echo up >"$T/tap"; tap_state() { cat "$T/tap"; }
 echo golden >"$STATE/fence.golden"
 ns_fingerprint() { echo golden; [ "$READ" = ok ]; }
-link_cut() { echo CUT; }; link_unlock() { echo checked; exit 0; }
+link_cut() { echo CUT; echo down >"$T/tap"; }; link_unlock() { echo checked; exit 0; }
 guest_run
 """
     assert _ok(_desktop(body, read)).splitlines() == (["checked"] if read == "ok" else ["CUT", "checked"])
@@ -5887,3 +5888,33 @@ echo "$$ 1" >"$RUN_DIR/proof.running"; echo "reused=$(running)"
 """
     out = _ok(_desktop(body, str(SCRIPT))).split()
     assert out == ["alive=True", "marker-left", "killed=False", "empty=False", "reused=False"]
+
+
+@pytest.mark.parametrize(
+    ("tap", "golden", "cut_lowers", "starts"),
+    [
+        # A tap that cannot be read may be up: no start over it.
+        ("unreadable", "g", True, False),
+        # link_cut's fallback counts a guest with no QEMU as gone whatever the
+        # tap reads: the tap itself must read down after the cut.
+        ("up", "other", False, False),
+        ("up", "other", True, True),
+        ("up", "g", True, True),
+        ("down", "other", True, True),
+    ],
+)
+def test_the_guest_never_starts_over_a_tap_that_is_not_proven_down_or_matched(tap, golden, cut_lowers, starts):
+    body = r"""
+TAP_NOW=$1; echo "$2" >"$STATE/fence.golden"; LOWERS=$3; echo "$TAP_NOW" >"$T/tap"
+mkdir -p "$T/bin"; printf '#!/bin/sh\necho QEMU-STARTED\n' >"$T/bin/ip"; chmod +x "$T/bin/ip"; PATH="$T/bin:$PATH"
+load_conf() { :; }; qemu_bin() { echo qemu; }; ns_exists() { :; }; chown() { :; }
+qemu_args() { printf '%s\0' -name cashpilot-vm; }; ns_fingerprint() { echo g; }
+tap_state() { cat "$T/tap"; }
+link_cut() { echo link_cut; [ "$LOWERS" = no ] || echo down >"$T/tap"; }
+rc=0; (guest_run) 2>/dev/null || rc=$?; echo "rc=$rc"
+"""
+    out = _ok(_desktop(body, tap, golden, "yes" if cut_lowers else "no")).split()
+    assert ("QEMU-STARTED" in out) is starts, out
+    assert ("link_cut" in out) is (tap == "up" and golden != "g")
+    if not starts:
+        assert out[-1] == "rc=1"
