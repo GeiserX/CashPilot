@@ -630,6 +630,7 @@ _state: dict[str, Any] = {
     "network": None,
     "fence": {"state": "n/a", "backend": None, "error": "", "applied_at": None},
     "earners_outside": [],
+    "earners_outside_restarting": [],
     "earners_outside_stopped": [],
     # Fence-gated containers the guard holds stopped, by name, with the reason.
     "guard": {},
@@ -1721,15 +1722,21 @@ def _outside_containers(client: Any, network: str) -> list[Any]:
 
 
 def _set_outside(containers: list[Any]) -> None:
-    """Running earners outside the fence, and stopped ones apart.
+    """Running earners outside the fence, and restarting and stopped ones apart.
 
-    The switch redeploys the first list. A redeploy starts the container, so a
-    stopped earner is left alone and moves the next time it is deployed.
+    The switch redeploys the first list. A redeploy starts the container, so an
+    earner that is not running is left alone and moves the next time it is
+    deployed. A restarting one is not stopped: Docker keeps bringing it back up
+    on its old network, so the fleet page names it on its own.
     """
     running = [c for c in containers if c.status == "running"]
-    stopped = [c for c in containers if c.status != "running"]
+    restarting = [c for c in containers if c.status == "restarting"]
+    stopped = [c for c in containers if c.status not in ("running", "restarting")]
     _state["earners_outside"] = _labels_or_names(running)
-    _state["earners_outside_stopped"] = sorted(set(_labels_or_names(stopped)) - set(_state["earners_outside"]))
+    _state["earners_outside_restarting"] = sorted(set(_labels_or_names(restarting)) - set(_state["earners_outside"]))
+    _state["earners_outside_stopped"] = sorted(
+        set(_labels_or_names(stopped)) - set(_state["earners_outside"]) - set(_state["earners_outside_restarting"])
+    )
 
 
 def reconcile() -> dict[str, Any]:
@@ -1740,7 +1747,9 @@ def reconcile() -> dict[str, Any]:
     """
     orch = _orchestrator()
     if not orch.docker_available():
-        _state.update(mode=None, network=None, earners_outside=[], earners_outside_stopped=[])
+        _state.update(
+            mode=None, network=None, earners_outside=[], earners_outside_restarting=[], earners_outside_stopped=[]
+        )
         _set_fence("n/a")
         return status()
     try:
@@ -1847,6 +1856,7 @@ def status() -> dict[str, Any]:
         "network": _state["network"],
         "fence": dict(_state["fence"]),
         "earners_outside": list(_state["earners_outside"]),
+        "earners_outside_restarting": list(_state.get("earners_outside_restarting") or []),
         "earners_outside_stopped": list(_state.get("earners_outside_stopped") or []),
         "guard": dict(_state.get("guard") or {}),
         "unfenced": [dict(u) for u in _state.get("unfenced") or []],

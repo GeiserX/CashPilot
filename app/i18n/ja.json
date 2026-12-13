@@ -9327,6 +9327,10 @@
     "text": "このワーカーは Podman で動作しています。CashPilotClub はまだ Podman にフェンスを適用できないため、その収益アプリは Podman のデフォルトのネットワーク上にあり、LAN とこのホストにアクセスできます。",
     "source": "5c515003b185"
   },
+  "fleet.fence.restarting": {
+    "text": "再起動中のため、そのままにしてあります: {names}。Docker はそれぞれを古いネットワーク上で再起動し続けます。それぞれ次にデプロイしたときに移動します。",
+    "source": "d0b425ebf704"
+  },
   "fleet.fence.still_outside": {
     "text": "{slug} (インスタンスがまだ分離されたネットワークの外で実行中です)",
     "source": "ac5a8fc7b8b0"
