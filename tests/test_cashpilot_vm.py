@@ -5854,3 +5854,36 @@ ls "$T"; grep -E '^ip link (add|del|set cpvm-ns)' "$CALLS"
             "ip link set cpvm-ns netns cashpilot-vm",
             "ip link del cpvm-host",
         ]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc/<pid>/stat")
+@needs_flock
+def test_a_proof_killed_past_its_exit_trap_does_not_read_as_running():
+    # The OOM killer or kill -9 skips the EXIT trap, so proof.running stays.
+    # status.json must not say a proof runs, or Verify waits for a proof that
+    # never ends until a later one starts some 5 minutes on.
+    body = r"""
+SCRIPT=$1; mkfifo "$T/wait"
+tap_state() { echo up; }; guest_pid() { return 1; }; guest_path() { return 1; }; ip() { :; }; host_addrs() { :; }
+running() { status_json | python3 -c 'import json,sys; print(json.load(sys.stdin)["proof_running"])'; }
+cat >"$T/proof.sh" <<EOF
+source "$SCRIPT"
+DESKTOP=1; RUN_DIR=$RUN_DIR; STATE=$STATE; STATUS_DIR=$STATUS_DIR; DESKTOP_DIR=$DESKTOP_DIR
+NET_BASE=10.213.0; derive_net
+echo yes >"\$STATE/provisioned"; echo 4 >"\$RUN_DIR/gen"; echo 7 >"\$RUN_DIR/cut.count"
+tap_up() { :; }; tap_state() { echo up; }; log() { :; }; write_status() { :; }
+selftest_once() { touch "$T/started"; read -r -t 30 _ <>"$T/wait"; }
+proof_desktop
+EOF
+bash "$T/proof.sh" & pid=$!
+for _ in $(seq 100); do [ -e "$T/started" ] && break; sleep 0.1; done
+echo "alive=$(running)"
+kill -9 "$pid"; wait "$pid" 2>/dev/null || true
+[ -e "$RUN_DIR/proof.running" ] && echo marker-left
+echo "killed=$(running)"
+# A marker an older script left, empty, and one whose PID is now another process.
+: >"$RUN_DIR/proof.running"; echo "empty=$(running)"
+echo "$$ 1" >"$RUN_DIR/proof.running"; echo "reused=$(running)"
+"""
+    out = _ok(_desktop(body, str(SCRIPT))).split()
+    assert out == ["alive=True", "marker-left", "killed=False", "empty=False", "reused=False"]
