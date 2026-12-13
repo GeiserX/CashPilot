@@ -434,3 +434,49 @@ async fn caps_apply_after_sorting_and_alert_limit_precedes_kind_filter() {
     assert_eq!(detail["raw"].as_array().unwrap().len(), 2000);
     assert_eq!(detail["raw"][1999]["seen"], 2);
 }
+
+#[tokio::test]
+async fn unauthenticated_invalid_write_bodies_return_422_before_auth() {
+    let app = routes();
+    let f = fixture();
+    for (role, path, body, expected_keys) in [
+        (None, SETTINGS, json!({}), vec!["worker_id", "enabled"]),
+        (
+            Some("viewer"),
+            SETTINGS,
+            json!({}),
+            vec!["worker_id", "enabled"],
+        ),
+        (None, DELETE, json!({}), vec!["worker_id"]),
+        (Some("reader"), DELETE, json!({}), vec!["worker_id"]),
+    ] {
+        let (status, errors, intent) = request(&app, &f, role, "POST", path, body).await;
+        assert_eq!(status, 422, "{role:?} {path} {errors}");
+        assert_eq!(intent, None);
+        let locs: Vec<_> = errors["detail"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["loc"].clone())
+            .collect();
+        let expected: Vec<_> = expected_keys
+            .into_iter()
+            .map(|k| json!(["body", k]))
+            .collect();
+        assert_eq!(locs, expected);
+    }
+    for (role, path, body, expected_status) in [
+        (None, SETTINGS, json!({"worker_id":2,"enabled":true}), 401),
+        (
+            Some("viewer"),
+            SETTINGS,
+            json!({"worker_id":2,"enabled":true}),
+            403,
+        ),
+        (None, DELETE, json!({"worker_id":2}), 401),
+        (Some("reader"), DELETE, json!({"worker_id":2}), 403),
+    ] {
+        let (status, _, _) = request(&app, &f, role, "POST", path, body).await;
+        assert_eq!(status, expected_status, "{role:?} {path}");
+    }
+}

@@ -147,6 +147,7 @@ fn aggregate(
     copies: &[&Value],
     images: &Value,
     wanted: &str,
+    fallback_category: &str,
     custom: bool,
     show_route: bool,
 ) {
@@ -183,7 +184,13 @@ fn aggregate(
     row["instance_details"] = Value::Array(details);
     row["image"] = string(&copies[0]["image"]).into();
     row["image_outdated"] = outdated.into();
-    row["category"] = string(&copies[0]["category"]).into();
+    let category = string(&copies[0]["category"]);
+    row["category"] = if category.is_empty() {
+        fallback_category
+    } else {
+        category
+    }
+    .into();
 }
 
 /// Container rows in first-seen order, then external and confirmed missing rows
@@ -222,6 +229,7 @@ pub fn rows(catalog: &Catalog, fixture: &Value, show_route: bool) -> Vec<Value> 
             copies,
             images,
             string(wanted),
+            string(&svc["category"]),
             custom.is_some(),
             show_route,
         );
