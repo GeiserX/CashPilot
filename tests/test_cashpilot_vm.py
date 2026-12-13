@@ -5830,7 +5830,7 @@ ip() {
   echo "ip $*" >>"$CALLS"
   case "$*" in
     "link show "*) [ -e "$T/$3" ] ;;
-    "-o -d link show dev cpvm-ns") [ -e "$T/cpvm-ns" ] && echo '6: cpvm-ns@cpvm-host: <BROADCAST> mtu 1500\    link/ether aa:bb:cc:dd:ee:ff \    veth addrgenmode eui64' ;;
+    "-o -d link show dev cpvm-ns") [ -e "$T/cpvm-ns" ] && echo '6: cpvm-ns@cpvm-host: <BROADCAST> mtu 1500\\    link/ether aa:bb:cc:dd:ee:ff \\    veth addrgenmode eui64 \\    alias cashpilot-vm' ;;
     "link add cpvm-host type veth peer name cpvm-ns") touch "$T/cpvm-host" "$T/cpvm-ns" ;;
     "link del "*) rm -f "$T/cpvm-host" "$T/cpvm-ns" ;;
     "link set cpvm-ns netns "*) [ "$HEAL" = yes ] || return 1; rm -f "$T/cpvm-ns" ;;
@@ -6171,27 +6171,35 @@ echo "rc=$rc $(head -1 "$RUN_DIR/guard.state") tap=$(tap_state)"
         assert out == "rc=1 failed tap=down", out
 
 
-# The host's namespace and the guest's as folders of links: a file per link,
-# holding its kind and its peer as `ip -d` names it.
+# A host's links as files: $T/host/<name> and $T/ns/<name> hold
+# "<kind> <peer> <alias>", "-" for none, and `ip -o -d link show` prints
+# them as iproute2 does (the peer after @, the alias last).
 _LINKS = r"""
 mkdir -p "$T/host" "$T/ns"; CALLS=$T/calls; : >"$CALLS"
 ns_exists() { :; }; sysctl() { :; }; warn() { :; }; host_rules_ensure() { :; }; ns_inode() { echo 4026532001; }
+link() { printf '%s %s %s\n' "$2" "${3:--}" "${4:--}" >"$T/host/$1"; }
 ip() {
-  local kind peer
+  local kind peer alias at=""
   case "$1 $2" in
     "link show") [ -e "$T/host/$3" ] ;;
     "-o -d")
-      [ -e "$T/host/$6" ] || return 1; read -r kind peer <"$T/host/$6"
-      printf '9: %s%s: <BROADCAST,MULTICAST> mtu 1500\\    link/ether aa:bb:cc:dd:ee:ff \\    %s addrgenmode eui64 \n' "$6" "${peer:+@$peer}" "$kind" ;;
+      [ -e "$T/host/$6" ] || return 1; read -r kind peer alias <"$T/host/$6"
+      [ "$peer" = - ] || at="@$peer"
+      printf '9: %s%s: <BROADCAST,MULTICAST> mtu 1500\\    link/ether aa:bb:cc:dd:ee:ff \\    %s addrgenmode eui64 ' "$6" "$at" "$kind"
+      [ "$alias" = - ] || printf '\\    alias %s' "$alias"
+      echo ;;
     "link del")
-      [ -e "$T/host/$3" ] || return 1; read -r kind peer <"$T/host/$3"; rm -f "$T/host/$3"; echo "del $3" >>"$CALLS"
+      [ -e "$T/host/$3" ] || return 1; read -r kind peer alias <"$T/host/$3"; rm -f "$T/host/$3"; echo "del $3" >>"$CALLS"
       if [ "$kind" = veth ]; then rm -f "$T/host/$peer"; [ "${peer#if}" = "$peer" ] || rm -f "$T/ns/cpvm-ns"; fi ;;
     "link add")
       [ ! -e "$T/host/$3" ] && [ ! -e "$T/host/$8" ] || return 1
-      echo "veth $8" >"$T/host/$3"; echo "veth $3" >"$T/host/$8"; echo "add $3" >>"$CALLS" ;;
+      link "$3" veth "$8"; link "$8" veth "$3"; echo "add $3" >>"$CALLS" ;;
     "link set")
-      if [ "${4:-}" = netns ]; then
-        [ -e "$T/host/$3" ] || return 1; mv "$T/host/$3" "$T/ns/$3"; echo "veth if9" >"$T/host/cpvm-host"
+      if [ "$3 ${5:-}" = "dev alias" ]; then
+        [ -e "$T/host/$4" ] || return 1; read -r kind peer alias <"$T/host/$4"; link "$4" "$kind" "$peer" "$6"
+      elif [ "${4:-}" = netns ]; then
+        [ -e "$T/host/$3" ] || return 1; mv "$T/host/$3" "$T/ns/$3"
+        read -r kind peer alias <"$T/host/cpvm-host"; link cpvm-host "$kind" if9 "$alias"
       fi ;;
   esac
 }
@@ -6203,35 +6211,64 @@ nsx() {
 }
 """
 
+_OURS = ["clean", "half-moved", "orphaned-host-end"]
 
-@pytest.mark.parametrize("case", ["clean", "half-moved", "orphaned-host-end", "foreign-ns-name", "foreign-host-name"])
+
+@pytest.mark.parametrize(
+    "case",
+    _OURS
+    + [
+        "another-veth-pair",
+        "unmarked-orphan",
+        "unmarked-half-moved",
+        "lookalike-alias",
+        "foreign-ns-name",
+        "foreign-host-name",
+        "foreign-host-name-with-alias",
+    ],
+)
 def test_net_up_heals_only_the_guests_own_veth(case):
     # half-moved: the pair is whole in the host's namespace. orphaned: the
     # host's end is left, its peer went with a stale namespace a QEMU held.
-    # Both are made again. A link of another kind that has the guest's name
-    # is someone else's: it stays, and net_up fails.
+    # A pair net_up made is made again. Any other link by the guest's names
+    # (another program's veth pair, a pair no mark proves the guest's, a
+    # link of another kind) is left as it is, and net_up fails.
     body = (
         _LINKS
         + r"""
 case "$1" in
-  half-moved) echo "veth cpvm-ns" >"$T/host/cpvm-host"; echo "veth cpvm-host" >"$T/host/cpvm-ns" ;;
-  orphaned-host-end) echo "veth if42" >"$T/host/cpvm-host" ;;
-  foreign-ns-name) echo "dummy" >"$T/host/cpvm-ns" ;;
-  foreign-host-name) echo "dummy" >"$T/host/cpvm-host" ;;
+  half-moved) link cpvm-host veth cpvm-ns cashpilot-vm; link cpvm-ns veth cpvm-host cashpilot-vm ;;
+  orphaned-host-end) link cpvm-host veth if42 cashpilot-vm ;;
+  another-veth-pair) link cpvm-host veth other-veth; link other-veth veth cpvm-host ;;
+  unmarked-orphan) link cpvm-host veth if42 ;;
+  unmarked-half-moved) link cpvm-host veth cpvm-ns; link cpvm-ns veth cpvm-host ;;
+  lookalike-alias) link cpvm-host veth if42 cashpilot-vm-other ;;
+  foreign-ns-name) link cpvm-ns dummy ;;
+  foreign-host-name) link cpvm-host dummy ;;
+  foreign-host-name-with-alias) link cpvm-host dummy - cashpilot-vm ;;
 esac
+before=$(cd "$T/host" && { grep -r . || true; } | sort)
 rc=0; net_up_steps 2>/dev/null || rc=$?
-echo "rc=$rc host=$(ls "$T/host" | tr '\n' ' ')ns=$(ls "$T/ns" | tr '\n' ' ')"; cat "$CALLS"
+echo "rc=$rc host=$(ls "$T/host" | tr '\n' ' ')ns=$(ls "$T/ns" | tr '\n' ' ')"
+[ "$(cd "$T/host" && { grep -r . || true; } | sort)" = "$before" ] && echo host-untouched || echo host-changed
+if [ "$rc" = 0 ]; then
+  # The pair net_up made is one it makes again when its peer is lost.
+  rm -f "$T/ns/cpvm-ns"; read -r k p a <"$T/host/cpvm-host"; link cpvm-host "$k" if42 "$a"
+  rc=0; net_up_steps 2>/dev/null || rc=$?
+  echo "again rc=$rc host=$(ls "$T/host" | tr '\n' ' ')ns=$(ls "$T/ns" | tr '\n' ' ')"
+fi
+cat "$CALLS"
 """
     )
     out = _ok(_desktop(body, case)).splitlines()
-    if case in ("foreign-ns-name", "foreign-host-name"):
-        assert out[0].startswith("rc=1"), out
-        assert not any(ln.startswith("del") for ln in out), out
-        name = "cpvm-ns" if case == "foreign-ns-name" else "cpvm-host"
-        assert f"{name} " in out[0].split("host=")[1].split("ns=")[0], out
-    else:
+    if case in _OURS:
         assert out[0] == "rc=0 host=cpvm-host ns=cpvm-ns ", out
-        assert "add cpvm-host" in out
+        assert out[2] == "again rc=0 host=cpvm-host ns=cpvm-ns ", out
+        assert out.count("add cpvm-host") == 2, out
+    else:
+        assert out[0].startswith("rc=1"), out
+        assert out[1] == "host-untouched", out
+        assert not any(ln.startswith(("del", "add")) for ln in out), out
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")

@@ -40,6 +40,9 @@ readonly NS_CHECK=cashpilot-vm-check
 readonly TAP=cpvm-tap
 readonly VETH_HOST=cpvm-host
 readonly VETH_NS=cpvm-ns
+# The alias net_up puts on both ends of the pair it makes: the only proof that
+# a link by those names is the guest's, so net_up deletes no other.
+readonly VETH_ALIAS=cashpilot-vm
 readonly SVC_USER=cashpilot-vm
 readonly GUEST_WORKER_PORT=8081
 readonly GUEST_MAC=52:54:00:c9:76:02
@@ -546,17 +549,15 @@ net_up() {
   return "$rc"
 }
 
-# The peer of a veth in the host's namespace, as `ip -d` names it: its name
-# when it is in this namespace too, ifN when it is in another. Fails for a
-# link that is no veth, or that cannot be read.
-veth_peer() {
-  local out name
+# Whether a link in the host's namespace is a veth net_up made: a veth that
+# carries its alias. `ip -o -d` puts each detail line after a backslash, the
+# alias last. A link of another kind, or without the alias, or that cannot be
+# read, is not proven the guest's.
+veth_ours() {
+  local out
   out=$(ip -o -d link show dev "$1" 2>/dev/null) || return 1
   [[ "$out" =~ \\[[:space:]]+veth([[:space:]]|$) ]] || return 1
-  read -r _ name _ <<<"$out"
-  name=${name%:}
-  [[ "$name" == "$1@"?* ]] || return 1
-  printf '%s\n' "${name#"$1@"}"
+  [[ "$out" =~ \\[[:space:]]+alias\ ${VETH_ALIAS}[[:space:]]*(\\|$) ]]
 }
 
 net_up_steps() {
@@ -567,31 +568,34 @@ net_up_steps() {
   nsx sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1 || return 1
   nsx ip link set lo up || return 1
   # A pair whose namespace end is still in the host's namespace (a move that
-  # failed before this check existed) is made again: the steps below would
-  # fail on it on every pass. Only a veth whose peer is the host's end is
-  # ours; another link by that name is left alone, and net_up fails.
+  # failed) is made again: the steps below would fail on it on every pass.
+  # The host's end whose peer is not in this namespace (it went with a stale
+  # namespace a QEMU still held) is made again too, or every pass would skip
+  # the pair below and fail on the missing peer. Only a pair net_up made
+  # goes: its alias proves it. Any other link by those names is left alone
+  # (a pair an older script made has no alias, and goes at the next boot),
+  # and net_up fails.
   if ip link show "$VETH_NS" >/dev/null 2>&1; then
-    if [ "$(veth_peer "$VETH_NS")" != "$VETH_HOST" ]; then
-      warn "$VETH_NS on this computer is not the guest's veth, so it is left alone"
+    if ! veth_ours "$VETH_NS"; then
+      warn "$VETH_NS on this computer is not proven the guest's veth (no $VETH_ALIAS alias), so it is left alone"
       return 1
     fi
     ip link del "$VETH_NS" || return 1
   fi
-  # The host's end whose peer is not in this namespace (it went with a stale
-  # namespace a QEMU still held) is made again too, or every pass would skip
-  # the pair below and fail on the missing peer. Only a veth goes.
   if ip link show "$VETH_HOST" >/dev/null 2>&1 && ! nsx ip link show "$VETH_NS" >/dev/null 2>&1; then
-    if ! veth_peer "$VETH_HOST" >/dev/null; then
-      warn "$VETH_HOST on this computer is not the guest's veth, so it is left alone"
+    if ! veth_ours "$VETH_HOST"; then
+      warn "$VETH_HOST on this computer has no peer in the guest's namespace and is not proven the guest's veth (no $VETH_ALIAS alias), so it is left alone"
       return 1
     fi
     ip link del "$VETH_HOST" || return 1
   fi
   if ! ip link show "$VETH_HOST" >/dev/null 2>&1; then
     ip link add "$VETH_HOST" type veth peer name "$VETH_NS" || return 1
-    # A pair left half moved would never be made again: the next pass finds
-    # the host's end and skips this, so it goes.
-    if ! ip link set "$VETH_NS" netns "$NS"; then
+    # The alias goes on both ends before the move. A pair without it, or
+    # left half moved, would never be made again: the next pass finds the
+    # host's end and skips this, so it goes.
+    if ! ip link set dev "$VETH_HOST" alias "$VETH_ALIAS" || ! ip link set dev "$VETH_NS" alias "$VETH_ALIAS" ||
+      ! ip link set "$VETH_NS" netns "$NS"; then
       ip link del "$VETH_HOST" 2>/dev/null || true
       return 1
     fi
