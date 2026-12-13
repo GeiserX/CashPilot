@@ -3,10 +3,15 @@ use cashpilot_contracts::{VersionComparison, compare_versions};
 use serde_json::{Value, json};
 use std::cmp::Ordering;
 
+// Python str.strip also removes the four ASCII information separators.
+fn strip(text: &str) -> &str {
+    text.trim_matches(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
+}
+
 fn current(value: &Value) -> &str {
     value
         .as_str()
-        .map(str::trim)
+        .map(strip)
         .filter(|v| !v.is_empty())
         .unwrap_or("dev")
 }
@@ -41,7 +46,7 @@ fn tag(value: &Value) -> Option<&str> {
 }
 
 pub fn is_newer(candidate: &str, running: &str) -> bool {
-    let (Some(a), Some(b)) = (release(candidate.trim()), release(running.trim())) else {
+    let (Some(a), Some(b)) = (release(strip(candidate)), release(strip(running))) else {
         return false;
     };
     let n = a.len().max(b.len());

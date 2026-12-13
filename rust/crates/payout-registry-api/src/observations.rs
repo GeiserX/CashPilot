@@ -174,6 +174,21 @@ fn number(v: &Value) -> Option<f64> {
         .filter(|n| n.is_finite() && n.abs() < 9_007_199_254_740_992.0)
 }
 
+// SQLite returns REAL readings, which Python compares by value: 2 and 2.0
+// are the same reading.
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(a, b)| same(a, b))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w)))
+        }
+        _ => a == b,
+    }
+}
+
 fn candidate(f: &Value, slug: &str, chain: &str, address: &str) -> Option<Value> {
     let service = rows(&f["services"]).iter().find(|s| s["slug"] == slug)?;
     let terms = &service["cashout"];
@@ -258,7 +273,7 @@ pub fn receipts(f: &Value, entries: &[Value]) -> Value {
                 if fresh["arrived"] == false
                     && f["fresh_history"]
                         .get(slug)
-                        .is_none_or(|h| h == &f["history"][slug])
+                        .is_none_or(|h| same(h, &f["history"][slug]))
                 {
                     findings[slug] = warning;
                 }

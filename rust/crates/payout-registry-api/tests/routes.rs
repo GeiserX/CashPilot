@@ -400,6 +400,21 @@ async fn warning_requires_fresh_negative_and_unchanged_history() {
 }
 
 #[tokio::test]
+async fn fresh_history_compares_readings_by_value() {
+    let app = routes();
+    let mut f = overdue();
+    let mut fresh = f["history"]["pool"].clone();
+    fresh[0]["daily_low"] = json!(2.0);
+    fresh[0]["balance"] = json!(3.0);
+    f["fresh_history"]["pool"] = fresh.clone();
+    let same = get(&app, &f, RECEIPTS).await;
+    assert_eq!(same["findings"]["pool"]["held_days"], 7);
+    fresh[0]["daily_low"] = json!(2.5);
+    f["fresh_history"]["pool"] = fresh;
+    assert_eq!(get(&app, &f, RECEIPTS).await["findings"], json!({}));
+}
+
+#[tokio::test]
 async fn uncertain_evidence_suppresses_warning_and_refresh() {
     let app = routes();
     for (path, value) in [
