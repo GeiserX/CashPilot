@@ -464,3 +464,42 @@ async fn injected_snapshot_uses_fresh_overlays_and_preserves_exact_urls() {
         "https://example.test/join?ref=A%2BB&source=fixture"
     );
 }
+
+#[tokio::test]
+async fn deployed_container_falls_back_to_catalog_category_when_label_missing() {
+    let f = json!({
+        "containers": [
+            {"slug": "honeygain", "status": "running"},
+            {"slug": "storj", "status": "running", "category": "custom-label"},
+            {"slug": "unlisted-service", "status": "running"}
+        ]
+    });
+    let rows = get(DEPLOYED, "owner", f).await;
+    assert_eq!(item(&rows, "honeygain")["category"], "bandwidth");
+    assert_eq!(item(&rows, "storj")["category"], "custom-label");
+    assert_eq!(item(&rows, "unlisted-service")["category"], "");
+}
+
+#[tokio::test]
+async fn routes_with_catalog_rejects_nonexistent_path_and_accepts_empty_dir() {
+    let base =
+        std::env::temp_dir().join(format!("cashpilot-catalog-api-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+
+    let missing = base.join("does-not-exist");
+    assert!(cashpilot_catalog_api::routes_with_catalog(&missing).is_err());
+
+    let file = base.join("not-a-dir");
+    std::fs::write(&file, b"").unwrap();
+    assert!(cashpilot_catalog_api::routes_with_catalog(&file).is_err());
+
+    let empty = base.join("empty-services");
+    std::fs::create_dir_all(&empty).unwrap();
+    let app = cashpilot_catalog_api::routes_with_catalog(&empty).unwrap();
+    let (status, rows) = request(app, LIST, Some("viewer"), Value::Null, &[]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(rows, json!([]));
+
+    let _ = std::fs::remove_dir_all(&base);
+}

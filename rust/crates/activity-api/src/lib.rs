@@ -140,13 +140,8 @@ async fn handle(
             .into_response());
     }
 
-    // FastAPI validates query scalars before the inline owner check.
+    // FastAPI validates query scalars and request bodies before the inline owner check.
     let caller = owner(&request);
-    if expected != Method::GET
-        && let Err(error) = caller
-    {
-        return Err(error);
-    }
     let fixture = request
         .extensions_mut()
         .remove::<Fixture>()

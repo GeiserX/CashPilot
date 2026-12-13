@@ -108,7 +108,14 @@ pub fn routes() -> Router {
 
 /// Load a host-selected services directory and its language overlays at construction.
 pub fn routes_with_catalog(root: impl AsRef<FsPath>) -> io::Result<Router> {
-    Ok(router(Arc::new(Snapshot::load(root.as_ref())?)))
+    let root = root.as_ref();
+    if !fs::metadata(root)?.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "services path is not a directory",
+        ));
+    }
+    Ok(router(Arc::new(Snapshot::load(root)?)))
 }
 
 #[derive(Clone, Copy)]
