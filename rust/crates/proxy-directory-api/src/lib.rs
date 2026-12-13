@@ -147,6 +147,12 @@ pub fn routes() -> Router {
 
 type Body = std::result::Result<Json<Value>, JsonRejection>;
 type Params = std::result::Result<Query<ParamsData>, QueryRejection>;
+// The test route reads only worker_id; like the Python handler it ignores any other parameter.
+type TestParams = std::result::Result<Query<TestParamsData>, QueryRejection>;
+#[derive(Deserialize)]
+struct TestParamsData {
+    worker_id: Option<i64>,
+}
 #[derive(Deserialize)]
 struct ParamsData {
     worker_id: Option<i64>,
@@ -187,7 +193,7 @@ async fn reset(ctx: Context, Path(pid): Path<String>) -> Result<Json<Value>> {
 async fn observed_test(
     ctx: Context,
     Path(pid): Path<String>,
-    params: Params,
+    params: TestParams,
 ) -> Result<Json<Value>> {
     let Query(params) = params.map_err(|_| invalid("query"))?;
     ctx.apply(|dir, obs| dir.test_observation(id(&pid)?, params.worker_id, obs))
