@@ -197,12 +197,20 @@ pub struct Progress {
 impl Progress {
     /// Supply the inclusive start of the balance history window. As in
     /// get_balance_history, only recent history supplies a unit and a maximum.
+    /// Recent history still decides whether there is a unit at all. When it
+    /// has one and the holding has a single unit, that unit labels the
+    /// balance, so a retired account's older unit never does.
     pub fn from_report(report: &Report, since: Day) -> Self {
+        let held = &report.total.balances;
         let currency = report
             .days
             .range(since..)
             .rev()
             .find_map(|(_, day)| day.balances.keys().next_back())
+            .map(|recent| match held.keys().next() {
+                Some(unit) if held.len() == 1 => unit,
+                _ => recent,
+            })
             .cloned()
             .unwrap_or_default();
         let multiple = !currency.is_empty() && report.account_count > 1;

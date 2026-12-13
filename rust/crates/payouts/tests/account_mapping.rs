@@ -116,3 +116,28 @@ fn a_threshold_is_per_account_even_when_reports_sum_balances() {
     assert_eq!(ledger.report("fixture", 3).latest(None), Some(12.0));
     assert_eq!(project(&ledger, "USD").days, Some(8.0));
 }
+
+#[test]
+fn a_retired_account_unit_never_labels_the_current_balance() {
+    let mut ledger = Ledger::account_mapping();
+    let stream = |id| Stream::new("sample", "server", Some(id)).unwrap();
+    let old = stream("00000000-0000-4000-8000-00000000000a");
+    let new = stream("00000000-0000-4000-8000-00000000000b");
+    let reading = |day, balance, currency: &str| Reading {
+        day,
+        balance,
+        currency: currency.into(),
+        earned: None,
+        fx_rate_usd: None,
+    };
+    ledger.upsert(&new, reading(1, 6.0, "USD")).unwrap();
+    ledger.upsert(&old, reading(2, 40.0, "MYST")).unwrap();
+    ledger.retire(&old).unwrap();
+    let progress = Progress::from_report(&ledger.report("sample", 2), 0);
+    assert_eq!(progress.current_balance, Some(6.0));
+    assert_eq!(progress.currency, "USD");
+    // Without recent history there is still no unit, as before.
+    let stale = Progress::from_report(&ledger.report("sample", 40), 10);
+    assert_eq!(stale.currency, "");
+    assert_eq!(stale.largest_balance, None);
+}
