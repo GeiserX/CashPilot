@@ -228,7 +228,7 @@ def compare(case, left, right):
     SERVER["compare"](left, right)
     if expected != actual:
         offset = next(
-            (i for i, (a, b) in enumerate(zip(expected, actual)) if a != b),
+            (i for i, (a, b) in enumerate(zip(expected, actual, strict=False)) if a != b),
             min(len(expected), len(actual)),
         )
         raise ValueError(

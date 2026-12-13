@@ -18,8 +18,15 @@ class Case:
 
     def request(self):
         text = self.body if isinstance(self.body, str) else json.dumps(self.body, separators=(",", ":"))
-        return dict(group=self.group, method=self.method, path=self.path, role=self.role,
-                    body=text, fixture=self.fixture, byte_range=self.byte_range)
+        return dict(
+            group=self.group,
+            method=self.method,
+            path=self.path,
+            role=self.role,
+            body=text,
+            fixture=self.fixture,
+            byte_range=self.byte_range,
+        )
 
 
 def roles(group, method, path, minimum, status=200, body=""):
@@ -40,10 +47,14 @@ def service_control():
     group = "service-control"
     yield from roles(group, "GET", "/api/status", "viewer")
     for method, path in [
-        ("POST", "/api/stop/fixture"), ("POST", "/api/restart/fixture"),
-        ("DELETE", "/api/remove/fixture"), ("POST", "/api/services/fixture/start"),
-        ("POST", "/api/services/fixture/stop"), ("POST", "/api/services/fixture/restart"),
-        ("GET", "/api/services/fixture/logs"), ("DELETE", "/api/services/fixture"),
+        ("POST", "/api/stop/fixture"),
+        ("POST", "/api/restart/fixture"),
+        ("DELETE", "/api/remove/fixture"),
+        ("POST", "/api/services/fixture/start"),
+        ("POST", "/api/services/fixture/stop"),
+        ("POST", "/api/services/fixture/restart"),
+        ("GET", "/api/services/fixture/logs"),
+        ("DELETE", "/api/services/fixture"),
         ("DELETE", "/api/deployments/fixture"),
     ]:
         forget = path.startswith("/api/deployments/")
@@ -52,9 +63,12 @@ def service_control():
         yield Case(group, method, path + "?worker_id=no", 422, incomplete=path.startswith("/api/services/"))
 
     for route, query, status in [
-        ("stop", "instance=0", 400), ("restart", "instance=11", 400),
-        ("start", "worker_id=8&instance=0", 400), ("start", "instance=0", 503),
-        ("restart", "instance=bad&instance=10", 503), ("stop", "instance=2.0", 503),
+        ("stop", "instance=0", 400),
+        ("restart", "instance=11", 400),
+        ("start", "worker_id=8&instance=0", 400),
+        ("start", "instance=0", 503),
+        ("restart", "instance=bad&instance=10", 503),
+        ("stop", "instance=2.0", 503),
     ]:
         yield Case(group, "POST", f"/api/services/fixture/{route}?{query}", status)
     yield Case(group, "GET", "/api/services/fixture/logs?lines=0&instance=1", 503)
@@ -65,14 +79,20 @@ def service_control():
     yield Case(group, "POST", "/api/stop/fixture?worker_id=bad", 422, None)
     # Supply the same raw, JSON-text heartbeat columns to both projections.
     for worker in [
-        {"containers": '[{"slug":"alpha","instance":2,"cpu_percent":0.25},{"slug":"beta"}]',
-         "system_info": '{"docker_available":true,"arch":"amd64"}'},
-        {"apps": '[{"slug":"demo","running":true},{"slug":"idle","running":false},{"slug":"other"}]',
-         "system_info": '{"device_type":"android"}'},
+        {
+            "containers": '[{"slug":"alpha","instance":2,"cpu_percent":0.25},{"slug":"beta"}]',
+            "system_info": '{"docker_available":true,"arch":"amd64"}',
+        },
+        {
+            "apps": '[{"slug":"demo","running":true},{"slug":"idle","running":false},{"slug":"other"}]',
+            "system_info": '{"device_type":"android"}',
+        },
         {"containers": '[{"slug":"demo","status":"running"}]', "system_info": '{"device_type":"desktop"}'},
     ]:
-        workers = [{"id": 1, "name": "box", "status": "online", **worker},
-                   {"id": 2, "name": "away", "status": "offline", "containers": '[{"slug":"ignored"}]'}]
+        workers = [
+            {"id": 1, "name": "box", "status": "online", **worker},
+            {"id": 2, "name": "away", "status": "offline", "containers": '[{"slug":"ignored"}]'},
+        ]
         yield Case(group, "GET", "/api/status", fixture={"workers": workers})
 
 
@@ -99,8 +119,7 @@ def worker_directory():
     fixture = {"workers": [worker], "catalog": ["bitping"], "today": "2024-03-01"}
     for row in [
         {"name": "box", "containers": '[{"status":"running"},{"status":"stopped"}]'},
-        {"name": "phone", "apps": '[{"running":true},{"running":false}]',
-         "system_info": '{"device_type":"android"}'},
+        {"name": "phone", "apps": '[{"running":true},{"running":false}]', "system_info": '{"device_type":"android"}'},
         {"containers": "unreadable", "apps": "unreadable", "system_info": "unreadable", "key_confirmed": False},
     ]:
         for role in ("owner", "viewer"):
@@ -116,11 +135,26 @@ def worker_directory():
     row = {"date": "2024-02-29", "slug": "bitping", "balance": 2.5}
     other = {**row, "slug": "unmapped"}
     for readings in ([], [row], [row, other, other, {**row, "slug": ""}], [row, {**row, "balance": 3}]):
-        yield Case(group, "POST", base + "/earnings-import", 200, "worker",
-                   {"client_id": "sample", "readings": readings}, fixture)
+        yield Case(
+            group,
+            "POST",
+            base + "/earnings-import",
+            200,
+            "worker",
+            {"client_id": "sample", "readings": readings},
+            fixture,
+        )
     for invalid in ({**row, "date": "2024-02-30"}, {**row, "date": "bad"}, {"date": "2024-01-01"}):
-        yield Case(group, "POST", base + "/earnings-import", 422, "worker",
-                   {"client_id": "sample", "readings": [invalid]}, fixture, incomplete=True)
+        yield Case(
+            group,
+            "POST",
+            base + "/earnings-import",
+            422,
+            "worker",
+            {"client_id": "sample", "readings": [invalid]},
+            fixture,
+            incomplete=True,
+        )
 
 
 def imports():
@@ -138,25 +172,38 @@ def imports():
     yield from roles(group, "POST", base + "/preview", "owner", 400, {})
     yield from roles(group, "POST", base + "/apply", "owner", 400, {})
     for patch in [
-        {"name": " "}, {"image": "bad image"}, {"env": [{"key": "1bad"}]},
-        {"env": [{"key": "DUP"}, {"key": "DUP"}]}, {"command": "two\nlines"},
-        {"data_path": "relative"}, {"data_path": "/"}, {"mem_limit": "5m"}, {"mem_limit": "invalid"},
+        {"name": " "},
+        {"image": "bad image"},
+        {"env": [{"key": "1bad"}]},
+        {"env": [{"key": "DUP"}, {"key": "DUP"}]},
+        {"command": "two\nlines"},
+        {"data_path": "relative"},
+        {"data_path": "/"},
+        {"mem_limit": "5m"},
+        {"mem_limit": "invalid"},
     ]:
         yield Case(group, "POST", custom, 400, body={**definition, **patch})
     yield Case(group, "POST", custom, body={"name": "New Item", "image": "example/box:latest"})
     yield Case(group, "POST", custom, body={**definition, "mem_limit": "64M", "data_path": "/state"})
-    stored = {**definition, "mem_limit": "64m", "data_path": "/state", "command": "sample",
-              "env": [{"key": "LABEL", "value": "café", "secret": False}]}
+    stored = {
+        **definition,
+        "mem_limit": "64m",
+        "data_path": "/state",
+        "command": "sample",
+        "env": [{"key": "LABEL", "value": "café", "secret": False}],
+    }
     custom_fixture = {"custom_services": {"custom-sample-box": stored}}
     for role in ("owner", "writer", "viewer"):
         yield Case(group, "GET", custom, role=role, fixture=custom_fixture)
     yield Case(group, "POST", custom, body=definition, fixture=custom_fixture)
     yield Case(group, "PUT", custom + "/custom-sample-box", body=definition, fixture=custom_fixture)
     yield Case(group, "DELETE", custom + "/custom-sample-box", fixture=custom_fixture)
-    drafts = {"import_drafts": [
-        {"slug": slug, "source": "money4band", "imported_at": "2024-03-01 12:00:00", "keys": []}
-        for slug in ("absent", "mysterium")
-    ]}
+    drafts = {
+        "import_drafts": [
+            {"slug": slug, "source": "money4band", "imported_at": "2024-03-01 12:00:00", "keys": []}
+            for slug in ("absent", "mysterium")
+        ]
+    }
     yield Case(group, "GET", base + "/drafts", fixture=drafts)
     yield Case(group, "DELETE", base + "/drafts/mysterium", fixture=drafts)
     yield Case(group, "POST", custom, 422, body={}, incomplete=True)
@@ -171,10 +218,17 @@ def imports():
             yield Case(group, "POST", path, 400, body=raw)
         yield Case(group, "POST", path, 413, body=" " * (256 * 1024 + 1))
     for body in [
-        {"source": "unknown"}, {"files": []}, {"files": [None]}, {"files": [{}]},
-        {"files": [{"content": ""}] * 5}, upload("no marker"),
-        upload("a\x00b"), upload("x" * 8193), upload("x\n" * 5001),
-        upload('{"apps":1}', "money4band"), upload('{"apps":{}}', "cashfactory"),
+        {"source": "unknown"},
+        {"files": []},
+        {"files": [None]},
+        {"files": [{}]},
+        {"files": [{"content": ""}] * 5},
+        upload("no marker"),
+        upload("a\x00b"),
+        upload("x" * 8193),
+        upload("x\n" * 5001),
+        upload('{"apps":1}', "money4band"),
+        upload('{"apps":{}}', "cashfactory"),
         upload("M4B_DASHBOARD_PORT=1\nUSE_PROXIES=false"),
     ]:
         yield Case(group, "POST", preview, 400, body=body)
@@ -182,15 +236,23 @@ def imports():
         yield Case(group, "POST", preview, 400, body=upload(text), incomplete=True)
     yield Case(group, "POST", preview, 413, body=upload("x" * 65537))
     for body in [
-        upload('{"apps":{}}'), upload('{"apps":{"absent":{}}}'), upload('{"apps":{"honeygain":{"enabled":true}}}'),
-        upload("COMPOSE_PROJECT_NAME=money4band"), upload("_COMPOSE_PROJECT_NAME=cashfactory"),
-        upload("USE_PROXIES=false"), upload("UNMAPPED=1", "cashfactory"),
-        upload("MYSTNODE_PORT=3000", "money4band"), upload("SAMPLE=0", "internetincome"),
+        upload('{"apps":{}}'),
+        upload('{"apps":{"absent":{}}}'),
+        upload('{"apps":{"honeygain":{"enabled":true}}}'),
+        upload("COMPOSE_PROJECT_NAME=money4band"),
+        upload("_COMPOSE_PROJECT_NAME=cashfactory"),
+        upload("USE_PROXIES=false"),
+        upload("UNMAPPED=1", "cashfactory"),
+        upload("MYSTNODE_PORT=3000", "money4band"),
+        upload("SAMPLE=0", "internetincome"),
     ]:
         yield Case(group, "POST", preview, body=body, incomplete=True)
     for fields in [
-        {"slugs": []}, {"slugs": [42]}, {"slugs": ["absent"], "extra": 1},
-        {"slugs": ["absent"], "extra": {"absent": 1}}, {"slugs": ["absent"]},
+        {"slugs": []},
+        {"slugs": [42]},
+        {"slugs": ["absent"], "extra": 1},
+        {"slugs": ["absent"], "extra": {"absent": 1}},
+        {"slugs": ["absent"]},
     ]:
         yield Case(group, "POST", base + "/apply", 400, body={**upload('{"apps":{}}'), **fields})
     for slugs in (["mysterium"], ["mysterium", "mysterium"]):
@@ -204,7 +266,8 @@ def claims():
     missing = base + "/missing"
     action = "/api/obligations/missing/cash-out"
     for method, path, minimum, status, body in [
-        ("GET", base, "reader", 200, ""), ("GET", "/api/obligations", "reader", 200, ""),
+        ("GET", base, "reader", 200, ""),
+        ("GET", "/api/obligations", "reader", 200, ""),
         ("GET", missing + "/log", "reader", 404, ""),
         ("POST", missing + "/claim", "writer", 404, ""),
         ("POST", missing + "/mark", "writer", 404, {"result": "claimed"}),
@@ -218,8 +281,17 @@ def claims():
     for path, method, bodies in [
         (missing + "/mark", "POST", ["", {}, [], {"result": 3}, {"result": None}]),
         (missing + "/auto", "PUT", ["", {}, {"enabled": 1}, {"enabled": "false"}, {"enabled": None}]),
-        (action, "POST", ["", {}, {"action": False}, {"action": "snooze", "days": 1.5},
-                          {"action": "snooze", "days": "bad", "occurrence": 123}]),
+        (
+            action,
+            "POST",
+            [
+                "",
+                {},
+                {"action": False},
+                {"action": "snooze", "days": 1.5},
+                {"action": "snooze", "days": "bad", "occurrence": 123},
+            ],
+        ),
     ]:
         for body in bodies:
             yield Case(group, method, path, 422, body=body)
@@ -230,15 +302,25 @@ def claims():
     for value in ("bad", "", "1.5"):
         yield Case(group, "GET", missing + "/log?limit=" + value, 422)
 
-    reward = {"slug": "sample", "name": "Sample", "daily_reward": {
-        "exists": True, "what": "Daily reward", "how": "Open the panel", "window": "day",
-        "claim": "dashboard", "url": "https://fixture.invalid/", "auto_claim": {"verdict": "forbidden"},
-    }}
+    reward = {
+        "slug": "sample",
+        "name": "Sample",
+        "daily_reward": {
+            "exists": True,
+            "what": "Daily reward",
+            "how": "Open the panel",
+            "window": "day",
+            "claim": "dashboard",
+            "url": "https://fixture.invalid/",
+            "auto_claim": {"verdict": "forbidden"},
+        },
+    }
     fixture = {"services": [reward], "in_use": ["sample"]}
     for query in ("", "?limit=0", "?limit=-5", "?limit=bad&limit=2", "?limit=2.0"):
         yield Case(group, "GET", base + "/sample/log" + query, fixture=fixture)
     for method, path, status, body in [
-        ("GET", base, 200, ""), ("POST", base + "/sample/claim", 200, ""),
+        ("GET", base, 200, ""),
+        ("POST", base + "/sample/claim", 200, ""),
         ("POST", base + "/sample/mark", 200, {"result": "skipped"}),
         ("POST", base + "/sample/mark", 200, {"result": "claimed"}),
         ("POST", base + "/sample/check", 409, ""),
@@ -253,16 +335,86 @@ def claims():
 
 
 # Every slug in the verified catalog, including retired entries.
-SLUGS = """
-2miners-etc antgain anyone-protocol bitping blockcast blockmesh bytebenefit bytelixir clore-ai dawn
-deeper-network earnapp earncc earnfm ebesucher flux gaganode golem gradient grass helium herominers-kas
-honeygain idlepay ionet iproyal koii kryptex-conflux kryptex-ergo kryptex-etc kryptex-nexa kryptex-pearl
-kryptex-quai kryptex-quantus kryptex-ravencoin kryptex-tari-cuckaroo29 kryptex-tari-randomx kryptex-xelis
-kryptex-xmr mysterium network3 nodepay noderr nodle nosana ocean onocoy packetshare packetstream passiveapp
-peer2profit presearch proxybase proxybase-xyz proxylite proxyrack repocket salad sentinel-dvpn sia-hostd
-speedshare spide srbminer-multi storj supportxmr swarm-bee teneo theta-edge titan traffmonetizer trees-app
-unmineable uprock urnetwork vast-ai wipter wizardgain xmrig
-""".split()
+SLUGS = [
+    "2miners-etc",
+    "antgain",
+    "anyone-protocol",
+    "bitping",
+    "blockcast",
+    "blockmesh",
+    "bytebenefit",
+    "bytelixir",
+    "clore-ai",
+    "dawn",
+    "deeper-network",
+    "earnapp",
+    "earncc",
+    "earnfm",
+    "ebesucher",
+    "flux",
+    "gaganode",
+    "golem",
+    "gradient",
+    "grass",
+    "helium",
+    "herominers-kas",
+    "honeygain",
+    "idlepay",
+    "ionet",
+    "iproyal",
+    "koii",
+    "kryptex-conflux",
+    "kryptex-ergo",
+    "kryptex-etc",
+    "kryptex-nexa",
+    "kryptex-pearl",
+    "kryptex-quai",
+    "kryptex-quantus",
+    "kryptex-ravencoin",
+    "kryptex-tari-cuckaroo29",
+    "kryptex-tari-randomx",
+    "kryptex-xelis",
+    "kryptex-xmr",
+    "mysterium",
+    "network3",
+    "nodepay",
+    "noderr",
+    "nodle",
+    "nosana",
+    "ocean",
+    "onocoy",
+    "packetshare",
+    "packetstream",
+    "passiveapp",
+    "peer2profit",
+    "presearch",
+    "proxybase",
+    "proxybase-xyz",
+    "proxylite",
+    "proxyrack",
+    "repocket",
+    "salad",
+    "sentinel-dvpn",
+    "sia-hostd",
+    "speedshare",
+    "spide",
+    "srbminer-multi",
+    "storj",
+    "supportxmr",
+    "swarm-bee",
+    "teneo",
+    "theta-edge",
+    "titan",
+    "traffmonetizer",
+    "trees-app",
+    "unmineable",
+    "uprock",
+    "urnetwork",
+    "vast-ai",
+    "wipter",
+    "wizardgain",
+    "xmrig",
+]
 
 
 def deployment():
@@ -290,8 +442,15 @@ def deployment():
     yield Case(group, "POST", deploy + "/device-names?worker_id=7", 404, body={})
     for slug, status in [("bitping", 503), ("gradient", 409), ("blockmesh", 410), ("earncc", 410)]:
         yield Case(group, "POST", "/api/deploy/" + slug, status, body={})
-    for body in ["", "{}", {"replace_existing": 1}, {"env": {"SAMPLE": False}}, {"instances": "bad"},
-                 {"route_acknowledged": [3]}, {"expected_containers": []}]:
+    for body in [
+        "",
+        "{}",
+        {"replace_existing": 1},
+        {"env": {"SAMPLE": False}},
+        {"instances": "bad"},
+        {"route_acknowledged": [3]},
+        {"expected_containers": []},
+    ]:
         path = deploy + "?worker_id=no" if body == "{}" else deploy
         yield Case(group, "POST", path, 422, body=body, incomplete=True)
 
@@ -305,8 +464,16 @@ def collection():
 def assets():
     for path in ("/docs", "/openapi.json"):
         yield Case("assets", "GET", path, 404, None)
-    for path in ("/static/favicon.svg", "/static/js/i18n.js", "/static/js/app.js", "/static/css/style.css",
-                 "/i18n/en.js", "/i18n/es.js", "/i18n/ar.js", "/i18n/fr.js"):
+    for path in (
+        "/static/favicon.svg",
+        "/static/js/i18n.js",
+        "/static/js/app.js",
+        "/static/css/style.css",
+        "/i18n/en.js",
+        "/i18n/es.js",
+        "/i18n/ar.js",
+        "/i18n/fr.js",
+    ):
         yield Case("assets", "GET", path, role=None)
         yield Case("assets", "HEAD", path, role=None)
     for path in ("/static/missing.css", "/i18n/none.js", "/i18n/unknown.txt"):
@@ -318,8 +485,13 @@ def assets():
 
 
 GROUPS = {
-    "service-control": service_control, "worker-directory": worker_directory, "import": imports,
-    "claims": claims, "deployment": deployment, "collection": collection, "assets": assets,
+    "service-control": service_control,
+    "worker-directory": worker_directory,
+    "import": imports,
+    "claims": claims,
+    "deployment": deployment,
+    "collection": collection,
+    "assets": assets,
 }
 
 

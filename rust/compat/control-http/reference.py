@@ -19,10 +19,25 @@ def isolate(work):
         if event == "sqlite3.connect" and args[0] != MEMORY:
             raise PermissionError("Expected the shared in-memory database")
         if event in {
-            "socket.bind", "socket.connect", "socket.getaddrinfo", "socket.gethostbyaddr",
-            "socket.gethostbyname", "socket.sendmsg", "socket.sendto", "subprocess.Popen",
-            "os.system", "os.exec", "os.posix_spawn", "os.fork", "os.remove", "os.rename",
-            "os.link", "os.symlink", "os.rmdir", "os.chmod", "os.truncate",
+            "socket.bind",
+            "socket.connect",
+            "socket.getaddrinfo",
+            "socket.gethostbyaddr",
+            "socket.gethostbyname",
+            "socket.sendmsg",
+            "socket.sendto",
+            "subprocess.Popen",
+            "os.system",
+            "os.exec",
+            "os.posix_spawn",
+            "os.fork",
+            "os.remove",
+            "os.rename",
+            "os.link",
+            "os.symlink",
+            "os.rmdir",
+            "os.chmod",
+            "os.truncate",
         }:
             raise PermissionError(event)
         if event == "open" and args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND):
@@ -33,10 +48,15 @@ def isolate(work):
     sys.addaudithook(offline)
     # Supply throwaway import-time defaults so the app need not create files.
     os.environ.update(
-        CASHPILOT_DATA_DIR=str(work), CASHPILOT_FLEET_DIR=str(work / "fleet"),
-        CASHPILOT_FLEET_PORT="off", CASHPILOT_ISOLATION="off", CASHPILOT_IP_CHECKS="off",
-        CASHPILOT_IP_REPUTATION_URL="", CASHPILOT_METRICS_ENABLED="0",
-        CASHPILOT_SECRET_KEY=os.urandom(32).hex(), CASHPILOT_API_KEY=os.urandom(32).hex(),
+        CASHPILOT_DATA_DIR=str(work),
+        CASHPILOT_FLEET_DIR=str(work / "fleet"),
+        CASHPILOT_FLEET_PORT="off",
+        CASHPILOT_ISOLATION="off",
+        CASHPILOT_IP_CHECKS="off",
+        CASHPILOT_IP_REPUTATION_URL="",
+        CASHPILOT_METRICS_ENABLED="0",
+        CASHPILOT_SECRET_KEY=os.urandom(32).hex(),
+        CASHPILOT_API_KEY=os.urandom(32).hex(),
         CASHPILOT_ENCRYPTION_KEY=urlsafe_b64encode(os.urandom(32)).decode(),
         DOCKER_HOST=f"unix://{work}/absent.sock",
     )
@@ -79,9 +99,11 @@ def observations(stack, case, catalog, database, main, claims):
         by_id = {w["id"]: w for w in workers}
         substitute(database, "list_workers", AsyncMock(return_value=workers))
         substitute(database, "get_worker", AsyncMock(side_effect=by_id.get))
-        substitute(database, "get_worker_id", AsyncMock(
-            side_effect=lambda cid: next((w["id"] for w in workers if w.get("client_id") == cid), None)
-        ))
+        substitute(
+            database,
+            "get_worker_id",
+            AsyncMock(side_effect=lambda cid: next((w["id"] for w in workers if w.get("client_id") == cid), None)),
+        )
     if case.group == "worker-directory":
         # Bind the fake worker independently of the request body.
         state = "ok" if case.role == "worker" else "enroll"
@@ -121,7 +143,8 @@ async def observe(cases):
         patch.object(claims, "run_adapter", unexpected),
     ):
         client = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=main.app), base_url="http://fixture.invalid",
+            transport=httpx.ASGITransport(app=main.app),
+            base_url="http://fixture.invalid",
             headers={"Accept-Language": "en", "Accept-Encoding": "identity", "Content-Type": "application/json"},
             trust_env=False,
         )
@@ -140,7 +163,10 @@ async def observe(cases):
                     observations(stack, case, catalog, database, main, claims)
                     headers = {"Range": case.byte_range} if case.byte_range else {}
                     response = await client.request(
-                        case.method, case.path, content=case.request()["body"].encode(), headers=headers,
+                        case.method,
+                        case.path,
+                        content=case.request()["body"].encode(),
+                        headers=headers,
                     )
                 if case.group == "collection" and case.status == 200:
                     collect.assert_called_once_with()
