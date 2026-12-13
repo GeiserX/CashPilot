@@ -3106,38 +3106,70 @@ true
     assert out[2:] == []
 
 
-def test_an_undo_that_cannot_delete_its_wrapper_reports_it_and_keeps_a_way_to_run_again():
-    # Everything else is gone, but /usr/local/sbin will not let the wrapper
-    # and $BIN go (read-only, immutable). Undo must not stop silently with
-    # its folder gone and the wrapper refusing to run: it reports both as
-    # left, puts the folder back so the wrapper still runs, and a second run
-    # (through that wrapper, with no install.json) finishes.
-    r = _remove_run(
-        _DESKTOP_INSTALLED.replace("write_install_json", "L_USER_CREATED=false L_IP_FORWARD_WAS=1; write_install_json")
+@pytest.mark.skipif(sys.platform != "linux", reason="the stand-in for $BIN needs bash 4 at /usr/bin/env bash")
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root deletes from a folder it cannot write")
+@pytest.mark.parametrize("stuck", ["none", "wrapper", "bin", "folder"])
+def test_undo_through_the_wrapper_never_keeps_the_wrapper_or_bin_without_the_other(stuck):
+    # Desktop runs `sh $WRAPPER remove`. The wrapper, $BIN and the folder sit
+    # in folders of their own, and one of those folders cannot be written
+    # (read-only, immutable). Whatever stays: the wrapper and $BIN stay
+    # together or go together, the folder never stays without both, every
+    # file that stays is in "left", and a folder that stays lets Undo run again.
+    body = (
+        r"""
+T=$(mktemp -d); printf "%s" "$REMOVE_STUBS" >"$T/stubs.sh"
+printf 'WRAPPER=$T/wdir/wrapper; BIN=$T/bdir/bin; DESKTOP_DIR=$T/ddir/desktop\n' >>"$T/stubs.sh"
+source "$T/stubs.sh"; mkdir -p "$T/wdir" "$T/bdir" "$T/ddir"
+STUCK=$1
+"""
+        + _DESKTOP_INSTALLED.replace(
+            "write_install_json", "L_USER_CREATED=false L_IP_FORWARD_WAS=1; write_install_json"
+        )
         + r"""
-chown() { :; }
-rm() {
-  local a; for a in "$@"; do if [ "$a" = "$WRAPPER" ] || [ "$a" = "$BIN" ]; then [ ! -e "$T/ro" ] || return 1; fi; done
-  command rm "$@"
+printf '#!/usr/bin/env bash\nset -euo pipefail\nsource %q\nT=%q; source "$T/stubs.sh"; STATE=%q\nmain "$@"\n' "$SCRIPT_FILE" "$T" "$STATE" >"$BIN"
+chmod 755 "$BIN"; render_wrapper >"$WRAPPER"; chmod 755 "$WRAPPER"
+case "$STUCK" in wrapper) chmod 555 "$T/wdir" ;; bin) chmod 555 "$T/bdir" ;; folder) chmod 555 "$T/ddir" ;; esac
+look() {
+  local w=no b=no d=no
+  [ ! -e "$WRAPPER" ] || w=yes; [ ! -e "$BIN" ] || b=yes; [ ! -e "$DESKTOP_DIR" ] || d=yes
+  echo "$1 wrapper=$w bin=$b folder=$d"
 }
-touch "$T/ro"
-""",
-        after=r"""
-rm -f "$T/ro" "$T/out"
-rc=0; (cmd_remove --yes --json) >"$T/out" 2>"$T/err" || rc=$?
-echo "RC2=$rc"; echo "OUT2=$(cat "$T/out")"
-for f in "$WRAPPER" "$BIN" "$DESKTOP_DIR"; do if [ -e "$f" ]; then echo "HAVE2 ${f#"$T"/}"; fi; done
-""",
+rc=0; sh "$WRAPPER" remove >"$T/out" 2>"$T/err" || rc=$?
+echo "RC=$rc"; echo "OUT=$(cat "$T/out")"; look FIRST; sed 's/^/ERR /' "$T/err"
+chmod 755 "$T/wdir" "$T/bdir" "$T/ddir"
+if [ -e "$DESKTOP_DIR" ]; then
+  rc=0; sh "$WRAPPER" remove >"$T/out" 2>"$T/err" || rc=$?
+  echo "RC2=$rc"; echo "OUT2=$(cat "$T/out")"; look SECOND; sed 's/^/ERR2 /' "$T/err"
+fi
+true
+"""
     )
-    lines = r["lines"]
-    assert "RC=1" in lines, lines
-    assert [item.rsplit("/", 1)[-1] for item in r["json"]["left"]] == ["wrapper", "bin"], r["json"]
-    assert not any(item.endswith("/desktop") for item in r["json"]["removed"]), r["json"]
-    assert {"HAVE wrapper", "HAVE bin", "HAVE desktop", "HAVE status/remove.json"} <= set(lines)
-    second = json.loads(next(ln[5:] for ln in lines if ln.startswith("OUT2=")))
-    assert "RC2=0" in lines and second["left"] == [], lines
-    assert [item.rsplit("/", 1)[-1] for item in second["removed"]] == ["desktop", "wrapper", "bin"]
-    assert not any(ln.startswith("HAVE2") for ln in lines), lines
+    out = _ok(_desktop(body, stuck, env={"REMOVE_STUBS": _REMOVE_STUBS, "SCRIPT_FILE": str(SCRIPT)})).splitlines()
+    looks = [ln for ln in out if ln.startswith(("FIRST", "SECOND"))]
+    for ln in looks:
+        w, b, d = (part.split("=")[1] for part in ln.split()[1:])
+        assert w == b, f"one entry point without the other: {ln}"
+        assert d == "no" or w == "yes", f"a folder with no way to run Undo: {ln}"
+    first_out = next(ln[4:] for ln in out if ln.startswith("OUT="))
+    assert first_out, out
+    first = json.loads(first_out)
+    left = [item.rsplit("/", 1)[-1] for item in first["left"]]
+    want_left, want_look = {
+        "none": ([], "FIRST wrapper=no bin=no folder=no"),
+        "wrapper": (["wrapper", "bin"], "FIRST wrapper=yes bin=yes folder=no"),
+        "bin": (["wrapper", "bin"], "FIRST wrapper=yes bin=yes folder=no"),
+        "folder": (["desktop"], "FIRST wrapper=yes bin=yes folder=yes"),
+    }[stuck]
+    assert left == want_left, first
+    assert looks[0] == want_look, out
+    assert ("RC=0" if stuck == "none" else "RC=1") in out, out
+    if stuck == "folder":
+        # Undo runs again through the same wrapper, and finishes.
+        second_out = next(ln[5:] for ln in out if ln.startswith("OUT2="))
+        assert second_out, "\n".join(out)
+        second = json.loads(second_out)
+        assert "RC2=0" in out and second["left"] == [], out
+        assert looks[1] == "SECOND wrapper=no bin=no folder=no", out
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="the stand-in for $BIN needs bash 4 at /usr/bin/env bash")

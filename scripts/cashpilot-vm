@@ -4589,26 +4589,42 @@ desktop_remove_result() {
 }
 
 # Desktop mode: the entry points of the next Undo, the last thing remove
-# takes. The folder goes first, the wrapper and $BIN only once it is gone: a
-# folder that will not go keeps a way to run Undo again. A wrapper that will
-# not go gets its folder back, so the wrapper still runs the next Undo, which
-# finds no install.json and takes only these three. What stays is in
-# ENTRY_LEFT, one per line; fails when anything stays.
+# takes. The folder goes first: one that will not go keeps the wrapper and
+# $BIN, so Undo can run again. Then the wrapper and $BIN, both or neither:
+# the wrapper goes first, and when $BIN will not go after it, the wrapper is
+# written back, so neither ever stays without the other. Without the folder
+# the two run nothing (the wrapper exits 3, Desktop reads nothing installed),
+# and the next install writes both again, or stops before its folder when it
+# cannot. What stays is in ENTRY_LEFT, one per line; fails when anything
+# stays.
 ENTRY_LEFT=""
 desktop_entry_points_remove() {
-  local f
+  local had_w=0 had_b=0 f
   ENTRY_LEFT=""
+  rm -f "$WRAPPER.new" 2>/dev/null || true
   if ! rm -rf "$DESKTOP_DIR" 2>/dev/null || [ -e "$DESKTOP_DIR" ]; then
     ENTRY_LEFT="folder $DESKTOP_DIR"
     return 1
   fi
-  rm -f "$WRAPPER" "$BIN" 2>/dev/null || true
-  if [ -e "$WRAPPER" ]; then
-    { mkdir -p "$DESKTOP_DIR" && chown 0:0 "$DESKTOP_DIR" && chmod 0755 "$DESKTOP_DIR"; } 2>/dev/null || true
+  REMOVED+=("folder $DESKTOP_DIR")
+  if [ -e "$WRAPPER" ]; then had_w=1; fi
+  if [ -e "$BIN" ]; then had_b=1; fi
+  rm -f "$WRAPPER" 2>/dev/null || true
+  if [ ! -e "$WRAPPER" ]; then
+    rm -f "$BIN" 2>/dev/null || true
+    if [ -e "$BIN" ] && [ "$had_w" = 1 ]; then
+      if ! { render_wrapper >"$WRAPPER.new" && chmod 0755 "$WRAPPER.new" && mv -f "$WRAPPER.new" "$WRAPPER"; } 2>/dev/null; then
+        rm -f "$WRAPPER.new" 2>/dev/null || true
+        warn "$BIN could not be deleted, and the wrapper could not be written back beside it"
+      fi
+    fi
   fi
-  [ -d "$DESKTOP_DIR" ] || REMOVED+=("folder $DESKTOP_DIR")
   for f in "$WRAPPER" "$BIN"; do
-    if [ -e "$f" ]; then ENTRY_LEFT+="${ENTRY_LEFT:+$'\n'}file $f"; else REMOVED+=("file $f"); fi
+    if [ -e "$f" ]; then
+      ENTRY_LEFT+="${ENTRY_LEFT:+$'\n'}file $f"
+    elif { [ "$f" = "$WRAPPER" ] && [ "$had_w" = 1 ]; } || { [ "$f" = "$BIN" ] && [ "$had_b" = 1 ]; }; then
+      REMOVED+=("file $f")
+    fi
   done
   [ -z "$ENTRY_LEFT" ]
 }
