@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "account-history"))
-import check as history
+import check as history  # noqa: E402
 
 TEST_DIGEST = "972d74d6c39bd30553de0cea079335028e7b7e4bbc9a61f641a687db1db14077"
 CASES = ("history", "legacy", "future", "split", "stale", "rollback")
