@@ -230,6 +230,8 @@ fn main() -> Result<()> {
     let mut args = env::args().skip(1);
     let case = args.next().ok_or("expected case")?;
     let today: Day = args.next().ok_or("expected UTC day")?.parse()?;
+    // Reject a day whose timestamp cannot be represented before any fixture opens.
+    let now = today.checked_mul(86_400).ok_or("UTC day out of range")?;
     if !matches!(
         case.as_str(),
         "history" | "legacy" | "future" | "split" | "stale" | "rollback"
@@ -239,7 +241,7 @@ fn main() -> Result<()> {
     let open = || Connection::open_with_flags(FILE, OpenFlags::SQLITE_OPEN_READ_WRITE);
     let mut writer = open()?;
     let observer = open()?;
-    let mut service = Service::new(&mut writer, || today * 86400);
+    let mut service = Service::new(&mut writer, move || now);
     let mut output = json!({});
     if case == "split" {
         output["link"] = decide(&mut service, &observer, today, "history")?;
