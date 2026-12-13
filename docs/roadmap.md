@@ -50,8 +50,9 @@ override.
 
 **Honest.** The passive-income space is full of inflated earnings claims, dead
 services still listed as live, and referral links dressed up as recommendations. We
-publish earnings ranges that start at zero, mark services dead when they die, and
-check the catalog against reality on a schedule.
+state no figure for what a service should earn, mark services dead when they die,
+and check the catalog against reality on a schedule. What your own nodes earn is
+what the dashboard shows.
 
 **Boring.** Set it up, and it should keep working without you. Credentials that
 expire should say so before they break. A service that stops earning should raise an
@@ -376,8 +377,8 @@ When a decision is unclear, these resolve it:
 - **The user holds everything.** No key we cannot lose, because we never had it.
 - **Irreversible operations must be hard to trigger and easy to understand.**
 - **Silence is a bug.** A service that stops earning should say so.
-- **Honest numbers, including zero.** Earnings ranges are floors as well as
-  ceilings.
+- **Honest numbers, including zero.** The only earnings figures we show are the
+  ones your own nodes report, and zero is a real answer.
 - **The catalog is the source of truth**, and it must be checked against reality
   rather than trusted.
 - **Third-party containers are untrusted.** They run with minimum privilege, and
