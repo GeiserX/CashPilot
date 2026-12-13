@@ -376,6 +376,7 @@ async fn definitive_failures_consume_without_history() {
     }
     let mut f = fixture();
     let p = upload(&app, &f).await;
+    assert_eq!(p["history"], json!([]));
     f["plain_http_now"] = json!(true);
     let body = json!({"upload_id":p["upload_id"],"worker_id":1,"confirm_name":"MystNodes"});
     assert_eq!(
@@ -383,4 +384,6 @@ async fn definitive_failures_consume_without_history() {
         "restore_plain_http"
     );
     restore(&app, &f, &body, 404).await;
+    let p = upload(&app, &fixture()).await;
+    assert_eq!(p["history"], json!([]));
 }

@@ -128,9 +128,20 @@ struct Observations {
 
 impl Fixture {
     fn observations(&self) -> Result<Observations, Error> {
-        let state = Observations::deserialize(&self.0).map_err(|_| unavailable())?;
+        let mut state = Observations::deserialize(&self.0).map_err(|_| unavailable())?;
         if !state.simulation || DateTime::from_timestamp(state.now, 0).is_none() {
             return Err(unavailable());
+        }
+        if let Some(inflight) = &mut state.inflight {
+            inflight.make_ascii_lowercase();
+        }
+        for record in &mut state.ledger {
+            record.sha256.make_ascii_lowercase();
+            if let Some(origin) = &mut record.origin
+                && !origin.is_empty()
+            {
+                *origin = format!("f:{origin}");
+            }
         }
         Ok(state)
     }
@@ -227,7 +238,17 @@ impl Simulation {
         empty_body: bool,
     ) -> Result<Value, Error> {
         let uid = owner(caller)?;
-        let mut obs = fixture.observations()?;
+        let obs = fixture.observations()?;
+        self.upload_observed(uid, obs, declared, empty_body)
+    }
+
+    fn upload_observed(
+        &mut self,
+        uid: i64,
+        mut obs: Observations,
+        declared: &str,
+        empty_body: bool,
+    ) -> Result<Value, Error> {
         self.sweep(&obs);
         if self.uploads.len().saturating_add(obs.receiving) >= SLOTS {
             return Err(error(
@@ -266,6 +287,15 @@ impl Simulation {
     ) -> Result<Value, Error> {
         let uid = owner(caller)?;
         let obs = fixture.observations()?;
+        self.restore_observed(uid, obs, json_body)
+    }
+
+    fn restore_observed(
+        &mut self,
+        uid: i64,
+        obs: Observations,
+        json_body: &[u8],
+    ) -> Result<Value, Error> {
         if json_body.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
             return Err(error(400, BAD_OBJECT));
         }
@@ -298,7 +328,7 @@ impl Simulation {
             sha256: entry.sha256,
             worker_id,
             source: Source::Pending,
-            origin: Some(view.origin.unwrap_or_else(|| id.to_owned())),
+            origin: Some(view.origin.unwrap_or_else(|| format!("g:{id}"))),
             here: None,
             first_seen: obs.now,
             last_seen: Some(obs.now),
@@ -404,20 +434,27 @@ async fn upload(
     fixture: Option<Extension<Fixture>>,
     request: Request,
 ) -> Response {
+    let uid = match owner(caller.as_ref().map(|c| &c.0)) {
+        Ok(uid) => uid,
+        Err(err) => return response(Err(err)),
+    };
+    let obs = match fixture.map(|f| f.0).unwrap_or_default().observations() {
+        Ok(obs) => obs,
+        Err(err) => return response(Err(err)),
+    };
     let declared = request
         .headers()
         .get(header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
-        .unwrap_or_default();
-    let empty = request.body().is_end_stream();
-    response(state.lock().map_err(|_| unavailable()).and_then(|mut s| {
-        s.upload(
-            caller.as_ref().map(|c| &c.0),
-            &fixture.map(|f| f.0).unwrap_or_default(),
-            declared,
-            empty,
-        )
-    }))
+        .unwrap_or_default()
+        .to_owned();
+    let empty = request.body().is_end_stream() || to_bytes(request.into_body(), 0).await.is_ok();
+    response(
+        state
+            .lock()
+            .map_err(|_| unavailable())
+            .and_then(|mut s| s.upload_observed(uid, obs, &declared, empty)),
+    )
 }
 
 async fn restore(
@@ -426,13 +463,14 @@ async fn restore(
     fixture: Option<Extension<Fixture>>,
     request: Request,
 ) -> Response {
-    if let Err(err) = owner(caller.as_ref().map(|c| &c.0)) {
-        return response(Err(err));
-    }
-    let fixture = fixture.map(|f| f.0).unwrap_or_default();
-    if fixture.0["simulation"] != true {
-        return response(Err(unavailable()));
-    }
+    let uid = match owner(caller.as_ref().map(|c| &c.0)) {
+        Ok(uid) => uid,
+        Err(err) => return response(Err(err)),
+    };
+    let obs = match fixture.map(|f| f.0).unwrap_or_default().observations() {
+        Ok(obs) => obs,
+        Err(err) => return response(Err(err)),
+    };
     let Ok(bytes) = to_bytes(request.into_body(), 16 * 1024).await else {
         return response(Err(error(400, BAD_OBJECT)));
     };
@@ -440,6 +478,6 @@ async fn restore(
         state
             .lock()
             .map_err(|_| unavailable())
-            .and_then(|mut s| s.restore(caller.as_ref().map(|c| &c.0), &fixture, &bytes)),
+            .and_then(|mut s| s.restore_observed(uid, obs, &bytes)),
     )
 }
