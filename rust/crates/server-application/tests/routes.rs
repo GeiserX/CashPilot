@@ -296,6 +296,17 @@ async fn catalog_and_control_share_a_path_but_have_distinct_methods_and_guards()
         401,
     )
     .await;
+    // As in Starlette, a DELETE at a catalog literal falls through to the control route.
+    for literal in ["/api/services/available", "/api/services/deployed"] {
+        send(&app, Request::delete(literal), "", 401).await;
+        let viewer = Request::delete(literal).extension(caller(2, "viewer"));
+        send(&app, viewer, "", 403).await;
+        let get = Request::get(literal)
+            .extension(caller(1, "viewer"))
+            .extension(inputs.clone());
+        assert!(json_body(send(&app, get, "", 200).await).await.is_array());
+        send(&app, Request::post(literal), "", 405).await;
+    }
 }
 
 #[cfg(feature = "control")]
