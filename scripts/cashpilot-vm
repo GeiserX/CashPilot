@@ -712,7 +712,8 @@ guest_qemu_pids() {
       [ ! -e "/proc/$pid" ] || return 1
       continue
     fi
-    case "${exe##*/}" in qemu-*) echo "$pid" ;; esac
+    # NixOS runs it as .qemu-system-x86_64-wrapped.
+    case "${exe##*/}" in qemu-* | .qemu-*) echo "$pid" ;; esac
   done
 }
 

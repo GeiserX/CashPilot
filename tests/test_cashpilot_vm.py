@@ -2967,6 +2967,32 @@ pkill() { call "pkill $*"; }
     assert not any("5151" in c or c.startswith("pkill") for c in calls), calls
 
 
+@pytest.mark.parametrize(
+    ("exe", "counted"),
+    [
+        ("/usr/bin/qemu-system-x86_64", True),
+        ("/usr/libexec/qemu-kvm", True),
+        ("/nix/store/0abc-qemu-9.2.0/bin/.qemu-system-x86_64-wrapped", True),
+        ("/usr/bin/qemu-system-x86_64 (deleted)", True),
+        ("/usr/bin/watch", False),
+        ("/usr/bin/ip", False),
+    ],
+)
+def test_the_guests_qemu_is_found_under_a_wrapped_program_name(exe, counted):
+    # NixOS runs QEMU as .qemu-system-x86_64-wrapped. A guest the list misses
+    # reads as gone: remove would take the fence down around a running guest.
+    out = _run(
+        """
+EXE=$1
+pgrep() { echo 4242; }
+readlink() { if [ "$1" = /proc/4242/exe ]; then echo "$EXE"; else return 1; fi; }
+echo "pids=$(guest_qemu_pids)"
+""",
+        exe,
+    )
+    assert out.strip() == ("pids=4242" if counted else "pids=")
+
+
 @pytest.mark.parametrize("fw", [True, False])
 def test_remove_reports_only_what_was_there_to_take_out(fw):
     # No firewalld entry and no host chain: neither is reported as removed.
