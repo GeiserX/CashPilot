@@ -1,1 +1,0 @@
-- CasaOS and Runtipi install 3.7.0, and the Secure VM's Desktop mode runs the 3.7.0 worker instead of 3.4.0.
