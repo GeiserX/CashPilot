@@ -1,6 +1,6 @@
 use crate::{
     navigation::{Page, Role},
-    providers::providers,
+    providers::{Provider, providers},
 };
 use cashpilot_catalog_api::shipped_services;
 use cashpilot_dashboard::{Dashboard as Data, view::project};
@@ -152,16 +152,33 @@ fn header_view(
     }
 }
 
-fn onboarding(base: &str, messages: &Catalog<'_>) -> impl IntoView + use<> {
-    let rows = providers(messages.locale())
+fn onboarding(
+    base: &str,
+    messages: &Catalog<'_>,
+    providers: Vec<Provider>,
+) -> impl IntoView + use<> {
+    let rows = providers
         .into_iter()
         .map(|p| {
             let grade = (!p.grade.is_empty())
                 .then(|| messages.t("onboarding.providers.grade", &json!({"grade": p.grade})));
             let bonus = (!p.bonus.is_empty())
                 .then(|| messages.t("onboarding.providers.bonus", &json!({"bonus": p.bonus})));
-            let code = (!p.code_entry.is_empty())
-                .then(|| messages.t("onboarding.providers.code", &json!({"code": p.code_entry})));
+            // As app/templates/onboarding.html on main: the code as text to type, and a copy button.
+            let code = (!p.code_entry.is_empty()).then(|| {
+                let params = json!({"name": p.name, "code": p.code_entry});
+                let label = messages.t("app.ref.copy_label", &params);
+                view! {
+                    <div class="onboarding-provider-code">
+                        <span inner_html=messages.t("app.ref.type_code_html", &params)></span>
+                        <button type="button" class="btn btn-ghost btn-sm" data-action="copyReferralCode"
+                            data-a1="event" data-code=p.code_entry.clone() aria-label=label.clone() title=label>
+                            {text(messages, "app.ref.copy")}
+                        </button>
+                        <span role="status"></span>
+                    </div>
+                }
+            });
             view! {
                 <li class="onboarding-provider-row" data-slug=p.slug>
                     <div class="onboarding-provider-info">
@@ -169,7 +186,7 @@ fn onboarding(base: &str, messages: &Catalog<'_>) -> impl IntoView + use<> {
                         {grade.map(|g| view! { <span class="badge badge-running">{g}</span> })}
                         <span class="badge badge-category">{p.category}</span>
                         {bonus.map(|b| view! { <div class="onboarding-provider-bonus">{b}</div> })}
-                        {code.map(|c| view! { <div class="onboarding-provider-code">{c}</div> })}
+                        {code}
                     </div>
                     <a href=p.signup_url target="_blank" rel="noopener noreferrer">
                         {text(messages, "onboarding.providers.signup")}
@@ -191,9 +208,17 @@ fn onboarding(base: &str, messages: &Catalog<'_>) -> impl IntoView + use<> {
     }
 }
 
-fn content(page: Page, base: &str, messages: &Catalog<'_>, data: &Value) -> impl IntoView + use<> {
+fn content(
+    page: Page,
+    base: &str,
+    messages: &Catalog<'_>,
+    data: &Value,
+    providers: Option<Vec<Provider>>,
+) -> impl IntoView + use<> {
     match page {
-        Page::Onboarding => return onboarding(base, messages).into_any(),
+        Page::Onboarding => {
+            return onboarding(base, messages, providers.unwrap_or_default()).into_any();
+        }
         Page::Catalog | Page::Setup => {
             return cashpilot_catalog_ui::screen(data, messages, base, page == Page::Setup)
                 .into_any();
@@ -238,11 +263,16 @@ pub(super) fn document(
     theme: &'static str,
     messages: &Catalog<'_>,
     data: &Value,
-) -> String {
-    Owner::new().with(|| {
+) -> std::io::Result<String> {
+    // A provider list that cannot be read is a server error, never a panic.
+    let rows = match page {
+        Page::Onboarding => Some(providers(messages.locale())?),
+        _ => None,
+    };
+    Ok(Owner::new().with(|| {
         let first_run = page == Page::Onboarding;
         let bar = (!first_run).then(|| header_view(page, role, base, messages));
-        let body = content(page, base, messages, data);
+        let body = content(page, base, messages, data, rows);
         let title = text(messages, &format!("{}.title", id(page)));
         let lang = messages.locale();
         let css = match page {
@@ -270,5 +300,5 @@ pub(super) fn document(
         }
         .to_html();
         format!("<!doctype html>{html}")
-    })
+    }))
 }

@@ -2,10 +2,11 @@
 use cashpilot_catalog::{Catalog, Overlay};
 use cashpilot_catalog_api::shipped_services;
 use serde_json::Value;
-use std::{cmp::Reverse, sync::LazyLock};
+use std::{cmp::Reverse, io, sync::OnceLock};
 
-static SERVICES: LazyLock<Catalog> =
-    LazyLock::new(|| Catalog::load(shipped_services()).expect("read shipped services"));
+// Only a catalog that loaded with services is kept. As Python's get_services(),
+// an empty or failed load is tried again on the next request.
+static SERVICES: OnceLock<Catalog> = OnceLock::new();
 
 pub(super) struct Provider {
     pub slug: String,
@@ -17,12 +18,25 @@ pub(super) struct Provider {
     pub code_entry: String,
 }
 
-pub(super) fn providers(locale: &str) -> Vec<Provider> {
-    let overlay = Overlay::load(shipped_services(), locale).expect("read service translations");
-    rank(
-        SERVICES.services().iter().map(|s| (s.data(), s.rating())),
+pub(super) fn providers(locale: &str) -> io::Result<Vec<Provider>> {
+    let fresh;
+    let services = match SERVICES.get() {
+        Some(cached) => cached,
+        None => {
+            let loaded = Catalog::load(shipped_services())?;
+            if loaded.services().is_empty() {
+                fresh = loaded;
+                &fresh
+            } else {
+                SERVICES.get_or_init(|| loaded)
+            }
+        }
+    };
+    let overlay = Overlay::load(shipped_services(), locale)?;
+    Ok(rank(
+        services.services().iter().map(|s| (s.data(), s.rating())),
         &overlay,
-    )
+    ))
 }
 
 fn text(value: &Value) -> &str {

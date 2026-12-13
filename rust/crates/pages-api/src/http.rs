@@ -66,14 +66,17 @@ fn panel<'a>(page: Page, role: Role, fixture: &'a Value, query: &str) -> Cow<'a,
             };
             model["can_setup"] = json!(role == Role::Owner && model["can_setup"] != false);
             let mut selected = Vec::new();
+            let mut picked = false;
             for (key, value) in form_urlencoded::parse(query.as_bytes()) {
                 match key.as_ref() {
                     "q" | "category" => model[key.as_ref()] = Value::String(value.into_owned()),
                     "service" => selected.push(Value::String(value.into_owned())),
+                    // The setup form sends this even when every box is unchecked.
+                    "picked" => picked = true,
                     _ => {}
                 }
             }
-            if !selected.is_empty() {
+            if picked || !selected.is_empty() {
                 model["service"] = Value::Array(selected);
             }
             Cow::Owned(model)
@@ -146,7 +149,10 @@ fn handle(page: Page, request: Request) -> Response {
                 fixture,
                 request.uri().query().unwrap_or_default(),
             );
-            let html = render::document(page, role, base, theme, &catalog, &data);
+            let Ok(html) = render::document(page, role, base, theme, &catalog, &data) else {
+                return (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error")
+                    .into_response();
+            };
             let mut response = Html(html).into_response();
             if saved == Some(lang) && cookie != saved {
                 let headers = response.headers_mut();
