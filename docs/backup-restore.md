@@ -63,8 +63,8 @@ Every worker, on this host or another one, keeps these files in its own `/data`
 
 | Path | What it is | Lose it and… |
 |---|---|---|
-| `.worker_id` | The worker's identity, written at its first start | it enrolls as a new box, and you remove the old row on **Fleet** |
-| `.worker_key` | The worker's own key, issued at enrolment | it enrolls again on its next heartbeat; nothing else is lost |
+| `.worker_id` | The worker's identity, written at its first start | the UI refuses its heartbeats; after about ten it drops its key and enrolls as a new box, and you remove the old row on **Fleet**. Restoring the file avoids both |
+| `.worker_key` | The worker's own key, issued at enrolment | the UI refuses its heartbeats while its row on **Fleet** exists. Restore the file, or remove the row so it enrolls again on its next heartbeat; an enrollment token works once, so make a new one with **Add a box** |
 | `.node-accounts.db` | SQLite: a random account id per service copy on this worker | every copy gets a new account id, so earnings no longer match the earlier readings of that copy |
 | `.isolation_on` | Records that the LAN fence is on | stopped earners on the default bridge can be taken for an upgraded install |
 | `.fence_gated_stopped`, `.fence_gated_failed`, `.fence_gated_identity/` | Fence-gated earners you stopped, earners a failed deploy left, and node identities a redeploy is checking | the worker can start an earner you stopped, or one a failed deploy left |
@@ -74,18 +74,37 @@ Every worker, on this host or another one, keeps these files in its own `/data`
 
 Most of these files appear only when the feature that writes them is in use.
 Copy the whole folder rather than picking files. The worker container is
-`cashpilot-worker` in the shipped compose files:
+`cashpilot-worker` in the shipped compose files. If you set
+`CASHPILOT_DATA_DIR`, put that path in `DATA` below.
+
+Stop the worker while you copy, so the account database is not written halfway
+through. Only its heartbeat pauses; the earners keep running. Each run writes a
+new folder, named to the second:
 
 ```bash
-( umask 077 && docker cp cashpilot-worker:/data "cashpilot-worker-backup-$(date +%Y%m%d)" )
+DATA=/data
+BACKUP="cashpilot-worker-backup-$(date +%Y%m%d-%H%M%S)"
+docker stop cashpilot-worker &&
+( umask 077 && docker cp "cashpilot-worker:$DATA" "$BACKUP" ) ;
+docker start cashpilot-worker
 ```
 
-To restore, stop the worker, copy the folder back and start it. The worker
-gives root-owned files back to its own user when it starts.
+To restore, stop the worker and copy the backup into it. Then replace
+everything in its data folder with that copy, so no file made after the backup
+stays behind, and start it. The swap runs only when the copy arrived with its
+`.worker_id`, and the files go back to the folder's owner.
 
 ```bash
+DATA=/data
+BACKUP=cashpilot-worker-backup-YYYYMMDD-HHMMSS
 docker stop cashpilot-worker &&
-docker cp "cashpilot-worker-backup-YYYYMMDD/." cashpilot-worker:/data/ &&
+docker cp "$BACKUP/." "cashpilot-worker:$DATA/.restore-incoming" &&
+docker run --rm --user 0 --entrypoint sh --volumes-from cashpilot-worker \
+  -e DATA="$DATA" "$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)" -c '
+    cd "$DATA" && [ -f .restore-incoming/.worker_id ] &&
+    find . -mindepth 1 -maxdepth 1 ! -name .restore-incoming -exec rm -rf {} + &&
+    cp -R .restore-incoming/. . && rm -rf .restore-incoming &&
+    chown -R "$(stat -c %u:%g .)" .' &&
 docker start cashpilot-worker
 ```
 

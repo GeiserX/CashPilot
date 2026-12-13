@@ -21,15 +21,17 @@ commands, and [Backing up node identities](docs/backup.md) covers the rest.
 
 ---
 
-## Unraid: follow `:3`, not `:latest` { #unraid-follow-3-not-latest }
+## Unraid: follow `:3`, not `:latest`
 
 **Affects you if** an Unraid app's **Repository** ends in `:latest`:
 `drumsergio/cashpilot:latest` or `drumsergio/cashpilot-worker:latest`. The
 current templates pin an exact version instead, so only older installs have it.
 
-**What changes.** `:latest` stays on the last 3.x release. The 4.0 release
-will not move it, so an app that follows `:latest` stops getting updates there.
-Every stable 3.x release moves `:3`, and 4.0 will move `:4`.
+**What changes.** We plan to keep `:latest` on the last 3.x release, so the
+4.0 release would not move it and an app that follows `:latest` would stop
+getting updates there. The release workflow does not enforce that yet, so until
+it does, `:latest` can still jump to 4.0. Every stable 3.x release moves `:3`,
+and 4.0 will move `:4`.
 
 **What to do.** Edit each app and set **Repository** to
 `drumsergio/cashpilot:3` and `drumsergio/cashpilot-worker:3`, then **Apply**.
