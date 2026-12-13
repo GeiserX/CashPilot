@@ -125,6 +125,18 @@ pub(super) struct Record {
     pub last_seen: Option<i64>,
 }
 
+impl Record {
+    pub(super) fn key(&self) -> (String, String, i64, i64, Option<String>) {
+        (
+            self.slug.clone(),
+            self.sha256.clone(),
+            self.worker_id,
+            self.first_seen,
+            self.origin.clone(),
+        )
+    }
+}
+
 #[derive(Serialize)]
 struct Destination {
     id: i64,
@@ -160,8 +172,9 @@ impl Simulation {
         if workers.len() != obs.workers.len() {
             return Err(unavailable());
         }
-        // Fixture rows precede writes. A successful retry settles earlier
-        // pending rows on the same worker, including rows in the seed.
+        // A successful retry settles the pending rows of that file on that
+        // worker written before it: rows in the ledger it saw, or from an
+        // earlier second. A newer unanswered attempt stays visible.
         let rows: Vec<_> = obs
             .ledger
             .iter()
@@ -171,6 +184,8 @@ impl Simulation {
                         r.source == Source::Restore
                             && r.sha256 == seed.sha256
                             && r.worker_id == seed.worker_id
+                            && (seed.first_seen < r.first_seen
+                                || self.settled.contains(&seed.key()))
                     })
             })
             .chain(&self.records)
