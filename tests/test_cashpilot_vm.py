@@ -5772,7 +5772,7 @@ def test_a_restarted_guest_on_an_up_tap_needs_a_fingerprint_that_was_read(read):
     # A failed read can print the same text as a good one (the nft part is
     # only a header when nft has no rules): it is no match.
     body = r"""
-READ=$1; load_conf() { :; }; qemu_bin() { echo qemu; }; ns_exists() { :; }
+READ=$1; load_conf() { :; }; qemu_bin() { echo qemu; }; ns_exists() { :; }; ns_ready() { :; }
 echo up >"$T/tap"; tap_state() { cat "$T/tap"; }
 echo golden >"$STATE/fence.golden"
 ns_fingerprint() { echo golden; [ "$READ" = ok ]; }
@@ -5907,7 +5907,7 @@ def test_the_guest_never_starts_over_a_tap_that_is_not_proven_down_or_matched(ta
     body = r"""
 TAP_NOW=$1; echo "$2" >"$STATE/fence.golden"; LOWERS=$3; echo "$TAP_NOW" >"$T/tap"
 mkdir -p "$T/bin"; printf '#!/bin/sh\necho QEMU-STARTED\n' >"$T/bin/ip"; chmod +x "$T/bin/ip"; PATH="$T/bin:$PATH"
-load_conf() { :; }; qemu_bin() { echo qemu; }; ns_exists() { :; }; chown() { :; }
+load_conf() { :; }; qemu_bin() { echo qemu; }; ns_exists() { :; }; ns_ready() { :; }; chown() { :; }
 qemu_args() { printf '%s\0' -name cashpilot-vm; }; ns_fingerprint() { echo g; }
 tap_state() { cat "$T/tap"; }
 link_cut() { echo link_cut; [ "$LOWERS" = no ] || echo down >"$T/tap"; }
@@ -5947,3 +5947,118 @@ printf 'ok\nmatch\n100\n' >"$RUN_DIR/guard.state"; real_write_status; addrs
     out = _ok(_desktop(body)).splitlines()
     assert out[:-1] and set(out[:-1]) == {"ok 192.168.1.10"}, out
     assert out[-1] == "ok"
+
+
+# A guest_run with the host stubbed: the tap reads as $T/tap says (missing:
+# the read fails), and a launch is a line in $CALLS. The launch also notes
+# whether the guard lock's descriptor reached it.
+_GUEST_RUN = r"""
+CALLS=$T/calls; : >"$CALLS"; log() { :; }; warn() { :; }; chown() { :; }
+is_unraid() { :; }; load_conf() { :; }; qemu_bin() { echo /bin/true; }; qemu_args() { printf '%s\0' -name x; }
+echo g >"$STATE/fence.golden"; ns_fingerprint() { echo g; }
+nsx() {
+  case "$*" in
+    "ip -o link show cpvm-tap") [ -e "$T/tap" ] || return 1; read -r t <"$T/tap"; [ "$t" = up ] && echo "5: cpvm-tap: <BROADCAST,UP>" || echo "5: cpvm-tap: <BROADCAST>" ;;
+    "ip -4 -o addr show dev cpvm-tap") [ -e "$T/tap" ] && echo "5: cpvm-tap    inet 10.213.0.1/30 scope global cpvm-tap" ;;
+    "ip link set cpvm-tap down") [ ! -e "$T/tap" ] || echo down >"$T/tap" ;;
+    "ip link set cpvm-tap up") [ ! -e "$T/tap" ] || echo up >"$T/tap" ;;
+  esac
+  return 0
+}
+setsid() {
+  local fd9=closed; [ -e "/proc/$BASHPID/fd/9" ] && fd9=open
+  echo "launch tap=$(cat "$T/tap" 2>/dev/null || echo unreadable) guard-lock-fd=$fd9" >>"$CALLS"; touch "$T/launched"
+  sleep 1  # a QEMU that runs: guest_run waits for its PID while it lives
+}
+guest_pid() { [ -e "$T/launched" ] && echo 4242; }
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@needs_flock
+@pytest.mark.parametrize("case", ["readable-later", "still-unreadable", "stopped-meanwhile"])
+def test_an_unraid_start_refused_over_an_unreadable_tap_starts_at_the_next_good_guard_pass(case):
+    # Unraid's disks-mounted hook runs `start` once, and cron runs only the
+    # guard after it. One failed read of the tap at boot refuses the start;
+    # the guard's next pass that finds the fence as it should be must start
+    # the guest, through the same checks: a tap still unreadable starts
+    # nothing, and a `stop` in between keeps the guest down.
+    body = (
+        _GUEST_RUN
+        + r"""
+CASE=$1; DESKTOP=0; need_root() { :; }; guest_stop() { :; }; guest_in_ns() { :; }; host_rules_ensure() { :; }
+rc=0; (guest_run --daemonize) 2>/dev/null || rc=$?; echo "boot rc=$rc"
+case "$CASE" in
+  readable-later) echo down >"$T/tap" ;;
+  stopped-meanwhile) echo down >"$T/tap"; (link_cut() { :; }; main stop) ;;
+esac
+# A guard pass whose fence checks out.
+CONF=$(mktemp); ns_ready() { :; }; ns_exists() { :; }
+echo rules >"$STATE/fence.rules"; render_ns_rules() { echo rules; }; apply_ns_rules() { :; }
+tap_up() { [ "$(cat "$T/tap" 2>/dev/null)" = up ]; }
+guard_pass >/dev/null 2>&1 || true
+cat "$CALLS"; [ -e "$RUN_DIR/halted" ] && echo MARKER || echo NO-MARKER
+"""
+    )
+    out = _ok(_desktop(body, case)).splitlines()
+    assert out[0] == "boot rc=1", out
+    launches = [ln for ln in out if ln.startswith("launch")]
+    if case == "readable-later":
+        # Once, and QEMU never holds the guard's lock.
+        assert len(launches) == 1 and launches[0].endswith("guard-lock-fd=closed"), out
+        assert out[-1] == "NO-MARKER"
+    elif case == "still-unreadable":
+        assert launches == [], out
+        assert out[-1] == "MARKER"
+    else:
+        assert launches == [], out
+
+
+@pytest.mark.parametrize(
+    ("tap", "golden", "cut", "want"),
+    [
+        ("down", "g", "ok", "launch"),
+        ("up", "g", "ok", "launch"),
+        ("up", "other", "ok", "launch"),  # cut first, then started down
+        ("up", "other", "fails", "refused"),
+        ("unreadable", "g", "ok", "refused"),
+        ("", "g", "ok", "refused"),
+        ("dormant", "g", "ok", "refused"),
+    ],
+)
+def test_guest_run_starts_only_over_a_tap_that_reads_down_or_up_and_fenced(tap, golden, cut, want):
+    # An explicit allowlist: down, or up with the golden match. Any other
+    # reading of the tap (a failed read, a value tap_state never meant to
+    # give) is no proof the link is closed.
+    body = (
+        _GUEST_RUN
+        + r"""
+TAPV=$1; echo "$2" >"$STATE/fence.golden"; CUT=$3; ns_ready() { :; }; ns_exists() { :; }
+echo down >"$T/tap"
+link_cut() { [ "$CUT" = ok ] || return 1; echo down >"$T/tap"; }
+case "$TAPV" in down|up) echo "$TAPV" >"$T/tap" ;; *) tap_state() { echo "$TAPV"; } ;; esac
+rc=0; (guest_run --daemonize) 2>/dev/null || rc=$?
+grep -q launch "$CALLS" && echo launch || echo refused
+[ -e "$RUN_DIR/halted" ] && echo MARKER || echo NO-MARKER
+"""
+    )
+    out = _ok(_desktop(body, tap, golden, cut)).splitlines()
+    assert out[0] == want, out
+    # A refused start leaves the guard the way back; a launch leaves none.
+    assert out[1] == ("MARKER" if want == "refused" else "NO-MARKER"), out
+    if tap == "up" and golden == "other" and cut == "ok":
+        assert "launch tap=down" in _ok(_desktop(body + 'cat "$CALLS"\n', tap, golden, cut))
+
+
+def test_guest_run_finishes_a_namespace_that_net_up_left_without_its_tap():
+    # A net_up that stopped after the namespace and before the tap leaves a
+    # namespace that exists but is not set up. guest_run must run net_up
+    # again, or every start reads no tap and is refused for good.
+    body = (
+        _GUEST_RUN
+        + r"""
+ns_exists() { :; }; net_up() { echo net_up >>"$CALLS"; echo down >"$T/tap"; }
+rc=0; (guest_run --daemonize) 2>/dev/null || rc=$?; echo "rc=$rc"; cat "$CALLS"
+"""
+    )
+    assert _ok(_desktop(body)).splitlines() == ["rc=0", "net_up", "launch tap=down guard-lock-fd=closed"]
