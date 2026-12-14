@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,141 @@ SCRIPT = ROOT / "scripts" / "cashpilot-vm"
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 needs_flock = pytest.mark.skipif(shutil.which("flock") is None, reason="the link lock needs util-linux flock")
+
+# The script kills processes by PID, and the tests hand it made-up ones (4242,
+# 5151): a real kill would reach whatever runs under that PID on the test
+# box. Every bash a test starts sources this first (BASH_ENV), and PATH has a
+# kill and a pkill that do the same. A signal goes only to a process of this
+# test: a live one with the test's token in its environment, or below one
+# that has it (a child that changed its user cannot show its environment);
+# or one that is gone and was started after the test began (a test's
+# cleanup kills its stand-ins whether or not they are still there), which a
+# made-up PID never is. pkill only with -P and a parent of this test.
+# Anything else gets no signal: the call goes to the test's log, and the
+# test fails. kill -0 and kill -l send nothing. A test that needs a kill of
+# a made-up PID stubs kill itself.
+_KILL_GUARD = r"""
+if [ "${CASHPILOT_VM_TEST:-}" = 1 ]; then
+cpvm_guard_own() {
+  local p=$1 st i
+  [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] || return 1
+  if ! read -r st 2>/dev/null <"/proc/$p/stat"; then
+    [ "$p" -ge "$CPVM_TEST_PID_FLOOR" ]
+    return
+  fi
+  st=${st##*) }
+  [ "${st%% *}" != Z ] || return 0
+  for ((i = 0; i < 64; i++)); do
+    grep -qzxF "CPVM_TEST_TOKEN=$CPVM_TEST_TOKEN" "/proc/$p/environ" 2>/dev/null && return 0
+    read -r st 2>/dev/null <"/proc/$p/stat" || return 1
+    st=${st##*) }; st=${st#* }; p=${st%% *}
+    [ "$p" -gt 1 ] || return 1
+  done
+  return 1
+}
+cpvm_guard_refuse() {
+  printf '%s\n' "$*" >>"$CPVM_KILL_LOG"
+  printf 'test guard: refused "%s": not a process of this test\n' "$*" >&2
+  return 1
+}
+kill() {
+  local a end=0 skip=0 sig0=0 targets=()
+  for a in "$@"; do
+    if [ "$skip" = 1 ]; then skip=0; [ "$a" != 0 ] || sig0=1; continue; fi
+    if [ "$end" = 0 ]; then
+      case "$a" in
+        --) end=1; continue ;;
+        -l | -L) builtin kill "$@"; return ;;
+        -0) sig0=1; continue ;;
+        -s | -n) skip=1; continue ;;
+        -*) continue ;;
+      esac
+    fi
+    targets+=("$a")
+  done
+  if [ "$sig0" = 0 ]; then
+    for a in "${targets[@]}"; do
+      case "$a" in %*) continue ;; esac
+      cpvm_guard_own "$a" || { cpvm_guard_refuse "kill $*"; return 1; }
+    done
+  fi
+  builtin kill "$@"
+}
+pkill() {
+  local a parent="" next=0
+  for a in "$@"; do
+    if [ "$next" = 1 ]; then parent=$a; break; fi
+    [ "$a" != -P ] || next=1
+  done
+  if [ -n "$parent" ] && cpvm_guard_own "$parent" && [ -d "/proc/$parent" ]; then
+    "$CPVM_REAL_PKILL" "$@"
+    return
+  fi
+  cpvm_guard_refuse "pkill $*"
+}
+fi
+"""
+
+
+@pytest.fixture(autouse=True)
+def _no_signal_leaves_the_test(tmp_path_factory, monkeypatch):
+    guard_dir = tmp_path_factory.mktemp("kill-guard")
+    guard = guard_dir / "guard.sh"
+    guard.write_text(_KILL_GUARD)
+    shims = guard_dir / "bin"
+    shims.mkdir()
+    for name in ("kill", "pkill"):
+        shim = shims / name
+        shim.write_text(f'#!/bin/bash\n{name} "$@"\n')
+        shim.chmod(0o755)
+    log = guard_dir / "refused"
+    log.touch()
+    # Every process this test starts gets a PID above this one, until the
+    # PIDs wrap.
+    floor = subprocess.run(["sh", "-c", "echo $$"], capture_output=True, text=True, check=True).stdout.strip()
+    monkeypatch.setenv("CASHPILOT_VM_TEST", "1")
+    monkeypatch.setenv("BASH_ENV", str(guard))
+    monkeypatch.setenv("CPVM_TEST_TOKEN", uuid.uuid4().hex)
+    monkeypatch.setenv("CPVM_TEST_PID_FLOOR", floor)
+    monkeypatch.setenv("CPVM_KILL_LOG", str(log))
+    monkeypatch.setenv("CPVM_REAL_PKILL", shutil.which("pkill") or "/bin/false")
+    monkeypatch.setenv("PATH", f"{shims}{os.pathsep}{os.environ.get('PATH', '')}")
+    yield log
+    refused = log.read_text()
+    assert not refused, "the script signalled a process this test did not start:\n" + refused
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+def test_the_kill_guard_signals_only_the_tests_own_processes(tmp_path):
+    # The guard's own red: PID 1 is never the test's, and a made-up PID that
+    # is not there is below every PID of the test. Neither gets a signal, and
+    # both are logged. The test's own child gets its signal.
+    log = tmp_path / "refused"
+    body = r"""
+kill 1; echo "pid1=$?"
+kill -9 4242; echo "made-up=$?"
+kill -0 1; echo "probe=$?"
+sleep 30 & c=$!
+kill "$c"; echo "own=$?"
+wait "$c" 2>/dev/null; echo "child=$?"
+"""
+    out = subprocess.run(
+        ["bash", "-c", body],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "CPVM_KILL_LOG": str(log), "CPVM_TEST_PID_FLOOR": "99999999"},
+    )
+    assert out.stdout.split() == ["pid1=1", "made-up=1", "probe=0", "own=0", "child=143"], out.stdout + out.stderr
+    assert log.read_text().splitlines() == ["kill 1", "kill -9 4242"]
+
+
+def test_the_script_signals_only_through_kill_and_pkill_by_name():
+    # The guard above stands in for kill and pkill by name. A kill by path or
+    # through command, builtin, env or xargs would go around it.
+    code = [ln for ln in SCRIPT.read_text().splitlines() if not ln.lstrip().startswith("#")]
+    around = re.compile(r"(/usr)?/s?bin/p?kill\b|\b(command|builtin|env|xargs|exec)\s+(-\S+\s+)*p?kill\b")
+    assert not [ln for ln in code if around.search(ln)]
 
 
 def _pin(name: str, script: Path = SCRIPT) -> str:
@@ -2486,6 +2622,9 @@ need_root() { :; }; flock() { :; }; is_unraid() { return 1; }
 call() { echo "$*" >>"$T/calls"; }
 systemctl() { call "systemctl $*"; }
 guest_pid() { return 1; }; guest_stop() { :; }; pkill() { :; }; pgrep() { return 1; }
+# A test that hands remove a made-up PID must never signal that PID on the
+# test box: every kill is recorded, none is sent.
+kill() { call "kill $*"; }
 iptables() { case " $* " in *" -D "* | *" -X "*) return 1 ;; esac; return 0; }
 iptables-save() { :; }; ip() { return 1; }; semanage() { :; }
 has() { [ "$1" = firewall-cmd ] || [ "$1" = iptables-save ]; }
@@ -2932,6 +3071,8 @@ def test_remove_never_reports_removed_while_a_guest_process_is_left():
     assert "PHASE=removing" in lines
     assert "a running guest" in r["json"]["left"]
     assert {"HAVE wrapper", "HAVE bin", "HAVE desktop"} <= set(lines)
+    # Undo tried to stop it, through the stub: 4242 is made up.
+    assert "CALL kill 4242" in lines, lines
 
 
 def test_remove_does_not_take_a_process_that_only_names_the_guest_for_a_running_guest():
@@ -3824,6 +3965,7 @@ pgrep() { [ -e "$T/stopped" ] && return 1; echo 4242; }
 proc_real_uid() { echo 0; } # the stand-in QEMU is root's
 readlink() { case "$1" in /proc/4242/ns/net) echo "net:[$QEMU_NS]" ;; /proc/4242/exe) echo /usr/bin/qemu-system-x86_64 ;; *) return 1 ;; esac; }
 systemctl() { case "$1" in kill) touch "$T/stopped" ;; show) echo 0 ;; esac; }
+kill() { :; } # 4242 is made up: no signal to the test box
 rc=0; link_cut || rc=$?; echo "rc=$rc"; [ -e "$T/stopped" ] && echo STOPPED || echo RUNNING
 """,
         qemu_ns,
@@ -3847,6 +3989,7 @@ pgrep() { [ -e "$T/stopped" ] && return 1; echo 4242; }
 proc_real_uid() { echo 0; } # the stand-in QEMU is root's
 readlink() { case "$1" in /proc/4242/ns/net) echo "net:[4026532111]" ;; /proc/4242/exe) echo /usr/bin/qemu-system-x86_64 ;; *) return 1 ;; esac; }
 systemctl() { case "$1" in kill) touch "$T/stopped" ;; show) echo 0 ;; esac; }
+kill() { :; } # 4242 is made up: no signal to the test box
 rc=0; link_cut || rc=$?; echo "rc=$rc"; [ -e "$T/stopped" ] && echo STOPPED || echo RUNNING
 """,
         handle,
