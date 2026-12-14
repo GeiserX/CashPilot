@@ -69,7 +69,7 @@ fn bad_value(key: &Key) -> String {
         return match key.invalid {
             Invalid::Fallback(fallback) => format!("warns and uses {fallback}; {file}"),
             Invalid::Deferred(effect) => format!("warns; {effect}; {file}"),
-            _ => file.into(),
+            _ => format!("a value that is not UTF-8 or {file}"),
         };
     }
     match key.invalid {

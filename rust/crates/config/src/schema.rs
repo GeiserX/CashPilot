@@ -580,16 +580,19 @@ static KEYS: &[Key] = &[
     Key {
         doc: "An ntfy topic URL for notifications. It can hold credentials, so it is treated as a secret.",
         example: "https://ntfy.example/cashpilot",
+        invalid: Invalid::Deferred("ntfy notifications are off"),
         ..secret("CASHPILOT_NTFY_URL", "ntfy URL", Server)
     },
     Key {
         doc: "A webhook URL for notifications. It can hold credentials, so it is treated as a secret.",
         example: "https://hooks.example/cashpilot",
+        invalid: Invalid::Deferred("webhook notifications are off"),
         ..secret("CASHPILOT_WEBHOOK_URL", "Webhook URL", Server)
     },
     Key {
         doc: "A Telegram bot token for notifications.",
         example: "123456:telegram-token-example",
+        invalid: Invalid::Deferred("Telegram notifications are off"),
         ..secret("CASHPILOT_TELEGRAM_BOT_TOKEN", "Telegram bot token", Server)
     },
     Key {
@@ -703,6 +706,7 @@ static KEYS: &[Key] = &[
     Key {
         doc: "An Etherscan API key for payout receipts.",
         example: "etherscan-key-example",
+        invalid: Invalid::Deferred("payout receipts on EVM chains are off"),
         ..secret("CASHPILOT_ETHERSCAN_API_KEY", "Etherscan API key", Server)
     },
     Key {
