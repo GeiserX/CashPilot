@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- **Docker** with the **Compose v2 plugin, version 2.23.1 or newer**. Check
+- **Docker** with the **Compose v2 plugin, version 2.24.0 or newer**. Check
   with `docker compose version`. Older versions cannot read the inline config
   in the compose file. Docker Desktop includes the plugin. On a bare Docker
   Engine on Linux, install it from Docker's package repository

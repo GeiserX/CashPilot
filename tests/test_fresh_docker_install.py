@@ -29,7 +29,7 @@ def installer(tmp_path):
     tools.mkdir()
     for name, content in {
         "curl": 'printf "%s" "$COMPOSE_FIXTURE" > "${@: -1}"',
-        "docker": 'printf "%s\\n" "$*" >> "$INSTALL_LOG"',
+        "docker": 'if [ "$1" = "compose" ] && [ "$2" = "version" ]; then echo "v2.33.0"; exit 0; fi\nprintf "%s\\n" "$*" >> "$INSTALL_LOG"',
     }.items():
         executable = tools / name
         executable.write_text(f"#!/usr/bin/env bash\n{content}\n", encoding="utf-8")
@@ -57,7 +57,11 @@ def test_fresh_install_can_be_rerun_without_fetching_or_overwriting_compose(inst
     assert compose.read_text(encoding="utf-8") == COMPOSE
     assert compose.stat().st_ino == inode
     assert (tmp_path / "docker-invocations").read_text().splitlines() == [
+        "compose -f docker-compose.yml pull --quiet",
+        "compose -f docker-compose.yml run --rm --no-deps --entrypoint /usr/local/bin/cashpilot cashpilot-ui check --upgrade",
         "compose -f docker-compose.yml up -d --pull missing",
+        "compose -f docker-compose.yml pull --quiet",
+        "compose -f docker-compose.yml run --rm --no-deps --entrypoint /usr/local/bin/cashpilot cashpilot-ui check --upgrade",
         "compose -f docker-compose.yml up -d --pull missing",
     ]
 

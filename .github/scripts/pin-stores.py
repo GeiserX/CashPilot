@@ -21,6 +21,11 @@ def pin_compose_images(path: Path, version: str, expected_count: int = 3) -> boo
         raise ValueError(
             f"{path}: expected {expected_count} cashpilot image pins, found {count}"
         )
+    updated = re.sub(
+        rf'(?m)^(  version:\s*"){VERSION_RE}(")$',
+        rf"\g<1>{version}\g<2>",
+        updated,
+    )
     if updated != original:
         path.write_text(updated, encoding="utf-8")
         return True

@@ -25,10 +25,10 @@ from tests.test_release_assets import FAKE_GH, _calls, _git, _jobs, _publishes, 
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / ".github/scripts/release_pins.py"
-COMPOSE = ("docker-compose.yml", "docker-compose.fleet.yml", "docker-compose.worker.yml")
+COMPOSE = ("docker-compose.yml", "docker-compose.worker.yml")
 UNRAID = ("unraid/cashpilot.xml", "unraid/cashpilot-worker.xml", "unraid/cashpilot-socket-proxy.xml")
 VM = "scripts/cashpilot-vm"
-PIN = re.compile(r"drumsergio/cashpilot(?:-worker)?:([0-9]+\.[0-9]+)")
+PIN = re.compile(r"drumsergio/cashpilot(?:-worker|-socket-proxy)?:([0-9]+\.[0-9]+)")
 
 
 @pytest.fixture
@@ -165,7 +165,7 @@ class TestThePinCommits:
         assert _git(tmp_path, "rev-parse", f"{tag}^") == build
         assert _git(tmp_path, "rev-parse", f"{main}^") == tag
         assert _git(tmp_path, "rev-parse", "HEAD") == tag
-        for name in ("docker-compose.yml", "docker-compose.fleet.yml"):
+        for name in ("docker-compose.yml",):
             assert _series(_show(tmp_path, tag, name)) == {"7.3"}, name
         for name in UNRAID:
             assert "7.3.0" in _show(tmp_path, tag, name), name

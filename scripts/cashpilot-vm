@@ -68,7 +68,7 @@ readonly GVISOR_SHA512_X86_64=e8ed92b5a4287c33b03803cd936a68b094b3206e3f09e5d862
 # docker-compose.worker.yml of the same release as this script. The guest
 # downloads it from the release tag (--ref) and checks it against this hash.
 # tests/test_cashpilot_vm.py fails when the two drift apart.
-readonly COMPOSE_SHA256=48b8791d5bf808b690ed1cb77fd61af74ae5ad3d4ce99cdde36770c13b8d4d85
+readonly COMPOSE_SHA256=713cf63601a5d0e35bcd120f6b633e23da74b3aa9a451a8fc7b29d1c69830803
 
 # Desktop mode's guest runs this worker image for both the migrate and the
 # worker service, pinned by digest (the multi-arch index of the tag). Server

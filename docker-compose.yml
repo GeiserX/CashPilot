@@ -6,14 +6,15 @@
 #
 #   Start / update:  docker compose pull && docker compose up -d
 #
-# ONE CashPilotClub per Docker host. The container names in this file are fixed,
+# ONE CashPilot per Docker host. The container names in this file are fixed,
 # and a worker manages every container on its Docker engine that carries
 # CashPilot's labels, whichever install made it. Put a second install on
 # another host or VM. docs/getting-started.md has the details.
 #
 # Images are PINNED to a major.minor series tag (replaced by the release
-# workflow at tag time; never :latest). Needs Docker Compose 2.24.0 or newer
-# for `env_file` with `required: false`.
+# workflow at tag time; never :latest). To move series, read UPGRADING.md
+# first and edit the tags on the UI host first.
+# Needs Docker Compose 2.24.0 or newer for `env_file` with `required: false`.
 # Building from source? Use: docker compose -f docker-compose.build.yml up -d
 
 services:

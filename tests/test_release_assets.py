@@ -14,7 +14,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/release.yml"
-SUBJECTS = ("docker-compose.yml", "docker-compose.fleet.yml", "docker-compose.worker.yml", "SHA256SUMS")
+SUBJECTS = ("docker-compose.yml", "docker-compose.worker.yml", "SHA256SUMS")
 BUNDLE = "attestation.sigstore.json"
 
 FAKE_GH = """#!/usr/bin/env python3
@@ -606,7 +606,7 @@ def test_a_draft_marked_as_a_prerelease_is_published_without_latest(tagged_relea
     assert patches and "make_latest=false" in patches[-1]
 
 
-@pytest.mark.parametrize("dropped", ["docker-compose.fleet.yml", "docker-compose.worker.yml"])
+@pytest.mark.parametrize("dropped", ["docker-compose.yml", "docker-compose.worker.yml"])
 def test_a_manifest_that_skips_a_compose_file_is_refused(tmp_path, dropped):
     assets = tmp_path / "assets"
     subprocess.run(

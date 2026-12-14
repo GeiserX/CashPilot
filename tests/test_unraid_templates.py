@@ -3,9 +3,9 @@
 Only cashpilot-socket-proxy holds the host's Docker socket, read-only. The
 worker reaches Docker through the proxy's filtered socket in a host folder both
 templates mount, carries the proxy's owner label, and fences its earners off
-the LAN by default. Unraid templates cannot carry the proxy's policy inline, so
-the proxy reads it from a file that the worker image writes (the command is in
-the proxy template's Overview); the worker starts with the policy's fingerprint.
+the LAN by default. In 4.0, drumsergio/cashpilot-socket-proxy bakes the
+sockguard policy and its digest into the image, retiring the 3.x host Policy
+folder, PostArgs, and sockguard.yaml.new promotion tests.
 
 These templates are copied byte for byte to GeiserX/docker-templates, which
 Community Applications reads, so each TemplateURL points there, on main.
@@ -24,7 +24,9 @@ from app import orchestrator, socket_policy
 
 ROOT = Path(__file__).resolve().parent.parent
 UNRAID = ROOT / "unraid"
-PINNED = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]["cashpilot-socket-proxy"]["image"]
+PINNED_SERIES = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]["cashpilot-socket-proxy"][
+    "image"
+].rsplit(":", 1)[1]
 SOCKET = f"unix://{orchestrator.PROXY_SOCKET_DIR}/docker.sock"
 
 
@@ -54,8 +56,9 @@ def problems(proxy: ET.Element, worker: ET.Element) -> list[str]:
     shared = orchestrator.PROXY_SOCKET_DIR
     if shared not in wpaths or wpaths[shared][0] != ppaths.get(shared, (None,))[0]:
         found.append(f"the worker and the proxy do not share one host folder at {shared}")
-    if proxy.findtext("Repository") != PINNED:
-        found.append(f"the proxy image is not {PINNED}, the one docker-compose.yml pins")
+    proxy_repo = proxy.findtext("Repository") or ""
+    if not proxy_repo.startswith(f"drumsergio/cashpilot-socket-proxy:{PINNED_SERIES}."):
+        found.append(f"the proxy image {proxy_repo!r} does not match series {PINNED_SERIES}")
     if proxy.findtext("Network") != "none":
         found.append("the proxy has a network")
     extra = shlex.split(proxy.findtext("ExtraParams") or "")
@@ -67,8 +70,8 @@ def problems(proxy: ET.Element, worker: ET.Element) -> list[str]:
         found.append(f"the worker lacks the owner label {label}")
     if wvars.get("CASHPILOT_ISOLATION") != "auto":
         found.append("LAN isolation is not the worker's default")
-    if wvars.get("CASHPILOT_PROXY_POLICY") != socket_policy.digest():
-        found.append("the worker's policy fingerprint is not this release's (run scripts/socket_proxy_policy.py)")
+    if "CASHPILOT_PROXY_POLICY" in wvars:
+        found.append("worker template still carries retired CASHPILOT_PROXY_POLICY variable")
     return found
 
 
@@ -90,26 +93,18 @@ def test_the_check_can_fail():
     assert len(found) >= 3, found
 
 
-def test_the_proxy_reads_its_policy_from_its_policy_folder():
+def test_the_proxy_uses_baked_policy_without_postargs_or_config_mount():
+    """4.0 bakes the sockguard policy into drumsergio/cashpilot-socket-proxy."""
     proxy = _load("cashpilot-socket-proxy.xml")
-    args = shlex.split(proxy.findtext("PostArgs") or "")
-    assert args[0] == "serve" and "--config" in args, args
-    config = args[args.index("--config") + 1]
-    folder = str(Path(config).parent)
-    assert _paths(proxy).get(folder, (None, None))[1] == "ro", f"{folder} is not a read-only Path of the proxy"
-    assert "policy()" in proxy.findtext("Overview"), "the Overview no longer says how to write the policy"
+    assert proxy.find("PostArgs") is None
+    assert "/config" not in _paths(proxy)
+    assert "sockguard.yaml.new" not in (proxy.findtext("Overview") or "")
 
 
 @pytest.mark.parametrize("path", sorted(UNRAID.glob("*.xml")), ids=lambda p: p.name)
 def test_the_template_url_is_the_docker_templates_copy_on_main(path):
     url = ET.parse(path).getroot().findtext("TemplateURL")
     assert url == f"https://raw.githubusercontent.com/GeiserX/docker-templates/main/drumsergio/{path.name}", url
-
-
-def test_both_documented_policy_installs_require_a_nonempty_file():
-    docs = (ROOT / "docs" / "app-stores.md").read_text(encoding="utf-8")
-    install = "[ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'"
-    assert docs.count(install) == 2
 
 
 def test_the_migration_command_pulls_the_image():
@@ -134,7 +129,6 @@ def test_the_guide_reads_migration_warnings_that_still_exit_0():
     docs = (ROOT / "docs" / "app-stores.md").read_text(encoding="utf-8")
     step = docs[docs.index("Label what the old worker made") : docs.index("Install `cashpilot-socket-proxy` as above")]
     code = (ROOT / "app" / "owner_migrate.py").read_text(encoding="utf-8")
-    # The two last lines the guide quotes are the ones the migration logs.
     assert '"Migration complete: everything the worker uses carries' in code
     assert '"Migration done, with %d thing(s) left as they were (above)."' in code
     flat = " ".join(step.split())

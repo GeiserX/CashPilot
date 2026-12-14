@@ -6,7 +6,7 @@
   "dynamic_config": true,
   "port": 8514,
   "id": "cashpilot",
-  "tipi_version": 5,
+  "tipi_version": 10,
   "version": "3.7.0",
   "categories": [
     "finance"
@@ -39,6 +39,24 @@
       "env_variable": "CASHPILOT_ADMIN_API_KEY"
     },
     {
+      "type": "password",
+      "label": "Read-only API key (optional, for Home Assistant, Grafana or cashpilot-mcp)",
+      "required": false,
+      "env_variable": "CASHPILOT_READONLY_API_KEY"
+    },
+    {
+      "type": "boolean",
+      "label": "Serve Prometheus metrics at /metrics",
+      "required": false,
+      "env_variable": "CASHPILOT_METRICS_ENABLED"
+    },
+    {
+      "type": "password",
+      "label": "Metrics token (optional, required as a Bearer token on /metrics)",
+      "required": false,
+      "env_variable": "CASHPILOT_METRICS_TOKEN"
+    },
+    {
       "type": "text",
       "label": "Container network",
       "hint": "Optional. Leave empty: on a new install CashPilotClub fences the earning containers off your LAN and this server on a network of its own. Set it only to use a Docker bridge network you created and firewall yourself.",
@@ -51,6 +69,6 @@
     "amd64"
   ],
   "created_at": 1775057822856,
-  "updated_at": 1797033600000,
+  "updated_at": 1797200000000,
   "min_tipi_version": "4.8.0"
 }

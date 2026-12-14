@@ -179,6 +179,7 @@ volumes:
       cashpilot.deployed-by: worker
 
 x-casaos:
+  version: "3.7.0"
   architectures:
     - amd64
     - arm64
