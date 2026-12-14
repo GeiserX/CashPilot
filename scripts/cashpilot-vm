@@ -819,11 +819,6 @@ in_guest_unit() { grep -qs '/cashpilot-vm\.service$' /proc/self/cgroup; }
 # wanted: under systemd its unit starts (its gate checks the link), unless
 # Desktop's Stop holds it; on Unraid the record says up. Never over a stop's
 # down. Under the fence lock.
-#
-# A unit stopped after the halt (`systemctl stop`) is a stop, not the
-# halt's: the older halt wrote its marker, then killed and stopped the unit
-# within seconds, so a unit that went inactive later than that (2 minutes,
-# past the unit's 90 s stop timeout) stays down.
 legacy_adopt() {
   local pids
   [ "$LINK_LOCKED" = 1 ] || return 1
@@ -833,26 +828,10 @@ legacy_adopt() {
       log "an older script's guest counts as wanted: the guard starts it again after a halt"
     fi
   elif [ -e "$RUN_DIR/halted" ] && ! { is_desktop && stop_held; }; then
-    if unit_stopped_after "$RUN_DIR/halted" 120; then
-      log "the guest's unit was stopped after an older script's guard had halted it; it stays stopped"
-    else
-      systemctl start --no-block cashpilot-vm.service >/dev/null 2>&1 || return 1
-      log "an older script's guard had stopped the guest; its unit starts again"
-    fi
+    systemctl start --no-block cashpilot-vm.service >/dev/null 2>&1 || return 1
+    log "an older script's guard had stopped the guest; its unit starts again"
   fi
   rm -f "$RUN_DIR/halted"
-}
-
-# The guest's unit is inactive, and went inactive more than $2 seconds after
-# file $1 was last written. Anything that cannot be read is no.
-unit_stopped_after() {
-  local at since
-  [ "$(systemctl show -p ActiveState --value cashpilot-vm.service 2>/dev/null)" = inactive ] || return 1
-  since=$(systemctl show -p InactiveEnterTimestamp --value cashpilot-vm.service 2>/dev/null) || return 1
-  [ -n "$since" ] || return 1
-  since=$(date -d "$since" +%s 2>/dev/null) || return 1
-  at=$(stat -c %Y "$1" 2>/dev/null) || return 1
-  [ "$since" -gt $((at + $2)) ]
 }
 
 # First in every pass, under the fence lock: an older script's state
@@ -4387,7 +4366,8 @@ cmd_status() {
 # lock too. The cut is never behind a wait: the link goes down first, and the
 # wait for the guest's shutdown (its ssh can take a minute) is outside the
 # lock, and ends early once a Start took the marker back. Stop succeeds only
-# once systemd reads the unit inactive (or failed: no process left), or a
+# once systemd reads the unit inactive (or failed: the unit's KillMode is
+# control-group, so its stop leaves no process of it), or a
 # Start took the marker back; a state it cannot read, or one still stopping
 # at the deadline, fails it.
 desktop_stop() {

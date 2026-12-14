@@ -224,9 +224,10 @@ and, under systemd, stops the guest's unit.
 
 The guard of a script older than this one marked each guest it halted. After
 an upgrade, the first guard pass starts the unit of a guest that such a halt
-stopped. It does not start a unit that went inactive more than 2 minutes
-after the halt, because a stop did that. `cashpilot-vm stop` also deletes the
-marker.
+stopped, also when you stopped it later with `systemctl stop`. If you stopped
+the guest with `systemctl stop`, run `sudo cashpilot-vm stop` once after the
+upgrade. It deletes the old marker, so the guard does not start the guest
+again.
 
 CashPilot Desktop's Stop also disables the unit, so the guest stays stopped
 after a reboot. It also writes a marker that keeps the guest from starting.

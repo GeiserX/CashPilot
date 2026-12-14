@@ -7194,23 +7194,13 @@ main stop; cat "$T/calls"
     assert _ok(_desktop(body)).splitlines() == ["systemctl stop cashpilot-vm.service"]
 
 
-@needs_flock
-@pytest.mark.parametrize(("stopped_ago", "starts"), [("590", "1"), ("60", "0")])
-def test_an_older_scripts_halt_marker_starts_no_unit_stopped_after_the_halt(stopped_ago, starts):
-    # The marker was written 10 minutes ago. A unit that went inactive within
-    # seconds of it is the halt's: it starts. One that went inactive minutes
-    # later was stopped by someone (`systemctl stop`): it stays down.
+def test_the_guest_unit_stops_every_process_of_its_cgroup():
+    # Desktop's Stop counts a failed unit as stopped: with KillMode
+    # control-group (systemd's default), a stop leaves no process of the
+    # unit. Another KillMode breaks that, so desktop_stop must change with it.
     body = r"""
-AGO=$1; DESKTOP=0; is_unraid() { return 1; }; log() { :; }
-touch -d "@$(($(date +%s) - 600))" "$RUN_DIR/halted"
-systemctl() {
-  echo "systemctl $*" >>"$T/calls"
-  case "$*" in
-    *ActiveState*) echo inactive ;;
-    *InactiveEnterTimestamp*) date -d "@$(($(date +%s) - AGO))" '+%a %Y-%m-%d %H:%M:%S %Z' ;;
-  esac
-}
-guard_desired
-echo "marker=$([ -e "$RUN_DIR/halted" ] && echo yes || echo no) starts=$(grep -c ' start ' "$T/calls" || true)"
+mkdir -p "$UNIT_DIR"; units_write; cat "$UNIT_DIR/cashpilot-vm.service"
 """
-    assert _ok(_desktop(body, stopped_ago)).splitlines() == [f"marker=no starts={starts}"]
+    unit = _ok(_desktop(body))
+    modes = [ln.split("=", 1)[1].strip() for ln in unit.splitlines() if ln.strip().startswith("KillMode=")]
+    assert modes in ([], ["control-group"]), modes
