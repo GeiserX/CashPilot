@@ -38,6 +38,7 @@ data_dir = Path(sys.argv[3])
 out_db = Path(sys.argv[4])
 key_str = sys.argv[5]
 
+os.environ.pop("CASHPILOT_ENCRYPTION_KEY_FILE", None)
 os.environ["CASHPILOT_DATA_DIR"] = str(data_dir)
 os.environ["CASHPILOT_ENCRYPTION_KEY"] = key_str
 sys.path.insert(0, str(worktree))
@@ -154,6 +155,12 @@ def build_for_ref(repo: Path, ref: str, tag_label: str, out_db: Path, key_str: s
     wt_dir = tmp_root / "wt"
     data_dir = tmp_root / "data"
     data_dir.mkdir()
+    with tempfile.NamedTemporaryFile(
+        dir=out_db.parent,
+        prefix=f".{out_db.name}.tmp.",
+        delete=False,
+    ) as tmp_db_handle:
+        tmp_db = Path(tmp_db_handle.name)
     try:
         subprocess.run(
             ["git", "-C", str(repo), "worktree", "add", "--detach", str(wt_dir), ref],
@@ -161,13 +168,16 @@ def build_for_ref(repo: Path, ref: str, tag_label: str, out_db: Path, key_str: s
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
         )
-        if out_db.exists():
-            out_db.unlink()
         subprocess.run(
-            [sys.executable, "-c", SEED_SCRIPT, tag_label, str(wt_dir), str(data_dir), str(out_db), key_str],
+            [sys.executable, "-c", SEED_SCRIPT, tag_label, str(wt_dir), str(data_dir), str(tmp_db), key_str],
             check=True,
             timeout=60,
         )
+        tmp_db.replace(out_db)
+    except BaseException:
+        if tmp_db.exists():
+            tmp_db.unlink()
+        raise
     finally:
         subprocess.run(
             ["git", "-C", str(repo), "worktree", "remove", "--force", str(wt_dir)],
