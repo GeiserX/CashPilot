@@ -1781,3 +1781,17 @@ fn c1a_f4_decrypted_native_env_parse_error_never_echoes_plaintext_secret() {
         "decrypted native env parse error leaked plaintext secret: {err}"
     );
 }
+
+#[test]
+fn c1a_f5_firewall_rule_name_uses_unicode_lowercase_matching_go() {
+    // Pinned against Go `strings.ToLower(filepath.Clean(p))` + `sha256.Sum256(...)[..4]`:
+    // `C:\Users\ÁLVARO\AppData\Roaming\CashPilot Desktop\native\mysterium\myst.exe` -> `9f295693`.
+    let got = firewall_rule_name(
+        "mysterium",
+        r"C:\Users\ÁLVARO\AppData\Roaming\CashPilot Desktop\native\mysterium\myst.exe",
+    );
+    assert_eq!(
+        got,
+        "CashPilot: block mysterium from private networks (9f295693)"
+    );
+}

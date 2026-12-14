@@ -73,7 +73,7 @@ pub enum FirewallRemoval {
 /// `CashPilot: block {slug} from private networks ({sha8})`
 /// where `sha8` is the first 4 bytes (8 lowercase hex chars) of `SHA-256(lowercase(clean(program)))`.
 pub fn firewall_rule_name(slug: &str, program: &str) -> String {
-    let cleaned = clean_program_path(program).to_ascii_lowercase();
+    let cleaned = clean_program_path(program).to_lowercase();
     let digest = Sha256::digest(cleaned.as_bytes());
     let sha8 = format!(
         "{:02x}{:02x}{:02x}{:02x}",
