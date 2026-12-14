@@ -3120,7 +3120,9 @@ def test_undo_never_reports_removed_while_the_qemu_its_pid_file_names_runs():
     r = _remove_run(
         _DESKTOP_INSTALLED.replace("write_install_json", "L_USER_CREATED=false L_IP_FORWARD_WAS=1; write_install_json")
         + r"""
-bash -c 'sleep 60; :' qemu-system-x86_64 -name cashpilot-vm,process=cashpilot-vm &
+# Its own command line names the guest. Off the test's output, and each of
+# its sleeps short, so it holds nothing open once it is killed.
+bash -c 'while :; do sleep 0.2; done' qemu-system-x86_64 -name cashpilot-vm,process=cashpilot-vm >/dev/null 2>&1 &
 Q=$!
 mkdir -p "$RUN_DIR"; echo "$Q" >"$RUN_DIR/qemu.pid"
 """,
