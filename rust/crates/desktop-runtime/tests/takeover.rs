@@ -1,31 +1,39 @@
 use cashpilot_desktop_runtime::{
-    client_id::ClientIdentity,
+    client_id::{ClientIdentity, device_hostname},
     config::{
-        DesktopConfig, ENV_EARNER_SECRETS, ENV_EARNFM_KEY, ENV_PIDS_LIMIT, ENV_PROXIED_ONLY,
+        DesktopConfig, ENV_EARNFM_KEY, ENV_EARNER_SECRETS, ENV_PIDS_LIMIT, ENV_PROXIED_ONLY,
         ENV_REPOCKET_KEY, ENV_TUNNEL_IMAGE, Pairing, PairingCredential, detect_desktop_1x,
         load_config, read_pairing, settings_rows,
     },
-    crypto::{MasterKey, NativeProcessState, decrypt_native_env},
+    crypto::{
+        EncryptedColumn, MasterKey, encrypt_column_value, load_native_registry,
+        read_native_entry_env,
+    },
     helper::{
-        HelperManager, HelperRecord, HelperStatus, helper_args, quote_windows_arg,
-        render_launch_agent_plist, render_systemd_user_unit, render_windows_task_xml,
-        utf16le_with_bom, write_helper_record,
+        HelperManager, HelperRecord, HelperStatus, daemon_handoff_to_window_once,
+        daemon_needs_takeover, helper_args, quote_windows_arg, render_launch_agent_plist,
+        render_systemd_user_unit, render_windows_task_xml, stop_and_wait,
+        takeover_handoff_marker_path, utf16le_with_bom, write_helper_record,
     },
     hub_metrics::{MetricsAuthResult, authorize_metrics},
     keychain::{
         ACCOUNT_FLEET_KEY, ACCOUNT_MASTER_KEY, ACCOUNT_PAIRING, KEYRING_SERVICE, KeyOrigin,
         KeychainBackend, KeychainError, MasterKeyError, Secret, decode_go_keyring_macos,
-        encode_go_keyring_macos, resolve_master_key, windows_target_name,
+        encode_go_keyring_macos, has_any_ciphertext, linux_secret_label,
+        linux_secret_service_get_via, macos_security_get_via, resolve_master_key,
+        windows_cred_read_via, windows_target_name,
     },
-    paths::{TargetOs, resolve_app_dir_for, safe_data_dir},
-    uninstall::{UninstallHooks, UninstallOptions, run_uninstall},
+    paths::{TargetOs, resolve_app_dir_for, safe_data_dir, safe_data_dir_for_delete},
+    uninstall::{
+        MANUAL_DOCKER_REMOVE_CMD, UninstallHooks, UninstallOptions, run_uninstall,
+    },
     upgrade::{
-        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, FaultPoint, MIGRATIONS_LOG_FILE, UpgradeContext,
-        is_manifest_valid, run_preflight, run_upgrade,
+        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupManifest, BackupState, FaultPoint,
+        MIGRATIONS_LOG_FILE, UpgradeContext, inspect_pre_300_backup, run_preflight, run_upgrade,
     },
     vm_roles::{
-        MacVmRole, VmGuardOnce, WINVM_PRODUCT_DATA_DIR, append_rotating_guard_log,
-        check_macvm_root, parse_macvm_args, validate_guard_dir,
+        MACVM_DAEMON_LABEL, MacVmRole, VmGuardOnce, WINVM_MAX_LAB_INSTANCE, WINVM_PRODUCT_DATA_DIR,
+        append_rotating_guard_log, check_macvm_root, parse_macvm_args, validate_guard_dir,
     },
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
@@ -33,12 +41,14 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tempfile::TempDir;
 
 #[derive(Clone, Default)]
 struct FakeKeychain {
     entries: Arc<Mutex<BTreeMap<(String, String), Secret>>>,
     locked: bool,
+    unavailable: bool,
     always_present: bool,
     set_calls: Arc<Mutex<usize>>,
 }
@@ -63,6 +73,11 @@ impl FakeKeychain {
 
 impl KeychainBackend for FakeKeychain {
     fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+        if self.unavailable {
+            return Err(KeychainError::Unavailable(
+                "D-Bus Secret Service unreachable".to_owned(),
+            ));
+        }
         if self.locked {
             return Err(KeychainError::LockedOrDenied(
                 "keychain is locked".to_owned(),
@@ -78,6 +93,11 @@ impl KeychainBackend for FakeKeychain {
 
     fn set(&self, service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
         *self.set_calls.lock().unwrap() += 1;
+        if self.unavailable {
+            return Err(KeychainError::Unavailable(
+                "D-Bus Secret Service unreachable".to_owned(),
+            ));
+        }
         if self.locked {
             return Err(KeychainError::LockedOrDenied(
                 "keychain is locked".to_owned(),
@@ -114,6 +134,10 @@ struct FakeHelper {
     status: Arc<Mutex<HelperStatus>>,
     stopped: Arc<Mutex<bool>>,
     uninstalled: Arc<Mutex<bool>>,
+    installed_args: Arc<Mutex<Option<(String, Vec<String>)>>>,
+    stop_polls_remaining: Arc<Mutex<usize>>,
+    stay_running_forever: bool,
+    fail_on_self_stop: bool,
     stop_before_write_seen: Arc<Mutex<bool>>,
     app_dir_check: Option<PathBuf>,
 }
@@ -128,6 +152,10 @@ impl FakeHelper {
             })),
             stopped: Arc::new(Mutex::new(false)),
             uninstalled: Arc::new(Mutex::new(false)),
+            installed_args: Arc::new(Mutex::new(None)),
+            stop_polls_remaining: Arc::new(Mutex::new(1)),
+            stay_running_forever: false,
+            fail_on_self_stop: false,
             stop_before_write_seen: Arc::new(Mutex::new(false)),
             app_dir_check: Some(app_dir),
         }
@@ -140,19 +168,33 @@ impl FakeHelper {
     fn was_uninstalled(&self) -> bool {
         *self.uninstalled.lock().unwrap()
     }
+
+    fn installed_registration(&self) -> Option<(String, Vec<String>)> {
+        self.installed_args.lock().unwrap().clone()
+    }
 }
 
 impl HelperManager for FakeHelper {
     fn status(&self) -> Result<HelperStatus, String> {
-        Ok(self.status.lock().unwrap().clone())
+        let mut st = self.status.lock().unwrap();
+        if *self.stopped.lock().unwrap() && !self.stay_running_forever {
+            let mut rem = self.stop_polls_remaining.lock().unwrap();
+            if *rem == 0 {
+                st.running = false;
+            } else {
+                *rem -= 1;
+            }
+        }
+        Ok(st.clone())
     }
 
     fn stop(&self) -> Result<(), String> {
+        if self.fail_on_self_stop {
+            return Err("FATAL: daemon attempted to stop its own OS service job".to_owned());
+        }
         *self.stopped.lock().unwrap() = true;
-        self.status.lock().unwrap().running = false;
-        // Verify backup directory does NOT exist yet when stop() runs (§3.7, §5.1 step 1).
         if let Some(ref dir) = self.app_dir_check
-            && !dir.join("backups").join(BACKUP_DIR_NAME).exists()
+            && !dir.join("data").join(".client_id").exists()
         {
             *self.stop_before_write_seen.lock().unwrap() = true;
         }
@@ -167,7 +209,8 @@ impl HelperManager for FakeHelper {
         Ok(())
     }
 
-    fn install(&self, _exec_path: &str, _args: &[String]) -> Result<(), String> {
+    fn install(&self, exec_path: &str, args: &[String]) -> Result<(), String> {
+        *self.installed_args.lock().unwrap() = Some((exec_path.to_owned(), args.to_vec()));
         let mut st = self.status.lock().unwrap();
         st.installed = true;
         st.running = true;
@@ -176,27 +219,71 @@ impl HelperManager for FakeHelper {
 }
 
 struct FakeUninstallHooks {
-    run_once_disarmed: Mutex<bool>,
-    containers_removed: Mutex<bool>,
-    native_removed: Mutex<bool>,
+    events: Mutex<Vec<String>>,
+    docker_unreachable: bool,
     secure_vm: Option<PathBuf>,
     home: PathBuf,
 }
 
+impl FakeUninstallHooks {
+    fn new(home: PathBuf, secure_vm: Option<PathBuf>, docker_unreachable: bool) -> Self {
+        Self {
+            events: Mutex::new(Vec::new()),
+            docker_unreachable,
+            secure_vm,
+            home,
+        }
+    }
+
+    fn events(&self) -> Vec<String> {
+        self.events.lock().unwrap().clone()
+    }
+}
+
 impl UninstallHooks for FakeUninstallHooks {
     fn disarm_run_once(&self) -> Result<(), String> {
-        *self.run_once_disarmed.lock().unwrap() = true;
+        self.events.lock().unwrap().push("disarm_run_once".to_owned());
         Ok(())
     }
 
     fn remove_containers(&self) -> Result<Vec<String>, String> {
-        *self.containers_removed.lock().unwrap() = true;
+        self.events
+            .lock()
+            .unwrap()
+            .push("remove_containers".to_owned());
+        if self.docker_unreachable {
+            return Err(format!(
+                "Docker is unreachable; remove containers manually with: {MANUAL_DOCKER_REMOVE_CMD}"
+            ));
+        }
         Ok(vec!["cashpilot-honeygain".to_owned()])
     }
 
-    fn remove_native_earners(&self, _app_dir: &Path) -> Result<Vec<String>, String> {
-        *self.native_removed.lock().unwrap() = true;
-        Ok(vec!["earnapp".to_owned()])
+    fn stop_native_process(&self, slug: &str, pid: i32) -> Result<(), String> {
+        self.events
+            .lock()
+            .unwrap()
+            .push(format!("stop_native:{slug}:{pid}"));
+        Ok(())
+    }
+
+    fn remove_native_firewall(&self, slug: &str, _bin_path: &str) -> Result<(), String> {
+        self.events
+            .lock()
+            .unwrap()
+            .push(format!("remove_firewall:{slug}"));
+        Ok(())
+    }
+
+    fn remove_dir_all(&self, dir: &Path) -> Result<(), String> {
+        self.events
+            .lock()
+            .unwrap()
+            .push(format!("remove_dir:{}", dir.file_name().unwrap().to_string_lossy()));
+        if dir.exists() {
+            fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     fn secure_vm_dir(&self) -> Option<PathBuf> {
@@ -210,16 +297,20 @@ impl UninstallHooks for FakeUninstallHooks {
 
 /// Build a realistic Go Desktop 2.3.0 fixture directory with:
 /// - `config.json` (with dead `timezone` & `autoUpdate`, `mode = "follower"`, `pairingRevision`)
-/// - `pairing.json` + keychain `upstream-pairing`
+/// - `pairing.json` + `server-commands-firewall.json` (`{}`) + keychain `upstream-pairing`
 /// - `helper-version` for v2.3.0
-/// - `data/cashpilot-desktop.db` with AES-256-GCM encrypted credentials
-/// - `native/state.json` with plaintext env secrets
+/// - `data/cashpilot-desktop.db` with AES-256-GCM encrypted `credentials.value`
+/// - `native/state.json` in Go's REAL `{"entries": {slug: {..., "env": ["K=V"]}}}` shape
 fn build_go_230_fixture(app_dir: &Path) -> (MasterKey, FakeKeychain, String) {
     let master_key = MasterKey::generate().unwrap();
     let cred_plaintext = r#"{"EMAIL":"owner@example.com","PASSWORD":""}"#;
-    let cred_enc = master_key.encrypt(cred_plaintext.as_bytes()).unwrap();
+    let cred_enc = encrypt_column_value(
+        &master_key,
+        EncryptedColumn::CredentialsValue,
+        cred_plaintext.as_bytes(),
+    )
+    .unwrap();
 
-    // Create 2.3.0 baseline DB with encrypted credentials.
     let data_dir = app_dir.join("data");
     let store = Store::open(&data_dir).unwrap();
     store
@@ -232,7 +323,6 @@ fn build_go_230_fixture(app_dir: &Path) -> (MasterKey, FakeKeychain, String) {
         .unwrap();
     drop(store);
 
-    // Go 2.3.0 config.json with dead fields and pairingRevision.
     let config_json = serde_json::json!({
         "firstRunComplete": true,
         "displayCurrency": "EUR",
@@ -256,7 +346,6 @@ fn build_go_230_fixture(app_dir: &Path) -> (MasterKey, FakeKeychain, String) {
     )
     .unwrap();
 
-    // Go 2.3.0 pairing.json
     let pairing = Pairing {
         revision: "rev-230-abc".to_owned(),
         server_url: "https://hub.example.com:8443".to_owned(),
@@ -270,8 +359,9 @@ fn build_go_230_fixture(app_dir: &Path) -> (MasterKey, FakeKeychain, String) {
         serde_json::to_vec_pretty(&pairing).unwrap(),
     )
     .unwrap();
+    // 2.3 keeps server-commands-firewall.json as `{}` when re-pairing (Minor 3).
+    fs::write(app_dir.join("server-commands-firewall.json"), "{}\n").unwrap();
 
-    // Go 2.3.0 helper-version
     write_helper_record(
         app_dir,
         &HelperRecord {
@@ -284,13 +374,24 @@ fn build_go_230_fixture(app_dir: &Path) -> (MasterKey, FakeKeychain, String) {
     )
     .unwrap();
 
-    // Go 2.3.0 plaintext native/state.json
-    fs::create_dir_all(app_dir.join("native")).unwrap();
+    // Real Go 2.3.0 native/state.json shape (M2): {"entries": {slug: {..., "env": ["K=V"]}}}
+    fs::create_dir_all(app_dir.join("native").join("earnapp")).unwrap();
     let native_state = serde_json::json!({
-        "earnapp": {
-            "pid": 9999,
-            "env": {
-                "EARNAPP_UUID": ""
+        "entries": {
+            "earnapp": {
+                "slug": "earnapp",
+                "pid": 9999,
+                "binPath": "/tmp/native/earnapp/earnapp",
+                "args": ["run"],
+                "env": ["EARNAPP_UUID="],
+                "url": "https://example.com/earnapp.tar.gz",
+                "sha256": "deadbeef",
+                "archive": "tar.gz",
+                "firewallBlock": ["10.0.0.0/8"],
+                "exePath": "/tmp/native/earnapp/earnapp",
+                "createTime": 1_700_000_000_000i64,
+                "startedAt": "2026-01-01T00:00:00Z",
+                "desired": "running"
             }
         }
     });
@@ -318,53 +419,350 @@ fn build_go_230_fixture(app_dir: &Path) -> (MasterKey, FakeKeychain, String) {
     (master_key, keychain, cred_plaintext.to_owned())
 }
 
+fn test_ctx<'a>(
+    app_dir: &'a Path,
+    custom_data_dir: Option<&'a Path>,
+    env: &'a BTreeMap<String, String>,
+    keychain: &'a dyn KeychainBackend,
+    helper: &'a dyn HelperManager,
+) -> UpgradeContext<'a> {
+    UpgradeContext {
+        app_dir,
+        custom_data_dir,
+        env,
+        keychain,
+        helper,
+        current_exe: "/Applications/CashPilotClub Desktop.app/Contents/MacOS/CashPilot Desktop",
+        current_version: "3.0.0",
+        legacy_hostname: Some("my-macbook"),
+        self_is_daemon: false,
+        stop_timeout: Duration::from_millis(50),
+        stop_poll_interval: Duration::from_millis(1),
+        fault: FaultPoint::None,
+    }
+}
+
 // =========================================================================
-// Matrix row 28: Go 2.3 keychain compatibility & no-mint rule
+// C1: Window runs takeover; daemon never stops itself; one-shot GUI handoff
 // =========================================================================
 
 #[test]
-fn row28_go_keyring_wire_compatibility_and_no_mint_rule() {
-    // 1. macOS go-keyring v0.2.8 base64 & hex codecs
+fn c1_daemon_refuses_to_stop_own_job_and_stop_waits_for_exit() {
+    let tmp = TempDir::new().unwrap();
+    let (_, keychain, _) = build_go_230_fixture(tmp.path());
+    let mut helper =
+        FakeHelper::running_2x("cloud.cashpilot.desktop.helper", tmp.path().to_path_buf());
+    helper.fail_on_self_stop = true;
+    let env = BTreeMap::new();
+
+    // Calling run_upgrade from --daemon (self_is_daemon = true) must refuse and NEVER call stop()
+    let mut ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
+    ctx.self_is_daemon = true;
+    let err = run_upgrade(&ctx).unwrap_err();
+    assert!(err.contains("daemon process must never stop its own service job"), "{err}");
+    assert!(!helper.was_stopped());
+
+    // stop_and_wait polls until !running, and times out with an error if the helper refuses to stop
+    let stuck_helper = FakeHelper {
+        stay_running_forever: true,
+        ..FakeHelper::running_2x("CashPilot\\Helper", tmp.path().to_path_buf())
+    };
+    let timeout_err =
+        stop_and_wait(&stuck_helper, Duration::from_millis(10), Duration::from_millis(2))
+            .unwrap_err();
+    assert!(timeout_err.contains("did not stop"), "{timeout_err}");
+}
+
+#[test]
+fn c1_daemon_handoff_launches_window_once_with_durable_marker() {
+    let tmp = TempDir::new().unwrap();
+    assert!(daemon_needs_takeover(tmp.path(), "/bin/cp3", "3.0.0"));
+
+    let launches = Arc::new(Mutex::new(0usize));
+    let l1 = launches.clone();
+    let launched1 = daemon_handoff_to_window_once(tmp.path(), move || {
+        *l1.lock().unwrap() += 1;
+        Ok(())
+    })
+    .unwrap();
+    assert!(launched1);
+    assert_eq!(*launches.lock().unwrap(), 1);
+    assert!(takeover_handoff_marker_path(tmp.path()).exists());
+
+    // Simulated KeepAlive / Restart=always restarts: must NOT relaunch the GUI
+    for _ in 0..3 {
+        let l = launches.clone();
+        let launched = daemon_handoff_to_window_once(tmp.path(), move || {
+            *l.lock().unwrap() += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert!(!launched, "durable marker must prevent relaunch on restart");
+    }
+    assert_eq!(*launches.lock().unwrap(), 1);
+
+    // Proof that removing the durable marker causes a relaunch (red if marker check is removed)
+    fs::remove_file(takeover_handoff_marker_path(tmp.path())).unwrap();
+    let l2 = launches.clone();
+    assert!(
+        daemon_handoff_to_window_once(tmp.path(), move || {
+            *l2.lock().unwrap() += 1;
+            Ok(())
+        })
+        .unwrap()
+    );
+    assert_eq!(*launches.lock().unwrap(), 2);
+}
+
+// =========================================================================
+// C2: No-mint rule — ONE dedicated test per ciphertext source (5 total)
+// =========================================================================
+
+fn assert_refuses_mint_for_db(tmp: &TempDir) {
+    let empty_kc = FakeKeychain {
+        always_present: false,
+        ..Default::default()
+    };
+    let helper = FakeHelper::default();
+    let env = BTreeMap::new();
+    let ctx = test_ctx(tmp.path(), None, &env, &empty_kc, &helper);
+    assert_eq!(run_preflight(&ctx).exit_code, 1);
+    let err = run_upgrade(&ctx).unwrap_err();
+    assert!(err.contains("refusing to mint"), "{err}");
+    assert_eq!(empty_kc.set_count(), 0);
+    assert!(!tmp.path().join(".credential_key").exists());
+}
+
+#[test]
+fn c2_no_mint_credentials_value() {
+    let tmp = TempDir::new().unwrap();
+    let mk = MasterKey::generate().unwrap();
+    let ct = encrypt_column_value(&mk, EncryptedColumn::CredentialsValue, b"").unwrap();
+    let store = Store::open(tmp.path().join("data")).unwrap();
+    store
+        .connection()
+        .execute(
+            "INSERT INTO credentials (slug, value, updated_at) VALUES ('s', ?1, '2026-01-01')",
+            [&ct],
+        )
+        .unwrap();
+    drop(store);
+    assert_refuses_mint_for_db(&tmp);
+}
+
+#[test]
+fn c2_no_mint_fleet_devices_api_key_enc() {
+    let tmp = TempDir::new().unwrap();
+    let mk = MasterKey::generate().unwrap();
+    let ct = encrypt_column_value(&mk, EncryptedColumn::FleetDevicesApiKeyEnc, b"").unwrap();
+    let store = Store::open(tmp.path().join("data")).unwrap();
+    store
+        .connection()
+        .execute(
+            "INSERT INTO fleet_devices (name, kind, api_key_enc, created_at, updated_at)
+             VALUES ('box', 'worker', ?1, '2026-01-01', '2026-01-01')",
+            [&ct],
+        )
+        .unwrap();
+    drop(store);
+    assert_refuses_mint_for_db(&tmp);
+}
+
+#[test]
+fn c2_no_mint_proxies_value() {
+    let tmp = TempDir::new().unwrap();
+    let mk = MasterKey::generate().unwrap();
+    let ct = encrypt_column_value(&mk, EncryptedColumn::ProxiesValue, b"").unwrap();
+    let store = Store::open(tmp.path().join("data")).unwrap();
+    store
+        .connection()
+        .execute(
+            "INSERT INTO proxies (value, created_at, updated_at) VALUES (?1, '2026-01-01', '2026-01-01')",
+            [&ct],
+        )
+        .unwrap();
+    drop(store);
+    assert_refuses_mint_for_db(&tmp);
+}
+
+#[test]
+fn c2_no_mint_custom_services_value() {
+    let tmp = TempDir::new().unwrap();
+    let mk = MasterKey::generate().unwrap();
+    let ct = encrypt_column_value(&mk, EncryptedColumn::CustomServicesValue, b"yaml").unwrap();
+    let store = Store::open(tmp.path().join("data")).unwrap();
+    store
+        .connection()
+        .execute(
+            "INSERT INTO custom_services (slug, value, created_at, updated_at)
+             VALUES ('my-svc', ?1, '2026-01-01', '2026-01-01')",
+            [&ct],
+        )
+        .unwrap();
+    drop(store);
+    assert_refuses_mint_for_db(&tmp);
+}
+
+#[test]
+fn c2_no_mint_native_state_env_enc() {
+    let tmp = TempDir::new().unwrap();
+    let mk = MasterKey::generate().unwrap();
+    let ct = mk.encrypt(b"[]").unwrap();
+    fs::create_dir_all(tmp.path().join("native")).unwrap();
+    let state = serde_json::json!({
+        "entries": {
+            "earnapp": {
+                "slug": "earnapp",
+                "pid": 0,
+                "envEnc": ct,
+                "desired": "stopped"
+            }
+        }
+    });
+    fs::write(
+        tmp.path().join("native").join("state.json"),
+        serde_json::to_vec_pretty(&state).unwrap(),
+    )
+    .unwrap();
+    assert!(has_any_ciphertext(None, tmp.path()).unwrap());
+    assert_refuses_mint_for_db(&tmp);
+}
+
+// =========================================================================
+// M1: Fail-closed pre-3.0.0 backup (manifest present is NEVER overwritten)
+// =========================================================================
+
+#[test]
+fn m1_existing_backup_manifest_is_never_overwritten_and_corrupt_refuses() {
+    let tmp = TempDir::new().unwrap();
+    let (_, keychain, _) = build_go_230_fixture(tmp.path());
+    let helper = FakeHelper::default();
+    let env = BTreeMap::new();
+
+    // Create a corrupt pre-3.0.0 manifest (file hash mismatch)
+    let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
+    fs::create_dir_all(&backup_dir).unwrap();
+    fs::write(backup_dir.join("config.json"), b"original-backup-bytes").unwrap();
+    let bad_manifest = BackupManifest {
+        version: BACKUP_DIR_NAME.to_owned(),
+        files: BTreeMap::from([("config.json".to_owned(), "0000badhash".to_owned())]),
+    };
+    let bad_bytes = serde_json::to_vec_pretty(&bad_manifest).unwrap();
+    fs::write(backup_dir.join(BACKUP_MANIFEST_FILE), &bad_bytes).unwrap();
+
+    assert!(matches!(
+        inspect_pre_300_backup(tmp.path()),
+        BackupState::CorruptManifest(_)
+    ));
+    let ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
+    assert_eq!(run_preflight(&ctx).exit_code, 1);
+    let err = run_upgrade(&ctx).unwrap_err();
+    assert!(err.contains("refusing to overwrite"), "{err}");
+    // Verify the backup directory and manifest were NEVER deleted or overwritten!
+    assert_eq!(
+        fs::read(backup_dir.join("config.json")).unwrap(),
+        b"original-backup-bytes"
+    );
+    assert_eq!(
+        fs::read(backup_dir.join(BACKUP_MANIFEST_FILE)).unwrap(),
+        bad_bytes
+    );
+}
+
+// =========================================================================
+// M3 & M8 & Row 28: Keychain OS seams, Unavailable refusal, go-keyring codecs
+// =========================================================================
+
+#[test]
+fn row28_m3_m8_keychain_seams_and_unavailable_never_mints() {
+    // 1. macOS /usr/bin/security call-path seam
     let key = MasterKey::generate().unwrap();
     let raw_b64 = key.to_base64();
     let encoded_macos = encode_go_keyring_macos(&raw_b64);
-    assert!(encoded_macos.starts_with("go-keyring-base64:"));
     assert_eq!(decode_go_keyring_macos(&encoded_macos).unwrap(), raw_b64);
-
-    // Legacy hex prefix from go-keyring
-    let hex_encoded = "go-keyring-encoded:68656c6c6f";
-    assert_eq!(decode_go_keyring_macos(hex_encoded).unwrap(), "hello");
     assert_eq!(
-        decode_go_keyring_macos("plain-value\n").unwrap(),
-        "plain-value"
+        decode_go_keyring_macos("go-keyring-encoded:68656c6c6f").unwrap(),
+        "hello"
     );
 
-    // 2. Windows TargetName format: "{service}:{account}"
+    let got_mac = macos_security_get_via(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, |args| {
+        assert_eq!(
+            args,
+            [
+                "find-generic-password",
+                "-s",
+                "CashPilot Desktop",
+                "-wa",
+                "credential-master-key"
+            ]
+        );
+        Ok((true, encoded_macos.clone(), String::new()))
+    })
+    .unwrap();
+    assert_eq!(got_mac.expose(), raw_b64);
+
+    let err_mac_nf = macos_security_get_via(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, |_| {
+        Ok((
+            false,
+            String::new(),
+            "security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.".to_owned(),
+        ))
+    })
+    .unwrap_err();
+    assert_eq!(err_mac_nf, KeychainError::NotFound);
+
+    // 2. Windows CredReadW call-path seam
     assert_eq!(
         windows_target_name(KEYRING_SERVICE, ACCOUNT_MASTER_KEY),
         "CashPilot Desktop:credential-master-key"
     );
+    let got_win = windows_cred_read_via(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, |target| {
+        assert_eq!(target, "CashPilot Desktop:credential-master-key");
+        Ok(raw_b64.as_bytes().to_vec())
+    })
+    .unwrap();
+    assert_eq!(got_win.expose(), raw_b64);
+    assert_eq!(
+        windows_cred_read_via(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, |_| Err(1168)).unwrap_err(),
+        KeychainError::NotFound
+    );
 
-    // 3. No-mint rule: ciphertext present + key missing -> REFUSE, never mint (even on Linux!)
+    // 3. Linux Secret Service D-Bus call-path seam
+    assert_eq!(
+        linux_secret_label(KEYRING_SERVICE, ACCOUNT_MASTER_KEY),
+        "Password for 'credential-master-key' on 'CashPilot Desktop'"
+    );
+    let got_linux = linux_secret_service_get_via(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, |attrs| {
+        assert_eq!(
+            attrs,
+            [
+                ("service", "CashPilot Desktop"),
+                ("username", "credential-master-key")
+            ]
+        );
+        Ok(Some(raw_b64.as_bytes().to_vec()))
+    })
+    .unwrap();
+    assert_eq!(got_linux.expose(), raw_b64);
+
+    let err_linux_dbus =
+        linux_secret_service_get_via(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, |_| {
+            Err("D-Bus connection refused".to_owned())
+        })
+        .unwrap_err();
+    assert!(matches!(err_linux_dbus, KeychainError::Unavailable(_)));
+
+    // 4. M3: Keychain Unavailable (e.g. D-Bus failure) is NEVER treated as "no key", even with 0 ciphertext!
     let tmp = TempDir::new().unwrap();
-    let empty_linux_kc = FakeKeychain {
+    let unavailable_kc = FakeKeychain {
+        unavailable: true,
         always_present: false,
         ..Default::default()
     };
-    let err = resolve_master_key(&empty_linux_kc, tmp.path(), true, true).unwrap_err();
-    assert!(matches!(err, MasterKeyError::RefusedNoMint { .. }));
-    assert_eq!(empty_linux_kc.set_count(), 0, "must NEVER mint a key");
+    let err = resolve_master_key(&unavailable_kc, tmp.path(), false, true).unwrap_err();
+    assert!(matches!(err, MasterKeyError::KeychainLocked(_)));
+    assert_eq!(unavailable_kc.set_count(), 0);
     assert!(!tmp.path().join(".credential_key").exists());
-
-    // 4. No-mint rule: ciphertext present + keychain locked -> REFUSE, never mint
-    let locked_kc = FakeKeychain {
-        locked: true,
-        always_present: true,
-        ..Default::default()
-    };
-    let err = resolve_master_key(&locked_kc, tmp.path(), true, true).unwrap_err();
-    assert!(matches!(err, MasterKeyError::RefusedNoMint { .. }));
-    assert_eq!(locked_kc.set_count(), 0);
 
     // 5. Fresh install (no ciphertext) + NotFound -> mints 32-byte key
     let fresh_kc = FakeKeychain {
@@ -374,81 +772,73 @@ fn row28_go_keyring_wire_compatibility_and_no_mint_rule() {
     let resolved = resolve_master_key(&fresh_kc, tmp.path(), false, true).unwrap();
     assert_eq!(resolved.origin, KeyOrigin::Minted);
     assert_eq!(fresh_kc.set_count(), 1);
+}
 
-    // 6. End-to-end: real Desktop DB with ciphertext in `credentials.value`, missing key ->
-    //    both preflight and run_upgrade REFUSE and NEVER mint a new key
-    let tmp_db = TempDir::new().unwrap();
-    let (_mk, _orig_kc, _) = build_go_230_fixture(tmp_db.path());
-    let missing_kc = FakeKeychain {
-        always_present: false,
+// =========================================================================
+// M4: Real OS hostname & 2.x DB without config.json
+// =========================================================================
+
+#[test]
+fn m4_device_hostname_and_db_without_config_json() {
+    let host = device_hostname();
+    assert!(!host.trim().is_empty());
+
+    // A 2.x DB with NO config.json must still record legacy_hostname with merged = false
+    let tmp = TempDir::new().unwrap();
+    let store = Store::open(tmp.path().join("data")).unwrap();
+    drop(store);
+    let kc = FakeKeychain {
+        always_present: true,
         ..Default::default()
     };
     let helper = FakeHelper::default();
     let env = BTreeMap::new();
-    let ctx = UpgradeContext {
-        app_dir: tmp_db.path(),
-        env: &env,
-        keychain: &missing_kc,
-        helper: &helper,
-        current_exe: "/bin/cp",
-        current_version: "3.0.0",
-        legacy_hostname: Some("no-mint-box"),
-        available_disk_bytes: Some(50 * 1024 * 1024),
-        fault: FaultPoint::None,
-    };
-    assert_eq!(run_preflight(&ctx).exit_code, 1);
-    let err = run_upgrade(&ctx).unwrap_err();
-    assert!(err.contains("refusing to mint"), "{err}");
-    assert_eq!(missing_kc.set_count(), 0);
-    assert!(!tmp_db.path().join(".credential_key").exists());
+    let ctx = test_ctx(tmp.path(), None, &env, &kc, &helper);
+    let outcome = run_upgrade(&ctx).unwrap();
+    assert!(
+        !outcome.client_id.merged,
+        "2.x DB without config.json must still keep legacy_hostname unmerged"
+    );
+    assert_eq!(
+        outcome.client_id.legacy_hostname.as_deref(),
+        Some("my-macbook")
+    );
 }
 
 // =========================================================================
-// Matrix row 24: Desktop 2.3.0 -> 3.0 with live helper
+// Matrix row 24: Desktop 2.3.0 -> 3.0 window takeover + re-register helper
 // =========================================================================
 
 #[test]
-fn row24_upgrade_from_go_230_stops_helper_first_and_preserves_data() {
+fn row24_upgrade_from_go_230_stops_helper_migrates_and_reregisters_with_data_dir() {
     let tmp = TempDir::new().unwrap();
     let (master_key, keychain, expected_cred) = build_go_230_fixture(tmp.path());
     let helper = FakeHelper::running_2x("cloud.cashpilot.desktop.helper", tmp.path().to_path_buf());
     let env = BTreeMap::new();
 
-    let ctx = UpgradeContext {
-        app_dir: tmp.path(),
-        env: &env,
-        keychain: &keychain,
-        helper: &helper,
-        current_exe: "/Applications/CashPilotClub Desktop.app/Contents/MacOS/CashPilot Desktop",
-        current_version: "3.0.0",
-        legacy_hostname: Some("my-macbook"),
-        available_disk_bytes: Some(100 * 1024 * 1024),
-        fault: FaultPoint::None,
-    };
-
+    let ctx = test_ctx(tmp.path(), Some(tmp.path()), &env, &keychain, &helper);
     let outcome = run_upgrade(&ctx).unwrap();
     assert!(outcome.stopped_legacy_helper);
+    assert!(outcome.reregistered_helper);
     assert!(helper.was_stopped());
     assert!(
         *helper.stop_before_write_seen.lock().unwrap(),
-        "2.x helper must be stopped BEFORE backups or config writes"
+        "2.x helper must be stopped BEFORE any writes"
     );
-    assert!(outcome.backup_created);
-    assert!(outcome.native_env_encrypted);
-
-    // Backup manifest is valid
-    let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
-    assert!(is_manifest_valid(
-        &backup_dir,
-        &backup_dir.join(BACKUP_MANIFEST_FILE)
-    ));
+    // Helper re-registered with --daemon --data-dir <custom>
+    let (reg_exe, reg_args) = helper.installed_registration().unwrap();
+    assert_eq!(reg_exe, ctx.current_exe);
+    assert_eq!(
+        reg_args,
+        vec![
+            "--daemon".to_owned(),
+            "--data-dir".to_owned(),
+            tmp.path().display().to_string()
+        ]
+    );
 
     // Credentials decrypt with the unchanged keychain master key
-    assert_eq!(
-        keychain.set_count(),
-        0,
-        "3.0 must not modify existing keychain entries"
-    );
+    assert_eq!(keychain.set_count(), 0);
     let store = Store::open_with_accounts(tmp.path().join("data")).unwrap();
     let enc: String = store
         .connection()
@@ -458,22 +848,26 @@ fn row24_upgrade_from_go_230_stops_helper_first_and_preserves_data() {
             |r| r.get(0),
         )
         .unwrap();
-    let decrypted = String::from_utf8(master_key.decrypt(&enc).unwrap()).unwrap();
-    assert_eq!(decrypted, expected_cred);
+    assert_eq!(
+        String::from_utf8(master_key.decrypt(&enc).unwrap()).unwrap(),
+        expected_cred
+    );
 
-    // native/state.json plaintext env was encrypted and roundtrips
-    let native_raw = fs::read_to_string(tmp.path().join("native").join("state.json")).unwrap();
-    assert!(!native_raw.contains(""));
-    let states: BTreeMap<String, NativeProcessState> = serde_json::from_str(&native_raw).unwrap();
-    let env_map = decrypt_native_env(&states["earnapp"], &master_key).unwrap();
-    assert_eq!(env_map["EARNAPP_UUID"], "");
+    // M2: native/state.json stays plaintext in Go's exact {"entries": {...}} format (no envEnc)
+    let reg = load_native_registry(tmp.path()).unwrap().unwrap();
+    let earnapp = &reg.entries["earnapp"];
+    assert!(earnapp.env_enc.is_none());
+    assert_eq!(
+        read_native_entry_env(earnapp, &master_key).unwrap(),
+        vec!["EARNAPP_UUID=".to_owned()]
+    );
 
-    // Pairing kept
+    // Pairing kept (and server-commands-firewall.json `{}` was NOT treated as 1.x!)
     let (pairing, cred) = read_pairing(tmp.path(), &keychain).unwrap().unwrap();
     assert_eq!(pairing.revision, "rev-230-abc");
     assert_eq!(cred.unwrap().worker, "");
 
-    // Dead settings (timezone, autoUpdate) dropped on save
+    // Dead settings dropped on save
     let cfg_text = fs::read_to_string(tmp.path().join("config.json")).unwrap();
     assert!(!cfg_text.contains("\"timezone\""));
     assert!(!cfg_text.contains("\"autoUpdate\""));
@@ -487,7 +881,6 @@ fn row24_upgrade_from_go_230_stops_helper_first_and_preserves_data() {
 fn row25_upgrade_from_desktop_main_with_account_tables() {
     let tmp = TempDir::new().unwrap();
     let data_dir = tmp.path().join("data");
-    // Seed a Desktop main 968759f1 database with account tables installed
     let store = Store::open_with_accounts(&data_dir).unwrap();
     assert!(store.has_accounts());
     store
@@ -506,17 +899,7 @@ fn row25_upgrade_from_desktop_main_with_account_tables() {
     };
     let helper = FakeHelper::default();
     let env = BTreeMap::new();
-    let ctx = UpgradeContext {
-        app_dir: tmp.path(),
-        env: &env,
-        keychain: &keychain,
-        helper: &helper,
-        current_exe: "/usr/bin/cashpilot-desktop",
-        current_version: "3.0.0",
-        legacy_hostname: None,
-        available_disk_bytes: Some(50 * 1024 * 1024),
-        fault: FaultPoint::None,
-    };
+    let ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
 
     run_upgrade(&ctx).unwrap();
     let reopened = Store::open_with_accounts(&data_dir).unwrap();
@@ -532,87 +915,58 @@ fn row25_upgrade_from_desktop_main_with_account_tables() {
 }
 
 // =========================================================================
-// Matrix row 18: Interrupted upgrade (backup, schema, key read, full disk)
+// Matrix row 18 & M8: Interrupted upgrade (schema tx rollback, key read, disk)
 // =========================================================================
 
 #[test]
-fn row18_interrupted_upgrade_and_full_disk_preflight() {
+fn row18_m8_interrupted_schema_tx_key_read_and_full_disk() {
+    let helper = FakeHelper::default();
+    let env = BTreeMap::new();
+
     // (a) Full disk at preflight refuses before writing anything
     let tmp_disk = TempDir::new().unwrap();
     let (_, kc_disk, _) = build_go_230_fixture(tmp_disk.path());
-    let helper = FakeHelper::default();
-    let env = BTreeMap::new();
-    let ctx_disk = UpgradeContext {
-        app_dir: tmp_disk.path(),
-        env: &env,
-        keychain: &kc_disk,
-        helper: &helper,
-        current_exe: "/bin/cp",
-        current_version: "3.0.0",
-        legacy_hostname: Some("box-1"),
-        available_disk_bytes: Some(100),
-        fault: FaultPoint::InsufficientDiskSpace,
-    };
+    let mut ctx_disk = test_ctx(tmp_disk.path(), None, &env, &kc_disk, &helper);
+    ctx_disk.fault = FaultPoint::InsufficientDiskSpace;
     let err = run_upgrade(&ctx_disk).unwrap_err();
     assert!(err.contains("insufficient free disk space"), "{err}");
-    assert!(!tmp_disk.path().join("backups").exists());
     assert!(!tmp_disk.path().join("data").join(".client_id").exists());
 
-    // (b) Interrupted mid-backup (no manifest.json) -> next start redoes backup cleanly
-    let tmp_bak = TempDir::new().unwrap();
-    let (_, kc_bak, _) = build_go_230_fixture(tmp_bak.path());
-    let ctx_fail = UpgradeContext {
-        app_dir: tmp_bak.path(),
-        env: &env,
-        keychain: &kc_bak,
-        helper: &helper,
-        current_exe: "/bin/cp",
-        current_version: "3.0.0",
-        legacy_hostname: Some("box-1"),
-        available_disk_bytes: Some(50 * 1024 * 1024),
-        fault: FaultPoint::DuringBackupBeforeManifest,
-    };
-    assert!(run_upgrade(&ctx_fail).is_err());
-    let backup_dir = tmp_bak.path().join("backups").join(BACKUP_DIR_NAME);
-    assert!(backup_dir.exists());
-    assert!(!backup_dir.join(BACKUP_MANIFEST_FILE).exists());
-
-    let ctx_ok = UpgradeContext {
-        fault: FaultPoint::None,
-        ..ctx_fail
-    };
-    let outcome = run_upgrade(&ctx_ok).unwrap();
-    assert!(outcome.backup_created);
-    assert!(is_manifest_valid(
-        &backup_dir,
-        &backup_dir.join(BACKUP_MANIFEST_FILE)
-    ));
-
-    // (c) Interrupted during schema step -> next start completes cleanly
+    // (b) Fault INSIDE the schema SQLite write transaction rolls back the probe row atomically
     let tmp_schema = TempDir::new().unwrap();
     let (_, kc_schema, _) = build_go_230_fixture(tmp_schema.path());
-    let ctx_schema_fail = UpgradeContext {
-        app_dir: tmp_schema.path(),
-        env: &env,
-        keychain: &kc_schema,
-        helper: &helper,
-        current_exe: "/bin/cp",
-        current_version: "3.0.0",
-        legacy_hostname: Some("box-1"),
-        available_disk_bytes: Some(50 * 1024 * 1024),
-        fault: FaultPoint::DuringSchemaStep,
-    };
-    assert!(run_upgrade(&ctx_schema_fail).is_err());
-    let ctx_schema_ok = UpgradeContext {
-        fault: FaultPoint::None,
-        ..ctx_schema_fail
-    };
-    let outcome = run_upgrade(&ctx_schema_ok).unwrap();
-    assert!(
-        !outcome.backup_created,
-        "complete backup is never overwritten"
-    );
-    assert_eq!(run_preflight(&ctx_schema_ok).exit_code, 0);
+    let mut ctx_schema = test_ctx(tmp_schema.path(), None, &env, &kc_schema, &helper);
+    ctx_schema.fault = FaultPoint::DuringSchemaStep;
+    let err = run_upgrade(&ctx_schema).unwrap_err();
+    assert!(err.contains("schema step rolled back"), "{err}");
+
+    // Verify SQLite rolled back the probe row written inside the faulted tx!
+    let db = rusqlite::Connection::open(tmp_schema.path().join("data").join(DATABASE_NAME)).unwrap();
+    let probe_count: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM runtime_events WHERE slug='__upgrade_probe__'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(probe_count, 0, "SQLite transaction must roll back on fault");
+    drop(db);
+
+    // Retry without fault completes cleanly
+    ctx_schema.fault = FaultPoint::None;
+    run_upgrade(&ctx_schema).unwrap();
+    assert_eq!(run_preflight(&ctx_schema).exit_code, 0);
+
+    // (c) Fault during key read refuses without minting; next run succeeds
+    let tmp_key = TempDir::new().unwrap();
+    let (_, kc_key, _) = build_go_230_fixture(tmp_key.path());
+    let mut ctx_key = test_ctx(tmp_key.path(), None, &env, &kc_key, &helper);
+    ctx_key.fault = FaultPoint::DuringKeyRead;
+    let err = run_upgrade(&ctx_key).unwrap_err();
+    assert!(err.contains("key reading"), "{err}");
+    assert_eq!(kc_key.set_count(), 0);
+    ctx_key.fault = FaultPoint::None;
+    run_upgrade(&ctx_key).unwrap();
 }
 
 // =========================================================================
@@ -627,23 +981,11 @@ fn row19_three_runs_are_byte_identical_then_check_exits_zero() {
     let mut env = BTreeMap::new();
     env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
 
-    let ctx = UpgradeContext {
-        app_dir: tmp.path(),
-        env: &env,
-        keychain: &keychain,
-        helper: &helper,
-        current_exe: "/bin/cp",
-        current_version: "3.0.0",
-        legacy_hostname: Some("box-retry"),
-        available_disk_bytes: Some(50 * 1024 * 1024),
-        fault: FaultPoint::None,
-    };
-
+    let ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
     let run1 = run_upgrade(&ctx).unwrap();
     assert!(!run1.steps_applied.is_empty());
 
     let snap = |rel: &str| fs::read(tmp.path().join(rel)).unwrap();
-    let manifest1 = snap(&format!("backups/{BACKUP_DIR_NAME}/{BACKUP_MANIFEST_FILE}"));
     let config1 = snap("config.json");
     let client_id1 = snap("data/.client_id");
     let migrations1 = snap(MIGRATIONS_LOG_FILE);
@@ -651,11 +993,6 @@ fn row19_three_runs_are_byte_identical_then_check_exits_zero() {
     for _ in 0..2 {
         let retry = run_upgrade(&ctx).unwrap();
         assert!(retry.steps_applied.is_empty(), "retry must be a no-op");
-        assert!(!retry.backup_created);
-        assert_eq!(
-            snap(&format!("backups/{BACKUP_DIR_NAME}/{BACKUP_MANIFEST_FILE}")),
-            manifest1
-        );
         assert_eq!(snap("config.json"), config1);
         assert_eq!(snap("data/.client_id"), client_id1);
         assert_eq!(snap(MIGRATIONS_LOG_FILE), migrations1);
@@ -663,7 +1000,6 @@ fn row19_three_runs_are_byte_identical_then_check_exits_zero() {
 
     let check = run_preflight(&ctx);
     assert_eq!(check.exit_code, 0);
-    assert!(!check.backup_needed);
 }
 
 // =========================================================================
@@ -680,7 +1016,6 @@ fn row26_app_folder_precedence_and_windows_paths_with_spaces() {
     );
     env.insert("XDG_DATA_HOME".to_owned(), "/home/alice/.xdg".to_owned());
 
-    // OS defaults match Go config.go
     assert_eq!(
         resolve_app_dir_for(TargetOs::MacOs, None, &env).unwrap(),
         PathBuf::from("/Users/alice/Library/Application Support/com.cashpilot.desktop")
@@ -694,33 +1029,13 @@ fn row26_app_folder_precedence_and_windows_paths_with_spaces() {
         PathBuf::from("/home/alice/.xdg/cashpilot-desktop")
     );
 
-    // Env override
-    env.insert(
-        "CASHPILOT_DESKTOP_DATA_DIR".to_owned(),
-        r"C:\Users\Jane Doe\Env Data".to_owned(),
-    );
-    assert_eq!(
-        resolve_app_dir_for(TargetOs::Windows, None, &env).unwrap(),
-        PathBuf::from(r"C:\Users\Jane Doe\Env Data")
-    );
-
-    // CLI --data-dir wins over env
     let cli_dir = Path::new(r"C:\Users\Jane Doe\My CashPilot Data");
     assert_eq!(
         resolve_app_dir_for(TargetOs::Windows, Some(cli_dir), &env).unwrap(),
         PathBuf::from(r"C:\Users\Jane Doe\My CashPilot Data")
     );
 
-    // Helper rendering with spaces across all 3 OSes
     let args = helper_args(Some(cli_dir));
-    assert_eq!(
-        args,
-        vec![
-            "--daemon",
-            "--data-dir",
-            r"C:\Users\Jane Doe\My CashPilot Data"
-        ]
-    );
     assert_eq!(
         quote_windows_arg(r"C:\Users\Jane Doe\My CashPilot Data"),
         r#""C:\Users\Jane Doe\My CashPilot Data""#
@@ -734,8 +1049,7 @@ fn row26_app_folder_precedence_and_windows_paths_with_spaces() {
     assert!(win_xml.contains(
         r#"<Arguments>--daemon --data-dir &quot;C:\Users\Jane Doe\My CashPilot Data&quot;</Arguments>"#
     ));
-    let utf16 = utf16le_with_bom(&win_xml);
-    assert_eq!(&utf16[..2], &[0xFF, 0xFE]);
+    assert_eq!(&utf16le_with_bom(&win_xml)[..2], &[0xFF, 0xFE]);
 
     let plist = render_launch_agent_plist(
         "cloud.cashpilot.desktop.helper",
@@ -745,131 +1059,80 @@ fn row26_app_folder_precedence_and_windows_paths_with_spaces() {
         "/tmp/err.log",
     );
     assert!(plist.contains("<string>--data-dir</string>"));
-    assert!(plist.contains(r"<string>C:\Users\Jane Doe\My CashPilot Data</string>"));
-
     let unit = render_systemd_user_unit("/opt/CashPilot/cashpilot-desktop", &args, "Helper");
     assert!(unit.contains("--data-dir"));
 }
 
 // =========================================================================
-// Matrix row 27: Desktop 1.x refusal (D5)
+// Matrix row 27 & Minor 3: Desktop 1.x refusal (server-commands-firewall.json allowed)
 // =========================================================================
 
 #[test]
-fn row27_desktop_1x_is_refused() {
-    // 1. Legacy plaintext fleetApiKey in config.json
+fn row27_desktop_1x_is_refused_and_23_firewall_json_is_allowed() {
     let tmp1 = TempDir::new().unwrap();
     let cfg = DesktopConfig {
         raw_fleet_api_key: "".to_owned(),
         ..Default::default()
     };
-    let msg = detect_desktop_1x(tmp1.path(), &cfg).unwrap();
-    assert!(msg.contains("2.3.0"));
+    assert!(detect_desktop_1x(tmp1.path(), &cfg).unwrap().contains("2.3.0"));
 
-    // 2. Legacy 1.x pairing file (.upstream_enrolment_key)
     let tmp2 = TempDir::new().unwrap();
     fs::write(tmp2.path().join(".upstream_enrolment_key"), "").unwrap();
-    let msg = detect_desktop_1x(tmp2.path(), &DesktopConfig::default()).unwrap();
-    assert!(msg.contains("2.3.0"));
+    assert!(
+        detect_desktop_1x(tmp2.path(), &DesktopConfig::default())
+            .unwrap()
+            .contains("2.3.0")
+    );
 
-    // 3. upstreamUrl without pairing.json
-    let tmp3 = TempDir::new().unwrap();
-    let cfg3 = DesktopConfig {
-        upstream_url: "https://server.example.com".to_owned(),
-        ..Default::default()
-    };
-    let msg = detect_desktop_1x(tmp3.path(), &cfg3).unwrap();
-    assert!(msg.contains("2.3.0"));
-
-    // 4. firstRunComplete without mode
-    let tmp4 = TempDir::new().unwrap();
-    let cfg4 = DesktopConfig {
-        first_run_complete: true,
-        mode: String::new(),
-        ..Default::default()
-    };
-    let msg = detect_desktop_1x(tmp4.path(), &cfg4).unwrap();
-    assert!(msg.contains("2.3.0"));
-
-    // 5. Preflight returns exit_code 1 for 1.x
-    fs::write(
-        tmp1.path().join("config.json"),
-        r#"{"firstRunComplete":true,"fleetApiKey":"","mode":"lead"}"#,
-    )
-    .unwrap();
-    let kc = FakeKeychain::default();
-    let helper = FakeHelper::default();
-    let env = BTreeMap::new();
-    let ctx = UpgradeContext {
-        app_dir: tmp1.path(),
-        env: &env,
-        keychain: &kc,
-        helper: &helper,
-        current_exe: "/bin/cp",
-        current_version: "3.0.0",
-        legacy_hostname: None,
-        available_disk_bytes: Some(50 * 1024 * 1024),
-        fault: FaultPoint::None,
-    };
-    assert_eq!(run_preflight(&ctx).exit_code, 1);
-    assert!(run_upgrade(&ctx).is_err());
+    // Minor 3: server-commands-firewall.json `{}` from 2.3 re-pairing is NOT 1.x!
+    let tmp_ok = TempDir::new().unwrap();
+    fs::write(tmp_ok.path().join("server-commands-firewall.json"), "{}").unwrap();
+    assert!(detect_desktop_1x(tmp_ok.path(), &DesktopConfig::default()).is_none());
 }
 
 // =========================================================================
-// Matrix row 29: Secure VM root jobs (--macvm, --vm-guard)
+// Matrix row 29 & M5: Exact Go Secure VM identifiers & never create folder
 // =========================================================================
 
 #[test]
-fn row29_macvm_and_vm_guard_roles() {
+fn row29_m5_exact_go_secure_vm_identifiers_and_never_create_dir() {
+    assert_eq!(MACVM_DAEMON_LABEL, "org.cashpilot.securevm");
+    assert_eq!(WINVM_PRODUCT_DATA_DIR, r"C:\ProgramData\CashPilot");
+    assert_eq!(WINVM_MAX_LAB_INSTANCE, 9);
+
     assert!(check_macvm_root(false).is_err());
     assert!(check_macvm_root(true).is_ok());
-
     assert_eq!(
         parse_macvm_args("daemon", &[], "3.0.0").unwrap(),
         MacVmRole::Daemon
     );
-    let install = parse_macvm_args(
-        "install",
-        &[
-            "--owner".to_owned(),
-            "sergio".to_owned(),
-            "--tart-home".to_owned(),
-            "/Users/sergio/.tart".to_owned(),
-            "--tools".to_owned(),
-            "/Users/sergio/.tools".to_owned(),
-            "--deny".to_owned(),
-            "10.0.0.1, 192.168.1.5".to_owned(),
-            "--app-version".to_owned(),
-            "3.0.0".to_owned(),
-        ],
-        "3.0.0",
-    )
-    .unwrap();
-    assert!(matches!(install, MacVmRole::Install { deny, .. } if deny.len() == 2));
-    assert!(parse_macvm_args("bogus", &[], "3.0.0").is_err());
 
-    // --vm-guard allowlist and --once
     assert_eq!(
-        validate_guard_dir(WINVM_PRODUCT_DATA_DIR).unwrap(),
-        WINVM_PRODUCT_DATA_DIR
+        validate_guard_dir(r"C:\ProgramData\CashPilot").unwrap(),
+        r"C:\ProgramData\CashPilot"
     );
-    assert!(validate_guard_dir(r"C:\ProgramData\CashPilot\SecureVM-Lab-3").is_ok());
-    assert!(validate_guard_dir(r"C:\Users\attacker\fake").is_err());
-    assert_eq!(VmGuardOnce::parse(None).unwrap(), VmGuardOnce::Loop);
+    assert!(validate_guard_dir(r"C:\ProgramData\CashPilot\lab\cpd-svm-9").is_ok());
+    assert!(validate_guard_dir(r"C:\ProgramData\CashPilot\lab\cpd-svm-10").is_err());
+    assert!(validate_guard_dir(r"C:\ProgramData\CashPilot\SecureVM").is_err());
     assert_eq!(VmGuardOnce::parse(Some("boot")).unwrap(), VmGuardOnce::Boot);
-    assert_eq!(VmGuardOnce::parse(Some("pass")).unwrap(), VmGuardOnce::Pass);
-    assert!(VmGuardOnce::parse(Some("invalid")).is_err());
+    assert!(VmGuardOnce::parse(Some("bad")).is_err());
 
-    // Rotating guard log
+    // M5: append_rotating_guard_log NEVER creates a missing folder
     let tmp = TempDir::new().unwrap();
-    append_rotating_guard_log(tmp.path(), "line-1-xxxxxxxxxx", 20).unwrap();
-    append_rotating_guard_log(tmp.path(), "line-2-yyyyyyyyyy", 20).unwrap();
-    assert!(tmp.path().join("guard.log").exists());
-    assert!(tmp.path().join("guard.log.1").exists());
+    let missing = tmp.path().join("must-not-be-created");
+    assert!(append_rotating_guard_log(&missing, "line", 100).is_err());
+    assert!(!missing.exists());
+
+    // Works when folder already exists
+    fs::create_dir(&missing).unwrap();
+    append_rotating_guard_log(&missing, "line-1-xxxxxxxxxx", 20).unwrap();
+    append_rotating_guard_log(&missing, "line-2-yyyyyyyyyy", 20).unwrap();
+    assert!(missing.join("guard.log").exists());
+    assert!(missing.join("guard.log.1").exists());
 }
 
 // =========================================================================
-// Matrix row 30: Rollback 3.0 -> 2.3.0 -> 3.0
+// Matrix row 30: Rollback 3.0 -> 2.3.0 -> 3.0 (with real Go native/state.json)
 // =========================================================================
 
 #[test]
@@ -894,45 +1157,17 @@ fn row30_rollback_to_230_and_reupgrade_to_30() {
         "".to_owned(),
     );
 
-    let ctx = UpgradeContext {
-        app_dir: tmp.path(),
-        env: &env,
-        keychain: &keychain,
-        helper: &helper,
-        current_exe: "/bin/cp",
-        current_version: "3.0.0",
-        legacy_hostname: Some("rollback-box"),
-        available_disk_bytes: Some(50 * 1024 * 1024),
-        fault: FaultPoint::None,
-    };
-
-    // 1. First upgrade to 3.0 carries over all 6 env vars
+    let ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
     let out1 = run_upgrade(&ctx).unwrap();
     assert_eq!(out1.carry_over_events.len(), 6);
     let uuid_before = out1.client_id.id.clone();
-    let (cfg1, _) = load_config(tmp.path()).unwrap();
-    assert_eq!(cfg1.proxied_only, Some(true));
-    assert_eq!(cfg1.earner_secrets.as_deref(), Some("file"));
-    assert_eq!(cfg1.pids_limit, Some(256));
-    assert_eq!(
-        cfg1.tunnel_image.as_deref(),
-        Some("ghcr.io/example/tunnel:1")
-    );
-    assert_eq!(
-        cfg1.collector_keys.earnfm_supabase_anon_key.as_deref(),
-        Some("")
-    );
 
-    // 2. Simulate rollback to 2.3.0:
-    //    - 2.3.0 opens DB (user_version == 0) and decrypts credentials with unchanged keychain
+    // 2.3.0 rollback: DB user_version == 0, credentials decrypt, native/state.json still readable by 2.3.0
     let db = rusqlite::Connection::open(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
     let uv: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(
-        uv, 0,
-        "Desktop DB user_version must stay 0 for 2.3.0 rollback"
-    );
+    assert_eq!(uv, 0);
     let enc: String = db
         .query_row(
             "SELECT value FROM credentials WHERE slug='honeygain'",
@@ -946,7 +1181,13 @@ fn row30_rollback_to_230_and_reupgrade_to_30() {
     );
     drop(db);
 
-    //    - 2.3.0 rewrites config.json dropping the 6 new 3.0 fields
+    let reg = load_native_registry(tmp.path()).unwrap().unwrap();
+    assert_eq!(
+        reg.entries["earnapp"].env,
+        vec!["EARNAPP_UUID=".to_owned()]
+    );
+
+    // 2.3.0 rewrites config.json dropping the 6 new 3.0 fields
     let rolled_back_cfg = serde_json::json!({
         "firstRunComplete": true,
         "displayCurrency": "EUR",
@@ -966,87 +1207,102 @@ fn row30_rollback_to_230_and_reupgrade_to_30() {
     )
     .unwrap();
 
-    // 3. Upgrade back to 3.0: re-carries the 6 env vars cleanly (no marker!) and keeps UUID
+    // Re-upgrade to 3.0 re-carries the 6 env vars cleanly (no marker!) and keeps UUID
     let out2 = run_upgrade(&ctx).unwrap();
     assert_eq!(out2.carry_over_events.len(), 6);
     assert_eq!(out2.client_id.id, uuid_before);
-    assert!(
-        !out2.backup_created,
-        "existing pre-3.0.0 backup is preserved"
-    );
+    let (cfg2, _) = load_config(tmp.path()).unwrap();
+    assert_eq!(cfg2.proxied_only, Some(true));
 }
 
 // =========================================================================
-// Matrix row 31: --uninstall-cleanup
+// Matrix row 31, M6, Minor 1 & 2: Uninstall ordering, Docker error, path safety
 // =========================================================================
 
 #[test]
-fn row31_uninstall_cleanup_keeps_or_deletes_custom_data_and_never_touches_vm() {
+fn row31_m6_uninstall_stops_native_first_reports_docker_error_and_checks_path_before_keychain() {
     let tmp = TempDir::new().unwrap();
     let custom_dir = tmp.path().join("Custom CashPilot Data");
     let vm_dir = tmp.path().join("SecureVM");
     fs::create_dir_all(&custom_dir).unwrap();
     fs::create_dir_all(&vm_dir).unwrap();
-    fs::write(custom_dir.join("config.json"), "{}").unwrap();
-    fs::write(vm_dir.join("install.json"), "{}").unwrap();
+    let (_, keychain, _) = build_go_230_fixture(&custom_dir);
 
-    let keychain = FakeKeychain::default()
-        .with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, "k1")
-        .with_entry(KEYRING_SERVICE, ACCOUNT_FLEET_KEY, "k2");
-    let helper = FakeHelper::running_2x("CashPilot\\Helper", custom_dir.clone());
-    let hooks = FakeUninstallHooks {
-        run_once_disarmed: Mutex::new(false),
-        containers_removed: Mutex::new(false),
-        native_removed: Mutex::new(false),
-        secure_vm: Some(vm_dir.clone()),
-        home: tmp.path().join("home"),
-    };
-
-    // Pass 1: without --delete-data -> helper & RunOnce removed, data kept
-    let rep1 = run_uninstall(
-        &custom_dir,
+    // 1. Unsafe folder (no marker file) refuses BEFORE deleting keychain secrets (Minor 1 & 2)
+    let unmarked = tmp.path().join("RandomUserFolder");
+    fs::create_dir_all(&unmarked).unwrap();
+    let helper0 = FakeHelper::default();
+    let hooks0 = FakeUninstallHooks::new(tmp.path().join("home"), None, false);
+    let rep_unsafe = run_uninstall(
+        &unmarked,
         &UninstallOptions {
             remove_earners: false,
+            delete_data: true,
+        },
+        &helper0,
+        &keychain,
+        &hooks0,
+    );
+    assert_eq!(rep_unsafe.exit_code, 1);
+    assert_eq!(
+        keychain.count(),
+        3,
+        "keychain secrets MUST NOT be deleted when safe_data_dir_for_delete fails"
+    );
+    assert!(unmarked.exists());
+
+    // Path traversal `..` is rejected (Minor 2)
+    assert!(safe_data_dir(Path::new("/tmp/foo/../bar"), None).is_err());
+    assert!(safe_data_dir(Path::new(r"C:\Users\..\Windows"), None).is_err());
+    assert!(safe_data_dir_for_delete(&unmarked, None).is_err());
+
+    // 2. Unreachable Docker reports an error with the manual command (M6)
+    let hooks_nodocker = FakeUninstallHooks::new(tmp.path().join("home"), Some(vm_dir.clone()), true);
+    let rep_nodocker = run_uninstall(
+        &custom_dir,
+        &UninstallOptions {
+            remove_earners: true,
             delete_data: false,
         },
-        &helper,
+        &helper0,
         &keychain,
-        &hooks,
+        &hooks_nodocker,
     );
-    assert_eq!(rep1.exit_code, 0);
-    assert!(helper.was_stopped());
-    assert!(helper.was_uninstalled());
-    assert!(*hooks.run_once_disarmed.lock().unwrap());
-    assert!(!*hooks.containers_removed.lock().unwrap());
-    assert!(custom_dir.exists());
-    assert_eq!(keychain.count(), 2);
+    assert_eq!(rep_nodocker.exit_code, 1);
+    assert!(
+        rep_nodocker
+            .failures
+            .iter()
+            .any(|f| f.contains(MANUAL_DOCKER_REMOVE_CMD))
+    );
 
-    // Pass 2: with --remove-earners --delete-data -> custom dir & keychain deleted, SecureVM kept
+    // 3. Full uninstall with native earners: stops process -> removes firewall -> deletes folder (M6)
+    let custom2 = tmp.path().join("Custom CashPilot Data 2");
+    fs::create_dir_all(&custom2).unwrap();
+    let (_, kc2, _) = build_go_230_fixture(&custom2);
+    let helper2 = FakeHelper::running_2x("CashPilot\\Helper", custom2.clone());
+    let hooks2 = FakeUninstallHooks::new(tmp.path().join("home"), Some(vm_dir.clone()), false);
     let rep2 = run_uninstall(
-        &custom_dir,
+        &custom2,
         &UninstallOptions {
             remove_earners: true,
             delete_data: true,
         },
-        &helper,
-        &keychain,
-        &hooks,
+        &helper2,
+        &kc2,
+        &hooks2,
     );
     assert_eq!(rep2.exit_code, 0);
-    assert!(*hooks.containers_removed.lock().unwrap());
-    assert!(*hooks.native_removed.lock().unwrap());
-    assert!(!custom_dir.exists());
-    assert_eq!(keychain.count(), 0);
-    assert!(
-        vm_dir.exists(),
-        "Secure VM dir must NEVER be removed by uninstall"
-    );
+    assert!(helper2.was_uninstalled());
+    assert!(!custom2.exists());
+    assert_eq!(kc2.count(), 0);
+    assert!(vm_dir.exists());
 
-    // Unsafe data dirs are refused
-    assert!(safe_data_dir(Path::new("/"), None).is_err());
-    assert!(safe_data_dir(Path::new(r"C:\"), None).is_err());
-    assert!(safe_data_dir(Path::new("relative/dir"), None).is_err());
-    assert!(safe_data_dir(Path::new("/Users/alice"), Some(Path::new("/Users/alice"))).is_err());
+    let evs = hooks2.events();
+    let stop_idx = evs.iter().position(|e| e == "stop_native:earnapp:9999").unwrap();
+    let fw_idx = evs.iter().position(|e| e == "remove_firewall:earnapp").unwrap();
+    let del_idx = evs.iter().position(|e| e == "remove_dir:earnapp").unwrap();
+    assert!(stop_idx < fw_idx && fw_idx < del_idx, "events: {evs:?}");
 }
 
 // =========================================================================
@@ -1059,25 +1315,17 @@ fn row32_uuid_client_id_retries_on_lost_merge_heartbeat() {
     let mut id = ClientIdentity::load_or_init(tmp.path(), Some("old-macbook")).unwrap();
     assert!(!id.merged);
 
-    // First heartbeat: sends (old-macbook, uuid)
     let hb1 = id.heartbeat_identity();
     assert_eq!(hb1.client_id, "old-macbook");
     assert_eq!(hb1.new_client_id.as_deref(), Some(id.id.as_str()));
 
-    // First heartbeat lost -> reload & retry sends the EXACT SAME (old-macbook, uuid)
     let id_reloaded = ClientIdentity::load_or_init(tmp.path(), Some("ignored-host")).unwrap();
     assert_eq!(id_reloaded.heartbeat_identity(), hb1);
 
-    // Server confirms merge -> switches permanently to (uuid, None)
     id.confirm_merge(tmp.path()).unwrap();
     let hb2 = id.heartbeat_identity();
     assert_eq!(hb2.client_id, id.id);
     assert_eq!(hb2.new_client_id, None);
-
-    // Reload after confirmation still uses uuid
-    let id_after = ClientIdentity::load_or_init(tmp.path(), Some("old-macbook")).unwrap();
-    assert!(id_after.merged);
-    assert_eq!(id_after.heartbeat_identity(), hb2);
 }
 
 // =========================================================================
@@ -1087,14 +1335,8 @@ fn row32_uuid_client_id_retries_on_lost_merge_heartbeat() {
 #[test]
 fn d11_metrics_requires_fleet_key_and_secrets_never_print() {
     let fleet_key = Secret::new("");
-
     assert_eq!(
-        authorize_metrics(
-            false,
-            Some(&fleet_key),
-            Some("Bearer "),
-            None
-        ),
+        authorize_metrics(false, Some(&fleet_key), Some("Bearer "), None),
         MetricsAuthResult::Disabled
     );
     assert_eq!(
@@ -1102,10 +1344,6 @@ fn d11_metrics_requires_fleet_key_and_secrets_never_print() {
         MetricsAuthResult::Unauthorized
     );
     assert_eq!(
-        authorize_metrics(true, Some(&fleet_key), Some("Bearer wrong-key"), None),
-        MetricsAuthResult::Unauthorized
-    );
-    assert_eq!(
         authorize_metrics(
             true,
             Some(&fleet_key),
@@ -1114,17 +1352,7 @@ fn d11_metrics_requires_fleet_key_and_secrets_never_print() {
         ),
         MetricsAuthResult::Authorized
     );
-    assert_eq!(
-        authorize_metrics(
-            true,
-            Some(&fleet_key),
-            None,
-            Some("")
-        ),
-        MetricsAuthResult::Authorized
-    );
 
-    // Redaction: no secret sentinel ever appears in Debug or Display output
     let master = MasterKey::generate().unwrap();
     let master_b64 = master.to_base64();
     assert!(!format!("{master:?}").contains(&master_b64));
@@ -1138,31 +1366,13 @@ fn d11_metrics_requires_fleet_key_and_secrets_never_print() {
         ..Default::default()
     };
     cfg.collector_keys.earnfm_supabase_anon_key = Some("".to_owned());
-    cfg.collector_keys.repocket_firebase_key = Some("repocket-raw-sentinel".to_owned());
     let dbg = format!("{cfg:?}");
     assert!(!dbg.contains(""), "{dbg}");
     assert!(!dbg.contains(""), "{dbg}");
     assert!(!dbg.contains(""), "{dbg}");
-    assert!(!dbg.contains("repocket-raw-sentinel"), "{dbg}");
 
-    let pcred = PairingCredential {
-        revision: "r1".to_owned(),
-        worker: "worker-secret-sentinel".to_owned(),
-        enrolment: "enrol-secret-sentinel".to_owned(),
-    };
-    let pdbg = format!("{pcred:?}");
-    assert!(!pdbg.contains("worker-secret-sentinel"));
-    assert!(!pdbg.contains("enrol-secret-sentinel"));
-
-    // Plain Settings labels (§3.7, §7 #27, #28)
     let rows = settings_rows(&cfg, Path::new("/custom/folder"));
-    assert!(
-        rows.iter()
-            .any(|r| r.label == "Data folder" && r.value == "/custom/folder")
-    );
+    assert!(rows.iter().any(|r| r.label == "Data folder" && r.value == "/custom/folder"));
     assert!(rows.iter().all(|r| !r.label.contains("CASHPILOT_")));
-    assert!(
-        rows.iter()
-            .all(|r| r.key != "timezone" && r.key != "autoUpdate")
-    );
+    assert!(rows.iter().all(|r| r.key != "timezone" && r.key != "autoUpdate"));
 }

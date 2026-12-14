@@ -1,19 +1,23 @@
 //! `--uninstall-cleanup [--remove-earners] [--delete-data] [--data-dir <path>]`
-//! (§7 #26, matrix rows 26 & 31).
+//! (§7 #26, M6, Minor 1, Minor 2, matrix rows 26 & 31).
 //!
 //! Mirrors Go `uninstall.go`:
 //! - Always stops & removes the background helper and disarms the Windows RunOnce entry.
-//! - Removes earner containers only with `--remove-earners`.
-//! - Removes native earners with either `--remove-earners` or `--delete-data`.
-//! - Deletes keychain secrets and the (custom or default) app data folder only with
-//!   `--delete-data`, guarded by `safe_data_dir`.
+//! - Removes earner containers only with `--remove-earners` (reporting unreachable Docker as
+//!   an error with the manual cleanup command, M6).
+//! - Stops native earners and removes their firewall rules BEFORE deleting native folders (M6).
+//! - Validates `safe_data_dir_for_delete` BEFORE deleting keychain secrets or the folder (Minor 1 & 2).
 //! - Never removes the Secure VM data folder.
 
+use crate::crypto::load_native_registry;
 use crate::helper::HelperManager;
 use crate::keychain::{KeychainBackend, delete_all_keychain_secrets};
-use crate::paths::safe_data_dir;
+use crate::paths::safe_data_dir_for_delete;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+pub const MANUAL_DOCKER_REMOVE_CMD: &str =
+    "docker rm -f $(docker ps -aq --filter label=cashpilot.runtime=existing-docker)";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UninstallOptions {
@@ -33,7 +37,8 @@ pub struct UninstallReport {
 pub trait UninstallHooks {
     fn disarm_run_once(&self) -> Result<(), String>;
     fn remove_containers(&self) -> Result<Vec<String>, String>;
-    fn remove_native_earners(&self, app_dir: &Path) -> Result<Vec<String>, String>;
+    fn stop_native_process(&self, slug: &str, pid: i32) -> Result<(), String>;
+    fn remove_native_firewall(&self, slug: &str, bin_path: &str) -> Result<(), String>;
     fn remove_dir_all(&self, dir: &Path) -> Result<(), String> {
         if dir.exists() {
             fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
@@ -44,6 +49,20 @@ pub trait UninstallHooks {
         None
     }
     fn user_home(&self) -> Option<PathBuf> {
+        user_home_dir()
+    }
+}
+
+/// Read the user's home directory, preferring `USERPROFILE` on Windows (Minor 2).
+pub fn user_home_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    {
+        std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(PathBuf::from)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
         std::env::var_os("HOME")
             .or_else(|| std::env::var_os("USERPROFILE"))
             .map(PathBuf::from)
@@ -89,12 +108,17 @@ impl UninstallHooks for LiveUninstallHooks {
                 "--filter",
                 "label=cashpilot.runtime=existing-docker",
             ])
-            .output();
-        let Ok(list) = list else {
-            return Ok(Vec::new());
-        };
+            .output()
+            .map_err(|e| {
+                format!(
+                    "Docker is unreachable ({e}); remove containers manually with: {MANUAL_DOCKER_REMOVE_CMD}"
+                )
+            })?;
         if !list.status.success() {
-            return Ok(Vec::new());
+            let stderr = String::from_utf8_lossy(&list.stderr).trim().to_owned();
+            return Err(format!(
+                "Docker is unreachable ({stderr}); remove containers manually with: {MANUAL_DOCKER_REMOVE_CMD}"
+            ));
         }
         let ids: Vec<String> = String::from_utf8_lossy(&list.stdout)
             .lines()
@@ -110,33 +134,140 @@ impl UninstallHooks for LiveUninstallHooks {
         for id in &ids {
             cmd.arg(id);
         }
-        let out = cmd.output().map_err(|e| e.to_string())?;
+        let out = cmd.output().map_err(|e| {
+            format!(
+                "failed to remove Docker containers ({e}); run manually: {MANUAL_DOCKER_REMOVE_CMD}"
+            )
+        })?;
         if !out.status.success() {
-            return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+            return Err(format!(
+                "failed to remove Docker containers ({stderr}); run manually: {MANUAL_DOCKER_REMOVE_CMD}"
+            ));
         }
         Ok(ids)
     }
 
-    fn remove_native_earners(&self, app_dir: &Path) -> Result<Vec<String>, String> {
-        let native_dir = app_dir.join("native");
-        if !native_dir.exists() {
-            return Ok(Vec::new());
+    fn stop_native_process(&self, _slug: &str, pid: i32) -> Result<(), String> {
+        if pid <= 0 {
+            return Ok(());
         }
-        let mut removed = Vec::new();
-        for entry in fs::read_dir(&native_dir).map_err(|e| e.to_string())? {
-            let entry = entry.map_err(|e| e.to_string())?;
-            let path = entry.path();
-            if path.is_dir() {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                fs::remove_dir_all(&path).map_err(|e| e.to_string())?;
-                removed.push(name);
+        #[cfg(unix)]
+        #[allow(unsafe_code)]
+        {
+            let rc = unsafe { libc::kill(pid, libc::SIGTERM) };
+            if rc != 0 {
+                let err = std::io::Error::last_os_error();
+                if err.raw_os_error() != Some(libc::ESRCH) {
+                    return Err(format!("failed to stop pid {pid}: {err}"));
+                }
             }
+            Ok(())
         }
-        let state = native_dir.join("state.json");
-        if state.exists() {
-            let _ = fs::remove_file(&state);
+        #[cfg(windows)]
+        {
+            let out = std::process::Command::new("taskkill")
+                .args(["/PID", &pid.to_string(), "/F"])
+                .output()
+                .map_err(|e| format!("failed to run taskkill for pid {pid}: {e}"))?;
+            if !out.status.success() {
+                let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
+                if !stderr.contains("not found") {
+                    return Err(format!("taskkill pid {pid} failed: {}", stderr.trim()));
+                }
+            }
+            Ok(())
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            Ok(())
+        }
+    }
+
+    fn remove_native_firewall(&self, slug: &str, _bin_path: &str) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            let rule_name = format!("CashPilot-Native-{slug}");
+            let out = std::process::Command::new("netsh")
+                .args([
+                    "advfirewall",
+                    "firewall",
+                    "delete",
+                    "rule",
+                    &format!("name={rule_name}"),
+                ])
+                .output()
+                .map_err(|e| format!("failed to remove firewall rule {rule_name}: {e}"))?;
+            if !out.status.success() {
+                let combined = format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                )
+                .to_ascii_lowercase();
+                if !combined.contains("no rules match") {
+                    return Err(format!(
+                        "failed to remove firewall rule {rule_name}: {}",
+                        combined.trim()
+                    ));
+                }
+            }
+            Ok(())
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = slug;
+            Ok(())
+        }
+    }
+}
+
+/// Stop every native earner listed in `<appDir>/native/state.json`, remove its
+/// firewall rule if any, and THEN remove its folder and `state.json` (M6).
+pub fn remove_native_earners_with_hooks(
+    app_dir: &Path,
+    hooks: &dyn UninstallHooks,
+) -> Result<Vec<String>, String> {
+    let native_dir = app_dir.join("native");
+    if !native_dir.exists() {
+        return Ok(Vec::new());
+    }
+    let mut removed = Vec::new();
+    let mut errors = Vec::new();
+
+    if let Some(reg) = load_native_registry(app_dir)? {
+        for (slug, entry) in &reg.entries {
+            if entry.pid > 0
+                && let Err(e) = hooks.stop_native_process(slug, entry.pid)
+            {
+                errors.push(format!("{slug} (stop): {e}"));
+                continue;
+            }
+            if !entry.firewall_block.is_empty()
+                && let Err(e) = hooks.remove_native_firewall(slug, &entry.bin_path)
+            {
+                errors.push(format!("{slug} (firewall): {e}"));
+                continue;
+            }
+            let slug_dir = native_dir.join(slug);
+            if slug_dir.exists()
+                && let Err(e) = hooks.remove_dir_all(&slug_dir)
+            {
+                errors.push(format!("{slug} (delete): {e}"));
+                continue;
+            }
+            removed.push(slug.clone());
+        }
+    }
+
+    if errors.is_empty() {
+        let state_path = native_dir.join("state.json");
+        if state_path.exists() {
+            let _ = fs::remove_file(&state_path);
         }
         Ok(removed)
+    } else {
+        Err(errors.join("; "))
     }
 }
 
@@ -208,9 +339,9 @@ pub fn run_uninstall(
             .push("Kept earner containers (--remove-earners not set).".to_owned());
     }
 
-    // 4. Remove native earners when either remove_earners or delete_data is set.
+    // 4. Stop native earners, remove their firewall rules, then remove their folders (M6).
     if opts.remove_earners || opts.delete_data {
-        match hooks.remove_native_earners(app_dir) {
+        match remove_native_earners_with_hooks(app_dir, hooks) {
             Ok(names) if !names.is_empty() => {
                 report.lines.push(format!(
                     "Removed {} native earner(s): {}",
@@ -226,29 +357,30 @@ pub fn run_uninstall(
     }
 
     // 5. Optionally delete keychain secrets and the resolved app folder.
+    //    Minor 1 & 2: validate `safe_data_dir_for_delete` BEFORE deleting keychain secrets!
     if opts.delete_data {
-        match delete_all_keychain_secrets(keychain) {
-            Ok(()) => report
-                .lines
-                .push("Removed saved keychain entries.".to_owned()),
-            Err(err) => report
-                .failures
-                .push(format!("failed to remove keychain entries: {err}")),
-        }
         let home = hooks.user_home();
-        match safe_data_dir(app_dir, home.as_deref()) {
+        match safe_data_dir_for_delete(app_dir, home.as_deref()) {
             Err(err) => report
                 .failures
                 .push(format!("refused to delete unsafe data folder: {err}")),
-            Ok(()) => match hooks.remove_dir_all(app_dir) {
-                Ok(()) => report
-                    .lines
-                    .push(format!("Deleted data folder: {}", app_dir.display())),
-                Err(err) => report.failures.push(format!(
-                    "failed to delete data folder {}: {err}",
-                    app_dir.display()
-                )),
-            },
+            Ok(()) => {
+                match delete_all_keychain_secrets(keychain) {
+                    Ok(()) => report.lines.push("Removed saved keychain entries.".to_owned()),
+                    Err(err) => report
+                        .failures
+                        .push(format!("failed to remove keychain entries: {err}")),
+                }
+                match hooks.remove_dir_all(app_dir) {
+                    Ok(()) => report
+                        .lines
+                        .push(format!("Deleted data folder: {}", app_dir.display())),
+                    Err(err) => report.failures.push(format!(
+                        "failed to delete data folder {}: {err}",
+                        app_dir.display()
+                    )),
+                }
+            }
         }
     } else {
         report

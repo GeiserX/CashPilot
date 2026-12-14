@@ -18,11 +18,12 @@ pub const CONFIG_LOCK_FILE: &str = "config.json.lock";
 pub const PAIRING_FILE: &str = "pairing.json";
 
 /// Legacy 1.x pairing carrier files that Desktop 3.0 refuses instead of carrying over (D5).
+/// Note: `server-commands-firewall.json` is NOT in this list because Desktop 2.3 keeps it
+/// as `{}` when re-pairing (Go `internal/config/pairing.go:128-130,347-366`).
 pub const LEGACY_1X_FILES: &[&str] = &[
     ".upstream_enrolment_key",
     ".upstream_worker_key",
     ".upstream_worker_key.generation",
-    "server-commands-firewall.json",
 ];
 
 /// The six advanced environment variables carried over into `config.json` when absent (§3.6, §3.7).

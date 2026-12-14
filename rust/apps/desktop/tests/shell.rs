@@ -130,28 +130,37 @@ fn check_flag_handles_custom_data_dir_with_spaces_and_refuses_1x() {
 }
 
 #[test]
-fn macvm_and_vm_guard_flags_are_dispatched_before_gui() {
+fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
     let macvm = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
         .args(["--macvm", "daemon"])
         .output()
         .unwrap();
     assert_eq!(macvm.status.code(), Some(2));
+    assert!(macvm.stdout.is_empty());
     let stderr = String::from_utf8(macvm.stderr).unwrap();
     assert!(stderr.contains("root"), "{stderr}");
 
     let guard = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
         .args([
             "--vm-guard",
-            r"C:\ProgramData\CashPilot\SecureVM",
+            r"C:\ProgramData\CashPilot",
             "--once",
             "boot",
         ])
         .output()
         .unwrap();
-    #[cfg(not(target_os = "windows"))]
-    {
-        assert_eq!(guard.status.code(), Some(2));
-        let gerr = String::from_utf8(guard.stderr).unwrap();
-        assert!(gerr.contains("only supported on Windows"), "{gerr}");
-    }
+    assert_eq!(guard.status.code(), Some(2));
+    assert!(guard.stdout.is_empty());
+    let gerr = String::from_utf8(guard.stderr).unwrap();
+    assert!(
+        gerr.contains("only supported on Windows") || gerr.contains("not implemented"),
+        "{gerr}"
+    );
+
+    // Invalid boolean value on --delete-data exits 2 (Minor 7)
+    let bad_bool = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
+        .args(["--uninstall-cleanup", "--delete-data=bogus"])
+        .output()
+        .unwrap();
+    assert_eq!(bad_bool.status.code(), Some(2));
 }

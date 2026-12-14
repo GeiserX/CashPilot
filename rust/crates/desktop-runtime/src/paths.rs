@@ -1,5 +1,6 @@
 //! Go-compatible Desktop app folder resolution and `--data-dir` safety checks.
 
+use cashpilot_store_desktop::DATABASE_NAME;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
@@ -41,13 +42,7 @@ impl TargetOs {
 /// Precedence: `--data-dir` > `CASHPILOT_DESKTOP_DATA_DIR` > OS default.
 pub fn resolve_app_dir(cli_data_dir: Option<&Path>) -> Result<PathBuf, String> {
     let mut env = BTreeMap::new();
-    for key in [
-        DATA_DIR_ENV,
-        "HOME",
-        "USERPROFILE",
-        "APPDATA",
-        "XDG_DATA_HOME",
-    ] {
+    for key in [DATA_DIR_ENV, "HOME", "USERPROFILE", "APPDATA", "XDG_DATA_HOME"] {
         if let Ok(val) = std::env::var(key) {
             env.insert(key.to_owned(), val);
         }
@@ -95,9 +90,7 @@ pub fn resolve_app_dir_for(
                 .get("USERPROFILE")
                 .or_else(|| env.get("HOME"))
                 .filter(|v| !v.is_empty())
-                .ok_or_else(|| {
-                    "could not determine APPDATA or USERPROFILE on Windows".to_owned()
-                })?;
+                .ok_or_else(|| "could not determine APPDATA or USERPROFILE on Windows".to_owned())?;
             Ok(join_windows_path(
                 &join_windows_path(home, "AppData\\Roaming").to_string_lossy(),
                 WINDOWS_APP_DIR,
@@ -125,18 +118,36 @@ fn join_windows_path(base: &str, leaf: &str) -> PathBuf {
 }
 
 /// Refuse unsafe data folders before recursive deletion (`--uninstall-cleanup --delete-data`).
-/// Matches Go `uninstall.go:179-191`: refuses empty, relative, drive/filesystem root,
-/// or the user's home folder.
+/// Matches Go `uninstall.go:179-191`, and additionally rejects any path containing `..`
+/// (which could escape across symlinks) and requires `config.json` or
+/// `data/cashpilot-desktop.db` when `require_marker` is true.
 pub fn safe_data_dir(dir: &Path, home: Option<&Path>) -> Result<(), String> {
+    safe_data_dir_with_marker(dir, home, false)
+}
+
+/// Same as `safe_data_dir`, additionally verifying that `dir` contains a Desktop
+/// marker file (`config.json` or `data/cashpilot-desktop.db`) when it exists on disk.
+pub fn safe_data_dir_for_delete(dir: &Path, home: Option<&Path>) -> Result<(), String> {
+    safe_data_dir_with_marker(dir, home, true)
+}
+
+fn safe_data_dir_with_marker(
+    dir: &Path,
+    home: Option<&Path>,
+    require_marker: bool,
+) -> Result<(), String> {
     let raw = dir.to_string_lossy();
     if raw.trim().is_empty() {
         return Err("data folder path is empty".to_owned());
     }
-    if !is_absolute_any_os(dir) {
+    if has_parent_dir_traversal(dir) {
         return Err(format!(
-            "data folder path must be absolute: {}",
+            "refusing data folder containing parent-directory traversal ('..'): {}",
             dir.display()
         ));
+    }
+    if !is_absolute_any_os(dir) {
+        return Err(format!("data folder path must be absolute: {}", dir.display()));
     }
     if is_root_any_os(dir) {
         return Err(format!(
@@ -152,7 +163,27 @@ pub fn safe_data_dir(dir: &Path, home: Option<&Path>) -> Result<(), String> {
             dir.display()
         ));
     }
+    if require_marker && dir.exists() {
+        let has_config = dir.join("config.json").is_file();
+        let has_db = dir.join("data").join(DATABASE_NAME).is_file();
+        if !has_config && !has_db {
+            return Err(format!(
+                "refusing to delete {} because it contains neither config.json nor data/{DATABASE_NAME}",
+                dir.display()
+            ));
+        }
+    }
     Ok(())
+}
+
+fn has_parent_dir_traversal(path: &Path) -> bool {
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return true;
+    }
+    // Also catch backslash-separated `..` on Unix hosts when testing Windows paths.
+    path.to_string_lossy()
+        .split(['/', '\\'])
+        .any(|seg| seg == "..")
 }
 
 /// Returns true if `path` is absolute on the current OS or looks like a Windows drive/UNC path.
@@ -175,7 +206,6 @@ fn is_root_any_os(path: &Path) -> bool {
     if trimmed == "/" || trimmed == "\\" {
         return true;
     }
-    // Windows drive root like "C:\" or "C:/" or "C:"
     let bytes = trimmed.as_bytes();
     if bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         return true;
@@ -187,7 +217,6 @@ fn is_root_any_os(path: &Path) -> bool {
     {
         return true;
     }
-    // Standard component check: only RootDir/Prefix with no Normal components
     let has_normal = path.components().any(|c| matches!(c, Component::Normal(_)));
     !has_normal
 }
@@ -206,15 +235,8 @@ fn same_path_normalized(a: &Path, b: &Path) -> bool {
 }
 
 fn normalize_for_compare(p: &Path) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    for c in p.components() {
-        match c {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                parts.pop();
-            }
-            other => parts.push(other.as_os_str().to_string_lossy().into_owned()),
-        }
-    }
-    parts.join("/").trim_end_matches('/').to_owned()
+    p.to_string_lossy()
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_owned()
 }

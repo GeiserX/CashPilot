@@ -64,6 +64,16 @@ const NON_WINDOW_FLAGS: &[&str] = &[
     "disposable",
 ];
 
+/// Strict Go `flag.Bool` grammar (Minor 7): accepts only a bare flag or
+/// `1/0/t/f/T/F/true/false/True/False/TRUE/FALSE`.
+fn parse_bool_flag(value: Option<&str>, flag_name: &'static str) -> Result<bool, &'static str> {
+    match value {
+        None | Some("1" | "t" | "T" | "true" | "True" | "TRUE") => Ok(true),
+        Some("0" | "f" | "F" | "false" | "False" | "FALSE") => Ok(false),
+        Some(_) => Err(flag_name),
+    }
+}
+
 /// Parse process arguments into a Desktop CLI command.
 /// Only a new process may opt into headless/service roles; the single-instance
 /// callback uses `route()` directly and rejects them.
@@ -131,19 +141,9 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
             continue;
         }
 
-        let enabled = !matches!(value, Some("0" | "f" | "F" | "false" | "False" | "FALSE"));
-
         match name {
             "resume-setup" => {
-                if enabled
-                    && !matches!(
-                        value,
-                        None | Some("1" | "t" | "T" | "true" | "True" | "TRUE")
-                    )
-                {
-                    return Err("resume-setup");
-                }
-                launch.resume_setup = enabled;
+                launch.resume_setup = parse_bool_flag(value, "resume-setup")?;
             }
             "data-dir" => {
                 let dir = if let Some(v) = value {
@@ -161,43 +161,25 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
                 launch.data_dir = Some(PathBuf::from(dir));
             }
             "daemon" => {
-                if !matches!(
-                    value,
-                    None | Some(
-                        "1" | "t"
-                            | "T"
-                            | "true"
-                            | "True"
-                            | "TRUE"
-                            | "0"
-                            | "f"
-                            | "F"
-                            | "false"
-                            | "False"
-                            | "FALSE"
-                    )
-                ) {
-                    return Err("daemon");
-                }
-                daemon = enabled;
+                daemon = parse_bool_flag(value, "daemon")?;
             }
             "check" => {
-                check = enabled;
+                check = parse_bool_flag(value, "check")?;
             }
             "upgrade" => {
-                upgrade = enabled;
+                upgrade = parse_bool_flag(value, "upgrade")?;
             }
             "json" => {
-                json = enabled;
+                json = parse_bool_flag(value, "json")?;
             }
             "uninstall-cleanup" => {
-                uninstall = enabled;
+                uninstall = parse_bool_flag(value, "uninstall-cleanup")?;
             }
             "remove-earners" => {
-                remove_earners = enabled;
+                remove_earners = parse_bool_flag(value, "remove-earners")?;
             }
             "delete-data" => {
-                delete_data = enabled;
+                delete_data = parse_bool_flag(value, "delete-data")?;
             }
             "vm-guard" => {
                 let dir = if let Some(v) = value {
@@ -309,17 +291,8 @@ pub fn route(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Launch
             i += 1;
             continue;
         }
-        let enabled = !matches!(value, Some("0" | "f" | "F" | "false" | "False" | "FALSE"));
         if name == "resume-setup" {
-            if enabled
-                && !matches!(
-                    value,
-                    None | Some("1" | "t" | "T" | "true" | "True" | "TRUE")
-                )
-            {
-                return Err("resume-setup");
-            }
-            launch.resume_setup = enabled;
+            launch.resume_setup = parse_bool_flag(value, "resume-setup")?;
         } else if name == "data-dir" {
             let dir = if let Some(v) = value {
                 v.to_owned()
@@ -337,7 +310,7 @@ pub fn route(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Launch
         } else if let Some(index) = NON_WINDOW_FLAGS.iter().position(|&mode| mode == name) {
             requested[index] = match name {
                 "daemon" | "uninstall-cleanup" | "vm-earner-password" | "remove-earners"
-                | "delete-data" | "check" => enabled,
+                | "delete-data" | "check" => parse_bool_flag(value, NON_WINDOW_FLAGS[index])?,
                 _ => true,
             };
         }
@@ -413,6 +386,19 @@ mod tests {
     }
 
     #[test]
+    fn bool_flags_reject_invalid_values() {
+        assert_eq!(
+            command(["--uninstall-cleanup", "--delete-data=bogus"]),
+            Err("delete-data")
+        );
+        assert_eq!(
+            command(["--uninstall-cleanup", "--remove-earners=maybe"]),
+            Err("remove-earners")
+        );
+        assert_eq!(command(["--check=nope"]), Err("check"));
+    }
+
+    #[test]
     fn b17c_supported_flags_and_windows_paths_with_spaces() {
         let win_path = r"C:\Users\Jane Doe\My CashPilot Data";
         assert_eq!(
@@ -445,12 +431,12 @@ mod tests {
         assert_eq!(
             command([
                 "--vm-guard",
-                r"C:\ProgramData\CashPilot\SecureVM",
+                r"C:\ProgramData\CashPilot",
                 "--once",
-                "boot"
+                "boot",
             ]),
             Ok(Command::VmGuard {
-                dir: r"C:\ProgramData\CashPilot\SecureVM".to_owned(),
+                dir: r"C:\ProgramData\CashPilot".to_owned(),
                 once: Some("boot".to_owned()),
             })
         );
@@ -462,7 +448,6 @@ mod tests {
                 data_dir: Some(PathBuf::from(win_path)),
             })
         );
-        // Single-instance route() still rejects every service/headless flag
         for args in [
             vec!["--daemon"],
             vec!["--uninstall-cleanup"],

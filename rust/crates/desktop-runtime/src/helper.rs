@@ -1,5 +1,5 @@
-//! Background helper (`--daemon`) registration, rendering, and stopping the 2.x
-//! helper before Desktop 3.0 writes anything (§3.7, §5.1 step 1, §7 #25, matrix rows 24 & 26).
+//! Background helper (`--daemon`) registration, rendering, verified stop-and-wait,
+//! and one-shot daemon-to-window handoff (C1, §3.7, §5.1 step 1, §7 #25, matrix rows 24 & 26).
 //!
 //! Frozen OS identifiers matching Go `internal/bgservice`:
 //! - macOS LaunchAgent label: `cloud.cashpilot.desktop.helper`
@@ -9,15 +9,20 @@
 use crate::crypto::write_private_atomic;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 pub const DEFAULT_LABEL: &str = "cloud.cashpilot.desktop.helper";
 pub const WINDOWS_TASK_NAME: &str = r"CashPilot\Helper";
 pub const LINUX_UNIT_NAME: &str = "cashpilot-helper.service";
 pub const HELPER_RECORD_FILE: &str = "helper-version";
+pub const TAKEOVER_HANDOFF_MARKER: &str = ".takeover_handoff_launched";
 pub const HELPER_DESCRIPTION: &str =
     "CashPilotClub Desktop background helper (native earner supervisor)";
+
+pub const DEFAULT_STOP_TIMEOUT: Duration = Duration::from_secs(15);
+pub const DEFAULT_STOP_POLL: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HelperRecord {
@@ -35,7 +40,8 @@ pub struct HelperStatus {
 }
 
 /// Abstraction over the OS service manager so tests on any OS can verify
-/// stopping the 2.x helper, uninstalling, and registering with `--data-dir`.
+/// stopping the 2.x helper, waiting for stop, rejecting self-stop, uninstalling,
+/// and re-registering with `--data-dir`.
 pub trait HelperManager {
     fn status(&self) -> Result<HelperStatus, String>;
     fn stop(&self) -> Result<(), String>;
@@ -71,29 +77,114 @@ pub fn write_helper_record(app_dir: &Path, record: &HelperRecord) -> Result<(), 
         .map_err(|e| format!("failed to write helper-version: {e}"))
 }
 
-/// Stop any running 2.x (or older/different) background helper BEFORE Desktop 3.0
-/// acquires `.migrate.lock` or writes `config.json` or the database (§3.7, §5.1 step 1).
+/// Stop the registered helper and poll `status()` until it is no longer running
+/// (matching Go `internal/bgservice/agent_windows.go:96-125`).
+pub fn stop_and_wait(
+    manager: &dyn HelperManager,
+    timeout: Duration,
+    poll_interval: Duration,
+) -> Result<(), String> {
+    manager.stop()?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        let st = manager.status()?;
+        if !st.running {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(format!(
+                "the helper ({}) did not stop within {}ms",
+                st.label,
+                timeout.as_millis()
+            ));
+        }
+        if !poll_interval.is_zero() {
+            std::thread::sleep(poll_interval);
+        }
+    }
+}
+
+/// Stop any running 2.x (or older/different) background helper BEFORE the window
+/// acquires `.migrate.lock` or writes `config.json` or the database (C1, §3.7, §5.1 step 1).
 ///
-/// Returns `Ok(true)` if a helper was stopped, `Ok(false)` if none was running or
-/// the running helper already matches `current_version` and `current_exe`.
+/// - When `self_is_daemon` is true: **REFUSES** immediately and NEVER calls `manager.stop()`
+///   (a `--daemon` must never kill the OS service job it belongs to).
+/// - When `self_is_daemon` is false (the window): stops the 2.x helper and waits until
+///   `status()` confirms it has stopped.
+/// - Returns `Ok((was_installed, stopped_now))`.
 pub fn stop_legacy_helper_if_needed(
     manager: &dyn HelperManager,
     app_dir: &Path,
     current_exe: &str,
     current_version: &str,
-) -> Result<bool, String> {
+    self_is_daemon: bool,
+    timeout: Duration,
+    poll_interval: Duration,
+) -> Result<(bool, bool), String> {
+    if self_is_daemon {
+        return Err(
+            "daemon process must never stop its own service job; the window runs the takeover"
+                .to_owned(),
+        );
+    }
     let status = manager.status()?;
     if !status.installed && !status.running {
-        return Ok(false);
+        return Ok((false, false));
     }
     if let Some(rec) = read_helper_record(app_dir)
         && rec.version == current_version
         && rec.exe == current_exe
     {
+        return Ok((status.installed, false));
+    }
+    stop_and_wait(manager, timeout, poll_interval)?;
+    Ok((status.installed, true))
+}
+
+/// Durable marker path preventing a 2.x-registered `--daemon` from relaunching
+/// the GUI window on every KeepAlive / Restart=always restart (C1).
+pub fn takeover_handoff_marker_path(app_dir: &Path) -> PathBuf {
+    app_dir.join("data").join(TAKEOVER_HANDOFF_MARKER)
+}
+
+/// Returns true when `--daemon` was started before the 3.0 window has completed
+/// the takeover (no `helper-version` yet, or `helper-version` still names an
+/// older version or different executable).
+pub fn daemon_needs_takeover(app_dir: &Path, current_exe: &str, current_version: &str) -> bool {
+    match read_helper_record(app_dir) {
+        Some(rec) => rec.version != current_version || rec.exe != current_exe,
+        None => true,
+    }
+}
+
+/// Called by `--daemon` when started by a 2.x registration before the takeover:
+/// launches the Desktop GUI window **once** (guarded by a durable marker in `data/`)
+/// so the window runs the takeover at login with no user action, and never
+/// relaunches on subsequent service-manager restarts. Does nothing to user data.
+///
+/// Returns `Ok(true)` if the window was launched on this call, `Ok(false)` if the
+/// durable marker already existed (already launched once).
+pub fn daemon_handoff_to_window_once<F>(
+    app_dir: &Path,
+    launch_window: F,
+) -> Result<bool, String>
+where
+    F: FnOnce() -> Result<(), String>,
+{
+    let marker = takeover_handoff_marker_path(app_dir);
+    if marker.exists() {
         return Ok(false);
     }
-    manager.stop()?;
+    write_private_atomic(&marker, b"1\n")
+        .map_err(|e| format!("failed to write takeover handoff marker: {e}"))?;
+    launch_window()?;
     Ok(true)
+}
+
+/// Clear the durable handoff marker once the window finishes the takeover and
+/// re-registers the 3.0 helper.
+pub fn clear_takeover_handoff_marker(app_dir: &Path) {
+    let _ = fs::remove_file(takeover_handoff_marker_path(app_dir));
 }
 
 /// Escape text for XML / macOS plist nodes.
@@ -172,7 +263,10 @@ pub fn render_launch_agent_plist(
         xml_escape(label)
     ));
     out.push_str("\t<key>ProgramArguments</key>\n\t<array>\n");
-    out.push_str(&format!("\t\t<string>{}</string>\n", xml_escape(exec_path)));
+    out.push_str(&format!(
+        "\t\t<string>{}</string>\n",
+        xml_escape(exec_path)
+    ));
     for arg in args {
         out.push_str(&format!("\t\t<string>{}</string>\n", xml_escape(arg)));
     }
@@ -257,7 +351,9 @@ pub fn render_windows_task_xml(
     out.push_str("    <Enabled>true</Enabled>\n");
     out.push_str("    <Hidden>false</Hidden>\n");
     out.push_str("    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\n");
-    out.push_str("    <RestartOnFailure>\n      <Interval>PT1M</Interval>\n      <Count>3</Count>\n    </RestartOnFailure>\n");
+    out.push_str(
+        "    <RestartOnFailure>\n      <Interval>PT1M</Interval>\n      <Count>3</Count>\n    </RestartOnFailure>\n",
+    );
     out.push_str("  </Settings>\n");
     out.push_str("  <Actions Context=\"Author\">\n    <Exec>\n");
     out.push_str(&format!("      <Command>{command}</Command>\n"));
@@ -280,7 +376,7 @@ pub fn utf16le_with_bom(s: &str) -> Vec<u8> {
 
 /// Live OS helper manager.
 pub struct OsHelperManager {
-    pub log_dir: std::path::PathBuf,
+    pub log_dir: PathBuf,
 }
 
 impl OsHelperManager {
@@ -372,29 +468,62 @@ impl HelperManager for OsHelperManager {
         {
             let uid = current_uid_string();
             let target = format!("gui/{uid}/{DEFAULT_LABEL}");
-            let _ = Command::new("launchctl")
+            let out = Command::new("launchctl")
                 .args(["bootout", &target])
-                .output();
+                .output()
+                .map_err(|e| format!("failed to run launchctl bootout: {e}"))?;
+            if !out.status.success() {
+                let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
+                // "could not find service" / "no such process" means already stopped.
+                if !stderr.contains("could not find")
+                    && !stderr.contains("no such process")
+                    && !stderr.contains("not loaded")
+                {
+                    return Err(format!("launchctl bootout failed: {}", stderr.trim()));
+                }
+            }
             Ok(())
         }
         #[cfg(target_os = "windows")]
         {
-            let _ = Command::new("schtasks")
+            let out = Command::new("schtasks")
                 .args(["/end", "/tn", WINDOWS_TASK_NAME])
-                .output();
+                .output()
+                .map_err(|e| format!("failed to run schtasks /end: {e}"))?;
+            if !out.status.success() {
+                let combined = format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                )
+                .to_ascii_lowercase();
+                if !combined.contains("not currently running")
+                    && !combined.contains("cannot find")
+                    && !combined.contains("does not exist")
+                {
+                    return Err(format!("schtasks /end failed: {}", combined.trim()));
+                }
+            }
             Ok(())
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
-            let _ = Command::new("systemctl")
+            let out = Command::new("systemctl")
                 .args(["--user", "stop", LINUX_UNIT_NAME])
-                .output();
+                .output()
+                .map_err(|e| format!("failed to run systemctl --user stop: {e}"))?;
+            if !out.status.success() {
+                let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
+                if !stderr.contains("not loaded") && !stderr.contains("not found") {
+                    return Err(format!("systemctl --user stop failed: {}", stderr.trim()));
+                }
+            }
             Ok(())
         }
     }
 
     fn uninstall(&self) -> Result<(), String> {
-        self.stop()?;
+        let _ = stop_and_wait(self, DEFAULT_STOP_TIMEOUT, DEFAULT_STOP_POLL);
         #[cfg(target_os = "macos")]
         {
             if let Ok(home) = std::env::var("HOME") {

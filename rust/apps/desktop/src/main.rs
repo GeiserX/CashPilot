@@ -17,15 +17,15 @@ mod headless;
 mod tray;
 
 use cashpilot_desktop_runtime::{
-    helper::{HelperRecord, OsHelperManager, write_helper_record},
+    helper::{
+        HelperRecord, OsHelperManager, daemon_handoff_to_window_once, daemon_needs_takeover,
+        write_helper_record,
+    },
     keychain::OsKeychain,
     paths::resolve_app_dir,
     uninstall::{LiveUninstallHooks, UninstallOptions, run_uninstall},
-    upgrade::{FaultPoint, UpgradeContext, run_preflight, run_upgrade},
-    vm_roles::{
-        MacVmRole, VmGuardOnce, append_rotating_guard_log, check_macvm_root, parse_macvm_args,
-        validate_guard_dir,
-    },
+    upgrade::{UpgradeContext, run_preflight},
+    vm_roles::{VmGuardOnce, check_macvm_root, parse_macvm_args, validate_guard_dir},
 };
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -54,14 +54,16 @@ fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
     let exe = current_exe_string();
     let ctx = UpgradeContext {
         app_dir: &app_dir,
+        custom_data_dir: data_dir,
         env: &env,
         keychain: &OsKeychain,
         helper: &helper,
         current_exe: &exe,
         current_version: env!("CARGO_PKG_VERSION"),
         legacy_hostname: None,
-        available_disk_bytes: None,
-        fault: FaultPoint::None,
+        self_is_daemon: false,
+        stop_timeout: UpgradeContext::default_stop_timeout(),
+        stop_poll_interval: UpgradeContext::default_stop_poll(),
     };
     let report = run_preflight(&ctx);
     if json {
@@ -80,6 +82,12 @@ fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
     ExitCode::from(report.exit_code)
 }
 
+/// `--daemon` (C1 lead decision):
+/// - NEVER stops the OS service job it belongs to.
+/// - If started by a 2.x registration before the window ran the takeover, launches
+///   the Desktop GUI window ONCE (guarded by a durable marker in `data/`) so the
+///   takeover runs at login with no user action, does nothing to user data, and
+///   idles cleanly rather than exiting into a KeepAlive / Restart=always loop.
 fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
     let app_dir = match resolve_app_dir(data_dir) {
         Ok(dir) => dir,
@@ -89,33 +97,38 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
         }
     };
     let exe = current_exe_string();
-    let env = current_env_map();
-    let helper = OsHelperManager::new(&app_dir);
-    let ctx = UpgradeContext {
-        app_dir: &app_dir,
-        env: &env,
-        keychain: &OsKeychain,
-        helper: &helper,
-        current_exe: &exe,
-        current_version: env!("CARGO_PKG_VERSION"),
-        legacy_hostname: None,
-        available_disk_bytes: None,
-        fault: FaultPoint::None,
-    };
-    if let Err(err) = run_upgrade(&ctx) {
-        eprintln!("CashPilotClub Desktop daemon startup refused: {err}");
-        return ExitCode::FAILURE;
+    let version = env!("CARGO_PKG_VERSION");
+
+    if daemon_needs_takeover(&app_dir, &exe, version) {
+        if let Err(err) = daemon_handoff_to_window_once(&app_dir, || {
+            let mut cmd = std::process::Command::new(&exe);
+            if let Some(dir) = data_dir {
+                cmd.arg("--data-dir").arg(dir);
+            }
+            cmd.spawn()
+                .map(|_| ())
+                .map_err(|e| format!("failed to launch Desktop window for takeover: {e}"))
+        }) {
+            eprintln!("CashPilotClub Desktop daemon handoff error: {err}");
+        }
+        // Idle quietly until the window stops/re-registers this 2.x job.
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        }
     }
+
     let _ = write_helper_record(
         &app_dir,
         &HelperRecord {
-            version: env!("CARGO_PKG_VERSION").to_owned(),
+            version: version.to_owned(),
             exe,
             pid: std::process::id(),
             started: 0,
         },
     );
-    ExitCode::SUCCESS
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+    }
 }
 
 fn run_uninstall_cmd(remove_earners: bool, delete_data: bool, data_dir: Option<&Path>) -> ExitCode {
@@ -146,6 +159,9 @@ fn run_uninstall_cmd(remove_earners: bool, delete_data: bool, data_dir: Option<&
     ExitCode::from(report.exit_code)
 }
 
+/// `--macvm <role>` (M5): validates root & arguments, then fails closed (exit 2)
+/// until the macOS Secure VM daemon/admin implementation is ported. Never prints
+/// `{"removed":true}` without removing anything.
 fn run_macvm_cmd(role: &str, args: &[String]) -> ExitCode {
     #[cfg(unix)]
     let is_root = std::process::Command::new("id")
@@ -161,47 +177,35 @@ fn run_macvm_cmd(role: &str, args: &[String]) -> ExitCode {
         eprintln!("{msg}");
         return ExitCode::from(2);
     }
-    let parsed = match parse_macvm_args(role, args, env!("CARGO_PKG_VERSION")) {
-        Ok(role) => role,
-        Err(msg) => {
-            eprintln!("macvm: {msg}");
-            return ExitCode::from(2);
-        }
-    };
-    match parsed {
-        MacVmRole::Daemon | MacVmRole::Install { .. } => ExitCode::SUCCESS,
-        MacVmRole::Remove { .. } => {
-            println!("{{\"removed\":true}}");
-            ExitCode::SUCCESS
-        }
+    if let Err(msg) = parse_macvm_args(role, args, env!("CARGO_PKG_VERSION")) {
+        eprintln!("macvm: {msg}");
+        return ExitCode::from(2);
     }
+    eprintln!(
+        "macvm: --macvm {role} is not implemented in this build; leaving installed Secure VM components untouched"
+    );
+    ExitCode::from(2)
 }
 
+/// `--vm-guard <dir> [--once boot|pass]` (M5): validates OS, allowlisted dir,
+/// and `--once`, then fails closed (exit 2). NEVER creates `C:\ProgramData\CashPilot`.
 fn run_vm_guard_cmd(dir: &str, once: Option<&str>) -> ExitCode {
     if !cfg!(target_os = "windows") {
         eprintln!("vm-guard: Windows Secure VM guard is only supported on Windows");
         return ExitCode::from(2);
     }
-    let valid_dir = match validate_guard_dir(dir) {
-        Ok(d) => d,
-        Err(msg) => {
-            eprintln!("vm-guard: {msg}");
-            return ExitCode::from(2);
-        }
-    };
-    let mode = match VmGuardOnce::parse(once) {
-        Ok(m) => m,
-        Err(msg) => {
-            eprintln!("vm-guard: {msg}");
-            return ExitCode::from(2);
-        }
-    };
-    let _ = append_rotating_guard_log(
-        Path::new(&valid_dir),
-        &format!("vm-guard invoked ({mode:?})"),
-        cashpilot_desktop_runtime::vm_roles::MAX_GUARD_LOG_BYTES,
+    if let Err(msg) = validate_guard_dir(dir) {
+        eprintln!("vm-guard: {msg}");
+        return ExitCode::from(2);
+    }
+    if let Err(msg) = VmGuardOnce::parse(once) {
+        eprintln!("vm-guard: {msg}");
+        return ExitCode::from(2);
+    }
+    eprintln!(
+        "vm-guard: Windows Secure VM guard is not implemented in this build; leaving installed guard task untouched"
     );
-    ExitCode::SUCCESS
+    ExitCode::from(2)
 }
 
 fn main() -> ExitCode {
@@ -239,11 +243,36 @@ fn main() -> ExitCode {
     };
 
     #[cfg(feature = "gui")]
-    match gui::run(launch) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(_) => {
-            eprintln!("CashPilotClub Desktop could not start the local window");
-            ExitCode::FAILURE
+    {
+        // Window runs the Desktop 3.0 takeover before opening the UI (C1 lead decision).
+        if let Ok(app_dir) = resolve_app_dir(launch.data_dir.as_deref()) {
+            let env = current_env_map();
+            let helper = OsHelperManager::new(&app_dir);
+            let exe = current_exe_string();
+            let ctx = UpgradeContext {
+                app_dir: &app_dir,
+                custom_data_dir: launch.data_dir.as_deref(),
+                env: &env,
+                keychain: &OsKeychain,
+                helper: &helper,
+                current_exe: &exe,
+                current_version: env!("CARGO_PKG_VERSION"),
+                legacy_hostname: None,
+                self_is_daemon: false,
+                stop_timeout: UpgradeContext::default_stop_timeout(),
+                stop_poll_interval: UpgradeContext::default_stop_poll(),
+            };
+            if let Err(err) = cashpilot_desktop_runtime::upgrade::run_upgrade(&ctx) {
+                eprintln!("CashPilotClub Desktop startup refused: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+        match gui::run(launch) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => {
+                eprintln!("CashPilotClub Desktop could not start the local window");
+                ExitCode::FAILURE
+            }
         }
     }
 

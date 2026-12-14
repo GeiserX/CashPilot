@@ -3,14 +3,10 @@
 //! Stored at `<appDir>/data/.client_id` (0600) so it survives a rollback to
 //! Desktop 2.3.0 (which rewrites `config.json` and drops unknown fields).
 //!
-//! Merge semantics:
-//! - On an upgraded install (or when a legacy hostname `client_id` was used by 2.x),
-//!   Desktop persists a UUID v4 and records `legacy_hostname` with `merged = false`.
-//! - Every heartbeat sends `client_id = legacy_hostname` and `new_client_id = uuid`
-//!   until the server confirms the merge (200 OK). If the first merge heartbeat is
-//!   lost, the next heartbeat retries the exact same `(legacy_hostname, uuid)` pair.
-//! - Once confirmed, `confirm_merge()` persists `merged = true`, and subsequent
-//!   heartbeats send `client_id = uuid` with `new_client_id = ""`.
+//! Legacy hostname lookup matches Go's `os.Hostname()` byte-for-byte:
+//! - Unix: `libc::gethostname`
+//! - Windows: `GetComputerNameExW(ComputerNameDnsHostname, ...)`
+//! Falling back to `"desktop"` only if the OS call fails or returns empty.
 
 use crate::crypto::write_private_atomic;
 use serde::{Deserialize, Serialize};
@@ -113,18 +109,54 @@ impl ClientIdentity {
     }
 }
 
-/// Detect this computer's hostname matching Go `internal/runtime/runtime.go:1577-1582`
-/// (falling back to `"desktop"`).
+/// Return this machine's hostname matching Go's `os.Hostname()` (and falling back
+/// to `"desktop"` as in Go `internal/runtime/runtime.go:1577-1582`).
 pub fn device_hostname() -> String {
-    if let Ok(h) = std::env::var("HOSTNAME")
-        && !h.trim().is_empty()
-    {
-        return h.trim().to_owned();
+    os_hostname()
+        .filter(|h| !h.trim().is_empty())
+        .unwrap_or_else(|| "desktop".to_owned())
+}
+
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn os_hostname() -> Option<String> {
+    let mut buf = [0u8; 256];
+    let rc = unsafe { libc::gethostname(buf.as_mut_ptr().cast::<libc::c_char>(), buf.len()) };
+    if rc != 0 {
+        return None;
     }
-    if let Ok(h) = std::env::var("COMPUTERNAME")
-        && !h.trim().is_empty()
-    {
-        return h.trim().to_owned();
+    let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    std::str::from_utf8(&buf[..len])
+        .ok()
+        .map(str::trim)
+        .map(str::to_owned)
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn os_hostname() -> Option<String> {
+    use windows_sys::Win32::System::SystemInformation::{
+        ComputerNameDnsHostname, GetComputerNameExW,
+    };
+
+    let mut len: u32 = 0;
+    unsafe {
+        GetComputerNameExW(ComputerNameDnsHostname, std::ptr::null_mut(), &mut len);
     }
-    "desktop".to_owned()
+    if len == 0 {
+        return None;
+    }
+    let mut buf = vec![0u16; len as usize];
+    let ok = unsafe { GetComputerNameExW(ComputerNameDnsHostname, buf.as_mut_ptr(), &mut len) };
+    if ok == 0 {
+        return None;
+    }
+    String::from_utf16(&buf[..len as usize])
+        .ok()
+        .map(|s| s.trim().to_owned())
+}
+
+#[cfg(not(any(unix, windows)))]
+fn os_hostname() -> Option<String> {
+    None
 }

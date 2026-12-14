@@ -15,43 +15,19 @@
 //! - macOS: `/usr/bin/security` generic password with `go-keyring-base64:` (and `go-keyring-encoded:` hex) codec.
 //! - Windows: `CredReadW`/`CredWriteW`/`CredDeleteW` (`CRED_TYPE_GENERIC`), `TargetName = "{service}:{user}"`,
 //!   `UserName = user`, UTF-8 bytes in `CredentialBlob`, `CRED_PERSIST_LOCAL_MACHINE`.
-//! - Linux: freedesktop Secret Service (`service` and `username` attributes) via `secret-tool`, falling back
-//!   to 0600 files when the session secret service is unavailable.
+//! - Linux: freedesktop Secret Service over D-Bus (`org.freedesktop.secrets`, default collection,
+//!   attributes `service` and `username`, label `"Password for '{user}' on '{service}'"`). Never uses `secret-tool`.
 
-use crate::crypto::{MasterKey, write_private_atomic};
+use crate::crypto::{
+    ENCRYPTED_COLUMNS, MasterKey, native_state_has_ciphertext, write_private_atomic,
+};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+pub use cashpilot_config::secrets::Secret;
 use rusqlite::Connection;
 use std::fmt;
 use std::fs;
 use std::path::Path;
-
-/// A Desktop secret string (keychain value, collector key, fleet token, pairing token).
-/// Never derives `Debug` and never prints its raw contents.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Secret(String);
-
-impl Secret {
-    pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
-    }
-
-    pub fn expose(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Debug for Secret {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Secret(<hidden>)")
-    }
-}
-
-impl fmt::Display for Secret {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("<hidden>")
-    }
-}
 
 pub const KEYRING_SERVICE: &str = "CashPilot Desktop";
 pub const ACCOUNT_MASTER_KEY: &str = "credential-master-key";
@@ -150,6 +126,68 @@ pub fn windows_target_name(service: &str, account: &str) -> String {
     format!("{service}:{account}")
 }
 
+/// Format the Linux Secret Service item label matching `go-keyring@v0.2.8`
+/// (`keyring_unix.go:44`): `"Password for '{user}' on '{service}'"`.
+pub fn linux_secret_label(service: &str, account: &str) -> String {
+    format!("Password for '{account}' on '{service}'")
+}
+
+/// Seam for testing the macOS `/usr/bin/security` call path on any OS (M8).
+pub fn macos_security_get_via<F>(service: &str, account: &str, run: F) -> Result<Secret, KeychainError>
+where
+    F: FnOnce(&[&str]) -> Result<(bool, String, String), String>,
+{
+    let args = ["find-generic-password", "-s", service, "-wa", account];
+    let (ok, stdout, stderr) = run(&args).map_err(KeychainError::Unavailable)?;
+    if !ok {
+        if stderr.contains("could not be found") || stdout.contains("could not be found") {
+            return Err(KeychainError::NotFound);
+        }
+        return Err(KeychainError::LockedOrDenied(stderr.trim().to_owned()));
+    }
+    let decoded = decode_go_keyring_macos(&stdout)?;
+    Ok(Secret::new(decoded))
+}
+
+/// Seam for testing the Windows `CredReadW` call path on any OS (M8).
+pub fn windows_cred_read_via<F>(
+    service: &str,
+    account: &str,
+    read_fn: F,
+) -> Result<Secret, KeychainError>
+where
+    F: FnOnce(&str) -> Result<Vec<u8>, u32>,
+{
+    const WIN32_ERROR_NOT_FOUND: u32 = 1168;
+    let target = windows_target_name(service, account);
+    match read_fn(&target) {
+        Ok(bytes) => String::from_utf8(bytes)
+            .map(Secret::new)
+            .map_err(|e| KeychainError::InvalidEncoding(e.to_string())),
+        Err(WIN32_ERROR_NOT_FOUND) => Err(KeychainError::NotFound),
+        Err(code) => Err(KeychainError::LockedOrDenied(format!("Win32 error {code}"))),
+    }
+}
+
+/// Seam for testing the Linux Secret Service D-Bus call path on any OS (M8).
+pub fn linux_secret_service_get_via<F>(
+    service: &str,
+    account: &str,
+    search_fn: F,
+) -> Result<Secret, KeychainError>
+where
+    F: FnOnce(&[(&str, &str)]) -> Result<Option<Vec<u8>>, String>,
+{
+    let attrs = [("service", service), ("username", account)];
+    match search_fn(&attrs) {
+        Ok(Some(bytes)) => String::from_utf8(bytes)
+            .map(Secret::new)
+            .map_err(|e| KeychainError::InvalidEncoding(e.to_string())),
+        Ok(None) => Err(KeychainError::NotFound),
+        Err(msg) => Err(KeychainError::Unavailable(msg)),
+    }
+}
+
 fn decode_hex(s: &str) -> Result<Vec<u8>, &'static str> {
     if !s.len().is_multiple_of(2) {
         return Err("odd hex length");
@@ -198,10 +236,10 @@ impl fmt::Debug for ResolvedMasterKey {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MasterKeyError {
-    /// No-mint rule triggered: database contains ciphertext but no readable
-    /// master key was found in the keychain or `.credential_key`.
+    /// No-mint rule triggered: database or native state contains ciphertext but no
+    /// readable master key was found in the keychain or `.credential_key`.
     RefusedNoMint { reason: String },
-    /// Keychain is locked or denied access on macOS/Windows.
+    /// Keychain is locked, denied, or unreachable (never treated as "no key").
     KeychainLocked(String),
     /// Stored key exists but is malformed.
     MalformedKey(String),
@@ -214,11 +252,11 @@ impl fmt::Display for MasterKeyError {
         match self {
             Self::RefusedNoMint { reason } => write!(
                 f,
-                "credential master key is unreadable while the database holds encrypted data ({reason}); refusing to mint a new key"
+                "credential master key is unreadable while encrypted data exists ({reason}); refusing to mint a new key"
             ),
             Self::KeychainLocked(msg) => write!(
                 f,
-                "credential master key is present but unreadable (keychain locked or access denied: {msg}); refusing to regenerate"
+                "credential master key is unreadable (keychain locked, denied, or unavailable: {msg}); refusing to regenerate"
             ),
             Self::MalformedKey(msg) => write!(f, "stored credential master key is invalid: {msg}"),
             Self::PersistenceFailed(msg) => write!(f, "failed to store new master key: {msg}"),
@@ -228,14 +266,12 @@ impl fmt::Display for MasterKeyError {
 
 impl std::error::Error for MasterKeyError {}
 
-/// Inspect a Desktop SQLite database to determine whether it holds ANY
-/// encrypted ciphertext (`credentials.value`, `fleet_devices.api_key_enc`, or `proxies.value`).
+/// Inspect a Desktop SQLite database to determine whether ANY authoritative
+/// encrypted column (`ENCRYPTED_COLUMNS`) holds ciphertext (C2).
 pub fn db_has_ciphertext(db: &Connection) -> Result<bool, rusqlite::Error> {
-    for (table, column) in [
-        ("credentials", "value"),
-        ("fleet_devices", "api_key_enc"),
-        ("proxies", "value"),
-    ] {
+    for &col in ENCRYPTED_COLUMNS {
+        let table = col.table();
+        let column = col.column();
         let table_exists: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
             [table],
@@ -268,18 +304,30 @@ pub fn db_has_ciphertext(db: &Connection) -> Result<bool, rusqlite::Error> {
     Ok(false)
 }
 
+/// Combined ciphertext detector across BOTH SQLite (`ENCRYPTED_COLUMNS`) AND
+/// `<appDir>/native/state.json` (`envEnc`) (C2).
+pub fn has_any_ciphertext(db: Option<&Connection>, app_dir: &Path) -> Result<bool, String> {
+    if let Some(conn) = db
+        && db_has_ciphertext(conn).map_err(|e| e.to_string())?
+    {
+        return Ok(true);
+    }
+    native_state_has_ciphertext(app_dir)
+}
+
 /// Resolve the Desktop master key enforcing the **no-mint rule** (§4 row 4, §5.1 step 4,
-/// matrix row 28):
+/// matrix row 28, C2, M3):
 ///
 /// 1. Try the OS keychain (`CashPilot Desktop` / `credential-master-key`) — never modifies
 ///    an existing keychain entry (§5.4).
 /// 2. Try the 0600 fallback file `<appDir>/.credential_key`.
 /// 3. If neither yields a valid 32-byte key:
 ///    - If `has_ciphertext` is true → **REFUSE** and NEVER mint (on every OS, for any error).
-///    - If keychain returned `LockedOrDenied` on macOS/Windows → **REFUSE** and never mint.
+///    - If keychain returned `Unavailable` or `LockedOrDenied` → **REFUSE** and NEVER treat
+///      a connection/spawn/lock failure as "no key" (M3).
 ///    - If `allow_mint` is false (e.g. `--check` dry-run) → **REFUSE** without writing.
-///    - Otherwise (fresh install with no ciphertext) → mint a 32-byte key and persist
-///      keychain-first with 0600 `.credential_key` fallback.
+///    - Otherwise (`NotFound` on a fresh install with no ciphertext) → mint a 32-byte key
+///      and persist keychain-first with 0600 `.credential_key` fallback.
 pub fn resolve_master_key(
     backend: &dyn KeychainBackend,
     app_dir: &Path,
@@ -318,7 +366,8 @@ pub fn resolve_master_key(
         });
     }
 
-    if backend.is_always_present() && !matches!(kc_err, KeychainError::NotFound) {
+    // M3: Never treat a keychain lock, access-denied, or D-Bus/spawn failure as "no key".
+    if !matches!(kc_err, KeychainError::NotFound) {
         return Err(MasterKeyError::KeychainLocked(kc_err.to_string()));
     }
 
@@ -328,8 +377,7 @@ pub fn resolve_master_key(
         });
     }
 
-    let key =
-        MasterKey::generate().map_err(|e| MasterKeyError::PersistenceFailed(e.to_string()))?;
+    let key = MasterKey::generate().map_err(|e| MasterKeyError::PersistenceFailed(e.to_string()))?;
     let encoded = Secret::new(key.to_base64());
     if backend
         .set(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &encoded)
@@ -436,21 +484,17 @@ mod os_impl {
     const SECURITY_BIN: &str = "/usr/bin/security";
 
     pub fn get(service: &str, account: &str) -> Result<Secret, KeychainError> {
-        let output = Command::new(SECURITY_BIN)
-            .args(["find-generic-password", "-s", service, "-wa", account])
-            .output()
-            .map_err(|e| KeychainError::Unavailable(e.to_string()))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            if stderr.contains("could not be found") || stdout.contains("could not be found") {
-                return Err(KeychainError::NotFound);
-            }
-            return Err(KeychainError::LockedOrDenied(stderr.trim().to_owned()));
-        }
-        let raw = String::from_utf8_lossy(&output.stdout);
-        let decoded = decode_go_keyring_macos(&raw)?;
-        Ok(Secret::new(decoded))
+        macos_security_get_via(service, account, |args| {
+            let output = Command::new(SECURITY_BIN)
+                .args(args)
+                .output()
+                .map_err(|e| e.to_string())?;
+            Ok((
+                output.status.success(),
+                String::from_utf8_lossy(&output.stdout).into_owned(),
+                String::from_utf8_lossy(&output.stderr).into_owned(),
+            ))
+        })
     }
 
     pub fn set(service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
@@ -531,29 +575,28 @@ mod os_impl {
     }
 
     pub fn get(service: &str, account: &str) -> Result<Secret, KeychainError> {
-        let target = wide_null(&windows_target_name(service, account));
-        let mut cred_ptr: *mut CREDENTIALW = ptr::null_mut();
-        let ok = unsafe { CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut cred_ptr) };
-        if ok == 0 {
-            let err = unsafe { GetLastError() };
-            if err == ERROR_NOT_FOUND {
-                return Err(KeychainError::NotFound);
+        windows_cred_read_via(service, account, |target_str| {
+            let target = wide_null(target_str);
+            let mut cred_ptr: *mut CREDENTIALW = ptr::null_mut();
+            let ok = unsafe { CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut cred_ptr) };
+            if ok == 0 {
+                return Err(unsafe { GetLastError() });
             }
-            return Err(KeychainError::LockedOrDenied(format!("Win32 error {err}")));
-        }
-        let result = unsafe {
-            let cred = &*cred_ptr;
-            let slice = if cred.CredentialBlob.is_null() || cred.CredentialBlobSize == 0 {
-                &[]
-            } else {
-                std::slice::from_raw_parts(cred.CredentialBlob, cred.CredentialBlobSize as usize)
+            let bytes = unsafe {
+                let cred = &*cred_ptr;
+                if cred.CredentialBlob.is_null() || cred.CredentialBlobSize == 0 {
+                    Vec::new()
+                } else {
+                    std::slice::from_raw_parts(
+                        cred.CredentialBlob,
+                        cred.CredentialBlobSize as usize,
+                    )
+                    .to_vec()
+                }
             };
-            String::from_utf8(slice.to_vec())
-                .map(Secret::new)
-                .map_err(|e| KeychainError::InvalidEncoding(e.to_string()))
-        };
-        unsafe { CredFree(cred_ptr as *const _) };
-        result
+            unsafe { CredFree(cred_ptr as *const _) };
+            Ok(bytes)
+        })
     }
 
     pub fn set(service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
@@ -600,68 +643,139 @@ mod os_impl {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(target_os = "linux")]
 mod os_impl {
     use super::*;
-    use std::io::Write;
-    use std::process::{Command, Stdio};
+    use secret_service::{EncryptionType, SecretService};
+    use std::collections::HashMap;
+
+    fn run_rt<F, T>(fut: F) -> Result<T, KeychainError>
+    where
+        F: std::future::Future<Output = Result<T, KeychainError>>,
+    {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| KeychainError::Unavailable(format!("tokio runtime: {e}")))?;
+        rt.block_on(fut)
+    }
 
     pub fn get(service: &str, account: &str) -> Result<Secret, KeychainError> {
-        let output = Command::new("secret-tool")
-            .args(["lookup", "service", service, "username", account])
-            .output()
-            .map_err(|e| KeychainError::Unavailable(e.to_string()))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            if stderr.trim().is_empty() {
-                return Err(KeychainError::NotFound);
+        let svc = service.to_owned();
+        let acct = account.to_owned();
+        run_rt(async move {
+            let ss = SecretService::connect(EncryptionType::Dh)
+                .await
+                .map_err(|e| KeychainError::Unavailable(format!("D-Bus Secret Service: {e}")))?;
+            let collection = ss
+                .get_default_collection()
+                .await
+                .map_err(|e| KeychainError::Unavailable(format!("default collection: {e}")))?;
+            if collection.is_locked().await.unwrap_or(false) {
+                collection
+                    .unlock()
+                    .await
+                    .map_err(|e| KeychainError::LockedOrDenied(e.to_string()))?;
             }
-            return Err(KeychainError::Unavailable(stderr.trim().to_owned()));
-        }
-        let val = String::from_utf8_lossy(&output.stdout)
-            .trim_end_matches(['\r', '\n'])
-            .to_owned();
-        if val.is_empty() {
-            return Err(KeychainError::NotFound);
-        }
-        Ok(Secret::new(val))
+            let attrs = HashMap::from([("service", svc.as_str()), ("username", acct.as_str())]);
+            let items = collection
+                .search_items(attrs)
+                .await
+                .map_err(|e| KeychainError::Unavailable(format!("search_items: {e}")))?;
+            let Some(item) = items.into_iter().next() else {
+                return Err(KeychainError::NotFound);
+            };
+            if item.is_locked().await.unwrap_or(false) {
+                item.unlock()
+                    .await
+                    .map_err(|e| KeychainError::LockedOrDenied(e.to_string()))?;
+            }
+            let bytes = item
+                .get_secret()
+                .await
+                .map_err(|e| KeychainError::LockedOrDenied(e.to_string()))?;
+            let text = String::from_utf8(bytes)
+                .map_err(|e| KeychainError::InvalidEncoding(e.to_string()))?;
+            Ok(Secret::new(text))
+        })
     }
 
     pub fn set(service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
-        let label = format!("Password for '{account}' on '{service}'");
-        let mut child = Command::new("secret-tool")
-            .args([
-                "store", "--label", &label, "service", service, "username", account,
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| KeychainError::Unavailable(e.to_string()))?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin
-                .write_all(value.expose().as_bytes())
-                .map_err(|e| KeychainError::Unavailable(e.to_string()))?;
-        }
-        let output = child
-            .wait_with_output()
-            .map_err(|e| KeychainError::Unavailable(e.to_string()))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(KeychainError::Unavailable(stderr.trim().to_owned()));
-        }
-        Ok(())
+        let svc = service.to_owned();
+        let acct = account.to_owned();
+        let label = linux_secret_label(service, account);
+        let secret_bytes = value.expose().as_bytes().to_vec();
+        run_rt(async move {
+            let ss = SecretService::connect(EncryptionType::Dh)
+                .await
+                .map_err(|e| KeychainError::Unavailable(format!("D-Bus Secret Service: {e}")))?;
+            let collection = ss
+                .get_default_collection()
+                .await
+                .map_err(|e| KeychainError::Unavailable(format!("default collection: {e}")))?;
+            if collection.is_locked().await.unwrap_or(false) {
+                collection
+                    .unlock()
+                    .await
+                    .map_err(|e| KeychainError::LockedOrDenied(e.to_string()))?;
+            }
+            let attrs = HashMap::from([("service", svc.as_str()), ("username", acct.as_str())]);
+            collection
+                .create_item(&label, attrs, &secret_bytes, true, "text/plain")
+                .await
+                .map_err(|e| KeychainError::Unavailable(format!("create_item: {e}")))?;
+            Ok(())
+        })
     }
 
     pub fn delete(service: &str, account: &str) -> Result<(), KeychainError> {
-        let output = Command::new("secret-tool")
-            .args(["clear", "service", service, "username", account])
-            .output()
-            .map_err(|e| KeychainError::Unavailable(e.to_string()))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(KeychainError::Unavailable(stderr.trim().to_owned()));
-        }
-        Ok(())
+        let svc = service.to_owned();
+        let acct = account.to_owned();
+        run_rt(async move {
+            let ss = SecretService::connect(EncryptionType::Dh)
+                .await
+                .map_err(|e| KeychainError::Unavailable(format!("D-Bus Secret Service: {e}")))?;
+            let collection = ss
+                .get_default_collection()
+                .await
+                .map_err(|e| KeychainError::Unavailable(format!("default collection: {e}")))?;
+            if collection.is_locked().await.unwrap_or(false) {
+                collection
+                    .unlock()
+                    .await
+                    .map_err(|e| KeychainError::LockedOrDenied(e.to_string()))?;
+            }
+            let attrs = HashMap::from([("service", svc.as_str()), ("username", acct.as_str())]);
+            let items = collection
+                .search_items(attrs)
+                .await
+                .map_err(|e| KeychainError::Unavailable(format!("search_items: {e}")))?;
+            if items.is_empty() {
+                return Err(KeychainError::NotFound);
+            }
+            for item in items {
+                item.delete()
+                    .await
+                    .map_err(|e| KeychainError::Unavailable(format!("delete: {e}")))?;
+            }
+            Ok(())
+        })
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+mod os_impl {
+    use super::*;
+
+    pub fn get(_service: &str, _account: &str) -> Result<Secret, KeychainError> {
+        Err(KeychainError::Unavailable("unsupported OS keychain".to_owned()))
+    }
+
+    pub fn set(_service: &str, _account: &str, _value: &Secret) -> Result<(), KeychainError> {
+        Err(KeychainError::Unavailable("unsupported OS keychain".to_owned()))
+    }
+
+    pub fn delete(_service: &str, _account: &str) -> Result<(), KeychainError> {
+        Err(KeychainError::Unavailable("unsupported OS keychain".to_owned()))
     }
 }
