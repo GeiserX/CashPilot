@@ -88,6 +88,7 @@ impl WorkerSettings {
             findings: ctx.findings,
             refusals: ctx.refusals,
             consulted: ctx.consulted,
+            resolved: Vec::new(),
         }
     }
 
@@ -163,7 +164,15 @@ impl WorkerSettings {
             Some("legacy") => FenceBackend::Legacy,
             _ => FenceBackend::Auto,
         };
-        let fence_exits = FenceExits::parse(ctx.value("CASHPILOT_FENCE_EXITS").unwrap_or_default());
+        let (fence_exits, skipped) =
+            FenceExits::parse(ctx.value("CASHPILOT_FENCE_EXITS").unwrap_or_default());
+        for entry in skipped {
+            ctx.invalid(
+                "CASHPILOT_FENCE_EXITS",
+                entry,
+                "a public IPv4 address or a DNS name",
+            );
+        }
         let proxied_only = ctx.boolean("CASHPILOT_PROXIED_ONLY");
         // Unset or empty unlocks, managed unlocks, anything else locks (orchestrator.py).
         let upgrade_locked = match ctx.value("CASHPILOT_UPGRADE_MODE") {
@@ -180,6 +189,16 @@ impl WorkerSettings {
         };
         let file_secrets = ctx.choice("CASHPILOT_EARNER_SECRETS") == Some("file");
         let shim_binary = ctx.path("CASHPILOT_SHIM_BINARY");
+        // Only the one-time owner migration uses these pairs; check them here
+        // so a bad entry is reported instead of skipped without a word.
+        if let Some(raw) = ctx.value("CASHPILOT_MIGRATE_COMPOSE_VOLUMES") {
+            for entry in grammar::csv(raw) {
+                let pair = entry.split_once('=');
+                if pair.is_none_or(|(old, new)| old.is_empty() || new.is_empty()) {
+                    ctx.invalid("CASHPILOT_MIGRATE_COMPOSE_VOLUMES", entry, "old=new pairs");
+                }
+            }
+        }
         let containers = Containers::parse(ctx, &common.version);
         Self {
             common,
@@ -211,7 +230,12 @@ impl WorkerSettings {
         let port = self
             .legacy_port
             .unwrap_or(i64::from(crate::WORKER_LISTEN_PORT));
-        match self.bind_address.filter(|ip| !ip.is_unspecified()) {
+        // 3.x never advertised the bind address, and the compose default
+        // binds loopback, so only a routable address counts as specific.
+        match self
+            .bind_address
+            .filter(|ip| !ip.is_unspecified() && !ip.is_loopback())
+        {
             Some(IpAddr::V6(ip)) => format!("http://[{ip}]:{port}"),
             Some(ip) => format!("http://{ip}:{port}"),
             None => format!("http://{local_ip}:{port}"),

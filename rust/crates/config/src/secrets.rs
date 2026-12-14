@@ -146,6 +146,66 @@ impl<'e> Reader<'e> {
         })
     }
 
+    /// Like [`Self::plain`], but a key with the empty-means-off exception
+    /// that is set and empty resolves to off (and a `_FILE` still wins).
+    pub fn optional(&mut self, key: &'static Key) -> Resolved {
+        let file_set = key
+            .file_name()
+            .and_then(|file| self.env.raw(&file).map(|raw| !raw.trim().is_empty()))
+            .unwrap_or(false);
+        let empty = self
+            .env
+            .raw(key.name)
+            .is_some_and(|raw| raw.trim().is_empty());
+        if key.empty_off && empty && !file_set {
+            return Resolved {
+                secret: None,
+                source: Source::Off,
+            };
+        }
+        self.plain(key)
+    }
+
+    /// A secret URL. A value `valid` rejects is dropped with a warning that
+    /// names the key and the effect, never the value.
+    pub fn url(
+        &mut self,
+        key: &'static Key,
+        valid: impl Fn(&str) -> bool,
+        expected: &str,
+    ) -> Resolved {
+        let mut resolved = self.optional(key);
+        let value = match (&resolved.secret, key.default) {
+            (Some(secret), _) => secret.expose().to_owned(),
+            (None, schema::Default::Value(value))
+                if resolved.source == Source::Default && !value.is_empty() =>
+            {
+                value.to_owned()
+            }
+            _ => return resolved,
+        };
+        if valid(&value) {
+            if resolved.secret.is_none() {
+                resolved.secret = Some(Secret(value));
+            }
+            return resolved;
+        }
+        let effect = match key.invalid {
+            schema::Invalid::Fallback(effect) | schema::Invalid::Deferred(effect) => effect,
+            _ => "it is ignored",
+        };
+        self.warn(
+            key.name,
+            format!(
+                "{}: expected {expected} (from {}); {effect}",
+                key.name,
+                resolved.source.describe()
+            ),
+        );
+        resolved.secret = None;
+        resolved
+    }
+
     /// Any secret without a stored file: `_FILE`, then the variable, then unset or default.
     pub fn plain(&mut self, key: &'static Key) -> Resolved {
         self.direct(key).unwrap_or(Resolved {
@@ -193,11 +253,14 @@ impl<'e> Reader<'e> {
     }
 
     /// `_FILE` > environment > `<fleet>/.fleet_key` > generate (app/fleet_key.py).
-    /// A worker never generates the shared key.
-    pub fn fleet_key(&mut self, fleet_dir: &Path, generate: bool) -> Resolved {
+    /// A worker never generates the shared key. A worker that enrols with a
+    /// token and has no key set uses no shared key at all (app/worker_api.py).
+    pub fn fleet_key(&mut self, fleet_dir: &Path, generate: bool, enrolling: bool) -> Resolved {
         let key = schema::key("CASHPILOT_API_KEY");
         let stored = fleet_dir.join(".fleet_key");
-        let file = fs::read_to_string(&stored)
+        let read = fs::read_to_string(&stored);
+        let file = read
+            .as_ref()
             .ok()
             .map(|text| text.trim().to_owned())
             .filter(|text| !text.is_empty());
@@ -215,6 +278,24 @@ impl<'e> Reader<'e> {
                 );
             }
             return resolved;
+        }
+        if enrolling {
+            return Resolved::unset();
+        }
+        // 3.x logged an unreadable key file and carried on (app/fleet_key.py).
+        if let Err(error) = &read
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            self.warn(
+                key.name,
+                format!(
+                    "{}: {} cannot be read ({}); a replacement key would reject every enrolled worker, so fix the file's permissions or set {}",
+                    key.name,
+                    stored.display(),
+                    error.kind(),
+                    key.name
+                ),
+            );
         }
         match file {
             Some(text) => Resolved {

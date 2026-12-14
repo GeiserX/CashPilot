@@ -214,6 +214,28 @@ impl Mounts {
             );
         }
         let proxy_bind_mounts: Vec<_> = binds.split(',').filter_map(bind).collect();
+        for entry in binds.split(',') {
+            if !entry.trim().is_empty() && bind(entry).is_none() {
+                ctx.invalid(
+                    "CASHPILOT_PROXY_BIND_MOUNTS",
+                    entry,
+                    "absolute folders without surrounding spaces",
+                );
+            }
+        }
+        for entry in roots.split(':') {
+            let entry = entry.trim();
+            let lexical = worker_parts(entry, false);
+            if !entry.is_empty()
+                && lexical.is_none_or(|parts| parts.first().is_none_or(|r| system_root(r)))
+            {
+                ctx.invalid(
+                    "CASHPILOT_ALLOWED_VOLUME_ROOTS",
+                    entry,
+                    "absolute folders outside the system folders",
+                );
+            }
+        }
         Self {
             compose_dir: compose.trim().trim_end_matches('/').to_owned(),
             proxy_bind_roots: bind(compose)

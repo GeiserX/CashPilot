@@ -191,9 +191,10 @@ fn every_boolean_reads_one_grammar() {
 fn an_empty_value_is_the_default_everywhere() {
     let host = Box_::new();
     for role in [check::Role::Server, check::Role::Worker] {
+        // The named exceptions keep their 3.x meaning; tests/check.rs covers them.
         let keys: Vec<_> = schema::keys()
             .iter()
-            .filter(|k| role.reads(k) && !k.name.ends_with("_DIR"))
+            .filter(|k| role.reads(k) && !k.name.ends_with("_DIR") && !k.empty_off)
             .collect();
         let empty: Vec<_> = keys.iter().map(|k| (k.name, "")).collect();
         let run = |pairs: &[(&str, &str)]| match role {
@@ -225,15 +226,12 @@ fn an_empty_value_is_the_default_everywhere() {
 #[test]
 fn the_3x_reading_of_an_empty_value_is_called_out() {
     let host = Box_::new();
-    let (report, settings) = check::server(&host.env(&[("CASHPILOT_ACTIVITY_ASN_URL", "")]));
-    assert_eq!(
-        settings.unwrap().activity_asn_url,
-        "https://iptoasn.com/data/ip2asn-combined.tsv.gz"
-    );
+    let (report, settings) = check::server(&host.env(&[("CASHPILOT_HOSTNAME_PREFIX", "")]));
+    assert_eq!(settings.unwrap().hostname_prefix, "cashpilot");
     assert_eq!(
         messages(&report, Level::Meaning),
         [
-            "CASHPILOT_ACTIVITY_ASN_URL: an empty value now means unset, so the default (`https://iptoasn.com/data/ip2asn-combined.tsv.gz`); 3.x read it as no download"
+            "CASHPILOT_HOSTNAME_PREFIX: an empty value now means unset, so the default (`cashpilot`); 3.x read it as no prefix"
         ]
     );
 }
@@ -309,7 +307,7 @@ fn urls_take_credentials_queries_and_docker_addresses() {
         .value
         .clone()
         .unwrap();
-    assert_eq!(shown, "https://***@ui.lan:8443/base?x=1#top");
+    assert_eq!(shown, "https://***@ui.lan:8443/base?***#***");
     let text = format!("{}{}", report.text(), report.json());
     assert!(
         !text.contains("hunter2") && !text.contains("admin@"),
