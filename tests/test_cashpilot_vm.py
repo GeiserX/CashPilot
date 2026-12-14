@@ -1983,7 +1983,7 @@ guard_pass; cat "$CALLS"
 def test_stop_lasts_and_start_takes_it_back():
     body = r"""
 CALLS=$(mktemp)
-systemctl() { echo "systemctl $*" >>"$CALLS"; }
+systemctl() { echo "systemctl $*" >>"$CALLS"; [ "$1" != show ] || echo inactive; }
 nsx() { echo "nsx $*" >>"$CALLS"; }
 link_cut() { echo link_cut >>"$CALLS"; }
 guard_pass() { echo "guard_pass stopped=$([ -e "$STATE/stopped" ] && echo yes || echo no)" >>"$CALLS"; }
@@ -3562,7 +3562,7 @@ nsx() {
   esac
   return 0
 }
-guest_stop() { echo "guest_stop locked=$LINK_LOCKED tap=$(tap_state)"; }
+guest_stop() { echo "guest_stop locked=$LINK_LOCKED tap=$(tap_state)"; }; systemctl() { :; }
 DESKTOP=0; main stop; echo "after locked=$LINK_LOCKED"
 """
     assert _ok(_desktop(body)).splitlines() == ["guest_stop locked=1 tap=down", "after locked=0"]
@@ -5078,7 +5078,7 @@ def test_a_stop_cannot_be_undone_by_a_guard_raise_already_under_way():
     body = r"""
 echo 3 >"$RUN_DIR/gen"; echo 5 >"$RUN_DIR/cut.count"; touch "$T/down"
 cat >>"$T/stubs.sh" <<'STUB'
-path_inputs() { echo A; }; systemctl() { :; }; write_status() { :; }
+path_inputs() { echo A; }; systemctl() { [ "$1" != show ] || echo inactive; }; write_status() { :; }
 STUB
 source "$T/stubs.sh"
 child 'GEN_EXPECT=3; PASS_EVENTS="ab 0"; PASS_INPUTS=A
@@ -5837,11 +5837,13 @@ svc_start; cat "$CALLS"
 
 
 @pytest.mark.parametrize("heal", [False, True])
-def test_a_veth_pair_is_never_left_half_made(heal):
+def test_a_marked_pair_is_made_again_and_a_new_pair_is_never_left_half_made(heal):
     # The namespace's end is made in the namespace, so no move into it can
-    # fail half way. A pair an older script left whole in the host's
-    # namespace (heal) is made again; a new pair whose alias cannot be set
-    # goes at once, or the next pass would skip it and never prove it ours.
+    # fail half way. A pair whose namespace end is still in the host's
+    # namespace and carries the guest's alias (heal) is made again; a new
+    # pair whose alias cannot be set goes at once, or the next pass would
+    # skip it and never prove it ours. An older script's pair has no alias:
+    # test_an_older_scripts_unmarked_pair_goes_by_the_documented_step.
     out = _run(
         """
 HEAL=$1; CALLS=$(mktemp); T=$(mktemp -d); [ "$HEAL" = yes ] && touch "$T/cpvm-host" "$T/cpvm-ns"
@@ -6595,7 +6597,7 @@ printf '[Unit]\nRequires=cashpilot-vm-net.service\n[Service]\nExecStart=%s run\n
 guard_pass; guard_pass
 grep -c '^ExecStartPre=' "$UNIT_DIR/cashpilot-vm.service" || true
 mkdir "$T/fresh"; UNIT_DIR=$T/fresh units_write; cmp -s "$T/fresh/cashpilot-vm.service" "$UNIT_DIR/cashpilot-vm.service" && echo same
-ls "$UNIT_DIR"; cat "$T/calls"
+ls "$UNIT_DIR"; grep -v '^systemctl show -p NeedDaemonReload' "$T/calls"
 """
     assert _ok(_desktop(body)).splitlines() == ["1", "same", "cashpilot-vm.service", "systemctl daemon-reload"]
 
@@ -7012,3 +7014,203 @@ kill -9 "$P"; wait "$P" 2>/dev/null || true
 proof_running && echo RUNNING || echo NOT-RUNNING
 """
     assert _ok(_desktop(body)).split() == ["RUNNING", "NOT-RUNNING"]
+
+
+def _documented_veth_recovery() -> tuple[list[str], list[str]]:
+    """The check and the delete docs/secure-vm.md gives for an older script's pair."""
+    text = (ROOT / "docs" / "secure-vm.md").read_text()
+    section = text.split("### A veth pair an older script left", 1)[1].split("\n## ", 1)[0]
+    lines = [ln.strip() for block in re.findall(r"```bash\n(.*?)```", section, re.S) for ln in block.splitlines()]
+    checks = [ln for ln in lines if ln.startswith("ip -o -d link show dev ")]
+    deletes = [ln.removeprefix("sudo ") for ln in lines if ln.startswith("sudo ip link del ")]
+    return checks, deletes
+
+
+@pytest.mark.parametrize("case", ["unmarked-half-moved", "unmarked-orphan"])
+def test_an_older_scripts_unmarked_pair_goes_by_the_documented_step(case):
+    # An older script made the pair without the alias, then its move of the
+    # namespace end failed. net_up never deletes a pair no mark proves the
+    # guest's, so it fails on it for good; the documented check shows a veth
+    # pair with no alias, and the documented delete clears the way.
+    checks, deletes = _documented_veth_recovery()
+    assert checks and deletes == ["ip link del cpvm-host"], (checks, deletes)
+    body = (
+        _LINKS
+        + r"""
+case "$1" in
+  unmarked-half-moved) link cpvm-host veth cpvm-ns; link cpvm-ns veth cpvm-host ;;
+  unmarked-orphan) link cpvm-host veth if42 ;;
+esac
+rc=0; net_up_steps 2>/dev/null || rc=$?; echo "before rc=$rc"
+while IFS= read -r c; do [ -z "$c" ] || eval "$c" || true; done <<<"$2" >"$T/check"
+grep -q ' veth ' "$T/check" && echo veth || echo no-veth
+grep -q 'alias' "$T/check" && echo alias || echo no-alias
+while IFS= read -r c; do eval "$c"; done <<<"$3"
+rc=0; net_up_steps 2>/dev/null || rc=$?
+echo "after rc=$rc host=$(ls "$T/host" | tr '\n' ' ')ns=$(ls "$T/ns" | tr '\n' ' ')"
+"""
+    )
+    out = _ok(_desktop(body, case, "\n".join(checks), "\n".join(deletes))).splitlines()
+    assert out == ["before rc=1", "veth", "no-alias", "after rc=0 host=cpvm-host ns=cpvm-ns "], out
+
+
+@pytest.mark.parametrize("case", ["second-mark", "mark-after-failed-delete"])
+def test_a_new_pair_whose_mark_fails_is_marked_on_a_retry_not_left_unmarked(case):
+    # The alias write fails, and the delete of the pair this call made fails
+    # too. Before, the pair stayed with no mark: the next pass found both
+    # names, skipped the mark, and later refused to make the pair again.
+    body = (
+        _LINKS
+        + r"""
+CASE=$1; echo 0 >"$T/marks"
+eval "links_ip() $(declare -f ip | tail -n +2)"
+ip() {
+  if [ "$*" = "link set dev cpvm-host alias cashpilot-vm" ]; then
+    local n; read -r n <"$T/marks"; echo $((n + 1)) >"$T/marks"
+    case "$CASE" in second-mark) [ "$n" -ge 1 ] || return 1 ;; *) [ "$n" -ge 2 ] || return 1 ;; esac
+  fi
+  if [ "$CASE" = mark-after-failed-delete ] && [ "$1 $2" = "link del" ]; then return 1; fi
+  links_ip "$@"
+}
+rc=0; net_up_steps 2>/dev/null || rc=$?
+echo "rc=$rc marked=$(veth_ours cpvm-host && echo yes || echo no)"
+"""
+    )
+    out = _ok(_desktop(body, case)).splitlines()
+    assert out == ["rc=0 marked=yes" if case == "second-mark" else "rc=1 marked=yes"], out
+
+
+@pytest.mark.parametrize(("need", "reloads"), [("yes", "1"), ("no", "0")])
+def test_the_guard_reloads_systemd_when_a_failed_reload_left_the_units_old(need, reloads):
+    # A pass wrote the units and its daemon-reload failed. The next pass finds
+    # the files as this script writes them; systemd still runs the old ones
+    # (NeedDaemonReload=yes), so the pass reloads.
+    body = r"""
+NEED=$1; DESKTOP=0; is_unraid() { return 1; }; log() { :; }; : >"$T/calls"
+mkdir -p "$UNIT_DIR"; units_write
+systemctl() {
+  echo "systemctl $*" >>"$T/calls"
+  case "$*" in "show -p NeedDaemonReload --value "*) shift 4; for _ in "$@"; do echo "$NEED"; done ;; esac
+  return 0
+}
+units_refresh; grep -c daemon-reload "$T/calls" || true
+"""
+    assert _ok(_desktop(body, need)).splitlines() == [reloads]
+
+
+@needs_flock
+@pytest.mark.parametrize("caller", ["installer", "holds-lock"])
+def test_an_unraid_start_lets_go_of_the_guard_lock_it_took(caller):
+    # The installer starts the guest, then waits for the first boot. The
+    # guard lock that start's pass took must not stay with the installer, or
+    # the cron line's passes cannot retry the start meanwhile. A lock the
+    # caller holds (a red test) stays held.
+    body = r"""
+is_unraid() { :; }; warn() { :; }; log() { :; }; load_conf() { :; }; ns_exists() { return 1; }
+if [ "$1" = holds-lock ]; then exec 9>"$RUN_DIR.lock"; flock 9; GUARD_LOCKED=1; fi
+svc_start
+( exec 3>"$RUN_DIR.lock"; command flock -n 3 ) && echo free || echo held
+cat "$RUN_DIR/desired"
+"""
+    assert _ok(_desktop(body, caller)).splitlines() == ["free" if caller == "installer" else "held", "up"]
+
+
+@needs_flock
+@pytest.mark.parametrize("qemu", ["starting", "none", "unreadable"])
+def test_the_guard_starts_no_second_qemu_beside_one_with_no_pid_file(qemu):
+    # A QEMU an older script is starting has no PID file yet. The guard's
+    # start must count it as running.
+    body = r"""
+Q=$1; is_unraid() { :; }; log() { :; }; echo up >"$RUN_DIR/desired"; guest_pid() { return 1; }
+guest_qemu_pids() { case "$Q" in starting) echo 4242 ;; unreadable) return 1 ;; esac; }
+guest_run() { echo guest_run >>"$T/calls"; }
+guest_restart_if_wanted; cat "$T/calls" 2>/dev/null || true
+"""
+    assert _ok(_desktop(body, qemu)).splitlines() == (["guest_run"] if qemu == "none" else [])
+
+
+@needs_flock
+def test_guest_run_keeps_the_pid_file_and_log_of_a_qemu_that_runs():
+    body = (
+        _GUEST_RUN
+        + r"""
+ns_ready() { :; }; echo down >"$T/tap"; guest_pid() { return 1; }; guest_qemu_pids() { echo 4242; }
+echo 4242 >"$RUN_DIR/qemu.pid"; echo booting >"$STATE/qemu.log"
+rc=0; (guest_run --daemonize) 2>/dev/null || rc=$?; echo "rc=$rc"
+cat "$CALLS" "$RUN_DIR/qemu.pid" "$STATE/qemu.log"
+"""
+    )
+    assert _ok(_desktop(body)).splitlines() == ["rc=0", "4242", "booting"]
+
+
+def test_a_saved_path_with_an_escape_json_str_never_writes_is_no_path():
+    good = {"uplink": 'e"t\\h\n', "gateway": "192.168.1.1", "main_default": None, "addrs": ["192.168.1.10"]}
+    lines = [
+        json.dumps(good),
+        '{"uplink": "eth\\q", "gateway": "", "main_default": null, "addrs": []}',
+        '{"uplink": "eth\\u0041", "gateway": "", "main_default": null, "addrs": []}',
+        '{"uplink": "eth\x01", "gateway": "", "main_default": null, "addrs": []}',
+    ]
+    out = _run('for l in "$@"; do path_json_ok "$l" && echo yes || echo no; done', *lines)
+    assert out.splitlines() == ["yes", "no", "no", "no"]
+    json.loads(lines[0])
+
+
+@needs_flock
+@pytest.mark.parametrize(("state", "want"), [("inactive", 0), ("failed", 0), ("", 1), ("deactivating", 1)])
+def test_desktop_stop_succeeds_only_once_systemd_reads_the_unit_stopped(state, want):
+    # --no-block only queues the stop. A state that cannot be read, or a
+    # unit still stopping at the deadline, is no stop.
+    body = r"""
+STATE_=$1; log() { :; }; warn() { :; }; write_status() { :; }; link_cut() { :; }; nsx() { :; }; sleep() { :; }
+systemctl() { [ "$1" != show ] || { [ -n "$STATE_" ] && echo "$STATE_"; } || return 1; }
+rc=0; desktop_stop || rc=$?; echo "rc=$rc"
+"""
+    assert _ok(_desktop(body, state)).splitlines() == [f"rc={want}"]
+
+
+@needs_flock
+@pytest.mark.parametrize(
+    ("stop", "load", "want"), [("ok", "loaded", 0), ("fails", "loaded", 1), ("fails", "not-found", 0)]
+)
+def test_a_server_stop_fails_when_systemd_could_not_stop_a_unit_it_knows(stop, load, want):
+    # A unit in restart backoff whose stop fails keeps its restart pending.
+    body = r"""
+STOP=$1; LOAD=$2; DESKTOP=0; is_unraid() { return 1; }; need_root() { :; }; load_conf() { :; }; log() { :; }
+nsx() { :; }; link_cut() { :; }; guest_stop() { echo guest_stop; }
+systemctl() { case "$1" in stop) [ "$STOP" = ok ] ;; show) echo "$LOAD" ;; esac; }
+rc=0; (main stop) 2>/dev/null || rc=$?; echo "rc=$((rc != 0))"
+"""
+    assert _ok(_desktop(body, stop, load)).splitlines() == ["guest_stop", f"rc={want}"]
+
+
+@needs_flock
+def test_a_stop_without_a_config_also_stops_the_guests_unit():
+    body = r"""
+need_root() { :; }; load_conf() { return 1; }; is_unraid() { return 1; }; ns_exists() { return 1; }
+systemctl() { echo "systemctl $*" >>"$T/calls"; }
+main stop; cat "$T/calls"
+"""
+    assert _ok(_desktop(body)).splitlines() == ["systemctl stop cashpilot-vm.service"]
+
+
+@needs_flock
+@pytest.mark.parametrize(("stopped_ago", "starts"), [("590", "1"), ("60", "0")])
+def test_an_older_scripts_halt_marker_starts_no_unit_stopped_after_the_halt(stopped_ago, starts):
+    # The marker was written 10 minutes ago. A unit that went inactive within
+    # seconds of it is the halt's: it starts. One that went inactive minutes
+    # later was stopped by someone (`systemctl stop`): it stays down.
+    body = r"""
+AGO=$1; DESKTOP=0; is_unraid() { return 1; }; log() { :; }
+touch -d "@$(($(date +%s) - 600))" "$RUN_DIR/halted"
+systemctl() {
+  echo "systemctl $*" >>"$T/calls"
+  case "$*" in
+    *ActiveState*) echo inactive ;;
+    *InactiveEnterTimestamp*) date -d "@$(($(date +%s) - AGO))" '+%a %Y-%m-%d %H:%M:%S %Z' ;;
+  esac
+}
+guard_desired
+echo "marker=$([ -e "$RUN_DIR/halted" ] && echo yes || echo no) starts=$(grep -c ' start ' "$T/calls" || true)"
+"""
+    assert _ok(_desktop(body, stopped_ago)).splitlines() == [f"marker=no starts={starts}"]

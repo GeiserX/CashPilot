@@ -568,6 +568,11 @@ veth_ours() {
   [[ "$out" =~ \\[[:space:]]+alias\ ${VETH_ALIAS}[[:space:]]*(\\|$) ]]
 }
 
+# The guest's mark on both ends of the pair net_up_steps just made.
+veth_mark() {
+  ip link set dev "$VETH_HOST" alias "$VETH_ALIAS" && nsx ip link set dev "$VETH_NS" alias "$VETH_ALIAS"
+}
+
 net_up_steps() {
   # Each step is checked by hand: the guard calls this with errexit off.
   if ! ns_exists; then
@@ -582,18 +587,19 @@ net_up_steps() {
   # namespace a QEMU still held) is made again too, or every pass would skip
   # the pair below and fail on the missing peer. Only a pair net_up made
   # goes: its alias proves it. Any other link by those names is left alone
-  # (a pair an older script made has no alias, and goes at the next boot),
-  # and net_up fails.
+  # (a pair an older script made has no alias, and goes at the next boot or
+  # by hand: docs/secure-vm.md, "A veth pair an older script left"), and
+  # net_up fails.
   if ip link show "$VETH_NS" >/dev/null 2>&1; then
     if ! veth_ours "$VETH_NS"; then
-      warn "$VETH_NS on this computer is not proven the guest's veth (no $VETH_ALIAS alias), so it is left alone"
+      warn "$VETH_NS on this computer is not proven the guest's veth (no $VETH_ALIAS alias), so it is left alone; see \"A veth pair an older script left\" in docs/secure-vm.md"
       return 1
     fi
     ip link del "$VETH_NS" || return 1
   fi
   if ip link show "$VETH_HOST" >/dev/null 2>&1 && ! nsx ip link show "$VETH_NS" >/dev/null 2>&1; then
     if ! veth_ours "$VETH_HOST"; then
-      warn "$VETH_HOST on this computer has no peer in the guest's namespace and is not proven the guest's veth (no $VETH_ALIAS alias), so it is left alone"
+      warn "$VETH_HOST on this computer has no peer in the guest's namespace and is not proven the guest's veth (no $VETH_ALIAS alias), so it is left alone; see \"A veth pair an older script left\" in docs/secure-vm.md"
       return 1
     fi
     ip link del "$VETH_HOST" || return 1
@@ -601,11 +607,15 @@ net_up_steps() {
   if ! ip link show "$VETH_HOST" >/dev/null 2>&1; then
     # The namespace's end is made in the namespace, so no pair is ever half
     # moved. The alias goes on both ends: a pair without it would never be
-    # made again (the next pass finds the host's end and skips this), so it
-    # goes.
+    # made again (the next pass finds the host's end and skips this). The
+    # pair is the one this call just made, under the fence lock: a mark that
+    # fails is tried once more on it, then the pair goes, and a pair that
+    # neither takes the mark nor goes is tried once more both ways.
     ip link add "$VETH_HOST" type veth peer name "$VETH_NS" netns "$NS" || return 1
-    if ! ip link set dev "$VETH_HOST" alias "$VETH_ALIAS" || ! nsx ip link set dev "$VETH_NS" alias "$VETH_ALIAS"; then
-      ip link del "$VETH_HOST" 2>/dev/null || true
+    if ! veth_mark && ! veth_mark; then
+      if ! ip link del "$VETH_HOST" 2>/dev/null && ! veth_mark && ! ip link del "$VETH_HOST" 2>/dev/null; then
+        warn "the new veth pair could be neither marked nor deleted; see \"A veth pair an older script left\" in docs/secure-vm.md"
+      fi
       return 1
     fi
   fi
@@ -809,6 +819,11 @@ in_guest_unit() { grep -qs '/cashpilot-vm\.service$' /proc/self/cgroup; }
 # wanted: under systemd its unit starts (its gate checks the link), unless
 # Desktop's Stop holds it; on Unraid the record says up. Never over a stop's
 # down. Under the fence lock.
+#
+# A unit stopped after the halt (`systemctl stop`) is a stop, not the
+# halt's: the older halt wrote its marker, then killed and stopped the unit
+# within seconds, so a unit that went inactive later than that (2 minutes,
+# past the unit's 90 s stop timeout) stays down.
 legacy_adopt() {
   local pids
   [ "$LINK_LOCKED" = 1 ] || return 1
@@ -818,10 +833,26 @@ legacy_adopt() {
       log "an older script's guest counts as wanted: the guard starts it again after a halt"
     fi
   elif [ -e "$RUN_DIR/halted" ] && ! { is_desktop && stop_held; }; then
-    systemctl start --no-block cashpilot-vm.service >/dev/null 2>&1 || return 1
-    log "an older script's guard had stopped the guest; its unit starts again"
+    if unit_stopped_after "$RUN_DIR/halted" 120; then
+      log "the guest's unit was stopped after an older script's guard had halted it; it stays stopped"
+    else
+      systemctl start --no-block cashpilot-vm.service >/dev/null 2>&1 || return 1
+      log "an older script's guard had stopped the guest; its unit starts again"
+    fi
   fi
   rm -f "$RUN_DIR/halted"
+}
+
+# The guest's unit is inactive, and went inactive more than $2 seconds after
+# file $1 was last written. Anything that cannot be read is no.
+unit_stopped_after() {
+  local at since
+  [ "$(systemctl show -p ActiveState --value cashpilot-vm.service 2>/dev/null)" = inactive ] || return 1
+  since=$(systemctl show -p InactiveEnterTimestamp --value cashpilot-vm.service 2>/dev/null) || return 1
+  [ -n "$since" ] || return 1
+  since=$(date -d "$since" +%s 2>/dev/null) || return 1
+  at=$(stat -c %Y "$1" 2>/dev/null) || return 1
+  [ "$since" -gt $((at + $2)) ]
 }
 
 # First in every pass, under the fence lock: an older script's state
@@ -854,12 +885,15 @@ guard_desired() {
 # over a link the fence does not cover. In a subshell that shares this
 # process's hold of the fence lock (its unlock closes only its own copy),
 # with the other locks' descriptors closed: a QEMU that inherited the guard
-# lock would hold it for its whole life.
+# lock would hold it for its whole life. A QEMU of the guest that has no PID
+# file yet (one an older script is starting) counts as running too, and so
+# does a list of them that cannot be read.
 guest_restart_if_wanted() {
   is_unraid && [ "$(desired_read)" = up ] || return 0
-  local took=0
+  local took=0 pids
   if [ "$LINK_LOCKED" != 1 ]; then link_lock || return 0; took=1; fi
   if [ "$(desired_read)" = up ] && ! guest_pid >/dev/null 2>&1 &&
+    pids=$(guest_qemu_pids) && [ -z "$pids" ] &&
     (exec 6>&- 7>&- 9>&-; guest_run --daemonize) >/dev/null; then
     log "the guest was not running; the fence checks out, so the guest starts"
   fi
@@ -1481,10 +1515,11 @@ status_path_json() {
 NO_PATH_JSON='{"uplink": "", "gateway": "", "main_default": null, "addrs": ["none"]}'
 
 # Whether a line is a path exactly as status_path_json writes it. Anything
-# else (a line cut short, a file an older script wrote) is no path: the
-# result it goes with is no ok, and status.json carries NO_PATH_JSON.
+# else (a line cut short, a file an older script wrote, an escape or a
+# control byte json_str never writes) is no path: the result it goes with is
+# no ok, and status.json carries NO_PATH_JSON.
 path_json_ok() {
-  local s='"([^"\\]|\\.)*"' re
+  local s='"([^"\\[:cntrl:]]|\\["\\nt])*"' re
   re="^\\{\"uplink\": $s, \"gateway\": $s, \"main_default\": (null|\\{\"dev\": $s, \"gateway\": $s\\}), \"addrs\": \\[($s(, $s)*)?\\]\\}$"
   [[ "$1" =~ $re ]] && [ "$1" != "$NO_PATH_JSON" ]
 }
@@ -2438,6 +2473,15 @@ guest_run() {
   touch "$STATE/console.log"; chown "$SVC_USER" "$STATE/console.log"
   while IFS= read -r -d '' a; do args+=("$a"); done < <(qemu_args "$q")
   if [ "${1:-}" = --daemonize ]; then
+    # A QEMU of the guest that runs already (one an older script started,
+    # with no PID file yet) keeps its PID file and its log, and no second
+    # one starts beside it.
+    local running
+    running=$(guest_qemu_pids) || die "the guest's processes could not be read, so the guest is not started"
+    if [ -n "$running" ]; then
+      log "a QEMU of the guest runs already, so no other one starts"
+      return 0
+    fi
     # Not QEMU's -daemonize: it forks after the sandbox is on, spawn=deny
     # refuses that fork, and QEMU exits 1 without a word.
     rm -f "$RUN_DIR/qemu.pid"
@@ -2633,9 +2677,27 @@ units_refresh() {
     changed=1
   done
   rm -rf "$new"
-  [ "$changed" = 1 ] || return 0
-  log "the units were an older script's; they are written as this one writes them"
+  if [ "$changed" = 1 ]; then
+    log "the units were an older script's; they are written as this one writes them"
+  elif ! units_need_reload; then
+    return 0
+  else
+    # A reload that failed after the units were written: systemd says the
+    # files on disk are not the ones it runs.
+    log "systemd still runs units older than their files; it reloads them now"
+  fi
   systemctl daemon-reload
+}
+
+# systemd runs a unit of the guest that differs from its file on disk.
+units_need_reload() {
+  local u out units=()
+  for u in "$UNIT_DIR"/cashpilot-vm*.service "$UNIT_DIR"/cashpilot-vm*.timer; do
+    [ -e "$u" ] && units+=("${u##*/}")
+  done
+  [ "${#units[@]}" -gt 0 ] || return 1
+  out=$(systemctl show -p NeedDaemonReload --value "${units[@]}" 2>/dev/null) || return 1
+  grep -qx yes <<<"$out"
 }
 
 svc_start() {
@@ -2646,8 +2708,10 @@ svc_start() {
     # One way to start the guest on Unraid: the guard's, the pass the cron
     # line runs every minute. This one runs it now. A pass that fails (the
     # namespace or the public IP is not there yet at boot) starts nothing,
-    # and the next one does.
-    guard_pass || warn "the fence is not checked yet; the guard starts the guest once it is, within a minute"
+    # and the next one does. In a subshell: the guard lock it takes goes
+    # with it, so an installer that waits for the first boot next never
+    # keeps the cron line's passes out. A lock the caller holds stays held.
+    (guard_pass) || warn "the fence is not checked yet; the guard starts the guest once it is, within a minute"
   else
     # The guest's unit sets the namespace up itself and retries until it can,
     # so a net unit that fails here stops nothing else.
@@ -4322,9 +4386,12 @@ cmd_status() {
 # beside the unit state of the other. --no-block: the unit's gate takes the
 # lock too. The cut is never behind a wait: the link goes down first, and the
 # wait for the guest's shutdown (its ssh can take a minute) is outside the
-# lock, and ends early once a Start took the marker back.
+# lock, and ends early once a Start took the marker back. Stop succeeds only
+# once systemd reads the unit inactive (or failed: no process left), or a
+# Start took the marker back; a state it cannot read, or one still stopping
+# at the deadline, fails it.
 desktop_stop() {
-  local rc=0 i
+  local rc=0 i state=""
   nsx ip link set "$TAP" down 2>/dev/null || true
   link_lock 120 || rc=1
   # A disk that takes no marker: under /run, so the guard keeps the link
@@ -4337,12 +4404,20 @@ desktop_stop() {
   systemctl disable -q --now --no-block cashpilot-vm.service || rc=1
   link_unlock
   for ((i = 0; i < 100; i++)); do
-    stop_held || break
-    case "$(systemctl show -p ActiveState --value cashpilot-vm.service 2>/dev/null)" in
+    stop_held || { state=superseded; break; }
+    state=$(systemctl show -p ActiveState --value cashpilot-vm.service 2>/dev/null) || state=""
+    case "$state" in
       active | activating | deactivating | reloading) sleep 1 ;;
       *) break ;;
     esac
   done
+  case "$state" in
+    inactive | failed | superseded) ;;
+    *)
+      warn "systemd did not report the guest's unit stopped (${state:-no state read}); its link stays down"
+      rc=1
+      ;;
+  esac
   write_status || rc=1
   return "$rc"
 }
@@ -4762,7 +4837,7 @@ main() {
       # the record: its stop leaves the unit inactive, and also ends a start
       # or a restart that is under way. The cut and the lock are held through
       # the shutdown: a guard pass meanwhile cannot raise the link.
-      local recorded=0
+      local recorded=0 unit_stop_failed=0
       if is_unraid; then
         if link_lock 120 && desired_set down; then recorded=1; fi
       fi
@@ -4770,18 +4845,27 @@ main() {
       # the guest again (legacy_adopt); a stop ends that.
       rm -f "$RUN_DIR/halted"
       if ! load_conf; then
+        # No config to tell the mode by: the link goes down, and under
+        # systemd the guest's unit stops too, whatever mode installed it.
         link_down_unconfigured
+        is_unraid || systemctl stop cashpilot-vm.service >/dev/null 2>&1 || unit_stop_failed=1
       elif is_desktop; then
         desktop_stop
       else
         nsx ip link set "$TAP" down 2>/dev/null || true
         link_cut || true
-        is_unraid || systemctl stop cashpilot-vm.service >/dev/null 2>&1 || true
+        is_unraid || systemctl stop cashpilot-vm.service >/dev/null 2>&1 || unit_stop_failed=1
         guest_stop
       fi
       link_unlock
       if is_unraid && [ "$recorded" = 0 ]; then
         die "the stop could not be recorded under the fence lock, so the guard may start the guest again; run cashpilot-vm stop again"
+      fi
+      # A unit systemd could not stop may still restart the guest (a restart
+      # it has pending). Only a unit systemd does not know has none.
+      if [ "$unit_stop_failed" = 1 ] &&
+        [ "$(systemctl show -p LoadState --value cashpilot-vm.service 2>/dev/null)" != not-found ]; then
+        die "systemd could not stop the guest's unit, so it may start the guest again; run cashpilot-vm stop again"
       fi
       ;;
     unraid-boot) need_root; unraid_boot ;;
