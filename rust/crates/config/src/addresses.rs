@@ -36,18 +36,27 @@ pub struct AllowedHosts {
 }
 
 impl AllowedHosts {
-    pub(crate) fn parse(raw: &str) -> Self {
+    /// The hosts, and the entries that could never match a host name.
+    pub(crate) fn parse(raw: &str) -> (Self, Vec<&str>) {
         let mut hosts = Self::default();
+        let mut skipped = Vec::new();
+        let name = |s: &str| {
+            !s.is_empty()
+                && s.chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '-' | '.' | '_'))
+        };
         for entry in csv(raw) {
-            if let Some(suffix) = entry.strip_prefix("*.") {
+            if let Some(suffix) = entry.strip_prefix("*.").filter(|s| name(s)) {
                 hosts.suffixes.push(suffix.to_lowercase());
             } else if let Some(net) = network(entry) {
                 hosts.networks.push(net);
-            } else {
+            } else if name(entry) {
                 hosts.exact.insert(entry.to_lowercase());
+            } else {
+                skipped.push(entry);
             }
         }
-        hosts
+        (hosts, skipped)
     }
 }
 

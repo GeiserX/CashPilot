@@ -67,7 +67,7 @@ impl Containers {
         };
         let docker_host = ctx.url("DOCKER_HOST").unwrap_or_default();
         for name in ["DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_CONFIG"] {
-            ctx.value(name);
+            ctx.consult(name);
         }
         let pids_limit = match ctx.value("CASHPILOT_PIDS_LIMIT") {
             None => 512,

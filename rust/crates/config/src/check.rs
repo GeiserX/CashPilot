@@ -109,7 +109,7 @@ impl Report {
                     "value": e.value,
                     "secret": e.secret,
                     // The start has a value for it: the one shown, or a hidden secret.
-                    "set": e.value.is_some() || (!matches!(e.source, Source::Unset) && !e.rejected),
+                    "set": e.value.is_some() || (e.secret && !matches!(e.source, Source::Unset) && !e.rejected),
                     "rejected": e.rejected,
                     "source": e.source.kind(),
                     "from": e.source.describe(),
@@ -226,7 +226,8 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
         let refused = secrets
             .findings
             .iter()
-            .any(|f| f.key == CAPTCHA_SECRET && f.level == Level::Refuse);
+            // Its own refusal, on the variable or on its _FILE name.
+            .any(|f| f.key.starts_with(CAPTCHA_SECRET) && f.level == Level::Refuse);
         let missing = captcha.secret.is_none();
         // Read once, so a refusal of its own is not reported twice.
         resolved.push((CAPTCHA_SECRET, captcha));
@@ -502,7 +503,8 @@ fn fallback(key: &schema::Key) -> (Option<String>, Source) {
         // Treated as unset, so the default applies.
         schema::Invalid::Fallback("unset") => (default(key).0, Source::Fallback),
         schema::Invalid::Fallback(used) => (Some(used.to_owned()), Source::Fallback),
-        _ => default(key),
+        // Refused, deferred or skipped: the start uses none of it.
+        _ => (None, Source::Environment),
     }
 }
 

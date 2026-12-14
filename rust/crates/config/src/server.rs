@@ -213,10 +213,16 @@ impl ServerSettings {
         let captcha_site_key = ctx.text("CASHPILOT_CAPTCHA_SITE_KEY");
         let strict_worker_urls = ctx.choice("CASHPILOT_WORKER_URL_POLICY") == Some("strict");
         let worker_allow_metadata = ctx.boolean("CASHPILOT_WORKER_ALLOW_METADATA");
-        let worker_allowed_hosts = AllowedHosts::parse(
-            ctx.value("CASHPILOT_WORKER_ALLOWED_HOSTS")
-                .unwrap_or_default(),
-        );
+        const HOSTS: &str = "CASHPILOT_WORKER_ALLOWED_HOSTS";
+        let raw_hosts = ctx.value(HOSTS).unwrap_or_default();
+        let (worker_allowed_hosts, skipped) = AllowedHosts::parse(raw_hosts);
+        for entry in &skipped {
+            ctx.invalid(HOSTS, entry, "a network, a *.suffix or a host name");
+        }
+        if !skipped.is_empty() {
+            let kept: Vec<_> = csv(raw_hosts).filter(|e| !skipped.contains(e)).collect();
+            ctx.kept(HOSTS, &kept, ",");
+        }
         let ip_checks_override = ctx
             .choice("CASHPILOT_IP_CHECKS")
             .and_then(|v| IpChecks::parse(Some(v)));

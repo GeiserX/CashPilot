@@ -15,7 +15,7 @@ const REVIEWED: &[(&str, &[&str])] = &[
         "check.rs",
         &[
             // Built from the entry fields below, never from the environment.
-            "e.value.is_some() || (!matches!(e.source, Source::Unset) && !e.rejected)",
+            "e.value.is_some() || (e.secret && !matches!(e.source, Source::Unset) && !e.rejected)",
             "e.read_only",
             "e.rejected",
             "e.secret",

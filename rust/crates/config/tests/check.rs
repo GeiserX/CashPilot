@@ -1173,54 +1173,215 @@ fn check_shows_what_the_start_keeps_of_a_bad_value() {
     assert!(out.contains(&format!("{key} = (rejected)")), "{out}");
 }
 
-// Gemini item 3: a value that is not UTF-8 never shows, not even as
-// replacement text, and a folder falls back to its default as the start does.
-#[cfg(unix)]
-#[test]
-fn check_never_shows_bytes_that_are_not_utf8() {
-    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
-    let bad = || OsString::from_vec(b"ab\xffcd".to_vec());
-    for (role, key, value) in [
-        (Role::Server, "CASHPILOT_ACTIVITY_ASN_URL", Value::Null),
-        (Role::Server, "CASHPILOT_FLEET_PORT", Value::Null),
-        (Role::Worker, "CASHPILOT_CONTAINER_DNS", Value::Null),
-        (
-            Role::Worker,
-            "CASHPILOT_CONTAINER_RUNTIME_OVERRIDES",
-            Value::Null,
-        ),
-        (Role::Worker, "CASHPILOT_MINERS", Value::Null),
-        (Role::Server, "CASHPILOT_DATA_DIR", "/data".into()),
-        (Role::Worker, "CASHPILOT_FLEET_DIR", "/fleet".into()),
-    ] {
-        let host = Host::new();
-        let mut pairs: Vec<(OsString, OsString)> = vec![
-            (
-                "CASHPILOT_DATA_DIR".into(),
-                host.path("data").into_os_string(),
-            ),
-            (
-                "CASHPILOT_FLEET_DIR".into(),
-                host.path("fleet").into_os_string(),
-            ),
-        ];
-        pairs.retain(|(k, _)| k != key);
-        pairs.push((key.into(), bad()));
-        let (entry, out) = entry_of(role, &Env::from_os_pairs(pairs), key);
-        assert!(!out.contains('\u{FFFD}'), "{key}: {out}");
-        assert!(
-            out.contains(&format!(
-                "{key}: expected UTF-8 text (from the environment)"
-            )),
-            "{key}: {out}"
-        );
-        assert_eq!(entry["value"], value, "{key}: {entry}");
-        assert_eq!(entry["rejected"], true, "{key}: {entry}");
-        if let Some(folder) = value.as_str() {
-            assert_eq!(entry["source"], "fallback", "{key}: {entry}");
-            assert!(out.contains(&format!("{key}: {folder} ")), "{key}: {out}");
+/// A check report and whether the start goes ahead, for one role.
+fn run_role(role: Role, env: &Env) -> (Report, bool) {
+    match role {
+        Role::Server => {
+            let (r, s) = check::server(env);
+            (r, s.is_some())
+        }
+        Role::Worker => {
+            let (r, s) = check::worker(env, "n");
+            (r, s.is_some())
         }
     }
+}
+
+#[cfg(unix)]
+fn env_with(host: &Host, key: &str, value: std::ffi::OsString) -> Env {
+    env_of(host, key, Some(value))
+}
+
+/// The test folders, with `key` set to `value` or left out.
+#[cfg(unix)]
+fn env_of(host: &Host, key: &str, value: Option<std::ffi::OsString>) -> Env {
+    let mut pairs: Vec<(std::ffi::OsString, std::ffi::OsString)> = vec![
+        (
+            "CASHPILOT_DATA_DIR".into(),
+            host.path("data").into_os_string(),
+        ),
+        (
+            "CASHPILOT_FLEET_DIR".into(),
+            host.path("fleet").into_os_string(),
+        ),
+    ];
+    pairs.retain(|(k, _)| k != key);
+    pairs.extend(value.map(|value| (key.into(), value)));
+    Env::from_os_pairs(pairs)
+}
+
+// A value that is not UTF-8 is a bad value, never an unset one, for every
+// key the start reads. The parse reads the environment only through its
+// grammar, which hands a key with a grammar the stand-in "\u{FFFD}". So the
+// start and check must match a run with that stand-in set as UTF-8 text, and
+// that run must reject it. A key that takes any text applies its policy and
+// must match a run with the key unset. No output shows the stand-in.
+#[cfg(unix)]
+#[test]
+fn every_key_treats_bytes_that_are_not_utf8_as_a_bad_value() {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    for file in [
+        "server.rs",
+        "worker.rs",
+        "containers.rs",
+        "lib.rs",
+        "addresses.rs",
+        "miners.rs",
+    ] {
+        let text = fs::read_to_string(src.join(file)).unwrap();
+        assert!(
+            !text.contains(".raw("),
+            "{file} reads the environment past the grammar"
+        );
+    }
+    let pairs = |r: &Report| {
+        let mut v: Vec<_> = r
+            .findings
+            .iter()
+            .map(|f| (f.key.clone(), f.level))
+            .collect();
+        v.sort();
+        v
+    };
+    let mut checked = 0;
+    for role in [Role::Server, Role::Worker] {
+        let consulted = match role {
+            Role::Server => {
+                cashpilot_config::ServerSettings::read(&Env::from_pairs(
+                    Vec::<(String, String)>::new(),
+                ))
+                .consulted
+            }
+            Role::Worker => {
+                cashpilot_config::WorkerSettings::read(
+                    &Env::from_pairs(Vec::<(String, String)>::new()),
+                    "n",
+                )
+                .consulted
+            }
+        };
+        for key in schema::keys()
+            .iter()
+            .filter(|k| role.reads(k) && !k.secret && consulted.contains(&k.name))
+        {
+            let host = Host::new();
+            let bytes = env_with(&host, key.name, OsString::from_vec(b"ab\xffcd".to_vec()));
+            let (report, started) = run_role(role, &bytes);
+            let (json, _) = check::run(role, &["--json".into()], &bytes, "n");
+            let (text, _) = check::run(role, &[], &bytes, "n");
+            let out = format!("{json}\n{text}\n{:?}", report.findings);
+            assert!(!out.contains('\u{FFFD}'), "{}: {out}", key.name);
+            let stand_in = env_with(&host, key.name, OsString::from("\u{FFFD}"));
+            let (other, other_started) = run_role(role, &stand_in);
+            // Rejected by the parse itself, under any policy.
+            let grammar_rejects = match role {
+                Role::Server => cashpilot_config::ServerSettings::read(&stand_in).rejected,
+                Role::Worker => cashpilot_config::WorkerSettings::read(&stand_in, "n").rejected,
+            }
+            .contains(&key.name);
+            if grammar_rejects {
+                // The same bad value as far as the start and check go.
+                assert_eq!(started, other_started, "{}", key.name);
+                assert_eq!(report.exit_code(), other.exit_code(), "{}", key.name);
+                assert_eq!(pairs(&report), pairs(&other), "{}", key.name);
+                assert_eq!(report.entries, other.entries, "{}", key.name);
+            } else {
+                // Any text is valid, so the policy applies: never a refusal
+                // 3.x did not have, a warning, and the value of an unset key.
+                assert!(
+                    matches!(key.invalid, schema::Invalid::Fallback(_)),
+                    "{}: a key that takes any text falls back",
+                    key.name
+                );
+                assert!(
+                    messages(&report, Level::Warn)
+                        .iter()
+                        .any(|m| m.starts_with(&format!("{}: expected UTF-8 text", key.name))),
+                    "{}: {out}",
+                    key.name
+                );
+                let (base, base_started) = run_role(role, &env_of(&host, key.name, None));
+                assert_eq!(started, base_started, "{}", key.name);
+                if let (Some(mine), Some(theirs)) = (report.entry(key.name), base.entry(key.name)) {
+                    assert_eq!(mine.value, theirs.value, "{}", key.name);
+                    assert!(mine.rejected, "{}", key.name);
+                }
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked >= 70, "{checked}");
+}
+
+// Gemini round 3, item 3: a refused key that is not UTF-8 is not "set": it
+// shows as rejected, and the start refuses.
+#[cfg(unix)]
+#[test]
+fn a_refused_value_that_is_not_utf8_is_not_set() {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+    let mut seen = 0;
+    for role in [Role::Server, Role::Worker] {
+        for key in schema::keys().iter().filter(|k| {
+            role.reads(k)
+                && !k.secret
+                && k.invalid == schema::Invalid::Refuse
+                && k.status == schema::Status::Keep
+        }) {
+            let host = Host::new();
+            let env = env_with(&host, key.name, OsString::from_vec(b"ab\xffcd".to_vec()));
+            let (report, started) = run_role(role, &env);
+            let Some(entry) = report.entry(key.name) else {
+                continue;
+            };
+            if !report.findings.iter().any(|f| f.key == key.name) {
+                continue; // not read by this role's parse
+            }
+            assert!(!started, "{}", key.name);
+            assert_eq!(report.exit_code(), 1, "{}", key.name);
+            assert!(
+                entry.rejected && entry.value.is_none(),
+                "{}: {entry:?}",
+                key.name
+            );
+            let (json, _) = check::run(role, &["--json".into()], &env, "n");
+            let json: Value = serde_json::from_str(&json).unwrap();
+            let shown = json["settings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|e| e["key"] == key.name)
+                .unwrap();
+            assert_eq!(shown["set"], false, "{}: {shown}", key.name);
+            let (text, _) = check::run(role, &[], &env, "n");
+            assert!(
+                text.contains(&format!("{} = (rejected)", key.name)),
+                "{text}"
+            );
+            seen += 1;
+        }
+    }
+    assert!(seen >= 4, "{seen}");
+}
+
+// Gemini round 3, item 5: one refusal for a CAPTCHA secret whose _FILE is
+// missing, not a second "expected a secret key" on top.
+#[test]
+fn a_missing_captcha_secret_file_is_refused_once() {
+    let host = Host::new();
+    let env = host.env(&[
+        ("CASHPILOT_CAPTCHA_PROVIDER", "turnstile"),
+        ("CASHPILOT_CAPTCHA_SITE_KEY", "site"),
+        ("CASHPILOT_CAPTCHA_SECRET_KEY_FILE", "/nonexistent/captcha"),
+    ]);
+    let (report, started) = check::server(&env);
+    assert!(started.is_none());
+    let refusals: Vec<_> = report
+        .findings
+        .iter()
+        .filter(|f| f.level == Level::Refuse && f.key.starts_with("CASHPILOT_CAPTCHA"))
+        .collect();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
 }
 
 // Gemini item 4: the encryption key and its _FILE name are checked as UTF-8

@@ -199,22 +199,27 @@ pub(crate) fn shown_path(path: &std::path::Path) -> String {
     Redacted(&path.display().to_string()).to_string()
 }
 
+/// What a value that is not UTF-8 reads as, for a key whose grammar checks
+/// its value: one replacement character, which no such grammar accepts.
+pub(crate) const NOT_UTF8: &str = "\u{FFFD}";
+
 /// A value for messages: secrets never appear, and everything else goes
-/// through [`Redacted`]. A comma-separated list shows as it is only when no
-/// entry needs hiding. A comma can sit inside a password or a query, so one
-/// entry that needs hiding hides the whole list.
+/// through [`Redacted`]. The decision is made on the whole value, whatever
+/// the key's type: if [`Redacted`] would change the value, or any piece of it
+/// split at a comma or a colon (the separators the schema's lists use), the
+/// whole value is hidden. A comma or colon can sit inside a password or a
+/// query, so showing the other pieces could show the rest of it.
 pub(crate) fn shown(key: &Key, raw: &str) -> Option<String> {
     if key.secret {
-        None
-    } else if matches!(key.ty, Type::List | Type::Pairs)
-        && raw
-            .split(',')
-            .any(|entry| Redacted(entry).to_string() != entry)
-    {
-        Some(HIDDEN_URL.into())
-    } else {
-        Some(Redacted(raw).to_string())
+        return None;
     }
+    let changes = |piece: &str| Redacted(piece.trim()).to_string() != piece.trim();
+    let hidden = changes(raw) || [',', ':'].iter().any(|sep| raw.split(*sep).any(changes));
+    Some(if hidden {
+        HIDDEN_URL.into()
+    } else {
+        raw.to_owned()
+    })
 }
 
 /// Reads keys from one environment snapshot and collects every finding.
@@ -253,24 +258,31 @@ impl<'e> Ctx<'e> {
         }
     }
 
+    /// Records a key the start reads without a grammar of its own (another
+    /// part reads the process environment). Bytes that are not UTF-8 get
+    /// the key's policy, since any text would do.
+    pub fn consult(&mut self, name: &'static str) {
+        self.consulted.push(name);
+        if self.env.raw(name).is_some() && !self.env.utf8(name) {
+            self.reject(name, None, "UTF-8 text");
+        }
+    }
+
     /// The value as set, or `None` when unset or empty. Records meaning changes.
     pub fn value(&mut self, name: &'static str) -> Option<&'e str> {
         let key = schema::key(name);
         self.consulted.push(name);
-        let raw = self.env.raw(name)?;
-        // Bytes that are not UTF-8 never show, not even as replacement text.
+        let mut raw = self.env.raw(name)?;
+        // A value that is not UTF-8 is never unset. A key with a grammar
+        // reads the stand-in, which no grammar accepts, so the key's own
+        // invalid-value path runs exactly as for a bad UTF-8 value. A key
+        // that takes any text gets its policy here. Neither shows the bytes.
         if !self.env.utf8(name) {
-            if key.invalid == Invalid::Skip {
-                self.push(
-                    name,
-                    Level::Warn,
-                    format!("{name}: expected UTF-8 text (from the environment); it is ignored"),
-                );
-                self.kept(name, &[], ",");
-            } else {
+            if matches!(key.ty, Type::Text | Type::Path) {
                 self.reject(name, None, "UTF-8 text");
+                return None;
             }
-            return None;
+            raw = NOT_UTF8;
         }
         if let Some(meaning) = key.meaning
             && let Some((old, new)) = meaning(raw)
@@ -318,6 +330,9 @@ impl<'e> Ctx<'e> {
     /// inside a password or a query), the entry is hidden too.
     pub fn invalid(&mut self, name: &'static str, raw: &str, expected: &str) {
         let key = schema::key(name);
+        if !self.env.utf8(name) {
+            return self.reject(name, None, "UTF-8 text");
+        }
         let got = match self.env.raw(name).and_then(|whole| shown(key, whole)) {
             Some(whole) if whole == HIDDEN_URL => Some(whole),
             _ => shown(key, raw),
@@ -336,6 +351,7 @@ impl<'e> Ctx<'e> {
             Invalid::Refuse => {
                 self.push(key.name, Level::Refuse, error.to_string());
                 self.refusals.push(error);
+                self.rejected.push(key.name);
             }
             Invalid::Fallback(fallback) => {
                 self.push(key.name, Level::Warn, format!("{error}; using {fallback}"));
