@@ -68,13 +68,13 @@ provider_domains:
 #   status: declared   taken from the catalog, not checked.
 #
 # Deep paths may open a verified or a declared host. A front page ("/" with no
-# route) passes only on a verified host whose evidence URL is that front page,
+# route) passes only on a verified host whose evidence URL is that plain front
+# page (the default port, no query, no fragment),
 # because a site's front page is often a landing page with its own signup
 # (www.kryptex.com/ is one; its /login is the sign-in we checked).
 #
 # Checked signed out on 2026-12-14 and left declared: antgain.app (its front
-# page is a landing page; /dashboard/wallet goes to /auth/login), app.earn.fm
-# (/#/payout goes to /#/login, which rendered blank headless), app.repocket.com
+# page is a landing page; /dashboard/wallet goes to /auth/login), app.repocket.com
 # (redirects to the repocket.com landing page), nodes.presearch.com (a
 # Cloudflare challenge). Not listed, because the front page also signs a new
 # user up or is a landing page: dashboard.dawninternet.com (one "Log In/Sign
@@ -107,7 +107,12 @@ account_hosts:
         shows: 'redirects to /login: a "SIGNIN" page with email and password fields and a "Sign up" link'
   earnfm:
     - host: app.earn.fm
-      status: declared
+      status: verified
+      date: 2026-12-14
+      evidence:
+        url: https://app.earn.fm/
+        shows: 'redirects to /#/login: a Flutter page drawn on a canvas (seen in a screenshot) with email and password fields, "Log Me In", and Login and Register tabs'
+
   honeygain:
     - host: dashboard.honeygain.com
       status: verified
@@ -188,3 +193,18 @@ account_hosts:
   kryptex-tari-randomx: *kryptex
   kryptex-xelis: *kryptex
   kryptex-xmr: *kryptex
+
+# Single-page apps whose account pages are routes in the fragment
+# ("https://app.earn.fm/#/payout"). An account link with a fragment route
+# passes only when its host and route are listed here, checked signed out with
+# the date and what the page showed, like a verified host. Any other fragment
+# route fails, so "#/..." cannot turn a front page or a signup into an account
+# link.
+spa_routes:
+  earnfm:
+    - host: app.earn.fm
+      route: /payout
+      date: 2026-12-14
+      evidence:
+        url: https://app.earn.fm/#/payout
+        shows: 'redirects to /#/login, the sign-in form with email and password fields'

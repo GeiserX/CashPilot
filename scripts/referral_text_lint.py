@@ -55,6 +55,7 @@ Exit code 1 lists every violation. There is no allowlist: fix the content.
 
 from __future__ import annotations
 
+import datetime
 import json
 import pathlib
 import re
@@ -85,6 +86,8 @@ LOCAL_HOST = re.compile(
 )
 #: An ASCII DNS name; anything else in a host is refused, not guessed at.
 DNS_NAME = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
+#: The date a host or route was checked signed out.
+ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 #: A query naming a signup is a signup, whatever its path: "?ref=", "?invite=".
 SIGNUP_QUERY = re.compile(r"sign-?up|register|join|invite|ref", re.IGNORECASE)
 #: Second-level labels under which a registrable domain has three labels.
@@ -287,6 +290,11 @@ def canonical_url(raw: str) -> CanonicalURL | Invalid:
     route, route_query = None, ""
     if parts.fragment.startswith("/"):
         route_path, _, route_query = parts.fragment.partition("?")
+        # A fragment route is a path the app reads: the same ambiguity checks.
+        if re.search(r"%(2f|5c)", route_path, re.IGNORECASE):
+            return Invalid("has an encoded slash in its fragment route")
+        if ";" in route_path:
+            return Invalid("has path parameters (;) in its fragment route")
         route = _canonical_path(route_path)
     return CanonicalURL(
         host=host,
@@ -324,6 +332,8 @@ class Provider:
     #: Every host an account link may open: the signup host, the aliases and
     #: the account hosts, verified or declared.
     account_hosts: frozenset[str] = frozenset()
+    #: (host, route) pairs a fragment route may open: spa_routes in the rules.
+    spa_routes: frozenset[tuple[str, str]] = frozenset()
     #: The signup's own route with its code as a wildcard ("/ref/[^/]+"), on the
     #: signup host: any other code there is another referrer's invite.
     invite_route: re.Pattern[str] | None = None
@@ -351,14 +361,44 @@ def load_rules(services_dir: pathlib.Path) -> dict:
                 raise ValueError(f"{where} {host}: status is {status!r}, not verified or declared")
             evidence = entry.get("evidence") or {}
             missing = [key for key in ("url", "shows") if not str(evidence.get(key) or "").strip()]
-            if not str(entry.get("date") or "").strip():
-                missing.insert(0, "date")
+            if not _iso_date(entry.get("date")):
+                missing.insert(0, "date (YYYY-MM-DD)")
             if missing:
                 raise ValueError(f"{where} {host} is verified without {missing}")
             seen = canonical_url(str(evidence["url"]))
             if not seen or seen.host != host.lower():
                 raise ValueError(f"{where} {host}: the evidence URL {evidence['url']!r} is not on that host")
+    _spa_routes(data)
     return data
+
+
+def _iso_date(value: object) -> bool:
+    """A calendar date written YYYY-MM-DD (YAML reads it as a date)."""
+    if isinstance(value, datetime.date):
+        return True
+    try:
+        return bool(ISO_DATE.match(str(value))) and bool(datetime.date.fromisoformat(str(value)))
+    except ValueError:
+        return False
+
+
+def _spa_routes(data: dict) -> None:
+    """spa_routes: each documented route on a listed host, with signed-out evidence."""
+    for slug, entries in (data.get("spa_routes") or {}).items():
+        for entry in entries or []:
+            where = f"{RULES_FILE}: spa_routes.{slug}"
+            if not isinstance(entry, dict):
+                raise ValueError(f"{where} lists {entry!r}; each entry is a mapping")
+            host, route = str(entry.get("host") or ""), str(entry.get("route") or "")
+            evidence = entry.get("evidence") or {}
+            missing = [key for key in ("url", "shows") if not str(evidence.get(key) or "").strip()]
+            if not _iso_date(entry.get("date")):
+                missing.insert(0, "date (YYYY-MM-DD)")
+            if not DNS_NAME.match(host) or not route.startswith("/") or route == "/" or missing:
+                raise ValueError(f"{where} needs a host, a route other than / and evidence {missing}")
+            seen = canonical_url(str(evidence["url"]))
+            if not seen or seen.host != host.lower() or seen.route != _canonical_path(route):
+                raise ValueError(f"{where}: the evidence URL {evidence['url']!r} is not that route on {host}")
 
 
 def _account_entries(rules: dict, slug: str) -> list[dict]:
@@ -370,7 +410,15 @@ def _front_page_verified(entry: dict) -> bool:
     if entry.get("status") != "verified":
         return False
     seen = canonical_url(str((entry.get("evidence") or {}).get("url") or ""))
-    return bool(seen) and seen.host == str(entry["host"]).lower() and seen.is_front_page()
+    # The plain root a link opens: default port, no query, no fragment.
+    return (
+        bool(seen)
+        and seen.host == str(entry["host"]).lower()
+        and seen.port is None
+        and seen.path == "/"
+        and not seen.query
+        and not seen.fragment
+    )
 
 
 def provider_of(service: dict, rules: dict) -> Provider | None:
@@ -410,6 +458,10 @@ def provider_of(service: dict, rules: dict) -> Provider | None:
         domains=frozenset(domains),
         signup_paths=tuple(str(entry) for entry in signup_paths),
         front_page_hosts=frozenset(front_pages),
+        spa_routes=frozenset(
+            (str(entry["host"]).lower(), _canonical_path(str(entry["route"])))
+            for entry in (rules.get("spa_routes") or {}).get(slug) or []
+        ),
         account_hosts=frozenset(account_hosts),
         invite_route=invite_route,
     )
@@ -458,6 +510,11 @@ def check_account_link(where: str, url: str, provider: Provider) -> list[str]:
         for entry in provider.signup_paths:
             if _under(path, entry):
                 return [f"{where}: {url!r} opens a signup, invite or landing page ({name} {entry})"]
+    if link.route not in (None, "/") and (link.host, link.route) not in provider.spa_routes:
+        return [
+            f"{where}: {url!r} opens the fragment route {link.route!r}, which {RULES_FILE} does not "
+            f"document for {provider.slug} (spa_routes)"
+        ]
     if link.is_front_page() and link.host not in provider.front_page_hosts:
         return [
             f"{where}: {url!r} opens the front page of {link.host}, which {RULES_FILE} does not list as verified "

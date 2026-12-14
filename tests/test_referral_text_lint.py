@@ -382,7 +382,6 @@ def test_an_account_link_to_a_front_or_signup_page_fails(url, field):
     [
         "https://dashboard.honeygain.com/payout/request",
         "https://dashboard.honeygain.com/signups",
-        "https://dashboard.honeygain.com/#/payout",
         "https://www.honeygain.com/contact",
     ],
 )
@@ -731,3 +730,114 @@ def test_folded_and_full_width_hosts_fail(address):
 def test_our_docs_after_a_full_width_colon_pass():
     text = "详见：https://geiserx.github.io/CashPilot/guides/repocket/#setup"
     assert check(text) == []
+
+
+# ---------------------------------------------------------------------------
+# Fragment routes: documented single-page app routes only (spa_routes).
+# ---------------------------------------------------------------------------
+def service_with(slug, signup, url, website=None):
+    return {
+        "slug": slug,
+        "name": slug,
+        "website": website or signup,
+        "referral": {"signup_url": signup, "code": "CODE1234"},
+        "cashout": {"dashboard_url": url},
+    }
+
+
+KRYPTEX_SIGNUP = "https://www.kryptex.com/?ref=CODE1234"
+EARNFM_SIGNUP = "https://earn.fm/ref/CODE1234"
+REPOCKET_SIGNUP = "https://link.repocket.com/CODE1234"
+
+
+@pytest.mark.parametrize(
+    ("slug", "signup", "url"),
+    [
+        # A route on the root still loads the root: no documented route there.
+        ("kryptex-xmr", KRYPTEX_SIGNUP, "https://www.kryptex.com/#/dashboard"),
+        ("repocket", REPOCKET_SIGNUP, "https://app.repocket.com/#/wallet"),
+        # The ambiguity checks of a path, on the route.
+        ("earnfm", EARNFM_SIGNUP, "https://app.earn.fm/#/signup%2Fstep"),
+        ("earnfm", EARNFM_SIGNUP, "https://app.earn.fm/#/register;mode=foo"),
+        ("earnfm", EARNFM_SIGNUP, "https://app.earn.fm/#/payout%2F..%2Fregister"),
+        # A documented route on another host, and an undocumented route on its host.
+        ("earnfm", EARNFM_SIGNUP, "https://earn.fm/#/payout"),
+        ("earnfm", EARNFM_SIGNUP, "https://app.earn.fm/#/settings"),
+    ],
+)
+def test_an_undocumented_or_ambiguous_fragment_route_fails(slug, signup, url):
+    assert service_check(service_with(slug, signup, url), REAL_RULES), url
+
+
+def test_a_documented_fragment_route_passes():
+    assert service_check(service_with("earnfm", EARNFM_SIGNUP, "https://app.earn.fm/#/payout"), REAL_RULES) == []
+    # The documented route exactly: another spelling is another route.
+    assert service_check(service_with("earnfm", EARNFM_SIGNUP, "https://app.earn.fm/#/payout/"), REAL_RULES)
+    # Honeygain documents no route, so its "#/payout" is not an account page we checked.
+    assert service_check({**HONEYGAIN, "cashout": {"dashboard_url": "https://dashboard.honeygain.com/#/payout"}})
+
+
+def test_every_real_spa_route_has_evidence():
+    routes = [entry for entries in REAL_RULES["spa_routes"].values() for entry in entries]
+    assert routes, "no fragment route is documented"
+    for entry in routes:
+        assert lint._iso_date(entry["date"]) and entry["evidence"]["url"] and entry["evidence"]["shows"]
+
+
+def spa(entry):
+    return {**RULES, "spa_routes": {"earnfm": [entry]}}
+
+
+GOOD_ROUTE = {
+    "host": "app.earn.fm",
+    "route": "/payout",
+    "date": "2026-12-14",
+    "evidence": {"url": "https://app.earn.fm/#/payout", "shows": "a sign-in form"},
+}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"date": "yesterday"},
+        {"date": "2026-13-01"},
+        {"date": ""},
+        {"route": "/"},
+        {"route": "payout"},
+        {"host": "https://app.earn.fm/"},
+        {"evidence": {"url": "https://app.earn.fm/#/payout"}},
+        {"evidence": {"url": "https://app.earn.fm/#/other", "shows": "a sign-in form"}},
+        {"evidence": {"url": "https://earn.fm/#/payout", "shows": "a sign-in form"}},
+    ],
+)
+def test_a_spa_route_without_its_own_evidence_is_refused(tmp_path, change):
+    refused(tmp_path, spa({**GOOD_ROUTE, **change}))
+
+
+def test_a_spa_route_with_its_evidence_loads(tmp_path):
+    (tmp_path / lint.RULES_FILE).write_text(yaml.safe_dump(spa(GOOD_ROUTE)), encoding="utf-8")
+    assert lint.load_rules(tmp_path)["spa_routes"]["earnfm"][0]["route"] == "/payout"
+
+
+# ---------------------------------------------------------------------------
+# Root evidence is the plain root, and the date is a date.
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "seen",
+    [
+        "https://dashboard.honeygain.com:8443/",
+        "https://dashboard.honeygain.com/?action=login",
+        "https://dashboard.honeygain.com/#login",
+        "https://dashboard.honeygain.com/#/",
+    ],
+)
+def test_root_evidence_must_be_the_plain_root(seen):
+    front = {**HONEYGAIN, "daily_reward": {"url": "https://dashboard.honeygain.com/"}}
+    assert service_check(front, verified("honeygain", "dashboard.honeygain.com", seen)), seen
+
+
+@pytest.mark.parametrize("date", ["yesterday", "2026-13-01", "14/12/2026", "2026-12-14T10:00", "  "])
+def test_a_verified_host_needs_an_iso_date(tmp_path, date):
+    rules = verified("honeygain", "dashboard.honeygain.com")
+    rules["account_hosts"]["honeygain"][-1]["date"] = date
+    refused(tmp_path, rules)
