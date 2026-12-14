@@ -167,7 +167,7 @@ impl ServerSettings {
                 None
             }),
         };
-        let base_url = ctx.url("CASHPILOT_BASE_URL", grammar::HTTP);
+        let base_url = ctx.url("CASHPILOT_BASE_URL");
         let trusted_proxy = ctx.boolean("CASHPILOT_TRUSTED_PROXY");
         let mut base_path_proxies = Vec::new();
         if let Some(raw) = ctx.value("CASHPILOT_BASE_PATH_PROXIES") {
@@ -205,7 +205,7 @@ impl ServerSettings {
             .and_then(|v| IpChecks::parse(Some(v)));
         // An empty value turned the download off in 3.x, and still does.
         let activity_asn_url = (!ctx.off("CASHPILOT_ACTIVITY_ASN_URL")).then(|| {
-            ctx.url("CASHPILOT_ACTIVITY_ASN_URL", grammar::HTTP)
+            ctx.url("CASHPILOT_ACTIVITY_ASN_URL")
                 .unwrap_or_else(|| "https://iptoasn.com/data/ip2asn-combined.tsv.gz".into())
         });
         let telegram_chat_id = ctx.text("CASHPILOT_TELEGRAM_CHAT_ID");
