@@ -57,6 +57,7 @@ const build = new Function(
    const capFirst = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
    ${grab('statusLabelOf')}
    ${src.slice(src.indexOf('  const STALE_READING_DAYS'), src.indexOf('  function readingAge('))}${grab('readingAge')}
+   ${grab('accountLink')}
    ${grab('renderServiceRow')}
    ${grab('sortServices')}
    return {renderServiceRow, sortServices, setSort: (c, a) => { _sortCol = c; _sortAsc = a; }};`,
@@ -98,12 +99,34 @@ check('a payout bar uses one account', /payout-label">60%/.test(pooledHtml) && p
 const ranked = [deployed('pooled', 10), deployed('close', 10)];
 rows.sortServices(ranked, {...bmap, pooled});
 check('a pooled balance cannot win the payout sort', ranked[0].slug === 'close', ranked[0].slug);
+// An account in use opens its dashboard, never the website or signup_url:
+// for a referral provider those are the referral link, for new users only.
+const referral = 'https://proxybase.example/?ref=CODE';
+const noDash = {...deployed('nodash', 5), website: referral, referral: {signup_url: referral, code: 'CODE'}, cashout: {method: 'manual'}};
+const noDashHtml = rows.renderServiceRow(noDash, undefined);
+check('a row with no dashboard URL links no page', !noDashHtml.includes(referral) && !/<a [^>]*class="svc-name"/.test(noDashHtml), noDashHtml.match(/<a [^>]*svc-name[^>]*>/)?.[0]);
+const withDash = rows.renderServiceRow({...noDash, cashout: {method: 'manual', dashboard_url: 'https://proxybase.example/seller'}}, undefined);
+check('a row with a dashboard URL links it', /<a href="https:\/\/proxybase.example\/seller"[^>]*class="svc-name"/.test(withDash) && !withDash.includes(referral), withDash.match(/<a [^>]*svc-name[^>]*>/)?.[0]);
+// The Payout button opens on cashout notes alone; only no notes and no URL disable it.
+const claimButton = html => html.match(/<button[^>]*data-action="openClaimModal"[^>]*>/)[0];
+const notesOnly = rows.renderServiceRow(noDash, {...breakdown('nodash', 3, 5), cashout: {...breakdown('nodash', 3, 5).cashout, dashboard_url: '', notes: 'Run the CLI.'}});
+check('cashout notes without a dashboard URL keep Payout open', !/\sdisabled/.test(claimButton(notesOnly)), claimButton(notesOnly));
+const nothing = rows.renderServiceRow(noDash, {...breakdown('nodash', 3, 5), cashout: {...breakdown('nodash', 3, 5).cashout, dashboard_url: '', notes: ''}});
+check('no notes and no dashboard URL disable Payout', /\sdisabled/.test(claimButton(nothing)), claimButton(nothing));
+
 const modal = {};
 const claim = new Function('api','document','openModal','readingAge','formatCurrency','escapeHtml','t',
   `${grab('openClaimModal')}; return openClaimModal;`,
 )(async () => [pooled], {getElementById: () => modal}, () => {}, () => null, formatCurrency, escapeHtml, en);
 await claim('pooled');
 check('claim shows 60% and $4 remaining', /width:60%/.test(modal.innerHTML) && modal.innerHTML.includes('USD 4.00'), modal.innerHTML);
+const notesModal = {};
+const notesBk = {...breakdown('nodash', 6, 5), cashout: {...breakdown('nodash', 6, 5).cashout, method: 'manual', dashboard_url: '', notes: 'Run the CLI.'}};
+await new Function('api','document','openModal','readingAge','formatCurrency','escapeHtml','t',
+  `${grab('openClaimModal')}; return openClaimModal;`,
+)(async () => [notesBk], {getElementById: () => notesModal}, () => {}, () => null, formatCurrency, escapeHtml, en)('nodash');
+check('the payout modal shows the steps and no dashboard button without a URL',
+  notesModal.innerHTML.includes('Run the CLI.') && !/<a [^>]*href=/.test(notesModal.innerHTML), notesModal.innerHTML);
 const stats = {};
 const summary = new Function('api','document','setTextContent','formatCurrency',
   `${grab('loadDashboardStats')}; return loadDashboardStats;`,
@@ -127,6 +150,7 @@ const routedRows = new Function(
    const capFirst = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
    ${grab('statusLabelOf')}
    ${src.slice(src.indexOf('  const STALE_READING_DAYS'), src.indexOf('  function readingAge('))}${grab('readingAge')}
+   ${grab('accountLink')}
    ${grab('renderServiceRow')}
    return renderServiceRow;`,
 )(escapeHtml, formatCurrency, () => '', () => '', () => '', () => '', () => '', () => [], () => '', true, true, '', '', '', en);

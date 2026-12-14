@@ -361,6 +361,17 @@ def _cash(balance=25.0, usd=25.0, minimum=20.0, collected=True, **kw):
     return _facts(balance=balance, balance_usd=usd, minimum=minimum, currency="USD", collected=collected, **kw)
 
 
+class TestRuleDefaultUrl:
+    def test_a_rule_without_its_own_url_opens_the_dashboard_or_nothing(self):
+        referral = "https://acme.example/?ref=CODE"
+        rule = _rule("claim", when={"date": "2027-01-22"}, action="claim", warn=[60, 30, 7, 1])
+        svc = _svc(rules=[rule], website=referral, referral={"signup_url": referral, "code": "CODE"})
+        facts = {"acme": _facts()}
+        assert _one(_run([svc], facts)).url == "https://app.acme.example/pay"
+        svc["cashout"] = {"method": "redirect"}
+        assert _one(_run([svc], facts)).url == ""
+
+
 class TestCashOut:
     def test_ready_at_the_minimum(self):
         ev = _run([_svc()], {"acme": _cash()})
@@ -371,6 +382,13 @@ class TestCashOut:
     def test_still_ready_after_30_days(self):
         state = {("acme", CASH_OUT): {"anchor_at": _days(30).isoformat()}}
         assert _one(_run([_svc()], {"acme": _cash()}, state)).stage == "still-ready"
+
+    def test_open_goes_to_the_dashboard_and_never_the_referral_website(self):
+        referral = "https://acme.example/?ref=CODE"
+        svc = _svc(website=referral, referral={"signup_url": referral, "code": "CODE"})
+        assert _one(_run([svc], {"acme": _cash()})).url == "https://app.acme.example/pay"
+        svc["cashout"] = {k: v for k, v in svc["cashout"].items() if k != "dashboard_url"}
+        assert _one(_run([svc], {"acme": _cash()})).url == ""
 
     def test_the_5_dollar_floor_holds_back_a_tiny_minimum(self):
         svc = _svc()

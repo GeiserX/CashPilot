@@ -3404,6 +3404,15 @@ const CP = (() => {
     return Number.isNaN(n) ? undefined : n;
   }
 
+  // The page an account in use opens: the provider's dashboard, or nothing.
+  // Never the website or signup_url: for a referral provider those are the
+  // referral link, which is for someone with no account yet. The server's
+  // obligations.account_url() is the same rule; tests/test_account_link.py
+  // holds the two to it on every catalog entry.
+  function accountLink(svc) {
+    return (svc && svc.cashout && svc.cashout.dashboard_url) || '';
+  }
+
   function renderServiceRow(svc, bk) {
     const isExternal = svc.container_status === 'external';
     const isMissing = svc.container_status === 'missing';
@@ -3413,12 +3422,11 @@ const CP = (() => {
     const details = svc.instance_details || [];
     const isMulti = details.length > 1;
 
-    // Service name — linked to the provider dashboard, or the website when the catalog has none.
+    // Service name — linked to the provider dashboard, or plain text when the catalog has none.
     // Every row here is deployed or marked external, so its user nearly always has an account;
     // one who deployed first (MystNodes) still finds Sign Up in the service's detail dialog.
     const name = escapeHtml(svc.name);
-    const dashUrl = (svc.cashout && svc.cashout.dashboard_url) || svc.website || '';
-    const nameLink = dashUrl;
+    const nameLink = accountLink(svc);
     const nameTitle = t('app.row.open_dashboard');
     const nameHtml = nameLink
       ? `<a href="${escapeHtml(nameLink)}" target="_blank" rel="noopener" title="${nameTitle}" class="svc-name">${name}</a>`
@@ -3570,11 +3578,14 @@ const CP = (() => {
       <span class="payout-label">${pctToMin.toFixed(0)}%</span>
     ` : '<span class="muted">&mdash;</span>';
 
-    // Payout (claim) button — always visible in main row
-    const claimTitle = co.dashboard_url
+    // Payout (claim) button — always visible in main row. Cashout notes alone
+    // open it: the modal shows the steps, and its dashboard button only when
+    // there is a dashboard URL.
+    const claimable = Boolean(co.dashboard_url || co.notes);
+    const claimTitle = claimable
       ? (eligible ? t('app.row.cash_out') : t('app.row.payout_details'))
       : t('app.row.no_payout_info');
-    const claimDisabled = !co.dashboard_url;
+    const claimDisabled = !claimable;
     const claimBtn = `<button class="btn btn-icon ${eligible ? 'btn-success' : ''}" data-action="openClaimModal" data-a1="${escapeHtml(svc.slug)}" title="${claimTitle}"${claimDisabled ? ' disabled' : ''}>
            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
          </button>`;
