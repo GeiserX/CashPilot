@@ -520,7 +520,8 @@ impl ServerStore {
     }
 }
 
-/// Stringify any SQLite column value (matching Python `str(val)` for TEXT/BLOB/INTEGER/REAL/NULL).
+/// Stringify any SQLite column value so unexpected BLOB/INTEGER/REAL/NULL cells never abort
+/// startup or config reads (deliberately safer than Python, which passes raw values through).
 fn value_ref_to_string(val: ValueRef<'_>) -> String {
     match val {
         ValueRef::Null => String::new(),
