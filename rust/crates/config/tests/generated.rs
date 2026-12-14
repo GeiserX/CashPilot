@@ -1,6 +1,6 @@
 //! The files generated from the schema must match their committed copies.
 //! `CPTEST_BLESS=1 cargo test -p cashpilot-config --test generated` rewrites them.
-use cashpilot_config::generate;
+use cashpilot_config::{generate, schema};
 use std::{collections::BTreeSet, fs, path::PathBuf};
 
 fn folder() -> PathBuf {
@@ -42,4 +42,93 @@ fn generated_files_match_the_schema() {
         present, expected,
         "a stale or unknown file in rust/packaging/config"
     );
+}
+
+// An empty value turns these keys off, so no generated file may hand one an
+// empty value: Unraid passes `-e KEY=""` for an empty field.
+#[test]
+fn no_generated_file_turns_an_empty_off_key_off() {
+    let keys: Vec<_> = schema::keys().iter().filter(|k| k.empty_off).collect();
+    assert_eq!(keys.len(), 7);
+    let mut bad = Vec::new();
+    for (file, content) in generate::files() {
+        for key in &keys {
+            let name = key.name;
+            for line in content.lines() {
+                let line = line.trim();
+                let empty = line.contains(&format!("Target=\"{name}\" Default=\"\""))
+                    || [
+                        format!("# {name}="),
+                        format!("{name}="),
+                        format!("- {name}="),
+                    ]
+                    .contains(&line.to_owned())
+                    || line.contains(&format!("{name}=${{{name}:-}}"));
+                if empty {
+                    bad.push(format!("{file}: {line}"));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+// The env examples name every exception to "an empty value means unset".
+#[test]
+fn the_env_examples_name_the_empty_value_exceptions() {
+    for (file, content) in generate::files() {
+        if !file.ends_with(".env.example") {
+            continue;
+        }
+        let header: String = content
+            .lines()
+            .take_while(|l| l.starts_with('#'))
+            .collect::<Vec<_>>()
+            .join(" ");
+        for name in [
+            "CASHPILOT_UPGRADE_MODE",
+            "CASHPILOT_ACTIVITY_ASN_URL",
+            "CASHPILOT_ONCHAIN_URL_<CHAIN>",
+        ] {
+            assert!(header.contains(name), "{file}: {header}");
+        }
+    }
+}
+
+// The reference must say what each key really takes and does.
+#[test]
+fn the_reference_matches_the_readers() {
+    let docs = generate::docs();
+    let row = |name: &str| {
+        docs.lines()
+            .find(|l| l.starts_with(&format!("| `{name}` |")))
+            .unwrap_or_else(|| panic!("{name}"))
+            .to_owned()
+    };
+    assert!(
+        row("CASHPILOT_IP_REPUTATION_URL").contains("| an https URL |"),
+        "{}",
+        row("CASHPILOT_IP_REPUTATION_URL")
+    );
+    for proxy in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+        assert!(
+            row(proxy).contains("| an http, https, socks5 or socks5h URL |"),
+            "{}",
+            row(proxy)
+        );
+    }
+    let secrets = docs
+        .lines()
+        .find(|l| l.starts_with("| Every other secret |"))
+        .unwrap();
+    assert!(
+        secrets.contains("built-in default") && secrets.contains("CASHPILOT_ONCHAIN_URL_<CHAIN>"),
+        "{secrets}"
+    );
+    // A fallback reads as a value: "warns and uses auto", never "uses no lookups".
+    for line in docs.lines() {
+        for bad in ["warns and uses no ", "warns and uses not "] {
+            assert!(!line.contains(bad), "{line}");
+        }
+    }
 }

@@ -15,6 +15,19 @@ pub fn files() -> Vec<(&'static str, String)> {
     ]
 }
 
+/// The named exceptions to "an empty value means unset".
+const EMPTY_EXCEPTIONS: &str = "Three exceptions keep their 3.x meaning: `CASHPILOT_UPGRADE_MODE` set to spaces keeps updates locked, an empty `CASHPILOT_ACTIVITY_ASN_URL` turns the network-name download off, and an empty `CASHPILOT_ONCHAIN_URL_<CHAIN>` turns that chain's lookups off.";
+
+/// The value a form or example starts with. A secret starts empty, except a
+/// key that an empty value turns off: Unraid passes an empty field as
+/// `KEY=""`, so its public default is shown instead.
+fn shown_default(key: &Key) -> &'static str {
+    match key.default {
+        Default::Value(value) if !key.secret || key.empty_off => value,
+        _ => "",
+    }
+}
+
 const HEADER: &str = "Generated from rust/crates/config/src/schema.rs. Do not edit: run `CPTEST_BLESS=1 cargo test -p cashpilot-config --test generated`.";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -54,9 +67,8 @@ fn bad_value(key: &Key) -> String {
     if key.secret {
         let file = "an unreadable or empty `_FILE` refuses to start";
         return match key.invalid {
-            Invalid::Fallback(effect) | Invalid::Deferred(effect) => {
-                format!("warns and uses {effect}; {file}")
-            }
+            Invalid::Fallback(fallback) => format!("warns and uses {fallback}; {file}"),
+            Invalid::Deferred(effect) => format!("warns; {effect}; {file}"),
             _ => file.into(),
         };
     }
@@ -107,14 +119,16 @@ pub fn docs() -> String {
     out.push_str("| `CASHPILOT_ENCRYPTION_KEY` | `CASHPILOT_ENCRYPTION_KEY_FILE`, then `<data>/.fernet_key`, then the variable, then a new key. The stored key wins over the variable, with a warning |\n");
     out.push_str("| `CASHPILOT_SECRET_KEY` | `CASHPILOT_SECRET_KEY_FILE`, then the variable, then `<data>/.secret_key`, then a new key |\n");
     out.push_str("| `CASHPILOT_API_KEY` | `CASHPILOT_API_KEY_FILE`, then the variable, then `<fleet>/.fleet_key`, then a new key. When the variable and the file disagree, the variable wins with a warning. A worker that enrols with `CASHPILOT_ENROLL_TOKEN` and has no key set uses no shared key |\n");
-    out.push_str("| Every other secret | `<NAME>_FILE`, then the variable, then unset |\n\n");
+    out.push_str("| Every other secret | `<NAME>_FILE`, then the variable, then the built-in default where there is one (the `CASHPILOT_ONCHAIN_URL_<CHAIN>` endpoints), else unset. An empty `CASHPILOT_ONCHAIN_URL_<CHAIN>` turns that chain off |\n\n");
     out.push_str("## Values\n\n");
     out.push_str("- Booleans: `1`, `0`, `true`, `false`, `yes`, `no`, `on` and `off`, in any case, with spaces trimmed.\n");
     out.push_str(
         "- Lists: comma-separated. Only the legacy `CASHPILOT_ALLOWED_VOLUME_ROOTS` uses colons.\n",
     );
     out.push_str("- URLs: parsed as URLs. A user name, a password, a query and a fragment are allowed; logs and `check` hide all four, and show `<address hidden>` for a value they cannot take apart. `DOCKER_HOST` also accepts `unix`, `npipe`, `tcp` and `ssh` addresses.\n");
-    out.push_str("- An empty value means unset, so the default applies. Three exceptions keep their 3.x meaning: `CASHPILOT_UPGRADE_MODE` set to spaces keeps updates locked, an empty `CASHPILOT_ACTIVITY_ASN_URL` turns the network-name download off, and an empty `CASHPILOT_ONCHAIN_URL_<CHAIN>` turns that chain's lookups off.\n");
+    out.push_str(&format!(
+        "- An empty value means unset, so the default applies. {EMPTY_EXCEPTIONS}\n"
+    ));
     out.push_str(
         "- The version is built into each binary. `CASHPILOT_VERSION` is no longer read.\n",
     );
@@ -166,16 +180,14 @@ fn env_example(side: Side) -> String {
         _ => "a worker box",
     };
     let mut out = format!(
-        "# CashPilot settings for {title}.\n# {HEADER}\n# Every line is commented out. Uncomment a line to set it. An empty value means unset.\n"
+        "# CashPilot settings for {title}.\n# {HEADER}\n# Every line is commented out. Uncomment a line to set it. An empty value means unset.\n# {}\n",
+        plain(EMPTY_EXCEPTIONS)
     );
     for key in schema::keys() {
         if !side.includes(key) || !key.exposed(platform::COMPOSE) {
             continue;
         }
-        let example = match key.default {
-            Default::Value(value) if !key.secret => value,
-            _ => "",
-        };
+        let example = shown_default(key);
         out.push_str(&format!(
             "\n# {}: {}\n# Default: {}.\n",
             key.label,
@@ -200,10 +212,7 @@ fn unraid(side: Side) -> String {
         if !side.includes(key) || !key.exposed(platform::UNRAID) || key.role == Role::Compose {
             continue;
         }
-        let default = match key.default {
-            Default::Value(value) if !key.secret => value,
-            _ => "",
-        };
+        let default = shown_default(key);
         out.push_str(&format!(
             "<Config Name=\"{}\" Target=\"{}\" Default=\"{}\" Mode=\"\" Description=\"{}\" Type=\"Variable\" Display=\"advanced\" Required=\"false\" Mask=\"{}\"/>\n",
             xml(key.label),

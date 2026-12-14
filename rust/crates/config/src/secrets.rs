@@ -190,9 +190,11 @@ impl<'e> Reader<'e> {
             }
             return resolved;
         }
+        // The same wording as a bad plain value: "using <fallback>" or "; <effect>".
         let effect = match key.invalid {
-            schema::Invalid::Fallback(effect) | schema::Invalid::Deferred(effect) => effect,
-            _ => "it is ignored",
+            schema::Invalid::Fallback(fallback) => format!("using {fallback}"),
+            schema::Invalid::Deferred(effect) => effect.to_owned(),
+            _ => "it is ignored".to_owned(),
         };
         self.warn(
             key.name,

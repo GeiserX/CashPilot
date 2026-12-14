@@ -97,7 +97,7 @@ impl Common {
     fn parse(ctx: &mut grammar::Ctx<'_>) -> Self {
         // Both roles make outbound calls through these; check them once here.
         for name in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
-            ctx.url(name, &["http", "https", "socks5", "socks5h"]);
+            ctx.url(name);
         }
         ctx.value("NO_PROXY");
         ctx.value("TZ");

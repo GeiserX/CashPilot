@@ -712,3 +712,16 @@ fn skipped_list_entries_are_reported() {
         .is_empty()
     );
 }
+
+// Review item 3: debug output of the environment snapshot never shows a value.
+#[test]
+fn the_environment_snapshot_never_prints_a_value() {
+    let env = Env::from_pairs([
+        ("CASHPILOT_API_KEY", "hunter2"),
+        ("HTTP_PROXY", "http://user:hunter2@proxy"),
+    ]);
+    for shown in [format!("{env:?}"), format!("{env:#?}")] {
+        assert!(!shown.contains("hunter2"), "{shown}");
+        assert!(shown.contains("CASHPILOT_API_KEY"), "{shown}");
+    }
+}
