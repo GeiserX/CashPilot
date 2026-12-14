@@ -97,7 +97,7 @@ Every setting is an environment variable, declared once in the configuration sch
 | `CASHPILOT_PIDS_LIMIT` | `512` | a whole number | warns and uses 512 | The process limit of each earner container. |
 | `CASHPILOT_CONTAINER_NETWORK` | unset | text | warns and uses unset | A Docker network for earners instead of the default. |
 | `CASHPILOT_CONTAINER_DNS` | `1.1.1.1,9.9.9.9` | a comma-separated list | warns; deployments on an isolated network fail | DNS servers, comma-separated, for earners on the isolated network. |
-| `CASHPILOT_CONTAINER_RUNTIME` | unset | text | warns and uses unset | A container runtime for every earner, such as `runsc`. Set here, it wins over the dashboard's choice. The dashboard also edits it. |
+| `CASHPILOT_CONTAINER_RUNTIME` | unset | text | warns and uses the dashboard's setting | A container runtime for every earner, such as `runsc`. Set here, it wins over the dashboard's choice. The dashboard also edits it. |
 | `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES` | unset | comma-separated name=value pairs | warns; deployments fail | Per-service runtimes as `service=runtime`, comma-separated. The dashboard also edits it. |
 | `CASHPILOT_HELPER_IMAGE` | the worker's own image | an image reference | warns and uses the worker's own image | The image of short-lived helper containers. |
 | `CASHPILOT_TUNNEL_IMAGE` | `drumsergio/cashpilot-tunnel:<version>` | an image reference | warns; proxied copies fail to start | The image of the proxy tunnel sidecar. It needs a fixed tag or a digest. |

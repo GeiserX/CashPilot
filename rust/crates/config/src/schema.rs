@@ -1058,6 +1058,7 @@ static KEYS: &[Key] = &[
     },
     Key {
         kind: Kind::Dashboard,
+        invalid: Invalid::Fallback("the dashboard's setting"),
         doc: "A container runtime for every earner, such as `runsc`. Set here, it wins over the dashboard's choice.",
         example: "runsc",
         platforms: platform::STANDARD | platform::VM,

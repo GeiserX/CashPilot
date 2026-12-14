@@ -85,7 +85,12 @@ impl WorkerSettings {
     pub fn read(env: &Env, hostname: &str) -> Loaded<Self> {
         let mut ctx = Ctx::new(env);
         let settings = Self::parse_ctx(&mut ctx, hostname);
+        ctx.record_rest(crate::check::Role::Worker);
         let refused = !ctx.refusals.is_empty();
+        let (data_dir, fleet_dir) = (
+            settings.common.data_dir.clone(),
+            settings.common.fleet_dir.clone(),
+        );
         Loaded {
             settings: (!refused).then_some(settings),
             findings: ctx.findings,
@@ -94,6 +99,9 @@ impl WorkerSettings {
             resolved: Vec::new(),
             rejected: ctx.rejected,
             used: ctx.used,
+            reads: ctx.reads,
+            data_dir,
+            fleet_dir,
         }
     }
 
@@ -121,7 +129,8 @@ impl WorkerSettings {
         });
         // 3.x called int() at import, so a bad value still refuses (§3.4).
         let legacy_port = ctx.integer::<i64>("CASHPILOT_PORT", "a whole number");
-        if legacy_port.is_some() && worker_url.is_none() {
+        // Presence through the shared read, as check decides it too.
+        if legacy_port.is_some() && !ctx.reads.set("CASHPILOT_WORKER_URL") {
             ctx.push(
                 "CASHPILOT_PORT",
                 Level::Warn,

@@ -4,7 +4,7 @@
 //! Exit codes: 0 ready, 1 the start would refuse, 2 warnings or meaning changes.
 use crate::{
     Env, ServerSettings, Source, WorkerSettings,
-    grammar::{self, Finding, Level, Shown, shown_path},
+    grammar::{self, Finding, Level, Reads, Shown, shown_path},
     schema::{self, Kind, Status},
     secrets::{Reader, Resolved},
 };
@@ -96,7 +96,7 @@ impl Report {
                 .findings
                 .iter()
                 .filter(|f| f.level == level)
-                .map(|f| json!({"key": f.key, "message": f.message.as_str()}))
+                .map(|f| json!({"key": f.key.as_str(), "message": f.message.as_str()}))
                 .collect();
             out.insert(level.label().into(), Value::Array(items));
         }
@@ -189,13 +189,7 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
     let parsed_secrets = loaded.resolved;
     let rejected = loaded.rejected;
     let mut secrets = Reader::new(env);
-    let (data_dir, fleet_dir) = match &loaded.settings {
-        Some(s) => (s.common.data_dir.clone(), s.common.fleet_dir.clone()),
-        None => (
-            crate::clean_path(nonblank(env, "CASHPILOT_DATA_DIR").unwrap_or("/data")),
-            crate::clean_path(nonblank(env, "CASHPILOT_FLEET_DIR").unwrap_or("/fleet")),
-        ),
-    };
+    let (data_dir, fleet_dir) = (loaded.data_dir.clone(), loaded.fleet_dir.clone());
     folder(&mut findings, "CASHPILOT_DATA_DIR", &data_dir, Folder::Data);
     let mut resolved = vec![
         ("CASHPILOT_SECRET_KEY", secrets.session_key(&data_dir)),
@@ -251,7 +245,7 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
         findings,
         &mut secrets,
         &mut resolved,
-        (&rejected, &loaded.used),
+        (&rejected, &loaded.used, &loaded.reads),
     );
     let ready = report.exit_code() != 1;
     (report, loaded.settings.filter(|_| ready))
@@ -261,14 +255,7 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
     let loaded = WorkerSettings::read(env, hostname);
     let mut findings = loaded.findings;
     let mut secrets = Reader::new(env);
-    let data_dir = match &loaded.settings {
-        Some(s) => s.common.data_dir.clone(),
-        None => crate::clean_path(nonblank(env, "CASHPILOT_DATA_DIR").unwrap_or("/data")),
-    };
-    let fleet_dir = match &loaded.settings {
-        Some(s) => s.common.fleet_dir.clone(),
-        None => crate::clean_path(nonblank(env, "CASHPILOT_FLEET_DIR").unwrap_or("/fleet")),
-    };
+    let (data_dir, fleet_dir) = (loaded.data_dir.clone(), loaded.fleet_dir.clone());
     folder(&mut findings, "CASHPILOT_DATA_DIR", &data_dir, Folder::Data);
     // A worker that enrols with a token and has no key set uses no shared key.
     let enroll = secrets.plain(schema::key("CASHPILOT_ENROLL_TOKEN"));
@@ -293,23 +280,15 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
         findings,
         &mut secrets,
         &mut resolved,
-        (&loaded.rejected, &loaded.used),
+        (&loaded.rejected, &loaded.used, &loaded.reads),
     );
     let ready = report.exit_code() != 1;
     (report, loaded.settings.filter(|_| ready))
 }
 
-/// A value as the start reads it: set, UTF-8 and not blank.
-fn nonblank<'e>(env: &'e Env, name: &str) -> Option<&'e str> {
-    env.raw(name)
-        .filter(|_| env.utf8(name))
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-}
-
-fn refuse(findings: &mut Vec<Finding>, key: &str, message: &'static str) {
+fn refuse(findings: &mut Vec<Finding>, key: &'static str, message: &'static str) {
     findings.push(Finding {
-        key: key.to_owned(),
+        key: key.into(),
         level: Level::Refuse,
         message: message.into(),
     });
@@ -384,7 +363,7 @@ fn folder(findings: &mut Vec<Finding>, key: &'static str, path: &Path, kind: Fol
         ),
     };
     findings.push(Finding {
-        key: key.to_owned(),
+        key: key.into(),
         level,
         message,
     });
@@ -396,26 +375,23 @@ fn finish(
     mut findings: Vec<Finding>,
     secrets: &mut Reader<'_>,
     resolved: &mut Vec<(&'static str, Resolved)>,
-    (rejected, used): (&[&'static str], &BTreeMap<&'static str, Option<String>>),
+    (rejected, used, reads): (
+        &[&'static str],
+        &BTreeMap<&'static str, Option<Shown>>,
+        &Reads,
+    ),
 ) -> Report {
     let mut entries = Vec::new();
     for key in schema::keys() {
         if !role.reads(key) || key.status != Status::Keep {
             continue;
         }
-        let raw = env
-            .raw(key.name)
-            .filter(|raw| !raw.trim().is_empty())
-            // UPGRADE_MODE treats spaces alone as a value (§3.4).
-            .or_else(|| {
-                env.raw(key.name)
-                    .filter(|raw| key.name == "CASHPILOT_UPGRADE_MODE" && !raw.is_empty())
-            });
-        if key.kind == Kind::Hidden && raw.is_none() {
+        // Every decision below comes from how the start read the key.
+        let read = reads.get(key.name);
+        if key.kind == Kind::Hidden && !read.set {
             continue;
         }
-        let off = key.empty_off && env.raw(key.name).is_some_and(|raw| raw.trim().is_empty());
-        if off && !key.secret {
+        if read.off && !key.secret {
             entries.push(Entry {
                 key: key.name,
                 value: Some("off".into()),
@@ -442,32 +418,29 @@ fn finish(
             });
             continue;
         }
-        let is_rejected = raw.is_some() && rejected.contains(&key.name);
+        let is_rejected = read.set && rejected.contains(&key.name);
         // What the start uses: the entries it kept, nothing for a dropped
         // value, the fallback for a rejected one, else the value as set.
-        let (value, source) = match raw {
-            // The entries kept of a value that has to be hidden stay hidden.
-            Some(raw) if used.contains_key(key.name) => (
-                used[key.name]
-                    .as_deref()
-                    .and_then(|kept| match grammar::shown(key, raw) {
-                        Some(whole) if whole == grammar::HIDDEN_URL => Some(whole),
-                        _ => grammar::shown(key, kept),
-                    }),
-                Source::Environment,
-            ),
-            Some(_) if is_rejected => fallback(key),
-            Some(_) if !env.utf8(key.name) => (None, Source::Environment),
-            Some(raw) => (grammar::shown(key, raw), Source::Environment),
-            None => default(key),
+        let (value, source) = if !read.set {
+            default(key)
+        } else if let Some(kept) = used.get(key.name) {
+            (kept.clone(), Source::Environment)
+        } else if is_rejected {
+            fallback(key)
+        } else {
+            (read.shown.clone(), Source::Environment)
         };
-        // A rejected value still wins over the dashboard unless its fallback
-        // is the dashboard's own setting: a bad UPGRADE_MODE still locks.
-        let from_env = raw.is_some()
-            && !(is_rejected && key.invalid == schema::Invalid::Fallback(DASHBOARD_FALLBACK));
+        // A rejected value wins over the dashboard only when the start's
+        // fallback differs from what it does with the key unset: a bad
+        // UPGRADE_MODE still locks, but a bad CONTAINER_RUNTIME or
+        // ISOLATION is the same as unset, so the dashboard keeps it.
+        let as_unset = is_rejected
+            && matches!(key.invalid, schema::Invalid::Fallback(_))
+            && fallback(key).0 == default(key).0;
+        let from_env = read.set && !as_unset;
         if key.kind == Kind::Dashboard && from_env {
             findings.push(Finding {
-                key: key.name.to_owned(),
+                key: key.name.into(),
                 level: Level::Environment,
                 message: crate::shown!(
                     "{} is set by the environment, so it wins and the dashboard shows it read-only",
@@ -489,8 +462,9 @@ fn finish(
         grammar::names(env, |key| role.reads(key))
             .into_iter()
             .filter(|f| {
-                // While CASHPILOT_WORKER_URL is unset the old port is still used, with its own warning.
-                !(f.key == "CASHPILOT_PORT" && nonblank(env, "CASHPILOT_WORKER_URL").is_none())
+                // While CASHPILOT_WORKER_URL is unset the old port is still
+                // used, with its own warning. Presence through the shared read.
+                !(f.key == "CASHPILOT_PORT" && !reads.set("CASHPILOT_WORKER_URL"))
             }),
     );
     findings.sort_by_key(|f| f.level);

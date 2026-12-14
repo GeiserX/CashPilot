@@ -104,6 +104,7 @@ impl ServerSettings {
     pub fn read(env: &Env) -> Loaded<Self> {
         let mut ctx = Ctx::new(env);
         let mut settings = Self::parse_ctx(&mut ctx);
+        ctx.record_rest(crate::check::Role::Server);
         let mut secrets = Reader::new(env);
         let mut resolved = Vec::new();
         // ipgeo.py refuses any lookup whose URL is not https with a host.
@@ -132,6 +133,10 @@ impl ServerSettings {
         refusals.append(&mut secrets.refusals);
         let mut rejected = ctx.rejected;
         rejected.append(&mut secrets.rejected);
+        let (data_dir, fleet_dir) = (
+            settings.common.data_dir.clone(),
+            settings.common.fleet_dir.clone(),
+        );
         Loaded {
             settings: refusals.is_empty().then_some(settings),
             findings,
@@ -140,6 +145,9 @@ impl ServerSettings {
             resolved,
             rejected,
             used: ctx.used,
+            reads: ctx.reads,
+            data_dir,
+            fleet_dir,
         }
     }
 

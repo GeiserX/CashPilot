@@ -73,12 +73,12 @@ impl<'e> Reader<'e> {
 
     fn refuse(&mut self, key: &str, expected: Shown, got: Option<Shown>) {
         let error = InvalidSetting {
-            key: key.to_owned(),
+            key: shown_name(key),
             expected,
             got,
         };
         self.findings.push(Finding {
-            key: key.to_owned(),
+            key: shown_name(key),
             level: Level::Refuse,
             message: crate::shown!("{}", error),
         });
@@ -87,7 +87,7 @@ impl<'e> Reader<'e> {
 
     fn warn(&mut self, key: &str, message: Shown) {
         self.findings.push(Finding {
-            key: key.to_owned(),
+            key: shown_name(key),
             level: Level::Warn,
             message,
         });
