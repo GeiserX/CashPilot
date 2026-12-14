@@ -18,7 +18,7 @@ pub use store::{
 };
 #[cfg(feature = "fault-injection")]
 pub use upgrade::UpgradeFault;
-pub use upgrade::{INERT_CONFIG_KEYS, UpgradeReport, upgrade_to_v4};
+pub use upgrade::{INERT_CONFIG_KEYS, UpgradeReport, upgrade_existing_to_v4, upgrade_to_v4};
 
 use std::{collections::HashSet, error::Error, fmt, fs, io, path::Path, time::Duration};
 
@@ -125,6 +125,7 @@ pub enum MigrationError {
     InvalidPath,
     UnsupportedVersion(i32),
     UnsupportedWorkers,
+    IncompleteAccountRegistration(i64),
     Interrupted,
     Sqlite(SqliteErrorKind),
 }
@@ -136,6 +137,12 @@ impl fmt::Display for MigrationError {
             Self::InvalidPath => write!(f, "expected a database file path"),
             Self::UnsupportedVersion(version) => write!(f, "unsupported schema version {version}"),
             Self::UnsupportedWorkers => write!(f, "cannot safely rebuild legacy workers"),
+            Self::IncompleteAccountRegistration(n) => {
+                write!(
+                    f,
+                    "earnings backfill left {n} stream(s) unregistered in source_accounts"
+                )
+            }
             Self::Interrupted => write!(f, "migration interrupted before commit"),
             // SQLite errors can contain trigger text supplied by the database; emit code + OS kind only.
             Self::Sqlite(kind) => write!(f, "{kind}"),

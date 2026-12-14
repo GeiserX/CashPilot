@@ -103,7 +103,14 @@ pub enum UpgradeFault {
 
 /// Create or upgrade a server database in place to the additive 4.0 schema (`user_version = 23`).
 pub fn upgrade_to_v4(path: impl AsRef<Path>) -> Result<UpgradeReport, MigrationError> {
-    upgrade_to_v4_inner(path.as_ref(), false)
+    upgrade_to_v4_inner(path.as_ref(), true, false)
+}
+
+/// CR-5: Run the additive 4.0.0 schema upgrade ONLY on an existing database file (omits
+/// `SQLITE_OPEN_CREATE`), used by the CLI `upgrade --database <path>` subcommand so a missing or
+/// mistyped path fails instead of creating an empty v23 database.
+pub fn upgrade_existing_to_v4(path: impl AsRef<Path>) -> Result<UpgradeReport, MigrationError> {
+    upgrade_to_v4_inner(path.as_ref(), false, false)
 }
 
 /// Upgrade with an optional fault injection point (matrix row 18; `fault-injection` feature only).
@@ -112,7 +119,11 @@ pub fn upgrade_to_v4_with_fault(
     path: impl AsRef<Path>,
     fault: Option<UpgradeFault>,
 ) -> Result<UpgradeReport, MigrationError> {
-    upgrade_to_v4_inner(path.as_ref(), fault == Some(UpgradeFault::BeforeCommit))
+    upgrade_to_v4_inner(
+        path.as_ref(),
+        true,
+        fault == Some(UpgradeFault::BeforeCommit),
+    )
 }
 
 fn check_v4_version(db: &Connection) -> Result<i32, MigrationError> {
@@ -125,12 +136,17 @@ fn check_v4_version(db: &Connection) -> Result<i32, MigrationError> {
 
 fn upgrade_to_v4_inner(
     path: &Path,
+    create_if_missing: bool,
     abort_before_commit: bool,
 ) -> Result<UpgradeReport, MigrationError> {
     if path.as_os_str().is_empty() || path == Path::new(":memory:") {
         return Err(MigrationError::InvalidPath);
     }
-    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
+    let flags = if create_if_missing {
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE
+    } else {
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+    };
     let mut db = Connection::open_with_flags(path, flags)
         .map_err(|e| MigrationError::Sqlite(SqliteErrorKind::from_error_for_path(&e, path)))?;
     db.busy_timeout(Duration::from_secs(5))?;
@@ -170,7 +186,12 @@ pub(crate) fn upgrade_in_tx(
     if tables.contains("usage_daily") {
         applied.push("drop_usage_daily".to_owned());
     }
-    if tables.contains("earnings") {
+    // CR-11: Run legacy deduplicate_earnings ONLY for pre-account layouts (no `account_id` column).
+    // For account-aware databases (v22+), let unique-index creation reject duplicates so both
+    // readings are preserved on rollback instead of silently deleted.
+    let had_account_id =
+        tables.contains("earnings") && columns(tx, "earnings")?.contains("account_id");
+    if tables.contains("earnings") && !had_account_id {
         deduplicate_earnings(tx)?;
     }
 
@@ -199,7 +220,6 @@ pub(crate) fn upgrade_in_tx(
     let worker_changes = migrate_workers(tx)?;
     applied.extend(worker_changes);
 
-    let had_account_id = columns(tx, "earnings")?.contains("account_id");
     let col_changes = migrate_columns(tx, previous)?;
     applied.extend(col_changes);
 
@@ -252,6 +272,24 @@ pub(crate) fn upgrade_in_tx(
     if registered > 0 {
         applied.push(format!("v22.register_source_accounts({registered})"));
     }
+    // CR-12: Verify every earnings stream is now registered before stamping v23 (catches silent
+    // `BEFORE INSERT` trigger skips while preserving valid zero-insert retries).
+    let unregistered: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM (
+             SELECT DISTINCT e.platform, e.source, e.account_id FROM earnings e
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM source_accounts a
+                 WHERE a.platform = e.platform
+                   AND a.source = e.source
+                   AND a.account_id = e.account_id
+             )
+         )",
+        [],
+        |r| r.get(0),
+    )?;
+    if unregistered > 0 {
+        return Err(MigrationError::IncompleteAccountRegistration(unregistered));
+    }
 
     // 4. v23 (4.0) migrations table (records what ran, gates nothing)
     let had_migrations = tables.contains("migrations");
@@ -296,6 +334,7 @@ pub(crate) fn upgrade_in_tx(
 /// index inside the transaction; if duplicate rows prevent uniqueness, SQLite fails and rolls back.
 fn ensure_v22_earnings_index(tx: &Connection, applied: &mut Vec<String>) -> rusqlite::Result<()> {
     let mut is_valid_unique_full = false;
+    let mut has_legacy_index_on_earnings = false;
     {
         let mut stmt = tx.prepare("PRAGMA index_list(earnings)")?;
         let mut rows = stmt.query([])?;
@@ -305,13 +344,23 @@ fn ensure_v22_earnings_index(tx: &Connection, applied: &mut Vec<String>) -> rusq
             let partial: i32 = row.get(4)?;
             if name == "idx_earnings_platform_source_date" && unique == 1 && partial == 0 {
                 is_valid_unique_full = true;
-                break;
+            }
+            if name == "idx_earnings_platform_date" {
+                has_legacy_index_on_earnings = true;
             }
         }
     }
-    let fields: Vec<String> = if is_valid_unique_full {
+    // CR-14: Drop legacy `idx_earnings_platform_date` whenever it belongs to `earnings`,
+    // independently of whether the 4-column replacement index is already valid.
+    if has_legacy_index_on_earnings {
+        tx.execute_batch("DROP INDEX IF EXISTS idx_earnings_platform_date;")?;
+        applied.push("v22.drop_idx_earnings_platform_date".to_owned());
+    }
+    // CR-13: Read column names as `Option<String>` so expression columns (`None`) are treated
+    // as an index mismatch and repaired rather than failing with a `FromSql` error.
+    let fields: Vec<Option<String>> = if is_valid_unique_full {
         tx.prepare("PRAGMA index_info(idx_earnings_platform_source_date)")?
-            .query_map([], |row| row.get(2))?
+            .query_map([], |row| row.get::<_, Option<String>>(2))?
             .collect::<rusqlite::Result<_>>()?
     } else {
         Vec::new()
@@ -319,11 +368,13 @@ fn ensure_v22_earnings_index(tx: &Connection, applied: &mut Vec<String>) -> rusq
     let expected = ["platform", "source", "account_id", "date"];
     if !is_valid_unique_full
         || fields.len() != expected.len()
-        || fields.iter().zip(expected).any(|(a, b)| a != b)
+        || fields
+            .iter()
+            .zip(expected)
+            .any(|(a, b)| a.as_deref() != Some(b))
     {
         tx.execute_batch(
-            "DROP INDEX IF EXISTS idx_earnings_platform_date;
-             DROP INDEX IF EXISTS idx_earnings_platform_source_date;
+            "DROP INDEX IF EXISTS idx_earnings_platform_source_date;
              CREATE UNIQUE INDEX idx_earnings_platform_source_date
                  ON earnings(platform, source, account_id, date);",
         )?;

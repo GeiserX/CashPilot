@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use rusqlite::types::ValueRef;
+use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 
 pub use crate::SqliteErrorKind;
@@ -55,6 +55,7 @@ pub enum StoreError {
     Fernet(FernetError),
     Sqlite(SqliteErrorKind),
     UnsupportedSchema(i32),
+    EphemeralKeyRefused,
 }
 
 impl fmt::Display for StoreError {
@@ -64,6 +65,12 @@ impl fmt::Display for StoreError {
             Self::Fernet(e) => write!(f, "{e}"),
             Self::Sqlite(kind) => write!(f, "{kind}"),
             Self::UnsupportedSchema(v) => write!(f, "unsupported server schema version {v}"),
+            Self::EphemeralKeyRefused => {
+                write!(
+                    f,
+                    "refusing to write encrypted secret under an ephemeral encryption key"
+                )
+            }
         }
     }
 }
@@ -73,7 +80,7 @@ impl std::error::Error for StoreError {
         match self {
             Self::Migration(e) => Some(e),
             Self::Fernet(e) => Some(e),
-            Self::Sqlite(_) | Self::UnsupportedSchema(_) => None,
+            Self::Sqlite(_) | Self::UnsupportedSchema(_) | Self::EphemeralKeyRefused => None,
         }
     }
 }
@@ -214,11 +221,9 @@ impl ServerStore {
         upgrade: UpgradeReport,
     ) -> Result<(Self, OpenReport), StoreError> {
         let db_path = data_dir.as_ref().join(SERVER_DB_FILENAME);
-        let db = Connection::open_with_flags(
-            &db_path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
-        )
-        .map_err(|e| StoreError::Sqlite(SqliteErrorKind::from_error_for_path(&e, &db_path)))?;
+        // CR-6: Omit SQLITE_OPEN_CREATE here so a vanished DB fails instead of creating an empty file.
+        let db = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+            .map_err(|e| StoreError::Sqlite(SqliteErrorKind::from_error_for_path(&e, &db_path)))?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL;")?;
 
@@ -369,8 +374,14 @@ impl ServerStore {
         value: &str,
         scoped_email: bool,
     ) -> Result<(), StoreError> {
+        // CR-8: Reject secret writes (including empty secrets) under an ephemeral key.
+        if self.ephemeral && is_secret_config_key(key) {
+            return Err(StoreError::EphemeralKeyRefused);
+        }
         let db = self.connection_lock();
-        let (stored, scoped_flag) = if !value.is_empty() && is_secret_config_key(key) {
+        let (stored, scoped_flag): (SqlValue, bool) = if !value.is_empty()
+            && is_secret_config_key(key)
+        {
             // CR #9: schema-21 connections lack `collector_accounts`; skip ciphertext-reuse lookup
             // when the table is absent so nonempty secret writes still succeed.
             let has_collector_accounts: bool = db.query_row(
@@ -378,31 +389,43 @@ impl ServerStore {
                 [],
                 |row| row.get(0),
             )?;
-            let existing: Option<String> = if has_collector_accounts {
+            let existing: Option<(SqlValue, String)> = if has_collector_accounts {
                 db.query_row(
                     "SELECT config.value FROM config
                      JOIN collector_accounts ON collector_accounts.setting = config.key
                      WHERE config.key = ?1",
                     [key],
-                    |row| Ok(value_ref_to_string(row.get_ref(0)?)),
+                    |row| {
+                        let raw: SqlValue = row.get(0)?;
+                        let as_str = value_ref_to_string(row.get_ref(0)?);
+                        Ok((raw, as_str))
+                    },
                 )
                 .optional()?
             } else {
                 None
             };
-            if let Some(old) = existing
-                && old.starts_with(ENC_PREFIX)
-                && self.fernet.decrypt_value(&old).ok().as_deref() == Some(value)
+            // CR-9: Bind the original SqlValue on reuse so BLOB stays BLOB and TEXT stays TEXT,
+            // preventing `rotate_collector_UPDATE` from firing on an unchanged BLOB secret.
+            if let Some((old_raw, old_str)) = existing
+                && old_str.starts_with(ENC_PREFIX)
+                && self.fernet.decrypt_value(&old_str).ok().as_deref() == Some(value)
             {
-                (old, false)
+                (old_raw, false)
             } else {
-                (self.fernet.encrypt_value(value)?, scoped_email)
+                (
+                    SqlValue::Text(self.fernet.encrypt_value(value)?),
+                    scoped_email,
+                )
             }
         } else if is_secret_config_key(key) {
             // Empty secret is still encrypted, matching Python `_config_write_values`.
-            (self.fernet.encrypt_value(value)?, scoped_email)
+            (
+                SqlValue::Text(self.fernet.encrypt_value(value)?),
+                scoped_email,
+            )
         } else {
-            (value.to_owned(), scoped_email)
+            (SqlValue::Text(value.to_owned()), scoped_email)
         };
 
         db.execute(
@@ -460,20 +483,23 @@ impl ServerStore {
         }
         let mut db = self.connection_lock();
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let rows: Vec<(String, String)> = {
+        let rows: Vec<(String, String, SqlValue)> = {
             let mut stmt = tx.prepare("SELECT key, value FROM config")?;
             let mapped = stmt.query_map([], |row| {
                 Ok((
                     value_ref_to_string(row.get_ref(0)?),
                     value_ref_to_string(row.get_ref(1)?),
+                    row.get::<_, SqlValue>(1)?,
                 ))
             })?;
             mapped.collect::<rusqlite::Result<Vec<_>>>()?
         };
 
-        let mut stale: Vec<(String, String)> = rows
+        let mut stale: Vec<(String, String, SqlValue)> = rows
             .into_iter()
-            .filter(|(k, v)| !v.is_empty() && is_secret_config_key(k) && !v.starts_with(ENC_PREFIX))
+            .filter(|(k, v, _)| {
+                !v.is_empty() && is_secret_config_key(k) && !v.starts_with(ENC_PREFIX)
+            })
             .collect();
         if stale.is_empty() {
             tx.commit()?;
@@ -482,11 +508,12 @@ impl ServerStore {
         stale.sort_by(|a, b| a.0.cmp(&b.0));
 
         let mut encrypted_names = Vec::with_capacity(stale.len());
-        for (key, value) in stale {
-            let enc = self.fernet.encrypt_value(&value)?;
+        for (key, value_str, orig_value) in stale {
+            let enc = self.fernet.encrypt_value(&value_str)?;
+            // CR-10: Bind the original SqlValue in CAS so BLOB plaintext credentials migrate.
             let changed = tx.execute(
                 "UPDATE config SET value = ?1 WHERE key = ?2 AND value = ?3",
-                params![enc, key, value],
+                params![enc, key, orig_value],
             )?;
             if changed > 0 {
                 encrypted_names.push(key);

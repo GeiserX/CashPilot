@@ -1,6 +1,6 @@
 use std::{env, path::Path, process::ExitCode};
 
-use cashpilot_store_server::{CredentialMigration, migrate, upgrade_to_v4};
+use cashpilot_store_server::{CredentialMigration, migrate, upgrade_existing_to_v4};
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -21,7 +21,7 @@ fn main() -> ExitCode {
             }
         }
         [action, flag, path] if action == "upgrade" && flag == "--database" && !path.is_empty() => {
-            match upgrade_to_v4(Path::new(path)) {
+            match upgrade_existing_to_v4(Path::new(path)) {
                 Ok(_) => ExitCode::SUCCESS,
                 Err(error) => {
                     eprintln!("Server 4.0 upgrade failed: {error}");

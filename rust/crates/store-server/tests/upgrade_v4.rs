@@ -884,7 +884,9 @@ fn cr9_nonempty_secret_write_succeeds_on_schema_21_connection() {
     let store = ServerStore::from_connection(conn, key, KeySource::Env, false).unwrap();
 
     let updated_val = ["updated", "on", "v21"].join("-");
-    store.set_config("honeygain_password", &updated_val).unwrap();
+    store
+        .set_config("honeygain_password", &updated_val)
+        .unwrap();
     assert_eq!(
         store.get_config("honeygain_password").unwrap().as_deref(),
         Some(updated_val.as_str())
@@ -992,6 +994,24 @@ fn cr12_cr13_records_actual_seed_and_individual_repaired_objects() {
         "missing repaired trigger record: {:?}",
         report.applied
     );
+    // CR-15: also verify the explicitly dropped trigger is both recorded and installed.
+    assert!(
+        report
+            .applied
+            .iter()
+            .any(|s| s == "v22.trigger.rotate_collector_DELETE"),
+        "missing repaired rotate_collector_DELETE record: {:?}",
+        report.applied
+    );
+    let conn_check = Connection::open(&db_path).unwrap();
+    let has_rotate_del: i64 = conn_check
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='rotate_collector_DELETE'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(has_rotate_del, 1);
 
     // Retry on complete schema records zero new steps
     let retry = upgrade_to_v4(&db_path).unwrap();
@@ -1100,4 +1120,331 @@ fn cr19_registry_insert_failure_aborts_and_rolls_back_upgrade() {
         22,
         "failed registry insert must roll back and NOT stamp v23"
     );
+}
+
+/// CR-5: CLI `upgrade --database <missing>` must fail without creating an empty database.
+#[test]
+fn r1_cr5_cli_upgrade_rejects_missing_db_without_creating() {
+    let dir = tempdir().unwrap();
+    let missing = dir.path().join("cashpilt.db");
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-store-server"))
+        .args(["upgrade", "--database", missing.to_str().unwrap()])
+        .status()
+        .expect("run cashpilot-store-server");
+    assert!(
+        !status.success(),
+        "CLI upgrade on missing database must exit non-zero"
+    );
+    assert!(
+        !missing.exists(),
+        "CLI upgrade must not create a missing database file"
+    );
+}
+
+/// CR-6: `finish_open` must omit `SQLITE_OPEN_CREATE` so a vanished DB fails instead of creating
+/// an empty replacement database.
+#[test]
+fn r1_cr6_finish_open_does_not_recreate_missing_db() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    let key = FernetKey::generate().unwrap();
+    let opts = OpenOptions {
+        key_env: Some(key.as_base64()),
+        ..Default::default()
+    };
+    let resolved = ServerStore::resolve_key(dir.path(), &opts).unwrap();
+    let verified = ServerStore::verify_key(dir.path(), &resolved, false).unwrap();
+    let upgrade = ServerStore::upgrade_schema(dir.path()).unwrap();
+
+    // Remove the database between upgrade_schema and finish_open.
+    fs::remove_file(&db_path).unwrap();
+    let _ = fs::remove_file(dir.path().join("cashpilot.db-wal"));
+    let _ = fs::remove_file(dir.path().join("cashpilot.db-shm"));
+
+    let err = ServerStore::finish_open(dir.path(), resolved, verified, upgrade).unwrap_err();
+    assert!(
+        matches!(err, StoreError::Sqlite(_)),
+        "finish_open on vanished DB must return Sqlite error, got {err:?}"
+    );
+    assert!(
+        !db_path.exists(),
+        "finish_open must not recreate a vanished database"
+    );
+}
+
+/// CR-8: `set_config` and `set_config_with_scope` must reject secret writes (including empty
+/// secret values) when running under an ephemeral key, while allowing non-secret writes.
+#[test]
+fn r1_cr8_ephemeral_key_refuses_secret_writes_including_empty() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+    upgrade_to_v4(&db_path).unwrap();
+
+    let conn = Connection::open(&db_path).unwrap();
+    let eph_key = FernetKey::generate().unwrap();
+    let store = ServerStore::from_connection(conn, eph_key, KeySource::Generated, true).unwrap();
+
+    let runtime_val = format!("ephemeral-val-{}", std::process::id());
+    assert!(
+        store.set_config("earnapp_token", &runtime_val).is_err(),
+        "ephemeral key must reject non-empty secret write"
+    );
+    assert!(
+        store.set_config("earnapp_token", "").is_err(),
+        "ephemeral key must reject empty secret write"
+    );
+    assert!(
+        store
+            .set_config_with_scope("honeygain_password", "", true)
+            .is_err(),
+        "ephemeral key must reject empty secret write via set_config_with_scope"
+    );
+    // Non-secret writes remain allowed
+    store.set_config("dashboard_theme", "dark").unwrap();
+    assert_eq!(
+        store.get_config("dashboard_theme").unwrap().as_deref(),
+        Some("dark")
+    );
+}
+
+/// CR-9: Re-saving an unchanged collector secret stored as a BLOB preserves its BLOB storage
+/// class so `rotate_collector_UPDATE` does not delete the mapping or retire the stream.
+#[test]
+fn r1_cr9_unchanged_blob_collector_secret_preserves_blob_and_mapping() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    let (store, _) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let runtime_secret = format!("collector-blob-{}", std::process::id());
+    let key = FernetKey::from_base64(fixture_key()).unwrap();
+    let enc = key.encrypt_value(&runtime_secret).unwrap();
+
+    store
+        .with_connection(|db| {
+            db.execute(
+                "INSERT OR REPLACE INTO config (key, value) VALUES ('earnapp_token', ?1)",
+                [enc.as_bytes()],
+            )?;
+            db.execute(
+                "INSERT OR REPLACE INTO source_accounts (id, platform, source, account_id, retired)
+                 VALUES ('cr9-stream', 'earnapp', 'server', 'cr9-acct', 0)",
+                [],
+            )?;
+            db.execute(
+                "INSERT OR REPLACE INTO collector_accounts (setting, account_id, platform)
+                 VALUES ('earnapp_token', 'cr9-acct', 'earnapp')",
+                [],
+            )?;
+            Ok::<(), rusqlite::Error>(())
+        })
+        .unwrap();
+
+    // Re-save identical plaintext -> must reuse BLOB ciphertext without rotating/retiring.
+    store.set_config("earnapp_token", &runtime_secret).unwrap();
+
+    let (val_type, mapping_cnt, retired): (String, i64, i64) = store
+        .with_connection(|db| {
+            let t: String = db.query_row(
+                "SELECT typeof(value) FROM config WHERE key = 'earnapp_token'",
+                [],
+                |r| r.get(0),
+            )?;
+            let m: i64 = db.query_row(
+                "SELECT COUNT(*) FROM collector_accounts WHERE setting = 'earnapp_token'",
+                [],
+                |r| r.get(0),
+            )?;
+            let r: i64 = db.query_row(
+                "SELECT retired FROM source_accounts WHERE id = 'cr9-stream'",
+                [],
+                |row| row.get(0),
+            )?;
+            Ok::<_, rusqlite::Error>((t, m, r))
+        })
+        .unwrap();
+    assert_eq!(val_type, "blob", "reused collector secret must stay BLOB");
+    assert_eq!(mapping_cnt, 1, "collector_accounts mapping must survive");
+    assert_eq!(retired, 0, "source_accounts stream must not be retired");
+}
+
+/// CR-10: Legacy credential encryption compare-and-swap must bind the original SQLite value so
+/// plaintext BLOB credentials migrate to `enc:` ciphertext.
+#[test]
+fn r1_cr10_legacy_encryption_migrates_blob_plaintext_credential() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    let runtime_plain = format!("blob-legacy-{}", std::process::id());
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO config (key, value) VALUES ('earnapp_token', ?1)",
+            [runtime_plain.as_bytes()],
+        )
+        .unwrap();
+    }
+
+    let (store, report) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(
+        report
+            .encrypted_legacy_keys
+            .iter()
+            .any(|k| k == "earnapp_token"),
+        "BLOB plaintext credential must be migrated and reported, got {:?}",
+        report.encrypted_legacy_keys
+    );
+    assert_eq!(
+        store.get_config("earnapp_token").unwrap().as_deref(),
+        Some(runtime_plain.as_str())
+    );
+}
+
+/// CR-11: On an account-aware (v22) database with duplicate readings and no unique index,
+/// `upgrade_to_v4` must NOT silently delete readings via legacy `deduplicate_earnings`; it must
+/// fail unique-index creation and preserve both rows on rollback.
+#[test]
+fn r1_cr11_account_aware_v22_duplicates_fail_without_deleting_rows() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "DROP INDEX idx_earnings_platform_source_date;
+             INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+             VALUES ('honeygain', 'server', '11111111-1111-4111-8111-111111111111', '2026-12-10', 99.0, 'USD');",
+        )
+        .unwrap();
+    }
+
+    let err = upgrade_to_v4(&db_path).unwrap_err();
+    assert!(
+        matches!(err, MigrationError::Sqlite(_)),
+        "duplicate readings on account-aware DB without index must fail upgrade, got {err:?}"
+    );
+    let conn = Connection::open(&db_path).unwrap();
+    assert_eq!(read::<i32>(&conn, "PRAGMA user_version"), 22);
+    let dup_cnt: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM earnings
+             WHERE platform='honeygain' AND source='server'
+               AND account_id='11111111-1111-4111-8111-111111111111' AND date='2026-12-10'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(dup_cnt, 2, "both duplicate readings must be preserved");
+}
+
+/// CR-12: If a `BEFORE INSERT` trigger on `source_accounts` silently skips registration via
+/// `RAISE(IGNORE)`, `upgrade_to_v4` must detect the unregistered stream and abort before stamping v23.
+#[test]
+fn r1_cr12_silent_trigger_skip_on_source_accounts_aborts_upgrade() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "DELETE FROM source_accounts WHERE platform = 'honeygain'",
+            [],
+        )
+        .unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER skip_reg BEFORE INSERT ON source_accounts BEGIN
+                 SELECT RAISE(IGNORE);
+             END;",
+        )
+        .unwrap();
+    }
+
+    let err = upgrade_to_v4(&db_path).unwrap_err();
+    assert!(
+        matches!(err, MigrationError::IncompleteAccountRegistration(1)),
+        "unregistered earnings stream after backfill must abort upgrade, got {err:?}"
+    );
+    let conn = Connection::open(&db_path).unwrap();
+    assert_eq!(read::<i32>(&conn, "PRAGMA user_version"), 22);
+}
+
+/// CR-13: A unique non-partial expression index on `earnings` (`PRAGMA index_info` returns NULL
+/// for the expression column) must be treated as a mismatch and repaired cleanly, not a FromSql error.
+#[test]
+fn r1_cr13_expression_index_triggers_repair_instead_of_type_error() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "DROP INDEX idx_earnings_platform_source_date;
+             CREATE UNIQUE INDEX idx_earnings_platform_source_date
+                 ON earnings(platform, lower(source), account_id, date);",
+        )
+        .unwrap();
+    }
+
+    let report = upgrade_to_v4(&db_path).unwrap();
+    assert_eq!(report.current_version, SCHEMA_VERSION);
+    assert!(
+        report
+            .applied
+            .iter()
+            .any(|s| s == "v22.idx_earnings_platform_source_date"),
+        "expression index must be repaired: {:?}",
+        report.applied
+    );
+}
+
+/// CR-14: Legacy `idx_earnings_platform_date` on `earnings` must be dropped even when the
+/// 4-column `idx_earnings_platform_source_date` is already valid.
+#[test]
+fn r1_cr14_legacy_idx_earnings_platform_date_dropped_even_when_replacement_valid() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE UNIQUE INDEX idx_earnings_platform_date ON earnings(platform, date);",
+        )
+        .unwrap();
+    }
+
+    let report = upgrade_to_v4(&db_path).unwrap();
+    assert_eq!(report.current_version, SCHEMA_VERSION);
+    let conn = Connection::open(&db_path).unwrap();
+    let legacy_cnt: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_earnings_platform_date'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(legacy_cnt, 0, "legacy index must be dropped");
+    // Second account on the same (platform, date) must now succeed
+    conn.execute(
+        "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+         VALUES ('honeygain', 'server', '22222222-2222-4222-8222-222222222222', '2026-12-10', 5.0, 'USD')",
+        [],
+    )
+    .unwrap();
 }
