@@ -37,6 +37,7 @@ def snapshot(
     balances=None,
     removed=(),
     config=None,
+    workers=(),
     failing=(),
 ):
     from app import main
@@ -49,6 +50,7 @@ def snapshot(
     summary = [{"platform": p, "balance": b, "currency": "USD"} for p, b in (balances or {}).items()]
     with (
         patch.object(main.database, "get_deployments", read("deployments", [{"slug": s} for s in deployments])),
+        patch.object(main.database, "list_workers", read("workers", list(workers))),
         patch.object(main, "_get_all_worker_containers", read("containers", list(containers))),
         patch.object(main.database, "get_earnings_summary", read("balances", summary)),
         patch.object(main.database, "removed_slugs", read("removals", set(removed))),
@@ -240,3 +242,108 @@ def test_a_node_off_its_account_gets_no_device_link_url():
     assert response["in_use"] is False
     assert response["device_link"]["url"] == ""
     assert response["device_link"]["id"] == "dev-1", "the id and its step still show"
+
+
+# ---------------------------------------------------------------------------
+# CodeRabbit review regressions: money on removed+cleared, claims consent on
+# unknown, and offline workers.
+# ---------------------------------------------------------------------------
+def test_removed_account_gated_service_with_balance_keeps_money_when_login_cleared():
+    """A removed service with account_fields (MystNodes) keeps its balance reminders after its login is cleared."""
+    snap = snapshot(balances={"mysterium": 12.5}, removed={"mysterium"}, config={})
+    assert snap.state("mysterium") is False
+    assert not snap.link_shown("mysterium")
+    assert "mysterium" in snap.money
+
+
+def test_failed_account_read_does_not_lapse_auto_claim_consent():
+    """A transient config-read failure makes MystNodes unknown, never not_listed: auto-claim consent stays."""
+    from app import main
+    from app.routers import claims as claims_router
+
+    stored = {"mysterium": {"auto_enabled": 1, "login_fp": "fp-1"}}
+    lapsed = AsyncMock(return_value=True)
+    snap = snapshot(deployments=["mysterium"], failing={"config"})
+    assert snap.state("mysterium") is None
+
+    with (
+        patch.object(claims_router, "in_use", AsyncMock(return_value=snap)),
+        patch.object(claims_router.database, "get_claim_state", AsyncMock(return_value=stored)),
+        patch.object(claims_router.database, "get_config", AsyncMock(return_value={})),
+        patch.object(claims_router, "_marks", AsyncMock(return_value={})),
+        patch.object(claims_router, "_consent_lapsed", lapsed),
+    ):
+        listed = asyncio.run(claims_router.items())
+
+    assert [i.slug for i in listed] == []
+    lapsed.assert_not_called()
+
+    # Negative control: when truly absent (not unknown), not_listed still lapses consent.
+    absent = main.Eligibility()
+    with (
+        patch.object(claims_router, "in_use", AsyncMock(return_value=absent)),
+        patch.object(claims_router.database, "get_claim_state", AsyncMock(return_value=stored)),
+        patch.object(claims_router.database, "get_config", AsyncMock(return_value={})),
+        patch.object(claims_router, "_marks", AsyncMock(return_value={})),
+        patch.object(claims_router, "_consent_lapsed", lapsed),
+    ):
+        asyncio.run(claims_router.items())
+    lapsed.assert_called_once_with("mysterium", "not_listed", stored["mysterium"])
+
+
+def test_offline_worker_container_resolves_to_unknown_until_proven_in_use():
+    """An external container on an offline worker is unknown (neither link), not unused."""
+    import json
+
+    from app import main
+
+    offline = {
+        "id": 9,
+        "name": "box-off",
+        "status": "offline",
+        "system_info": json.dumps({"docker_available": True}),
+        "containers": json.dumps([{"slug": "earnapp", "status": "running"}]),
+    }
+    snap = snapshot(workers=[offline])
+    assert snap.state("earnapp") is None
+    assert not snap.link_shown("earnapp")
+    assert snap.state("honeygain") is False, "unrelated services stay unused"
+
+    # Another input proving it is in use wins over the offline worker.
+    proven = snapshot(deployments=["earnapp"], workers=[offline])
+    assert proven.state("earnapp") is True
+
+    # A caller that passes containers explicitly still marks the offline worker's slug unknown.
+    with (
+        patch.object(main.database, "get_deployments", AsyncMock(return_value=[])),
+        patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
+        patch.object(main.database, "removed_slugs", AsyncMock(return_value=set())),
+        patch.object(main.database, "get_config", AsyncMock(return_value={})),
+    ):
+        direct = asyncio.run(main._eligibility(deployments=[], containers=[], workers=[offline]))
+    assert direct.state("earnapp") is None
+
+    # A missing entry on an offline worker is not unknown.
+    missing_off = {
+        **offline,
+        "containers": json.dumps([{"slug": "earnapp", "status": "missing"}]),
+    }
+    assert snapshot(workers=[missing_off]).state("earnapp") is False
+
+    # An offline worker holding a Kryptex coin makes the whole account group unknown.
+    kryptex_off = {
+        **offline,
+        "containers": json.dumps([{"slug": "kryptex-xmr", "status": "running"}]),
+    }
+    kryptex_snap = snapshot(workers=[kryptex_off])
+    assert {kryptex_snap.state(slug) for slug in KRYPTEX_GROUP} == {None}
+
+    # An offline Android phone reporting an app also resolves to unknown.
+    phone_off = {
+        "id": 10,
+        "name": "phone-off",
+        "status": "offline",
+        "system_info": json.dumps({"device_type": "android"}),
+        "apps": json.dumps([{"slug": "honeygain", "running": True}]),
+    }
+    assert snapshot(workers=[phone_off]).state("honeygain") is None

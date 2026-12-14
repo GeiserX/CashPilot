@@ -4638,7 +4638,7 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
     statuses = [status for status in statuses if status.get("status") != "missing"]
     _, account_disabled = await _account_disabled_evidence(statuses)
     account_disabled |= _account_disabled_clear_failed
-    in_use = await _eligibility(containers=statuses)
+    in_use = await _eligibility(containers=statuses, workers=workers)
 
     # Get latest earnings per platform for balance display
     earnings = await database.get_earnings_summary()
@@ -4962,7 +4962,8 @@ async def api_services_available(request: Request) -> list[dict[str, Any]]:
     from app.collectors import COLLECTOR_MAP as collector_map
 
     # Also check worker containers for deployed status (catches externally-deployed services)
-    worker_containers = await _get_all_worker_containers()
+    workers = await database.list_workers()
+    worker_containers = await _get_all_worker_containers(workers)
     worker_slugs: set[str] = set()
     worker_node_counts: dict[str, set[str]] = {}
     for c in worker_containers:
@@ -4976,7 +4977,7 @@ async def api_services_available(request: Request) -> list[dict[str, Any]]:
 
     recorded_routes = await _recorded_routes()
     worker_specs = await database.list_worker_specs()
-    in_use = await _eligibility(deployments, worker_containers)
+    in_use = await _eligibility(deployments, worker_containers, workers=workers)
     locale = i18n.current()
     available = []
     for svc in services:
@@ -5027,7 +5028,8 @@ async def api_get_service(request: Request, slug: str) -> dict[str, Any]:
     # Enrich with deployment status (same logic as /api/services/available)
     deployments = await database.get_deployments()
     deployed_slugs = {d["slug"] for d in deployments}
-    worker_containers = await _get_all_worker_containers()
+    workers = await database.list_workers()
+    worker_containers = await _get_all_worker_containers(workers)
     worker_slugs = {c["slug"] for c in worker_containers if c.get("slug")}
     worker_nodes: set[str] = set()
     for c in worker_containers:
@@ -5035,7 +5037,7 @@ async def api_get_service(request: Request, slug: str) -> dict[str, Any]:
             worker_nodes.add(c.get("_node", "unknown"))
 
     svc["deployed"] = slug in deployed_slugs or slug in worker_slugs
-    svc["in_use"] = (await _eligibility(deployments, worker_containers)).state(slug)
+    svc["in_use"] = (await _eligibility(deployments, worker_containers, workers=workers)).state(slug)
     svc["third_party_image"] = catalog.is_third_party_image(svc)
     svc["requires_third_party_secret_ack"] = catalog.requires_third_party_secret_ack(svc)
     svc["node_count"] = len(worker_nodes)
@@ -11676,8 +11678,31 @@ def _is_referral(slug: str) -> bool:
     return bool(ref.get("code") and ref.get("signup_url"))
 
 
+def _offline_worker_slugs(workers: list[dict[str, Any]]) -> set[str]:
+    """Slugs last reported by workers that are now offline (status != 'online')."""
+    slugs: set[str] = set()
+    for w in workers:
+        if w.get("status") == "online":
+            continue
+        sys_info = _safe_json(w.get("system_info", "{}"), {})
+        if placement.is_android(sys_info):
+            for a in _safe_json(w.get("apps", "[]")):
+                if a.get("slug"):
+                    slugs.add(a["slug"])
+        else:
+            for c in _safe_json(w.get("containers", "[]")):
+                if c.get("slug") and c.get("status") != "missing":
+                    slugs.add(c["slug"])
+            for e in proxies.routed_entries({"system_info": sys_info}):
+                if e.get("slug") and e.get("status") != "missing":
+                    slugs.add(str(e["slug"]))
+    return slugs
+
+
 async def _eligibility(
-    deployments: list[dict[str, Any]] | None = None, containers: list[dict[str, Any]] | None = None
+    deployments: list[dict[str, Any]] | None = None,
+    containers: list[dict[str, Any]] | None = None,
+    workers: list[dict[str, Any]] | None = None,
 ) -> Eligibility:
     """Read every input of the in-use decision once and decide it (Eligibility).
 
@@ -11688,8 +11713,8 @@ async def _eligibility(
     latest balance above 0 in any currency. A removal from the whole fleet
     (database.removed_slugs) beats a balance: the account and signup links
     follow the removal, while the balance still drives the reminders
-    (``money``). Callers that already read the deployments or the containers
-    pass them in.
+    (``money``). Callers that already read the deployments, containers or
+    workers pass them in.
 
     A service whose catalog names account_fields (a node that runs before it
     is on an account, such as MystNodes) is in use only once every one of them
@@ -11700,7 +11725,9 @@ async def _eligibility(
     in use.
 
     Any input that cannot be read makes the slugs it decides unknown, never
-    "not in use": an unknown slug shows no account link and no signup.
+    "not in use": an unknown slug shows no account link and no signup. Slugs
+    reported only by an offline worker are unknown until another input proves
+    them in use.
     """
     all_unknown = False
     unknown: set[str] = set()
@@ -11711,8 +11738,14 @@ async def _eligibility(
         logger.warning("In use: could not read deployments: %s", type(exc).__name__)
         deployments, all_unknown = [], True
     try:
+        if workers is None:
+            workers = await database.list_workers()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("In use: could not read workers: %s", type(exc).__name__)
+        workers, all_unknown = [], True
+    try:
         if containers is None:
-            containers = await _get_all_worker_containers()
+            containers = await _get_all_worker_containers(workers)
     except Exception as exc:  # noqa: BLE001
         logger.warning("In use: could not read worker containers: %s", type(exc).__name__)
         containers, all_unknown = [], True
@@ -11732,6 +11765,8 @@ async def _eligibility(
         unknown |= holding - running
     in_use = running | (holding - removed - unknown)
     money = running | holding
+    # Slugs last reported by an offline worker are unknown unless another input proves them in use.
+    unknown |= _offline_worker_slugs(workers)
     try:
         off = await _off_account(in_use | money)
     except Exception as exc:  # noqa: BLE001
@@ -11739,7 +11774,8 @@ async def _eligibility(
         off = {slug for slug in in_use | money if _account_fields(slug)}
         unknown |= off & in_use
     in_use -= off
-    money -= off
+    # A balance keeps reminders even when the service is removed or its login is cleared.
+    money -= off - holding
     for members in _account_groups().values():
         if members & in_use:
             in_use |= members
@@ -18316,8 +18352,8 @@ claims_router.local_now = lambda: _obligations_now()
 claims_router.push = lambda *args, **kwargs: _push_alert(*args, **kwargs)
 
 
-async def _claims_in_use() -> set[str]:
-    return set((await _eligibility()).in_use)
+async def _claims_in_use() -> Eligibility:
+    return await _eligibility()
 
 
 claims_router.in_use = lambda: _claims_in_use()

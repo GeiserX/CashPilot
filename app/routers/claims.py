@@ -37,8 +37,8 @@ from app.i18n import t
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
-#: Set by app.main: every slug this install uses (main._eligibility).
-in_use: Callable[[], Awaitable[set[str]]] | None = None
+#: Set by app.main: every slug this install uses (main._eligibility snapshot, or a set[str] in tests).
+in_use: Callable[[], Awaitable[Any]] | None = None
 #: Set by app.main: "now" in the owner's timezone, for the Money waiting reminders.
 local_now: Callable[[], Awaitable[datetime]] | None = None
 
@@ -75,7 +75,7 @@ def _uid(user: dict[str, Any]) -> int | None:
     return user.get("uid") if isinstance(user.get("uid"), int) else None
 
 
-async def _in_use() -> set[str]:
+async def _in_use() -> Any:
     if in_use is None:
         raise HTTPException(status_code=503, detail=t("api.could_not_check"))
     return await in_use()
@@ -83,7 +83,9 @@ async def _in_use() -> set[str]:
 
 async def items(locale: str | None = None) -> list[claims.Item]:
     """Every row of the panel, in catalog order."""
-    used = await _in_use()
+    snap = await _in_use()
+    used = snap.in_use if hasattr(snap, "in_use") else snap
+    is_unknown = (lambda s: snap.state(s) is None) if hasattr(snap, "state") else (lambda _s: False)
     # The state before the settings: a login saved after this state was read
     # is then in ``config``, so a consent given meanwhile is never judged
     # against an older login (_consent_lapsed checks it is still that consent).
@@ -122,8 +124,9 @@ async def items(locale: str | None = None) -> list[claims.Item]:
             out.append(item)
     for slug, state in states.items():
         # No longer listed at all: dropped from the catalog, the reward block
-        # gone, or the login removed and nothing else in use.
-        if state.get("auto_enabled") and slug not in listed:
+        # gone, or the login removed and nothing else in use. Never lapse
+        # consent when the slug's in-use state could not be read (unknown).
+        if state.get("auto_enabled") and slug not in listed and not is_unknown(slug):
             await _consent_lapsed(slug, "not_listed", state)
     return out
 
