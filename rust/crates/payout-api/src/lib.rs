@@ -19,7 +19,7 @@ use axum::{
 };
 use cashpilot_payout_store::{Error as StoreError, Recorded, server};
 use cashpilot_payouts::{
-    Cashout, Rates as PayoutRates,
+    Cashout, Progress, Rates as PayoutRates,
     manual::{BalanceCurrency, Error as ManualError, Origin},
 };
 use cashpilot_pricing::Rates;
@@ -58,6 +58,7 @@ pub struct Context {
 struct App {
     db: Mutex<Connection>,
     context: Context,
+    progress: BTreeMap<String, Progress>,
     clock: Box<dyn Fn() -> DateTime<Utc> + Send + Sync>,
 }
 
@@ -99,11 +100,23 @@ pub fn demo_router(
     clock: impl Fn() -> DateTime<Utc> + Send + Sync + 'static,
     seed: impl FnOnce(&Connection) -> rusqlite::Result<()>,
 ) -> Result<Router, Box<dyn std::error::Error + Send + Sync>> {
+    demo_router_with_progress(context, clock, seed, BTreeMap::new())
+}
+
+/// Supply immutable account-mapped balance snapshots for selected services.
+/// Confirmations and tiers still come from the in-memory payout ledger.
+pub fn demo_router_with_progress(
+    context: Context,
+    clock: impl Fn() -> DateTime<Utc> + Send + Sync + 'static,
+    seed: impl FnOnce(&Connection) -> rusqlite::Result<()>,
+    progress: BTreeMap<String, Progress>,
+) -> Result<Router, Box<dyn std::error::Error + Send + Sync>> {
     let db = migrated_memory()?;
     seed(&db)?;
     let app = Arc::new(App {
         db: Mutex::new(db),
         context,
+        progress,
         clock: Box::new(clock),
     });
     Ok(Router::new()

@@ -13,9 +13,9 @@ cargo build --offline --locked -p cashpilot-settings-replay
 ```
 
 The candidate path above is the default. Add `--group worker-health` to
-select a single group. [cases.py](cases.py) defines 164 requests across 17
-operations. The original 150 requests retain their order. The 14 additional
-requests expect five successes, eight denials and one unknown service.
+select a single group. [cases.py](cases.py) defines 171 requests across 17
+operations. The first 164 requests retain their order. The seven appended
+restore requests expect two successful previews and five selection errors.
 A match requires running both sides.
 
 | Group | Requests | Cases |
@@ -23,7 +23,7 @@ A match requires running both sides.
 | `user-directory` | 35 | Empty and ordered GET /api/users, PATCH role changes including promotion, DELETE, readbacks, missing users, invalid roles, self and last-owner restrictions |
 | `service-settings` | 46 | GET and POST /api/config, signup bonus, paired rent and currency, heat months, invalid update mode, tariff save, stale precondition, clear and readbacks, empty credential health and service clears |
 | `worker-health` | 62 | GET /api/layers, runtime choices and resets, filtering and duplicate inventory, isolation and gVisor reports, self-test acknowledgement, isolation status, missing and report-only workers, denials |
-| `restore` | 10 | Denied POST /api/restore and /api/restore/upload with empty bodies |
+| `restore` | 17 | Ten bodyless denials, two owner POST /api/restore/upload previews and five owner POST /api/restore selection errors |
 | `api-docs` | 11 | Two owner GET /api/openapi.json documents and denials for that route and GET /api/docs, excluding the anonymous page redirect |
 
 ## Comparison
@@ -38,7 +38,7 @@ the request and first differing JSON path and produce a nonzero exit.
 
 The same helper attributes results to the [route inventory](../http/routes.jsonl).
 A route needs a matched 2xx response for `success=1` and all recorded cases
-matched for `full=1`. Three operations have denial coverage only.
+matched for `full=1`. Two operations have no recorded success.
 
 ## Inputs and isolation
 
@@ -67,6 +67,23 @@ just public user columns and settings, including the second tariff connection.
 The empty service scenario blocks database connections.
 
 ## Success boundaries
+
+Use `--group restore` to compare both restore routes. Each side receives an
+empty upload request. The ASGI staging adapter supplies a plain text sample
+to the byte counter and SHA-256 calculation, a memory sink, an observed
+header and a deterministic upload ID. Tower receives the corresponding
+metadata. The pinned handler looks up the catalog, calculates the preview
+and retains the upload for subsequent selections. The comparison includes
+the entire JSON response, including the ID, digest, mount, worker order,
+reasons and history. It excludes archive parsing, file I/O and expiry.
+
+- An unknown MystNodes sample exercises an eligible worker, an offline
+  worker, an old worker and two excluded devices. Selections check the
+  missing upload (404), offline destination (409), excluded destination
+  (404) and service name confirmation prompt (400).
+- A known Anyone Protocol sample links an export from a removed worker
+  to another backup restored on a running worker. Selecting a different
+  worker returns the identity conflict (409).
 
 The empty service scenario declares a single field name without any stored
 value, presence flag or timestamp. It uses the pinned handlers and report
@@ -109,10 +126,11 @@ missing, passing and failed runtime reports. No probes run.
 
 GET `/api/docs` renders a themed HTML page in Python and a standalone page
 in Tower. The full bodies differ, so the replay keeps the JSON denials and
-gives no credit for a partial page match. POST `/api/restore/upload` requires
-file staging and bundle inspection. POST `/api/restore` requires a staged
-upload, additional confirmation and restore execution. Both remain limited
-to bodyless denials.
+gives no credit for a partial page match. POST `/api/restore` checks a
+nonempty passphrase and password and requires step-up before dispatch.
+An inert worker result alone cannot reach the successful receipt. The
+replay supplies neither input and blocks dispatch. The separate Tower
+receipt tests do not count toward ASGI comparisons.
 
 The development build returns the unavailable-command message. Caller lookup,
 session effects, collection and consent checks are inert. Authentication,

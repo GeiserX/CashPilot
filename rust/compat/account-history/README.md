@@ -1,9 +1,10 @@
 # Account history replay for #1326
 
 Run on a disposable Ubuntu runner with Python 3.13, uv and stable Rust.
-Place the candidate and a trusted checkout of CashPilot at
-`254ec122f98d9f741be9c400f5fe8b3c86693400` in sibling directories. Name the
-Python checkout `mapping-reference`. Disable persisted checkout credentials,
+The first twelve cases originally ran against `254ec12`. All 23 cases now
+use `2391fbcf78073e44a4550a60c1a745b3553a98a5`. Place the candidate and the
+trusted Python checkout in sibling directories. Name the Python checkout
+`mapping-reference`. Disable persisted checkout credentials,
 supply no secrets and keep user volumes unmounted. From the candidate's
 `rust/` directory, prepare dependencies and the binary during setup.
 
@@ -33,8 +34,11 @@ The cases follow `tests/test_account_mapping.py`. Python runs `init_db`,
 server upserts, desktop imports and the account preview and apply handlers.
 It checks every column of every earnings row before and after approval.
 It collects daily and total figures, latest balance, dashboard USD balance,
-measured USD accrual, native export steps, raw closes and group membership
-for yesterday, today and tomorrow. Random group names are compared by
+today's USD earnings, measured USD accrual, native export steps, raw closes
+and group membership for yesterday, today and tomorrow. It also checks
+the current number of logical accounts. For each currency
+it compares the service balance, previous balance, signed delta, largest
+individual holding and latest observation date. Random group names are compared by
 membership. Steps with equal dates are compared without assuming registry order.
 
 Python closes the database before Rust opens the same file with SQLite
@@ -59,11 +63,29 @@ Any mismatch or failed process exits nonzero.
 - A missing server day followed by settlement preserves the counter gain.
   A currency change and missing XMR quote exercise native and priced gains separately.
 
+Eleven additional cases follow the original twelve.
+
+- A split takes effect yesterday. The continuing account rises from 10 to
+  30 and the other first reports 12 today. Both gains start at 10, so the
+  total is 22 and today's gain is 2. Python repeats the fixture after
+  purging expired closes. A continuing balance of 31 today requires two
+  retained predecessors, 30 and 10, for today's gain of 3.
+- An unpriced XMR winner followed by a switch to USD preserves the late
+  account's native gain of 2 XMR. Points have no missing-price warning.
+- Python purges an older reading while keeping the last server close for
+  a desktop observer. A retired server winner and a new holding of 90
+  give a balance of 102, a previous balance of 10 and a delta of 2.
+- The last untagged row wins at 12 even against a server counter. An
+  approved link selects the server's 10. Tagged readings suppress older
+  or same-day untagged holdings only from their own source.
+
 ## Limits
 
-The fixtures use one provider and small exact amounts. The retirement case
-sets the stored flag directly. The replay does not exercise collector rotation,
-HTTP authorization, real clock rollover, concurrent writers, recovery from
+The fixtures use one provider and small exact amounts. The retirement cases
+set the stored flag directly. Python ages ingestion timestamps and runs
+its retention routine before Rust reads the retained rows. The replay does
+not exercise Rust deletion, collector rotation, HTTP authorization,
+real clock rollover, concurrent writers, recovery from
 a live WAL, older schema migrations or Rust writes. A fixture crossing UTC
 midnight fails and should be rerun. Record the candidate revision and hosted
 result separately. Static checks alone establish no runtime parity.

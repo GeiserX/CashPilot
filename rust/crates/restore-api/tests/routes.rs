@@ -55,6 +55,7 @@ async fn post(
         .await
         .unwrap();
     assert_eq!(result.headers()["x-cashpilot-dry-run"], "true");
+    assert_eq!(result.headers()[header::CONTENT_TYPE], "application/json");
     let code = result.status().as_u16();
     let data: Value =
         serde_json::from_slice(&to_bytes(result.into_body(), 65536).await.unwrap()).unwrap();
@@ -278,6 +279,27 @@ async fn ordered_prompts_allow_retry_then_consume_once() {
         200,
     )
     .await;
+}
+
+#[tokio::test]
+async fn started_receipt_uses_the_known_service_and_selected_destination() {
+    let app = routes();
+    let mut f = fixture();
+    f["upload"]["slug"] = json!("anyone-protocol");
+    f["ledger"] = json!([{
+        "slug":"anyone-protocol","sha256":SHA,"source":"export","worker_id":12,"first_seen":10
+    }]);
+    f["outcome"] = json!({"kind":"restored","files":11,"started":true});
+    let preview = upload(&app, &f).await;
+    let selection = json!({"upload_id":preview["upload_id"],"worker_id":1});
+    assert_eq!(
+        restore(&app, &f, &selection, 200).await,
+        json!({
+            "status":"restored","service":"Anyone Protocol","worker":"box-a",
+            "files":11,"targets":["/var/lib/anon"],"started":true
+        })
+    );
+    restore(&app, &f, &selection, 404).await;
 }
 
 #[tokio::test]

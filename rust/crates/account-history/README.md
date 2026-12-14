@@ -15,8 +15,7 @@ computes gains from the recorded counters and prices.
 
 ## Reference cases
 
-The oracle is CashPilot #1326 at `254ec12`. The schema and retention logic
-come from [database.py](https://github.com/GeiserX/CashPilot/blob/254ec12/app/database.py).
+The original load cases follow CashPilot #1326 at `254ec12`. The schema comes from [database.py](https://github.com/GeiserX/CashPilot/blob/254ec12/app/database.py).
 [earning_accounts.py](https://github.com/GeiserX/CashPilot/blob/254ec12/app/earning_accounts.py)
 defines the stream and rule joins. The synthetic cases adapt
 [test_account_mapping.py](https://github.com/GeiserX/CashPilot/blob/254ec12/tests/test_account_mapping.py).
@@ -27,6 +26,11 @@ with all six closes still available through `ledger.raw`. A link starting
 on the fourth day preserves the earlier 4 USD and counts the next gain once.
 The settlement case covers a missing server day, a falling balance and a
 rising cumulative counter.
+
+The [additional cases at `2391fbc`](https://github.com/GeiserX/CashPilot/blob/2391fbc/tests/test_account_mapping.py)
+cover changes of observer, late splits and equal-date ties. Replay follows
+row ID within each day. Unmapped legacy balances use the last ID, while
+mapped accounts prefer the server. Legacy gains stay separate per source.
 
 Run `cargo test --locked --offline -p cashpilot-account-history` from the
 Rust workspace. Tests create temporary v21 stores and upgrade them with

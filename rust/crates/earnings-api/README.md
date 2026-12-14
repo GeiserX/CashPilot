@@ -26,11 +26,23 @@ let snapshot = Arc::new(Snapshot::new(&rows, context).unwrap());
 let app = demo_router(move || Some(snapshot.clone()), || 86_400);
 ```
 
-## Account-aware snapshots (v22)
+## Revised account mapping
+
+For CashPilot `2391fbc`, use `Snapshot::from_mapped_ledger` with a
+`Ledger::account_mapping()` ledger or `Snapshot::from_mapped_reports`
+with its saved reports. The breakdown sums signed changes only for
+comparable accounts and supplies the largest balance in
+`cashout.projection_balance`. The headline still adds all current accounts.
+With partial prices, the difference between the known subtotal and its
+prorated adjusted value counts toward `total_bonus`. This also removes the
+priced share of the bonus from lifetime earnings.
+
+## Earlier v22 snapshots at `254ec12`
 
 `Snapshot::from_ledger(&ledger, &["node", "pool"], through, context)`
-uses the v22 earnings views in CashPilot `254ec12`, in `app/main.py` and
-`app/database.py`. Supply an inclusive UTC day since 1970-01-01 in years
+preserves the earlier response format for callers using the original
+account rules. For the revised calculations use the mapped constructors
+above. Supply an inclusive UTC day since 1970-01-01 in years
 1–9999. The router still samples its clock, but the supplied day anchors
 today, the calendar month, chart and history windows for this snapshot.
 Rebuild it for a new day or after a ledger or context change.

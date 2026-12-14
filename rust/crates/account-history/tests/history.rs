@@ -256,3 +256,25 @@ fn membership_starts_per_stream_and_survives_retention_on_reload() {
     close(&db, "desktop", 4, 13.0, None);
     totals(&load(&db).unwrap(), 4, 13.0, 3.0);
 }
+
+#[test]
+fn legacy_last_id_wins_until_mapping_restores_server_priority() {
+    let (_dir, db) = database();
+    db.execute_batch(
+        "INSERT INTO earnings(platform, source, date, balance, earned) VALUES
+         ('grass','server','1970-01-02',10,20), ('grass','desktop','1970-01-02',12,NULL);",
+    )
+    .unwrap();
+    let legacy = load(&db).unwrap().report("grass", 1);
+    assert_eq!(legacy.latest(None), Some(12.0));
+    assert_eq!(legacy.days[&1].balances["USD"], 12.0);
+    db.execute(
+        "INSERT INTO account_rules(stream, effective, canonical)
+         SELECT id, ?1, 'together' FROM source_accounts",
+        [HISTORY],
+    )
+    .unwrap();
+    let mapped = load(&db).unwrap().report("grass", 1);
+    assert_eq!(mapped.latest(None), Some(10.0));
+    assert_eq!(mapped.days[&1].balances["USD"], 10.0);
+}
