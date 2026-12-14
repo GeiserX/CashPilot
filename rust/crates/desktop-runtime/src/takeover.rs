@@ -20,7 +20,9 @@ use crate::helper::{
 use crate::helper::{
     HELPER_RECORD_FILE, helper_args, quote_windows_arg, read_helper_record, xml_unescape,
 };
-use crate::keychain::{KeychainBackend, MasterKeyError, has_any_ciphertext, resolve_master_key};
+use crate::keychain::{
+    KeychainBackend, first_ciphertext_sample, preflight_master_key, resolve_master_key_with_sample,
+};
 use crate::paths::TargetOs;
 use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
 use crate::upgrade::{BackupState, inspect_pre_300_backup};
@@ -967,9 +969,10 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
         Ok(_) => {}
     }
 
-    // 4d. No-mint rule: ciphertext present and key unreadable -> refuse without minting.
+    // 4d. No-mint rule + key verification: check ciphertext sample and validate key
+    // (refusing locked, malformed, unreadable, or non-authenticating keys BEFORE stopping helpers).
     let db_path = ctx.app_dir.join("data").join(DATABASE_NAME);
-    let has_ciphertext = if db_path.exists() {
+    let sample_ciphertext = if db_path.exists() {
         let wal_exists = ctx
             .app_dir
             .join("data")
@@ -1001,14 +1004,14 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
                 )?));
             }
         };
-        match has_any_ciphertext(Some(&conn), ctx.app_dir) {
+        match first_ciphertext_sample(Some(&conn), ctx.app_dir) {
             Ok(v) => v,
             Err(e) => {
                 return Ok(Some(refuse(ctx, "database_query_failed", e, Vec::new())?));
             }
         }
     } else {
-        match has_any_ciphertext(None, ctx.app_dir) {
+        match first_ciphertext_sample(None, ctx.app_dir) {
             Ok(v) => v,
             Err(e) => {
                 return Ok(Some(refuse(ctx, "native_state_unreadable", e, Vec::new())?));
@@ -1016,20 +1019,18 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
         }
     };
 
-    if has_ciphertext {
-        if let Err(err) = resolve_master_key(ctx.keychain, ctx.app_dir, true, false) {
-            return Ok(Some(refuse(
-                ctx,
-                "key_unreadable",
-                err.to_string(),
-                Vec::new(),
-            )?));
-        }
-    } else if db_path.exists()
-        && let Err(MasterKeyError::KeychainLocked(msg)) =
-            resolve_master_key(ctx.keychain, ctx.app_dir, false, false)
-    {
-        return Ok(Some(refuse(ctx, "key_unreadable", msg, Vec::new())?));
+    if let Err(err) = preflight_master_key(
+        ctx.keychain,
+        ctx.app_dir,
+        sample_ciphertext.is_some(),
+        sample_ciphertext.as_deref(),
+    ) {
+        return Ok(Some(refuse(
+            ctx,
+            "key_unreadable",
+            err.to_string(),
+            Vec::new(),
+        )?));
     }
 
     Ok(None)
@@ -1245,12 +1246,18 @@ fn step_migrate(ctx: &TakeoverContext<'_>) -> Result<(), String> {
     // 7b. Open/upgrade Desktop DB via Store::open_with_accounts (idempotent).
     let store = Store::open_with_accounts(&data_dir)
         .map_err(|e| format!("failed to open Desktop database: {e}"))?;
-    let has_ciphertext = has_any_ciphertext(Some(store.connection()), ctx.app_dir)?;
+    let sample_ciphertext = first_ciphertext_sample(Some(store.connection()), ctx.app_dir)?;
     drop(store);
 
-    // 7c. Verify/resolve master key (no-mint enforced).
-    let _key = resolve_master_key(ctx.keychain, ctx.app_dir, has_ciphertext, true)
-        .map_err(|e| e.to_string())?;
+    // 7c. Verify/resolve master key (no-mint & AES-GCM authentication enforced).
+    let _key = resolve_master_key_with_sample(
+        ctx.keychain,
+        ctx.app_dir,
+        sample_ciphertext.is_some(),
+        sample_ciphertext.as_deref(),
+        true,
+    )
+    .map_err(|e| e.to_string())?;
 
     // 7d. Preserve native/state.json plaintext (corrupt treated as empty).
     let _ = load_native_registry_or_empty(ctx.app_dir);

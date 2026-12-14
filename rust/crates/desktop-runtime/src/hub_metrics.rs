@@ -40,10 +40,11 @@ pub fn authorize_metrics(
     let presented = authorization_header
         .and_then(|h| {
             let trimmed = h.trim();
-            trimmed
-                .strip_prefix("Bearer ")
-                .or_else(|| trimmed.strip_prefix("bearer "))
-                .map(str::trim)
+            let (scheme, rest) = trimmed.split_once(char::is_whitespace)?;
+            scheme
+                .eq_ignore_ascii_case("bearer")
+                .then(|| rest.trim())
+                .filter(|t| !t.is_empty())
         })
         .or_else(|| x_api_key_header.map(str::trim));
 

@@ -327,9 +327,9 @@ impl fmt::Display for MasterKeyError {
 
 impl std::error::Error for MasterKeyError {}
 
-/// Inspect a Desktop SQLite database to determine whether ANY authoritative
-/// encrypted column (`ENCRYPTED_COLUMNS`) holds ciphertext (C2).
-pub fn db_has_ciphertext(db: &Connection) -> Result<bool, rusqlite::Error> {
+/// Inspect a Desktop SQLite database and return the first non-empty ciphertext value
+/// across all authoritative `ENCRYPTED_COLUMNS`, if any.
+pub fn first_db_ciphertext(db: &Connection) -> Result<Option<String>, rusqlite::Error> {
     for &col in ENCRYPTED_COLUMNS {
         let table = col.table();
         let column = col.column();
@@ -351,18 +351,47 @@ pub fn db_has_ciphertext(db: &Connection) -> Result<bool, rusqlite::Error> {
         if !col_exists {
             continue;
         }
-        let has_rows: bool = db.query_row(
+        let sample: Option<String> = db.query_row(
             &format!(
-                "SELECT EXISTS(SELECT 1 FROM {table} WHERE {column} IS NOT NULL AND trim({column}) != '')"
+                "SELECT {column} FROM {table} WHERE {column} IS NOT NULL AND trim({column}) != '' LIMIT 1"
             ),
             [],
             |row| row.get(0),
-        )?;
-        if has_rows {
-            return Ok(true);
+        ).ok();
+        if let Some(val) = sample {
+            return Ok(Some(val));
         }
     }
-    Ok(false)
+    Ok(None)
+}
+
+/// Inspect a Desktop SQLite database to determine whether ANY authoritative
+/// encrypted column (`ENCRYPTED_COLUMNS`) holds ciphertext (C2).
+pub fn db_has_ciphertext(db: &Connection) -> Result<bool, rusqlite::Error> {
+    Ok(first_db_ciphertext(db)?.is_some())
+}
+
+/// Return the first non-empty ciphertext across SQLite (`ENCRYPTED_COLUMNS`)
+/// and `<appDir>/native/state.json` (`envEnc`).
+pub fn first_ciphertext_sample(
+    db: Option<&Connection>,
+    app_dir: &Path,
+) -> Result<Option<String>, String> {
+    if let Some(conn) = db
+        && let Some(sample) = first_db_ciphertext(conn).map_err(|e| e.to_string())?
+    {
+        return Ok(Some(sample));
+    }
+    if let Some(reg) = crate::crypto::load_native_registry(app_dir)? {
+        for entry in reg.entries.values() {
+            if let Some(enc) = entry.env_enc.as_deref()
+                && !enc.trim().is_empty()
+            {
+                return Ok(Some(enc.to_owned()));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// Combined ciphertext detector across BOTH SQLite (`ENCRYPTED_COLUMNS`) AND
@@ -395,14 +424,81 @@ pub fn resolve_master_key(
     has_ciphertext: bool,
     allow_mint: bool,
 ) -> Result<ResolvedMasterKey, MasterKeyError> {
+    resolve_master_key_with_sample(backend, app_dir, has_ciphertext, None, allow_mint)
+}
+
+/// Resolve the Desktop master key AND verify it decrypts any stored ciphertext in
+/// `db` or `<appDir>/native/state.json`. If the OS keychain candidate fails AES-GCM
+/// authentication, checks `.credential_key`; refuses if neither authenticates without
+/// replacing either key.
+pub fn resolve_master_key_verified(
+    backend: &dyn KeychainBackend,
+    app_dir: &Path,
+    db: Option<&Connection>,
+    allow_mint: bool,
+) -> Result<ResolvedMasterKey, MasterKeyError> {
+    let sample = first_ciphertext_sample(db, app_dir)
+        .map_err(|e| MasterKeyError::RefusedNoMint { reason: e })?;
+    let has_ct = sample.is_some();
+    resolve_master_key_with_sample(backend, app_dir, has_ct, sample.as_deref(), allow_mint)
+}
+
+/// Shared read-only preflight check for both `takeover::run` and `upgrade::run_preflight`.
+/// Refuses locked, malformed, unreadable, or non-authenticating stored keys regardless of
+/// whether the database exists yet, while permitting a genuinely absent key when no
+/// ciphertext exists and the backend permits key creation.
+pub fn preflight_master_key(
+    backend: &dyn KeychainBackend,
+    app_dir: &Path,
+    has_ciphertext: bool,
+    sample_ciphertext: Option<&str>,
+) -> Result<(), MasterKeyError> {
+    match resolve_master_key_with_sample(
+        backend,
+        app_dir,
+        has_ciphertext,
+        sample_ciphertext,
+        false,
+    ) {
+        Ok(_) => Ok(()),
+        Err(MasterKeyError::RefusedNoMint { .. })
+            if !has_ciphertext && sample_ciphertext.is_none() =>
+        {
+            Ok(())
+        }
+        Err(err) => Err(err),
+    }
+}
+
+pub fn resolve_master_key_with_sample(
+    backend: &dyn KeychainBackend,
+    app_dir: &Path,
+    has_ciphertext: bool,
+    sample_ciphertext: Option<&str>,
+    allow_mint: bool,
+) -> Result<ResolvedMasterKey, MasterKeyError> {
+    let mut kc_auth_failed = false;
     let kc_err = match backend.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY) {
         Ok(secret) if !secret.expose().trim().is_empty() => {
             let key = MasterKey::from_base64(secret.expose())
                 .map_err(|e| MasterKeyError::MalformedKey(e.to_string()))?;
-            return Ok(ResolvedMasterKey {
-                key,
-                origin: KeyOrigin::Keychain,
-            });
+            if let Some(ct) = sample_ciphertext {
+                if key.decrypt(ct).is_ok() {
+                    return Ok(ResolvedMasterKey {
+                        key,
+                        origin: KeyOrigin::Keychain,
+                    });
+                }
+                kc_auth_failed = true;
+                KeychainError::InvalidEncoding(
+                    "keychain master key failed to decrypt stored ciphertext".to_owned(),
+                )
+            } else {
+                return Ok(ResolvedMasterKey {
+                    key,
+                    origin: KeyOrigin::Keychain,
+                });
+            }
         }
         Ok(_) => KeychainError::NotFound,
         Err(err) => err,
@@ -413,6 +509,18 @@ pub fn resolve_master_key(
         Ok(raw) if !raw.trim().is_empty() => {
             let key = MasterKey::from_base64(&raw)
                 .map_err(|e| MasterKeyError::MalformedKey(e.to_string()))?;
+            if let Some(ct) = sample_ciphertext {
+                if key.decrypt(ct).is_ok() {
+                    return Ok(ResolvedMasterKey {
+                        key,
+                        origin: KeyOrigin::FallbackFile,
+                    });
+                }
+                return Err(MasterKeyError::RefusedNoMint {
+                    reason: "stored master key failed AES-GCM authentication against existing ciphertext"
+                        .to_owned(),
+                });
+            }
             return Ok(ResolvedMasterKey {
                 key,
                 origin: KeyOrigin::FallbackFile,
@@ -436,8 +544,15 @@ pub fn resolve_master_key(
         }
     }
 
+    if kc_auth_failed {
+        return Err(MasterKeyError::RefusedNoMint {
+            reason: "keychain master key failed AES-GCM authentication against existing ciphertext and no matching .credential_key exists"
+                .to_owned(),
+        });
+    }
+
     // No-mint rule: ciphertext present + unreadable/missing key -> ALWAYS refuse, NEVER mint.
-    if has_ciphertext {
+    if has_ciphertext || sample_ciphertext.is_some() {
         return Err(MasterKeyError::RefusedNoMint {
             reason: kc_err.to_string(),
         });
@@ -522,7 +637,15 @@ pub fn read_secret(
         }
     }
 
-    if backend.is_always_present() && !matches!(kc_err, KeychainError::NotFound) {
+    let propagate_err = if backend.is_always_present() {
+        !matches!(kc_err, KeychainError::NotFound)
+    } else {
+        !matches!(
+            kc_err,
+            KeychainError::NotFound | KeychainError::Unavailable(_)
+        )
+    };
+    if propagate_err {
         return Err(kc_err);
     }
     Ok(None)
@@ -530,6 +653,9 @@ pub fn read_secret(
 
 /// Write a Desktop secret keychain-first, removing the fallback file only when
 /// the keychain write succeeds (matching Go `writeSecret`).
+/// If the keychain write fails while a readable keychain entry still exists
+/// (which `read_secret` would prefer over the fallback), return an error rather
+/// than writing a shadowed fallback file.
 pub fn write_secret(
     backend: &dyn KeychainBackend,
     app_dir: &Path,
@@ -538,9 +664,20 @@ pub fn write_secret(
     value: &Secret,
 ) -> Result<(), String> {
     let path = app_dir.join(fallback_file);
-    if backend.set(KEYRING_SERVICE, account, value).is_ok() {
-        let _ = fs::remove_file(&path);
-        return Ok(());
+    match backend.set(KEYRING_SERVICE, account, value) {
+        Ok(()) => {
+            let _ = fs::remove_file(&path);
+            return Ok(());
+        }
+        Err(set_err) => {
+            if let Ok(existing) = backend.get(KEYRING_SERVICE, account)
+                && !existing.expose().trim().is_empty()
+            {
+                return Err(format!(
+                    "failed to update keychain entry {account} ({set_err}); refusing to write fallback because existing keychain entry would still take precedence"
+                ));
+            }
+        }
     }
     write_private_atomic(&path, value.expose().as_bytes())
         .map_err(|e| format!("failed to write fallback secret file {fallback_file}: {e}"))

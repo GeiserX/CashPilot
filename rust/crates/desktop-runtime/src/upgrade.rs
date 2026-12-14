@@ -19,7 +19,9 @@ use crate::config::{
 };
 use crate::crypto::{load_native_registry_or_empty, write_private_atomic};
 use crate::helper::{DEFAULT_STOP_POLL, DEFAULT_STOP_TIMEOUT, HelperManager};
-use crate::keychain::{KeychainBackend, has_any_ciphertext, resolve_master_key};
+use crate::keychain::{
+    KeychainBackend, first_ciphertext_sample, preflight_master_key, resolve_master_key_with_sample,
+};
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -313,7 +315,7 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
 
     // 4. Inspect DB ciphertext (all ENCRYPTED_COLUMNS) + native/state.json envEnc + keychain no-mint rule (C2, M3).
     let db_path = ctx.app_dir.join("data").join(DATABASE_NAME);
-    let mut has_ciphertext = false;
+    let mut sample_ciphertext: Option<String> = None;
     if db_path.exists() {
         match Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY) {
             Err(err) => {
@@ -324,8 +326,8 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                     message: format!("cannot open {}: {err}", db_path.display()),
                 });
             }
-            Ok(conn) => match has_any_ciphertext(Some(&conn), ctx.app_dir) {
-                Ok(v) => has_ciphertext = v,
+            Ok(conn) => match first_ciphertext_sample(Some(&conn), ctx.app_dir) {
+                Ok(v) => sample_ciphertext = v,
                 Err(err) => {
                     refused = true;
                     findings.push(CheckFinding {
@@ -337,8 +339,8 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
             },
         }
     } else {
-        match has_any_ciphertext(None, ctx.app_dir) {
-            Ok(v) => has_ciphertext = v,
+        match first_ciphertext_sample(None, ctx.app_dir) {
+            Ok(v) => sample_ciphertext = v,
             Err(err) => {
                 refused = true;
                 findings.push(CheckFinding {
@@ -361,25 +363,23 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
         });
     }
 
-    if has_ciphertext {
-        if let Err(err) = resolve_master_key(ctx.keychain, ctx.app_dir, true, false) {
-            refused = true;
-            findings.push(CheckFinding {
-                level: "refuse".to_owned(),
-                code: "master_key_unreadable".to_owned(),
-                message: err.to_string(),
-            });
-        }
-    } else if !refused
-        && db_path.exists()
-        && let Err(crate::keychain::MasterKeyError::KeychainLocked(msg)) =
-            resolve_master_key(ctx.keychain, ctx.app_dir, false, false)
+    if !refused
+        && let Err(err) = preflight_master_key(
+            ctx.keychain,
+            ctx.app_dir,
+            sample_ciphertext.is_some(),
+            sample_ciphertext.as_deref(),
+        )
     {
         refused = true;
+        let code = match err {
+            crate::keychain::MasterKeyError::KeychainLocked(_) => "keychain_unavailable_or_locked",
+            _ => "master_key_unreadable",
+        };
         findings.push(CheckFinding {
             level: "refuse".to_owned(),
-            code: "keychain_unavailable_or_locked".to_owned(),
-            message: msg,
+            code: code.to_owned(),
+            message: err.to_string(),
         });
     }
 
@@ -496,11 +496,17 @@ fn run_upgrade_locked(ctx: &UpgradeContext<'_>) -> Result<UpgradeOutcome, String
         }
     }
 
-    // Step 5c: Master key resolution with no-mint rule across ALL encrypted columns + native/state.json (C2, M3, M8).
-    let has_ciphertext = has_any_ciphertext(Some(store.connection()), ctx.app_dir)?;
+    // Step 5c: Master key resolution with no-mint rule & AES-GCM authentication across ALL encrypted columns + native/state.json (C2, M3, M8).
+    let sample_ciphertext = first_ciphertext_sample(Some(store.connection()), ctx.app_dir)?;
     drop(store);
-    let _resolved_key = resolve_master_key(ctx.keychain, ctx.app_dir, has_ciphertext, true)
-        .map_err(|e| e.to_string())?;
+    let _resolved_key = resolve_master_key_with_sample(
+        ctx.keychain,
+        ctx.app_dir,
+        sample_ciphertext.is_some(),
+        sample_ciphertext.as_deref(),
+        true,
+    )
+    .map_err(|e| e.to_string())?;
 
     // Step 5d: Preserve native/state.json plaintext (M2 lead decision: no envEnc; corrupt treated as empty).
     let _ = load_native_registry_or_empty(ctx.app_dir);

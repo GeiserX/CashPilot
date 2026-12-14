@@ -260,3 +260,473 @@ fn r1_minor34_atomic_write_removes_staging_file_on_rename_failure() {
         "staging .tmp files must be removed on failure, found: {leftover_tmps:?}"
     );
 }
+
+#[test]
+fn r1_m03_takeover_verifies_key_decrypts_ciphertext_and_falls_back_to_file() {
+    use cashpilot_desktop_runtime::crypto::MasterKey;
+    use cashpilot_desktop_runtime::keychain::{FALLBACK_MASTER_KEY, KeyOrigin};
+    use cashpilot_desktop_runtime::takeover::{
+        self, CallerRole, Clock, HelperRegistrar, ProcProbe, ProcessTable, RewriteResult,
+        StopSignal, TakeoverContext, TakeoverState,
+    };
+    use cashpilot_desktop_runtime::upgrade::BACKUP_DIR_NAME;
+    use cashpilot_store_desktop::{DATABASE_NAME, Store};
+    use sha2::{Digest, Sha256};
+
+    struct EmptyProcs;
+    impl ProcessTable for EmptyProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(Vec::new())
+        }
+        fn probe(&self, _: u32) -> ProcProbe {
+            ProcProbe::Gone
+        }
+        fn signal(&self, _: u32, _: StopSignal) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    struct NoopReg;
+    impl HelperRegistrar for NoopReg {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Unchanged)
+        }
+    }
+    struct FixedClock;
+    impl Clock for FixedClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-14T16:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_700_000_000_000
+        }
+        fn sleep(&self, _: std::time::Duration) {}
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let real_k = MasterKey::generate().unwrap();
+    let wrong_k = MasterKey::generate().unwrap();
+
+    // Create DB with ciphertext encrypted by real_k, and write real_k to .credential_key.
+    let store = Store::open(tmp.path().join("data")).unwrap();
+    let sample_plain = format!("fixture-{}-{}", "m03", 103);
+    let cipher = real_k.encrypt(sample_plain.as_bytes()).unwrap();
+    store
+        .connection()
+        .execute(
+            "INSERT INTO credentials (slug, value, updated_at) VALUES ('honeygain', ?1, '2026-01-01T00:00:00Z')",
+            [&cipher],
+        )
+        .unwrap();
+    drop(store);
+    fs::write(tmp.path().join(FALLBACK_MASTER_KEY), real_k.to_base64()).unwrap();
+
+    // Add valid pre-3.0.0 backup.
+    let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
+    fs::create_dir_all(backup_dir.join("data")).unwrap();
+    let db_bytes = fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
+    fs::write(backup_dir.join("data").join(DATABASE_NAME), &db_bytes).unwrap();
+    let digest = Sha256::digest(&db_bytes);
+    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    let manifest = serde_json::json!({
+        "version": "pre-3.0.0",
+        "files": { format!("data/{DATABASE_NAME}"): hex }
+    });
+    fs::write(
+        backup_dir.join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+
+    // Case 1: Keychain holds wrong_k, fallback holds real_k -> must authenticate via fallback!
+    let kc_wrong = MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &wrong_k.to_base64());
+    let db = rusqlite::Connection::open(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
+    let resolved = cashpilot_desktop_runtime::keychain::resolve_master_key_verified(
+        &kc_wrong,
+        tmp.path(),
+        Some(&db),
+        false,
+    )
+    .expect("must fall back to .credential_key when keychain key fails AES-GCM");
+    assert_eq!(resolved.origin, KeyOrigin::FallbackFile);
+    assert_eq!(resolved.key.as_bytes(), real_k.as_bytes());
+    drop(db);
+
+    // Case 2: Remove fallback so ONLY wrong_k exists -> takeover must REFUSE!
+    fs::remove_file(tmp.path().join(FALLBACK_MASTER_KEY)).unwrap();
+    let env = BTreeMap::new();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::Linux,
+        tmp.path(),
+        None,
+        &env,
+        100,
+        Some(1),
+        "/usr/local/bin/cashpilot-desktop",
+        5000,
+        &EmptyProcs,
+        &NoopReg,
+        &kc_wrong,
+        &FixedClock,
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(
+        out.state,
+        TakeoverState::Refused,
+        "takeover must refuse when candidate key cannot decrypt stored ciphertext: {out:?}"
+    );
+    assert_eq!(out.reason, "key_unreadable");
+    // Keychain entry must not have been overwritten.
+    assert_eq!(
+        kc_wrong.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).unwrap().expose(),
+        wrong_k.to_base64()
+    );
+}
+
+#[test]
+fn r1_m00_m09_m21_preflight_refuses_malformed_and_locked_key_without_stopping_or_db() {
+    use cashpilot_desktop_runtime::keychain::FALLBACK_MASTER_KEY;
+    use cashpilot_desktop_runtime::takeover::{
+        self, CallerRole, Clock, HelperRegistrar, ProcIdentity, ProcProbe, ProcessTable,
+        RewriteResult, StopSignal, TakeoverContext, TakeoverState,
+    };
+    use cashpilot_desktop_runtime::upgrade::{UpgradeContext, run_preflight};
+    use cashpilot_store_desktop::Store;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct CountingProcs {
+        signals: AtomicUsize,
+    }
+    impl ProcessTable for CountingProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![555])
+        }
+        fn probe(&self, pid: u32) -> ProcProbe {
+            if pid == 555 {
+                ProcProbe::Alive(ProcIdentity {
+                    exe_path: "/opt/old/cashpilot-desktop".to_owned(),
+                    start_time_ms: 1000,
+                })
+            } else {
+                ProcProbe::Gone
+            }
+        }
+        fn signal(&self, _: u32, _: StopSignal) -> Result<(), String> {
+            self.signals.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+    struct OldReg;
+    impl HelperRegistrar for OldReg {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(Some("/opt/old/cashpilot-desktop".to_owned()))
+        }
+        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Unchanged)
+        }
+    }
+    struct FixedClock;
+    impl Clock for FixedClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-14T16:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_700_000_000_000
+        }
+        fn sleep(&self, _: std::time::Duration) {}
+    }
+    struct LockedKc;
+    impl KeychainBackend for LockedKc {
+        fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+            Err(KeychainError::LockedOrDenied("locked".to_owned()))
+        }
+        fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+            Err(KeychainError::LockedOrDenied("locked".to_owned()))
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+            Err(KeychainError::LockedOrDenied("locked".to_owned()))
+        }
+        fn is_always_present(&self) -> bool {
+            true
+        }
+    }
+
+    // (a) M00 / M21: DB with NO ciphertext + malformed .credential_key -> refuse in preflight, 0 stops!
+    let tmp1 = TempDir::new().unwrap();
+    let store = Store::open(tmp1.path().join("data")).unwrap();
+    drop(store);
+    fs::write(tmp1.path().join(FALLBACK_MASTER_KEY), b"not-valid-base64!!!").unwrap();
+    let procs1 = CountingProcs {
+        signals: AtomicUsize::new(0),
+    };
+    let kc_empty = MemKeychain::default();
+    let env = BTreeMap::new();
+    let ctx1 = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::Linux,
+        tmp1.path(),
+        None,
+        &env,
+        200,
+        Some(1),
+        "/usr/local/bin/cashpilot-desktop",
+        5000,
+        &procs1,
+        &OldReg,
+        &kc_empty,
+        &FixedClock,
+    );
+    let out1 = takeover::run(&ctx1).unwrap();
+    assert_eq!(out1.state, TakeoverState::Refused);
+    assert_eq!(out1.reason, "key_unreadable");
+    assert_eq!(
+        procs1.signals.load(Ordering::SeqCst),
+        0,
+        "malformed key must refuse in preflight BEFORE stopping old helper"
+    );
+    let uctx1 = UpgradeContext::new(
+        tmp1.path(),
+        None,
+        &env,
+        &kc_empty,
+        &NoopHelper,
+        "/usr/local/bin/cashpilot-desktop",
+        "4.0.0",
+        None,
+        false,
+    );
+    assert_eq!(
+        run_preflight(&uctx1).exit_code,
+        1,
+        "upgrade preflight must also refuse malformed stored key"
+    );
+
+    // (b) M09 / M21: config-only install (no DB) + locked keychain -> refuse in preflight, 0 stops!
+    let tmp2 = TempDir::new().unwrap();
+    fs::write(tmp2.path().join("config.json"), r#"{"mode":"lead"}"#).unwrap();
+    let procs2 = CountingProcs {
+        signals: AtomicUsize::new(0),
+    };
+    let ctx2 = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::Linux,
+        tmp2.path(),
+        None,
+        &env,
+        201,
+        Some(1),
+        "/usr/local/bin/cashpilot-desktop",
+        5000,
+        &procs2,
+        &OldReg,
+        &LockedKc,
+        &FixedClock,
+    );
+    let out2 = takeover::run(&ctx2).unwrap();
+    assert_eq!(out2.state, TakeoverState::Refused);
+    assert_eq!(out2.reason, "key_unreadable");
+    assert_eq!(
+        procs2.signals.load(Ordering::SeqCst),
+        0,
+        "locked keychain on config-only install must refuse before stopping old helper"
+    );
+    let uctx2 = UpgradeContext::new(
+        tmp2.path(),
+        None,
+        &env,
+        &LockedKc,
+        &NoopHelper,
+        "/usr/local/bin/cashpilot-desktop",
+        "4.0.0",
+        None,
+        false,
+    );
+    assert_eq!(
+        run_preflight(&uctx2).exit_code,
+        1,
+        "upgrade preflight must also refuse locked keychain on config-only install"
+    );
+}
+
+#[test]
+fn r1_minor32_read_secret_preserves_linux_locked_or_denied() {
+    use cashpilot_desktop_runtime::keychain::read_secret;
+
+    struct LinuxLockedKc;
+    impl KeychainBackend for LinuxLockedKc {
+        fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+            Err(KeychainError::LockedOrDenied("prompt dismissed".to_owned()))
+        }
+        fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+            Err(KeychainError::LockedOrDenied("prompt dismissed".to_owned()))
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+            Err(KeychainError::LockedOrDenied("prompt dismissed".to_owned()))
+        }
+        fn is_always_present(&self) -> bool {
+            false
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let res = read_secret(&LinuxLockedKc, tmp.path(), "upstream-pairing", ".upstream-pairing");
+    assert!(
+        matches!(res, Err(KeychainError::LockedOrDenied(_))),
+        "Linux LockedOrDenied without fallback must propagate, got {res:?}"
+    );
+}
+
+#[test]
+fn r1_minor33_write_secret_refuses_shadowed_fallback_when_keychain_readable() {
+    struct ReadOnlyKc {
+        existing: String,
+    }
+    impl KeychainBackend for ReadOnlyKc {
+        fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+            Ok(Secret::new(self.existing.clone()))
+        }
+        fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+            Err(KeychainError::LockedOrDenied("write rejected".to_owned()))
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+            Err(KeychainError::LockedOrDenied("delete rejected".to_owned()))
+        }
+        fn is_always_present(&self) -> bool {
+            true
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let kc = ReadOnlyKc {
+        existing: format!("fixture-{}-{}", "old", 33),
+    };
+    let next_val = Secret::new(format!("fixture-{}-{}", "new", 34));
+    let res = write_secret(&kc, tmp.path(), "fleet-api-key", ".fleet_api_key", &next_val);
+    assert!(
+        res.is_err(),
+        "write_secret must fail when keychain still returns an older value that shadows fallback"
+    );
+    assert!(
+        !tmp.path().join(".fleet_api_key").exists(),
+        "must not write a shadowed fallback file when rejecting update"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn r1_minor30_config_and_pairing_propagate_permission_errors() {
+    use cashpilot_desktop_runtime::config::{load_config, read_pairing};
+    use std::os::unix::fs::PermissionsExt;
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let tmp = TempDir::new().unwrap();
+    let locked_dir = tmp.path().join("restricted");
+    fs::create_dir_all(&locked_dir).unwrap();
+    fs::write(locked_dir.join("config.json"), b"{}").unwrap();
+    fs::write(locked_dir.join("pairing.json"), r#"{"revision":"1"}"#).unwrap();
+    fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let cfg_res = load_config(&locked_dir);
+    let pair_res = read_pairing(&locked_dir, &MemKeychain::default());
+    fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o700)).unwrap();
+
+    assert!(cfg_res.is_err(), "load_config must propagate EACCES: {cfg_res:?}");
+    assert!(pair_res.is_err(), "read_pairing must propagate EACCES: {pair_res:?}");
+}
+
+#[test]
+fn r1_minor31_desktop_1x_messages_direct_to_4_0() {
+    use cashpilot_desktop_runtime::config::{DesktopConfig, detect_desktop_1x};
+    let tmp = TempDir::new().unwrap();
+
+    let mut cfg = DesktopConfig::default();
+    cfg.raw_fleet_api_key = format!("fixture-{}-{}", "1x", 31);
+    let msg = detect_desktop_1x(tmp.path(), &cfg).unwrap();
+    assert!(msg.contains("2.3.0") && msg.contains("upgrade to 4.0"), "{msg}");
+    assert!(!msg.contains("upgrade to 3.0"), "{msg}");
+
+    let cfg2 = DesktopConfig {
+        first_run_complete: true,
+        mode: String::new(),
+        ..Default::default()
+    };
+    let msg2 = detect_desktop_1x(tmp.path(), &cfg2).unwrap();
+    assert!(msg2.contains("2.3.0") && msg2.contains("4.0"), "{msg2}");
+}
+
+#[test]
+fn r1_minor39_metrics_bearer_scheme_is_case_insensitive() {
+    use cashpilot_desktop_runtime::hub_metrics::{MetricsAuthResult, authorize_metrics};
+    let expected = Secret::new(format!("fixture-{}-{}", "hub", 39));
+    let header = format!("bEaReR {}", expected.expose());
+    assert_eq!(
+        authorize_metrics(true, Some(&expected), Some(&header), None),
+        MetricsAuthResult::Authorized
+    );
+}
+
+#[test]
+fn r1_minor40_client_id_concurrent_init_returns_single_uuid() {
+    use cashpilot_desktop_runtime::client_id::ClientIdentity;
+    use std::sync::{Arc, Barrier};
+
+    let tmp = TempDir::new().unwrap();
+    let dir = Arc::new(tmp.path().to_path_buf());
+    let barrier = Arc::new(Barrier::new(4));
+    let mut handles = Vec::new();
+    for _ in 0..4 {
+        let d = dir.clone();
+        let b = barrier.clone();
+        handles.push(std::thread::spawn(move || {
+            b.wait();
+            ClientIdentity::load_or_init(&d, None).unwrap()
+        }));
+    }
+    let ids: Vec<String> = handles
+        .into_iter()
+        .map(|h| h.join().unwrap().id)
+        .collect();
+    for id in &ids[1..] {
+        assert_eq!(
+            id, &ids[0],
+            "concurrent first-time load_or_init must agree on one UUID: {ids:?}"
+        );
+    }
+}
+
+#[test]
+fn r1_minor41_confirm_merge_keeps_unmerged_on_save_failure() {
+    use cashpilot_desktop_runtime::client_id::ClientIdentity;
+    let tmp = TempDir::new().unwrap();
+    let mut id = ClientIdentity::load_or_init(tmp.path(), Some("legacy-host")).unwrap();
+    assert!(!id.merged);
+
+    // Move .client_id aside and place a directory there so save fails.
+    let path = ClientIdentity::file_path(tmp.path());
+    let backup = tmp.path().join("client_id.bak");
+    fs::rename(&path, &backup).unwrap();
+    fs::create_dir(&path).unwrap();
+
+    assert!(id.confirm_merge(tmp.path()).is_err());
+    assert!(
+        !id.merged,
+        "failed confirm_merge must leave live identity unmerged"
+    );
+    assert_eq!(
+        id.heartbeat_identity().client_id,
+        "legacy-host",
+        "heartbeat_identity must still send legacy hostname after failed save"
+    );
+
+    // Restore original file and retry -> must persist merged=true.
+    fs::remove_dir(&path).unwrap();
+    fs::rename(&backup, &path).unwrap();
+    id.confirm_merge(tmp.path()).unwrap();
+    assert!(id.merged);
+    let reloaded = ClientIdentity::load_or_init(tmp.path(), Some("legacy-host")).unwrap();
+    assert!(reloaded.merged);
+}

@@ -303,10 +303,11 @@ pub fn read_pairing(
     backend: &dyn KeychainBackend,
 ) -> Result<Option<(Pairing, Option<PairingCredential>)>, String> {
     let path = app_dir.join(PAIRING_FILE);
-    if !path.exists() {
-        return Ok(None);
-    }
-    let raw = fs::read_to_string(&path).map_err(|e| format!("failed to read pairing.json: {e}"))?;
+    let raw = match fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("failed to read pairing.json: {e}")),
+    };
     let pairing: Pairing =
         serde_json::from_str(&raw).map_err(|e| format!("invalid pairing.json: {e}"))?;
     if pairing.revision.is_empty() {
@@ -340,7 +341,7 @@ pub fn detect_desktop_1x(app_dir: &Path, cfg: &DesktopConfig) -> Option<String> 
     if !cfg.raw_fleet_api_key.trim().is_empty() {
         return Some(
             "Desktop 1.x configuration detected (legacy plaintext fleetApiKey in config.json); \
-             install Desktop 2.3.0 first, open it once, then upgrade to 3.0."
+             install Desktop 2.3.0 first, open it once, then upgrade to 4.0."
                 .to_owned(),
         );
     }
@@ -348,7 +349,7 @@ pub fn detect_desktop_1x(app_dir: &Path, cfg: &DesktopConfig) -> Option<String> 
         if app_dir.join(name).exists() {
             return Some(format!(
                 "Desktop 1.x pairing file detected ({name}); \
-                 install Desktop 2.3.0 first, open it once, then upgrade to 3.0."
+                 install Desktop 2.3.0 first, open it once, then upgrade to 4.0."
             ));
         }
     }
@@ -357,14 +358,14 @@ pub fn detect_desktop_1x(app_dir: &Path, cfg: &DesktopConfig) -> Option<String> 
         if !pairing_path.exists() {
             return Some(
                 "Desktop 1.x pairing detected (upstreamUrl without pairing.json); \
-                 install Desktop 2.3.0 first, open it once, then upgrade to 3.0."
+                 install Desktop 2.3.0 first, open it once, then upgrade to 4.0."
                     .to_owned(),
             );
         }
         if cfg.pairing_revision.trim().is_empty() {
             return Some(
                 "Desktop 1.x modified config.json after pairing (missing pairingRevision); \
-                 install Desktop 2.3.0 first, open it once, then upgrade to 3.0."
+                 install Desktop 2.3.0 first, open it once, then upgrade to 4.0."
                     .to_owned(),
             );
         }
@@ -372,7 +373,7 @@ pub fn detect_desktop_1x(app_dir: &Path, cfg: &DesktopConfig) -> Option<String> 
     if cfg.first_run_complete && cfg.mode.trim().is_empty() {
         return Some(
             "Desktop 1.x configuration detected (firstRunComplete without mode); \
-             install Desktop 2.3.0 first, open it once, then upgrade to 3.0."
+             install Desktop 2.3.0 first, open it once, then upgrade to 4.0."
                 .to_owned(),
         );
     }
@@ -488,10 +489,13 @@ fn parse_bool_uniform(raw: &str) -> Option<bool> {
 /// Load `config.json` from `app_dir`, returning defaults if the file does not exist yet.
 pub fn load_config(app_dir: &Path) -> Result<(DesktopConfig, bool), String> {
     let path = app_dir.join(CONFIG_FILE);
-    if !path.exists() {
-        return Ok((DesktopConfig::default(), false));
-    }
-    let raw = fs::read_to_string(&path).map_err(|e| format!("failed to read config.json: {e}"))?;
+    let raw = match fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok((DesktopConfig::default(), false));
+        }
+        Err(e) => return Err(format!("failed to read config.json: {e}")),
+    };
     let cfg: DesktopConfig = serde_json::from_str(&raw)
         .map_err(|_| "failed to parse config.json: invalid JSON format or field type".to_owned())?;
     Ok((cfg, true))

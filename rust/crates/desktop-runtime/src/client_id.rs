@@ -50,16 +50,38 @@ impl ClientIdentity {
     /// confirmed. On a fresh 3.0 install (`legacy_hostname = None`), `merged = true`.
     /// Idempotent: if `.client_id` already exists, it is returned unchanged.
     pub fn load_or_init(app_dir: &Path, legacy_hostname: Option<&str>) -> Result<Self, String> {
+        let data_dir = app_dir.join("data");
+        fs::create_dir_all(&data_dir)
+            .map_err(|e| format!("failed to create data directory: {e}"))?;
+        let lock_path = data_dir.join(".client_id.lock");
+        let lock_file = fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path)
+            .map_err(|e| format!("failed to open data/.client_id.lock: {e}"))?;
+        lock_file
+            .lock()
+            .map_err(|e| format!("failed to lock data/.client_id.lock: {e}"))?;
+
+        let res = Self::load_or_init_locked(app_dir, legacy_hostname);
+        let _ = lock_file.unlock();
+        res
+    }
+
+    fn load_or_init_locked(app_dir: &Path, legacy_hostname: Option<&str>) -> Result<Self, String> {
         let path = Self::file_path(app_dir);
-        if path.exists() {
-            let raw = fs::read_to_string(&path)
-                .map_err(|e| format!("failed to read data/.client_id: {e}"))?;
-            let parsed: Self = serde_json::from_str(&raw)
-                .map_err(|e| format!("failed to parse data/.client_id: {e}"))?;
-            if Uuid::parse_str(&parsed.id).is_err() {
-                return Err(format!("invalid UUID in data/.client_id: {}", parsed.id));
+        match fs::read_to_string(&path) {
+            Ok(raw) => {
+                let parsed: Self = serde_json::from_str(&raw)
+                    .map_err(|e| format!("failed to parse data/.client_id: {e}"))?;
+                if Uuid::parse_str(&parsed.id).is_err() {
+                    return Err(format!("invalid UUID in data/.client_id: {}", parsed.id));
+                }
+                return Ok(parsed);
             }
-            return Ok(parsed);
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("failed to read data/.client_id: {e}")),
         }
 
         let legacy = legacy_hostname
@@ -97,8 +119,11 @@ impl ClientIdentity {
         if self.merged {
             return Ok(());
         }
+        let mut confirmed = self.clone();
+        confirmed.merged = true;
+        confirmed.save(app_dir)?;
         self.merged = true;
-        self.save(app_dir)
+        Ok(())
     }
 
     fn save(&self, app_dir: &Path) -> Result<(), String> {
