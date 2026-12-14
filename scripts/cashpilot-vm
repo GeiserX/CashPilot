@@ -4985,7 +4985,7 @@ main() {
       # the record: its stop leaves the unit inactive, and also ends a start
       # or a restart that is under way. The cut and the lock are held through
       # the shutdown: a guard pass meanwhile cannot raise the link.
-      local recorded=0 unit_stop_failed=0
+      local recorded=0 unit_stop_failed=0 cut_failed=0 qpids
       if is_unraid; then
         if link_lock 120 && desired_set down; then recorded=1; fi
       fi
@@ -5001,13 +5001,19 @@ main() {
         desktop_stop
       else
         nsx ip link set "$TAP" down 2>/dev/null || true
-        link_cut || true
+        link_cut || cut_failed=1
         is_unraid || systemctl stop cashpilot-vm.service >/dev/null 2>&1 || unit_stop_failed=1
         guest_stop
       fi
       link_unlock
       if is_unraid && [ "$recorded" = 0 ]; then
         die "the stop could not be recorded under the fence lock, so the guard may start the guest again; run cashpilot-vm stop again"
+      fi
+      # A cut that failed, and a guest's QEMU list that is not a clean
+      # empty one: guest_stop finds nothing to stop in a list it could not
+      # read, so the guest may still run.
+      if [ "$cut_failed" = 1 ] && ! { qpids=$(guest_qemu_pids) && [ -z "$qpids" ]; }; then
+        die "the guest could not be cut and is not known to be gone, so it may still run; run cashpilot-vm stop again"
       fi
       # A unit systemd could not stop may still restart the guest (a restart
       # it has pending). Only a unit systemd does not know has none.

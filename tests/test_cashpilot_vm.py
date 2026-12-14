@@ -7729,6 +7729,38 @@ rc=0; (main stop) 2>/dev/null || rc=$?; echo "rc=$((rc != 0))"
 
 
 @needs_flock
+@pytest.mark.parametrize("platform", ["unraid", "systemd"])
+@pytest.mark.parametrize(
+    ("cut", "qemu", "want"),
+    [("ok", "running", 0), ("fails", "gone", 0), ("fails", "running", 1), ("fails", "unreadable", 1)],
+)
+def test_a_server_stop_fails_when_its_cut_failed_and_the_guest_is_not_known_gone(platform, cut, qemu, want):
+    # The tap reads unreadable and the guest's processes cannot be listed:
+    # the cut fails, and guest_stop finds nothing in a list it could not
+    # read. Stop must not exit 0 then. A cut that failed for a guest found
+    # gone afterwards is a stop. The failure comes after the lock is let go.
+    body = r"""
+PLAT=$1; CUT=$2; Q=$3; DESKTOP=0; need_root() { :; }; load_conf() { :; }; log() { :; }; nsx() { :; }
+is_unraid() { [ "$PLAT" = unraid ]; }; desired_set() { :; }
+link_cut() { LINK_LOCKED=1; [ "$CUT" = ok ]; }
+systemctl() { :; }; guest_stop() { :; }
+guest_qemu_pids() { case "$Q" in running) echo 4242 ;; unreadable) return 1 ;; esac; }
+die() { echo "die locked=$LINK_LOCKED: $*" >&2; exit 1; }
+rc=0; (main stop) 2>"$T/err" || rc=$?
+echo "rc=$rc"; cat "$T/err"
+"""
+    out = _ok(_desktop(body, platform, cut, qemu)).splitlines()
+    assert out[0] == f"rc={want}", out
+    if want:
+        assert out[1:] == [
+            "die locked=0: the guest could not be cut and is not known to be gone, so it may still run; "
+            "run cashpilot-vm stop again"
+        ], out
+    else:
+        assert out[1:] == [], out
+
+
+@needs_flock
 def test_a_stop_without_a_config_also_stops_the_guests_unit():
     body = r"""
 need_root() { :; }; load_conf() { return 1; }; is_unraid() { return 1; }; ns_exists() { return 1; }
