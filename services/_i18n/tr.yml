@@ -1081,12 +1081,15 @@ honeygain.docker.env.HONEYGAIN_DEVICE_NAME.description:
 honeygain.earnings.notes:
   text: "Konuma göre değişir. ABD/AB IP'leri daha çok kazanır. Hesap başına en fazla 10 cihaz."
   source: "63596c227cd4"
+honeygain.payment.minimum_payout:
+  text: "$20 (Honeygain modu / PayPal); JumpTask ile $0,50 (ilk ödeme $1)"
+  source: "1e567b42329d"
 honeygain.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
 honeygain.cashout.notes:
-  text: "Minimum $20 (20.000 kredi). İki seçenek vardır: Tipalti aracılığıyla PayPal, yaklaşık %15 ücretle, ya da ücretsiz olarak bir JumpTask cüzdanına ödenen JumpTask kredileri. Bir talep için e-postayla gönderilen 6 haneli bir kod gerekir. İlk PayPal ödemesi, size e-postayla gönderilen bağlantıdan Tipalti'ye kaydolana kadar \"bilgiler bekleniyor\" durumunda kalır. Bu bağlantı yalnızca bir kez çalışır; bu yüzden tek seferde bitirebileceğiniz ve telefonunuz yanınızdayken açın: şifre belirledikten sonra Tipalti bir cep telefonu numarasını SMS ile onaylamanızı ister (kodların süresi birkaç dakika içinde dolar), ardından adınızı, adresinizi, ülkenizi, doğum tarihinizi ve PayPal adresinizi sorar. Tipalti ödeme başına $2.02 ücret alır; %1.9-3'lük döviz çevirme ücretinden kaçınmak için USD seçin. Ödeme 2 iş günü içinde yapılır. Bakiye, ödeme Tipalti'yi beklerken bile, talep ettiğiniz anda hesabınızdan düşer. Sonraki her Tipalti girişinde, cihazı 30 gün hatırlama seçeneğini işaretlemediğiniz sürece yeni bir SMS kodu gönderilir. Ekim 2026'da Tipalti, İspanya'daki bir alıcıdan vergi formu istemedi."
-  source: "553463d96535"
+  text: "Ayrı alt limitlere sahip iki mod vardır. Honeygain modunda minimum $20'dır (20.000 kredi); Tipalti aracılığıyla PayPal'a (yaklaşık %15 ücretle) ödenir veya JumpTask'e aktarılır. JumpTask modunda kazançlar Honeygain aktarım ücreti olmadan sabit kurda JumpTask kredisi (1.000 kredi = $1,00) olarak birikir ve GIFQ (redeem.gifq.com) üzerinden hediye kartı, ön ödemeli cüzdan veya kripto (Bitcoin, Ethereum, Tron, USDC) olarak $0,50'dan itibaren çekilir (ilk ödeme için $1; bazı seçeneklerde alt limit daha yüksektir). Bir talep için e-postayla gönderilen 6 haneli bir kod gerekir. İlk PayPal ödemesi, size e-postayla gönderilen bağlantıdan Tipalti'ye kaydolana kadar \"bilgiler bekleniyor\" durumunda kalır. Bu bağlantı yalnızca bir kez çalışır; bu yüzden tek seferde bitirebileceğiniz ve telefonunuz yanınızdayken açın: şifre belirledikten sonra Tipalti bir cep telefonu numarasını SMS ile onaylamanızı ister (kodların süresi birkaç dakika içinde dolar), ardından adınızı, adresinizi, ülkenizi, doğum tarihinizi ve PayPal adresinizi sorar. Tipalti ödeme başına $2.02 ücret alır; %1.9-3'lük döviz çevirme ücretinden kaçınmak için USD seçin. Ödeme 2 iş günü içinde yapılır. Bakiye, ödeme Tipalti'yi beklerken bile, talep ettiğiniz anda hesabınızdan düşer. Sonraki her Tipalti girişinde, cihazı 30 gün hatırlama seçeneğini işaretlemediğiniz sürece yeni bir SMS kodu gönderilir. Ekim 2026'da Tipalti, İspanya'daki bir alıcıdan vergi formu istemedi."
+  source: "f8a2f1546e0b"
 honeygain.payout.notes:
   text: "Bakiye Honeygain'de tutulur; talep üzerine çekilir."
   source: "cd21f1bead11"

@@ -54,7 +54,7 @@ def _bitping_spec(**over) -> dict:
         "image": "bitping/bitpingd",
         "env": {"BITPING_EMAIL": "a@b.c", "BITPING_PASSWORD": "pw"},
         "ports": {},
-        "volumes": {"bitping-data": {"bind": "/root/.bitping", "mode": "rw"}},
+        "volumes": {"bitping-data": {"bind": "/root/.bitpingd", "mode": "rw"}},
         "network_mode": None,
         "cap_add": ["NET_RAW"],
     }
