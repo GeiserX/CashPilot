@@ -15,13 +15,32 @@
 use crate::crypto::{NativeRegistryEntry, load_native_registry};
 use crate::helper::HelperManager;
 use crate::keychain::{KeychainBackend, delete_all_keychain_secrets};
-use crate::paths::safe_data_dir_for_delete;
+use crate::paths::{TargetOs, safe_data_dir, safe_data_dir_for_delete};
+use crate::process_probe::PidLiveness;
+use crate::vm_roles::{MACVM_ROOT_DIR, WINVM_PRODUCT_DATA_DIR};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[cfg(windows)]
+pub const MANUAL_DOCKER_REMOVE_CMD: &str = r#"for /f "tokens=*" %i in ('docker ps -aq --filter label=cashpilot.runtime=existing-docker') do docker rm -f %i"#;
+
+#[cfg(not(windows))]
 pub const MANUAL_DOCKER_REMOVE_CMD: &str =
     "docker rm -f $(docker ps -aq --filter label=cashpilot.runtime=existing-docker)";
+
+/// Return a manual Docker cleanup command compatible with the target OS's default shell
+/// (Windows Command Prompt does not expand `$(...)`).
+pub const fn manual_docker_remove_cmd_for(os: TargetOs) -> &'static str {
+    match os {
+        TargetOs::Windows => {
+            r#"for /f "tokens=*" %i in ('docker ps -aq --filter label=cashpilot.runtime=existing-docker') do docker rm -f %i"#
+        }
+        TargetOs::MacOs | TargetOs::Linux => {
+            "docker rm -f $(docker ps -aq --filter label=cashpilot.runtime=existing-docker)"
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UninstallOptions {
@@ -198,7 +217,26 @@ pub trait UninstallHooks {
     fn remove_containers(&self) -> Result<Vec<String>, String>;
     fn process_identity(&self, pid: i32) -> ProcessProbe;
     fn process_alive(&self, pid: i32) -> bool;
+    /// Tri-state liveness check so denied/failed OS queries are never treated as exited.
+    fn process_liveness(&self, pid: i32) -> PidLiveness {
+        if self.process_alive(pid) {
+            PidLiveness::Alive
+        } else {
+            PidLiveness::NotFound
+        }
+    }
     fn stop_native_process(&self, slug: &str, pid: i32) -> Result<(), String>;
+    /// Stop a verified native process instance bound to `(exe_path, create_time_ms)`
+    /// and wait for exit. Defaults to `stop_native_process` for test doubles.
+    fn stop_verified_native_process(
+        &self,
+        slug: &str,
+        pid: i32,
+        _exe_path: &str,
+        _create_time_ms: i64,
+    ) -> Result<(), String> {
+        self.stop_native_process(slug, pid)
+    }
     fn remove_native_firewall(&self, slug: &str, bin_path: &str)
     -> Result<FirewallRemoval, String>;
     fn remove_dir_all(&self, dir: &Path) -> Result<(), String> {
@@ -234,7 +272,10 @@ pub fn user_home_dir() -> Option<PathBuf> {
 /// Go's `entryIsOurs` check (`internal/runtime/native.go:713-723`) with fail-closed
 /// "can't tell -> refuse" semantics:
 /// - `pid <= 0` -> `NotOurs`.
-/// - Neither `exePath` nor `createTime` recorded (legacy registry) -> `Ours` if alive, else `NotOurs`.
+/// - Neither `exePath` nor `createTime` recorded (legacy registry):
+///   - confirmed absent (`PidLiveness::NotFound`) -> `NotOurs` (eligible for cleanup);
+///   - live or indeterminate (`PidLiveness::Alive` / `PidLiveness::Unknown`) -> `Unknown`
+///     (never signals a live PID without verifiable identity).
 /// - `ProcessProbe::Alive(live)` -> `Ours` iff BOTH `exe_path == entry.exe_path` AND `create_time_ms == entry.create_time`.
 /// - `ProcessProbe::NotFound` -> `NotOurs` (already exited).
 /// - `ProcessProbe::Unreadable(reason)` -> `Unknown(reason)` (uninstall MUST fail and keep folder + `state.json`).
@@ -246,10 +287,13 @@ pub fn check_entry_ownership(
         return EntryOwnership::NotOurs;
     }
     if entry.exe_path.is_empty() && entry.create_time == 0 {
-        return if hooks.process_alive(entry.pid) {
-            EntryOwnership::Ours
-        } else {
-            EntryOwnership::NotOurs
+        return match hooks.process_liveness(entry.pid) {
+            PidLiveness::NotFound => EntryOwnership::NotOurs,
+            PidLiveness::Alive => EntryOwnership::Unknown(format!(
+                "legacy entry for pid {} omits exePath and createTime; refusing to signal unverified live process",
+                entry.pid
+            )),
+            PidLiveness::Unknown(reason) => EntryOwnership::Unknown(reason),
         };
     }
     match hooks.process_identity(entry.pid) {
@@ -376,6 +420,10 @@ impl UninstallHooks for LiveUninstallHooks {
         crate::process_probe::is_pid_alive(pid)
     }
 
+    fn process_liveness(&self, pid: i32) -> PidLiveness {
+        crate::process_probe::check_pid_liveness(pid)
+    }
+
     fn stop_native_process(&self, _slug: &str, pid: i32) -> Result<(), String> {
         if pid <= 0 {
             return Ok(());
@@ -386,11 +434,27 @@ impl UninstallHooks for LiveUninstallHooks {
             let rc = unsafe { libc::kill(pid, libc::SIGTERM) };
             if rc != 0 {
                 let err = std::io::Error::last_os_error();
-                if err.raw_os_error() != Some(libc::ESRCH) {
-                    return Err(format!("failed to stop pid {pid}: {err}"));
+                if err.raw_os_error() == Some(libc::ESRCH) {
+                    return Ok(());
                 }
+                return Err(format!("failed to stop pid {pid}: {err}"));
             }
-            Ok(())
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                if matches!(crate::process_probe::check_pid_liveness(pid), PidLiveness::NotFound) {
+                    return Ok(());
+                }
+                let now = std::time::Instant::now();
+                if now >= deadline {
+                    return Err(format!(
+                        "native process pid {pid} did not exit within 5s after SIGTERM"
+                    ));
+                }
+                std::thread::sleep(
+                    std::time::Duration::from_millis(25)
+                        .min(deadline.saturating_duration_since(now)),
+                );
+            }
         }
         #[cfg(windows)]
         {
@@ -410,6 +474,21 @@ impl UninstallHooks for LiveUninstallHooks {
         {
             Ok(())
         }
+    }
+
+    fn stop_verified_native_process(
+        &self,
+        _slug: &str,
+        pid: i32,
+        exe_path: &str,
+        create_time_ms: i64,
+    ) -> Result<(), String> {
+        crate::process_probe::stop_verified_pid(
+            pid,
+            exe_path,
+            create_time_ms,
+            std::time::Duration::from_secs(5),
+        )
     }
 
     fn remove_native_firewall(
@@ -504,10 +583,21 @@ pub fn remove_native_earners_with_hooks(
 
     let reg = load_native_registry(app_dir)?.unwrap_or_default();
     for (slug, entry) in &reg.entries {
+        if !is_valid_earner_slug(slug) {
+            errors.push(format!(
+                "refusing invalid native earner slug {slug:?}; keeping earner folders and state.json"
+            ));
+            continue;
+        }
         if entry.pid > 0 {
             match check_entry_ownership(entry, hooks) {
                 EntryOwnership::Ours => {
-                    if let Err(e) = hooks.stop_native_process(slug, entry.pid) {
+                    if let Err(e) = hooks.stop_verified_native_process(
+                        slug,
+                        entry.pid,
+                        &entry.exe_path,
+                        entry.create_time,
+                    ) {
                         errors.push(format!("{slug} (stop): {e}"));
                         continue;
                     }
@@ -553,13 +643,95 @@ pub fn remove_native_earners_with_hooks(
 
     if errors.is_empty() {
         let state_path = native_dir.join("state.json");
-        if state_path.exists() {
-            let _ = fs::remove_file(&state_path);
+        match fs::remove_file(&state_path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(format!("failed to remove native/state.json: {e}"));
+            }
         }
         Ok(NativeRemovalSummary { removed, notes })
     } else {
         Err(errors.join("; "))
     }
+}
+
+/// Refuse any target directory that is or contains a protected Secure VM root directory
+/// (`MACVM_ROOT_DIR`, `WINVM_PRODUCT_DATA_DIR`, or `hooks.secure_vm_dir()`).
+pub fn check_not_containing_protected_vm_dir(
+    target: &Path,
+    extra_vm_dir: Option<&Path>,
+) -> Result<(), String> {
+    let mut protected: Vec<PathBuf> = vec![
+        PathBuf::from(MACVM_ROOT_DIR),
+        PathBuf::from(WINVM_PRODUCT_DATA_DIR),
+    ];
+    if let Some(vm) = extra_vm_dir {
+        protected.push(vm.to_path_buf());
+    }
+
+    let canon_target = fs::canonicalize(target).ok();
+    for vm_root in protected {
+        if path_is_same_or_ancestor(target, &vm_root) {
+            return Err(format!(
+                "refusing to delete {} because it is or contains protected Secure VM directory {}",
+                target.display(),
+                vm_root.display()
+            ));
+        }
+        if let (Some(ct), Ok(cvm)) = (&canon_target, fs::canonicalize(&vm_root))
+            && (ct == &cvm || cvm.starts_with(ct))
+        {
+            return Err(format!(
+                "refusing to delete {} because it resolves to or contains protected Secure VM directory {}",
+                target.display(),
+                vm_root.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn path_is_same_or_ancestor(ancestor: &Path, descendant: &Path) -> bool {
+    let norm = |p: &Path| -> String {
+        let raw = p.to_string_lossy();
+        let is_win = raw.contains('\\')
+            || (raw.len() >= 2
+                && raw.as_bytes()[0].is_ascii_alphabetic()
+                && raw.as_bytes()[1] == b':');
+        let unified = if is_win {
+            raw.replace('\\', "/").to_ascii_lowercase()
+        } else {
+            raw.into_owned()
+        };
+        let mut out = String::with_capacity(unified.len());
+        let mut prev = false;
+        for ch in unified.chars() {
+            if ch == '/' {
+                if !prev {
+                    out.push('/');
+                    prev = true;
+                }
+            } else {
+                out.push(ch);
+                prev = false;
+            }
+        }
+        if out.len() > 1 {
+            out.trim_end_matches('/').to_owned()
+        } else {
+            out
+        }
+    };
+    let a = norm(ancestor);
+    let d = norm(descendant);
+    if a == d {
+        return true;
+    }
+    if a == "/" {
+        return d.starts_with('/');
+    }
+    d.strip_prefix(&a).is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// Execute the `--uninstall-cleanup` sequence. Every step runs even if an earlier
@@ -657,30 +829,43 @@ pub fn run_uninstall(
     }
 
     // 4. Stop verified native earners, remove their firewall rules, then remove their folders (M6).
+    //    Validate `app_dir` BEFORE native cleanup for BOTH `--remove-earners` and `--delete-data`
+    //    so pointing `--data-dir` at `$HOME`, `/`, or a Secure VM directory cannot touch `native/`.
     let mut native_removal_failed = false;
     if opts.remove_earners || opts.delete_data {
-        match remove_native_earners_with_hooks(app_dir, hooks) {
-            Ok(summary) => {
-                report.lines.extend(summary.notes);
-                if !summary.removed.is_empty() {
-                    report.lines.push(format!(
-                        "Removed {} native earner(s): {}",
-                        summary.removed.len(),
-                        summary.removed.join(", ")
-                    ));
+        let home = hooks.user_home();
+        let vm_dir = hooks.secure_vm_dir();
+        if let Err(err) = safe_data_dir(app_dir, home.as_deref())
+            .and_then(|()| check_not_containing_protected_vm_dir(app_dir, vm_dir.as_deref()))
+        {
+            native_removal_failed = true;
+            report.failures.push(format!(
+                "refused native earner cleanup for unsafe data folder: {err}"
+            ));
+        } else {
+            match remove_native_earners_with_hooks(app_dir, hooks) {
+                Ok(summary) => {
+                    report.lines.extend(summary.notes);
+                    if !summary.removed.is_empty() {
+                        report.lines.push(format!(
+                            "Removed {} native earner(s): {}",
+                            summary.removed.len(),
+                            summary.removed.join(", ")
+                        ));
+                    }
                 }
-            }
-            Err(err) => {
-                native_removal_failed = true;
-                report
-                    .failures
-                    .push(format!("failed to remove native earners: {err}"));
+                Err(err) => {
+                    native_removal_failed = true;
+                    report
+                        .failures
+                        .push(format!("failed to remove native earners: {err}"));
+                }
             }
         }
     }
 
     // 5. Optionally delete keychain secrets and the resolved app folder.
-    //    Minor 1 & 2: validate `safe_data_dir_for_delete` BEFORE deleting keychain secrets!
+    //    Minor 1 & 2: validate `safe_data_dir_for_delete` and protected VM roots BEFORE deleting keychain secrets!
     //    Addendum #1: if step 4 failed (e.g. unreadable process identity or corrupt state.json),
     //    SKIP deleting keychain secrets and the app folder so `native/` and `state.json` are kept!
     if opts.delete_data {
@@ -696,6 +881,7 @@ pub fn run_uninstall(
             ));
         } else {
             let home = hooks.user_home();
+            let vm_dir = hooks.secure_vm_dir();
             match fs::symlink_metadata(app_dir) {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     report.lines.push(format!(
@@ -709,7 +895,9 @@ pub fn run_uninstall(
                         app_dir.display()
                     ));
                 }
-                Ok(_) => match safe_data_dir_for_delete(app_dir, home.as_deref()) {
+                Ok(_) => match safe_data_dir_for_delete(app_dir, home.as_deref())
+                    .and_then(|()| check_not_containing_protected_vm_dir(app_dir, vm_dir.as_deref()))
+                {
                     Err(err) => report
                         .failures
                         .push(format!("refused to delete unsafe data folder: {err}")),

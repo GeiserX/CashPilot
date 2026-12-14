@@ -185,7 +185,13 @@ pub fn append_rotating_guard_log(
         && meta.len().saturating_add(line.len() as u64 + 1) > max_bytes
     {
         let rotated = dir.join(format!("{GUARD_LOG_FILE}.1"));
-        let _ = fs::rename(&path, &rotated);
+        fs::rename(&path, &rotated).map_err(|e| {
+            format!(
+                "failed to rotate guard log {} -> {}: {e}",
+                path.display(),
+                rotated.display()
+            )
+        })?;
     }
     let mut f = OpenOptions::new()
         .create(true)

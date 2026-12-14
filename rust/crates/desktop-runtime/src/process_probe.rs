@@ -114,28 +114,266 @@ pub fn current_parent_pid() -> Option<u32> {
     }
 }
 
-/// Check if a PID is alive on the current OS.
-pub fn is_pid_alive(pid: i32) -> bool {
+/// Tri-state liveness result for a PID so denied/failed OS queries are never
+/// misclassified as an exited process.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PidLiveness {
+    Alive,
+    NotFound,
+    Unknown(String),
+}
+
+/// Classify a Windows `OpenProcess` / `GetExitCodeProcess` result without
+/// misclassifying `ERROR_ACCESS_DENIED` or query errors as `NotFound`.
+pub fn classify_windows_liveness(
+    open_err: Option<u32>,
+    exit_code_result: Option<Result<u32, u32>>,
+) -> PidLiveness {
+    const WIN32_ERROR_INVALID_PARAMETER: u32 = 87;
+    const WIN32_STILL_ACTIVE: u32 = 259;
+
+    if let Some(err) = open_err {
+        return if err == WIN32_ERROR_INVALID_PARAMETER {
+            PidLiveness::NotFound
+        } else {
+            PidLiveness::Unknown(format!("OpenProcess failed with Win32 error {err}"))
+        };
+    }
+    match exit_code_result {
+        Some(Ok(WIN32_STILL_ACTIVE)) => PidLiveness::Alive,
+        Some(Ok(_)) => PidLiveness::NotFound,
+        Some(Err(err)) => {
+            PidLiveness::Unknown(format!("GetExitCodeProcess failed with Win32 error {err}"))
+        }
+        None => PidLiveness::Unknown("Windows process liveness query returned no result".to_owned()),
+    }
+}
+
+/// Check if a PID is alive, confirmed absent, or indeterminate on the current OS.
+pub fn check_pid_liveness(pid: i32) -> PidLiveness {
     if pid <= 0 {
-        return false;
+        return PidLiveness::NotFound;
     }
     #[cfg(unix)]
     #[allow(unsafe_code)]
     {
         let rc = unsafe { libc::kill(pid, 0) };
         if rc == 0 {
-            return true;
+            return PidLiveness::Alive;
         }
-        std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+        let err = std::io::Error::last_os_error();
+        match err.raw_os_error() {
+            Some(libc::ESRCH) => PidLiveness::NotFound,
+            Some(libc::EPERM) => PidLiveness::Alive,
+            _ => PidLiveness::Unknown(format!("kill(pid={pid}, 0) failed: {err}")),
+        }
     }
     #[cfg(windows)]
     {
-        windows_process_alive(pid)
+        windows_process_liveness(pid)
     }
     #[cfg(not(any(unix, windows)))]
     {
-        false
+        PidLiveness::Unknown("unsupported OS for liveness check".to_owned())
     }
+}
+
+/// Check if a PID is alive on the current OS.
+pub fn is_pid_alive(pid: i32) -> bool {
+    matches!(check_pid_liveness(pid), PidLiveness::Alive)
+}
+
+/// Stop a verified native process instance, binding the stop request to the
+/// verified instance wherever the platform supports it:
+/// - Windows: opens one handle with `PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE`,
+///   verifies image path & creation time on that handle, and calls `TerminateProcess` on it.
+/// - Linux: opens `pidfd_open`, verifies `/proc/<pid>` while holding the pidfd, signals via
+///   `pidfd_send_signal` (falling back to re-verified `kill` on `ENOSYS`), then waits for exit.
+/// - macOS: re-verifies identity immediately before `kill(SIGTERM)`, then waits for exit.
+pub fn stop_verified_pid(
+    pid: i32,
+    expected_exe: &str,
+    expected_create_time_ms: i64,
+    timeout: std::time::Duration,
+) -> Result<(), String> {
+    if pid <= 0 {
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux_stop_verified_pid(pid, expected_exe, expected_create_time_ms, timeout)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_stop_verified_pid(pid, expected_exe, expected_create_time_ms, timeout)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = timeout;
+        windows_stop_verified_pid(pid as u32, expected_exe, expected_create_time_ms)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    {
+        let _ = (expected_exe, expected_create_time_ms, timeout);
+        Ok(())
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn wait_for_verified_pid_exit(
+    pid: i32,
+    expected_exe: &str,
+    expected_create_time_ms: i64,
+    timeout: std::time::Duration,
+) -> Result<(), String> {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match probe_pid(pid) {
+            LiveProcessProbe::NotFound => return Ok(()),
+            LiveProcessProbe::Alive(id)
+                if id.exe_path != expected_exe || id.create_time_ms != expected_create_time_ms =>
+            {
+                return Ok(());
+            }
+            LiveProcessProbe::Unreadable {
+                create_time_ms: Some(ct),
+                ..
+            } if expected_create_time_ms != 0 && ct != expected_create_time_ms => {
+                return Ok(());
+            }
+            _ => {}
+        }
+        let now = std::time::Instant::now();
+        if now >= deadline {
+            return Err(format!(
+                "native process pid={pid} did not exit within {}ms after SIGTERM",
+                timeout.as_millis()
+            ));
+        }
+        let remaining = deadline.saturating_duration_since(now);
+        std::thread::sleep(std::time::Duration::from_millis(25).min(remaining));
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn macos_stop_verified_pid(
+    pid: i32,
+    expected_exe: &str,
+    expected_create_time_ms: i64,
+    timeout: std::time::Duration,
+) -> Result<(), String> {
+    match probe_pid(pid) {
+        LiveProcessProbe::NotFound => return Ok(()),
+        LiveProcessProbe::Alive(id)
+            if id.exe_path != expected_exe || id.create_time_ms != expected_create_time_ms =>
+        {
+            return Ok(());
+        }
+        LiveProcessProbe::Alive(_) => {}
+        LiveProcessProbe::Unreadable { reason, .. } => {
+            return Err(format!(
+                "cannot re-verify pid {pid} before stopping: {reason}"
+            ));
+        }
+    }
+    let rc = unsafe { libc::kill(pid, libc::SIGTERM) };
+    if rc != 0 {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(libc::ESRCH) {
+            return Ok(());
+        }
+        return Err(format!("failed to stop pid {pid}: {err}"));
+    }
+    wait_for_verified_pid_exit(pid, expected_exe, expected_create_time_ms, timeout)
+}
+
+#[cfg(target_os = "linux")]
+#[allow(unsafe_code)]
+fn linux_stop_verified_pid(
+    pid: i32,
+    expected_exe: &str,
+    expected_create_time_ms: i64,
+    timeout: std::time::Duration,
+) -> Result<(), String> {
+    // Open a pidfd first so the kernel pins this process instance across verification and signalling.
+    let pidfd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0u32) } as i32;
+    let use_pidfd = if pidfd >= 0 {
+        true
+    } else {
+        let err = std::io::Error::last_os_error();
+        match err.raw_os_error() {
+            Some(libc::ESRCH) => return Ok(()),
+            Some(libc::ENOSYS) => false,
+            _ => {
+                return Err(format!("pidfd_open(pid={pid}) failed: {err}"));
+            }
+        }
+    };
+
+    let verify_res = match probe_pid(pid) {
+        LiveProcessProbe::NotFound => Ok(false),
+        LiveProcessProbe::Alive(id)
+            if id.exe_path != expected_exe || id.create_time_ms != expected_create_time_ms =>
+        {
+            Ok(false)
+        }
+        LiveProcessProbe::Alive(_) => Ok(true),
+        LiveProcessProbe::Unreadable { reason, .. } => Err(format!(
+            "cannot re-verify pid {pid} before stopping: {reason}"
+        )),
+    };
+
+    let should_signal = match verify_res {
+        Ok(b) => b,
+        Err(e) => {
+            if use_pidfd {
+                unsafe { libc::close(pidfd) };
+            }
+            return Err(e);
+        }
+    };
+    if !should_signal {
+        if use_pidfd {
+            unsafe { libc::close(pidfd) };
+        }
+        return Ok(());
+    }
+
+    let rc = if use_pidfd {
+        let r = unsafe {
+            libc::syscall(
+                libc::SYS_pidfd_send_signal,
+                pidfd,
+                libc::SIGTERM,
+                std::ptr::null::<libc::siginfo_t>(),
+                0u32,
+            )
+        };
+        let err = if r != 0 {
+            Some(std::io::Error::last_os_error())
+        } else {
+            None
+        };
+        unsafe { libc::close(pidfd) };
+        if let Some(e) = err {
+            if e.raw_os_error() == Some(libc::ESRCH) {
+                return Ok(());
+            }
+            return Err(format!("pidfd_send_signal(pid={pid}) failed: {e}"));
+        }
+        0
+    } else {
+        unsafe { libc::kill(pid, libc::SIGTERM) }
+    };
+    if rc != 0 {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(libc::ESRCH) {
+            return Ok(());
+        }
+        return Err(format!("failed to stop pid {pid}: {err}"));
+    }
+    wait_for_verified_pid_exit(pid, expected_exe, expected_create_time_ms, timeout)
 }
 
 /// List visible candidate PIDs along with an optional exe basename hint (Windows ToolHelp).
@@ -567,22 +805,119 @@ fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
 
 #[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
-fn windows_process_alive(pid: i32) -> bool {
-    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+fn windows_process_liveness(pid: i32) -> PidLiveness {
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError};
     use windows_sys::Win32::System::Threading::{
         GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) };
     if handle.is_null() {
-        return false;
+        let err = unsafe { GetLastError() };
+        return classify_windows_liveness(Some(err), None);
     }
     let mut code: u32 = 0;
     let ok = unsafe { GetExitCodeProcess(handle, &mut code) };
+    let exit_res = if ok != 0 {
+        Ok(code)
+    } else {
+        Err(unsafe { GetLastError() })
+    };
     unsafe {
         CloseHandle(handle);
     }
-    ok != 0 && code == STILL_ACTIVE as u32
+    classify_windows_liveness(None, Some(exit_res))
+}
+
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn windows_stop_verified_pid(
+    pid: u32,
+    expected_exe: &str,
+    expected_create_time_ms: i64,
+) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+        QueryFullProcessImageNameW, TerminateProcess,
+    };
+
+    const WINDOWS_EPOCH_DIFF_100NS: u64 = 116_444_736_000_000_000;
+
+    // Open one handle with both QUERY and TERMINATE so the verified process instance
+    // cannot be swapped by PID reuse before TerminateProcess runs.
+    let handle = unsafe {
+        OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+            0,
+            pid,
+        )
+    };
+    if handle.is_null() {
+        let err = unsafe { GetLastError() };
+        if err == ERROR_INVALID_PARAMETER {
+            return Ok(());
+        }
+        return Err(format!(
+            "OpenProcess(QUERY|TERMINATE, pid={pid}) failed with Win32 error {err}"
+        ));
+    }
+
+    let mut buf = vec![0u16; 4096];
+    let mut len = buf.len() as u32;
+    let got_name = unsafe { QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len) };
+    let mut creation = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let mut exit = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let mut kernel = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let mut user = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let got_times =
+        unsafe { GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user) };
+
+    if got_name == 0 || got_times == 0 {
+        let err = unsafe { GetLastError() };
+        unsafe { CloseHandle(handle) };
+        return Err(format!(
+            "failed to verify process identity on handle for pid={pid} (Win32 error {err})"
+        ));
+    }
+    let exe_path = String::from_utf16_lossy(&buf[..len as usize]);
+    let filetime_100ns =
+        (u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime);
+    let create_time_ms =
+        (filetime_100ns.saturating_sub(WINDOWS_EPOCH_DIFF_100NS) / 10_000) as i64;
+
+    if exe_path != expected_exe || create_time_ms != expected_create_time_ms {
+        unsafe { CloseHandle(handle) };
+        return Ok(());
+    }
+
+    let rc = unsafe { TerminateProcess(handle, 1) };
+    let term_err = if rc == 0 {
+        unsafe { GetLastError() }
+    } else {
+        0
+    };
+    unsafe { CloseHandle(handle) };
+    if rc == 0 {
+        return Err(format!(
+            "TerminateProcess(pid={pid}) failed with Win32 error {term_err}"
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]

@@ -1704,3 +1704,301 @@ fn r1_minor56_sha256_streaming_verifies_multi_chunk_backup() {
     .unwrap();
     assert_eq!(inspect_pre_300_backup(tmp.path()), BackupState::Complete);
 }
+
+#[test]
+fn r1_m19_windows_denied_liveness_returns_unknown_not_exited() {
+    use cashpilot_desktop_runtime::process_probe::{PidLiveness, classify_windows_liveness};
+
+    // ERROR_ACCESS_DENIED (5) must be Unknown, NOT NotFound!
+    assert!(matches!(
+        classify_windows_liveness(Some(5), None),
+        PidLiveness::Unknown(_)
+    ));
+    // ERROR_INVALID_PARAMETER (87) is confirmed absent.
+    assert_eq!(classify_windows_liveness(Some(87), None), PidLiveness::NotFound);
+    // STILL_ACTIVE (259) is Alive.
+    assert_eq!(classify_windows_liveness(None, Some(Ok(259))), PidLiveness::Alive);
+    // GetExitCodeProcess failure is Unknown.
+    assert!(matches!(
+        classify_windows_liveness(None, Some(Err(5))),
+        PidLiveness::Unknown(_)
+    ));
+}
+
+#[test]
+fn r1_m22_legacy_live_pid_without_identity_is_unknown_never_ours() {
+    use cashpilot_desktop_runtime::crypto::NativeRegistryEntry;
+    use cashpilot_desktop_runtime::process_probe::PidLiveness;
+    use cashpilot_desktop_runtime::uninstall::{EntryOwnership, check_entry_ownership};
+
+    struct LivenessHooks(PidLiveness);
+    impl UninstallHooks for LivenessHooks {
+        fn disarm_run_once(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_containers(&self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+        fn process_identity(&self, _: i32) -> ProcessProbe {
+            ProcessProbe::NotFound
+        }
+        fn process_alive(&self, _: i32) -> bool {
+            matches!(self.0, PidLiveness::Alive)
+        }
+        fn process_liveness(&self, _: i32) -> PidLiveness {
+            self.0.clone()
+        }
+        fn stop_native_process(&self, _: &str, _: i32) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_native_firewall(&self, _: &str, _: &str) -> Result<FirewallRemoval, String> {
+            Ok(FirewallRemoval::NotFound(String::new()))
+        }
+    }
+
+    let legacy_entry = NativeRegistryEntry {
+        slug: "earnapp".to_owned(),
+        pid: 4242,
+        exe_path: String::new(),
+        create_time: 0,
+        ..Default::default()
+    };
+    assert!(
+        matches!(
+            check_entry_ownership(&legacy_entry, &LivenessHooks(PidLiveness::Alive)),
+            EntryOwnership::Unknown(_)
+        ),
+        "live legacy PID without exePath/createTime must be Unknown, never Ours"
+    );
+    assert!(
+        matches!(
+            check_entry_ownership(
+                &legacy_entry,
+                &LivenessHooks(PidLiveness::Unknown("ACCESS_DENIED".to_owned()))
+            ),
+            EntryOwnership::Unknown(_)
+        ),
+        "denied liveness query must route to Unknown"
+    );
+    assert_eq!(
+        check_entry_ownership(&legacy_entry, &LivenessHooks(PidLiveness::NotFound)),
+        EntryOwnership::NotOurs
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn r1_m23_m59_unix_stop_verified_pid_waits_for_exit_and_ignores_mismatched_pid() {
+    use cashpilot_desktop_runtime::process_probe::{LiveProcessProbe, probe_pid, stop_verified_pid};
+    use std::process::Command;
+    use std::time::Duration;
+
+    // Spawn a child that traps SIGTERM so it stays alive past the short timeout.
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", "trap '' TERM; sleep 30"])
+        .spawn()
+        .unwrap();
+    let pid = child.id() as i32;
+    // Brief pause so `/bin/sh` installs the trap before SIGTERM arrives.
+    std::thread::sleep(Duration::from_millis(80));
+    let LiveProcessProbe::Alive(id) = probe_pid(pid) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("expected spawned shell to be Alive");
+    };
+
+    // (a) Mismatched create_time (simulating recycled PID) must NOT kill the child!
+    stop_verified_pid(pid, &id.exe_path, id.create_time_ms + 9999, Duration::from_millis(100))
+        .expect("mismatched identity should be treated as already exited (no signal)");
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "must not signal a replacement process with different create_time"
+    );
+
+    // (b) Matching identity with trapped SIGTERM must fail after deadline (not report Ok while running).
+    let res = stop_verified_pid(pid, &id.exe_path, id.create_time_ms, Duration::from_millis(150));
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(
+        res.is_err(),
+        "stop_verified_pid must fail if Unix process ignores SIGTERM past deadline"
+    );
+}
+
+#[test]
+fn r1_m24_uninstall_refuses_dir_containing_protected_secure_vm() {
+    let tmp = TempDir::new().unwrap();
+    let app_dir = tmp.path().join("custom-app");
+    let vm_dir = app_dir.join("SecureVM");
+    fs::create_dir_all(&vm_dir).unwrap();
+    fs::write(app_dir.join("config.json"), b"{}").unwrap();
+    fs::write(vm_dir.join("disk.img"), b"vm-bytes").unwrap();
+
+    struct HooksWithVm {
+        home: PathBuf,
+        vm: PathBuf,
+    }
+    impl UninstallHooks for HooksWithVm {
+        fn disarm_run_once(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_containers(&self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+        fn process_identity(&self, _: i32) -> ProcessProbe {
+            ProcessProbe::NotFound
+        }
+        fn process_alive(&self, _: i32) -> bool {
+            false
+        }
+        fn stop_native_process(&self, _: &str, _: i32) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_native_firewall(&self, _: &str, _: &str) -> Result<FirewallRemoval, String> {
+            Ok(FirewallRemoval::NotFound(String::new()))
+        }
+        fn secure_vm_dir(&self) -> Option<PathBuf> {
+            Some(self.vm.clone())
+        }
+        fn user_home(&self) -> Option<PathBuf> {
+            Some(self.home.clone())
+        }
+    }
+
+    let kc_val = format!("fixture-{}-{}", "m24", 24);
+    let kc = MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &kc_val);
+    let hooks = HooksWithVm {
+        home: tmp.path().to_path_buf(),
+        vm: vm_dir.clone(),
+    };
+    let report = run_uninstall(
+        &app_dir,
+        &UninstallOptions {
+            remove_earners: false,
+            delete_data: true,
+        },
+        &NoopHelper,
+        &kc,
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 1);
+    assert!(vm_dir.join("disk.img").exists(), "Secure VM files must never be deleted");
+    assert!(kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok());
+}
+
+#[test]
+fn r1_m25_uninstall_validates_data_dir_before_native_cleanup() {
+    let tmp = TempDir::new().unwrap();
+    let home = tmp.path().join("alice");
+    let earner_dir = home.join("native").join("earnapp");
+    fs::create_dir_all(&earner_dir).unwrap();
+    fs::write(earner_dir.join("keep.txt"), b"must-stay").unwrap();
+    fs::write(
+        home.join("native").join("state.json"),
+        r#"{"entries":{"earnapp":{"slug":"earnapp","pid":0}}}"#,
+    )
+    .unwrap();
+
+    let kc = MemKeychain::default();
+    let hooks = DummyHooks { home: home.clone() };
+    let report = run_uninstall(
+        &home,
+        &UninstallOptions {
+            remove_earners: true,
+            delete_data: false,
+        },
+        &NoopHelper,
+        &kc,
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 1);
+    assert!(
+        earner_dir.join("keep.txt").exists(),
+        "--remove-earners targeting HOME must refuse before deleting native/ folders"
+    );
+}
+
+#[test]
+fn r1_m26_invalid_registry_slug_rejected_before_native_dir_delete() {
+    use cashpilot_desktop_runtime::uninstall::remove_native_earners_with_hooks;
+
+    let tmp = TempDir::new().unwrap();
+    let victim = tmp.path().join("victim");
+    fs::create_dir_all(&victim).unwrap();
+    fs::write(victim.join("important.txt"), b"stay").unwrap();
+
+    fs::create_dir_all(tmp.path().join("native")).unwrap();
+    fs::write(
+        tmp.path().join("native").join("state.json"),
+        r#"{"entries":{"../victim":{"slug":"../victim","pid":0}}}"#,
+    )
+    .unwrap();
+
+    let hooks = DummyHooks {
+        home: tmp.path().join("home"),
+    };
+    let res = remove_native_earners_with_hooks(tmp.path(), &hooks);
+    assert!(res.is_err(), "traversal slug '../victim' must be rejected");
+    assert!(victim.join("important.txt").exists(), "victim dir outside native/ must remain intact");
+    assert!(
+        tmp.path().join("native").join("state.json").exists(),
+        "state.json must be kept when an entry fails validation"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn r1_minor57_state_json_unlink_failure_is_reported() {
+    use cashpilot_desktop_runtime::uninstall::remove_native_earners_with_hooks;
+    use std::os::unix::fs::PermissionsExt;
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let native_dir = tmp.path().join("native");
+    fs::create_dir_all(&native_dir).unwrap();
+    fs::write(native_dir.join("state.json"), r#"{"entries":{}}"#).unwrap();
+    // Mode 0555: state.json is readable, but unlinking fails with EACCES.
+    fs::set_permissions(&native_dir, fs::Permissions::from_mode(0o555)).unwrap();
+
+    let hooks = DummyHooks {
+        home: tmp.path().join("home"),
+    };
+    let res = remove_native_earners_with_hooks(tmp.path(), &hooks);
+    fs::set_permissions(&native_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(
+        res.is_err(),
+        "EACCES unlinking native/state.json must return Err, not Ok"
+    );
+}
+
+#[test]
+fn r1_minor58_windows_docker_fallback_has_no_dollar_paren() {
+    use cashpilot_desktop_runtime::uninstall::manual_docker_remove_cmd_for;
+    let win_cmd = manual_docker_remove_cmd_for(TargetOs::Windows);
+    assert!(
+        !win_cmd.contains("$("),
+        "Windows Command Prompt fallback must not use $(...): {win_cmd}"
+    );
+    assert!(win_cmd.contains("docker ps -aq") && win_cmd.contains("docker rm -f"));
+}
+
+#[test]
+fn r1_minor60_guard_log_rotation_error_stops_before_appending() {
+    use cashpilot_desktop_runtime::vm_roles::{GUARD_LOG_FILE, append_rotating_guard_log};
+
+    let tmp = TempDir::new().unwrap();
+    let log_path = tmp.path().join(GUARD_LOG_FILE);
+    fs::write(&log_path, "0123456789").unwrap();
+    // Place a directory at guard.log.1 so fs::rename fails.
+    fs::create_dir(tmp.path().join(format!("{GUARD_LOG_FILE}.1"))).unwrap();
+
+    let res = append_rotating_guard_log(tmp.path(), "overflow-line", 5);
+    assert!(res.is_err(), "failed rotation must return Err before appending");
+    assert_eq!(
+        fs::read_to_string(&log_path).unwrap(),
+        "0123456789",
+        "must not append to oversized log after rotation failure"
+    );
+}

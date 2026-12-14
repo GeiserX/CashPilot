@@ -1742,7 +1742,23 @@ fn c1a_f2_live_process_probe_matches_child_and_stops_via_go_state_json() {
     .unwrap();
 
     let summary = remove_native_earners_with_hooks(tmp.path(), &hooks).unwrap();
-    let _ = child.wait();
+    // Bounded wait: assert the child was terminated by uninstall rather than sleeping to normal exit 0.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let exit_status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("uninstall left spawned native earner child still running");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    };
+    assert!(
+        !exit_status.success(),
+        "spawned child should have been terminated by uninstall, not exited normally: {exit_status:?}"
+    );
     assert_eq!(summary.removed, vec!["demo-earner".to_owned()]);
     assert!(!earner_dir.exists());
     assert!(!tmp.path().join("native").join("state.json").exists());
@@ -2123,19 +2139,31 @@ fn c1a_add4_recycled_root_pid1_returns_not_ours_via_early_create_time() {
     // differs, check_entry_ownership must return NotOurs (NOT Unknown).
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-        let entry = NativeRegistryEntry {
-            slug: "stale-earner".to_owned(),
-            pid: 1,
-            exe_path: "/usr/local/bin/some-earner".to_owned(),
-            create_time: 123_456_789, // definitely not PID 1's boot time
-            ..Default::default()
-        };
-        let verdict = check_entry_ownership(&entry, &LiveUninstallHooks);
-        assert_eq!(
-            verdict,
-            EntryOwnership::NotOurs,
-            "recycled root PID 1 with mismatched createTime must be NotOurs, not Unknown"
+        // Only run the live PID 1 assertion when the host permits reading PID 1's creation time
+        // (under Linux `hidepid=1`, PID 1's `/proc/1/stat` is unreadable so `Unknown` is expected).
+        let pid1_has_time = matches!(
+            LiveUninstallHooks.process_identity(1),
+            ProcessProbe::Alive(_)
+                | ProcessProbe::Unreadable {
+                    create_time_ms: Some(_),
+                    ..
+                }
         );
+        if pid1_has_time {
+            let entry = NativeRegistryEntry {
+                slug: "stale-earner".to_owned(),
+                pid: 1,
+                exe_path: "/usr/local/bin/some-earner".to_owned(),
+                create_time: 123_456_789, // definitely not PID 1's boot time
+                ..Default::default()
+            };
+            let verdict = check_entry_ownership(&entry, &LiveUninstallHooks);
+            assert_eq!(
+                verdict,
+                EntryOwnership::NotOurs,
+                "recycled root PID 1 with mismatched createTime must be NotOurs, not Unknown"
+            );
+        }
     }
 
     // Cross-platform unit check: Unreadable with matching create_time STILL returns Unknown!
