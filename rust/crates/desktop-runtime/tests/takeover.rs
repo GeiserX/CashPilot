@@ -10,10 +10,10 @@ use cashpilot_desktop_runtime::{
         load_native_registry, read_native_entry_env,
     },
     helper::{
-        HelperManager, HelperRecord, HelperStatus, daemon_handoff_to_window_once,
-        daemon_needs_takeover, helper_args, quote_windows_arg, render_launch_agent_plist,
-        render_systemd_user_unit, render_windows_task_xml, stop_and_wait,
-        takeover_handoff_marker_path, utf16le_with_bom, write_helper_record,
+        HelperManager, HelperRecord, HelperStatus, helper_args, quote_windows_arg,
+        render_launch_agent_plist, render_launch_agent_plist_preserving_env,
+        render_systemd_user_unit, render_windows_task_xml, stop_and_wait, utf16le_with_bom,
+        write_helper_record,
     },
     hub_metrics::{MetricsAuthResult, authorize_metrics},
     keychain::{
@@ -173,6 +173,7 @@ impl FakeHelper {
         *self.uninstalled.lock().unwrap()
     }
 
+    #[allow(dead_code)]
     fn installed_registration(&self) -> Option<(String, Vec<String>)> {
         self.installed_args.lock().unwrap().clone()
     }
@@ -496,29 +497,12 @@ fn test_ctx<'a>(
 }
 
 // =========================================================================
-// C1: Window runs takeover; daemon never stops itself; one-shot GUI handoff
+// Helper stop_and_wait (used by uninstall) + plist EnvironmentVariables preservation
 // =========================================================================
 
 #[test]
-fn c1_daemon_refuses_to_stop_own_job_and_stop_waits_for_exit() {
+fn helper_stop_and_wait_times_out_when_helper_stays_running() {
     let tmp = TempDir::new().unwrap();
-    let (_, keychain, _) = build_go_230_fixture(tmp.path());
-    let mut helper =
-        FakeHelper::running_2x("cloud.cashpilot.desktop.helper", tmp.path().to_path_buf());
-    helper.fail_on_self_stop = true;
-    let env = BTreeMap::new();
-
-    // Calling run_upgrade from --daemon (self_is_daemon = true) must refuse and NEVER call stop()
-    let mut ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
-    ctx.self_is_daemon = true;
-    let err = run_upgrade(&ctx).unwrap_err();
-    assert!(
-        err.contains("daemon process must never stop its own service job"),
-        "{err}"
-    );
-    assert!(!helper.was_stopped());
-
-    // stop_and_wait polls until !running, and times out with an error if the helper refuses to stop
     let stuck_helper = FakeHelper {
         stay_running_forever: true,
         ..FakeHelper::running_2x("CashPilot\\Helper", tmp.path().to_path_buf())
@@ -533,44 +517,31 @@ fn c1_daemon_refuses_to_stop_own_job_and_stop_waits_for_exit() {
 }
 
 #[test]
-fn c1_daemon_handoff_launches_window_once_with_durable_marker() {
-    let tmp = TempDir::new().unwrap();
-    assert!(daemon_needs_takeover(tmp.path(), "/bin/cp3", "3.0.0"));
-
-    let launches = Arc::new(Mutex::new(0usize));
-    let l1 = launches.clone();
-    let launched1 = daemon_handoff_to_window_once(tmp.path(), move || {
-        *l1.lock().unwrap() += 1;
-        Ok(())
-    })
-    .unwrap();
-    assert!(launched1);
-    assert_eq!(*launches.lock().unwrap(), 1);
-    assert!(takeover_handoff_marker_path(tmp.path()).exists());
-
-    // Simulated KeepAlive / Restart=always restarts: must NOT relaunch the GUI
-    for _ in 0..3 {
-        let l = launches.clone();
-        let launched = daemon_handoff_to_window_once(tmp.path(), move || {
-            *l.lock().unwrap() += 1;
-            Ok(())
-        })
-        .unwrap();
-        assert!(!launched, "durable marker must prevent relaunch on restart");
-    }
-    assert_eq!(*launches.lock().unwrap(), 1);
-
-    // Proof that removing the durable marker causes a relaunch (red if marker check is removed)
-    fs::remove_file(takeover_handoff_marker_path(tmp.path())).unwrap();
-    let l2 = launches.clone();
-    assert!(
-        daemon_handoff_to_window_once(tmp.path(), move || {
-            *l2.lock().unwrap() += 1;
-            Ok(())
-        })
-        .unwrap()
+fn plist_rewrite_preserves_existing_environment_variables() {
+    let existing = r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>cloud.cashpilot.desktop.helper</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>CASHPILOT_CUSTOM</key>
+		<string>keep-me</string>
+	</dict>
+</dict>
+</plist>
+"#;
+    let rendered = render_launch_agent_plist_preserving_env(
+        "cloud.cashpilot.desktop.helper",
+        "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub",
+        &["--daemon".to_owned()],
+        "/tmp/out.log",
+        "/tmp/err.log",
+        Some(existing),
     );
-    assert_eq!(*launches.lock().unwrap(), 2);
+    assert!(rendered.contains("<key>EnvironmentVariables</key>"));
+    assert!(rendered.contains("<key>CASHPILOT_CUSTOM</key>"));
+    assert!(rendered.contains("<string>keep-me</string>"));
 }
 
 // =========================================================================
@@ -904,7 +875,7 @@ fn m4_device_hostname_and_db_without_config_json() {
 // =========================================================================
 
 #[test]
-fn row24_upgrade_from_go_230_stops_helper_migrates_and_reregisters_with_data_dir() {
+fn row24_upgrade_from_go_230_migrates_data_preserving_keychain_and_credentials() {
     let tmp = TempDir::new().unwrap();
     let (master_key, keychain, expected_cred) = build_go_230_fixture(tmp.path());
     let helper = FakeHelper::running_2x("cloud.cashpilot.desktop.helper", tmp.path().to_path_buf());
@@ -912,24 +883,9 @@ fn row24_upgrade_from_go_230_stops_helper_migrates_and_reregisters_with_data_dir
 
     let ctx = test_ctx(tmp.path(), Some(tmp.path()), &env, &keychain, &helper);
     let outcome = run_upgrade(&ctx).unwrap();
-    assert!(outcome.stopped_legacy_helper);
-    assert!(outcome.reregistered_helper);
-    assert!(helper.was_stopped());
-    assert!(
-        *helper.stop_before_write_seen.lock().unwrap(),
-        "2.x helper must be stopped BEFORE any writes"
-    );
-    // Helper re-registered with --daemon --data-dir <custom>
-    let (reg_exe, reg_args) = helper.installed_registration().unwrap();
-    assert_eq!(reg_exe, ctx.current_exe);
-    assert_eq!(
-        reg_args,
-        vec![
-            "--daemon".to_owned(),
-            "--data-dir".to_owned(),
-            tmp.path().display().to_string()
-        ]
-    );
+    assert!(!outcome.stopped_legacy_helper);
+    assert!(!outcome.reregistered_helper);
+    assert!(!helper.was_stopped());
 
     // Credentials decrypt with the unchanged keychain master key
     assert_eq!(keychain.set_count(), 0);

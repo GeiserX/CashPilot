@@ -41,6 +41,14 @@ impl TargetOs {
 /// Resolve the Desktop app folder using the live process environment.
 /// Precedence: `--data-dir` > `CASHPILOT_DESKTOP_DATA_DIR` > OS default.
 pub fn resolve_app_dir(cli_data_dir: Option<&Path>) -> Result<PathBuf, String> {
+    resolve_app_dir_and_override(cli_data_dir).map(|(dir, _)| dir)
+}
+
+/// Resolve both the Desktop app folder and whether a non-default override is active
+/// (`Some(dir)` when `--data-dir` or `CASHPILOT_DESKTOP_DATA_DIR` selects a non-default folder).
+pub fn resolve_app_dir_and_override(
+    cli_data_dir: Option<&Path>,
+) -> Result<(PathBuf, Option<PathBuf>), String> {
     let mut env = BTreeMap::new();
     for key in [
         DATA_DIR_ENV,
@@ -53,7 +61,51 @@ pub fn resolve_app_dir(cli_data_dir: Option<&Path>) -> Result<PathBuf, String> {
             env.insert(key.to_owned(), val);
         }
     }
-    resolve_app_dir_for(TargetOs::current(), cli_data_dir, &env)
+    resolve_app_dir_and_override_for(TargetOs::current(), cli_data_dir, &env)
+}
+
+/// Pure, testable resolver returning `(resolved_app_dir, custom_data_dir_if_non_default)`.
+/// Precedence: `--data-dir` > `CASHPILOT_DESKTOP_DATA_DIR` > OS default (`C1B-SPEC.md`).
+pub fn resolve_app_dir_and_override_for(
+    os: TargetOs,
+    cli_data_dir: Option<&Path>,
+    env: &BTreeMap<String, String>,
+) -> Result<(PathBuf, Option<PathBuf>), String> {
+    let explicit = if let Some(dir) = cli_data_dir {
+        let trimmed = dir.to_string_lossy().trim().to_owned();
+        if !trimmed.is_empty() {
+            Some(PathBuf::from(trimmed))
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+    .or_else(|| {
+        env.get(DATA_DIR_ENV)
+            .map(|v| v.trim())
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    });
+
+    if let Some(chosen) = explicit {
+        // Check if `chosen` happens to equal the OS default; if not (or if default cannot be computed),
+        // treat it as a custom data dir so registrations carry `--data-dir <chosen>`.
+        let mut env_without_override = env.clone();
+        env_without_override.remove(DATA_DIR_ENV);
+        let is_default = resolve_app_dir_for(os, None, &env_without_override)
+            .map(|def| same_path_normalized(&chosen, &def))
+            .unwrap_or(false);
+        let custom = if is_default {
+            None
+        } else {
+            Some(chosen.clone())
+        };
+        return Ok((chosen, custom));
+    }
+
+    let default_dir = resolve_app_dir_for(os, None, env)?;
+    Ok((default_dir, None))
 }
 
 /// Pure, testable resolver matching Go `internal/config/config.go:727-760`,

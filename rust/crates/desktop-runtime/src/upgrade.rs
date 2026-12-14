@@ -18,10 +18,7 @@ use crate::config::{
     CarryOverEvent, carry_over_env_into_config, detect_desktop_1x, load_config, save_config,
 };
 use crate::crypto::{load_native_registry_or_empty, write_private_atomic};
-use crate::helper::{
-    DEFAULT_STOP_POLL, DEFAULT_STOP_TIMEOUT, HelperManager, clear_takeover_handoff_marker,
-    helper_args, stop_legacy_helper_if_needed,
-};
+use crate::helper::{DEFAULT_STOP_POLL, DEFAULT_STOP_TIMEOUT, HelperManager};
 use crate::keychain::{KeychainBackend, has_any_ciphertext, resolve_master_key};
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use rusqlite::{Connection, OpenFlags};
@@ -191,15 +188,9 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
             manifest_path.display()
         ));
     }
-    let db_rel = format!("data/{DATABASE_NAME}");
-    for required in ["config.json", db_rel.as_str()] {
-        if app_dir.join(required).is_file() && !manifest.files.contains_key(required) {
-            return BackupState::CorruptManifest(format!(
-                "pre-3.0.0 backup manifest {} is missing required file {required}; refusing to overwrite an existing backup",
-                manifest_path.display()
-            ));
-        }
-    }
+    // C1B-SPEC manifest rule (T16/T17): check ONLY the manifest's own recorded entries
+    // against the backup's contents, never against the live app folder (which changes
+    // after the first launch).
     for (rel, expected_hash) in &manifest.files {
         let file_path = backup_dir.join(rel);
         match sha256_file(&file_path) {
@@ -390,26 +381,12 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
     }
 }
 
-/// Execute the Desktop 3.0 window takeover sequence (C1 lead decision):
-/// 1. Stop 2.x helper (window only; refuses if `ctx.self_is_daemon`);
-/// 2. Verify it stopped (`stop_and_wait`);
-/// 3. Preflight + exclusive `<appDir>/.migrate.lock`;
-/// 4. Verify `backups/pre-3.0.0/` (fail closed if manifest is corrupt; `c2` wires shared backup);
-/// 5. Migrate (schema tx, keychain + no-mint, config carry-over, preserve native/state.json,
-///    UUID `.client_id` using `cfg_existed || db_existed`);
-/// 6. Re-register the 3.0 helper with `--data-dir` (`helper.install(...)`) if a helper was installed.
+/// Execute the Desktop data migration under `.migrate.lock` (preflight, fail-closed
+/// `backups/pre-3.0.0/` verification, schema tx, keychain + no-mint, config carry-over,
+/// native/state.json preservation, UUID `.client_id`).
+///
+/// Full takeover orchestration (process stop + registration rewrite) lives in `crate::takeover::run`.
 pub fn run_upgrade(ctx: &UpgradeContext<'_>) -> Result<UpgradeOutcome, String> {
-    // Steps 1 & 2: Stop 2.x helper and verify it stopped BEFORE locking or writing anything.
-    let (helper_was_installed, stopped_legacy_helper) = stop_legacy_helper_if_needed(
-        ctx.helper,
-        ctx.app_dir,
-        ctx.current_exe,
-        ctx.current_version,
-        ctx.self_is_daemon,
-        ctx.stop_timeout,
-        ctx.stop_poll_interval,
-    )?;
-
     // Preflight before creating any files or directories if refused.
     let preflight = run_preflight(ctx);
     if preflight.exit_code == 1 {
@@ -429,7 +406,7 @@ pub fn run_upgrade(ctx: &UpgradeContext<'_>) -> Result<UpgradeOutcome, String> {
         )
     })?;
 
-    // Step 3: Exclusive `.migrate.lock`.
+    // Exclusive `.migrate.lock`.
     let lock_path = ctx.app_dir.join(MIGRATE_LOCK_FILE);
     let lock_file = OpenOptions::new()
         .create(true)
@@ -441,16 +418,12 @@ pub fn run_upgrade(ctx: &UpgradeContext<'_>) -> Result<UpgradeOutcome, String> {
         .lock()
         .map_err(|e| format!("failed to acquire exclusive .migrate.lock: {e}"))?;
 
-    let result = run_upgrade_locked(ctx, helper_was_installed, stopped_legacy_helper);
+    let result = run_upgrade_locked(ctx);
     let _ = lock_file.unlock();
     result
 }
 
-fn run_upgrade_locked(
-    ctx: &UpgradeContext<'_>,
-    helper_was_installed: bool,
-    stopped_legacy_helper: bool,
-) -> Result<UpgradeOutcome, String> {
+fn run_upgrade_locked(ctx: &UpgradeContext<'_>) -> Result<UpgradeOutcome, String> {
     let mut steps_applied = Vec::new();
 
     // Step 4: Fail-closed pre-3.0.0 backup verification (M1; backup creation lives in c2).
@@ -530,20 +503,9 @@ fn run_upgrade_locked(
         record_migrations(ctx.app_dir, &steps_applied)?;
     }
 
-    // Step 6: Re-register the 3.0 helper with `--data-dir` if a helper was installed (C1 lead decision).
-    let reregistered_helper = if helper_was_installed && stopped_legacy_helper {
-        let args = helper_args(ctx.custom_data_dir);
-        ctx.helper.install(ctx.current_exe, &args)?;
-        clear_takeover_handoff_marker(ctx.app_dir);
-        true
-    } else {
-        clear_takeover_handoff_marker(ctx.app_dir);
-        false
-    };
-
     Ok(UpgradeOutcome {
-        stopped_legacy_helper,
-        reregistered_helper,
+        stopped_legacy_helper: false,
+        reregistered_helper: false,
         carry_over_events,
         client_id,
         steps_applied,

@@ -17,12 +17,13 @@ mod headless;
 mod tray;
 
 use cashpilot_desktop_runtime::{
-    helper::{
-        HelperRecord, OsHelperManager, daemon_handoff_to_window_once, daemon_needs_takeover,
-        write_helper_record,
-    },
+    helper::OsHelperManager,
     keychain::OsKeychain,
-    paths::resolve_app_dir,
+    paths::{TargetOs, resolve_app_dir, resolve_app_dir_and_override},
+    takeover::{
+        self, CallerRole, OsHelperRegistrar, OsProcessTable, SystemClock, TakeoverContext,
+        TakeoverState,
+    },
     uninstall::{LiveUninstallHooks, UninstallOptions, run_uninstall},
     upgrade::{UpgradeContext, run_preflight},
     vm_roles::{VmGuardOnce, check_macvm_root, parse_macvm_args, validate_guard_dir},
@@ -80,50 +81,53 @@ fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
     ExitCode::from(report.exit_code)
 }
 
-/// `--daemon` (C1 lead decision):
-/// - NEVER stops the OS service job it belongs to.
-/// - If started by a 2.x registration before the window ran the takeover, launches
-///   the Desktop GUI window ONCE (guarded by a durable marker in `data/`) so the
-///   takeover runs at login with no user action, does nothing to user data, and
-///   idles cleanly rather than exiting into a KeepAlive / Restart=always loop.
+/// `--daemon` (`C1B-SPEC.md`):
+/// - Runs `takeover::run(ctx)` at start under `.takeover.lock`.
+/// - Never stops its own OS service job, never launches a window, never writes `helper-version`.
+/// - Continues as the 3.0 background helper when takeover reaches `done`.
 fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
-    let app_dir = match resolve_app_dir(data_dir) {
-        Ok(dir) => dir,
+    let (app_dir, custom_data_dir) = match resolve_app_dir_and_override(data_dir) {
+        Ok(res) => res,
         Err(err) => {
             eprintln!("CashPilotClub Desktop: {err}");
             return ExitCode::FAILURE;
         }
     };
+    let env = current_env_map();
     let exe = current_exe_string();
-    let version = env!("CARGO_PKG_VERSION");
-
-    if daemon_needs_takeover(&app_dir, &exe, version) {
-        if let Err(err) = daemon_handoff_to_window_once(&app_dir, || {
-            let mut cmd = std::process::Command::new(&exe);
-            if let Some(dir) = data_dir {
-                cmd.arg("--data-dir").arg(dir);
-            }
-            cmd.spawn()
-                .map(|_| ())
-                .map_err(|e| format!("failed to launch Desktop window for takeover: {e}"))
-        }) {
-            eprintln!("CashPilotClub Desktop daemon handoff error: {err}");
+    let procs = OsProcessTable;
+    let registrar = OsHelperRegistrar::new(&app_dir);
+    let clock = SystemClock;
+    let ctx = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::current(),
+        &app_dir,
+        custom_data_dir.as_deref(),
+        &env,
+        std::process::id(),
+        OsProcessTable::current_parent_pid(),
+        &exe,
+        procs.current_start_time_ms(),
+        &procs,
+        &registrar,
+        &OsKeychain,
+        &clock,
+    );
+    match takeover::run(&ctx) {
+        Ok(out) if out.state == TakeoverState::Done => {}
+        Ok(out) => {
+            eprintln!(
+                "CashPilotClub Desktop daemon takeover refused ({}): {}",
+                out.reason, out.detail
+            );
+            return ExitCode::FAILURE;
         }
-        // Idle quietly until the window stops/re-registers this 2.x job.
-        loop {
-            std::thread::sleep(std::time::Duration::from_secs(60));
+        Err(err) => {
+            eprintln!("CashPilotClub Desktop daemon takeover failed: {err}");
+            return ExitCode::FAILURE;
         }
     }
 
-    let _ = write_helper_record(
-        &app_dir,
-        &HelperRecord {
-            version: version.to_owned(),
-            exe,
-            pid: std::process::id(),
-            started: 0,
-        },
-    );
     loop {
         std::thread::sleep(std::time::Duration::from_secs(60));
     }
@@ -242,27 +246,8 @@ fn main() -> ExitCode {
 
     #[cfg(feature = "gui")]
     {
-        // Window runs the Desktop 3.0 takeover before opening the UI (C1 lead decision).
-        if let Ok(app_dir) = resolve_app_dir(launch.data_dir.as_deref()) {
-            let env = current_env_map();
-            let helper = OsHelperManager::new(&app_dir);
-            let exe = current_exe_string();
-            let ctx = UpgradeContext::new(
-                &app_dir,
-                launch.data_dir.as_deref(),
-                &env,
-                &OsKeychain,
-                &helper,
-                &exe,
-                env!("CARGO_PKG_VERSION"),
-                None,
-                false,
-            );
-            if let Err(err) = cashpilot_desktop_runtime::upgrade::run_upgrade(&ctx) {
-                eprintln!("CashPilotClub Desktop startup refused: {err}");
-                return ExitCode::FAILURE;
-            }
-        }
+        // The window runs `takeover::run` inside `gui::run` right after the
+        // single-instance check (`C1B-SPEC.md`).
         match gui::run(launch) {
             Ok(()) => ExitCode::SUCCESS,
             Err(_) => {

@@ -120,6 +120,7 @@ fn is_local_navigation(url: &tauri::Url) -> bool {
 }
 
 pub fn run(launch: cli::Launch) -> tauri::Result<()> {
+    let cli_data_dir = launch.data_dir.clone();
     tauri::Builder::default()
         .manage(AtomicBool::new(launch.resume_setup))
         .manage(Accounts::default())
@@ -149,7 +150,10 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             take_setup_resume,
             set_tray_locale
         ])
-        .setup(|app| {
+        .setup(move |app| {
+            // C1B-SPEC: window runs takeover::run AFTER the single-instance check.
+            run_window_takeover(cli_data_dir.as_deref())
+                .map_err(|msg| std::io::Error::other(msg))?;
             install_tray(app.handle())?;
             let config = &app.config().app.windows[0];
             WebviewWindowBuilder::from_config(app, config)?
@@ -161,6 +165,47 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             Ok(())
         })
         .run(tauri::generate_context!())
+}
+
+fn run_window_takeover(data_dir: Option<&std::path::Path>) -> Result<(), String> {
+    use cashpilot_desktop_runtime::{
+        keychain::OsKeychain,
+        paths::{TargetOs, resolve_app_dir_and_override},
+        takeover::{
+            self, CallerRole, OsHelperRegistrar, OsProcessTable, SystemClock, TakeoverContext,
+            TakeoverState,
+        },
+    };
+    let (app_dir, custom_data_dir) = resolve_app_dir_and_override(data_dir)?;
+    let env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+    let exe = std::env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
+    let procs = OsProcessTable;
+    let registrar = OsHelperRegistrar::new(&app_dir);
+    let clock = SystemClock;
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::current(),
+        &app_dir,
+        custom_data_dir.as_deref(),
+        &env,
+        std::process::id(),
+        OsProcessTable::current_parent_pid(),
+        &exe,
+        procs.current_start_time_ms(),
+        &procs,
+        &registrar,
+        &OsKeychain,
+        &clock,
+    );
+    match takeover::run(&ctx)? {
+        out if out.state == TakeoverState::Done => Ok(()),
+        out => Err(format!(
+            "Desktop takeover refused ({}): {}",
+            out.reason, out.detail
+        )),
+    }
 }
 
 #[cfg(test)]

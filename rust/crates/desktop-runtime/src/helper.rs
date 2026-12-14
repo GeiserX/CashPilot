@@ -17,7 +17,6 @@ pub const DEFAULT_LABEL: &str = "cloud.cashpilot.desktop.helper";
 pub const WINDOWS_TASK_NAME: &str = r"CashPilot\Helper";
 pub const LINUX_UNIT_NAME: &str = "cashpilot-helper.service";
 pub const HELPER_RECORD_FILE: &str = "helper-version";
-pub const TAKEOVER_HANDOFF_MARKER: &str = ".takeover_handoff_launched";
 pub const HELPER_DESCRIPTION: &str =
     "CashPilotClub Desktop background helper (native earner supervisor)";
 
@@ -104,86 +103,6 @@ pub fn stop_and_wait(
     }
 }
 
-/// Stop any running 2.x (or older/different) background helper BEFORE the window
-/// acquires `.migrate.lock` or writes `config.json` or the database (C1, §3.7, §5.1 step 1).
-///
-/// - When `self_is_daemon` is true: **REFUSES** immediately and NEVER calls `manager.stop()`
-///   (a `--daemon` must never kill the OS service job it belongs to).
-/// - When `self_is_daemon` is false (the window): stops the 2.x helper and waits until
-///   `status()` confirms it has stopped.
-/// - Returns `Ok((was_installed, stopped_now))`.
-pub fn stop_legacy_helper_if_needed(
-    manager: &dyn HelperManager,
-    app_dir: &Path,
-    current_exe: &str,
-    current_version: &str,
-    self_is_daemon: bool,
-    timeout: Duration,
-    poll_interval: Duration,
-) -> Result<(bool, bool), String> {
-    if self_is_daemon {
-        return Err(
-            "daemon process must never stop its own service job; the window runs the takeover"
-                .to_owned(),
-        );
-    }
-    let status = manager.status()?;
-    if !status.installed && !status.running {
-        return Ok((false, false));
-    }
-    if let Some(rec) = read_helper_record(app_dir)
-        && rec.version == current_version
-        && rec.exe == current_exe
-    {
-        return Ok((status.installed, false));
-    }
-    stop_and_wait(manager, timeout, poll_interval)?;
-    Ok((status.installed, true))
-}
-
-/// Durable marker path preventing a 2.x-registered `--daemon` from relaunching
-/// the GUI window on every KeepAlive / Restart=always restart (C1).
-pub fn takeover_handoff_marker_path(app_dir: &Path) -> PathBuf {
-    app_dir.join("data").join(TAKEOVER_HANDOFF_MARKER)
-}
-
-/// Returns true when `--daemon` was started before the 3.0 window has completed
-/// the takeover (no `helper-version` yet, or `helper-version` still names an
-/// older version or different executable).
-pub fn daemon_needs_takeover(app_dir: &Path, current_exe: &str, current_version: &str) -> bool {
-    match read_helper_record(app_dir) {
-        Some(rec) => rec.version != current_version || rec.exe != current_exe,
-        None => true,
-    }
-}
-
-/// Called by `--daemon` when started by a 2.x registration before the takeover:
-/// launches the Desktop GUI window **once** (guarded by a durable marker in `data/`)
-/// so the window runs the takeover at login with no user action, and never
-/// relaunches on subsequent service-manager restarts. Does nothing to user data.
-///
-/// Returns `Ok(true)` if the window was launched on this call, `Ok(false)` if the
-/// durable marker already existed (already launched once).
-pub fn daemon_handoff_to_window_once<F>(app_dir: &Path, launch_window: F) -> Result<bool, String>
-where
-    F: FnOnce() -> Result<(), String>,
-{
-    let marker = takeover_handoff_marker_path(app_dir);
-    if marker.exists() {
-        return Ok(false);
-    }
-    write_private_atomic(&marker, b"1\n")
-        .map_err(|e| format!("failed to write takeover handoff marker: {e}"))?;
-    launch_window()?;
-    Ok(true)
-}
-
-/// Clear the durable handoff marker once the window finishes the takeover and
-/// re-registers the 3.0 helper.
-pub fn clear_takeover_handoff_marker(app_dir: &Path) {
-    let _ = fs::remove_file(takeover_handoff_marker_path(app_dir));
-}
-
 /// Escape text for XML / macOS plist nodes.
 pub fn xml_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -251,6 +170,19 @@ pub fn render_launch_agent_plist(
     stdout_path: &str,
     stderr_path: &str,
 ) -> String {
+    render_launch_agent_plist_preserving_env(label, exec_path, args, stdout_path, stderr_path, None)
+}
+
+/// Render a macOS LaunchAgent plist, preserving any `<key>EnvironmentVariables</key><dict>...</dict>`
+/// block present in an existing 2.x plist (`C1B-SPEC.md` Step 8).
+pub fn render_launch_agent_plist_preserving_env(
+    label: &str,
+    exec_path: &str,
+    args: &[String],
+    stdout_path: &str,
+    stderr_path: &str,
+    existing_plist: Option<&str>,
+) -> String {
     let mut out = String::new();
     out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     out.push_str("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n");
@@ -277,8 +209,23 @@ pub fn render_launch_agent_plist(
         "\t<key>StandardErrorPath</key>\n\t<string>{}</string>\n",
         xml_escape(stderr_path)
     ));
+    if let Some(env_block) = existing_plist.and_then(extract_plist_env_block) {
+        out.push_str(&env_block);
+        if !env_block.ends_with('\n') {
+            out.push('\n');
+        }
+    }
     out.push_str("</dict>\n</plist>\n");
     out
+}
+
+fn extract_plist_env_block(plist: &str) -> Option<String> {
+    let key_pos = plist.find("<key>EnvironmentVariables</key>")?;
+    let line_start = plist[..key_pos].rfind('\n').map_or(0, |i| i + 1);
+    let after_key = &plist[key_pos..];
+    let dict_end = after_key.find("</dict>")?;
+    let end = key_pos + dict_end + "</dict>".len();
+    Some(plist[line_start..end].to_owned())
 }
 
 /// Render a Linux systemd `--user` unit matching Go `internal/bgservice/render.go:53-66`.
@@ -423,8 +370,7 @@ impl HelperManager for OsHelperManager {
                 && out.status.success()
             {
                 st.installed = true;
-                let text = String::from_utf8_lossy(&out.stdout).to_ascii_lowercase();
-                st.running = text.contains("running");
+                st.running = query_windows_task_running(WINDOWS_TASK_NAME).unwrap_or(false);
             }
             Ok(st)
         }
@@ -668,4 +614,53 @@ impl HelperManager for OsHelperManager {
 #[allow(unsafe_code)]
 fn current_uid_string() -> String {
     unsafe { libc::getuid() }.to_string()
+}
+
+#[cfg(target_os = "windows")]
+fn query_windows_task_running(task_name: &str) -> Result<bool, String> {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+
+    let (folder, name) = match task_name.rfind('\\') {
+        Some(i) => (
+            format!("\\{}", task_name[..i].trim_matches('\\')),
+            &task_name[i + 1..],
+        ),
+        None => ("\\".to_owned(), task_name),
+    };
+    let ps_lit = |s: &str| format!("'{}'", s.replace('\'', "''"));
+    let script = format!(
+        "$ErrorActionPreference = 'Stop'\n\
+         $ProgressPreference = 'SilentlyContinue'\n\
+         [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false\n\
+         $s = New-Object -ComObject Schedule.Service\n\
+         $s.Connect()\n\
+         try {{ $task = $s.GetFolder({folder}).GetTask({name}) }} catch {{\n\
+           for ($e = $_.Exception; $e; $e = $e.InnerException) {{\n\
+             if ($e.HResult -eq -2147024894 -or $e.HResult -eq -2147024893) {{ exit 0 }}\n\
+           }}\n\
+           throw\n\
+         }}\n\
+         [Console]::Out.Write([string]$task.State)\n\
+         exit 0\n",
+        folder = ps_lit(&folder),
+        name = ps_lit(name),
+    );
+    let mut utf16_bytes = Vec::with_capacity(script.len() * 2);
+    for unit in script.encode_utf16() {
+        utf16_bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    let encoded = STANDARD.encode(utf16_bytes);
+    let out = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded])
+        .output()
+        .map_err(|e| format!("failed to query Windows task state via PowerShell: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "PowerShell task state query failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    Ok(crate::takeover::parse_windows_task_state(&text).is_running())
 }
