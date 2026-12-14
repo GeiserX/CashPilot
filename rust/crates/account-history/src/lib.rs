@@ -1,11 +1,15 @@
 //! Read a snapshot of the server's account history into the shared ledger.
 //! The caller owns the connection, migration and reporting horizon.
+//! Only the explicit [retain] operation deletes history.
 
 use std::collections::{BTreeMap, btree_map::Entry};
 use std::fmt;
 
 use cashpilot_earnings::{Day, Ledger, Reading, Stream};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
+
+mod retention;
+pub use retention::{RetainError, RetainReport, retain};
 
 #[derive(Debug)]
 pub enum Error {
