@@ -46,11 +46,13 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 - `cashpilot-socket-proxy` now uses `drumsergio/cashpilot-socket-proxy:<4.x>` with the policy baked in. A compose file that keeps the old `codeswhat/sockguard` image, a `configs:` block mounted over `/etc/sockguard/sockguard.yaml`, or an old `SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS` line will either keep the stale 3.x proxy or be refused by the 4.0 proxy.
 - `docker-compose.fleet.yml` is merged into `docker-compose.yml`.
 - The published fleet TLS port (`8443`) is commented out by default in `docker-compose.yml`. If you previously published port `8443` (for remote fleet workers or Android pinned TLS), that published port is lost when you switch to the 4.0 `docker-compose.yml` unless you uncomment the `8443` line in `cashpilot-ui`'s `ports:`.
+- `cashpilot-ui` now loads its environment from `.env` next to `docker-compose.yml` via `env_file` (`required: false`) instead of repeating every `CASHPILOT_*` variable in `environment:`. If you previously passed a custom file with `docker compose --env-file /path/to/custom.env`, Compose uses `--env-file` only for `${VAR}` interpolation and does **not** pass it to `env_file:`, so `cashpilot-ui` would lose `CASHPILOT_SECRET_KEY`, `CASHPILOT_API_KEY`, and other UI settings.
 
 **What to do.**
 1. Back up your existing `docker-compose.yml` and `.env` to a new timestamped folder (e.g. `backups/pre-4.0.0-$(date -u +%Y%m%dT%H%M%SZ)`).
-2. Replace `cashpilot-socket-proxy` with the 4.0 service definition from `docker-compose.yml` (removing the old `codeswhat/sockguard` image, the inline `configs:` block, and any `SOCKGUARD_*` bind-mount line; set `CASHPILOT_COMPOSE_DIR` and `CASHPILOT_PROXY_BIND_MOUNTS` in `.env` instead).
-3. If you used `docker-compose.fleet.yml` or published port `8443`, uncomment the `${CASHPILOT_FLEET_PORT:-8443}` line under `cashpilot-ui.ports`.
+2. If you used `docker compose --env-file /path/to/custom.env`, copy that file to `.env` next to `docker-compose.yml` so `cashpilot-ui`'s `env_file` reads it: `cp -p /path/to/custom.env .env && chmod 600 .env`.
+3. Replace `cashpilot-socket-proxy` with the 4.0 service definition from `docker-compose.yml` (removing the old `codeswhat/sockguard` image, the inline `configs:` block, and any `SOCKGUARD_*` bind-mount line; set `CASHPILOT_COMPOSE_DIR` and `CASHPILOT_PROXY_BIND_MOUNTS` in `.env` instead).
+4. If you used `docker-compose.fleet.yml` or published port `8443`, uncomment the `${CASHPILOT_FLEET_PORT:-8443}` line under `cashpilot-ui.ports`.
 
 ### Optional: switch existing installs to file-backed earner secrets
 

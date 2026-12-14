@@ -1,4 +1,4 @@
-"""B17d packaging verification tests (Matrix rows 1, 10, 14, 15, 16; §7 #1, #2, #5, #9, #10, #20, #23, #24, #46; D2, D6, D12, Q1, Q3)."""
+"""Packaging verification tests for 4.0 compose, store templates, installer, and release pin scripts."""
 
 from __future__ import annotations
 
@@ -90,6 +90,7 @@ def test_unraid_templates_and_xml_to_docker_run_translation() -> None:
     assert w_configs["CASHPILOT_EARNER_SECRETS"]["Default"] == "env"
     assert "192.168.1.100" not in w_configs["CASHPILOT_UI_URL"]["Default"]
     assert "CASHPILOT_PROXY_POLICY" not in w_configs
+    assert "CASHPILOT_COMPOSE_DIR" not in w_configs
 
     assert proxy.findtext("Repository", "").startswith("drumsergio/cashpilot-socket-proxy:")
     assert proxy.find("PostArgs") is None
@@ -160,17 +161,17 @@ def test_pin_stores_and_pin_unraid_bump_placeholders(tmp_path: Path) -> None:
 
 
 def test_readme_installer_requires_compose_224_and_f8_fresh_only_earner_secrets() -> None:
-    """D2, F6, F8(b), §7 #24."""
+    """Verify Compose 2.24+ check, fresh-only earner secrets, no CASHPILOT_COMPOSE_DIR auto-write, and 3.x template defaults."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "2.24.0" in readme
     assert "backups/pre-4.0.0-$(date" in readme
-    assert "CASHPILOT_COMPOSE_DIR=" in readme
+    assert "CASHPILOT_COMPOSE_DIR=" not in readme
     assert "CASHPILOT_EARNER_SECRETS=file" in readme
     assert 'if [[ "$fresh" -eq 1 ]]; then' in readme
     assert "check --upgrade" in readme
     assert not re.search(r"drumsergio/cashpilot(?:-[a-z-]+)?:4(?:\.[0-9]+)?(?:[^0-9]|$)", readme)
 
-    # F8(b): compose files and store templates keep the 3.x default (no :-file, no hardcoded file, no Default="file").
+    # Compose files and store templates keep the 3.x earner-secrets default.
     for rel in (
         "docker-compose.yml",
         "docker-compose.worker.yml",
@@ -179,13 +180,13 @@ def test_readme_installer_requires_compose_224_and_f8_fresh_only_earner_secrets(
         "contrib/app-stores/runtipi/cashpilot/docker-compose.yml",
     ):
         text = (ROOT / rel).read_text(encoding="utf-8")
-        assert ":-file" not in text, f"{rel} must not default CASHPILOT_EARNER_SECRETS to file (F8b)"
-        assert 'Default="file"' not in text, f"{rel} must not set Default=\"file\" (F8b)"
-        assert "CASHPILOT_EARNER_SECRETS=file" not in text, f"{rel} must not hardcode file (F8b)"
+        assert ":-file" not in text, f"{rel} must not default CASHPILOT_EARNER_SECRETS to file"
+        assert 'Default="file"' not in text, f"{rel} must not set Default=\"file\""
+        assert "CASHPILOT_EARNER_SECRETS=file" not in text, f"{rel} must not hardcode file"
 
 
 def test_no_sockguard_env_or_postargs_in_compose_or_templates_and_docs_updated() -> None:
-    """D2 Part2, 4a/4b/4c, F8, F12."""
+    """Verify no SOCKGUARD_* or 3.x PostArgs remain in compose/templates and upgrade docs cover all 4.0 steps."""
     for rel in (
         "docker-compose.yml",
         "docker-compose.worker.yml",
@@ -210,6 +211,7 @@ def test_no_sockguard_env_or_postargs_in_compose_or_templates_and_docs_updated()
     assert "/config" in upgrading and "unused" in upgrading
     assert "configs:" in upgrading and "codeswhat/sockguard" in upgrading
     assert "8443" in upgrading and "lost" in upgrading
+    assert "--env-file" in upgrading and "cp -p /path/to/custom.env .env" in upgrading
     assert "CASHPILOT_PROXY_BIND_MOUNTS" in upgrading
     assert "CASHPILOT_EARNER_SECRETS=file" in upgrading
 
@@ -217,8 +219,10 @@ def test_no_sockguard_env_or_postargs_in_compose_or_templates_and_docs_updated()
 def test_f8b_installer_sets_earner_secrets_only_on_fresh_install_and_refuses_modified_compose(
     tmp_path: Path,
 ) -> None:
-    """F6 & F8(b): fresh install writes CASHPILOT_EARNER_SECRETS=file; existing install
-    keeps its .env untouched; modified compose is refused without overwriting anything.
+    """Fresh install (no compose, no .env, no cashpilot compose volumes) writes
+    CASHPILOT_EARNER_SECRETS=file without CASHPILOT_COMPOSE_DIR; existing .env,
+    existing compose volumes, or volume-list failure do not opt in; appending to
+    an unterminated .env inserts a newline first; modified compose is refused.
     """
     import hashlib
 
@@ -245,13 +249,20 @@ def test_f8b_installer_sets_earner_secrets_only_on_fresh_install_and_refuses_mod
     curl_stub.chmod(0o755)
     docker_stub = bin_dir / "docker"
     docker_stub.write_text(
-        '#!/bin/sh\nif [ "$1" = "compose" ] && [ "$2" = "version" ]; then echo "v2.33.0"; exit 0; fi\nexit 0\n'
+        '#!/bin/sh\n'
+        'if [ "$1" = "compose" ] && [ "$2" = "version" ]; then echo "v2.33.0"; exit 0; fi\n'
+        'if [ "$1" = "volume" ] && [ "$2" = "ls" ]; then\n'
+        '  if [ -n "${STUB_VOL_FAIL:-}" ]; then exit 1; fi\n'
+        '  if [ -n "${STUB_VOLS:-}" ]; then printf "%s\\n" "$STUB_VOLS"; fi\n'
+        '  exit 0\n'
+        'fi\n'
+        'exit 0\n'
     )
     docker_stub.chmod(0o755)
 
     env = {"PATH": f"{bin_dir}:/usr/bin:/bin"}
 
-    # 1. Fresh install: no docker-compose.yml yet -> writes CASHPILOT_EARNER_SECRETS=file.
+    # 1. Truly fresh install -> writes CASHPILOT_EARNER_SECRETS=file and NOT CASHPILOT_COMPOSE_DIR.
     fresh_dir = tmp_path / "fresh"
     fresh_dir.mkdir()
     res_fresh = subprocess.run(
@@ -264,28 +275,73 @@ def test_f8b_installer_sets_earner_secrets_only_on_fresh_install_and_refuses_mod
     )
     assert res_fresh.returncode == 0, res_fresh.stderr
     fresh_env = (fresh_dir / "cashpilot" / ".env").read_text(encoding="utf-8")
-    assert "CASHPILOT_EARNER_SECRETS=file\n" in fresh_env
-    assert "CASHPILOT_COMPOSE_DIR=" in fresh_env
+    assert fresh_env == "CASHPILOT_EARNER_SECRETS=file\n"
+    assert "CASHPILOT_COMPOSE_DIR" not in fresh_env
 
-    # 2. Existing install with matching compose: .env does NOT gain CASHPILOT_EARNER_SECRETS=file.
-    existing_dir = tmp_path / "existing"
-    (existing_dir / "cashpilot").mkdir(parents=True)
-    (existing_dir / "cashpilot" / "docker-compose.yml").write_bytes(asset_content)
-    (existing_dir / "cashpilot" / ".env").write_text("CASHPILOT_UI_PORT=8088\n", encoding="utf-8")
-    res_existing = subprocess.run(
+    # 2. Existing .env (even with no docker-compose.yml yet) -> NOT fresh, does not opt in.
+    env_only_dir = tmp_path / "env_only"
+    (env_only_dir / "cashpilot").mkdir(parents=True)
+    (env_only_dir / "cashpilot" / ".env").write_text("CASHPILOT_UI_PORT=8088", encoding="utf-8")
+    res_env_only = subprocess.run(
         ["bash", "-c", script_test],
-        cwd=existing_dir,
+        cwd=env_only_dir,
         env=env,
         capture_output=True,
         text=True,
         check=False,
     )
-    assert res_existing.returncode == 0, res_existing.stderr
-    existing_env = (existing_dir / "cashpilot" / ".env").read_text(encoding="utf-8")
-    assert existing_env == "CASHPILOT_UI_PORT=8088\n"
-    assert "CASHPILOT_EARNER_SECRETS" not in existing_env
+    assert res_env_only.returncode == 0, res_env_only.stderr
+    assert (env_only_dir / "cashpilot" / ".env").read_text(encoding="utf-8") == "CASHPILOT_UI_PORT=8088"
 
-    # 3. Existing modified compose: refused with non-zero exit, original file untouched.
+    # 3. Existing cashpilot compose-project volume -> NOT fresh, does not opt in.
+    vol_dir = tmp_path / "has_vol"
+    vol_dir.mkdir()
+    res_vol = subprocess.run(
+        ["bash", "-c", script_test],
+        cwd=vol_dir,
+        env={**env, "STUB_VOLS": "cashpilot_cashpilot_data"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_vol.returncode == 0, res_vol.stderr
+    assert not (vol_dir / "cashpilot" / ".env").exists()
+
+    # 4. docker volume ls failure ("can't tell") -> does NOT opt in.
+    vol_fail_dir = tmp_path / "vol_fail"
+    vol_fail_dir.mkdir()
+    res_vol_fail = subprocess.run(
+        ["bash", "-c", script_test],
+        cwd=vol_fail_dir,
+        env={**env, "STUB_VOL_FAIL": "1"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_vol_fail.returncode == 0, res_vol_fail.stderr
+    assert not (vol_fail_dir / "cashpilot" / ".env").exists()
+
+    # 5. Trailing-newline guard: appending to a non-empty .env without trailing newline inserts '\n' first.
+    append_block = re.search(
+        r'if ! grep -q \'\^CASHPILOT_EARNER_SECRETS=\' \.env; then\n(.*?)\n    fi',
+        script,
+        re.S,
+    )
+    assert append_block is not None
+    nl_dir = tmp_path / "no_trailing_nl"
+    nl_dir.mkdir()
+    (nl_dir / ".env").write_text("CASHPILOT_UI_PORT=8088", encoding="utf-8")
+    res_nl = subprocess.run(
+        ["bash", "-eu", "-c", append_block.group(0)],
+        cwd=nl_dir,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_nl.returncode == 0, res_nl.stderr
+    assert (nl_dir / ".env").read_text(encoding="utf-8") == "CASHPILOT_UI_PORT=8088\nCASHPILOT_EARNER_SECRETS=file\n"
+
+    # 6. Existing modified compose: refused with non-zero exit, original file untouched.
     mod_dir = tmp_path / "modified"
     (mod_dir / "cashpilot").mkdir(parents=True)
     (mod_dir / "cashpilot" / "docker-compose.yml").write_text("# custom compose\n", encoding="utf-8")

@@ -329,14 +329,18 @@ def test_the_casaos_simulation_can_fail():
 
 @pytest.mark.parametrize("compose", WORKER_COMPOSE, ids=_ids(WORKER_COMPOSE))
 def test_the_store_proxy_pin_matches_the_root_compose(compose):
-    """Store packages pin drumsergio/cashpilot-socket-proxy to the exact release matching UI & worker."""
+    """Store packages pin UI, worker, and socket-proxy to the exact same release tag."""
     root = _load(ROOT / "docker-compose.yml")["services"]["cashpilot-socket-proxy"]["image"]
     root_series = _tag(root)
-    pins = {svc["image"] for svc in _services(compose).values() if _is_proxy(svc)}
-    assert len(pins) == 1, f"{compose}: expected 1 proxy image, got {sorted(pins)}"
-    pin = next(iter(pins))
-    assert pin.startswith("drumsergio/cashpilot-socket-proxy:")
-    assert _tag(pin).startswith(f"{root_series}."), f"{compose}: proxy {pin} does not match root series {root_series}"
+    doc = _load(compose)
+    ui_tag = _cashpilot_tag(compose)
+    worker_tags = {_tag(i) for i in _images(doc) if i.startswith("drumsergio/cashpilot-worker:")}
+    proxy_images = {svc["image"] for svc in _services(compose).values() if _is_proxy(svc)}
+    assert proxy_images == {f"drumsergio/cashpilot-socket-proxy:{ui_tag}"}, (
+        f"{compose}: proxy {sorted(proxy_images)} must match UI tag {ui_tag}"
+    )
+    assert worker_tags == {ui_tag}, f"{compose}: worker {sorted(worker_tags)} must match UI tag {ui_tag}"
+    assert ui_tag.startswith(f"{root_series}."), f"{compose}: tag {ui_tag} does not match root series {root_series}"
 
 
 def _run_migration_entrypoint(tmp_path, migrate="true"):

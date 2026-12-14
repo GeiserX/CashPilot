@@ -29,7 +29,7 @@ def installer(tmp_path):
     tools.mkdir()
     for name, content in {
         "curl": 'printf "%s" "$COMPOSE_FIXTURE" > "${@: -1}"',
-        "docker": 'if [ "$1" = "compose" ] && [ "$2" = "version" ]; then echo "v2.33.0"; exit 0; fi\nprintf "%s\\n" "$*" >> "$INSTALL_LOG"',
+        "docker": 'if [ "$1" = "compose" ] && [ "$2" = "version" ]; then echo "v2.33.0"; exit 0; fi\nif [ "$1" = "volume" ] && [ "$2" = "ls" ]; then exit 0; fi\nprintf "%s\\n" "$*" >> "$INSTALL_LOG"',
     }.items():
         executable = tools / name
         executable.write_text(f"#!/usr/bin/env bash\n{content}\n", encoding="utf-8")

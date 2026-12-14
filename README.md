@@ -94,8 +94,12 @@ fi
 mkdir -p cashpilot
 cd cashpilot
 fresh=0
+if [[ ! -e docker-compose.yml && ! -L docker-compose.yml && ! -e .env && ! -L .env ]]; then
+    if existing_vols=$(docker volume ls -q --filter label=com.docker.compose.project=cashpilot 2>/dev/null) && [[ -z "$existing_vols" ]]; then
+        fresh=1
+    fi
+fi
 if [[ ! -e docker-compose.yml && ! -L docker-compose.yml ]]; then
-    fresh=1
     tmp=$(mktemp -d .install.XXXXXX)
     trap 'rm -rf "$tmp"' EXIT
     curl --proto '=https' --proto-redir '=https' --fail --silent --show-error \
@@ -112,8 +116,10 @@ fi
 
 if [[ "$fresh" -eq 1 ]]; then
     touch .env
-    grep -q '^CASHPILOT_COMPOSE_DIR=' .env || printf 'CASHPILOT_COMPOSE_DIR=%s\n' "$PWD" >> .env
-    grep -q '^CASHPILOT_EARNER_SECRETS=' .env || printf 'CASHPILOT_EARNER_SECRETS=file\n' >> .env
+    if ! grep -q '^CASHPILOT_EARNER_SECRETS=' .env; then
+        [[ ! -s .env ]] || [[ -z "$(tail -c 1 .env)" ]] || printf '\n' >> .env
+        printf 'CASHPILOT_EARNER_SECRETS=file\n' >> .env
+    fi
 fi
 
 docker compose -f docker-compose.yml pull --quiet
