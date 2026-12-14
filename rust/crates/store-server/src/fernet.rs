@@ -869,7 +869,7 @@ fn write_synced_temp_key(parent: &Path, encoded: &str) -> Result<PathBuf, String
 /// `AlreadyExists` rather than overwriting), unlink the temp file, then fsync parent dir.
 /// Never creates the final `.fernet_key` name before the complete key is fsynced.
 fn write_key_file(path: &Path, encoded: &str) -> Result<WriteKeyOutcome, String> {
-    write_key_file_inner(path, encoded, None)
+    write_key_file_inner(path, encoded, None, None)
 }
 
 #[cfg(feature = "fault-injection")]
@@ -879,12 +879,13 @@ pub(crate) fn write_key_file_with_fault(
     encoded: &str,
     fault: Option<KeyPublishFault>,
 ) -> Result<(), String> {
-    write_key_file_inner(path, encoded, fault).map(|_| ())
+    write_key_file_inner(path, encoded, None, fault).map(|_| ())
 }
 
 fn write_key_file_inner(
     path: &Path,
     encoded: &str,
+    held_lock: Option<&fs::File>,
     #[cfg(feature = "fault-injection")] fault: Option<KeyPublishFault>,
     #[cfg(not(feature = "fault-injection"))] _fault: Option<()>,
 ) -> Result<WriteKeyOutcome, String> {
@@ -926,20 +927,26 @@ fn write_key_file_inner(
         }
         // F3: On filesystems without hard-link support (EPERM/ENOTSUP), fall back to a
         // locked no-replace rename so we still never clobber an existing key or expose a partial one.
+        // If the caller already holds `.fernet_key.lock`, reuse it instead of re-locking (which
+        // would self-deadlock on flock).
         Err(err)
             if matches!(
                 err.kind(),
                 io::ErrorKind::PermissionDenied | io::ErrorKind::Unsupported
             ) =>
         {
-            let _lock = match lock_fernet_key_file(parent) {
-                Ok(l) => l,
-                Err(lock_err) => {
-                    let _ = fs::remove_file(&tmp_path);
-                    return Err(format!(
-                        "failed to publish key file {} after hard-link fallback ({lock_err})",
-                        path.display()
-                    ));
+            let _acquired_lock = if held_lock.is_some() {
+                None
+            } else {
+                match lock_fernet_key_file(parent) {
+                    Ok(l) => Some(l),
+                    Err(lock_err) => {
+                        let _ = fs::remove_file(&tmp_path);
+                        return Err(format!(
+                            "failed to publish key file {} after hard-link fallback ({lock_err})",
+                            path.display()
+                        ));
+                    }
                 }
             };
             match fs::symlink_metadata(path) {
@@ -1009,15 +1016,24 @@ fn lock_fernet_key_file(parent: &Path) -> Result<fs::File, String> {
 /// Takes an exclusive flock on `.fernet_key.lock` around check-empty + write + rename so two
 /// concurrent starters cannot clobber each other's newly generated key.
 fn replace_empty_key_file(path: &Path, encoded: &str) -> Result<WriteKeyOutcome, String> {
+    replace_empty_key_file_inner(path, encoded, None)
+}
+
+fn replace_empty_key_file_inner(
+    path: &Path,
+    encoded: &str,
+    #[cfg(feature = "fault-injection")] fault: Option<KeyPublishFault>,
+    #[cfg(not(feature = "fault-injection"))] fault: Option<()>,
+) -> Result<WriteKeyOutcome, String> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let _lock = lock_fernet_key_file(parent)?;
+    let lock = lock_fernet_key_file(parent)?;
 
     match read_key_file(path) {
         Ok(raw) if !raw.trim().is_empty() => return Ok(WriteKeyOutcome::AlreadyExists),
         Ok(_) => {}
         Err(cashpilot_config::secrets::FileError::Io(io::ErrorKind::NotFound)) => {
-            // Another process unlinked the empty file; publish with no-clobber.
-            return write_key_file(path, encoded);
+            // Another process unlinked the empty file; publish with no-clobber while keeping our lock.
+            return write_key_file_inner(path, encoded, Some(&lock), fault);
         }
         Err(_) => {
             return Err(format!(
@@ -1352,6 +1368,7 @@ mod tests {
         let outcome = write_key_file_inner(
             &data_key,
             k1.as_base64(),
+            None,
             Some(KeyPublishFault::LinkUnsupported),
         )
         .expect("LinkUnsupported must fall back to no-replace rename");
@@ -1363,6 +1380,7 @@ mod tests {
         let outcome2 = write_key_file_inner(
             &data_key,
             k2.as_base64(),
+            None,
             Some(KeyPublishFault::LinkUnsupported),
         )
         .expect("existing key under fallback must return AlreadyExists");
@@ -1380,6 +1398,7 @@ mod tests {
         let err = write_key_file_inner(
             &blocked_key,
             k1.as_base64(),
+            None,
             Some(KeyPublishFault::PublishFailed),
         )
         .unwrap_err();
@@ -1389,5 +1408,45 @@ mod tests {
         );
         assert!(!blocked_key.exists());
         assert!(!has_temp_key_files(dir2.path()));
+    }
+
+    /// Regression test for self-deadlock: if `.fernet_key` was empty and then unlinked before
+    /// `replace_empty_key_file` reaches `read_key_file` (`NotFound`), AND `hard_link` fails with
+    /// `LinkUnsupported`, the F3 fallback must NOT re-lock `.fernet_key.lock` on a new fd.
+    #[cfg(feature = "fault-injection")]
+    #[test]
+    fn f3_replace_empty_key_file_not_found_with_link_unsupported_does_not_deadlock() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let dir = tempfile::tempdir().unwrap();
+        let data_key = dir.path().join(FERNET_KEY_FILENAME);
+        // Simulate an empty .fernet_key that was removed just before the NotFound branch.
+        fs::write(&data_key, "").unwrap();
+        fs::remove_file(&data_key).unwrap();
+
+        let key = FernetKey::generate().unwrap();
+        let encoded = key.as_base64().to_owned();
+        let path_clone = data_key.clone();
+
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let res = replace_empty_key_file_inner(
+                &path_clone,
+                &encoded,
+                Some(KeyPublishFault::LinkUnsupported),
+            );
+            let _ = tx.send(res);
+        });
+
+        let outcome = rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect(
+                "replace_empty_key_file deadlocked when NotFound fell back under LinkUnsupported",
+            )
+            .expect("replace_empty_key_file should succeed via locked no-replace rename");
+        assert_eq!(outcome, WriteKeyOutcome::Written);
+        assert_eq!(fs::read_to_string(&data_key).unwrap(), key.as_base64());
+        assert!(!has_temp_key_files(dir.path()));
     }
 }
