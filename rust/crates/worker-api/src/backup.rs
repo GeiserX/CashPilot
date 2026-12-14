@@ -85,7 +85,7 @@ fn catalog(slug: &str, obs: &Value) -> Catalog {
             }),
             "mysterium" => json!({
                 "targets":{"/var/lib/mysterium-node":"mysterium-data"},
-                "image":"mysteriumnetwork/myst:1.39.9-alpine@sha256:f89347d244efeeaf29555e876404cf8aebcd41561c5cbed06c365ba64beb8564",
+                "image":"mysteriumnetwork/myst:1.42.0-alpine@sha256:2d76ea87229a8cabcebd79cd2fe6bda6b41c45d159d5a710a8c6eda06fc5bd23",
                 "command":"--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=${UDP_PORTS} service --agreed-terms-and-conditions",
                 "env":["UI_ADDRESS","UDP_PORTS"], "cap_add":["NET_ADMIN","SETUID","SETGID"], "devices":["/dev/net/tun"], "fence_gated":true
             }),
