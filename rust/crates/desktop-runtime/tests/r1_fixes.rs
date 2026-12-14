@@ -682,8 +682,10 @@ fn r1_minor31_desktop_1x_messages_direct_to_4_0() {
     let tmp = TempDir::new().unwrap();
 
     let value = format!("fixture-{}-{}", "1x", 31);
-    let mut cfg = DesktopConfig::default();
-    cfg.raw_fleet_api_key = value;
+    let cfg = DesktopConfig {
+        raw_fleet_api_key: value,
+        ..Default::default()
+    };
     let msg = detect_desktop_1x(tmp.path(), &cfg).unwrap();
     assert!(
         msg.contains("2.3.0") && msg.contains("upgrade to 4.0"),
