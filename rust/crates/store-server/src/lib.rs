@@ -230,25 +230,6 @@ pub(crate) fn columns(db: &Connection, table: &str) -> rusqlite::Result<HashSet<
         .collect()
 }
 
-// Table names, column names and definitions are all internal SQL literals.
-// Return the original layout for migrations that depend on column presence.
-fn add_missing(
-    db: &Connection,
-    table: &str,
-    additions: &[(&str, &str)],
-) -> rusqlite::Result<HashSet<String>> {
-    let before = columns(db, table)?;
-    for &(name, definition) in additions {
-        if !before.contains(name) {
-            db.execute(
-                &format!("ALTER TABLE {table} ADD COLUMN {name} {definition}"),
-                [],
-            )?;
-        }
-    }
-    Ok(before)
-}
-
 pub(crate) fn deduplicate_earnings(db: &Connection) -> rusqlite::Result<()> {
     let indexed: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master
@@ -286,7 +267,8 @@ pub(crate) fn deduplicate_earnings(db: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-pub(crate) fn migrate_workers(db: &Connection) -> Result<(), MigrationError> {
+pub(crate) fn migrate_workers(db: &Connection) -> Result<Vec<String>, MigrationError> {
+    let mut applied = Vec::new();
     let before = columns(db, "workers")?;
     if !before.contains("client_id") {
         // Only the legacy layout can be projected without losing columns.
@@ -334,8 +316,9 @@ pub(crate) fn migrate_workers(db: &Connection) -> Result<(), MigrationError> {
              ALTER TABLE workers_new RENAME TO workers;
              CREATE INDEX IF NOT EXISTS idx_workers_status ON workers (status);"
         ))?;
+        applied.push("workers.client_id".to_owned());
     }
-    let old = add_missing(
+    let old = add_missing_recorded(
         db,
         "workers",
         &[
@@ -344,6 +327,7 @@ pub(crate) fn migrate_workers(db: &Connection) -> Result<(), MigrationError> {
             ("key_confirmed", "INTEGER NOT NULL DEFAULT 0"),
             ("key_issued_at", "TEXT"),
         ],
+        &mut applied,
     )?;
     if !old.contains("key_issued_at") {
         db.execute(
@@ -352,7 +336,7 @@ pub(crate) fn migrate_workers(db: &Connection) -> Result<(), MigrationError> {
             [],
         )?;
     }
-    Ok(())
+    Ok(applied)
 }
 
 fn add_missing_recorded(

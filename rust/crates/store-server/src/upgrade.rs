@@ -174,37 +174,50 @@ pub(crate) fn upgrade_in_tx(
         deduplicate_earnings(tx)?;
     }
 
-    // 1. Base v21 tables (strictly additive via CREATE TABLE IF NOT EXISTS)
+    // 1. Base v21 tables and v22 earning_accounts tables (strictly additive via CREATE TABLE IF NOT EXISTS)
+    // Create v22 tables before any `config` write so existing `rotate_collector_*` triggers never
+    // reference a missing `collector_accounts` table during partial-schema repair.
     tx.execute_batch(SCHEMA)?;
+    tx.execute_batch(V22_TABLES_SQL)?;
     if !tables.contains("image_updates") {
         let settings = if tables.is_empty() {
             r#"{"mode": "auto", "hour": 4}"#
         } else {
             r#"{"mode": "off", "hour": 4, "offer": true}"#
         };
-        tx.execute(
+        // CR #12: record `seed_image_updates` only if the insert actually wrote a row.
+        let inserted = tx.execute(
             "INSERT OR IGNORE INTO config (key, value) VALUES ('image_updates', ?1)",
             [settings],
         )?;
-        applied.push("seed_image_updates".to_owned());
+        if inserted > 0 {
+            applied.push("seed_image_updates".to_owned());
+        }
     }
 
-    // 2. v21 worker & column guards (m5: record all added columns and payout evidence reset)
-    let had_client_id = tables.contains("workers") && columns(tx, "workers")?.contains("client_id");
-    migrate_workers(tx)?;
-    if tables.contains("workers") && !had_client_id {
-        applied.push("workers.client_id".to_owned());
-    }
+    // 2. v21 worker & column guards (m5, CR #13: record all added worker columns and column changes)
+    let worker_changes = migrate_workers(tx)?;
+    applied.extend(worker_changes);
 
     let had_account_id = columns(tx, "earnings")?.contains("account_id");
     let col_changes = migrate_columns(tx, previous)?;
     applied.extend(col_changes);
 
-    // 3. v22 earning_accounts additive tables, column, 4-column index, triggers & backfill
-    let had_source_accounts = tables.contains("source_accounts");
-    tx.execute_batch(V22_TABLES_SQL)?;
-    if !had_source_accounts {
-        applied.push("v22.earning_accounts_tables".to_owned());
+    // 3. v22 earning_accounts repair recording, column, 4-column index, triggers & backfill
+    // CR #13: record each repaired table/trigger individually even when sibling objects exist.
+    let existing_triggers: HashSet<String> = tx
+        .prepare("SELECT name FROM sqlite_master WHERE type='trigger'")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for tbl in [
+        "source_accounts",
+        "node_sources",
+        "account_rules",
+        "collector_accounts",
+    ] {
+        if !tables.contains(tbl) {
+            applied.push(format!("v22.table.{tbl}"));
+        }
     }
     if !had_account_id {
         tx.execute_batch("ALTER TABLE earnings ADD COLUMN account_id TEXT NOT NULL DEFAULT '';")?;
@@ -212,9 +225,28 @@ pub(crate) fn upgrade_in_tx(
     }
     ensure_v22_earnings_index(tx, &mut applied)?;
     tx.execute_batch(V22_TRIGGERS_SQL)?;
+    for trg in [
+        "register_earning_account",
+        "retire_collector",
+        "rotate_collector_insert",
+        "rotate_collector_UPDATE",
+        "rotate_collector_DELETE",
+    ] {
+        if !existing_triggers.contains(trg) {
+            applied.push(format!("v22.trigger.{trg}"));
+        }
+    }
+    // CR #19: plain INSERT with anti-join (matching account-schema) so any PK/constraint failure
+    // aborts and rolls back the upgrade instead of silently skipping registration.
     let registered = tx.execute(
-        "INSERT OR IGNORE INTO source_accounts(platform, source, account_id)
-         SELECT DISTINCT platform, source, account_id FROM earnings",
+        "INSERT INTO source_accounts(platform, source, account_id)
+         SELECT DISTINCT e.platform, e.source, e.account_id FROM earnings e
+         WHERE NOT EXISTS (
+             SELECT 1 FROM source_accounts a
+             WHERE a.platform = e.platform
+               AND a.source = e.source
+               AND a.account_id = e.account_id
+         )",
         [],
     )?;
     if registered > 0 {
@@ -259,13 +291,36 @@ pub(crate) fn upgrade_in_tx(
     })
 }
 
+/// CR #14: Validate that `idx_earnings_platform_source_date` is unique, non-partial, and covers
+/// `(platform, source, account_id, date)` in exact order. Repair any partial/non-unique/wrong
+/// index inside the transaction; if duplicate rows prevent uniqueness, SQLite fails and rolls back.
 fn ensure_v22_earnings_index(tx: &Connection, applied: &mut Vec<String>) -> rusqlite::Result<()> {
-    let fields: Vec<String> = tx
-        .prepare("PRAGMA index_info(idx_earnings_platform_source_date)")?
-        .query_map([], |row| row.get(2))?
-        .collect::<rusqlite::Result<_>>()?;
+    let mut is_valid_unique_full = false;
+    {
+        let mut stmt = tx.prepare("PRAGMA index_list(earnings)")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let name: String = row.get(1)?;
+            let unique: i32 = row.get(2)?;
+            let partial: i32 = row.get(4)?;
+            if name == "idx_earnings_platform_source_date" && unique == 1 && partial == 0 {
+                is_valid_unique_full = true;
+                break;
+            }
+        }
+    }
+    let fields: Vec<String> = if is_valid_unique_full {
+        tx.prepare("PRAGMA index_info(idx_earnings_platform_source_date)")?
+            .query_map([], |row| row.get(2))?
+            .collect::<rusqlite::Result<_>>()?
+    } else {
+        Vec::new()
+    };
     let expected = ["platform", "source", "account_id", "date"];
-    if fields.len() != expected.len() || fields.iter().zip(expected).any(|(a, b)| a != b) {
+    if !is_valid_unique_full
+        || fields.len() != expected.len()
+        || fields.iter().zip(expected).any(|(a, b)| a != b)
+    {
         tx.execute_batch(
             "DROP INDEX IF EXISTS idx_earnings_platform_date;
              DROP INDEX IF EXISTS idx_earnings_platform_source_date;
