@@ -6,7 +6,16 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+aes = "0.9"
+base64 = "0.22"
+cbc = { version = "0.2", features = ["alloc", "block-padding"] }
+getrandom = "0.4"
+hmac = "0.13"
 rusqlite = { version = "0.37", features = ["bundled"] }
+sha2 = "0.11"
+subtle = "2"
 
 [dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 tempfile = "3"
