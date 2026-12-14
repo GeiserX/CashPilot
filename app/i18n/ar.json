@@ -663,6 +663,10 @@
     "text": "العامل {id}",
     "source": "3e470d3ae39b"
   },
+  "alert.retention": {
+    "text": "توقّف الاحتفاظ بالبيانات: حذف الأرباح القديمة سيغيّر {figure} لـ {platform}{day, select, none {} other { في {day}}}. لم يُحذف شيء. أبلغ عنه: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
+  },
   "alert.stall": {
     "text": "أرسل {name} على {box} {sent} في الساعة طوال {hours, plural, zero {# ساعة} one {ساعة واحدة} two {ساعتين} few {# ساعات} many {# ساعة} other {# ساعة}}؛ بينما أرسلت نسخه الأخرى {peers} في الساعة. إنه يعمل لكنه لا يتلقى أي عمل تقريبًا: اطّلع على سجلاته، وأعد تشغيله من لوحة التحكم إذا استمر ذلك. لا يعيد CashPilotClub تشغيله من تلقاء نفسه.",
     "source": "aab0bff553da"
@@ -2306,6 +2310,10 @@
   "app.bell.s.quiet": {
     "text": " — توقف عن النشاط",
     "source": "854f5e7992e6"
+  },
+  "app.bell.s.retention": {
+    "text": " — توقّف الاحتفاظ بالبيانات",
+    "source": "73ea80a7aa18"
   },
   "app.bell.s.runs_nowhere": {
     "text": " — لا تعمل في أي مكان",

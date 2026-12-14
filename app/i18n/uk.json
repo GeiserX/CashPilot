@@ -663,6 +663,10 @@
     "text": "воркер {id}",
     "source": "3e470d3ae39b"
   },
+  "alert.retention": {
+    "text": "Зберігання зупинено: видалення старих доходів змінило б {figure} для {platform}{day, select, none {} other { за {day}}}. Нічого не видалено. Повідомте: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
+  },
   "alert.stall": {
     "text": "{name} на {box} надсилає {sent} на годину вже {hours, plural, one {# годину} few {# години} many {# годин} other {# години}}; його інші копії надсилали {peers} на годину. Він працює, але майже не отримує роботи: перегляньте його журнали і, якщо це триватиме, перезапустіть його з панелі. CashPilotClub не перезапускає його сам.",
     "source": "aab0bff553da"
@@ -2306,6 +2310,10 @@
   "app.bell.s.quiet": {
     "text": " — замовк",
     "source": "854f5e7992e6"
+  },
+  "app.bell.s.retention": {
+    "text": " — зберігання даних зупинено",
+    "source": "73ea80a7aa18"
   },
   "app.bell.s.runs_nowhere": {
     "text": " — ніде не працює",

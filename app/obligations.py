@@ -299,19 +299,14 @@ def _settle(
 
 
 def account_url(svc: dict[str, Any]) -> str:
-    """Where a reminder sends the user: the account dashboard, or the website.
+    """The page an account in use opens: cashout.dashboard_url, or nothing.
 
-    A referral provider never falls back to its website: that page signs a
-    new user up without the referral, and a user with an account there needs
-    the dashboard. With no dashboard in the catalog it gets no link.
-    """
+    Never the website or signup_url: for a referral provider those are the
+    referral link, which is for someone with no account yet. app.js
+    accountLink() is the same rule; tests/test_account_link.py holds the two to
+    it on every catalog entry."""
     cashout = svc.get("cashout") if isinstance(svc.get("cashout"), dict) else {}
-    ref = svc.get("referral") if isinstance(svc.get("referral"), dict) else {}
-    if cashout.get("dashboard_url"):
-        return str(cashout["dashboard_url"])
-    if ref.get("code") and ref.get("signup_url"):
-        return ""
-    return str(svc.get("website") or "")
+    return str(cashout.get("dashboard_url") or "")
 
 
 def _rule_items(svc: dict[str, Any], facts: ServiceFacts, state: dict, today: date, out: Evaluation) -> list[Item]:

@@ -663,6 +663,10 @@
     "text": "워커 {id}",
     "source": "3e470d3ae39b"
   },
+  "alert.retention": {
+    "text": "데이터 보존 중지: 오래된 수익을 삭제하면 {platform}의 {figure}{day, select, none {} other {({day})}}이(가) 바뀝니다. 아무것도 삭제하지 않았습니다. 신고: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
+  },
   "alert.stall": {
     "text": "{box}의 {name}이(가) {hours, plural, other {#시간}} 동안 시간당 {sent}씩 보냈습니다. 다른 사본들은 시간당 {peers}씩 보냈습니다. 실행은 되지만 작업을 거의 받지 못하고 있습니다. 로그를 확인하고, 이런 현상이 계속되면 대시보드에서 다시 시작하십시오. CashPilotClub은 이를 스스로 다시 시작하지 않습니다.",
     "source": "aab0bff553da"
@@ -2306,6 +2310,10 @@
   "app.bell.s.quiet": {
     "text": " — 조용해짐",
     "source": "854f5e7992e6"
+  },
+  "app.bell.s.retention": {
+    "text": " — 데이터 보존 중지",
+    "source": "73ea80a7aa18"
   },
   "app.bell.s.runs_nowhere": {
     "text": " — 어디에서도 실행 안 됨",

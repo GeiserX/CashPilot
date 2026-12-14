@@ -3489,6 +3489,16 @@ const CP = (() => {
     return Number.isNaN(n) ? undefined : n;
   }
 
+  // The page an account in use opens: the provider's dashboard, or nothing.
+  // Never the website or signup_url: for a referral provider those are the
+  // referral link, which is for someone with no account yet. accountLink()
+  // still hides it until the service is in use. The server's
+  // obligations.account_url() is the same rule; tests/test_account_link.py
+  // holds the two to it on every catalog entry.
+  function dashboardLink(svc) {
+    return accountLink(svc, svc && svc.cashout && svc.cashout.dashboard_url);
+  }
+
   function renderServiceRow(svc, bk) {
     const isExternal = svc.container_status === 'external';
     const isMissing = svc.container_status === 'missing';
@@ -3498,14 +3508,14 @@ const CP = (() => {
     const details = svc.instance_details || [];
     const isMulti = details.length > 1;
 
-    // Service name — linked to the provider dashboard. Every row here is in use
-    // (svc.in_use), so a referral provider without a dashboard gets no link: its
-    // website would be a second way to sign up. Others fall back to the website.
+    // Service name — linked to the provider dashboard, or plain text when the catalog has none.
+    // Every row here is deployed or marked external, so its user nearly always has an account;
+    // one who deployed first (MystNodes) still finds Sign Up in the service's detail dialog.
     const name = escapeHtml(svc.name);
-    const dashUrl = accountLink(svc, svc.cashout && svc.cashout.dashboard_url) || (hasReferral(svc) ? '' : svc.website || '');
+    const nameLink = dashboardLink(svc);
     const nameTitle = t('app.row.open_dashboard');
-    const nameHtml = dashUrl
-      ? `<a href="${escapeHtml(dashUrl)}" target="_blank" rel="noopener" title="${nameTitle}" class="svc-name">${name}</a>`
+    const nameHtml = nameLink
+      ? `<a href="${escapeHtml(nameLink)}" target="_blank" rel="noopener" title="${nameTitle}" class="svc-name">${name}</a>`
       : `<span class="svc-name">${name}</span>`;
 
     // Subtitle: image for Docker, empty for external
@@ -3654,13 +3664,14 @@ const CP = (() => {
       <span class="payout-label">${pctToMin.toFixed(0)}%</span>
     ` : '<span class="muted">&mdash;</span>';
 
-    // Payout (claim) button — always visible in main row
-    // The dialog shows the cashout text too, which says where to cash out
-    // when there is no dashboard to link.
-    const claimTitle = co.dashboard_url || co.notes
+    // Payout (claim) button — always visible in main row. Cashout notes alone
+    // open it: the modal shows the steps, and its dashboard button only when
+    // there is a dashboard URL.
+    const claimable = Boolean(co.dashboard_url || (co.notes && co.notes.trim()));
+    const claimTitle = claimable
       ? (eligible ? t('app.row.cash_out') : t('app.row.payout_details'))
       : t('app.row.no_payout_info');
-    const claimDisabled = !co.dashboard_url && !co.notes;
+    const claimDisabled = !claimable;
     const claimBtn = `<button class="btn btn-icon ${eligible ? 'btn-success' : ''}" data-action="openClaimModal" data-a1="${escapeHtml(svc.slug)}" title="${claimTitle}"${claimDisabled ? ' disabled' : ''}>
            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
          </button>`;
@@ -9622,6 +9633,8 @@ const CP = (() => {
         const isStall = a.kind === 'stall';
         // An app image update that was undone, failed or waits (app/image_updates.py): see the Fleet page.
         const isImageUpdate = a.kind === 'image_update';
+        // Data retention stopped because a purge would change a report (main._run_data_retention): no credential fixes it.
+        const isRetention = a.kind === 'retention';
         // A catalog deadline or the yearly tax export (main._reminder_bell): act on the provider's page.
         const isReminder = a.kind === 'reminder';
         const isDeadline = isReminder && a.category === 'deadline';
@@ -9650,6 +9663,7 @@ const CP = (() => {
           : isDocker ? t('app.bell.s.docker')
           : isStall ? t('app.bell.s.stall')
           : isImageUpdate ? t('app.bell.s.image_update')
+          : isRetention ? t('app.bell.s.retention')
           : isDisabled ? t('app.bell.s.disabled')
           : isMissing ? (a.everywhere === false ? t('app.bell.s.gone_from_box') : a.everywhere ? t('app.bell.s.runs_nowhere') : t('app.bell.s.missing'))
           : isQuiet ? t('app.bell.s.quiet')
@@ -9665,7 +9679,7 @@ const CP = (() => {
         const collectorAction = isCollectorProblem(a) ? attention.get(a.platform)?.action : null;
         const showFix = !isPayout && !isNotice && !isTransient && !isShape && _isOwner
           && !isContainer && !isMissing && !isActivity && !isProxyCap
-          && !isStall && !isImageUpdate && !isProxied && !isDocker && !isReminder
+          && !isStall && !isImageUpdate && !isProxied && !isDocker && !isReminder && !isRetention
           && (collectorAction === 'credentials' || collectorAction === null);
         const key = isDeadline ? pollKey('reminder', a.slug, a.rule, a.occurrence)
           : pollKey(a.kind || 'collector', a.focus_id ?? a.platform, isExpiring ? 'forecast' : '');
