@@ -121,15 +121,35 @@ row8_out=$(docker_local run --rm --pull=never --network=none \
     exit 1
 }
 
+row8_custom_err="$scratch/row8_custom.stderr"
 row8_custom=$(docker_local run --rm --pull=never --network=none \
     -e CASHPILOT_DATA_DIR=/mnt/custom-data \
     -e CASHPILOT_FLEET_DIR=/mnt/custom-fleet \
     --tmpfs /mnt/custom-data:rw,noexec,nosuid,nodev,size=16m,uid=0,gid=0,mode=0755 \
     --tmpfs /mnt/custom-fleet:rw,noexec,nosuid,nodev,size=1m,uid=0,gid=0,mode=0755 \
     --entrypoint /bin/sh cashpilot-rust-server:disposable -c \
-    'touch /mnt/custom-data/restored.db && exec /app/entrypoint.sh /bin/sh -c "id -u && stat -c %u:%g /mnt/custom-data/restored.db && stat -c %u:%g /mnt/custom-fleet && echo \$HOME"')
-[[ $row8_custom == $'1000\n1000:0\n1000:0\n/mnt/custom-data' ]] || {
-    echo "row 8 custom DATA_DIR/FLEET_DIR failed: got $row8_custom" >&2
+    'touch /mnt/custom-data/restored.db && exec /app/entrypoint.sh /bin/sh -c "id -u && stat -c %u:%g /mnt/custom-data/restored.db && stat -c %u:%g /mnt/custom-fleet && echo \$HOME"' \
+    2>"$row8_custom_err")
+[[ $row8_custom == $'1000\n0:0\n0:0\n/mnt/custom-data' ]] || {
+    echo "row 8 custom DATA_DIR/FLEET_DIR (D1) failed: got $row8_custom" >&2
+    exit 1
+}
+grep -q 'CASHPILOT_DATA_DIR=/mnt/custom-data is custom; ownership not changed' "$row8_custom_err" || {
+    echo "row 8 custom DATA_DIR missing D1 log line: $(cat "$row8_custom_err")" >&2
+    exit 1
+}
+
+# Item #1: worker entrypoint keeps supplementary group 1000 even when
+# DOCKER_HOST points at the proxy socket, so it can connect to a root:1000 0660 socket.
+proxy_sock_ok=$(docker_local run --rm --pull=never --network=none \
+    -e DOCKER_HOST=unix:///run/cashpilot-docker/docker.sock \
+    --tmpfs /run/cashpilot-docker:rw,noexec,nosuid,nodev,size=1m,uid=0,gid=0,mode=0755 \
+    --entrypoint /bin/sh cashpilot-rust-worker:disposable -c \
+    'perl -MIO::Socket::UNIX -e "my \$s = IO::Socket::UNIX->new(Type => SOCK_STREAM(), Local => \"/run/cashpilot-docker/docker.sock\", Listen => 1) or die \$!; chown 0, 1000, \"/run/cashpilot-docker/docker.sock\"; chmod 0660, \"/run/cashpilot-docker/docker.sock\"; sleep 5" &
+     sleep 0.3
+     exec /app/entrypoint.sh /bin/sh -c "id -G && perl -MIO::Socket::UNIX -e \"IO::Socket::UNIX->new(Peer => q(/run/cashpilot-docker/docker.sock)) or die \\\$!; print q(SOCK_OK)\""')
+[[ $proxy_sock_ok == *"1000"* && $proxy_sock_ok == *"SOCK_OK"* ]] || {
+    echo "worker entrypoint failed to connect to root:1000 0660 proxy socket: $proxy_sock_ok" >&2
     exit 1
 }
 
@@ -186,15 +206,18 @@ written_digest=$(docker_local run --rm --pull=never --network=none \
     echo "socket-proxy runtime policy.digest ($written_digest) != worker digest ($worker_digest)" >&2
     exit 1
 }
-# Stray SOCKGUARD_* env var must fail and overwrite policy.digest with "custom policy".
-if docker_local run --rm --pull=never --network=none \
+# Stray SOCKGUARD_* env var must fail with the specific refusal message AND
+# overwrite policy.digest with "custom policy" (Item #4).
+stray_rc=0
+stray_err=$(docker_local run --rm --pull=never --network=none \
     -e SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOW_PRIVILEGED=true \
     -v "${proxy_vol}:/run/cashpilot-docker" \
-    cashpilot-rust-socket-proxy:disposable >/dev/null 2>&1; then
+    cashpilot-rust-socket-proxy:disposable 2>&1) || stray_rc=$?
+[[ $stray_rc -eq 1 && $stray_err == *"SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOW_PRIVILEGED is not accepted"* ]] || {
     docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
-    echo "socket-proxy accepted stray SOCKGUARD_* override" >&2
+    echo "socket-proxy stray SOCKGUARD_* did not emit expected refusal (rc=$stray_rc): $stray_err" >&2
     exit 1
-fi
+}
 custom_marker=$(docker_local run --rm --pull=never --network=none \
     -v "${proxy_vol}:/run/cashpilot-docker:ro" \
     --entrypoint /bin/cat cashpilot-rust-socket-proxy:disposable /run/cashpilot-docker/policy.digest)

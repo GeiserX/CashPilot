@@ -1,10 +1,15 @@
-"""Tests for both entrypoint.sh copies: path validation (Finding #1 / Lead ruling #1),
-allowlisted custom DATA_DIR / FLEET_DIR (§7 #13), and --user skip.
+"""Tests for both entrypoint.sh copies:
+- D1(a): symlink inside /data is never followed or chowned (`find -P ... ! -type l`, `chown -h`)
+- D1(b): custom CASHPILOT_DATA_DIR / CASHPILOT_FLEET_DIR touches nothing, logs one line, and starts
+- D1(c): symlink at /data or /fleet itself is never followed or chowned/chmodded
+- Item #1: Rust entrypoint always keeps supplementary group 1000 in setpriv (`--groups=0,1000`)
+- Non-root `--user`: skips privilege setup and sets umask 077
 """
 
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -28,7 +33,7 @@ def _make_stub(bin_dir: Path, name: str, body: str) -> None:
 def _setup_root_stubs(tmp_path: Path) -> tuple[Path, Path]:
     log_file = tmp_path / "calls.log"
     bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
+    bin_dir.mkdir(exist_ok=True)
     _make_stub(bin_dir, "id", "echo 0")
     _make_stub(bin_dir, "chown", f'echo "chown $*" >> "{log_file}"')
     _make_stub(bin_dir, "chmod", f'echo "chmod $*" >> "{log_file}"')
@@ -38,122 +43,128 @@ def _setup_root_stubs(tmp_path: Path) -> tuple[Path, Path]:
     return bin_dir, log_file
 
 
-@pytest.mark.parametrize("entrypoint", BOTH_ENTRYPOINTS)
-@pytest.mark.parametrize(
-    "bad_path",
-    [
-        "//",
-        "/",
-        "/etc",
-        "/etc/passwd",
-        "/usr/local",
-        "/app",
-        "data",
-        "/data/../etc",
-        "/data/./sub",
-        "/data/",
-        "/outside/custom",
-    ],
-)
-def test_entrypoint_refuses_unsafe_or_non_allowlisted_data_dir_and_chowns_nothing(
-    entrypoint: Path, bad_path: str, tmp_path: Path
-) -> None:
-    """Lead ruling #1: unsafe/non-allowlisted CASHPILOT_DATA_DIR exits non-zero and chowns nothing."""
-    bin_dir, log_file = _setup_root_stubs(tmp_path)
-    env = {
-        "PATH": f"{bin_dir}:/usr/bin:/bin",
-        "CASHPILOT_DATA_DIR": bad_path,
-        "CASHPILOT_FLEET_DIR": "/fleet",
-        "DOCKER_HOST": "unix:///run/cashpilot-docker/docker.sock",
-    }
-    res = subprocess.run(
-        ["/bin/sh", str(entrypoint), "echo", "ok"],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert res.returncode != 0, f"{entrypoint.name} accepted bad DATA_DIR={bad_path!r}"
-    assert "entrypoint:" in res.stderr
-    assert not log_file.exists(), f"chown/find ran before refusal: {log_file.read_text()}"
+def _extract_shell_func(script: Path, func_name: str) -> str:
+    text = script.read_text()
+    m = re.search(rf"(?ms)^{re.escape(func_name)}\(\) \{{.*?\n\}}", text)
+    assert m is not None, f"{func_name}() not found in {script}"
+    return m.group(0)
 
 
 @pytest.mark.parametrize("entrypoint", BOTH_ENTRYPOINTS)
-@pytest.mark.parametrize("bad_fleet", ["//", "/", "/etc", "fleet", "/fleet/../etc", "/outside"])
-def test_entrypoint_refuses_unsafe_fleet_dir_and_chowns_nothing(
-    entrypoint: Path, bad_fleet: str, tmp_path: Path
-) -> None:
-    bin_dir, log_file = _setup_root_stubs(tmp_path)
-    env = {
-        "PATH": f"{bin_dir}:/usr/bin:/bin",
-        "CASHPILOT_DATA_DIR": "/data",
-        "CASHPILOT_FLEET_DIR": bad_fleet,
-        "DOCKER_HOST": "unix:///run/cashpilot-docker/docker.sock",
-    }
-    res = subprocess.run(
-        ["/bin/sh", str(entrypoint), "echo", "ok"],
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert res.returncode != 0, f"{entrypoint.name} accepted bad FLEET_DIR={bad_fleet!r}"
-    assert not log_file.exists()
-
-
-@pytest.mark.parametrize("entrypoint", BOTH_ENTRYPOINTS)
-def test_entrypoint_accepts_default_data_and_allowlisted_custom_dir(
+def test_d1a_symlink_inside_data_dir_is_not_followed_or_chowned(
     entrypoint: Path, tmp_path: Path
 ) -> None:
-    bin_dir, log_file = _setup_root_stubs(tmp_path)
-    env = {
-        "PATH": f"{bin_dir}:/usr/bin:/bin",
-        "CASHPILOT_DATA_DIR": "/data",
-        "CASHPILOT_FLEET_DIR": "/fleet",
-        "DOCKER_HOST": "unix:///run/cashpilot-docker/docker.sock",
-    }
+    """D1(a): /data/link -> /etc must never chown /data/link or anything under /etc."""
+    outside_etc = tmp_path / "fake_etc"
+    outside_etc.mkdir()
+    outside_file = outside_etc / "passwd"
+    outside_file.write_text("root:x:0:0\n")
+
+    fake_data = tmp_path / "fake_data"
+    fake_data.mkdir()
+    inside_db = fake_data / "cashpilot.db"
+    inside_db.write_text("db\n")
+    (fake_data / "link").symlink_to(outside_etc)
+
+    log_file = tmp_path / "chown.log"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _make_stub(bin_dir, "chown", f'echo "chown $*" >> "{log_file}"')
+    _make_stub(bin_dir, "chmod", f'echo "chmod $*" >> "{log_file}"')
+
+    # Run the real `find` from /usr/bin with `-user <current_uid>` so we test
+    # the exact `find -P ... ! -type l` invocation from entrypoint.sh without root.
+    func_src = _extract_shell_func(entrypoint, "fix_data_dir").replace(
+        "-user 0", f"-user {os.getuid()}"
+    )
+    harness = tmp_path / "run_fix.sh"
+    harness.write_text(f'#!/bin/sh\nset -eu\n{func_src}\nfix_data_dir "{fake_data}"\n')
+    harness.chmod(0o755)
+
     res = subprocess.run(
-        ["/bin/sh", str(entrypoint), "echo", "ok"],
-        env=env,
+        ["/bin/sh", str(harness)],
+        env={"PATH": f"{bin_dir}:/usr/bin:/bin"},
         capture_output=True,
         text=True,
         check=False,
     )
     assert res.returncode == 0, res.stderr
     calls = log_file.read_text()
-    assert "find /data " in calls
+    assert str(inside_db) in calls, f"expected regular file inside data dir to be chowned: {calls}"
+    assert "chown -h " in calls, f"expected chown -h: {calls}"
+    assert str(fake_data / "link") not in calls, f"symlink itself was chowned: {calls}"
+    assert str(outside_etc) not in calls, f"symlink target dir was chowned: {calls}"
+    assert str(outside_file) not in calls, f"file behind symlink was chowned: {calls}"
 
-    # Custom allowlisted dir (/mnt/cashpilot-data) passes validation; when not a
-    # mount point on host macOS, skips recursive find with a warning.
-    log_file.unlink()
-    env_custom = {
-        "PATH": f"{bin_dir}:/usr/bin:/bin",
-        "CASHPILOT_DATA_DIR": "/mnt/cashpilot-data",
-        "CASHPILOT_FLEET_DIR": "/mnt/cashpilot-fleet",
-        "DOCKER_HOST": "unix:///run/cashpilot-docker/docker.sock",
-    }
-    res2 = subprocess.run(
+
+@pytest.mark.parametrize("entrypoint", BOTH_ENTRYPOINTS)
+@pytest.mark.parametrize("custom_data", ["/mnt/user", "//", "/etc", "/data/../etc", "data"])
+def test_d1b_custom_data_dir_touches_nothing_logs_and_starts(
+    entrypoint: Path, custom_data: str, tmp_path: Path
+) -> None:
+    """D1(b): any CASHPILOT_DATA_DIR != /data touches nothing, logs one line, and starts."""
+    bin_dir, log_file = _setup_root_stubs(tmp_path)
+    res = subprocess.run(
         ["/bin/sh", str(entrypoint), "echo", "ok"],
-        env=env_custom,
+        env={
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "CASHPILOT_DATA_DIR": custom_data,
+            "CASHPILOT_FLEET_DIR": "/mnt/custom-fleet",
+            "DOCKER_HOST": "unix:///run/cashpilot-docker/docker.sock",
+        },
         capture_output=True,
         text=True,
         check=False,
     )
-    assert res2.returncode == 0, res2.stderr
-    calls2 = log_file.read_text()
-    assert "/mnt/cashpilot-data" in calls2
-    assert "find /mnt/cashpilot-data" not in calls2
-    assert "skipping recursive chown" in res2.stderr
+    assert res.returncode == 0, res.stderr
+    assert f"CASHPILOT_DATA_DIR={custom_data} is custom; ownership not changed" in res.stderr
+    assert "CASHPILOT_FLEET_DIR=/mnt/custom-fleet is custom; ownership not changed" in res.stderr
+    calls = log_file.read_text()
+    assert "chown " not in calls, f"chown ran on custom dir: {calls}"
+    assert "chmod " not in calls, f"chmod ran on custom dir: {calls}"
+    assert "find " not in calls, f"find ran on custom dir: {calls}"
+
+
+@pytest.mark.parametrize("entrypoint", BOTH_ENTRYPOINTS)
+def test_d1c_symlink_at_data_or_fleet_dir_itself_is_not_followed(
+    entrypoint: Path, tmp_path: Path
+) -> None:
+    """D1(c): if /data or /fleet itself is a symlink, touch nothing and log."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret").write_text("x\n")
+    data_link = tmp_path / "data_link"
+    data_link.symlink_to(outside)
+
+    bin_dir, log_file = _setup_root_stubs(tmp_path)
+    func_data = _extract_shell_func(entrypoint, "fix_data_dir")
+    func_fleet = _extract_shell_func(entrypoint, "fix_fleet_dir")
+    harness = tmp_path / "run_sym.sh"
+    harness.write_text(
+        f'#!/bin/sh\nset -eu\n{func_data}\n{func_fleet}\n'
+        f'fix_data_dir "{data_link}"\nfix_fleet_dir "{data_link}"\n'
+    )
+    harness.chmod(0o755)
+
+    res = subprocess.run(
+        ["/bin/sh", str(harness)],
+        env={"PATH": f"{bin_dir}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert f"{data_link} is a symlink; ownership not changed" in res.stderr
+    assert not log_file.exists(), f"chown/chmod/find ran on symlink target: {log_file.read_text()}"
 
 
 @pytest.mark.parametrize("entrypoint", BOTH_ENTRYPOINTS)
 def test_entrypoint_skips_privilege_setup_when_non_root(entrypoint: Path, tmp_path: Path) -> None:
     """Under --user (non-root), entrypoint.sh sets umask 077 and execs directly."""
     out = tmp_path / "umask.txt"
-    env = {"PATH": os.environ["PATH"]}
     res = subprocess.run(
         ["/bin/sh", str(entrypoint), "/bin/sh", "-c", f"umask > '{out}'"],
-        env=env,
+        env={"PATH": os.environ["PATH"]},
         capture_output=True,
         text=True,
         check=False,
@@ -162,16 +173,21 @@ def test_entrypoint_skips_privilege_setup_when_non_root(entrypoint: Path, tmp_pa
     assert out.read_text().strip() == "0077"
 
 
-def test_rust_entrypoint_uses_setpriv_with_no_new_privs_and_sets_home(tmp_path: Path) -> None:
+def test_rust_entrypoint_uses_setpriv_with_group_1000_and_no_new_privs(tmp_path: Path) -> None:
+    """Item #1: setpriv must keep supplementary group 1000 for root:1000 0660 proxy socket."""
     bin_dir, log_file = _setup_root_stubs(tmp_path)
     home_out = tmp_path / "home.txt"
-    _make_stub(bin_dir, "setpriv", f'echo "setpriv $*" >> "{log_file}"; echo "$HOME" > "{home_out}"')
+    _make_stub(
+        bin_dir,
+        "setpriv",
+        f'echo "setpriv $*" >> "{log_file}"; echo "$HOME" > "{home_out}"',
+    )
     res = subprocess.run(
-        ["/bin/sh", str(RUST_ENTRYPOINT), "/app/cashpilot-server", "--disposable"],
+        ["/bin/sh", str(RUST_ENTRYPOINT), "/app/cashpilot-worker", "--disposable"],
         env={
             "PATH": f"{bin_dir}:/usr/bin:/bin",
-            "CASHPILOT_DATA_DIR": "/data",
-            "CASHPILOT_FLEET_DIR": "/fleet",
+            "CASHPILOT_DATA_DIR": "/mnt/user",
+            "CASHPILOT_FLEET_DIR": "/mnt/fleet",
             "DOCKER_HOST": "unix:///run/cashpilot-docker/docker.sock",
         },
         capture_output=True,
@@ -180,5 +196,9 @@ def test_rust_entrypoint_uses_setpriv_with_no_new_privs_and_sets_home(tmp_path: 
     )
     assert res.returncode == 0, res.stderr
     calls = log_file.read_text()
-    assert "setpriv --no-new-privs --reuid=1000 --regid=0 --clear-groups -- /app/cashpilot-server --disposable" in calls
-    assert home_out.read_text().strip() == "/data"
+    assert "--clear-groups" not in calls
+    assert (
+        "setpriv --no-new-privs --reuid=1000 --regid=0 --groups=0,1000 -- /app/cashpilot-worker --disposable"
+        in calls
+    ), f"unexpected setpriv args: {calls}"
+    assert home_out.read_text().strip() == "/mnt/user"
