@@ -17,6 +17,5 @@ url = "2"
 libc = "0.2"
 
 [dev-dependencies]
-proc-macro2 = { version = "1", features = ["span-locations"] }
-syn = { version = "2", features = ["full", "visit"] }
 tempfile = "3"
+tracing = "0.1"

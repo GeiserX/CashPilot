@@ -945,11 +945,10 @@ dependencies = [
  "base64 0.22.1",
  "ipnet",
  "libc",
- "proc-macro2",
  "regex",
  "serde_json",
- "syn 2.0.119",
  "tempfile",
+ "tracing",
  "url",
 ]
 

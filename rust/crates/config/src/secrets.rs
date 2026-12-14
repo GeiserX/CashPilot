@@ -13,11 +13,37 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// A secret value. It never prints itself.
+/// A secret value. `Debug` and `Display` always print `[REDACTED]`, and there
+/// is no `Deref`, `AsRef`, `Into`, or `Serialize` conversion to the raw value.
+/// Callers must opt in via [`Secret::expose`].
+///
+/// None of these compile:
+///
+/// ```compile_fail
+/// # use cashpilot_config::secrets::Secret;
+/// let s = Secret::new("hunter2");
+/// let _: &str = &*s;
+/// ```
+///
+/// ```compile_fail
+/// # use cashpilot_config::secrets::Secret;
+/// let s = Secret::new("hunter2");
+/// let _: &str = s.as_ref();
+/// ```
+///
+/// ```compile_fail
+/// # use cashpilot_config::secrets::Secret;
+/// let s = Secret::new("hunter2");
+/// let _: String = s.into();
+/// ```
 #[derive(Clone, Eq, PartialEq)]
 pub struct Secret(String);
 
 impl Secret {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
     pub fn expose(&self) -> &str {
         &self.0
     }
@@ -25,13 +51,13 @@ impl Secret {
 
 impl fmt::Debug for Secret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Secret(<hidden>)")
+        f.write_str("[REDACTED]")
     }
 }
 
 impl fmt::Display for Secret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("<hidden>")
+        f.write_str("[REDACTED]")
     }
 }
 
