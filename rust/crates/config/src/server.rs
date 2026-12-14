@@ -1,3 +1,4 @@
+use crate::secrets::{Reader, Secret};
 use crate::{
     Common, Env, InvalidSetting, Loaded,
     addresses::{AllowedHosts, network},
@@ -5,7 +6,31 @@ use crate::{
     schema,
 };
 use ipnet::IpNet;
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
+
+const ONCHAIN: &str = "CASHPILOT_ONCHAIN_URL_";
+
+/// app/ipgeo.py::_validate_https_url, after the `{ip}` placeholder is filled.
+fn reputation_url(template: &str) -> bool {
+    let url = template.trim().replace("{ip}", "192.0.2.1");
+    !url.contains(['{', '}'])
+        && url::Url::parse(&url)
+            .is_ok_and(|u| u.scheme() == "https" && u.host_str().is_some_and(|h| !h.is_empty()))
+}
+
+/// app/onchain.py::endpoint: http or https, a host, a valid port, and no
+/// user name, query or fragment.
+fn onchain_url(raw: &str) -> bool {
+    let raw = raw.trim();
+    !raw.contains(['?', '#'])
+        && url::Url::parse(raw.trim_end_matches('/')).is_ok_and(|u| {
+            matches!(u.scheme(), "http" | "https")
+                && u.host_str().is_some_and(|h| !h.is_empty())
+                && u.port() != Some(0)
+                && u.username().is_empty()
+                && u.password().is_none()
+        })
+}
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum CaptchaProvider {
@@ -55,8 +80,13 @@ pub struct ServerSettings {
     pub worker_allow_metadata: bool,
     pub worker_allowed_hosts: AllowedHosts,
     pub ip_checks_override: Option<IpChecks>,
-    pub activity_asn_url: String,
-    pub ip_reputation_url: Option<String>,
+    /// `None` when the download is off: the variable is set and empty.
+    pub activity_asn_url: Option<String>,
+    /// `None` when unset, or when 3.x would refuse the lookups.
+    pub ip_reputation_url: Option<Secret>,
+    /// Each `CASHPILOT_ONCHAIN_URL_*` key and its endpoint; `None` turns that
+    /// chain's lookups off.
+    pub onchain: BTreeMap<&'static str, Option<Secret>>,
     pub telegram_chat_id: Option<String>,
     pub timezone: Option<String>,
     pub ssl_cert_file: Option<PathBuf>,
@@ -67,13 +97,39 @@ impl ServerSettings {
     /// Read one snapshot. Every problem becomes a finding; refusals leave no settings.
     pub fn read(env: &Env) -> Loaded<Self> {
         let mut ctx = Ctx::new(env);
-        let settings = Self::parse_ctx(&mut ctx);
-        let refused = !ctx.refusals.is_empty();
+        let mut settings = Self::parse_ctx(&mut ctx);
+        let mut secrets = Reader::new(env);
+        let mut resolved = Vec::new();
+        // ipgeo.py refuses any lookup whose URL is not https with a host.
+        let reputation = secrets.url(
+            schema::key("CASHPILOT_IP_REPUTATION_URL"),
+            reputation_url,
+            "an https URL with a host",
+        );
+        settings.ip_reputation_url = reputation.secret.clone();
+        resolved.push(("CASHPILOT_IP_REPUTATION_URL", reputation));
+        for key in schema::keys()
+            .iter()
+            .filter(|k| k.name.starts_with(ONCHAIN))
+        {
+            let endpoint = secrets.url(
+                key,
+                onchain_url,
+                "an http or https base URL without a user name, a query or a fragment",
+            );
+            settings.onchain.insert(key.name, endpoint.secret.clone());
+            resolved.push((key.name, endpoint));
+        }
+        let mut findings = ctx.findings;
+        findings.append(&mut secrets.findings);
+        let mut refusals = ctx.refusals;
+        refusals.append(&mut secrets.refusals);
         Loaded {
-            settings: (!refused).then_some(settings),
-            findings: ctx.findings,
-            refusals: ctx.refusals,
+            settings: refusals.is_empty().then_some(settings),
+            findings,
+            refusals,
             consulted: ctx.consulted,
+            resolved,
         }
     }
 
@@ -147,10 +203,11 @@ impl ServerSettings {
         let ip_checks_override = ctx
             .choice("CASHPILOT_IP_CHECKS")
             .and_then(|v| IpChecks::parse(Some(v)));
-        let activity_asn_url = ctx
-            .url("CASHPILOT_ACTIVITY_ASN_URL", grammar::HTTP)
-            .unwrap_or_else(|| "https://iptoasn.com/data/ip2asn-combined.tsv.gz".into());
-        let ip_reputation_url = ctx.url("CASHPILOT_IP_REPUTATION_URL", grammar::HTTP);
+        // An empty value turned the download off in 3.x, and still does.
+        let activity_asn_url = (!ctx.off("CASHPILOT_ACTIVITY_ASN_URL")).then(|| {
+            ctx.url("CASHPILOT_ACTIVITY_ASN_URL", grammar::HTTP)
+                .unwrap_or_else(|| "https://iptoasn.com/data/ip2asn-combined.tsv.gz".into())
+        });
         let telegram_chat_id = ctx.text("CASHPILOT_TELEGRAM_CHAT_ID");
         let timezone = ctx.text("TZ").filter(|tz| !tz.eq_ignore_ascii_case("utc"));
         let ssl_cert_file = ctx.optional_path("SSL_CERT_FILE");
@@ -177,7 +234,8 @@ impl ServerSettings {
             worker_allowed_hosts,
             ip_checks_override,
             activity_asn_url,
-            ip_reputation_url,
+            ip_reputation_url: None,
+            onchain: BTreeMap::new(),
             telegram_chat_id,
             timezone,
             ssl_cert_file,

@@ -52,7 +52,13 @@ fn values(key: &Key) -> String {
 
 fn bad_value(key: &Key) -> String {
     if key.secret {
-        return "an unreadable or empty `_FILE` refuses to start".into();
+        let file = "an unreadable or empty `_FILE` refuses to start";
+        return match key.invalid {
+            Invalid::Fallback(effect) | Invalid::Deferred(effect) => {
+                format!("warns and uses {effect}; {file}")
+            }
+            _ => file.into(),
+        };
     }
     match key.invalid {
         Invalid::Refuse => "refuses to start".into(),
@@ -100,15 +106,15 @@ pub fn docs() -> String {
     out.push_str("| `TZ` | the owner's time zone, then `TZ`, then UTC |\n");
     out.push_str("| `CASHPILOT_ENCRYPTION_KEY` | `CASHPILOT_ENCRYPTION_KEY_FILE`, then `<data>/.fernet_key`, then the variable, then a new key. The stored key wins over the variable, with a warning |\n");
     out.push_str("| `CASHPILOT_SECRET_KEY` | `CASHPILOT_SECRET_KEY_FILE`, then the variable, then `<data>/.secret_key`, then a new key |\n");
-    out.push_str("| `CASHPILOT_API_KEY` | `CASHPILOT_API_KEY_FILE`, then the variable, then `<fleet>/.fleet_key`, then a new key. When the variable and the file disagree, the variable wins with a warning |\n");
+    out.push_str("| `CASHPILOT_API_KEY` | `CASHPILOT_API_KEY_FILE`, then the variable, then `<fleet>/.fleet_key`, then a new key. When the variable and the file disagree, the variable wins with a warning. A worker that enrols with `CASHPILOT_ENROLL_TOKEN` and has no key set uses no shared key |\n");
     out.push_str("| Every other secret | `<NAME>_FILE`, then the variable, then unset |\n\n");
     out.push_str("## Values\n\n");
     out.push_str("- Booleans: `1`, `0`, `true`, `false`, `yes`, `no`, `on` and `off`, in any case, with spaces trimmed.\n");
     out.push_str(
         "- Lists: comma-separated. Only the legacy `CASHPILOT_ALLOWED_VOLUME_ROOTS` uses colons.\n",
     );
-    out.push_str("- URLs: parsed as URLs. A user name, a password, a query and a fragment are allowed; logs and `check` hide the user name and password. `DOCKER_HOST` also accepts `unix`, `npipe`, `tcp` and `ssh` addresses.\n");
-    out.push_str("- An empty value means unset, so the default applies. The one exception: `CASHPILOT_UPGRADE_MODE` set to spaces keeps updates locked.\n");
+    out.push_str("- URLs: parsed as URLs. A user name, a password, a query and a fragment are allowed; logs and `check` hide all four, and show `<address hidden>` for a value they cannot take apart. `DOCKER_HOST` also accepts `unix`, `npipe`, `tcp` and `ssh` addresses.\n");
+    out.push_str("- An empty value means unset, so the default applies. Three exceptions keep their 3.x meaning: `CASHPILOT_UPGRADE_MODE` set to spaces keeps updates locked, an empty `CASHPILOT_ACTIVITY_ASN_URL` turns the network-name download off, and an empty `CASHPILOT_ONCHAIN_URL_<CHAIN>` turns that chain's lookups off.\n");
     out.push_str(
         "- The version is built into each binary. `CASHPILOT_VERSION` is no longer read.\n",
     );

@@ -120,7 +120,7 @@ fn the_data_folder_must_be_a_readable_folder() {
     assert_eq!(
         messages(&report, Level::Warn),
         [format!(
-            "CASHPILOT_FLEET_DIR: {missing} does not exist, so no shared fleet key can be stored; set CASHPILOT_API_KEY or mount the folder"
+            "CASHPILOT_FLEET_DIR: {missing} does not exist; no shared fleet key can be stored there, so set CASHPILOT_API_KEY or fix the folder"
         )]
     );
 }
@@ -482,4 +482,265 @@ fn row_5_a_customised_install_keeps_every_value() {
             }
         }
     }
+}
+
+// q7: as in 3.x, an empty CASHPILOT_ACTIVITY_ASN_URL turns the download off,
+// so no fetch is attempted, and `check` says nothing about it.
+#[test]
+fn an_empty_asn_url_turns_the_download_off() {
+    let host = Host::new();
+    for empty in ["", "  "] {
+        let (report, settings) = check::server(&host.env(&[("CASHPILOT_ACTIVITY_ASN_URL", empty)]));
+        let s = settings.unwrap();
+        assert_eq!(s.activity_asn_url, None, "{empty:?}: no URL, so no fetch");
+        assert_eq!(report.exit_code(), 0, "{:?}", report.findings);
+        let entry = report.entry("CASHPILOT_ACTIVITY_ASN_URL").unwrap();
+        assert_eq!(
+            (entry.value.as_deref(), &entry.source),
+            (Some("off"), &Source::Off)
+        );
+    }
+    let (_, settings) = check::server(&host.env(&[]));
+    assert_eq!(
+        settings.unwrap().activity_asn_url.as_deref(),
+        Some("https://iptoasn.com/data/ip2asn-combined.tsv.gz")
+    );
+}
+
+// app/onchain.py::endpoint: an empty CASHPILOT_ONCHAIN_URL_<CHAIN> turned that
+// chain's lookups off. It still does, for all six chains.
+#[test]
+fn an_empty_onchain_url_turns_that_chain_off() {
+    let host = Host::new();
+    let chains: Vec<_> = schema::keys()
+        .iter()
+        .filter(|k| k.name.starts_with("CASHPILOT_ONCHAIN_URL_"))
+        .collect();
+    assert_eq!(chains.len(), 6);
+    for key in &chains {
+        let (report, settings) = check::server(&host.env(&[(key.name, "")]));
+        let s = settings.unwrap();
+        assert_eq!(s.onchain[key.name], None, "{}", key.name);
+        assert_eq!(report.exit_code(), 0, "{:?}", report.findings);
+        assert_eq!(source(&report, key.name), Source::Off);
+        for other in chains.iter().filter(|o| o.name != key.name) {
+            assert!(s.onchain[other.name].is_some(), "{} stays on", other.name);
+        }
+    }
+    // A _FILE still wins over an empty variable.
+    let file = host.write("rpc", "https://rpc.example/v2/abc");
+    let name = chains[0].name;
+    let (report, settings) =
+        check::server(&host.env(&[(name, ""), (&format!("{name}_FILE"), &file)]));
+    assert_eq!(
+        settings.unwrap().onchain[name]
+            .as_ref()
+            .map(|s| s.expose().to_owned()),
+        Some("https://rpc.example/v2/abc".into())
+    );
+    assert_eq!(source(&report, name), Source::File(file.into()));
+    // 3.x refused credentials, a query or a fragment and turned the chain off.
+    for bad in [
+        "https://u:hunter2@rpc.example",
+        "https://rpc.example/?key=hunter2",
+        "ftp://rpc.example",
+    ] {
+        let (report, settings) = check::server(&host.env(&[(name, bad)]));
+        assert_eq!(settings.unwrap().onchain[name], None, "{bad}");
+        assert_eq!(messages(&report, Level::Warn).len(), 1, "{bad}");
+        let (out, _) = check::run(
+            Role::Server,
+            &["--json".into()],
+            &host.env(&[(name, bad)]),
+            "n",
+        );
+        assert!(!out.contains("hunter2") && !report.text().contains("hunter2"));
+    }
+}
+
+// Review item 1: the reputation URL carries its key in the query, so it is a
+// secret, accepts _FILE, and only an https URL is used (app/ipgeo.py).
+#[test]
+fn the_reputation_url_is_a_secret_and_https_only() {
+    const KEY: &str = "CASHPILOT_IP_REPUTATION_URL";
+    let host = Host::new();
+    assert!(schema::lookup(KEY).unwrap().secret);
+    assert!(schema::lookup("CASHPILOT_IP_REPUTATION_URL_FILE").is_some());
+    let good = "https://api.ipapi.is/?q={ip}&key=hunter2";
+    let (report, settings) = check::server(&host.env(&[(KEY, good)]));
+    assert_eq!(
+        settings
+            .unwrap()
+            .ip_reputation_url
+            .map(|s| s.expose().to_owned()),
+        Some(good.to_owned())
+    );
+    assert_eq!(report.exit_code(), 0, "{:?}", report.findings);
+    let entry = report.entry(KEY).unwrap();
+    assert!(entry.secret && entry.value.is_none());
+    let file = host.write("reputation", &format!("{good}\n"));
+    let (report, settings) = check::server(&host.env(&[(&format!("{KEY}_FILE"), &file)]));
+    assert!(settings.unwrap().ip_reputation_url.is_some());
+    assert_eq!(source(&report, KEY), Source::File(file.into()));
+    // ipgeo.py refused each lookup on a non-https URL and kept the address unknown.
+    for bad in [
+        "http://api.ipapi.is/?q={ip}&key=hunter2",
+        "https:///?q={ip}&key=hunter2",
+        "api.ipapi.is/?q={ip}&key=hunter2",
+    ] {
+        let env = host.env(&[(KEY, bad)]);
+        let (report, settings) = check::server(&env);
+        assert_eq!(settings.unwrap().ip_reputation_url, None, "{bad}");
+        assert_eq!(
+            messages(&report, Level::Warn),
+            [
+                "CASHPILOT_IP_REPUTATION_URL: expected an https URL with a host (from environment); no lookups, so every address stays unknown"
+            ],
+            "{bad}"
+        );
+        let lines: Vec<_> = report.startup_lines().map(|f| f.message.clone()).collect();
+        let (text, _) = check::run(Role::Server, &[], &env, "n");
+        let (json, _) = check::run(Role::Server, &["--json".into()], &env, "n");
+        for output in [lines.join("\n"), text, json] {
+            assert!(!output.contains("hunter2"), "{output}");
+        }
+    }
+}
+
+// Review item 4: an unreadable fleet folder warns. 3.x caught the error and
+// started, as on Unraid with an explicit --user (app/fleet_key.py).
+#[cfg(unix)]
+#[test]
+fn an_unreadable_fleet_folder_only_warns() {
+    use std::os::unix::fs::PermissionsExt;
+    let host = Host::new();
+    let fleet = host.path("fleet");
+    fs::set_permissions(&fleet, fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = fs::read_dir(&fleet).is_ok();
+    let (report, settings) = check::server(&host.env(&[]));
+    let (out, code) = check::run(Role::Server, &[], &host.env(&[]), "n");
+    fs::set_permissions(&fleet, fs::Permissions::from_mode(0o700)).unwrap();
+    if readable {
+        // Root reads any folder, so there is nothing to test.
+        return;
+    }
+    assert!(settings.is_some(), "{:?}", report.findings);
+    assert_eq!((report.exit_code(), code), (2, 2), "{out}");
+    assert!(messages(&report, Level::Refuse).is_empty());
+    assert!(
+        messages(&report, Level::Warn)
+            .iter()
+            .any(|m| m.starts_with("CASHPILOT_FLEET_DIR: ") && m.contains("cannot be read")),
+        "{:?}",
+        report.findings
+    );
+    let file = host.write("plain", "x");
+    let (report, settings) = check::server(&host.env(&[("CASHPILOT_FLEET_DIR", &file)]));
+    assert!(settings.is_some());
+    assert_eq!(report.exit_code(), 2);
+}
+
+// Review item 5: app/worker_api.py uses no shared key on a worker that enrols
+// with a token and has no key set, even when a key file exists.
+#[test]
+fn an_enrolling_worker_uses_no_shared_key() {
+    let host = Host::new();
+    host.write("fleet/.fleet_key", "stored-fleet-key");
+    let token = host.write("token", "enrol-token");
+    for pairs in [
+        vec![("CASHPILOT_ENROLL_TOKEN", "enrol-token")],
+        vec![("CASHPILOT_ENROLL_TOKEN_FILE", token.as_str())],
+        vec![
+            ("CASHPILOT_ENROLL_TOKEN", "enrol-token"),
+            ("CASHPILOT_API_KEY", "  "),
+        ],
+    ] {
+        let (report, _) = check::worker(&host.env(&pairs), "n");
+        assert_eq!(
+            source(&report, "CASHPILOT_API_KEY"),
+            Source::Unset,
+            "{pairs:?}"
+        );
+        assert_eq!(report.exit_code(), 0, "{:?}", report.findings);
+    }
+    let (report, _) = check::worker(
+        &host.env(&[
+            ("CASHPILOT_ENROLL_TOKEN", "t"),
+            ("CASHPILOT_API_KEY", "shared"),
+        ]),
+        "n",
+    );
+    assert_eq!(source(&report, "CASHPILOT_API_KEY"), Source::Environment);
+    let key = host.write("key", "shared");
+    let (report, _) = check::worker(
+        &host.env(&[
+            ("CASHPILOT_ENROLL_TOKEN", "t"),
+            ("CASHPILOT_API_KEY_FILE", &key),
+        ]),
+        "n",
+    );
+    assert_eq!(
+        source(&report, "CASHPILOT_API_KEY"),
+        Source::File(key.into())
+    );
+    let (report, _) = check::worker(&host.env(&[]), "n");
+    assert_eq!(
+        source(&report, "CASHPILOT_API_KEY"),
+        Source::Stored(host.path("fleet/.fleet_key"))
+    );
+}
+
+// Review item 2: no address a log or `check` shows carries a password or a
+// key, whatever shape the value has.
+#[test]
+fn no_address_shown_carries_a_password() {
+    let host = Host::new();
+    let tricky = [
+        "socks5:user:hunter2@proxy:1080",
+        "socks5://user:hunter2@proxy:1080",
+        "http://user:hunter2@proxy",
+        "HTTP://USER:hunter2@Proxy",
+        "  http://:hunter2@proxy  ",
+        "hunter2@proxy",
+        "user:hunter2@proxy:1080",
+        "http://user:hunter2",
+        "http://user:hunter2@",
+        "http://proxy/?key=hunter2",
+        "http://proxy/#hunter2",
+        "ssh://admin:hunter2@nas.lan",
+        "tcp://admin:hunter2@nas.lan:2376",
+        "unix:///var/run/docker.sock?hunter2",
+        "mailto:x?hunter2",
+        "http://[::1:hunter2@proxy",
+        "ht tp://user:hunter2@proxy",
+    ];
+    let keys: Vec<_> = schema::keys()
+        .iter()
+        .filter(|k| !k.secret && matches!(k.ty, schema::Type::Url | schema::Type::DockerHost))
+        .collect();
+    assert!(keys.len() >= 9, "{}", keys.len());
+    let mut seen = 0;
+    for role in [Role::Server, Role::Worker] {
+        for key in keys.iter().filter(|k| role.reads(k)) {
+            for raw in tricky {
+                let env = host.env(&[(key.name, raw)]);
+                let report = match role {
+                    Role::Server => check::server(&env).0,
+                    Role::Worker => check::worker(&env, "n").0,
+                };
+                let lines: Vec<_> = report.startup_lines().map(|f| f.message.clone()).collect();
+                let (text, _) = check::run(role, &[], &env, "n");
+                let (json, _) = check::run(role, &["--json".into()], &env, "n");
+                for output in [lines.join("\n"), text, json, report.json().to_string()] {
+                    assert!(
+                        !output.contains("hunter2"),
+                        "{}={raw:?}: {output}",
+                        key.name
+                    );
+                }
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen >= 9 * tricky.len(), "{seen}");
 }

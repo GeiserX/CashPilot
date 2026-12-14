@@ -17,6 +17,8 @@ pub enum Source {
     Default,
     /// Worked out at run time.
     Derived,
+    /// Set and empty, which turns the feature off (a named exception).
+    Off,
     Unset,
 }
 
@@ -30,6 +32,7 @@ impl Source {
             Self::Dashboard => "dashboard, else default".into(),
             Self::Default => "default".into(),
             Self::Derived => "derived at start".into(),
+            Self::Off => "environment, empty, so off".into(),
             Self::Unset => "unset".into(),
         }
     }
@@ -43,6 +46,7 @@ impl Source {
             Self::Dashboard => "dashboard",
             Self::Default => "default",
             Self::Derived => "derived",
+            Self::Off => "off",
             Self::Unset => "unset",
         }
     }
