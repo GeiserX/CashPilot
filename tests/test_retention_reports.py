@@ -540,10 +540,11 @@ async def test_an_expired_provider_leaves_no_figures_and_the_readers_reload(ledg
         await database.get_latest_balance("gonecoin"),
         await database.get_node_totals(),
         await database.get_node_ids("gonecoin"),
+        # Its registrations stay, but the accounts page lists only accounts with readings.
+        await routes.accounts({}),
     ]
     assert "gonecoin" not in repr(figures)
     assert "grass" in repr(figures)
-    await routes.accounts({})
     await database.get_config()
     # The payout stays where payouts are listed.
     assert [p["platform"] for p in await database.get_payouts()] == ["gonecoin"]
@@ -741,7 +742,10 @@ async def test_the_checked_window_counts_from_the_purge_day(ledger, monkeypatch)
     await _close("server", 1, 10)
     await _write_times("1")
     await _expired_platform()
-    oldest = datetime.fromisoformat((await _sql("SELECT MIN(created_at) FROM earnings"))[0][0]).date()
+    # The oldest day the purge deletes: the expired provider's first reading.
+    oldest = datetime.fromisoformat(
+        (await _sql("SELECT MIN(date) FROM earnings WHERE platform='retired'"))[0][0]
+    ).date()
     pinned = datetime.now(UTC).date() + timedelta(days=3)
     monkeypatch.setattr(database, "_utc_today", lambda: pinned)
     reports = database._earnings_reports
