@@ -566,3 +566,148 @@ fn f2_key_parsing_accepts_unpadded_and_trailing_bits_and_refuses_wrong_lengths()
         Err(FernetError::InvalidKey(_))
     ));
 }
+
+/// CR-2: Standard Base64 spellings (`+` and `/`) of 32-byte Fernet keys must be accepted by both
+/// `FernetKey::from_base64` and `cashpilot_config::secrets::fernet_key`, matching Python 3.x.
+#[test]
+fn cr2_accepts_standard_base64_plus_and_slash_in_fernet_and_config() {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::{STANDARD, URL_SAFE};
+    use sha2::{Digest, Sha256};
+
+    let mut raw32: [u8; 32] = Sha256::digest(b"cashpilot-cr2-std-b64-v1").into();
+    // Force bytes so STANDARD base64 contains both '+' (0x3e) and '/' (0x3f).
+    raw32[0] = 0xfb;
+    raw32[1] = 0xff;
+    let std_b64 = STANDARD.encode(raw32);
+    let url_b64 = URL_SAFE.encode(raw32);
+    assert!(std_b64.contains('+') && std_b64.contains('/'));
+    assert_ne!(std_b64, url_b64);
+
+    let parsed = FernetKey::from_base64(&std_b64).expect("FernetKey must accept + and /");
+    assert_eq!(parsed.as_base64(), url_b64);
+    assert!(
+        cashpilot_config::secrets::fernet_key(&std_b64),
+        "config::secrets::fernet_key must accept standard base64 + and /"
+    );
+}
+
+/// CR-3: With `accept_unreadable = true` and a corrupt DB, key resolution must refuse with
+/// `DatabaseCheckFailed` WITHOUT minting `.fernet_key`. Also, an empty `.fernet_key` must not
+/// be replaced when ciphertexts exist, even with `accept_unreadable = true`.
+#[test]
+fn cr3_accept_unreadable_still_inspects_db_before_minting_or_replacing_empty_key() {
+    // 1. Corrupt DB + accept_unreadable=true -> must refuse and NOT mint .fernet_key
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::write(&db_path, b"not-a-valid-sqlite-database").unwrap();
+
+    let err = resolve_fernet_key_for_db(dir.path(), &db_path, None, None, false, true).unwrap_err();
+    assert!(
+        matches!(err, FernetError::DatabaseCheckFailed { .. }),
+        "corrupt DB with accept_unreadable=true must fail inspection, got {err:?}"
+    );
+    assert!(
+        !dir.path().join(FERNET_KEY_FILENAME).exists(),
+        ".fernet_key must not be minted when DB inspection fails"
+    );
+
+    // 2. Empty .fernet_key + DB with ciphertext + accept_unreadable=true -> refuse replacing empty key
+    let dir2 = tempdir().unwrap();
+    let db_path2 = dir2.path().join(SERVER_DB_FILENAME);
+    let key_file2 = dir2.path().join(FERNET_KEY_FILENAME);
+    fs::write(&key_file2, "").unwrap();
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/server_v22_main.db"),
+        &db_path2,
+    )
+    .unwrap();
+
+    let err2 =
+        resolve_fernet_key_for_db(dir2.path(), &db_path2, None, None, false, true).unwrap_err();
+    assert!(
+        matches!(err2, FernetError::MissingKeyForExistingCiphertexts { .. }),
+        "empty .fernet_key with existing ciphertexts must refuse even with accept_unreadable=true, got {err2:?}"
+    );
+    assert_eq!(fs::read_to_string(&key_file2).unwrap(), "");
+}
+
+/// CR-7: Encrypted `enc:` values stored as SQLite BLOBs in `config` or `*_encrypted` columns must
+/// be recognized by startup pre-mint scan and verification, matching runtime readers.
+#[test]
+fn cr7_blob_enc_values_block_minting_and_participate_in_verify() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    let orig_key = FernetKey::generate().unwrap();
+    let runtime_secret = format!("blob-secret-{}", std::process::id());
+    let enc_value = orig_key.encrypt_value(&runtime_secret).unwrap();
+
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT);
+             CREATE TABLE deployments (slug TEXT PRIMARY KEY, env_vars_encrypted TEXT);",
+        )
+        .unwrap();
+        // Store ciphertext as SQLite BLOB (not TEXT)
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES ('earnapp_token', ?1)",
+            [enc_value.as_bytes()],
+        )
+        .unwrap();
+    }
+
+    // No key configured -> must detect BLOB enc: and refuse BEFORE minting
+    let err =
+        resolve_fernet_key_for_db(dir.path(), &db_path, None, None, false, false).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            FernetError::MissingKeyForExistingCiphertexts { checked: 1, .. }
+        ),
+        "BLOB enc: in config must block minting, got {err:?}"
+    );
+    assert!(!dir.path().join(FERNET_KEY_FILENAME).exists());
+
+    // Wrong key -> verify must return KeyMismatch (not NoneStored)
+    let wrong_key = FernetKey::generate().unwrap();
+    let resolved_wrong = resolve_fernet_key_for_db(
+        dir.path(),
+        &db_path,
+        None,
+        Some(wrong_key.as_base64()),
+        false,
+        false,
+    )
+    .unwrap();
+    assert!(matches!(
+        verify_encryption_key_matches(&db_path, &resolved_wrong, false),
+        Err(FernetError::KeyMismatch { checked: 1, .. })
+    ));
+
+    // Also test BLOB enc: in deployments.env_vars_encrypted
+    let dir2 = tempdir().unwrap();
+    let db_path2 = dir2.path().join(SERVER_DB_FILENAME);
+    {
+        let conn = rusqlite::Connection::open(&db_path2).unwrap();
+        conn.execute(
+            "CREATE TABLE deployments (slug TEXT PRIMARY KEY, env_vars_encrypted TEXT)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO deployments (slug, env_vars_encrypted) VALUES ('honeygain', ?1)",
+            [enc_value.as_bytes()],
+        )
+        .unwrap();
+    }
+    let err2 =
+        resolve_fernet_key_for_db(dir2.path(), &db_path2, None, None, false, false).unwrap_err();
+    assert!(
+        matches!(
+            err2,
+            FernetError::MissingKeyForExistingCiphertexts { checked: 1, .. }
+        ),
+        "BLOB enc: in deployments.env_vars_encrypted must block minting, got {err2:?}"
+    );
+}

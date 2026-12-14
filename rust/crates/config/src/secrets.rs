@@ -486,10 +486,33 @@ impl<'e> Reader<'e> {
     }
 }
 
-/// A Fernet key: 32 bytes in urlsafe base64.
+/// A Fernet key: 32 bytes in urlsafe or standard base64 (matching Python `cryptography.fernet.Fernet`).
 pub fn fernet_key(raw: &str) -> bool {
-    base64::engine::general_purpose::URL_SAFE
-        .decode(raw.trim())
+    use base64::alphabet;
+    use base64::engine::DecodePaddingMode;
+    use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig};
+
+    const DECODER: GeneralPurpose = GeneralPurpose::new(
+        &alphabet::URL_SAFE,
+        GeneralPurposeConfig::new()
+            .with_decode_padding_mode(DecodePaddingMode::Indifferent)
+            .with_decode_allow_trailing_bits(true),
+    );
+
+    let normalized: String = raw
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .map(|c| match c {
+            '+' => '-',
+            '/' => '_',
+            other => other,
+        })
+        .collect();
+    if normalized.is_empty() {
+        return false;
+    }
+    DECODER
+        .decode(normalized.as_bytes())
         .is_ok_and(|bytes| bytes.len() == 32)
 }
 

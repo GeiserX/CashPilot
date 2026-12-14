@@ -264,11 +264,20 @@ impl FernetKey {
         })
     }
 
-    /// Parse a urlsafe-base64 Fernet key, stripping ASCII whitespace (including interior
-    /// line breaks) and accepting unpadded 43-char keys or non-zero trailing bits to match
-    /// Python `cryptography.fernet.Fernet` key decoding, while requiring exactly 32 decoded bytes.
+    /// Parse a Fernet key, stripping ASCII whitespace (including interior line breaks),
+    /// normalizing standard Base64 `+`/`/` to URL-safe `-`/`_`, and accepting unpadded 43-char
+    /// keys or non-zero trailing bits to match Python `cryptography.fernet.Fernet` key decoding,
+    /// while requiring exactly 32 decoded bytes.
     pub fn from_base64(input: &str) -> Result<Self, FernetError> {
-        let compact: String = input.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+        let compact: String = input
+            .chars()
+            .filter(|c| !c.is_ascii_whitespace())
+            .map(|c| match c {
+                '+' => '-',
+                '/' => '_',
+                other => other,
+            })
+            .collect();
         if compact.is_empty() {
             return Err(FernetError::InvalidKey("key is empty"));
         }
@@ -630,30 +639,34 @@ pub fn resolve_fernet_key_for_db(
         });
     }
 
-    // 4. M7 + N1 ("can't tell -> refuse"): Before minting and writing a new key, check db_path.
-    // If db_path exists and cannot be opened/scanned, OR holds any secret `enc:` values, refuse
-    // BEFORE writing any key file (unless CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS is set).
-    if !accept_unreadable {
-        match check_db_ciphertexts(db_path)? {
-            Some(ciphertexts) if !ciphertexts.is_empty() => {
-                return Err(FernetError::MissingKeyForExistingCiphertexts {
-                    checked: ciphertexts.len(),
-                    data_key_path,
-                });
-            }
-            _ => {}
-        }
+    // 4. M7 + N1 + CR-3 ("can't tell -> refuse"): Always inspect db_path BEFORE minting or
+    // replacing a `.fernet_key`, even when `accept_unreadable` is set. `accept_unreadable`
+    // tolerates only a known ciphertext mismatch, never an inspection error or replacing an
+    // empty `.fernet_key` while ciphertexts exist.
+    let existing_ciphertext_count = check_db_ciphertexts(db_path)?.map_or(0, |c| c.len());
+    if !accept_unreadable && existing_ciphertext_count > 0 {
+        return Err(FernetError::MissingKeyForExistingCiphertexts {
+            checked: existing_ciphertext_count,
+            data_key_path,
+        });
     }
 
     // Mint a fresh key and persist to <data_dir>/.fernet_key with no-clobber (N4, mode 0600, fsynced).
     let key = FernetKey::generate()?;
-    persist_or_load_minted_key(data_key_path, key, allow_ephemeral, warnings)
+    persist_or_load_minted_key(
+        data_key_path,
+        key,
+        allow_ephemeral,
+        existing_ciphertext_count,
+        warnings,
+    )
 }
 
 fn persist_or_load_minted_key(
     data_key_path: PathBuf,
     key: FernetKey,
     allow_ephemeral: bool,
+    existing_ciphertext_count: usize,
     mut warnings: Vec<String>,
 ) -> Result<ResolvedKey, FernetError> {
     match write_key_file(&data_key_path, key.as_base64()) {
@@ -668,12 +681,19 @@ fn persist_or_load_minted_key(
         }),
         Ok(WriteKeyOutcome::AlreadyExists) => {
             // Another process created .fernet_key concurrently (N4), or an empty .fernet_key was
-            // left behind (CR #5): re-read it; preserve any valid key, repair only if confirmed empty.
+            // left behind (CR #5): re-read it; preserve any valid key, repair only if confirmed
+            // empty AND no ciphertexts exist (CR-3).
             let raw = read_key_file(&data_key_path).map_err(|e| FernetError::DataKeyUnusable {
                 reason: e.to_string(),
             })?;
             let trimmed = raw.trim();
             if trimmed.is_empty() {
+                if existing_ciphertext_count > 0 {
+                    return Err(FernetError::MissingKeyForExistingCiphertexts {
+                        checked: existing_ciphertext_count,
+                        data_key_path,
+                    });
+                }
                 match replace_empty_key_file(&data_key_path, key.as_base64()) {
                     Ok(WriteKeyOutcome::Written) => {
                         return Ok(ResolvedKey {
@@ -882,6 +902,31 @@ pub(crate) fn write_key_file_with_fault(
     write_key_file_inner(path, encoded, None, fault).map(|_| ())
 }
 
+/// CR-4: Fsync the parent directory on Unix and propagate open/sync failures so we never report
+/// a durable key when directory sync failed. Any visible key file is preserved on disk for retry.
+fn sync_parent_dir(parent: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        let dir = fs::File::open(parent).map_err(|e| {
+            format!(
+                "failed to open directory {} for sync ({}): key file was preserved; retry after fixing directory permissions",
+                parent.display(),
+                e.kind()
+            )
+        })?;
+        dir.sync_all().map_err(|e| {
+            format!(
+                "failed to fsync directory {} ({}): key file was preserved; retry to confirm durability",
+                parent.display(),
+                e.kind()
+            )
+        })?;
+    }
+    #[cfg(not(unix))]
+    let _ = parent;
+    Ok(())
+}
+
 fn write_key_file_inner(
     path: &Path,
     encoded: &str,
@@ -915,10 +960,7 @@ fn write_key_file_inner(
                 return Ok(WriteKeyOutcome::Written);
             }
             let _ = fs::remove_file(&tmp_path);
-            #[cfg(unix)]
-            if let Ok(dir) = fs::File::open(parent) {
-                let _ = dir.sync_all();
-            }
+            sync_parent_dir(parent)?;
             Ok(WriteKeyOutcome::Written)
         }
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
@@ -963,10 +1005,7 @@ fn write_key_file_inner(
                             rename_err.kind()
                         ));
                     }
-                    #[cfg(unix)]
-                    if let Ok(dir) = fs::File::open(parent) {
-                        let _ = dir.sync_all();
-                    }
+                    sync_parent_dir(parent)?;
                     Ok(WriteKeyOutcome::Written)
                 }
                 Err(meta_err) => {
@@ -1052,10 +1091,7 @@ fn replace_empty_key_file_inner(
             err.kind()
         ));
     }
-    #[cfg(unix)]
-    if let Ok(dir) = fs::File::open(parent) {
-        let _ = dir.sync_all();
-    }
+    sync_parent_dir(parent)?;
     Ok(WriteKeyOutcome::Written)
 }
 
@@ -1161,8 +1197,15 @@ fn quote_ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-/// Collect every `enc:` text value in `*_enc`, `*_encrypted`, and secret `config` rows.
-/// Non-text SQLite values (BLOB, INTEGER, NULL) are skipped rather than failing open (m3).
+fn value_ref_utf8(v: ValueRef<'_>) -> Option<&str> {
+    match v {
+        ValueRef::Text(bytes) | ValueRef::Blob(bytes) => std::str::from_utf8(bytes).ok(),
+        _ => None,
+    }
+}
+
+/// Collect every `enc:` value (TEXT or UTF-8 BLOB, CR-7) in `*_enc`, `*_encrypted`, and secret
+/// `config` rows. Non-UTF-8/INTEGER/NULL values are skipped rather than failing open (m3).
 fn collect_stored_ciphertexts(conn: &Connection) -> rusqlite::Result<Vec<String>> {
     let tables: Vec<String> = conn
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")?
@@ -1185,36 +1228,30 @@ fn collect_stored_ciphertexts(conn: &Connection) -> rusqlite::Result<Vec<String>
             let quoted_col = quote_ident(&col);
             if is_config_val {
                 let mut stmt = conn.prepare(&format!(
-                    "SELECT key, {quoted_col} FROM {quoted_table} WHERE {quoted_col} LIKE 'enc:%'"
+                    "SELECT key, {quoted_col} FROM {quoted_table} WHERE {quoted_col} IS NOT NULL"
                 ))?;
                 let mut rows = stmt.query([])?;
                 while let Some(row) = rows.next()? {
-                    let ValueRef::Text(key_bytes) = row.get_ref(0)? else {
+                    let Some(key) = value_ref_utf8(row.get_ref(0)?) else {
                         continue;
                     };
-                    let ValueRef::Text(val_bytes) = row.get_ref(1)? else {
+                    let Some(val) = value_ref_utf8(row.get_ref(1)?) else {
                         continue;
                     };
-                    let (Ok(key), Ok(val)) = (
-                        std::str::from_utf8(key_bytes),
-                        std::str::from_utf8(val_bytes),
-                    ) else {
-                        continue;
-                    };
-                    if is_secret_config_key(key) {
+                    if is_secret_config_key(key) && val.starts_with(ENC_PREFIX) {
                         out.push(val.to_owned());
                     }
                 }
             } else {
                 let mut stmt = conn.prepare(&format!(
-                    "SELECT {quoted_col} FROM {quoted_table} WHERE {quoted_col} LIKE 'enc:%'"
+                    "SELECT {quoted_col} FROM {quoted_table} WHERE {quoted_col} IS NOT NULL"
                 ))?;
                 let mut rows = stmt.query([])?;
                 while let Some(row) = rows.next()? {
-                    let ValueRef::Text(val_bytes) = row.get_ref(0)? else {
+                    let Some(val) = value_ref_utf8(row.get_ref(0)?) else {
                         continue;
                     };
-                    if let Ok(val) = std::str::from_utf8(val_bytes) {
+                    if val.starts_with(ENC_PREFIX) {
                         out.push(val.to_owned());
                     }
                 }
@@ -1278,7 +1315,7 @@ mod tests {
         fs::write(&data_key_path, k1.as_base64()).unwrap();
 
         let resolved =
-            persist_or_load_minted_key(data_key_path.clone(), k2, false, Vec::new()).unwrap();
+            persist_or_load_minted_key(data_key_path.clone(), k2, false, 0, Vec::new()).unwrap();
         assert_eq!(resolved.source, KeySource::Data);
         assert_eq!(
             resolved.key, k1,
@@ -1448,5 +1485,41 @@ mod tests {
         assert_eq!(outcome, WriteKeyOutcome::Written);
         assert_eq!(fs::read_to_string(&data_key).unwrap(), key.as_base64());
         assert!(!has_temp_key_files(dir.path()));
+    }
+
+    /// CR-4: If opening or syncing the parent directory fails on Unix (e.g. mode 0300 dir),
+    /// key publication must NOT report `Written`; it returns an error while preserving the key.
+    #[cfg(unix)]
+    #[test]
+    fn cr4_dir_sync_failure_propagates_error_and_preserves_visible_key() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("restricted");
+        fs::create_dir(&sub).unwrap();
+        let data_key = sub.join(FERNET_KEY_FILENAME);
+        let key = FernetKey::generate().unwrap();
+
+        // Mode 0300 allows creating/linking files inside `sub` but denies File::open(&sub) for sync
+        // (for non-root users). Skip only if the runner can still open a 0300 directory (e.g. root).
+        fs::set_permissions(&sub, fs::Permissions::from_mode(0o300)).unwrap();
+        let can_open_dir = fs::File::open(&sub).is_ok();
+        if can_open_dir {
+            let _ = fs::set_permissions(&sub, fs::Permissions::from_mode(0o700));
+            return;
+        }
+
+        let res = write_key_file(&data_key, key.as_base64());
+        let _ = fs::set_permissions(&sub, fs::Permissions::from_mode(0o700));
+
+        assert!(
+            res.is_err(),
+            "dir open/sync failure must propagate Err, got {res:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(&data_key).unwrap(),
+            key.as_base64(),
+            "published key file must be preserved on disk for retry"
+        );
     }
 }
