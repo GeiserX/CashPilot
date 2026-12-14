@@ -156,7 +156,7 @@ fn sentinel_env(dir: &Path) -> Env {
                 .to_owned(),
         ),
         (
-            "CASHPILOT_ONCHAIN_URL_BTC".to_owned(),
+            "CASHPILOT_ONCHAIN_URL_BITCOIN".to_owned(),
             "https://onchain.example/SENTINEL-ServerSettings-onchain".to_owned(),
         ),
         (
@@ -188,6 +188,26 @@ fn sentinel_env(dir: &Path) -> Env {
             "user:SENTINEL-InvalidSetting-tunnel@registry.lan/tunnel:latest".to_owned(),
         ),
         (
+            "CASHPILOT_COMPOSE_DIR".to_owned(),
+            "/opt/SENTINEL-Mounts-compose@x".to_owned(),
+        ),
+        (
+            "CASHPILOT_PROXY_BIND_MOUNTS".to_owned(),
+            "/opt/SENTINEL-Mounts-bind@x".to_owned(),
+        ),
+        (
+            "CASHPILOT_ALLOWED_VOLUME_ROOTS".to_owned(),
+            "/opt/SENTINEL-Mounts-root@x".to_owned(),
+        ),
+        (
+            "CASHPILOT_WORKER_ALLOWED_HOSTS".to_owned(),
+            "sentinel-allowedhosts.example".to_owned(),
+        ),
+        (
+            "CASHPILOT_FENCE_EXITS".to_owned(),
+            "sentinel-fenceexits.example".to_owned(),
+        ),
+        (
             "CASHPILOT_http://u:SENTINEL-Env-varname@h".to_owned(),
             "SENTINEL-Env-unknown_val".to_owned(),
         ),
@@ -196,13 +216,16 @@ fn sentinel_env(dir: &Path) -> Env {
 
 /// Every config, secret, and output type in `cashpilot-config` that can hold
 /// environment or secret data, paired with a behavioural check that populates
-/// it with `SENTINEL-...` values and formats it via Debug, pretty-Debug,
-/// Display (where implemented), JSON (where serialized), and tracing.
+/// it with `SENTINEL-...` values (with a positive control asserting the
+/// sentinel is present before formatting) and formats it via Debug,
+/// pretty-Debug, Display (where implemented), JSON (where serialized), and
+/// tracing.
 type CheckFn = fn(&Path, &mut String);
 
 const REGISTRY: &[(&str, CheckFn)] = &[
     ("Secret", |_, out| {
         let s = Secret::new("SENTINEL-Secret-value");
+        assert!(s.expose().contains("SENTINEL-Secret-value"));
         assert_eq!(format!("{s:?}"), "[REDACTED]");
         assert_eq!(format!("{s}"), "[REDACTED]");
         capture_debug_display(out, &s);
@@ -212,10 +235,21 @@ const REGISTRY: &[(&str, CheckFn)] = &[
             secret: Some(Secret::new("SENTINEL-Resolved-secret")),
             source: Source::File(PathBuf::from("http://u:SENTINEL-Resolved-source@h/key")),
         };
+        assert!(
+            r.secret
+                .as_ref()
+                .unwrap()
+                .expose()
+                .contains("SENTINEL-Resolved-secret")
+        );
         capture_debug(out, &r);
     }),
     ("Env", |dir, out| {
         let env = sentinel_env(dir);
+        assert_eq!(
+            env.raw("CASHPILOT_SECRET_KEY"),
+            Some("SENTINEL-Env-secret_key")
+        );
         capture_debug(out, &env);
     }),
     ("Source", |_, out| {
@@ -224,18 +258,74 @@ const REGISTRY: &[(&str, CheckFn)] = &[
             Source::Stored(PathBuf::from("http://u:SENTINEL-Source-stored@h")),
             Source::Generated(PathBuf::from("http://u:SENTINEL-Source-generated@h")),
         ] {
+            let has_sentinel = match &source {
+                Source::File(p) | Source::Stored(p) | Source::Generated(p) => {
+                    p.to_string_lossy().contains("SENTINEL-Source-")
+                }
+                _ => false,
+            };
+            assert!(has_sentinel);
             capture_debug(out, &source);
         }
     }),
-    ("Common", |dir, out| {
-        let env = sentinel_env(dir);
+    ("Common", |_, out| {
+        let env = Env::from_pairs([
+            ("CASHPILOT_DATA_DIR", "/tmp/SENTINEL-Common-data@x"),
+            ("CASHPILOT_FLEET_DIR", "/tmp/SENTINEL-Common-fleet@x"),
+        ]);
         let settings = ServerSettings::read(&env).settings.unwrap();
+        assert!(
+            settings
+                .common
+                .data_dir
+                .to_string_lossy()
+                .contains("SENTINEL-Common-data")
+        );
+        assert!(
+            settings
+                .common
+                .fleet_dir
+                .to_string_lossy()
+                .contains("SENTINEL-Common-fleet")
+        );
         capture_debug(out, &settings.common);
+    }),
+    ("Loaded", |dir, out| {
+        let env = sentinel_env(dir);
+        let loaded = ServerSettings::read(&env);
+        assert!(loaded.resolved.iter().any(|(_, r)| {
+            r.secret
+                .as_ref()
+                .is_some_and(|s| s.expose().contains("SENTINEL-"))
+        }));
+        capture_debug(out, &loaded.settings);
+        capture_debug(out, &loaded.findings);
+        capture_debug(out, &loaded.refusals);
+        capture_debug(out, &loaded.resolved);
+        capture_debug(out, &loaded.reads);
+        capture_debug(out, &loaded.used);
     }),
     ("ServerSettings", |dir, out| {
         let env = sentinel_env(dir);
         let loaded = ServerSettings::read(&env);
         let settings = loaded.settings.as_ref().unwrap();
+        assert!(
+            settings
+                .ip_reputation_url
+                .as_ref()
+                .unwrap()
+                .expose()
+                .contains("SENTINEL-ServerSettings-ip_reputation_url")
+        );
+        assert!(
+            settings
+                .onchain
+                .get("CASHPILOT_ONCHAIN_URL_BITCOIN")
+                .and_then(|o| o.as_ref())
+                .unwrap()
+                .expose()
+                .contains("SENTINEL-ServerSettings-onchain")
+        );
         capture_debug(out, settings);
         capture_debug(out, &loaded.resolved);
     }),
@@ -243,31 +333,90 @@ const REGISTRY: &[(&str, CheckFn)] = &[
         let env = sentinel_env(dir);
         let loaded = WorkerSettings::read(&env, "node");
         let settings = loaded.settings.as_ref().unwrap();
+        assert!(
+            settings
+                .ui_url
+                .as_deref()
+                .unwrap()
+                .contains("SENTINEL-WorkerSettings-ui_url")
+        );
         capture_debug(out, settings);
     }),
     ("AllowedHosts", |dir, out| {
         let env = sentinel_env(dir);
         let settings = ServerSettings::read(&env).settings.unwrap();
-        capture_debug(out, &settings.worker_allowed_hosts);
+        assert!(
+            settings
+                .worker_allowed_hosts
+                .exact
+                .contains("sentinel-allowedhosts.example")
+        );
+        let mut local = String::new();
+        capture_debug(&mut local, &settings.worker_allowed_hosts);
+        assert!(
+            !local.to_ascii_lowercase().contains("sentinel-"),
+            "AllowedHosts leaked sentinel:\n{local}"
+        );
+        out.push_str(&local);
     }),
     ("FenceExits", |dir, out| {
         let env = sentinel_env(dir);
         let settings = WorkerSettings::read(&env, "node").settings.unwrap();
-        capture_debug(out, &settings.fence_exits);
+        assert!(
+            settings
+                .fence_exits
+                .names
+                .iter()
+                .any(|n| n == "sentinel-fenceexits.example")
+        );
+        let mut local = String::new();
+        capture_debug(&mut local, &settings.fence_exits);
+        assert!(
+            !local.to_ascii_lowercase().contains("sentinel-"),
+            "FenceExits leaked sentinel:\n{local}"
+        );
+        out.push_str(&local);
     }),
     ("Containers", |dir, out| {
         let env = sentinel_env(dir);
         let settings = WorkerSettings::read(&env, "node").settings.unwrap();
+        assert!(
+            settings
+                .containers
+                .docker_host
+                .contains("SENTINEL-Containers-docker_host")
+        );
         capture_debug(out, &settings.containers);
     }),
     ("Mounts", |dir, out| {
         let env = sentinel_env(dir);
         let settings = WorkerSettings::read(&env, "node").settings.unwrap();
-        capture_debug(out, &settings.containers.mounts);
+        let mounts = &settings.containers.mounts;
+        assert!(mounts.compose_dir.contains("SENTINEL-Mounts-compose"));
+        assert!(
+            mounts
+                .proxy_bind_mounts
+                .iter()
+                .any(|p| p.contains("SENTINEL-Mounts-bind"))
+        );
+        assert!(
+            mounts
+                .proxy_bind_roots
+                .iter()
+                .any(|p| p.contains("SENTINEL-Mounts-compose"))
+        );
+        capture_debug(out, mounts);
     }),
     ("Egress", |dir, out| {
         let env = sentinel_env(dir);
         let settings = WorkerSettings::read(&env, "node").settings.unwrap();
+        let has_sentinel = match &settings.egress {
+            cashpilot_config::Egress::Detect(urls) => {
+                urls.iter().any(|u| u.contains("SENTINEL-Egress-url"))
+            }
+            _ => false,
+        };
+        assert!(has_sentinel);
         capture_debug(out, &settings.egress);
     }),
     ("Miner", |_, out| {
@@ -277,16 +426,26 @@ const REGISTRY: &[(&str, CheckFn)] = &[
             port: 80,
             url: "axeos://u:SENTINEL-Miner-url@192.168.1.50".into(),
         };
+        assert!(m.url.contains("SENTINEL-Miner-url"));
         capture_debug(out, &m);
     }),
-    ("Miners", |dir, out| {
-        let env = sentinel_env(dir);
-        let settings = WorkerSettings::read(&env, "node").settings.unwrap();
-        capture_debug(out, &settings.miners);
+    ("Miners", |_, out| {
+        let m = cashpilot_config::Miners {
+            targets: vec![Miner {
+                protocol: "axeos",
+                host: "192.168.1.50".into(),
+                port: 80,
+                url: "axeos://u:SENTINEL-Miners-entry@192.168.1.50".into(),
+            }],
+            errors: Vec::new(),
+        };
+        assert!(m.targets[0].url.contains("SENTINEL-Miners-entry"));
+        capture_debug(out, &m);
     }),
     ("Entry", |dir, out| {
         let env = sentinel_env(dir);
         let (report, _) = check::server(&env);
+        assert!(report.entry("CASHPILOT_SECRET_KEY").unwrap().secret);
         for entry in &report.entries {
             capture_debug(out, entry);
         }
@@ -294,6 +453,7 @@ const REGISTRY: &[(&str, CheckFn)] = &[
     ("Report", |dir, out| {
         let env = sentinel_env(dir);
         for report in [check::server(&env).0, check::worker(&env, "node").0] {
+            assert!(!report.entries.is_empty());
             let json = serde_json::to_string(&report.json()).unwrap();
             out.push_str(&json);
             out.push('\n');
@@ -305,6 +465,7 @@ const REGISTRY: &[(&str, CheckFn)] = &[
     ("Finding", |dir, out| {
         let env = sentinel_env(dir);
         let (report, _) = check::server(&env);
+        assert!(!report.findings.is_empty());
         for finding in &report.findings {
             capture_debug_display(out, finding);
         }
@@ -313,11 +474,13 @@ const REGISTRY: &[(&str, CheckFn)] = &[
         let env = sentinel_env(dir);
         let settings = WorkerSettings::read(&env, "node").settings.unwrap();
         let err = settings.containers.tunnel_image.unwrap_err();
+        assert!(err.got.is_some());
         capture_debug_display(out, &err);
     }),
     ("Shown", |dir, out| {
         let env = sentinel_env(dir);
         let (report, _) = check::server(&env);
+        assert!(!report.findings.is_empty());
         for finding in &report.findings {
             capture_debug_display(out, &finding.message);
         }
@@ -326,44 +489,114 @@ const REGISTRY: &[(&str, CheckFn)] = &[
         let env = sentinel_env(dir);
         let loaded = ServerSettings::read(&env);
         let read = loaded.reads.get("CASHPILOT_BASE_URL");
+        assert!(read.set);
         capture_debug(out, &read);
     }),
     ("Reads", |dir, out| {
         let env = sentinel_env(dir);
         let loaded = ServerSettings::read(&env);
+        assert!(loaded.reads.set("CASHPILOT_BASE_URL"));
         capture_debug(out, &loaded.reads);
     }),
     ("Redacted", |_, out| {
-        let r = Redacted("http://user:SENTINEL-Redacted-raw@proxy");
+        let raw = "http://user:SENTINEL-Redacted-raw@proxy";
+        let r = Redacted(raw);
+        assert!(r.0.contains("SENTINEL-Redacted-raw"));
         capture_debug_display(out, &r);
     }),
 ];
 
-/// Public types in `src/` (outside `schema.rs`) that hold no environment or
-/// secret text: fixed-variant enums and generic/doc-hidden wrappers.
+/// Public and `pub(crate)` types in `src/` that hold no environment or secret
+/// text: fixed-variant enums, schema metadata, internal parsers without Debug,
+/// and doc-hidden wrappers.
 const NON_CONFIG_PUB_TYPES: &[&str] = &[
     "CaptchaProvider",
+    "Ctx",
+    "Default",
     "FenceBackend",
+    "FileError",
+    "Invalid",
     "IpChecks",
     "Isolation",
+    "Key",
+    "Kind",
     "Level",
-    "Loaded",
     "MinerError",
     "NetworkType",
+    "Reader",
     "Role",
     "Safe",
+    "Status",
+    "Type",
 ];
 
+fn rs_files_under(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rs_files_under(root, &path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            let rel = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            out.push((rel, fs::read_to_string(&path).unwrap()));
+        }
+    }
+}
+
 fn pub_types_in(text: &str) -> Vec<String> {
-    let re = Regex::new(r"(?m)^pub (?:struct|enum) (\w+)").unwrap();
+    let re = Regex::new(r"(?m)^\s*pub(?:\([^)]*\))?\s+(?:struct|enum|union)\s+(\w+)").unwrap();
     re.captures_iter(text).map(|c| c[1].to_owned()).collect()
+}
+
+fn disallowed_constructs_in(file: &str, text: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let include_re = Regex::new(r"\binclude\s*!").unwrap();
+    if include_re.is_match(text) {
+        problems.push(format!("{file}: `include!` hides source from the walk"));
+    }
+    let path_re = Regex::new(r"#!?\[[^\]]*\bpath\s*=").unwrap();
+    if path_re.is_match(text) {
+        problems.push(format!(
+            "{file}: `#[path = ...]` hides source from the walk"
+        ));
+    }
+    let macro_re = Regex::new(r"\bmacro_rules\s*!\s*(\w+)\s*\{").unwrap();
+    let type_re = Regex::new(r"\b(?:struct|enum|union)\b").unwrap();
+    for cap in macro_re.captures_iter(text) {
+        let name = &cap[1];
+        let start = cap.get(0).unwrap().end();
+        let mut depth = 1usize;
+        let mut end = text.len();
+        for (offset, ch) in text[start..].char_indices() {
+            match ch {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = start + offset;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if type_re.is_match(&text[start..end]) {
+            problems.push(format!(
+                "{file}: `macro_rules! {name}` defines a struct, enum or union"
+            ));
+        }
+    }
+    problems
 }
 
 fn plain_secret_fields_in(file: &str, text: &str) -> Vec<String> {
     // Public client-side CAPTCHA site key (Type::Text in schema.rs, not a secret).
     const PUBLIC_KEY_FIELDS: &[(&str, &str)] = &[("server.rs", "captcha_site_key")];
     let re = Regex::new(
-        r"(?mi)^\s*(?:pub(?:\([^)]*\))?\s+)?(\w*(?:key|secret|token|password|credential)\w*)\s*:\s*(Option\s*<\s*String\s*>|String\b)",
+        r"(?mi)^\s*(?:pub(?:\([^)]*\))?\s+)?(\w*(?:key|secret|token|password|credential)\w*)\s*:\s*((?:Option\s*<\s*)?(?:(?:std::string::|alloc::string::)?String\b|Box\s*<\s*str\s*>|(?:std::borrow::)?Cow\s*<\s*(?:'\w+\s*,\s*)?str\s*>)\s*>?)",
     )
     .unwrap();
     re.captures_iter(text)
@@ -372,9 +605,50 @@ fn plain_secret_fields_in(file: &str, text: &str) -> Vec<String> {
             if PUBLIC_KEY_FIELDS.contains(&(file, field)) {
                 return None;
             }
-            Some(format!("{file}: `{field}: {}`", &cap[2]))
+            Some(format!("{file}: `{field}: {}`", cap[2].trim()))
         })
         .collect()
+}
+
+fn check_coverage_dir(root: &Path) -> Result<(), String> {
+    let mut files = Vec::new();
+    rs_files_under(root, root, &mut files);
+    let mut discovered = BTreeSet::new();
+    let mut disallowed = Vec::new();
+    for (rel, text) in &files {
+        for name in pub_types_in(text) {
+            discovered.insert(name);
+        }
+        disallowed.extend(disallowed_constructs_in(rel, text));
+    }
+    if !disallowed.is_empty() {
+        return Err(format!("disallowed constructs:\n{}", disallowed.join("\n")));
+    }
+    let registered: BTreeSet<&str> = REGISTRY
+        .iter()
+        .map(|(n, _)| *n)
+        .chain(NON_CONFIG_PUB_TYPES.iter().copied())
+        .collect();
+    if registered.len() != REGISTRY.len() + NON_CONFIG_PUB_TYPES.len() {
+        return Err("duplicate entry in REGISTRY or NON_CONFIG_PUB_TYPES".into());
+    }
+    let missing: Vec<_> = discovered
+        .iter()
+        .filter(|t| !registered.contains(t.as_str()))
+        .collect();
+    if !missing.is_empty() {
+        return Err(format!(
+            "register these pub types in REGISTRY (or NON_CONFIG_PUB_TYPES if they hold no env data): {missing:?}"
+        ));
+    }
+    let stale: Vec<_> = registered
+        .iter()
+        .filter(|t| !discovered.contains(**t))
+        .collect();
+    if !stale.is_empty() {
+        return Err(format!("registered but gone from src/: {stale:?}"));
+    }
+    Ok(())
 }
 
 #[test]
@@ -411,62 +685,97 @@ fn all_registered_config_types_redact_sentinels() {
 #[test]
 fn every_pub_config_type_is_in_the_registry() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut discovered = BTreeSet::new();
-    for entry in fs::read_dir(&src).unwrap() {
-        let path = entry.unwrap().path();
-        let file = path.file_name().unwrap().to_string_lossy().into_owned();
-        if !file.ends_with(".rs") || matches!(file.as_str(), "schema.rs" | "generate.rs") {
-            continue;
-        }
-        for name in pub_types_in(&fs::read_to_string(&path).unwrap()) {
-            discovered.insert(name);
-        }
+    if let Err(err) = check_coverage_dir(&src) {
+        panic!("{err}");
     }
-    let registered: BTreeSet<&str> = REGISTRY
-        .iter()
-        .map(|(n, _)| *n)
-        .chain(NON_CONFIG_PUB_TYPES.iter().copied())
-        .collect();
-    assert_eq!(
-        registered.len(),
-        REGISTRY.len() + NON_CONFIG_PUB_TYPES.len(),
-        "duplicate entry in REGISTRY or NON_CONFIG_PUB_TYPES"
-    );
-    let missing: Vec<_> = discovered
-        .iter()
-        .filter(|t| !registered.contains(t.as_str()))
-        .collect();
+}
+
+#[test]
+fn coverage_check_catches_every_escape_shape() {
+    // 1. Subfolder module
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("sub")).unwrap();
+    fs::write(dir.path().join("sub/nested.rs"), "pub struct SubType;").unwrap();
+    let err = check_coverage_dir(dir.path()).unwrap_err();
+    assert!(err.contains("SubType"), "missed subfolder type: {err}");
+
+    // 2. Macro-made type
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("lib.rs"),
+        "macro_rules! mk { () => { pub struct MacroMade; }; }",
+    )
+    .unwrap();
+    let err = check_coverage_dir(dir.path()).unwrap_err();
     assert!(
-        missing.is_empty(),
-        "register these pub types in REGISTRY (or NON_CONFIG_PUB_TYPES if they hold no env data): {missing:?}"
+        err.contains("macro_rules! mk"),
+        "missed macro-made type: {err}"
     );
-    let stale: Vec<_> = registered
-        .iter()
-        .filter(|t| !discovered.contains(**t))
-        .collect();
-    assert!(stale.is_empty(), "registered but gone from src/: {stale:?}");
+
+    // 3. Inline pub mod
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("lib.rs"),
+        "pub mod inner {\n    pub struct InlineType;\n}",
+    )
+    .unwrap();
+    let err = check_coverage_dir(dir.path()).unwrap_err();
+    assert!(
+        err.contains("InlineType"),
+        "missed inline pub mod type: {err}"
+    );
+
+    // 4. pub(crate) type
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("lib.rs"), "pub(crate) struct CrateOnly;").unwrap();
+    let err = check_coverage_dir(dir.path()).unwrap_err();
+    assert!(err.contains("CrateOnly"), "missed pub(crate) type: {err}");
+
+    // 5. Type in schema.rs (no longer skipped)
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("schema.rs"), "pub struct SchemaExtra;").unwrap();
+    let err = check_coverage_dir(dir.path()).unwrap_err();
+    assert!(err.contains("SchemaExtra"), "missed schema.rs type: {err}");
+
+    // 6. include! and #[path = ...]
+    for (src, needle) in [
+        ("include!(\"other.rs\");", "include!"),
+        ("#[path = \"other.rs\"]\nmod hidden;", "#[path"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("lib.rs"), src).unwrap();
+        let err = check_coverage_dir(dir.path()).unwrap_err();
+        assert!(err.contains(needle), "missed {needle}: {err}");
+    }
 }
 
 #[test]
 fn no_plain_string_secret_fields_in_config() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rs_files_under(&src, &src, &mut files);
     let mut bad = Vec::new();
-    for entry in fs::read_dir(&src).unwrap() {
-        let path = entry.unwrap().path();
-        let file = path.file_name().unwrap().to_string_lossy().into_owned();
-        if !file.ends_with(".rs") || matches!(file.as_str(), "schema.rs" | "generate.rs") {
-            continue;
-        }
-        bad.extend(plain_secret_fields_in(
-            &file,
-            &fs::read_to_string(&path).unwrap(),
-        ));
+    for (file, text) in &files {
+        bad.extend(plain_secret_fields_in(file, text));
     }
     assert!(
         bad.is_empty(),
         "use secrets::Secret instead of plain String for secret fields:\n{}",
         bad.join("\n")
     );
+    // Probe: String, Option<String>, std::string::String, Box<str>, Cow<str>.
+    for planted in [
+        "pub api_key: String,",
+        "pub secret_token: Option<String>,",
+        "pub password: std::string::String,",
+        "pub credential: Box<str>,",
+        "pub auth_secret: Cow<'static, str>,",
+    ] {
+        assert!(
+            !plain_secret_fields_in("planted.rs", planted).is_empty(),
+            "missed plain secret field: {planted}"
+        );
+    }
 }
 
 // Every key either role reads, the `_FILE` names included.

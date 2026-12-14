@@ -36,6 +36,12 @@ use std::{
 /// let s = Secret::new("hunter2");
 /// let _: String = s.into();
 /// ```
+///
+/// ```compile_fail
+/// # use cashpilot_config::secrets::Secret;
+/// let s = Secret::new("hunter2");
+/// let _ = serde_json::to_string(&s);
+/// ```
 #[derive(Clone, Eq, PartialEq)]
 pub struct Secret(String);
 
