@@ -187,18 +187,20 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     key_str = base64.urlsafe_b64encode(hashlib.sha256(b"cashpilot-fernet-fixture-v1").digest()).decode("ascii")
 
+    # Pinned 3.x commits (N6): never follow a moving branch name.
     targets = [
-        ("v3.0.0", "3.0.0", args.out / "server_v0_3_0.db"),
-        ("v3.7.0", "3.7.0", args.out / "server_v21_3_7.db"),
-        ("main", "main", args.out / "server_v22_main.db"),
+        ("80ba34ecad9a443d361f9d26eff54d00022bab41", "3.0.0", args.out / "server_v0_3_0.db"),
+        ("0d9e6f7616023c47091034f66896b0a0f533d126", "3.7.0", args.out / "server_v21_3_7.db"),
+        ("1442ad534b027e9e8aa53d76e9a11c434bc59640", "main", args.out / "server_v22_main.db"),
     ]
-    for ref, label, out_db in targets:
-        build_for_ref(args.repo, ref, label, out_db, key_str)
+    for sha, label, out_db in targets:
+        print(f"Building {out_db.name} from pinned commit {sha} ({label})...")
+        build_for_ref(args.repo, sha, label, out_db, key_str)
         conn = sqlite3.connect(str(out_db))
         uv = conn.execute("PRAGMA user_version").fetchone()[0]
         tables = conn.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0]
         conn.close()
-        print(f"Generated {out_db.name}: user_version={uv}, tables={tables}, size={out_db.stat().st_size}B")
+        print(f"Generated {out_db.name} @ {sha[:12]}: user_version={uv}, tables={tables}, size={out_db.stat().st_size}B")
 
 
 if __name__ == "__main__":

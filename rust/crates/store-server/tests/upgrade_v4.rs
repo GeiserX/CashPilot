@@ -367,6 +367,32 @@ fn m2_byte_equal_idempotency_across_all_real_3x_fixtures() {
             },
         )
         .unwrap();
+        if fixture != "server_v0_3_0.db" {
+            // N5: prove the pre-21 payout evidence reset actually ran and was recorded once.
+            let (addr, low): (Option<String>, Option<f64>) = store_v20.with_connection(|db| {
+                db.query_row(
+                    "SELECT payout_address, daily_low FROM earnings WHERE platform='honeygain'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap()
+            });
+            assert_eq!(
+                addr, None,
+                "{fixture} v20 reset did not clear payout_address"
+            );
+            assert_eq!(low, None, "{fixture} v20 reset did not clear daily_low");
+            let reset_rows: i64 = store_v20.with_connection(|db| {
+                read(
+                    db,
+                    "SELECT count(*) FROM migrations WHERE name = 'earnings.payout_evidence_reset'",
+                )
+            });
+            assert_eq!(
+                reset_rows, 1,
+                "{fixture} expected exactly one earnings.payout_evidence_reset migration row"
+            );
+        }
         let v20_migrations = store_v20.migrations_history().unwrap().len();
         drop(store_v20);
         let v20_dump = dump_database_bytes(&db_path);
@@ -479,13 +505,50 @@ fn m5_set_config_matches_python_collector_and_email_semantics() {
         1
     );
 
-    // 3. Scoped *_email preserves updated_at when re-saved unchanged
+    // 3. N2: Only catalog-scoped payout email (repocket_email) preserves updated_at when re-saved
+    // unchanged; default set_config on other *_email keys (e.g. honeygain_email) refreshes updated_at
+    // using SQLite datetime('now') format (no fractional seconds).
+    store
+        .set_config_with_scope("repocket_email", "a@example.com", true)
+        .unwrap();
+    store.with_connection(|db| {
+        db.execute(
+            "UPDATE config SET updated_at = '2025-01-01 00:00:00.000' WHERE key='repocket_email'",
+            [],
+        )
+        .unwrap();
+    });
+    store
+        .set_config_with_scope("repocket_email", "a@example.com", true)
+        .unwrap();
+    let ts: String = store.with_connection(|db| {
+        read(
+            db,
+            "SELECT updated_at FROM config WHERE key='repocket_email'",
+        )
+    });
+    assert_eq!(ts, "2025-01-01 00:00:00.000");
+
+    // Changing repocket_email updates updated_at via SQLite strftime
+    store
+        .set_config_with_scope("repocket_email", "b@example.com", true)
+        .unwrap();
+    let ts2: String = store.with_connection(|db| {
+        read(
+            db,
+            "SELECT updated_at FROM config WHERE key='repocket_email'",
+        )
+    });
+    assert_ne!(ts2, "2025-01-01 00:00:00.000");
+
+    // Non-scoped *_email key (honeygain_email) via default set_config refreshes updated_at
+    // even when re-saved unchanged, using datetime('now') format (YYYY-MM-DD HH:MM:SS).
     store
         .set_config("honeygain_email", "a@example.com")
         .unwrap();
     store.with_connection(|db| {
         db.execute(
-            "UPDATE config SET updated_at = '2025-01-01 00:00:00.000' WHERE key='honeygain_email'",
+            "UPDATE config SET updated_at = '2025-01-01 00:00:00' WHERE key='honeygain_email'",
             [],
         )
         .unwrap();
@@ -493,25 +556,25 @@ fn m5_set_config_matches_python_collector_and_email_semantics() {
     store
         .set_config("honeygain_email", "a@example.com")
         .unwrap();
-    let ts: String = store.with_connection(|db| {
+    let hg_ts: String = store.with_connection(|db| {
         read(
             db,
             "SELECT updated_at FROM config WHERE key='honeygain_email'",
         )
     });
-    assert_eq!(ts, "2025-01-01 00:00:00.000");
-
-    // Changing the email updates updated_at via SQLite strftime
-    store
-        .set_config("honeygain_email", "b@example.com")
-        .unwrap();
-    let ts2: String = store.with_connection(|db| {
-        read(
-            db,
-            "SELECT updated_at FROM config WHERE key='honeygain_email'",
-        )
-    });
-    assert_ne!(ts2, "2025-01-01 00:00:00.000");
+    assert_ne!(
+        hg_ts, "2025-01-01 00:00:00",
+        "non-scoped honeygain_email must refresh updated_at"
+    );
+    assert_eq!(
+        hg_ts.len(),
+        19,
+        "non-scoped honeygain_email must use datetime('now') format, got {hg_ts}"
+    );
+    assert!(
+        !hg_ts.contains('.'),
+        "non-scoped honeygain_email must not use fractional strftime, got {hg_ts}"
+    );
 }
 
 /// M6: One value encrypted under another key returns "" instead of failing whole reads.
@@ -687,4 +750,108 @@ fn rejects_negative_and_future_schema_versions() {
             Err(MigrationError::UnsupportedVersion(v)) if v == bad
         ));
     }
+}
+
+/// N1: "can't tell -> refuse". If an existing DB cannot be opened or scanned (e.g. mode 000),
+/// startup must refuse WITHOUT minting .fernet_key, so chmod 644 + correct env key still works.
+#[cfg(unix)]
+#[test]
+fn n1_unreadable_db_refuses_without_minting_and_recovers_after_chmod() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+    let key_file = dir.path().join(".fernet_key");
+
+    fs::set_permissions(&db_path, fs::Permissions::from_mode(0o000)).unwrap();
+    let err = ServerStore::open(dir.path(), OpenOptions::default()).unwrap_err();
+    // Restore permissions immediately so tempdir cleanup always succeeds even if an assertion fails.
+    fs::set_permissions(&db_path, fs::Permissions::from_mode(0o644)).unwrap();
+
+    assert!(
+        matches!(
+            err,
+            StoreError::Fernet(FernetError::DatabaseCheckFailed { sqlite })
+                if sqlite.os_kind == Some(std::io::ErrorKind::PermissionDenied)
+        ),
+        "expected DatabaseCheckFailed with PermissionDenied, got: {err:?}"
+    );
+    assert!(
+        !key_file.exists(),
+        "must not mint .fernet_key when existing DB cannot be opened/scanned (err was: {err})"
+    );
+
+    // After chmod 644, opening with the real CASHPILOT_ENCRYPTION_KEY must succeed cleanly.
+    let (_store, report) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(report.key_source, KeySource::Env);
+    assert_eq!(report.key_verify, KeyVerifyOutcome::Matched);
+    assert!(!key_file.exists());
+}
+
+/// N7: A BLOB row in `config` must be stringified instead of failing `finish_open` or reads.
+#[test]
+fn n7_blob_config_value_does_not_fail_open_or_reads() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    upgrade_to_v4(&db_path).unwrap();
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES ('blob_key', X'68656c6c6f'), ('int_key', 42)",
+            [],
+        )
+        .unwrap();
+    }
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    assert_eq!(
+        store.get_config("blob_key").unwrap().as_deref(),
+        Some("hello")
+    );
+    assert_eq!(store.get_config("int_key").unwrap().as_deref(), Some("42"));
+    let listed = store.list_config_prefix("blob_").unwrap();
+    assert_eq!(listed, vec![("blob_key".to_owned(), "hello".to_owned())]);
+}
+
+/// N9: MigrationError::Sqlite and StoreError::Sqlite redact raw trigger text while exposing
+/// the SQLite error code (and OS error kind when applicable).
+#[test]
+fn n9_sqlite_errors_redact_trigger_text_and_report_code() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    upgrade_to_v4(&db_path).unwrap();
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER leak_secret BEFORE INSERT ON migrations BEGIN
+                 SELECT RAISE(ABORT, 'SECRET_TRIGGER_PAYLOAD_XYZ');
+             END;",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", 22).unwrap();
+        conn.execute("INSERT INTO config (key, value) VALUES ('TZ', 'UTC')", [])
+            .unwrap();
+    }
+    let err = upgrade_to_v4(&db_path).unwrap_err();
+    let debug = format!("{err:?}");
+    let display = format!("{err}");
+    assert!(
+        !debug.contains("SECRET_TRIGGER_PAYLOAD_XYZ"),
+        "MigrationError Debug leaked trigger text: {debug}"
+    );
+    assert!(
+        !display.contains("SECRET_TRIGGER_PAYLOAD_XYZ"),
+        "MigrationError Display leaked trigger text: {display}"
+    );
+    assert!(
+        display.contains("ConstraintViolation"),
+        "MigrationError Display missing SQLite code: {display}"
+    );
 }

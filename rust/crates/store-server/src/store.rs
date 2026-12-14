@@ -13,8 +13,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 
+pub use crate::SqliteErrorKind;
 use crate::fernet::{
     ENC_PREFIX, FernetError, FernetKey, KeySource, KeyVerifyOutcome, ResolvedKey,
     is_secret_config_key, resolve_fernet_key_for_db, verify_encryption_key_matches,
@@ -46,29 +48,6 @@ pub struct MigrationRecord {
     pub applied_at: String,
 }
 
-/// Redacted SQLite error kind — exposes the SQLite error code for callers
-/// (e.g. `DatabaseBusy`, `ConstraintViolation`) without leaking trigger text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SqliteErrorKind {
-    pub code: Option<rusqlite::ErrorCode>,
-    pub extended: Option<i32>,
-}
-
-impl From<&rusqlite::Error> for SqliteErrorKind {
-    fn from(err: &rusqlite::Error) -> Self {
-        match err.sqlite_error() {
-            Some(ffi) => Self {
-                code: Some(ffi.code),
-                extended: Some(ffi.extended_code),
-            },
-            None => Self {
-                code: err.sqlite_error_code(),
-                extended: None,
-            },
-        }
-    }
-}
-
 /// Errors returned by [`ServerStore`] operations. Never contains secret values or trigger text.
 #[derive(Debug)]
 pub enum StoreError {
@@ -83,10 +62,7 @@ impl fmt::Display for StoreError {
         match self {
             Self::Migration(e) => write!(f, "{e}"),
             Self::Fernet(e) => write!(f, "{e}"),
-            Self::Sqlite(kind) => match kind.code {
-                Some(code) => write!(f, "SQLite operation failed ({code:?})"),
-                None => f.write_str("SQLite operation failed"),
-            },
+            Self::Sqlite(kind) => write!(f, "{kind}"),
             Self::UnsupportedSchema(v) => write!(f, "unsupported server schema version {v}"),
         }
     }
@@ -200,7 +176,7 @@ impl ServerStore {
             .map(PathBuf::from);
         let resolved = resolve_fernet_key_for_db(
             data_dir,
-            Some(&db_path),
+            &db_path,
             key_file_path.as_deref(),
             options.key_env,
             options.allow_ephemeral_key,
@@ -241,7 +217,8 @@ impl ServerStore {
         let db = Connection::open_with_flags(
             &db_path,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
-        )?;
+        )
+        .map_err(|e| StoreError::Sqlite(SqliteErrorKind::from_error_for_path(&e, &db_path)))?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL;")?;
 
@@ -359,10 +336,11 @@ impl ServerStore {
 
     /// Read a key from `config`, automatically decrypting secret keys (`enc:` prefix).
     /// A value encrypted under another key returns `Some("")` + error log (M6).
+    /// Non-text SQLite values (BLOB, INTEGER, REAL) are stringified (N7, matching Python).
     pub fn get_config(&self, key: &str) -> Result<Option<String>, StoreError> {
         let raw: Option<String> = self.with_connection(|db| {
             db.query_row("SELECT value FROM config WHERE key = ?1", [key], |row| {
-                row.get(0)
+                Ok(value_ref_to_string(row.get_ref(0)?))
             })
             .optional()
         })?;
@@ -373,14 +351,15 @@ impl ServerStore {
         }
     }
 
-    /// Upsert a key in `config`, matching Python `app/database.py:2789-2835` (M5):
-    /// - Uses SQLite `datetime('now')` (or `strftime('%Y-%m-%d %H:%M:%f', 'now')` for scoped emails)
+    /// Upsert a key in `config`, matching Python `app/database.py:2789-2835` (M5, N2):
+    /// - Uses SQLite `datetime('now')` (non-scoped default)
     /// - Re-saving an unchanged non-empty secret for a key in `collector_accounts.setting`
     ///   reuses the stored ciphertext so `rotate_collector_UPDATE` does NOT fire
-    /// - Preserves `updated_at` when an unchanged scoped `*_email` key is re-saved
     /// - Encrypts empty secret values (`""` -> `enc:...`)
+    /// - Callers with catalog payout-account scope (e.g. `repocket_email`) use
+    ///   [`Self::set_config_with_scope`] with `scoped_email = true`.
     pub fn set_config(&self, key: &str, value: &str) -> Result<(), StoreError> {
-        self.set_config_with_scope(key, value, key.ends_with("_email"))
+        self.set_config_with_scope(key, value, false)
     }
 
     /// Explicit scope variant of [`Self::set_config`].
@@ -398,7 +377,7 @@ impl ServerStore {
                      JOIN collector_accounts ON collector_accounts.setting = config.key
                      WHERE config.key = ?1",
                     [key],
-                    |row| row.get(0),
+                    |row| Ok(value_ref_to_string(row.get_ref(0)?)),
                 )
                 .optional()?;
             if let Some(old) = existing
@@ -432,11 +411,15 @@ impl ServerStore {
 
     /// List all `config` rows whose key starts with `prefix` (decrypting any secret values).
     /// A single unreadable secret returns `""` instead of failing the whole list (M6).
+    /// Non-text SQLite values are stringified (N7).
     pub fn list_config_prefix(&self, prefix: &str) -> Result<Vec<(String, String)>, StoreError> {
         let rows: Vec<(String, String)> = self.with_connection(|db| {
             let mut stmt = db.prepare("SELECT key, value FROM config ORDER BY key")?;
             let mapped = stmt.query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                Ok((
+                    value_ref_to_string(row.get_ref(0)?),
+                    value_ref_to_string(row.get_ref(1)?),
+                ))
             })?;
             mapped.collect::<rusqlite::Result<Vec<_>>>()
         })?;
@@ -457,6 +440,7 @@ impl ServerStore {
     /// Encrypt any secret `config` rows still stored in plaintext (no `enc:` prefix).
     /// Returns the sorted list of key names that were encrypted (never their values).
     /// Skipped when `self.is_ephemeral_key()` is true (M4).
+    /// Non-text SQLite values are stringified rather than failing `finish_open` (N7).
     pub fn encrypt_legacy_plaintext_credentials(&self) -> Result<Vec<String>, StoreError> {
         if self.ephemeral {
             return Ok(Vec::new());
@@ -465,7 +449,10 @@ impl ServerStore {
         let rows: Vec<(String, String)> = {
             let mut stmt = db.prepare("SELECT key, value FROM config")?;
             let mapped = stmt.query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                Ok((
+                    value_ref_to_string(row.get_ref(0)?),
+                    value_ref_to_string(row.get_ref(1)?),
+                ))
             })?;
             mapped.collect::<rusqlite::Result<Vec<_>>>()?
         };
@@ -501,7 +488,10 @@ impl ServerStore {
                  ORDER BY slug",
             )?;
             let mapped = stmt.query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                Ok((
+                    value_ref_to_string(row.get_ref(0)?),
+                    value_ref_to_string(row.get_ref(1)?),
+                ))
             })?;
             mapped.collect::<rusqlite::Result<Vec<_>>>()
         })?;
@@ -527,5 +517,15 @@ impl ServerStore {
             rows.collect::<rusqlite::Result<Vec<_>>>()
         })
         .map_err(StoreError::from)
+    }
+}
+
+/// Stringify any SQLite column value (matching Python `str(val)` for TEXT/BLOB/INTEGER/REAL/NULL).
+fn value_ref_to_string(val: ValueRef<'_>) -> String {
+    match val {
+        ValueRef::Null => String::new(),
+        ValueRef::Integer(i) => i.to_string(),
+        ValueRef::Real(f) => f.to_string(),
+        ValueRef::Text(b) | ValueRef::Blob(b) => String::from_utf8_lossy(b).into_owned(),
     }
 }

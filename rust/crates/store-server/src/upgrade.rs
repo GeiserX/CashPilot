@@ -14,8 +14,8 @@ use std::time::Duration;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 
 use crate::{
-    MigrationError, SCHEMA, SCHEMA_VERSION, columns, deduplicate_earnings, migrate_columns,
-    migrate_workers,
+    MigrationError, SCHEMA, SCHEMA_VERSION, SqliteErrorKind, columns, deduplicate_earnings,
+    migrate_columns, migrate_workers,
 };
 
 /// Environment-named rows written by 3.x "Save anyway" that nothing ever read (§1.7, §7 #3).
@@ -131,7 +131,8 @@ fn upgrade_to_v4_inner(
         return Err(MigrationError::InvalidPath);
     }
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
-    let mut db = Connection::open_with_flags(path, flags)?;
+    let mut db = Connection::open_with_flags(path, flags)
+        .map_err(|e| MigrationError::Sqlite(SqliteErrorKind::from_error_for_path(&e, path)))?;
     db.busy_timeout(Duration::from_secs(5))?;
     check_v4_version(&db)?;
 
@@ -146,7 +147,7 @@ fn upgrade_to_v4_inner(
     let report = upgrade_in_tx(&tx, abort_before_commit)?;
     tx.commit()?;
     db.close()
-        .map_err(|(_, error)| MigrationError::Sqlite(error))?;
+        .map_err(|(_, error)| MigrationError::Sqlite(SqliteErrorKind::from(&error)))?;
     Ok(report)
 }
 
