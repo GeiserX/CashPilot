@@ -40,6 +40,7 @@ from contextlib import contextmanager
 from html.parser import HTMLParser
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
+from urllib.parse import urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -432,7 +433,8 @@ def test_the_matrix_sees_account_links_once_in_use(matrix):
     """A positive control: the in-use HTML does hold account links, so the check above can fail."""
     _, rendered = matrix[True]
     hg = catalog.get_service("honeygain")
-    assert "https://dashboard.honeygain.com/" in {link["url"] for link in links(rendered["honeygain|reward"])}
+    reward_urls = [urlsplit(link["url"]) for link in links(rendered["honeygain|reward"])]
+    assert any((u.scheme, u.hostname, u.path) == ("https", "dashboard.honeygain.com", "/") for u in reward_urls)
     assert any(link["url"] == hg["cashout"]["dashboard_url"] for link in links(rendered["honeygain|row"]))
 
 
