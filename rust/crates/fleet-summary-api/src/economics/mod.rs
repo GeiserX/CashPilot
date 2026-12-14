@@ -117,11 +117,19 @@ impl Snapshot {
         let mut out = json!({"estimate":true,"currency":"BTC","hashrate_hs":hashrate,"measured_at":observation["measured_at"]});
         let inputs = number(&stats["difficulty"])
             .filter(|n| *n > 0.0)
-            .zip(number(&stats["reward_btc_per_block"]).filter(|n| *n >= 0.0));
-        if let Some((difficulty, reward)) = inputs
+            .zip(number(&stats["reward_btc_per_block"]).filter(|n| *n >= 0.0))
+            .and_then(|(difficulty, reward)| {
+                let denom = difficulty * 4294967296.0;
+                let daily = hashrate * 86400.0 / denom * reward;
+                (denom.is_finite()
+                    && denom > 0.0
+                    && daily.is_finite()
+                    && (daily * 30.0).is_finite())
+                .then_some(daily)
+            });
+        if let Some(daily) = inputs
             && stats["state"] == "known"
         {
-            let daily = hashrate * 86400.0 / (difficulty * 4294967296.0) * reward;
             let usd = |coin: f64| self.usd_rate("BTC").map(|rate| money(coin * rate));
             out["state"] = json!("known");
             out["source"] = stats["source"].clone();

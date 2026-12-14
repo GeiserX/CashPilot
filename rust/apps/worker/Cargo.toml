@@ -8,4 +8,6 @@ publish.workspace = true
 [dependencies]
 cashpilot-config = { path = "../../crates/config" }
 cashpilot-health = { path = "../../crates/health" }
+cashpilot-store-server = { path = "../../crates/store-server" }
+cashpilot-store-worker = { path = "../../crates/store-worker" }
 tokio = { version = "1", features = ["macros", "rt"] }

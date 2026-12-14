@@ -1,0 +1,389 @@
+//! CashPilot 4.0 worker `/data` persistence layer (§1.8, matrix rows 7, 18, 19).
+//!
+//! Preserves every 3.x worker file unchanged on upgrade:
+//! - `.worker_id` (stable `client_id`)
+//! - `.worker_key` (per-worker fleet key, redacted in `Debug`/`Display`)
+//! - `.node-accounts.db` (`accounts(slug, instance, account_id)`)
+//! - `.isolation_on`, `.routed`, `.restore_unfinished`
+//! - `.fence_gated_stopped`, `.fence_gated_failed`, `.fence_gated_identity/`
+//! - `.proxied_*` marker files
+
+use std::fmt;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use cashpilot_store_server::{
+    BackupError, BackupOutcome, BackupRole, MigrateLock, PRE_4_0_BACKUP_NAME,
+    create_pre_upgrade_backup,
+};
+use rusqlite::{Connection, OpenFlags, params};
+use uuid::Uuid;
+
+pub const WORKER_KEY_FILENAME: &str = ".worker_key";
+pub const WORKER_ID_FILENAME: &str = ".worker_id";
+pub const NODE_ACCOUNTS_DB_FILENAME: &str = ".node-accounts.db";
+pub const ISOLATION_ON_FILENAME: &str = ".isolation_on";
+pub const ROUTED_FILENAME: &str = ".routed";
+pub const RESTORE_UNFINISHED_FILENAME: &str = ".restore_unfinished";
+pub const FENCE_GATED_STOPPED_FILENAME: &str = ".fence_gated_stopped";
+pub const FENCE_GATED_FAILED_FILENAME: &str = ".fence_gated_failed";
+pub const FENCE_GATED_IDENTITY_DIR: &str = ".fence_gated_identity";
+pub const PROXIED_MARKER_PREFIX: &str = ".proxied_";
+
+/// Per-worker fleet key read from `<data_dir>/.worker_key`.
+/// Never prints key material in `Debug` or `Display`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct WorkerKey(String);
+
+impl WorkerKey {
+    pub fn new(raw: String) -> Self {
+        Self(raw)
+    }
+
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for WorkerKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("WorkerKey(<hidden>)")
+    }
+}
+
+impl fmt::Display for WorkerKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<hidden>")
+    }
+}
+
+/// Errors from worker `/data` operations. Never contains key material.
+#[derive(Debug)]
+pub enum WorkerStoreError {
+    Backup(BackupError),
+    Io(io::Error),
+    Sqlite(rusqlite::Error),
+    InvalidMarkerName(String),
+}
+
+impl fmt::Display for WorkerStoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Backup(e) => write!(f, "{e}"),
+            Self::Io(e) => write!(f, "worker data I/O error: {e}"),
+            Self::Sqlite(_) => f.write_str("worker node-accounts database error"),
+            Self::InvalidMarkerName(n) => write!(f, "invalid worker marker name: {n}"),
+        }
+    }
+}
+
+impl std::error::Error for WorkerStoreError {}
+
+impl From<BackupError> for WorkerStoreError {
+    fn from(e: BackupError) -> Self {
+        Self::Backup(e)
+    }
+}
+
+impl From<io::Error> for WorkerStoreError {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+impl From<rusqlite::Error> for WorkerStoreError {
+    fn from(e: rusqlite::Error) -> Self {
+        Self::Sqlite(e)
+    }
+}
+
+/// Summary returned by [`WorkerStore::open`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkerOpenReport {
+    pub backup: BackupOutcome,
+    pub client_id: String,
+    pub has_worker_key: bool,
+    pub ephemeral_name_warning: bool,
+}
+
+/// Opened CashPilot 4.0 worker data directory.
+pub struct WorkerStore {
+    data_dir: PathBuf,
+    client_id: String,
+    worker_key: Option<WorkerKey>,
+}
+
+impl fmt::Debug for WorkerStore {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WorkerStore")
+            .field("data_dir", &self.data_dir)
+            .field("client_id", &self.client_id)
+            .field("has_worker_key", &self.worker_key.is_some())
+            .finish()
+    }
+}
+
+impl WorkerStore {
+    /// Open a worker `/data` directory: take `.migrate.lock`, run the one-time
+    /// `backups/pre-4.0.0/` backup of all worker files, load `.worker_key` and
+    /// `.worker_id` (using 3.x migration rules so no box 401s on upgrade).
+    pub fn open(
+        data_dir: impl AsRef<Path>,
+        worker_name: &str,
+        in_container: bool,
+    ) -> Result<(Self, WorkerOpenReport), WorkerStoreError> {
+        let data_dir = data_dir.as_ref().to_path_buf();
+        fs::create_dir_all(&data_dir)?;
+
+        // 1. Exclusive lock + one-time pre-4.0.0 backup of worker /data (§5.1)
+        let _lock = MigrateLock::try_acquire(&data_dir)?;
+        let backup = create_pre_upgrade_backup(&data_dir, BackupRole::Worker, PRE_4_0_BACKUP_NAME)?;
+
+        // 2. Load .worker_key if present (never modified unless enrolled/discarded)
+        let worker_key = load_worker_key(&data_dir)?;
+
+        // 3. Load or migrate .worker_id (exact 3.x app/worker_api.py:321-365 rules)
+        let (client_id, ephemeral_name_warning) =
+            load_or_create_client_id(&data_dir, worker_name, worker_key.is_some(), in_container)?;
+
+        let report = WorkerOpenReport {
+            backup,
+            client_id: client_id.clone(),
+            has_worker_key: worker_key.is_some(),
+            ephemeral_name_warning,
+        };
+        Ok((
+            Self {
+                data_dir,
+                client_id,
+                worker_key,
+            },
+            report,
+        ))
+    }
+
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    pub fn client_id(&self) -> &str {
+        &self.client_id
+    }
+
+    pub fn worker_key(&self) -> Option<&WorkerKey> {
+        self.worker_key.as_ref()
+    }
+
+    /// Persist a newly issued per-worker key with mode 0600, then adopt it in memory.
+    pub fn save_worker_key(&mut self, key: &str) -> Result<(), WorkerStoreError> {
+        let path = self.data_dir.join(WORKER_KEY_FILENAME);
+        write_secret_file(&path, key.trim())?;
+        self.worker_key = Some(WorkerKey::new(key.trim().to_owned()));
+        Ok(())
+    }
+
+    /// Remove `.worker_key` so the next heartbeat re-enrols.
+    pub fn discard_worker_key(&mut self) -> Result<(), WorkerStoreError> {
+        let path = self.data_dir.join(WORKER_KEY_FILENAME);
+        if path.exists() {
+            fs::remove_file(&path)?;
+        }
+        self.worker_key = None;
+        Ok(())
+    }
+
+    /// Read or mint a persistent UUID4 `account_id` for `(slug, instance)` in `.node-accounts.db`.
+    /// Existing 3.x rows are returned unchanged (`app/worker_api.py:4054-4069`).
+    pub fn node_account_id(&self, slug: &str, instance: i64) -> Result<String, WorkerStoreError> {
+        let db = self.open_node_accounts_db()?;
+        let fresh = Uuid::new_v4().to_string();
+        db.execute(
+            "INSERT OR IGNORE INTO accounts (slug, instance, account_id) VALUES (?1, ?2, ?3)",
+            params![slug, instance, fresh],
+        )?;
+        let id: String = db.query_row(
+            "SELECT account_id FROM accounts WHERE slug = ?1 AND instance = ?2",
+            params![slug, instance],
+            |row| row.get(0),
+        )?;
+        Ok(id)
+    }
+
+    /// List all `(slug, instance, account_id)` entries in `.node-accounts.db`.
+    pub fn list_node_accounts(&self) -> Result<Vec<(String, i64, String)>, WorkerStoreError> {
+        let db = self.open_node_accounts_db()?;
+        let mut stmt =
+            db.prepare("SELECT slug, instance, account_id FROM accounts ORDER BY slug, instance")?;
+        let rows = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    fn open_node_accounts_db(&self) -> Result<Connection, WorkerStoreError> {
+        let path = self.data_dir.join(NODE_ACCOUNTS_DB_FILENAME);
+        let db = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
+        )?;
+        db.busy_timeout(Duration::from_secs(5))?;
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS accounts (
+                slug TEXT,
+                instance INTEGER,
+                account_id TEXT NOT NULL,
+                PRIMARY KEY(slug, instance)
+            )",
+            [],
+        )?;
+        Ok(db)
+    }
+
+    pub fn has_marker(&self, name: &str) -> bool {
+        is_safe_marker_name(name) && self.data_dir.join(name).exists()
+    }
+
+    pub fn read_marker(&self, name: &str) -> Result<Option<String>, WorkerStoreError> {
+        validate_marker_name(name)?;
+        let path = self.data_dir.join(name);
+        if !path.is_file() {
+            return Ok(None);
+        }
+        Ok(Some(fs::read_to_string(path)?))
+    }
+
+    pub fn write_marker(&self, name: &str, content: &str) -> Result<(), WorkerStoreError> {
+        validate_marker_name(name)?;
+        fs::write(self.data_dir.join(name), content)?;
+        Ok(())
+    }
+
+    pub fn remove_marker(&self, name: &str) -> Result<bool, WorkerStoreError> {
+        validate_marker_name(name)?;
+        let path = self.data_dir.join(name);
+        if path.exists() {
+            fs::remove_file(path)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    pub fn is_isolation_on(&self) -> bool {
+        self.has_marker(ISOLATION_ON_FILENAME)
+    }
+
+    pub fn is_routed(&self) -> bool {
+        self.has_marker(ROUTED_FILENAME)
+    }
+
+    pub fn is_restore_unfinished(&self) -> bool {
+        self.has_marker(RESTORE_UNFINISHED_FILENAME)
+    }
+
+    pub fn fence_gated_identity_dir(&self) -> PathBuf {
+        self.data_dir.join(FENCE_GATED_IDENTITY_DIR)
+    }
+
+    /// List all `.proxied_*` marker filenames present in `<data_dir>`.
+    pub fn list_proxied_markers(&self) -> Result<Vec<String>, WorkerStoreError> {
+        let mut out = Vec::new();
+        for entry in fs::read_dir(&self.data_dir)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with(PROXIED_MARKER_PREFIX) && entry.file_type()?.is_file() {
+                out.push(name);
+            }
+        }
+        out.sort();
+        Ok(out)
+    }
+}
+
+/// True when `name` looks like a Docker-assigned 12-hex container ID inside a container
+/// (`app/worker_api.py:299-318`).
+pub fn is_ephemeral_container_name(name: &str, in_container: bool) -> bool {
+    in_container
+        && name.len() == 12
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn load_worker_key(data_dir: &Path) -> Result<Option<WorkerKey>, WorkerStoreError> {
+    let path = data_dir.join(WORKER_KEY_FILENAME);
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(path)?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(WorkerKey::new(trimmed.to_owned())))
+    }
+}
+
+fn load_or_create_client_id(
+    data_dir: &Path,
+    worker_name: &str,
+    has_worker_key: bool,
+    in_container: bool,
+) -> Result<(String, bool), WorkerStoreError> {
+    let path = data_dir.join(WORKER_ID_FILENAME);
+    if path.is_file() {
+        let existing = fs::read_to_string(&path)?;
+        let trimmed = existing.trim();
+        if !trimmed.is_empty() {
+            return Ok((trimmed.to_owned(), false));
+        }
+    }
+    let mut ephemeral_warning = false;
+    let cid = if has_worker_key && !is_ephemeral_container_name(worker_name, in_container) {
+        // Pre-client_id 3.x worker with an enrolled key: preserve WORKER_NAME so it never 401s.
+        worker_name.to_owned()
+    } else {
+        if has_worker_key {
+            ephemeral_warning = true;
+        }
+        Uuid::new_v4().simple().to_string()
+    };
+    fs::write(&path, &cid)?;
+    Ok((cid, ephemeral_warning))
+}
+
+fn is_safe_marker_name(name: &str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\')
+}
+
+fn validate_marker_name(name: &str) -> Result<(), WorkerStoreError> {
+    if !is_safe_marker_name(name) {
+        return Err(WorkerStoreError::InvalidMarkerName(name.to_owned()));
+    }
+    Ok(())
+}
+
+fn write_secret_file(path: &Path, content: &str) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)?;
+        file.write_all(content.as_bytes())?;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    }
+    #[cfg(not(unix))]
+    {
+        fs::write(path, content.as_bytes())?;
+    }
+    Ok(())
+}

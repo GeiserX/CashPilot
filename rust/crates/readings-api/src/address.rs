@@ -68,7 +68,11 @@ fn verdict(host: &str, ip: IpAddr, resolved: &Value) -> Option<String> {
                 .is_ok_and(|addr| addr.is_ipv4() == ip.is_ipv4())
         })
         .collect();
-    if comparable.is_empty() || comparable.contains(ip.to_string().as_str()) {
+    if comparable.is_empty()
+        || comparable
+            .iter()
+            .any(|s| s.parse::<IpAddr>().ok() == Some(ip))
+    {
         return None;
     }
     let public_ips: Vec<_> = comparable

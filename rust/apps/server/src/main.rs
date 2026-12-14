@@ -5,12 +5,17 @@ mod demo;
 use axum::Router;
 use cashpilot_config::{Env, check};
 use cashpilot_health::{Server, run_disposable};
+use cashpilot_store_server::{OpenOptions, ServerStore, restore_backup};
 use ipnet::IpNet;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let env = Env::from_process();
     if let Some(code) = check_command(&env, "") {
+        return code;
+    }
+    if let Some(code) = restore_backup_command(&env) {
         return code;
     }
     // The start runs the same evaluation as check, so both refuse alike.
@@ -21,6 +26,50 @@ fn main() -> ExitCode {
     let Some(settings) = settings else {
         return ExitCode::FAILURE;
     };
+    let disposable = std::env::args_os().skip(1).any(|a| a == "--disposable");
+    if !disposable {
+        let key_file = env
+            .raw("CASHPILOT_ENCRYPTION_KEY_FILE")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from);
+        let key_env = env
+            .raw("CASHPILOT_ENCRYPTION_KEY")
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let opts = OpenOptions {
+            key_file_env: key_file.as_deref(),
+            key_env,
+            allow_ephemeral_key: settings.allow_ephemeral_key,
+            accept_unreadable_credentials: settings.accept_unreadable_credentials,
+        };
+        match ServerStore::open(&settings.common.data_dir, opts) {
+            Ok((store, open_report)) => {
+                for warning in &open_report.key_warnings {
+                    eprintln!("warning: {warning}");
+                }
+                if !open_report.upgrade.removed_inert_keys.is_empty() {
+                    eprintln!(
+                        "removed inert config keys: {}",
+                        open_report.upgrade.removed_inert_keys.join(", ")
+                    );
+                }
+                if let Some(tok) = env
+                    .raw("CASHPILOT_UMBREL_SETUP_TOKEN")
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    && let Err(error) = store.seed_setup_token_if_no_users(tok, "")
+                {
+                    eprintln!("could not seed setup token: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+            Err(error) => {
+                eprintln!("server data initialization failed: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -34,6 +83,42 @@ fn main() -> ExitCode {
         Err(error) => {
             eprintln!("{error}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// `restore-backup <name>` (e.g. `restore-backup pre-4.0.0`).
+fn restore_backup_command(env: &Env) -> Option<ExitCode> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next()? != "restore-backup" {
+        return None;
+    }
+    let Some(name) = args.next().and_then(|s| s.into_string().ok()) else {
+        eprintln!("usage: cashpilot-server restore-backup <backup-name>");
+        return Some(ExitCode::from(64));
+    };
+    if args.next().is_some() {
+        eprintln!("usage: cashpilot-server restore-backup <backup-name>");
+        return Some(ExitCode::from(64));
+    }
+    let data_dir = env
+        .raw("CASHPILOT_DATA_DIR")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map_or_else(|| PathBuf::from("/data"), PathBuf::from);
+    match restore_backup(&data_dir, &name) {
+        Ok(manifest) => {
+            println!(
+                "Restored backup '{}' ({} files) into {}",
+                manifest.name,
+                manifest.files.len(),
+                data_dir.display()
+            );
+            Some(ExitCode::SUCCESS)
+        }
+        Err(error) => {
+            eprintln!("restore-backup failed: {error}");
+            Some(ExitCode::FAILURE)
         }
     }
 }
