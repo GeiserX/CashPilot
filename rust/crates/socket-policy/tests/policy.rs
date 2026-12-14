@@ -69,3 +69,40 @@ fn digest_file_roundtrip_and_mismatch_detection() {
     // Invalid digest is refused.
     assert!(write_digest_file(&path, "not-a-digest").is_err());
 }
+
+#[test]
+fn catalog_commands_deduplicates_identical_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let svc_yaml = "collector:\n  node_read:\n    command: [\"cat\", \"/run/node-id\"]\n";
+    std::fs::write(dir.path().join("alpha.yml"), svc_yaml).unwrap();
+    std::fs::write(dir.path().join("beta.yml"), svc_yaml).unwrap();
+
+    let cmds = catalog_commands_from_dir(dir.path()).unwrap();
+    assert_eq!(
+        cmds,
+        vec![
+            vec!["cat".to_owned(), "/run/ready".to_owned()],
+            vec!["cat".to_owned(), "/run/node-id".to_owned()],
+        ]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn write_digest_file_does_not_follow_preexisting_symlink() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("target.txt");
+    std::fs::write(&target, "untouched\n").unwrap();
+    let digest_path = dir.path().join("policy.digest");
+    symlink(&target, &digest_path).unwrap();
+
+    let want = digest().unwrap();
+    write_digest_file(&digest_path, &want).unwrap();
+
+    // Symlink target must remain untouched and policy.digest must now be a regular file.
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "untouched\n");
+    assert!(!std::fs::symlink_metadata(&digest_path).unwrap().file_type().is_symlink());
+    assert_eq!(read_digest_file(&digest_path).unwrap().as_deref(), Some(want.as_str()));
+}

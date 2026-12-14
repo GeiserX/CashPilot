@@ -10,7 +10,6 @@ fn main() {
     emit_rerun_entries(&services_dir);
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
-    let out_file = out_dir.join("embedded_services_dir.txt");
     // Embed all non-underscore YAML files under services/ so standalone binaries
     // can render the release policy without shipping services/ in the image.
     let mut files = Vec::new();
@@ -31,7 +30,6 @@ fn main() {
     }
     code.push_str("];\n");
     fs::write(out_dir.join("embedded_catalog.rs"), code).unwrap();
-    fs::write(out_file, services_dir.display().to_string()).unwrap();
 }
 
 fn emit_rerun_entries(dir: &Path) {

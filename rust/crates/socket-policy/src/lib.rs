@@ -425,11 +425,6 @@ pub fn digest() -> Result<String, PolicyError> {
     Ok(digest_of(&policy(Profile::Default)?))
 }
 
-/// Return the 16-hex-char SHA-256 fingerprint of a `services/` directory on disk.
-pub fn digest_from_dir(services_dir: &Path) -> Result<String, PolicyError> {
-    Ok(digest_of(&policy_from_dir(services_dir, Profile::Default)?))
-}
-
 /// Render the indented inline compose block with `$` doubled `2^passes` times.
 pub fn compose_block(passes: u32) -> Result<String, PolicyError> {
     let raw = policy(Profile::Default)?;
@@ -596,7 +591,19 @@ fn env_list_around(text: &str, at: usize, indent: &str) -> String {
 }
 
 /// Atomically write the policy digest to `path` (e.g. `/run/cashpilot-docker/policy.digest`).
+///
+/// Uses `create_new` + `O_NOFOLLOW` with a unique temp filename, `fsync`s the
+/// file, atomically renames it into place (replacing any existing entry without
+/// following symlinks), and `fsync`s the parent directory.
 pub fn write_digest_file(path: &Path, digest: &str) -> io::Result<()> {
+    use std::{
+        fs::{File, OpenOptions},
+        io::Write,
+        sync::atomic::{AtomicU64, Ordering},
+        time::{SystemTime, UNIX_EPOCH},
+    };
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
     let trimmed = digest.trim();
     if trimmed.len() != 16 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(io::Error::new(
@@ -604,17 +611,57 @@ pub fn write_digest_file(path: &Path, digest: &str) -> io::Result<()> {
             format!("invalid policy digest {trimmed:?}"),
         ));
     }
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("digest.tmp");
-    fs::write(&tmp, format!("{trimmed}\n"))?;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+
+    let pid = std::process::id();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("policy.digest");
+    let tmp = parent.join(format!(".{file_name}.{pid}.{nanos:x}.{seq}.tmp"));
+
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644))?;
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o644).custom_flags(libc::O_NOFOLLOW);
     }
-    fs::rename(&tmp, path)?;
+
+    let write_res = (|| -> io::Result<()> {
+        let mut file = opts.open(&tmp)?;
+        file.write_all(format!("{trimmed}\n").as_bytes())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(0o644))?;
+        }
+        file.sync_all()?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
+    }
+
+    if let Err(err) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
+    }
+
+    #[cfg(unix)]
+    if let Ok(dir) = File::open(parent) {
+        let _ = dir.sync_all();
+    }
     Ok(())
 }
 

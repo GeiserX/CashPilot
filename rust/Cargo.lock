@@ -1976,6 +1976,7 @@ dependencies = [
 name = "cashpilot-socket-policy"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "regex",
  "serde_json",
  "serde_norway",
