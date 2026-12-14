@@ -453,13 +453,8 @@ pub fn preflight_master_key(
     has_ciphertext: bool,
     sample_ciphertext: Option<&str>,
 ) -> Result<(), MasterKeyError> {
-    match resolve_master_key_with_sample(
-        backend,
-        app_dir,
-        has_ciphertext,
-        sample_ciphertext,
-        false,
-    ) {
+    match resolve_master_key_with_sample(backend, app_dir, has_ciphertext, sample_ciphertext, false)
+    {
         Ok(_) => Ok(()),
         Err(MasterKeyError::RefusedNoMint { .. })
             if !has_ciphertext && sample_ciphertext.is_none() =>

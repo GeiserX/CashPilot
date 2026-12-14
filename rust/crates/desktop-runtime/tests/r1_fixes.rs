@@ -157,7 +157,10 @@ fn r1_m05_uninstall_missing_data_dir_preserves_keychain() {
         &kc,
         &hooks,
     );
-    assert_eq!(report.exit_code, 0, "missing folder should be a clean no-op: {report:?}");
+    assert_eq!(
+        report.exit_code, 0,
+        "missing folder should be a clean no-op: {report:?}"
+    );
     assert!(
         kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok(),
         "shared keychain entry must NOT be deleted when data folder is absent"
@@ -290,7 +293,12 @@ fn r1_m03_takeover_verifies_key_decrypts_ciphertext_and_falls_back_to_file() {
         fn registered_exe(&self) -> Result<Option<String>, String> {
             Ok(None)
         }
-        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+        fn rewrite_in_place(
+            &self,
+            _: &str,
+            _: &[String],
+            _: bool,
+        ) -> Result<RewriteResult, String> {
             Ok(RewriteResult::Unchanged)
         }
     }
@@ -341,7 +349,8 @@ fn r1_m03_takeover_verifies_key_decrypts_ciphertext_and_falls_back_to_file() {
     .unwrap();
 
     // Case 1: Keychain holds wrong_k, fallback holds real_k -> must authenticate via fallback!
-    let kc_wrong = MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &wrong_k.to_base64());
+    let kc_wrong =
+        MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &wrong_k.to_base64());
     let db = rusqlite::Connection::open(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
     let resolved = cashpilot_desktop_runtime::keychain::resolve_master_key_verified(
         &kc_wrong,
@@ -381,7 +390,10 @@ fn r1_m03_takeover_verifies_key_decrypts_ciphertext_and_falls_back_to_file() {
     assert_eq!(out.reason, "key_unreadable");
     // Keychain entry must not have been overwritten.
     assert_eq!(
-        kc_wrong.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).unwrap().expose(),
+        kc_wrong
+            .get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY)
+            .unwrap()
+            .expose(),
         wrong_k.to_base64()
     );
 }
@@ -424,7 +436,12 @@ fn r1_m00_m09_m21_preflight_refuses_malformed_and_locked_key_without_stopping_or
         fn registered_exe(&self) -> Result<Option<String>, String> {
             Ok(Some("/opt/old/cashpilot-desktop".to_owned()))
         }
-        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+        fn rewrite_in_place(
+            &self,
+            _: &str,
+            _: &[String],
+            _: bool,
+        ) -> Result<RewriteResult, String> {
             Ok(RewriteResult::Unchanged)
         }
     }
@@ -458,7 +475,11 @@ fn r1_m00_m09_m21_preflight_refuses_malformed_and_locked_key_without_stopping_or
     let tmp1 = TempDir::new().unwrap();
     let store = Store::open(tmp1.path().join("data")).unwrap();
     drop(store);
-    fs::write(tmp1.path().join(FALLBACK_MASTER_KEY), b"not-valid-base64!!!").unwrap();
+    fs::write(
+        tmp1.path().join(FALLBACK_MASTER_KEY),
+        b"not-valid-base64!!!",
+    )
+    .unwrap();
     let procs1 = CountingProcs {
         signals: AtomicUsize::new(0),
     };
@@ -572,7 +593,12 @@ fn r1_minor32_read_secret_preserves_linux_locked_or_denied() {
     }
 
     let tmp = TempDir::new().unwrap();
-    let res = read_secret(&LinuxLockedKc, tmp.path(), "upstream-pairing", ".upstream-pairing");
+    let res = read_secret(
+        &LinuxLockedKc,
+        tmp.path(),
+        "upstream-pairing",
+        ".upstream-pairing",
+    );
     assert!(
         matches!(res, Err(KeychainError::LockedOrDenied(_))),
         "Linux LockedOrDenied without fallback must propagate, got {res:?}"
@@ -604,7 +630,13 @@ fn r1_minor33_write_secret_refuses_shadowed_fallback_when_keychain_readable() {
         existing: format!("fixture-{}-{}", "old", 33),
     };
     let next_val = Secret::new(format!("fixture-{}-{}", "new", 34));
-    let res = write_secret(&kc, tmp.path(), "fleet-api-key", ".fleet_api_key", &next_val);
+    let res = write_secret(
+        &kc,
+        tmp.path(),
+        "fleet-api-key",
+        ".fleet_api_key",
+        &next_val,
+    );
     assert!(
         res.is_err(),
         "write_secret must fail when keychain still returns an older value that shadows fallback"
@@ -634,8 +666,14 @@ fn r1_minor30_config_and_pairing_propagate_permission_errors() {
     let pair_res = read_pairing(&locked_dir, &MemKeychain::default());
     fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o700)).unwrap();
 
-    assert!(cfg_res.is_err(), "load_config must propagate EACCES: {cfg_res:?}");
-    assert!(pair_res.is_err(), "read_pairing must propagate EACCES: {pair_res:?}");
+    assert!(
+        cfg_res.is_err(),
+        "load_config must propagate EACCES: {cfg_res:?}"
+    );
+    assert!(
+        pair_res.is_err(),
+        "read_pairing must propagate EACCES: {pair_res:?}"
+    );
 }
 
 #[test]
@@ -647,7 +685,10 @@ fn r1_minor31_desktop_1x_messages_direct_to_4_0() {
     let mut cfg = DesktopConfig::default();
     cfg.raw_fleet_api_key = value;
     let msg = detect_desktop_1x(tmp.path(), &cfg).unwrap();
-    assert!(msg.contains("2.3.0") && msg.contains("upgrade to 4.0"), "{msg}");
+    assert!(
+        msg.contains("2.3.0") && msg.contains("upgrade to 4.0"),
+        "{msg}"
+    );
     assert!(!msg.contains("upgrade to 3.0"), "{msg}");
 
     let cfg2 = DesktopConfig {
@@ -687,10 +728,7 @@ fn r1_minor40_client_id_concurrent_init_returns_single_uuid() {
             ClientIdentity::load_or_init(&d, None).unwrap()
         }));
     }
-    let ids: Vec<String> = handles
-        .into_iter()
-        .map(|h| h.join().unwrap().id)
-        .collect();
+    let ids: Vec<String> = handles.into_iter().map(|h| h.join().unwrap().id).collect();
     for id in &ids[1..] {
         assert_eq!(
             id, &ids[0],
@@ -764,8 +802,12 @@ fn r1_m15_service_status_classifiers_reject_indeterminate_failures() {
         None
     );
     assert!(
-        classify_macos_launchctl_print(Ok((false, String::new(), "Operation not permitted".into())))
-            .is_err()
+        classify_macos_launchctl_print(Ok((
+            false,
+            String::new(),
+            "Operation not permitted".into()
+        )))
+        .is_err()
     );
     assert!(classify_macos_launchctl_print(Err("spawn failed".into())).is_err());
 
@@ -860,7 +902,10 @@ fn r1_m16_uninstall_keeps_registration_keys_and_data_when_helper_stop_fails() {
         0,
         "must not uninstall helper registration when stop fails"
     );
-    assert!(app_dir.join("config.json").exists(), "data folder must be kept");
+    assert!(
+        app_dir.join("config.json").exists(),
+        "data folder must be kept"
+    );
     assert!(
         kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok(),
         "keychain entries must be kept when helper stop fails"
@@ -904,7 +949,15 @@ fn r1_m20_systemd_quote_escapes_percent_and_dollar_and_roundtrips() {
     assert_eq!(systemd_quote("/tmp/My %u/$DIR"), "\"/tmp/My %%u/$$DIR\"");
 
     let exe = "/opt/CashPilot %u/$APP/cashpilot-desktop";
-    let unit = render_systemd_user_unit(exe, &["--daemon".to_owned(), "--data-dir".to_owned(), "/tmp/CP%u".to_owned()], "desc");
+    let unit = render_systemd_user_unit(
+        exe,
+        &[
+            "--daemon".to_owned(),
+            "--data-dir".to_owned(),
+            "/tmp/CP%u".to_owned(),
+        ],
+        "desc",
+    );
     assert!(unit.contains("/tmp/CP%%u"), "{unit}");
     assert_eq!(
         extract_systemd_exec_start(&unit).as_deref(),
@@ -946,7 +999,10 @@ fn r1_minor45_stop_and_wait_deadline_covers_stop_and_clamps_sleep() {
         Duration::from_millis(500),
     );
     let elapsed = start.elapsed();
-    assert!(res.is_err(), "must time out when stop() already consumed the budget");
+    assert!(
+        res.is_err(),
+        "must time out when stop() already consumed the budget"
+    );
     assert!(
         elapsed < Duration::from_millis(300),
         "stop_and_wait must not sleep full 500ms poll interval past deadline (elapsed {elapsed:?})"
@@ -970,7 +1026,10 @@ fn r1_m07_systemd_failed_reload_is_retried_even_when_unit_matches() {
         Err("dbus unavailable".to_owned())
     });
     assert!(res1.is_err());
-    assert!(marker.exists(), "reload-pending marker must remain after failed reload");
+    assert!(
+        marker.exists(),
+        "reload-pending marker must remain after failed reload"
+    );
 
     // Attempt 2: file is now byte-equal AND force_reload=false, yet reload MUST run!
     let reloads = AtomicUsize::new(0);
@@ -980,8 +1039,15 @@ fn r1_m07_systemd_failed_reload_is_retried_even_when_unit_matches() {
     })
     .unwrap();
     assert_eq!(res2, RewriteResult::Unchanged);
-    assert_eq!(reloads.load(Ordering::SeqCst), 1, "pending reload must be retried");
-    assert!(!marker.exists(), "marker must be cleared after reload succeeds");
+    assert_eq!(
+        reloads.load(Ordering::SeqCst),
+        1,
+        "pending reload must be retried"
+    );
+    assert!(
+        !marker.exists(),
+        "marker must be cleared after reload succeeds"
+    );
 
     // Attempt 3: both file and manager match -> zero reloads!
     let res3 = rewrite_systemd_unit_with_reload_marker(&unit, &marker, content, false, || {
@@ -1006,8 +1072,11 @@ fn r1_m08_existing_unparseable_registration_returns_error() {
 
     let tmp = TempDir::new().unwrap();
     let bad_plist = tmp.path().join("bad.plist");
-    fs::write(&bad_plist, "<plist><dict><key>Label</key><string>x</string></dict></plist>")
-        .unwrap();
+    fs::write(
+        &bad_plist,
+        "<plist><dict><key>Label</key><string>x</string></dict></plist>",
+    )
+    .unwrap();
     assert!(
         macos_registered_exe_from_path(&bad_plist).is_err(),
         "existing plist without ProgramArguments must return Err, not Ok(None)"
@@ -1061,7 +1130,12 @@ fn r1_m12_unreadable_younger_candidate_not_exempt_by_age_alone() {
         fn registered_exe(&self) -> Result<Option<String>, String> {
             Ok(Some("/opt/legacy-2x/cashpilot-desktop".to_owned()))
         }
-        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+        fn rewrite_in_place(
+            &self,
+            _: &str,
+            _: &[String],
+            _: bool,
+        ) -> Result<RewriteResult, String> {
             Ok(RewriteResult::Unchanged)
         }
     }
@@ -1143,7 +1217,12 @@ fn r1_m13_corrupt_takeover_json_returns_error_without_overwriting() {
         fn registered_exe(&self) -> Result<Option<String>, String> {
             Ok(None)
         }
-        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+        fn rewrite_in_place(
+            &self,
+            _: &str,
+            _: &[String],
+            _: bool,
+        ) -> Result<RewriteResult, String> {
             Ok(RewriteResult::Unchanged)
         }
     }
@@ -1239,7 +1318,12 @@ fn r1_minor42_takeover_deadlines_use_monotonic_clock_not_wall_clock() {
         fn registered_exe(&self) -> Result<Option<String>, String> {
             Ok(None)
         }
-        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+        fn rewrite_in_place(
+            &self,
+            _: &str,
+            _: &[String],
+            _: bool,
+        ) -> Result<RewriteResult, String> {
             Ok(RewriteResult::Unchanged)
         }
     }
@@ -1315,7 +1399,12 @@ fn r1_minor43_sqlite_uri_encodes_literal_percent_in_data_dir() {
         fn registered_exe(&self) -> Result<Option<String>, String> {
             Ok(None)
         }
-        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+        fn rewrite_in_place(
+            &self,
+            _: &str,
+            _: &[String],
+            _: bool,
+        ) -> Result<RewriteResult, String> {
             Ok(RewriteResult::Unchanged)
         }
     }
@@ -1387,7 +1476,12 @@ fn r1_minor47_manifest_rejects_windows_roots_and_drive_prefixes() {
         BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupState, inspect_pre_300_backup,
     };
 
-    for bad_entry in [r"\Windows\win.ini", r"C:relative.txt", "/etc/passwd", r"D:\outside"] {
+    for bad_entry in [
+        r"\Windows\win.ini",
+        r"C:relative.txt",
+        "/etc/passwd",
+        r"D:\outside",
+    ] {
         let tmp = TempDir::new().unwrap();
         let bdir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
         fs::create_dir_all(&bdir).unwrap();
@@ -1401,7 +1495,10 @@ fn r1_minor47_manifest_rejects_windows_roots_and_drive_prefixes() {
         )
         .unwrap();
         assert!(
-            matches!(inspect_pre_300_backup(tmp.path()), BackupState::CorruptManifest(_)),
+            matches!(
+                inspect_pre_300_backup(tmp.path()),
+                BackupState::CorruptManifest(_)
+            ),
             "manifest entry {bad_entry:?} must be rejected as CorruptManifest"
         );
     }
@@ -1436,7 +1533,10 @@ fn r1_minor48_manifest_rejects_symlink_escape_outside_backup_dir() {
     )
     .unwrap();
     assert!(
-        matches!(inspect_pre_300_backup(tmp.path()), BackupState::CorruptManifest(_)),
+        matches!(
+            inspect_pre_300_backup(tmp.path()),
+            BackupState::CorruptManifest(_)
+        ),
         "symlink escaping backup_dir must be rejected even with matching SHA-256"
     );
 }
@@ -1468,7 +1568,10 @@ fn r1_minor50_preflight_rejects_incompatible_user_version_before_config_write() 
         false,
     );
     let report = run_preflight(&ctx);
-    assert_eq!(report.exit_code, 1, "preflight must reject user_version=99: {report:?}");
+    assert_eq!(
+        report.exit_code, 1,
+        "preflight must reject user_version=99: {report:?}"
+    );
     assert!(run_upgrade(&ctx).is_err());
     assert!(
         !tmp.path().join("config.json").exists(),
@@ -1666,7 +1769,10 @@ fn r1_minor55_failed_migrations_json_write_retried_and_records_identity_step() {
         None,
         false,
     );
-    assert!(run_upgrade(&ctx).is_err(), "migrations.json as directory must fail");
+    assert!(
+        run_upgrade(&ctx).is_err(),
+        "migrations.json as directory must fail"
+    );
 
     // Remove the blocking directory and retry: retry must record the pending identity step!
     fs::remove_dir(&mig_path).unwrap();
@@ -1716,9 +1822,15 @@ fn r1_m19_windows_denied_liveness_returns_unknown_not_exited() {
         PidLiveness::Unknown(_)
     ));
     // ERROR_INVALID_PARAMETER (87) is confirmed absent.
-    assert_eq!(classify_windows_liveness(Some(87), None), PidLiveness::NotFound);
+    assert_eq!(
+        classify_windows_liveness(Some(87), None),
+        PidLiveness::NotFound
+    );
     // STILL_ACTIVE (259) is Alive.
-    assert_eq!(classify_windows_liveness(None, Some(Ok(259))), PidLiveness::Alive);
+    assert_eq!(
+        classify_windows_liveness(None, Some(Ok(259))),
+        PidLiveness::Alive
+    );
     // GetExitCodeProcess failure is Unknown.
     assert!(matches!(
         classify_windows_liveness(None, Some(Err(5))),
@@ -1790,7 +1902,9 @@ fn r1_m22_legacy_live_pid_without_identity_is_unknown_never_ours() {
 #[cfg(unix)]
 #[test]
 fn r1_m23_m59_unix_stop_verified_pid_waits_for_exit_and_ignores_mismatched_pid() {
-    use cashpilot_desktop_runtime::process_probe::{LiveProcessProbe, probe_pid, stop_verified_pid};
+    use cashpilot_desktop_runtime::process_probe::{
+        LiveProcessProbe, probe_pid, stop_verified_pid,
+    };
     use std::process::Command;
     use std::time::Duration;
 
@@ -1809,15 +1923,25 @@ fn r1_m23_m59_unix_stop_verified_pid_waits_for_exit_and_ignores_mismatched_pid()
     };
 
     // (a) Mismatched create_time (simulating recycled PID) must NOT kill the child!
-    stop_verified_pid(pid, &id.exe_path, id.create_time_ms + 9999, Duration::from_millis(100))
-        .expect("mismatched identity should be treated as already exited (no signal)");
+    stop_verified_pid(
+        pid,
+        &id.exe_path,
+        id.create_time_ms + 9999,
+        Duration::from_millis(100),
+    )
+    .expect("mismatched identity should be treated as already exited (no signal)");
     assert!(
         child.try_wait().unwrap().is_none(),
         "must not signal a replacement process with different create_time"
     );
 
     // (b) Matching identity with trapped SIGTERM must fail after deadline (not report Ok while running).
-    let res = stop_verified_pid(pid, &id.exe_path, id.create_time_ms, Duration::from_millis(150));
+    let res = stop_verified_pid(
+        pid,
+        &id.exe_path,
+        id.create_time_ms,
+        Duration::from_millis(150),
+    );
     let _ = child.kill();
     let _ = child.wait();
     assert!(
@@ -1883,7 +2007,10 @@ fn r1_m24_uninstall_refuses_dir_containing_protected_secure_vm() {
         &hooks,
     );
     assert_eq!(report.exit_code, 1);
-    assert!(vm_dir.join("disk.img").exists(), "Secure VM files must never be deleted");
+    assert!(
+        vm_dir.join("disk.img").exists(),
+        "Secure VM files must never be deleted"
+    );
     assert!(kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok());
 }
 
@@ -1940,7 +2067,10 @@ fn r1_m26_invalid_registry_slug_rejected_before_native_dir_delete() {
     };
     let res = remove_native_earners_with_hooks(tmp.path(), &hooks);
     assert!(res.is_err(), "traversal slug '../victim' must be rejected");
-    assert!(victim.join("important.txt").exists(), "victim dir outside native/ must remain intact");
+    assert!(
+        victim.join("important.txt").exists(),
+        "victim dir outside native/ must remain intact"
+    );
     assert!(
         tmp.path().join("native").join("state.json").exists(),
         "state.json must be kept when an entry fails validation"
@@ -1996,7 +2126,10 @@ fn r1_minor60_guard_log_rotation_error_stops_before_appending() {
     fs::create_dir(tmp.path().join(format!("{GUARD_LOG_FILE}.1"))).unwrap();
 
     let res = append_rotating_guard_log(tmp.path(), "overflow-line", 5);
-    assert!(res.is_err(), "failed rotation must return Err before appending");
+    assert!(
+        res.is_err(),
+        "failed rotation must return Err before appending"
+    );
     assert_eq!(
         fs::read_to_string(&log_path).unwrap(),
         "0123456789",

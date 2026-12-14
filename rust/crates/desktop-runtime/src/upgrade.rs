@@ -560,8 +560,9 @@ fn run_upgrade_locked(ctx: &UpgradeContext<'_>) -> Result<UpgradeOutcome, String
     // cannot leave newly created files behind that would cause a retry to misclassify as legacy.
     let mut fresh_client_id: Option<ClientIdentity> = None;
     if !is_legacy && !client_id_existed {
-        let _resolved_key = resolve_master_key_with_sample(ctx.keychain, ctx.app_dir, false, None, true)
-            .map_err(|e| e.to_string())?;
+        let _resolved_key =
+            resolve_master_key_with_sample(ctx.keychain, ctx.app_dir, false, None, true)
+                .map_err(|e| e.to_string())?;
         let id = ClientIdentity::load_or_init(ctx.app_dir, None)?;
         if !client_id_existed {
             steps_applied.push("identity:uuid-client-id".to_owned());
@@ -708,10 +709,8 @@ fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOnlyDbGuard, 
     use std::sync::atomic::{AtomicU64, Ordering};
     static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let stage_dir = std::env::temp_dir().join(format!(
-        "cashpilot-preflight-{}-{seq}",
-        std::process::id()
-    ));
+    let stage_dir =
+        std::env::temp_dir().join(format!("cashpilot-preflight-{}-{seq}", std::process::id()));
     fs::create_dir_all(&stage_dir).map_err(|e| format!("failed to create staging dir: {e}"))?;
     let staged_db = stage_dir.join(DATABASE_NAME);
     if let Err(e) = fs::copy(db_path, &staged_db) {
@@ -767,9 +766,7 @@ fn record_migrations(app_dir: &Path, applied: &[String]) -> Result<(), String> {
     let path: PathBuf = app_dir.join(MIGRATIONS_LOG_FILE);
     let mut existing: Vec<String> = match fs::read_to_string(&path) {
         Ok(raw) => serde_json::from_str(&raw).map_err(|e| {
-            format!(
-                "failed to parse existing migrations.json (preserving original file): {e}"
-            )
+            format!("failed to parse existing migrations.json (preserving original file): {e}")
         })?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(e) => return Err(format!("failed to read migrations.json: {e}")),

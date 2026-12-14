@@ -144,10 +144,7 @@ fn run_command_with_timeout(
                 if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!(
-                        "{desc} timed out after {}ms",
-                        timeout.as_millis()
-                    ));
+                    return Err(format!("{desc} timed out after {}ms", timeout.as_millis()));
                 }
                 std::thread::sleep(Duration::from_millis(25));
             }
@@ -503,15 +500,14 @@ impl HelperManager for OsHelperManager {
             let target = format!("gui/{uid}/{DEFAULT_LABEL}");
             let mut cmd = Command::new("launchctl");
             cmd.args(["print", &target]);
-            let res = run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "launchctl print").map(
-                |out| {
+            let res =
+                run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "launchctl print").map(|out| {
                     (
                         out.status.success(),
                         String::from_utf8_lossy(&out.stdout).into_owned(),
                         String::from_utf8_lossy(&out.stderr).into_owned(),
                     )
-                },
-            );
+                });
             if let Some(running) = classify_macos_launchctl_print(res)? {
                 st.installed = true;
                 st.running = running;
@@ -527,15 +523,14 @@ impl HelperManager for OsHelperManager {
             };
             let mut cmd = Command::new("schtasks");
             cmd.args(["/query", "/tn", WINDOWS_TASK_NAME, "/fo", "list"]);
-            let res = run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "schtasks /query").map(
-                |out| {
+            let res =
+                run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "schtasks /query").map(|out| {
                     (
                         out.status.success(),
                         String::from_utf8_lossy(&out.stdout).into_owned(),
                         String::from_utf8_lossy(&out.stderr).into_owned(),
                     )
-                },
-            );
+                });
             if classify_windows_schtasks_query(res)? {
                 st.installed = true;
                 st.running = query_windows_task_running(WINDOWS_TASK_NAME)?;
@@ -561,18 +556,15 @@ impl HelperManager for OsHelperManager {
             }
             let mut cmd = Command::new("systemctl");
             cmd.args(["--user", "is-active", LINUX_UNIT_NAME]);
-            let res = run_command_with_timeout(
-                cmd,
-                DEFAULT_STOP_TIMEOUT,
-                "systemctl --user is-active",
-            )
-            .map(|out| {
-                (
-                    out.status.success(),
-                    String::from_utf8_lossy(&out.stdout).into_owned(),
-                    String::from_utf8_lossy(&out.stderr).into_owned(),
-                )
-            });
+            let res =
+                run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "systemctl --user is-active")
+                    .map(|out| {
+                        (
+                            out.status.success(),
+                            String::from_utf8_lossy(&out.stdout).into_owned(),
+                            String::from_utf8_lossy(&out.stderr).into_owned(),
+                        )
+                    });
             if classify_linux_systemctl_is_active(res)? {
                 st.installed = true;
                 st.running = true;
@@ -626,8 +618,7 @@ impl HelperManager for OsHelperManager {
         {
             let mut cmd = Command::new("systemctl");
             cmd.args(["--user", "stop", LINUX_UNIT_NAME]);
-            let out =
-                run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "systemctl --user stop")?;
+            let out = run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "systemctl --user stop")?;
             if !out.status.success() {
                 let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
                 if !stderr.contains("not loaded") && !stderr.contains("not found") {

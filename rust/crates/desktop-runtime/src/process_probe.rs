@@ -145,7 +145,9 @@ pub fn classify_windows_liveness(
         Some(Err(err)) => {
             PidLiveness::Unknown(format!("GetExitCodeProcess failed with Win32 error {err}"))
         }
-        None => PidLiveness::Unknown("Windows process liveness query returned no result".to_owned()),
+        None => {
+            PidLiveness::Unknown("Windows process liveness query returned no result".to_owned())
+        }
     }
 }
 
@@ -897,8 +899,7 @@ fn windows_stop_verified_pid(
     let exe_path = String::from_utf16_lossy(&buf[..len as usize]);
     let filetime_100ns =
         (u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime);
-    let create_time_ms =
-        (filetime_100ns.saturating_sub(WINDOWS_EPOCH_DIFF_100NS) / 10_000) as i64;
+    let create_time_ms = (filetime_100ns.saturating_sub(WINDOWS_EPOCH_DIFF_100NS) / 10_000) as i64;
 
     if exe_path != expected_exe || create_time_ms != expected_create_time_ms {
         unsafe { CloseHandle(handle) };

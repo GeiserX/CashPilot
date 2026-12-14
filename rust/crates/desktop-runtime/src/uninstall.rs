@@ -441,7 +441,10 @@ impl UninstallHooks for LiveUninstallHooks {
             }
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
             loop {
-                if matches!(crate::process_probe::check_pid_liveness(pid), PidLiveness::NotFound) {
+                if matches!(
+                    crate::process_probe::check_pid_liveness(pid),
+                    PidLiveness::NotFound
+                ) {
                     return Ok(());
                 }
                 let now = std::time::Instant::now();
@@ -895,9 +898,9 @@ pub fn run_uninstall(
                         app_dir.display()
                     ));
                 }
-                Ok(_) => match safe_data_dir_for_delete(app_dir, home.as_deref())
-                    .and_then(|()| check_not_containing_protected_vm_dir(app_dir, vm_dir.as_deref()))
-                {
+                Ok(_) => match safe_data_dir_for_delete(app_dir, home.as_deref()).and_then(|()| {
+                    check_not_containing_protected_vm_dir(app_dir, vm_dir.as_deref())
+                }) {
                     Err(err) => report
                         .failures
                         .push(format!("refused to delete unsafe data folder: {err}")),

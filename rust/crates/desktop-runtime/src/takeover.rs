@@ -332,12 +332,8 @@ pub fn read_takeover_record_strict(app_dir: &Path) -> Result<Option<TakeoverReco
             ));
         }
     };
-    let rec: TakeoverRecord = serde_json::from_str(&raw).map_err(|e| {
-        format!(
-            "failed to parse takeover state {}: {e}",
-            path.display()
-        )
-    })?;
+    let rec: TakeoverRecord = serde_json::from_str(&raw)
+        .map_err(|e| format!("failed to parse takeover state {}: {e}", path.display()))?;
     Ok(Some(rec))
 }
 
@@ -807,7 +803,10 @@ fn wait_for_lock_holder(
             return res;
         }
 
-        let elapsed = ctx.clock.monotonic_ms().saturating_sub(wait_started_mono_ms);
+        let elapsed = ctx
+            .clock
+            .monotonic_ms()
+            .saturating_sub(wait_started_mono_ms);
         if ctx.role == CallerRole::Window && elapsed >= timeout_ms {
             return Ok(TakeoverOutcome {
                 state: TakeoverState::Refused,
@@ -1608,7 +1607,10 @@ impl Clock for SystemClock {
 
     fn monotonic_ms(&self) -> u64 {
         static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-        EPOCH.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+        EPOCH
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_millis() as u64
     }
 
     fn sleep(&self, dur: Duration) {

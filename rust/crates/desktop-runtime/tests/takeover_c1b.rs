@@ -461,13 +461,17 @@ fn snapshot_user_files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 
 #[test]
 fn snapshot_exclusion_uses_path_semantics() {
-    assert!(is_excluded_takeover_rel_path(&Path::new("data").join("takeover.json")));
+    assert!(is_excluded_takeover_rel_path(
+        &Path::new("data").join("takeover.json")
+    ));
     assert!(is_excluded_takeover_rel_path(Path::new(TAKEOVER_STATE_REL)));
     assert!(is_excluded_takeover_rel_path(
         &Path::new(TAKEOVER_RUN_DIR).join(PROCESSES_3X_FILE)
     ));
     assert!(is_excluded_takeover_rel_path(Path::new(TAKEOVER_LOCK_FILE)));
-    assert!(!is_excluded_takeover_rel_path(&Path::new("data").join("cashpilot-desktop.db")));
+    assert!(!is_excluded_takeover_rel_path(
+        &Path::new("data").join("cashpilot-desktop.db")
+    ));
 }
 
 // ---------------------------------------------------------------------------

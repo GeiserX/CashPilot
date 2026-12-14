@@ -90,7 +90,10 @@ impl Store {
     /// Open or upgrade a Desktop database with the account schema installed,
     /// running `before_commit` inside the schema migration write transaction
     /// right before it commits (for fault-injection rollback testing).
-    pub fn open_with_accounts_before_commit<F>(data_dir: impl AsRef<Path>, before_commit: F) -> Result<Self>
+    pub fn open_with_accounts_before_commit<F>(
+        data_dir: impl AsRef<Path>,
+        before_commit: F,
+    ) -> Result<Self>
     where
         F: FnMut(&Transaction<'_>) -> Result<()>,
     {

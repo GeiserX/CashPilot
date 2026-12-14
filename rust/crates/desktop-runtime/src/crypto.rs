@@ -592,8 +592,14 @@ mod tests {
     fn r1_m02_windows_private_sddl_is_protected_and_owner_only() {
         let sddl = windows_private_file_sddl("S-1-5-21-1000-2000-3000-1001");
         assert_eq!(sddl, "D:P(A;;FA;;;S-1-5-21-1000-2000-3000-1001)");
-        assert!(sddl.starts_with("D:P("), "DACL must be protected (no inheritance)");
+        assert!(
+            sddl.starts_with("D:P("),
+            "DACL must be protected (no inheritance)"
+        );
         assert!(!sddl.contains("WD"), "must not grant access to Everyone");
-        assert!(!sddl.contains("BU"), "must not grant access to Builtin Users");
+        assert!(
+            !sddl.contains("BU"),
+            "must not grant access to Builtin Users"
+        );
     }
 }

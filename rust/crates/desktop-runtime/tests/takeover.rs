@@ -1644,8 +1644,7 @@ fn item7_corrupt_native_state_is_tolerated_and_empty_manifest_is_rejected() {
     let tmp = TempDir::new().unwrap();
     let (_, keychain, _) = build_go_230_fixture(tmp.path());
     {
-        let db =
-            rusqlite::Connection::open(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
+        let db = rusqlite::Connection::open(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
         db.execute("DELETE FROM credentials", []).unwrap();
     }
     add_complete_pre300_backup(tmp.path());
