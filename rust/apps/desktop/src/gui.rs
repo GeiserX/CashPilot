@@ -1,3 +1,4 @@
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
@@ -84,6 +85,7 @@ fn show_window(app: &AppHandle) {
     }
 }
 
+#[allow(deprecated)]
 fn install_tray(app: &AppHandle) -> tauri::Result<()> {
     let (show, quit) =
         tray::labels(&desktop_locale()).expect("every supported locale has tray labels");
@@ -119,11 +121,37 @@ fn is_local_navigation(url: &tauri::Url) -> bool {
         && url.password().is_none()
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TakeoverUiStatus {
+    state: String,
+    reason: String,
+    detail: String,
+}
+
+impl Default for TakeoverUiStatus {
+    fn default() -> Self {
+        Self {
+            state: "pending".to_owned(),
+            reason: "starting".to_owned(),
+            detail: "Checking CashPilot Desktop upgrade state...".to_owned(),
+        }
+    }
+}
+
+struct TakeoverStateStore(Mutex<TakeoverUiStatus>);
+
+#[tauri::command]
+fn takeover_status(store: State<'_, TakeoverStateStore>) -> TakeoverUiStatus {
+    store.0.lock().map(|g| g.clone()).unwrap_or_default()
+}
+
 pub fn run(launch: cli::Launch) -> tauri::Result<()> {
     let cli_data_dir = launch.data_dir.clone();
     tauri::Builder::default()
         .manage(AtomicBool::new(launch.resume_setup))
         .manage(Accounts::default())
+        .manage(TakeoverStateStore(Mutex::new(TakeoverUiStatus::default())))
         .plugin(
             tauri_plugin_single_instance::Builder::new()
                 .dbus_id(INSTANCE_ID)
@@ -148,12 +176,10 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             desktop_locale,
             desktop_info,
             take_setup_resume,
-            set_tray_locale
+            set_tray_locale,
+            takeover_status
         ])
         .setup(move |app| {
-            // C1B-SPEC: window runs takeover::run AFTER the single-instance check.
-            run_window_takeover(cli_data_dir.as_deref())
-                .map_err(|msg| std::io::Error::other(msg))?;
             install_tray(app.handle())?;
             let config = &app.config().app.windows[0];
             WebviewWindowBuilder::from_config(app, config)?
@@ -162,12 +188,40 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .on_download(|_, _| false)
                 .build()?;
+
+            // C1B-SPEC + Finding 14: run takeover::run AFTER the single-instance check,
+            // OFF the main UI thread so the window stays responsive while waiting up to 120s,
+            // emitting progress and final result (including refused / lock_timeout).
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let progress = TakeoverUiStatus {
+                    state: "pending".to_owned(),
+                    reason: "in_progress".to_owned(),
+                    detail: "Checking and migrating CashPilot Desktop data...".to_owned(),
+                };
+                if let Ok(mut guard) = handle.state::<TakeoverStateStore>().0.lock() {
+                    *guard = progress.clone();
+                }
+                let _ = handle.emit_to(WINDOW, "takeover:progress", &progress);
+
+                let final_status = run_window_takeover(cli_data_dir.as_deref());
+                if final_status.state != "done" {
+                    eprintln!(
+                        "CashPilotClub Desktop takeover {}: {} ({})",
+                        final_status.state, final_status.reason, final_status.detail
+                    );
+                }
+                if let Ok(mut guard) = handle.state::<TakeoverStateStore>().0.lock() {
+                    *guard = final_status.clone();
+                }
+                let _ = handle.emit_to(WINDOW, "takeover:result", &final_status);
+            });
             Ok(())
         })
         .run(tauri::generate_context!())
 }
 
-fn run_window_takeover(data_dir: Option<&std::path::Path>) -> Result<(), String> {
+fn run_window_takeover(data_dir: Option<&std::path::Path>) -> TakeoverUiStatus {
     use cashpilot_desktop_runtime::{
         keychain::OsKeychain,
         paths::{TargetOs, resolve_app_dir_and_override},
@@ -176,12 +230,31 @@ fn run_window_takeover(data_dir: Option<&std::path::Path>) -> Result<(), String>
             TakeoverState,
         },
     };
-    let (app_dir, custom_data_dir) = resolve_app_dir_and_override(data_dir)?;
+    let (app_dir, custom_data_dir) = match resolve_app_dir_and_override(data_dir) {
+        Ok(v) => v,
+        Err(err) => {
+            return TakeoverUiStatus {
+                state: "refused".to_owned(),
+                reason: "invalid_data_dir".to_owned(),
+                detail: err,
+            };
+        }
+    };
     let env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
     let exe = std::env::current_exe()
         .map(|p| p.display().to_string())
         .unwrap_or_default();
-    let procs = OsProcessTable;
+    let procs = OsProcessTable::new();
+    let own_start_time_ms = match procs.current_start_time_ms() {
+        Ok(ms) => ms,
+        Err(err) => {
+            return TakeoverUiStatus {
+                state: "refused".to_owned(),
+                reason: "old_helper_alive".to_owned(),
+                detail: err,
+            };
+        }
+    };
     let registrar = OsHelperRegistrar::new(&app_dir);
     let clock = SystemClock;
     let ctx = TakeoverContext::new(
@@ -193,18 +266,28 @@ fn run_window_takeover(data_dir: Option<&std::path::Path>) -> Result<(), String>
         std::process::id(),
         OsProcessTable::current_parent_pid(),
         &exe,
-        procs.current_start_time_ms(),
+        own_start_time_ms,
         &procs,
         &registrar,
         &OsKeychain,
         &clock,
     );
-    match takeover::run(&ctx)? {
-        out if out.state == TakeoverState::Done => Ok(()),
-        out => Err(format!(
-            "Desktop takeover refused ({}): {}",
-            out.reason, out.detail
-        )),
+    match takeover::run(&ctx) {
+        Ok(out) if out.state == TakeoverState::Done => TakeoverUiStatus {
+            state: "done".to_owned(),
+            reason: out.reason,
+            detail: out.detail,
+        },
+        Ok(out) => TakeoverUiStatus {
+            state: "refused".to_owned(),
+            reason: out.reason,
+            detail: out.detail,
+        },
+        Err(err) => TakeoverUiStatus {
+            state: "refused".to_owned(),
+            reason: "takeover_error".to_owned(),
+            detail: err,
+        },
     }
 }
 

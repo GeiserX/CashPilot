@@ -92,6 +92,7 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "refresh_dashboard",
             "set_tray_locale",
             "take_setup_resume",
+            "takeover_status",
         ]
     );
 }

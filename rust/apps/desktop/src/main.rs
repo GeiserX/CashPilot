@@ -81,10 +81,12 @@ fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
     ExitCode::from(report.exit_code)
 }
 
-/// `--daemon` (`C1B-SPEC.md`):
+/// `--daemon` (`C1B-SPEC.md`, Finding 5):
 /// - Runs `takeover::run(ctx)` at start under `.takeover.lock`.
 /// - Never stops its own OS service job, never launches a window, never writes `helper-version`.
-/// - Continues as the 3.0 background helper when takeover reaches `done`.
+/// - On refusal, idles with exponential backoff (30s -> 60s -> 120s -> 300s cap) rather than
+///   exiting with FAILURE into a launchd KeepAlive / systemd Restart=always storm.
+/// - Continues as the 3.0 background helper once takeover reaches `done`.
 fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
     let (app_dir, custom_data_dir) = match resolve_app_dir_and_override(data_dir) {
         Ok(res) => res,
@@ -95,38 +97,40 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
     };
     let env = current_env_map();
     let exe = current_exe_string();
-    let procs = OsProcessTable;
+    let procs = OsProcessTable::new();
     let registrar = OsHelperRegistrar::new(&app_dir);
     let clock = SystemClock;
-    let ctx = TakeoverContext::new(
-        CallerRole::Daemon,
-        TargetOs::current(),
-        &app_dir,
-        custom_data_dir.as_deref(),
-        &env,
-        std::process::id(),
-        OsProcessTable::current_parent_pid(),
-        &exe,
-        procs.current_start_time_ms(),
-        &procs,
-        &registrar,
-        &OsKeychain,
-        &clock,
-    );
-    match takeover::run(&ctx) {
-        Ok(out) if out.state == TakeoverState::Done => {}
-        Ok(out) => {
-            eprintln!(
-                "CashPilotClub Desktop daemon takeover refused ({}): {}",
-                out.reason, out.detail
+
+    let _ = takeover::run_daemon_with_backoff(
+        || {
+            let own_start_time_ms = procs.current_start_time_ms()?;
+            let ctx = TakeoverContext::new(
+                CallerRole::Daemon,
+                TargetOs::current(),
+                &app_dir,
+                custom_data_dir.as_deref(),
+                &env,
+                std::process::id(),
+                OsProcessTable::current_parent_pid(),
+                &exe,
+                own_start_time_ms,
+                &procs,
+                &registrar,
+                &OsKeychain,
+                &clock,
             );
-            return ExitCode::FAILURE;
-        }
-        Err(err) => {
-            eprintln!("CashPilotClub Desktop daemon takeover failed: {err}");
-            return ExitCode::FAILURE;
-        }
-    }
+            let out = takeover::run(&ctx)?;
+            if out.state != TakeoverState::Done {
+                eprintln!(
+                    "CashPilotClub Desktop daemon takeover refused ({}): {} — idling with backoff",
+                    out.reason, out.detail
+                );
+            }
+            Ok(out)
+        },
+        std::thread::sleep,
+        None,
+    );
 
     loop {
         std::thread::sleep(std::time::Duration::from_secs(60));
@@ -210,7 +214,32 @@ fn run_vm_guard_cmd(dir: &str, once: Option<&str>) -> ExitCode {
     ExitCode::from(2)
 }
 
+fn extract_cli_data_dir_early() -> Option<std::path::PathBuf> {
+    let mut args = std::env::args_os().skip(1);
+    while let Some(arg) = args.next() {
+        let s = arg.to_string_lossy();
+        if s == "--data-dir" {
+            return args.next().map(std::path::PathBuf::from);
+        }
+        if let Some(rest) = s.strip_prefix("--data-dir=") {
+            return Some(std::path::PathBuf::from(rest));
+        }
+    }
+    None
+}
+
 fn main() -> ExitCode {
+    // Finding 3: Record this 3.0 process into `.takeover.run/3x-processes.json` as the
+    // very first step of `main()` for EVERY mode (window, daemon, --check,
+    // --uninstall-cleanup, headless/disposable, and single-instance second process)
+    // so a concurrent takeover scan can never mistake us for a 2.x helper.
+    let early_data_dir = extract_cli_data_dir_early();
+    if let Ok(app_dir) = resolve_app_dir(early_data_dir.as_deref())
+        && app_dir.exists()
+    {
+        let _ = takeover::record_current_process_at_startup(&app_dir);
+    }
+
     // The helper, root jobs and uninstaller also start this executable. Dispatch
     // before touching the webview, the tray or the instance lock.
     let launch = match cli::command(std::env::args_os().skip(1)) {
