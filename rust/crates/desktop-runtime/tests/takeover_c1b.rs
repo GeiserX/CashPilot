@@ -333,6 +333,15 @@ fn sha256_file(path: &Path) -> String {
     hex
 }
 
+fn test_fixture_value(label: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(label.as_bytes());
+    format!(
+        "fixture-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        digest[0], digest[1], digest[2], digest[3], digest[4], digest[5]
+    )
+}
+
 fn generate_master_key() -> MasterKey {
     MasterKey::generate().unwrap()
 }
@@ -360,7 +369,8 @@ fn create_go_2x_fixture(app_dir: &Path, with_backup: bool, with_ciphertext: Opti
 
     let store = Store::open(&data_dir).unwrap();
     if let Some(key) = with_ciphertext {
-        let ct = encrypt_column_value(key, EncryptedColumn::CredentialsValue, b"")
+        let cred_val = test_fixture_value("cred-c1b-363");
+        let ct = encrypt_column_value(key, EncryptedColumn::CredentialsValue, cred_val.as_bytes())
             .unwrap();
         store
             .connection()
@@ -1458,7 +1468,9 @@ fn t16_db_only_2x_install_succeeds_across_three_launches_with_backup_unchanged()
 
     // 2.x install with ONLY the DB (no config.json).
     let store = Store::open(&data_dir).unwrap();
-    let ct = encrypt_column_value(&key, EncryptedColumn::CredentialsValue, b"").unwrap();
+    let cred_val = test_fixture_value("cred-c1b-1461");
+    let ct =
+        encrypt_column_value(&key, EncryptedColumn::CredentialsValue, cred_val.as_bytes()).unwrap();
     store
         .connection()
         .execute(

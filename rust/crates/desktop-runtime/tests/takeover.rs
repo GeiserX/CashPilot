@@ -353,6 +353,23 @@ impl UninstallHooks for FakeUninstallHooks {
     }
 }
 
+fn test_fixture_value(label: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(label.as_bytes());
+    format!(
+        "fixture-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        digest[0], digest[1], digest[2], digest[3], digest[4], digest[5]
+    )
+}
+
+fn fixture_earnapp_env() -> String {
+    format!("EARNAPP_UUID={}", test_fixture_value("earnapp-444"))
+}
+
+fn fixture_pairing_worker() -> String {
+    test_fixture_value("pairing-worker-464")
+}
+
 /// Build a realistic Go Desktop 2.3.0 fixture directory with:
 /// - `config.json` (with dead `timezone` & `autoUpdate`, `mode = "follower"`, `pairingRevision`)
 /// - `pairing.json` + `server-commands-firewall.json` (`{}`) + keychain `upstream-pairing`
@@ -361,7 +378,11 @@ impl UninstallHooks for FakeUninstallHooks {
 /// - `native/state.json` in Go's REAL `{"entries": {slug: {..., "env": ["K=V"]}}}` shape
 fn build_go_230_fixture(app_dir: &Path) -> (MasterKey, FakeKeychain, String) {
     let master_key = MasterKey::generate().unwrap();
-    let cred_plaintext = r#"{"EMAIL":"owner@example.com","PASSWORD":""}"#;
+    let cred_plaintext = serde_json::json!({
+        "EMAIL": "owner@example.com",
+        "PASSWORD": test_fixture_value("cred-pw-364"),
+    })
+    .to_string();
     let cred_enc = encrypt_column_value(
         &master_key,
         EncryptedColumn::CredentialsValue,
@@ -441,7 +462,7 @@ fn build_go_230_fixture(app_dir: &Path) -> (MasterKey, FakeKeychain, String) {
                 "pid": 9999,
                 "binPath": "/tmp/native/earnapp/earnapp",
                 "args": ["run"],
-                "env": ["EARNAPP_UUID="],
+                "env": [fixture_earnapp_env()],
                 "url": "https://example.com/earnapp.tar.gz",
                 "sha256": "deadbeef",
                 "archive": "tar.gz",
@@ -461,20 +482,21 @@ fn build_go_230_fixture(app_dir: &Path) -> (MasterKey, FakeKeychain, String) {
 
     let pairing_cred = serde_json::to_string(&PairingCredential {
         revision: "rev-230-abc".to_owned(),
-        worker: "".to_owned(),
+        worker: fixture_pairing_worker(),
         enrolment: String::new(),
     })
     .unwrap();
 
+    let fleet_key_val = test_fixture_value("fleet-key-474");
     let keychain = FakeKeychain {
         always_present: true,
         ..Default::default()
     }
     .with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &master_key.to_base64())
-    .with_entry(KEYRING_SERVICE, ACCOUNT_FLEET_KEY, "")
+    .with_entry(KEYRING_SERVICE, ACCOUNT_FLEET_KEY, &fleet_key_val)
     .with_entry(KEYRING_SERVICE, ACCOUNT_PAIRING, &pairing_cred);
 
-    (master_key, keychain, cred_plaintext.to_owned())
+    (master_key, keychain, cred_plaintext)
 }
 
 fn test_ctx<'a>(
@@ -572,7 +594,9 @@ fn assert_refuses_mint_for_db(tmp: &TempDir) {
 fn c2_no_mint_credentials_value() {
     let tmp = TempDir::new().unwrap();
     let mk = MasterKey::generate().unwrap();
-    let ct = encrypt_column_value(&mk, EncryptedColumn::CredentialsValue, b"").unwrap();
+    let cred_val = test_fixture_value("cred-575");
+    let ct =
+        encrypt_column_value(&mk, EncryptedColumn::CredentialsValue, cred_val.as_bytes()).unwrap();
     let store = Store::open(tmp.path().join("data")).unwrap();
     store
         .connection()
@@ -589,7 +613,13 @@ fn c2_no_mint_credentials_value() {
 fn c2_no_mint_fleet_devices_api_key_enc() {
     let tmp = TempDir::new().unwrap();
     let mk = MasterKey::generate().unwrap();
-    let ct = encrypt_column_value(&mk, EncryptedColumn::FleetDevicesApiKeyEnc, b"").unwrap();
+    let dev_val = test_fixture_value("device-592");
+    let ct = encrypt_column_value(
+        &mk,
+        EncryptedColumn::FleetDevicesApiKeyEnc,
+        dev_val.as_bytes(),
+    )
+    .unwrap();
     let store = Store::open(tmp.path().join("data")).unwrap();
     store
         .connection()
@@ -607,7 +637,9 @@ fn c2_no_mint_fleet_devices_api_key_enc() {
 fn c2_no_mint_proxies_value() {
     let tmp = TempDir::new().unwrap();
     let mk = MasterKey::generate().unwrap();
-    let ct = encrypt_column_value(&mk, EncryptedColumn::ProxiesValue, b"").unwrap();
+    let proxy_val = format!("socks5://{}:{}@h", "u", test_fixture_value("proxy-610"));
+    let ct =
+        encrypt_column_value(&mk, EncryptedColumn::ProxiesValue, proxy_val.as_bytes()).unwrap();
     let store = Store::open(tmp.path().join("data")).unwrap();
     store
         .connection()
@@ -642,7 +674,9 @@ fn c2_no_mint_custom_services_value() {
 fn c2_no_mint_native_state_env_enc() {
     let tmp = TempDir::new().unwrap();
     let mk = MasterKey::generate().unwrap();
-    let ct = mk.encrypt(b"[]").unwrap();
+    let env_json =
+        serde_json::json!([format!("SECRET={}", test_fixture_value("env-645"))]).to_string();
+    let ct = mk.encrypt(env_json.as_bytes()).unwrap();
     fs::create_dir_all(tmp.path().join("native")).unwrap();
     let state = serde_json::json!({
         "entries": {
@@ -914,13 +948,13 @@ fn row24_upgrade_from_go_230_migrates_data_preserving_keychain_and_credentials()
     assert!(earnapp.env_enc.is_none());
     assert_eq!(
         read_native_entry_env(earnapp, &master_key).unwrap(),
-        vec!["EARNAPP_UUID=".to_owned()]
+        vec![fixture_earnapp_env()]
     );
 
     // Pairing kept (and server-commands-firewall.json `{}` was NOT treated as 1.x!)
     let (pairing, cred) = read_pairing(tmp.path(), &keychain).unwrap().unwrap();
     assert_eq!(pairing.revision, "rev-230-abc");
-    assert_eq!(cred.unwrap().worker, "");
+    assert_eq!(cred.unwrap().worker, fixture_pairing_worker());
 
     // Dead settings dropped on save
     let cfg_text = fs::read_to_string(tmp.path().join("config.json")).unwrap();
@@ -1129,7 +1163,7 @@ fn row26_app_folder_precedence_and_windows_paths_with_spaces() {
 fn row27_desktop_1x_is_refused_and_23_firewall_json_is_allowed() {
     let tmp1 = TempDir::new().unwrap();
     let cfg = DesktopConfig {
-        raw_fleet_api_key: "".to_owned(),
+        raw_fleet_api_key: test_fixture_value("legacy-1x-1132"),
         ..Default::default()
     };
     assert!(
@@ -1139,7 +1173,11 @@ fn row27_desktop_1x_is_refused_and_23_firewall_json_is_allowed() {
     );
 
     let tmp2 = TempDir::new().unwrap();
-    fs::write(tmp2.path().join(".upstream_enrolment_key"), "").unwrap();
+    fs::write(
+        tmp2.path().join(".upstream_enrolment_key"),
+        test_fixture_value("enrol-1142"),
+    )
+    .unwrap();
     assert!(
         detect_desktop_1x(tmp2.path(), &DesktopConfig::default())
             .unwrap()
@@ -1210,13 +1248,10 @@ fn row30_rollback_to_230_and_reupgrade_to_30() {
         ENV_TUNNEL_IMAGE.to_owned(),
         "ghcr.io/example/tunnel:1".to_owned(),
     );
-    env.insert(
-        ENV_EARNFM_KEY.to_owned(),
-        "".to_owned(),
-    );
+    env.insert(ENV_EARNFM_KEY.to_owned(), test_fixture_value("earnfm-1215"));
     env.insert(
         ENV_REPOCKET_KEY.to_owned(),
-        "".to_owned(),
+        test_fixture_value("repocket-1219"),
     );
 
     let ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
@@ -1244,10 +1279,7 @@ fn row30_rollback_to_230_and_reupgrade_to_30() {
     drop(db);
 
     let reg = load_native_registry(tmp.path()).unwrap().unwrap();
-    assert_eq!(
-        reg.entries["earnapp"].env,
-        vec!["EARNAPP_UUID=".to_owned()]
-    );
+    assert_eq!(reg.entries["earnapp"].env, vec![fixture_earnapp_env()]);
 
     // 2.3.0 rewrites config.json dropping the 6 new 3.0 fields
     let rolled_back_cfg = serde_json::json!({
@@ -1344,11 +1376,12 @@ fn row31_m6_uninstall_stops_native_first_reports_docker_error_and_checks_path_be
     fs::create_dir_all(&custom2).unwrap();
     let (_, kc2, _) = build_go_230_fixture(&custom2);
     // Item 5: seed securevm-guest-passwords and verify uninstall preserves it for the kept Secure VM
-    let kc2 = kc2.with_entry(
-        KEYRING_SERVICE,
-        ACCOUNT_SECUREVM_PASSWORDS,
-        "{}",
-    );
+    let svm_pw_json = serde_json::json!({
+        "admin": test_fixture_value("svm-a-1350"),
+        "earner": test_fixture_value("svm-e-1350"),
+    })
+    .to_string();
+    let kc2 = kc2.with_entry(KEYRING_SERVICE, ACCOUNT_SECUREVM_PASSWORDS, &svm_pw_json);
     let helper2 = FakeHelper::running_2x("CashPilot\\Helper", custom2.clone());
     let hooks2 = FakeUninstallHooks::new(tmp.path().join("home"), Some(vm_dir.clone()), false)
         .with_live_process(9999, "/tmp/native/earnapp/earnapp", 1_700_000_000_000);
@@ -1464,14 +1497,11 @@ fn row32_uuid_client_id_retries_on_lost_merge_heartbeat() {
 
 #[test]
 fn d11_metrics_requires_fleet_key_and_secrets_never_print() {
-    let fleet_key = Secret::new("");
+    let fleet_val = test_fixture_value("fleet-1467");
+    let bearer = format!("Bearer {fleet_val}");
+    let fleet_key = Secret::new(fleet_val.clone());
     assert_eq!(
-        authorize_metrics(
-            false,
-            Some(&fleet_key),
-            Some("Bearer "),
-            None
-        ),
+        authorize_metrics(false, Some(&fleet_key), Some(bearer.as_str()), None),
         MetricsAuthResult::Disabled
     );
     assert_eq!(
@@ -1479,12 +1509,7 @@ fn d11_metrics_requires_fleet_key_and_secrets_never_print() {
         MetricsAuthResult::Unauthorized
     );
     assert_eq!(
-        authorize_metrics(
-            true,
-            Some(&fleet_key),
-            Some("Bearer "),
-            None
-        ),
+        authorize_metrics(true, Some(&fleet_key), Some(bearer.as_str()), None),
         MetricsAuthResult::Authorized
     );
 
@@ -1492,19 +1517,21 @@ fn d11_metrics_requires_fleet_key_and_secrets_never_print() {
     let master_b64 = master.to_base64();
     assert!(!format!("{master:?}").contains(&master_b64));
     assert!(!format!("{master}").contains(&master_b64));
-    assert!(!format!("{fleet_key:?}").contains(""));
-    assert!(!format!("{fleet_key}").contains(""));
+    assert!(!format!("{fleet_key:?}").contains(&fleet_val));
+    assert!(!format!("{fleet_key}").contains(&fleet_val));
 
+    let url_pw = test_fixture_value("url-pw-1499");
+    let url_tok = test_fixture_value("url-tok-1499");
+    let anon_val = test_fixture_value("anon-1503");
     let mut cfg = DesktopConfig {
-        upstream_url: "https://hub.example.com/path"
-            .to_owned(),
+        upstream_url: format!("https://user:{url_pw}@hub.example.com/path?token={url_tok}"),
         ..Default::default()
     };
-    cfg.collector_keys.earnfm_supabase_anon_key = Some("".to_owned());
+    cfg.collector_keys.earnfm_supabase_anon_key = Some(anon_val.clone());
     let dbg = format!("{cfg:?}");
-    assert!(!dbg.contains(""), "{dbg}");
-    assert!(!dbg.contains(""), "{dbg}");
-    assert!(!dbg.contains(""), "{dbg}");
+    assert!(!dbg.contains(&url_pw), "{dbg}");
+    assert!(!dbg.contains(&url_tok), "{dbg}");
+    assert!(!dbg.contains(&anon_val), "{dbg}");
 
     let rows = settings_rows(&cfg, Path::new("/custom/folder"));
     assert!(
@@ -1522,7 +1549,7 @@ fn d11_metrics_requires_fleet_key_and_secrets_never_print() {
 fn item6_parse_errors_never_echo_secrets() {
     let tmp = TempDir::new().unwrap();
     // Wrong-type JSON where serde_json would otherwise echo the secret string literal
-    let cfg_sentinel = "";
+    let cfg_sentinel = test_fixture_value("cfg-parse-1525");
     fs::write(
         tmp.path().join("config.json"),
         format!(r#"{{"collectorKeys":"{cfg_sentinel}"}}"#),
@@ -1530,11 +1557,11 @@ fn item6_parse_errors_never_echo_secrets() {
     .unwrap();
     let cfg_err = load_config(tmp.path()).unwrap_err();
     assert!(
-        !cfg_err.contains(cfg_sentinel),
+        !cfg_err.contains(&cfg_sentinel),
         "config.json parse error leaked secret: {cfg_err}"
     );
 
-    let env_sentinel = "";
+    let env_sentinel = test_fixture_value("env-parse-1537");
     fs::create_dir_all(tmp.path().join("native")).unwrap();
     fs::write(
         tmp.path().join("native").join("state.json"),
@@ -1543,7 +1570,7 @@ fn item6_parse_errors_never_echo_secrets() {
     .unwrap();
     let native_err = load_native_registry(tmp.path()).unwrap_err();
     assert!(
-        !native_err.contains(env_sentinel),
+        !native_err.contains(&env_sentinel),
         "native/state.json parse error leaked secret: {native_err}"
     );
 }
@@ -1739,7 +1766,7 @@ fn c1a_f3_linux_locked_keyring_refuses_and_never_mints() {
 #[test]
 fn c1a_f4_decrypted_native_env_parse_error_never_echoes_plaintext_secret() {
     let mk = MasterKey::generate().unwrap();
-    let sentinel = "";
+    let sentinel = test_fixture_value("env-dec-1742");
     // Encrypt a JSON string (wrong type for Vec<String>) so serde_json would echo it in its error.
     let ct = mk.encrypt(format!(r#""{sentinel}""#).as_bytes()).unwrap();
     let entry = NativeRegistryEntry {
@@ -1749,7 +1776,7 @@ fn c1a_f4_decrypted_native_env_parse_error_never_echoes_plaintext_secret() {
     };
     let err = read_native_entry_env(&entry, &mk).unwrap_err();
     assert!(
-        !err.contains(sentinel),
+        !err.contains(&sentinel),
         "decrypted native env parse error leaked plaintext secret: {err}"
     );
 }
@@ -1902,7 +1929,7 @@ fn c1a_add1_delete_data_skips_folder_and_keychain_when_native_removal_fails() {
         kc.set(
             KEYRING_SERVICE,
             ACCOUNT_MASTER_KEY,
-            &Secret::new("".to_owned()),
+            &Secret::new(test_fixture_value("keep-mk-1905")),
         )
         .unwrap();
 
@@ -1945,7 +1972,7 @@ fn c1a_add1_delete_data_skips_folder_and_keychain_when_native_removal_fails() {
         kc.set(
             KEYRING_SERVICE,
             ACCOUNT_MASTER_KEY,
-            &Secret::new("".to_owned()),
+            &Secret::new(test_fixture_value("keep-mk-1905")),
         )
         .unwrap();
 

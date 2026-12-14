@@ -115,9 +115,14 @@ fn check_flag_handles_custom_data_dir_with_spaces_and_refuses_1x() {
     assert_eq!(parsed["appDir"], spaced.display().to_string());
 
     // Desktop 1.x config.json -> --check exits 1
+    let legacy_cfg = serde_json::json!({
+        "firstRunComplete": true,
+        "fleetApiKey": format!("fixture-{}-{}", "1x", 120),
+        "mode": "lead",
+    });
     std::fs::write(
         spaced.join("config.json"),
-        r#"{"firstRunComplete":true,"fleetApiKey":"","mode":"lead"}"#,
+        serde_json::to_vec(&legacy_cfg).unwrap(),
     )
     .unwrap();
     let refused = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
