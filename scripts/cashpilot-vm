@@ -4969,7 +4969,10 @@ main() {
       # unit back up (legacy_adopt); a cut ends it, as a stop does. Under the
       # cut's lock, held to the exit. A cut that failed leaves it.
       link_cut || exit 1
-      rm -f "$RUN_DIR/halted"
+      if [ -e "$RUN_DIR/halted" ]; then
+        rm -f "$RUN_DIR/halted"
+        log "an older script had halted the guest; it stays down until: cashpilot-vm start"
+      fi
       ;;
     run) need_root; guest_run "$@" ;;
     shutdown) need_root; load_conf || exit 0; guest_stop ;;
