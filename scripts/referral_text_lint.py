@@ -345,9 +345,28 @@ class Provider:
     invite_route: re.Pattern[str] | None = None
 
 
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """yaml.safe_load that refuses a key written twice in one mapping. The plain
+    loader keeps the last copy, so a second signup_paths would drop the first's
+    paths without a word. Aliases and << merges still load as usual."""
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict:
+        seen: set[object] = set()
+        for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                continue
+            key = self.construct_object(key_node, deep=True)
+            if key in seen:
+                line = key_node.start_mark.line + 1
+                raise ValueError(f"{RULES_FILE}:{line}: the key {key!r} is written twice in one mapping")
+            seen.add(key)
+        return super().construct_mapping(node, deep)
+
+
 def load_rules(services_dir: pathlib.Path) -> dict:
     """services/_referral_rules.yml; the lint fails closed without it."""
-    data = yaml.safe_load((services_dir / RULES_FILE).read_text(encoding="utf-8")) or {}
+    text = (services_dir / RULES_FILE).read_text(encoding="utf-8")
+    data = yaml.load(text, Loader=_UniqueKeyLoader) or {}  # noqa: S506 - a SafeLoader subclass
     if not (data.get("signup_paths") or {}).get("default"):
         raise ValueError(f"{RULES_FILE} has no signup_paths.default")
     if "account_only_hosts" in data:
@@ -379,7 +398,10 @@ def load_rules(services_dir: pathlib.Path) -> dict:
 
 
 def _iso_date(value: object) -> bool:
-    """A calendar date written YYYY-MM-DD (YAML reads it as a date)."""
+    """A calendar date written YYYY-MM-DD (YAML reads it as a date). A timestamp
+    is a datetime, which is also a date; it is not a date alone."""
+    if isinstance(value, datetime.datetime):
+        return False
     if isinstance(value, datetime.date):
         return True
     try:
@@ -403,8 +425,12 @@ def _spa_routes(data: dict) -> None:
             if not DNS_NAME.match(host) or not route.startswith("/") or route == "/" or missing:
                 raise ValueError(f"{where} needs a host, a route other than / and evidence {missing}")
             seen = canonical_url(str(evidence["url"]))
-            if not seen or seen.host != host.lower() or seen.route != _canonical_path(route):
-                raise ValueError(f"{where}: the evidence URL {evidence['url']!r} is not that route on {host}")
+            # provider_of keys a route on (host, path, route), not the port, so
+            # evidence on another port would vouch for the default one.
+            if not seen or seen.host != host.lower() or seen.port is not None or seen.route != _canonical_path(route):
+                raise ValueError(
+                    f"{where}: the evidence URL {evidence['url']!r} is not that route on {host}, default port"
+                )
 
 
 def _account_entries(rules: dict, slug: str) -> list[dict]:
@@ -911,8 +937,11 @@ def main(argv: list[str]) -> int:
     services_dir = pathlib.Path(argv[0]) if argv else root / "services"
     try:
         found, checked = lint(services_dir)
-    except (OSError, ValueError) as exc:
-        print(f"referral text lint: cannot read {services_dir / RULES_FILE}: {exc}")
+    except OSError as exc:
+        print(f"referral text lint: cannot read {exc.filename or services_dir}: {exc.strerror or exc}")
+        return 1
+    except ValueError as exc:
+        print(f"referral text lint: cannot load {services_dir}: {exc}")
         return 1
     found += check_renderers(services_dir.resolve().parent)
     for line in found:

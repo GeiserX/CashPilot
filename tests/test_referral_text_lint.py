@@ -3,6 +3,7 @@
 import copy
 import json
 import pathlib
+import re
 import shutil
 
 import pytest
@@ -459,8 +460,8 @@ def test_a_front_page_needs_the_front_page_as_evidence():
     kryptex = lint.provider_of(
         {"slug": "kryptex-xmr", "referral": {"signup_url": "https://www.kryptex.com/?ref=x", "code": "x"}}, REAL_RULES
     )
-    assert "www.kryptex.com" in kryptex.account_hosts
-    assert "www.kryptex.com" not in kryptex.front_page_hosts
+    assert any(host == "www.kryptex.com" for host in kryptex.account_hosts)
+    assert all(host != "www.kryptex.com" for host in kryptex.front_page_hosts)
 
 
 @pytest.mark.parametrize("missing", ["date", "url", "shows"])
@@ -498,7 +499,7 @@ def test_every_real_verified_host_has_evidence():
     statuses = {entry["status"] for entry in entries}
     assert statuses <= {"verified", "declared"}
     real = [entry for entry in entries if entry["status"] == "verified"]
-    assert "www.kryptex.com" in {entry["host"] for entry in real}
+    assert any(entry["host"] == "www.kryptex.com" for entry in real)
     for entry in real:
         assert str(entry["date"]).strip()
         assert all(str(entry["evidence"][key]).strip() for key in ("url", "shows"))
@@ -657,10 +658,26 @@ def test_a_catalog_without_the_rules_file_fails_with_a_message(tmp_path, capsys)
     assert lint.RULES_FILE in capsys.readouterr().out
 
 
-def test_a_lint_that_reads_nothing_fails(tmp_path):
+def test_a_lint_that_reads_nothing_fails(tmp_path, capsys):
+    # A clean app beside the catalog, so only the zero-strings guard can fail it.
+    services = web_app(tmp_path) / "services"
+    (services / "_i18n").mkdir(parents=True)
+    shutil.copy(ROOT / "services" / lint.RULES_FILE, services)
+    assert lint.main([str(services)]) == 1
+    out = capsys.readouterr().out
+    assert "read no strings" in out
+    assert ", 0 violations" in out
+
+
+def test_a_service_file_that_cannot_be_read_is_named(tmp_path, capsys):
     (tmp_path / "_i18n").mkdir()
     shutil.copy(ROOT / "services" / lint.RULES_FILE, tmp_path)
+    broken = tmp_path / "bandwidth" / "broken.yml"
+    broken.mkdir(parents=True)  # a directory: reading it raises OSError
     assert lint.main([str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert f"cannot read {broken}:" in out
+    assert lint.RULES_FILE not in out
 
 
 def test_a_planted_violation_in_a_translation_fails(tmp_path):
@@ -672,7 +689,7 @@ def test_a_planted_violation_in_a_translation_fails(tmp_path):
     strings[key]["text"] += " Oder gehe zu app.repocket.com."
     de.write_text(yaml.safe_dump(strings, allow_unicode=True), encoding="utf-8")
     found, _ = lint.lint(services)
-    assert any(key in line and "app.repocket.com" in line for line in found), found
+    assert any(re.search(rf"{re.escape(key)}\b.*\bapp\.repocket\.com\b", line) for line in found), found
 
 
 # ---------------------------------------------------------------------------
@@ -808,15 +825,54 @@ GOOD_ROUTE = {
         {"evidence": {"url": "https://app.earn.fm/#/payout"}},
         {"evidence": {"url": "https://app.earn.fm/#/other", "shows": "a sign-in form"}},
         {"evidence": {"url": "https://earn.fm/#/payout", "shows": "a sign-in form"}},
+        {"evidence": {"url": "https://app.earn.fm:8443/#/payout", "shows": "a sign-in form"}},
     ],
 )
 def test_a_spa_route_without_its_own_evidence_is_refused(tmp_path, change):
     refused(tmp_path, spa({**GOOD_ROUTE, **change}))
 
 
-def test_a_spa_route_with_its_evidence_loads(tmp_path):
-    (tmp_path / lint.RULES_FILE).write_text(yaml.safe_dump(spa(GOOD_ROUTE)), encoding="utf-8")
+@pytest.mark.parametrize("url", [GOOD_ROUTE["evidence"]["url"], "https://app.earn.fm:443/#/payout"])
+def test_a_spa_route_with_its_evidence_loads(tmp_path, url):
+    entry = {**GOOD_ROUTE, "evidence": {**GOOD_ROUTE["evidence"], "url": url}}
+    (tmp_path / lint.RULES_FILE).write_text(yaml.safe_dump(spa(entry)), encoding="utf-8")
     assert lint.load_rules(tmp_path)["spa_routes"]["earnfm"][0]["route"] == "/payout"
+
+
+def test_a_key_written_twice_in_the_rules_is_refused(tmp_path):
+    """The plain loader keeps the second signup_paths and drops the first."""
+    text = yaml.safe_dump(RULES) + "signup_paths:\n  default: [/signup]\n"
+    assert yaml.safe_load(text)["signup_paths"] == {"default": ["/signup"]}
+    (tmp_path / lint.RULES_FILE).write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match="'signup_paths' is written twice"):
+        lint.load_rules(tmp_path)
+
+
+def test_rules_with_aliases_and_merges_still_load(tmp_path):
+    text = yaml.safe_dump({k: v for k, v in RULES.items() if k != "signup_paths"}) + (
+        "base: &paths [/signup, /register]\n"
+        "extra: &extra {earnfm: [/x]}\n"
+        "signup_paths:\n  <<: *extra\n  default: *paths\n"
+    )
+    (tmp_path / lint.RULES_FILE).write_text(text, encoding="utf-8")
+    loaded = lint.load_rules(tmp_path)["signup_paths"]
+    assert loaded == {"earnfm": ["/x"], "default": ["/signup", "/register"]}
+
+
+@pytest.mark.parametrize(
+    ("written", "ok"),
+    [("2026-12-14", True), ("'2026-12-14'", True), ("2026-12-14T10:00:00Z", False), ("'2026-12-14T10:00:00Z'", False)],
+)
+def test_a_date_is_a_date_quoted_or_not_but_never_a_timestamp(tmp_path, written, ok):
+    rules = verified("honeygain", "dashboard.honeygain.com")
+    rules["account_hosts"]["honeygain"][-1]["date"] = "DATE_HERE"
+    text = yaml.safe_dump(rules).replace("DATE_HERE", written)
+    (tmp_path / lint.RULES_FILE).write_text(text, encoding="utf-8")
+    if ok:
+        assert lint.load_rules(tmp_path)
+    else:
+        with pytest.raises(ValueError, match="date"):
+            lint.load_rules(tmp_path)
 
 
 # ---------------------------------------------------------------------------
@@ -915,12 +971,14 @@ def test_a_repeated_slug_fails_and_both_files_are_linted(tmp_path):
     shutil.copy(ROOT / "services" / lint.RULES_FILE, tmp_path)
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
-    bad = {**HONEYGAIN, "description": "Open dashboard.honeygain.com."}
-    (tmp_path / "a" / "honeygain.yml").write_text(yaml.safe_dump(bad), encoding="utf-8")
-    (tmp_path / "b" / "honeygain.yml").write_text(yaml.safe_dump(HONEYGAIN), encoding="utf-8")
+    bad_a = {**HONEYGAIN, "description": "Open dashboard.honeygain.com."}
+    bad_b = {**HONEYGAIN, "notes": "Or go to www.honeygain.com."}
+    (tmp_path / "a" / "honeygain.yml").write_text(yaml.safe_dump(bad_a), encoding="utf-8")
+    (tmp_path / "b" / "honeygain.yml").write_text(yaml.safe_dump(bad_b), encoding="utf-8")
     found, _ = lint.lint(tmp_path)
     assert any("a/honeygain.yml" in line and "b/honeygain.yml" in line for line in found), found
-    assert any(line.startswith("a/honeygain.yml ") for line in found), found
+    assert any(line.startswith("a/honeygain.yml ") and "description" in line for line in found), found
+    assert any(line.startswith("b/honeygain.yml ") and "notes" in line for line in found), found
 
 
 def test_a_citation_attribute_split_over_two_lines_fails(tmp_path):
