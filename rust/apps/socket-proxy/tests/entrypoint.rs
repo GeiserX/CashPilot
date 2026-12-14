@@ -1,11 +1,13 @@
+use cashpilot_socket_policy::{CUSTOM_POLICY_MARKER, Profile, digest, policy};
 use cashpilot_socket_proxy::{
-    BIND_MOUNTS_UNSET, COMPOSE_DIR_UNSET, build_allowed_bind_mounts, detect_compose_working_dir,
-    validate_bind_mount,
+    BIND_MOUNTS_UNSET, COMPOSE_DIR_UNSET, CliMode, LaunchConfig, SOCKGUARD_BIND_MOUNTS_ENV,
+    build_allowed_bind_mounts, extract_container_id_from_proc, parse_cli_mode, prepare,
+    prepare_with_args, reject_sockguard_env, validate_bind_mount,
 };
 #[cfg(unix)]
 use {
-    cashpilot_socket_policy::{digest, read_digest_file},
-    cashpilot_socket_proxy::{LaunchConfig, prepare},
+    cashpilot_socket_policy::read_digest_file,
+    cashpilot_socket_proxy::{WorkingDirDetection, detect_compose_working_dir},
     std::{
         io::{Read, Write},
         os::unix::net::UnixListener,
@@ -13,6 +15,18 @@ use {
         thread,
     },
 };
+
+const FAKE_CID: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+fn write_valid_policy_files(dir: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf, String) {
+    let policy_path = dir.join("sockguard.yaml");
+    let baked_digest_path = dir.join("policy.digest");
+    let text = policy(Profile::Default).unwrap();
+    let d = digest().unwrap();
+    std::fs::write(&policy_path, &text).unwrap();
+    std::fs::write(&baked_digest_path, format!("{d}\n")).unwrap();
+    (policy_path, baked_digest_path, d)
+}
 
 #[test]
 fn bind_mount_validation_rejects_relative_trailing_slash_double_slash_and_dotdot() {
@@ -59,10 +73,160 @@ fn build_allowed_bind_mounts_uses_placeholders_when_unset_and_combines_when_set(
     assert!(build_allowed_bind_mounts(None, Some("/mnt/../etc")).is_err());
 }
 
+#[test]
+fn finding_2a_and_3_refuse_sockguard_env_vars_and_record_custom_policy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (policy_path, baked_digest_path, d) = write_valid_policy_files(dir.path());
+    let runtime_digest = dir.path().join("run/policy.digest");
+
+    // Seed a stale baked digest to prove failure overwrites it with "custom policy".
+    cashpilot_socket_policy::write_digest_file(&runtime_digest, &d).unwrap();
+
+    // 2a: arbitrary SOCKGUARD_* policy weakening variable is refused and records "custom policy".
+    let cfg_priv = LaunchConfig {
+        docker_sock: dir.path().join("missing.sock"),
+        baked_digest_path: baked_digest_path.clone(),
+        runtime_digest_path: runtime_digest.clone(),
+        policy_path: policy_path.clone(),
+        sockguard_bin: std::path::PathBuf::from("/sockguard"),
+        mountinfo_path: dir.path().join("missing-mountinfo"),
+        cgroup_path: dir.path().join("missing-cgroup"),
+        env_vars: vec![(
+            "SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOW_PRIVILEGED".to_owned(),
+            "true".to_owned(),
+        )],
+    };
+    let err_priv = prepare(&cfg_priv).unwrap_err();
+    assert!(err_priv.contains("SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOW_PRIVILEGED"));
+    assert!(err_priv.contains("CASHPILOT_PROXY_BIND_MOUNTS"));
+    assert_eq!(
+        std::fs::read_to_string(&runtime_digest).unwrap().trim(),
+        CUSTOM_POLICY_MARKER
+    );
+
+    // 3: leftover Unraid SOCKGUARD_*_ALLOWED_BIND_MOUNTS is refused specifically naming CASHPILOT_PROXY_BIND_MOUNTS.
+    cashpilot_socket_policy::write_digest_file(&runtime_digest, &d).unwrap();
+    let cfg_bind = LaunchConfig {
+        env_vars: vec![(
+            SOCKGUARD_BIND_MOUNTS_ENV.to_owned(),
+            "/mnt/user/storj".to_owned(),
+        )],
+        ..cfg_priv
+    };
+    let err_bind = prepare(&cfg_bind).unwrap_err();
+    assert!(err_bind.contains(SOCKGUARD_BIND_MOUNTS_ENV));
+    assert!(err_bind.contains("CASHPILOT_PROXY_BIND_MOUNTS"));
+    assert_eq!(
+        std::fs::read_to_string(&runtime_digest).unwrap().trim(),
+        CUSTOM_POLICY_MARKER
+    );
+
+    // Clean CASHPILOT_* env passes.
+    assert!(reject_sockguard_env(&[("CASHPILOT_PROXY_BIND_MOUNTS".to_owned(), "/srv/a".to_owned())]).is_ok());
+}
+
+#[test]
+fn finding_2b_refuses_extra_cli_args_and_records_custom_policy() {
+    assert_eq!(parse_cli_mode(&[]).unwrap(), CliMode::Serve);
+    assert_eq!(
+        parse_cli_mode(&["verify".to_owned()]).unwrap(),
+        CliMode::Verify
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let (policy_path, baked_digest_path, d) = write_valid_policy_files(dir.path());
+    let runtime_digest = dir.path().join("run/policy.digest");
+    cashpilot_socket_policy::write_digest_file(&runtime_digest, &d).unwrap();
+
+    let cfg = LaunchConfig {
+        docker_sock: dir.path().join("missing.sock"),
+        baked_digest_path,
+        runtime_digest_path: runtime_digest.clone(),
+        policy_path,
+        sockguard_bin: std::path::PathBuf::from("/sockguard"),
+        mountinfo_path: dir.path().join("missing-mountinfo"),
+        cgroup_path: dir.path().join("missing-cgroup"),
+        env_vars: vec![],
+    };
+    let err = prepare_with_args(
+        &cfg,
+        &[
+            "serve".to_owned(),
+            "--config".to_owned(),
+            "/config/sockguard.yaml".to_owned(),
+        ],
+    )
+    .unwrap_err();
+    assert!(err.contains("serve"));
+    assert!(err.contains("/config/sockguard.yaml"));
+    assert!(err.contains("CASHPILOT_PROXY_BIND_MOUNTS"));
+    assert_eq!(
+        std::fs::read_to_string(&runtime_digest).unwrap().trim(),
+        CUSTOM_POLICY_MARKER
+    );
+}
+
+#[test]
+fn finding_2c_refuses_modified_or_mounted_over_policy_file_and_records_custom_policy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (policy_path, baked_digest_path, d) = write_valid_policy_files(dir.path());
+    let runtime_digest = dir.path().join("run/policy.digest");
+    cashpilot_socket_policy::write_digest_file(&runtime_digest, &d).unwrap();
+
+    // Tamper with sockguard.yaml (simulating a bind mount over /etc/sockguard/sockguard.yaml).
+    let tampered = std::fs::read_to_string(&policy_path)
+        .unwrap()
+        .replace("allow_privileged: false", "allow_privileged: true");
+    std::fs::write(&policy_path, tampered).unwrap();
+
+    let cfg = LaunchConfig {
+        docker_sock: dir.path().join("missing.sock"),
+        baked_digest_path,
+        runtime_digest_path: runtime_digest.clone(),
+        policy_path,
+        sockguard_bin: std::path::PathBuf::from("/sockguard"),
+        mountinfo_path: dir.path().join("missing-mountinfo"),
+        cgroup_path: dir.path().join("missing-cgroup"),
+        env_vars: vec![],
+    };
+    let err = prepare(&cfg).unwrap_err();
+    assert!(err.contains("not byte-equal to the baked policy"), "unexpected err: {err}");
+    assert_eq!(
+        std::fs::read_to_string(&runtime_digest).unwrap().trim(),
+        CUSTOM_POLICY_MARKER
+    );
+}
+
+#[test]
+fn finding_4_extracts_container_id_from_proc_and_ignores_hostname() {
+    let mountinfo = format!(
+        "123 99 8:1 /var/lib/docker/containers/{FAKE_CID}/resolv.conf /etc/resolv.conf rw - ext4 /dev/sda1 rw\n"
+    );
+    assert_eq!(
+        extract_container_id_from_proc(Some(&mountinfo), None).as_deref(),
+        Some(FAKE_CID)
+    );
+
+    let cgroup = format!("0::/system.slice/docker-{FAKE_CID}.scope\n");
+    assert_eq!(
+        extract_container_id_from_proc(None, Some(&cgroup)).as_deref(),
+        Some(FAKE_CID)
+    );
+    assert_eq!(extract_container_id_from_proc(Some("no hex here"), Some("0::/")), None);
+}
+
 #[cfg(unix)]
 #[test]
-fn prepare_detects_compose_working_dir_from_docker_socket_and_writes_policy_digest() {
+fn prepare_detects_compose_working_dir_from_proc_cid_ignoring_colliding_hostname() {
     let dir = tempfile::tempdir().unwrap();
+    let (policy_path, baked_digest_path, want_digest) = write_valid_policy_files(dir.path());
+    let mountinfo_path = dir.path().join("mountinfo");
+    std::fs::write(
+        &mountinfo_path,
+        format!("10 1 8:1 /var/lib/docker/containers/{FAKE_CID}/hostname /etc/hostname rw - ext4 /dev/sda1 rw\n"),
+    )
+    .unwrap();
+
     let sock_path = dir.path().join("docker.sock");
     let listener = UnixListener::bind(&sock_path).unwrap();
 
@@ -71,8 +235,9 @@ fn prepare_detects_compose_working_dir_from_docker_socket_and_writes_policy_dige
         let mut buf = [0u8; 512];
         let n = stream.read(&mut buf).unwrap();
         let req = String::from_utf8_lossy(&buf[..n]);
+        // Must query FAKE_CID from mountinfo, NEVER the colliding HOSTNAME "other-container"!
         assert!(
-            req.starts_with("GET /containers/abc123def456/json HTTP/1.0\r\n"),
+            req.starts_with(&format!("GET /containers/{FAKE_CID}/json HTTP/1.0\r\n")),
             "unexpected Docker API request: {req:?}"
         );
         let body = r#"{"Config":{"Labels":{"com.docker.compose.project.working_dir":"/srv/cashpilot"}}}"#;
@@ -84,20 +249,19 @@ fn prepare_detects_compose_working_dir_from_docker_socket_and_writes_policy_dige
         stream.write_all(resp.as_bytes()).unwrap();
     });
 
-    let baked_digest = dir.path().join("baked.digest");
-    let want_digest = digest().unwrap();
-    std::fs::write(&baked_digest, format!("{want_digest}\n")).unwrap();
     let runtime_digest = dir.path().join("run").join("policy.digest");
-
     let cfg = LaunchConfig {
-        docker_sock: sock_path.clone(),
-        baked_digest_path: baked_digest,
+        docker_sock: sock_path,
+        baked_digest_path,
         runtime_digest_path: runtime_digest.clone(),
-        policy_path: PathBuf::from("/etc/sockguard/sockguard.yaml"),
+        policy_path,
         sockguard_bin: PathBuf::from("/sockguard"),
-        container_id: Some("abc123def456".to_owned()),
-        compose_dir_env: None,
-        proxy_bind_mounts_env: Some("/mnt/storj".to_owned()),
+        mountinfo_path,
+        cgroup_path: dir.path().join("missing-cgroup"),
+        env_vars: vec![
+            ("HOSTNAME".to_owned(), "other-container".to_owned()),
+            ("CASHPILOT_PROXY_BIND_MOUNTS".to_owned(), "/mnt/storj".to_owned()),
+        ],
     };
 
     let launch = prepare(&cfg).expect("prepare should succeed");
@@ -109,17 +273,71 @@ fn prepare_detects_compose_working_dir_from_docker_socket_and_writes_policy_dige
         read_digest_file(&runtime_digest).unwrap().as_deref(),
         Some(want_digest.as_str())
     );
-    assert_eq!(
-        launch.args,
-        vec!["serve", "--config", "/etc/sockguard/sockguard.yaml"]
+    assert!(
+        launch.log_lines.iter().any(|l| l.contains("detected compose working_dir=/srv/cashpilot")),
+        "missing detection log: {:?}",
+        launch.log_lines
     );
 }
 
+#[cfg(unix)]
 #[test]
-fn detect_compose_working_dir_returns_none_when_socket_missing() {
+fn finding_4_non_200_docker_inspect_logs_reason_and_falls_back() {
     let dir = tempfile::tempdir().unwrap();
+    let (policy_path, baked_digest_path, _want_digest) = write_valid_policy_files(dir.path());
+    let cgroup_path = dir.path().join("cgroup");
+    std::fs::write(&cgroup_path, format!("0::/docker/{FAKE_CID}\n")).unwrap();
+
+    let sock_path = dir.path().join("docker.sock");
+    let listener = UnixListener::bind(&sock_path).unwrap();
+
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = [0u8; 512];
+        let _ = stream.read(&mut buf);
+        let body = r#"{"message":"No such container"}"#;
+        let resp = format!(
+            "HTTP/1.0 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        stream.write_all(resp.as_bytes()).unwrap();
+    });
+
+    let cfg = LaunchConfig {
+        docker_sock: sock_path,
+        baked_digest_path,
+        runtime_digest_path: dir.path().join("run/policy.digest"),
+        policy_path,
+        sockguard_bin: PathBuf::from("/sockguard"),
+        mountinfo_path: dir.path().join("missing-mountinfo"),
+        cgroup_path,
+        env_vars: vec![],
+    };
+
+    let launch = prepare(&cfg).expect("fallback to deny placeholder should succeed");
+    server.join().unwrap();
+
     assert_eq!(
-        detect_compose_working_dir(&dir.path().join("missing.sock"), "abc123def456"),
-        None
+        launch.allowed_bind_mounts,
+        format!("{COMPOSE_DIR_UNSET},{BIND_MOUNTS_UNSET}")
     );
+    assert!(
+        launch.log_lines.iter().any(|l| l.contains("HTTP 404") && l.contains("deny placeholder")),
+        "expected HTTP 404 fallback reason in logs, got: {:?}",
+        launch.log_lines
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn detect_compose_working_dir_reports_connect_error_when_socket_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let res = detect_compose_working_dir(&dir.path().join("missing.sock"), FAKE_CID);
+    match res {
+        WorkingDirDetection::Fallback { reason } => {
+            assert!(reason.contains("could not connect"), "unexpected reason: {reason}");
+        }
+        other => panic!("expected Fallback, got {other:?}"),
+    }
 }

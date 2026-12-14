@@ -1,5 +1,6 @@
 use cashpilot_socket_proxy::{
-    DEFAULT_SOCKGUARD_BIN, LaunchConfig, SOCKGUARD_BIND_MOUNTS_ENV, prepare,
+    CliMode, DEFAULT_SOCKGUARD_BIN, LaunchConfig, SOCKGUARD_BIND_MOUNTS_ENV, parse_cli_mode,
+    prepare_with_args,
 };
 use std::{
     env,
@@ -29,15 +30,14 @@ fn exec_command(cmd: &mut Command) -> ExitCode {
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
 
-    // HEALTHCHECK invokes `cashpilot-socket-proxy verify` (or `/sockguard verify`).
-    if args.first().map(String::as_str) == Some("verify") {
+    if parse_cli_mode(&args) == Ok(CliMode::Verify) {
         let mut cmd = Command::new(DEFAULT_SOCKGUARD_BIN);
-        cmd.args(&args);
+        cmd.arg("verify");
         return exec_command(&mut cmd);
     }
 
     let config = LaunchConfig::from_env();
-    let launch = match prepare(&config) {
+    let launch = match prepare_with_args(&config, &args) {
         Ok(launch) => launch,
         Err(err) => {
             eprintln!("cashpilot-socket-proxy: {err}");
@@ -45,12 +45,12 @@ fn main() -> ExitCode {
         }
     };
 
-    let mut cmd = Command::new(&launch.bin);
-    if args.is_empty() {
-        cmd.args(&launch.args);
-    } else {
-        cmd.args(&args);
+    for line in &launch.log_lines {
+        eprintln!("{line}");
     }
+
+    let mut cmd = Command::new(&launch.bin);
+    cmd.args(&launch.args);
     cmd.env(SOCKGUARD_BIND_MOUNTS_ENV, &launch.allowed_bind_mounts);
     exec_command(&mut cmd)
 }

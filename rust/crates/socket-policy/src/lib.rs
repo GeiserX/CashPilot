@@ -590,12 +590,11 @@ fn env_list_around(text: &str, at: usize, indent: &str) -> String {
     lines[lo..=hi].concat()
 }
 
-/// Atomically write the policy digest to `path` (e.g. `/run/cashpilot-docker/policy.digest`).
-///
-/// Uses `create_new` + `O_NOFOLLOW` with a unique temp filename, `fsync`s the
-/// file, atomically renames it into place (replacing any existing entry without
-/// following symlinks), and `fsync`s the parent directory.
-pub fn write_digest_file(path: &Path, digest: &str) -> io::Result<()> {
+/// Marker written to `/run/cashpilot-docker/policy.digest` whenever the running
+/// policy cannot be proven to be the unmodified baked release policy.
+pub const CUSTOM_POLICY_MARKER: &str = "custom policy";
+
+fn atomic_write_marker(path: &Path, content: &str) -> io::Result<()> {
     use std::{
         fs::{File, OpenOptions},
         io::Write,
@@ -604,13 +603,6 @@ pub fn write_digest_file(path: &Path, digest: &str) -> io::Result<()> {
     };
     static COUNTER: AtomicU64 = AtomicU64::new(0);
 
-    let trimmed = digest.trim();
-    if trimmed.len() != 16 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("invalid policy digest {trimmed:?}"),
-        ));
-    }
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -639,7 +631,7 @@ pub fn write_digest_file(path: &Path, digest: &str) -> io::Result<()> {
 
     let write_res = (|| -> io::Result<()> {
         let mut file = opts.open(&tmp)?;
-        file.write_all(format!("{trimmed}\n").as_bytes())?;
+        file.write_all(format!("{content}\n").as_bytes())?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -663,6 +655,28 @@ pub fn write_digest_file(path: &Path, digest: &str) -> io::Result<()> {
         let _ = dir.sync_all();
     }
     Ok(())
+}
+
+/// Atomically write the policy digest to `path` (e.g. `/run/cashpilot-docker/policy.digest`).
+///
+/// Uses `create_new` + `O_NOFOLLOW` with a unique temp filename, `fsync`s the
+/// file, atomically renames it into place (replacing any existing entry without
+/// following symlinks), and `fsync`s the parent directory.
+pub fn write_digest_file(path: &Path, digest: &str) -> io::Result<()> {
+    let trimmed = digest.trim();
+    if trimmed.len() != 16 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("invalid policy digest {trimmed:?}"),
+        ));
+    }
+    atomic_write_marker(path, trimmed)
+}
+
+/// Atomically record `"custom policy"` at `path`, overwriting any stale baked
+/// digest whenever the running policy is not proven to be the baked one.
+pub fn write_custom_policy_marker(path: &Path) -> io::Result<()> {
+    atomic_write_marker(path, CUSTOM_POLICY_MARKER)
 }
 
 /// Read the proxy's policy digest file, returning `Ok(None)` when absent.
