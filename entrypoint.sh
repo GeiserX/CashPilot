@@ -11,24 +11,32 @@ if [ "$(id -u)" != "0" ]; then
   exec "$@"
 fi
 
+# Honour custom CASHPILOT_DATA_DIR / CASHPILOT_FLEET_DIR (default /data, /fleet).
+DATA_DIR="${CASHPILOT_DATA_DIR:-/data}"
+DATA_DIR="${DATA_DIR%/}"
+[ -n "$DATA_DIR" ] || DATA_DIR="/data"
+FLEET_DIR="${CASHPILOT_FLEET_DIR:-/fleet}"
+FLEET_DIR="${FLEET_DIR%/}"
+[ -n "$FLEET_DIR" ] || FLEET_DIR="/fleet"
+
 # Ensure data and fleet directories are writable by cashpilot
-chown cashpilot:root /data 2>/dev/null || true
+chown cashpilot:root "$DATA_DIR" 2>/dev/null || true
 # Closes the files an older release created world-readable: nobody else can
 # reach them through a folder only its owner may enter.
-chmod 700 /data 2>/dev/null || true
+chmod 700 "$DATA_DIR" 2>/dev/null || true
 # A restored backup can hand every file back to root: Home Assistant's
 # Supervisor copies an add-on's data back as root and never chowns it, so the
 # app could not open its own database or keys. The app never makes a file here
 # as root, so a root-owned one goes back to it. Only folders and files with one
 # link: a link the app's user made to a file of root's elsewhere is neither
-# followed nor re-owned. Nothing mounted under /data either (a host file or
+# followed nor re-owned. Nothing mounted under DATA_DIR either (a host file or
 # folder bound in): -xdev still visits a mount point itself, and a bind mount
 # from the same filesystem is no device change at all, so the mount points
 # come from mountinfo, one per line. They stay escaped there (\040 for a space,
 # \012 for a newline) until each is decoded on its own with printf %b.
-CP_DATA_MOUNTS=$(awk '$5 ~ "^/data/" { print $5 }' /proc/self/mountinfo 2>/dev/null)
+CP_DATA_MOUNTS=$(awk -v pfx="${DATA_DIR}/" 'substr($5, 1, length(pfx)) == pfx { print $5 }' /proc/self/mountinfo 2>/dev/null)
 export CP_DATA_MOUNTS
-find /data -xdev -user 0 \( -type d -o \( -type f -links 1 \) \) -exec sh -c '
+find "$DATA_DIR" -xdev -user 0 \( -type d -o \( -type f -links 1 \) \) -exec sh -c '
   set -f
   IFS="
 "
@@ -41,8 +49,8 @@ find /data -xdev -user 0 \( -type d -o \( -type f -links 1 \) \) -exec sh -c '
     chown cashpilot:root "$f"
   done' sh {} + 2>/dev/null || true
 unset CP_DATA_MOUNTS
-if [ -d "/fleet" ]; then
-  chown cashpilot:root /fleet 2>/dev/null || true
+if [ -d "$FLEET_DIR" ]; then
+  chown cashpilot:root "$FLEET_DIR" 2>/dev/null || true
 fi
 
 # If Docker socket exists, ensure the cashpilot user can access it. A worker
