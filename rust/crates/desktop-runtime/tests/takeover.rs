@@ -1839,3 +1839,36 @@ fn c1a_f6_windows_firewall_removal_uses_structured_query_and_never_english_netsh
     .unwrap_err();
     assert!(err_query.contains("FwPolicy2"), "{err_query}");
 }
+
+#[test]
+fn c1a_f7_uninstall_refuses_and_keeps_corrupt_native_state_json() {
+    let tmp = TempDir::new().unwrap();
+    let native_dir = tmp.path().join("native");
+    fs::create_dir_all(&native_dir).unwrap();
+    let state_path = native_dir.join("state.json");
+    fs::write(&state_path, b"{not valid json").unwrap();
+
+    let hooks = FakeUninstallHooks::new(PathBuf::from("/Users/test"), None, false);
+    let helper = FakeHelper::default();
+    let kc = FakeKeychain::default();
+    let report = run_uninstall(
+        tmp.path(),
+        &UninstallOptions {
+            remove_earners: true,
+            delete_data: false,
+        },
+        &helper,
+        &kc,
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 1, "corrupt state.json must fail uninstall");
+    assert!(
+        !report.failures.is_empty(),
+        "corrupt state.json must report a failure"
+    );
+    assert!(
+        state_path.exists(),
+        "corrupt native/state.json must be kept on disk"
+    );
+    assert_eq!(fs::read(&state_path).unwrap(), b"{not valid json");
+}

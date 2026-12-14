@@ -12,7 +12,7 @@
 //! - Validates `safe_data_dir_for_delete` BEFORE deleting keychain secrets or the folder (Minor 1 & 2).
 //! - Never removes the Secure VM data folder.
 
-use crate::crypto::{NativeRegistryEntry, load_native_registry_or_empty};
+use crate::crypto::{NativeRegistryEntry, load_native_registry};
 use crate::helper::HelperManager;
 use crate::keychain::{KeychainBackend, delete_all_keychain_secrets};
 use crate::paths::safe_data_dir_for_delete;
@@ -471,7 +471,7 @@ pub fn remove_native_earners_with_hooks(
     let mut notes = Vec::new();
     let mut errors = Vec::new();
 
-    let reg = load_native_registry_or_empty(app_dir);
+    let reg = load_native_registry(app_dir)?.unwrap_or_default();
     for (slug, entry) in &reg.entries {
         if entry.pid > 0 {
             match check_entry_ownership(entry, hooks) {
