@@ -13,6 +13,7 @@ pub mod helper;
 pub mod hub_metrics;
 pub mod keychain;
 pub mod paths;
+pub mod process_probe;
 pub mod takeover;
 pub mod uninstall;
 pub mod upgrade;

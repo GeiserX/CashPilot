@@ -1,0 +1,619 @@
+//! Shared OS-native process identity probes used by both `uninstall` and `takeover`.
+//!
+//! Matches Go `gopsutil` values on every platform:
+//! - macOS: `proc_pidpath` + `proc_pidinfo(PROC_PIDTBSDINFO)` (locale- and TZ-independent Unix ms)
+//! - Linux: `/proc/<pid>/exe` (handling `" (deleted)"`) + `/proc/<pid>/stat` starttime + `/proc/stat` btime
+//! - Windows: `CreateToolhelp32Snapshot` basename hints + `QueryFullProcessImageNameW` + `GetProcessTimes`
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveProcessIdentity {
+    pub exe_path: String,
+    pub create_time_ms: i64,
+    /// True on Linux when `/proc/<pid>/exe` ended with `" (deleted)"` (replaced binary).
+    pub deleted_exe: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LiveProcessProbe {
+    Alive(LiveProcessIdentity),
+    NotFound,
+    Unreadable {
+        exe_hint: Option<String>,
+        /// Process start time (Unix ms) if readable from an unprivileged source
+        /// (e.g. macOS `sysctl KERN_PROC_PID` or Linux `/proc/<pid>/stat`) even when
+        /// the executable path could not be read (Addendum #4).
+        create_time_ms: Option<i64>,
+        reason: String,
+    },
+}
+
+/// Strip a trailing Linux `" (deleted)"` suffix from a `/proc/<pid>/exe` target.
+/// Returns `(stripped_path, was_deleted)`.
+pub fn strip_linux_deleted_suffix(raw: &str) -> (&str, bool) {
+    if let Some(stripped) = raw.strip_suffix(" (deleted)") {
+        (stripped, true)
+    } else {
+        (raw, false)
+    }
+}
+
+/// Probe a live PID using the OS-native kernel APIs (never `ps -o comm=` or `lstart`).
+pub fn probe_pid(pid: i32) -> LiveProcessProbe {
+    if pid <= 0 {
+        return LiveProcessProbe::NotFound;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_probe_pid(pid)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux_probe_pid(pid)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        windows_probe_pid(pid)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+    {
+        LiveProcessProbe::Unreadable {
+            exe_hint: None,
+            create_time_ms: None,
+            reason: "unsupported OS for live process identity probe".to_owned(),
+        }
+    }
+}
+
+/// Probe a PID, attaching an optional exe basename hint (e.g. Windows ToolHelp `szExeFile`)
+/// if the process is unreadable.
+pub fn probe_pid_with_hint(pid: i32, hint: Option<String>) -> LiveProcessProbe {
+    match probe_pid(pid) {
+        LiveProcessProbe::Unreadable {
+            exe_hint,
+            create_time_ms,
+            reason,
+        } => LiveProcessProbe::Unreadable {
+            exe_hint: exe_hint.or(hint),
+            create_time_ms,
+            reason,
+        },
+        other => other,
+    }
+}
+
+/// Read the current process's real start time in Unix milliseconds.
+/// Fails closed (`Err`) if our own identity cannot be read — NEVER returns `0`.
+pub fn current_start_time_ms() -> Result<i64, String> {
+    let pid = std::process::id() as i32;
+    match probe_pid(pid) {
+        LiveProcessProbe::Alive(id) if id.create_time_ms > 0 => Ok(id.create_time_ms),
+        LiveProcessProbe::Alive(id) => Err(format!(
+            "current process (pid={pid}) reported non-positive start time {}",
+            id.create_time_ms
+        )),
+        LiveProcessProbe::NotFound => Err(format!(
+            "current process (pid={pid}) unexpectedly not found during self-probe"
+        )),
+        LiveProcessProbe::Unreadable { reason, .. } => Err(format!(
+            "cannot read current process (pid={pid}) identity: {reason}"
+        )),
+    }
+}
+
+/// Current process's parent PID on Unix (if available).
+pub fn current_parent_pid() -> Option<u32> {
+    #[cfg(unix)]
+    #[allow(unsafe_code)]
+    {
+        let ppid = unsafe { libc::getppid() };
+        (ppid > 0).then_some(ppid as u32)
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}
+
+/// Check if a PID is alive on the current OS.
+pub fn is_pid_alive(pid: i32) -> bool {
+    if pid <= 0 {
+        return false;
+    }
+    #[cfg(unix)]
+    #[allow(unsafe_code)]
+    {
+        let rc = unsafe { libc::kill(pid, 0) };
+        if rc == 0 {
+            return true;
+        }
+        std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+    #[cfg(windows)]
+    {
+        windows_process_alive(pid)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        false
+    }
+}
+
+/// List visible candidate PIDs along with an optional exe basename hint (Windows ToolHelp).
+pub fn list_candidate_pids() -> Result<Vec<(u32, Option<String>)>, String> {
+    #[cfg(target_os = "linux")]
+    {
+        linux_list_user_pids()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_list_user_pids()
+    }
+    #[cfg(target_os = "windows")]
+    {
+        windows_list_pids_with_names()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+    {
+        Ok(Vec::new())
+    }
+}
+
+/// Send SIGTERM/SIGKILL on Unix or `TerminateProcess` on Windows.
+/// On Windows, `OpenProcess` failure returns `Err` for everything except `ERROR_INVALID_PARAMETER`
+/// (process already gone).
+pub fn signal_pid(pid: u32, kill: bool) -> Result<(), String> {
+    #[cfg(unix)]
+    #[allow(unsafe_code)]
+    {
+        let signum = if kill { libc::SIGKILL } else { libc::SIGTERM };
+        let rc = unsafe { libc::kill(pid as i32, signum) };
+        if rc != 0 {
+            let err = std::io::Error::last_os_error();
+            if err.raw_os_error() != Some(libc::ESRCH) {
+                return Err(format!("kill({pid}, {signum}) failed: {err}"));
+            }
+        }
+        Ok(())
+    }
+    #[cfg(windows)]
+    {
+        let _ = kill;
+        windows_terminate_pid(pid)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = (pid, kill);
+        Err("unsupported OS for signal_pid".to_owned())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// macOS: proc_pidpath + proc_pidinfo (PROC_PIDTBSDINFO)
+// ---------------------------------------------------------------------------
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn macos_list_user_pids() -> Result<Vec<(u32, Option<String>)>, String> {
+    let uid = unsafe { libc::getuid() };
+    let out = std::process::Command::new("ps")
+        .args(["-u", &uid.to_string(), "-o", "pid="])
+        .output()
+        .map_err(|e| format!("failed to enumerate user processes: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "ps -u failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let pids = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.trim().parse::<u32>().ok())
+        .map(|pid| (pid, None))
+        .collect();
+    Ok(pids)
+}
+
+/// Minimal ABI-matching layout for Darwin 64-bit `struct kinfo_proc` (`<sys/sysctl.h>`):
+/// `sizeof(struct kinfo_proc) == 648`, `offsetof(kinfo_proc, kp_proc.p_un.__p_starttime) == 0`.
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct DarwinKinfoProc {
+    p_starttime: libc::timeval,
+    _rest: [u8; 648 - std::mem::size_of::<libc::timeval>()],
+}
+
+/// Read macOS process start time via unprivileged `sysctl KERN_PROC_PID` (`p_starttime`),
+/// matching gopsutil's `getKProc` (Addendum #4: works for root-owned PIDs like PID 1).
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn macos_sysctl_create_time_ms(pid: i32) -> Result<Option<i64>, String> {
+    let mut mib: [libc::c_int; 4] = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, pid];
+    let mut kp: DarwinKinfoProc = unsafe { std::mem::zeroed() };
+    let mut size = std::mem::size_of::<DarwinKinfoProc>();
+    let rc = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            mib.len() as libc::c_uint,
+            (&mut kp as *mut DarwinKinfoProc).cast::<libc::c_void>(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(libc::ESRCH) {
+            return Ok(None);
+        }
+        return Err(format!("sysctl KERN_PROC_PID(pid={pid}) failed: {err}"));
+    }
+    if size < std::mem::size_of::<libc::timeval>() {
+        return Ok(None);
+    }
+    let tv = kp.p_starttime;
+    let create_time_ms = (tv.tv_sec as i64) * 1_000 + (tv.tv_usec as i64) / 1_000;
+    Ok(Some(create_time_ms))
+}
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn macos_probe_pid(pid: i32) -> LiveProcessProbe {
+    // Addendum #4: Read start time FIRST from unprivileged sysctl KERN_PROC_PID so
+    // recycled root PIDs (e.g. pid 1) return their real create_time_ms even when
+    // proc_pidpath/proc_pidinfo return EPERM.
+    let create_time_ms = match macos_sysctl_create_time_ms(pid) {
+        Ok(Some(ms)) => ms,
+        Ok(None) => return LiveProcessProbe::NotFound,
+        Err(reason) => {
+            return LiveProcessProbe::Unreadable {
+                exe_hint: None,
+                create_time_ms: None,
+                reason,
+            };
+        }
+    };
+
+    let mut path_buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    let path_len = unsafe {
+        libc::proc_pidpath(
+            pid,
+            path_buf.as_mut_ptr().cast::<libc::c_void>(),
+            path_buf.len() as u32,
+        )
+    };
+    if path_len <= 0 {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(libc::ESRCH) {
+            return LiveProcessProbe::NotFound;
+        }
+        return LiveProcessProbe::Unreadable {
+            exe_hint: None,
+            create_time_ms: Some(create_time_ms),
+            reason: format!("proc_pidpath(pid={pid}) failed: {err}"),
+        };
+    }
+    let exe_path = String::from_utf8_lossy(&path_buf[..path_len as usize]).into_owned();
+
+    LiveProcessProbe::Alive(LiveProcessIdentity {
+        exe_path,
+        create_time_ms,
+        deleted_exe: false,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Linux: /proc/<pid>/exe + /proc/<pid>/stat + /proc/stat btime
+// ---------------------------------------------------------------------------
+
+#[cfg(target_os = "linux")]
+#[allow(unsafe_code)]
+fn linux_list_user_pids() -> Result<Vec<(u32, Option<String>)>, String> {
+    use std::os::unix::fs::MetadataExt;
+    let my_uid = unsafe { libc::getuid() };
+    let entries = std::fs::read_dir("/proc").map_err(|e| format!("failed to read /proc: {e}"))?;
+    let mut pids = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str().and_then(|s| s.parse::<u32>().ok()) else {
+            continue;
+        };
+        if let Ok(meta) = entry.metadata()
+            && meta.uid() == my_uid
+        {
+            pids.push((pid, None));
+        }
+    }
+    Ok(pids)
+}
+
+#[cfg(target_os = "linux")]
+#[allow(unsafe_code)]
+fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
+    let proc_dir = std::path::PathBuf::from(format!("/proc/{pid}"));
+    if !proc_dir.exists() {
+        return LiveProcessProbe::NotFound;
+    }
+
+    // Addendum #4: Read world-readable `/proc/<pid>/stat` FIRST so a recycled root PID
+    // still yields its real `create_time_ms` even when `readlink /proc/<pid>/exe` returns EACCES.
+    let stat = match std::fs::read_to_string(proc_dir.join("stat")) {
+        Ok(s) => s,
+        Err(e) => {
+            if e.kind() == std::io::ErrorKind::NotFound && !proc_dir.exists() {
+                return LiveProcessProbe::NotFound;
+            }
+            return LiveProcessProbe::Unreadable {
+                exe_hint: None,
+                create_time_ms: None,
+                reason: format!("read /proc/{pid}/stat failed: {e}"),
+            };
+        }
+    };
+    let Some(after_comm) = stat.rsplit_once(')').map(|(_, r)| r) else {
+        return LiveProcessProbe::Unreadable {
+            exe_hint: None,
+            create_time_ms: None,
+            reason: format!("malformed /proc/{pid}/stat"),
+        };
+    };
+    let Some(start_ticks) = after_comm
+        .split_whitespace()
+        .nth(19)
+        .and_then(|s| s.parse::<i64>().ok())
+    else {
+        return LiveProcessProbe::Unreadable {
+            exe_hint: None,
+            create_time_ms: None,
+            reason: format!("missing starttime in /proc/{pid}/stat"),
+        };
+    };
+
+    let proc_stat = match std::fs::read_to_string("/proc/stat") {
+        Ok(s) => s,
+        Err(e) => {
+            return LiveProcessProbe::Unreadable {
+                exe_hint: None,
+                create_time_ms: None,
+                reason: format!("read /proc/stat failed: {e}"),
+            };
+        }
+    };
+    let Some(btime_sec) = proc_stat.lines().find_map(|line| {
+        line.strip_prefix("btime ")
+            .and_then(|rest| rest.trim().parse::<i64>().ok())
+    }) else {
+        return LiveProcessProbe::Unreadable {
+            exe_hint: None,
+            create_time_ms: None,
+            reason: "missing btime in /proc/stat".to_owned(),
+        };
+    };
+
+    let clk_tck = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    if clk_tck <= 0 {
+        return LiveProcessProbe::Unreadable {
+            exe_hint: None,
+            create_time_ms: None,
+            reason: "invalid _SC_CLK_TCK".to_owned(),
+        };
+    }
+    let create_time_ms = btime_sec * 1_000 + (start_ticks * 1_000) / clk_tck;
+
+    let raw_exe = match std::fs::read_link(proc_dir.join("exe")) {
+        Ok(p) => p.to_string_lossy().into_owned(),
+        Err(e) => {
+            if e.kind() == std::io::ErrorKind::NotFound && !proc_dir.exists() {
+                return LiveProcessProbe::NotFound;
+            }
+            return LiveProcessProbe::Unreadable {
+                exe_hint: None,
+                create_time_ms: Some(create_time_ms),
+                reason: format!("readlink /proc/{pid}/exe failed: {e}"),
+            };
+        }
+    };
+    let (stripped, deleted_exe) = strip_linux_deleted_suffix(&raw_exe);
+    if deleted_exe && stripped.trim().is_empty() {
+        return LiveProcessProbe::Unreadable {
+            exe_hint: None,
+            create_time_ms: Some(create_time_ms),
+            reason: format!("unclassifiable deleted exe for pid={pid}"),
+        };
+    }
+    let exe_path = stripped.to_owned();
+
+    LiveProcessProbe::Alive(LiveProcessIdentity {
+        exe_path,
+        create_time_ms,
+        deleted_exe,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Windows: ToolHelp basename + OpenProcess + QueryFullProcessImageNameW + GetProcessTimes
+// ---------------------------------------------------------------------------
+
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn windows_list_pids_with_names() -> Result<Vec<(u32, Option<String>)>, String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
+
+    let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if snap == INVALID_HANDLE_VALUE {
+        return Err("CreateToolhelp32Snapshot failed".to_owned());
+    }
+    let mut pids = Vec::new();
+    let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+    entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+    let mut ok = unsafe { Process32FirstW(snap, &mut entry) };
+    while ok != 0 {
+        let nul = entry
+            .szExeFile
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(entry.szExeFile.len());
+        let basename = String::from_utf16_lossy(&entry.szExeFile[..nul]);
+        let hint = if basename.is_empty() {
+            None
+        } else {
+            Some(basename)
+        };
+        pids.push((entry.th32ProcessID, hint));
+        ok = unsafe { Process32NextW(snap, &mut entry) };
+    }
+    unsafe {
+        CloseHandle(snap);
+    }
+    Ok(pids)
+}
+
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    };
+
+    const WINDOWS_EPOCH_DIFF_100NS: u64 = 116_444_736_000_000_000;
+
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) };
+    if handle.is_null() {
+        let err = unsafe { GetLastError() };
+        if err == ERROR_INVALID_PARAMETER {
+            return LiveProcessProbe::NotFound;
+        }
+        // ACCESS_DENIED (5) or any other error is Unreadable, NEVER Gone/NotFound (Finding 8).
+        return LiveProcessProbe::Unreadable {
+            exe_hint: None,
+            create_time_ms: None,
+            reason: format!("OpenProcess(pid={pid}) failed with Win32 error {err}"),
+        };
+    }
+
+    let mut buf = vec![0u16; 4096];
+    let mut len = buf.len() as u32;
+    let got_name = unsafe { QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len) };
+    let name_err = if got_name == 0 {
+        unsafe { GetLastError() }
+    } else {
+        0
+    };
+
+    let mut creation = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let mut exit = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let mut kernel = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let mut user = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let got_times =
+        unsafe { GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user) };
+    let times_err = if got_times == 0 {
+        unsafe { GetLastError() }
+    } else {
+        0
+    };
+    unsafe {
+        CloseHandle(handle);
+    }
+
+    let create_time_ms_opt = if got_times != 0 {
+        let filetime_100ns =
+            (u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime);
+        Some((filetime_100ns.saturating_sub(WINDOWS_EPOCH_DIFF_100NS) / 10_000) as i64)
+    } else {
+        None
+    };
+
+    if got_name == 0 {
+        return LiveProcessProbe::Unreadable {
+            exe_hint: None,
+            create_time_ms: create_time_ms_opt,
+            reason: format!(
+                "QueryFullProcessImageNameW(pid={pid}) failed with Win32 error {name_err}"
+            ),
+        };
+    }
+    let exe_path = String::from_utf16_lossy(&buf[..len as usize]);
+    let Some(create_time_ms) = create_time_ms_opt else {
+        return LiveProcessProbe::Unreadable {
+            exe_hint: Some(exe_path),
+            create_time_ms: None,
+            reason: format!("GetProcessTimes(pid={pid}) failed with Win32 error {times_err}"),
+        };
+    };
+    LiveProcessProbe::Alive(LiveProcessIdentity {
+        exe_path,
+        create_time_ms,
+        deleted_exe: false,
+    })
+}
+
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn windows_process_alive(pid: i32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) };
+    if handle.is_null() {
+        return false;
+    }
+    let mut code: u32 = 0;
+    let ok = unsafe { GetExitCodeProcess(handle, &mut code) };
+    unsafe {
+        CloseHandle(handle);
+    }
+    ok != 0 && code == STILL_ACTIVE as u32
+}
+
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn windows_terminate_pid(pid: u32) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, GetLastError};
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+
+    let handle = unsafe { OpenProcess(PROCESS_TERMINATE, 0, pid) };
+    if handle.is_null() {
+        let err = unsafe { GetLastError() };
+        if err == ERROR_INVALID_PARAMETER {
+            return Ok(());
+        }
+        return Err(format!(
+            "OpenProcess(PROCESS_TERMINATE, pid={pid}) failed with Win32 error {err}"
+        ));
+    }
+    let rc = unsafe { TerminateProcess(handle, 1) };
+    let term_err = if rc == 0 {
+        unsafe { GetLastError() }
+    } else {
+        0
+    };
+    unsafe {
+        CloseHandle(handle);
+    }
+    if rc == 0 {
+        return Err(format!(
+            "TerminateProcess(pid={pid}) failed with Win32 error {term_err}"
+        ));
+    }
+    Ok(())
+}
