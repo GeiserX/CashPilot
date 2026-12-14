@@ -8,7 +8,7 @@ use super::{Account, Error, Scope, Selection, StreamId};
 
 pub(super) fn check_schema(db: &Connection) -> Result<(), Error> {
     let version: i32 = db.query_row("PRAGMA main.user_version", [], |row| row.get(0))?;
-    if version != SCHEMA_VERSION {
+    if !matches!(version, SCHEMA_VERSION | 23) {
         return Err(Error::History(HistoryError::UnsupportedSchema));
     }
     Ok(())

@@ -127,7 +127,7 @@ fn validate(platform: &str, amount: f64, currency: &str) -> Result<()> {
 
 // Neither pinned schema has account IDs. A future tagged ledger needs a
 // scoped adapter even if it still carries the old version stamp.
-fn check_schema(db: &Connection, version: i32, required: &str) -> Result<()> {
+fn check_schema(db: &Connection, versions: &[i32], required: &str) -> Result<()> {
     let actual: i32 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let compatible: bool = db.query_row(
         "SELECT EXISTS (SELECT 1 FROM pragma_table_xinfo('payouts') WHERE name = ?1 COLLATE NOCASE)
@@ -135,7 +135,7 @@ fn check_schema(db: &Connection, version: i32, required: &str) -> Result<()> {
         [required],
         |row| row.get(0),
     )?;
-    if actual != version || !compatible {
+    if !versions.contains(&actual) || !compatible {
         return Err(Error::UnsupportedSchema);
     }
     Ok(())

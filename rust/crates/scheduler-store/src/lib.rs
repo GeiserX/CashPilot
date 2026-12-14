@@ -7,7 +7,7 @@ mod storage;
 use cashpilot_notifications::DeviceMasks;
 use cashpilot_scheduler::Restored;
 use cashpilot_scheduler_runtime::{Failed, Stamp, Stamps};
-use cashpilot_store_server::SCHEMA_VERSION;
+use cashpilot_store_server::is_supported_reader_version;
 use rusqlite::Connection;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -39,7 +39,7 @@ pub fn start(db: Connection) -> Result<(SqliteStamps, Worker), Failed> {
     let version: i32 = db
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(|_| Failed)?;
-    if !db.is_autocommit() || version != SCHEMA_VERSION {
+    if !db.is_autocommit() || !is_supported_reader_version(version) {
         return Err(Failed);
     }
 

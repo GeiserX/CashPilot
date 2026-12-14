@@ -535,3 +535,13 @@ fn retention_keeps_exact_cutoff_and_expires_whole_seconds_before_it() {
     );
     assert_eq!(store.list_alerts(10).unwrap()[0].subject, "later");
 }
+
+#[test]
+fn accepts_schema_22_and_v4_schema_23() {
+    let (_dir, mut db, masks) = database();
+    for version in [22, 23] {
+        db.pragma_update(None, "user_version", version).unwrap();
+        let store = Store::new(&mut db, &masks).unwrap();
+        assert_eq!(store.preferences().unwrap(), Preferences::default());
+    }
+}

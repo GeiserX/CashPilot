@@ -490,3 +490,12 @@ fn manual_check_requires_writer_and_does_not_commit_another_transaction() {
     ));
     assert_eq!(ids(&server::list(&db, "", false).unwrap()), [pending]);
 }
+
+#[test]
+fn server_accepts_schema_22_and_v4_schema_23() {
+    for version in [22, 23] {
+        let (_dir, db) = server_db();
+        db.pragma_update(None, "user_version", version).unwrap();
+        assert!(server::list(&db, "", false).unwrap().is_empty());
+    }
+}
