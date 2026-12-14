@@ -672,8 +672,10 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // corrupt/unreadable, refuse with `old_helper_alive` naming the file and safe
     // repair WITHOUT overwriting `takeover.json` outside `.takeover.lock`.
     if let Err(err) = record_self_process(ctx) {
+        let abs_list_path = ctx.app_dir.join(TAKEOVER_RUN_DIR).join(PROCESSES_3X_FILE);
         let detail = format!(
-            "{err}; safe repair: once no other CashPilot 3.0 process is running, remove {TAKEOVER_RUN_DIR}/{PROCESSES_3X_FILE} and restart"
+            "{err}; safe repair: once no other CashPilot 3.0 process is running, remove {} and restart",
+            abs_list_path.display()
         );
         return Ok(TakeoverOutcome {
             state: TakeoverState::Refused,
@@ -1182,13 +1184,17 @@ fn step_stop_old_helpers(
                         || !same_path(&id.exe_path, ctx.own_exe, ctx.os))
                     && !is_recorded_3x(&recorded_after, pid, id.start_time_ms)
                 {
-                    return Err((
-                        "old_helper_alive".to_owned(),
+                    let detail = if !same_path(&id.exe_path, ctx.own_exe, ctx.os) {
+                        format!(
+                            "CashPilot 2.x helper ({}) is still running (pid={pid}) or was restarted by its supervisor; quit CashPilot 2.x, remove its login item / systemd unit / scheduled task for {}, then reopen CashPilot 3.0",
+                            id.exe_path, id.exe_path
+                        )
+                    } else {
                         format!(
                             "unrecorded same-path process pid={pid} is still alive after stop; refusing to migrate"
-                        ),
-                        stopped_pids,
-                    ));
+                        )
+                    };
+                    return Err(("old_helper_alive".to_owned(), detail, stopped_pids));
                 }
             }
             ProcProbe::Unreadable {

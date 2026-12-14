@@ -2522,6 +2522,15 @@ fn n1_relaunched_2x_helper_at_different_path_refuses_old_helper_alive() {
     assert_eq!(out.state, TakeoverState::Refused);
     assert_eq!(out.reason, "old_helper_alive");
     assert!(
+        out.detail.contains(old_exe)
+            && out.detail.contains("quit CashPilot 2.x")
+            && out
+                .detail
+                .contains("login item / systemd unit / scheduled task"),
+        "refusal detail must be actionable and name the registered path, got: {}",
+        out.detail
+    );
+    assert!(
         !out.migrated,
         "must NOT migrate while relaunched 2.x helper runs"
     );
@@ -2533,6 +2542,54 @@ fn n1_relaunched_2x_helper_at_different_path_refuses_old_helper_alive() {
         fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap(),
         db_before
     );
+}
+
+#[test]
+fn n1_first_scan_stops_younger_2x_helper_at_different_path() {
+    // Covers the N1 first-scan site on its own: a 2.x helper at a DIFFERENT path
+    // with `start_time_ms >= own_start_time_ms` that exits cleanly on signal (does NOT
+    // relaunch). Reverting ONLY the first-scan `&& same_path(...)` guard skips stopping
+    // it in the first scan, leaving it alive for the re-scan which then refuses
+    // `old_helper_alive` instead of completing with `Done`.
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    let old_exe = "/Applications/CashPilot-2.3.0.app/Contents/MacOS/CashPilotClub";
+    let own_exe = "/Applications/CashPilot-3.0.0.app/Contents/MacOS/CashPilotClub";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(5150, own_exe, 5000);
+    // Younger 2.x helper at a different path (start_time_ms 5100 >= own 5000)
+    // that exits cleanly when signalled.
+    procs.insert_alive(5151, old_exe, 5100);
+    let reg = FakeRegistrar::with_2x(old_exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::MacOs,
+        tmp.path(),
+        None,
+        &env,
+        5150,
+        Some(1),
+        own_exe,
+        5000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(
+        out.state,
+        TakeoverState::Done,
+        "first scan must stop younger 2.x helper at different path so takeover succeeds, got: {} ({})",
+        out.reason,
+        out.detail
+    );
+    assert_eq!(out.stopped_pids, vec![5151]);
 }
 
 #[test]
@@ -2626,9 +2683,14 @@ fn n2_corrupt_3x_processes_never_overwrites_done_or_takeover_json_outside_lock()
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "old_helper_alive");
+        let expected_abs = run_dir.join(PROCESSES_3X_FILE);
+        let expected_abs_str = expected_abs.display().to_string();
         assert!(
-            out.detail.contains("3x-processes.json") && out.detail.contains("remove"),
-            "refusal detail must name 3x-processes.json and safe repair, got: {}",
+            expected_abs.is_absolute()
+                && out.detail.contains(&expected_abs_str)
+                && out.detail.contains("remove"),
+            "refusal detail must name absolute path {} and safe repair, got: {}",
+            expected_abs_str,
             out.detail
         );
         assert!(
