@@ -7,8 +7,7 @@ website: https://repocket.com
 description: >
   Repocket lets you earn passive income by sharing your unused internet bandwidth.
   Residential IPs earn the most; VPS/datacenter IPs are accepted at lower rates.
-  The Docker container authenticates with your account email and an API key
-  from the Repocket dashboard.
+  The Docker container needs only the API key from the Repocket dashboard.
 short_description: Bandwidth sharing with API key authentication
 
 referral:
@@ -25,12 +24,11 @@ docker:
   resources:
     mem_limit: "128m"
     oom_score_adj: 300
+  # The 1.2.0 client (this digest) reads RP_API_KEY alone: "The container
+  # reads a single credential, `RP_API_KEY`, from the environment."
+  # https://hub.docker.com/r/repocket/repocket (checked 2026-12-09). The binary
+  # has no RP_EMAIL string. The 1.1.x client of issue #82 also wanted RP_EMAIL.
   env:
-    - key: RP_EMAIL
-      label: "Email"
-      required: true
-      secret: false
-      description: "Your Repocket account email"
     - key: RP_API_KEY
       label: "API Key (UUIDv4, not your password)"
       required: true

@@ -3035,20 +3035,14 @@ proxyrack.rating.pros.4.text:
   text: "تقول ProxyRack إنها تدير شبكات بروكسي منذ عام 2014."
   source: "473ccf850af5"
 repocket.description:
-  text: "يتيح لك Repocket كسب دخل سلبي بمشاركة عرض النطاق غير المستخدم في اتصالك بالإنترنت. عناوين IP المنزلية تكسب أكثر؛ وتُقبل عناوين IP لخوادم VPS ومراكز البيانات بأسعار أقل. تصادق حاوية Docker باستخدام البريد الإلكتروني لحسابك ومفتاح API من لوحة تحكم Repocket.\n"
-  source: "5ce6c22f2c04"
+  text: "يتيح لك Repocket كسب دخل سلبي بمشاركة عرض النطاق غير المستخدم في اتصالك بالإنترنت. عناوين IP المنزلية تكسب أكثر؛ وتُقبل عناوين IP لخوادم VPS ومراكز البيانات بأسعار أقل. لا تحتاج حاوية Docker إلا إلى مفتاح API من لوحة تحكم Repocket.\n"
+  source: "7063606e435d"
 repocket.short_description:
   text: "مشاركة عرض النطاق مع مصادقة بمفتاح API"
   source: "b9d78adb614b"
-repocket.docker.env.RP_EMAIL.label:
-  text: "البريد الإلكتروني"
-  source: "969ccbd3cf63"
 repocket.docker.env.RP_API_KEY.label:
   text: "مفتاح API (UUIDv4، وليس كلمة المرور)"
   source: "97ec806e0e5a"
-repocket.docker.env.RP_EMAIL.description:
-  text: "البريد الإلكتروني لحسابك في Repocket"
-  source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
   text: "مفتاح API الخاص بك في Repocket — سجّل الدخول في لوحة تحكم Repocket وانسخ مفتاح API الظاهر في صفحة Bandwidth sharing تحت «Use this API key with Docker» (وهو ليس كلمة مرور حسابك). تحتاج إلى حساب؟ سجّل عبر <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "f2a1eb6e3863"

@@ -74,7 +74,7 @@ the same field names in its
 | `iproyalpawns` | IPRoyal Pawns | email, password |
 | `packetstream` | PacketStream | CID |
 | `traffmonetizer` | Traffmonetizer | token |
-| `repocket` | Repocket | email, API key |
+| `repocket` | Repocket | API key |
 | `earnfm` | Earn.fm | API key |
 | `proxyrack` | ProxyRack | API key, device UUID |
 | `proxylite` | ProxyLite | user id |

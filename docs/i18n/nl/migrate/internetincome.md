@@ -1,5 +1,5 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 0b24b192910a
 ---
 # Overstappen van InternetIncome { #moving-from-internetincome }
 
@@ -53,8 +53,7 @@ CashPilot vraagt je haar opnieuw in te typen in plaats van een shell te draaien 
 2. Voeg `properties.conf` toe, plus `earnapp.txt` en `proxyrack.txt` als je
    die hebt. Laat de tool op **Tell from the files** (Afleiden uit de bestanden) staan, of kies InternetIncome.
 3. Controleer de tabel. Vink de diensten aan die je wilt en vul elke waarde in die als
-   ontbrekend is gemarkeerd. Repocket heeft het e-mailadres van je account nodig, waar InternetIncome nooit
-   om vroeg.
+   ontbrekend is gemarkeerd.
 4. Druk op **Save the ticked services** (Aangevinkte diensten opslaan) en rol ze daarna vanaf dezelfde
    pagina uit naar je workers.
 
@@ -62,7 +61,7 @@ CashPilot vraagt je haar opnieuw in te typen in plaats van een shell te draaien 
 
 | App in InternetIncome | Gelezen sleutels | Dienst in CashPilot | Wat er meekomt |
 |---|---|---|---|
-| `repocket` | `REPOCKET_API` | Repocket | API-sleutel (voeg je e-mail toe) |
+| `repocket` | `REPOCKET_API` | Repocket | API-sleutel |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | token |
 | `proxybase` | `PROXYBASE_ACCOUNT_ID` | ProxyBase | Access Token |
 | `proxyrack` | `PROXYRACK_API`, `proxyrack.txt` | ProxyRack | API-sleutel, UUID van het apparaat |

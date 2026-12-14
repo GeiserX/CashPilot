@@ -1,5 +1,5 @@
 ---
-source_hash: 163a6b8b48f2
+source_hash: 2613ea1f8131
 ---
 # 从 money4band 迁移 { #moving-from-money4band }
 
@@ -72,7 +72,7 @@ CashPilot 无法读取加密后的文件。请在 money4band 文件夹中运行�
 | `iproyalpawns` | IPRoyal Pawns | 邮箱、密码 |
 | `packetstream` | PacketStream | CID |
 | `traffmonetizer` | Traffmonetizer | 令牌 |
-| `repocket` | Repocket | 邮箱、API 密钥 |
+| `repocket` | Repocket | API 密钥 |
 | `earnfm` | Earn.fm | API 密钥 |
 | `proxyrack` | ProxyRack | API 密钥、设备 UUID |
 | `proxylite` | ProxyLite | 用户 id |

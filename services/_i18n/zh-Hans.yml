@@ -3035,20 +3035,14 @@ proxyrack.rating.pros.4.text:
   text: "ProxyRack 称其自 2014 年起运营代理网络。"
   source: "473ccf850af5"
 repocket.description:
-  text: "Repocket 让你通过共享闲置的网络带宽赚取被动收入。住宅 IP 收益最高；VPS/数据中心 IP 也可接受，但费率较低。Docker 容器使用你的账户邮箱和 Repocket 仪表板中的 API 密钥进行认证。\n"
-  source: "5ce6c22f2c04"
+  text: "Repocket 让你通过共享闲置的网络带宽赚取被动收入。住宅 IP 收益最高；VPS/数据中心 IP 也可接受，但费率较低。Docker 容器只需要 Repocket 仪表板中的 API 密钥。\n"
+  source: "7063606e435d"
 repocket.short_description:
   text: "带宽共享，API 密钥认证"
   source: "b9d78adb614b"
-repocket.docker.env.RP_EMAIL.label:
-  text: "电子邮件"
-  source: "969ccbd3cf63"
 repocket.docker.env.RP_API_KEY.label:
   text: "API 密钥（UUIDv4，不是密码）"
   source: "97ec806e0e5a"
-repocket.docker.env.RP_EMAIL.description:
-  text: "你的 Repocket 账户邮箱"
-  source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
   text: "你的 Repocket API 密钥 — 登录 Repocket 控制面板，复制 Bandwidth sharing 页面上“Use this API key with Docker”下显示的 API 密钥（它不是你的账户密码）。还没有账户？请通过 <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> 注册"
   source: "f2a1eb6e3863"
