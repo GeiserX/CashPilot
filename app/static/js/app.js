@@ -1215,21 +1215,70 @@ const CP = (() => {
   // the daily rewards, and the signups still on screen. The server decides
   // each from one fresh snapshot.
   function refreshAccountLinks() {
-    return Promise.all([loadServicesTable(), loadCollectorAlerts(), loadMoneyWaiting(), loadDailyRewards(), dropUsedSignups()]);
+    return Promise.all([loadServicesTable(), loadCollectorAlerts(), loadMoneyWaiting(), loadDailyRewards(), dropUsedSignups(), refreshOpenServiceDetail()]);
+  }
+
+  // If a service's detail modal is open when credentials or deployments change
+  // (e.g. clearing MystNodes's sign-in), refresh only its eligibility-dependent
+  // links and daily-reward card from fresh server state, keeping unsaved form
+  // inputs intact. A failed read is unknown and drops both.
+  async function refreshOpenServiceDetail() {
+    const modal = document.getElementById('service-detail-modal');
+    if (!modal || !modal.classList.contains('open') || !_detailSvc || !_detailSvc.slug) return;
+    const slug = _detailSvc.slug;
+    const read = _startRead('detail-links');
+    let svc = null;
+    try { svc = await api(`/api/services/${encodeURIComponent(slug)}`); } catch { svc = null; }
+    if (!_isLatest('detail-links', read)) return;
+    if (!modal.classList.contains('open') || !_detailSvc || _detailSvc.slug !== slug) return;
+    const fresh = svc || { ..._detailSvc, in_use: null };
+    _detailSvc = fresh;
+    const links = modal.querySelector('.sd-links');
+    if (links) {
+      const isDeployed = fresh.deployed || false;
+      const signupUrl = signupLink(fresh);
+      const guideUrl = `https://geiserx.github.io/CashPilot/guides/${fresh.slug}/`;
+      const signupMark = hasReferral(fresh) ? ` data-signup="${escapeHtml(fresh.slug)}"` : '';
+      let html = `
+      <a href="${guideUrl}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
+        ${t('app.wiz.setup_guide')}
+      </a>`;
+      if (signupUrl) {
+        html += `
+        <a href="${escapeHtml(signupUrl)}"${signupMark} target="_blank" rel="noopener" class="btn ${isDeployed ? 'btn-ghost' : 'btn-primary'} btn-sm">
+          ${!hasAccount(fresh) ? t('app.wiz.visit_name', { name: escapeHtml(fresh.name) }) : isDeployed ? t('app.detail.new_sign_up', { name: escapeHtml(fresh.name) }) : t('app.detail.sign_up_or_in', { name: escapeHtml(fresh.name) })}
+        </a>
+        ${referralNote(fresh)}`;
+      }
+      links.innerHTML = html;
+    }
+    await loadDailyRewardCard(fresh);
   }
 
   // A signup drawn earlier (a setup form, a catalog card, a detail page) stays
   // only while its service is surely not in use. A failed read is unknown, and
-  // unknown shows no signup.
+  // unknown shows no signup. Also updates cached catalogServices eligibility so
+  // subsequent filterCatalog renders keep the fresh state.
   async function dropUsedSignups() {
     const read = _startRead('signups');
     const shown = new Set(Array.from(document.querySelectorAll('[data-signup]')).map(el => el.dataset.signup));
-    if (!shown.size) return;
+    const hasCatalog = Array.isArray(catalogServices) && catalogServices.length > 0;
+    if (!shown.size && !hasCatalog) return;
     let list = null;
     try { list = await api('/api/services/available'); } catch { list = null; }
     if (!_isLatest('signups', read)) return;
-    const states = new Map((Array.isArray(list) ? list : []).map(s => [s.slug, s.in_use]));
-    shown.forEach(slug => dropSignupLinks(slug, states.has(slug) ? states.get(slug) : null));
+    const bySlug = new Map((Array.isArray(list) ? list : []).map(s => [s.slug, s]));
+    if (hasCatalog) {
+      catalogServices.forEach(s => {
+        const fresh = bySlug.get(s.slug);
+        s.in_use = fresh ? fresh.in_use : null;
+      });
+    }
+    shown.forEach(slug => {
+      const fresh = bySlug.get(slug);
+      if (fresh && !hasReferral(fresh)) return;
+      dropSignupLinks(slug, fresh ? fresh.in_use : null);
+    });
   }
 
   async function loadMoneyWaiting() {
@@ -5190,7 +5239,8 @@ const CP = (() => {
     const accountRequired = hasAccount(svc);
     // '' once a referral provider is in use: no signup button then.
     const signupUrl = signupLink(svc);
-    const signupAttrs = `href="${escapeHtml(signupUrl)}" data-signup="${escapeHtml(svc.slug)}" target="_blank" rel="noopener"`;
+    const signupMark = hasReferral(svc) ? ` data-signup="${escapeHtml(svc.slug)}"` : '';
+    const signupAttrs = `href="${escapeHtml(signupUrl)}"${signupMark} target="_blank" rel="noopener"`;
 
     // A mining pool with no image is tracked by its payout address: CashPilot
     // runs nothing, and the address goes in Settings, where the collector reads it.
@@ -5264,7 +5314,7 @@ const CP = (() => {
 
       <div class="setup-body">
         <p class="setup-line setup-links">
-          ${signupUrl ? `<span data-signup="${escapeHtml(svc.slug)}">${t('app.wiz.new_to', { name: escapeHtml(svc.name) })}</span>
+          ${signupUrl ? `<span${signupMark}>${t('app.wiz.new_to', { name: escapeHtml(svc.name) })}</span>
           <a ${signupAttrs} class="btn btn-primary btn-sm">
             ${accountRequired ? t('app.wiz.sign_up') : t('app.wiz.visit')}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
@@ -5966,8 +6016,9 @@ const CP = (() => {
       // The code goes with the signup link: none once the service is in use or
       // its state is unknown, and a deploy drops both (data-signup).
       const code = url && svc.referral && svc.referral.code_entry;
+      const signupMark = hasReferral(svc) ? ` data-signup="${escapeHtml(svc.slug)}"` : '';
       actionBtn = [
-        url ? `<a href="${escapeHtml(url)}" data-signup="${escapeHtml(svc.slug)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">${t('app.wiz.visit')}</a>` : '',
+        url ? `<a href="${escapeHtml(url)}"${signupMark} target="_blank" rel="noopener" class="btn btn-ghost btn-sm">${t('app.wiz.visit')}</a>` : '',
         // On its own line: the action cell does not wrap, and both buttons on one
         // line push a phone-width table past the screen edge.
         code ? `<span class="cat-act-code" data-signup="${escapeHtml(svc.slug)}">${codeEntryCopy(svc, t('app.cat.code', { code: escapeHtml(code) }))}</span>` : '',
@@ -6352,7 +6403,7 @@ const CP = (() => {
     // A deployed service without a referral link may still need a signup
     // link (for example, MystNodes).
     if (signupUrl) html += `
-        <a href="${escapeHtml(signupUrl)}" data-signup="${escapeHtml(svc.slug)}" target="_blank" rel="noopener" class="btn ${isDeployed ? 'btn-ghost' : 'btn-primary'} btn-sm">
+        <a href="${escapeHtml(signupUrl)}"${hasReferral(svc) ? ` data-signup="${escapeHtml(svc.slug)}"` : ''} target="_blank" rel="noopener" class="btn ${isDeployed ? 'btn-ghost' : 'btn-primary'} btn-sm">
           ${!hasAccount(svc) ? t('app.wiz.visit_name', { name: escapeHtml(svc.name) }) : isDeployed ? t('app.detail.new_sign_up', { name: escapeHtml(svc.name) }) : t('app.detail.sign_up_or_in', { name: escapeHtml(svc.name) })}
         </a>
         ${referralNote(svc)}`;

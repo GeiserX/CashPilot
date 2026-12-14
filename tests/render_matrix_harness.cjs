@@ -27,7 +27,7 @@ const EXPORTS = [
   "renderServiceRow", "openClaimModal", "_showDeviceLink", "obligationRow", "claimRow",
   "loadCollectorAlerts", "renderAttention", "signupLink", "accountLink",
   "loadMoneyWaiting", "loadDailyRewards", "loadServicesTable", "refreshAccountLinks", "dropUsedSignups", "_applyDeployAnswer",
-  "accountDisabledItem",
+  "accountDisabledItem", "loadCatalog", "filterCatalog", "openServiceDetail", "refreshOpenServiceDetail",
 ];
 let src = fs.readFileSync(appPath, "utf8");
 const marker = "'use strict';";
@@ -99,14 +99,28 @@ function querySelectorAll(selector) {
   return m ? signupNodes(m[1]) : [];
 }
 function element(id) {
+  const classes = new Set();
   const node = {
     id, style: {}, dataset: {}, _html: "", _after: [], textContent: "", title: "", value: "", parentElement: null,
-    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    classList: {
+      add(...c) { c.forEach(x => classes.add(x)); },
+      remove(...c) { c.forEach(x => classes.delete(x)); },
+      toggle(c) { if (classes.has(c)) classes.delete(c); else classes.add(c); },
+      contains: c => classes.has(c),
+    },
     set innerHTML(html) { this._html = String(html); written.push(this._html); },
     get innerHTML() { return this._html; },
     insertAdjacentHTML(_, html) { this._after.push(String(html)); written.push(String(html)); },
     setAttribute() {}, getAttribute: () => null, removeAttribute() {}, addEventListener() {}, remove() {},
-    querySelector: () => null, querySelectorAll: () => [], closest: () => null, contains: () => false, appendChild() {}, focus() {},
+    querySelector(sel) {
+      if (id === "service-detail-modal" && sel === ".sd-links") {
+        const key = "service-detail-modal::.sd-links";
+        if (!elements.has(key)) elements.set(key, element(key));
+        return elements.get(key);
+      }
+      return null;
+    },
+    querySelectorAll: () => [], closest: () => null, contains: () => false, appendChild() {}, focus() {},
   };
   return node;
 }

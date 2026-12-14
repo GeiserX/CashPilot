@@ -826,20 +826,20 @@ def test_the_live_pages_hold_what_they_test():
 
 # Each change has a break of app.js that leaves the old links on the page:
 # {label: (change, old, new)}.
-REFRESH = "    return Promise.all([loadServicesTable(), loadCollectorAlerts(), loadMoneyWaiting(), loadDailyRewards(), dropUsedSignups()]);"
+REFRESH = "    return Promise.all([loadServicesTable(), loadCollectorAlerts(), loadMoneyWaiting(), loadDailyRewards(), dropUsedSignups(), refreshOpenServiceDetail()]);"
 STALE = "remove, an older read landing last"
 LIVE_MUTATIONS = {
     "deploy keeps the signup": ("deploy", "    if (ok > 0) dropSignupLinks(slug, inUse);\n", ""),
-    "save leaves the signups on screen": ("save", "loadDailyRewards(), dropUsedSignups()]);", "loadDailyRewards()]);"),
+    "save leaves the signups on screen": ("save", "loadDailyRewards(), dropUsedSignups(),", "loadDailyRewards(),"),
     "a balance leaves the signups on screen": (
         "balance",
-        "loadDailyRewards(), dropUsedSignups()]);",
-        "loadDailyRewards()]);",
+        "loadDailyRewards(), dropUsedSignups(),",
+        "loadDailyRewards(),",
     ),
     "a box's own container leaves the signups on screen": (
         "worker-only",
-        "loadDailyRewards(), dropUsedSignups()]);",
-        "loadDailyRewards()]);",
+        "loadDailyRewards(), dropUsedSignups(),",
+        "loadDailyRewards(),",
     ),
     "remove skips the bell": ("remove", REFRESH, REFRESH.replace(" loadCollectorAlerts(),", "")),
     "remove skips Money waiting": ("remove", REFRESH, REFRESH.replace(" loadMoneyWaiting(),", "")),
@@ -961,3 +961,103 @@ def test_a_restore_waiting_for_the_fence_redraws_the_links_too():
     body = src[start : src.index("\n  }\n", start)]
     calls = [line.strip() for line in body.splitlines() if "refreshAccountLinks()" in line]
     assert calls == ["refreshAccountLinks();"], calls
+
+
+def test_nonreferral_signup_link_survives_deploy_and_refresh():
+    """Bitping has signup_url without a referral code: deploy and dropUsedSignups must keep its link."""
+    bitping = {**catalog.get_service("bitping"), "deployed": False, "in_use": False}
+    bitping_used = {**bitping, "deployed": True, "in_use": True}
+    signup_url = bitping["referral"]["signup_url"]
+    assert signup_url and not bitping["referral"].get("code")
+    html = draw(
+        [
+            {
+                "name": "bitping",
+                "steps": [
+                    {"call": "renderServiceSetupForm", "args": [bitping, []], "into": "setup"},
+                    {"call": "renderServiceDetail", "args": [bitping, []], "into": "detail"},
+                    {
+                        "call": "_applyDeployAnswer",
+                        "args": ["bitping", 1, True, []],
+                        "api": {"/api/services/available": [bitping_used]},
+                    },
+                    {"call": "dropUsedSignups", "args": [], "api": {"/api/services/available": [bitping_used]}},
+                ],
+            }
+        ]
+    )["bitping"]
+    assert html.count(f'href="{signup_url}"') == 2, f"Bitping link was pruned after deploy/refresh: {html}"
+
+
+def test_shared_account_catalog_cache_updates_before_filter_rerender():
+    """Deploying kryptex-xmr updates cached catalogServices so filterCatalog does not recreate kryptex-conflux's signup."""
+    xmr_off = {**catalog.get_service("kryptex-xmr"), "deployed": False, "in_use": False}
+    cfx_off = {**catalog.get_service("kryptex-conflux"), "deployed": False, "in_use": False}
+    xmr_on = {**xmr_off, "deployed": True, "in_use": True}
+    cfx_on = {**cfx_off, "deployed": False, "in_use": True}
+    signup_url = cfx_off["referral"]["signup_url"]
+    html = draw(
+        [
+            {
+                "name": "kryptex-cache",
+                "steps": [
+                    {
+                        "call": "loadCatalog",
+                        "args": [],
+                        "api": {"/api/services/available": [xmr_off, cfx_off], "/api/workers": []},
+                    },
+                    {
+                        "call": "dropUsedSignups",
+                        "args": [],
+                        "api": {"/api/services/available": [xmr_on, cfx_on]},
+                    },
+                    {"call": "filterCatalog", "args": []},
+                ],
+            }
+        ]
+    )["kryptex-cache"]
+    assert signup_url not in html, f"filterCatalog recreated Kryptex signup from stale catalogServices: {html}"
+
+
+def test_refresh_account_links_updates_open_service_detail_links_and_reward():
+    """Clearing MystNodes credentials while its detail modal is open updates .sd-links and #daily-reward-body."""
+    myst = catalog.get_service("mysterium")
+    myst_on = {**myst, "deployed": True, "in_use": True}
+    myst_off = {**myst, "deployed": True, "in_use": False}
+    signup_url = myst["referral"]["signup_url"]
+    reward_url = myst["daily_reward"]["url"]
+    assert signup_url and reward_url
+    html = draw(
+        [
+            {
+                "name": "detail-refresh",
+                "steps": [
+                    {
+                        "call": "openServiceDetail",
+                        "args": ["mysterium"],
+                        "api": {
+                            "/api/services/mysterium": myst_on,
+                            "/api/workers": [],
+                            "/api/claims": {"items": []},
+                            "/api/claims/mysterium/log": {"entries": []},
+                        },
+                    },
+                    {
+                        "call": "refreshAccountLinks",
+                        "args": [],
+                        "api": {
+                            "/api/services/mysterium": myst_off,
+                            "/api/services/available": [myst_off],
+                            "/api/services/deployed": [],
+                            "/api/alerts": [],
+                            "/api/obligations": {"items": [], "muted": []},
+                            "/api/claims": {"items": []},
+                            "/api/claims/mysterium/log": {"entries": []},
+                        },
+                    },
+                ],
+            }
+        ]
+    )["detail-refresh"]
+    assert signup_url in html, f"newly eligible MystNodes signup did not appear in open detail: {html}"
+    assert reward_url not in html, f"stale MystNodes reward link remained in open detail: {html}"
