@@ -3,13 +3,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cashpilot_desktop_app::{
-    AppEvent, AppState, DesktopApp, Engines, EventSink, FakeContainerRuntime, FakeFirewall,
-    FakeServiceRegistrar, LanguageState, Notification, SettingsState, StartupOptions,
-    traits::keychain::OsKeychainEngine,
+    AppEvent, AppState, DesktopApp, Engines, EventSink, LanguageState, Notification,
+    OsKeychainEngine, SettingsState, StartupOptions, UnavailableContainerRuntime,
+    UnavailableFirewall, UnavailableLanFence, UnavailableServiceRegistrar,
 };
 use serde::Serialize;
 use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, RunEvent, Size, State, WebviewWindowBuilder, Wry,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Position, RunEvent, Size, State,
+    WebviewWindowBuilder, Wry,
     image::Image,
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -172,12 +173,12 @@ fn takeover_status(store: State<'_, TakeoverStateStore>) -> TakeoverUiStatus {
 }
 
 #[tauri::command]
-fn get_app_state(app_state: State<'_, DesktopAppState>) -> Result<AppState, String> {
-    app_state.0.get_app_state()
+async fn get_app_state(app_state: State<'_, DesktopAppState>) -> Result<AppState, String> {
+    app_state.0.get_app_state().await
 }
 
 #[tauri::command]
-fn get_language_state(
+async fn get_language_state(
     webview: Vec<String>,
     app_state: State<'_, DesktopAppState>,
 ) -> Result<LanguageState, String> {
@@ -185,7 +186,7 @@ fn get_language_state(
 }
 
 #[tauri::command]
-fn set_language(
+async fn set_language(
     code: String,
     webview: Vec<String>,
     app_state: State<'_, DesktopAppState>,
@@ -200,26 +201,30 @@ fn set_language(
 }
 
 #[tauri::command]
-fn get_settings_state(app_state: State<'_, DesktopAppState>) -> Result<SettingsState, String> {
+async fn get_settings_state(
+    app_state: State<'_, DesktopAppState>,
+) -> Result<SettingsState, String> {
     app_state.0.get_settings_state()
 }
 
 #[tauri::command]
-fn save_settings(
+async fn save_settings(
     values: BTreeMap<String, String>,
     app_state: State<'_, DesktopAppState>,
 ) -> Result<SettingsState, String> {
-    app_state.0.save_settings(&values)
+    app_state.0.save_settings(&values).await
 }
 
 #[tauri::command]
-fn complete_onboarding(app_state: State<'_, DesktopAppState>) -> Result<(), String> {
+async fn complete_onboarding(app_state: State<'_, DesktopAppState>) -> Result<(), String> {
     app_state.0.complete_onboarding()
 }
 
 #[tauri::command]
-fn get_notifications(app_state: State<'_, DesktopAppState>) -> Result<Vec<Notification>, String> {
-    app_state.0.notifications()
+async fn get_notifications(
+    app_state: State<'_, DesktopAppState>,
+) -> Result<Vec<Notification>, String> {
+    app_state.0.notifications().await
 }
 
 pub fn run(launch: cli::Launch) -> tauri::Result<()> {
@@ -265,10 +270,11 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
         .setup(move |app| {
             install_tray(app.handle())?;
             let engines = Engines {
-                runtime: Arc::new(FakeContainerRuntime::default()),
+                runtime: Arc::new(UnavailableContainerRuntime),
+                lan_fence: Arc::new(UnavailableLanFence),
                 keychain: Arc::new(OsKeychainEngine),
-                registrar: Arc::new(FakeServiceRegistrar::default()),
-                firewall: Arc::new(FakeFirewall::default()),
+                registrar: Arc::new(UnavailableServiceRegistrar),
+                firewall: Arc::new(UnavailableFirewall),
             };
             let desktop_app = Arc::new(DesktopApp::new(
                 engines,
@@ -284,16 +290,18 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 .on_download(|_, _| false)
                 .build()?;
 
-            // L02: fit the window to the primary monitor work area if smaller than default.
-            let work_area = window.primary_monitor().ok().flatten().map(|m| {
-                let sz = m.size();
+            // L02: fit the window to the primary monitor work area (excluding taskbar)
+            // and center it on the primary monitor.
+            let primary_work = window.primary_monitor().ok().flatten().map(|m| {
+                let wa = m.work_area();
                 let scale = m.scale_factor();
-                (
-                    (sz.width as f64 / scale) as i32,
-                    (sz.height as f64 / scale) as i32,
-                )
+                let x = wa.position.x as f64 / scale;
+                let y = wa.position.y as f64 / scale;
+                let w = (wa.size.width as f64 / scale) as i32;
+                let h = (wa.size.height as f64 / scale) as i32;
+                (x, y, w, h)
             });
-            let plan = desktop_app.dom_ready(work_area);
+            let plan = desktop_app.dom_ready(primary_work.map(|(_, _, w, h)| (w, h)));
             if plan.resize_needed {
                 let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(
                     f64::from(plan.fit.min_w),
@@ -305,7 +313,14 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 )));
             }
             if plan.position_primary {
-                let _ = window.center();
+                if let Some((wx, wy, ww, wh)) = primary_work {
+                    let pos_x = wx + f64::from((ww - plan.fit.w).max(0)) / 2.0;
+                    let pos_y = wy + f64::from((wh - plan.fit.h).max(0)) / 2.0;
+                    let _ =
+                        window.set_position(Position::Logical(LogicalPosition::new(pos_x, pos_y)));
+                } else {
+                    let _ = window.center();
+                }
             }
             if plan.show {
                 let _ = window.show();
