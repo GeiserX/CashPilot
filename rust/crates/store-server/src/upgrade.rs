@@ -187,12 +187,27 @@ pub(crate) fn upgrade_in_tx(
         applied.push("drop_usage_daily".to_owned());
     }
     // CR-11: Run legacy deduplicate_earnings ONLY for pre-account layouts (no `account_id` column).
-    // For account-aware databases (v22+), let unique-index creation reject duplicates so both
-    // readings are preserved on rollback instead of silently deleted.
+    // For account-aware databases (v22+), count duplicate readings up front and return a dedicated
+    // actionable error naming the count and fix, preserving all rows on rollback.
     let had_account_id =
         tables.contains("earnings") && columns(tx, "earnings")?.contains("account_id");
-    if tables.contains("earnings") && !had_account_id {
-        deduplicate_earnings(tx)?;
+    if tables.contains("earnings") {
+        if had_account_id {
+            let duplicate_rows: i64 = tx.query_row(
+                "SELECT COALESCE(SUM(cnt - 1), 0) FROM (
+                     SELECT COUNT(*) AS cnt FROM earnings
+                     GROUP BY platform, source, account_id, date
+                     HAVING COUNT(*) > 1
+                 )",
+                [],
+                |r| r.get(0),
+            )?;
+            if duplicate_rows > 0 {
+                return Err(MigrationError::DuplicateEarningsReadings(duplicate_rows));
+            }
+        } else {
+            deduplicate_earnings(tx)?;
+        }
     }
 
     // 1. Base v21 tables and v22 earning_accounts tables (strictly additive via CREATE TABLE IF NOT EXISTS)

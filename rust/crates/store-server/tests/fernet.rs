@@ -626,8 +626,19 @@ fn cr3_accept_unreadable_still_inspects_db_before_minting_or_replacing_empty_key
     let err2 =
         resolve_fernet_key_for_db(dir2.path(), &db_path2, None, None, false, true).unwrap_err();
     assert!(
-        matches!(err2, FernetError::MissingKeyForExistingCiphertexts { .. }),
-        "empty .fernet_key with existing ciphertexts must refuse even with accept_unreadable=true, got {err2:?}"
+        matches!(err2, FernetError::EmptyDataKeyForExistingCiphertexts { .. }),
+        "empty .fernet_key with existing ciphertexts must return EmptyDataKeyForExistingCiphertexts, got {err2:?}"
+    );
+    let msg2 = err2.to_string();
+    assert!(
+        msg2.contains("exists but is empty")
+            && msg2.contains("restore the original key")
+            && msg2.contains("delete the empty file"),
+        "empty-key refusal must give actionable message, got: {msg2}"
+    );
+    assert!(
+        !msg2.contains("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS"),
+        "empty-key refusal must NOT tell operator to set CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS, got: {msg2}"
     );
     assert_eq!(fs::read_to_string(&key_file2).unwrap(), "");
 }

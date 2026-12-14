@@ -118,6 +118,10 @@ pub enum FernetError {
         checked: usize,
         data_key_path: PathBuf,
     },
+    EmptyDataKeyForExistingCiphertexts {
+        checked: usize,
+        data_key_path: PathBuf,
+    },
     DatabaseCheckFailed {
         sqlite: SqliteErrorKind,
     },
@@ -159,6 +163,16 @@ impl fmt::Display for FernetError {
                 "database already holds {checked} encrypted credential(s), but no key was found \
                  in CASHPILOT_ENCRYPTION_KEY_FILE, {}, or CASHPILOT_ENCRYPTION_KEY; refusing to \
                  mint a new key (set CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS=true to start anyway)",
+                data_key_path.display()
+            ),
+            Self::EmptyDataKeyForExistingCiphertexts {
+                checked,
+                data_key_path,
+            } => write!(
+                f,
+                "{} exists but is empty while the database already holds {checked} encrypted \
+                 credential(s); restore the original key, or delete the empty file to accept that \
+                 the old credentials are lost",
                 data_key_path.display()
             ),
             Self::DatabaseCheckFailed { sqlite } => write!(
@@ -536,6 +550,27 @@ pub fn resolve_fernet_key_for_db(
     allow_ephemeral: bool,
     accept_unreadable: bool,
 ) -> Result<ResolvedKey, FernetError> {
+    resolve_fernet_key_for_db_inner(
+        data_dir,
+        db_path,
+        key_file_env,
+        key_env,
+        allow_ephemeral,
+        accept_unreadable,
+        None,
+    )
+}
+
+fn resolve_fernet_key_for_db_inner(
+    data_dir: &Path,
+    db_path: &Path,
+    key_file_env: Option<&Path>,
+    key_env: Option<&str>,
+    allow_ephemeral: bool,
+    accept_unreadable: bool,
+    #[cfg(feature = "fault-injection")] fault: Option<KeyPublishFault>,
+    #[cfg(not(feature = "fault-injection"))] fault: Option<()>,
+) -> Result<ResolvedKey, FernetError> {
     let data_key_path = data_dir.join(FERNET_KEY_FILENAME);
     let mut warnings = Vec::new();
 
@@ -610,6 +645,14 @@ pub fn resolve_fernet_key_for_db(
                         .to_owned(),
                 );
             }
+            // CR4 retry (Item 2): Best-effort parent-dir sync when loading an existing `.fernet_key`
+            // so a retry after an earlier dir-sync failure confirms durability. Do NOT hard-fail if
+            // the directory cannot be opened for reading (e.g. mode 0300 or restricted mounts):
+            // existing deployments must keep starting, as they do on 3.x.
+            if let Err(reason) = sync_parent_dir_with_fault(data_dir, fault) {
+                eprintln!("cashpilot-store-server: warning: {reason}");
+                warnings.push(reason);
+            }
             return Ok(ResolvedKey {
                 key,
                 source: KeySource::Data,
@@ -653,23 +696,26 @@ pub fn resolve_fernet_key_for_db(
 
     // Mint a fresh key and persist to <data_dir>/.fernet_key with no-clobber (N4, mode 0600, fsynced).
     let key = FernetKey::generate()?;
-    persist_or_load_minted_key(
+    persist_or_load_minted_key_inner(
         data_key_path,
         key,
         allow_ephemeral,
         existing_ciphertext_count,
         warnings,
+        fault,
     )
 }
 
-fn persist_or_load_minted_key(
+fn persist_or_load_minted_key_inner(
     data_key_path: PathBuf,
     key: FernetKey,
     allow_ephemeral: bool,
     existing_ciphertext_count: usize,
     mut warnings: Vec<String>,
+    #[cfg(feature = "fault-injection")] fault: Option<KeyPublishFault>,
+    #[cfg(not(feature = "fault-injection"))] fault: Option<()>,
 ) -> Result<ResolvedKey, FernetError> {
-    match write_key_file(&data_key_path, key.as_base64()) {
+    match write_key_file_inner(&data_key_path, key.as_base64(), None, fault) {
         Ok(WriteKeyOutcome::Written) => Ok(ResolvedKey {
             key,
             source: KeySource::Generated,
@@ -689,12 +735,12 @@ fn persist_or_load_minted_key(
             let trimmed = raw.trim();
             if trimmed.is_empty() {
                 if existing_ciphertext_count > 0 {
-                    return Err(FernetError::MissingKeyForExistingCiphertexts {
+                    return Err(FernetError::EmptyDataKeyForExistingCiphertexts {
                         checked: existing_ciphertext_count,
                         data_key_path,
                     });
                 }
-                match replace_empty_key_file(&data_key_path, key.as_base64()) {
+                match replace_empty_key_file_inner(&data_key_path, key.as_base64(), fault) {
                     Ok(WriteKeyOutcome::Written) => {
                         return Ok(ResolvedKey {
                             key,
@@ -784,7 +830,7 @@ fn random_tmp_key_path(parent: &Path) -> Result<PathBuf, String> {
     )))
 }
 
-/// Fault points for testing atomic key publication (CR #6, #7, F3; `fault-injection` feature only).
+/// Fault points for testing atomic key publication (CR #6, #7, F3, CR4; `fault-injection` feature only).
 #[cfg(feature = "fault-injection")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyPublishFault {
@@ -794,6 +840,10 @@ pub enum KeyPublishFault {
     LinkUnsupported,
     /// Simulate a non-fallback publication failure (e.g. read-only filesystem).
     PublishFailed,
+    /// Simulate a parent-directory open/sync failure (CR4).
+    DirSyncFailed,
+    /// Simulate `hard_link` returning ENOTSUP followed by a parent-directory sync failure (Item 3).
+    LinkUnsupportedAndDirSyncFailed,
 }
 
 fn has_temp_key_files(dir: &Path) -> bool {
@@ -888,6 +938,7 @@ fn write_synced_temp_key(parent: &Path, encoded: &str) -> Result<PathBuf, String
 /// write a randomly-named temp file with mode 0600, fsync it, `hard_link` into place (failing with
 /// `AlreadyExists` rather than overwriting), unlink the temp file, then fsync parent dir.
 /// Never creates the final `.fernet_key` name before the complete key is fsynced.
+#[cfg(test)]
 fn write_key_file(path: &Path, encoded: &str) -> Result<WriteKeyOutcome, String> {
     write_key_file_inner(path, encoded, None, None)
 }
@@ -904,7 +955,21 @@ pub(crate) fn write_key_file_with_fault(
 
 /// CR-4: Fsync the parent directory on Unix and propagate open/sync failures so we never report
 /// a durable key when directory sync failed. Any visible key file is preserved on disk for retry.
-fn sync_parent_dir(parent: &Path) -> Result<(), String> {
+fn sync_parent_dir_with_fault(
+    parent: &Path,
+    #[cfg(feature = "fault-injection")] fault: Option<KeyPublishFault>,
+    #[cfg(not(feature = "fault-injection"))] _fault: Option<()>,
+) -> Result<(), String> {
+    #[cfg(feature = "fault-injection")]
+    if matches!(
+        fault,
+        Some(KeyPublishFault::DirSyncFailed | KeyPublishFault::LinkUnsupportedAndDirSyncFailed)
+    ) {
+        return Err(format!(
+            "failed to fsync directory {} (fault-injected): key file was preserved; retry to confirm durability",
+            parent.display()
+        ));
+    }
     #[cfg(unix)]
     {
         let dir = fs::File::open(parent).map_err(|e| {
@@ -932,7 +997,7 @@ fn write_key_file_inner(
     encoded: &str,
     held_lock: Option<&fs::File>,
     #[cfg(feature = "fault-injection")] fault: Option<KeyPublishFault>,
-    #[cfg(not(feature = "fault-injection"))] _fault: Option<()>,
+    #[cfg(not(feature = "fault-injection"))] fault: Option<()>,
 ) -> Result<WriteKeyOutcome, String> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let tmp_path = write_synced_temp_key(parent, encoded).map_err(|reason| {
@@ -944,7 +1009,9 @@ fn write_key_file_inner(
 
     #[cfg(feature = "fault-injection")]
     let link_res: io::Result<()> = match fault {
-        Some(KeyPublishFault::LinkUnsupported) => Err(io::Error::from(io::ErrorKind::Unsupported)),
+        Some(
+            KeyPublishFault::LinkUnsupported | KeyPublishFault::LinkUnsupportedAndDirSyncFailed,
+        ) => Err(io::Error::from(io::ErrorKind::Unsupported)),
         Some(KeyPublishFault::PublishFailed) => {
             Err(io::Error::from(io::ErrorKind::ReadOnlyFilesystem))
         }
@@ -960,7 +1027,7 @@ fn write_key_file_inner(
                 return Ok(WriteKeyOutcome::Written);
             }
             let _ = fs::remove_file(&tmp_path);
-            sync_parent_dir(parent)?;
+            sync_parent_dir_with_fault(parent, fault)?;
             Ok(WriteKeyOutcome::Written)
         }
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
@@ -1005,7 +1072,7 @@ fn write_key_file_inner(
                             rename_err.kind()
                         ));
                     }
-                    sync_parent_dir(parent)?;
+                    sync_parent_dir_with_fault(parent, fault)?;
                     Ok(WriteKeyOutcome::Written)
                 }
                 Err(meta_err) => {
@@ -1054,10 +1121,6 @@ fn lock_fernet_key_file(parent: &Path) -> Result<fs::File, String> {
 /// Atomically replace a confirmed-empty `.fernet_key` file (CR #5, F1) after the DB check has passed.
 /// Takes an exclusive flock on `.fernet_key.lock` around check-empty + write + rename so two
 /// concurrent starters cannot clobber each other's newly generated key.
-fn replace_empty_key_file(path: &Path, encoded: &str) -> Result<WriteKeyOutcome, String> {
-    replace_empty_key_file_inner(path, encoded, None)
-}
-
 fn replace_empty_key_file_inner(
     path: &Path,
     encoded: &str,
@@ -1091,7 +1154,7 @@ fn replace_empty_key_file_inner(
             err.kind()
         ));
     }
-    sync_parent_dir(parent)?;
+    sync_parent_dir_with_fault(parent, fault)?;
     Ok(WriteKeyOutcome::Written)
 }
 
@@ -1315,7 +1378,8 @@ mod tests {
         fs::write(&data_key_path, k1.as_base64()).unwrap();
 
         let resolved =
-            persist_or_load_minted_key(data_key_path.clone(), k2, false, 0, Vec::new()).unwrap();
+            persist_or_load_minted_key_inner(data_key_path.clone(), k2, false, 0, Vec::new(), None)
+                .unwrap();
         assert_eq!(resolved.source, KeySource::Data);
         assert_eq!(
             resolved.key, k1,
@@ -1520,6 +1584,99 @@ mod tests {
             fs::read_to_string(&data_key).unwrap(),
             key.as_base64(),
             "published key file must be preserved on disk for retry"
+        );
+    }
+
+    /// Item 2 (CR4 retry): Loading an existing `.fernet_key` tries `sync_parent_dir`, logs a
+    /// warning (path only, never the key), and STILL returns `Ok(ResolvedKey)` when dir sync fails.
+    #[cfg(feature = "fault-injection")]
+    #[test]
+    fn item2_existing_key_load_warns_and_continues_on_dir_sync_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_key = dir.path().join(FERNET_KEY_FILENAME);
+        let db_path = dir.path().join("cashpilot.db");
+        let key = FernetKey::generate().unwrap();
+        fs::write(&data_key, key.as_base64()).unwrap();
+
+        let resolved = resolve_fernet_key_for_db_inner(
+            dir.path(),
+            &db_path,
+            None,
+            None,
+            false,
+            false,
+            Some(KeyPublishFault::DirSyncFailed),
+        )
+        .expect("loading existing key must not hard-fail on dir sync failure");
+        assert_eq!(resolved.source, KeySource::Data);
+        assert_eq!(resolved.key, key);
+        assert!(
+            resolved
+                .warnings
+                .iter()
+                .any(|w| w.contains(&dir.path().display().to_string())
+                    && !w.contains(key.as_base64())),
+            "expected warning naming data dir path without key material, got {:?}",
+            resolved.warnings
+        );
+    }
+
+    /// Item 3a: When `sync_parent_dir` fails at the rename fallback (`hard_link` ENOTSUP),
+    /// `persist_or_load_minted_key_inner` must propagate `KeyPersistFailed` while preserving the key.
+    #[cfg(feature = "fault-injection")]
+    #[test]
+    fn item3_rename_fallback_dir_sync_failure_propagates_key_persist_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_key = dir.path().join(FERNET_KEY_FILENAME);
+        let key = FernetKey::generate().unwrap();
+
+        let err = persist_or_load_minted_key_inner(
+            data_key.clone(),
+            key.clone(),
+            false,
+            0,
+            Vec::new(),
+            Some(KeyPublishFault::LinkUnsupportedAndDirSyncFailed),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, FernetError::KeyPersistFailed { .. }),
+            "rename fallback dir sync failure must propagate KeyPersistFailed, got {err:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(&data_key).unwrap(),
+            key.as_base64(),
+            "visible key must be preserved on disk for retry"
+        );
+    }
+
+    /// Item 3b: When `sync_parent_dir` fails at empty-key replacement (`replace_empty_key_file_inner`),
+    /// `persist_or_load_minted_key_inner` must propagate `KeyPersistFailed` while preserving the key.
+    #[cfg(feature = "fault-injection")]
+    #[test]
+    fn item3_replace_empty_key_dir_sync_failure_propagates_key_persist_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_key = dir.path().join(FERNET_KEY_FILENAME);
+        fs::write(&data_key, "").unwrap();
+        let key = FernetKey::generate().unwrap();
+
+        let err = persist_or_load_minted_key_inner(
+            data_key.clone(),
+            key.clone(),
+            false,
+            0,
+            Vec::new(),
+            Some(KeyPublishFault::DirSyncFailed),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, FernetError::KeyPersistFailed { .. }),
+            "empty-key replace dir sync failure must propagate KeyPersistFailed, got {err:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(&data_key).unwrap(),
+            key.as_base64(),
+            "visible replaced key must be preserved on disk for retry"
         );
     }
 }

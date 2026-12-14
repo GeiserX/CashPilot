@@ -1072,8 +1072,8 @@ fn cr14_validates_earnings_index_repairs_partial_and_fails_on_duplicates() {
     }
     let err = upgrade_to_v4(&db_path2).unwrap_err();
     assert!(
-        matches!(err, MigrationError::Sqlite(_)),
-        "duplicate rows blocking unique index must fail upgrade, got {err:?}"
+        matches!(err, MigrationError::DuplicateEarningsReadings(1)),
+        "duplicate rows on account-aware DB must fail with DuplicateEarningsReadings(1), got {err:?}"
     );
     let conn2 = Connection::open(&db_path2).unwrap();
     assert_eq!(
@@ -1337,8 +1337,28 @@ fn r1_cr11_account_aware_v22_duplicates_fail_without_deleting_rows() {
 
     let err = upgrade_to_v4(&db_path).unwrap_err();
     assert!(
-        matches!(err, MigrationError::Sqlite(_)),
-        "duplicate readings on account-aware DB without index must fail upgrade, got {err:?}"
+        matches!(err, MigrationError::DuplicateEarningsReadings(1)),
+        "duplicate readings on account-aware DB without index must return DuplicateEarningsReadings(1), got {err:?}"
+    );
+    let msg = err.to_string();
+    assert!(
+        msg.contains("1 duplicate earnings reading")
+            && msg.contains("remove the duplicate earnings readings")
+            && !msg.contains("ConstraintViolation"),
+        "error message must name count and fix, got: {msg}"
+    );
+    // CLI must also print this actionable message instead of SQLite ConstraintViolation
+    let cli_out = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-store-server"))
+        .args(["upgrade", "--database", db_path.to_str().unwrap()])
+        .output()
+        .expect("run cashpilot-store-server upgrade");
+    assert!(!cli_out.status.success());
+    let stderr = String::from_utf8_lossy(&cli_out.stderr);
+    assert!(
+        stderr.contains("1 duplicate earnings reading")
+            && stderr.contains("remove the duplicate earnings readings")
+            && !stderr.contains("ConstraintViolation"),
+        "CLI stderr must print actionable duplicate-readings error, got: {stderr}"
     );
     let conn = Connection::open(&db_path).unwrap();
     assert_eq!(read::<i32>(&conn, "PRAGMA user_version"), 22);
@@ -1380,6 +1400,12 @@ fn r1_cr12_silent_trigger_skip_on_source_accounts_aborts_upgrade() {
     assert!(
         matches!(err, MigrationError::IncompleteAccountRegistration(1)),
         "unregistered earnings stream after backfill must abort upgrade, got {err:?}"
+    );
+    let reg_msg = err.to_string();
+    assert!(
+        reg_msg.contains("remove any trigger blocking source_accounts inserts")
+            && reg_msg.contains("rerun the upgrade"),
+        "IncompleteAccountRegistration must include a fix hint, got: {reg_msg}"
     );
     let conn = Connection::open(&db_path).unwrap();
     assert_eq!(read::<i32>(&conn, "PRAGMA user_version"), 22);

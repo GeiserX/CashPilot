@@ -125,6 +125,7 @@ pub enum MigrationError {
     InvalidPath,
     UnsupportedVersion(i32),
     UnsupportedWorkers,
+    DuplicateEarningsReadings(i64),
     IncompleteAccountRegistration(i64),
     Interrupted,
     Sqlite(SqliteErrorKind),
@@ -137,12 +138,16 @@ impl fmt::Display for MigrationError {
             Self::InvalidPath => write!(f, "expected a database file path"),
             Self::UnsupportedVersion(version) => write!(f, "unsupported schema version {version}"),
             Self::UnsupportedWorkers => write!(f, "cannot safely rebuild legacy workers"),
-            Self::IncompleteAccountRegistration(n) => {
-                write!(
-                    f,
-                    "earnings backfill left {n} stream(s) unregistered in source_accounts"
-                )
-            }
+            Self::DuplicateEarningsReadings(n) => write!(
+                f,
+                "found {n} duplicate earnings reading(s) on an account-aware database; \
+                 remove the duplicate earnings readings, then rerun the upgrade"
+            ),
+            Self::IncompleteAccountRegistration(n) => write!(
+                f,
+                "earnings backfill left {n} stream(s) unregistered in source_accounts; \
+                 remove any trigger blocking source_accounts inserts, then rerun the upgrade"
+            ),
             Self::Interrupted => write!(f, "migration interrupted before commit"),
             // SQLite errors can contain trigger text supplied by the database; emit code + OS kind only.
             Self::Sqlite(kind) => write!(f, "{kind}"),
