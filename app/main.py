@@ -2129,6 +2129,7 @@ async def _warm_collector_alerts() -> None:
             "proxied",
             "docker",
             "stall",
+            "retention",
         ):
             continue
         key = f"{alert['kind']}:{alert['subject']}"
@@ -2170,6 +2171,10 @@ async def _warm_collector_alerts() -> None:
         if e["kind"] == "missing":
             name = (catalog.get_service(e["platform"]) or {}).get("name") or e["platform"]
             _missing_bell.setdefault(e["platform"], {**e, "name": name})
+    # A stopped data retention, so the hourly rebuild keeps it until a purge succeeds.
+    for e in restored:
+        if e["kind"] == "retention":
+            _retention_bell.setdefault(e["platform"], e)
     # And a worker's Docker alert, under its client_id, so the next check owns it.
     for e in restored:
         if e["kind"] == "docker":
@@ -2888,6 +2893,7 @@ async def _run_collection() -> None:
                 alerts.extend(_docker_bell.values())
                 alerts.extend(_image_update_bell.values())
                 alerts.extend(_activity_bell)
+                alerts.extend(_retention_bell.values())
                 _collector_alerts = _with_account_disabled(alerts)
                 if collectors and platforms_ok == 0:
                     # A run in which EVERY collector failed used to be recorded as
@@ -2951,14 +2957,47 @@ async def _run_collection() -> None:
 # ---------------------------------------------------------------------------
 
 
+# The bell's warning that data retention stopped (database.RetentionRefused),
+# by the provider whose report a purge would have changed. Re-added after
+# every collection; the next purge that succeeds clears it.
+_retention_bell: dict[str, dict[str, str]] = {}
+
+
+@i18n.owner_text
 async def _run_data_retention() -> None:
-    """Purge data older than 400 days."""
+    """Purge data older than 400 days, or warn in the bell that retention stopped."""
+    global _collector_alerts
     try:
         deleted = await database.purge_old_data()
-        if deleted:
-            logger.info("Data retention: purged %d old rows", deleted)
+    except database.RetentionRefused as refused:
+        # Nothing was deleted, and every later run refuses the same way until
+        # the cause is fixed, so the database grows: the owner must see it.
+        logger.warning("Data retention stopped: %s", refused)
+        message = t("alert.retention", platform=refused.platform, figure=refused.figure, day=refused.date or "none")
+        _retention_bell.clear()
+        _retention_bell[refused.platform] = {"kind": "retention", "platform": refused.platform, "error": message}
+        try:
+            await database.clear_alerts("retention")
+            await database.record_alert("retention", refused.platform, message)
+        except Exception as exc:  # noqa: BLE001 - the bell entry above still shows it
+            logger.warning("Could not store the data retention warning: %s", exc)
+    except database.RetentionDeferred as exc:
+        # Nothing ran to the end, so an earlier warning still stands.
+        logger.warning("Data retention put off: %s", exc)
+        return
     except Exception as exc:
         logger.warning("Data retention error: %s", exc)
+        return
+    else:
+        if deleted:
+            logger.info("Data retention: purged %d old rows", deleted)
+        _retention_bell.clear()
+        try:
+            await database.clear_alerts("retention")
+        except Exception as exc:  # noqa: BLE001 - a stored warning only comes back after a restart
+            logger.warning("Could not clear the data retention warning: %s", exc)
+    _collector_alerts = [a for a in _collector_alerts if a.get("kind") != "retention"]
+    _collector_alerts.extend(_retention_bell.values())
 
 
 async def _run_rate_backfill() -> None:

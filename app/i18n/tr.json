@@ -663,6 +663,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "alert.retention": {
+    "text": "Veri saklama durdu: eski kazançları silmek {platform} için {figure}{day, select, none {} other { ({day})}} değerini değiştirirdi. Hiçbiri silinmedi. Bildirin: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
+  },
   "alert.stall": {
     "text": "{box} üzerindeki {name}, {hours, plural, one {# saattir} other {# saattir}} saatte {sent} gönderiyor; diğer kopyaları saatte {peers} gönderdi. Çalışıyor ama neredeyse hiç iş almıyor: günlüklerine bakın ve bu sürerse panodan yeniden başlatın. CashPilotClub onu kendiliğinden yeniden başlatmaz.",
     "source": "aab0bff553da"
@@ -2306,6 +2310,10 @@
   "app.bell.s.quiet": {
     "text": " — sessizleşti",
     "source": "854f5e7992e6"
+  },
+  "app.bell.s.retention": {
+    "text": " — veri saklama durduruldu",
+    "source": "73ea80a7aa18"
   },
   "app.bell.s.runs_nowhere": {
     "text": " — hiçbir yerde çalışmıyor",

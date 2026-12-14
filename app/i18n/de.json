@@ -663,6 +663,10 @@
     "text": "Worker {id}",
     "source": "3e470d3ae39b"
   },
+  "alert.retention": {
+    "text": "Aufbewahrung angehalten: Löschen alter Einnahmen würde {figure} von {platform}{day, select, none {} other { am {day}}} ändern. Nichts gelöscht. Melden: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
+  },
   "alert.stall": {
     "text": "{name} auf {box} hat seit {hours, plural, one {# Stunde} other {# Stunden}} {sent} pro Stunde gesendet; seine anderen Kopien haben {peers} pro Stunde gesendet. Er läuft, bekommt aber kaum Arbeit: Sieh dir seine Protokolle an und starte ihn über das Dashboard neu, wenn das anhält. CashPilotClub startet ihn nicht von selbst neu.",
     "source": "aab0bff553da"
@@ -2306,6 +2310,10 @@
   "app.bell.s.quiet": {
     "text": " — verstummt",
     "source": "854f5e7992e6"
+  },
+  "app.bell.s.retention": {
+    "text": " — Datenaufbewahrung angehalten",
+    "source": "73ea80a7aa18"
   },
   "app.bell.s.runs_nowhere": {
     "text": " — läuft nirgends",

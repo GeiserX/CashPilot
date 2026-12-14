@@ -663,6 +663,10 @@
     "text": "工作节点 {id}",
     "source": "3e470d3ae39b"
   },
+  "alert.retention": {
+    "text": "数据保留已停止：删除旧收益会改变 {platform} 的 {figure}{day, select, none {} other {（{day}）}}。未删除任何内容。请报告：https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
+  },
   "alert.stall": {
     "text": "{box} 上的 {name} 已连续 {hours, plural, other {# 小时}}每小时发送 {sent}；它的其他副本每小时发送 {peers}。它在运行，但几乎得不到任何工作：请查看它的日志，如果持续如此，请从仪表板重启它。CashPilotClub 不会自行重启它。",
     "source": "aab0bff553da"
@@ -2306,6 +2310,10 @@
   "app.bell.s.quiet": {
     "text": "——已沉寂",
     "source": "854f5e7992e6"
+  },
+  "app.bell.s.retention": {
+    "text": " — 数据保留已停止",
+    "source": "73ea80a7aa18"
   },
   "app.bell.s.runs_nowhere": {
     "text": "——未在任何地方运行",
