@@ -1,0 +1,13 @@
+[package]
+name = "cashpilot-socket-proxy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cashpilot-socket-policy = { path = "../../crates/socket-policy" }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
