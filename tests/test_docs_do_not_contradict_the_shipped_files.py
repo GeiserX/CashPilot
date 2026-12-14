@@ -92,7 +92,7 @@ class TestTheShippedComposeIsActuallySafe:
     def test_the_ui_binds_loopback_by_default(self):
         assert "${CASHPILOT_BIND_ADDR:-127.0.0.1}:${CASHPILOT_UI_PORT:-8080}:8080" in self._compose()
 
-    @pytest.mark.parametrize("name", ["docker-compose.yml", "docker-compose.fleet.yml", "docker-compose.build.yml"])
+    @pytest.mark.parametrize("name", ["docker-compose.yml", "docker-compose.build.yml"])
     def test_the_ui_host_port_is_a_variable_with_the_old_default(self, name):
         """A taken 8080 is fixed in .env, not by editing the shipped file.
 
@@ -126,7 +126,7 @@ class TestTheSecurityPageDescribesReality:
 
     def test_and_the_gap_really_is_closed(self):
         """Do not just delete the sentence — prove the claim it made is false."""
-        for name in ("docker-compose.yml", "docker-compose.fleet.yml"):
+        for name in ("docker-compose.yml",):
             assert not re.search(r"image:\s*drumsergio/\S+:latest", (ROOT / name).read_text(encoding="utf-8"))
 
 

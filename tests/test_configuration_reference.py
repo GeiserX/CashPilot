@@ -83,7 +83,7 @@ class TestTheReferenceCoversWhatTheCodeReads:
     def test_the_compose_only_variables_really_are_used_by_compose(self, name):
         """Their exemption above is only honest if compose actually uses them."""
         text = "".join(
-            (ROOT / f).read_text(encoding="utf-8") for f in ("docker-compose.yml", "docker-compose.fleet.yml")
+            (ROOT / f).read_text(encoding="utf-8") for f in ("docker-compose.yml", "docker-compose.worker.yml")
         )
         assert name in text
 

@@ -82,6 +82,8 @@ services:
       - CASHPILOT_COMPOSE_DIR=${CASHPILOT_COMPOSE_DIR:-}
       - CASHPILOT_PROXY_BIND_MOUNTS=${CASHPILOT_PROXY_BIND_MOUNTS:-}
 
+  # Local worker: manages earner containers through the socket proxy above.
+  # GPU detection reads host GPU information from sysfs (docker.gpu; see docs/gpu.md).
   cashpilot-worker:
     image: drumsergio/cashpilot-worker:3.7
     pull_policy: always

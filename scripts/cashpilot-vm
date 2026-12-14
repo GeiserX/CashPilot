@@ -4161,20 +4161,20 @@ write_seed() (
     # compose file turns an empty or missing CASHPILOT_UI_URL into
     # http://server-a:8080, so the override sets it empty, and that wins. Both
     # worker services run the one image pinned by digest.
-    env_lines="      CASHPILOT_UI_URL=
-      CASHPILOT_API_KEY=$api_key
+    env_lines="      CASHPILOT_API_KEY=$api_key
       CASHPILOT_WORKER_NAME=$WORKER_NAME
       CASHPILOT_WORKER_BIND_ADDR=0.0.0.0
-      CASHPILOT_COMPOSE_DIR=/opt/cashpilot
-      CASHPILOT_ISOLATION=on
-      CASHPILOT_EARNER_SECRETS=file
-      CASHPILOT_CONTAINER_RUNTIME=runsc-hostnet
-      CASHPILOT_CONTAINER_RUNTIME_OVERRIDES=bitping=runsc-hostnet-raw"
+      CASHPILOT_COMPOSE_DIR=/opt/cashpilot"
     tmpfiles_entry="" tmpfiles_cmd="" mkdir_run=""
     override="      services:
         cashpilot-worker:
           image: $WORKER_IMAGE
-          pull_policy: missing"
+          pull_policy: missing
+          environment:
+            - CASHPILOT_UI_URL=
+            - CASHPILOT_ISOLATION=on
+            - CASHPILOT_CONTAINER_RUNTIME=runsc-hostnet
+            - CASHPILOT_CONTAINER_RUNTIME_OVERRIDES=bitping=runsc-hostnet-raw"
   else
     if ! is_ipv4 "$UI_HOST"; then hosts_line="$UI_IP $UI_HOST"; fi
     env_lines="      CASHPILOT_UI_URL=$UI_URL
@@ -4184,11 +4184,7 @@ write_seed() (
       CASHPILOT_WORKER_BIND_ADDR=0.0.0.0
       CASHPILOT_COMPOSE_DIR=/opt/cashpilot
       CASHPILOT_PROXY_BIND_MOUNTS=/run/cashpilot-vm
-      CASHPILOT_SECURE_VM_OF=$HOST_WORKER
-      CASHPILOT_ISOLATION=on
-      CASHPILOT_EARNER_SECRETS=file
-      CASHPILOT_CONTAINER_RUNTIME=runsc-hostnet
-      CASHPILOT_CONTAINER_RUNTIME_OVERRIDES=bitping=runsc-hostnet-raw"
+      CASHPILOT_SECURE_VM_OF=$HOST_WORKER"
     tmpfiles_entry="  # The worker drops root, and this is the one folder it may write for the
   # host: a self-test request. Anyone may add a file there, nobody may list it.
   - path: /etc/tmpfiles.d/cashpilot-vm.conf
@@ -4196,6 +4192,11 @@ write_seed() (
       d /run/cashpilot-vm-ask 1733 root root -"
     override="      services:
         cashpilot-worker:
+          environment:
+            - CASHPILOT_SECURE_VM_OF=\${CASHPILOT_SECURE_VM_OF}
+            - CASHPILOT_ISOLATION=on
+            - CASHPILOT_CONTAINER_RUNTIME=runsc-hostnet
+            - CASHPILOT_CONTAINER_RUNTIME_OVERRIDES=bitping=runsc-hostnet-raw
           volumes:
             - type: bind
               source: /run/cashpilot-vm

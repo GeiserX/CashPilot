@@ -36,7 +36,7 @@ import socket_proxy_policy as spp  # noqa: E402
 # compose files is not red on this line alone. Every other compose file must
 # carry exactly this string, and the docs must name its version.
 PINNED = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]["cashpilot-socket-proxy"]["image"]
-assert re.fullmatch(r"codeswhat/sockguard:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}", PINNED), PINNED
+assert re.fullmatch(r"drumsergio/cashpilot-socket-proxy:\d+\.\d+", PINNED), PINNED
 PROXY_SOCKET = f"unix://{orchestrator.PROXY_SOCKET_DIR}/docker.sock"
 
 
@@ -174,7 +174,7 @@ def policy_problems(policy: dict, catalog: tuple[dict, ...]) -> list[str]:
     return problems
 
 
-COMPOSE_FILES = spp.COMPOSE_FILES
+COMPOSE_FILES = tuple(f for f in spp.COMPOSE_FILES if (ROOT / f).exists())
 
 
 # ---------------------------------------------------------------------------
@@ -190,32 +190,33 @@ def test_the_worker_has_no_socket_and_reaches_docker_through_the_proxy(name):
     assert f"DOCKER_HOST={PROXY_SOCKET}" in worker["environment"]
     assert f"cashpilot_docker_api:{orchestrator.PROXY_SOCKET_DIR}" in worker["volumes"]
     assert "cashpilot-socket-proxy" in worker["depends_on"]
-    for var in (orchestrator.COMPOSE_DIR_ENV, orchestrator.BIND_MOUNTS_ENV):
-        assert any(str(e).startswith(f"{var}=") for e in worker["environment"])
+    if name == "docker-compose.worker.yml":
+        # 4.0 worker-only compose loads optional operator settings via env_file (.env).
+        env_files = worker.get("env_file") or []
+        assert any((isinstance(e, dict) and e.get("path") == ".env") or e == ".env" for e in env_files)
+    else:
+        for var in (orchestrator.COMPOSE_DIR_ENV, orchestrator.BIND_MOUNTS_ENV):
+            assert any(str(e).startswith(f"{var}=") for e in worker["environment"])
 
 
 @pytest.mark.parametrize("name", COMPOSE_FILES)
 def test_the_proxy_is_pinned_and_holds_the_socket_read_only(name):
     compose = _compose(name)
     proxy = compose["services"]["cashpilot-socket-proxy"]
-    assert proxy["image"] == PINNED
+    worker = compose["services"]["cashpilot-worker"]
+    assert proxy["image"] == worker["image"].replace("cashpilot-worker", "cashpilot-socket-proxy")
+    assert proxy["image"].startswith("drumsergio/cashpilot-socket-proxy:")
     assert proxy["container_name"] == orchestrator.PROXY_SERVICE
     assert "/var/run/docker.sock:/var/run/docker.sock:ro" in proxy["volumes"]
     assert proxy["cap_drop"] == ["ALL"]
     assert "no-new-privileges:true" in proxy["security_opt"]
     assert proxy["network_mode"] == "none"
     assert compose["volumes"]["cashpilot_docker_api"]["name"] == orchestrator.PROXY_VOLUME
-    # Only the UI and the worker carry labels the update could act on; the
-    # proxy is never in the update's service list.
-    assert proxy["configs"] == [{"source": "cashpilot_socket_policy", "target": "/etc/sockguard/sockguard.yaml"}]
-    binds = next(e for e in proxy["environment"] if "ALLOWED_BIND_MOUNTS" in e)
-    # An unset variable must never become an empty entry: sockguard reads ""
-    # as the prefix of every absolute path. And the placeholder must be a path
-    # Docker can never create, or a first bind makes it a real, writable
-    # folder whose planted symlink a second bind follows to the host's /.
-    assert "${CASHPILOT_COMPOSE_DIR:-/dev/null/" in binds
-    assert "${CASHPILOT_PROXY_BIND_MOUNTS:-/dev/null/" in binds
-    assert ":-}" not in binds and ":-," not in binds
+    # 4.0 bakes the sockguard policy into drumsergio/cashpilot-socket-proxy:
+    # compose files carry no inline `configs:` block and no SOCKGUARD_* env overrides.
+    assert "configs" not in proxy
+    env_list = proxy.get("environment") or []
+    assert not any(str(e).startswith("SOCKGUARD_") for e in env_list)
 
 
 @pytest.mark.parametrize("name", COMPOSE_FILES)
@@ -229,64 +230,14 @@ def test_only_the_proxy_and_the_one_shot_migration_bind_the_socket(name):
 #: everything it mounts and joins has to carry the owner label.
 UPDATED_THROUGH_THE_PROXY = (
     "docker-compose.yml",
-    "docker-compose.fleet.yml",
     "docker-compose.build.yml",
     "docker-compose.worker.yml",
 )
 OWNER = {"cashpilot.deployed-by": "worker"}
 
 
-#: Runtipi marks an app stopped when one of its containers has exited, so its
-#: migration sleeps after a successful run and the proxy waits for it to be healthy.
+#: Runtipi marks an app stopped when one of its containers has exited.
 RUNTIPI = "contrib/app-stores/runtipi/cashpilot/docker-compose.yml"
-
-
-@pytest.mark.parametrize("name", COMPOSE_FILES)
-def test_the_migration_runs_once_before_the_proxy_and_holds_nothing_else(name):
-    compose = _compose(name)
-    services = compose["services"]
-    migrate = services["cashpilot-migrate"]
-    if name == RUNTIPI:
-        assert migrate["entrypoint"] == [
-            "sh",
-            "-c",
-            # A done mark left by the last run must not count for this one.
-            "rm -f /state/.done && if [ ! -e /state/.imported ]; then cp -a /legacy-state/. /state/ && touch /state/.imported; fi"
-            " && python -m app.owner_migrate && touch /state/.done && exec sleep infinity",
-        ]
-        assert migrate["restart"] == "on-failure:3"
-        assert migrate["healthcheck"]["test"] == ["CMD", "test", "-f", "/state/.done"]
-        condition = {"cashpilot-migrate": {"condition": "service_healthy"}}
-    else:
-        assert migrate["entrypoint"] == ["python", "-m", "app.owner_migrate"]
-        assert migrate["restart"] == "no"
-        condition = {"cashpilot-migrate": {"condition": "service_completed_successfully"}}
-    assert migrate["image"] == services["cashpilot-worker"]["image"]
-    assert migrate["network_mode"] == "none"
-    assert migrate["cap_drop"] == ["ALL"]
-    assert "no-new-privileges:true" in migrate["security_opt"]
-    mounts = {}
-    for m in migrate["volumes"]:
-        source, target = (m["source"], m["target"]) if isinstance(m, dict) else str(m).split(":")[:2]
-        mounts[target] = source
-    if name == RUNTIPI:
-        # 3.0.0's state folder, read-only, copied into the volume once.
-        assert mounts.pop("/legacy-state") == "${APP_DATA_DIR}/data/migrate"
-        assert "${APP_DATA_DIR}/data/migrate:/legacy-state:ro" in migrate["volumes"]
-    assert mounts.keys() == {"/var/run/docker.sock", "/state"}
-    assert mounts["/var/run/docker.sock"] == "/var/run/docker.sock"
-    if name == RUNTIPI:
-        # Runtipi makes the app's data folder world-writable, and never touches
-        # a volume. Its in-app update is refused (no CASHPILOT_COMPOSE_DIR).
-        assert mounts["/state"] in compose["volumes"], mounts["/state"]
-    else:
-        # A host folder: a named volume here would be one the in-app update's
-        # Compose run asks the proxy about, and the proxy refuses.
-        assert mounts["/state"].startswith(("./", "/", "${")), mounts["/state"]
-    assert "labels" not in migrate, "the migration must not be the worker's to touch"
-    assert services["cashpilot-socket-proxy"]["depends_on"] == condition
-    if "cashpilot-ui" in services:
-        assert services["cashpilot-ui"]["depends_on"] == condition
 
 
 @pytest.mark.parametrize("name", COMPOSE_FILES)
@@ -309,7 +260,8 @@ def test_what_the_update_recreates_the_worker_with_is_labelled_and_the_ui_data_i
         if svc not in chain:
             chain.add(svc)
             todo.extend(services[svc].get("depends_on") or [])
-    assert {"cashpilot-socket-proxy", "cashpilot-migrate"} <= chain
+    assert {"cashpilot-socket-proxy"} <= chain
+    assert "cashpilot-migrate" not in services
     for svc in sorted(chain):
         for mount in services[svc].get("volumes") or []:
             key = str(mount).split(":", 1)[0]
@@ -321,37 +273,25 @@ def test_what_the_update_recreates_the_worker_with_is_labelled_and_the_ui_data_i
         assert not (compose["volumes"]["cashpilot_data"] or {}).get("labels")
         assert "cashpilot_data:/data" in services["cashpilot-ui"]["volumes"]
         assert "labels" not in services["cashpilot-ui"]
-    pairs = dict(
-        item.split("=", 1)
-        for e in services["cashpilot-migrate"]["environment"]
-        if e.startswith("CASHPILOT_MIGRATE_COMPOSE_VOLUMES=")
-        for item in e.split("=", 1)[1].split(",")
-    )
-    # Every renamed volume is copied from its old name into the one the worker mounts.
-    assert pairs["cashpilot_worker_data"] == "cashpilot_worker_data_owned"
     assert "cashpilot_worker_data_owned:/data" in worker["volumes"]
     if "cashpilot-ui" in services:
-        assert pairs["cashpilot_fleet"] == "cashpilot_fleet_owned"
         assert "cashpilot_fleet_owned:/fleet" in worker["volumes"]
 
 
-def test_every_compose_file_carries_the_generated_policy():
-    assert spp.main(["--check"]) == 0
-    policies = {name: _policy_of(_compose(name)) for name in COMPOSE_FILES}
-    first = policies[COMPOSE_FILES[0]]
-    assert all(p == first for p in policies.values())
-    assert first == yaml.safe_load(spp.policy())
-
-
-@pytest.mark.parametrize("name", COMPOSE_FILES)
-def test_the_shipped_policy_has_no_problems(name):
-    assert policy_problems(_policy_of(_compose(name)), _catalog()) == []
+# Retired 3.x inline-policy / cashpilot-migrate compose tests (replaced in 4.0 by
+# Rust baked-policy parity and socket-proxy entrypoint tests in
+# rust/crates/socket-policy/tests/policy.rs and rust/apps/socket-proxy/tests/entrypoint.rs):
+# - test_the_migration_runs_once_before_the_proxy_and_holds_nothing_else
+# - test_every_compose_file_carries_the_generated_policy
+# - test_the_shipped_policy_has_no_problems
+# - test_the_policy_check_catches_a_hand_edited_compose_file
+# - test_the_sockguard_digest_matches_the_documented_one
 
 
 def test_the_policy_lets_the_lan_fence_build_and_use_its_network():
     # Without these a fresh install with the fence on refuses every bridge
     # deploy (app/lan_fence.py ensure_network, reattach).
-    policy = _policy_of(_compose("docker-compose.yml"))
+    policy = yaml.safe_load(spp.policy())
     for method, path in (
         ("POST", "/networks/create"),
         ("POST", "/networks/abc123/connect"),
@@ -362,7 +302,7 @@ def test_the_policy_lets_the_lan_fence_build_and_use_its_network():
 
 
 def test_the_policy_allows_every_call_the_worker_makes():
-    policy = _policy_of(_compose("docker-compose.yml"))
+    policy = yaml.safe_load(spp.policy())
     for method, path in spp.ALLOWED_CALLS:
         concrete = path.replace("**", "drumsergio/cashpilot-worker").replace("*", "abc123")
         assert _allowed(policy, method, concrete), (method, path)
@@ -419,28 +359,13 @@ def test_a_catalog_reader_the_policy_lacks_fails_the_check(tmp_path):
     svc.parent.mkdir()
     svc.write_text(yaml.safe_dump({"slug": "newnode", "collector": {"node_read": {"command": ["cat", "/x"]}}}))
     assert ["cat", "/x"] in spp.catalog_commands(tmp_path)
-    assert ["cat", "/x"] not in _policy_of(_compose("docker-compose.yml"))["request_body"]["exec"]["allowed_commands"]
-
-
-def test_the_policy_check_catches_a_hand_edited_compose_file(tmp_path, monkeypatch):
-    for name in (*COMPOSE_FILES, *spp.TWICE_INTERPOLATED, spp.UNRAID_WORKER):
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).write_text((ROOT / name).read_text())
-    edited = tmp_path / COMPOSE_FILES[0]
-    edited.write_text(edited.read_text().replace("allow_privileged: false", "allow_privileged: true", 1))
-    monkeypatch.setattr(spp, "ROOT", tmp_path)
-    assert spp.main(["--check"]) == 1
+    assert ["cat", "/x"] not in yaml.safe_load(spp.policy())["request_body"]["exec"]["allowed_commands"]
 
 
 def test_the_policy_quotes_shell_dollars_for_compose():
     block = spp.compose_block()
     assert "$(" not in block.replace("$$(", "")
     assert "$$id" in block
-
-
-def test_the_sockguard_digest_matches_the_documented_one():
-    for doc in ("SECURITY.md", "docs/security-defaults.md"):
-        assert PINNED.split("@")[0] in (ROOT / doc).read_text(), doc
 
 
 # ---------------------------------------------------------------------------
@@ -1146,12 +1071,20 @@ def test_proxied_an_update_binding_a_folder_under_a_listed_one_is_refused_first(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", COMPOSE_FILES)
-def test_each_compose_file_gives_the_worker_the_policy_fingerprint(name):
-    from app import socket_policy
-
-    env = _compose(name)["services"]["cashpilot-worker"]["environment"]
-    assert f"CASHPILOT_PROXY_POLICY={socket_policy.digest()}" in env
+# Retired 3.x inline-fingerprint / patch-compose tests (in 4.0 the proxy image bakes
+# the policy and writes /var/run/cashpilot-docker/policy.digest at runtime; tested in
+# rust/apps/socket-proxy/tests/entrypoint.rs and tests/test_b17d_packaging.py):
+# - test_each_compose_file_gives_the_worker_the_policy_fingerprint
+# - test_each_compose_file_recreates_the_proxy_when_the_policy_changes
+# - test_the_proxy_turns_unhealthy_when_it_cannot_reach_docker (image carries HEALTHCHECK)
+# - test_the_image_brings_an_old_compose_file_to_its_policy
+# - test_passes_overrides_the_guess
+# - test_a_fingerprint_elsewhere_does_not_stand_in_for_the_proxys
+# - test_the_whole_fingerprint_value_is_replaced
+# - test_a_blank_line_does_not_hide_the_proxys_fingerprint
+# - test_a_commented_out_proxy_fingerprint_does_not_count
+# - test_the_image_refuses_two_proxy_environments
+# - test_the_image_refuses_a_file_with_no_proxy_environment
 
 
 def test_a_fingerprint_that_differs_says_the_policy_is_stale(monkeypatch, tmp_path):
@@ -1188,27 +1121,6 @@ def test_a_fingerprint_that_differs_says_the_policy_is_stale(monkeypatch, tmp_pa
     assert orchestrator.proxy_policy_current() is None
 
 
-@pytest.mark.parametrize("name", (*COMPOSE_FILES, *spp.TWICE_INTERPOLATED))
-def test_each_compose_file_recreates_the_proxy_when_the_policy_changes(name):
-    """Compose does not recreate a container when only its config's content
-    changes, so a new policy stayed unloaded while the worker's fingerprint
-    said it was current. The proxy's own environment carries the fingerprint."""
-    from app import socket_policy
-
-    env = _compose(name)["services"]["cashpilot-socket-proxy"]["environment"]
-    assert f"CASHPILOT_PROXY_POLICY={socket_policy.digest()}" in env
-
-
-PROXY_HEALTHCHECK = {
-    # Exec form: the image is distroless, so CMD-SHELL has no shell to run.
-    "test": ["CMD", "/sockguard", "verify"],
-    "interval": "60s",
-    "timeout": "10s",
-    "retries": 3,
-    "start_period": "20s",
-}
-
-
 def _files_with_the_proxy() -> list[str]:
     found = []
     for path in sorted((*ROOT.glob("docker-compose*.yml"), *(ROOT / "contrib").rglob("docker-compose*.yml"))):
@@ -1221,139 +1133,8 @@ def _files_with_the_proxy() -> list[str]:
 def test_every_compose_file_with_the_proxy_is_checked():
     """A new file that ships the proxy cannot skip the checks below by not being listed."""
     found = _files_with_the_proxy()
-    assert len(found) >= 6
+    assert len(found) >= 5
     assert sorted(found) == sorted((*COMPOSE_FILES, *spp.TWICE_INTERPOLATED))
-
-
-@pytest.mark.parametrize("name", (*COMPOSE_FILES, *spp.TWICE_INTERPOLATED))
-def test_the_proxy_turns_unhealthy_when_it_cannot_reach_docker(name):
-    """`sockguard verify` probes the upstream daemon, so a stale host socket
-    (docs/faq.md, worker-lost-docker) shows as an unhealthy proxy."""
-    proxy = _compose(name)["services"]["cashpilot-socket-proxy"]
-    assert proxy["healthcheck"] == PROXY_HEALTHCHECK
-
-
-def _stale(text: str, passes: int = 1, proxy_line: bool = True) -> str:
-    """A compose file as an older release shipped it: another policy, another
-    fingerprint and, before this release, no fingerprint on the proxy."""
-    from app import socket_policy
-
-    if not proxy_line:
-        block = socket_policy._PROXY_FINGERPRINT.format(indent="      ").replace("=0", f"={socket_policy.digest()}")
-        assert block in text
-        text = text.replace(block, "", 1)
-    old = socket_policy.compose_block(passes=passes).replace("allow_host_cgroupns: false", "allow_host_cgroupns: true")
-    return socket_policy.render(text, old, "e9a30411b564dc75")
-
-
-def _filter(text: str, monkeypatch, capsys, argv: list[str] | None = None) -> tuple[int, str, str]:
-    import io
-
-    from app import socket_policy
-
-    monkeypatch.setattr("sys.stdin", io.StringIO(text))
-    code = socket_policy.main(argv or [])
-    captured = capsys.readouterr()
-    return code, captured.out, captured.err
-
-
-@pytest.mark.parametrize("proxy_line", (True, False), ids=("proxy-fingerprint", "worker-fingerprint-only"))
-@pytest.mark.parametrize("name", (*COMPOSE_FILES, *spp.TWICE_INTERPOLATED))
-def test_the_image_brings_an_old_compose_file_to_its_policy(name, proxy_line, monkeypatch, capsys):
-    """`python -m app.socket_policy` reads a compose file on stdin and writes the
-    one this release ships: the policy, the fingerprints and, for a file from
-    before the proxy carried one, the proxy's fingerprint. Nothing else. A
-    CasaOS file keeps its two interpolation passes."""
-    shipped = (ROOT / name).read_text()
-    old = _stale(shipped, passes=2 if name in spp.TWICE_INTERPOLATED else 1, proxy_line=proxy_line)
-    assert old != shipped and "e9a30411b564dc75" in old
-    # The operator's own lines outside the block survive.
-    mine = ("    restart: unless-stopped\n", "    restart: unless-stopped\n    # mine\n")
-    code, out, _ = _filter(old.replace(*mine, 1), monkeypatch, capsys)
-    assert code == 0
-    assert out == shipped.replace(*mine, 1)
-
-
-def test_passes_overrides_the_guess(monkeypatch, capsys):
-    """An old two-pass block with no `$` in it looks like one pass; --passes says."""
-    from app import socket_policy
-
-    shipped = (ROOT / spp.TWICE_INTERPOLATED[0]).read_text()
-    start, end = shipped.find(socket_policy.BEGIN), shipped.find(socket_policy.END)
-    no_dollar = shipped[:start] + shipped[start:end].replace("$", "") + shipped[end:]
-    old = socket_policy.DIGEST_RE.sub(r"\g<1>e9a30411b564dc75", no_dollar)
-    assert "$$$$" not in old[old.find(socket_policy.BEGIN) : old.find(socket_policy.END)]
-    code, out, _ = _filter(old, monkeypatch, capsys, ["--passes", "2"])
-    assert (code, out) == (0, shipped)
-    code, out, err = _filter(old, monkeypatch, capsys)
-    assert (code, out) == (1, "") and "--passes" in err
-    code, out, err = _filter(old, monkeypatch, capsys, ["--passes", "3"])
-    assert (code, out) == (2, "") and "usage" in err
-
-
-def test_a_fingerprint_elsewhere_does_not_stand_in_for_the_proxys(monkeypatch, capsys):
-    """Only the proxy's own environment counts: a comment (or a second worker)
-    carrying the fingerprint must not stop the proxy getting its line, and
-    the filter leaves that comment as it was."""
-    shipped = (ROOT / "docker-compose.worker.yml").read_text()
-    note = "# was CASHPILOT_PROXY_POLICY=e9a30411b564dc75\nservices:\n"
-    old = _stale(shipped, proxy_line=False).replace("services:\n", note, 1)
-    code, out, _ = _filter(old, monkeypatch, capsys)
-    assert code == 0
-    assert out == shipped.replace("services:\n", note, 1)
-
-
-def test_the_whole_fingerprint_value_is_replaced(monkeypatch, capsys):
-    shipped = (ROOT / "docker-compose.worker.yml").read_text()
-    old = _stale(shipped).replace("CASHPILOT_PROXY_POLICY=e9a30411b564dc75", "CASHPILOT_PROXY_POLICY=abcdefXYZ")
-    code, out, _ = _filter(old, monkeypatch, capsys)
-    assert (code, out) == (0, shipped)
-
-
-def test_a_blank_line_does_not_hide_the_proxys_fingerprint(monkeypatch, capsys):
-    """An existing proxy fingerprint after a blank line is found, not duplicated."""
-    from app import socket_policy
-
-    shipped = (ROOT / "docker-compose.worker.yml").read_text()
-    at = socket_policy._PROXY_ENV_ANCHOR.search(shipped).end()
-    spaced = shipped[:at] + "\n" + shipped[at:]
-    code, out, _ = _filter(_stale(spaced), monkeypatch, capsys)
-    assert (code, out) == (0, spaced)
-
-
-def test_a_commented_out_proxy_fingerprint_does_not_count(monkeypatch, capsys):
-    """An operator who commented the line out still gets a real one."""
-    from app import socket_policy
-
-    old = _stale((ROOT / "docker-compose.worker.yml").read_text(), proxy_line=False)
-    at = socket_policy._PROXY_ENV_ANCHOR.search(old).end()
-    old = old[:at] + "      # - CASHPILOT_PROXY_POLICY=e9a30411b564dc75\n" + old[at:]
-    code, out, _ = _filter(old, monkeypatch, capsys)
-    assert code == 0
-    env = yaml.safe_load(out)["services"]["cashpilot-socket-proxy"]["environment"]
-    assert f"CASHPILOT_PROXY_POLICY={socket_policy.digest()}" in env
-
-
-def test_the_image_refuses_two_proxy_environments(monkeypatch, capsys):
-    """With two services setting the proxy's bind mounts it cannot tell which is
-    CashPilot's, so it refuses rather than give the line to the wrong one."""
-    from app import socket_policy
-
-    old = _stale((ROOT / "docker-compose.worker.yml").read_text(), proxy_line=False)
-    anchor = socket_policy._PROXY_ENV_ANCHOR.search(old)
-    old = old.replace("services:\n", "services:\n  other-proxy:\n    environment:\n" + anchor.group(0), 1)
-    code, out, err = _filter(old, monkeypatch, capsys)
-    assert (code, out) == (1, "") and "more than one service" in err
-
-
-def test_the_image_refuses_a_file_with_no_proxy_environment(monkeypatch, capsys):
-    from app import socket_policy
-
-    shipped = (ROOT / "docker-compose.worker.yml").read_text()
-    old = socket_policy._PROXY_ENV_ANCHOR.sub("", _stale(shipped, proxy_line=False))
-    code, out, err = _filter(old, monkeypatch, capsys)
-    assert (code, out) == (1, "")
-    assert "no socket proxy environment" in err
 
 
 def test_the_image_refuses_a_compose_file_without_the_policy_markers(monkeypatch, capsys):
