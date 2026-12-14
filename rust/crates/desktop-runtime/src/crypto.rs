@@ -304,8 +304,12 @@ pub fn load_native_registry_or_empty(app_dir: &Path) -> NativeRegistry {
 }
 
 /// Returns true if `<appDir>/native/state.json` contains any non-empty `envEnc` ciphertext.
+/// Uses the strict `load_native_registry` so a corrupt or unreadable `state.json` refuses
+/// instead of counting as "no ciphertext" (Addendum #2: "can't tell -> refuse").
 pub fn native_state_has_ciphertext(app_dir: &Path) -> Result<bool, String> {
-    let reg = load_native_registry_or_empty(app_dir);
+    let Some(reg) = load_native_registry(app_dir)? else {
+        return Ok(false);
+    };
     Ok(reg.entries.values().any(|entry| {
         entry
             .env_enc
@@ -340,14 +344,23 @@ pub fn read_native_entry_env(
 }
 
 /// Atomically write a private 0600 file:
-/// - removes any stale `.tmp` file first and explicitly sets 0600 on Unix;
+/// - uses a unique per-write temp filename (pid + counter) so concurrent writers never collide;
+/// - explicitly sets 0600 on Unix;
 /// - fsyncs the file and (on Unix) its parent directory;
 /// - on Windows, retries `fs::rename` briefly on sharing violations (matching Go `renameReplacing`).
 pub(crate) fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("tmp");
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".to_owned());
+    let tmp = path.with_file_name(format!(".{file_name}.{}.{seq}.tmp", std::process::id()));
     if tmp.exists() {
         let _ = fs::remove_file(&tmp);
     }

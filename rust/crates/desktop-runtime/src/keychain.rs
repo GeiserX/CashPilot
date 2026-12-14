@@ -182,6 +182,52 @@ where
     }
 }
 
+/// Operation stage in the Linux Secret Service D-Bus backend, used to map live
+/// errors cleanly between `Unavailable` (no D-Bus / no Secret Service) and
+/// `LockedOrDenied` (locked keyring, dismissed unlock prompt, denied search/read).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinuxSecretOp {
+    Connect,
+    OpenCollection,
+    CollectionLockCheck,
+    CollectionUnlock,
+    SearchItems,
+    ItemLockCheck,
+    ItemUnlock,
+    GetSecret,
+}
+
+/// Pure, cross-platform error classifier called directly by Linux `os_impl::get`
+/// so the live Secret Service error mapping is unit-testable without a D-Bus daemon.
+pub fn map_linux_secret_service_op_error(op: LinuxSecretOp, msg: String) -> KeychainError {
+    match op {
+        LinuxSecretOp::Connect => {
+            KeychainError::Unavailable(format!("D-Bus Secret Service: {msg}"))
+        }
+        LinuxSecretOp::OpenCollection => {
+            KeychainError::Unavailable(format!("default collection: {msg}"))
+        }
+        LinuxSecretOp::CollectionLockCheck => {
+            KeychainError::LockedOrDenied(format!("keyring collection lock check failed: {msg}"))
+        }
+        LinuxSecretOp::CollectionUnlock => KeychainError::LockedOrDenied(format!(
+            "keyring collection locked or unlock prompt dismissed: {msg}"
+        )),
+        LinuxSecretOp::SearchItems => {
+            KeychainError::LockedOrDenied(format!("keyring search_items denied: {msg}"))
+        }
+        LinuxSecretOp::ItemLockCheck => {
+            KeychainError::LockedOrDenied(format!("keyring item lock check failed: {msg}"))
+        }
+        LinuxSecretOp::ItemUnlock => KeychainError::LockedOrDenied(format!(
+            "keyring item locked or unlock prompt dismissed: {msg}"
+        )),
+        LinuxSecretOp::GetSecret => {
+            KeychainError::LockedOrDenied(format!("keyring get_secret failed: {msg}"))
+        }
+    }
+}
+
 /// Seam for testing the Linux Secret Service D-Bus call path on any OS (M8).
 /// The closure returns `KeychainError` directly so locked/dismissed prompts
 /// (`LockedOrDenied`) are never collapsed into `Unavailable`.
@@ -747,19 +793,21 @@ mod os_impl {
                 let ss = SecretService::connect(EncryptionType::Dh)
                     .await
                     .map_err(|e| {
-                        KeychainError::Unavailable(format!("D-Bus Secret Service: {e}"))
+                        map_linux_secret_service_op_error(LinuxSecretOp::Connect, e.to_string())
                     })?;
                 let collection = open_linux_collection(&ss).await?;
                 let coll_locked = collection.is_locked().await.map_err(|e| {
-                    KeychainError::LockedOrDenied(format!(
-                        "keyring collection lock check failed: {e}"
-                    ))
+                    map_linux_secret_service_op_error(
+                        LinuxSecretOp::CollectionLockCheck,
+                        e.to_string(),
+                    )
                 })?;
                 if coll_locked {
                     collection.unlock().await.map_err(|e| {
-                        KeychainError::LockedOrDenied(format!(
-                            "keyring collection locked or unlock prompt dismissed: {e}"
-                        ))
+                        map_linux_secret_service_op_error(
+                            LinuxSecretOp::CollectionUnlock,
+                            e.to_string(),
+                        )
                     })?;
                 }
                 let search_map: HashMap<&str, &str> = owned_attrs
@@ -767,23 +815,21 @@ mod os_impl {
                     .map(|(k, v)| (k.as_str(), v.as_str()))
                     .collect();
                 let items = collection.search_items(search_map).await.map_err(|e| {
-                    KeychainError::LockedOrDenied(format!("keyring search_items denied: {e}"))
+                    map_linux_secret_service_op_error(LinuxSecretOp::SearchItems, e.to_string())
                 })?;
                 let Some(item) = items.into_iter().next() else {
                     return Ok(None);
                 };
                 let item_locked = item.is_locked().await.map_err(|e| {
-                    KeychainError::LockedOrDenied(format!("keyring item lock check failed: {e}"))
+                    map_linux_secret_service_op_error(LinuxSecretOp::ItemLockCheck, e.to_string())
                 })?;
                 if item_locked {
                     item.unlock().await.map_err(|e| {
-                        KeychainError::LockedOrDenied(format!(
-                            "keyring item locked or unlock prompt dismissed: {e}"
-                        ))
+                        map_linux_secret_service_op_error(LinuxSecretOp::ItemUnlock, e.to_string())
                     })?;
                 }
                 let bytes = item.get_secret().await.map_err(|e| {
-                    KeychainError::LockedOrDenied(format!("keyring get_secret failed: {e}"))
+                    map_linux_secret_service_op_error(LinuxSecretOp::GetSecret, e.to_string())
                 })?;
                 Ok(Some(bytes))
             })

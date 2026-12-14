@@ -17,16 +17,21 @@ use crate::helper::{HELPER_DESCRIPTION, LINUX_UNIT_NAME, render_systemd_user_uni
 use crate::helper::{
     HELPER_DESCRIPTION, WINDOWS_TASK_NAME, render_windows_task_xml, utf16le_with_bom,
 };
-use crate::helper::{HELPER_RECORD_FILE, helper_args, read_helper_record};
+use crate::helper::{
+    HELPER_RECORD_FILE, helper_args, quote_windows_arg, read_helper_record, xml_unescape,
+};
 use crate::keychain::{KeychainBackend, MasterKeyError, has_any_ciphertext, resolve_master_key};
 use crate::paths::TargetOs;
+use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
 use crate::upgrade::{BackupState, inspect_pre_300_backup};
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions, TryLockError};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const TAKEOVER_LOCK_FILE: &str = ".takeover.lock";
@@ -37,6 +42,11 @@ const PROCESSES_3X_LOCK: &str = "3x-processes.lock";
 pub const DEFAULT_LOCK_WAIT_TIMEOUT: Duration = Duration::from_secs(120);
 pub const DEFAULT_HELPER_STOP_TIMEOUT: Duration = Duration::from_secs(10);
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_millis(250);
+/// Minimum free disk headroom required before migrating (16 MiB).
+pub const MIN_FREE_DISK_BYTES: u64 = 16 * 1024 * 1024;
+/// Exponential backoff schedule (seconds) for `--daemon` on takeover refusal (Finding 5).
+/// Prevents KeepAlive / Restart=always rapid restart storms and repeated SIGTERM/SIGKILL.
+pub const DAEMON_REFUSAL_BACKOFF_SECS: &[u64] = &[30, 60, 120, 300];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallerRole {
@@ -66,6 +76,10 @@ pub struct TakeoverRecord {
     pub reason: String,
     pub detail: String,
     pub at: String,
+    /// Monotonic/epoch milliseconds when this record was written, used by waiters
+    /// to ignore stale `refused` records from an earlier run (Finding 6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_ms: Option<u64>,
     pub registration: RegistrationStatus,
 }
 
@@ -104,6 +118,7 @@ pub enum ProcProbe {
     Alive(ProcIdentity),
     Unreadable {
         exe_path: Option<String>,
+        start_time_ms: Option<i64>,
         reason: String,
     },
     Gone,
@@ -128,8 +143,19 @@ pub enum RewriteResult {
 }
 
 pub trait HelperRegistrar: Send + Sync {
+    /// Return `Ok(Some(exe))` when registered, `Ok(None)` ONLY when the registration
+    /// does not exist (`NotFound`), or `Err` on permission/IO/query errors (Finding 7).
     fn registered_exe(&self) -> Result<Option<String>, String>;
-    fn rewrite_in_place(&self, exec_path: &str, args: &[String]) -> Result<RewriteResult, String>;
+
+    /// Rewrite the helper registration on disk without stopping/restarting the job.
+    /// When `force_reload` is true (takeover not yet `done`), Linux still runs
+    /// `systemctl --user daemon-reload` even if the unit file is byte-equal (Finding 10).
+    fn rewrite_in_place(
+        &self,
+        exec_path: &str,
+        args: &[String],
+        force_reload: bool,
+    ) -> Result<RewriteResult, String>;
 }
 
 pub trait Clock: Send + Sync {
@@ -167,18 +193,21 @@ impl WindowsTaskState {
     }
 }
 
-/// Parse Windows Task Scheduler numeric `State` from PowerShell output (T13).
+/// Parse Windows Task Scheduler numeric `State` from PowerShell output (T13, Finding 12).
 /// Matches Go `internal/bgservice/taskcommand.go:47-49`: strips UTF-8 BOM and
-/// whitespace, and parses ONLY the numeric code (`0..=4`), never English text.
-pub fn parse_windows_task_state(out: &str) -> WindowsTaskState {
+/// whitespace, and accepts ONLY numeric codes `0..=4`. Anything else (including
+/// English/localized strings, empty output, or out-of-range numbers) returns `Err`.
+pub fn parse_windows_task_state(out: &str) -> Result<WindowsTaskState, String> {
     let trimmed = out.trim_start_matches('\u{feff}').trim();
     match trimmed {
-        "0" => WindowsTaskState::Unknown,
-        "1" => WindowsTaskState::Disabled,
-        "2" => WindowsTaskState::Queued,
-        "3" => WindowsTaskState::Ready,
-        "4" => WindowsTaskState::Running,
-        _ => WindowsTaskState::Unknown,
+        "0" => Ok(WindowsTaskState::Unknown),
+        "1" => Ok(WindowsTaskState::Disabled),
+        "2" => Ok(WindowsTaskState::Queued),
+        "3" => Ok(WindowsTaskState::Ready),
+        "4" => Ok(WindowsTaskState::Running),
+        other => Err(format!(
+            "invalid Windows Task Scheduler numeric state {other:?}; refusing to guess"
+        )),
     }
 }
 
@@ -200,6 +229,8 @@ pub struct TakeoverContext<'a> {
     pub lock_wait_timeout: Duration,
     pub stop_timeout: Duration,
     pub poll_interval: Duration,
+    /// Optional override for available disk bytes (for deterministic tests; `None` queries real OS).
+    pub free_disk_bytes_override: Option<Result<u64, String>>,
     #[cfg(any(test, feature = "fault-injection"))]
     pub fault: TakeoverFault,
 }
@@ -239,6 +270,7 @@ impl<'a> TakeoverContext<'a> {
             lock_wait_timeout: DEFAULT_LOCK_WAIT_TIMEOUT,
             stop_timeout: DEFAULT_HELPER_STOP_TIMEOUT,
             poll_interval: DEFAULT_POLL_INTERVAL,
+            free_disk_bytes_override: None,
             #[cfg(any(test, feature = "fault-injection"))]
             fault: TakeoverFault::None,
         }
@@ -261,6 +293,11 @@ impl<'a> TakeoverContext<'a> {
         self
     }
 
+    pub fn with_free_disk_bytes(mut self, free: Result<u64, String>) -> Self {
+        self.free_disk_bytes_override = Some(free);
+        self
+    }
+
     #[cfg(any(test, feature = "fault-injection"))]
     pub fn with_fault(mut self, fault: TakeoverFault) -> Self {
         self.fault = fault;
@@ -280,11 +317,38 @@ fn write_takeover_record(app_dir: &Path, rec: &TakeoverRecord) -> Result<(), Str
         .map_err(|e| format!("failed to write takeover.json: {e}"))
 }
 
+/// Record the current live 3.0 process into `<appDir>/.takeover.run/3x-processes.json`
+/// at the very start of `main()` for EVERY mode (window, daemon, `--check`,
+/// `--uninstall-cleanup`, headless, single-instance second process) (Finding 3).
+pub fn record_current_process_at_startup(app_dir: &Path) -> Result<(), String> {
+    let start_ms = process_probe::current_start_time_ms()?;
+    let procs = OsProcessTable::new();
+    record_process_entry(app_dir, std::process::id(), start_ms, &procs)
+}
+
 /// Step 0: Append `(ctx.own_pid, ctx.own_start_time_ms)` to
 /// `<appDir>/.takeover.run/3x-processes.json` atomically, pruning dead or
-/// start-time-mismatched entries. Called automatically at the start of `run(ctx)`.
+/// start-time-mismatched entries. Fails closed if `3x-processes.json` is corrupt
+/// or unreadable (Finding 4).
 pub fn record_self_process(ctx: &TakeoverContext<'_>) -> Result<(), String> {
-    let run_dir = ctx.app_dir.join(TAKEOVER_RUN_DIR);
+    if ctx.own_start_time_ms <= 0 {
+        return Err("cannot self-record: current process start time is unreadable".to_owned());
+    }
+    record_process_entry(
+        ctx.app_dir,
+        ctx.own_pid,
+        ctx.own_start_time_ms,
+        ctx.processes,
+    )
+}
+
+fn record_process_entry(
+    app_dir: &Path,
+    own_pid: u32,
+    own_start_time_ms: i64,
+    processes: &dyn ProcessTable,
+) -> Result<(), String> {
+    let run_dir = app_dir.join(TAKEOVER_RUN_DIR);
     fs::create_dir_all(&run_dir)
         .map_err(|e| format!("failed to create {}: {e}", run_dir.display()))?;
 
@@ -299,29 +363,33 @@ pub fn record_self_process(ctx: &TakeoverContext<'_>) -> Result<(), String> {
         .map_err(|e| format!("failed to lock 3x-processes: {e}"))?;
 
     let list_path = run_dir.join(PROCESSES_3X_FILE);
-    let existing: RecordedProcessList = fs::read_to_string(&list_path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+    let existing = match read_recorded_3x_unlocked(&list_path) {
+        Ok(list) => list,
+        Err(err) => {
+            let _ = lock_file.unlock();
+            return Err(err);
+        }
+    };
 
     // Prune entries whose PID is no longer alive with the recorded start time.
+    // Keep entries whose probe is Unreadable (fail safe: never drop a live 3.0 entry).
     let mut entries: Vec<RecordedProcess> = existing
-        .entries
         .into_iter()
         .filter(|e| {
-            if e.pid == ctx.own_pid {
+            if e.pid == own_pid {
                 return false;
             }
-            matches!(
-                ctx.processes.probe(e.pid),
-                ProcProbe::Alive(id) if id.start_time_ms == e.start_time_ms
-            )
+            match processes.probe(e.pid) {
+                ProcProbe::Alive(id) => id.start_time_ms == e.start_time_ms,
+                ProcProbe::Unreadable { .. } => true,
+                ProcProbe::Gone => false,
+            }
         })
         .collect();
 
     entries.push(RecordedProcess {
-        pid: ctx.own_pid,
-        start_time_ms: ctx.own_start_time_ms,
+        pid: own_pid,
+        start_time_ms: own_start_time_ms,
     });
 
     let bytes = serde_json::to_vec_pretty(&RecordedProcessList { entries })
@@ -332,13 +400,22 @@ pub fn record_self_process(ctx: &TakeoverContext<'_>) -> Result<(), String> {
     write_res
 }
 
-fn read_recorded_3x(app_dir: &Path) -> Vec<RecordedProcess> {
+/// Strictly read `<appDir>/.takeover.run/3x-processes.json` (Finding 4).
+/// ONLY `ErrorKind::NotFound` returns `Ok(Vec::new())`. Any IO or JSON parse error
+/// returns `Err`, which causes takeover to refuse with `old_helper_alive`.
+fn read_recorded_3x(app_dir: &Path) -> Result<Vec<RecordedProcess>, String> {
     let list_path = app_dir.join(TAKEOVER_RUN_DIR).join(PROCESSES_3X_FILE);
-    fs::read_to_string(&list_path)
-        .ok()
-        .and_then(|s| serde_json::from_str::<RecordedProcessList>(&s).ok())
-        .map(|l| l.entries)
-        .unwrap_or_default()
+    read_recorded_3x_unlocked(&list_path)
+}
+
+fn read_recorded_3x_unlocked(list_path: &Path) -> Result<Vec<RecordedProcess>, String> {
+    match fs::read_to_string(list_path) {
+        Ok(raw) => serde_json::from_str::<RecordedProcessList>(&raw)
+            .map(|l| l.entries)
+            .map_err(|e| format!("corrupt {}: {e}", list_path.display())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("unreadable {}: {e}", list_path.display())),
+    }
 }
 
 fn is_recorded_3x(recorded: &[RecordedProcess], pid: u32, start_time_ms: i64) -> bool {
@@ -348,14 +425,29 @@ fn is_recorded_3x(recorded: &[RecordedProcess], pid: u32, start_time_ms: i64) ->
 }
 
 /// Go's `samePath`: lexically cleaned, case-insensitive on Windows.
+/// On Linux, strips a trailing `" (deleted)"` suffix from replaced binaries (Finding 1).
 pub fn same_path(a: &str, b: &str, os: TargetOs) -> bool {
-    let ca = clean_path(a);
-    let cb = clean_path(b);
+    let (a_norm, _) = if os == TargetOs::Linux {
+        strip_linux_deleted_suffix(a)
+    } else {
+        (a, false)
+    };
+    let (b_norm, _) = if os == TargetOs::Linux {
+        strip_linux_deleted_suffix(b)
+    } else {
+        (b, false)
+    };
+    let ca = clean_path(a_norm);
+    let cb = clean_path(b_norm);
     if os == TargetOs::Windows {
         ca.eq_ignore_ascii_case(&cb)
     } else {
         ca == cb
     }
+}
+
+fn path_basename(raw: &str) -> &str {
+    raw.rsplit(['/', '\\']).next().unwrap_or(raw)
 }
 
 fn clean_path(raw: &str) -> String {
@@ -415,6 +507,38 @@ fn matches_any_target(exe: &str, targets: &[String], os: TargetOs) -> bool {
     targets.iter().any(|t| same_path(exe, t, os))
 }
 
+fn is_unclassifiable_deleted_exe(exe: &str, os: TargetOs) -> bool {
+    if os != TargetOs::Linux {
+        return false;
+    }
+    let (stripped, deleted) = strip_linux_deleted_suffix(exe);
+    deleted && stripped.trim().is_empty()
+}
+
+/// On Windows, when `OpenProcess` returns `ACCESS_DENIED`, we only have the ToolHelp
+/// `szExeFile` basename (no directory separators). Match it case-insensitively against
+/// the basename of any target exe (Finding 8).
+fn unreadable_hint_matches_targets(hint: Option<&str>, targets: &[String], os: TargetOs) -> bool {
+    let Some(h) = hint else {
+        return true;
+    };
+    if h.trim().is_empty() {
+        return true;
+    }
+    if is_unclassifiable_deleted_exe(h, os) {
+        return true;
+    }
+    if matches_any_target(h, targets, os) {
+        return true;
+    }
+    if os == TargetOs::Windows && !h.contains(['\\', '/']) {
+        return targets
+            .iter()
+            .any(|t| path_basename(t).eq_ignore_ascii_case(h));
+    }
+    false
+}
+
 fn has_legacy_install(app_dir: &Path) -> bool {
     app_dir.join("data").join(DATABASE_NAME).exists()
         || app_dir.join(HELPER_RECORD_FILE).exists()
@@ -428,16 +552,20 @@ fn verify_registration_when_done(
     prev: &TakeoverRecord,
 ) -> Result<TakeoverOutcome, String> {
     // Step 1 -> Step 9: Never stop anything, never migrate.
-    // Only rewrite if a registration exists and differs from expected 3.0 args.
-    let reg_status = if prev.registration == RegistrationStatus::Unchanged
-        && ctx.registrar.registered_exe()?.is_none()
-    {
-        RegistrationStatus::Unchanged
-    } else {
-        let args = helper_args(ctx.custom_data_dir);
-        match ctx.registrar.rewrite_in_place(ctx.own_exe, &args)? {
-            RewriteResult::Rewritten => RegistrationStatus::Rewritten,
-            RewriteResult::Unchanged => RegistrationStatus::Unchanged,
+    // Finding 15: Never re-point an existing registration from a second app copy;
+    // only verify/rewrite when we are the registered exe (not a different copy).
+    let reg_exe = ctx.registrar.registered_exe()?;
+    let reg_status = match reg_exe {
+        None => RegistrationStatus::Unchanged,
+        Some(existing_exe) if !same_path(&existing_exe, ctx.own_exe, ctx.os) => {
+            RegistrationStatus::Unchanged
+        }
+        Some(_) => {
+            let args = helper_args(ctx.custom_data_dir);
+            match ctx.registrar.rewrite_in_place(ctx.own_exe, &args, false)? {
+                RewriteResult::Rewritten => RegistrationStatus::Rewritten,
+                RewriteResult::Unchanged => RegistrationStatus::Unchanged,
+            }
         }
     };
 
@@ -462,6 +590,7 @@ fn refuse(
         reason: reason.to_owned(),
         detail: detail.clone(),
         at: ctx.clock.now_rfc3339(),
+        at_ms: Some(ctx.clock.now_ms()),
         registration: RegistrationStatus::Unchanged,
     };
     write_takeover_record(ctx.app_dir, &rec)?;
@@ -475,10 +604,63 @@ fn refuse(
     })
 }
 
+/// Run the `--daemon` takeover loop with exponential backoff on refusal (Finding 5).
+/// Never exits with `FAILURE` on refusal (which would trigger launchd KeepAlive /
+/// systemd `Restart=always` every 5–30s and cause a SIGTERM/SIGKILL storm).
+/// Returns `Ok(())` once `TakeoverState::Done` is reached, or `Err` only if
+/// `max_attempts` (for tests) is exhausted without reaching `Done`.
+pub fn run_daemon_with_backoff<F, S>(
+    mut attempt: F,
+    mut sleep_fn: S,
+    max_attempts: Option<usize>,
+) -> Result<(), String>
+where
+    F: FnMut() -> Result<TakeoverOutcome, String>,
+    S: FnMut(Duration),
+{
+    let mut consecutive_refusals = 0usize;
+    let mut attempts = 0usize;
+    loop {
+        attempts += 1;
+        match attempt() {
+            Ok(out) if out.state == TakeoverState::Done => return Ok(()),
+            Ok(out) => {
+                if let Some(limit) = max_attempts
+                    && attempts >= limit
+                {
+                    return Err(format!(
+                        "daemon takeover remained refused ({}) after {attempts} attempt(s): {}",
+                        out.reason, out.detail
+                    ));
+                }
+                let secs = DAEMON_REFUSAL_BACKOFF_SECS
+                    [consecutive_refusals.min(DAEMON_REFUSAL_BACKOFF_SECS.len() - 1)];
+                consecutive_refusals = consecutive_refusals.saturating_add(1);
+                sleep_fn(Duration::from_secs(secs));
+            }
+            Err(err) => {
+                if let Some(limit) = max_attempts
+                    && attempts >= limit
+                {
+                    return Err(err);
+                }
+                let secs = DAEMON_REFUSAL_BACKOFF_SECS
+                    [consecutive_refusals.min(DAEMON_REFUSAL_BACKOFF_SECS.len() - 1)];
+                consecutive_refusals = consecutive_refusals.saturating_add(1);
+                sleep_fn(Duration::from_secs(secs));
+            }
+        }
+    }
+}
+
 /// Execute the unified Desktop 3.0 takeover (`C1B-SPEC.md` steps 0–9).
 pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // Step 0: Self-record BEFORE step 1 so concurrent 3.0 processes never stop each other.
-    record_self_process(ctx)?;
+    // Finding 4: Refuse with `old_helper_alive` if own start time is unreadable or
+    // `3x-processes.json` is corrupt/unreadable.
+    if let Err(err) = record_self_process(ctx) {
+        return refuse(ctx, "old_helper_alive", err, Vec::new());
+    }
 
     // Step 1: Read existing takeover state.
     if let Some(rec) = read_takeover_record(ctx.app_dir)
@@ -487,27 +669,8 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         return verify_registration_when_done(ctx, &rec);
     }
 
-    // Step 2: Detect legacy (2.x or 1.x) install.
-    if !has_legacy_install(ctx.app_dir) {
-        let rec = TakeoverRecord {
-            state: TakeoverState::Done,
-            reason: "fresh_install".to_owned(),
-            detail: String::new(),
-            at: ctx.clock.now_rfc3339(),
-            registration: RegistrationStatus::Unchanged,
-        };
-        write_takeover_record(ctx.app_dir, &rec)?;
-        return Ok(TakeoverOutcome {
-            state: TakeoverState::Done,
-            reason: rec.reason,
-            detail: rec.detail,
-            registration: RegistrationStatus::Unchanged,
-            migrated: false,
-            stopped_pids: Vec::new(),
-        });
-    }
-
-    // Step 3: Exclusive non-blocking OS file lock on `<appDir>/.takeover.lock`.
+    // Step 3 (taken before Step 2 fresh-install write per Finding 15 so two fresh-install
+    // starts never race on writing `takeover.json`): exclusive non-blocking OS file lock.
     fs::create_dir_all(ctx.app_dir)
         .map_err(|e| format!("failed to create {}: {e}", ctx.app_dir.display()))?;
     let lock_path = ctx.app_dir.join(TAKEOVER_LOCK_FILE);
@@ -533,15 +696,29 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     result
 }
 
+fn record_is_fresh_for_waiter(
+    rec: &TakeoverRecord,
+    wait_started_ms: u64,
+    wait_started_at: &str,
+) -> bool {
+    match rec.at_ms {
+        Some(ms) => ms >= wait_started_ms,
+        None => rec.at.as_str() > wait_started_at,
+    }
+}
+
 fn wait_for_lock_holder(
     ctx: &TakeoverContext<'_>,
     lock_file: &fs::File,
 ) -> Result<TakeoverOutcome, String> {
-    let start_ms = ctx.clock.now_ms();
+    let wait_started_ms = ctx.clock.now_ms();
+    let wait_started_at = ctx.clock.now_rfc3339();
     let timeout_ms = ctx.lock_wait_timeout.as_millis() as u64;
 
     loop {
-        if let Some(rec) = read_takeover_record(ctx.app_dir) {
+        if let Some(rec) = read_takeover_record(ctx.app_dir)
+            && record_is_fresh_for_waiter(&rec, wait_started_ms, &wait_started_at)
+        {
             match rec.state {
                 TakeoverState::Done => {
                     return match ctx.role {
@@ -578,7 +755,7 @@ fn wait_for_lock_holder(
             return res;
         }
 
-        let elapsed = ctx.clock.now_ms().saturating_sub(start_ms);
+        let elapsed = ctx.clock.now_ms().saturating_sub(wait_started_ms);
         if ctx.role == CallerRole::Window && elapsed >= timeout_ms {
             return Ok(TakeoverOutcome {
                 state: TakeoverState::Refused,
@@ -602,6 +779,41 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         return verify_registration_when_done(ctx, &rec);
     }
 
+    // Step 2: Detect legacy (2.x or 1.x) install (under lock per Finding 15).
+    if !has_legacy_install(ctx.app_dir) {
+        let rec = TakeoverRecord {
+            state: TakeoverState::Done,
+            reason: "fresh_install".to_owned(),
+            detail: String::new(),
+            at: ctx.clock.now_rfc3339(),
+            at_ms: Some(ctx.clock.now_ms()),
+            registration: RegistrationStatus::Unchanged,
+        };
+        write_takeover_record(ctx.app_dir, &rec)?;
+        return Ok(TakeoverOutcome {
+            state: TakeoverState::Done,
+            reason: rec.reason,
+            detail: rec.detail,
+            registration: RegistrationStatus::Unchanged,
+            migrated: false,
+            stopped_pids: Vec::new(),
+        });
+    }
+
+    // Finding 6: Write `pending` IMMEDIATELY upon taking the lock so any concurrent
+    // waiter never mistakes a stale `refused` record from an earlier run as final.
+    write_takeover_record(
+        ctx.app_dir,
+        &TakeoverRecord {
+            state: TakeoverState::Pending,
+            reason: "in_progress".to_owned(),
+            detail: String::new(),
+            at: ctx.clock.now_rfc3339(),
+            at_ms: Some(ctx.clock.now_ms()),
+            registration: RegistrationStatus::Unchanged,
+        },
+    )?;
+
     // Step 4: Preflight. Nothing is written here except `data/takeover.json` on refusal.
     if let Some(refusal) = step_preflight(ctx)? {
         return Ok(refusal);
@@ -624,24 +836,12 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         }
     }
 
-    // Step 6: Stop old helper process(es) — and ONLY unrecorded same-path processes.
-    // Never calls launchctl bootout, systemctl stop, or schtasks /end.
+    // Step 6: Stop old helper process(es) — and ONLY unrecorded same-path processes
+    // started strictly before us. Never calls launchctl bootout, systemctl stop, or schtasks /end.
     let stopped_pids = match step_stop_old_helpers(ctx) {
         Ok(pids) => pids,
         Err((reason, detail, pids)) => return refuse(ctx, &reason, detail, pids),
     };
-
-    // Mark takeover pending right before Step 7 so a crash in Step 7 or Step 8 is visible on disk.
-    write_takeover_record(
-        ctx.app_dir,
-        &TakeoverRecord {
-            state: TakeoverState::Pending,
-            reason: "migrating".to_owned(),
-            detail: String::new(),
-            at: ctx.clock.now_rfc3339(),
-            registration: RegistrationStatus::Unchanged,
-        },
-    )?;
 
     // Step 7: Migrate under lock (idempotent).
     if let Err(err) = step_migrate(ctx) {
@@ -670,6 +870,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         reason: "ok".to_owned(),
         detail: String::new(),
         at: ctx.clock.now_rfc3339(),
+        at_ms: Some(ctx.clock.now_ms()),
         registration,
     };
     write_takeover_record(ctx.app_dir, &done_rec)?;
@@ -710,7 +911,7 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
         }
     }
 
-    // 4c. Free disk space check.
+    // 4c. Real free disk space check (Finding 13: fail closed on query error or low space).
     #[cfg(any(test, feature = "fault-injection"))]
     if ctx.fault == TakeoverFault::InsufficientDiskSpace {
         return Ok(Some(refuse(
@@ -719,6 +920,33 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
             "insufficient free disk space for Desktop takeover".to_owned(),
             Vec::new(),
         )?));
+    }
+    let required = required_takeover_disk_bytes(ctx.app_dir);
+    let available = match &ctx.free_disk_bytes_override {
+        Some(Ok(v)) => Ok(*v),
+        Some(Err(e)) => Err(e.clone()),
+        None => available_disk_space(ctx.app_dir),
+    };
+    match available {
+        Err(err) => {
+            return Ok(Some(refuse(
+                ctx,
+                "insufficient_disk_space",
+                format!("cannot verify free disk space: {err}"),
+                Vec::new(),
+            )?));
+        }
+        Ok(avail) if avail < required => {
+            return Ok(Some(refuse(
+                ctx,
+                "insufficient_disk_space",
+                format!(
+                    "insufficient free disk space ({avail} bytes available, {required} bytes required)"
+                ),
+                Vec::new(),
+            )?));
+        }
+        Ok(_) => {}
     }
 
     // 4d. No-mint rule: ciphertext present and key unreadable -> refuse without minting.
@@ -762,7 +990,12 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
             }
         }
     } else {
-        has_any_ciphertext(None, ctx.app_dir).unwrap_or(false)
+        match has_any_ciphertext(None, ctx.app_dir) {
+            Ok(v) => v,
+            Err(e) => {
+                return Ok(Some(refuse(ctx, "native_state_unreadable", e, Vec::new())?));
+            }
+        }
     };
 
     if has_ciphertext {
@@ -809,7 +1042,8 @@ fn step_stop_old_helpers(
 ) -> Result<Vec<u32>, (String, String, Vec<u32>)> {
     let targets =
         collect_target_exes(ctx).map_err(|e| ("old_helper_alive".to_owned(), e, Vec::new()))?;
-    let recorded = read_recorded_3x(ctx.app_dir);
+    let recorded = read_recorded_3x(ctx.app_dir)
+        .map_err(|e| ("old_helper_alive".to_owned(), e, Vec::new()))?;
 
     let pids = ctx
         .processes
@@ -825,7 +1059,19 @@ fn step_stop_old_helpers(
         let ProcProbe::Alive(id) = ctx.processes.probe(pid) else {
             continue;
         };
+        if is_unclassifiable_deleted_exe(&id.exe_path, ctx.os) {
+            return Err((
+                "old_helper_alive".to_owned(),
+                format!("unclassifiable deleted executable for pid={pid}; refusing to migrate"),
+                stopped_pids,
+            ));
+        }
         if !matches_any_target(&id.exe_path, &targets, ctx.os) {
+            continue;
+        }
+        // Finding 3: Never signal a process whose start time is at or after our own
+        // (an old 2.x helper started before the update, so strictly before us).
+        if id.start_time_ms >= ctx.own_start_time_ms {
             continue;
         }
         if is_recorded_3x(&recorded, pid, id.start_time_ms) {
@@ -841,7 +1087,8 @@ fn step_stop_old_helpers(
         {
             continue;
         }
-        let recorded_now = read_recorded_3x(ctx.app_dir);
+        let recorded_now = read_recorded_3x(ctx.app_dir)
+            .map_err(|e| ("old_helper_alive".to_owned(), e, stopped_pids.clone()))?;
         if is_recorded_3x(&recorded_now, pid, verified.start_time_ms) {
             continue;
         }
@@ -887,9 +1134,10 @@ fn step_stop_old_helpers(
     }
 
     // Refuse when in doubt (T15): re-scan after stop.
-    // If ANY unrecorded same-path process is still alive, OR any same-path process's
-    // identity cannot be read, refuse with `old_helper_alive`.
-    let recorded_after = read_recorded_3x(ctx.app_dir);
+    // If ANY unrecorded same-path process started before us is still alive, OR any
+    // same-path/candidate process's identity cannot be read, refuse with `old_helper_alive`.
+    let recorded_after = read_recorded_3x(ctx.app_dir)
+        .map_err(|e| ("old_helper_alive".to_owned(), e, stopped_pids.clone()))?;
     let pids_after = ctx
         .processes
         .list_pids()
@@ -902,7 +1150,17 @@ fn step_stop_old_helpers(
         match ctx.processes.probe(pid) {
             ProcProbe::Gone => {}
             ProcProbe::Alive(id) => {
+                if is_unclassifiable_deleted_exe(&id.exe_path, ctx.os) {
+                    return Err((
+                        "old_helper_alive".to_owned(),
+                        format!(
+                            "unclassifiable deleted executable pid={pid} still alive; refusing to migrate"
+                        ),
+                        stopped_pids,
+                    ));
+                }
                 if matches_any_target(&id.exe_path, &targets, ctx.os)
+                    && id.start_time_ms < ctx.own_start_time_ms
                     && !is_recorded_3x(&recorded_after, pid, id.start_time_ms)
                 {
                     return Err((
@@ -914,11 +1172,17 @@ fn step_stop_old_helpers(
                     ));
                 }
             }
-            ProcProbe::Unreadable { exe_path, reason } => {
-                let maybe_same = exe_path
-                    .as_deref()
-                    .is_none_or(|p| matches_any_target(p, &targets, ctx.os));
-                if maybe_same {
+            ProcProbe::Unreadable {
+                exe_path,
+                start_time_ms,
+                reason,
+            } => {
+                // Addendum #4: If unprivileged start time was read and is >= our own,
+                // this process started after us and cannot be a pre-update 2.x helper.
+                if start_time_ms.is_some_and(|ct| ct >= ctx.own_start_time_ms) {
+                    continue;
+                }
+                if unreadable_hint_matches_targets(exe_path.as_deref(), &targets, ctx.os) {
                     return Err((
                         "old_helper_alive".to_owned(),
                         format!(
@@ -983,9 +1247,11 @@ fn step_rewrite_registration(ctx: &TakeoverContext<'_>) -> Result<RegistrationSt
     let has_registration =
         ctx.registrar.registered_exe()?.is_some() || read_helper_record(ctx.app_dir).is_some();
 
+    // Finding 10: takeover is not yet `done`, so pass `force_reload = true` so Linux
+    // still runs `systemctl --user daemon-reload` even if the unit file is byte-equal.
     let status = if has_registration {
         let args = helper_args(ctx.custom_data_dir);
-        match ctx.registrar.rewrite_in_place(ctx.own_exe, &args)? {
+        match ctx.registrar.rewrite_in_place(ctx.own_exe, &args, true)? {
             RewriteResult::Rewritten => RegistrationStatus::Rewritten,
             RewriteResult::Unchanged => RegistrationStatus::Unchanged,
         }
@@ -999,6 +1265,207 @@ fn step_rewrite_registration(ctx: &TakeoverContext<'_>) -> Result<RegistrationSt
     }
 
     Ok(status)
+}
+
+// ---------------------------------------------------------------------------
+// Real free disk space check (Finding 13)
+// ---------------------------------------------------------------------------
+
+/// Compute the required free disk space for takeover: at least `MIN_FREE_DISK_BYTES` (16 MiB)
+/// or 2× the existing `data/` + `config.json` size.
+pub fn required_takeover_disk_bytes(app_dir: &Path) -> u64 {
+    let mut live_bytes = 0u64;
+    if let Ok(m) = fs::metadata(app_dir.join("config.json")) {
+        live_bytes = live_bytes.saturating_add(m.len());
+    }
+    let data_dir = app_dir.join("data");
+    if let Ok(entries) = fs::read_dir(&data_dir) {
+        for entry in entries.flatten() {
+            if let Ok(m) = entry.metadata()
+                && m.is_file()
+            {
+                live_bytes = live_bytes.saturating_add(m.len());
+            }
+        }
+    }
+    live_bytes.saturating_mul(2).max(MIN_FREE_DISK_BYTES)
+}
+
+/// Query real available disk space in bytes on the volume containing `path` (or its
+/// nearest existing ancestor). Fails closed (`Err`) if the OS call fails.
+pub fn available_disk_space(path: &Path) -> Result<u64, String> {
+    let mut probe = path;
+    while !probe.exists() {
+        match probe.parent() {
+            Some(parent) => probe = parent,
+            None => {
+                return Err(format!(
+                    "no existing ancestor directory for {}",
+                    path.display()
+                ));
+            }
+        }
+    }
+    #[cfg(unix)]
+    #[allow(unsafe_code)]
+    {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+        let c_path = CString::new(probe.as_os_str().as_bytes())
+            .map_err(|_| "path contains interior NUL byte".to_owned())?;
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        let rc = unsafe { libc::statvfs(c_path.as_ptr(), &mut st) };
+        if rc != 0 {
+            return Err(format!(
+                "statvfs({}) failed: {}",
+                probe.display(),
+                std::io::Error::last_os_error()
+            ));
+        }
+        #[allow(clippy::unnecessary_cast)]
+        let avail = (st.f_bavail as u64).saturating_mul(st.f_frsize as u64);
+        Ok(avail)
+    }
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+        let wide: Vec<u16> = probe
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut free_bytes: u64 = 0;
+        let ok = unsafe {
+            GetDiskFreeSpaceExW(
+                wide.as_ptr(),
+                &mut free_bytes,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        if ok == 0 {
+            return Err(format!(
+                "GetDiskFreeSpaceExW({}) failed: {}",
+                probe.display(),
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(free_bytes)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        Err("unsupported OS for disk space check".to_owned())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Registration XML / plist / systemd parsers (Findings 7, 11, 15)
+// ---------------------------------------------------------------------------
+
+/// Extract and XML-unescape the first `<string>` inside `<key>ProgramArguments</key>`
+/// from a macOS LaunchAgent plist (Finding 15).
+pub fn extract_plist_first_program_arg(plist: &str) -> Option<String> {
+    let idx = plist.find("<key>ProgramArguments</key>")?;
+    let after = &plist[idx..];
+    let start = after.find("<string>")? + "<string>".len();
+    let rest = &after[start..];
+    let end = rest.find("</string>")?;
+    Some(xml_unescape(rest[..end].trim()))
+}
+
+/// Extract and unescape the executable path from a systemd `ExecStart=` line (Finding 15).
+pub fn extract_systemd_exec_start(unit: &str) -> Option<String> {
+    for line in unit.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("ExecStart=") {
+            let rest = rest.trim();
+            if let Some(after_open) = rest.strip_prefix('"') {
+                let mut out = String::new();
+                let mut chars = after_open.chars();
+                while let Some(ch) = chars.next() {
+                    if ch == '\\' {
+                        if let Some(next) = chars.next() {
+                            out.push(next);
+                        }
+                    } else if ch == '"' {
+                        return Some(out);
+                    } else {
+                        out.push(ch);
+                    }
+                }
+                return Some(out);
+            } else if let Some(first) = rest.split_whitespace().next() {
+                return Some(first.to_owned());
+            }
+        }
+    }
+    None
+}
+
+/// Read a macOS plist file, returning `Ok(None)` ONLY on `NotFound` and `Err` on
+/// permission/IO errors (Finding 7).
+pub fn macos_registered_exe_from_path(plist_path: &Path) -> Result<Option<String>, String> {
+    match fs::read_to_string(plist_path) {
+        Ok(raw) => Ok(extract_plist_first_program_arg(&raw)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!(
+            "cannot read LaunchAgent plist {}: {e}",
+            plist_path.display()
+        )),
+    }
+}
+
+/// Read a Linux systemd unit file, returning `Ok(None)` ONLY on `NotFound` and `Err` on
+/// permission/IO errors (Finding 7).
+pub fn linux_registered_exe_from_path(unit_path: &Path) -> Result<Option<String>, String> {
+    match fs::read_to_string(unit_path) {
+        Ok(raw) => Ok(extract_systemd_exec_start(&raw)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!(
+            "cannot read systemd user unit {}: {e}",
+            unit_path.display()
+        )),
+    }
+}
+
+fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let start = xml.find(&open)? + open.len();
+    let rest = &xml[start..];
+    let end = rest.find(&close)?;
+    Some(xml_unescape(rest[..end].trim()))
+}
+
+/// Parse `<Command>` from Windows Task Scheduler XML (Finding 11).
+pub fn parse_windows_task_command(xml: &str) -> Option<String> {
+    let cmd = extract_xml_tag(xml, "Command")?;
+    let trimmed = cmd.trim().trim_matches('"');
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_owned())
+    }
+}
+
+/// Compare parsed `<Command>` and `<Arguments>` in Windows Task Scheduler XML
+/// against `(exec_path, args)` exactly with XML unescaping (Finding 11: never substring!).
+pub fn windows_task_xml_matches(xml: &str, exec_path: &str, args: &[String]) -> bool {
+    let Some(existing_cmd) = parse_windows_task_command(xml) else {
+        return false;
+    };
+    if !same_path(&existing_cmd, exec_path, TargetOs::Windows) {
+        return false;
+    }
+    let existing_args = extract_xml_tag(xml, "Arguments").unwrap_or_default();
+    let expected_args = args
+        .iter()
+        .map(|a| quote_windows_arg(a))
+        .collect::<Vec<_>>()
+        .join(" ");
+    existing_args.trim() == expected_args.trim()
 }
 
 // ---------------------------------------------------------------------------
@@ -1029,7 +1496,6 @@ impl Clock for SystemClock {
 }
 
 fn format_unix_rfc3339(secs: u64) -> String {
-    // Howard Hinnant civil-from-days algorithm (UTC, zero external deps).
     let days = (secs / 86_400) as i64;
     let rem = secs % 86_400;
     let hour = rem / 3600;
@@ -1067,42 +1533,40 @@ impl HelperRegistrar for OsHelperRegistrar {
     fn registered_exe(&self) -> Result<Option<String>, String> {
         #[cfg(target_os = "macos")]
         {
-            let Ok(home) = std::env::var("HOME") else {
-                return Ok(None);
-            };
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set while reading LaunchAgent plist".to_owned())?;
             let plist = Path::new(&home)
                 .join("Library")
                 .join("LaunchAgents")
                 .join(format!("{DEFAULT_LABEL}.plist"));
-            let Ok(raw) = fs::read_to_string(&plist) else {
-                return Ok(None);
-            };
-            Ok(extract_plist_first_program_arg(&raw))
+            macos_registered_exe_from_path(&plist)
         }
         #[cfg(target_os = "windows")]
         {
-            Ok(query_windows_registered_exe())
+            query_windows_registered_exe()
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
-            let Ok(home) = std::env::var("HOME") else {
-                return Ok(None);
-            };
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set while reading systemd user unit".to_owned())?;
             let unit = Path::new(&home)
                 .join(".config")
                 .join("systemd")
                 .join("user")
                 .join(LINUX_UNIT_NAME);
-            let Ok(raw) = fs::read_to_string(&unit) else {
-                return Ok(None);
-            };
-            Ok(extract_systemd_exec_start(&raw))
+            linux_registered_exe_from_path(&unit)
         }
     }
 
-    fn rewrite_in_place(&self, exec_path: &str, args: &[String]) -> Result<RewriteResult, String> {
+    fn rewrite_in_place(
+        &self,
+        exec_path: &str,
+        args: &[String],
+        force_reload: bool,
+    ) -> Result<RewriteResult, String> {
         #[cfg(target_os = "macos")]
         {
+            let _ = force_reload;
             let home = std::env::var("HOME")
                 .map_err(|_| "HOME not set for LaunchAgent rewrite".to_owned())?;
             let plist = Path::new(&home)
@@ -1113,7 +1577,16 @@ impl HelperRegistrar for OsHelperRegistrar {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
             fs::create_dir_all(&self.log_dir).map_err(|e| e.to_string())?;
-            let existing = fs::read_to_string(&plist).ok();
+            let existing = match fs::read_to_string(&plist) {
+                Ok(s) => Some(s),
+                Err(e) if e.kind() == ErrorKind::NotFound => None,
+                Err(e) => {
+                    return Err(format!(
+                        "cannot read existing LaunchAgent plist {}: {e}",
+                        plist.display()
+                    ));
+                }
+            };
             let rendered = render_launch_agent_plist_preserving_env(
                 DEFAULT_LABEL,
                 exec_path,
@@ -1131,17 +1604,13 @@ impl HelperRegistrar for OsHelperRegistrar {
         }
         #[cfg(target_os = "windows")]
         {
+            let _ = force_reload;
             let user_id = std::env::var("USERNAME").unwrap_or_default();
             let xml = render_windows_task_xml(exec_path, args, &user_id, HELPER_DESCRIPTION);
-            if let Ok(out) = std::process::Command::new("schtasks")
-                .args(["/query", "/tn", WINDOWS_TASK_NAME, "/xml"])
-                .output()
-                && out.status.success()
+            if let Some(current_xml) = query_windows_task_xml()?
+                && windows_task_xml_matches(&current_xml, exec_path, args)
             {
-                let current_xml = String::from_utf8_lossy(&out.stdout);
-                if current_xml.contains(exec_path) && args.iter().all(|a| current_xml.contains(a)) {
-                    return Ok(RewriteResult::Unchanged);
-                }
+                return Ok(RewriteResult::Unchanged);
             }
             let tmp =
                 std::env::temp_dir().join(format!("cashpilot-task-{}.xml", std::process::id()));
@@ -1174,398 +1643,170 @@ impl HelperRegistrar for OsHelperRegistrar {
             if let Some(parent) = unit.parent() {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
-            let existing = fs::read_to_string(&unit).ok();
-            let rendered = render_systemd_user_unit(exec_path, args, HELPER_DESCRIPTION);
-            if existing.as_deref() == Some(rendered.as_str()) {
-                return Ok(RewriteResult::Unchanged);
-            }
-            write_private_atomic(&unit, rendered.as_bytes()).map_err(|e| e.to_string())?;
-            // Reload unit definitions WITHOUT stopping or restarting the running unit.
-            let out = std::process::Command::new("systemctl")
-                .args(["--user", "daemon-reload"])
-                .output()
-                .map_err(|e| format!("failed to run systemctl --user daemon-reload: {e}"))?;
-            if !out.status.success() {
-                return Err(format!(
-                    "systemctl --user daemon-reload failed: {}",
-                    String::from_utf8_lossy(&out.stderr).trim()
-                ));
-            }
-            Ok(RewriteResult::Rewritten)
-        }
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn extract_plist_first_program_arg(plist: &str) -> Option<String> {
-    let idx = plist.find("<key>ProgramArguments</key>")?;
-    let after = &plist[idx..];
-    let start = after.find("<string>")? + "<string>".len();
-    let rest = &after[start..];
-    let end = rest.find("</string>")?;
-    Some(rest[..end].trim().to_owned())
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn extract_systemd_exec_start(unit: &str) -> Option<String> {
-    for line in unit.lines() {
-        let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("ExecStart=") {
-            let rest = rest.trim();
-            if let Some(stripped) = rest.strip_prefix('"') {
-                if let Some(end) = stripped.find('"') {
-                    return Some(stripped[..end].to_owned());
+            let existing = match fs::read_to_string(&unit) {
+                Ok(s) => Some(s),
+                Err(e) if e.kind() == ErrorKind::NotFound => None,
+                Err(e) => {
+                    return Err(format!(
+                        "cannot read existing systemd unit {}: {e}",
+                        unit.display()
+                    ));
                 }
-            } else if let Some(first) = rest.split_whitespace().next() {
-                return Some(first.to_owned());
+            };
+            let rendered = render_systemd_user_unit(exec_path, args, HELPER_DESCRIPTION);
+            let file_changed = existing.as_deref() != Some(rendered.as_str());
+            if file_changed {
+                write_private_atomic(&unit, rendered.as_bytes()).map_err(|e| e.to_string())?;
+            }
+            // Finding 10: When takeover is not yet `done` (`force_reload == true`), run
+            // `daemon-reload` even if the unit file was already byte-equal (e.g. after a
+            // crash between write and reload).
+            if file_changed || force_reload {
+                let out = std::process::Command::new("systemctl")
+                    .args(["--user", "daemon-reload"])
+                    .output()
+                    .map_err(|e| format!("failed to run systemctl --user daemon-reload: {e}"))?;
+                if !out.status.success() {
+                    return Err(format!(
+                        "systemctl --user daemon-reload failed: {}",
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    ));
+                }
+            }
+            if file_changed {
+                Ok(RewriteResult::Rewritten)
+            } else {
+                Ok(RewriteResult::Unchanged)
             }
         }
     }
-    None
 }
 
 #[cfg(target_os = "windows")]
-fn query_windows_registered_exe() -> Option<String> {
-    let out = std::process::Command::new("schtasks")
-        .args(["/query", "/tn", WINDOWS_TASK_NAME, "/xml"])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
+fn query_windows_task_xml() -> Result<Option<String>, String> {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+
+    let (folder, name) = match WINDOWS_TASK_NAME.rfind('\\') {
+        Some(i) => (
+            format!("\\{}", WINDOWS_TASK_NAME[..i].trim_matches('\\')),
+            &WINDOWS_TASK_NAME[i + 1..],
+        ),
+        None => ("\\".to_owned(), WINDOWS_TASK_NAME),
+    };
+    let ps_lit = |s: &str| format!("'{}'", s.replace('\'', "''"));
+    let script = format!(
+        "$ErrorActionPreference = 'Stop'\n\
+         $ProgressPreference = 'SilentlyContinue'\n\
+         [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false\n\
+         $s = New-Object -ComObject Schedule.Service\n\
+         $s.Connect()\n\
+         try {{ $task = $s.GetFolder({folder}).GetTask({name}) }} catch {{\n\
+           for ($e = $_.Exception; $e; $e = $e.InnerException) {{\n\
+             if ($e.HResult -eq -2147024894 -or $e.HResult -eq -2147024893) {{ exit 0 }}\n\
+           }}\n\
+           throw\n\
+         }}\n\
+         [Console]::Out.Write($task.Xml)\n\
+         exit 0\n",
+        folder = ps_lit(&folder),
+        name = ps_lit(name),
+    );
+    let mut utf16_bytes = Vec::with_capacity(script.len() * 2);
+    for unit in script.encode_utf16() {
+        utf16_bytes.extend_from_slice(&unit.to_le_bytes());
     }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let start = text.find("<Command>")? + "<Command>".len();
-    let rest = &text[start..];
-    let end = rest.find("</Command>")?;
-    let cmd = rest[..end].trim().trim_matches('"');
-    if cmd.is_empty() {
-        None
+    let encoded = STANDARD.encode(utf16_bytes);
+    let out = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded])
+        .output()
+        .map_err(|e| format!("failed to query Windows scheduled task via PowerShell: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "PowerShell scheduled task query failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    if text.is_empty() {
+        Ok(None)
     } else {
-        Some(cmd.to_owned())
+        Ok(Some(text))
     }
 }
 
-/// Live OS process table for Step 0 (self-record) and Step 6 (stop old helper).
-pub struct OsProcessTable;
+#[cfg(target_os = "windows")]
+fn query_windows_registered_exe() -> Result<Option<String>, String> {
+    let Some(xml) = query_windows_task_xml()? else {
+        return Ok(None);
+    };
+    Ok(parse_windows_task_command(&xml))
+}
+
+/// Live OS process table backed by the shared `crate::process_probe` module
+/// (Findings 1, 2, 4, 8).
+#[derive(Default)]
+pub struct OsProcessTable {
+    exe_hints: Mutex<BTreeMap<u32, String>>,
+}
 
 impl OsProcessTable {
-    pub fn current_start_time_ms(&self) -> i64 {
-        match self.probe(std::process::id()) {
-            ProcProbe::Alive(id) => id.start_time_ms,
-            _ => 0,
-        }
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Read our own real start time in Unix milliseconds. Fails closed (`Err`) on
+    /// probe error — NEVER returns `0` (Finding 4).
+    pub fn current_start_time_ms(&self) -> Result<i64, String> {
+        process_probe::current_start_time_ms()
     }
 
     pub fn current_parent_pid() -> Option<u32> {
-        #[cfg(unix)]
-        #[allow(unsafe_code)]
-        {
-            let ppid = unsafe { libc::getppid() };
-            (ppid > 0).then_some(ppid as u32)
-        }
-        #[cfg(not(unix))]
-        {
-            None
-        }
+        process_probe::current_parent_pid()
     }
 }
 
 impl ProcessTable for OsProcessTable {
     fn list_pids(&self) -> Result<Vec<u32>, String> {
-        #[cfg(unix)]
-        {
-            #[allow(unsafe_code)]
-            let uid = unsafe { libc::getuid() };
-            let out = std::process::Command::new("ps")
-                .args(["-u", &uid.to_string(), "-o", "pid="])
-                .output()
-                .map_err(|e| format!("failed to enumerate user processes: {e}"))?;
-            if !out.status.success() {
-                return Err(format!(
-                    "ps failed: {}",
-                    String::from_utf8_lossy(&out.stderr).trim()
-                ));
+        let listed = process_probe::list_candidate_pids()?;
+        let mut hints = self.exe_hints.lock().unwrap_or_else(|e| e.into_inner());
+        hints.clear();
+        let mut pids = Vec::with_capacity(listed.len());
+        for (pid, hint) in listed {
+            if let Some(h) = hint {
+                hints.insert(pid, h);
             }
-            let pids = String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .filter_map(|l| l.trim().parse::<u32>().ok())
-                .collect();
-            Ok(pids)
+            pids.push(pid);
         }
-        #[cfg(windows)]
-        {
-            windows_list_pids()
-        }
+        Ok(pids)
     }
 
     fn probe(&self, pid: u32) -> ProcProbe {
-        #[cfg(target_os = "linux")]
-        {
-            linux_probe_pid(pid)
-        }
-        #[cfg(target_os = "macos")]
-        {
-            macos_probe_pid(pid)
-        }
-        #[cfg(target_os = "windows")]
-        {
-            windows_probe_pid(pid)
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-        {
-            let _ = pid;
-            ProcProbe::Gone
+        let hint = self
+            .exe_hints
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&pid)
+            .cloned();
+        match process_probe::probe_pid_with_hint(pid as i32, hint) {
+            LiveProcessProbe::Alive(id) => ProcProbe::Alive(ProcIdentity {
+                exe_path: id.exe_path,
+                start_time_ms: id.create_time_ms,
+            }),
+            LiveProcessProbe::NotFound => ProcProbe::Gone,
+            LiveProcessProbe::Unreadable {
+                exe_hint,
+                create_time_ms,
+                reason,
+            } => ProcProbe::Unreadable {
+                exe_path: exe_hint,
+                start_time_ms: create_time_ms,
+                reason,
+            },
         }
     }
 
     fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {
-        #[cfg(unix)]
-        #[allow(unsafe_code)]
-        {
-            let signum = match sig {
-                StopSignal::Term => libc::SIGTERM,
-                StopSignal::Kill => libc::SIGKILL,
-            };
-            let rc = unsafe { libc::kill(pid as i32, signum) };
-            if rc != 0 {
-                let err = std::io::Error::last_os_error();
-                if err.raw_os_error() != Some(libc::ESRCH) {
-                    return Err(format!("kill({pid}, {signum}) failed: {err}"));
-                }
-            }
-            Ok(())
-        }
-        #[cfg(windows)]
-        {
-            let _ = sig;
-            windows_terminate_pid(pid)
-        }
+        process_probe::signal_pid(pid, matches!(sig, StopSignal::Kill))
     }
-}
-
-#[cfg(target_os = "linux")]
-fn linux_probe_pid(pid: u32) -> ProcProbe {
-    let proc_dir = PathBuf::from(format!("/proc/{pid}"));
-    if !proc_dir.exists() {
-        return ProcProbe::Gone;
-    }
-    let exe_path = match fs::read_link(proc_dir.join("exe")) {
-        Ok(p) => p.to_string_lossy().into_owned(),
-        Err(e) => {
-            if !proc_dir.exists() {
-                return ProcProbe::Gone;
-            }
-            return ProcProbe::Unreadable {
-                exe_path: None,
-                reason: format!("readlink /proc/{pid}/exe: {e}"),
-            };
-        }
-    };
-    let stat = match fs::read_to_string(proc_dir.join("stat")) {
-        Ok(s) => s,
-        Err(e) => {
-            if !proc_dir.exists() {
-                return ProcProbe::Gone;
-            }
-            return ProcProbe::Unreadable {
-                exe_path: Some(exe_path),
-                reason: format!("read /proc/{pid}/stat: {e}"),
-            };
-        }
-    };
-    // Field 22 (1-based) in `/proc/<pid>/stat` is starttime in clock ticks after the closing `)` of comm.
-    let Some(after_comm) = stat.rsplit_once(')').map(|(_, r)| r) else {
-        return ProcProbe::Unreadable {
-            exe_path: Some(exe_path),
-            reason: "malformed /proc/stat".to_owned(),
-        };
-    };
-    let Some(start_ticks) = after_comm
-        .split_whitespace()
-        .nth(19)
-        .and_then(|s| s.parse::<i64>().ok())
-    else {
-        return ProcProbe::Unreadable {
-            exe_path: Some(exe_path),
-            reason: "missing starttime in /proc/stat".to_owned(),
-        };
-    };
-    ProcProbe::Alive(ProcIdentity {
-        exe_path,
-        start_time_ms: start_ticks,
-    })
-}
-
-#[cfg(target_os = "macos")]
-fn macos_probe_pid(pid: u32) -> ProcProbe {
-    let out = match std::process::Command::new("ps")
-        .args(["-p", &pid.to_string(), "-o", "lstart=,comm="])
-        .output()
-    {
-        Ok(o) => o,
-        Err(e) => {
-            return ProcProbe::Unreadable {
-                exe_path: None,
-                reason: format!("ps failed: {e}"),
-            };
-        }
-    };
-    if !out.status.success() {
-        return ProcProbe::Gone;
-    }
-    let line = String::from_utf8_lossy(&out.stdout);
-    let trimmed = line.trim();
-    if trimmed.is_empty() {
-        return ProcProbe::Gone;
-    }
-    // `lstart` on macOS has 5 whitespace-separated tokens: `Mon Dec 14 15:30:00 2026`
-    // followed by the executable path (`comm`).
-    let mut parts = trimmed.splitn(6, char::is_whitespace);
-    let mut tokens = Vec::with_capacity(5);
-    let mut rest_comm = String::new();
-    // Skip consecutive whitespace accurately by scanning tokens.
-    let mut idx = 0usize;
-    let bytes = trimmed.as_bytes();
-    while tokens.len() < 5 && idx < bytes.len() {
-        while idx < bytes.len() && bytes[idx].is_ascii_whitespace() {
-            idx += 1;
-        }
-        let start = idx;
-        while idx < bytes.len() && !bytes[idx].is_ascii_whitespace() {
-            idx += 1;
-        }
-        if start < idx {
-            tokens.push(&trimmed[start..idx]);
-        }
-    }
-    while idx < bytes.len() && bytes[idx].is_ascii_whitespace() {
-        idx += 1;
-    }
-    if idx < bytes.len() {
-        rest_comm = trimmed[idx..].trim().to_owned();
-    }
-    let _ = parts.next();
-    if tokens.len() < 5 || rest_comm.is_empty() {
-        return ProcProbe::Unreadable {
-            exe_path: None,
-            reason: "unparseable ps lstart/comm output".to_owned(),
-        };
-    }
-    // Deterministic hash of the exact `lstart` timestamp string (stable for process lifetime).
-    let lstart_joined = tokens.join(" ");
-    let mut h: i64 = 1469598103934665603_u64 as i64;
-    for b in lstart_joined.as_bytes() {
-        h = h.wrapping_mul(1099511628211).wrapping_add(i64::from(*b));
-    }
-    ProcProbe::Alive(ProcIdentity {
-        exe_path: rest_comm,
-        start_time_ms: h.abs(),
-    })
-}
-
-#[cfg(windows)]
-#[allow(unsafe_code)]
-fn windows_list_pids() -> Result<Vec<u32>, String> {
-    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
-        TH32CS_SNAPPROCESS,
-    };
-
-    let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
-    if snap == INVALID_HANDLE_VALUE {
-        return Err("CreateToolhelp32Snapshot failed".to_owned());
-    }
-    let mut pids = Vec::new();
-    let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
-    entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-    let mut ok = unsafe { Process32FirstW(snap, &mut entry) };
-    while ok != 0 {
-        pids.push(entry.th32ProcessID);
-        ok = unsafe { Process32NextW(snap, &mut entry) };
-    }
-    unsafe {
-        CloseHandle(snap);
-    }
-    Ok(pids)
-}
-
-#[cfg(windows)]
-#[allow(unsafe_code)]
-fn windows_probe_pid(pid: u32) -> ProcProbe {
-    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};
-    use windows_sys::Win32::System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
-    };
-
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    if handle.is_null() {
-        // System/other-user processes or already exited PIDs cannot be opened.
-        return ProcProbe::Gone;
-    }
-    let mut buf = vec![0u16; 4096];
-    let mut len = buf.len() as u32;
-    let got_name = unsafe { QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len) };
-    let mut creation = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let mut exit = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let mut kernel = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let mut user = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let got_times =
-        unsafe { GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user) };
-    unsafe {
-        CloseHandle(handle);
-    }
-
-    if got_name == 0 {
-        return ProcProbe::Unreadable {
-            exe_path: None,
-            reason: "QueryFullProcessImageNameW failed".to_owned(),
-        };
-    }
-    let exe_path = String::from_utf16_lossy(&buf[..len as usize]);
-    if got_times == 0 {
-        return ProcProbe::Unreadable {
-            exe_path: Some(exe_path),
-            reason: "GetProcessTimes failed".to_owned(),
-        };
-    }
-    let filetime_100ns =
-        ((u64::from(creation.dwHighDateTime)) << 32) | u64::from(creation.dwLowDateTime);
-    let start_time_ms = (filetime_100ns / 10_000) as i64;
-    ProcProbe::Alive(ProcIdentity {
-        exe_path,
-        start_time_ms,
-    })
-}
-
-#[cfg(windows)]
-#[allow(unsafe_code)]
-fn windows_terminate_pid(pid: u32) -> Result<(), String> {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
-
-    let handle = unsafe { OpenProcess(PROCESS_TERMINATE, 0, pid) };
-    if handle.is_null() {
-        return Ok(());
-    }
-    let rc = unsafe { TerminateProcess(handle, 1) };
-    unsafe {
-        CloseHandle(handle);
-    }
-    if rc == 0 {
-        return Err(format!("TerminateProcess failed for pid {pid}"));
-    }
-    Ok(())
 }

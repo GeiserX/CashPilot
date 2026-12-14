@@ -103,6 +103,15 @@ pub fn stop_and_wait(
     }
 }
 
+/// Unescape basic XML entities (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`).
+pub fn xml_unescape(s: &str) -> String {
+    s.replace("&apos;", "'")
+        .replace("&quot;", "\"")
+        .replace("&gt;", ">")
+        .replace("&lt;", "<")
+        .replace("&amp;", "&")
+}
+
 /// Escape text for XML / macOS plist nodes.
 pub fn xml_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -370,7 +379,7 @@ impl HelperManager for OsHelperManager {
                 && out.status.success()
             {
                 st.installed = true;
-                st.running = query_windows_task_running(WINDOWS_TASK_NAME).unwrap_or(false);
+                st.running = query_windows_task_running(WINDOWS_TASK_NAME)?;
             }
             Ok(st)
         }
@@ -662,5 +671,6 @@ fn query_windows_task_running(task_name: &str) -> Result<bool, String> {
         ));
     }
     let text = String::from_utf8_lossy(&out.stdout);
-    Ok(crate::takeover::parse_windows_task_state(&text).is_running())
+    let state = crate::takeover::parse_windows_task_state(&text)?;
+    Ok(state.is_running())
 }

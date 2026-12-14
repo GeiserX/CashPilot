@@ -190,9 +190,22 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
     }
     // C1B-SPEC manifest rule (T16/T17): check ONLY the manifest's own recorded entries
     // against the backup's contents, never against the live app folder (which changes
-    // after the first launch).
+    // after the first launch). Confine every entry path to `backup_dir` (reject absolute
+    // paths and `..` traversal).
     for (rel, expected_hash) in &manifest.files {
-        let file_path = backup_dir.join(rel);
+        let rel_path = Path::new(rel);
+        if crate::paths::is_absolute_any_os(rel_path)
+            || rel_path
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+            || rel.split(['/', '\\']).any(|seg| seg == "..")
+        {
+            return BackupState::CorruptManifest(format!(
+                "pre-3.0.0 backup manifest {} contains unsafe entry path {rel}; refusing to traverse outside backup folder",
+                manifest_path.display()
+            ));
+        }
+        let file_path = backup_dir.join(rel_path);
         match sha256_file(&file_path) {
             Ok(actual) if &actual == expected_hash => {}
             Ok(_) => {
@@ -323,8 +336,18 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                 }
             },
         }
-    } else if let Ok(true) = has_any_ciphertext(None, ctx.app_dir) {
-        has_ciphertext = true;
+    } else {
+        match has_any_ciphertext(None, ctx.app_dir) {
+            Ok(v) => has_ciphertext = v,
+            Err(err) => {
+                refused = true;
+                findings.push(CheckFinding {
+                    level: "refuse".to_owned(),
+                    code: "native_state_unreadable".to_owned(),
+                    message: err,
+                });
+            }
+        }
     }
 
     #[cfg(any(test, feature = "fault-injection"))]
