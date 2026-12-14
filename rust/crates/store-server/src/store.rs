@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 
 pub use crate::SqliteErrorKind;
 use crate::fernet::{
@@ -371,15 +371,25 @@ impl ServerStore {
     ) -> Result<(), StoreError> {
         let db = self.connection_lock();
         let (stored, scoped_flag) = if !value.is_empty() && is_secret_config_key(key) {
-            let existing: Option<String> = db
-                .query_row(
+            // CR #9: schema-21 connections lack `collector_accounts`; skip ciphertext-reuse lookup
+            // when the table is absent so nonempty secret writes still succeed.
+            let has_collector_accounts: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='collector_accounts')",
+                [],
+                |row| row.get(0),
+            )?;
+            let existing: Option<String> = if has_collector_accounts {
+                db.query_row(
                     "SELECT config.value FROM config
                      JOIN collector_accounts ON collector_accounts.setting = config.key
                      WHERE config.key = ?1",
                     [key],
                     |row| Ok(value_ref_to_string(row.get_ref(0)?)),
                 )
-                .optional()?;
+                .optional()?
+            } else {
+                None
+            };
             if let Some(old) = existing
                 && old.starts_with(ENC_PREFIX)
                 && self.fernet.decrypt_value(&old).ok().as_deref() == Some(value)
@@ -438,6 +448,9 @@ impl ServerStore {
     }
 
     /// Encrypt any secret `config` rows still stored in plaintext (no `enc:` prefix).
+    /// Runs the scan and all updates in a single `BEGIN IMMEDIATE` transaction with
+    /// compare-and-swap (`WHERE key = ?2 AND value = ?3`) so a partial failure rolls back
+    /// cleanly (CR #10) and a concurrent save is never overwritten (CR #11).
     /// Returns the sorted list of key names that were encrypted (never their values).
     /// Skipped when `self.is_ephemeral_key()` is true (M4).
     /// Non-text SQLite values are stringified rather than failing `finish_open` (N7).
@@ -445,9 +458,10 @@ impl ServerStore {
         if self.ephemeral {
             return Ok(Vec::new());
         }
-        let db = self.connection_lock();
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let rows: Vec<(String, String)> = {
-            let mut stmt = db.prepare("SELECT key, value FROM config")?;
+            let mut stmt = tx.prepare("SELECT key, value FROM config")?;
             let mapped = stmt.query_map([], |row| {
                 Ok((
                     value_ref_to_string(row.get_ref(0)?),
@@ -462,6 +476,7 @@ impl ServerStore {
             .filter(|(k, v)| !v.is_empty() && is_secret_config_key(k) && !v.starts_with(ENC_PREFIX))
             .collect();
         if stale.is_empty() {
+            tx.commit()?;
             return Ok(Vec::new());
         }
         stale.sort_by(|a, b| a.0.cmp(&b.0));
@@ -469,12 +484,15 @@ impl ServerStore {
         let mut encrypted_names = Vec::with_capacity(stale.len());
         for (key, value) in stale {
             let enc = self.fernet.encrypt_value(&value)?;
-            db.execute(
-                "UPDATE config SET value = ?1 WHERE key = ?2",
-                params![enc, key],
+            let changed = tx.execute(
+                "UPDATE config SET value = ?1 WHERE key = ?2 AND value = ?3",
+                params![enc, key, value],
             )?;
-            encrypted_names.push(key);
+            if changed > 0 {
+                encrypted_names.push(key);
+            }
         }
+        tx.commit()?;
         Ok(encrypted_names)
     }
 
