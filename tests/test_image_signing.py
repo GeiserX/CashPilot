@@ -940,6 +940,41 @@ def test_signature_visibility_workflow_run_checks_triggering_release_not_latest(
     assert "drumsergio/cashpilot:3.4.0" in logged
 
 
+@pytest.mark.parametrize(
+    ("version", "accepted"),
+    [("v3.4.0", True), ("3.4.0", True), ("v3.4.0 x", False), ("v3.4", False), ("latest", False), ("v03.4.0", False)],
+)
+def test_signature_visibility_manual_version_must_be_a_release_number(tmp_path, version, accepted):
+    """A manual version that is not a release number is refused before anything is checked or written."""
+    calls = tmp_path / "calls"
+    calls.write_text("")
+    for name in ("gh", "docker"):
+        tool = tmp_path / name
+        tool.write_text(f'#!/bin/sh\nprintf "{name} %s\\n" "$*" >> "{calls}"\nprintf "%s\\n" "{A}"\n')
+        tool.chmod(0o755)
+    out = tmp_path / "out"
+    out.write_text("")
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_OUTPUT": str(out),
+        "GITHUB_REPOSITORY": "GeiserX/CashPilot",
+        "EVENT_NAME": "workflow_dispatch",
+        "INPUT_VERSION": version,
+        "WORKFLOW_RUN_ID": "",
+    }
+    proc = _run_sigvis_step("resolve", env)
+    if accepted:
+        assert proc.returncode == 0, proc.stderr
+        assert _parse_github_output(out)["version"] == "v3.4.0"
+    else:
+        assert proc.returncode != 0
+        assert "must be a release number" in proc.stdout + proc.stderr
+        assert calls.read_text() == ""
+        assert "version=" not in out.read_text()
+
+
 def test_signature_visibility_workflow_run_skips_when_release_published_nothing(tmp_path):
     """A no-op Auto Release run (no release-notes artifact) skips instead of falling back to latest."""
     calls = tmp_path / "calls"
