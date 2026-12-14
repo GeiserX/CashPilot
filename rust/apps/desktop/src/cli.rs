@@ -429,12 +429,7 @@ mod tests {
             })
         );
         assert_eq!(
-            command([
-                "--vm-guard",
-                r"C:\ProgramData\CashPilot",
-                "--once",
-                "boot",
-            ]),
+            command(["--vm-guard", r"C:\ProgramData\CashPilot", "--once", "boot",]),
             Ok(Command::VmGuard {
                 dir: r"C:\ProgramData\CashPilot".to_owned(),
                 once: Some("boot".to_owned()),

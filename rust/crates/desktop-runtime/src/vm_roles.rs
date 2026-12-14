@@ -169,7 +169,11 @@ pub fn validate_guard_dir(dir: &str) -> Result<String, String> {
 /// exceeds `max_bytes` (matching Go `vm_guard.go:126-151`).
 ///
 /// NEVER creates `dir`: refuses if `dir` does not already exist (M5, Go `CheckCreatedDirectory`).
-pub fn append_rotating_guard_log(dir: &Path, line: &str, max_bytes: u64) -> Result<PathBuf, String> {
+pub fn append_rotating_guard_log(
+    dir: &Path,
+    line: &str,
+    max_bytes: u64,
+) -> Result<PathBuf, String> {
     if !dir.is_dir() {
         return Err(format!(
             "Secure VM data folder does not exist (guard never creates it): {}",

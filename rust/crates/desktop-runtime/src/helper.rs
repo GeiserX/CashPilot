@@ -164,10 +164,7 @@ pub fn daemon_needs_takeover(app_dir: &Path, current_exe: &str, current_version:
 ///
 /// Returns `Ok(true)` if the window was launched on this call, `Ok(false)` if the
 /// durable marker already existed (already launched once).
-pub fn daemon_handoff_to_window_once<F>(
-    app_dir: &Path,
-    launch_window: F,
-) -> Result<bool, String>
+pub fn daemon_handoff_to_window_once<F>(app_dir: &Path, launch_window: F) -> Result<bool, String>
 where
     F: FnOnce() -> Result<(), String>,
 {
@@ -263,10 +260,7 @@ pub fn render_launch_agent_plist(
         xml_escape(label)
     ));
     out.push_str("\t<key>ProgramArguments</key>\n\t<array>\n");
-    out.push_str(&format!(
-        "\t\t<string>{}</string>\n",
-        xml_escape(exec_path)
-    ));
+    out.push_str(&format!("\t\t<string>{}</string>\n", xml_escape(exec_path)));
     for arg in args {
         out.push_str(&format!("\t\t<string>{}</string>\n", xml_escape(arg)));
     }

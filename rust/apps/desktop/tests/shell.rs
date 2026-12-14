@@ -141,12 +141,7 @@ fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
     assert!(stderr.contains("root"), "{stderr}");
 
     let guard = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
-        .args([
-            "--vm-guard",
-            r"C:\ProgramData\CashPilot",
-            "--once",
-            "boot",
-        ])
+        .args(["--vm-guard", r"C:\ProgramData\CashPilot", "--once", "boot"])
         .output()
         .unwrap();
     assert_eq!(guard.status.code(), Some(2));

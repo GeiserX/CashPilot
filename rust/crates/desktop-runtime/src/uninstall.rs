@@ -366,7 +366,9 @@ pub fn run_uninstall(
                 .push(format!("refused to delete unsafe data folder: {err}")),
             Ok(()) => {
                 match delete_all_keychain_secrets(keychain) {
-                    Ok(()) => report.lines.push("Removed saved keychain entries.".to_owned()),
+                    Ok(()) => report
+                        .lines
+                        .push("Removed saved keychain entries.".to_owned()),
                     Err(err) => report
                         .failures
                         .push(format!("failed to remove keychain entries: {err}")),

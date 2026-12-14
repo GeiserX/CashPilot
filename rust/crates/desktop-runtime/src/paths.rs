@@ -42,7 +42,13 @@ impl TargetOs {
 /// Precedence: `--data-dir` > `CASHPILOT_DESKTOP_DATA_DIR` > OS default.
 pub fn resolve_app_dir(cli_data_dir: Option<&Path>) -> Result<PathBuf, String> {
     let mut env = BTreeMap::new();
-    for key in [DATA_DIR_ENV, "HOME", "USERPROFILE", "APPDATA", "XDG_DATA_HOME"] {
+    for key in [
+        DATA_DIR_ENV,
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "XDG_DATA_HOME",
+    ] {
         if let Ok(val) = std::env::var(key) {
             env.insert(key.to_owned(), val);
         }
@@ -90,7 +96,9 @@ pub fn resolve_app_dir_for(
                 .get("USERPROFILE")
                 .or_else(|| env.get("HOME"))
                 .filter(|v| !v.is_empty())
-                .ok_or_else(|| "could not determine APPDATA or USERPROFILE on Windows".to_owned())?;
+                .ok_or_else(|| {
+                    "could not determine APPDATA or USERPROFILE on Windows".to_owned()
+                })?;
             Ok(join_windows_path(
                 &join_windows_path(home, "AppData\\Roaming").to_string_lossy(),
                 WINDOWS_APP_DIR,
@@ -147,7 +155,10 @@ fn safe_data_dir_with_marker(
         ));
     }
     if !is_absolute_any_os(dir) {
-        return Err(format!("data folder path must be absolute: {}", dir.display()));
+        return Err(format!(
+            "data folder path must be absolute: {}",
+            dir.display()
+        ));
     }
     if is_root_any_os(dir) {
         return Err(format!(
