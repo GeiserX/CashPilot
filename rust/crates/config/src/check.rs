@@ -154,6 +154,7 @@ impl Report {
         for entry in &self.entries {
             let value = match (&entry.value, entry.secret, &entry.source) {
                 (_, true, Source::Unset) => "(unset)".to_owned(),
+                (_, true, Source::Off) => "off".to_owned(),
                 (_, true, Source::Generated(_)) => "(not stored yet)".to_owned(),
                 (_, true, _) => "(hidden)".to_owned(),
                 (Some(value), false, _) => value.clone(),
@@ -172,6 +173,7 @@ impl Report {
 pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
     let loaded = ServerSettings::read(env);
     let mut findings = loaded.findings;
+    let parsed_secrets = loaded.resolved;
     let mut secrets = Reader::new(env);
     let (data_dir, fleet_dir) = match &loaded.settings {
         Some(s) => (s.common.data_dir.clone(), s.common.fleet_dir.clone()),
@@ -187,11 +189,15 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
             "CASHPILOT_ENCRYPTION_KEY",
             secrets.encryption_key(&data_dir),
         ),
-        ("CASHPILOT_API_KEY", secrets.fleet_key(&fleet_dir, true)),
+        (
+            "CASHPILOT_API_KEY",
+            secrets.fleet_key(&fleet_dir, true, false),
+        ),
     ];
     if matches!(resolved[2].1.source, Source::Generated(_)) {
         folder(&mut findings, "CASHPILOT_FLEET_DIR", &fleet_dir, false);
     }
+    resolved.extend(parsed_secrets);
     if let Some(s) = &loaded.settings
         && s.captcha_provider.is_some()
     {
@@ -229,7 +235,16 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
     };
     let fleet_dir = crate::clean_path(nonblank(env, "CASHPILOT_FLEET_DIR").unwrap_or("/fleet"));
     folder(&mut findings, "CASHPILOT_DATA_DIR", &data_dir, true);
-    let mut resolved = vec![("CASHPILOT_API_KEY", secrets.fleet_key(&fleet_dir, false))];
+    // A worker that enrols with a token and has no key set uses no shared key.
+    let enroll = secrets.plain(schema::key("CASHPILOT_ENROLL_TOKEN"));
+    let enrolling = enroll.secret.is_some();
+    let mut resolved = vec![
+        ("CASHPILOT_ENROLL_TOKEN", enroll),
+        (
+            "CASHPILOT_API_KEY",
+            secrets.fleet_key(&fleet_dir, false, enrolling),
+        ),
+    ];
     let report = finish(Role::Worker, env, findings, &mut secrets, &mut resolved);
     let ready = report.exit_code() != 1;
     (report, loaded.settings.filter(|_| ready))
@@ -247,46 +262,51 @@ fn refuse(findings: &mut Vec<Finding>, key: &str, message: &str) {
     });
 }
 
-/// The data folder must be a readable folder. A missing one is created at start.
+/// The data folder must be a readable folder; a missing one is created at
+/// start. A fleet folder problem only warns: 3.x caught it and started, as on
+/// Unraid with an explicit `--user` (app/fleet_key.py).
 fn folder(findings: &mut Vec<Finding>, key: &str, path: &Path, data: bool) {
-    let message = match fs::metadata(path) {
+    let (bad, effect) = if data {
+        (Level::Refuse, "")
+    } else {
+        (
+            Level::Warn,
+            "; no shared fleet key can be stored there, so set CASHPILOT_API_KEY or fix the folder",
+        )
+    };
+    let (level, message) = match fs::metadata(path) {
         Ok(meta) if meta.is_dir() => match fs::read_dir(path) {
             Ok(_) => return,
-            Err(error) => Some((
-                Level::Refuse,
+            Err(error) => (
+                bad,
                 format!(
-                    "{key}: {} cannot be read ({})",
+                    "{key}: {} cannot be read ({}){effect}",
                     path.display(),
                     error.kind()
                 ),
-            )),
+            ),
         },
-        Ok(_) => Some((
-            Level::Refuse,
-            format!("{key}: {} is not a folder", path.display()),
-        )),
-        Err(_) if data => Some((
+        Ok(_) => (
+            bad,
+            format!("{key}: {} is not a folder{effect}", path.display()),
+        ),
+        Err(_) if data => (
             Level::Warn,
             format!(
                 "{key}: {} does not exist yet; the start creates it",
                 path.display()
             ),
-        )),
-        Err(_) => Some((
+        ),
+        Err(_) => (
             Level::Warn,
-            format!(
-                "{key}: {} does not exist, so no shared fleet key can be stored; set CASHPILOT_API_KEY or mount the folder",
-                path.display()
-            ),
-        )),
+            format!("{key}: {} does not exist{effect}", path.display()),
+        ),
     };
-    if let Some((level, message)) = message {
-        findings.push(Finding {
-            key: key.to_owned(),
-            level,
-            message,
-        });
-    }
+    findings.push(Finding {
+        key: key.to_owned(),
+        level,
+        message,
+    });
 }
 
 fn finish(
@@ -310,6 +330,17 @@ fn finish(
                     .filter(|raw| key.name == "CASHPILOT_UPGRADE_MODE" && !raw.is_empty())
             });
         if key.kind == Kind::Hidden && raw.is_none() {
+            continue;
+        }
+        let off = key.empty_off && env.raw(key.name).is_some_and(|raw| raw.trim().is_empty());
+        if off && !key.secret {
+            entries.push(Entry {
+                key: key.name,
+                value: Some("off".into()),
+                source: Source::Off,
+                secret: false,
+                read_only: true,
+            });
             continue;
         }
         if key.secret {

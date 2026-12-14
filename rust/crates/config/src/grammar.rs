@@ -130,19 +130,44 @@ pub(crate) fn url(raw: &str, schemes: &[&str]) -> Option<url::Url> {
 pub(crate) const HTTP: &[&str] = &["http", "https"];
 pub(crate) const DOCKER: &[&str] = &["unix", "npipe", "tcp", "ssh", "http", "https"];
 
-/// A URL for logs and `check`: any password or user name becomes `***`.
+/// What a URL shows as when it cannot be redacted with certainty.
+pub const HIDDEN_URL: &str = "<address hidden>";
+
+/// A URL for logs and `check`. A user name and password become `***`, and a
+/// query or fragment becomes `***`, since either can carry a key. A value
+/// that cannot be redacted with certainty shows as [`HIDDEN_URL`].
 pub fn redact_url(raw: &str) -> String {
-    match url::Url::parse(raw.trim()) {
-        Ok(mut parsed) if !parsed.username().is_empty() || parsed.password().is_some() => {
-            let _ = parsed.set_username("***");
-            let _ = parsed.set_password(None);
-            parsed.to_string()
+    let raw = raw.trim();
+    // A value that does not parse, or parses with everything in an opaque
+    // path (`socks5:user:pass@host`), shows only when nothing after the
+    // scheme could be a password or a key.
+    let opaque = |rest: &str| {
+        if rest.contains(['@', ':', '?', '#']) {
+            HIDDEN_URL.to_owned()
+        } else {
+            raw.to_owned()
         }
-        Ok(_) => raw.trim().to_owned(),
-        // Never echo something that might hold credentials in a form we cannot parse.
-        Err(_) if raw.contains('@') => "<unparsable address hidden>".into(),
-        Err(_) => raw.trim().to_owned(),
+    };
+    let Ok(mut parsed) = url::Url::parse(raw) else {
+        return opaque(raw.split_once("://").map_or(raw, |(_, rest)| rest));
+    };
+    if parsed.cannot_be_a_base() {
+        return opaque(&raw[parsed.scheme().len() + 1..]);
     }
+    let credentials = !parsed.username().is_empty() || parsed.password().is_some();
+    if !credentials && parsed.query().is_none() && parsed.fragment().is_none() {
+        return raw.to_owned();
+    }
+    if credentials && (parsed.set_username("***").is_err() || parsed.set_password(None).is_err()) {
+        return HIDDEN_URL.into();
+    }
+    if parsed.query().is_some() {
+        parsed.set_query(Some("***"));
+    }
+    if parsed.fragment().is_some() {
+        parsed.set_fragment(Some("***"));
+    }
+    parsed.to_string()
 }
 
 /// A value for messages: secrets never appear, URLs lose their credentials.
@@ -297,6 +322,14 @@ impl<'e> Ctx<'e> {
                 .then(|| raw.trim().to_owned());
         }
         Some(raw.trim().to_owned())
+    }
+
+    /// A named exception to "empty means unset": the key is set and empty,
+    /// which turns its feature off, as in 3.x.
+    pub fn off(&mut self, name: &'static str) -> bool {
+        let key = schema::key(name);
+        self.consulted.push(name);
+        key.empty_off && self.env.raw(name).is_some_and(|raw| raw.trim().is_empty())
     }
 
     pub fn text(&mut self, name: &'static str) -> Option<String> {

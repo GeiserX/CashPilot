@@ -33,8 +33,10 @@ assert_eq!(worker.advertised_url("10.0.0.2"), "http://10.0.0.2:8081");
 
 One grammar for every value: booleans are `1/0/true/false/yes/no/on/off` in
 any case, lists are comma-separated, URLs are parsed and may carry userinfo, a
-query and a fragment, and an empty value means unset. The exception is
-`CASHPILOT_UPGRADE_MODE`, where spaces alone keep updates locked, as in 3.x.
+query and a fragment, and an empty value means unset. Three exceptions keep
+their 3.x meaning: spaces alone in `CASHPILOT_UPGRADE_MODE` keep updates
+locked, and an empty `CASHPILOT_ACTIVITY_ASN_URL` or
+`CASHPILOT_ONCHAIN_URL_<CHAIN>` turns that download or chain off.
 
 A bad value refuses to start only where 3.x crashed on it. Otherwise the 3.x
 fallback stays and the start logs a warning. Errors name the key and the value
@@ -47,7 +49,8 @@ change.
 
 `secrets` resolves each secret from `<NAME>_FILE`, then the variable, and for
 the three stored keys their 3.x order with the stored file. A `Secret` never
-prints its value, and URLs in messages lose their user name and password.
+prints its value. URLs in messages lose their user name, password, query and
+fragment, and a value that cannot be taken apart shows as `<address hidden>`.
 Nothing in this crate writes a file: a missing key is reported as generated at
 start.
 

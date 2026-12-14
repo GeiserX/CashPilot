@@ -71,15 +71,21 @@ pub struct FenceExits {
 }
 
 impl FenceExits {
-    pub(crate) fn parse(raw: &str) -> Self {
+    /// The exits, and the entries that are neither a public IPv4 address nor
+    /// a DNS name. A repeated name is not an error.
+    pub(crate) fn parse(raw: &str) -> (Self, Vec<&str>) {
         let mut exits = Self::default();
+        let mut skipped = Vec::new();
         for entry in csv(raw) {
             match entry.parse::<IpAddr>() {
                 Ok(IpAddr::V4(addr)) if public_v4(addr) => {
                     exits.addresses.push(addr);
                     continue;
                 }
-                Ok(_) => continue,
+                Ok(_) => {
+                    skipped.push(entry);
+                    continue;
+                }
                 Err(_) => {}
             }
             let name = entry.trim_end_matches('.').to_ascii_lowercase();
@@ -88,12 +94,15 @@ impl FenceExits {
                 && name.rsplit_once('.').is_some_and(|(_, tld)| {
                     tld.len() >= 2 && tld.bytes().all(|b| b.is_ascii_alphabetic())
                 })
-                && !exits.names.contains(&name)
             {
-                exits.names.push(name);
+                if !exits.names.contains(&name) {
+                    exits.names.push(name);
+                }
+            } else {
+                skipped.push(entry);
             }
         }
-        exits
+        (exits, skipped)
     }
 }
 

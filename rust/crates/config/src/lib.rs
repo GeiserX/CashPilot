@@ -42,6 +42,8 @@ pub struct Loaded<T> {
     pub refusals: Vec<InvalidSetting>,
     /// Keys the parse consulted, in order.
     pub consulted: Vec<&'static str>,
+    /// Secrets the parse resolved, with their sources, for `check`.
+    pub resolved: Vec<(&'static str, secrets::Resolved)>,
 }
 
 impl<T> Loaded<T> {

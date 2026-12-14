@@ -43,14 +43,14 @@ fn each_role_consults_only_its_own_schema_keys() {
             .map(|key| key.name)
             .collect();
         // The version is built in and ignored names are only listed by
-        // `check`. The worker's migration and identity keys have their own readers.
+        // `check`. The worker's identity key has its own reader.
         let mut expected: BTreeSet<_> = schema::keys()
             .iter()
             .filter(|key| role.reads(key) && !key.secret && !key.current())
             .map(|key| key.name)
             .collect();
         if role == check::Role::Worker {
-            expected.extend(["CASHPILOT_MIGRATE_COMPOSE_VOLUMES", "CASHPILOT_UI_KEY"]);
+            expected.insert("CASHPILOT_UI_KEY");
             // A legacy name still works, and the old port still feeds the address.
             expected.remove("CASHPILOT_ALLOWED_VOLUME_ROOTS");
             expected.remove("CASHPILOT_PORT");
@@ -85,8 +85,8 @@ fn defaults_are_python_defaults_before_compose_interpolation() {
     assert!(!s.accept_unreadable_credentials && !s.allow_ephemeral_key);
     assert_eq!(s.ip_checks(None), IpChecks::Local);
     assert_eq!(
-        s.activity_asn_url,
-        "https://iptoasn.com/data/ip2asn-combined.tsv.gz"
+        s.activity_asn_url.as_deref(),
+        Some("https://iptoasn.com/data/ip2asn-combined.tsv.gz")
     );
     assert_eq!(w.name, "node");
     assert_eq!(w.ui_url, None);
@@ -130,10 +130,8 @@ fn empty_values_mean_unset() {
     // The version is built in; the variable no longer changes it.
     assert_eq!(s.common.version, "dev");
     assert_eq!(s.hostname_prefix, "cashpilot");
-    assert_eq!(
-        s.activity_asn_url,
-        "https://iptoasn.com/data/ip2asn-combined.tsv.gz"
-    );
+    // A named exception, as in 3.x: an empty ASN URL turns the download off.
+    assert_eq!(s.activity_asn_url, None);
     let w = worker(&[
         ("CASHPILOT_WORKER_NAME", ""),
         ("CASHPILOT_CONTAINER_DNS", " , "),
@@ -200,7 +198,9 @@ fn a_specific_bind_address_is_advertised() {
     assert_eq!(w.advertised_url("10.0.0.1"), "http://192.168.1.20:8081");
     let w = worker(&[("CASHPILOT_WORKER_BIND_ADDR", "fd00::20")]);
     assert_eq!(w.advertised_url("10.0.0.1"), "http://[fd00::20]:8081");
-    for any in ["0.0.0.0", "::"] {
+    // 3.x never advertised the bind address (app/worker_api.py), and the
+    // compose default binds 127.0.0.1, so loopback is not a specific address.
+    for any in ["0.0.0.0", "::", "127.0.0.1", "::1", "127.0.0.2"] {
         let w = worker(&[("CASHPILOT_WORKER_BIND_ADDR", any)]);
         assert_eq!(w.advertised_url("10.0.0.1"), "http://10.0.0.1:8081");
     }
@@ -642,7 +642,58 @@ fn diagnostics_omit_injected_values() {
     );
     assert_eq!(
         redact_url("https://user:pw@host/p?q#f"),
-        "https://***@host/p?q#f"
+        "https://***@host/p?***#***"
     );
-    assert_eq!(redact_url("not a url @ all"), "<unparsable address hidden>");
+    assert_eq!(redact_url("not a url @ all"), "<address hidden>");
+}
+
+// Review item 6: a list that skips bad entries says so, entry by entry.
+#[test]
+fn skipped_list_entries_are_reported() {
+    let warned = |pairs: &[(&str, &str)]| -> Vec<String> {
+        WorkerSettings::read(&Env::from_pairs(pairs.iter().copied()), "node")
+            .findings
+            .into_iter()
+            .filter(|f| f.level == Level::Warn)
+            .map(|f| f.message)
+            .collect()
+    };
+    let exits = warned(&[(
+        "CASHPILOT_FENCE_EXITS",
+        "1.1.1.1,10.0.0.1,bad_name!,a.example,A.EXAMPLE.",
+    )]);
+    assert_eq!(
+        exits,
+        [
+            "CASHPILOT_FENCE_EXITS: expected a public IPv4 address or a DNS name, got \"10.0.0.1\" (from the environment); that entry is skipped",
+            "CASHPILOT_FENCE_EXITS: expected a public IPv4 address or a DNS name, got \"bad_name!\" (from the environment); that entry is skipped",
+        ]
+    );
+    let mounts = warned(&[(
+        "CASHPILOT_PROXY_BIND_MOUNTS",
+        "/mnt/user/a,relative,, /mnt/user/b",
+    )]);
+    assert_eq!(mounts.len(), 2, "{mounts:?}");
+    assert!(mounts[0].contains("got \"relative\""), "{mounts:?}");
+    assert!(mounts[1].contains("got \" /mnt/user/b\""), "{mounts:?}");
+    let roots = warned(&[(
+        "CASHPILOT_ALLOWED_VOLUME_ROOTS",
+        "/mnt/user/a:relative:/etc/app:",
+    )]);
+    assert_eq!(roots.len(), 2, "{roots:?}");
+    let pairs = warned(&[(
+        "CASHPILOT_MIGRATE_COMPOSE_VOLUMES",
+        "a=b, =z,skip, old = new ",
+    )]);
+    assert_eq!(pairs.len(), 2, "{pairs:?}");
+    // Good lists stay quiet.
+    assert!(
+        warned(&[
+            ("CASHPILOT_FENCE_EXITS", "1.1.1.1,a.example"),
+            ("CASHPILOT_PROXY_BIND_MOUNTS", "/mnt/user/a,/srv/b/"),
+            ("CASHPILOT_ALLOWED_VOLUME_ROOTS", "/mnt/user/a:/srv/b"),
+            ("CASHPILOT_MIGRATE_COMPOSE_VOLUMES", "a=b,c=d"),
+        ])
+        .is_empty()
+    );
 }

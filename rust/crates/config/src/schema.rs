@@ -217,6 +217,9 @@ pub struct Key {
     /// What 3.x did with an explicit empty value, when that was not the default.
     /// 4.x treats every empty value as unset.
     pub blank: Option<&'static str>,
+    /// A named exception to "empty means unset": as in 3.x, an empty value
+    /// turns the feature off. `check` shows it as off and says nothing more.
+    pub empty_off: bool,
     pub meaning: Option<Meaning>,
 }
 
@@ -276,6 +279,7 @@ const fn key_(name: &'static str, label: &'static str, role: Role, ty: Type) -> 
         platforms: platform::STANDARD,
         example: "",
         blank: None,
+        empty_off: false,
         meaning: None,
     }
 }
@@ -625,8 +629,8 @@ static KEYS: &[Key] = &[
     Key {
         default: Default::Value("https://iptoasn.com/data/ip2asn-combined.tsv.gz"),
         invalid: Invalid::Deferred("the network-name download fails"),
-        blank: Some("no download"),
-        doc: "Where the IP-to-network table for the activity view comes from.",
+        empty_off: true,
+        doc: "Where the IP-to-network table for the activity view comes from. Set it empty to turn the download off.",
         example: "https://mirror.example/ip2asn.tsv.gz",
         ..key_(
             "CASHPILOT_ACTIVITY_ASN_URL",
@@ -636,15 +640,11 @@ static KEYS: &[Key] = &[
         )
     },
     Key {
-        invalid: Invalid::Deferred("reputation lookups fail"),
-        doc: "An optional IP reputation service for the IP checks.",
-        example: "https://reputation.example/check",
-        ..key_(
-            "CASHPILOT_IP_REPUTATION_URL",
-            "IP reputation URL",
-            Server,
-            Type::Url,
-        )
+        ty: Type::Url,
+        invalid: Invalid::Fallback("no lookups, so every address stays unknown"),
+        doc: "An optional ipapi-compatible URL template for the IP checks, such as `https://api.ipapi.is/?q={ip}&key=<key>`. HTTPS only. It can hold an API key, so it is treated as a secret.",
+        example: "https://reputation.example/check?q={ip}&key=example-key",
+        ..secret("CASHPILOT_IP_REPUTATION_URL", "IP reputation URL", Server)
     },
     Key {
         default: Default::Dashboard("local"),
@@ -776,7 +776,7 @@ static KEYS: &[Key] = &[
     },
     Key {
         invalid: Invalid::Fallback("not used for the worker address"),
-        doc: "The host address the worker port binds to. When it is a specific address, the worker also advertises `http://<address>:8081`.",
+        doc: "The host address the worker port binds to. When it is a specific address, not loopback or all addresses, the worker also advertises `http://<address>:8081`.",
         example: "192.168.1.20",
         platforms: platform::STANDARD | platform::VM,
         ..key_(
@@ -788,7 +788,7 @@ static KEYS: &[Key] = &[
     },
     Key {
         default: Default::Derived(
-            "`http://<CASHPILOT_WORKER_BIND_ADDR>:8081` for a specific bind address, else this machine's address on port 8081",
+            "`http://<CASHPILOT_WORKER_BIND_ADDR>:8081` for a specific bind address other than loopback, else this machine's address on port 8081",
         ),
         invalid: Invalid::Deferred("the dashboard cannot reach this worker"),
         doc: "The address the dashboard uses to reach this worker.",
@@ -1212,8 +1212,11 @@ static KEYS: &[Key] = &[
 
 const fn onchain(name: &'static str, label: &'static str, default: &'static str) -> Key {
     Key {
+        ty: Type::Url,
         default: Default::Value(default),
-        doc: "A chain endpoint for wallet balances. It can hold an API key, so it is treated as a secret.",
+        invalid: Invalid::Fallback("no lookups for that chain"),
+        empty_off: true,
+        doc: "A chain endpoint for wallet balances: an http or https base URL without a user name, a query or a fragment. Set it empty to turn that chain's lookups off. It can hold an API key in its path, so it is treated as a secret.",
         example: "https://rpc.example",
         ..secret(name, label, Server)
     }
