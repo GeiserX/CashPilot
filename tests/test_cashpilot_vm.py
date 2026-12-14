@@ -3715,7 +3715,7 @@ def test_real_guest_stop_rechecks_pid_before_signalling(case):
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
-@pytest.mark.parametrize("state", ["running", "stopped", "unknown"])
+@pytest.mark.parametrize("state", ["running", "stopped", "unknown", "unreadable-pid-file"])
 def test_status_reports_unknown_when_guest_identity_cannot_be_confirmed(state):
     # 0 -> running, 1 -> stopped, 2 -> unknown in both status.json and
     # cashpilot-vm status (text and --json). An unconfirmed QEMU PID must
@@ -3727,7 +3727,13 @@ def test_status_reports_unknown_when_guest_identity_cannot_be_confirmed(state):
             'P=$(stand_in); echo "$P" >"$RUN_DIR/qemu.pid"\n'
             'readlink() { if [ "$1" = "/proc/$P/exe" ]; then return 1; else command readlink "$@"; fi; }\n'
         ),
+        # A PID file that is there but cannot be read (status runs without root).
+        "unreadable-pid-file": (
+            'P=$(stand_in); echo "$P" >"$RUN_DIR/qemu.pid"\n'
+            'cat() { if [ "$1" = "$RUN_DIR/qemu.pid" ]; then return 1; else command cat "$@"; fi; }\n'
+        ),
     }[state]
+    want = "unknown" if state == "unreadable-pid-file" else state
     body = (
         'trap \'for q in $(cat "$T/stand-ins" 2>/dev/null); do builtin kill -9 "$q" 2>/dev/null || true; done; rm -rf "$T"\' EXIT\n'
         + "load_conf() { :; }; tap_state() { echo down; }; tap_up() { return 1; }\n"
@@ -3748,13 +3754,13 @@ def test_status_reports_unknown_when_guest_identity_cannot_be_confirmed(state):
     cj_raw, text_raw = rest.split("===CLI_TEXT===\n", 1)
     sj = json.loads(sj_raw)
     cj = json.loads(cj_raw)
-    assert sj["guest"] == state, sj
-    assert cj["guest"] == state, cj
-    if state == "running":
+    assert sj["guest"] == want, sj
+    assert cj["guest"] == want, cj
+    if want == "running":
         assert isinstance(cj["rss_mb"], int), cj
     else:
         assert cj["rss_mb"] is None, cj
-    assert any(ln.startswith(f"  guest:  {state}") for ln in text_raw.splitlines()), text_raw
+    assert any(ln.startswith(f"  guest:  {want}") for ln in text_raw.splitlines()), text_raw
 
 
 def test_remove_does_not_take_a_process_that_only_names_the_guest_for_a_running_guest():

@@ -4518,7 +4518,7 @@ cmd_status() {
   case "$grc" in
     0)
       guest=running
-      rss=$(awk '/^VmRSS:/ {print int($2 / 1024)}' "/proc/$pid/status" 2>/dev/null)
+      rss=$(awk '/^VmRSS:/ {print int($2 / 1024)}' "/proc/$pid/status" 2>/dev/null) || rss=""
       ;;
     1) guest=stopped ;;
     *) guest=unknown ;;
