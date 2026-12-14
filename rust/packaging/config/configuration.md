@@ -79,8 +79,8 @@ Every setting is an environment variable, declared once in the configuration sch
 | `CASHPILOT_UI_URL` | unset | an http or https URL | warns; the worker cannot report | The dashboard this worker reports to, such as `http://192.168.1.10:8080`. Unset, the worker does not report, as in Desktop mode. |
 | `CASHPILOT_ENROLL_TOKEN` | unset | a secret | an unreadable or empty `_FILE` refuses to start | A one-time enrolment token from Add a box. You can remove it after the first claim. Also read from the file named by `CASHPILOT_ENROLL_TOKEN_FILE`. |
 | `CASHPILOT_WORKER_NAME` | the host name | text | warns and uses unset | The name the dashboard shows for this box. |
-| `CASHPILOT_WORKER_BIND_ADDR` | unset | an IP address | warns and uses not used for the worker address | The host address the worker port binds to. When it is a specific address, not loopback or all addresses, the worker also advertises `http://<address>:8081`. |
-| `CASHPILOT_WORKER_URL` | `http://<CASHPILOT_WORKER_BIND_ADDR>:8081` for a specific bind address other than loopback, else this machine's address on port 8081 | an http or https URL | warns; the dashboard cannot reach this worker | The address the dashboard uses to reach this worker. |
+| `CASHPILOT_WORKER_BIND_ADDR` | unset | an IP address | warns; Docker cannot publish the worker port | The host address the compose file publishes the worker port on. The worker never advertises it; set `CASHPILOT_WORKER_URL` for that. |
+| `CASHPILOT_WORKER_URL` | this machine's address on port 8081 | an http or https URL | warns; the dashboard cannot reach this worker | The address the dashboard uses to reach this worker. |
 | `CASHPILOT_SECURE_VM_OF` | unset | text | warns and uses unset | Set by the Secure VM installer: the id of the box this VM serves. |
 | `CASHPILOT_MINERS` | unset | a comma-separated list | warns and skips the bad entries | AxeOS and cgminer addresses on the LAN, comma-separated, such as `axeos://192.168.1.50,cgminer://192.168.1.51:4028`. |
 | `CASHPILOT_WORKER_NETWORK` | detected from the hardware | `residential`, `hosting` | warns and uses detected | `residential` or `hosting`, when detection gets it wrong. |

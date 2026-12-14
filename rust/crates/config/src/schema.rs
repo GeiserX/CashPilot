@@ -775,8 +775,8 @@ static KEYS: &[Key] = &[
         ..key_("CASHPILOT_WORKER_NAME", "Box name", Worker, Type::Text)
     },
     Key {
-        invalid: Invalid::Fallback("not used for the worker address"),
-        doc: "The host address the worker port binds to. When it is a specific address, not loopback or all addresses, the worker also advertises `http://<address>:8081`.",
+        invalid: Invalid::Deferred("Docker cannot publish the worker port"),
+        doc: "The host address the compose file publishes the worker port on. The worker never advertises it; set `CASHPILOT_WORKER_URL` for that.",
         example: "192.168.1.20",
         platforms: platform::STANDARD | platform::VM,
         ..key_(
@@ -787,9 +787,7 @@ static KEYS: &[Key] = &[
         )
     },
     Key {
-        default: Default::Derived(
-            "`http://<CASHPILOT_WORKER_BIND_ADDR>:8081` for a specific bind address other than loopback, else this machine's address on port 8081",
-        ),
+        default: Default::Derived("this machine's address on port 8081"),
         invalid: Invalid::Deferred("the dashboard cannot reach this worker"),
         doc: "The address the dashboard uses to reach this worker.",
         example: "http://192.168.1.20:8081",
