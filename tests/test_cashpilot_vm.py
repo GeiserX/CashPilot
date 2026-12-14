@@ -35,8 +35,9 @@ needs_flock = pytest.mark.skipif(shutil.which("flock") is None, reason="the link
 # that has it (a child that changed its user cannot show its environment).
 # A PID that is gone counts only when this test said it started it
 # (cpvm_spawned), the guard saw it alive as the test's before, or it is the
-# calling shell's own last background job ($!); a made-up PID never is. pkill only with one numeric -P of this test, and never
-# inverted. Anything else gets no signal: the call goes to the test's log,
+# calling shell's own last background job ($!); a made-up PID never is.
+# pkill only as pkill -P PARENT [-x NAME], with a parent of this test.
+# Anything else gets no signal: the call goes to the test's log,
 # and the test fails. kill -0 and kill -l send nothing. A test that needs a
 # kill of a made-up PID stubs kill itself.
 _KILL_GUARD = r"""
@@ -70,7 +71,8 @@ cpvm_guard_refuse() {
   return 1
 }
 # kill [-s SIG | -n NUM | -SIG] [--] TARGET...: one signal at most, and
-# every word after it a target, a negative one (a process group) too.
+# every word after it a target, a negative one (a process group) too. Bash
+# reads one signal option only, so kill -0 -9 PID sends nothing.
 kill() {
   local args=("$@") i=0 sig0=0 a
   case "${1:-}" in -l | -L) builtin kill "$@"; return ;; esac
@@ -89,19 +91,13 @@ kill() {
   done
   builtin kill "$@"
 }
+# pkill -P PARENT [-x NAME]: the one shape the script and the tests use,
+# these words in this order and nothing else, PARENT a process of this test
+# and NAME a plain program name. A list of what to refuse missed a new form
+# each time: an abbreviated --inv, a -- before -P, a bundled -fP 1 after it.
 pkill() {
-  local a next=0 parents=0 parent=""
-  for a in "$@"; do
-    if [ "$next" = 1 ]; then parent=$a; parents=$((parents + 1)); next=0; continue; fi
-    case "$a" in
-      -P | --parent) next=1 ;;
-      -P?* | --parent=*) parent=${a#-P}; parent=${parent#--parent=}; parents=$((parents + 1)) ;;
-      --inverse) cpvm_guard_refuse "pkill $*"; return 1 ;;
-      --*) ;;
-      -*v*) cpvm_guard_refuse "pkill $*"; return 1 ;;
-    esac
-  done
-  if [ "$parents" = 1 ] && cpvm_guard_own "$parent"; then
+  if { [ "$#" = 2 ] || { [ "$#" = 4 ] && [ "$3" = -x ] && [[ "$4" =~ ^[A-Za-z0-9_.][A-Za-z0-9_.+-]*$ ]]; }; } &&
+    [ "$1" = -P ] && cpvm_guard_own "$2"; then
     "$CPVM_REAL_PKILL" "$@"
     return
   fi
@@ -219,6 +215,59 @@ r kill -9 "$e"
         f"kill -9 {gone}=1",
     ], out.stdout + out.stderr
     assert log.read_text().splitlines() == [*refused, f"kill -9 {gone}"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+def test_the_pkill_guard_passes_only_its_one_shape(tmp_path):
+    # Each refused call is one a list of refusals let through: an abbreviated
+    # --inverse, a -- that makes -P$$ the pattern, a bundled -fP 1 that sets
+    # the parent to init. The real pkill is a recorder here, so a guard that
+    # lets one through signals nothing on the test box. The shapes the script
+    # and the tests use still pass, and each reaches pkill unchanged.
+    log, ran = tmp_path / "refused", tmp_path / "ran"
+    fake = tmp_path / "pkill"
+    fake.write_text(f'#!/bin/sh\necho "$*" >>{ran}\n')
+    fake.chmod(0o755)
+    body = r"""
+r() { "$@" 2>/dev/null; echo "$*=$?"; }
+echo "$$"
+r pkill --inv -P "$$" -x nothing
+r pkill -- -P"$$"
+r pkill -P "$$" -fP 1 nothing
+r pkill -P"$$" -x nothing
+r pkill --parent "$$" -x nothing
+r pkill -P "$$" -x -nothing
+r pkill -x nothing -P "$$"
+r pkill -P "$$" -x nothing extra
+r pkill -9 -P "$$"
+r pkill -P "$$"
+r pkill -P "$$" -x ip
+"""
+    out = subprocess.run(
+        ["bash", "-c", body],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "CPVM_KILL_LOG": str(log), "CPVM_REAL_PKILL": str(fake)},
+    )
+    refused = [
+        "pkill --inv -P $$ -x nothing",
+        "pkill -- -P$$",
+        "pkill -P $$ -fP 1 nothing",
+        "pkill -P$$ -x nothing",
+        "pkill --parent $$ -x nothing",
+        "pkill -P $$ -x -nothing",
+        "pkill -x nothing -P $$",
+        "pkill -P $$ -x nothing extra",
+        "pkill -9 -P $$",
+    ]
+    passed = ["-P $$", "-P $$ -x ip"]
+    shell, *lines = out.stdout.splitlines()
+    refused = [c.replace("$$", shell) for c in refused]
+    passed = [c.replace("$$", shell) for c in passed]
+    assert lines == [c + "=1" for c in refused] + [f"pkill {c}=0" for c in passed], out.stdout + out.stderr
+    assert log.read_text().splitlines() == refused
+    assert ran.read_text().splitlines() == passed
 
 
 def test_the_script_signals_only_through_kill_and_pkill_by_name():
