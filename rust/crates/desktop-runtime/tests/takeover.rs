@@ -25,8 +25,9 @@ use cashpilot_desktop_runtime::{
     },
     paths::{TargetOs, resolve_app_dir_for, safe_data_dir, safe_data_dir_for_delete},
     uninstall::{
-        FirewallRemoval, MANUAL_DOCKER_REMOVE_CMD, ProcessIdentity, UninstallHooks,
-        UninstallOptions, firewall_rule_name, run_uninstall,
+        FirewallRemoval, LiveUninstallHooks, MANUAL_DOCKER_REMOVE_CMD, ProcessIdentity,
+        ProcessProbe, UninstallHooks, UninstallOptions, firewall_rule_name,
+        remove_native_earners_with_hooks, run_uninstall,
     },
     upgrade::{
         BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupManifest, BackupState, MIGRATIONS_LOG_FILE,
@@ -227,6 +228,7 @@ struct FakeUninstallHooks {
     secure_vm: Option<PathBuf>,
     home: PathBuf,
     live_identities: BTreeMap<i32, ProcessIdentity>,
+    unreadable_pids: BTreeMap<i32, String>,
     firewall_not_found: bool,
 }
 
@@ -238,6 +240,7 @@ impl FakeUninstallHooks {
             secure_vm,
             home,
             live_identities: BTreeMap::new(),
+            unreadable_pids: BTreeMap::new(),
             firewall_not_found: false,
         }
     }
@@ -250,6 +253,11 @@ impl FakeUninstallHooks {
                 create_time_ms,
             },
         );
+        self
+    }
+
+    fn with_unreadable_process(mut self, pid: i32, reason: &str) -> Self {
+        self.unreadable_pids.insert(pid, reason.to_owned());
         self
     }
 
@@ -280,8 +288,14 @@ impl UninstallHooks for FakeUninstallHooks {
         Ok(vec!["cashpilot-honeygain".to_owned()])
     }
 
-    fn process_identity(&self, pid: i32) -> Option<ProcessIdentity> {
-        self.live_identities.get(&pid).cloned()
+    fn process_identity(&self, pid: i32) -> ProcessProbe {
+        if let Some(reason) = self.unreadable_pids.get(&pid) {
+            return ProcessProbe::Unreadable(reason.clone());
+        }
+        match self.live_identities.get(&pid) {
+            Some(id) => ProcessProbe::Alive(id.clone()),
+            None => ProcessProbe::NotFound,
+        }
     }
 
     fn process_alive(&self, pid: i32) -> bool {
@@ -1602,4 +1616,113 @@ fn item7_corrupt_native_state_is_tolerated_and_empty_manifest_is_rejected() {
         ),
         "empty manifest must NOT be treated as Complete"
     );
+}
+
+#[test]
+fn c1a_f2_live_process_probe_matches_child_and_stops_via_go_state_json() {
+    use std::process::Command;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let before_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+        - 5_000;
+
+    #[cfg(unix)]
+    let mut child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+    #[cfg(windows)]
+    let mut child = Command::new("cmd")
+        .args(["/C", "timeout", "/T", "30", "/NOBREAK"])
+        .spawn()
+        .unwrap();
+
+    let pid = child.id() as i32;
+    let hooks = LiveUninstallHooks;
+    assert!(hooks.process_alive(pid), "spawned child must be alive");
+
+    let probed = hooks.process_identity(pid);
+    let ProcessProbe::Alive(id) = probed else {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("live OS probe must return ProcessProbe::Alive for spawned child, got {probed:?}");
+    };
+    assert!(!id.exe_path.is_empty());
+    let after_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+        + 5_000;
+    assert!(
+        id.create_time_ms >= before_ms && id.create_time_ms <= after_ms,
+        "create_time_ms {} out of expected Unix ms range [{before_ms}, {after_ms}]",
+        id.create_time_ms
+    );
+
+    // Write a Go 2.3-format native/state.json with this child's exact exePath + createTime
+    // and verify live uninstall stops the real child and removes its folder + state.json.
+    let tmp = TempDir::new().unwrap();
+    let earner_dir = tmp.path().join("native").join("demo-earner");
+    fs::create_dir_all(&earner_dir).unwrap();
+    fs::write(earner_dir.join("marker.txt"), b"earner-data").unwrap();
+    let state_json = serde_json::json!({
+        "entries": {
+            "demo-earner": {
+                "slug": "demo-earner",
+                "binPath": id.exe_path,
+                "pid": pid,
+                "exePath": id.exe_path,
+                "createTime": id.create_time_ms,
+                "env": []
+            }
+        }
+    });
+    fs::write(
+        tmp.path().join("native").join("state.json"),
+        serde_json::to_vec(&state_json).unwrap(),
+    )
+    .unwrap();
+
+    let summary = remove_native_earners_with_hooks(tmp.path(), &hooks).unwrap();
+    let _ = child.wait();
+    assert_eq!(summary.removed, vec!["demo-earner".to_owned()]);
+    assert!(!earner_dir.exists());
+    assert!(!tmp.path().join("native").join("state.json").exists());
+
+    // Fail-closed rule ("can't tell -> refuse"): unreadable process identity must report
+    // a FAILURE, keep the earner folder and state.json, and exit non-zero (never "did not match" + exit 0).
+    let tmp_unreadable = TempDir::new().unwrap();
+    let kept_dir = tmp_unreadable.path().join("native").join("mystery-earner");
+    fs::create_dir_all(&kept_dir).unwrap();
+    let state_path = tmp_unreadable.path().join("native").join("state.json");
+    fs::write(
+        &state_path,
+        r#"{"entries":{"mystery-earner":{"slug":"mystery-earner","binPath":"/usr/bin/earner","pid":7777,"exePath":"/usr/bin/earner","createTime":1700000000000}}}"#,
+    )
+    .unwrap();
+    let unreadable_hooks = FakeUninstallHooks::new(PathBuf::from("/Users/test"), None, false)
+        .with_unreadable_process(7777, "EPERM reading process identity");
+    let helper = FakeHelper::default();
+    let kc = FakeKeychain::default();
+    let report = run_uninstall(
+        tmp_unreadable.path(),
+        &UninstallOptions {
+            remove_earners: true,
+            delete_data: false,
+        },
+        &helper,
+        &kc,
+        &unreadable_hooks,
+    );
+    assert_eq!(report.exit_code, 1, "unreadable identity must exit non-zero");
+    assert!(
+        report
+            .failures
+            .iter()
+            .any(|f| f.contains("cannot verify process identity")),
+        "expected failure message, got: {:?}",
+        report.failures
+    );
+    assert!(kept_dir.exists(), "earner folder must be kept on identity failure");
+    assert!(state_path.exists(), "state.json must be kept on identity failure");
 }
