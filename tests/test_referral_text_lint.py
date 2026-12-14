@@ -1006,6 +1006,11 @@ def test_a_citation_attribute_split_over_two_lines_fails(tmp_path):
         ("https://dashboard.honeygain.com/payout#invite/SERGI0", "carries the referral code"),
         ("https://dashboard.honeygain.com/payout#tab?code=%53ERGI0", "carries the referral code"),
         ("https://dashboard.honeygain.com/payout#ref=OTHER", "has a fragment that names a signup"),
+        ("https://dashboard.honeygain.com/#/payout?x=1#SERGI0", "carries the referral code"),
+        ("https://dashboard.honeygain.com/#/payout?x=1#code=SERGI0", "carries the referral code"),
+        ("https://dashboard.honeygain.com/payout#section#SERGI0", "carries the referral code"),
+        ("https://dashboard.honeygain.com/payout?x=a%23SERGI0", "carries the referral code"),
+        ("https://dashboard.honeygain.com/payout?x=a+SERGI0", "carries the referral code"),
     ],
 )
 def test_a_dashboard_url_is_never_the_signup_or_the_code(url, says):

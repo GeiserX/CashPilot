@@ -66,7 +66,7 @@ import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from urllib.parse import parse_qsl, unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, unquote_plus, urlsplit
 
 import yaml
 
@@ -543,14 +543,14 @@ def _fragment_pairs(link: CanonicalURL) -> list[tuple[str, str]]:
 
 
 def _carries_code(link: CanonicalURL, code: str) -> bool:
-    """Whether a host label, a path, route or fragment segment, or a query or
-    fragment name or value, is the code."""
-    parts = [*link.host.split("."), *link.path.split("/"), *(link.route or "").split("/")]
-    for query in (link.query, link.route_query):
-        parts += [part for pair in parse_qsl(query, keep_blank_values=True) for part in pair]
-    if link.route is None and link.fragment:
-        parts += re.split(r"[/?&=]", _decode_unreserved(link.fragment))
-    return any(_decode_unreserved(part).casefold() == code.casefold() for part in parts)
+    """Whether any whole segment of the link is the code: a host label, a
+    path, route or fragment segment, or a query or fragment name or value.
+    Every part is fully percent-decoded, then cut at each character that is
+    not a letter, digit, "_" or "-", so no delimiter ("#", "?", "&", "=",
+    "/", ".") can hide the code inside a longer segment."""
+    whole = re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(code)}(?![A-Za-z0-9_-])", re.IGNORECASE)
+    fields = (link.host, link.path, link.query, link.route or "", link.route_query, link.fragment)
+    return any(whole.search(unquote_plus(field)) for field in fields)
 
 
 def check_account_link(where: str, url: str, provider: Provider) -> list[str]:
