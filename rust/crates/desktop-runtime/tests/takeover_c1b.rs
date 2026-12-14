@@ -2424,3 +2424,317 @@ fn m5_first_scan_and_presignal_reread_guards_proven_independently() {
         "Guard A must skip already-recorded 4001 without pre-signal re-probe (kills M5)"
     );
 }
+
+// ---------------------------------------------------------------------------
+// c1b SHIP-WITH-FIXES tests (N1, N2, N4)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn n1_relaunched_2x_helper_at_different_path_refuses_old_helper_alive() {
+    // Repro for N1: registered 2.x exe is `.../CashPilot-2.3.0/...`, own 3.0 exe is
+    // `.../CashPilot-3.0.0/...`. When Step 6 signals the old 2.3.0 helper, its OS
+    // supervisor immediately relaunches the 2.3.0 exe with a NEW pid and
+    // start_time_ms >= own_start_time_ms. Takeover MUST refuse `old_helper_alive`
+    // and MUST NOT migrate!
+    struct Relaunching2xTable {
+        own_exe: String,
+        old_exe: String,
+        own_start: i64,
+        state: Mutex<BTreeMap<u32, (String, i64)>>,
+        next_pid: AtomicU64,
+    }
+
+    impl ProcessTable for Relaunching2xTable {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(self.state.lock().unwrap().keys().copied().collect())
+        }
+
+        fn probe(&self, pid: u32) -> ProcProbe {
+            match self.state.lock().unwrap().get(&pid) {
+                Some((exe, st)) => ProcProbe::Alive(ProcIdentity {
+                    exe_path: exe.clone(),
+                    start_time_ms: *st,
+                }),
+                None => ProcProbe::Gone,
+            }
+        }
+
+        fn signal(&self, pid: u32, _sig: StopSignal) -> Result<(), String> {
+            let mut g = self.state.lock().unwrap();
+            if let Some((exe, _)) = g.remove(&pid)
+                && exe == self.old_exe
+            {
+                // Supervisor immediately relaunches the 2.3.0 binary with start_time >= own_start!
+                let new_pid = self.next_pid.fetch_add(1, Ordering::SeqCst) as u32;
+                g.insert(new_pid, (self.old_exe.clone(), self.own_start + 50));
+            }
+            Ok(())
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    let cfg_before = fs::read(tmp.path().join("config.json")).unwrap();
+    let db_before = fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
+
+    let old_exe = "/Applications/CashPilot-2.3.0/CashPilotClub";
+    let own_exe = "/Applications/CashPilot-3.0.0/CashPilotClub";
+    let mut initial = BTreeMap::new();
+    initial.insert(5100, (own_exe.to_owned(), 5000));
+    initial.insert(5101, (old_exe.to_owned(), 1000));
+    let procs = Relaunching2xTable {
+        own_exe: own_exe.to_owned(),
+        old_exe: old_exe.to_owned(),
+        own_start: 5000,
+        state: Mutex::new(initial),
+        next_pid: AtomicU64::new(5200),
+    };
+    let _ = &procs.own_exe;
+
+    let env = BTreeMap::new();
+    let reg = FakeRegistrar::with_2x(old_exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::MacOs,
+        tmp.path(),
+        None,
+        &env,
+        5100,
+        Some(1),
+        own_exe,
+        5000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    )
+    .with_timeouts(
+        Duration::from_secs(5),
+        Duration::from_millis(20),
+        Duration::from_millis(5),
+    );
+
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused);
+    assert_eq!(out.reason, "old_helper_alive");
+    assert!(
+        !out.migrated,
+        "must NOT migrate while relaunched 2.x helper runs"
+    );
+    assert_eq!(
+        fs::read(tmp.path().join("config.json")).unwrap(),
+        cfg_before
+    );
+    assert_eq!(
+        fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap(),
+        db_before
+    );
+}
+
+#[test]
+fn n2_corrupt_3x_processes_never_overwrites_done_or_takeover_json_outside_lock() {
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+
+    // Case A: takeover.json is ALREADY `done`, and 3x-processes.json is corrupt.
+    // Must stay `done` (self-record error is only a warning) and NEVER overwrite takeover.json!
+    {
+        let tmp = TempDir::new().unwrap();
+        let key = generate_master_key();
+        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        let env = BTreeMap::new();
+        let procs = FakeProcessTable::default();
+        procs.insert_alive(5200, exe, 5000);
+        let reg = FakeRegistrar::with_2x(exe);
+        let kc = FakeKeychain::with_master_key(&key);
+        let clock = FakeClock::instant();
+
+        let ctx1 = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            tmp.path(),
+            None,
+            &env,
+            5200,
+            Some(1),
+            exe,
+            5000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        assert_eq!(takeover::run(&ctx1).unwrap().state, TakeoverState::Done);
+        let done_bytes = fs::read(tmp.path().join(TAKEOVER_STATE_REL)).unwrap();
+
+        // Corrupt 3x-processes.json AFTER takeover is done.
+        fs::write(
+            tmp.path().join(TAKEOVER_RUN_DIR).join(PROCESSES_3X_FILE),
+            b"{corrupt",
+        )
+        .unwrap();
+
+        let out2 = takeover::run(&ctx1).unwrap();
+        assert_eq!(
+            out2.state,
+            TakeoverState::Done,
+            "corrupt 3x-processes.json after Done must NOT turn takeover into Refused"
+        );
+        assert_eq!(
+            fs::read(tmp.path().join(TAKEOVER_STATE_REL)).unwrap(),
+            done_bytes,
+            "takeover.json must not be overwritten when already Done"
+        );
+    }
+
+    // Case B: takeover.json is NOT done (absent), and 3x-processes.json is corrupt.
+    // Must refuse `old_helper_alive` naming 3x-processes.json and safe repair,
+    // and MUST NOT write/overwrite takeover.json outside `.takeover.lock`!
+    {
+        let tmp = TempDir::new().unwrap();
+        let key = generate_master_key();
+        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        let run_dir = tmp.path().join(TAKEOVER_RUN_DIR);
+        fs::create_dir_all(&run_dir).unwrap();
+        fs::write(run_dir.join(PROCESSES_3X_FILE), b"{corrupt").unwrap();
+
+        let env = BTreeMap::new();
+        let procs = FakeProcessTable::default();
+        procs.insert_alive(5210, exe, 5000);
+        let reg = FakeRegistrar::with_2x(exe);
+        let kc = FakeKeychain::with_master_key(&key);
+        let clock = FakeClock::instant();
+
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            tmp.path(),
+            None,
+            &env,
+            5210,
+            Some(1),
+            exe,
+            5000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(out.state, TakeoverState::Refused);
+        assert_eq!(out.reason, "old_helper_alive");
+        assert!(
+            out.detail.contains("3x-processes.json") && out.detail.contains("remove"),
+            "refusal detail must name 3x-processes.json and safe repair, got: {}",
+            out.detail
+        );
+        assert!(
+            !tmp.path().join(TAKEOVER_STATE_REL).exists(),
+            "must NOT write takeover.json outside .takeover.lock"
+        );
+    }
+}
+
+#[test]
+fn n4_macos_probe_returns_real_exe_not_argv0() {
+    #[cfg(unix)]
+    {
+        use cashpilot_desktop_runtime::process_probe::{LiveProcessProbe, probe_pid};
+        use std::os::unix::process::CommandExt;
+        use std::process::Command;
+
+        let mut child = Command::new("/bin/sleep")
+            .arg0("/tmp/i-am-argv0")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        let probed = probe_pid(pid);
+        let _ = child.kill();
+        let _ = child.wait();
+
+        let LiveProcessProbe::Alive(id) = probed else {
+            panic!("expected Alive for spawned /bin/sleep, got {probed:?}");
+        };
+        assert_ne!(
+            id.exe_path, "/tmp/i-am-argv0",
+            "probe must return real executable path, never argv[0]"
+        );
+        assert!(
+            id.exe_path.ends_with("/sleep"),
+            "expected real /bin/sleep path, got {}",
+            id.exe_path
+        );
+    }
+}
+
+#[test]
+fn n4_pending_written_immediately_on_lock_acquisition() {
+    // Observe `data/takeover.json` inside `registrar.registered_exe()` (called in Step 6,
+    // before Step 7/8) to prove `pending` was written immediately when `.takeover.lock` was taken.
+    struct PendingObservingRegistrar {
+        app_dir: PathBuf,
+        exe: String,
+        saw_pending: Mutex<bool>,
+    }
+
+    impl HelperRegistrar for PendingObservingRegistrar {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            if let Some(rec) = read_takeover_record(&self.app_dir)
+                && rec.state == TakeoverState::Pending
+            {
+                *self.saw_pending.lock().unwrap() = true;
+            }
+            Ok(Some(self.exe.clone()))
+        }
+
+        fn rewrite_in_place(
+            &self,
+            _exec_path: &str,
+            _args: &[String],
+            _force_reload: bool,
+        ) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Rewritten)
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    let exe = "/usr/bin/cashpilot-desktop";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(5400, exe, 5000);
+    let reg = PendingObservingRegistrar {
+        app_dir: tmp.path().to_path_buf(),
+        exe: exe.to_owned(),
+        saw_pending: Mutex::new(false),
+    };
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::Linux,
+        tmp.path(),
+        None,
+        &env,
+        5400,
+        Some(1),
+        exe,
+        5000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done);
+    assert!(
+        *reg.saw_pending.lock().unwrap(),
+        "takeover.json must be `pending` immediately after lock acquisition"
+    );
+}

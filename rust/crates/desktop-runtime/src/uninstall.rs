@@ -449,10 +449,24 @@ impl UninstallHooks for LiveUninstallHooks {
                 },
                 |name| {
                     // Exact `-eq $env:CP_FW_RULE` filter avoids PowerShell wildcard expansion in `-DisplayName`.
+                    // N5: Verify via HNetCfg.FwPolicy2 COM lookup that the rule is actually gone before
+                    // returning exit 0 (never report Removed if the rule still exists).
                     let script = "$ErrorActionPreference = 'Stop'\n\
                          $ProgressPreference = 'SilentlyContinue'\n\
                          $rules = Get-NetFirewallRule -ErrorAction Stop | Where-Object { $_.DisplayName -eq $env:CP_FW_RULE }\n\
-                         if ($rules) { $rules | Remove-NetFirewallRule -ErrorAction Stop }\n";
+                         if ($rules) { $rules | Remove-NetFirewallRule -ErrorAction Stop }\n\
+                         $fw = New-Object -ComObject HNetCfg.FwPolicy2\n\
+                         $stillThere = $true\n\
+                         try {\n\
+                           $null = $fw.Rules.Item($env:CP_FW_RULE)\n\
+                         } catch {\n\
+                           $notFound = $false\n\
+                           for ($e = $_.Exception; $e; $e = $e.InnerException) {\n\
+                             if ($e.HResult -eq -2147024894) { $notFound = $true; break }\n\
+                           }\n\
+                           if ($notFound) { $stillThere = $false } else { throw }\n\
+                         }\n\
+                         if ($stillThere) { throw 'firewall rule still present after removal' }\n";
                     run_powershell_status(script, &[("CP_FW_RULE", name)])
                 },
             )

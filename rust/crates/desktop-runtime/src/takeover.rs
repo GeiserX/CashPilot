@@ -655,18 +655,34 @@ where
 
 /// Execute the unified Desktop 3.0 takeover (`C1B-SPEC.md` steps 0–9).
 pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
-    // Step 0: Self-record BEFORE step 1 so concurrent 3.0 processes never stop each other.
-    // Finding 4: Refuse with `old_helper_alive` if own start time is unreadable or
-    // `3x-processes.json` is corrupt/unreadable.
-    if let Err(err) = record_self_process(ctx) {
-        return refuse(ctx, "old_helper_alive", err, Vec::new());
-    }
-
-    // Step 1: Read existing takeover state.
+    // Step 1 (checked first per N2): if takeover is already `done`, a self-record
+    // error is only a warning and must NEVER overwrite `takeover.json`.
     if let Some(rec) = read_takeover_record(ctx.app_dir)
         && rec.state == TakeoverState::Done
     {
+        if let Err(err) = record_self_process(ctx) {
+            eprintln!("CashPilotClub Desktop warning: could not update 3x-processes.json: {err}");
+        }
         return verify_registration_when_done(ctx, &rec);
+    }
+
+    // Step 0: Self-record BEFORE acquiring lock/scanning so concurrent 3.0 processes
+    // never stop each other.
+    // Finding 4 + N2: If own start time is unreadable or `3x-processes.json` is
+    // corrupt/unreadable, refuse with `old_helper_alive` naming the file and safe
+    // repair WITHOUT overwriting `takeover.json` outside `.takeover.lock`.
+    if let Err(err) = record_self_process(ctx) {
+        let detail = format!(
+            "{err}; safe repair: once no other CashPilot 3.0 process is running, remove {TAKEOVER_RUN_DIR}/{PROCESSES_3X_FILE} and restart"
+        );
+        return Ok(TakeoverOutcome {
+            state: TakeoverState::Refused,
+            reason: "old_helper_alive".to_owned(),
+            detail,
+            registration: RegistrationStatus::Unchanged,
+            migrated: false,
+            stopped_pids: Vec::new(),
+        });
     }
 
     // Step 3 (taken before Step 2 fresh-install write per Finding 15 so two fresh-install
@@ -1069,9 +1085,11 @@ fn step_stop_old_helpers(
         if !matches_any_target(&id.exe_path, &targets, ctx.os) {
             continue;
         }
-        // Finding 3: Never signal a process whose start time is at or after our own
-        // (an old 2.x helper started before the update, so strictly before us).
-        if id.start_time_ms >= ctx.own_start_time_ms {
+        // Finding 3 + N1: Never signal a process started at or after our own start time
+        // ONLY when it runs our own 3.0 executable path. A 2.x helper relaunched by its
+        // supervisor from a different path is NOT exempt!
+        if id.start_time_ms >= ctx.own_start_time_ms && same_path(&id.exe_path, ctx.own_exe, ctx.os)
+        {
             continue;
         }
         if is_recorded_3x(&recorded, pid, id.start_time_ms) {
@@ -1160,7 +1178,8 @@ fn step_stop_old_helpers(
                     ));
                 }
                 if matches_any_target(&id.exe_path, &targets, ctx.os)
-                    && id.start_time_ms < ctx.own_start_time_ms
+                    && (id.start_time_ms < ctx.own_start_time_ms
+                        || !same_path(&id.exe_path, ctx.own_exe, ctx.os))
                     && !is_recorded_3x(&recorded_after, pid, id.start_time_ms)
                 {
                     return Err((
