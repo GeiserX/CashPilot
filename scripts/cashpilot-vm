@@ -167,6 +167,8 @@ STATUS_DIR=/run/cashpilot-vm-status
 # Where `ip netns exec` finds per-namespace files such as resolv.conf.
 NETNS_ETC=/etc/netns
 NSSWITCH_CONF=/etc/nsswitch.conf
+# The accounts file useradd writes, where guest_qemu_pids looks first.
+PASSWD_FILE=/etc/passwd
 is_desktop() { [ "${DESKTOP:-0}" = 1 ]; }
 
 # ---------------------------------------------------------------------------
@@ -723,9 +725,22 @@ guest_qemu_pids() {
       continue
     fi
     if [ "$uid" != 0 ]; then
-      # From the file useradd wrote it to: no name service to answer for it.
+      # From the file useradd wrote it to, else from the name service, which
+      # is where QEMU's getpwnam found it: an account install found there
+      # (ensure_user takes any that `id` knows) has its QEMU counted too. No
+      # such account anywhere: no QEMU can run as it. A name service that
+      # does not answer leaves the list unknown, never empty.
       if [ "$svc_read" = 0 ]; then
-        svc=$(awk -F: -v u="$SVC_USER" '$1 == u {print $3; exit}' /etc/passwd) || return 1
+        svc=$(awk -F: -v u="$SVC_USER" '$1 == u {print $3; exit}' "$PASSWD_FILE") || return 1
+        if [ -z "$svc" ]; then
+          local ent erc=0
+          ent=$(getent passwd "$SVC_USER" 2>/dev/null) || erc=$?
+          case "$erc" in
+            0) svc=$(cut -d: -f3 <<<"$ent") ;;
+            2) ;;
+            *) return 1 ;;
+          esac
+        fi
         svc_read=1
       fi
       if [ -z "$svc" ] || [ "$uid" != "$svc" ]; then continue; fi
@@ -945,6 +960,28 @@ stop_held() { [ -e "$STATE/stopped" ] || [ -e "$RUN_DIR/stopped" ]; }
 
 # A leak's hold: on the disk, or under /run when the disk took no marker.
 leak_held() { [ -e "$STATE/leak" ] || [ -e "$RUN_DIR/leak" ]; }
+
+# Start's take-back of a leak's hold, under the fence lock: both markers and
+# then gen, or nothing. A marker that will not go fails it before gen moves,
+# and a marker it took already comes back. So does each, when gen then
+# fails. A marker that cannot come back where it was holds under /run, and
+# with neither the guest is stopped, as leak_hold does.
+leak_unhold() {
+  [ "$LINK_LOCKED" = 1 ] || return 1
+  local f gone=() all=1
+  for f in "$STATE/leak" "$RUN_DIR/leak"; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    if ! rm -f "$f" 2>/dev/null || [ -e "$f" ] || [ -L "$f" ]; then all=0; break; fi
+    gone+=("$f")
+  done
+  if [ "$all" = 1 ] && gen_bump; then return 0; fi
+  for f in "${gone[@]}"; do
+    { : >"$f"; } 2>/dev/null && continue
+    log "the leak's hold could not be put back at $f"
+    leak_held || leak_hold
+  done
+  return 1
+}
 
 # A leak a proof or a verify found. The tap goes down first, before anything
 # that can fail or wait; then the hold, on the disk or, when that write
@@ -2983,10 +3020,16 @@ desktop_persist_first() {
   # Undo keeps a trusted entry that was there before: an unreadable list is
   # not "absent", so the install does not start on it.
   fw=$(firewalld_saved_trusted) || die "firewalld's trusted interfaces could not be read; try again once firewalld answers"
-  install -m 755 "$self" "$BIN"
+  # Each to its exact path (-T): a folder there would take the file inside it
+  # and pass, and the folder below would then block the next install with no
+  # command to undo it.
+  install -T -m 755 "$self" "$BIN" || die "could not write $BIN; nothing else was changed"
   render_wrapper >"$WRAPPER.new"
   chmod 0755 "$WRAPPER.new"
-  mv -f "$WRAPPER.new" "$WRAPPER"
+  mv -fT "$WRAPPER.new" "$WRAPPER" || die "could not write $WRAPPER; nothing else was changed"
+  if ! is_command "$BIN" || ! is_command "$WRAPPER"; then
+    die "$BIN and $WRAPPER must be executable files; nothing else was changed"
+  fi
   # Made readable at once: under a umask of 077 it would be root's alone until
   # the chmod, and Desktop could not read a folder an install stopped in.
   [ -d "$DESKTOP_DIR" ] || mkdir -m 0755 "$DESKTOP_DIR"
@@ -3319,12 +3362,16 @@ install_absent() {
 # Fails when no command exists.
 desktop_undo_command() {
   local self
-  if [ -x "$WRAPPER" ] && [ -x "$BIN" ]; then echo "sudo $WRAPPER remove"; return 0; fi
-  if [ -x "$BIN" ]; then echo "sudo $BIN remove"; return 0; fi
+  if is_command "$WRAPPER" && is_command "$BIN"; then echo "sudo $WRAPPER remove"; return 0; fi
+  if is_command "$BIN"; then echo "sudo $BIN remove"; return 0; fi
   is_desktop && return 1
   self=$(self_file) || return 1
   printf 'sudo bash %q remove\n' "$self"
 }
+
+# A file that runs as a command. -x alone also takes a folder, which can be
+# entered but not run.
+is_command() { [ -f "$1" ] && [ -x "$1" ]; }
 
 # This script's own file, when it runs from one (sudo bash cashpilot-vm ...).
 # Fails otherwise: run from a pipe or a string, $0 names the shell (bash), and
@@ -4441,9 +4488,10 @@ cmd_status() {
 # lock, and ends early once a Start took the marker back. Stop succeeds only
 # once systemd reads the unit inactive or failed and no process of it can be
 # left, or a Start took the marker back; a state it cannot read, or one still
-# stopping at the deadline, fails it. No process is left when the unit's
-# KillMode is control-group: the unit sets none, so systemd's default, but a
-# drop-in can set process or none, and then only a guest found gone counts.
+# stopping at the deadline, fails it. Whatever the unit's KillMode, only a
+# guest found gone counts: a drop-in can set process or none, and even with
+# control-group a QEMU stuck in I/O past the stop timeout outlives the
+# SIGKILL that ends the unit as failed.
 desktop_stop() {
   local rc=0 i state="" pids
   nsx ip link set "$TAP" down 2>/dev/null || true
@@ -4474,9 +4522,8 @@ desktop_stop() {
   case "$state" in
     superseded) ;;
     inactive | failed)
-      if [ "$(systemctl show -p KillMode --value cashpilot-vm.service 2>/dev/null)" != control-group ] &&
-        ! { pids=$(guest_qemu_pids) && [ -z "$pids" ]; }; then
-        warn "systemd reports the guest's unit stopped, but its KillMode is not control-group and the guest's QEMU still runs or could not be read; its link stays down"
+      if ! { pids=$(guest_qemu_pids) && [ -z "$pids" ]; }; then
+        warn "systemd reports the guest's unit stopped, but the guest's QEMU still runs or could not be read; its link stays down"
         rc=1
       fi
       ;;
@@ -4507,34 +4554,39 @@ desktop_start() {
   # hold to their end. Their probes then all come before Start, so every leak
   # they see is held and cut first, and Start takes back a hold that no
   # running probe can write again. The order of the locks: the proof lock,
-  # then the fence lock; both go before the guard pass, which takes the guard
-  # lock first. A hold that cannot be taken back (the wait runs out, or the
-  # fence lock or gen fails) changes nothing: the hold, the Stop marker, the
-  # watcher and the unit stay as they were, and Start ends at once, so its
-  # retry line is the last one on stderr, the one Desktop shows.
+  # then the fence lock, taken once: the hold, gen, the Stop marker and the
+  # unit all change under it, or none does. Both go before the guard pass,
+  # which takes the guard lock first. A hold that cannot be taken back (the
+  # wait runs out, or the fence lock, a marker or gen fails) changes nothing:
+  # the hold, gen, the Stop markers, the watcher and the unit stay as they
+  # were, and Start ends at once, so its retry line is the last one on
+  # stderr, the one Desktop shows.
+  local leak=0
   if leak_held; then
+    leak=1
     mkdir -p "$RUN_DIR"
     exec 7>"$RUN_DIR/proof.lock"
     flock -w "$START_PROOF_WAIT" 7 ||
       die "a proof or verify still runs after $START_PROOF_WAIT s, so nothing was changed and the leak's hold stays; try Start again in a minute"
-    link_lock 120 ||
-      die "the fence lock could not be taken, so nothing was changed and the leak's hold stays; try Start again in a minute"
-    gen_bump ||
-      die "the generation counter could not be written, so nothing was changed and the leak's hold stays; try Start again in a minute"
-    rm -f "$STATE/leak" "$RUN_DIR/leak"
-    link_unlock
-    exec 7>&-
   fi
-  # No pass connects the guest without the watcher; once it counts, it starts
-  # one. Before the lock, which no wait on systemd is held under.
-  systemctl start cashpilot-vm-netwatch.service || rc=1
-  if link_lock 120; then
+  if ! link_lock 120; then
+    [ "$leak" = 0 ] ||
+      die "the fence lock could not be taken, so nothing was changed and the leak's hold stays; try Start again in a minute"
+    rc=1
+  else
+    if [ "$leak" = 1 ] && ! leak_unhold; then
+      link_unlock
+      die "the leak's hold could not be taken back, so nothing was changed and it stays; try Start again in a minute"
+    fi
     rm -f "$STATE/stopped" "$RUN_DIR/stopped"
     systemctl enable -q --now --no-block cashpilot-vm.service || rc=1
     link_unlock
-  else
-    rc=1
   fi
+  [ "$leak" = 0 ] || exec 7>&-
+  # No pass connects the guest without the watcher; once it counts, it starts
+  # one. After the locks: no wait on systemd is held under them. The guest's
+  # unit may start first, and it stays cut until then.
+  systemctl start cashpilot-vm-netwatch.service || rc=1
   guard_pass || rc=1
   write_status || rc=1
   return "$rc"
@@ -4542,6 +4594,18 @@ desktop_start() {
 
 # 1 when remove read a Desktop ledger that says host firewall setup never started.
 HOST_FW_NEVER_STARTED=0
+# The PID in the guest's PID file when remove began, read before anything
+# stops: QEMU's own record of the guest, kept apart from the process list.
+QEMU_PF=""
+# The QEMU the PID file named still runs: its PID is there, and its command
+# line names the guest. A PID that is there but whose command line cannot
+# be read counts as the guest; a zombie, which has none, does not.
+pidfile_guest_left() {
+  local pid=$1 cmd
+  [[ "$pid" =~ ^[0-9]+$ ]] && [ -d "/proc/$pid" ] || return 1
+  cmd=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null) || { [ -d "/proc/$pid" ]; return; }
+  [[ "$cmd" == *process=cashpilot-vm* ]]
+}
 leftovers() {
   local left=() u units=(cashpilot-vm.service cashpilot-vm-net.service cashpilot-vm-guard.service cashpilot-vm-guard.timer cashpilot-vm-proof.service)
   is_desktop && units+=(cashpilot-vm-netwatch.service)
@@ -4576,7 +4640,7 @@ leftovers() {
   local gpids
   if ! gpids=$(guest_qemu_pids 2>/dev/null); then
     left+=("the guest's processes (they could not be read)")
-  elif [ -n "$gpids" ]; then
+  elif [ -n "$gpids" ] || pidfile_guest_left "$QEMU_PF"; then
     left+=("a running guest")
   fi
   # Desktop mode leaves a user or a trusted-zone entry that was there before
@@ -4658,34 +4722,47 @@ desktop_remove_result() {
 # Desktop mode: the entry points of the next Undo, the last thing remove
 # takes. The folder goes first: one that will not go keeps the wrapper and
 # $BIN, so Undo can run again. Then the wrapper and $BIN, both or neither:
-# the wrapper goes first, and when $BIN will not go after it, the wrapper is
-# written back, so neither ever stays without the other. Without the folder
-# the two run nothing (the wrapper exits 3, Desktop reads nothing installed),
-# and the next install writes both again, or stops before its folder when it
-# cannot. What stays is in ENTRY_LEFT, one per line; fails when anything
-# stays.
+# the wrapper goes first, and when $BIN will not go after it, the wrapper
+# comes back from a copy made before anything here changed. A copy that
+# cannot be made stops it before the folder. Without the folder the two run
+# nothing (the wrapper exits 3, Desktop reads nothing installed), and the
+# next install writes both again, or stops before its folder when it
+# cannot. So when either stays, the folder comes back, empty, as an install
+# that stopped before its first install.json leaves it: Desktop offers Undo
+# again, and that Undo takes the three. What stays is in ENTRY_LEFT, one per
+# line; fails when anything stays.
 ENTRY_LEFT=""
 desktop_entry_points_remove() {
-  local had_w=0 had_b=0 f
+  local had_w=0 had_b=0 f keep="$WRAPPER.keep"
   ENTRY_LEFT=""
-  rm -f "$WRAPPER.new" 2>/dev/null || true
+  rm -f "$WRAPPER.new" "$keep" 2>/dev/null || true
+  if [ -e "$WRAPPER" ]; then had_w=1; fi
+  if [ -e "$BIN" ]; then had_b=1; fi
+  # To its exact path (-T): a folder there would take the copy inside it.
+  if [ "$had_w" = 1 ] && ! cp -pT "$WRAPPER" "$keep" 2>/dev/null; then
+    rm -f "$keep" 2>/dev/null || true
+    warn "no copy of $WRAPPER could be made to put back, so the commands of the next Undo stay as they are"
+    [ ! -e "$DESKTOP_DIR" ] || ENTRY_LEFT="folder $DESKTOP_DIR"
+    for f in "$WRAPPER" "$BIN"; do
+      [ ! -e "$f" ] || ENTRY_LEFT+="${ENTRY_LEFT:+$'\n'}file $f"
+    done
+    return 1
+  fi
   if ! rm -rf "$DESKTOP_DIR" 2>/dev/null || [ -e "$DESKTOP_DIR" ]; then
+    rm -f "$keep" 2>/dev/null || true
     ENTRY_LEFT="folder $DESKTOP_DIR"
     return 1
   fi
   REMOVED+=("folder $DESKTOP_DIR")
-  if [ -e "$WRAPPER" ]; then had_w=1; fi
-  if [ -e "$BIN" ]; then had_b=1; fi
   rm -f "$WRAPPER" 2>/dev/null || true
   if [ ! -e "$WRAPPER" ]; then
     rm -f "$BIN" 2>/dev/null || true
     if [ -e "$BIN" ] && [ "$had_w" = 1 ]; then
-      if ! { render_wrapper >"$WRAPPER.new" && chmod 0755 "$WRAPPER.new" && mv -f "$WRAPPER.new" "$WRAPPER"; } 2>/dev/null; then
-        rm -f "$WRAPPER.new" 2>/dev/null || true
-        warn "$BIN could not be deleted, and the wrapper could not be written back beside it"
-      fi
+      mv -fT "$keep" "$WRAPPER" 2>/dev/null ||
+        warn "$BIN could not be deleted, and the wrapper could not be put back beside it"
     fi
   fi
+  rm -f "$keep" 2>/dev/null || true
   for f in "$WRAPPER" "$BIN"; do
     if [ -e "$f" ]; then
       ENTRY_LEFT+="${ENTRY_LEFT:+$'\n'}file $f"
@@ -4693,6 +4770,16 @@ desktop_entry_points_remove() {
       REMOVED+=("file $f")
     fi
   done
+  if [ -n "$ENTRY_LEFT" ]; then
+    if mkdir -m 0755 "$DESKTOP_DIR" 2>/dev/null; then
+      local r back=()
+      for r in "${REMOVED[@]}"; do [ "$r" = "folder $DESKTOP_DIR" ] || back+=("$r"); done
+      REMOVED=("${back[@]}")
+      ENTRY_LEFT="folder $DESKTOP_DIR"$'\n'"$ENTRY_LEFT"
+    else
+      warn "$DESKTOP_DIR could not be made again, so Desktop cannot run Undo for what stays; run: sudo $BIN remove"
+    fi
+  fi
   [ -z "$ENTRY_LEFT" ]
 }
 
@@ -4770,6 +4857,7 @@ cmd_remove() {
     say "Removed the unfinished install's wrapper, script and folder."
     return 0
   fi
+  QEMU_PF=$(cat "$RUN_DIR/qemu.pid" 2>/dev/null) || QEMU_PF=""
   if is_desktop && [ "$have_ij" = 1 ]; then
     INSTALL_PHASE=removing
     write_install_json || warn "could not write $DESKTOP_DIR/install.json"
@@ -4824,6 +4912,7 @@ cmd_remove() {
   # admin's `watch pgrep -af process=cashpilot-vm`) is not the guest's.
   local qpid
   for qpid in $(guest_qemu_pids 2>/dev/null || true); do kill "$qpid" 2>/dev/null || true; done
+  if pidfile_guest_left "$QEMU_PF"; then kill "$QEMU_PF" 2>/dev/null || true; fi
   [ -n "${NET_BASE:-}" ] || { NET_BASE=10.213.0; derive_net; }
   HOST_PORT=${HOST_PORT:-0}
   # The host's rules and the namespace go under the fence lock, after the
@@ -4834,7 +4923,7 @@ cmd_remove() {
   # guest that may run on. Without either, nothing of the fence goes, and
   # the commands of the next Undo stay.
   local gpids=""
-  if ! gpids=$(guest_qemu_pids) || { [ -n "$gpids" ] && ! link_cut; }; then
+  if ! gpids=$(guest_qemu_pids) || { { [ -n "$gpids" ] || pidfile_guest_left "$QEMU_PF"; } && ! link_cut; }; then
     link_unlock
     LEFT=$(leftovers)
     LEFT+="${LEFT:+$'\n'}the guest (it could not be cut off, so its fence stays)"
@@ -4901,7 +4990,7 @@ cmd_remove() {
   # process is left. install.json keeps its id, network and ledger, so a
   # later run can still read them.
   local guest_left=1 qpids
-  if qpids=$(guest_qemu_pids 2>/dev/null) && [ -z "$qpids" ]; then guest_left=0; fi
+  if qpids=$(guest_qemu_pids 2>/dev/null) && [ -z "$qpids" ] && ! pidfile_guest_left "$QEMU_PF"; then guest_left=0; fi
   if is_desktop && [ "$have_ij" = 1 ] && [ "$disk_gone" = 1 ] && [ "$guest_left" = 0 ]; then
     INSTALL_PHASE=removed
     write_install_json || warn "could not write $DESKTOP_DIR/install.json"
@@ -4967,11 +5056,14 @@ main() {
       # The fence goes down. An older script's halt marker would have the
       # next guard pass start the guest's unit, whose Wants= brings this net
       # unit back up (legacy_adopt); a cut ends it, as a stop does. Under the
-      # cut's lock, held to the exit. A cut that failed leaves it.
+      # cut's lock, held to the exit. A cut that failed leaves it. The log
+      # says only what this proves: a QEMU that still runs is not stopped
+      # here (the unit's Wants= does not carry a stop of this one), and the
+      # guard may connect it again once its fence checks out.
       link_cut || exit 1
       if [ -e "$RUN_DIR/halted" ]; then
         rm -f "$RUN_DIR/halted"
-        log "an older script had halted the guest; it stays down until: cashpilot-vm start"
+        log "an older script had halted the guest: its marker is gone and the guest's link is cut, so no guard pass starts the guest's unit; to keep a guest that still runs down, run: cashpilot-vm stop"
       fi
       ;;
     run) need_root; guest_run "$@" ;;
