@@ -179,10 +179,10 @@ Changing a mapping cannot recover rows that have expired under retention.
 
 ### Main server (UI + local worker)
 
-Use `docker-compose.fleet.yml` on your main server to run both the UI and a local worker:
+Use `docker-compose.yml` on your main server to run both the UI and a local worker (uncomment the `8443` fleet TLS port if remote workers connect over TLS):
 
 ```bash
-docker compose -f docker-compose.fleet.yml up -d
+docker compose up -d
 ```
 
 ### Adding remote workers

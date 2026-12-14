@@ -32,13 +32,10 @@ Docker прямо в воркер.
 
 1. Запишите политику прокси из терминала Unraid. Команда есть в обзоре
    шаблона `cashpilot-socket-proxy`. Она записывает
-   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` из
+   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
    образа воркера и выводит отпечаток политики. Если команда завершилась ошибкой,
    остановитесь здесь. После её успешного выполнения переместите файл на место.
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 2. Установите `cashpilot-socket-proxy`. Это единственный контейнер, который монтирует
    `/var/run/docker.sock`, только для чтения, и у него нет сети.
 3. Установите `cashpilot`, затем `cashpilot-worker`. Задайте одинаковый
@@ -99,16 +96,10 @@ Community Applications никогда не изменяет установлен
    кандидата от предыдущего запуска. Если команда завершилась ошибкой, остановитесь здесь.
 2. Сравните два файла и прочитайте, что меняется:
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
-   ```
 
 3. Просмотрев diff, отдельно выполните эту команду, чтобы переместить новый файл
    на место.
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 
    После активации политики перезапустите `cashpilot-socket-proxy`. Внесите оба изменения в настройки воркера одновременно. Укажите целевую версию в поле **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) и новый отпечаток в поле **Proxy policy fingerprint**. Укажите ту же версию в поле **Repository** (`drumsergio/cashpilot:X.Y.Z`) панели.
 

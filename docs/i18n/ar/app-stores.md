@@ -32,13 +32,10 @@ source_hash: 66d4fbfd102f
 
 1. اكتب سياسة الوكيل من طرفية Unraid. الأمر موجود في النظرة العامة لقالب
    `cashpilot-socket-proxy`. وهو يكتب
-   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` من صورة حاوية
+   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
    العامل ويطبع بصمة السياسة. إذا فشل الأمر،
    فتوقف هنا. بعد أن ينجح، انقل الملف إلى مكانه.
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 2. ثبّت `cashpilot-socket-proxy`. إنها الحاوية الوحيدة التي تركّب
    `/var/run/docker.sock`، للقراءة فقط، وليس لها أي شبكة.
 3. ثبّت `cashpilot`، ثم `cashpilot-worker`. اضبط القيمة نفسها لـ
@@ -99,16 +96,10 @@ Community Applications لا تغيّر أبدًا حاوية مثبّتة. لن�
    قبل أن يكتب ملفًا جديدًا. إذا فشل الأمر، فتوقف هنا.
 2. قارن الملفين واقرأ ما يتغيّر:
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
-   ```
 
 3. بعد مراجعة الفروق (diff)، شغّل هذا الأمر بشكل منفصل لنقل الملف الجديد
    إلى مكانه.
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 
    بعد تفعيل السياسة، أعد تشغيل `cashpilot-socket-proxy`. عدّل العامل مرة واحدة لضبط **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) على الإصدار المستهدف و**Proxy policy fingerprint** على البصمة الجديدة. اضبط **Repository** (`drumsergio/cashpilot:X.Y.Z`) للوحة التحكم على الإصدار نفسه.
 

@@ -175,7 +175,7 @@ the Docker socket. Whoever holds it is root on the host: one
 `POST /containers/create` with `"Privileged": true` and a bind of `/` takes the
 machine. In the shipped compose files that holder is a proxy, not the worker.
 
-The shipped compose files (`docker-compose.yml`, `docker-compose.fleet.yml`,
+The shipped compose files (`docker-compose.yml`,
 `docker-compose.worker.yml`, `docker-compose.build.yml`) run
 [sockguard](https://github.com/CodesWhat/sockguard) 3.0.0 as
 `cashpilot-socket-proxy`, pinned by digest

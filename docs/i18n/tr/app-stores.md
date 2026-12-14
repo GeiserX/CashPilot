@@ -31,13 +31,10 @@ proxy hiçbir politika bulamaz ve hiçbir soket sunmaz.
 
 1. Proxy'nin politikasını Unraid terminalinden yazın. Komut,
    `cashpilot-socket-proxy` şablonunun genel bakışında yer alır. Komut worker imajından
-   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` dosyasını yazar ve
+   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
    politikanın parmak izini yazdırır. Komut başarısız olursa burada durun.
    Başarılı olduktan sonra dosyayı yerine taşıyın.
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 2. `cashpilot-socket-proxy` şablonunu kurun. `/var/run/docker.sock` yolunu bağlayan
    tek konteyner odur, onu salt okunur bağlar ve hiçbir ağı yoktur.
 3. Önce `cashpilot`, ardından `cashpilot-worker` şablonunu kurun. İkisinde de aynı
@@ -96,16 +93,10 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid adresindeki şablonlar, pa
    çalıştırmadan kalan aday dosyayı kaldırır. Komut başarısız olursa burada durun.
 2. İki dosyayı karşılaştırın ve neyin değiştiğini okuyun:
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
-   ```
 
 3. Farkı inceledikten sonra yeni dosyayı yerine taşımak için bu komutu ayrı olarak
    çalıştırın.
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 
    İlkeyi etkinleştirdikten sonra `cashpilot-socket-proxy` kapsayıcısını yeniden başlatın. Worker’da **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) alanına hedef sürümü, **Proxy policy fingerprint** alanına yeni parmak izini yazıp ikisini birlikte uygulayın. Panelin **Repository** (`drumsergio/cashpilot:X.Y.Z`) alanını da aynı sürüme ayarlayın.
 

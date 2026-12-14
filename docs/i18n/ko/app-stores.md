@@ -32,13 +32,10 @@ Apps 탭에서 **CashPilot**을 검색하고 세 템플릿을 설치하십시오
 
 1. Unraid 터미널에서 프록시의 정책을 작성하십시오. 명령은
    `cashpilot-socket-proxy` 템플릿의 개요에 있습니다. 이 명령은 워커 이미지로부터
-   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new`를 작성하고
+   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
    정책의 핑거프린트를 출력합니다. 명령이 실패하면 여기서
    멈추십시오. 성공한 후에 파일을 제자리로 옮기십시오.
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 2. `cashpilot-socket-proxy`를 설치하십시오. 이 컨테이너는
    `/var/run/docker.sock`을 읽기 전용으로 마운트하는 유일한 컨테이너이며, 네트워크가 없습니다.
 3. `cashpilot`을 설치한 다음 `cashpilot-worker`를 설치하십시오. 두 컨테이너에 같은
@@ -97,16 +94,10 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid의 템플릿은 대시보�
    남은 후보를 모두 제거합니다. 명령이 실패하면 여기서 멈추십시오.
 2. 두 파일을 비교하고 무엇이 바뀌는지 읽으십시오:
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
-   ```
 
 3. diff를 검토한 후, 이 명령을 따로 실행하여 새 파일을
    제자리로 옮기십시오.
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 
    정책을 적용한 다음 `cashpilot-socket-proxy`를 다시 시작합니다. 워커의 **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`)를 대상 버전으로, **Proxy policy fingerprint**를 새 지문으로 설정하고 한 번에 적용합니다. 대시보드의 **Repository** (`drumsergio/cashpilot:X.Y.Z`)도 같은 버전으로 설정합니다.
 

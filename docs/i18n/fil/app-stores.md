@@ -32,13 +32,10 @@ walang mahahanap na policy ang proxy at wala itong isisilbing socket.
 
 1. Isulat ang policy ng proxy mula sa Unraid terminal. Nasa overview ng template na
    `cashpilot-socket-proxy` ang command. Isinusulat nito ang
-   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` mula sa
+   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
    image ng worker at ipinapakita ang fingerprint ng policy. Kung pumalya ang command,
    huminto rito. Kapag nagtagumpay ito, ilipat ang file sa lugar nito.
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 2. I-install ang `cashpilot-socket-proxy`. Ito lang ang container na nagma-mount ng
    `/var/run/docker.sock`, read-only, at wala itong network.
 3. I-install ang `cashpilot`, pagkatapos ang `cashpilot-worker`. Itakda ang parehong
@@ -99,16 +96,10 @@ Naka-pin sa eksaktong release ang dashboard at worker sa mga template sa https:/
    pagtakbo bago sumulat ng bago. Kung pumalya ang command, huminto rito.
 2. Ikumpara ang dalawang file at basahin kung ano ang nagbabago:
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
-   ```
 
 3. Pagkatapos suriin ang diff, patakbuhin nang hiwalay ang command na ito para ilipat ang
    bagong file sa lugar nito.
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 
    Kapag nailagay na ang policy, i-restart ang `cashpilot-socket-proxy`. Sa iisang pag-edit ng worker, itakda ang **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) sa target na bersiyon at ang **Proxy policy fingerprint** sa bagong fingerprint. Itakda rin ang **Repository** (`drumsergio/cashpilot:X.Y.Z`) ng dashboard sa bersiyong iyon.
 

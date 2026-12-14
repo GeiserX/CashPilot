@@ -57,28 +57,20 @@ fn policy_fix_text(input: &Value) -> String {
     );
 
     if input["compose_managed"] == false {
-        let dir = "/mnt/user/appdata/cashpilot-socket-proxy";
-        let live = format!("{dir}/sockguard.yaml");
-        let command = format!(
-            r#"(rm -f '{live}.new' && tmp=$(mktemp '{live}.tmp.XXXXXX') && trap 'rm -f "$tmp"' EXIT && docker run --rm --pull always --network none --entrypoint python drumsergio/cashpilot-worker:{tag} -c "import sys; from app.socket_policy import policy, digest; sys.stdout.write(policy()); print('Proxy policy fingerprint:', digest(), file=sys.stderr)" > "$tmp" && [ -s "$tmp" ] && mv -f "$tmp" '{live}.new')"#
-        );
-        let promote = format!(
-            "[ -f '{live}.new' ] && [ -s '{live}.new' ] && mv -f '{live}.new' '{live}' && docker restart cashpilot-socket-proxy"
-        );
         format!(
-            "{reason} These steps use the proxy's default Policy folder, {dir}. \
-             From the Unraid terminal, run `{command}`. If generation fails, stop. \
-             Review the output of `diff '{live}' '{live}.new'` before running `{promote}` separately. \
-             After promotion succeeds, put the fingerprint from the first command in the worker's Proxy policy \
-             fingerprint field and apply to restart the worker. Steps: {base}/docs/app-stores.md#unraid-community-applications"
+            "{reason} In 4.0 the socket policy is baked into the proxy image. \
+             Edit cashpilot-socket-proxy in Unraid, set Repository to \
+             `drumsergio/cashpilot-socket-proxy:{tag}` (removing any 3.x Post Arguments \
+             such as `serve --config /config/sockguard.yaml`), and click Apply. \
+             Steps: {base}/docs/app-stores.md#unraid-community-applications"
         )
     } else {
         format!(
-            "{reason} An image update never changes the policy: it lives in your compose file. Update it with \
-             `docker run --rm -i --network none drumsergio/cashpilot-worker:{tag} python -m app.socket_policy < docker-compose.yml > docker-compose.new.yml`, check the diff, use the new file in place of yours, then run \
-             `docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker` (with your -f if you use one). \
-             Or copy the lines from '# BEGIN socket proxy policy' to '# END socket proxy policy', and the \
-             CASHPILOT_PROXY_POLICY line, from {base}/docker-compose.worker.yml (the same in every compose file of the release)."
+            "{reason} In 4.0 the socket policy is baked into `drumsergio/cashpilot-socket-proxy:{tag}`. \
+             Update `cashpilot-socket-proxy` in your compose file to match this release (removing any \
+             3.x `configs:` mount over `/etc/sockguard/sockguard.yaml`), then run \
+             `docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker` \
+             (with your -f if you use one). Reference: {base}/docker-compose.worker.yml"
         )
     }
 }

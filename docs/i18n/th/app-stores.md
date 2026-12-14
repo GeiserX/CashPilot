@@ -33,13 +33,10 @@ proxy จะไม่พบนโยบายและจะไม่ให้�
 
 1. เขียนนโยบายของ proxy จากเทอร์มินัลของ Unraid คำสั่งอยู่ในภาพรวมของเทมเพลต
    `cashpilot-socket-proxy` คำสั่งนี้เขียน
-   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` จาก
+   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
    อิมเมจของเวิร์กเกอร์ และพิมพ์ค่า fingerprint ของนโยบายออกมา หากคำสั่งล้มเหลว
    ให้หยุดที่นี่ เมื่อคำสั่งสำเร็จแล้ว ให้ย้ายไฟล์เข้าที่
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 2. ติดตั้ง `cashpilot-socket-proxy` นี่เป็นคอนเทนเนอร์เดียวที่ mount
    `/var/run/docker.sock` แบบอ่านอย่างเดียว และไม่มีเครือข่าย
 3. ติดตั้ง `cashpilot` แล้วจึงติดตั้ง `cashpilot-worker` ตั้งค่า
@@ -100,16 +97,10 @@ Community Applications ไม่เคยเปลี่ยนคอนเทน
    ก่อนเขียนไฟล์ใหม่ หากคำสั่งล้มเหลว ให้หยุดที่นี่
 2. เปรียบเทียบสองไฟล์และอ่านว่ามีอะไรเปลี่ยน:
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
-   ```
 
 3. หลังตรวจดู diff แล้ว ให้รันคำสั่งนี้แยกต่างหากเพื่อย้ายไฟล์ใหม่
    เข้าที่
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 
    หลังจากเปิดใช้นโยบายแล้ว ให้รีสตาร์ต `cashpilot-socket-proxy` แก้ไข worker ครั้งเดียวโดยตั้ง **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) เป็นเวอร์ชันเป้าหมาย และตั้ง **Proxy policy fingerprint** เป็นลายนิ้วมือใหม่ จากนั้นตั้ง **Repository** (`drumsergio/cashpilot:X.Y.Z`) ของแดชบอร์ดเป็นเวอร์ชันเดียวกัน
 

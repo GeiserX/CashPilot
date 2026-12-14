@@ -32,13 +32,10 @@ proxy tidak menemukan kebijakan dan tidak menyajikan socket.
 
 1. Tulis kebijakan proxy dari terminal Unraid. Perintahnya ada di ikhtisar
    template `cashpilot-socket-proxy`. Perintah itu menulis
-   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` dari
+   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
    image worker dan mencetak sidik jari (fingerprint) kebijakan. Jika perintah itu gagal,
    berhenti di sini. Setelah perintah itu berhasil, pindahkan file ke tempatnya.
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 2. Pasang `cashpilot-socket-proxy`. Ini satu-satunya kontainer yang memasang
    `/var/run/docker.sock`, secara hanya-baca, dan kontainer ini tidak memiliki jaringan.
 3. Pasang `cashpilot`, lalu `cashpilot-worker`. Setel
@@ -99,16 +96,10 @@ Templat di https://github.com/GeiserX/CashPilot/tree/main/unraid mengunci dasbor
    sebelum menulis yang baru. Jika perintah itu gagal, berhenti di sini.
 2. Bandingkan kedua file dan baca apa yang berubah:
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
-   ```
 
 3. Setelah meninjau diff, jalankan perintah ini secara terpisah untuk memindahkan file baru
    ke tempatnya.
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 
    Setelah mengaktifkan kebijakan, mulai ulang `cashpilot-socket-proxy`. Dalam satu kali pengeditan worker, atur **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) ke versi target dan **Proxy policy fingerprint** ke sidik jari baru. Atur **Repository** (`drumsergio/cashpilot:X.Y.Z`) dasbor ke versi yang sama.
 

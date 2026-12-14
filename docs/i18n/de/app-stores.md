@@ -32,13 +32,10 @@ anderen Ordner findet der Proxy keine Richtlinie und bietet keinen Socket an.
 
 1. Schreibe die Richtlinie des Proxys im Unraid-Terminal. Der Befehl steht in der
    Übersicht der Vorlage `cashpilot-socket-proxy`. Er schreibt
-   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` aus dem
+   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
    Image des Workers und gibt den Fingerabdruck der Richtlinie aus. Schlägt der
    Befehl fehl, hör hier auf. Wenn er erfolgreich war, verschiebe die Datei an ihren Platz.
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 2. Installiere `cashpilot-socket-proxy`. Er ist der einzige Container, der
    `/var/run/docker.sock` einbindet, schreibgeschützt, und er hat kein Netzwerk.
 3. Installiere `cashpilot`, dann `cashpilot-worker`. Setze bei beiden denselben
@@ -99,16 +96,10 @@ Die Vorlagen unter https://github.com/GeiserX/CashPilot/tree/main/unraid legen e
    früheren Lauf, bevor er einen neuen schreibt. Schlägt der Befehl fehl, hör hier auf.
 2. Vergleiche die beiden Dateien und lies, was sich ändert:
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
-   ```
 
 3. Wenn du den Diff geprüft hast, führe diesen Befehl separat aus, um die neue Datei
    an ihren Platz zu verschieben.
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 
    Starte nach dem Aktivieren der Richtlinie `cashpilot-socket-proxy` neu. Setze beim Worker **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) auf die Zielversion und **Proxy policy fingerprint** auf den neuen Fingerabdruck. Übernimm beide Änderungen zusammen. Setze **Repository** (`drumsergio/cashpilot:X.Y.Z`) beim Dashboard auf dieselbe Version.
 

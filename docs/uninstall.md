@@ -140,7 +140,7 @@ ids=$(docker compose ps -aq) && [ -z "$ids" ] && rm -f "${COMPOSE_FILE:-docker-c
 Before step 1, select your compose file. For a source build, substitute `docker-compose.build.yml` below.
 
 ```bash
-export COMPOSE_FILE=docker-compose.fleet.yml
+export COMPOSE_FILE=docker-compose.worker.yml  # or docker-compose.build.yml
 ```
 
 Step 7 then deletes that file. On a source checkout, delete the whole checkout folder instead. A source build also leaves Docker's build cache. `docker builder prune` removes it, but it removes the cache of every other build on the machine too.

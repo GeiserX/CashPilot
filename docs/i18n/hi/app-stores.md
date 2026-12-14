@@ -32,13 +32,10 @@ proxy को कोई policy नहीं मिलती और वह को�
 
 1. Unraid टर्मिनल से proxy की policy लिखें। आदेश
    `cashpilot-socket-proxy` टेम्पलेट के overview में है। यह वर्कर इमेज से
-   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` लिखता है
+   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
    और policy का fingerprint प्रिंट करता है। अगर आदेश विफल हो,
    तो यहीं रुक जाएँ। उसके सफल होने के बाद, फ़ाइल को उसकी जगह पर ले जाएँ।
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 2. `cashpilot-socket-proxy` इंस्टॉल करें। यह अकेला कंटेनर है जो
    `/var/run/docker.sock` को, read-only, माउंट करता है, और इसका कोई नेटवर्क नहीं है।
 3. `cashpilot` इंस्टॉल करें, फिर `cashpilot-worker`। दोनों पर एक ही
@@ -98,16 +95,10 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid के टेम्पल�
    candidate हटा देता है। अगर आदेश विफल हो, तो यहीं रुक जाएँ।
 2. दोनों फ़ाइलों की तुलना करें और पढ़ें कि क्या बदलता है:
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
-   ```
 
 3. diff की समीक्षा करने के बाद, नई फ़ाइल को उसकी जगह पर ले जाने के लिए यह आदेश
    अलग से चलाएँ।
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 
    नीति लागू करने के बाद `cashpilot-socket-proxy` को फिर से शुरू करें। वर्कर के एक ही संपादन में **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) को लक्षित वर्ज़न पर और **Proxy policy fingerprint** को नए फ़िंगरप्रिंट पर सेट करें। डैशबोर्ड के **Repository** (`drumsergio/cashpilot:X.Y.Z`) में भी वही वर्ज़न सेट करें।
 

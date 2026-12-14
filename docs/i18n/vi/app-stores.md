@@ -32,13 +32,10 @@ proxy không tìm thấy chính sách và không phục vụ socket nào.
 
 1. Ghi chính sách của proxy từ terminal của Unraid. Lệnh nằm trong phần tổng quan
    của template `cashpilot-socket-proxy`. Nó ghi
-   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` từ image
+   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
    worker và in ra dấu vân tay (fingerprint) của chính sách. Nếu lệnh thất bại,
    hãy dừng ở đây. Sau khi lệnh thành công, hãy chuyển file vào đúng vị trí.
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 2. Cài `cashpilot-socket-proxy`. Đây là container duy nhất mount
    `/var/run/docker.sock`, ở chế độ chỉ đọc, và nó không có mạng.
 3. Cài `cashpilot`, rồi `cashpilot-worker`. Đặt cùng một
@@ -99,16 +96,10 @@ Các mẫu tại https://github.com/GeiserX/CashPilot/tree/main/unraid cố đ�
    trước khi ghi bản mới. Nếu lệnh thất bại, hãy dừng ở đây.
 2. So sánh hai file và đọc những gì thay đổi:
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
-   ```
 
 3. Sau khi xem xét diff, hãy chạy riêng lệnh này để chuyển file mới
    vào đúng vị trí.
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 
    Sau khi kích hoạt chính sách, khởi động lại `cashpilot-socket-proxy`. Trong một lần chỉnh sửa worker, đặt **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) thành phiên bản đích và **Proxy policy fingerprint** thành dấu vân tay mới. Đặt **Repository** (`drumsergio/cashpilot:X.Y.Z`) của bảng điều khiển thành cùng phiên bản.
 

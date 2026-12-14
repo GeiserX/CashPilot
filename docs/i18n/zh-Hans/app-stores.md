@@ -32,12 +32,9 @@ Unraid 需要许可证。如果你还没有，可以通过我们的[推荐链接
 
 1. 在 Unraid 终端中写入代理的策略。命令位于
    `cashpilot-socket-proxy` 模板的概述中。它会根据工作节点镜像写入
-   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new`，
+   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
    并打印策略的指纹。如果命令失败，请在此停止。命令成功后，再把该文件移动到位。
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 2. 安装 `cashpilot-socket-proxy`。它是唯一挂载
    `/var/run/docker.sock`（只读）的容器，并且没有网络。
 3. 安装 `cashpilot`，然后安装 `cashpilot-worker`。在两者上设置相同的
@@ -97,16 +94,10 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid 中的模板会将仪表�
    留下的任何候选文件。如果命令失败，请在此停止。
 2. 比较这两个文件，并阅读有哪些变化：
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
-   ```
 
 3. 审阅 diff 之后，单独运行此命令，把新文件
    移动到位。
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 
    启用策略后，重启 `cashpilot-socket-proxy`。在同一次编辑中，将工作进程的 **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) 设置为目标版本，并将 **Proxy policy fingerprint** 设置为新指纹。将仪表板的 **Repository** (`drumsergio/cashpilot:X.Y.Z`) 设置为同一版本。
 

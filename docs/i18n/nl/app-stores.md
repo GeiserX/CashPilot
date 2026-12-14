@@ -32,13 +32,10 @@ vindt de proxy geen beleid en biedt hij geen socket aan.
 
 1. Schrijf het beleid van de proxy vanuit de Unraid-terminal. De opdracht staat in het
    overzicht van het template `cashpilot-socket-proxy`. Ze schrijft
-   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` uit de
+   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
    worker-image en toont de vingerafdruk van het beleid. Mislukt de opdracht,
    stop dan hier. Zet het bestand op zijn plaats nadat ze is geslaagd.
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 2. Installeer `cashpilot-socket-proxy`. Het is de enige container die
    `/var/run/docker.sock` mount, alleen-lezen, en hij heeft geen netwerk.
 3. Installeer `cashpilot`, daarna `cashpilot-worker`. Stel op beide dezelfde
@@ -99,16 +96,10 @@ De sjablonen op https://github.com/GeiserX/CashPilot/tree/main/unraid zetten het
    voordat ze een nieuwe schrijft. Mislukt de opdracht, stop dan hier.
 2. Vergelijk de twee bestanden en lees wat er verandert:
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
-   ```
 
 3. Voer na het bekijken van de diff deze opdracht apart uit om het nieuwe bestand
    op zijn plaats te zetten.
 
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
 
    Start na het activeren van het beleid `cashpilot-socket-proxy` opnieuw. Zet bij de worker **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) op de doelversie en **Proxy policy fingerprint** op de nieuwe vingerafdruk. Pas beide wijzigingen samen toe. Zet **Repository** (`drumsergio/cashpilot:X.Y.Z`) van het dashboard op dezelfde versie.
 
