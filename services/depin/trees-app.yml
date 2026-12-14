@@ -3,7 +3,7 @@ slug: trees-app
 category: depin
 # beta until the entry has run on our own fleet.
 status: beta
-website: https://www.trees.app
+website: https://api.trees.app/invite/?invite_code=Q73XKFB3
 description: >
   App-store reviewers report payouts, and we have yet to receive one ourselves.
   Trees App pays for the internet bandwidth your device shares while its app
@@ -84,8 +84,9 @@ earnings:
     referral earnings.
 
 cashout:
-  method: redirect
-  dashboard_url: "https://dashboard.trees.app/"
+  # No dashboard_url: signed out, /balance and the dashboard's root both show the
+  # combined sign-in and sign-up page. The notes name the Balance page instead.
+  method: manual
   min_amount: 5.0
   currency: USD
   notes: >-

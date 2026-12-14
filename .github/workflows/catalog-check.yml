@@ -26,6 +26,7 @@ on:
       - "app/collectors/__init__.py"
       - "scripts/generate_readme_tables.py"
       - "scripts/referral_check.py"
+      - "scripts/referral_text_lint.py"
       - "scripts/check_catalog_intake.py"
       - "scripts/catalog_intake_baseline.txt"
       - "scripts/new_service.py"
@@ -119,6 +120,14 @@ jobs:
 
       - name: Referral links still carry their codes
         run: python scripts/referral_check.py
+
+      # Beside a referral link the catalog names no other way to the provider:
+      # pages a new user opens are the referral link, account links open a page
+      # behind the sign-in (paths in services/_referral_rules.yml), and only
+      # citation fields cite other pages. Desktop runs the same script on its
+      # copy of services/.
+      - name: Referral providers' cards name only the referral link
+        run: python scripts/referral_text_lint.py
 
       # A new entry must carry the facts that cost us before when they were
       # missing: a pinned image, its referral code, its terms and VM verdict.

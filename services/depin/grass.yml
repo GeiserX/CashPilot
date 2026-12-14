@@ -109,7 +109,7 @@ obligations:
     loss: Grass keeps every Stage 2 allocation not claimed by 22 Jan 2027, and the window can close
       earlier once all allocations are claimed.
     how: Sign in on your Grass dashboard with the account you used in Stage 2, activate the
-      Grass Wallet, open the Allocation tab and confirm. Claim only on app.grass.io.
+      Grass Wallet, open the Allocation tab and confirm. Claim only on the official Grass site, through the link on this card.
       No Stage 2 points? Mute this reminder.
     url: https://app.grass.io/dashboard
     when: {date: "2027-01-22"}

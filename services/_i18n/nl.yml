@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "Token-airdrop (nog niet bekend)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "De extensie werkt, maar is nog niet af. Black Box-hardware is aangekondigd. Later opnieuw bekijken."
-  source: "45ccbe07d490"
+  text: "Bekijk je DAWN-punten in de extensie DAWN Validator. Uitbetalen kan nog niet: de punten worden uitgekeerd in een token-airdrop zonder datum. De extensie werkt, maar is nog niet af. Black Box-hardware is aangekondigd. Later opnieuw bekijken."
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "Nog niet vastgesteld: CashPilot heeft nog niet nagekeken waar deze dienst je inkomsten bewaart."
   source: "8d61a71de590"
@@ -662,7 +662,7 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "API-sleutel"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "Log in op het Earn.fm-dashboard → klik op je profielpictogram (rechtsboven) → Account Settings → kopieer de API Key (UUID-formaat)"
+  text: "Log in op het dashboard van Earn.fm → klik op je profielpictogram (rechtsboven) → Account Settings → kopieer de API Key (UUID-formaat)"
   source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "Relatief nieuw platform. De inkomsten verschillen per locatie en beschikbare bandbreedte."
@@ -677,7 +677,7 @@ earnfm.payout.notes:
   text: "Het saldo wordt door Earn.fm aangehouden; opgenomen op aanvraag."
   source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "Gebruik het e-mailadres en wachtwoord van je Earn.fm-account."
+  text: "Gebruik het e-mailadres en wachtwoord van je account bij Earn.fm."
   source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "Levenslang 10% van hun inkomsten"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass houdt elke Stage 2-toewijzing die niet uiterlijk op 22 jan 2027 is geclaimd, en de periode kan eerder sluiten zodra alle toewijzingen zijn geclaimd."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Log in op het Grass-dashboard met het account dat je in Stage 2 gebruikte, activeer de Grass Wallet, open het tabblad Allocation en bevestig. Claim alleen op app.grass.io. Geen Stage 2-punten? Demp deze herinnering."
-  source: "66ab576e1387"
+  text: "Log in op het Grass-dashboard met het account dat je in Stage 2 gebruikte, activeer de Grass Wallet, open het tabblad Allocation en bevestig. Claim alleen op de officiële Grass-site, via de link op deze kaart. Geen Stage 2-punten? Demp deze herinnering."
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "Bandbreedte voor webscraping. Grass stuurt openbare webscrapingverzoeken via je residentiële verbinding om datasets voor AI-training op te bouwen."
   source: "da10595ee245"
@@ -2405,8 +2405,8 @@ nodle.payment.frequency:
   text: "Doorlopend"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "NODL staat in de eigen wallet van de app op ZKsync Era; controleer het in de app of in een blockexplorer voor ZKsync Era. Nodle heeft zijn Polkadot-parachain verlaten en de bridge van Polkadot naar ZKsync is op 31 december 2025 gesloten, dus NODL die nog aan de Polkadot-kant staat, kan niet meer naar ZKsync."
-  source: "cd2b7f7914f7"
+  text: "Laat uitbetalen in de Nodle-app. NODL staat in de eigen wallet van de app op ZKsync Era; controleer het in de app of in een blockexplorer voor ZKsync Era. Nodle heeft zijn Polkadot-parachain verlaten en de bridge van Polkadot naar ZKsync is op 31 december 2025 gesloten, dus NODL die nog aan de Polkadot-kant staat, kan niet meer naar ZKsync."
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "Je NODL staat in de eigen wallet van de Nodle-app op ZKsync Era. CashPilot kan het adres van die wallet niet zien."
   source: "796d67192f5f"
@@ -2834,8 +2834,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "Backend-API-URL"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "Overschrijf de URL van de backend-API (standaard https://api.proxybase.xyz)"
-  source: "c86a425db04b"
+  text: "Overschrijf de URL van de backend-API"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "De container richt zichzelf in bij de eerste start: hij maakt een secp256k1-wallet aan (BIP-39), authenticeert via ECDSA-challenge-response en begint bandbreedte te verkopen in de modus alleen direct. Alle status (wallet, sessietoken, verkopersconfiguratie) wordt bewaard in het volume <code>proxybase-data</code>. Bekijk bij de eerste start de containerlogboeken voor het walletadres. Gebruik <code>--upstream</code> om externe proxy's voor doorverkoop toe te voegen.\n"
   source: "687c4243b292"
@@ -2849,8 +2849,8 @@ proxybase-xyz.payment.frequency:
   text: "Op aanvraag"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "Zet inkomsten vast met <code>proxybase-cli seller payout create</code>; je ontvangt ze als USDC op Tempo Chain (Tempo MPP). Betaalt uit naar elk EVM-adres waarvan jij de sleutel hebt (Tempo is een EVM-chain), zonder dat je iets hoeft te ondertekenen; voeg het Tempo-netwerk aan de wallet toe om de USDC te zien. Toont een wallet het dan nog steeds niet, voeg dan de Tempo-USDC-token met de hand toe: importeer hem via het contractadres dat Proxybase opgeeft, en controleer dat adres voordat je het saldo vertrouwt."
-  source: "c3daffcb3fa4"
+  text: "Verkopers hebben geen webaccount: laat uitbetalen met de ProxyBase-CLI. Zet inkomsten vast met <code>proxybase-cli seller payout create</code>; je ontvangt ze als USDC op Tempo Chain (Tempo MPP). Betaalt uit naar elk EVM-adres waarvan jij de sleutel hebt (Tempo is een EVM-chain), zonder dat je iets hoeft te ondertekenen; voeg het Tempo-netwerk aan de wallet toe om de USDC te zien. Toont een wallet het dan nog steeds niet, voeg dan de Tempo-USDC-token met de hand toe: importeer hem via het contractadres dat Proxybase opgeeft, en controleer dat adres voordat je het saldo vertrouwt."
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "De client maakt bij de eerste start een eigen wallet aan."
   source: "e4a9ee1e1f5c"
@@ -4112,8 +4112,8 @@ uprock.payment.frequency:
   text: "Op aanvraag"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "UPT-tokens, op te nemen naar een Solana-wallet vanaf 250 UPT, met tweestapsverificatie ingeschakeld. Er gelden opnamekosten."
-  source: "9a70ab978908"
+  text: "Neem op in de UpRock-app, onder 'Wallet' en dan 'Withdraw'. UPT-tokens, op te nemen naar een Solana-wallet vanaf 250 UPT, met tweestapsverificatie ingeschakeld. Er gelden opnamekosten."
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "Nog niet vastgesteld: CashPilot heeft nog niet nagekeken waar deze dienst je inkomsten bewaart."
   source: "8d61a71de590"
@@ -4226,7 +4226,7 @@ vast-ai.payment.frequency:
   text: "Wekelijks (vrijdag)"
   source: "08d2916f2ff6"
 vast-ai.cashout.notes:
-  text: "Inkomsten worden opgebouwd in je Vast.ai-saldo. Opnemen via Wise, PayPal of Stripe."
+  text: "Inkomsten worden opgebouwd in je saldo bij Vast.ai. Opnemen via Wise, PayPal of Stripe."
   source: "4fd2a1b89e19"
 vast-ai.payout.notes:
   text: "Nog niet vastgesteld: CashPilot heeft nog niet nagekeken waar deze dienst je inkomsten bewaart."

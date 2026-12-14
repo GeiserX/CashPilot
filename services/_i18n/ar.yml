@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "توزيع رموز مجاني (airdrop) (يُعلن لاحقًا)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "الإضافة تعمل لكنها غير مكتملة. أُعلن عن جهاز Black Box. تحقّق لاحقًا."
-  source: "45ccbe07d490"
+  text: "تحقق من نقاط DAWN في إضافة DAWN Validator. لا يوجد سحب بعد: تُصرف النقاط في توزيع رموز (airdrop) لم يُحدَّد موعده. الإضافة تعمل لكنها غير مكتملة. أُعلن عن جهاز Black Box. تحقّق لاحقًا."
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "لم يُحدَّد بعد: لم يتحقق CashPilot بعد من المكان الذي تحتفظ فيه هذه الخدمة بأرباحك."
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "تحتفظ Grass بكل حصة من Stage 2 لم يُطالب بها في موعد أقصاه 22 يناير 2027، وقد تُغلق النافذة قبل ذلك بمجرد المطالبة بكل الحصص."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "سجّل الدخول في لوحة تحكم Grass بالحساب الذي استخدمته في Stage 2، وفعّل Grass Wallet، وافتح علامة التبويب Allocation وأكّد. طالب فقط على app.grass.io. ليس لديك نقاط من Stage 2؟ اكتم هذا التذكير."
-  source: "66ab576e1387"
+  text: "سجّل الدخول في لوحة تحكم Grass بالحساب الذي استخدمته في Stage 2، وفعّل Grass Wallet، وافتح علامة التبويب Allocation وأكّد. طالب فقط على موقع Grass الرسمي، عبر الرابط الموجود في هذه البطاقة. ليس لديك نقاط من Stage 2؟ اكتم هذا التذكير."
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "عرض النطاق لكشط الويب. تمرّر Grass طلبات كشط الويب العامة عبر اتصالك المنزلي لبناء مجموعات بيانات لتدريب الذكاء الاصطناعي."
   source: "da10595ee245"
@@ -2405,8 +2405,8 @@ nodle.payment.frequency:
   text: "مستمر"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "توجد NODL في محفظة التطبيق نفسه على ZKsync Era؛ تحقّق منها في التطبيق أو في مستكشف كتل ZKsync Era. غادرت Nodle سلسلة parachain الخاصة بها على Polkadot، وأُغلق الجسر من Polkadot إلى ZKsync في 31 ديسمبر 2025، لذا لم يعد بالإمكان نقل NODL الباقية على جانب Polkadot إلى ZKsync."
-  source: "cd2b7f7914f7"
+  text: "اسحب أرباحك في تطبيق Nodle. توجد NODL في محفظة التطبيق نفسه على ZKsync Era؛ تحقّق منها في التطبيق أو في مستكشف كتل ZKsync Era. غادرت Nodle سلسلة parachain الخاصة بها على Polkadot، وأُغلق الجسر من Polkadot إلى ZKsync في 31 ديسمبر 2025، لذا لم يعد بالإمكان نقل NODL الباقية على جانب Polkadot إلى ZKsync."
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "توجد عملات NODL في المحفظة الخاصة بتطبيق Nodle على ZKsync Era. لا يستطيع CashPilot رؤية عنوان تلك المحفظة."
   source: "796d67192f5f"
@@ -2834,8 +2834,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "عنوان URL لواجهة API الخلفية"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "تجاوز عنوان URL لواجهة API الخلفية (القيمة الافتراضية https://api.proxybase.xyz)"
-  source: "c86a425db04b"
+  text: "تجاوز عنوان URL لواجهة API الخلفية"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "تُهيّئ الحاوية نفسها تلقائيًا عند أول تشغيل: تُنشئ محفظة secp256k1 (BIP-39)، وتصادق عبر تحدٍّ واستجابة ECDSA، وتبدأ بيع عرض النطاق في الوضع المباشر فقط. تُحفظ الحالة كلها (المحفظة ورمز الجلسة وإعدادات البائع) في وحدة التخزين <code>proxybase-data</code>. راجع سجلات الحاوية عند أول تشغيل لمعرفة عنوان المحفظة. استخدم <code>--upstream</code> لإضافة مسارات لإعادة بيع بروكسيات خارجية.\n"
   source: "687c4243b292"
@@ -2849,8 +2849,8 @@ proxybase-xyz.payment.frequency:
   text: "عند الطلب"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "اقفل الأرباح عبر <code>proxybase-cli seller payout create</code>، وتُستلم بعملة USDC على Tempo Chain (Tempo MPP). يدفع إلى أي عنوان EVM تملك مفتاحه (Tempo سلسلة EVM)، دون الحاجة إلى توقيع أي شيء؛ أضف شبكة Tempo إلى المحفظة لرؤية USDC. المحفظة التي لا تزال لا تعرضها تحتاج إلى إضافة رمز USDC على Tempo يدويًا: استورده بعنوان العقد الذي تقدّمه Proxybase، وتحقّق من ذلك العنوان قبل أن تثق بالرصيد."
-  source: "c3daffcb3fa4"
+  text: "ليس للبائعين حساب على الويب: اسحب أرباحك عبر أداة سطر الأوامر ProxyBase CLI. اقفل الأرباح عبر <code>proxybase-cli seller payout create</code>، وتُستلم بعملة USDC على Tempo Chain (Tempo MPP). يدفع إلى أي عنوان EVM تملك مفتاحه (Tempo سلسلة EVM)، دون الحاجة إلى توقيع أي شيء؛ أضف شبكة Tempo إلى المحفظة لرؤية USDC. المحفظة التي لا تزال لا تعرضها تحتاج إلى إضافة رمز USDC على Tempo يدويًا: استورده بعنوان العقد الذي تقدّمه Proxybase، وتحقّق من ذلك العنوان قبل أن تثق بالرصيد."
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "يُنشئ العميل محفظته الخاصة عند أول تشغيل."
   source: "e4a9ee1e1f5c"
@@ -4112,8 +4112,8 @@ uprock.payment.frequency:
   text: "عند الطلب"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "رموز UPT، تُسحب إلى محفظة Solana بدءًا من 250 UPT، مع تفعيل المصادقة الثنائية. تُطبَّق رسوم سحب."
-  source: "9a70ab978908"
+  text: "اسحب في تطبيق UpRock، من \"Wallet\" ثم \"Withdraw\". رموز UPT، تُسحب إلى محفظة Solana بدءًا من 250 UPT، مع تفعيل المصادقة الثنائية. تُطبَّق رسوم سحب."
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "لم يُحدَّد بعد: لم يتحقق CashPilot بعد من المكان الذي تحتفظ فيه هذه الخدمة بأرباحك."
   source: "8d61a71de590"

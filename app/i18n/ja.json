@@ -4376,8 +4376,8 @@
     "source": "a0264cd54509"
   },
   "app.rating.cited_html": {
-    "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">出典</a> ({date} に確認)",
-    "source": "5b1efa632ea7"
+    "text": "{source} ({date} に確認)",
+    "source": "18f50dc87c29"
   },
   "app.rating.how": {
     "text": "評価の方法",
@@ -4394,6 +4394,10 @@
   "app.rating.pros": {
     "text": "長所 ({n})",
     "source": "ed3888d16a04"
+  },
+  "app.rating.source_word": {
+    "text": "出典",
+    "source": "41cf6794ba42"
   },
   "app.rating.thin": {
     "text": "根拠が不十分: {n, plural, other {# 個の基準}}が未確認です。",

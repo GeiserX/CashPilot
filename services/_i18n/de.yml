@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "Token-Airdrop (noch offen)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "Die Erweiterung funktioniert, ist aber unausgereift. Black-Box-Hardware wurde angekündigt. Später erneut prüfen."
-  source: "45ccbe07d490"
+  text: "Deine DAWN-Punkte siehst du in der Erweiterung DAWN Validator. Eine Auszahlung gibt es noch nicht: Die Punkte werden in einem Token-Airdrop ausgezahlt, für den es noch kein Datum gibt. Die Erweiterung funktioniert, ist aber unausgereift. Black-Box-Hardware wurde angekündigt. Später erneut prüfen."
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "Noch nicht ermittelt: CashPilot hat noch nicht geprüft, wo dieser Dienst deine Einnahmen aufbewahrt."
   source: "8d61a71de590"
@@ -662,7 +662,7 @@ earnfm.docker.env.EARNFM_TOKEN.label:
   text: "API-Schlüssel"
   source: "23189d55f697"
 earnfm.docker.env.EARNFM_TOKEN.description:
-  text: "Melde dich bei dem Earn.fm-Dashboard an → klicke auf dein Profilsymbol (oben rechts) → Account Settings → kopiere den API Key (UUID-Format)"
+  text: "Melde dich im Dashboard von Earn.fm an → klicke auf dein Profilsymbol (oben rechts) → Account Settings → kopiere den API Key (UUID-Format)"
   source: "dee5842ff06c"
 earnfm.earnings.notes:
   text: "Relativ neue Plattform. Die Einnahmen schwanken je nach Standort und verfügbarer Bandbreite."
@@ -677,7 +677,7 @@ earnfm.payout.notes:
   text: "Das Guthaben hält Earn.fm; Abhebung auf Anfrage."
   source: "a4456fdb2585"
 earnfm.collector.credential_hint:
-  text: "Verwende die E-Mail-Adresse und das Passwort deines Earn.fm-Kontos."
+  text: "Verwende die E-Mail-Adresse und das Passwort deines Kontos bei Earn.fm."
   source: "efdedbbbed96"
 earnfm.referral.bonus.referrer:
   text: "10% ihrer Einnahmen, lebenslang"
@@ -722,7 +722,7 @@ earnfm.rating.pros.0.text:
   text: "Earn.fm veröffentlicht ein eigenes Docker-Image, earnfm/earnfm-client."
   source: "0be7297e2539"
 earnfm.rating.pros.1.text:
-  text: "Mehrere Earn.fm-Nutzer berichten, ihre Auszahlungen erhalten zu haben, darunter zwei, die 2026 von ihrer ersten Auszahlung berichteten."
+  text: "Mehrere Nutzer von Earn.fm berichten, ihre Auszahlungen erhalten zu haben, darunter zwei, die 2026 von ihrer ersten Auszahlung berichteten."
   source: "be0b8e41320a"
 earnfm.rating.pros.2.text:
   text: "Als Verkäufer ist die TeraShift GmbH angegeben. Die Versionshistorie von Earn.fm im App Store reicht bis 2023 zurück."
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass behält jede Stage-2-Zuteilung, die nicht bis zum 22. Jan. 2027 abgeholt wurde, und das Zeitfenster kann früher schließen, sobald alle Zuteilungen abgeholt sind."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Melde dich auf deinem Grass-Dashboard mit dem Konto an, das du in Stage 2 verwendet hast, aktiviere die Grass Wallet, öffne den Tab Allocation und bestätige. Hol nur auf app.grass.io ab. Keine Stage-2-Punkte? Schalte diese Erinnerung stumm."
-  source: "66ab576e1387"
+  text: "Melde dich auf deinem Grass-Dashboard mit dem Konto an, das du in Stage 2 verwendet hast, aktiviere die Grass Wallet, öffne den Tab Allocation und bestätige. Hol nur auf der offiziellen Grass-Website ab, über den Link auf dieser Karte. Keine Stage-2-Punkte? Schalte diese Erinnerung stumm."
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "Bandbreite für Web-Scraping. Grass leitet öffentliche Web-Scraping-Anfragen über deinen privaten Anschluss, um Datensätze für das KI-Training aufzubauen."
   source: "da10595ee245"
@@ -2405,8 +2405,8 @@ nodle.payment.frequency:
   text: "Laufend"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "NODL liegt in der eigenen Wallet der App auf ZKsync Era; prüfe es in der App oder in einem Block-Explorer für ZKsync Era. Nodle hat seine Polkadot-Parachain verlassen, und die Bridge von Polkadot zu ZKsync wurde am 31. Dezember 2025 geschlossen, sodass NODL, das noch auf der Polkadot-Seite liegt, nicht mehr zu ZKsync übertragen werden kann."
-  source: "cd2b7f7914f7"
+  text: "Auszahlung in der Nodle-App. NODL liegt in der eigenen Wallet der App auf ZKsync Era; prüfe es in der App oder in einem Block-Explorer für ZKsync Era. Nodle hat seine Polkadot-Parachain verlassen, und die Bridge von Polkadot zu ZKsync wurde am 31. Dezember 2025 geschlossen, sodass NODL, das noch auf der Polkadot-Seite liegt, nicht mehr zu ZKsync übertragen werden kann."
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "Deine NODL liegen in der eigenen Wallet der Nodle-App auf ZKsync Era. CashPilot kann die Adresse dieser Wallet nicht sehen."
   source: "796d67192f5f"
@@ -2834,8 +2834,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "Backend-API-URL"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "Überschreibt die Backend-API-URL (Standard ist https://api.proxybase.xyz)"
-  source: "c86a425db04b"
+  text: "Überschreibt die Backend-API-URL"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "Der Container richtet sich beim ersten Start selbst ein: Er erzeugt eine secp256k1-Wallet (BIP-39), authentifiziert sich per ECDSA-Challenge-Response und beginnt im reinen Direktmodus, Bandbreite zu verkaufen. Der gesamte Zustand (Wallet, Sitzungstoken, Verkäuferkonfiguration) wird im Volume <code>proxybase-data</code> gespeichert. Schau beim ersten Start in die Container-Protokolle, um die Wallet-Adresse zu finden. Mit <code>--upstream</code> fügst du Wege zum Weiterverkauf externer Proxys hinzu.\n"
   source: "687c4243b292"
@@ -2849,8 +2849,8 @@ proxybase-xyz.payment.frequency:
   text: "Auf Anfrage"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "Sichere die Einnahmen mit <code>proxybase-cli seller payout create</code>, ausgezahlt als USDC auf Tempo Chain (Tempo MPP). Zahlt an jede EVM-Adresse, deren Schlüssel du besitzt (Tempo ist eine EVM-Chain), ohne dass du etwas signieren musst; füge das Tempo-Netzwerk zur Wallet hinzu, um die USDC zu sehen. Eine Wallet, die sie dann immer noch nicht anzeigt, braucht den Tempo-USDC-Token von Hand: Importiere ihn über die Vertragsadresse, die Proxybase angibt, und prüfe diese Adresse, bevor du dem Guthaben vertraust."
-  source: "c3daffcb3fa4"
+  text: "Verkäufer haben kein Webkonto: Auszahlung über die ProxyBase-CLI. Sichere die Einnahmen mit <code>proxybase-cli seller payout create</code>, ausgezahlt als USDC auf Tempo Chain (Tempo MPP). Zahlt an jede EVM-Adresse, deren Schlüssel du besitzt (Tempo ist eine EVM-Chain), ohne dass du etwas signieren musst; füge das Tempo-Netzwerk zur Wallet hinzu, um die USDC zu sehen. Eine Wallet, die sie dann immer noch nicht anzeigt, braucht den Tempo-USDC-Token von Hand: Importiere ihn über die Vertragsadresse, die Proxybase angibt, und prüfe diese Adresse, bevor du dem Guthaben vertraust."
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "Der Client erzeugt beim ersten Start seine eigene Wallet."
   source: "e4a9ee1e1f5c"
@@ -4112,8 +4112,8 @@ uprock.payment.frequency:
   text: "Auf Anfrage"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "UPT-Token, abgehoben an eine Solana-Wallet ab 250 UPT, mit eingeschalteter Zwei-Faktor-Authentifizierung. Es fällt eine Abhebungsgebühr an."
-  source: "9a70ab978908"
+  text: "Auszahlung in der UpRock-App unter „Wallet“ und dann „Withdraw“. UPT-Token, abgehoben an eine Solana-Wallet ab 250 UPT, mit eingeschalteter Zwei-Faktor-Authentifizierung. Es fällt eine Abhebungsgebühr an."
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "Noch nicht ermittelt: CashPilot hat noch nicht geprüft, wo dieser Dienst deine Einnahmen aufbewahrt."
   source: "8d61a71de590"
@@ -4226,7 +4226,7 @@ vast-ai.payment.frequency:
   text: "Wöchentlich (freitags)"
   source: "08d2916f2ff6"
 vast-ai.cashout.notes:
-  text: "Die Einnahmen sammeln sich im Vast.ai-Guthaben. Abhebung über Wise, PayPal oder Stripe."
+  text: "Die Einnahmen sammeln sich im Guthaben bei Vast.ai. Abhebung über Wise, PayPal oder Stripe."
   source: "4fd2a1b89e19"
 vast-ai.payout.notes:
   text: "Noch nicht ermittelt: CashPilot hat noch nicht geprüft, wo dieser Dienst deine Einnahmen aufbewahrt."
@@ -4247,7 +4247,7 @@ vast-ai.rating.cons.1.text:
   text: "Vast.ai beschreibt, wie Kunden GPUs mieten. Seine Marktplatz-Anleitung erklärt nicht, wie es Mieter überprüft."
   source: "b394dc607ca3"
 vast-ai.rating.cons.2.text:
-  text: "Die Datenschutzrichtlinie des Vast.ai-Marktplatzes nennt eine umfassende Erhebung von Kontakt-, demografischen und Zahlungsdaten."
+  text: "Die Datenschutzrichtlinie des Marktplatzes von Vast.ai nennt eine umfassende Erhebung von Kontakt-, demografischen und Zahlungsdaten."
   source: "00e0dbd16521"
 vast-ai.rating.cons.3.text:
   text: "Die öffentlich hinterlegte Hosting-Vereinbarung von Vast.ai gewährt Hosts keinen Zugang zum Quellcode der Host-Software."

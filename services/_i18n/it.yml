@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "Airdrop di token (da annunciare)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "L'estensione funziona ma è ancora acerba. È stato annunciato l'hardware Black Box. Da ricontrollare in futuro."
-  source: "45ccbe07d490"
+  text: "Controlla i tuoi punti DAWN nell’estensione DAWN Validator. Non c’è ancora un prelievo: i punti verranno pagati in un airdrop di token che non ha una data. L'estensione funziona ma è ancora acerba. È stato annunciato l'hardware Black Box. Da ricontrollare in futuro."
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "Non ancora determinato: CashPilot non ha ancora verificato dove questo servizio conserva i tuoi guadagni."
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass trattiene ogni assegnazione della Stage 2 non riscossa entro il 22 gen 2027, e la finestra può chiudersi prima, appena tutte le assegnazioni sono state riscosse."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Accedi sulla dashboard di Grass con l'account che hai usato nella Stage 2, attiva il Grass Wallet, apri la scheda Allocation e conferma. Riscuoti solo su app.grass.io. Nessun punto della Stage 2? Silenzia questo promemoria."
-  source: "66ab576e1387"
+  text: "Accedi sulla dashboard di Grass con l'account che hai usato nella Stage 2, attiva il Grass Wallet, apri la scheda Allocation e conferma. Riscuoti solo sul sito ufficiale di Grass, tramite il link di questa scheda. Nessun punto della Stage 2? Silenzia questo promemoria."
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "Banda per il web scraping. Grass instrada richieste di web scraping pubblico attraverso la tua connessione residenziale per creare dataset per l'addestramento dell'IA."
   source: "da10595ee245"
@@ -2405,8 +2405,8 @@ nodle.payment.frequency:
   text: "Continuo"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "I NODL si trovano nel wallet dell'app su ZKsync Era; controllali nell'app o su un block explorer di ZKsync Era. Nodle ha lasciato la sua parachain Polkadot, e il bridge da Polkadot a ZKsync ha chiuso il 31 dicembre 2025, quindi i NODL rimasti sul lato Polkadot non possono più passare a ZKsync."
-  source: "cd2b7f7914f7"
+  text: "Incassa nell’app Nodle. I NODL si trovano nel wallet dell'app su ZKsync Era; controllali nell'app o su un block explorer di ZKsync Era. Nodle ha lasciato la sua parachain Polkadot, e il bridge da Polkadot a ZKsync ha chiuso il 31 dicembre 2025, quindi i NODL rimasti sul lato Polkadot non possono più passare a ZKsync."
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "I tuoi NODL si trovano nel wallet proprio dell'app Nodle, su ZKsync Era. CashPilot non può vedere l'indirizzo di quel wallet."
   source: "796d67192f5f"
@@ -2834,8 +2834,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "URL dell'API di backend"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "Sostituisce l'URL dell'API di backend (predefinito: https://api.proxybase.xyz)"
-  source: "c86a425db04b"
+  text: "Sostituisce l'URL dell'API di backend"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "Al primo avvio il container si configura da solo: genera un wallet secp256k1 (BIP-39), si autentica con un challenge-response ECDSA e inizia a vendere banda in modalità solo diretta. Tutto lo stato (wallet, token di sessione, configurazione del venditore) viene conservato nel volume <code>proxybase-data</code>. Al primo avvio controlla i log del container per trovare l'indirizzo del wallet. Usa <code>--upstream</code> per aggiungere percorsi di rivendita tramite proxy esterni.\n"
   source: "687c4243b292"
@@ -2849,8 +2849,8 @@ proxybase-xyz.payment.frequency:
   text: "Su richiesta"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "Blocca i guadagni con <code>proxybase-cli seller payout create</code>, che arrivano come USDC su Tempo Chain (Tempo MPP). Paga qualsiasi indirizzo EVM di cui possiedi la chiave (Tempo è una chain EVM), senza nulla da firmare; aggiungi la rete Tempo al wallet per vedere gli USDC. Se un wallet continua a non mostrarli, devi aggiungere a mano il token USDC di Tempo: importalo con l'indirizzo del contratto fornito da Proxybase, e controlla quell'indirizzo prima di fidarti del saldo."
-  source: "c3daffcb3fa4"
+  text: "I venditori non hanno un account web: incassa con la CLI di ProxyBase. Blocca i guadagni con <code>proxybase-cli seller payout create</code>, che arrivano come USDC su Tempo Chain (Tempo MPP). Paga qualsiasi indirizzo EVM di cui possiedi la chiave (Tempo è una chain EVM), senza nulla da firmare; aggiungi la rete Tempo al wallet per vedere gli USDC. Se un wallet continua a non mostrarli, devi aggiungere a mano il token USDC di Tempo: importalo con l'indirizzo del contratto fornito da Proxybase, e controlla quell'indirizzo prima di fidarti del saldo."
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "Al primo avvio il client crea il proprio wallet."
   source: "e4a9ee1e1f5c"
@@ -4112,8 +4112,8 @@ uprock.payment.frequency:
   text: "Su richiesta"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "Token UPT, prelevati su un wallet Solana da 250 UPT, con l'autenticazione a due fattori attiva. Si applica una commissione di prelievo."
-  source: "9a70ab978908"
+  text: "Preleva nell’app UpRock, in «Wallet» e poi «Withdraw». Token UPT, prelevati su un wallet Solana da 250 UPT, con l'autenticazione a due fattori attiva. Si applica una commissione di prelievo."
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "Non ancora determinato: CashPilot non ha ancora verificato dove questo servizio conserva i tuoi guadagni."
   source: "8d61a71de590"

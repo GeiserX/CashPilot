@@ -3,17 +3,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.referral_links import GRASS_CLAIM_HOST, links_in, other_signup_links, referral_services, split_link
+from tests.referral_links import links_in, other_signup_links, referral_services, split_link
 
 MARKDOWN_LINK = re.compile(r"\[([^]\n]+)\]\(<?([^>\s)]+)>?")
 ROOT = Path(__file__).resolve().parents[1]
-GRASS_REMINDER = re.compile(rf"\bClaim only on {re.escape(GRASS_CLAIM_HOST)}(?=\.(?:\s|$))")
-
-
-def referral_text(page, body):
-    if page == ROOT / "docs/guides/grass.md":
-        body = GRASS_REMINDER.sub("", body)
-    return body
 
 
 def keep_distinct_link_labels(match):
@@ -28,7 +21,7 @@ def test_docs_offer_only_the_referral_signup_link():
     failures = []
     pages = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))]
     for page in pages:
-        body = referral_text(page, page.read_text(encoding="utf-8"))
+        body = page.read_text(encoding="utf-8")
         links = links_in(MARKDOWN_LINK.sub(keep_distinct_link_labels, body))
         reported = set()
         for service in providers:

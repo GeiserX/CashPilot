@@ -4376,8 +4376,8 @@
     "source": "a0264cd54509"
   },
   "app.rating.cited_html": {
-    "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">출처</a>, {date} 확인",
-    "source": "5b1efa632ea7"
+    "text": "{source}, {date} 확인",
+    "source": "18f50dc87c29"
   },
   "app.rating.how": {
     "text": "등급 산정 방법",
@@ -4394,6 +4394,10 @@
   "app.rating.pros": {
     "text": "장점({n})",
     "source": "ed3888d16a04"
+  },
+  "app.rating.source_word": {
+    "text": "출처",
+    "source": "41cf6794ba42"
   },
   "app.rating.thin": {
     "text": "근거 부족: 확인되지 않은 기준 {n, plural, other {#개}}.",

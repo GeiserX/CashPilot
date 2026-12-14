@@ -1053,6 +1053,14 @@ const CP = (() => {
     'keep-active': host => t('app.obl.rules.keep_active', { host }),
   };
 
+  // Every citation (a catalog *.source or mining.dev_fee_source: the page a
+  // fact is taken from) renders here and nowhere else, as a plain text link,
+  // never as a primary button. scripts/referral_text_lint.py checks both.
+  function citationLink(url, labelHtml, kind) {
+    const cls = { rules: 'mw-rules', terms: 'claim-terms' }[kind] || 'citation-link';
+    return `<a class="${cls}" data-citation href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${labelHtml}</a>`;
+  }
+
   function obligationRulesLink(item) {
     if (!item.source) return '';
     let host = '';
@@ -1061,7 +1069,7 @@ const CP = (() => {
     const text = item.checked
       ? t('app.obl.rules_checked', { rules: label, date: `<span class="mw-date">${escapeHtml(obligationDate(item.checked))}</span>` })
       : label;
-    return `<a class="mw-rules" href="${escapeHtml(item.source)}" target="_blank" rel="noopener noreferrer">${text}<span aria-hidden="true"> ↗</span><span class="sr-only"> ${t('app.obl.new_tab')}</span></a>`;
+    return citationLink(item.source, `${text}<span aria-hidden="true"> ↗</span><span class="sr-only"> ${t('app.obl.new_tab')}</span>`, 'rules');
   }
 
   // Every action sits on one line under the row text on a desktop: Open, the
@@ -1279,7 +1287,7 @@ const CP = (() => {
       const label = auto.checked
         ? t('claims.auto.terms_checked', { host: escapeHtml(host), date: escapeHtml(obligationDate(auto.checked)) })
         : t('claims.auto.terms', { host: escapeHtml(host) });
-      parts.push(`<a class="claim-terms" href="${escapeHtml(auto.source)}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+      parts.push(citationLink(auto.source, label, 'terms'));
     }
     return parts.join(' ');
   }
@@ -1813,7 +1821,7 @@ const CP = (() => {
           <div class="deploy-risk-body-text">${mining.payout_model === 'internal'
             ? t('app.risk.pool_internal')
             : t('app.risk.pool_external')}</div>
-          ${mining.dev_fee_source ? `<div class="deploy-risk-source"><a href="${escapeHtml(mining.dev_fee_source)}" target="_blank" rel="noopener noreferrer">${t('app.risk.fee_source')}</a></div>` : ''}
+          ${mining.dev_fee_source ? `<div class="deploy-risk-source">${citationLink(mining.dev_fee_source, t('app.risk.fee_source'))}</div>` : ''}
         </div>`;
     }
     card.style.display = '';
@@ -5891,7 +5899,7 @@ const CP = (() => {
     }
     const cited = (item) => {
       const source = item.source
-        ? `<span class="sd-rating-src">${t('app.rating.cited_html', { url: escapeHtml(item.source), date: escapeHtml(item.checked_on) })}</span>`
+        ? `<span class="sd-rating-src">${t('app.rating.cited_html', { source: citationLink(item.source, t('app.rating.source_word')), date: escapeHtml(item.checked_on) })}</span>`
         : item.checked_on
           ? `<span class="sd-rating-src">${t('app.rating.checked', { date: escapeHtml(item.checked_on) })}</span>`
           : '';

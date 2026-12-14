@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "Token airdrop'u (henüz duyurulmadı)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "Eklenti çalışıyor ama yarım yamalak. Black Box donanımı duyuruldu. İleride tekrar kontrol edin."
-  source: "45ccbe07d490"
+  text: "DAWN puanlarınızı DAWN Validator uzantısında görün. Henüz çekim yok: puanlar tarihi belli olmayan bir token airdrop'unda ödenecek. Eklenti çalışıyor ama yarım yamalak. Black Box donanımı duyuruldu. İleride tekrar kontrol edin."
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "En geç 22 Ocak 2027 tarihine kadar talep edilmeyen her Stage 2 payı Grass'ta kalır ve tüm paylar talep edildiğinde süre daha erken kapanabilir."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Stage 2'de kullandığınız hesapla Grass panelinde oturum açın, Grass Wallet'ı etkinleştirin, Allocation sekmesini açın ve onaylayın. Yalnızca app.grass.io üzerinden talep edin. Stage 2 puanınız yok mu? Bu hatırlatıcıyı sessize alın."
-  source: "66ab576e1387"
+  text: "Stage 2'de kullandığınız hesapla Grass panelinde oturum açın, Grass Wallet'ı etkinleştirin, Allocation sekmesini açın ve onaylayın. Yalnızca resmi Grass sitesinden, bu karttaki bağlantı üzerinden talep edin. Stage 2 puanınız yok mu? Bu hatırlatıcıyı sessize alın."
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "Web kazıma için bant genişliği. Grass, yapay zekâ eğitimi için veri kümeleri oluşturmak amacıyla herkese açık web kazıma isteklerini ev bağlantınız üzerinden yönlendirir."
   source: "da10595ee245"
@@ -2405,8 +2405,8 @@ nodle.payment.frequency:
   text: "Sürekli"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "NODL, uygulamanın ZKsync Era üzerindeki kendi cüzdanında durur; uygulamadan veya bir ZKsync Era blok gezgininden kontrol edin. Nodle, Polkadot parachain'inden ayrıldı ve Polkadot-ZKsync köprüsü 31 Aralık 2025'te kapandı; bu yüzden hâlâ Polkadot tarafında olan NODL artık ZKsync'e taşınamaz."
-  source: "cd2b7f7914f7"
+  text: "Ödemeyi Nodle uygulamasında alın. NODL, uygulamanın ZKsync Era üzerindeki kendi cüzdanında durur; uygulamadan veya bir ZKsync Era blok gezgininden kontrol edin. Nodle, Polkadot parachain'inden ayrıldı ve Polkadot-ZKsync köprüsü 31 Aralık 2025'te kapandı; bu yüzden hâlâ Polkadot tarafında olan NODL artık ZKsync'e taşınamaz."
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "NODL'leriniz, Nodle uygulamasının ZKsync Era üzerindeki kendi cüzdanında durur. CashPilot bu cüzdanın adresini göremez."
   source: "796d67192f5f"
@@ -2834,8 +2834,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "Arka Uç API URL'si"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "Arka uç API URL'sini geçersiz kılın (varsayılan: https://api.proxybase.xyz)"
-  source: "c86a425db04b"
+  text: "Arka uç API URL'sini geçersiz kılın"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "Konteyner ilk başlatmada kendini otomatik olarak kurar: bir secp256k1 cüzdanı (BIP-39) oluşturur, ECDSA sınama-yanıt yöntemiyle kimlik doğrular ve yalnızca doğrudan modda bant genişliği satmaya başlar. Tüm durum (cüzdan, oturum token'ı, satıcı yapılandırması) <code>proxybase-data</code> biriminde saklanır. Cüzdan adresi için ilk çalıştırmada konteyner günlüklerine bakın. Harici proxy yeniden satış yolları eklemek için <code>--upstream</code> kullanın.\n"
   source: "687c4243b292"
@@ -2849,8 +2849,8 @@ proxybase-xyz.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "Kazançları <code>proxybase-cli seller payout create</code> ile kilitleyin; Tempo Chain üzerinde USDC olarak alınır (Tempo MPP). Anahtarı sizde olan herhangi bir EVM adresine ödeme yapar (Tempo bir EVM zinciridir) ve imzalanacak bir şey yoktur; USDC'yi görmek için Tempo ağını cüzdana ekleyin. Hâlâ listelemeyen bir cüzdana Tempo USDC token'ını elle eklemeniz gerekir: Proxybase'in verdiği sözleşme adresiyle içe aktarın ve bakiyeye güvenmeden önce o adresi kontrol edin."
-  source: "c3daffcb3fa4"
+  text: "Satıcıların web hesabı yoktur: ödemeyi ProxyBase CLI ile alın. Kazançları <code>proxybase-cli seller payout create</code> ile kilitleyin; Tempo Chain üzerinde USDC olarak alınır (Tempo MPP). Anahtarı sizde olan herhangi bir EVM adresine ödeme yapar (Tempo bir EVM zinciridir) ve imzalanacak bir şey yoktur; USDC'yi görmek için Tempo ağını cüzdana ekleyin. Hâlâ listelemeyen bir cüzdana Tempo USDC token'ını elle eklemeniz gerekir: Proxybase'in verdiği sözleşme adresiyle içe aktarın ve bakiyeye güvenmeden önce o adresi kontrol edin."
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "İstemci ilk çalıştırmada kendi cüzdanını oluşturur."
   source: "e4a9ee1e1f5c"
@@ -4112,8 +4112,8 @@ uprock.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "UPT token'ları, iki faktörlü kimlik doğrulama açıkken, 250 UPT'den itibaren bir Solana cüzdanına çekilir. Bir para çekme ücreti uygulanır."
-  source: "9a70ab978908"
+  text: "UpRock uygulamasında \"Wallet\", ardından \"Withdraw\" ile çekin. UPT token'ları, iki faktörlü kimlik doğrulama açıkken, 250 UPT'den itibaren bir Solana cüzdanına çekilir. Bir para çekme ücreti uygulanır."
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "Henüz belirlenmedi: CashPilot bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
   source: "8d61a71de590"

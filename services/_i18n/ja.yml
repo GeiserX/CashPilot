@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "トークンのエアドロップ(未定)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "拡張機能は動作しますが、完成度は低いです。Black Box ハードウェアが発表されています。今後の状況を確認してください。"
-  source: "45ccbe07d490"
+  text: "DAWN ポイントは DAWN Validator 拡張機能で確認します。まだ換金はできません。ポイントは日付未定のトークンエアドロップで支払われます。拡張機能は動作しますが、完成度は低いです。Black Box ハードウェアが発表されています。今後の状況を確認してください。"
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "まだ確定していません。このサービスが収益をどこで保管しているかを、CashPilot はまだ確認していません。"
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "2027 年 1 月 22 日までに受け取られなかった Stage 2 の割り当てはすべて Grass のものになります。すべての割り当てが受け取られると、期間はそれより早く終わることがあります。"
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Stage 2 で使ったアカウントで Grass のダッシュボードにサインインし、Grass Wallet を有効にして、Allocation タブを開いて確定します。受け取りは app.grass.io でのみ行ってください。Stage 2 のポイントがない場合は、このリマインダーをミュートしてください。"
-  source: "66ab576e1387"
+  text: "Stage 2 で使ったアカウントで Grass のダッシュボードにサインインし、Grass Wallet を有効にして、Allocation タブを開いて確定します。受け取りは、このカードのリンクから開く Grass の公式サイトでのみ行ってください。Stage 2 のポイントがない場合は、このリマインダーをミュートしてください。"
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "Web スクレイピング用の帯域。Grass は、AI 学習用のデータセットを構築するため、公開 Web スクレイピングのリクエストをあなたの住宅回線経由で送信します。"
   source: "da10595ee245"
@@ -2405,8 +2405,8 @@ nodle.payment.frequency:
   text: "継続的"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "NODL は ZKsync Era 上のアプリ自身のウォレットにあります。アプリ内、または ZKsync Era のブロックエクスプローラーで確認してください。Nodle は Polkadot のパラチェーンを離れ、Polkadot から ZKsync へのブリッジは 2025 年 12 月 31 日に閉鎖されました。そのため、Polkadot 側に残っている NODL は ZKsync に移せなくなっています。"
-  source: "cd2b7f7914f7"
+  text: "Nodle アプリで換金します。NODL は ZKsync Era 上のアプリ自身のウォレットにあります。アプリ内、または ZKsync Era のブロックエクスプローラーで確認してください。Nodle は Polkadot のパラチェーンを離れ、Polkadot から ZKsync へのブリッジは 2025 年 12 月 31 日に閉鎖されました。そのため、Polkadot 側に残っている NODL は ZKsync に移せなくなっています。"
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "NODL は ZKsync Era 上の Nodle アプリ独自のウォレットにあります。CashPilot はそのウォレットのアドレスを確認できません。"
   source: "796d67192f5f"
@@ -2834,8 +2834,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "バックエンド API URL"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "バックエンド API の URL を上書きします(既定は https://api.proxybase.xyz)"
-  source: "c86a425db04b"
+  text: "バックエンド API の URL を上書きします"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "コンテナは初回起動時に自動でセットアップされます。secp256k1 ウォレット(BIP-39)を生成し、ECDSA のチャレンジ・レスポンスで認証して、direct のみのモードで帯域の販売を始めます。すべての状態(ウォレット、セッショントークン、販売者の設定)は <code>proxybase-data</code> ボリュームに保存されます。初回起動時にコンテナのログでウォレットアドレスを確認してください。外部プロキシの再販経路を追加するには <code>--upstream</code> を使います。\n"
   source: "687c4243b292"
@@ -2849,8 +2849,8 @@ proxybase-xyz.payment.frequency:
   text: "申請時"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "<code>proxybase-cli seller payout create</code> で収益を確定させると、Tempo Chain 上の USDC(Tempo MPP)として受け取れます。キーを保有している任意の EVM アドレスに支払われ(Tempo は EVM チェーンです)、署名は不要です。USDC を表示するには、ウォレットに Tempo ネットワークを追加してください。それでも表示されないウォレットでは、Tempo の USDC トークンを手動で追加する必要があります。Proxybase が示すコントラクトアドレスでインポートし、残高を信用する前にそのアドレスを確認してください。"
-  source: "c3daffcb3fa4"
+  text: "販売者にはウェブアカウントがありません。ProxyBase CLI で換金します。<code>proxybase-cli seller payout create</code> で収益を確定させると、Tempo Chain 上の USDC(Tempo MPP)として受け取れます。キーを保有している任意の EVM アドレスに支払われ(Tempo は EVM チェーンです)、署名は不要です。USDC を表示するには、ウォレットに Tempo ネットワークを追加してください。それでも表示されないウォレットでは、Tempo の USDC トークンを手動で追加する必要があります。Proxybase が示すコントラクトアドレスでインポートし、残高を信用する前にそのアドレスを確認してください。"
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "クライアントは初回起動時に自分のウォレットを生成します。"
   source: "e4a9ee1e1f5c"
@@ -4112,8 +4112,8 @@ uprock.payment.frequency:
   text: "申請時"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "UPT トークンを、2 要素認証をオンにしたうえで、250 UPT から Solana ウォレットに出金します。出金手数料がかかります。"
-  source: "9a70ab978908"
+  text: "UpRock アプリの「Wallet」から「Withdraw」で出金します。UPT トークンを、2 要素認証をオンにしたうえで、250 UPT から Solana ウォレットに出金します。出金手数料がかかります。"
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "まだ確定していません。このサービスが収益をどこで保管しているかを、CashPilot はまだ確認していません。"
   source: "8d61a71de590"

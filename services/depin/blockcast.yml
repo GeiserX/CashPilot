@@ -2,7 +2,7 @@ name: Blockcast (BEACON)
 slug: blockcast
 category: depin
 status: beta
-website: https://blockcast.network
+website: https://app.blockcast.network/?referral-code=GQ5pYd
 description: >-
   Blockcast BEACON is an outbound-only telemetry and reachability node for the
   Blockcast broadcast CDN network. It earns points only — Blockcast's docs
@@ -49,8 +49,10 @@ payment:
   frequency: "Points only (rewards coming soon)"
 
 cashout:
-  method: redirect
-  dashboard_url: "https://app.blockcast.network"
+  # No dashboard_url: the one we had was the referral signup itself, which an
+  # in-use account must never be sent back to, and no account path could be
+  # verified signed out. The notes say where the points are.
+  method: manual
   min_amount: null
   currency: USD
   notes: >-

@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "टोकन एयरड्रॉप (घोषणा बाकी)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "एक्सटेंशन काम करता है पर अधूरा है। Black Box हार्डवेयर की घोषणा हुई है। आगे देखें।"
-  source: "45ccbe07d490"
+  text: "अपने DAWN पॉइंट DAWN Validator एक्सटेंशन में देखें। अभी कोई कैश-आउट नहीं है: पॉइंट एक टोकन एयरड्रॉप में मिलेंगे, जिसकी कोई तारीख तय नहीं है। एक्सटेंशन काम करता है पर अधूरा है। Black Box हार्डवेयर की घोषणा हुई है। आगे देखें।"
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "अभी तय नहीं: CashPilot ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "ज़्यादा से ज़्यादा 22 जनवरी 2027 तक क्लेम न किया गया हर Stage 2 आवंटन Grass रख लेता है, और सारे आवंटन क्लेम हो जाने पर यह अवधि पहले भी बंद हो सकती है।"
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Stage 2 में इस्तेमाल किए गए खाते से Grass डैशबोर्ड पर साइन इन करें, Grass Wallet सक्रिय करें, Allocation टैब खोलें और पुष्टि करें। सिर्फ़ app.grass.io पर ही क्लेम करें। कोई Stage 2 पॉइंट नहीं? इस रिमाइंडर को म्यूट करें।"
-  source: "66ab576e1387"
+  text: "Stage 2 में इस्तेमाल किए गए खाते से Grass डैशबोर्ड पर साइन इन करें, Grass Wallet सक्रिय करें, Allocation टैब खोलें और पुष्टि करें। सिर्फ़ Grass की आधिकारिक साइट पर, इस कार्ड के लिंक से ही क्लेम करें। कोई Stage 2 पॉइंट नहीं? इस रिमाइंडर को म्यूट करें।"
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "वेब स्क्रैपिंग के लिए बैंडविड्थ। Grass AI ट्रेनिंग के लिए डेटासेट बनाने हेतु सार्वजनिक वेब-स्क्रैपिंग अनुरोध आपके आवासीय कनेक्शन के ज़रिए भेजता है।"
   source: "da10595ee245"
@@ -2405,8 +2405,8 @@ nodle.payment.frequency:
   text: "लगातार"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "NODL, ZKsync Era पर ऐप के अपने वॉलेट में रहता है; इसे ऐप में या ZKsync Era ब्लॉक एक्सप्लोरर पर जाँचें। Nodle ने अपना Polkadot पैराचेन छोड़ दिया, और Polkadot-से-ZKsync ब्रिज 31 दिसंबर 2025 को बंद हो गया, इसलिए जो NODL अब भी Polkadot की तरफ़ है, वह अब ZKsync पर नहीं जा सकता।"
-  source: "cd2b7f7914f7"
+  text: "Nodle ऐप में कैश आउट करें। NODL, ZKsync Era पर ऐप के अपने वॉलेट में रहता है; इसे ऐप में या ZKsync Era ब्लॉक एक्सप्लोरर पर जाँचें। Nodle ने अपना Polkadot पैराचेन छोड़ दिया, और Polkadot-से-ZKsync ब्रिज 31 दिसंबर 2025 को बंद हो गया, इसलिए जो NODL अब भी Polkadot की तरफ़ है, वह अब ZKsync पर नहीं जा सकता।"
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "आपके NODL, Nodle ऐप के अपने वॉलेट में ZKsync Era पर रहते हैं। CashPilot उस वॉलेट का पता नहीं देख सकता।"
   source: "796d67192f5f"
@@ -2834,8 +2834,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "बैकएंड API URL"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "बैकएंड API URL बदलें (डिफ़ॉल्ट https://api.proxybase.xyz है)"
-  source: "c86a425db04b"
+  text: "बैकएंड API URL बदलें"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "कंटेनर पहली बार शुरू होने पर अपने-आप सेटअप करता है: एक secp256k1 वॉलेट (BIP-39) बनाता है, ECDSA challenge-response से प्रमाणीकरण करता है, और सिर्फ़ डायरेक्ट मोड में बैंडविड्थ बेचना शुरू करता है। सारी स्थिति (वॉलेट, सेशन टोकन, विक्रेता कॉन्फ़िग) <code>proxybase-data</code> वॉल्यूम में सहेजी जाती है। वॉलेट पते के लिए पहली बार चलाने पर कंटेनर लॉग देखें। बाहरी प्रॉक्सी दोबारा बेचने के रास्ते जोड़ने के लिए <code>--upstream</code> इस्तेमाल करें।\n"
   source: "687c4243b292"
@@ -2849,8 +2849,8 @@ proxybase-xyz.payment.frequency:
   text: "अनुरोध पर"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "<code>proxybase-cli seller payout create</code> से कमाई लॉक करें, जो Tempo Chain (Tempo MPP) पर USDC के रूप में मिलती है। भुगतान किसी भी ऐसे EVM पते पर होता है जिसकी कुंजी आपके पास हो (Tempo एक EVM चेन है), कुछ साइन नहीं करना पड़ता; USDC देखने के लिए वॉलेट में Tempo नेटवर्क जोड़ें। अगर वॉलेट फिर भी इसे न दिखाए, तो Tempo USDC टोकन हाथ से जोड़ना होगा: Proxybase का दिया कॉन्ट्रैक्ट पता डालकर उसे इम्पोर्ट करें, और बैलेंस पर भरोसा करने से पहले वह पता जाँच लें।"
-  source: "c3daffcb3fa4"
+  text: "विक्रेताओं का कोई वेब खाता नहीं होता: ProxyBase CLI से कैश आउट करें। <code>proxybase-cli seller payout create</code> से कमाई लॉक करें, जो Tempo Chain (Tempo MPP) पर USDC के रूप में मिलती है। भुगतान किसी भी ऐसे EVM पते पर होता है जिसकी कुंजी आपके पास हो (Tempo एक EVM चेन है), कुछ साइन नहीं करना पड़ता; USDC देखने के लिए वॉलेट में Tempo नेटवर्क जोड़ें। अगर वॉलेट फिर भी इसे न दिखाए, तो Tempo USDC टोकन हाथ से जोड़ना होगा: Proxybase का दिया कॉन्ट्रैक्ट पता डालकर उसे इम्पोर्ट करें, और बैलेंस पर भरोसा करने से पहले वह पता जाँच लें।"
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "क्लाइंट पहली बार चलने पर अपना खुद का वॉलेट बनाता है।"
   source: "e4a9ee1e1f5c"
@@ -4112,8 +4112,8 @@ uprock.payment.frequency:
   text: "अनुरोध पर"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "UPT टोकन, 250 UPT से Solana वॉलेट में निकाले जाते हैं, टू-फ़ैक्टर प्रमाणीकरण चालू होने पर। निकासी शुल्क लगता है।"
-  source: "9a70ab978908"
+  text: "UpRock ऐप में \"Wallet\" और फिर \"Withdraw\" से निकासी करें। UPT टोकन, 250 UPT से Solana वॉलेट में निकाले जाते हैं, टू-फ़ैक्टर प्रमाणीकरण चालू होने पर। निकासी शुल्क लगता है।"
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "अभी तय नहीं: CashPilot ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
   source: "8d61a71de590"

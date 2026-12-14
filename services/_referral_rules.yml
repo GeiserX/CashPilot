@@ -1,0 +1,190 @@
+# The referral rule's data. scripts/referral_text_lint.py reads it here and in
+# CashPilot-Desktop, which vendors services/ byte for byte; tests/referral_links.py
+# reads provider_domains. Neither app loads it: both skip files whose name
+# starts with "_".
+#
+# An account link of a provider with a referral link (cashout.dashboard_url,
+# daily_reward.url, device_link.url, support_url, obligations[].url) opens a
+# page behind the provider's sign-in, on a host listed here for it, and never
+# the signup_url. The lint reads every URL
+# the way a browser does (scripts/referral_text_lint.py canonical_url), and
+# tests its path and its fragment route ("/#/payout" -> "/payout") against the
+# signup, invite and landing paths below. A front page ("/" with no route)
+# passes only on a verified account host whose evidence is that front page.
+
+# An entry matches its path and every path under it: "/signup" matches
+# "/signup" and "/signup/step-2", not "/signups". An entry ending in "*" matches
+# every path that starts with it: "/ref*" matches "/ref", "/referral" and
+# "/refer/x". Matching ignores case. The path of the provider's own signup_url
+# always counts too.
+signup_paths:
+  default:
+    - /signup
+    - /sign-up
+    - /register
+    - /join
+    - /r/*
+    - /ref*
+    - /invite*
+  # Per provider: `add` adds paths to the default, `drop` removes default ones.
+  providers:
+    earnapp:
+      # /r/<node id> claims a node for the signed-in account (device_link.url in
+      # bandwidth/earnapp.yml); EarnApp's referral links are /i/<code>.
+      add: [/i/*]
+      drop: [/r/*]
+    passiveapp:
+      # Invite links are /i/<code>.
+      add: [/i/*]
+    uprock:
+      # Invite links are /i/<code>.
+      add: [/i/*]
+    nodle:
+      # Invite links are /p/<code>.
+      add: [/p/*]
+    wipter:
+      # The English landing page.
+      add: [/en]
+
+# Hosts of a provider on a domain other than its website, signup and dashboard
+# hosts. The visible-text check treats them as the provider's own.
+provider_domains:
+  dawn: [dawninternet.com]
+  grass: [getgrass.io]
+  teneo: [teneo-protocol.ai]
+  traffmonetizer: [traffmonetizer.com]
+
+# Hosts a provider's account links may open besides its signup host and the
+# hosts above: where its signed-in pages live. An account link on any other
+# host fails, so an address cannot make itself the provider's by appearing as
+# its dashboard. Only the default port.
+#
+# Each entry says how we know the host is the provider's sign-in:
+#
+#   status: verified   loaded signed out (a fresh browser profile, no cookies)
+#                      and seen to ask for a sign-in. Needs `date` and
+#                      `evidence`: the URL loaded and what the page showed. An
+#                      HTTP 200 alone is not evidence.
+#   status: declared   taken from the catalog, not checked.
+#
+# Deep paths may open a verified or a declared host. A front page ("/" with no
+# route) passes only on a verified host whose evidence URL is that front page,
+# because a site's front page is often a landing page with its own signup
+# (www.kryptex.com/ is one; its /login is the sign-in we checked).
+#
+# Checked signed out on 2026-12-14 and left declared: antgain.app (its front
+# page is a landing page; /dashboard/wallet goes to /auth/login), app.earn.fm
+# (/#/payout goes to /#/login, which rendered blank headless), app.repocket.com
+# (redirects to the repocket.com landing page), nodes.presearch.com (a
+# Cloudflare challenge). Not listed, because the front page also signs a new
+# user up or is a landing page: dashboard.dawninternet.com (one "Log In/Sign
+# Up" button), dashboard.trees.app ("Sign in or create an account" in one
+# form), proxybase.xyz, nodle.com, uprock.com, wipter.com.
+account_hosts:
+  antgain:
+    - host: antgain.app
+      status: declared
+  bytebenefit:
+    - host: dashboard.bytebenefit.io
+      status: verified
+      date: 2026-12-14
+      evidence:
+        url: https://dashboard.bytebenefit.io/
+        shows: 'redirects to /login: "Log in" with "Use email" and "Continue with Google" and a "Don''t have an account? Sign up" link'
+  bytelixir:
+    - host: dash.bytelixir.com
+      status: verified
+      date: 2026-12-14
+      evidence:
+        url: https://dash.bytelixir.com/
+        shows: 'redirects to /en/sign-in: a "Sign in" form with e-mail and password fields'
+  deeper-network:
+    - host: device.deeper.network
+      status: verified
+      date: 2026-12-14
+      evidence:
+        url: https://device.deeper.network/
+        shows: 'redirects to /login: a "SIGNIN" page with email and password fields and a "Sign up" link'
+  earnfm:
+    - host: app.earn.fm
+      status: declared
+  honeygain:
+    - host: dashboard.honeygain.com
+      status: verified
+      date: 2026-12-14
+      evidence:
+        url: https://dashboard.honeygain.com/
+        shows: 'redirects to /login: "Hey, welcome back!" with email and password fields and a "New user? Create an account" link'
+  idlepay:
+    - host: app.idlepay.io
+      status: verified
+      date: 2026-12-14
+      evidence:
+        url: https://app.idlepay.io/
+        shows: 'redirects to /auth/login: "Sign in · IdlePay" with a password field'
+  iproyal:
+    - host: dashboard.pawns.app
+      status: verified
+      date: 2026-12-14
+      evidence:
+        url: https://dashboard.pawns.app/
+        shows: 'redirects to /login: "Log in - Pawns.app" with a password field'
+  mysterium:
+    - host: my.mystnodes.com
+      status: verified
+      date: 2026-12-14
+      evidence:
+        url: https://my.mystnodes.com/
+        shows: 'redirects to /login: a "Log In" form with email and password fields and a "Don''t have an account? Sign Up" link'
+  packetstream:
+    - host: app.packetstream.io
+      status: verified
+      date: 2026-12-14
+      evidence:
+        url: https://app.packetstream.io/dashboard/payouts
+        shows: 'redirects to /login: "PacketStream - Login" with a password field (the front page is a product page)'
+  presearch:
+    - host: nodes.presearch.com
+      status: declared
+  repocket:
+    - host: app.repocket.com
+      status: declared
+  teneo:
+    - host: hub.teneo.pro
+      status: verified
+      date: 2026-12-14
+      evidence:
+        url: https://hub.teneo.pro/
+        shows: 'redirects to /login: "Sign in to your Teneo account" with email and password fields and a "Create account" link'
+  titan:
+    - host: edge.titannet.io
+      status: verified
+      date: 2026-12-14
+      evidence:
+        url: https://edge.titannet.io/
+        shows: 'redirects to /login: "Log in to your account" with email, verification code and password fields and a "Sign up" link'
+  traffmonetizer:
+    - host: app.traffmonetizer.io
+      status: verified
+      date: 2026-12-14
+      evidence:
+        url: https://app.traffmonetizer.io/
+        shows: 'redirects to /sign-in: a "Log In" form with a password field and a "Register Here" link'
+  # One Kryptex account for every coin. The pools pay from it.
+  kryptex-conflux: &kryptex
+    - host: www.kryptex.com
+      status: verified
+      date: 2026-12-14
+      evidence:
+        url: https://www.kryptex.com/login
+        shows: '"Log In | Kryptex" with e-mail and password fields and a "Create Account" link'
+  kryptex-ergo: *kryptex
+  kryptex-etc: *kryptex
+  kryptex-nexa: *kryptex
+  kryptex-pearl: *kryptex
+  kryptex-quantus: *kryptex
+  kryptex-ravencoin: *kryptex
+  kryptex-tari-cuckaroo29: *kryptex
+  kryptex-tari-randomx: *kryptex
+  kryptex-xelis: *kryptex
+  kryptex-xmr: *kryptex

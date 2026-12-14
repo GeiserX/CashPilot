@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "Airdrop token (sẽ thông báo sau)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "Tiện ích chạy được nhưng còn dở dang. Phần cứng Black Box đã được công bố. Hãy kiểm tra lại sau."
-  source: "45ccbe07d490"
+  text: "Xem điểm DAWN trong tiện ích DAWN Validator. Hiện chưa rút được: điểm sẽ được trả qua một đợt airdrop token chưa có ngày. Tiện ích chạy được nhưng còn dở dang. Phần cứng Black Box đã được công bố. Hãy kiểm tra lại sau."
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass giữ lại mọi phần phân bổ Stage 2 chưa được nhận khi hết ngày 22/01/2027, và thời hạn có thể kết thúc sớm hơn khi toàn bộ phần phân bổ đã được nhận."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Đăng nhập bảng điều khiển Grass bằng tài khoản bạn đã dùng trong Stage 2, kích hoạt Grass Wallet, mở tab Allocation và xác nhận. Chỉ nhận trên app.grass.io. Không có điểm Stage 2? Hãy tắt nhắc nhở này."
-  source: "66ab576e1387"
+  text: "Đăng nhập bảng điều khiển Grass bằng tài khoản bạn đã dùng trong Stage 2, kích hoạt Grass Wallet, mở tab Allocation và xác nhận. Chỉ nhận trên trang chính thức của Grass, qua liên kết trên thẻ này. Không có điểm Stage 2? Hãy tắt nhắc nhở này."
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "Băng thông cho thu thập dữ liệu web. Grass định tuyến các yêu cầu thu thập dữ liệu web công khai qua kết nối dân cư của bạn để xây dựng bộ dữ liệu huấn luyện AI."
   source: "da10595ee245"
@@ -2405,8 +2405,8 @@ nodle.payment.frequency:
   text: "Liên tục"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "NODL nằm trong ví riêng của ứng dụng trên ZKsync Era; hãy kiểm tra trong ứng dụng hoặc trên một block explorer của ZKsync Era. Nodle đã rời parachain Polkadot, và cầu nối Polkadot sang ZKsync đã đóng vào ngày 31 tháng 12 năm 2025, nên NODL còn ở phía Polkadot không thể chuyển sang ZKsync nữa."
-  source: "cd2b7f7914f7"
+  text: "Rút tiền trong ứng dụng Nodle. NODL nằm trong ví riêng của ứng dụng trên ZKsync Era; hãy kiểm tra trong ứng dụng hoặc trên một block explorer của ZKsync Era. Nodle đã rời parachain Polkadot, và cầu nối Polkadot sang ZKsync đã đóng vào ngày 31 tháng 12 năm 2025, nên NODL còn ở phía Polkadot không thể chuyển sang ZKsync nữa."
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "NODL của bạn nằm trong ví riêng của ứng dụng Nodle trên ZKsync Era. CashPilot không thể xem địa chỉ của ví đó."
   source: "796d67192f5f"
@@ -2834,8 +2834,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "URL API backend"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "Ghi đè URL API backend (mặc định là https://api.proxybase.xyz)"
-  source: "c86a425db04b"
+  text: "Ghi đè URL API backend"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "Container tự khởi tạo ở lần khởi động đầu tiên: tạo một ví secp256k1 (BIP-39), xác thực bằng cơ chế challenge-response ECDSA, và bắt đầu bán băng thông ở chế độ chỉ trực tiếp. Toàn bộ trạng thái (ví, token phiên, cấu hình người bán) được lưu trong volume <code>proxybase-data</code>. Hãy xem nhật ký container ở lần chạy đầu để biết địa chỉ ví. Dùng <code>--upstream</code> để thêm đường bán lại proxy bên ngoài.\n"
   source: "687c4243b292"
@@ -2849,8 +2849,8 @@ proxybase-xyz.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "Chốt thu nhập bằng <code>proxybase-cli seller payout create</code>, nhận dưới dạng USDC trên Tempo Chain (Tempo MPP). Trả vào bất kỳ địa chỉ EVM nào mà bạn giữ khóa (Tempo là một chuỗi EVM), không cần ký gì; hãy thêm mạng Tempo vào ví để thấy USDC. Nếu ví vẫn không hiển thị, cần thêm thủ công token USDC của Tempo: nhập nó bằng địa chỉ hợp đồng mà Proxybase cung cấp, và kiểm tra địa chỉ đó trước khi tin vào số dư."
-  source: "c3daffcb3fa4"
+  text: "Người bán không có tài khoản web: rút tiền bằng ProxyBase CLI. Chốt thu nhập bằng <code>proxybase-cli seller payout create</code>, nhận dưới dạng USDC trên Tempo Chain (Tempo MPP). Trả vào bất kỳ địa chỉ EVM nào mà bạn giữ khóa (Tempo là một chuỗi EVM), không cần ký gì; hãy thêm mạng Tempo vào ví để thấy USDC. Nếu ví vẫn không hiển thị, cần thêm thủ công token USDC của Tempo: nhập nó bằng địa chỉ hợp đồng mà Proxybase cung cấp, và kiểm tra địa chỉ đó trước khi tin vào số dư."
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "Client tự tạo ví ở lần chạy đầu tiên."
   source: "e4a9ee1e1f5c"
@@ -4112,8 +4112,8 @@ uprock.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "Token UPT, rút về ví Solana từ 250 UPT, với xác thực hai yếu tố được bật. Có áp dụng phí rút."
-  source: "9a70ab978908"
+  text: "Rút trong ứng dụng UpRock, tại \"Wallet\", rồi \"Withdraw\". Token UPT, rút về ví Solana từ 250 UPT, với xác thực hai yếu tố được bật. Có áp dụng phí rút."
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
   source: "8d61a71de590"

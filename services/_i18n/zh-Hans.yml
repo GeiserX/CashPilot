@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "代币空投（待公布）"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "扩展能用，但还不成熟。已发布 Black Box 硬件。以后再查看。"
-  source: "45ccbe07d490"
+  text: "在 DAWN Validator 扩展中查看你的 DAWN 积分。目前还不能提现：积分将通过一次尚无日期的代币空投发放。扩展能用，但还不成熟。已发布 Black Box 硬件。以后再查看。"
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "尚未确定：CashPilot 尚未核实此服务把你的收益存放在哪里。"
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "截至 2027 年 1 月 22 日（含当日）仍未领取的 Stage 2 份额全部归 Grass 所有；一旦所有份额都被领完，领取窗口可能提前关闭。"
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "用你在 Stage 2 期间使用的账户登录 Grass 控制面板，激活 Grass Wallet，打开 Allocation 标签页并确认。只在 app.grass.io 上领取。没有 Stage 2 积分？请将此提醒设为静音。"
-  source: "66ab576e1387"
+  text: "用你在 Stage 2 期间使用的账户登录 Grass 控制面板，激活 Grass Wallet，打开 Allocation 标签页并确认。只在 Grass 官方网站领取，请通过此卡片上的链接打开。没有 Stage 2 积分？请将此提醒设为静音。"
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "用于网页抓取的带宽。Grass 通过你的住宅网络转发公开网页抓取请求，以构建用于 AI 训练的数据集。"
   source: "da10595ee245"
@@ -2405,8 +2405,8 @@ nodle.payment.frequency:
   text: "持续"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "NODL 存放在应用自带的 ZKsync Era 钱包中；可在应用内或 ZKsync Era 区块浏览器上查看。Nodle 已离开其 Polkadot 平行链，Polkadot 到 ZKsync 的跨链桥已于 2025 年 12 月 31 日关闭，因此仍在 Polkadot 一侧的 NODL 已无法再转到 ZKsync。"
-  source: "cd2b7f7914f7"
+  text: "在 Nodle 应用中提现。NODL 存放在应用自带的 ZKsync Era 钱包中；可在应用内或 ZKsync Era 区块浏览器上查看。Nodle 已离开其 Polkadot 平行链，Polkadot 到 ZKsync 的跨链桥已于 2025 年 12 月 31 日关闭，因此仍在 Polkadot 一侧的 NODL 已无法再转到 ZKsync。"
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "你的 NODL 存放在 Nodle 应用自己的钱包中，位于 ZKsync Era。CashPilot 无法看到该钱包的地址。"
   source: "796d67192f5f"
@@ -2834,8 +2834,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "后端 API URL"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "覆盖后端 API URL（默认为 https://api.proxybase.xyz）"
-  source: "c86a425db04b"
+  text: "覆盖后端 API URL"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "容器在首次启动时自动完成初始化：生成一个 secp256k1 钱包（BIP-39），通过 ECDSA 挑战-响应进行认证，并以仅直连模式开始出售带宽。所有状态（钱包、会话令牌、卖家配置）都保存在 <code>proxybase-data</code> 卷中。首次运行时请查看容器日志以获取钱包地址。使用 <code>--upstream</code> 添加外部代理转售路径。\n"
   source: "687c4243b292"
@@ -2849,8 +2849,8 @@ proxybase-xyz.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "通过 <code>proxybase-cli seller payout create</code> 锁定收益，以 Tempo Chain 上的 USDC 到账（Tempo MPP）。可付到任何你持有密钥的 EVM 地址（Tempo 是 EVM 链），无需签名；在钱包中添加 Tempo 网络即可看到 USDC。如果钱包仍然没有显示，需要手动添加 Tempo USDC 代币：按 Proxybase 提供的合约地址导入，并在信任余额之前核对该地址。"
-  source: "c3daffcb3fa4"
+  text: "卖家没有网页账户：请用 ProxyBase CLI 提现。通过 <code>proxybase-cli seller payout create</code> 锁定收益，以 Tempo Chain 上的 USDC 到账（Tempo MPP）。可付到任何你持有密钥的 EVM 地址（Tempo 是 EVM 链），无需签名；在钱包中添加 Tempo 网络即可看到 USDC。如果钱包仍然没有显示，需要手动添加 Tempo USDC 代币：按 Proxybase 提供的合约地址导入，并在信任余额之前核对该地址。"
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "客户端在首次运行时会创建自己的钱包。"
   source: "e4a9ee1e1f5c"
@@ -4112,8 +4112,8 @@ uprock.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "UPT 代币，250 UPT 起可提现到 Solana 钱包，需开启双重认证。提现需支付手续费。"
-  source: "9a70ab978908"
+  text: "在 UpRock 应用中依次点“Wallet”和“Withdraw”提现。UPT 代币，250 UPT 起可提现到 Solana 钱包，需开启双重认证。提现需支付手续费。"
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "尚未确定：CashPilot 尚未核实此服务把你的收益存放在哪里。"
   source: "8d61a71de590"

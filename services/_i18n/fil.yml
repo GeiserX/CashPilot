@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "Token airdrop (TBA)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "Gumagana ang extension pero hilaw pa. May inanunsyong Black Box hardware. Tingnan ulit sa hinaharap."
-  source: "45ccbe07d490"
+  text: "Tingnan ang iyong DAWN points sa DAWN Validator extension. Wala pang cash-out: babayaran ang points sa isang token airdrop na wala pang petsa. Gumagana ang extension pero hilaw pa. May inanunsyong Black Box hardware. Tingnan ulit sa hinaharap."
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Itinatabi ng Grass ang bawat Stage 2 allocation na hindi na-claim hanggang 22 Ene 2027, at puwedeng magsara nang mas maaga ang window kapag na-claim na ang lahat ng allocation."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Mag-sign in sa dashboard ng Grass gamit ang account na ginamit mo sa Stage 2, i-activate ang Grass Wallet, buksan ang tab na Allocation at kumpirmahin. Sa app.grass.io ka lang mag-claim. Walang Stage 2 points? I-mute ang paalalang ito."
-  source: "66ab576e1387"
+  text: "Mag-sign in sa dashboard ng Grass gamit ang account na ginamit mo sa Stage 2, i-activate ang Grass Wallet, buksan ang tab na Allocation at kumpirmahin. Sa opisyal na site ng Grass ka lang mag-claim, gamit ang link sa card na ito. Walang Stage 2 points? I-mute ang paalalang ito."
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "Bandwidth para sa web scraping. Pinapadaan ng Grass sa iyong residential na koneksyon ang mga pampublikong web-scraping request para bumuo ng mga dataset para sa AI training."
   source: "da10595ee245"
@@ -2405,8 +2405,8 @@ nodle.payment.frequency:
   text: "Tuloy-tuloy"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "Nasa sariling wallet ng app sa ZKsync Era ang NODL; tingnan ito sa app o sa isang ZKsync Era block explorer. Umalis ang Nodle sa Polkadot parachain nito, at nagsara ang Polkadot-to-ZKsync bridge noong 31 Disyembre 2025, kaya hindi na maililipat sa ZKsync ang NODL na nasa panig pa ng Polkadot."
-  source: "cd2b7f7914f7"
+  text: "Mag-cash out sa Nodle app. Nasa sariling wallet ng app sa ZKsync Era ang NODL; tingnan ito sa app o sa isang ZKsync Era block explorer. Umalis ang Nodle sa Polkadot parachain nito, at nagsara ang Polkadot-to-ZKsync bridge noong 31 Disyembre 2025, kaya hindi na maililipat sa ZKsync ang NODL na nasa panig pa ng Polkadot."
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "Nasa sariling wallet ng Nodle app sa ZKsync Era ang iyong NODL. Hindi nakikita ng CashPilot ang address ng wallet na iyon."
   source: "796d67192f5f"
@@ -2834,8 +2834,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "Backend API URL"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "I-override ang backend API URL (default ay https://api.proxybase.xyz)"
-  source: "c86a425db04b"
+  text: "I-override ang backend API URL"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "Kusang nagse-setup ang container sa unang start: gumagawa ito ng secp256k1 wallet (BIP-39), nag-a-authenticate sa pamamagitan ng ECDSA challenge-response, at nagsisimulang magbenta ng bandwidth sa direct-only mode. Sine-save ang lahat ng state (wallet, session token, seller config) sa volume na <code>proxybase-data</code>. Tingnan ang container logs sa unang takbo para sa wallet address. Gamitin ang <code>--upstream</code> para magdagdag ng mga external proxy resell path.\n"
   source: "687c4243b292"
@@ -2849,8 +2849,8 @@ proxybase-xyz.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "I-lock ang kita gamit ang <code>proxybase-cli seller payout create</code>, na matatanggap bilang USDC sa Tempo Chain (Tempo MPP). Nagbabayad ito sa kahit anong EVM address na hawak mo ang key (EVM chain ang Tempo), nang walang kailangang i-sign; idagdag ang Tempo network sa wallet para makita ang USDC. Kung hindi pa rin ito lumalabas sa wallet, kailangang idagdag nang mano-mano ang Tempo USDC token: i-import ito gamit ang contract address na ibinibigay ng Proxybase, at suriin ang address na iyon bago pagkatiwalaan ang balanse."
-  source: "c3daffcb3fa4"
+  text: "Walang web account ang mga seller: mag-cash out gamit ang ProxyBase CLI. I-lock ang kita gamit ang <code>proxybase-cli seller payout create</code>, na matatanggap bilang USDC sa Tempo Chain (Tempo MPP). Nagbabayad ito sa kahit anong EVM address na hawak mo ang key (EVM chain ang Tempo), nang walang kailangang i-sign; idagdag ang Tempo network sa wallet para makita ang USDC. Kung hindi pa rin ito lumalabas sa wallet, kailangang idagdag nang mano-mano ang Tempo USDC token: i-import ito gamit ang contract address na ibinibigay ng Proxybase, at suriin ang address na iyon bago pagkatiwalaan ang balanse."
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "Gumagawa ang client ng sarili nitong wallet sa unang takbo."
   source: "e4a9ee1e1f5c"
@@ -4112,8 +4112,8 @@ uprock.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "UPT token, iwi-withdraw sa Solana wallet mula 250 UPT, nang naka-on ang two-factor authentication. May withdrawal fee."
-  source: "9a70ab978908"
+  text: "Mag-withdraw sa UpRock app, sa \"Wallet\", pagkatapos \"Withdraw\". UPT token, iwi-withdraw sa Solana wallet mula 250 UPT, nang naka-on ang two-factor authentication. May withdrawal fee."
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"

@@ -4376,8 +4376,8 @@
     "source": "a0264cd54509"
   },
   "app.rating.cited_html": {
-    "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">nguồn</a>, kiểm tra ngày {date}",
-    "source": "5b1efa632ea7"
+    "text": "{source}, kiểm tra ngày {date}",
+    "source": "18f50dc87c29"
   },
   "app.rating.how": {
     "text": "Cách chúng tôi xếp hạng",
@@ -4394,6 +4394,10 @@
   "app.rating.pros": {
     "text": "Ưu điểm ({n})",
     "source": "ed3888d16a04"
+  },
+  "app.rating.source_word": {
+    "text": "nguồn",
+    "source": "41cf6794ba42"
   },
   "app.rating.thin": {
     "text": "Bằng chứng mỏng: {n, plural, one {# tiêu chí} other {# tiêu chí}} chưa được kiểm tra.",

@@ -34,7 +34,7 @@ const grab = name => {
 const constsStart = src.indexOf('  const CLAIM_TAGS = {');
 const constsEnd = src.indexOf('\n', src.indexOf('  const CLAIM_RESULTS = ['));
 if (constsStart < 0 || constsEnd < 0) throw new Error('the claim constants are not in app.js');
-const fns = ['claimTime', 'claimWindow', 'claimResult', 'claimAmount', 'claimAutoReason', 'claimPausedText',
+const fns = ['citationLink', 'claimTime', 'claimWindow', 'claimResult', 'claimAmount', 'claimAutoReason', 'claimPausedText',
   'claimResumeButton', 'claimRow', 'claimAutoSwitch', 'claimAutoState', 'loadDailyRewardCard']
   .map(grab).join('\n');
 

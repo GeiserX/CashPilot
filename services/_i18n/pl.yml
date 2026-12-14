@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "Airdrop tokenów (termin nieogłoszony)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "Rozszerzenie działa, ale jest niedopracowane. Zapowiedziano sprzęt Black Box. Sprawdź w przyszłości."
-  source: "45ccbe07d490"
+  text: "Punkty DAWN sprawdzisz w rozszerzeniu DAWN Validator. Wypłaty jeszcze nie ma: punkty zostaną wypłacone w airdropie tokenów, który nie ma daty. Rozszerzenie działa, ale jest niedopracowane. Zapowiedziano sprzęt Black Box. Sprawdź w przyszłości."
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "Jeszcze nieustalone: CashPilot nie sprawdził jeszcze, gdzie ta usługa przechowuje Twoje zarobki."
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass zatrzymuje każdy przydział Stage 2 nieodebrany do 22 stycznia 2027, a okno może zamknąć się wcześniej, gdy wszystkie przydziały zostaną odebrane."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Zaloguj się na panelu Grass kontem używanym w Stage 2, aktywuj Grass Wallet, otwórz kartę Allocation i potwierdź. Odbieraj tylko na app.grass.io. Nie masz punktów ze Stage 2? Wycisz to przypomnienie."
-  source: "66ab576e1387"
+  text: "Zaloguj się na panelu Grass kontem używanym w Stage 2, aktywuj Grass Wallet, otwórz kartę Allocation i potwierdź. Odbieraj tylko na oficjalnej stronie Grass, przez link na tej karcie. Nie masz punktów ze Stage 2? Wycisz to przypomnienie."
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "Przepustowość do web scrapingu. Grass kieruje publiczne żądania web scrapingu przez Twoje domowe łącze, aby budować zbiory danych do trenowania AI."
   source: "da10595ee245"
@@ -2405,8 +2405,8 @@ nodle.payment.frequency:
   text: "Na bieżąco"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "NODL znajduje się we własnym portfelu aplikacji na ZKsync Era; sprawdzisz go w aplikacji lub w eksploratorze bloków ZKsync Era. Nodle opuścił swój parachain Polkadot, a most Polkadot-ZKsync zamknięto 31 grudnia 2025, więc NODL pozostałych po stronie Polkadot nie da się już przenieść na ZKsync."
-  source: "cd2b7f7914f7"
+  text: "Wypłacaj w aplikacji Nodle. NODL znajduje się we własnym portfelu aplikacji na ZKsync Era; sprawdzisz go w aplikacji lub w eksploratorze bloków ZKsync Era. Nodle opuścił swój parachain Polkadot, a most Polkadot-ZKsync zamknięto 31 grudnia 2025, więc NODL pozostałych po stronie Polkadot nie da się już przenieść na ZKsync."
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "Twoje NODL są we własnym portfelu aplikacji Nodle w ZKsync Era. CashPilot nie widzi adresu tego portfela."
   source: "796d67192f5f"
@@ -2834,8 +2834,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "URL API backendu"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "Nadpisz URL API backendu (domyślnie https://api.proxybase.xyz)"
-  source: "c86a425db04b"
+  text: "Nadpisz URL API backendu"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "Kontener sam się konfiguruje przy pierwszym uruchomieniu: generuje portfel secp256k1 (BIP-39), uwierzytelnia się metodą challenge-response ECDSA i zaczyna sprzedawać przepustowość w trybie tylko bezpośrednim. Cały stan (portfel, token sesji, konfiguracja sprzedawcy) jest zapisywany w wolumenie <code>proxybase-data</code>. Przy pierwszym uruchomieniu sprawdź adres portfela w logach kontenera. Użyj <code>--upstream</code>, aby dodać ścieżki odsprzedaży zewnętrznych proxy.\n"
   source: "687c4243b292"
@@ -2849,8 +2849,8 @@ proxybase-xyz.payment.frequency:
   text: "Na żądanie"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "Zablokuj zarobki poleceniem <code>proxybase-cli seller payout create</code>; otrzymasz je jako USDC w sieci Tempo Chain (Tempo MPP). Płaci na dowolny adres EVM, do którego masz klucz (Tempo to sieć EVM), bez niczego do podpisywania; dodaj sieć Tempo do portfela, aby zobaczyć USDC. Jeśli portfel nadal go nie pokazuje, trzeba ręcznie dodać token Tempo USDC: zaimportuj go po adresie kontraktu podanym przez Proxybase i sprawdź ten adres, zanim zaufasz saldu."
-  source: "c3daffcb3fa4"
+  text: "Sprzedawcy nie mają konta w sieci: wypłacaj przez CLI ProxyBase. Zablokuj zarobki poleceniem <code>proxybase-cli seller payout create</code>; otrzymasz je jako USDC w sieci Tempo Chain (Tempo MPP). Płaci na dowolny adres EVM, do którego masz klucz (Tempo to sieć EVM), bez niczego do podpisywania; dodaj sieć Tempo do portfela, aby zobaczyć USDC. Jeśli portfel nadal go nie pokazuje, trzeba ręcznie dodać token Tempo USDC: zaimportuj go po adresie kontraktu podanym przez Proxybase i sprawdź ten adres, zanim zaufasz saldu."
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "Klient przy pierwszym uruchomieniu tworzy własny portfel."
   source: "e4a9ee1e1f5c"
@@ -4112,8 +4112,8 @@ uprock.payment.frequency:
   text: "Na żądanie"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "Tokeny UPT, wypłacane na portfel Solana od 250 UPT, przy włączonym uwierzytelnianiu dwuskładnikowym. Pobierana jest opłata za wypłatę."
-  source: "9a70ab978908"
+  text: "Wypłacaj w aplikacji UpRock, w „Wallet”, a potem „Withdraw”. Tokeny UPT, wypłacane na portfel Solana od 250 UPT, przy włączonym uwierzytelnianiu dwuskładnikowym. Pobierana jest opłata za wypłatę."
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "Jeszcze nieustalone: CashPilot nie sprawdził jeszcze, gdzie ta usługa przechowuje Twoje zarobki."
   source: "8d61a71de590"
@@ -4286,7 +4286,7 @@ wipter.payment.frequency:
   text: "Na żądanie"
   source: "be820103712e"
 wipter.cashout.notes:
-  text: "Wipter nie ma panelu WWW. Otwórz aplikację Wipter na komputerze lub telefonie, zaloguj się i tam zleć wypłatę, gdy saldo osiągnie $20. Wipter płaci tylko w USDT w sieci BNB Smart Chain (BEP20), na portfel ustawiony w sekcji Payments aplikacji; nie ma opcji PayPal."
+  text: "Wipter nie ma panelu internetowego. Otwórz aplikację Wipter na komputerze lub telefonie, zaloguj się i tam zleć wypłatę, gdy saldo osiągnie $20. Wipter płaci tylko w USDT w sieci BNB Smart Chain (BEP20), na portfel ustawiony w sekcji Payments aplikacji; nie ma opcji PayPal."
   source: "80cc5b3e017b"
 wipter.payout.notes:
   text: "Jeszcze nieustalone: CashPilot nie sprawdził jeszcze, gdzie ta usługa przechowuje Twoje zarobki."

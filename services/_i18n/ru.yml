@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "Аирдроп токенов (дата будет объявлена)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "Расширение работает, но сырое. Анонсировано устройство Black Box. Проверьте позже."
-  source: "45ccbe07d490"
+  text: "Баллы DAWN смотрите в расширении DAWN Validator. Вывода пока нет: баллы будут выплачены в аирдропе токенов, дата которого не назначена. Расширение работает, но сырое. Анонсировано устройство Black Box. Проверьте позже."
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "Пока не определено: CashPilot ещё не проверил, где этот сервис хранит ваш заработок."
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass оставляет себе каждую долю Stage 2, не полученную не позднее 22 янв. 2027 года, а окно может закрыться и раньше, если все доли будут разобраны."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Войдите на панели управления Grass под аккаунтом, который вы использовали в Stage 2, активируйте Grass Wallet, откройте вкладку Allocation и подтвердите. Получайте только на app.grass.io. Нет очков Stage 2? Отключите это напоминание."
-  source: "66ab576e1387"
+  text: "Войдите на панели управления Grass под аккаунтом, который вы использовали в Stage 2, активируйте Grass Wallet, откройте вкладку Allocation и подтвердите. Получайте только на официальном сайте Grass, по ссылке на этой карточке. Нет очков Stage 2? Отключите это напоминание."
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "Трафик для веб-скрейпинга. Grass пропускает публичные запросы веб-скрейпинга через ваше домашнее подключение, чтобы собирать наборы данных для обучения ИИ."
   source: "da10595ee245"
@@ -2405,8 +2405,8 @@ nodle.payment.frequency:
   text: "Непрерывно"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "NODL хранятся в собственном кошельке приложения в ZKsync Era; проверить их можно в приложении или в обозревателе блоков ZKsync Era. Nodle ушёл со своего парачейна Polkadot, а мост Polkadot-ZKsync закрылся 31 декабря 2025 года, поэтому NODL, оставшиеся на стороне Polkadot, больше нельзя перевести в ZKsync."
-  source: "cd2b7f7914f7"
+  text: "Вывод средств — в приложении Nodle. NODL хранятся в собственном кошельке приложения в ZKsync Era; проверить их можно в приложении или в обозревателе блоков ZKsync Era. Nodle ушёл со своего парачейна Polkadot, а мост Polkadot-ZKsync закрылся 31 декабря 2025 года, поэтому NODL, оставшиеся на стороне Polkadot, больше нельзя перевести в ZKsync."
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "Ваши NODL хранятся в собственном кошельке приложения Nodle в ZKsync Era. CashPilot не видит адрес этого кошелька."
   source: "796d67192f5f"
@@ -2834,8 +2834,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "URL API бэкенда"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "Переопределяет URL API бэкенда (по умолчанию https://api.proxybase.xyz)"
-  source: "c86a425db04b"
+  text: "Переопределяет URL API бэкенда"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "При первом запуске контейнер настраивается сам: создаёт кошелёк secp256k1 (BIP-39), проходит аутентификацию по схеме ECDSA challenge-response и начинает продавать трафик в режиме direct-only. Всё состояние (кошелёк, токен сессии, настройки продавца) сохраняется в томе <code>proxybase-data</code>. При первом запуске посмотрите адрес кошелька в логах контейнера. Используйте <code>--upstream</code>, чтобы добавить пути перепродажи внешних прокси.\n"
   source: "687c4243b292"
@@ -2849,8 +2849,8 @@ proxybase-xyz.payment.frequency:
   text: "По запросу"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "Зафиксируйте заработок командой <code>proxybase-cli seller payout create</code>; он приходит в USDC в Tempo Chain (Tempo MPP). Выплата возможна на любой EVM-адрес, ключом от которого вы владеете (Tempo — EVM-сеть), подписывать ничего не нужно; чтобы увидеть USDC, добавьте сеть Tempo в кошелёк. Если кошелёк всё равно его не показывает, добавьте токен Tempo USDC вручную: импортируйте его по адресу контракта, который даёт Proxybase, и проверьте этот адрес, прежде чем доверять балансу."
-  source: "c3daffcb3fa4"
+  text: "У продавцов нет веб-аккаунта: выводите средства через CLI ProxyBase. Зафиксируйте заработок командой <code>proxybase-cli seller payout create</code>; он приходит в USDC в Tempo Chain (Tempo MPP). Выплата возможна на любой EVM-адрес, ключом от которого вы владеете (Tempo — EVM-сеть), подписывать ничего не нужно; чтобы увидеть USDC, добавьте сеть Tempo в кошелёк. Если кошелёк всё равно его не показывает, добавьте токен Tempo USDC вручную: импортируйте его по адресу контракта, который даёт Proxybase, и проверьте этот адрес, прежде чем доверять балансу."
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "При первом запуске клиент сам создаёт кошелёк."
   source: "e4a9ee1e1f5c"
@@ -4112,8 +4112,8 @@ uprock.payment.frequency:
   text: "По запросу"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "Токены UPT, вывод на кошелёк Solana от 250 UPT при включённой двухфакторной аутентификации. Взимается комиссия за вывод."
-  source: "9a70ab978908"
+  text: "Выводите в приложении UpRock: «Wallet», затем «Withdraw». Токены UPT, вывод на кошелёк Solana от 250 UPT при включённой двухфакторной аутентификации. Взимается комиссия за вывод."
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "Пока не определено: CashPilot ещё не проверил, где этот сервис хранит ваш заработок."
   source: "8d61a71de590"

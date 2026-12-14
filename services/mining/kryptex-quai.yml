@@ -2,7 +2,7 @@ name: Kryptex Pool (Quai)
 slug: kryptex-quai
 category: mining
 status: beta
-website: https://pool.kryptex.com/en/quai-kawpow
+website: https://pool.kryptex.com/?ref=2444cca8
 description: >-
   Mine Quai with SRBMiner-Multi on one NVIDIA GPU. Kryptex Pool does not
   convert Quai to Bitcoin yet, so you mine to your own Quai wallet and the
@@ -81,8 +81,9 @@ payment:
   frequency: When the pool threshold is reached
 
 cashout:
+  # No dashboard_url: the pool pays the user's own Quai wallet, so there is no
+  # Kryptex account to open, and the pool's page is its public landing page.
   method: auto
-  dashboard_url: https://pool.kryptex.com/en/quai-kawpow
   min_amount: 100
   currency: QUAI
   notes: >-

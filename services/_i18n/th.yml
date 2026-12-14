@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "แอร์ดรอปโทเค็น (รอประกาศ)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "ส่วนขยายใช้งานได้แต่ยังไม่สมบูรณ์ มีการประกาศฮาร์ดแวร์ Black Box แล้ว ให้ตรวจสอบอีกครั้งในภายหลัง"
-  source: "45ccbe07d490"
+  text: "ตรวจดูแต้ม DAWN ในส่วนขยาย DAWN Validator ตอนนี้ยังถอนไม่ได้ แต้มจะจ่ายเป็นการแอร์ดรอปโทเคนที่ยังไม่มีกำหนดวัน ส่วนขยายใช้งานได้แต่ยังไม่สมบูรณ์ มีการประกาศฮาร์ดแวร์ Black Box แล้ว ให้ตรวจสอบอีกครั้งในภายหลัง"
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "ยังไม่ได้ระบุ: CashPilot ยังไม่ได้ตรวจสอบว่าบริการนี้เก็บรายได้ของคุณไว้ที่ใด"
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass จะเก็บส่วนแบ่ง Stage 2 ทั้งหมดที่ยังไม่ได้เคลมเมื่อสิ้นวันที่ 22 ม.ค. 2027 และช่วงเวลาอาจปิดเร็วกว่านั้นเมื่อมีการเคลมส่วนแบ่งครบทั้งหมดแล้ว"
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "เข้าสู่ระบบ แดชบอร์ด Grass ด้วยบัญชีที่ใช้ใน Stage 2 เปิดใช้งาน Grass Wallet เปิดแท็บ Allocation แล้วยืนยัน เคลมที่ app.grass.io เท่านั้น ไม่มีคะแนน Stage 2 ใช่ไหม ปิดการเตือนนี้"
-  source: "66ab576e1387"
+  text: "เข้าสู่ระบบ แดชบอร์ด Grass ด้วยบัญชีที่ใช้ใน Stage 2 เปิดใช้งาน Grass Wallet เปิดแท็บ Allocation แล้วยืนยัน เคลมบนเว็บไซต์ทางการของ Grass ผ่านลิงก์ในการ์ดนี้เท่านั้น ไม่มีคะแนน Stage 2 ใช่ไหม ปิดการเตือนนี้"
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "แบนด์วิดท์สำหรับการดึงข้อมูลเว็บ Grass ส่งคำขอดึงข้อมูลเว็บสาธารณะผ่านการเชื่อมต่อที่อยู่อาศัยของผู้ใช้ เพื่อสร้างชุดข้อมูลสำหรับฝึก AI"
   source: "da10595ee245"
@@ -2405,8 +2405,8 @@ nodle.payment.frequency:
   text: "ต่อเนื่อง"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "NODL อยู่ในกระเป๋าเงินของแอปบน ZKsync Era ตรวจสอบได้ในแอปหรือใน block explorer ของ ZKsync Era Nodle ออกจาก parachain บน Polkadot แล้ว และบริดจ์จาก Polkadot ไป ZKsync ปิดเมื่อวันที่ 31 ธันวาคม 2025 NODL ที่ยังอยู่ฝั่ง Polkadot จึงย้ายไป ZKsync ไม่ได้อีกต่อไป"
-  source: "cd2b7f7914f7"
+  text: "ถอนเงินในแอป Nodle NODL อยู่ในกระเป๋าเงินของแอปบน ZKsync Era ตรวจสอบได้ในแอปหรือใน block explorer ของ ZKsync Era Nodle ออกจาก parachain บน Polkadot แล้ว และบริดจ์จาก Polkadot ไป ZKsync ปิดเมื่อวันที่ 31 ธันวาคม 2025 NODL ที่ยังอยู่ฝั่ง Polkadot จึงย้ายไป ZKsync ไม่ได้อีกต่อไป"
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "NODL อยู่ในกระเป๋าเงินของแอป Nodle เองบน ZKsync Era และ CashPilot มองไม่เห็นที่อยู่ของกระเป๋าเงินนั้น"
   source: "796d67192f5f"
@@ -2834,8 +2834,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "URL ของ Backend API"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "แทนที่ URL ของ Backend API (ค่าเริ่มต้นคือ https://api.proxybase.xyz)"
-  source: "c86a425db04b"
+  text: "แทนที่ URL ของ Backend API"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "คอนเทนเนอร์จะตั้งค่าตัวเองในการเริ่มครั้งแรก: สร้างกระเป๋าเงิน secp256k1 (BIP-39) ยืนยันตัวตนด้วย ECDSA challenge-response และเริ่มขายแบนด์วิดท์ในโหมด direct เท่านั้น สถานะทั้งหมด (กระเป๋าเงิน โทเค็นเซสชัน การตั้งค่าผู้ขาย) จะเก็บไว้ในวอลุ่ม <code>proxybase-data</code> ตรวจสอบบันทึกของคอนเทนเนอร์ในการรันครั้งแรกเพื่อดูที่อยู่กระเป๋าเงิน ใช้ <code>--upstream</code> เพื่อเพิ่มเส้นทางขายต่อพร็อกซีภายนอก\n"
   source: "687c4243b292"
@@ -2849,8 +2849,8 @@ proxybase-xyz.payment.frequency:
   text: "เมื่อร้องขอ"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "ล็อกรายได้ด้วย <code>proxybase-cli seller payout create</code> และรับเป็น USDC บน Tempo Chain (Tempo MPP) จ่ายเข้าที่อยู่ EVM ใดก็ได้ที่ถือคีย์อยู่ (Tempo เป็นเชน EVM) โดยไม่ต้องลงนามอะไร เพิ่มเครือข่าย Tempo ลงในกระเป๋าเงินเพื่อดู USDC หากกระเป๋าเงินยังไม่แสดง ต้องเพิ่มโทเค็น USDC ของ Tempo เอง โดยนำเข้าด้วยที่อยู่สัญญาที่ Proxybase ให้มา และตรวจสอบที่อยู่นั้นก่อนเชื่อถือยอดคงเหลือ"
-  source: "c3daffcb3fa4"
+  text: "ผู้ขายไม่มีบัญชีบนเว็บ ให้ถอนเงินด้วย ProxyBase CLI ล็อกรายได้ด้วย <code>proxybase-cli seller payout create</code> และรับเป็น USDC บน Tempo Chain (Tempo MPP) จ่ายเข้าที่อยู่ EVM ใดก็ได้ที่ถือคีย์อยู่ (Tempo เป็นเชน EVM) โดยไม่ต้องลงนามอะไร เพิ่มเครือข่าย Tempo ลงในกระเป๋าเงินเพื่อดู USDC หากกระเป๋าเงินยังไม่แสดง ต้องเพิ่มโทเค็น USDC ของ Tempo เอง โดยนำเข้าด้วยที่อยู่สัญญาที่ Proxybase ให้มา และตรวจสอบที่อยู่นั้นก่อนเชื่อถือยอดคงเหลือ"
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "ไคลเอนต์สร้างกระเป๋าเงินของตนเองในการรันครั้งแรก"
   source: "e4a9ee1e1f5c"
@@ -4112,8 +4112,8 @@ uprock.payment.frequency:
   text: "เมื่อร้องขอ"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "โทเค็น UPT ถอนเข้ากระเป๋าเงิน Solana ได้ตั้งแต่ 250 UPT โดยต้องเปิดการยืนยันตัวตนสองขั้นตอน มีค่าธรรมเนียมการถอน"
-  source: "9a70ab978908"
+  text: "ถอนในแอป UpRock ที่ \"Wallet\" แล้วเลือก \"Withdraw\" โทเค็น UPT ถอนเข้ากระเป๋าเงิน Solana ได้ตั้งแต่ 250 UPT โดยต้องเปิดการยืนยันตัวตนสองขั้นตอน มีค่าธรรมเนียมการถอน"
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "ยังไม่ได้ระบุ: CashPilot ยังไม่ได้ตรวจสอบว่าบริการนี้เก็บรายได้ของคุณไว้ที่ใด"
   source: "8d61a71de590"

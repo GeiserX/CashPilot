@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "Airdrop token (akan diumumkan)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "Ekstensi berfungsi tetapi belum matang. Perangkat keras Black Box sudah diumumkan. Periksa lagi nanti."
-  source: "45ccbe07d490"
+  text: "Periksa poin DAWN Anda di ekstensi DAWN Validator. Belum ada pencairan: poin dibayar dalam airdrop token yang belum punya tanggal. Ekstensi berfungsi tetapi belum matang. Perangkat keras Black Box sudah diumumkan. Periksa lagi nanti."
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "Belum ditentukan: CashPilot belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass menyimpan setiap alokasi Stage 2 yang tidak diklaim paling lambat 22 Jan 2027, dan jendelanya bisa tutup lebih awal jika semua alokasi sudah diklaim."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Masuk di dasbor Grass dengan akun yang Anda gunakan di Stage 2, aktifkan Grass Wallet, buka tab Allocation, dan konfirmasi. Klaim hanya di app.grass.io. Tidak punya poin Stage 2? Bisukan pengingat ini."
-  source: "66ab576e1387"
+  text: "Masuk di dasbor Grass dengan akun yang Anda gunakan di Stage 2, aktifkan Grass Wallet, buka tab Allocation, dan konfirmasi. Klaim hanya di situs resmi Grass, melalui tautan di kartu ini. Tidak punya poin Stage 2? Bisukan pengingat ini."
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "Bandwidth untuk web scraping. Grass merutekan permintaan web scraping publik melalui koneksi residensial Anda untuk membangun dataset pelatihan AI."
   source: "da10595ee245"
@@ -2405,8 +2405,8 @@ nodle.payment.frequency:
   text: "Berkelanjutan"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "NODL berada di dompet aplikasi itu sendiri di ZKsync Era; periksa di aplikasi atau di block explorer ZKsync Era. Nodle meninggalkan parachain Polkadot-nya, dan jembatan Polkadot-ke-ZKsync ditutup pada 31 Desember 2025, sehingga NODL yang masih berada di sisi Polkadot tidak dapat lagi dipindahkan ke ZKsync."
-  source: "cd2b7f7914f7"
+  text: "Cairkan di aplikasi Nodle. NODL berada di dompet aplikasi itu sendiri di ZKsync Era; periksa di aplikasi atau di block explorer ZKsync Era. Nodle meninggalkan parachain Polkadot-nya, dan jembatan Polkadot-ke-ZKsync ditutup pada 31 Desember 2025, sehingga NODL yang masih berada di sisi Polkadot tidak dapat lagi dipindahkan ke ZKsync."
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "NODL Anda berada di dompet milik aplikasi Nodle sendiri di ZKsync Era. CashPilot tidak dapat melihat alamat dompet itu."
   source: "796d67192f5f"
@@ -2834,8 +2834,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "URL API backend"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "Mengganti URL API backend (default https://api.proxybase.xyz)"
-  source: "c86a425db04b"
+  text: "Mengganti URL API backend"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "Kontainer melakukan bootstrap otomatis saat pertama kali dijalankan: membuat dompet secp256k1 (BIP-39), mengautentikasi melalui challenge-response ECDSA, dan mulai menjual bandwidth dalam mode direct-only. Semua state (dompet, token sesi, konfigurasi penjual) disimpan di volume <code>proxybase-data</code>. Periksa log kontainer saat pertama kali dijalankan untuk melihat alamat dompet. Gunakan <code>--upstream</code> untuk menambahkan jalur penjualan ulang proxy eksternal.\n"
   source: "687c4243b292"
@@ -2849,8 +2849,8 @@ proxybase-xyz.payment.frequency:
   text: "Sesuai permintaan"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "Kunci penghasilan melalui <code>proxybase-cli seller payout create</code>, diterima sebagai USDC di Tempo Chain (Tempo MPP). Membayar ke alamat EVM mana pun yang kuncinya Anda pegang (Tempo adalah jaringan EVM), tanpa perlu menandatangani apa pun; tambahkan jaringan Tempo ke dompet untuk melihat USDC-nya. Dompet yang masih tidak menampilkannya perlu menambahkan token Tempo USDC secara manual: impor berdasarkan alamat kontrak yang diberikan Proxybase, dan periksa alamat itu sebelum Anda memercayai saldonya."
-  source: "c3daffcb3fa4"
+  text: "Penjual tidak punya akun web: cairkan dengan CLI ProxyBase. Kunci penghasilan melalui <code>proxybase-cli seller payout create</code>, diterima sebagai USDC di Tempo Chain (Tempo MPP). Membayar ke alamat EVM mana pun yang kuncinya Anda pegang (Tempo adalah jaringan EVM), tanpa perlu menandatangani apa pun; tambahkan jaringan Tempo ke dompet untuk melihat USDC-nya. Dompet yang masih tidak menampilkannya perlu menambahkan token Tempo USDC secara manual: impor berdasarkan alamat kontrak yang diberikan Proxybase, dan periksa alamat itu sebelum Anda memercayai saldonya."
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "Klien membuat dompetnya sendiri saat pertama kali dijalankan."
   source: "e4a9ee1e1f5c"
@@ -4112,8 +4112,8 @@ uprock.payment.frequency:
   text: "Sesuai permintaan"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "Token UPT, ditarik ke dompet Solana mulai 250 UPT, dengan autentikasi dua faktor aktif. Ada biaya penarikan."
-  source: "9a70ab978908"
+  text: "Tarik di aplikasi UpRock, di \"Wallet\", lalu \"Withdraw\". Token UPT, ditarik ke dompet Solana mulai 250 UPT, dengan autentikasi dua faktor aktif. Ada biaya penarikan."
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "Belum ditentukan: CashPilot belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
   source: "8d61a71de590"
