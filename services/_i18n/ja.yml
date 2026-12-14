@@ -4,58 +4,58 @@
 # since shows English until it is updated here. To fix a translation, edit
 # its text and run:
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/ja.yml --restamp '<key>'
-2miners-etc.description:
+"2miners-etc.description":
   text: "公開 ETC 支払いアドレスに対して 2Miners が保有している未払いの Ethereum Classic 残高を追跡します。ご自身のマイナーを動かし、このプールに接続してください。CashPilot は残高を読み取り、残高が減ったときに支払いの確認をお願いします。\n"
   source: "747461faaaff"
-2miners-etc.short_description:
+"2miners-etc.short_description":
   text: "Ethereum Classic マイニングプール、支払いアドレスで追跡"
   source: "9a19622426b4"
-2miners-etc.payment.minimum_payout:
+"2miners-etc.payment.minimum_payout":
   text: "0.1 ETC(変更可能)"
   source: "81237ec07067"
-2miners-etc.payment.frequency:
+"2miners-etc.payment.frequency":
   text: "プールは 2 時間ごとに支払いしきい値を確認します"
   source: "0db320b4148d"
-2miners-etc.cashout.notes:
+"2miners-etc.cashout.notes":
   text: "選んだしきい値に達すると、2Miners が自動的にアドレスへ支払います。ETC の支払いしきい値の最低値は 0.1 ETC です。\n"
   source: "67ca63927abf"
-2miners-etc.payout.notes:
+"2miners-etc.payout.notes":
   text: "未払い残高は 2Miners に蓄積されます。ウォレット残高は Ethereum Classic から別途読み取ります。CashPilot で支払いを確認する前に、受け取った金額をウォレットで確認してください。\n"
   source: "72e95aebfc18"
-2miners-etc.collector.credential_hint:
+"2miners-etc.collector.credential_hint":
   text: "マイナーが 2Miners で使っている公開 Ethereum Classic 支払いアドレスを入力してください。アドレスは <b>0x</b> で始まります。ワーカー名は含めないでください。\n"
   source: "70b5e684377a"
-2miners-etc.requirements.note:
+"2miners-etc.requirements.note":
   text: "2Miners に接続した ETCHash マイナーが必要です"
   source: "259f94834811"
-2miners-etc.disclosure.sells:
+"2miners-etc.disclosure.sells":
   text: "コンピュート"
   source: "b04a12f6483e"
-2miners-etc.disclosure.third_party_traffic:
+"2miners-etc.disclosure.third_party_traffic":
   text: "いいえ。マイナーはマイニング作業をプールに送信します。"
   source: "2e13888ee2d6"
-2miners-etc.disclosure.data_collected:
+"2miners-etc.disclosure.data_collected":
   text: "プールは支払いアドレス、選んだワーカー名、マイナーの IP アドレスを使用します。"
   source: "1bae14e78937"
-2miners-etc.disclosure.account_rules:
+"2miners-etc.disclosure.account_rules":
   text: "支払いアドレスがわかれば誰でも統計を閲覧できます。しきい値を変更するには、プールがワーカーの IP の確認を求めます。"
   source: "d2a40ebb0088"
-2miners-etc.rating.cons.0.text:
+"2miners-etc.rating.cons.0.text":
   text: "プールは 1% の手数料を取り、しきい値に達するまで支払いを保留します。"
   source: "b47e2ed1a2ed"
-2miners-etc.rating.cons.1.text:
+"2miners-etc.rating.cons.1.text":
   text: "まとまったマイニングがないまま 90 日が過ぎると、プールが未払いの報酬を没収することがあります。"
   source: "1cecc8236af4"
-2miners-etc.rating.cons.2.text:
+"2miners-etc.rating.cons.2.text":
   text: "プールは、送信された作業をどのようにブロック報酬に変えるかを説明しています。個々のシェアに適用されるチェックについては、ほとんど説明していません。"
   source: "172798af3de7"
-2miners-etc.rating.cons.3.text:
+"2miners-etc.rating.cons.3.text":
   text: "プールはマイニングとブラウザーでの活動を収集します。プライバシーポリシーでは、第三者による分析が認められています。"
   source: "e3b55182a5b8"
-2miners-etc.rating.cons.4.text:
+"2miners-etc.rating.cons.4.text":
   text: "プールの規約は、マイニングソフトウェアをコンテナで実行することについて触れていません。"
   source: "34c9a7d6aecb"
-2miners-etc.rating.pros.0.text:
+"2miners-etc.rating.pros.0.text":
   text: "マイニングと支払いにはウォレットアドレスを使います。プールでは登録、電話番号、身分証明書は不要です。"
   source: "ddf49b1ead74"
 anyone-protocol.description:
@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "BEACON のみのモードでは低いです（送信のみで受信ポートなし）。RELAY モードはポート 53、80、443、2268 を開いて CDN トラフィックを配信するため、CashPilot は拒否します。"
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "各 BEACON を、`blockcastd init` が表示する Hardware ID と Challenge Key で https://app.blockcast.network/?referral-code=GQ5pYd に登録してください。ポイントはオンラインで 24 時間たってから始まります。"
-  source: "413cf0b00028"
+  text: "各 BEACON を、`blockcastd init` が表示する Hardware ID と Challenge Key で Blockcast アプリで登録してください。ポイントはオンラインで 24 時間たってから始まります。"
+  source: "8d759f4c484a"
 blockcast.rating.cons.0.text:
   text: "BEACON のドキュメントでは報酬は近日対応予定とされ、出金の方法やスケジュールは示されていません。"
   source: "72e4c2cc9d27"
@@ -1187,8 +1187,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "参加キー"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "メールアドレスを確認してから IdlePay のダッシュボードにサインインします。デバイスを開き、<b>Enrollment keys</b>を入力して Create をクリックします。キーは <code>ipk_</code> で始まり、一度だけ表示されます。1 つのキーで複数のマシンをリンクでき、各コンテナはその使用回数を 1 回分使います。キーは初回起動時にのみ読み込まれ、その後はサインイン情報がボリュームに残ります。アカウントをお持ちでない場合は、<a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a> から登録してください"
-  source: "1aa877fb50cd"
+  text: "メールアドレスを確認してから IdlePay のダッシュボードにサインインします。デバイスを開き、<b>Enrollment keys</b>を入力して Create をクリックします。キーは <code>ipk_</code> で始まり、一度だけ表示されます。1 つのキーで複数のマシンをリンクでき、各コンテナはその使用回数を 1 回分使います。キーは初回起動時にのみ読み込まれ、その後はサインイン情報がボリュームに残ります。"
+  source: "cb430d585db6"
 idlepay.docker.setup:
   text: "IdlePay のダッシュボードの Devices で参加キーを作成します。マシンごとに専用のボリュームが必要です: ボリュームを別のマシンにコピーすると、同じデバイストークンが 2 つの IP から現れ、IdlePay はそれを複製されたトークンとして検出します。"
   source: "e6d2717a9588"
@@ -2903,8 +2903,8 @@ proxylite.docker.env.USER_ID.label:
   text: "ユーザー ID"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "ProxyLite のダッシュボードにログイン → ダッシュボードのメインページで、メールアドレスの横にユーザー ID が表示されます。アカウントをお持ちでない場合は、<a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a> から登録してください"
-  source: "36bfbcb98154"
+  text: "ProxyLite のダッシュボードにログイン → ダッシュボードのメインページで、メールアドレスの横にユーザー ID が表示されます。"
+  source: "332deae4a379"
 proxylite.earnings.notes:
   text: "住宅用 IP のほうが多く稼ぎます。VPS/データセンターの回線は低い料率で受け付けられます。"
   source: "d4c0149d1143"
@@ -2966,8 +2966,8 @@ proxyrack.docker.env.UUID.description:
   text: "デバイスごとに一意の 64 文字の 16 進数 ID です。生成コマンド: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "ProxyRack のダッシュボードにログイン → ダッシュボードのメインページに API Key が表示されます(入力するとデバイスが自動登録されます)。アカウントをお持ちでない場合は、<a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a> から登録してください"
-  source: "1828492ae022"
+  text: "ProxyRack のダッシュボードにログイン → ダッシュボードのメインページに API Key が表示されます(入力するとデバイスが自動登録されます)。"
+  source: "bc847fa10cf2"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "ダッシュボードに表示するデバイスのわかりやすい名前"
   source: "df01af60b81c"
@@ -3044,8 +3044,8 @@ repocket.docker.env.RP_API_KEY.label:
   text: "API キー(UUIDv4、パスワードではありません)"
   source: "97ec806e0e5a"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Repocket の API キーです — Repocket のダッシュボードにログインし、Bandwidth sharing ページの「Use this API key with Docker」に表示される API キーをコピーしてください(これはアカウントのパスワードではありません)。アカウントをお持ちでない場合は、<a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> から登録してください"
-  source: "f2a1eb6e3863"
+  text: "Repocket の API キーです — Repocket のダッシュボードにログインし、Bandwidth sharing ページの「Use this API key with Docker」に表示される API キーをコピーしてください(これはアカウントのパスワードではありません)。"
+  source: "9e395d254b68"
 repocket.earnings.notes:
   text: "住宅用 IP のほうが多く稼ぎます。VPS/データセンターの IP も受け付けられますが、料率は低くなります。"
   source: "aca747392709"
@@ -4163,8 +4163,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "パスワード"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "URnetwork アカウントのメールアドレスです。Google/Apple のサインインで作成したアカウントは、先にパスワードを設定する必要があります。アカウントをお持ちでない場合は、<a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a> から登録してください"
-  source: "d15533056fb7"
+  text: "URnetwork アカウントのメールアドレスです。Google/Apple のサインインで作成したアカウントは、先にパスワードを設定する必要があります。"
+  source: "c5f935bfde01"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "URnetwork アカウントのパスワード(スペースなし)です。プロバイダーの auth-provide ログインで使われ、その後セッションはデータボリュームに保存されます。"
   source: "e8c9783f68ce"
@@ -4409,8 +4409,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "起動時にクライアントを更新"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "AntGain のダッシュボードにサインインし、Account Settings で <b>API Key</b> を探します。まだない場合は <b>Generate API Key</b> をクリックしてから、コピーしてください。パスワードと同じように、他人には教えないでください。再生成した場合は、すべての AntGain コンテナを新しいキーで再デプロイし、ボリュームはそのまま残してください。アカウントをお持ちでない場合は、<a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a> から登録してください"
-  source: "cf65cf046f19"
+  text: "AntGain のダッシュボードにサインインし、Account Settings で <b>API Key</b> を探します。まだない場合は <b>Generate API Key</b> をクリックしてから、コピーしてください。パスワードと同じように、他人には教えないでください。再生成した場合は、すべての AntGain コンテナを新しいキーで再デプロイし、ボリュームはそのまま残してください。"
+  source: "841c2507bdfd"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "0 のままにしてください。CashPilotClub では、起動時の更新はクライアントに書き込めません(コンテナには root としての書き込みの上書き設定がありません)。そのため 1 にしても、更新の失敗がログに記録されるだけです。AntGain は実行中のクライアントを引き続き更新できます。"
   source: "268a96979c09"

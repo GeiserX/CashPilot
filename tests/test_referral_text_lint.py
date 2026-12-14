@@ -155,25 +155,37 @@ def test_an_address_beside_the_referral_link_fails(text, name):
 @pytest.mark.parametrize(
     "text",
     [
+        f"See {DOCS} and {DOCS}#keys.",
+        "The node answers at http://127.0.0.1:4449; open http://localhost:4449/x.",
+        "Repocket pays monthly.",
+    ],
+)
+def test_our_docs_and_local_addresses_pass(text):
+    assert not check(text), check(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
         f'Sign up with <a href="{SIGNUP}">this link</a>.',
         f'Sign up with <a href="{SIGNUP}">link.repocket.com/b1zM</a>.',
         f'Sign up with <a href="{SIGNUP}">{SIGNUP}</a>.',
         f"Sign up with {SIGNUP}.",
         "Sign up with link.repocket.com/b1zM, then sign in.",
         f"（{SIGNUP}）で登録",
-        f"See {DOCS} and {DOCS}#keys.",
-        "The node answers at http://127.0.0.1:4449; open http://localhost:4449/x.",
-        "Repocket pays monthly.",
+        f'See <a href="{DOCS}">the guide</a>.',
     ],
 )
-def test_the_referral_link_our_docs_and_local_addresses_pass(text):
-    assert not check(text), check(text)
+def test_text_shown_in_every_state_holds_no_link_and_no_signup(text):
+    """Catalog text shows whatever the service's state; only the signup section
+    draws the referral link, and it hides it once the service is in use."""
+    assert check(text), text
 
 
-def test_the_schemeless_signup_url_with_a_query_passes():
+def test_the_schemeless_signup_url_with_a_query_fails():
     signup = "https://shop.deeper.network?sca_ref=12020100.q8Vxm3SliA"
     text = "Buy the box at shop.deeper.network?sca_ref=12020100.q8Vxm3SliA."
-    assert not check(text, "Deeper Network", signup, {"deeper.network"})
+    assert check(text, "Deeper Network", signup, {"deeper.network"})
 
 
 def test_the_provider_name_passes_only_standing_alone():

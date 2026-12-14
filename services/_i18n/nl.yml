@@ -4,58 +4,58 @@
 # since shows English until it is updated here. To fix a translation, edit
 # its text and run:
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/nl.yml --restamp '<key>'
-2miners-etc.description:
+"2miners-etc.description":
   text: "Volg het onbetaalde Ethereum Classic-saldo dat 2Miners aanhoudt voor je openbare ETC-uitbetalingsadres. Draai je eigen miner en laat die naar de pool wijzen. CashPilot leest het saldo uit en vraagt je uitbetalingen te bevestigen wanneer het saldo daalt.\n"
   source: "747461faaaff"
-2miners-etc.short_description:
+"2miners-etc.short_description":
   text: "Ethereum Classic-miningpool, gevolgd via je uitbetalingsadres"
   source: "9a19622426b4"
-2miners-etc.payment.minimum_payout:
+"2miners-etc.payment.minimum_payout":
   text: "0.1 ETC (aanpasbaar)"
   source: "81237ec07067"
-2miners-etc.payment.frequency:
+"2miners-etc.payment.frequency":
   text: "De pool controleert je uitbetalingsdrempel elke twee uur"
   source: "0db320b4148d"
-2miners-etc.cashout.notes:
+"2miners-etc.cashout.notes":
   text: "2Miners betaalt automatisch uit naar je adres zodra je je gekozen drempel bereikt. De laagste drempel voor ETC-uitbetalingen is 0.1 ETC.\n"
   source: "67ca63927abf"
-2miners-etc.payout.notes:
+"2miners-etc.payout.notes":
   text: "Het onbetaalde saldo wordt bij 2Miners opgebouwd. Het walletsaldo wordt apart uitgelezen van Ethereum Classic. Controleer in je wallet welk bedrag je hebt ontvangen voordat je een uitbetaling in CashPilot bevestigt.\n"
   source: "72e95aebfc18"
-2miners-etc.collector.credential_hint:
+"2miners-etc.collector.credential_hint":
   text: "Vul het openbare Ethereum Classic-uitbetalingsadres in dat je miner op 2Miners gebruikt, beginnend met <b>0x</b>. Laat een eventuele workernaam weg.\n"
   source: "70b5e684377a"
-2miners-etc.requirements.note:
+"2miners-etc.requirements.note":
   text: "Vereist een ETCHash-miner die naar 2Miners wijst"
   source: "259f94834811"
-2miners-etc.disclosure.sells:
+"2miners-etc.disclosure.sells":
   text: "rekenkracht"
   source: "b04a12f6483e"
-2miners-etc.disclosure.third_party_traffic:
+"2miners-etc.disclosure.third_party_traffic":
   text: "Nee. Je miner stuurt miningwerk naar de pool."
   source: "2e13888ee2d6"
-2miners-etc.disclosure.data_collected:
+"2miners-etc.disclosure.data_collected":
   text: "De pool gebruikt je uitbetalingsadres, de workernamen die je kiest en het IP-adres van je miner."
   source: "1bae14e78937"
-2miners-etc.disclosure.account_rules:
+"2miners-etc.disclosure.account_rules":
   text: "Iedereen kan statistieken bekijken via het uitbetalingsadres. Om de drempel te wijzigen vraagt de pool om bevestiging van het IP-adres van een worker."
   source: "d2a40ebb0088"
-2miners-etc.rating.cons.0.text:
+"2miners-etc.rating.cons.0.text":
   text: "De pool rekent 1% kosten en houdt uitbetalingen vast tot je drempel is bereikt."
   source: "b47e2ed1a2ed"
-2miners-etc.rating.cons.1.text:
+"2miners-etc.rating.cons.1.text":
   text: "De pool kan onbetaalde beloningen houden na 90 dagen zonder noemenswaardige mining."
   source: "1cecc8236af4"
-2miners-etc.rating.cons.2.text:
+"2miners-etc.rating.cons.2.text":
   text: "De pool legt uit hoe hij ingediend werk omzet in blokbeloningen. Over de controles op afzonderlijke shares geeft hij weinig details."
   source: "172798af3de7"
-2miners-etc.rating.cons.3.text:
+"2miners-etc.rating.cons.3.text":
   text: "De pool verzamelt mining- en browseractiviteit. Het privacybeleid staat analytics door derden toe."
   source: "e3b55182a5b8"
-2miners-etc.rating.cons.4.text:
+"2miners-etc.rating.cons.4.text":
   text: "De voorwaarden van de pool gaan niet in op het draaien van miningsoftware in een container."
   source: "34c9a7d6aecb"
-2miners-etc.rating.pros.0.text:
+"2miners-etc.rating.pros.0.text":
   text: "Mining en uitbetalingen gebruiken een walletadres. De pool vraagt geen registratie, telefoonnummer of identiteitsbewijs."
   source: "ddf49b1ead74"
 anyone-protocol.description:
@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "Laag in de modus met alleen BEACON (alleen uitgaand, geen inkomende poorten). De RELAY-modus opent de poorten 53, 80, 443 en 2268 en levert CDN-verkeer, dus CashPilot weigert die."
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "Registreer elke BEACON op https://app.blockcast.network/?referral-code=GQ5pYd met de Hardware ID en de Challenge Key die `blockcastd init` toont. Punten beginnen na 24 uur online."
-  source: "413cf0b00028"
+  text: "Registreer elke BEACON in de Blockcast-app met de Hardware ID en de Challenge Key die `blockcastd init` toont. Punten beginnen na 24 uur online."
+  source: "8d759f4c484a"
 blockcast.rating.cons.0.text:
   text: "De BEACON-documentatie vermeldt beloningen als binnenkort beschikbaar en geeft geen manier of schema om uit te betalen."
   source: "72e4c2cc9d27"
@@ -1187,8 +1187,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Inschrijvingssleutel"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Bevestig eerst je e-mailadres en log daarna in op het IdlePay-dashboard. Open Apparaten, vul <b>Enrollment keys</b> in en klik op Create. De sleutel begint met <code>ipk_</code> en wordt maar één keer getoond. Eén sleutel kan meerdere machines koppelen; elke container verbruikt één gebruik ervan. De sleutel wordt alleen bij de eerste start gelezen, en daarna blijft de login op het volume bewaard. Nog geen account? Meld je aan via <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "1aa877fb50cd"
+  text: "Bevestig eerst je e-mailadres en log daarna in op het IdlePay-dashboard. Open Apparaten, vul <b>Enrollment keys</b> in en klik op Create. De sleutel begint met <code>ipk_</code> en wordt maar één keer getoond. Eén sleutel kan meerdere machines koppelen; elke container verbruikt één gebruik ervan. De sleutel wordt alleen bij de eerste start gelezen, en daarna blijft de login op het volume bewaard."
+  source: "cb430d585db6"
 idlepay.docker.setup:
   text: "Maak een inschrijvingssleutel aan onder Devices in het dashboard van IdlePay. Elke machine heeft een eigen volume nodig: als je een volume naar een andere machine kopieert, verschijnt hetzelfde apparaattoken vanaf twee IP-adressen, en IdlePay markeert dat als een gekloond token."
   source: "e6d2717a9588"
@@ -2903,8 +2903,8 @@ proxylite.docker.env.USER_ID.label:
   text: "Gebruikers-ID"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "Log in op het ProxyLite-dashboard → je User ID staat op de hoofdpagina van het dashboard naast je e-mailadres. Nog geen account? Meld je aan via <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
-  source: "36bfbcb98154"
+  text: "Log in op het ProxyLite-dashboard → je User ID staat op de hoofdpagina van het dashboard naast je e-mailadres."
+  source: "332deae4a379"
 proxylite.earnings.notes:
   text: "Residentiële IP-adressen verdienen meer. VPS-/datacenterverbindingen worden geaccepteerd tegen lagere tarieven."
   source: "d4c0149d1143"
@@ -2966,8 +2966,8 @@ proxyrack.docker.env.UUID.description:
   text: "Unieke hexadecimale ID van 64 tekens per apparaat. Aanmaken met: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "Log in op het ProxyRack-dashboard → de API Key staat op de hoofdpagina van het dashboard (registreert het apparaat automatisch als je hem invult). Nog geen account? Meld je aan via <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
-  source: "1828492ae022"
+  text: "Log in op het ProxyRack-dashboard → de API Key staat op de hoofdpagina van het dashboard (registreert het apparaat automatisch als je hem invult)."
+  source: "bc847fa10cf2"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "Herkenbare naam voor het apparaat in het dashboard"
   source: "df01af60b81c"
@@ -3044,8 +3044,8 @@ repocket.docker.env.RP_API_KEY.label:
   text: "API-sleutel (UUIDv4, niet je wachtwoord)"
   source: "97ec806e0e5a"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Je Repocket-API-sleutel — log in op het Repocket-dashboard en kopieer de API-sleutel die op de pagina Bandwidth sharing onder \"Use this API key with Docker\" staat (dit is NIET het wachtwoord van je account). Nog geen account? Meld je aan via <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "f2a1eb6e3863"
+  text: "Je Repocket-API-sleutel — log in op het Repocket-dashboard en kopieer de API-sleutel die op de pagina Bandwidth sharing onder \"Use this API key with Docker\" staat (dit is NIET het wachtwoord van je account)."
+  source: "9e395d254b68"
 repocket.earnings.notes:
   text: "Residentiële IP-adressen verdienen meer. IP-adressen van VPS'en/datacenters worden geaccepteerd, maar tegen lagere tarieven."
   source: "aca747392709"
@@ -4163,8 +4163,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "Wachtwoord"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "Het e-mailadres van je URnetwork-account. Voor accounts die via inloggen met Google/Apple zijn aangemaakt, moet je eerst een wachtwoord instellen. Nog geen account? Meld je aan via <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
-  source: "d15533056fb7"
+  text: "Het e-mailadres van je URnetwork-account. Voor accounts die via inloggen met Google/Apple zijn aangemaakt, moet je eerst een wachtwoord instellen."
+  source: "c5f935bfde01"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "Het wachtwoord van je URnetwork-account (zonder spaties). Wordt gebruikt door de auth-provide-login van de provider; daarna blijft de sessie in het datavolume bewaard."
   source: "e8c9783f68ce"
@@ -4409,8 +4409,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "Client bij het starten bijwerken"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "Log in op het AntGain-dashboard en zoek <b>API Key</b> onder Account Settings. Klik op <b>Generate API Key</b> als er nog geen is, en kopieer hem dan. Houd hem geheim, net als een wachtwoord. Als je hem opnieuw aanmaakt, rol dan elke AntGain-container opnieuw uit met de nieuwe sleutel en behoud het volume. Nog geen account? Meld je aan via <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
-  source: "cf65cf046f19"
+  text: "Log in op het AntGain-dashboard en zoek <b>API Key</b> onder Account Settings. Klik op <b>Generate API Key</b> als er nog geen is, en kopieer hem dan. Houd hem geheim, net als een wachtwoord. Als je hem opnieuw aanmaakt, rol dan elke AntGain-container opnieuw uit met de nieuwe sleutel en behoud het volume."
+  source: "841c2507bdfd"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "Laat op 0 staan. In CashPilotClub kan de update bij het starten de client niet wegschrijven (de container mag als root schrijfbeveiliging niet omzeilen), dus 1 logt alleen een mislukte update. AntGain kan de draaiende client nog steeds bijwerken."
   source: "268a96979c09"

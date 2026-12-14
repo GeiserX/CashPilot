@@ -592,44 +592,44 @@ def _folded(text: str) -> str:
 def check_text(where: str, text: str, provider: Provider) -> list[str]:
     """The violations in one string a reader sees.
 
-    1. It is parsed as HTML (html.parser). Every href must be the signup URL,
-       compared canonically. The visible text is the text a reader sees: tags
-       removed, nothing added in their place, entities decoded.
+    1. It is parsed as HTML (html.parser). It holds no link at all: catalog text
+       shows whatever the service's state, and the referral signup is drawn only
+       by each app's signup section, which hides it once the service is in use.
+       The visible text is the text a reader sees: tags removed, nothing added
+       in their place, entities decoded.
     2. The text is NFKC-normalised and casefolded, dots a browser reads as "."
        become "." and percent-encoded unreserved characters are decoded, so
        "app.grass。io", "app.ｇrass.io", "app.graß.io" and "app.%67rass.io" all
        read as "app.grass.io".
-    3. These are removed, each only as a whole address: the signup URL, the
-       signup URL without its scheme, our own docs URLs, and the provider's name
-       standing alone ("Earn.fm" pays, not "Earn.fm/payouts").
+    3. These are removed, each only as a whole address: our own docs URLs and
+       the provider's name standing alone ("Earn.fm" pays, not
+       "Earn.fm/payouts").
     4. What is left must not contain, in any case, the provider's domains (its
-       website, signup and dashboard hosts and the hosts the data lists),
+       website, signup and dashboard hosts and the hosts the data lists, so the
+       signup URL too, written out or not),
        "www.", "://", or "//" followed by a host. A local address
        ("http://127.0.0.1:4449") is allowed when its host is local and it has
        no user part.
     """
     parsed = _Parsed(text)
     found = [
-        f"{where}: link href {href!r} is not the referral link {provider.signup!r}"
+        f"{where}: a link to {href!r} in text shown in every state; the signup section draws the referral link"
         for href in parsed.hrefs
-        if not (canonical_url(href) and canonical_url(href) == provider.canonical_signup)
     ]
-    signup = _folded(provider.signup)
-    schemeless = re.sub(r"^https?://", "", signup)
     name = _folded(provider.name)
     for shown in [parsed.text, *parsed.attributes]:
         # The name goes first too: a sentence may end in "。" right before it
         # ("…。Earn.fm は…"), which reads as "." once the dots are normalised.
         shown = _remove_whole(shown, provider.name)
-        # Allowed addresses go before the folding too: it can join an address to
+        # Docs addresses go before the folding too: it can join an address to
         # the character before it ("：https://" in Chinese becomes "://").
-        shown = _remove_docs(_remove_whole(shown, provider.signup))
+        shown = _remove_docs(shown)
         shown = _decode_unreserved(_folded(shown).translate(DOTS))
-        for address in (signup, schemeless):
-            shown = _remove_whole(shown, address)
         shown = _remove_docs(shown)
         shown = _remove_whole(shown, name)
-        found += [f"{where}: {problem}, not the referral link" for problem in _leftovers(shown, provider.domains)]
+        found += [
+            f"{where}: {problem}, in text shown in every state" for problem in _leftovers(shown, provider.domains)
+        ]
     return found
 
 
