@@ -1989,7 +1989,6 @@ name = "cashpilot-socket-proxy"
 version = "0.1.0"
 dependencies = [
  "cashpilot-socket-policy",
- "serde_json",
  "tempfile",
 ]
 
