@@ -322,7 +322,7 @@ pub fn read_pairing(
     let cred = match secret {
         Some(s) => {
             let parsed: PairingCredential = serde_json::from_str(s.expose())
-                .map_err(|e| format!("invalid pairing credential JSON: {e}"))?;
+                .map_err(|_| "invalid pairing credential JSON".to_owned())?;
             if parsed.revision == pairing.revision {
                 Some(parsed)
             } else {
@@ -492,8 +492,8 @@ pub fn load_config(app_dir: &Path) -> Result<(DesktopConfig, bool), String> {
         return Ok((DesktopConfig::default(), false));
     }
     let raw = fs::read_to_string(&path).map_err(|e| format!("failed to read config.json: {e}"))?;
-    let cfg: DesktopConfig =
-        serde_json::from_str(&raw).map_err(|e| format!("failed to parse config.json: {e}"))?;
+    let cfg: DesktopConfig = serde_json::from_str(&raw)
+        .map_err(|_| "failed to parse config.json: invalid JSON format or field type".to_owned())?;
     Ok((cfg, true))
 }
 

@@ -1540,3 +1540,33 @@ fn d11_metrics_requires_fleet_key_and_secrets_never_print() {
             .all(|r| r.key != "timezone" && r.key != "autoUpdate")
     );
 }
+
+#[test]
+fn item6_parse_errors_never_echo_secrets() {
+    let tmp = TempDir::new().unwrap();
+    // Wrong-type JSON where serde_json would otherwise echo the secret string literal
+    let cfg_sentinel = "";
+    fs::write(
+        tmp.path().join("config.json"),
+        format!(r#"{{"collectorKeys":"{cfg_sentinel}"}}"#),
+    )
+    .unwrap();
+    let cfg_err = load_config(tmp.path()).unwrap_err();
+    assert!(
+        !cfg_err.contains(cfg_sentinel),
+        "config.json parse error leaked secret: {cfg_err}"
+    );
+
+    let env_sentinel = "";
+    fs::create_dir_all(tmp.path().join("native")).unwrap();
+    fs::write(
+        tmp.path().join("native").join("state.json"),
+        format!(r#"{{"entries":{{"earnapp":{{"env":"{env_sentinel}"}}}}}}"#),
+    )
+    .unwrap();
+    let native_err = load_native_registry(tmp.path()).unwrap_err();
+    assert!(
+        !native_err.contains(env_sentinel),
+        "native/state.json parse error leaked secret: {native_err}"
+    );
+}

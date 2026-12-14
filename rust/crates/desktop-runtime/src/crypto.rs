@@ -288,8 +288,9 @@ pub fn load_native_registry(app_dir: &Path) -> Result<Option<NativeRegistry>, St
     }
     let raw =
         fs::read_to_string(&path).map_err(|e| format!("failed to read native/state.json: {e}"))?;
-    let reg: NativeRegistry = serde_json::from_str(&raw)
-        .map_err(|e| format!("failed to parse native/state.json: {e}"))?;
+    let reg: NativeRegistry = serde_json::from_str(&raw).map_err(|_| {
+        "failed to parse native/state.json: invalid JSON format or field type".to_owned()
+    })?;
     Ok(Some(reg))
 }
 
