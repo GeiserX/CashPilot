@@ -1,8 +1,8 @@
 //! High-level CashPilot 4.0 server store API.
 //!
-//! Combines the additive 4.0 schema upgrade, 3.x-compatible Fernet credential
-//! encryption, legacy plaintext credential migration, and config/deployment
-//! accessors that later batches (B17b2, B17c, B17d, B17e) stack on.
+//! Combines the additive 4.0 schema upgrade, pre-upgrade backup/lock, 3.x-compatible
+//! Fernet credential encryption, legacy plaintext credential migration, and
+//! config/deployment accessors that later batches (B17c, B17d, B17e) stack on.
 //!
 //! Concurrency: `ServerStore` wraps its `rusqlite::Connection` in
 //! `Arc<Mutex<Connection>>`, making `ServerStore: Clone + Send + Sync` for
@@ -18,6 +18,10 @@ use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 
 pub use crate::SqliteErrorKind;
+use crate::backup::{
+    BackupError, BackupOutcome, BackupRole, MigrateLock, PRE_4_0_BACKUP_NAME,
+    create_pre_upgrade_backup,
+};
 use crate::fernet::{
     ENC_PREFIX, FernetError, FernetKey, KeySource, KeyVerifyOutcome, ResolvedKey,
     is_secret_config_key, resolve_fernet_key_for_db, verify_encryption_key_matches,
@@ -29,9 +33,6 @@ use crate::{MigrationError, SCHEMA_VERSION, is_supported_reader_version};
 /// Default server database filename inside the data directory.
 pub const SERVER_DB_FILENAME: &str = "cashpilot.db";
 
-/// SQLite upsert matching `app/database.py` `_UPSERT_CONFIG`:
-/// - Uses SQLite `datetime('now')` (or `strftime('%Y-%m-%d %H:%M:%f', 'now')` for scoped emails)
-/// - Preserves `updated_at` on an unchanged scoped `*_email` key.
 const UPSERT_CONFIG_SQL: &str = "
     INSERT INTO config (key, value, updated_at) VALUES (
         ?1, ?2, CASE WHEN ?3 THEN strftime('%Y-%m-%d %H:%M:%f', 'now') ELSE datetime('now') END
@@ -53,6 +54,7 @@ pub struct MigrationRecord {
 /// Errors returned by [`ServerStore`] operations. Never contains secret values or trigger text.
 #[derive(Debug)]
 pub enum StoreError {
+    Backup(BackupError),
     Migration(MigrationError),
     Fernet(FernetError),
     Sqlite(SqliteErrorKind),
@@ -64,6 +66,7 @@ pub enum StoreError {
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Backup(e) => write!(f, "{e}"),
             Self::Migration(e) => write!(f, "{e}"),
             Self::Fernet(e) => write!(f, "{e}"),
             Self::Sqlite(kind) => write!(f, "{kind}"),
@@ -87,6 +90,7 @@ impl fmt::Display for StoreError {
 impl std::error::Error for StoreError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Self::Backup(e) => Some(e),
             Self::Migration(e) => Some(e),
             Self::Fernet(e) => Some(e),
             Self::Sqlite(_)
@@ -94,6 +98,12 @@ impl std::error::Error for StoreError {
             | Self::EphemeralKeyRefused
             | Self::ConfigWriteSkipped => None,
         }
+    }
+}
+
+impl From<BackupError> for StoreError {
+    fn from(e: BackupError) -> Self {
+        Self::Backup(e)
     }
 }
 
@@ -152,6 +162,7 @@ impl fmt::Debug for OpenOptions<'_> {
 /// Summary returned by [`ServerStore::open`] / [`ServerStore::finish_open`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenReport {
+    pub backup: BackupOutcome,
     pub upgrade: UpgradeReport,
     pub key_source: KeySource,
     pub ephemeral_key: bool,
@@ -230,15 +241,23 @@ impl ServerStore {
         data_dir: impl AsRef<Path>,
         resolved: ResolvedKey,
         key_verify: KeyVerifyOutcome,
+        backup: BackupOutcome,
         upgrade: UpgradeReport,
     ) -> Result<(Self, OpenReport), StoreError> {
         let accept_unreadable = matches!(key_verify, KeyVerifyOutcome::AcceptedUnreadable { .. });
-        Self::finish_open_inner(data_dir.as_ref(), resolved, upgrade, accept_unreadable)
+        Self::finish_open_inner(
+            data_dir.as_ref(),
+            resolved,
+            backup,
+            upgrade,
+            accept_unreadable,
+        )
     }
 
     fn finish_open_inner(
         data_dir: &Path,
         resolved: ResolvedKey,
+        backup: BackupOutcome,
         upgrade: UpgradeReport,
         accept_unreadable: bool,
     ) -> Result<(Self, OpenReport), StoreError> {
@@ -269,7 +288,6 @@ impl ServerStore {
             ephemeral,
         };
 
-        // M4: never re-encrypt plaintext credentials under an ephemeral key.
         let encrypted_legacy_keys = if ephemeral {
             Vec::new()
         } else {
@@ -277,6 +295,7 @@ impl ServerStore {
         };
 
         let report = OpenReport {
+            backup,
             upgrade,
             key_source,
             ephemeral_key: ephemeral,
@@ -287,7 +306,8 @@ impl ServerStore {
         Ok((store, report))
     }
 
-    /// Full open sequence: preflight -> `resolve_key` -> `verify_key` -> `upgrade_schema` -> `finish_open`.
+    /// Full open sequence:
+    /// preflight -> `resolve_key` -> `verify_key` -> `.migrate.lock` + `pre-4.0.0` backup -> `upgrade_schema` -> `finish_open`.
     pub fn open(
         data_dir: impl AsRef<Path>,
         options: OpenOptions<'_>,
@@ -305,6 +325,8 @@ impl ServerStore {
         let resolved = Self::resolve_key(data_dir, &options)?;
         let _key_verify =
             Self::verify_key(data_dir, &resolved, options.accept_unreadable_credentials)?;
+        let _lock = MigrateLock::try_acquire(data_dir)?;
+        let backup = create_pre_upgrade_backup(data_dir, BackupRole::Server, PRE_4_0_BACKUP_NAME)?;
         let upgrade = Self::upgrade_schema(data_dir)?;
         // R3-H: Pass `options.accept_unreadable_credentials` directly into final verification
         // so the explicit override is honored even if the earlier check matched an inert key
@@ -312,6 +334,7 @@ impl ServerStore {
         Self::finish_open_inner(
             data_dir,
             resolved,
+            backup,
             upgrade,
             options.accept_unreadable_credentials,
         )
@@ -341,20 +364,17 @@ impl ServerStore {
         self.db_path.as_deref()
     }
 
-    /// Acquire the connection mutex guard.
     pub fn connection_lock(&self) -> MutexGuard<'_, Connection> {
         self.db
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Run a closure with a shared reference to the underlying SQLite connection.
     pub fn with_connection<R>(&self, f: impl FnOnce(&Connection) -> R) -> R {
         let guard = self.connection_lock();
         f(&guard)
     }
 
-    /// Run a closure with a mutable reference to the underlying SQLite connection.
     pub fn with_connection_mut<R>(&self, f: impl FnOnce(&mut Connection) -> R) -> R {
         let mut guard = self.connection_lock();
         f(&mut guard)
@@ -368,13 +388,10 @@ impl ServerStore {
         self.key_source
     }
 
-    /// True when the active encryption key could not be persisted and dies with this process (M4).
     pub fn is_ephemeral_key(&self) -> bool {
         self.ephemeral
     }
 
-    /// Decrypt an `enc:` value, returning `""` and logging an error if encrypted under another key
-    /// (M6, matching Python `app/database.py:518-536`). Never prints the value or key.
     fn decrypt_lossy(&self, raw: &str, context_key: &str) -> String {
         match self.fernet.decrypt_value(raw) {
             Ok(plain) => plain,
@@ -416,7 +433,6 @@ impl ServerStore {
         self.set_config_with_scope(key, value, false)
     }
 
-    /// Explicit scope variant of [`Self::set_config`].
     pub fn set_config_with_scope(
         &self,
         key: &str,
@@ -500,7 +516,6 @@ impl ServerStore {
         Ok(())
     }
 
-    /// Delete a key from `config`, returning `true` if a row was removed.
     pub fn delete_config(&self, key: &str) -> Result<bool, StoreError> {
         let deleted =
             self.with_connection(|db| db.execute("DELETE FROM config WHERE key = ?1", [key]))?;
@@ -625,8 +640,6 @@ impl ServerStore {
         Ok(encrypted_names)
     }
 
-    /// Read non-empty legacy `deployments.env_vars_encrypted` values for wallet-phrase scanning (§7 #50).
-    /// A row encrypted under another key returns `""` instead of failing the whole scan (M6).
     pub fn legacy_deployment_env_vars(&self) -> Result<Vec<(String, String)>, StoreError> {
         let rows: Vec<(String, String)> = self.with_connection(|db| {
             let mut stmt = db.prepare(
@@ -650,7 +663,6 @@ impl ServerStore {
         Ok(out)
     }
 
-    /// Return the recorded entries from the `migrations` table in chronological order.
     pub fn migrations_history(&self) -> Result<Vec<MigrationRecord>, StoreError> {
         self.with_connection(|db| {
             let mut stmt = db.prepare("SELECT id, name, applied_at FROM migrations ORDER BY id")?;

@@ -3,10 +3,19 @@
 //! This is a blocking operation. Call it only on a private copy of a server
 //! database. Application startup also requires credential conversion.
 
+pub mod backup;
 pub mod fernet;
+pub mod keys;
 pub mod store;
 pub mod upgrade;
 
+#[cfg(feature = "fault-injection")]
+pub use backup::BackupFault;
+pub use backup::{
+    BackupError, BackupManifest, BackupOutcome, BackupRole, MANIFEST_FILENAME,
+    MIGRATE_LOCK_FILENAME, MigrateLock, PRE_4_0_BACKUP_NAME, check_free_space,
+    create_pre_upgrade_backup, estimate_backup_bytes, restore_backup,
+};
 pub use fernet::{
     DataKeyCopy, ENC_PREFIX, EncryptionKeyStatus, FERNET_KEY_FILENAME, FernetError, FernetKey,
     KeySource, KeyVerifyOutcome, ResolvedKey, encryption_key_status, encryption_key_value,

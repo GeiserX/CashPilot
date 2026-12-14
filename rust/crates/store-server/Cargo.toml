@@ -14,14 +14,16 @@ aes = "0.9"
 base64 = "0.22"
 cashpilot-config = { path = "../config" }
 cbc = { version = "0.2", features = ["alloc", "block-padding"] }
+fs2 = "0.4"
 getrandom = "0.4"
 hmac = "0.13"
-rusqlite = { version = "0.37", features = ["bundled"] }
+libc = "0.2"
+rusqlite = { version = "0.37", features = ["bundled", "backup"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 sha2 = "0.11"
 subtle = "2"
 
 [dev-dependencies]
 cashpilot-store-server = { path = ".", features = ["fault-injection"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 tempfile = "3"
