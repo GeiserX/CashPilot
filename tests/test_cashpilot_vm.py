@@ -3125,11 +3125,23 @@ fi
         assert {"HAVE wrapper", "HAVE bin", "HAVE desktop"} <= set(lines), lines
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@pytest.mark.parametrize("case", ["live-guest", "no-guest", "proc-unreadable"])
 @pytest.mark.parametrize("started", [False, True])
-def test_undo_without_pgrep_keeps_the_fence_even_when_ledger_says_fw_never_started(started):
-    # A missing pgrep leaves the guest's processes unknown, even if the ledger
-    # says host firewall setup never started: fail closed, keep the fence and
-    # keep Undo's entry points until pgrep is available.
+def test_undo_without_pgrep_keeps_the_fence_even_when_ledger_says_fw_never_started(case, started):
+    # Without pgrep (procps), guest_pgrep falls back to scanning /proc/*/cmdline
+    # (and /proc/*/status):
+    # - live-guest: finds a running guest QEMU even with no qemu.pid -> fence stays
+    # - no-guest: confirms no guest is running -> Undo finishes cleanly
+    # - proc-unreadable: fails closed -> fence stays, with a message naming procps
+    extra = ""
+    after = ""
+    if case == "live-guest":
+        extra = _STAND_IN_QEMU + "Q=$(stand_in)\n"
+        after = _STAND_IN_GONE
+    elif case == "proc-unreadable":
+        extra = 'PROC_DIR="$T/no-proc"\n'
+        after = 'grep -q procps "$T/err" && echo "ERR_PROCPS=yes" || echo "ERR_PROCPS=no"\n'
     r = _remove_run(
         r"""
 mkdir -p "$T/units" "$DESKTOP_DIR" "$T/state/cashpilot-vm"; STATE=$T/state/cashpilot-vm
@@ -3141,11 +3153,22 @@ DESKTOP=0
 has() { [ "$1" = firewall-cmd ] || [ "$1" = iptables-save ]; }; pgrep() { return 127; }
 host_rules_remove() { call host_rules_remove; }
 """.replace("@STARTED@", "true" if started else "false")
+        + extra,
+        after=after,
     )
     lines = r["lines"]
-    assert "RC=1" in lines and "HAVE wrapper" in lines and "HAVE bin" in lines and "HAVE desktop" in lines, lines
-    assert "CALL host_rules_remove" not in lines, lines
-    assert "the guest's processes (they could not be read)" in r["json"]["left"], r["json"]
+    if case == "no-guest":
+        assert "RC=0" in lines, lines
+        assert [ln for ln in lines if ln.startswith("HAVE")] == ["HAVE status/remove.json"], lines
+    elif case == "live-guest":
+        assert "RC=1" in lines and "HAVE wrapper" in lines and "HAVE bin" in lines and "HAVE desktop" in lines, lines
+        assert "CALL host_rules_remove" not in lines, lines
+        assert "a running guest" in r["json"]["left"], r["json"]
+    else:
+        assert "RC=1" in lines and "HAVE wrapper" in lines and "HAVE bin" in lines and "HAVE desktop" in lines, lines
+        assert "CALL host_rules_remove" not in lines, lines
+        assert any("procps" in item for item in r["json"]["left"]), r["json"]
+        assert "ERR_PROCPS=yes" in lines, lines
 
 
 def test_undo_without_iptables_after_firewall_setup_started_cannot_verify_and_keeps_its_way_back():
@@ -9275,14 +9298,16 @@ echo "STAGE_LEFT=$(find "$CONF_DIR" -name '*.new' 2>/dev/null | wc -l | tr -d ' 
         "start-time-unreadable",
         "pid-unreadable-during-wait",
         "pid-file-unreadable",
-        "pgrep-missing",
+        "pgrep-failed",
+        "pgrep-missing-proc-unreadable",
     ],
 )
 def test_direct_shutdown_and_guest_stop_prove_exit_by_proc_or_start_time(case):
     # Finding 4915722584 + Rules 2 & 3: direct `cashpilot-vm shutdown` returns
     # 0 ONLY when QEMU exit is proven (/proc/<pid> gone or field-22 start time
-    # changed). Unreadable PID, unreadable start time, or missing pgrep fail
-    # closed with exit 2 and never signal an unconfirmed process.
+    # changed). Unreadable PID, unreadable start time, pgrep error, or missing
+    # pgrep with unreadable /proc fail closed with exit 2 and never signal an
+    # unconfirmed process.
     body = (
         'trap \'for q in $(cat "$T/stand-ins" 2>/dev/null); do builtin kill -9 "$q" 2>/dev/null || true; done; rm -rf "$T"\' EXIT\n'
         + 'need_root() { :; }; load_conf() { :; }; call() { echo "$*" >>"$T/calls"; }\n'
@@ -9316,9 +9341,14 @@ case "$CASE" in
   pid-file-unreadable)
     guest_ssh() { return 1; }
     cat() { if [ "$1" = "$RUN_DIR/qemu.pid" ]; then return 1; else command cat "$@"; fi; } ;;
-  pgrep-missing)
+  pgrep-failed)
+    rm -f "$RUN_DIR/qemu.pid"
+    pgrep() { return 2; }
+    guest_ssh() { return 1; } ;;
+  pgrep-missing-proc-unreadable)
     rm -f "$RUN_DIR/qemu.pid"
     pgrep() { return 127; }
+    PROC_DIR="$T/no-proc"
     guest_ssh() { return 1; } ;;
 esac
 rc=0; (main shutdown) >/dev/null 2>"$T/err" || rc=$?
@@ -9464,16 +9494,18 @@ echo "NEW_FILES=$(find "$STATE" -maxdepth 1 -type f -name '*.new' | wc -l | tr -
         "lock-lost",
         "marker-stage-fails",
         "marker-rename-fails",
-        "start-time-unreadable",
+        "live-qemu-remains",
         "pid-file-unreadable",
-        "pgrep-missing",
-        "start-time-changed",
+        "pgrep-failed",
+        "pgrep-missing-proc-unreadable",
+        "pid-reused-non-qemu",
     ],
 )
 def test_desktop_stop_transition_failure_injection(fail):
     # Desktop stop transition: fail closed on lock lost, marker stage/rename
-    # failure, unreadable start time, unreadable PID file, or missing pgrep;
-    # succeed when field-22 start time changed and no guest remains.
+    # failure, live QEMU still running, unreadable PID file, pgrep error, or
+    # missing pgrep with unreadable /proc; succeed when qemu.pid was reused by
+    # a non-QEMU process and no guest QEMU remains.
     body = (
         'trap \'for q in $(cat "$T/stand-ins" 2>/dev/null); do builtin kill -9 "$q" 2>/dev/null || true; done; rm -rf "$T"\' EXIT\n'
         + _STAND_IN_QEMU
@@ -9490,30 +9522,26 @@ case "$FAIL" in
     mkdir "$STATE/stopped" "$RUN_DIR/stopped" ;;
   marker-rename-fails)
     mv() { return 1; } ;;
-  start-time-unreadable)
-    P=$(stand_in); echo "$P" >"$RUN_DIR/qemu.pid"
-    eval "real_$(declare -f proc_id)"
-    systemctl() { [ "$1" = show ] && { touch "$T/no-stat"; echo inactive; } || true; }
-    proc_id() { if [ -e "$T/no-stat" ] && [ "$1" = "$P" ]; then return 1; else real_proc_id "$@"; fi; } ;;
+  live-qemu-remains)
+    P=$(stand_in); echo "$P" >"$RUN_DIR/qemu.pid" ;;
   pid-file-unreadable)
     P=$(stand_in); echo "$P" >"$RUN_DIR/qemu.pid"
     cat() { if [ "$1" = "$RUN_DIR/qemu.pid" ]; then return 1; else command cat "$@"; fi; } ;;
-  pgrep-missing)
-    pgrep() { return 127; } ;;
-  start-time-changed)
-    P=$(stand_in); echo "$P" >"$RUN_DIR/qemu.pid"
-    eval "real_$(declare -f proc_id)"
-    systemctl() { [ "$1" = show ] && { touch "$T/reused"; echo inactive; } || true; }
-    proc_id() { if [ -e "$T/reused" ] && [ "$1" = "$P" ]; then echo "$P 999999999"; else real_proc_id "$@"; fi; }
-    guest_pid() { [ ! -e "$T/reused" ] && echo "$P" || return 1; }
-    guest_qemu_pids() { [ ! -e "$T/reused" ] && echo "$P" || true; } ;;
+  pgrep-failed)
+    pgrep() { return 2; } ;;
+  pgrep-missing-proc-unreadable)
+    pgrep() { return 127; }
+    PROC_DIR="$T/no-proc" ;;
+  pid-reused-non-qemu)
+    command sleep 30 &
+    P=$!; echo "$P" >>"$T/stand-ins"; echo "$P" >"$RUN_DIR/qemu.pid" ;;
 esac
 rc=0; desktop_stop || rc=$?
 echo "rc=$rc"
 """
     )
     out = _ok(_desktop(body, fail)).splitlines()
-    want = "rc=0" if fail == "start-time-changed" else "rc=1"
+    want = "rc=0" if fail == "pid-reused-non-qemu" else "rc=1"
     assert out == [want], out
 
 
@@ -9544,3 +9572,331 @@ grep -q "its marker is gone" "$T/log" 2>/dev/null && echo "SAID_GONE=yes" || ech
         assert out == ["rc=0", "HALTED=gone", "SAID_GONE=yes"], out
     else:
         assert out == ["rc=1", "HALTED=kept", "SAID_GONE=no"], out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@needs_flock
+def test_desktop_start_phase3_stop_recheck_blocks_leak_unhold_when_stop_lands_after_phase2():
+    # A Stop lands in the gap after Phase 2 confirmed QEMU running and before
+    # Phase 3 acquires the fence lock. Without _start_finalize_prepare's
+    # stop_held recheck, Start would bump gen, release the leak hold, and
+    # report success over the Stop.
+    body = (
+        'trap \'for q in $(cat "$T/stand-ins" 2>/dev/null); do builtin kill -9 "$q" 2>/dev/null || true; done; rm -rf "$T"\' EXIT\n'
+        + _STAND_IN_QEMU
+        + r"""
+START_GUEST_WAIT=1
+echo 3 >"$RUN_DIR/gen"
+: >"$STATE/leak"; : >"$RUN_DIR/leak"
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+write_status() { :; }
+guard_pass() { echo guard_pass >>"$T/calls"; }
+sleep() { :; }
+systemctl() {
+  echo "systemctl $1" >>"$T/calls"
+  if [ "$1" = enable ]; then
+    Q=$(exec 7>&- 8>&-; stand_in)
+    echo "$Q" >"$RUN_DIR/qemu.pid"
+  fi
+}
+eval "real_$(declare -f link_lock)"
+link_lock() {
+  if [ -e "$T/phase1-done" ] && [ ! -e "$T/stop-injected" ]; then
+    touch "$T/stop-injected"
+    : >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+  fi
+  real_link_lock "$@" || return 1
+  touch "$T/phase1-done"
+}
+rc=0; (desktop_start) >/dev/null 2>"$T/err" || rc=$?
+echo "rc=$rc"
+echo "HOLD_STATE=$([ -e "$STATE/leak" ] && echo kept || echo gone)"
+echo "HOLD_RUN=$([ -e "$RUN_DIR/leak" ] && echo kept || echo gone)"
+echo "STOP_STATE=$([ -e "$STATE/stopped" ] && echo kept || echo gone)"
+echo "STOP_RUN=$([ -e "$RUN_DIR/stopped" ] && echo kept || echo gone)"
+echo "GEN=$(cat "$RUN_DIR/gen")"
+grep -q "superseded by Stop" "$T/err" && echo "WARNED=superseded" || echo "WARNED=other"
+cat "$T/calls"
+"""
+    )
+    out = _ok(_desktop(body)).splitlines()
+    assert out[:7] == [
+        "rc=1",
+        "HOLD_STATE=kept",
+        "HOLD_RUN=kept",
+        "STOP_STATE=kept",
+        "STOP_RUN=kept",
+        "GEN=3",
+        "WARNED=superseded",
+    ], out
+    assert "guard_pass" not in out, out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@needs_flock
+@pytest.mark.parametrize("when", ["before-gate", "during-gate"])
+def test_undo_gate_refuses_to_drop_fence_when_link_lock_lost_before_or_during_gate(when):
+    # Undo's gate checks link_lock_held both before and after guest_qemu_pids /
+    # link_cut:
+    # - before-gate: lock lost before the gate short-circuits without calling
+    #   guest_qemu_pids or link_cut, and keeps the fence.
+    # - during-gate: lock lost during guest_qemu_pids keeps the fence instead
+    #   of proceeding to host_rules_remove without the lock.
+    r = _remove_run(
+        r"""
+mkdir -p "$T/units" "$DESKTOP_DIR" "$T/state/cashpilot-vm"; STATE=$T/state/cashpilot-vm
+touch "$WRAPPER" "$BIN"
+DESKTOP=1 OWNER_UID=1000 INSTALL_ID=0123456789abcdef0123456789abcdef INSTALL_PHASE=ready INSTALL_STEP=ready NET_BASE=10.213.0
+L_USER_CREATED=false; L_HOST_FW_STARTED=true; write_install_json
+DESKTOP=0
+unset -f flock
+host_rules_remove() { call host_rules_remove; }
+eval "real_$(declare -f link_lock)"
+link_lock() {
+  real_link_lock "$@" || return 1
+  touch "$T/locked"
+}
+eval "real_$(declare -f qemu_pf_note)"
+qemu_pf_note() {
+  real_qemu_pf_note "$@"
+  if [ "$WHEN" = before-gate ] && [ -e "$T/locked" ]; then
+    rm -f "$RUN_DIR/link.lock"
+  fi
+}
+guest_qemu_pids() {
+  if [ "$LINK_LOCKED" = 1 ]; then
+    call gate-guest-qemu-pids
+    if [ "$WHEN" = during-gate ]; then
+      rm -f "$RUN_DIR/link.lock"
+    fi
+  fi
+  return 0
+}
+""",
+        WHEN=when,
+    )
+    lines = r["lines"]
+    assert "RC=1" in lines, lines
+    assert "CALL host_rules_remove" not in lines, lines
+    assert {"HAVE wrapper", "HAVE bin", "HAVE desktop"} <= set(lines), lines
+    if when == "before-gate":
+        assert "CALL gate-guest-qemu-pids" not in lines, lines
+    else:
+        assert "CALL gate-guest-qemu-pids" in lines, lines
+
+
+@pytest.mark.parametrize("stop_rc", [0, 1, 2])
+def test_server_stop_fails_when_guest_stop_returns_nonzero(stop_rc):
+    # `cashpilot-vm stop` (server mode) must fail when guest_stop returns
+    # non-zero (1 = still running, 2 = indeterminate) even if link_cut and
+    # systemctl stop succeeded.
+    body = r"""
+STOP_RC=$1
+DESKTOP=0
+is_unraid() { return 1; }
+need_root() { :; }; load_conf() { :; }; nsx() { :; }; link_cut() { :; }; link_unlock() { :; }
+systemctl() { return 0; }
+guest_stop() { return "$STOP_RC"; }
+rc=0; (main stop) >/dev/null 2>"$T/err" || rc=$?
+echo "rc=$rc"
+cat "$T/err"
+"""
+    out = _ok(_desktop(body, str(stop_rc))).splitlines()
+    if stop_rc == 0:
+        assert out == ["rc=0"], out
+    else:
+        assert out[0] == "rc=1", out
+        assert f"could not be confirmed stopped (exit {stop_rc})" in "\n".join(out[1:]), out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@pytest.mark.parametrize("case", ["pidfile-unreadable", "pidfile-live", "pidfile-absent"])
+def test_guest_gone_checks_qemu_pidfile(case):
+    # guest_gone must require guest_pid == 1 (absent or confirmed non-QEMU),
+    # failing closed when qemu.pid is unreadable (2) or names a live guest (0),
+    # even if MainPID=0 and guest_qemu_pids reads empty.
+    body = (
+        'trap \'for q in $(cat "$T/stand-ins" 2>/dev/null); do builtin kill -9 "$q" 2>/dev/null || true; done; rm -rf "$T"\' EXIT\n'
+        + _STAND_IN_QEMU
+        + r"""
+CASE=$1
+is_unraid() { return 1; }
+systemctl() { echo 0; }
+guest_qemu_pids() { return 0; }
+case "$CASE" in
+  pidfile-unreadable)
+    echo 12345 >"$RUN_DIR/qemu.pid"
+    cat() { if [ "$1" = "$RUN_DIR/qemu.pid" ]; then return 1; else command cat "$@"; fi; } ;;
+  pidfile-live)
+    Q=$(stand_in)
+    echo "$Q" >"$RUN_DIR/qemu.pid" ;;
+  pidfile-absent)
+    rm -f "$RUN_DIR/qemu.pid" ;;
+esac
+rc=0; guest_gone || rc=$?
+echo "rc=$rc"
+"""
+    )
+    out = _ok(_desktop(body, case)).splitlines()
+    want = "rc=0" if case == "pidfile-absent" else "rc=1"
+    assert out == [want], out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@needs_flock
+@pytest.mark.parametrize(
+    "case",
+    [
+        "phase2-rollback-ok",
+        "phase2-lock-fails-with-leak",
+        "phase2-lock-fails-no-leak",
+        "phase2-disable-fails",
+        "phase3-not-running-rollback-fails",
+    ],
+)
+def test_desktop_start_rollback_reporting(case):
+    # desktop_start prints "restored" ONLY when _start_rollback_unit actually
+    # ran and succeeded. If link_lock fails or rollback fails, it must not
+    # claim the prior state was restored, and must state the exact leftover
+    # state (stop markers, unit enabled, leak hold) and the stop command.
+    body = (
+        'trap \'for q in $(cat "$T/stand-ins" 2>/dev/null); do builtin kill -9 "$q" 2>/dev/null || true; done; rm -rf "$T"\' EXIT\n'
+        + _STAND_IN_QEMU
+        + r"""
+CASE=$1
+START_GUEST_WAIT=1
+echo 3 >"$RUN_DIR/gen"
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+if [ "$CASE" != phase2-lock-fails-no-leak ]; then
+  : >"$STATE/leak"; : >"$RUN_DIR/leak"
+fi
+write_status() { :; }
+guard_pass() { echo guard_pass >>"$T/calls"; }
+sleep() { :; }
+systemctl() {
+  echo "systemctl $1" >>"$T/calls"
+  if [ "$1" = enable ] && [ "$CASE" = phase3-not-running-rollback-fails ]; then
+    Q=$(exec 7>&- 8>&-; stand_in)
+    echo "$Q" >"$RUN_DIR/qemu.pid"
+  fi
+  if [ "$1" = disable ] && { [ "$CASE" = phase2-disable-fails ] || [ "$CASE" = phase3-not-running-rollback-fails ]; }; then
+    return 1
+  fi
+  return 0
+}
+eval "real_$(declare -f link_lock)"
+link_lock() {
+  if [ -e "$T/phase1-done" ]; then
+    if [ "$CASE" = phase2-lock-fails-with-leak ] || [ "$CASE" = phase2-lock-fails-no-leak ]; then
+      return 1
+    fi
+    real_link_lock "$@" || return 1
+    if [ "$CASE" = phase3-not-running-rollback-fails ] && [ ! -e "$T/killed" ]; then
+      touch "$T/killed"
+      local qp; qp=$(cat "$RUN_DIR/qemu.pid")
+      builtin kill -9 "$qp" 2>/dev/null || true
+      for _ in $(seq 50); do [ -d "/proc/$qp" ] || break; command sleep 0.02; done
+    fi
+    return 0
+  fi
+  real_link_lock "$@" || return 1
+  touch "$T/phase1-done"
+}
+rc=0; (desktop_start) >/dev/null 2>"$T/err" || rc=$?
+echo "rc=$rc"
+cat "$T/err"
+"""
+    )
+    out = _ok(_desktop(body, case)).splitlines()
+    err = "\n".join(out[1:])
+    assert out[0] == "rc=1", out
+    if case == "phase2-rollback-ok":
+        assert "the prior state was restored" in err, err
+    else:
+        assert "restored" not in err, err
+        assert "cashpilot-vm.service remains enabled" in err, err
+        assert 'stop"' in err, err
+        if case in ("phase2-lock-fails-with-leak", "phase2-lock-fails-no-leak"):
+            assert "the stop markers remain removed" in err, err
+        else:
+            assert "the stop marker is back" in err, err
+        if case == "phase2-lock-fails-no-leak":
+            assert "no leak hold is held" in err, err
+        else:
+            assert "the leak's hold is still held" in err, err
+
+
+@pytest.mark.parametrize("mode", ["exec-stop", "cli"])
+@pytest.mark.parametrize("guest_stop_rc", [0, 1, 2])
+def test_shutdown_exec_stop_exits_zero_after_logging_while_cli_keeps_nonzero(mode, guest_stop_rc):
+    # systemd.service(5) Restart= treats a non-zero ExecStop= exit as a service
+    # failure, which makes Restart=on-failure restart a guest that powered
+    # itself off cleanly. The unit uses `shutdown --exec-stop` so ExecStop logs
+    # non-zero guest_stop results and exits 0, while direct `cashpilot-vm
+    # shutdown` preserves guest_stop's exit code.
+    body = r"""
+MODE=$1; GRC=$2
+DESKTOP=0
+mkdir -p "$UNIT_DIR"
+need_root() { :; }; load_conf() { :; }
+log() { echo "LOG: $*" >>"$T/log"; }
+guest_stop() { return "$GRC"; }
+units_write
+grep -q "^ExecStop=$BIN shutdown --exec-stop$" "$UNIT_DIR/cashpilot-vm.service" && echo "UNIT=ok" || echo "UNIT=bad"
+rc=0
+if [ "$MODE" = exec-stop ]; then
+  (main shutdown --exec-stop) || rc=$?
+else
+  (main shutdown) || rc=$?
+fi
+echo "rc=$rc"
+[ ! -f "$T/log" ] || cat "$T/log"
+"""
+    out = _ok(_desktop(body, mode, str(guest_stop_rc))).splitlines()
+    assert out[0] == "UNIT=ok", out
+    if mode == "exec-stop":
+        assert out[1] == "rc=0", out
+        if guest_stop_rc != 0:
+            assert any(f"guest_stop exited {guest_stop_rc}" in ln and "Restart=on-failure" in ln for ln in out[2:]), out
+        else:
+            assert out[2:] == [], out
+    else:
+        assert out[1] == f"rc={guest_stop_rc}", out
+
+
+@needs_flock
+def test_start_guest_wait_derives_from_unit_restart_sec_and_covers_two_retries():
+    # start_guest_wait derives 2*RestartSec + margin from cashpilot-vm.service
+    # (never a second hardcoded constant), so Start survives two RestartSec
+    # gate retries before QEMU comes up.
+    body = r"""
+mkdir -p "$UNIT_DIR"
+units_write
+rsec=$(sed -n 's/^RestartSec=\([0-9][0-9]*\)$/\1/p' "$UNIT_DIR/cashpilot-vm.service")
+w1=$(start_guest_wait)
+echo "DEFAULT rsec=$rsec wait=$w1"
+sed -i.bak 's/^RestartSec=.*/RestartSec=35/' "$UNIT_DIR/cashpilot-vm.service"
+w2=$(start_guest_wait)
+echo "CUSTOM wait=$w2"
+sed -i.bak "s/^RestartSec=.*/RestartSec=$rsec/" "$UNIT_DIR/cashpilot-vm.service"
+write_status() { :; }
+guard_pass() { echo guard_pass >>"$T/calls"; }
+systemctl() { return 0; }
+echo 0 >"$T/ticks"
+sleep() {
+  local n; n=$(cat "$T/ticks")
+  echo $((n + 1)) >"$T/ticks"
+}
+guest_confirmed_running() {
+  local n; n=$(cat "$T/ticks")
+  [ "$n" -ge $((rsec * 2 + 2)) ]
+}
+rc=0; (desktop_start) >/dev/null 2>"$T/err" || rc=$?
+echo "rc=$rc ticks=$(cat "$T/ticks")"
+cat "$T/calls"
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out[0] == "DEFAULT rsec=20 wait=55", out
+    assert out[1] == "CUSTOM wait=85", out
+    assert out[2] == "rc=0 ticks=42", out
+    assert "guard_pass" in out, out

@@ -169,6 +169,11 @@ NETNS_ETC=/etc/netns
 NSSWITCH_CONF=/etc/nsswitch.conf
 # The accounts file useradd writes, where svc_uid looks first.
 PASSWD_FILE=/etc/passwd
+# Procfs root, overridable in tests.
+PROC_DIR=/proc
+# Margin (seconds) added above 2 * RestartSec (read from cashpilot-vm.service /
+# units_write) when deriving Start's liveness wait.
+readonly START_GUEST_MARGIN=15
 is_desktop() { [ "${DESKTOP:-0}" = 1 ]; }
 
 # ---------------------------------------------------------------------------
@@ -873,13 +878,66 @@ svc_uid() {
 # The real uid of a process. It cannot set that, nor hide it as it can its
 # /proc folder's owner: a process that makes itself non-dumpable reads as
 # root's there.
-proc_real_uid() { awk '/^Uid:/ {print $2; f = 1; exit} END {exit !f}' "/proc/$1/status" 2>/dev/null; }
+proc_real_uid() { awk '/^Uid:/ {print $2; f = 1; exit} END {exit !f}' "$PROC_DIR/$1/status" 2>/dev/null; }
+
+# Fallback process scan when pgrep (procps) is unavailable: scans
+# $PROC_DIR/*/cmdline for 'process=cashpilot-vm' and verifies each matching
+# PID's $PROC_DIR/<pid>/status is readable. Returns 0 if any matched, 1 if
+# none matched, 2 if $PROC_DIR or any live process's cmdline/status cannot
+# be read (fail closed).
+_guest_proc_scan() {
+  local entry pid arg="" match found=0
+  [ -d "$PROC_DIR" ] && [ -r "$PROC_DIR" ] && [ -x "$PROC_DIR" ] || return 2
+  [ -r "$PROC_DIR/$BASHPID/cmdline" ] && [ -r "$PROC_DIR/$BASHPID/status" ] || return 2
+  for entry in "$PROC_DIR"/[0-9]*; do
+    pid=${entry##*/}
+    [[ "$pid" =~ ^[0-9]+$ ]] || continue
+    if [ "$pid" = "$BASHPID" ] || [ "$pid" = "$$" ]; then continue; fi
+    match=0
+    if ! {
+      while IFS= read -r -d '' arg || [ -n "$arg" ]; do
+        if [[ "$arg" == *process=cashpilot-vm* ]]; then
+          match=1
+          break
+        fi
+      done
+    } 2>/dev/null <"$entry/cmdline"; then
+      [ -e "$entry" ] && return 2
+      continue
+    fi
+    if [ "$match" = 1 ]; then
+      if ! proc_real_uid "$pid" >/dev/null; then
+        [ -e "$entry" ] && return 2
+        continue
+      fi
+      echo "$pid"
+      found=1
+    fi
+  done
+  [ "$found" = 1 ]
+}
 
 # pgrep for the guest's processes: 0 some, 1 none, 2 or more unknown.
-# A missing pgrep exits 127 (fail closed): never treated as "no match",
-# even when the ledger says host firewall setup never started.
+# When pgrep (procps) is missing (exit 127), falls back to scanning
+# /proc/*/cmdline (and /proc/*/status for the uid); fails closed (exit 2)
+# if /proc itself cannot be read.
 guest_pgrep() {
-  pgrep -f 'process=cashpilot-vm'
+  local rc=0
+  pgrep -f 'process=cashpilot-vm' && return 0 || rc=$?
+  if [ "$rc" -eq 127 ]; then
+    _guest_proc_scan
+    return $?
+  fi
+  return "$rc"
+}
+
+# True when pgrep (procps) is missing (exit 127) and the $PROC_DIR fallback
+# cannot read procfs.
+pgrep_and_proc_unavailable() {
+  local rc=0
+  pgrep -f 'process=cashpilot-vm' >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 127 ] || return 1
+  ! { [ -d "$PROC_DIR" ] && [ -r "$PROC_DIR" ] && [ -x "$PROC_DIR" ] && [ -r "$PROC_DIR/$BASHPID/cmdline" ] && [ -r "$PROC_DIR/$BASHPID/status" ]; }
 }
 
 # Every QEMU of the guest runs in the namespace net_up recorded, and that is
@@ -3024,7 +3082,7 @@ StartLimitIntervalSec=0
 Type=simple
 ExecStartPre=$BIN run --check
 ExecStart=$BIN run
-ExecStop=$BIN shutdown
+ExecStop=$BIN shutdown --exec-stop
 TimeoutStopSec=90
 Restart=on-failure
 RestartSec=20
@@ -5001,7 +5059,7 @@ _desktop_stop_rollback() {
 }
 
 desktop_stop() {
-  local rc=0 i state="" pids="" p id_info prc=0 ex=0 tracked=() raw_pids=()
+  local rc=0 i state="" pids="" prc=0
   nsx ip link set "$TAP" down 2>/dev/null || true
   # Without the fence lock, the marker and the unit's stop are not written:
   # a Start under the lock between them would be undone by a stop job that
@@ -5010,19 +5068,6 @@ desktop_stop() {
     warn "the fence lock could not be taken, so nothing was recorded and the guest's link is down only until the next guard pass; try Stop again in a minute"
     return 1
   fi
-  # Record any confirmed guest QEMU PIDs and their field-22 start times before
-  # requesting shutdown, so exit is proven via /proc/<pid> gone or start time
-  # changed, never by systemd's return code or KillMode alone.
-  local gpid="" gpids=""
-  gpid=$(guest_pid 2>/dev/null) || gpid=""
-  gpids=$(guest_qemu_pids 2>/dev/null) || gpids=""
-  mapfile -t raw_pids < <({ [ -z "$gpid" ] || echo "$gpid"; [ -z "$gpids" ] || printf '%s\n' "$gpids"; } | sort -u)
-  for p in "${raw_pids[@]}"; do
-    [ -n "$p" ] || continue
-    if id_info=$(proc_id "$p"); then
-      tracked+=("$p:${id_info#* }")
-    fi
-  done
   if ! state_transition --locked _desktop_stop_prepare _desktop_stop_commit "" _desktop_stop_rollback; then
     rc=1
   fi
@@ -5040,19 +5085,13 @@ desktop_stop() {
   case "$state" in
     superseded) ;;
     inactive | failed)
-      # Prove QEMU exited: every tracked PID must be gone or have a different
-      # field-22 start time, guest_qemu_pids must read back empty, and qemu.pid
-      # must not name a live or unreadable PID. A Start that took the marker
-      # back meanwhile is no failed stop.
+      # Prove no guest QEMU remains: qemu.pid must not name a live or
+      # unreadable guest PID (guest_pid == 1), and guest_qemu_pids must read
+      # back empty. A Start that took the marker back meanwhile is no failed
+      # stop.
       local exited_ok=1
-      for p in "${tracked[@]}"; do
-        ex=0; proc_exited "${p%%:*}" "${p#*:}" || ex=$?
-        if [ "$ex" != 0 ]; then exited_ok=0; break; fi
-      done
-      if [ "$exited_ok" = 1 ]; then
-        prc=0; guest_pid >/dev/null 2>&1 || prc=$?
-        [ "$prc" = 1 ] || exited_ok=0
-      fi
+      prc=0; guest_pid >/dev/null 2>&1 || prc=$?
+      [ "$prc" = 1 ] || exited_ok=0
       if [ "$exited_ok" = 1 ]; then
         { pids=$(guest_qemu_pids) && [ -z "$pids" ]; } || exited_ok=0
       fi
@@ -5079,30 +5118,82 @@ desktop_stop() {
 # lock for 210 s at the most, and 20 s more is the margin. A verify holds it
 # as long as its probes run, which no unit caps.
 START_PROOF_WAIT=230
-# How long Start waits (outside the fence lock) for confirmed QEMU liveness
-# before releasing any leak hold or reporting success.
-START_GUEST_WAIT=30
-
-_ST_LEAK=0 _ST_HAD_STOP_STATE=0 _ST_HAD_STOP_RUN=0 _ST_REMOVED_STOPS=() _ST_FAIL=""
-_start_restore_stopped() {
-  local f
-  if [ "$_ST_HAD_STOP_STATE" = 1 ]; then
-    { : >"$STATE/stopped"; } 2>/dev/null || { mkdir -p "$RUN_DIR" && : >"$RUN_DIR/stopped"; } 2>/dev/null || true
+# Optional explicit override (used by tests); when empty, start_guest_wait
+# derives 2 * RestartSec + START_GUEST_MARGIN from cashpilot-vm.service on disk
+# (or units_write's unit template) so Start covers two ExecStartPre gate
+# retries plus margin.
+START_GUEST_WAIT=""
+start_guest_wait() {
+  if [ -n "${START_GUEST_WAIT:-}" ]; then
+    echo "$START_GUEST_WAIT"
+    return 0
   fi
-  if [ "$_ST_HAD_STOP_RUN" = 1 ]; then
-    { mkdir -p "$RUN_DIR" && : >"$RUN_DIR/stopped"; } 2>/dev/null || true
+  local rsec=""
+  if [ -f "$UNIT_DIR/cashpilot-vm.service" ]; then
+    rsec=$(sed -n 's/^RestartSec=\([0-9][0-9]*\)$/\1/p' "$UNIT_DIR/cashpilot-vm.service" 2>/dev/null | head -n 1)
   fi
-  for f in "${_ST_REMOVED_STOPS[@]}"; do
-    [ -e "$f" ] || { : >"$f"; } 2>/dev/null || true
-  done
+  if [ -z "$rsec" ]; then
+    rsec=$(declare -f units_write | sed -n 's/^[[:space:]]*RestartSec=\([0-9][0-9]*\)$/\1/p' | head -n 1)
+  fi
+  [ -n "$rsec" ] || rsec=20
+  echo $((rsec * 2 + START_GUEST_MARGIN))
 }
-_start_rollback_unit() {
-  if link_lock_held && ! stop_held; then
-    _start_restore_stopped
-    if [ "$_ST_HAD_STOP_STATE" = 1 ] || [ "$_ST_HAD_STOP_RUN" = 1 ]; then
-      systemctl disable -q --now --no-block cashpilot-vm.service >/dev/null 2>&1 || true
+
+_ST_LEAK=0 _ST_HAD_STOP_STATE=0 _ST_HAD_STOP_RUN=0 _ST_REMOVED_STOPS=() _ST_FAIL="" _ST_ROLLBACK_OK=0
+_start_restore_stopped() {
+  local f rc=0
+  if [ "$_ST_HAD_STOP_STATE" = 1 ]; then
+    if ! { : >"$STATE/stopped"; } 2>/dev/null; then
+      if ! { mkdir -p "$RUN_DIR" && : >"$RUN_DIR/stopped"; } 2>/dev/null; then
+        rc=1
+      fi
     fi
   fi
+  if [ "$_ST_HAD_STOP_RUN" = 1 ]; then
+    if ! { mkdir -p "$RUN_DIR" && : >"$RUN_DIR/stopped"; } 2>/dev/null; then
+      rc=1
+    fi
+  fi
+  for f in "${_ST_REMOVED_STOPS[@]}"; do
+    if [ ! -e "$f" ]; then
+      { : >"$f"; } 2>/dev/null || rc=1
+    fi
+  done
+  return "$rc"
+}
+_start_rollback_unit() {
+  local rrc=0
+  _ST_ROLLBACK_OK=0
+  link_lock_held || return 1
+  if stop_held; then return 1; fi
+  _start_restore_stopped || rrc=1
+  if [ "$_ST_HAD_STOP_STATE" = 1 ] || [ "$_ST_HAD_STOP_RUN" = 1 ]; then
+    systemctl disable -q --now --no-block cashpilot-vm.service >/dev/null 2>&1 || rrc=1
+  fi
+  if [ "$rrc" = 0 ]; then
+    _ST_ROLLBACK_OK=1
+    return 0
+  fi
+  return 1
+}
+_start_rollback_fail_msg() {
+  local reason=$1 why=$2 stop_state hold_state
+  if [ "${#_ST_REMOVED_STOPS[@]}" -gt 0 ]; then
+    if stop_held; then
+      stop_state="the stop marker is back"
+    else
+      stop_state="the stop markers remain removed"
+    fi
+  else
+    stop_state="no stop markers were removed"
+  fi
+  if leak_held; then
+    hold_state="the leak's hold is still held"
+  else
+    hold_state="no leak hold is held"
+  fi
+  printf '%s and rollback did not finish (%s): %s, cashpilot-vm.service remains enabled, and %s; run "sudo %s stop" to stop the guest and put the stopped state back' \
+    "$reason" "$why" "$stop_state" "$hold_state" "$BIN"
 }
 _start_submit_prepare() {
   _ST_HAD_STOP_STATE=0 _ST_HAD_STOP_RUN=0 _ST_REMOVED_STOPS=() _ST_FAIL=""
@@ -5165,7 +5256,8 @@ _start_finalize_rollback() {
 }
 
 desktop_start() {
-  local rc=0 leak=0 i=0 started=0 superseded=0
+  local rc=0 leak=0 i=0 started=0 superseded=0 wait_s=0
+  wait_s=$(start_guest_wait)
   # Start also takes back the hold of a proof that found a leak: the guard
   # proves the fence again once the guest is up. The leaking proof is of the
   # current gen, so gen moves: the next pass proves at once, not 5 minutes
@@ -5219,7 +5311,7 @@ desktop_start() {
   link_unlock
 
   # Phase 2: wait outside the fence lock for confirmed QEMU liveness.
-  for ((i = 0; i < START_GUEST_WAIT; i++)); do
+  for ((i = 0; i < wait_s; i++)); do
     if stop_held; then superseded=1; break; fi
     if guest_confirmed_running; then started=1; break; fi
     sleep 1
@@ -5237,17 +5329,42 @@ desktop_start() {
   fi
 
   if [ "$started" = 0 ]; then
+    local rb_state=no-lock
     if link_lock 120; then
-      _start_rollback_unit
+      if stop_held; then
+        rb_state=superseded
+      elif _start_rollback_unit; then
+        rb_state=ok
+      else
+        rb_state=failed
+      fi
       link_unlock
     fi
     [ "$leak" = 0 ] || exec 7>&-
     write_status || true
-    if [ "$leak" = 1 ]; then
-      die "the guest did not start, so the prior state was restored and the leak's hold stays; try Start again in a minute"
-    fi
-    warn "the guest did not start, so the prior state was restored"
-    return 1
+    case "$rb_state" in
+      superseded)
+        warn "Start was superseded by Stop, so the guest stays stopped"
+        return 1 ;;
+      ok)
+        if [ "$leak" = 1 ]; then
+          die "the guest did not start, so the prior state was restored and the leak's hold stays; try Start again in a minute"
+        fi
+        warn "the guest did not start, so the prior state was restored"
+        return 1 ;;
+      no-lock)
+        local msg
+        msg=$(_start_rollback_fail_msg "the guest did not start" "the fence lock could not be taken")
+        if [ "$leak" = 1 ]; then die "$msg"; fi
+        warn "$msg"
+        return 1 ;;
+      *)
+        local msg
+        msg=$(_start_rollback_fail_msg "the guest did not start" "rolling back the unit or stop markers failed")
+        if [ "$leak" = 1 ]; then die "$msg"; fi
+        warn "$msg"
+        return 1 ;;
+    esac
   fi
 
   # Phase 3: re-take the fence lock, recheck Start preconditions and confirmed
@@ -5260,19 +5377,30 @@ desktop_start() {
     warn "the fence lock could not be taken to finish Start"
     return 1
   fi
+  _ST_ROLLBACK_OK=0
   if ! state_transition --locked _start_finalize_prepare _start_finalize_commit "" _start_finalize_rollback; then
-    local why=$_ST_FAIL
+    local why=$_ST_FAIL rb_ok=$_ST_ROLLBACK_OK
     link_unlock
     [ "$leak" = 0 ] || exec 7>&-
     write_status || true
     case "$why" in
       unhold)
-        die "the leak's hold could not be taken back, so nothing was changed and it stays; try Start again in a minute" ;;
-      not-running)
-        if [ "$leak" = 1 ]; then
-          die "the guest did not stay running, so the prior state was restored and the leak's hold stays; try Start again in a minute"
+        if [ "$rb_ok" = 1 ]; then
+          die "the leak's hold could not be taken back, so the prior state was restored and the leak's hold stays; try Start again in a minute"
         fi
-        warn "the guest did not stay running, so the prior state was restored"
+        die "$(_start_rollback_fail_msg "the leak's hold could not be taken back" "rolling back the unit or stop markers failed")" ;;
+      not-running)
+        if [ "$rb_ok" = 1 ]; then
+          if [ "$leak" = 1 ]; then
+            die "the guest did not stay running, so the prior state was restored and the leak's hold stays; try Start again in a minute"
+          fi
+          warn "the guest did not stay running, so the prior state was restored"
+          return 1
+        fi
+        local msg
+        msg=$(_start_rollback_fail_msg "the guest did not stay running" "rolling back the unit or stop markers failed")
+        if [ "$leak" = 1 ]; then die "$msg"; fi
+        warn "$msg"
         return 1 ;;
       superseded)
         warn "Start was superseded by Stop, so the guest stays stopped"
@@ -5356,7 +5484,11 @@ leftovers() {
   # the guest's name too.
   local gpids
   if ! gpids=$(guest_qemu_pids 2>/dev/null); then
-    left+=("the guest's processes (they could not be read)")
+    if pgrep_and_proc_unavailable; then
+      left+=("the guest's processes (they could not be read: install procps or check $PROC_DIR)")
+    else
+      left+=("the guest's processes (they could not be read)")
+    fi
   elif [ -n "$gpids" ] || pidfile_guest_left; then
     left+=("a running guest")
   fi
@@ -5691,16 +5823,20 @@ cmd_remove() {
   # A QEMU that wrote its PID file while this waited for the lock counts below.
   qemu_pf_note
   # The fence goes only under a proven cut, or with no guest left at all, while
-  # the fence lock is still held: a missing pgrep, an unreadable PID, a lost
-  # lock, or a running guest that cannot be cut keeps the entire fence and Undo
-  # commands in place.
-  local gpids=""
-  if ! link_lock_held || ! gpids=$(guest_qemu_pids) || { { [ -n "$gpids" ] || pidfile_guest_left; } && ! link_cut; } || ! link_lock_held; then
+  # the fence lock is still held: an unreadable process table, an unreadable
+  # PID, a lost lock, or a running guest that cannot be cut keeps the entire
+  # fence and Undo commands in place.
+  local gpids="" gpids_rc=0
+  if ! link_lock_held || ! { gpids=$(guest_qemu_pids) || gpids_rc=$?; [ "$gpids_rc" = 0 ]; } || { { [ -n "$gpids" ] || pidfile_guest_left; } && ! link_cut; } || ! link_lock_held; then
     link_unlock
     LEFT=$(leftovers)
     LEFT+="${LEFT:+$'\n'}the guest (it could not be cut off, so its fence stays)"
     if is_desktop; then desktop_remove_result "$json"; fi
-    say "The guest could not be cut off or stopped, so its fence stays in place. Run remove again."
+    if [ "$gpids_rc" != 0 ] && pgrep_and_proc_unavailable; then
+      say "The guest's processes could not be read (pgrep from procps is missing and $PROC_DIR could not be read), so its fence stays in place. Install procps and run remove again."
+    else
+      say "The guest could not be cut off or stopped, so its fence stays in place. Run remove again."
+    fi
     return 1
   fi
   # The report names only what was there to take out.
@@ -5848,7 +5984,24 @@ main() {
       state_transition --locked _net_down_prepare _net_down_commit _net_down_release || exit 1
       ;;
     run) need_root; guest_run "$@" ;;
-    shutdown) need_root; load_conf || exit 0; guest_stop ;;
+    shutdown)
+      need_root; load_conf || exit 0
+      # When invoked by systemd's ExecStop=, exit 0 after logging a non-zero
+      # guest_stop result: systemd.service(5) Restart= treats an ExecStop=
+      # non-zero exit as a service failure, which would make Restart=on-failure
+      # restart a guest that had powered itself off cleanly. Direct CLI
+      # invocations keep guest_stop's exact exit code (0, 1, or 2).
+      local exec_stop=0 s_rc=0
+      if [ "${1:-}" = --exec-stop ]; then exec_stop=1; shift; fi
+      guest_stop || s_rc=$?
+      if [ "$exec_stop" = 1 ]; then
+        if [ "$s_rc" != 0 ]; then
+          log "ExecStop: guest_stop exited $s_rc (could not confirm QEMU exit); returning 0 so Restart=on-failure does not restart a guest that powered itself off"
+        fi
+        exit 0
+      fi
+      exit "$s_rc"
+      ;;
     start)
       need_root; load_conf || die "not installed"
       if is_desktop; then desktop_start; else svc_start; fi
