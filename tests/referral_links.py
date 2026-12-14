@@ -1,9 +1,12 @@
 """Offline link policy for text shown alongside CashPilot's referral links."""
 
+import pathlib
 import re
 from functools import lru_cache
 from html import unescape
 from urllib.parse import parse_qsl, urlsplit
+
+import yaml
 
 from app import catalog
 
@@ -95,12 +98,12 @@ REFERENCE_SECTIONS = {
     "www.titannet.io": ("/learn/resources/",),  # Titan articles.
 }
 
-# These account hosts are on different domains from the catalogued websites.
+# Account hosts on domains other than the catalogued websites. They live in the
+# referral rule's data file, which scripts/referral_text_lint.py reads too.
+RULES_FILE = pathlib.Path(__file__).resolve().parents[1] / "services" / "_referral_rules.yml"
 ACCOUNT_DOMAINS = {
-    "dawn": ("dawninternet.com",),
-    "grass": ("getgrass.io",),
-    "teneo": ("teneo-protocol.ai",),
-    "traffmonetizer": ("traffmonetizer.com",),
+    slug: tuple(hosts)
+    for slug, hosts in (yaml.safe_load(RULES_FILE.read_text(encoding="utf-8"))["provider_domains"] or {}).items()
 }
 
 # App listings on shared store hosts lead to account creation in the app.
@@ -144,8 +147,6 @@ def split_link(link):
 BRAND_ALIASES = {"iproyal": {"Pawns.app", "Pawns.App"}}
 LEGAL_NAME = re.compile(r"(?<![/:.\w])PAWNS\.APP LTD\b")
 
-GRASS_CLAIM_HOST = "app.grass.io"  # anti-phishing: names the only real claim site; it is not a sign-up offer
-
 
 def store_listing(parsed, listings):
     for host, path, query in listings:
@@ -158,7 +159,7 @@ def store_listing(parsed, listings):
     return False
 
 
-def other_signup_links(links, service, *, grass_claim_reminder=False):
+def other_signup_links(links, service):
     signup = split_link(service["referral"]["signup_url"])
     owned_domains = set(ACCOUNT_DOMAINS.get(service["slug"], ()))
     for url in (
@@ -173,8 +174,6 @@ def other_signup_links(links, service, *, grass_claim_reminder=False):
     store_listings = STORE_LISTINGS.get(service["slug"], ())
     for link in links:
         if link == service["name"] or link in BRAND_ALIASES.get(service["slug"], ()):
-            continue
-        if grass_claim_reminder and link == GRASS_CLAIM_HOST:
             continue
         parsed = split_link(link)
         host = parsed.hostname

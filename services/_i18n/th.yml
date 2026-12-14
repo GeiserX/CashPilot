@@ -4,58 +4,58 @@
 # since shows English until it is updated here. To fix a translation, edit
 # its text and run:
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/th.yml --restamp '<key>'
-2miners-etc.description:
+"2miners-etc.description":
   text: "ติดตามยอดคงเหลือ Ethereum Classic ที่ยังไม่ได้จ่ายซึ่ง 2Miners เก็บไว้ให้ที่อยู่รับเงิน ETC สาธารณะ เรียกใช้เครื่องขุดของตนเองและชี้ไปที่พูล CashPilot จะอ่านยอดคงเหลือและขอให้ยืนยันการจ่ายเงินเมื่อยอดคงเหลือลดลง\n"
   source: "747461faaaff"
-2miners-etc.short_description:
+"2miners-etc.short_description":
   text: "พูลขุด Ethereum Classic ติดตามด้วยที่อยู่รับเงิน"
   source: "9a19622426b4"
-2miners-etc.payment.minimum_payout:
+"2miners-etc.payment.minimum_payout":
   text: "0.1 ETC (ปรับได้)"
   source: "81237ec07067"
-2miners-etc.payment.frequency:
+"2miners-etc.payment.frequency":
   text: "พูลตรวจสอบเกณฑ์การจ่ายเงินทุกสองชั่วโมง"
   source: "0db320b4148d"
-2miners-etc.cashout.notes:
+"2miners-etc.cashout.notes":
   text: "2Miners จ่ายเงินเข้าที่อยู่โดยอัตโนมัติเมื่อถึงเกณฑ์ที่เลือกไว้ เกณฑ์ต่ำสุดสำหรับการจ่าย ETC คือ 0.1 ETC\n"
   source: "67ca63927abf"
-2miners-etc.payout.notes:
+"2miners-etc.payout.notes":
   text: "ยอดคงเหลือที่ยังไม่ได้จ่ายจะสะสมอยู่ที่ 2Miners ส่วนยอดคงเหลือในกระเป๋าเงินเป็นการอ่านแยกต่างหากจาก Ethereum Classic ตรวจสอบจำนวนที่ได้รับในกระเป๋าเงินก่อนยืนยันการจ่ายเงินใน CashPilot\n"
   source: "72e95aebfc18"
-2miners-etc.collector.credential_hint:
+"2miners-etc.collector.credential_hint":
   text: "ป้อนที่อยู่รับเงิน Ethereum Classic สาธารณะที่เครื่องขุดใช้บน 2Miners ซึ่งขึ้นต้นด้วย <b>0x</b> ไม่ต้องใส่ชื่อเวิร์กเกอร์\n"
   source: "70b5e684377a"
-2miners-etc.requirements.note:
+"2miners-etc.requirements.note":
   text: "ต้องมีเครื่องขุด ETCHash ที่ชี้ไปที่ 2Miners"
   source: "259f94834811"
-2miners-etc.disclosure.sells:
+"2miners-etc.disclosure.sells":
   text: "การประมวลผล"
   source: "b04a12f6483e"
-2miners-etc.disclosure.third_party_traffic:
+"2miners-etc.disclosure.third_party_traffic":
   text: "ไม่ เครื่องขุดส่งงานขุดไปยังพูล"
   source: "2e13888ee2d6"
-2miners-etc.disclosure.data_collected:
+"2miners-etc.disclosure.data_collected":
   text: "พูลใช้ที่อยู่รับเงิน ชื่อเวิร์กเกอร์ที่เลือก และที่อยู่ IP ของเครื่องขุด"
   source: "1bae14e78937"
-2miners-etc.disclosure.account_rules:
+"2miners-etc.disclosure.account_rules":
   text: "ทุกคนดูสถิติได้จากที่อยู่รับเงิน พูลจะขอให้ยืนยัน IP ของเวิร์กเกอร์ก่อนเปลี่ยนเกณฑ์"
   source: "d2a40ebb0088"
-2miners-etc.rating.cons.0.text:
+"2miners-etc.rating.cons.0.text":
   text: "พูลเก็บค่าธรรมเนียม 1% และระงับการจ่ายเงินไว้จนกว่าจะถึงเกณฑ์"
   source: "b47e2ed1a2ed"
-2miners-etc.rating.cons.1.text:
+"2miners-etc.rating.cons.1.text":
   text: "พูลอาจเก็บรางวัลที่ยังไม่ได้จ่ายไว้ หากไม่มีการขุดอย่างมีนัยสำคัญเป็นเวลา 90 วัน"
   source: "1cecc8236af4"
-2miners-etc.rating.cons.2.text:
+"2miners-etc.rating.cons.2.text":
   text: "พูลอธิบายวิธีเปลี่ยนงานที่ส่งมาเป็นรางวัลบล็อก แต่ให้รายละเอียดน้อยเกี่ยวกับการตรวจสอบที่ใช้กับแชร์แต่ละรายการ"
   source: "172798af3de7"
-2miners-etc.rating.cons.3.text:
+"2miners-etc.rating.cons.3.text":
   text: "พูลเก็บข้อมูลกิจกรรมการขุดและการใช้งานเบราว์เซอร์ นโยบายความเป็นส่วนตัวอนุญาตให้ใช้บริการวิเคราะห์ของบุคคลที่สาม"
   source: "e3b55182a5b8"
-2miners-etc.rating.cons.4.text:
+"2miners-etc.rating.cons.4.text":
   text: "ข้อกำหนดของพูลไม่ได้กล่าวถึงการเรียกใช้ซอฟต์แวร์ขุดในคอนเทนเนอร์"
   source: "34c9a7d6aecb"
-2miners-etc.rating.pros.0.text:
+"2miners-etc.rating.pros.0.text":
   text: "การขุดและการจ่ายเงินใช้ที่อยู่กระเป๋าเงิน พูลไม่ต้องสมัครบัญชี ไม่ต้องใช้หมายเลขโทรศัพท์หรือเอกสารยืนยันตัวตน"
   source: "ddf49b1ead74"
 anyone-protocol.description:
@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "ต่ำในโหมด BEACON อย่างเดียว (ขาออกเท่านั้น ไม่มีพอร์ตขาเข้า) โหมด RELAY เปิดพอร์ต 53, 80, 443 และ 2268 และให้บริการทราฟฟิก CDN ดังนั้น CashPilot จึงปฏิเสธ"
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "ลงทะเบียน BEACON แต่ละตัวที่ https://app.blockcast.network/?referral-code=GQ5pYd ด้วย Hardware ID และ Challenge Key ที่ `blockcastd init` แสดง คะแนนเริ่มหลังออนไลน์ 24 ชั่วโมง"
-  source: "413cf0b00028"
+  text: "ลงทะเบียน BEACON แต่ละตัวในแอป Blockcast ด้วย Hardware ID และ Challenge Key ที่ `blockcastd init` แสดง คะแนนเริ่มหลังออนไลน์ 24 ชั่วโมง"
+  source: "8d759f4c484a"
 blockcast.rating.cons.0.text:
   text: "เอกสาร BEACON ระบุว่ารางวัลจะมาเร็ว ๆ นี้ และไม่ได้ระบุวิธีถอนเงินหรือกำหนดการ"
   source: "72e4c2cc9d27"
@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "แอร์ดรอปโทเค็น (รอประกาศ)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "ส่วนขยายใช้งานได้แต่ยังไม่สมบูรณ์ มีการประกาศฮาร์ดแวร์ Black Box แล้ว ให้ตรวจสอบอีกครั้งในภายหลัง"
-  source: "45ccbe07d490"
+  text: "ตรวจดูแต้ม DAWN ในส่วนขยาย DAWN Validator ตอนนี้ยังถอนไม่ได้ แต้มจะจ่ายเป็นการแอร์ดรอปโทเคนที่ยังไม่มีกำหนดวัน ส่วนขยายใช้งานได้แต่ยังไม่สมบูรณ์ มีการประกาศฮาร์ดแวร์ Black Box แล้ว ให้ตรวจสอบอีกครั้งในภายหลัง"
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "ยังไม่ได้ระบุ: CashPilot ยังไม่ได้ตรวจสอบว่าบริการนี้เก็บรายได้ของคุณไว้ที่ใด"
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass จะเก็บส่วนแบ่ง Stage 2 ทั้งหมดที่ยังไม่ได้เคลมเมื่อสิ้นวันที่ 22 ม.ค. 2027 และช่วงเวลาอาจปิดเร็วกว่านั้นเมื่อมีการเคลมส่วนแบ่งครบทั้งหมดแล้ว"
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "เข้าสู่ระบบ แดชบอร์ด Grass ด้วยบัญชีที่ใช้ใน Stage 2 เปิดใช้งาน Grass Wallet เปิดแท็บ Allocation แล้วยืนยัน เคลมที่ app.grass.io เท่านั้น ไม่มีคะแนน Stage 2 ใช่ไหม ปิดการเตือนนี้"
-  source: "66ab576e1387"
+  text: "เข้าสู่ระบบ แดชบอร์ด Grass ด้วยบัญชีที่ใช้ใน Stage 2 เปิดใช้งาน Grass Wallet เปิดแท็บ Allocation แล้วยืนยัน เคลมบนเว็บไซต์ทางการของ Grass ผ่านลิงก์ในการ์ดนี้เท่านั้น ไม่มีคะแนน Stage 2 ใช่ไหม ปิดการเตือนนี้"
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "แบนด์วิดท์สำหรับการดึงข้อมูลเว็บ Grass ส่งคำขอดึงข้อมูลเว็บสาธารณะผ่านการเชื่อมต่อที่อยู่อาศัยของผู้ใช้ เพื่อสร้างชุดข้อมูลสำหรับฝึก AI"
   source: "da10595ee245"
@@ -1190,8 +1190,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "คีย์ลงทะเบียน"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "ยืนยันอีเมลก่อน แล้วเข้าสู่ระบบแดชบอร์ด IdlePay เปิดหน้าอุปกรณ์ กรอกข้อมูลในส่วน <b>Enrollment keys</b> แล้วคลิก Create คีย์จะขึ้นต้นด้วย <code>ipk_</code> และแสดงเพียงครั้งเดียว คีย์เดียวเชื่อมได้หลายเครื่อง โดยแต่ละคอนเทนเนอร์จะใช้จำนวนครั้งการใช้งานของคีย์ไปหนึ่งครั้ง คีย์จะถูกอ่านเฉพาะตอนเริ่มทำงานครั้งแรก หลังจากนั้นการเข้าสู่ระบบจะเก็บอยู่ในวอลุ่ม ยังไม่มีบัญชี? สมัครได้ที่ <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "1aa877fb50cd"
+  text: "ยืนยันอีเมลก่อน แล้วเข้าสู่ระบบแดชบอร์ด IdlePay เปิดหน้าอุปกรณ์ กรอกข้อมูลในส่วน <b>Enrollment keys</b> แล้วคลิก Create คีย์จะขึ้นต้นด้วย <code>ipk_</code> และแสดงเพียงครั้งเดียว คีย์เดียวเชื่อมได้หลายเครื่อง โดยแต่ละคอนเทนเนอร์จะใช้จำนวนครั้งการใช้งานของคีย์ไปหนึ่งครั้ง คีย์จะถูกอ่านเฉพาะตอนเริ่มทำงานครั้งแรก หลังจากนั้นการเข้าสู่ระบบจะเก็บอยู่ในวอลุ่ม"
+  source: "cb430d585db6"
 idlepay.docker.setup:
   text: "สร้างคีย์ลงทะเบียนในเมนู Devices ของแดชบอร์ด IdlePay แต่ละเครื่องต้องมีวอลุ่มของตัวเอง: การคัดลอกวอลุ่มไปยังเครื่องอื่นจะทำให้โทเค็นอุปกรณ์เดียวกันปรากฏจากสอง IP ซึ่ง IdlePay จะระบุว่าเป็นโทเค็นที่ถูกโคลน"
   source: "e6d2717a9588"
@@ -2408,8 +2408,8 @@ nodle.payment.frequency:
   text: "ต่อเนื่อง"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "NODL อยู่ในกระเป๋าเงินของแอปบน ZKsync Era ตรวจสอบได้ในแอปหรือใน block explorer ของ ZKsync Era Nodle ออกจาก parachain บน Polkadot แล้ว และบริดจ์จาก Polkadot ไป ZKsync ปิดเมื่อวันที่ 31 ธันวาคม 2025 NODL ที่ยังอยู่ฝั่ง Polkadot จึงย้ายไป ZKsync ไม่ได้อีกต่อไป"
-  source: "cd2b7f7914f7"
+  text: "ถอนเงินในแอป Nodle NODL อยู่ในกระเป๋าเงินของแอปบน ZKsync Era ตรวจสอบได้ในแอปหรือใน block explorer ของ ZKsync Era Nodle ออกจาก parachain บน Polkadot แล้ว และบริดจ์จาก Polkadot ไป ZKsync ปิดเมื่อวันที่ 31 ธันวาคม 2025 NODL ที่ยังอยู่ฝั่ง Polkadot จึงย้ายไป ZKsync ไม่ได้อีกต่อไป"
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "NODL อยู่ในกระเป๋าเงินของแอป Nodle เองบน ZKsync Era และ CashPilot มองไม่เห็นที่อยู่ของกระเป๋าเงินนั้น"
   source: "796d67192f5f"
@@ -2837,8 +2837,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "URL ของ Backend API"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "แทนที่ URL ของ Backend API (ค่าเริ่มต้นคือ https://api.proxybase.xyz)"
-  source: "c86a425db04b"
+  text: "แทนที่ URL ของ Backend API"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "คอนเทนเนอร์จะตั้งค่าตัวเองในการเริ่มครั้งแรก: สร้างกระเป๋าเงิน secp256k1 (BIP-39) ยืนยันตัวตนด้วย ECDSA challenge-response และเริ่มขายแบนด์วิดท์ในโหมด direct เท่านั้น สถานะทั้งหมด (กระเป๋าเงิน โทเค็นเซสชัน การตั้งค่าผู้ขาย) จะเก็บไว้ในวอลุ่ม <code>proxybase-data</code> ตรวจสอบบันทึกของคอนเทนเนอร์ในการรันครั้งแรกเพื่อดูที่อยู่กระเป๋าเงิน ใช้ <code>--upstream</code> เพื่อเพิ่มเส้นทางขายต่อพร็อกซีภายนอก\n"
   source: "687c4243b292"
@@ -2852,8 +2852,8 @@ proxybase-xyz.payment.frequency:
   text: "เมื่อร้องขอ"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "ล็อกรายได้ด้วย <code>proxybase-cli seller payout create</code> และรับเป็น USDC บน Tempo Chain (Tempo MPP) จ่ายเข้าที่อยู่ EVM ใดก็ได้ที่ถือคีย์อยู่ (Tempo เป็นเชน EVM) โดยไม่ต้องลงนามอะไร เพิ่มเครือข่าย Tempo ลงในกระเป๋าเงินเพื่อดู USDC หากกระเป๋าเงินยังไม่แสดง ต้องเพิ่มโทเค็น USDC ของ Tempo เอง โดยนำเข้าด้วยที่อยู่สัญญาที่ Proxybase ให้มา และตรวจสอบที่อยู่นั้นก่อนเชื่อถือยอดคงเหลือ"
-  source: "c3daffcb3fa4"
+  text: "ผู้ขายไม่มีบัญชีบนเว็บ ให้ถอนเงินด้วย ProxyBase CLI ล็อกรายได้ด้วย <code>proxybase-cli seller payout create</code> และรับเป็น USDC บน Tempo Chain (Tempo MPP) จ่ายเข้าที่อยู่ EVM ใดก็ได้ที่ถือคีย์อยู่ (Tempo เป็นเชน EVM) โดยไม่ต้องลงนามอะไร เพิ่มเครือข่าย Tempo ลงในกระเป๋าเงินเพื่อดู USDC หากกระเป๋าเงินยังไม่แสดง ต้องเพิ่มโทเค็น USDC ของ Tempo เอง โดยนำเข้าด้วยที่อยู่สัญญาที่ Proxybase ให้มา และตรวจสอบที่อยู่นั้นก่อนเชื่อถือยอดคงเหลือ"
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "ไคลเอนต์สร้างกระเป๋าเงินของตนเองในการรันครั้งแรก"
   source: "e4a9ee1e1f5c"
@@ -2906,8 +2906,8 @@ proxylite.docker.env.USER_ID.label:
   text: "ID ผู้ใช้"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "เข้าสู่ระบบที่ แดชบอร์ด ProxyLite → User ID แสดงอยู่บนหน้าหลักของแดชบอร์ดข้างอีเมล ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
-  source: "36bfbcb98154"
+  text: "เข้าสู่ระบบที่ แดชบอร์ด ProxyLite → User ID แสดงอยู่บนหน้าหลักของแดชบอร์ดข้างอีเมล"
+  source: "332deae4a379"
 proxylite.earnings.notes:
   text: "IP ที่อยู่อาศัยได้มากกว่า รับการเชื่อมต่อ VPS/ศูนย์ข้อมูลในอัตราที่ต่ำกว่า"
   source: "d4c0149d1143"
@@ -2969,8 +2969,8 @@ proxyrack.docker.env.UUID.description:
   text: "ID ฐานสิบหก 64 อักขระที่ไม่ซ้ำกันต่ออุปกรณ์ สร้างด้วย: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "เข้าสู่ระบบที่ แดชบอร์ด ProxyRack → API Key แสดงอยู่บนหน้าหลักของแดชบอร์ด (หากใส่ไว้ จะลงทะเบียนอุปกรณ์อัตโนมัติ) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
-  source: "1828492ae022"
+  text: "เข้าสู่ระบบที่ แดชบอร์ด ProxyRack → API Key แสดงอยู่บนหน้าหลักของแดชบอร์ด (หากใส่ไว้ จะลงทะเบียนอุปกรณ์อัตโนมัติ)"
+  source: "bc847fa10cf2"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "ชื่อที่จำง่ายของอุปกรณ์ในแดชบอร์ด"
   source: "df01af60b81c"
@@ -3047,8 +3047,8 @@ repocket.docker.env.RP_API_KEY.label:
   text: "คีย์ API (UUIDv4 ไม่ใช่รหัสผ่าน)"
   source: "97ec806e0e5a"
 repocket.docker.env.RP_API_KEY.description:
-  text: "คีย์ API ของ Repocket — เข้าสู่ระบบที่ แดชบอร์ด Repocket แล้วคัดลอกคีย์ API ที่แสดงใต้ \"Use this API key with Docker\" บนหน้า Bandwidth sharing (ไม่ใช่รหัสผ่านบัญชี) ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "f2a1eb6e3863"
+  text: "คีย์ API ของ Repocket — เข้าสู่ระบบที่ แดชบอร์ด Repocket แล้วคัดลอกคีย์ API ที่แสดงใต้ \"Use this API key with Docker\" บนหน้า Bandwidth sharing (ไม่ใช่รหัสผ่านบัญชี)"
+  source: "9e395d254b68"
 repocket.earnings.notes:
   text: "IP ที่อยู่อาศัยได้มากกว่า รับ IP ของ VPS/ศูนย์ข้อมูลแต่ในอัตราที่ต่ำกว่า"
   source: "aca747392709"
@@ -4115,8 +4115,8 @@ uprock.payment.frequency:
   text: "เมื่อร้องขอ"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "โทเค็น UPT ถอนเข้ากระเป๋าเงิน Solana ได้ตั้งแต่ 250 UPT โดยต้องเปิดการยืนยันตัวตนสองขั้นตอน มีค่าธรรมเนียมการถอน"
-  source: "9a70ab978908"
+  text: "ถอนในแอป UpRock ที่ \"Wallet\" แล้วเลือก \"Withdraw\" โทเค็น UPT ถอนเข้ากระเป๋าเงิน Solana ได้ตั้งแต่ 250 UPT โดยต้องเปิดการยืนยันตัวตนสองขั้นตอน มีค่าธรรมเนียมการถอน"
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "ยังไม่ได้ระบุ: CashPilot ยังไม่ได้ตรวจสอบว่าบริการนี้เก็บรายได้ของคุณไว้ที่ใด"
   source: "8d61a71de590"
@@ -4166,8 +4166,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "รหัสผ่าน"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "อีเมลบัญชี URnetwork บัญชีที่สร้างด้วยการเข้าสู่ระบบผ่าน Google/Apple ต้องตั้งรหัสผ่านก่อน ยังไม่มีบัญชีใช่ไหม สมัครที่ <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
-  source: "d15533056fb7"
+  text: "อีเมลบัญชี URnetwork บัญชีที่สร้างด้วยการเข้าสู่ระบบผ่าน Google/Apple ต้องตั้งรหัสผ่านก่อน"
+  source: "c5f935bfde01"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "รหัสผ่านบัญชี URnetwork (ไม่มีช่องว่าง) ใช้สำหรับการเข้าสู่ระบบ auth-provide ของผู้ให้บริการ จากนั้นเซสชันจะเก็บไว้ในวอลุ่มข้อมูล"
   source: "e8c9783f68ce"
@@ -4412,8 +4412,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "อัปเดตไคลเอนต์เมื่อเริ่มทำงาน"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "เข้าสู่ระบบที่ แดชบอร์ด AntGain แล้วหา <b>API Key</b> ใน Account Settings ถ้ายังไม่มี ให้คลิก <b>Generate API Key</b> แล้วคัดลอก เก็บเป็นความลับเหมือนรหัสผ่าน ถ้าสร้างคีย์ใหม่ ให้ติดตั้งใช้งานคอนเทนเนอร์ AntGain ทุกตัวใหม่ด้วยคีย์ใหม่ และเก็บวอลุ่มเดิมไว้ ยังไม่มีบัญชี? สมัครได้ที่ <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
-  source: "cf65cf046f19"
+  text: "เข้าสู่ระบบที่ แดชบอร์ด AntGain แล้วหา <b>API Key</b> ใน Account Settings ถ้ายังไม่มี ให้คลิก <b>Generate API Key</b> แล้วคัดลอก เก็บเป็นความลับเหมือนรหัสผ่าน ถ้าสร้างคีย์ใหม่ ให้ติดตั้งใช้งานคอนเทนเนอร์ AntGain ทุกตัวใหม่ด้วยคีย์ใหม่ และเก็บวอลุ่มเดิมไว้"
+  source: "841c2507bdfd"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "ปล่อยไว้ที่ 0 ใน CashPilotClub การอัปเดตตอนเริ่มทำงานเขียนไคลเอนต์ไม่ได้ (คอนเทนเนอร์ไม่มีสิทธิ์เขียนทับในฐานะ root) ค่า 1 จึงเพียงบันทึกว่าการอัปเดตล้มเหลว AntGain ยังอัปเดตไคลเอนต์ที่กำลังทำงานอยู่ได้"
   source: "268a96979c09"

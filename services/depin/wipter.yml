@@ -2,7 +2,7 @@ name: Wipter
 slug: wipter
 category: depin
 status: active
-website: https://wipter.com
+website: https://wipter.com/register?via=FB1373FBDA
 description: >
   Wipter is a bandwidth sharing platform available on Windows, Mac, Linux, and
   Android. The platform operates similarly to traditional bandwidth
@@ -47,9 +47,8 @@ earnings:
 
 cashout:
   method: manual
-  # Wipter has no web dashboard (wipter.com/dashboard is a 404). The site is
-  # the only page to link; the payout itself happens in the app.
-  dashboard_url: "https://wipter.com"
+  # Wipter has no web dashboard (wipter.com/dashboard is a 404), so there is
+  # no account page to link; the payout happens in the app.
   min_amount: 20.0
   currency: USD
   notes: >-

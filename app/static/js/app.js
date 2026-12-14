@@ -1053,6 +1053,14 @@ const CP = (() => {
     'keep-active': host => t('app.obl.rules.keep_active', { host }),
   };
 
+  // Every citation (a catalog *.source or mining.dev_fee_source: the page a
+  // fact is taken from) renders here and nowhere else, as a plain text link,
+  // never as a primary button. scripts/referral_text_lint.py checks both.
+  function citationLink(url, labelHtml, kind) {
+    const cls = { rules: 'mw-rules', terms: 'claim-terms' }[kind] || 'citation-link';
+    return `<a class="${cls}" data-citation href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${labelHtml}</a>`;
+  }
+
   function obligationRulesLink(item) {
     if (!item.source) return '';
     let host = '';
@@ -1061,7 +1069,7 @@ const CP = (() => {
     const text = item.checked
       ? t('app.obl.rules_checked', { rules: label, date: `<span class="mw-date">${escapeHtml(obligationDate(item.checked))}</span>` })
       : label;
-    return `<a class="mw-rules" href="${escapeHtml(item.source)}" target="_blank" rel="noopener noreferrer">${text}<span aria-hidden="true"> ↗</span><span class="sr-only"> ${t('app.obl.new_tab')}</span></a>`;
+    return citationLink(item.source, `${text}<span aria-hidden="true"> ↗</span><span class="sr-only"> ${t('app.obl.new_tab')}</span>`, 'rules');
   }
 
   // Every action sits on one line under the row text on a desktop: Open, the
@@ -1279,7 +1287,7 @@ const CP = (() => {
       const label = auto.checked
         ? t('claims.auto.terms_checked', { host: escapeHtml(host), date: escapeHtml(obligationDate(auto.checked)) })
         : t('claims.auto.terms', { host: escapeHtml(host) });
-      parts.push(`<a class="claim-terms" href="${escapeHtml(auto.source)}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+      parts.push(citationLink(auto.source, label, 'terms'));
     }
     return parts.join(' ');
   }
@@ -1813,7 +1821,7 @@ const CP = (() => {
           <div class="deploy-risk-body-text">${mining.payout_model === 'internal'
             ? t('app.risk.pool_internal')
             : t('app.risk.pool_external')}</div>
-          ${mining.dev_fee_source ? `<div class="deploy-risk-source"><a href="${escapeHtml(mining.dev_fee_source)}" target="_blank" rel="noopener noreferrer">${t('app.risk.fee_source')}</a></div>` : ''}
+          ${mining.dev_fee_source ? `<div class="deploy-risk-source">${citationLink(mining.dev_fee_source, t('app.risk.fee_source'))}</div>` : ''}
         </div>`;
     }
     card.style.display = '';
@@ -3396,6 +3404,15 @@ const CP = (() => {
     return Number.isNaN(n) ? undefined : n;
   }
 
+  // The page an account in use opens: the provider's dashboard, or nothing.
+  // Never the website or signup_url: for a referral provider those are the
+  // referral link, which is for someone with no account yet. The server's
+  // obligations.account_url() is the same rule; tests/test_account_link.py
+  // holds the two to it on every catalog entry.
+  function accountLink(svc) {
+    return (svc && svc.cashout && svc.cashout.dashboard_url) || '';
+  }
+
   function renderServiceRow(svc, bk) {
     const isExternal = svc.container_status === 'external';
     const isMissing = svc.container_status === 'missing';
@@ -3405,12 +3422,11 @@ const CP = (() => {
     const details = svc.instance_details || [];
     const isMulti = details.length > 1;
 
-    // Service name — linked to the provider dashboard, or the website when the catalog has none.
+    // Service name — linked to the provider dashboard, or plain text when the catalog has none.
     // Every row here is deployed or marked external, so its user nearly always has an account;
     // one who deployed first (MystNodes) still finds Sign Up in the service's detail dialog.
     const name = escapeHtml(svc.name);
-    const dashUrl = (svc.cashout && svc.cashout.dashboard_url) || svc.website || '';
-    const nameLink = dashUrl;
+    const nameLink = accountLink(svc);
     const nameTitle = t('app.row.open_dashboard');
     const nameHtml = nameLink
       ? `<a href="${escapeHtml(nameLink)}" target="_blank" rel="noopener" title="${nameTitle}" class="svc-name">${name}</a>`
@@ -3562,11 +3578,14 @@ const CP = (() => {
       <span class="payout-label">${pctToMin.toFixed(0)}%</span>
     ` : '<span class="muted">&mdash;</span>';
 
-    // Payout (claim) button — always visible in main row
-    const claimTitle = co.dashboard_url
+    // Payout (claim) button — always visible in main row. Cashout notes alone
+    // open it: the modal shows the steps, and its dashboard button only when
+    // there is a dashboard URL.
+    const claimable = Boolean(co.dashboard_url || (co.notes && co.notes.trim()));
+    const claimTitle = claimable
       ? (eligible ? t('app.row.cash_out') : t('app.row.payout_details'))
       : t('app.row.no_payout_info');
-    const claimDisabled = !co.dashboard_url;
+    const claimDisabled = !claimable;
     const claimBtn = `<button class="btn btn-icon ${eligible ? 'btn-success' : ''}" data-action="openClaimModal" data-a1="${escapeHtml(svc.slug)}" title="${claimTitle}"${claimDisabled ? ' disabled' : ''}>
            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
          </button>`;
@@ -4160,7 +4179,14 @@ const CP = (() => {
     const reason = service.has_collector
       ? t('app.claim.none_read')
       : t('app.claim.no_collector');
-    body.innerHTML = `<p>${escapeHtml(reason)}</p>`;
+    // The row's Payout button opens on catalog cashout notes alone (the guard
+    // in renderServiceRow), so show them here too: for a manual cashout with no
+    // dashboard URL they are the only cash-out steps there are.
+    const notes = String((service.cashout || {}).notes || '').trim();
+    const notesSection = notes
+      ? `<p class="claim-notes">${t('app.claim.notes_html', { notes: escapeHtml(notes) })}</p>`
+      : '';
+    body.innerHTML = `<p>${escapeHtml(reason)}</p>${notesSection}`;
   }
 
   async function openClaimModal(platform) {
@@ -5891,7 +5917,7 @@ const CP = (() => {
     }
     const cited = (item) => {
       const source = item.source
-        ? `<span class="sd-rating-src">${t('app.rating.cited_html', { url: escapeHtml(item.source), date: escapeHtml(item.checked_on) })}</span>`
+        ? `<span class="sd-rating-src">${t('app.rating.cited_html', { source: citationLink(item.source, t('app.rating.source_word')), date: escapeHtml(item.checked_on) })}</span>`
         : item.checked_on
           ? `<span class="sd-rating-src">${t('app.rating.checked', { date: escapeHtml(item.checked_on) })}</span>`
           : '';

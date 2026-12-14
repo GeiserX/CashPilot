@@ -4,58 +4,58 @@
 # since shows English until it is updated here. To fix a translation, edit
 # its text and run:
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/id.yml --restamp '<key>'
-2miners-etc.description:
+"2miners-etc.description":
   text: "Pantau saldo Ethereum Classic yang belum dibayar, yang disimpan 2Miners untuk alamat pembayaran ETC publik Anda. Jalankan miner Anda sendiri dan arahkan ke pool. CashPilot membaca saldo tersebut dan meminta Anda mengonfirmasi pembayaran saat saldonya turun.\n"
   source: "747461faaaff"
-2miners-etc.short_description:
+"2miners-etc.short_description":
   text: "Pool penambangan Ethereum Classic, dipantau lewat alamat pembayaran Anda"
   source: "9a19622426b4"
-2miners-etc.payment.minimum_payout:
+"2miners-etc.payment.minimum_payout":
   text: "0.1 ETC (dapat diubah)"
   source: "81237ec07067"
-2miners-etc.payment.frequency:
+"2miners-etc.payment.frequency":
   text: "Pool memeriksa ambang pembayaran Anda setiap dua jam"
   source: "0db320b4148d"
-2miners-etc.cashout.notes:
+"2miners-etc.cashout.notes":
   text: "2Miners membayar ke alamat Anda secara otomatis begitu Anda mencapai ambang yang Anda pilih. Ambang terendah untuk pembayaran ETC adalah 0.1 ETC.\n"
   source: "67ca63927abf"
-2miners-etc.payout.notes:
+"2miners-etc.payout.notes":
   text: "Saldo yang belum dibayar terkumpul di 2Miners. Saldo dompet dibaca terpisah dari jaringan Ethereum Classic. Periksa jumlah yang Anda terima di dompet sebelum mengonfirmasi pembayaran di CashPilot.\n"
   source: "72e95aebfc18"
-2miners-etc.collector.credential_hint:
+"2miners-etc.collector.credential_hint":
   text: "Masukkan alamat pembayaran Ethereum Classic publik yang digunakan miner Anda di 2Miners, diawali dengan <b>0x</b>. Jangan sertakan nama worker.\n"
   source: "70b5e684377a"
-2miners-etc.requirements.note:
+"2miners-etc.requirements.note":
   text: "Memerlukan miner ETCHash yang diarahkan ke 2Miners"
   source: "259f94834811"
-2miners-etc.disclosure.sells:
+"2miners-etc.disclosure.sells":
   text: "komputasi"
   source: "b04a12f6483e"
-2miners-etc.disclosure.third_party_traffic:
+"2miners-etc.disclosure.third_party_traffic":
   text: "Tidak. Miner Anda mengirim hasil kerja penambangan ke pool."
   source: "2e13888ee2d6"
-2miners-etc.disclosure.data_collected:
+"2miners-etc.disclosure.data_collected":
   text: "Pool menggunakan alamat pembayaran Anda, nama worker yang Anda pilih, dan alamat IP miner Anda."
   source: "1bae14e78937"
-2miners-etc.disclosure.account_rules:
+"2miners-etc.disclosure.account_rules":
   text: "Siapa pun dapat melihat statistik berdasarkan alamat pembayaran. Untuk mengubah ambang, pool meminta konfirmasi IP worker."
   source: "d2a40ebb0088"
-2miners-etc.rating.cons.0.text:
+"2miners-etc.rating.cons.0.text":
   text: "Pool mengenakan biaya 1% dan menahan pembayaran sampai ambang Anda tercapai."
   source: "b47e2ed1a2ed"
-2miners-etc.rating.cons.1.text:
+"2miners-etc.rating.cons.1.text":
   text: "Pool dapat menyimpan reward yang belum dibayar setelah 90 hari tanpa penambangan yang berarti."
   source: "1cecc8236af4"
-2miners-etc.rating.cons.2.text:
+"2miners-etc.rating.cons.2.text":
   text: "Pool menjelaskan cara mengubah hasil kerja yang dikirim menjadi reward blok. Pool hanya memberikan sedikit detail tentang pemeriksaan yang diterapkan pada setiap share."
   source: "172798af3de7"
-2miners-etc.rating.cons.3.text:
+"2miners-etc.rating.cons.3.text":
   text: "Pool mengumpulkan aktivitas penambangan dan browser. Kebijakan privasinya mengizinkan analitik pihak ketiga."
   source: "e3b55182a5b8"
-2miners-etc.rating.cons.4.text:
+"2miners-etc.rating.cons.4.text":
   text: "Ketentuan pool tidak membahas menjalankan perangkat lunak penambangan di dalam kontainer."
   source: "34c9a7d6aecb"
-2miners-etc.rating.pros.0.text:
+"2miners-etc.rating.pros.0.text":
   text: "Penambangan dan pembayaran menggunakan alamat dompet. Pool tidak memerlukan pendaftaran, nomor telepon, atau dokumen identitas."
   source: "ddf49b1ead74"
 anyone-protocol.description:
@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "Rendah dalam mode BEACON saja (khusus koneksi keluar, tanpa port masuk). Mode RELAY membuka port 53, 80, 443, dan 2268 serta melayani lalu lintas CDN, jadi CashPilot menolaknya."
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "Daftarkan setiap BEACON di https://app.blockcast.network/?referral-code=GQ5pYd dengan Hardware ID dan Challenge Key yang ditampilkan `blockcastd init`. Poin dimulai setelah 24 jam online."
-  source: "413cf0b00028"
+  text: "Daftarkan setiap BEACON di aplikasi Blockcast dengan Hardware ID dan Challenge Key yang ditampilkan `blockcastd init`. Poin dimulai setelah 24 jam online."
+  source: "8d759f4c484a"
 blockcast.rating.cons.0.text:
   text: "Dokumentasi BEACON mencantumkan reward sebagai segera hadir dan tidak memberikan metode maupun jadwal tarik dana."
   source: "72e4c2cc9d27"
@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "Airdrop token (akan diumumkan)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "Ekstensi berfungsi tetapi belum matang. Perangkat keras Black Box sudah diumumkan. Periksa lagi nanti."
-  source: "45ccbe07d490"
+  text: "Periksa poin DAWN Anda di ekstensi DAWN Validator. Belum ada pencairan: poin dibayar dalam airdrop token yang belum punya tanggal. Ekstensi berfungsi tetapi belum matang. Perangkat keras Black Box sudah diumumkan. Periksa lagi nanti."
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "Belum ditentukan: CashPilot belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass menyimpan setiap alokasi Stage 2 yang tidak diklaim paling lambat 22 Jan 2027, dan jendelanya bisa tutup lebih awal jika semua alokasi sudah diklaim."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Masuk di dasbor Grass dengan akun yang Anda gunakan di Stage 2, aktifkan Grass Wallet, buka tab Allocation, dan konfirmasi. Klaim hanya di app.grass.io. Tidak punya poin Stage 2? Bisukan pengingat ini."
-  source: "66ab576e1387"
+  text: "Masuk di dasbor Grass dengan akun yang Anda gunakan di Stage 2, aktifkan Grass Wallet, buka tab Allocation, dan konfirmasi. Klaim hanya di situs resmi Grass, melalui tautan di kartu ini. Tidak punya poin Stage 2? Bisukan pengingat ini."
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "Bandwidth untuk web scraping. Grass merutekan permintaan web scraping publik melalui koneksi residensial Anda untuk membangun dataset pelatihan AI."
   source: "da10595ee245"
@@ -1190,8 +1190,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Kunci pendaftaran"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Konfirmasi email Anda terlebih dahulu, lalu masuk ke dasbor IdlePay. Buka Perangkat, isi <b>Enrollment keys</b> lalu klik Create. Kunci diawali dengan <code>ipk_</code> dan hanya ditampilkan sekali. Satu kunci dapat menautkan beberapa mesin; setiap kontainer memakai satu jatah penggunaannya. Kunci hanya dibaca saat start pertama, dan setelah itu sesi masuk tetap tersimpan di volume. Perlu akun? Daftar melalui <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "1aa877fb50cd"
+  text: "Konfirmasi email Anda terlebih dahulu, lalu masuk ke dasbor IdlePay. Buka Perangkat, isi <b>Enrollment keys</b> lalu klik Create. Kunci diawali dengan <code>ipk_</code> dan hanya ditampilkan sekali. Satu kunci dapat menautkan beberapa mesin; setiap kontainer memakai satu jatah penggunaannya. Kunci hanya dibaca saat start pertama, dan setelah itu sesi masuk tetap tersimpan di volume."
+  source: "cb430d585db6"
 idlepay.docker.setup:
   text: "Buat kunci pendaftaran di bagian Devices pada dasbor IdlePay. Setiap mesin memerlukan volume sendiri: menyalin volume ke mesin lain membuat token perangkat yang sama muncul dari dua IP, yang ditandai IdlePay sebagai token kloningan."
   source: "e6d2717a9588"
@@ -2408,8 +2408,8 @@ nodle.payment.frequency:
   text: "Berkelanjutan"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "NODL berada di dompet aplikasi itu sendiri di ZKsync Era; periksa di aplikasi atau di block explorer ZKsync Era. Nodle meninggalkan parachain Polkadot-nya, dan jembatan Polkadot-ke-ZKsync ditutup pada 31 Desember 2025, sehingga NODL yang masih berada di sisi Polkadot tidak dapat lagi dipindahkan ke ZKsync."
-  source: "cd2b7f7914f7"
+  text: "Cairkan di aplikasi Nodle. NODL berada di dompet aplikasi itu sendiri di ZKsync Era; periksa di aplikasi atau di block explorer ZKsync Era. Nodle meninggalkan parachain Polkadot-nya, dan jembatan Polkadot-ke-ZKsync ditutup pada 31 Desember 2025, sehingga NODL yang masih berada di sisi Polkadot tidak dapat lagi dipindahkan ke ZKsync."
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "NODL Anda berada di dompet milik aplikasi Nodle sendiri di ZKsync Era. CashPilot tidak dapat melihat alamat dompet itu."
   source: "796d67192f5f"
@@ -2837,8 +2837,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "URL API backend"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "Mengganti URL API backend (default https://api.proxybase.xyz)"
-  source: "c86a425db04b"
+  text: "Mengganti URL API backend"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "Kontainer melakukan bootstrap otomatis saat pertama kali dijalankan: membuat dompet secp256k1 (BIP-39), mengautentikasi melalui challenge-response ECDSA, dan mulai menjual bandwidth dalam mode direct-only. Semua state (dompet, token sesi, konfigurasi penjual) disimpan di volume <code>proxybase-data</code>. Periksa log kontainer saat pertama kali dijalankan untuk melihat alamat dompet. Gunakan <code>--upstream</code> untuk menambahkan jalur penjualan ulang proxy eksternal.\n"
   source: "687c4243b292"
@@ -2852,8 +2852,8 @@ proxybase-xyz.payment.frequency:
   text: "Sesuai permintaan"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "Kunci penghasilan melalui <code>proxybase-cli seller payout create</code>, diterima sebagai USDC di Tempo Chain (Tempo MPP). Membayar ke alamat EVM mana pun yang kuncinya Anda pegang (Tempo adalah jaringan EVM), tanpa perlu menandatangani apa pun; tambahkan jaringan Tempo ke dompet untuk melihat USDC-nya. Dompet yang masih tidak menampilkannya perlu menambahkan token Tempo USDC secara manual: impor berdasarkan alamat kontrak yang diberikan Proxybase, dan periksa alamat itu sebelum Anda memercayai saldonya."
-  source: "c3daffcb3fa4"
+  text: "Penjual tidak punya akun web: cairkan dengan CLI ProxyBase. Kunci penghasilan melalui <code>proxybase-cli seller payout create</code>, diterima sebagai USDC di Tempo Chain (Tempo MPP). Membayar ke alamat EVM mana pun yang kuncinya Anda pegang (Tempo adalah jaringan EVM), tanpa perlu menandatangani apa pun; tambahkan jaringan Tempo ke dompet untuk melihat USDC-nya. Dompet yang masih tidak menampilkannya perlu menambahkan token Tempo USDC secara manual: impor berdasarkan alamat kontrak yang diberikan Proxybase, dan periksa alamat itu sebelum Anda memercayai saldonya."
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "Klien membuat dompetnya sendiri saat pertama kali dijalankan."
   source: "e4a9ee1e1f5c"
@@ -2906,8 +2906,8 @@ proxylite.docker.env.USER_ID.label:
   text: "User ID"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "Masuk di dasbor ProxyLite → User ID Anda ditampilkan di halaman utama dasbor di samping email Anda. Belum punya akun? Daftar dengan <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
-  source: "36bfbcb98154"
+  text: "Masuk di dasbor ProxyLite → User ID Anda ditampilkan di halaman utama dasbor di samping email Anda."
+  source: "332deae4a379"
 proxylite.earnings.notes:
   text: "IP residensial menghasilkan lebih banyak. Koneksi VPS/pusat data diterima dengan tarif lebih rendah."
   source: "d4c0149d1143"
@@ -2969,8 +2969,8 @@ proxyrack.docker.env.UUID.description:
   text: "ID heksadesimal 64 karakter yang unik per perangkat. Buat dengan: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "Masuk di dasbor ProxyRack → Kunci API ditampilkan di halaman utama dasbor (mendaftarkan perangkat secara otomatis jika diisi). Belum punya akun? Daftar dengan <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
-  source: "1828492ae022"
+  text: "Masuk di dasbor ProxyRack → Kunci API ditampilkan di halaman utama dasbor (mendaftarkan perangkat secara otomatis jika diisi)."
+  source: "bc847fa10cf2"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "Nama yang mudah dikenali untuk perangkat di dasbor"
   source: "df01af60b81c"
@@ -3047,8 +3047,8 @@ repocket.docker.env.RP_API_KEY.label:
   text: "Kunci API (UUIDv4, bukan kata sandi)"
   source: "97ec806e0e5a"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Kunci API Repocket Anda — masuk di dasbor Repocket dan salin kunci API yang ditampilkan di bawah \"Use this API key with Docker\" di halaman Bandwidth sharing (ini BUKAN kata sandi akun Anda). Belum punya akun? Daftar dengan <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "f2a1eb6e3863"
+  text: "Kunci API Repocket Anda — masuk di dasbor Repocket dan salin kunci API yang ditampilkan di bawah \"Use this API key with Docker\" di halaman Bandwidth sharing (ini BUKAN kata sandi akun Anda)."
+  source: "9e395d254b68"
 repocket.earnings.notes:
   text: "IP residensial menghasilkan lebih banyak. IP VPS/pusat data diterima tetapi dengan tarif lebih rendah."
   source: "aca747392709"
@@ -4115,8 +4115,8 @@ uprock.payment.frequency:
   text: "Sesuai permintaan"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "Token UPT, ditarik ke dompet Solana mulai 250 UPT, dengan autentikasi dua faktor aktif. Ada biaya penarikan."
-  source: "9a70ab978908"
+  text: "Tarik di aplikasi UpRock, di \"Wallet\", lalu \"Withdraw\". Token UPT, ditarik ke dompet Solana mulai 250 UPT, dengan autentikasi dua faktor aktif. Ada biaya penarikan."
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "Belum ditentukan: CashPilot belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
   source: "8d61a71de590"
@@ -4166,8 +4166,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "Kata sandi"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "Email akun URnetwork Anda. Akun yang dibuat melalui login Google/Apple perlu mengatur kata sandi terlebih dahulu. Belum punya akun? Daftar dengan <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
-  source: "d15533056fb7"
+  text: "Email akun URnetwork Anda. Akun yang dibuat melalui login Google/Apple perlu mengatur kata sandi terlebih dahulu."
+  source: "c5f935bfde01"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "Kata sandi akun URnetwork Anda (tanpa spasi). Digunakan oleh login auth-provide milik penyedia; setelah itu sesi tersimpan di volume data."
   source: "e8c9783f68ce"
@@ -4412,8 +4412,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "Perbarui klien saat start"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "Masuk di dasbor AntGain dan cari <b>API Key</b> di Account Settings. Klik <b>Generate API Key</b> jika belum ada, lalu salin. Rahasiakan kunci ini seperti kata sandi. Jika Anda membuatnya ulang, terapkan ulang setiap kontainer AntGain dengan kunci baru dan pertahankan volumenya. Perlu akun? Daftar melalui <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
-  source: "cf65cf046f19"
+  text: "Masuk di dasbor AntGain dan cari <b>API Key</b> di Account Settings. Klik <b>Generate API Key</b> jika belum ada, lalu salin. Rahasiakan kunci ini seperti kata sandi. Jika Anda membuatnya ulang, terapkan ulang setiap kontainer AntGain dengan kunci baru dan pertahankan volumenya."
+  source: "841c2507bdfd"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "Biarkan 0. Di CashPilotClub, pembaruan saat start tidak dapat menulis klien (kontainer tidak punya override tulis sebagai root), jadi nilai 1 hanya mencatat pembaruan yang gagal. AntGain tetap dapat memperbarui klien yang sedang berjalan."
   source: "268a96979c09"

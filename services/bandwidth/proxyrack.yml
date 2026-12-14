@@ -36,7 +36,7 @@ docker:
       label: "API Key"
       required: false
       secret: true
-      description: "Sign in to your ProxyRack dashboard → API Key is shown on the main dashboard page (auto-registers device if provided). Need an account? Sign up with <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
+      description: "Sign in to your ProxyRack dashboard → API Key is shown on the main dashboard page (auto-registers device if provided)."
     - key: DEVICE_NAME
       identifier: true
       label: "Device name"
@@ -151,7 +151,7 @@ docker:
 
 device_link:
   id_env: UUID
-  url: "https://peer.proxyrack.com"
+  url: "https://peer.proxyrack.com/dashboard"
   id_shape: '[0-9a-f]{64}'
   steps: >-
     Sign in to ProxyRack, open Devices, choose Add device and paste this UUID.

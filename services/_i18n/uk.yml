@@ -4,58 +4,58 @@
 # since shows English until it is updated here. To fix a translation, edit
 # its text and run:
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/uk.yml --restamp '<key>'
-2miners-etc.description:
+"2miners-etc.description":
   text: "Відстежуйте невиплачений баланс Ethereum Classic, який 2Miners зберігає для вашої публічної адреси виплат ETC. Запустіть власний майнер і направте його на пул. CashPilot зчитує баланс і просить вас підтвердити виплати, коли баланс зменшується.\n"
   source: "747461faaaff"
-2miners-etc.short_description:
+"2miners-etc.short_description":
   text: "Пул для майнінгу Ethereum Classic, відстеження за адресою виплат"
   source: "9a19622426b4"
-2miners-etc.payment.minimum_payout:
+"2miners-etc.payment.minimum_payout":
   text: "0.1 ETC (можна змінити)"
   source: "81237ec07067"
-2miners-etc.payment.frequency:
+"2miners-etc.payment.frequency":
   text: "Пул перевіряє ваш поріг виплати кожні дві години"
   source: "0db320b4148d"
-2miners-etc.cashout.notes:
+"2miners-etc.cashout.notes":
   text: "2Miners автоматично платить на вашу адресу, щойно ви досягнете обраного порогу. Найнижчий поріг для виплат ETC — 0.1 ETC.\n"
   source: "67ca63927abf"
-2miners-etc.payout.notes:
+"2miners-etc.payout.notes":
   text: "Невиплачений баланс накопичується на 2Miners. Баланс гаманця зчитується окремо з мережі Ethereum Classic. Перш ніж підтвердити виплату в CashPilot, перевірте в гаманці, яку суму ви отримали.\n"
   source: "72e95aebfc18"
-2miners-etc.collector.credential_hint:
+"2miners-etc.collector.credential_hint":
   text: "Введіть публічну адресу виплат Ethereum Classic, яку ваш майнер використовує на 2Miners; вона починається з <b>0x</b>. Не додавайте назву воркера.\n"
   source: "70b5e684377a"
-2miners-etc.requirements.note:
+"2miners-etc.requirements.note":
   text: "Потрібен майнер ETCHash, направлений на 2Miners"
   source: "259f94834811"
-2miners-etc.disclosure.sells:
+"2miners-etc.disclosure.sells":
   text: "обчислення"
   source: "b04a12f6483e"
-2miners-etc.disclosure.third_party_traffic:
+"2miners-etc.disclosure.third_party_traffic":
   text: "Ні. Ваш майнер надсилає пулу результати майнінгу."
   source: "2e13888ee2d6"
-2miners-etc.disclosure.data_collected:
+"2miners-etc.disclosure.data_collected":
   text: "Пул використовує вашу адресу виплат, обрані вами назви воркерів та IP-адресу вашого майнера."
   source: "1bae14e78937"
-2miners-etc.disclosure.account_rules:
+"2miners-etc.disclosure.account_rules":
   text: "Будь-хто може переглянути статистику за адресою виплат. Щоб змінити поріг, пул просить підтвердити IP воркера."
   source: "d2a40ebb0088"
-2miners-etc.rating.cons.0.text:
+"2miners-etc.rating.cons.0.text":
   text: "Пул бере комісію 1% і затримує виплати, доки не буде досягнуто вашого порогу."
   source: "b47e2ed1a2ed"
-2miners-etc.rating.cons.1.text:
+"2miners-etc.rating.cons.1.text":
   text: "Пул може залишити собі невиплачені винагороди після 90 днів без значного майнінгу."
   source: "1cecc8236af4"
-2miners-etc.rating.cons.2.text:
+"2miners-etc.rating.cons.2.text":
   text: "Пул пояснює, як перетворює надіслані результати роботи на винагороди за блоки. Про перевірки окремих шар він повідомляє мало."
   source: "172798af3de7"
-2miners-etc.rating.cons.3.text:
+"2miners-etc.rating.cons.3.text":
   text: "Пул збирає дані про майнінг і активність у браузері. Його політика конфіденційності дозволяє сторонню аналітику."
   source: "e3b55182a5b8"
-2miners-etc.rating.cons.4.text:
+"2miners-etc.rating.cons.4.text":
   text: "Умови пулу не стосуються запуску програм для майнінгу в контейнері."
   source: "34c9a7d6aecb"
-2miners-etc.rating.pros.0.text:
+"2miners-etc.rating.pros.0.text":
   text: "Для майнінгу та виплат використовується адреса гаманця. Пул не вимагає ні реєстрації, ні номера телефону, ні документа, що посвідчує особу."
   source: "ddf49b1ead74"
 anyone-protocol.description:
@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "Низький у режимі лише BEACON (лише вихідний трафік, без вхідних портів). Режим RELAY відкриває порти 53, 80, 443 та 2268 і роздає CDN-трафік, тому CashPilot його відхиляє."
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "Зареєструйте кожен BEACON на https://app.blockcast.network/?referral-code=GQ5pYd з Hardware ID і Challenge Key, які виводить `blockcastd init`. Бали нараховуються після 24 годин онлайн."
-  source: "413cf0b00028"
+  text: "Зареєструйте кожен BEACON у застосунку Blockcast з Hardware ID і Challenge Key, які виводить `blockcastd init`. Бали нараховуються після 24 годин онлайн."
+  source: "8d759f4c484a"
 blockcast.rating.cons.0.text:
   text: "Документація BEACON позначає винагороди як «незабаром» і не вказує ні способу виведення, ні графіка."
   source: "72e4c2cc9d27"
@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "Аірдроп токенів (дата невідома)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "Розширення працює, але сире. Анонсовано апаратний пристрій Black Box. Перевірте згодом."
-  source: "45ccbe07d490"
+  text: "Бали DAWN дивіться в розширенні DAWN Validator. Виведення поки немає: бали виплатять в аірдропі токенів, дату якого не визначено. Розширення працює, але сире. Анонсовано апаратний пристрій Black Box. Перевірте згодом."
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "Ще не визначено: CashPilot ще не перевірив, де цей сервіс зберігає ваш заробіток."
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass залишає собі кожен розподіл Stage 2, не отриманий не пізніше 22 січня 2027 року, а вікно може закритися раніше, щойно всі розподіли буде отримано."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Увійдіть на панелі керування Grass з акаунтом, який ви використовували в Stage 2, активуйте Grass Wallet, відкрийте вкладку Allocation і підтвердьте. Отримуйте лише на app.grass.io. Немає балів Stage 2? Вимкніть це нагадування."
-  source: "66ab576e1387"
+  text: "Увійдіть на панелі керування Grass з акаунтом, який ви використовували в Stage 2, активуйте Grass Wallet, відкрийте вкладку Allocation і підтвердьте. Отримуйте лише на офіційному сайті Grass, за посиланням на цій картці. Немає балів Stage 2? Вимкніть це нагадування."
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "Трафік для веб-скрейпінгу. Grass спрямовує публічні запити веб-скрейпінгу через ваше домашнє підключення, щоб формувати набори даних для навчання ШІ."
   source: "da10595ee245"
@@ -1190,8 +1190,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Ключ підключення"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Спершу підтвердіть електронну пошту, потім увійдіть у панель керування IdlePay. Відкрийте «Пристрої», заповніть <b>Enrollment keys</b> і натисніть Create. Ключ починається з <code>ipk_</code> і показується лише один раз. Один ключ може прив'язати кілька машин; кожен контейнер витрачає одне з його використань. Ключ зчитується лише під час першого запуску, після цього дані входу залишаються в томі. Потрібен акаунт? Зареєструйтеся за посиланням <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "1aa877fb50cd"
+  text: "Спершу підтвердіть електронну пошту, потім увійдіть у панель керування IdlePay. Відкрийте «Пристрої», заповніть <b>Enrollment keys</b> і натисніть Create. Ключ починається з <code>ipk_</code> і показується лише один раз. Один ключ може прив'язати кілька машин; кожен контейнер витрачає одне з його використань. Ключ зчитується лише під час першого запуску, після цього дані входу залишаються в томі."
+  source: "cb430d585db6"
 idlepay.docker.setup:
   text: "Створіть ключ підключення в розділі Devices на панелі IdlePay. Кожній машині потрібен власний том: якщо скопіювати том на іншу машину, той самий токен пристрою з'явиться з двох IP, і IdlePay позначить це як клонований токен."
   source: "e6d2717a9588"
@@ -2408,8 +2408,8 @@ nodle.payment.frequency:
   text: "Безперервно"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "NODL зберігаються у власному гаманці застосунку в ZKsync Era; перевіряйте їх у застосунку або в оглядачі блоків ZKsync Era. Nodle покинув свій парачейн Polkadot, а міст Polkadot-ZKsync закрився 31 грудня 2025 року, тож NODL, які залишилися на боці Polkadot, більше не можна перенести в ZKsync."
-  source: "cd2b7f7914f7"
+  text: "Виведення коштів — у застосунку Nodle. NODL зберігаються у власному гаманці застосунку в ZKsync Era; перевіряйте їх у застосунку або в оглядачі блоків ZKsync Era. Nodle покинув свій парачейн Polkadot, а міст Polkadot-ZKsync закрився 31 грудня 2025 року, тож NODL, які залишилися на боці Polkadot, більше не можна перенести в ZKsync."
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "Ваші NODL зберігаються у власному гаманці застосунку Nodle в ZKsync Era. CashPilot не бачить адреси цього гаманця."
   source: "796d67192f5f"
@@ -2837,8 +2837,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "URL API бекенду"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "Перевизначити URL API бекенду (за замовчуванням https://api.proxybase.xyz)"
-  source: "c86a425db04b"
+  text: "Перевизначити URL API бекенду"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "Під час першого запуску контейнер налаштовується автоматично: створює гаманець secp256k1 (BIP-39), проходить автентифікацію через ECDSA challenge-response і починає продавати трафік у режимі лише прямого підключення. Увесь стан (гаманець, токен сесії, налаштування продавця) зберігається в томі <code>proxybase-data</code>. Під час першого запуску знайдіть адресу гаманця в журналах контейнера. Використайте <code>--upstream</code>, щоб додати шляхи перепродажу зовнішніх проксі.\n"
   source: "687c4243b292"
@@ -2852,8 +2852,8 @@ proxybase-xyz.payment.frequency:
   text: "За запитом"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "Фіксуйте заробіток командою <code>proxybase-cli seller payout create</code>; він надходить як USDC у Tempo Chain (Tempo MPP). Платить на будь-яку EVM-адресу, ключ від якої у вас є (Tempo — EVM-мережа), нічого підписувати не потрібно; додайте мережу Tempo в гаманець, щоб бачити USDC. Якщо гаманець і далі його не показує, додайте токен Tempo USDC вручну: імпортуйте його за адресою контракту, яку дає Proxybase, і перевірте цю адресу, перш ніж довіряти балансу."
-  source: "c3daffcb3fa4"
+  text: "Продавці не мають веб-акаунта: виводьте кошти через CLI ProxyBase. Фіксуйте заробіток командою <code>proxybase-cli seller payout create</code>; він надходить як USDC у Tempo Chain (Tempo MPP). Платить на будь-яку EVM-адресу, ключ від якої у вас є (Tempo — EVM-мережа), нічого підписувати не потрібно; додайте мережу Tempo в гаманець, щоб бачити USDC. Якщо гаманець і далі його не показує, додайте токен Tempo USDC вручну: імпортуйте його за адресою контракту, яку дає Proxybase, і перевірте цю адресу, перш ніж довіряти балансу."
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "Клієнт створює власний гаманець під час першого запуску."
   source: "e4a9ee1e1f5c"
@@ -2906,8 +2906,8 @@ proxylite.docker.env.USER_ID.label:
   text: "User ID"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "Увійдіть на панелі керування ProxyLite → ваш User ID показано на головній сторінці панелі поруч з електронною поштою. Потрібен акаунт? Зареєструйтеся за посиланням <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
-  source: "36bfbcb98154"
+  text: "Увійдіть на панелі керування ProxyLite → ваш User ID показано на головній сторінці панелі поруч з електронною поштою."
+  source: "332deae4a379"
 proxylite.earnings.notes:
   text: "Домашні IP заробляють більше. Підключення VPS і дата-центрів приймаються за нижчими ставками."
   source: "d4c0149d1143"
@@ -2969,8 +2969,8 @@ proxyrack.docker.env.UUID.description:
   text: "Унікальний 64-символьний шістнадцятковий ID для кожного пристрою. Створіть його командою: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "Увійдіть на панелі керування ProxyRack → API Key показано на головній сторінці панелі (якщо його вказати, пристрій реєструється автоматично). Потрібен акаунт? Зареєструйтеся за посиланням <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
-  source: "1828492ae022"
+  text: "Увійдіть на панелі керування ProxyRack → API Key показано на головній сторінці панелі (якщо його вказати, пристрій реєструється автоматично)."
+  source: "bc847fa10cf2"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "Зрозуміла назва пристрою на панелі"
   source: "df01af60b81c"
@@ -3047,8 +3047,8 @@ repocket.docker.env.RP_API_KEY.label:
   text: "API-ключ (UUIDv4, не пароль)"
   source: "97ec806e0e5a"
 repocket.docker.env.RP_API_KEY.description:
-  text: "Ваш API-ключ Repocket — увійдіть на панелі керування Repocket і скопіюйте API-ключ, показаний на сторінці Bandwidth sharing у розділі «Use this API key with Docker» (це НЕ пароль від вашого акаунта). Потрібен акаунт? Зареєструйтеся за посиланням <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "f2a1eb6e3863"
+  text: "Ваш API-ключ Repocket — увійдіть на панелі керування Repocket і скопіюйте API-ключ, показаний на сторінці Bandwidth sharing у розділі «Use this API key with Docker» (це НЕ пароль від вашого акаунта)."
+  source: "9e395d254b68"
 repocket.earnings.notes:
   text: "Домашні IP заробляють більше. IP VPS і дата-центрів приймаються, але за нижчими ставками."
   source: "aca747392709"
@@ -4115,8 +4115,8 @@ uprock.payment.frequency:
   text: "За запитом"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "Токени UPT виводяться на гаманець Solana від 250 UPT за ввімкненої двофакторної автентифікації. Стягується комісія за виведення."
-  source: "9a70ab978908"
+  text: "Виводьте в застосунку UpRock: «Wallet», потім «Withdraw». Токени UPT виводяться на гаманець Solana від 250 UPT за ввімкненої двофакторної автентифікації. Стягується комісія за виведення."
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "Ще не визначено: CashPilot ще не перевірив, де цей сервіс зберігає ваш заробіток."
   source: "8d61a71de590"
@@ -4166,8 +4166,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "Пароль"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "Електронна пошта вашого акаунта URnetwork. Для акаунтів, створених через вхід Google/Apple, спершу потрібно встановити пароль. Потрібен акаунт? Зареєструйтеся за посиланням <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
-  source: "d15533056fb7"
+  text: "Електронна пошта вашого акаунта URnetwork. Для акаунтів, створених через вхід Google/Apple, спершу потрібно встановити пароль."
+  source: "c5f935bfde01"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "Пароль вашого акаунта URnetwork (без пробілів). Використовується для входу провайдера через auth-provide; після цього сесія зберігається в томі даних."
   source: "e8c9783f68ce"
@@ -4412,8 +4412,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "Оновлювати клієнт під час запуску"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "Увійдіть на панелі керування AntGain і знайдіть <b>API Key</b> в Account Settings. Якщо ключа ще немає, натисніть <b>Generate API Key</b>, а потім скопіюйте його. Тримайте його в таємниці, як пароль. Якщо ви згенеруєте його заново, перерозгорніть кожен контейнер AntGain з новим ключем і збережіть його том. Потрібен акаунт? Зареєструйтеся за посиланням <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
-  source: "cf65cf046f19"
+  text: "Увійдіть на панелі керування AntGain і знайдіть <b>API Key</b> в Account Settings. Якщо ключа ще немає, натисніть <b>Generate API Key</b>, а потім скопіюйте його. Тримайте його в таємниці, як пароль. Якщо ви згенеруєте його заново, перерозгорніть кожен контейнер AntGain з новим ключем і збережіть його том."
+  source: "841c2507bdfd"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "Залиште 0. У CashPilotClub оновлення під час запуску не може записати клієнт (контейнер не має дозволу на запис від імені root), тож 1 лише записує в журнал невдале оновлення. AntGain все одно може оновлювати запущений клієнт."
   source: "268a96979c09"

@@ -4384,8 +4384,8 @@
     "source": "a0264cd54509"
   },
   "app.rating.cited_html": {
-    "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">джерело</a>, перевірено {date}",
-    "source": "5b1efa632ea7"
+    "text": "{source}, перевірено {date}",
+    "source": "18f50dc87c29"
   },
   "app.rating.how": {
     "text": "Як ми оцінюємо",
@@ -4402,6 +4402,10 @@
   "app.rating.pros": {
     "text": "Переваги ({n})",
     "source": "ed3888d16a04"
+  },
+  "app.rating.source_word": {
+    "text": "джерело",
+    "source": "41cf6794ba42"
   },
   "app.rating.thin": {
     "text": "Мало доказів: {n, plural, one {# критерій не перевірено} few {# критерії не перевірено} many {# критеріїв не перевірено} other {# критерію не перевірено}}.",

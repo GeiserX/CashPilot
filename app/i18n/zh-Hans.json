@@ -4384,8 +4384,8 @@
     "source": "a0264cd54509"
   },
   "app.rating.cited_html": {
-    "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">来源</a>，检查于 {date}",
-    "source": "5b1efa632ea7"
+    "text": "{source}，检查于 {date}",
+    "source": "18f50dc87c29"
   },
   "app.rating.how": {
     "text": "我们的评级方法",
@@ -4402,6 +4402,10 @@
   "app.rating.pros": {
     "text": "优点（{n}）",
     "source": "ed3888d16a04"
+  },
+  "app.rating.source_word": {
+    "text": "来源",
+    "source": "41cf6794ba42"
   },
   "app.rating.thin": {
     "text": "证据不足：{n, plural, other {# 项标准}}未检查。",

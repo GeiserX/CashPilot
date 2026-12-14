@@ -25,8 +25,6 @@ def test_catalog_text_offers_only_the_referral_signup_link():
             strings = [(catalog.SOURCE_LOCALE, english)]
             strings.extend((locale, table[key][0]) for locale, table in tables.items() if key in table)
             for locale, value in strings:
-                links = other_signup_links(
-                    links_in(value), service, grass_claim_reminder=key == "grass.obligations.claim-stage2-usdc.how"
-                )
+                links = other_signup_links(links_in(value), service)
                 failures.extend(f"{locale}: {key}: {link}" for link in links)
     assert not failures, f"{len(failures)} alternate sign-up links:\n" + "\n".join(failures)

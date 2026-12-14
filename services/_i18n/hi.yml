@@ -4,58 +4,58 @@
 # since shows English until it is updated here. To fix a translation, edit
 # its text and run:
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/hi.yml --restamp '<key>'
-2miners-etc.description:
+"2miners-etc.description":
   text: "2Miners आपके सार्वजनिक ETC भुगतान पते के लिए जो बिना भुगतान वाला Ethereum Classic बैलेंस रखता है, उसे ट्रैक करें। अपना खुद का माइनर चलाएँ और उसे पूल की ओर पॉइंट करें। CashPilot बैलेंस पढ़ता है और बैलेंस घटने पर आपसे भुगतान की पुष्टि करने को कहता है।\n"
   source: "747461faaaff"
-2miners-etc.short_description:
+"2miners-etc.short_description":
   text: "Ethereum Classic माइनिंग पूल, आपके भुगतान पते से ट्रैक किया जाता है"
   source: "9a19622426b4"
-2miners-etc.payment.minimum_payout:
+"2miners-etc.payment.minimum_payout":
   text: "0.1 ETC (बदला जा सकता है)"
   source: "81237ec07067"
-2miners-etc.payment.frequency:
+"2miners-etc.payment.frequency":
   text: "पूल हर दो घंटे में आपकी भुगतान सीमा जाँचता है"
   source: "0db320b4148d"
-2miners-etc.cashout.notes:
+"2miners-etc.cashout.notes":
   text: "आपकी चुनी हुई सीमा तक पहुँचते ही 2Miners आपके पते पर अपने-आप भुगतान करता है। ETC भुगतान की सबसे कम सीमा 0.1 ETC है।\n"
   source: "67ca63927abf"
-2miners-etc.payout.notes:
+"2miners-etc.payout.notes":
   text: "बिना भुगतान वाला बैलेंस 2Miners पर जमा होता है। वॉलेट बैलेंस Ethereum Classic से अलग से पढ़ा जाता है। CashPilot में भुगतान की पुष्टि करने से पहले अपने वॉलेट में मिली राशि जाँच लें।\n"
   source: "72e95aebfc18"
-2miners-etc.collector.credential_hint:
+"2miners-etc.collector.credential_hint":
   text: "वह सार्वजनिक Ethereum Classic भुगतान पता डालें जो आपका माइनर 2Miners पर इस्तेमाल करता है, जो <b>0x</b> से शुरू होता है। कोई भी वर्कर नाम न जोड़ें।\n"
   source: "70b5e684377a"
-2miners-etc.requirements.note:
+"2miners-etc.requirements.note":
   text: "2Miners की ओर पॉइंट किया गया ETCHash माइनर ज़रूरी है"
   source: "259f94834811"
-2miners-etc.disclosure.sells:
+"2miners-etc.disclosure.sells":
   text: "कंप्यूट"
   source: "b04a12f6483e"
-2miners-etc.disclosure.third_party_traffic:
+"2miners-etc.disclosure.third_party_traffic":
   text: "नहीं। आपका माइनर माइनिंग का काम पूल को भेजता है।"
   source: "2e13888ee2d6"
-2miners-etc.disclosure.data_collected:
+"2miners-etc.disclosure.data_collected":
   text: "पूल आपके भुगतान पते, आपके चुने हुए वर्कर नामों और आपके माइनर के IP पते का इस्तेमाल करता है।"
   source: "1bae14e78937"
-2miners-etc.disclosure.account_rules:
+"2miners-etc.disclosure.account_rules":
   text: "कोई भी भुगतान पते से आँकड़े देख सकता है। सीमा बदलने के लिए पूल वर्कर IP की पुष्टि माँगता है।"
   source: "d2a40ebb0088"
-2miners-etc.rating.cons.0.text:
+"2miners-etc.rating.cons.0.text":
   text: "पूल 1% शुल्क लेता है और आपकी सीमा पूरी होने तक भुगतान रोक कर रखता है।"
   source: "b47e2ed1a2ed"
-2miners-etc.rating.cons.1.text:
+"2miners-etc.rating.cons.1.text":
   text: "90 दिनों तक उल्लेखनीय माइनिंग न होने के बाद पूल बिना भुगतान वाले इनाम अपने पास रख सकता है।"
   source: "1cecc8236af4"
-2miners-etc.rating.cons.2.text:
+"2miners-etc.rating.cons.2.text":
   text: "पूल बताता है कि वह जमा किए गए काम को ब्लॉक इनाम में कैसे बदलता है। अलग-अलग शेयर पर लागू जाँचों के बारे में वह कम जानकारी देता है।"
   source: "172798af3de7"
-2miners-etc.rating.cons.3.text:
+"2miners-etc.rating.cons.3.text":
   text: "पूल माइनिंग और ब्राउज़र गतिविधि इकट्ठा करता है। उसकी गोपनीयता नीति तीसरे पक्ष के एनालिटिक्स की अनुमति देती है।"
   source: "e3b55182a5b8"
-2miners-etc.rating.cons.4.text:
+"2miners-etc.rating.cons.4.text":
   text: "पूल की शर्तें कंटेनर में माइनिंग सॉफ़्टवेयर चलाने के बारे में कुछ नहीं कहतीं।"
   source: "34c9a7d6aecb"
-2miners-etc.rating.pros.0.text:
+"2miners-etc.rating.pros.0.text":
   text: "माइनिंग और भुगतान एक वॉलेट पते से होते हैं। पूल को किसी रजिस्ट्रेशन, फ़ोन नंबर या पहचान दस्तावेज़ की ज़रूरत नहीं होती।"
   source: "ddf49b1ead74"
 anyone-protocol.description:
@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "केवल BEACON मोड में कम (केवल आउटबाउंड, कोई इनबाउंड पोर्ट नहीं)। RELAY मोड पोर्ट 53, 80, 443 और 2268 खोलता है और CDN ट्रैफ़िक देता है, इसलिए CashPilot उसे मना करता है।"
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "हर BEACON को https://app.blockcast.network/?referral-code=GQ5pYd पर `blockcastd init` से छपे Hardware ID और Challenge Key से रजिस्टर करें। 24 घंटे ऑनलाइन रहने के बाद पॉइंट शुरू होते हैं।"
-  source: "413cf0b00028"
+  text: "हर BEACON को Blockcast ऐप में `blockcastd init` से छपे Hardware ID और Challenge Key से रजिस्टर करें। 24 घंटे ऑनलाइन रहने के बाद पॉइंट शुरू होते हैं।"
+  source: "8d759f4c484a"
 blockcast.rating.cons.0.text:
   text: "BEACON दस्तावेज़ में रिवॉर्ड को जल्द आने वाला बताया गया है, और निकासी का कोई तरीका या शेड्यूल नहीं दिया गया है।"
   source: "72e4c2cc9d27"
@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "टोकन एयरड्रॉप (घोषणा बाकी)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "एक्सटेंशन काम करता है पर अधूरा है। Black Box हार्डवेयर की घोषणा हुई है। आगे देखें।"
-  source: "45ccbe07d490"
+  text: "अपने DAWN पॉइंट DAWN Validator एक्सटेंशन में देखें। अभी कोई कैश-आउट नहीं है: पॉइंट एक टोकन एयरड्रॉप में मिलेंगे, जिसकी कोई तारीख तय नहीं है। एक्सटेंशन काम करता है पर अधूरा है। Black Box हार्डवेयर की घोषणा हुई है। आगे देखें।"
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "अभी तय नहीं: CashPilot ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "ज़्यादा से ज़्यादा 22 जनवरी 2027 तक क्लेम न किया गया हर Stage 2 आवंटन Grass रख लेता है, और सारे आवंटन क्लेम हो जाने पर यह अवधि पहले भी बंद हो सकती है।"
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Stage 2 में इस्तेमाल किए गए खाते से Grass डैशबोर्ड पर साइन इन करें, Grass Wallet सक्रिय करें, Allocation टैब खोलें और पुष्टि करें। सिर्फ़ app.grass.io पर ही क्लेम करें। कोई Stage 2 पॉइंट नहीं? इस रिमाइंडर को म्यूट करें।"
-  source: "66ab576e1387"
+  text: "Stage 2 में इस्तेमाल किए गए खाते से Grass डैशबोर्ड पर साइन इन करें, Grass Wallet सक्रिय करें, Allocation टैब खोलें और पुष्टि करें। सिर्फ़ Grass की आधिकारिक साइट पर, इस कार्ड के लिंक से ही क्लेम करें। कोई Stage 2 पॉइंट नहीं? इस रिमाइंडर को म्यूट करें।"
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "वेब स्क्रैपिंग के लिए बैंडविड्थ। Grass AI ट्रेनिंग के लिए डेटासेट बनाने हेतु सार्वजनिक वेब-स्क्रैपिंग अनुरोध आपके आवासीय कनेक्शन के ज़रिए भेजता है।"
   source: "da10595ee245"
@@ -1190,8 +1190,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "नामांकन कुंजी"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "IdlePay डैशबोर्ड (डिवाइस) पर साइन इन करें (पहले अपने ईमेल की पुष्टि करें), <b>Enrollment keys</b> भरें और Create पर क्लिक करें। कुंजी <code>ipk_</code> से शुरू होती है और सिर्फ़ एक बार दिखाई जाती है। एक कुंजी कई मशीनों को जोड़ सकती है; हर कंटेनर इसका एक उपयोग खर्च करता है। कुंजी सिर्फ़ पहली बार शुरू होने पर पढ़ी जाती है, और उसके बाद साइन-इन वॉल्यूम पर रहता है। खाता चाहिए? <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a> से साइन अप करें"
-  source: "1aa877fb50cd"
+  text: "IdlePay डैशबोर्ड (डिवाइस) पर साइन इन करें (पहले अपने ईमेल की पुष्टि करें), <b>Enrollment keys</b> भरें और Create पर क्लिक करें। कुंजी <code>ipk_</code> से शुरू होती है और सिर्फ़ एक बार दिखाई जाती है। एक कुंजी कई मशीनों को जोड़ सकती है; हर कंटेनर इसका एक उपयोग खर्च करता है। कुंजी सिर्फ़ पहली बार शुरू होने पर पढ़ी जाती है, और उसके बाद साइन-इन वॉल्यूम पर रहता है।"
+  source: "cb430d585db6"
 idlepay.docker.setup:
   text: "IdlePay डैशबोर्ड में Devices के अंतर्गत एक नामांकन कुंजी बनाएँ। हर मशीन को अपना वॉल्यूम चाहिए: किसी वॉल्यूम को दूसरी मशीन पर कॉपी करने से वही डिवाइस टोकन दो IP से दिखता है, जिसे IdlePay क्लोन किए गए टोकन के रूप में चिह्नित करता है।"
   source: "e6d2717a9588"
@@ -2408,8 +2408,8 @@ nodle.payment.frequency:
   text: "लगातार"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "NODL, ZKsync Era पर ऐप के अपने वॉलेट में रहता है; इसे ऐप में या ZKsync Era ब्लॉक एक्सप्लोरर पर जाँचें। Nodle ने अपना Polkadot पैराचेन छोड़ दिया, और Polkadot-से-ZKsync ब्रिज 31 दिसंबर 2025 को बंद हो गया, इसलिए जो NODL अब भी Polkadot की तरफ़ है, वह अब ZKsync पर नहीं जा सकता।"
-  source: "cd2b7f7914f7"
+  text: "Nodle ऐप में कैश आउट करें। NODL, ZKsync Era पर ऐप के अपने वॉलेट में रहता है; इसे ऐप में या ZKsync Era ब्लॉक एक्सप्लोरर पर जाँचें। Nodle ने अपना Polkadot पैराचेन छोड़ दिया, और Polkadot-से-ZKsync ब्रिज 31 दिसंबर 2025 को बंद हो गया, इसलिए जो NODL अब भी Polkadot की तरफ़ है, वह अब ZKsync पर नहीं जा सकता।"
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "आपके NODL, Nodle ऐप के अपने वॉलेट में ZKsync Era पर रहते हैं। CashPilot उस वॉलेट का पता नहीं देख सकता।"
   source: "796d67192f5f"
@@ -2837,8 +2837,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "बैकएंड API URL"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "बैकएंड API URL बदलें (डिफ़ॉल्ट https://api.proxybase.xyz है)"
-  source: "c86a425db04b"
+  text: "बैकएंड API URL बदलें"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "कंटेनर पहली बार शुरू होने पर अपने-आप सेटअप करता है: एक secp256k1 वॉलेट (BIP-39) बनाता है, ECDSA challenge-response से प्रमाणीकरण करता है, और सिर्फ़ डायरेक्ट मोड में बैंडविड्थ बेचना शुरू करता है। सारी स्थिति (वॉलेट, सेशन टोकन, विक्रेता कॉन्फ़िग) <code>proxybase-data</code> वॉल्यूम में सहेजी जाती है। वॉलेट पते के लिए पहली बार चलाने पर कंटेनर लॉग देखें। बाहरी प्रॉक्सी दोबारा बेचने के रास्ते जोड़ने के लिए <code>--upstream</code> इस्तेमाल करें।\n"
   source: "687c4243b292"
@@ -2852,8 +2852,8 @@ proxybase-xyz.payment.frequency:
   text: "अनुरोध पर"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "<code>proxybase-cli seller payout create</code> से कमाई लॉक करें, जो Tempo Chain (Tempo MPP) पर USDC के रूप में मिलती है। भुगतान किसी भी ऐसे EVM पते पर होता है जिसकी कुंजी आपके पास हो (Tempo एक EVM चेन है), कुछ साइन नहीं करना पड़ता; USDC देखने के लिए वॉलेट में Tempo नेटवर्क जोड़ें। अगर वॉलेट फिर भी इसे न दिखाए, तो Tempo USDC टोकन हाथ से जोड़ना होगा: Proxybase का दिया कॉन्ट्रैक्ट पता डालकर उसे इम्पोर्ट करें, और बैलेंस पर भरोसा करने से पहले वह पता जाँच लें।"
-  source: "c3daffcb3fa4"
+  text: "विक्रेताओं का कोई वेब खाता नहीं होता: ProxyBase CLI से कैश आउट करें। <code>proxybase-cli seller payout create</code> से कमाई लॉक करें, जो Tempo Chain (Tempo MPP) पर USDC के रूप में मिलती है। भुगतान किसी भी ऐसे EVM पते पर होता है जिसकी कुंजी आपके पास हो (Tempo एक EVM चेन है), कुछ साइन नहीं करना पड़ता; USDC देखने के लिए वॉलेट में Tempo नेटवर्क जोड़ें। अगर वॉलेट फिर भी इसे न दिखाए, तो Tempo USDC टोकन हाथ से जोड़ना होगा: Proxybase का दिया कॉन्ट्रैक्ट पता डालकर उसे इम्पोर्ट करें, और बैलेंस पर भरोसा करने से पहले वह पता जाँच लें।"
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "क्लाइंट पहली बार चलने पर अपना खुद का वॉलेट बनाता है।"
   source: "e4a9ee1e1f5c"
@@ -2906,8 +2906,8 @@ proxylite.docker.env.USER_ID.label:
   text: "यूज़र ID"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "ProxyLite डैशबोर्ड पर लॉग इन करें → आपकी यूज़र ID मुख्य डैशबोर्ड पेज पर आपके ईमेल के बगल में दिखती है। खाता चाहिए? <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a> से साइन अप करें"
-  source: "36bfbcb98154"
+  text: "ProxyLite डैशबोर्ड पर लॉग इन करें → आपकी यूज़र ID मुख्य डैशबोर्ड पेज पर आपके ईमेल के बगल में दिखती है।"
+  source: "332deae4a379"
 proxylite.earnings.notes:
   text: "आवासीय IP ज़्यादा कमाते हैं। VPS/डेटासेंटर कनेक्शन कम दरों पर स्वीकार।"
   source: "d4c0149d1143"
@@ -2969,8 +2969,8 @@ proxyrack.docker.env.UUID.description:
   text: "हर डिवाइस के लिए अनोखी 64-वर्ण की hex ID। इससे बनाएँ: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "ProxyRack डैशबोर्ड पर लॉग इन करें → API Key मुख्य डैशबोर्ड पेज पर दिखती है (दी गई हो तो डिवाइस अपने-आप पंजीकृत होता है)। खाता चाहिए? <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a> से साइन अप करें"
-  source: "1828492ae022"
+  text: "ProxyRack डैशबोर्ड पर लॉग इन करें → API Key मुख्य डैशबोर्ड पेज पर दिखती है (दी गई हो तो डिवाइस अपने-आप पंजीकृत होता है)।"
+  source: "bc847fa10cf2"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "डैशबोर्ड में डिवाइस का पहचानने लायक नाम"
   source: "df01af60b81c"
@@ -3047,8 +3047,8 @@ repocket.docker.env.RP_API_KEY.label:
   text: "API कुंजी (UUIDv4, पासवर्ड नहीं)"
   source: "97ec806e0e5a"
 repocket.docker.env.RP_API_KEY.description:
-  text: "आपकी Repocket API कुंजी — Repocket डैशबोर्ड पर लॉग इन करें और Bandwidth sharing पेज पर \"Use this API key with Docker\" के नीचे दिखने वाली API कुंजी कॉपी करें (यह आपके खाते का पासवर्ड नहीं है)। खाता चाहिए? <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> से साइन अप करें"
-  source: "f2a1eb6e3863"
+  text: "आपकी Repocket API कुंजी — Repocket डैशबोर्ड पर लॉग इन करें और Bandwidth sharing पेज पर \"Use this API key with Docker\" के नीचे दिखने वाली API कुंजी कॉपी करें (यह आपके खाते का पासवर्ड नहीं है)।"
+  source: "9e395d254b68"
 repocket.earnings.notes:
   text: "आवासीय IP ज़्यादा कमाते हैं। VPS/डेटासेंटर IP स्वीकार, पर कम दरों पर।"
   source: "aca747392709"
@@ -4115,8 +4115,8 @@ uprock.payment.frequency:
   text: "अनुरोध पर"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "UPT टोकन, 250 UPT से Solana वॉलेट में निकाले जाते हैं, टू-फ़ैक्टर प्रमाणीकरण चालू होने पर। निकासी शुल्क लगता है।"
-  source: "9a70ab978908"
+  text: "UpRock ऐप में \"Wallet\" और फिर \"Withdraw\" से निकासी करें। UPT टोकन, 250 UPT से Solana वॉलेट में निकाले जाते हैं, टू-फ़ैक्टर प्रमाणीकरण चालू होने पर। निकासी शुल्क लगता है।"
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "अभी तय नहीं: CashPilot ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
   source: "8d61a71de590"
@@ -4166,8 +4166,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "पासवर्ड"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "आपके URnetwork खाते का ईमेल। Google/Apple साइन-इन से बने खातों के लिए पहले पासवर्ड सेट करना होगा। खाता चाहिए? <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a> से साइन अप करें"
-  source: "d15533056fb7"
+  text: "आपके URnetwork खाते का ईमेल। Google/Apple साइन-इन से बने खातों के लिए पहले पासवर्ड सेट करना होगा।"
+  source: "c5f935bfde01"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "आपके URnetwork खाते का पासवर्ड (बिना स्पेस)। प्रदाता के auth-provide लॉगिन में इस्तेमाल होता है; इसके बाद सेशन डेटा वॉल्यूम में सहेजा रहता है।"
   source: "e8c9783f68ce"
@@ -4412,8 +4412,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "शुरू होने पर क्लाइंट अपडेट करें"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "AntGain डैशबोर्ड पर साइन इन करें और Account Settings में <b>API Key</b> ढूँढें। अगर अभी कोई कुंजी नहीं है तो <b>Generate API Key</b> पर क्लिक करें, फिर उसे कॉपी करें। इसे पासवर्ड की तरह निजी रखें। अगर आप इसे फिर से बनाते हैं, तो हर AntGain कंटेनर को नई कुंजी के साथ फिर से डिप्लॉय करें और उसका वॉल्यूम रखें। खाता चाहिए? <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a> से साइन अप करें"
-  source: "cf65cf046f19"
+  text: "AntGain डैशबोर्ड पर साइन इन करें और Account Settings में <b>API Key</b> ढूँढें। अगर अभी कोई कुंजी नहीं है तो <b>Generate API Key</b> पर क्लिक करें, फिर उसे कॉपी करें। इसे पासवर्ड की तरह निजी रखें। अगर आप इसे फिर से बनाते हैं, तो हर AntGain कंटेनर को नई कुंजी के साथ फिर से डिप्लॉय करें और उसका वॉल्यूम रखें।"
+  source: "841c2507bdfd"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "0 पर ही रहने दें। CashPilotClub में स्टार्ट-अप अपडेट क्लाइंट को लिख नहीं सकता (कंटेनर के पास root के रूप में लिखने की अनुमति नहीं है), इसलिए 1 सिर्फ़ एक असफल अपडेट लॉग करता है। AntGain फिर भी चल रहे क्लाइंट को अपडेट कर सकता है।"
   source: "268a96979c09"

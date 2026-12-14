@@ -2,7 +2,7 @@ name: ProxyBase Markets
 slug: proxybase-xyz
 category: bandwidth
 status: active
-website: https://proxybase.xyz
+website: https://proxybase.xyz/console?ref=cashpilot
 description: >
   ProxyBase Markets is a SOCKS5 proxy marketplace built for AI agents. Sellers run
   a lightweight Rust CLI daemon that connects via WebSocket to relay buyer traffic
@@ -37,7 +37,7 @@ docker:
       label: "Backend API URL"
       required: false
       secret: false
-      description: "Override the backend API URL (defaults to https://api.proxybase.xyz)"
+      description: "Override the backend API URL"
       default: "https://api.proxybase.xyz"
   ports: []
   volumes:
@@ -79,10 +79,9 @@ earnings:
 
 cashout:
   method: manual
-  dashboard_url: "https://proxybase.xyz"
   min_amount: 1.0
   currency: USD
-  notes: "Lock earnings via <code>proxybase-cli seller payout create</code>, received as USDC on Tempo Chain (Tempo MPP). Pays to any EVM address whose key you hold (Tempo is an EVM chain), with nothing to sign; add the Tempo network to the wallet to see the USDC. A wallet that still does not list it needs the Tempo USDC token added by hand: import it by the contract address Proxybase gives, and check that address before you trust the balance."
+  notes: "Sellers have no web account: cash out with the ProxyBase CLI. Lock earnings via <code>proxybase-cli seller payout create</code>, received as USDC on Tempo Chain (Tempo MPP). Pays to any EVM address whose key you hold (Tempo is an EVM chain), with nothing to sign; add the Tempo network to the wallet to see the USDC. A wallet that still does not list it needs the Tempo USDC token added by hand: import it by the contract address Proxybase gives, and check that address before you trust the balance."
 
 platforms: [docker, linux, macos, windows]
 

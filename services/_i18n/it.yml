@@ -4,58 +4,58 @@
 # since shows English until it is updated here. To fix a translation, edit
 # its text and run:
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/it.yml --restamp '<key>'
-2miners-etc.description:
+"2miners-etc.description":
   text: "Tieni traccia del saldo Ethereum Classic non ancora pagato che 2Miners conserva per il tuo indirizzo pubblico di pagamento ETC. Esegui il tuo miner e puntalo verso il pool. CashPilot legge il saldo e ti chiede di confermare i pagamenti quando il saldo scende.\n"
   source: "747461faaaff"
-2miners-etc.short_description:
+"2miners-etc.short_description":
   text: "Pool di mining Ethereum Classic, monitorato tramite il tuo indirizzo di pagamento"
   source: "9a19622426b4"
-2miners-etc.payment.minimum_payout:
+"2miners-etc.payment.minimum_payout":
   text: "0.1 ETC (regolabile)"
   source: "81237ec07067"
-2miners-etc.payment.frequency:
+"2miners-etc.payment.frequency":
   text: "Il pool controlla la tua soglia di pagamento ogni due ore"
   source: "0db320b4148d"
-2miners-etc.cashout.notes:
+"2miners-etc.cashout.notes":
   text: "2Miners paga automaticamente il tuo indirizzo appena raggiungi la soglia che hai scelto. La soglia più bassa per i pagamenti ETC è 0.1 ETC.\n"
   source: "67ca63927abf"
-2miners-etc.payout.notes:
+"2miners-etc.payout.notes":
   text: "Il saldo non pagato matura su 2Miners. Il saldo del wallet è una lettura separata dalla rete Ethereum Classic. Controlla nel tuo wallet l'importo ricevuto prima di confermare un pagamento in CashPilot.\n"
   source: "72e95aebfc18"
-2miners-etc.collector.credential_hint:
+"2miners-etc.collector.credential_hint":
   text: "Inserisci l'indirizzo pubblico di pagamento Ethereum Classic che il tuo miner usa su 2Miners, che inizia con <b>0x</b>. Non aggiungere il nome del worker.\n"
   source: "70b5e684377a"
-2miners-etc.requirements.note:
+"2miners-etc.requirements.note":
   text: "Richiede un miner ETCHash puntato su 2Miners"
   source: "259f94834811"
-2miners-etc.disclosure.sells:
+"2miners-etc.disclosure.sells":
   text: "calcolo"
   source: "b04a12f6483e"
-2miners-etc.disclosure.third_party_traffic:
+"2miners-etc.disclosure.third_party_traffic":
   text: "No. Il tuo miner invia al pool il lavoro di mining."
   source: "2e13888ee2d6"
-2miners-etc.disclosure.data_collected:
+"2miners-etc.disclosure.data_collected":
   text: "Il pool usa il tuo indirizzo di pagamento, i nomi dei worker che scegli e l'indirizzo IP del tuo miner."
   source: "1bae14e78937"
-2miners-etc.disclosure.account_rules:
+"2miners-etc.disclosure.account_rules":
   text: "Chiunque può vedere le statistiche di un indirizzo di pagamento. Per cambiare la soglia, il pool chiede di confermare l'IP del worker."
   source: "d2a40ebb0088"
-2miners-etc.rating.cons.0.text:
+"2miners-etc.rating.cons.0.text":
   text: "Il pool trattiene una commissione dell'1% e non paga finché non raggiungi la tua soglia."
   source: "b47e2ed1a2ed"
-2miners-etc.rating.cons.1.text:
+"2miners-etc.rating.cons.1.text":
   text: "Il pool può trattenere le ricompense non pagate dopo 90 giorni senza un'attività di mining significativa."
   source: "1cecc8236af4"
-2miners-etc.rating.cons.2.text:
+"2miners-etc.rating.cons.2.text":
   text: "Il pool spiega come trasforma il lavoro inviato in ricompense di blocco. Fornisce pochi dettagli sui controlli applicati alle singole share."
   source: "172798af3de7"
-2miners-etc.rating.cons.3.text:
+"2miners-etc.rating.cons.3.text":
   text: "Il pool raccoglie dati sull'attività di mining e del browser. La sua informativa sulla privacy consente analisi di terze parti."
   source: "e3b55182a5b8"
-2miners-etc.rating.cons.4.text:
+"2miners-etc.rating.cons.4.text":
   text: "I termini del pool non trattano l'esecuzione di software di mining in un container."
   source: "34c9a7d6aecb"
-2miners-etc.rating.pros.0.text:
+"2miners-etc.rating.pros.0.text":
   text: "Mining e pagamenti usano un indirizzo wallet. Il pool non richiede registrazione, numero di telefono né documento d'identità."
   source: "ddf49b1ead74"
 anyone-protocol.description:
@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "Basso in modalità solo BEACON (solo in uscita, nessuna porta in ingresso). La modalità RELAY apre le porte 53, 80, 443 e 2268 e serve traffico CDN, quindi CashPilot la rifiuta."
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "Registra ogni BEACON su https://app.blockcast.network/?referral-code=GQ5pYd con l'Hardware ID e la Challenge Key stampati da `blockcastd init`. I punti partono dopo 24 ore online."
-  source: "413cf0b00028"
+  text: "Registra ogni BEACON nell'app Blockcast con l'Hardware ID e la Challenge Key stampati da `blockcastd init`. I punti partono dopo 24 ore online."
+  source: "8d759f4c484a"
 blockcast.rating.cons.0.text:
   text: "La documentazione di BEACON indica le ricompense come in arrivo e non fornisce alcun metodo di prelievo né calendario."
   source: "72e4c2cc9d27"
@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "Airdrop di token (da annunciare)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "L'estensione funziona ma è ancora acerba. È stato annunciato l'hardware Black Box. Da ricontrollare in futuro."
-  source: "45ccbe07d490"
+  text: "Controlla i tuoi punti DAWN nell’estensione DAWN Validator. Non c’è ancora un prelievo: i punti verranno pagati in un airdrop di token che non ha una data. L'estensione funziona ma è ancora acerba. È stato annunciato l'hardware Black Box. Da ricontrollare in futuro."
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "Non ancora determinato: CashPilot non ha ancora verificato dove questo servizio conserva i tuoi guadagni."
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "Grass trattiene ogni assegnazione della Stage 2 non riscossa entro il 22 gen 2027, e la finestra può chiudersi prima, appena tutte le assegnazioni sono state riscosse."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "Accedi sulla dashboard di Grass con l'account che hai usato nella Stage 2, attiva il Grass Wallet, apri la scheda Allocation e conferma. Riscuoti solo su app.grass.io. Nessun punto della Stage 2? Silenzia questo promemoria."
-  source: "66ab576e1387"
+  text: "Accedi sulla dashboard di Grass con l'account che hai usato nella Stage 2, attiva il Grass Wallet, apri la scheda Allocation e conferma. Riscuoti solo sul sito ufficiale di Grass, tramite il link di questa scheda. Nessun punto della Stage 2? Silenzia questo promemoria."
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "Banda per il web scraping. Grass instrada richieste di web scraping pubblico attraverso la tua connessione residenziale per creare dataset per l'addestramento dell'IA."
   source: "da10595ee245"
@@ -1190,8 +1190,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Chiave di registrazione"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Conferma prima la tua email, poi accedi alla dashboard di IdlePay. Apri Dispositivi, compila <b>Enrollment keys</b> e fai clic su Create. La chiave inizia con <code>ipk_</code> e viene mostrata una sola volta. Una chiave può collegare più macchine; ogni container consuma uno dei suoi utilizzi. La chiave viene letta solo al primo avvio, e dopo l'accesso resta nel volume. Ti serve un account? Registrati con <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "1aa877fb50cd"
+  text: "Conferma prima la tua email, poi accedi alla dashboard di IdlePay. Apri Dispositivi, compila <b>Enrollment keys</b> e fai clic su Create. La chiave inizia con <code>ipk_</code> e viene mostrata una sola volta. Una chiave può collegare più macchine; ogni container consuma uno dei suoi utilizzi. La chiave viene letta solo al primo avvio, e dopo l'accesso resta nel volume."
+  source: "cb430d585db6"
 idlepay.docker.setup:
   text: "Crea una chiave di registrazione in Devices nella dashboard di IdlePay. Ogni macchina ha bisogno del proprio volume: copiare un volume su un'altra macchina fa comparire lo stesso token del dispositivo da due IP, e IdlePay lo segnala come token clonato."
   source: "e6d2717a9588"
@@ -2408,8 +2408,8 @@ nodle.payment.frequency:
   text: "Continuo"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "I NODL si trovano nel wallet dell'app su ZKsync Era; controllali nell'app o su un block explorer di ZKsync Era. Nodle ha lasciato la sua parachain Polkadot, e il bridge da Polkadot a ZKsync ha chiuso il 31 dicembre 2025, quindi i NODL rimasti sul lato Polkadot non possono più passare a ZKsync."
-  source: "cd2b7f7914f7"
+  text: "Incassa nell’app Nodle. I NODL si trovano nel wallet dell'app su ZKsync Era; controllali nell'app o su un block explorer di ZKsync Era. Nodle ha lasciato la sua parachain Polkadot, e il bridge da Polkadot a ZKsync ha chiuso il 31 dicembre 2025, quindi i NODL rimasti sul lato Polkadot non possono più passare a ZKsync."
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "I tuoi NODL si trovano nel wallet proprio dell'app Nodle, su ZKsync Era. CashPilot non può vedere l'indirizzo di quel wallet."
   source: "796d67192f5f"
@@ -2837,8 +2837,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "URL dell'API di backend"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "Sostituisce l'URL dell'API di backend (predefinito: https://api.proxybase.xyz)"
-  source: "c86a425db04b"
+  text: "Sostituisce l'URL dell'API di backend"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "Al primo avvio il container si configura da solo: genera un wallet secp256k1 (BIP-39), si autentica con un challenge-response ECDSA e inizia a vendere banda in modalità solo diretta. Tutto lo stato (wallet, token di sessione, configurazione del venditore) viene conservato nel volume <code>proxybase-data</code>. Al primo avvio controlla i log del container per trovare l'indirizzo del wallet. Usa <code>--upstream</code> per aggiungere percorsi di rivendita tramite proxy esterni.\n"
   source: "687c4243b292"
@@ -2852,8 +2852,8 @@ proxybase-xyz.payment.frequency:
   text: "Su richiesta"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "Blocca i guadagni con <code>proxybase-cli seller payout create</code>, che arrivano come USDC su Tempo Chain (Tempo MPP). Paga qualsiasi indirizzo EVM di cui possiedi la chiave (Tempo è una chain EVM), senza nulla da firmare; aggiungi la rete Tempo al wallet per vedere gli USDC. Se un wallet continua a non mostrarli, devi aggiungere a mano il token USDC di Tempo: importalo con l'indirizzo del contratto fornito da Proxybase, e controlla quell'indirizzo prima di fidarti del saldo."
-  source: "c3daffcb3fa4"
+  text: "I venditori non hanno un account web: incassa con la CLI di ProxyBase. Blocca i guadagni con <code>proxybase-cli seller payout create</code>, che arrivano come USDC su Tempo Chain (Tempo MPP). Paga qualsiasi indirizzo EVM di cui possiedi la chiave (Tempo è una chain EVM), senza nulla da firmare; aggiungi la rete Tempo al wallet per vedere gli USDC. Se un wallet continua a non mostrarli, devi aggiungere a mano il token USDC di Tempo: importalo con l'indirizzo del contratto fornito da Proxybase, e controlla quell'indirizzo prima di fidarti del saldo."
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "Al primo avvio il client crea il proprio wallet."
   source: "e4a9ee1e1f5c"
@@ -2906,8 +2906,8 @@ proxylite.docker.env.USER_ID.label:
   text: "User ID"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "Accedi alla dashboard di ProxyLite → il tuo User ID è mostrato nella pagina principale della dashboard accanto alla tua email. Ti serve un account? Registrati con <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
-  source: "36bfbcb98154"
+  text: "Accedi alla dashboard di ProxyLite → il tuo User ID è mostrato nella pagina principale della dashboard accanto alla tua email."
+  source: "332deae4a379"
 proxylite.earnings.notes:
   text: "Gli IP residenziali guadagnano di più. Le connessioni VPS/data center sono accettate a tariffe più basse."
   source: "d4c0149d1143"
@@ -2969,8 +2969,8 @@ proxyrack.docker.env.UUID.description:
   text: "ID esadecimale univoco di 64 caratteri per ogni dispositivo. Generalo con: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "Accedi alla dashboard di ProxyRack → la API Key è mostrata nella pagina principale della dashboard (se la fornisci, il dispositivo si registra in automatico). Ti serve un account? Registrati con <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
-  source: "1828492ae022"
+  text: "Accedi alla dashboard di ProxyRack → la API Key è mostrata nella pagina principale della dashboard (se la fornisci, il dispositivo si registra in automatico)."
+  source: "bc847fa10cf2"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "Nome descrittivo del dispositivo nella dashboard"
   source: "df01af60b81c"
@@ -3047,8 +3047,8 @@ repocket.docker.env.RP_API_KEY.label:
   text: "Chiave API (UUIDv4, non la password)"
   source: "97ec806e0e5a"
 repocket.docker.env.RP_API_KEY.description:
-  text: "La tua chiave API di Repocket: accedi alla dashboard di Repocket e copia la chiave API mostrata nella pagina Bandwidth sharing, sotto «Use this API key with Docker» (NON è la password del tuo account). Ti serve un account? Registrati con <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "f2a1eb6e3863"
+  text: "La tua chiave API di Repocket: accedi alla dashboard di Repocket e copia la chiave API mostrata nella pagina Bandwidth sharing, sotto «Use this API key with Docker» (NON è la password del tuo account)."
+  source: "9e395d254b68"
 repocket.earnings.notes:
   text: "Gli IP residenziali guadagnano di più. Gli IP di VPS/data center sono accettati ma a tariffe più basse."
   source: "aca747392709"
@@ -4115,8 +4115,8 @@ uprock.payment.frequency:
   text: "Su richiesta"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "Token UPT, prelevati su un wallet Solana da 250 UPT, con l'autenticazione a due fattori attiva. Si applica una commissione di prelievo."
-  source: "9a70ab978908"
+  text: "Preleva nell’app UpRock, in «Wallet» e poi «Withdraw». Token UPT, prelevati su un wallet Solana da 250 UPT, con l'autenticazione a due fattori attiva. Si applica una commissione di prelievo."
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "Non ancora determinato: CashPilot non ha ancora verificato dove questo servizio conserva i tuoi guadagni."
   source: "8d61a71de590"
@@ -4166,8 +4166,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "Password"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "L'email del tuo account URnetwork. Per gli account creati con l'accesso Google/Apple bisogna prima impostare una password. Ti serve un account? Registrati con <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
-  source: "d15533056fb7"
+  text: "L'email del tuo account URnetwork. Per gli account creati con l'accesso Google/Apple bisogna prima impostare una password."
+  source: "c5f935bfde01"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "La password del tuo account URnetwork (senza spazi). Viene usata per l'accesso auth-provide del provider; poi la sessione resta salvata nel volume dei dati."
   source: "e8c9783f68ce"
@@ -4412,8 +4412,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "Aggiorna il client all'avvio"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "Accedi alla dashboard di AntGain e trova <b>API Key</b> in Account Settings. Se non ce n'è ancora una, fai clic su <b>Generate API Key</b>, poi copiala. Tienila privata, come una password. Se la rigeneri, ridistribuisci ogni container AntGain con la nuova chiave e mantieni il suo volume. Ti serve un account? Registrati con <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
-  source: "cf65cf046f19"
+  text: "Accedi alla dashboard di AntGain e trova <b>API Key</b> in Account Settings. Se non ce n'è ancora una, fai clic su <b>Generate API Key</b>, poi copiala. Tienila privata, come una password. Se la rigeneri, ridistribuisci ogni container AntGain con la nuova chiave e mantieni il suo volume."
+  source: "841c2507bdfd"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "Lascia 0. In CashPilotClub l'aggiornamento all'avvio non può scrivere il client (il container non ha un permesso di scrittura come root), quindi 1 registra solo un aggiornamento non riuscito. AntGain può comunque aggiornare il client in esecuzione."
   source: "268a96979c09"

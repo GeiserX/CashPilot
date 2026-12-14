@@ -2,7 +2,7 @@ name: Nodle
 slug: nodle
 category: depin
 status: active
-website: https://nodle.com
+website: https://join.nodle.com/p/YDFoLA4iO08LI7igSskPjw
 description: >
   Nodle uses smartphone Bluetooth to create IoT infrastructure. The app
   passively detects and relays data from nearby IoT devices, earning NODL
@@ -46,14 +46,13 @@ earnings:
 
 cashout:
   method: manual
-  dashboard_url: "https://nodle.com"
   # Undocumented: the provider does not publish a minimum. NOT 0 —
   # 0 means 'no minimum, cash out anything', which would tell the
   # user they can withdraw now and disables payout detection.
   min_amount: null
   currency: NODL
   notes: >-
-    NODL lives in the app's own wallet on ZKsync Era; check it in the app or on
+    Cash out in the Nodle app. NODL lives in the app's own wallet on ZKsync Era; check it in the app or on
     a ZKsync Era block explorer. Nodle left its Polkadot parachain, and the
     Polkadot-to-ZKsync bridge closed on 31 December 2025, so NODL still on the
     Polkadot side can no longer move to ZKsync.

@@ -2,7 +2,7 @@ name: Dawn Internet
 slug: dawn
 category: depin
 status: active
-website: https://infrastructure.finance/validator-extension
+website: https://infrastructure.finance/validator-extension?code=2QLQV97F
 description: >
   DAWN runs a validator network that checks bandwidth and coverage for the AI
   infrastructure financed through the DAWN protocol. The DAWN Validator browser
@@ -49,13 +49,12 @@ earnings:
 
 cashout:
   method: manual
-  dashboard_url: "https://dashboard.dawninternet.com"
   # Undocumented: the provider does not publish a minimum. NOT 0 —
   # 0 means 'no minimum, cash out anything', which would tell the
   # user they can withdraw now and disables payout detection.
   min_amount: null
   currency: DAWN
-  notes: "Extension works but half-baked. Black Box hardware announced. Check future."
+  notes: "Check your DAWN points in the DAWN Validator extension. There is no cash-out yet: the points pay out in a token airdrop that has no date. Extension works but half-baked. Black Box hardware announced. Check future."
 
 platforms: [browser-extension]
 

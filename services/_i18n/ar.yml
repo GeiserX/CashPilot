@@ -4,58 +4,58 @@
 # since shows English until it is updated here. To fix a translation, edit
 # its text and run:
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/ar.yml --restamp '<key>'
-2miners-etc.description:
+"2miners-etc.description":
   text: "تتبّع رصيد Ethereum Classic غير المدفوع الذي يحتفظ به 2Miners لعنوان الدفع العام الخاص بك بعملة ETC. شغّل برنامج التعدين الخاص بك ووجّهه إلى المجمّع. يقرأ CashPilot الرصيد ويطلب منك تأكيد الدفعات عندما ينخفض الرصيد.\n"
   source: "747461faaaff"
-2miners-etc.short_description:
+"2miners-etc.short_description":
   text: "مجمّع تعدين Ethereum Classic، يُتتبَّع عبر عنوان الدفع الخاص بك"
   source: "9a19622426b4"
-2miners-etc.payment.minimum_payout:
+"2miners-etc.payment.minimum_payout":
   text: "0.1 ETC (قابل للتعديل)"
   source: "81237ec07067"
-2miners-etc.payment.frequency:
+"2miners-etc.payment.frequency":
   text: "يتحقق المجمّع من حدّ الدفع الخاص بك كل ساعتين"
   source: "0db320b4148d"
-2miners-etc.cashout.notes:
+"2miners-etc.cashout.notes":
   text: "يدفع 2Miners إلى عنوانك تلقائيًا بمجرد وصولك إلى الحد الذي اخترته. أدنى حد لدفعات ETC هو 0.1 ETC.\n"
   source: "67ca63927abf"
-2miners-etc.payout.notes:
+"2miners-etc.payout.notes":
   text: "يتراكم الرصيد غير المدفوع لدى 2Miners. أما رصيد المحفظة فهو قراءة منفصلة من شبكة Ethereum Classic. تحقّق من المبلغ الذي وصل إلى محفظتك قبل تأكيد أي دفعة في CashPilot.\n"
   source: "72e95aebfc18"
-2miners-etc.collector.credential_hint:
+"2miners-etc.collector.credential_hint":
   text: "أدخل عنوان الدفع العام لـ Ethereum Classic الذي يستخدمه برنامج التعدين على 2Miners، ويبدأ بـ <b>0x</b>. لا تضف أي اسم للعامل.\n"
   source: "70b5e684377a"
-2miners-etc.requirements.note:
+"2miners-etc.requirements.note":
   text: "يحتاج إلى برنامج تعدين ETCHash موجَّه إلى 2Miners"
   source: "259f94834811"
-2miners-etc.disclosure.sells:
+"2miners-etc.disclosure.sells":
   text: "الحوسبة"
   source: "b04a12f6483e"
-2miners-etc.disclosure.third_party_traffic:
+"2miners-etc.disclosure.third_party_traffic":
   text: "لا. يرسل برنامج التعدين أعمال التعدين إلى المجمّع."
   source: "2e13888ee2d6"
-2miners-etc.disclosure.data_collected:
+"2miners-etc.disclosure.data_collected":
   text: "يستخدم المجمّع عنوان الدفع الخاص بك وأسماء العمّال التي تختارها وعنوان IP لجهاز التعدين."
   source: "1bae14e78937"
-2miners-etc.disclosure.account_rules:
+"2miners-etc.disclosure.account_rules":
   text: "يمكن لأي شخص عرض الإحصاءات من خلال عنوان الدفع. يطلب المجمّع تأكيد عنوان IP للعامل لتغيير حدّ الدفع."
   source: "d2a40ebb0088"
-2miners-etc.rating.cons.0.text:
+"2miners-etc.rating.cons.0.text":
   text: "يفرض المجمّع رسومًا بنسبة 1% ويحتجز الدفعات حتى تصل إلى الحد الذي اخترته."
   source: "b47e2ed1a2ed"
-2miners-etc.rating.cons.1.text:
+"2miners-etc.rating.cons.1.text":
   text: "قد يحتفظ المجمّع بالمكافآت غير المدفوعة بعد 90 يومًا دون تعدين يُذكر."
   source: "1cecc8236af4"
-2miners-etc.rating.cons.2.text:
+"2miners-etc.rating.cons.2.text":
   text: "يشرح المجمّع كيف يحوّل الأعمال المُرسلة إلى مكافآت كتل. ولا يقدّم سوى القليل من التفاصيل عن الفحوصات المطبّقة على الحصص الفردية."
   source: "172798af3de7"
-2miners-etc.rating.cons.3.text:
+"2miners-etc.rating.cons.3.text":
   text: "يجمع المجمّع بيانات نشاط التعدين ونشاط المتصفح. وتسمح سياسة الخصوصية الخاصة به بالتحليلات من جهات خارجية."
   source: "e3b55182a5b8"
-2miners-etc.rating.cons.4.text:
+"2miners-etc.rating.cons.4.text":
   text: "لا تتناول شروط المجمّع تشغيل برنامج التعدين داخل حاوية."
   source: "34c9a7d6aecb"
-2miners-etc.rating.pros.0.text:
+"2miners-etc.rating.pros.0.text":
   text: "يعتمد التعدين والدفعات على عنوان محفظة. لا يتطلب المجمّع تسجيلًا ولا رقم هاتف ولا وثيقة هوية."
   source: "ddf49b1ead74"
 anyone-protocol.description:
@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "منخفض في وضع BEACON فقط (اتصالات صادرة فقط، دون منافذ واردة). يفتح وضع RELAY المنافذ 53 و80 و443 و2268 ويقدّم حركة CDN، لذلك يرفضه CashPilot."
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "سجّل كل BEACON في https://app.blockcast.network/?referral-code=GQ5pYd باستخدام Hardware ID وChallenge Key اللذين يطبعهما `blockcastd init`. تبدأ النقاط بعد 24 ساعة من الاتصال."
-  source: "413cf0b00028"
+  text: "سجّل كل BEACON في تطبيق Blockcast باستخدام Hardware ID وChallenge Key اللذين يطبعهما `blockcastd init`. تبدأ النقاط بعد 24 ساعة من الاتصال."
+  source: "8d759f4c484a"
 blockcast.rating.cons.0.text:
   text: "تذكر وثائق BEACON أن المكافآت قادمة قريبًا، ولا تقدّم أي طريقة للسحب ولا جدولًا زمنيًا له."
   source: "72e4c2cc9d27"
@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "توزيع رموز مجاني (airdrop) (يُعلن لاحقًا)"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "الإضافة تعمل لكنها غير مكتملة. أُعلن عن جهاز Black Box. تحقّق لاحقًا."
-  source: "45ccbe07d490"
+  text: "تحقق من نقاط DAWN في إضافة DAWN Validator. لا يوجد سحب بعد: تُصرف النقاط في توزيع رموز (airdrop) لم يُحدَّد موعده. الإضافة تعمل لكنها غير مكتملة. أُعلن عن جهاز Black Box. تحقّق لاحقًا."
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "لم يُحدَّد بعد: لم يتحقق CashPilot بعد من المكان الذي تحتفظ فيه هذه الخدمة بأرباحك."
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "تحتفظ Grass بكل حصة من Stage 2 لم يُطالب بها في موعد أقصاه 22 يناير 2027، وقد تُغلق النافذة قبل ذلك بمجرد المطالبة بكل الحصص."
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "سجّل الدخول في لوحة تحكم Grass بالحساب الذي استخدمته في Stage 2، وفعّل Grass Wallet، وافتح علامة التبويب Allocation وأكّد. طالب فقط على app.grass.io. ليس لديك نقاط من Stage 2؟ اكتم هذا التذكير."
-  source: "66ab576e1387"
+  text: "سجّل الدخول في لوحة تحكم Grass بالحساب الذي استخدمته في Stage 2، وفعّل Grass Wallet، وافتح علامة التبويب Allocation وأكّد. طالب فقط على موقع Grass الرسمي، عبر الرابط الموجود في هذه البطاقة. ليس لديك نقاط من Stage 2؟ اكتم هذا التذكير."
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "عرض النطاق لكشط الويب. تمرّر Grass طلبات كشط الويب العامة عبر اتصالك المنزلي لبناء مجموعات بيانات لتدريب الذكاء الاصطناعي."
   source: "da10595ee245"
@@ -1190,8 +1190,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "مفتاح التسجيل"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "أكّد بريدك الإلكتروني أولًا، ثم سجّل الدخول إلى لوحة تحكم IdlePay. افتح الأجهزة، واملأ <b>Enrollment keys</b> وانقر Create. يبدأ المفتاح بـ <code>ipk_</code> ولا يُعرض إلا مرة واحدة. يمكن لمفتاح واحد ربط عدة آلات؛ وتستهلك كل حاوية استخدامًا واحدًا من استخداماته. لا يُقرأ المفتاح إلا عند التشغيل الأول، وبعد ذلك تبقى جلسة تسجيل الدخول على وحدة التخزين (volume). تحتاج إلى حساب؟ سجّل عبر <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "1aa877fb50cd"
+  text: "أكّد بريدك الإلكتروني أولًا، ثم سجّل الدخول إلى لوحة تحكم IdlePay. افتح الأجهزة، واملأ <b>Enrollment keys</b> وانقر Create. يبدأ المفتاح بـ <code>ipk_</code> ولا يُعرض إلا مرة واحدة. يمكن لمفتاح واحد ربط عدة آلات؛ وتستهلك كل حاوية استخدامًا واحدًا من استخداماته. لا يُقرأ المفتاح إلا عند التشغيل الأول، وبعد ذلك تبقى جلسة تسجيل الدخول على وحدة التخزين (volume)."
+  source: "cb430d585db6"
 idlepay.docker.setup:
   text: "أنشئ مفتاح تسجيل ضمن Devices في لوحة تحكم IdlePay. تحتاج كل آلة إلى وحدة تخزين (volume) خاصة بها: فنسخ وحدة تخزين إلى آلة أخرى يجعل رمز الجهاز نفسه يظهر من عنواني IP، وتصنّف IdlePay ذلك رمزًا مستنسخًا."
   source: "e6d2717a9588"
@@ -2408,8 +2408,8 @@ nodle.payment.frequency:
   text: "مستمر"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "توجد NODL في محفظة التطبيق نفسه على ZKsync Era؛ تحقّق منها في التطبيق أو في مستكشف كتل ZKsync Era. غادرت Nodle سلسلة parachain الخاصة بها على Polkadot، وأُغلق الجسر من Polkadot إلى ZKsync في 31 ديسمبر 2025، لذا لم يعد بالإمكان نقل NODL الباقية على جانب Polkadot إلى ZKsync."
-  source: "cd2b7f7914f7"
+  text: "اسحب أرباحك في تطبيق Nodle. توجد NODL في محفظة التطبيق نفسه على ZKsync Era؛ تحقّق منها في التطبيق أو في مستكشف كتل ZKsync Era. غادرت Nodle سلسلة parachain الخاصة بها على Polkadot، وأُغلق الجسر من Polkadot إلى ZKsync في 31 ديسمبر 2025، لذا لم يعد بالإمكان نقل NODL الباقية على جانب Polkadot إلى ZKsync."
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "توجد عملات NODL في المحفظة الخاصة بتطبيق Nodle على ZKsync Era. لا يستطيع CashPilot رؤية عنوان تلك المحفظة."
   source: "796d67192f5f"
@@ -2837,8 +2837,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "عنوان URL لواجهة API الخلفية"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "تجاوز عنوان URL لواجهة API الخلفية (القيمة الافتراضية https://api.proxybase.xyz)"
-  source: "c86a425db04b"
+  text: "تجاوز عنوان URL لواجهة API الخلفية"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "تُهيّئ الحاوية نفسها تلقائيًا عند أول تشغيل: تُنشئ محفظة secp256k1 (BIP-39)، وتصادق عبر تحدٍّ واستجابة ECDSA، وتبدأ بيع عرض النطاق في الوضع المباشر فقط. تُحفظ الحالة كلها (المحفظة ورمز الجلسة وإعدادات البائع) في وحدة التخزين <code>proxybase-data</code>. راجع سجلات الحاوية عند أول تشغيل لمعرفة عنوان المحفظة. استخدم <code>--upstream</code> لإضافة مسارات لإعادة بيع بروكسيات خارجية.\n"
   source: "687c4243b292"
@@ -2852,8 +2852,8 @@ proxybase-xyz.payment.frequency:
   text: "عند الطلب"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "اقفل الأرباح عبر <code>proxybase-cli seller payout create</code>، وتُستلم بعملة USDC على Tempo Chain (Tempo MPP). يدفع إلى أي عنوان EVM تملك مفتاحه (Tempo سلسلة EVM)، دون الحاجة إلى توقيع أي شيء؛ أضف شبكة Tempo إلى المحفظة لرؤية USDC. المحفظة التي لا تزال لا تعرضها تحتاج إلى إضافة رمز USDC على Tempo يدويًا: استورده بعنوان العقد الذي تقدّمه Proxybase، وتحقّق من ذلك العنوان قبل أن تثق بالرصيد."
-  source: "c3daffcb3fa4"
+  text: "ليس للبائعين حساب على الويب: اسحب أرباحك عبر أداة سطر الأوامر ProxyBase CLI. اقفل الأرباح عبر <code>proxybase-cli seller payout create</code>، وتُستلم بعملة USDC على Tempo Chain (Tempo MPP). يدفع إلى أي عنوان EVM تملك مفتاحه (Tempo سلسلة EVM)، دون الحاجة إلى توقيع أي شيء؛ أضف شبكة Tempo إلى المحفظة لرؤية USDC. المحفظة التي لا تزال لا تعرضها تحتاج إلى إضافة رمز USDC على Tempo يدويًا: استورده بعنوان العقد الذي تقدّمه Proxybase، وتحقّق من ذلك العنوان قبل أن تثق بالرصيد."
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "يُنشئ العميل محفظته الخاصة عند أول تشغيل."
   source: "e4a9ee1e1f5c"
@@ -2906,8 +2906,8 @@ proxylite.docker.env.USER_ID.label:
   text: "معرّف المستخدم"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "سجّل الدخول في لوحة تحكم ProxyLite ← يظهر معرّف المستخدم في الصفحة الرئيسية للوحة التحكم بجانب بريدك الإلكتروني. تحتاج إلى حساب؟ سجّل عبر <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a>"
-  source: "36bfbcb98154"
+  text: "سجّل الدخول في لوحة تحكم ProxyLite ← يظهر معرّف المستخدم في الصفحة الرئيسية للوحة التحكم بجانب بريدك الإلكتروني."
+  source: "332deae4a379"
 proxylite.earnings.notes:
   text: "عناوين IP المنزلية تكسب أكثر. تُقبل اتصالات VPS ومراكز البيانات بأسعار أقل."
   source: "d4c0149d1143"
@@ -2969,8 +2969,8 @@ proxyrack.docker.env.UUID.description:
   text: "معرّف فريد من 64 حرفًا ست عشريًا لكل جهاز. أنشئه بالأمر: cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "سجّل الدخول في لوحة تحكم ProxyRack ← يظهر مفتاح API في الصفحة الرئيسية للوحة التحكم (يسجّل الجهاز تلقائيًا إذا أُدخل). تحتاج إلى حساب؟ سجّل عبر <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a>"
-  source: "1828492ae022"
+  text: "سجّل الدخول في لوحة تحكم ProxyRack ← يظهر مفتاح API في الصفحة الرئيسية للوحة التحكم (يسجّل الجهاز تلقائيًا إذا أُدخل)."
+  source: "bc847fa10cf2"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "اسم سهل التمييز للجهاز في لوحة التحكم"
   source: "df01af60b81c"
@@ -3047,8 +3047,8 @@ repocket.docker.env.RP_API_KEY.label:
   text: "مفتاح API (UUIDv4، وليس كلمة المرور)"
   source: "97ec806e0e5a"
 repocket.docker.env.RP_API_KEY.description:
-  text: "مفتاح API الخاص بك في Repocket — سجّل الدخول في لوحة تحكم Repocket وانسخ مفتاح API الظاهر في صفحة Bandwidth sharing تحت «Use this API key with Docker» (وهو ليس كلمة مرور حسابك). تحتاج إلى حساب؟ سجّل عبر <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
-  source: "f2a1eb6e3863"
+  text: "مفتاح API الخاص بك في Repocket — سجّل الدخول في لوحة تحكم Repocket وانسخ مفتاح API الظاهر في صفحة Bandwidth sharing تحت «Use this API key with Docker» (وهو ليس كلمة مرور حسابك)."
+  source: "9e395d254b68"
 repocket.earnings.notes:
   text: "عناوين IP المنزلية تكسب أكثر. تُقبل عناوين IP لخوادم VPS ومراكز البيانات لكن بأسعار أقل."
   source: "aca747392709"
@@ -4115,8 +4115,8 @@ uprock.payment.frequency:
   text: "عند الطلب"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "رموز UPT، تُسحب إلى محفظة Solana بدءًا من 250 UPT، مع تفعيل المصادقة الثنائية. تُطبَّق رسوم سحب."
-  source: "9a70ab978908"
+  text: "اسحب في تطبيق UpRock، من \"Wallet\" ثم \"Withdraw\". رموز UPT، تُسحب إلى محفظة Solana بدءًا من 250 UPT، مع تفعيل المصادقة الثنائية. تُطبَّق رسوم سحب."
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "لم يُحدَّد بعد: لم يتحقق CashPilot بعد من المكان الذي تحتفظ فيه هذه الخدمة بأرباحك."
   source: "8d61a71de590"
@@ -4166,8 +4166,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "كلمة المرور"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "البريد الإلكتروني لحسابك في URnetwork. الحسابات التي أُنشئت عبر تسجيل الدخول بـ Google/Apple تحتاج إلى تعيين كلمة مرور أولًا. تحتاج إلى حساب؟ سجّل عبر <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a>"
-  source: "d15533056fb7"
+  text: "البريد الإلكتروني لحسابك في URnetwork. الحسابات التي أُنشئت عبر تسجيل الدخول بـ Google/Apple تحتاج إلى تعيين كلمة مرور أولًا."
+  source: "c5f935bfde01"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "كلمة مرور حسابك في URnetwork (دون مسافات). يستخدمها تسجيل الدخول auth-provide الخاص بالمزوّد؛ ثم تُحفظ الجلسة في وحدة تخزين البيانات."
   source: "e8c9783f68ce"
@@ -4412,8 +4412,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "تحديث العميل عند التشغيل"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "سجّل الدخول في لوحة تحكم AntGain وابحث عن <b>API Key</b> في Account Settings. انقر <b>Generate API Key</b> إن لم يكن هناك مفتاح بعد، ثم انسخه. احفظه سرًّا مثل كلمة المرور. إذا أعدت إنشاءه، فأعِد نشر كل حاوية AntGain بالمفتاح الجديد واحتفظ بوحدة التخزين الخاصة بها. تحتاج إلى حساب؟ سجّل عبر <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a>"
-  source: "cf65cf046f19"
+  text: "سجّل الدخول في لوحة تحكم AntGain وابحث عن <b>API Key</b> في Account Settings. انقر <b>Generate API Key</b> إن لم يكن هناك مفتاح بعد، ثم انسخه. احفظه سرًّا مثل كلمة المرور. إذا أعدت إنشاءه، فأعِد نشر كل حاوية AntGain بالمفتاح الجديد واحتفظ بوحدة التخزين الخاصة بها."
+  source: "841c2507bdfd"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "اتركه على 0. في CashPilotClub لا يستطيع التحديث عند بدء التشغيل الكتابة على العميل (لا تملك الحاوية صلاحية الكتابة بصفة root)، لذا لا تؤدي القيمة 1 إلا إلى تسجيل تحديث فاشل. ولا تزال AntGain قادرة على تحديث العميل أثناء تشغيله."
   source: "268a96979c09"

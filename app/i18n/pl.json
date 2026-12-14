@@ -4384,8 +4384,8 @@
     "source": "a0264cd54509"
   },
   "app.rating.cited_html": {
-    "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">źródło</a>, sprawdzone {date}",
-    "source": "5b1efa632ea7"
+    "text": "{source}, sprawdzone {date}",
+    "source": "18f50dc87c29"
   },
   "app.rating.how": {
     "text": "Jak oceniamy",
@@ -4402,6 +4402,10 @@
   "app.rating.pros": {
     "text": "Zalety ({n})",
     "source": "ed3888d16a04"
+  },
+  "app.rating.source_word": {
+    "text": "źródło",
+    "source": "41cf6794ba42"
   },
   "app.rating.thin": {
     "text": "Słabe dowody: {n, plural, one {# kryterium niesprawdzone} few {# kryteria niesprawdzone} many {# kryteriów niesprawdzonych} other {# kryterium niesprawdzonego}}.",

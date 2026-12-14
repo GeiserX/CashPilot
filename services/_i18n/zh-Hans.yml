@@ -4,58 +4,58 @@
 # since shows English until it is updated here. To fix a translation, edit
 # its text and run:
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/zh-Hans.yml --restamp '<key>'
-2miners-etc.description:
+"2miners-etc.description":
   text: "跟踪 2Miners 为你的公开 ETC 收款地址保留的未付以太坊经典（Ethereum Classic）余额。请自行运行矿机程序并将其指向该矿池。CashPilot 会读取余额，并在余额下降时请你确认付款。\n"
   source: "747461faaaff"
-2miners-etc.short_description:
+"2miners-etc.short_description":
   text: "以太坊经典矿池，按你的收款地址跟踪"
   source: "9a19622426b4"
-2miners-etc.payment.minimum_payout:
+"2miners-etc.payment.minimum_payout":
   text: "0.1 ETC（可调整）"
   source: "81237ec07067"
-2miners-etc.payment.frequency:
+"2miners-etc.payment.frequency":
   text: "矿池每两小时检查一次你的付款门槛"
   source: "0db320b4148d"
-2miners-etc.cashout.notes:
+"2miners-etc.cashout.notes":
   text: "达到你设定的门槛后，2Miners 会自动向你的地址付款。ETC 付款的最低门槛为 0.1 ETC。\n"
   source: "67ca63927abf"
-2miners-etc.payout.notes:
+"2miners-etc.payout.notes":
   text: "未付余额在 2Miners 累积。钱包余额是从以太坊经典链上单独读取的。在 CashPilot 中确认付款之前，请先在钱包中核对实际到账金额。\n"
   source: "72e95aebfc18"
-2miners-etc.collector.credential_hint:
+"2miners-etc.collector.credential_hint":
   text: "输入你的矿机在 2Miners 上使用的公开以太坊经典收款地址，以 <b>0x</b> 开头。不要包含任何矿工名。\n"
   source: "70b5e684377a"
-2miners-etc.requirements.note:
+"2miners-etc.requirements.note":
   text: "需要一台指向 2Miners 的 ETCHash 矿机"
   source: "259f94834811"
-2miners-etc.disclosure.sells:
+"2miners-etc.disclosure.sells":
   text: "算力"
   source: "b04a12f6483e"
-2miners-etc.disclosure.third_party_traffic:
+"2miners-etc.disclosure.third_party_traffic":
   text: "否。你的矿机向矿池发送挖矿工作。"
   source: "2e13888ee2d6"
-2miners-etc.disclosure.data_collected:
+"2miners-etc.disclosure.data_collected":
   text: "矿池会使用你的收款地址、你选择的矿工名以及矿机的 IP 地址。"
   source: "1bae14e78937"
-2miners-etc.disclosure.account_rules:
+"2miners-etc.disclosure.account_rules":
   text: "任何人都可以按收款地址查看统计数据。修改门槛时，矿池会要求确认某个矿工的 IP。"
   source: "d2a40ebb0088"
-2miners-etc.rating.cons.0.text:
+"2miners-etc.rating.cons.0.text":
   text: "矿池收取 1% 的费用，并在达到你的门槛之前暂扣付款。"
   source: "b47e2ed1a2ed"
-2miners-etc.rating.cons.1.text:
+"2miners-etc.rating.cons.1.text":
   text: "如果 90 天内没有大量挖矿，矿池可能会扣留未支付的奖励。"
   source: "1cecc8236af4"
-2miners-etc.rating.cons.2.text:
+"2miners-etc.rating.cons.2.text":
   text: "矿池说明了如何把提交的工作转化为区块奖励，但对单个份额所做的检查介绍得很少。"
   source: "172798af3de7"
-2miners-etc.rating.cons.3.text:
+"2miners-etc.rating.cons.3.text":
   text: "矿池会收集挖矿和浏览器活动。其隐私政策允许第三方分析。"
   source: "e3b55182a5b8"
-2miners-etc.rating.cons.4.text:
+"2miners-etc.rating.cons.4.text":
   text: "矿池条款未涉及在容器中运行挖矿软件的问题。"
   source: "34c9a7d6aecb"
-2miners-etc.rating.pros.0.text:
+"2miners-etc.rating.pros.0.text":
   text: "挖矿和付款使用钱包地址。矿池不要求注册、手机号或身份证件。"
   source: "ddf49b1ead74"
 anyone-protocol.description:
@@ -245,8 +245,8 @@ blockcast.disclosure.isp_risk:
   text: "在仅 BEACON 模式下较低（仅出站，无入站端口）。RELAY 模式会开放端口 53、80、443 和 2268 并提供 CDN 流量，因此 CashPilot 拒绝使用它。"
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
-  text: "用 `blockcastd init` 输出的 Hardware ID 和 Challenge Key 在 https://app.blockcast.network/?referral-code=GQ5pYd 注册每个 BEACON。在线 24 小时后开始计积分。"
-  source: "413cf0b00028"
+  text: "用 `blockcastd init` 输出的 Hardware ID 和 Challenge Key 在 Blockcast 应用中注册每个 BEACON。在线 24 小时后开始计积分。"
+  source: "8d759f4c484a"
 blockcast.rating.cons.0.text:
   text: "BEACON 文档将奖励列为即将推出，没有给出提现方式或时间表。"
   source: "72e4c2cc9d27"
@@ -485,8 +485,8 @@ dawn.payment.frequency:
   text: "代币空投（待公布）"
   source: "73bb8600bb37"
 dawn.cashout.notes:
-  text: "扩展能用，但还不成熟。已发布 Black Box 硬件。以后再查看。"
-  source: "45ccbe07d490"
+  text: "在 DAWN Validator 扩展中查看你的 DAWN 积分。目前还不能提现：积分将通过一次尚无日期的代币空投发放。扩展能用，但还不成熟。已发布 Black Box 硬件。以后再查看。"
+  source: "512e9e539167"
 dawn.payout.notes:
   text: "尚未确定：CashPilot 尚未核实此服务把你的收益存放在哪里。"
   source: "8d61a71de590"
@@ -914,8 +914,8 @@ grass.obligations.claim-stage2-usdc.loss:
   text: "截至 2027 年 1 月 22 日（含当日）仍未领取的 Stage 2 份额全部归 Grass 所有；一旦所有份额都被领完，领取窗口可能提前关闭。"
   source: "bd617e4fca90"
 grass.obligations.claim-stage2-usdc.how:
-  text: "用你在 Stage 2 期间使用的账户登录 Grass 控制面板，激活 Grass Wallet，打开 Allocation 标签页并确认。只在 app.grass.io 上领取。没有 Stage 2 积分？请将此提醒设为静音。"
-  source: "66ab576e1387"
+  text: "用你在 Stage 2 期间使用的账户登录 Grass 控制面板，激活 Grass Wallet，打开 Allocation 标签页并确认。只在 Grass 官方网站领取，请通过此卡片上的链接打开。没有 Stage 2 积分？请将此提醒设为静音。"
+  source: "636a53e02819"
 grass.disclosure.sells:
   text: "用于网页抓取的带宽。Grass 通过你的住宅网络转发公开网页抓取请求，以构建用于 AI 训练的数据集。"
   source: "da10595ee245"
@@ -1190,8 +1190,8 @@ idlepay.docker.env.IDLEPAY_KEY.label:
   text: "接入密钥"
   source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "先确认你的邮箱，再登录 IdlePay 控制面板。打开设备页面，填写 <b>Enrollment keys</b> 并点击 Create。密钥以 <code>ipk_</code> 开头，且只显示一次。一个密钥可以关联多台机器；每个容器占用它的一次使用次数。密钥只在首次启动时读取，之后登录信息保存在卷中。还没有账户？通过 <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a> 注册"
-  source: "1aa877fb50cd"
+  text: "先确认你的邮箱，再登录 IdlePay 控制面板。打开设备页面，填写 <b>Enrollment keys</b> 并点击 Create。密钥以 <code>ipk_</code> 开头，且只显示一次。一个密钥可以关联多台机器；每个容器占用它的一次使用次数。密钥只在首次启动时读取，之后登录信息保存在卷中。"
+  source: "cb430d585db6"
 idlepay.docker.setup:
   text: "在 IdlePay 仪表板的 Devices 下创建接入密钥。每台机器需要自己的卷：把卷复制到另一台机器会使同一个设备令牌从两个 IP 出现，IdlePay 会将其标记为克隆令牌。"
   source: "e6d2717a9588"
@@ -2408,8 +2408,8 @@ nodle.payment.frequency:
   text: "持续"
   source: "04f13cecbc50"
 nodle.cashout.notes:
-  text: "NODL 存放在应用自带的 ZKsync Era 钱包中；可在应用内或 ZKsync Era 区块浏览器上查看。Nodle 已离开其 Polkadot 平行链，Polkadot 到 ZKsync 的跨链桥已于 2025 年 12 月 31 日关闭，因此仍在 Polkadot 一侧的 NODL 已无法再转到 ZKsync。"
-  source: "cd2b7f7914f7"
+  text: "在 Nodle 应用中提现。NODL 存放在应用自带的 ZKsync Era 钱包中；可在应用内或 ZKsync Era 区块浏览器上查看。Nodle 已离开其 Polkadot 平行链，Polkadot 到 ZKsync 的跨链桥已于 2025 年 12 月 31 日关闭，因此仍在 Polkadot 一侧的 NODL 已无法再转到 ZKsync。"
+  source: "1de691823f55"
 nodle.payout.notes:
   text: "你的 NODL 存放在 Nodle 应用自己的钱包中，位于 ZKsync Era。CashPilot 无法看到该钱包的地址。"
   source: "796d67192f5f"
@@ -2837,8 +2837,8 @@ proxybase-xyz.docker.env.PROXYBASE_BACKEND.label:
   text: "后端 API URL"
   source: "b5e52c6b16d5"
 proxybase-xyz.docker.env.PROXYBASE_BACKEND.description:
-  text: "覆盖后端 API URL（默认为 https://api.proxybase.xyz）"
-  source: "c86a425db04b"
+  text: "覆盖后端 API URL"
+  source: "5bdf7d03dfe6"
 proxybase-xyz.docker.setup:
   text: "容器在首次启动时自动完成初始化：生成一个 secp256k1 钱包（BIP-39），通过 ECDSA 挑战-响应进行认证，并以仅直连模式开始出售带宽。所有状态（钱包、会话令牌、卖家配置）都保存在 <code>proxybase-data</code> 卷中。首次运行时请查看容器日志以获取钱包地址。使用 <code>--upstream</code> 添加外部代理转售路径。\n"
   source: "687c4243b292"
@@ -2852,8 +2852,8 @@ proxybase-xyz.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
 proxybase-xyz.cashout.notes:
-  text: "通过 <code>proxybase-cli seller payout create</code> 锁定收益，以 Tempo Chain 上的 USDC 到账（Tempo MPP）。可付到任何你持有密钥的 EVM 地址（Tempo 是 EVM 链），无需签名；在钱包中添加 Tempo 网络即可看到 USDC。如果钱包仍然没有显示，需要手动添加 Tempo USDC 代币：按 Proxybase 提供的合约地址导入，并在信任余额之前核对该地址。"
-  source: "c3daffcb3fa4"
+  text: "卖家没有网页账户：请用 ProxyBase CLI 提现。通过 <code>proxybase-cli seller payout create</code> 锁定收益，以 Tempo Chain 上的 USDC 到账（Tempo MPP）。可付到任何你持有密钥的 EVM 地址（Tempo 是 EVM 链），无需签名；在钱包中添加 Tempo 网络即可看到 USDC。如果钱包仍然没有显示，需要手动添加 Tempo USDC 代币：按 Proxybase 提供的合约地址导入，并在信任余额之前核对该地址。"
+  source: "cb302e9c1af9"
 proxybase-xyz.payout.notes:
   text: "客户端在首次运行时会创建自己的钱包。"
   source: "e4a9ee1e1f5c"
@@ -2906,8 +2906,8 @@ proxylite.docker.env.USER_ID.label:
   text: "用户 ID"
   source: "7967e089a7b9"
 proxylite.docker.env.USER_ID.description:
-  text: "登录 ProxyLite 控制面板 → 你的 User ID 显示在仪表板主页上你的邮箱旁边。还没有账户？请通过 <a href=\"https://proxylite.ru/?r=KMUPRZIZ\">proxylite.ru/?r=KMUPRZIZ</a> 注册"
-  source: "36bfbcb98154"
+  text: "登录 ProxyLite 控制面板 → 你的 User ID 显示在仪表板主页上你的邮箱旁边。"
+  source: "332deae4a379"
 proxylite.earnings.notes:
   text: "住宅 IP 收益更高。接受 VPS/数据中心网络，但费率较低。"
   source: "d4c0149d1143"
@@ -2969,8 +2969,8 @@ proxyrack.docker.env.UUID.description:
   text: "每台设备唯一的 64 位十六进制 ID。生成命令：cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1"
   source: "5de5d7264318"
 proxyrack.docker.env.API_KEY.description:
-  text: "登录 ProxyRack 控制面板 → API Key 显示在仪表板主页上（如果提供，会自动注册设备）。还没有账户？请通过 <a href=\"https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn\">peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn</a> 注册"
-  source: "1828492ae022"
+  text: "登录 ProxyRack 控制面板 → API Key 显示在仪表板主页上（如果提供，会自动注册设备）。"
+  source: "bc847fa10cf2"
 proxyrack.docker.env.DEVICE_NAME.description:
   text: "设备在仪表板中显示的易记名称"
   source: "df01af60b81c"
@@ -3047,8 +3047,8 @@ repocket.docker.env.RP_API_KEY.label:
   text: "API 密钥（UUIDv4，不是密码）"
   source: "97ec806e0e5a"
 repocket.docker.env.RP_API_KEY.description:
-  text: "你的 Repocket API 密钥 — 登录 Repocket 控制面板，复制 Bandwidth sharing 页面上“Use this API key with Docker”下显示的 API 密钥（它不是你的账户密码）。还没有账户？请通过 <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a> 注册"
-  source: "f2a1eb6e3863"
+  text: "你的 Repocket API 密钥 — 登录 Repocket 控制面板，复制 Bandwidth sharing 页面上“Use this API key with Docker”下显示的 API 密钥（它不是你的账户密码）。"
+  source: "9e395d254b68"
 repocket.earnings.notes:
   text: "住宅 IP 收益更高。接受 VPS/数据中心 IP，但费率较低。"
   source: "aca747392709"
@@ -4115,8 +4115,8 @@ uprock.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
 uprock.cashout.notes:
-  text: "UPT 代币，250 UPT 起可提现到 Solana 钱包，需开启双重认证。提现需支付手续费。"
-  source: "9a70ab978908"
+  text: "在 UpRock 应用中依次点“Wallet”和“Withdraw”提现。UPT 代币，250 UPT 起可提现到 Solana 钱包，需开启双重认证。提现需支付手续费。"
+  source: "bdd272a48663"
 uprock.payout.notes:
   text: "尚未确定：CashPilot 尚未核实此服务把你的收益存放在哪里。"
   source: "8d61a71de590"
@@ -4166,8 +4166,8 @@ urnetwork.docker.env.UR_PASSWORD.label:
   text: "密码"
   source: "e7cf3ef4f17c"
 urnetwork.docker.env.UR_USER_AUTH.description:
-  text: "你的 URnetwork 账户邮箱。通过 Google/Apple 登录创建的账户需要先设置密码。还没有账户？请通过 <a href=\"https://ur.io/c?bonus=1Q3G19\" target=\"_blank\">ur.io/c?bonus=1Q3G19</a> 注册"
-  source: "d15533056fb7"
+  text: "你的 URnetwork 账户邮箱。通过 Google/Apple 登录创建的账户需要先设置密码。"
+  source: "c5f935bfde01"
 urnetwork.docker.env.UR_PASSWORD.description:
   text: "你的 URnetwork 账户密码（不含空格）。由提供者程序的 auth-provide 登录使用；之后会话保存在数据卷中。"
   source: "e8c9783f68ce"
@@ -4412,8 +4412,8 @@ antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.label:
   text: "启动时更新客户端"
   source: "616d6fc47d1b"
 antgain.docker.env.ANTGAIN_API_KEY.description:
-  text: "登录 AntGain 控制面板，在 Account Settings 中找到 <b>API Key</b>。如果还没有，点击 <b>Generate API Key</b>，然后复制它。像对待密码一样保密。如果你重新生成了密钥，请用新密钥重新部署每个 AntGain 容器，并保留其卷。还没有账户？通过 <a href=\"https://link.antgain.app/L3R06636\">link.antgain.app/L3R06636</a> 注册"
-  source: "cf65cf046f19"
+  text: "登录 AntGain 控制面板，在 Account Settings 中找到 <b>API Key</b>。如果还没有，点击 <b>Generate API Key</b>，然后复制它。像对待密码一样保密。如果你重新生成了密钥，请用新密钥重新部署每个 AntGain 容器，并保留其卷。"
+  source: "841c2507bdfd"
 antgain.docker.env.ANTGAIN_DOCKER_AUTO_UPDATE.description:
   text: "保持为 0。在 CashPilotClub 中，启动时的更新无法写入客户端（容器没有以 root 身份写入的覆盖权限），所以设为 1 只会在日志中记录一次失败的更新。AntGain 仍然可以更新正在运行的客户端。"
   source: "268a96979c09"

@@ -4384,8 +4384,8 @@
     "source": "a0264cd54509"
   },
   "app.rating.cited_html": {
-    "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">fonte</a>, verificada em {date}",
-    "source": "5b1efa632ea7"
+    "text": "{source}, verificada em {date}",
+    "source": "18f50dc87c29"
   },
   "app.rating.how": {
     "text": "Como avaliamos",
@@ -4402,6 +4402,10 @@
   "app.rating.pros": {
     "text": "Prós ({n})",
     "source": "ed3888d16a04"
+  },
+  "app.rating.source_word": {
+    "text": "fonte",
+    "source": "41cf6794ba42"
   },
   "app.rating.thin": {
     "text": "Evidências escassas: {n, plural, one {# critério não verificado} other {# critérios não verificados}}.",

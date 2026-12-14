@@ -4384,8 +4384,8 @@
     "source": "a0264cd54509"
   },
   "app.rating.cited_html": {
-    "text": "<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">स्रोत</a>, {date} को जाँचा गया",
-    "source": "5b1efa632ea7"
+    "text": "{source}, {date} को जाँचा गया",
+    "source": "18f50dc87c29"
   },
   "app.rating.how": {
     "text": "हम ग्रेड कैसे देते हैं",
@@ -4402,6 +4402,10 @@
   "app.rating.pros": {
     "text": "ख़ूबियाँ ({n})",
     "source": "ed3888d16a04"
+  },
+  "app.rating.source_word": {
+    "text": "स्रोत",
+    "source": "41cf6794ba42"
   },
   "app.rating.thin": {
     "text": "कमज़ोर सबूत: {n, plural, one {# मापदंड} other {# मापदंड}} बिना जाँचे।",

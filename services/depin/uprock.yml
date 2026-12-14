@@ -2,7 +2,7 @@ name: Uprock
 slug: uprock
 category: depin
 status: active
-website: https://uprock.com
+website: https://link.uprock.com/i/33e8492e
 description: >
   Uprock is a DePIN (Decentralized Physical Infrastructure Network) platform that
   lets you earn cryptocurrency by sharing your internet connection. Part of the
@@ -48,11 +48,10 @@ earnings:
   notes: "Crypto/token-based earnings. No official Docker image — browser extension is the primary client."
 
 cashout:
-  method: redirect
-  dashboard_url: "https://uprock.com"
+  method: manual
   min_amount: 250.0
   currency: UPT
-  notes: "UPT tokens, withdrawn to a Solana wallet from 250 UPT, with two-factor authentication on. A withdrawal fee applies."
+  notes: "Withdraw in the UpRock app, under Wallet, then Withdraw. UPT tokens go to a Solana wallet from 250 UPT, with two-factor authentication on. A withdrawal fee applies."
 
 platforms: [browser-extension, android]
 

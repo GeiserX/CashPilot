@@ -2,7 +2,7 @@ name: Blockcast (BEACON)
 slug: blockcast
 category: depin
 status: beta
-website: https://blockcast.network
+website: https://app.blockcast.network/?referral-code=GQ5pYd
 description: >-
   Blockcast BEACON is an outbound-only telemetry and reachability node for the
   Blockcast broadcast CDN network. It earns points only — Blockcast's docs
@@ -49,8 +49,10 @@ payment:
   frequency: "Points only (rewards coming soon)"
 
 cashout:
-  method: redirect
-  dashboard_url: "https://app.blockcast.network"
+  # No dashboard_url: the one we had was the referral signup itself, which an
+  # in-use account must never be sent back to, and no account path could be
+  # verified signed out. The notes say where the points are.
+  method: manual
   min_amount: null
   currency: USD
   notes: >-
@@ -83,7 +85,7 @@ disclosure:
     Low in BEACON-only mode (outbound-only, no inbound ports). RELAY mode opens
     ports 53, 80, 443, and 2268 and serves CDN traffic, so CashPilot refuses it.
   account_rules: >-
-    Register each BEACON at https://app.blockcast.network/?referral-code=GQ5pYd using the
+    Register each BEACON in the Blockcast app using the
     Hardware ID and Challenge Key printed by `blockcastd init`. Points start after 24 hours
     online.
 

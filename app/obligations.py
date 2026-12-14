@@ -298,10 +298,20 @@ def _settle(
     return item
 
 
+def account_url(svc: dict[str, Any]) -> str:
+    """The page an account in use opens: cashout.dashboard_url, or nothing.
+
+    Never the website or signup_url: for a referral provider those are the
+    referral link, which is for someone with no account yet. app.js
+    accountLink() is the same rule; tests/test_account_link.py holds the two to
+    it on every catalog entry."""
+    cashout = svc.get("cashout") if isinstance(svc.get("cashout"), dict) else {}
+    return str(cashout.get("dashboard_url") or "")
+
+
 def _rule_items(svc: dict[str, Any], facts: ServiceFacts, state: dict, today: date, out: Evaluation) -> list[Item]:
     slug, name = svc["slug"], svc.get("name") or svc["slug"]
-    cashout = svc.get("cashout") if isinstance(svc.get("cashout"), dict) else {}
-    default_url = cashout.get("dashboard_url") or svc.get("website") or ""
+    default_url = account_url(svc)
     items: list[Item] = []
     for rule in svc.get("obligations") or []:
         rid = rule["id"]
@@ -395,7 +405,7 @@ def _cashout_item(svc: dict[str, Any], facts: ServiceFacts, state: dict, today: 
         title=t("obligations.cash_out.title", name=name),
         loss=t("obligations.cash_out.loss"),
         how=str(cashout.get("notes") or "").strip(),
-        url=cashout.get("dashboard_url") or svc.get("website") or "",
+        url=account_url(svc),
         occurrence=start.isoformat(),
         stage="ready" if (today - start).days < CASHOUT_STILL_READY_DAYS else "still-ready",
         balance=facts.balance,
