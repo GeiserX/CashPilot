@@ -63,13 +63,42 @@ def test_the_stacked_tables_hide_their_head_from_sight_only():
         assert bodies, table
 
 
+def _reaches_a_tidy_head(part: str) -> bool:
+    """Whether a selector could match the thead of a .fleet-table.tidy: a bare
+    thead or table thead, or a .fleet-table head that does not exclude .tidy."""
+    m = re.fullmatch(r"(.*?)\s*\bthead", part)
+    if not m:
+        return False
+    table = m.group(1).strip()
+    if table in ("", "table", "*"):
+        return True
+    return ".fleet-table" in table and ":not(.tidy)" not in table
+
+
+def _tidy_heads_clipped_above_768px(css: str) -> list[str]:
+    return [
+        part
+        for block in _media_block(css, "(max-width: 1100px)")
+        for parts, body in _rules(block)
+        if "position: absolute" in body or "clip:" in body
+        for part in parts
+        if _reaches_a_tidy_head(part)
+    ]
+
+
 def test_tidy_fleet_tables_keep_a_visible_head_down_to_768px():
     """.fleet-table.tidy keeps a visible header row between 769 and 1100 px,
-    so the 1100 px sr-only rule for the other fleet tables must not reach it."""
-    for block in _media_block(CSS, "(max-width: 1100px)"):
-        for parts, body in _rules(block):
-            if "position: absolute" in body:
-                assert ".fleet-table thead" not in parts, parts
+    so no sr-only clip in the 1100 px block may reach its head."""
+    assert _tidy_heads_clipped_above_768px(CSS) == []
+
+
+def test_the_tidy_guard_catches_any_clip_that_reaches_a_tidy_head():
+    clip = "{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }"
+    for selector in (".fleet-table.tidy thead", ".fleet-table thead", "table thead", "thead"):
+        planted = CSS + f"\n@media (max-width: 1100px) {{\n  {selector} {clip}\n}}\n"
+        assert _tidy_heads_clipped_above_768px(planted) == [selector], selector
+    kept = CSS + f"\n@media (max-width: 1100px) {{\n  .fleet-table:not(.tidy) thead, .payout-table thead {clip}\n}}\n"
+    assert _tidy_heads_clipped_above_768px(kept) == []
 
 
 def test_the_guard_catches_a_planted_display_none():
