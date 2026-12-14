@@ -10,18 +10,17 @@ pub mod upgrade;
 pub use fernet::{
     DataKeyCopy, ENC_PREFIX, EncryptionKeyStatus, FERNET_KEY_FILENAME, FernetError, FernetKey,
     KeySource, KeyVerifyOutcome, ResolvedKey, encryption_key_status, encryption_key_value,
-    is_secret_config_key, remove_data_folder_key, resolve_fernet_key, resolve_fernet_key_for_db,
+    is_secret_config_key, remove_data_folder_key, resolve_fernet_key_for_db,
     verify_encryption_key_matches,
 };
 pub use store::{
-    MigrationRecord, OpenOptions, OpenReport, SERVER_DB_FILENAME, ServerStore, SqliteErrorKind,
-    StoreError,
+    MigrationRecord, OpenOptions, OpenReport, SERVER_DB_FILENAME, ServerStore, StoreError,
 };
 #[cfg(feature = "fault-injection")]
 pub use upgrade::UpgradeFault;
 pub use upgrade::{INERT_CONFIG_KEYS, UpgradeReport, upgrade_to_v4};
 
-use std::{collections::HashSet, error::Error, fmt, path::Path, time::Duration};
+use std::{collections::HashSet, error::Error, fmt, fs, io, path::Path, time::Duration};
 
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
@@ -56,6 +55,70 @@ pub enum CredentialMigration {
     RequireConversion,
 }
 
+/// Redacted SQLite error kind — exposes the SQLite error code and OS errno class
+/// without leaking trigger text or column values (N9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SqliteErrorKind {
+    pub code: Option<rusqlite::ErrorCode>,
+    pub extended: Option<i32>,
+    pub os_kind: Option<io::ErrorKind>,
+}
+
+impl SqliteErrorKind {
+    /// Construct a redacted error kind, probing the OS error kind for `path` when SQLite
+    /// reports an open/I/O/permission failure.
+    pub fn from_error_for_path(err: &rusqlite::Error, path: &Path) -> Self {
+        let mut kind = Self::from(err);
+        if kind.os_kind.is_none()
+            && matches!(
+                kind.code,
+                Some(
+                    rusqlite::ErrorCode::CannotOpen
+                        | rusqlite::ErrorCode::SystemIoFailure
+                        | rusqlite::ErrorCode::ReadOnly
+                        | rusqlite::ErrorCode::NotFound
+                        | rusqlite::ErrorCode::PermissionDenied
+                )
+            )
+            && let Err(io_err) = fs::File::open(path)
+        {
+            kind.os_kind = Some(io_err.kind());
+        }
+        kind
+    }
+}
+
+impl From<&rusqlite::Error> for SqliteErrorKind {
+    fn from(err: &rusqlite::Error) -> Self {
+        let (code, extended) = match err.sqlite_error() {
+            Some(ffi) => (Some(ffi.code), Some(ffi.extended_code)),
+            None => (err.sqlite_error_code(), None),
+        };
+        let os_kind = match code {
+            Some(rusqlite::ErrorCode::PermissionDenied) => Some(io::ErrorKind::PermissionDenied),
+            Some(rusqlite::ErrorCode::NotFound) => Some(io::ErrorKind::NotFound),
+            _ => None,
+        };
+        Self {
+            code,
+            extended,
+            os_kind,
+        }
+    }
+}
+
+impl fmt::Display for SqliteErrorKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SQLite operation failed")?;
+        match (self.code, self.os_kind) {
+            (Some(code), Some(os)) => write!(f, " ({code:?}, os: {os:?})"),
+            (Some(code), None) => write!(f, " ({code:?})"),
+            (None, Some(os)) => write!(f, " (os: {os:?})"),
+            (None, None) => Ok(()),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum MigrationError {
     CredentialConversionUnavailable,
@@ -63,7 +126,7 @@ pub enum MigrationError {
     UnsupportedVersion(i32),
     UnsupportedWorkers,
     Interrupted,
-    Sqlite(rusqlite::Error),
+    Sqlite(SqliteErrorKind),
 }
 
 impl fmt::Display for MigrationError {
@@ -74,24 +137,17 @@ impl fmt::Display for MigrationError {
             Self::UnsupportedVersion(version) => write!(f, "unsupported schema version {version}"),
             Self::UnsupportedWorkers => write!(f, "cannot safely rebuild legacy workers"),
             Self::Interrupted => write!(f, "migration interrupted before commit"),
-            // SQLite errors can contain trigger text supplied by the database.
-            Self::Sqlite(_) => write!(f, "SQLite operation failed"),
+            // SQLite errors can contain trigger text supplied by the database; emit code + OS kind only.
+            Self::Sqlite(kind) => write!(f, "{kind}"),
         }
     }
 }
 
-impl Error for MigrationError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Sqlite(error) => Some(error),
-            _ => None,
-        }
-    }
-}
+impl Error for MigrationError {}
 
 impl From<rusqlite::Error> for MigrationError {
     fn from(error: rusqlite::Error) -> Self {
-        Self::Sqlite(error)
+        Self::Sqlite(SqliteErrorKind::from(&error))
     }
 }
 
@@ -110,7 +166,8 @@ pub fn migrate(
     }
     // Treat the argument as a filename, without SQLite URI options.
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
-    let mut db = Connection::open_with_flags(path, flags)?;
+    let mut db = Connection::open_with_flags(path, flags)
+        .map_err(|e| MigrationError::Sqlite(SqliteErrorKind::from_error_for_path(&e, path)))?;
     db.busy_timeout(Duration::from_secs(5))?;
     version(&db)?;
     let pages: i64 = db.query_row("PRAGMA page_count", [], |row| row.get(0))?;
@@ -156,7 +213,7 @@ pub fn migrate(
     }
     tx.commit()?;
     db.close()
-        .map_err(|(_, error)| MigrationError::Sqlite(error))
+        .map_err(|(_, error)| MigrationError::Sqlite(SqliteErrorKind::from(&error)))
 }
 
 fn version(db: &Connection) -> Result<i32, MigrationError> {

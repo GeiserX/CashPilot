@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
 use cashpilot_store_server::{LEGACY_3X_SCHEMA_PIN, is_supported_reader_version};
 
-pub const SCHEMA_VERSION: i32 = cashpilot_store_server::ACCOUNTS_SCHEMA_VERSION;
+const TARGET_ACCOUNTS_VERSION: i32 = cashpilot_store_server::ACCOUNTS_SCHEMA_VERSION;
 
 #[derive(Debug)]
 pub enum Error {
@@ -77,7 +77,7 @@ pub fn upgrade(db: &mut Connection) -> Result<(), Error> {
         [],
     )?;
     if version == LEGACY_3X_SCHEMA_PIN {
-        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        tx.pragma_update(None, "user_version", TARGET_ACCOUNTS_VERSION)?;
     }
     tx.commit()?;
     Ok(())

@@ -14,8 +14,9 @@
 
 use std::fmt;
 use std::fs;
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use aes::Aes128;
@@ -29,6 +30,8 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
+
+use crate::SqliteErrorKind;
 
 type Aes128CbcEnc = cbc::Encryptor<Aes128>;
 type Aes128CbcDec = cbc::Decryptor<Aes128>;
@@ -106,6 +109,9 @@ pub enum FernetError {
         checked: usize,
         data_key_path: PathBuf,
     },
+    DatabaseCheckFailed {
+        sqlite: SqliteErrorKind,
+    },
     KeyMismatch {
         checked: usize,
         source: KeySource,
@@ -145,6 +151,11 @@ impl fmt::Display for FernetError {
                  in CASHPILOT_ENCRYPTION_KEY_FILE, {}, or CASHPILOT_ENCRYPTION_KEY; refusing to \
                  mint a new key (set CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS=true to start anyway)",
                 data_key_path.display()
+            ),
+            Self::DatabaseCheckFailed { sqlite } => write!(
+                f,
+                "cannot inspect existing database for encrypted credentials ({sqlite}); refusing \
+                 to mint or accept a key"
             ),
             Self::KeyMismatch {
                 checked,
@@ -407,13 +418,14 @@ pub fn encryption_key_status(resolved: &ResolvedKey) -> EncryptionKeyStatus {
     let data_copy = if !resolved.data_key_path.exists() {
         DataKeyCopy::None
     } else {
-        match read_key_file(&resolved.data_key_path)
-            .ok()
-            .and_then(|s| FernetKey::from_base64(&s).ok())
-        {
-            Some(stored) if stored == resolved.key => DataKeyCopy::Same,
-            Some(_) => DataKeyCopy::Different,
-            None => DataKeyCopy::Unreadable,
+        // N8: readable UTF-8 file with invalid or non-matching key is `Different` (matches Python
+        // app/database.py:455-462); only an I/O or non-UTF-8 error is `Unreadable`.
+        match read_key_file(&resolved.data_key_path) {
+            Ok(raw) => match FernetKey::from_base64(raw.trim()) {
+                Ok(stored) if stored == resolved.key => DataKeyCopy::Same,
+                _ => DataKeyCopy::Different,
+            },
+            Err(_) => DataKeyCopy::Unreadable,
         }
     };
     let reported_source = if resolved.source == KeySource::Generated {
@@ -477,34 +489,19 @@ pub fn remove_data_folder_key(resolved: &ResolvedKey) -> Result<(), FernetError>
     })
 }
 
-/// Resolve or generate the Fernet key using CashPilot 3.x precedence:
+/// Resolve or generate the Fernet key using CashPilot 3.x precedence, with M7/N1 pre-mint
+/// ciphertext protection against `db_path`:
 /// 1. `CASHPILOT_ENCRYPTION_KEY_FILE` (read via `read_key_file`; never falls back)
 /// 2. `<data_dir>/.fernet_key` (read via `read_key_file`; refuses if unreadable/corrupt)
 /// 3. `CASHPILOT_ENCRYPTION_KEY` (used as-is; never copied into `<data_dir>`)
-/// 4. Generate a fresh key and atomically persist to `<data_dir>/.fernet_key` (mode 0600)
+/// 4. Generate a fresh key and atomically persist to `<data_dir>/.fernet_key` with no-clobber (mode 0600)
 ///
-/// When `db_path` is provided and holds secret `enc:` values, step 4 refuses BEFORE writing any
-/// key file unless `accept_unreadable` is true (M7).
-pub fn resolve_fernet_key(
-    data_dir: &Path,
-    key_file_env: Option<&Path>,
-    key_env: Option<&str>,
-    allow_ephemeral: bool,
-) -> Result<ResolvedKey, FernetError> {
-    resolve_fernet_key_for_db(
-        data_dir,
-        None,
-        key_file_env,
-        key_env,
-        allow_ephemeral,
-        false,
-    )
-}
-
-/// Resolve the Fernet key with M7 pre-mint ciphertext protection against `db_path`.
+/// Before step 4 mints any key, `db_path` is checked: if it exists and holds secret `enc:` values,
+/// or if it exists and cannot be opened or scanned ("can't tell -> refuse", N1), startup refuses
+/// BEFORE writing any key file (unless `accept_unreadable` is true).
 pub fn resolve_fernet_key_for_db(
     data_dir: &Path,
-    db_path: Option<&Path>,
+    db_path: &Path,
     key_file_env: Option<&Path>,
     key_env: Option<&str>,
     allow_ephemeral: bool,
@@ -613,25 +610,25 @@ pub fn resolve_fernet_key_for_db(
         });
     }
 
-    // 4. M7: Before minting and writing a new key, refuse if the database already holds secret
-    // `enc:` ciphertexts (unless CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS is set).
-    if !accept_unreadable
-        && let Some(db_file) = db_path
-        && db_file.is_file()
-        && let Ok(conn) = Connection::open_with_flags(db_file, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        && let Ok(ciphertexts) = collect_stored_ciphertexts(&conn)
-        && !ciphertexts.is_empty()
-    {
-        return Err(FernetError::MissingKeyForExistingCiphertexts {
-            checked: ciphertexts.len(),
-            data_key_path,
-        });
+    // 4. M7 + N1 ("can't tell -> refuse"): Before minting and writing a new key, check db_path.
+    // If db_path exists and cannot be opened/scanned, OR holds any secret `enc:` values, refuse
+    // BEFORE writing any key file (unless CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS is set).
+    if !accept_unreadable {
+        match check_db_ciphertexts(db_path)? {
+            Some(ciphertexts) if !ciphertexts.is_empty() => {
+                return Err(FernetError::MissingKeyForExistingCiphertexts {
+                    checked: ciphertexts.len(),
+                    data_key_path,
+                });
+            }
+            _ => {}
+        }
     }
 
-    // Mint a fresh key and atomically persist to <data_dir>/.fernet_key (mode 0600, fsynced).
+    // Mint a fresh key and persist to <data_dir>/.fernet_key with no-clobber (N4, mode 0600, fsynced).
     let key = FernetKey::generate()?;
     match write_key_file(&data_key_path, key.as_base64()) {
-        Ok(()) => Ok(ResolvedKey {
+        Ok(WriteKeyOutcome::Written) => Ok(ResolvedKey {
             key,
             source: KeySource::Generated,
             warnings,
@@ -640,6 +637,31 @@ pub fn resolve_fernet_key_for_db(
             external_file_path: None,
             env_key_matches: false,
         }),
+        Ok(WriteKeyOutcome::AlreadyExists) => {
+            // Another process created .fernet_key concurrently (N4): re-read it, never clobber.
+            let raw = read_key_file(&data_key_path).map_err(|e| FernetError::DataKeyUnusable {
+                reason: e.to_string(),
+            })?;
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err(FernetError::DataKeyUnusable {
+                    reason: "existing key file is empty".to_owned(),
+                });
+            }
+            let existing =
+                FernetKey::from_base64(trimmed).map_err(|_| FernetError::DataKeyUnusable {
+                    reason: "not a valid Fernet key".to_owned(),
+                })?;
+            Ok(ResolvedKey {
+                key: existing,
+                source: KeySource::Data,
+                warnings,
+                ephemeral: false,
+                data_key_path,
+                external_file_path: None,
+                env_key_matches: false,
+            })
+        }
         Err(_reason) if allow_ephemeral => {
             warnings.push(
                 "Running with an ephemeral credential-encryption key because CASHPILOT_ALLOW_EPHEMERAL_KEY is set."
@@ -659,53 +681,109 @@ pub fn resolve_fernet_key_for_db(
     }
 }
 
-/// Atomically write a secret key file: write temp file with mode 0600, fsync file, rename,
-/// then fsync parent directory (m2).
-fn write_key_file(path: &Path, encoded: &str) -> Result<(), String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WriteKeyOutcome {
+    Written,
+    AlreadyExists,
+}
+
+static TMP_KEY_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Write a secret key file with no-clobber semantics (N4, m2):
+/// write a temp file with mode 0600, fsync it, `hard_link` into place (failing with
+/// `AlreadyExists` rather than overwriting), unlink the temp file, then fsync parent dir.
+/// Falls back to `O_EXCL` (`create_new(true)`) if `hard_link` is unsupported on the filesystem.
+fn write_key_file(path: &Path, encoded: &str) -> Result<WriteKeyOutcome, String> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent).map_err(|e| e.kind().to_string())?;
-    let tmp_path = parent.join(format!("{FERNET_KEY_FILENAME}.tmp.{}", std::process::id()));
+    let seq = TMP_KEY_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = parent.join(format!(
+        "{FERNET_KEY_FILENAME}.tmp.{}.{seq}",
+        std::process::id()
+    ));
 
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp_path)
-            .map_err(|e| e.kind().to_string())?;
-        file.write_all(encoded.as_bytes())
-            .map_err(|e| e.kind().to_string())?;
-        file.sync_all().map_err(|e| e.kind().to_string())?;
-        fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600))
-            .map_err(|e| e.kind().to_string())?;
-    }
-    #[cfg(not(unix))]
-    {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&tmp_path)
-            .map_err(|e| e.kind().to_string())?;
-        file.write_all(encoded.as_bytes())
-            .map_err(|e| e.kind().to_string())?;
-        file.sync_all().map_err(|e| e.kind().to_string())?;
-    }
+    let write_to = |target: &Path| -> io::Result<()> {
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts.open(target)?;
+        file.write_all(encoded.as_bytes())?;
+        file.sync_all()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(target, fs::Permissions::from_mode(0o600))?;
+        }
+        Ok(())
+    };
 
-    if let Err(err) = fs::rename(&tmp_path, path) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(err.kind().to_string());
-    }
-    #[cfg(unix)]
-    {
-        if let Ok(dir) = fs::File::open(parent) {
-            let _ = dir.sync_all();
+    write_to(&tmp_path).map_err(|e| e.kind().to_string())?;
+    let link_res = fs::hard_link(&tmp_path, path);
+    let _ = fs::remove_file(&tmp_path);
+
+    match link_res {
+        Ok(()) => {
+            #[cfg(unix)]
+            if let Ok(dir) = fs::File::open(parent) {
+                let _ = dir.sync_all();
+            }
+            Ok(WriteKeyOutcome::Written)
+        }
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+            Ok(WriteKeyOutcome::AlreadyExists)
+        }
+        Err(_) => {
+            // Fallback for filesystems without hard_link support: O_EXCL direct create_new.
+            match write_to(path) {
+                Ok(()) => {
+                    #[cfg(unix)]
+                    if let Ok(dir) = fs::File::open(parent) {
+                        let _ = dir.sync_all();
+                    }
+                    Ok(WriteKeyOutcome::Written)
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                    Ok(WriteKeyOutcome::AlreadyExists)
+                }
+                Err(e) => Err(e.kind().to_string()),
+            }
         }
     }
-    Ok(())
+}
+
+/// Inspect `db_path` for stored `enc:` ciphertexts.
+/// - Returns `Ok(None)` ONLY when `db_path` definitely does not exist (`NotFound`).
+/// - Returns `Err(FernetError::DatabaseCheckFailed)` when `db_path` exists (or stat fails) and
+///   cannot be opened or scanned ("can't tell -> refuse", N1).
+fn check_db_ciphertexts(db_path: &Path) -> Result<Option<Vec<String>>, FernetError> {
+    match fs::symlink_metadata(db_path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(FernetError::DatabaseCheckFailed {
+                sqlite: SqliteErrorKind {
+                    code: None,
+                    extended: None,
+                    os_kind: Some(e.kind()),
+                },
+            });
+        }
+        Ok(_) => {}
+    }
+    let conn =
+        Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| {
+            FernetError::DatabaseCheckFailed {
+                sqlite: SqliteErrorKind::from_error_for_path(&e, db_path),
+            }
+        })?;
+    let ciphertexts =
+        collect_stored_ciphertexts(&conn).map_err(|e| FernetError::DatabaseCheckFailed {
+            sqlite: SqliteErrorKind::from(&e),
+        })?;
+    Ok(Some(ciphertexts))
 }
 
 /// Outcome of verifying the active encryption key against existing ciphertexts in the database.
@@ -720,22 +798,14 @@ pub enum KeyVerifyOutcome {
 }
 
 /// Verify that `resolved.key` decrypts at least one stored ciphertext in `db_path` (if any exist).
-/// Matches `app.database.verify_encryption_key_matches`.
+/// Refuses if an existing database cannot be opened or scanned ("can't tell -> refuse", N1).
 pub fn verify_encryption_key_matches(
     db_path: &Path,
     resolved: &ResolvedKey,
     accept_unreadable: bool,
 ) -> Result<KeyVerifyOutcome, FernetError> {
-    if !db_path.is_file() {
+    let Some(ciphertexts) = check_db_ciphertexts(db_path)? else {
         return Ok(KeyVerifyOutcome::NoneStored);
-    }
-    let Ok(conn) = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
-        // Broken database is reported by migration itself, matching Python app/database.py:410-413.
-        return Ok(KeyVerifyOutcome::NoneStored);
-    };
-    let ciphertexts = match collect_stored_ciphertexts(&conn) {
-        Ok(list) => list,
-        Err(_) => return Ok(KeyVerifyOutcome::NoneStored),
     };
     if ciphertexts.is_empty() {
         return Ok(KeyVerifyOutcome::NoneStored);
@@ -827,4 +897,28 @@ fn collect_stored_ciphertexts(conn: &Connection) -> rusqlite::Result<Vec<String>
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// N4: write_key_file never clobbers an existing .fernet_key (returns AlreadyExists).
+    #[test]
+    fn n4_write_key_file_never_clobbers_existing_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FERNET_KEY_FILENAME);
+        let first = FernetKey::generate().unwrap();
+        let second = FernetKey::generate().unwrap();
+
+        assert_eq!(
+            write_key_file(&path, first.as_base64()).unwrap(),
+            WriteKeyOutcome::Written
+        );
+        assert_eq!(
+            write_key_file(&path, second.as_base64()).unwrap(),
+            WriteKeyOutcome::AlreadyExists
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), first.as_base64());
+    }
 }
