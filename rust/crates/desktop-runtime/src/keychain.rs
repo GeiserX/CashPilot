@@ -54,6 +54,10 @@ pub const ALL_KEYCHAIN_ACCOUNTS: &[&str] = &[
     ACCOUNT_LEGACY_WORKER,
 ];
 
+/// `go-keyring@v0.2.8` Linux Secret Service constants.
+pub const LINUX_LOGIN_COLLECTION_PATH: &str = "/org/freedesktop/secrets/collection/login";
+pub const LINUX_SECRET_CONTENT_TYPE: &str = "text/plain; charset=utf8";
+
 /// `go-keyring@v0.2.8` macOS prefixes (`keyring_darwin.go:32-33`).
 pub const GO_KEYRING_HEX_PREFIX: &str = "go-keyring-encoded:";
 pub const GO_KEYRING_BASE64_PREFIX: &str = "go-keyring-base64:";
@@ -386,8 +390,20 @@ pub fn resolve_master_key(
         });
     }
 
-    // M3: Never treat a keychain lock, access-denied, or D-Bus/spawn failure as "no key".
-    if !matches!(kc_err, KeychainError::NotFound) {
+    // On platforms where the keychain is always present (macOS, Windows), any error
+    // other than NotFound means locked/denied -> refuse. On Linux, LockedOrDenied or
+    // InvalidEncoding refuses, while Unavailable (e.g. headless / dbus-run-session with
+    // no keyring) falls back to minting into the 0600 `.credential_key` file as Go does
+    // (internal/config/config.go:587-590, 615-619).
+    let refuse_without_ciphertext = if backend.is_always_present() {
+        !matches!(kc_err, KeychainError::NotFound)
+    } else {
+        !matches!(
+            kc_err,
+            KeychainError::NotFound | KeychainError::Unavailable(_)
+        )
+    };
+    if refuse_without_ciphertext {
         return Err(MasterKeyError::KeychainLocked(kc_err.to_string()));
     }
 
@@ -699,6 +715,21 @@ mod os_impl {
         rt.block_on(fut)
     }
 
+    async fn open_linux_collection<'a>(
+        ss: &'a SecretService<'a>,
+    ) -> Result<secret_service::Collection<'a>, KeychainError> {
+        if let Ok(all) = ss.get_all_collections().await
+            && let Some(login) = all
+                .into_iter()
+                .find(|c| c.collection_path.as_str() == LINUX_LOGIN_COLLECTION_PATH)
+        {
+            return Ok(login);
+        }
+        ss.get_default_collection()
+            .await
+            .map_err(|e| KeychainError::Unavailable(format!("default collection: {e}")))
+    }
+
     pub fn get(service: &str, account: &str) -> Result<Secret, KeychainError> {
         let svc = service.to_owned();
         let acct = account.to_owned();
@@ -706,10 +737,7 @@ mod os_impl {
             let ss = SecretService::connect(EncryptionType::Dh)
                 .await
                 .map_err(|e| KeychainError::Unavailable(format!("D-Bus Secret Service: {e}")))?;
-            let collection = ss
-                .get_default_collection()
-                .await
-                .map_err(|e| KeychainError::Unavailable(format!("default collection: {e}")))?;
+            let collection = open_linux_collection(&ss).await?;
             if collection.is_locked().await.unwrap_or(false) {
                 collection
                     .unlock()
@@ -748,10 +776,7 @@ mod os_impl {
             let ss = SecretService::connect(EncryptionType::Dh)
                 .await
                 .map_err(|e| KeychainError::Unavailable(format!("D-Bus Secret Service: {e}")))?;
-            let collection = ss
-                .get_default_collection()
-                .await
-                .map_err(|e| KeychainError::Unavailable(format!("default collection: {e}")))?;
+            let collection = open_linux_collection(&ss).await?;
             if collection.is_locked().await.unwrap_or(false) {
                 collection
                     .unlock()
@@ -760,7 +785,13 @@ mod os_impl {
             }
             let attrs = HashMap::from([("service", svc.as_str()), ("username", acct.as_str())]);
             collection
-                .create_item(&label, attrs, &secret_bytes, true, "text/plain")
+                .create_item(
+                    &label,
+                    attrs,
+                    &secret_bytes,
+                    true,
+                    LINUX_SECRET_CONTENT_TYPE,
+                )
                 .await
                 .map_err(|e| KeychainError::Unavailable(format!("create_item: {e}")))?;
             Ok(())
@@ -774,10 +805,7 @@ mod os_impl {
             let ss = SecretService::connect(EncryptionType::Dh)
                 .await
                 .map_err(|e| KeychainError::Unavailable(format!("D-Bus Secret Service: {e}")))?;
-            let collection = ss
-                .get_default_collection()
-                .await
-                .map_err(|e| KeychainError::Unavailable(format!("default collection: {e}")))?;
+            let collection = open_linux_collection(&ss).await?;
             if collection.is_locked().await.unwrap_or(false) {
                 collection
                     .unlock()

@@ -761,16 +761,37 @@ fn row28_m3_m8_keychain_seams_and_unavailable_never_mints() {
     .unwrap_err();
     assert!(matches!(err_linux_dbus, KeychainError::Unavailable(_)));
 
-    // 4. M3: Keychain Unavailable (e.g. D-Bus failure) is NEVER treated as "no key", even with 0 ciphertext!
-    let tmp = TempDir::new().unwrap();
-    let unavailable_kc = FakeKeychain {
+    // 4. M3: Headless Linux (Unavailable, no ciphertext) mints into 0600 .credential_key
+    //    (matching Go config.go:587-590, 615-619 so dbus-run-session CI passes),
+    //    while Unavailable WITH ciphertext ALWAYS refuses, and always-present OS (macOS/Windows) refuses!
+    let tmp_headless = TempDir::new().unwrap();
+    let linux_unavail_kc = FakeKeychain {
         unavailable: true,
         always_present: false,
         ..Default::default()
     };
-    let err = resolve_master_key(&unavailable_kc, tmp.path(), false, true).unwrap_err();
+    let minted_headless =
+        resolve_master_key(&linux_unavail_kc, tmp_headless.path(), false, true).unwrap();
+    assert_eq!(minted_headless.origin, KeyOrigin::Minted);
+    assert!(tmp_headless.path().join(".credential_key").is_file());
+
+    // Linux Unavailable WITH ciphertext -> REFUSE, never mint
+    let tmp_linux_ct = TempDir::new().unwrap();
+    let err_ct =
+        resolve_master_key(&linux_unavail_kc, tmp_linux_ct.path(), true, true).unwrap_err();
+    assert!(matches!(err_ct, MasterKeyError::RefusedNoMint { .. }));
+    assert!(!tmp_linux_ct.path().join(".credential_key").exists());
+
+    // macOS/Windows (always_present: true) Unavailable -> REFUSE even without ciphertext
+    let tmp = TempDir::new().unwrap();
+    let mac_unavail_kc = FakeKeychain {
+        unavailable: true,
+        always_present: true,
+        ..Default::default()
+    };
+    let err = resolve_master_key(&mac_unavail_kc, tmp.path(), false, true).unwrap_err();
     assert!(matches!(err, MasterKeyError::KeychainLocked(_)));
-    assert_eq!(unavailable_kc.set_count(), 0);
+    assert_eq!(mac_unavail_kc.set_count(), 0);
     assert!(!tmp.path().join(".credential_key").exists());
 
     // 5. Non-regular .credential_key (directory) is refused via read_key_file
