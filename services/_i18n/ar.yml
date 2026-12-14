@@ -1094,8 +1094,8 @@ honeygain.collector.credential_hint:
   text: "استخدم البريد الإلكتروني وكلمة المرور لحسابك في Honeygain."
   source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
-  text: "30% في وضع Honeygain"
-  source: "8ceb9f8116af"
+  text: "حتى 25% في وضع Honeygain"
+  source: "8d71464e9c90"
 honeygain.referral.bonus.referee:
   text: "مكافأة تسجيل بقيمة $3 مع هذا الرابط"
   source: "9ee5d2215305"

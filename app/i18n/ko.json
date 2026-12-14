@@ -9327,6 +9327,10 @@
     "text": "이 워커는 Podman에서 실행되는데, CashPilotClub은 아직 Podman에 차단벽을 설치할 수 없습니다. 따라서 수익 앱이 Podman 기본 네트워크에 있으며 LAN과 이 호스트에 접근할 수 있습니다.",
     "source": "5c515003b185"
   },
+  "fleet.fence.restarting": {
+    "text": "재시작 중이라 그대로 두었습니다: {names}. Docker가 각각을 이전 네트워크에서 계속 재시작합니다. 각각 다음에 배포할 때 옮겨집니다.",
+    "source": "d0b425ebf704"
+  },
   "fleet.fence.still_outside": {
     "text": "{slug}(인스턴스 하나가 아직 격리된 네트워크 밖에서 실행 중)",
     "source": "ac5a8fc7b8b0"

@@ -1094,8 +1094,8 @@ honeygain.collector.credential_hint:
   text: "ใช้อีเมลและรหัสผ่านบัญชี Honeygain"
   source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
-  text: "30% ในโหมด Honeygain"
-  source: "8ceb9f8116af"
+  text: "สูงสุด 25% ในโหมด Honeygain"
+  source: "8d71464e9c90"
 honeygain.referral.bonus.referee:
   text: "โบนัสสมัคร $3 เมื่อใช้ลิงก์นี้"
   source: "9ee5d2215305"

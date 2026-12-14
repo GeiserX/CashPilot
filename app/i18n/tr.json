@@ -9327,6 +9327,10 @@
     "text": "Bu worker, CashPilotClub'ın henüz bariyerle çeviremediği Podman üzerinde çalışıyor, bu yüzden kazanç uygulamaları Podman'ın varsayılan ağında duruyor ve LAN'ınıza ve bu ana makineye ulaşabilir.",
     "source": "5c515003b185"
   },
+  "fleet.fence.restarting": {
+    "text": "Yeniden başlatılıyor, bu yüzden dokunulmadı: {names}. Docker her birini eski ağında yeniden başlatmaya devam ediyor; her biri bir sonraki dağıtımında taşınır.",
+    "source": "d0b425ebf704"
+  },
   "fleet.fence.still_outside": {
     "text": "{slug} (bir örnek hâlâ yalıtılmış ağın dışında çalışıyor)",
     "source": "ac5a8fc7b8b0"

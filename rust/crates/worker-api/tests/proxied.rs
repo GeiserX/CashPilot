@@ -129,6 +129,32 @@ async fn lifecycle_and_checked_replacement_are_scoped_to_one_copy() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn shared_tunnel_deploy_keeps_peer_and_replaces_only_the_checked_copy() {
+    let a = app(json!({
+        "persist": true,
+        "copies": [{"slug":"peer","proxy_id":7,"container_id":"copy-b"}],
+        "observations": {
+            "demo/7": {"exit_ip":"192.0.2.8","country":"ES"},
+            "demo/8": {"exit_ip":"192.0.2.7","country":"FI"}
+        }
+    }));
+    let first = post(&a, "demo/7/deploy", deploy(), 200).await;
+    let mut replacement = deploy();
+    replacement["only_if_running"] = json!(true);
+    replacement["expected_container"] = first["container_id"].clone();
+    let second = post(&a, "demo/7/deploy", replacement.clone(), 200).await;
+    assert_ne!(first["container_id"], second["container_id"]);
+    assert_eq!(second["tunnel_id"], first["tunnel_id"]);
+    assert_eq!(second["exit"], json!({"ip":"192.0.2.8","country":"ES"}));
+    let stale = post(&a, "demo/7/deploy", replacement, 409).await;
+    assert_eq!(stale["detail"]["current_container"], second["container_id"]);
+    assert_eq!(
+        call(&a, "GET", "peer/7/deploy", Value::Null, 200).await,
+        json!({"expected_container":"copy-b"})
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn legacy_and_checked_target_errors() {
     let a = app(
         json!({"version":"v3.0.0","copies":[{"slug":"x","proxy_id":3,"container_id":"old","replace_on_start":true}]}),

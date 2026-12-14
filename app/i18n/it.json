@@ -9327,6 +9327,10 @@
     "text": "Questo worker gira su Podman, che CashPilotClub non sa ancora isolare con una barriera, quindi le sue app di guadagno stanno sulla rete predefinita di Podman e possono raggiungere la tua LAN e questo host.",
     "source": "5c515003b185"
   },
+  "fleet.fence.restarting": {
+    "text": "In riavvio, quindi lasciate così: {names}. Docker continua a riavviarle ciascuna sulla vecchia rete; ognuna si sposta la prossima volta che la distribuisci.",
+    "source": "d0b425ebf704"
+  },
   "fleet.fence.still_outside": {
     "text": "{slug} (un'istanza è ancora in esecuzione fuori dalla rete isolata)",
     "source": "ac5a8fc7b8b0"

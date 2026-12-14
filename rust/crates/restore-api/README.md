@@ -102,6 +102,9 @@ follow `app/main.py`, `app/deps.py`, `app/state_backup.py`, `app/database.py`,
 projects public English names, critical targets and literal named mounts
 from the pinned service YAML. Missing mounts disqualify the whole service.
 Tower cases cover prompts, restrictions, expiry, lineage, retries and outcomes.
+The [settings HTTP replay](../../compat/settings-http/README.md) compares
+complete preview responses and selection errors against ASGI. Successful
+receipts for both started and waiting workers are Tower-only checks.
 
 Simulation uses deterministic IDs, injected time and observations, and
 in-memory writes. It omits background timers, raw streams, archive processing,

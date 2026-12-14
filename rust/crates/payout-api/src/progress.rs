@@ -5,7 +5,7 @@ use axum::{
     extract::{Path, State},
 };
 use cashpilot_payout_store::{Recorded, server};
-use cashpilot_payouts::{Point, Projection, Rates, Tier, daily_rate, lifetime_earned, project};
+use cashpilot_payouts::{Point, Progress, Projection, Rates, Tier, daily_rate, lifetime_earned};
 use cashpilot_pricing::is_points;
 use chrono::NaiveDate;
 use rusqlite::{Connection, OptionalExtension};
@@ -79,6 +79,25 @@ fn recent(db: &Connection, slug: &str, today: NaiveDate) -> rusqlite::Result<(St
     Ok((unit, history))
 }
 
+fn legacy_progress(db: &Connection, slug: &str, today: NaiveDate) -> rusqlite::Result<Progress> {
+    // The latest balance has no cutoff. Its currency and rate use the recent
+    // series only, even if an older reading established a known balance.
+    let current_balance = db
+        .query_row(
+            "SELECT balance FROM earnings WHERE platform = ?1 ORDER BY date DESC, id DESC LIMIT 1",
+            [slug],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let (currency, history) = recent(db, slug, today)?;
+    Ok(Progress {
+        current_balance,
+        currency,
+        largest_balance: None,
+        daily_rate: daily_rate(&history),
+    })
+}
+
 pub(super) async fn show(
     State(app): State<Arc<App>>,
     caller: Role,
@@ -89,16 +108,12 @@ pub(super) async fn show(
     let policy = service.cashout;
     let today = (app.clock)().date_naive();
     let db = app.db()?;
-    // The latest balance has no cutoff. Its currency and rate use the recent
-    // series only, even if an older reading established a known balance.
-    let balance: Option<f64> = db
-        .query_row(
-            "SELECT balance FROM earnings WHERE platform = ?1 ORDER BY date DESC, id DESC LIMIT 1",
-            [&slug],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let (unit, history) = recent(&db, &slug, today)?;
+    let mapped = app.progress.get(&slug);
+    let progress = match mapped {
+        Some(snapshot) => snapshot.clone(),
+        None => legacy_progress(&db, &slug, today)?,
+    };
+    let balance = progress.current_balance;
     let confirmed = server::list(&db, &slug, true)?;
     let since: Option<String> = if policy.min_after_first.is_some() && !confirmed.is_empty() {
         db.query_row(
@@ -125,7 +140,7 @@ pub(super) async fn show(
         Tier::FirstOrUnknown
     };
 
-    let unit = policy.payout_currency(&unit);
+    let unit = policy.payout_currency(&progress.currency);
     let currency = (!unit.is_empty()).then_some(unit.as_str());
     let declared = policy.currency.trim().to_uppercase();
     let declared = (!declared.is_empty()).then_some(declared.as_str());
@@ -151,23 +166,22 @@ pub(super) async fn show(
         usd_per_token: &tokens,
     };
     let minimum = policy.min_payout_in(&unit, tier, rates);
-    let estimate = project(
-        Some(balance.unwrap_or_default()),
-        Some(policy),
-        &unit,
-        tier,
-        daily_rate(&history),
-        rates,
-    );
-    let current = balance.map(|b| format!("{b:.12}").parse::<f64>().unwrap_or(b));
-    Ok(Json(json!({
+    let estimate = progress.project(policy, tier, rates);
+    let rounded = |b: f64| format!("{b:.12}").parse::<f64>().unwrap_or(b);
+    let current = balance.map(rounded);
+    let mut response = json!({
         "slug":slug, "current_balance":current, "balance_known":balance.is_some(),
         "balance_currency":currency,
         "record_currency":if policy.prefer_payout_currency { declared } else { None },
         "min_amount":minimum, "min_amount_exclusive":policy.min_exclusive,
         "min_amount_currency":minimum.and(currency).or(declared),
-        "comparable":minimum.is_some() || policy.min_payout(Tier::FirstOrUnknown).is_none(),
+        "comparable":progress.largest_balance.is_none()
+            && (minimum.is_some() || policy.min_payout(Tier::FirstOrUnknown).is_none()),
         "lifetime_earned":lifetime.earned,"confirmed_payout_count":lifetime.confirmed_count,
         "projection":projection(estimate, service.notes)
-    })))
+    });
+    if mapped.is_some() {
+        response["projection_balance"] = json!(progress.projection_balance().map(rounded));
+    }
+    Ok(Json(response))
 }

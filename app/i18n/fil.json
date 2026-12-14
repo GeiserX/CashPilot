@@ -9327,6 +9327,10 @@
     "text": "Tumatakbo sa Podman ang worker na ito, na hindi pa kayang lagyan ng bakod ng CashPilotClub, kaya nasa default network ng Podman ang mga earner app nito at kaya nilang abutin ang LAN mo at ang host na ito.",
     "source": "5c515003b185"
   },
+  "fleet.fence.restarting": {
+    "text": "Nagre-restart, kaya hinayaan muna: {names}. Patuloy itong nire-restart ng Docker sa dating network nito; lilipat ang bawat isa sa susunod na i-deploy mo ito.",
+    "source": "d0b425ebf704"
+  },
   "fleet.fence.still_outside": {
     "text": "{slug} (may instance pang tumatakbo sa labas ng isolated network)",
     "source": "ac5a8fc7b8b0"

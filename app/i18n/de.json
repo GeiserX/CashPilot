@@ -9327,6 +9327,10 @@
     "text": "Dieser Worker läuft auf Podman, das CashPilotClub noch nicht absperren kann, daher liegen seine Verdienst-Apps im Standardnetzwerk von Podman und können dein LAN und diesen Host erreichen.",
     "source": "5c515003b185"
   },
+  "fleet.fence.restarting": {
+    "text": "Wird neu gestartet, daher nicht angetastet: {names}. Docker startet jede immer wieder im alten Netzwerk neu; jede wechselt, wenn du sie das nächste Mal bereitstellst.",
+    "source": "d0b425ebf704"
+  },
   "fleet.fence.still_outside": {
     "text": "{slug} (eine Instanz läuft noch außerhalb des isolierten Netzwerks)",
     "source": "ac5a8fc7b8b0"

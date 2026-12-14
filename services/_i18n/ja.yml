@@ -1094,8 +1094,8 @@ honeygain.collector.credential_hint:
   text: "Honeygain アカウントのメールアドレスとパスワードを使用してください。"
   source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
-  text: "Honeygain モードで 30%"
-  source: "8ceb9f8116af"
+  text: "Honeygain モードで最大 25%"
+  source: "8d71464e9c90"
 honeygain.referral.bonus.referee:
   text: "このリンクで $3 の登録ボーナス"
   source: "9ee5d2215305"

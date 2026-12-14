@@ -9327,6 +9327,10 @@
     "text": "Este worker roda no Podman, que o CashPilotClub ainda não consegue cercar com a barreira, então seus apps de renda ficam na rede padrão do Podman e podem alcançar sua LAN e este host.",
     "source": "5c515003b185"
   },
+  "fleet.fence.restarting": {
+    "text": "Reiniciando, então foram deixados como estão: {names}. O Docker continua reiniciando cada um na rede antiga; cada um muda na próxima vez que você o implantar.",
+    "source": "d0b425ebf704"
+  },
   "fleet.fence.still_outside": {
     "text": "{slug} (uma instância ainda está rodando fora da rede isolada)",
     "source": "ac5a8fc7b8b0"
