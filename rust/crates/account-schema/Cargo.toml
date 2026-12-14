@@ -6,8 +6,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+cashpilot-store-server = { path = "../store-server" }
 rusqlite = { version = "0.37", features = ["bundled"] }
 
 [dev-dependencies]
-cashpilot-store-server = { path = "../store-server" }
 tempfile = "3"

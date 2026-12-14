@@ -12,7 +12,7 @@ use cashpilot_readings::{self as readings, load_server, write_server};
 use cashpilot_scheduler::{
     Action, Clock, CollectionHealth, Config, Outcome, Restored, Run, Scheduler,
 };
-use cashpilot_store_server::SCHEMA_VERSION;
+use cashpilot_store_server::{LEGACY_3X_SCHEMA_PIN, is_supported_account_version};
 use rusqlite::{Connection, OptionalExtension, params};
 
 pub type Rates = BTreeMap<String, f64>;
@@ -75,7 +75,7 @@ pub fn run_account_batch(
 ) -> Result<Batch, account_readings::Error> {
     // Check before querying account_id, which does not exist on v21.
     let version: i32 = db.query_row("PRAGMA main.user_version", [], |row| row.get(0))?;
-    if !matches!(version, cashpilot_account_schema::SCHEMA_VERSION | 23) {
+    if !is_supported_account_version(version) {
         return Err(account_readings::Error::UnsupportedSchema);
     }
     for job in &mut jobs {
@@ -141,7 +141,8 @@ impl Memory {
             "CREATE UNIQUE INDEX idx_earnings_platform_source_date
              ON earnings(platform, source, date)",
         )?;
-        db.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        // Legacy v21-only in-memory fixture store (matches run_server_batch -> readings).
+        db.pragma_update(None, "user_version", LEGACY_3X_SCHEMA_PIN)?;
         let now = Clock::default();
         let (mut scheduler, startup) =
             Scheduler::start(Config::default(), now, now, Restored::default());

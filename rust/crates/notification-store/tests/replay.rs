@@ -544,4 +544,13 @@ fn accepts_schema_22_and_v4_schema_23() {
         let store = Store::new(&mut db, &masks).unwrap();
         assert_eq!(store.preferences().unwrap(), Preferences::default());
     }
+    // m6: also open a real upgraded v23 database (from upgrade_to_v4, not just a stamped v21).
+    let dir = tempfile::tempdir().unwrap();
+    let v4_path = dir.path().join("upgraded_v23.db");
+    cashpilot_store_server::upgrade_to_v4(&v4_path).unwrap();
+    let mut v4_db = Connection::open(&v4_path).unwrap();
+    let mut store = Store::new(&mut v4_db, &masks).unwrap();
+    assert_eq!(store.preferences().unwrap(), Preferences::default());
+    let alert = Alert::new("notice", "v4-boot", "upgraded");
+    assert!(store.record_alert(&alert, start()).unwrap().is_some());
 }

@@ -569,6 +569,7 @@ dependencies = [
  "cashpilot-account-history",
  "cashpilot-account-schema",
  "cashpilot-earnings",
+ "cashpilot-store-server",
  "rusqlite",
  "sha2 0.10.9",
  "tempfile",
@@ -1903,6 +1904,8 @@ version = "0.1.0"
 dependencies = [
  "aes",
  "base64 0.22.1",
+ "cashpilot-config",
+ "cashpilot-store-server",
  "cbc",
  "getrandom 0.4.4",
  "hmac",

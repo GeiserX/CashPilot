@@ -5,19 +5,27 @@
 //!
 //! Key resolution follows CashPilot 3.x (`app/database.py`):
 //! `CASHPILOT_ENCRYPTION_KEY_FILE` > `<data>/.fernet_key` > `CASHPILOT_ENCRYPTION_KEY` > generate.
+//! Deliberate 4.0 hardening (M7): if no key resolves and the database already holds secret
+//! `enc:` values, startup refuses BEFORE writing a new `.fernet_key` (eliminating the 3.x
+//! crash window where a newly minted wrong key could survive a kill and outrank a valid env key).
+//!
+//! All key file reads go through `cashpilot_config::secrets::read_key_file`.
 //! Key material never prints in `Debug`, `Display`, or error messages.
 
 use std::fmt;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use aes::Aes128;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE;
+use cashpilot_config::secrets::read_key_file;
 use cbc::cipher::block_padding::Pkcs7;
 use cbc::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
 use hmac::{Hmac, KeyInit, Mac};
+use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
@@ -83,6 +91,7 @@ pub enum FernetError {
     InvalidToken,
     InvalidUtf8,
     RandomnessFailed,
+    ClockUnavailable,
     KeyFileUnreadable {
         env_var: &'static str,
         reason: String,
@@ -93,10 +102,18 @@ pub enum FernetError {
     KeyPersistFailed {
         reason: String,
     },
+    MissingKeyForExistingCiphertexts {
+        checked: usize,
+        data_key_path: PathBuf,
+    },
     KeyMismatch {
         checked: usize,
         source: KeySource,
         generated_removed: bool,
+    },
+    KeyNotRemovable,
+    KeyRemoveFailed {
+        reason: String,
     },
 }
 
@@ -107,6 +124,7 @@ impl fmt::Display for FernetError {
             Self::InvalidToken => f.write_str("invalid or corrupted Fernet token"),
             Self::InvalidUtf8 => f.write_str("decrypted credential is not valid UTF-8"),
             Self::RandomnessFailed => f.write_str("system randomness unavailable"),
+            Self::ClockUnavailable => f.write_str("system clock is before the Unix epoch"),
             Self::KeyFileUnreadable { env_var, reason } => {
                 write!(f, "{env_var} could not be used: {reason}")
             }
@@ -117,6 +135,16 @@ impl fmt::Display for FernetError {
             Self::KeyPersistFailed { reason } => write!(
                 f,
                 "could not persist generated credential-encryption key: {reason}"
+            ),
+            Self::MissingKeyForExistingCiphertexts {
+                checked,
+                data_key_path,
+            } => write!(
+                f,
+                "database already holds {checked} encrypted credential(s), but no key was found \
+                 in CASHPILOT_ENCRYPTION_KEY_FILE, {}, or CASHPILOT_ENCRYPTION_KEY; refusing to \
+                 mint a new key (set CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS=true to start anyway)",
+                data_key_path.display()
             ),
             Self::KeyMismatch {
                 checked,
@@ -131,6 +159,12 @@ impl fmt::Display for FernetError {
                     f.write_str("; the newly generated key file was removed")?;
                 }
                 Ok(())
+            }
+            Self::KeyNotRemovable => f.write_str(
+                "the key file in the data folder is the only copy of the active key, so it was not deleted",
+            ),
+            Self::KeyRemoveFailed { reason } => {
+                write!(f, "could not delete data folder key file: {reason}")
             }
         }
     }
@@ -236,7 +270,7 @@ impl FernetKey {
     }
 
     /// Expose the encoded key string for persistence or explicit owner reveal.
-    /// Callers must never log this value.
+    /// Callers must audit first and never log this value.
     pub fn as_base64(&self) -> &str {
         &self.encoded
     }
@@ -245,7 +279,7 @@ impl FernetKey {
     pub fn encrypt(&self, plaintext: &[u8]) -> Result<String, FernetError> {
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map_err(|_| FernetError::RandomnessFailed)?
+            .map_err(|_| FernetError::ClockUnavailable)?
             .as_secs();
         let mut iv = [0u8; IV_LEN];
         getrandom::fill(&mut iv).map_err(|_| FernetError::RandomnessFailed)?;
@@ -331,6 +365,8 @@ pub struct ResolvedKey {
     pub warnings: Vec<String>,
     pub ephemeral: bool,
     pub data_key_path: PathBuf,
+    pub external_file_path: Option<PathBuf>,
+    pub(crate) env_key_matches: bool,
 }
 
 impl fmt::Debug for ResolvedKey {
@@ -343,16 +379,136 @@ impl fmt::Debug for ResolvedKey {
     }
 }
 
+/// State of `<data_dir>/.fernet_key` relative to the active key (`app/database.py:455-482`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DataKeyCopy {
+    None,
+    Same,
+    Different,
+    Unreadable,
+}
+
+/// Operator-facing status of the active encryption key (never contains key material).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncryptionKeyStatus {
+    pub source: KeySource,
+    pub file: Option<PathBuf>,
+    pub file_inside: bool,
+    pub data_file: PathBuf,
+    pub data_copy: DataKeyCopy,
+    pub env_same: bool,
+    pub outside: bool,
+    pub removable: bool,
+}
+
+/// Compute encryption key status, re-reading `<data_dir>/.fernet_key` and any external key file
+/// via `cashpilot_config::secrets::read_key_file` (matches `app/database.py:445-482`).
+pub fn encryption_key_status(resolved: &ResolvedKey) -> EncryptionKeyStatus {
+    let data_copy = if !resolved.data_key_path.exists() {
+        DataKeyCopy::None
+    } else {
+        match read_key_file(&resolved.data_key_path)
+            .ok()
+            .and_then(|s| FernetKey::from_base64(&s).ok())
+        {
+            Some(stored) if stored == resolved.key => DataKeyCopy::Same,
+            Some(_) => DataKeyCopy::Different,
+            None => DataKeyCopy::Unreadable,
+        }
+    };
+    let reported_source = if resolved.source == KeySource::Generated {
+        KeySource::Data
+    } else {
+        resolved.source
+    };
+    let env_same = reported_source == KeySource::Data && resolved.env_key_matches;
+    let mut file_inside = false;
+    let mut file_outside = false;
+    if reported_source == KeySource::File
+        && let Some(ext_path) = resolved.external_file_path.as_deref()
+    {
+        let parent = resolved
+            .data_key_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."));
+        file_inside = match (fs::canonicalize(ext_path), fs::canonicalize(parent)) {
+            (Ok(ext_c), Ok(par_c)) => ext_c.starts_with(&par_c),
+            _ => true,
+        };
+        if !file_inside {
+            file_outside = read_key_file(ext_path)
+                .ok()
+                .and_then(|s| FernetKey::from_base64(&s).ok())
+                .is_some_and(|k| k == resolved.key);
+        }
+    }
+    let outside =
+        (file_outside || reported_source == KeySource::Env) && data_copy == DataKeyCopy::None;
+    let removable = data_copy == DataKeyCopy::Same && (file_outside || env_same);
+    EncryptionKeyStatus {
+        source: reported_source,
+        file: if reported_source == KeySource::File {
+            resolved.external_file_path.clone()
+        } else {
+            None
+        },
+        file_inside,
+        data_file: resolved.data_key_path.clone(),
+        data_copy,
+        env_same,
+        outside,
+        removable,
+    }
+}
+
+/// Expose the active key string for explicit owner reveal (callers audit first and never log).
+pub fn encryption_key_value(resolved: &ResolvedKey) -> &str {
+    resolved.key.as_base64()
+}
+
+/// Remove `<data_dir>/.fernet_key` once an external copy (external file or equal env var) is verified
+/// by re-reading at removal time (`app/database.py:490-501`).
+pub fn remove_data_folder_key(resolved: &ResolvedKey) -> Result<(), FernetError> {
+    if !encryption_key_status(resolved).removable {
+        return Err(FernetError::KeyNotRemovable);
+    }
+    fs::remove_file(&resolved.data_key_path).map_err(|e| FernetError::KeyRemoveFailed {
+        reason: e.kind().to_string(),
+    })
+}
+
 /// Resolve or generate the Fernet key using CashPilot 3.x precedence:
-/// 1. `CASHPILOT_ENCRYPTION_KEY_FILE` (must be readable & valid; never falls back)
-/// 2. `<data_dir>/.fernet_key` (if present & non-empty; refuses if unreadable/corrupt)
+/// 1. `CASHPILOT_ENCRYPTION_KEY_FILE` (read via `read_key_file`; never falls back)
+/// 2. `<data_dir>/.fernet_key` (read via `read_key_file`; refuses if unreadable/corrupt)
 /// 3. `CASHPILOT_ENCRYPTION_KEY` (used as-is; never copied into `<data_dir>`)
-/// 4. Generate a fresh key and persist to `<data_dir>/.fernet_key` with mode 0600
+/// 4. Generate a fresh key and atomically persist to `<data_dir>/.fernet_key` (mode 0600)
+///
+/// When `db_path` is provided and holds secret `enc:` values, step 4 refuses BEFORE writing any
+/// key file unless `accept_unreadable` is true (M7).
 pub fn resolve_fernet_key(
     data_dir: &Path,
     key_file_env: Option<&Path>,
     key_env: Option<&str>,
     allow_ephemeral: bool,
+) -> Result<ResolvedKey, FernetError> {
+    resolve_fernet_key_for_db(
+        data_dir,
+        None,
+        key_file_env,
+        key_env,
+        allow_ephemeral,
+        false,
+    )
+}
+
+/// Resolve the Fernet key with M7 pre-mint ciphertext protection against `db_path`.
+pub fn resolve_fernet_key_for_db(
+    data_dir: &Path,
+    db_path: Option<&Path>,
+    key_file_env: Option<&Path>,
+    key_env: Option<&str>,
+    allow_ephemeral: bool,
+    accept_unreadable: bool,
 ) -> Result<ResolvedKey, FernetError> {
     let data_key_path = data_dir.join(FERNET_KEY_FILENAME);
     let mut warnings = Vec::new();
@@ -368,9 +524,9 @@ pub fn resolve_fernet_key(
 
     // 1. CASHPILOT_ENCRYPTION_KEY_FILE
     if let Some(ext_path) = key_file_env.filter(|p| !p.as_os_str().is_empty()) {
-        let raw = fs::read_to_string(ext_path).map_err(|e| FernetError::KeyFileUnreadable {
+        let raw = read_key_file(ext_path).map_err(|e| FernetError::KeyFileUnreadable {
             env_var: "CASHPILOT_ENCRYPTION_KEY_FILE",
-            reason: e.kind().to_string(),
+            reason: e.to_string(),
         })?;
         let trimmed = raw.trim();
         if trimmed.is_empty() {
@@ -383,6 +539,7 @@ pub fn resolve_fernet_key(
             env_var: "CASHPILOT_ENCRYPTION_KEY_FILE",
             reason: "not a valid Fernet key".to_owned(),
         })?;
+        let env_key_matches = env_key.as_ref().is_some_and(|ek| ek == &key);
         if let Some(ref ek) = env_key
             && ek != &key
         {
@@ -397,13 +554,15 @@ pub fn resolve_fernet_key(
             warnings,
             ephemeral: false,
             data_key_path,
+            external_file_path: Some(ext_path.to_path_buf()),
+            env_key_matches,
         });
     }
 
     // 2. Existing <data_dir>/.fernet_key
     if data_key_path.exists() {
-        let raw = fs::read_to_string(&data_key_path).map_err(|e| FernetError::DataKeyUnusable {
-            reason: e.kind().to_string(),
+        let raw = read_key_file(&data_key_path).map_err(|e| FernetError::DataKeyUnusable {
+            reason: e.to_string(),
         })?;
         let trimmed = raw.trim();
         if !trimmed.is_empty() {
@@ -411,6 +570,7 @@ pub fn resolve_fernet_key(
                 FernetKey::from_base64(trimmed).map_err(|_| FernetError::DataKeyUnusable {
                     reason: "not a valid Fernet key".to_owned(),
                 })?;
+            let env_key_matches = env_key.as_ref().is_some_and(|ek| ek == &key);
             if env_invalid.is_some() {
                 warnings.push(
                     "CASHPILOT_ENCRYPTION_KEY is not a valid Fernet key; ignoring it because the stored key file wins."
@@ -430,6 +590,8 @@ pub fn resolve_fernet_key(
                 warnings,
                 ephemeral: false,
                 data_key_path,
+                external_file_path: None,
+                env_key_matches,
             });
         }
         // Empty .fernet_key file: fall through, matching Python app/database.py:243-244.
@@ -446,10 +608,27 @@ pub fn resolve_fernet_key(
             warnings,
             ephemeral: false,
             data_key_path,
+            external_file_path: None,
+            env_key_matches: true,
         });
     }
 
-    // 4. Generate a fresh key and persist to <data_dir>/.fernet_key with mode 0600
+    // 4. M7: Before minting and writing a new key, refuse if the database already holds secret
+    // `enc:` ciphertexts (unless CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS is set).
+    if !accept_unreadable
+        && let Some(db_file) = db_path
+        && db_file.is_file()
+        && let Ok(conn) = Connection::open_with_flags(db_file, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        && let Ok(ciphertexts) = collect_stored_ciphertexts(&conn)
+        && !ciphertexts.is_empty()
+    {
+        return Err(FernetError::MissingKeyForExistingCiphertexts {
+            checked: ciphertexts.len(),
+            data_key_path,
+        });
+    }
+
+    // Mint a fresh key and atomically persist to <data_dir>/.fernet_key (mode 0600, fsynced).
     let key = FernetKey::generate()?;
     match write_key_file(&data_key_path, key.as_base64()) {
         Ok(()) => Ok(ResolvedKey {
@@ -458,6 +637,8 @@ pub fn resolve_fernet_key(
             warnings,
             ephemeral: false,
             data_key_path,
+            external_file_path: None,
+            env_key_matches: false,
         }),
         Err(_reason) if allow_ephemeral => {
             warnings.push(
@@ -470,35 +651,59 @@ pub fn resolve_fernet_key(
                 warnings,
                 ephemeral: true,
                 data_key_path,
+                external_file_path: None,
+                env_key_matches: false,
             })
         }
         Err(reason) => Err(FernetError::KeyPersistFailed { reason }),
     }
 }
 
+/// Atomically write a secret key file: write temp file with mode 0600, fsync file, rename,
+/// then fsync parent directory (m2).
 fn write_key_file(path: &Path, encoded: &str) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.kind().to_string())?;
-    }
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent).map_err(|e| e.kind().to_string())?;
+    let tmp_path = parent.join(format!("{FERNET_KEY_FILENAME}.tmp.{}", std::process::id()));
+
     #[cfg(unix)]
     {
-        use std::io::Write;
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(true)
             .mode(0o600)
-            .open(path)
+            .open(&tmp_path)
             .map_err(|e| e.kind().to_string())?;
         file.write_all(encoded.as_bytes())
             .map_err(|e| e.kind().to_string())?;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+        file.sync_all().map_err(|e| e.kind().to_string())?;
+        fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600))
             .map_err(|e| e.kind().to_string())?;
     }
     #[cfg(not(unix))]
     {
-        fs::write(path, encoded.as_bytes()).map_err(|e| e.kind().to_string())?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&tmp_path)
+            .map_err(|e| e.kind().to_string())?;
+        file.write_all(encoded.as_bytes())
+            .map_err(|e| e.kind().to_string())?;
+        file.sync_all().map_err(|e| e.kind().to_string())?;
+    }
+
+    if let Err(err) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err.kind().to_string());
+    }
+    #[cfg(unix)]
+    {
+        if let Ok(dir) = fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
     }
     Ok(())
 }
@@ -515,10 +720,7 @@ pub enum KeyVerifyOutcome {
 }
 
 /// Verify that `resolved.key` decrypts at least one stored ciphertext in `db_path` (if any exist).
-/// Matches `app.database.verify_encryption_key_matches`:
-/// scans every `*_enc` and `*_encrypted` column across all tables, plus secret keys in `config`.
-/// If none decrypt and `accept_unreadable` is false, removes any newly generated `.fernet_key`
-/// before returning `Err(FernetError::KeyMismatch)`.
+/// Matches `app.database.verify_encryption_key_matches`.
 pub fn verify_encryption_key_matches(
     db_path: &Path,
     resolved: &ResolvedKey,
@@ -564,6 +766,8 @@ fn quote_ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
+/// Collect every `enc:` text value in `*_enc`, `*_encrypted`, and secret `config` rows.
+/// Non-text SQLite values (BLOB, INTEGER, NULL) are skipped rather than failing open (m3).
 fn collect_stored_ciphertexts(conn: &Connection) -> rusqlite::Result<Vec<String>> {
     let tables: Vec<String> = conn
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")?
@@ -588,22 +792,36 @@ fn collect_stored_ciphertexts(conn: &Connection) -> rusqlite::Result<Vec<String>
                 let mut stmt = conn.prepare(&format!(
                     "SELECT key, {quoted_col} FROM {quoted_table} WHERE {quoted_col} LIKE 'enc:%'"
                 ))?;
-                let rows = stmt.query_map([], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-                })?;
-                for row in rows {
-                    let (key, val) = row?;
-                    if is_secret_config_key(&key) {
-                        out.push(val);
+                let mut rows = stmt.query([])?;
+                while let Some(row) = rows.next()? {
+                    let ValueRef::Text(key_bytes) = row.get_ref(0)? else {
+                        continue;
+                    };
+                    let ValueRef::Text(val_bytes) = row.get_ref(1)? else {
+                        continue;
+                    };
+                    let (Ok(key), Ok(val)) = (
+                        std::str::from_utf8(key_bytes),
+                        std::str::from_utf8(val_bytes),
+                    ) else {
+                        continue;
+                    };
+                    if is_secret_config_key(key) {
+                        out.push(val.to_owned());
                     }
                 }
             } else {
                 let mut stmt = conn.prepare(&format!(
                     "SELECT {quoted_col} FROM {quoted_table} WHERE {quoted_col} LIKE 'enc:%'"
                 ))?;
-                let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-                for row in rows {
-                    out.push(row?);
+                let mut rows = stmt.query([])?;
+                while let Some(row) = rows.next()? {
+                    let ValueRef::Text(val_bytes) = row.get_ref(0)? else {
+                        continue;
+                    };
+                    if let Ok(val) = std::str::from_utf8(val_bytes) {
+                        out.push(val.to_owned());
+                    }
                 }
             }
         }
