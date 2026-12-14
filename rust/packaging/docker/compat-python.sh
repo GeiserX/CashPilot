@@ -5,8 +5,8 @@
 # else is refused with a message naming the supported 4.0 commands.
 set -eu
 
-WORKER_BIN="${CP_WORKER_BIN:-/app/cashpilot-worker}"
-SERVER_BIN="${CP_SERVER_BIN:-/app/cashpilot-server}"
+WORKER_BIN="/app/cashpilot-worker"
+SERVER_BIN="/app/cashpilot-server"
 
 UNRAID_POLICY_CMD="import sys; from app.socket_policy import policy, digest; sys.stdout.write(policy()); print('Proxy policy fingerprint:', digest(), file=sys.stderr)"
 

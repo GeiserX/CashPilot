@@ -109,14 +109,27 @@ for role in server worker; do
         --entrypoint /usr/local/bin/cashpilot "cashpilot-rust-$role:disposable" check --json >/dev/null
 done
 
-# Matrix row 8 (§7 #13, #35): root-owned /data is re-owned to 1000:0 and privileges dropped.
+# Matrix row 8 (§7 #13, #35): root-owned /data and custom mounted CASHPILOT_DATA_DIR / FLEET_DIR
+# are re-owned to 1000:0 and privileges dropped with HOME set to DATA_DIR.
 row8_out=$(docker_local run --rm --pull=never --network=none \
     --tmpfs /data:rw,noexec,nosuid,nodev,size=16m,uid=0,gid=0,mode=0755 \
     --tmpfs /fleet:rw,noexec,nosuid,nodev,size=1m,uid=0,gid=0,mode=0755 \
     --entrypoint /bin/sh cashpilot-rust-server:disposable -c \
-    'touch /data/restored.db && exec /app/entrypoint.sh /bin/sh -c "id -u && stat -c %u:%g /data/restored.db"')
-[[ $row8_out == $'1000\n1000:0' ]] || {
-    echo "row 8 entrypoint failed: got $row8_out" >&2
+    'touch /data/restored.db && exec /app/entrypoint.sh /bin/sh -c "id -u && stat -c %u:%g /data/restored.db && echo \$HOME"')
+[[ $row8_out == $'1000\n1000:0\n/data' ]] || {
+    echo "row 8 /data entrypoint failed: got $row8_out" >&2
+    exit 1
+}
+
+row8_custom=$(docker_local run --rm --pull=never --network=none \
+    -e CASHPILOT_DATA_DIR=/mnt/custom-data \
+    -e CASHPILOT_FLEET_DIR=/mnt/custom-fleet \
+    --tmpfs /mnt/custom-data:rw,noexec,nosuid,nodev,size=16m,uid=0,gid=0,mode=0755 \
+    --tmpfs /mnt/custom-fleet:rw,noexec,nosuid,nodev,size=1m,uid=0,gid=0,mode=0755 \
+    --entrypoint /bin/sh cashpilot-rust-server:disposable -c \
+    'touch /mnt/custom-data/restored.db && exec /app/entrypoint.sh /bin/sh -c "id -u && stat -c %u:%g /mnt/custom-data/restored.db && stat -c %u:%g /mnt/custom-fleet && echo \$HOME"')
+[[ $row8_custom == $'1000\n1000:0\n1000:0\n/mnt/custom-data' ]] || {
+    echo "row 8 custom DATA_DIR/FLEET_DIR failed: got $row8_custom" >&2
     exit 1
 }
 
@@ -151,14 +164,42 @@ if docker_local run --rm --pull=never --network=none --user 1000:0 --read-only \
     exit 1
 fi
 
-# Socket-proxy image: baked digest matches worker digest and writes /run/cashpilot-docker/policy.digest.
-if docker_local image inspect cashpilot-rust-socket-proxy:disposable >/dev/null 2>&1; then
-    worker_digest=$(docker_local run --rm --pull=never --network=none --user 1000:0 \
-        --entrypoint /app/cashpilot-worker cashpilot-rust-worker:disposable policy digest)
-    proxy_digest=$(docker_local run --rm --pull=never --network=none \
-        --entrypoint /bin/cat cashpilot-rust-socket-proxy:disposable /etc/sockguard/policy.digest)
-    [[ $worker_digest == "$proxy_digest" ]] || {
-        echo "socket-proxy digest ($proxy_digest) != worker digest ($worker_digest)" >&2
-        exit 1
-    }
+# Socket-proxy image (Finding #6): fail if image is missing, run the real
+# entrypoint with a volume, and assert /run/cashpilot-docker/policy.digest.
+docker_local image inspect cashpilot-rust-socket-proxy:disposable >/dev/null || {
+    echo "cashpilot-rust-socket-proxy:disposable image is missing" >&2
+    exit 1
+}
+worker_digest=$(docker_local run --rm --pull=never --network=none --user 1000:0 \
+    --entrypoint /app/cashpilot-worker cashpilot-rust-worker:disposable policy digest)
+proxy_vol="cashpilot-smoke-proxy-${$}"
+docker_local volume create "$proxy_vol" >/dev/null
+# Run the real entrypoint (no docker.sock, so sockguard itself exits after entrypoint writes policy.digest).
+docker_local run --rm --pull=never --network=none \
+    -v "${proxy_vol}:/run/cashpilot-docker" \
+    cashpilot-rust-socket-proxy:disposable >/dev/null 2>&1 || true
+written_digest=$(docker_local run --rm --pull=never --network=none \
+    -v "${proxy_vol}:/run/cashpilot-docker:ro" \
+    --entrypoint /bin/cat cashpilot-rust-socket-proxy:disposable /run/cashpilot-docker/policy.digest)
+[[ $written_digest == "$worker_digest" ]] || {
+    docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
+    echo "socket-proxy runtime policy.digest ($written_digest) != worker digest ($worker_digest)" >&2
+    exit 1
+}
+# Stray SOCKGUARD_* env var must fail and overwrite policy.digest with "custom policy".
+if docker_local run --rm --pull=never --network=none \
+    -e SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOW_PRIVILEGED=true \
+    -v "${proxy_vol}:/run/cashpilot-docker" \
+    cashpilot-rust-socket-proxy:disposable >/dev/null 2>&1; then
+    docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
+    echo "socket-proxy accepted stray SOCKGUARD_* override" >&2
+    exit 1
 fi
+custom_marker=$(docker_local run --rm --pull=never --network=none \
+    -v "${proxy_vol}:/run/cashpilot-docker:ro" \
+    --entrypoint /bin/cat cashpilot-rust-socket-proxy:disposable /run/cashpilot-docker/policy.digest)
+docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
+[[ $custom_marker == "custom policy" ]] || {
+    echo "socket-proxy did not record 'custom policy' on SOCKGUARD_* override (got: $custom_marker)" >&2
+    exit 1
+}

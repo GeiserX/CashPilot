@@ -7,7 +7,7 @@ COPY policy.digest /etc/sockguard/policy.digest
 COPY cashpilot-socket-proxy /usr/local/bin/cashpilot-socket-proxy
 RUN chmod 0644 /etc/sockguard/sockguard.yaml /etc/sockguard/policy.digest \
     && chmod 0755 /usr/local/bin/cashpilot-socket-proxy \
-    && /sockguard validate --config /etc/sockguard/sockguard.yaml
+    && /sockguard validate --strict --config /etc/sockguard/sockguard.yaml
 HEALTHCHECK --interval=60s --timeout=10s --start-period=20s --retries=3 \
     CMD ["/usr/local/bin/cashpilot-socket-proxy", "verify"]
 ENTRYPOINT ["/usr/local/bin/cashpilot-socket-proxy"]

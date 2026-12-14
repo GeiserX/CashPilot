@@ -1,11 +1,8 @@
-"""Tests for 4.0 compatibility python shim (D8, Q2, Q4), cashpilot CLI alias (q5),
-and the 4.0 Debian entrypoint script (§7 #13, #35).
-"""
+"""Tests for 4.0 compatibility python shim (D8, Q2, Q4, Finding #8) and cashpilot CLI alias (q5)."""
 
 from __future__ import annotations
 
 import os
-import stat
 import subprocess
 from pathlib import Path
 
@@ -13,7 +10,6 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCKER_DIR = ROOT / "rust" / "packaging" / "docker"
 COMPAT_PYTHON = DOCKER_DIR / "compat-python.sh"
 CASHPILOT_CLI = DOCKER_DIR / "cashpilot-cli.sh"
-RUST_ENTRYPOINT = DOCKER_DIR / "entrypoint.sh"
 
 UNRAID_POLICY_CMD = (
     "import sys; from app.socket_policy import policy, digest; "
@@ -27,6 +23,30 @@ def _make_stub(path: Path, body: str) -> None:
     path.chmod(0o755)
 
 
+def _copy_shim_with_test_bins(
+    src: Path, tmp_path: Path, worker: Path | None = None, server: Path | None = None
+) -> Path:
+    """Substitute hardcoded /app paths in a temp copy for host testing (Finding #8c:
+    shipped shims expose no env-var override hooks)."""
+    text = src.read_text(encoding="utf-8")
+    if worker is not None:
+        text = text.replace("/app/cashpilot-worker", str(worker))
+    if server is not None:
+        text = text.replace("/app/cashpilot-server", str(server))
+    dst = tmp_path / src.name
+    dst.write_text(text, encoding="utf-8")
+    dst.chmod(0o755)
+    return dst
+
+
+def test_shipped_shims_have_no_env_binary_override_hooks() -> None:
+    """Finding #8c: CP_WORKER_BIN / CP_SERVER_BIN must not exist in shipped shims."""
+    for shim in (COMPAT_PYTHON, CASHPILOT_CLI):
+        text = shim.read_text(encoding="utf-8")
+        assert "CP_WORKER_BIN" not in text, shim.name
+        assert "CP_SERVER_BIN" not in text, shim.name
+
+
 def test_compat_python_forwards_owner_migrate_argv_exit_and_stderr(tmp_path: Path) -> None:
     """Q2: python -m app.owner_migrate forwards exact argv, exit code, and stderr."""
     worker = tmp_path / "cashpilot-worker"
@@ -37,9 +57,10 @@ def test_compat_python_forwards_owner_migrate_argv_exit_and_stderr(tmp_path: Pat
         'echo "migrate-owners: not implemented in this build yet; volumes not changed" >&2\n'
         "exit 42",
     )
+    shim = _copy_shim_with_test_bins(COMPAT_PYTHON, tmp_path, worker=worker)
     res = subprocess.run(
-        ["/bin/sh", str(COMPAT_PYTHON), "-m", "app.owner_migrate", "--flag", "val with space"],
-        env={"PATH": os.environ["PATH"], "CP_WORKER_BIN": str(worker)},
+        ["/bin/sh", str(shim), "-m", "app.owner_migrate", "--flag", "val with space"],
+        env={"PATH": os.environ["PATH"]},
         capture_output=True,
         text=True,
         check=False,
@@ -54,10 +75,11 @@ def test_compat_python_forwards_socket_policy_and_users(tmp_path: Path) -> None:
     server = tmp_path / "cashpilot-server"
     _make_stub(worker, 'printf "worker:%s\\n" "$*"')
     _make_stub(server, 'printf "server:%s\\n" "$*"')
+    shim = _copy_shim_with_test_bins(COMPAT_PYTHON, tmp_path, worker=worker, server=server)
 
     res = subprocess.run(
-        ["/bin/sh", str(COMPAT_PYTHON), "-m", "app.socket_policy", "--passes", "2"],
-        env={"PATH": os.environ["PATH"], "CP_WORKER_BIN": str(worker)},
+        ["/bin/sh", str(shim), "-m", "app.socket_policy", "--passes", "2"],
+        env={"PATH": os.environ["PATH"]},
         capture_output=True,
         text=True,
         check=False,
@@ -66,8 +88,8 @@ def test_compat_python_forwards_socket_policy_and_users(tmp_path: Path) -> None:
     assert res.stdout.strip() == "worker:policy compose-patch --passes 2"
 
     res_users = subprocess.run(
-        ["/bin/sh", str(COMPAT_PYTHON), "-m", "app.users", "list"],
-        env={"PATH": os.environ["PATH"], "CP_SERVER_BIN": str(server)},
+        ["/bin/sh", str(shim), "-m", "app.users", "list"],
+        env={"PATH": os.environ["PATH"]},
         capture_output=True,
         text=True,
         check=False,
@@ -76,14 +98,15 @@ def test_compat_python_forwards_socket_policy_and_users(tmp_path: Path) -> None:
     assert res_users.stdout.strip() == "server:users list"
 
 
-def test_compat_python_exact_unraid_c_and_refuses_one_char_variant(tmp_path: Path) -> None:
-    """Q4: exact 3.7 Unraid -c string is forwarded; a 1-char variant is refused."""
+def test_compat_python_exact_unraid_c_and_refuses_variants_and_extra_args(tmp_path: Path) -> None:
+    """Q4 & Finding #8e: exact 3.7 Unraid -c string is forwarded; 1-char variants and `-c CMD extra` are refused."""
     worker = tmp_path / "cashpilot-worker"
     _make_stub(worker, 'printf "unraid:%s\\n" "$*"')
+    shim = _copy_shim_with_test_bins(COMPAT_PYTHON, tmp_path, worker=worker)
 
     ok = subprocess.run(
-        ["/bin/sh", str(COMPAT_PYTHON), "-c", UNRAID_POLICY_CMD],
-        env={"PATH": os.environ["PATH"], "CP_WORKER_BIN": str(worker)},
+        ["/bin/sh", str(shim), "-c", UNRAID_POLICY_CMD],
+        env={"PATH": os.environ["PATH"]},
         capture_output=True,
         text=True,
         check=False,
@@ -91,30 +114,30 @@ def test_compat_python_exact_unraid_c_and_refuses_one_char_variant(tmp_path: Pat
     assert ok.returncode == 0, ok.stderr
     assert ok.stdout.strip() == "unraid:policy render --unraid-stderr"
 
-    # One-character variant (trailing space or changed character) MUST be refused.
-    for variant in (
-        UNRAID_POLICY_CMD + " ",
-        UNRAID_POLICY_CMD.replace("digest()", "digest( )"),
-        "import os; os.system('id')",
+    # One-character variants and extra trailing argument MUST be refused.
+    for argv in (
+        ["-c", UNRAID_POLICY_CMD + " "],
+        ["-c", UNRAID_POLICY_CMD.replace("digest()", "digest( )")],
+        ["-c", UNRAID_POLICY_CMD, "extra"],
+        ["-c", "import os; os.system('id')"],
     ):
         bad = subprocess.run(
-            ["/bin/sh", str(COMPAT_PYTHON), "-c", variant],
-            env={"PATH": os.environ["PATH"], "CP_WORKER_BIN": str(worker)},
+            ["/bin/sh", str(shim), *argv],
+            env={"PATH": os.environ["PATH"]},
             capture_output=True,
             text=True,
             check=False,
         )
-        assert bad.returncode != 0, f"variant unexpectedly succeeded: {variant!r}"
+        assert bad.returncode != 0, f"variant unexpectedly succeeded: {argv!r}"
         assert "Supported compatibility invocations" in bad.stderr
 
 
-def test_compat_python_refuses_unknown_module_or_script(tmp_path: Path) -> None:
-    worker = tmp_path / "cashpilot-worker"
-    _make_stub(worker, "exit 0")
+def test_compat_python_refuses_unknown_module_or_script() -> None:
+    """Test directly against the shipped shim."""
     for args in (["-m", "http.server"], ["-m", "app.unknown"], ["script.py"], []):
         res = subprocess.run(
             ["/bin/sh", str(COMPAT_PYTHON), *args],
-            env={"PATH": os.environ["PATH"], "CP_WORKER_BIN": str(worker)},
+            env={"PATH": os.environ["PATH"]},
             capture_output=True,
             text=True,
             check=False,
@@ -129,13 +152,13 @@ def test_cashpilot_cli_alias_dispatches_to_available_binary(tmp_path: Path) -> N
     _make_stub(server, 'printf "srv:%s\\n" "$*"')
     _make_stub(worker, 'printf "wrk:%s\\n" "$*"')
 
+    (tmp_path / "s").mkdir(exist_ok=True)
+    shim_srv = _copy_shim_with_test_bins(
+        CASHPILOT_CLI, tmp_path / "s", worker=tmp_path / "missing", server=server
+    )
     res_srv = subprocess.run(
-        ["/bin/sh", str(CASHPILOT_CLI), "check", "--json"],
-        env={
-            "PATH": os.environ["PATH"],
-            "CP_SERVER_BIN": str(server),
-            "CP_WORKER_BIN": str(tmp_path / "missing"),
-        },
+        ["/bin/sh", str(shim_srv), "check", "--json"],
+        env={"PATH": os.environ["PATH"]},
         capture_output=True,
         text=True,
         check=False,
@@ -143,51 +166,16 @@ def test_cashpilot_cli_alias_dispatches_to_available_binary(tmp_path: Path) -> N
     assert res_srv.returncode == 0
     assert res_srv.stdout.strip() == "srv:check --json"
 
+    (tmp_path / "w").mkdir(exist_ok=True)
+    shim_wrk = _copy_shim_with_test_bins(
+        CASHPILOT_CLI, tmp_path / "w", worker=worker, server=tmp_path / "missing"
+    )
     res_wrk = subprocess.run(
-        ["/bin/sh", str(CASHPILOT_CLI), "check", "--json"],
-        env={
-            "PATH": os.environ["PATH"],
-            "CP_SERVER_BIN": str(tmp_path / "missing"),
-            "CP_WORKER_BIN": str(worker),
-        },
+        ["/bin/sh", str(shim_wrk), "check", "--json"],
+        env={"PATH": os.environ["PATH"]},
         capture_output=True,
         text=True,
         check=False,
     )
     assert res_wrk.returncode == 0
     assert res_wrk.stdout.strip() == "wrk:check --json"
-
-
-def test_rust_docker_entrypoint_uses_setpriv_and_custom_dirs(tmp_path: Path) -> None:
-    data_dir = tmp_path / "data"
-    fleet_dir = tmp_path / "fleet"
-    data_dir.mkdir()
-    fleet_dir.mkdir()
-    data_dir.chmod(0o755)
-
-    log_file = tmp_path / "calls.log"
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    _make_stub(bin_dir / "id", "echo 0")
-    _make_stub(bin_dir / "chown", f'echo "chown $*" >> "{log_file}"')
-    _make_stub(bin_dir / "find", f'echo "find $*" >> "{log_file}"')
-    _make_stub(bin_dir / "setpriv", f'echo "setpriv $*" >> "{log_file}"')
-
-    res = subprocess.run(
-        ["/bin/sh", str(RUST_ENTRYPOINT), "/app/cashpilot-server", "--disposable"],
-        env={
-            "PATH": f"{bin_dir}:/usr/bin:/bin",
-            "CASHPILOT_DATA_DIR": str(data_dir),
-            "CASHPILOT_FLEET_DIR": str(fleet_dir),
-            "DOCKER_HOST": "unix:///run/cashpilot-docker/docker.sock",
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert res.returncode == 0, res.stderr
-    calls = log_file.read_text()
-    assert f"chown 1000:0 {data_dir}" in calls
-    assert f"chown 1000:0 {fleet_dir}" in calls
-    assert stat.S_IMODE(data_dir.stat().st_mode) == 0o700
-    assert "setpriv --reuid=1000 --regid=0 --clear-groups -- /app/cashpilot-server --disposable" in calls
