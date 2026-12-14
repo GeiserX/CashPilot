@@ -52,7 +52,10 @@ async fn get_api_version_returns_product_version_protocol_features() {
     assert_eq!(json["product"], "cashpilot-server");
     assert_eq!(json["version"], "4.0.0");
     assert_eq!(json["protocol"], 1);
-    assert_eq!(json["features"], serde_json::json!(["fleet_tls", "protocol_v1"]));
+    assert_eq!(
+        json["features"],
+        serde_json::json!(["fleet_tls", "protocol_v1"])
+    );
 
     // Non-GET returns 405 Method Not Allowed with Allow: GET.
     let post = app

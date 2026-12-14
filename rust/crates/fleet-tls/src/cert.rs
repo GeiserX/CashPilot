@@ -1,13 +1,21 @@
-//! X.509 certificate generation and pinned-chain verification matching `app/fleet_tls.py`.
+//! X.509 certificate generation and pinned-chain verification compatible with `app/fleet_tls.py`.
+//!
+//! Matches 3.x on PEM key/chain formats, deterministic identity serial, `notBefore`/`notAfter`
+//! (`2026-01-01T00:00:00Z`..`9999-12-31T23:59:59Z`), RFC 5280 SHA-1 SKI/AKI, extensions, and
+//! bidirectional pinning verification. X.509 extension ordering is determined by `rcgen` and may
+//! differ from Python's `cryptography` byte layout.
 
-use std::fmt;
+use std::{fmt, time::Duration};
 
 use rcgen::{
     BasicConstraints, Certificate, CertificateParams, DistinguishedName, DnType,
-    ExtendedKeyUsagePurpose, Ia5String, IsCa, KeyPair, KeyUsagePurpose, SanType, SerialNumber,
+    ExtendedKeyUsagePurpose, Ia5String, IsCa, KeyIdMethod, KeyUsagePurpose, SanType, SerialNumber,
     date_time_ymd,
 };
-use ring::signature::{ED25519, UnparsedPublicKey};
+use ring::{
+    digest::{SHA1_FOR_LEGACY_USE_ONLY, digest},
+    signature::{ED25519, UnparsedPublicKey},
+};
 use x509_parser::{
     oid_registry::{OID_KEY_TYPE_EC_PUBLIC_KEY, OID_SIG_ED25519},
     prelude::FromDer,
@@ -49,7 +57,17 @@ fn random_leaf_serial() -> Result<[u8; 16], PinError> {
     Ok(bytes)
 }
 
-fn common_params(eid: &str, serial: [u8; 16]) -> Result<CertificateParams, PinError> {
+fn sha1_key_id(key: &rcgen::KeyPair) -> Vec<u8> {
+    digest(&SHA1_FOR_LEGACY_USE_ONLY, key.public_key_raw())
+        .as_ref()
+        .to_vec()
+}
+
+fn common_params(
+    eid: &str,
+    serial: [u8; 16],
+    subject_key: &rcgen::KeyPair,
+) -> Result<CertificateParams, PinError> {
     let mut params = CertificateParams::default();
     let mut dn = DistinguishedName::new();
     dn.push(DnType::CommonName, eid);
@@ -59,19 +77,20 @@ fn common_params(eid: &str, serial: [u8; 16]) -> Result<CertificateParams, PinEr
             .map_err(|e| PinError(format!("invalid SAN URI: {e}")))?,
     )];
     params.not_before = date_time_ymd(2026, 1, 1);
-    params.not_after = date_time_ymd(9999, 12, 31);
+    params.not_after = date_time_ymd(9999, 12, 31) + Duration::from_secs(23 * 3600 + 59 * 60 + 59);
     params.serial_number = Some(SerialNumber::from_slice(&serial));
+    params.key_identifier_method = KeyIdMethod::PreSpecified(sha1_key_id(subject_key));
     Ok(params)
 }
 
 /// Build the self-signed Ed25519 identity certificate (CA, pathlen 0, keyCertSign only).
-pub fn build_identity_cert(identity: &KeyPair) -> Result<Certificate, PinError> {
+pub fn build_identity_cert(identity: &rcgen::KeyPair) -> Result<Certificate, PinError> {
     let raw: [u8; 32] = identity
         .public_key_raw()
         .try_into()
         .map_err(|_| PinError("identity key is not 32-byte Ed25519".into()))?;
     let eid = endpoint_id(&raw);
-    let mut params = common_params(&eid, identity_serial(&raw))?;
+    let mut params = common_params(&eid, identity_serial(&raw), identity)?;
     params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
     params.key_usages = vec![KeyUsagePurpose::KeyCertSign];
     params.use_authority_key_identifier_extension = false;
@@ -82,16 +101,16 @@ pub fn build_identity_cert(identity: &KeyPair) -> Result<Certificate, PinError> 
 
 /// Build the P-256 TLS leaf certificate signed by the Ed25519 identity key.
 pub fn build_leaf_cert(
-    identity: &KeyPair,
+    identity: &rcgen::KeyPair,
     ident_cert: &Certificate,
-    leaf_key: &KeyPair,
+    leaf_key: &rcgen::KeyPair,
 ) -> Result<Certificate, PinError> {
     let raw: [u8; 32] = identity
         .public_key_raw()
         .try_into()
         .map_err(|_| PinError("identity key is not 32-byte Ed25519".into()))?;
     let eid = endpoint_id(&raw);
-    let mut params = common_params(&eid, random_leaf_serial()?)?;
+    let mut params = common_params(&eid, random_leaf_serial()?, leaf_key)?;
     params.is_ca = IsCa::ExplicitNoCa;
     params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
     params.extended_key_usages = vec![
@@ -141,7 +160,10 @@ pub fn verify_pinned_chain(
 
     let verifier = UnparsedPublicKey::new(&ED25519, &raw);
     verifier
-        .verify(ident.tbs_certificate.as_ref(), ident.signature_value.as_ref())
+        .verify(
+            ident.tbs_certificate.as_ref(),
+            ident.signature_value.as_ref(),
+        )
         .map_err(|_| PinError("identity certificate self-signature does not verify".into()))?;
     verifier
         .verify(leaf.tbs_certificate.as_ref(), leaf.signature_value.as_ref())

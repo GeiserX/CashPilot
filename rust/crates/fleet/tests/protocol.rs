@@ -187,7 +187,10 @@ fn receive_v4_uses_only_top_level_protocol_and_never_refuses_skew() {
     .unwrap();
     let reg = registry.receive_v4(&legacy, &account).unwrap();
     assert!(!reg.version_skew);
-    assert_eq!(reg.body.protocol, Some(cashpilot_contracts::PROTOCOL_VERSION));
+    assert_eq!(
+        reg.body.protocol,
+        Some(cashpilot_contracts::PROTOCOL_VERSION)
+    );
 
     // Matching top-level protocol -> no skew.
     let current: Heartbeat = serde_json::from_value(json!({
@@ -209,4 +212,31 @@ fn receive_v4_uses_only_top_level_protocol_and_never_refuses_skew() {
     assert!(reg.version_skew);
     assert_eq!(reg.body.status, "ok");
     assert_eq!(reg.body.protocol, Some(1));
+
+    // Explicit null -> Unknown (no skew warning).
+    let null_proto: Heartbeat = serde_json::from_value(json!({
+        "name": "worker-null",
+        "protocol": null
+    }))
+    .unwrap();
+    let reg = registry.receive_v4(&null_proto, &account).unwrap();
+    assert!(!reg.version_skew);
+
+    // Present but malformed protocol values -> Skewed (warn), never a deserialize error.
+    for bad in [
+        json!("1"),
+        json!(-1),
+        json!(1.0),
+        json!(4294967296_u64),
+        json!({}),
+    ] {
+        let hb: Heartbeat = serde_json::from_value(json!({
+            "name": "worker-malformed",
+            "protocol": bad
+        }))
+        .expect("malformed protocol must deserialize leniently");
+        let reg = registry.receive_v4(&hb, &account).unwrap();
+        assert!(reg.version_skew, "expected skew for protocol={bad}");
+        assert_eq!(reg.body.status, "ok");
+    }
 }

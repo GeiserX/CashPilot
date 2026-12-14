@@ -1830,7 +1830,6 @@ dependencies = [
  "cashpilot-dashboard-store",
  "cashpilot-demo",
  "cashpilot-earnings-api",
- "cashpilot-fleet-tls",
  "cashpilot-health",
  "cashpilot-i18n",
  "cashpilot-income-api",

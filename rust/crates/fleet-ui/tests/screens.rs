@@ -68,6 +68,15 @@ fn fleet_identity_prints_ui_key_and_worker_fields_without_ui_fleet_url() {
     assert!(html.contains("CASHPILOT_WORKER_BIND_ADDR="));
     assert!(!html.contains("CASHPILOT_UI_FLEET_URL"));
 
+    let failed = render(
+        &json!({
+            "fleet_identity": {"state": "listener_failed", "endpoint_id": eid},
+            "workers": []
+        }),
+        false,
+    );
+    assert!(failed.contains(&format!("CASHPILOT_UI_KEY={eid}")));
+
     let off = render(
         &json!({"fleet_identity": {"state": "off"}, "workers": []}),
         false,

@@ -11,8 +11,8 @@ use std::{
 use base64::Engine as _;
 use fs2::FileExt;
 use rcgen::{KeyPair, PKCS_ECDSA_P256_SHA256, PKCS_ED25519};
-use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::CertificateDer;
+use rustls_pki_types::pem::PemObject;
 
 use crate::{
     IDENTITY_KEY_FILE, LOCK_FILE, TLS_CHAIN_FILE, TLS_KEY_FILE,
@@ -83,6 +83,22 @@ struct FolderLock {
     locked: bool,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum LockFailure {
+    Contended,
+    Unsupported,
+}
+
+fn classify_lock_error(err: &io::Error) -> LockFailure {
+    if err.kind() == io::ErrorKind::WouldBlock
+        || err.raw_os_error() == fs2::lock_contended_error().raw_os_error()
+    {
+        LockFailure::Contended
+    } else {
+        LockFailure::Unsupported
+    }
+}
+
 fn acquire_folder_lock(folder: &Path) -> Result<FolderLock, IdentityError> {
     let lock_path = folder.join(LOCK_FILE);
     let mut opts = OpenOptions::new();
@@ -111,7 +127,15 @@ fn acquire_folder_lock(folder: &Path) -> Result<FolderLock, IdentityError> {
                     locked: true,
                 });
             }
-            Err(_) => {
+            Err(err) => {
+                if classify_lock_error(&err) == LockFailure::Unsupported {
+                    // ENOLCK / ENOTSUP / etc. (e.g. NFS without locking): enter read-only mode
+                    // as 3.x does — works when files are valid, refuses to mint otherwise.
+                    return Ok(FolderLock {
+                        _file: None,
+                        locked: false,
+                    });
+                }
                 let now = Instant::now();
                 if now >= deadline {
                     return Err(IdentityError::LockBusy {
@@ -126,24 +150,51 @@ fn acquire_folder_lock(folder: &Path) -> Result<FolderLock, IdentityError> {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PrivateStatus {
+    Private,
+    Loose,
+    #[cfg_attr(unix, allow(dead_code))]
+    UnsupportedPlatform,
+}
+
 #[cfg(unix)]
-fn ensure_private(path: &Path) -> Result<bool, io::Error> {
+fn ensure_private_with<F>(path: &Path, chmod: F) -> Result<PrivateStatus, io::Error>
+where
+    F: FnOnce(&Path, fs::Permissions) -> io::Result<()>,
+{
     use std::os::unix::fs::PermissionsExt;
     let meta = fs::metadata(path)?;
     let mode = meta.permissions().mode() & 0o777;
     if mode & 0o077 == 0 {
-        return Ok(true);
+        return Ok(PrivateStatus::Private);
     }
-    match fs::set_permissions(path, fs::Permissions::from_mode(0o600)) {
-        Ok(()) => Ok(true),
-        Err(_) => Ok(false),
+    match chmod(path, fs::Permissions::from_mode(0o600)) {
+        Ok(()) => Ok(PrivateStatus::Private),
+        Err(_) => Ok(PrivateStatus::Loose),
+    }
+}
+
+#[cfg(unix)]
+fn ensure_private(path: &Path) -> Result<PrivateStatus, io::Error> {
+    ensure_private_with(path, |p, perm| fs::set_permissions(p, perm))
+}
+
+#[cfg(not(unix))]
+fn ensure_private(_path: &Path) -> Result<PrivateStatus, io::Error> {
+    // Do not claim private permissions without Windows ACL hardening.
+    Ok(PrivateStatus::UnsupportedPlatform)
+}
+
+#[cfg(unix)]
+fn fsync_dir(folder: &Path) {
+    if let Ok(dir) = File::open(folder) {
+        let _ = dir.sync_all();
     }
 }
 
 #[cfg(not(unix))]
-fn ensure_private(_path: &Path) -> Result<bool, io::Error> {
-    Ok(true)
-}
+fn fsync_dir(_folder: &Path) {}
 
 fn write_atomic(
     path: &Path,
@@ -172,6 +223,8 @@ fn write_atomic(
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(mode);
     }
+    #[cfg(not(unix))]
+    let _ = mode;
     let mut file = opts.open(&tmp_path).map_err(|source| IdentityError::Io {
         path: tmp_path.clone(),
         source,
@@ -252,6 +305,9 @@ fn write_atomic(
             }
         }
     };
+    if won {
+        fsync_dir(folder);
+    }
     Ok(won)
 }
 
@@ -270,17 +326,21 @@ fn load_identity_key(path: &Path) -> Result<KeyPair, IdentityError> {
             detail: "not an Ed25519 key".into(),
         });
     }
-    let private = ensure_private(path).map_err(|e| IdentityError::Unreadable {
+    let status = ensure_private(path).map_err(|e| IdentityError::Unreadable {
         path: path.to_path_buf(),
         detail: e.to_string(),
     })?;
-    if !private {
-        return Err(IdentityError::LooseKey {
+    match status {
+        PrivateStatus::Private => Ok(key),
+        PrivateStatus::Loose => Err(IdentityError::LooseKey {
             path: path.to_path_buf(),
             detail: "readable by other users and could not be made 0600".into(),
-        });
+        }),
+        PrivateStatus::UnsupportedPlatform => Err(IdentityError::LooseKey {
+            path: path.to_path_buf(),
+            detail: "private key ACL hardening is not supported on this platform".into(),
+        }),
     }
-    Ok(key)
 }
 
 /// RFC 8410 PKCS#8 v1 header for a 32-byte Ed25519 private key seed.
@@ -320,7 +380,7 @@ fn load_or_create_identity_key(folder: &Path, locked: bool) -> Result<KeyPair, I
 }
 
 fn leaf_matches(identity_raw: &[u8; 32], key_path: &Path, chain_path: &Path) -> bool {
-    if !ensure_private(key_path).unwrap_or(false) {
+    if !matches!(ensure_private(key_path), Ok(PrivateStatus::Private)) {
         return false;
     }
     let Ok(key_pem) = fs::read_to_string(key_path) else {
@@ -370,20 +430,20 @@ fn ensure_leaf(
             ),
         });
     }
-    let leaf_key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).map_err(|e| IdentityError::Io {
-        path: key_path.clone(),
-        source: io::Error::other(e.to_string()),
-    })?;
+    let leaf_key =
+        KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).map_err(|e| IdentityError::Io {
+            path: key_path.clone(),
+            source: io::Error::other(e.to_string()),
+        })?;
     let ident_cert = build_identity_cert(identity).map_err(|e| IdentityError::Io {
         path: chain_path.clone(),
         source: io::Error::other(e.to_string()),
     })?;
-    let leaf_cert = build_leaf_cert(identity, &ident_cert, &leaf_key).map_err(|e| {
-        IdentityError::Io {
+    let leaf_cert =
+        build_leaf_cert(identity, &ident_cert, &leaf_key).map_err(|e| IdentityError::Io {
             path: chain_path.clone(),
             source: io::Error::other(e.to_string()),
-        }
-    })?;
+        })?;
     let key_pem = leaf_key.serialize_pem();
     let chain_pem = format!("{}{}", leaf_cert.pem(), ident_cert.pem());
     // Key first, matching app/fleet_tls.py:554-557.
@@ -396,17 +456,63 @@ fn ensure_leaf(
 pub fn load_identity(folder: &Path) -> Result<Identity, IdentityError> {
     let lock = acquire_folder_lock(folder)?;
     let key = load_or_create_identity_key(folder, lock.locked)?;
-    let raw_public_key: [u8; 32] = key
-        .public_key_raw()
-        .try_into()
-        .map_err(|_| IdentityError::BrokenKey {
-            path: folder.join(IDENTITY_KEY_FILE),
-            detail: "not a 32-byte Ed25519 key".into(),
-        })?;
+    let raw_public_key: [u8; 32] =
+        key.public_key_raw()
+            .try_into()
+            .map_err(|_| IdentityError::BrokenKey {
+                path: folder.join(IDENTITY_KEY_FILE),
+                detail: "not a 32-byte Ed25519 key".into(),
+            })?;
     let (tls_key_path, tls_chain_path) = ensure_leaf(&key, &raw_public_key, folder, lock.locked)?;
     Ok(Identity {
         raw_public_key,
         tls_key_path,
         tls_chain_path,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classify_lock_error_retries_only_on_would_block() {
+        assert_eq!(
+            classify_lock_error(&io::Error::from(io::ErrorKind::WouldBlock)),
+            LockFailure::Contended
+        );
+        assert_eq!(
+            classify_lock_error(&fs2::lock_contended_error()),
+            LockFailure::Contended
+        );
+        for kind in [
+            io::ErrorKind::Unsupported,
+            io::ErrorKind::PermissionDenied,
+            io::ErrorKind::InvalidInput,
+            io::ErrorKind::Other,
+        ] {
+            assert_eq!(
+                classify_lock_error(&io::Error::from(kind)),
+                LockFailure::Unsupported,
+                "expected Unsupported for {kind:?}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn loose_key_that_cannot_be_chmodded_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(IDENTITY_KEY_FILE);
+        fs::write(&path, b"dummy").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+
+        let status = ensure_private_with(&path, |_p, _perm| {
+            Err(io::Error::from(io::ErrorKind::PermissionDenied))
+        })
+        .unwrap();
+        assert_eq!(status, PrivateStatus::Loose);
+    }
 }

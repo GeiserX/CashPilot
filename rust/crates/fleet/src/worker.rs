@@ -5,12 +5,46 @@ use std::collections::{BTreeMap, BTreeSet};
 use cashpilot_contracts::{
     PROTOCOL_VERSION, VersionComparison, compare_protocol, compare_versions,
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 use crate::{COMMAND_FEATURE, Rejection};
 
 type Object = BTreeMap<String, Value>;
+
+/// Top-level `protocol` field on a heartbeat, deserialized leniently so a
+/// malformed value (`"1"`, `-1`, `1.0`, `2^32`, `{}`) triggers a skew warning
+/// instead of a 422 rejection.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ReportedProtocol {
+    #[default]
+    Missing,
+    Valid(u32),
+    Malformed,
+}
+
+impl<'de> Deserialize<'de> for ReportedProtocol {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        Ok(match value {
+            Value::Null => Self::Missing,
+            Value::Number(num) => match num.as_u64().and_then(|v| u32::try_from(v).ok()) {
+                Some(p) => Self::Valid(p),
+                None => Self::Malformed,
+            },
+            _ => Self::Malformed,
+        })
+    }
+}
+
+impl Serialize for ReportedProtocol {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Valid(p) => serializer.serialize_some(p),
+            Self::Missing | Self::Malformed => serializer.serialize_none(),
+        }
+    }
+}
 
 #[derive(Deserialize, Serialize)]
 pub struct Heartbeat {
@@ -29,7 +63,7 @@ pub struct Heartbeat {
     #[serde(default)]
     pub new_client_id: String,
     #[serde(default)]
-    pub protocol: Option<u32>,
+    pub protocol: ReportedProtocol,
 }
 
 impl Heartbeat {
@@ -227,7 +261,13 @@ impl Registry {
                 id
             }
         };
-        let skew = compare_protocol(PROTOCOL_VERSION, report.protocol) == VersionComparison::Skewed;
+        let skew = match report.protocol {
+            ReportedProtocol::Missing => false,
+            ReportedProtocol::Valid(p) => {
+                compare_protocol(PROTOCOL_VERSION, Some(p)) == VersionComparison::Skewed
+            }
+            ReportedProtocol::Malformed => true,
+        };
         Ok(Registration {
             client_id,
             complete: report.complete(),

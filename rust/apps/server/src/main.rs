@@ -5,10 +5,8 @@ mod demo;
 use axum::Router;
 use cashpilot_config::{Env, check};
 use cashpilot_contracts::VersionInfo;
-use cashpilot_fleet_tls::listener::FleetListener;
 use cashpilot_health::{Server, run_disposable, version_routes};
 use ipnet::IpNet;
-use std::net::{IpAddr, Ipv4Addr};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -30,21 +28,9 @@ fn main() -> ExitCode {
         .expect("start the runtime");
     let proxies = settings.base_path_proxies;
     let metrics = settings.metrics_enabled;
-    let data_dir = settings.common.data_dir;
-    let fleet_port = settings.fleet_port.ok().flatten();
-    match runtime.block_on(async {
-        let mut fleet = FleetListener::start(
-            &data_dir,
-            IpAddr::V4(Ipv4Addr::LOCALHOST),
-            fleet_port,
-            None,
-            Router::new(),
-        )
-        .await;
-        let result = run_disposable::<Server>(configure(proxies, metrics).await).await;
-        fleet.stop().await;
-        result
-    }) {
+    match runtime
+        .block_on(async { run_disposable::<Server>(configure(proxies, metrics).await).await })
+    {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
@@ -83,7 +69,7 @@ async fn configure(proxies: Vec<IpNet>, metrics: bool) -> impl FnOnce(Router) ->
     let demo = demo::routes().await;
     let version = version_routes(VersionInfo::server(
         env!("CARGO_PKG_VERSION"),
-        vec!["fleet_tls".into(), "protocol_v1".into()],
+        vec!["protocol_v1".into()],
     ));
     move |routes: Router| {
         let routes = routes.merge(version);
@@ -130,5 +116,12 @@ async fn default_build_serves_only_health() {
         assert_eq!(response.status(), status, "{path}");
         assert!(!response.headers().contains_key(header::CONTENT_LANGUAGE));
         assert!(!response.headers().contains_key(header::VARY));
+        if path == "/api/version" {
+            let body = axum::body::to_bytes(response.into_body(), 1024 * 64)
+                .await
+                .unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(json["features"], serde_json::json!(["protocol_v1"]));
+        }
     }
 }

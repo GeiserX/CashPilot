@@ -23,15 +23,6 @@ impl VersionInfo {
             features,
         }
     }
-
-    pub fn worker(version: impl Into<String>, features: Vec<String>) -> Self {
-        Self {
-            product: "cashpilot-worker".into(),
-            version: version.into(),
-            protocol: PROTOCOL_VERSION,
-            features,
-        }
-    }
 }
 
 /// Desktop reports the injected build tag without its leading v.

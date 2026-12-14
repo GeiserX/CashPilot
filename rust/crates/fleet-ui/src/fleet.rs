@@ -28,9 +28,12 @@ fn identity_block(fid: &Value, messages: &Catalog<'_>) -> impl IntoView + use<> 
     let eid = fid["endpoint_id"].as_str().filter(|s| !s.is_empty());
     let ui_url = fid["ui_url"].as_str().unwrap_or("http://<ui-host>:8080");
     match (state, eid) {
-        (Some("running"), Some(eid)) => {
-            // Print CASHPILOT_UI_KEY (Android pins it) plus WORKER_URL and WORKER_BIND_ADDR
-            // so a remote worker block can actually work; never print CASHPILOT_UI_FLEET_URL.
+        (Some("off"), _) => {
+            view! { <p class="cpf-muted">{text(messages, "fleet.identity.off")}</p> }.into_any()
+        }
+        (_, Some(eid)) => {
+            // Print CASHPILOT_UI_KEY whenever endpoint_id is known (including listener_failed,
+            // matching 3.x), plus WORKER_URL and WORKER_BIND_ADDR; never print CASHPILOT_UI_FLEET_URL.
             let env_block = format!(
                 "CASHPILOT_UI_URL={ui_url}\nCASHPILOT_UI_KEY={eid}\nCASHPILOT_WORKER_NAME=server-name\nCASHPILOT_WORKER_URL=http://<box-ip>:8081\nCASHPILOT_WORKER_BIND_ADDR=<box-ip>"
             );
@@ -43,9 +46,6 @@ fn identity_block(fid: &Value, messages: &Catalog<'_>) -> impl IntoView + use<> 
                 </section>
             }
             .into_any()
-        }
-        (Some("off"), _) => {
-            view! { <p class="cpf-muted">{text(messages, "fleet.identity.off")}</p> }.into_any()
         }
         _ => ().into_any(),
     }

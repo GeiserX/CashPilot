@@ -161,7 +161,10 @@ fn reads_real_python_3x_identity_and_chain_byte_compatibly() {
     assert_eq!(short_id(&ident.endpoint_id()).len(), 10);
 
     // Existing valid 3.x leaf & chain must be kept untouched.
-    assert_eq!(fs::read(tmp.path().join(TLS_CHAIN_FILE)).unwrap(), original_chain);
+    assert_eq!(
+        fs::read(tmp.path().join(TLS_CHAIN_FILE)).unwrap(),
+        original_chain
+    );
 
     // Pin verification succeeds for the 3.x chain and rejects a wrong pin.
     let raw_pin = parse_endpoint_id(&expected_eid).unwrap();
@@ -169,7 +172,10 @@ fn reads_real_python_3x_identity_and_chain_byte_compatibly() {
         .unwrap()
         .map(|c| c.unwrap().as_ref().to_vec())
         .collect();
-    assert_eq!(verify_pinned_chain(&certs, |k| k == &raw_pin).unwrap(), expected_eid);
+    assert_eq!(
+        verify_pinned_chain(&certs, |k| k == &raw_pin).unwrap(),
+        expected_eid
+    );
     let mut wrong_pin = raw_pin;
     wrong_pin[0] ^= 0xff;
     assert!(verify_pinned_chain(&certs, |k| k == &wrong_pin).is_err());
@@ -248,19 +254,46 @@ impl ServerCertVerifier for PinnedVerifier {
 async fn listener_speaks_tls13_verifies_pin_and_filters_routes() {
     let tmp = tempfile::tempdir().unwrap();
     let app = Router::new()
-        .route("/api/workers/heartbeat", post(|| async { Json(json!({"status": "ok"})) }))
-        .route("/api/workers/earnings-import", post(|| async { Json(json!({"imported": 1})) }));
+        .route(
+            "/api/workers/heartbeat",
+            post(|| async { Json(json!({"status": "ok"})) }),
+        )
+        .route(
+            "/api/workers/earnings-import",
+            post(|| async { Json(json!({"imported": 1})) }),
+        );
 
     // Off mode does not bind.
-    let off = FleetListener::start(tmp.path(), IpAddr::V4(Ipv4Addr::LOCALHOST), None, Some(8080), app.clone()).await;
+    let off = FleetListener::start(
+        tmp.path(),
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        None,
+        Some(8080),
+        app.clone(),
+    )
+    .await;
     assert_eq!(off.status().state, StatusState::Off);
 
     // Port conflict with dashboard does not panic or take down dashboard.
-    let conflict = FleetListener::start(tmp.path(), IpAddr::V4(Ipv4Addr::LOCALHOST), Some(8080), Some(8080), app.clone()).await;
+    let conflict = FleetListener::start(
+        tmp.path(),
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        Some(8080),
+        Some(8080),
+        app.clone(),
+    )
+    .await;
     assert_eq!(conflict.status().state, StatusState::ListenerFailed);
 
     // Real TLS 1.3 listener on ephemeral port.
-    let mut listener = FleetListener::start(tmp.path(), IpAddr::V4(Ipv4Addr::LOCALHOST), Some(0), Some(8080), app.clone()).await;
+    let mut listener = FleetListener::start(
+        tmp.path(),
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        Some(0),
+        Some(8080),
+        app.clone(),
+    )
+    .await;
     let status = listener.status();
     assert_eq!(status.state, StatusState::Running);
     let eid = status.endpoint_id.clone().unwrap();
@@ -288,8 +321,14 @@ async fn listener_speaks_tls13_verifies_pin_and_filters_routes() {
     let mut resp = Vec::new();
     tls.read_to_end(&mut resp).await.unwrap();
     let text = String::from_utf8_lossy(&resp);
-    assert!(text.starts_with("HTTP/1.1 200 OK"), "unexpected response: {text}");
-    assert!(text.contains(r#"{"status":"ok"}"#), "unexpected body: {text}");
+    assert!(
+        text.starts_with("HTTP/1.1 200 OK"),
+        "unexpected response: {text}"
+    );
+    assert!(
+        text.contains(r#"{"status":"ok"}"#),
+        "unexpected body: {text}"
+    );
 
     // Route filter unit checks: raw percent-encoded path and GET are rejected with 404; closed returns 503.
     let open = AtomicBool::new(false);
@@ -369,7 +408,15 @@ assert fleet_tls.verify_pinned_chain(der, {pin}) == expected_eid
 "#;
 
     let output = std::process::Command::new("uv")
-        .args(["run", "--no-project", "--with", "cryptography", "python3", "-c", script])
+        .args([
+            "run",
+            "--no-project",
+            "--with",
+            "cryptography",
+            "python3",
+            "-c",
+            script,
+        ])
         .arg(tmp.path())
         .arg(&expected_eid)
         .env("PYTHONPATH", &repo_root)
@@ -391,4 +438,158 @@ assert fleet_tls.verify_pinned_chain(der, {pin}) == expected_eid
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[test]
+fn certs_match_3x_not_after_and_sha1_ski_aki() {
+    use ring::digest::{SHA1_FOR_LEGACY_USE_ONLY, digest};
+    use x509_parser::prelude::{FromDer, ParsedExtension, X509Certificate};
+
+    let dir = tempfile::tempdir().unwrap();
+    let ident = load_identity(dir.path()).unwrap();
+    let chain_file = std::fs::File::open(&ident.tls_chain_path).unwrap();
+    let certs: Vec<Vec<u8>> =
+        CertificateDer::pem_reader_iter(&mut std::io::BufReader::new(chain_file))
+            .map(|r| r.unwrap().as_ref().to_vec())
+            .collect();
+    assert_eq!(certs.len(), 2);
+
+    let (_, leaf) = X509Certificate::from_der(&certs[0]).unwrap();
+    let (_, ca) = X509Certificate::from_der(&certs[1]).unwrap();
+
+    // Finding 7: notAfter is 9999-12-31T23:59:59Z on both certs.
+    for cert in [&leaf, &ca] {
+        let na = cert.validity().not_after.to_datetime();
+        assert_eq!(na.year(), 9999);
+        assert_eq!(na.month() as u8, 12);
+        assert_eq!(na.day(), 31);
+        assert_eq!(na.hour(), 23);
+        assert_eq!(na.minute(), 59);
+        assert_eq!(na.second(), 59);
+    }
+
+    // Finding 7: SKI/AKI use SHA-1 of the subjectPublicKey bit string.
+    let expected_ca_ski = digest(&SHA1_FOR_LEGACY_USE_ONLY, ident.raw_public_key());
+    let ca_ski = ca
+        .extensions()
+        .iter()
+        .find_map(|ext| match ext.parsed_extension() {
+            ParsedExtension::SubjectKeyIdentifier(ski) => Some(ski.0),
+            _ => None,
+        })
+        .expect("identity cert SKI");
+    assert_eq!(ca_ski, expected_ca_ski.as_ref());
+
+    let leaf_aki = leaf
+        .extensions()
+        .iter()
+        .find_map(|ext| match ext.parsed_extension() {
+            ParsedExtension::AuthorityKeyIdentifier(aki) => {
+                aki.key_identifier.as_ref().map(|k| k.0)
+            }
+            _ => None,
+        })
+        .expect("leaf cert AKI");
+    assert_eq!(leaf_aki, expected_ca_ski.as_ref());
+}
+
+#[test]
+fn verify_pinned_chain_rejects_forged_leaf_bad_self_sig_and_non_p256_leaf() {
+    use cashpilot_fleet_tls::cert::{build_identity_cert, build_leaf_cert, verify_pinned_chain};
+    use rcgen::{KeyPair, PKCS_ECDSA_P256_SHA256, PKCS_ECDSA_P384_SHA384, PKCS_ED25519};
+
+    let ident_key = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+    let raw: [u8; 32] = ident_key.public_key_raw().try_into().unwrap();
+    let ident_cert = build_identity_cert(&ident_key).unwrap();
+    let leaf_key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
+    let leaf_cert = build_leaf_cert(&ident_key, &ident_cert, &leaf_key).unwrap();
+
+    let leaf_der = leaf_cert.der().to_vec();
+    let ident_der = ident_cert.der().to_vec();
+
+    // Baseline passes.
+    assert!(verify_pinned_chain(&[leaf_der.clone(), ident_der.clone()], |k| k == &raw).is_ok());
+
+    // M5: forged leaf signature (flip a byte in the trailing signature).
+    let mut forged_leaf = leaf_der.clone();
+    let last = forged_leaf.len() - 1;
+    forged_leaf[last] ^= 0xff;
+    let err = verify_pinned_chain(&[forged_leaf, ident_der.clone()], |k| k == &raw).unwrap_err();
+    assert!(
+        err.to_string().contains("leaf is not signed"),
+        "unexpected error for M5: {err}"
+    );
+
+    // M6: bad identity self-signature (flip a byte in the trailing signature).
+    let mut bad_ident = ident_der.clone();
+    let last = bad_ident.len() - 1;
+    bad_ident[last] ^= 0xff;
+    let err = verify_pinned_chain(&[leaf_der.clone(), bad_ident], |k| k == &raw).unwrap_err();
+    assert!(
+        err.to_string().contains("self-signature"),
+        "unexpected error for M6: {err}"
+    );
+
+    // M7: non-P-256 leaf (P-384 signed by the pinned Ed25519 identity).
+    let p384_leaf_key = KeyPair::generate_for(&PKCS_ECDSA_P384_SHA384).unwrap();
+    let p384_leaf = build_leaf_cert(&ident_key, &ident_cert, &p384_leaf_key).unwrap();
+    let err =
+        verify_pinned_chain(&[p384_leaf.der().to_vec(), ident_der], |k| k == &raw).unwrap_err();
+    assert!(
+        err.to_string().contains("not P-256"),
+        "unexpected error for M7: {err}"
+    );
+}
+
+#[tokio::test]
+async fn listener_refuses_tls12_client_hello() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut listener = FleetListener::start(
+        dir.path(),
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        Some(0),
+        None,
+        axum::Router::new(),
+    )
+    .await;
+    let addr = listener.bound_addr().expect("bound addr");
+
+    // Minimal TLS 1.2 ClientHello (no supported_versions extension for TLS 1.3).
+    #[rustfmt::skip]
+    let tls12_client_hello: &[u8] = &[
+        0x16, 0x03, 0x01, 0x00, 0x2f, // Handshake record, legacy TLS 1.0, len 47
+        0x01, 0x00, 0x00, 0x2b,       // ClientHello, len 43
+        0x03, 0x03,                   // client_version = TLS 1.2
+        // 32 bytes random
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+        16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+        0x00,                         // session_id len = 0
+        0x00, 0x02, 0xc0, 0x2f,       // cipher_suites: TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+        0x01, 0x00,                   // compression: null
+        0x00, 0x00,                   // extensions len = 0 (no TLS 1.3 supported_versions)
+    ];
+
+    let mut tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
+    tcp.write_all(tls12_client_hello).await.unwrap();
+    let mut resp = [0u8; 16];
+    let n = tcp.read(&mut resp).await.unwrap();
+    // Server must refuse TLS 1.2 with a TLS Alert record (0x15) or immediate close (n == 0).
+    assert!(
+        n == 0 || resp[0] == 0x15,
+        "expected TLS alert or close for TLS 1.2 ClientHello, got {n} bytes starting with {:?}",
+        &resp[..n]
+    );
+    if n >= 7 {
+        // Alert level 2 (fatal), description 70 (protocol_version) or 40 (handshake_failure).
+        assert_eq!(resp[5], 2, "expected fatal alert");
+        assert!(
+            resp[6] == 70 || resp[6] == 40,
+            "expected protocol_version(70) or handshake_failure(40), got {}",
+            resp[6]
+        );
+    }
+
+    listener.stop().await;
 }

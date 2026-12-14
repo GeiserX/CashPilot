@@ -1,6 +1,8 @@
 //! Fleet identity keys, self-signed X.509 certificates, and the 8443 TLS 1.3 listener.
 //!
-//! Byte-compatible with CashPilot 3.x `app/fleet_tls.py` (docs/fleet-transport.md, step 2a).
+//! Interop-compatible with CashPilot 3.x `app/fleet_tls.py` (docs/fleet-transport.md, step 2a):
+//! RFC 8410 PKCS#8 v1 `.identity_key`, P-256 `.tls_key`, `[leaf, identity]` `.tls_chain.pem`,
+//! SHA-1 SKI/AKI, and bidirectional pinned-chain verification.
 #![forbid(unsafe_code)]
 
 pub mod cert;

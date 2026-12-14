@@ -9,6 +9,7 @@ use std::{
         Arc, RwLock,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
 use axum::{
@@ -17,11 +18,8 @@ use axum::{
     http::{Method, Request, Response, StatusCode, header},
     response::IntoResponse,
 };
-use hyper::service::service_fn;
-use hyper_util::{
-    rt::{TokioExecutor, TokioIo},
-    server::conn::auto::Builder as ConnBuilder,
-};
+use hyper::{server::conn::http1, service::service_fn};
+use hyper_util::rt::{TokioIo, TokioTimer};
 #[allow(deprecated)]
 use rustls::crypto::ring::default_provider;
 use rustls::{ServerConfig, server::NoClientAuth, version::TLS13};
@@ -30,6 +28,11 @@ use serde_json::json;
 use tokio::{net::TcpListener, sync::watch, task::JoinHandle};
 use tokio_rustls::TlsAcceptor;
 use tower::ServiceExt;
+
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
+const ACCEPT_BACKOFF_INITIAL: Duration = Duration::from_millis(50);
+const ACCEPT_BACKOFF_MAX: Duration = Duration::from_secs(1);
 
 use crate::{
     FLEET_ROUTES, Status, StatusState,
@@ -82,11 +85,7 @@ pub async fn handle_fleet_request(
     // `req.uri().path()` is the raw, un-decoded wire path, preventing %68eartbeat bypasses.
     let raw_path = req.uri().path();
     if req.method() != Method::POST || !FLEET_ROUTES.contains(&raw_path) {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(json!({"detail": "Not Found"})),
-        )
-            .into_response();
+        return (StatusCode::NOT_FOUND, Json(json!({"detail": "Not Found"}))).into_response();
     }
     match app.oneshot(req).await {
         Ok(resp) => resp,
@@ -125,9 +124,19 @@ impl FleetListener {
             });
         }
 
-        let identity = match load_identity(data_dir) {
-            Ok(id) => id,
-            Err(err) => return Self::inactive(status_from_identity_error(port, err)),
+        let dir_owned = data_dir.to_path_buf();
+        let identity = match tokio::task::spawn_blocking(move || load_identity(&dir_owned)).await {
+            Ok(Ok(id)) => id,
+            Ok(Err(err)) => return Self::inactive(status_from_identity_error(port, err)),
+            Err(err) => {
+                return Self::inactive(Status {
+                    state: StatusState::ListenerFailed,
+                    port: Some(port),
+                    endpoint_id: None,
+                    path: None,
+                    error: Some(format!("load_identity task failed: {err}")),
+                });
+            }
         };
         let eid = identity.endpoint_id();
 
@@ -176,6 +185,7 @@ impl FleetListener {
         let status_task = Arc::clone(&status);
         let eid_task = eid;
         let task = tokio::spawn(async move {
+            let mut accept_backoff = ACCEPT_BACKOFF_INITIAL;
             loop {
                 tokio::select! {
                     _ = shutdown_rx.changed() => {
@@ -185,13 +195,29 @@ impl FleetListener {
                     }
                     accept = tcp.accept() => {
                         let Ok((stream, _peer)) = accept else {
+                            // Back off on accept errors (e.g. EMFILE) instead of busy-spinning.
+                            tokio::select! {
+                                _ = tokio::time::sleep(accept_backoff) => {}
+                                _ = shutdown_rx.changed() => {
+                                    if *shutdown_rx.borrow() {
+                                        break;
+                                    }
+                                }
+                            }
+                            accept_backoff = (accept_backoff * 2).min(ACCEPT_BACKOFF_MAX);
                             continue;
                         };
+                        accept_backoff = ACCEPT_BACKOFF_INITIAL;
                         let acceptor = acceptor.clone();
                         let app = app.clone();
                         let closed = Arc::clone(&closed_task);
                         tokio::spawn(async move {
-                            let Ok(tls_stream) = acceptor.accept(stream).await else {
+                            let Ok(Ok(tls_stream)) = tokio::time::timeout(
+                                HANDSHAKE_TIMEOUT,
+                                acceptor.accept(stream),
+                            )
+                            .await
+                            else {
                                 return;
                             };
                             let io = TokioIo::new(tls_stream);
@@ -205,8 +231,9 @@ impl FleetListener {
                                     )
                                 }
                             });
-                            let _ = ConnBuilder::new(TokioExecutor::new())
-                                .http1_only()
+                            let _ = http1::Builder::new()
+                                .timer(TokioTimer::new())
+                                .header_read_timeout(HEADER_READ_TIMEOUT)
                                 .serve_connection(io, svc)
                                 .await;
                         });
