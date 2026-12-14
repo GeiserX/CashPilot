@@ -16,7 +16,6 @@ use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use aes::Aes128;
@@ -627,6 +626,15 @@ pub fn resolve_fernet_key_for_db(
 
     // Mint a fresh key and persist to <data_dir>/.fernet_key with no-clobber (N4, mode 0600, fsynced).
     let key = FernetKey::generate()?;
+    persist_or_load_minted_key(data_key_path, key, allow_ephemeral, warnings)
+}
+
+fn persist_or_load_minted_key(
+    data_key_path: PathBuf,
+    key: FernetKey,
+    allow_ephemeral: bool,
+    mut warnings: Vec<String>,
+) -> Result<ResolvedKey, FernetError> {
     match write_key_file(&data_key_path, key.as_base64()) {
         Ok(WriteKeyOutcome::Written) => Ok(ResolvedKey {
             key,
@@ -687,20 +695,27 @@ enum WriteKeyOutcome {
     AlreadyExists,
 }
 
-static TMP_KEY_COUNTER: AtomicU64 = AtomicU64::new(0);
+fn random_tmp_key_path(parent: &Path) -> Result<PathBuf, String> {
+    let mut rand_bytes = [0u8; 8];
+    getrandom::fill(&mut rand_bytes).map_err(|_| "randomness unavailable".to_owned())?;
+    let mut hex = String::with_capacity(16);
+    for b in rand_bytes {
+        use std::fmt::Write as _;
+        let _ = write!(&mut hex, "{b:02x}");
+    }
+    Ok(parent.join(format!(
+        "{FERNET_KEY_FILENAME}.tmp.{}.{hex}",
+        std::process::id()
+    )))
+}
 
 /// Write a secret key file with no-clobber semantics (N4, m2):
-/// write a temp file with mode 0600, fsync it, `hard_link` into place (failing with
+/// write a randomly-named temp file with mode 0600, fsync it, `hard_link` into place (failing with
 /// `AlreadyExists` rather than overwriting), unlink the temp file, then fsync parent dir.
 /// Falls back to `O_EXCL` (`create_new(true)`) if `hard_link` is unsupported on the filesystem.
 fn write_key_file(path: &Path, encoded: &str) -> Result<WriteKeyOutcome, String> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent).map_err(|e| e.kind().to_string())?;
-    let seq = TMP_KEY_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let tmp_path = parent.join(format!(
-        "{FERNET_KEY_FILENAME}.tmp.{}.{seq}",
-        std::process::id()
-    ));
 
     let write_to = |target: &Path| -> io::Result<()> {
         let mut opts = fs::OpenOptions::new();
@@ -711,17 +726,38 @@ fn write_key_file(path: &Path, encoded: &str) -> Result<WriteKeyOutcome, String>
             opts.mode(0o600);
         }
         let mut file = opts.open(target)?;
-        file.write_all(encoded.as_bytes())?;
-        file.sync_all()?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(target, fs::Permissions::from_mode(0o600))?;
+        let res = (|| -> io::Result<()> {
+            file.write_all(encoded.as_bytes())?;
+            file.sync_all()?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(target, fs::Permissions::from_mode(0o600))?;
+            }
+            Ok(())
+        })();
+        if res.is_err() {
+            drop(file);
+            let _ = fs::remove_file(target);
         }
-        Ok(())
+        res
     };
 
-    write_to(&tmp_path).map_err(|e| e.kind().to_string())?;
+    // Create a unique temp file using random suffix; retry on collision so stale temps never block.
+    let mut tmp_path = None;
+    for _ in 0..8 {
+        let candidate = random_tmp_key_path(parent)?;
+        match write_to(&candidate) {
+            Ok(()) => {
+                tmp_path = Some(candidate);
+                break;
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.kind().to_string()),
+        }
+    }
+    let tmp_path = tmp_path.ok_or_else(|| io::ErrorKind::AlreadyExists.to_string())?;
+
     let link_res = fs::hard_link(&tmp_path, path);
     let _ = fs::remove_file(&tmp_path);
 
@@ -920,5 +956,49 @@ mod tests {
             WriteKeyOutcome::AlreadyExists
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), first.as_base64());
+    }
+
+    /// Item 1: A stale `.fernet_key.tmp.<pid>.0` left by a crashed container start must not block
+    /// minting a new key on the next start (same PID in containers).
+    #[test]
+    fn stale_tmp_key_file_does_not_block_key_minting() {
+        let dir = tempfile::tempdir().unwrap();
+        let stale = dir.path().join(format!(
+            "{FERNET_KEY_FILENAME}.tmp.{}.0",
+            std::process::id()
+        ));
+        fs::write(&stale, "stale-leftover").unwrap();
+
+        let db_path = dir.path().join("cashpilot.db");
+        let resolved =
+            resolve_fernet_key_for_db(dir.path(), &db_path, None, None, false, false).unwrap();
+        assert_eq!(resolved.source, KeySource::Generated);
+        assert!(dir.path().join(FERNET_KEY_FILENAME).is_file());
+    }
+
+    /// Item 2 (N4): When another process creates `.fernet_key` (K1) between the existence check
+    /// and link, we must re-read and return K1 without clobbering K1's file on disk.
+    #[test]
+    fn n4_concurrent_mint_rereads_existing_key_without_clobbering() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_key_path = dir.path().join(FERNET_KEY_FILENAME);
+        let k1 = FernetKey::generate().unwrap();
+        let k2 = FernetKey::generate().unwrap();
+        assert_ne!(k1, k2);
+
+        fs::write(&data_key_path, k1.as_base64()).unwrap();
+
+        let resolved =
+            persist_or_load_minted_key(data_key_path.clone(), k2, false, Vec::new()).unwrap();
+        assert_eq!(resolved.source, KeySource::Data);
+        assert_eq!(
+            resolved.key, k1,
+            "must return existing K1, not newly minted K2"
+        );
+        assert_eq!(
+            fs::read_to_string(&data_key_path).unwrap(),
+            k1.as_base64(),
+            "existing K1 file must remain byte-unchanged"
+        );
     }
 }
