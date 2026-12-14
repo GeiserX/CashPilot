@@ -363,12 +363,21 @@ impl<'e> Reader<'e> {
             .map(str::trim)
             .filter(|raw| !raw.is_empty())
             .map(str::to_owned);
-        let env_valid = env_value.as_deref().map(fernet_key);
+        // Bytes that are not UTF-8 are no Fernet key; 3.x failed to encode
+        // them and treated the variable as invalid, as here.
+        let env_utf8 = self.env.utf8(NAME);
+        let env_valid = env_value
+            .as_deref()
+            .map(|value| env_utf8 && fernet_key(value));
         let external = self
             .env
             .raw(FILE)
             .map(str::trim)
             .filter(|raw| !raw.is_empty());
+        if external.is_some() && !self.env.utf8(FILE) {
+            self.refuse(FILE, "a UTF-8 path".into(), None);
+            return Resolved::unset();
+        }
         if let Some(path) = external {
             let path = PathBuf::from(path);
             let shown = Some(shown_path(&path));
@@ -408,9 +417,17 @@ impl<'e> Reader<'e> {
                     return Resolved::unset();
                 }
                 if env_valid == Some(false) {
+                    let what = if env_utf8 {
+                        "a valid Fernet key"
+                    } else {
+                        "UTF-8 text"
+                    };
                     self.warn(
                         NAME,
-                        format!("{NAME} is not a valid Fernet key and is ignored; the key stored in {} wins", shown_path(&stored)),
+                        format!(
+                            "{NAME} is not {what} and is ignored; the key stored in {} wins",
+                            shown_path(&stored)
+                        ),
                     );
                 } else if env_value.as_deref().is_some_and(|env| env != text) {
                     self.warn(
@@ -441,6 +458,10 @@ impl<'e> Reader<'e> {
                 secret: Some(Secret(value)),
                 source: Source::Environment,
             },
+            (Some(_), _) if !env_utf8 => {
+                self.refuse(NAME, "UTF-8 text".into(), None);
+                Resolved::unset()
+            }
             (Some(_), _) => {
                 self.refuse(NAME, "a urlsafe-base64 32-byte Fernet key".into(), None);
                 Resolved::unset()

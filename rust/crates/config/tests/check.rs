@@ -872,6 +872,21 @@ fn check_reports_the_value_the_start_uses() {
     assert_eq!(entry["value"], "512", "{entry}");
     assert_eq!(entry["source"], "fallback", "{entry}");
     assert_eq!(entry["rejected"], true, "{entry}");
+    // "set": the start has a value for it, here the fallback (Gemini item 2).
+    assert_eq!(entry["set"], true, "{entry}");
+    for (key, raw) in [
+        ("CASHPILOT_UPGRADE_MODE", "bogus"),
+        ("CASHPILOT_UPGRADE_MODE", "announce"),
+    ] {
+        let (report, _) = check::worker(&host.env(&[(key, raw)]), "n");
+        let entry = setting(&report, key);
+        assert_eq!(entry["set"], true, "{raw}: {entry}");
+    }
+    for raw in ["maybe", "local"] {
+        let (report, _) = check::server(&host.env(&[("CASHPILOT_IP_CHECKS", raw)]));
+        let entry = setting(&report, "CASHPILOT_IP_CHECKS");
+        assert_eq!(entry["set"], true, "{raw}: {entry}");
+    }
     let (report, _) = check::server(&host.env(&[("CASHPILOT_IP_CHECKS", "maybe")]));
     let entry = setting(&report, "CASHPILOT_IP_CHECKS");
     assert_eq!(entry["source"], "dashboard", "{entry}");
@@ -1071,6 +1086,191 @@ fn an_access_key_that_is_not_utf8_refuses_even_with_a_stored_key() {
             [format!("{key}: expected UTF-8 text (from the environment)")],
             "{key}"
         );
+    }
+}
+
+/// One `check --json` entry and every finding about its key, as text.
+fn entry_of(role: Role, env: &Env, key: &str) -> (Value, String) {
+    let (json, _) = check::run(role, &["--json".into()], env, "n");
+    let all: Value = serde_json::from_str(&json).unwrap();
+    let entry = all["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["key"] == key)
+        .cloned()
+        .unwrap();
+    let (text, _) = check::run(role, &[], env, "n");
+    (entry, format!("{json}\n{text}"))
+}
+
+// Gemini item 3: check reports exactly what the start uses. A dropped
+// (Deferred) value has none, a skipped list shows the entries kept.
+#[test]
+fn check_shows_what_the_start_keeps_of_a_bad_value() {
+    let host = Host::new();
+    let many = (0..65)
+        .map(|i| format!("axeos://192.168.1.{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    for (role, key, raw, value) in [
+        (Role::Server, "CASHPILOT_FLEET_PORT", "abc", Value::Null),
+        (
+            Role::Worker,
+            "CASHPILOT_CONTAINER_DNS",
+            "not-an-ip",
+            Value::Null,
+        ),
+        (
+            Role::Worker,
+            "CASHPILOT_CONTAINER_RUNTIME_OVERRIDES",
+            "nope",
+            Value::Null,
+        ),
+        (
+            Role::Server,
+            "CASHPILOT_BASE_PATH_PROXIES",
+            "not-an-ip,10.0.0.0/8",
+            "10.0.0.0/8".into(),
+        ),
+        (Role::Worker, "CASHPILOT_MINERS", many.as_str(), Value::Null),
+        (
+            Role::Worker,
+            "CASHPILOT_MINERS",
+            "axeos://192.168.1.5,bogus",
+            "axeos://192.168.1.5".into(),
+        ),
+        (
+            Role::Worker,
+            "CASHPILOT_FENCE_EXITS",
+            "10.0.0.1,1.1.1.1",
+            "1.1.1.1".into(),
+        ),
+        (
+            Role::Worker,
+            "CASHPILOT_PROXY_BIND_MOUNTS",
+            "relative,/mnt/a",
+            "/mnt/a".into(),
+        ),
+        (
+            Role::Worker,
+            "CASHPILOT_MIGRATE_COMPOSE_VOLUMES",
+            "a=b,bad",
+            "a=b".into(),
+        ),
+    ] {
+        let (entry, _) = entry_of(role, &host.env(&[(key, raw)]), key);
+        assert_eq!(entry["value"], value, "{key}={raw}: {entry}");
+        assert_eq!(entry["set"], !value.is_null(), "{key}={raw}: {entry}");
+        assert_eq!(entry["rejected"], value.is_null(), "{key}={raw}: {entry}");
+        assert_eq!(entry["source"], "environment", "{key}={raw}: {entry}");
+    }
+    // A dropped dashboard value still belongs to the environment: the
+    // deployments fail on it, the dashboard does not take over.
+    let key = "CASHPILOT_CONTAINER_RUNTIME_OVERRIDES";
+    let (entry, out) = entry_of(Role::Worker, &host.env(&[(key, "nope")]), key);
+    assert_eq!(entry["read_only"], true, "{entry}");
+    assert!(out.contains(&format!("{key} = (rejected)")), "{out}");
+}
+
+// Gemini item 3: a value that is not UTF-8 never shows, not even as
+// replacement text, and a folder falls back to its default as the start does.
+#[cfg(unix)]
+#[test]
+fn check_never_shows_bytes_that_are_not_utf8() {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+    let bad = || OsString::from_vec(b"ab\xffcd".to_vec());
+    for (role, key, value) in [
+        (Role::Server, "CASHPILOT_ACTIVITY_ASN_URL", Value::Null),
+        (Role::Server, "CASHPILOT_FLEET_PORT", Value::Null),
+        (Role::Worker, "CASHPILOT_CONTAINER_DNS", Value::Null),
+        (
+            Role::Worker,
+            "CASHPILOT_CONTAINER_RUNTIME_OVERRIDES",
+            Value::Null,
+        ),
+        (Role::Worker, "CASHPILOT_MINERS", Value::Null),
+        (Role::Server, "CASHPILOT_DATA_DIR", "/data".into()),
+        (Role::Worker, "CASHPILOT_FLEET_DIR", "/fleet".into()),
+    ] {
+        let host = Host::new();
+        let mut pairs: Vec<(OsString, OsString)> = vec![
+            (
+                "CASHPILOT_DATA_DIR".into(),
+                host.path("data").into_os_string(),
+            ),
+            (
+                "CASHPILOT_FLEET_DIR".into(),
+                host.path("fleet").into_os_string(),
+            ),
+        ];
+        pairs.retain(|(k, _)| k != key);
+        pairs.push((key.into(), bad()));
+        let (entry, out) = entry_of(role, &Env::from_os_pairs(pairs), key);
+        assert!(!out.contains('\u{FFFD}'), "{key}: {out}");
+        assert!(
+            out.contains(&format!(
+                "{key}: expected UTF-8 text (from the environment)"
+            )),
+            "{key}: {out}"
+        );
+        assert_eq!(entry["value"], value, "{key}: {entry}");
+        assert_eq!(entry["rejected"], true, "{key}: {entry}");
+        if let Some(folder) = value.as_str() {
+            assert_eq!(entry["source"], "fallback", "{key}: {entry}");
+            assert!(out.contains(&format!("{key}: {folder} ")), "{key}: {out}");
+        }
+    }
+}
+
+// Gemini item 4: the encryption key and its _FILE name are checked as UTF-8
+// before use. A stored key still wins over a bad variable, as in 3.x.
+#[cfg(unix)]
+#[test]
+fn an_encryption_key_that_is_not_utf8_is_named() {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+    let bad = || OsString::from_vec(b"ab\xffcd".to_vec());
+    for (key, stored, level, message) in [
+        (
+            "CASHPILOT_ENCRYPTION_KEY_FILE",
+            false,
+            Level::Refuse,
+            "CASHPILOT_ENCRYPTION_KEY_FILE: expected a UTF-8 path (from the environment)",
+        ),
+        (
+            "CASHPILOT_ENCRYPTION_KEY",
+            false,
+            Level::Refuse,
+            "CASHPILOT_ENCRYPTION_KEY: expected UTF-8 text (from the environment)",
+        ),
+        (
+            "CASHPILOT_ENCRYPTION_KEY",
+            true,
+            Level::Warn,
+            "CASHPILOT_ENCRYPTION_KEY is not UTF-8 text and is ignored; the key stored in ",
+        ),
+    ] {
+        let host = Host::new();
+        if stored {
+            host.write("data/.fernet_key", FERNET_A);
+        }
+        let env = Env::from_os_pairs([
+            (
+                "CASHPILOT_DATA_DIR".into(),
+                host.path("data").into_os_string(),
+            ),
+            (key.into(), bad()),
+        ]);
+        let (report, started) = check::server(&env);
+        let text = format!("{:?}", report.findings);
+        assert!(!text.contains('\u{FFFD}'), "{key}: {text}");
+        assert!(
+            messages(&report, level)
+                .iter()
+                .any(|m| m.starts_with(message)),
+            "{key}: {text}"
+        );
+        assert_eq!(started.is_some(), stored, "{key}: {text}");
     }
 }
 

@@ -3,7 +3,7 @@ use crate::{
     env::Env,
     schema::{self, Invalid, Key, Status, Type},
 };
-use std::{fmt, path::PathBuf};
+use std::{collections::BTreeMap, fmt, path::PathBuf};
 
 /// How serious a finding is, most serious first.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -200,17 +200,18 @@ pub(crate) fn shown_path(path: &std::path::Path) -> String {
 }
 
 /// A value for messages: secrets never appear, and everything else goes
-/// through [`Redacted`], entry by entry for a comma-separated list.
+/// through [`Redacted`]. A comma-separated list shows as it is only when no
+/// entry needs hiding. A comma can sit inside a password or a query, so one
+/// entry that needs hiding hides the whole list.
 pub(crate) fn shown(key: &Key, raw: &str) -> Option<String> {
     if key.secret {
         None
-    } else if matches!(key.ty, Type::List | Type::Pairs) {
-        Some(
-            raw.split(',')
-                .map(|entry| Redacted(entry).to_string())
-                .collect::<Vec<_>>()
-                .join(","),
-        )
+    } else if matches!(key.ty, Type::List | Type::Pairs)
+        && raw
+            .split(',')
+            .any(|entry| Redacted(entry).to_string() != entry)
+    {
+        Some(HIDDEN_URL.into())
     } else {
         Some(Redacted(raw).to_string())
     }
@@ -223,8 +224,11 @@ pub(crate) struct Ctx<'e> {
     pub refusals: Vec<InvalidSetting>,
     /// Keys this parse consulted, in order.
     pub consulted: Vec<&'static str>,
-    /// Keys whose environment value was rejected for a fallback.
+    /// Keys whose environment value the start does not use as it is.
     pub rejected: Vec<&'static str>,
+    /// What the start uses instead of the raw value, for a key whose value
+    /// was dropped (`None`) or partly skipped (the entries kept).
+    pub used: BTreeMap<&'static str, Option<String>>,
 }
 
 impl<'e> Ctx<'e> {
@@ -235,6 +239,17 @@ impl<'e> Ctx<'e> {
             refusals: Vec::new(),
             consulted: Vec::new(),
             rejected: Vec::new(),
+            used: BTreeMap::new(),
+        }
+    }
+
+    /// Records the entries the start keeps after skipping bad ones.
+    pub fn kept(&mut self, name: &'static str, kept: &[&str], separator: &str) {
+        if kept.is_empty() {
+            self.rejected.push(name);
+            self.used.insert(name, None);
+        } else {
+            self.used.insert(name, Some(kept.join(separator)));
         }
     }
 
@@ -243,8 +258,18 @@ impl<'e> Ctx<'e> {
         let key = schema::key(name);
         self.consulted.push(name);
         let raw = self.env.raw(name)?;
+        // Bytes that are not UTF-8 never show, not even as replacement text.
         if !self.env.utf8(name) {
-            self.invalid(name, raw, "UTF-8 text");
+            if key.invalid == Invalid::Skip {
+                self.push(
+                    name,
+                    Level::Warn,
+                    format!("{name}: expected UTF-8 text (from the environment); it is ignored"),
+                );
+                self.kept(name, &[], ",");
+            } else {
+                self.reject(name, None, "UTF-8 text");
+            }
             return None;
         }
         if let Some(meaning) = key.meaning
@@ -288,13 +313,24 @@ impl<'e> Ctx<'e> {
         });
     }
 
-    /// Apply the key's policy to a value the grammar rejected.
+    /// Apply the key's policy to a value the grammar rejected. `raw` may be
+    /// one entry of a list; when the whole value has to be hidden (a comma
+    /// inside a password or a query), the entry is hidden too.
     pub fn invalid(&mut self, name: &'static str, raw: &str, expected: &str) {
+        let key = schema::key(name);
+        let got = match self.env.raw(name).and_then(|whole| shown(key, whole)) {
+            Some(whole) if whole == HIDDEN_URL => Some(whole),
+            _ => shown(key, raw),
+        };
+        self.reject(name, got, expected);
+    }
+
+    fn reject(&mut self, name: &'static str, got: Option<String>, expected: &str) {
         let key = schema::key(name);
         let error = InvalidSetting {
             key: key.name.to_owned(),
             expected: expected.to_owned(),
-            got: shown(key, raw),
+            got,
         };
         match key.invalid {
             Invalid::Refuse => {
@@ -307,6 +343,8 @@ impl<'e> Ctx<'e> {
             }
             Invalid::Deferred(effect) => {
                 self.push(key.name, Level::Warn, format!("{error}; {effect}"));
+                self.rejected.push(key.name);
+                self.used.insert(key.name, None);
             }
             Invalid::Skip => {
                 self.push(

@@ -15,7 +15,7 @@ const REVIEWED: &[(&str, &[&str])] = &[
         "check.rs",
         &[
             // Built from the entry fields below, never from the environment.
-            "!matches!(e.source, Source::Unset) && !e.rejected",
+            "e.value.is_some() || (!matches!(e.source, Source::Unset) && !e.rejected)",
             "e.read_only",
             "e.rejected",
             "e.secret",
@@ -37,6 +37,10 @@ const REVIEWED: &[(&str, &[&str])] = &[
             "finding.message",
             "message.to_owned()",
             "&str",
+            // The findings list that refuse() appends to.
+            "&mut findings",
+            // folder(): built by format! from shown_path above.
+            "message",
             // Fixed wording and the folder path, shown through shown_path.
             "effect",
             "shown",
@@ -69,7 +73,15 @@ const REVIEWED: &[(&str, &[&str])] = &[
         &[
             "Option<String>",
             "String",
-            "shown(key, raw)",
+            // reject()'s parameter: shown() or None at both callers, which
+            // this scan reads; and InvalidSetting, built from it.
+            "got",
+            "error.to_string()",
+            // The expected wording, a literal or schema text at each caller.
+            "expected",
+            // push()'s parameter, whose callers this scan reads; meaning()'s
+            // own message is built from shown().
+            "message",
             // Schema text: key names, defaults, fallbacks, meanings, reasons.
             "key.name",
             "key.default.describe()",
@@ -125,7 +137,15 @@ const REVIEWED: &[(&str, &[&str])] = &[
             "Option<String>",
             "String",
             "error.to_string()",
+            // refuse() and warn() parameters, whose callers this scan reads.
+            "got",
+            "message",
             "FILE",
+            "&file_name",
+            // Some(shown_path(&path)), made once for three messages.
+            "shown",
+            // One of two literals.
+            "what",
             "NAME",
             "effect",
             "expected",
@@ -140,6 +160,8 @@ const REVIEWED: &[(&str, &[&str])] = &[
         &[
             // An entry number.
             "i",
+            // A miner finding: literals with an entry number.
+            "message",
             // The worker's own address and image, built for use.
             "local_ip",
             "port",
@@ -335,16 +357,31 @@ fn normal(expr: &str) -> String {
     expr.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The names a format string captures, as in `{raw}` or `{raw:?}`. Escaped
+/// braces (`{{`), escaped backslashes and `\u{...}` escapes are not captures.
+fn captures(literal: &str) -> Vec<String> {
+    let text = literal.replace("\\\\", "  ");
+    let text = Regex::new(r"\\u\{[0-9A-Fa-f_]*\}")
+        .unwrap()
+        .replace_all(&text, " ")
+        .replace("{{", "  ")
+        .replace("}}", "  ");
+    Regex::new(r"\{([A-Za-z_][A-Za-z0-9_]*)(?::[^}]*)?\}")
+        .unwrap()
+        .captures_iter(&text)
+        .map(|cap| cap[1].to_owned())
+        .collect()
+}
+
 /// Every expression that reaches a message in one file.
 fn sinks(text: &str) -> Vec<String> {
     let s = strip_comments(text);
     let code = code_only(&s);
     let mut out = Vec::new();
     let call = Regex::new(
-        r"\b(format|write|writeln|print|println|eprint|eprintln|panic|unreachable|format_args|json)!\s*[\(\[\{]",
+        r"\b(format|write|writeln|print|println|eprint|eprintln|panic|unreachable|todo|unimplemented|format_args|json|dbg|assert|assert_eq|assert_ne|debug_assert|debug_assert_eq|debug_assert_ne)!\s*[\(\[\{]",
     )
     .unwrap();
-    let capture = Regex::new(r"(?:^|[^{\\u])\{([A-Za-z_][A-Za-z0-9_]*)(?::[^}]*)?\}").unwrap();
     for m in call.captures_iter(&code) {
         let whole = m.get(0).unwrap();
         let (inner, _) = group(&s, whole.end() - 1);
@@ -366,16 +403,40 @@ fn sinks(text: &str) -> Vec<String> {
             }
             continue;
         }
-        if matches!(name, "write" | "writeln") && !args.is_empty() {
-            args.remove(0);
+        if name == "dbg" {
+            out.extend(args);
+            continue;
         }
+        // The condition of `assert!` is not printed; the two sides of
+        // `assert_eq!` and `assert_ne!` are, with Debug.
+        let (skip, printed) = match name {
+            "write" | "writeln" | "assert" | "debug_assert" => (1, 0),
+            n if n.contains("assert") => (0, 2),
+            _ => (0, 0),
+        };
+        args.drain(..skip.min(args.len()));
+        out.extend(args.drain(..printed.min(args.len())));
         if args.first().is_some_and(|a| starts_str(a.as_bytes(), 0)) {
             let literal = args.remove(0);
-            for cap in capture.captures_iter(&literal) {
-                out.push(cap[1].to_owned());
-            }
+            out.extend(captures(&literal));
         }
         out.extend(args);
+    }
+    // The crate's own message helpers: every argument ends up in a finding.
+    let helper =
+        Regex::new(r"(\bself\.|\bctx\.|\bfn\s+|[^.\w])(push|refuse|warn|reject)\s*\(").unwrap();
+    for m in helper.captures_iter(&code) {
+        if m[1].starts_with("fn") {
+            continue;
+        }
+        let whole = m.get(0).unwrap();
+        let (inner, _) = group(&s, whole.end() - 1);
+        out.extend(split(inner));
+    }
+    // Shorthand fields: `Finding { key, level, message }`.
+    let shorthand = Regex::new(r"[{,]\s*(got|message)\s*[,}]").unwrap();
+    for m in shorthand.captures_iter(&code) {
+        out.push(m[1].to_owned());
     }
     let field = Regex::new(r"\b(?:got|message):\s").unwrap();
     for m in field.find_iter(&code) {
@@ -405,10 +466,15 @@ fn safe(expr: &str) -> bool {
         || expr == "None"
         || expr == "[]"
         || expr.bytes().all(|c| c.is_ascii_digit());
+    let inner = expr.trim_start_matches('&');
+    let inner = inner.strip_prefix("Some(").unwrap_or(inner);
     let wrapped = ["shown(", "grammar::shown(", "shown_path(", "Redacted("]
         .iter()
-        .any(|w| expr.trim_start_matches('&').starts_with(w));
-    let harmless = expr.ends_with(".kind()") || expr.starts_with("format!(");
+        .any(|w| inner.starts_with(w));
+    let harmless = expr.ends_with(".kind()")
+        || expr.starts_with("format!(")
+        || expr.starts_with("Level::")
+        || expr.starts_with("grammar::Level::");
     literal || wrapped || harmless
 }
 
@@ -466,6 +532,7 @@ fn no_raw_value_reaches_a_message() {
 // The guard catches the shapes a leak takes, so it can go red.
 #[test]
 fn the_guard_sees_a_raw_value() {
+    let mut missed = Vec::new();
     for planted in [
         r#"fn f(raw: &str) -> String { format!("{raw}") }"#,
         r#"fn f(raw: &str) -> String { format!("got {}", raw) }"#,
@@ -474,18 +541,39 @@ fn the_guard_sees_a_raw_value() {
         r#"fn f(raw: &str) -> Finding { Finding { key: k, level: l, message: raw.to_owned() } }"#,
         r#"fn f(v: &str) -> Value { json!({"value": v}) }"#,
         r#"fn f(f: &mut Formatter, raw: &str) { write!(f, "{}", raw) }"#,
+        // Gaps found in review: a capture after `u` or `\`, shorthand
+        // fields, and macros that print but were not scanned.
+        r#"fn f(raw: &str) -> String { format!("menu{raw}") }"#,
+        r#"fn f(raw: &str) -> String { format!("C:\\{raw}") }"#,
+        r#"fn f(got: Option<String>) -> InvalidSetting { InvalidSetting { key, expected, got } }"#,
+        r#"fn f(message: String) -> Finding { Finding { key, level, message } }"#,
+        r#"fn f(raw: &str) { dbg!(raw); }"#,
+        r#"fn f(&mut self, raw: &str) { self.refuse(NAME, "x".into(), Some(raw.to_owned())) }"#,
+        r#"fn f(ctx: &mut Ctx, raw: &str) { ctx.push(NAME, Level::Warn, raw.to_owned()) }"#,
+        r#"fn f(raw: &str) { todo!("{raw}") }"#,
+        r#"fn f(raw: &str) { unimplemented!("{}", raw) }"#,
+        r#"fn f(ok: bool, raw: &str) { assert!(ok, "{raw}") }"#,
+        r#"fn f(raw: &str) { assert_eq!(raw, "x") }"#,
+        r#"fn f(ok: bool, raw: &str) { debug_assert!(ok, "{}", raw) }"#,
+        r#"fn f(a: u8, raw: &str) { debug_assert_ne!(a, 1, "{raw}") }"#,
     ] {
-        let (bad, _) = violations("grammar.rs", planted);
-        assert!(!bad.is_empty(), "not caught: {planted}");
+        let (bad, _) = violations("planted.rs", planted);
+        if bad.is_empty() {
+            missed.push(planted);
+        }
     }
+    assert!(missed.is_empty(), "not caught:\n{}", missed.join("\n"));
     for clean in [
         r#"fn f(raw: &str) -> String { format!("{}", Redacted(raw)) }"#,
         r#"fn f(k: &Key, raw: &str) -> Option<String> { InvalidSetting { got: shown(k, raw) } }"#,
         r#"// format!("{raw}") in a comment
         fn f() -> &str { "format!(\"{raw}\")" }"#,
         r#"fn f() -> String { format!("\u{FFFD}{}", 3) }"#,
+        r#"fn f() -> String { format!("{{raw}}") }"#,
+        r#"fn f(ok: bool) { assert!(ok, "a literal") }"#,
+        r#"fn f(k: &Key, raw: &str) { assert_eq!(shown(k, raw), None) }"#,
     ] {
-        let (bad, _) = violations("grammar.rs", clean);
+        let (bad, _) = violations("planted.rs", clean);
         assert!(bad.is_empty(), "{clean}: {bad:?}");
     }
 }

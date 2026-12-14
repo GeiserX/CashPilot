@@ -91,6 +91,7 @@ impl WorkerSettings {
             consulted: ctx.consulted,
             resolved: Vec::new(),
             rejected: ctx.rejected,
+            used: ctx.used,
         }
     }
 
@@ -137,24 +138,38 @@ impl WorkerSettings {
             _ => NetworkType::Unknown,
         };
         let egress = Egress::parse(ctx);
-        let miners = Miners::parse(ctx.value("CASHPILOT_MINERS").unwrap_or_default());
+        let raw_miners = ctx.value("CASHPILOT_MINERS").unwrap_or_default();
+        let miners = Miners::parse(raw_miners);
+        let mut skipped = Vec::new();
         for error in &miners.errors {
             let message = match error {
                 crate::MinerError::TooMany => {
                     "CASHPILOT_MINERS: more than 64 entries; none are used".to_owned()
                 }
                 crate::MinerError::Malformed(i) => {
+                    skipped.push(*i);
                     format!(
                         "CASHPILOT_MINERS: entry {i} is not an axeos:// or cgminer:// address; it is skipped"
                     )
                 }
                 crate::MinerError::AddressNotAllowed(i) => {
+                    skipped.push(*i);
                     format!(
                         "CASHPILOT_MINERS: entry {i} is not a private LAN address; it is skipped"
                     )
                 }
             };
             ctx.push("CASHPILOT_MINERS", Level::Warn, message);
+        }
+        if !miners.errors.is_empty() {
+            // Entries count from 1; more than 64 entries keeps none.
+            let kept: Vec<_> = raw_miners
+                .split(',')
+                .enumerate()
+                .filter(|(i, _)| !skipped.contains(&(i + 1)) && !miners.targets.is_empty())
+                .map(|(_, entry)| entry.trim())
+                .collect();
+            ctx.kept("CASHPILOT_MINERS", &kept, ",");
         }
         let isolation = match ctx.choice("CASHPILOT_ISOLATION") {
             Some("on") => Isolation::On,
@@ -166,14 +181,20 @@ impl WorkerSettings {
             Some("legacy") => FenceBackend::Legacy,
             _ => FenceBackend::Auto,
         };
-        let (fence_exits, skipped) =
-            FenceExits::parse(ctx.value("CASHPILOT_FENCE_EXITS").unwrap_or_default());
-        for entry in skipped {
+        let raw_exits = ctx.value("CASHPILOT_FENCE_EXITS").unwrap_or_default();
+        let (fence_exits, skipped) = FenceExits::parse(raw_exits);
+        for entry in &skipped {
             ctx.invalid(
                 "CASHPILOT_FENCE_EXITS",
                 entry,
                 "a public IPv4 address or a DNS name",
             );
+        }
+        if !skipped.is_empty() {
+            let kept: Vec<_> = grammar::csv(raw_exits)
+                .filter(|entry| !skipped.contains(entry))
+                .collect();
+            ctx.kept("CASHPILOT_FENCE_EXITS", &kept, ",");
         }
         let proxied_only = ctx.boolean("CASHPILOT_PROXIED_ONLY");
         // Unset or empty unlocks, managed unlocks, anything else locks (orchestrator.py).
@@ -194,11 +215,17 @@ impl WorkerSettings {
         // Only the one-time owner migration uses these pairs; check them here
         // so a bad entry is reported instead of skipped without a word.
         if let Some(raw) = ctx.value("CASHPILOT_MIGRATE_COMPOSE_VOLUMES") {
+            let mut kept = Vec::new();
             for entry in grammar::csv(raw) {
                 let pair = entry.split_once('=');
                 if pair.is_none_or(|(old, new)| old.is_empty() || new.is_empty()) {
                     ctx.invalid("CASHPILOT_MIGRATE_COMPOSE_VOLUMES", entry, "old=new pairs");
+                } else {
+                    kept.push(entry);
                 }
+            }
+            if kept.len() < grammar::csv(raw).count() {
+                ctx.kept("CASHPILOT_MIGRATE_COMPOSE_VOLUMES", &kept, ",");
             }
         }
         let containers = Containers::parse(ctx, &common.version);

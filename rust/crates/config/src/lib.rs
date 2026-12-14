@@ -44,8 +44,10 @@ pub struct Loaded<T> {
     pub consulted: Vec<&'static str>,
     /// Secrets the parse resolved, with their sources, for `check`.
     pub resolved: Vec<(&'static str, secrets::Resolved)>,
-    /// Keys whose environment value was rejected: the start uses a fallback.
+    /// Keys whose environment value the start does not use as it is.
     pub rejected: Vec<&'static str>,
+    /// What the start uses instead of a dropped or partly skipped value.
+    pub used: std::collections::BTreeMap<&'static str, Option<String>>,
 }
 
 impl<T> Loaded<T> {
