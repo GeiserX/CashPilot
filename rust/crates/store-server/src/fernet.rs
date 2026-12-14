@@ -254,16 +254,16 @@ impl FernetKey {
         })
     }
 
-    /// Parse a standard 44-character urlsafe-base64 Fernet key (trimmed).
+    /// Parse a urlsafe-base64 Fernet key, stripping ASCII whitespace (including interior
+    /// line breaks) to match Python `cryptography.fernet.Fernet` key decoding, and verifying
+    /// that it decodes to exactly 32 bytes.
     pub fn from_base64(input: &str) -> Result<Self, FernetError> {
-        let trimmed = input.trim();
-        if trimmed.len() != 44 {
-            return Err(FernetError::InvalidKey(
-                "must be 44 characters of urlsafe base64",
-            ));
+        let compact: String = input.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+        if compact.is_empty() {
+            return Err(FernetError::InvalidKey("key is empty"));
         }
         let decoded = URL_SAFE
-            .decode(trimmed.as_bytes())
+            .decode(compact.as_bytes())
             .map_err(|_| FernetError::InvalidKey("invalid urlsafe base64"))?;
         if decoded.len() != 32 {
             return Err(FernetError::InvalidKey("must decode to 32 bytes"));
@@ -272,10 +272,11 @@ impl FernetKey {
         let mut encryption = [0u8; 16];
         signing.copy_from_slice(&decoded[..16]);
         encryption.copy_from_slice(&decoded[16..]);
+        let encoded = URL_SAFE.encode(&decoded);
         Ok(Self {
             signing,
             encryption,
-            encoded: trimmed.to_owned(),
+            encoded,
         })
     }
 
@@ -453,8 +454,14 @@ pub fn encryption_key_status(resolved: &ResolvedKey) -> EncryptionKeyStatus {
                 .is_some_and(|k| k == resolved.key);
         }
     }
-    let outside =
-        (file_outside || reported_source == KeySource::Env) && data_copy == DataKeyCopy::None;
+    let parent_dir = resolved
+        .data_key_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."));
+    let has_leftover_tmp = has_temp_key_files(parent_dir);
+    let outside = (file_outside || reported_source == KeySource::Env)
+        && data_copy == DataKeyCopy::None
+        && !has_leftover_tmp;
     let removable = data_copy == DataKeyCopy::Same && (file_outside || env_same);
     EncryptionKeyStatus {
         source: reported_source,
@@ -485,7 +492,11 @@ pub fn remove_data_folder_key(resolved: &ResolvedKey) -> Result<(), FernetError>
     }
     fs::remove_file(&resolved.data_key_path).map_err(|e| FernetError::KeyRemoveFailed {
         reason: e.kind().to_string(),
-    })
+    })?;
+    if let Some(parent) = resolved.data_key_path.parent() {
+        cleanup_temp_key_files(parent);
+    }
+    Ok(())
 }
 
 /// Resolve or generate the Fernet key using CashPilot 3.x precedence, with M7/N1 pre-mint
@@ -646,15 +657,49 @@ fn persist_or_load_minted_key(
             env_key_matches: false,
         }),
         Ok(WriteKeyOutcome::AlreadyExists) => {
-            // Another process created .fernet_key concurrently (N4): re-read it, never clobber.
+            // Another process created .fernet_key concurrently (N4), or an empty .fernet_key was
+            // left behind (CR #5): re-read it; preserve any valid key, repair only if confirmed empty.
             let raw = read_key_file(&data_key_path).map_err(|e| FernetError::DataKeyUnusable {
                 reason: e.to_string(),
             })?;
             let trimmed = raw.trim();
             if trimmed.is_empty() {
-                return Err(FernetError::DataKeyUnusable {
-                    reason: "existing key file is empty".to_owned(),
-                });
+                match replace_empty_key_file(&data_key_path, key.as_base64()) {
+                    Ok(WriteKeyOutcome::Written) => {
+                        return Ok(ResolvedKey {
+                            key,
+                            source: KeySource::Generated,
+                            warnings,
+                            ephemeral: false,
+                            data_key_path,
+                            external_file_path: None,
+                            env_key_matches: false,
+                        });
+                    }
+                    Ok(WriteKeyOutcome::AlreadyExists) => {
+                        // A concurrent writer populated .fernet_key while we staged the repair.
+                        let raw2 = read_key_file(&data_key_path).map_err(|e| {
+                            FernetError::DataKeyUnusable {
+                                reason: e.to_string(),
+                            }
+                        })?;
+                        let existing = FernetKey::from_base64(raw2.trim()).map_err(|_| {
+                            FernetError::DataKeyUnusable {
+                                reason: "not a valid Fernet key".to_owned(),
+                            }
+                        })?;
+                        return Ok(ResolvedKey {
+                            key: existing,
+                            source: KeySource::Data,
+                            warnings,
+                            ephemeral: false,
+                            data_key_path,
+                            external_file_path: None,
+                            env_key_matches: false,
+                        });
+                    }
+                    Err(reason) => return Err(FernetError::KeyPersistFailed { reason }),
+                }
             }
             let existing =
                 FernetKey::from_base64(trimmed).map_err(|_| FernetError::DataKeyUnusable {
@@ -709,14 +754,57 @@ fn random_tmp_key_path(parent: &Path) -> Result<PathBuf, String> {
     )))
 }
 
-/// Write a secret key file with no-clobber semantics (N4, m2):
-/// write a randomly-named temp file with mode 0600, fsync it, `hard_link` into place (failing with
-/// `AlreadyExists` rather than overwriting), unlink the temp file, then fsync parent dir.
-/// Falls back to `O_EXCL` (`create_new(true)`) if `hard_link` is unsupported on the filesystem.
-fn write_key_file(path: &Path, encoded: &str) -> Result<WriteKeyOutcome, String> {
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(parent).map_err(|e| e.kind().to_string())?;
+/// Fault points for testing atomic key publication (CR #6, #7; `fault-injection` feature only).
+#[cfg(feature = "fault-injection")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyPublishFault {
+    /// Simulate a crash right after `hard_link` and before removing the temp file.
+    CrashAfterLinkBeforeUnlink,
+    /// Simulate a filesystem where `hard_link` is unsupported.
+    LinkUnsupported,
+}
 
+fn has_temp_key_files(dir: &Path) -> bool {
+    let prefix = format!("{FERNET_KEY_FILENAME}.tmp.");
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with(&prefix)
+            && entry.file_type().is_ok_and(|ft| ft.is_file())
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn cleanup_temp_key_files(dir: &Path) {
+    let prefix = format!("{FERNET_KEY_FILENAME}.tmp.");
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut removed = false;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with(&prefix)
+            && entry.file_type().is_ok_and(|ft| ft.is_file())
+            && fs::remove_file(entry.path()).is_ok()
+        {
+            removed = true;
+        }
+    }
+    #[cfg(unix)]
+    if removed && let Ok(d) = fs::File::open(dir) {
+        let _ = d.sync_all();
+    }
+    #[cfg(not(unix))]
+    let _ = removed;
+}
+
+fn write_synced_temp_key(parent: &Path, encoded: &str) -> Result<PathBuf, String> {
+    fs::create_dir_all(parent).map_err(|e| e.kind().to_string())?;
     let write_to = |target: &Path| -> io::Result<()> {
         let mut opts = fs::OpenOptions::new();
         opts.write(true).create_new(true);
@@ -743,22 +831,57 @@ fn write_key_file(path: &Path, encoded: &str) -> Result<WriteKeyOutcome, String>
         res
     };
 
-    // Create a unique temp file using random suffix; retry on collision so stale temps never block.
-    let mut tmp_path = None;
     for _ in 0..8 {
         let candidate = random_tmp_key_path(parent)?;
         match write_to(&candidate) {
-            Ok(()) => {
-                tmp_path = Some(candidate);
-                break;
-            }
+            Ok(()) => return Ok(candidate),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e.kind().to_string()),
         }
     }
-    let tmp_path = tmp_path.ok_or_else(|| io::ErrorKind::AlreadyExists.to_string())?;
+    Err(io::ErrorKind::AlreadyExists.to_string())
+}
+
+/// Write a secret key file with no-clobber semantics (N4, m2, CR #6, #7):
+/// write a randomly-named temp file with mode 0600, fsync it, `hard_link` into place (failing with
+/// `AlreadyExists` rather than overwriting), unlink the temp file, then fsync parent dir.
+/// Never creates the final `.fernet_key` name before the complete key is fsynced.
+fn write_key_file(path: &Path, encoded: &str) -> Result<WriteKeyOutcome, String> {
+    write_key_file_inner(path, encoded, None)
+}
+
+#[cfg(feature = "fault-injection")]
+#[allow(dead_code)]
+pub(crate) fn write_key_file_with_fault(
+    path: &Path,
+    encoded: &str,
+    fault: Option<KeyPublishFault>,
+) -> Result<(), String> {
+    write_key_file_inner(path, encoded, fault).map(|_| ())
+}
+
+fn write_key_file_inner(
+    path: &Path,
+    encoded: &str,
+    #[cfg(feature = "fault-injection")] fault: Option<KeyPublishFault>,
+    #[cfg(not(feature = "fault-injection"))] _fault: Option<()>,
+) -> Result<WriteKeyOutcome, String> {
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let tmp_path = write_synced_temp_key(parent, encoded)?;
+
+    #[cfg(feature = "fault-injection")]
+    if fault == Some(KeyPublishFault::LinkUnsupported) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(io::ErrorKind::Unsupported.to_string());
+    }
 
     let link_res = fs::hard_link(&tmp_path, path);
+
+    #[cfg(feature = "fault-injection")]
+    if fault == Some(KeyPublishFault::CrashAfterLinkBeforeUnlink) && link_res.is_ok() {
+        return Ok(WriteKeyOutcome::Written);
+    }
+
     let _ = fs::remove_file(&tmp_path);
 
     match link_res {
@@ -772,31 +895,45 @@ fn write_key_file(path: &Path, encoded: &str) -> Result<WriteKeyOutcome, String>
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
             Ok(WriteKeyOutcome::AlreadyExists)
         }
-        Err(_) => {
-            // Fallback for filesystems without hard_link support: O_EXCL direct create_new.
-            match write_to(path) {
-                Ok(()) => {
-                    #[cfg(unix)]
-                    if let Ok(dir) = fs::File::open(parent) {
-                        let _ = dir.sync_all();
-                    }
-                    Ok(WriteKeyOutcome::Written)
-                }
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    Ok(WriteKeyOutcome::AlreadyExists)
-                }
-                Err(e) => Err(e.kind().to_string()),
-            }
-        }
+        // CR #7: never fall back to creating `path` before writing the key.
+        Err(err) => Err(err.kind().to_string()),
     }
+}
+
+/// Atomically replace a confirmed-empty `.fernet_key` file (CR #5) after the DB check has passed.
+/// Re-verifies the target is still empty before renaming so a concurrent valid writer is preserved.
+fn replace_empty_key_file(path: &Path, encoded: &str) -> Result<WriteKeyOutcome, String> {
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let tmp_path = write_synced_temp_key(parent, encoded)?;
+    let still_empty = match read_key_file(path) {
+        Ok(raw) => raw.trim().is_empty(),
+        Err(_) => {
+            let _ = fs::remove_file(&tmp_path);
+            return Err("existing key file is unreadable".to_owned());
+        }
+    };
+    if !still_empty {
+        let _ = fs::remove_file(&tmp_path);
+        return Ok(WriteKeyOutcome::AlreadyExists);
+    }
+    if let Err(err) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err.kind().to_string());
+    }
+    #[cfg(unix)]
+    if let Ok(dir) = fs::File::open(parent) {
+        let _ = dir.sync_all();
+    }
+    Ok(WriteKeyOutcome::Written)
 }
 
 /// Inspect `db_path` for stored `enc:` ciphertexts.
 /// - Returns `Ok(None)` ONLY when `db_path` definitely does not exist (`NotFound`).
+/// - Rejects non-regular files (FIFOs, sockets, devices, directories) BEFORE opening (CR #8).
 /// - Returns `Err(FernetError::DatabaseCheckFailed)` when `db_path` exists (or stat fails) and
 ///   cannot be opened or scanned ("can't tell -> refuse", N1).
 fn check_db_ciphertexts(db_path: &Path) -> Result<Option<Vec<String>>, FernetError> {
-    match fs::symlink_metadata(db_path) {
+    let smeta = match fs::symlink_metadata(db_path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => {
             return Err(FernetError::DatabaseCheckFailed {
@@ -807,7 +944,27 @@ fn check_db_ciphertexts(db_path: &Path) -> Result<Option<Vec<String>>, FernetErr
                 },
             });
         }
-        Ok(_) => {}
+        Ok(m) => m,
+    };
+    let meta = if smeta.file_type().is_symlink() {
+        fs::metadata(db_path).map_err(|e| FernetError::DatabaseCheckFailed {
+            sqlite: SqliteErrorKind {
+                code: Some(rusqlite::ErrorCode::CannotOpen),
+                extended: None,
+                os_kind: Some(e.kind()),
+            },
+        })?
+    } else {
+        smeta
+    };
+    if !meta.file_type().is_file() {
+        return Err(FernetError::DatabaseCheckFailed {
+            sqlite: SqliteErrorKind {
+                code: Some(rusqlite::ErrorCode::CannotOpen),
+                extended: None,
+                os_kind: Some(io::ErrorKind::InvalidInput),
+            },
+        });
     }
     let conn =
         Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| {
@@ -1000,5 +1157,65 @@ mod tests {
             k1.as_base64(),
             "existing K1 file must remain byte-unchanged"
         );
+    }
+
+    /// CR #6 & #7: Fault-inject key publication:
+    /// (a) CrashAfterLinkBeforeUnlink leaves a .fernet_key.tmp.* copy -> encryption_key_status
+    ///     must NOT report `outside == true`, and remove_data_folder_key removes the leftover too.
+    /// (b) LinkUnsupported returns Err WITHOUT creating `.fernet_key` (never publishes partial).
+    #[cfg(feature = "fault-injection")]
+    #[test]
+    fn cr6_cr7_key_publication_fault_injection() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        fs::create_dir_all(&data_dir).unwrap();
+        let key = FernetKey::generate().unwrap();
+        let ext_file = dir.path().join("external.key");
+        fs::write(&ext_file, key.as_base64()).unwrap();
+
+        // (a) Simulate crash right after hard_link and before temp unlink
+        let data_key = data_dir.join(FERNET_KEY_FILENAME);
+        write_key_file_with_fault(
+            &data_key,
+            key.as_base64(),
+            Some(KeyPublishFault::CrashAfterLinkBeforeUnlink),
+        )
+        .unwrap();
+        assert!(data_key.is_file());
+        assert!(has_temp_key_files(&data_dir));
+
+        let db_path = data_dir.join("cashpilot.db");
+        let resolved =
+            resolve_fernet_key_for_db(&data_dir, &db_path, Some(&ext_file), None, false, false)
+                .unwrap();
+        // Even if .fernet_key were removed manually while a .fernet_key.tmp.* copy remains,
+        // encryption_key_status must NOT report `outside == true`.
+        fs::remove_file(&data_key).unwrap();
+        assert!(
+            !encryption_key_status(&resolved).outside,
+            "outside must be false while a .fernet_key.tmp.* copy remains in data_dir"
+        );
+        // Restore .fernet_key and remove via remove_data_folder_key -> cleans leftover temp too!
+        fs::write(&data_key, key.as_base64()).unwrap();
+        remove_data_folder_key(&resolved).unwrap();
+        assert!(!data_key.exists());
+        assert!(!has_temp_key_files(&data_dir));
+        assert!(encryption_key_status(&resolved).outside);
+
+        // (b) LinkUnsupported returns error without creating .fernet_key
+        let dir2 = tempfile::tempdir().unwrap();
+        let data_key2 = dir2.path().join(FERNET_KEY_FILENAME);
+        let err = write_key_file_with_fault(
+            &data_key2,
+            key.as_base64(),
+            Some(KeyPublishFault::LinkUnsupported),
+        )
+        .unwrap_err();
+        assert!(!err.is_empty());
+        assert!(
+            !data_key2.exists(),
+            ".fernet_key must never be created when atomic publication fails"
+        );
+        assert!(!has_temp_key_files(dir2.path()));
     }
 }

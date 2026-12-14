@@ -382,13 +382,85 @@ fn m4_encryption_key_status_reveal_and_remove_data_folder_key() {
     let st_invalid = encryption_key_status(&resolved);
     assert_eq!(st_invalid.data_copy, DataKeyCopy::Different);
 
-    // Unreadable (mode 000) .fernet_key still reports DataKeyCopy::Unreadable.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&data_key, fs::Permissions::from_mode(0o000)).unwrap();
-        let st_unreadable = encryption_key_status(&resolved);
-        fs::set_permissions(&data_key, fs::Permissions::from_mode(0o600)).unwrap();
-        assert_eq!(st_unreadable.data_copy, DataKeyCopy::Unreadable);
-    }
+    // CR #15: Replace .fernet_key with a directory to deterministically exercise
+    // DataKeyCopy::Unreadable regardless of process privileges (root/DAC_OVERRIDE).
+    fs::remove_file(&data_key).unwrap();
+    fs::create_dir(&data_key).unwrap();
+    let st_unreadable = encryption_key_status(&resolved);
+    assert_eq!(st_unreadable.data_copy, DataKeyCopy::Unreadable);
+}
+
+/// CR #4: Interior line breaks in a Python key file/env must be accepted just like Python 3.x.
+#[test]
+fn cr4_accepts_interior_line_breaks_in_fernet_key() {
+    let key = FernetKey::generate().unwrap();
+    let b64 = key.as_base64();
+    let with_lf = format!("{}\n{}", &b64[..22], &b64[22..]);
+    let with_crlf = format!("{}\r\n{}\r\n", &b64[..16], &b64[16..]);
+
+    let parsed_lf = FernetKey::from_base64(&with_lf).unwrap();
+    let parsed_crlf = FernetKey::from_base64(&with_crlf).unwrap();
+    assert_eq!(parsed_lf, key);
+    assert_eq!(parsed_crlf, key);
+    assert_eq!(parsed_lf.as_base64(), b64);
+
+    // Wrong decoded length is still rejected
+    assert!(FernetKey::from_base64("AAAA\nBBBB").is_err());
+}
+
+/// CR #5 (MAJOR): Empty `.fernet_key` recovers when no ciphertext exists, and refuses when
+/// ciphertexts exist in the database (leaving the empty file untouched).
+#[test]
+fn cr5_empty_data_key_recovers_without_ciphertexts_and_refuses_with_ciphertexts() {
+    // 1. Empty .fernet_key + empty data dir (no DB / no ciphertexts) -> recovers and mints key
+    let dir = tempdir().unwrap();
+    let key_file = dir.path().join(FERNET_KEY_FILENAME);
+    fs::write(&key_file, "").unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+
+    let first = resolve_fernet_key_for_db(dir.path(), &db_path, None, None, false, false).unwrap();
+    assert_eq!(first.source, KeySource::Generated);
+    let second = resolve_fernet_key_for_db(dir.path(), &db_path, None, None, false, false).unwrap();
+    assert_eq!(second.source, KeySource::Data);
+    assert_eq!(second.key, first.key);
+
+    // 2. Empty .fernet_key + v22 fixture holding ciphertexts -> refuses without overwriting
+    let dir2 = tempdir().unwrap();
+    let key_file2 = dir2.path().join(FERNET_KEY_FILENAME);
+    let db_path2 = dir2.path().join(SERVER_DB_FILENAME);
+    fs::write(&key_file2, "   \n").unwrap();
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/server_v22_main.db"),
+        &db_path2,
+    )
+    .unwrap();
+
+    let err =
+        resolve_fernet_key_for_db(dir2.path(), &db_path2, None, None, false, false).unwrap_err();
+    assert!(matches!(
+        err,
+        FernetError::MissingKeyForExistingCiphertexts { .. }
+    ));
+    assert_eq!(fs::read_to_string(&key_file2).unwrap(), "   \n");
+}
+
+/// CR #8: A named pipe (FIFO) at the DB path must be refused immediately before opening (no hang).
+#[cfg(unix)]
+#[test]
+fn cr8_fifo_at_db_path_is_refused_without_hanging() {
+    let dir = tempdir().unwrap();
+    let fifo_path = dir.path().join(SERVER_DB_FILENAME);
+    let status = std::process::Command::new("mkfifo")
+        .arg(&fifo_path)
+        .status()
+        .expect("run mkfifo");
+    assert!(status.success(), "mkfifo failed");
+
+    let err =
+        resolve_fernet_key_for_db(dir.path(), &fifo_path, None, None, false, false).unwrap_err();
+    assert!(
+        matches!(err, FernetError::DatabaseCheckFailed { .. }),
+        "expected DatabaseCheckFailed for FIFO, got {err:?}"
+    );
+    assert!(!dir.path().join(FERNET_KEY_FILENAME).exists());
 }
