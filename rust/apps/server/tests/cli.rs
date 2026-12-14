@@ -1,6 +1,5 @@
 //! A command line that is not UTF-8 gets the usage error, never a panic.
-#![cfg(unix)]
-use std::{ffi::OsString, os::unix::ffi::OsStringExt, process::Command};
+use std::{ffi::OsString, process::Command};
 
 const BIN: &str = env!("CARGO_BIN_EXE_cashpilot-server");
 
@@ -22,8 +21,19 @@ fn run(args: &[OsString]) -> (Option<i32>, String) {
     (out.status.code(), text)
 }
 
+/// "x" and one unit that is not text: a 0xFF byte on Unix, and an unpaired
+/// surrogate on Windows, whose command line is UTF-16.
 fn bad() -> OsString {
-    OsString::from_vec(b"x\xff".to_vec())
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        OsString::from_vec(b"x\xff".to_vec())
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        OsString::from_wide(&[u16::from(b'x'), 0xD800])
+    }
 }
 
 #[test]
