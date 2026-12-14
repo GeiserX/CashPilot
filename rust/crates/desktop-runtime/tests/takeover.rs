@@ -18,16 +18,18 @@ use cashpilot_desktop_runtime::{
     hub_metrics::{MetricsAuthResult, authorize_metrics},
     keychain::{
         ACCOUNT_FLEET_KEY, ACCOUNT_MASTER_KEY, ACCOUNT_PAIRING, ACCOUNT_SECUREVM_PASSWORDS,
-        KEYRING_SERVICE, KeyOrigin, KeychainBackend, KeychainError, MasterKeyError, Secret,
-        decode_go_keyring_macos, encode_go_keyring_macos, has_any_ciphertext, linux_secret_label,
-        linux_secret_service_get_via, macos_security_get_via, resolve_master_key,
-        windows_cred_read_via, windows_target_name,
+        KEYRING_SERVICE, KeyOrigin, KeychainBackend, KeychainError, LinuxSecretOp, MasterKeyError,
+        Secret, decode_go_keyring_macos, encode_go_keyring_macos, has_any_ciphertext,
+        linux_secret_label, linux_secret_service_get_via, macos_security_get_via,
+        map_linux_secret_service_op_error, resolve_master_key, windows_cred_read_via,
+        windows_target_name,
     },
     paths::{TargetOs, resolve_app_dir_for, safe_data_dir, safe_data_dir_for_delete},
     uninstall::{
-        FirewallRemoval, LiveUninstallHooks, MANUAL_DOCKER_REMOVE_CMD, ProcessIdentity,
-        ProcessProbe, UninstallHooks, UninstallOptions, firewall_rule_name,
-        remove_native_earners_with_hooks, run_uninstall, windows_remove_firewall_via,
+        EntryOwnership, FirewallRemoval, LiveUninstallHooks, MANUAL_DOCKER_REMOVE_CMD,
+        ProcessIdentity, ProcessProbe, UninstallHooks, UninstallOptions, check_entry_ownership,
+        firewall_rule_name, is_valid_earner_slug, remove_native_earners_with_hooks, run_uninstall,
+        windows_remove_firewall_via,
     },
     upgrade::{
         BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupManifest, BackupState, MIGRATIONS_LOG_FILE,
@@ -291,7 +293,10 @@ impl UninstallHooks for FakeUninstallHooks {
 
     fn process_identity(&self, pid: i32) -> ProcessProbe {
         if let Some(reason) = self.unreadable_pids.get(&pid) {
-            return ProcessProbe::Unreadable(reason.clone());
+            return ProcessProbe::Unreadable {
+                create_time_ms: None,
+                reason: reason.clone(),
+            };
         }
         match self.live_identities.get(&pid) {
             Some(id) => ProcessProbe::Alive(id.clone()),
@@ -1590,8 +1595,8 @@ fn c1a_f2_live_process_probe_matches_child_and_stops_via_go_state_json() {
     #[cfg(unix)]
     let mut child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
     #[cfg(windows)]
-    let mut child = Command::new("cmd")
-        .args(["/C", "timeout", "/T", "30", "/NOBREAK"])
+    let mut child = Command::new("powershell")
+        .args(["-NoProfile", "-Command", "Start-Sleep 30"])
         .spawn()
         .unwrap();
 
@@ -1874,4 +1879,258 @@ fn c1a_f3_windows_1312_no_logon_session_returns_locked_or_denied_and_never_mints
         !tmp.path().join(".credential_key").exists(),
         "1312 must never mint or write .credential_key"
     );
+}
+
+#[test]
+fn c1a_add1_delete_data_skips_folder_and_keychain_when_native_removal_fails() {
+    // Subcase A: delete_data: true with unreadable PID -> keeps earner folder, state.json, AND keychain secrets!
+    {
+        let tmp = TempDir::new().unwrap();
+        fs::write(tmp.path().join("config.json"), "{}").unwrap();
+        let kept_dir = tmp.path().join("native").join("mystery-earner");
+        fs::create_dir_all(&kept_dir).unwrap();
+        let state_path = tmp.path().join("native").join("state.json");
+        fs::write(
+            &state_path,
+            r#"{"entries":{"mystery-earner":{"slug":"mystery-earner","binPath":"/usr/bin/earner","pid":7777,"exePath":"/usr/bin/earner","createTime":1700000000000}}}"#,
+        )
+        .unwrap();
+        let hooks = FakeUninstallHooks::new(PathBuf::from("/Users/test"), None, false)
+            .with_unreadable_process(7777, "EPERM");
+        let helper = FakeHelper::default();
+        let kc = FakeKeychain::default();
+        kc.set(
+            KEYRING_SERVICE,
+            ACCOUNT_MASTER_KEY,
+            &Secret::new("".to_owned()),
+        )
+        .unwrap();
+
+        let report = run_uninstall(
+            tmp.path(),
+            &UninstallOptions {
+                remove_earners: true,
+                delete_data: true,
+            },
+            &helper,
+            &kc,
+            &hooks,
+        );
+        assert_eq!(report.exit_code, 1);
+        assert!(
+            kept_dir.exists(),
+            "earner folder must be kept with --delete-data"
+        );
+        assert!(
+            state_path.exists(),
+            "state.json must be kept with --delete-data"
+        );
+        assert!(
+            kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok(),
+            "keychain secrets must be kept when native removal fails"
+        );
+    }
+
+    // Subcase B: delete_data: true with corrupt state.json -> keeps state.json AND keychain secrets!
+    {
+        let tmp = TempDir::new().unwrap();
+        fs::write(tmp.path().join("config.json"), "{}").unwrap();
+        fs::create_dir_all(tmp.path().join("native")).unwrap();
+        let state_path = tmp.path().join("native").join("state.json");
+        fs::write(&state_path, b"{corrupt").unwrap();
+
+        let hooks = FakeUninstallHooks::new(PathBuf::from("/Users/test"), None, false);
+        let helper = FakeHelper::default();
+        let kc = FakeKeychain::default();
+        kc.set(
+            KEYRING_SERVICE,
+            ACCOUNT_MASTER_KEY,
+            &Secret::new("".to_owned()),
+        )
+        .unwrap();
+
+        let report = run_uninstall(
+            tmp.path(),
+            &UninstallOptions {
+                remove_earners: true,
+                delete_data: true,
+            },
+            &helper,
+            &kc,
+            &hooks,
+        );
+        assert_eq!(report.exit_code, 1);
+        assert!(
+            state_path.exists(),
+            "corrupt state.json must be kept with --delete-data"
+        );
+        assert!(
+            kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok(),
+            "keychain secrets must be kept when state.json is corrupt"
+        );
+    }
+}
+
+#[test]
+fn c1a_add2_corrupt_native_state_refuses_ciphertext_check_and_never_mints() {
+    let tmp = TempDir::new().unwrap();
+    fs::create_dir_all(tmp.path().join("native")).unwrap();
+    // Truncated native/state.json that contained envEnc.
+    fs::write(
+        tmp.path().join("native").join("state.json"),
+        br#"{"entries":{"earnapp":{"envEnc":"AAAA"#,
+    )
+    .unwrap();
+
+    assert!(
+        has_any_ciphertext(None, tmp.path()).is_err(),
+        "corrupt native/state.json must return Err from has_any_ciphertext (never Ok(false))"
+    );
+
+    let linux_unavail_kc = FakeKeychain {
+        unavailable: true,
+        always_present: false,
+        ..Default::default()
+    };
+    let helper = FakeHelper::default();
+    let env = BTreeMap::new();
+    let ctx = test_ctx(tmp.path(), None, &env, &linux_unavail_kc, &helper);
+    let report = run_preflight(&ctx);
+    assert_eq!(
+        report.exit_code, 1,
+        "preflight must refuse when native/state.json is corrupt"
+    );
+    assert!(!tmp.path().join(".credential_key").exists());
+}
+
+#[test]
+fn c1a_add3_firewall_rule_name_matches_go_for_turkish_i_and_final_sigma() {
+    assert_eq!(
+        firewall_rule_name(
+            "mysterium",
+            r"C:\Users\İSMAIL\AppData\Roaming\CashPilot Desktop\native\mysterium\myst.exe",
+        ),
+        "CashPilot: block mysterium from private networks (18425fef)"
+    );
+    assert_eq!(
+        firewall_rule_name(
+            "mysterium",
+            r"C:\Users\ΝΙΚΟΣ\AppData\Roaming\CashPilot Desktop\native\mysterium\myst.exe",
+        ),
+        "CashPilot: block mysterium from private networks (7e50848f)"
+    );
+}
+
+#[test]
+fn c1a_add4_recycled_root_pid1_returns_not_ours_via_early_create_time() {
+    // On macOS/Linux, root-owned PID 1 has a readable start time via sysctl / /proc/1/stat
+    // even though its exe path is unreadable to a non-root user. When the recorded createTime
+    // differs, check_entry_ownership must return NotOurs (NOT Unknown).
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        let entry = NativeRegistryEntry {
+            slug: "stale-earner".to_owned(),
+            pid: 1,
+            exe_path: "/usr/local/bin/some-earner".to_owned(),
+            create_time: 123_456_789, // definitely not PID 1's boot time
+            ..Default::default()
+        };
+        let verdict = check_entry_ownership(&entry, &LiveUninstallHooks);
+        assert_eq!(
+            verdict,
+            EntryOwnership::NotOurs,
+            "recycled root PID 1 with mismatched createTime must be NotOurs, not Unknown"
+        );
+    }
+
+    // Cross-platform unit check: Unreadable with matching create_time STILL returns Unknown!
+    let matching_entry = NativeRegistryEntry {
+        slug: "mystery".to_owned(),
+        pid: 4242,
+        exe_path: "/usr/bin/earner".to_owned(),
+        create_time: 1_700_000_000_000,
+        ..Default::default()
+    };
+    struct UnreadableWithTime(Option<i64>);
+    impl UninstallHooks for UnreadableWithTime {
+        fn disarm_run_once(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_containers(&self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+        fn process_identity(&self, _: i32) -> ProcessProbe {
+            ProcessProbe::Unreadable {
+                create_time_ms: self.0,
+                reason: "EPERM".to_owned(),
+            }
+        }
+        fn process_alive(&self, _: i32) -> bool {
+            true
+        }
+        fn stop_native_process(&self, _: &str, _: i32) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_native_firewall(&self, _: &str, _: &str) -> Result<FirewallRemoval, String> {
+            Ok(FirewallRemoval::Removed(String::new()))
+        }
+    }
+    assert_eq!(
+        check_entry_ownership(&matching_entry, &UnreadableWithTime(Some(999))),
+        EntryOwnership::NotOurs
+    );
+    assert!(matches!(
+        check_entry_ownership(
+            &matching_entry,
+            &UnreadableWithTime(Some(1_700_000_000_000))
+        ),
+        EntryOwnership::Unknown(_)
+    ));
+    assert!(matches!(
+        check_entry_ownership(&matching_entry, &UnreadableWithTime(None)),
+        EntryOwnership::Unknown(_)
+    ));
+}
+
+#[test]
+fn c1a_add6_invalid_earner_slug_rejected_before_powershell() {
+    assert!(is_valid_earner_slug("mysterium"));
+    assert!(is_valid_earner_slug("earn-app-2"));
+    assert!(!is_valid_earner_slug(""));
+    assert!(!is_valid_earner_slug("bad’slug")); // curly single quote
+    assert!(!is_valid_earner_slug("bad*slug")); // wildcard
+    assert!(!is_valid_earner_slug("BadUpper"));
+    assert!(
+        LiveUninstallHooks
+            .remove_native_firewall("bad’slug", r"C:\myst.exe")
+            .is_err()
+    );
+}
+
+#[test]
+fn c1a_add_linux_secret_service_op_error_mapping() {
+    assert!(matches!(
+        map_linux_secret_service_op_error(LinuxSecretOp::Connect, "no bus".into()),
+        KeychainError::Unavailable(_)
+    ));
+    assert!(matches!(
+        map_linux_secret_service_op_error(LinuxSecretOp::OpenCollection, "no svc".into()),
+        KeychainError::Unavailable(_)
+    ));
+    for op in [
+        LinuxSecretOp::CollectionLockCheck,
+        LinuxSecretOp::CollectionUnlock,
+        LinuxSecretOp::SearchItems,
+        LinuxSecretOp::ItemLockCheck,
+        LinuxSecretOp::ItemUnlock,
+        LinuxSecretOp::GetSecret,
+    ] {
+        assert!(
+            matches!(
+                map_linux_secret_service_op_error(op, "denied".into()),
+                KeychainError::LockedOrDenied(_)
+            ),
+            "op {op:?} must map to LockedOrDenied"
+        );
+    }
 }
