@@ -2032,7 +2032,6 @@ dependencies = [
  "cashpilot-backup",
  "cashpilot-config",
  "cashpilot-health",
- "cashpilot-store-worker",
  "tokio",
 ]
 
