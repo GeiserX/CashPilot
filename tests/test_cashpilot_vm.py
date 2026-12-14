@@ -7574,6 +7574,27 @@ units_refresh; grep -c daemon-reload "$T/calls" || true
     assert _ok(_desktop(body, need)).splitlines() == [reloads]
 
 
+@pytest.mark.parametrize(("show", "want"), [("no", "ok reloads=0"), ("fails", "failed reloads=0")])
+def test_a_unit_check_systemd_did_not_answer_is_no_clean_check(show, want):
+    # The files on disk are this script's. A daemon-reload failed earlier,
+    # and now systemd does not answer the NeedDaemonReload query either. That
+    # is no proof the units it runs are the ones on disk: the refresh fails,
+    # so the guard logs it and the next pass asks again. A confirmed "no"
+    # stays the quiet fast path.
+    body = r"""
+SHOW=$1; DESKTOP=0; is_unraid() { return 1; }; log() { :; }; : >"$T/calls"
+mkdir -p "$UNIT_DIR"; units_write
+systemctl() {
+  echo "systemctl $*" >>"$T/calls"
+  case "$*" in "show -p NeedDaemonReload --value "*) [ "$SHOW" = no ] || return 1; shift 4; for _ in "$@"; do echo no; done ;; esac
+  return 0
+}
+if units_refresh; then r=ok; else r=failed; fi
+echo "$r reloads=$(grep -c daemon-reload "$T/calls" || true)"
+"""
+    assert _ok(_desktop(body, show)).splitlines() == [want]
+
+
 @needs_flock
 @pytest.mark.parametrize("caller", ["installer", "holds-lock"])
 def test_an_unraid_start_lets_go_of_the_guard_lock_it_took(caller):
