@@ -2,13 +2,15 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use cashpilot_store_server::backup::create_pre_upgrade_backup_with_hooks;
+use cashpilot_store_server::keys::drift_ignore_key;
 use cashpilot_store_server::{
-    BackupError, BackupFault, BackupOutcome, BackupRole, MANIFEST_FILENAME, MigrateLock,
-    OpenOptions, PRE_4_0_BACKUP_NAME, SCHEMA_VERSION, SERVER_DB_FILENAME, ServerStore,
-    create_pre_upgrade_backup, restore_backup,
+    BackupError, BackupFault, BackupOutcome, BackupSpec, FERNET_KEY_FILENAME, MANIFEST_FILENAME,
+    MigrateLock, OpenOptions, PRE_4_0_BACKUP_NAME, SCHEMA_VERSION, SERVER_DB_FILENAME, ServerStore,
+    StoreError, create_pre_upgrade_backup, create_pre_upgrade_backup_with_hooks, restore_backup,
+    restore_backup_with_fault,
 };
 use rusqlite::Connection;
+use sha2::{Digest, Sha256};
 use tempfile::tempdir;
 
 fn fixture_path(name: &str) -> std::path::PathBuf {
@@ -19,6 +21,11 @@ fn fixture_path(name: &str) -> std::path::PathBuf {
 
 fn fixture_key() -> &'static str {
     include_str!("fixtures/fixture.fernet_key").trim()
+}
+
+fn sha256_file(path: &Path) -> Option<Vec<u8>> {
+    let bytes = fs::read(path).ok()?;
+    Some(Sha256::digest(&bytes).to_vec())
 }
 
 /// Snapshot all SQLite table definitions and rows for byte/row-exact equality checks.
@@ -54,24 +61,248 @@ fn snapshot_db(path: &Path) -> BTreeMap<String, Vec<String>> {
     snap
 }
 
-/// Matrix row 18: full disk refuses at preflight without writing; interrupted backup resumes.
+/// C1: Process-lifetime .migrate.lock prevents restore_backup from overwriting a live server DB
+/// (leaving cashpilot.db, -wal, and -shm byte-equal before and after), and ServerStore::open
+/// acquires .migrate.lock BEFORE resolve_key (never minting .fernet_key while locked).
 #[test]
-fn matrix_row_18_preflight_disk_full_and_interrupted_backup_recovery() {
+fn c1_running_store_holds_lock_and_protects_live_db_and_wal_byte_for_byte() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    // Open a live store (holds .migrate.lock for its lifetime) and write a row so -wal/-shm exist.
+    let (store, report) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(matches!(report.backup, BackupOutcome::Created { .. }));
+    store.set_config("c1_live_marker", "active").unwrap();
+
+    let wal_path = dir.path().join("cashpilot.db-wal");
+    let shm_path = dir.path().join("cashpilot.db-shm");
+    assert!(wal_path.exists(), "WAL file should exist for live WAL DB");
+
+    let db_hash_before = sha256_file(&db_path).unwrap();
+    let wal_hash_before = sha256_file(&wal_path);
+    let shm_hash_before = sha256_file(&shm_path);
+
+    // While the store is running, restore_backup MUST refuse with LockHeld.
+    assert!(matches!(
+        restore_backup(dir.path(), PRE_4_0_BACKUP_NAME),
+        Err(BackupError::LockHeld)
+    ));
+
+    // Live DB, -wal, and -shm are byte-equal before and after the refused restore.
+    assert_eq!(sha256_file(&db_path).unwrap(), db_hash_before);
+    assert_eq!(sha256_file(&wal_path), wal_hash_before);
+    assert_eq!(sha256_file(&shm_path), shm_hash_before);
+
+    drop(store);
+
+    // Also prove ServerStore::open takes .migrate.lock BEFORE resolve_key:
+    // on a fresh directory where lock is held, no .fernet_key is minted.
+    let fresh = tempdir().unwrap();
+    let held = MigrateLock::try_acquire(fresh.path()).unwrap();
+    let err = ServerStore::open(fresh.path(), OpenOptions::default()).unwrap_err();
+    assert!(matches!(err, StoreError::Backup(BackupError::LockHeld)));
+    assert!(
+        !fresh.path().join(FERNET_KEY_FILENAME).exists(),
+        "must not mint .fernet_key while .migrate.lock is held"
+    );
+    drop(held);
+}
+
+/// M1: An existing but corrupt/truncated manifest.json must NEVER be deleted or overwritten;
+/// backup refuses with CorruptBackup and preserves the original pre-upgrade DB (user_version 22).
+#[test]
+fn m1_corrupt_manifest_refuses_without_deleting_pre_upgrade_backup() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    let (store, _) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    drop(store);
+
+    let backup_dir = dir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
+    let manifest_path = backup_dir.join(MANIFEST_FILENAME);
+    // Truncate manifest.json so it exists on disk but fails to parse.
+    fs::write(&manifest_path, "{truncated").unwrap();
+
+    // Restarting must refuse with CorruptBackup and NOT delete/recreate pre-4.0.0 from v23 DB.
+    let err = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, StoreError::Backup(BackupError::CorruptBackup(_))),
+        "expected CorruptBackup, got {err:?}"
+    );
+
+    // The preserved backup DB must still be user_version 22 (not overwritten by v23).
+    let conn = Connection::open(backup_dir.join(SERVER_DB_FILENAME)).unwrap();
+    let uv: i32 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(uv, 22, "backup DB must still be pre-upgrade v22");
+}
+
+/// M2 + M3: Backup enforces 0700/0600 modes; restore stages to *.restore.tmp + fsync BEFORE
+/// removing WAL/SHM, so a mid-copy restore failure leaves the live DB + WAL untouched and
+/// cleans up leftover *.restore.tmp files.
+#[test]
+fn m2_m3_modes_and_restore_mid_copy_fault_leaves_live_db_and_wal_untouched() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    let (store, _) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    store
+        .set_config("post_upgrade_row", "keep-until-commit")
+        .unwrap();
+    drop(store);
+
+    let backups_root = dir.path().join("backups");
+    let backup_dir = backups_root.join(PRE_4_0_BACKUP_NAME);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(&backups_root).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(
+            fs::metadata(&backup_dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(
+            fs::metadata(backup_dir.join(SERVER_DB_FILENAME))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        assert_eq!(
+            fs::metadata(backup_dir.join(MANIFEST_FILENAME))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+    }
+
+    // Create a live WAL file and a stale *.restore.tmp file to verify M3 cleanup + preservation.
+    let wal_path = dir.path().join("cashpilot.db-wal");
+    fs::write(&wal_path, b"live-wal-payload-must-survive-failed-restore").unwrap();
+    let stale_tmp = dir.path().join("cashpilot.db.restore.tmp");
+    fs::write(&stale_tmp, b"stale-temp").unwrap();
+
+    let db_hash_before = sha256_file(&db_path).unwrap();
+    let wal_hash_before = sha256_file(&wal_path).unwrap();
+
+    let err = restore_backup_with_fault(
+        dir.path(),
+        PRE_4_0_BACKUP_NAME,
+        Some(BackupFault::RestoreMidCopy),
+    )
+    .unwrap_err();
+    assert!(matches!(err, BackupError::Interrupted));
+
+    // Live DB and live WAL are untouched; stale/new *.restore.tmp files are cleaned up.
+    assert_eq!(sha256_file(&db_path).unwrap(), db_hash_before);
+    assert_eq!(sha256_file(&wal_path).unwrap(), wal_hash_before);
+    assert!(
+        !stale_tmp.exists(),
+        "leftover *.restore.tmp must be cleaned"
+    );
+}
+
+/// M7a: Manifest path traversal keys (`../`, absolute, Windows drive/UNC) are rejected.
+#[test]
+fn m7a_manifest_path_traversal_keys_are_rejected() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    let spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
+    create_pre_upgrade_backup(&spec).unwrap();
+    let backups_root = dir.path().join("backups");
+    let manifest_path = backups_root
+        .join(PRE_4_0_BACKUP_NAME)
+        .join(MANIFEST_FILENAME);
+
+    // Plant a real file with matching SHA-256 at `backups/escape.txt` (i.e. `pre-4.0.0/../escape.txt`)
+    // so removing `validate_relative_key` would actually restore outside root and fail this test!
+    let escape_payload = b"escaped-outside-root";
+    fs::write(backups_root.join("escape.txt"), escape_payload).unwrap();
+    let escape_hash: String = Sha256::digest(escape_payload)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let original_manifest = fs::read_to_string(&manifest_path).unwrap();
+
+    for bad_key in [
+        "../escape.txt",
+        "sub/../../escape.txt",
+        "/etc/passwd",
+        r"C:\Windows\win.ini",
+        "C:relative.txt",
+        r"\\server\share\file.txt",
+        "foo\\bar",
+    ] {
+        let mut manifest: serde_json::Value = serde_json::from_str(&original_manifest).unwrap();
+        manifest["files"][bad_key] = serde_json::Value::String(escape_hash.clone());
+        fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+
+        let err = restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                BackupError::CorruptBackup(msg)
+                    if msg.contains("unsafe") || msg.contains("forbidden")
+            ),
+            "expected path-validation CorruptBackup for traversal key {bad_key:?}, got {err:?}"
+        );
+    }
+}
+
+/// Matrix row 18 + M7b: disk-full preflight refusal, MidCopy fault, BeforeManifest fault,
+/// and key-read fault all resume cleanly on the next start.
+#[test]
+fn matrix_row_18_preflight_disk_full_and_interrupted_backup_and_key_read_recovery() {
     let dir = tempdir().unwrap();
     let db_path = dir.path().join(SERVER_DB_FILENAME);
     fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
     let sess_val = ["session", "val"].join("-");
     fs::write(dir.path().join(".secret_key"), &sess_val).unwrap();
 
+    let spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
+
     // Full disk refuses at preflight without creating backups/pre-4.0.0
-    let err = create_pre_upgrade_backup_with_hooks(
-        dir.path(),
-        BackupRole::Server,
-        PRE_4_0_BACKUP_NAME,
-        None,
-        Some(128),
-    )
-    .unwrap_err();
+    let err = create_pre_upgrade_backup_with_hooks(&spec, None, Some(128)).unwrap_err();
     assert!(matches!(err, BackupError::InsufficientSpace { .. }));
     assert!(
         !dir.path()
@@ -80,23 +311,22 @@ fn matrix_row_18_preflight_disk_full_and_interrupted_backup_recovery() {
             .exists()
     );
 
-    // Interrupted backup leaves files without manifest.json
-    let err = create_pre_upgrade_backup_with_hooks(
-        dir.path(),
-        BackupRole::Server,
-        PRE_4_0_BACKUP_NAME,
-        Some(BackupFault::BeforeManifest),
-        None,
-    )
-    .unwrap_err();
+    // M7b: MidCopy fault leaves incomplete backup without manifest.json
+    let err =
+        create_pre_upgrade_backup_with_hooks(&spec, Some(BackupFault::MidCopy), None).unwrap_err();
     assert!(matches!(err, BackupError::Interrupted));
     let backup_dir = dir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
     assert!(backup_dir.is_dir());
     assert!(!backup_dir.join(MANIFEST_FILENAME).exists());
 
+    // Interrupted BeforeManifest also leaves no manifest.json
+    let err = create_pre_upgrade_backup_with_hooks(&spec, Some(BackupFault::BeforeManifest), None)
+        .unwrap_err();
+    assert!(matches!(err, BackupError::Interrupted));
+    assert!(!backup_dir.join(MANIFEST_FILENAME).exists());
+
     // Next start sees missing manifest and redoes backup cleanly
-    let outcome =
-        create_pre_upgrade_backup(dir.path(), BackupRole::Server, PRE_4_0_BACKUP_NAME).unwrap();
+    let outcome = create_pre_upgrade_backup(&spec).unwrap();
     assert!(matches!(
         outcome,
         BackupOutcome::Created {
@@ -107,15 +337,33 @@ fn matrix_row_18_preflight_disk_full_and_interrupted_backup_recovery() {
     assert!(backup_dir.join(MANIFEST_FILENAME).is_file());
 
     // Subsequent run never overwrites completed backup
-    let second =
-        create_pre_upgrade_backup(dir.path(), BackupRole::Server, PRE_4_0_BACKUP_NAME).unwrap();
+    let second = create_pre_upgrade_backup(&spec).unwrap();
     assert_eq!(second, BackupOutcome::AlreadyExists);
+
+    // M7b: Fault during key reading aborts before schema upgrade; next start resumes cleanly.
+    let dir2 = tempdir().unwrap();
+    fs::copy(
+        fixture_path("server_v22_main.db"),
+        dir2.path().join(SERVER_DB_FILENAME),
+    )
+    .unwrap();
+    let err = ServerStore::open_with_key_read_fault(dir2.path()).unwrap_err();
+    assert!(matches!(err, StoreError::Backup(BackupError::Interrupted)));
+    let (_store, report) = ServerStore::open(
+        dir2.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(report.upgrade.current_version, SCHEMA_VERSION);
 }
 
-/// Matrix row 20: pre-upgrade backup excludes caches & TLS files, restore refuses while locked,
-/// and restores exact pre-upgrade database and files when unlocked.
+/// Matrix row 20: pre-upgrade backup excludes caches & TLS files, and restores exact
+/// pre-upgrade database and files when unlocked.
 #[test]
-fn matrix_row_20_backup_exclusions_lock_refusal_and_restore() {
+fn matrix_row_20_backup_exclusions_and_restore() {
     let dir = tempdir().unwrap();
     let db_path = dir.path().join(SERVER_DB_FILENAME);
     fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
@@ -138,7 +386,6 @@ fn matrix_row_20_backup_exclusions_lock_refusal_and_restore() {
     .unwrap();
     assert!(matches!(report.backup, BackupOutcome::Created { .. }));
     assert_eq!(report.upgrade.current_version, SCHEMA_VERSION);
-    // Mutate DB after upgrade to prove restore rolls it back
     store.set_config("post_upgrade_marker", "yes").unwrap();
     drop(store);
 
@@ -150,14 +397,6 @@ fn matrix_row_20_backup_exclusions_lock_refusal_and_restore() {
     assert!(!backup_dir.join("ipq-proxycheck.sqlite").exists());
     assert!(!backup_dir.join(".tls_key").exists());
     assert!(!backup_dir.join(".tls_chain.pem").exists());
-
-    // Holding .migrate.lock makes restore_backup refuse
-    let lock = MigrateLock::try_acquire(dir.path()).unwrap();
-    assert!(matches!(
-        restore_backup(dir.path(), PRE_4_0_BACKUP_NAME),
-        Err(BackupError::LockHeld)
-    ));
-    drop(lock);
 
     // Restore succeeds when unlocked and brings back user_version=22 without post_upgrade_marker
     let manifest = restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap();
@@ -177,15 +416,23 @@ fn matrix_row_20_backup_exclusions_lock_refusal_and_restore() {
     assert_eq!(marker, 0);
 }
 
-/// Matrix row 22: all five database keys with no B16 reader keep their effect after upgrade.
+/// M4 + Matrix row 22: five database keys, including 3.x-shaped `drift_ignored`
+/// JSON object `{"<slug>|<worker_id>": "<catalog_fingerprint>"}` round-trip and rollback shape.
 #[test]
-fn matrix_row_22_five_database_keys_preserved_and_functional() {
+fn matrix_row_22_five_database_keys_and_m4_drift_ignored_3x_shape() {
     let dir = tempdir().unwrap();
-    fs::copy(
-        fixture_path("server_v22_main.db"),
-        dir.path().join(SERVER_DB_FILENAME),
-    )
-    .unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    // Seed real 3.x drift_ignored JSON object shape (app/main.py:4549-4576).
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO config (key, value) VALUES ('drift_ignored', ?1)",
+            [r#"{"honeygain|1":"fp-hg-001","pawns|2":"fp-pw-002"}"#],
+        )
+        .unwrap();
+    }
 
     let (store, _) = ServerStore::open(
         dir.path(),
@@ -220,15 +467,20 @@ fn matrix_row_22_five_database_keys_preserved_and_functional() {
         Some("sup-key-v4-updated")
     );
 
-    // 2. drift_ignored
-    assert_eq!(store.get_drift_ignored().unwrap(), vec!["honeygain"]);
-    store
-        .set_drift_ignored(&["honeygain".to_owned(), "pawns".to_owned()])
-        .unwrap();
+    // 2. M4: drift_ignored 3.x JSON object round-trips and writes 3.x-readable object
+    let mut drift = store.get_drift_ignored().unwrap();
     assert_eq!(
-        store.get_drift_ignored().unwrap(),
-        vec!["honeygain", "pawns"]
+        drift.get("honeygain|1").map(String::as_str),
+        Some("fp-hg-001")
     );
+    assert_eq!(drift.get("pawns|2").map(String::as_str), Some("fp-pw-002"));
+    drift.insert(drift_ignore_key("earnapp", 3), "fp-ea-003".to_owned());
+    store.set_drift_ignored(&drift).unwrap();
+    assert_eq!(store.get_drift_ignored().unwrap(), drift);
+    // Verify raw JSON on disk is a flat JSON object readable by 3.x Python
+    let raw_drift = store.get_config("drift_ignored").unwrap().unwrap();
+    let parsed: BTreeMap<String, String> = serde_json::from_str(&raw_drift).unwrap();
+    assert_eq!(parsed, drift);
 
     // 3. _setup_token: refused when users already exist (v22 fixture has 'owner')
     let setup_tok = ["umbrel", "tok", "123"].join("-");
@@ -236,7 +488,6 @@ fn matrix_row_22_five_database_keys_preserved_and_functional() {
     assert!(!store.seed_setup_token_if_no_users(&setup_tok).unwrap());
     assert!(!store.has_setup_token().unwrap());
 
-    // On a fresh DB with 0 users, _setup_token is written, verified once, and consumed
     let fresh_dir = tempdir().unwrap();
     let (fresh, _) = ServerStore::open(fresh_dir.path(), OpenOptions::default()).unwrap();
     assert!(fresh.seed_setup_token_if_no_users(&setup_tok).unwrap());
@@ -279,7 +530,6 @@ fn q2_downgraded_user_version_22_rerun_is_strictly_idempotent() {
     let db_path = dir.path().join(SERVER_DB_FILENAME);
     fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
 
-    // First 4.0 start
     let (store1, report1) = ServerStore::open(
         dir.path(),
         OpenOptions {
@@ -292,13 +542,11 @@ fn q2_downgraded_user_version_22_rerun_is_strictly_idempotent() {
     drop(store1);
     let snap_after_first = snapshot_db(&db_path);
 
-    // Simulate a 3.x run rewriting user_version back to 22
     {
         let conn = Connection::open(&db_path).unwrap();
         conn.pragma_update(None, "user_version", 22).unwrap();
     }
 
-    // Second 4.0 start
     let (store2, report2) = ServerStore::open(
         dir.path(),
         OpenOptions {

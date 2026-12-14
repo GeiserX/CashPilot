@@ -59,7 +59,7 @@ fn matrix_row_23_opens_real_python_3x_cpbackup_fixtures() {
     let header = read_header(&pass_bundle).unwrap();
     assert_eq!(header.mode, MODE_PASSPHRASE);
     assert_eq!(
-        header.metadata.get("service"),
+        header.metadata.as_ref().and_then(|m| m.get("service")),
         Some(&Value::String("mystnode".into()))
     );
     let opened = open_bundle(
@@ -94,6 +94,70 @@ fn matrix_row_23_opens_real_python_3x_cpbackup_fixtures() {
     )
     .unwrap();
     assert_eq!(opened, expected_payload);
+}
+
+/// M7d (Matrix row 23): decrypt and verify real Desktop 2.x `bundle.go`-sealed `.cpbackup`
+/// fixtures in both passphrase mode and X25519 recipient mode.
+#[test]
+fn m7d_opens_real_desktop_2x_bundle_go_fixtures() {
+    let vectors: Vectors =
+        serde_json::from_str(include_str!("fixtures/desktop_vectors.json")).unwrap();
+    let expected_payload = decode_hex_chunks(&vectors.payload_hex_chunks);
+
+    // Passphrase bundle sealed by Desktop 2.x bundle.go
+    let pass_bundle = decode_hex_chunks(&vectors.pass_bundle_hex_chunks);
+    let header = read_header(&pass_bundle).unwrap();
+    assert_eq!(header.mode, MODE_PASSPHRASE);
+    assert_eq!(
+        header.metadata.as_ref().and_then(|m| m.get("app")),
+        Some(&Value::String("CashPilot-Desktop".into()))
+    );
+    let opened = open_bundle(
+        &pass_bundle,
+        OpenCredential::Passphrase(&derive_label_hex(&vectors.label_p)),
+    )
+    .unwrap();
+    assert_eq!(opened, expected_payload);
+    let verified = verify(
+        &pass_bundle,
+        &expected_payload,
+        OpenCredential::Passphrase(&derive_label_hex(&vectors.label_p)),
+    );
+    assert!(verified.ok && verified.matches);
+
+    // Recipient bundle sealed by Desktop 2.x bundle.go
+    let recip_bundle = decode_hex_chunks(&vectors.recip_bundle_hex_chunks);
+    let header = read_header(&recip_bundle).unwrap();
+    assert_eq!(header.mode, MODE_RECIPIENT);
+    let priv_key = derive_recipient_private_key(&vectors.seed_label);
+    let opened = open_bundle(
+        &recip_bundle,
+        OpenCredential::RecipientPrivateKey(&priv_key),
+    )
+    .unwrap();
+    assert_eq!(opened, expected_payload);
+}
+
+/// Minor: BundleHeader accepts omitted optional `sha256` and `metadata` fields (matching Python).
+#[test]
+fn bundle_header_accepts_omitted_optional_sha256_and_metadata() {
+    let minimal_header = serde_json::json!({
+        "magic": "CASHPILOT-BACKUP",
+        "version": 1,
+        "mode": "passphrase",
+        "salt": "00".repeat(16),
+        "nonce": "11".repeat(12),
+    });
+    let header_bytes = serde_json::to_vec(&minimal_header).unwrap();
+    let mut bundle = Vec::new();
+    bundle.extend_from_slice(&(header_bytes.len() as u32).to_be_bytes());
+    bundle.extend_from_slice(&header_bytes);
+    bundle.extend_from_slice(&[0u8; 32]);
+
+    let parsed = read_header(&bundle).unwrap();
+    assert_eq!(parsed.mode, MODE_PASSPHRASE);
+    assert!(parsed.sha256.is_none());
+    assert!(parsed.metadata.is_none());
 }
 
 #[test]

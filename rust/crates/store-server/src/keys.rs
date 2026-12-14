@@ -1,10 +1,12 @@
 //! Typed accessors for the five 3.x database keys that had no Rust reader in B16
 //! (§1.7, §7 #44, matrix row 22):
 //! - `supporter_key` (encrypted secret)
-//! - `drift_ignored` (JSON list of service slugs)
+//! - `drift_ignored` (JSON object `{"<slug>|<worker_id>": "<catalog_fingerprint>"}`, `app/main.py:4549-4576`)
 //! - `_setup_token` (Umbrel first-run setup token, written only when 0 users exist)
 //! - `_background_locale` (locale used for background notifications/tasks)
 //! - `_removed_deployment:{slug}` (tombstones for removed deployments)
+
+use std::collections::BTreeMap;
 
 use subtle::ConstantTimeEq;
 
@@ -15,6 +17,11 @@ pub const KEY_DRIFT_IGNORED: &str = "drift_ignored";
 pub const KEY_SETUP_TOKEN: &str = "_setup_token";
 pub const KEY_BACKGROUND_LOCALE: &str = "_background_locale";
 pub const PREFIX_REMOVED_DEPLOYMENT: &str = "_removed_deployment:";
+
+/// Format the 3.x `drift_ignored` map key: `"<slug>|<worker_id>"` (`app/main.py:4575`).
+pub fn drift_ignore_key(slug: &str, worker_id: i64) -> String {
+    format!("{slug}|{worker_id}")
+}
 
 impl ServerStore {
     /// Read the stored paid supporter key (decrypted via Fernet).
@@ -33,24 +40,51 @@ impl ServerStore {
         self.delete_config(KEY_SUPPORTER_KEY)
     }
 
-    /// Read the list of service slugs whose drift warnings are ignored.
-    /// Malformed or missing JSON falls back to an empty list, matching Python 3.x.
-    pub fn get_drift_ignored(&self) -> Result<Vec<String>, StoreError> {
+    /// Read the muted drift warnings map `{"<slug>|<worker_id>": "<catalog_fingerprint>"}`
+    /// (`app/main.py:4549-4556`). Non-object or malformed JSON falls back to an empty map.
+    pub fn get_drift_ignored(&self) -> Result<BTreeMap<String, String>, StoreError> {
         let Some(raw) = self.get_config(KEY_DRIFT_IGNORED)? else {
-            return Ok(Vec::new());
+            return Ok(BTreeMap::new());
         };
-        Ok(serde_json::from_str::<Vec<String>>(&raw).unwrap_or_default())
+        let Ok(serde_json::Value::Object(obj)) = serde_json::from_str::<serde_json::Value>(&raw)
+        else {
+            return Ok(BTreeMap::new());
+        };
+        let mut out = BTreeMap::new();
+        for (k, v) in obj {
+            let val = match v {
+                serde_json::Value::String(s) => s,
+                other => other.to_string(),
+            };
+            out.insert(k, val);
+        }
+        Ok(out)
     }
 
-    /// Persist the list of service slugs whose drift warnings are ignored.
-    pub fn set_drift_ignored(&self, slugs: &[String]) -> Result<(), StoreError> {
-        let json = serde_json::to_string(slugs).unwrap_or_else(|_| "[]".to_owned());
+    /// Persist the muted drift warnings map in sorted-key JSON object form,
+    /// matching `json.dumps(ignored, sort_keys=True)` (`app/main.py:4576`).
+    pub fn set_drift_ignored(&self, map: &BTreeMap<String, String>) -> Result<(), StoreError> {
+        let json = serde_json::to_string(map).unwrap_or_else(|_| "{}".to_owned());
         self.set_config(KEY_DRIFT_IGNORED, &json)
+    }
+
+    /// Mute drift warning for `(slug, worker_id)` tied to `catalog_fingerprint`.
+    pub fn ignore_drift(
+        &self,
+        slug: &str,
+        worker_id: i64,
+        catalog_fingerprint: &str,
+    ) -> Result<(), StoreError> {
+        let mut map = self.get_drift_ignored()?;
+        map.insert(
+            drift_ignore_key(slug, worker_id),
+            catalog_fingerprint.to_owned(),
+        );
+        self.set_drift_ignored(&map)
     }
 
     /// Seed `_setup_token` from `CASHPILOT_UMBREL_SETUP_TOKEN` ONLY while no user exists
     /// (matching Umbrel's 3.x heredoc contract, §1.2 & §3.5).
-    /// Returns `true` if the token was written, `false` if users already exist or token is empty.
     pub fn seed_setup_token_if_no_users(&self, token: &str) -> Result<bool, StoreError> {
         let trimmed = token.trim();
         if trimmed.is_empty() {

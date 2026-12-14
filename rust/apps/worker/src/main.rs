@@ -1,8 +1,8 @@
-use cashpilot_config::{Env, check, migration_volumes};
+use cashpilot_backup::restore_backup;
+use cashpilot_config::{Env, WorkerSettings, check};
 use cashpilot_health::{Worker, run_disposable};
-use cashpilot_store_server::restore_backup;
 use cashpilot_store_worker::WorkerStore;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -11,10 +11,10 @@ fn main() -> ExitCode {
     if let Some(code) = check_command(&env, &hostname) {
         return code;
     }
-    if let Some(code) = restore_backup_command(&env) {
+    if let Some(code) = restore_backup_command(&env, &hostname) {
         return code;
     }
-    if let Some(code) = migrate_owners_command(&env) {
+    if let Some(code) = migrate_owners_command() {
         return code;
     }
     // The start runs the same evaluation as check, so both refuse alike.
@@ -26,23 +26,27 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let disposable = std::env::args_os().skip(1).any(|a| a == "--disposable");
-    if !disposable {
+    // Hold _worker_store (and its .migrate.lock) for the entire process lifetime (C1).
+    let _worker_store = if !disposable {
         let in_container = Path::new("/.dockerenv").exists();
         match WorkerStore::open(&settings.common.data_dir, &settings.name, in_container) {
-            Ok((_store, open_report)) => {
+            Ok((store, open_report)) => {
                 if open_report.ephemeral_name_warning {
                     eprintln!(
                         "warning: worker holds a key without .worker_id and name is an ephemeral container ID; generated client_id {}",
                         open_report.client_id
                     );
                 }
+                Some(store)
             }
             Err(error) => {
                 eprintln!("worker data initialization failed: {error}");
                 return ExitCode::FAILURE;
             }
         }
-    }
+    } else {
+        None
+    };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -57,7 +61,8 @@ fn main() -> ExitCode {
 }
 
 /// `restore-backup <name>` (e.g. `restore-backup pre-4.0.0`).
-fn restore_backup_command(env: &Env) -> Option<ExitCode> {
+/// Resolves `data_dir` through the same `WorkerSettings` schema parser as normal startup.
+fn restore_backup_command(env: &Env, hostname: &str) -> Option<ExitCode> {
     let mut args = std::env::args_os().skip(1);
     if args.next()? != "restore-backup" {
         return None;
@@ -70,11 +75,7 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
         eprintln!("usage: cashpilot-worker restore-backup <backup-name>");
         return Some(ExitCode::from(64));
     }
-    let data_dir = env
-        .raw("CASHPILOT_DATA_DIR")
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map_or_else(|| PathBuf::from("/data"), PathBuf::from);
+    let data_dir = WorkerSettings::read(env, hostname).data_dir;
     match restore_backup(&data_dir, &name) {
         Ok(manifest) => {
             println!(
@@ -92,28 +93,14 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
     }
 }
 
-/// `migrate-owners`: one-shot volume owner relabelling helper (§3.9, matrix row 21).
-fn migrate_owners_command(env: &Env) -> Option<ExitCode> {
+/// `migrate-owners`: honest non-zero refusal until volume relabelling lands in B17b part3.
+fn migrate_owners_command() -> Option<ExitCode> {
     let mut args = std::env::args_os().skip(1);
     if args.next()? != "migrate-owners" {
         return None;
     }
-    if args.next().is_some() {
-        eprintln!("usage: cashpilot-worker migrate-owners");
-        return Some(ExitCode::from(64));
-    }
-    let volumes = migration_volumes(|k| env.raw(k));
-    if volumes.is_empty() {
-        println!("No compose volumes configured for owner migration.");
-    } else {
-        let names: Vec<String> = volumes.iter().map(|(a, b)| format!("{a}={b}")).collect();
-        println!(
-            "Checked {} volume(s) for owner migration: {}",
-            names.len(),
-            names.join(", ")
-        );
-    }
-    Some(ExitCode::SUCCESS)
+    eprintln!("migrate-owners is not implemented in this build yet; your volumes were not changed");
+    Some(ExitCode::FAILURE)
 }
 
 /// `check [--upgrade] [--json]`. Reads the arguments as OS strings, so one

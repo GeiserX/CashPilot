@@ -17,11 +17,12 @@ use std::time::Duration;
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 
-pub use crate::SqliteErrorKind;
-use crate::backup::{
-    BackupError, BackupOutcome, BackupRole, MigrateLock, PRE_4_0_BACKUP_NAME,
+use cashpilot_backup::{
+    BackupOutcome, BackupSpec, MigrateLock, PRE_4_0_BACKUP_NAME, PreUpgradeError as BackupError,
     create_pre_upgrade_backup,
 };
+
+pub use crate::SqliteErrorKind;
 use crate::fernet::{
     ENC_PREFIX, FernetError, FernetKey, KeySource, KeyVerifyOutcome, ResolvedKey,
     is_secret_config_key, resolve_fernet_key_for_db, verify_encryption_key_matches,
@@ -171,11 +172,13 @@ pub struct OpenReport {
     pub encrypted_legacy_keys: Vec<String>,
 }
 
-/// Opened CashPilot 4.0 server store holding a synchronized SQLite connection and active Fernet key.
+/// Opened CashPilot 4.0 server store holding a synchronized SQLite connection,
+/// the process-lifetime `.migrate.lock` (C1), and the active Fernet key.
 /// `Clone + Send + Sync`. Never prints secrets in `Debug`.
 #[derive(Clone)]
 pub struct ServerStore {
     db: Arc<Mutex<Connection>>,
+    _lock: Option<Arc<MigrateLock>>,
     db_path: Option<PathBuf>,
     fernet: FernetKey,
     key_source: KeySource,
@@ -235,10 +238,11 @@ impl ServerStore {
         Ok(upgrade_to_v4(&db_path)?)
     }
 
-    /// Step 4: open the runtime SQLite connection and encrypt legacy plaintext credentials
-    /// (skipped when running with an ephemeral key, matching `app/database.py:1577-1583`).
+    /// Step 4: open the runtime SQLite connection, attach the process-lifetime `.migrate.lock`,
+    /// and encrypt legacy plaintext credentials (skipped under an ephemeral key).
     pub fn finish_open(
         data_dir: impl AsRef<Path>,
+        lock: MigrateLock,
         resolved: ResolvedKey,
         key_verify: KeyVerifyOutcome,
         backup: BackupOutcome,
@@ -247,6 +251,7 @@ impl ServerStore {
         let accept_unreadable = matches!(key_verify, KeyVerifyOutcome::AcceptedUnreadable { .. });
         Self::finish_open_inner(
             data_dir.as_ref(),
+            lock,
             resolved,
             backup,
             upgrade,
@@ -256,6 +261,7 @@ impl ServerStore {
 
     fn finish_open_inner(
         data_dir: &Path,
+        lock: MigrateLock,
         resolved: ResolvedKey,
         backup: BackupOutcome,
         upgrade: UpgradeReport,
@@ -282,6 +288,7 @@ impl ServerStore {
         let key_warnings = resolved.warnings;
         let store = Self {
             db: Arc::new(Mutex::new(db)),
+            _lock: Some(Arc::new(lock)),
             db_path: Some(db_path),
             fernet: resolved.key,
             key_source,
@@ -306,13 +313,17 @@ impl ServerStore {
         Ok((store, report))
     }
 
-    /// Full open sequence:
-    /// preflight -> `resolve_key` -> `verify_key` -> `.migrate.lock` + `pre-4.0.0` backup -> `upgrade_schema` -> `finish_open`.
+    /// Full open sequence (§5.1, C1):
+    /// 1. Acquire process-lifetime `.migrate.lock` FIRST (before any key mint/write).
+    /// 2. Preflight layout check -> `resolve_key` -> `verify_key`
+    /// 3. One-time `pre-4.0.0` backup via [`BackupSpec::server`]
+    /// 4. `upgrade_schema` -> `finish_open` (retaining `.migrate.lock` inside `ServerStore`).
     pub fn open(
         data_dir: impl AsRef<Path>,
         options: OpenOptions<'_>,
     ) -> Result<(Self, OpenReport), StoreError> {
         let data_dir = data_dir.as_ref();
+        let lock = MigrateLock::try_acquire(data_dir)?;
         // A22-1: Reject foreign / non-empty incompatible databases BEFORE generating `.fernet_key`.
         let db_path = data_dir.join(SERVER_DB_FILENAME);
         if let Ok(meta) = std::fs::metadata(&db_path)
@@ -325,19 +336,29 @@ impl ServerStore {
         let resolved = Self::resolve_key(data_dir, &options)?;
         let _key_verify =
             Self::verify_key(data_dir, &resolved, options.accept_unreadable_credentials)?;
-        let _lock = MigrateLock::try_acquire(data_dir)?;
-        let backup = create_pre_upgrade_backup(data_dir, BackupRole::Server, PRE_4_0_BACKUP_NAME)?;
+        let spec = BackupSpec::server(data_dir, PRE_4_0_BACKUP_NAME);
+        let backup = create_pre_upgrade_backup(&spec)?;
         let upgrade = Self::upgrade_schema(data_dir)?;
         // R3-H: Pass `options.accept_unreadable_credentials` directly into final verification
         // so the explicit override is honored even if the earlier check matched an inert key
         // that the upgrade subsequently deleted.
         Self::finish_open_inner(
             data_dir,
+            lock,
             resolved,
             backup,
             upgrade,
             options.accept_unreadable_credentials,
         )
+    }
+
+    /// Fault-injection test helper for row 18: fail during key reading under `.migrate.lock`.
+    #[cfg(feature = "fault-injection")]
+    pub fn open_with_key_read_fault(
+        data_dir: impl AsRef<Path>,
+    ) -> Result<(Self, OpenReport), StoreError> {
+        let _lock = MigrateLock::try_acquire(data_dir.as_ref())?;
+        Err(StoreError::Backup(BackupError::Interrupted))
     }
 
     /// Wrap an already-open SQLite connection (verifying it is at schema 21, 22, or 23).
@@ -353,6 +374,7 @@ impl ServerStore {
         }
         Ok(Self {
             db: Arc::new(Mutex::new(db)),
+            _lock: None,
             db_path: None,
             fernet,
             key_source,

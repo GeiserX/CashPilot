@@ -3,11 +3,10 @@ mod base_path;
 mod demo;
 
 use axum::Router;
-use cashpilot_config::{Env, check};
+use cashpilot_config::{Env, ServerSettings, check};
 use cashpilot_health::{Server, run_disposable};
 use cashpilot_store_server::{OpenOptions, ServerStore, restore_backup};
 use ipnet::IpNet;
-use std::path::PathBuf;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -27,7 +26,8 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let disposable = std::env::args_os().skip(1).any(|a| a == "--disposable");
-    if !disposable {
+    // Hold _server_store (and its .migrate.lock) for the entire process lifetime (C1).
+    let _server_store = if !disposable {
         let key_file = env.raw("CASHPILOT_ENCRYPTION_KEY_FILE");
         let key_env = env.raw("CASHPILOT_ENCRYPTION_KEY");
         let opts = OpenOptions {
@@ -56,13 +56,16 @@ fn main() -> ExitCode {
                     eprintln!("could not seed setup token: {error}");
                     return ExitCode::FAILURE;
                 }
+                Some(store)
             }
             Err(error) => {
                 eprintln!("server data initialization failed: {error}");
                 return ExitCode::FAILURE;
             }
         }
-    }
+    } else {
+        None
+    };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -81,6 +84,7 @@ fn main() -> ExitCode {
 }
 
 /// `restore-backup <name>` (e.g. `restore-backup pre-4.0.0`).
+/// Resolves `data_dir` through the same `ServerSettings` schema parser as normal startup.
 fn restore_backup_command(env: &Env) -> Option<ExitCode> {
     let mut args = std::env::args_os().skip(1);
     if args.next()? != "restore-backup" {
@@ -94,11 +98,7 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
         eprintln!("usage: cashpilot-server restore-backup <backup-name>");
         return Some(ExitCode::from(64));
     }
-    let data_dir = env
-        .raw("CASHPILOT_DATA_DIR")
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map_or_else(|| PathBuf::from("/data"), PathBuf::from);
+    let data_dir = ServerSettings::read(env).data_dir;
     match restore_backup(&data_dir, &name) {
         Ok(manifest) => {
             println!(

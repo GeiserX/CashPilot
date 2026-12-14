@@ -3,17 +3,18 @@
 //! This is a blocking operation. Call it only on a private copy of a server
 //! database. Application startup also requires credential conversion.
 
-pub mod backup;
 pub mod fernet;
 pub mod keys;
 pub mod store;
 pub mod upgrade;
 
 #[cfg(feature = "fault-injection")]
-pub use backup::BackupFault;
-pub use backup::{
-    BackupError, BackupManifest, BackupOutcome, BackupRole, MANIFEST_FILENAME,
-    MIGRATE_LOCK_FILENAME, MigrateLock, PRE_4_0_BACKUP_NAME, check_free_space,
+pub use cashpilot_backup::{
+    BackupFault, create_pre_upgrade_backup_with_hooks, restore_backup_with_fault,
+};
+pub use cashpilot_backup::{
+    BackupManifest, BackupOutcome, BackupSpec, EntryKind, MANIFEST_FILENAME, MIGRATE_LOCK_FILENAME,
+    MigrateLock, PRE_4_0_BACKUP_NAME, PreUpgradeError as BackupError, check_free_space,
     create_pre_upgrade_backup, estimate_backup_bytes, restore_backup,
 };
 pub use fernet::{

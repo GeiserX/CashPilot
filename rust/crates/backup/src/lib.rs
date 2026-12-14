@@ -1,9 +1,20 @@
 //! `.cpbackup` encrypted state bundle reader/writer compatible with
-//! CashPilot 3.x (`app/state_backup.py`) and CashPilot-Desktop 2.x (`cmd/cpbackup`).
-//!
-//! Wire format:
-//! `[4-byte big-endian header_len][compact UTF-8 JSON header][ChaCha20-Poly1305 ciphertext]`
-//! with the raw header bytes authenticated as AAD.
+//! CashPilot 3.x (`app/state_backup.py`) and CashPilot-Desktop 2.x (`cmd/cpbackup`),
+//! plus shared spec-driven pre-upgrade backup, `.migrate.lock`, and `restore_backup`
+//! used by server, worker, and Desktop.
+
+pub mod pre_upgrade;
+
+#[cfg(feature = "fault-injection")]
+pub use pre_upgrade::{
+    BackupFault, create_pre_upgrade_backup_with_hooks, restore_backup_with_fault,
+};
+pub use pre_upgrade::{
+    BackupManifest, BackupOutcome, BackupSpec, EntryKind, MANIFEST_FILENAME, MIGRATE_LOCK_FILENAME,
+    MigrateLock, PRE_3_0_BACKUP_NAME, PRE_4_0_BACKUP_NAME, PreUpgradeError, atomic_write_synced,
+    check_free_space, copy_file_synced, create_pre_upgrade_backup, estimate_backup_bytes,
+    restore_backup, sync_dir, validate_relative_key,
+};
 
 use std::fmt;
 
@@ -38,12 +49,13 @@ pub struct BundleHeader {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ephemeral_public_key: Option<String>,
     pub magic: String,
-    #[serde(default)]
-    pub metadata: Map<String, Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<Map<String, Value>>,
     pub mode: String,
     pub nonce: String,
     pub salt: String,
-    pub sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
     pub version: u32,
 }
 
@@ -200,11 +212,11 @@ pub fn seal(
     let header = BundleHeader {
         ephemeral_public_key,
         magic: MAGIC.to_owned(),
-        metadata,
+        metadata: Some(metadata),
         mode,
         nonce: encode_hex(&nonce_bytes),
         salt: encode_hex(&salt),
-        sha256: sha256_hex(payload),
+        sha256: Some(sha256_hex(payload)),
         version: VERSION,
     };
     let header_bytes =
@@ -293,10 +305,10 @@ pub fn open_bundle(bundle: &[u8], cred: OpenCredential<'_>) -> Result<Vec<u8>, B
         )
         .map_err(|_| BackupError::DecryptFailed)?;
 
-    if !header.sha256.is_empty() {
+    if let Some(expected) = header.sha256.as_deref().filter(|s| !s.is_empty()) {
         let actual = sha256_hex(&payload);
-        if actual.len() != header.sha256.len()
-            || !bool::from(actual.as_bytes().ct_eq(header.sha256.as_bytes()))
+        if actual.len() != expected.len()
+            || !bool::from(actual.as_bytes().ct_eq(expected.as_bytes()))
         {
             return Err(BackupError::ChecksumMismatch);
         }

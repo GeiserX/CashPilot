@@ -14,11 +14,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use cashpilot_config::secrets::read_key_file;
-use cashpilot_store_server::{
-    BackupError, BackupOutcome, BackupRole, MigrateLock, PRE_4_0_BACKUP_NAME,
-    create_pre_upgrade_backup,
+use cashpilot_backup::{
+    BackupOutcome, BackupSpec, MigrateLock, PRE_4_0_BACKUP_NAME, PreUpgradeError as BackupError,
+    atomic_write_synced, create_pre_upgrade_backup,
 };
+use cashpilot_config::secrets::read_key_file;
 use rusqlite::{Connection, OpenFlags, params};
 use uuid::Uuid;
 
@@ -110,7 +110,9 @@ pub struct WorkerOpenReport {
 }
 
 /// Opened CashPilot 4.0 worker data directory.
+/// Holds the process-lifetime `.migrate.lock` guard so `restore-backup` refuses while live (C1).
 pub struct WorkerStore {
+    _lock: MigrateLock,
     data_dir: PathBuf,
     client_id: String,
     worker_key: Option<WorkerKey>,
@@ -138,9 +140,10 @@ impl WorkerStore {
         let data_dir = data_dir.as_ref().to_path_buf();
         fs::create_dir_all(&data_dir)?;
 
-        // 1. Exclusive lock + one-time pre-4.0.0 backup of worker /data (§5.1)
-        let _lock = MigrateLock::try_acquire(&data_dir)?;
-        let backup = create_pre_upgrade_backup(&data_dir, BackupRole::Worker, PRE_4_0_BACKUP_NAME)?;
+        // 1. Exclusive process-lifetime lock + one-time pre-4.0.0 backup of worker /data (§5.1, C1)
+        let lock = MigrateLock::try_acquire(&data_dir)?;
+        let spec = BackupSpec::worker(&data_dir, PRE_4_0_BACKUP_NAME);
+        let backup = create_pre_upgrade_backup(&spec)?;
 
         // 2. Load .worker_key if present (never modified unless enrolled/discarded)
         let worker_key = load_worker_key(&data_dir)?;
@@ -157,6 +160,7 @@ impl WorkerStore {
         };
         Ok((
             Self {
+                _lock: lock,
                 data_dir,
                 client_id,
                 worker_key,
@@ -350,7 +354,7 @@ fn load_or_create_client_id(
         }
         Uuid::new_v4().simple().to_string()
     };
-    fs::write(&path, &cid)?;
+    atomic_write_synced(&path, cid.as_bytes(), 0o600)?;
     Ok((cid, ephemeral_warning))
 }
 
@@ -366,25 +370,5 @@ fn validate_marker_name(name: &str) -> Result<(), WorkerStoreError> {
 }
 
 fn write_secret_file(path: &Path, content: &str) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)?;
-        file.write_all(content.as_bytes())?;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-    }
-    #[cfg(not(unix))]
-    {
-        fs::write(path, content.as_bytes())?;
-    }
-    Ok(())
+    atomic_write_synced(path, content.as_bytes(), 0o600)
 }
