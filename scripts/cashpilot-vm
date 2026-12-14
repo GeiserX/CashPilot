@@ -1600,7 +1600,7 @@ path_json_ok() {
 
 status_json() {
   local install_id="" boot_id="" up="" gen=0 state=unknown reason="" host_rules=failed guest=stopped stopped=false
-  local inet=null ginet=null path="" running=false v
+  local inet=null ginet=null path="" running=false v grc=0
   [ -f "$DESKTOP_DIR/install.json" ] && install_id=$(ij_str install_id "$DESKTOP_DIR/install.json")
   boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)
   read -r v 2>/dev/null <"$RUN_DIR/gen" || v=""
@@ -1619,7 +1619,12 @@ status_json() {
   [[ "$up" =~ ^[0-9]+(\.[0-9]+)?$ ]] || up=null
   read -r v 2>/dev/null <"$RUN_DIR/host_rules" || v=""
   [ "$v" = ok ] && host_rules=ok
-  guest_pid >/dev/null 2>&1 && guest=running
+  guest_pid >/dev/null 2>&1 || grc=$?
+  case "$grc" in
+    0) guest=running ;;
+    1) guest=stopped ;;
+    *) guest=unknown ;;
+  esac
   stop_held && stopped=true
   read -r v 2>/dev/null <"$RUN_DIR/internet_ok_up" || v=""
   [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] && inet=$v
@@ -2585,15 +2590,17 @@ guest_run() {
 guest_pid() {
   local pid
   [ -f "$RUN_DIR/qemu.pid" ] || return 1
-  pid=$(cat "$RUN_DIR/qemu.pid" 2>/dev/null) || return 1
+  pid=$(cat "$RUN_DIR/qemu.pid" 2>/dev/null) || { [ -e "$RUN_DIR/qemu.pid" ] && return 2; return 1; }
   guest_pidfile_proc "$pid" && echo "$pid"
 }
 
 # Every QEMU of the guest goes: the one its PID file names, which is asked to
 # power off first, and any other (one still starting, with no PID file yet),
-# which is killed.
+# which is killed. Each PID is re-checked right before each signal (and during
+# each wait) so a PID that exited and was reused, or whose identity cannot be
+# confirmed, is never signalled.
 guest_stop() {
-  local pid="" i pids=()
+  local pid="" i p pids=()
   pid=$(guest_pid) || pid=""
   mapfile -t pids < <({ [ -z "$pid" ] || echo "$pid"; guest_qemu_pids 2>/dev/null || true; } | sort -u)
   [ "${#pids[@]}" -gt 0 ] || return 0
@@ -2604,16 +2611,27 @@ guest_stop() {
       sleep 1
     done
   fi
-  kill "${pids[@]}" 2>/dev/null || true
+  for p in "${pids[@]}"; do
+    if guest_pidfile_proc "$p"; then kill "$p" 2>/dev/null || true; fi
+  done
   for i in $(seq 1 10); do
     pids_gone "${pids[@]}" && return 0
     sleep 1
   done
-  kill -9 "${pids[@]}" 2>/dev/null || true
+  for p in "${pids[@]}"; do
+    if guest_pidfile_proc "$p"; then kill -9 "$p" 2>/dev/null || true; fi
+  done
+  return 0
 }
+# For guest_stop's wait loops only (not teardown / "removed" decisions, which
+# use guest_qemu_pids and pidfile_guest_left): keep waiting only while at least
+# one PID is still definitely our QEMU (0).
 pids_gone() {
   local p
-  for p; do [ ! -d "/proc/$p" ] || return 1; done
+  for p; do
+    if guest_pidfile_proc "$p"; then return 1; fi
+  done
+  return 0
 }
 
 # ---------------------------------------------------------------------------
@@ -4490,16 +4508,21 @@ cmd_verify() {
 # ---------------------------------------------------------------------------
 
 cmd_status() {
-  local json=0 pid rss="" disk="" fence="unknown" guest=stopped
+  local json=0 pid="" grc=0 rss="" disk="" fence="unknown" guest=stopped
   [ "${1:-}" = --json ] && json=1
   if ! load_conf; then
     if [ "$json" = 1 ]; then echo '{"installed": false}'; else say "No Secure VM is installed on this computer."; fi
     return 0
   fi
-  if pid=$(guest_pid); then
-    guest=running
-    rss=$(awk '/^VmRSS:/ {print int($2 / 1024)}' "/proc/$pid/status")
-  fi
+  pid=$(guest_pid) || grc=$?
+  case "$grc" in
+    0)
+      guest=running
+      rss=$(awk '/^VmRSS:/ {print int($2 / 1024)}' "/proc/$pid/status" 2>/dev/null)
+      ;;
+    1) guest=stopped ;;
+    *) guest=unknown ;;
+  esac
   disk=$(du -sm "$STATE" 2>/dev/null | awk '{print $1}')
   [ -f "$RUN_DIR/fence.json" ] && fence=$(sed -E 's/.*"state": "([^"]*)".*/\1/' "$RUN_DIR/fence.json")
   if [ "$json" = 1 ]; then

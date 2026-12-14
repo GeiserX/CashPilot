@@ -3639,6 +3639,124 @@ def test_real_guest_stop_skips_watcher_and_stops_stand_in_qemu(kind):
         assert any(c == f"kill {p}" for c in calls), calls
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@pytest.mark.parametrize(
+    "case", ["replaced-during-wait", "replaced-at-term", "cant-tell-at-term", "cant-tell-at-kill9"]
+)
+def test_real_guest_stop_rechecks_pid_before_signalling(case):
+    # Exercise the real guest_stop (not _REMOVE_STUBS). A PID that starts as
+    # our QEMU and is replaced (answers 1) or becomes unreadable (answers 2)
+    # during the wait or right before TERM / KILL must never be signalled.
+    if case in ("replaced-during-wait", "replaced-at-term"):
+        launch = (
+            '"$T/qemu-system-x86_64" -c '
+            '\'while [ ! -e "$1" ]; do command sleep 0.02; done; exec bash -c "while :; do sleep 0.2; done"\' '
+            'qemu-system-x86_64 "$T/morph" -name cashpilot-vm,process=cashpilot-vm >/dev/null 2>&1 &\n'
+            'P=$!; echo "$P" >>"$T/stand-ins"; echo "$P" >"$RUN_DIR/qemu.pid"\n'
+        )
+        trigger_at = 1 if case == "replaced-during-wait" else 60
+        trigger_action = (
+            'touch "$T/morph"\n'
+            "    for _ in $(seq 100); do\n"
+            '      e=$(command readlink "/proc/$P/exe" 2>/dev/null || true)\n'
+            '      case "${e##*/}" in qemu-* | .qemu-*) command sleep 0.02 ;; *) break ;; esac\n'
+            "    done\n"
+        )
+    elif case == "cant-tell-at-term":
+        launch = 'P=$(stand_in); echo "$P" >"$RUN_DIR/qemu.pid"\n'
+        trigger_at = 60
+        trigger_action = 'touch "$T/blind"\n'
+    else:
+        launch = (
+            '"$T/qemu-system-x86_64" -c '
+            "'trap \"\" TERM; while :; do command sleep 0.2; done' "
+            "qemu-system-x86_64 -name cashpilot-vm,process=cashpilot-vm >/dev/null 2>&1 &\n"
+            'P=$!; echo "$P" >>"$T/stand-ins"; echo "$P" >"$RUN_DIR/qemu.pid"\n'
+        )
+        trigger_at = 70
+        trigger_action = 'touch "$T/blind"\n'
+
+    body = (
+        'trap \'for q in $(cat "$T/stand-ins" 2>/dev/null); do builtin kill -9 "$q" 2>/dev/null || true; done; rm -rf "$T"\' EXIT\n'
+        + 'call() { echo "$*" >>"$T/calls"; }\n'
+        + 'eval "guard_$(declare -f kill)"\n'
+        + 'kill() { call "kill $*"; guard_kill "$@"; }\n'
+        + 'guest_ssh() { call "guest_ssh $*"; return 1; }\n'
+        + 'readlink() { if [ -e "$T/blind" ] && [ "$1" = "/proc/$P/exe" ]; then return 1; else command readlink "$@"; fi; }\n'
+        + "SLEEPS=0\n"
+        + "sleep() {\n"
+        + '  call "sleep $*"\n'
+        + "  SLEEPS=$((SLEEPS + 1))\n"
+        + f'  if [ "$SLEEPS" = {trigger_at} ]; then\n'
+        + f"    {trigger_action}"
+        + "  fi\n"
+        + "}\n"
+        + _STAND_IN_QEMU
+        + launch
+        + 'echo "TARGET=$P"\n'
+        + "guest_stop\n"
+        + 'if guard_kill -0 "$P" 2>/dev/null; then echo ALIVE=yes; else echo ALIVE=no; fi\n'
+        + '[ ! -f "$T/calls" ] || sed "s/^/CALL /" "$T/calls"\n'
+    )
+    out = _ok(_desktop(body))
+    lines = out.splitlines()
+    p = next(ln for ln in lines if ln.startswith("TARGET=")).split("=")[1]
+    calls = [ln[5:] for ln in lines if ln.startswith("CALL ")]
+    sleeps = [c for c in calls if c.startswith("sleep ")]
+    assert "ALIVE=yes" in lines, lines
+    if case == "replaced-during-wait":
+        assert not any(c.startswith("kill ") for c in calls), calls
+        assert len(sleeps) < 60, f"wait should stop once PID is no longer ours, got {len(sleeps)} sleeps"
+    elif case in ("replaced-at-term", "cant-tell-at-term"):
+        assert not any(c.startswith("kill ") for c in calls), calls
+    else:
+        assert any(c == f"kill {p}" for c in calls), calls
+        assert not any(c.startswith("kill -9") for c in calls), calls
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@pytest.mark.parametrize("state", ["running", "stopped", "unknown"])
+def test_status_reports_unknown_when_guest_identity_cannot_be_confirmed(state):
+    # 0 -> running, 1 -> stopped, 2 -> unknown in both status.json and
+    # cashpilot-vm status (text and --json). An unconfirmed QEMU PID must
+    # never be reported as "stopped".
+    setup = {
+        "running": 'P=$(stand_in); echo "$P" >"$RUN_DIR/qemu.pid"\n',
+        "stopped": 'rm -f "$RUN_DIR/qemu.pid"\n',
+        "unknown": (
+            'P=$(stand_in); echo "$P" >"$RUN_DIR/qemu.pid"\n'
+            'readlink() { if [ "$1" = "/proc/$P/exe" ]; then return 1; else command readlink "$@"; fi; }\n'
+        ),
+    }[state]
+    body = (
+        'trap \'for q in $(cat "$T/stand-ins" 2>/dev/null); do builtin kill -9 "$q" 2>/dev/null || true; done; rm -rf "$T"\' EXIT\n'
+        + "load_conf() { :; }; tap_state() { echo down; }; tap_up() { return 1; }\n"
+        + "guest_path() { return 1; }; ip() { :; }; host_addrs() { :; }\n"
+        + "WORKER_NAME=w HOST_WORKER=hw VM_RAM_MB=2048 OWNER_UID=1000\n"
+        + _STAND_IN_QEMU
+        + setup
+        + 'echo "===STATUS_JSON==="\n'
+        + "status_json\n"
+        + 'echo "===CLI_JSON==="\n'
+        + "cmd_status --json\n"
+        + 'echo "===CLI_TEXT==="\n'
+        + "cmd_status\n"
+    )
+    out = _ok(_desktop(body))
+    _, rest = out.split("===STATUS_JSON===\n", 1)
+    sj_raw, rest = rest.split("===CLI_JSON===\n", 1)
+    cj_raw, text_raw = rest.split("===CLI_TEXT===\n", 1)
+    sj = json.loads(sj_raw)
+    cj = json.loads(cj_raw)
+    assert sj["guest"] == state, sj
+    assert cj["guest"] == state, cj
+    if state == "running":
+        assert isinstance(cj["rss_mb"], int), cj
+    else:
+        assert cj["rss_mb"] is None, cj
+    assert any(ln.startswith(f"  guest:  {state}") for ln in text_raw.splitlines()), text_raw
+
+
 def test_remove_does_not_take_a_process_that_only_names_the_guest_for_a_running_guest():
     # The guest is gone. 5151 is an admin's `watch pgrep -af process=cashpilot-vm`:
     # its command line matches, its program is not QEMU. Undo must still
