@@ -1973,6 +1973,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-socket-policy"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde_json",
+ "serde_norway",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
 name = "cashpilot-storage-status-api"
 version = "0.1.0"
 dependencies = [

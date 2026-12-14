@@ -1,0 +1,71 @@
+use cashpilot_socket_policy::{
+    Profile, catalog_commands, catalog_commands_from_dir, digest, digest_matches, digest_of,
+    patch_compose, policy, policy_from_dir, read_digest_file, write_digest_file,
+};
+use std::path::PathBuf;
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
+}
+
+#[test]
+fn embedded_policy_matches_shipped_digest_and_compose_block() {
+    let rendered = policy(Profile::Default).expect("render default policy");
+    let got_digest = digest().expect("compute digest");
+
+    // Must match the exact 16-hex-char fingerprint currently pinned in docker-compose.yml.
+    let compose = std::fs::read_to_string(repo_root().join("docker-compose.yml")).unwrap();
+    assert!(
+        compose.contains(&format!("CASHPILOT_PROXY_POLICY={got_digest}")),
+        "Rust digest {got_digest} does not match docker-compose.yml"
+    );
+
+    // Must match reading services/ from disk identically.
+    let from_disk = policy_from_dir(&repo_root().join("services"), Profile::Default).unwrap();
+    assert_eq!(rendered, from_disk);
+    assert_eq!(got_digest, digest_of(&from_disk));
+    assert_eq!(catalog_commands().unwrap(), catalog_commands_from_dir(&repo_root().join("services")).unwrap());
+}
+
+#[test]
+fn ha_profile_narrows_devices_drops_gpu_and_uses_worker_gid_1001() {
+    let ha = policy(Profile::Ha).expect("render ha policy");
+    assert!(ha.contains("  socket_gid: 1001\n"), "HA profile must use worker GID 1001");
+    assert!(!ha.contains("  socket_gid: 1000\n"));
+    assert!(
+        ha.contains("    allowed_devices: [/dev/net/tun]\n"),
+        "HA profile must narrow devices to /dev/net/tun"
+    );
+    assert!(
+        ha.contains("    allowed_device_requests: []\n"),
+        "HA profile must forbid GPU device requests"
+    );
+    assert!(!ha.contains("/dev/ttyUSB0"), "HA profile must not expose USB serial devices");
+    assert!(!ha.contains("/dev/dri/renderD128"), "HA profile must not expose GPU render nodes");
+    assert!(ha.contains("    allowed_bind_mounts: []\n"));
+}
+
+#[test]
+fn patch_compose_is_idempotent_on_current_compose_file() {
+    let compose = std::fs::read_to_string(repo_root().join("docker-compose.yml")).unwrap();
+    let patched = patch_compose(&compose, None).expect("patch docker-compose.yml");
+    assert_eq!(patched, compose);
+}
+
+#[test]
+fn digest_file_roundtrip_and_mismatch_detection() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("policy.digest");
+    let want = digest().unwrap();
+
+    assert_eq!(read_digest_file(&path).unwrap(), None);
+    assert!(!digest_matches(&path, &want).unwrap());
+
+    write_digest_file(&path, &want).unwrap();
+    assert_eq!(read_digest_file(&path).unwrap().as_deref(), Some(want.as_str()));
+    assert!(digest_matches(&path, &want).unwrap());
+    assert!(!digest_matches(&path, "0000000000000000").unwrap());
+
+    // Invalid digest is refused.
+    assert!(write_digest_file(&path, "not-a-digest").is_err());
+}
