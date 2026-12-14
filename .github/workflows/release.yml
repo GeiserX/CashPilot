@@ -783,8 +783,8 @@ jobs:
           # turn a successful release into a red one over a cosmetic edit. That
           # is the exact failure this step's retry/warning logic exists to avoid,
           # reappearing three lines earlier.
-          CURRENT=$(grep -ohE 'drumsergio/cashpilot(-worker)?:[0-9]+\.[0-9]+' \
-                      docker-compose.yml docker-compose.fleet.yml docker-compose.worker.yml \
+          CURRENT=$(grep -ohE 'drumsergio/cashpilot(-worker|-socket-proxy)?:[0-9]+\.[0-9]+' \
+                      docker-compose.yml docker-compose.worker.yml \
                     | cut -d: -f2 | sort -u | tr '\n' ' ' || true)
           CURRENT=$(echo "$CURRENT" | xargs || true)   # trim
 
@@ -793,40 +793,21 @@ jobs:
             exit 0
           fi
           if [ "$CURRENT" = "$SERIES" ]; then
-            # A patch release does not change the series. Committing an
-            # unchanged file would push an empty commit on every patch.
-            #
-            # Both files are read, not just docker-compose.yml: if one had
-            # drifted and the other had not, reading only the first would report
-            # "already on $SERIES" and leave the other stale forever -- a silent
-            # no-op that looks exactly like success.
             echo "Pins already on $SERIES; nothing to do."
             exit 0
           fi
           echo "Bumping the example pins [$CURRENT] -> $SERIES"
 
-          sed -i -E "s|(drumsergio/cashpilot(-worker)?):[0-9]+\.[0-9]+|\1:$SERIES|g" \
-            docker-compose.yml docker-compose.fleet.yml docker-compose.worker.yml
+          sed -i -E "s|(drumsergio/cashpilot(-worker|-socket-proxy)?):[0-9]+\.[0-9]+|\1:$SERIES|g" \
+            docker-compose.yml docker-compose.worker.yml
 
-          # Prove the edit did what it claims before committing it. A silently
-          # unmatched sed would otherwise commit nothing and report success,
-          # leaving the drift in place with no red build to reveal it.
-          #
-          # Plain ERE, no negative lookahead: that needs -P, and GNU grep
-          # REFUSES -E and -P together ("conflicting matchers specified"). The
-          # first version of this used both and appeared to work locally only
-          # because that shell's `grep` is a ugrep shim, which accepts it.
-          STRAY=$(grep -ohE 'drumsergio/cashpilot(-worker)?:[0-9]+\.[0-9]+' \
-                    docker-compose.yml docker-compose.fleet.yml docker-compose.worker.yml \
+          STRAY=$(grep -ohE 'drumsergio/cashpilot(-worker|-socket-proxy)?:[0-9]+\.[0-9]+' \
+                    docker-compose.yml docker-compose.worker.yml \
                   | cut -d: -f2 | sort -u | grep -vx "$SERIES" || true)
           if [ -n "$STRAY" ]; then
             echo "::error::a pin did not move to $SERIES (still on: $STRAY)"; exit 1
           fi
 
-          # scripts/cashpilot-vm pins docker-compose.worker.yml by hash: the
-          # Secure VM's guest downloads it from the release tag and checks it.
-          # Move the hash with the pins, or tests/test_cashpilot_vm.py fails on
-          # main, and the next tag ships a script that refuses its own compose.
           HASH=$(sha256sum docker-compose.worker.yml | cut -d' ' -f1)
           sed -i -E "s|^readonly COMPOSE_SHA256=[0-9a-f]{64}$|readonly COMPOSE_SHA256=$HASH|" scripts/cashpilot-vm
           if ! grep -qx "readonly COMPOSE_SHA256=$HASH" scripts/cashpilot-vm; then
@@ -834,18 +815,23 @@ jobs:
           fi
 
           # Staged only. The last step commits it together with the changelog.
-          git add docker-compose.yml docker-compose.fleet.yml docker-compose.worker.yml scripts/cashpilot-vm
+          git add docker-compose.yml docker-compose.worker.yml scripts/cashpilot-vm
           echo "Pins moved [$CURRENT] -> $SERIES"
 
       # These pins point at exact versions, so patch releases update them too.
       # The Community Applications repository is synced separately (unraid/README.md).
-      - name: Bump Unraid templates to this release
+      - name: Bump Unraid and store templates to this release
         if: steps.main.outputs.deliver == 'true'
         run: |
           if python3 .github/scripts/pin-unraid.py "$TAG"; then
             git add unraid/cashpilot.xml unraid/cashpilot-worker.xml unraid/cashpilot-socket-proxy.xml
           else
             echo "::warning::could not update the Unraid templates for $TAG"
+          fi
+          if python3 .github/scripts/pin-stores.py "$TAG"; then
+            git add contrib/app-stores/
+          else
+            echo "::warning::could not update the contrib store templates for $TAG"
           fi
 
       # STRAIGHT TO MAIN, with a deploy key on the "Protect main" ruleset's

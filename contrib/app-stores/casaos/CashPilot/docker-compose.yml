@@ -65,7 +65,7 @@ services:
 
   # Holds the host's Docker socket so the worker does not have to. Carries the
   # baked sockguard policy and writes policy.digest into /run/cashpilot-docker.
-  # Literal values only (no ${VAR:-default}: CasaOS interpolates twice).
+  # Literal values only (no parameter expansions: CasaOS interpolates twice).
   cashpilot-socket-proxy:
     image: drumsergio/cashpilot-socket-proxy:3.7.0
     container_name: cashpilot-socket-proxy

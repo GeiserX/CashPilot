@@ -38,10 +38,10 @@ import sys
 from pathlib import Path
 
 #: The same pattern as the "Bump the example compose pins" step in release.yml.
-PIN = re.compile(r"(drumsergio/cashpilot(?:-worker)?):([0-9]+\.[0-9]+)")
+PIN = re.compile(r"(drumsergio/cashpilot(?:-worker|-socket-proxy)?):([0-9]+\.[0-9]+)")
 VERSION = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 #: The files a user installs from: pinned in the tag commit itself.
-TAG_FILES = ("docker-compose.yml", "docker-compose.fleet.yml")
+TAG_FILES = ("docker-compose.yml",)
 UNRAID = ("unraid/cashpilot.xml", "unraid/cashpilot-worker.xml", "unraid/cashpilot-socket-proxy.xml")
 #: Pinned by hash in scripts/cashpilot-vm, which the UI image bakes: main only.
 WORKER_FILE = "docker-compose.worker.yml"

@@ -63,10 +63,6 @@ fn worker_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_cashpilot-worker"))
 }
 
-fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
-}
-
 #[test]
 fn policy_render_ha_profile_writes_narrowed_policy_and_release_digest() {
     let dir = tempfile::tempdir().unwrap();
@@ -120,10 +116,10 @@ fn policy_render_unraid_stderr_prints_yaml_and_fingerprint() {
 }
 
 #[test]
-fn policy_compose_patch_roundtrips_shipped_compose() {
-    let compose = fs::read_to_string(repo_root().join("docker-compose.yml")).unwrap();
+fn policy_compose_patch_updates_legacy_3x_compose() {
+    let legacy = "services:\n  cashpilot-socket-proxy:\n    environment:\n      - SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS=/dev/null/a\n      - CASHPILOT_PROXY_POLICY=0000000000000000\n  cashpilot-worker:\n    environment:\n      - CASHPILOT_PROXY_POLICY=0000000000000000\nconfigs:\n  cashpilot_socket_policy:\n    content: |\n      # BEGIN socket proxy policy: written by scripts/socket_proxy_policy.py, do not edit by hand\n      # END socket proxy policy\n";
     let mut child = Command::new(worker_bin())
-        .args(["policy", "compose-patch"])
+        .args(["policy", "compose-patch", "--passes", "1"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -133,7 +129,7 @@ fn policy_compose_patch_roundtrips_shipped_compose() {
         .stdin
         .take()
         .unwrap()
-        .write_all(compose.as_bytes())
+        .write_all(legacy.as_bytes())
         .unwrap();
     let out = child.wait_with_output().unwrap();
     assert!(
@@ -141,7 +137,9 @@ fn policy_compose_patch_roundtrips_shipped_compose() {
         "stderr: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert_eq!(String::from_utf8(out.stdout).unwrap(), compose);
+    let patched = String::from_utf8(out.stdout).unwrap();
+    assert!(patched.contains("CASHPILOT_PROXY_POLICY=bf36af85a1e0f393"));
+    assert!(!patched.contains("0000000000000000"));
 }
 
 #[test]
