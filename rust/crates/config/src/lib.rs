@@ -20,7 +20,9 @@ mod worker;
 pub use addresses::{AllowedHosts, FenceExits};
 pub use containers::{Containers, Mounts};
 pub use env::{Env, Source};
-pub use grammar::{Finding, HIDDEN_URL, InvalidSetting, Level, Redacted};
+pub use grammar::{Finding, HIDDEN_URL, InvalidSetting, Level, Redacted, SafeText, Shown};
+#[doc(hidden)]
+pub use grammar::{Safe, no_inline_args};
 pub use miners::{Miner, MinerError, Miners};
 pub use server::{CaptchaProvider, IpChecks, ServerSettings};
 pub use worker::{Egress, FenceBackend, Isolation, NetworkType, WorkerSettings, migration_volumes};

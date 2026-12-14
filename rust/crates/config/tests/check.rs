@@ -55,7 +55,7 @@ fn messages(report: &Report, level: Level) -> Vec<String> {
         .findings
         .iter()
         .filter(|f| f.level == level)
-        .map(|f| f.message.clone())
+        .map(|f| f.message.to_string())
         .collect()
 }
 
@@ -602,7 +602,10 @@ fn the_reputation_url_is_a_secret_and_https_only() {
             ],
             "{bad}"
         );
-        let lines: Vec<_> = report.startup_lines().map(|f| f.message.clone()).collect();
+        let lines: Vec<_> = report
+            .startup_lines()
+            .map(|f| f.message.to_string())
+            .collect();
         let (text, _) = check::run(Role::Server, &[], &env, "n");
         let (json, _) = check::run(Role::Server, &["--json".into()], &env, "n");
         for output in [lines.join("\n"), text, json] {
@@ -737,7 +740,10 @@ fn no_address_shown_carries_a_password() {
                     Role::Server => check::server(&env).0,
                     Role::Worker => check::worker(&env, "n").0,
                 };
-                let lines: Vec<_> = report.startup_lines().map(|f| f.message.clone()).collect();
+                let lines: Vec<_> = report
+                    .startup_lines()
+                    .map(|f| f.message.to_string())
+                    .collect();
                 let (text, _) = check::run(role, &[], &env, "n");
                 let (json, _) = check::run(role, &["--json".into()], &env, "n");
                 for output in [lines.join("\n"), text, json, report.json().to_string()] {
@@ -1179,6 +1185,36 @@ fn run_role(role: Role, env: &Env) -> (Report, bool) {
     }
 }
 
+/// The errors the start keeps for a deferred key, as they are logged at use.
+fn deferred_errors(role: Role, env: &Env) -> String {
+    let mut out = Vec::new();
+    match role {
+        Role::Server => {
+            if let Some(s) = cashpilot_config::ServerSettings::read(env).settings
+                && let Err(error) = &s.fleet_port
+            {
+                out.push(error.to_string());
+            }
+        }
+        Role::Worker => {
+            if let Some(s) = cashpilot_config::WorkerSettings::read(env, "n").settings {
+                let c = &s.containers;
+                for error in [
+                    c.runtime_overrides.as_ref().err(),
+                    c.tunnel_image.as_ref().err(),
+                    c.dns(None).err().as_ref(),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    out.push(error.to_string());
+                }
+            }
+        }
+    }
+    out.join("\n")
+}
+
 /// `text` followed by one unit that is not text: a 0xFF byte on Unix, and an
 /// unpaired surrogate on Windows, whose variables are UTF-16.
 fn not_utf8(text: &str) -> std::ffi::OsString {
@@ -1278,7 +1314,9 @@ fn every_key_treats_bytes_that_are_not_utf8_as_a_bad_value() {
             let (report, started) = run_role(role, &bytes);
             let (json, _) = check::run(role, &["--json".into()], &bytes, "n");
             let (text, _) = check::run(role, &[], &bytes, "n");
-            let out = format!("{json}\n{text}\n{:?}", report.findings);
+            // The errors a deferred key logs at use say the same.
+            let deferred = deferred_errors(role, &bytes);
+            let out = format!("{json}\n{text}\n{:?}\n{deferred}", report.findings);
             assert!(!out.contains('\u{FFFD}'), "{}: {out}", key.name);
             let stand_in = env_with(&host, key.name, OsString::from("\u{FFFD}"));
             let (other, other_started) = run_role(role, &stand_in);

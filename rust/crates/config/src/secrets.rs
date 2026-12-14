@@ -4,7 +4,7 @@
 //! at start, and the start itself writes it.
 use crate::{
     Env, Source,
-    grammar::{Finding, InvalidSetting, Level, shown_path},
+    grammar::{Finding, InvalidSetting, Level, Shown, shown_name, shown_path},
     schema::{self, Key},
 };
 use base64::Engine;
@@ -71,7 +71,7 @@ impl<'e> Reader<'e> {
         }
     }
 
-    fn refuse(&mut self, key: &str, expected: String, got: Option<String>) {
+    fn refuse(&mut self, key: &str, expected: Shown, got: Option<Shown>) {
         let error = InvalidSetting {
             key: key.to_owned(),
             expected,
@@ -80,12 +80,12 @@ impl<'e> Reader<'e> {
         self.findings.push(Finding {
             key: key.to_owned(),
             level: Level::Refuse,
-            message: error.to_string(),
+            message: crate::shown!("{}", error),
         });
         self.refusals.push(error);
     }
 
-    fn warn(&mut self, key: &str, message: String) {
+    fn warn(&mut self, key: &str, message: Shown) {
         self.findings.push(Finding {
             key: key.to_owned(),
             level: Level::Warn,
@@ -117,7 +117,7 @@ impl<'e> Reader<'e> {
                 Err(error) => {
                     self.refuse(
                         &file_name,
-                        format!("a readable file ({})", error.kind()),
+                        crate::shown!("a readable file ({})", error.kind()),
                         Some(shown_path(&path)),
                     );
                     Some(Resolved::unset())
@@ -135,9 +135,10 @@ impl<'e> Reader<'e> {
                     if from_env.as_deref().is_some_and(|env| env != value) {
                         self.warn(
                             key.name,
-                            format!(
-                                "{} and {file_name} are both set and differ; the file wins",
-                                key.name
+                            crate::shown!(
+                                "{} and {} are both set and differ; the file wins",
+                                key.name,
+                                shown_name(&file_name)
                             ),
                         );
                     }
@@ -168,9 +169,10 @@ impl<'e> Reader<'e> {
         if let schema::Invalid::Deferred(effect) = key.invalid {
             self.warn(
                 key.name,
-                format!(
-                    "{}: expected UTF-8 text (from the environment); {effect}",
-                    key.name
+                crate::shown!(
+                    "{}: expected UTF-8 text (from the environment); {}",
+                    key.name,
+                    effect
                 ),
             );
             self.rejected.push(key.name);
@@ -209,7 +211,7 @@ impl<'e> Reader<'e> {
         &mut self,
         key: &'static Key,
         valid: impl Fn(&str) -> bool,
-        expected: &str,
+        expected: &'static str,
     ) -> Resolved {
         let mut resolved = self.optional(key);
         let value = match (&resolved.secret, key.default) {
@@ -229,16 +231,18 @@ impl<'e> Reader<'e> {
         }
         // The same wording as a bad plain value: "using <fallback>" or "; <effect>".
         let effect = match key.invalid {
-            schema::Invalid::Fallback(fallback) => format!("using {fallback}"),
-            schema::Invalid::Deferred(effect) => effect.to_owned(),
-            _ => "it is ignored".to_owned(),
+            schema::Invalid::Fallback(fallback) => crate::shown!("using {}", fallback),
+            schema::Invalid::Deferred(effect) => effect.into(),
+            _ => "it is ignored".into(),
         };
         self.warn(
             key.name,
-            format!(
-                "{}: expected {expected} (from {}); {effect}",
+            crate::shown!(
+                "{}: expected {} (from {}); {}",
                 key.name,
-                resolved.source.describe()
+                expected,
+                resolved.source,
+                effect
             ),
         );
         resolved.secret = None;
@@ -270,7 +274,7 @@ impl<'e> Reader<'e> {
             }
             self.warn(
                 key.name,
-                format!(
+                crate::shown!(
                     "{} is a known placeholder and is ignored; remove it or set a random value",
                     key.name
                 ),
@@ -315,7 +319,7 @@ impl<'e> Reader<'e> {
             {
                 self.warn(
                     key.name,
-                    format!(
+                    crate::shown!(
                         "{} differs from the key stored in {}; the variable wins",
                         key.name,
                         shown_path(&stored)
@@ -330,7 +334,7 @@ impl<'e> Reader<'e> {
         {
             self.warn(
                 key.name,
-                format!(
+                crate::shown!(
                     "{}: {} cannot be read ({}); a replacement key would reject every enrolled worker, so fix the file's permissions or set {}",
                     key.name,
                     shown_path(&stored),
@@ -383,7 +387,11 @@ impl<'e> Reader<'e> {
             let shown = Some(shown_path(&path));
             return match fs::read_to_string(&path) {
                 Err(error) => {
-                    self.refuse(FILE, format!("a readable file ({})", error.kind()), shown);
+                    self.refuse(
+                        FILE,
+                        crate::shown!("a readable file ({})", error.kind()),
+                        shown,
+                    );
                     Resolved::unset()
                 }
                 Ok(text) if !fernet_key(text.trim()) => {
@@ -394,7 +402,11 @@ impl<'e> Reader<'e> {
                     if env_value.as_deref().is_some_and(|env| env != text.trim()) {
                         self.warn(
                             NAME,
-                            format!("{NAME} differs from the key in {FILE}; the file wins"),
+                            crate::shown!(
+                                "{} differs from the key in {}; the file wins",
+                                NAME,
+                                FILE
+                            ),
                         );
                     }
                     Resolved {
@@ -411,7 +423,7 @@ impl<'e> Reader<'e> {
                 if !fernet_key(text) {
                     self.refuse(
                         NAME,
-                        format!("a valid Fernet key in {}", shown_path(&stored)),
+                        crate::shown!("a valid Fernet key in {}", shown_path(&stored)),
                         None,
                     );
                     return Resolved::unset();
@@ -424,16 +436,19 @@ impl<'e> Reader<'e> {
                     };
                     self.warn(
                         NAME,
-                        format!(
-                            "{NAME} is not {what} and is ignored; the key stored in {} wins",
+                        crate::shown!(
+                            "{} is not {} and is ignored; the key stored in {} wins",
+                            NAME,
+                            what,
                             shown_path(&stored)
                         ),
                     );
                 } else if env_value.as_deref().is_some_and(|env| env != text) {
                     self.warn(
                         NAME,
-                        format!(
-                            "{NAME} differs from the key stored in {}; the stored key wins, because a different key cannot read the stored credentials",
+                        crate::shown!(
+                            "{} differs from the key stored in {}; the stored key wins, because a different key cannot read the stored credentials",
+                            NAME,
                             shown_path(&stored)
                         ),
                     );
@@ -446,7 +461,7 @@ impl<'e> Reader<'e> {
             Err(error) if stored.exists() => {
                 self.refuse(
                     NAME,
-                    format!("a readable {} ({})", shown_path(&stored), error.kind()),
+                    crate::shown!("a readable {} ({})", shown_path(&stored), error.kind()),
                     None,
                 );
                 return Resolved::unset();

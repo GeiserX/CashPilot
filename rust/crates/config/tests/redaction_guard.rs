@@ -1,55 +1,42 @@
 //! A raw value from the environment never reaches a message unredacted.
 //!
-//! Every format, write, print, panic and `json!` call in `src/`, and every
-//! `got:` and `message:` field, is read here. Each argument (and each `{name}`
-//! captured by a format string) must go through `shown`, `shown_path` or
-//! `Redacted`, be a literal, or be an expression reviewed below. A new
-//! argument fails this test until it is wrapped or reviewed, and a reviewed
-//! entry that is no longer used fails too.
+//! The types hold the main line: a finding's message and an error's `got`
+//! and `expected` are `Shown`, which has no conversion from a `String` (the
+//! `compile_fail` examples on `Shown` prove it). This test holds the rest:
+//!
+//! - A `Shown` is built only at the constructors listed in `CONSTRUCTORS`.
+//! - Every format, write, print, log, panic and `json!` call in `src/`, and
+//!   every `write_str` and `push_str`, is read. Each argument (and each
+//!   `{name}` captured by a format string) must be, as a whole expression, a
+//!   literal, a call to `shown`, `shown_path`, `Redacted`, `format!` or
+//!   `shown!`, or an expression reviewed below. A new argument fails this
+//!   test until it is wrapped or reviewed, and a reviewed entry that is no
+//!   longer used fails too.
 use regex::Regex;
 use std::{collections::BTreeSet, fs, path::PathBuf};
 
-/// Expressions that never hold a value from the environment, by file.
+/// Expressions that never hold a value from the environment, by file. A
+/// `Shown` here is already through the gate; its type says so.
 const REVIEWED: &[(&str, &[&str])] = &[
     (
         "check.rs",
         &[
-            // Built from the entry fields below, never from the environment.
+            // JSON output. Key names come from the schema; values and
+            // messages are `Shown`; the rest are flags, kinds and codes.
+            "e.key",
+            "f.key",
+            "e.value.as_deref()",
+            "f.message.as_str()",
             "e.value.is_some() || (e.secret && !matches!(e.source, Source::Unset) && !e.rejected)",
             "e.read_only",
             "e.rejected",
             "e.secret",
-            // Key names come from the schema.
-            "e.key",
-            "entry.key",
-            "f.key",
-            "key",
-            "key.name",
-            // Source::describe shows paths through shown_path.
             "e.source.describe()",
             "e.source.kind()",
-            "entry.source.describe()",
-            // Entry values are built by shown(), default() or fallback().
-            "e.value",
-            "value",
-            // Findings were redacted when they were made.
-            "f.message",
-            "finding.message",
-            "message.to_owned()",
-            "&str",
-            // The findings list that refuse() appends to.
-            "&mut findings",
-            // folder(): built by format! from shown_path above.
-            "message",
-            // Fixed wording and the folder path, shown through shown_path.
-            "effect",
-            "shown",
-            "status",
-            "title",
-            "report.json()",
             "role.name()",
             "self.role.name()",
             "self.exit_code()",
+            "report.json()",
         ],
     ),
     (
@@ -66,45 +53,31 @@ const REVIEWED: &[(&str, &[&str])] = &[
         &[
             // Only the length of a value that is not UTF-8.
             "raw.len()",
+            // Source's Debug: a fixed kind name.
+            "other.kind()",
         ],
     ),
     (
         "grammar.rs",
         &[
-            "Option<String>",
-            "String",
-            // reject()'s parameter: shown() or None at both callers, which
-            // this scan reads; and InvalidSetting, built from it.
-            "got",
-            "error.to_string()",
-            // The expected wording, a literal or schema text at each caller.
-            "expected",
-            // push()'s parameter, whose callers this scan reads; meaning()'s
-            // own message is built from shown().
-            "message",
-            // Schema text: key names, defaults, fallbacks, meanings, reasons.
-            "key.name",
-            "key.default.describe()",
-            "fallback",
-            "effect",
-            "new",
-            "old",
-            "why",
-            "instead",
+            // InvalidSetting's Display: a key name and `Shown` fields.
             "self.key",
             "self.expected",
-            // A variable name, not its value.
+            "got.quoted()",
+            // Finding's and Shown's Display: `Shown` text.
+            "&self.message",
+            "&self.0",
+            // SafeText for Type, Default and Source: schema text, and paths
+            // through shown_path.
+            "&self.describe()",
+            // shown!: each argument is wrapped in Safe, which needs SafeText.
+            "$fmt $(, $crate::Safe(&$arg))*",
+            // A key name and a schema type, in panics for a wrong caller.
             "name",
-            // A schema type in an unreachable branch.
             "other",
-            // InvalidSetting, whose `got` is checked where it is built.
-            "error",
-            // `value` is `shown(key, raw)` quoted; `got` is checked where built.
-            "value",
-            "quote(&v)",
-            "quote(got)",
             // The body of quote() and of Redacted itself.
             "shown.escape_debug()",
+            "&redact(self.0)",
             "redact(self.0)",
         ],
     ),
@@ -121,7 +94,7 @@ const REVIEWED: &[(&str, &[&str])] = &[
     (
         "schema.rs",
         &[
-            // Schema constants.
+            // Schema constants, and a key name in a panic for a wrong caller.
             "last",
             "name",
             "one_of(schemes)",
@@ -132,36 +105,8 @@ const REVIEWED: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "secrets.rs",
-        &[
-            "Option<String>",
-            "String",
-            "error.to_string()",
-            // refuse() and warn() parameters, whose callers this scan reads.
-            "got",
-            "message",
-            "FILE",
-            "&file_name",
-            // Some(shown_path(&path)), made once for three messages.
-            "shown",
-            // One of two literals.
-            "what",
-            "NAME",
-            "effect",
-            "expected",
-            "fallback",
-            "file_name",
-            "key.name",
-            "resolved.source.describe()",
-        ],
-    ),
-    (
         "worker.rs",
         &[
-            // An entry number.
-            "i",
-            // A miner finding: literals with an entry number.
-            "message",
             // The worker's own address and image, built for use.
             "local_ip",
             "port",
@@ -172,6 +117,59 @@ const REVIEWED: &[(&str, &[&str])] = &[
 
 /// Files that never read the environment, so they hold no raw value.
 const NO_ENV: &[&str] = &["generate.rs", "lib.rs", "addresses.rs"];
+
+/// Every place a `Shown` is made, by what it is made from. All are in
+/// grammar.rs; a `Shown(` or `Self(` anywhere else fails, as does a new one here.
+const CONSTRUCTORS: &[&str] = &[
+    // The type itself.
+    "String",
+    // shown(): the whole value or HIDDEN_URL, decided on the whole value.
+    "if hidden { HIDDEN_URL.into() } else { raw.to_owned() }",
+    // shown_path(): a path through Redacted.
+    "Redacted(&path.display().to_string()).to_string()",
+    // shown_name(): a variable name of letters, digits and `_` only.
+    "name.to_owned()",
+    // Shown::quoted(), shown!'s checked arguments, and From<&'static str>.
+    "quote(&self.0)",
+    "args.to_string()",
+    "text.to_owned()",
+];
+
+/// What each `Shown` is built from in one file, and the problems found.
+fn constructors(file: &str, text: &str) -> (Vec<String>, Vec<String>) {
+    let s = strip_comments(text);
+    let code = code_only(&s);
+    let (mut made, mut problems) = (Vec::new(), Vec::new());
+    let ctor = Regex::new(r"\b(Shown|Self)\s*\(").unwrap();
+    for m in ctor.captures_iter(&code) {
+        let whole = m.get(0).unwrap();
+        if file != "grammar.rs" {
+            if &m[1] == "Shown" {
+                problems.push(format!(
+                    "{file} builds a Shown; use shown, shown_path or shown!"
+                ));
+            }
+            continue;
+        }
+        made.push(normal(group(&s, whole.end() - 1).0));
+    }
+    // A `&'static str` is trusted, so none may be made at run time; and only
+    // shown! may call the unchecked constructor.
+    for (needle, why) in [
+        ("leak(", "makes a 'static str at run time"),
+        ("unsafe", "could forge a Shown"),
+        ("transmute", "could forge a Shown"),
+    ] {
+        if code.contains(needle) {
+            problems.push(format!("{file}: `{needle}` {why}"));
+        }
+    }
+    let unchecked = code.matches("__formatted").count();
+    if unchecked > 0 && (file != "grammar.rs" || unchecked != 2) {
+        problems.push(format!("{file} calls Shown::__formatted outside shown!"));
+    }
+    (made, problems)
+}
 
 fn src() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")
@@ -379,7 +377,7 @@ fn sinks(text: &str) -> Vec<String> {
     let code = code_only(&s);
     let mut out = Vec::new();
     let call = Regex::new(
-        r"\b(format|write|writeln|print|println|eprint|eprintln|panic|unreachable|todo|unimplemented|format_args|json|dbg|assert|assert_eq|assert_ne|debug_assert|debug_assert_eq|debug_assert_ne)!\s*[\(\[\{]",
+        r"\b(format|write|writeln|print|println|eprint|eprintln|panic|unreachable|todo|unimplemented|format_args|json|dbg|assert|assert_eq|assert_ne|debug_assert|debug_assert_eq|debug_assert_ne|trace|debug|info|warn|error)!\s*[\(\[\{]",
     )
     .unwrap();
     for m in call.captures_iter(&code) {
@@ -422,59 +420,54 @@ fn sinks(text: &str) -> Vec<String> {
         }
         out.extend(args);
     }
-    // The crate's own message helpers: every argument ends up in a finding.
-    let helper =
-        Regex::new(r"(\bself\.|\bctx\.|\bfn\s+|[^.\w])(push|refuse|warn|reject)\s*\(").unwrap();
-    for m in helper.captures_iter(&code) {
-        if m[1].starts_with("fn") {
-            continue;
-        }
+    // Text written straight into output.
+    let method = Regex::new(r"\.(write_str|push_str)\s*\(").unwrap();
+    for m in method.captures_iter(&code) {
         let whole = m.get(0).unwrap();
         let (inner, _) = group(&s, whole.end() - 1);
         out.extend(split(inner));
     }
-    // Shorthand fields: `Finding { key, level, message }`.
-    let shorthand = Regex::new(r"[{,]\s*(got|message)\s*[,}]").unwrap();
-    for m in shorthand.captures_iter(&code) {
-        out.push(m[1].to_owned());
-    }
-    let field = Regex::new(r"\b(?:got|message):\s").unwrap();
-    for m in field.find_iter(&code) {
-        let b = s.as_bytes();
-        let (mut k, mut depth) = (m.end(), 0i32);
-        loop {
-            if starts_str(b, k) {
-                k = skip_str(b, k);
-                continue;
-            }
-            match b[k] {
-                b'(' | b'[' | b'{' | b'<' => depth += 1,
-                b')' | b']' | b'}' | b'>' if depth == 0 => break,
-                b')' | b']' | b'}' | b'>' => depth -= 1,
-                b',' if depth == 0 => break,
-                _ => {}
-            }
-            k += 1;
-        }
-        out.push(normal(&s[m.end()..k]));
-    }
     out
 }
 
+/// Whether `expr`, as a whole, is `prefix(...)`.
+fn whole_call(expr: &str, prefix: &str) -> bool {
+    expr.starts_with(prefix)
+        && prefix.ends_with('(')
+        && group(expr, prefix.len() - 1).1 == expr.len()
+}
+
+/// Safe as a whole expression: a prefix is never enough, so
+/// `"lit".to_owned() + raw` and `format!("x") + raw` are not safe.
 fn safe(expr: &str) -> bool {
-    let literal = starts_str(expr.as_bytes(), 0)
-        || expr == "None"
-        || expr == "[]"
-        || expr.bytes().all(|c| c.is_ascii_digit());
-    let inner = expr.trim_start_matches('&');
-    let inner = inner.strip_prefix("Some(").unwrap_or(inner);
-    let wrapped = ["shown(", "grammar::shown(", "shown_path(", "Redacted("]
+    let mut e = expr.trim().trim_start_matches('&');
+    while let Some(inner) = [".into()", ".to_owned()", ".to_string()", ".as_str()"]
         .iter()
-        .any(|w| inner.starts_with(w));
-    let harmless = expr.ends_with(".kind()")
-        || expr.starts_with("format!(")
-        || expr.starts_with("Level::")
-        || expr.starts_with("grammar::Level::");
+        .find_map(|suffix| e.strip_suffix(suffix))
+    {
+        e = inner;
+    }
+    if whole_call(e, "Some(") {
+        e = &e["Some(".len()..e.len() - 1];
+    }
+    let literal = (starts_str(e.as_bytes(), 0) && skip_str(e.as_bytes(), 0) == e.len())
+        || e == "None"
+        || e == "[]"
+        || (!e.is_empty() && e.bytes().all(|c| c.is_ascii_digit()));
+    let wrapped = [
+        "shown(",
+        "grammar::shown(",
+        "shown_path(",
+        "Redacted(",
+        "format!(",
+        "shown!(",
+        "crate::shown!(",
+    ]
+    .iter()
+    .any(|w| whole_call(e, w));
+    let harmless = Regex::new(r"^((grammar::)?Level::\w+|[\w.]+\.kind\(\))$")
+        .unwrap()
+        .is_match(e);
     literal || wrapped || harmless
 }
 
@@ -529,6 +522,54 @@ fn no_raw_value_reaches_a_message() {
     assert!(report.is_empty(), "\n{}", report.join("\n"));
 }
 
+#[test]
+fn a_shown_is_made_only_at_its_constructors() {
+    let (mut made, mut problems) = (Vec::new(), Vec::new());
+    for entry in fs::read_dir(src()).unwrap() {
+        let path = entry.unwrap().path();
+        let file = path.file_name().unwrap().to_string_lossy().into_owned();
+        let (m, p) = constructors(&file, &fs::read_to_string(&path).unwrap());
+        made.extend(m);
+        problems.extend(p);
+    }
+    made.sort();
+    let mut expected: Vec<String> = CONSTRUCTORS.iter().map(|c| c.to_string()).collect();
+    expected.sort();
+    assert_eq!(made, expected, "a Shown is made somewhere new");
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+// The constructor check goes red on a new constructor or a forged string.
+#[test]
+fn the_constructor_check_sees_a_new_constructor() {
+    let (made, _) = constructors(
+        "grammar.rs",
+        "fn f(raw: &str) -> Shown { Shown(raw.to_owned()) }",
+    );
+    assert_eq!(made, ["raw.to_owned()"]);
+    for (file, planted) in [
+        (
+            "check.rs",
+            "fn f(raw: &str) -> Shown { Shown(raw.to_owned()) }",
+        ),
+        (
+            "check.rs",
+            "fn f(raw: String) -> Shown { Shown::from(&*raw.leak()) }",
+        ),
+        (
+            "check.rs",
+            "fn f(a: std::fmt::Arguments) -> Shown { Shown::__formatted(a) }",
+        ),
+        (
+            "check.rs",
+            "fn f(raw: &str) -> &'static str { unsafe { std::mem::transmute(raw) } }",
+        ),
+    ] {
+        let (_, problems) = constructors(file, planted);
+        assert!(!problems.is_empty(), "not caught: {planted}");
+    }
+}
+
 // The guard catches the shapes a leak takes, so it can go red.
 #[test]
 fn the_guard_sees_a_raw_value() {
@@ -537,25 +578,31 @@ fn the_guard_sees_a_raw_value() {
         r#"fn f(raw: &str) -> String { format!("{raw}") }"#,
         r#"fn f(raw: &str) -> String { format!("got {}", raw) }"#,
         r#"fn f(p: &Path) { eprintln!("{}", p.display()) }"#,
-        r#"fn f(raw: &str) -> InvalidSetting { InvalidSetting { key: k, expected: e, got: Some(raw.to_owned()) } }"#,
-        r#"fn f(raw: &str) -> Finding { Finding { key: k, level: l, message: raw.to_owned() } }"#,
         r#"fn f(v: &str) -> Value { json!({"value": v}) }"#,
         r#"fn f(f: &mut Formatter, raw: &str) { write!(f, "{}", raw) }"#,
-        // Gaps found in review: a capture after `u` or `\`, shorthand
-        // fields, and macros that print but were not scanned.
+        // Gaps found in review: a capture after `u` or `\`, and macros
+        // that print but were not scanned. Fields and the message helpers
+        // take `Shown` now, so a String there no longer compiles (the
+        // compile_fail examples on `Shown`).
         r#"fn f(raw: &str) -> String { format!("menu{raw}") }"#,
         r#"fn f(raw: &str) -> String { format!("C:\\{raw}") }"#,
-        r#"fn f(got: Option<String>) -> InvalidSetting { InvalidSetting { key, expected, got } }"#,
-        r#"fn f(message: String) -> Finding { Finding { key, level, message } }"#,
         r#"fn f(raw: &str) { dbg!(raw); }"#,
-        r#"fn f(&mut self, raw: &str) { self.refuse(NAME, "x".into(), Some(raw.to_owned())) }"#,
-        r#"fn f(ctx: &mut Ctx, raw: &str) { ctx.push(NAME, Level::Warn, raw.to_owned()) }"#,
         r#"fn f(raw: &str) { todo!("{raw}") }"#,
         r#"fn f(raw: &str) { unimplemented!("{}", raw) }"#,
         r#"fn f(ok: bool, raw: &str) { assert!(ok, "{raw}") }"#,
         r#"fn f(raw: &str) { assert_eq!(raw, "x") }"#,
         r#"fn f(ok: bool, raw: &str) { debug_assert!(ok, "{}", raw) }"#,
         r#"fn f(a: u8, raw: &str) { debug_assert_ne!(a, 1, "{raw}") }"#,
+        // Gemini round 3: a safe prefix with a raw tail, and sinks that
+        // were not scanned.
+        r#"fn f(raw: &str) -> String { format!("{}", "lit".to_owned() + raw) }"#,
+        r#"fn f(raw: &str) -> String { format!("{}", format!("x") + raw) }"#,
+        r#"fn f(a: &str, raw: &str) { eprintln!("{}", Redacted(a).to_string() + raw) }"#,
+        r#"fn f(k: &Key, a: &str, raw: &str) -> String { format!("{}", shown(k, a).unwrap() + raw) }"#,
+        r#"fn f(e: &Error, raw: &str) -> String { format!("{}", e.kind().to_string() + raw) }"#,
+        r#"fn f(f: &mut Formatter, raw: &str) -> fmt::Result { f.write_str(raw) }"#,
+        r#"fn f(out: &mut String, raw: &str) { out.push_str(raw) }"#,
+        r#"fn f(raw: &str) { warn!("{raw}") }"#,
     ] {
         let (bad, _) = violations("planted.rs", planted);
         if bad.is_empty() {
@@ -572,6 +619,9 @@ fn the_guard_sees_a_raw_value() {
         r#"fn f() -> String { format!("{{raw}}") }"#,
         r#"fn f(ok: bool) { assert!(ok, "a literal") }"#,
         r#"fn f(k: &Key, raw: &str) { assert_eq!(shown(k, raw), None) }"#,
+        r#"fn f(a: &str) -> String { format!("{}", Redacted(a).to_string()) }"#,
+        r#"fn f(out: &mut String) { out.push_str(&format!("{}", "x".to_owned())) }"#,
+        r#"fn f(e: &Error) -> String { format!("{}", e.kind()) }"#,
     ] {
         let (bad, _) = violations("planted.rs", clean);
         assert!(bad.is_empty(), "{clean}: {bad:?}");

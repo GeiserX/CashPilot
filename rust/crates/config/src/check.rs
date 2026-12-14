@@ -4,7 +4,7 @@
 //! Exit codes: 0 ready, 1 the start would refuse, 2 warnings or meaning changes.
 use crate::{
     Env, ServerSettings, Source, WorkerSettings,
-    grammar::{self, Finding, Level, shown_path},
+    grammar::{self, Finding, Level, Shown, shown_path},
     schema::{self, Kind, Status},
     secrets::{Reader, Resolved},
 };
@@ -38,7 +38,7 @@ impl Role {
 pub struct Entry {
     pub key: &'static str,
     /// `None` for secrets and for unset keys without a default.
-    pub value: Option<String>,
+    pub value: Option<Shown>,
     pub source: Source,
     pub secret: bool,
     /// The dashboard cannot change it: a deploy setting, a box lock, or a
@@ -96,7 +96,7 @@ impl Report {
                 .findings
                 .iter()
                 .filter(|f| f.level == level)
-                .map(|f| json!({"key": f.key, "message": f.message}))
+                .map(|f| json!({"key": f.key, "message": f.message.as_str()}))
                 .collect();
             out.insert(level.label().into(), Value::Array(items));
         }
@@ -106,7 +106,7 @@ impl Report {
             .map(|e| {
                 json!({
                     "key": e.key,
-                    "value": e.value,
+                    "value": e.value.as_deref(),
                     "secret": e.secret,
                     // The start has a value for it: the one shown, or a hidden secret.
                     "set": e.value.is_some() || (e.secret && !matches!(e.source, Source::Unset) && !e.rejected),
@@ -127,12 +127,17 @@ impl Report {
     }
 
     pub fn text(&self) -> String {
-        let status = match self.exit_code() {
+        let status: &'static str = match self.exit_code() {
             0 => "ready",
             1 => "the start would refuse",
             _ => "ready, with warnings",
         };
-        let mut out = format!("CashPilot {} check: {status}\n", self.role.name());
+        let mut out = String::new();
+        out.push_str(&crate::shown!(
+            "CashPilot {} check: {}\n",
+            self.role.name(),
+            status
+        ));
         for (level, title) in [
             (Level::Refuse, "Refusals"),
             (Level::Warn, "Warnings"),
@@ -146,9 +151,9 @@ impl Report {
         ] {
             let lines: Vec<_> = self.findings.iter().filter(|f| f.level == level).collect();
             if !lines.is_empty() {
-                out.push_str(&format!("\n{title}:\n"));
+                out.push_str(&crate::shown!("\n{}:\n", title));
                 for finding in lines {
-                    out.push_str(&format!("  - {}\n", finding.message));
+                    out.push_str(&crate::shown!("  - {}\n", finding.message));
                 }
             }
         }
@@ -157,20 +162,21 @@ impl Report {
         }
         out.push_str("\nSettings:\n");
         for entry in &self.entries {
-            let value = match (&entry.value, entry.secret, &entry.source) {
-                (_, true, _) if entry.rejected => "(rejected, off)".to_owned(),
-                (_, true, Source::Unset) => "(unset)".to_owned(),
-                (_, true, Source::Off) => "off".to_owned(),
-                (_, true, Source::Generated(_)) => "(not stored yet)".to_owned(),
-                (_, true, _) => "(hidden)".to_owned(),
+            let value: Shown = match (&entry.value, entry.secret, &entry.source) {
+                (_, true, _) if entry.rejected => "(rejected, off)".into(),
+                (_, true, Source::Unset) => "(unset)".into(),
+                (_, true, Source::Off) => "off".into(),
+                (_, true, Source::Generated(_)) => "(not stored yet)".into(),
+                (_, true, _) => "(hidden)".into(),
                 (Some(value), false, _) => value.clone(),
-                (None, false, _) if entry.rejected => "(rejected)".to_owned(),
-                (None, false, _) => "(unset)".to_owned(),
+                (None, false, _) if entry.rejected => "(rejected)".into(),
+                (None, false, _) => "(unset)".into(),
             };
-            out.push_str(&format!(
-                "  {} = {value}   [{}]\n",
+            out.push_str(&crate::shown!(
+                "  {} = {}   [{}]\n",
                 entry.key,
-                entry.source.describe()
+                value,
+                entry.source
             ));
         }
         out
@@ -301,11 +307,11 @@ fn nonblank<'e>(env: &'e Env, name: &str) -> Option<&'e str> {
         .filter(|v| !v.is_empty())
 }
 
-fn refuse(findings: &mut Vec<Finding>, key: &str, message: &str) {
+fn refuse(findings: &mut Vec<Finding>, key: &str, message: &'static str) {
     findings.push(Finding {
         key: key.to_owned(),
         level: Level::Refuse,
-        message: message.to_owned(),
+        message: message.into(),
     });
 }
 
@@ -319,7 +325,7 @@ enum Folder {
 /// The data folder must be a readable folder; a missing one is created at
 /// start. A fleet folder problem only warns: 3.x caught it and started, as on
 /// Unraid with an explicit `--user` (app/fleet_key.py).
-fn folder(findings: &mut Vec<Finding>, key: &str, path: &Path, kind: Folder) {
+fn folder(findings: &mut Vec<Finding>, key: &'static str, path: &Path, kind: Folder) {
     let (bad, effect) = match kind {
         Folder::Data => (Level::Refuse, ""),
         Folder::ServerFleet => (
@@ -337,27 +343,43 @@ fn folder(findings: &mut Vec<Finding>, key: &str, path: &Path, kind: Folder) {
             Ok(_) => return,
             Err(error) => (
                 bad,
-                format!("{key}: {shown} cannot be read ({}){effect}", error.kind()),
+                crate::shown!(
+                    "{}: {} cannot be read ({}){}",
+                    key,
+                    shown,
+                    error.kind(),
+                    effect
+                ),
             ),
         },
-        Ok(_) => (bad, format!("{key}: {shown} is not a folder{effect}")),
+        Ok(_) => (
+            bad,
+            crate::shown!("{}: {} is not a folder{}", key, shown, effect),
+        ),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => match kind {
             Folder::Data => (
                 Level::Warn,
-                format!("{key}: {shown} does not exist yet; the start creates it"),
+                crate::shown!(
+                    "{}: {} does not exist yet; the start creates it",
+                    key,
+                    shown
+                ),
             ),
             _ => (
                 Level::Warn,
-                format!("{key}: {shown} does not exist{effect}"),
+                crate::shown!("{}: {} does not exist{}", key, shown, effect),
             ),
         },
         // The path exists but cannot be looked at, such as a parent without
         // search permission, so the start cannot create or use it either.
         Err(error) => (
             bad,
-            format!(
-                "{key}: {shown} cannot be reached ({}){effect}",
-                error.kind()
+            crate::shown!(
+                "{}: {} cannot be reached ({}){}",
+                key,
+                shown,
+                error.kind(),
+                effect
             ),
         ),
     };
@@ -447,7 +469,7 @@ fn finish(
             findings.push(Finding {
                 key: key.name.to_owned(),
                 level: Level::Environment,
-                message: format!(
+                message: crate::shown!(
                     "{} is set by the environment, so it wins and the dashboard shows it read-only",
                     key.name
                 ),
@@ -485,24 +507,24 @@ fn finish(
 const DASHBOARD_FALLBACK: &str = "the dashboard's setting";
 
 /// What the start uses for an unset key.
-fn default(key: &schema::Key) -> (Option<String>, Source) {
+fn default(key: &schema::Key) -> (Option<Shown>, Source) {
     match key.default {
         schema::Default::Value("") | schema::Default::None => (None, Source::Unset),
-        schema::Default::Value(value) => (Some(value.to_owned()), Source::Default),
-        schema::Default::Dashboard(value) => (Some(value.to_owned()), Source::Dashboard),
-        schema::Default::Derived(how) => (Some(how.to_owned()), Source::Derived),
-        schema::Default::Generated(place) => (Some(place.to_owned()), Source::Derived),
+        schema::Default::Value(value) => (Some(value.into()), Source::Default),
+        schema::Default::Dashboard(value) => (Some(value.into()), Source::Dashboard),
+        schema::Default::Derived(how) => (Some(how.into()), Source::Derived),
+        schema::Default::Generated(place) => (Some(place.into()), Source::Derived),
     }
 }
 
 /// What the start uses when it rejected the environment's value: the key's
 /// fallback, which for a dashboard setting is the dashboard's value.
-fn fallback(key: &schema::Key) -> (Option<String>, Source) {
+fn fallback(key: &schema::Key) -> (Option<Shown>, Source) {
     match key.invalid {
         schema::Invalid::Fallback(DASHBOARD_FALLBACK) => default(key),
         // Treated as unset, so the default applies.
         schema::Invalid::Fallback("unset") => (default(key).0, Source::Fallback),
-        schema::Invalid::Fallback(used) => (Some(used.to_owned()), Source::Fallback),
+        schema::Invalid::Fallback(used) => (Some(used.into()), Source::Fallback),
         // Refused, deferred or skipped: the start uses none of it.
         _ => (None, Source::Environment),
     }

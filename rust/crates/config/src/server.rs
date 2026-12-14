@@ -169,11 +169,7 @@ impl ServerSettings {
             None => None,
             Some(raw) if raw.trim().eq_ignore_ascii_case("auto") => None,
             Some(raw) => grammar::boolean(raw).or_else(|| {
-                ctx.invalid(
-                    "CASHPILOT_SECURE_COOKIE",
-                    raw,
-                    &schema::Type::BoolOrAuto.describe(),
-                );
+                ctx.invalid("CASHPILOT_SECURE_COOKIE", raw, schema::Type::BoolOrAuto);
                 None
             }),
         };
@@ -188,11 +184,13 @@ impl ServerSettings {
                         base_path_proxies.push(net);
                         kept.push(entry);
                     }
-                    None => ctx.invalid(
-                        "CASHPILOT_BASE_PATH_PROXIES",
-                        entry,
-                        "an IP address or network",
-                    ),
+                    None => {
+                        ctx.invalid(
+                            "CASHPILOT_BASE_PATH_PROXIES",
+                            entry,
+                            "an IP address or network",
+                        );
+                    }
                 }
             }
             if kept.len() < csv(raw).count() {
@@ -309,14 +307,6 @@ fn fleet_port(ctx: &mut Ctx<'_>) -> Result<Option<u16>, InvalidSetting> {
     }
     match grammar::number::<i64>(raw) {
         Some(port @ 1..=65535) => Ok(Some(port as u16)),
-        _ => {
-            let expected = schema::Type::PortOrOff.describe();
-            ctx.invalid(KEY, raw, &expected);
-            Err(InvalidSetting {
-                key: KEY.into(),
-                expected,
-                got: grammar::shown(schema::key(KEY), raw),
-            })
-        }
+        _ => Err(ctx.invalid(KEY, raw, schema::Type::PortOrOff)),
     }
 }
