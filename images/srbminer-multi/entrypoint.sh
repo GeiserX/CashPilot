@@ -59,4 +59,19 @@ if [ "$#" -eq 1 ] && [ "$1" = --version ]; then
     printf '%s\n' "$help" | grep -Fx "SRBMiner-MULTI $version"
     exit
 fi
+
+needs_gpu=1
+for arg in "$@"; do
+    case "$arg" in
+        --disable-gpu|-h|--help)
+            needs_gpu=0
+            break
+            ;;
+    esac
+done
+if [ "$needs_gpu" -eq 1 ]; then
+    if ! clinfo --raw 2>/dev/null | grep -Eq '^\[[^]]+\][[:space:]]+CL_DEVICE_TYPE[[:space:]].*CL_DEVICE_TYPE_GPU'; then
+        fail 'no GPU visible to SRBMiner: check the GPU runtime (--gpus / nvidia-container-toolkit) and OpenCL'
+    fi
+fi
 exec "$miner" "$@"

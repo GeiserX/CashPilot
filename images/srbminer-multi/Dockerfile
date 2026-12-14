@@ -2,8 +2,11 @@ FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad
 
 RUN test "$(dpkg --print-architecture)" = amd64 \
     && apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && apt-get install -y --no-install-recommends ca-certificates curl ocl-icd-libopencl1 clinfo \
     && rm -rf /var/lib/apt/lists/* \
+    && install -d -m 0755 /etc/OpenCL/vendors \
+    && printf '%s\n' libnvidia-opencl.so.1 > /etc/OpenCL/vendors/nvidia.icd \
+    && chmod 0644 /etc/OpenCL/vendors/nvidia.icd \
     && install -d -o 10001 -g 10001 -m 0750 /var/lib/srbminer
 
 COPY VERSION ARCHIVE_SHA256 BINARY_SHA256 /usr/local/share/srbminer/

@@ -66,6 +66,25 @@ def test_the_cache_volume_is_where_the_image_installs_the_miner(srb):
     assert volume.split(":", 1)[1] == cache[1]
 
 
+def test_the_image_registers_nvidia_opencl_icd_and_fails_loudly_without_gpu():
+    dockerfile = (ROOT / "images/srbminer-multi/Dockerfile").read_text()
+    assert re.search(r"^FROM debian:bookworm-slim@sha256:[0-9a-f]{64}$", dockerfile, re.M)
+    assert "--no-install-recommends" in dockerfile
+    assert "ocl-icd-libopencl1" in dockerfile
+    assert "clinfo" in dockerfile
+    assert "/etc/OpenCL/vendors/nvidia.icd" in dockerfile
+    assert "libnvidia-opencl.so.1" in dockerfile
+    assert "NVIDIA_DRIVER_CAPABILITIES=compute,utility" in dockerfile
+    assert "USER 10001:10001" in dockerfile
+
+    entrypoint = (ROOT / "images/srbminer-multi/entrypoint.sh").read_text()
+    assert "--disable-gpu" in entrypoint
+    assert "CL_DEVICE_TYPE_GPU" in entrypoint
+    assert (
+        "no GPU visible to SRBMiner: check the GPU runtime (--gpus / nvidia-container-toolkit) and OpenCL" in entrypoint
+    )
+
+
 def test_the_default_command_mines_pearl_on_herominers_over_tls(srb):
     args = _args(srb, WALLET=PEARL, WORKER_NAME="rig-01")
     assert args == [
