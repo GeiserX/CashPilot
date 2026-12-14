@@ -206,7 +206,7 @@ mod tests {
 
     #[tokio::test]
     async fn serves_one_dashboard_as_json_and_html() {
-        let wrap = crate::configure("", false).await;
+        let wrap = crate::configure(Vec::new(), false).await;
         let app = wrap(health());
         assert_eq!(get(&app, "/api/health").await.status(), StatusCode::OK);
         assert_eq!(get(&app, "/").await.status(), StatusCode::NOT_FOUND);
@@ -297,7 +297,7 @@ mod tests {
 
     #[tokio::test]
     async fn dashboard_earnings_and_export_share_the_reopened_closes() {
-        let wrap = crate::configure("", false).await;
+        let wrap = crate::configure(Vec::new(), false).await;
         let app = wrap(health());
         let dashboard = read_json(&app, DATA).await;
         let summary = read_json(&app, "/_demo/api/earnings/summary").await;
@@ -348,7 +348,7 @@ mod tests {
 
     #[tokio::test]
     async fn earnings_are_demo_only_get_only_and_independent_of_locale() {
-        let wrap = crate::configure("", false).await;
+        let wrap = crate::configure(Vec::new(), false).await;
         let app = wrap(health());
         for path in EARNINGS {
             let bare = path.strip_prefix(PAGE).unwrap();
@@ -485,7 +485,7 @@ mod tests {
 
     #[tokio::test]
     async fn honors_trusted_prefix_without_stripping_demo_routes() {
-        let wrap = crate::configure("127.0.0.1", false).await;
+        let wrap = crate::configure(vec!["127.0.0.1/32".parse().unwrap()], false).await;
         let app = wrap(health());
         for path in paths() {
             for (prefix, uri, frame) in [
@@ -516,7 +516,7 @@ mod tests {
 
     #[tokio::test]
     async fn slash_redirects_keep_demo_proxy_and_query() {
-        let wrap = crate::configure("127.0.0.1", false).await;
+        let wrap = crate::configure(vec!["127.0.0.1/32".parse().unwrap()], false).await;
         let app = wrap(health());
         for path in EARNINGS {
             for prefix in ["", "/local"] {
