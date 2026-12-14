@@ -9,18 +9,14 @@ import sys
 from pathlib import Path
 
 VERSION_RE = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
-IMAGE_RE = re.compile(
-    rf"(drumsergio/cashpilot(?:-worker|-socket-proxy)?):(?:{VERSION_RE})"
-)
+IMAGE_RE = re.compile(rf"(drumsergio/cashpilot(?:-worker|-socket-proxy)?):(?:{VERSION_RE})")
 
 
 def pin_compose_images(path: Path, version: str, expected_count: int = 3) -> bool:
     original = path.read_text(encoding="utf-8")
     updated, count = IMAGE_RE.subn(rf"\g<1>:{version}", original)
     if count != expected_count:
-        raise ValueError(
-            f"{path}: expected {expected_count} cashpilot image pins, found {count}"
-        )
+        raise ValueError(f"{path}: expected {expected_count} cashpilot image pins, found {count}")
     updated = re.sub(
         rf'(?m)^(  version:\s*"){VERSION_RE}(")$',
         rf"\g<1>{version}\g<2>",

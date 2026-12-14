@@ -230,8 +230,8 @@ when they differ, its log, status page, and the dashboard's update card instruct
 you to update `cashpilot-socket-proxy` to the matching release tag and recreate
 both containers (`docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`).
 `cashpilot-worker policy render` generates the policy from the catalog, and
-`rust/crates/socket-policy` tests fail whenever the catalog and policy drift.
-catalog change adds a reader the policy lacks, or when anyone loosens it.
+`rust/crates/socket-policy` tests fail whenever the catalog and policy drift,
+a catalog change adds a reader the policy lacks, or anyone loosens the policy.
 `scripts/socket_proxy_live_test.sh` runs the real proxy against a real daemon:
 every call the worker makes passes, every refusal above is refused, and the
 same refused requests sent to the raw socket succeed, which proves each refusal

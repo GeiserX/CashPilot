@@ -112,10 +112,15 @@ def test_casaos_and_runtipi_contrib_templates() -> None:
     assert admin_field["type"] == "password"
     assert admin_field["required"] is False
 
-    tipi = yaml.safe_load((ROOT / "contrib/app-stores/runtipi/cashpilot/docker-compose.yml").read_text(encoding="utf-8"))
+    tipi = yaml.safe_load(
+        (ROOT / "contrib/app-stores/runtipi/cashpilot/docker-compose.yml").read_text(encoding="utf-8")
+    )
     assert "cashpilot-migrate" not in tipi["services"]
     assert tipi["services"]["cashpilot-socket-proxy"]["image"].startswith("drumsergio/cashpilot-socket-proxy:")
-    assert "CASHPILOT_EARNER_SECRETS=${CASHPILOT_EARNER_SECRETS:-env}" in tipi["services"]["cashpilot-worker"]["environment"]
+    assert (
+        "CASHPILOT_EARNER_SECRETS=${CASHPILOT_EARNER_SECRETS:-env}"
+        in tipi["services"]["cashpilot-worker"]["environment"]
+    )
 
 
 def test_pin_stores_and_pin_unraid_bump_placeholders(tmp_path: Path) -> None:
@@ -181,7 +186,7 @@ def test_readme_installer_requires_compose_224_and_f8_fresh_only_earner_secrets(
     ):
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert ":-file" not in text, f"{rel} must not default CASHPILOT_EARNER_SECRETS to file"
-        assert 'Default="file"' not in text, f"{rel} must not set Default=\"file\""
+        assert 'Default="file"' not in text, f'{rel} must not set Default="file"'
         assert "CASHPILOT_EARNER_SECRETS=file" not in text, f"{rel} must not hardcode file"
 
 
@@ -249,14 +254,14 @@ def test_f8b_installer_sets_earner_secrets_only_on_fresh_install_and_refuses_mod
     curl_stub.chmod(0o755)
     docker_stub = bin_dir / "docker"
     docker_stub.write_text(
-        '#!/bin/sh\n'
+        "#!/bin/sh\n"
         'if [ "$1" = "compose" ] && [ "$2" = "version" ]; then echo "v2.33.0"; exit 0; fi\n'
         'if [ "$1" = "volume" ] && [ "$2" = "ls" ]; then\n'
         '  if [ -n "${STUB_VOL_FAIL:-}" ]; then exit 1; fi\n'
         '  if [ -n "${STUB_VOLS:-}" ]; then printf "%s\\n" "$STUB_VOLS"; fi\n'
-        '  exit 0\n'
-        'fi\n'
-        'exit 0\n'
+        "  exit 0\n"
+        "fi\n"
+        "exit 0\n"
     )
     docker_stub.chmod(0o755)
 
@@ -323,7 +328,7 @@ def test_f8b_installer_sets_earner_secrets_only_on_fresh_install_and_refuses_mod
 
     # 5. Trailing-newline guard: appending to a non-empty .env without trailing newline inserts '\n' first.
     append_block = re.search(
-        r'if ! grep -q \'\^CASHPILOT_EARNER_SECRETS=\' \.env; then\n(.*?)\n    fi',
+        r"if ! grep -q \'\^CASHPILOT_EARNER_SECRETS=\' \.env; then\n(.*?)\n    fi",
         script,
         re.S,
     )

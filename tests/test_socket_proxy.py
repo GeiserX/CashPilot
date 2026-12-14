@@ -1072,7 +1072,7 @@ def test_proxied_an_update_binding_a_folder_under_a_listed_one_is_refused_first(
 
 
 # Retired 3.x inline-fingerprint / patch-compose tests (in 4.0 the proxy image bakes
-# the policy and writes /var/run/cashpilot-docker/policy.digest at runtime; tested in
+# the policy and writes /run/cashpilot-docker/policy.digest at runtime; tested in
 # rust/apps/socket-proxy/tests/entrypoint.rs and tests/test_b17d_packaging.py):
 # - test_each_compose_file_gives_the_worker_the_policy_fingerprint
 # - test_each_compose_file_recreates_the_proxy_when_the_policy_changes
