@@ -22,6 +22,12 @@ const TRICKY: &[&str] = &[
     "http://proxy/#hunter2",
     "user:hunter2@host",
     "/data/user:hunter2@x",
+    // A comma inside a password or a query, so a list split at commas
+    // would show the tail (Gemini fix-diff check of afd0af5e, item 1).
+    "http://proxy/?key=a,hunter2",
+    "axeos://user:a,hunter2,b@192.168.1.50",
+    "socks5://user:a,hunter2@proxy:1080",
+    "http://user:a,hunter2@proxy",
 ];
 
 fn outputs(role: Role, env: &Env) -> String {
@@ -124,18 +130,34 @@ fn worker_out(key: &str, raw: &str) -> String {
     outputs(Role::Worker, &env)
 }
 
-// CR 4909564441: a rejected miner address keeps its credentials hidden.
+// CR 4909564441: a rejected miner address keeps its credentials hidden. A
+// comma can sit inside a password, so one hidden entry hides the whole list;
+// a list without credentials still shows as it is.
 #[test]
 fn a_miner_list_hides_credentials() {
-    let out = worker_out(
-        "CASHPILOT_MINERS",
+    for raw in [
         "axeos://192.168.1.50,cgminer://u:hunter2@192.168.1.51:4028",
-    );
+        "axeos://user:a,hunter2,b@192.168.1.50",
+    ] {
+        let out = worker_out("CASHPILOT_MINERS", raw);
+        assert!(!out.contains("hunter2"), "{out}");
+    }
+    let clean = "axeos://192.168.1.50,cgminer://192.168.1.51:4028";
+    assert!(worker_out("CASHPILOT_MINERS", clean).contains(clean));
+}
+
+// A comma in a query of a list key: the startup warning, check and the
+// deferred error all hide the whole value.
+#[test]
+fn a_comma_in_a_list_value_hides_the_tail() {
+    let out = worker_out("CASHPILOT_CONTAINER_DNS", "http://proxy/?token=a,hunter2");
     assert!(!out.contains("hunter2"), "{out}");
-    assert!(
-        out.contains("axeos://192.168.1.50"),
-        "the good entry still shows: {out}"
-    );
+    let settings = cashpilot_config::WorkerSettings::parse("n", |k| {
+        (k == "CASHPILOT_CONTAINER_DNS").then_some("http://proxy/?token=a,hunter2")
+    })
+    .unwrap();
+    let error = settings.containers.dns(Some("bridge")).unwrap_err();
+    assert!(!format!("{error} {error:?}").contains("hunter2"), "{error}");
 }
 
 // CR 4909564458: one slash after the scheme puts the credential in a path.

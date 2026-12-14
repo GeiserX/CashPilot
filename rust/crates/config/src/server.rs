@@ -139,6 +139,7 @@ impl ServerSettings {
             consulted: ctx.consulted,
             resolved,
             rejected,
+            used: ctx.used,
         }
     }
 
@@ -180,15 +181,22 @@ impl ServerSettings {
         let trusted_proxy = ctx.boolean("CASHPILOT_TRUSTED_PROXY");
         let mut base_path_proxies = Vec::new();
         if let Some(raw) = ctx.value("CASHPILOT_BASE_PATH_PROXIES") {
+            let mut kept = Vec::new();
             for entry in csv(raw) {
                 match network(entry) {
-                    Some(net) => base_path_proxies.push(net),
+                    Some(net) => {
+                        base_path_proxies.push(net);
+                        kept.push(entry);
+                    }
                     None => ctx.invalid(
                         "CASHPILOT_BASE_PATH_PROXIES",
                         entry,
                         "an IP address or network",
                     ),
                 }
+            }
+            if kept.len() < csv(raw).count() {
+                ctx.kept("CASHPILOT_BASE_PATH_PROXIES", &kept, ",");
             }
         }
         let metrics_enabled = ctx.boolean("CASHPILOT_METRICS_ENABLED");

@@ -9,7 +9,7 @@ use crate::{
     secrets::{Reader, Resolved},
 };
 use serde_json::{Value, json};
-use std::{fs, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Role {
@@ -108,7 +108,8 @@ impl Report {
                     "key": e.key,
                     "value": e.value,
                     "secret": e.secret,
-                    "set": !matches!(e.source, Source::Unset) && !e.rejected,
+                    // The start has a value for it: the one shown, or a hidden secret.
+                    "set": e.value.is_some() || (!matches!(e.source, Source::Unset) && !e.rejected),
                     "rejected": e.rejected,
                     "source": e.source.kind(),
                     "from": e.source.describe(),
@@ -163,6 +164,7 @@ impl Report {
                 (_, true, Source::Generated(_)) => "(not stored yet)".to_owned(),
                 (_, true, _) => "(hidden)".to_owned(),
                 (Some(value), false, _) => value.clone(),
+                (None, false, _) if entry.rejected => "(rejected)".to_owned(),
                 (None, false, _) => "(unset)".to_owned(),
             };
             out.push_str(&format!(
@@ -242,7 +244,7 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
         findings,
         &mut secrets,
         &mut resolved,
-        &rejected,
+        (&rejected, &loaded.used),
     );
     let ready = report.exit_code() != 1;
     (report, loaded.settings.filter(|_| ready))
@@ -256,7 +258,10 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
         Some(s) => s.common.data_dir.clone(),
         None => crate::clean_path(nonblank(env, "CASHPILOT_DATA_DIR").unwrap_or("/data")),
     };
-    let fleet_dir = crate::clean_path(nonblank(env, "CASHPILOT_FLEET_DIR").unwrap_or("/fleet"));
+    let fleet_dir = match &loaded.settings {
+        Some(s) => s.common.fleet_dir.clone(),
+        None => crate::clean_path(nonblank(env, "CASHPILOT_FLEET_DIR").unwrap_or("/fleet")),
+    };
     folder(&mut findings, "CASHPILOT_DATA_DIR", &data_dir, Folder::Data);
     // A worker that enrols with a token and has no key set uses no shared key.
     let enroll = secrets.plain(schema::key("CASHPILOT_ENROLL_TOKEN"));
@@ -281,14 +286,18 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
         findings,
         &mut secrets,
         &mut resolved,
-        &loaded.rejected,
+        (&loaded.rejected, &loaded.used),
     );
     let ready = report.exit_code() != 1;
     (report, loaded.settings.filter(|_| ready))
 }
 
+/// A value as the start reads it: set, UTF-8 and not blank.
 fn nonblank<'e>(env: &'e Env, name: &str) -> Option<&'e str> {
-    env.raw(name).map(str::trim).filter(|v| !v.is_empty())
+    env.raw(name)
+        .filter(|_| env.utf8(name))
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
 }
 
 fn refuse(findings: &mut Vec<Finding>, key: &str, message: &str) {
@@ -364,7 +373,7 @@ fn finish(
     mut findings: Vec<Finding>,
     secrets: &mut Reader<'_>,
     resolved: &mut Vec<(&'static str, Resolved)>,
-    rejected: &[&'static str],
+    (rejected, used): (&[&'static str], &BTreeMap<&'static str, Option<String>>),
 ) -> Report {
     let mut entries = Vec::new();
     for key in schema::keys() {
@@ -411,8 +420,21 @@ fn finish(
             continue;
         }
         let is_rejected = raw.is_some() && rejected.contains(&key.name);
+        // What the start uses: the entries it kept, nothing for a dropped
+        // value, the fallback for a rejected one, else the value as set.
         let (value, source) = match raw {
+            // The entries kept of a value that has to be hidden stay hidden.
+            Some(raw) if used.contains_key(key.name) => (
+                used[key.name]
+                    .as_deref()
+                    .and_then(|kept| match grammar::shown(key, raw) {
+                        Some(whole) if whole == grammar::HIDDEN_URL => Some(whole),
+                        _ => grammar::shown(key, kept),
+                    }),
+                Source::Environment,
+            ),
             Some(_) if is_rejected => fallback(key),
+            Some(_) if !env.utf8(key.name) => (None, Source::Environment),
             Some(raw) => (grammar::shown(key, raw), Source::Environment),
             None => default(key),
         };
@@ -477,7 +499,8 @@ fn default(key: &schema::Key) -> (Option<String>, Source) {
 fn fallback(key: &schema::Key) -> (Option<String>, Source) {
     match key.invalid {
         schema::Invalid::Fallback(DASHBOARD_FALLBACK) => default(key),
-        schema::Invalid::Fallback("unset") => (None, Source::Fallback),
+        // Treated as unset, so the default applies.
+        schema::Invalid::Fallback("unset") => (default(key).0, Source::Fallback),
         schema::Invalid::Fallback(used) => (Some(used.to_owned()), Source::Fallback),
         _ => default(key),
     }
