@@ -4,9 +4,9 @@ use std::fmt;
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
-const PREVIOUS: i32 = 21;
-pub const SCHEMA_VERSION: i32 = 22;
-const V4_SCHEMA_VERSION: i32 = 23;
+use cashpilot_store_server::{LEGACY_3X_SCHEMA_PIN, is_supported_reader_version};
+
+pub const SCHEMA_VERSION: i32 = cashpilot_store_server::ACCOUNTS_SCHEMA_VERSION;
 
 #[derive(Debug)]
 pub enum Error {
@@ -47,7 +47,7 @@ impl From<rusqlite::Error> for Error {
 pub fn upgrade(db: &mut Connection) -> Result<(), Error> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: i32 = tx.query_row("PRAGMA main.user_version", [], |row| row.get(0))?;
-    if !matches!(version, PREVIOUS | SCHEMA_VERSION | V4_SCHEMA_VERSION) {
+    if !is_supported_reader_version(version) {
         return Err(Error::UnsupportedVersion(version));
     }
     let mode: String = tx.query_row("PRAGMA main.journal_mode", [], |row| row.get(0))?;
@@ -76,7 +76,7 @@ pub fn upgrade(db: &mut Connection) -> Result<(), Error> {
          )",
         [],
     )?;
-    if version == PREVIOUS {
+    if version == LEGACY_3X_SCHEMA_PIN {
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     tx.commit()?;

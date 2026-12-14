@@ -8,36 +8,41 @@ pub mod store;
 pub mod upgrade;
 
 pub use fernet::{
-    ENC_PREFIX, FERNET_KEY_FILENAME, FernetError, FernetKey, KeySource, KeyVerifyOutcome,
-    ResolvedKey, is_secret_config_key, resolve_fernet_key, verify_encryption_key_matches,
+    DataKeyCopy, ENC_PREFIX, EncryptionKeyStatus, FERNET_KEY_FILENAME, FernetError, FernetKey,
+    KeySource, KeyVerifyOutcome, ResolvedKey, encryption_key_status, encryption_key_value,
+    is_secret_config_key, remove_data_folder_key, resolve_fernet_key, resolve_fernet_key_for_db,
+    verify_encryption_key_matches,
 };
 pub use store::{
-    MigrationRecord, OpenOptions, OpenReport, SERVER_DB_FILENAME, ServerStore, StoreError,
+    MigrationRecord, OpenOptions, OpenReport, SERVER_DB_FILENAME, ServerStore, SqliteErrorKind,
+    StoreError,
 };
-pub use upgrade::{INERT_CONFIG_KEYS, UpgradeFault, UpgradeReport, upgrade_to_v4};
+#[cfg(feature = "fault-injection")]
+pub use upgrade::UpgradeFault;
+pub use upgrade::{INERT_CONFIG_KEYS, UpgradeReport, upgrade_to_v4};
 
 use std::{collections::HashSet, error::Error, fmt, path::Path, time::Duration};
 
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
-/// Legacy v21 baseline schema version (CashPilot v3.7.0 / `c3c833f4`).
-pub const SCHEMA_VERSION: i32 = 21;
+/// CashPilot 4.0.0 production schema version (strict additive superset of 21 and 22).
+pub const SCHEMA_VERSION: i32 = 23;
 /// Python main schema version with `earning_accounts`.
 pub const ACCOUNTS_SCHEMA_VERSION: i32 = 22;
-/// CashPilot 4.0.0 additive schema version (superset of 21 and 22, plus `migrations` table).
-pub const V4_SCHEMA_VERSION: i32 = 23;
+/// Legacy v21 baseline pin used ONLY by `migrate()` and `compat storage migrate`.
+pub const LEGACY_3X_SCHEMA_PIN: i32 = 21;
 
 /// True for any schema version that server reader crates accept (v21, v22, or 4.0 v23).
 pub const fn is_supported_reader_version(version: i32) -> bool {
     matches!(
         version,
-        SCHEMA_VERSION | ACCOUNTS_SCHEMA_VERSION | V4_SCHEMA_VERSION
+        LEGACY_3X_SCHEMA_PIN | ACCOUNTS_SCHEMA_VERSION | SCHEMA_VERSION
     )
 }
 
 /// True for any schema version that account-aware crates accept (v22 or 4.0 v23).
 pub const fn is_supported_account_version(version: i32) -> bool {
-    matches!(version, ACCOUNTS_SCHEMA_VERSION | V4_SCHEMA_VERSION)
+    matches!(version, ACCOUNTS_SCHEMA_VERSION | SCHEMA_VERSION)
 }
 
 const PAYOUT_EVIDENCE_SINCE: i32 = 21;
@@ -146,8 +151,8 @@ pub fn migrate(
     }
     migrate_workers(&tx)?;
     migrate_columns(&tx, previous)?;
-    if previous != SCHEMA_VERSION {
-        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    if previous != LEGACY_3X_SCHEMA_PIN {
+        tx.pragma_update(None, "user_version", LEGACY_3X_SCHEMA_PIN)?;
     }
     tx.commit()?;
     db.close()
@@ -156,7 +161,7 @@ pub fn migrate(
 
 fn version(db: &Connection) -> Result<i32, MigrationError> {
     let version = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if !(0..=SCHEMA_VERSION).contains(&version) {
+    if !(0..=LEGACY_3X_SCHEMA_PIN).contains(&version) {
         return Err(MigrationError::UnsupportedVersion(version));
     }
     Ok(version)
@@ -293,9 +298,34 @@ pub(crate) fn migrate_workers(db: &Connection) -> Result<(), MigrationError> {
     Ok(())
 }
 
-pub(crate) fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Result<()> {
-    add_missing(db, "deployment_specs", &[("prior_spec_encrypted", "TEXT")])?;
-    add_missing(
+fn add_missing_recorded(
+    db: &Connection,
+    table: &str,
+    additions: &[(&str, &str)],
+    applied: &mut Vec<String>,
+) -> rusqlite::Result<HashSet<String>> {
+    let before = columns(db, table)?;
+    for &(name, definition) in additions {
+        if !before.contains(name) {
+            db.execute(
+                &format!("ALTER TABLE {table} ADD COLUMN {name} {definition}"),
+                [],
+            )?;
+            applied.push(format!("{table}.{name}"));
+        }
+    }
+    Ok(before)
+}
+
+pub(crate) fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Result<Vec<String>> {
+    let mut applied = Vec::new();
+    add_missing_recorded(
+        db,
+        "deployment_specs",
+        &[("prior_spec_encrypted", "TEXT")],
+        &mut applied,
+    )?;
+    add_missing_recorded(
         db,
         "proxied_copies",
         &[
@@ -304,14 +334,16 @@ pub(crate) fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Resul
             ("acknowledged", "TEXT NOT NULL DEFAULT '[]'"),
             ("runs_alone", "INTEGER"),
         ],
+        &mut applied,
     )?;
-    add_missing(
+    add_missing_recorded(
         db,
         "user_preferences",
         &[("theme", "TEXT"), ("language", "TEXT")],
+        &mut applied,
     )?;
 
-    let earnings = add_missing(
+    let earnings = add_missing_recorded(
         db,
         "earnings",
         &[
@@ -321,6 +353,7 @@ pub(crate) fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Resul
             ("payout_address", "TEXT"),
             ("daily_low", "REAL"),
         ],
+        &mut applied,
     )?;
     // Older volumes can still forbid a second source for the same day.
     // Both fresh and upgraded files need the index only after source exists.
@@ -334,12 +367,13 @@ pub(crate) fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Resul
         )?;
     }
 
-    add_missing(
+    add_missing_recorded(
         db,
         "health_events",
         &[("worker_id", "INTEGER"), ("instance", "INTEGER")],
+        &mut applied,
     )?;
-    add_missing(
+    add_missing_recorded(
         db,
         "alerts",
         &[
@@ -348,20 +382,23 @@ pub(crate) fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Resul
             ("refused_at", "TEXT"),
             ("account_evidence", "TEXT"),
         ],
+        &mut applied,
     )?;
-    add_missing(
+    add_missing_recorded(
         db,
         "deployments",
         &[("spec_encrypted", "TEXT NOT NULL DEFAULT ''")],
+        &mut applied,
     )?;
     // Unknown config ages must stay NULL on upgrade.
-    add_missing(db, "config", &[("updated_at", "TEXT")])?;
-    add_missing(
+    add_missing_recorded(db, "config", &[("updated_at", "TEXT")], &mut applied)?;
+    add_missing_recorded(
         db,
         "device_identities",
         &[("holders", "INTEGER NOT NULL DEFAULT 1")],
+        &mut applied,
     )?;
-    add_missing(
+    add_missing_recorded(
         db,
         "claim_state",
         &[
@@ -369,9 +406,15 @@ pub(crate) fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Resul
             ("login_fp", "TEXT"),
             ("status_fp", "TEXT"),
         ],
+        &mut applied,
     )?;
-    add_missing(db, "claim_log", &[("login_fp", "TEXT")])?;
-    add_missing(db, "users", &[("password_changed_at", "REAL DEFAULT 0")])?;
+    add_missing_recorded(db, "claim_log", &[("login_fp", "TEXT")], &mut applied)?;
+    add_missing_recorded(
+        db,
+        "users",
+        &[("password_changed_at", "REAL DEFAULT 0")],
+        &mut applied,
+    )?;
 
     // A stamped older writer could change balances without updating these
     // fields. An unstamped file or a partial column addition proves no such write.
@@ -379,11 +422,14 @@ pub(crate) fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Resul
         && earnings.contains("payout_address")
         && earnings.contains("daily_low")
     {
-        db.execute(
+        let cleared = db.execute(
             "UPDATE earnings SET payout_address = NULL, daily_low = NULL
              WHERE payout_address IS NOT NULL OR daily_low IS NOT NULL",
             [],
         )?;
+        if cleared > 0 {
+            applied.push("earnings.payout_evidence_reset".to_owned());
+        }
     }
-    Ok(())
+    Ok(applied)
 }
