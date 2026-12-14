@@ -1,8 +1,8 @@
-use cashpilot_socket_policy::{CUSTOM_POLICY_MARKER, Profile, digest, policy};
+use cashpilot_socket_policy::{CUSTOM_POLICY_MARKER, Profile, digest, policy, write_digest_file};
 use cashpilot_socket_proxy::{
     BIND_MOUNTS_UNSET, COMPOSE_DIR_UNSET, CliMode, LaunchConfig, SOCKGUARD_BIND_MOUNTS_ENV,
-    build_allowed_bind_mounts, extract_container_id_from_proc, parse_cli_mode, prepare,
-    prepare_with_args, reject_sockguard_env, validate_bind_mount,
+    UNRAID_POST_ARGS_HINT, build_allowed_bind_mounts, extract_container_id_from_proc,
+    parse_cli_mode, prepare, prepare_with_args, reject_sockguard_env, validate_bind_mount,
 };
 #[cfg(unix)]
 use {
@@ -157,8 +157,73 @@ fn finding_2b_refuses_extra_cli_args_and_records_custom_policy() {
         ],
     )
     .unwrap_err();
-    assert!(err.contains("serve"));
-    assert!(err.contains("/config/sockguard.yaml"));
+    assert_eq!(err, UNRAID_POST_ARGS_HINT);
+    assert_eq!(
+        std::fs::read_to_string(&runtime_digest).unwrap().trim(),
+        CUSTOM_POLICY_MARKER
+    );
+
+    let err_other = prepare_with_args(&cfg, &["--debug".to_owned()]).unwrap_err();
+    assert!(err_other.contains("--debug") && err_other.contains("remove"));
+}
+
+#[test]
+fn d2_allows_upstream_socket_log_level_and_equal_bind_mounts_refuses_unequal() {
+    let dir = tempfile::tempdir().unwrap();
+    let (policy_path, baked_digest_path, want_digest) = write_valid_policy_files(dir.path());
+    let runtime_digest = dir.path().join("run/policy.digest");
+
+    // Two allowed SOCKGUARD_* vars start normally and write baked digest.
+    let cfg_allowed = LaunchConfig {
+        docker_sock: dir.path().join("missing.sock"),
+        baked_digest_path: baked_digest_path.clone(),
+        runtime_digest_path: runtime_digest.clone(),
+        policy_path: policy_path.clone(),
+        sockguard_bin: std::path::PathBuf::from("/sockguard"),
+        mountinfo_path: dir.path().join("missing-mountinfo"),
+        cgroup_path: dir.path().join("missing-cgroup"),
+        env_vars: vec![
+            (
+                "SOCKGUARD_UPSTREAM_SOCKET".to_owned(),
+                "/run/docker.sock".to_owned(),
+            ),
+            ("SOCKGUARD_LOG_LEVEL".to_owned(), "info".to_owned()),
+            ("CASHPILOT_COMPOSE_DIR".to_owned(), "/srv/cashpilot".to_owned()),
+            ("CASHPILOT_PROXY_BIND_MOUNTS".to_owned(), "/mnt/storj".to_owned()),
+        ],
+    };
+    let launch = prepare(&cfg_allowed).expect("allowed SOCKGUARD_* vars should start");
+    assert_eq!(launch.policy_digest, want_digest);
+    assert_eq!(
+        std::fs::read_to_string(&runtime_digest).unwrap().trim(),
+        want_digest
+    );
+
+    // Equal SOCKGUARD_*_ALLOWED_BIND_MOUNTS starts normally.
+    let mut env_equal = cfg_allowed.env_vars.clone();
+    env_equal.push((
+        SOCKGUARD_BIND_MOUNTS_ENV.to_owned(),
+        "/srv/cashpilot,/mnt/storj".to_owned(),
+    ));
+    let cfg_equal = LaunchConfig {
+        env_vars: env_equal,
+        ..cfg_allowed.clone()
+    };
+    let launch_eq = prepare(&cfg_equal).expect("equal ALLOWED_BIND_MOUNTS should start");
+    assert_eq!(launch_eq.policy_digest, want_digest);
+
+    // Unequal SOCKGUARD_*_ALLOWED_BIND_MOUNTS refuses and writes "custom policy".
+    let mut env_unequal = cfg_allowed.env_vars;
+    env_unequal.push((
+        SOCKGUARD_BIND_MOUNTS_ENV.to_owned(),
+        "/mnt/other".to_owned(),
+    ));
+    let cfg_unequal = LaunchConfig {
+        env_vars: env_unequal,
+        ..cfg_allowed
+    };
+    let err = prepare(&cfg_unequal).unwrap_err();
+    assert!(err.contains(SOCKGUARD_BIND_MOUNTS_ENV));
     assert!(err.contains("CASHPILOT_PROXY_BIND_MOUNTS"));
     assert_eq!(
         std::fs::read_to_string(&runtime_digest).unwrap().trim(),
@@ -340,4 +405,80 @@ fn detect_compose_working_dir_reports_connect_error_when_socket_missing() {
         }
         other => panic!("expected Fallback, got {other:?}"),
     }
+}
+
+#[test]
+fn item_2_mountinfo_matches_only_containers_segment_not_overlay2_layer_id() {
+    let layer_id = "1111111111111111111111111111111111111111111111111111111111111111";
+    let work_id = "2222222222222222222222222222222222222222222222222222222222222222";
+    let overlay2_then_container = format!(
+        "980 960 0:55 / / rw,relatime master:1 - overlay overlay rw,lowerdir=/var/lib/docker/overlay2/l/ABC,upperdir=/var/lib/docker/overlay2/{layer_id}/diff,workdir=/var/lib/docker/overlay2/{work_id}/work\n\
+         981 980 259:2 /docker/containers/{FAKE_CID}/hostname /etc/hostname rw,relatime - ext4 /dev/nvme0n1p2 rw\n"
+    );
+    assert_eq!(
+        extract_container_id_from_proc(Some(&overlay2_then_container), None).as_deref(),
+        Some(FAKE_CID),
+        "must skip overlay2 layer IDs and extract /containers/<64hex>/"
+    );
+
+    let overlay2_only = format!(
+        "980 960 0:55 / / rw,relatime - overlay overlay rw,upperdir=/var/lib/docker/overlay2/{layer_id}/diff\n"
+    );
+    assert_eq!(
+        extract_container_id_from_proc(Some(&overlay2_only), None),
+        None,
+        "overlay2 layer id alone must not be returned as container id"
+    );
+}
+
+#[test]
+fn item_5_refusal_removes_stale_digest_and_surfaces_marker_write_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let (policy_path, baked_digest_path, want_digest) = write_valid_policy_files(dir.path());
+
+    // Case A: stale baked digest is replaced with "custom policy" on refusal.
+    let runtime_digest = dir.path().join("run/policy.digest");
+    write_digest_file(&runtime_digest, &want_digest).unwrap();
+    let cfg = LaunchConfig {
+        docker_sock: dir.path().join("missing.sock"),
+        baked_digest_path: baked_digest_path.clone(),
+        runtime_digest_path: runtime_digest.clone(),
+        policy_path: policy_path.clone(),
+        sockguard_bin: PathBuf::from("/sockguard"),
+        mountinfo_path: dir.path().join("missing-mountinfo"),
+        cgroup_path: dir.path().join("missing-cgroup"),
+        env_vars: vec![(
+            "SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOW_PRIVILEGED".to_owned(),
+            "true".to_owned(),
+        )],
+    };
+    let err = prepare(&cfg).unwrap_err();
+    assert!(err.contains("SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOW_PRIVILEGED"));
+    assert_eq!(
+        read_digest_file(&runtime_digest).unwrap().as_deref(),
+        Some(CUSTOM_POLICY_MARKER)
+    );
+
+    // Case B: when writing "custom policy" fails (path is a non-empty directory),
+    // the failure is surfaced in the refusal error rather than silently ignored.
+    let blocked_path = dir.path().join("blocked-digest");
+    std::fs::create_dir_all(blocked_path.join("nested")).unwrap();
+    let cfg_blocked = LaunchConfig {
+        docker_sock: dir.path().join("missing.sock"),
+        baked_digest_path,
+        runtime_digest_path: blocked_path,
+        policy_path,
+        sockguard_bin: PathBuf::from("/sockguard"),
+        mountinfo_path: dir.path().join("missing-mountinfo"),
+        cgroup_path: dir.path().join("missing-cgroup"),
+        env_vars: vec![(
+            "SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOW_PRIVILEGED".to_owned(),
+            "true".to_owned(),
+        )],
+    };
+    let err_blocked = prepare(&cfg_blocked).unwrap_err();
+    assert!(
+        err_blocked.contains("failed to record \"custom policy\""),
+        "marker write failure must be surfaced, got: {err_blocked}"
+    );
 }

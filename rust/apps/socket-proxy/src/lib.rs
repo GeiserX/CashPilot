@@ -43,41 +43,52 @@ pub enum CliMode {
     Verify,
 }
 
+/// Exact Unraid 3.7 Post Arguments that must be removed on 4.0 upgrade.
+pub const UNRAID_POST_ARGS_HINT: &str = "Remove the Post Arguments 'serve --config /config/sockguard.yaml' from the CashPilot socket-proxy template in Unraid; see UPGRADING.md (4.0)";
+
+/// `SOCKGUARD_*` variables explicitly allowed by D2 without invalidating the baked policy.
+pub const ALLOWED_SOCKGUARD_ENV: &[&str] = &["SOCKGUARD_UPSTREAM_SOCKET", "SOCKGUARD_LOG_LEVEL"];
+
 /// Accept only no arguments (serve baked policy) or `["verify"]`.
 pub fn parse_cli_mode(args: &[String]) -> Result<CliMode, String> {
     match args {
         [] => Ok(CliMode::Serve),
         [arg] if arg == "verify" => Ok(CliMode::Verify),
+        [a, b, c] if a == "serve" && b == "--config" && c == "/config/sockguard.yaml" => {
+            Err(UNRAID_POST_ARGS_HINT.to_owned())
+        }
+        [a, b] if a == "serve" && b == "--config=/config/sockguard.yaml" => {
+            Err(UNRAID_POST_ARGS_HINT.to_owned())
+        }
         other => Err(format!(
-            "unexpected arguments {other:?}; cashpilot-socket-proxy accepts only no arguments or \
-             \"verify\" (remove any saved PostArgs such as \"serve --config ...\" and configure \
-             bind mounts via CASHPILOT_PROXY_BIND_MOUNTS)"
+            "unexpected arguments {other:?}; remove these extra arguments so cashpilot-socket-proxy \
+             runs with no arguments (or \"verify\" for healthcheck)"
         )),
     }
 }
 
-/// Refuse any `SOCKGUARD_*` environment variable so the baked policy cannot be
-/// weakened or silently overwritten.
+/// Refuse any `SOCKGUARD_*` environment variable outside the D2 allowlist
+/// (`SOCKGUARD_UPSTREAM_SOCKET`, `SOCKGUARD_LOG_LEVEL`, plus
+/// `SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS` which is
+/// checked for exact equality against the computed value in `prepare_with_args`).
 pub fn reject_sockguard_env(vars: &[(String, String)]) -> Result<(), String> {
     let mut forbidden: Vec<&str> = vars
         .iter()
         .map(|(k, _)| k.as_str())
-        .filter(|k| k.starts_with("SOCKGUARD_"))
+        .filter(|k| {
+            k.starts_with("SOCKGUARD_")
+                && !ALLOWED_SOCKGUARD_ENV.contains(k)
+                && *k != SOCKGUARD_BIND_MOUNTS_ENV
+        })
         .collect();
     forbidden.sort_unstable();
     forbidden.dedup();
 
-    if let Some(&key) = forbidden.iter().find(|&&k| k == SOCKGUARD_BIND_MOUNTS_ENV) {
-        return Err(format!(
-            "{key} is not accepted by cashpilot-socket-proxy; set CASHPILOT_PROXY_BIND_MOUNTS \
-             (and CASHPILOT_COMPOSE_DIR if needed) instead and remove {key}"
-        ));
-    }
     if let Some(&key) = forbidden.first() {
         return Err(format!(
-            "{key} is not accepted by cashpilot-socket-proxy; the baked sockguard policy cannot \
-             be overridden via SOCKGUARD_* variables (use CASHPILOT_PROXY_BIND_MOUNTS / \
-             CASHPILOT_COMPOSE_DIR instead)"
+            "{key} is not accepted by cashpilot-socket-proxy; remove {key} from the container \
+             environment (the baked sockguard policy cannot be overridden; use \
+             CASHPILOT_PROXY_BIND_MOUNTS / CASHPILOT_COMPOSE_DIR instead)"
         ));
     }
     Ok(())
@@ -158,8 +169,26 @@ fn is_hex64(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+fn extract_containers_segment(token: &str) -> Option<String> {
+    let mut rest = token;
+    while let Some(idx) = rest.find("/containers/") {
+        let after = &rest[idx + "/containers/".len()..];
+        if let Some(slash) = after.find('/') {
+            let candidate = &after[..slash];
+            if is_hex64(candidate) {
+                return Some(candidate.to_owned());
+            }
+        }
+        rest = after;
+    }
+    None
+}
+
 /// Extract a 64-hex container ID from `/proc/self/mountinfo` or `/proc/self/cgroup`
 /// contents. Never reads `HOSTNAME`, avoiding container-name collisions.
+///
+/// In `mountinfo`, only matches a `/containers/<64hex>/` path segment so overlay2
+/// `upperdir`/`workdir` layer IDs are never mistaken for the container ID.
 pub fn extract_container_id_from_proc(
     mountinfo: Option<&str>,
     cgroup: Option<&str>,
@@ -167,10 +196,8 @@ pub fn extract_container_id_from_proc(
     if let Some(text) = mountinfo {
         for line in text.lines() {
             for token in line.split_whitespace() {
-                for segment in token.split('/') {
-                    if is_hex64(segment) {
-                        return Some(segment.to_owned());
-                    }
+                if let Some(cid) = extract_containers_segment(token) {
+                    return Some(cid);
                 }
             }
         }
@@ -282,6 +309,7 @@ pub fn detect_compose_working_dir(_docker_sock: &Path, _container_id: &str) -> W
 }
 
 /// Configuration for preparing a proxy launch (injectable for tests).
+#[derive(Debug, Clone)]
 pub struct LaunchConfig {
     pub docker_sock: PathBuf,
     pub baked_digest_path: PathBuf,
@@ -326,21 +354,43 @@ pub struct PreparedLaunch {
     pub log_lines: Vec<String>,
 }
 
+fn refuse_with_custom_policy(digest_path: &Path, reason: String) -> String {
+    // Remove any stale baked digest first so it can never survive a refusal
+    // even if writing the "custom policy" marker fails.
+    let remove_err = match fs::remove_file(digest_path) {
+        Ok(()) => None,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => Some(e),
+    };
+    match write_custom_policy_marker(digest_path) {
+        Ok(()) => reason,
+        Err(write_err) => {
+            let mut msg = format!(
+                "{reason}; additionally failed to record \"custom policy\" at {}: {write_err}",
+                digest_path.display()
+            );
+            if let Some(re) = remove_err {
+                msg.push_str(&format!(" (and could not remove stale digest: {re})"));
+            }
+            msg
+        }
+    }
+}
+
 /// Verify policy integrity, reject `SOCKGUARD_*` env overrides, resolve bind
 /// mounts, write the shared `policy.digest`, and build the sockguard argv.
 ///
 /// Whenever the running policy cannot be proven byte-equal to the baked policy
 /// (stray `SOCKGUARD_*` env, extra CLI args, or modified/mounted config file),
-/// `"custom policy"` is recorded at `runtime_digest_path` (overwriting any
-/// stale baked digest) and startup is refused.
+/// any stale digest is removed, `"custom policy"` is recorded at
+/// `runtime_digest_path` (with any write failure surfaced, never ignored), and
+/// startup is refused.
 pub fn prepare_with_args(config: &LaunchConfig, cli_args: &[String]) -> Result<PreparedLaunch, String> {
     if let Err(err) = parse_cli_mode(cli_args) {
-        let _ = write_custom_policy_marker(&config.runtime_digest_path);
-        return Err(err);
+        return Err(refuse_with_custom_policy(&config.runtime_digest_path, err));
     }
     if let Err(err) = reject_sockguard_env(&config.env_vars) {
-        let _ = write_custom_policy_marker(&config.runtime_digest_path);
-        return Err(err);
+        return Err(refuse_with_custom_policy(&config.runtime_digest_path, err));
     }
 
     // Prove byte-for-byte equality between the config file handed to sockguard
@@ -348,18 +398,22 @@ pub fn prepare_with_args(config: &LaunchConfig, cli_args: &[String]) -> Result<P
     let policy_text = match fs::read_to_string(&config.policy_path) {
         Ok(text) => text,
         Err(e) => {
-            let _ = write_custom_policy_marker(&config.runtime_digest_path);
-            return Err(format!(
-                "failed to read sockguard policy at {}: {e}",
-                config.policy_path.display()
+            return Err(refuse_with_custom_policy(
+                &config.runtime_digest_path,
+                format!(
+                    "failed to read sockguard policy at {}: {e}",
+                    config.policy_path.display()
+                ),
             ));
         }
     };
     let expected_policy = match baked_policy(Profile::Default) {
         Ok(text) => text,
         Err(e) => {
-            let _ = write_custom_policy_marker(&config.runtime_digest_path);
-            return Err(format!("failed to render baked policy: {e}"));
+            return Err(refuse_with_custom_policy(
+                &config.runtime_digest_path,
+                format!("failed to render baked policy: {e}"),
+            ));
         }
     };
     let actual_digest = digest_of(&policy_text);
@@ -368,18 +422,22 @@ pub fn prepare_with_args(config: &LaunchConfig, cli_args: &[String]) -> Result<P
         _ => match embedded_digest() {
             Ok(d) => d,
             Err(e) => {
-                let _ = write_custom_policy_marker(&config.runtime_digest_path);
-                return Err(format!("failed to compute baked policy digest: {e}"));
+                return Err(refuse_with_custom_policy(
+                    &config.runtime_digest_path,
+                    format!("failed to compute baked policy digest: {e}"),
+                ));
             }
         },
     };
     if policy_text != expected_policy || actual_digest != expected_digest {
-        let _ = write_custom_policy_marker(&config.runtime_digest_path);
-        return Err(format!(
-            "sockguard policy at {} is not byte-equal to the baked policy (got digest \
-             {actual_digest}, expected {expected_digest}); recorded \"custom policy\" and \
-             refusing to start",
-            config.policy_path.display()
+        return Err(refuse_with_custom_policy(
+            &config.runtime_digest_path,
+            format!(
+                "sockguard policy at {} is not byte-equal to the baked policy (got digest \
+                 {actual_digest}, expected {expected_digest}); recorded \"custom policy\" and \
+                 refusing to start",
+                config.policy_path.display()
+            ),
         ));
     }
 
@@ -430,6 +488,21 @@ pub fn prepare_with_args(config: &LaunchConfig, cli_args: &[String]) -> Result<P
         compose_dir.as_deref(),
         config.env_get("CASHPILOT_PROXY_BIND_MOUNTS"),
     )?;
+
+    // D2: accept SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS
+    // only when it equals the exact value computed by the proxy.
+    if let Some(existing) = config.env_get(SOCKGUARD_BIND_MOUNTS_ENV)
+        && existing != allowed_bind_mounts
+    {
+        return Err(refuse_with_custom_policy(
+            &config.runtime_digest_path,
+            format!(
+                "{SOCKGUARD_BIND_MOUNTS_ENV} does not match the computed allowlist; remove \
+                 {SOCKGUARD_BIND_MOUNTS_ENV} and configure extra bind mounts via \
+                 CASHPILOT_PROXY_BIND_MOUNTS (and CASHPILOT_COMPOSE_DIR if needed)"
+            ),
+        ));
+    }
 
     write_digest_file(&config.runtime_digest_path, &actual_digest).map_err(|e| {
         format!(
