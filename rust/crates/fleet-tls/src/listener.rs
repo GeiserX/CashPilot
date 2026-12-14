@@ -111,6 +111,28 @@ impl FleetListener {
         dashboard_port: Option<u16>,
         app: Router,
     ) -> Self {
+        Self::start_with_timeouts(
+            data_dir,
+            bind_ip,
+            port,
+            dashboard_port,
+            app,
+            HANDSHAKE_TIMEOUT,
+            HEADER_READ_TIMEOUT,
+        )
+        .await
+    }
+
+    /// Start the fleet listener with explicit TLS handshake and HTTP header-read timeouts.
+    pub async fn start_with_timeouts(
+        data_dir: &Path,
+        bind_ip: IpAddr,
+        port: Option<u16>,
+        dashboard_port: Option<u16>,
+        app: Router,
+        handshake_timeout: Duration,
+        header_read_timeout: Duration,
+    ) -> Self {
         let Some(port) = port else {
             return Self::inactive(Status::off());
         };
@@ -213,7 +235,7 @@ impl FleetListener {
                         let closed = Arc::clone(&closed_task);
                         tokio::spawn(async move {
                             let Ok(Ok(tls_stream)) = tokio::time::timeout(
-                                HANDSHAKE_TIMEOUT,
+                                handshake_timeout,
                                 acceptor.accept(stream),
                             )
                             .await
@@ -233,7 +255,7 @@ impl FleetListener {
                             });
                             let _ = http1::Builder::new()
                                 .timer(TokioTimer::new())
-                                .header_read_timeout(HEADER_READ_TIMEOUT)
+                                .header_read_timeout(header_read_timeout)
                                 .serve_connection(io, svc)
                                 .await;
                         });

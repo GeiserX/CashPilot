@@ -31,18 +31,21 @@ fn identity_block(fid: &Value, messages: &Catalog<'_>) -> impl IntoView + use<> 
         (Some("off"), _) => {
             view! { <p class="cpf-muted">{text(messages, "fleet.identity.off")}</p> }.into_any()
         }
-        (_, Some(eid)) => {
-            // Print CASHPILOT_UI_KEY whenever endpoint_id is known (including listener_failed,
-            // matching 3.x), plus WORKER_URL and WORKER_BIND_ADDR; never print CASHPILOT_UI_FLEET_URL.
-            let env_block = format!(
-                "CASHPILOT_UI_URL={ui_url}\nCASHPILOT_UI_KEY={eid}\nCASHPILOT_WORKER_NAME=server-name\nCASHPILOT_WORKER_URL=http://<box-ip>:8081\nCASHPILOT_WORKER_BIND_ADDR=<box-ip>"
-            );
+        (state, Some(eid)) => {
+            // 3.x fleet.html:251-258,293 shows the key label whenever endpoint_id is known,
+            // and shows the CASHPILOT_UI_KEY env block ONLY when the fleet port is running.
+            let env_block = (state == Some("running")).then(|| {
+                let text = format!(
+                    "CASHPILOT_UI_URL={ui_url}\nCASHPILOT_UI_KEY={eid}\nCASHPILOT_WORKER_NAME=server-name\nCASHPILOT_WORKER_URL=http://<box-ip>:8081\nCASHPILOT_WORKER_BIND_ADDR=<box-ip>"
+                );
+                view! { <pre class="cpf-worker-env"><code>{text}</code></pre> }
+            });
             view! {
                 <section class="cpf-identity">
                     <dl>
                         {field(text(messages, "fleet.identity.label"), eid.to_owned())}
                     </dl>
-                    <pre class="cpf-worker-env"><code>{env_block}</code></pre>
+                    {env_block}
                 </section>
             }
             .into_any()

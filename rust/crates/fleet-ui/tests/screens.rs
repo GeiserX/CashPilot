@@ -75,7 +75,10 @@ fn fleet_identity_prints_ui_key_and_worker_fields_without_ui_fleet_url() {
         }),
         false,
     );
-    assert!(failed.contains(&format!("CASHPILOT_UI_KEY={eid}")));
+    // 3.x fleet.html:251-258,293: label shows whenever endpoint_id is known,
+    // but the CASHPILOT_UI_KEY= env block appears ONLY when state == "running".
+    assert!(failed.contains(&eid));
+    assert!(!failed.contains("CASHPILOT_UI_KEY="));
 
     let off = render(
         &json!({"fleet_identity": {"state": "off"}, "workers": []}),

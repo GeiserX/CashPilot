@@ -556,40 +556,65 @@ async fn listener_refuses_tls12_client_hello() {
     .await;
     let addr = listener.bound_addr().expect("bound addr");
 
-    // Minimal TLS 1.2 ClientHello (no supported_versions extension for TLS 1.3).
+    // Hardened TLS 1.2 ClientHello offering an ECDSA suite + P-256 extensions that a
+    // TLS 1.2-capable server with our P-256 leaf WOULD accept (answering ServerHello [0x16, 0x03, 0x03]),
+    // so this test is guaranteed to fail if TLS 1.2 is ever enabled.
     #[rustfmt::skip]
     let tls12_client_hello: &[u8] = &[
-        0x16, 0x03, 0x01, 0x00, 0x2f, // Handshake record, legacy TLS 1.0, len 47
-        0x01, 0x00, 0x00, 0x2b,       // ClientHello, len 43
+        0x16, 0x03, 0x01, 0x00, 0x45, // Handshake record, legacy TLS 1.0, len 69 (0x45)
+        0x01, 0x00, 0x00, 0x41,       // ClientHello, len 65 (0x41)
         0x03, 0x03,                   // client_version = TLS 1.2
         // 32 bytes random
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
         16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
         0x00,                         // session_id len = 0
-        0x00, 0x02, 0xc0, 0x2f,       // cipher_suites: TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+        0x00, 0x02, 0xc0, 0x2b,       // cipher_suites: TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
         0x01, 0x00,                   // compression: null
-        0x00, 0x00,                   // extensions len = 0 (no TLS 1.3 supported_versions)
+        0x00, 0x16,                   // extensions len = 22
+        0x00, 0x0a, 0x00, 0x04, 0x00, 0x02, 0x00, 0x17, // supported_groups: secp256r1
+        0x00, 0x0d, 0x00, 0x04, 0x00, 0x02, 0x04, 0x03, // signature_algorithms: ecdsa_secp256r1_sha256
+        0x00, 0x0b, 0x00, 0x02, 0x01, 0x00,             // ec_point_formats: uncompressed
     ];
 
     let mut tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
     tcp.write_all(tls12_client_hello).await.unwrap();
     let mut resp = [0u8; 16];
     let n = tcp.read(&mut resp).await.unwrap();
-    // Server must refuse TLS 1.2 with a TLS Alert record (0x15) or immediate close (n == 0).
+    // Server must refuse TLS 1.2 specifically with fatal alert 70 (protocol_version).
     assert!(
-        n == 0 || resp[0] == 0x15,
-        "expected TLS alert or close for TLS 1.2 ClientHello, got {n} bytes starting with {:?}",
+        n >= 7 && resp[0] == 0x15 && resp[5] == 2 && resp[6] == 70,
+        "expected fatal protocol_version(70) alert for TLS 1.2 ClientHello, got {n} bytes: {:?}",
         &resp[..n]
     );
-    if n >= 7 {
-        // Alert level 2 (fatal), description 70 (protocol_version) or 40 (handshake_failure).
-        assert_eq!(resp[5], 2, "expected fatal alert");
-        assert!(
-            resp[6] == 70 || resp[6] == 40,
-            "expected protocol_version(70) or handshake_failure(40), got {}",
-            resp[6]
-        );
-    }
+
+    listener.stop().await;
+}
+
+#[tokio::test]
+async fn listener_closes_idle_tcp_connection_after_handshake_timeout() {
+    use std::time::Duration;
+    use tokio::io::AsyncReadExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut listener = FleetListener::start_with_timeouts(
+        dir.path(),
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        Some(0),
+        None,
+        axum::Router::new(),
+        Duration::from_millis(150),
+        Duration::from_secs(10),
+    )
+    .await;
+    let addr = listener.bound_addr().expect("bound addr");
+
+    let mut tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let mut buf = [0u8; 16];
+    let read_res = tokio::time::timeout(Duration::from_secs(2), tcp.read(&mut buf))
+        .await
+        .expect("idle connection should be closed promptly after handshake timeout")
+        .expect("read on idle socket");
+    assert_eq!(read_res, 0, "expected EOF after handshake timeout");
 
     listener.stop().await;
 }

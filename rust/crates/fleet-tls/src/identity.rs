@@ -100,6 +100,13 @@ fn classify_lock_error(err: &io::Error) -> LockFailure {
 }
 
 fn acquire_folder_lock(folder: &Path) -> Result<FolderLock, IdentityError> {
+    acquire_folder_lock_with(folder, |f| f.try_lock_exclusive())
+}
+
+fn acquire_folder_lock_with<F>(folder: &Path, mut try_lock: F) -> Result<FolderLock, IdentityError>
+where
+    F: FnMut(&File) -> io::Result<()>,
+{
     let lock_path = folder.join(LOCK_FILE);
     let mut opts = OpenOptions::new();
     opts.read(true).write(true).create(true);
@@ -120,7 +127,7 @@ fn acquire_folder_lock(folder: &Path) -> Result<FolderLock, IdentityError> {
     };
     let deadline = Instant::now() + LOCK_TIMEOUT;
     loop {
-        match file.try_lock_exclusive() {
+        match try_lock(&file) {
             Ok(()) => {
                 return Ok(FolderLock {
                     _file: Some(file),
@@ -152,7 +159,9 @@ fn acquire_folder_lock(folder: &Path) -> Result<FolderLock, IdentityError> {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum PrivateStatus {
+    #[cfg_attr(not(unix), allow(dead_code))]
     Private,
+    #[cfg_attr(not(unix), allow(dead_code))]
     Loose,
     #[cfg_attr(unix, allow(dead_code))]
     UnsupportedPlatform,
@@ -312,6 +321,13 @@ fn write_atomic(
 }
 
 fn load_identity_key(path: &Path) -> Result<KeyPair, IdentityError> {
+    load_identity_key_with(path, ensure_private)
+}
+
+fn load_identity_key_with<F>(path: &Path, check_private: F) -> Result<KeyPair, IdentityError>
+where
+    F: FnOnce(&Path) -> Result<PrivateStatus, io::Error>,
+{
     let pem = fs::read_to_string(path).map_err(|e| IdentityError::Unreadable {
         path: path.to_path_buf(),
         detail: e.to_string(),
@@ -326,7 +342,7 @@ fn load_identity_key(path: &Path) -> Result<KeyPair, IdentityError> {
             detail: "not an Ed25519 key".into(),
         });
     }
-    let status = ensure_private(path).map_err(|e| IdentityError::Unreadable {
+    let status = check_private(path).map_err(|e| IdentityError::Unreadable {
         path: path.to_path_buf(),
         detail: e.to_string(),
     })?;
@@ -514,5 +530,44 @@ mod tests {
         })
         .unwrap();
         assert_eq!(status, PrivateStatus::Loose);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_identity_key_refuses_loose_key_and_leaves_file_untouched() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(IDENTITY_KEY_FILE);
+        let (_key, pem) = generate_ed25519_pkcs8_v1_pem(&path).unwrap();
+        fs::write(&path, pem.as_bytes()).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+
+        let err = load_identity_key_with(&path, |p| {
+            ensure_private_with(p, |_p, _perm| {
+                Err(io::Error::from(io::ErrorKind::PermissionDenied))
+            })
+        })
+        .unwrap_err();
+        assert!(
+            matches!(err, IdentityError::LooseKey { .. }),
+            "expected LooseKey, got {err:?}"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), pem);
+    }
+
+    #[test]
+    fn acquire_folder_lock_switches_to_read_only_on_unsupported_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = Instant::now();
+        let lock = acquire_folder_lock_with(dir.path(), |_| {
+            Err(io::Error::from(io::ErrorKind::Unsupported))
+        })
+        .expect("unsupported lock error must switch to read-only mode, not LockBusy");
+        assert!(!lock.locked, "unsupported lock error must set locked=false");
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "must not wait for LOCK_TIMEOUT on unsupported lock error"
+        );
     }
 }
