@@ -746,10 +746,14 @@ mod os_impl {
             run_rt(async move {
                 let ss = SecretService::connect(EncryptionType::Dh)
                     .await
-                    .map_err(|e| KeychainError::Unavailable(format!("D-Bus Secret Service: {e}")))?;
+                    .map_err(|e| {
+                        KeychainError::Unavailable(format!("D-Bus Secret Service: {e}"))
+                    })?;
                 let collection = open_linux_collection(&ss).await?;
                 let coll_locked = collection.is_locked().await.map_err(|e| {
-                    KeychainError::LockedOrDenied(format!("keyring collection lock check failed: {e}"))
+                    KeychainError::LockedOrDenied(format!(
+                        "keyring collection lock check failed: {e}"
+                    ))
                 })?;
                 if coll_locked {
                     collection.unlock().await.map_err(|e| {

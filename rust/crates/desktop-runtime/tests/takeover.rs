@@ -805,7 +805,9 @@ fn row28_m3_m8_keychain_seams_and_unavailable_never_mints() {
     assert_eq!(got_linux.expose(), raw_b64);
 
     let err_linux_dbus = linux_secret_service_get_via(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, |_| {
-        Err(KeychainError::Unavailable("D-Bus connection refused".to_owned()))
+        Err(KeychainError::Unavailable(
+            "D-Bus connection refused".to_owned(),
+        ))
     })
     .unwrap_err();
     assert!(matches!(err_linux_dbus, KeychainError::Unavailable(_)));
@@ -1714,7 +1716,10 @@ fn c1a_f2_live_process_probe_matches_child_and_stops_via_go_state_json() {
         &kc,
         &unreadable_hooks,
     );
-    assert_eq!(report.exit_code, 1, "unreadable identity must exit non-zero");
+    assert_eq!(
+        report.exit_code, 1,
+        "unreadable identity must exit non-zero"
+    );
     assert!(
         report
             .failures
@@ -1723,8 +1728,14 @@ fn c1a_f2_live_process_probe_matches_child_and_stops_via_go_state_json() {
         "expected failure message, got: {:?}",
         report.failures
     );
-    assert!(kept_dir.exists(), "earner folder must be kept on identity failure");
-    assert!(state_path.exists(), "state.json must be kept on identity failure");
+    assert!(
+        kept_dir.exists(),
+        "earner folder must be kept on identity failure"
+    );
+    assert!(
+        state_path.exists(),
+        "state.json must be kept on identity failure"
+    );
 }
 
 #[test]
@@ -1810,21 +1821,15 @@ fn c1a_f6_windows_firewall_removal_uses_structured_query_and_never_english_netsh
     assert_eq!(res_absent, FirewallRemoval::NotFound(rule.to_owned()));
 
     // 2. Structured query reports rule present + remove exits 0 -> Removed.
-    let res_removed = windows_remove_firewall_via(
-        rule,
-        |_| Ok(r#"{"found":true}"#.to_owned()),
-        |_| Ok(true),
-    )
-    .unwrap();
+    let res_removed =
+        windows_remove_firewall_via(rule, |_| Ok(r#"{"found":true}"#.to_owned()), |_| Ok(true))
+            .unwrap();
     assert_eq!(res_removed, FirewallRemoval::Removed(rule.to_owned()));
 
     // 3. Structured query reports rule present + non-elevated remove exits non-zero -> clear Err, NEVER NotFound!
-    let err_denied = windows_remove_firewall_via(
-        rule,
-        |_| Ok(r#"{"found":true}"#.to_owned()),
-        |_| Ok(false),
-    )
-    .unwrap_err();
+    let err_denied =
+        windows_remove_firewall_via(rule, |_| Ok(r#"{"found":true}"#.to_owned()), |_| Ok(false))
+            .unwrap_err();
     assert!(
         err_denied.contains("elevation") || err_denied.contains("failed to remove"),
         "expected clear elevation/removal failure, got: {err_denied}"
@@ -1861,7 +1866,10 @@ fn c1a_f7_uninstall_refuses_and_keeps_corrupt_native_state_json() {
         &kc,
         &hooks,
     );
-    assert_eq!(report.exit_code, 1, "corrupt state.json must fail uninstall");
+    assert_eq!(
+        report.exit_code, 1,
+        "corrupt state.json must fail uninstall"
+    );
     assert!(
         !report.failures.is_empty(),
         "corrupt state.json must report a failure"
@@ -1875,7 +1883,8 @@ fn c1a_f7_uninstall_refuses_and_keeps_corrupt_native_state_json() {
 
 #[test]
 fn c1a_f3_windows_1312_no_logon_session_returns_locked_or_denied_and_never_mints() {
-    let err = windows_cred_read_via(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, |_| Err(1312)).unwrap_err();
+    let err =
+        windows_cred_read_via(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, |_| Err(1312)).unwrap_err();
     assert!(
         matches!(err, KeychainError::LockedOrDenied(ref m) if m.contains("signed-in Windows session")),
         "Win32 1312 must map to LockedOrDenied naming signed-in Windows session, got: {err}"

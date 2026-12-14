@@ -217,7 +217,10 @@ pub fn user_home_dir() -> Option<PathBuf> {
 /// - `ProcessProbe::Alive(live)` -> `Ours` iff BOTH `exe_path == entry.exe_path` AND `create_time_ms == entry.create_time`.
 /// - `ProcessProbe::NotFound` -> `NotOurs` (already exited).
 /// - `ProcessProbe::Unreadable(reason)` -> `Unknown(reason)` (uninstall MUST fail and keep folder + `state.json`).
-pub fn check_entry_ownership(entry: &NativeRegistryEntry, hooks: &dyn UninstallHooks) -> EntryOwnership {
+pub fn check_entry_ownership(
+    entry: &NativeRegistryEntry,
+    hooks: &dyn UninstallHooks,
+) -> EntryOwnership {
     if entry.pid <= 0 {
         return EntryOwnership::NotOurs;
     }
@@ -800,8 +803,7 @@ fn windows_process_identity(pid: i32) -> ProcessProbe {
         CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError,
     };
     use windows_sys::Win32::System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-        QueryFullProcessImageNameW,
+        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     };
 
     const WINDOWS_EPOCH_DIFF_100NS: u64 = 116_444_736_000_000_000;
@@ -867,8 +869,7 @@ fn windows_process_identity(pid: i32) -> ProcessProbe {
     let filetime_100ns =
         (u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime);
     // Matches gopsutil windows CreateTimeWithContext: Unix epoch ms.
-    let create_time_ms =
-        (filetime_100ns.saturating_sub(WINDOWS_EPOCH_DIFF_100NS) / 10_000) as i64;
+    let create_time_ms = (filetime_100ns.saturating_sub(WINDOWS_EPOCH_DIFF_100NS) / 10_000) as i64;
     ProcessProbe::Alive(ProcessIdentity {
         exe_path,
         create_time_ms,
