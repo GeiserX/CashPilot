@@ -29,7 +29,8 @@ one, must be in exactly one class:
             route, nor the site's front page, and whose query names no signup,
             register, join, invite or ref. A front page passes only on a verified
             account host whose evidence, loaded signed out, is that front page.
-            The signup URL itself is not an account link.
+            The signup URL itself is not an account link, and no path or
+            route segment, query name or value is the referral code.
   citation  CITATIONS: the page a fact is taken from. Any page; every app draws
             citations through one helper, never as a primary button.
   excluded  EXCLUDED: shown nowhere as a way to the provider; each says why.
@@ -343,6 +344,8 @@ class Provider:
     #: The signup's own route with its code as a wildcard ("/ref/[^/]+"), on the
     #: signup host: any other code there is another referrer's invite.
     invite_route: re.Pattern[str] | None = None
+    #: referral.code: an account link never carries it.
+    code: str = ""
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
@@ -497,6 +500,7 @@ def provider_of(service: dict, rules: dict) -> Provider | None:
         ),
         account_hosts=frozenset(account_hosts),
         invite_route=invite_route,
+        code=code,
     )
 
 
@@ -524,6 +528,14 @@ def _names_signup(text: str) -> bool:
     return bool(SIGNUP_QUERY.search(" ".join(re.findall(r"[a-z0-9]+", words))))
 
 
+def _carries_code(link: CanonicalURL, code: str) -> bool:
+    """Whether a path or route segment, or a query name or value, is the code."""
+    parts = [*link.path.split("/"), *(link.route or "").split("/")]
+    for query in (link.query, link.route_query):
+        parts += [part for pair in parse_qsl(query, keep_blank_values=True) for part in pair]
+    return any(part.casefold() == code.casefold() for part in parts)
+
+
 def check_account_link(where: str, url: str, provider: Provider) -> list[str]:
     """An account link opens a page behind the sign-in, on a host listed for the provider."""
     link = canonical_url(url)
@@ -531,6 +543,8 @@ def check_account_link(where: str, url: str, provider: Provider) -> list[str]:
         return [f"{where}: {url!r} {link.reason}"]
     if link == provider.canonical_signup:
         return [f"{where}: {url!r} is the referral link; an account in use is never sent back to it"]
+    if provider.code and _carries_code(link, provider.code):
+        return [f"{where}: {url!r} carries the referral code {provider.code!r}; an account in use never gets it"]
     if link.host not in provider.account_hosts:
         return [
             f"{where}: {url!r} opens {link.host}, which {RULES_FILE} does not list for {provider.slug} "

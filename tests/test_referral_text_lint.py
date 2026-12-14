@@ -851,12 +851,12 @@ def test_a_key_written_twice_in_the_rules_is_refused(tmp_path):
 def test_rules_with_aliases_and_merges_still_load(tmp_path):
     text = yaml.safe_dump({k: v for k, v in RULES.items() if k != "signup_paths"}) + (
         "base: &paths [/signup, /register]\n"
-        "extra: &extra {earnfm: [/x]}\n"
+        "extra: &extra {providers: {earnfm: {add: [/x]}}}\n"
         "signup_paths:\n  <<: *extra\n  default: *paths\n"
     )
     (tmp_path / lint.RULES_FILE).write_text(text, encoding="utf-8")
     loaded = lint.load_rules(tmp_path)["signup_paths"]
-    assert loaded == {"earnfm": ["/x"], "default": ["/signup", "/register"]}
+    assert loaded == {"providers": {"earnfm": {"add": ["/x"]}}, "default": ["/signup", "/register"]}
 
 
 @pytest.mark.parametrize(
@@ -986,3 +986,26 @@ def test_a_citation_attribute_split_over_two_lines_fails(tmp_path):
     found = lint.check_renderers(web_app(tmp_path, js))
     line = HELPER.count("\n") + 2
     assert any(f"app.js:{line}: renders a citation without citationLink()" in f for f in found), found
+
+
+# ---------------------------------------------------------------------------
+# An account in use opens its dashboard: never the signup, never the code.
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("url", "says"),
+    [
+        (SIGNUP_HG, "is the referral link"),
+        ("https://dashboard.honeygain.com/payout/SERGI0", "carries the referral code"),
+        ("https://dashboard.honeygain.com/payout?inviter=sergi0", "carries the referral code"),
+        ("https://dashboard.honeygain.com/#/payout/SERGI0", "carries the referral code"),
+    ],
+)
+def test_a_dashboard_url_is_never_the_signup_or_the_code(url, says):
+    found = service_check({**HONEYGAIN, "cashout": {"dashboard_url": url}})
+    assert any(says in line for line in found), found
+
+
+def test_a_dashboard_url_without_the_code_passes():
+    assert service_check(HONEYGAIN) == []
+    # The code inside a longer word is not the code.
+    assert service_check({**HONEYGAIN, "cashout": {"dashboard_url": "https://dashboard.honeygain.com/SERGI0x"}}) == []
