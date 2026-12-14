@@ -68,7 +68,7 @@ readonly GVISOR_SHA512_X86_64=e8ed92b5a4287c33b03803cd936a68b094b3206e3f09e5d862
 # docker-compose.worker.yml of the same release as this script. The guest
 # downloads it from the release tag (--ref) and checks it against this hash.
 # tests/test_cashpilot_vm.py fails when the two drift apart.
-readonly COMPOSE_SHA256=9ad55c2a894a34792d705df01c50e50d511f9ba29c4ae9da81e771d75d3faaa5
+readonly COMPOSE_SHA256=c512547b480a39be63b7327ec69f03c6386e5226b0912b003f63623ae17b3a3f
 
 # Desktop mode's guest runs this worker image for both the migrate and the
 # worker service, pinned by digest (the multi-arch index of the tag). Server
@@ -4161,23 +4161,20 @@ write_seed() (
     # compose file turns an empty or missing CASHPILOT_UI_URL into
     # http://server-a:8080, so the override sets it empty, and that wins. Both
     # worker services run the one image pinned by digest.
-    env_lines="      CASHPILOT_API_KEY=$api_key
+    env_lines="      CASHPILOT_UI_URL=
+      CASHPILOT_API_KEY=$api_key
       CASHPILOT_WORKER_NAME=$WORKER_NAME
       CASHPILOT_WORKER_BIND_ADDR=0.0.0.0
-      CASHPILOT_COMPOSE_DIR=/opt/cashpilot"
+      CASHPILOT_COMPOSE_DIR=/opt/cashpilot
+      CASHPILOT_ISOLATION=on
+      CASHPILOT_EARNER_SECRETS=file
+      CASHPILOT_CONTAINER_RUNTIME=runsc-hostnet
+      CASHPILOT_CONTAINER_RUNTIME_OVERRIDES=bitping=runsc-hostnet-raw"
     tmpfiles_entry="" tmpfiles_cmd="" mkdir_run=""
     override="      services:
-        cashpilot-migrate:
-          image: $WORKER_IMAGE
-          pull_policy: missing
         cashpilot-worker:
           image: $WORKER_IMAGE
-          pull_policy: missing
-          environment:
-            - CASHPILOT_UI_URL=
-            - CASHPILOT_ISOLATION=on
-            - CASHPILOT_CONTAINER_RUNTIME=runsc-hostnet
-            - CASHPILOT_CONTAINER_RUNTIME_OVERRIDES=bitping=runsc-hostnet-raw"
+          pull_policy: missing"
   else
     if ! is_ipv4 "$UI_HOST"; then hosts_line="$UI_IP $UI_HOST"; fi
     env_lines="      CASHPILOT_UI_URL=$UI_URL
@@ -4187,7 +4184,11 @@ write_seed() (
       CASHPILOT_WORKER_BIND_ADDR=0.0.0.0
       CASHPILOT_COMPOSE_DIR=/opt/cashpilot
       CASHPILOT_PROXY_BIND_MOUNTS=/run/cashpilot-vm
-      CASHPILOT_SECURE_VM_OF=$HOST_WORKER"
+      CASHPILOT_SECURE_VM_OF=$HOST_WORKER
+      CASHPILOT_ISOLATION=on
+      CASHPILOT_EARNER_SECRETS=file
+      CASHPILOT_CONTAINER_RUNTIME=runsc-hostnet
+      CASHPILOT_CONTAINER_RUNTIME_OVERRIDES=bitping=runsc-hostnet-raw"
     tmpfiles_entry="  # The worker drops root, and this is the one folder it may write for the
   # host: a self-test request. Anyone may add a file there, nobody may list it.
   - path: /etc/tmpfiles.d/cashpilot-vm.conf
@@ -4195,11 +4196,6 @@ write_seed() (
       d /run/cashpilot-vm-ask 1733 root root -"
     override="      services:
         cashpilot-worker:
-          environment:
-            - CASHPILOT_SECURE_VM_OF=\${CASHPILOT_SECURE_VM_OF}
-            - CASHPILOT_ISOLATION=on
-            - CASHPILOT_CONTAINER_RUNTIME=runsc-hostnet
-            - CASHPILOT_CONTAINER_RUNTIME_OVERRIDES=bitping=runsc-hostnet-raw
           volumes:
             - type: bind
               source: /run/cashpilot-vm
@@ -4937,7 +4933,7 @@ selftest_once() {
 guest_layers() {
   local rt fence rc=0
   rt=$(guest_ssh "sudo docker info --format '{{range \$k, \$v := .Runtimes}}{{\$k}} {{end}}'" 2>/dev/null || true)
-  fence=$(guest_ssh "sudo docker exec cashpilot-worker python -c 'import json,urllib.request;print(json.load(urllib.request.urlopen(\"http://127.0.0.1:8081/api/health\")).get(\"status\"))'" 2>/dev/null || true)
+  fence=$(guest_ssh "curl -fsS --max-time 5 http://127.0.0.1:8081/api/health | sed -nE 's/.*\"status\":\"([^\"]+)\".*/\1/p'" 2>/dev/null || true)
   if [[ " $rt " == *" runsc-hostnet "* ]]; then say "ok    gVisor registered in the guest ($rt)"; else say "FAIL  gVisor is not registered in the guest"; rc=1; fi
   if is_desktop; then
     # Desktop mode counts the earners from the guest's Docker itself, not

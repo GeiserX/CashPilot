@@ -8,37 +8,49 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/GeiserX/CashPilot/issues</Support>
   <Project>https://github.com/GeiserX/CashPilot</Project>
-  <Overview>(CashPilot UI and CashPilot Socket Proxy required separately) CashPilot Worker is the Docker agent that deploys and monitors passive income containers on this server. It reports container health back to the CashPilot UI via heartbeats every 60 seconds.&#xD;
+  <Overview>(CashPilotClub UI and CashPilot Socket Proxy required separately) CashPilotClub Worker is the Docker agent that deploys and monitors passive income containers on this server.&#xD;
 [br][br]&#xD;
 The worker has no Docker socket. It reaches Docker only through the cashpilot-socket-proxy container, which refuses every Docker call the worker does not make. Install and start that template first, and give both the same Filtered socket folder.&#xD;
 [br][br]&#xD;
-[b]Installed before the proxy template?[/b] Your worker still mounts the raw Docker socket. Stop the worker, run the one-time owner_migrate command, install cashpilot-socket-proxy, then remove the Docker Socket path from the worker. Steps: https://geiserx.github.io/CashPilot/app-stores/#unraid-community-applications&#xD;
-[br][br]&#xD;
-The earners are fenced off your LAN, this server and your tailnet by default (LAN isolation, under advanced settings).&#xD;
-[br][br]&#xD;
-Deploy one worker per server. Each worker manages local containers and reports status to the central CashPilot UI dashboard.&#xD;
-[br][br]&#xD;
-[b]Required:[/b] Set CASHPILOT_UI_URL to point to your CashPilot UI instance (e.g. http://192.168.1.100:8080) and use the same CASHPILOT_API_KEY as the UI.&#xD;
-[br][br]&#xD;
-The worker exposes a minimal status page on port 8081 showing connection status and local container list.&#xD;
+Port 8081 is bound to 127.0.0.1 by default via ExtraParams so it is never exposed on all interfaces. For a remote UI, change -p 127.0.0.1:8081:8081 to a private/VPN IP.&#xD;
 [br][br]&#xD;
 More info: https://github.com/GeiserX/CashPilot</Overview>
   <Category>Crypto: Tools: Productivity:</Category>
-  <ExtraParams>--label cashpilot.deployed-by=worker --init --security-opt no-new-privileges:true --tmpfs /tmp:size=64M</ExtraParams>
+  <ExtraParams>--label cashpilot.deployed-by=worker --init --security-opt no-new-privileges:true --tmpfs /tmp:size=64M -p 127.0.0.1:8081:8081</ExtraParams>
   <TemplateURL>https://raw.githubusercontent.com/GeiserX/docker-templates/main/drumsergio/cashpilot-worker.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/GeiserX/docker-templates/main/drumsergio/images/cashpilot.png</Icon>
   <ExtraSearchTerms>passive income bandwidth sharing earnings money</ExtraSearchTerms>
-  <Requires>CashPilot UI container (cashpilot) must be running and accessible, and the cashpilot-socket-proxy container must run on this server</Requires>
-  <Config Name="Worker Port" Target="8081" Default="8081" Mode="tcp" Description="Port for the worker mini-UI and API" Type="Port" Display="always" Required="true" Mask="false"/>
+  <Requires>CashPilotClub UI container (cashpilot) must be running and accessible, and the cashpilot-socket-proxy container must run on this server</Requires>
   <Config Name="Filtered socket" Target="/run/cashpilot-docker" Default="/var/run/cashpilot-docker" Mode="rw" Description="The folder where cashpilot-socket-proxy serves the filtered Docker socket. Use the same host folder as the proxy. Never mount /var/run/docker.sock here." Type="Path" Display="always" Required="true" Mask="false"/>
   <Config Name="Docker host" Target="DOCKER_HOST" Default="unix:///run/cashpilot-docker/docker.sock" Mode="" Description="How the worker reaches Docker: the proxy's filtered socket. Leave as is." Type="Variable" Display="advanced" Required="true" Mask="false"/>
-  <Config Name="Proxy policy fingerprint" Target="CASHPILOT_PROXY_POLICY" Default="bf36af85a1e0f393" Mode="" Description="The fingerprint that the policy command in the cashpilot-socket-proxy Overview prints. The worker compares it with its own image and says when the proxy needs a newer policy." Type="Variable" Display="advanced" Required="false" Mask="false"/>
-  <Config Name="Proxy bind mounts" Target="CASHPILOT_PROXY_BIND_MOUNTS" Default="" Mode="" Description="The same comma-separated list as the proxy's Allowed bind mounts, so the worker can say what to set before the proxy refuses a host-folder bind. Leave empty for none." Type="Variable" Display="advanced" Required="false" Mask="false"/>
   <Config Name="Data" Target="/data" Default="/mnt/user/appdata/cashpilot-worker" Mode="rw" Description="Worker configuration and state persistence" Type="Path" Display="always" Required="true" Mask="false"/>
-  <Config Name="TZ" Target="TZ" Default="America/New_York" Mode="" Description="Timezone (e.g. America/New_York, Europe/London)" Type="Variable" Display="always" Required="false" Mask="false"/>
-  <Config Name="UI URL" Target="CASHPILOT_UI_URL" Default="http://192.168.1.100:8080" Mode="" Description="URL of the CashPilot UI instance (e.g. http://192.168.1.100:8080). Worker sends heartbeats here." Type="Variable" Display="always" Required="true" Mask="false"/>
-  <Config Name="API Key" Target="CASHPILOT_API_KEY" Default="" Mode="" Description="Shared API key for UI authentication. Must match the key set on the CashPilot UI." Type="Variable" Display="always" Required="true" Mask="true"/>
-  <Config Name="Worker Name" Target="CASHPILOT_WORKER_NAME" Default="unraid" Mode="" Description="Human-readable name for this worker shown in the UI dashboard. Defaults to hostname if empty." Type="Variable" Display="always" Required="false" Mask="false"/>
-  <Config Name="LAN miners" Target="CASHPILOT_MINERS" Default="" Mode="" Description="Comma-separated AxeOS and cgminer addresses on the LAN, such as axeos://192.168.1.50,cgminer://192.168.1.51:4028." Type="Variable" Display="advanced" Required="false" Mask="false"/>
-  <Config Name="LAN isolation" Target="CASHPILOT_ISOLATION" Default="auto" Mode="" Description="auto fences the earners off your LAN, this server, your tailnet and cloud metadata on a new install; an existing install keeps its earners where they are until you turn isolation on from the Fleet page. on forces it, off keeps Docker's default bridge. Set Settings, Docker, Preserve user defined networks to Yes, or the earners stay down after each reboot until the worker moves them back. See https://geiserx.github.io/CashPilot/isolation/" Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Fleet" Target="/fleet" Default="/mnt/user/appdata/cashpilot/fleet" Mode="rw" Description="Shared enrolment key folder with the local UI (optional when CASHPILOT_API_KEY or CASHPILOT_ENROLL_TOKEN is set)." Type="Path" Display="always" Required="false" Mask="false"/>
+  <!-- Generated from rust/crates/config/src/schema.rs (rust/packaging/config/unraid-worker.xml), with CASHPILOT_EARNER_SECRETS=file for new installs (D6). -->
+  <Config Name="Fleet key" Target="CASHPILOT_API_KEY" Default="" Mode="" Description="The shared key that enrols this box. Order: CASHPILOT_API_KEY_FILE, this variable, then &lt;fleet&gt;/.fleet_key. When this variable and the file disagree, the variable wins with a warning. A worker never makes a key of its own. A worker that enrols with CASHPILOT_ENROLL_TOKEN never reads &lt;fleet&gt;/.fleet_key, so it uses this variable or, with no key set, none." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="Drift warnings" Target="CASHPILOT_DRIFT_WARNINGS" Default="true" Mode="" Description="Warn when the containers drift from the catalog. On a worker it is the box owner's lock: false stops this box reporting drift." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Time zone" Target="TZ" Default="UTC" Mode="" Description="The time zone, as an IANA name such as Europe/Madrid. The owner's saved time zone wins over it." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Dashboard address" Target="CASHPILOT_UI_URL" Default="" Mode="" Description="The dashboard this worker reports to, such as http://192.168.1.10:8080. Unset, the worker does not report, as in Desktop mode." Type="Variable" Display="always" Required="true" Mask="false"/>
+  <Config Name="Enrolment token" Target="CASHPILOT_ENROLL_TOKEN" Default="" Mode="" Description="A one-time enrolment token from Add a box. You can remove it after the first claim." Type="Variable" Display="advanced" Required="false" Mask="true"/>
+  <Config Name="Box name" Target="CASHPILOT_WORKER_NAME" Default="unraid" Mode="" Description="The name the dashboard shows for this box." Type="Variable" Display="always" Required="false" Mask="false"/>
+  <Config Name="Worker bind address" Target="CASHPILOT_WORKER_BIND_ADDR" Default="" Mode="" Description="The host address the compose file publishes the worker port on. The worker never advertises it; set CASHPILOT_WORKER_URL for that." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Worker address" Target="CASHPILOT_WORKER_URL" Default="" Mode="" Description="The address the dashboard uses to reach this worker." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="LAN miners" Target="CASHPILOT_MINERS" Default="" Mode="" Description="AxeOS and cgminer addresses on the LAN, comma-separated, such as axeos://192.168.1.50,cgminer://192.168.1.51:4028." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Network type" Target="CASHPILOT_WORKER_NETWORK" Default="" Mode="" Description="residential or hosting, when detection gets it wrong." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Detect public address" Target="CASHPILOT_EGRESS_DETECT" Default="true" Mode="" Description="Look up this box's public address." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Public address" Target="CASHPILOT_EGRESS_IP" Default="" Mode="" Description="This box's public address, when detection should not run. Private addresses are ignored." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Public address lookup" Target="CASHPILOT_EGRESS_IP_URL" Default="" Mode="" Description="One service that returns this box's public address as plain text." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Allowed bind mounts" Target="CASHPILOT_PROXY_BIND_MOUNTS" Default="" Mode="" Description="Host folders, comma-separated, that earners may bind. The socket proxy gets the same list." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Compose folder" Target="CASHPILOT_COMPOSE_DIR" Default="" Mode="" Description="The folder that holds the compose file, as the host sees it." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Updates" Target="CASHPILOT_UPGRADE_MODE" Default="" Mode="" Description="managed lets the dashboard update this box. Any other value locks updates to announcements, spaces alone included. Unset, the dashboard's setting for the box applies." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="LAN isolation" Target="CASHPILOT_ISOLATION" Default="auto" Mode="" Description="LAN isolation for earners: auto, on or off." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Fence exits" Target="CASHPILOT_FENCE_EXITS" Default="" Mode="" Description="Public IPv4 addresses and host names, comma-separated, that isolated earners may still reach." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Only proxied earners" Target="CASHPILOT_PROXIED_ONLY" Default="false" Mode="" Description="Refuse earners that would run without a proxy." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Earner credentials" Target="CASHPILOT_EARNER_SECRETS" Default="file" Mode="" Description="file hands earner credentials to containers as files instead of environment variables, so docker inspect does not show them." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Process limit" Target="CASHPILOT_PIDS_LIMIT" Default="512" Mode="" Description="The process limit of each earner container." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Earner network" Target="CASHPILOT_CONTAINER_NETWORK" Default="" Mode="" Description="A Docker network for earners instead of the default." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Earner DNS" Target="CASHPILOT_CONTAINER_DNS" Default="1.1.1.1,9.9.9.9" Mode="" Description="DNS servers, comma-separated, for earners on the isolated network." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Earner runtime" Target="CASHPILOT_CONTAINER_RUNTIME" Default="" Mode="" Description="A container runtime for every earner, such as runsc. Set here, it wins over the dashboard's choice." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Runtime per service" Target="CASHPILOT_CONTAINER_RUNTIME_OVERRIDES" Default="" Mode="" Description="Per-service runtimes as service=runtime, comma-separated." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Helper image" Target="CASHPILOT_HELPER_IMAGE" Default="" Mode="" Description="The image of short-lived helper containers." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Tunnel image" Target="CASHPILOT_TUNNEL_IMAGE" Default="" Mode="" Description="The image of the proxy tunnel sidecar. It needs a fixed tag or a digest." Type="Variable" Display="advanced" Required="false" Mask="false"/>
 </Container>
