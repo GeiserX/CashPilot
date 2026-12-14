@@ -60,6 +60,7 @@ pub struct WorkerSettings {
     pub name: String,
     pub ui_url: Option<String>,
     pub worker_url: Option<String>,
+    /// Checked only; the compose port mapping uses it, the worker does not.
     pub bind_address: Option<IpAddr>,
     /// Only the legacy `CASHPILOT_PORT`, used while `CASHPILOT_WORKER_URL` is unset.
     pub legacy_port: Option<i64>,
@@ -230,16 +231,9 @@ impl WorkerSettings {
         let port = self
             .legacy_port
             .unwrap_or(i64::from(crate::WORKER_LISTEN_PORT));
-        // 3.x never advertised the bind address, and the compose default
-        // binds loopback, so only a routable address counts as specific.
-        match self
-            .bind_address
-            .filter(|ip| !ip.is_unspecified() && !ip.is_loopback())
-        {
-            Some(IpAddr::V6(ip)) => format!("http://[{ip}]:{port}"),
-            Some(ip) => format!("http://{ip}:{port}"),
-            None => format!("http://{local_ip}:{port}"),
-        }
+        // As app/worker_api.py:922: the bind address only feeds the compose
+        // port mapping and is never advertised.
+        format!("http://{local_ip}:{port}")
     }
 
     pub fn worker_id_path(&self) -> PathBuf {
