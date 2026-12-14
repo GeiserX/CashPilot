@@ -98,6 +98,7 @@ const NO_ENV_DATA: &[(&str, &str)] = &[
     ("worker::FenceBackend", "a fixed variant"),
     ("server::CaptchaProvider", "a fixed variant"),
     ("server::IpChecks", "a fixed variant"),
+    ("secrets::FileError", "an I/O error kind or a fixed variant"),
     ("schema::Role", "schema data"),
     ("schema::Kind", "schema data"),
     ("schema::Type", "schema data"),

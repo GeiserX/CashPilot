@@ -49,6 +49,16 @@ pub struct Entry {
     pub rejected: bool,
 }
 
+impl Entry {
+    /// Whether the start has a value for the key: the one shown, or a hidden
+    /// secret. A feature turned off has none, whatever its source.
+    pub fn set(&self) -> bool {
+        !matches!(self.source, Source::Off | Source::Unused)
+            && (self.value.is_some()
+                || (self.secret && self.source != Source::Unset && !self.rejected))
+    }
+}
+
 pub struct Report {
     pub role: Role,
     pub entries: Vec<Entry>,
@@ -108,8 +118,7 @@ impl Report {
                     "key": e.key,
                     "value": e.value.as_deref(),
                     "secret": e.secret,
-                    // The start has a value for it: the one shown, or a hidden secret.
-                    "set": e.value.is_some() || (e.secret && !matches!(e.source, Source::Unset) && !e.rejected),
+                    "set": e.set(),
                     "rejected": e.rejected,
                     "source": e.source.kind(),
                     "from": e.source.describe(),
@@ -170,6 +179,7 @@ impl Report {
                 (_, true, _) => "(hidden)".into(),
                 (Some(value), false, _) => value.clone(),
                 (None, false, _) if entry.rejected => "(rejected)".into(),
+                (None, false, Source::Unused) => "(not read)".into(),
                 (None, false, _) => "(unset)".into(),
             };
             out.push_str(&crate::shown!(
@@ -274,7 +284,7 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
         ("CASHPILOT_ENROLL_TOKEN", enroll),
         ("CASHPILOT_API_KEY", api_key),
     ];
-    let report = finish(
+    let mut report = finish(
         Role::Worker,
         env,
         findings,
@@ -282,6 +292,20 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
         &mut resolved,
         (&loaded.rejected, &loaded.used, &loaded.reads),
     );
+    // The derived address names the port the start advertises, from the
+    // same parse (§3.6).
+    if let Some(s) = &loaded.settings
+        && s.worker_url.is_none()
+        && let Some(entry) = report
+            .entries
+            .iter_mut()
+            .find(|e| e.key == "CASHPILOT_WORKER_URL" && e.source == Source::Derived)
+    {
+        entry.value = Some(crate::shown!(
+            "this machine's address on port {}",
+            s.advertised_port()
+        ));
+    }
     let ready = report.exit_code() != 1;
     (report, loaded.settings.filter(|_| ready))
 }
@@ -335,20 +359,11 @@ fn folder(findings: &mut Vec<Finding>, key: &'static str, path: &Path, kind: Fol
             bad,
             crate::shown!("{}: {} is not a folder{}", key, shown, effect),
         ),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => match kind {
-            Folder::Data => (
-                Level::Warn,
-                crate::shown!(
-                    "{}: {} does not exist yet; the start creates it",
-                    key,
-                    shown
-                ),
-            ),
-            _ => (
-                Level::Warn,
-                crate::shown!("{}: {} does not exist{}", key, shown, effect),
-            ),
-        },
+        // The disposable start does not create the folder, so promise nothing.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (
+            Level::Warn,
+            crate::shown!("{}: {} does not exist{}", key, shown, effect),
+        ),
         // The path exists but cannot be looked at, such as a parent without
         // search permission, so the start cannot create or use it either.
         Err(error) => (
@@ -389,6 +404,19 @@ fn finish(
         // Every decision below comes from how the start read the key.
         let read = reads.get(key.name);
         if key.kind == Kind::Hidden && !read.set {
+            continue;
+        }
+        // Recorded for this report but never read by the start: no default
+        // applies, and a value set there has no effect.
+        if !read.consulted && !key.secret {
+            entries.push(Entry {
+                key: key.name,
+                value: read.shown.clone(),
+                source: Source::Unused,
+                secret: false,
+                read_only: key.kind != Kind::Dashboard,
+                rejected: false,
+            });
             continue;
         }
         if read.off && !key.secret {

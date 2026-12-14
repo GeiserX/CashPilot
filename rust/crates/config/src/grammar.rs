@@ -244,7 +244,7 @@ pub const fn no_inline_args(fmt: &str) {
     }
 }
 
-mod sealed {
+pub(crate) mod sealed {
     pub trait Sealed {}
 }
 
@@ -487,6 +487,10 @@ pub struct Read {
     /// The value as set, for messages: through [`shown`], and `None` when
     /// it is not UTF-8 or not set.
     pub shown: Option<Shown>,
+    /// The start read the key. A conditional key that another setting
+    /// makes moot, such as `CASHPILOT_EGRESS_IP_URL` beside a fixed
+    /// `CASHPILOT_EGRESS_IP`, is recorded for `check` but not read.
+    pub consulted: bool,
 }
 
 /// The [`Read`] of every key a parse consulted.
@@ -511,13 +515,17 @@ impl Reads {
     }
 
     /// The one place a key's presence is read from the environment.
-    fn record(&mut self, env: &Env, key: &'static Key) {
+    fn record(&mut self, env: &Env, key: &'static Key, consulted: bool) {
         let read = match env.raw(key.name) {
-            None => Read::default(),
+            None => Read {
+                consulted,
+                ..Read::default()
+            },
             Some(_) if !env.utf8(key.name) => Read {
                 set: true,
                 off: false,
                 shown: None,
+                consulted,
             },
             Some(raw) => {
                 let blank = raw.trim().is_empty();
@@ -527,6 +535,7 @@ impl Reads {
                     set,
                     off: blank && key.empty_off,
                     shown: if set { shown(key, raw) } else { None },
+                    consulted,
                 }
             }
         };
@@ -568,7 +577,7 @@ impl<'e> Ctx<'e> {
     pub fn record_rest(&mut self, role: crate::check::Role) {
         for key in schema::keys() {
             if role.reads(key) && !key.secret && !self.reads.contains(key.name) {
-                self.reads.record(self.env, key);
+                self.reads.record(self.env, key, false);
             }
         }
     }
@@ -589,12 +598,32 @@ impl<'e> Ctx<'e> {
         }
     }
 
+    /// As [`Ctx::kept`], for a list the socket proxy and the worker read
+    /// differently: the value names what each of them uses.
+    pub fn kept_apart(&mut self, name: &'static str, proxy: &[&str], worker: &[&str]) {
+        let key = schema::key(name);
+        let whole = self.reads.get(name).shown;
+        let list = |entries: &[&str]| -> Shown {
+            match &whole {
+                Some(whole) if *whole == HIDDEN_URL => whole.clone(),
+                _ if entries.is_empty() => "none".into(),
+                _ => shown(key, &entries.join(",")).unwrap_or_else(|| HIDDEN_URL.into()),
+            }
+        };
+        let used = crate::shown!(
+            "{} on the socket proxy; {} on the worker",
+            list(proxy),
+            list(worker)
+        );
+        self.used.insert(name, Some(used));
+    }
+
     /// Records a key the start reads without a grammar of its own (another
     /// part reads the process environment). Bytes that are not UTF-8 get
     /// the key's policy, since any text would do.
     pub fn consult(&mut self, name: &'static str) {
         self.consulted.push(name);
-        self.reads.record(self.env, schema::key(name));
+        self.reads.record(self.env, schema::key(name), true);
         if self.env.raw(name).is_some() && !self.env.utf8(name) {
             self.reject(name, None, "UTF-8 text");
         }
@@ -604,7 +633,7 @@ impl<'e> Ctx<'e> {
     pub fn value(&mut self, name: &'static str) -> Option<&'e str> {
         let key = schema::key(name);
         self.consulted.push(name);
-        self.reads.record(self.env, key);
+        self.reads.record(self.env, key, true);
         let mut raw = self.env.raw(name)?;
         // A value that is not UTF-8 is never unset. A key with a grammar
         // reads the stand-in, which no grammar accepts, so the key's own
@@ -675,15 +704,37 @@ impl<'e> Ctx<'e> {
         raw: &str,
         expected: impl SafeText,
     ) -> InvalidSetting {
-        let key = schema::key(name);
         if !self.env.utf8(name) {
             return self.reject(name, None, "UTF-8 text");
         }
-        let got = match self.env.raw(name).and_then(|whole| shown(key, whole)) {
+        let got = self.entry_shown(name, raw);
+        self.reject(name, got, expected)
+    }
+
+    /// One entry as a message shows it: hidden with the whole value.
+    fn entry_shown(&self, name: &'static str, raw: &str) -> Option<Shown> {
+        let key = schema::key(name);
+        match self.env.raw(name).and_then(|whole| shown(key, whole)) {
             Some(whole) if whole == HIDDEN_URL => Some(whole),
             _ => shown(key, raw),
+        }
+    }
+
+    /// A list entry that one reader skips and another uses: warns with what
+    /// happens to it, and rejects nothing.
+    pub fn entry_read_apart(
+        &mut self,
+        name: &'static str,
+        raw: &str,
+        expected: &'static str,
+        effect: &'static str,
+    ) {
+        let error = InvalidSetting {
+            key: name.into(),
+            expected: expected.into(),
+            got: self.entry_shown(name, raw),
         };
-        self.reject(name, got, expected)
+        self.push(name, Level::Warn, crate::shown!("{}; {}", error, effect));
     }
 
     fn reject(
@@ -779,9 +830,15 @@ impl<'e> Ctx<'e> {
         let raw = self.value(name)?;
         if url(raw, schemes).is_none() {
             self.invalid(name, raw, schema::key(name).ty);
-            // A deferred value keeps failing where 3.x failed: at use.
-            return matches!(schema::key(name).invalid, Invalid::Deferred(_))
-                .then(|| raw.trim().to_owned());
+            // A deferred value keeps failing where 3.x failed: at use. The
+            // start keeps it, so check shows it as set; bytes that are not
+            // UTF-8 keep only the stand-in, which never shows.
+            let deferred = matches!(schema::key(name).invalid, Invalid::Deferred(_));
+            if deferred {
+                let kept = self.reads.get(name).shown;
+                self.used.insert(name, kept);
+            }
+            return deferred.then(|| raw.trim().to_owned());
         }
         Some(raw.trim().to_owned())
     }
@@ -790,7 +847,7 @@ impl<'e> Ctx<'e> {
     /// which turns its feature off, as in 3.x.
     pub fn off(&mut self, name: &'static str) -> bool {
         self.consulted.push(name);
-        self.reads.record(self.env, schema::key(name));
+        self.reads.record(self.env, schema::key(name), true);
         self.reads.get(name).off
     }
 

@@ -113,11 +113,11 @@ impl<'e> Reader<'e> {
         }
         if let Some(path) = path {
             let path = PathBuf::from(path);
-            return match fs::read_to_string(&path) {
+            return match read_key_file(&path) {
                 Err(error) => {
                     self.refuse(
                         &file_name,
-                        crate::shown!("a readable file ({})", error.kind()),
+                        crate::shown!("a readable file ({})", error),
                         Some(shown_path(&path)),
                     );
                     Some(Resolved::unset())
@@ -281,7 +281,7 @@ impl<'e> Reader<'e> {
             );
         }
         let stored = data_dir.join(".secret_key");
-        if let Ok(text) = fs::read_to_string(&stored) {
+        if let Ok(text) = read_key_file(&stored) {
             let text = text.trim();
             if !text.is_empty() && !PLACEHOLDERS.contains(&text) {
                 return Resolved {
@@ -303,11 +303,12 @@ impl<'e> Reader<'e> {
         let key = schema::key("CASHPILOT_API_KEY");
         let stored = fleet_dir.join(".fleet_key");
         let direct = self.direct(key);
-        // Token enrolment never touches the stored file (app/worker_api.py:110).
-        if direct.is_none() && enrolling {
-            return Resolved::unset();
+        // Token enrolment never touches the stored file (app/worker_api.py:110),
+        // with or without a key set.
+        if enrolling {
+            return direct.unwrap_or_else(Resolved::unset);
         }
-        let read = fs::read_to_string(&stored);
+        let read = read_key_file(&stored);
         let file = read
             .as_ref()
             .ok()
@@ -329,8 +330,8 @@ impl<'e> Reader<'e> {
             return resolved;
         }
         // 3.x logged an unreadable key file and carried on (app/fleet_key.py).
-        if let Err(error) = &read
-            && error.kind() != std::io::ErrorKind::NotFound
+        if let Err(why) = read
+            && !why.missing()
         {
             self.warn(
                 key.name,
@@ -338,7 +339,7 @@ impl<'e> Reader<'e> {
                     "{}: {} cannot be read ({}); a replacement key would reject every enrolled worker, so fix the file's permissions or set {}",
                     key.name,
                     shown_path(&stored),
-                    error.kind(),
+                    why,
                     key.name
                 ),
             );
@@ -385,13 +386,9 @@ impl<'e> Reader<'e> {
         if let Some(path) = external {
             let path = PathBuf::from(path);
             let shown = Some(shown_path(&path));
-            return match fs::read_to_string(&path) {
+            return match read_key_file(&path) {
                 Err(error) => {
-                    self.refuse(
-                        FILE,
-                        crate::shown!("a readable file ({})", error.kind()),
-                        shown,
-                    );
+                    self.refuse(FILE, crate::shown!("a readable file ({})", error), shown);
                     Resolved::unset()
                 }
                 Ok(text) if !fernet_key(text.trim()) => {
@@ -417,7 +414,7 @@ impl<'e> Reader<'e> {
             };
         }
         let stored = data_dir.join(".fernet_key");
-        match fs::read_to_string(&stored) {
+        match read_key_file(&stored) {
             Ok(text) if !text.trim().is_empty() => {
                 let text = text.trim();
                 if !fernet_key(text) {
@@ -461,7 +458,7 @@ impl<'e> Reader<'e> {
             Err(error) if stored.exists() => {
                 self.refuse(
                     NAME,
-                    crate::shown!("a readable {} ({})", shown_path(&stored), error.kind()),
+                    crate::shown!("a readable {} ({})", shown_path(&stored), error),
                     None,
                 );
                 return Resolved::unset();
@@ -494,4 +491,119 @@ pub fn fernet_key(raw: &str) -> bool {
     base64::engine::general_purpose::URL_SAFE
         .decode(raw.trim())
         .is_ok_and(|bytes| bytes.len() == 32)
+}
+
+/// The largest key or secret file read. Real ones hold a few hundred bytes.
+const KEY_FILE_LIMIT: u64 = 64 * 1024;
+
+/// Why a key or secret file could not be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FileError {
+    Io(std::io::ErrorKind),
+    /// A pipe, a device, a folder or a socket.
+    NotRegular,
+    TooLarge,
+}
+
+impl FileError {
+    fn missing(self) -> bool {
+        self == Self::Io(std::io::ErrorKind::NotFound)
+    }
+}
+
+impl crate::grammar::sealed::Sealed for FileError {}
+
+impl crate::grammar::SafeText for FileError {
+    fn write(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(kind) => std::fmt::Display::fmt(kind, f),
+            Self::NotRegular => f.write_str("not a regular file"),
+            Self::TooLarge => f.write_str("larger than 64 KiB"),
+        }
+    }
+}
+
+/// The one way this crate reads a key or secret file, a `<NAME>_FILE` or a
+/// stored key. Nothing here can block: a pipe opens without waiting for a
+/// writer, and only a regular file is read, at most [`KEY_FILE_LIMIT`]
+/// bytes of it. A symlink is followed, as for a mounted secret.
+pub(crate) fn read_key_file(path: &Path) -> Result<String, FileError> {
+    use std::io::Read as _;
+    let io = |error: std::io::Error| FileError::Io(error.kind());
+    // Refuse a pipe or a device before any open where the platform has no
+    // open that cannot block; on Unix the open below cannot block either way.
+    if !fs::metadata(path).map_err(io)?.is_file() {
+        return Err(FileError::NotRegular);
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options.open(path).map_err(io)?;
+    // The path may have changed since the check: decide on the open handle.
+    let meta = file.metadata().map_err(io)?;
+    if !meta.is_file() {
+        return Err(FileError::NotRegular);
+    }
+    if meta.len() > KEY_FILE_LIMIT {
+        return Err(FileError::TooLarge);
+    }
+    let mut bytes = Vec::new();
+    file.take(KEY_FILE_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io)?;
+    if bytes.len() as u64 > KEY_FILE_LIMIT {
+        return Err(FileError::TooLarge);
+    }
+    String::from_utf8(bytes).map_err(|_| FileError::Io(std::io::ErrorKind::InvalidData))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FileError, KEY_FILE_LIMIT, read_key_file};
+    use std::path::{Path, PathBuf};
+
+    // Conditions only: a message here would print a read value.
+    fn dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir()
+            .join("cp-keyfile")
+            .join(std::process::id().to_string())
+            .join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn reads_a_regular_file_up_to_the_limit() {
+        let dir = dir("regular");
+        let small = dir.join("small");
+        std::fs::write(&small, " key\n").unwrap();
+        assert!(read_key_file(&small).as_deref() == Ok(" key\n"));
+        let big = dir.join("big");
+        std::fs::write(&big, vec![b'a'; KEY_FILE_LIMIT as usize + 1]).unwrap();
+        assert!(read_key_file(&big) == Err(FileError::TooLarge));
+        let none = read_key_file(&dir.join("none"));
+        assert!(none == Err(FileError::Io(std::io::ErrorKind::NotFound)));
+        assert!(read_key_file(&dir) == Err(FileError::NotRegular));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // A pipe with no writer and an endless device are refused, not read.
+    #[cfg(unix)]
+    #[test]
+    fn refuses_a_pipe_and_a_device_without_blocking() {
+        let dir = dir("pipe");
+        let fifo = dir.join("fifo");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        assert!(read_key_file(&fifo) == Err(FileError::NotRegular));
+        assert!(read_key_file(Path::new("/dev/zero")) == Err(FileError::NotRegular));
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

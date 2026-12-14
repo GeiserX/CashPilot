@@ -264,14 +264,19 @@ impl WorkerSettings {
         }
     }
 
+    /// The port in the advertised address while `CASHPILOT_WORKER_URL` is
+    /// unset: `CASHPILOT_PORT`, else 8081 (app/worker_api.py:114).
+    pub fn advertised_port(&self) -> i64 {
+        self.legacy_port
+            .unwrap_or(i64::from(crate::WORKER_LISTEN_PORT))
+    }
+
     /// The address the dashboard uses to reach this worker (§3.6).
     pub fn advertised_url(&self, local_ip: &str) -> String {
         if let Some(url) = &self.worker_url {
             return url.clone();
         }
-        let port = self
-            .legacy_port
-            .unwrap_or(i64::from(crate::WORKER_LISTEN_PORT));
+        let port = self.advertised_port();
         // As app/worker_api.py:922: the bind address only feeds the compose
         // port mapping and is never advertised.
         format!("http://{local_ip}:{port}")

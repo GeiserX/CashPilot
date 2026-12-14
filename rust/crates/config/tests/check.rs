@@ -1,7 +1,7 @@
 //! `check` (§3.9), the secrets order (§3.2) and matrix row 5 of §5.3: a
 //! customised install keeps every value it sets.
 use cashpilot_config::{
-    Env, IpChecks, Level, Source,
+    Egress, Env, IpChecks, Level, Source,
     check::{self, Report, Role},
     schema::{self, Kind},
     secrets,
@@ -449,7 +449,8 @@ fn row_5_a_customised_install_keeps_every_value() {
             "{:?}",
             report.findings
         );
-        // Only the two disagreements with stored keys warn.
+        // Only the server's two disagreements with stored keys warn. The worker
+        // enrols with a token, so it never reads its stored key.
         let warned: Vec<_> = report
             .findings
             .iter()
@@ -458,7 +459,7 @@ fn row_5_a_customised_install_keeps_every_value() {
             .collect();
         let expected: &[&str] = match role {
             Role::Server => &["CASHPILOT_ENCRYPTION_KEY", "CASHPILOT_API_KEY"],
-            Role::Worker => &["CASHPILOT_API_KEY"],
+            Role::Worker => &[],
         };
         assert_eq!(warned, expected, "{} {:?}", role.name(), report.findings);
         for (name, value) in &pairs {
@@ -477,7 +478,20 @@ fn row_5_a_customised_install_keeps_every_value() {
                 };
                 assert_eq!(entry.source, expected, "{name}");
             } else {
-                assert_eq!(entry.source, Source::Environment, "{name}");
+                // The examples turn egress detection off, so the start reads
+                // neither egress setting, and the Docker worker never reads
+                // the dashboard identity. The report says so.
+                let unread = [
+                    "CASHPILOT_EGRESS_IP",
+                    "CASHPILOT_EGRESS_IP_URL",
+                    "CASHPILOT_UI_KEY",
+                ];
+                let expected = if unread.contains(&key.name) {
+                    Source::Unused
+                } else {
+                    Source::Environment
+                };
+                assert_eq!(entry.source, expected, "{name}");
                 assert!(entry.read_only, "{name}");
             }
         }
@@ -846,6 +860,69 @@ fn an_unreachable_data_folder_is_not_called_missing() {
     );
 }
 
+// CodeRabbit review 6329782319: "set" is whether the start has a value, so
+// a chain turned off by an empty variable is not set, and keeps source off.
+#[test]
+fn a_disabled_endpoint_is_not_set() {
+    let host = Host::new();
+    let (report, _) = check::server(&host.env(&[
+        ("CASHPILOT_ONCHAIN_URL_ETHEREUM", ""),
+        ("CASHPILOT_ONCHAIN_URL_POLYGON", "https://polygon.example"),
+        ("CASHPILOT_ACTIVITY_ASN_URL", ""),
+    ]));
+    for key in [
+        "CASHPILOT_ONCHAIN_URL_ETHEREUM",
+        "CASHPILOT_ACTIVITY_ASN_URL",
+    ] {
+        let entry = setting(&report, key);
+        assert_eq!(
+            (&entry["set"], &entry["source"]),
+            (&false.into(), &"off".into()),
+            "{entry}"
+        );
+    }
+    let entry = setting(&report, "CASHPILOT_ONCHAIN_URL_POLYGON");
+    assert_eq!(entry["set"], true, "{entry}");
+}
+
+// CodeRabbit review 6329782319: a bad URL the start keeps, to fail at use
+// as in 3.x, shows as set with its value, not as dropped.
+#[test]
+fn a_kept_deferred_url_shows_as_set() {
+    let mut seen = 0;
+    for role in [Role::Server, Role::Worker] {
+        for key in schema::keys().iter().filter(|k| {
+            role.reads(k)
+                && !k.secret
+                && matches!(k.ty, schema::Type::Url(_) | schema::Type::DockerHost)
+                && matches!(k.invalid, schema::Invalid::Deferred(_))
+        }) {
+            let host = Host::new();
+            let (report, _) = run_role(role, &host.env(&[(key.name, "garbage")]));
+            let entry = setting(&report, key.name);
+            assert_eq!(
+                (&entry["value"], &entry["set"], &entry["rejected"]),
+                (&"garbage".into(), &true.into(), &true.into()),
+                "{entry}"
+            );
+            seen += 1;
+        }
+    }
+    assert!(seen >= 5, "{seen}");
+}
+
+// CodeRabbit review 6329782319: the marker for a value that is not UTF-8
+// follows the last value given for a name.
+#[test]
+fn the_last_value_of_a_name_decides_its_encoding() {
+    let key = || std::ffi::OsString::from("CASHPILOT_ADMIN_API_KEY");
+    let good = || std::ffi::OsString::from("a-valid-key");
+    let env = Env::from_os_pairs([(key(), not_utf8("x")), (key(), good())]);
+    assert!(env.utf8("CASHPILOT_ADMIN_API_KEY"));
+    let env = Env::from_os_pairs([(key(), good()), (key(), not_utf8("x"))]);
+    assert!(!env.utf8("CASHPILOT_ADMIN_API_KEY"));
+}
+
 // CR 4909564436: a secret endpoint the reader rejected is not reported as set.
 #[test]
 fn a_rejected_secret_endpoint_is_reported_off() {
@@ -1202,7 +1279,7 @@ fn deferred_errors(role: Role, env: &Env) -> Vec<cashpilot_config::InvalidSettin
                 for error in [
                     c.runtime_overrides.as_ref().err(),
                     c.tunnel_image.as_ref().err(),
-                    c.dns(None).err().as_ref(),
+                    c.dns(Some("bridge")).err().as_ref(),
                 ]
                 .into_iter()
                 .flatten()
@@ -1359,7 +1436,15 @@ fn every_key_treats_bytes_that_are_not_utf8_as_a_bad_value() {
             .contains(&key.name);
             if grammar_rejects {
                 // The same bad value as far as the start and check go.
-                assert_eq!(mine, derived(role, &stand_in, key.name), "{}", key.name);
+                let mut theirs = derived(role, &stand_in, key.name);
+                // Excluded by name, and why: a deferred URL the start keeps
+                // shows its text, and only the stand-in run has text to show.
+                if let Some(e) = &mut theirs.entry
+                    && e.value.as_deref() == Some("\u{FFFD}")
+                {
+                    e.value = None;
+                }
+                assert_eq!(mine, theirs, "{}", key.name);
             } else {
                 // Any text is valid, so the policy applies: never a refusal
                 // 3.x did not have, and a warning.
@@ -1571,27 +1656,376 @@ fn an_encryption_key_that_is_not_utf8_is_named() {
 }
 
 // CR 4909564472: token enrolment never touches the stored key file, which
-// could be a pipe with no writer.
+// could be a pipe with no writer. CodeRabbit review 6329782319: nor does a
+// start with a key set, and no start opens a stored key that is not a
+// regular file. Each runs in a child process that is killed after ten
+// seconds, so a blocking open fails the test and never hangs its cleanup.
 #[cfg(unix)]
 #[test]
 fn an_enrolling_worker_never_reads_the_stored_key() {
+    in_child("an_enrolling_worker_never_reads_the_stored_key", || {
+        let host = fifo_host();
+        let (report, _) = check::worker(&host.env(&[("CASHPILOT_ENROLL_TOKEN", "t")]), "n");
+        assert_eq!(source(&report, "CASHPILOT_API_KEY"), Source::Unset);
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn an_enrolling_worker_with_a_key_never_reads_the_stored_key() {
+    in_child(
+        "an_enrolling_worker_with_a_key_never_reads_the_stored_key",
+        || {
+            let host = fifo_host();
+            let env = host.env(&[("CASHPILOT_ENROLL_TOKEN", "t"), ("CASHPILOT_API_KEY", "k")]);
+            let (report, _) = check::worker(&env, "n");
+            assert_eq!(source(&report, "CASHPILOT_API_KEY"), Source::Environment);
+        },
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stored_key_that_is_not_a_regular_file_is_never_opened() {
+    in_child(
+        "a_stored_key_that_is_not_a_regular_file_is_never_opened",
+        || {
+            let host = fifo_host();
+            let (report, _) = check::worker(&host.env(&[]), "n");
+            assert!(
+                messages(&report, Level::Warn)
+                    .iter()
+                    .any(|m| m.contains("cannot be read (not a regular file)")),
+                "{:?}",
+                report.findings
+            );
+            let (report, _) = check::server(&host.env(&[("CASHPILOT_API_KEY", "k")]));
+            assert_eq!(source(&report, "CASHPILOT_API_KEY"), Source::Environment);
+            let (report, _) = check::server(&host.env(&[]));
+            assert!(
+                messages(&report, Level::Warn)
+                    .iter()
+                    .any(|m| m.contains("cannot be read (not a regular file)")),
+                "{:?}",
+                report.findings
+            );
+        },
+    );
+}
+
+// CodeRabbit review 6329782319: the report names the port the start
+// advertises, from the same parse.
+#[test]
+fn the_reported_worker_address_uses_the_advertised_port() {
     let host = Host::new();
-    let fifo = host.path("fleet/.fleet_key");
+    let value = |pairs: &[(&str, &str)]| {
+        let (report, settings) = check::worker(&host.env(pairs), "n");
+        let url = settings.map(|s| s.advertised_url("10.0.0.1"));
+        let entry = report
+            .entries
+            .iter()
+            .find(|e| e.key == "CASHPILOT_WORKER_URL")
+            .unwrap();
+        (entry.value.as_ref().map(|v| v.as_str().to_owned()), url)
+    };
+    assert_eq!(
+        value(&[]),
+        (
+            Some("this machine's address on port 8081".into()),
+            Some("http://10.0.0.1:8081".into())
+        )
+    );
+    assert_eq!(
+        value(&[("CASHPILOT_PORT", "9000")]),
+        (
+            Some("this machine's address on port 9000".into()),
+            Some("http://10.0.0.1:9000".into())
+        )
+    );
+    let explicit = "http://worker.lan:7000";
+    assert_eq!(
+        value(&[
+            ("CASHPILOT_PORT", "9000"),
+            ("CASHPILOT_WORKER_URL", explicit)
+        ]),
+        (Some(explicit.into()), Some(explicit.into()))
+    );
+}
+
+// CodeRabbit review 6329782319: the socket proxy skips an entry with
+// surrounding spaces, but the worker trims it and uses it. The report names
+// both, and never calls that entry unused by the worker.
+#[test]
+fn a_bind_entry_only_the_proxy_skips_shows_for_both() {
+    let host = Host::new();
+    let env = host.env(&[("CASHPILOT_PROXY_BIND_MOUNTS", "/mnt/x/a, /mnt/x/b/c")]);
+    let (report, settings) = check::worker(&env, "n");
+    let mounts = settings.unwrap().containers.mounts;
+    let roots = mounts.allowed_volume_roots(|path| Some(path.to_owned()));
+    assert!(roots.contains("/mnt/x/b/c"), "{roots:?}");
+    let entry = report.entry("CASHPILOT_PROXY_BIND_MOUNTS").unwrap();
+    assert_eq!(
+        entry.value.as_ref().map(|v| v.as_str()),
+        Some("/mnt/x/a on the socket proxy; /mnt/x/a,/mnt/x/b/c on the worker"),
+    );
+    let warned = messages(&report, Level::Warn);
+    assert!(
+        warned
+            .iter()
+            .any(|m| m.contains("the worker uses it trimmed")),
+        "{warned:?}"
+    );
+    assert!(
+        !warned.iter().any(|m| m.contains("that entry is skipped")),
+        "{warned:?}"
+    );
+    let text = report.text();
+    assert!(text.contains("/mnt/x/b/c on the worker"), "{text}");
+}
+
+// CodeRabbit review 6329782319 found five places where `check` said what the
+// start does not do. The whole-entry comparison above holds runs of the
+// report against each other; this holds the report's JSON entry and its text
+// to the start's own resolved settings, one case per finding.
+#[test]
+fn the_report_text_and_json_say_what_the_start_uses() {
+    fn line(out: &str, key: &str) -> String {
+        let at = format!("  {key} = ");
+        out.lines()
+            .find(|l| l.starts_with(&at))
+            .unwrap_or_default()
+            .to_owned()
+    }
+    type Case = (&'static str, Box<dyn Fn(&Host)>);
+    let mut cases: Vec<Case> = Vec::new();
+
+    // An empty on-chain endpoint: the start has none.
+    cases.push((
+        "on-chain endpoint",
+        Box::new(|host: &Host| {
+            const CHAIN: &str = "CASHPILOT_ONCHAIN_URL_ETHEREUM";
+            let env = host.env(&[(CHAIN, "")]);
+            let started = check::server(&env).1.unwrap().onchain[CHAIN].is_some();
+            let (entry, out) = entry_of(Role::Server, &env, CHAIN);
+            assert_eq!(
+                (entry["set"].as_bool(), &entry["source"]),
+                (Some(started), &Value::from("off")),
+                "{out}"
+            );
+            assert!(line(&out, CHAIN).contains(" = off "), "{out}");
+        }),
+    ));
+
+    // A fixed egress address: the start never reads the lookup URL.
+    cases.push((
+        "egress lookup",
+        Box::new(|host: &Host| {
+            const LOOKUP: &str = "CASHPILOT_EGRESS_IP_URL";
+            for url in [None, Some("https://ip.example/")] {
+                let mut pairs = vec![("CASHPILOT_EGRESS_IP", "1.1.1.1")];
+                pairs.extend(url.map(|url| (LOOKUP, url)));
+                let env = host.env(&pairs);
+                let egress = check::worker(&env, "n").1.unwrap().egress;
+                assert!(matches!(egress, Egress::Fixed(_)), "{egress:?}");
+                let (entry, out) = entry_of(Role::Worker, &env, LOOKUP);
+                assert_eq!(
+                    (entry["set"].as_bool(), &entry["source"]),
+                    (Some(false), &Value::from("unused")),
+                    "{out}"
+                );
+                assert!(!out.contains("three public lookup services"), "{out}");
+                assert!(line(&out, LOOKUP).contains("[not read"), "{out}");
+            }
+            // Detection that takes the lookup branch shows the services it asks.
+            let env = host.env(&[]);
+            let egress = check::worker(&env, "n").1.unwrap().egress;
+            assert!(
+                matches!(egress, Egress::Detect(ref urls) if urls.len() == 3),
+                "{egress:?}"
+            );
+            let (entry, out) = entry_of(Role::Worker, &env, LOOKUP);
+            assert_eq!(entry["value"], "three public lookup services", "{out}");
+        }),
+    ));
+
+    // The advertised address: the port the start advertises.
+    cases.push((
+        "worker address",
+        Box::new(|host: &Host| {
+            const URL: &str = "CASHPILOT_WORKER_URL";
+            for pairs in [&[][..], &[("CASHPILOT_PORT", "9000")][..]] {
+                let env = host.env(pairs);
+                let s = check::worker(&env, "n").1.unwrap();
+                let port = s.advertised_port();
+                assert!(s.advertised_url("h").ends_with(&format!(":{port}")));
+                let shown = format!("this machine's address on port {port}");
+                let (entry, out) = entry_of(Role::Worker, &env, URL);
+                assert_eq!(entry["value"], shown.as_str(), "{out}");
+                assert!(line(&out, URL).contains(&shown), "{out}");
+            }
+        }),
+    ));
+
+    // The bind list: every folder the worker uses from it shows.
+    cases.push((
+        "bind list",
+        Box::new(|host: &Host| {
+            const BINDS: &str = "CASHPILOT_PROXY_BIND_MOUNTS";
+            let env = host.env(&[(BINDS, "/mnt/x/a, /mnt/x/b/c")]);
+            let s = check::worker(&env, "n").1.unwrap();
+            let roots = s
+                .containers
+                .mounts
+                .allowed_volume_roots(|p| Some(p.to_owned()));
+            let (entry, out) = entry_of(Role::Worker, &env, BINDS);
+            for root in ["/mnt/x/a", "/mnt/x/b/c"] {
+                assert!(roots.contains(root), "{roots:?}");
+                assert!(entry["value"].as_str().unwrap().contains(root), "{out}");
+                assert!(line(&out, BINDS).contains(root), "{out}");
+            }
+            assert!(!out.contains("that entry is skipped"), "{out}");
+        }),
+    ));
+
+    // A missing data folder: the disposable start does not create it.
+    cases.push((
+        "data folder",
+        Box::new(|host: &Host| {
+            let missing = host.path("absent");
+            let env = host.env(&[("CASHPILOT_DATA_DIR", missing.to_str().unwrap())]);
+            for role in [Role::Server, Role::Worker] {
+                let (_, out) = entry_of(role, &env, "CASHPILOT_DATA_DIR");
+                assert!(out.contains("does not exist"), "{out}");
+                assert!(!out.contains("creates"), "{out}");
+                assert!(!missing.exists());
+            }
+        }),
+    ));
+    // Every case runs, so each one that disagrees is named.
+    let failed: Vec<_> = cases
+        .iter()
+        .filter(|(_, case)| {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| case(&Host::new()))).is_err()
+        })
+        .map(|(name, _)| *name)
+        .collect();
+    assert!(
+        failed.is_empty(),
+        "the report disagrees with the start on: {failed:?}"
+    );
+}
+
+// A worker that does not enrol still reads its stored key and warns when the
+// variable disagrees with it.
+#[test]
+fn a_worker_key_that_disagrees_with_the_stored_key_warns() {
+    let host = Host::new();
+    host.write("fleet/.fleet_key", "stored");
+    let (report, _) = check::worker(&host.env(&[("CASHPILOT_API_KEY", "k")]), "n");
+    assert!(
+        messages(&report, Level::Warn)
+            .iter()
+            .any(|m| m.contains("differs from the key stored")),
+        "{:?}",
+        report.findings
+    );
+}
+
+// Every key and secret file goes through one read that refuses a pipe: a
+// `_FILE` and each stored key.
+#[cfg(unix)]
+#[test]
+fn no_key_or_secret_file_that_is_a_pipe_is_opened() {
+    in_child("no_key_or_secret_file_that_is_a_pipe_is_opened", || {
+        let host = fifo_host();
+        let fifo = host.path("fleet/.fleet_key");
+        let fifo = fifo.to_str().unwrap();
+        for name in [
+            "CASHPILOT_SECRET_KEY_FILE",
+            "CASHPILOT_ENCRYPTION_KEY_FILE",
+            "CASHPILOT_API_KEY_FILE",
+        ] {
+            let (report, _) = check::server(&host.env(&[(name, fifo)]));
+            assert!(
+                messages(&report, Level::Refuse)
+                    .iter()
+                    .any(|m| m.contains(name) && m.contains("not a regular file")),
+                "{name} {:?}",
+                report.findings
+            );
+        }
+        let (report, _) = check::worker(&host.env(&[("CASHPILOT_ENROLL_TOKEN_FILE", fifo)]), "n");
+        assert!(
+            messages(&report, Level::Refuse)
+                .iter()
+                .any(|m| m.contains("not a regular file")),
+            "{:?}",
+            report.findings
+        );
+        for stored in ["data/.secret_key", "data/.fernet_key"] {
+            let made = std::process::Command::new("mkfifo")
+                .arg(host.path(stored))
+                .status()
+                .unwrap();
+            assert!(made.success());
+        }
+        let (report, _) = check::server(&host.env(&[("CASHPILOT_API_KEY", "k")]));
+        assert!(
+            messages(&report, Level::Refuse)
+                .iter()
+                .any(|m| m.contains(".fernet_key") && m.contains("not a regular file")),
+            "{:?}",
+            report.findings
+        );
+        assert!(
+            matches!(
+                source(&report, "CASHPILOT_SECRET_KEY"),
+                Source::Generated(_)
+            ),
+            "{:?}",
+            report.entries
+        );
+    });
+}
+
+/// Test folders with a pipe, which has no writer, as the stored fleet key.
+#[cfg(unix)]
+fn fifo_host() -> Host {
+    let host = Host::new();
     let made = std::process::Command::new("mkfifo")
-        .arg(&fifo)
+        .arg(host.path("fleet/.fleet_key"))
         .status()
         .unwrap();
     assert!(made.success());
-    let env = host.env(&[("CASHPILOT_ENROLL_TOKEN", "t")]);
-    let (done, wait) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let (report, _) = check::worker(&env, "n");
-        done.send(source(&report, "CASHPILOT_API_KEY")).ok();
-    });
-    let got = wait.recv_timeout(std::time::Duration::from_secs(10));
-    if got.is_err() {
-        // Unblock the reader so the test process can exit.
-        let _ = fs::OpenOptions::new().write(true).open(&fifo);
+    host
+}
+
+/// Runs `body` in a child copy of this test binary, filtered to the test
+/// `name`, and kills the child after ten seconds. A blocking open then fails
+/// the test, and nothing in this process waits on the pipe.
+#[cfg(unix)]
+fn in_child(name: &str, body: impl FnOnce()) {
+    if std::env::var_os("CPTEST_CHILD").is_some_and(|v| v == name) {
+        body();
+        return;
     }
-    assert_eq!(got, Ok(Source::Unset), "check blocked on the stored key");
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([name, "--exact", "--test-threads=1", "--nocapture"])
+        .env("CPTEST_CHILD", name)
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            assert!(status.success(), "{name} failed in its child process");
+            return;
+        }
+        if std::time::Instant::now() > deadline {
+            child.kill().ok();
+            child.wait().ok();
+            panic!("{name} blocked on a key file");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }
