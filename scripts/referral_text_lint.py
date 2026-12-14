@@ -64,7 +64,7 @@ import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 import yaml
 
@@ -89,7 +89,11 @@ DNS_NAME = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z
 #: The date a host or route was checked signed out.
 ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 #: A query naming a signup is a signup, whatever its path: "?ref=", "?invite=".
-SIGNUP_QUERY = re.compile(r"sign-?up|register|join|invite|ref", re.IGNORECASE)
+#: A word of a query parameter's name or value that names a signup, invite or
+#: referral. Matched on whole words, so "?view=refresh" is not "ref".
+SIGNUP_QUERY = re.compile(
+    r"\b(?:sign ?up|register|registration|join|invit\w*|ref|refs|refer|referr\w*|referral\w*|referred\w*)\b"
+)
 #: Second-level labels under which a registrable domain has three labels.
 SECOND_LEVELS = {"co", "com", "net", "org", "gov", "edu", "ac"}
 RULES_FILE = "_referral_rules.yml"
@@ -197,7 +201,7 @@ CITATION_HELPERS = {
 PRIMARY_CLASSES = {"primary", "btn-primary", "cta"}
 #: A link or button attribute built from a citation field, in JS or Jinja.
 CITATION_ATTR = re.compile(
-    r"""(?:href|data-[a-z-]*url)\s*=\s*["']?(?:\$\{|\{\{)[^}]*\b(?:source|dev_fee_source|devFeeSource)\b"""
+    r"""(?:href|data-[a-z-]*url)\s*=\s*["']?\s*(?:\$\{|\{\{)[^}]*\b(?:source|dev_fee_source|devFeeSource)\b"""
 )
 
 
@@ -238,23 +242,24 @@ def _decode_unreserved(text: str) -> str:
 
 
 def _canonical_path(path: str) -> str:
-    """Unreserved characters decoded, "." and ".." resolved (RFC 3986 5.2.4)."""
-    out: list[str] = []
-    segments = _decode_unreserved(path).split("/")
-    for i, segment in enumerate(segments):
-        last = i == len(segments) - 1
-        if segment == ".":
-            if last:
-                out.append("")
-        elif segment == "..":
-            if len(out) > 1:
-                out.pop()
-            if last:
-                out.append("")
+    """Unreserved characters decoded, "." and ".." resolved (RFC 3986 5.2.4).
+    Empty segments stay: "//ref/CODE" is another path than "/ref/CODE"."""
+    rest, out = _decode_unreserved(path), ""
+    while rest:
+        if rest.startswith(("../", "./")):
+            rest = rest[rest.index("/") + 1 :]
+        elif rest.startswith("/./") or rest == "/.":
+            rest = "/" + rest[3:]
+        elif rest.startswith("/../") or rest == "/..":
+            rest = "/" + rest[4:]
+            out = out[: out.rfind("/")] if "/" in out else ""
+        elif rest in (".", ".."):
+            rest = ""
         else:
-            out.append(segment)
-    joined = "/".join(out)
-    return "/" + joined.lstrip("/") if joined.strip("/") else "/"
+            end = rest.find("/", 1)
+            end = len(rest) if end < 0 else end
+            out, rest = out + rest[:end], rest[end:]
+    return out if out.startswith("/") else "/" + out
 
 
 def canonical_url(raw: str) -> CanonicalURL | Invalid:
@@ -332,8 +337,9 @@ class Provider:
     #: Every host an account link may open: the signup host, the aliases and
     #: the account hosts, verified or declared.
     account_hosts: frozenset[str] = frozenset()
-    #: (host, route) pairs a fragment route may open: spa_routes in the rules.
-    spa_routes: frozenset[tuple[str, str]] = frozenset()
+    #: (host, path, route) a fragment route may open: spa_routes in the rules,
+    #: on the HTTP path of its evidence URL.
+    spa_routes: frozenset[tuple[str, str, str]] = frozenset()
     #: The signup's own route with its code as a wildcard ("/ref/[^/]+"), on the
     #: signup host: any other code there is another referrer's invite.
     invite_route: re.Pattern[str] | None = None
@@ -459,8 +465,9 @@ def provider_of(service: dict, rules: dict) -> Provider | None:
         signup_paths=tuple(str(entry) for entry in signup_paths),
         front_page_hosts=frozenset(front_pages),
         spa_routes=frozenset(
-            (str(entry["host"]).lower(), _canonical_path(str(entry["route"])))
+            (seen.host, seen.path, seen.route)
             for entry in (rules.get("spa_routes") or {}).get(slug) or []
+            if (seen := canonical_url(str((entry.get("evidence") or {}).get("url") or ""))) and seen.route
         ),
         account_hosts=frozenset(account_hosts),
         invite_route=invite_route,
@@ -484,6 +491,13 @@ def check_signup_field(where: str, url: str, provider: Provider) -> list[str]:
     return [f"{where}: {url!r} is not the referral link {provider.signup!r}"]
 
 
+def _names_signup(text: str) -> bool:
+    """Whether a query name or value has a signup word: "ref", "sca_ref",
+    "referralCode", "sign-up"; not "refresh" or "joined"."""
+    words = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text).lower()
+    return bool(SIGNUP_QUERY.search(" ".join(re.findall(r"[a-z0-9]+", words))))
+
+
 def check_account_link(where: str, url: str, provider: Provider) -> list[str]:
     """An account link opens a page behind the sign-in, on a host listed for the provider."""
     link = canonical_url(url)
@@ -499,7 +513,7 @@ def check_account_link(where: str, url: str, provider: Provider) -> list[str]:
     if link.port is not None:
         return [f"{where}: {url!r} opens port {link.port}, not the default one"]
     for name, query in (("query", link.query), ("route query", link.route_query)):
-        if SIGNUP_QUERY.search(unquote(query)):
+        if any(_names_signup(part) for pair in parse_qsl(query, keep_blank_values=True) for part in pair):
             return [f"{where}: {url!r} has a {name} that names a signup, invite or referral"]
     signup_host = provider.canonical_signup.host if provider.canonical_signup else None
     if provider.invite_route and link.host == signup_host and provider.invite_route.match(link.path):
@@ -510,7 +524,10 @@ def check_account_link(where: str, url: str, provider: Provider) -> list[str]:
         for entry in provider.signup_paths:
             if _under(path, entry):
                 return [f"{where}: {url!r} opens a signup, invite or landing page ({name} {entry})"]
-    if link.route not in (None, "/") and (link.host, link.route) not in provider.spa_routes:
+    # "#/" on the front page is the front page (checked below); anywhere else a
+    # fragment route is a page the app draws, and needs its own evidence.
+    front_route = link.route == "/" and link.path == "/"
+    if link.route is not None and not front_route and (link.host, link.path, link.route) not in provider.spa_routes:
         return [
             f"{where}: {url!r} opens the fragment route {link.route!r}, which {RULES_FILE} does not "
             f"document for {provider.slug} (spa_routes)"
@@ -741,12 +758,13 @@ def service_files(services_dir: pathlib.Path) -> Iterator[pathlib.Path]:
                 yield path
 
 
-def load_services(services_dir: pathlib.Path) -> dict[str, tuple[pathlib.Path, dict]]:
-    services = {}
+def load_services(services_dir: pathlib.Path) -> list[tuple[str, pathlib.Path, dict]]:
+    """Every service file with a slug, in file order; a slug may repeat."""
+    services = []
     for path in service_files(services_dir):
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
         if isinstance(data, dict) and data.get("slug"):
-            services[str(data["slug"])] = (path, data)
+            services.append((str(data["slug"]), path, data))
     return services
 
 
@@ -766,12 +784,17 @@ def lint(services_dir: pathlib.Path) -> tuple[list[str], int]:
     providers: dict[str, Provider] = {}
     found: list[str] = []
     checked = 0
-    for slug, (path, service) in load_services(services_dir).items():
+    first: dict[str, pathlib.Path] = {}
+    for slug, path, service in load_services(services_dir):
+        rel = path.relative_to(services_dir).as_posix()
+        if slug in first:
+            found.append(f"{rel}: the slug {slug!r} is also {first[slug]}'s; every service needs its own")
+        first.setdefault(slug, rel)
         if (provider := provider_of(service, rules)) is None:
             continue
-        providers[slug] = provider
+        providers.setdefault(slug, provider)
         checked += sum(1 for _ in checked_strings(service))
-        found += check_service(path.relative_to(services_dir).as_posix(), service, rules)
+        found += check_service(rel, service, rules)
     for file, key, text in shown_strings(services_dir):
         slug, _, field = key.partition(".")
         if slug in providers and not RATING_TEXT.match(field):
@@ -829,11 +852,14 @@ def check_renderers(root: pathlib.Path) -> list[str]:
     for path in renderers:
         text = path.read_text(encoding="utf-8")
         if path == helper_path:
-            text = text.replace(helper, "")
+            # Blank the helper but keep its lines, so later line numbers hold.
+            text = text.replace(helper, "\n" * helper.count("\n"))
         rel = path.relative_to(root).as_posix()
-        for number, line in enumerate(text.splitlines(), 1):
-            if CITATION_ATTR.search(line):
-                found.append(f"{rel}:{number}: renders a citation without citationLink(): {line.strip()!r}")
+        # The whole text: an attribute may open on one line and end on the next.
+        for match in CITATION_ATTR.finditer(text):
+            number = text.count("\n", 0, match.start()) + 1
+            snippet = " ".join(match.group(0).split())
+            found.append(f"{rel}:{number}: renders a citation without citationLink(): {snippet!r}")
     locales = sorted(root.glob(spec["locales"]))
     if not locales:
         found.append(f"{root}: no translation files under {spec['locales']}")

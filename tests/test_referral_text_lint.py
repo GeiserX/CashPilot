@@ -841,3 +841,90 @@ def test_a_verified_host_needs_an_iso_date(tmp_path, date):
     rules = verified("honeygain", "dashboard.honeygain.com")
     rules["account_hosts"]["honeygain"][-1]["date"] = date
     refused(tmp_path, rules)
+
+
+# ---------------------------------------------------------------------------
+# CodeRabbit on Desktop #565: paths, routes, queries, slugs and attributes.
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("raw", "path"),
+    [
+        ("https://earn.fm//ref/CODE1234", "//ref/CODE1234"),
+        ("https://earn.fm/a//b/../c", "/a//c"),
+        ("https://earn.fm/a/./b/", "/a/b/"),
+        ("https://earn.fm", "/"),
+        ("https://earn.fm/x/..", "/"),
+    ],
+)
+def test_a_path_keeps_its_empty_segments(raw, path):
+    assert lint.canonical_url(raw).path == path
+
+
+def test_a_doubled_slash_is_not_the_signup_path():
+    earnfm = lint.provider_of(service_with("earnfm", EARNFM_SIGNUP, "https://app.earn.fm/#/payout"), REAL_RULES)
+    assert lint.check_signup_field("w", EARNFM_SIGNUP, earnfm) == []
+    assert lint.check_signup_field("w", "https://earn.fm//ref/CODE1234", earnfm)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        # The documented route on another HTTP path than its evidence.
+        "https://app.earn.fm/account#/payout",
+        "https://app.earn.fm//#/payout",
+        # "#/" on a deep path is a route nobody documented.
+        "https://app.earn.fm/account#/",
+    ],
+)
+def test_a_spa_route_holds_only_on_its_evidenced_path(url):
+    assert service_check(service_with("earnfm", EARNFM_SIGNUP, url), REAL_RULES), url
+
+
+def test_a_deep_path_with_an_empty_route_needs_evidence():
+    assert service_check({**HONEYGAIN, "cashout": {"dashboard_url": "https://dashboard.honeygain.com/payout#/"}})
+    assert service_check({**HONEYGAIN, "cashout": {"dashboard_url": "https://dashboard.honeygain.com/payout"}}) == []
+
+
+@pytest.mark.parametrize(
+    ("query", "bad"),
+    [
+        ("view=refresh", False),
+        ("tab=joined&sort=preferences", False),
+        ("ref=OTHER", True),
+        ("sca_ref=1", True),
+        ("referralCode=X", True),
+        ("inviteCode=X", True),
+        ("next=/sign-up", True),
+        ("signUp", True),
+        ("x=1&r%65f=OTHER", True),
+    ],
+)
+def test_a_query_is_read_word_by_word(query, bad):
+    for url in (f"https://dashboard.honeygain.com/payout?{query}", f"https://app.earn.fm/#/payout?{query}"):
+        slug = "earnfm" if "earn.fm" in url else "honeygain"
+        service = (
+            service_with(slug, EARNFM_SIGNUP, url)
+            if slug == "earnfm"
+            else {**HONEYGAIN, "cashout": {"dashboard_url": url}}
+        )
+        assert bool(service_check(service, REAL_RULES)) is bad, url
+
+
+def test_a_repeated_slug_fails_and_both_files_are_linted(tmp_path):
+    (tmp_path / "_i18n").mkdir()
+    shutil.copy(ROOT / "services" / lint.RULES_FILE, tmp_path)
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    bad = {**HONEYGAIN, "description": "Open dashboard.honeygain.com."}
+    (tmp_path / "a" / "honeygain.yml").write_text(yaml.safe_dump(bad), encoding="utf-8")
+    (tmp_path / "b" / "honeygain.yml").write_text(yaml.safe_dump(HONEYGAIN), encoding="utf-8")
+    found, _ = lint.lint(tmp_path)
+    assert any("a/honeygain.yml" in line and "b/honeygain.yml" in line for line in found), found
+    assert any(line.startswith("a/honeygain.yml ") for line in found), found
+
+
+def test_a_citation_attribute_split_over_two_lines_fails(tmp_path):
+    js = HELPER + 'const a = 1;\nx = `<button data-url="\n  ${escapeHtml(item.source)}">`;\n'
+    found = lint.check_renderers(web_app(tmp_path, js))
+    line = HELPER.count("\n") + 2
+    assert any(f"app.js:{line}: renders a citation without citationLink()" in f for f in found), found
