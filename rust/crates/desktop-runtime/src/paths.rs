@@ -72,9 +72,8 @@ pub fn resolve_app_dir_and_override_for(
     env: &BTreeMap<String, String>,
 ) -> Result<(PathBuf, Option<PathBuf>), String> {
     let explicit = if let Some(dir) = cli_data_dir {
-        let trimmed = dir.to_string_lossy().trim().to_owned();
-        if !trimmed.is_empty() {
-            Some(PathBuf::from(trimmed))
+        if !dir.to_string_lossy().trim().is_empty() {
+            Some(dir.to_path_buf())
         } else {
             None
         }
@@ -83,8 +82,7 @@ pub fn resolve_app_dir_and_override_for(
     }
     .or_else(|| {
         env.get(DATA_DIR_ENV)
-            .map(|v| v.trim())
-            .filter(|v| !v.is_empty())
+            .filter(|v| !v.trim().is_empty())
             .map(PathBuf::from)
     });
 
@@ -94,7 +92,7 @@ pub fn resolve_app_dir_and_override_for(
         let mut env_without_override = env.clone();
         env_without_override.remove(DATA_DIR_ENV);
         let is_default = resolve_app_dir_for(os, None, &env_without_override)
-            .map(|def| same_path_normalized(&chosen, &def))
+            .map(|def| same_path_normalized_for(&chosen, &def, os))
             .unwrap_or(false);
         let custom = if is_default {
             None
@@ -116,17 +114,15 @@ pub fn resolve_app_dir_for(
     cli_data_dir: Option<&Path>,
     env: &BTreeMap<String, String>,
 ) -> Result<PathBuf, String> {
-    if let Some(dir) = cli_data_dir {
-        let trimmed = dir.to_string_lossy().trim().to_owned();
-        if !trimmed.is_empty() {
-            return Ok(PathBuf::from(trimmed));
-        }
+    if let Some(dir) = cli_data_dir
+        && !dir.to_string_lossy().trim().is_empty()
+    {
+        return Ok(dir.to_path_buf());
     }
-    if let Some(override_dir) = env.get(DATA_DIR_ENV) {
-        let trimmed = override_dir.trim();
-        if !trimmed.is_empty() {
-            return Ok(PathBuf::from(trimmed));
-        }
+    if let Some(override_dir) = env.get(DATA_DIR_ENV)
+        && !override_dir.trim().is_empty()
+    {
+        return Ok(PathBuf::from(override_dir));
     }
 
     match os {
@@ -218,13 +214,15 @@ fn safe_data_dir_with_marker(
             dir.display()
         ));
     }
-    if let Some(home_dir) = home
-        && same_path_normalized(dir, home_dir)
-    {
-        return Err(format!(
-            "refusing to delete the user home folder: {}",
-            dir.display()
-        ));
+    if let Some(home_dir) = home {
+        if same_path_normalized_for(dir, home_dir, TargetOs::current())
+            || paths_refer_to_same_existing_entry(dir, home_dir)?
+        {
+            return Err(format!(
+                "refusing to delete the user home folder: {}",
+                dir.display()
+            ));
+        }
     }
     if require_marker && dir.exists() {
         let has_config = dir.join("config.json").is_file();
@@ -284,22 +282,63 @@ fn is_root_any_os(path: &Path) -> bool {
     !has_normal
 }
 
-fn same_path_normalized(a: &Path, b: &Path) -> bool {
-    let na = normalize_for_compare(a);
-    let nb = normalize_for_compare(b);
-    #[cfg(target_os = "windows")]
-    {
+fn paths_refer_to_same_existing_entry(a: &Path, b: &Path) -> Result<bool, String> {
+    let ca = match std::fs::canonicalize(a) {
+        Ok(p) => Some(p),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            return Err(format!(
+                "refusing deletion because target path {} cannot be resolved: {e}",
+                a.display()
+            ));
+        }
+    };
+    let cb = match std::fs::canonicalize(b) {
+        Ok(p) => Some(p),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            return Err(format!(
+                "refusing deletion because home path {} cannot be resolved: {e}",
+                b.display()
+            ));
+        }
+    };
+    Ok(matches!((ca, cb), (Some(pa), Some(pb)) if pa == pb))
+}
+
+fn same_path_normalized_for(a: &Path, b: &Path, os: TargetOs) -> bool {
+    let na = normalize_for_compare(a, os);
+    let nb = normalize_for_compare(b, os);
+    if os == TargetOs::Windows {
         na.eq_ignore_ascii_case(&nb)
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
+    } else {
         na == nb
     }
 }
 
-fn normalize_for_compare(p: &Path) -> String {
-    p.to_string_lossy()
-        .replace('\\', "/")
-        .trim_end_matches('/')
-        .to_owned()
+fn normalize_for_compare(p: &Path, os: TargetOs) -> String {
+    let raw = p.to_string_lossy();
+    let unified = if os == TargetOs::Windows {
+        raw.replace('\\', "/")
+    } else {
+        raw.into_owned()
+    };
+    let mut collapsed = String::with_capacity(unified.len());
+    let mut prev_slash = false;
+    for ch in unified.chars() {
+        if ch == '/' {
+            if !prev_slash {
+                collapsed.push('/');
+                prev_slash = true;
+            }
+        } else {
+            collapsed.push(ch);
+            prev_slash = false;
+        }
+    }
+    if collapsed.len() > 1 {
+        collapsed.trim_end_matches('/').to_owned()
+    } else {
+        collapsed
+    }
 }

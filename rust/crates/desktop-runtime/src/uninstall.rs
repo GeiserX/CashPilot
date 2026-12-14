@@ -665,29 +665,43 @@ pub fn run_uninstall(
             ));
         } else {
             let home = hooks.user_home();
-            match safe_data_dir_for_delete(app_dir, home.as_deref()) {
-                Err(err) => report
-                    .failures
-                    .push(format!("refused to delete unsafe data folder: {err}")),
-                Ok(()) => {
-                    match delete_all_keychain_secrets(keychain) {
-                        Ok(()) => report
-                            .lines
-                            .push("Removed saved keychain entries.".to_owned()),
-                        Err(err) => report
-                            .failures
-                            .push(format!("failed to remove keychain entries: {err}")),
-                    }
-                    match hooks.remove_dir_all(app_dir) {
-                        Ok(()) => report
-                            .lines
-                            .push(format!("Deleted data folder: {}", app_dir.display())),
-                        Err(err) => report.failures.push(format!(
-                            "failed to delete data folder {}: {err}",
-                            app_dir.display()
-                        )),
-                    }
+            match fs::symlink_metadata(app_dir) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    report.lines.push(format!(
+                        "Data folder does not exist (no-op; keeping shared keychain entries): {}",
+                        app_dir.display()
+                    ));
                 }
+                Err(e) => {
+                    report.failures.push(format!(
+                        "refused to delete unreadable data folder {}: {e}",
+                        app_dir.display()
+                    ));
+                }
+                Ok(_) => match safe_data_dir_for_delete(app_dir, home.as_deref()) {
+                    Err(err) => report
+                        .failures
+                        .push(format!("refused to delete unsafe data folder: {err}")),
+                    Ok(()) => {
+                        match delete_all_keychain_secrets(keychain) {
+                            Ok(()) => report
+                                .lines
+                                .push("Removed saved keychain entries.".to_owned()),
+                            Err(err) => report
+                                .failures
+                                .push(format!("failed to remove keychain entries: {err}")),
+                        }
+                        match hooks.remove_dir_all(app_dir) {
+                            Ok(()) => report
+                                .lines
+                                .push(format!("Deleted data folder: {}", app_dir.display())),
+                            Err(err) => report.failures.push(format!(
+                                "failed to delete data folder {}: {err}",
+                                app_dir.display()
+                            )),
+                        }
+                    }
+                },
             }
         }
     } else {

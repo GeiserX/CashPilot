@@ -283,11 +283,11 @@ impl fmt::Debug for NativeRegistryEntry {
 /// Load `<appDir>/native/state.json` in Go's real `{"entries": {...}}` format.
 pub fn load_native_registry(app_dir: &Path) -> Result<Option<NativeRegistry>, String> {
     let path = app_dir.join("native").join("state.json");
-    if !path.exists() {
-        return Ok(None);
-    }
-    let raw =
-        fs::read_to_string(&path).map_err(|e| format!("failed to read native/state.json: {e}"))?;
+    let raw = match fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("failed to read native/state.json: {e}")),
+    };
     let reg: NativeRegistry = serde_json::from_str(&raw).map_err(|_| {
         "failed to parse native/state.json: invalid JSON format or field type".to_owned()
     })?;
@@ -343,9 +343,153 @@ pub fn read_native_entry_env(
     Ok(entry.env.clone())
 }
 
+struct StagingFileGuard {
+    path: Option<std::path::PathBuf>,
+}
+
+impl StagingFileGuard {
+    fn new(path: std::path::PathBuf) -> Self {
+        Self { path: Some(path) }
+    }
+
+    fn disarm(&mut self) {
+        self.path = None;
+    }
+}
+
+impl Drop for StagingFileGuard {
+    fn drop(&mut self) {
+        if let Some(p) = self.path.take() {
+            let _ = fs::remove_file(p);
+        }
+    }
+}
+
+/// Format a protected, owner-only Windows SDDL security descriptor for private secret files:
+/// `D:P(A;;FA;;;{user_sid})` blocks inherited ACEs (`P`) and grants Full Access only to `user_sid`.
+#[cfg(any(windows, test))]
+pub(crate) fn windows_private_file_sddl(user_sid: &str) -> String {
+    format!("D:P(A;;FA;;;{user_sid})")
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn create_private_windows_file(path: &Path) -> std::io::Result<fs::File> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::{FromRawHandle, RawHandle};
+    use std::ptr;
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, INVALID_HANDLE_VALUE, LocalFree,
+    };
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+        SDDL_REVISION_1,
+    };
+    use windows_sys::Win32::Security::{
+        GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+        TokenUser,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    // 1. Read the current process user SID.
+    let mut token = ptr::null_mut();
+    let ok = unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut needed: u32 = 0;
+    unsafe {
+        GetTokenInformation(token, TokenUser, ptr::null_mut(), 0, &mut needed);
+    }
+    if needed == 0 {
+        let err = std::io::Error::last_os_error();
+        unsafe { CloseHandle(token) };
+        return Err(err);
+    }
+    let mut buf = vec![0u8; needed as usize];
+    let ok = unsafe {
+        GetTokenInformation(
+            token,
+            TokenUser,
+            buf.as_mut_ptr().cast(),
+            needed,
+            &mut needed,
+        )
+    };
+    unsafe { CloseHandle(token) };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+
+    let token_user = unsafe { &*(buf.as_ptr().cast::<TOKEN_USER>()) };
+    let mut sid_wstr: *mut u16 = ptr::null_mut();
+    let ok = unsafe { ConvertSidToStringSidW(token_user.User.Sid, &mut sid_wstr) };
+    if ok == 0 || sid_wstr.is_null() {
+        return Err(std::io::Error::last_os_error());
+    }
+    let sid_str = unsafe {
+        let mut len = 0usize;
+        while *sid_wstr.add(len) != 0 {
+            len += 1;
+        }
+        let s = String::from_utf16_lossy(std::slice::from_raw_parts(sid_wstr, len));
+        LocalFree(sid_wstr.cast());
+        s
+    };
+
+    // 2. Build a protected DACL granting Full Access ONLY to the current user SID.
+    let sddl = windows_private_file_sddl(&sid_str);
+    let sddl_wide: Vec<u16> = OsStr::new(&sddl).encode_wide().chain(Some(0)).collect();
+    let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
+    let ok = unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl_wide.as_ptr(),
+            SDDL_REVISION_1,
+            &mut sd,
+            ptr::null_mut(),
+        )
+    };
+    if ok == 0 || sd.is_null() {
+        return Err(std::io::Error::last_os_error());
+    }
+
+    let sa = SECURITY_ATTRIBUTES {
+        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: sd,
+        bInheritHandle: 0,
+    };
+    let path_wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let handle = unsafe {
+        CreateFileW(
+            path_wide.as_ptr(),
+            FILE_GENERIC_READ | FILE_GENERIC_WRITE,
+            0,
+            &sa,
+            CREATE_NEW,
+            FILE_ATTRIBUTE_NORMAL,
+            ptr::null_mut(),
+        )
+    };
+    let create_err = if handle == INVALID_HANDLE_VALUE {
+        unsafe { GetLastError() }
+    } else {
+        0
+    };
+    unsafe { LocalFree(sd.cast()) };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(std::io::Error::from_raw_os_error(create_err as i32));
+    }
+    Ok(unsafe { fs::File::from_raw_handle(handle as RawHandle) })
+}
+
 /// Atomically write a private 0600 file:
 /// - uses a unique per-write temp filename (pid + counter) so concurrent writers never collide;
-/// - explicitly sets 0600 on Unix;
+/// - explicitly sets 0600 on Unix and a protected owner-only DACL on Windows;
+/// - removes the staging file on any write, sync, or rename error;
 /// - fsyncs the file and (on Unix) its parent directory;
 /// - on Windows, retries `fs::rename` briefly on sharing violations (matching Go `renameReplacing`).
 pub(crate) fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
@@ -374,11 +518,13 @@ pub(crate) fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<
             .create_new(true)
             .mode(0o600)
             .open(&tmp)?;
+        let mut guard = StagingFileGuard::new(tmp.clone());
         f.set_permissions(fs::Permissions::from_mode(0o600))?;
         f.write_all(data)?;
         f.sync_all()?;
         drop(f);
         fs::rename(&tmp, path)?;
+        guard.disarm();
         if let Some(parent) = path.parent()
             && let Ok(dir) = fs::File::open(parent)
         {
@@ -386,16 +532,16 @@ pub(crate) fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<
         }
     }
 
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
         use std::io::Write;
-        let mut f = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)?;
-        f.write_all(data)?;
-        f.sync_all()?;
-        drop(f);
+        let f = create_private_windows_file(&tmp)?;
+        let mut guard = StagingFileGuard::new(tmp.clone());
+        {
+            let mut f = f;
+            f.write_all(data)?;
+            f.sync_all()?;
+        }
         let mut last_err = None;
         for attempt in 0..8 {
             match fs::rename(&tmp, path) {
@@ -413,10 +559,41 @@ pub(crate) fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<
             }
         }
         if let Some(err) = last_err {
-            let _ = fs::remove_file(&tmp);
             return Err(err);
         }
+        guard.disarm();
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    {
+        use std::io::Write;
+        let f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
+        let mut guard = StagingFileGuard::new(tmp.clone());
+        {
+            let mut f = f;
+            f.write_all(data)?;
+            f.sync_all()?;
+        }
+        fs::rename(&tmp, path)?;
+        guard.disarm();
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn r1_m02_windows_private_sddl_is_protected_and_owner_only() {
+        let sddl = windows_private_file_sddl("S-1-5-21-1000-2000-3000-1001");
+        assert_eq!(sddl, "D:P(A;;FA;;;S-1-5-21-1000-2000-3000-1001)");
+        assert!(sddl.starts_with("D:P("), "DACL must be protected (no inheritance)");
+        assert!(!sddl.contains("WD"), "must not grant access to Everyone");
+        assert!(!sddl.contains("BU"), "must not grant access to Builtin Users");
+    }
 }
