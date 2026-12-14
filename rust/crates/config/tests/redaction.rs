@@ -300,24 +300,6 @@ impl Walker<'_> {
                                 self.file
                             ));
                         }
-                    } else if name == "as"
-                        && let Some(proc_macro2::TokenTree::Ident(next)) = trees.get(idx + 1)
-                        && matches!(unraw(next).as_str(), "Debug" | "fmt")
-                    {
-                        let line = next.span().start().line;
-                        self.out.renames.push(format!(
-                            "{}:{line}: macro body renames to `{}`",
-                            self.file,
-                            unraw(next)
-                        ));
-                    } else if matches!(name.as_str(), "Debug" | "fmt")
-                        && let Some(proc_macro2::TokenTree::Ident(next)) = trees.get(idx + 1)
-                        && unraw(next) == "as"
-                    {
-                        let line = id.span().start().line;
-                        self.out
-                            .renames
-                            .push(format!("{}:{line}: macro body renames `{name}`", self.file));
                     }
                 }
                 proc_macro2::TokenTree::Punct(p) if p.as_char() == '#' => {
@@ -964,6 +946,33 @@ fn the_debug_discovery_handles_bool_cfg_attr_predicates_and_fails_closed() {
 }
 
 #[test]
+fn the_debug_discovery_fails_closed_on_unparseable_derive() {
+    let mut debugs = Debugs::default();
+    discover("planted.rs", &[], "#[derive(123)]\nstruct X;", &mut debugs);
+    assert!(
+        debugs.unwalked.len() == 1 && debugs.unwalked[0].contains("planted.rs:1"),
+        "expected fail-closed error at planted.rs:1 for `#[derive(123)]`, got {:?}",
+        debugs.unwalked
+    );
+}
+
+#[test]
+fn the_debug_discovery_fails_closed_on_unparseable_mod_cfg_attr() {
+    let mut debugs = Debugs::default();
+    discover(
+        "planted.rs",
+        &[],
+        "#[cfg_attr(true, 123)]\nmod x {}",
+        &mut debugs,
+    );
+    assert!(
+        debugs.unwalked.len() == 1 && debugs.unwalked[0].contains("planted.rs:1"),
+        "expected fail-closed error at planted.rs:1 for `#[cfg_attr(true, 123)] mod`, got {:?}",
+        debugs.unwalked
+    );
+}
+
+#[test]
 fn the_debug_discovery_refuses_hidden_shapes_in_macro_bodies() {
     for (planted, expected_loc) in [
         (
@@ -1010,6 +1019,7 @@ fn the_debug_discovery_refuses_hidden_shapes_in_macro_bodies() {
     for clean in [
         "macro_rules! ok { () => { const S: &str = include_str!(\"a.txt\"); const B: &[u8] = include_bytes!(\"a.bin\"); }; }",
         "format!(\"{}\", shown_path(path));",
+        "macro_rules! delegate_debug { ($t:ty) => { impl fmt::Debug for Wrap<$t> { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { <$t as fmt::Debug>::fmt(&self.0, f) } } }; }",
     ] {
         let mut debugs = Debugs::default();
         discover("planted.rs", &[], clean, &mut debugs);
