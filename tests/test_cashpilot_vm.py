@@ -2300,6 +2300,74 @@ systemctl() { echo "systemctl $*" >>"$LOG"; }
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
+@pytest.mark.parametrize("bin_", ["absent", "folder"])
+def test_a_server_install_writes_bin_as_a_file_or_stops(tmp_path, bin_):
+    # The guest's units run $BIN. A folder there would take the script inside
+    # it and pass, and the units would run nothing: the install stops before
+    # it writes them.
+    owner = str(os.getuid() or 65534)
+    body = (
+        _INSTALL_STUBS
+        + r"""
+[ "$4" = absent ] || mkdir "$BIN"
+resolve_ui() { UI_IP=192.168.1.5; UI_PORT=8080; }; check_net_free() { :; }; pick_host_port() { HOST_PORT=18081; }
+ip() {
+  case "$*" in
+    "-4 -o addr show") echo "2: eth0    inet 192.168.1.10/24 brd 192.168.1.255 scope global eth0" ;;
+    "-4 route get 192.168.1.5") echo "192.168.1.5 dev eth0 src 192.168.1.10 uid 0" ;;
+    "-4 route show table all") echo "default via 192.168.1.1 dev eth0" ;;
+  esac
+  true
+}
+curl() { :; }; install_failed() { :; }
+rc=0; ( CASHPILOT_API_KEY=0123456789abcdef0123 cmd_install --ui http://192.168.1.5:8080 --yes >/dev/null 2>"$T/err" ) || rc=$?
+echo "rc=$rc"
+grep -qx svc_install "$LOG" && echo UNITS-WRITTEN
+[ -f "$BIN" ] && [ -x "$BIN" ] && echo BIN-RUNS
+grep -q "could not write $BIN" "$T/err" && echo SAID-SO
+true
+"""
+    )
+    out = _ok(_desktop(body, owner, str(SCRIPT), str(tmp_path), bin_, detached=True)).splitlines()
+    if bin_ == "absent":
+        # The control: the same install gets past $BIN to the units.
+        assert {"UNITS-WRITTEN", "BIN-RUNS"} <= set(out), out
+    else:
+        assert out[0] != "rc=0" and "SAID-SO" in out, out
+        assert "UNITS-WRITTEN" not in out and "BIN-RUNS" not in out, out
+
+
+@pytest.mark.skipif(
+    os.path.exists("/boot/config") or os.path.exists("/usr/local/emhttp"),
+    reason="an Unraid host: unraid_boot's hooks and cron line would land in its real folders",
+)
+@pytest.mark.parametrize("bin_", ["absent", "folder"])
+def test_an_unraid_boot_writes_bin_as_a_file_before_its_hooks_run_it(bin_):
+    # Each boot puts $BIN back from the flash copy, then the array hooks and
+    # the cron line that run it. A folder at $BIN would take the copy inside
+    # it and pass, and every hook would run nothing.
+    body = r"""
+CONF_DIR=$T/conf; mkdir -p "$CONF_DIR"; printf '#!/bin/bash\n' >"$CONF_DIR/cashpilot-vm"
+[ "$1" = absent ] || mkdir "$BIN"
+# The hooks' folders are never made, so nothing is written outside $T.
+mkdir() { echo "mkdir $*" >>"$T/calls"; }; chmod() { :; }; update_cron() { echo update_cron >>"$T/calls"; }
+rc=0; (unraid_boot) 2>"$T/err" || rc=$?
+echo "rc=$rc"
+[ -f "$BIN" ] && [ -x "$BIN" ] && echo BIN-RUNS
+grep -q "could not write $BIN" "$T/err" && echo SAID-SO
+grep -q '^mkdir ' "$T/calls" 2>/dev/null && echo HOOKS
+grep -qx update_cron "$T/calls" 2>/dev/null && echo CRON
+true
+"""
+    out = _ok(_desktop(body, bin_)).splitlines()
+    want = {
+        "absent": ["rc=0", "BIN-RUNS", "HOOKS", "CRON"],
+        "folder": ["rc=1", "SAID-SO"],
+    }[bin_]
+    assert out == want, out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
 @pytest.mark.parametrize("first", ["none", "finished", "configured", "removing"])
 def test_a_second_desktop_install_checks_again_under_the_install_lock(tmp_path, first):
     # Two installs pass preflight; the first takes the lock, finishes and

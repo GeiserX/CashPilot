@@ -2826,7 +2826,7 @@ unraid_install() {
 # event hooks and the cron line are put back each time. The guest starts when
 # the array (which holds its disk) is mounted, and stops before it unmounts.
 unraid_boot() {
-  install -m 755 "$CONF_DIR/cashpilot-vm" "$BIN"
+  put_command "$CONF_DIR/cashpilot-vm" "$BIN" || die "could not write $BIN, so the guest's hooks and guard are not set up"
   mkdir -p "$UNRAID_EVENT_DIR/disks_mounted" "$UNRAID_EVENT_DIR/unmounting_disks"
   printf '#!/bin/bash\n%s start >/dev/null 2>&1 &\n' "$BIN" >"$UNRAID_EVENT_DIR/disks_mounted/cashpilot-vm"
   printf '#!/bin/bash\n%s stop\n' "$BIN" >"$UNRAID_EVENT_DIR/unmounting_disks/cashpilot-vm"
@@ -3023,7 +3023,7 @@ desktop_persist_first() {
   # Each to its exact path (-T): a folder there would take the file inside it
   # and pass, and the folder below would then block the next install with no
   # command to undo it.
-  install -T -m 755 "$self" "$BIN" || die "could not write $BIN; nothing else was changed"
+  put_command "$self" "$BIN" || die "could not write $BIN; nothing else was changed"
   render_wrapper >"$WRAPPER.new"
   chmod 0755 "$WRAPPER.new"
   mv -fT "$WRAPPER.new" "$WRAPPER" || die "could not write $WRAPPER; nothing else was changed"
@@ -3372,6 +3372,11 @@ desktop_undo_command() {
 # A file that runs as a command. -x alone also takes a folder, which can be
 # entered but not run.
 is_command() { [ -f "$1" ] && [ -x "$1" ]; }
+
+# Writes the script at SRC as the command at DEST, mode 755. To that exact
+# path (-T): a folder there would take the file inside it and pass. Fails
+# unless DEST is then a file that runs.
+put_command() { install -T -m 755 "$1" "$2" && is_command "$2"; }
 
 # This script's own file, when it runs from one (sudo bash cashpilot-vm ...).
 # Fails otherwise: run from a pipe or a string, $0 names the shell (bash), and
@@ -3920,7 +3925,7 @@ EOF
   if ! is_desktop; then
     local self
     self=$(self_file) || die "run this script from its file (sudo bash cashpilot-vm install ...), not from a pipe"
-    install -m 755 "$self" "$BIN"
+    put_command "$self" "$BIN" || die "could not write $BIN, which the guest's units run"
   fi
   svc_install
   if is_desktop; then
