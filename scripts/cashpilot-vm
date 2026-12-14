@@ -4446,7 +4446,13 @@ cmd_status() {
 desktop_stop() {
   local rc=0 i state=""
   nsx ip link set "$TAP" down 2>/dev/null || true
-  link_lock 120 || rc=1
+  # Without the fence lock, the marker and the unit's stop are not written:
+  # a Start under the lock between them would be undone by a stop job that
+  # arrives after it. The link stays down until the next guard pass.
+  if ! link_lock 120; then
+    warn "the fence lock could not be taken, so nothing was recorded and the guest's link is down only until the next guard pass; try Stop again in a minute"
+    return 1
+  fi
   # A disk that takes no marker: under /run, so the guard keeps the link
   # down while the unit stops; the unit is disabled, so it stays down at boot.
   if ! { : >"$STATE/stopped"; } 2>/dev/null; then

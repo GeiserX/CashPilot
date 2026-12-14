@@ -7667,6 +7667,32 @@ rc=0; desktop_stop || rc=$?; echo "rc=$rc"
 
 
 @needs_flock
+@pytest.mark.parametrize("lock", ["held", "times-out"])
+def test_a_desktop_stop_without_the_fence_lock_writes_no_marker_and_no_unit_job(lock):
+    # Stop and Start write the marker and ask systemd for the unit under the
+    # fence lock, so the last one wins. A Stop that cannot take the lock
+    # lowers the link and fails: no marker, no stop job a Start could race.
+    body = r"""
+LOCK=$1; log() { :; }; warn() { :; }; write_status() { :; }; link_cut() { :; }; sleep() { :; }
+nsx() { echo "nsx $*" >>"$T/calls"; }
+systemctl() { echo "systemctl $*" >>"$T/calls"; [ "$1" != show ] || echo inactive; }
+[ "$LOCK" = held ] || link_lock() { return 1; }
+rc=0; desktop_stop || rc=$?
+echo "rc=$rc marker=$([ -e "$STATE/stopped" ] || [ -e "$RUN_DIR/stopped" ] && echo yes || echo no)"
+grep -v ' show ' "$T/calls"
+"""
+    out = _ok(_desktop(body, lock)).splitlines()
+    if lock == "held":
+        assert out == [
+            "rc=0 marker=yes",
+            "nsx ip link set cpvm-tap down",
+            "systemctl disable -q --now --no-block cashpilot-vm.service",
+        ], out
+    else:
+        assert out == ["rc=1 marker=no", "nsx ip link set cpvm-tap down"], out
+
+
+@needs_flock
 @pytest.mark.parametrize(
     ("stop", "load", "want"), [("ok", "loaded", 0), ("fails", "loaded", 1), ("fails", "not-found", 0)]
 )
