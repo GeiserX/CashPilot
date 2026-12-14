@@ -465,3 +465,104 @@ fn cr8_fifo_at_db_path_is_refused_without_hanging() {
     );
     assert!(!dir.path().join(FERNET_KEY_FILENAME).exists());
 }
+
+/// F1: Concurrent processes/threads racing on an empty `.fernet_key` file must converge on the
+/// exact same key so every caller can decrypt tokens minted by any other caller.
+#[test]
+fn f1_concurrent_replace_empty_key_file_converges_on_single_key() {
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+
+    const ROUNDS: usize = 20;
+    const THREADS: usize = 8;
+
+    for round in 0..ROUNDS {
+        let dir = tempdir().unwrap();
+        let key_file = dir.path().join(FERNET_KEY_FILENAME);
+        let db_path = dir.path().join(SERVER_DB_FILENAME);
+        fs::write(&key_file, "").unwrap();
+
+        let barrier = Arc::new(Barrier::new(THREADS));
+        let mut handles = Vec::with_capacity(THREADS);
+        for _ in 0..THREADS {
+            let b = Arc::clone(&barrier);
+            let data_dir = dir.path().to_path_buf();
+            let db = db_path.clone();
+            handles.push(thread::spawn(move || {
+                b.wait();
+                resolve_fernet_key_for_db(&data_dir, &db, None, None, false, false)
+                    .expect("resolve_fernet_key_for_db must succeed")
+                    .key
+            }));
+        }
+
+        let keys: Vec<FernetKey> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        let token = keys[0].encrypt(b"race-check-payload").unwrap();
+        let on_disk = FernetKey::from_base64(fs::read_to_string(&key_file).unwrap().trim())
+            .expect("on-disk key must be valid");
+        for (idx, k) in keys.iter().enumerate() {
+            assert_eq!(
+                k, &on_disk,
+                "round {round} thread {idx} diverged from on-disk key"
+            );
+            assert_eq!(
+                k.decrypt(&token).unwrap(),
+                b"race-check-payload",
+                "round {round} thread {idx} failed to decrypt token from thread 0"
+            );
+        }
+    }
+}
+
+/// F2: Key parsing accepts padded (44-char), unpadded (43-char), and non-zero trailing-bits
+/// URL-safe base64 keys (matching Python's Fernet), while refusing 31-byte and 33-byte keys.
+#[test]
+fn f2_key_parsing_accepts_unpadded_and_trailing_bits_and_refuses_wrong_lengths() {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::URL_SAFE;
+    use sha2::{Digest, Sha256};
+
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+    let raw32: [u8; 32] = Sha256::digest(b"cashpilot-f2-fernet-key-v1").into();
+    let padded = URL_SAFE.encode(raw32);
+    assert_eq!(padded.len(), 44);
+    assert!(padded.ends_with('='));
+
+    let unpadded = padded.trim_end_matches('=');
+    assert_eq!(unpadded.len(), 43);
+
+    // Flip the lowest trailing bit of the 43rd base64 character (32 bytes = 256 bits,
+    // 43 chars = 258 bits, so the bottom 2 bits of char 43 are trailing bits).
+    let last_byte = *unpadded.as_bytes().last().unwrap();
+    let idx = ALPHABET.iter().position(|&b| b == last_byte).unwrap();
+    let alt_char = ALPHABET[idx ^ 1] as char;
+    let trailing_unpadded = format!("{}{}", &unpadded[..42], alt_char);
+    let trailing_padded = format!("{trailing_unpadded}=");
+
+    let k_padded = FernetKey::from_base64(&padded).expect("padded 44-char key must parse");
+    let k_unpadded = FernetKey::from_base64(unpadded).expect("unpadded 43-char key must parse");
+    let k_trailing_padded =
+        FernetKey::from_base64(&trailing_padded).expect("trailing-bits padded key must parse");
+    let k_trailing_unpadded =
+        FernetKey::from_base64(&trailing_unpadded).expect("trailing-bits unpadded key must parse");
+
+    assert_eq!(k_unpadded, k_padded);
+    assert_eq!(k_trailing_padded, k_padded);
+    assert_eq!(k_trailing_unpadded, k_padded);
+
+    // 31-byte and 33-byte decoded keys must still be refused
+    let key31 = URL_SAFE.encode(&raw32[..31]);
+    assert!(matches!(
+        FernetKey::from_base64(&key31),
+        Err(FernetError::InvalidKey(_))
+    ));
+    let mut raw33 = [0u8; 33];
+    raw33[..32].copy_from_slice(&raw32);
+    raw33[32] = 0x5a;
+    let key33 = URL_SAFE.encode(raw33);
+    assert!(matches!(
+        FernetKey::from_base64(&key33),
+        Err(FernetError::InvalidKey(_))
+    ));
+}
