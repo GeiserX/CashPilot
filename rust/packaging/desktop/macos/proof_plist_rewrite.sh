@@ -22,29 +22,45 @@ trap cleanup EXIT
 
 mkdir -p "$HOME/Library/LaunchAgents"
 
+xml_escape() {
+    local s="$1"
+    s="${s//&/&amp;}"
+    s="${s//</&lt;}"
+    s="${s//>/&gt;}"
+    s="${s//\"/&quot;}"
+    s="${s//\'/&apos;}"
+    printf '%s' "$s"
+}
+
 write_plist() {
-    local marker="$1"
+    local marker_xml out_xml err_xml label_xml
+    marker_xml="$(xml_escape "$1")"
+    out_xml="$(xml_escape "${WORKDIR}/out.log")"
+    err_xml="$(xml_escape "${WORKDIR}/err.log")"
+    label_xml="$(xml_escape "${LABEL}")"
     cat >"$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>${LABEL}</string>
+    <string>${label_xml}</string>
     <key>ProgramArguments</key>
     <array>
         <string>/bin/sh</string>
         <string>-c</string>
-        <string>echo "\$\$" &gt; "${marker}"; exec /bin/sleep 120</string>
+        <string>echo "\$\$" &gt; "\$1"; exec /bin/sleep 120</string>
+        <string>--</string>
+        <string>${marker_xml}</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
     <key>KeepAlive</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>${WORKDIR}/out.log</string>
+    <string>${out_xml}</string>
     <key>StandardErrorPath</key>
-    <string>${WORKDIR}/err.log</string>
+    <string>${err_xml}</string>
 </dict>
 </plist>
 EOF

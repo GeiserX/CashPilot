@@ -214,27 +214,17 @@ fn run_vm_guard_cmd(dir: &str, once: Option<&str>) -> ExitCode {
     ExitCode::from(2)
 }
 
-fn extract_cli_data_dir_early() -> Option<std::path::PathBuf> {
-    let mut args = std::env::args_os().skip(1);
-    while let Some(arg) = args.next() {
-        let s = arg.to_string_lossy();
-        if s == "--data-dir" {
-            return args.next().map(std::path::PathBuf::from);
-        }
-        if let Some(rest) = s.strip_prefix("--data-dir=") {
-            return Some(std::path::PathBuf::from(rest));
-        }
-    }
-    None
-}
-
 fn main() -> ExitCode {
+    // Parse CLI arguments once so startup process registration and command dispatch
+    // always resolve the exact same `--data-dir` / `-data-dir` directory.
+    let parsed = cli::command(std::env::args_os().skip(1));
+
     // Finding 3: Record this 3.0 process into `.takeover.run/3x-processes.json` as the
     // very first step of `main()` for EVERY mode (window, daemon, --check,
     // --uninstall-cleanup, headless/disposable, and single-instance second process)
     // so a concurrent takeover scan can never mistake us for a 2.x helper.
-    let early_data_dir = extract_cli_data_dir_early();
-    if let Ok(app_dir) = resolve_app_dir(early_data_dir.as_deref())
+    let early_data_dir = parsed.as_ref().ok().and_then(cli::Command::data_dir);
+    if let Ok(app_dir) = resolve_app_dir(early_data_dir)
         && app_dir.exists()
     {
         let _ = takeover::record_current_process_at_startup(&app_dir);
@@ -242,7 +232,7 @@ fn main() -> ExitCode {
 
     // The helper, root jobs and uninstaller also start this executable. Dispatch
     // before touching the webview, the tray or the instance lock.
-    let launch = match cli::command(std::env::args_os().skip(1)) {
+    let launch = match parsed {
         Ok(cli::Command::Window(launch)) => launch,
         #[cfg(feature = "headless")]
         Ok(cli::Command::Disposable) => {

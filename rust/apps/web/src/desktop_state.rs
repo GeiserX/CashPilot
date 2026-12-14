@@ -181,6 +181,28 @@ pub(crate) struct TakeoverBanner {
     pub(crate) detail: String,
 }
 
+/// Presentation decision for the top-level desktop view based on takeover status.
+/// Normal UI (`Done`) is ONLY shown once takeover status is explicitly confirmed `"done"`.
+/// Before status is known (`None`) or while `"pending"`, the normal UI stays hidden.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TakeoverView {
+    Done,
+    Pending(String),
+    Refused { reason: String, detail: String },
+}
+
+pub(crate) fn takeover_view(status: Option<&TakeoverBanner>) -> TakeoverView {
+    match status {
+        Some(s) if s.state == "done" => TakeoverView::Done,
+        Some(s) if s.state == "refused" => TakeoverView::Refused {
+            reason: s.reason.clone(),
+            detail: s.detail.clone(),
+        },
+        Some(s) => TakeoverView::Pending(s.detail.clone()),
+        None => TakeoverView::Pending("Checking CashPilot Desktop status...".to_owned()),
+    }
+}
+
 /// Forward-only merge rule for desktop takeover status updates.
 ///
 /// States only move forward: once `done` or `refused` has been observed, a late
@@ -377,6 +399,35 @@ mod tests {
         assert_eq!(
             merge_takeover_status(Some(refused.clone()), pending),
             refused
+        );
+    }
+
+    #[test]
+    fn takeover_view_hides_normal_ui_until_done() {
+        assert!(matches!(takeover_view(None), TakeoverView::Pending(_)));
+        assert!(matches!(
+            takeover_view(Some(&TakeoverBanner {
+                state: "pending".to_owned(),
+                reason: "in_progress".to_owned(),
+                detail: "Migrating...".to_owned(),
+            })),
+            TakeoverView::Pending(_)
+        ));
+        assert!(matches!(
+            takeover_view(Some(&TakeoverBanner {
+                state: "refused".to_owned(),
+                reason: "backup_missing".to_owned(),
+                detail: "Backup required".to_owned(),
+            })),
+            TakeoverView::Refused { .. }
+        ));
+        assert_eq!(
+            takeover_view(Some(&TakeoverBanner {
+                state: "done".to_owned(),
+                reason: "ok".to_owned(),
+                detail: String::new(),
+            })),
+            TakeoverView::Done
         );
     }
 }

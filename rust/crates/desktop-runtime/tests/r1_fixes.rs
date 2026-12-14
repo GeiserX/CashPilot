@@ -643,8 +643,9 @@ fn r1_minor31_desktop_1x_messages_direct_to_4_0() {
     use cashpilot_desktop_runtime::config::{DesktopConfig, detect_desktop_1x};
     let tmp = TempDir::new().unwrap();
 
+    let value = format!("fixture-{}-{}", "1x", 31);
     let mut cfg = DesktopConfig::default();
-    cfg.raw_fleet_api_key = format!("fixture-{}-{}", "1x", 31);
+    cfg.raw_fleet_api_key = value;
     let msg = detect_desktop_1x(tmp.path(), &cfg).unwrap();
     assert!(msg.contains("2.3.0") && msg.contains("upgrade to 4.0"), "{msg}");
     assert!(!msg.contains("upgrade to 3.0"), "{msg}");

@@ -35,6 +35,23 @@ pub enum Command {
     },
 }
 
+impl Command {
+    /// Return the parsed `--data-dir` / `-data-dir` override for any command that
+    /// accepts one, so startup process registration and command dispatch always
+    /// resolve the exact same data folder.
+    pub fn data_dir(&self) -> Option<&std::path::Path> {
+        match self {
+            Self::Window(launch) => launch.data_dir.as_deref(),
+            Self::Daemon { data_dir }
+            | Self::Check { data_dir, .. }
+            | Self::UninstallCleanup { data_dir, .. } => data_dir.as_deref(),
+            #[cfg(feature = "headless")]
+            Self::Disposable => None,
+            Self::MacVm { .. } | Self::VmGuard { .. } => None,
+        }
+    }
+}
+
 // Service roles not yet implemented in Desktop 3.0. Only fixed names ever
 // reach diagnostics: no paths, role arguments or unrecognized launcher
 // arguments are returned to the caller.

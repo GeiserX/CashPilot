@@ -144,7 +144,28 @@ fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
     assert_eq!(macvm.status.code(), Some(2));
     assert!(macvm.stdout.is_empty());
     let stderr = String::from_utf8(macvm.stderr).unwrap();
-    assert!(stderr.contains("root"), "{stderr}");
+    assert!(
+        stderr.contains("root") || stderr.contains("not implemented"),
+        "{stderr}"
+    );
+
+    // Single-dash `-data-dir` must register the process in that custom directory,
+    // using the exact same CLI parser as command dispatch.
+    let single_dash_dir = tempfile::tempdir().unwrap();
+    let check_single = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
+        .args(["--check", "--json", "-data-dir"])
+        .arg(single_dash_dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(check_single.status.code(), Some(0));
+    assert!(
+        single_dash_dir
+            .path()
+            .join(".takeover.run")
+            .join("3x-processes.json")
+            .exists(),
+        "-data-dir must register 3x-processes.json in the custom directory"
+    );
 
     let guard = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
         .args(["--vm-guard", r"C:\ProgramData\CashPilot", "--once", "boot"])

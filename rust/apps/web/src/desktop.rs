@@ -3,7 +3,9 @@ use super::{
     Header,
     desktop_accounts::{self, Request, Review},
     desktop_pages::{Route, navigation, settings_navigation},
-    desktop_state::{Failure, State, TakeoverBanner, merge_takeover_status},
+    desktop_state::{
+        Failure, State, TakeoverBanner, TakeoverView, merge_takeover_status, takeover_view,
+    },
 };
 use cashpilot_account_ui::ReviewResult;
 use cashpilot_dashboard::Dashboard;
@@ -152,11 +154,35 @@ fn watch_takeover(banner: RwSignal<Option<TakeoverBanner>>) {
             }
         }
 
-        if let Ok(value) = invoke_command("takeover_status").await
-            && let Some(parsed) = parse_takeover_payload(&value)
-            && weak.upgrade().is_some()
-        {
-            apply_takeover_update(banner, parsed);
+        match invoke_command("takeover_status").await {
+            Ok(value) => {
+                if let Some(parsed) = parse_takeover_payload(&value)
+                    && weak.upgrade().is_some()
+                {
+                    apply_takeover_update(banner, parsed);
+                } else if weak.upgrade().is_some() {
+                    apply_takeover_update(
+                        banner,
+                        TakeoverBanner {
+                            state: "refused".to_owned(),
+                            reason: "status_unavailable".to_owned(),
+                            detail: "CashPilot Desktop returned an invalid startup status."
+                                .to_owned(),
+                        },
+                    );
+                }
+            }
+            Err(_) if weak.upgrade().is_some() => {
+                apply_takeover_update(
+                    banner,
+                    TakeoverBanner {
+                        state: "refused".to_owned(),
+                        reason: "status_unavailable".to_owned(),
+                        detail: "Could not read CashPilot Desktop startup status.".to_owned(),
+                    },
+                );
+            }
+            Err(_) => {}
         }
     });
 }
@@ -399,21 +425,21 @@ pub(super) fn app() -> impl IntoView {
     });
     view! {
         <Header/>
-        {move || match takeover.get() {
-            Some(status) if status.state == "refused" => view! {
+        {move || match takeover_view(takeover.get().as_ref()) {
+            TakeoverView::Refused { reason, detail } => view! {
                 <div id="cp-screen" role="alert" lang="en" tabindex="-1">
                     <h1>"CashPilot Desktop startup refused"</h1>
-                    <p>{format!("Reason: {}", status.reason)}</p>
-                    <p>{status.detail}</p>
+                    <p>{format!("Reason: {reason}")}</p>
+                    <p>{detail}</p>
                 </div>
             }.into_any(),
-            Some(status) if status.state == "pending" => view! {
+            TakeoverView::Pending(detail) => view! {
                 <div id="cp-screen" role="status" aria-live="polite" lang="en" tabindex="-1">
                     <h1>"Preparing CashPilot Desktop..."</h1>
-                    <p>{status.detail}</p>
+                    <p>{detail}</p>
                 </div>
             }.into_any(),
-            _ => view! {
+            TakeoverView::Done => view! {
                 {move || navigation(locale.get(), route)}
                 <div id="cp-screen" role="group" tabindex="-1" aria-label=move || heading.get()
                     lang=move || route.with(|r| (*r == Route::Accounts).then_some("en"))

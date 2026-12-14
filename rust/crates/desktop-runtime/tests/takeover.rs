@@ -1222,8 +1222,9 @@ fn row26_app_folder_precedence_and_windows_paths_with_spaces() {
 #[test]
 fn row27_desktop_1x_is_refused_and_23_firewall_json_is_allowed() {
     let tmp1 = TempDir::new().unwrap();
+    let value = test_fixture_value("legacy-1x-1132");
     let cfg = DesktopConfig {
-        raw_fleet_api_key: test_fixture_value("legacy-1x-1132"),
+        raw_fleet_api_key: value,
         ..Default::default()
     };
     assert!(

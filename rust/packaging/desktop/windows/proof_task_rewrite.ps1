@@ -88,7 +88,19 @@ try {
     Write-Host "step2: v1 pid=$pidV1 still alive, numericState=$stateAfter, definition updated to v2"
     Write-Host "PASS: Windows Scheduled Task rewrite proof succeeded"
 } finally {
+    $cleanupErrors = @()
     & schtasks /end /tn $taskName 2>$null | Out-Null
+    $endExit = $LASTEXITCODE
+    if ($endExit -ne 0) {
+        $cleanupErrors += "schtasks /end failed with exit code $endExit"
+    }
     & schtasks /delete /tn $taskName /f 2>$null | Out-Null
+    $delExit = $LASTEXITCODE
+    if ($delExit -ne 0) {
+        $cleanupErrors += "schtasks /delete failed with exit code $delExit"
+    }
     Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
+    if ($cleanupErrors.Count -gt 0) {
+        throw ($cleanupErrors -join "; ")
+    }
 }
