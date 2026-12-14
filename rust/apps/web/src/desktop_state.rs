@@ -174,6 +174,34 @@ pub(super) fn content(
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TakeoverBanner {
+    pub(crate) state: String,
+    pub(crate) reason: String,
+    pub(crate) detail: String,
+}
+
+/// Forward-only merge rule for desktop takeover status updates.
+///
+/// States only move forward: once `done` or `refused` has been observed, a late
+/// `pending` update (for example from an in-flight `takeover_status` pull or an
+/// out-of-order `takeover:progress` event) must never overwrite the terminal
+/// state.
+pub(crate) fn merge_takeover_status(
+    current: Option<TakeoverBanner>,
+    incoming: TakeoverBanner,
+) -> TakeoverBanner {
+    match current {
+        Some(existing)
+            if matches!(existing.state.as_str(), "done" | "refused")
+                && incoming.state == "pending" =>
+        {
+            existing
+        }
+        _ => incoming,
+    }
+}
+
 #[cfg(all(test, feature = "ssr"))]
 mod tests {
     use super::*;
@@ -312,5 +340,43 @@ mod tests {
                 assert!(!updated.contains(text), "unexpected {text}");
             }
         });
+    }
+
+    #[test]
+    fn takeover_status_merge_only_moves_forward_never_regresses_to_pending() {
+        let pending = TakeoverBanner {
+            state: "pending".to_owned(),
+            reason: "in_progress".to_owned(),
+            detail: "Checking...".to_owned(),
+        };
+        let done = TakeoverBanner {
+            state: "done".to_owned(),
+            reason: "ok".to_owned(),
+            detail: String::new(),
+        };
+        let refused = TakeoverBanner {
+            state: "refused".to_owned(),
+            reason: "backup_missing".to_owned(),
+            detail: "Backup required".to_owned(),
+        };
+
+        assert_eq!(merge_takeover_status(None, pending.clone()), pending);
+        assert_eq!(
+            merge_takeover_status(Some(pending.clone()), done.clone()),
+            done
+        );
+        assert_eq!(
+            merge_takeover_status(Some(pending.clone()), refused.clone()),
+            refused
+        );
+        // Late `pending` must NEVER overwrite `done` or `refused`.
+        assert_eq!(
+            merge_takeover_status(Some(done.clone()), pending.clone()),
+            done
+        );
+        assert_eq!(
+            merge_takeover_status(Some(refused.clone()), pending),
+            refused
+        );
     }
 }

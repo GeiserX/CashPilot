@@ -3,7 +3,7 @@ use super::{
     Header,
     desktop_accounts::{self, Request, Review},
     desktop_pages::{Route, navigation, settings_navigation},
-    desktop_state::{Failure, State},
+    desktop_state::{Failure, State, TakeoverBanner, merge_takeover_status},
 };
 use cashpilot_account_ui::ReviewResult;
 use cashpilot_dashboard::Dashboard;
@@ -79,13 +79,6 @@ async fn register_event(event: &str, callback: JsValue) -> Result<Function, JsVa
         .dyn_into()
 }
 
-#[derive(Clone, PartialEq, Eq)]
-struct TakeoverBanner {
-    state: String,
-    reason: String,
-    detail: String,
-}
-
 fn parse_takeover_payload(value: &JsValue) -> Option<TakeoverBanner> {
     let state = Reflect::get(value, &"state".into()).ok()?.as_string()?;
     let reason = Reflect::get(value, &"reason".into())
@@ -115,6 +108,13 @@ impl Drop for TakeoverListeners {
     }
 }
 
+fn apply_takeover_update(banner: RwSignal<Option<TakeoverBanner>>, incoming: TakeoverBanner) {
+    banner.update(|cur| {
+        let next = merge_takeover_status(cur.take(), incoming);
+        *cur = Some(next);
+    });
+}
+
 fn watch_takeover(banner: RwSignal<Option<TakeoverBanner>>) {
     let holder = Rc::new(TakeoverListeners {
         stops: RefCell::new(Vec::new()),
@@ -122,36 +122,41 @@ fn watch_takeover(banner: RwSignal<Option<TakeoverBanner>>) {
     let weak = Rc::downgrade(&holder);
     let _guard = StoredValue::new_local(holder);
 
-    for event_name in ["takeover:progress", "takeover:result"] {
-        let weak_cb = weak.clone();
-        let cb = Closure::<dyn Fn(JsValue)>::new(move |event: JsValue| {
-            if weak_cb.upgrade().is_none() {
-                return;
-            }
-            if let Ok(payload) = Reflect::get(&event, &"payload".into())
-                && let Some(parsed) = parse_takeover_payload(&payload)
-            {
-                banner.set(Some(parsed));
-            }
-        });
-        let weak_reg = weak.clone();
-        spawn_local(async move {
+    // Await BOTH event listener registrations BEFORE pulling `takeover_status`
+    // so no `takeover:result` event can be missed between pull and listen, and
+    // apply the forward-only merge rule so a late `pending` never overwrites
+    // `done` or `refused`.
+    spawn_local(async move {
+        for event_name in ["takeover:progress", "takeover:result"] {
+            let weak_cb = weak.clone();
+            let cb = Closure::<dyn Fn(JsValue)>::new(move |event: JsValue| {
+                if weak_cb.upgrade().is_none() {
+                    return;
+                }
+                if let Ok(payload) = Reflect::get(&event, &"payload".into())
+                    && let Some(parsed) = parse_takeover_payload(&payload)
+                {
+                    apply_takeover_update(banner, parsed);
+                }
+            });
             let stop = register_event(event_name, cb.into_js_value()).await.ok();
-            if let Some(active) = weak_reg.upgrade() {
+            if let Some(active) = weak.upgrade() {
                 if let Some(stop) = stop {
                     active.stops.borrow_mut().push(stop);
                 }
-            } else if let Some(stop) = stop {
-                detach(stop);
+            } else {
+                if let Some(stop) = stop {
+                    detach(stop);
+                }
+                return;
             }
-        });
-    }
+        }
 
-    spawn_local(async move {
         if let Ok(value) = invoke_command("takeover_status").await
             && let Some(parsed) = parse_takeover_payload(&value)
+            && weak.upgrade().is_some()
         {
-            banner.set(Some(parsed));
+            apply_takeover_update(banner, parsed);
         }
     });
 }
@@ -396,14 +401,14 @@ pub(super) fn app() -> impl IntoView {
         <Header/>
         {move || match takeover.get() {
             Some(status) if status.state == "refused" => view! {
-                <div id="cp-screen" role="alert" tabindex="-1">
+                <div id="cp-screen" role="alert" lang="en" tabindex="-1">
                     <h1>"CashPilot Desktop startup refused"</h1>
                     <p>{format!("Reason: {}", status.reason)}</p>
                     <p>{status.detail}</p>
                 </div>
             }.into_any(),
             Some(status) if status.state == "pending" => view! {
-                <div id="cp-screen" role="status" aria-live="polite" tabindex="-1">
+                <div id="cp-screen" role="status" aria-live="polite" lang="en" tabindex="-1">
                     <h1>"Preparing CashPilot Desktop..."</h1>
                     <p>{status.detail}</p>
                 </div>
