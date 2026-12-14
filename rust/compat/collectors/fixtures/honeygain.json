@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "slug": "honeygain",
+  "source": "web",
+  "currency": "USD",
+  "arguments": {},
+  "cases": [
+    {
+      "id": "desktop-success",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/users/balances",
+          "status": 200,
+          "json": {
+            "data": {
+              "payout": {
+                "usd_cents": 1250
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 12.5
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/users/balances",
+          "status": 200,
+          "json": {
+            "data": {
+              "payout": {
+                "usd_cents": 0
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0
+      }
+    },
+    {
+      "id": "missing-or-invalid",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/users/balances",
+          "status": 200,
+          "json": {
+            "data": {
+              "payout": {
+                "cents": 360
+              }
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
+      "id": "denied",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/users/balances",
+          "status": 403,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "auth"
+      }
+    },
+    {
+      "id": "outage",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/users/balances",
+          "status": 503,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "transient"
+      }
+    }
+  ]
+}

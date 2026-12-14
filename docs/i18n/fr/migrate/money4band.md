@@ -1,5 +1,5 @@
 ---
-source_hash: 163a6b8b48f2
+source_hash: 2613ea1f8131
 ---
 # Migrer depuis money4band { #moving-from-money4band }
 
@@ -73,7 +73,7 @@ les mêmes noms de champs dans son
 | `iproyalpawns` | IPRoyal Pawns | e-mail, mot de passe |
 | `packetstream` | PacketStream | CID |
 | `traffmonetizer` | Traffmonetizer | jeton |
-| `repocket` | Repocket | e-mail, clé d'API |
+| `repocket` | Repocket | clé d'API |
 | `earnfm` | Earn.fm | clé d'API |
 | `proxyrack` | ProxyRack | clé d'API, UUID de l'appareil |
 | `proxylite` | ProxyLite | identifiant utilisateur |

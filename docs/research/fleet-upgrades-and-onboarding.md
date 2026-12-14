@@ -17,7 +17,7 @@ Two problems share one design surface:
 The rules, in order:
 
 * **The operator's pipeline wins.** An operator who deploys with GitOps must be
-  able to keep CashPilot read-only about its own containers. The guarantee
+  able to keep CashPilotClub read-only about its own containers. The guarantee
   must live on the server itself, in addition to a setting in the dashboard.
 * **No stored server credentials.** The dashboard already commands the Docker
   proxy of every enrolled worker. SSH credentials beside that would turn "the
@@ -35,7 +35,7 @@ The **About and updates** card in Settings runs the documented update on one
 worker: `POST /api/update?worker_id=` on the dashboard calls the worker's
 `POST /api/update/self`. The worker starts the pinned `cashpilot-updater`
 helper, which runs `docker compose pull` and `docker compose up -d --no-deps`
-for the CashPilot services of its own compose project. Before that it checks
+for the CashPilotClub services of its own compose project. Before that it checks
 four things:
 
 * Compose accepts the file.
@@ -129,7 +129,7 @@ the lock and not from a broken path.
 
 ### The newest release, per worker
 
-The daily release check already caches the newest CashPilot tag (and the
+The daily release check already caches the newest CashPilotClub tag (and the
 newest Android tag). `/api/workers` adds, per worker:
 
 * `latest_version`: the newest release on that worker's track (server or
@@ -314,7 +314,7 @@ Built on the server from validated fields, and tested as such:
 * The `.env` is written under `umask 077`, so only its owner reads the token,
   and through a quoted heredoc (`<<'EOF'`), so the shell expands nothing
   inside it.
-* With "Let CashPilot update this server", one more line appends
+* With "Let CashPilotClub update this server", one more line appends
   `CASHPILOT_COMPOSE_DIR` with the folder's absolute path
   (`printf 'CASHPILOT_COMPOSE_DIR=%s\n' "$PWD" >> .env`), so `.env` holds a
   real path. The value is unquoted, so Compose would read `$`, `#`, spaces and
@@ -334,7 +334,7 @@ Built on the server from validated fields, and tested as such:
 
 1. Name and address. The owner gives the worker name and the server's
    address. The dashboard URL is prefilled from the page, with the existing
-   loopback warning. "Let CashPilot update this server" is off by default and
+   loopback warning. "Let CashPilotClub update this server" is off by default and
    says what it costs.
 2. Run this on the server. The page shows the command block with a copy
    button, and the expiry.

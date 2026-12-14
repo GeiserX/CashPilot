@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "slug": "storj",
+  "source": "web",
+  "currency": "USD",
+  "arguments": {},
+  "cases": [
+    {
+      "id": "success",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/api/sno/estimated-payout",
+          "status": 200,
+          "json": {
+            "currentMonth": {
+              "diskSpacePayout": 150,
+              "egressBandwidthPayout": 75,
+              "egressRepairAuditPayout": 25
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/api/sno/",
+          "status": 200,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 2.5
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/api/sno/estimated-payout",
+          "status": 200,
+          "json": {
+            "currentMonth": {
+              "diskSpacePayout": 0
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/api/sno/",
+          "status": 200,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0
+      }
+    },
+    {
+      "id": "fallback",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/api/sno/estimated-payout",
+          "status": 404,
+          "json": {}
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/api/sno",
+          "status": 200,
+          "json": {
+            "estimatedPayout": 125
+          }
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/api/sno/",
+          "status": 200,
+          "json": {
+            "quicStatus": "Misconfigured"
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 1.25,
+        "warning": true
+      }
+    },
+    {
+      "id": "missing",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/api/sno/estimated-payout",
+          "status": 200,
+          "json": {
+            "currentMonth": {}
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
+      "id": "empty-array",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/api/sno/estimated-payout",
+          "status": 200,
+          "json": {
+            "currentMonth": []
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
+      "id": "outage",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/api/sno/estimated-payout",
+          "status": 503,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "transient"
+      }
+    }
+  ]
+}

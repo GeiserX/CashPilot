@@ -113,7 +113,7 @@ class TestDeadlines:
     def test_the_closing_day_pushes_once_and_says_it_may_be_closed(self):
         (item,) = obligations.deadlines([_svc()], {"acme"}, {}, date(2027, 1, 22))
         title, body = obligations.push_text(item)
-        assert title == "CashPilot: Acme, claim now if you still can, it closes today"
+        assert title == "CashPilotClub: Acme, claim now if you still can, it closes today"
         assert "may already be closed" in body
         assert "deadline passed" not in title
         assert obligations.push_subject(item) == "acme:claim-it:2027-01-22:closing"
@@ -412,7 +412,7 @@ class TestTaxPush:
         assert send.await_count == 1
         assert send.await_args.kwargs == {"kind": "reminder", "subject": "tax-export:2026:closed"}
         title, body = send.await_args.args
-        assert title == "CashPilot: download your 2026 income export"
+        assert title == "CashPilotClub: download your 2026 income export"
         assert body.startswith("Download your 2026 income export for your taxes before 1 February.")
         assert body.endswith("/income-export/")
         self._job(today=date(2027, 1, 31)).assert_not_awaited()

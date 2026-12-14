@@ -1,0 +1,63 @@
+.cp-fleet {
+  --cpf-line: var(--border-light, #353a41);
+  --cpf-muted: var(--text-secondary, #aab1b9);
+  --cpf-panel: var(--bg-card, #1a1d21);
+  container-type: inline-size;
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-inline-size: 70rem;
+  margin-inline: auto;
+  padding: clamp(.875rem, 3.5vw, 2.5rem);
+  background: var(--bg-primary, #15171a);
+  color: var(--text-primary, #e2e5e9);
+  font: 1rem/1.5 "IBM Plex Sans", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.cp-fleet :is(h1, h2, h3, h4, dl, dd, p) { margin: 0; }
+.cp-fleet :is(h1, h2, h3, h4) { font-weight: 600; }
+.cp-fleet h1 { font-size: 1.5rem; margin-block-end: 1rem; }
+.cp-fleet h2 { font-size: 1.2rem; margin-block: 2rem .75rem; }
+.cp-fleet h3 { font-size: 1.1rem; }
+.cp-fleet h4 { font-size: 1rem; }
+.cp-fleet p { margin-block-start: .6rem; max-inline-size: 75ch; }
+.cp-fleet header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .25rem 1rem;
+}
+.cp-fleet article, .cp-fleet .cpf-stats {
+  border: 1px solid var(--cpf-line);
+  border-radius: 2px;
+  background: var(--cpf-panel);
+  padding: clamp(.8rem, 2vw, 1.25rem);
+}
+.cp-fleet article + article { margin-block-start: .875rem; }
+.cp-fleet dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .875rem 1rem;
+}
+.cp-fleet article dl, .cp-fleet .cpf-exclusions { margin-block-start: .9rem; }
+.cp-fleet :is(dt, .cpf-muted) { color: var(--cpf-muted); font-size: .925rem; }
+.cp-fleet dd { font-weight: 500; }
+.cp-fleet .cpf-stats dd { font-size: clamp(1.5rem, 4vw, 2.2rem); }
+.cp-fleet .cpf-period > div { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: baseline; }
+.cp-fleet .cpf-sample {
+  margin-block-start: 1rem;
+  padding-block-start: .875rem;
+  border-block-start: 1px solid var(--cpf-line);
+}
+@container (min-width: 23rem) {
+  .cp-fleet dl:not(.cpf-period) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 40rem) {
+  .cp-fleet article dl:not(.cpf-period) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (min-width: 48rem) {
+  .cp-fleet :is(.cpf-stats, .cpf-exclusions) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.cp-fleet .cpf-ok { color: var(--success, #46b37f); }
+.cp-fleet .cpf-warn { color: var(--warning, #e0a53c); }

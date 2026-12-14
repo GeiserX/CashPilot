@@ -1,0 +1,46 @@
+{
+  "accounts": [
+    {
+      "key": "sample-east", "platform": "grass", "source": "server",
+      "first_date": "2026-01-01", "last_date": "2026-01-03",
+      "balance": 12, "currency": "USD", "retired": false,
+      "group": null, "pending": null
+    },
+    {
+      "key": "sample-west", "platform": "grass", "source": "worker",
+      "first_date": "2026-01-01", "last_date": "2026-01-03",
+      "balance": 12, "currency": "USD", "retired": false,
+      "group": null, "pending": null
+    },
+    {
+      "key": "sample-south", "platform": "orchard", "source": "worker",
+      "first_date": "2025-12-30", "last_date": "2026-01-02",
+      "balance": 0.00000017, "currency": "PTS", "retired": true, "legacy": true,
+      "group": 1, "pending": { "group": 2, "effective_date": "2026-01-04" }
+    }
+  ],
+  "preview": {
+    "key": "sample-review",
+    "selection": { "ids": ["sample-east", "sample-west"], "scope": "history" },
+    "effective_date": "2026-01-01",
+    "before": { "balances": {"USD": 24}, "accrued_native": {"USD": 4}, "accrued_usd": 4, "unpriced": false },
+    "after":  { "balances": {"USD": 12}, "accrued_native": {"USD": 2}, "accrued_usd": 2, "unpriced": false },
+    "changes": [
+      {
+        "date": "2026-01-01",
+        "before": { "balances": {"USD": 20}, "accrued_native": {}, "accrued_usd": null, "unpriced": false },
+        "after":  { "balances": {"USD": 10}, "accrued_native": {}, "accrued_usd": null, "unpriced": false }
+      },
+      {
+        "date": "2026-01-02",
+        "before": { "balances": {"USD": 22}, "accrued_native": {"USD": 2}, "accrued_usd": 2, "unpriced": false },
+        "after":  { "balances": {"USD": 11}, "accrued_native": {"USD": 1}, "accrued_usd": 1, "unpriced": false }
+      },
+      {
+        "date": "2026-01-03",
+        "before": { "balances": {"USD": 24}, "accrued_native": {"USD": 2}, "accrued_usd": 2, "unpriced": false },
+        "after":  { "balances": {"USD": 12}, "accrued_native": {"USD": 1}, "accrued_usd": 1, "unpriced": false }
+      }
+    ]
+  }
+}

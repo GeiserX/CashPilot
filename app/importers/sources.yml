@@ -72,8 +72,9 @@ tools:
       repocket:
         slug: repocket
         fields:
-          RP_EMAIL: {json: email, env: [REPOCKET_EMAIL]}
           RP_API_KEY: {json: apikey, env: [REPOCKET_APIKEY]}
+        # The current Repocket image reads the API key alone (services/bandwidth/repocket.yml).
+        other_env: [REPOCKET_EMAIL]
       earnfm:
         slug: earnfm
         fields:
@@ -169,8 +170,9 @@ tools:
       repocket:
         slug: repocket
         fields:
-          RP_EMAIL: {env: [RP_EMAIL]}
           RP_API_KEY: {env: [RP_API_KEY]}
+        # The current Repocket image reads the API key alone (services/bandwidth/repocket.yml).
+        other_env: [RP_EMAIL]
       proxylite:
         slug: proxylite
         fields:

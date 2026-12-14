@@ -1,0 +1,53 @@
+{
+  "fixture": {
+    "now": "2026-12-01T00:30:00+00:00",
+    "local_now": "2026-11-30T19:30:00-05:00",
+    "services": [
+      {
+        "slug": "open",
+        "name": "Paper",
+        "daily_reward": {
+          "exists": true, "window": "day", "what": "Daily pot", "how": "Visit the pot",
+          "claim": "dashboard", "url": "https://paper.invalid/pot", "auto_claim": {"verdict": "forbidden"}
+        },
+        "obligations": [
+          {"id":"cutoff","title":"Use it","loss":"Expires","action":"claim","when":{"date":"2026-11-30"}}
+        ]
+      },
+      {
+        "slug": "pool",
+        "name": "Pool",
+        "daily_reward": {
+          "exists": true, "window": "month", "what": "Pool award", "claim": "dashboard",
+          "url": "https://pool.invalid", "auto_claim": {"verdict":"allowed"}
+        },
+        "obligations": [
+          {"id":"pool","title":"Collect","loss":"Expires","action":"claim","when":{"every":"month","on":1,"due_days":31},"warn_days":[40,7,1]}
+        ]
+      }
+    ],
+    "in_use": ["pool","open"],
+    "observations": {
+      "pool":{"adapter":true,"account":7,"status":{"result":"due","amount":3.5,"currency":"MYST"},"claim":{"result":"claimed","amount":3.5,"currency":"MYST"}}
+    }
+  },
+  "requests": [
+    ["reader","GET","/api/claims",null,200,"/items/0/state","due"],
+    ["reader","GET","/api/obligations",null,200,"/items/0/stage","closing"],
+    ["writer","POST","/api/obligations/open/cutoff",{"action":"snooze","days":7},409,"/detail","Too close to its deadline to snooze"],
+    ["writer","POST","/api/obligations/open/cutoff",{"action":"done"},200,"/occurrence","2026-11-30"],
+    ["writer","POST","/api/claims/open/claim",null,200,"/manual","open"],
+    ["reader","GET","/api/claims",null,200,"/items/0/opened_at","2026-12-01T00:30:00+00:00"],
+    ["writer","POST","/api/claims/open/mark",{"result":"skipped"},200,"/result","skipped"],
+    ["reader","GET","/api/claims/open/log",null,200,"/entries/0/result","skipped"],
+    ["writer","POST","/api/claims/pool/claim",null,403,"/detail","Only the owner can let CashPilotClub claim with the saved login."],
+    ["owner","PUT","/api/claims/pool/auto",{"enabled":true},200,"/auto/enabled",true],
+    ["owner","POST","/api/claims/pool/resume",null,409,"/detail","Auto-claim is not paused for this service."],
+    ["owner","POST","/api/claims/pool/check",null,200,"/amount",3.5],
+    ["owner","POST","/api/claims/pool/claim",null,200,"/result","claimed"],
+    ["owner","POST","/api/claims/pool/claim",null,409,"/detail","Nothing to claim right now."],
+    ["reader","GET","/api/claims",null,200,"/items/1/next_window_at","2027-01-01T00:00:00+00:00"],
+    ["reader","GET","/api/obligations",null,200,"/items/0/occurrence","2026-11-01"],
+    ["owner","PUT","/api/claims/pool/auto",{"enabled":false},200,"/auto/enabled",false]
+  ]
+}

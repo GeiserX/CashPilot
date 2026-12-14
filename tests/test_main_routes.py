@@ -664,7 +664,9 @@ class TestPageRoutes:
             resp = client.get("/fleet")
         assert resp.status_code == 200
         assert "https://github.com/GeiserX/CashPilot-Desktop" in resp.text
-        assert "<strong>Join my CashPilot</strong>" in resp.text
+        assert "<strong>Join my CashPilotClub</strong>" in resp.text
+        assert "Desktop 1.7.0" in resp.text
+        assert "“Join my CashPilot”" in resp.text
         assert "<strong>Paste from Add a box</strong>" in resp.text
 
     def test_fleet_page_shows_the_ui_fleet_key(self, client):
@@ -2907,6 +2909,76 @@ class TestApiCollectorsMeta:
             assert "slug" in data[0]
             assert "fields" in data[0]
 
+    def test_api_collectors_meta_hides_a_dead_provider_nobody_set_up(self, client):
+        def svc(slug):
+            return {"name": slug.title(), "status": "dead" if slug == "iproyal" else "active"}
+
+        with (
+            _auth_owner(),
+            patch("app.main.catalog.get_service", side_effect=svc),
+            patch("app.main.database.get_deployments", new_callable=AsyncMock, return_value=[]),
+            patch("app.main._get_all_worker_containers", new_callable=AsyncMock, return_value=[]),
+            patch("app.main.database.get_config", new_callable=AsyncMock, return_value={}),
+        ):
+            slugs = [c["slug"] for c in client.get("/api/collectors/meta").json()]
+        assert "iproyal" not in slugs
+        assert "honeygain" in slugs
+
+    def test_api_collectors_meta_keeps_a_dead_provider_already_set_up(self, client):
+        def svc(slug):
+            return {"name": slug.title(), "status": "dead" if slug == "iproyal" else "active"}
+
+        saved = {"iproyal_email": "demo@example.com", "iproyal_password": "x"}
+        with (
+            _auth_owner(),
+            patch("app.main.catalog.get_service", side_effect=svc),
+            patch("app.main.database.get_deployments", new_callable=AsyncMock, return_value=[]),
+            patch("app.main._get_all_worker_containers", new_callable=AsyncMock, return_value=[]),
+            patch("app.main.database.get_config", new_callable=AsyncMock, return_value=saved),
+        ):
+            slugs = [c["slug"] for c in client.get("/api/collectors/meta").json()]
+        assert "iproyal" in slugs
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status", ["running", "external"])
+    async def test_retired_collector_after_clearing_login(self, tmp_path, monkeypatch, status):
+        from app import database
+
+        monkeypatch.setattr(database, "DB_DIR", tmp_path)
+        monkeypatch.setattr(database, "DB_PATH", tmp_path / "config.db")
+        try:
+            await database.init_db()
+            await database.set_config_bulk({"iproyal_email": "owner@example.com", "iproyal_password": "test"})
+            managed = status == "running"
+            await database.save_deployment("iproyal", container_id="box1" if managed else "", status=status)
+            with _auth_owner():
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as session:
+                    cleared = await session.delete("/api/config/iproyal")
+                    assert cleared.status_code == 200
+                    response = await session.get("/api/collectors/meta")
+
+            assert response.status_code == 200
+            assert not ({"iproyal_email", "iproyal_password"} & (await database.get_config()).keys())
+            assert (await database.get_deployment("iproyal") is not None) == managed
+            meta = {entry["slug"]: entry for entry in response.json()}
+            if managed:
+                assert {field["key"] for field in meta["iproyal"]["fields"]} == {"iproyal_email", "iproyal_password"}
+            else:
+                assert "iproyal" not in meta
+        finally:
+            await database.close_shared()
+
+    def test_retired_collector_reported_only_by_a_worker_keeps_setup_fields(self, client):
+        with (
+            _auth_owner(),
+            patch("app.main.database.get_config", new_callable=AsyncMock, return_value={}),
+            patch("app.main.database.get_deployments", new_callable=AsyncMock, return_value=[]),
+            patch("app.main._get_all_worker_containers", new_callable=AsyncMock, return_value=[{"slug": "iproyal"}]),
+        ):
+            response = client.get("/api/collectors/meta")
+        assert response.status_code == 200
+        assert any(entry["slug"] == "iproyal" and entry["fields"] for entry in response.json())
+
     def test_api_collectors_meta_non_owner(self, client):
         with _auth_viewer():
             resp = client.get("/api/collectors/meta")
@@ -2969,6 +3041,8 @@ class TestLifespanScheduler:
                 patch("app.main._run_proxy_cap_resets", new_callable=AsyncMock),
                 patch("app.main._check_windowed_signals", new_callable=AsyncMock),
                 patch("app.main.close_all_collectors", new_callable=AsyncMock, create=True),
+                # The real stop runs (it touches no DB); the spy only counts it.
+                patch("app.main.ip_quality.stop", new_callable=AsyncMock, side_effect=main_mod.ip_quality.stop) as stop,
             ):
                 async with main_mod.lifespan(main_mod.app):
                     sched = main_mod.scheduler
@@ -3010,6 +3084,12 @@ class TestLifespanScheduler:
                         # App image updates: a tick that starts the daily run
                         # at the owner's hour. NOT spawned at startup.
                         "image_updates",
+                        # IP checks: list refresh and answer purge, first run
+                        # two minutes after start. NOT spawned at startup.
+                        "ip_checks_hourly",
+                        # Daily rewards auto-claim: compares next_attempt_at
+                        # and acts for no service until the owner opts in.
+                        "claims_tick",
                     }
                     # Every job carries the hardening kwargs (audit fix).
                     for job in jobs.values():
@@ -3025,6 +3105,9 @@ class TestLifespanScheduler:
                         assert tick <= main_mod.update_check.RETRY_AFTER_FAILURE_SECONDS / 2, job_id
                     # The error/missed listener is attached.
                     assert len(sched._listeners) >= 1
+                    stop.assert_not_awaited()
+                # Shutdown stops the IP checks lookup queue.
+                stop.assert_awaited_once()
 
         asyncio.run(_run())
 

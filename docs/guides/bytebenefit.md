@@ -14,8 +14,6 @@ Bytebenefit is a bandwidth-sharing service that pays through PayPal and cryptocu
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $3 (estimate) |
-| Per | device |
 | Minimum payout | $3, subject to the options in your account |
 | Payout frequency | On request |
 | Payment methods | PayPal, cryptocurrency |

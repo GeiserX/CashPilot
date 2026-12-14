@@ -4,6 +4,10 @@
 {% block page %}settings{% endblock %}
 {% block topbar_title %}{{ t('settings.heading') }}{% endblock %}
 
+{% block head %}
+<link rel="stylesheet" href="{{ base }}/static/css/account_mapping.css?v={{ app_version() }}">
+{% endblock %}
+
 {% block content %}
 {#- One card per section, each with the same parts: a title, a status chip, one
     summary line, the controls, then disclosures. The ids and titles are the ones
@@ -23,6 +27,7 @@
   <div>
   <p class="idx-group">{{ t('settings.index.group.earnings') }}</p>
   <a href="#set-collection" data-idx="set-collection"><span class="idx-l">{{ t('settings.collection.title') }}</span><span class="idx-s" data-idx-status="set-collection"></span></a>
+  <a href="#set-accounts" data-idx="set-accounts"><span class="idx-l">{{ t('mapping.title') }}</span></a>
   <a href="#credential-health-card" id="credential-health-link" data-idx="credential-health-card" hidden><span class="idx-l">{{ t('settings.health.title') }}</span><span class="idx-s" data-idx-status="credential-health-card"></span></a>
   <a href="#set-notifications" data-idx="set-notifications"><span class="idx-l">{{ t('settings.notify.title') }}</span><span class="idx-s" data-idx-status="set-notifications"></span></a>
   <p class="idx-group">{{ t('settings.index.group.devices') }}</p>
@@ -33,6 +38,7 @@
   <p class="idx-group">{{ t('settings.index.group.security') }}</p>
   <a href="#set-key" data-idx="set-key"><span class="idx-l">{{ t('settings.key.title') }}</span><span class="idx-s" data-idx-status="set-key"></span></a>
   <a href="#set-earner-secrets" data-idx="set-earner-secrets"><span class="idx-l">{{ t('settings.index.earner_secrets') }}</span><span class="idx-s" data-idx-status="set-earner-secrets"></span></a>
+  <a href="#set-ip-checks" data-idx="set-ip-checks"><span class="idx-l">{{ t('settings.ip_checks.title') }}</span><span class="idx-s" id="ipq-idx-status"></span></a>
   <p class="idx-group">{{ t('settings.index.group.system') }}</p>
   <a href="#set-env" data-idx="set-env"><span class="idx-l">{{ t('settings.env.title') }}</span><span class="idx-s" data-idx-status="set-env"></span></a>
   <a href="#set-about" data-idx="set-about"><span class="idx-l">{{ t('settings.about.title') }}</span><span class="idx-s" data-idx-status="set-about"></span></a>
@@ -76,6 +82,8 @@
     <div class="learn-body">{{ t('settings.collection.learn_body_html') }}</div>
   </details>
 </section>
+
+{% include "_account_mapping.html" %}
 
 <!-- Credential health.
      Several providers issue short-lived session cookies — a few hours in the
@@ -312,6 +320,23 @@ services:
   </details>
 </section>
 
+<!-- IP quality per egress (CASHPILOT_IP_CHECKS, docs/ip-quality.md). Drawn by ip_quality.js. -->
+<section class="s-card" id="set-ip-checks" aria-labelledby="h-ipq">
+  <header class="s-head">
+    <div class="s-titles">
+      <h2 class="s-title" id="h-ipq">{{ t('settings.ip_checks.title') }}</h2>
+      <p class="s-sum">{{ t('settings.ip_checks.sum') }}</p>
+    </div>
+    <div class="s-meta" id="ipq-chip"></div>
+  </header>
+  <div class="s-body" id="ip-checks-body">
+    <p class="loading-line">{{ t('settings.loading') }}</p>
+  </div>
+  <details class="learn"><summary>{{ t('settings.ip_checks.learn') }}</summary>
+    <div class="learn-body">{{ t('settings.ip_checks.learn_body_html') }}</div>
+  </details>
+</section>
+
 <!-- Environment Variables -->
 <section class="s-card" id="set-env" aria-labelledby="h-env">
   <header class="s-head">
@@ -344,6 +369,19 @@ services:
   <div class="s-body" id="update-card-container">
     <p class="loading-line">{{ t('settings.loading') }}</p>
   </div>
+  {#- Two buttons, never a prompt: the user comes here to share. Nothing is
+      sent by CashPilotClub: the link is the plain download page (no code, no
+      reward, no tracking parameter), and the badge is a static image that
+      loads only where the user publishes it, never on this page. -#}
+  <div class="s-body s-share" id="share-cashpilotclub">
+    <h3 class="sub-h">{{ t('settings.share.title') }}</h3>
+    <p class="s-sum">{{ t('settings.share.invite_text') }}</p>
+    <div class="codebox"><pre>https://cashpilot.club/download/</pre><button type="button" class="btn btn-ghost btn-sm" data-action="inviteFriend">{{ t('settings.share.invite') }}</button></div>
+    <h3 class="sub-h">{{ t('settings.share.badge') }}</h3>
+    <p class="s-sum">{{ t('settings.share.badge_text') }}</p>
+    <div class="codebox"><pre>[![Earning with CashPilotClub](https://img.shields.io/badge/earning%20with-CashPilotClub-fb7185)](https://cashpilot.club)</pre><button type="button" class="btn btn-ghost btn-sm" data-copy>{{ t('settings.copy') }}</button></div>
+    <div class="codebox"><pre>&lt;a href="https://cashpilot.club"&gt;&lt;img alt="Earning with CashPilotClub" src="https://img.shields.io/badge/earning%20with-CashPilotClub-fb7185"&gt;&lt;/a&gt;</pre><button type="button" class="btn btn-ghost btn-sm" data-copy>{{ t('settings.copy') }}</button></div>
+  </div>
   {#- Settings is owner-only, and so is the API reference it links to. -#}
   <div class="s-foot" id="api-docs-link">
     <a class="btn btn-secondary btn-sm" href="{{ base }}/api/docs">{{ t('settings.about.api_link') }}</a>
@@ -374,5 +412,7 @@ services:
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ base }}/static/js/account_mapping.js?v={{ app_version() }}"></script>
 <script src="{{ base }}/static/js/import.js?v={{ app_version() }}"></script>
+<script src="{{ base }}/static/js/ip_quality.js?v={{ app_version() }}"></script>
 {% endblock %}

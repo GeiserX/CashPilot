@@ -1,10 +1,10 @@
-# CashPilot UX plan: clicks, keyboard, terminal and agents
+# CashPilotClub UX plan: clicks, keyboard, terminal and agents { #cashpilot-ux-plan-clicks-keyboard-terminal-and-agents }
 
 Status: proposal. Based on origin/main at ce2f6dbf (v2.1.1 plus fixes). Every `file:line` below refers to that tree. Screenshot names (such as `05-owner-bad-token.png`) refer to a throwaway walkthrough run with fake data, in dark mode. Those screenshots are not committed. The mockups in `ux-mockups/` are committed, and their own notes cite the tree they were drawn on, one or two commits earlier.
 
 ## 1. The problem
 
-CashPilot already does the hard parts well. Copies run behind a fail-closed tunnel. Each copy gets its own device ID. It checks LAN isolation and caps proxy traffic. But a user still leaves the app, or reaches for the mouse, at the moments that matter most:
+CashPilotClub already does the hard parts well. Copies run behind a fail-closed tunnel. Each copy gets its own device ID. It checks LAN isolation and caps proxy traffic. But a user still leaves the app, or reaches for the mouse, at the moments that matter most:
 
 - **First login needs a terminal, and the page points at the wrong line.** The README's `grep -i "setup token"` works. But the welcome page and its error tell you to look for a line beginning "Setup token to create the owner account", and that line does not exist (`app/templates/onboarding.html:107`, `:202-203` against `app/main.py:2125-2126`).
 - **Choosing services needs a mouse.** The wizard's service cards cannot be chosen from the keyboard at all. They are click-only `<div>`s (`app/static/js/app.js:3078`, `app/static/js/delegate.js:17`).
@@ -366,7 +366,7 @@ Effort: S is up to a day, M is a few days, L is a week or more. An item marked "
 
 **X8. `cashpilot` CLI** (split: 2 PRs)
 
-- Task: operate CashPilot from a terminal.
+- Task: operate CashPilotClub from a terminal.
 - Today: there is no CLI.
 - After: see section 6.
     1. CLI v1, read and proxies: `login`, `status`, `finding ls|run|snooze`, `service ls|logs`, `egress ls|add|import|test`, `box ls|add --print compose|wait`, `setup-token`, `token ls|create|revoke`.
@@ -468,7 +468,7 @@ Effort: S is up to a day, M is a few days, L is a week or more. An item marked "
 
 - Task: route copies through another site.
 - Today: 4 manual steps in another console, a free-text field, and a 90-day key cliff.
-- After: [Connect Tailscale] once with an OAuth client. CashPilot mints short-lived tagged keys per tunnel and offers a picker of exit nodes (online, last seen, exit IP and country). A dry-run checks the policy grant and shows the JSON to paste when the grant is missing. A pasted key gets a warning 14 days before it expires.
+- After: [Connect Tailscale] once with an OAuth client. CashPilotClub mints short-lived tagged keys per tunnel and offers a picker of exit nodes (online, last seen, exit IP and country). A dry-run checks the policy grant and shows the JSON to paste when the grant is missing. A pasted key gets a warning 14 days before it expires.
 - Evidence: `fleet.html:104-106`; `docs/proxies.md:281-300`; https://tailscale.com/kb/1103/exit-nodes and https://tailscale.com/kb/1392/auto-exit-nodes
 - Impact: high. Effort: L (the key-expiry warning can ship alone as S). Dependencies: X3.
 
@@ -524,7 +524,7 @@ Effort: S is up to a day, M is a few days, L is a week or more. An item marked "
 - Evidence: `services/storage/storj.yml:60`, `:67-71`, `:143`; `docs/guides/storj.md:44-88`.
 - Effort: L. Dependencies: X16, L2's panel.
 
-**L4. Back up CashPilot itself, and verify and restore node backups**
+**L4. Back up CashPilotClub itself, and verify and restore node backups**
 
 - Change: Settings > Backup downloads a sealed SQLite snapshot plus `.fernet_key`, reusing `state_backup`, with a "last backed up" date. Onboarding offers "Restore from backup". On node backups: [Verify a file], [Restore to this box] with a typed confirm and a read-back of the node id, and a browser-generated X25519 key pair.
 - Evidence: `docs/backup-restore.md:6-124`; `app/state_backup.py`; `app/worker_api.py:2166-2200`; `app/templates/payouts.html:253`; `docs/backup.md:40`, `:100-147`.
@@ -628,7 +628,7 @@ Every new egress is tested before anything is placed on it. The test shows the e
 
 **Comparison**
 
-| | CashPilot today | money4band https://github.com/MRColorR/money4band | InternetIncome https://github.com/engageub/InternetIncome | income-generator https://github.com/XternA/income-generator | Gluetun https://github.com/qdm12/gluetun | Unraid VPN Manager https://docs.unraid.net/unraid-os/system-administration/secure-your-server/secure-your-outgoing-comms/ | Tailscale picker https://tailscale.com/kb/1103/exit-nodes | CashPilot after this plan |
+| | CashPilotClub today | money4band https://github.com/MRColorR/money4band | InternetIncome https://github.com/engageub/InternetIncome | income-generator https://github.com/XternA/income-generator | Gluetun https://github.com/qdm12/gluetun | Unraid VPN Manager https://docs.unraid.net/unraid-os/system-administration/secure-your-server/secure-your-outgoing-comms/ | Tailscale picker https://tailscale.com/kb/1103/exit-nodes | CashPilotClub after this plan |
 |---|---|---|---|---|---|---|---|---|
 | Paste a list of proxy URLs | No | Yes | Yes (proxies.txt) | Yes | n/a | n/a | n/a | Yes, with per-line preview and test |
 | One copy per proxy for every app | No (one form per copy) | Yes | Yes | Yes, with install limits | n/a | n/a | n/a | Matrix, pre-ticked by test and limits |

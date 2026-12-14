@@ -1,0 +1,2 @@
+# The fixture readers convert LF to the CSV wire format exactly once.
+*.csv text eol=lf

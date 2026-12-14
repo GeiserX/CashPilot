@@ -92,7 +92,7 @@ Ga in je browser naar [http://localhost:8080](http://localhost:8080). Omdat er n
 
 ### 3. Blader door de dienstencatalogus { #3-browse-the-service-catalog }
 
-De pagina **Catalog** (Catalogus) toont elke dienst met zijn platforms, een maandelijkse schatting en wat hij nodig heeft (residentieel IP-adres, GPU). Filter op categorie (Bandbreedte, DePIN, Opslag, Rekenkracht, Mining, Sensoren) of zoek op naam. **Add** (Toevoegen) opent de installatiewizard op die dienst, **Details** (Details) toont de beschrijving, de uitbetalingen en het risico van het uitrollen, en diensten die niet in Docker draaien krijgen in plaats daarvan een link **Visit** (Bezoeken).
+De pagina **Catalog** (Catalogus) toont elke dienst met zijn platforms en wat hij nodig heeft (residentieel IP-adres, GPU). Filter op categorie (Bandbreedte, DePIN, Opslag, Rekenkracht, Mining, Sensoren) of zoek op naam. **Add** (Toevoegen) opent de installatiewizard op die dienst, **Details** (Details) toont de beschrijving, de uitbetalingen en het risico van het uitrollen, en diensten die niet in Docker draaien krijgen in plaats daarvan een link **Visit** (Bezoeken).
 
 Twee soorten diensten verdienen eerst een nadere blik: diensten die pas betalen nadat je een token-inzet vastzet, zoals Anyone Protocol, Sia en Flux, en relays die je IP-adres publiceren, wat kan verlagen wat residentiële bandbreedte-apps je betalen. Zie [Controleer twee dingen voordat je uitrolt](guides/index.md).
 

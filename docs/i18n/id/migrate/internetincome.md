@@ -1,5 +1,5 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 0b24b192910a
 ---
 # Pindah dari InternetIncome { #moving-from-internetincome }
 
@@ -53,8 +53,7 @@ CashPilot meminta Anda mengetik ulang alih-alih menjalankan shell untuk mengetah
 2. Tambahkan `properties.conf`, ditambah `earnapp.txt` dan `proxyrack.txt` jika Anda
    memilikinya. Biarkan pilihan alat pada "Tell from the files" (Tentukan dari file), atau pilih InternetIncome.
 3. Periksa tabelnya. Centang layanan yang Anda inginkan dan isi setiap nilai yang ditandai
-   tidak ada. Repocket memerlukan email akun Anda, yang tidak pernah ditanyakan
-   InternetIncome.
+   tidak ada.
 4. Tekan **Save the ticked services** (Simpan layanan yang dicentang), lalu terapkan ke worker Anda dari
    halaman yang sama.
 
@@ -62,7 +61,7 @@ CashPilot meminta Anda mengetik ulang alih-alih menjalankan shell untuk mengetah
 
 | Aplikasi InternetIncome | Kunci yang dibaca | Layanan CashPilot | Apa yang terbawa |
 |---|---|---|---|
-| `repocket` | `REPOCKET_API` | Repocket | kunci API (tambahkan email Anda) |
+| `repocket` | `REPOCKET_API` | Repocket | kunci API |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | token |
 | `proxybase` | `PROXYBASE_ACCOUNT_ID` | ProxyBase | Access Token |
 | `proxyrack` | `PROXYRACK_API`, `proxyrack.txt` | ProxyRack | kunci API, UUID perangkat |

@@ -143,11 +143,11 @@ rating:
     identity_checks: Grass describes on-chain claims and checks by third-party cash-out services. We did
       not confirm what checks Grass itself requires for a claim.
     support: The public Grass reviews we checked did not establish a pattern of unanswered tickets.
-    earnings_realism: Season 2 estimates in single to low double-digit dollars
+    earnings_realism: Node operators reported small season 2 estimates
     longevity: Grass previously operated under the name GetGrass.
   cons:
-  - text: Rewards come only through airdrop seasons. Long-running node operators reported season 2 estimates
-      in the single to low double-digit dollar range.
+  - text: Rewards come only through airdrop seasons. Long-running node operators reported small season 2
+      estimates.
     criterion: earnings_realism
     kind: press
     source: https://www.coingabbar.com/en/crypto-currency-news/grass-airdrop-season-2-claim-date-wallet-launch-price

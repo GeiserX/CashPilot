@@ -1,4 +1,4 @@
-# Contributing to CashPilot
+# Contributing to CashPilotClub
 
 Contributions are welcome! Here's how to get started.
 

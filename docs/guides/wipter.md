@@ -14,8 +14,6 @@ Wipter is a bandwidth sharing platform available on Windows, Mac, Linux, and And
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $10 (estimate) |
-| Per | device |
 | Minimum payout | $20 |
 | Payout frequency | On request |
 | Payment methods | Crypto (USDT on BEP20) |

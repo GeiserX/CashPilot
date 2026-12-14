@@ -156,7 +156,7 @@ class TestTheUIStopsOfferingButtonsThatCannotWork:
 
     def test_the_buttons_are_disabled(self):
         source = self._js()
-        assert "Started outside CashPilot" in source
+        assert "Started outside CashPilotClub" in source
         i = source.index("const unmanaged = inst.unmanaged")
         assert "disabled" in source[i : i + 400]
 
@@ -214,7 +214,7 @@ class TestTheMixedServiceSubRowsHonourTheFlag:
         i = source.index("const iUnmanaged")
         block = source[i : i + 300]
         assert "disabled" in block
-        assert "Started outside CashPilot" in block
+        assert "Started outside CashPilotClub" in block
 
     def test_the_sub_rows_no_docker_reason_survives(self):
         """The control: the pre-existing disable must not be swallowed."""
@@ -242,6 +242,6 @@ class TestTheMixedServiceSubRowsHonourTheFlag:
         # The ternary wraps, so check the block after each assignment.
         for line in assignments:
             i = source.index(line)
-            assert "Started outside CashPilot" in source[i : i + 300], (
+            assert "Started outside CashPilotClub" in source[i : i + 300], (
                 f"a render path builds disabledAttr without the unmanaged reason: {line.strip()}"
             )

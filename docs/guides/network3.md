@@ -19,8 +19,6 @@ Network3 was a DePIN project focused on decentralized AI training and bandwidth 
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $0 (estimate) |
-| Per | device |
 | Minimum payout |  |
 | Payout frequency |  |
 | Payment methods | Crypto |

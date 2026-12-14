@@ -14,8 +14,6 @@ Earn.fm pays you for sharing your internet bandwidth. Authenticates via a UUID A
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $3 (estimate) |
-| Per | device |
 | Minimum payout | $15 |
 | Payout frequency | On request |
 | Payment methods | Crypto, Paypal, Giftcard, Bank |

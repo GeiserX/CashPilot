@@ -115,3 +115,30 @@ def test_a_second_termination_during_unwind_allows_cleanup(monkeypatch, tmp_path
     for child in children:
         child.terminate.assert_called_once()
         child.wait.assert_called_once()
+
+
+def _demo_slugs() -> set[str]:
+    return set(demo.SERVICES) | set(demo.EXTERNAL) | {s for w in demo.WORKERS.values() for s, *_ in w["containers"]}
+
+
+def test_the_demo_shows_no_dead_provider():
+    # The README, the site hero and the web demo are made from this seed: a dead
+    # provider in it is a dead provider on every first impression.
+    from app import catalog
+
+    catalog.load_services()
+    for slug in _demo_slugs():
+        svc = catalog.get_service(slug)
+        assert svc, f"{slug} is not in the catalog"
+        assert svc.get("status") != "dead", f"{slug} is dead in the catalog"
+
+
+def test_every_demo_earner_is_fenced():
+    from app import catalog, layers_ui
+
+    catalog.load_services()
+    assert demo.FENCE_NETWORK == layers_ui.FENCE_NETWORK
+    for name, w in demo.WORKERS.items():
+        for i, (slug, status, cpu, mem) in enumerate(w["containers"]):
+            container = demo._container(slug, status, cpu, mem, name, i)
+            assert layers_ui.fence(container, w["system_info"]) is True, f"{slug} on {name}"

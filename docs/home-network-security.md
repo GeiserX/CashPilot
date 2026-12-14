@@ -1,6 +1,6 @@
 # Protecting your home network
 
-CashPilot runs closed-source containers from companies you have never met, on a
+CashPilotClub runs closed-source containers from companies you have never met, on a
 machine inside your home. This page is about keeping that from costing you more
 than the earnings are worth.
 
@@ -11,9 +11,9 @@ Three things can go wrong, in order of how likely they are:
    [Network isolation](isolation.md) explains the attribution risk, and the
    dashboard warns you before deploying a service that does this.
 2. **A container reaches the rest of your network.** Your NAS, your Home
-   Assistant, your router's admin page, the machine CashPilot runs on. For a
+   Assistant, your router's admin page, the machine CashPilotClub runs on. For a
    hostile image, those are the prize, not your bandwidth.
-3. **A container escapes to the host** through a kernel bug. CashPilot's
+3. **A container escapes to the host** through a kernel bug. CashPilotClub's
    defaults already make this hard, as
    [what every deploy gets](#what-every-deploy-already-gets) lists, and gVisor can
    make it harder on some hosts.
@@ -26,8 +26,8 @@ page is about the second and third.
 1. [Put the earning machine on its own network segment](#1-give-it-its-own-network-segment),
    a guest network or VLAN.
 2. [Firewall the containers off your LAN and off the host](#2-firewall-the-containers-off-your-lan-and-the-host).
-   CashPilot does this by default; check that it holds.
-3. [Keep CashPilot's own dashboard and worker private](#3-keep-cashpilots-control-plane-private).
+   CashPilotClub does this by default; check that it holds.
+3. [Keep CashPilotClub's own dashboard and worker private](#3-keep-cashpilots-control-plane-private).
 4. [Don't run it next to your valuable data](#4-dont-run-it-next-to-what-you-cannot-lose),
    or put it in a VM.
 5. [Tidy up the router](#5-router-hygiene).
@@ -58,7 +58,7 @@ into the new segment and nothing else changes.
 
 ## 2. Firewall the containers off your LAN and the host
 
-**CashPilot does this for you.** A worker puts every earner it deploys onto a
+**CashPilotClub does this for you.** A worker puts every earner it deploys onto a
 bridge into its own network, `cashpilot-isolated`, and writes one firewall
 table that drops traffic from it to private ranges, your tailnet, cloud
 metadata and the host itself. Nothing to set up on a new install. An upgraded
@@ -69,7 +69,7 @@ cover. [Check isolation](isolation.md#check-it-from-the-dashboard) on the Fleet
 page proves it on your host.
 
 The rest of this section is for running your own rules instead, with
-`CASHPILOT_CONTAINER_NETWORK`. Then CashPilot writes no firewall rule at all.
+`CASHPILOT_CONTAINER_NETWORK`. Then CashPilotClub writes no firewall rule at all.
 
 When you manage the firewall yourself, two separate things need blocking:
 
@@ -95,8 +95,8 @@ docker network create --driver bridge \
   cashpilot-isolated
 ```
 
-Then tell the CashPilot worker to use it, by adding this to the worker's
-environment and recreating the worker. This turns off CashPilot's own fence on
+Then tell the CashPilotClub worker to use it, by adding this to the worker's
+environment and recreating the worker. This turns off CashPilotClub's own fence on
 that worker:
 
 ```yaml
@@ -125,7 +125,7 @@ A container moved this way is still set up for Docker's default bridge
 (`docker inspect` shows `"NetworkMode": "bridge"`). Docker puts it back on that
 bridge if it ever starts with no network attached, and any tool that recreates it
 from its own settings, such as a Docker data migration, lands it there too. So
-treat the move as a stopgap and redeploy each service from CashPilot when you
+treat the move as a stopgap and redeploy each service from CashPilotClub when you
 can. Until then the worker's Fleet row names it, with every other earner not set
 up on your network.
 
@@ -181,7 +181,7 @@ on the host, it is often `100.100.100.100`, which the `100.64.0.0/10` rule
 blocks. Every lookup then fails, or waits about four seconds for Docker to fall
 through to the next server on its list.
 
-The worker handles this for you. A container it puts on CashPilot's own
+The worker handles this for you. A container it puts on CashPilotClub's own
 network or on `CASHPILOT_CONTAINER_NETWORK` gets its own DNS servers, `1.1.1.1` and `9.9.9.9`
 by default, which the rules allow. Containers on other networks, and the host
 itself, keep the Docker daemon's list. To pick other servers, give the worker
@@ -283,7 +283,7 @@ If the first command succeeds, the rules are not in place. Check that
 error but `wget http://1.1.1.1/` works, it is DNS: see
 [name lookups](#name-lookups-need-a-resolver-the-rules-allow).
 
-## 3. Keep CashPilot's control plane private
+## 3. Keep CashPilotClub's control plane private { #3-keep-cashpilots-control-plane-private }
 
 The dashboard can command the worker, and the worker can start containers,
 which is close to root on that machine: through the socket proxy with the
@@ -315,7 +315,7 @@ leak. On a NAS or a server with your photos, documents and password vault, the
 best move is a **virtual machine**:
 
 - Proxmox, Unraid and most NAS systems can run a small Linux VM.
-- Install Docker and the CashPilot worker inside it, and give the VM its own
+- Install Docker and the CashPilotClub worker inside it, and give the VM its own
   network segment if you can.
 - A container that escapes lands in the VM, not on your NAS. A VM is a stronger
   boundary than any container runtime, and it works everywhere, including on
@@ -330,7 +330,7 @@ little money.
   router without asking you. Forward the few ports a service documents by hand.
 - **Change the router's admin password** and turn off remote administration.
 - **Keep the router's firmware updated.**
-- **Watch the traffic.** CashPilot shows network use per container. A service
+- **Watch the traffic.** CashPilotClub shows network use per container. A service
   that suddenly moves far more than usual deserves a look.
 
 ## 6. Accounts and payouts
@@ -339,7 +339,7 @@ little money.
   every earning account. These accounts hold money.
 - **Pay out to a wallet you control,** never to an exchange deposit address
   unless the provider says that is supported. See each service's guide.
-- **Back up CashPilot's encryption key.** It decrypts every stored credential.
+- **Back up CashPilotClub's encryption key.** It decrypts every stored credential.
   See [backing up the encryption key](security-defaults.md#backing-up-the-encryption-key).
 - **Check your ISP's terms.** Many consumer contracts forbid reselling the
   connection, and the account that gets suspended is yours.
@@ -369,7 +369,7 @@ for the same traffic. For a typical bandwidth-sharing service moving a few tens
 of gigabytes a month, that is minutes of CPU a month. For a busy storage node,
 or on a Raspberry Pi, it adds up.
 
-With network passthrough, the setup that works on a CashPilot network (see
+With network passthrough, the setup that works on a CashPilotClub network (see
 below), throughput matched runc's in two runs each, 38 to 44 MB/s on a link that
 was the limit that day, and CPU stayed at about six times runc's: 19 to 20 s for
 1 GiB against 3 s.

@@ -15,12 +15,11 @@ description: >-
 short_description: Outbound-only DePIN beacon node (points only, self-managed; no RELAY)
 
 referral:
-  signup_url: "https://app.blockcast.network"
-  # Checked 2026-12-03: the programme exists. The portal reads ?referral-code=<code> and
-  # each account has a code to copy. Once an account exists, make three changes together:
-  # set code: "<code>", change signup_url to https://app.blockcast.network/?referral-code=<code>,
-  # and set program: true. Strict mode fails on a programme without a code, so program stays
-  # unset until then. Terms are unverified.
+  # The portal reads ?referral-code=<code>; the account's code is under Profile >
+  # "Copy Referral Code" (2026-12-10). No referral bonus is published. Terms are unverified.
+  program: true
+  signup_url: "https://app.blockcast.network/?referral-code=GQ5pYd"
+  code: "GQ5pYd"
 
 docker:
   image: ""
@@ -62,7 +61,7 @@ platforms: [docker, linux]
 
 collector:
   type: manual
-  notes: Check BEACON registration, uptime, and points in app.blockcast.network.
+  notes: Check BEACON registration, uptime, and points on the Blockcast dashboard.
 
 payout:
   model: unknown
@@ -84,8 +83,8 @@ disclosure:
     Low in BEACON-only mode (outbound-only, no inbound ports). RELAY mode opens
     ports 53, 80, 443, and 2268 and serves CDN traffic, so CashPilot refuses it.
   account_rules: >-
-    Register each BEACON in app.blockcast.network using the Hardware ID and
-    Challenge Key printed by `blockcastd init`. Points start after 24 hours
+    Register each BEACON at https://app.blockcast.network/?referral-code=GQ5pYd using the
+    Hardware ID and Challenge Key printed by `blockcastd init`. Points start after 24 hours
     online.
 
 rating:

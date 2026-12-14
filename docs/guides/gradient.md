@@ -20,8 +20,6 @@ Gradient Network is a decentralized compute and bandwidth sharing platform backe
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $0 (estimate) |
-| Per | device |
 | Minimum payout |  |
 | Payout frequency | Token airdrop (TBA) |
 | Payment methods | Crypto |

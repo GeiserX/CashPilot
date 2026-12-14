@@ -1,5 +1,5 @@
 ---
-source_hash: 7f8476aeb8b6
+source_hash: 304924c8c3b7
 ---
 # 从 CashFactory 迁移 { #moving-from-cashfactory }
 
@@ -47,7 +47,7 @@ Docker Compose 会读取该文件，并展开不在
 | `iproyalpawns` | `IPROYALPAWNS_EMAIL`、`IPROYALPAWNS_PASSWD` | IPRoyal Pawns | 邮箱、密码 |
 | `packetstream` | `PACKETSTREAM_CID` | PacketStream | CID |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | 令牌 |
-| `repocket` | `RP_EMAIL`、`RP_API_KEY` | Repocket | 邮箱、API 密钥 |
+| `repocket` | `RP_API_KEY` | Repocket | API 密钥 |
 | `proxylite` | `PROXYLITE_USER_ID` | ProxyLite | 用户 id |
 | `proxyrack` | `PROXYRACK_HOST_UUID` | ProxyRack | 设备 UUID |
 | `earnfm` | `EARNFM_APIKEY` | Earn.fm | API 密钥 |

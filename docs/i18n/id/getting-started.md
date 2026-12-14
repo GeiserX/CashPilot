@@ -92,7 +92,7 @@ Buka [http://localhost:8080](http://localhost:8080) di browser Anda. Karena belu
 
 ### 3. Jelajahi katalog layanan { #3-browse-the-service-catalog }
 
-Halaman **Catalog** (Katalog) menampilkan setiap layanan beserta platformnya, perkiraan bulanan, dan apa yang dibutuhkannya (IP residensial, GPU). Filter menurut kategori (Bandwidth, DePIN, Penyimpanan, Komputasi, Penambangan, Sensor) atau cari berdasarkan nama. **Add** (Tambah) membuka wizard penyiapan untuk layanan itu, **Details** (Detail) menampilkan deskripsi, pembayaran, dan risiko penerapannya, dan layanan yang tidak berjalan di Docker mendapat tautan **Visit** (Kunjungi) sebagai gantinya.
+Halaman **Catalog** (Katalog) menampilkan setiap layanan beserta platformnya dan apa yang dibutuhkannya (IP residensial, GPU). Filter menurut kategori (Bandwidth, DePIN, Penyimpanan, Komputasi, Penambangan, Sensor) atau cari berdasarkan nama. **Add** (Tambah) membuka wizard penyiapan untuk layanan itu, **Details** (Detail) menampilkan deskripsi, pembayaran, dan risiko penerapannya, dan layanan yang tidak berjalan di Docker mendapat tautan **Visit** (Kunjungi) sebagai gantinya.
 
 Dua jenis layanan perlu diperiksa lebih teliti terlebih dahulu: layanan yang baru membayar setelah Anda mengunci stake token, seperti Anyone Protocol, Sia, dan Flux, serta relay yang memublikasikan IP Anda, yang bisa menurunkan bayaran dari aplikasi bandwidth residensial. Lihat [Periksa dua hal sebelum Anda menerapkan](guides/index.md).
 

@@ -14,7 +14,6 @@ CashPilot only lists this service. It does not deploy it, run it or read its bal
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 today |
 | Payout methods | crypto (NODR, on Base) |
 | Minimum payout | Not documented |
 

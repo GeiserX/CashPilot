@@ -1,5 +1,5 @@
 ---
-source_hash: ca9dd25d45ca
+source_hash: 0b24b192910a
 ---
 
 # ย้ายมาจาก InternetIncome { #moving-from-internetincome }
@@ -54,7 +54,7 @@ CashPilot จึงขอให้พิมพ์ใหม่แทนที่�
 2. เพิ่ม `properties.conf` รวมถึง `earnapp.txt` และ `proxyrack.txt` หากมี
    ปล่อยเครื่องมือไว้ที่ **Tell from the files** (ระบุจากไฟล์) หรือเลือก InternetIncome
 3. ตรวจสอบตาราง ติ๊กบริการที่ต้องการ และกรอกค่าที่ระบุว่า
-   ขาดหายไป Repocket ต้องใช้อีเมลของบัญชี ซึ่ง InternetIncome ไม่เคยถาม
+   ขาดหายไป
 4. กด **Save the ticked services** (บันทึกบริการที่ติ๊กไว้) แล้วติดตั้งใช้งานบริการเหล่านั้นไปยังเวิร์กเกอร์จาก
    หน้าเดียวกัน
 
@@ -62,7 +62,7 @@ CashPilot จึงขอให้พิมพ์ใหม่แทนที่�
 
 | แอปของ InternetIncome | คีย์ที่อ่าน | บริการของ CashPilot | สิ่งที่นำมาได้ |
 |---|---|---|---|
-| `repocket` | `REPOCKET_API` | Repocket | คีย์ API (เพิ่มอีเมลของคุณ) |
+| `repocket` | `REPOCKET_API` | Repocket | คีย์ API |
 | `traffmonetizer` | `TRAFFMONETIZER_TOKEN` | Traffmonetizer | โทเค็น |
 | `proxybase` | `PROXYBASE_ACCOUNT_ID` | ProxyBase | Access Token |
 | `proxyrack` | `PROXYRACK_API`, `proxyrack.txt` | ProxyRack | คีย์ API, UUID ของอุปกรณ์ |

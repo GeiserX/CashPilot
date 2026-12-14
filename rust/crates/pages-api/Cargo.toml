@@ -1,0 +1,41 @@
+[package]
+name = "cashpilot-pages-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["ssr"]
+ssr = [
+    "dep:axum",
+    "dep:cashpilot-catalog",
+    "dep:cashpilot-catalog-api",
+    "dep:cashpilot-dashboard",
+    "dep:cashpilot-i18n",
+    "dep:cashpilot-ui",
+    "dep:cashpilot-catalog-ui",
+    "dep:cashpilot-fleet-ui",
+    "dep:cashpilot-preferences-ui",
+    "dep:leptos",
+    "dep:serde_json",
+    "dep:form_urlencoded",
+]
+
+[dependencies]
+form_urlencoded = { version = "1", optional = true }
+cashpilot-preferences-ui = { path = "../preferences-ui", optional = true }
+cashpilot-fleet-ui = { path = "../fleet-ui", optional = true }
+cashpilot-catalog-ui = { path = "../catalog-ui", optional = true }
+axum = { version = "0.8", default-features = false, features = ["json"], optional = true }
+cashpilot-catalog = { path = "../catalog", optional = true }
+cashpilot-catalog-api = { path = "../catalog-api", optional = true }
+cashpilot-dashboard = { path = "../dashboard", features = ["view"], optional = true }
+cashpilot-i18n = { path = "../i18n", optional = true }
+cashpilot-ui = { path = "../ui", features = ["ssr"], optional = true }
+leptos = { version = "0.8", default-features = false, features = ["ssr"], optional = true }
+serde_json = { version = "1", optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros"] }
+tower = { version = "0.5", features = ["util"] }

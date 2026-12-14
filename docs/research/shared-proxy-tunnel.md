@@ -202,7 +202,7 @@ Not ranked:
   paged in at start, and set a memory limit above the startup peak.
 - **A copy that wants its own tunnel,** for owners who do not want two
   providers' software in one namespace.
-- **CashPilot Desktop** still runs one tunnel per copy and gets the same change
+- **CashPilotClub Desktop** still runs one tunnel per copy and gets the same change
   separately.
 - **Kernel WireGuard (option C).** A one-shot privileged helper creates the
   interface and moves it into a `--network none` holder; on the exit side, a

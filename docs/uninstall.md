@@ -1,12 +1,12 @@
-# Removing CashPilot completely
+# Removing CashPilotClub completely { #removing-cashpilot-completely }
 
-This page removes CashPilot and everything it created on a machine, so that a new install starts clean. Use it to reset a test instance, or to leave for good.
+This page removes CashPilotClub and everything it created on a machine, so that a new install starts clean. Use it to reset a test instance, or to leave for good.
 
-`docker compose down -v` is not enough on its own. It removes only CashPilot's own containers and their volumes. The services CashPilot deployed (the earners) keep running and earning. Their data, the fenced network and a firewall table also stay on the machine. The steps below remove those too.
+`docker compose down -v` is not enough on its own. It removes only CashPilotClub's own containers and their volumes. The services CashPilotClub deployed (the earners) keep running and earning. Their data, the fenced network and a firewall table also stay on the machine. The steps below remove those too.
 
-Every command selects CashPilot's objects by their CashPilot labels or exact names. Nothing here prunes Docker, so your other containers, volumes and images are not touched.
+Every command selects CashPilotClub's objects by their CashPilotClub labels or exact names. Nothing here prunes Docker, so your other containers, volumes and images are not touched.
 
-The page assumes one CashPilot per Docker host. The label commands remove every CashPilot object on that host, so on a host with two installs they remove both. Run it only where the compose file holds CashPilot alone. If you merged CashPilot's services into a bigger compose file, step 2 and step 7 also remove your other services, their volumes and that file.
+The page assumes one CashPilotClub per Docker host. The label commands remove every CashPilotClub object on that host, so on a host with two installs they remove both. Run it only where the compose file holds CashPilotClub alone. If you merged CashPilotClub's services into a bigger compose file, step 2 and step 7 also remove your other services, their volumes and that file.
 
 ---
 
@@ -19,7 +19,7 @@ Removal deletes data that nothing can bring back. Decide first what you keep.
 | Node identities: `mysterium-data`, `anon-data`, `proxybase-data`, `sia-hostd-data`, the Storj identity folder | The node's reputation, its unsettled earnings, and for ProxyBase and Sia the wallet. A new node starts from zero. | [Backing up node identities](backup.md) |
 | The UI's `/data`: `cashpilot.db` and `.fernet_key` | The earnings history, the users and every saved credential | [Backing up and restoring](backup-restore.md) |
 
-**Leaving for good.** Cash out each provider first: your balance stays at the provider, not in CashPilot. Storj pays the held-back amount only after a graceful exit ([Storj](guides/storj.md)). Sia keeps your collateral locked until the contracts end ([Sia](guides/sia-hostd.md)). Anyone keeps each relay's stake locked for its 180 days, so claim the rewards in your wallet first ([Anyone](guides/anyone-protocol.md)). The ProxyBase wallet lives in `proxybase-data`: save the mnemonic from the container's first-start logs, or back up the volume ([ProxyBase](guides/proxybase-xyz.md)).
+**Leaving for good.** Cash out each provider first: your balance stays at the provider, not in CashPilotClub. Storj pays the held-back amount only after a graceful exit ([Storj](guides/storj.md)). Sia keeps your collateral locked until the contracts end ([Sia](guides/sia-hostd.md)). Anyone keeps each relay's stake locked for its 180 days, so claim the rewards in your wallet first ([Anyone](guides/anyone-protocol.md)). The ProxyBase wallet lives in `proxybase-data`: save the mnemonic from the container's first-start logs, or back up the volume ([ProxyBase](guides/proxybase-xyz.md)).
 
 **Starting fresh for a test.** Nothing above matters on a test instance. Run every step.
 
@@ -33,11 +33,11 @@ Removal deletes data that nothing can bring back. Decide first what you keep.
 
 This is for an install from `docker-compose.yml` ([Getting started](getting-started.md)). Run it on the machine itself, in a Linux or macOS shell (on Windows, in WSL). On macOS, type `bash` first: zsh, the default shell there, does not treat the `#` lines in the blocks as comments.
 
-Go to the folder that holds `docker-compose.yml`. If you started CashPilot with `docker compose -p <name>`, or from a folder with another name, run `export COMPOSE_PROJECT_NAME=<name>` first. `docker compose ls` shows the name. Without it, step 2 finds nothing and still reports no error.
+Go to the folder that holds `docker-compose.yml`. If you started CashPilotClub with `docker compose -p <name>`, or from a folder with another name, run `export COMPOSE_PROJECT_NAME=<name>` first. `docker compose ls` shows the name. Without it, step 2 finds nothing and still reports no error.
 
-Paste steps 1 to 5 in one go, because steps 3 to 5 use values that step 1 sets. If step 2 prints an error, CashPilot is still running, and its worker can put the fence back after step 4 removed it. Fix the error and run `docker compose down -v` again. Then paste steps 3 to 5 again before you go on to step 6. Do not run step 1 again: the containers it lists are gone by then, so it would empty the files.
+Paste steps 1 to 5 in one go, because steps 3 to 5 use values that step 1 sets. If step 2 prints an error, CashPilotClub is still running, and its worker can put the fence back after step 4 removed it. Fix the error and run `docker compose down -v` again. Then paste steps 3 to 5 again before you go on to step 6. Do not run step 1 again: the containers it lists are gone by then, so it would empty the files.
 
-A Storj node deployed before CashPilot 1.37.8, and not updated since, has no stop time of its own, so Docker stops it after 10 seconds. Stop that node first with `docker stop -t 300 cashpilot-storj`. A Storj image pulled before 7 October 2026 still stops the node after 10 seconds, whatever Docker's stop time, so a node you keep may report an unclean shutdown when it next starts.
+A Storj node deployed before CashPilotClub 1.37.8, and not updated since, has no stop time of its own, so Docker stops it after 10 seconds. Stop that node first with `docker stop -t 300 cashpilot-storj`. A Storj image pulled before 7 October 2026 still stops the node after 10 seconds, whatever Docker's stop time, so a node you keep may report an unclean shutdown when it next starts.
 
 ```bash
 cd /path/to/cashpilot
@@ -79,8 +79,8 @@ cat cashpilot-volumes.txt
 
 What the steps do:
 
-- Step 1 saves the services' containers, volumes, host folders and images to files. After a container is gone, nothing links its volumes and images to CashPilot any more.
-- Step 3 gives each service the stop time CashPilot set for it, 5 minutes for Storj. Storage nodes need that time: a forced stop makes Storj report an unclean shutdown.
+- Step 1 saves the services' containers, volumes, host folders and images to files. After a container is gone, nothing links its volumes and images to CashPilotClub any more.
+- Step 3 gives each service the stop time CashPilotClub set for it, 5 minutes for Storj. Storage nodes need that time: a forced stop makes Storj report an unclean shutdown.
 - Step 4 stops the services' traffic rules. If a line says `No such file or directory`, that table was not there, and you can ignore it. If Docker says the network `has active endpoints`, a container of yours still uses the fenced network. Step 4 then keeps the firewall tables, because that container needs them to stay fenced and to reach the internet. Disconnect or remove that container, then run step 4 again. Step 4 also keeps the tables when Docker cannot list the networks. On a host without nftables, step 4 removes only the network. A restart of the machine clears the rest ([Check that nothing is left](#check-that-nothing-is-left)). If you pointed `CASHPILOT_CONTAINER_NETWORK` at a network of your own, an upgrade may have labelled it as the worker's, and the second line removes it. To keep that network, leave out that line.
 - Step 5 prints every volume step 6 will delete. Read it now. It includes node identities such as `mysterium-data`, and the `-pre-isolation` copies of them that an upgrade made. The list holds every named volume a service used. That includes a volume you created yourself and gave to a custom service, or one that another program shares. To keep a volume, delete its line from `cashpilot-volumes.txt`.
 
@@ -108,7 +108,7 @@ vols=$(docker volume ls -q) && ! printf '%s\n' "$vols" | grep -qE '_cashpilot_(w
 ids=$(docker compose ps -aq) && [ -z "$ids" ] && rm -f "${COMPOSE_FILE:-docker-compose.yml}" .env cashpilot-containers.txt cashpilot-volumes.txt cashpilot-folders.txt cashpilot-images.txt
 ```
 
-`cashpilot-migrate-state` belongs to root and holds a copy of the services' settings, credentials included. `.env` can hold your keys. The last line deletes the compose file and `.env` only when CashPilot has no containers left. If they are still there, run step 2 again and read its error. If the folder holds nothing else, delete the folder itself.
+`cashpilot-migrate-state` belongs to root and holds a copy of the services' settings, credentials included. `.env` can hold your keys. The last line deletes the compose file and `.env` only when CashPilotClub has no containers left. If they are still there, run step 2 again and read its error. If the folder holds nothing else, delete the folder itself.
 
 ### If you built from source, or run the fleet file
 
@@ -143,7 +143,7 @@ The app store installs keep their data in host folders, not in volumes. Change t
 - In step 1, leave out the three lines that call `docker compose`. Read the worker image from the worker container instead: `worker_image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)`. On Runtipi the container has a generated name, and `docker ps` shows it.
 - Replace step 2 with the platform's own removal: on Unraid, **Remove** on both the `cashpilot` and `cashpilot-worker` containers in the Docker tab. On CasaOS, Runtipi and TrueNAS, uninstall the app.
 - Run steps 3 to 6 as written. In step 5, leave out the line with `com.docker.compose.project`.
-- Step 6 then leaves the CashPilot images. The check below lists them. Remove each with `docker image rm <name>`.
+- Step 6 then leaves the CashPilotClub images. The check below lists them. Remove each with `docker image rm <name>`.
 - In step 7, delete the app's data folders instead of the compose files:
 
 | Platform | Folders |
@@ -162,7 +162,7 @@ The GeiserX Umbrel store's app runs the dashboard, the socket proxy and a worker
 - In step 1, leave out the three lines that call `docker compose`. Read the worker image from the worker container instead: `worker_image=$(docker inspect -f '{{.Config.Image}}' geiserx-cashpilot_worker_1)`. If you already uninstalled the app, that container is gone. Set the image the app ran instead, for example `worker_image=drumsergio/cashpilot-worker:3.6.0`, and Docker pulls it again in step 4.
 - Replace step 2 with uninstalling the app in umbrelOS. That stops the dashboard, the proxy and the worker, and deletes the app's data folder. If `docker ps` still shows `geiserx-cashpilot_worker_1`, the uninstall did not finish. Uninstall the app again before you go on. `docker compose down -v` does not apply here.
 - Run steps 3 to 6 as written. In step 5, leave out the line with `com.docker.compose.project`.
-- Step 6 then leaves the CashPilot images. The check below lists them. Remove each with `docker image rm <name>`.
+- Step 6 then leaves the CashPilotClub images. The check below lists them. Remove each with `docker image rm <name>`.
 - Skip step 7. The services have no host folders, and umbrelOS deleted the app's own folder in step 2.
 
 ### A Portainer stack
@@ -172,7 +172,7 @@ Change the steps like this:
 - In step 1, leave out the three lines that call `docker compose`. Set the project to the stack's name, `project=<stack name>`, and read the worker image as in the app store steps above. Also note where the stack keeps its migrate folder: `migrate_state=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/state"}}{{.Source}}{{end}}{{end}}' cashpilot-migrate)`. If that prints `No such object`, the container was removed earlier: find the folder with `sudo find / -type d -name cashpilot-migrate-state 2>/dev/null` and set `migrate_state` to the stack's path.
 - Replace step 2 with **Delete this stack** in Portainer.
 - Run steps 3 to 6 as written. Step 5 then lists the stack's volumes too.
-- Step 6 then leaves the CashPilot images. The check below lists them. Remove each with `docker image rm <name>`.
+- Step 6 then leaves the CashPilotClub images. The check below lists them. Remove each with `docker image rm <name>`.
 - Run the first two lines of step 7, with `"$migrate_state"` in place of `cashpilot-migrate-state`. The warning above step 7 applies here too. Instead of the last line, run `rm -f cashpilot-containers.txt cashpilot-volumes.txt cashpilot-folders.txt cashpilot-images.txt`.
 
 ### Podman
@@ -202,7 +202,7 @@ docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -E 'drumsergio/cashpi
 docker volume ls -q | grep -xE 'mysterium-data|earnapp-data|bitping-data|urnetwork-data|proxybase-data|sia-hostd-data|anon-(data|config|run)'
 ```
 
-If a line prints, remove that object by name: `docker rm -fv`, `docker volume rm`, `docker network rm` or `docker image rm`. Common cases are older CashPilot image tags from earlier updates and volumes from an install under another project name. Another is a service volume that an earlier removal from the dashboard kept. The last command lists the services' volumes by name, because the older ones carry no CashPilot label. Keep any you still want.
+If a line prints, remove that object by name: `docker rm -fv`, `docker volume rm`, `docker network rm` or `docker image rm`. Common cases are older CashPilotClub image tags from earlier updates and volumes from an install under another project name. Another is a service volume that an earlier removal from the dashboard kept. The last command lists the services' volumes by name, because the older ones carry no CashPilotClub label. Keep any you still want.
 
 On Linux, check the firewall too:
 
@@ -222,7 +222,7 @@ A host without nftables gets `CP-` and `CP6-` chains instead of the table, and s
 
 ## Things you may have added yourself
 
-CashPilot does not create these. Some pages in these docs suggest them. Check only the ones you set up:
+CashPilotClub does not create these. Some pages in these docs suggest them. Check only the ones you set up:
 
 | What | Where it came from | How to check |
 |---|---|---|

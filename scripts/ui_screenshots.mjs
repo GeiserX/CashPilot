@@ -30,27 +30,28 @@ export const DESKTOP = { width: 1440, height: 900 };
 export const MOBILE = { width: 390, height: 844 };
 
 const FAKE_LOGS = [
-  '2026-10-29T06:12:01Z INFO  starting pawns-cli 1.21.4',
-  '2026-10-29T06:12:02Z INFO  device registered as box-c-iproyal',
+  '2026-10-29T06:12:01Z INFO  starting traffmonetizer cli',
+  '2026-10-29T06:12:02Z INFO  device registered as nas-01-traffmonetizer',
   '2026-10-29T06:12:04Z INFO  connected, sharing bandwidth',
   '2026-10-29T14:40:17Z WARN  upstream reset by peer, reconnecting in 5s',
   '2026-10-29T14:40:22Z INFO  connected, sharing bandwidth',
-  '2026-10-29T21:03:55Z ERROR out of memory, process killed',
+  '2026-10-29T21:03:55Z INFO  traffic report sent',
 ].join('\n');
 
+// The demo fleet is fenced, so the check finds nothing on the LAN to reach.
 const FAKE_ISOLATION = {
-  status: 'exposed',
+  status: 'isolated',
   tested_from: { earner: 'cashpilot-honeygain', network: ['bridge'] },
   groups: [
     { label: 'Your LAN', targets: [
-      { address: '192.168.1.1', label: 'Router', reachable: true, expected: false },
+      { address: '192.168.1.1', label: 'Router', reachable: false },
       { address: '192.168.1.20', label: 'NAS', reachable: false },
     ] },
     { label: 'This host', targets: [{ address: '172.17.0.1', label: 'Docker bridge gateway', reachable: false }] },
     { label: 'Cloud metadata', targets: [{ address: '169.254.169.254', label: 'Metadata service', reachable: false }] },
   ],
   internet: { address: '1.1.1.1', reachable: true },
-  findings: [{ exposure: true, detail: 'An earner can reach your router at 192.168.1.1.', docs: 'https://github.com/GeiserX/CashPilot/blob/main/docs/guides/isolation.md' }],
+  findings: [],
   addresses_left_out: ['172.18.0.1', '172.19.0.1'],
 };
 
@@ -128,7 +129,7 @@ export const STATES = [
   { name: 'dashboard-mobile', server: 'seed', path: '/', viewport: MOBILE },
   { name: 'dashboard-empty', server: 'empty', path: '/' },
   { name: 'dashboard-expanded', server: 'seed', path: '/', before: async (p) => {
-    await p.click('.breakdown-row.expandable[data-slug="iproyal"] td:nth-child(2)');
+    await p.click('.breakdown-row.expandable[data-slug="honeygain"] td:nth-child(2)');
     await p.waitForTimeout(200);
   } },
   { name: 'notifications', server: 'seed', path: '/', full: false, before: async (p) => {
@@ -136,7 +137,7 @@ export const STATES = [
     await p.waitForTimeout(300);
   } },
   { name: 'credential-modal', server: 'seed', path: '/', element: '#cred-modal .modal', before: async (p) => {
-    await p.click('.breakdown-row[data-slug="repocket"] [data-action="openCredentialModal"].btn-icon');
+    await p.click('.breakdown-row[data-slug="traffmonetizer"] [data-action="openCredentialModal"].btn-icon');
     await waitTitle(p, 'cred-modal-title');
     await settle(p);
     await unclampModal(p, 'cred-modal');
@@ -148,7 +149,7 @@ export const STATES = [
     await unclampModal(p, 'claim-modal');
   } },
   { name: 'logs-modal', server: 'seed', path: '/', full: false, before: async (p) => {
-    await p.click('.attn-row [data-action="viewLogs"]');
+    await p.click('.breakdown-row[data-slug="traffmonetizer"] [data-action="viewLogs"]');
     await p.waitForTimeout(800);
   } },
   { name: 'catalog', server: 'seed', path: '/catalog' },
@@ -174,7 +175,7 @@ export const STATES = [
   { name: 'payouts', server: 'seed', path: '/payouts' },
   { name: 'payouts-mobile', server: 'seed', path: '/payouts', viewport: MOBILE },
   { name: 'settings', server: 'seed', path: '/settings', before: async (p) => {
-    await p.click('#collector-repocket > summary').catch(() => {});
+    await p.click('#collector-traffmonetizer > summary').catch(() => {});
     await p.waitForTimeout(200);
   } },
   { name: 'settings-mobile', server: 'seed', path: '/settings', viewport: MOBILE },

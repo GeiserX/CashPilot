@@ -94,9 +94,7 @@ earnings:
   currency: USD
   per: device
   notes: >-
-    Gross estimate before electricity. On 2026-11-25 hashrate.no estimated
-    about $2.45 a day on Pearl for an RTX 4070 drawing about 142 W. We have
-    not measured it. Pearl is a new coin, and its
+    Gross estimate before electricity. We have not measured it. Pearl is a new coin, and its
     price and difficulty change fast. Check your GPU's power draw and your
     electricity price to see if it pays.
 cashout:

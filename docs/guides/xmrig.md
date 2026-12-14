@@ -50,10 +50,8 @@ Monero address. Keep your wallet keys and recovery phrase in your wallet.
 Measure how many extra watts the machine draws while mining. Multiply the
 extra watts by the hours it runs each month, divide by 1,000 and multiply by
 your price per kWh. For example, 40 W running for 30 days uses 28.8 kWh.
-Compare that cost with gross pool rewards. A machine that earns about $3 a
-month breaks even on electricity at about $0.10/kWh in this example. Hardware
-and hosting costs lower that break-even price. The XMR price, pool rewards and
-hashrate all change.
+Compare that cost with gross pool rewards. Hardware and hosting costs add to
+it. The XMR price, pool rewards and hashrate all change.
 
 ## Troubleshooting
 

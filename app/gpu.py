@@ -94,7 +94,7 @@ def spec_errors(data: dict[str, Any]) -> list[str]:
     for item in docker.get("env") or []:
         key = item.get("key") if isinstance(item, dict) else None
         if isinstance(key, str) and key.upper().startswith(ENV_PREFIX):
-            errors.append(f"docker.env key {key}: CashPilot sets the {ENV_PREFIX} variables itself")
+            errors.append(f"docker.env key {key}: CashPilotClub sets the {ENV_PREFIX} variables itself")
     for dev in docker.get("devices") or []:
         path = str(dev).split(":")[0].rstrip("/")
         if path == KFD or path == "/dev/dri" or path.startswith("/dev/dri/"):
@@ -215,12 +215,12 @@ def host_gpus(sysfs: Path = Path("/sys"), docker_host: str | None = None) -> dic
         result["reason"] = f"GPU detection is not implemented for {system}; this says nothing about whether one exists"
         return result
     if "microsoft" in platform.release().lower():
-        result["reason"] = "this is WSL, where a GPU is not on the PCI bus CashPilot reads"
+        result["reason"] = "this is WSL, where a GPU is not on the PCI bus CashPilotClub reads"
         return result
     if not local_endpoint(os.environ.get("DOCKER_HOST", "") if docker_host is None else docker_host):
         result["reason"] = (
             "the worker reaches Docker through a network endpoint, so Docker may run on another machine, "
-            "whose GPUs CashPilot cannot read"
+            "whose GPUs CashPilotClub cannot read"
         )
         return result
     by_id = {pci: vendor for vendor, pci in VENDOR_IDS.items()}
@@ -300,11 +300,11 @@ def missing(grant_: dict[str, Any], host: dict[str, Any]) -> str | None:
     found = (host.get("vendors") or {}).get(vendor)
     label = VENDOR_NAMES[vendor]
     if found is None:
-        return f"This machine has no {label} GPU CashPilot can pass in (it sees: {describe(host)})."
+        return f"This machine has no {label} GPU CashPilotClub can pass in (it sees: {describe(host)})."
     if vendor != "nvidia" and not [n for n in found.get("render_nodes") or [] if n in RENDER_NODE_CEILING]:
         return (
-            f"This machine's {label} GPU has no render node CashPilot can pass in (/dev/dri/renderD128 to "
-            "renderD135): its driver is not loaded, or the machine has more GPUs than CashPilot passes in."
+            f"This machine's {label} GPU has no render node CashPilotClub can pass in (/dev/dri/renderD128 to "
+            "renderD135): its driver is not loaded, or the machine has more GPUs than CashPilotClub passes in."
         )
     if grant_.get("rocm") and not host.get("kfd"):
         return f"This machine's {label} GPU has no {KFD}: the ROCm driver (amdgpu with KFD) is not loaded."
@@ -371,7 +371,7 @@ def failure_hint(reason: str) -> str:
             return f" {KFD} is missing on this host: the ROCm driver (amdgpu with KFD) is not loaded."
         if "/dev/dri/" in reason:
             return (
-                " That render node is gone from this host since CashPilot read it: a driver update or a reboot can "
+                " That render node is gone from this host since CashPilotClub read it: a driver update or a reboot can "
                 "number them again. Deploy again."
             )
     return ""

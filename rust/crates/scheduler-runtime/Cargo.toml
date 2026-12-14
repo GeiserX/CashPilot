@@ -1,0 +1,13 @@
+[package]
+name = "cashpilot-scheduler-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cashpilot-scheduler = { path = "../scheduler" }
+tokio = { version = "1.48", features = ["macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1.48", features = ["test-util"] }

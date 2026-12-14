@@ -1,6 +1,6 @@
 # Security
 
-CashPilot runs closed-source apps from third parties on your own machines, on your own network, with logins to accounts that hold money. So security comes first in every design choice. This page is the start. It says what CashPilot never does, how it compares with other projects, and where to read more.
+CashPilotClub runs closed-source apps from third parties on your own machines, on your own network, with logins to accounts that hold money. So security comes first in every design choice. This page is the start. It says what CashPilotClub never does, how it compares with other projects, and where to read more.
 
 - [Threat model](threat-model.md): what we protect, from whom, and the code that enforces each control.
 - [Security defaults](security-defaults.md): what is always on, what you can change, and what each change costs.
@@ -12,23 +12,24 @@ CashPilot runs closed-source apps from third parties on your own machines, on yo
 
 Each row is a decision we made on purpose. A pull request that adds one of them will be declined.
 
-| CashPilot never | Why, and where it is enforced |
+| CashPilotClub never | Why, and where it is enforced |
 |---|---|
 | Holds your keys, passwords or seeds on a server we run | Software on your machine is a different thing from a service that holds other people's secrets. Everything stays on your hardware ([SECURITY.md][sec-never]) |
 | Offers key recovery | A recovery path we could run would mean we could decrypt your data. Back up `/data/.fernet_key` ([SECURITY.md][sec-never]) |
 | Ships tooling to make one household look like several accounts | Providers that forbid it close accounts and keep the balance ([SECURITY.md][sec-never]) |
 | Sends usage telemetry | The daily release check sends no identifier, only an `Accept` header, and `CASHPILOT_UPDATE_CHECK=off` stops it ([code][cp-update-check], [security defaults](security-defaults.md#tier-1-always-on-not-configurable)) |
+| Sends your boxes' or proxies' public addresses to a lookup service unless you turn it on | IP checks score each address from public lists the UI downloads. That is `local`, the default, and it sends no address: it only fetches the lists from `iptoasn.com`, `raw.githubusercontent.com`, `check.torproject.org` and `www.spamhaus.org`. Only the owner can choose `online`, which sends each address to the services listed in [IP quality](ip-quality.md#the-online-services). With `off`, IP checks download and send nothing ([IP quality](ip-quality.md#three-modes)) |
 | Runs a privileged container | The worker refuses it ([code][cp-privileged]), the deploy code fixes it to off ([code][cp-hardening]), and the socket proxy refuses it too ([policy][cp-policy]) |
 | Gives the worker the raw Docker socket, in the shipped compose files | A proxy holds the socket and filters every call the worker sends. The filtering is the control ([compose][cp-proxy]). The TrueNAS app does not ship the proxy yet ([app stores](app-stores.md)) |
-| Adds a fee of its own, or mines for the maintainer | A miner mines to the wallet you enter ([example][cp-wallet]). Every fee that the miner software or the pool takes must be in the catalog with a source, and CashPilot shows it before you deploy ([code][cp-devfee]) |
+| Adds a fee of its own, or mines for the maintainer | A miner mines to the wallet you enter ([example][cp-wallet]). Every fee that the miner software or the pool takes must be in the catalog with a source, and CashPilotClub shows it before you deploy ([code][cp-devfee]) |
 | Sells a better rating | A provider's rating block has no grade, sponsor or featured field, and the loader refuses any key it does not know ([code][cp-ratings]) |
 | Hides how it earns | The only income is referral links, and each one is disclosed ([README](https://github.com/GeiserX/CashPilot#supported-services), [Tools & Discounts](tools.md)) |
 
 ## Security scorecard
 
-This table compares CashPilot with five other open projects that run several passive income apps in Docker. Each cell about another project links to the file it comes from, at the commit in the first row. We read them on 2026-11-29, and IGM and CashFactory again on 2026-12-09. If a cell is wrong or out of date, please [open an issue](https://github.com/GeiserX/CashPilot/issues). The [full comparison](comparison.md) covers more projects and more rows.
+This table compares CashPilotClub with five other open projects that run several passive income apps in Docker. Each cell about another project links to the file it comes from, at the commit in the first row. We read them on 2026-11-29, and IGM and CashFactory again on 2026-12-09. If a cell is wrong or out of date, please [open an issue](https://github.com/GeiserX/CashPilot/issues). The [full comparison](comparison.md) covers more projects and more rows.
 
-| | CashPilot | money4band | income-generator (IGM) | InternetIncome | earning-machine | CashFactory |
+| | CashPilotClub | money4band | income-generator (IGM) | InternetIncome | earning-machine | CashFactory |
 |---|---|---|---|---|---|---|
 | Commit read | `main` at `cd7d87e` (2026-11-29) | `main` at `de001e9` (2026-11-23), after release 5.1.2 | Release 3.0.0-beta.10, tag commit `79f0193` (2026-12-04) | `main` at `4ebf4b0` (2026-11-23) | `main` at `ddd8c8d` (2024-02-16), no commits since | `main` at `0ff4bd0` (2025-04-08), no commits since |
 | Code you can read | All of it, GPL-3.0 | All of it, GPL-3.0 | The scripts and compose files. The installer downloads a closed binary ([installer][igm-install]), and the licence forbids reverse engineering it to redistribute, integrate or host it ([licence][igm-license]) | One bash script, with no licence file | One compose file, GPL-3.0 | One compose file and a setup script. The LICENSE file is GPL-3.0, but the README forbids distributing modified copies ([licence][cf-license]) |
@@ -44,7 +45,7 @@ This table compares CashPilot with five other open projects that run several pas
 
 "Private vulnerability reporting" is the answer of GitHub's API (`GET /repos/<owner>/<repo>/private-vulnerability-reporting`) on 2026-11-29, and for IGM and CashFactory on 2026-12-09.
 
-Every project here passes app logins to the containers, so the logins of the apps on a host are readable by anyone with root on that host. CashPilot cannot change that. It can keep the logins out of Docker's container config and off your other machines ([threat model](threat-model.md#limits)).
+Every project here passes app logins to the containers, so the logins of the apps on a host are readable by anyone with root on that host. CashPilotClub cannot change that. It can keep the logins out of Docker's container config and off your other machines ([threat model](threat-model.md#limits)).
 
 [sec-never]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/SECURITY.md#what-cashpilot-will-never-do
 [cp-update-check]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/update_check.py#L137-L138

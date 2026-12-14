@@ -1,6 +1,6 @@
 # GPU services
 
-Some catalog services need a GPU, such as a GPU miner. CashPilot gives that GPU
+Some catalog services need a GPU, such as a GPU miner. CashPilotClub gives that GPU
 to that one container, and to no other. This page says what it passes in, what it
 never does, and what your host needs first.
 
@@ -24,7 +24,7 @@ Update the worker if its catalog lacks the service or has a different grant.
   `all`. The worker's value hides the GPUs even on hosts whose default Docker
   runtime is `nvidia`.
 
-## What CashPilot passes in
+## What CashPilotClub passes in { #what-cashpilot-passes-in }
 
 | Vendor | What the container gets |
 |---|---|
@@ -58,7 +58,7 @@ deploy and says what it found. The running container is not touched.
 
     Without it, Docker refuses the start with
     `could not select device driver "nvidia" with capabilities: [[gpu]]`.
-    CashPilot then puts the running copy back and tells you to install the
+    CashPilotClub then puts the running copy back and tells you to install the
     toolkit. Keep the toolkit up to date: its hook runs as root on the host each
     time a GPU container starts.
 

@@ -1,16 +1,16 @@
 # App image updates
 
 Most apps in the catalog follow a tag, such as `latest`, `lite` or no tag at
-all. The provider ships each new build under the same tag. CashPilot checks
+all. The provider ships each new build under the same tag. CashPilotClub checks
 these tags once a day and installs the new builds. You control this on the
 **Fleet** page, in the **App image updates** section.
 
-This page is about the images of the apps that CashPilot deploys. To update
-CashPilot itself, see [Updating CashPilot](getting-started.md#updating-cashpilot).
+This page is about the images of the apps that CashPilotClub deploys. To update
+CashPilotClub itself, see [Updating CashPilotClub](getting-started.md#updating-cashpilot).
 
 ## The three choices
 
-| Choice | What CashPilot does |
+| Choice | What CashPilotClub does |
 |---|---|
 | **Off** | Nothing. No check, no pull. |
 | **Notify only** | It checks each app and shows a new build in the bell and in the table on the Fleet page. It changes no container. The check downloads the new build, so it is on the box when you redeploy. |
@@ -30,7 +30,7 @@ For example, set the fleet to **Update automatically** and one app to
 
 A new install starts on **Update automatically**. An install that you upgrade
 from an older release starts on **Off**, and the Fleet page offers one button
-to turn the updates on. CashPilot never turns them on for you.
+to turn the updates on. CashPilotClub never turns them on for you.
 
 **Check now** runs the daily check at once.
 
@@ -38,10 +38,10 @@ to turn the updates on. CashPilot never turns them on for you.
 
 1. The worker pulls the tag that the app runs. If the registry has no new
    build, the pull changes nothing and the container is not touched.
-   CashPilot installs only the build that this check found. If the tag moves
+   CashPilotClub installs only the build that this check found. If the tag moves
    again before the update starts, nothing changes, and the next check tries
    the newer build.
-2. With a new build, CashPilot runs the same redeploy as the **Redeploy**
+2. With a new build, CashPilotClub runs the same redeploy as the **Redeploy**
    button. The container gets the settings that it was deployed with. These
    are the variables, the volumes and the app's identity, the network and the
    LAN fence, the runtime, the labels and the resource limits.
@@ -77,7 +77,7 @@ to turn the updates on. CashPilot never turns them on for you.
 5. If the new container passes, the worker removes the old container and its
    image.
 
-CashPilot never tries a build that failed its check again on that box, even
+CashPilotClub never tries a build that failed its check again on that box, even
 when it also needed you. It tries the next new build. So an app that fails after each update cannot go round in a
 loop.
 
@@ -86,7 +86,7 @@ boxes run their checks at the same hour.
 
 ## When an app is not updated by itself
 
-With **Update automatically**, CashPilot still leaves some apps for you. The
+With **Update automatically**, CashPilotClub still leaves some apps for you. The
 table shows **Not installed** and the reason:
 
 - The container differs from what a redeploy builds. For example, the catalog
@@ -97,7 +97,7 @@ table shows **Not installed** and the reason:
 - The app is stopped. An update would start it.
 - The app runs more than one copy on the box. Use **Redeploy** to update the
   copies.
-- The app runs through a proxy. CashPilot does not yet update a copy behind a
+- The app runs through a proxy. CashPilotClub does not yet update a copy behind a
   proxy by itself.
 - Your own app keeps data in a folder outside its data path. The image
   declares that folder, so Docker gives each new container an empty one. Set
@@ -106,7 +106,7 @@ table shows **Not installed** and the reason:
 - The box has no deployment record of the app, for example because you made
   the container by hand.
 
-An update that the worker refused shows **Failed**, and CashPilot tries
+An update that the worker refused shows **Failed**, and CashPilotClub tries
 again at the next daily check. A check that could not run, such as one where
 the registry did not answer, changes nothing and adds no row. The dashboard
 log says why, and the next daily check tries again.
@@ -117,14 +117,14 @@ These are known limits of this release:
 
 - **The tag decides the build.** Automatic mode installs whatever the app's
   publisher puts under the tag that the app follows, such as `:latest`.
-  CashPilot checks that the new container runs, not who made the build. If
+  CashPilotClub checks that the new container runs, not who made the build. If
   you do not trust a publisher to do this, choose **Notify only** for that app.
 - **Data is not undone.** An undo puts back the old container and its image.
   It does not put back the files in the app's volume. A new build that changes
   its data, for example with a migration, leaves the changed data to the old
   build.
 - **Apps run without you watching.** Apps that keep state in a volume are
-  updated by themselves too, against their live volume. CashPilot keeps the
+  updated by themselves too, against their live volume. CashPilotClub keeps the
   volume. Choose **Notify only** for an app where you want to be there.
 - **A lost answer counts as Failed.** If the dashboard loses the worker's
   answer during an update, the table shows **Failed**, even when the update
@@ -151,14 +151,14 @@ These are known limits of this release:
   before that, the hold is lost. The next daily run then tries that build once
   more, and its check undoes it again.
 
-## What CashPilot does not update
+## What CashPilotClub does not update { #what-cashpilot-does-not-update }
 
 - **An image pinned by digest.** Some catalog entries pin one exact build, such
-  as `image@sha256:...`. A CashPilot release moves those pins, and a redeploy
+  as `image@sha256:...`. A CashPilotClub release moves those pins, and a redeploy
   then installs the new build.
 - **A box with an older worker.** Update the worker first. The Fleet page says
   which boxes are too old.
-- **CashPilot Desktop.** Desktop updates its own apps. Set it in Desktop's own
+- **CashPilotClub Desktop.** Desktop updates its own apps. Set it in Desktop's own
   settings.
 
 ## Old images

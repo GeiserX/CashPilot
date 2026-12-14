@@ -14,8 +14,6 @@ Teneo Protocol gives AI agents access to the live web through a network of Beaco
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $5 (estimate) |
-| Per | device |
 | Minimum payout | None published |
 | Payout frequency | Seasonal draw (Beacon Drop) |
 | Payment methods | Crypto (USDC) |

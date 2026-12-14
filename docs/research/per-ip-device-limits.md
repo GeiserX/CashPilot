@@ -78,7 +78,7 @@ Virtual Machines or Dockers?", updated 2025):
 > environment: your account will be **terminated without prior notice**, any
 > **pending payments will be canceled**.
 
-CashPilot deploys every service as a Docker container, so shipping EarnApp
+CashPilotClub deploys every service as a Docker container, so shipping EarnApp
 without saying this would make the tool the cause of the ban. It is recorded as
 `requirements.container_prohibited: true`, which the preflight reports as its
 strongest verdict. The deploy is still allowed — informed consent, not a block.

@@ -1,0 +1,124 @@
+{
+  "heartbeat": {
+    "method":"POST", "path":"/api/workers/heartbeat",
+    "ui_version":"3.1.4", "first_worker_id":7,
+    "measured_usd":{"grass":0}, "shared":["grass"],
+    "requests":[
+      {"name":"box"},
+      {"name":"box","client_id":"box","containers":[],"system_info":{"version":"v3.1.1","containers_listed":true,"proxied":[]},"activity":null},
+      {"name":"renamed","client_id":"box","url":"http://127.0.0.1:9001","containers":[{"slug":"grass","status":"running"}],"system_info":{"version":"3.0.9","proxied":null}},
+      {"name":"renamed","client_id":"other","system_info":{"version":"dev"},"containers":[{"slug":"titan"}]},
+      {"name":"desk","url":"","client_id":"desk","apps":[],"containers":[{"slug":"grass","instance":2,"cpu_percent":null,"memory_mb":null,"net_rx_bytes":0,"net_tx_bytes":2},{"slug":"titan","instance":1,"cpu_percent":null,"memory_mb":null,"net_rx_bytes":null,"net_tx_bytes":null}],"system_info":{"device_type":"desktop","version":"1.2.3","proxied":[],"containers_listed":true,"gpu_grants":{}}},
+      {"name":"desk","url":"","client_id":"desk","apps":[],"containers":[],"system_info":{"device_type":"desktop","proxied":null,"containers_listed":false,"gpu_grants":{}}},
+      {"name":"box","containers":null},
+      {"name":"box","apps":["grass"]},
+      {"name":"box","system_info":null},
+      {"name":"box","client_id":null},
+      {"client_id":"box"}
+    ]
+  },
+  "status": {
+    "method":"GET","path":"/api/status",
+    "samples":[
+      {"peer":"worker","name":"box","client_id":"node-a","docker_available":true,"ui_connected":true,"proxied_only":true,"inventory":["running","exited"]},
+      {"peer":"worker","name":"box","client_id":"node-a","docker_available":false,"ui_connected":false,"proxied_only":false,"inventory":null},
+      {"peer":"desktop","name":"desk","client_id":"desk","docker_available":true,"ui_connected":false,"proxied_only":false,"inventory":["running","paused","running"]}
+    ]
+  },
+  "copy_retry": {
+    "operation":"DELETE /api/proxies/2/copies/7/grass",
+    "callback":"DELETE /api/proxied/grass/2",
+    "worker_id":7,
+    "events":[
+      {"initial":504},{"heartbeat":8},{"heartbeat":7},{"heartbeat":7},
+      {"reply":503},{"heartbeat":7},{"reply":200,"body":{"status":"removed","containers":[]}},{"heartbeat":7}
+    ]
+  },
+  "copy_refused": {
+    "operation":"DELETE /api/proxies/2/copies/7/grass",
+    "callback":"DELETE /api/proxied/grass/2",
+    "worker_id":7,
+    "events":[{"initial":503},{"heartbeat":7},{"reply":409},{"heartbeat":7}]
+  },
+  "activity": {
+    "events":[
+      {"reply":{"activity":{"enabled":true}}},
+      {"new":1,"delivered":1,"reply":{"activity":{"enabled":true,"stored":false}}},
+      {"delivered":1,"transport_error":true},
+      {"new":2,"delivered":1,"reply":{"activity":{"enabled":true,"stored":true}}},
+      {"delivered":2,"reply":{"activity":{"enabled":true}}},
+      {"new":3,"delivered":3,"reply":{"activity":{"enabled":true,"stored":true}}},
+      {"new":4,"delivered":4,"reply":{}},
+      {"delivered":4,"reply":{"activity":null}},
+      {"delivered":4,"reply":{}}
+    ]
+  },
+  "desktop_commands": {
+    "command_url":"http://127.0.0.1:9002",
+    "replies":[
+      {"status":200,"body":{"status":"ok","worker_id":9}},
+      {"status":200,"body":{"features":null}},
+      {"status":200,"body":{"features":"desktop_commands"}},
+      {"status":200,"body":{"features":["future","desktop_commands"]}},
+      {"status":200,"body":{"features":[]}},
+      {"status":200,"body":{"features":["desktop_commands"]}},
+      {"status":503},
+      {"status":200,"body":{}}
+    ]
+  },
+  "desktop_send": {
+    "host":"desk","version":"","live":[
+      {"slug":"grass","instance":2,"container_id":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","net_rx_bytes":0,"net_tx_bytes":2},
+      {"slug":"titan","cpu_percent":0,"net_rx_bytes":8}
+    ],
+    "balances":[
+      {"platform":" grass ","day":"2026-01-01","balance":0,"currency":" EUR "},
+      {"platform":"titan","day":"2026-01-02","balance":5,"currency":""}
+    ]
+  },
+  "desktop_reply": {
+    "bodies":[
+      {},
+      {"fleet_exits":null,"earnings":null},
+      {"fleet_exits":[],"earnings":{"platforms":[]}},
+      {"fleet_exits":["192.0.2.4",1],"earnings":{"total_usd":0,"platforms":[{"slug":"grass","usd":0}]}},
+      {"fleet_exits":false,"earnings":{"platforms":7}}
+    ]
+  },
+  "import": {
+    "method":"POST","path":"/api/workers/earnings-import",
+    "today":"2026-01-31","catalog":["grass"],
+    "requests":[
+      {"client_id":"desk"},
+      {"client_id":"desk","readings":null},
+      {"client_id":" ","readings":[]},
+      {"client_id":"desk","readings":[
+        {"slug":" grass ","balance":4,"date":"2026-01-01","currency":"eur","fx_rate_usd":1.2},
+        {"slug":"z-future","balance":7,"date":"2026-01-01","extra":{"unit":"unknown"}},
+        {"slug":"z-future","balance":9,"date":"2026-01-02"},
+        {"slug":"a-future","balance":0,"date":"2026-01-02","fx_rate_usd":null},
+        {"slug":" ","balance":4,"date":"2026-01-03"}
+      ]},
+      {"client_id":"desk","readings":[{"slug":"grass","balance":4,"date":"2026-01-01","currency":"eur","fx_rate_usd":1.2}]},
+      {"client_id":"desk","readings":[{"slug":"grass","balance":5,"date":"2026-01-01","currency":"EUR","fx_rate_usd":null}]},
+      {"client_id":"desk","readings":[{"slug":"grass","balance":6,"date":"2026-01-01"},{"slug":"grass","balance":7,"date":"2026-01-01"}]},
+      {"client_id":"desk-b","readings":[{"slug":"grass","balance":0,"date":"2026-01-01","fx_rate_usd":0}]},
+      {"client_id":"desk","readings":[{"slug":"grass","balance":8,"date":"2026-01-01"},{"slug":"grass","balance":9,"date":"2025-02-29"}]},
+      {"client_id":"desk","readings":[{"slug":"grass","balance":7,"date":"2026-02-01"}]},
+      {"client_id":"desk","readings":[{"slug":"grass","balance":null,"date":"2026-01-01"}]}
+    ]
+  },
+  "import_limit": {
+    "method":"POST","path":"/api/workers/earnings-import",
+    "client_id":"desk","repeat":[2000,2001],
+    "reading":{"slug":"grass","balance":0,"date":"2026-01-01"}
+  },
+  "handover": {
+    "rows":1001,
+    "attempts":[[200,503],[200,200],[]]
+  },
+  "legacy_handover": {
+    "rows":2,
+    "attempts":[[404],[],"restart",[200],[]]
+  }
+}
