@@ -245,7 +245,7 @@ two is worse than either. For the example above:
 ```bash
 docker volume create mysterium-data
 docker run --rm -i --network none -v mysterium-data:/var/lib/mysterium-node \
-  alpine:3.22 tar -x -C /var/lib < restored/mysterium-node.tar
+  alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f tar -x -C /var/lib < restored/mysterium-node.tar
 ```
 
 The volume name and the path are the ones in the service's catalog entry

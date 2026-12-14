@@ -4,9 +4,13 @@ Contributions are welcome. To add a new service:
 
 1. Start the entry with `python scripts/new_service.py <category> <slug> --name "Name"` (add `--image name:1.2.3@sha256:<digest>` for a Docker earner). It writes `services/<category>/<slug>.yml` with every field a new entry needs, a guide stub and a test stub. Replace every `TODO(scaffold)` with a fact from the provider's own pages, following `services/_schema.yml`
 2. Redraw the guide from the filled entry with `python scripts/new_service_stub.py <slug> --force`, then write the parts that need a human (CI fails if a service has no guide)
-3. Run `python scripts/check_catalog_intake.py`. CI runs it too, and fails a new entry with an image not pinned by digest or tagged `:latest`, a referral programme without its code, or no `terms` block (the terms page, the date it was read and the VM verdict)
+3. Run `python scripts/check_catalog_intake.py`. CI runs it too, and fails a new entry with an image missing its tag or digest, a referral programme without its code, or no `terms` block (the terms page, the date it was read and the VM verdict)
 4. Regenerate the service tables in the README with `python scripts/generate_readme_tables.py`, and the guide navigation and index with `python scripts/sync_docs_nav.py` (CI fails if either drifts from the YAML)
 5. Submit a pull request
+
+Use an explicit update channel on every new image. Prefer a versioned tag. For a latest-only publisher, use `name:latest@sha256:<digest>` after checking the manifest index. Renovate follows that tag. A bare digest gives no evidence of which tag to follow.
+
+For Desktop, change a floating web tag and its Desktop pin together. Renovate only refreshes the digest in the overlay. If a web file has a hold, review and rebuild the held copy or drop the hold, then reconcile `web_sha256` before merging. Socket proxy changes need dashboard approval after review against the socket policy. Changes under `images/*/Dockerfile` increment the corresponding `REVISION` through Renovate. The publication checks still enforce the input hashes.
 
 For bug reports and feature requests, open an issue on GitHub.
 

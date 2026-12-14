@@ -83,18 +83,18 @@ def test_a_complete_entry_has_no_findings(guides):
     ("ref", "wanted"),
     [
         ("example/node:latest", ":latest"),
-        (f"example/node:latest@{DIGEST}", ":latest"),
+        (f"example/node@{DIGEST}", "explicit tracked tag"),
         ("example/node:1.2.3", "not pinned"),
         ("example/node", "not pinned"),
     ],
 )
-def test_an_unpinned_or_latest_image_is_refused(guides, ref, wanted):
+def test_an_unpinned_or_tagless_image_is_refused(guides, ref, wanted):
     findings = intake.intake_findings(_with(docker__image=ref), guides)
     assert any(wanted in f for f in findings), findings
 
 
-def test_a_bare_digest_and_a_registry_port_are_pinned(guides):
-    for ref in (f"example/node@{DIGEST}", f"registry.local:5000/example/node:2.0.1@{DIGEST}"):
+def test_latest_only_and_registry_port_images_have_explicit_channels(guides):
+    for ref in (f"example/node:latest@{DIGEST}", f"registry.local:5000/example/node:2.0.1@{DIGEST}"):
         assert intake.intake_findings(_with(docker__image=ref), guides) == [], ref
 
 
@@ -343,7 +343,11 @@ def test_the_baseline_has_no_entry_added_after_the_rules():
 
 @pytest.mark.parametrize(
     ("ref", "wanted"),
-    [(f"example/node:LATEST@{DIGEST}", ":latest"), (123, "not an image reference"), (["a"], "not an image reference")],
+    [
+        (f"registry.local:5000/node@{DIGEST}", "explicit tracked tag"),
+        (123, "not an image reference"),
+        (["a"], "not an image reference"),
+    ],
 )
 def test_odd_image_values_are_refused(guides, ref, wanted):
     findings = intake.intake_findings(_with(docker__image=ref), guides)
