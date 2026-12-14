@@ -56,8 +56,9 @@ impl ServerStore {
         if trimmed.is_empty() {
             return Ok(false);
         }
-        let user_count: i64 =
-            self.with_connection(|db| db.query_row("SELECT count(*) FROM users", [], |row| row.get(0)))?;
+        let user_count: i64 = self.with_connection(|db| {
+            db.query_row("SELECT count(*) FROM users", [], |row| row.get(0))
+        })?;
         if user_count > 0 {
             return Ok(false);
         }
