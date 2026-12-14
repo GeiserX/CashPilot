@@ -664,8 +664,8 @@
     "source": "3e470d3ae39b"
   },
   "alert.retention": {
-    "text": "توقّف الاحتفاظ بالبيانات: حذف الأرباح القديمة سيغيّر {figure} لـ {platform}{day, select, none {} other { في {day}}}. لم يُحذف شيء، لذا ستستمر قاعدة البيانات في النمو حتى يُصلَح ذلك. يُرجى الإبلاغ عنه على https://github.com/GeiserX/CashPilot/issues",
-    "source": "afe98c60f428"
+    "text": "توقّف الاحتفاظ بالبيانات: حذف الأرباح القديمة سيغيّر {figure} لـ {platform}{day, select, none {} other { في {day}}}. لم يُحذف شيء. أبلغ عنه: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
   },
   "alert.stall": {
     "text": "أرسل {name} على {box} {sent} في الساعة طوال {hours, plural, zero {# ساعة} one {ساعة واحدة} two {ساعتين} few {# ساعات} many {# ساعة} other {# ساعة}}؛ بينما أرسلت نسخه الأخرى {peers} في الساعة. إنه يعمل لكنه لا يتلقى أي عمل تقريبًا: اطّلع على سجلاته، وأعد تشغيله من لوحة التحكم إذا استمر ذلك. لا يعيد CashPilotClub تشغيله من تلقاء نفسه.",

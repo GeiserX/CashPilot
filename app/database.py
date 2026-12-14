@@ -1319,6 +1319,30 @@ def _rollback_if_busy(raw: sqlite3.Connection, run: Any, *args: Any) -> Any:
     return result
 
 
+class _GatedCursor(aiosqlite.Cursor):
+    """A cursor on the shared connection whose statements wait for a hold.
+
+    A task can keep a cursor from before a hold began. Without the wait, its
+    next statement would land in the holder's transaction, and the holder's
+    commit or rollback would take it along.
+    """
+
+    async def execute(self, sql: str, parameters: Any = None) -> _GatedCursor:
+        await _wait_for_shared_hold()
+        await super().execute(sql, parameters)
+        return self
+
+    async def executemany(self, sql: str, parameters: Any) -> _GatedCursor:
+        await _wait_for_shared_hold()
+        await super().executemany(sql, parameters)
+        return self
+
+    async def executescript(self, sql_script: str) -> _GatedCursor:
+        await _wait_for_shared_hold()
+        await super().executescript(sql_script)
+        return self
+
+
 class _BorrowedConnection:
     """A borrowed view onto a shared aiosqlite connection.
 
@@ -1351,7 +1375,7 @@ class _BorrowedConnection:
         conn = object.__getattribute__(self, "_conn")
         raw = conn._conn
         cursor = await conn._execute(_rollback_if_busy, raw, raw.execute, sql, [] if parameters is None else parameters)
-        return aiosqlite.Cursor(conn, cursor)
+        return _GatedCursor(conn, cursor)
 
     @_awaitable_or_context
     async def executemany(self, sql: str, parameters: Any) -> aiosqlite.Cursor:
@@ -1360,14 +1384,15 @@ class _BorrowedConnection:
         conn = object.__getattribute__(self, "_conn")
         raw = conn._conn
         cursor = await conn._execute(_rollback_if_busy, raw, raw.executemany, sql, parameters)
-        return aiosqlite.Cursor(conn, cursor)
+        return _GatedCursor(conn, cursor)
 
     # Every other way to run SQL or end a transaction also waits for a hold,
     # so no statement of another task lands inside the holder's transaction.
     @_awaitable_or_context
     async def executescript(self, sql: str) -> aiosqlite.Cursor:
         await _wait_for_shared_hold()
-        return await object.__getattribute__(self, "_conn").executescript(sql)
+        conn = object.__getattribute__(self, "_conn")
+        return _GatedCursor(conn, (await conn.executescript(sql))._cursor)
 
     @_awaitable_or_context
     async def execute_fetchall(self, sql: str, parameters: Any = None) -> Any:
@@ -1381,9 +1406,9 @@ class _BorrowedConnection:
 
     @_awaitable_or_context
     async def cursor(self) -> aiosqlite.Cursor:
-        # Waits when the cursor is opened only: a cursor opened before a hold is not covered.
         await _wait_for_shared_hold()
-        return await object.__getattribute__(self, "_conn").cursor()
+        conn = object.__getattribute__(self, "_conn")
+        return _GatedCursor(conn, (await conn.cursor())._cursor)
 
     async def commit(self) -> None:
         await _wait_for_shared_hold()
@@ -5260,6 +5285,18 @@ def quiet_verdict(
     return {"days_flat": days, "last_increase": ordered[-1], "since": ordered[-1], "usual_gap_days": usual_gap}
 
 
+def _days_in_spans(spans: list[tuple[int, int]]) -> int:
+    """How many days the half-open day spans cover together, each day once."""
+    days, end = 0, None
+    for first, last in sorted(spans):
+        if end is not None and first < end:
+            first = end
+        if last > first:
+            days += last - first
+            end = last
+    return days
+
+
 async def get_earned_by_platform(
     days: int = 30, measured: set[str] | None = None, covered_days: dict[str, int] | None = None
 ) -> dict[str, float]:
@@ -5293,7 +5330,7 @@ async def get_earned_by_platform(
             (f"-{max(1, int(days))} days",),
         )
         earned: dict[str, float] = {}
-        covered: dict[str, set[int]] = {}
+        spans: dict[str, list[tuple[int, int]]] = {}
         steps = _EarnedSteps()
         for row in await cursor.fetchall():
             platform = row["platform"]
@@ -5307,11 +5344,11 @@ async def get_earned_by_platform(
             if covered_days is not None:
                 first = datetime.fromisoformat(step.since).toordinal()
                 last = datetime.fromisoformat(step.date).toordinal()
-                covered.setdefault(platform, set()).update(range(first, last))
+                spans.setdefault(platform, []).append((first, last))
         unpriced = steps.unpriced
         _report_unpriced(f"per-platform:{days}", unpriced, f"the {days}-day per-platform totals")
         if covered_days is not None:
-            covered_days.update({platform: len(spanned) for platform, spanned in covered.items()})
+            covered_days.update({platform: _days_in_spans(found) for platform, found in spans.items()})
         return earned
     finally:
         await db.close()
@@ -6143,6 +6180,13 @@ class _DayChanged(Exception):
     """UTC midnight passed while the purge compared the reports. Nothing was deleted."""
 
 
+class RetentionDeferred(Exception):
+    """The purge crossed UTC midnight on both attempts. Nothing was deleted; the next run tries again.
+
+    Not a success: a warning from an earlier refusal must stay until a purge completes.
+    """
+
+
 def _utc_today() -> date:
     """The day the readers' date('now') means. A function so tests can move it."""
     return datetime.now(UTC).date()
@@ -6303,7 +6347,8 @@ async def purge_old_data() -> int:
     today, and compares them with the same reports before the delete. On any
     difference it rolls everything back, deletes nothing, and raises
     RetentionRefused. A difference that comes only from UTC midnight passing
-    during the check is not a loss: the purge rolls back and runs once more.
+    during the check is not a loss: the purge rolls back and runs once more,
+    and raises RetentionDeferred if the second run crosses midnight too.
     It holds the shared connection throughout (_hold_shared_connection), so
     no other task's statement or commit lands in its transaction.
     """
@@ -6314,8 +6359,7 @@ async def purge_old_data() -> int:
     try:
         return await _purge_once()
     except _DayChanged:
-        _logger.info("Data retention crossed UTC midnight twice; it deletes nothing until its next run")
-        return 0
+        raise RetentionDeferred("data retention crossed UTC midnight twice; nothing was deleted") from None
 
 
 async def _purge_once() -> int:

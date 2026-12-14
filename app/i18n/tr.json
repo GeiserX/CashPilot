@@ -664,8 +664,8 @@
     "source": "3e470d3ae39b"
   },
   "alert.retention": {
-    "text": "Veri saklama durduruldu: eski kazançları silmek {platform} için {figure}{day, select, none {} other { ({day})}} değerini değiştirirdi. Hiçbir şey silinmedi, bu yüzden bu düzeltilene kadar veritabanı büyümeye devam eder. Lütfen şurada bildirin: https://github.com/GeiserX/CashPilot/issues",
-    "source": "afe98c60f428"
+    "text": "Veri saklama durdu: eski kazançları silmek {platform} için {figure}{day, select, none {} other { ({day})}} değerini değiştirirdi. Hiçbiri silinmedi. Bildirin: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
   },
   "alert.stall": {
     "text": "{box} üzerindeki {name}, {hours, plural, one {# saattir} other {# saattir}} saatte {sent} gönderiyor; diğer kopyaları saatte {peers} gönderdi. Çalışıyor ama neredeyse hiç iş almıyor: günlüklerine bakın ve bu sürerse panodan yeniden başlatın. CashPilotClub onu kendiliğinden yeniden başlatmaz.",

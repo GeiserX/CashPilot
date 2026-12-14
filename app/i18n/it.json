@@ -664,8 +664,8 @@
     "source": "3e470d3ae39b"
   },
   "alert.retention": {
-    "text": "Conservazione dei dati interrotta: eliminare i vecchi guadagni cambierebbe {figure} di {platform}{day, select, none {} other { il {day}}}. Non è stato eliminato nulla, quindi il database continua a crescere finché non viene risolto. Segnalalo su https://github.com/GeiserX/CashPilot/issues",
-    "source": "afe98c60f428"
+    "text": "Conservazione interrotta: eliminare vecchi guadagni cambierebbe {figure} di {platform}{day, select, none {} other { il {day}}}. Niente eliminato. Segnalalo: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
   },
   "alert.stall": {
     "text": "{name} su {box} invia {sent} all'ora da {hours, plural, one {# ora} other {# ore}}; le sue altre copie inviano {peers} all'ora. È in esecuzione ma non riceve quasi lavoro: controlla i suoi log e riavvialo dalla dashboard se la situazione continua. CashPilotClub non lo riavvia da solo.",

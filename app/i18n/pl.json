@@ -664,8 +664,8 @@
     "source": "3e470d3ae39b"
   },
   "alert.retention": {
-    "text": "Przechowywanie danych wstrzymane: usunięcie starych zarobków zmieniłoby {figure} dla {platform}{day, select, none {} other { z dnia {day}}}. Nic nie zostało usunięte, więc baza danych będzie rosnąć, dopóki to nie zostanie naprawione. Zgłoś to na https://github.com/GeiserX/CashPilot/issues",
-    "source": "afe98c60f428"
+    "text": "Retencja wstrzymana: usunięcie starych zarobków zmieniłoby {figure} dla {platform}{day, select, none {} other { z {day}}}. Nic nie usunięto. Zgłoś: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
   },
   "alert.stall": {
     "text": "Aplikacja zarobkowa {name} na maszynie {box} od {hours, plural, one {# godziny} few {# godzin} many {# godzin} other {# godziny}} wysyła {sent} na godzinę; jej pozostałe kopie wysyłały {peers} na godzinę. Działa, ale prawie nie dostaje pracy: sprawdź jej logi i uruchom ją ponownie z panelu, jeśli to potrwa. CashPilotClub nie uruchamia jej ponownie samodzielnie.",

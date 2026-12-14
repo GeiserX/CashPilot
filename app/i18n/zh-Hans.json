@@ -664,8 +664,8 @@
     "source": "3e470d3ae39b"
   },
   "alert.retention": {
-    "text": "数据保留已停止：删除旧收益会改变 {platform} 的 {figure}{day, select, none {} other {（{day}）}}。没有删除任何内容，因此在修复之前数据库会持续增长。请在此报告：https://github.com/GeiserX/CashPilot/issues",
-    "source": "afe98c60f428"
+    "text": "数据保留已停止：删除旧收益会改变 {platform} 的 {figure}{day, select, none {} other {（{day}）}}。未删除任何内容。请报告：https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
   },
   "alert.stall": {
     "text": "{box} 上的 {name} 已连续 {hours, plural, other {# 小时}}每小时发送 {sent}；它的其他副本每小时发送 {peers}。它在运行，但几乎得不到任何工作：请查看它的日志，如果持续如此，请从仪表板重启它。CashPilotClub 不会自行重启它。",

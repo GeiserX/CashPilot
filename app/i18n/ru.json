@@ -664,8 +664,8 @@
     "source": "3e470d3ae39b"
   },
   "alert.retention": {
-    "text": "Хранение данных остановлено: удаление старых доходов изменило бы {figure} для {platform}{day, select, none {} other { за {day}}}. Ничего не удалено, поэтому база данных будет расти, пока это не исправят. Сообщите об этом на https://github.com/GeiserX/CashPilot/issues",
-    "source": "afe98c60f428"
+    "text": "Хранение остановлено: удаление старых доходов изменило бы {figure} для {platform}{day, select, none {} other { за {day}}}. Ничего не удалено. Сообщите: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
   },
   "alert.stall": {
     "text": "{name} на {box} отправлял {sent} в час в течение {hours, plural, one {# часа} few {# часов} many {# часов} other {# часа}}; другие его копии отправляли {peers} в час. Он работает, но почти не получает работы: посмотрите его логи и перезапустите его с панели, если это продолжится. CashPilotClub не перезапускает его сам.",

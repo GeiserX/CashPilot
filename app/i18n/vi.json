@@ -664,8 +664,8 @@
     "source": "3e470d3ae39b"
   },
   "alert.retention": {
-    "text": "Đã dừng lưu giữ dữ liệu: xóa thu nhập cũ sẽ làm thay đổi {figure} của {platform}{day, select, none {} other { vào {day}}}. Không có gì bị xóa, nên cơ sở dữ liệu sẽ tiếp tục tăng cho đến khi lỗi được sửa. Vui lòng báo cáo tại https://github.com/GeiserX/CashPilot/issues",
-    "source": "afe98c60f428"
+    "text": "Đã dừng lưu giữ dữ liệu: xóa thu nhập cũ sẽ thay đổi {figure} của {platform}{day, select, none {} other { vào {day}}}. Không xóa gì. Báo cáo: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
   },
   "alert.stall": {
     "text": "{name} trên {box} đã gửi {sent} mỗi giờ trong {hours, plural, one {# giờ} other {# giờ}}; các bản sao khác của nó gửi {peers} mỗi giờ. Nó vẫn chạy nhưng gần như không nhận được việc: hãy xem nhật ký của nó, và khởi động lại nó từ bảng điều khiển nếu tình trạng này kéo dài. CashPilotClub không tự khởi động lại nó.",

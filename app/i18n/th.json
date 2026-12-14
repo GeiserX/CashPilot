@@ -664,8 +664,8 @@
     "source": "3e470d3ae39b"
   },
   "alert.retention": {
-    "text": "หยุดการเก็บรักษาข้อมูลแล้ว: การลบรายได้เก่าจะเปลี่ยน {figure} ของ {platform}{day, select, none {} other { ในวันที่ {day}}} ไม่มีการลบสิ่งใด ฐานข้อมูลจึงจะใหญ่ขึ้นเรื่อยๆ จนกว่าจะแก้ไข โปรดรายงานที่ https://github.com/GeiserX/CashPilot/issues",
-    "source": "afe98c60f428"
+    "text": "หยุดการเก็บรักษาข้อมูล: การลบรายได้เก่าจะเปลี่ยน {figure} ของ {platform}{day, select, none {} other { ในวันที่ {day}}} ไม่ได้ลบสิ่งใด รายงานที่ https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
   },
   "alert.stall": {
     "text": "{name} บน {box} ส่งข้อมูล {sent} ต่อชั่วโมงมาเป็นเวลา {hours, plural, other {# ชั่วโมง}} ส่วนสำเนาอื่นส่ง {peers} ต่อชั่วโมง บริการนี้ทำงานอยู่แต่แทบไม่ได้รับงาน: โปรดดูบันทึก และรีสตาร์ตจากแดชบอร์ดหากยังเป็นเช่นนี้ต่อไป CashPilotClub จะไม่รีสตาร์ตให้เอง",

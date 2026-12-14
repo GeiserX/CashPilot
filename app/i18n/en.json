@@ -165,7 +165,7 @@
   "alert.proxy_cap.stopped": "{reason}. CashPilotClub stopped every copy that runs through this proxy.",
   "alert.proxy_cap.unstopped": "{reason}. Could not stop yet, retrying on every heartbeat: {still}.",
   "alert.proxy_cap.worker": "worker {id}",
-  "alert.retention": "Data retention stopped: deleting old earnings would change the {figure} of {platform}{day, select, none {} other { on {day}}}. Nothing was deleted, so the database keeps growing until this is fixed. Please report it at https://github.com/GeiserX/CashPilot/issues",
+  "alert.retention": "Data retention stopped: deleting old earnings would change the {figure} of {platform}{day, select, none {} other { on {day}}}. Nothing was deleted. Report: https://github.com/GeiserX/CashPilot/issues",
   "alert.stall": "{name} on {box} has sent {sent} an hour for {hours, plural, one {# hour} other {# hours}}; its other copies sent {peers} an hour. It runs but gets almost no work: look at its logs, and restart it from the dashboard if this lasts. CashPilotClub does not restart it by itself.",
   "alert.stall.mb": "{mb} MB",
   "alert.stall.title": "CashPilotClub: {name} on {box} carries almost no traffic",

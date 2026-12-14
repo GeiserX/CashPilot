@@ -664,8 +664,8 @@
     "source": "3e470d3ae39b"
   },
   "alert.retention": {
-    "text": "Gegevensbewaring gestopt: oude inkomsten verwijderen zou {figure} van {platform}{day, select, none {} other { op {day}}} veranderen. Er is niets verwijderd, dus de database blijft groeien tot dit is opgelost. Meld het op https://github.com/GeiserX/CashPilot/issues",
-    "source": "afe98c60f428"
+    "text": "Bewaring gestopt: oude inkomsten verwijderen zou {figure} van {platform}{day, select, none {} other { op {day}}} veranderen. Niets verwijderd. Meld het: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
   },
   "alert.stall": {
     "text": "{name} op {box} verzendt al {hours, plural, one {# uur} other {# uur}} {sent} per uur; de andere kopieën ervan verzonden {peers} per uur. Hij draait maar krijgt bijna geen werk: bekijk zijn logboeken, en herstart hem vanaf het dashboard als dit aanhoudt. CashPilotClub herstart hem niet vanzelf.",

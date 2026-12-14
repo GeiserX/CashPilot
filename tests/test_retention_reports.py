@@ -301,6 +301,7 @@ async def test_a_broken_keep_set_rolls_back_and_warns_until_a_purge_succeeds(led
     )
     rows = await _sql("SELECT id FROM earnings ORDER BY id")
 
+    production_keep_set = database._RETAINED_EARNINGS
     monkeypatch.setattr(database, "_RETAINED_EARNINGS", _MAIN_KEEP_SET)
     with pytest.raises(database.RetentionRefused) as refused:
         await database.purge_old_data()
@@ -325,9 +326,8 @@ async def test_a_broken_keep_set_rolls_back_and_warns_until_a_purge_succeeds(led
     assert [a["platform"] for a in await _bell_entries(main)] == ["grass"]
     assert set(main._retention_bell) == {"grass"}
 
-    monkeypatch.undo()
-    monkeypatch.setattr(main, "_collector_alerts", list(main._collector_alerts))
-    monkeypatch.setattr(main, "_retention_bell", dict(main._retention_bell))
+    # Only the keep set goes back: the recovery run starts with the warning shown.
+    monkeypatch.setattr(database, "_RETAINED_EARNINGS", production_keep_set)
     await main._run_data_retention()
     assert await _bell_entries(main) == []
     assert main._retention_bell == {}
@@ -382,6 +382,11 @@ async def test_no_other_task_writes_inside_the_purge(ledger, monkeypatch):
         writer = asyncio.ensure_future(database.set_config("probe", "1"))
         await asyncio.sleep(0.2)
         assert not writer.done()
+        # Read on the purge's own connection, inside its transaction: the
+        # write has not reached it.
+        db = await database._get_db()
+        cursor = await db.execute("SELECT count(*) FROM config WHERE key = 'probe'")
+        assert tuple(await cursor.fetchone()) == (0,)
         order.append("check done")
         return await reports(platforms, days)
 
@@ -682,6 +687,33 @@ async def test_a_cursor_opened_during_the_hold_waits_for_it(ledger):
     assert [tuple(r) for r in await opening] == [(1,)]
 
 
+@pytest.mark.parametrize("opened_by", ["cursor", "execute", "executescript"])
+async def test_a_cursor_opened_before_the_hold_cannot_write_inside_it(ledger, opened_by):
+    # A task keeps a cursor from before the hold and writes through it during
+    # the hold. The write must wait, or the holder's rollback takes it along.
+    import asyncio
+
+    held = await database._get_db()
+    other = await database._get_db()
+    if opened_by == "cursor":
+        cursor = await other.cursor()
+    elif opened_by == "execute":
+        cursor = await other.execute("SELECT 1")
+    else:
+        cursor = await other.executescript("SELECT 1;")
+    async with database._hold_shared_connection(held):
+        await held.execute("BEGIN IMMEDIATE")
+        writing = asyncio.ensure_future(cursor.execute("INSERT INTO config(key, value) VALUES ('probe', '1')"))
+        done, _ = await asyncio.wait({writing}, timeout=0.3)
+        assert not done
+        inside = await held.execute("SELECT count(*) FROM config WHERE key = 'probe'")
+        assert tuple(await inside.fetchone()) == (0,)
+        await held.rollback()
+    await writing
+    await other.commit()
+    assert await _sql("SELECT value FROM config WHERE key = 'probe'") == [("1",)]
+
+
 async def test_every_borrowed_helper_also_works_as_a_context_manager(ledger):
     db = await database._get_db()
     async with db.cursor() as cursor:
@@ -758,3 +790,83 @@ async def test_the_checked_window_counts_from_the_purge_day(ledger, monkeypatch)
     monkeypatch.setattr(database, "_earnings_reports", recorded)
     assert await database.purge_old_data() == 2
     assert windows == [(pinned - oldest).days + 1] * 2
+
+
+# --- The coverage count, the deferred purge and the warning text -------------------
+
+
+async def test_covered_days_count_spans_without_walking_each_day(ledger):
+    # 512 accounts with readings 2000 years apart. Counting every covered day
+    # one by one took about 5 s here; merging the spans takes milliseconds.
+    import time
+
+    first = "0001-01-02"
+    today = datetime.now(UTC).date()
+    readings = []
+    for _ in range(512):
+        account = str(uuid4())
+        for balance, day in ((1, first), (2, today.isoformat())):
+            readings.append(
+                {"platform": "grass", "balance": balance, "date": day, "account_id": account, "fx_rate_usd": 1.0}
+            )
+    assert await database.upsert_earnings_many(readings) == len(readings)
+    covered = {}
+    started = time.perf_counter()
+    await database.get_earned_by_platform(10**6, set(), covered)
+    assert time.perf_counter() - started < 1.0
+    assert covered == {"grass": today.toordinal() - datetime.fromisoformat(first).toordinal()}
+
+
+async def test_days_in_spans_counts_each_day_once():
+    import random
+
+    rng = random.Random(1422)
+    for _ in range(500):
+        spans = []
+        for _ in range(rng.randrange(0, 8)):
+            start = rng.randrange(0, 40)
+            spans.append((start, start + rng.randrange(0, 15)))
+        expected = len({day for first, last in spans for day in range(first, last)})
+        assert database._days_in_spans(spans) == expected, spans
+
+
+async def test_a_purge_put_off_twice_keeps_the_warning(ledger, monkeypatch):
+    # Both attempts cross UTC midnight, so nothing ran to the end. That is not
+    # a success: the warning from an earlier refusal stays, in memory and stored.
+    from app import main
+
+    async def crossed_midnight():
+        raise database._DayChanged
+
+    await database.record_alert("retention", "grass", "Data retention stopped")
+    entry = {"kind": "retention", "platform": "grass", "error": "Data retention stopped"}
+    monkeypatch.setattr(main, "_collector_alerts", [entry])
+    monkeypatch.setattr(main, "_retention_bell", {"grass": entry})
+    monkeypatch.setattr(database, "_purge_once", crossed_midnight)
+    with pytest.raises(database.RetentionDeferred):
+        await database.purge_old_data()
+    await main._run_data_retention()
+    assert [a["platform"] for a in await _bell_entries(main)] == ["grass"]
+    assert main._retention_bell == {"grass": entry}
+    assert await database.get_alert_subjects("retention") == {"grass"}
+
+
+async def test_the_retention_warning_keeps_its_report_link_in_the_bell():
+    # The bell cuts an alert's text at _MAX_ALERT_ERROR_LEN. The warning must
+    # fit whole in every language, with the longest provider and figure.
+    from pathlib import Path
+
+    from app import i18n, main
+
+    services = Path(__file__).resolve().parents[1] / "services"
+    platform = max((p.stem for p in services.glob("*/*.yml") if not p.stem.startswith("_")), key=len)
+    figures = ["current balance", "previous balance", "balances", "earned", "quiet balance", "income steps"]
+    figures += ["balance history", "server readings", "kept rows"]
+    url = "https://github.com/GeiserX/CashPilot/issues"
+    for locale in i18n.available():
+        text = i18n.catalog(locale)["alert.retention"]
+        for figure in figures:
+            for day in ("2025-01-02", "none"):
+                message = i18n.format_message(text, {"platform": platform, "figure": figure, "day": day}, locale)
+                assert len(message) <= main._MAX_ALERT_ERROR_LEN, (locale, len(message), message)
+                assert url in message, locale

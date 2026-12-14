@@ -664,8 +664,8 @@
     "source": "3e470d3ae39b"
   },
   "alert.retention": {
-    "text": "Datenaufbewahrung angehalten: Das Löschen alter Einnahmen würde {figure} von {platform}{day, select, none {} other { am {day}}} ändern. Es wurde nichts gelöscht, daher wächst die Datenbank weiter, bis das behoben ist. Bitte melde es unter https://github.com/GeiserX/CashPilot/issues",
-    "source": "afe98c60f428"
+    "text": "Aufbewahrung angehalten: Löschen alter Einnahmen würde {figure} von {platform}{day, select, none {} other { am {day}}} ändern. Nichts gelöscht. Melden: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
   },
   "alert.stall": {
     "text": "{name} auf {box} hat seit {hours, plural, one {# Stunde} other {# Stunden}} {sent} pro Stunde gesendet; seine anderen Kopien haben {peers} pro Stunde gesendet. Er läuft, bekommt aber kaum Arbeit: Sieh dir seine Protokolle an und starte ihn über das Dashboard neu, wenn das anhält. CashPilotClub startet ihn nicht von selbst neu.",

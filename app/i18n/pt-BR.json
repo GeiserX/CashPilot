@@ -664,8 +664,8 @@
     "source": "3e470d3ae39b"
   },
   "alert.retention": {
-    "text": "Retenção de dados interrompida: apagar ganhos antigos mudaria {figure} de {platform}{day, select, none {} other { em {day}}}. Nada foi apagado, então o banco de dados continua crescendo até isso ser corrigido. Informe em https://github.com/GeiserX/CashPilot/issues",
-    "source": "afe98c60f428"
+    "text": "Retenção interrompida: apagar ganhos antigos mudaria {figure} de {platform}{day, select, none {} other { em {day}}}. Nada foi apagado. Informe: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
   },
   "alert.stall": {
     "text": "{name} em {box} enviou {sent} por hora durante {hours, plural, one {# hora} other {# horas}}; as outras cópias dele enviaram {peers} por hora. Ele roda, mas quase não recebe trabalho: veja os logs dele e reinicie-o pelo painel se isso continuar. O CashPilotClub não o reinicia sozinho.",

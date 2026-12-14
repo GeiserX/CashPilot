@@ -2981,6 +2981,10 @@ async def _run_data_retention() -> None:
             await database.record_alert("retention", refused.platform, message)
         except Exception as exc:  # noqa: BLE001 - the bell entry above still shows it
             logger.warning("Could not store the data retention warning: %s", exc)
+    except database.RetentionDeferred as exc:
+        # Nothing ran to the end, so an earlier warning still stands.
+        logger.info("Data retention: %s", exc)
+        return
     except Exception as exc:
         logger.warning("Data retention error: %s", exc)
         return
