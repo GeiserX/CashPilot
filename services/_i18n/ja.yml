@@ -1081,12 +1081,15 @@ honeygain.docker.env.HONEYGAIN_DEVICE_NAME.description:
 honeygain.earnings.notes:
   text: "所在地によって異なります。米国/EU の IP のほうが多く稼ぎます。1 アカウントあたり最大 10 デバイスです。"
   source: "63596c227cd4"
+honeygain.payment.minimum_payout:
+  text: "$20（Honeygain モード / PayPal）、JumpTask 経由は $0.50（初回は $1）"
+  source: "1e567b42329d"
 honeygain.payment.frequency:
   text: "申請時"
   source: "be820103712e"
 honeygain.cashout.notes:
-  text: "最低 $20(20,000 クレジット)です。選択肢は 2 つあります: Tipalti 経由の PayPal(手数料約 15%)、または手数料なしの JumpTask クレジット(JumpTask ウォレットに支払い)。申請には、メールで送られる 6 桁のコードが必要です。初回の PayPal の支払いは、メールで届くリンクから Tipalti に登録するまで \"waiting for details\" のままです。このリンクは一度しか使えないので、一度に最後まで済ませられ、スマートフォンが手元にあるときに開いてください。パスワードを設定すると、Tipalti は SMS で携帯電話番号の確認を求め(コードは数分で期限切れになります)、続いて氏名、住所、国、生年月日、PayPal のアドレスを尋ねます。Tipalti は支払い 1 回につき $2.02 を請求します。1.9-3% の通貨換算手数料を避けるには USD を選んでください。支払いは 2 営業日以内に行われます。残高は、支払いが Tipalti を待っている間でも、申請した時点でアカウントから引かれます。以降の Tipalti へのログインでは毎回新しい SMS コードが送られますが、デバイスを 30 日間記憶するオプションにチェックを入れれば省略できます。2026 年 10 月には、Tipalti はスペインの受取人に税務フォームを求めませんでした。"
-  source: "553463d96535"
+  text: "2 つのモードで最低出金額が異なります。Honeygain モードは最低 $20（20,000 クレジット）で、Tipalti 経由の PayPal（手数料約 15%）または JumpTask への移行が可能です。JumpTask モードでは、Honeygain の移行手数料なしで固定レート（1,000 クレジット = $1.00）の JumpTask クレジットとして貯まり、GIFQ（redeem.gifq.com）経由でギフトカード、プリペイドウォレット、暗号資産（Bitcoin、Ethereum、Tron、USDC）に $0.50 から出金できます（初回は $1、一部オプションはより高い最低額が設定されています）。申請には、メールで送られる 6 桁のコードが必要です。初回の PayPal の支払いは、メールで届くリンクから Tipalti に登録するまで \"waiting for details\" のままです。このリンクは一度しか使えないので、一度に最後まで済ませられ、スマートフォンが手元にあるときに開いてください。パスワードを設定すると、Tipalti は SMS で携帯電話番号の確認を求め(コードは数分で期限切れになります)、続いて氏名、住所、国、生年月日、PayPal のアドレスを尋ねます。Tipalti は支払い 1 回につき $2.02 を請求します。1.9-3% の通貨換算手数料を避けるには USD を選んでください。支払いは 2 営業日以内に行われます。残高は、支払いが Tipalti を待っている間でも、申請した時点でアカウントから引かれます。以降の Tipalti へのログインでは毎回新しい SMS コードが送られますが、デバイスを 30 日間記憶するオプションにチェックを入れれば省略できます。2026 年 10 月には、Tipalti はスペインの受取人に税務フォームを求めませんでした。"
+  source: "f8a2f1546e0b"
 honeygain.payout.notes:
   text: "残高は Honeygain が保有し、申請時に出金されます。"
   source: "cd21f1bead11"

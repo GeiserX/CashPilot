@@ -17,21 +17,27 @@ def _service(path: str) -> dict:
     return yaml.safe_load((SERVICES_DIR / path).read_text(encoding="utf-8"))
 
 
-def test_honeygain_pays_paypal_and_gift_cards_never_crypto():
-    """Honeygain mode pays PayPal through Tipalti; JumpTask mode pays gift cards through GIFQ.
+def test_honeygain_pays_paypal_gift_cards_and_crypto_with_mode_minimums():
+    """Honeygain mode pays PayPal via Tipalti ($20 minimum); JumpTask mode pays
+    gift cards, prepaid wallets, and crypto (BTC, ETH, TRX, USDC) via GIFQ
+    ($0.50 minimum, $1 first payout).
 
-    https://support.honeygain.com/hc/en-us/articles/30688374419228-What-are-the-payout-methods
-    (checked 2026-12-09). JumpTask turned its JMPT token into fixed-rate credits on
-    2026-08-10, so no Honeygain cash-out is paid in crypto any more.
+    https://jumptask.io/blog/jumptask-new-payout-system/ and
+    https://jumptask.io/payouts/ (checked 2026-12-14). JumpTask retired JMPT on
+    2026-08-10 in favour of fixed-rate credits (1,000 credits = $1.00), while
+    keeping crypto cash-outs through GIFQ.
     """
-    methods = _service("bandwidth/honeygain.yml")["payment"]["methods"]
-    assert "crypto" not in methods
-    assert methods == ["paypal", "giftcard"]
+    payment = _service("bandwidth/honeygain.yml")["payment"]
+    assert payment["methods"] == ["paypal", "giftcard", "crypto"]
+    assert "$20" in payment["minimum_payout"]
+    assert "$0.50" in payment["minimum_payout"]
+    assert "$1" in payment["minimum_payout"]
 
 
-def test_honeygain_guide_lists_the_same_methods():
+def test_honeygain_guide_lists_the_same_methods_and_minimums():
     guide = (SERVICES_DIR.parent / "docs" / "guides" / "honeygain.md").read_text(encoding="utf-8")
-    assert "| Payment methods | Paypal, Giftcard |" in guide
+    assert "| Payment methods | Paypal, Giftcard, Crypto |" in guide
+    assert "| Minimum payout | $20 (Honeygain mode / PayPal); $0.50 via JumpTask ($1 first payout) |" in guide
 
 
 def test_bitping_mounts_the_daemon_data_dir():

@@ -14,15 +14,15 @@ Share your unused internet bandwidth and earn passive income. Honeygain routes w
 
 | Metric | Value |
 |--------|-------|
-| Minimum payout | $20 |
+| Minimum payout | $20 (Honeygain mode / PayPal); $0.50 via JumpTask ($1 first payout) |
 | Payout frequency | On request |
-| Payment methods | Paypal, Giftcard |
+| Payment methods | Paypal, Giftcard, Crypto |
 
 > Varies by location. US/EU IPs earn more. Max 10 devices per account.
 
 ## Cashing out
 
-Minimum $20 (20,000 credits). Two options: PayPal through Tipalti, about 15% fee, or JumpTask credits with no fee, paid into a JumpTask wallet. A request needs a 6-digit code sent by email. The first PayPal payout stays "waiting for details" until you register on Tipalti from the link they email. That link works only once, so open it when you can finish in one sitting and have your phone at hand: after setting a password, Tipalti makes you confirm a mobile number by SMS (the codes expire within minutes), then asks for your name, address, country and date of birth, and your PayPal address. Tipalti charges $2.02 per payment; choose USD to avoid its 1.9-3% currency conversion fee. Payment follows within 2 business days. The balance leaves your account as soon as you request, even while the payout waits for Tipalti. Each later Tipalti login sends a new SMS code unless you tick the option to remember the device for 30 days. In October 2026 Tipalti did not ask a payee in Spain for a tax form.
+Two modes with separate minimums. In Honeygain mode, the minimum is $20 (20,000 credits), paid to PayPal through Tipalti (about 15% fee) or transferred to JumpTask. In JumpTask mode, earnings accrue as fixed-rate JumpTask credits (1,000 credits = $1.00) with no Honeygain transfer fee and cash out through GIFQ (`redeem.gifq.com`) as gift cards, prepaid wallets, or crypto (Bitcoin, Ethereum, Tron, USDC) from $0.50 ($1 for the first payout; some options set a higher minimum). A Honeygain payout request needs a 6-digit code sent by email. The first PayPal payout stays "waiting for details" until you register on Tipalti from the link they email. That link works only once, so open it when you can finish in one sitting and have your phone at hand: after setting a password, Tipalti makes you confirm a mobile number by SMS (the codes expire within minutes), then asks for your name, address, country and date of birth, and your PayPal address. Tipalti charges $2.02 per payment; choose USD to avoid its 1.9-3% currency conversion fee. Payment follows within 2 business days. The balance leaves your account as soon as you request, even while the payout waits for Tipalti. Each later Tipalti login sends a new SMS code unless you tick the option to remember the device for 30 days. In October 2026 Tipalti did not ask a payee in Spain for a tax form.
 
 ## Requirements
 

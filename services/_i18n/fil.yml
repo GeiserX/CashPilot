@@ -1081,12 +1081,15 @@ honeygain.docker.env.HONEYGAIN_DEVICE_NAME.description:
 honeygain.earnings.notes:
   text: "Nag-iiba ayon sa lokasyon. Mas malaki ang kita ng mga IP sa US/EU. Hanggang 10 device kada account."
   source: "63596c227cd4"
+honeygain.payment.minimum_payout:
+  text: "$20 (Honeygain mode / PayPal); $0.50 sa pamamagitan ng JumpTask ($1 unang payout)"
+  source: "1e567b42329d"
 honeygain.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
 honeygain.cashout.notes:
-  text: "Minimum $20 (20,000 credit). Dalawang opsyon: PayPal sa pamamagitan ng Tipalti, na may mga 15% fee, o JumpTask credit na walang fee, na ipinapasok sa isang JumpTask wallet. Kailangan ng request ang 6-digit na code na ipinadala sa email. Mananatiling \"waiting for details\" ang unang PayPal payout hangga't hindi ka nagrerehistro sa Tipalti mula sa link na ie-email nila. Isang beses lang gumagana ang link na iyon, kaya buksan ito kapag kaya mong tapusin nang tuloy-tuloy at hawak mo ang telepono mo: pagkatapos magtakda ng password, ipapakumpirma ng Tipalti ang isang mobile number sa SMS (nag-e-expire ang mga code sa loob ng ilang minuto), pagkatapos ay hihingin ang iyong pangalan, address, bansa at petsa ng kapanganakan, at ang iyong PayPal address. Naniningil ang Tipalti ng $2.02 kada bayad; piliin ang USD para maiwasan ang 1.9-3% na currency conversion fee nito. Darating ang bayad sa loob ng 2 business day. Aalis agad sa account mo ang balanse sa sandaling mag-request ka, kahit naghihintay pa ang payout sa Tipalti. Bawat susunod na login sa Tipalti ay magpapadala ng bagong SMS code maliban kung i-tick mo ang opsyong tandaan ang device sa loob ng 30 araw. Noong Oktubre 2026, hindi humingi ang Tipalti ng tax form sa isang payee sa Spain."
-  source: "553463d96535"
+  text: "Dalawang mode na may magkahiwalay na minimum. Sa Honeygain mode, $20 (20,000 credit) ang minimum, binabayaran sa PayPal sa pamamagitan ng Tipalti (mga 15% fee) o inililipat sa JumpTask. Sa JumpTask mode, naiipon ang kita bilang fixed-rate na JumpTask credit (1,000 credit = $1.00) nang walang Honeygain transfer fee at naka-cash out sa pamamagitan ng GIFQ (redeem.gifq.com) bilang gift card, prepaid wallet, o crypto (Bitcoin, Ethereum, Tron, USDC) mula $0.50 ($1 para sa unang payout; mas mataas ang minimum ng ilang opsyon). Kailangan ng request ang 6-digit na code na ipinadala sa email. Mananatiling \"waiting for details\" ang unang PayPal payout hangga't hindi ka nagrerehistro sa Tipalti mula sa link na ie-email nila. Isang beses lang gumagana ang link na iyon, kaya buksan ito kapag kaya mong tapusin nang tuloy-tuloy at hawak mo ang telepono mo: pagkatapos magtakda ng password, ipapakumpirma ng Tipalti ang isang mobile number sa SMS (nag-e-expire ang mga code sa loob ng ilang minuto), pagkatapos ay hihingin ang iyong pangalan, address, bansa at petsa ng kapanganakan, at ang iyong PayPal address. Naniningil ang Tipalti ng $2.02 kada bayad; piliin ang USD para maiwasan ang 1.9-3% na currency conversion fee nito. Darating ang bayad sa loob ng 2 business day. Aalis agad sa account mo ang balanse sa sandaling mag-request ka, kahit naghihintay pa ang payout sa Tipalti. Bawat susunod na login sa Tipalti ay magpapadala ng bagong SMS code maliban kung i-tick mo ang opsyong tandaan ang device sa loob ng 30 araw. Noong Oktubre 2026, hindi humingi ang Tipalti ng tax form sa isang payee sa Spain."
+  source: "f8a2f1546e0b"
 honeygain.payout.notes:
   text: "Hawak ng Honeygain ang balanse; iwi-withdraw kapag hiniling."
   source: "cd21f1bead11"
