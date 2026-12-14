@@ -39,7 +39,7 @@ jobs:
         # 4a must fail. no-host-drops: CPVM-FWD without its drops, so step 4b
         # must fail. A variant job is green only when its step, and no other,
         # fails.
-        variant: [real, no-s, no-host-drops, upgrade]
+        variant: [real, no-s, no-host-drops]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

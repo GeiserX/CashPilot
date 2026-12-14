@@ -138,22 +138,12 @@ fn sha256_hex(bytes: &[u8]) -> String {
     out
 }
 
-/// CARRIED.md q8: README.md and scripts/cashpilot-vm hash pins match the shipped compose files.
+/// CARRIED.md q8: scripts/cashpilot-vm hash pin matches docker-compose.worker.yml.
+/// (README.md pins the published GitHub release asset and is updated by pin-install-readme.py
+/// at release time, not against main's working compose file — F1.)
 #[test]
 fn compose_hash_pins_match_shipped_files() {
     let root = root();
-
-    let readme = fs::read_to_string(root.join("README.md")).unwrap();
-    let readme_re = Regex::new(r"(?m)^checksum=([0-9a-f]{64})$").unwrap();
-    let readme_pin = readme_re
-        .captures(&readme)
-        .expect("README.md must carry a checksum=<64-hex> line")[1]
-        .to_owned();
-    let compose_hash = sha256_hex(&fs::read(root.join("docker-compose.yml")).unwrap());
-    assert_eq!(
-        readme_pin, compose_hash,
-        "README.md checksum does not match docker-compose.yml"
-    );
 
     let vm = fs::read_to_string(root.join("scripts/cashpilot-vm")).unwrap();
     let vm_re = Regex::new(r"(?m)^readonly COMPOSE_SHA256=([0-9a-f]{64})$").unwrap();
@@ -168,20 +158,22 @@ fn compose_hash_pins_match_shipped_files() {
     );
 }
 
-/// Lead Q1 ruling: no shipped compose or template file carries a literal 4.x tag
-/// before B18 lifts the release hold.
+/// Lead Q1 ruling & F13: no shipped compose, template, README, or docs file carries
+/// a literal `:4` or `:4.x` image tag before B18 lifts the release hold.
 #[test]
 fn no_compose_or_template_carries_literal_4x_tag() {
     let root = root();
-    let re = Regex::new(r"drumsergio/cashpilot(?:-[a-z-]+)?:4\.[0-9]").unwrap();
+    let re = Regex::new(r"drumsergio/cashpilot(?:-[a-z-]+)?:4(?:\.[0-9]+)?(?:[^0-9]|$)").unwrap();
     let mut targets = vec![
         root.join("docker-compose.yml"),
         root.join("docker-compose.worker.yml"),
         root.join("docker-compose.build.yml"),
         root.join("scripts/cashpilot-vm"),
+        root.join("README.md"),
     ];
     walk(&root.join("unraid"), &mut targets);
     walk(&root.join("contrib/app-stores"), &mut targets);
+    walk(&root.join("docs"), &mut targets);
 
     let mut hits = Vec::new();
     for path in targets {

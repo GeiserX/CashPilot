@@ -72,7 +72,7 @@ Earners are closed-source apps from third parties, so CashPilotClub treats each 
 bash <<'CASHPILOT_INSTALL'
 set -eu
 release=v3.7.0
-checksum=e724df208bd9458fbe1928e2dd576469f63c6f2f882c99c6ba209ad384359590
+checksum=5b9945b615b63baecc9ad553e55113859bfc725db0c44d7f94bcaa4d21554a8a
 url="https://github.com/GeiserX/CashPilot/releases/download/$release/docker-compose.yml"
 
 check_compose() {
@@ -93,26 +93,28 @@ fi
 
 mkdir -p cashpilot
 cd cashpilot
-tmp=$(mktemp -d .install.XXXXXX)
-trap 'rm -rf "$tmp"' EXIT
-curl --proto '=https' --proto-redir '=https' --fail --silent --show-error \
-    --location --retry 3 "$url" --output "$tmp/docker-compose.yml"
-check_compose "$tmp/docker-compose.yml"
-
-if [[ -e docker-compose.yml || -L docker-compose.yml ]]; then
-    if [[ ! -f docker-compose.yml || -L docker-compose.yml ]] || ! check_compose docker-compose.yml >/dev/null 2>&1; then
-        mkdir -p backups/pre-4.0.0
-        cp -p docker-compose.yml backups/pre-4.0.0/docker-compose.yml
-        [[ -f .env ]] && cp -p .env backups/pre-4.0.0/.env
-        mv -f "$tmp/docker-compose.yml" docker-compose.yml
-    fi
-else
+fresh=0
+if [[ ! -e docker-compose.yml && ! -L docker-compose.yml ]]; then
+    fresh=1
+    tmp=$(mktemp -d .install.XXXXXX)
+    trap 'rm -rf "$tmp"' EXIT
+    curl --proto '=https' --proto-redir '=https' --fail --silent --show-error \
+        --location --retry 3 "$url" --output "$tmp/docker-compose.yml"
+    check_compose "$tmp/docker-compose.yml"
     ln "$tmp/docker-compose.yml" . || mv -f "$tmp/docker-compose.yml" docker-compose.yml
 fi
+if [[ ! -f docker-compose.yml || -L docker-compose.yml ]] || ! check_compose docker-compose.yml >/dev/null 2>&1; then
+    backup_dir="backups/pre-4.0.0-$(date -u +%Y%m%dT%H%M%SZ)"
+    echo "Existing docker-compose.yml differs from the release asset." >&2
+    echo "Back it up to a new folder (e.g. $backup_dir) and upgrade manually per UPGRADING.md." >&2
+    exit 1
+fi
 
-touch .env
-grep -q '^CASHPILOT_COMPOSE_DIR=' .env || printf 'CASHPILOT_COMPOSE_DIR=%s\n' "$PWD" >> .env
-grep -q '^CASHPILOT_EARNER_SECRETS=' .env || printf 'CASHPILOT_EARNER_SECRETS=file\n' >> .env
+if [[ "$fresh" -eq 1 ]]; then
+    touch .env
+    grep -q '^CASHPILOT_COMPOSE_DIR=' .env || printf 'CASHPILOT_COMPOSE_DIR=%s\n' "$PWD" >> .env
+    grep -q '^CASHPILOT_EARNER_SECRETS=' .env || printf 'CASHPILOT_EARNER_SECRETS=file\n' >> .env
+fi
 
 docker compose -f docker-compose.yml pull --quiet
 docker compose -f docker-compose.yml run --rm --no-deps --entrypoint /usr/local/bin/cashpilot cashpilot-ui check --upgrade

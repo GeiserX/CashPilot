@@ -33,7 +33,7 @@ def test_compose_merge_env_file_worker_isolation_and_fleet_port_off(tmp_path: Pa
     assert ":latest" not in proxy["image"]
 
     worker_env = "\n".join(services["cashpilot-worker"]["environment"])
-    assert "CASHPILOT_EARNER_SECRETS=${CASHPILOT_EARNER_SECRETS:-file}" in worker_env
+    assert "CASHPILOT_EARNER_SECRETS=${CASHPILOT_EARNER_SECRETS:-}" in worker_env
     for ui_secret in ("CASHPILOT_SECRET_KEY", "CASHPILOT_ENCRYPTION_KEY", "CASHPILOT_ADMIN_API_KEY"):
         assert ui_secret not in worker_env, f"UI secret {ui_secret} leaked into worker"
 
@@ -63,7 +63,7 @@ def test_worker_compose_honours_isolation_drift_and_drops_server_a_placeholder()
     worker_env = "\n".join(worker["environment"])
     assert "CASHPILOT_ISOLATION=${CASHPILOT_ISOLATION:-auto}" in worker_env
     assert "CASHPILOT_DRIFT_WARNINGS=${CASHPILOT_DRIFT_WARNINGS:-true}" in worker_env
-    assert "CASHPILOT_EARNER_SECRETS=${CASHPILOT_EARNER_SECRETS:-file}" in worker_env
+    assert "CASHPILOT_EARNER_SECRETS=${CASHPILOT_EARNER_SECRETS:-}" in worker_env
 
 
 def test_unraid_templates_and_xml_to_docker_run_translation() -> None:
@@ -87,7 +87,7 @@ def test_unraid_templates_and_xml_to_docker_run_translation() -> None:
     assert "-p 127.0.0.1:8081:8081" in worker.findtext("ExtraParams", "")
     w_configs = {c.attrib["Target"]: c.attrib for c in worker.findall("Config")}
     assert w_configs["TZ"]["Default"] == "UTC"
-    assert w_configs["CASHPILOT_EARNER_SECRETS"]["Default"] == "file"
+    assert w_configs["CASHPILOT_EARNER_SECRETS"]["Default"] == "env"
     assert "192.168.1.100" not in w_configs["CASHPILOT_UI_URL"]["Default"]
     assert "CASHPILOT_PROXY_POLICY" not in w_configs
 
@@ -103,7 +103,7 @@ def test_casaos_and_runtipi_contrib_templates() -> None:
     casaos = yaml.safe_load(casaos_text)
     assert "cashpilot-migrate" not in casaos["services"]
     assert casaos["services"]["cashpilot-socket-proxy"]["image"].startswith("drumsergio/cashpilot-socket-proxy:")
-    assert "CASHPILOT_EARNER_SECRETS=file" in casaos["services"]["cashpilot-worker"]["environment"]
+    assert "CASHPILOT_EARNER_SECRETS=env" in casaos["services"]["cashpilot-worker"]["environment"]
 
     tipi_cfg = json.loads((ROOT / "contrib/app-stores/runtipi/cashpilot/config.json").read_text(encoding="utf-8"))
     assert tipi_cfg["port"] == 8514
@@ -114,7 +114,7 @@ def test_casaos_and_runtipi_contrib_templates() -> None:
     tipi = yaml.safe_load((ROOT / "contrib/app-stores/runtipi/cashpilot/docker-compose.yml").read_text(encoding="utf-8"))
     assert "cashpilot-migrate" not in tipi["services"]
     assert tipi["services"]["cashpilot-socket-proxy"]["image"].startswith("drumsergio/cashpilot-socket-proxy:")
-    assert "CASHPILOT_EARNER_SECRETS=${CASHPILOT_EARNER_SECRETS:-file}" in tipi["services"]["cashpilot-worker"]["environment"]
+    assert "CASHPILOT_EARNER_SECRETS=${CASHPILOT_EARNER_SECRETS:-env}" in tipi["services"]["cashpilot-worker"]["environment"]
 
 
 def test_pin_stores_and_pin_unraid_bump_placeholders(tmp_path: Path) -> None:
@@ -141,7 +141,10 @@ def test_pin_stores_and_pin_unraid_bump_placeholders(tmp_path: Path) -> None:
     assert "drumsergio/cashpilot-socket-proxy:9.8.7" in (
         tmp_path / "contrib/app-stores/casaos/CashPilot/docker-compose.yml"
     ).read_text(encoding="utf-8")
-    assert json.loads((tmp_path / "contrib/app-stores/runtipi/cashpilot/config.json").read_text())["version"] == "9.8.7"
+    cfg_before = json.loads((ROOT / "contrib/app-stores/runtipi/cashpilot/config.json").read_text())
+    cfg_after = json.loads((tmp_path / "contrib/app-stores/runtipi/cashpilot/config.json").read_text())
+    assert cfg_after["version"] == "9.8.7"
+    assert cfg_after["tipi_version"] == int(cfg_before["tipi_version"]) + 1
 
     res_unraid = subprocess.run(
         [sys.executable, str(ROOT / ".github/scripts/pin-unraid.py"), "v9.8.7"],
@@ -156,19 +159,33 @@ def test_pin_stores_and_pin_unraid_bump_placeholders(tmp_path: Path) -> None:
     ).read_text(encoding="utf-8")
 
 
-def test_readme_installer_requires_compose_224_and_backs_up_modified_compose() -> None:
-    """D2, §7 #24."""
+def test_readme_installer_requires_compose_224_and_f8_fresh_only_earner_secrets() -> None:
+    """D2, F6, F8(b), §7 #24."""
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "2.24.0" in readme
-    assert "backups/pre-4.0.0" in readme
+    assert "backups/pre-4.0.0-$(date" in readme
     assert "CASHPILOT_COMPOSE_DIR=" in readme
     assert "CASHPILOT_EARNER_SECRETS=file" in readme
+    assert 'if [[ "$fresh" -eq 1 ]]; then' in readme
     assert "check --upgrade" in readme
-    assert not re.search(r"drumsergio/cashpilot(?:-[a-z-]+)?:4\.[0-9]", readme)
+    assert not re.search(r"drumsergio/cashpilot(?:-[a-z-]+)?:4(?:\.[0-9]+)?(?:[^0-9]|$)", readme)
+
+    # F8(b): compose files and store templates keep the 3.x default (no :-file, no hardcoded file, no Default="file").
+    for rel in (
+        "docker-compose.yml",
+        "docker-compose.worker.yml",
+        "unraid/cashpilot-worker.xml",
+        "contrib/app-stores/casaos/CashPilot/docker-compose.yml",
+        "contrib/app-stores/runtipi/cashpilot/docker-compose.yml",
+    ):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert ":-file" not in text, f"{rel} must not default CASHPILOT_EARNER_SECRETS to file (F8b)"
+        assert 'Default="file"' not in text, f"{rel} must not set Default=\"file\" (F8b)"
+        assert "CASHPILOT_EARNER_SECRETS=file" not in text, f"{rel} must not hardcode file (F8b)"
 
 
 def test_no_sockguard_env_or_postargs_in_compose_or_templates_and_docs_updated() -> None:
-    """D2 Part2: no SOCKGUARD_* or Unraid PostArgs in shipped compose/templates; FAQ & UPGRADING updated."""
+    """D2 Part2, 4a/4b/4c, F8, F12."""
     for rel in (
         "docker-compose.yml",
         "docker-compose.worker.yml",
@@ -187,6 +204,99 @@ def test_no_sockguard_env_or_postargs_in_compose_or_templates_and_docs_updated()
     assert "docker-compose.fleet.yml" not in faq
 
     upgrading = (ROOT / "UPGRADING.md").read_text(encoding="utf-8")
+    assert "drumsergio/cashpilot-socket-proxy:<4.x>" in upgrading
     assert "serve --config /config/sockguard.yaml" in upgrading
     assert "Post Arguments" in upgrading
+    assert "/config" in upgrading and "unused" in upgrading
+    assert "configs:" in upgrading and "codeswhat/sockguard" in upgrading
+    assert "8443" in upgrading and "lost" in upgrading
     assert "CASHPILOT_PROXY_BIND_MOUNTS" in upgrading
+    assert "CASHPILOT_EARNER_SECRETS=file" in upgrading
+
+
+def test_f8b_installer_sets_earner_secrets_only_on_fresh_install_and_refuses_modified_compose(
+    tmp_path: Path,
+) -> None:
+    """F6 & F8(b): fresh install writes CASHPILOT_EARNER_SECRETS=file; existing install
+    keeps its .env untouched; modified compose is refused without overwriting anything.
+    """
+    import hashlib
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    m = re.search(r"bash <<'CASHPILOT_INSTALL'\n(.*?)\nCASHPILOT_INSTALL", readme, re.S)
+    assert m is not None
+    script = m.group(1)
+
+    asset_content = b"services:\n  cashpilot-ui:\n    image: drumsergio/cashpilot:3.7\n"
+    asset_hash = hashlib.sha256(asset_content).hexdigest()
+    script_test = re.sub(r"^checksum=[0-9a-f]{64}$", f"checksum={asset_hash}", script, flags=re.M)
+
+    asset_file = tmp_path / "asset.yml"
+    asset_file.write_bytes(asset_content)
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    curl_stub = bin_dir / "curl"
+    curl_stub.write_text(
+        f'#!/bin/sh\nout=""\nwhile [ $# -gt 0 ]; do\n'
+        f'  if [ "$1" = "--output" ]; then out="$2"; shift 2; continue; fi\n'
+        f'  shift\ndone\ncp "{asset_file}" "$out"\n'
+    )
+    curl_stub.chmod(0o755)
+    docker_stub = bin_dir / "docker"
+    docker_stub.write_text(
+        '#!/bin/sh\nif [ "$1" = "compose" ] && [ "$2" = "version" ]; then echo "v2.33.0"; exit 0; fi\nexit 0\n'
+    )
+    docker_stub.chmod(0o755)
+
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin"}
+
+    # 1. Fresh install: no docker-compose.yml yet -> writes CASHPILOT_EARNER_SECRETS=file.
+    fresh_dir = tmp_path / "fresh"
+    fresh_dir.mkdir()
+    res_fresh = subprocess.run(
+        ["bash", "-c", script_test],
+        cwd=fresh_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_fresh.returncode == 0, res_fresh.stderr
+    fresh_env = (fresh_dir / "cashpilot" / ".env").read_text(encoding="utf-8")
+    assert "CASHPILOT_EARNER_SECRETS=file\n" in fresh_env
+    assert "CASHPILOT_COMPOSE_DIR=" in fresh_env
+
+    # 2. Existing install with matching compose: .env does NOT gain CASHPILOT_EARNER_SECRETS=file.
+    existing_dir = tmp_path / "existing"
+    (existing_dir / "cashpilot").mkdir(parents=True)
+    (existing_dir / "cashpilot" / "docker-compose.yml").write_bytes(asset_content)
+    (existing_dir / "cashpilot" / ".env").write_text("CASHPILOT_UI_PORT=8088\n", encoding="utf-8")
+    res_existing = subprocess.run(
+        ["bash", "-c", script_test],
+        cwd=existing_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_existing.returncode == 0, res_existing.stderr
+    existing_env = (existing_dir / "cashpilot" / ".env").read_text(encoding="utf-8")
+    assert existing_env == "CASHPILOT_UI_PORT=8088\n"
+    assert "CASHPILOT_EARNER_SECRETS" not in existing_env
+
+    # 3. Existing modified compose: refused with non-zero exit, original file untouched.
+    mod_dir = tmp_path / "modified"
+    (mod_dir / "cashpilot").mkdir(parents=True)
+    (mod_dir / "cashpilot" / "docker-compose.yml").write_text("# custom compose\n", encoding="utf-8")
+    res_mod = subprocess.run(
+        ["bash", "-c", script_test],
+        cwd=mod_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_mod.returncode != 0
+    assert "Existing docker-compose.yml differs" in res_mod.stderr
+    assert (mod_dir / "cashpilot" / "docker-compose.yml").read_text(encoding="utf-8") == "# custom compose\n"

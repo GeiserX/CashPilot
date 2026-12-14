@@ -21,18 +21,42 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 
 ---
 
-## 4.0 (draft): Unraid socket-proxy saved template
+## 4.0 (draft): Upgrade notes
+
+### Unraid saved `cashpilot-socket-proxy` template
 
 **Affects you if** you installed `cashpilot-socket-proxy` on Unraid on 3.x and are upgrading it to 4.0.
 
-**What changes.** In 4.0, `drumsergio/cashpilot-socket-proxy` bakes the sockguard policy into the image and refuses extra arguments or policy-overriding `SOCKGUARD_*` environment variables so a stale 3.x config cannot silently run behind a 4.0 image. Unraid keeps your saved XML template across updates, so an upgraded container still carries the 3.x **Post Arguments** (`serve --config /config/sockguard.yaml`) and any old `SOCKGUARD_*` variables.
+**What changes.** In 4.0, `drumsergio/cashpilot-socket-proxy` bakes the sockguard policy into the image and refuses extra arguments or policy-overriding `SOCKGUARD_*` environment variables so a stale 3.x config cannot silently run behind a 4.0 image. Unraid keeps your saved XML template across updates, so an upgraded container still points at `codeswhat/sockguard`, still carries the 3.x **Post Arguments** (`serve --config /config/sockguard.yaml`), and still mounts the old `/config` **Policy** folder.
 
 **What to do.**
 
 1. In Unraid's **Docker** tab, click **Edit** on `cashpilot-socket-proxy` and switch on **Advanced View**.
-2. Clear **Post Arguments** (remove `serve --config /config/sockguard.yaml`).
-3. Remove any `SOCKGUARD_*` environment variables other than `SOCKGUARD_UPSTREAM_SOCKET` or `SOCKGUARD_LOG_LEVEL`. If you previously set `SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS` for extra host paths (such as Storj), move those comma-separated paths to `CASHPILOT_PROXY_BIND_MOUNTS`.
-4. Click **Apply**.
+2. Change **Repository** from `codeswhat/sockguard:...` to `drumsergio/cashpilot-socket-proxy:<4.x>` (matching your CashPilotClub 4.x release; Unraid's container update never switches images automatically).
+3. Clear **Post Arguments** (remove `serve --config /config/sockguard.yaml`).
+4. The `/config` **Policy** path (`/mnt/user/appdata/cashpilot-socket-proxy`) is unused in 4.0 and can be removed.
+5. Remove any `SOCKGUARD_*` environment variables other than `SOCKGUARD_UPSTREAM_SOCKET` or `SOCKGUARD_LOG_LEVEL`. If you previously set `SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS` for extra host paths (such as Storj), move those comma-separated paths to `CASHPILOT_PROXY_BIND_MOUNTS`.
+6. Click **Apply**.
+
+### Docker Compose: baked socket-proxy, merged `fleet.yml`, and port 8443
+
+**Affects you if** you upgrade an existing 3.x `docker-compose.yml`, `docker-compose.fleet.yml`, or `docker-compose.worker.yml`.
+
+**What changes.**
+- `cashpilot-socket-proxy` now uses `drumsergio/cashpilot-socket-proxy:<4.x>` with the policy baked in. A compose file that keeps the old `codeswhat/sockguard` image, a `configs:` block mounted over `/etc/sockguard/sockguard.yaml`, or an old `SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS` line will either keep the stale 3.x proxy or be refused by the 4.0 proxy.
+- `docker-compose.fleet.yml` is merged into `docker-compose.yml`.
+- The published fleet TLS port (`8443`) is commented out by default in `docker-compose.yml`. If you previously published port `8443` (for remote fleet workers or Android pinned TLS), that published port is lost when you switch to the 4.0 `docker-compose.yml` unless you uncomment the `8443` line in `cashpilot-ui`'s `ports:`.
+
+**What to do.**
+1. Back up your existing `docker-compose.yml` and `.env` to a new timestamped folder (e.g. `backups/pre-4.0.0-$(date -u +%Y%m%dT%H%M%SZ)`).
+2. Replace `cashpilot-socket-proxy` with the 4.0 service definition from `docker-compose.yml` (removing the old `codeswhat/sockguard` image, the inline `configs:` block, and any `SOCKGUARD_*` bind-mount line; set `CASHPILOT_COMPOSE_DIR` and `CASHPILOT_PROXY_BIND_MOUNTS` in `.env` instead).
+3. If you used `docker-compose.fleet.yml` or published port `8443`, uncomment the `${CASHPILOT_FLEET_PORT:-8443}` line under `cashpilot-ui.ports`.
+
+### Optional: switch existing installs to file-backed earner secrets
+
+Fresh 4.0 installs set `CASHPILOT_EARNER_SECRETS=file` in `.env`. Existing installs keep the 3.x default (`env`) so nothing changes unexpectedly on upgrade.
+
+To opt in on an existing install, add `CASHPILOT_EARNER_SECRETS=file` to `.env` (or set **Earner credentials** to `file` in your worker template) and recreate `cashpilot-worker`. Newly deployed or recreated earner containers then receive their credentials via read-only `0400` files instead of container environment variables, so `docker inspect` no longer exposes them.
 
 ---
 

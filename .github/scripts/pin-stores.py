@@ -33,6 +33,7 @@ def pin_runtipi_config(path: Path, version: str) -> bool:
     if doc.get("version") == version:
         return False
     doc["version"] = version
+    doc["tipi_version"] = int(doc.get("tipi_version", 0)) + 1
     path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     return True
 

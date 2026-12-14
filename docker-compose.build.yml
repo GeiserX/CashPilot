@@ -30,6 +30,11 @@ services:
     networks:
       - cashpilot_owned
 
+  # Before building cashpilot-socket-proxy from source, stage the binary and
+  # baked policy files into rust/packaging/docker/ (same as .github/workflows/rust.yml):
+  #   cargo build --release --manifest-path rust/Cargo.toml -p cashpilot-worker -p cashpilot-socket-proxy
+  #   ./rust/target/release/cashpilot-worker policy render --out rust/packaging/docker
+  #   cp rust/target/release/cashpilot-socket-proxy rust/packaging/docker/cashpilot-socket-proxy
   cashpilot-socket-proxy:
     build:
       context: rust/packaging/docker
