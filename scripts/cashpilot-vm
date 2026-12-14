@@ -4439,12 +4439,13 @@ cmd_status() {
 # lock too. The cut is never behind a wait: the link goes down first, and the
 # wait for the guest's shutdown (its ssh can take a minute) is outside the
 # lock, and ends early once a Start took the marker back. Stop succeeds only
-# once systemd reads the unit inactive (or failed: the unit's KillMode is
-# control-group, so its stop leaves no process of it), or a
-# Start took the marker back; a state it cannot read, or one still stopping
-# at the deadline, fails it.
+# once systemd reads the unit inactive or failed and no process of it can be
+# left, or a Start took the marker back; a state it cannot read, or one still
+# stopping at the deadline, fails it. No process is left when the unit's
+# KillMode is control-group: the unit sets none, so systemd's default, but a
+# drop-in can set process or none, and then only a guest found gone counts.
 desktop_stop() {
-  local rc=0 i state=""
+  local rc=0 i state="" pids
   nsx ip link set "$TAP" down 2>/dev/null || true
   # Without the fence lock, the marker and the unit's stop are not written:
   # a Start under the lock between them would be undone by a stop job that
@@ -4471,7 +4472,14 @@ desktop_stop() {
     esac
   done
   case "$state" in
-    inactive | failed | superseded) ;;
+    superseded) ;;
+    inactive | failed)
+      if [ "$(systemctl show -p KillMode --value cashpilot-vm.service 2>/dev/null)" != control-group ] &&
+        ! { pids=$(guest_qemu_pids) && [ -z "$pids" ]; }; then
+        warn "systemd reports the guest's unit stopped, but its KillMode is not control-group and the guest's QEMU still runs or could not be read; its link stays down"
+        rc=1
+      fi
+      ;;
     *)
       warn "systemd did not report the guest's unit stopped (${state:-no state read}); its link stays down"
       rc=1

@@ -1983,7 +1983,10 @@ guard_pass; cat "$CALLS"
 def test_stop_lasts_and_start_takes_it_back():
     body = r"""
 CALLS=$(mktemp)
-systemctl() { echo "systemctl $*" >>"$CALLS"; [ "$1" != show ] || echo inactive; }
+systemctl() {
+  [ "$*" != "show -p KillMode --value cashpilot-vm.service" ] || { echo control-group; return 0; }
+  echo "systemctl $*" >>"$CALLS"; [ "$1" != show ] || echo inactive
+}
 nsx() { echo "nsx $*" >>"$CALLS"; }
 link_cut() { echo link_cut >>"$CALLS"; }
 guard_pass() { echo "guard_pass stopped=$([ -e "$STATE/stopped" ] && echo yes || echo no)" >>"$CALLS"; }
@@ -5331,7 +5334,7 @@ waits() {
 systemctl() {
   case "$1" in
     disable) waits "systemctl $*" ;;
-    show) waits wait; echo inactive ;;
+    show) if [ "$3" = KillMode ]; then echo control-group; else waits wait; echo inactive; fi ;;
   esac
 }
 guest_stop() { waits guest_stop; }
@@ -7715,6 +7718,38 @@ systemctl() { echo "systemctl $*" >>"$T/calls"; }
 main stop; cat "$T/calls"
 """
     assert _ok(_desktop(body)).splitlines() == ["systemctl stop cashpilot-vm.service"]
+
+
+@needs_flock
+@pytest.mark.parametrize(
+    ("state", "mode", "qemu", "want"),
+    [
+        ("inactive", "control-group", "running", 0),
+        ("failed", "control-group", "running", 0),
+        ("inactive", "process", "gone", 0),
+        ("failed", "none", "gone", 0),
+        ("inactive", "process", "running", 1),
+        ("failed", "none", "running", 1),
+        ("failed", "mixed", "unreadable", 1),
+        ("inactive", "", "running", 1),
+    ],
+)
+def test_desktop_stop_takes_a_stopped_unit_for_a_stopped_guest_only_when_none_of_it_can_be_left(state, mode, qemu, want):
+    # A drop-in can set KillMode=process or none: systemd then reads the unit
+    # inactive or failed while the guest's QEMU still runs. Only control-group
+    # (systemd's default; the unit sets none), or a guest found gone, is a stop.
+    body = r"""
+STATE_=$1; MODE=$2; Q=$3; log() { :; }; warn() { :; }; write_status() { :; }; link_cut() { :; }; nsx() { :; }; sleep() { :; }
+systemctl() {
+  case "$*" in
+    "show -p ActiveState "*) echo "$STATE_" ;;
+    "show -p KillMode "*) [ -n "$MODE" ] || return 1; echo "$MODE" ;;
+  esac
+}
+guest_qemu_pids() { case "$Q" in running) echo 4242 ;; unreadable) return 1 ;; esac; }
+rc=0; desktop_stop || rc=$?; echo "rc=$rc"
+"""
+    assert _ok(_desktop(body, state, mode, qemu)).splitlines() == [f"rc={want}"]
 
 
 def test_the_guest_unit_stops_every_process_of_its_cgroup():
