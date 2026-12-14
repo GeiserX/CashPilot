@@ -283,6 +283,7 @@ impl HelperRegistrar for FakeRegistrar {
 struct FakeClock {
     now_ms: AtomicU64,
     real_sleep: bool,
+    sleep_notify: Mutex<Option<std::sync::mpsc::Sender<()>>>,
 }
 
 impl FakeClock {
@@ -290,6 +291,7 @@ impl FakeClock {
         Self {
             now_ms: AtomicU64::new(1_700_000_000_000),
             real_sleep: false,
+            sleep_notify: Mutex::new(None),
         }
     }
 
@@ -297,7 +299,13 @@ impl FakeClock {
         Self {
             now_ms: AtomicU64::new(1_700_000_000_000),
             real_sleep: true,
+            sleep_notify: Mutex::new(None),
         }
+    }
+
+    fn with_sleep_notify(self, tx: std::sync::mpsc::Sender<()>) -> Self {
+        *self.sleep_notify.lock().unwrap() = Some(tx);
+        self
     }
 }
 
@@ -311,6 +319,9 @@ impl Clock for FakeClock {
     }
 
     fn sleep(&self, dur: Duration) {
+        if let Some(tx) = self.sleep_notify.lock().unwrap().take() {
+            let _ = tx.send(());
+        }
         self.now_ms
             .fetch_add(dur.as_millis().max(1) as u64, Ordering::SeqCst);
         if self.real_sleep {
@@ -415,6 +426,15 @@ fn add_complete_backup(app_dir: &Path) {
     .unwrap();
 }
 
+fn is_excluded_takeover_rel_path(rel: &Path) -> bool {
+    let takeover_state_path = Path::new("data").join("takeover.json");
+    rel == Path::new(TAKEOVER_LOCK_FILE)
+        || rel == Path::new(TAKEOVER_RUN_DIR)
+        || rel.starts_with(Path::new(TAKEOVER_RUN_DIR))
+        || rel == takeover_state_path
+        || rel == Path::new(TAKEOVER_STATE_REL)
+}
+
 fn snapshot_user_files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut out = BTreeMap::new();
     fn walk(base: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
@@ -424,13 +444,8 @@ fn snapshot_user_files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
         for entry in entries.flatten() {
             let p = entry.path();
             let rel = p.strip_prefix(base).unwrap().to_path_buf();
-            let rel_s = rel.to_string_lossy();
             // Exclude takeover runtime metadata files (.takeover.lock, .takeover.run/*, data/takeover.json).
-            if rel_s == TAKEOVER_LOCK_FILE
-                || rel_s == TAKEOVER_RUN_DIR
-                || rel_s.starts_with(&format!("{TAKEOVER_RUN_DIR}/"))
-                || rel_s == TAKEOVER_STATE_REL
-            {
+            if is_excluded_takeover_rel_path(&rel) {
                 continue;
             }
             if p.is_dir() {
@@ -442,6 +457,17 @@ fn snapshot_user_files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     }
     walk(root, root, &mut out);
     out
+}
+
+#[test]
+fn snapshot_exclusion_uses_path_semantics() {
+    assert!(is_excluded_takeover_rel_path(&Path::new("data").join("takeover.json")));
+    assert!(is_excluded_takeover_rel_path(Path::new(TAKEOVER_STATE_REL)));
+    assert!(is_excluded_takeover_rel_path(
+        &Path::new(TAKEOVER_RUN_DIR).join(PROCESSES_3X_FILE)
+    ));
+    assert!(is_excluded_takeover_rel_path(Path::new(TAKEOVER_LOCK_FILE)));
+    assert!(!is_excluded_takeover_rel_path(&Path::new("data").join("cashpilot-desktop.db")));
 }
 
 // ---------------------------------------------------------------------------
@@ -555,7 +581,8 @@ fn t03_lock_held_by_another_thread_runs_exactly_one_migration() {
     let procs = Arc::new(FakeProcessTable::default());
     procs.insert_alive(301, exe, 6000);
     let reg = Arc::new(FakeRegistrar::with_2x(exe));
-    let clock = Arc::new(FakeClock::real_sleep());
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let clock = Arc::new(FakeClock::real_sleep().with_sleep_notify(entered_tx));
 
     let app_dir_t = app_dir.clone();
     let kc_t = kc.clone();
@@ -588,8 +615,10 @@ fn t03_lock_held_by_another_thread_runs_exactly_one_migration() {
         takeover::run(&ctx)
     });
 
-    // Give the second caller time to hit the held lock and enter wait loop.
-    std::thread::sleep(Duration::from_millis(60));
+    // Wait until the second caller has actually hit the held lock and entered the wait loop.
+    entered_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("second caller must enter the lock-wait loop before holder publishes Done");
     // First holder completes Step 8 (rewrite) + Step 9 (`done`) and releases lock.
     reg.rewrite_in_place(exe, &["--daemon".to_owned()], true)
         .unwrap();
@@ -2049,7 +2078,8 @@ fn f06_waiter_ignores_stale_refused_and_sees_pending_immediately() {
     let procs = Arc::new(FakeProcessTable::default());
     procs.insert_alive(2600, exe, 26000);
     let reg = Arc::new(FakeRegistrar::with_2x(exe));
-    let clock = Arc::new(FakeClock::real_sleep());
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let clock = Arc::new(FakeClock::real_sleep().with_sleep_notify(entered_tx));
 
     let dir_t = app_dir.clone();
     let kc_t = kc.clone();
@@ -2082,8 +2112,10 @@ fn f06_waiter_ignores_stale_refused_and_sees_pending_immediately() {
         takeover::run(&ctx)
     });
 
-    // Wait 50ms: the waiter MUST NOT have returned the stale `refused`!
-    std::thread::sleep(Duration::from_millis(50));
+    // Wait until the waiter has entered the wait loop after checking the stale `refused` record.
+    entered_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("waiter must enter the lock-wait loop and ignore stale `refused`");
     assert!(
         !handle.is_finished(),
         "waiter must ignore stale `refused` written before its wait began"

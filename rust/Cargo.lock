@@ -1194,6 +1194,7 @@ dependencies = [
  "aes-gcm",
  "base64 0.22.1",
  "cashpilot-config",
+ "cashpilot-desktop-runtime",
  "cashpilot-store-desktop",
  "getrandom 0.3.4",
  "libc",
