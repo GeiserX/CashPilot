@@ -293,7 +293,7 @@ fn late_trigger_collision_restores_old_index_and_allows_retry() {
 fn refuses_unrelated_versions_and_wrong_layouts() {
     let (_dir, mut db) = server();
     let before = schema(&db);
-    for version in [-1, 0, 20, 23] {
+    for version in [-1, 0, 20, 24] {
         db.pragma_update(None, "user_version", version).unwrap();
         assert!(matches!(upgrade(&mut db), Err(Error::UnsupportedVersion(v)) if v==version));
         assert_eq!(read::<i32>(&db, "PRAGMA user_version"), version);

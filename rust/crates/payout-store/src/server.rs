@@ -4,7 +4,7 @@ use cashpilot_payouts::{
     Probable,
     manual::{Entry, NaiveDate},
 };
-use cashpilot_store_server::SCHEMA_VERSION;
+use cashpilot_store_server::{ACCOUNTS_SCHEMA_VERSION, SCHEMA_VERSION, V4_SCHEMA_VERSION};
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OptionalExtension, Params, TransactionBehavior, params};
 
@@ -24,7 +24,11 @@ fn guard(account: Option<Account<'_>>) -> [Option<&str>; 3] {
 }
 
 fn check(db: &Connection) -> Result<()> {
-    check_schema(db, SCHEMA_VERSION, "confirmed")
+    check_schema(
+        db,
+        &[SCHEMA_VERSION, ACCOUNTS_SCHEMA_VERSION, V4_SCHEMA_VERSION],
+        "confirmed",
+    )
 }
 
 fn timestamp(now: DateTime<Utc>) -> String {

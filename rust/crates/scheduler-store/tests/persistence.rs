@@ -215,3 +215,13 @@ fn rejects_unmigrated_or_already_borrowed_transactions() {
     db.execute_batch("BEGIN").unwrap();
     assert!(start(db).is_err());
 }
+
+#[test]
+fn accepts_schema_22_and_v4_schema_23() {
+    for version in [22, 23] {
+        let (_dir, db) = database();
+        db.pragma_update(None, "user_version", version).unwrap();
+        let (_stamps, worker) = start(db).unwrap();
+        worker.shutdown().unwrap();
+    }
+}

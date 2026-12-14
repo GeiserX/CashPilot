@@ -66,7 +66,7 @@ struct Account {
 
 fn replay(db: &Connection) -> Result<Ledger, Error> {
     let version: i32 = db.query_row("PRAGMA main.user_version", [], |row| row.get(0))?;
-    if version != 22 {
+    if !matches!(version, 22 | 23) {
         return Err(Error::UnsupportedSchema);
     }
 
