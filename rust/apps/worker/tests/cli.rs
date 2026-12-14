@@ -1,5 +1,11 @@
 //! A command line that is not UTF-8 gets the usage error, never a panic.
-use std::{ffi::OsString, fs, process::Command};
+use std::{
+    ffi::OsString,
+    fs,
+    io::Write,
+    path::PathBuf,
+    process::{Command, Stdio},
+};
 
 const BIN: &str = env!("CARGO_BIN_EXE_cashpilot-worker");
 
@@ -51,6 +57,107 @@ fn a_bad_option_before_an_argument_that_is_not_utf8_is_a_usage_error() {
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("usage: --disposable"), "{text}");
     assert!(!text.contains("panicked"), "{text}");
+}
+
+fn worker_bin() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_cashpilot-worker"))
+}
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
+}
+
+#[test]
+fn policy_render_ha_profile_writes_narrowed_policy_and_release_digest() {
+    let dir = tempfile::tempdir().unwrap();
+    let digest_out = Command::new(worker_bin())
+        .args(["policy", "digest"])
+        .output()
+        .unwrap();
+    assert!(digest_out.status.success());
+    let expected_digest = String::from_utf8(digest_out.stdout).unwrap();
+    let expected_digest = expected_digest.trim();
+    assert_eq!(expected_digest.len(), 16);
+
+    let render_out = Command::new(worker_bin())
+        .args([
+            "policy",
+            "render",
+            "--profile",
+            "ha",
+            "--out",
+            dir.path().to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        render_out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&render_out.stderr)
+    );
+
+    let yaml = fs::read_to_string(dir.path().join("sockguard.yaml")).unwrap();
+    assert!(yaml.contains("  socket_gid: 1001\n"));
+    assert!(yaml.contains("    allowed_devices: [/dev/net/tun]\n"));
+    assert!(yaml.contains("    allowed_device_requests: []\n"));
+    assert!(!yaml.contains("/dev/ttyUSB0"));
+
+    let written_digest = fs::read_to_string(dir.path().join("policy.digest")).unwrap();
+    assert_eq!(written_digest.trim(), expected_digest);
+}
+
+#[test]
+fn policy_render_unraid_stderr_prints_yaml_and_fingerprint() {
+    let out = Command::new(worker_bin())
+        .args(["policy", "render", "--unraid-stderr"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(stdout.contains("listen:\n  socket: /run/cashpilot-docker/docker.sock\n"));
+    assert!(stderr.starts_with("Proxy policy fingerprint: "));
+}
+
+#[test]
+fn policy_compose_patch_roundtrips_shipped_compose() {
+    let compose = fs::read_to_string(repo_root().join("docker-compose.yml")).unwrap();
+    let mut child = Command::new(worker_bin())
+        .args(["policy", "compose-patch"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(compose.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), compose);
+}
+
+#[test]
+fn migrate_owners_exits_nonzero_with_gate_message() {
+    let out = Command::new(worker_bin())
+        .args(["migrate-owners", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.contains(
+            "migrate-owners is not implemented in this build yet; your volumes were not changed"
+        ),
+        "unexpected stderr: {stderr:?}"
+    );
 }
 
 /// Lead requirement: `migrate-owners` must exit non-zero with the honest unimplemented message.
