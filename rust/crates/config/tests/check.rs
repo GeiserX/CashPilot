@@ -911,18 +911,14 @@ fn check_reports_the_value_the_start_uses() {
 
 // CR 4909564449: a value that is not UTF-8 is never taken as a secret. A
 // plain value follows its key's policy (PIDS_LIMIT warns and uses 512).
-#[cfg(unix)]
 #[test]
 fn a_plain_value_that_is_not_utf8_follows_its_policy() {
-    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+    use std::ffi::OsString;
     let host = Host::new();
     let data = host.path("data").display().to_string();
     let env = Env::from_os_pairs([
         ("CASHPILOT_DATA_DIR".into(), OsString::from(data)),
-        (
-            "CASHPILOT_PIDS_LIMIT".into(),
-            OsString::from_vec(b"5\xff".to_vec()),
-        ),
+        ("CASHPILOT_PIDS_LIMIT".into(), not_utf8("5")),
     ]);
     let (report, _) = check::worker(&env, "n");
     assert!(
@@ -955,10 +951,8 @@ const OFF_WHEN_NOT_UTF8: &[&str] = &[
 // generated key) could open access or bring back a key the owner replaced.
 // A key whose absence turns one feature off warns, and that feature is off;
 // it never falls back to a default endpoint.
-#[cfg(unix)]
 #[test]
 fn a_secret_that_is_not_utf8_refuses_unless_its_absence_is_off() {
-    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
     let mut refused = Vec::new();
     for role in [Role::Server, Role::Worker] {
         for key in schema::keys().iter().filter(|k| k.secret && role.reads(k)) {
@@ -972,7 +966,7 @@ fn a_secret_that_is_not_utf8_refuses_unless_its_absence_is_off() {
                     "CASHPILOT_FLEET_DIR".into(),
                     host.path("fleet").into_os_string(),
                 ),
-                (key.name.into(), OsString::from_vec(b"ab\xffcd".to_vec())),
+                (key.name.into(), not_utf8("abcd")),
             ]);
             let (report, started) = match role {
                 Role::Server => {
@@ -1044,10 +1038,8 @@ fn a_secret_that_is_not_utf8_refuses_unless_its_absence_is_off() {
 
 // The access keys name the problem, never the bytes, and the start refuses
 // even when a stored key could stand in (CASHPILOT_API_KEY on a worker).
-#[cfg(unix)]
 #[test]
 fn an_access_key_that_is_not_utf8_refuses_even_with_a_stored_key() {
-    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
     let host = Host::new();
     host.write("fleet/.fleet_key", "stored-fleet-key");
     host.write("data/.secret_key", "stored-session-key");
@@ -1068,7 +1060,7 @@ fn an_access_key_that_is_not_utf8_refuses_even_with_a_stored_key() {
                 "CASHPILOT_FLEET_DIR".into(),
                 host.path("fleet").into_os_string(),
             ),
-            (key.into(), OsString::from_vec(b"ab\xffcd".to_vec())),
+            (key.into(), not_utf8("abcd")),
         ]);
         let (report, started) = match role {
             Role::Server => {
@@ -1187,13 +1179,30 @@ fn run_role(role: Role, env: &Env) -> (Report, bool) {
     }
 }
 
-#[cfg(unix)]
+/// `text` followed by one unit that is not text: a 0xFF byte on Unix, and an
+/// unpaired surrogate on Windows, whose variables are UTF-16.
+fn not_utf8(text: &str) -> std::ffi::OsString {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let mut bytes = text.as_bytes().to_vec();
+        bytes.push(0xFF);
+        std::ffi::OsString::from_vec(bytes)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        let mut wide: Vec<u16> = text.encode_utf16().collect();
+        wide.push(0xD800);
+        std::ffi::OsString::from_wide(&wide)
+    }
+}
+
 fn env_with(host: &Host, key: &str, value: std::ffi::OsString) -> Env {
     env_of(host, key, Some(value))
 }
 
 /// The test folders, with `key` set to `value` or left out.
-#[cfg(unix)]
 fn env_of(host: &Host, key: &str, value: Option<std::ffi::OsString>) -> Env {
     let mut pairs: Vec<(std::ffi::OsString, std::ffi::OsString)> = vec![
         (
@@ -1216,10 +1225,9 @@ fn env_of(host: &Host, key: &str, value: Option<std::ffi::OsString>) -> Env {
 // start and check must match a run with that stand-in set as UTF-8 text, and
 // that run must reject it. A key that takes any text applies its policy and
 // must match a run with the key unset. No output shows the stand-in.
-#[cfg(unix)]
 #[test]
 fn every_key_treats_bytes_that_are_not_utf8_as_a_bad_value() {
-    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+    use std::ffi::OsString;
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     for file in [
         "server.rs",
@@ -1266,7 +1274,7 @@ fn every_key_treats_bytes_that_are_not_utf8_as_a_bad_value() {
             .filter(|k| role.reads(k) && !k.secret && consulted.contains(&k.name))
         {
             let host = Host::new();
-            let bytes = env_with(&host, key.name, OsString::from_vec(b"ab\xffcd".to_vec()));
+            let bytes = env_with(&host, key.name, not_utf8("abcd"));
             let (report, started) = run_role(role, &bytes);
             let (json, _) = check::run(role, &["--json".into()], &bytes, "n");
             let (text, _) = check::run(role, &[], &bytes, "n");
@@ -1316,10 +1324,8 @@ fn every_key_treats_bytes_that_are_not_utf8_as_a_bad_value() {
 
 // Gemini round 3, item 3: a refused key that is not UTF-8 is not "set": it
 // shows as rejected, and the start refuses.
-#[cfg(unix)]
 #[test]
 fn a_refused_value_that_is_not_utf8_is_not_set() {
-    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
     let mut seen = 0;
     for role in [Role::Server, Role::Worker] {
         for key in schema::keys().iter().filter(|k| {
@@ -1329,7 +1335,7 @@ fn a_refused_value_that_is_not_utf8_is_not_set() {
                 && k.status == schema::Status::Keep
         }) {
             let host = Host::new();
-            let env = env_with(&host, key.name, OsString::from_vec(b"ab\xffcd".to_vec()));
+            let env = env_with(&host, key.name, not_utf8("abcd"));
             let (report, started) = run_role(role, &env);
             let Some(entry) = report.entry(key.name) else {
                 continue;
@@ -1386,11 +1392,9 @@ fn a_missing_captcha_secret_file_is_refused_once() {
 
 // Gemini item 4: the encryption key and its _FILE name are checked as UTF-8
 // before use. A stored key still wins over a bad variable, as in 3.x.
-#[cfg(unix)]
 #[test]
 fn an_encryption_key_that_is_not_utf8_is_named() {
-    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
-    let bad = || OsString::from_vec(b"ab\xffcd".to_vec());
+    let bad = || not_utf8("abcd");
     for (key, stored, level, message) in [
         (
             "CASHPILOT_ENCRYPTION_KEY_FILE",
