@@ -1,0 +1,71 @@
+//! D12: Start-failure reporting (`app:error`, `failStart`) and advisory notices (`app:notice`).
+
+use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
+
+/// Exact text returned by bound methods before `Startup` finishes.
+/// Matches Go `app.go:2726` (`errStillStarting`) and frontend `STILL_STARTING`.
+pub const ERR_STILL_STARTING: &str = "app is still starting";
+
+/// Event name emitted on startup or runtime errors (matches Go `app.go:2747`).
+pub const EVENT_APP_ERROR: &str = "app:error";
+/// Event name emitted on advisory notices (matches Go `app.go:2758`).
+pub const EVENT_APP_NOTICE: &str = "app:notice";
+
+/// Structured payload for `app:error` and `app:notice`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "event", content = "payload")]
+pub enum AppEvent {
+    #[serde(rename = "app:error")]
+    Error { scope: String, error: String },
+    #[serde(rename = "app:notice")]
+    Notice { scope: String, message: String },
+}
+
+impl AppEvent {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Error { .. } => EVENT_APP_ERROR,
+            Self::Notice { .. } => EVENT_APP_NOTICE,
+        }
+    }
+}
+
+/// Sink for events emitted by `DesktopApp` to the frontend (Tauri or test recorder).
+pub trait EventSink: Send + Sync {
+    fn emit(&self, event: AppEvent);
+}
+
+/// No-op event sink used in headless `--daemon` mode (matching Go `app.go:258`).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoopEventSink;
+
+impl EventSink for NoopEventSink {
+    fn emit(&self, _event: AppEvent) {}
+}
+
+/// In-memory recording event sink for tests.
+#[derive(Debug, Default)]
+pub struct RecordingEventSink {
+    events: Mutex<Vec<AppEvent>>,
+}
+
+impl RecordingEventSink {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn events(&self) -> Vec<AppEvent> {
+        self.events.lock().unwrap().clone()
+    }
+
+    pub fn clear(&self) {
+        self.events.lock().unwrap().clear();
+    }
+}
+
+impl EventSink for RecordingEventSink {
+    fn emit(&self, event: AppEvent) {
+        self.events.lock().unwrap().push(event);
+    }
+}

@@ -1,0 +1,201 @@
+//! D15: Desktop logs folder (`<appDir>/logs`) and bounded two-generation log rotation.
+//!
+//! Matches Go `app.go:2827` (`filepath.Join(appDir, "logs")`) and
+//! `internal/runtime/native.go:1334-1397` (`rotatingLogWriter`): appends to `<path>`,
+//! rotates `<path>` -> `<path>.1` once a write would exceed `cap`, and bounds total
+//! disk usage to ~`2 * cap` with 0600 file permissions on Unix.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// Default per-generation log cap (5 MiB, so at most ~10 MiB across current + `.1`).
+pub const DEFAULT_LOG_CAP_BYTES: u64 = 5 * 1024 * 1024;
+/// Subdirectory under `<appDir>` that holds Desktop and helper logs.
+pub const LOGS_SUBDIR: &str = "logs";
+
+/// Return `<appDir>/logs`.
+pub fn logs_dir(app_dir: &Path) -> PathBuf {
+    app_dir.join(LOGS_SUBDIR)
+}
+
+/// Ensure `<appDir>/logs` exists with private permissions (0700 on Unix).
+pub fn ensure_logs_dir(app_dir: &Path) -> io::Result<PathBuf> {
+    let dir = logs_dir(app_dir);
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(&dir)?;
+    Ok(dir)
+}
+
+struct WriterInner {
+    file: Option<File>,
+    size: u64,
+    closed: bool,
+}
+
+/// Thread-safe bounded two-generation rotating log writer (`<path>` and `<path>.1`).
+pub struct RotatingLogWriter {
+    path: PathBuf,
+    cap: u64,
+    inner: Mutex<WriterInner>,
+}
+
+impl RotatingLogWriter {
+    pub fn new(path: impl Into<PathBuf>, cap: u64) -> Self {
+        Self {
+            path: path.into(),
+            cap,
+            inner: Mutex::new(WriterInner {
+                file: None,
+                size: 0,
+                closed: false,
+            }),
+        }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn rotated_path(&self) -> PathBuf {
+        rotated_path(&self.path)
+    }
+
+    pub fn close(&self) -> io::Result<()> {
+        let mut st = self.inner.lock().unwrap();
+        st.closed = true;
+        if let Some(mut f) = st.file.take() {
+            f.flush()?;
+        }
+        Ok(())
+    }
+
+    fn open_append(path: &Path) -> io::Result<(File, u64)> {
+        if let Some(parent) = path.parent() {
+            let mut builder = fs::DirBuilder::new();
+            builder.recursive(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                builder.mode(0o700);
+            }
+            builder.create(parent)?;
+        }
+        let mut opts = OpenOptions::new();
+        opts.create(true).append(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let f = opts.open(path)?;
+        let size = f.metadata().map(|m| m.len()).unwrap_or(0);
+        Ok((f, size))
+    }
+
+    fn open_trunc(path: &Path) -> io::Result<File> {
+        let mut opts = OpenOptions::new();
+        opts.create(true).write(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        opts.open(path)
+    }
+}
+
+impl Write for RotatingLogWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        (&*self).write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        (&*self).flush()
+    }
+}
+
+impl Write for &RotatingLogWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let mut st = self.inner.lock().unwrap();
+        if st.closed {
+            return Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "rotating log writer is closed",
+            ));
+        }
+        if st.file.is_none() {
+            let (f, size) = RotatingLogWriter::open_append(&self.path)?;
+            st.file = Some(f);
+            st.size = size;
+        }
+        if self.cap > 0 && st.size.saturating_add(buf.len() as u64) > self.cap {
+            if let Some(mut old) = st.file.take() {
+                let _ = old.flush();
+            }
+            let backup = rotated_path(&self.path);
+            let _ = fs::rename(&self.path, &backup);
+            let fresh = RotatingLogWriter::open_trunc(&self.path)?;
+            st.file = Some(fresh);
+            st.size = 0;
+        }
+        let f = st.file.as_mut().expect("log file opened");
+        let n = f.write(buf)?;
+        st.size = st.size.saturating_add(n as u64);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        let mut st = self.inner.lock().unwrap();
+        if let Some(ref mut f) = st.file {
+            f.flush()?;
+        }
+        Ok(())
+    }
+}
+
+pub fn rotated_path(path: &Path) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(".1");
+    PathBuf::from(os)
+}
+
+/// Read the last `lines` lines across `<path>.1` and `<path>`, reading at most
+/// `max_bytes` from each file tail.
+pub fn read_log_tail(path: &Path, lines: usize, max_bytes: u64) -> io::Result<String> {
+    let mut combined = String::new();
+    let backup = rotated_path(path);
+    if backup.is_file() {
+        combined.push_str(&read_tail_bytes(&backup, max_bytes)?);
+    }
+    if path.is_file() {
+        combined.push_str(&read_tail_bytes(path, max_bytes)?);
+    }
+    if lines == 0 {
+        return Ok(combined);
+    }
+    let all: Vec<&str> = combined.lines().collect();
+    if all.len() <= lines {
+        Ok(all.join("\n"))
+    } else {
+        Ok(all[all.len() - lines..].join("\n"))
+    }
+}
+
+fn read_tail_bytes(path: &Path, max_bytes: u64) -> io::Result<String> {
+    let mut f = File::open(path)?;
+    let len = f.metadata()?.len();
+    if max_bytes > 0 && len > max_bytes {
+        f.seek(SeekFrom::Start(len - max_bytes))?;
+    }
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf)?;
+    Ok(String::from_utf8_lossy(&buf).into_owned())
+}
