@@ -376,6 +376,43 @@ fn fixture_pairing_worker() -> String {
 /// - `helper-version` for v2.3.0
 /// - `data/cashpilot-desktop.db` with AES-256-GCM encrypted `credentials.value`
 /// - `native/state.json` in Go's REAL `{"entries": {slug: {..., "env": ["K=V"]}}}` shape
+fn add_complete_pre300_backup(app_dir: &Path) {
+    use sha2::{Digest, Sha256};
+    let backup_dir = app_dir.join("backups").join(BACKUP_DIR_NAME);
+    let mut files = BTreeMap::new();
+    let db_src = app_dir.join("data").join(DATABASE_NAME);
+    if db_src.exists() {
+        fs::create_dir_all(backup_dir.join("data")).unwrap();
+        let bytes = fs::read(&db_src).unwrap();
+        fs::write(backup_dir.join("data").join(DATABASE_NAME), &bytes).unwrap();
+        let hex: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        files.insert(format!("data/{DATABASE_NAME}"), hex);
+    }
+    let cfg_src = app_dir.join("config.json");
+    if cfg_src.exists() {
+        fs::create_dir_all(&backup_dir).unwrap();
+        let bytes = fs::read(&cfg_src).unwrap();
+        fs::write(backup_dir.join("config.json"), &bytes).unwrap();
+        let hex: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        files.insert("config.json".to_owned(), hex);
+    }
+    let manifest = serde_json::json!({
+        "version": BACKUP_DIR_NAME,
+        "files": files,
+    });
+    fs::write(
+        backup_dir.join(BACKUP_MANIFEST_FILE),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+}
+
 fn build_go_230_fixture(app_dir: &Path) -> (MasterKey, FakeKeychain, String) {
     let master_key = MasterKey::generate().unwrap();
     let cred_plaintext = serde_json::json!({
@@ -891,6 +928,7 @@ fn m4_device_hostname_and_db_without_config_json() {
     let tmp = TempDir::new().unwrap();
     let store = Store::open(tmp.path().join("data")).unwrap();
     drop(store);
+    add_complete_pre300_backup(tmp.path());
     let kc = FakeKeychain {
         always_present: true,
         ..Default::default()
@@ -917,6 +955,7 @@ fn m4_device_hostname_and_db_without_config_json() {
 fn row24_upgrade_from_go_230_migrates_data_preserving_keychain_and_credentials() {
     let tmp = TempDir::new().unwrap();
     let (master_key, keychain, expected_cred) = build_go_230_fixture(tmp.path());
+    add_complete_pre300_backup(tmp.path());
     let helper = FakeHelper::running_2x("cloud.cashpilot.desktop.helper", tmp.path().to_path_buf());
     let env = BTreeMap::new();
 
@@ -981,6 +1020,7 @@ fn row25_upgrade_from_desktop_main_with_account_tables() {
         )
         .unwrap();
     drop(store);
+    add_complete_pre300_backup(tmp.path());
 
     let keychain = FakeKeychain {
         always_present: true,
@@ -1023,35 +1063,54 @@ fn row18_m8_interrupted_schema_tx_key_read_and_full_disk() {
     assert!(err.contains("insufficient free disk space"), "{err}");
     assert!(!tmp_disk.path().join("data").join(".client_id").exists());
 
-    // (b) Fault INSIDE the schema SQLite write transaction rolls back the probe row atomically
+    // (b) Fault INSIDE the real schema migration transaction rolls back the new schema atomically
     let tmp_schema = TempDir::new().unwrap();
     let (_, kc_schema, _) = build_go_230_fixture(tmp_schema.path());
+    add_complete_pre300_backup(tmp_schema.path());
     let mut ctx_schema = test_ctx(tmp_schema.path(), None, &env, &kc_schema, &helper);
     ctx_schema.fault = FaultPoint::DuringSchemaStep;
     let err = run_upgrade(&ctx_schema).unwrap_err();
     assert!(err.contains("schema step rolled back"), "{err}");
 
-    // Verify SQLite rolled back the probe row written inside the faulted tx!
+    // Verify SQLite rolled back the real schema upgrade (earnings_accounts table NOT committed)!
     let db =
         rusqlite::Connection::open(tmp_schema.path().join("data").join(DATABASE_NAME)).unwrap();
-    let probe_count: i64 = db
+    let has_accounts_before: i64 = db
         .query_row(
-            "SELECT COUNT(*) FROM runtime_events WHERE slug='__upgrade_probe__'",
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='earnings_accounts'",
             [],
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(probe_count, 0, "SQLite transaction must roll back on fault");
+    assert_eq!(
+        has_accounts_before, 0,
+        "schema migration transaction must roll back earnings_accounts table on fault"
+    );
     drop(db);
 
-    // Retry without fault completes cleanly
+    // Retry without fault installs the new schema cleanly
     ctx_schema.fault = FaultPoint::None;
     run_upgrade(&ctx_schema).unwrap();
+    let db =
+        rusqlite::Connection::open(tmp_schema.path().join("data").join(DATABASE_NAME)).unwrap();
+    let has_accounts_after: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='earnings_accounts'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        has_accounts_after, 1,
+        "retry without fault must install earnings_accounts schema"
+    );
+    drop(db);
     assert_eq!(run_preflight(&ctx_schema).exit_code, 0);
 
     // (c) Fault during key read refuses without minting; next run succeeds
     let tmp_key = TempDir::new().unwrap();
     let (_, kc_key, _) = build_go_230_fixture(tmp_key.path());
+    add_complete_pre300_backup(tmp_key.path());
     let mut ctx_key = test_ctx(tmp_key.path(), None, &env, &kc_key, &helper);
     ctx_key.fault = FaultPoint::DuringKeyRead;
     let err = run_upgrade(&ctx_key).unwrap_err();
@@ -1069,6 +1128,7 @@ fn row18_m8_interrupted_schema_tx_key_read_and_full_disk() {
 fn row19_three_runs_are_byte_identical_then_check_exits_zero() {
     let tmp = TempDir::new().unwrap();
     let (_, keychain, _) = build_go_230_fixture(tmp.path());
+    add_complete_pre300_backup(tmp.path());
     let helper = FakeHelper::default();
     let mut env = BTreeMap::new();
     env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
@@ -1255,6 +1315,7 @@ fn row30_rollback_to_230_and_reupgrade_to_30() {
     );
 
     let ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
+    add_complete_pre300_backup(tmp.path());
     let out1 = run_upgrade(&ctx).unwrap();
     assert_eq!(out1.carry_over_events.len(), 6);
     let uuid_before = out1.client_id.id.clone();
@@ -1577,9 +1638,16 @@ fn item6_parse_errors_never_echo_secrets() {
 
 #[test]
 fn item7_corrupt_native_state_is_tolerated_and_empty_manifest_is_rejected() {
-    // 1. Corrupt native/state.json is treated as empty (matching Go readRegistry) and does NOT block upgrade
+    // 1. Corrupt native/state.json is tolerated when a readable master key already exists,
+    //    even with NO encrypted credential row in SQLite (no encrypted-DB shortcut).
     let tmp = TempDir::new().unwrap();
     let (_, keychain, _) = build_go_230_fixture(tmp.path());
+    {
+        let db =
+            rusqlite::Connection::open(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
+        db.execute("DELETE FROM credentials", []).unwrap();
+    }
+    add_complete_pre300_backup(tmp.path());
     fs::write(
         tmp.path().join("native").join("state.json"),
         b"{corrupt json",

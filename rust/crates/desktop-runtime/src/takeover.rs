@@ -1037,6 +1037,14 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
                 )?));
             }
         };
+        if let Err(e) = Store::validate_accounts_readonly(&conn) {
+            return Ok(Some(refuse(
+                ctx,
+                "database_incompatible",
+                format!("incompatible Desktop database: {e}"),
+                Vec::new(),
+            )?));
+        }
         match first_ciphertext_sample(Some(&conn), ctx.app_dir) {
             Ok(v) => v,
             Err(e) => {

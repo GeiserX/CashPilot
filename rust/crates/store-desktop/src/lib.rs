@@ -87,12 +87,37 @@ impl Store {
         Self::open_dir(data_dir.as_ref(), Layout::Accounts)
     }
 
+    /// Open or upgrade a Desktop database with the account schema installed,
+    /// running `before_commit` inside the schema migration write transaction
+    /// right before it commits (for fault-injection rollback testing).
+    pub fn open_with_accounts_before_commit<F>(data_dir: impl AsRef<Path>, before_commit: F) -> Result<Self>
+    where
+        F: FnMut(&Transaction<'_>) -> Result<()>,
+    {
+        Self::open_dir_with_hook(data_dir.as_ref(), Layout::Accounts, before_commit)
+    }
+
+    /// Validate that an already-opened read-only SQLite connection has a compatible
+    /// Desktop schema (including `application_id=0`, `user_version=0`, and supported tables)
+    /// without modifying the database or enabling WAL.
+    pub fn validate_accounts_readonly(conn: &Connection) -> Result<()> {
+        let expected = schema::Reference::new(Layout::Accounts)?;
+        expected.validate(conn)
+    }
+
     /// Whether this handle opened with the account schema installed.
     pub fn has_accounts(&self) -> bool {
         matches!(self.layout, Layout::Accounts)
     }
 
     fn open_dir(data_dir: &Path, layout: Layout) -> Result<Self> {
+        Self::open_dir_with_hook(data_dir, layout, |_| Ok(()))
+    }
+
+    fn open_dir_with_hook<F>(data_dir: &Path, layout: Layout, before_commit: F) -> Result<Self>
+    where
+        F: FnMut(&Transaction<'_>) -> Result<()>,
+    {
         let mut builder = DirBuilder::new();
         builder.recursive(true);
         #[cfg(unix)]
@@ -101,10 +126,27 @@ impl Store {
             builder.mode(0o700);
         }
         builder.create(data_dir).map_err(Error::Io)?;
-        Self::open_file(&data_dir.join(DATABASE_NAME), layout, schema::SEED_REMOVALS)
+        Self::open_file_with_hook(
+            &data_dir.join(DATABASE_NAME),
+            layout,
+            schema::SEED_REMOVALS,
+            before_commit,
+        )
     }
 
     fn open_file(path: &Path, layout: Layout, seed: &str) -> Result<Self> {
+        Self::open_file_with_hook(path, layout, seed, |_| Ok(()))
+    }
+
+    fn open_file_with_hook<F>(
+        path: &Path,
+        layout: Layout,
+        seed: &str,
+        mut before_commit: F,
+    ) -> Result<Self>
+    where
+        F: FnMut(&Transaction<'_>) -> Result<()>,
+    {
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
             | OpenFlags::SQLITE_OPEN_CREATE
             | OpenFlags::SQLITE_OPEN_NO_MUTEX;
@@ -129,7 +171,8 @@ impl Store {
         let mut store = Self { db, layout };
         store.write(|tx| {
             expected.validate(tx)?;
-            layout.upgrade(tx, seed)
+            layout.upgrade(tx, seed)?;
+            before_commit(tx)
         })?;
         Ok(store)
     }

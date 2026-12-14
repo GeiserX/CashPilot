@@ -1379,3 +1379,328 @@ fn r1_minor43_sqlite_uri_encodes_literal_percent_in_data_dir() {
         "preflight must open DB in path containing literal %20: {out:?}"
     );
 }
+
+#[test]
+fn r1_minor47_manifest_rejects_windows_roots_and_drive_prefixes() {
+    use cashpilot_desktop_runtime::upgrade::{
+        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupState, inspect_pre_300_backup,
+    };
+
+    for bad_entry in [r"\Windows\win.ini", r"C:relative.txt", "/etc/passwd", r"D:\outside"] {
+        let tmp = TempDir::new().unwrap();
+        let bdir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
+        fs::create_dir_all(&bdir).unwrap();
+        let manifest = serde_json::json!({
+            "version": BACKUP_DIR_NAME,
+            "files": { bad_entry: "0000" }
+        });
+        fs::write(
+            bdir.join(BACKUP_MANIFEST_FILE),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+        assert!(
+            matches!(inspect_pre_300_backup(tmp.path()), BackupState::CorruptManifest(_)),
+            "manifest entry {bad_entry:?} must be rejected as CorruptManifest"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn r1_minor48_manifest_rejects_symlink_escape_outside_backup_dir() {
+    use cashpilot_desktop_runtime::upgrade::{
+        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupState, inspect_pre_300_backup,
+    };
+    use sha2::{Digest, Sha256};
+
+    let tmp = TempDir::new().unwrap();
+    let live_cfg = tmp.path().join("config.json");
+    fs::write(&live_cfg, b"{\"mode\":\"lead\"}").unwrap();
+    let hex: String = Sha256::digest(b"{\"mode\":\"lead\"}")
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+
+    let bdir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
+    fs::create_dir_all(&bdir).unwrap();
+    std::os::unix::fs::symlink(&live_cfg, bdir.join("config.json")).unwrap();
+    let manifest = serde_json::json!({
+        "version": BACKUP_DIR_NAME,
+        "files": { "config.json": hex }
+    });
+    fs::write(
+        bdir.join(BACKUP_MANIFEST_FILE),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        matches!(inspect_pre_300_backup(tmp.path()), BackupState::CorruptManifest(_)),
+        "symlink escaping backup_dir must be rejected even with matching SHA-256"
+    );
+}
+
+#[test]
+fn r1_minor50_preflight_rejects_incompatible_user_version_before_config_write() {
+    use cashpilot_desktop_runtime::upgrade::{UpgradeContext, run_preflight, run_upgrade};
+    use cashpilot_store_desktop::{DATABASE_NAME, Store};
+
+    let tmp = TempDir::new().unwrap();
+    let store = Store::open(tmp.path().join("data")).unwrap();
+    store
+        .connection()
+        .execute_batch("PRAGMA user_version = 99;")
+        .unwrap();
+    drop(store);
+
+    let env = BTreeMap::new();
+    let kc = MemKeychain::default();
+    let ctx = UpgradeContext::new(
+        tmp.path(),
+        None,
+        &env,
+        &kc,
+        &NoopHelper,
+        "/usr/local/bin/cashpilot-desktop",
+        "4.0.0",
+        None,
+        false,
+    );
+    let report = run_preflight(&ctx);
+    assert_eq!(report.exit_code, 1, "preflight must reject user_version=99: {report:?}");
+    assert!(run_upgrade(&ctx).is_err());
+    assert!(
+        !tmp.path().join("config.json").exists(),
+        "config.json must not be created when preflight rejects DB compatibility"
+    );
+    let _ = DATABASE_NAME;
+}
+
+#[test]
+fn r1_minor51_fresh_install_retry_after_keychain_error_stays_fresh() {
+    use cashpilot_desktop_runtime::upgrade::{UpgradeContext, run_upgrade};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct FailOnceKeychain {
+        fail_set: AtomicBool,
+        stored: Mutex<Option<String>>,
+    }
+    impl KeychainBackend for FailOnceKeychain {
+        fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+            if self.fail_set.load(Ordering::SeqCst) {
+                return Err(KeychainError::LockedOrDenied("transient lock".to_owned()));
+            }
+            self.stored
+                .lock()
+                .unwrap()
+                .clone()
+                .map(Secret::new)
+                .ok_or(KeychainError::NotFound)
+        }
+        fn set(&self, _: &str, _: &str, value: &Secret) -> Result<(), KeychainError> {
+            *self.stored.lock().unwrap() = Some(value.expose().to_owned());
+            Ok(())
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+            Ok(())
+        }
+        fn is_always_present(&self) -> bool {
+            true
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let kc = FailOnceKeychain {
+        fail_set: AtomicBool::new(true),
+        stored: Mutex::new(None),
+    };
+    let env = BTreeMap::new();
+    let ctx = UpgradeContext::new(
+        tmp.path(),
+        None,
+        &env,
+        &kc,
+        &NoopHelper,
+        "/usr/local/bin/cashpilot-desktop",
+        "4.0.0",
+        Some("should-not-become-legacy"),
+        false,
+    );
+    assert!(run_upgrade(&ctx).is_err());
+    kc.fail_set.store(false, Ordering::SeqCst);
+    let outcome = run_upgrade(&ctx).unwrap();
+    assert!(
+        outcome.client_id.merged && outcome.client_id.legacy_hostname.is_none(),
+        "fresh install retry must stay fresh (merged=true, no legacy_hostname), got {:?}",
+        outcome.client_id
+    );
+}
+
+#[test]
+fn r1_minor52_malformed_migrations_json_preserved_and_returns_error() {
+    use cashpilot_desktop_runtime::upgrade::{MIGRATIONS_LOG_FILE, UpgradeContext, run_upgrade};
+
+    let tmp = TempDir::new().unwrap();
+    let corrupt_bytes = b"{not-valid-migrations-json";
+    fs::write(tmp.path().join(MIGRATIONS_LOG_FILE), corrupt_bytes).unwrap();
+    let env = BTreeMap::new();
+    let kc = MemKeychain::default();
+    let ctx = UpgradeContext::new(
+        tmp.path(),
+        None,
+        &env,
+        &kc,
+        &NoopHelper,
+        "/usr/local/bin/cashpilot-desktop",
+        "4.0.0",
+        None,
+        false,
+    );
+    assert!(
+        run_upgrade(&ctx).is_err(),
+        "malformed migrations.json must return an error instead of overwriting"
+    );
+    assert_eq!(
+        fs::read(tmp.path().join(MIGRATIONS_LOG_FILE)).unwrap(),
+        corrupt_bytes,
+        "original bytes of malformed migrations.json must be preserved"
+    );
+}
+
+#[test]
+fn r1_minor53_preflight_leaves_live_db_dir_without_wal_or_shm_sidecars() {
+    use cashpilot_desktop_runtime::upgrade::{UpgradeContext, run_preflight};
+    use cashpilot_store_desktop::{DATABASE_NAME, Store};
+
+    let tmp = TempDir::new().unwrap();
+    let store = Store::open(tmp.path().join("data")).unwrap();
+    drop(store);
+    // Cleanly closed WAL DB should have no -wal/-shm; ensure absent before --check.
+    let wal = tmp.path().join("data").join(format!("{DATABASE_NAME}-wal"));
+    let shm = tmp.path().join("data").join(format!("{DATABASE_NAME}-shm"));
+    let _ = fs::remove_file(&wal);
+    let _ = fs::remove_file(&shm);
+
+    let env = BTreeMap::new();
+    let kc = MemKeychain::default();
+    let ctx = UpgradeContext::new(
+        tmp.path(),
+        None,
+        &env,
+        &kc,
+        &NoopHelper,
+        "/usr/local/bin/cashpilot-desktop",
+        "4.0.0",
+        None,
+        false,
+    );
+    let report = run_preflight(&ctx);
+    assert_eq!(report.exit_code, 0);
+    assert!(!wal.exists(), "--check must not create -wal sidecar");
+    assert!(!shm.exists(), "--check must not create -shm sidecar");
+}
+
+#[test]
+fn r1_minor54_run_upgrade_requires_complete_backup_for_legacy_but_not_fresh() {
+    use cashpilot_desktop_runtime::upgrade::{UpgradeContext, run_upgrade};
+    use cashpilot_store_desktop::Store;
+
+    // Fresh install succeeds without a backup.
+    let tmp_fresh = TempDir::new().unwrap();
+    let env = BTreeMap::new();
+    let kc = MemKeychain::default();
+    let ctx_fresh = UpgradeContext::new(
+        tmp_fresh.path(),
+        None,
+        &env,
+        &kc,
+        &NoopHelper,
+        "/usr/local/bin/cashpilot-desktop",
+        "4.0.0",
+        None,
+        false,
+    );
+    run_upgrade(&ctx_fresh).expect("fresh install must not require a backup");
+
+    // Legacy DB-only install without backup MUST be refused by run_upgrade.
+    let tmp_legacy = TempDir::new().unwrap();
+    let store = Store::open(tmp_legacy.path().join("data")).unwrap();
+    drop(store);
+    let ctx_legacy = UpgradeContext::new(
+        tmp_legacy.path(),
+        None,
+        &env,
+        &kc,
+        &NoopHelper,
+        "/usr/local/bin/cashpilot-desktop",
+        "4.0.0",
+        None,
+        false,
+    );
+    let err = run_upgrade(&ctx_legacy).unwrap_err();
+    assert!(
+        err.contains("manifest.json"),
+        "legacy run_upgrade without complete backup must fail: {err}"
+    );
+}
+
+#[test]
+fn r1_minor55_failed_migrations_json_write_retried_and_records_identity_step() {
+    use cashpilot_desktop_runtime::upgrade::{MIGRATIONS_LOG_FILE, UpgradeContext, run_upgrade};
+
+    let tmp = TempDir::new().unwrap();
+    let mig_path = tmp.path().join(MIGRATIONS_LOG_FILE);
+    fs::create_dir(&mig_path).unwrap();
+
+    let env = BTreeMap::new();
+    let kc = MemKeychain::default();
+    let ctx = UpgradeContext::new(
+        tmp.path(),
+        None,
+        &env,
+        &kc,
+        &NoopHelper,
+        "/usr/local/bin/cashpilot-desktop",
+        "4.0.0",
+        None,
+        false,
+    );
+    assert!(run_upgrade(&ctx).is_err(), "migrations.json as directory must fail");
+
+    // Remove the blocking directory and retry: retry must record the pending identity step!
+    fs::remove_dir(&mig_path).unwrap();
+    run_upgrade(&ctx).unwrap();
+    let log: Vec<String> = serde_json::from_str(&fs::read_to_string(&mig_path).unwrap()).unwrap();
+    assert!(
+        log.iter().any(|s| s == "identity:uuid-client-id"),
+        "retry must record previously pending identity step in migrations.json: {log:?}"
+    );
+}
+
+#[test]
+fn r1_minor56_sha256_streaming_verifies_multi_chunk_backup() {
+    use cashpilot_desktop_runtime::upgrade::{
+        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupState, inspect_pre_300_backup,
+    };
+    use sha2::{Digest, Sha256};
+
+    let tmp = TempDir::new().unwrap();
+    let bdir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
+    fs::create_dir_all(&bdir).unwrap();
+    let payload = vec![0x5Au8; 256 * 1024];
+    fs::write(bdir.join("large.bin"), &payload).unwrap();
+    let hex: String = Sha256::digest(&payload)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    fs::write(
+        bdir.join(BACKUP_MANIFEST_FILE),
+        serde_json::to_vec(&serde_json::json!({
+            "version": BACKUP_DIR_NAME,
+            "files": { "large.bin": hex }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(inspect_pre_300_backup(tmp.path()), BackupState::Complete);
+}
