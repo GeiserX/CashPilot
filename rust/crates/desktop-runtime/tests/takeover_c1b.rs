@@ -1367,6 +1367,13 @@ fn t15_surviving_or_unreadable_same_path_process_refuses_old_helper_alive() {
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "old_helper_alive");
+        assert!(
+            out.detail.contains(exe)
+                && out.detail.contains("quit all running CashPilot processes")
+                && out.detail.contains("reopen CashPilot 3.0"),
+            "same-path refusal must name path and recovery action, got: {}",
+            out.detail
+        );
         assert!(!out.migrated);
         assert_eq!(reg.write_count(), 0);
         assert_eq!(
@@ -1420,6 +1427,15 @@ fn t15_surviving_or_unreadable_same_path_process_refuses_old_helper_alive() {
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "old_helper_alive");
+        assert!(
+            out.detail.contains(exe)
+                && out
+                    .detail
+                    .contains("cannot verify identity of candidate process")
+                && out.detail.contains("reopen CashPilot 3.0"),
+            "unreadable-identity refusal must name path and recovery action, got: {}",
+            out.detail
+        );
         assert!(!out.migrated);
         assert_eq!(reg.write_count(), 0);
         assert_eq!(
@@ -1788,6 +1804,15 @@ fn f01_linux_deleted_exe_helper_is_stopped_and_unclassifiable_deleted_refuses() 
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "old_helper_alive");
+        assert!(
+            out.detail.contains("unclassifiable deleted executable")
+                && out
+                    .detail
+                    .contains("quit any older CashPilot 2.x processes")
+                && out.detail.contains("reopen CashPilot 3.0"),
+            "deleted-exe refusal must give actionable recovery guidance, got: {}",
+            out.detail
+        );
         assert!(!out.migrated);
     }
 }
@@ -2685,12 +2710,10 @@ fn n2_corrupt_3x_processes_never_overwrites_done_or_takeover_json_outside_lock()
         assert_eq!(out.reason, "old_helper_alive");
         let expected_abs = run_dir.join(PROCESSES_3X_FILE);
         let expected_abs_str = expected_abs.display().to_string();
+        let expected_repair = format!("remove {expected_abs_str} and restart");
         assert!(
-            expected_abs.is_absolute()
-                && out.detail.contains(&expected_abs_str)
-                && out.detail.contains("remove"),
-            "refusal detail must name absolute path {} and safe repair, got: {}",
-            expected_abs_str,
+            expected_abs.is_absolute() && out.detail.contains(&expected_repair),
+            "refusal detail must contain `{expected_repair}`, got: {}",
             out.detail
         );
         assert!(

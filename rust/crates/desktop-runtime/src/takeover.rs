@@ -1080,7 +1080,9 @@ fn step_stop_old_helpers(
         if is_unclassifiable_deleted_exe(&id.exe_path, ctx.os) {
             return Err((
                 "old_helper_alive".to_owned(),
-                format!("unclassifiable deleted executable for pid={pid}; refusing to migrate"),
+                format!(
+                    "an older process with an unclassifiable deleted executable (pid={pid}) is still running; quit any older CashPilot 2.x processes (or reboot), then reopen CashPilot 3.0"
+                ),
                 stopped_pids,
             ));
         }
@@ -1174,7 +1176,7 @@ fn step_stop_old_helpers(
                     return Err((
                         "old_helper_alive".to_owned(),
                         format!(
-                            "unclassifiable deleted executable pid={pid} still alive; refusing to migrate"
+                            "an older process with an unclassifiable deleted executable (pid={pid}) is still running; quit any older CashPilot 2.x processes (or reboot), then reopen CashPilot 3.0"
                         ),
                         stopped_pids,
                     ));
@@ -1191,7 +1193,8 @@ fn step_stop_old_helpers(
                         )
                     } else {
                         format!(
-                            "unrecorded same-path process pid={pid} is still alive after stop; refusing to migrate"
+                            "an older CashPilot process ({}) is still running (pid={pid}) after stop; quit all running CashPilot processes, then reopen CashPilot 3.0",
+                            id.exe_path
                         )
                     };
                     return Err(("old_helper_alive".to_owned(), detail, stopped_pids));
@@ -1208,10 +1211,14 @@ fn step_stop_old_helpers(
                     continue;
                 }
                 if unreadable_hint_matches_targets(exe_path.as_deref(), &targets, ctx.os) {
+                    let target_desc = match exe_path.as_deref() {
+                        Some(p) if !p.is_empty() => format!(" ({p})"),
+                        _ => String::new(),
+                    };
                     return Err((
                         "old_helper_alive".to_owned(),
                         format!(
-                            "cannot verify identity of candidate process pid={pid} ({reason}); refusing to migrate"
+                            "cannot verify identity of candidate process{target_desc} pid={pid} ({reason}); quit any running CashPilot 2.x processes (including under another user or elevated account), then reopen CashPilot 3.0"
                         ),
                         stopped_pids,
                     ));
