@@ -663,6 +663,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "alert.retention": {
+    "text": "Retencja wstrzymana: usunięcie starych zarobków zmieniłoby {figure} dla {platform}{day, select, none {} other { z {day}}}. Nic nie usunięto. Zgłoś: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
+  },
   "alert.stall": {
     "text": "Aplikacja zarobkowa {name} na maszynie {box} od {hours, plural, one {# godziny} few {# godzin} many {# godzin} other {# godziny}} wysyła {sent} na godzinę; jej pozostałe kopie wysyłały {peers} na godzinę. Działa, ale prawie nie dostaje pracy: sprawdź jej logi i uruchom ją ponownie z panelu, jeśli to potrwa. CashPilotClub nie uruchamia jej ponownie samodzielnie.",
     "source": "aab0bff553da"
@@ -2306,6 +2310,10 @@
   "app.bell.s.quiet": {
     "text": " — ucichła",
     "source": "854f5e7992e6"
+  },
+  "app.bell.s.retention": {
+    "text": " — przechowywanie danych wstrzymane",
+    "source": "73ea80a7aa18"
   },
   "app.bell.s.runs_nowhere": {
     "text": " — nigdzie nie działa",

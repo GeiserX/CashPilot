@@ -663,6 +663,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "alert.retention": {
+    "text": "Retenção interrompida: apagar ganhos antigos mudaria {figure} de {platform}{day, select, none {} other { em {day}}}. Nada foi apagado. Informe: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
+  },
   "alert.stall": {
     "text": "{name} em {box} enviou {sent} por hora durante {hours, plural, one {# hora} other {# horas}}; as outras cópias dele enviaram {peers} por hora. Ele roda, mas quase não recebe trabalho: veja os logs dele e reinicie-o pelo painel se isso continuar. O CashPilotClub não o reinicia sozinho.",
     "source": "aab0bff553da"
@@ -2306,6 +2310,10 @@
   "app.bell.s.quiet": {
     "text": " — ficou em silêncio",
     "source": "854f5e7992e6"
+  },
+  "app.bell.s.retention": {
+    "text": " — retenção de dados interrompida",
+    "source": "73ea80a7aa18"
   },
   "app.bell.s.runs_nowhere": {
     "text": " — não roda em lugar nenhum",

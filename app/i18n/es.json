@@ -663,6 +663,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "alert.retention": {
+    "text": "Retención detenida: borrar ganancias antiguas cambiaría {figure} de {platform}{day, select, none {} other { el {day}}}. No se borró nada. Infórmalo: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
+  },
   "alert.stall": {
     "text": "{name} en {box} ha enviado {sent} por hora durante {hours, plural, one {# hora} other {# horas}}; sus otras copias enviaron {peers} por hora. Se ejecuta pero apenas recibe trabajo: revisa sus registros y reinícialo desde el panel si esto continúa. CashPilotClub no lo reinicia por sí solo.",
     "source": "aab0bff553da"
@@ -2306,6 +2310,10 @@
   "app.bell.s.quiet": {
     "text": " — en silencio",
     "source": "854f5e7992e6"
+  },
+  "app.bell.s.retention": {
+    "text": " — retención de datos detenida",
+    "source": "73ea80a7aa18"
   },
   "app.bell.s.runs_nowhere": {
     "text": " — no se ejecuta en ningún sitio",

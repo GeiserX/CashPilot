@@ -663,6 +663,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "alert.retention": {
+    "text": "Đã dừng lưu giữ dữ liệu: xóa thu nhập cũ sẽ thay đổi {figure} của {platform}{day, select, none {} other { vào {day}}}. Không xóa gì. Báo cáo: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
+  },
   "alert.stall": {
     "text": "{name} trên {box} đã gửi {sent} mỗi giờ trong {hours, plural, one {# giờ} other {# giờ}}; các bản sao khác của nó gửi {peers} mỗi giờ. Nó vẫn chạy nhưng gần như không nhận được việc: hãy xem nhật ký của nó, và khởi động lại nó từ bảng điều khiển nếu tình trạng này kéo dài. CashPilotClub không tự khởi động lại nó.",
     "source": "aab0bff553da"
@@ -2306,6 +2310,10 @@
   "app.bell.s.quiet": {
     "text": " — im lặng",
     "source": "854f5e7992e6"
+  },
+  "app.bell.s.retention": {
+    "text": " — đã dừng lưu giữ dữ liệu",
+    "source": "73ea80a7aa18"
   },
   "app.bell.s.runs_nowhere": {
     "text": " — không chạy ở đâu cả",

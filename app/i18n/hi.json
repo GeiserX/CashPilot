@@ -663,6 +663,10 @@
     "text": "वर्कर {id}",
     "source": "3e470d3ae39b"
   },
+  "alert.retention": {
+    "text": "डेटा रिटेंशन रुका: पुरानी कमाई हटाने से {platform} का {figure}{day, select, none {} other { {day} को}} बदल जाएगा। कुछ नहीं हटाया। रिपोर्ट करें: https://github.com/GeiserX/CashPilot/issues",
+    "source": "6b81da642d86"
+  },
   "alert.stall": {
     "text": "{box} पर {name} ने {hours, plural, one {# घंटे} other {# घंटे}} तक हर घंटे {sent} भेजा है; इसकी दूसरी कॉपियों ने हर घंटे {peers} भेजा। यह चल रहा है लेकिन इसे लगभग कोई काम नहीं मिल रहा: इसके लॉग देखें, और अगर ऐसा बना रहे तो इसे डैशबोर्ड से रीस्टार्ट करें। CashPilotClub इसे अपने-आप रीस्टार्ट नहीं करता।",
     "source": "aab0bff553da"
@@ -2306,6 +2310,10 @@
   "app.bell.s.quiet": {
     "text": " — शांत पड़ गया",
     "source": "854f5e7992e6"
+  },
+  "app.bell.s.retention": {
+    "text": " — डेटा रिटेंशन रुक गया",
+    "source": "73ea80a7aa18"
   },
   "app.bell.s.runs_nowhere": {
     "text": " — कहीं नहीं चल रहा",

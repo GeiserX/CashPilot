@@ -1075,10 +1075,11 @@ class TestDataRetention:
 
         asyncio.run(run())
 
-    def test_purge_keeps_each_series_last_older_reading(self, db):
-        """A series with a reading inside retention keeps its newest older one, so
-        the next increase can be measured. A series with none goes entirely: a
-        removed service's last balance must not stay in the dashboard total."""
+    def test_purge_keeps_a_provider_with_a_reading_inside_retention(self, db):
+        """A provider with a reading inside retention keeps every row: its reports
+        read older days as a chain (client-1 opens the merged balance here). A
+        provider with none goes entirely: a removed service's last balance must
+        not stay in the dashboard total."""
 
         async def _reading(platform, source, day, days_ago):
             conn = await database._get_db()
@@ -1094,14 +1095,14 @@ class TestDataRetention:
 
         async def run():
             old = database.RETENTION_DAYS + 30
-            await _reading("honeygain", "server", "2024-01-01", old + 2)  # older past-retention -> purged
-            await _reading("honeygain", "server", "2024-01-02", old)  # newest past-retention -> kept
+            await _reading("honeygain", "server", "2024-01-01", old + 2)  # its provider is live -> kept
+            await _reading("honeygain", "server", "2024-01-02", old)  # kept
             await _reading("honeygain", "server", "2025-06-01", 10)  # inside retention -> kept
-            await _reading("honeygain", "client-1", "2024-01-03", old)  # this source has nothing newer -> purged
+            await _reading("honeygain", "client-1", "2024-01-03", old)  # opens the merged balance -> kept
             await _reading("retired", "server", "2024-01-01", old + 1)  # a removed service -> purged
             await _reading("retired", "server", "2024-01-02", old)  # its last balance -> purged too
 
-            assert await database.purge_old_data() == 4
+            assert await database.purge_old_data() == 2
 
             conn = await database._get_db()
             try:
@@ -1109,7 +1110,12 @@ class TestDataRetention:
                 rows = [tuple(r) for r in await cur.fetchall()]
             finally:
                 await conn.close()
-            assert rows == [("honeygain", "server", "2024-01-02"), ("honeygain", "server", "2025-06-01")]
+            assert rows == [
+                ("honeygain", "client-1", "2024-01-03"),
+                ("honeygain", "server", "2024-01-01"),
+                ("honeygain", "server", "2024-01-02"),
+                ("honeygain", "server", "2025-06-01"),
+            ]
             assert [r["platform"] for r in await database.get_earnings_summary()] == ["honeygain"]
 
         asyncio.run(run())
