@@ -301,19 +301,11 @@ def _traffic_state(slug: str, containers: list[dict[str, Any]]) -> str | None:
     return net_activity.classify(max(rates))
 
 
-async def _get_all_worker_containers(workers: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    """Collect container/app data from all online workers' heartbeat data in DB.
-
-    ``workers`` lets a caller that has ALREADY fetched the worker list hand it
-    in rather than causing a second `SELECT *` and a second full JSON decode of
-    every row in the same request. Everyone else keeps calling this with no
-    arguments and gets the fetch for free.
-    """
-    if workers is None:
-        workers = await database.list_workers()
+def _parse_worker_containers(workers: list[dict[str, Any]], *, online_only: bool = True) -> list[dict[str, Any]]:
+    """Parse container/app rows from workers' heartbeat data without touching DB or network."""
     result: list[dict[str, Any]] = []
     for w in workers:
-        if w.get("status") != "online":
+        if online_only and w.get("status") != "online":
             continue
         sys_info = _safe_json(w.get("system_info", "{}"), {})
         worker_has_docker = sys_info.get("docker_available", False)
@@ -477,6 +469,19 @@ async def _get_all_worker_containers(workers: list[dict[str, Any]] | None = None
                         }
                     )
     return result
+
+
+async def _get_all_worker_containers(workers: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Collect container/app data from all online workers' heartbeat data in DB.
+
+    ``workers`` lets a caller that has ALREADY fetched the worker list hand it
+    in rather than causing a second `SELECT *` and a second full JSON decode of
+    every row in the same request. Everyone else keeps calling this with no
+    arguments and gets the fetch for free.
+    """
+    if workers is None:
+        workers = await database.list_workers()
+    return _parse_worker_containers(workers)
 
 
 async def _resolve_worker_id(worker_id: int | None) -> int:
@@ -11678,27 +11683,6 @@ def _is_referral(slug: str) -> bool:
     return bool(ref.get("code") and ref.get("signup_url"))
 
 
-def _offline_worker_slugs(workers: list[dict[str, Any]]) -> set[str]:
-    """Slugs last reported by workers that are now offline (status != 'online')."""
-    slugs: set[str] = set()
-    for w in workers:
-        if w.get("status") == "online":
-            continue
-        sys_info = _safe_json(w.get("system_info", "{}"), {})
-        if placement.is_android(sys_info):
-            for a in _safe_json(w.get("apps", "[]")):
-                if a.get("slug"):
-                    slugs.add(a["slug"])
-        else:
-            for c in _safe_json(w.get("containers", "[]")):
-                if c.get("slug") and c.get("status") != "missing":
-                    slugs.add(c["slug"])
-            for e in proxies.routed_entries({"system_info": sys_info}):
-                if e.get("slug") and e.get("status") != "missing":
-                    slugs.add(str(e["slug"]))
-    return slugs
-
-
 async def _eligibility(
     deployments: list[dict[str, Any]] | None = None,
     containers: list[dict[str, Any]] | None = None,
@@ -11766,7 +11750,8 @@ async def _eligibility(
     in_use = running | (holding - removed - unknown)
     money = running | holding
     # Slugs last reported by an offline worker are unknown unless another input proves them in use.
-    unknown |= _offline_worker_slugs(workers)
+    offline = [w for w in workers if w.get("status") != "online"]
+    unknown |= {c["slug"] for c in _parse_worker_containers(offline, online_only=False) if c.get("status") != "missing"}
     try:
         off = await _off_account(in_use | money)
     except Exception as exc:  # noqa: BLE001

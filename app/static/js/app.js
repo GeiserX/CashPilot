@@ -1218,6 +1218,25 @@ const CP = (() => {
     return Promise.all([loadServicesTable(), loadCollectorAlerts(), loadMoneyWaiting(), loadDailyRewards(), dropUsedSignups(), refreshOpenServiceDetail()]);
   }
 
+  function sdLinksHtml(svc) {
+    const isDeployed = svc.deployed || false;
+    // '' once a referral provider is in use: no signup button then.
+    const signupUrl = signupLink(svc);
+    const guideUrl = `https://geiserx.github.io/CashPilot/guides/${svc.slug}/`;
+    let html = `
+      <a href="${guideUrl}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
+        ${t('app.wiz.setup_guide')}
+      </a>`;
+    // A deployed service without a referral link may still need a signup
+    // link (for example, MystNodes).
+    if (signupUrl) html += `
+        <a href="${escapeHtml(signupUrl)}"${hasReferral(svc) ? ` data-signup="${escapeHtml(svc.slug)}"` : ''} target="_blank" rel="noopener" class="btn ${isDeployed ? 'btn-ghost' : 'btn-primary'} btn-sm">
+          ${!hasAccount(svc) ? t('app.wiz.visit_name', { name: escapeHtml(svc.name) }) : isDeployed ? t('app.detail.new_sign_up', { name: escapeHtml(svc.name) }) : t('app.detail.sign_up_or_in', { name: escapeHtml(svc.name) })}
+        </a>
+        ${referralNote(svc)}`;
+    return html;
+  }
+
   // If a service's detail modal is open when credentials or deployments change
   // (e.g. clearing MystNodes's sign-in), refresh only its eligibility-dependent
   // links and daily-reward card from fresh server state, keeping unsaved form
@@ -1234,24 +1253,7 @@ const CP = (() => {
     const fresh = svc || { ..._detailSvc, in_use: null };
     _detailSvc = fresh;
     const links = modal.querySelector('.sd-links');
-    if (links) {
-      const isDeployed = fresh.deployed || false;
-      const signupUrl = signupLink(fresh);
-      const guideUrl = `https://geiserx.github.io/CashPilot/guides/${fresh.slug}/`;
-      const signupMark = hasReferral(fresh) ? ` data-signup="${escapeHtml(fresh.slug)}"` : '';
-      let html = `
-      <a href="${guideUrl}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
-        ${t('app.wiz.setup_guide')}
-      </a>`;
-      if (signupUrl) {
-        html += `
-        <a href="${escapeHtml(signupUrl)}"${signupMark} target="_blank" rel="noopener" class="btn ${isDeployed ? 'btn-ghost' : 'btn-primary'} btn-sm">
-          ${!hasAccount(fresh) ? t('app.wiz.visit_name', { name: escapeHtml(fresh.name) }) : isDeployed ? t('app.detail.new_sign_up', { name: escapeHtml(fresh.name) }) : t('app.detail.sign_up_or_in', { name: escapeHtml(fresh.name) })}
-        </a>
-        ${referralNote(fresh)}`;
-      }
-      links.innerHTML = html;
-    }
+    if (links) links.innerHTML = sdLinksHtml(fresh);
     await loadDailyRewardCard(fresh);
   }
 
@@ -6347,8 +6349,6 @@ const CP = (() => {
 
   function renderServiceDetail(svc, workers) {
     const isDeployed = svc.deployed || false;
-    // '' once a referral provider is in use: no signup button then.
-    const signupUrl = signupLink(svc);
 
     // --- Info grid (no referral bonus) ---
     let html = `
@@ -6393,21 +6393,8 @@ const CP = (() => {
     </div>`;
 
     // --- Setup guide link ---
-    const guideUrl = `https://geiserx.github.io/CashPilot/guides/${svc.slug}/`;
     html += `
-    <div class="sd-links">
-      <a href="${guideUrl}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
-        ${t('app.wiz.setup_guide')}
-      </a>`;
-
-    // A deployed service without a referral link may still need a signup
-    // link (for example, MystNodes).
-    if (signupUrl) html += `
-        <a href="${escapeHtml(signupUrl)}"${hasReferral(svc) ? ` data-signup="${escapeHtml(svc.slug)}"` : ''} target="_blank" rel="noopener" class="btn ${isDeployed ? 'btn-ghost' : 'btn-primary'} btn-sm">
-          ${!hasAccount(svc) ? t('app.wiz.visit_name', { name: escapeHtml(svc.name) }) : isDeployed ? t('app.detail.new_sign_up', { name: escapeHtml(svc.name) }) : t('app.detail.sign_up_or_in', { name: escapeHtml(svc.name) })}
-        </a>
-        ${referralNote(svc)}`;
-    html += `</div>`;
+    <div class="sd-links">${sdLinksHtml(svc)}</div>`;
 
     // --- Deploy section (worker-aware) ---
     // Built separately so a service that already runs shows its instances
