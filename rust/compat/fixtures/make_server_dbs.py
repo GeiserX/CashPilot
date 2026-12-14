@@ -210,7 +210,9 @@ def main() -> None:
         uv = conn.execute("PRAGMA user_version").fetchone()[0]
         tables = conn.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0]
         conn.close()
-        print(f"Generated {out_db.name} @ {sha[:12]}: user_version={uv}, tables={tables}, size={out_db.stat().st_size}B")
+        print(
+            f"Generated {out_db.name} @ {sha[:12]}: user_version={uv}, tables={tables}, size={out_db.stat().st_size}B"
+        )
 
 
 if __name__ == "__main__":
