@@ -3,54 +3,67 @@
 //! L09 (`set_language`), L10 (`get_settings_state`), L11 (`save_settings`),
 //! L12 (`complete_onboarding`), E01 (`get_app_state`), E14 (`notifications`),
 //! D12 (`fail_start` / `app:error`), D15 (`logs_dir` / rotation), and K06
-//! (`get_credentials` / `save_credentials`).
+//! (`get_credentials` / `save_credentials` / `save_credentials_keeping` / `decrypt_column`).
 
 use crate::credentials::{self, CredentialError};
 use crate::events::{AppEvent, ERR_STILL_STARTING, EventSink};
+use crate::i18n;
 use crate::language::{
     LanguageState, build_language_state, resolve_active_locale, tray_labels_for,
     validate_language_code,
 };
-use crate::logs::{DEFAULT_LOG_CAP_BYTES, RotatingLogWriter, ensure_logs_dir};
+use crate::logs::{DEFAULT_LOG_CAP_BYTES, RotatingLogWriter, ensure_logs_dir, logs_dir};
 use crate::notifications::{Notification, NotificationInputs, build_notifications};
 use crate::settings::{
     CollectorSetting, IpChecksView, SettingsState, apply_settings, build_env_settings,
-    effective_isolation, supported_currencies,
+    effective_ip_checks_mode, inspect_ip_quality_lists, supported_currencies, validate_server_url,
 };
 use crate::state::{
     AppState, DeploymentRecord, EarningsRecord, EarningsSummary, PendingDeviceLink, ReminderItem,
     RemindersView, RouteState,
 };
 use crate::traits::{
-    ContainerRuntime, Firewall, Keychain, KeychainBackendAdapter, ServiceRegistrar,
+    ContainerRuntime, Firewall, Keychain, KeychainBackendAdapter, LanFence, ServiceRegistrar,
 };
 use crate::window_fit::{DomReadyPlan, fit_window};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use cashpilot_desktop_runtime::config::{
-    DesktopConfig, carry_over_env_into_config, detect_desktop_1x, load_config, save_config,
+    DesktopConfig, PAIRING_FILE, Pairing, PairingCredential, carry_over_env_into_config,
+    detect_desktop_1x, load_config, read_pairing, save_config,
 };
-use cashpilot_desktop_runtime::crypto::MasterKey;
+use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
 use cashpilot_desktop_runtime::keychain::{
-    ACCOUNT_FLEET_KEY, FALLBACK_FLEET_KEY, Secret, has_any_ciphertext, read_secret,
-    resolve_master_key, write_secret,
+    ACCOUNT_FLEET_KEY, ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_FLEET_KEY, FALLBACK_PAIRING,
+    FALLBACK_PAIRING_ALT, Secret, has_any_ciphertext, read_secret, resolve_master_key,
+    write_secret,
 };
 use cashpilot_store_desktop::Store;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use tokio_util::sync::CancellationToken;
 
-/// Bundle of the four Wave 0 engine trait objects.
+/// Bundle of the five Wave 0 engine trait objects.
 #[derive(Clone)]
 pub struct Engines {
     pub runtime: Arc<dyn ContainerRuntime>,
+    pub lan_fence: Arc<dyn LanFence>,
     pub keychain: Arc<dyn Keychain>,
     pub registrar: Arc<dyn ServiceRegistrar>,
     pub firewall: Arc<dyn Firewall>,
 }
 
-/// Optional catalog metadata supplied by Wave 1 crates (or tests) for `GetSettingsState`
-/// and `GetAppState` / notification bell checks.
+/// Catalog device-link metadata needed by E14 unlinked and gave-up notifications.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeviceLinkMeta {
+    pub id_env: String,
+    pub steps: String,
+    pub url: String,
+}
+
+/// Catalog metadata supplied by Wave 1 crates (or tests) for `GetSettingsState`,
+/// `GetAppState`, and E14 notification bell checks.
 #[derive(Debug, Clone, Default)]
 pub struct CatalogEntryMeta {
     pub slug: String,
@@ -59,6 +72,7 @@ pub struct CatalogEntryMeta {
     pub collector_type: String,
     pub manual_only: bool,
     pub required_credential_keys: Vec<String>,
+    pub device_link: Option<DeviceLinkMeta>,
 }
 
 /// Inputs to [`DesktopApp::startup`].
@@ -70,6 +84,8 @@ pub struct StartupOptions {
     pub hostname: String,
     pub allow_mint_master_key: bool,
     pub catalog_meta: Vec<CatalogEntryMeta>,
+    /// Optional per-locale translation overrides; when empty, embedded Desktop
+    /// translations from `9aeb83bc` are used automatically.
     pub translations: BTreeMap<String, BTreeMap<String, String>>,
 }
 
@@ -79,7 +95,7 @@ impl StartupOptions {
             app_dir: app_dir.into(),
             env: BTreeMap::new(),
             os_locales: Vec::new(),
-            hostname: "localhost".to_owned(),
+            hostname: device_hostname(),
             allow_mint_master_key: true,
             catalog_meta: Vec::new(),
             translations: BTreeMap::new(),
@@ -87,13 +103,79 @@ impl StartupOptions {
     }
 }
 
+/// Return this machine's hostname matching Go `runtime.DeviceHostname()`
+/// (`internal/runtime/runtime.go:1629`): OS hostname, else `"desktop"`.
+pub fn device_hostname() -> String {
+    if let Ok(raw) = std::env::var("HOSTNAME") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_owned();
+        }
+    }
+    #[cfg(unix)]
+    {
+        if let Ok(out) = std::process::Command::new("hostname").output()
+            && out.status.success()
+        {
+            let h = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+            if !h.is_empty() {
+                return h;
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(raw) = std::env::var("COMPUTERNAME") {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_owned();
+            }
+        }
+    }
+    "desktop".to_owned()
+}
+
+/// Split an OCI image reference into `(repo, tag, digest)`, matching Go
+/// `internal/catalog/catalog.go` `splitImage`.
+pub fn split_image(image: &str) -> (&str, &str, &str) {
+    let (without_digest, digest) = match image.find('@') {
+        Some(idx) => (&image[..idx], &image[idx + 1..]),
+        None => (image, ""),
+    };
+    let last_slash = without_digest.rfind('/');
+    let last_colon = without_digest.rfind(':');
+    let (repo, tag) = match (last_colon, last_slash) {
+        (Some(c), Some(s)) if c > s => (&without_digest[..c], &without_digest[c + 1..]),
+        (Some(c), None) => (&without_digest[..c], &without_digest[c + 1..]),
+        _ => (without_digest, ""),
+    };
+    (repo, tag, digest)
+}
+
+/// Report whether `deployed` is outdated relative to `catalog_image`, matching Go
+/// `internal/catalog/catalog.go:1142` (`ImageOutdated`):
+/// - `false` if either string is empty;
+/// - `true` if the repository differs;
+/// - `true` if both have non-empty digests and those digests differ;
+/// - `false` for a tag-only difference of the same repository.
+pub fn image_outdated(deployed: &str, catalog_image: &str) -> bool {
+    if deployed.is_empty() || catalog_image.is_empty() {
+        return false;
+    }
+    let (d_repo, _, d_digest) = split_image(deployed);
+    let (c_repo, _, c_digest) = split_image(catalog_image);
+    if d_repo != c_repo {
+        return true;
+    }
+    !c_digest.is_empty() && !d_digest.is_empty() && c_digest != d_digest
+}
+
 struct RunningCore {
     app_dir: PathBuf,
     logs_dir: PathBuf,
-    log_writer: Arc<RotatingLogWriter>,
+    log_writer: Option<Arc<RotatingLogWriter>>,
     config: DesktopConfig,
-    store: Store,
-    master_key: MasterKey,
+    master_key: Arc<MasterKey>,
     fleet_key: String,
     os_locales: Vec<String>,
     active_locale: String,
@@ -114,11 +196,16 @@ enum Lifecycle {
 type ShutdownHook = Box<dyn FnOnce() + Send>;
 
 /// Shared Desktop application context owned by the GUI and headless daemon.
+///
+/// `Store` lives behind its own `Mutex<Option<Store>>`, separate from `Mutex<Lifecycle>`,
+/// and async engine calls (`runtime`, `lan_fence`, `firewall`) run with neither lock held.
 pub struct DesktopApp {
     engines: Engines,
     events: Arc<dyn EventSink>,
     state: Mutex<Lifecycle>,
+    store: Mutex<Option<Store>>,
     shutdown_hooks: Mutex<Vec<ShutdownHook>>,
+    cancel: CancellationToken,
 }
 
 impl DesktopApp {
@@ -127,12 +214,18 @@ impl DesktopApp {
             engines,
             events,
             state: Mutex::new(Lifecycle::Starting),
+            store: Mutex::new(None),
             shutdown_hooks: Mutex::new(Vec::new()),
+            cancel: CancellationToken::new(),
         }
     }
 
     pub fn engines(&self) -> &Engines {
         &self.engines
+    }
+
+    pub fn cancellation_token(&self) -> CancellationToken {
+        self.cancel.child_token()
     }
 
     /// Emit an `app:error` event (D12).
@@ -172,30 +265,48 @@ impl DesktopApp {
         }
     }
 
-    /// L01: Initialize config, logs folder, SQLite store, master key, and fleet key.
+    /// L01: Initialize config, non-fatal logs folder, SQLite store, master key, and fleet key.
     pub fn startup(&self, opts: StartupOptions) -> Result<(), String> {
-        // D15: ensure <appDir>/logs exists with private permissions.
-        let logs_dir = match ensure_logs_dir(&opts.app_dir) {
-            Ok(dir) => dir,
-            Err(err) => return Err(self.fail_start("logs", &err.to_string())),
+        // D15: ensure <appDir>/logs non-fatally (Go never fails startup on logs).
+        let logs_path = logs_dir(&opts.app_dir);
+        let log_writer = match ensure_logs_dir(&opts.app_dir) {
+            Ok(dir) => {
+                let w = Arc::new(RotatingLogWriter::new(
+                    dir.join("desktop.log"),
+                    DEFAULT_LOG_CAP_BYTES,
+                ));
+                w.log_line("startup: initializing CashPilotClub Desktop");
+                Some(w)
+            }
+            Err(err) => {
+                eprintln!("CashPilotClub Desktop: could not create logs folder: {err}");
+                None
+            }
         };
-        let log_writer = Arc::new(RotatingLogWriter::new(
-            logs_dir.join("desktop.log"),
-            DEFAULT_LOG_CAP_BYTES,
-        ));
 
         // Load config.json and check Desktop 1.x refusal + 6-var carry-over.
         let (mut cfg, existed) = match load_config(&opts.app_dir) {
             Ok(res) => res,
-            Err(err) => return Err(self.fail_start("config", &err)),
+            Err(err) => {
+                if let Some(ref w) = log_writer {
+                    w.log_line(&format!("startup: config error: {err}"));
+                }
+                return Err(self.fail_start("config", &err));
+            }
         };
         if let Some(reason) = detect_desktop_1x(&opts.app_dir, &cfg) {
+            if let Some(ref w) = log_writer {
+                w.log_line(&format!("startup: desktop 1.x refused: {reason}"));
+            }
             return Err(self.fail_start("config", &reason));
         }
         let carried = carry_over_env_into_config(&mut cfg, &opts.env);
         if (!existed || !carried.is_empty())
             && let Err(err) = save_config(&opts.app_dir, &cfg)
         {
+            if let Some(ref w) = log_writer {
+                w.log_line(&format!("startup: config save error: {err}"));
+            }
             return Err(self.fail_start("config", &err));
         }
 
@@ -203,13 +314,24 @@ impl DesktopApp {
         let data_dir = opts.app_dir.join("data");
         let store = match Store::open_with_accounts(&data_dir) {
             Ok(st) => st,
-            Err(err) => return Err(self.fail_start("store", &err.to_string())),
+            Err(err) => {
+                if let Some(ref w) = log_writer {
+                    w.log_line(&format!("startup: store error: {err}"));
+                }
+                return Err(self.fail_start("store", &err.to_string()));
+            }
         };
 
         // Resolve master key with the B17c no-mint rule.
+        // Go reads MasterKey inside store.Open, so a master-key failure uses scope "store".
         let has_ct = match has_any_ciphertext(Some(store.connection()), &opts.app_dir) {
             Ok(v) => v,
-            Err(err) => return Err(self.fail_start("keychain", &err)),
+            Err(err) => {
+                if let Some(ref w) = log_writer {
+                    w.log_line(&format!("startup: ciphertext check error: {err}"));
+                }
+                return Err(self.fail_start("store", &err));
+            }
         };
         let kc_adapter = KeychainBackendAdapter(self.engines.keychain.as_ref());
         let resolved_key = match resolve_master_key(
@@ -219,7 +341,12 @@ impl DesktopApp {
             opts.allow_mint_master_key,
         ) {
             Ok(k) => k,
-            Err(err) => return Err(self.fail_start("keychain", &err.to_string())),
+            Err(err) => {
+                if let Some(ref w) = log_writer {
+                    w.log_line(&format!("startup: master key error: {err}"));
+                }
+                return Err(self.fail_start("store", &err.to_string()));
+            }
         };
 
         // Fleet API key is non-fatal (matches Go app.go:361-366).
@@ -231,15 +358,22 @@ impl DesktopApp {
             }
         };
 
-        let (_, active_locale) = resolve_active_locale(&cfg.language, &opts.os_locales, &[]);
+        let (system_locale, active_locale) =
+            resolve_active_locale(&cfg.language, &opts.os_locales, &[]);
+        if let Some(ref w) = log_writer {
+            w.log_line(&format!(
+                "i18n: OS languages {:?}, matched {:?}, saved {:?}, using {}",
+                opts.os_locales, system_locale, cfg.language, active_locale
+            ));
+            w.log_line("startup: ready");
+        }
 
         let core = RunningCore {
             app_dir: opts.app_dir,
-            logs_dir,
+            logs_dir: logs_path,
             log_writer,
             config: cfg,
-            store,
-            master_key: resolved_key.key,
+            master_key: Arc::new(resolved_key.key),
             fleet_key,
             os_locales: opts.os_locales,
             active_locale,
@@ -250,11 +384,12 @@ impl DesktopApp {
             reminders: Vec::new(),
         };
 
+        *self.store.lock().unwrap() = Some(store);
         *self.state.lock().unwrap() = Lifecycle::Ready(Box::new(core));
         Ok(())
     }
 
-    /// L02: Compute the `DomReady` window fit, primary-screen placement, and tray labels.
+    /// L02: Compute the `DomReady` window fit, primary-screen placement, and localized tray labels.
     pub fn dom_ready(&self, work_area: Option<(i32, i32)>) -> DomReadyPlan {
         let (work_w, work_h) = work_area.unwrap_or((0, 0));
         let (fit, resize_needed) = fit_window(work_w, work_h);
@@ -271,8 +406,8 @@ impl DesktopApp {
             resize_needed,
             show: true,
             position_primary: true,
-            tray_show_label: show_label.to_owned(),
-            tray_quit_label: quit_label.to_owned(),
+            tray_show_label: show_label,
+            tray_quit_label: quit_label,
         }
     }
 
@@ -281,9 +416,11 @@ impl DesktopApp {
         self.shutdown_hooks.lock().unwrap().push(Box::new(hook));
     }
 
-    /// L03: Stop/drain all registered background jobs, flush logs, and close the store.
+    /// L03: Cancel in-flight work, drain registered hooks, flush logs, and close the store.
     /// Idempotent across repeated calls.
     pub fn shutdown(&self) -> Result<(), String> {
+        self.cancel.cancel();
+
         let hooks: Vec<ShutdownHook> = {
             let mut guard = self.shutdown_hooks.lock().unwrap();
             std::mem::take(&mut *guard)
@@ -296,49 +433,55 @@ impl DesktopApp {
             let mut guard = self.state.lock().unwrap();
             std::mem::replace(&mut *guard, Lifecycle::Stopped)
         };
-        if let Lifecycle::Ready(core) = prev {
-            let _ = core.log_writer.close();
-            core.store
+        if let Lifecycle::Ready(core) = prev
+            && let Some(ref w) = core.log_writer
+        {
+            w.log_line("shutdown: closing desktop store");
+            let _ = w.close();
+        }
+        if let Some(store) = self.store.lock().unwrap().take() {
+            store
                 .close()
                 .map_err(|e| format!("failed to close desktop store: {e}"))?;
         }
         Ok(())
     }
 
-    /// D15: Return the initialized `<appDir>/logs` path and shared rotating log writer.
+    /// D15: Return `<appDir>/logs`.
     pub fn logs_dir(&self) -> Result<PathBuf, String> {
         let guard = self.state.lock().unwrap();
         let core = require_ready(&guard)?;
         Ok(core.logs_dir.clone())
     }
 
-    pub fn log_writer(&self) -> Result<Arc<RotatingLogWriter>, String> {
+    /// D15: Return the rotating log writer for `logs/desktop.log`, if writable.
+    pub fn log_writer(&self) -> Result<Option<Arc<RotatingLogWriter>>, String> {
         let guard = self.state.lock().unwrap();
         let core = require_ready(&guard)?;
-        Ok(Arc::clone(&core.log_writer))
+        Ok(core.log_writer.clone())
     }
 
-    /// L08: Return the active, saved, and system language state.
+    /// L08: Return the active, saved, and system language state with full translations.
     pub fn get_language_state(&self, webview: &[String]) -> Result<LanguageState, String> {
         let mut guard = self.state.lock().unwrap();
         let core = require_ready_mut(&mut guard)?;
         let (system, active) =
             resolve_active_locale(&core.config.language, &core.os_locales, webview);
         core.active_locale = active.clone();
-        let msgs = core.translations.get(&active).cloned();
+        let override_msgs = core.translations.get(&active).cloned();
         Ok(build_language_state(
             &core.config.language,
             &system,
             &active,
-            msgs,
+            override_msgs,
         ))
     }
 
     /// L09: Validate, persist, and immediately apply a language preference.
     pub fn set_language(&self, code: &str, webview: &[String]) -> Result<LanguageState, String> {
-        validate_language_code(code)?;
         let mut guard = self.state.lock().unwrap();
         let core = require_ready_mut(&mut guard)?;
+        validate_language_code(&core.active_locale, code)?;
         let mut updated = core.config.clone();
         updated.language = code.to_owned();
         save_config(&core.app_dir, &updated)?;
@@ -346,90 +489,158 @@ impl DesktopApp {
         let (system, active) =
             resolve_active_locale(&core.config.language, &core.os_locales, webview);
         core.active_locale = active.clone();
-        let msgs = core.translations.get(&active).cloned();
+        let override_msgs = core.translations.get(&active).cloned();
         Ok(build_language_state(
             &core.config.language,
             &system,
             &active,
-            msgs,
+            override_msgs,
         ))
     }
 
-    /// L10: Return the current Settings state (plain labels, dead settings dropped,
-    /// collector credential presence checked via K06 decryption).
+    /// L10: Return the current Settings state (localized Go labels, dead settings dropped,
+    /// `upstreamKey` + 6 §3.7 rows + `ipChecks.lists`, and K06 collector checks).
     pub fn get_settings_state(&self) -> Result<SettingsState, String> {
-        let guard = self.state.lock().unwrap();
-        let core = require_ready(&guard)?;
-        let fleet_ui_url = format!(
-            "http://{}:{}",
-            core.config.fleet_bind_address, core.config.fleet_port
+        let (app_dir, cfg, fleet_key, locale, catalog_meta, master_key) = {
+            let guard = self.state.lock().unwrap();
+            let core = require_ready(&guard)?;
+            (
+                core.app_dir.clone(),
+                core.config.clone(),
+                core.fleet_key.clone(),
+                core.active_locale.clone(),
+                core.catalog_meta.clone(),
+                Arc::clone(&core.master_key),
+            )
+        };
+
+        let kc_adapter = KeychainBackendAdapter(self.engines.keychain.as_ref());
+        let upstream_key = read_pairing(&app_dir, &kc_adapter)
+            .ok()
+            .flatten()
+            .and_then(|(_, cred)| cred)
+            .map(|c| c.enrolment)
+            .unwrap_or_default();
+
+        let fleet_ui_url = format!("http://{}:{}", cfg.fleet_bind_address, cfg.fleet_port);
+        let environment = build_env_settings(
+            &locale,
+            &cfg,
+            &app_dir,
+            &fleet_key,
+            &fleet_ui_url,
+            &upstream_key,
         );
-        let environment =
-            build_env_settings(&core.config, &core.app_dir, &core.fleet_key, &fleet_ui_url);
 
         let mut collectors = Vec::new();
-        for entry in &core.catalog_meta {
-            if entry.collector_type.is_empty() && !entry.manual_only {
-                continue;
-            }
-            let configured =
-                match credentials::get_credentials(&core.store, &core.master_key, &entry.slug) {
+        {
+            let store_guard = self.store.lock().unwrap();
+            let store = store_guard
+                .as_ref()
+                .ok_or_else(|| "desktop store is closed".to_owned())?;
+            for entry in &catalog_meta {
+                if entry.collector_type.is_empty() && !entry.manual_only {
+                    continue;
+                }
+                let configured = match credentials::get_credentials(store, &master_key, &entry.slug)
+                {
                     Ok(creds) => creds_configured(&creds, &entry.required_credential_keys),
                     Err(err) => {
                         self.emit_error("credentials", &err.to_string());
                         false
                     }
                 };
-            collectors.push(CollectorSetting {
-                slug: entry.slug.clone(),
-                name: entry.name.clone(),
-                configured,
-                collector: entry.collector_type.clone(),
-            });
+                collectors.push(CollectorSetting {
+                    slug: entry.slug.clone(),
+                    name: entry.name.clone(),
+                    configured,
+                    collector: entry.collector_type.clone(),
+                });
+            }
         }
 
-        let ip_mode = if core.config.ip_checks.trim().is_empty() {
-            "local".to_owned()
-        } else {
-            core.config.ip_checks.clone()
+        let ip_checks = IpChecksView {
+            mode: effective_ip_checks_mode(&cfg.ip_checks).to_owned(),
+            lists: inspect_ip_quality_lists(&app_dir.join("data")),
         };
 
         Ok(SettingsState {
             environment,
             collectors,
-            config: core.config.clone(),
-            ip_checks: IpChecksView {
-                mode: ip_mode,
-                lists: Vec::new(),
-            },
+            config: cfg,
+            ip_checks,
         })
     }
 
-    /// L11: Validate, persist, and apply settings changes, emitting `app:notice`
-    /// when fleet listener settings require a restart.
-    pub fn save_settings(
+    /// L11: Validate, persist, and apply settings changes (including `upstreamUrl` /
+    /// `upstreamKey` pairing, `ipquality.CleanMode`, `miners.ParseTargetList`, and
+    /// Go's `go.app.settings.error.*` messages).
+    pub async fn save_settings(
         &self,
         values: &BTreeMap<String, String>,
     ) -> Result<SettingsState, String> {
-        let outcome = {
+        let (locale, app_dir, outcome, left_pairing) = {
             let mut guard = self.state.lock().unwrap();
             let core = require_ready_mut(&mut guard)?;
+            let locale = core.active_locale.clone();
             let mut updated = core.config.clone();
-            let outcome = apply_settings(&mut updated, values)?;
+            let mut outcome = apply_settings(&locale, &mut updated, values)?;
+
+            let has_addr = values.contains_key("upstreamUrl");
+            let has_key = values.contains_key("upstreamKey");
+            let mut left = false;
+            if has_addr || has_key {
+                let addr = values
+                    .get("upstreamUrl")
+                    .map(|s| s.trim().trim_end_matches('/').to_owned())
+                    .unwrap_or_default();
+                let key = values
+                    .get("upstreamKey")
+                    .map(|s| s.trim().to_owned())
+                    .unwrap_or_default();
+                let kc_adapter = KeychainBackendAdapter(self.engines.keychain.as_ref());
+                left = save_settings_pairing(
+                    &locale,
+                    &core.app_dir,
+                    &kc_adapter,
+                    self.engines.firewall.rule_needed(),
+                    &mut updated,
+                    &addr,
+                    has_addr,
+                    &key,
+                    has_key,
+                )?;
+                outcome.pairing_left = left;
+            }
+
             save_config(&core.app_dir, &updated)?;
             core.config = updated;
-            outcome
+            (locale, core.app_dir.clone(), outcome, left)
         };
+
+        if left_pairing && self.engines.firewall.rule_needed() {
+            let cancel = self.cancellation_token();
+            if let Err(err) = self
+                .engines
+                .firewall
+                .remove_rule("CashPilot.Desktop.ServerCommands", None, cancel)
+                .await
+            {
+                self.emit_notice("server-commands", &err.to_string());
+            }
+        }
 
         if outcome.fleet_restart_needed {
             self.emit_notice(
                 "fleet-api",
-                "Restart CashPilotClub Desktop for the new fleet address or port to take effect.",
+                &i18n::t(&locale, "go.app.notice.fleetRestart", &[]),
             );
         }
         if outcome.isolation_changed {
-            let _ = self.engines.firewall.reconcile_fence();
+            let cancel = self.cancellation_token();
+            let _ = self.engines.lan_fence.reconcile(cancel).await;
         }
+        let _ = app_dir;
         self.get_settings_state()
     }
 
@@ -444,11 +655,24 @@ impl DesktopApp {
         Ok(())
     }
 
+    /// K06: Decrypt any encrypted Desktop column with the active master key (for Wave 1 crates).
+    pub fn decrypt_column(
+        &self,
+        column: EncryptedColumn,
+        encoded: &str,
+    ) -> Result<Vec<u8>, CredentialError> {
+        let key = self.master_key().map_err(CredentialError::Sqlite)?;
+        credentials::decrypt_field(&key, column, encoded)
+    }
+
     /// K06: Read and decrypt stored credentials for `slug`.
     pub fn get_credentials(&self, slug: &str) -> Result<BTreeMap<String, String>, CredentialError> {
-        let guard = self.state.lock().unwrap();
-        let core = require_ready(&guard).map_err(CredentialError::Sqlite)?;
-        credentials::get_credentials(&core.store, &core.master_key, slug)
+        let key = self.master_key().map_err(CredentialError::Sqlite)?;
+        let store_guard = self.store.lock().unwrap();
+        let store = store_guard
+            .as_ref()
+            .ok_or_else(|| CredentialError::Sqlite("desktop store is closed".to_owned()))?;
+        credentials::get_credentials(store, &key, slug)
     }
 
     /// K06: Encrypt and persist credentials for `slug`.
@@ -457,9 +681,22 @@ impl DesktopApp {
         slug: &str,
         values: &BTreeMap<String, String>,
     ) -> Result<(), CredentialError> {
-        let mut guard = self.state.lock().unwrap();
-        let core = require_ready_mut(&mut guard).map_err(CredentialError::Sqlite)?;
-        credentials::save_credentials(&mut core.store, &core.master_key, slug, values)
+        self.save_credentials_keeping(slug, values, "")
+    }
+
+    /// K06: Encrypt and persist credentials for `slug`, preserving `keep_key` atomically.
+    pub fn save_credentials_keeping(
+        &self,
+        slug: &str,
+        values: &BTreeMap<String, String>,
+        keep_key: &str,
+    ) -> Result<(), CredentialError> {
+        let key = self.master_key().map_err(CredentialError::Sqlite)?;
+        let mut store_guard = self.store.lock().unwrap();
+        let store = store_guard
+            .as_mut()
+            .ok_or_else(|| CredentialError::Sqlite("desktop store is closed".to_owned()))?;
+        credentials::save_credentials_keeping(store, &key, slug, values, keep_key)
     }
 
     /// Set unlinked device IDs reported by collectors (for E14 notification bell).
@@ -481,68 +718,130 @@ impl DesktopApp {
         Ok(())
     }
 
-    /// E14: Compute the notification bell entries from live store, runtime, and reminders.
-    pub fn notifications(&self) -> Result<Vec<Notification>, String> {
-        let runtime_status = self.engines.runtime.status();
-        let guard = self.state.lock().unwrap();
-        let core = require_ready(&guard)?;
-        let deployments = query_deployments(&core.store)?;
-        let earnings = query_latest_earnings(&core.store)?;
-        let pending_links = query_pending_device_links(&core.store)?;
-        let outdated = outdated_services(&deployments, &core.catalog_meta);
-        let names = service_name_map(&core.catalog_meta);
-        let joined = core.config.mode == "follower";
-        let reminders = if joined { &[][..] } else { &core.reminders[..] };
+    /// E14: Compute the notification bell entries asynchronously without holding
+    /// the lifecycle or store mutexes across engine I/O.
+    pub async fn notifications(&self) -> Result<Vec<Notification>, String> {
+        self.ready()?;
+        let runtime_status = self.engines.runtime.status(self.cancellation_token()).await;
 
+        let (locale, joined, catalog_meta, unlinked_devices, reminders, master_key) = {
+            let guard = self.state.lock().unwrap();
+            let core = require_ready(&guard)?;
+            let joined = core.config.mode == "follower";
+            let reminders = if joined {
+                Vec::new()
+            } else {
+                core.reminders.clone()
+            };
+            (
+                core.active_locale.clone(),
+                joined,
+                core.catalog_meta.clone(),
+                core.unlinked_devices.clone(),
+                reminders,
+                Arc::clone(&core.master_key),
+            )
+        };
+
+        let (deployments, earnings, pending_links, running_device_ids) = {
+            let store_guard = self.store.lock().unwrap();
+            let store = store_guard
+                .as_ref()
+                .ok_or_else(|| "desktop store is closed".to_owned())?;
+            let deployments = query_deployments(store)?;
+            let earnings = query_latest_earnings(store)?;
+            let pending_links = query_pending_device_links(store)?;
+            let running =
+                resolve_running_device_ids(store, &master_key, &deployments, &catalog_meta);
+            (deployments, earnings, pending_links, running)
+        };
+
+        let outdated = outdated_services(&deployments, &catalog_meta);
         Ok(build_notifications(&NotificationInputs {
+            locale: &locale,
             runtime: &runtime_status,
             joined,
             deployments: &deployments,
             outdated_slugs: &outdated,
-            service_names: &names,
+            catalog_meta: &catalog_meta,
             earnings: &earnings,
-            unlinked_devices: &core.unlinked_devices,
+            unlinked_devices: &unlinked_devices,
+            running_device_ids: &running_device_ids,
             pending_device_links: &pending_links,
-            reminders,
+            reminders: &reminders,
         }))
     }
 
-    /// E01: Assemble the full `AppState` snapshot matching Go `GetAppState`.
-    pub fn get_app_state(&self) -> Result<AppState, String> {
-        let runtime_status = self.engines.runtime.status();
-        let isolation = Some(self.engines.firewall.fence_status());
+    /// E01: Assemble the full `AppState` snapshot asynchronously matching Go `GetAppState`.
+    pub async fn get_app_state(&self) -> Result<AppState, String> {
+        self.ready()?;
+        let runtime_status = self.engines.runtime.status(self.cancellation_token()).await;
+        let isolation = Some(
+            self.engines
+                .lan_fence
+                .status(self.cancellation_token())
+                .await,
+        );
 
-        let guard = self.state.lock().unwrap();
-        let core = require_ready(&guard)?;
-
-        let deployments = query_deployments(&core.store)?;
-        let earnings = query_latest_earnings(&core.store)?;
-        let service_details = query_service_details(&core.store)?;
-        let pending_links = query_pending_device_links(&core.store)?;
-        let outdated = outdated_services(&deployments, &core.catalog_meta);
-        let names = service_name_map(&core.catalog_meta);
-        let joined = core.config.mode == "follower";
-        let active_reminders = if joined {
-            Vec::new()
-        } else {
-            core.reminders.clone()
+        let (locale, cfg, hostname, catalog_meta, unlinked_devices, reminders, master_key) = {
+            let guard = self.state.lock().unwrap();
+            let core = require_ready(&guard)?;
+            (
+                core.active_locale.clone(),
+                core.config.clone(),
+                core.hostname.clone(),
+                core.catalog_meta.clone(),
+                core.unlinked_devices.clone(),
+                core.reminders.clone(),
+                Arc::clone(&core.master_key),
+            )
         };
 
+        let (deployments, earnings, service_details, pending_links, running_device_ids) = {
+            let store_guard = self.store.lock().unwrap();
+            let store = store_guard
+                .as_ref()
+                .ok_or_else(|| "desktop store is closed".to_owned())?;
+            let deployments = query_deployments(store)?;
+            let earnings = query_latest_earnings(store)?;
+            let service_details = query_service_details(store)?;
+            let pending_links = query_pending_device_links(store)?;
+            let running =
+                resolve_running_device_ids(store, &master_key, &deployments, &catalog_meta);
+            (
+                deployments,
+                earnings,
+                service_details,
+                pending_links,
+                running,
+            )
+        };
+
+        let outdated = outdated_services(&deployments, &catalog_meta);
+        let joined = cfg.mode == "follower";
+        let active_reminders = if joined { Vec::new() } else { reminders };
+
         let notifications = build_notifications(&NotificationInputs {
+            locale: &locale,
             runtime: &runtime_status,
             joined,
             deployments: &deployments,
             outdated_slugs: &outdated,
-            service_names: &names,
+            catalog_meta: &catalog_meta,
             earnings: &earnings,
-            unlinked_devices: &core.unlinked_devices,
+            unlinked_devices: &unlinked_devices,
+            running_device_ids: &running_device_ids,
             pending_device_links: &pending_links,
             reminders: &active_reminders,
         });
 
         let mut retrying_devices = BTreeMap::new();
         for link in &pending_links {
-            if !link.gave_up {
+            if !link.gave_up
+                && running_device_ids
+                    .get(&link.slug)
+                    .is_some_and(|id| id == &link.device_id)
+            {
                 retrying_devices.insert(link.slug.clone(), link.device_id.clone());
             }
         }
@@ -550,7 +849,7 @@ impl DesktopApp {
         let reminders_view = RemindersView {
             joined,
             server_url: if joined {
-                core.config.upstream_url.trim_end_matches('/').to_owned()
+                cfg.upstream_url.trim_end_matches('/').to_owned()
             } else {
                 String::new()
             },
@@ -560,20 +859,17 @@ impl DesktopApp {
         };
 
         let summary = EarningsSummary {
-            display_currency: core.config.display_currency.clone(),
+            display_currency: cfg.display_currency.clone(),
             ..EarningsSummary::default()
         };
 
         let route = RouteState {
-            proxied_only: core.config.proxied_only.unwrap_or(false),
+            proxied_only: cfg.proxied_only.unwrap_or(false),
             ..RouteState::default()
         };
 
-        let mut cfg_view = core.config.clone();
-        cfg_view.isolation = effective_isolation(&cfg_view.isolation).to_owned();
-
         Ok(AppState {
-            config: core.config.clone(),
+            config: cfg,
             runtime: runtime_status,
             services: Vec::new(),
             deployments,
@@ -589,7 +885,7 @@ impl DesktopApp {
             fleet: None,
             pairing: None,
             server_commands: None,
-            hostname: core.hostname.clone(),
+            hostname,
             collector_fields: BTreeMap::new(),
             credential_checks: Vec::new(),
             scaling: BTreeMap::new(),
@@ -610,16 +906,55 @@ impl DesktopApp {
 
     /// Execute a read-only closure against the live SQLite store (for Wave 1 crates and tests).
     pub fn with_store<T>(&self, f: impl FnOnce(&Store) -> T) -> Result<T, String> {
-        let guard = self.state.lock().unwrap();
-        let core = require_ready(&guard)?;
-        Ok(f(&core.store))
+        self.ready()?;
+        let store_guard = self.store.lock().unwrap();
+        let store = store_guard
+            .as_ref()
+            .ok_or_else(|| "desktop store is closed".to_owned())?;
+        Ok(f(store))
     }
 
     /// Execute a mutable closure against the live SQLite store (for Wave 1 crates and tests).
     pub fn with_store_mut<T>(&self, f: impl FnOnce(&mut Store) -> T) -> Result<T, String> {
-        let mut guard = self.state.lock().unwrap();
-        let core = require_ready_mut(&mut guard)?;
-        Ok(f(&mut core.store))
+        self.ready()?;
+        let mut store_guard = self.store.lock().unwrap();
+        let store = store_guard
+            .as_mut()
+            .ok_or_else(|| "desktop store is closed".to_owned())?;
+        Ok(f(store))
+    }
+
+    /// Execute a read-only closure with both the SQLite store and the master key
+    /// (for Wave 1 crates reading `proxies.value`, `fleet_devices.api_key_enc`, etc.).
+    pub fn with_store_and_key<T>(
+        &self,
+        f: impl FnOnce(&Store, &MasterKey) -> T,
+    ) -> Result<T, String> {
+        let key = self.master_key()?;
+        let store_guard = self.store.lock().unwrap();
+        let store = store_guard
+            .as_ref()
+            .ok_or_else(|| "desktop store is closed".to_owned())?;
+        Ok(f(store, &key))
+    }
+
+    /// Execute a mutable closure with both the SQLite store and the master key.
+    pub fn with_store_and_key_mut<T>(
+        &self,
+        f: impl FnOnce(&mut Store, &MasterKey) -> T,
+    ) -> Result<T, String> {
+        let key = self.master_key()?;
+        let mut store_guard = self.store.lock().unwrap();
+        let store = store_guard
+            .as_mut()
+            .ok_or_else(|| "desktop store is closed".to_owned())?;
+        Ok(f(store, &key))
+    }
+
+    fn master_key(&self) -> Result<Arc<MasterKey>, String> {
+        let guard = self.state.lock().unwrap();
+        let core = require_ready(&guard)?;
+        Ok(Arc::clone(&core.master_key))
     }
 }
 
@@ -639,6 +974,115 @@ fn require_ready_mut(lifecycle: &mut Lifecycle) -> Result<&mut RunningCore, Stri
         Lifecycle::Failed(err) => Err(err.clone()),
         Lifecycle::Stopped => Err("app has stopped".to_owned()),
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn save_settings_pairing(
+    locale: &str,
+    app_dir: &Path,
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    firewall_needed: bool,
+    cfg: &mut DesktopConfig,
+    address: &str,
+    has_address: bool,
+    key: &str,
+    has_key: bool,
+) -> Result<bool, String> {
+    let existing = read_pairing(app_dir, backend)?;
+    let (current_pairing, stored_cred) = match existing {
+        Some((p, c)) => (Some(p), c),
+        None => (None, None),
+    };
+    let before = current_pairing
+        .as_ref()
+        .map(|p| p.server_url.clone())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| cfg.upstream_url.clone());
+
+    let effective_addr = if has_address {
+        address.to_owned()
+    } else {
+        before.clone()
+    };
+
+    if effective_addr != before && !effective_addr.is_empty() {
+        validate_server_url(&effective_addr).map_err(|err| {
+            format!(
+                "{}: {err}",
+                i18n::t(locale, "go.app.mode.pairingAddress", &[])
+            )
+        })?;
+    }
+
+    if effective_addr == before && !has_key {
+        return Ok(false);
+    }
+
+    let prev_enrolment = stored_cred
+        .as_ref()
+        .map(|c| c.enrolment.as_str())
+        .unwrap_or("");
+    let effective_key = if !has_key && before.is_empty() {
+        prev_enrolment.to_owned()
+    } else {
+        key.to_owned()
+    };
+
+    let left = effective_addr.is_empty()
+        && (!before.is_empty()
+            || current_pairing
+                .as_ref()
+                .is_some_and(|p| !p.server_url.is_empty()));
+
+    let final_key = if left { String::new() } else { effective_key };
+
+    // Generate next pairing revision (16 random hex bytes).
+    let mut rev_bytes = [0u8; 8];
+    getrandom::fill(&mut rev_bytes)
+        .map_err(|e| format!("failed to generate pairing revision: {e}"))?;
+    let next_rev: String = rev_bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let alternate = current_pairing.as_ref().is_some_and(|p| !p.alternate);
+
+    let cred = PairingCredential {
+        revision: next_rev.clone(),
+        worker: String::new(),
+        enrolment: final_key,
+    };
+    let cred_json = serde_json::to_string(&cred)
+        .map_err(|e| format!("failed to serialize pairing credential: {e}"))?;
+    let (account, fallback) = if alternate {
+        (ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING_ALT)
+    } else {
+        (ACCOUNT_PAIRING, FALLBACK_PAIRING)
+    };
+    write_secret(backend, app_dir, account, fallback, &Secret::new(cred_json))?;
+
+    let pairing = Pairing {
+        revision: next_rev.clone(),
+        server_url: effective_addr.clone(),
+        suspended: false,
+        alternate,
+        firewall_program: current_pairing
+            .as_ref()
+            .map(|p| p.firewall_program.clone())
+            .unwrap_or_default(),
+        remove_firewall: left && firewall_needed,
+    };
+    let pairing_bytes = serde_json::to_vec_pretty(&pairing)
+        .map_err(|e| format!("failed to serialize pairing.json: {e}"))?;
+    std::fs::write(app_dir.join(PAIRING_FILE), pairing_bytes)
+        .map_err(|e| format!("failed to write pairing.json: {e}"))?;
+
+    cfg.upstream_url = effective_addr.clone();
+    cfg.pairing_revision = next_rev;
+    if effective_addr.is_empty() {
+        cfg.mode = "lead".to_owned();
+    } else {
+        cfg.mode = "follower".to_owned();
+        cfg.fleet_server_enabled = false;
+    }
+
+    Ok(left)
 }
 
 fn ensure_fleet_api_key(
@@ -676,10 +1120,32 @@ fn creds_configured(creds: &BTreeMap<String, String>, required_keys: &[String]) 
         .all(|k| creds.get(k).is_some_and(|v| !v.trim().is_empty()))
 }
 
-fn service_name_map(meta: &[CatalogEntryMeta]) -> BTreeMap<String, String> {
-    meta.iter()
-        .map(|m| (m.slug.clone(), m.name.clone()))
-        .collect()
+fn resolve_running_device_ids(
+    store: &Store,
+    key: &MasterKey,
+    deployments: &[DeploymentRecord],
+    meta: &[CatalogEntryMeta],
+) -> BTreeMap<String, String> {
+    let by_slug: BTreeMap<&str, &CatalogEntryMeta> =
+        meta.iter().map(|m| (m.slug.as_str(), m)).collect();
+    let mut out = BTreeMap::new();
+    for dep in deployments {
+        let Some(entry) = by_slug.get(dep.slug.as_str()) else {
+            continue;
+        };
+        let Some(ref link) = entry.device_link else {
+            continue;
+        };
+        if let Ok(creds) = credentials::get_credentials(store, key, &dep.slug)
+            && let Some(id) = creds.get(&link.id_env)
+        {
+            let trimmed = id.trim();
+            if !trimmed.is_empty() {
+                out.insert(dep.slug.clone(), trimmed.to_owned());
+            }
+        }
+    }
+    out
 }
 
 fn outdated_services(deployments: &[DeploymentRecord], meta: &[CatalogEntryMeta]) -> Vec<String> {
@@ -695,7 +1161,7 @@ fn outdated_services(deployments: &[DeploymentRecord], meta: &[CatalogEntryMeta]
         } else {
             dep.custom_image.as_str()
         };
-        if !dep.image.is_empty() && !want.is_empty() && dep.image != want {
+        if image_outdated(&dep.image, want) {
             out.push(dep.slug.clone());
         }
     }
@@ -741,7 +1207,7 @@ fn query_latest_earnings(store: &Store) -> Result<Vec<EarningsRecord>, String> {
     let mut stmt = store
         .connection()
         .prepare(
-            "SELECT e.id, e.platform, e.balance, e.currency, e.error, e.error_kind, e.created_at
+            "SELECT e.platform, e.balance, e.currency, e.error, e.error_kind, e.fx_rate_usd, e.created_at
              FROM earnings e
              INNER JOIN (
                  SELECT platform, MAX(id) AS max_id FROM earnings GROUP BY platform
@@ -752,12 +1218,12 @@ fn query_latest_earnings(store: &Store) -> Result<Vec<EarningsRecord>, String> {
     let rows = stmt
         .query_map([], |row| {
             Ok(EarningsRecord {
-                id: row.get(0)?,
-                platform: row.get(1)?,
-                balance: row.get(2)?,
-                currency: row.get(3)?,
-                error: row.get(4)?,
-                error_kind: row.get(5)?,
+                platform: row.get(0)?,
+                balance: row.get(1)?,
+                currency: row.get(2)?,
+                error: row.get(3)?,
+                error_kind: row.get(4)?,
+                fx_rate_usd: row.get(5)?,
                 created_at: row.get(6)?,
             })
         })

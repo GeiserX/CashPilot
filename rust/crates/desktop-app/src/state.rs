@@ -1,7 +1,7 @@
-//! E01 (`GetAppState`) data structures matching Go `app.go:487-717` JSON schema.
+//! E01 (`GetAppState`) data structures matching Go `9aeb83bc` JSON schemas.
 
 use crate::notifications::Notification;
-use crate::traits::{ContainerInfo, FenceState, RuntimeStatus};
+use crate::traits::{ContainerInfo, FenceStatus, RuntimeStatus};
 use cashpilot_desktop_runtime::config::DesktopConfig;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -36,18 +36,20 @@ fn default_instances() -> i32 {
     1
 }
 
-/// One row from the `earnings` table (matches Go `store.EarningsRecord`).
+/// One row from the `earnings` table (matches Go `store.EarningsRecord` JSON:
+/// no `id`, and `error`/`errorKind`/`fxRateUsd` omitted when empty/None).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EarningsRecord {
-    pub id: i64,
     pub platform: String,
     pub balance: f64,
     pub currency: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub error: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub error_kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fx_rate_usd: Option<f64>,
     #[serde(default)]
     pub created_at: String,
 }
@@ -64,25 +66,53 @@ pub struct PendingDeviceLink {
     pub gave_up: bool,
 }
 
-/// Fixed-date reminder item (matches Go `obligations.Item` subset used by bell and panel).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Reminder item matching Go `obligations.Item` (`internal/obligations/obligations.go:101-131`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReminderItem {
     pub slug: String,
     pub name: String,
     pub rule: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub action: String,
     pub title: String,
+    #[serde(default)]
+    pub loss: String,
+    #[serde(default)]
+    pub occurrence: String,
     pub stage: String,
     #[serde(default)]
     pub due: String,
+    /// Always serialized (as `null` when `None`), matching Go `*int` without `omitempty`.
+    pub days_left: Option<i32>,
+    #[serde(default)]
+    pub censored: bool,
     #[serde(default)]
     pub closes: String,
+    #[serde(default)]
+    pub how: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub checked: String,
+    #[serde(default)]
+    pub can_done: bool,
+    #[serde(default)]
+    pub can_snooze: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub days_left: Option<i32>,
+    pub balance: Option<f64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub currency: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub balance_usd: Option<f64>,
 }
 
 /// Money-waiting reminders view (matches Go `RemindersView`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemindersView {
     pub joined: bool,
@@ -95,6 +125,7 @@ pub struct RemindersView {
 }
 
 /// Earnings summary slice in `AppState` (matches Go `EarningsSummary`).
+/// Populated with live FX/accrual calculations by B19d (`desktop-earnings`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EarningsSummary {
@@ -119,6 +150,7 @@ pub struct EarningsSummary {
 }
 
 /// Route box slice in `AppState` (matches Go `RouteState`).
+/// Populated with live proxy/route state by B19c (`desktop-proxies`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RouteState {
@@ -138,6 +170,20 @@ pub struct RouteState {
 }
 
 /// Top-level `GetAppState` response (matches Go `AppState` JSON field names).
+///
+/// Wave 0 (`B19a`) populates: `config`, `runtime`, `deployments`, `outdated_services`,
+/// `earnings`, `notifications`, `currencies`, `service_details`, `hostname`,
+/// `retrying_devices`, `isolation`, `route.proxied_only`, `reminders.joined/server_url`.
+///
+/// Wave 1 placeholder ownership:
+/// - `B19b`: `services`, `scaling`, `copies`, `drift`
+/// - `B19c`: `route` (proxies/refusals/needs/udp/recorded/running)
+/// - `B19d`: `summary`, `collector_fields`, `credential_checks`, `added_devices`, `reminders`
+/// - `B19e`: `fleet`, `pairing`, `server_commands`, `worker_targets`
+/// - `B19g`: `guides`
+/// - `B19h`: `state_backups`
+/// - `B19i`: `health`, `producer_states`, `stalls`, `stalls_server`
+/// - `B19j`: `release_notice`
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppState {
@@ -166,7 +212,7 @@ pub struct AppState {
     pub retrying_devices: BTreeMap<String, String>,
     pub state_backups: Vec<serde_json::Value>,
     pub drift: BTreeMap<String, Vec<String>>,
-    pub isolation: Option<FenceState>,
+    pub isolation: Option<FenceStatus>,
     pub route: RouteState,
     pub reminders: RemindersView,
     pub stalls: Vec<serde_json::Value>,

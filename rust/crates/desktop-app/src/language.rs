@@ -1,7 +1,9 @@
 //! L08 (`GetLanguageState`) and L09 (`SetLanguage`).
 //!
-//! Matches Go `i18n_app.go:26-108` JSON contract and `cashpilot_i18n` locale rules.
+//! Matches Go `i18n_app.go:26-108` JSON contract, embedded translations,
+//! `language.error.unsupported` error message, and `tray.show`/`tray.quit` labels.
 
+use crate::i18n;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -72,25 +74,30 @@ pub fn resolve_active_locale(
 }
 
 /// Validate a language code passed to `SetLanguage` (`""` or an exact shipped code).
-pub fn validate_language_code(code: &str) -> Result<(), String> {
+/// Error text matches Go `i18n.T("language.error.unsupported", "code", code)`.
+pub fn validate_language_code(active_locale: &str, code: &str) -> Result<(), String> {
     if code.is_empty() || cashpilot_i18n::supported(code) == Some(code) {
         Ok(())
     } else {
-        Err(format!("unsupported language code: {code}"))
+        Err(i18n::t(
+            active_locale,
+            "language.error.unsupported",
+            &[("code", code)],
+        ))
     }
 }
 
-/// Build a [`LanguageState`] from resolved values and optional loaded translations.
+/// Build a [`LanguageState`] using the embedded Desktop translations.
 pub fn build_language_state(
     preference: &str,
     system: &str,
     active: &str,
-    messages: Option<BTreeMap<String, String>>,
+    override_messages: Option<BTreeMap<String, String>>,
 ) -> LanguageState {
     let msgs = if active == cashpilot_i18n::SOURCE {
         None
     } else {
-        Some(messages.unwrap_or_default())
+        override_messages.or_else(|| i18n::messages_for(active))
     };
     LanguageState {
         preference: preference.to_owned(),
@@ -101,28 +108,11 @@ pub fn build_language_state(
     }
 }
 
-/// Tray menu labels (`Show`, `Quit`) for a supported locale (English fallback).
-pub fn tray_labels_for(locale: &str) -> (&'static str, &'static str) {
-    match locale {
-        "es" => ("Mostrar CashPilotClub", "Salir"),
-        "pt-BR" => ("Mostrar CashPilotClub", "Sair"),
-        "fr" => ("Afficher CashPilotClub", "Quitter"),
-        "de" => ("CashPilotClub anzeigen", "Beenden"),
-        "it" => ("Mostra CashPilotClub", "Esci"),
-        "nl" => ("CashPilotClub tonen", "Afsluiten"),
-        "pl" => ("Pokaż CashPilotClub", "Zakończ"),
-        "ru" => ("Показать CashPilotClub", "Выход"),
-        "uk" => ("Показати CashPilotClub", "Вийти"),
-        "tr" => ("CashPilotClub'ı Göster", "Çıkış"),
-        "ar" => ("إظهار CashPilotClub", "خروج"),
-        "hi" => ("CashPilotClub दिखाएं", "बाहर निकलें"),
-        "id" => ("Tampilkan CashPilotClub", "Keluar"),
-        "vi" => ("Hiện CashPilotClub", "Thoát"),
-        "th" => ("แสดง CashPilotClub", "ออก"),
-        "fil" => ("Ipakita ang CashPilotClub", "Isara"),
-        "zh-Hans" => ("显示 CashPilotClub", "退出"),
-        "ja" => ("CashPilotClub を表示", "終了"),
-        "ko" => ("CashPilotClub 표시", "종료"),
-        _ => ("Show CashPilotClub", "Quit"),
-    }
+/// Real localized tray menu labels (`tray.show`, `tray.quit`) from Go `9aeb83bc` locales
+/// (matching `apps/desktop/src/tray.rs`).
+pub fn tray_labels_for(locale: &str) -> (String, String) {
+    (
+        i18n::t(locale, "tray.show", &[]),
+        i18n::t(locale, "tray.quit", &[]),
+    )
 }

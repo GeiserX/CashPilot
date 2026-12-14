@@ -3,12 +3,15 @@
 //! Matches CashPilot-Desktop `9aeb83bc` `internal/store/store.go`:
 //! - Envelope: `base64.StdEncoding(12-byte nonce || AES-256-GCM ciphertext || 16-byte tag)`
 //!   with empty AAD, backed by `cashpilot_desktop_runtime::crypto::MasterKey`.
-//! - `credentials.value`: encrypted JSON object `map[string]string`.
-//! - Also exposes typed helpers for `fleet_devices.api_key_enc`, `proxies.value`,
-//!   and `custom_services.value` so Wave 1 crates share one decryption layer.
+//! - No whitespace trimming on base64 input (matches Go `base64.StdEncoding.DecodeString`).
+//! - Blank `credentials.value` returns `PayloadTooShort` (matches Go `GetCredentials`).
+//! - JSON `null` decodes to an empty map (matches Go `json.Unmarshal`).
+//! - Ports `save_credentials_keeping` (Go `Store.SaveCredentialsKeeping`) for B19d (K02).
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use cashpilot_desktop_runtime::crypto::{
-    CryptoError, EncryptedColumn, MasterKey, decrypt_column_value, encrypt_column_value,
+    CryptoError, EncryptedColumn, MasterKey, NONCE_LEN, encrypt_column_value,
 };
 use cashpilot_store_desktop::Store;
 use rusqlite::OptionalExtension;
@@ -41,12 +44,20 @@ impl From<CryptoError> for CredentialError {
 }
 
 /// Decrypt an opaque base64 AES-256-GCM Go envelope from any encrypted Desktop column.
+/// Does NOT trim whitespace, matching Go `base64.StdEncoding.DecodeString`.
 pub fn decrypt_field(
     key: &MasterKey,
-    column: EncryptedColumn,
+    _column: EncryptedColumn,
     encoded: &str,
 ) -> Result<Vec<u8>, CredentialError> {
-    decrypt_column_value(key, column, encoded).map_err(CredentialError::Crypto)
+    // Validate strict base64 without trimming before delegating to MasterKey::decrypt.
+    let raw = STANDARD
+        .decode(encoded)
+        .map_err(|_| CredentialError::Crypto(CryptoError::InvalidBase64))?;
+    if raw.len() < NONCE_LEN + 16 {
+        return Err(CredentialError::Crypto(CryptoError::PayloadTooShort));
+    }
+    key.decrypt(encoded).map_err(CredentialError::Crypto)
 }
 
 /// Encrypt raw bytes into the Go-compatible base64 AES-256-GCM envelope.
@@ -89,7 +100,8 @@ pub fn encode_credentials_blob(
 }
 
 /// Read and decrypt stored credentials for `slug` from the Desktop SQLite store.
-/// Returns an empty map when no row exists, matching Go `Store.GetCredentials`.
+/// Returns an empty map only when no row exists; a blank stored value returns
+/// `PayloadTooShort`, matching Go `Store.GetCredentials`.
 pub fn get_credentials(
     store: &Store,
     key: &MasterKey,
@@ -107,20 +119,31 @@ pub fn get_credentials(
 
     match encoded {
         None => Ok(BTreeMap::new()),
-        Some(blob) if blob.is_empty() => Ok(BTreeMap::new()),
         Some(blob) => decode_credentials_blob(key, &blob),
     }
 }
 
 /// Encrypt and upsert credentials for `slug`, updating `earnings_currency_cutoffs`
-/// when the stored map changed (matching Go `Store.writeCredentials`).
+/// when the stored map changed (matching Go `Store.SaveCredentials`).
 pub fn save_credentials(
     store: &mut Store,
     key: &MasterKey,
     slug: &str,
     values: &BTreeMap<String, String>,
 ) -> Result<(), CredentialError> {
-    let encrypted = encode_credentials_blob(key, values)?;
+    save_credentials_keeping(store, key, slug, values, "")
+}
+
+/// Encrypt and upsert credentials for `slug`, preserving `keep_key` from the
+/// previously stored blob inside the same write transaction when non-empty
+/// (matching Go `Store.SaveCredentialsKeeping`).
+pub fn save_credentials_keeping(
+    store: &mut Store,
+    key: &MasterKey,
+    slug: &str,
+    values: &BTreeMap<String, String>,
+    keep_key: &str,
+) -> Result<(), CredentialError> {
     store
         .write(|tx| {
             let previous: Option<String> = tx
@@ -131,13 +154,27 @@ pub fn save_credentials(
                 )
                 .optional()?;
 
-            let changed = match previous.as_deref() {
-                None | Some("") => true,
-                Some(prev) => match decode_credentials_blob(key, prev) {
-                    Ok(existing) => existing != *values,
-                    Err(_) => true,
-                },
+            let existing = match previous.as_deref() {
+                Some(prev) if !prev.is_empty() => decode_credentials_blob(key, prev).ok(),
+                _ => None,
             };
+
+            let mut to_store = values.clone();
+            if !keep_key.is_empty()
+                && let Some(ref cur) = existing
+                && let Some(kept) = cur.get(keep_key)
+                && !kept.is_empty()
+            {
+                to_store.insert(keep_key.to_owned(), kept.clone());
+            }
+
+            let changed = match existing {
+                Some(ref cur) => *cur != to_store,
+                None => true,
+            };
+
+            let encrypted = encode_credentials_blob(key, &to_store)
+                .map_err(|e| cashpilot_store_desktop::Error::Unsupported(e.to_string()))?;
 
             tx.execute(
                 "INSERT INTO credentials(slug, value, updated_at)

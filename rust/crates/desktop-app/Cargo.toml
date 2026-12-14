@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = []
+fakes = []
+
 [dependencies]
 base64 = "0.22"
 cashpilot-desktop-runtime = { path = "../desktop-runtime" }
@@ -14,7 +18,11 @@ getrandom = "0.3"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt", "sync"] }
+tokio-util = "0.7"
+url = "2"
 
 [dev-dependencies]
+cashpilot-desktop-app = { path = ".", features = ["fakes"] }
 sha2 = "0.10"
 tempfile = "3"

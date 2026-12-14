@@ -1,17 +1,17 @@
 //! D15: Desktop logs folder (`<appDir>/logs`) and bounded two-generation log rotation.
 //!
 //! Matches Go `app.go:2827` (`filepath.Join(appDir, "logs")`) and
-//! `internal/runtime/native.go:1334-1397` (`rotatingLogWriter`): appends to `<path>`,
-//! rotates `<path>` -> `<path>.1` once a write would exceed `cap`, and bounds total
-//! disk usage to ~`2 * cap` with 0600 file permissions on Unix.
+//! `internal/runtime/native.go:1334-1397` (`rotatingLogWriter`, 1 MiB cap): appends
+//! to `<path>` with 0600 permissions, rotates `<path>` -> `<path>.1` once a write
+//! would exceed `cap`, and bounds total disk usage to ~`2 * cap`.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// Default per-generation log cap (5 MiB, so at most ~10 MiB across current + `.1`).
-pub const DEFAULT_LOG_CAP_BYTES: u64 = 5 * 1024 * 1024;
+/// Default per-generation log cap (1 MiB, matching Go `nativeLogCap`).
+pub const DEFAULT_LOG_CAP_BYTES: u64 = 1024 * 1024;
 /// Subdirectory under `<appDir>` that holds Desktop and helper logs.
 pub const LOGS_SUBDIR: &str = "logs";
 
@@ -68,6 +68,13 @@ impl RotatingLogWriter {
         rotated_path(&self.path)
     }
 
+    /// Append one log line (adding a trailing newline if absent) and flush.
+    pub fn log_line(&self, line: &str) {
+        let mut w = self;
+        let _ = writeln!(w, "{line}");
+        let _ = w.flush();
+    }
+
     pub fn close(&self) -> io::Result<()> {
         let mut st = self.inner.lock().unwrap();
         st.closed = true;
@@ -96,6 +103,11 @@ impl RotatingLogWriter {
             opts.mode(0o600);
         }
         let f = opts.open(path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = f.set_permissions(fs::Permissions::from_mode(0o600));
+        }
         let size = f.metadata().map(|m| m.len()).unwrap_or(0);
         Ok((f, size))
     }
@@ -108,7 +120,13 @@ impl RotatingLogWriter {
             use std::os::unix::fs::OpenOptionsExt;
             opts.mode(0o600);
         }
-        opts.open(path)
+        let f = opts.open(path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = f.set_permissions(fs::Permissions::from_mode(0o600));
+        }
+        Ok(f)
     }
 }
 

@@ -1,15 +1,14 @@
-//! Firewall and LAN-fence engine trait and in-memory fake.
+//! Async host firewall engine trait (Windows inbound server-commands rule, F09/F10/F33).
 //!
-//! Covers both the Windows inbound rule for the server-commands worker API
-//! (B19e: F09, F10, F33) and the Docker LAN fence status/reconciliation
-//! (B19c: R37, S25).
+//! The Docker LAN fence lives on its own [`super::LanFence`] trait.
 
+use crate::traits::BoxFuture;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::Mutex;
+use std::path::PathBuf;
+use tokio_util::sync::CancellationToken;
 
-/// Specification of a named host firewall rule (e.g. Windows inbound TCP rule).
+/// Specification of a named host firewall rule (Windows inbound TCP rule).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FirewallRuleSpec {
@@ -17,43 +16,53 @@ pub struct FirewallRuleSpec {
     pub display_name: String,
     pub program: String,
     pub port: u16,
+    pub protocol: String,
+    pub direction: String,
+    pub action: String,
+    pub profile: String,
     #[serde(default)]
     pub remote_subnets: Vec<String>,
+    #[serde(default)]
+    pub remove_conflicting_blocks: bool,
 }
 
-/// Observed state of a named host firewall rule.
+/// Guard passed to elevated firewall writes so a stale admin prompt cannot race
+/// a newer pairing revision (matches Go `runFirewallScript`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FirewallRuleGuard {
+    pub pairing_path: PathBuf,
+    pub pairing_revision: String,
+}
+
+/// Observed state of a named host firewall rule (matches Go `namedFirewallRuleScript`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FirewallRuleState {
     pub found: bool,
     pub program: String,
     pub enabled: bool,
-}
-
-/// LAN fence status snapshot (matches Go `runtime.FenceStatus`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FenceState {
-    pub mode: String,
-    pub active: bool,
-    #[serde(default)]
-    pub outside: Vec<String>,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub reason: String,
+    pub direction: String,
+    pub action: String,
+    pub profile: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FirewallError {
+    /// User declined the OS elevation prompt (e.g. Windows UAC "No").
+    ElevationCancelled(String),
     ElevationRequired(String),
     Unsupported(String),
+    Cancelled,
     Failed(String),
 }
 
 impl fmt::Display for FirewallError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::ElevationCancelled(msg) => write!(f, "firewall elevation cancelled: {msg}"),
             Self::ElevationRequired(msg) => write!(f, "firewall elevation required: {msg}"),
             Self::Unsupported(msg) => write!(f, "firewall unsupported: {msg}"),
+            Self::Cancelled => f.write_str("firewall operation cancelled"),
             Self::Failed(msg) => write!(f, "firewall operation failed: {msg}"),
         }
     }
@@ -61,130 +70,183 @@ impl fmt::Display for FirewallError {
 
 impl std::error::Error for FirewallError {}
 
-/// Engine trait for host firewall rules and LAN-fence reconciliation.
+/// Async, cancellable engine trait for host firewall rule management (B19e).
 pub trait Firewall: Send + Sync {
     fn rule_needed(&self) -> bool;
-    fn read_rule(
-        &self,
-        id: &str,
-        port: u16,
-        subnets: &[String],
-    ) -> Result<FirewallRuleState, FirewallError>;
-    fn ensure_rule(&self, spec: &FirewallRuleSpec) -> Result<(), FirewallError>;
-    fn remove_rule(&self, id: &str) -> Result<(), FirewallError>;
-    fn fence_status(&self) -> FenceState;
-    fn reconcile_fence(&self) -> Result<FenceState, FirewallError>;
+    fn read_rule<'a>(
+        &'a self,
+        id: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<FirewallRuleState, FirewallError>>;
+    fn ensure_rule<'a>(
+        &'a self,
+        spec: &'a FirewallRuleSpec,
+        guard: Option<&'a FirewallRuleGuard>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), FirewallError>>;
+    fn remove_rule<'a>(
+        &'a self,
+        id: &'a str,
+        guard: Option<&'a FirewallRuleGuard>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), FirewallError>>;
 }
 
-struct FakeFirewallState {
-    needed: bool,
-    rules: BTreeMap<String, FirewallRuleSpec>,
-    fence: FenceState,
-    fail_with: Option<FirewallError>,
-    calls: Vec<String>,
-}
+/// Honest production stub wired until B19e supplies the Windows firewall engine.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct UnavailableFirewall;
 
-/// In-memory fake implementation of [`Firewall`].
-pub struct FakeFirewall {
-    inner: Mutex<FakeFirewallState>,
-}
-
-impl Default for FakeFirewall {
-    fn default() -> Self {
-        Self::new(
-            false,
-            FenceState {
-                mode: "on".to_owned(),
-                active: true,
-                outside: Vec::new(),
-                reason: String::new(),
-            },
-        )
-    }
-}
-
-impl FakeFirewall {
-    pub fn new(rule_needed: bool, fence: FenceState) -> Self {
-        Self {
-            inner: Mutex::new(FakeFirewallState {
-                needed: rule_needed,
-                rules: BTreeMap::new(),
-                fence,
-                fail_with: None,
-                calls: Vec::new(),
-            }),
-        }
-    }
-
-    pub fn set_fence(&self, fence: FenceState) {
-        self.inner.lock().unwrap().fence = fence;
-    }
-
-    pub fn set_failure(&self, err: Option<FirewallError>) {
-        self.inner.lock().unwrap().fail_with = err;
-    }
-
-    pub fn calls(&self) -> Vec<String> {
-        self.inner.lock().unwrap().calls.clone()
-    }
-}
-
-impl Firewall for FakeFirewall {
+impl Firewall for UnavailableFirewall {
     fn rule_needed(&self) -> bool {
-        self.inner.lock().unwrap().needed
+        cfg!(target_os = "windows")
     }
 
-    fn read_rule(
-        &self,
-        id: &str,
-        _port: u16,
-        _subnets: &[String],
-    ) -> Result<FirewallRuleState, FirewallError> {
-        let mut st = self.inner.lock().unwrap();
-        st.calls.push(format!("read_rule:{id}"));
-        if let Some(ref err) = st.fail_with {
-            return Err(err.clone());
-        }
-        match st.rules.get(id) {
-            Some(spec) => Ok(FirewallRuleState {
-                found: true,
-                program: spec.program.clone(),
-                enabled: true,
-            }),
-            None => Ok(FirewallRuleState::default()),
-        }
+    fn read_rule<'a>(
+        &'a self,
+        _id: &'a str,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<FirewallRuleState, FirewallError>> {
+        Box::pin(async { Err(FirewallError::Unsupported("not implemented".to_owned())) })
     }
 
-    fn ensure_rule(&self, spec: &FirewallRuleSpec) -> Result<(), FirewallError> {
-        let mut st = self.inner.lock().unwrap();
-        st.calls.push(format!("ensure_rule:{}", spec.id));
-        if let Some(ref err) = st.fail_with {
-            return Err(err.clone());
-        }
-        st.rules.insert(spec.id.clone(), spec.clone());
-        Ok(())
+    fn ensure_rule<'a>(
+        &'a self,
+        _spec: &'a FirewallRuleSpec,
+        _guard: Option<&'a FirewallRuleGuard>,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), FirewallError>> {
+        Box::pin(async { Err(FirewallError::Unsupported("not implemented".to_owned())) })
     }
 
-    fn remove_rule(&self, id: &str) -> Result<(), FirewallError> {
-        let mut st = self.inner.lock().unwrap();
-        st.calls.push(format!("remove_rule:{id}"));
-        if let Some(ref err) = st.fail_with {
-            return Err(err.clone());
-        }
-        st.rules.remove(id);
-        Ok(())
-    }
-
-    fn fence_status(&self) -> FenceState {
-        self.inner.lock().unwrap().fence.clone()
-    }
-
-    fn reconcile_fence(&self) -> Result<FenceState, FirewallError> {
-        let mut st = self.inner.lock().unwrap();
-        st.calls.push("reconcile_fence".to_owned());
-        if let Some(ref err) = st.fail_with {
-            return Err(err.clone());
-        }
-        Ok(st.fence.clone())
+    fn remove_rule<'a>(
+        &'a self,
+        _id: &'a str,
+        _guard: Option<&'a FirewallRuleGuard>,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), FirewallError>> {
+        Box::pin(async { Err(FirewallError::Unsupported("not implemented".to_owned())) })
     }
 }
+
+#[cfg(any(test, feature = "fakes"))]
+mod fake {
+    use super::*;
+    use std::collections::BTreeMap;
+    use std::sync::Mutex;
+
+    struct FakeFirewallState {
+        needed: bool,
+        rules: BTreeMap<String, FirewallRuleSpec>,
+        fail_with: Option<FirewallError>,
+        calls: Vec<String>,
+    }
+
+    /// In-memory fake implementation of [`Firewall`].
+    pub struct FakeFirewall {
+        inner: Mutex<FakeFirewallState>,
+    }
+
+    impl Default for FakeFirewall {
+        fn default() -> Self {
+            Self::new(false)
+        }
+    }
+
+    impl FakeFirewall {
+        pub fn new(rule_needed: bool) -> Self {
+            Self {
+                inner: Mutex::new(FakeFirewallState {
+                    needed: rule_needed,
+                    rules: BTreeMap::new(),
+                    fail_with: None,
+                    calls: Vec::new(),
+                }),
+            }
+        }
+
+        pub fn set_failure(&self, err: Option<FirewallError>) {
+            self.inner.lock().unwrap().fail_with = err;
+        }
+
+        pub fn calls(&self) -> Vec<String> {
+            self.inner.lock().unwrap().calls.clone()
+        }
+    }
+
+    impl Firewall for FakeFirewall {
+        fn rule_needed(&self) -> bool {
+            self.inner.lock().unwrap().needed
+        }
+
+        fn read_rule<'a>(
+            &'a self,
+            id: &'a str,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<FirewallRuleState, FirewallError>> {
+            Box::pin(async move {
+                if cancel.is_cancelled() {
+                    return Err(FirewallError::Cancelled);
+                }
+                let mut st = self.inner.lock().unwrap();
+                st.calls.push(format!("read_rule:{id}"));
+                if let Some(ref err) = st.fail_with {
+                    return Err(err.clone());
+                }
+                match st.rules.get(id) {
+                    Some(spec) => Ok(FirewallRuleState {
+                        found: true,
+                        program: spec.program.clone(),
+                        enabled: true,
+                        direction: spec.direction.clone(),
+                        action: spec.action.clone(),
+                        profile: spec.profile.clone(),
+                    }),
+                    None => Ok(FirewallRuleState::default()),
+                }
+            })
+        }
+
+        fn ensure_rule<'a>(
+            &'a self,
+            spec: &'a FirewallRuleSpec,
+            _guard: Option<&'a FirewallRuleGuard>,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<(), FirewallError>> {
+            Box::pin(async move {
+                if cancel.is_cancelled() {
+                    return Err(FirewallError::Cancelled);
+                }
+                let mut st = self.inner.lock().unwrap();
+                st.calls.push(format!("ensure_rule:{}", spec.id));
+                if let Some(ref err) = st.fail_with {
+                    return Err(err.clone());
+                }
+                st.rules.insert(spec.id.clone(), spec.clone());
+                Ok(())
+            })
+        }
+
+        fn remove_rule<'a>(
+            &'a self,
+            id: &'a str,
+            _guard: Option<&'a FirewallRuleGuard>,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<(), FirewallError>> {
+            Box::pin(async move {
+                if cancel.is_cancelled() {
+                    return Err(FirewallError::Cancelled);
+                }
+                let mut st = self.inner.lock().unwrap();
+                st.calls.push(format!("remove_rule:{id}"));
+                if let Some(ref err) = st.fail_with {
+                    return Err(err.clone());
+                }
+                st.rules.remove(id);
+                Ok(())
+            })
+        }
+    }
+}
+
+#[cfg(any(test, feature = "fakes"))]
+pub use fake::FakeFirewall;

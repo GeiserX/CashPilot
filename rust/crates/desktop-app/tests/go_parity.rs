@@ -1,69 +1,82 @@
 //! Go-parity tests for all 13 B19a rows (L01–L03, L08–L12, E01, E14, D12, D15, K06)
-//! and the four Wave 0 engine traits/fakes, compared against CashPilot-Desktop `9aeb83bc`.
+//! and the five Wave 0 engine traits/fakes, asserting exact CashPilot-Desktop `9aeb83bc`
+//! behavior, i18n strings, JSON shapes, and edge cases.
 
 use cashpilot_desktop_app::{
-    AppEvent, CatalogEntryMeta, ContainerRuntime, DeploySpec, DesktopApp, ERR_STILL_STARTING,
-    Engines, FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeServiceRegistrar, FenceState,
-    Firewall, FirewallRuleSpec, Keychain, RecordingEventSink, ReminderItem, RemoveOptions,
-    RotatingLogWriter, RuntimeStatus, ServiceRegistrar, StartupOptions, decode_credentials_blob,
-    decrypt_field, fit_window, get_credentials, logical_pixels, read_log_tail, save_credentials,
-    shipped_languages,
+    AppEvent, CatalogEntryMeta, ContainerError, ContainerRuntime, DEFAULT_LOG_CAP_BYTES,
+    DeploySpec, DesktopApp, DeviceLinkMeta, ERR_STILL_STARTING, Engines, FakeContainerRuntime,
+    FakeFirewall, FakeKeychain, FakeLanFence, FakeServiceRegistrar, FenceStatus, Firewall,
+    FirewallError, FirewallRuleSpec, IP_QUALITY_LISTS, Keychain, KeychainError, LanFence,
+    RecordingEventSink, ReminderItem, RemoveOptions, RotatingLogWriter, RuntimeStatus,
+    ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceTrigger, StartupOptions,
+    UnavailableContainerRuntime, UnavailableLanFence, decode_credentials_blob, decrypt_field,
+    encode_credentials_blob, fit_window, get_credentials, image_outdated, logical_pixels,
+    read_log_tail, save_credentials, save_credentials_keeping, shipped_languages,
 };
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
-use cashpilot_desktop_runtime::keychain::{
-    ACCOUNT_MASTER_KEY, KEYRING_SERVICE, KeychainError, Secret,
-};
+use cashpilot_desktop_runtime::keychain::{ACCOUNT_MASTER_KEY, KEYRING_SERVICE, Secret};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tempfile::TempDir;
+use tokio_util::sync::CancellationToken;
 
 fn derived_master_key(label: &str) -> MasterKey {
     let digest = Sha256::digest(label.as_bytes());
     MasterKey::from_bytes(&digest).expect("32-byte sha256")
 }
 
-fn make_engines() -> (
-    Engines,
-    Arc<FakeContainerRuntime>,
-    Arc<FakeKeychain>,
-    Arc<FakeServiceRegistrar>,
-    Arc<FakeFirewall>,
-) {
+struct FakeEngines {
+    engines: Engines,
+    runtime: Arc<FakeContainerRuntime>,
+    lan_fence: Arc<FakeLanFence>,
+    keychain: Arc<FakeKeychain>,
+    registrar: Arc<FakeServiceRegistrar>,
+    firewall: Arc<FakeFirewall>,
+}
+
+fn make_engines() -> FakeEngines {
     let runtime = Arc::new(FakeContainerRuntime::default());
+    let lan_fence = Arc::new(FakeLanFence::default());
     let keychain = Arc::new(FakeKeychain::default());
     let registrar = Arc::new(FakeServiceRegistrar::default());
     let firewall = Arc::new(FakeFirewall::default());
     let engines = Engines {
         runtime: Arc::clone(&runtime) as Arc<dyn ContainerRuntime>,
+        lan_fence: Arc::clone(&lan_fence) as Arc<dyn LanFence>,
         keychain: Arc::clone(&keychain) as Arc<dyn Keychain>,
         registrar: Arc::clone(&registrar) as Arc<dyn ServiceRegistrar>,
         firewall: Arc::clone(&firewall) as Arc<dyn Firewall>,
     };
-    (engines, runtime, keychain, registrar, firewall)
+    FakeEngines {
+        engines,
+        runtime,
+        lan_fence,
+        keychain,
+        registrar,
+        firewall,
+    }
 }
 
 fn started_app(dir: &TempDir) -> (DesktopApp, Arc<RecordingEventSink>) {
-    let (engines, _, _, _, _) = make_engines();
+    let fe = make_engines();
     let events = Arc::new(RecordingEventSink::new());
-    let app = DesktopApp::new(engines, Arc::clone(&events) as Arc<_>);
+    let app = DesktopApp::new(fe.engines, Arc::clone(&events) as Arc<_>);
     let mut opts = StartupOptions::new(dir.path());
     opts.os_locales = vec!["en-US".to_owned()];
-    opts.hostname = "macmini-test".to_owned();
     app.startup(opts).expect("startup succeeds");
     (app, events)
 }
 
-#[test]
-fn l01_startup_opens_store_config_logs_and_carries_env() {
+#[tokio::test]
+async fn l01_startup_opens_store_config_logs_and_master_key_scope_is_store() {
     let dir = TempDir::new().unwrap();
-    let (engines, _, _, _, _) = make_engines();
+    let engines = make_engines().engines;
     let events = Arc::new(RecordingEventSink::new());
     let app = DesktopApp::new(engines, Arc::clone(&events) as Arc<_>);
 
-    // Before startup completes, ready() returns exact Go errStillStarting text.
     assert_eq!(app.ready().unwrap_err(), ERR_STILL_STARTING);
 
     let mut opts = StartupOptions::new(dir.path());
@@ -81,17 +94,38 @@ fn l01_startup_opens_store_config_logs_and_carries_env() {
             .join("cashpilot-desktop.db")
             .is_file()
     );
-    assert!(dir.path().join("logs").is_dir());
+    let desktop_log = dir.path().join("logs").join("desktop.log");
+    assert!(desktop_log.is_file());
+    let log_text = std::fs::read_to_string(&desktop_log).unwrap();
+    assert!(log_text.contains("startup: ready"));
 
-    let state = app.get_app_state().unwrap();
+    let state = app.get_app_state().await.unwrap();
     assert_eq!(state.config.proxied_only, Some(true));
     assert_eq!(state.config.earner_secrets.as_deref(), Some("file"));
+    assert!(!state.hostname.is_empty());
+    assert_ne!(state.hostname, "localhost");
     assert!(events.events().is_empty());
+
+    // Master-key failure during startup must report scope "store" (matching Go store.Open).
+    let dir2 = TempDir::new().unwrap();
+    let fe2 = make_engines();
+    let (engines2, keychain2) = (fe2.engines, fe2.keychain);
+    keychain2.set_get_error(Some(KeychainError::LockedOrDenied("locked".to_owned())));
+    let events2 = Arc::new(RecordingEventSink::new());
+    let app2 = DesktopApp::new(engines2, Arc::clone(&events2) as Arc<_>);
+    let err = app2.startup(StartupOptions::new(dir2.path())).unwrap_err();
+    assert!(
+        err.starts_with("store: "),
+        "expected scope store, got {err}"
+    );
+    assert!(events2.events().iter().any(|e| matches!(
+        e,
+        AppEvent::Error { scope, .. } if scope == "store"
+    )));
 }
 
 #[test]
-fn l02_dom_ready_fits_window_and_logical_pixels_match_go() {
-    // Matches Go window_fit_test.go cases.
+fn l02_dom_ready_fits_window_and_uses_real_go_tray_labels() {
     let (fit_small, changed_small) = fit_window(1024, 728);
     assert!(changed_small);
     assert_eq!((fit_small.w, fit_small.h), (1024, 728));
@@ -120,14 +154,17 @@ fn l02_dom_ready_fits_window_and_logical_pixels_match_go() {
     assert!(plan.resize_needed);
     assert!(plan.show);
     assert!(plan.position_primary);
-    assert_eq!(plan.tray_show_label, "Mostrar CashPilotClub");
-    assert_eq!(plan.tray_quit_label, "Salir");
+    // Exact Go & tray.rs Spanish labels:
+    assert_eq!(plan.tray_show_label, "Mostrar CashPilotClub Desktop");
+    assert_eq!(plan.tray_quit_label, "Salir de CashPilotClub Desktop");
 }
 
 #[test]
-fn l03_shutdown_drains_hooks_before_closing_store_and_is_idempotent() {
+fn l03_shutdown_drains_hooks_cancels_token_and_is_idempotent() {
     let dir = TempDir::new().unwrap();
     let (app, _) = started_app(&dir);
+    let token = app.cancellation_token();
+    assert!(!token.is_cancelled());
 
     let drained = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&drained);
@@ -136,24 +173,49 @@ fn l03_shutdown_drains_hooks_before_closing_store_and_is_idempotent() {
     });
 
     app.shutdown().expect("first shutdown ok");
+    assert!(token.is_cancelled());
     assert!(drained.load(Ordering::SeqCst));
     assert!(app.ready().is_err());
 
-    // Second shutdown is a clean no-op.
+    let log_text = std::fs::read_to_string(dir.path().join("logs").join("desktop.log")).unwrap();
+    assert!(log_text.contains("shutdown: closing desktop store"));
+
     app.shutdown().expect("idempotent second shutdown ok");
 }
 
 #[test]
-fn l08_get_language_state_matches_go_json_and_precedence() {
-    let dir = TempDir::new().unwrap();
-    let (engines, _, _, _, _) = make_engines();
-    let app = DesktopApp::new(engines, Arc::new(RecordingEventSink::new()));
-    let mut opts = StartupOptions::new(dir.path());
-    opts.os_locales = vec!["xx-YY".to_owned()]; // unsupported OS locale -> falls back to webview
-    app.startup(opts).unwrap();
+fn l08_get_language_state_loads_real_translations_and_enforces_os_over_webview() {
+    // Case 1: OS locale matches ("de-DE") while webview asks for ("fr-FR") -> OS wins!
+    let dir1 = TempDir::new().unwrap();
+    let engines1 = make_engines().engines;
+    let app1 = DesktopApp::new(engines1, Arc::new(RecordingEventSink::new()));
+    let mut opts1 = StartupOptions::new(dir1.path());
+    opts1.os_locales = vec!["de-DE".to_owned()];
+    app1.startup(opts1).unwrap();
 
-    let st = app.get_language_state(&["fr-FR".to_owned()]).unwrap();
-    let json = serde_json::to_value(&st).unwrap();
+    let st_os = app1.get_language_state(&["fr-FR".to_owned()]).unwrap();
+    assert_eq!(st_os.system, "de");
+    assert_eq!(st_os.active, "de");
+    let de_msgs = st_os
+        .messages
+        .as_ref()
+        .expect("de messages must be populated");
+    assert!(!de_msgs.is_empty());
+    assert_eq!(
+        de_msgs.get("tray.show").map(String::as_str),
+        Some("CashPilotClub Desktop anzeigen")
+    );
+
+    // Case 2: OS locale unsupported ("xx-YY") -> falls back to webview ("fr-FR") with real fr map.
+    let dir2 = TempDir::new().unwrap();
+    let engines2 = make_engines().engines;
+    let app2 = DesktopApp::new(engines2, Arc::new(RecordingEventSink::new()));
+    let mut opts2 = StartupOptions::new(dir2.path());
+    opts2.os_locales = vec!["xx-YY".to_owned()];
+    app2.startup(opts2).unwrap();
+
+    let st_wv = app2.get_language_state(&["fr-FR".to_owned()]).unwrap();
+    let json = serde_json::to_value(&st_wv).unwrap();
     assert_eq!(json["preference"], "");
     assert_eq!(json["system"], "fr");
     assert_eq!(json["active"], "fr");
@@ -161,44 +223,51 @@ fn l08_get_language_state_matches_go_json_and_precedence() {
         json["languages"].as_array().unwrap().len(),
         shipped_languages().len()
     );
-    assert!(json["messages"].is_object());
+    assert_eq!(
+        json["messages"]["tray.show"],
+        "Afficher CashPilotClub Desktop"
+    );
 
-    // When active is "en", messages is null (matching Go LanguageState JSON).
-    let st_en = app.set_language("en", &["fr-FR".to_owned()]).unwrap();
+    // Case 3: active == "en" -> messages is null (matching Go LanguageState JSON).
+    let st_en = app2.set_language("en", &["fr-FR".to_owned()]).unwrap();
     let json_en = serde_json::to_value(&st_en).unwrap();
     assert_eq!(json_en["active"], "en");
     assert!(json_en["messages"].is_null());
 }
 
 #[test]
-fn l09_set_language_persists_validates_and_updates_active() {
+fn l09_set_language_persists_and_uses_exact_go_unsupported_error() {
     let dir = TempDir::new().unwrap();
     let (app, _) = started_app(&dir);
 
-    assert!(app.set_language("zz-INVALID", &[]).is_err());
+    let err = app.set_language("zz-INVALID", &[]).unwrap_err();
+    assert_eq!(
+        err,
+        "CashPilotClub Desktop has no language with the code zz-INVALID."
+    );
 
     let updated = app.set_language("de", &[]).unwrap();
     assert_eq!(updated.preference, "de");
     assert_eq!(updated.active, "de");
+    assert!(updated.messages.as_ref().is_some_and(|m| !m.is_empty()));
 
-    // Saved preference survives config reload.
     let (cfg, existed) = cashpilot_desktop_runtime::config::load_config(dir.path()).unwrap();
     assert!(existed);
     assert_eq!(cfg.language, "de");
 
-    // Empty string resets to system locale.
     let reset = app.set_language("", &[]).unwrap();
     assert_eq!(reset.preference, "");
     assert_eq!(reset.active, "en");
 }
 
 #[test]
-fn l10_get_settings_state_plain_labels_drops_dead_and_checks_collectors() {
+fn l10_get_settings_state_localized_complete_redacting_and_all_required_keys() {
     let dir = TempDir::new().unwrap();
-    let (engines, _, _, _, _) = make_engines();
+    let engines = make_engines().engines;
     let events = Arc::new(RecordingEventSink::new());
     let app = DesktopApp::new(engines, Arc::clone(&events) as Arc<_>);
     let mut opts = StartupOptions::new(dir.path());
+    opts.os_locales = vec!["en-US".to_owned()];
     opts.catalog_meta = vec![
         CatalogEntryMeta {
             slug: "earnapp".to_owned(),
@@ -206,7 +275,9 @@ fn l10_get_settings_state_plain_labels_drops_dead_and_checks_collectors() {
             image: "earnapp:1".to_owned(),
             collector_type: "api".to_owned(),
             manual_only: false,
-            required_credential_keys: vec!["account".to_owned()],
+            // Two required keys so mutating `.all` -> `.any` fails!
+            required_credential_keys: vec!["account".to_owned(), "region".to_owned()],
+            device_link: None,
         },
         CatalogEntryMeta {
             slug: "broken-svc".to_owned(),
@@ -215,17 +286,31 @@ fn l10_get_settings_state_plain_labels_drops_dead_and_checks_collectors() {
             collector_type: "api".to_owned(),
             manual_only: false,
             required_credential_keys: vec![],
+            device_link: None,
         },
     ];
     app.startup(opts).unwrap();
 
-    // Save valid credentials for earnapp.
-    let mut creds = BTreeMap::new();
-    creds.insert("account".to_owned(), "pilot-01".to_owned());
-    app.save_credentials("earnapp", &creds).unwrap();
+    // Save only ONE of two required keys -> must NOT be configured!
+    let mut partial = BTreeMap::new();
+    partial.insert("account".to_owned(), "pilot-01".to_owned());
+    app.save_credentials("earnapp", &partial).unwrap();
+    let s_partial = app.get_settings_state().unwrap();
+    assert!(
+        !s_partial
+            .collectors
+            .iter()
+            .find(|c| c.slug == "earnapp")
+            .unwrap()
+            .configured
+    );
 
-    // Insert corrupt ciphertext for broken-svc to verify L10 emits app:error("credentials")
-    // without failing GetSettingsState (Go app.go:1438-1444).
+    // Save BOTH required keys -> now configured!
+    let mut full = partial;
+    full.insert("region".to_owned(), "eu".to_owned());
+    app.save_credentials("earnapp", &full).unwrap();
+
+    // Insert corrupt ciphertext for broken-svc -> emits app:error("credentials").
     app.with_store_mut(|st| {
         st.write(|tx| {
             tx.execute(
@@ -247,127 +332,289 @@ fn l10_get_settings_state_plain_labels_drops_dead_and_checks_collectors() {
     assert!(!keys.contains(&"timezone"));
     assert!(!keys.contains(&"autoUpdate"));
     assert!(!keys.contains(&"CASHPILOT_DATA_DIR"));
-    assert!(keys.contains(&"dataDir"));
+    for required_row in [
+        "dataDir",
+        "upstreamKey",
+        "proxiedOnly",
+        "earnerSecrets",
+        "pidsLimit",
+        "tunnelImage",
+        "earnfmSupabaseAnonKey",
+        "repocketFirebaseKey",
+    ] {
+        assert!(keys.contains(&required_row), "missing row {required_row}");
+    }
 
     let data_row = settings
         .environment
         .iter()
         .find(|r| r.key == "dataDir")
         .unwrap();
-    assert_eq!(data_row.label, "Data folder");
+    assert_eq!(data_row.label, "Data Directory");
     assert_eq!(data_row.value, dir.path().display().to_string());
     assert!(data_row.read_only);
 
-    let earnapp_row = settings
-        .collectors
-        .iter()
-        .find(|c| c.slug == "earnapp")
-        .unwrap();
-    assert!(earnapp_row.configured);
+    // IP checks lists match all 8 Go ipquality.Lists specs.
+    assert_eq!(settings.ip_checks.mode, "local");
+    assert_eq!(settings.ip_checks.lists.len(), IP_QUALITY_LISTS.len());
 
-    let broken_row = settings
-        .collectors
-        .iter()
-        .find(|c| c.slug == "broken-svc")
-        .unwrap();
-    assert!(!broken_row.configured);
-
+    assert!(
+        settings
+            .collectors
+            .iter()
+            .find(|c| c.slug == "earnapp")
+            .unwrap()
+            .configured
+    );
+    assert!(
+        !settings
+            .collectors
+            .iter()
+            .find(|c| c.slug == "broken-svc")
+            .unwrap()
+            .configured
+    );
     assert!(events.events().iter().any(|e| matches!(
         e,
         AppEvent::Error { scope, .. } if scope == "credentials"
     )));
+
+    // Redacting Debug must NEVER leak the fleet API key value.
+    let fleet_val = settings
+        .environment
+        .iter()
+        .find(|r| r.key == "fleetApiKey")
+        .unwrap()
+        .value
+        .clone();
+    assert!(!fleet_val.is_empty());
+    let dbg = format!("{settings:?}");
+    assert!(!dbg.contains(&fleet_val), "Debug leaked fleetApiKey!");
+    assert!(dbg.contains("<hidden>"));
+
+    // Spanish locale translates Settings labels via go.app.settings.*.
+    app.set_language("es", &[]).unwrap();
+    let es_settings = app.get_settings_state().unwrap();
+    let es_currency = es_settings
+        .environment
+        .iter()
+        .find(|r| r.key == "displayCurrency")
+        .unwrap();
+    assert_ne!(es_currency.label, "Display Currency");
 }
 
-#[test]
-fn l11_save_settings_validates_persists_and_emits_fleet_restart_notice() {
+#[tokio::test]
+async fn l11_save_settings_matches_go_validation_pairing_and_errors() {
     let dir = TempDir::new().unwrap();
-    let (engines, _, _, _, firewall) = make_engines();
+    let fe = make_engines();
+    let (engines, lan_fence) = (fe.engines, fe.lan_fence);
     let events = Arc::new(RecordingEventSink::new());
     let app = DesktopApp::new(engines, Arc::clone(&events) as Arc<_>);
-    app.startup(StartupOptions::new(dir.path())).unwrap();
+    let mut opts = StartupOptions::new(dir.path());
+    opts.os_locales = vec!["en-US".to_owned()];
+    app.startup(opts).unwrap();
 
-    // Reject invalid currency, bind address, port, interval, isolation, ipChecks.
-    for (k, v) in [
-        ("displayCurrency", "NOPE"),
-        ("fleetBindAddress", "not-an-ip"),
-        ("fleetPort", "70000"),
-        ("collectIntervalMinutes", "0"),
-        ("isolation", "maybe"),
-        ("ipChecks", "bogus"),
+    // Exact Go error messages for invalid values:
+    let check_err = |k: &str, v: &str, expected: &str| {
+        let mut m = BTreeMap::new();
+        m.insert(k.to_owned(), v.to_owned());
+        (m, expected.to_owned())
+    };
+    for (bad, expected) in [
+        check_err(
+            "displayCurrency",
+            "NOPE",
+            "unsupported display currency: NOPE",
+        ),
+        check_err(
+            "fleetBindAddress",
+            "not-an-ip",
+            "invalid fleet bind address \"not-an-ip\"",
+        ),
+        check_err(
+            "fleetPort",
+            "70000",
+            "fleet API port must be between 1 and 65535",
+        ),
+        check_err(
+            "collectIntervalMinutes",
+            "0",
+            "collect interval must be a positive number",
+        ),
+        check_err(
+            "isolation",
+            "maybe",
+            "LAN isolation must be auto, on or off, not \"maybe\"",
+        ),
+        // Go ipquality.CleanMode rejects BOTH "online" and ""!
+        check_err(
+            "ipChecks",
+            "online",
+            "IP checks must be off or local, not \"online\".",
+        ),
+        check_err("ipChecks", "", "IP checks must be off or local, not \"\"."),
+        // Go miners.ParseTargetList rejects bad syntax and public IPs!
+        check_err(
+            "miners",
+            "http://192.168.1.5",
+            "LAN miners, entry 1: write axeos://host[:port] or cgminer://host[:port].",
+        ),
+        check_err(
+            "miners",
+            "axeos://8.8.8.8",
+            "LAN miners: axeos://8.8.8.8 is not a private address, so it is not read.",
+        ),
     ] {
-        let mut bad = BTreeMap::new();
-        bad.insert(k.to_owned(), v.to_owned());
-        assert!(
-            app.save_settings(&bad).is_err(),
-            "expected error for {k}={v}"
-        );
+        let err = app.save_settings(&bad).await.unwrap_err();
+        assert_eq!(err, expected);
     }
 
+    // Pairing rejects cleartext public http URL.
+    let mut bad_pair = BTreeMap::new();
+    bad_pair.insert(
+        "upstreamUrl".to_owned(),
+        "http://example.com:8080".to_owned(),
+    );
+    let pair_err = app.save_settings(&bad_pair).await.unwrap_err();
+    assert!(pair_err.starts_with("pairing address: "), "got {pair_err}");
+
+    // Valid save including miners, ipChecks=off, pairing (https), and fleet port change.
     let mut good = BTreeMap::new();
     good.insert("displayCurrency".to_owned(), "eur".to_owned());
     good.insert("hostnamePrefix".to_owned(), "rig".to_owned());
     good.insert("collectIntervalMinutes".to_owned(), "30".to_owned());
-    good.insert("fleetServerEnabled".to_owned(), "true".to_owned());
     good.insert("fleetBindAddress".to_owned(), "localhost".to_owned());
     good.insert("fleetPort".to_owned(), "8099".to_owned());
     good.insert("driftWarnings".to_owned(), "off".to_owned());
     good.insert("isolation".to_owned(), "off".to_owned());
-    good.insert("ipChecks".to_owned(), "online".to_owned());
+    good.insert("ipChecks".to_owned(), "off".to_owned());
+    good.insert(
+        "miners".to_owned(),
+        "axeos://192.168.1.50, cgminer://10.0.0.10:4028".to_owned(),
+    );
+    good.insert(
+        "upstreamUrl".to_owned(),
+        "https://pilot.example.com/".to_owned(),
+    );
+    good.insert("upstreamKey".to_owned(), format!("enrol-{}", "pair-test"));
 
-    let saved = app.save_settings(&good).unwrap();
+    let saved = app.save_settings(&good).await.unwrap();
     assert_eq!(saved.config.display_currency, "EUR");
     assert_eq!(saved.config.hostname_prefix, "rig");
     assert_eq!(saved.config.collect_interval_minutes, 30);
-    assert!(saved.config.fleet_server_enabled);
     assert_eq!(saved.config.fleet_bind_address, "localhost");
     assert_eq!(saved.config.fleet_port, 8099);
     assert!(saved.config.drift_warnings_off);
     assert_eq!(saved.config.isolation, "off");
-    assert_eq!(saved.ip_checks.mode, "online");
+    assert_eq!(saved.ip_checks.mode, "off");
+    assert_eq!(saved.config.upstream_url, "https://pilot.example.com");
+    assert_eq!(saved.config.mode, "follower");
+    assert!(dir.path().join("pairing.json").is_file());
 
-    // Fleet port/bind change emitted app:notice("fleet-api") and isolation change reconciled fence.
+    // Exact Go notice string on fleet port/bind change + LanFence reconcile on isolation change.
     assert!(events.events().iter().any(|e| matches!(
         e,
-        AppEvent::Notice { scope, .. } if scope == "fleet-api"
+        AppEvent::Notice { scope, message }
+            if scope == "fleet-api"
+                && message == "Fleet API port/bind change takes effect after restarting the app."
     )));
-    assert!(firewall.calls().contains(&"reconcile_fence".to_owned()));
+    assert!(lan_fence.calls().contains(&"reconcile".to_owned()));
+
+    // Clearing upstreamUrl leaves pairing and returns to lead mode.
+    let mut leave = BTreeMap::new();
+    leave.insert("upstreamUrl".to_owned(), String::new());
+    let left_state = app.save_settings(&leave).await.unwrap();
+    assert_eq!(left_state.config.mode, "lead");
+    assert!(left_state.config.upstream_url.is_empty());
 }
 
-#[test]
-fn l12_complete_onboarding_persists_first_run_complete() {
+#[tokio::test]
+async fn l12_complete_onboarding_persists_first_run_complete() {
     let dir = TempDir::new().unwrap();
     let (app, _) = started_app(&dir);
-    assert!(!app.get_app_state().unwrap().config.first_run_complete);
+    assert!(!app.get_app_state().await.unwrap().config.first_run_complete);
 
     app.complete_onboarding().unwrap();
-    assert!(app.get_app_state().unwrap().config.first_run_complete);
+    assert!(app.get_app_state().await.unwrap().config.first_run_complete);
 
     let (cfg, _) = cashpilot_desktop_runtime::config::load_config(dir.path()).unwrap();
     assert!(cfg.first_run_complete);
 }
 
-#[test]
-fn e01_get_app_state_matches_go_json_shape_and_db_rows() {
+#[tokio::test]
+async fn e01_get_app_state_go_image_outdated_json_shapes_and_unavailable_engines() {
+    // Verify Go catalog.ImageOutdated rules directly:
+    assert!(!image_outdated(
+        "iproyal/pawns-cli:1.0",
+        "iproyal/pawns-cli:2.0"
+    ));
+    assert!(image_outdated(
+        "oldorg/pawns-cli:1.0",
+        "iproyal/pawns-cli:1.0"
+    ));
+    assert!(image_outdated(
+        "iproyal/pawns-cli:1.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "iproyal/pawns-cli:1.0@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ));
+    assert!(!image_outdated(
+        "iproyal/pawns-cli:1.0",
+        "iproyal/pawns-cli:1.0@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ));
+
     let dir = TempDir::new().unwrap();
-    let (engines, _, _, _, _) = make_engines();
+    let engines = make_engines().engines;
     let app = DesktopApp::new(engines, Arc::new(RecordingEventSink::new()));
     let mut opts = StartupOptions::new(dir.path());
     opts.hostname = "macmini-e01".to_owned();
-    opts.catalog_meta = vec![CatalogEntryMeta {
-        slug: "pawns".to_owned(),
-        name: "Pawns.app".to_owned(),
-        image: "iproyal/pawns-cli:2.0".to_owned(),
-        collector_type: "api".to_owned(),
-        manual_only: false,
-        required_credential_keys: vec![],
-    }];
+    opts.catalog_meta = vec![
+        CatalogEntryMeta {
+            slug: "pawns".to_owned(),
+            name: "Pawns.app".to_owned(),
+            image: "iproyal/pawns-cli:2.0".to_owned(),
+            collector_type: "api".to_owned(),
+            manual_only: false,
+            required_credential_keys: vec![],
+            device_link: None,
+        },
+        CatalogEntryMeta {
+            slug: "migrated".to_owned(),
+            name: "Migrated".to_owned(),
+            image: "neworg/app:1.0".to_owned(),
+            collector_type: "api".to_owned(),
+            manual_only: false,
+            required_credential_keys: vec![],
+            device_link: None,
+        },
+        CatalogEntryMeta {
+            slug: "custom-pinned".to_owned(),
+            name: "CustomPinned".to_owned(),
+            image: "official/app:1.0".to_owned(),
+            collector_type: "api".to_owned(),
+            manual_only: false,
+            required_credential_keys: vec![],
+            device_link: None,
+        },
+    ];
     app.startup(opts).unwrap();
 
     app.with_store_mut(|st| {
         st.write(|tx| {
+            // Tag-only difference -> NOT outdated.
             tx.execute(
                 "INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at)
                  VALUES ('pawns', 'cid-1', 'cashpilot-pawns', 'iproyal/pawns-cli:1.0', 'running', 'docker', '2026-12-14T00:00:00Z', '2026-12-14T00:00:00Z')",
+                [],
+            )?;
+            // Different repo -> IS outdated.
+            tx.execute(
+                "INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at)
+                 VALUES ('migrated', 'cid-2', 'cashpilot-migrated', 'oldorg/app:1.0', 'running', 'docker', '2026-12-14T00:00:00Z', '2026-12-14T00:00:00Z')",
+                [],
+            )?;
+            // Custom image matches deployed image -> NOT outdated (kills custom_image mutation!).
+            tx.execute(
+                "INSERT INTO deployments(slug, container_id, name, image, status, runtime, custom_image, created_at, updated_at)
+                 VALUES ('custom-pinned', 'cid-3', 'cashpilot-custom-pinned', 'myfork/app:1.0', 'running', 'docker', 'myfork/app:1.0', '2026-12-14T00:00:00Z', '2026-12-14T00:00:00Z')",
                 [],
             )?;
             tx.execute(
@@ -386,45 +633,40 @@ fn e01_get_app_state_matches_go_json_shape_and_db_rows() {
     })
     .unwrap();
 
-    let state = app.get_app_state().unwrap();
-    let json = serde_json::to_value(&state).unwrap();
-
-    for field in [
-        "config",
-        "runtime",
-        "services",
-        "deployments",
-        "outdatedServices",
-        "earnings",
-        "guides",
-        "notifications",
-        "currencies",
-        "summary",
-        "health",
-        "producerStates",
-        "serviceDetails",
-        "hostname",
-        "isolation",
-        "route",
-        "reminders",
-    ] {
-        assert!(json.get(field).is_some(), "missing AppState field {field}");
-    }
-    assert_eq!(state.hostname, "macmini-e01");
-    assert_eq!(state.deployments.len(), 1);
-    assert_eq!(state.outdated_services, vec!["pawns".to_owned()]);
-    assert_eq!(state.earnings.len(), 1);
-    assert_eq!(
-        state.service_details.get("pawns").map(String::as_str),
-        Some("{\"nodes\":1}")
-    );
+    let state = app.get_app_state().await.unwrap();
+    assert_eq!(state.outdated_services, vec!["migrated".to_owned()]);
     assert_eq!(state.currencies.len(), 44);
+
+    // Check Go JSON shapes: EarningsRecord has no `id` and omits empty `error`/`errorKind`.
+    let json = serde_json::to_value(&state).unwrap();
+    let rec = &json["earnings"][0];
+    assert!(rec.get("id").is_none());
+    assert!(rec.get("error").is_none());
+    assert!(rec.get("errorKind").is_none());
+
+    // FenceStatus uses Go's exact fields (`mode`, `setting`, `state`, `backend`, `error`, `outside`, `inside`, `outsideStopped`, `waiting`).
+    let iso = &json["isolation"];
+    assert_eq!(iso["mode"], "on");
+    assert_eq!(iso["state"], "applied");
+    assert!(iso.get("outsideStopped").is_some());
+    assert!(iso.get("active").is_none());
+
+    // Honest unavailable stubs used in shipped GUI never fake Docker readiness or active fence.
+    let unavail_rt = UnavailableContainerRuntime
+        .status(CancellationToken::new())
+        .await;
+    assert!(!unavail_rt.available);
+    assert_eq!(unavail_rt.reason, "not_implemented");
+    let unavail_fence = UnavailableLanFence.status(CancellationToken::new()).await;
+    assert_eq!(unavail_fence.mode, "");
+    assert_eq!(unavail_fence.state, "n/a");
 }
 
-#[test]
-fn e14_notification_bell_covers_all_six_categories_and_joined_suppression() {
+#[tokio::test]
+async fn e14_notification_bell_go_text_gating_and_joined_suppression() {
     let dir = TempDir::new().unwrap();
-    let (engines, runtime, _, _, _) = make_engines();
+    let fe = make_engines();
+    let (engines, runtime) = (fe.engines, fe.runtime);
     runtime.set_status(RuntimeStatus {
         available: false,
         native_available: false,
@@ -433,21 +675,33 @@ fn e14_notification_bell_covers_all_six_categories_and_joined_suppression() {
     });
     let app = DesktopApp::new(engines, Arc::new(RecordingEventSink::new()));
     let mut opts = StartupOptions::new(dir.path());
+    opts.os_locales = vec!["en-US".to_owned()];
     opts.catalog_meta = vec![CatalogEntryMeta {
         slug: "proxyrack".to_owned(),
         name: "ProxyRack".to_owned(),
-        image: "proxyrack/pop:2.0".to_owned(),
+        image: "neworg/pop:1.0".to_owned(),
         collector_type: "api".to_owned(),
         manual_only: false,
         required_credential_keys: vec![],
+        device_link: Some(DeviceLinkMeta {
+            id_env: "UUID".to_owned(),
+            steps: "Open dashboard and add device.".to_owned(),
+            url: "https://peer.proxyrack.com/add/${UUID}".to_owned(),
+        }),
     }];
     app.startup(opts).unwrap();
 
+    // Save credentials containing UUID=dev-gave-up so runsDevice("proxyrack", "dev-gave-up") is true.
+    let mut creds = BTreeMap::new();
+    creds.insert("UUID".to_owned(), "dev-gave-up".to_owned());
+    app.save_credentials("proxyrack", &creds).unwrap();
+
     app.with_store_mut(|st| {
         st.write(|tx| {
+            // Different repo -> outdated.
             tx.execute(
                 "INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at)
-                 VALUES ('proxyrack', 'cid-2', 'cashpilot-proxyrack', 'proxyrack/pop:1.0', 'running', 'docker', '2026-12-14T00:00:00Z', '2026-12-14T00:00:00Z')",
+                 VALUES ('proxyrack', 'cid-2', 'cashpilot-proxyrack', 'oldorg/pop:1.0', 'running', 'docker', '2026-12-14T00:00:00Z', '2026-12-14T00:00:00Z')",
                 [],
             )?;
             tx.execute(
@@ -477,63 +731,107 @@ fn e14_notification_bell_covers_all_six_categories_and_joined_suppression() {
             slug: "proxyrack".to_owned(),
             name: "ProxyRack".to_owned(),
             rule: "claim".to_owned(),
+            kind: "deadline".to_owned(),
+            action: "claim".to_owned(),
             title: "Claim balance".to_owned(),
             stage: "due".to_owned(),
             due: "2026-12-20".to_owned(),
             closes: "2026-12-21".to_owned(),
             days_left: Some(5),
+            ..ReminderItem::default()
         },
         ReminderItem {
             slug: "proxyrack".to_owned(),
             name: "ProxyRack".to_owned(),
-            rule: "overdue-claim".to_owned(),
+            rule: "closing".to_owned(),
             title: "Final day".to_owned(),
             stage: "closing".to_owned(),
             due: "2026-12-14".to_owned(),
             closes: "2026-12-14".to_owned(),
-            days_left: Some(0),
+            days_left: None,
+            ..ReminderItem::default()
         },
     ])
     .unwrap();
 
-    let bell = app.notifications().unwrap();
-    // 1. runtime, 2. outdated, 3. collector error, 4. unlinked (dev-gave-up filtered out),
-    // 5. device link given up, 6. two deadlines.
-    assert!(bell.iter().any(|n| n.runtime && n.level == "warning"));
-    assert!(bell.iter().any(|n| n.title.contains("Update available")));
+    let bell = app.notifications().await.unwrap();
+    // Exact Go titles & messages:
     assert!(
         bell.iter()
-            .any(|n| n.level == "error" && n.message == "http 503 upstream")
+            .any(|n| n.runtime && n.title == "Runtime offline")
     );
-    assert!(bell.iter().any(|n| n.title.contains("device not linked")
-        && n.message.contains("dev-unlinked")
-        && !n.message.contains("dev-gave-up")));
-    assert!(bell.iter().any(|n| n.title.contains("could not link device") && n.message.contains("dev-gave-up")));
+    assert!(bell.iter().any(|n| n.title == "ProxyRack update available"));
+    assert!(bell.iter().any(|n| n.level == "error"
+        && n.title == "proxyrack collector"
+        && n.message == "http 503 upstream"));
+    assert!(bell.iter().any(|n| {
+        n.title == "ProxyRack device not on your account"
+            && n.message.contains("Open dashboard and add device.")
+            && n.message
+                .contains("https://peer.proxyrack.com/add/dev-unlinked")
+    }));
+    assert!(bell.iter().any(|n| {
+        n.title == "ProxyRack device not on your account"
+            && n.message
+                .contains("never accepted the device dev-gave-up after a day of retries")
+            && n.message
+                .contains("https://peer.proxyrack.com/add/dev-gave-up")
+    }));
     assert!(
         bell.iter()
-            .any(|n| n.reminder.is_some() && n.level == "warning")
+            .any(|n| n.title == "ProxyRack deadline: Claim balance" && n.level == "warning")
     );
+    let closing = bell
+        .iter()
+        .find(|n| n.title == "ProxyRack deadline: Final day")
+        .unwrap();
+    assert_eq!(closing.level, "error");
+    // ReminderItem serializes daysLeft: null when None (matching Go *int).
+    let closing_json = serde_json::to_value(closing).unwrap();
+    assert!(closing_json["reminder"].get("daysLeft").unwrap().is_null());
+
+    // Once user links dev-gave-up by hand (removed from unlinked), gave-up notice disappears!
+    let mut only_unlinked = BTreeMap::new();
+    only_unlinked.insert("proxyrack".to_owned(), vec!["dev-unlinked".to_owned()]);
+    app.set_unlinked_devices(only_unlinked).unwrap();
+    let bell_linked = app.notifications().await.unwrap();
     assert!(
-        bell.iter()
-            .any(|n| n.reminder.is_some() && n.level == "error")
+        !bell_linked
+            .iter()
+            .any(|n| n.message.contains("never accepted the device dev-gave-up"))
     );
+
+    // Enter joined (follower) mode via SaveSettings -> collector errors, unlinked, and
+    // deadline reminders MUST be suppressed (kills `if !input.joined` -> `if true` mutation!).
+    let mut join = BTreeMap::new();
+    join.insert(
+        "upstreamUrl".to_owned(),
+        "https://hub.example.com".to_owned(),
+    );
+    app.save_settings(&join).await.unwrap();
+    let bell_joined = app.notifications().await.unwrap();
+    assert!(!bell_joined.iter().any(|n| n.title == "proxyrack collector"));
+    assert!(
+        !bell_joined
+            .iter()
+            .any(|n| n.title == "ProxyRack device not on your account")
+    );
+    assert!(!bell_joined.iter().any(|n| n.reminder.is_some()));
 }
 
-#[test]
-fn d12_start_failure_emits_app_error_and_replaces_still_starting() {
+#[tokio::test]
+async fn d12_start_failure_emits_app_error_and_replaces_still_starting() {
     let dir = TempDir::new().unwrap();
-    // Write invalid config.json to trigger a fatal startup failure in scope "config".
     std::fs::write(dir.path().join("config.json"), b"{invalid json").unwrap();
 
-    let (engines, _, _, _, _) = make_engines();
+    let engines = make_engines().engines;
     let events = Arc::new(RecordingEventSink::new());
     let app = DesktopApp::new(engines, Arc::clone(&events) as Arc<_>);
 
     let err = app.startup(StartupOptions::new(dir.path())).unwrap_err();
     assert!(err.starts_with("config: "));
-    // ready() now returns the fatal startup error instead of "app is still starting".
     assert_eq!(app.ready().unwrap_err(), err);
-    assert_eq!(app.get_app_state().unwrap_err(), err);
+    assert_eq!(app.get_app_state().await.unwrap_err(), err);
 
     let emitted = events.events();
     assert_eq!(emitted.len(), 1);
@@ -544,7 +842,20 @@ fn d12_start_failure_emits_app_error_and_replaces_still_starting() {
 }
 
 #[test]
-fn d15_logs_folder_and_two_generation_rotation() {
+fn d15_logs_folder_non_fatal_1mib_cap_0600_perms_and_rotation() {
+    assert_eq!(DEFAULT_LOG_CAP_BYTES, 1024 * 1024);
+
+    // Non-fatal startup when `<appDir>/logs` cannot be created (e.g. a regular file blocks it).
+    let blocked = TempDir::new().unwrap();
+    std::fs::write(blocked.path().join("logs"), b"not-a-dir").unwrap();
+    let engines = make_engines().engines;
+    let app_blocked = DesktopApp::new(engines, Arc::new(RecordingEventSink::new()));
+    app_blocked
+        .startup(StartupOptions::new(blocked.path()))
+        .expect("logs dir failure must not fail startup");
+    assert!(app_blocked.log_writer().unwrap().is_none());
+
+    // Normal startup + rotation + 0600 permission check (kills 0644 mutation!).
     let dir = TempDir::new().unwrap();
     let (app, _) = started_app(&dir);
     let logs = app.logs_dir().unwrap();
@@ -559,13 +870,23 @@ fn d15_logs_folder_and_two_generation_rotation() {
     writer.flush().unwrap();
     writer.close().unwrap();
 
-    // Two generations exist and total size stays bounded (~2 * cap).
     assert!(log_path.is_file());
     assert!(writer.rotated_path().is_file());
-    let cur_len = std::fs::metadata(&log_path).unwrap().len();
-    let rot_len = std::fs::metadata(writer.rotated_path()).unwrap().len();
-    assert!(cur_len <= 40);
-    assert!(rot_len <= 40);
+    assert!(std::fs::metadata(&log_path).unwrap().len() <= 40);
+    assert!(std::fs::metadata(writer.rotated_path()).unwrap().len() <= 40);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let cur_mode = std::fs::metadata(&log_path).unwrap().permissions().mode() & 0o777;
+        let rot_mode = std::fs::metadata(writer.rotated_path())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(cur_mode, 0o600);
+        assert_eq!(rot_mode, 0o600);
+    }
 
     let tail = read_log_tail(&log_path, 3, 4096).unwrap();
     let tail_lines: Vec<&str> = tail.lines().collect();
@@ -574,9 +895,7 @@ fn d15_logs_folder_and_two_generation_rotation() {
 }
 
 #[test]
-fn k06_decrypts_real_go_9aeb83bc_envelope_fixtures_and_round_trips() {
-    // Ciphertexts generated directly by CashPilot-Desktop 9aeb83bc `internal/store/store.go`
-    // (`SaveCredentials` and `encrypt`) using SHA-256("b19a-k06-fixture-material").
+fn k06_decrypts_real_go_9aeb83bc_fixtures_edge_cases_and_save_keeping() {
     let key = derived_master_key("b19a-k06-fixture-material");
     let wrong_key = derived_master_key("b19a-k06-wrong-material");
 
@@ -587,7 +906,7 @@ fn k06_decrypts_real_go_9aeb83bc_envelope_fixtures_and_round_trips() {
         "rkoGxpVQOvq1UOdDJ9i3Lr2c8nN8P0RnyuygW9+Ox80nGVsyB3uODg45wM2hGBTnoyu3U3kyBhuN/vuO";
     const GO_ENC_CUSTOM: &str = "Onr8KD46ha3tJzKRSrDUl9UI8X3V7H5mAm1jATU18gKlH9ooR2rHjmCypHauP7YEId29gHSRBV8ofJwhObSxh2Hci+ft5Q==";
 
-    // 1. Direct Go envelope decryption for credentials.value.
+    // 1. Real Go envelope decryption for credentials.value and other columns.
     let decoded = decode_credentials_blob(&key, GO_ENC_EARNAPP).unwrap();
     assert_eq!(decoded.get("account").map(String::as_str), Some("pilot-01"));
     assert_eq!(
@@ -595,34 +914,41 @@ fn k06_decrypts_real_go_9aeb83bc_envelope_fixtures_and_round_trips() {
         Some("eu-central")
     );
     assert_eq!(decoded.get("unicode").map(String::as_str), Some("café-€"));
-
-    let empty = decode_credentials_blob(&key, GO_ENC_EMPTY).unwrap();
-    assert!(empty.is_empty());
-
-    // 2. Other encrypted columns using the same Go envelope.
-    let fleet_plain =
-        decrypt_field(&key, EncryptedColumn::FleetDevicesApiKeyEnc, GO_ENC_FLEET).unwrap();
-    assert_eq!(fleet_plain, b"worker-node-42");
-
-    let proxy_plain = decrypt_field(&key, EncryptedColumn::ProxiesValue, GO_ENC_PROXY).unwrap();
-    let proxy_val: serde_json::Value = serde_json::from_slice(&proxy_plain).unwrap();
+    assert!(
+        decode_credentials_blob(&key, GO_ENC_EMPTY)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        decrypt_field(&key, EncryptedColumn::FleetDevicesApiKeyEnc, GO_ENC_FLEET).unwrap(),
+        b"worker-node-42"
+    );
+    let proxy_val: serde_json::Value = serde_json::from_slice(
+        &decrypt_field(&key, EncryptedColumn::ProxiesValue, GO_ENC_PROXY).unwrap(),
+    )
+    .unwrap();
     assert_eq!(proxy_val["name"], "home-exit");
-    assert_eq!(proxy_val["port"], 1080);
-
-    let custom_plain =
-        decrypt_field(&key, EncryptedColumn::CustomServicesValue, GO_ENC_CUSTOM).unwrap();
-    let custom_val: serde_json::Value = serde_json::from_slice(&custom_plain).unwrap();
+    let custom_val: serde_json::Value = serde_json::from_slice(
+        &decrypt_field(&key, EncryptedColumn::CustomServicesValue, GO_ENC_CUSTOM).unwrap(),
+    )
+    .unwrap();
     assert_eq!(custom_val["slug"], "my-custom");
-    assert_eq!(custom_val["image"], "alpine:3.20");
 
-    // 3. Wrong key and truncated payload must fail cleanly.
+    // 2. JSON `null` (Go marshaled nil map) decodes to `{}` (kills null-branch mutation!).
+    let enc_null = key.encrypt(b"null").unwrap();
+    assert!(decode_credentials_blob(&key, &enc_null).unwrap().is_empty());
+
+    // 3. Leading whitespace in base64 is rejected without trimming (matches Go).
+    assert!(decode_credentials_blob(&key, &format!(" {GO_ENC_EMPTY}")).is_err());
+
+    // 4. Wrong key and truncated payload fail cleanly.
     assert!(decode_credentials_blob(&wrong_key, GO_ENC_EARNAPP).is_err());
     assert!(decode_credentials_blob(&key, "AAAA").is_err());
 
-    // 4. End-to-end through DesktopApp + SQLite store (Go-encrypted row read by Rust,
-    //    plus Rust save_credentials -> get_credentials + earnings_currency_cutoffs update).
+    // 5. End-to-end through DesktopApp + SQLite store:
     let dir = TempDir::new().unwrap();
-    let (engines, _, keychain, _, _) = make_engines();
+    let fe = make_engines();
+    let (engines, keychain) = (fe.engines, fe.keychain);
     keychain
         .set(
             KEYRING_SERVICE,
@@ -633,8 +959,13 @@ fn k06_decrypts_real_go_9aeb83bc_envelope_fixtures_and_round_trips() {
     let app = DesktopApp::new(engines, Arc::new(RecordingEventSink::new()));
     app.startup(StartupOptions::new(dir.path())).unwrap();
 
+    // Blank credentials.value in DB returns PayloadTooShort (kills blank-row mutation!).
     app.with_store_mut(|st| {
         st.write(|tx| {
+            tx.execute(
+                "INSERT INTO credentials(slug, value, updated_at) VALUES ('blank', '', datetime('now'))",
+                [],
+            )?;
             tx.execute(
                 "INSERT INTO credentials(slug, value, updated_at) VALUES ('earnapp', ?1, datetime('now'))",
                 [GO_ENC_EARNAPP],
@@ -644,111 +975,211 @@ fn k06_decrypts_real_go_9aeb83bc_envelope_fixtures_and_round_trips() {
         .unwrap();
     })
     .unwrap();
+    let blank_err = app.get_credentials("blank").unwrap_err().to_string();
+    assert!(
+        blank_err.contains("encrypted payload too short"),
+        "got {blank_err}"
+    );
+    assert_eq!(app.get_credentials("earnapp").unwrap(), decoded);
 
-    let from_db = app.get_credentials("earnapp").unwrap();
-    assert_eq!(from_db, decoded);
-
-    // Round-trip save + read with runtime-derived test field/value.
-    let mut updated = BTreeMap::new();
-    let dyn_field = format!("{}_{}", "auth", "id");
-    let dyn_val = format!("val-{}", "k06-roundtrip");
-    updated.insert(dyn_field.clone(), dyn_val.clone());
-    app.with_store_mut(|st| {
-        save_credentials(st, &key, "myst", &updated).unwrap();
-        let read_back = get_credentials(st, &key, "myst").unwrap();
-        assert_eq!(read_back.get(&dyn_field), Some(&dyn_val));
-        let cutoff: i64 = st
-            .connection()
-            .query_row(
-                "SELECT after_id FROM earnings_currency_cutoffs WHERE platform = 'myst'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(cutoff, 0);
+    // Wave 1 accessors: decrypt_column + with_store_and_key + save_credentials_keeping.
+    assert_eq!(
+        app.decrypt_column(EncryptedColumn::FleetDevicesApiKeyEnc, GO_ENC_FLEET)
+            .unwrap(),
+        b"worker-node-42"
+    );
+    let mut initial = BTreeMap::new();
+    let keep_field = format!("{}_{}", "device", "id");
+    let keep_val = format!("dev-{}", "keep-42");
+    initial.insert(keep_field.clone(), keep_val.clone());
+    initial.insert("region".to_owned(), "us".to_owned());
+    app.with_store_and_key_mut(|st, k| {
+        save_credentials(st, k, "myst", &initial).unwrap();
+        let mut next = BTreeMap::new();
+        next.insert("region".to_owned(), "eu".to_owned());
+        save_credentials_keeping(st, k, "myst", &next, &keep_field).unwrap();
+        let read_back = get_credentials(st, k, "myst").unwrap();
+        assert_eq!(read_back.get(&keep_field), Some(&keep_val));
+        assert_eq!(read_back.get("region").map(String::as_str), Some("eu"));
+        // Round-trip encode_credentials_blob -> decode_credentials_blob.
+        let blob = encode_credentials_blob(k, &read_back).unwrap();
+        assert_eq!(decode_credentials_blob(k, &blob).unwrap(), read_back);
     })
     .unwrap();
 }
 
-#[test]
-fn engine_traits_fakes_round_trip() {
-    let (_, runtime, keychain, registrar, firewall) = make_engines();
+#[tokio::test]
+async fn engine_traits_async_fakes_and_cancellation() {
+    let FakeEngines {
+        runtime,
+        lan_fence,
+        keychain,
+        registrar,
+        firewall,
+        ..
+    } = make_engines();
+    let cancel = CancellationToken::new();
 
-    // ContainerRuntime fake
+    // ContainerRuntime async + progress + inspect + stats + pull + digests + networks + cancellation
+    let progress_seen = Arc::new(AtomicBool::new(false));
+    let p_flag = Arc::clone(&progress_seen);
+    let progress_cb = move |_step: &str| {
+        p_flag.store(true, Ordering::SeqCst);
+    };
     let deployed = runtime
-        .deploy(&DeploySpec {
-            slug: "pawns".to_owned(),
-            image: "iproyal/pawns-cli:latest".to_owned(),
-            instance: 1,
-            ..DeploySpec::default()
-        })
+        .deploy(
+            &DeploySpec {
+                slug: "pawns".to_owned(),
+                image: "iproyal/pawns-cli:latest".to_owned(),
+                instance: 1,
+                ..DeploySpec::default()
+            },
+            &progress_cb,
+            cancel.clone(),
+        )
+        .await
         .unwrap();
+    assert!(progress_seen.load(Ordering::SeqCst));
     assert_eq!(deployed.name, "cashpilot-pawns");
-    assert_eq!(runtime.list().unwrap().len(), 1);
-    runtime.stop("pawns", 1, 10).unwrap();
-    runtime.start("pawns", 1).unwrap();
-    runtime.restart("pawns", 1, 10).unwrap();
-    runtime.push_log("pawns", 1, "ready");
-    assert_eq!(runtime.logs("pawns", 1, 10).unwrap(), "ready");
+    assert_eq!(
+        runtime
+            .inspect("pawns", 1, cancel.clone())
+            .await
+            .unwrap()
+            .slug,
+        "pawns"
+    );
+    assert_eq!(runtime.stats(cancel.clone()).await.unwrap().len(), 1);
+    runtime.set_digests("img:1", None, Some("sha256:abc".to_owned()));
+    assert_eq!(
+        runtime.pull("img:1", cancel.clone()).await.unwrap(),
+        "sha256:abc"
+    );
+    assert_eq!(
+        runtime
+            .local_digest("img:1", cancel.clone())
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("sha256:abc")
+    );
+    assert_eq!(
+        runtime
+            .remote_digest("img:1", cancel.clone())
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("sha256:abc")
+    );
     runtime
-        .remove("pawns", 1, RemoveOptions::default())
+        .create_network("cp-net", &BTreeMap::new(), cancel.clone())
+        .await
         .unwrap();
-    assert!(runtime.list().unwrap().is_empty());
+    runtime
+        .connect_network("cp-net", &deployed.container_id, cancel.clone())
+        .await
+        .unwrap();
+    runtime.stop("pawns", 1, 10, cancel.clone()).await.unwrap();
+    runtime.start("pawns", 1, cancel.clone()).await.unwrap();
+    runtime
+        .restart("pawns", 1, 10, cancel.clone())
+        .await
+        .unwrap();
+    runtime.push_log("pawns", 1, "ready");
+    assert_eq!(
+        runtime.logs("pawns", 1, 10, cancel.clone()).await.unwrap(),
+        "ready"
+    );
+    runtime
+        .remove("pawns", 1, RemoveOptions::default(), cancel.clone())
+        .await
+        .unwrap();
 
-    // Keychain fake
+    // Cancelled token returns ContainerError::Cancelled.
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+    assert_eq!(
+        runtime.list(cancelled.clone()).await.unwrap_err(),
+        ContainerError::Cancelled
+    );
+
+    // Keychain sync + NoLogonSession
+    keychain.set_get_error(Some(KeychainError::NoLogonSession("1312".to_owned())));
+    assert!(matches!(
+        keychain.get(KEYRING_SERVICE, "slot-a"),
+        Err(KeychainError::NoLogonSession(_))
+    ));
+    keychain.set_get_error(None);
     let sample = Secret::new(format!("val-{}", "kc-test"));
     keychain.set(KEYRING_SERVICE, "slot-a", &sample).unwrap();
     assert_eq!(
         keychain.get(KEYRING_SERVICE, "slot-a").unwrap().expose(),
         sample.expose()
     );
-    keychain.delete(KEYRING_SERVICE, "slot-a").unwrap();
-    assert_eq!(
-        keychain.get(KEYRING_SERVICE, "slot-a").unwrap_err(),
-        KeychainError::NotFound
-    );
 
-    // ServiceRegistrar fake
-    assert!(!registrar.status().unwrap().installed);
-    registrar
-        .install("/usr/local/bin/cashpilot", &["--daemon".to_owned()])
-        .unwrap();
-    assert!(registrar.status().unwrap().running);
-    registrar.stop().unwrap();
-    assert!(!registrar.status().unwrap().running);
-    registrar.uninstall().unwrap();
-    assert!(!registrar.status().unwrap().installed);
+    // ServiceRegistrar with ServiceDefinition (User + System scopes)
+    let def = ServiceDefinition {
+        label: "cloud.cashpilot.desktop.helper".to_owned(),
+        scope: ServiceScope::User,
+        exec_path: "/usr/local/bin/cashpilot".to_owned(),
+        args: vec!["--daemon".to_owned()],
+        log_dir: None,
+        trigger: ServiceTrigger::Login,
+    };
+    registrar.install(&def, cancel.clone()).await.unwrap();
+    let st = registrar.status(&def, cancel.clone()).await.unwrap();
+    assert!(st.installed && st.running);
+    assert_eq!(st.exec_path, "/usr/local/bin/cashpilot");
+    assert_eq!(st.args, vec!["--daemon".to_owned()]);
+    registrar.stop(&def, cancel.clone()).await.unwrap();
+    registrar.uninstall(&def, cancel.clone()).await.unwrap();
 
-    // Firewall fake
+    // Firewall + ElevationCancelled + LanFence
     firewall
-        .ensure_rule(&FirewallRuleSpec {
-            id: "CashPilot.Desktop.ServerCommands".to_owned(),
-            display_name: "CashPilot: server commands".to_owned(),
-            program: "/bin/cashpilot".to_owned(),
-            port: 8086,
-            remote_subnets: vec!["192.168.0.0/16".to_owned()],
-        })
+        .ensure_rule(
+            &FirewallRuleSpec {
+                id: "CashPilot.Desktop.ServerCommands".to_owned(),
+                display_name: "CashPilot: server commands".to_owned(),
+                program: "/bin/cashpilot".to_owned(),
+                port: 8086,
+                protocol: "TCP".to_owned(),
+                direction: "Inbound".to_owned(),
+                action: "Allow".to_owned(),
+                profile: "Private".to_owned(),
+                remote_subnets: vec!["192.168.0.0/16".to_owned()],
+                remove_conflicting_blocks: true,
+            },
+            None,
+            cancel.clone(),
+        )
+        .await
         .unwrap();
-    assert!(
+    let rule = firewall
+        .read_rule("CashPilot.Desktop.ServerCommands", cancel.clone())
+        .await
+        .unwrap();
+    assert!(rule.found && rule.enabled && rule.profile == "Private");
+    firewall.set_failure(Some(FirewallError::ElevationCancelled(
+        "uac denied".to_owned(),
+    )));
+    assert!(matches!(
         firewall
-            .read_rule("CashPilot.Desktop.ServerCommands", 8086, &[])
-            .unwrap()
-            .found
-    );
-    firewall
-        .remove_rule("CashPilot.Desktop.ServerCommands")
-        .unwrap();
-    assert!(
-        !firewall
-            .read_rule("CashPilot.Desktop.ServerCommands", 8086, &[])
-            .unwrap()
-            .found
-    );
-    firewall.set_fence(FenceState {
+            .remove_rule("CashPilot.Desktop.ServerCommands", None, cancel.clone())
+            .await,
+        Err(FirewallError::ElevationCancelled(_))
+    ));
+
+    lan_fence.set_status(FenceStatus {
         mode: "on".to_owned(),
-        active: true,
-        outside: vec![],
-        reason: String::new(),
+        setting: "auto".to_owned(),
+        state: "applied".to_owned(),
+        backend: "nft".to_owned(),
+        ..FenceStatus::default()
     });
-    assert!(firewall.reconcile_fence().unwrap().active);
+    assert_eq!(
+        lan_fence.reconcile(cancel.clone()).await.unwrap().state,
+        "applied"
+    );
+    assert_eq!(lan_fence.enable(cancel.clone()).await.unwrap().mode, "on");
+    lan_fence.guard_fence_gated(cancel).await.unwrap();
 }

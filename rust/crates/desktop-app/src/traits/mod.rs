@@ -1,19 +1,54 @@
-//! Engine traits and in-memory fakes for the Desktop rewrite (B19a Wave 0).
+//! Engine traits, unavailable production stubs, and feature-gated in-memory fakes
+//! for the Desktop rewrite (B19a Wave 0).
 //!
-//! Each Wave 1 sub-batch (B19b–B19j) builds against these four traits and their
-//! fakes without waiting for another sub-batch's real OS or daemon engine.
+//! Each Wave 1 sub-batch (B19b–B19j) builds against these five traits:
+//! - [`ContainerRuntime`] (async, cancellable)
+//! - [`LanFence`] (async, cancellable; split out of `Firewall`, implemented by Docker)
+//! - [`Firewall`] (async, cancellable; Windows inbound rule for server commands)
+//! - [`ServiceRegistrar`] (async, cancellable; user helper + system root services)
+//! - [`Keychain`] (sync, local)
+//!
+//! In-memory fakes are gated behind `#[cfg(any(test, feature = "fakes"))]` so the
+//! shipped GUI never reports fake Docker readiness or a fake active LAN fence.
 
 pub mod container;
 pub mod firewall;
 pub mod keychain;
+pub mod lan_fence;
 pub mod registrar;
 
+use std::future::Future;
+use std::pin::Pin;
+
+/// Object-safe boxed future used by async engine traits.
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+#[cfg(any(test, feature = "fakes"))]
+pub use container::FakeContainerRuntime;
 pub use container::{
-    ContainerError, ContainerInfo, ContainerRuntime, DeploySpec, FakeContainerRuntime, RemovalPlan,
-    RemoveOptions, RuntimeStatus,
+    ContainerDetails, ContainerError, ContainerEvent, ContainerInfo, ContainerRuntime,
+    ContainerStats, DeploySpec, MountSpec, PortMapping, RemovalPlan, RemoveOptions, RuntimeStatus,
+    UnavailableContainerRuntime,
 };
+
+#[cfg(any(test, feature = "fakes"))]
+pub use firewall::FakeFirewall;
 pub use firewall::{
-    FakeFirewall, FenceState, Firewall, FirewallError, FirewallRuleSpec, FirewallRuleState,
+    Firewall, FirewallError, FirewallRuleGuard, FirewallRuleSpec, FirewallRuleState,
+    UnavailableFirewall,
 };
-pub use keychain::{FakeKeychain, Keychain, KeychainBackendAdapter};
-pub use registrar::{FakeServiceRegistrar, RegistrarError, ServiceRegistrar, ServiceStatus};
+
+#[cfg(any(test, feature = "fakes"))]
+pub use keychain::FakeKeychain;
+pub use keychain::{Keychain, KeychainBackendAdapter, KeychainError, OsKeychainEngine};
+
+#[cfg(any(test, feature = "fakes"))]
+pub use lan_fence::FakeLanFence;
+pub use lan_fence::{FenceStatus, LanFence, UnavailableLanFence};
+
+#[cfg(any(test, feature = "fakes"))]
+pub use registrar::FakeServiceRegistrar;
+pub use registrar::{
+    RegistrarError, ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceStatus,
+    ServiceTrigger, UnavailableServiceRegistrar,
+};

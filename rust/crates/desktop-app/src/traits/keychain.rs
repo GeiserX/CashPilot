@@ -1,13 +1,71 @@
-//! OS keychain engine trait, adapter to `cashpilot-desktop-runtime`, and in-memory fake.
-//!
-//! Used by B19a (master key + fleet key), B19d (credentials), B19e (pairing slots),
-//! and B19f (Secure VM guest passwords).
+//! Sync OS keychain engine trait, `NoLogonSession` error (CARRIED E), adapter to
+//! `cashpilot-desktop-runtime`, and feature-gated in-memory fake.
 
-use cashpilot_desktop_runtime::keychain::{KeychainBackend, KeychainError, Secret};
-use std::collections::BTreeMap;
-use std::sync::Mutex;
+use cashpilot_desktop_runtime::keychain::{
+    KeychainBackend, KeychainError as RuntimeKeychainError, Secret,
+};
+use std::fmt;
 
-/// Thread-safe engine trait for OS keychain access.
+/// Keychain error distinguishing Windows error 1312 (`NoLogonSession`, CARRIED E)
+/// from locked/denied and unavailable errors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeychainError {
+    NotFound,
+    NoLogonSession(String),
+    LockedOrDenied(String),
+    Unavailable(String),
+    InvalidEncoding(String),
+}
+
+impl fmt::Display for KeychainError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotFound => f.write_str("keychain entry not found"),
+            Self::NoLogonSession(msg) => {
+                write!(
+                    f,
+                    "keychain requires a signed-in session (error 1312): {msg}"
+                )
+            }
+            Self::LockedOrDenied(msg) => write!(f, "keychain locked or access denied: {msg}"),
+            Self::Unavailable(msg) => write!(f, "keychain unavailable: {msg}"),
+            Self::InvalidEncoding(msg) => write!(f, "keychain entry has invalid encoding: {msg}"),
+        }
+    }
+}
+
+impl std::error::Error for KeychainError {}
+
+impl From<RuntimeKeychainError> for KeychainError {
+    fn from(err: RuntimeKeychainError) -> Self {
+        match err {
+            RuntimeKeychainError::NotFound => Self::NotFound,
+            RuntimeKeychainError::LockedOrDenied(msg)
+                if msg.contains("1312") || msg.contains("NO_SUCH_LOGON_SESSION") =>
+            {
+                Self::NoLogonSession(msg)
+            }
+            RuntimeKeychainError::LockedOrDenied(msg) => Self::LockedOrDenied(msg),
+            RuntimeKeychainError::Unavailable(msg) => Self::Unavailable(msg),
+            RuntimeKeychainError::InvalidEncoding(msg) => Self::InvalidEncoding(msg),
+        }
+    }
+}
+
+impl From<KeychainError> for RuntimeKeychainError {
+    fn from(err: KeychainError) -> Self {
+        match err {
+            KeychainError::NotFound => Self::NotFound,
+            KeychainError::NoLogonSession(msg) | KeychainError::LockedOrDenied(msg) => {
+                Self::LockedOrDenied(msg)
+            }
+            KeychainError::Unavailable(msg) => Self::Unavailable(msg),
+            KeychainError::InvalidEncoding(msg) => Self::InvalidEncoding(msg),
+        }
+    }
+}
+
+/// Sync, thread-safe engine trait for OS keychain access.
 pub trait Keychain: Send + Sync {
     fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError>;
     fn set(&self, service: &str, account: &str, value: &Secret) -> Result<(), KeychainError>;
@@ -20,16 +78,21 @@ pub trait Keychain: Send + Sync {
 pub struct KeychainBackendAdapter<'a>(pub &'a dyn Keychain);
 
 impl KeychainBackend for KeychainBackendAdapter<'_> {
-    fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
-        self.0.get(service, account)
+    fn get(&self, service: &str, account: &str) -> Result<Secret, RuntimeKeychainError> {
+        self.0.get(service, account).map_err(Into::into)
     }
 
-    fn set(&self, service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
-        self.0.set(service, account, value)
+    fn set(
+        &self,
+        service: &str,
+        account: &str,
+        value: &Secret,
+    ) -> Result<(), RuntimeKeychainError> {
+        self.0.set(service, account, value).map_err(Into::into)
     }
 
-    fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
-        self.0.delete(service, account)
+    fn delete(&self, service: &str, account: &str) -> Result<(), RuntimeKeychainError> {
+        self.0.delete(service, account).map_err(Into::into)
     }
 
     fn is_always_present(&self) -> bool {
@@ -43,15 +106,21 @@ pub struct OsKeychainEngine;
 
 impl Keychain for OsKeychainEngine {
     fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
-        cashpilot_desktop_runtime::keychain::OsKeychain.get(service, account)
+        cashpilot_desktop_runtime::keychain::OsKeychain
+            .get(service, account)
+            .map_err(Into::into)
     }
 
     fn set(&self, service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
-        cashpilot_desktop_runtime::keychain::OsKeychain.set(service, account, value)
+        cashpilot_desktop_runtime::keychain::OsKeychain
+            .set(service, account, value)
+            .map_err(Into::into)
     }
 
     fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
-        cashpilot_desktop_runtime::keychain::OsKeychain.delete(service, account)
+        cashpilot_desktop_runtime::keychain::OsKeychain
+            .delete(service, account)
+            .map_err(Into::into)
     }
 
     fn is_always_present(&self) -> bool {
@@ -59,84 +128,94 @@ impl Keychain for OsKeychainEngine {
     }
 }
 
-#[derive(Default)]
-struct FakeKeychainState {
-    entries: BTreeMap<(String, String), String>,
-    always_present: bool,
-    get_error: Option<KeychainError>,
-    set_error: Option<KeychainError>,
-}
+#[cfg(any(test, feature = "fakes"))]
+mod fake {
+    use super::*;
+    use std::collections::BTreeMap;
+    use std::sync::Mutex;
 
-/// In-memory fake implementation of [`Keychain`].
-pub struct FakeKeychain {
-    inner: Mutex<FakeKeychainState>,
-}
-
-impl Default for FakeKeychain {
-    fn default() -> Self {
-        Self::new(true)
+    #[derive(Default)]
+    struct FakeKeychainState {
+        entries: BTreeMap<(String, String), String>,
+        always_present: bool,
+        get_error: Option<KeychainError>,
+        set_error: Option<KeychainError>,
     }
-}
 
-impl FakeKeychain {
-    pub fn new(always_present: bool) -> Self {
-        Self {
-            inner: Mutex::new(FakeKeychainState {
-                always_present,
-                ..FakeKeychainState::default()
-            }),
+    /// In-memory fake implementation of [`Keychain`].
+    pub struct FakeKeychain {
+        inner: Mutex<FakeKeychainState>,
+    }
+
+    impl Default for FakeKeychain {
+        fn default() -> Self {
+            Self::new(true)
         }
     }
 
-    pub fn set_get_error(&self, err: Option<KeychainError>) {
-        self.inner.lock().unwrap().get_error = err;
+    impl FakeKeychain {
+        pub fn new(always_present: bool) -> Self {
+            Self {
+                inner: Mutex::new(FakeKeychainState {
+                    always_present,
+                    ..FakeKeychainState::default()
+                }),
+            }
+        }
+
+        pub fn set_get_error(&self, err: Option<KeychainError>) {
+            self.inner.lock().unwrap().get_error = err;
+        }
+
+        pub fn set_set_error(&self, err: Option<KeychainError>) {
+            self.inner.lock().unwrap().set_error = err;
+        }
+
+        pub fn len(&self) -> usize {
+            self.inner.lock().unwrap().entries.len()
+        }
+
+        pub fn is_empty(&self) -> bool {
+            self.len() == 0
+        }
     }
 
-    pub fn set_set_error(&self, err: Option<KeychainError>) {
-        self.inner.lock().unwrap().set_error = err;
-    }
+    impl Keychain for FakeKeychain {
+        fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+            let st = self.inner.lock().unwrap();
+            if let Some(ref err) = st.get_error {
+                return Err(err.clone());
+            }
+            st.entries
+                .get(&(service.to_owned(), account.to_owned()))
+                .cloned()
+                .map(Secret::new)
+                .ok_or(KeychainError::NotFound)
+        }
 
-    pub fn len(&self) -> usize {
-        self.inner.lock().unwrap().entries.len()
-    }
+        fn set(&self, service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
+            let mut st = self.inner.lock().unwrap();
+            if let Some(ref err) = st.set_error {
+                return Err(err.clone());
+            }
+            st.entries.insert(
+                (service.to_owned(), account.to_owned()),
+                value.expose().to_owned(),
+            );
+            Ok(())
+        }
 
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
+        fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
+            let mut st = self.inner.lock().unwrap();
+            st.entries.remove(&(service.to_owned(), account.to_owned()));
+            Ok(())
+        }
+
+        fn is_always_present(&self) -> bool {
+            self.inner.lock().unwrap().always_present
+        }
     }
 }
 
-impl Keychain for FakeKeychain {
-    fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
-        let st = self.inner.lock().unwrap();
-        if let Some(ref err) = st.get_error {
-            return Err(err.clone());
-        }
-        st.entries
-            .get(&(service.to_owned(), account.to_owned()))
-            .cloned()
-            .map(Secret::new)
-            .ok_or(KeychainError::NotFound)
-    }
-
-    fn set(&self, service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
-        let mut st = self.inner.lock().unwrap();
-        if let Some(ref err) = st.set_error {
-            return Err(err.clone());
-        }
-        st.entries.insert(
-            (service.to_owned(), account.to_owned()),
-            value.expose().to_owned(),
-        );
-        Ok(())
-    }
-
-    fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
-        let mut st = self.inner.lock().unwrap();
-        st.entries.remove(&(service.to_owned(), account.to_owned()));
-        Ok(())
-    }
-
-    fn is_always_present(&self) -> bool {
-        self.inner.lock().unwrap().always_present
-    }
-}
+#[cfg(any(test, feature = "fakes"))]
+pub use fake::FakeKeychain;

@@ -1,14 +1,16 @@
 //! Wave 0 shared Desktop application core (`cashpilot-desktop-app`).
 //!
-//! Owns B19a rows: L01–L03, L08–L12, E01, E14, D12, D15, and K06, plus the four
-//! engine traits (container runtime, keychain, OS service registrar, firewall)
-//! with in-memory fakes for Wave 1 crates (B19b–B19j).
+//! Owns B19a rows: L01–L03, L08–L12, E01, E14, D12, D15, and K06, plus the five
+//! engine traits (container runtime, LAN fence, firewall, OS service registrar,
+//! keychain) with honest unavailable production stubs and feature-gated fakes
+//! (`feature = "fakes"` / `cfg(test)`) for Wave 1 crates (B19b–B19j).
 
 #![deny(unsafe_code)]
 
 pub mod app;
 pub mod credentials;
 pub mod events;
+pub mod i18n;
 pub mod language;
 pub mod logs;
 pub mod notifications;
@@ -17,11 +19,14 @@ pub mod state;
 pub mod traits;
 pub mod window_fit;
 
-pub use app::{CatalogEntryMeta, DesktopApp, Engines, StartupOptions};
+pub use app::{
+    CatalogEntryMeta, DesktopApp, DeviceLinkMeta, Engines, StartupOptions, device_hostname,
+    image_outdated, split_image,
+};
 pub use credentials::{
     CredentialError, decode_credentials_blob, decrypt_field, delete_credentials,
     encode_credentials_blob, encrypt_field, get_credentials, list_credential_slugs,
-    save_credentials,
+    save_credentials, save_credentials_keeping,
 };
 pub use events::{
     AppEvent, ERR_STILL_STARTING, EVENT_APP_ERROR, EVENT_APP_NOTICE, EventSink, NoopEventSink,
@@ -37,18 +42,27 @@ pub use notifications::{
     runtime_notification,
 };
 pub use settings::{
-    CollectorSetting, EnvSetting, IpChecksView, SUPPORTED_CURRENCIES, SaveSettingsOutcome,
-    SettingsState, is_supported_currency, supported_currencies,
+    CollectorSetting, EnvSetting, IP_QUALITY_LISTS, IpChecksView, IpQualityListStatus,
+    MAX_MINER_DEVICES, SUPPORTED_CURRENCIES, SaveSettingsOutcome, SettingsState,
+    clean_ip_checks_mode, is_supported_currency, supported_currencies, validate_miners_list,
+    validate_server_url,
 };
 pub use state::{
     AppState, DeploymentRecord, EarningsRecord, EarningsSummary, PendingDeviceLink, ReminderItem,
     RemindersView, RouteState,
 };
 pub use traits::{
-    ContainerError, ContainerInfo, ContainerRuntime, DeploySpec, FakeContainerRuntime,
-    FakeFirewall, FakeKeychain, FakeServiceRegistrar, FenceState, Firewall, FirewallError,
-    FirewallRuleSpec, FirewallRuleState, Keychain, KeychainBackendAdapter, RegistrarError,
-    RemovalPlan, RemoveOptions, RuntimeStatus, ServiceRegistrar, ServiceStatus,
+    BoxFuture, ContainerDetails, ContainerError, ContainerEvent, ContainerInfo, ContainerRuntime,
+    ContainerStats, DeploySpec, FenceStatus, Firewall, FirewallError, FirewallRuleGuard,
+    FirewallRuleSpec, FirewallRuleState, Keychain, KeychainBackendAdapter, KeychainError, LanFence,
+    MountSpec, OsKeychainEngine, PortMapping, RegistrarError, RemovalPlan, RemoveOptions,
+    RuntimeStatus, ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceStatus,
+    ServiceTrigger, UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
+    UnavailableServiceRegistrar,
+};
+#[cfg(any(test, feature = "fakes"))]
+pub use traits::{
+    FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence, FakeServiceRegistrar,
 };
 pub use window_fit::{
     DomReadyPlan, WINDOW_HEIGHT, WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH, WINDOW_WIDTH, WindowFit,
