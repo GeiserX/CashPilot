@@ -9,12 +9,9 @@ use ipnet::IpNet;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
     let env = Env::from_process();
-    if args.first().map(String::as_str) == Some("check") {
-        let (output, code) = check::run(check::Role::Server, &args[1..], &env, "");
-        print!("{output}");
-        return ExitCode::from(code);
+    if let Some(code) = check_command(&env, "") {
+        return code;
     }
     // The start runs the same evaluation as check, so both refuse alike.
     let (report, settings) = check::server(&env);
@@ -39,6 +36,31 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `check [--upgrade] [--json]`. Reads the arguments as OS strings, so one
+/// that is not UTF-8 is a usage error, and leaves every other command line to
+/// its own parser.
+fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next()? != "check" {
+        return None;
+    }
+    let code = match args
+        .map(|arg| arg.into_string())
+        .collect::<Result<Vec<_>, _>>()
+    {
+        Ok(args) => {
+            let (output, code) = check::run(check::Role::Server, &args, env, hostname);
+            print!("{output}");
+            code
+        }
+        Err(_) => {
+            eprintln!("usage: cashpilot-server check [--upgrade] [--json]");
+            64
+        }
+    };
+    Some(ExitCode::from(code))
 }
 
 async fn configure(proxies: Vec<IpNet>, metrics: bool) -> impl FnOnce(Router) -> Router {

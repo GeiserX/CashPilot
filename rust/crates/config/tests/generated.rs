@@ -132,3 +132,38 @@ fn the_reference_matches_the_readers() {
         }
     }
 }
+
+// CR 4909564483: a worker never writes a fleet key, and an enrolling worker
+// with no key set uses none, so its example must not promise a generated key.
+#[test]
+fn the_worker_example_tells_the_worker_key_order() {
+    let files = generate::files();
+    let worker = &files
+        .iter()
+        .find(|(n, _)| *n == "worker.env.example")
+        .unwrap()
+        .1;
+    let block: Vec<_> = worker
+        .split("\n\n")
+        .filter(|b| b.contains("# CASHPILOT_API_KEY="))
+        .collect();
+    assert_eq!(block.len(), 1);
+    let block = block[0];
+    assert!(
+        !block.contains("generated") && !block.contains("new key"),
+        "{block}"
+    );
+    assert!(
+        block.contains("<fleet>/.fleet_key") && block.contains("CASHPILOT_ENROLL_TOKEN"),
+        "{block}"
+    );
+    let ui = &files
+        .iter()
+        .find(|(n, _)| *n == "ui.env.example")
+        .unwrap()
+        .1;
+    assert!(
+        ui.contains("then a new key written there"),
+        "the server still generates one"
+    );
+}

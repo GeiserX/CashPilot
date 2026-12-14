@@ -1,9 +1,9 @@
 //! A snapshot of the variables a binary reads. Taken once at start.
-use crate::schema;
-use std::collections::BTreeMap;
+use crate::{grammar::shown_path, schema};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Where an effective value came from.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub enum Source {
     Environment,
     /// A `<NAME>_FILE` variable named this file.
@@ -19,20 +19,35 @@ pub enum Source {
     Derived,
     /// Set and empty, which turns the feature off (a named exception).
     Off,
+    /// The environment's value was rejected; the start uses the key's fallback.
+    Fallback,
     Unset,
+}
+
+/// A path from the environment shows through `Redacted`, as everywhere else.
+impl std::fmt::Debug for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::File(path) => write!(f, "File({:?})", shown_path(path)),
+            Self::Stored(path) => write!(f, "Stored({:?})", shown_path(path)),
+            Self::Generated(path) => write!(f, "Generated({:?})", shown_path(path)),
+            other => f.write_str(other.kind()),
+        }
+    }
 }
 
 impl Source {
     pub fn describe(&self) -> String {
         match self {
             Self::Environment => "environment".into(),
-            Self::File(path) => format!("file {}", path.display()),
-            Self::Stored(path) => format!("stored in {}", path.display()),
-            Self::Generated(path) => format!("generated at start into {}", path.display()),
+            Self::File(path) => format!("file {}", shown_path(path)),
+            Self::Stored(path) => format!("stored in {}", shown_path(path)),
+            Self::Generated(path) => format!("generated at start into {}", shown_path(path)),
             Self::Dashboard => "dashboard, else default".into(),
             Self::Default => "default".into(),
             Self::Derived => "derived at start".into(),
             Self::Off => "environment, empty, so off".into(),
+            Self::Fallback => "fallback for a rejected value".into(),
             Self::Unset => "unset".into(),
         }
     }
@@ -47,6 +62,7 @@ impl Source {
             Self::Default => "default",
             Self::Derived => "derived",
             Self::Off => "off",
+            Self::Fallback => "fallback",
             Self::Unset => "unset",
         }
     }
@@ -55,6 +71,9 @@ impl Source {
 #[derive(Clone, Default)]
 pub struct Env {
     values: BTreeMap<String, String>,
+    /// Names whose value was not UTF-8. Their value reads as a placeholder
+    /// that never holds the original bytes.
+    not_utf8: BTreeSet<String>,
 }
 
 /// Names only: a value can be a secret or carry one.
@@ -70,19 +89,27 @@ impl Env {
     /// The process environment, limited to names the schema knows and the
     /// `CASHPILOT_` prefix. A value that is not UTF-8 reads as an invalid value.
     pub fn from_process() -> Self {
-        let mut values = BTreeMap::new();
-        for (name, value) in std::env::vars_os() {
+        Self::from_os_pairs(std::env::vars_os())
+    }
+
+    /// Like [`Self::from_process`], from any name and value pairs.
+    pub fn from_os_pairs(
+        pairs: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+    ) -> Self {
+        let mut env = Self::default();
+        for (name, value) in pairs {
             let Ok(name) = name.into_string() else {
                 continue;
             };
             if relevant(&name) {
-                let value = value
-                    .into_string()
-                    .unwrap_or_else(|raw| format!("\u{FFFD}{}", raw.len()));
-                values.insert(name, value);
+                let value = value.into_string().unwrap_or_else(|raw| {
+                    env.not_utf8.insert(name.clone());
+                    format!("\u{FFFD}{}", raw.len())
+                });
+                env.values.insert(name, value);
             }
         }
-        Self { values }
+        env
     }
 
     pub fn from_pairs<K: Into<String>, V: Into<String>>(
@@ -93,6 +120,7 @@ impl Env {
                 .into_iter()
                 .map(|(k, v)| (k.into(), v.into()))
                 .collect(),
+            not_utf8: BTreeSet::new(),
         }
     }
 
@@ -104,7 +132,15 @@ impl Env {
                 values.insert(key.name.to_owned(), value.to_owned());
             }
         }
-        Self { values }
+        Self {
+            values,
+            not_utf8: BTreeSet::new(),
+        }
+    }
+
+    /// Whether the value, if set, was UTF-8. One that was not is an invalid value.
+    pub fn utf8(&self, name: &str) -> bool {
+        !self.not_utf8.contains(name)
     }
 
     /// The value exactly as set, including empty values.

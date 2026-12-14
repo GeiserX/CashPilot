@@ -1,6 +1,7 @@
 use crate::{
     InvalidSetting,
     grammar::{self, Ctx, csv},
+    schema,
 };
 use regex::Regex;
 use std::{
@@ -26,7 +27,7 @@ fn deferred(ctx: &mut Ctx<'_>, key: &'static str, raw: &str, expected: &str) -> 
     InvalidSetting {
         key: key.into(),
         expected: expected.to_owned(),
-        got: Some(raw.to_owned()),
+        got: grammar::shown(schema::key(key), raw),
     }
 }
 
@@ -164,7 +165,7 @@ fn tunnel_image(raw: &str, version: &str) -> Result<String, InvalidSetting> {
             return Err(InvalidSetting {
                 key: "CASHPILOT_TUNNEL_IMAGE".into(),
                 expected: "a fixed tag or digest".into(),
-                got: Some(raw.to_owned()),
+                got: grammar::shown(schema::key("CASHPILOT_TUNNEL_IMAGE"), raw),
             });
         }
         return Ok(raw.to_owned());

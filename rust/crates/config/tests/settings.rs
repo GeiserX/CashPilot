@@ -411,7 +411,11 @@ fn worker_fallbacks_and_upgrade_lock() {
 // tests/test_egress.py and app/worker_api.py::_detect_egress_ip.
 #[test]
 fn egress_override_precedes_the_custom_endpoint() {
-    let w = worker(&[("CASHPILOT_EGRESS_IP", " ::ffff:1.1.1.1 ")]);
+    // A valid fixed address wins over a valid custom endpoint (CR nitpick).
+    let w = worker(&[
+        ("CASHPILOT_EGRESS_IP", " ::ffff:1.1.1.1 "),
+        ("CASHPILOT_EGRESS_IP_URL", "https://ip.example"),
+    ]);
     assert!(matches!(w.egress,Egress::Fixed(ip) if ip.to_string()=="1.1.1.1"));
     for raw in [
         "10.0.0.1",
@@ -656,10 +660,10 @@ fn diagnostics_omit_injected_values() {
         "{text:?}"
     );
     assert_eq!(
-        redact_url("https://user:pw@host/p?q#f"),
+        Redacted("https://user:pw@host/p?q#f").to_string(),
         "https://***@host/p?***#***"
     );
-    assert_eq!(redact_url("not a url @ all"), "<address hidden>");
+    assert_eq!(Redacted("not a url @ all").to_string(), HIDDEN_URL);
 }
 
 // Review item 6: a list that skips bad entries says so, entry by entry.

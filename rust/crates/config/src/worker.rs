@@ -90,6 +90,7 @@ impl WorkerSettings {
             refusals: ctx.refusals,
             consulted: ctx.consulted,
             resolved: Vec::new(),
+            rejected: ctx.rejected,
         }
     }
 

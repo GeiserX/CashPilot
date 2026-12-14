@@ -587,6 +587,10 @@ fn the_reputation_url_is_a_secret_and_https_only() {
         "http://api.ipapi.is/?q={ip}&key=hunter2",
         "https:///?q={ip}&key=hunter2",
         "api.ipapi.is/?q={ip}&key=hunter2",
+        // urlsplit finds no host without exactly two slashes (CR 4909564477).
+        "https:api.ipapi.is/?q={ip}&key=hunter2",
+        "https:/api.ipapi.is/?q={ip}&key=hunter2",
+        "https:///api.ipapi.is/?q={ip}&key=hunter2",
     ] {
         let env = host.env(&[(KEY, bad)]);
         let (report, settings) = check::server(&env);
@@ -748,4 +752,207 @@ fn no_address_shown_carries_a_password() {
         }
     }
     assert!(seen >= 9 * tricky.len(), "{seen}");
+}
+
+fn setting(report: &Report, key: &str) -> Value {
+    report.json()["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["key"] == key)
+        .unwrap_or_else(|| panic!("{key}"))
+        .clone()
+}
+
+// CR 4909564420: a worker that relies on the stored key says when the fleet
+// folder is missing. An empty folder and token enrolment stay quiet.
+#[test]
+fn a_worker_without_a_key_warns_when_its_fleet_folder_is_missing() {
+    let host = Host::new();
+    let missing = host.path("nowhere").display().to_string();
+    let (report, settings) = check::worker(&host.env(&[("CASHPILOT_FLEET_DIR", &missing)]), "n");
+    assert!(settings.is_some());
+    assert_eq!(report.exit_code(), 2, "{:?}", report.findings);
+    assert!(
+        messages(&report, Level::Warn)
+            .iter()
+            .any(|m| m.starts_with("CASHPILOT_FLEET_DIR: ") && m.contains("does not exist")),
+        "{:?}",
+        report.findings
+    );
+    let (report, _) = check::worker(&host.env(&[]), "n");
+    assert_eq!(
+        report.exit_code(),
+        0,
+        "an empty folder: {:?}",
+        report.findings
+    );
+    for pairs in [
+        vec![
+            ("CASHPILOT_FLEET_DIR", missing.as_str()),
+            ("CASHPILOT_ENROLL_TOKEN", "t"),
+        ],
+        vec![
+            ("CASHPILOT_FLEET_DIR", missing.as_str()),
+            ("CASHPILOT_API_KEY", "k"),
+        ],
+    ] {
+        let (report, _) = check::worker(&host.env(&pairs), "n");
+        assert_eq!(report.exit_code(), 0, "{pairs:?}: {:?}", report.findings);
+    }
+}
+
+// CR 4909564431: a folder the process cannot reach is not reported missing.
+#[cfg(unix)]
+#[test]
+fn an_unreachable_data_folder_is_not_called_missing() {
+    use std::os::unix::fs::PermissionsExt;
+    let host = Host::new();
+    let parent = host.path("locked");
+    fs::create_dir(&parent).unwrap();
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o000)).unwrap();
+    let data = parent.join("data").display().to_string();
+    let reachable = fs::metadata(parent.join("data"))
+        .map_err(|e| e.kind() == std::io::ErrorKind::NotFound)
+        .err()
+        .unwrap_or(true);
+    let (report, settings) = check::server(&host.env(&[("CASHPILOT_DATA_DIR", &data)]));
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
+    if reachable {
+        return; // root reaches every folder
+    }
+    assert!(settings.is_none(), "{:?}", report.findings);
+    let refused = messages(&report, Level::Refuse);
+    assert!(
+        refused
+            .iter()
+            .any(|m| m.starts_with("CASHPILOT_DATA_DIR: ") && m.contains("cannot be reached")),
+        "{:?}",
+        report.findings
+    );
+    assert!(
+        !report
+            .findings
+            .iter()
+            .any(|f| f.message.contains("does not exist")),
+        "{:?}",
+        report.findings
+    );
+}
+
+// CR 4909564436: a secret endpoint the reader rejected is not reported as set.
+#[test]
+fn a_rejected_secret_endpoint_is_reported_off() {
+    let host = Host::new();
+    let env = host.env(&[("CASHPILOT_IP_REPUTATION_URL", "http://ip.example/?q={ip}")]);
+    let (report, _) = check::server(&env);
+    let entry = setting(&report, "CASHPILOT_IP_REPUTATION_URL");
+    assert_eq!(entry["set"], false, "{entry}");
+    assert_eq!(entry["rejected"], true, "{entry}");
+    assert_eq!(
+        entry["source"], "environment",
+        "the input's source stays: {entry}"
+    );
+    let line = report
+        .text()
+        .lines()
+        .find(|l| l.trim_start().starts_with("CASHPILOT_IP_REPUTATION_URL ="))
+        .unwrap()
+        .to_owned();
+    assert!(line.contains("(rejected, off)"), "{line}");
+}
+
+// CR 4909564441 (major): an entry shows the value the start uses, not the
+// rejected input, and a rejected dashboard key is not environment-owned.
+#[test]
+fn check_reports_the_value_the_start_uses() {
+    let host = Host::new();
+    let (report, _) = check::worker(&host.env(&[("CASHPILOT_PIDS_LIMIT", "0")]), "n");
+    let entry = setting(&report, "CASHPILOT_PIDS_LIMIT");
+    assert_eq!(entry["value"], "512", "{entry}");
+    assert_eq!(entry["source"], "fallback", "{entry}");
+    assert_eq!(entry["rejected"], true, "{entry}");
+    let (report, _) = check::server(&host.env(&[("CASHPILOT_IP_CHECKS", "maybe")]));
+    let entry = setting(&report, "CASHPILOT_IP_CHECKS");
+    assert_eq!(entry["source"], "dashboard", "{entry}");
+    assert_eq!(entry["read_only"], false, "{entry}");
+    assert!(
+        messages(&report, Level::Environment).is_empty(),
+        "{:?}",
+        report.findings
+    );
+    // An accepted value is still the environment's.
+    let (report, _) = check::server(&host.env(&[("CASHPILOT_IP_CHECKS", "off")]));
+    let entry = setting(&report, "CASHPILOT_IP_CHECKS");
+    assert_eq!(
+        (
+            entry["source"].as_str(),
+            entry["read_only"].as_bool(),
+            entry["rejected"].as_bool()
+        ),
+        (Some("environment"), Some(true), Some(false))
+    );
+}
+
+// CR 4909564449: a value that is not UTF-8 is an error, never a secret.
+#[cfg(unix)]
+#[test]
+fn a_value_that_is_not_utf8_is_named_and_ignored() {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+    let host = Host::new();
+    let data = host.path("data").display().to_string();
+    let env = Env::from_os_pairs([
+        ("CASHPILOT_DATA_DIR".into(), OsString::from(data)),
+        (
+            "CASHPILOT_ADMIN_API_KEY".into(),
+            OsString::from_vec(b"ab\xffcd".to_vec()),
+        ),
+        (
+            "CASHPILOT_PIDS_LIMIT".into(),
+            OsString::from_vec(b"5\xff".to_vec()),
+        ),
+    ]);
+    let (report, _) = check::server(&env);
+    let entry = setting(&report, "CASHPILOT_ADMIN_API_KEY");
+    assert_eq!(entry["set"], false, "{entry}");
+    assert!(
+        messages(&report, Level::Warn).iter().any(|m| m
+            == "CASHPILOT_ADMIN_API_KEY: expected UTF-8 text (from the environment); it is ignored"),
+        "{:?}",
+        report.findings
+    );
+    let (report, _) = check::worker(&env, "n");
+    assert!(
+        messages(&report, Level::Warn)
+            .iter()
+            .any(|m| m.starts_with("CASHPILOT_PIDS_LIMIT: expected UTF-8 text")),
+        "{:?}",
+        report.findings
+    );
+}
+
+// CR 4909564472: token enrolment never touches the stored key file, which
+// could be a pipe with no writer.
+#[cfg(unix)]
+#[test]
+fn an_enrolling_worker_never_reads_the_stored_key() {
+    let host = Host::new();
+    let fifo = host.path("fleet/.fleet_key");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let env = host.env(&[("CASHPILOT_ENROLL_TOKEN", "t")]);
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (report, _) = check::worker(&env, "n");
+        done.send(source(&report, "CASHPILOT_API_KEY")).ok();
+    });
+    let got = wait.recv_timeout(std::time::Duration::from_secs(10));
+    if got.is_err() {
+        // Unblock the reader so the test process can exit.
+        let _ = fs::OpenOptions::new().write(true).open(&fifo);
+    }
+    assert_eq!(got, Ok(Source::Unset), "check blocked on the stored key");
 }
