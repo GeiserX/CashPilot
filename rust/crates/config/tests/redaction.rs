@@ -71,87 +71,354 @@ fn outputs(role: Role, env: &Env) -> String {
     )
 }
 
-/// Every type `outputs` prints with Debug, directly or inside another.
+/// Every type with a Debug impl that `outputs` or the sweeps print, directly
+/// or inside another, by module path.
 const SWEPT: &[&str] = &[
-    "Env",
-    "Finding",
-    "InvalidSetting",
-    "Shown",
-    "Entry",
-    "Read",
-    "Reads",
-    "Resolved",
-    "Secret",
-    "Source",
-    "Level",
+    "env::Env",
+    "env::Source",
+    "grammar::Finding",
+    "grammar::InvalidSetting",
+    "grammar::Shown",
+    "grammar::Read",
+    "grammar::Reads",
+    "grammar::Level",
+    // Its Debug is printed for every TRICKY value in no_key_shows_a_credential.
+    "grammar::Redacted",
+    "check::Entry",
+    "secrets::Resolved",
+    "secrets::Secret",
 ];
 
-/// Types with Debug that hold no text from the environment, and why.
+/// Types with a Debug impl that hold no text from the environment, and why.
 const NO_ENV_DATA: &[(&str, &str)] = &[
-    ("MinerError", "an entry number"),
-    ("Role", "server or worker"),
-    ("NetworkType", "a fixed variant"),
-    ("Isolation", "a fixed variant"),
-    ("FenceBackend", "a fixed variant"),
-    ("CaptchaProvider", "a fixed variant"),
-    ("IpChecks", "a fixed variant"),
-    ("Kind", "schema data"),
-    ("Type", "schema data"),
-    ("Default", "schema data"),
-    ("Invalid", "schema data"),
-    ("Status", "schema data"),
-    // Debug is Display: the redaction itself, tested above on every shape.
-    ("Redacted", "it redacts"),
+    ("miners::MinerError", "an entry number"),
+    ("check::Role", "server or worker"),
+    ("worker::NetworkType", "a fixed variant"),
+    ("worker::Isolation", "a fixed variant"),
+    ("worker::FenceBackend", "a fixed variant"),
+    ("server::CaptchaProvider", "a fixed variant"),
+    ("server::IpChecks", "a fixed variant"),
+    ("schema::Role", "schema data"),
+    ("schema::Kind", "schema data"),
+    ("schema::Type", "schema data"),
+    ("schema::Default", "schema data"),
+    ("schema::Invalid", "schema data"),
+    ("schema::Status", "schema data"),
 ];
 
-// Gemini SHIP note on 600c8d99: Env's Debug showed raw names. Every type in
-// src/ with a Debug impl (derived, written out, or opaque_debug!) is either
-// printed by `outputs`, opaque, or listed as holding no environment text,
-// so a new one cannot be missed.
-#[test]
-fn every_debug_type_is_swept_or_holds_no_environment_data() {
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let derived = regex::Regex::new(
-        r"#\[derive\([^)]*\bDebug\b[^)]*\)\]\s*(?:#\[[^\]]*\]\s*)*pub(?:\([^)]*\))?\s+(?:struct|enum)\s+(\w+)",
-    )
-    .unwrap();
-    let written =
-        regex::Regex::new(r"impl(?:<[^>]*>)?\s+(?:std::)?fmt::Debug\s+for\s+(\w+)").unwrap();
-    let mut found = Vec::new();
-    let mut opaque = Vec::new();
-    for entry in fs::read_dir(&src).unwrap() {
-        let text = fs::read_to_string(entry.unwrap().path()).unwrap();
-        for re in [&derived, &written] {
-            found.extend(re.captures_iter(&text).map(|c| c[1].to_owned()));
-        }
-        if let Some(at) = text.find("\nopaque_debug!(") {
-            let list = &text[at + 15..];
-            let list = &list[..list.find(')').unwrap()];
-            opaque.extend(
-                list.split(',')
-                    .map(|t| t.trim().to_owned())
-                    .filter(|t| !t.is_empty()),
-            );
+/// What a parse of the crate's source says about Debug.
+#[derive(Debug, Default)]
+struct Debugs {
+    /// Types with a derived or written Debug impl, by module path.
+    types: std::collections::BTreeSet<String>,
+    /// Type names listed in `opaque_debug!` calls, with the module of the call.
+    opaque: Vec<(String, String)>,
+    /// `macro_rules!` whose body names Debug.
+    macros: Vec<String>,
+    /// Debug impls for a target that is not a named type (a blanket impl).
+    blanket: Vec<String>,
+    /// Every type defined, by module path.
+    defined: std::collections::BTreeSet<String>,
+}
+
+struct Walker<'a> {
+    module: Vec<String>,
+    out: &'a mut Debugs,
+}
+
+impl Walker<'_> {
+    fn path(&self, name: &str) -> String {
+        self.module
+            .iter()
+            .map(String::as_str)
+            .chain([name])
+            .collect::<Vec<_>>()
+            .join("::")
+    }
+
+    fn derives_debug(&self, attrs: &[syn::Attribute]) -> bool {
+        attrs
+            .iter()
+            .filter(|a| a.path().is_ident("derive"))
+            .any(|a| {
+                a.parse_args_with(
+                    syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
+                )
+                .is_ok_and(|paths| paths.iter().any(|p| last(p) == "Debug"))
+            })
+    }
+
+    fn item(&mut self, attrs: &[syn::Attribute], ident: &syn::Ident) {
+        let name = self.path(&ident.to_string());
+        self.out.defined.insert(name.clone());
+        if self.derives_debug(attrs) {
+            self.out.types.insert(name);
         }
     }
-    assert!(
-        found.contains(&"Env".to_owned()) && opaque.len() >= 8,
-        "{found:?} {opaque:?}"
-    );
-    let unknown: Vec<_> = found
+}
+
+fn last(path: &syn::Path) -> String {
+    path.segments
+        .last()
+        .map(|s| s.ident.to_string())
+        .unwrap_or_default()
+}
+
+impl<'ast> syn::visit::Visit<'ast> for Walker<'_> {
+    fn visit_item_mod(&mut self, m: &'ast syn::ItemMod) {
+        self.module.push(m.ident.to_string());
+        syn::visit::visit_item_mod(self, m);
+        self.module.pop();
+    }
+
+    fn visit_item_struct(&mut self, i: &'ast syn::ItemStruct) {
+        self.item(&i.attrs, &i.ident);
+        syn::visit::visit_item_struct(self, i);
+    }
+
+    fn visit_item_enum(&mut self, i: &'ast syn::ItemEnum) {
+        self.item(&i.attrs, &i.ident);
+        syn::visit::visit_item_enum(self, i);
+    }
+
+    fn visit_item_union(&mut self, i: &'ast syn::ItemUnion) {
+        self.item(&i.attrs, &i.ident);
+        syn::visit::visit_item_union(self, i);
+    }
+
+    fn visit_item_impl(&mut self, i: &'ast syn::ItemImpl) {
+        if let Some((_, trait_path, _)) = &i.trait_
+            && last(trait_path) == "Debug"
+        {
+            let generic = |name: &str| i.generics.type_params().any(|p| p.ident == name);
+            match &*i.self_ty {
+                syn::Type::Path(t) if t.qself.is_none() && !generic(&last(&t.path)) => {
+                    let segments: Vec<_> = t
+                        .path
+                        .segments
+                        .iter()
+                        .map(|s| s.ident.to_string())
+                        .collect();
+                    let name = match segments.first().map(String::as_str) {
+                        Some("crate") => segments[1..].join("::"),
+                        Some("self") => self.path(&segments[1..].join("::")),
+                        _ if segments.len() == 1 => self.path(&segments[0]),
+                        _ => segments.join("::"),
+                    };
+                    self.out.types.insert(name);
+                }
+                other => {
+                    let what = match other {
+                        syn::Type::Reference(_) => "a reference".to_owned(),
+                        syn::Type::Path(t) => format!("the type parameter {}", last(&t.path)),
+                        _ => "a type that is not a named path".to_owned(),
+                    };
+                    self.out
+                        .blanket
+                        .push(format!("{what} in {}", self.path("")));
+                }
+            }
+        }
+        syn::visit::visit_item_impl(self, i);
+    }
+
+    fn visit_item_macro(&mut self, i: &'ast syn::ItemMacro) {
+        if i.mac.path.is_ident("macro_rules")
+            && let Some(name) = &i.ident
+            && i.mac.tokens.to_string().contains("Debug")
+        {
+            self.out.macros.push(name.to_string());
+        }
+        syn::visit::visit_item_macro(self, i);
+    }
+
+    fn visit_macro(&mut self, m: &'ast syn::Macro) {
+        if last(&m.path) == "opaque_debug" {
+            let types = m
+                .parse_body_with(
+                    syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
+                )
+                .expect("opaque_debug! lists type paths");
+            for path in types {
+                self.out.opaque.push((
+                    self.module.join("::"),
+                    path.segments
+                        .iter()
+                        .map(|s| s.ident.to_string())
+                        .collect::<Vec<_>>()
+                        .join("::"),
+                ));
+            }
+        }
+        syn::visit::visit_macro(self, m);
+    }
+}
+
+/// Parses one file as the module `module` and adds what it finds.
+fn discover(module: &[String], text: &str, out: &mut Debugs) {
+    let file = syn::parse_file(text).expect("the source parses");
+    let mut walker = Walker {
+        module: module.to_vec(),
+        out,
+    };
+    syn::visit::Visit::visit_file(&mut walker, &file);
+}
+
+/// Every `.rs` file under `dir`, with its module path (lib.rs is the root).
+fn sources(dir: &std::path::Path, module: &[String], out: &mut Vec<(Vec<String>, String)>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+        if path.is_dir() {
+            let mut inner = module.to_vec();
+            inner.push(stem);
+            sources(&path, &inner, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            let mut inner = module.to_vec();
+            if !matches!(stem.as_str(), "lib" | "main" | "mod") {
+                inner.push(stem);
+            }
+            out.push((inner, fs::read_to_string(&path).unwrap()));
+        }
+    }
+}
+
+/// The type an `opaque_debug!` call in `module` names: a path from the
+/// crate root, a type of that module, or the one type of that name.
+fn resolve(debugs: &Debugs, module: &str, name: &str) -> Result<String, String> {
+    let local = if module.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{module}::{name}")
+    };
+    if debugs.defined.contains(&local) {
+        return Ok(local);
+    }
+    let name = name.strip_prefix("crate::").unwrap_or(name);
+    if debugs.defined.contains(name) {
+        return Ok(name.to_owned());
+    }
+    let tail = format!("::{name}");
+    let found: Vec<_> = debugs
+        .defined
         .iter()
-        .filter(|t| *t != "$t")
-        .filter(|t| !SWEPT.contains(&t.as_str()) && !opaque.contains(t))
-        .filter(|t| !NO_ENV_DATA.iter().any(|(n, _)| n == t))
+        .filter(|d| d.ends_with(&tail) || *d == name)
+        .collect();
+    match found.as_slice() {
+        [one] => Ok((*one).clone()),
+        _ => Err(format!("{name} in {module}: {found:?}")),
+    }
+}
+
+// Every type in src/ with a Debug impl is printed by the sweep, opaque, or
+// listed as holding no environment text, so a new one cannot be missed.
+// The source is parsed, not matched by pattern, so every way to write the
+// impl counts.
+#[test]
+fn every_debug_type_is_swept_or_holds_no_environment_data() {
+    let mut files = Vec::new();
+    sources(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &[],
+        &mut files,
+    );
+    let mut debugs = Debugs::default();
+    for (module, text) in &files {
+        discover(module, text, &mut debugs);
+    }
+    assert!(
+        debugs.blanket.is_empty(),
+        "blanket Debug impls: {:?}",
+        debugs.blanket
+    );
+    assert_eq!(
+        debugs.macros,
+        ["opaque_debug"],
+        "a macro writes Debug impls"
+    );
+    let opaque: std::collections::BTreeSet<_> = debugs
+        .opaque
+        .iter()
+        .map(|(module, name)| resolve(&debugs, module, name).unwrap())
+        .collect();
+    assert!(opaque.len() >= 8, "{opaque:?}");
+    let listed =
+        |t: &String| SWEPT.contains(&t.as_str()) || NO_ENV_DATA.iter().any(|(n, _)| n == t);
+    let unknown: Vec<_> = debugs
+        .types
+        .iter()
+        .filter(|t| !opaque.contains(*t) && !listed(t))
         .collect();
     assert!(unknown.is_empty(), "sweep these or list them: {unknown:?}");
     let stale: Vec<_> = SWEPT
         .iter()
         .copied()
         .chain(NO_ENV_DATA.iter().map(|(n, _)| *n))
-        .filter(|n| !found.iter().any(|t| t == n))
+        .filter(|n| !debugs.types.contains(*n))
         .collect();
     assert!(stale.is_empty(), "listed but gone: {stale:?}");
+}
+
+// Each shape the pattern-matching version missed is found by the parser.
+#[test]
+fn the_debug_discovery_sees_every_shape() {
+    let planted = r#"
+        use std::fmt::Debug;
+        struct A;
+        impl Debug for A { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { Ok(()) } }
+        struct B;
+        impl core::fmt::Debug for B { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { Ok(()) } }
+        struct C;
+        impl ::std::fmt::Debug for C { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { Ok(()) } }
+        struct D<T>(T);
+        impl<T: Into<String>> fmt::Debug for D<T> { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { Ok(()) } }
+        struct E<F>(F);
+        impl<F: Fn(&str) -> bool> fmt::Debug for E<F> { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { Ok(()) } }
+        impl fmt::Debug for crate::other::G { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { Ok(()) } }
+        #[derive(Debug)]
+        struct Private;
+        #[derive(Clone, Debug)]
+        /// A doc comment between the derive and the item.
+        pub(crate) enum Documented { One }
+        #[derive(std::fmt::Debug)]
+        union U { a: u8 }
+        mod inner {
+            #[derive(Debug)]
+            struct Nested;
+            opaque_debug!(Hidden);
+        }
+        macro_rules! other_debug {
+            ($t:ty) => { impl fmt::Debug for $t { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { Ok(()) } } };
+        }
+        fn f() { crate::opaque_debug!(Later, crate::m::Deep); }
+    "#;
+    let mut debugs = Debugs::default();
+    discover(&["planted".to_owned()], planted, &mut debugs);
+    for name in [
+        "planted::A",
+        "planted::B",
+        "planted::C",
+        "planted::D",
+        "planted::E",
+        "other::G",
+        "planted::Private",
+        "planted::Documented",
+        "planted::U",
+        "planted::inner::Nested",
+    ] {
+        assert!(debugs.types.contains(name), "missed {name}: {debugs:?}");
+    }
+    assert_eq!(debugs.macros, ["other_debug"]);
+    let opaque: Vec<_> = debugs.opaque.iter().map(|(_, n)| n.as_str()).collect();
+    assert_eq!(opaque, ["Hidden", "Later", "crate::m::Deep"]);
+    for blanket in [
+        "impl<T> fmt::Debug for &T { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { Ok(()) } }",
+        "impl<T: Send> fmt::Debug for T { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { Ok(()) } }",
+    ] {
+        let mut debugs = Debugs::default();
+        discover(&[], blanket, &mut debugs);
+        assert_eq!(debugs.blanket.len(), 1, "{blanket}");
+    }
 }
 
 // Every key either role reads, the `_FILE` names included.
@@ -179,7 +446,11 @@ fn no_key_shows_a_credential() {
                 ];
                 pairs.retain(|(k, _)| k != name);
                 pairs.push((name.clone(), (*raw).to_owned()));
-                let out = outputs(role, &Env::from_pairs(pairs));
+                let out = format!(
+                    "{}\n{:?}",
+                    outputs(role, &Env::from_pairs(pairs)),
+                    cashpilot_config::Redacted(raw)
+                );
                 assert!(!out.contains("hunter2"), "{name}={raw:?}:\n{out}");
                 seen += 1;
             }
