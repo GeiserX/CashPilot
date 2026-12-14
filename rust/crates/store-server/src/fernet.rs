@@ -19,8 +19,9 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use aes::Aes128;
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE;
+use base64::engine::DecodePaddingMode;
+use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, URL_SAFE};
+use base64::{Engine, alphabet};
 use cashpilot_config::secrets::read_key_file;
 use cbc::cipher::block_padding::Pkcs7;
 use cbc::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
@@ -42,6 +43,15 @@ const IV_LEN: usize = 16;
 const HMAC_LEN: usize = 32;
 const BLOCK_LEN: usize = 16;
 const MIN_TOKEN_BYTES: usize = 1 + TIMESTAMP_LEN + IV_LEN + BLOCK_LEN + HMAC_LEN;
+
+/// Python `cryptography.fernet.Fernet` key decoder: URL-safe base64, indifferent to `=` padding,
+/// and ignoring non-zero trailing bits in the 43rd character (32 bytes = 256 bits).
+const FERNET_KEY_DECODER: GeneralPurpose = GeneralPurpose::new(
+    &alphabet::URL_SAFE,
+    GeneralPurposeConfig::new()
+        .with_decode_padding_mode(DecodePaddingMode::Indifferent)
+        .with_decode_allow_trailing_bits(true),
+);
 
 /// Prefix written before Fernet tokens in the `config` table and `*_enc` / `*_encrypted` columns.
 pub const ENC_PREFIX: &str = "enc:";
@@ -255,14 +265,14 @@ impl FernetKey {
     }
 
     /// Parse a urlsafe-base64 Fernet key, stripping ASCII whitespace (including interior
-    /// line breaks) to match Python `cryptography.fernet.Fernet` key decoding, and verifying
-    /// that it decodes to exactly 32 bytes.
+    /// line breaks) and accepting unpadded 43-char keys or non-zero trailing bits to match
+    /// Python `cryptography.fernet.Fernet` key decoding, while requiring exactly 32 decoded bytes.
     pub fn from_base64(input: &str) -> Result<Self, FernetError> {
         let compact: String = input.chars().filter(|c| !c.is_ascii_whitespace()).collect();
         if compact.is_empty() {
             return Err(FernetError::InvalidKey("key is empty"));
         }
-        let decoded = URL_SAFE
+        let decoded = FERNET_KEY_DECODER
             .decode(compact.as_bytes())
             .map_err(|_| FernetError::InvalidKey("invalid urlsafe base64"))?;
         if decoded.len() != 32 {
@@ -900,25 +910,56 @@ fn write_key_file_inner(
     }
 }
 
-/// Atomically replace a confirmed-empty `.fernet_key` file (CR #5) after the DB check has passed.
-/// Re-verifies the target is still empty before renaming so a concurrent valid writer is preserved.
+/// Acquire an exclusive advisory lock on `<parent>/.fernet_key.lock` to serialize
+/// empty-key replacement across concurrent processes/threads (F1).
+fn lock_fernet_key_file(parent: &Path) -> Result<fs::File, String> {
+    let lock_path = parent.join(format!("{FERNET_KEY_FILENAME}.lock"));
+    let mut opts = fs::OpenOptions::new();
+    opts.create(true).read(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let lock_file = opts
+        .open(&lock_path)
+        .map_err(|e| format!("failed to open {}: {}", lock_path.display(), e.kind()))?;
+    lock_file
+        .lock()
+        .map_err(|e| format!("failed to lock {}: {}", lock_path.display(), e.kind()))?;
+    Ok(lock_file)
+}
+
+/// Atomically replace a confirmed-empty `.fernet_key` file (CR #5, F1) after the DB check has passed.
+/// Takes an exclusive flock on `.fernet_key.lock` around check-empty + write + rename so two
+/// concurrent starters cannot clobber each other's newly generated key.
 fn replace_empty_key_file(path: &Path, encoded: &str) -> Result<WriteKeyOutcome, String> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let tmp_path = write_synced_temp_key(parent, encoded)?;
-    let still_empty = match read_key_file(path) {
-        Ok(raw) => raw.trim().is_empty(),
-        Err(_) => {
-            let _ = fs::remove_file(&tmp_path);
-            return Err("existing key file is unreadable".to_owned());
+    let _lock = lock_fernet_key_file(parent)?;
+
+    match read_key_file(path) {
+        Ok(raw) if !raw.trim().is_empty() => return Ok(WriteKeyOutcome::AlreadyExists),
+        Ok(_) => {}
+        Err(cashpilot_config::secrets::FileError::Io(io::ErrorKind::NotFound)) => {
+            // Another process unlinked the empty file; publish with no-clobber.
+            return write_key_file(path, encoded);
         }
-    };
-    if !still_empty {
-        let _ = fs::remove_file(&tmp_path);
-        return Ok(WriteKeyOutcome::AlreadyExists);
+        Err(_) => {
+            return Err(format!(
+                "existing key file {} is unreadable",
+                path.display()
+            ));
+        }
     }
+
+    let tmp_path = write_synced_temp_key(parent, encoded)?;
     if let Err(err) = fs::rename(&tmp_path, path) {
         let _ = fs::remove_file(&tmp_path);
-        return Err(err.kind().to_string());
+        return Err(format!(
+            "failed to replace {}: {}",
+            path.display(),
+            err.kind()
+        ));
     }
     #[cfg(unix)]
     if let Ok(dir) = fs::File::open(parent) {
