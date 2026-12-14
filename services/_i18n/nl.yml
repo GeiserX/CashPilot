@@ -1094,8 +1094,8 @@ honeygain.collector.credential_hint:
   text: "Gebruik het e-mailadres en wachtwoord van je Honeygain-account."
   source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
-  text: "30% in Honeygain-modus"
-  source: "8ceb9f8116af"
+  text: "Tot 25% in Honeygain-modus"
+  source: "8d71464e9c90"
 honeygain.referral.bonus.referee:
   text: "$3 aanmeldbonus met deze link"
   source: "9ee5d2215305"

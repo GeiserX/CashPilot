@@ -1094,8 +1094,8 @@ honeygain.collector.credential_hint:
   text: "使用你的 Honeygain 账户邮箱和密码。"
   source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
-  text: "在 Honeygain 模式下获得 30%"
-  source: "8ceb9f8116af"
+  text: "在 Honeygain 模式下最高获得 25%"
+  source: "8d71464e9c90"
 honeygain.referral.bonus.referee:
   text: "通过此链接注册可获 $3 奖励"
   source: "9ee5d2215305"

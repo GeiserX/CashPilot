@@ -1094,8 +1094,8 @@ honeygain.collector.credential_hint:
   text: "अपने Honeygain खाते का ईमेल और पासवर्ड इस्तेमाल करें।"
   source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
-  text: "Honeygain मोड में 30%"
-  source: "8ceb9f8116af"
+  text: "Honeygain मोड में 25% तक"
+  source: "8d71464e9c90"
 honeygain.referral.bonus.referee:
   text: "इस लिंक से $3 साइन-अप बोनस"
   source: "9ee5d2215305"

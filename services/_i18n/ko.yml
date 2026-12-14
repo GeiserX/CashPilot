@@ -1094,8 +1094,8 @@ honeygain.collector.credential_hint:
   text: "Honeygain 계정 이메일과 비밀번호를 사용하십시오."
   source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
-  text: "Honeygain 모드에서 30%"
-  source: "8ceb9f8116af"
+  text: "Honeygain 모드에서 최대 25%"
+  source: "8d71464e9c90"
 honeygain.referral.bonus.referee:
   text: "이 링크로 가입 시 $3 보너스"
   source: "9ee5d2215305"
