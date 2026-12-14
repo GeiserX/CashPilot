@@ -1,8 +1,6 @@
 use cashpilot_backup::restore_backup;
 use cashpilot_config::{Env, WorkerSettings, check};
 use cashpilot_health::{Worker, run_disposable};
-use cashpilot_store_worker::WorkerStore;
-use std::path::Path;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -17,36 +15,20 @@ fn main() -> ExitCode {
     if let Some(code) = migrate_owners_command() {
         return code;
     }
+    // N5: A bare start (without --disposable) must NOT open the store or create backups until
+    // B17b part3 adds the serve loop. Gate before check::worker so data_dir stays untouched.
+    if !std::env::args_os().skip(1).any(|a| a == "--disposable") {
+        eprintln!("usage: cashpilot-worker <check|restore-backup|migrate-owners|--disposable>");
+        return ExitCode::from(64);
+    }
     // The start runs the same evaluation as check, so both refuse alike.
     let (report, settings) = check::worker(&env, &hostname);
     for finding in report.startup_lines() {
         eprintln!("{finding}");
     }
-    let Some(settings) = settings else {
+    if settings.is_none() {
         return ExitCode::FAILURE;
-    };
-    let disposable = std::env::args_os().skip(1).any(|a| a == "--disposable");
-    // Hold _worker_store (and its .migrate.lock) for the entire process lifetime (C1).
-    let _worker_store = if !disposable {
-        let in_container = Path::new("/.dockerenv").exists();
-        match WorkerStore::open(&settings.common.data_dir, &settings.name, in_container) {
-            Ok((store, open_report)) => {
-                if open_report.ephemeral_name_warning {
-                    eprintln!(
-                        "warning: worker holds a key without .worker_id and name is an ephemeral container ID; generated client_id {}",
-                        open_report.client_id
-                    );
-                }
-                Some(store)
-            }
-            Err(error) => {
-                eprintln!("worker data initialization failed: {error}");
-                return ExitCode::FAILURE;
-            }
-        }
-    } else {
-        None
-    };
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

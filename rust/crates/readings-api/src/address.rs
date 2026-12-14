@@ -109,3 +109,21 @@ pub(super) fn mismatch(data: &Value, matches: &[&Value], worker: Option<i64>) ->
         None => Some(reason),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// N12 (#53 regression): expanded vs compressed IPv6 textual forms compare equal by parsed IpAddr.
+    #[test]
+    fn ipv6_expanded_and_compressed_forms_match_without_false_mismatch() {
+        let compressed: IpAddr = "2001:4860:4860::8888".parse().unwrap();
+        let resolved = json!(["2001:4860:4860:0000:0000:0000:0000:8888"]);
+        assert_eq!(verdict("node.example.com", compressed, &resolved), None);
+
+        // Different public IPv6 still produces a mismatch verdict
+        let other_resolved = json!(["2001:4860:4860::8844"]);
+        assert!(verdict("node.example.com", compressed, &other_resolved).is_some());
+    }
+}

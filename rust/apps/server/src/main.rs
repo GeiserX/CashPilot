@@ -5,7 +5,7 @@ mod demo;
 use axum::Router;
 use cashpilot_config::{Env, ServerSettings, check};
 use cashpilot_health::{Server, run_disposable};
-use cashpilot_store_server::{OpenOptions, ServerStore, restore_backup};
+use cashpilot_store_server::restore_backup;
 use ipnet::IpNet;
 use std::process::ExitCode;
 
@@ -17,6 +17,12 @@ fn main() -> ExitCode {
     if let Some(code) = restore_backup_command(&env) {
         return code;
     }
+    // N5: A bare start (without --disposable) must NOT open the store, create backups, or upgrade
+    // until B17b part3 adds the serve loop. Gate before check::server so data_dir stays untouched.
+    if !std::env::args_os().skip(1).any(|a| a == "--disposable") {
+        eprintln!("usage: cashpilot-server <check|restore-backup|--disposable>");
+        return ExitCode::from(64);
+    }
     // The start runs the same evaluation as check, so both refuse alike.
     let (report, settings) = check::server(&env);
     for finding in report.startup_lines() {
@@ -24,47 +30,6 @@ fn main() -> ExitCode {
     }
     let Some(settings) = settings else {
         return ExitCode::FAILURE;
-    };
-    let disposable = std::env::args_os().skip(1).any(|a| a == "--disposable");
-    // Hold _server_store (and its .migrate.lock) for the entire process lifetime (C1).
-    let _server_store = if !disposable {
-        let key_file = env.raw("CASHPILOT_ENCRYPTION_KEY_FILE");
-        let key_env = env.raw("CASHPILOT_ENCRYPTION_KEY");
-        let opts = OpenOptions {
-            key_file_env: key_file,
-            key_env,
-            allow_ephemeral_key: settings.allow_ephemeral_key,
-            accept_unreadable_credentials: settings.accept_unreadable_credentials,
-        };
-        match ServerStore::open(&settings.common.data_dir, opts) {
-            Ok((store, open_report)) => {
-                for warning in &open_report.key_warnings {
-                    eprintln!("warning: {warning}");
-                }
-                if !open_report.upgrade.removed_inert_keys.is_empty() {
-                    eprintln!(
-                        "removed inert config keys: {}",
-                        open_report.upgrade.removed_inert_keys.join(", ")
-                    );
-                }
-                if let Some(tok) = env
-                    .raw("CASHPILOT_UMBREL_SETUP_TOKEN")
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    && let Err(error) = store.seed_setup_token_if_no_users(tok)
-                {
-                    eprintln!("could not seed setup token: {error}");
-                    return ExitCode::FAILURE;
-                }
-                Some(store)
-            }
-            Err(error) => {
-                eprintln!("server data initialization failed: {error}");
-                return ExitCode::FAILURE;
-            }
-        }
-    } else {
-        None
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

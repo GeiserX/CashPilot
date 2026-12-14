@@ -334,3 +334,39 @@ impl Snapshot {
         result
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// N12 (#53 regression): extreme difficulty/hashrate values that overflow `difficulty * 2^32`
+    /// or `daily * 30` to infinity must not emit NaN/Inf or a bogus `"known"` estimate.
+    #[test]
+    fn btc_mining_estimate_overflow_does_not_emit_non_finite_estimate() {
+        let raw = json!({
+            "config": {},
+            "workers": [],
+            "deployments": [],
+            "earned": {},
+            "fx_rates": { "BTC": 60000.0 },
+            "pool_hashrate": {
+                "btcminer": {
+                    "hashrate_hs": 1.0e14,
+                    "measured_at": "2026-12-14T00:00:00Z"
+                }
+            },
+            "network_stats": {
+                "state": "known",
+                "source": "test",
+                "difficulty": 1.0e305,
+                "reward_btc_per_block": 3.125
+            }
+        });
+        let snap = Snapshot::new(raw);
+        let svc = json!({ "payment": { "currency": "BTC" } });
+        let est = snap.expected("btcminer", &svc, false);
+        assert_ne!(est["state"], json!("known"));
+        assert!(est.get("monthly_usd").is_none());
+    }
+}
