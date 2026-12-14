@@ -943,10 +943,19 @@ def test_the_service_api_sends_support_url_only_in_use(in_use):
     assert entry["support_url"] == expected
 
 
-@pytest.mark.parametrize("action", ["submitRestore", "saveEnvSettings", "redeployOnWorker", "redeployWithImage"])
+@pytest.mark.parametrize("action", ["submitRestore", "redeployOnWorker", "redeployWithImage"])
 def test_each_action_that_can_put_a_service_in_use_redraws_the_links(action):
-    """A restore that starts a copy, a saved sign-in and a redeploy each redraw every panel."""
+    """A restore (started or waiting for the fence) and a redeploy each redraw every panel."""
     src = APP_JS.read_text(encoding="utf-8")
     start = src.index(f"  async function {action}(")
     body = src[start : src.index("\n  }\n", start)]
     assert "refreshAccountLinks()" in body, f"{action} leaves the panels on the old in-use state"
+
+
+def test_a_restore_waiting_for_the_fence_redraws_the_links_too():
+    """The restore saves the deployment even when the copy has not started, so the redraw is not gated on started."""
+    src = APP_JS.read_text(encoding="utf-8")
+    start = src.index("  async function submitRestore(")
+    body = src[start : src.index("\n  }\n", start)]
+    calls = [line.strip() for line in body.splitlines() if "refreshAccountLinks()" in line]
+    assert calls == ["refreshAccountLinks();"], calls

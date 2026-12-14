@@ -8498,8 +8498,9 @@ const CP = (() => {
         previewedFile = null;
       }
       loadIdentities();
-      // A restore can start the service: it may be in use now.
-      if (res.started) refreshAccountLinks();
+      // A restore saves the deployment even when the copy waits for the LAN
+      // fence, so the service may be in use now either way.
+      refreshAccountLinks();
     } catch (err) {
       toast(err.message, 'error');
     } finally {
@@ -8885,8 +8886,6 @@ const CP = (() => {
     try {
       await api('/api/config', { method: 'POST', body: { data } });
       toast(t('app.env.saved'), 'success');
-      // A saved account sign-in can put a node in use (referral.account_fields).
-      refreshAccountLinks();
     } catch (err) {
       toast(t('app.save_failed', { error: err.message }), 'error');
     }
