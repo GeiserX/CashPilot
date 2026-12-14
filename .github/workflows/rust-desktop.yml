@@ -69,6 +69,7 @@ jobs:
           cargo check --locked -p cashpilot-desktop --features gui,headless
           cargo build --locked -p cashpilot-desktop --features gui
           cargo test --locked -p cashpilot-desktop --features gui
+          cargo test --locked -p cashpilot-desktop-runtime --features fault-injection
       - name: Verify the Linux archive, launch guard, setup, account review and daily chart navigation
         if: runner.os == 'Linux'
         run: |

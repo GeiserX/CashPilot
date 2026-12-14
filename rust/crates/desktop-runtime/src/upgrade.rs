@@ -117,6 +117,35 @@ pub struct UpgradeContext<'a> {
 }
 
 impl<'a> UpgradeContext<'a> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        app_dir: &'a Path,
+        custom_data_dir: Option<&'a Path>,
+        env: &'a BTreeMap<String, String>,
+        keychain: &'a dyn KeychainBackend,
+        helper: &'a dyn HelperManager,
+        current_exe: &'a str,
+        current_version: &'a str,
+        legacy_hostname: Option<&'a str>,
+        self_is_daemon: bool,
+    ) -> Self {
+        Self {
+            app_dir,
+            custom_data_dir,
+            env,
+            keychain,
+            helper,
+            current_exe,
+            current_version,
+            legacy_hostname,
+            self_is_daemon,
+            stop_timeout: DEFAULT_STOP_TIMEOUT,
+            stop_poll_interval: DEFAULT_STOP_POLL,
+            #[cfg(any(test, feature = "fault-injection"))]
+            fault: FaultPoint::None,
+        }
+    }
+
     pub fn default_stop_timeout() -> Duration {
         DEFAULT_STOP_TIMEOUT
     }

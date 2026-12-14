@@ -52,19 +52,17 @@ fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
     let env = current_env_map();
     let helper = OsHelperManager::new(&app_dir);
     let exe = current_exe_string();
-    let ctx = UpgradeContext {
-        app_dir: &app_dir,
-        custom_data_dir: data_dir,
-        env: &env,
-        keychain: &OsKeychain,
-        helper: &helper,
-        current_exe: &exe,
-        current_version: env!("CARGO_PKG_VERSION"),
-        legacy_hostname: None,
-        self_is_daemon: false,
-        stop_timeout: UpgradeContext::default_stop_timeout(),
-        stop_poll_interval: UpgradeContext::default_stop_poll(),
-    };
+    let ctx = UpgradeContext::new(
+        &app_dir,
+        data_dir,
+        &env,
+        &OsKeychain,
+        &helper,
+        &exe,
+        env!("CARGO_PKG_VERSION"),
+        None,
+        false,
+    );
     let report = run_preflight(&ctx);
     if json {
         if let Ok(out) = serde_json::to_string_pretty(&report) {
@@ -249,19 +247,17 @@ fn main() -> ExitCode {
             let env = current_env_map();
             let helper = OsHelperManager::new(&app_dir);
             let exe = current_exe_string();
-            let ctx = UpgradeContext {
-                app_dir: &app_dir,
-                custom_data_dir: launch.data_dir.as_deref(),
-                env: &env,
-                keychain: &OsKeychain,
-                helper: &helper,
-                current_exe: &exe,
-                current_version: env!("CARGO_PKG_VERSION"),
-                legacy_hostname: None,
-                self_is_daemon: false,
-                stop_timeout: UpgradeContext::default_stop_timeout(),
-                stop_poll_interval: UpgradeContext::default_stop_poll(),
-            };
+            let ctx = UpgradeContext::new(
+                &app_dir,
+                launch.data_dir.as_deref(),
+                &env,
+                &OsKeychain,
+                &helper,
+                &exe,
+                env!("CARGO_PKG_VERSION"),
+                None,
+                false,
+            );
             if let Err(err) = cashpilot_desktop_runtime::upgrade::run_upgrade(&ctx) {
                 eprintln!("CashPilotClub Desktop startup refused: {err}");
                 return ExitCode::FAILURE;

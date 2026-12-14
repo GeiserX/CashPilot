@@ -731,39 +731,42 @@ mod os_impl {
     }
 
     pub fn get(service: &str, account: &str) -> Result<Secret, KeychainError> {
-        let svc = service.to_owned();
-        let acct = account.to_owned();
-        run_rt(async move {
-            let ss = SecretService::connect(EncryptionType::Dh)
-                .await
-                .map_err(|e| KeychainError::Unavailable(format!("D-Bus Secret Service: {e}")))?;
-            let collection = open_linux_collection(&ss).await?;
-            if collection.is_locked().await.unwrap_or(false) {
-                collection
-                    .unlock()
+        linux_secret_service_get_via(service, account, |attrs| {
+            let owned_attrs: Vec<(String, String)> = attrs
+                .iter()
+                .map(|&(k, v)| (k.to_owned(), v.to_owned()))
+                .collect();
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| format!("tokio runtime: {e}"))?;
+            rt.block_on(async move {
+                let ss = SecretService::connect(EncryptionType::Dh)
                     .await
-                    .map_err(|e| KeychainError::LockedOrDenied(e.to_string()))?;
-            }
-            let attrs = HashMap::from([("service", svc.as_str()), ("username", acct.as_str())]);
-            let items = collection
-                .search_items(attrs)
-                .await
-                .map_err(|e| KeychainError::Unavailable(format!("search_items: {e}")))?;
-            let Some(item) = items.into_iter().next() else {
-                return Err(KeychainError::NotFound);
-            };
-            if item.is_locked().await.unwrap_or(false) {
-                item.unlock()
+                    .map_err(|e| format!("D-Bus Secret Service: {e}"))?;
+                let collection = open_linux_collection(&ss)
                     .await
-                    .map_err(|e| KeychainError::LockedOrDenied(e.to_string()))?;
-            }
-            let bytes = item
-                .get_secret()
-                .await
-                .map_err(|e| KeychainError::LockedOrDenied(e.to_string()))?;
-            let text = String::from_utf8(bytes)
-                .map_err(|e| KeychainError::InvalidEncoding(e.to_string()))?;
-            Ok(Secret::new(text))
+                    .map_err(|e| e.to_string())?;
+                if collection.is_locked().await.unwrap_or(false) {
+                    collection.unlock().await.map_err(|e| e.to_string())?;
+                }
+                let search_map: HashMap<&str, &str> = owned_attrs
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.as_str()))
+                    .collect();
+                let items = collection
+                    .search_items(search_map)
+                    .await
+                    .map_err(|e| format!("search_items: {e}"))?;
+                let Some(item) = items.into_iter().next() else {
+                    return Ok(None);
+                };
+                if item.is_locked().await.unwrap_or(false) {
+                    item.unlock().await.map_err(|e| e.to_string())?;
+                }
+                let bytes = item.get_secret().await.map_err(|e| e.to_string())?;
+                Ok(Some(bytes))
+            })
         })
     }
 
