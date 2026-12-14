@@ -44,7 +44,7 @@ Setup and configuration for every service CashPilot supports.
 | [Earn.fm](earnfm.md) | Residential IP preferred | Docker | $15 | active |
 | [EarnApp](earnapp.md) | Residential IP | Docker | $10 | active |
 | [Ebesucher](ebesucher.md) | Residential IP | App only | $2 | active |
-| [Honeygain](honeygain.md) | Residential IP | Docker | $20 | active |
+| [Honeygain](honeygain.md) | Residential IP | Docker | $20 (Honeygain mode / PayPal); $0.50 via JumpTask ($1 first payout) | active |
 | [IdlePay](idlepay.md) | Residential IP preferred | Docker | $10 | beta |
 | [IPRoyal Pawns](iproyal.md) | Residential IP | Docker | $5 | dead |
 | [MystNodes](mysterium.md) | — | Docker | 5 MYST | active |

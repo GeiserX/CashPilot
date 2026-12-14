@@ -1081,12 +1081,15 @@ honeygain.docker.env.HONEYGAIN_DEVICE_NAME.description:
 honeygain.earnings.notes:
   text: "Thay đổi theo vị trí. IP ở Mỹ/EU kiếm nhiều hơn. Tối đa 10 thiết bị mỗi tài khoản."
   source: "63596c227cd4"
+honeygain.payment.minimum_payout:
+  text: "$20 (chế độ Honeygain / PayPal); $0,50 qua JumpTask ($1 lần rút đầu)"
+  source: "1e567b42329d"
 honeygain.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"
 honeygain.cashout.notes:
-  text: "Tối thiểu $20 (20.000 credit). Hai lựa chọn: PayPal qua Tipalti, phí khoảng 15%, hoặc credit JumpTask không mất phí, trả vào ví JumpTask. Mỗi yêu cầu cần một mã 6 chữ số gửi qua email. Khoản thanh toán PayPal đầu tiên ở trạng thái \"waiting for details\" cho đến khi bạn đăng ký trên Tipalti qua liên kết họ gửi email. Liên kết đó chỉ dùng được một lần, nên hãy mở khi bạn có thể làm xong trong một lượt và có điện thoại bên cạnh: sau khi đặt mật khẩu, Tipalti yêu cầu bạn xác nhận số di động qua SMS (mã hết hạn trong vài phút), rồi hỏi họ tên, địa chỉ, quốc gia và ngày sinh, cùng địa chỉ PayPal của bạn. Tipalti thu $2.02 mỗi khoản thanh toán; hãy chọn USD để tránh phí quy đổi tiền tệ 1.9-3% của họ. Tiền đến trong vòng 2 ngày làm việc. Số dư rời khỏi tài khoản ngay khi bạn gửi yêu cầu, kể cả khi khoản thanh toán còn đang chờ Tipalti. Mỗi lần đăng nhập Tipalti sau đó đều gửi mã SMS mới, trừ khi bạn đánh dấu tùy chọn ghi nhớ thiết bị trong 30 ngày. Vào tháng 10 năm 2026, Tipalti không yêu cầu biểu mẫu thuế với một người nhận ở Tây Ban Nha."
-  source: "553463d96535"
+  text: "Có hai chế độ với mức tối thiểu riêng. Ở chế độ Honeygain, mức tối thiểu là $20 (20.000 credit), thanh toán về PayPal qua Tipalti (phí khoảng 15%) hoặc chuyển sang JumpTask. Ở chế độ JumpTask, thu nhập tích lũy thành credit JumpTask theo tỷ giá cố định (1.000 credit = $1,00) không mất phí chuyển từ Honeygain và rút qua GIFQ (redeem.gifq.com) dưới dạng thẻ quà tặng, ví trả trước hoặc tiền mã hóa (Bitcoin, Ethereum, Tron, USDC) từ $0,50 ($1 cho lần rút đầu; một số tùy chọn có mức tối thiểu cao hơn). Mỗi yêu cầu cần một mã 6 chữ số gửi qua email. Khoản thanh toán PayPal đầu tiên ở trạng thái \"waiting for details\" cho đến khi bạn đăng ký trên Tipalti qua liên kết họ gửi email. Liên kết đó chỉ dùng được một lần, nên hãy mở khi bạn có thể làm xong trong một lượt và có điện thoại bên cạnh: sau khi đặt mật khẩu, Tipalti yêu cầu bạn xác nhận số di động qua SMS (mã hết hạn trong vài phút), rồi hỏi họ tên, địa chỉ, quốc gia và ngày sinh, cùng địa chỉ PayPal của bạn. Tipalti thu $2.02 mỗi khoản thanh toán; hãy chọn USD để tránh phí quy đổi tiền tệ 1.9-3% của họ. Tiền đến trong vòng 2 ngày làm việc. Số dư rời khỏi tài khoản ngay khi bạn gửi yêu cầu, kể cả khi khoản thanh toán còn đang chờ Tipalti. Mỗi lần đăng nhập Tipalti sau đó đều gửi mã SMS mới, trừ khi bạn đánh dấu tùy chọn ghi nhớ thiết bị trong 30 ngày. Vào tháng 10 năm 2026, Tipalti không yêu cầu biểu mẫu thuế với một người nhận ở Tây Ban Nha."
+  source: "f8a2f1546e0b"
 honeygain.payout.notes:
   text: "Số dư do Honeygain giữ; rút theo yêu cầu."
   source: "cd21f1bead11"
