@@ -121,24 +121,24 @@ def test_no_duplicate_slugs():
 
 
 def test_repocket_container_env_keys():
-    """Regression for #82: the repocket/repocket image reads RP_EMAIL + RP_API_KEY.
+    """The repocket/repocket image the catalog pins reads RP_API_KEY and nothing else.
 
-    A prior 'audit' (PR #46) renamed these to REPOCKET_EMAIL/REPOCKET_PASSWORD to
-    match the earnings collector's auth model, which silently broke deployment —
-    the container ignores unknown env vars and logs 'User credentials are missing!'.
+    #82: a prior 'audit' (PR #46) renamed the keys to REPOCKET_EMAIL/REPOCKET_PASSWORD
+    to match the earnings collector's auth model, which silently broke deployment.
     The container env contract is independent of the collector's Firebase login.
+    The 1.1.x client of #82 also wanted RP_EMAIL. The 1.2.0 client (the pinned
+    digest) reads only RP_API_KEY: its Docker Hub page says "The container reads a
+    single credential, `RP_API_KEY`", and its binary has no RP_EMAIL string. A
+    required RP_EMAIL made every deploy ask for an email the container ignores.
     """
     repocket = SERVICES_DIR / "bandwidth" / "repocket.yml"
     with open(repocket) as f:
         data = yaml.safe_load(f)
     env_keys = {e["key"] for e in data["docker"]["env"]}
-    assert env_keys == {"RP_EMAIL", "RP_API_KEY"}, (
-        f"Repocket container env must be exactly RP_EMAIL + RP_API_KEY, got {env_keys}"
-    )
+    assert env_keys == {"RP_API_KEY"}, f"Repocket container env must be exactly RP_API_KEY, got {env_keys}"
     by_key = {e["key"]: e for e in data["docker"]["env"]}
     assert by_key["RP_API_KEY"]["secret"] is True, "RP_API_KEY must be marked secret"
     assert by_key["RP_API_KEY"]["required"] is True, "RP_API_KEY must be required"
-    assert by_key["RP_EMAIL"]["required"] is True, "RP_EMAIL must be required"
 
 
 def test_proxybase_container_contract():

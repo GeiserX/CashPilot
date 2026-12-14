@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "slug": "bytelixir",
+  "source": "web",
+  "currency": "USD",
+  "arguments": {},
+  "cases": [
+    {
+      "id": "success",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/",
+          "status": 200,
+          "text": "<span>$</span>1.23<span>45</span>"
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 1.2345
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/",
+          "status": 200,
+          "text": "<span>$</span>0.00<span>00</span>"
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0
+      }
+    },
+    {
+      "id": "login-redirect",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/",
+          "status": 200,
+          "text": "",
+          "final_path": "/login"
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "auth"
+      }
+    },
+    {
+      "id": "fallback-safe",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/",
+          "status": 200,
+          "text": "<html></html>"
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/api/v1/user",
+          "status": 200,
+          "json": {
+            "data": {
+              "balance": "1.50"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 1.5,
+        "warning": true
+      },
+      "context": {
+        "previous_balance": 1.25
+      }
+    },
+    {
+      "id": "fallback-lower",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/",
+          "status": 200,
+          "text": "<html></html>"
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/api/v1/user",
+          "status": 200,
+          "json": {
+            "data": {
+              "balance": "1.10"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "unread"
+      },
+      "context": {
+        "previous_balance": 1.25
+      }
+    },
+    {
+      "id": "fallback-no-history",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/",
+          "status": 200,
+          "text": "<html></html>"
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/api/v1/user",
+          "status": 200,
+          "json": {
+            "data": {
+              "balance": "1.10"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "unread"
+      }
+    },
+    {
+      "id": "fallback-zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/",
+          "status": 200,
+          "text": "<html></html>"
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/api/v1/user",
+          "status": 200,
+          "json": {
+            "data": {
+              "balance": 0
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "unread"
+      },
+      "context": {
+        "previous_balance": 0
+      }
+    }
+  ]
+}

@@ -19,16 +19,13 @@ redistribution game for **xBZZ** rewards.
        stake (this stake is **non-refundable**) plus a small amount of **xDAI**
        for transaction gas.
 
-    In Swarm's [July 2026 State of the Network report](https://www.ethswarm.org/blog/2026/swarm-state-of-the-network-july-2026/),
-    active staking nodes averaged **11.14 xBZZ per month** (under $1/month at
-    observed prices). Check current xBZZ prices and your electricity/VPS costs
-    before committing a non-refundable stake.
+    Check current xBZZ prices and your electricity/VPS costs before committing
+    a non-refundable stake.
 
 ## Earning Estimates
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $1 per node (July 2026 average: 11.14 xBZZ) |
 | Payout token | xBZZ (Gnosis Chain) |
 | Minimum payout | $0 (accrues to your node's address / chequebook) |
 | Payout frequency | Probabilistic redistribution rounds |

@@ -14,8 +14,6 @@ PacketStream is a peer-to-peer bandwidth marketplace where you can sell your unu
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $4 (estimate) |
-| Per | device |
 | Minimum payout | $5 |
 | Payout frequency | On request |
 | Payment methods | Paypal |

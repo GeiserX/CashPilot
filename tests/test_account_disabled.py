@@ -997,6 +997,8 @@ def _collect(
             patch.object(main.database, "get_config", alerts.get_config),
             patch.object(main.database, "set_config", alerts.set_config),
             patch.object(main.database, "upsert_earnings", AsyncMock()),
+            # A simulated login failure must not persist as the suite's last collection.
+            patch.object(main.database, "record_collection_attempt", AsyncMock()),
             patch.object(main.database, "record_alert", record),
             patch.object(main.database, "clear_alerts", alerts.clear),
             patch.object(main.database, "list_alerts", AsyncMock(return_value=[])),

@@ -1,0 +1,71 @@
+name: Rust compatibility references
+
+on:
+  pull_request:
+    paths:
+      - "rust/compat/**"
+      - ".github/workflows/rust-contracts.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  references:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: reviewed
+
+      # Keep the oracles separate so evolving catalogs and schemas on main
+      # cannot silently change the meaning of a recorded test case.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: c3c833f44ac80b9286c31cd9650ce6cd307e5ebf
+          path: server
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: GeiserX/CashPilot-Desktop
+          ref: 26eaf87ae58ee6db7867257ef38bd1bbe07abf74
+          path: desktop
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: GeiserX/umbrel-app-store
+          ref: 657a6c51632cdc074bc91709ff7f032eee3aed7b
+          path: umbrel
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: GeiserX/cashpilotclub-ha-addons
+          ref: eb7d191bbc03b06f5fbaba9881daa4363b72ebe5
+          path: addons
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: "python -m pip install --only-binary=:all: PyYAML==6.0.3"
+
+      - name: Check catalog escapes and Desktop DDL extraction
+        run: python reviewed/rust/compat/test_extractors.py
+      - name: Compare route metadata and detect synthetic drift
+        run: |
+          python reviewed/rust/compat/http/check.py --source server
+          python reviewed/rust/compat/http/negative.py --source server
+      - name: Exercise synthetic server databases and inspect Desktop migrations
+        run: python reviewed/rust/compat/storage/check.py --source server --desktop desktop
+      - name: Check fleet model and replay collector responses
+        run: |
+          python reviewed/rust/compat/fleet/check.py --source server --desktop desktop
+          python reviewed/rust/compat/collectors/check.py --source server --desktop desktop
+      - name: Compare catalog, overlays and localization
+        run: python reviewed/rust/compat/assets/check.py --source server --desktop desktop
+      - name: Check deployment interfaces and detect synthetic drift
+        run: |
+          python reviewed/rust/compat/install/check.py --source server --umbrel umbrel --ha addons
+          python reviewed/rust/compat/install/check.py --self-test
+      - name: Inventory defensive regression tests
+        run: python reviewed/rust/compat/safety/check.py --source server --desktop-source desktop

@@ -12,8 +12,6 @@ Sentinel is a Layer 1 Cosmos blockchain for decentralized VPN. Node operators se
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $30 (estimate) |
-| Per | node |
 | Minimum payout |  |
 | Payout frequency | Per session |
 | Payment methods | Crypto |

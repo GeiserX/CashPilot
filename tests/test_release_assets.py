@@ -408,9 +408,9 @@ def tagged_release(release):
     return release
 
 
-def _ship(release, *, fail_upload="", bundle_extra="first", bundle_sha=None):
+def _ship(release, *, fail_upload="", bundle_extra="first", bundle_sha=None, build=None, tag_commit=None):
     tmp_path, _ = release
-    checkout = _git(tmp_path, "rev-parse", "HEAD")
+    checkout = build or _git(tmp_path, "rev-parse", "HEAD")
     runner = tmp_path / "runner"
     assets = runner / "assets"
     assets.mkdir(parents=True, exist_ok=True)
@@ -430,6 +430,7 @@ def _ship(release, *, fail_upload="", bundle_extra="first", bundle_sha=None):
         TAG="v99.1.0",
         RELEASE_ID="10",
         GITHUB_SHA=checkout,
+        TAG_COMMIT=tag_commit or checkout,
         BUNDLE=str(bundle),
         FAIL_UPLOAD=fail_upload,
     )
@@ -552,6 +553,7 @@ def test_publish_job_resolves_one_release_id(release, state, expected):
         assert draft["id"] == "draft"
         assert draft["if"] == "!steps.release-state.outputs.id"
         assert ship["env"]["RELEASE_ID"] == "${{ steps.release-state.outputs.id || steps.draft.outputs.id }}"
+        assert ship["env"]["TAG_COMMIT"] == "${{ steps.tag.outputs.commit }}"
 
 
 def test_identical_assets_attested_at_another_commit_block_publication(tagged_release):
@@ -647,3 +649,31 @@ def test_a_leading_zero_tag_never_counts_as_a_release(release):
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert (tmp_path / "output").read_text().strip() == "any=true"
+
+
+def test_refreshing_a_draft_keeps_its_tag():
+    # A PATCH without tag_name turns a draft's tag into untagged-<hash>, and
+    # ship then refuses the release (v3.7.0 re-run, 2026-12-11).
+    run = _step("publish", name="Refresh notes on an existing draft")["run"]
+    assert '--field "tag_name=$TAG"' in run
+
+
+def test_release_assets_attestation_retries_then_fails_the_job():
+    first = _step("publish", id="attest")
+    second = _step("publish", id="attest-2")
+    last = _step("publish", id="attest-3")
+    assert first["continue-on-error"] is True
+    assert second["continue-on-error"] is True
+    assert "continue-on-error" not in last
+    assert first["uses"] == second["uses"] == last["uses"]
+    assert first["with"] == second["with"] == last["with"]
+    assert second["if"] == "steps.attest.outcome == 'failure'"
+    assert last["if"] == "steps.attest.outcome == 'failure' && steps.attest-2.outcome == 'failure'"
+    ship = _step("publish", name="Upload the assets, then check them as a user would")
+    # A failed try can still report a bundle-path it never wrote, so each
+    # candidate counts only when its own try succeeded, in try order.
+    assert ship["env"]["BUNDLE"] == (
+        "${{ (steps.attest.outcome == 'success' && steps.attest.outputs.bundle-path)"
+        " || (steps.attest-2.outcome == 'success' && steps.attest-2.outputs.bundle-path)"
+        " || (steps.attest-3.outcome == 'success' && steps.attest-3.outputs.bundle-path) }}"
+    )

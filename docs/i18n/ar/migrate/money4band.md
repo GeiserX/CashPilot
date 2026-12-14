@@ -1,5 +1,5 @@
 ---
-source_hash: 163a6b8b48f2
+source_hash: 2613ea1f8131
 ---
 # الانتقال من money4band { #moving-from-money4band }
 
@@ -73,7 +73,7 @@ CashPilot على إصدار money4band لديك.
 | `iproyalpawns` | IPRoyal Pawns | البريد الإلكتروني، كلمة المرور |
 | `packetstream` | PacketStream | CID |
 | `traffmonetizer` | Traffmonetizer | الرمز (token) |
-| `repocket` | Repocket | البريد الإلكتروني، مفتاح API |
+| `repocket` | Repocket | مفتاح API |
 | `earnfm` | Earn.fm | مفتاح API |
 | `proxyrack` | ProxyRack | مفتاح API، UUID الجهاز |
 | `proxylite` | ProxyLite | معرّف المستخدم |

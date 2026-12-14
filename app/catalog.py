@@ -17,6 +17,7 @@ import math
 import re
 import signal
 import sys
+import unicodedata
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -671,6 +672,8 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
         data.pop("daily_reward")
 
     collector = data.get("collector")
+    if isinstance(collector, dict) and not isinstance(collector.get("account_setting_optional", False), bool):
+        errors.append(f"{path.name}: collector.account_setting_optional must be a boolean")
     accrual = collector.get("accrual") if isinstance(collector, dict) else None
     if accrual is not None and (not isinstance(accrual, str) or accrual not in ACCRUAL_KINDS):
         # Fails closed: a typo must not quietly turn a pool's unpaid balance
@@ -1200,6 +1203,20 @@ def priority_key(service: dict[str, Any]) -> tuple[bool, int]:
     return (priority is None, priority if isinstance(priority, int) else 0)
 
 
+def catalog_order_key(service: dict[str, Any]) -> tuple[bool, int, str, bytes]:
+    """The order of the Catalog page: priority first, then category, then name.
+
+    filterCatalog in app/static/js/app.js sorts the page this way, and
+    tests/test_catalog_page_order_js.py checks that it matches this key. Use it
+    for any other list of the catalog, such as the onboarding sign-up step.
+    Ignore case and combining marks. Equal keys keep the catalog order.
+    """
+    name = unicodedata.normalize("NFD", str(service.get("name", "")).lower())
+    folded = "".join(c for c in name if not unicodedata.category(c).startswith("M"))
+    # JavaScript compares strings by UTF-16 code unit, including supplementary characters.
+    return (*priority_key(service), str(service.get("category", "")), folded.encode("utf-16-be"))
+
+
 def is_service_file(path: Path, root: Path | None = None) -> bool:
     """Whether a file under services/ is a service entry.
 
@@ -1700,13 +1717,23 @@ def service_strings(slug: str, locale: str | None) -> dict[str, str]:
     return {key[len(prefix) :]: translate(key, text, locale) for key, text in translatable_strings(svc).items()}
 
 
+# The catalog's monthly earnings estimate. What a service pays changes too often
+# for a fixed range to stay true, so no copy that leaves for a reader carries it.
+# The YAML and the schema keep the fields for now.
+ESTIMATE_FIELDS = ("monthly_low", "monthly_high", "per")
+
+
 def localized_service(service: dict[str, Any], locale: str | None) -> dict[str, Any]:
     """A deep copy of a service with every user-visible string in the locale.
 
-    Anything without a fresh translation keeps its English text, and every
-    other field is untouched, so the copy works wherever the original does.
+    Anything without a fresh translation keeps its English text. The earnings
+    estimate (ESTIMATE_FIELDS) is left out; every other field is untouched, so
+    the copy works wherever the original does.
     """
     out = copy.deepcopy(service)
+    if isinstance(out.get("earnings"), dict):
+        for field in ESTIMATE_FIELDS:
+            out["earnings"].pop(field, None)
     if match_locale(locale) == SOURCE_LOCALE:
         return out
     for key, container, k in list(_service_slots(out)):

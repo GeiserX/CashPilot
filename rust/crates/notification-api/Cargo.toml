@@ -1,0 +1,21 @@
+[package]
+name = "cashpilot-notification-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["json"] }
+cashpilot-notification-store = { path = "../notification-store" }
+cashpilot-notifications = { path = "../notifications" }
+chrono = { version = "0.4", default-features = false }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+cashpilot-store-server = { path = "../store-server" }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt"] }
+tower = { version = "0.5", features = ["util"] }

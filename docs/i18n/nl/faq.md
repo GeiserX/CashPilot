@@ -9,7 +9,7 @@ Diensten voor het delen van bandbreedte sturen over het algemeen legitiem verkee
 
 **Hoeveel kan ik verdienen?**
 
-De inkomsten lopen sterk uiteen, afhankelijk van locatie, internetprovider, aantal apparaten en welke diensten je draait. Het dashboard volgt je werkelijke inkomsten in de tijd, zodat je je opstelling kunt optimaliseren. Als ruwe richtlijn, en geen belofte: één thuisserver met 10 tot 15 diensten brengt ongeveer $30 tot $100 per maand op, en het kan minder zijn, tot nul. Meer servers, of GPU-rekenkracht, komen daarbovenop.
+De inkomsten lopen sterk uiteen, afhankelijk van locatie, internetprovider, aantal apparaten en welke diensten je draait. Het dashboard volgt je werkelijke inkomsten in de tijd, zodat je je opstelling kunt optimaliseren.
 
 **Kan ik het op een VPS of cloudserver draaien?**
 

@@ -1,0 +1,287 @@
+{
+  "scope": "Selected regression sources at two independent revisions. Each selector maps to [static declaration count, SHA-256 of the complete source file]. Zero marks a support file. Doc fragments match after whitespace normalization.",
+  "counts": "Count test functions and Test-class methods once, including async, skipped and parameterized declarations. Pytest collected case totals are unknown. Go counts include platform and lab builds and exclude subtests.",
+  "gaps": [
+    "The inventory covers selected files and classes. It cannot discover new tests, verify execution, or prove that a documented limitation has a matching automated test.",
+    "The gVisor installer exclusions and host prerequisites include documentation-only checks. Fixture hashes and lab scripts give no evidence of a working host, engine or hypervisor.",
+    "Desktop is a separate reference for fence, VM and secret storage behavior. The socket proxy, gVisor and log redaction selectors here cover CashPilot only."
+  ],
+  "rust_evidence": "Pending for every group. Before claiming parity, link each selector to a Rust test or retained integration test and record case-level results against both implementations, including failures, skips, platform and build constraints. Documented limits remain in force where coverage is missing.",
+  "CashPilot": {
+    "revision": "c3c833f44ac80b9286c31cd9650ce6cd307e5ebf",
+    "groups": {
+      "socket-proxy": {
+        "accept": "Keep the worker behind the pinned proxy in shipped Compose, with the one-shot migration exception. Preserve owner, bind, runtime, policy drift and update checks, refusal status and existing deployments. Report raw and mixed access accurately. The proxy cannot guarantee host isolation.",
+        "docs": {
+          "docs/security-layers.md": [
+            "The worker never holds the raw Docker socket in the shipped compose files.",
+            "an Unraid worker installed before the proxy template"
+          ],
+          "docs/security-defaults.md": [
+            "Not yet a root boundary.",
+            "It holds the raw socket only while it runs."
+          ]
+        },
+        "sources": {
+          "tests/test_socket_proxy.py": [107, "ec52ec57caf5f1ed80b81963baf09e05d05226e73598e88c358fbba54fa69976"],
+          "tests/test_docs_say_the_socket_proxy_holds_the_socket.py": [6, "73d1554b9d8ae85b1ec9cc0cf77f0c24ab92bf14d087376ac85724cb71fd286d"],
+          "tests/test_worker_boundary.py": [23, "b039aad56f61145fb496d6085f3fe4b19b4e4ecf483f6d4756570bbb1c5713d6"],
+          "scripts/proxy_policy_card_check.mjs": [0, "17da8052afe4c42634839b8f8a79f8a090a1af94bf8b596c3a25b9c2558446f9"],
+          "scripts/socket_proxy_live_test.sh": [0, "c28dc07b4bef26f1401edec53346be84c2ae98dc23bf0bcc566f89ad24f42621"],
+          "scripts/socket_proxy_live_driver.py": [0, "8b7f4fe14373bfdecc01c4e87c3cc75708e63d93a079766d84f84390bc994814"]
+        }
+      },
+      "lan-fence": {
+        "accept": "Match nftables and iptables fixtures and reconciliation, including IPv6 and fleet exits. Preserve upgrade, operator and off modes. Report Podman auto as unfenced and refuse forced isolation. Inconclusive results stay unknown. Enforce Mysterium placement, identity, stop and rollback rules including legacy migration. Keep untested platforms distinct from unsupported engines.",
+        "docs": {
+          "docs/isolation.md": [
+            "| unsupported | a Podman engine",
+            "with `CASHPILOT_ISOLATION=on`, deploys are refused",
+            "rootless Docker and Unraid are not tested yet"
+          ],
+          "docs/mysterium-fence.md": [
+            "isolation is unsupported on this worker"
+          ],
+          "docs/security-layers.md": [
+            "it is fenced only once you redeploy it"
+          ]
+        },
+        "sources": {
+          "tests/test_lan_fence.py": [182, "c86c5d47eb92ad06874ec581b7d759ef11aae13c4823804d721197177063d78c"],
+          "tests/test_lan_isolation.py": [27, "cf17eaf6d6c3918d0a9faa29a711b2255b89706dbe0baf0cdcf2aeb597da32ed"],
+          "tests/test_isolation_check.py": [78, "6dcd86d3916797692c2224e4e20878315831c25292676f8a61268cf530b2e6a3"],
+          "tests/test_container_network.py": [10, "ad2ad83e0f6a63c0d35c2987c7f23bfb6bb493a8d206157730c8fb1bcda2196f"],
+          "tests/test_mysterium_fenced.py": [177, "18617fa8e04bf360a1524fb8ed56bf5a777a6bc7c8f4faf058ba336395fc009f"],
+          "tests/test_mysterium_sudo_capabilities.py": [11, "aebc05911715d0dbafc63071300a0e7ff73605a72bb0a0d4c43c7e390ac1ebf4"],
+          "tests/test_onboarding_signup_and_ipv6_isolation.py::TestIPv6UlaAndLinkLocalIsolation": [6, "de4b783de33de0084cd4b5b337103bd0282fcff738bac172efe2cd117649a7b6"],
+          "tests/fixtures/lan_fence/ruleset.nft": [0, "0a156a5d5171de7f7854962b5bcc0a2b4becf024af3c4b90ff9e9aad598a7db5"],
+          "tests/fixtures/lan_fence/ruleset-reduced.nft": [0, "a1df5ec722dbf14e4336bd78f0102678dd987b93855bd4e257bb6ec0cae3a9cd"],
+          "tests/fixtures/lan_fence/ruleset.iptables.sh": [0, "c959f7b9bdd736af22f09f1376f3d7d6b9cf7ab5d0020a5fb666ceeb27a0fd79"]
+        }
+      },
+      "gvisor-and-layer-status": {
+        "accept": "Preserve opt-in runtime choice, pins, raw-socket variant, kernel and DNS checks and per-earner status. Reject unavailable or conflicting choices before replacement. Preserve Mysterium, GPU and routed-copy exclusions. Retain helper refusal on Unraid, Docker Desktop, rootless and snap Docker. Older workers report unknown. TestTheSecureVm also gates VM status.",
+        "docs": {
+          "docs/home-network-security.md": [
+            "The helper refuses Unraid, Docker Desktop, rootless Docker and the snap package"
+          ],
+          "docs/security-layers.md": [
+            "gVisor is therefore not routed",
+            "GPU miners",
+            "Mysterium",
+            "Bitping"
+          ]
+        },
+        "sources": {
+          "tests/test_gvisor_check.py": [23, "cb8047ff2bbabb6dc3a64cd2ab99fb22e7f41cecf2a3a3664e6928565eb71f0d"],
+          "tests/test_layers.py": [37, "e38edf486f00625394964421e69a1b50c84ee160e8bc94e23a3fb6e004552866"],
+          "tests/test_layers_ui.py": [72, "bdb6cf0cfbddb0705c6b07ad58c192d6f176cf490c78a16ae61e73713ab1eb1d"],
+          "tests/test_container_runtime.py": [16, "218e5f93e52fb75d0fa594c0f9429e273dbbc7b44274d78d919c6a4e302da5e2"],
+          "tests/test_optional_runtime.py": [15, "ab8463ec408d9307f55e6a392658056e8171e05f2fa4ca23d479510713697862"]
+        }
+      },
+      "secure-vm": {
+        "accept": "Keep Linux x86_64 KVM, init and IPv4 prerequisites. Preserve owner and worker authorization, command integrity, guard holds, proof freshness, lifecycle and failure recovery. Stale, offline and unreadable evidence cannot yield a healthy VM. See also tests/test_layers_ui.py::TestTheSecureVm.",
+        "docs": {
+          "docs/secure-vm.md": [
+            "An x86_64 Linux computer with KVM",
+            "systemd, or Unraid.",
+            "A UI address the computer can reach over IPv4"
+          ]
+        },
+        "sources": {
+          "tests/test_cashpilot_vm.py": [227, "ad8d43d18ddc22f2e96963d9133dc97d8fe642791bea0d64af21e9bc2a937503"],
+          "tests/test_secure_vm_ui.py": [34, "1dba66c81e1b81caf8eb2c9ec0ee5a921fdd552e50017349e96bdd70abbdd86d"],
+          "tests/test_secure_vm_worker.py": [20, "fc05a474f68922f3271e6594728b021b78fe435b7a71d61ee9a75166c82dd045"],
+          "tests/fixtures/cashpilot_vm/server_render.golden": [0, "e3df499eca010c3c8808d46608b6a6e2349e7df79f5bef34f88951f46db2f2f4"],
+          "tests/fixtures/cashpilot_vm/server_seed.golden": [0, "227979524e47faf8cc6c77628ba328a05b0447b92435588102739e4d66e28939"],
+          "tests/e2e/cashpilot_vm_kvm.sh": [0, "a5f23739092e2f3d62e152a90c4448507106673816768597623dc66ac2be13d8"]
+        }
+      },
+      "secret-storage": {
+        "accept": "Preserve key precedence and startup refusal, private storage, access controls, audit and backup behavior. Honor file-mode opt-in, documented exclusions and warnings, provisioning rollback and wallet recovery. Preserve plain-environment reporting where file mode cannot apply. Host root retains access.",
+        "docs": {
+          "docs/earner-secrets.md": [
+            "Custom services.",
+            "They always keep the plain environment.",
+            "a credential holds a NUL byte",
+            "Root on the host still reads the values."
+          ],
+          "docs/encryption-key.md": [
+            "refuses a key that reads nothing"
+          ]
+        },
+        "sources": {
+          "tests/test_secret_env.py": [29, "fdf591c11ce092ba0798ef3ce89e0b6f19fa393ca19ed82d9a7e960d45c853cb"],
+          "tests/test_secure_defaults.py": [12, "4d3be4506e12e6486d2f7e75e7ea45a3cc6eae70fa36970ca8c6e56f19179e08"],
+          "tests/test_encryption_key.py": [34, "9bc9adb0fccea2c3ee80efa22a38a55313ddabd88099fbb30cceaa47049fd78c"],
+          "tests/test_encryption_key_routes.py": [8, "7302dcad2f7e33f24c2f69c8377aeff5a14d612c3eb871563cbf3e8e653bec50"],
+          "tests/test_credential_storage_js.py": [39, "380d8b84f6022f8a50e65c59feba37db4273caad66f80e503a5ffa99e98669dc"],
+          "tests/test_credential_expiry.py": [21, "7395ca61b514c29615132746fa6a38193cec9c3ad2098a106a5dad43fdea62ea"],
+          "tests/test_credential_lifetime.py": [19, "78cdafe45f3aff174e8bab90048cb44adbe4ce47b67fb1aa10ac17dd489bdc05"],
+          "tests/test_wallet_seed_file.py": [55, "322e8f8b7fb5e6c4a7a1e4dc3960ef54454df89c103eae6285d13240bc41d5b6"],
+          "tests/test_state_backup.py": [47, "4f4938e8523e053cb370b0f98bbefd86cb8cc68ea5e5b862af76695668a0e831"],
+          "tests/test_worker_keys.py": [51, "5c1e5c0662ce3476bf3e5a06c9f3260c89d668363060bf6c456802c5eaa380b5"],
+          "tests/test_fleet_key.py": [13, "f3495dbddc416cb26474c5a3d5f3d9f96857619246a562ea33ebda117b3c2557"]
+        }
+      },
+      "redaction": {
+        "accept": "Preserve redaction in request and collector logs, exceptions, alerts, device identifiers and worker responses. Preserve authorized owner views and readable nonsecret diagnostics. Keep the tracked-file regression.",
+        "docs": {},
+        "sources": {
+          "tests/test_credentials_never_reach_the_log.py": [8, "2b83895019f06257742ac07f9446202d0e2999e146385fb8c7ac475eb85963cc"],
+          "tests/test_secrets_never_reach_the_request_log.py": [26, "81200d8a6ef720b7c1e295252e23a88c897ea82d9eb60316f41082f6c9df2fa9"],
+          "tests/test_device_id_masking.py": [25, "1e7537b24c32f73f71fac22cd9c343ffc9ff26fa6d1f36bd963416c0aeb34e42"],
+          "tests/test_audit_guards.py::TestWorkerCredentialsNeverReachAResponse": [4, "d2b47422a3f52721ff06f99253793ba57d6aeefe376af7b4e7df32c2663414b4"],
+          "tests/test_no_committed_credentials.py": [5, "7561bf4e8401d6f9b93d101c446ac032112e811b1682c7ba2b210634b5b216f9"]
+        }
+      }
+    }
+  },
+  "CashPilot-Desktop": {
+    "revision": "26eaf87ae58ee6db7867257ef38bd1bbe07abf74",
+    "groups": {
+      "lan-fence": {
+        "accept": "Keep Desktop mode resolution, Podman warnings and forced refusal, helper and network validation, fleet exits and gated starts. Preserve Windows-container restrictions and distinguish native behavior from the Docker bridge.",
+        "docs": {
+          "docs/configuration.md": [
+            "Podman is not fenced yet.",
+            "With isolation off, on Podman or with Windows containers",
+            "A native (no-Docker) Mysterium node is not on any bridge",
+            "Not tested on Docker Desktop itself, rootless Docker or Windows."
+          ]
+        },
+        "sources": {
+          "isolation_binding_test.go": [3, "d039ac35044ebcbd9b4d7d088bbed1c414526b247836a68ec28a3e35c7091b53"],
+          "isolation_help_test.go": [2, "fa5ee355bf54398e90f053cd9d888c1909701f7f3c14ffb883c15ac2a4919663"],
+          "fleet_exits_test.go": [9, "997097024476c812131a2877a031453c14b36f5a453c3ddeac9014746efd4306"],
+          "internal/runtime/lanfence_test.go": [31, "ac44504e49a3ea86110ca9f5a801e3afcc1205c5fc8ac44b586020cae4928af4"],
+          "internal/runtime/lanfence_exits_test.go": [12, "5c37ca3c8f8cf68ee75db21adce08d083ec848e5a18ef2b7961f77f1d3a3b2e5"],
+          "internal/runtime/lanfence_live_test.go": [1, "48ffcd5c46cefe58dfbd5c8463c1ba7778189e5ab6af9a1352485f5096db91b7"],
+          "internal/runtime/fence_gated_test.go": [12, "05e8c632ea44c542ddfa5193613e68dfac2e5f308a0c8e9137a6aed8b5fd9cbd"],
+          "internal/runtime/fence_gated_start_test.go": [16, "8367e4e6b0b85f5b1ad9df37d2825cd714b96d38e06c94a63cd01f359bd40aae"],
+          "internal/runtime/fence_gated_lock_test.go": [4, "835dba23507e215e2bd47abf9d051d52eb66e20c639327cae28b0a3adb74bb29"],
+          "internal/runtime/native_firewall_test.go": [13, "9659eea9a9325d3b1e701cc4b66f36f164627ccf92839582f8cb2c269e6c3a8e"],
+          "e2e/fence_gated_test.go": [6, "12e8f961c2e199210ccc9b96f10600fedc55c151c060f68b5b2cfb4950b1cde1"]
+        }
+      },
+      "secure-vm": {
+        "accept": "Keep platform gates, host-start refusal, placement, guard, proof and removal semantics. Preserve Windows edition, Hyper-V and Enhanced Session constraints and manual installation of earners. Platform-specific test declarations alone establish no platform support.",
+        "docs": {
+          "docs/secure-vm.md": [
+            "Windows 11 Home has no Hyper-V",
+            "Enhanced Session Mode Policy off",
+            "The Security page does not yet move earners into the VM"
+          ]
+        },
+        "sources": {
+          "app_securevm_media_test.go": [4, "eec76229dd97ef237762adfafa8e23d85df8ca6709d291c000890b3ca4633702"],
+          "securevm_gate_api_test.go": [2, "fb9c20578c11aa26b0ccb6a6502e0bbc6a7d42431b7a5135a9ff819b8fa0745c"],
+          "securevm_linux_test.go": [3, "534d483b894ab85adb1b8adaeadaad78504537088e90e5f759bb52895fb83619"],
+          "securevm_linuxdeps_test.go": [9, "033c40fb2414f2ab54a542869e68b513c477eba3834a2585fb2d0e85e977821c"],
+          "securevm_linuxlab_test.go": [2, "d8b47c74e515a4cf0f35180fc1bf00c7b6d27129b5a081e217370df63bf15e1f"],
+          "securevm_sweep_test.go": [55, "1b99ab930829b8b30b8b5f3aea6c84185a82f22497ef7c8262c0dfaf36f63f32"],
+          "securevm_sweep_unix_test.go": [3, "1f871ca1e1d2868280c897522320859ef7927b5920377664f662337fb483ef0a"],
+          "securevm_windows_test.go": [1, "789b9380d9034aa82bbb3b51d76ae36ad52b96882814ee7d10128793f8c9f201"],
+          "vm_guard_test.go": [7, "bfaeb044ecb771c99f2b001bc2b24557a8bb24cc785e37cce7df7613fda32a1a"],
+          "vm_inspect_test.go": [4, "d53d2baaec1ef6b906845357e52e9bde5eda55b67d8939d8836d51964f7c4822"],
+          "vm_setup_test.go": [7, "f33275fa9f446cee5a1c8c7282f32e4ebb2281f21ad5c327550a93961c3bc445"],
+          "internal/runtime/securevm_gate_test.go": [11, "1f19ad8e22e27ece6087f884932469956735e803ecd3f30fe0e7c060a5b40208"],
+          "internal/runtime/securevm_gate_branches_test.go": [1, "2e116ab2bae459eb1ca3fde5c631fa06e838670894b0ae66aa44236a33dfc888"],
+          "internal/store/securevm_placements_test.go": [2, "d3829f3a4dd42eecfe847ef9d58aa4b0ea77f95eb08ccaf0a6088ae71c878984"],
+          "internal/store/securevm_sweeps_test.go": [9, "9e408f8d66853801f789e7223531d3251279407957689beed541e2ff77344dac"],
+          "e2e/securevm_fake_test.go": [7, "08b3c1d9a442b8446e615135459348861866320300cd0833fa384a83056f834d"],
+          "internal/linuxvm/client_linux_test.go": [1, "dc9f17d09d216f5881a0b7c5a2ab07367c219d45d7ca3d6edc082c7b6d85c091"],
+          "internal/linuxvm/client_test.go": [14, "c91caf006fbc356b15e7d965e417e79271e8e65a342245b06183a205c22e92cf"],
+          "internal/linuxvm/engine_test.go": [16, "73dcd4e5c5690fdbe3c028e078c1dc8c4e673189bd48950f1ec6fb5834c6c3cf"],
+          "internal/linuxvm/fileid_test.go": [1, "f1f84e8ff7740281bfc2712210dc94c19c88dff5b07f0abd23c1500a2419b7fb"],
+          "internal/linuxvm/fixtures_test.go": [0, "ad14bc75a05aa58c1cd4cf30eff88bdd3ec0c38e7f80e8e90dc114740595388c"],
+          "internal/linuxvm/host_test.go": [5, "be4edbd4ae3b918d3b9380f405adf06fc158347a78b4a1c8a8b916d0166b77a9"],
+          "internal/linuxvm/parse_test.go": [7, "569d219b33bb1042dccd89cb072b3764e49b5bbcef46609c763a1c86b730378a"],
+          "internal/linuxvm/pins_test.go": [2, "514fbc126a41c0c454c6e2de501a14111c480eaede4f4febe99a5b08967a29e7"],
+          "internal/linuxvm/place_test.go": [38, "4cf7279715841f9b766bf4c54313616cae2932c2bbbe5a078fc891e870cf3318"],
+          "internal/linuxvm/root_test.go": [5, "c1d03fbcc62d1f6d85d9fbb27394d4810257b8fac9c5f7d4ca72b102f3533a2c"],
+          "internal/linuxvm/status_test.go": [14, "e7fb0adc1782d25bcc15f469d4aa9749c981e4566facaa1ccf4fb5bd0b346107"],
+          "internal/macvm/capture_test.go": [2, "2a670d97429060ea00e7ae6a8c530777bfdc19a26c3c45e615876f1ee8f41eb8"],
+          "internal/macvm/guard_test.go": [28, "116452c100257f087748040cd202e40c02c81ef257fe526421e5f57985248789"],
+          "internal/macvm/instances_test.go": [17, "25d918235b8e979c76d952ec21912e0a61e25b8f33a70aeeb58bdd68e6647ead"],
+          "internal/macvm/parse_test.go": [20, "316bcbeabcea49823183344762bd0b2cb1d4ec5088948d3d5f12fe007c35d959"],
+          "internal/macvm/remove_name_test.go": [1, "7e88c44729d561b6f3e14acb1d11342b403e12537a8a7519557e0b15ce3322d9"],
+          "internal/winvm/answer_test.go": [3, "98573da2b02e73f88a56874b3146beea3949615c61c28eca426d3bae48772ee8"],
+          "internal/winvm/bootstrap_other_test.go": [0, "eb39a21c30516e69c8e477a1402b0de10aeb3d1a371c629cc6ca161e90c9f312"],
+          "internal/winvm/bootstrap_test.go": [2, "8fbd0b782c719236035db45b3715bcbd95626e3f51b626d708b96ad080aa6cfc"],
+          "internal/winvm/bootstrap_windows_test.go": [2, "25d68f344890a100d30634b9c9fed2d072d8b26b2d9d1e2e65a54f1976b28f99"],
+          "internal/winvm/build_guards_test.go": [9, "c3744b1d26920a55f97d10e433c8933f8020297f800c18fe9571c5e93d0550b9"],
+          "internal/winvm/build_test.go": [20, "fab191b8b3c0357418736bc923120e367ff63dee72411380a885899e46d70403"],
+          "internal/winvm/counters_test.go": [1, "be411a7c957fa092e51a8fadaf9165754573859d5823bfd81d612fab93b67a2c"],
+          "internal/winvm/diff_test.go": [9, "d5d3f91083dc8f83dab7701f246f158c5f68176d7969d5e27c3076fcbc6e1170"],
+          "internal/winvm/dockerguide_test.go": [15, "7c81f5cc5ae49173284c05f6b656246c57f4e01d33d7eca3e6a53815db860fa1"],
+          "internal/winvm/echo_test.go": [3, "22a775894337fde3284488da0f6350e7c25af942a715e2b651fc032d5152f5a9"],
+          "internal/winvm/engine_test.go": [18, "a1aa96ccaa32d909198ae49ea510373ee16fb98275ff75e4d6e89130ef755c44"],
+          "internal/winvm/export_test.go": [0, "56b4f8ee8542b8dfcb2ad4f73ff422e4d9a0283011b1522885ee552dcf2b4447"],
+          "internal/winvm/guard_test.go": [46, "1d61c2b395874619e3d14dc26ee25e0bcafe274c7b2f3674c5b3ab8b96c0e047"],
+          "internal/winvm/guest_test.go": [2, "ae9ccde9e17ee2e580f4f859f200579cfbd38e38f8c0186a2e4ff3013f4e482c"],
+          "internal/winvm/host_script_dir_acl_windows_test.go": [1, "c71ab4aaa731045bbfdac1cf81ab3a65d22f931f2736eb9cd49b277fd21ccb16"],
+          "internal/winvm/host_script_dir_test.go": [1, "6329bb94ce6904f5af450e1233c69bc897f7c48eca86bd6bbd556ed4b6c4d5ac"],
+          "internal/winvm/host_script_dir_windows_test.go": [1, "b658606a07c1e646c52009679f06917c1b90ec56fb4c2d742282ef6a80fb77af"],
+          "internal/winvm/hvsock_loop_test.go": [1, "2018e28baa5836415bcd06520069fa7a9b5b5ca0edf9f070c860f6a97504054e"],
+          "internal/winvm/hyperv_build_ps_test.go": [30, "66121184fd0bb6a03deed9150e8af4da4f8a3866b2c1738b7d6b33ad6bddea6f"],
+          "internal/winvm/hyperv_ps_test.go": [15, "f74fd5d54829a01898c66f70ca9c82781bbd7384cf1cffbb5b658a136d27dca3"],
+          "internal/winvm/hyperv_windows_test.go": [3, "d4e0d3d5c26a0156e1209c9853868584465f7de36d19918cdb198a0d8d2e9bf6"],
+          "internal/winvm/iso_mount_test.go": [1, "0711311c5ba3d257c51adc45dff39da57362d3f3daf6ab17e36d2066ac1507cc"],
+          "internal/winvm/lab_lab_test.go": [1, "ce5a0b4944735a98e0abd6fa1f0fad1ced32547fc51b8762ef5fdadcb9afd274"],
+          "internal/winvm/lab_product_test.go": [1, "74852c277e9ca19bf0a9e0106a82f95fd9838659b77d493945a2aae38e1c88f5"],
+          "internal/winvm/names_test.go": [1, "f01a637941caf8dc6f21296a895dc416209ded276313ce54dfe872c67725f558"],
+          "internal/winvm/networks_test.go": [4, "4e71bfee6d3ca108af261332dfb856d50f09cecdf339ee08727374cac8db0bf8"],
+          "internal/winvm/ownip_test.go": [5, "602952622c33a1c1a709549478d82c3cb7c02094f070814eeb8a724e5234b509"],
+          "internal/winvm/plan_test.go": [12, "2fd4ec24dfd10ad4c88a53ca397be5a4477e5213033ce52e3f56d548f7d43721"],
+          "internal/winvm/preflight_test.go": [11, "8537a8f5cfe2e663b1392e50b22cba632c0c5d76b7035f1cc86834190a389a18"],
+          "internal/winvm/prefs_test.go": [4, "2956abb6bfe1b79b5dd8cbc8b26828b3bee6d73bd745310e3a94f64317bc0dac"],
+          "internal/winvm/probe_test.go": [17, "d1f4ec3e550633318275c224aed55c86b527d3c8d4310693655af8f0a457ffd6"],
+          "internal/winvm/probe_windows_test.go": [4, "7de93aeecca1f272bdc3a179b43513961a2d44a5745465ef3dfe666615857084"],
+          "internal/winvm/probe_wmi_test.go": [1, "7587adcd0e963726eb02239bda48a1dc59a0f3bb63caf0eb6c151d05616d820e"],
+          "internal/winvm/proof_test.go": [12, "c07a899780ae7596f26c441f2c070d79745d9947e3974b15f5d335048c8b20ec"],
+          "internal/winvm/remove_ownership_test.go": [4, "ec3e4cc3e9fefc1a757dbe4c5facb62c0c884f993e6b19a2ea07bb8621918746"],
+          "internal/winvm/remove_ps_test.go": [14, "f18add35883fd182bcbacc9dd6d637a00d060589ac7d1132ebded14815d1e746"],
+          "internal/winvm/remove_test.go": [28, "426bf1097ae58e99623fd407e547be2c6bff887c36cd413b53bafa87a39f6010"],
+          "internal/winvm/round6_test.go": [8, "2a61c2a6fe539c4b80ef14e55492518f79667ddbe8696a556fa891d186b4cb2d"],
+          "internal/winvm/routes_test.go": [12, "b4f257ad2738607706ceccb1d6a97225ff288fe1f2f7c5ca22b4ce33f9f00703"],
+          "internal/winvm/script_pins_test.go": [1, "a3d2d8b482f3d6b3e8a6a14af71d611b20f6c60218fa09dd458b8fad7be9f3ec"],
+          "internal/winvm/securefile_test.go": [3, "01142d9e85489ce3bcf4bab5f389d30b5d04e64da1529a6640fda018b5f515f1"],
+          "internal/winvm/securefile_windows_test.go": [1, "0eb7727733fef1bd25242b12081a8b78ebf3900193cbd7930ccd4fffd8d403af"],
+          "internal/winvm/setupsteps_test.go": [13, "0de9bef33db9648140aea9da36cbdb13017ba4ce910d8f63fb24295b24f30051"],
+          "internal/winvm/setupsteps_windows_test.go": [5, "080cdfefa19297672da3edc5fad7bcd93e41de20aa31ef0e94d72cca25e5dacc"],
+          "internal/winvm/status_test.go": [6, "20e368c669fbfa29baf2c4561d02910cf58e32bfa3729db2e9ca6b57709fa8b6"],
+          "internal/winvm/vm_folder_windows_test.go": [2, "1a2333670721c7995559d46e79753997c29b770820347c66739f3c9880d9f405"],
+          "internal/winvm/wim_test.go": [2, "9785ab45506d5dbd689c4a8c1f7f0b2bb2f2d7a700b52b45c54c8889c1c9673a"]
+        }
+      },
+      "secret-storage": {
+        "accept": "Preserve presence-only views, keychain and file fallback distinctions, credential ordering, file-mode exclusions and wallet retention and scrubbing. A locked keychain must not trigger replacement of an existing key.",
+        "docs": {
+          "docs/configuration.md": [
+            "when no keychain is available they fall back",
+            "If the keychain is present but locked or denies access",
+            "Custom services always keep the plain environment"
+          ]
+        },
+        "sources": {
+          "app_credentials_test.go": [5, "aab3e4486737f3d3723f2523ec5d52c773957f09ce7959c74721755ad13ee981"],
+          "deploy_credentials_test.go": [2, "207d72ca387fd44f99944b7629f92db9927cffb495152c04f58833e0ebe25c13"],
+          "worker_credentials_order_test.go": [2, "5fea25adaad7a7c82fe0d4f12a51da17e4ae2b11ed22a819a734688024cf2301"],
+          "keyring_test.go": [0, "6ef787afd0646002ad13c55007c3f691ccae81c55242ac72779c3c98a78303d2"],
+          "internal/config/config_test.go": [23, "f859775eadb5cb426a052951d553ab2804a97e17f8a15419f024e3d4292cdb2f"],
+          "internal/config/securevm_passwords_test.go": [2, "7279696c37cd0a674bc93a715257ca0e6905b467aa151c1dc1e6f37a04e4777e"],
+          "internal/secretshim/secretshim_test.go": [6, "f14f600c4f7a67add076b486218c3df8b45d7c3199c5e059de4babe73edc0175"],
+          "internal/store/scrub_test.go": [3, "8e2c8bef2dd624f49f7c91e7e3f183c9d051e7bdb4ab5be83bdaf4305d11fa04"],
+          "internal/runtime/secretenv_test.go": [8, "61ce38b85d19f79a7e2662a436c333ff1375b3291d4794e3a9c4c711ef857ec3"],
+          "internal/runtime/secretenv_live_test.go": [1, "468bec0697f33e9c0f780be74927144cbebc62985498f4bda86814e4df78780a"],
+          "internal/runtime/seedfile_test.go": [9, "4b705531428d7191f2b0d6112516b1829bc0f713218c643e260e795377ada3a7"],
+          "internal/runtime/seedfile_deploy_test.go": [4, "f0accdb4a935bba106f50e871ad379fd92dd23f2c40f8d911bed4f24f084fa01"],
+          "internal/runtime/seedfile_errors_test.go": [14, "3266a15ee14ef22e86bb09c3a3ed8fa39ab577e2b2900b284ca80d23c99664de"],
+          "internal/runtime/seedfile_live_test.go": [1, "21fa17171716344a726ed5b354c7b1a96f59ce442a01ece6fa24d8e8f884f640"]
+        }
+      }
+    }
+  }
+}

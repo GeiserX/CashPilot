@@ -12,13 +12,11 @@ io.net is a decentralized GPU network for AI/ML workloads. Aggregates idle GPUs 
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $500 (estimate) |
-| Per | GPU |
 | Minimum payout |  |
 | Payout frequency | Epoch-based |
 | Payment methods | Crypto |
 
-> Requires NVIDIA GPU with 8GB+ VRAM. RTX 4090 claims of $500-1000/mo (likely lower in practice).
+> Requires NVIDIA GPU with 8GB+ VRAM.
 
 ## Requirements
 

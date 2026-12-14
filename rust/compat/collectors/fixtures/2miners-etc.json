@@ -1,0 +1,148 @@
+{
+  "version": 1,
+  "slug": "2miners-etc",
+  "source": "web",
+  "currency": "ETC",
+  "arguments": {
+    "address": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "cases": [
+    {
+      "id": "success",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/accounts/0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": 200,
+          "json": {
+            "stats": {
+              "balance": 48277005,
+              "immature": 459255,
+              "paid": 17,
+              "lastShare": 1799999999
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0.048277005
+      }
+    },
+    {
+      "id": "one-unit-stale",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/accounts/0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": 200,
+          "json": {
+            "stats": {
+              "balance": 1,
+              "lastShare": 1799900000
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 1e-09,
+        "warning": true
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/accounts/0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": 200,
+          "json": {
+            "stats": {
+              "balance": 0,
+              "lastShare": 1799999999
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0
+      }
+    },
+    {
+      "id": "unseen-http",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/accounts/0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": 404,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "unknown",
+        "balance": null,
+        "error_kind": null
+      }
+    },
+    {
+      "id": "unseen-history",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/accounts/0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": 200,
+          "json": {
+            "stats": {
+              "lastShare": 0,
+              "balance": 0
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "unknown",
+        "balance": null,
+        "error_kind": null
+      }
+    },
+    {
+      "id": "missing-time",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/accounts/0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": 200,
+          "json": {
+            "stats": {
+              "balance": 0
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
+      "id": "pool-denied",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/accounts/0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "status": 403,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "transient"
+      }
+    }
+  ],
+  "now_unix": 1800000000
+}

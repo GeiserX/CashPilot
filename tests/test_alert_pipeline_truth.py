@@ -184,7 +184,7 @@ class TestPayoutPromptIsPushed:
     def test_a_fresh_payout_prompt_is_pushed(self):
         out, sends = self._detect(record_returns=True)
         assert out is not None and out["kind"] == "payout"
-        assert sends == [("CashPilot: storj balance dropped — was this a payout?", "payout", "storj")]
+        assert sends == [("CashPilotClub: storj balance dropped — was this a payout?", "payout", "storj")]
 
     def test_a_deduped_payout_prompt_is_not_pushed(self):
         # Negative control: inside the cooldown the bell entry still returns,

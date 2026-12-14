@@ -847,7 +847,7 @@ def test_the_closed_port_check_finds_a_detached_particle_and_a_cjk_gap():
 def test_a_port_that_stopped_after_it_opened_is_not_said_to_have_never_opened():
     """listener_failed also covers a fleet server that ran and then stopped."""
     eid = "5a2fe1db0c" + "a" * 54
-    error = "the fleet server stopped; restart CashPilot to open it again"
+    error = "the fleet server stopped; restart CashPilotClub to open it again"
     text = _render_identity_block(
         {"state": "listener_failed", "endpoint_id": eid, "short": eid[:10], "port": 8443, "error": error}
     )
@@ -1239,7 +1239,7 @@ async def test_a_lock_another_process_holds_closes_the_port_in_bounded_time(tmp_
         assert s["state"] == "listener_failed", s
         # The setup thread itself ended with the lock error, well before SETUP_TIMEOUT.
         assert f"another process has held its lock file {lock}" in s["error"], s
-        assert "Stop any other CashPilot that uses this data folder, then restart CashPilot" in s["error"]
+        assert "Stop any other CashPilotClub that uses this data folder, then restart CashPilotClub" in s["error"]
         assert elapsed < 2.0, elapsed
         assert fl.server is None
         # Not the "lock file unusable" path, which would still read or link a key.
@@ -1301,7 +1301,9 @@ def test_without_the_lock_files_are_only_read_or_linked(tmp_path, monkeypatch):
         fleet_tls.load_identity(tmp_path)
     # The message says what to do, not only what is missing.
     lock = tmp_path / ".fleet_tls.lock"
-    assert raised.value.strerror.endswith(f"Fix the owner of {lock} or delete it, then restart CashPilot"), raised.value
+    assert raised.value.strerror.endswith(f"Fix the owner of {lock} or delete it, then restart CashPilotClub"), (
+        raised.value
+    )
     assert not (tmp_path / ".tls_chain.pem").exists()
     # A new identity is still published by hard link, which never replaces one.
     fresh = tmp_path / "fresh"

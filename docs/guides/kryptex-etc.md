@@ -14,7 +14,6 @@ Mine Ethereum Classic (ETC) with SRBMiner-Multi on one NVIDIA GPU with at least 
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $1 (estimate) |
 | Payout methods | crypto |
 | Minimum payout | 0.00001 BTC via Lightning (other methods vary) |
 
@@ -46,7 +45,7 @@ Mine Ethereum Classic (ETC) with SRBMiner-Multi on one NVIDIA GPU with at least 
 
 Kryptex's own [ETC guide](https://pool.kryptex.com/en/articles/how-to-mine-etc-en) says ETC mining needs ASICs, and that mining it on graphics cards is useless because of the network's high difficulty.
 
-Our estimate, from the network hashrate, block reward and ETC price on 2026-12-09: a card that does 60 MH/s earns about 0.004 ETC a day. That is about $0.02 a day, or about $0.57 in 30 days, before the 1% pool fee, the 0.65% miner fee and electricity. The card's electricity will usually cost more than that. Kryptex Ravencoin or Ergo use the same image and the same GPU; see [Kryptex Pool coins](../mining.md#kryptex-pool-coins).
+Kryptex Ravencoin or Ergo use the same image and the same GPU; see [Kryptex Pool coins](../mining.md#kryptex-pool-coins).
 
 ## GPU memory
 

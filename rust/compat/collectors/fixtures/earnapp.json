@@ -1,0 +1,224 @@
+{
+  "version": 1,
+  "slug": "earnapp",
+  "source": "web",
+  "currency": "USD",
+  "arguments": {},
+  "cases": [
+    {
+      "id": "success",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/sec/rotate_xsrf",
+          "status": 200,
+          "json": {}
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/money",
+          "status": 200,
+          "json": {
+            "balance": 1.23
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 1.23
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/sec/rotate_xsrf",
+          "status": 200,
+          "json": {}
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/money",
+          "status": 200,
+          "json": {
+            "balance": 0
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0
+      }
+    },
+    {
+      "id": "missing-or-invalid",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/sec/rotate_xsrf",
+          "status": 200,
+          "json": {}
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/money",
+          "status": 200,
+          "json": {
+            "balance": null
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
+      "id": "denied",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/sec/rotate_xsrf",
+          "status": 200,
+          "json": {}
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/money",
+          "status": 401,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "auth"
+      }
+    },
+    {
+      "id": "outage",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/sec/rotate_xsrf",
+          "status": 200,
+          "json": {}
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/money",
+          "status": 503,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "transient"
+      }
+    },
+    {
+      "id": "provider-error",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/sec/rotate_xsrf",
+          "status": 200,
+          "json": {}
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/money",
+          "status": 200,
+          "json": {
+            "error": "offline"
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": null
+      }
+    },
+    {
+      "id": "device-missing",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/sec/rotate_xsrf",
+          "status": 200,
+          "json": {}
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/money",
+          "status": 200,
+          "json": {
+            "balance": 1.23
+          }
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/devices",
+          "status": 200,
+          "json": [
+            {
+              "uuid": "a"
+            }
+          ]
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 1.23,
+        "unlinked_devices": [
+          "b"
+        ]
+      },
+      "context": {
+        "device_ids": [
+          "b",
+          "a"
+        ]
+      }
+    },
+    {
+      "id": "devices-unknown",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/sec/rotate_xsrf",
+          "status": 200,
+          "json": {}
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/money",
+          "status": 200,
+          "json": {
+            "balance": 1.23
+          }
+        },
+        {
+          "method": "GET",
+          "path_suffix": "/devices",
+          "status": 503,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 1.23,
+        "unlinked_devices": null
+      },
+      "context": {
+        "device_ids": [
+          "a"
+        ]
+      }
+    }
+  ]
+}

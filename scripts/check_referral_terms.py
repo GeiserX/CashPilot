@@ -256,7 +256,10 @@ def format_report(results: list[CheckResult], *, baseline_missing: bool = False)
             "This run's fingerprints start a new baseline.",
             "",
         ]
-    if not changed and not gone and not baseline_missing:
+    if not results:
+        lines.append("No referral or terms URLs were checked.")
+        lines.append("")
+    elif not changed and not gone and not baseline_missing:
         if transient:
             lines.append("No removals or changes detected, but some checks were inconclusive (see below).")
         else:

@@ -1,5 +1,5 @@
 ---
-source_hash: 163a6b8b48f2
+source_hash: 2613ea1f8131
 ---
 # money4band에서 옮겨 오기 { #moving-from-money4band }
 
@@ -71,7 +71,7 @@ JSON 파일을 우선 사용하십시오. `.env`에서는 Docker Compose가 따�
 | `iproyalpawns` | IPRoyal Pawns | 이메일, 비밀번호 |
 | `packetstream` | PacketStream | CID |
 | `traffmonetizer` | Traffmonetizer | 토큰 |
-| `repocket` | Repocket | 이메일, API 키 |
+| `repocket` | Repocket | API 키 |
 | `earnfm` | Earn.fm | API 키 |
 | `proxyrack` | ProxyRack | API 키, 기기 UUID |
 | `proxylite` | ProxyLite | 사용자 id |

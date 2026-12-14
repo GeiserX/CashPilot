@@ -255,7 +255,7 @@ class TestAStallIsAnAlert:
         for _ in range(3):
             alerts.run(_live_rows(*STALLED))
         assert list(alerts.rows) == [SUBJECT]
-        assert alerts.titles == ["CashPilot: Honeygain on charlie carries almost no traffic"]
+        assert alerts.titles == ["CashPilotClub: Honeygain on charlie carries almost no traffic"]
         message = alerts.rows[SUBJECT]
         assert "Honeygain on charlie" in message and "12 hours" in message
         assert "0.3 MB an hour" in message and "27.5 MB an hour" in message
@@ -416,5 +416,5 @@ class TestTheDashboardSaysSo:
 
 def test_stall_numbers_are_plain_mb():
     title, message = main._stall_text("Honeygain", "charlie", Stall(sent=0.04 * MB, peers=31.26 * MB), 12)
-    assert title == "CashPilot: Honeygain on charlie carries almost no traffic"
+    assert title == "CashPilotClub: Honeygain on charlie carries almost no traffic"
     assert "under 0.1 MB an hour" in message and "31.3 MB an hour" in message

@@ -14,8 +14,6 @@ Spide is a bandwidth-sharing service that lets you monetize unused internet band
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $3 (estimate) |
-| Per | device |
 | Minimum payout | $5 |
 | Payout frequency | On request |
 | Payment methods | Crypto |

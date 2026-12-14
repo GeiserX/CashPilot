@@ -56,10 +56,7 @@ class TestMoney4bandJson:
         }
         assert rows["bitping"]["env"]["BITPING_EMAIL"] == "bp@example.com"
         assert rows["earnapp"]["env"] == {"EARNAPP_UUID": "sdk-node-0123456789abcdef0123456789abcdef"}
-        assert rows["repocket"]["env"] == {
-            "RP_EMAIL": "rp@example.com",
-            "RP_API_KEY": "11111111-2222-4333-8444-555555555555",
-        }
+        assert rows["repocket"]["env"] == {"RP_API_KEY": "11111111-2222-4333-8444-555555555555"}
         assert rows["proxyrack"]["env"]["UUID"].startswith("ABCDEF")
         assert rows["proxylite"]["env"] == {"USER_ID": "123456"}
         assert {r["state"] for s, r in rows.items() if s in ("honeygain", "earnapp", "repocket", "bitping")} == {
@@ -234,7 +231,7 @@ class TestCashFactory:
 
     def test_quotes_and_inline_comments_are_read_like_compose(self):
         rows = _rows(_preview(_files("cashfactory/.env.sample")))
-        assert rows["repocket"]["env"]["RP_EMAIL"] == "rp@example.com"
+        assert rows["repocket"]["env"]["RP_API_KEY"] == "11111111-2222-4333-8444-555555555555"
         assert rows["traffmonetizer"]["env"]["TRAFFMONETIZER_TOKEN"] == "fake-token-traffmonetizer"
         assert rows["honeygain"]["env"]["HONEYGAIN_PASSWORD"] == "fake-pass-honeygain"
 
@@ -287,10 +284,16 @@ class TestInternetIncome:
         assert any("1 more device" in n for n in preview["notices"])
         assert "fedcba" not in json.dumps(preview["rows"])
 
-    def test_a_required_field_the_tool_never_had_is_asked_for(self):
-        row = _rows(_preview(_files(*self.FILES)))["repocket"]
-        assert _field(row, "RP_EMAIL")["state"] == "missing"
+    def test_a_required_field_not_in_the_files_is_asked_for(self):
+        row = _rows(_preview(_files("internetincome/properties.conf")))["proxyrack"]
+        assert _field(row, "UUID")["state"] == "missing"
         assert row["state"] == "missing_fields"
+
+    def test_repocket_comes_over_from_the_api_key_alone(self):
+        """The Repocket image reads RP_API_KEY only, so InternetIncome's key is all it needs."""
+        row = _rows(_preview(_files(*self.FILES)))["repocket"]
+        assert row["state"] == "ready"
+        assert row["env"] == {"RP_API_KEY": "11111111-2222-4333-8444-555555555555"}
 
     def test_blank_values_and_false_switches_are_off(self):
         preview = _preview(_files("internetincome/template.conf"), "internetincome")
@@ -375,8 +378,9 @@ class TestValues:
 
     def test_a_typed_value_fills_a_missing_field_and_is_checked(self):
         files = _files("internetincome/properties.conf")
-        good = _rows(_preview(files, extra={"repocket": {"RP_EMAIL": "rp@example.com"}}))["repocket"]
-        assert good["state"] == "ready" and good["env"]["RP_EMAIL"] == "rp@example.com"
+        uuid = "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789"
+        good = _rows(_preview(files, extra={"proxyrack": {"UUID": uuid}}))["proxyrack"]
+        assert good["state"] == "ready" and good["env"]["UUID"] == uuid
         bad = _rows(_preview(files, extra={"earnapp": {"EARNAPP_UUID": "nope"}}))["earnapp"]
         assert bad["state"] == "invalid"
 

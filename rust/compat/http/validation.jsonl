@@ -1,0 +1,2 @@
+{"server":{"handler":"app.exception_handler(RequestValidationError)","shapes":["{detail}"],"signals":["422:JSONResponse"]}}
+{"worker":{"handler":"app.exception_handler(RequestValidationError)","shapes":["{detail}"],"signals":["422:JSONResponse"]}}
