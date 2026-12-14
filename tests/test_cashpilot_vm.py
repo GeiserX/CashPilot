@@ -6518,6 +6518,29 @@ for p in $(cat "$T/qemus" 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; don
     assert out == [want], out
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@needs_flock
+def test_an_unraid_start_refused_by_one_failed_tap_read_comes_back_on_the_next_guard_pass():
+    # Unraid has no Restart=. At boot the start records up, then one read of
+    # the tap fails and the start is refused before QEMU. The record still
+    # says up, so the next guard pass (cron, every minute) starts the guest.
+    body = (
+        _LIFE
+        + _UNRAID
+        + r"""
+echo 'eval "life_nsx() $(declare -f nsx | tail -n +2)"; nsx() { if [ "$*" = "ip -o link show cpvm-tap" ] && [ -e "$T/tap-read-fails" ]; then rm -f "$T/tap-read-fails"; return 1; fi; life_nsx "$@"; }' >>"$T/stubs.sh"
+echo down >"$T/tap"; touch "$T/tap-read-fails"
+"$BIN" start >/dev/null 2>&1 || true
+echo "boot running=$(running) desired=$(cat "$RUN_DIR/desired" 2>/dev/null || echo none) read-failed=$([ -e "$T/tap-read-fails" ] && echo no || echo yes)"
+"$BIN" guard >/dev/null 2>&1 || true
+echo "next-pass running=$(running) desired=$(cat "$RUN_DIR/desired")"
+for p in $(cat "$T/qemus" 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done
+"""
+    )
+    out = _ok(_desktop(body, str(SCRIPT))).splitlines()
+    assert out == ["boot running=0 desired=up read-failed=yes", "next-pass running=1 desired=up"], out
+
+
 @needs_flock
 def test_an_older_scripts_halt_marker_starts_no_guest_that_desktops_stop_holds():
     body = r"""
