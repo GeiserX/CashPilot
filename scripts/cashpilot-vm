@@ -2620,6 +2620,7 @@ EOF
 units_refresh() {
   is_unraid && return 0
   local new u changed=0
+  mkdir -p "$RUN_DIR" || return 1
   new=$(mktemp -d "$RUN_DIR/units.XXXXXX") || return 1
   if ! UNIT_DIR=$new units_write; then rm -rf "$new"; return 1; fi
   for u in "$new"/*; do
@@ -4765,6 +4766,9 @@ main() {
       if is_unraid; then
         if link_lock 120 && desired_set down; then recorded=1; fi
       fi
+      # An older script's halt marker would have the next guard pass start
+      # the guest again (legacy_adopt); a stop ends that.
+      rm -f "$RUN_DIR/halted"
       if ! load_conf; then
         link_down_unconfigured
       elif is_desktop; then
