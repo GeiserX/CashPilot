@@ -146,7 +146,7 @@ const env = new Proxy(stubs, {
   has: (t, k) => typeof k === 'string' && !(k in globalThis),
   get: (t, k) => (k in t ? t[k] : () => ''),
 });
-const names = ['hasAccount', 'referralNote', 'renderServiceSetupForm', 'renderServiceDetail'];
+const names = ['hasAccount', 'hasReferral', 'signupLink', 'referralNote', 'renderServiceSetupForm', 'renderServiceDetail'];
 const fns = new Function('env', `with (env) { ${names.map(grab).join('\n')}\nreturn { ${names.join(', ')} }; }`)(env);
 console.log(JSON.stringify({
   setup: fns.renderServiceSetupForm(setup, []),
@@ -198,6 +198,10 @@ def test_no_account_means_visit_not_sign_up(catalog_client, slug, deployed):
     if slug == "proxybase-xyz":
         assert ref["code"] in url
     out = _render(catalog_client, slug, deployed)
+    if deployed and ref.get("code"):
+        # In use: no referral signup at all (tests/test_referral_render_matrix.py).
+        assert all(url not in out[view] for view in ("setup", "detail"))
+        return
     for view in ("setup", "detail"):
         labels = _link_labels(out[view], url)
         assert not any("sign up" in label.lower() for label in labels), f"{slug} {view}: {labels!r}"
@@ -213,9 +217,13 @@ def test_a_provider_with_an_account_keeps_sign_up_and_its_referral_link(catalog_
     url = svc["referral"]["signup_url"]
     assert svc["referral"].get("code") and svc["referral"]["code"] in url
     out = _render(catalog_client, "honeygain", deployed)
+    assert ACCOUNT_PROMPT in out["setup"]
+    if deployed:
+        # In use: no referral signup at all (tests/test_referral_render_matrix.py).
+        assert all(url not in out[view] for view in ("setup", "detail"))
+        return
     for view in ("setup", "detail"):
         assert any("sign up" in label.lower() for label in _link_labels(out[view], url)), view
-    assert ACCOUNT_PROMPT in out["setup"]
 
 
 def test_the_wizard_gets_the_udp_hint_flag_the_detail_page_gets(catalog_client):

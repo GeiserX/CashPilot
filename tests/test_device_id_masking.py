@@ -161,7 +161,13 @@ def _collect_once(slug: str, collector, device_id: str, caplog, *, prior_alerts=
             "...cdef",
             f"https://earnapp.com/r/{EARNAPP_ID}",
         ),
-        ("proxyrack", lambda: ProxyRackCollector(api_key="k"), PROXYRACK_ID, "...9a8b", "https://peer.proxyrack.com/dashboard"),
+        (
+            "proxyrack",
+            lambda: ProxyRackCollector(api_key="k"),
+            PROXYRACK_ID,
+            "...9a8b",
+            "https://peer.proxyrack.com/dashboard",
+        ),
     ],
 )
 def test_the_loop_masks_the_id_in_every_sink_and_keeps_it_for_the_owner(slug, make, device_id, masked, url, caplog):
@@ -205,9 +211,12 @@ _NOTICE = {
 
 
 def _bell(client, user):
+    # EarnApp runs: a collector reports unlinked devices only for a service in use,
+    # and the bell blanks a referral provider's link otherwise.
     with (
         patch("app.main._collector_alerts", [dict(_NOTICE)]),
         patch("app.main.auth.get_current_user", return_value=user),
+        patch("app.main._services_in_use", AsyncMock(return_value={"earnapp"})),
     ):
         return client.get("/api/collector-alerts")
 
@@ -285,12 +294,13 @@ def test_no_other_role_reads_per_node_earnings(client, user):
 _HARNESS = r"""
 const src = require('fs').readFileSync(process.argv[process.argv.length - 3], 'utf8');
 const key = src.slice(src.indexOf('  function pollKey('), src.indexOf('  function pollControlKey('));
+const account = src.slice(src.indexOf('  function hasReferral('), src.indexOf('\n  }\n', src.indexOf('  function accountLink(')) + 4);
 const from = src.indexOf('  function notifyDevicesHtml(a) {');
 const to = src.indexOf('  async function loadCollectorAlerts(opts = {}) {');
 if (from < 0 || to <= from) { console.log(JSON.stringify({error: 'block moved'})); process.exit(0); }
 const escapeHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const isOwner = process.argv[process.argv.length - 2] === 'owner';
-const fn = new Function('escapeHtml', '_isOwner', `${key}${src.slice(from, to)}; return notifyDevicesHtml;`)(escapeHtml, isOwner);
+const fn = new Function('escapeHtml', '_isOwner', `${account}${key}${src.slice(from, to)}; return notifyDevicesHtml;`)(escapeHtml, isOwner);
 console.log(JSON.stringify({ html: fn(JSON.parse(process.argv[process.argv.length - 1])) }));
 """
 
@@ -543,3 +553,14 @@ def test_a_gave_up_device_that_no_longer_runs_is_not_checked():
         patch("app.main._device_still_deployed", side_effect=still),
     ):
         assert asyncio.run(main._gave_up_device_ids("earnapp")) == {"running", "expired-unmarked"}
+
+
+def test_the_bell_drops_the_device_link_once_the_service_is_not_in_use(client):
+    """A notice cached from while EarnApp ran keeps no link to its account after the removal."""
+    with (
+        patch("app.main._collector_alerts", [dict(_NOTICE)]),
+        patch("app.main.auth.get_current_user", return_value=OWNER),
+        patch("app.main._services_in_use", AsyncMock(return_value=set())),
+    ):
+        (entry,) = client.get("/api/collector-alerts").json()["alerts"]
+    assert [d["url"] for d in entry["devices"]] == [""]

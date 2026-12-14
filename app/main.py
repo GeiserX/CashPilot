@@ -4490,7 +4490,7 @@ def _custom_image_outdated(deployed: str, wanted: str) -> bool:
     return (d_tag or "latest") != (w_tag or "latest")
 
 
-def _apply_service_meta(entry: dict[str, Any], svc: dict[str, Any] | None) -> None:
+def _apply_service_meta(entry: dict[str, Any], svc: dict[str, Any] | None, in_use: set[str]) -> None:
     """Attach the catalog-derived cashout / referral / website fields to a deployed
     entry. Shared by the container-backed and external paths; a no-op when the catalog
     no longer lists the deployed slug."""
@@ -4502,6 +4502,10 @@ def _apply_service_meta(entry: dict[str, Any], svc: dict[str, Any] | None) -> No
     referral = svc.get("referral", {})
     if referral:
         entry["referral_url"] = referral.get("signup_url", "")
+        entry["referral"] = {"code": referral.get("code", ""), "signup_url": referral.get("signup_url", "")}
+    # Deployed is not always in use: a node whose account is not saved yet keeps
+    # its referral signup (_services_in_use, referral.account_fields).
+    entry["in_use"] = entry["slug"] in in_use
     entry["website"] = svc.get("website", "")
     entry["support_url"] = svc.get("support_url", "")
 
@@ -4592,6 +4596,7 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
     statuses = [status for status in statuses if status.get("status") != "missing"]
     _, account_disabled = await _account_disabled_evidence(statuses)
     account_disabled |= _account_disabled_clear_failed
+    in_use = await _services_in_use(containers=statuses)
 
     # Get latest earnings per platform for balance display
     earnings = await database.get_earnings_summary()
@@ -4819,7 +4824,7 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
             # retired image doesn't keep looking healthy while it silently stops earning.
             "image_outdated": False,
         }
-        _apply_service_meta(entry, svc)
+        _apply_service_meta(entry, svc, in_use)
         if svc:
             # Each instance against the image it was deployed from: the catalog's,
             # or the one the operator chose for that worker, which is not drift.
@@ -4891,7 +4896,7 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
             "account_disabled": slug in account_disabled,
             "collector_notice": notice_map.get(slug, ""),
         }
-        _apply_service_meta(entry, svc)
+        _apply_service_meta(entry, svc, in_use)
         if not is_external and not svc and slug in customs:
             definition = customs[slug]
             entry["name"] = definition.get("name") or slug
@@ -4929,6 +4934,7 @@ async def api_services_available(request: Request) -> list[dict[str, Any]]:
 
     recorded_routes = await _recorded_routes()
     worker_specs = await database.list_worker_specs()
+    in_use = await _services_in_use(deployments, worker_containers)
     locale = i18n.current()
     available = []
     for svc in services:
@@ -4940,6 +4946,10 @@ async def api_services_available(request: Request) -> list[dict[str, Any]]:
         has_image = bool(docker_conf and docker_conf.get("image"))
         slug = svc.get("slug", "")
         svc["deployed"] = slug in deployed_slugs or slug in worker_slugs
+        # Account links (dashboard, daily reward, device link, support) show only
+        # from here on: before it, a referral provider's card offers only its
+        # referral link (accountLink() in app.js). Same rule as the reminders.
+        svc["in_use"] = slug in in_use
         svc["manual_only"] = not has_image
         svc["third_party_image"] = catalog.is_third_party_image(svc)
         svc["requires_third_party_secret_ack"] = catalog.requires_third_party_secret_ack(svc)
@@ -4983,6 +4993,7 @@ async def api_get_service(request: Request, slug: str) -> dict[str, Any]:
             worker_nodes.add(c.get("_node", "unknown"))
 
     svc["deployed"] = slug in deployed_slugs or slug in worker_slugs
+    svc["in_use"] = slug in await _services_in_use(deployments, worker_containers)
     svc["third_party_image"] = catalog.is_third_party_image(svc)
     svc["requires_third_party_secret_ack"] = catalog.requires_third_party_secret_ack(svc)
     svc["node_count"] = len(worker_nodes)
@@ -11409,6 +11420,9 @@ async def api_earnings_breakdown(request: Request) -> list[dict[str, Any]]:
     if not isinstance(all_config, dict):
         all_config = {}
 
+    # The payout dialog's dashboard link is an account link: a removed referral
+    # service with no balance left gets none (_account_link_shown).
+    in_use = await _services_in_use()
     result = []
     for row in rows:
         slug = row["platform"]
@@ -11456,7 +11470,7 @@ async def api_earnings_breakdown(request: Request) -> list[dict[str, Any]]:
                 "min_amount_comparable": comparable_min,
                 "min_amount_currency": payouts.min_payout_currency(svc),
                 "method": cashout.get("method", "redirect"),
-                "dashboard_url": cashout.get("dashboard_url", ""),
+                "dashboard_url": cashout.get("dashboard_url", "") if _account_link_shown(slug, in_use) else "",
                 "notes": catalog.translate(f"{slug}.cashout.notes", cashout.get("notes", ""), i18n.current()),
             },
         }
@@ -11578,22 +11592,67 @@ def _readings_by_day(history: list[dict[str, Any]], currency: str | None) -> lis
     return sorted(by_day.items())
 
 
-async def _services_in_use(summary: dict[str, dict[str, Any]]) -> set[str]:
-    """Every slug this install uses, for the reminders (docs/reminders.md).
+async def _services_in_use(
+    deployments: list[dict[str, Any]] | None = None, containers: list[dict[str, Any]] | None = None
+) -> set[str]:
+    """Every slug this install uses: the one in-use decision every surface reads.
 
-    In use: a deployment row (``external`` ones included: saving a complete
-    credential set creates one, and a removal deletes it while the credentials
-    stay), an online worker reporting it (containers and phone apps), or a
-    balance above 0, even after the service was removed: the inactivity
-    clocks start when it stops.
+    The service API's ``in_use``, the reminders (docs/reminders.md), the daily
+    rewards and the bell's account links all come from here. In use: a
+    deployment row (``external`` ones included: saving a complete credential
+    set creates one, and a removal deletes it while the credentials stay), an
+    online worker reporting it (containers and phone apps), or a latest balance
+    above 0 in any currency, even after the service was removed: the
+    inactivity clocks start when it stops. A referral provider's account links
+    show only for a slug in this set, its referral signup only for one outside
+    it. Callers that already read the deployments or the containers pass them in.
+
+    A service whose catalog names account_fields (a node that runs before it is
+    on an account, such as MystNodes) is in use only once every one of them is
+    saved (_off_account): until then its card keeps the referral signup.
     """
-    in_use = {d["slug"] for d in await database.get_deployments()}
+    if deployments is None:
+        deployments = await database.get_deployments()
+    in_use = {d["slug"] for d in deployments}
     try:
-        in_use |= {c["slug"] for c in await _get_all_worker_containers() if c.get("slug")}
+        if containers is None:
+            containers = await _get_all_worker_containers()
+        in_use |= {c["slug"] for c in containers if c.get("slug")}
     except Exception as exc:  # noqa: BLE001 - a worker read must not hide the rest
-        logger.warning("Reminders: could not read worker containers: %s", type(exc).__name__)
-    in_use |= {slug for slug, r in summary.items() if (r.get("balance") or 0) > 0}
-    return in_use
+        logger.warning("In use: could not read worker containers: %s", type(exc).__name__)
+    # Every row, not one per platform: a platform with two currencies has two.
+    in_use |= {r["platform"] for r in await database.get_earnings_summary() if (r.get("balance") or 0) > 0}
+    return in_use - await _off_account(in_use)
+
+
+def _account_fields(slug: str) -> list[str]:
+    """The catalog's referral.account_fields of ``slug`` (services/_schema.yml)."""
+    ref = (catalog.get_service(slug) or {}).get("referral") or {}
+    return [str(name) for name in ref.get("account_fields") or []]
+
+
+async def _off_account(slugs: set[str]) -> set[str]:
+    """The slugs among ``slugs`` whose catalog account_fields are not all saved.
+
+    Each name is a collector credential, saved in Settings as <slug>_<name>. A
+    blank value is not saved. A slug without account_fields is never here.
+    """
+    marked = {slug: fields for slug in slugs if (fields := _account_fields(slug))}
+    if not marked:
+        return set()
+    config = await database.get_config() or {}
+    return {
+        slug
+        for slug, fields in marked.items()
+        if not all(str(config.get(f"{slug}_{name}") or "").strip() for name in fields)
+    }
+
+
+def _account_link_shown(slug: str, in_use: set[str]) -> bool:
+    """Whether an account link of ``slug`` may show: always for a provider
+    without a referral link, else only while the service is in use."""
+    ref = (catalog.get_service(slug) or {}).get("referral") or {}
+    return not (ref.get("code") and ref.get("signup_url")) or slug in in_use
 
 
 async def _obligation_facts(now: datetime) -> dict[str, obligations.ServiceFacts]:
@@ -11601,7 +11660,7 @@ async def _obligation_facts(now: datetime) -> dict[str, obligations.ServiceFacts
     from app.collectors import COLLECTOR_MAP
 
     summary = {r["platform"]: r for r in await database.get_earnings_summary()}
-    in_use = await _services_in_use(summary)
+    in_use = await _services_in_use()
 
     credentials: dict[str, list[dict[str, Any]]] = {}
     updated = await database.get_config_updated_at()
@@ -11778,7 +11837,7 @@ async def _reminder_bell(owner: bool) -> list[dict[str, Any]]:
     """
     now = await _obligations_now()
     today = now.date()
-    in_use = await _services_in_use({r["platform"]: r for r in await database.get_earnings_summary()})
+    in_use = await _services_in_use()
     locale = i18n.current()
     dated = [
         catalog.localized_service(svc, locale)
@@ -13830,6 +13889,9 @@ async def api_collector_alerts(request: Request) -> dict[str, Any]:
     # them to the owner only, and only the owner can act on one.
     owner = auth.require_role(user, "owner")
     sanitized: list[dict[str, Any]] = []
+    # Checked on every read, never cached with the alert: a removed referral
+    # service loses its account links at once (_account_link_shown).
+    in_use = await _services_in_use() if _collector_alerts else set()
     for alert in _collector_alerts:
         kind = str(alert.get("kind", ""))
         if not owner and (kind.startswith("activity_") or kind == "image_update"):
@@ -13855,7 +13917,10 @@ async def api_collector_alerts(request: Request) -> dict[str, Any]:
             # is unlinked the id claims its earnings, so only a signed-in owner
             # gets them, never an API key. Every other caller, and every push,
             # has the masked text.
-            entry["devices"] = [{"id": d["id"], "masked": d["masked"], "url": d["url"]} for d in alert["devices"]]
+            shown = _account_link_shown(alert["platform"], in_use)
+            entry["devices"] = [
+                {"id": d["id"], "masked": d["masked"], "url": d["url"] if shown else ""} for d in alert["devices"]
+            ]
             entry["device_steps"] = alert.get("device_steps", "")
         if alert.get("kind") == "missing" and "everywhere" in alert:
             # What the dashboard's Forget buttons act on. Absent on an entry
@@ -13867,7 +13932,8 @@ async def api_collector_alerts(request: Request) -> dict[str, Any]:
             # With no deployment left, the dashboard's Contact link comes from
             # these catalog fields on the alert itself.
             entry["name"] = alert.get("name") or alert["platform"]
-            entry["support_url"] = alert.get("support_url", "")
+            shown = _account_link_shown(alert["platform"], in_use)
+            entry["support_url"] = alert.get("support_url", "") if shown else ""
         sanitized.append(entry)
     # Reminders (_reminder_bell) are worked out on each read, so Done clears
     # them at once. A failed check drops only them: Money waiting says
@@ -18094,8 +18160,7 @@ claims_router.push = lambda *args, **kwargs: _push_alert(*args, **kwargs)
 
 
 async def _claims_in_use() -> set[str]:
-    summary = {r["platform"]: r for r in await database.get_earnings_summary()}
-    return await _services_in_use(summary)
+    return await _services_in_use()
 
 
 claims_router.in_use = lambda: _claims_in_use()

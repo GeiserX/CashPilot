@@ -185,7 +185,8 @@ def test_detail_discloses_the_referral_and_bonus_beside_signup(js_pages):
         after_signup = links.split(f'href="{_signup(service)}"', 1)[1]
         bonus = (ref.get("bonus") or {}).get("referee")
         note = messages["app.ref.note_bonus_html"].format(bonus=bonus) if bonus else messages["app.ref.note"]
-        assert f'<p class="referral-note">{note}</p>' in after_signup, service["slug"]
+        # The note carries data-signup so a deploy that makes the service in use drops it with the link.
+        assert f'<p class="referral-note" data-signup="{service["slug"]}">{note}</p>' in after_signup, service["slug"]
         assert "N/A" not in after_signup, service["slug"]
 
 

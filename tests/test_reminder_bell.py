@@ -166,8 +166,12 @@ class TestInUse:
     def _in_use(self, summary=None):
         from app import main
 
-        with patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=[])):
-            return asyncio.run(main._services_in_use(summary or {}))
+        rows = list((summary or {}).values())
+        with (
+            patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=[])),
+            patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=rows)),
+        ):
+            return asyncio.run(main._services_in_use())
 
     def test_saving_a_complete_credential_set_tracks_the_service(self):
         """The external row the save creates is what makes it in use."""
@@ -198,8 +202,9 @@ class TestInUse:
         with (
             patch.object(main.database, "get_deployments", AsyncMock(return_value=rows)),
             patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=[{"slug": "salad"}])),
+            patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
         ):
-            assert asyncio.run(main._services_in_use({})) == {"honeygain", "grass", "salad"}
+            assert asyncio.run(main._services_in_use()) == {"honeygain", "grass", "salad"}
 
 
 # ---------------------------------------------------------------------------
@@ -490,6 +495,8 @@ const fns = new Function('document', 'escapeHtml', 'api', '_isOwner', '_canWrite
    const renderPollRegion = (region, html) => { region.innerHTML = html; };
    function refreshAttentionOnAlertChange() { return null; }
    function notifyDevicesHtml() { return ''; }
+   ${grab('function hasReferral')}
+   ${grab('function accountLink')}
    ${grab('function pollKey')}
    ${grab('function isCollectorFailure')}
    ${grab('function isCollectorProblem')}

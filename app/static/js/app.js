@@ -1053,6 +1053,43 @@ const CP = (() => {
     'keep-active': host => t('app.obl.rules.keep_active', { host }),
   };
 
+  // Which links to a provider a card may show. A provider with a referral link
+  // (referral.code and signup_url) is in one of two states that never mix,
+  // decided by the server (svc.in_use, app/main.py _services_in_use):
+  //   not in use: its referral signup link only;
+  //   in use:     its account links only (cashout.dashboard_url,
+  //               daily_reward.url, device_link.url, support_url, a
+  //               reminder's page), and no signup button.
+  // A provider without a referral link shows both. Every provider link renders
+  // through signupLink() or accountLink(); tests/test_referral_render_matrix.py
+  // renders every surface in both states and checks the links. Items the server
+  // builds only for services in use, with their links already checked there
+  // (reminders, claims, the bell, the payout dialog), pass svc = null.
+  function hasReferral(svc) {
+    return !!(svc && svc.referral && svc.referral.code && svc.referral.signup_url);
+  }
+
+  function signupLink(svc) {
+    if (!svc) return '';
+    if (hasReferral(svc)) return svc.in_use ? '' : svc.referral.signup_url;
+    return (svc.referral && svc.referral.signup_url) || svc.website || '';
+  }
+
+  function accountLink(svc, url) {
+    return hasReferral(svc) && !svc.in_use ? '' : String(url || '');
+  }
+
+  // A deploy can make the service in use: then its signup buttons on screen go
+  // (every one carries data-signup="<slug>"). The server decides, not the
+  // deploy: a node whose catalog names account_fields (MystNodes) is in use only
+  // once its account sign-in is saved, and keeps the signup until then.
+  async function dropSignupLinks(slug) {
+    let svc = null;
+    try { svc = await api(`/api/services/${encodeURIComponent(slug)}`); } catch { return; }
+    if (!svc || svc.in_use !== true) return;
+    document.querySelectorAll(`[data-signup="${CSS.escape(String(slug))}"]`).forEach(el => el.remove());
+  }
+
   // Every citation (a catalog *.source or mining.dev_fee_source: the page a
   // fact is taken from) renders here and nowhere else, as a plain text link,
   // never as a primary button. scripts/referral_text_lint.py checks both.
@@ -1111,8 +1148,9 @@ const CP = (() => {
     if (meta.length) parts.push(`<div class="mw-meta">${meta.join('')}</div>`);
 
     const bar = [];
+    // A reminder exists only for a service in use (docs/reminders.md).
     if (item.url) {
-      bar.push(`<span class="mw-c-open"><a class="btn btn-primary btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name })}</a></span>`);
+      bar.push(`<span class="mw-c-open"><a class="btn btn-primary btn-sm" href="${escapeHtml(accountLink(null, item.url))}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name })}</a></span>`);
     }
     if (_canWrite) {
       if (item.can_done) {
@@ -1351,13 +1389,14 @@ const CP = (() => {
         // plain link, as on the detail: the Claim route would claim in place.
         const why = (item.auto || {}).paused;
         if (item.url && (why === 'captcha' || why === 'failures')) {
-          bar.push(`<a class="btn btn-ghost btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${t('claims.open', { name })}</a>`);
+          bar.push(`<a class="btn btn-ghost btn-sm" href="${escapeHtml(accountLink(null, item.url))}" target="_blank" rel="noopener noreferrer">${t('claims.open', { name })}</a>`);
         }
         bar.push(claimResumeButton(slug));
       }
     } else if (item.url && open) {
       // Opened from the click itself: a tab opened after an await is a popup.
-      bar.push(`<a class="btn btn-primary btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" data-action="claimRewardOpen" data-a1="${slug}">${t('claims.open', { name })}</a>`);
+      // The claims list holds only services in use (app/routers/claims.py items()).
+      bar.push(`<a class="btn btn-primary btn-sm" href="${escapeHtml(accountLink(null, item.url))}" target="_blank" rel="noopener noreferrer" data-action="claimRewardOpen" data-a1="${slug}">${t('claims.open', { name })}</a>`);
     } else if (open && item.claim !== 'dashboard') {
       parts.push(`<span class="mw-loss">${item.claim === 'extension' ? t('claims.in_extension', { name }) : t('claims.in_app', { name })}</span>`);
     }
@@ -1528,7 +1567,8 @@ const CP = (() => {
   // The service detail: what the reward is, how to claim it, why
   // CashPilotClub will or will not claim it by itself, the auto-claim
   // switch, and the claim log.
-  // Shown for any service the catalog lists a reward for, in use or not.
+  // Shown for any service the catalog lists a reward for, in use or not; the
+  // link to the provider's reward page only once it is in use (accountLink).
   let _dailyReward = null;
   // Each load's number: a load that a later one overtook draws nothing.
   let _dailyRewardLoad = 0;
@@ -1540,7 +1580,7 @@ const CP = (() => {
     const load = ++_dailyRewardLoad;
     const item = {
       slug: svc.slug, name: svc.name, what: reward.what || '', how: reward.how || '',
-      window: reward.window, hours: reward.hours, claim: reward.claim, url: reward.url || '',
+      window: reward.window, hours: reward.hours, claim: reward.claim, url: accountLink(svc, reward.url),
       // Without a live row (not in use here) "allowed" still needs the saved
       // login before CashPilotClub can claim; never fall through to "unclear".
       auto: { verdict: (reward.auto_claim || {}).verdict,
@@ -1573,7 +1613,7 @@ const CP = (() => {
     body.innerHTML = `
       <p class="claim-what">${escapeHtml(item.what)} <span class="mw-nb">(${claimWindow(item)})</span></p>
       ${item.how ? `<p class="claim-how">${escapeHtml(item.how)}</p>` : ''}
-      ${item.url ? `<p><a class="btn btn-ghost btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${t('claims.open', { name: escapeHtml(item.name) })}</a></p>` : ''}
+      ${item.url ? `<p><a class="btn btn-ghost btn-sm" href="${escapeHtml(accountLink(svc, item.url))}" target="_blank" rel="noopener noreferrer">${t('claims.open', { name: escapeHtml(item.name) })}</a></p>` : ''}
       ${listed.status === 'fulfilled'
         ? `${claimAutoSwitch(item)}
       <p class="claim-auto">${claimAutoReason(item)}</p>
@@ -3012,8 +3052,9 @@ const CP = (() => {
     if (_canWrite && !svc.unmanaged && stoppableCopies(svc).length) {
       actions += `<button class="btn btn-ghost btn-sm" data-action="stopEverywhere" data-a1="${escapeHtml(svc.slug)}">${t('app.attn.stop_everywhere')}</button>`;
     }
+    // The server sends support_url only while the service is in use.
     if (/^https:\/\//.test(String(svc.support_url || ''))) {
-      actions += ` <a class="btn btn-ghost btn-sm" href="${escapeHtml(svc.support_url)}" target="_blank" rel="noopener noreferrer">${t('app.attn.contact', { name })}</a>`;
+      actions += ` <a class="btn btn-ghost btn-sm" href="${escapeHtml(accountLink(null, svc.support_url))}" target="_blank" rel="noopener noreferrer">${t('app.attn.contact', { name })}</a>`;
     }
     // The Services table keeps showing the last balance read, so say that
     // figure here too: "no balance can be read" next to "$7.62" read as a
@@ -3413,15 +3454,14 @@ const CP = (() => {
     const details = svc.instance_details || [];
     const isMulti = details.length > 1;
 
-    // Service name — linked to the provider dashboard, or the website when the catalog has none.
-    // Every row here is deployed or marked external, so its user nearly always has an account;
-    // one who deployed first (MystNodes) still finds Sign Up in the service's detail dialog.
+    // Service name — linked to the provider dashboard. Every row here is in use
+    // (svc.in_use), so a referral provider without a dashboard gets no link: its
+    // website would be a second way to sign up. Others fall back to the website.
     const name = escapeHtml(svc.name);
-    const dashUrl = (svc.cashout && svc.cashout.dashboard_url) || svc.website || '';
-    const nameLink = dashUrl;
+    const dashUrl = accountLink(svc, svc.cashout && svc.cashout.dashboard_url) || (hasReferral(svc) ? '' : svc.website || '');
     const nameTitle = t('app.row.open_dashboard');
-    const nameHtml = nameLink
-      ? `<a href="${escapeHtml(nameLink)}" target="_blank" rel="noopener" title="${nameTitle}" class="svc-name">${name}</a>`
+    const nameHtml = dashUrl
+      ? `<a href="${escapeHtml(dashUrl)}" target="_blank" rel="noopener" title="${nameTitle}" class="svc-name">${name}</a>`
       : `<span class="svc-name">${name}</span>`;
 
     // Subtitle: image for Docker, empty for external
@@ -3571,10 +3611,12 @@ const CP = (() => {
     ` : '<span class="muted">&mdash;</span>';
 
     // Payout (claim) button — always visible in main row
-    const claimTitle = co.dashboard_url
+    // The dialog shows the cashout text too, which says where to cash out
+    // when there is no dashboard to link.
+    const claimTitle = co.dashboard_url || co.notes
       ? (eligible ? t('app.row.cash_out') : t('app.row.payout_details'))
       : t('app.row.no_payout_info');
-    const claimDisabled = !co.dashboard_url;
+    const claimDisabled = !co.dashboard_url && !co.notes;
     const claimBtn = `<button class="btn btn-icon ${eligible ? 'btn-success' : ''}" data-action="openClaimModal" data-a1="${escapeHtml(svc.slug)}" title="${claimTitle}"${claimDisabled ? ' disabled' : ''}>
            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
          </button>`;
@@ -4255,6 +4297,8 @@ const CP = (() => {
       };
       const extIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
 
+      // /api/earnings/breakdown sends dashboard_url only while the service is
+      // in use (app/main.py _account_link_shown).
       let actionSection = '';
       if (co.method === 'auto') {
         // Auto-settle services — always show the dashboard link (e.g. rewards page)
@@ -5050,15 +5094,16 @@ const CP = (() => {
   // credits the referral.
   function referralNote(svc) {
     const ref = svc.referral || {};
-    if (!ref.code || !ref.signup_url) return '';
+    // The note goes with the signup link: none once the service is in use.
+    if (!signupLink(svc) || !ref.code || !ref.signup_url) return '';
     const referee = ref.bonus && ref.bonus.referee;
     const typed = ref.code_entry
-      ? `<p class="referral-code">${t('app.ref.type_code_html', { name: escapeHtml(svc.name), code: escapeHtml(ref.code_entry) })} ${codeEntryCopy(svc, t('app.ref.copy'))}</p>`
+      ? `<p class="referral-code" data-signup="${escapeHtml(svc.slug)}">${t('app.ref.type_code_html', { name: escapeHtml(svc.name), code: escapeHtml(ref.code_entry) })} ${codeEntryCopy(svc, t('app.ref.copy'))}</p>`
       : '';
     const note = referee
       ? t('app.ref.note_bonus_html', { bonus: escapeHtml(referee) })
       : t('app.ref.note');
-    return `${typed}<p class="referral-note">${note}</p>`;
+    return `${typed}<p class="referral-note" data-signup="${escapeHtml(svc.slug)}">${note}</p>`;
   }
 
   // The Copy button for a code typed by hand (referral.code_entry), or '' when the
@@ -5080,9 +5125,9 @@ const CP = (() => {
 
   function renderServiceSetupForm(svc, workers) {
     const accountRequired = hasAccount(svc);
-    const signupUrl = svc.referral && svc.referral.signup_url
-      ? svc.referral.signup_url
-      : svc.website || '#';
+    // '' once a referral provider is in use: no signup button then.
+    const signupUrl = signupLink(svc);
+    const signupAttrs = `href="${escapeHtml(signupUrl)}" data-signup="${escapeHtml(svc.slug)}" target="_blank" rel="noopener"`;
 
     // A mining pool with no image is tracked by its payout address: CashPilot
     // runs nothing, and the address goes in Settings, where the collector reads it.
@@ -5098,10 +5143,10 @@ const CP = (() => {
             ${t('app.wiz.pool_html')}
           </p>
           <a href="${globalThis.CP_BASE || ''}/settings#collector-${escapeHtml(svc.slug)}" class="btn btn-primary btn-sm">${t('app.wiz.add_payout_address')}</a>
-          <a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
+          ${signupUrl ? `<a ${signupAttrs} class="btn btn-ghost btn-sm">
             ${t('app.wiz.start_mining', { name: escapeHtml(svc.name) })}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-          </a>
+          </a>` : ''}
           <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
             ${t('app.wiz.setup_guide')}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
@@ -5129,10 +5174,10 @@ const CP = (() => {
           <p class="setup-line">
             ${t('app.wiz.install_app')}
           </p>
-          <a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
+          ${signupUrl ? `<a ${signupAttrs} class="btn btn-primary btn-sm">
             ${manualBtnLabel}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-          </a>
+          </a>` : ''}
           <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
             ${t('app.wiz.setup_guide')}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
@@ -5156,11 +5201,11 @@ const CP = (() => {
 
       <div class="setup-body">
         <p class="setup-line setup-links">
-          <span>${t('app.wiz.new_to', { name: escapeHtml(svc.name) })}</span>
-          <a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
+          ${signupUrl ? `<span data-signup="${escapeHtml(svc.slug)}">${t('app.wiz.new_to', { name: escapeHtml(svc.name) })}</span>
+          <a ${signupAttrs} class="btn btn-primary btn-sm">
             ${accountRequired ? t('app.wiz.sign_up') : t('app.wiz.visit')}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-          </a>
+          </a>` : ''}
           <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
             ${t('app.wiz.setup_guide')}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
@@ -5626,6 +5671,7 @@ const CP = (() => {
       if (!wizardState.deployed.includes(slug)) {
         wizardState.deployed.push(slug);
       }
+      await dropSignupLinks(slug);
     }
     return ok;
   }
@@ -5647,7 +5693,7 @@ const CP = (() => {
       <div class="device-link-item">
         <code class="device-link-id">${escapeHtml(l.id)}</code>
         <button class="btn btn-ghost btn-sm" data-action="copyText" data-a1="${escapeHtml(l.id)}">${t('app.ref.copy')}</button>
-        ${linkBtn && l.url ? `<a href="${escapeHtml(l.url)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">${t('app.link.open')}</a>` : ''}
+        ${linkBtn && l.url ? `<a href="${escapeHtml(accountLink(null, l.url))}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">${t('app.link.open')}</a>` : ''}
       </div>`;
     row.insertAdjacentHTML('afterend', `
       <div class="device-link${todo.length ? '' : ' device-link-done'}" id="${id}">
@@ -5836,13 +5882,13 @@ const CP = (() => {
     } else if (hasDocker) {
       actionBtn = [addLink(t('app.cat.add_name', { name: svc.name })), detailsBtn].filter(Boolean).join(' ');
     } else {
-      const url = (svc.referral && svc.referral.signup_url) || svc.website || '#';
+      const url = signupLink(svc);
       // Visit opens the signup page. Where the signup never reads the code from
       // the link (Dawn's extension), the code sits right beside it, or a user
       // who signs up from this row credits nobody.
       const code = svc.referral && svc.referral.code_entry;
       actionBtn = [
-        `<a href="${escapeHtml(url)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">${t('app.wiz.visit')}</a>`,
+        url ? `<a href="${escapeHtml(url)}" data-signup="${escapeHtml(svc.slug)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">${t('app.wiz.visit')}</a>` : '',
         // On its own line: the action cell does not wrap, and both buttons on one
         // line push a phone-width table past the screen edge.
         code ? `<span class="cat-act-code">${codeEntryCopy(svc, t('app.cat.code', { code: escapeHtml(code) }))}</span>` : '',
@@ -6170,9 +6216,8 @@ const CP = (() => {
 
   function renderServiceDetail(svc, workers) {
     const isDeployed = svc.deployed || false;
-    const signupUrl = svc.referral && svc.referral.signup_url
-      ? svc.referral.signup_url
-      : svc.website || '#';
+    // '' once a referral provider is in use: no signup button then.
+    const signupUrl = signupLink(svc);
 
     // --- Info grid (no referral bonus) ---
     let html = `
@@ -6224,9 +6269,10 @@ const CP = (() => {
         ${t('app.wiz.setup_guide')}
       </a>`;
 
-    // A deployed service may still need a signup link (for example, MystNodes).
-    html += `
-        <a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn ${isDeployed ? 'btn-ghost' : 'btn-primary'} btn-sm">
+    // A deployed service without a referral link may still need a signup
+    // link (for example, MystNodes).
+    if (signupUrl) html += `
+        <a href="${escapeHtml(signupUrl)}" data-signup="${escapeHtml(svc.slug)}" target="_blank" rel="noopener" class="btn ${isDeployed ? 'btn-ghost' : 'btn-primary'} btn-sm">
           ${!hasAccount(svc) ? t('app.wiz.visit_name', { name: escapeHtml(svc.name) }) : isDeployed ? t('app.detail.new_sign_up', { name: escapeHtml(svc.name) }) : t('app.detail.sign_up_or_in', { name: escapeHtml(svc.name) })}
         </a>
         ${referralNote(svc)}`;
@@ -9375,7 +9421,7 @@ const CP = (() => {
     const rows = a.devices.map(d => {
       const url = typeof d.url === 'string' && /^https:\/\//i.test(d.url) ? d.url : '';
       const link = url
-        ? ` <a data-poll-key="${pollKey(a.kind || 'collector', a.platform, d.id)}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${t('app.bell.add_to_account')}</a>`
+        ? ` <a data-poll-key="${pollKey(a.kind || 'collector', a.platform, d.id)}" href="${escapeHtml(accountLink(null, url))}" target="_blank" rel="noopener noreferrer">${t('app.bell.add_to_account')}</a>`
         : '';
       return `<li><code>${escapeHtml(d.id)}</code>${link}</li>`;
     }).join('');
@@ -9564,7 +9610,7 @@ const CP = (() => {
             <div class="notify-item-msg" title="${escapeHtml(msg)}">${escapeHtml(msg)}</div>
             ${notifyDevicesHtml(a)}
           </div>
-          ${isDeadline && a.url ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(a.url)}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name: escapeHtml(a.platform) })}</a>` : ''}
+          ${isDeadline && a.url ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(accountLink(null, a.url))}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name: escapeHtml(a.platform) })}</a>` : ''}
           ${isDeadline && a.can_done && _canWrite ? `<button class="btn btn-ghost btn-sm" data-action="obligationDone" data-stop="1" data-a1="${escapeHtml(a.slug)}" data-a2="${escapeHtml(a.rule)}" data-a3="${escapeHtml(a.occurrence)}">${t('app.obl.done')}</button>` : ''}
            ${isClaimPause ? `<a class="btn btn-ghost btn-sm" href="${globalThis.CP_BASE || ''}/#daily-rewards">${t('app.es.open_dashboard')}</a>` : ''}
           ${isTaxExport ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml((globalThis.CP_URL || (p => p))(a.url))}">${t('app.bell.tax_open')}</a><a class="btn btn-ghost btn-sm" href="${escapeHtml(a.doc)}" target="_blank" rel="noopener">${t('app.bell.tax_guide')}</a>` : ''}
