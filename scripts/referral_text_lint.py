@@ -353,19 +353,27 @@ class Provider:
 class _UniqueKeyLoader(yaml.SafeLoader):
     """yaml.safe_load that refuses a key written twice in one mapping. The plain
     loader keeps the last copy, so a second signup_paths would drop the first's
-    paths without a word. Aliases and << merges still load as usual."""
+    paths without a word. Aliases and << merges still load as usual.
 
-    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict:
-        seen: set[object] = set()
-        for key_node, _ in node.value:
-            if key_node.tag == "tag:yaml.org,2002:merge":
-                continue
-            key = self.construct_object(key_node, deep=True)
-            if key in seen:
-                line = key_node.start_mark.line + 1
-                raise ValueError(f"{RULES_FILE}:{line}: the key {key!r} is written twice in one mapping")
-            seen.add(key)
-        return super().construct_mapping(node, deep)
+    The check runs in flatten_mapping, on each mapping node the first time it is
+    reached, before PyYAML merges into it: flattening rewrites node.value in
+    place with the inherited keys, so a merged node checked afterwards would show
+    an inherited key and its valid override as a key written twice."""
+
+    def flatten_mapping(self, node: yaml.MappingNode) -> None:
+        checked = self.__dict__.setdefault("_checked_nodes", set())
+        if id(node) not in checked:
+            checked.add(id(node))
+            seen: set[object] = set()
+            for key_node, _ in node.value:
+                if key_node.tag == "tag:yaml.org,2002:merge":
+                    continue
+                key = self.construct_object(key_node, deep=True)
+                if key in seen:
+                    line = key_node.start_mark.line + 1
+                    raise ValueError(f"{RULES_FILE}:{line}: the key {key!r} is written twice in one mapping")
+                seen.add(key)
+        super().flatten_mapping(node)
 
 
 def load_rules(services_dir: pathlib.Path) -> dict:
