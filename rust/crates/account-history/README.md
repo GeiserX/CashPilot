@@ -13,6 +13,26 @@ group. Each start day is inclusive and the next rule for that stream ends
 the previous interval. The ledger selects daily and current balances and
 computes gains from the recorded counters and prices.
 
+## Retention
+
+A platform keeps every row while it has a close on or after the cutoff
+day; otherwise it is removed whole.
+
+Call `cashpilot_account_history::retain(&mut connection, cutoff)` with a UTC
+day since 1970-01-01. It starts its own immediate transaction and requires
+journaling. An expired platform loses its earnings, registrations, rules and
+node registrations together, so the snapshot still loads. Collector
+identities, node figures, payouts and every other table stay. Each report
+reads only its own platform, so a kept platform reports exactly what it did
+before, and an expired platform no longer appears.
+
+Before it commits, `retain` reloads the snapshot and compares each kept
+platform's full report with the one from before the delete. It compares
+through every day from the cutoff to the last close and through every later
+rule start, which covers every point where a report can change. A difference
+returns `RetainError::WouldChangeReport` with the platform and day, and the
+whole pass rolls back. Nothing schedules retention yet.
+
 ## Reference cases
 
 The original load cases follow CashPilot #1326 at `254ec12`. The schema comes from [database.py](https://github.com/GeiserX/CashPilot/blob/254ec12/app/database.py).
