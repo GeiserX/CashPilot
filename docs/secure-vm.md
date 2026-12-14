@@ -206,12 +206,34 @@ sudo cashpilot-vm stop
 sudo cashpilot-vm start
 ```
 
-A stop holds until you start the guest again. systemd keeps that record.
-`cashpilot-vm stop`, `systemctl stop cashpilot-vm.service` and
-`systemctl disable --now` all leave the unit inactive. Nothing restarts an
-inactive unit, and the guard never starts the guest. `cashpilot-vm start` or
-`systemctl start cashpilot-vm.service` starts it again. CashPilot Desktop's Stop
-also disables the unit, so the guest stays stopped after a reboot.
+A stop holds until you start the guest again. systemd keeps that record. `cashpilot-vm stop`, `systemctl stop cashpilot-vm.service`
+and `systemctl disable --now` all leave the unit inactive. Nothing restarts an
+inactive unit, and the guard never starts the guest. `cashpilot-vm stop` fails
+when systemd cannot stop a unit it knows, because the unit can then still
+restart the guest. Run it again.
+
+On a server, `cashpilot-vm stop` and `systemctl stop` leave the unit enabled,
+so a reboot ends the stop: the guest starts again at the next boot. To keep it stopped across a
+reboot, run `sudo systemctl disable --now cashpilot-vm.service`. Run
+`sudo systemctl enable --now cashpilot-vm.service` to undo that.
+`cashpilot-vm start` or `systemctl start cashpilot-vm.service` starts a server
+guest again.
+
+When the config is missing, `cashpilot-vm stop` still lowers the guest's link
+and, under systemd, stops the guest's unit.
+
+The guard of a script older than this one marked each guest it halted. After
+an upgrade, the first guard pass starts the unit of a guest that such a halt
+stopped. It does not start a unit that went inactive more than 2 minutes
+after the halt, because a stop did that. `cashpilot-vm stop` also deletes the
+marker.
+
+CashPilot Desktop's Stop also disables the unit, so the guest stays stopped
+after a reboot. It also writes a marker that keeps the guest from starting.
+`systemctl start` does not delete that marker. To start the guest again, use
+Start in CashPilot Desktop or run `sudo cashpilot-vm start`, which deletes it.
+Desktop's Stop fails when systemd does not report the unit stopped within 100
+seconds. The guest's link stays down.
 
 The guest comes back by itself after a crash, and after the guard kills it.
 The guard kills the guest only when it cannot take the guest's link down. It
@@ -235,6 +257,32 @@ even when the config is missing. The guard only reads the record. While it
 says stopped, the guard keeps the guest's link down and stops any QEMU of the
 guest. While it says started, the guard starts a guest that is not running,
 on its first pass that finds the fence as it should be.
+
+### A veth pair an older script left
+
+An older script made the guest's veth pair without a mark. When its move of
+the pair into the guest's namespace failed, the pair stays in the host's
+namespace, and this script does not delete it, because nothing proves the
+pair is the guest's. The guest's start then fails with the message
+`cpvm-ns on this computer is not proven the guest's veth` or
+`cpvm-host on this computer has no peer in the guest's namespace`.
+A reboot deletes the pair. To fix it without a reboot, check the pair first:
+
+```bash
+ip -o -d link show dev cpvm-host
+ip -o -d link show dev cpvm-ns
+```
+
+The pair is the guest's only when each line names a `veth`, the peer is the
+other name (`cpvm-host@cpvm-ns`, or `cpvm-host@if<number>` when `cpvm-ns` is
+gone), and no line shows an `alias`. Any other link with these names belongs
+to another program: leave it, and stop that program instead. When the pair is
+the guest's, delete it (one command deletes both ends) and start the guest:
+
+```bash
+sudo ip link del cpvm-host
+sudo cashpilot-vm start
+```
 
 ## Status and remove
 
