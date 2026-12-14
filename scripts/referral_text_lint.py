@@ -30,7 +30,8 @@ one, must be in exactly one class:
             register, join, invite or ref. A front page passes only on a verified
             account host whose evidence, loaded signed out, is that front page.
             The signup URL itself is not an account link, and no path or
-            route segment, query name or value is the referral code.
+            route or fragment segment, host label, query or fragment name or
+            value is the referral code.
   citation  CITATIONS: the page a fact is taken from. Any page; every app draws
             citations through one helper, never as a primary button.
   excluded  EXCLUDED: shown nowhere as a way to the provider; each says why.
@@ -100,11 +101,12 @@ SECOND_LEVELS = {"co", "com", "net", "org", "gov", "edu", "ac"}
 RULES_FILE = "_referral_rules.yml"
 
 #: Signup surfaces: a page a new user opens before having an account. The
-#: website shows only where the dashboard URL is empty (the service name,
-#: app/static/js/app.js:3412) or the signup URL is (app/static/js/app.js:5077,
-#: 5831, 6167; app/templates/service_detail.html:149; Desktop
-#: frontend/src/render/catalog.ts:100, details.ts:168), so it is checked only
-#: when the provider has no dashboard URL (checked_strings()).
+#: website shows only where the signup URL is empty (the setup form and the
+#: service detail in app/static/js/app.js; app/templates/service_detail.html;
+#: Desktop frontend/src/render/catalog.ts, details.ts). An account in use
+#: never opens it: the deployed row and the reminders read only
+#: cashout.dashboard_url (accountLink(), obligations.account_url()). It is
+#: checked only when the provider has no dashboard URL (checked_strings()).
 SIGNUP_FIELDS = {"referral.signup_url", "website"}
 
 #: Account links: pages behind the provider's sign-in.
@@ -528,12 +530,27 @@ def _names_signup(text: str) -> bool:
     return bool(SIGNUP_QUERY.search(" ".join(re.findall(r"[a-z0-9]+", words))))
 
 
+def _fragment_pairs(link: CanonicalURL) -> list[tuple[str, str]]:
+    """The name=value pairs of a fragment that is not a "#/" route: "#ref=X",
+    "#invite?code=X". A "#/" route's query is link.route_query."""
+    if link.route is not None or not link.fragment:
+        return []
+    head, _, query = _decode_unreserved(link.fragment).partition("?")
+    pairs = parse_qsl(query, keep_blank_values=True)
+    if "=" in head:
+        pairs += parse_qsl(head, keep_blank_values=True)
+    return pairs
+
+
 def _carries_code(link: CanonicalURL, code: str) -> bool:
-    """Whether a path or route segment, or a query name or value, is the code."""
-    parts = [*link.path.split("/"), *(link.route or "").split("/")]
+    """Whether a host label, a path, route or fragment segment, or a query or
+    fragment name or value, is the code."""
+    parts = [*link.host.split("."), *link.path.split("/"), *(link.route or "").split("/")]
     for query in (link.query, link.route_query):
         parts += [part for pair in parse_qsl(query, keep_blank_values=True) for part in pair]
-    return any(part.casefold() == code.casefold() for part in parts)
+    if link.route is None and link.fragment:
+        parts += re.split(r"[/?&=]", _decode_unreserved(link.fragment))
+    return any(_decode_unreserved(part).casefold() == code.casefold() for part in parts)
 
 
 def check_account_link(where: str, url: str, provider: Provider) -> list[str]:
@@ -552,8 +569,12 @@ def check_account_link(where: str, url: str, provider: Provider) -> list[str]:
         ]
     if link.port is not None:
         return [f"{where}: {url!r} opens port {link.port}, not the default one"]
-    for name, query in (("query", link.query), ("route query", link.route_query)):
-        if any(_names_signup(part) for pair in parse_qsl(query, keep_blank_values=True) for part in pair):
+    for name, pairs in (
+        ("query", parse_qsl(link.query, keep_blank_values=True)),
+        ("route query", parse_qsl(link.route_query, keep_blank_values=True)),
+        ("fragment", _fragment_pairs(link)),
+    ):
+        if any(_names_signup(part) for pair in pairs for part in pair):
             return [f"{where}: {url!r} has a {name} that names a signup, invite or referral"]
     signup_host = provider.canonical_signup.host if provider.canonical_signup else None
     if provider.invite_route and link.host == signup_host and provider.invite_route.match(link.path):

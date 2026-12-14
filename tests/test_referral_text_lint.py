@@ -689,7 +689,9 @@ def test_a_planted_violation_in_a_translation_fails(tmp_path):
     strings[key]["text"] += " Oder gehe zu app.repocket.com."
     de.write_text(yaml.safe_dump(strings, allow_unicode=True), encoding="utf-8")
     found, _ = lint.lint(services)
-    assert any(re.search(rf"{re.escape(key)}\b.*\bapp\.repocket\.com\b", line) for line in found), found
+    assert any(re.search(rf"{re.escape(key)}(?!\w).*(?<![\w.-])app\.repocket\.com(?![\w-])", line) for line in found), (
+        found
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -998,11 +1000,26 @@ def test_a_citation_attribute_split_over_two_lines_fails(tmp_path):
         ("https://dashboard.honeygain.com/payout/SERGI0", "carries the referral code"),
         ("https://dashboard.honeygain.com/payout?inviter=sergi0", "carries the referral code"),
         ("https://dashboard.honeygain.com/#/payout/SERGI0", "carries the referral code"),
+        ("https://dashboard.honeygain.com/payout#SERGI0", "carries the referral code"),
+        ("https://dashboard.honeygain.com/payout#ref=SERGI0", "carries the referral code"),
+        ("https://dashboard.honeygain.com/payout#code=SERGI0", "carries the referral code"),
+        ("https://dashboard.honeygain.com/payout#invite/SERGI0", "carries the referral code"),
+        ("https://dashboard.honeygain.com/payout#tab?code=%53ERGI0", "carries the referral code"),
+        ("https://dashboard.honeygain.com/payout#ref=OTHER", "has a fragment that names a signup"),
     ],
 )
 def test_a_dashboard_url_is_never_the_signup_or_the_code(url, says):
     found = service_check({**HONEYGAIN, "cashout": {"dashboard_url": url}})
     assert any(says in line for line in found), found
+
+
+def test_a_subdomain_named_for_the_code_fails():
+    rules = {
+        **RULES,
+        "provider_domains": {**(RULES.get("provider_domains") or {}), "honeygain": ["sergi0.honeygain.com"]},
+    }
+    found = service_check({**HONEYGAIN, "cashout": {"dashboard_url": "https://sergi0.honeygain.com/payout"}}, rules)
+    assert any("carries the referral code" in line for line in found), found
 
 
 def test_a_dashboard_url_without_the_code_passes():

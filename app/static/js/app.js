@@ -3581,7 +3581,7 @@ const CP = (() => {
     // Payout (claim) button — always visible in main row. Cashout notes alone
     // open it: the modal shows the steps, and its dashboard button only when
     // there is a dashboard URL.
-    const claimable = Boolean(co.dashboard_url || co.notes);
+    const claimable = Boolean(co.dashboard_url || (co.notes && co.notes.trim()));
     const claimTitle = claimable
       ? (eligible ? t('app.row.cash_out') : t('app.row.payout_details'))
       : t('app.row.no_payout_info');

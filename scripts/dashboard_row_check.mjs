@@ -113,6 +113,8 @@ const notesOnly = rows.renderServiceRow(noDash, {...breakdown('nodash', 3, 5), c
 check('cashout notes without a dashboard URL keep Payout open', !/\sdisabled/.test(claimButton(notesOnly)), claimButton(notesOnly));
 const nothing = rows.renderServiceRow(noDash, {...breakdown('nodash', 3, 5), cashout: {...breakdown('nodash', 3, 5).cashout, dashboard_url: '', notes: ''}});
 check('no notes and no dashboard URL disable Payout', /\sdisabled/.test(claimButton(nothing)), claimButton(nothing));
+const blank = rows.renderServiceRow(noDash, {...breakdown('nodash', 3, 5), cashout: {...breakdown('nodash', 3, 5).cashout, dashboard_url: '', notes: '  \n '}});
+check('blank cashout notes count as no notes', /\sdisabled/.test(claimButton(blank)), claimButton(blank));
 
 const modal = {};
 const claim = new Function('api','document','openModal','readingAge','formatCurrency','escapeHtml','t',
