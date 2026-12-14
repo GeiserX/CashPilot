@@ -3,8 +3,9 @@ use std::path::Path;
 
 use cashpilot_store_server::{
     DataKeyCopy, ENC_PREFIX, FERNET_KEY_FILENAME, FernetError, FernetKey, KeySource,
-    KeyVerifyOutcome, encryption_key_status, encryption_key_value, is_secret_config_key,
-    remove_data_folder_key, resolve_fernet_key, verify_encryption_key_matches,
+    KeyVerifyOutcome, SERVER_DB_FILENAME, encryption_key_status, encryption_key_value,
+    is_secret_config_key, remove_data_folder_key, resolve_fernet_key_for_db,
+    verify_encryption_key_matches,
 };
 use serde::Deserialize;
 use tempfile::tempdir;
@@ -144,9 +145,17 @@ fn key_resolution_precedence_matches_3x() {
     let ext_path = dir.path().join("external.key");
     fs::write(&ext_path, k_file.as_base64()).unwrap();
 
-    // 4. Generated when nothing is set
+    // 4. Generated when nothing is set (no existing DB)
     let data_dir = dir.path().join("data_gen");
-    let res = resolve_fernet_key(&data_dir, None, None, false).unwrap();
+    let res = resolve_fernet_key_for_db(
+        &data_dir,
+        &data_dir.join(SERVER_DB_FILENAME),
+        None,
+        None,
+        false,
+        false,
+    )
+    .unwrap();
     assert_eq!(res.source, KeySource::Generated);
     assert!(!res.ephemeral);
     assert!(data_dir.join(FERNET_KEY_FILENAME).is_file());
@@ -155,21 +164,44 @@ fn key_resolution_precedence_matches_3x() {
     let data_dir2 = dir.path().join("data_stored");
     fs::create_dir_all(&data_dir2).unwrap();
     fs::write(data_dir2.join(FERNET_KEY_FILENAME), k_data.as_base64()).unwrap();
-    let res = resolve_fernet_key(&data_dir2, None, Some(k_env.as_base64()), false).unwrap();
+    let res = resolve_fernet_key_for_db(
+        &data_dir2,
+        &data_dir2.join(SERVER_DB_FILENAME),
+        None,
+        Some(k_env.as_base64()),
+        false,
+        false,
+    )
+    .unwrap();
     assert_eq!(res.source, KeySource::Data);
     assert_eq!(res.key, k_data);
     assert!(!res.warnings.is_empty());
 
     // 1. _FILE wins over both .fernet_key and env (with warning)
-    let res =
-        resolve_fernet_key(&data_dir2, Some(&ext_path), Some(k_env.as_base64()), false).unwrap();
+    let res = resolve_fernet_key_for_db(
+        &data_dir2,
+        &data_dir2.join(SERVER_DB_FILENAME),
+        Some(&ext_path),
+        Some(k_env.as_base64()),
+        false,
+        false,
+    )
+    .unwrap();
     assert_eq!(res.source, KeySource::File);
     assert_eq!(res.key, k_file);
     assert!(!res.warnings.is_empty());
 
     // 3. Env key is used without writing .fernet_key
     let data_dir3 = dir.path().join("data_env");
-    let res = resolve_fernet_key(&data_dir3, None, Some(k_env.as_base64()), false).unwrap();
+    let res = resolve_fernet_key_for_db(
+        &data_dir3,
+        &data_dir3.join(SERVER_DB_FILENAME),
+        None,
+        Some(k_env.as_base64()),
+        false,
+        false,
+    )
+    .unwrap();
     assert_eq!(res.source, KeySource::Env);
     assert_eq!(res.key, k_env);
     assert!(!data_dir3.join(FERNET_KEY_FILENAME).exists());
@@ -179,7 +211,14 @@ fn key_resolution_precedence_matches_3x() {
     fs::create_dir_all(&data_dir4).unwrap();
     fs::write(data_dir4.join(FERNET_KEY_FILENAME), "corrupt-key").unwrap();
     assert!(matches!(
-        resolve_fernet_key(&data_dir4, None, None, false),
+        resolve_fernet_key_for_db(
+            &data_dir4,
+            &data_dir4.join(SERVER_DB_FILENAME),
+            None,
+            None,
+            false,
+            false,
+        ),
         Err(FernetError::DataKeyUnusable { .. })
     ));
     assert_eq!(
@@ -189,9 +228,9 @@ fn key_resolution_precedence_matches_3x() {
 }
 
 #[test]
-fn verify_key_matches_checks_real_3x_db_and_removes_generated_key_on_mismatch() {
+fn verify_key_matches_checks_real_3x_db_and_refuses_minting_over_ciphertexts() {
     let dir = tempdir().unwrap();
-    let db_path = dir.path().join("cashpilot.db");
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
     fs::copy(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/server_v22_main.db"),
         &db_path,
@@ -200,30 +239,40 @@ fn verify_key_matches_checks_real_3x_db_and_removes_generated_key_on_mismatch() 
     let real_key = include_str!("fixtures/fixture.fernet_key").trim();
 
     // Correct key matches
-    let good = resolve_fernet_key(dir.path(), None, Some(real_key), false).unwrap();
+    let good = resolve_fernet_key_for_db(dir.path(), &db_path, None, Some(real_key), false, false)
+        .unwrap();
     assert_eq!(
         verify_encryption_key_matches(&db_path, &good, false).unwrap(),
         KeyVerifyOutcome::Matched
     );
 
-    // Wrong generated key refuses AND removes the newly generated .fernet_key
-    let gen_res = resolve_fernet_key(dir.path(), None, None, false).unwrap();
-    assert_eq!(gen_res.source, KeySource::Generated);
-    assert!(dir.path().join(FERNET_KEY_FILENAME).exists());
-    let err = verify_encryption_key_matches(&db_path, &gen_res, false).unwrap_err();
+    // N3/M7: with no key set against a DB holding ciphertexts, resolution refuses BEFORE minting.
+    let err =
+        resolve_fernet_key_for_db(dir.path(), &db_path, None, None, false, false).unwrap_err();
     assert!(matches!(
         err,
-        FernetError::KeyMismatch {
-            generated_removed: true,
-            ..
-        }
+        FernetError::MissingKeyForExistingCiphertexts { .. }
     ));
     assert!(!dir.path().join(FERNET_KEY_FILENAME).exists());
 
-    // accept_unreadable=true lets startup continue
+    // Wrong explicit key refuses on verify; accept_unreadable=true lets startup continue.
     let wrong = FernetKey::generate().unwrap();
-    let resolved_wrong =
-        resolve_fernet_key(dir.path(), None, Some(wrong.as_base64()), false).unwrap();
+    let resolved_wrong = resolve_fernet_key_for_db(
+        dir.path(),
+        &db_path,
+        None,
+        Some(wrong.as_base64()),
+        false,
+        false,
+    )
+    .unwrap();
+    assert!(matches!(
+        verify_encryption_key_matches(&db_path, &resolved_wrong, false),
+        Err(FernetError::KeyMismatch {
+            generated_removed: false,
+            ..
+        })
+    ));
     assert!(matches!(
         verify_encryption_key_matches(&db_path, &resolved_wrong, true).unwrap(),
         KeyVerifyOutcome::AcceptedUnreadable { checked } if checked >= 3
@@ -238,7 +287,15 @@ fn secrets_never_appear_in_debug_or_display() {
     assert!(!format!("{key}").contains(&raw));
 
     let dir = tempdir().unwrap();
-    let resolved = resolve_fernet_key(dir.path(), None, Some(&raw), false).unwrap();
+    let resolved = resolve_fernet_key_for_db(
+        dir.path(),
+        &dir.path().join(SERVER_DB_FILENAME),
+        None,
+        Some(&raw),
+        false,
+        false,
+    )
+    .unwrap();
     assert!(!format!("{resolved:?}").contains(&raw));
 }
 
@@ -253,7 +310,15 @@ fn m4_encryption_key_status_reveal_and_remove_data_folder_key() {
     fs::write(data_dir.join(FERNET_KEY_FILENAME), key.as_base64()).unwrap();
 
     // Active key comes from external file while identical copy sits in data_dir -> removable
-    let resolved = resolve_fernet_key(&data_dir, Some(&ext_file), None, false).unwrap();
+    let resolved = resolve_fernet_key_for_db(
+        &data_dir,
+        &data_dir.join(SERVER_DB_FILENAME),
+        Some(&ext_file),
+        None,
+        false,
+        false,
+    )
+    .unwrap();
     assert_eq!(encryption_key_value(&resolved), key.as_base64());
     let st = encryption_key_status(&resolved);
     assert_eq!(st.source, KeySource::File);
@@ -277,4 +342,20 @@ fn m4_encryption_key_status_reveal_and_remove_data_folder_key() {
     assert_eq!(st_after.data_copy, DataKeyCopy::None);
     assert!(st_after.outside);
     assert!(!st_after.removable);
+
+    // N8: A readable .fernet_key holding invalid text reports DataKeyCopy::Different (not Unreadable).
+    let data_key = data_dir.join(FERNET_KEY_FILENAME);
+    fs::write(&data_key, "not-a-valid-fernet-key").unwrap();
+    let st_invalid = encryption_key_status(&resolved);
+    assert_eq!(st_invalid.data_copy, DataKeyCopy::Different);
+
+    // Unreadable (mode 000) .fernet_key still reports DataKeyCopy::Unreadable.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&data_key, fs::Permissions::from_mode(0o000)).unwrap();
+        let st_unreadable = encryption_key_status(&resolved);
+        fs::set_permissions(&data_key, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(st_unreadable.data_copy, DataKeyCopy::Unreadable);
+    }
 }
