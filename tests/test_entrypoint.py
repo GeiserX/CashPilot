@@ -65,6 +65,10 @@ def test_d1a_symlink_inside_data_dir_is_not_followed_or_chowned(
     inside_db = fake_data / "cashpilot.db"
     inside_db.write_text("db\n")
     (fake_data / "link").symlink_to(outside_etc)
+    hardlink_target = outside_etc / "hardlink_target"
+    hardlink_target.write_text("shared\n")
+    hardlinked = fake_data / "hardlinked.db"
+    os.link(hardlink_target, hardlinked)
 
     log_file = tmp_path / "chown.log"
     bin_dir = tmp_path / "bin"
@@ -95,6 +99,58 @@ def test_d1a_symlink_inside_data_dir_is_not_followed_or_chowned(
     assert str(fake_data / "link") not in calls, f"symlink itself was chowned: {calls}"
     assert str(outside_etc) not in calls, f"symlink target dir was chowned: {calls}"
     assert str(outside_file) not in calls, f"file behind symlink was chowned: {calls}"
+    assert str(hardlinked) not in calls, f"hardlinked file (-links > 1) was chowned: {calls}"
+
+
+@pytest.mark.parametrize("entrypoint", BOTH_ENTRYPOINTS)
+@pytest.mark.parametrize("data_dir_env", [None, "/data"])
+def test_whole_script_runs_chown_and_find_for_default_or_exact_data_dir(
+    entrypoint: Path, data_dir_env: str | None, tmp_path: Path
+) -> None:
+    """Round-3 Item #1: whole-script stub test for BOTH entrypoints verifying that
+    `chown -h ... /data` and `find -P /data ...` run when CASHPILOT_DATA_DIR is
+    unset or exactly `/data` (red if `[ "$DATA_DIR" = "/data" ]` is broken).
+    """
+    fake_data = tmp_path / "data"
+    fake_data.mkdir()
+    fake_fleet = tmp_path / "fleet"
+    fake_fleet.mkdir()
+
+    # Preserve the entire entrypoint script verbatim (including the exact
+    # `[ "$DATA_DIR" = "/data" ]` and `[ "$FLEET_DIR" = "/fleet" ]` guards),
+    # redirecting only the target path arguments of `fix_data_dir` / `fix_fleet_dir`
+    # so `[ ! -d "$target" ]` succeeds off Linux where /data doesn't exist.
+    script_text = entrypoint.read_text()
+    assert "fix_data_dir /data" in script_text
+    assert "fix_fleet_dir /fleet" in script_text
+    patched = script_text.replace(
+        "fix_data_dir /data", f'fix_data_dir "{fake_data}"'
+    ).replace("fix_fleet_dir /fleet", f'fix_fleet_dir "{fake_fleet}"')
+    copy_script = tmp_path / f"patched_{entrypoint.name}"
+    copy_script.write_text(patched)
+    copy_script.chmod(0o755)
+
+    bin_dir, log_file = _setup_root_stubs(tmp_path)
+    env = {
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "DOCKER_HOST": "unix:///run/cashpilot-docker/docker.sock",
+    }
+    if data_dir_env is not None:
+        env["CASHPILOT_DATA_DIR"] = data_dir_env
+
+    res = subprocess.run(
+        ["/bin/sh", str(copy_script), "echo", "ok"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    calls = log_file.read_text()
+    assert f"chown -h " in calls and str(fake_data) in calls, f"missing chown -h on data dir: {calls}"
+    assert f"find -P {fake_data} " in calls, f"missing find -P on data dir: {calls}"
+    assert str(fake_fleet) in calls, f"missing chown -h on fleet dir: {calls}"
+    assert "is custom; ownership not changed" not in res.stderr
 
 
 @pytest.mark.parametrize("entrypoint", BOTH_ENTRYPOINTS)

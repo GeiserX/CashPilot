@@ -2,7 +2,8 @@ use cashpilot_socket_policy::{CUSTOM_POLICY_MARKER, Profile, digest, policy, wri
 use cashpilot_socket_proxy::{
     BIND_MOUNTS_UNSET, COMPOSE_DIR_UNSET, CliMode, LaunchConfig, SOCKGUARD_BIND_MOUNTS_ENV,
     UNRAID_POST_ARGS_HINT, build_allowed_bind_mounts, extract_container_id_from_proc,
-    parse_cli_mode, prepare, prepare_with_args, reject_sockguard_env, validate_bind_mount,
+    parse_cli_mode, prepare, prepare_with_args, refuse_with_custom_policy_using,
+    reject_sockguard_env, validate_bind_mount,
 };
 #[cfg(unix)]
 use {
@@ -256,9 +257,66 @@ fn finding_2c_refuses_modified_or_mounted_over_policy_file_and_records_custom_po
     };
     let err = prepare(&cfg).unwrap_err();
     assert!(err.contains("not byte-equal to the baked policy"), "unexpected err: {err}");
+    assert!(
+        err.contains(
+            "remove any mount or compose `configs:` entry over /etc/sockguard/sockguard.yaml; see UPGRADING.md (4.0)"
+        ),
+        "missing fix hint in policy mismatch error: {err}"
+    );
     assert_eq!(
         std::fs::read_to_string(&runtime_digest).unwrap().trim(),
         CUSTOM_POLICY_MARKER
+    );
+}
+
+#[test]
+fn item_3_invalid_bind_mounts_clears_stale_digest_and_remove_precedes_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let (policy_path, baked_digest_path, want_digest) = write_valid_policy_files(dir.path());
+    let runtime_digest = dir.path().join("run/policy.digest");
+
+    // Case A: invalid CASHPILOT_PROXY_BIND_MOUNTS routes through refuse_with_custom_policy
+    // (clears stale baked digest, writes "custom policy", and names the variable).
+    write_digest_file(&runtime_digest, &want_digest).unwrap();
+    let cfg = LaunchConfig {
+        docker_sock: dir.path().join("missing.sock"),
+        baked_digest_path,
+        runtime_digest_path: runtime_digest.clone(),
+        policy_path,
+        sockguard_bin: std::path::PathBuf::from("/sockguard"),
+        mountinfo_path: dir.path().join("missing-mountinfo"),
+        cgroup_path: dir.path().join("missing-cgroup"),
+        env_vars: vec![(
+            "CASHPILOT_PROXY_BIND_MOUNTS".to_owned(),
+            "relative/path".to_owned(),
+        )],
+    };
+    let err = prepare(&cfg).unwrap_err();
+    assert!(
+        err.contains("CASHPILOT_PROXY_BIND_MOUNTS"),
+        "expected variable name in error, got: {err}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&runtime_digest).unwrap().trim(),
+        CUSTOM_POLICY_MARKER
+    );
+
+    // Case B: remove_file happens BEFORE writing "custom policy", so even when
+    // the marker write fails (e.g. ENOSPC), the stale baked digest is gone.
+    write_digest_file(&runtime_digest, &want_digest).unwrap();
+    assert!(runtime_digest.exists());
+    let err_io = refuse_with_custom_policy_using(
+        &runtime_digest,
+        "refused".to_owned(),
+        |_| Err(std::io::Error::other("injected disk full")),
+    );
+    assert!(
+        !runtime_digest.exists(),
+        "stale baked digest survived failed custom-policy write!"
+    );
+    assert!(
+        err_io.contains("injected disk full"),
+        "expected injected write error to be surfaced, got: {err_io}"
     );
 }
 
