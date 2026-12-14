@@ -176,6 +176,10 @@ pub fn retain(db: &mut Connection, cutoff: Day) -> Result<RetainReport, RetainEr
     if mode == "off" {
         return Err(RetainError::JournalingDisabled);
     }
+    let version: i32 = tx.query_row("PRAGMA main.user_version", [], |row| row.get(0))?;
+    if version != 22 {
+        return Err(RetainError::History(Error::UnsupportedSchema));
+    }
 
     let mut report = RetainReport::default();
     let mut platforms = tx.prepare(PLATFORMS)?;
@@ -212,12 +216,13 @@ pub fn retain(db: &mut Connection, cutoff: Day) -> Result<RetainReport, RetainEr
     let changed = before
         .keys()
         .chain(after.keys())
-        .find(|key| before.get(*key) != after.get(*key));
+        .find(|key| before.get(*key) != after.get(*key))
+        .map(|(table, platform)| (*table, platform.clone()));
+    // Free both copies before the load builds a ledger of its own.
+    drop(before);
+    drop(after);
     if let Some((table, platform)) = changed {
-        return Err(RetainError::WouldChangeReport {
-            table,
-            platform: platform.clone(),
-        });
+        return Err(RetainError::WouldChangeReport { table, platform });
     }
     replay(&tx).map_err(RetainError::History)?;
     tx.commit()?;
