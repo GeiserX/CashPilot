@@ -17,9 +17,9 @@ use cashpilot_desktop_runtime::{
     },
     hub_metrics::{MetricsAuthResult, authorize_metrics},
     keychain::{
-        ACCOUNT_FLEET_KEY, ACCOUNT_MASTER_KEY, ACCOUNT_PAIRING, KEYRING_SERVICE, KeyOrigin,
-        KeychainBackend, KeychainError, MasterKeyError, Secret, decode_go_keyring_macos,
-        encode_go_keyring_macos, has_any_ciphertext, linux_secret_label,
+        ACCOUNT_FLEET_KEY, ACCOUNT_MASTER_KEY, ACCOUNT_PAIRING, ACCOUNT_SECUREVM_PASSWORDS,
+        KEYRING_SERVICE, KeyOrigin, KeychainBackend, KeychainError, MasterKeyError, Secret,
+        decode_go_keyring_macos, encode_go_keyring_macos, has_any_ciphertext, linux_secret_label,
         linux_secret_service_get_via, macos_security_get_via, resolve_master_key,
         windows_cred_read_via, windows_target_name,
     },
@@ -1366,6 +1366,12 @@ fn row31_m6_uninstall_stops_native_first_reports_docker_error_and_checks_path_be
     let custom2 = tmp.path().join("Custom CashPilot Data 2");
     fs::create_dir_all(&custom2).unwrap();
     let (_, kc2, _) = build_go_230_fixture(&custom2);
+    // Item 5: seed securevm-guest-passwords and verify uninstall preserves it for the kept Secure VM
+    let kc2 = kc2.with_entry(
+        KEYRING_SERVICE,
+        ACCOUNT_SECUREVM_PASSWORDS,
+        "{}",
+    );
     let helper2 = FakeHelper::running_2x("CashPilot\\Helper", custom2.clone());
     let hooks2 = FakeUninstallHooks::new(tmp.path().join("home"), Some(vm_dir.clone()), false)
         .with_live_process(9999, "/tmp/native/earnapp/earnapp", 1_700_000_000_000);
@@ -1382,7 +1388,15 @@ fn row31_m6_uninstall_stops_native_first_reports_docker_error_and_checks_path_be
     assert_eq!(rep2.exit_code, 0);
     assert!(helper2.was_uninstalled());
     assert!(!custom2.exists());
-    assert_eq!(kc2.count(), 0);
+    assert_eq!(
+        kc2.count(),
+        1,
+        "only securevm-guest-passwords should remain in keychain"
+    );
+    assert!(
+        kc2.get(KEYRING_SERVICE, ACCOUNT_SECUREVM_PASSWORDS).is_ok(),
+        "uninstall must NOT delete securevm-guest-passwords"
+    );
     assert!(vm_dir.exists());
 
     let expected_rule = firewall_rule_name("earnapp", "/tmp/native/earnapp/earnapp");
