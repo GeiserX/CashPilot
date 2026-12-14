@@ -2837,21 +2837,35 @@ TARIFF_PRICE_KEYS = ("power_price_per_kwh", "electricity_price_per_kwh")
 TARIFF_CONFIG_KEYS = (*TARIFF_PRICE_KEYS, "power_currency")
 
 
-#: How long the stamp of a collection attempt waits for the write lock. Data
-#: retention holds it for a few seconds while it checks the reports, and a
-#: collection that starts then must wait, not fail to start. Nothing treats
-#: this as a deadline: the stamp is one autocommit write, and the collection
-#: deadline (at least 48 s) bounds the run around it.
+#: How long the stamp of a collection attempt waits for a write lock that no
+#: hold of the shared connection explains. A purge's hold is waited out
+#: instead: it ends within PURGE_BUDGET_S (record_collection_attempt).
 COLLECTION_STAMP_BUSY_TIMEOUT = 10.0
 
 
 async def record_collection_attempt(succeeded: bool) -> None:
-    """Persist the bell's last check without leaving a transaction on cancellation."""
-    async with aiosqlite.connect(str(DB_PATH), timeout=COLLECTION_STAMP_BUSY_TIMEOUT, isolation_level=None) as db:
-        await db.execute(
-            "INSERT OR REPLACE INTO collection_status (id, succeeded) VALUES (1, ?)",
-            (succeeded,),
-        )
+    """Persist the bell's last check without leaving a transaction on cancellation.
+
+    Writes on a connection of its own, so it waits for a hold of the shared
+    connection first, as every statement on that connection does. A purge
+    that takes the lock while the stamp waits for it ends within its budget,
+    so a locked write is tried again once that hold ends.
+    """
+    while True:
+        await _wait_for_shared_hold()
+        try:
+            async with aiosqlite.connect(
+                str(DB_PATH), timeout=COLLECTION_STAMP_BUSY_TIMEOUT, isolation_level=None
+            ) as db:
+                await db.execute(
+                    "INSERT OR REPLACE INTO collection_status (id, succeeded) VALUES (1, ?)",
+                    (succeeded,),
+                )
+            return
+        except sqlite3.OperationalError as exc:
+            held = _shared_holds.get(id(asyncio.get_running_loop())) is not None
+            if (getattr(exc, "sqlite_errorcode", 0) & 0xFF) != _SQLITE_BUSY or not held:
+                raise
 
 
 async def last_collection_attempt() -> bool | None:
@@ -6180,8 +6194,14 @@ class _DayChanged(Exception):
     """UTC midnight passed while the purge compared the reports. Nothing was deleted."""
 
 
+#: How long a purge may hold the write lock before it gives up for this run.
+#: Every write waits for the purge's hold, so this bounds how long they wait.
+PURGE_BUDGET_S = 60.0
+
+
 class RetentionDeferred(Exception):
-    """The purge crossed UTC midnight on both attempts. Nothing was deleted; the next run tries again.
+    """The purge did not finish: it crossed UTC midnight on both attempts, or ran
+    past PURGE_BUDGET_S. Nothing was deleted; the next run tries again.
 
     Not a success: a warning from an earlier refusal must stay until a purge completes.
     """
@@ -6366,13 +6386,20 @@ async def _purge_once() -> int:
     db = await _get_db()
     try:
         async with _hold_shared_connection(db):
+            # The commit stays outside the budget: once sent it cannot be taken back.
+            budget = asyncio.timeout(PURGE_BUDGET_S)
             try:
-                await db.execute("BEGIN IMMEDIATE")
-                deleted = await _purge_expired_earnings(db)
-                deleted += await _purge_other_expired(db)
+                async with budget:
+                    await db.execute("BEGIN IMMEDIATE")
+                    deleted = await _purge_expired_earnings(db)
+                    deleted += await _purge_other_expired(db)
                 await db.commit()
             except BaseException:
                 await _roll_back_what_is_open(db)
+                if budget.expired():
+                    raise RetentionDeferred(
+                        f"data retention ran past its {PURGE_BUDGET_S:g} s budget; nothing was deleted"
+                    ) from None
                 raise
             return deleted
     finally:

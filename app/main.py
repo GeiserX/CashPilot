@@ -2983,7 +2983,7 @@ async def _run_data_retention() -> None:
             logger.warning("Could not store the data retention warning: %s", exc)
     except database.RetentionDeferred as exc:
         # Nothing ran to the end, so an earlier warning still stands.
-        logger.info("Data retention: %s", exc)
+        logger.warning("Data retention put off: %s", exc)
         return
     except Exception as exc:
         logger.warning("Data retention error: %s", exc)

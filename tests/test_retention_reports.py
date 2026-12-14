@@ -594,6 +594,104 @@ async def test_a_collection_that_starts_during_a_purge_waits_for_it_and_runs(led
     assert await database.last_collection_attempt() is True
 
 
+async def test_a_collection_start_outlasts_its_busy_timeout_behind_a_purge(ledger, monkeypatch):
+    # The purge holds the write lock longer than the stamp's busy timeout. The
+    # start waits for the purge's hold instead of failing, and collection runs.
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from app import main
+
+    await _close("server", 1, 10)
+    await _write_times("1")
+    await _expired_platform()
+    reports = database._earnings_reports
+    checking = asyncio.Event()
+
+    async def slow(platforms, days):
+        checking.set()
+        await asyncio.sleep(0.6)
+        return await reports(platforms, days)
+
+    monkeypatch.setattr(database, "_earnings_reports", slow)
+    monkeypatch.setattr(database, "COLLECTION_STAMP_BUSY_TIMEOUT", 0.1)
+    monkeypatch.setattr(main, "_collector_alerts", [])
+    monkeypatch.setattr(main.database, "get_deployments", AsyncMock(return_value=[]))
+    purge = asyncio.ensure_future(database.purge_old_data())
+    await checking.wait()
+    await main._run_collection()
+    assert await purge == 2
+    assert [a for a in main._collector_alerts if a.get("platform") == "collection"] == []
+    assert await database.last_collection_attempt() is True
+
+
+async def test_a_stamp_locked_out_by_a_hold_that_began_after_it_waited_tries_again(ledger, monkeypatch):
+    # The stamp passed the hold check, then a purge took the lock. Its busy
+    # timeout ends while the hold is on: it waits for the hold and writes.
+    import asyncio
+
+    import aiosqlite
+
+    monkeypatch.setattr(database, "COLLECTION_STAMP_BUSY_TIMEOUT", 0.1)
+    async with aiosqlite.connect(database.DB_PATH) as other:
+        await other.execute("BEGIN IMMEDIATE")
+        stamp = asyncio.ensure_future(database.record_collection_attempt(True))
+        await asyncio.sleep(0.02)
+        held, release = asyncio.Event(), asyncio.Event()
+
+        async def hold():
+            async with database._hold_shared_connection(await database._get_db()):
+                held.set()
+                await release.wait()
+
+        holder = asyncio.ensure_future(hold())
+        await held.wait()
+        done, _ = await asyncio.wait({stamp}, timeout=0.4)
+        assert not done
+        await other.rollback()
+    release.set()
+    await holder
+    await stamp
+    assert await database.last_collection_attempt() is True
+
+
+async def test_a_purge_past_its_budget_deletes_nothing_and_lets_go(ledger, monkeypatch):
+    import asyncio
+
+    from app import main
+
+    await _close("server", 1, 10)
+    await _write_times("1")
+    await _expired_platform()
+    rows = await _sql("SELECT id FROM earnings ORDER BY id")
+    await database.record_alert("retention", "grass", "Data retention stopped")
+    entry = {"kind": "retention", "platform": "grass", "error": "Data retention stopped"}
+    monkeypatch.setattr(main, "_collector_alerts", [entry])
+    monkeypatch.setattr(main, "_retention_bell", {"grass": entry})
+    monkeypatch.setattr(database, "PURGE_BUDGET_S", 0.2)
+    writer = None
+
+    async def slow(platforms, days):
+        nonlocal writer
+        writer = asyncio.ensure_future(database.set_config("probe", "1"))
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(database, "_earnings_reports", slow)
+    started = asyncio.get_running_loop().time()
+    await main._run_data_retention()
+    assert asyncio.get_running_loop().time() - started < 3
+    # Nothing was deleted, and the warning stays, in memory and stored.
+    assert await _sql("SELECT id FROM earnings ORDER BY id") == rows
+    assert [a["platform"] for a in await _bell_entries(main)] == ["grass"]
+    assert await database.get_alert_subjects("retention") == {"grass"}
+    # The hold is gone, nothing is left open, and the waiting write went through.
+    shared = object.__getattribute__(await database._get_db(), "_conn")
+    assert database._shared_holds.get(id(asyncio.get_running_loop())) is None
+    assert not await shared._execute(lambda: shared._conn.in_transaction)
+    await writer
+    assert (await database.get_config())["probe"] == "1"
+
+
 @pytest.mark.parametrize("at", ["begin", "check"])
 async def test_a_cancelled_purge_leaves_the_shared_connection_free(ledger, monkeypatch, at):
     import asyncio
