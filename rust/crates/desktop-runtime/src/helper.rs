@@ -62,10 +62,23 @@ pub fn helper_args(custom_data_dir: Option<&Path>) -> Vec<String> {
     args
 }
 
-/// Read `<appDir>/helper-version` if present.
+/// Read `<appDir>/helper-version` if present (lossy convenience wrapper).
 pub fn read_helper_record(app_dir: &Path) -> Option<HelperRecord> {
-    let raw = fs::read_to_string(app_dir.join(HELPER_RECORD_FILE)).ok()?;
-    serde_json::from_str(&raw).ok()
+    read_helper_record_strict(app_dir).ok().flatten()
+}
+
+/// Strictly read `<appDir>/helper-version`: returns `Ok(None)` ONLY when the file
+/// is absent (`ErrorKind::NotFound`), and propagates I/O or JSON parse errors.
+pub fn read_helper_record_strict(app_dir: &Path) -> Result<Option<HelperRecord>, String> {
+    let path = app_dir.join(HELPER_RECORD_FILE);
+    let raw = match fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("failed to read {HELPER_RECORD_FILE}: {e}")),
+    };
+    let rec: HelperRecord = serde_json::from_str(&raw)
+        .map_err(|e| format!("failed to parse {HELPER_RECORD_FILE}: {e}"))?;
+    Ok(Some(rec))
 }
 
 /// Write `<appDir>/helper-version` (0600, atomic).
@@ -77,20 +90,22 @@ pub fn write_helper_record(app_dir: &Path, record: &HelperRecord) -> Result<(), 
 }
 
 /// Stop the registered helper and poll `status()` until it is no longer running
-/// (matching Go `internal/bgservice/agent_windows.go:96-125`).
+/// (matching Go `internal/bgservice/agent_windows.go:96-125`), applying a single
+/// overall deadline across `stop()`, `status()`, and polling sleeps.
 pub fn stop_and_wait(
     manager: &dyn HelperManager,
     timeout: Duration,
     poll_interval: Duration,
 ) -> Result<(), String> {
-    manager.stop()?;
     let deadline = Instant::now() + timeout;
+    manager.stop()?;
     loop {
         let st = manager.status()?;
         if !st.running {
             return Ok(());
         }
-        if Instant::now() >= deadline {
+        let now = Instant::now();
+        if now >= deadline {
             return Err(format!(
                 "the helper ({}) did not stop within {}ms",
                 st.label,
@@ -98,9 +113,112 @@ pub fn stop_and_wait(
             ));
         }
         if !poll_interval.is_zero() {
-            std::thread::sleep(poll_interval);
+            let remaining = deadline.saturating_duration_since(now);
+            std::thread::sleep(poll_interval.min(remaining));
         }
     }
+}
+
+/// Run a subprocess with a hard wall-clock timeout, killing and reaping the child
+/// if it stalls past `timeout`.
+fn run_command_with_timeout(
+    mut cmd: Command,
+    timeout: Duration,
+    desc: &str,
+) -> Result<std::process::Output, String> {
+    use std::process::Stdio;
+    let mut child = cmd
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("failed to run {desc}: {e}"))?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => {
+                return child
+                    .wait_with_output()
+                    .map_err(|e| format!("failed to collect output of {desc}: {e}"));
+            }
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!(
+                        "{desc} timed out after {}ms",
+                        timeout.as_millis()
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("failed waiting on {desc}: {e}"));
+            }
+        }
+    }
+}
+
+/// Classify macOS `launchctl print` result: `Ok(Some(running))` if loaded,
+/// `Ok(None)` if confirmed not loaded/absent, `Err` on indeterminate failure.
+pub fn classify_macos_launchctl_print(
+    result: Result<(bool, String, String), String>,
+) -> Result<Option<bool>, String> {
+    let (ok, stdout, stderr) = result?;
+    if ok {
+        return Ok(Some(stdout.contains("state = running")));
+    }
+    let lower = format!("{stdout}\n{stderr}").to_ascii_lowercase();
+    if lower.contains("could not find service")
+        || lower.contains("could not find")
+        || lower.contains("not loaded")
+        || lower.contains("no such process")
+    {
+        return Ok(None);
+    }
+    Err(format!("launchctl print failed: {}", stderr.trim()))
+}
+
+/// Classify Windows `schtasks /query` result: `Ok(true)` if task exists,
+/// `Ok(false)` if confirmed absent, `Err` on indeterminate failure.
+pub fn classify_windows_schtasks_query(
+    result: Result<(bool, String, String), String>,
+) -> Result<bool, String> {
+    let (ok, stdout, stderr) = result?;
+    if ok {
+        return Ok(true);
+    }
+    let combined = format!("{stdout}{stderr}").to_ascii_lowercase();
+    if combined.contains("cannot find") || combined.contains("does not exist") {
+        return Ok(false);
+    }
+    Err(format!("schtasks /query failed: {}", combined.trim()))
+}
+
+/// Classify Linux `systemctl --user is-active` result: `Ok(true)` if active,
+/// `Ok(false)` if confirmed inactive/failed/absent, `Err` on indeterminate failure.
+pub fn classify_linux_systemctl_is_active(
+    result: Result<(bool, String, String), String>,
+) -> Result<bool, String> {
+    let (ok, stdout, stderr) = result?;
+    if ok {
+        return Ok(true);
+    }
+    let state = stdout.trim().to_ascii_lowercase();
+    let err_lower = stderr.to_ascii_lowercase();
+    if matches!(
+        state.as_str(),
+        "inactive" | "failed" | "deactivating" | "dead" | "not-found"
+    ) || err_lower.contains("could not be found")
+        || err_lower.contains("not-found")
+    {
+        return Ok(false);
+    }
+    Err(format!(
+        "systemctl --user is-active failed: {}",
+        stderr.trim()
+    ))
 }
 
 /// Unescape basic XML entities (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`).
@@ -161,13 +279,15 @@ pub fn quote_windows_arg(arg: &str) -> String {
     out
 }
 
-/// Quote one token for systemd `ExecStart=` (matching Go `internal/bgservice/render.go:80-86`).
+/// Quote one token for systemd `ExecStart=` (escaping `%` as `%%` for specifier
+/// expansion and `$` as `$$` for environment expansion, plus whitespace/quotes/backslashes).
 pub fn systemd_quote(s: &str) -> String {
-    if s.is_empty() || s.contains([' ', '\t', '"', '\\']) {
-        let escaped = s.replace('\\', r"\\").replace('"', r#"\""#);
+    let expanded = s.replace('%', "%%").replace('$', "$$");
+    if expanded.is_empty() || expanded.contains([' ', '\t', '"', '\\', '\'']) {
+        let escaped = expanded.replace('\\', r"\\").replace('"', r#"\""#);
         format!("\"{escaped}\"")
     } else {
-        s.to_owned()
+        expanded
     }
 }
 
@@ -229,12 +349,36 @@ pub fn render_launch_agent_plist_preserving_env(
 }
 
 fn extract_plist_env_block(plist: &str) -> Option<String> {
-    let key_pos = plist.find("<key>EnvironmentVariables</key>")?;
-    let line_start = plist[..key_pos].rfind('\n').map_or(0, |i| i + 1);
-    let after_key = &plist[key_pos..];
-    let dict_end = after_key.find("</dict>")?;
-    let end = key_pos + dict_end + "</dict>".len();
-    Some(plist[line_start..end].to_owned())
+    const KEY_TAG: &str = "<key>EnvironmentVariables</key>";
+    let key_pos = plist.find(KEY_TAG)?;
+    let after_key = plist[key_pos + KEY_TAG.len()..].trim_start();
+    if after_key.starts_with("<dict/>") {
+        return Some(format!("\t{KEY_TAG}\n\t<dict/>\n"));
+    }
+    if !after_key.starts_with("<dict>") {
+        return None;
+    }
+    // Walk `<dict>` / `</dict>` tags to find the matching closing tag without
+    // copying any surrounding `<plist><dict>` markup on compact single-line plists.
+    let mut depth = 0usize;
+    let mut idx = 0usize;
+    let bytes = after_key.as_bytes();
+    while idx < bytes.len() {
+        if after_key[idx..].starts_with("<dict>") {
+            depth += 1;
+            idx += "<dict>".len();
+        } else if after_key[idx..].starts_with("</dict>") {
+            depth = depth.saturating_sub(1);
+            idx += "</dict>".len();
+            if depth == 0 {
+                let dict_xml = &after_key[..idx];
+                return Some(format!("\t{KEY_TAG}\n\t{dict_xml}\n"));
+            }
+        } else {
+            idx += 1;
+        }
+    }
+    None
 }
 
 /// Render a Linux systemd `--user` unit matching Go `internal/bgservice/render.go:53-66`.
@@ -357,12 +501,20 @@ impl HelperManager for OsHelperManager {
             }
             let uid = current_uid_string();
             let target = format!("gui/{uid}/{DEFAULT_LABEL}");
-            if let Ok(out) = Command::new("launchctl").args(["print", &target]).output()
-                && out.status.success()
-            {
+            let mut cmd = Command::new("launchctl");
+            cmd.args(["print", &target]);
+            let res = run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "launchctl print").map(
+                |out| {
+                    (
+                        out.status.success(),
+                        String::from_utf8_lossy(&out.stdout).into_owned(),
+                        String::from_utf8_lossy(&out.stderr).into_owned(),
+                    )
+                },
+            );
+            if let Some(running) = classify_macos_launchctl_print(res)? {
                 st.installed = true;
-                let text = String::from_utf8_lossy(&out.stdout);
-                st.running = text.contains("state = running");
+                st.running = running;
             }
             Ok(st)
         }
@@ -373,11 +525,18 @@ impl HelperManager for OsHelperManager {
                 running: false,
                 label: WINDOWS_TASK_NAME.to_owned(),
             };
-            if let Ok(out) = Command::new("schtasks")
-                .args(["/query", "/tn", WINDOWS_TASK_NAME, "/fo", "list"])
-                .output()
-                && out.status.success()
-            {
+            let mut cmd = Command::new("schtasks");
+            cmd.args(["/query", "/tn", WINDOWS_TASK_NAME, "/fo", "list"]);
+            let res = run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "schtasks /query").map(
+                |out| {
+                    (
+                        out.status.success(),
+                        String::from_utf8_lossy(&out.stdout).into_owned(),
+                        String::from_utf8_lossy(&out.stderr).into_owned(),
+                    )
+                },
+            );
+            if classify_windows_schtasks_query(res)? {
                 st.installed = true;
                 st.running = query_windows_task_running(WINDOWS_TASK_NAME)?;
             }
@@ -400,11 +559,21 @@ impl HelperManager for OsHelperManager {
                     st.installed = true;
                 }
             }
-            if let Ok(out) = Command::new("systemctl")
-                .args(["--user", "is-active", LINUX_UNIT_NAME])
-                .output()
-                && out.status.success()
-            {
+            let mut cmd = Command::new("systemctl");
+            cmd.args(["--user", "is-active", LINUX_UNIT_NAME]);
+            let res = run_command_with_timeout(
+                cmd,
+                DEFAULT_STOP_TIMEOUT,
+                "systemctl --user is-active",
+            )
+            .map(|out| {
+                (
+                    out.status.success(),
+                    String::from_utf8_lossy(&out.stdout).into_owned(),
+                    String::from_utf8_lossy(&out.stderr).into_owned(),
+                )
+            });
+            if classify_linux_systemctl_is_active(res)? {
                 st.installed = true;
                 st.running = true;
             }
@@ -417,10 +586,9 @@ impl HelperManager for OsHelperManager {
         {
             let uid = current_uid_string();
             let target = format!("gui/{uid}/{DEFAULT_LABEL}");
-            let out = Command::new("launchctl")
-                .args(["bootout", &target])
-                .output()
-                .map_err(|e| format!("failed to run launchctl bootout: {e}"))?;
+            let mut cmd = Command::new("launchctl");
+            cmd.args(["bootout", &target]);
+            let out = run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "launchctl bootout")?;
             if !out.status.success() {
                 let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
                 // "could not find service" / "no such process" means already stopped.
@@ -435,10 +603,9 @@ impl HelperManager for OsHelperManager {
         }
         #[cfg(target_os = "windows")]
         {
-            let out = Command::new("schtasks")
-                .args(["/end", "/tn", WINDOWS_TASK_NAME])
-                .output()
-                .map_err(|e| format!("failed to run schtasks /end: {e}"))?;
+            let mut cmd = Command::new("schtasks");
+            cmd.args(["/end", "/tn", WINDOWS_TASK_NAME]);
+            let out = run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "schtasks /end")?;
             if !out.status.success() {
                 let combined = format!(
                     "{}{}",
@@ -457,10 +624,10 @@ impl HelperManager for OsHelperManager {
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
-            let out = Command::new("systemctl")
-                .args(["--user", "stop", LINUX_UNIT_NAME])
-                .output()
-                .map_err(|e| format!("failed to run systemctl --user stop: {e}"))?;
+            let mut cmd = Command::new("systemctl");
+            cmd.args(["--user", "stop", LINUX_UNIT_NAME]);
+            let out =
+                run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "systemctl --user stop")?;
             if !out.status.success() {
                 let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
                 if !stderr.contains("not loaded") && !stderr.contains("not found") {
@@ -472,7 +639,7 @@ impl HelperManager for OsHelperManager {
     }
 
     fn uninstall(&self) -> Result<(), String> {
-        let _ = stop_and_wait(self, DEFAULT_STOP_TIMEOUT, DEFAULT_STOP_POLL);
+        stop_and_wait(self, DEFAULT_STOP_TIMEOUT, DEFAULT_STOP_POLL)?;
         #[cfg(target_os = "macos")]
         {
             if let Ok(home) = std::env::var("HOME") {

@@ -730,3 +730,224 @@ fn r1_minor41_confirm_merge_keeps_unmerged_on_save_failure() {
     let reloaded = ClientIdentity::load_or_init(tmp.path(), Some("legacy-host")).unwrap();
     assert!(reloaded.merged);
 }
+
+#[test]
+fn r1_m10_corrupt_helper_record_refuses_instead_of_treating_as_absent() {
+    use cashpilot_desktop_runtime::helper::{HELPER_RECORD_FILE, read_helper_record_strict};
+    let tmp = TempDir::new().unwrap();
+    assert!(read_helper_record_strict(tmp.path()).unwrap().is_none());
+
+    fs::write(tmp.path().join(HELPER_RECORD_FILE), b"{corrupt json").unwrap();
+    assert!(
+        read_helper_record_strict(tmp.path()).is_err(),
+        "corrupt helper-version must return Err, not Ok(None)"
+    );
+}
+
+#[test]
+fn r1_m15_service_status_classifiers_reject_indeterminate_failures() {
+    use cashpilot_desktop_runtime::helper::{
+        classify_linux_systemctl_is_active, classify_macos_launchctl_print,
+        classify_windows_schtasks_query,
+    };
+
+    // macOS
+    assert_eq!(
+        classify_macos_launchctl_print(Ok((true, "state = running\n".into(), String::new())))
+            .unwrap(),
+        Some(true)
+    );
+    assert_eq!(
+        classify_macos_launchctl_print(Ok((false, String::new(), "Could not find service".into())))
+            .unwrap(),
+        None
+    );
+    assert!(
+        classify_macos_launchctl_print(Ok((false, String::new(), "Operation not permitted".into())))
+            .is_err()
+    );
+    assert!(classify_macos_launchctl_print(Err("spawn failed".into())).is_err());
+
+    // Windows
+    assert!(classify_windows_schtasks_query(Ok((true, String::new(), String::new()))).unwrap());
+    assert!(
+        !classify_windows_schtasks_query(Ok((
+            false,
+            String::new(),
+            "ERROR: The system cannot find the file specified.".into()
+        )))
+        .unwrap()
+    );
+    assert!(
+        classify_windows_schtasks_query(Ok((false, String::new(), "Access is denied.".into())))
+            .is_err()
+    );
+    assert!(classify_windows_schtasks_query(Err("spawn failed".into())).is_err());
+
+    // Linux
+    assert!(
+        classify_linux_systemctl_is_active(Ok((true, "active\n".into(), String::new()))).unwrap()
+    );
+    assert!(
+        !classify_linux_systemctl_is_active(Ok((false, "inactive\n".into(), String::new())))
+            .unwrap()
+    );
+    assert!(
+        classify_linux_systemctl_is_active(Ok((
+            false,
+            String::new(),
+            "Failed to connect to bus".into()
+        )))
+        .is_err()
+    );
+    assert!(classify_linux_systemctl_is_active(Err("spawn failed".into())).is_err());
+}
+
+#[test]
+fn r1_m16_uninstall_keeps_registration_keys_and_data_when_helper_stop_fails() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct StuckHelper {
+        uninstall_calls: AtomicUsize,
+    }
+    impl HelperManager for StuckHelper {
+        fn status(&self) -> Result<HelperStatus, String> {
+            Ok(HelperStatus {
+                installed: true,
+                running: true,
+                label: "cloud.cashpilot.desktop.helper".to_owned(),
+            })
+        }
+        fn stop(&self) -> Result<(), String> {
+            Err("launchctl bootout failed: permission denied".to_owned())
+        }
+        fn uninstall(&self) -> Result<(), String> {
+            self.uninstall_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let app_dir = tmp.path().join("app");
+    fs::create_dir_all(&app_dir).unwrap();
+    fs::write(app_dir.join("config.json"), b"{}").unwrap();
+    let kc_val = format!("fixture-{}-{}", "m16", 16);
+    let kc = MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &kc_val);
+    let helper = StuckHelper {
+        uninstall_calls: AtomicUsize::new(0),
+    };
+    let hooks = DummyHooks {
+        home: tmp.path().to_path_buf(),
+    };
+
+    let report = run_uninstall(
+        &app_dir,
+        &UninstallOptions {
+            remove_earners: false,
+            delete_data: true,
+        },
+        &helper,
+        &kc,
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 1);
+    assert_eq!(
+        helper.uninstall_calls.load(Ordering::SeqCst),
+        0,
+        "must not uninstall helper registration when stop fails"
+    );
+    assert!(app_dir.join("config.json").exists(), "data folder must be kept");
+    assert!(
+        kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok(),
+        "keychain entries must be kept when helper stop fails"
+    );
+}
+
+#[test]
+fn r1_m18_compact_single_line_plist_preserves_env_without_outer_markup() {
+    use cashpilot_desktop_runtime::helper::render_launch_agent_plist_preserving_env;
+
+    let compact = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+        r#"<plist version="1.0"><dict><key>Label</key><string>cloud.cashpilot.desktop.helper</string>"#,
+        r#"<key>EnvironmentVariables</key><dict><key>CASHPILOT_PROXIED_ONLY</key><string>1</string></dict>"#,
+        r#"</dict></plist>"#
+    );
+    let rendered = render_launch_agent_plist_preserving_env(
+        "cloud.cashpilot.desktop.helper",
+        "/Applications/CashPilot.app/Contents/MacOS/CashPilot",
+        &["--daemon".to_owned()],
+        "/tmp/out.log",
+        "/tmp/err.log",
+        Some(compact),
+    );
+    assert_eq!(
+        rendered.matches("<plist").count(),
+        1,
+        "rendered plist must not duplicate outer <plist> tag:\n{rendered}"
+    );
+    assert!(rendered.contains("<key>EnvironmentVariables</key>"));
+    assert!(rendered.contains("<key>CASHPILOT_PROXIED_ONLY</key><string>1</string>"));
+}
+
+#[test]
+fn r1_m20_systemd_quote_escapes_percent_and_dollar_and_roundtrips() {
+    use cashpilot_desktop_runtime::helper::{render_systemd_user_unit, systemd_quote};
+    use cashpilot_desktop_runtime::takeover::extract_systemd_exec_start;
+
+    assert_eq!(systemd_quote("/tmp/CP%u"), "/tmp/CP%%u");
+    assert_eq!(systemd_quote("/tmp/CP$HOME"), "/tmp/CP$$HOME");
+    assert_eq!(systemd_quote("/tmp/My %u/$DIR"), "\"/tmp/My %%u/$$DIR\"");
+
+    let exe = "/opt/CashPilot %u/$APP/cashpilot-desktop";
+    let unit = render_systemd_user_unit(exe, &["--daemon".to_owned(), "--data-dir".to_owned(), "/tmp/CP%u".to_owned()], "desc");
+    assert!(unit.contains("/tmp/CP%%u"), "{unit}");
+    assert_eq!(
+        extract_systemd_exec_start(&unit).as_deref(),
+        Some(exe),
+        "extract_systemd_exec_start must decode emitted %% and $$ escapes"
+    );
+}
+
+#[test]
+fn r1_minor45_stop_and_wait_deadline_covers_stop_and_clamps_sleep() {
+    use cashpilot_desktop_runtime::helper::stop_and_wait;
+    use std::time::{Duration, Instant};
+
+    struct SlowStopStillRunning;
+    impl HelperManager for SlowStopStillRunning {
+        fn status(&self) -> Result<HelperStatus, String> {
+            Ok(HelperStatus {
+                installed: true,
+                running: true,
+                label: "test-helper".to_owned(),
+            })
+        }
+        fn stop(&self) -> Result<(), String> {
+            std::thread::sleep(Duration::from_millis(80));
+            Ok(())
+        }
+        fn uninstall(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    let start = Instant::now();
+    let res = stop_and_wait(
+        &SlowStopStillRunning,
+        Duration::from_millis(60),
+        Duration::from_millis(500),
+    );
+    let elapsed = start.elapsed();
+    assert!(res.is_err(), "must time out when stop() already consumed the budget");
+    assert!(
+        elapsed < Duration::from_millis(300),
+        "stop_and_wait must not sleep full 500ms poll interval past deadline (elapsed {elapsed:?})"
+    );
+}

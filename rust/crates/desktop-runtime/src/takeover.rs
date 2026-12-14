@@ -18,7 +18,7 @@ use crate::helper::{
     HELPER_DESCRIPTION, WINDOWS_TASK_NAME, render_windows_task_xml, utf16le_with_bom,
 };
 use crate::helper::{
-    HELPER_RECORD_FILE, helper_args, quote_windows_arg, read_helper_record, xml_unescape,
+    HELPER_RECORD_FILE, helper_args, quote_windows_arg, read_helper_record_strict, xml_unescape,
 };
 use crate::keychain::{
     KeychainBackend, first_ciphertext_sample, preflight_master_key, resolve_master_key_with_sample,
@@ -1047,7 +1047,7 @@ fn collect_target_exes(ctx: &TakeoverContext<'_>) -> Result<Vec<String>, String>
     {
         targets.push(reg_exe);
     }
-    if let Some(rec) = read_helper_record(ctx.app_dir)
+    if let Some(rec) = read_helper_record_strict(ctx.app_dir)?
         && !rec.exe.trim().is_empty()
         && !matches_any_target(&rec.exe, &targets, ctx.os)
     {
@@ -1283,8 +1283,8 @@ fn step_migrate(ctx: &TakeoverContext<'_>) -> Result<(), String> {
 }
 
 fn step_rewrite_registration(ctx: &TakeoverContext<'_>) -> Result<RegistrationStatus, String> {
-    let has_registration =
-        ctx.registrar.registered_exe()?.is_some() || read_helper_record(ctx.app_dir).is_some();
+    let has_registration = ctx.registrar.registered_exe()?.is_some()
+        || read_helper_record_strict(ctx.app_dir)?.is_some();
 
     // Finding 10: takeover is not yet `done`, so pass `force_reload = true` so Linux
     // still runs `systemctl --user daemon-reload` even if the unit file is byte-equal.
@@ -1416,6 +1416,9 @@ pub fn extract_plist_first_program_arg(plist: &str) -> Option<String> {
 
 /// Extract and unescape the executable path from a systemd `ExecStart=` line (Finding 15).
 pub fn extract_systemd_exec_start(unit: &str) -> Option<String> {
+    fn unescape_systemd_substitutions(s: &str) -> String {
+        s.replace("%%", "%").replace("$$", "$")
+    }
     for line in unit.lines() {
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix("ExecStart=") {
@@ -1429,14 +1432,14 @@ pub fn extract_systemd_exec_start(unit: &str) -> Option<String> {
                             out.push(next);
                         }
                     } else if ch == '"' {
-                        return Some(out);
+                        return Some(unescape_systemd_substitutions(&out));
                     } else {
                         out.push(ch);
                     }
                 }
-                return Some(out);
+                return Some(unescape_systemd_substitutions(&out));
             } else if let Some(first) = rest.split_whitespace().next() {
-                return Some(first.to_owned());
+                return Some(unescape_systemd_substitutions(first));
             }
         }
     }

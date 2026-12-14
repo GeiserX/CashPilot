@@ -574,24 +574,50 @@ pub fn run_uninstall(
     let mut report = UninstallReport::default();
 
     // 1. Stop and uninstall background helper.
-    let _ = helper.stop();
-    match helper.status() {
-        Err(err) => report
+    let mut helper_shutdown_unconfirmed = false;
+    if let Err(err) = helper.stop() {
+        helper_shutdown_unconfirmed = true;
+        report
             .failures
-            .push(format!("helper status check failed: {err}")),
-        Ok(st) if !st.installed => {
+            .push(format!("failed to stop background helper: {err}"));
+    }
+    match helper.status() {
+        Err(err) => {
+            helper_shutdown_unconfirmed = true;
             report
-                .lines
-                .push("No background helper was registered.".to_owned());
+                .failures
+                .push(format!("helper status check failed: {err}"));
+        }
+        Ok(st) if !st.installed => {
+            if st.running {
+                helper_shutdown_unconfirmed = true;
+                report.failures.push(format!(
+                    "background helper ({}) is still running after stop",
+                    st.label
+                ));
+            } else {
+                report
+                    .lines
+                    .push("No background helper was registered.".to_owned());
+            }
+        }
+        Ok(st) if helper_shutdown_unconfirmed => {
+            report.failures.push(format!(
+                "kept background helper ({}) registration because stop failed",
+                st.label
+            ));
         }
         Ok(st) => match helper.uninstall() {
             Ok(()) => report
                 .lines
                 .push(format!("Removed background helper ({}).", st.label)),
-            Err(err) => report.failures.push(format!(
-                "failed to remove background helper ({}): {err}",
-                st.label
-            )),
+            Err(err) => {
+                helper_shutdown_unconfirmed = true;
+                report.failures.push(format!(
+                    "failed to remove background helper ({}): {err}",
+                    st.label
+                ));
+            }
         },
     }
 
@@ -658,7 +684,12 @@ pub fn run_uninstall(
     //    Addendum #1: if step 4 failed (e.g. unreadable process identity or corrupt state.json),
     //    SKIP deleting keychain secrets and the app folder so `native/` and `state.json` are kept!
     if opts.delete_data {
-        if native_removal_failed {
+        if helper_shutdown_unconfirmed {
+            report.failures.push(format!(
+                "skipped deleting keychain secrets and data folder {} because background helper shutdown could not be confirmed",
+                app_dir.display()
+            ));
+        } else if native_removal_failed {
             report.failures.push(format!(
                 "skipped deleting keychain secrets and data folder {} because native earner removal failed (keeping native/ and state.json)",
                 app_dir.display()
