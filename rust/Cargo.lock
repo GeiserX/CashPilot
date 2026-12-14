@@ -976,6 +976,9 @@ dependencies = [
 [[package]]
 name = "cashpilot-contracts"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "cashpilot-control-replay"
@@ -1272,6 +1275,7 @@ name = "cashpilot-health"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "cashpilot-contracts",
  "serde",
  "serde_json",
  "tokio",
