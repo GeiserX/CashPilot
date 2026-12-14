@@ -5,14 +5,18 @@
 //! - Always stops & removes the background helper and disarms the Windows RunOnce entry.
 //! - Removes earner containers only with `--remove-earners` (reporting unreachable Docker as
 //!   an error with the manual cleanup command, M6).
-//! - Stops native earners and removes their firewall rules BEFORE deleting native folders (M6).
+//! - Verifies `entry_is_ours` (exe path + process creation time) before signalling any
+//!   native earner PID, removes its Windows Firewall rule using Go's exact display name
+//!   `CashPilot: block {slug} from private networks ({sha8})`, notes any expected rule that
+//!   `netsh` reports as missing, and THEN deletes the native folders (M6).
 //! - Validates `safe_data_dir_for_delete` BEFORE deleting keychain secrets or the folder (Minor 1 & 2).
 //! - Never removes the Secure VM data folder.
 
-use crate::crypto::load_native_registry;
+use crate::crypto::{NativeRegistryEntry, load_native_registry};
 use crate::helper::HelperManager;
 use crate::keychain::{KeychainBackend, delete_all_keychain_secrets};
 use crate::paths::safe_data_dir_for_delete;
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -32,13 +36,97 @@ pub struct UninstallReport {
     pub failures: Vec<String>,
 }
 
+/// Live OS identity of a PID used by `entry_is_ours` (Go `internal/runtime/native.go:713-723`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcessIdentity {
+    pub exe_path: String,
+    pub create_time_ms: i64,
+}
+
+/// Outcome of removing an expected Windows Firewall rule for a native earner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FirewallRemoval {
+    Removed(String),
+    NotFound(String),
+}
+
+/// Compute Go's exact Windows Firewall rule display name (`internal/runtime/firewall.go:34-37`):
+/// `CashPilot: block {slug} from private networks ({sha8})`
+/// where `sha8` is the first 4 bytes (8 lowercase hex chars) of `SHA-256(lowercase(clean(program)))`.
+pub fn firewall_rule_name(slug: &str, program: &str) -> String {
+    let cleaned = clean_program_path(program).to_ascii_lowercase();
+    let digest = Sha256::digest(cleaned.as_bytes());
+    let sha8 = format!(
+        "{:02x}{:02x}{:02x}{:02x}",
+        digest[0], digest[1], digest[2], digest[3]
+    );
+    format!("CashPilot: block {slug} from private networks ({sha8})")
+}
+
+/// Lexical path cleaning matching Go's `filepath.Clean` on both Windows and Unix paths.
+fn clean_program_path(raw: &str) -> String {
+    let is_win = raw.contains('\\')
+        || (raw.len() >= 2 && raw.as_bytes()[0].is_ascii_alphabetic() && raw.as_bytes()[1] == b':');
+    let sep = if is_win { '\\' } else { '/' };
+    let mut prefix = String::new();
+    let rest = if is_win
+        && raw.len() >= 2
+        && raw.as_bytes()[0].is_ascii_alphabetic()
+        && raw.as_bytes()[1] == b':'
+    {
+        prefix.push_str(&raw[..2]);
+        let after = &raw[2..];
+        if after.starts_with(['\\', '/']) {
+            prefix.push('\\');
+            after.trim_start_matches(['\\', '/'])
+        } else {
+            after
+        }
+    } else if !is_win && raw.starts_with('/') {
+        prefix.push('/');
+        raw.trim_start_matches('/')
+    } else {
+        raw
+    };
+
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in rest.split(['/', '\\']) {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                if !parts.is_empty() && parts.last() != Some(&"..") {
+                    parts.pop();
+                } else if prefix.is_empty() {
+                    parts.push("..");
+                }
+            }
+            other => parts.push(other),
+        }
+    }
+
+    if parts.is_empty() {
+        if prefix.is_empty() {
+            ".".to_owned()
+        } else {
+            prefix
+        }
+    } else {
+        let mut out = prefix;
+        out.push_str(&parts.join(&sep.to_string()));
+        out
+    }
+}
+
 /// Pluggable hooks for machine-touching uninstall actions so the whole sequence
 /// is tested deterministically on every OS.
 pub trait UninstallHooks {
     fn disarm_run_once(&self) -> Result<(), String>;
     fn remove_containers(&self) -> Result<Vec<String>, String>;
+    fn process_identity(&self, pid: i32) -> Option<ProcessIdentity>;
+    fn process_alive(&self, pid: i32) -> bool;
     fn stop_native_process(&self, slug: &str, pid: i32) -> Result<(), String>;
-    fn remove_native_firewall(&self, slug: &str, bin_path: &str) -> Result<(), String>;
+    fn remove_native_firewall(&self, slug: &str, bin_path: &str)
+    -> Result<FirewallRemoval, String>;
     fn remove_dir_all(&self, dir: &Path) -> Result<(), String> {
         if dir.exists() {
             fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
@@ -66,6 +154,24 @@ pub fn user_home_dir() -> Option<PathBuf> {
         std::env::var_os("HOME")
             .or_else(|| std::env::var_os("USERPROFILE"))
             .map(PathBuf::from)
+    }
+}
+
+/// Go's `entryIsOurs` check (`internal/runtime/native.go:713-723`):
+/// - If `pid <= 0`, returns `false`.
+/// - If neither `exePath` nor `createTime` was recorded (legacy registry), falls back to liveness.
+/// - Otherwise requires BOTH live `exe_path == entry.exe_path` AND `create_time_ms == entry.create_time`
+///   so a recycled PID belonging to an unrelated process is never signalled.
+pub fn entry_is_ours(entry: &NativeRegistryEntry, hooks: &dyn UninstallHooks) -> bool {
+    if entry.pid <= 0 {
+        return false;
+    }
+    if entry.exe_path.is_empty() && entry.create_time == 0 {
+        return hooks.process_alive(entry.pid);
+    }
+    match hooks.process_identity(entry.pid) {
+        Some(live) => live.exe_path == entry.exe_path && live.create_time_ms == entry.create_time,
+        None => false,
     }
 }
 
@@ -148,6 +254,27 @@ impl UninstallHooks for LiveUninstallHooks {
         Ok(ids)
     }
 
+    fn process_identity(&self, _pid: i32) -> Option<ProcessIdentity> {
+        // Conservative default when live OS process-creation-time probing is unavailable:
+        // returning None ensures `entry_is_ours` skips the PID rather than killing a stranger.
+        None
+    }
+
+    fn process_alive(&self, pid: i32) -> bool {
+        if pid <= 0 {
+            return false;
+        }
+        #[cfg(unix)]
+        #[allow(unsafe_code)]
+        {
+            unsafe { libc::kill(pid, 0) == 0 }
+        }
+        #[cfg(not(unix))]
+        {
+            false
+        }
+    }
+
     fn stop_native_process(&self, _slug: &str, pid: i32) -> Result<(), String> {
         if pid <= 0 {
             return Ok(());
@@ -184,10 +311,14 @@ impl UninstallHooks for LiveUninstallHooks {
         }
     }
 
-    fn remove_native_firewall(&self, slug: &str, _bin_path: &str) -> Result<(), String> {
+    fn remove_native_firewall(
+        &self,
+        slug: &str,
+        bin_path: &str,
+    ) -> Result<FirewallRemoval, String> {
+        let rule_name = firewall_rule_name(slug, bin_path);
         #[cfg(windows)]
         {
-            let rule_name = format!("CashPilot-Native-{slug}");
             let out = std::process::Command::new("netsh")
                 .args([
                     "advfirewall",
@@ -205,49 +336,75 @@ impl UninstallHooks for LiveUninstallHooks {
                     String::from_utf8_lossy(&out.stderr)
                 )
                 .to_ascii_lowercase();
-                if !combined.contains("no rules match") {
-                    return Err(format!(
-                        "failed to remove firewall rule {rule_name}: {}",
-                        combined.trim()
-                    ));
+                if combined.contains("no rules match") {
+                    return Ok(FirewallRemoval::NotFound(rule_name));
                 }
+                return Err(format!(
+                    "failed to remove firewall rule {rule_name}: {}",
+                    combined.trim()
+                ));
             }
-            Ok(())
+            Ok(FirewallRemoval::Removed(rule_name))
         }
         #[cfg(not(windows))]
         {
-            let _ = slug;
-            Ok(())
+            Ok(FirewallRemoval::Removed(rule_name))
         }
     }
 }
 
-/// Stop every native earner listed in `<appDir>/native/state.json`, remove its
-/// firewall rule if any, and THEN remove its folder and `state.json` (M6).
+/// Outcome of `remove_native_earners_with_hooks`.
+pub struct NativeRemovalSummary {
+    pub removed: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+/// Stop every native earner listed in `<appDir>/native/state.json` whose PID passes
+/// `entry_is_ours`, remove its firewall rule if any (recording any missing rule in
+/// `notes`), and THEN remove its folder and `state.json` (M6).
 pub fn remove_native_earners_with_hooks(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
-) -> Result<Vec<String>, String> {
+) -> Result<NativeRemovalSummary, String> {
     let native_dir = app_dir.join("native");
     if !native_dir.exists() {
-        return Ok(Vec::new());
+        return Ok(NativeRemovalSummary {
+            removed: Vec::new(),
+            notes: Vec::new(),
+        });
     }
     let mut removed = Vec::new();
+    let mut notes = Vec::new();
     let mut errors = Vec::new();
 
     if let Some(reg) = load_native_registry(app_dir)? {
         for (slug, entry) in &reg.entries {
-            if entry.pid > 0
-                && let Err(e) = hooks.stop_native_process(slug, entry.pid)
-            {
-                errors.push(format!("{slug} (stop): {e}"));
-                continue;
+            if entry.pid > 0 {
+                if entry_is_ours(entry, hooks) {
+                    if let Err(e) = hooks.stop_native_process(slug, entry.pid) {
+                        errors.push(format!("{slug} (stop): {e}"));
+                        continue;
+                    }
+                } else {
+                    notes.push(format!(
+                        "Skipped PID {} for native earner {slug} (process identity did not match).",
+                        entry.pid
+                    ));
+                }
             }
-            if !entry.firewall_block.is_empty()
-                && let Err(e) = hooks.remove_native_firewall(slug, &entry.bin_path)
-            {
-                errors.push(format!("{slug} (firewall): {e}"));
-                continue;
+            if !entry.firewall_block.is_empty() {
+                match hooks.remove_native_firewall(slug, &entry.bin_path) {
+                    Ok(FirewallRemoval::Removed(_)) => {}
+                    Ok(FirewallRemoval::NotFound(rule)) => {
+                        notes.push(format!(
+                            "Expected firewall rule was not found (no rules matched): {rule}"
+                        ));
+                    }
+                    Err(e) => {
+                        errors.push(format!("{slug} (firewall): {e}"));
+                        continue;
+                    }
+                }
             }
             let slug_dir = native_dir.join(slug);
             if slug_dir.exists()
@@ -265,7 +422,7 @@ pub fn remove_native_earners_with_hooks(
         if state_path.exists() {
             let _ = fs::remove_file(&state_path);
         }
-        Ok(removed)
+        Ok(NativeRemovalSummary { removed, notes })
     } else {
         Err(errors.join("; "))
     }
@@ -339,17 +496,19 @@ pub fn run_uninstall(
             .push("Kept earner containers (--remove-earners not set).".to_owned());
     }
 
-    // 4. Stop native earners, remove their firewall rules, then remove their folders (M6).
+    // 4. Stop verified native earners, remove their firewall rules, then remove their folders (M6).
     if opts.remove_earners || opts.delete_data {
         match remove_native_earners_with_hooks(app_dir, hooks) {
-            Ok(names) if !names.is_empty() => {
-                report.lines.push(format!(
-                    "Removed {} native earner(s): {}",
-                    names.len(),
-                    names.join(", ")
-                ));
+            Ok(summary) => {
+                report.lines.extend(summary.notes);
+                if !summary.removed.is_empty() {
+                    report.lines.push(format!(
+                        "Removed {} native earner(s): {}",
+                        summary.removed.len(),
+                        summary.removed.join(", ")
+                    ));
+                }
             }
-            Ok(_) => {}
             Err(err) => report
                 .failures
                 .push(format!("failed to remove native earners: {err}")),

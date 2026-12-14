@@ -24,7 +24,10 @@ use cashpilot_desktop_runtime::{
         windows_cred_read_via, windows_target_name,
     },
     paths::{TargetOs, resolve_app_dir_for, safe_data_dir, safe_data_dir_for_delete},
-    uninstall::{MANUAL_DOCKER_REMOVE_CMD, UninstallHooks, UninstallOptions, run_uninstall},
+    uninstall::{
+        FirewallRemoval, MANUAL_DOCKER_REMOVE_CMD, ProcessIdentity, UninstallHooks,
+        UninstallOptions, firewall_rule_name, run_uninstall,
+    },
     upgrade::{
         BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupManifest, BackupState, MIGRATIONS_LOG_FILE,
         UpgradeContext, inspect_pre_300_backup, run_preflight, run_upgrade,
@@ -223,6 +226,8 @@ struct FakeUninstallHooks {
     docker_unreachable: bool,
     secure_vm: Option<PathBuf>,
     home: PathBuf,
+    live_identities: BTreeMap<i32, ProcessIdentity>,
+    firewall_not_found: bool,
 }
 
 impl FakeUninstallHooks {
@@ -232,7 +237,20 @@ impl FakeUninstallHooks {
             docker_unreachable,
             secure_vm,
             home,
+            live_identities: BTreeMap::new(),
+            firewall_not_found: false,
         }
+    }
+
+    fn with_live_process(mut self, pid: i32, exe_path: &str, create_time_ms: i64) -> Self {
+        self.live_identities.insert(
+            pid,
+            ProcessIdentity {
+                exe_path: exe_path.to_owned(),
+                create_time_ms,
+            },
+        );
+        self
     }
 
     fn events(&self) -> Vec<String> {
@@ -262,6 +280,14 @@ impl UninstallHooks for FakeUninstallHooks {
         Ok(vec!["cashpilot-honeygain".to_owned()])
     }
 
+    fn process_identity(&self, pid: i32) -> Option<ProcessIdentity> {
+        self.live_identities.get(&pid).cloned()
+    }
+
+    fn process_alive(&self, pid: i32) -> bool {
+        self.live_identities.contains_key(&pid)
+    }
+
     fn stop_native_process(&self, slug: &str, pid: i32) -> Result<(), String> {
         self.events
             .lock()
@@ -270,12 +296,21 @@ impl UninstallHooks for FakeUninstallHooks {
         Ok(())
     }
 
-    fn remove_native_firewall(&self, slug: &str, _bin_path: &str) -> Result<(), String> {
+    fn remove_native_firewall(
+        &self,
+        slug: &str,
+        bin_path: &str,
+    ) -> Result<FirewallRemoval, String> {
+        let rule = firewall_rule_name(slug, bin_path);
         self.events
             .lock()
             .unwrap()
-            .push(format!("remove_firewall:{slug}"));
-        Ok(())
+            .push(format!("remove_firewall:{slug}:{rule}"));
+        if self.firewall_not_found {
+            Ok(FirewallRemoval::NotFound(rule))
+        } else {
+            Ok(FirewallRemoval::Removed(rule))
+        }
     }
 
     fn remove_dir_all(&self, dir: &Path) -> Result<(), String> {
@@ -1327,12 +1362,13 @@ fn row31_m6_uninstall_stops_native_first_reports_docker_error_and_checks_path_be
             .any(|f| f.contains(MANUAL_DOCKER_REMOVE_CMD))
     );
 
-    // 3. Full uninstall with native earners: stops process -> removes firewall -> deletes folder (M6)
+    // 3. Full uninstall with native earners: verifies entryIsOurs, stops process -> removes Go-named firewall rule -> deletes folder (M6)
     let custom2 = tmp.path().join("Custom CashPilot Data 2");
     fs::create_dir_all(&custom2).unwrap();
     let (_, kc2, _) = build_go_230_fixture(&custom2);
     let helper2 = FakeHelper::running_2x("CashPilot\\Helper", custom2.clone());
-    let hooks2 = FakeUninstallHooks::new(tmp.path().join("home"), Some(vm_dir.clone()), false);
+    let hooks2 = FakeUninstallHooks::new(tmp.path().join("home"), Some(vm_dir.clone()), false)
+        .with_live_process(9999, "/tmp/native/earnapp/earnapp", 1_700_000_000_000);
     let rep2 = run_uninstall(
         &custom2,
         &UninstallOptions {
@@ -1349,6 +1385,19 @@ fn row31_m6_uninstall_stops_native_first_reports_docker_error_and_checks_path_be
     assert_eq!(kc2.count(), 0);
     assert!(vm_dir.exists());
 
+    let expected_rule = firewall_rule_name("earnapp", "/tmp/native/earnapp/earnapp");
+    assert!(expected_rule.starts_with("CashPilot: block earnapp from private networks ("));
+    assert_eq!(
+        firewall_rule_name(
+            "mysterium",
+            r"C:\Users\ana\AppData\Roaming\CashPilot\native\mysterium\myst.exe"
+        ),
+        firewall_rule_name(
+            "mysterium",
+            r"c:\users\ANA\AppData\Roaming\CashPilot\native\mysterium\myst.exe"
+        )
+    );
+
     let evs = hooks2.events();
     let stop_idx = evs
         .iter()
@@ -1356,10 +1405,43 @@ fn row31_m6_uninstall_stops_native_first_reports_docker_error_and_checks_path_be
         .unwrap();
     let fw_idx = evs
         .iter()
-        .position(|e| e == "remove_firewall:earnapp")
+        .position(|e| e == &format!("remove_firewall:earnapp:{expected_rule}"))
         .unwrap();
     let del_idx = evs.iter().position(|e| e == "remove_dir:earnapp").unwrap();
     assert!(stop_idx < fw_idx && fw_idx < del_idx, "events: {evs:?}");
+
+    // 4. Recycled PID (mismatched exe/createTime) is NEVER signalled, and missing firewall rule is reported (M6)
+    let custom3 = tmp.path().join("Custom CashPilot Data 3");
+    fs::create_dir_all(&custom3).unwrap();
+    let (_, kc3, _) = build_go_230_fixture(&custom3);
+    let mut hooks3 = FakeUninstallHooks::new(tmp.path().join("home"), None, false)
+        .with_live_process(9999, "/usr/bin/unrelated-stranger", 1_999_999_999_999);
+    hooks3.firewall_not_found = true;
+    let rep3 = run_uninstall(
+        &custom3,
+        &UninstallOptions {
+            remove_earners: true,
+            delete_data: false,
+        },
+        &helper0,
+        &kc3,
+        &hooks3,
+    );
+    assert_eq!(rep3.exit_code, 0);
+    assert!(
+        !hooks3
+            .events()
+            .iter()
+            .any(|e| e.starts_with("stop_native:")),
+        "recycled PID must NEVER be signalled"
+    );
+    assert!(
+        rep3.lines
+            .iter()
+            .any(|l| l.contains("no rules matched") && l.contains(&expected_rule)),
+        "missing firewall rule must be reported in output: {:?}",
+        rep3.lines
+    );
 }
 
 // =========================================================================
