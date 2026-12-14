@@ -1,0 +1,220 @@
+//! Go-compatible Desktop app folder resolution and `--data-dir` safety checks.
+
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
+
+/// Frozen macOS application support folder name (Go `internal/config/config.go:23`).
+pub const MACOS_APP_ID: &str = "com.cashpilot.desktop";
+/// Frozen Windows Roaming AppData folder name (Go `internal/config/config.go:748`).
+pub const WINDOWS_APP_DIR: &str = "CashPilot Desktop";
+/// Frozen Linux XDG data folder name (Go `internal/config/config.go:758`).
+pub const LINUX_APP_DIR: &str = "cashpilot-desktop";
+/// Environment variable that overrides the Desktop app folder.
+pub const DATA_DIR_ENV: &str = "CASHPILOT_DESKTOP_DATA_DIR";
+
+/// Target OS selector for deterministic cross-platform path resolution in tests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetOs {
+    MacOs,
+    Windows,
+    Linux,
+}
+
+impl TargetOs {
+    pub const fn current() -> Self {
+        #[cfg(target_os = "macos")]
+        {
+            Self::MacOs
+        }
+        #[cfg(target_os = "windows")]
+        {
+            Self::Windows
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            Self::Linux
+        }
+    }
+}
+
+/// Resolve the Desktop app folder using the live process environment.
+/// Precedence: `--data-dir` > `CASHPILOT_DESKTOP_DATA_DIR` > OS default.
+pub fn resolve_app_dir(cli_data_dir: Option<&Path>) -> Result<PathBuf, String> {
+    let mut env = BTreeMap::new();
+    for key in [
+        DATA_DIR_ENV,
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "XDG_DATA_HOME",
+    ] {
+        if let Ok(val) = std::env::var(key) {
+            env.insert(key.to_owned(), val);
+        }
+    }
+    resolve_app_dir_for(TargetOs::current(), cli_data_dir, &env)
+}
+
+/// Pure, testable resolver matching Go `internal/config/config.go:727-760`,
+/// extended with `--data-dir` precedence so the helper and uninstaller share
+/// the exact custom folder (including Windows paths with spaces).
+pub fn resolve_app_dir_for(
+    os: TargetOs,
+    cli_data_dir: Option<&Path>,
+    env: &BTreeMap<String, String>,
+) -> Result<PathBuf, String> {
+    if let Some(dir) = cli_data_dir {
+        let trimmed = dir.to_string_lossy().trim().to_owned();
+        if !trimmed.is_empty() {
+            return Ok(PathBuf::from(trimmed));
+        }
+    }
+    if let Some(override_dir) = env.get(DATA_DIR_ENV) {
+        let trimmed = override_dir.trim();
+        if !trimmed.is_empty() {
+            return Ok(PathBuf::from(trimmed));
+        }
+    }
+
+    match os {
+        TargetOs::MacOs => {
+            let home = env
+                .get("HOME")
+                .filter(|v| !v.is_empty())
+                .ok_or_else(|| "could not determine HOME directory on macOS".to_owned())?;
+            Ok(PathBuf::from(home)
+                .join("Library")
+                .join("Application Support")
+                .join(MACOS_APP_ID))
+        }
+        TargetOs::Windows => {
+            if let Some(appdata) = env.get("APPDATA").filter(|v| !v.is_empty()) {
+                return Ok(join_windows_path(appdata, WINDOWS_APP_DIR));
+            }
+            let home = env
+                .get("USERPROFILE")
+                .or_else(|| env.get("HOME"))
+                .filter(|v| !v.is_empty())
+                .ok_or_else(|| {
+                    "could not determine APPDATA or USERPROFILE on Windows".to_owned()
+                })?;
+            Ok(join_windows_path(
+                &join_windows_path(home, "AppData\\Roaming").to_string_lossy(),
+                WINDOWS_APP_DIR,
+            ))
+        }
+        TargetOs::Linux => {
+            if let Some(xdg) = env.get("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+                return Ok(PathBuf::from(xdg).join(LINUX_APP_DIR));
+            }
+            let home = env
+                .get("HOME")
+                .filter(|v| !v.is_empty())
+                .ok_or_else(|| "could not determine HOME directory on Linux".to_owned())?;
+            Ok(PathBuf::from(home)
+                .join(".local")
+                .join("share")
+                .join(LINUX_APP_DIR))
+        }
+    }
+}
+
+fn join_windows_path(base: &str, leaf: &str) -> PathBuf {
+    let base = base.trim_end_matches(['\\', '/']);
+    PathBuf::from(format!("{base}\\{leaf}"))
+}
+
+/// Refuse unsafe data folders before recursive deletion (`--uninstall-cleanup --delete-data`).
+/// Matches Go `uninstall.go:179-191`: refuses empty, relative, drive/filesystem root,
+/// or the user's home folder.
+pub fn safe_data_dir(dir: &Path, home: Option<&Path>) -> Result<(), String> {
+    let raw = dir.to_string_lossy();
+    if raw.trim().is_empty() {
+        return Err("data folder path is empty".to_owned());
+    }
+    if !is_absolute_any_os(dir) {
+        return Err(format!(
+            "data folder path must be absolute: {}",
+            dir.display()
+        ));
+    }
+    if is_root_any_os(dir) {
+        return Err(format!(
+            "refusing to delete a filesystem or drive root: {}",
+            dir.display()
+        ));
+    }
+    if let Some(home_dir) = home
+        && same_path_normalized(dir, home_dir)
+    {
+        return Err(format!(
+            "refusing to delete the user home folder: {}",
+            dir.display()
+        ));
+    }
+    Ok(())
+}
+
+/// Returns true if `path` is absolute on the current OS or looks like a Windows drive/UNC path.
+pub fn is_absolute_any_os(path: &Path) -> bool {
+    if path.is_absolute() {
+        return true;
+    }
+    let s = path.to_string_lossy();
+    let bytes = s.as_bytes();
+    (bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/'))
+        || s.starts_with("\\\\")
+}
+
+fn is_root_any_os(path: &Path) -> bool {
+    let s = path.to_string_lossy();
+    let trimmed = s.trim();
+    if trimmed == "/" || trimmed == "\\" {
+        return true;
+    }
+    // Windows drive root like "C:\" or "C:/" or "C:"
+    let bytes = trimmed.as_bytes();
+    if bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return true;
+    }
+    if bytes.len() == 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/')
+    {
+        return true;
+    }
+    // Standard component check: only RootDir/Prefix with no Normal components
+    let has_normal = path.components().any(|c| matches!(c, Component::Normal(_)));
+    !has_normal
+}
+
+fn same_path_normalized(a: &Path, b: &Path) -> bool {
+    let na = normalize_for_compare(a);
+    let nb = normalize_for_compare(b);
+    #[cfg(target_os = "windows")]
+    {
+        na.eq_ignore_ascii_case(&nb)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        na == nb
+    }
+}
+
+fn normalize_for_compare(p: &Path) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                parts.pop();
+            }
+            other => parts.push(other.as_os_str().to_string_lossy().into_owned()),
+        }
+    }
+    parts.join("/").trim_end_matches('/').to_owned()
+}
