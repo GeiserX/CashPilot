@@ -1498,7 +1498,7 @@ NO_PATH_JSON='{"uplink": "", "gateway": "", "main_default": null, "addrs": ["non
 # control byte json_str never writes) is no path: the result it goes with is
 # no ok, and status.json carries NO_PATH_JSON.
 path_json_ok() {
-  local s='"([^"\\[:cntrl:]]|\\["\\nt])*"' re
+  local s='"([^"\[:cntrl:]]|\\["\nt])*"' re
   re="^\\{\"uplink\": $s, \"gateway\": $s, \"main_default\": (null|\\{\"dev\": $s, \"gateway\": $s\\}), \"addrs\": \\[($s(, $s)*)?\\]\\}$"
   [[ "$1" =~ $re ]] && [ "$1" != "$NO_PATH_JSON" ]
 }
