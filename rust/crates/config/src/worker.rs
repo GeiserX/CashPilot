@@ -44,7 +44,7 @@ impl Egress {
                 None => ctx.invalid("CASHPILOT_EGRESS_IP", raw, "a public IP address"),
             }
         }
-        Self::Detect(match ctx.url("CASHPILOT_EGRESS_IP_URL", grammar::HTTP) {
+        Self::Detect(match ctx.url("CASHPILOT_EGRESS_IP_URL") {
             Some(custom) => vec![custom],
             None => vec![
                 "https://api.ipify.org".into(),
@@ -106,8 +106,8 @@ impl WorkerSettings {
         let name = ctx
             .value("CASHPILOT_WORKER_NAME")
             .map_or_else(|| hostname.to_owned(), |raw| raw.trim().to_owned());
-        let ui_url = ctx.url("CASHPILOT_UI_URL", grammar::HTTP);
-        let worker_url = ctx.url("CASHPILOT_WORKER_URL", grammar::HTTP);
+        let ui_url = ctx.url("CASHPILOT_UI_URL");
+        let worker_url = ctx.url("CASHPILOT_WORKER_URL");
         let bind_address = ctx.value("CASHPILOT_WORKER_BIND_ADDR").and_then(|raw| {
             let parsed = raw.trim().parse::<IpAddr>().ok();
             if parsed.is_none() {

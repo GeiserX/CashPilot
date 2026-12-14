@@ -127,7 +127,6 @@ pub(crate) fn url(raw: &str, schemes: &[&str]) -> Option<url::Url> {
     (scheme_ok && host_ok).then_some(parsed)
 }
 
-pub(crate) const HTTP: &[&str] = &["http", "https"];
 pub(crate) const DOCKER: &[&str] = &["unix", "npipe", "tcp", "ssh", "http", "https"];
 
 /// What a URL shows as when it cannot be redacted with certainty.
@@ -138,21 +137,19 @@ pub const HIDDEN_URL: &str = "<address hidden>";
 /// that cannot be redacted with certainty shows as [`HIDDEN_URL`].
 pub fn redact_url(raw: &str) -> String {
     let raw = raw.trim();
-    // A value that does not parse, or parses with everything in an opaque
-    // path (`socks5:user:pass@host`), shows only when nothing after the
-    // scheme could be a password or a key.
-    let opaque = |rest: &str| {
-        if rest.contains(['@', ':', '?', '#']) {
-            HIDDEN_URL.to_owned()
-        } else {
-            raw.to_owned()
-        }
-    };
+    // A value that does not parse has no scheme to trust, so nothing of it shows.
     let Ok(mut parsed) = url::Url::parse(raw) else {
-        return opaque(raw.split_once("://").map_or(raw, |(_, rest)| rest));
+        return HIDDEN_URL.into();
     };
     if parsed.cannot_be_a_base() {
-        return opaque(&raw[parsed.scheme().len() + 1..]);
+        // `socks5:user:pass@host` parses with everything in an opaque path, so
+        // it shows only when nothing after the scheme could be a password or a key.
+        let rest = &raw[parsed.scheme().len() + 1..];
+        return if rest.contains(['@', ':', '?', '#']) {
+            HIDDEN_URL.into()
+        } else {
+            raw.to_owned()
+        };
     }
     let credentials = !parsed.username().is_empty() || parsed.password().is_some();
     if !credentials && parsed.query().is_none() && parsed.fragment().is_none() {
@@ -174,7 +171,7 @@ pub fn redact_url(raw: &str) -> String {
 pub(crate) fn shown(key: &Key, raw: &str) -> Option<String> {
     if key.secret {
         None
-    } else if matches!(key.ty, Type::Url | Type::DockerHost) {
+    } else if matches!(key.ty, Type::Url(_) | Type::DockerHost) {
         Some(redact_url(raw))
     } else {
         Some(raw.to_owned())
@@ -312,7 +309,13 @@ impl<'e> Ctx<'e> {
         found
     }
 
-    pub fn url(&mut self, name: &'static str, schemes: &[&str]) -> Option<String> {
+    /// A URL in one of the schemes the key's type names.
+    pub fn url(&mut self, name: &'static str) -> Option<String> {
+        let schemes = match schema::key(name).ty {
+            Type::Url(schemes) => schemes,
+            Type::DockerHost => DOCKER,
+            other => unreachable!("{name} is {other:?}, not a URL"),
+        };
         let raw = self.value(name)?;
         if url(raw, schemes).is_none() {
             let expected = schema::key(name).ty.describe();

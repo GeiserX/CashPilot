@@ -594,7 +594,7 @@ fn the_reputation_url_is_a_secret_and_https_only() {
         assert_eq!(
             messages(&report, Level::Warn),
             [
-                "CASHPILOT_IP_REPUTATION_URL: expected an https URL with a host (from environment); no lookups, so every address stays unknown"
+                "CASHPILOT_IP_REPUTATION_URL: expected an https URL with a host (from environment); reputation lookups are off, so every address stays unknown"
             ],
             "{bad}"
         );
@@ -705,6 +705,11 @@ fn no_address_shown_carries_a_password() {
         "user:hunter2@proxy:1080",
         "http://user:hunter2",
         "http://user:hunter2@",
+        "socks_5:user:hunter2@://proxy.example",
+        "a_b://user:hunter2@proxy",
+        "1http://user:hunter2@proxy",
+        "user:hunter2@://proxy",
+        "http ://user:hunter2@proxy",
         "http://proxy/?key=hunter2",
         "http://proxy/#hunter2",
         "ssh://admin:hunter2@nas.lan",
@@ -716,7 +721,7 @@ fn no_address_shown_carries_a_password() {
     ];
     let keys: Vec<_> = schema::keys()
         .iter()
-        .filter(|k| !k.secret && matches!(k.ty, schema::Type::Url | schema::Type::DockerHost))
+        .filter(|k| !k.secret && matches!(k.ty, schema::Type::Url(_) | schema::Type::DockerHost))
         .collect();
     assert!(keys.len() >= 9, "{}", keys.len());
     let mut seen = 0;

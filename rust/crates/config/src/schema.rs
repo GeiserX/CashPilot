@@ -58,8 +58,9 @@ pub enum Type {
     ColonList,
     /// Comma-separated `name=value` pairs.
     Pairs,
-    /// An `http` or `https` URL. Userinfo, a query and a fragment are allowed.
-    Url,
+    /// A URL with one of these schemes. Userinfo, a query and a fragment
+    /// are allowed.
+    Url(&'static [&'static str]),
     /// A Docker endpoint: `unix`, `npipe`, `tcp`, `ssh`, `http` or `https`.
     DockerHost,
     /// An IP address.
@@ -84,7 +85,7 @@ impl Type {
             Self::List => "a comma-separated list".into(),
             Self::ColonList => "a colon-separated list of paths".into(),
             Self::Pairs => "comma-separated name=value pairs".into(),
-            Self::Url => "an http or https URL".into(),
+            Self::Url(schemes) => format!("an {} URL", one_of(schemes)),
             Self::DockerHost => "a unix, npipe, tcp, ssh, http or https address".into(),
             Self::Address => "an IP address".into(),
             Self::Path => "a path".into(),
@@ -94,6 +95,11 @@ impl Type {
         }
     }
 }
+
+/// The schemes each URL key takes.
+pub const HTTP: &[&str] = &["http", "https"];
+pub const HTTPS: &[&str] = &["https"];
+pub const PROXY: &[&str] = &["http", "https", "socks5", "socks5h"];
 
 pub(crate) fn one_of(values: &[&str]) -> String {
     match values {
@@ -365,7 +371,12 @@ static KEYS: &[Key] = &[
         invalid: Invalid::Fallback("unset"),
         doc: "The dashboard's public address, such as `https://cashpilot.example`. An `https` address turns on secure cookies.",
         example: "https://cashpilot.example",
-        ..key_("CASHPILOT_BASE_URL", "Public address", Server, Type::Url)
+        ..key_(
+            "CASHPILOT_BASE_URL",
+            "Public address",
+            Server,
+            Type::Url(HTTP),
+        )
     },
     Key {
         default: Default::Value("false"),
@@ -636,12 +647,12 @@ static KEYS: &[Key] = &[
             "CASHPILOT_ACTIVITY_ASN_URL",
             "Network table URL",
             Server,
-            Type::Url,
+            Type::Url(HTTP),
         )
     },
     Key {
-        ty: Type::Url,
-        invalid: Invalid::Fallback("no lookups, so every address stays unknown"),
+        ty: Type::Url(HTTPS),
+        invalid: Invalid::Deferred("reputation lookups are off, so every address stays unknown"),
         doc: "An optional ipapi-compatible URL template for the IP checks, such as `https://api.ipapi.is/?q={ip}&key=<key>`. HTTPS only. It can hold an API key, so it is treated as a secret.",
         example: "https://reputation.example/check?q={ip}&key=example-key",
         ..secret("CASHPILOT_IP_REPUTATION_URL", "IP reputation URL", Server)
@@ -758,7 +769,12 @@ static KEYS: &[Key] = &[
         doc: "The dashboard this worker reports to, such as `http://192.168.1.10:8080`. Unset, the worker does not report, as in Desktop mode.",
         example: "http://192.168.1.10:8080",
         platforms: platform::STANDARD | platform::VM,
-        ..key_("CASHPILOT_UI_URL", "Dashboard address", Worker, Type::Url)
+        ..key_(
+            "CASHPILOT_UI_URL",
+            "Dashboard address",
+            Worker,
+            Type::Url(HTTP),
+        )
     },
     Key {
         doc: "A one-time enrolment token from Add a box. You can remove it after the first claim.",
@@ -792,7 +808,12 @@ static KEYS: &[Key] = &[
         doc: "The address the dashboard uses to reach this worker.",
         example: "http://192.168.1.20:8081",
         platforms: platform::STANDARD | platform::VM,
-        ..key_("CASHPILOT_WORKER_URL", "Worker address", Worker, Type::Url)
+        ..key_(
+            "CASHPILOT_WORKER_URL",
+            "Worker address",
+            Worker,
+            Type::Url(HTTP),
+        )
     },
     Key {
         invalid: Invalid::Refuse,
@@ -861,7 +882,7 @@ static KEYS: &[Key] = &[
             "CASHPILOT_EGRESS_IP_URL",
             "Public address lookup",
             Worker,
-            Type::Url,
+            Type::Url(HTTP),
         )
     },
     Key {
@@ -1210,9 +1231,9 @@ static KEYS: &[Key] = &[
 
 const fn onchain(name: &'static str, label: &'static str, default: &'static str) -> Key {
     Key {
-        ty: Type::Url,
+        ty: Type::Url(HTTP),
         default: Default::Value(default),
-        invalid: Invalid::Fallback("no lookups for that chain"),
+        invalid: Invalid::Deferred("that chain's lookups are off"),
         empty_off: true,
         doc: "A chain endpoint for wallet balances: an http or https base URL without a user name, a query or a fragment. Set it empty to turn that chain's lookups off. It can hold an API key in its path, so it is treated as a secret.",
         example: "https://rpc.example",
@@ -1226,6 +1247,6 @@ const fn proxy(name: &'static str, label: &'static str) -> Key {
         doc: "Honoured by every outbound call. Credentials in it are hidden in logs and in `check`.",
         example: "http://proxy.lan:3128",
         platforms: platform::NONE,
-        ..key_(name, label, Both, Type::Url)
+        ..key_(name, label, Both, Type::Url(PROXY))
     }
 }

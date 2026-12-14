@@ -313,13 +313,31 @@ fn urls_take_credentials_queries_and_docker_addresses() {
         !text.contains("hunter2") && !text.contains("admin@"),
         "{text}"
     );
-    for bad in ["ui.lan:8080", "ftp://ui.lan", "http://"] {
+    // A value that does not parse shows only as the placeholder.
+    for (bad, shown) in [
+        ("ui.lan:8080", "ui.lan:8080"),
+        ("ftp://ui.lan", "ftp://ui.lan"),
+        ("http://", "<address hidden>"),
+    ] {
         let (report, _) = check::worker(&host.env(&[("CASHPILOT_UI_URL", bad)]), "node");
         assert_eq!(
             messages(&report, Level::Warn),
             [format!(
-                "CASHPILOT_UI_URL: expected an http or https URL, got \"{bad}\" (from the environment); the worker cannot report"
+                "CASHPILOT_UI_URL: expected an http or https URL, got \"{shown}\" (from the environment); the worker cannot report"
             )]
         );
     }
+    // The proxies also take SOCKS, and the error says so.
+    let (report, _) = check::worker(&host.env(&[("ALL_PROXY", "ftp://proxy.lan")]), "node");
+    assert_eq!(
+        messages(&report, Level::Warn),
+        [
+            "ALL_PROXY: expected an http, https, socks5 or socks5h URL, got \"ftp://proxy.lan\" (from the environment); outbound calls fail"
+        ]
+    );
+    let (report, _) = check::worker(
+        &host.env(&[("ALL_PROXY", "socks5h://proxy.lan:1080")]),
+        "node",
+    );
+    assert_eq!(report.exit_code(), 0, "{:?}", report.findings);
 }
