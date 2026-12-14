@@ -27,7 +27,7 @@ use cashpilot_desktop_runtime::{
     uninstall::{
         FirewallRemoval, LiveUninstallHooks, MANUAL_DOCKER_REMOVE_CMD, ProcessIdentity,
         ProcessProbe, UninstallHooks, UninstallOptions, firewall_rule_name,
-        remove_native_earners_with_hooks, run_uninstall,
+        remove_native_earners_with_hooks, run_uninstall, windows_remove_firewall_via,
     },
     upgrade::{
         BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupManifest, BackupState, MIGRATIONS_LOG_FILE,
@@ -1794,4 +1794,48 @@ fn c1a_f5_firewall_rule_name_uses_unicode_lowercase_matching_go() {
         got,
         "CashPilot: block mysterium from private networks (9f295693)"
     );
+}
+
+#[test]
+fn c1a_f6_windows_firewall_removal_uses_structured_query_and_never_english_netsh() {
+    let rule = "CashPilot: block mysterium from private networks (9f295693)";
+
+    // 1. Structured query reports rule absent -> NotFound (even on non-English Windows; remove not called).
+    let res_absent = windows_remove_firewall_via(
+        rule,
+        |_| Ok(r#"{"found":false}"#.to_owned()),
+        |_| panic!("remove must not run when rule is absent"),
+    )
+    .unwrap();
+    assert_eq!(res_absent, FirewallRemoval::NotFound(rule.to_owned()));
+
+    // 2. Structured query reports rule present + remove exits 0 -> Removed.
+    let res_removed = windows_remove_firewall_via(
+        rule,
+        |_| Ok(r#"{"found":true}"#.to_owned()),
+        |_| Ok(true),
+    )
+    .unwrap();
+    assert_eq!(res_removed, FirewallRemoval::Removed(rule.to_owned()));
+
+    // 3. Structured query reports rule present + non-elevated remove exits non-zero -> clear Err, NEVER NotFound!
+    let err_denied = windows_remove_firewall_via(
+        rule,
+        |_| Ok(r#"{"found":true}"#.to_owned()),
+        |_| Ok(false),
+    )
+    .unwrap_err();
+    assert!(
+        err_denied.contains("elevation") || err_denied.contains("failed to remove"),
+        "expected clear elevation/removal failure, got: {err_denied}"
+    );
+
+    // 4. Query failure -> clear Err, NEVER NotFound ("can't tell -> refuse").
+    let err_query = windows_remove_firewall_via(
+        rule,
+        |_| Err("COM HNetCfg.FwPolicy2 unavailable".to_owned()),
+        |_| Ok(true),
+    )
+    .unwrap_err();
+    assert!(err_query.contains("FwPolicy2"), "{err_query}");
 }

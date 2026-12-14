@@ -69,6 +69,40 @@ pub enum FirewallRemoval {
     NotFound(String),
 }
 
+/// Structured, locale-independent Windows Firewall removal seam (Finding 6).
+/// Queries rule presence via structured JSON (`{"found": true|false}`, matching Go's
+/// `HNetCfg.FwPolicy2` COM check) and deletes by exit status — never parses English `netsh` text.
+pub fn windows_remove_firewall_via<Q, R>(
+    rule_name: &str,
+    query_json_fn: Q,
+    remove_exit_ok_fn: R,
+) -> Result<FirewallRemoval, String>
+where
+    Q: FnOnce(&str) -> Result<String, String>,
+    R: FnOnce(&str) -> Result<bool, String>,
+{
+    #[derive(serde::Deserialize)]
+    struct RuleLookup {
+        found: bool,
+    }
+
+    let raw = query_json_fn(rule_name)?;
+    let trimmed = raw.trim_start_matches('\u{feff}').trim();
+    let parsed: RuleLookup = serde_json::from_str(trimmed).map_err(|e| {
+        format!("could not parse Windows Firewall lookup JSON for {rule_name}: {e}")
+    })?;
+    if !parsed.found {
+        return Ok(FirewallRemoval::NotFound(rule_name.to_owned()));
+    }
+    if remove_exit_ok_fn(rule_name)? {
+        Ok(FirewallRemoval::Removed(rule_name.to_owned()))
+    } else {
+        Err(format!(
+            "failed to remove Windows Firewall rule {rule_name}; elevation (Administrator rights) may be required"
+        ))
+    }
+}
+
 /// Compute Go's exact Windows Firewall rule display name (`internal/runtime/firewall.go:34-37`):
 /// `CashPilot: block {slug} from private networks ({sha8})`
 /// where `sha8` is the first 4 bytes (8 lowercase hex chars) of `SHA-256(lowercase(clean(program)))`.
@@ -380,32 +414,31 @@ impl UninstallHooks for LiveUninstallHooks {
         let rule_name = firewall_rule_name(slug, bin_path);
         #[cfg(windows)]
         {
-            let out = std::process::Command::new("netsh")
-                .args([
-                    "advfirewall",
-                    "firewall",
-                    "delete",
-                    "rule",
-                    &format!("name={rule_name}"),
-                ])
-                .output()
-                .map_err(|e| format!("failed to remove firewall rule {rule_name}: {e}"))?;
-            if !out.status.success() {
-                let combined = format!(
-                    "{}{}",
-                    String::from_utf8_lossy(&out.stdout),
-                    String::from_utf8_lossy(&out.stderr)
-                )
-                .to_ascii_lowercase();
-                if combined.contains("no rules match") {
-                    return Ok(FirewallRemoval::NotFound(rule_name));
-                }
-                return Err(format!(
-                    "failed to remove firewall rule {rule_name}: {}",
-                    combined.trim()
-                ));
-            }
-            Ok(FirewallRemoval::Removed(rule_name))
+            windows_remove_firewall_via(
+                &rule_name,
+                |name| {
+                    let ps_lit = format!("'{}'", name.replace('\'', "''"));
+                    let script = format!(
+                        "$ErrorActionPreference = 'Stop'\n\
+                         $ProgressPreference = 'SilentlyContinue'\n\
+                         [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false\n\
+                         $fw = New-Object -ComObject HNetCfg.FwPolicy2\n\
+                         $r = $null\n\
+                         try {{ $r = $fw.Rules.Item({ps_lit}) }} catch {{ }}\n\
+                         @{{ found = ($null -ne $r) }} | ConvertTo-Json -Compress\n"
+                    );
+                    run_powershell_utf8(&script)
+                },
+                |name| {
+                    let ps_lit = format!("'{}'", name.replace('\'', "''"));
+                    let script = format!(
+                        "$ErrorActionPreference = 'Stop'\n\
+                         $ProgressPreference = 'SilentlyContinue'\n\
+                         Get-NetFirewallRule -DisplayName {ps_lit} -ErrorAction Stop | Remove-NetFirewallRule -ErrorAction Stop\n"
+                    );
+                    run_powershell_status(&script)
+                },
+            )
         }
         #[cfg(not(windows))]
         {
@@ -860,4 +893,42 @@ fn windows_process_alive(pid: i32) -> bool {
         CloseHandle(handle);
     }
     ok != 0 && code == STILL_ACTIVE as u32
+}
+
+#[cfg(target_os = "windows")]
+fn encode_ps_utf16le(script: &str) -> String {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+    let mut bytes = Vec::with_capacity(script.len() * 2);
+    for unit in script.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    STANDARD.encode(bytes)
+}
+
+#[cfg(target_os = "windows")]
+fn run_powershell_utf8(script: &str) -> Result<String, String> {
+    let encoded = encode_ps_utf16le(script);
+    let out = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded])
+        .output()
+        .map_err(|e| format!("failed to launch powershell.exe: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "powershell.exe exited with status {:?}: {}",
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[cfg(target_os = "windows")]
+fn run_powershell_status(script: &str) -> Result<bool, String> {
+    let encoded = encode_ps_utf16le(script);
+    let out = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded])
+        .output()
+        .map_err(|e| format!("failed to launch powershell.exe: {e}"))?;
+    Ok(out.status.success())
 }
