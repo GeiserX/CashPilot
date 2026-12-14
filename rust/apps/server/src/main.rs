@@ -28,17 +28,10 @@ fn main() -> ExitCode {
     };
     let disposable = std::env::args_os().skip(1).any(|a| a == "--disposable");
     if !disposable {
-        let key_file = env
-            .raw("CASHPILOT_ENCRYPTION_KEY_FILE")
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from);
-        let key_env = env
-            .raw("CASHPILOT_ENCRYPTION_KEY")
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
+        let key_file = env.raw("CASHPILOT_ENCRYPTION_KEY_FILE");
+        let key_env = env.raw("CASHPILOT_ENCRYPTION_KEY");
         let opts = OpenOptions {
-            key_file_env: key_file.as_deref(),
+            key_file_env: key_file,
             key_env,
             allow_ephemeral_key: settings.allow_ephemeral_key,
             accept_unreadable_credentials: settings.accept_unreadable_credentials,
@@ -58,7 +51,7 @@ fn main() -> ExitCode {
                     .raw("CASHPILOT_UMBREL_SETUP_TOKEN")
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
-                    && let Err(error) = store.seed_setup_token_if_no_users(tok, "")
+                    && let Err(error) = store.seed_setup_token_if_no_users(tok)
                 {
                     eprintln!("could not seed setup token: {error}");
                     return ExitCode::FAILURE;

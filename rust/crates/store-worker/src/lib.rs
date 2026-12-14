@@ -14,6 +14,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use cashpilot_config::secrets::read_key_file;
 use cashpilot_store_server::{
     BackupError, BackupOutcome, BackupRole, MigrateLock, PRE_4_0_BACKUP_NAME,
     create_pre_upgrade_backup,
@@ -313,10 +314,10 @@ pub fn is_ephemeral_container_name(name: &str, in_container: bool) -> bool {
 
 fn load_worker_key(data_dir: &Path) -> Result<Option<WorkerKey>, WorkerStoreError> {
     let path = data_dir.join(WORKER_KEY_FILENAME);
-    if !path.is_file() {
+    if !path.exists() {
         return Ok(None);
     }
-    let raw = fs::read_to_string(path)?;
+    let raw = read_key_file(&path).map_err(|e| io::Error::other(e.to_string()))?;
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         Ok(None)
