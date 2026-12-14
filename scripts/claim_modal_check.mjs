@@ -42,6 +42,11 @@ function grab(name) {
 const CATALOG = [
   {slug: 'anyone-protocol', name: 'Anyone Protocol', has_collector: true},
   {slug: 'titan', name: 'Titan Network', has_collector: false},
+  // A manual cashout whose only steps are the catalog notes: no dashboard URL.
+  {
+    slug: 'proxybase-xyz', name: 'ProxyBase', has_collector: false,
+    cashout: {method: 'manual', notes: 'Run <withdraw> from the node CLI.', dashboard_url: ''},
+  },
 ];
 
 let apiBehaviour = 'ok';
@@ -102,6 +107,16 @@ check(
   /still be running and earning/i.test(noCollector.body),
   noCollector.body,
 );
+
+// 2b. No reading yet, but the catalog has payout notes. The row's Payout button
+//     opens on those notes alone, so the modal must show them beside the
+//     reason, escaped, and with no dashboard button when there is no URL.
+const notesOnly = await run('proxybase-xyz');
+check('the missing-reading reason stays', /no earnings collector/i.test(notesOnly.body), notesOnly.body);
+check('the catalog payout notes are shown', notesOnly.body.includes('from the node CLI'), notesOnly.body);
+check('the notes are escaped', notesOnly.body.includes('&lt;withdraw&gt;') && !notesOnly.body.includes('<withdraw>'), notesOnly.body);
+check('no dashboard button without a dashboard URL', !/<a\b/.test(notesOnly.body), notesOnly.body);
+check('a service without notes gets no notes block', !/claim-notes/.test(noCollector.body), noCollector.body);
 
 // 3. Genuinely absent from the catalog -- the ONLY case that earns the old wording.
 const unknown = await run('does-not-exist');

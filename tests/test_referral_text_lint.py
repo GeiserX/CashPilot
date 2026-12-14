@@ -861,6 +861,40 @@ def test_rules_with_aliases_and_merges_still_load(tmp_path):
     assert loaded == {"providers": {"earnfm": {"add": ["/x"]}}, "default": ["/signup", "/register"]}
 
 
+def test_rules_with_a_merge_inside_a_merged_mapping_still_load(tmp_path):
+    """PyYAML flattens a merged node in place, so a check run after that saw the
+    inherited `default` and its override in `paths` as one key written twice."""
+    text = yaml.safe_dump({k: v for k, v in RULES.items() if k != "signup_paths"}) + (
+        "templates:\n"
+        "  base: &base {default: [/signup], providers: {}}\n"
+        "  wrapper:\n"
+        "    paths: &paths {<<: *base, default: [/register]}\n"
+        "signup_paths: {<<: *paths, default: [/signup, /register]}\n"
+    )
+    assert yaml.safe_load(text)["signup_paths"]["default"] == ["/signup", "/register"]
+    (tmp_path / lint.RULES_FILE).write_text(text, encoding="utf-8")
+    rules = lint.load_rules(tmp_path)
+    assert rules["signup_paths"] == {"default": ["/signup", "/register"], "providers": {}}
+    assert rules["templates"]["wrapper"]["paths"] == {"default": ["/register"], "providers": {}}
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        # A key written twice in a mapping that is itself merged elsewhere.
+        ("base: &base\n  default: [/signup]\n  default: [/register]\nsignup_paths: {<<: *base}\n", 3),
+        # A key written twice next to a merge.
+        ("base: &base {providers: {}}\nsignup_paths:\n  <<: *base\n  default: [/a]\n  default: [/b]\n", 5),
+    ],
+)
+def test_a_key_written_twice_beside_a_merge_is_refused(tmp_path, text, line):
+    rest = yaml.safe_dump({k: v for k, v in RULES.items() if k != "signup_paths"})
+    (tmp_path / lint.RULES_FILE).write_text(rest + text, encoding="utf-8")
+    offset = rest.count("\n")
+    with pytest.raises(ValueError, match=rf":{offset + line}: the key 'default' is written twice"):
+        lint.load_rules(tmp_path)
+
+
 @pytest.mark.parametrize(
     ("written", "ok"),
     [("2026-12-14", True), ("'2026-12-14'", True), ("2026-12-14T10:00:00Z", False), ("'2026-12-14T10:00:00Z'", False)],

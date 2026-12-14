@@ -4267,7 +4267,14 @@ const CP = (() => {
     const reason = service.has_collector
       ? t('app.claim.none_read')
       : t('app.claim.no_collector');
-    body.innerHTML = `<p>${escapeHtml(reason)}</p>`;
+    // The row's Payout button opens on catalog cashout notes alone (the guard
+    // in renderServiceRow), so show them here too: for a manual cashout with no
+    // dashboard URL they are the only cash-out steps there are.
+    const notes = String((service.cashout || {}).notes || '').trim();
+    const notesSection = notes
+      ? `<p class="claim-notes">${t('app.claim.notes_html', { notes: escapeHtml(notes) })}</p>`
+      : '';
+    body.innerHTML = `<p>${escapeHtml(reason)}</p>${notesSection}`;
   }
 
   async function openClaimModal(platform) {
