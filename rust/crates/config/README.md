@@ -38,8 +38,10 @@ their 3.x meaning: spaces alone in `CASHPILOT_UPGRADE_MODE` keep updates
 locked, and an empty `CASHPILOT_ACTIVITY_ASN_URL` or
 `CASHPILOT_ONCHAIN_URL_<CHAIN>` turns that download or chain off.
 
-A bad value refuses to start only where 3.x crashed on it. Otherwise the 3.x
-fallback stays and the start logs a warning. Errors name the key and the value
+A bad value refuses to start only where 3.x crashed on it, for a key new in
+4.x, or when a secret is not valid UTF-8, because ignoring it could put a
+stored, generated or default value in its place. Otherwise the 3.x fallback
+stays and the start logs a warning. Errors name the key and the value
 and never a secret:
 `CASHPILOT_COLLECT_INTERVAL: expected a whole number of minutes, got "6o" (from the environment)`.
 Where 4.x reads a value differently from 3.x, `check` lists it as a meaning

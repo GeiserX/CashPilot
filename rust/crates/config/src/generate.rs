@@ -132,7 +132,7 @@ pub fn docs() -> String {
     out.push_str(
         "- The version is built into each binary. `CASHPILOT_VERSION` is no longer read.\n",
     );
-    out.push_str("- A bad value refuses the start only where 3.x crashed on it, or for a key new in 4.x. Otherwise the start keeps the 3.x fallback and logs a warning. The error names the key and the value, never a secret: `CASHPILOT_COLLECT_INTERVAL: expected a whole number of minutes, got \"6o\" (from the environment)`.\n\n");
+    out.push_str("- A bad value refuses the start only where 3.x crashed on it, for a key new in 4.x, or when a secret is not valid UTF-8, because ignoring it could put a stored, generated or default value in its place. Otherwise the start keeps the 3.x fallback and logs a warning. The error names the key and the value, never a secret: `CASHPILOT_COLLECT_INTERVAL: expected a whole number of minutes, got \"6o\" (from the environment)`.\n\n");
     let sections = [
         ("Server", Role::Server),
         ("Worker", Role::Worker),
