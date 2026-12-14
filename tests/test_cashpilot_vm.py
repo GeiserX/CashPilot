@@ -70,26 +70,52 @@ cpvm_guard_refuse() {
   printf 'test guard: refused "%s": not a process of this test\n' "$*" >&2
   return 1
 }
-# kill [-s SIG | -n NUM | -SIG] [--] TARGET...: one signal at most, and
-# every word after it a target, a negative one (a process group) too. Bash
-# reads one signal option only, so kill -0 -9 PID sends nothing.
+# Allowlist for kill:
+#   kill -l [NUM] | kill -L
+#   kill [-0 | -SIG | -s SIG | -n NUM] TARGET...
+# One signal option at most, no --, and every TARGET is a positive numeric
+# PID or a %jobspec. Bash's builtin kill keeps parsing -s SIG and -n NUM
+# after -0 (so kill -0 -s 9 PID sends SIGKILL), so every word after the
+# single signal option must be a plain target, even for signal 0.
 kill() {
   local args=("$@") i=0 sig0=0 a
-  case "${1:-}" in -l | -L) builtin kill "$@"; return ;; esac
   case "${1:-}" in
-    -s | -n) [ "${2:-}" != 0 ] || sig0=1; i=2 ;;
+    -l | -L)
+      if [ "$#" = 1 ] || { [ "$#" = 2 ] && [[ "$2" =~ ^[0-9]+$ ]]; }; then
+        if [ -n "${CPVM_REAL_KILL:-}" ]; then "$CPVM_REAL_KILL" "$@"; else builtin kill "$@"; fi
+        return
+      fi
+      cpvm_guard_refuse "kill $*"; return 1 ;;
     -0) sig0=1; i=1 ;;
-    --) ;;
-    -*) i=1 ;;
+    -s)
+      if [ "$#" -lt 3 ] || ! [[ "$2" =~ ^([A-Za-z][A-Za-z0-9]*|[0-9]+)$ ]]; then
+        cpvm_guard_refuse "kill $*"; return 1
+      fi
+      [ "$2" != 0 ] || sig0=1
+      i=2 ;;
+    -n)
+      if [ "$#" -lt 3 ] || ! [[ "$2" =~ ^[0-9]+$ ]]; then
+        cpvm_guard_refuse "kill $*"; return 1
+      fi
+      [ "$2" != 0 ] || sig0=1
+      i=2 ;;
+    -*)
+      if [[ "$1" =~ ^-([A-Za-z][A-Za-z0-9]*|[1-9][0-9]*)$ ]]; then
+        i=1
+      else
+        cpvm_guard_refuse "kill $*"; return 1
+      fi ;;
   esac
-  [ "${args[i]:-}" != -- ] || i=$((i + 1))
   if [ "$i" -ge "${#args[@]}" ]; then cpvm_guard_refuse "kill $*"; return 1; fi
   for a in "${args[@]:i}"; do
     case "$a" in %*) continue ;; esac
+    if ! [[ "$a" =~ ^[0-9]+$ ]] || [ "$a" -le 0 ]; then
+      cpvm_guard_refuse "kill $*"; return 1
+    fi
     if [ "$sig0" = 1 ]; then cpvm_guard_own "$a" || true; continue; fi
     cpvm_guard_own "$a" || { cpvm_guard_refuse "kill $*"; return 1; }
   done
-  builtin kill "$@"
+  if [ -n "${CPVM_REAL_KILL:-}" ]; then "$CPVM_REAL_KILL" "$@"; else builtin kill "$@"; fi
 }
 # pkill -P PARENT [-x NAME]: the one shape the script and the tests use,
 # these words in this order and nothing else, PARENT a process of this test
@@ -266,6 +292,83 @@ r pkill -P "$$" -x ip
     refused = [c.replace("$$", shell) for c in refused]
     passed = [c.replace("$$", shell) for c in passed]
     assert lines == [c + "=1" for c in refused] + [f"pkill {c}=0" for c in passed], out.stdout + out.stderr
+    assert log.read_text().splitlines() == refused
+    assert ran.read_text().splitlines() == passed
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+def test_the_kill_guard_passes_only_its_allowed_shapes(tmp_path):
+    # Bash's builtin kill keeps parsing -s SIG and -n NUM after -0, so a guard
+    # that skips checks after -0 lets kill -0 -s 9 PID signal any process. The
+    # stand-in recorder receives every call that passes the guard, so nothing
+    # real gets signalled if a bypass slips through.
+    log, ran = tmp_path / "refused", tmp_path / "ran"
+    fake = tmp_path / "kill"
+    fake.write_text(f'#!/bin/sh\necho "$*" >>{ran}\n')
+    fake.chmod(0o755)
+    body = r"""
+r() { "$@" 2>/dev/null; echo "$*=$?"; }
+echo "$$"
+r kill -0 -s 9 1
+r kill -0 -n 9 1
+r kill -s 0 -s 9 1
+r kill -n 0 -s 9 1
+r kill -0 -s TERM 1
+r kill -0 -- 1
+r kill -- 1
+r kill -9 -s 15 "$$"
+r kill -s -9 "$$"
+r kill -n TERM "$$"
+r kill -0 0
+r kill -l -s 9 1
+r kill -0 1
+r kill -s 0 1
+r kill -n 0 1
+r kill "$$"
+r kill -9 "$$"
+r kill -TERM "$$"
+r kill -s TERM "$$"
+r kill -n 9 "$$"
+r kill -l
+r kill -l 9
+"""
+    out = subprocess.run(
+        ["bash", "-c", body],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "CPVM_KILL_LOG": str(log), "CPVM_REAL_KILL": str(fake)},
+    )
+    refused = [
+        "kill -0 -s 9 1",
+        "kill -0 -n 9 1",
+        "kill -s 0 -s 9 1",
+        "kill -n 0 -s 9 1",
+        "kill -0 -s TERM 1",
+        "kill -0 -- 1",
+        "kill -- 1",
+        "kill -9 -s 15 $$",
+        "kill -s -9 $$",
+        "kill -n TERM $$",
+        "kill -0 0",
+        "kill -l -s 9 1",
+    ]
+    passed = [
+        "-0 1",
+        "-s 0 1",
+        "-n 0 1",
+        "$$",
+        "-9 $$",
+        "-TERM $$",
+        "-s TERM $$",
+        "-n 9 $$",
+        "-l",
+        "-l 9",
+    ]
+    shell, *lines = out.stdout.splitlines()
+    refused = [c.replace("$$", shell) for c in refused]
+    passed = [c.replace("$$", shell) for c in passed]
+    assert lines == [c + "=1" for c in refused] + [f"kill {c}=0" for c in passed], out.stdout + out.stderr
     assert log.read_text().splitlines() == refused
     assert ran.read_text().splitlines() == passed
 
@@ -3467,6 +3570,73 @@ def test_undo_neither_kills_nor_waits_on_a_pid_file_pid_that_no_qemu_holds():
     assert f"CALL kill {w}" not in lines, lines
     assert "RC=0" in lines, lines
     assert result["left"] == [], result
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@pytest.mark.parametrize("blind", ["exe", "status", "cmdline", "getent"])
+def test_undo_does_not_kill_an_unconfirmed_pid_file_process(blind):
+    # A PID in qemu.pid whose identity cannot be confirmed (guest_qemu_proc
+    # returns 2, or cmdline cannot be read) must NEVER be signalled, yet Undo
+    # must still treat it as possibly running: refuse to finish and never
+    # report the guest removed.
+    blind_stub = {
+        "exe": 'readlink() { if [ "$1" = "/proc/$Q/exe" ]; then return 1; else command readlink "$@"; fi; }\n',
+        "status": "proc_real_uid() { return 1; }\n",
+        "cmdline": r"""tr() { if [ "$1" = '\0' ]; then return 1; else command tr "$@"; fi; }""" + "\n",
+        "getent": "proc_real_uid() { echo 9999; }; PASSWD_FILE=/dev/null; getent() { return 1; }\n",
+    }[blind]
+    r = _remove_run(
+        _DESKTOP_INSTALLED.replace("write_install_json", "L_USER_CREATED=false L_IP_FORWARD_WAS=1; write_install_json")
+        + _STAND_IN_QEMU
+        + 'mkdir -p "$RUN_DIR"; Q=$(stand_in); echo "$Q" >"$RUN_DIR/qemu.pid"; echo "QPID=$Q"\n'
+        + blind_stub,
+        after=_STAND_IN_GONE,
+    )
+    lines, result = r["lines"], r["json"]
+    q = next(ln for ln in lines if ln.startswith("QPID=")).split("=")[1]
+    assert f"CALL kill {q}" not in lines, lines
+    assert "RC=1" in lines, lines
+    assert "a running guest" in result["left"], result
+    assert "the guest" not in result["removed"], result
+    assert {"HAVE wrapper", "HAVE bin", "HAVE desktop"} <= set(lines), lines
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@pytest.mark.parametrize("kind", ["watcher", "qemu"])
+def test_real_guest_stop_skips_watcher_and_stops_stand_in_qemu(kind):
+    # Exercise the real guest_stop / guest_pid path (not _REMOVE_STUBS's
+    # stubs). A watcher whose PID is in qemu.pid must neither be waited on nor
+    # signalled, and stays alive. A real stand-in QEMU must still be stopped.
+    body = (
+        'trap \'for q in $(cat "$T/stand-ins" 2>/dev/null); do builtin kill -9 "$q" 2>/dev/null || true; done; rm -rf "$T"\' EXIT\n'
+        + 'call() { echo "$*" >>"$T/calls"; }\n'
+        + 'eval "guard_$(declare -f kill)"\n'
+        + 'kill() { call "kill $*"; guard_kill "$@"; }\n'
+        + 'guest_ssh() { call "guest_ssh $*"; return 1; }\n'
+        + 'sleep() { call "sleep $*"; command sleep 0.01; }\n'
+        + _STAND_IN_QEMU
+        + (
+            'P=$(watcher); echo "$P" >"$RUN_DIR/qemu.pid"\n'
+            if kind == "watcher"
+            else 'P=$(stand_in); echo "$P" >"$RUN_DIR/qemu.pid"\n'
+        )
+        + 'echo "TARGET=$P"\n'
+        + "guest_stop\n"
+        + 'if guard_kill -0 "$P" 2>/dev/null; then echo ALIVE=yes; else echo ALIVE=no; fi\n'
+        + '[ ! -f "$T/calls" ] || sed "s/^/CALL /" "$T/calls"\n'
+    )
+    out = _ok(_desktop(body))
+    lines = out.splitlines()
+    p = next(ln for ln in lines if ln.startswith("TARGET=")).split("=")[1]
+    calls = [ln[5:] for ln in lines if ln.startswith("CALL ")]
+    if kind == "watcher":
+        assert "ALIVE=yes" in lines, lines
+        assert not any(c.startswith("kill ") for c in calls), calls
+        assert not any(c.startswith("sleep ") for c in calls), calls
+        assert not any(c.startswith("guest_ssh ") for c in calls), calls
+    else:
+        assert "ALIVE=no" in lines, lines
+        assert any(c == f"kill {p}" for c in calls), calls
 
 
 def test_remove_does_not_take_a_process_that_only_names_the_guest_for_a_running_guest():
@@ -7207,6 +7377,7 @@ ns_exists() { :; }; ns_ready() { [ -e "$T/tap" ]; }; guest_ssh() { return 1; }
 # Alive: there, and not a zombie a test's shell has not reaped yet.
 alive() { local s; read -r _ _ s _ <"/proc/$1/stat" 2>/dev/null && [ "$s" != Z ]; }
 is_qemu() { alive "$1" && grep -q cashpilot-vm-qemu "/proc/$1/cmdline" 2>/dev/null; }
+guest_pidfile_proc() { is_qemu "$1"; }
 guest_qemu_pids() { local p; for p in $(cat "$T/qemus" 2>/dev/null); do is_qemu "$p" && echo "$p"; done; return 0; }
 # A wait on the fence lock says so first.
 flock() {

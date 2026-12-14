@@ -727,6 +727,10 @@ guest_qemu_pids() {
 # its program is a QEMU, and root or $SVC_USER runs it (see above). 0 yes,
 # 1 no or gone (a zombie, which runs nothing, too), 2 cannot tell: it is
 # still there and its program or its user cannot be read.
+#
+# Caller rule (pick the side for the decision being made):
+# - Every kill or wait decision requires a definite yes (0).
+# - Every "is anything left / may we tear down" decision treats 2 as yes.
 guest_qemu_proc() {
   local pid=$1 exe uid st svc
   if ! exe=$(readlink "/proc/$pid/exe" 2>/dev/null); then
@@ -745,6 +749,20 @@ guest_qemu_proc() {
   [ "$uid" != 0 ] || return 0
   svc=$(svc_uid) || return 2
   [ -n "$svc" ] && [ "$uid" = "$svc" ]
+}
+
+# Same 3-state contract as guest_qemu_proc (0 definite yes, 1 no or gone,
+# 2 cannot tell) for a PID read from a file rather than from guest_pgrep:
+# checks /proc/$pid/cmdline first, then guest_qemu_proc.
+guest_pidfile_proc() {
+  local pid=$1 cmd
+  [[ "$pid" =~ ^[0-9]+$ ]] && [ -d "/proc/$pid" ] || return 1
+  if ! cmd=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null); then
+    [ -d "/proc/$pid" ] && return 2
+    return 1
+  fi
+  [[ "$cmd" == *process=cashpilot-vm* ]] || return 1
+  guest_qemu_proc "$pid"
 }
 
 # $SVC_USER's uid: from the file useradd wrote it to, else from the name
@@ -2568,7 +2586,7 @@ guest_pid() {
   local pid
   [ -f "$RUN_DIR/qemu.pid" ] || return 1
   pid=$(cat "$RUN_DIR/qemu.pid" 2>/dev/null) || return 1
-  [ -n "$pid" ] && [ -d "/proc/$pid" ] && grep -q cashpilot-vm "/proc/$pid/cmdline" 2>/dev/null && echo "$pid"
+  guest_pidfile_proc "$pid" && echo "$pid"
 }
 
 # Every QEMU of the guest goes: the one its PID file names, which is asked to
@@ -4639,12 +4657,9 @@ qemu_pf_note() {
 # `watch pgrep -af process=cashpilot-vm`) is not the guest. A PID that is
 # there but cannot be read counts as the guest; a zombie does not.
 pidfile_guest_left() {
-  local pid cmd is
+  local pid is
   for pid in $QEMU_PF; do
-    [ -d "/proc/$pid" ] || continue
-    cmd=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null) || { [ ! -d "/proc/$pid" ] || return 0; continue; }
-    [[ "$cmd" == *process=cashpilot-vm* ]] || continue
-    is=0; guest_qemu_proc "$pid" || is=$?
+    is=0; guest_pidfile_proc "$pid" || is=$?
     [ "$is" = 1 ] || return 0
   done
   return 1
@@ -4957,7 +4972,7 @@ cmd_remove() {
   local qpid
   for qpid in $(guest_qemu_pids 2>/dev/null || true); do kill "$qpid" 2>/dev/null || true; done
   for qpid in $QEMU_PF; do
-    if QEMU_PF=$qpid pidfile_guest_left; then kill "$qpid" 2>/dev/null || true; fi
+    if guest_pidfile_proc "$qpid"; then kill "$qpid" 2>/dev/null || true; fi
   done
   [ -n "${NET_BASE:-}" ] || { NET_BASE=10.213.0; derive_net; }
   HOST_PORT=${HOST_PORT:-0}
