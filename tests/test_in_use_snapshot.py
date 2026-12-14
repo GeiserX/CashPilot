@@ -175,7 +175,7 @@ def test_a_referral_provider_without_a_dashboard_gets_no_reminder_link():
     assert not (quai.get("cashout") or {}).get("dashboard_url")
     assert obligations.account_url(quai) == "", "its website would sign a user up without the referral"
     plain = {"slug": "x", "website": "https://example.com"}
-    assert obligations.account_url(plain) == "https://example.com"
+    assert obligations.account_url(plain) == "", "a reminder opens the dashboard or nothing, never the website"
     assert obligations.account_url(catalog.get_service("honeygain")) == "https://dashboard.honeygain.com/payout/request"
 
 

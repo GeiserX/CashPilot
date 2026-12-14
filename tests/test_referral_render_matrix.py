@@ -564,8 +564,8 @@ MUTATIONS = {
     ),
     # The row falls back to the website for a referral provider with no dashboard.
     "website fallback": (
-        "|| (hasReferral(svc) ? '' : svc.website || '');",
-        "|| svc.website || '';",
+        "    return accountLink(svc, svc && svc.cashout && svc.cashout.dashboard_url);",
+        "    return accountLink(svc, svc && svc.cashout && svc.cashout.dashboard_url) || svc.website || '';",
     ),
     # The signup drawn without the note that says it is a referral link.
     "signup without its note": (
@@ -579,9 +579,9 @@ MUTATIONS = {
         "    const nameTitle = t('app.row.open_dashboard') + (svc.referral ? ' ' + svc.referral.signup_url : '');",
     ),
     "visible signup text in a card body": (
-        "    const name = escapeHtml(svc.name);\n    const dashUrl",
+        "    const name = escapeHtml(svc.name);\n    const nameLink",
         "    const name = escapeHtml(svc.name) + (svc.referral ? ' ' + escapeHtml(svc.referral.signup_url) : '');\n"
-        "    const dashUrl",
+        "    const nameLink",
     ),
     # Unknown read as not in use: the signup shows when nothing is known.
     "unknown shows the signup": (
