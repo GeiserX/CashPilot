@@ -192,18 +192,33 @@ fn only_the_fleet_listener_checks_the_port_range() {
     );
 }
 
+// app/worker_api.py:922 advertises CASHPILOT_WORKER_URL, else the detected
+// local address. 3.x never read the bind address, which only feeds the
+// compose port mapping, so no bind address is ever advertised.
 #[test]
-fn a_specific_bind_address_is_advertised() {
-    let w = worker(&[("CASHPILOT_WORKER_BIND_ADDR", " 192.168.1.20 ")]);
-    assert_eq!(w.advertised_url("10.0.0.1"), "http://192.168.1.20:8081");
-    let w = worker(&[("CASHPILOT_WORKER_BIND_ADDR", "fd00::20")]);
-    assert_eq!(w.advertised_url("10.0.0.1"), "http://[fd00::20]:8081");
-    // 3.x never advertised the bind address (app/worker_api.py), and the
-    // compose default binds 127.0.0.1, so loopback is not a specific address.
-    for any in ["0.0.0.0", "::", "127.0.0.1", "::1", "127.0.0.2"] {
-        let w = worker(&[("CASHPILOT_WORKER_BIND_ADDR", any)]);
-        assert_eq!(w.advertised_url("10.0.0.1"), "http://10.0.0.1:8081");
+fn a_bind_address_is_never_advertised() {
+    for bind in [
+        "192.168.1.20",
+        " 100.64.0.7 ",
+        "fd00::20",
+        "0.0.0.0",
+        "::",
+        "127.0.0.1",
+        "::1",
+    ] {
+        let w = worker(&[("CASHPILOT_WORKER_BIND_ADDR", bind)]);
+        assert!(w.bind_address.is_some(), "{bind:?}");
+        assert_eq!(
+            w.advertised_url("10.0.0.1"),
+            "http://10.0.0.1:8081",
+            "{bind:?}"
+        );
     }
+    let w = worker(&[
+        ("CASHPILOT_WORKER_BIND_ADDR", "192.168.1.20"),
+        ("CASHPILOT_PORT", "9000"),
+    ]);
+    assert_eq!(w.advertised_url("10.0.0.1"), "http://10.0.0.1:9000");
     let w = worker(&[
         ("CASHPILOT_WORKER_BIND_ADDR", "192.168.1.20"),
         ("CASHPILOT_WORKER_URL", "https://box.lan/"),
