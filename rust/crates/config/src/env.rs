@@ -1,5 +1,8 @@
 //! A snapshot of the variables a binary reads. Taken once at start.
-use crate::{grammar::shown_path, schema};
+use crate::{
+    grammar::{shown_name, shown_path},
+    schema,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Where an effective value came from.
@@ -76,11 +79,13 @@ pub struct Env {
     not_utf8: BTreeSet<String>,
 }
 
-/// Names only: a value can be a secret or carry one.
+/// Names only: a value can be a secret or carry one. A name goes through
+/// the same gate as in a finding, since any text can be a variable name.
 impl std::fmt::Debug for Env {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<_> = self.values.keys().map(|name| shown_name(name)).collect();
         f.debug_struct("Env")
-            .field("names", &self.values.keys().collect::<Vec<_>>())
+            .field("names", &names)
             .finish_non_exhaustive()
     }
 }
