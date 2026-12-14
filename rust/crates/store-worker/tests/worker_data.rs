@@ -160,8 +160,44 @@ fn matrix_row_7_migrates_3_0_worker_without_worker_id_file() {
     assert!(
         matches!(
             err,
-            cashpilot_store_worker::WorkerStoreError::Backup(PreUpgradeError::RestoreInProgress)
+            cashpilot_store_worker::WorkerStoreError::Backup(PreUpgradeError::RestoreInProgress(_))
         ),
         "expected RestoreInProgress, got {err:?}"
+    );
+    let msg = err.to_string();
+    assert!(
+        msg.contains("or delete") && msg.contains(".restore-in-progress"),
+        "marker refusal must explain manual delete path, got: {msg}"
+    );
+}
+
+/// B2 (MUST): A fresh empty worker `/data` folder writes an empty `pre-4.0.0` manifest on first
+/// start and MUST still open cleanly on the second start, while `restore_backup` refuses the empty
+/// backup with a clear explanation.
+#[test]
+fn b2_fresh_worker_folder_opens_twice() {
+    let dir = tempdir().unwrap();
+
+    let (store1, report1) = WorkerStore::open(dir.path(), "fresh-box", false).unwrap();
+    assert!(matches!(
+        report1.backup,
+        BackupOutcome::Created {
+            files_backed_up: 0,
+            ..
+        }
+    ));
+    let id1 = store1.client_id().to_owned();
+    drop(store1);
+
+    let (store2, report2) = WorkerStore::open(dir.path(), "fresh-box", false)
+        .expect("second WorkerStore::open on fresh folder must succeed");
+    assert_eq!(report2.backup, BackupOutcome::AlreadyExists);
+    assert_eq!(store2.client_id(), id1);
+    drop(store2);
+
+    let err = restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap_err();
+    assert!(
+        matches!(err, PreUpgradeError::CorruptBackup(ref msg) if msg.contains("empty because the install had no data before 4.0")),
+        "restore_backup on empty fresh-install backup must explain why, got {err:?}"
     );
 }

@@ -46,7 +46,8 @@ fn derive_recipient_private_key(seed_label: &str) -> RecipientPrivateKey {
     RecipientPrivateKey::from_hex(&hex).unwrap()
 }
 
-/// Matrix row 23: decrypt and verify real Python 3.x-sealed .cpbackup files
+/// Matrix row 23: decrypt and verify `.cpbackup` fixtures sealed by CashPilot 3.7.0
+/// `app/state_backup.py` (reproducible via `fixtures/generate_python_vectors.py`)
 /// in both passphrase mode and X25519 recipient mode.
 #[test]
 fn matrix_row_23_opens_real_python_3x_cpbackup_fixtures() {
@@ -96,8 +97,9 @@ fn matrix_row_23_opens_real_python_3x_cpbackup_fixtures() {
     assert_eq!(opened, expected_payload);
 }
 
-/// M7d (Matrix row 23): decrypt and verify real Desktop 2.x `bundle.go`-sealed `.cpbackup`
-/// fixtures in both passphrase mode and X25519 recipient mode.
+/// M7d (Matrix row 23): decrypt and verify `.cpbackup` fixtures sealed by CashPilot-Desktop 2.x
+/// `internal/statebackup/bundle.go` (reproducible via `fixtures/generate_desktop_vectors.go`)
+/// in both passphrase mode and X25519 recipient mode.
 #[test]
 fn m7d_opens_real_desktop_2x_bundle_go_fixtures() {
     let vectors: Vectors =

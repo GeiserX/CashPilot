@@ -632,6 +632,14 @@ fn n1_undeletable_wal_sidecar_aborts_restore_before_rename() {
         matches!(res, Err(BackupError::Io(_))),
         "undeletable WAL must fail restore with Io error, got {res:?}"
     );
+    #[cfg(target_os = "macos")]
+    {
+        let msg = res.unwrap_err().to_string();
+        assert!(
+            msg.contains("cashpilot.db-wal"),
+            "sidecar removal error must name the sidecar path, got: {msg}"
+        );
+    }
     // Live DB was NOT renamed over!
     assert_eq!(sha256_file(&db_path).unwrap(), db_hash_before);
 
@@ -673,8 +681,13 @@ fn n3_restore_in_progress_blocks_open_until_restore_completes() {
     )
     .unwrap_err();
     assert!(
-        matches!(err, StoreError::Backup(BackupError::RestoreInProgress)),
+        matches!(err, StoreError::Backup(BackupError::RestoreInProgress(_))),
         "expected RestoreInProgress, got {err:?}"
+    );
+    let err_msg = err.to_string();
+    assert!(
+        err_msg.contains("or delete") && err_msg.contains(&marker.display().to_string()),
+        "RestoreInProgress message must explain manual escape hatch naming marker path, got: {err_msg}"
     );
 
     // Re-running restore_backup finishes cleanly and removes `.restore-in-progress`.
@@ -760,4 +773,195 @@ fn n7_n9_manifest_version_checks_empty_mismatch_and_lock_io_error() {
         matches!(err, BackupError::Io(_)),
         "non-contention lock error must be Io, got {err:?}"
     );
+}
+
+/// B2 (MUST): A fresh server install keyed via `CASHPILOT_ENCRYPTION_KEY` (so no `.fernet_key`
+/// exists before backup) writes an empty `pre-4.0.0` manifest on first start and MUST still open
+/// cleanly on the second start, while `restore_backup` refuses the empty backup with a clear message.
+#[test]
+fn b2_fresh_server_folder_with_env_key_opens_twice() {
+    let dir = tempdir().unwrap();
+    let env_key = cashpilot_store_server::FernetKey::generate()
+        .unwrap()
+        .as_base64()
+        .to_owned();
+
+    let (store1, report1) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(&env_key),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(matches!(
+        report1.backup,
+        BackupOutcome::Created {
+            files_backed_up: 0,
+            ..
+        }
+    ));
+    drop(store1);
+
+    let (store2, report2) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(&env_key),
+            ..Default::default()
+        },
+    )
+    .expect("second ServerStore::open on fresh install must succeed");
+    assert_eq!(report2.backup, BackupOutcome::AlreadyExists);
+    drop(store2);
+
+    let err = restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap_err();
+    assert!(
+        matches!(err, BackupError::CorruptBackup(ref msg) if msg.contains("empty because the install had no data before 4.0")),
+        "restore_backup on empty fresh-install backup must explain why, got {err:?}"
+    );
+}
+
+/// K3 (SHOULD): Fault-injecting `BeforeRestoreRenames` (after sidecars are removed and before
+/// renames) proves `restore_backup` itself writes `.restore-in-progress`, that `ServerStore::open`
+/// refuses while it exists, and that re-running `restore_backup` completes cleanly.
+#[test]
+fn k3_commit_phase_fault_writes_restore_marker_and_blocks_open() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    let (store, _) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    drop(store);
+
+    let marker = dir.path().join(RESTORE_IN_PROGRESS_FILENAME);
+    assert!(!marker.exists());
+
+    let err = restore_backup_with_fault(
+        dir.path(),
+        PRE_4_0_BACKUP_NAME,
+        Some(BackupFault::BeforeRestoreRenames),
+    )
+    .unwrap_err();
+    assert!(matches!(err, BackupError::Interrupted));
+    assert!(
+        marker.is_file(),
+        "restore_backup must write .restore-in-progress before the commit phase"
+    );
+
+    let open_err = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            open_err,
+            StoreError::Backup(BackupError::RestoreInProgress(_))
+        ),
+        "open must refuse while .restore-in-progress exists, got {open_err:?}"
+    );
+    let msg = open_err.to_string();
+    assert!(
+        msg.contains("or delete") && msg.contains(&marker.display().to_string()),
+        "marker refusal must include manual delete instructions, got: {msg}"
+    );
+
+    // Re-running restore_backup finishes and clears the marker.
+    restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap();
+    assert!(!marker.exists());
+}
+
+/// N6 (SHOULD): A database with an active hot `-journal` (uncommitted transaction after a crash)
+/// is rolled back cleanly when creating the `pre-4.0.0` backup so the backup contains all committed
+/// rows and zero uncommitted rows.
+#[test]
+fn n6_hot_rollback_journal_is_rolled_back_during_pre_upgrade_backup() {
+    let src_dir = tempdir().unwrap();
+    let src_db = src_dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &src_db).unwrap();
+
+    // Open in DELETE rollback-journal mode, commit 20 probe rows, then start an uncommitted
+    // transaction that writes 10 uncommitted rows so SQLite creates a real hot `-journal` file.
+    let conn = Connection::open(&src_db).unwrap();
+    conn.pragma_update(None, "journal_mode", "DELETE").unwrap();
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS n6_probe (id INTEGER PRIMARY KEY, committed INTEGER NOT NULL)",
+        [],
+    )
+    .unwrap();
+    for i in 1..=20 {
+        conn.execute("INSERT INTO n6_probe (id, committed) VALUES (?1, 1)", [i])
+            .unwrap();
+    }
+    conn.execute_batch("BEGIN IMMEDIATE;").unwrap();
+    for i in 21..=30 {
+        conn.execute("INSERT INTO n6_probe (id, committed) VALUES (?1, 0)", [i])
+            .unwrap();
+    }
+    // Force SQLite to spill dirty pages to the DB + rollback journal without committing.
+    conn.pragma_update(None, "cache_size", 1).unwrap();
+    for i in 31..=120 {
+        conn.execute("INSERT INTO n6_probe (id, committed) VALUES (?1, 0)", [i])
+            .unwrap();
+    }
+    let src_journal = src_dir.path().join("cashpilot.db-journal");
+    assert!(
+        src_journal.is_file(),
+        "expected SQLite to materialize a hot -journal file"
+    );
+
+    // Copy both DB and hot -journal to a fresh data_dir to simulate a crash with hot journal.
+    let crash_dir = tempdir().unwrap();
+    fs::copy(&src_db, crash_dir.path().join(SERVER_DB_FILENAME)).unwrap();
+    fs::copy(&src_journal, crash_dir.path().join("cashpilot.db-journal")).unwrap();
+    drop(conn);
+
+    let (store, report) = ServerStore::open(
+        crash_dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(matches!(report.backup, BackupOutcome::Created { .. }));
+    drop(store);
+
+    // Inspect the pre-4.0.0 backup DB: must be v22 with 20 committed rows and 0 uncommitted rows.
+    let backup_db = crash_dir
+        .path()
+        .join("backups")
+        .join(PRE_4_0_BACKUP_NAME)
+        .join(SERVER_DB_FILENAME);
+    let bconn = Connection::open(&backup_db).unwrap();
+    let uv: i32 = bconn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(uv, 22);
+    let committed_cnt: i64 = bconn
+        .query_row(
+            "SELECT COUNT(*) FROM n6_probe WHERE committed = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let uncommitted_cnt: i64 = bconn
+        .query_row(
+            "SELECT COUNT(*) FROM n6_probe WHERE committed = 0",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(committed_cnt, 20);
+    assert_eq!(uncommitted_cnt, 0);
 }

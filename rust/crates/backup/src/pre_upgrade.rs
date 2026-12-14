@@ -147,20 +147,22 @@ pub enum BackupOutcome {
     Created { files_backed_up: usize, bytes: u64 },
 }
 
-/// Fault injection points for matrix row 18 & M2/M3 testing.
+/// Fault injection points for matrix row 18 & M2/M3/K3 testing.
 #[cfg(feature = "fault-injection")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackupFault {
     MidCopy,
     BeforeManifest,
     RestoreMidCopy,
+    /// Fires in the restore commit phase after sidecars are removed and before renames (K3).
+    BeforeRestoreRenames,
 }
 
 /// Errors from locking, preflight, backup, or restore.
 #[derive(Debug)]
 pub enum PreUpgradeError {
     LockHeld,
-    RestoreInProgress,
+    RestoreInProgress(PathBuf),
     InsufficientSpace { required: u64, available: u64 },
     MissingBackup(String),
     CorruptBackup(String),
@@ -175,8 +177,10 @@ impl fmt::Display for PreUpgradeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::LockHeld => f.write_str("another CashPilot process holds .migrate.lock"),
-            Self::RestoreInProgress => f.write_str(
-                "a previous restore-backup did not finish (.restore-in-progress exists); re-run restore-backup to complete it",
+            Self::RestoreInProgress(marker) => write!(
+                f,
+                "a previous restore-backup did not finish (.restore-in-progress exists); re-run restore-backup to complete it, or delete {} to start on the current data",
+                marker.display()
             ),
             Self::InsufficientSpace {
                 required,
@@ -242,6 +246,13 @@ impl MigrateLock {
     /// Acquire a non-blocking exclusive lock on `<root>/.migrate.lock`.
     /// Returns `Err(PreUpgradeError::LockHeld)` if another handle or process holds it.
     pub fn try_acquire(root: impl AsRef<Path>) -> Result<Self, PreUpgradeError> {
+        Self::try_acquire_with(root, |file| file.try_lock_exclusive())
+    }
+
+    fn try_acquire_with<F>(root: impl AsRef<Path>, lock_fn: F) -> Result<Self, PreUpgradeError>
+    where
+        F: FnOnce(&File) -> io::Result<()>,
+    {
         let root = root.as_ref();
         fs::create_dir_all(root)?;
         let path = root.join(MIGRATE_LOCK_FILENAME);
@@ -252,7 +263,7 @@ impl MigrateLock {
             .truncate(false)
             .open(&path)?;
         // N9: map ONLY fs2::lock_contended_error() to LockHeld; all other OS errors are I/O.
-        if let Err(err) = file.try_lock_exclusive() {
+        if let Err(err) = lock_fn(&file) {
             let contended = fs2::lock_contended_error();
             if err.raw_os_error() == contended.raw_os_error() || err.kind() == contended.kind() {
                 return Err(PreUpgradeError::LockHeld);
@@ -269,8 +280,9 @@ impl MigrateLock {
 
 /// Refuse startup if an interrupted `restore_backup` left `.restore-in-progress` behind (N3).
 pub fn check_no_restore_in_progress(root: &Path) -> Result<(), PreUpgradeError> {
-    if root.join(RESTORE_IN_PROGRESS_FILENAME).exists() {
-        return Err(PreUpgradeError::RestoreInProgress);
+    let marker = root.join(RESTORE_IN_PROGRESS_FILENAME);
+    if marker.exists() {
+        return Err(PreUpgradeError::RestoreInProgress(marker));
     }
     Ok(())
 }
@@ -460,10 +472,11 @@ fn create_pre_upgrade_backup_inner(
     let backup_dir = backups_root.join(&spec.label);
     let manifest_path = backup_dir.join(MANIFEST_FILENAME);
 
-    // M1: If manifest.json exists at all, NEVER delete or overwrite the backup.
+    // M1 + B2: If manifest.json exists at all, NEVER delete or overwrite the backup.
     // A corrupt/truncated manifest must refuse with CorruptBackup so pre-4.0.0 is preserved.
+    // An empty manifest from a fresh install (no pre-4.0 files) is valid on startup -> AlreadyExists.
     if manifest_path.exists() {
-        read_manifest(&manifest_path, &spec.label)?;
+        read_manifest(&manifest_path, &spec.label, false)?;
         return Ok(BackupOutcome::AlreadyExists);
     }
 
@@ -612,7 +625,7 @@ fn restore_backup_inner(
     if !manifest_path.is_file() {
         return Err(PreUpgradeError::MissingBackup(backup_name.to_owned()));
     }
-    let manifest = read_manifest(&manifest_path, backup_name)?;
+    let manifest = read_manifest(&manifest_path, backup_name, true)?;
 
     // Verify EVERY manifest path (M7a) and SHA-256 before modifying anything in root.
     for (rel_key, expected_sha) in &manifest.files {
@@ -693,6 +706,13 @@ fn restore_backup_inner(
         sync_dir(dir)?;
     }
 
+    // K3: Fault point after sidecar removal and before renames to prove `.restore-in-progress`
+    // was written and synced before the commit phase began.
+    #[cfg(feature = "fault-injection")]
+    if fault == Some(BackupFault::BeforeRestoreRenames) {
+        return Err(PreUpgradeError::Interrupted);
+    }
+
     // Commit phase: atomically rename staged files into place and fsync every parent dir.
     let mut synced_dirs = BTreeSet::new();
     for (tmp, dest, _) in staged {
@@ -716,7 +736,10 @@ fn remove_sidecar_strict(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
+        Err(e) => Err(io::Error::new(
+            e.kind(),
+            format!("failed to remove sidecar {}: {e}", path.display()),
+        )),
     }
 }
 
@@ -746,7 +769,11 @@ fn cleanup_restore_temps(dir: &Path) {
     }
 }
 
-fn read_manifest(path: &Path, expected_name: &str) -> Result<BackupManifest, PreUpgradeError> {
+fn read_manifest(
+    path: &Path,
+    expected_name: &str,
+    require_non_empty: bool,
+) -> Result<BackupManifest, PreUpgradeError> {
     let raw = fs::read(path).map_err(|e| PreUpgradeError::CorruptBackup(e.to_string()))?;
     let manifest: BackupManifest = serde_json::from_slice(&raw)
         .map_err(|e| PreUpgradeError::CorruptBackup(format!("invalid manifest.json: {e}")))?;
@@ -756,10 +783,11 @@ fn read_manifest(path: &Path, expected_name: &str) -> Result<BackupManifest, Pre
             manifest.version
         )));
     }
-    // N7: Refuse an empty manifest and a name/folder mismatch.
-    if manifest.files.is_empty() {
+    // B2 + N7: Refuse an empty manifest on restore with a clear explanation, while allowing
+    // fresh-install empty manifests on the startup path. Always enforce name/folder match.
+    if require_non_empty && manifest.files.is_empty() {
         return Err(PreUpgradeError::CorruptBackup(
-            "manifest contains no files".to_owned(),
+            "this backup is empty because the install had no data before 4.0".to_owned(),
         ));
     }
     if manifest.name != expected_name {
@@ -984,4 +1012,34 @@ fn sha256_file(path: &Path) -> Result<(String, u64), PreUpgradeError> {
         let _ = write!(&mut hex, "{b:02x}");
     }
     Ok((hex, total))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// K11 (N9): Non-contention errors returned by `try_lock_exclusive` itself (after `open()`
+    /// succeeds) must map to `PreUpgradeError::Io`, while `fs2::lock_contended_error()` maps to
+    /// `PreUpgradeError::LockHeld`.
+    #[test]
+    fn k11_try_lock_non_contention_error_maps_to_io_not_lock_held() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let err = MigrateLock::try_acquire_with(dir.path(), |_| {
+            Err(io::Error::new(io::ErrorKind::Unsupported, "ENOLCK"))
+        })
+        .unwrap_err();
+        assert!(
+            matches!(err, PreUpgradeError::Io(ref e) if e.kind() == io::ErrorKind::Unsupported),
+            "non-contention lock error must map to PreUpgradeError::Io, got {err:?}"
+        );
+
+        let contended_err =
+            MigrateLock::try_acquire_with(dir.path(), |_| Err(fs2::lock_contended_error()))
+                .unwrap_err();
+        assert!(
+            matches!(contended_err, PreUpgradeError::LockHeld),
+            "contended lock error must map to PreUpgradeError::LockHeld, got {contended_err:?}"
+        );
+    }
 }
