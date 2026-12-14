@@ -6810,7 +6810,10 @@ ip() { [ "$*" != "-4 route show default table main" ] || printf '%s' "$R"; }
 status_path_json
 """
     path = json.loads(_ok(_desktop(body, routes)))
-    host = {"main_default": None if not routes else {"dev": "eth0", "gateway": "192.168.1.1"}, "addrs": ["192.168.1.10"]}
+    host = {
+        "main_default": None if not routes else {"dev": "eth0", "gateway": "192.168.1.1"},
+        "addrs": ["192.168.1.10"],
+    }
     assert _path_matches(path, host), path
 
 
