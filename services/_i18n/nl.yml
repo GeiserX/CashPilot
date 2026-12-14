@@ -3035,20 +3035,14 @@ proxyrack.rating.pros.4.text:
   text: "ProxyRack zegt dat het sinds 2014 proxynetwerken beheert."
   source: "473ccf850af5"
 repocket.description:
-  text: "Met Repocket verdien je passief inkomen door je ongebruikte internetbandbreedte te delen. Residentiële IP-adressen verdienen het meest; IP-adressen van VPS'en/datacenters worden geaccepteerd tegen lagere tarieven. De Docker-container authenticeert met het e-mailadres van je account en een API-sleutel uit het Repocket-dashboard.\n"
-  source: "5ce6c22f2c04"
+  text: "Met Repocket verdien je passief inkomen door je ongebruikte internetbandbreedte te delen. Residentiële IP-adressen verdienen het meest; IP-adressen van VPS'en/datacenters worden geaccepteerd tegen lagere tarieven. De Docker-container heeft alleen de API-sleutel uit het Repocket-dashboard nodig.\n"
+  source: "7063606e435d"
 repocket.short_description:
   text: "Bandbreedte delen met authenticatie via API-sleutel"
   source: "b9d78adb614b"
-repocket.docker.env.RP_EMAIL.label:
-  text: "E-mailadres"
-  source: "969ccbd3cf63"
 repocket.docker.env.RP_API_KEY.label:
   text: "API-sleutel (UUIDv4, niet je wachtwoord)"
   source: "97ec806e0e5a"
-repocket.docker.env.RP_EMAIL.description:
-  text: "Het e-mailadres van je Repocket-account"
-  source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
   text: "Je Repocket-API-sleutel — log in op het Repocket-dashboard en kopieer de API-sleutel die op de pagina Bandwidth sharing onder \"Use this API key with Docker\" staat (dit is NIET het wachtwoord van je account). Nog geen account? Meld je aan via <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "f2a1eb6e3863"

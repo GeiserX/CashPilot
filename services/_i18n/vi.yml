@@ -3035,20 +3035,14 @@ proxyrack.rating.pros.4.text:
   text: "ProxyRack cho biết họ đã vận hành mạng proxy từ năm 2014."
   source: "473ccf850af5"
 repocket.description:
-  text: "Repocket giúp bạn kiếm thu nhập thụ động bằng cách chia sẻ băng thông internet chưa dùng. IP dân cư kiếm nhiều nhất; IP VPS/trung tâm dữ liệu được chấp nhận với mức trả thấp hơn. Container Docker xác thực bằng email tài khoản và một khóa API từ bảng điều khiển Repocket.\n"
-  source: "5ce6c22f2c04"
+  text: "Repocket giúp bạn kiếm thu nhập thụ động bằng cách chia sẻ băng thông internet chưa dùng. IP dân cư kiếm nhiều nhất; IP VPS/trung tâm dữ liệu được chấp nhận với mức trả thấp hơn. Container Docker chỉ cần khóa API từ bảng điều khiển Repocket.\n"
+  source: "7063606e435d"
 repocket.short_description:
   text: "Chia sẻ băng thông, xác thực bằng khóa API"
   source: "b9d78adb614b"
-repocket.docker.env.RP_EMAIL.label:
-  text: "Email"
-  source: "969ccbd3cf63"
 repocket.docker.env.RP_API_KEY.label:
   text: "Khóa API (UUIDv4, không phải mật khẩu)"
   source: "97ec806e0e5a"
-repocket.docker.env.RP_EMAIL.description:
-  text: "Email tài khoản Repocket của bạn"
-  source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
   text: "Khóa API Repocket của bạn — đăng nhập tại bảng điều khiển Repocket và sao chép khóa API hiển thị dưới mục \"Use this API key with Docker\" trên trang Bandwidth sharing (đây KHÔNG phải mật khẩu tài khoản). Cần tài khoản? Đăng ký tại <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "f2a1eb6e3863"

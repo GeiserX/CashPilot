@@ -304,14 +304,15 @@ class TestApply:
 
     def test_a_row_still_missing_a_field_is_refused(self, owner):
         files = _files("internetincome/properties.conf")
-        assert owner.post("/api/import/apply", json={"files": files, "slugs": ["repocket"]}).status_code == 400
+        assert owner.post("/api/import/apply", json={"files": files, "slugs": ["proxyrack"]}).status_code == 400
 
     def test_a_typed_value_completes_a_row(self, owner):
         files = _files("internetincome/properties.conf")
-        body = {"files": files, "slugs": ["repocket"], "extra": {"repocket": {"RP_EMAIL": "rp@example.com"}}}
+        uuid = "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789"
+        body = {"files": files, "slugs": ["proxyrack"], "extra": {"proxyrack": {"UUID": uuid}}}
         assert owner.post("/api/import/apply", json=body).status_code == 200
-        env = _run(lambda: database.get_import_draft("repocket"))["env"]
-        assert env == {"RP_EMAIL": "rp@example.com", "RP_API_KEY": "11111111-2222-4333-8444-555555555555"}
+        env = _run(lambda: database.get_import_draft("proxyrack"))["env"]
+        assert env == {"API_KEY": "fake-key-proxyrack", "UUID": uuid}
 
     def test_a_typed_value_is_held_to_the_catalog_pattern(self, owner):
         files = [{"name": "properties.conf", "content": "EARNAPP=true\n"}]

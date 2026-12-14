@@ -3035,20 +3035,14 @@ proxyrack.rating.pros.4.text:
   text: "Sinasabi ng ProxyRack na nagpapatakbo na ito ng mga proxy network mula pa noong 2014."
   source: "473ccf850af5"
 repocket.description:
-  text: "Hinahayaan ka ng Repocket na kumita ng passive income sa pag-share ng hindi mo nagagamit na internet bandwidth. Pinakamalaki ang kita ng mga residential IP; tinatanggap ang mga VPS/datacenter IP sa mas mababang rate. Nag-a-authenticate ang Docker container gamit ang email ng iyong account at isang API key mula sa Repocket dashboard.\n"
-  source: "5ce6c22f2c04"
+  text: "Hinahayaan ka ng Repocket na kumita ng passive income sa pag-share ng hindi mo nagagamit na internet bandwidth. Pinakamalaki ang kita ng mga residential IP; tinatanggap ang mga VPS/datacenter IP sa mas mababang rate. Ang API key lang mula sa Repocket dashboard ang kailangan ng Docker container.\n"
+  source: "7063606e435d"
 repocket.short_description:
   text: "Bandwidth sharing na may API key na authentication"
   source: "b9d78adb614b"
-repocket.docker.env.RP_EMAIL.label:
-  text: "Email"
-  source: "969ccbd3cf63"
 repocket.docker.env.RP_API_KEY.label:
   text: "API Key (UUIDv4, hindi ang password mo)"
   source: "97ec806e0e5a"
-repocket.docker.env.RP_EMAIL.description:
-  text: "Ang email ng iyong Repocket account"
-  source: "24f7b113af79"
 repocket.docker.env.RP_API_KEY.description:
   text: "Ang iyong Repocket API key — mag-log in sa dashboard ng Repocket at kopyahin ang API key na ipinapakita sa ilalim ng \"Use this API key with Docker\" sa Bandwidth sharing page (HINDI ito ang password ng account mo). Kailangan ng account? Mag-sign up gamit ang <a href=\"https://link.repocket.com/b1zM\">link.repocket.com/b1zM</a>"
   source: "f2a1eb6e3863"

@@ -1,5 +1,5 @@
 ---
-source_hash: 163a6b8b48f2
+source_hash: 2613ea1f8131
 ---
 # Overstappen van money4band { #moving-from-money4band }
 
@@ -72,7 +72,7 @@ dezelfde veldnamen aan in zijn
 | `iproyalpawns` | IPRoyal Pawns | e-mail, wachtwoord |
 | `packetstream` | PacketStream | CID |
 | `traffmonetizer` | Traffmonetizer | token |
-| `repocket` | Repocket | e-mail, API-sleutel |
+| `repocket` | Repocket | API-sleutel |
 | `earnfm` | Earn.fm | API-sleutel |
 | `proxyrack` | ProxyRack | API-sleutel, UUID van het apparaat |
 | `proxylite` | ProxyLite | gebruikers-id |
