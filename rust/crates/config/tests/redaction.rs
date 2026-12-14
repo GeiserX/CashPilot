@@ -223,14 +223,14 @@ fn sentinel_env(dir: &Path) -> Env {
 type CheckFn = fn(&Path, &mut String);
 
 const REGISTRY: &[(&str, CheckFn)] = &[
-    ("Secret", |_, out| {
+    ("secrets::Secret", |_, out| {
         let s = Secret::new("SENTINEL-Secret-value");
         assert!(s.expose().contains("SENTINEL-Secret-value"));
         assert_eq!(format!("{s:?}"), "[REDACTED]");
         assert_eq!(format!("{s}"), "[REDACTED]");
         capture_debug_display(out, &s);
     }),
-    ("Resolved", |_, out| {
+    ("secrets::Resolved", |_, out| {
         let r = Resolved {
             secret: Some(Secret::new("SENTINEL-Resolved-secret")),
             source: Source::File(PathBuf::from("http://u:SENTINEL-Resolved-source@h/key")),
@@ -244,7 +244,7 @@ const REGISTRY: &[(&str, CheckFn)] = &[
         );
         capture_debug(out, &r);
     }),
-    ("Env", |dir, out| {
+    ("env::Env", |dir, out| {
         let env = sentinel_env(dir);
         assert_eq!(
             env.raw("CASHPILOT_SECRET_KEY"),
@@ -252,7 +252,7 @@ const REGISTRY: &[(&str, CheckFn)] = &[
         );
         capture_debug(out, &env);
     }),
-    ("Source", |_, out| {
+    ("env::Source", |_, out| {
         for source in [
             Source::File(PathBuf::from("http://u:SENTINEL-Source-file@h")),
             Source::Stored(PathBuf::from("http://u:SENTINEL-Source-stored@h")),
@@ -305,7 +305,7 @@ const REGISTRY: &[(&str, CheckFn)] = &[
         capture_debug(out, &loaded.reads);
         capture_debug(out, &loaded.used);
     }),
-    ("ServerSettings", |dir, out| {
+    ("server::ServerSettings", |dir, out| {
         let env = sentinel_env(dir);
         let loaded = ServerSettings::read(&env);
         let settings = loaded.settings.as_ref().unwrap();
@@ -329,7 +329,7 @@ const REGISTRY: &[(&str, CheckFn)] = &[
         capture_debug(out, settings);
         capture_debug(out, &loaded.resolved);
     }),
-    ("WorkerSettings", |dir, out| {
+    ("worker::WorkerSettings", |dir, out| {
         let env = sentinel_env(dir);
         let loaded = WorkerSettings::read(&env, "node");
         let settings = loaded.settings.as_ref().unwrap();
@@ -342,7 +342,7 @@ const REGISTRY: &[(&str, CheckFn)] = &[
         );
         capture_debug(out, settings);
     }),
-    ("AllowedHosts", |dir, out| {
+    ("addresses::AllowedHosts", |dir, out| {
         let env = sentinel_env(dir);
         let settings = ServerSettings::read(&env).settings.unwrap();
         assert!(
@@ -359,7 +359,7 @@ const REGISTRY: &[(&str, CheckFn)] = &[
         );
         out.push_str(&local);
     }),
-    ("FenceExits", |dir, out| {
+    ("addresses::FenceExits", |dir, out| {
         let env = sentinel_env(dir);
         let settings = WorkerSettings::read(&env, "node").settings.unwrap();
         assert!(
@@ -377,7 +377,7 @@ const REGISTRY: &[(&str, CheckFn)] = &[
         );
         out.push_str(&local);
     }),
-    ("Containers", |dir, out| {
+    ("containers::Containers", |dir, out| {
         let env = sentinel_env(dir);
         let settings = WorkerSettings::read(&env, "node").settings.unwrap();
         assert!(
@@ -388,7 +388,7 @@ const REGISTRY: &[(&str, CheckFn)] = &[
         );
         capture_debug(out, &settings.containers);
     }),
-    ("Mounts", |dir, out| {
+    ("containers::Mounts", |dir, out| {
         let env = sentinel_env(dir);
         let settings = WorkerSettings::read(&env, "node").settings.unwrap();
         let mounts = &settings.containers.mounts;
@@ -407,7 +407,7 @@ const REGISTRY: &[(&str, CheckFn)] = &[
         );
         capture_debug(out, mounts);
     }),
-    ("Egress", |dir, out| {
+    ("worker::Egress", |dir, out| {
         let env = sentinel_env(dir);
         let settings = WorkerSettings::read(&env, "node").settings.unwrap();
         let has_sentinel = match &settings.egress {
@@ -419,7 +419,7 @@ const REGISTRY: &[(&str, CheckFn)] = &[
         assert!(has_sentinel);
         capture_debug(out, &settings.egress);
     }),
-    ("Miner", |_, out| {
+    ("miners::Miner", |_, out| {
         let m = Miner {
             protocol: "axeos",
             host: "192.168.1.50".into(),
@@ -429,7 +429,7 @@ const REGISTRY: &[(&str, CheckFn)] = &[
         assert!(m.url.contains("SENTINEL-Miner-url"));
         capture_debug(out, &m);
     }),
-    ("Miners", |_, out| {
+    ("miners::Miners", |_, out| {
         let m = cashpilot_config::Miners {
             targets: vec![Miner {
                 protocol: "axeos",
@@ -442,7 +442,7 @@ const REGISTRY: &[(&str, CheckFn)] = &[
         assert!(m.targets[0].url.contains("SENTINEL-Miners-entry"));
         capture_debug(out, &m);
     }),
-    ("Entry", |dir, out| {
+    ("check::Entry", |dir, out| {
         let env = sentinel_env(dir);
         let (report, _) = check::server(&env);
         assert!(report.entry("CASHPILOT_SECRET_KEY").unwrap().secret);
@@ -450,7 +450,7 @@ const REGISTRY: &[(&str, CheckFn)] = &[
             capture_debug(out, entry);
         }
     }),
-    ("Report", |dir, out| {
+    ("check::Report", |dir, out| {
         let env = sentinel_env(dir);
         for report in [check::server(&env).0, check::worker(&env, "node").0] {
             assert!(!report.entries.is_empty());
@@ -462,7 +462,7 @@ const REGISTRY: &[(&str, CheckFn)] = &[
             }
         }
     }),
-    ("Finding", |dir, out| {
+    ("grammar::Finding", |dir, out| {
         let env = sentinel_env(dir);
         let (report, _) = check::server(&env);
         assert!(!report.findings.is_empty());
@@ -470,14 +470,14 @@ const REGISTRY: &[(&str, CheckFn)] = &[
             capture_debug_display(out, finding);
         }
     }),
-    ("InvalidSetting", |dir, out| {
+    ("grammar::InvalidSetting", |dir, out| {
         let env = sentinel_env(dir);
         let settings = WorkerSettings::read(&env, "node").settings.unwrap();
         let err = settings.containers.tunnel_image.unwrap_err();
         assert!(err.got.is_some());
         capture_debug_display(out, &err);
     }),
-    ("Shown", |dir, out| {
+    ("grammar::Shown", |dir, out| {
         let env = sentinel_env(dir);
         let (report, _) = check::server(&env);
         assert!(!report.findings.is_empty());
@@ -485,20 +485,20 @@ const REGISTRY: &[(&str, CheckFn)] = &[
             capture_debug_display(out, &finding.message);
         }
     }),
-    ("Read", |dir, out| {
+    ("grammar::Read", |dir, out| {
         let env = sentinel_env(dir);
         let loaded = ServerSettings::read(&env);
         let read = loaded.reads.get("CASHPILOT_BASE_URL");
         assert!(read.set);
         capture_debug(out, &read);
     }),
-    ("Reads", |dir, out| {
+    ("grammar::Reads", |dir, out| {
         let env = sentinel_env(dir);
         let loaded = ServerSettings::read(&env);
         assert!(loaded.reads.set("CASHPILOT_BASE_URL"));
         capture_debug(out, &loaded.reads);
     }),
-    ("Redacted", |_, out| {
+    ("grammar::Redacted", |_, out| {
         let raw = "http://user:SENTINEL-Redacted-raw@proxy";
         let r = Redacted(raw);
         assert!(r.0.contains("SENTINEL-Redacted-raw"));
@@ -510,24 +510,25 @@ const REGISTRY: &[(&str, CheckFn)] = &[
 /// text: fixed-variant enums, schema metadata, internal parsers without Debug,
 /// and doc-hidden wrappers.
 const NON_CONFIG_PUB_TYPES: &[&str] = &[
-    "CaptchaProvider",
-    "Ctx",
-    "Default",
-    "FenceBackend",
-    "FileError",
-    "Invalid",
-    "IpChecks",
-    "Isolation",
-    "Key",
-    "Kind",
-    "Level",
-    "MinerError",
-    "NetworkType",
-    "Reader",
-    "Role",
-    "Safe",
-    "Status",
-    "Type",
+    "server::CaptchaProvider",
+    "grammar::Ctx",
+    "schema::Default",
+    "worker::FenceBackend",
+    "secrets::FileError",
+    "schema::Invalid",
+    "server::IpChecks",
+    "worker::Isolation",
+    "schema::Key",
+    "schema::Kind",
+    "grammar::Level",
+    "miners::MinerError",
+    "worker::NetworkType",
+    "secrets::Reader",
+    "check::Role",
+    "schema::Role",
+    "grammar::Safe",
+    "schema::Status",
+    "schema::Type",
 ];
 
 fn rs_files_under(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) {
@@ -546,50 +547,667 @@ fn rs_files_under(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) {
     }
 }
 
-fn pub_types_in(text: &str) -> Vec<String> {
-    let re = Regex::new(r"(?m)^\s*pub(?:\([^)]*\))?\s+(?:struct|enum|union)\s+(\w+)").unwrap();
-    re.captures_iter(text).map(|c| c[1].to_owned()).collect()
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Delim {
+    Brace,
+    Paren,
+    Bracket,
 }
 
-fn disallowed_constructs_in(file: &str, text: &str) -> Vec<String> {
-    let mut problems = Vec::new();
-    let include_re = Regex::new(r"\binclude\s*!").unwrap();
-    if include_re.is_match(text) {
-        problems.push(format!("{file}: `include!` hides source from the walk"));
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum Token {
+    Ident { name: String, raw: bool },
+    Punct(char),
+    Literal,
+    Group(Delim, Vec<Token>),
+}
+
+impl Token {
+    fn is_kw(&self, kw: &str) -> bool {
+        matches!(self, Token::Ident { name, raw: false } if name == kw)
     }
-    let path_re = Regex::new(r"#!?\[[^\]]*\bpath\s*=").unwrap();
-    if path_re.is_match(text) {
-        problems.push(format!(
-            "{file}: `#[path = ...]` hides source from the walk"
-        ));
+
+    fn ident_name(&self) -> Option<&str> {
+        match self {
+            Token::Ident { name, .. } => Some(name.as_str()),
+            _ => None,
+        }
     }
-    let macro_re = Regex::new(r"\bmacro_rules\s*!\s*(\w+)\s*\{").unwrap();
-    let type_re = Regex::new(r"\b(?:struct|enum|union)\b").unwrap();
-    for cap in macro_re.captures_iter(text) {
-        let name = &cap[1];
-        let start = cap.get(0).unwrap().end();
-        let mut depth = 1usize;
-        let mut end = text.len();
-        for (offset, ch) in text[start..].char_indices() {
-            match ch {
-                '{' => depth += 1,
-                '}' => {
+}
+
+fn is_ident_start(c: char) -> bool {
+    c.is_alphabetic() || c == '_'
+}
+
+fn is_ident_continue(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn try_raw_string(chars: &[char], start: usize) -> Option<usize> {
+    let mut i = start;
+    if matches!(chars.get(i), Some('b' | 'c')) && chars.get(i + 1) == Some(&'r') {
+        i += 2;
+    } else if chars.get(i) == Some(&'r') {
+        i += 1;
+    } else {
+        return None;
+    }
+    let mut hashes = 0usize;
+    while chars.get(i) == Some(&'#') {
+        hashes += 1;
+        i += 1;
+    }
+    if chars.get(i) != Some(&'"') {
+        return None;
+    }
+    i += 1;
+    while i < chars.len() {
+        if chars[i] == '"' {
+            let mut close = 0usize;
+            while close < hashes && chars.get(i + 1 + close) == Some(&'#') {
+                close += 1;
+            }
+            if close == hashes {
+                return Some(i + 1 + hashes);
+            }
+        }
+        i += 1;
+    }
+    Some(chars.len())
+}
+
+fn tokenize_slice(chars: &[char], i: &mut usize, closing: Option<char>) -> Vec<Token> {
+    let mut tokens = Vec::new();
+    while *i < chars.len() {
+        let c = chars[*i];
+        if c.is_whitespace() {
+            *i += 1;
+            continue;
+        }
+        if Some(c) == closing {
+            *i += 1;
+            return tokens;
+        }
+        // Line comment.
+        if c == '/' && chars.get(*i + 1) == Some(&'/') {
+            *i += 2;
+            while *i < chars.len() && chars[*i] != '\n' {
+                *i += 1;
+            }
+            continue;
+        }
+        // Nested block comment.
+        if c == '/' && chars.get(*i + 1) == Some(&'*') {
+            *i += 2;
+            let mut depth = 1usize;
+            while *i < chars.len() && depth > 0 {
+                if chars[*i] == '/' && chars.get(*i + 1) == Some(&'*') {
+                    depth += 1;
+                    *i += 2;
+                } else if chars[*i] == '*' && chars.get(*i + 1) == Some(&'/') {
                     depth -= 1;
-                    if depth == 0 {
-                        end = start + offset;
+                    *i += 2;
+                } else {
+                    *i += 1;
+                }
+            }
+            continue;
+        }
+        // Raw string / byte raw string / c raw string.
+        if let Some(end) = try_raw_string(chars, *i) {
+            *i = end;
+            tokens.push(Token::Literal);
+            continue;
+        }
+        // Raw identifier: r#ident.
+        if c == 'r'
+            && chars.get(*i + 1) == Some(&'#')
+            && chars.get(*i + 2).copied().is_some_and(is_ident_start)
+        {
+            *i += 2;
+            let start = *i;
+            while *i < chars.len() && is_ident_continue(chars[*i]) {
+                *i += 1;
+            }
+            let name: String = chars[start..*i].iter().collect();
+            tokens.push(Token::Ident { name, raw: true });
+            continue;
+        }
+        // Byte or c string literal: b"...", c"...".
+        if matches!(c, 'b' | 'c') && chars.get(*i + 1) == Some(&'"') {
+            *i += 2;
+            while *i < chars.len() {
+                if chars[*i] == '\\' {
+                    *i += 2;
+                } else if chars[*i] == '"' {
+                    *i += 1;
+                    break;
+                } else {
+                    *i += 1;
+                }
+            }
+            tokens.push(Token::Literal);
+            continue;
+        }
+        // Byte char literal: b'a', b'\''...
+        if c == 'b' && chars.get(*i + 1) == Some(&'\'') {
+            *i += 2;
+            while *i < chars.len() {
+                if chars[*i] == '\\' {
+                    *i += 2;
+                } else if chars[*i] == '\'' {
+                    *i += 1;
+                    break;
+                } else {
+                    *i += 1;
+                }
+            }
+            tokens.push(Token::Literal);
+            continue;
+        }
+        // Normal string literal.
+        if c == '"' {
+            *i += 1;
+            while *i < chars.len() {
+                if chars[*i] == '\\' {
+                    *i += 2;
+                } else if chars[*i] == '"' {
+                    *i += 1;
+                    break;
+                } else {
+                    *i += 1;
+                }
+            }
+            tokens.push(Token::Literal);
+            continue;
+        }
+        // Char literal vs lifetime.
+        if c == '\'' {
+            if chars.get(*i + 1) == Some(&'\\') {
+                *i += 2;
+                while *i < chars.len() {
+                    if chars[*i] == '\\' {
+                        *i += 2;
+                    } else if chars[*i] == '\'' {
+                        *i += 1;
+                        break;
+                    } else {
+                        *i += 1;
+                    }
+                }
+                tokens.push(Token::Literal);
+                continue;
+            }
+            if chars.get(*i + 1).is_some() && chars.get(*i + 2) == Some(&'\'') {
+                *i += 3;
+                tokens.push(Token::Literal);
+                continue;
+            }
+            *i += 1;
+            tokens.push(Token::Punct('\''));
+            continue;
+        }
+        // Delimited groups.
+        if let Some((delim, close)) = match c {
+            '{' => Some((Delim::Brace, '}')),
+            '(' => Some((Delim::Paren, ')')),
+            '[' => Some((Delim::Bracket, ']')),
+            _ => None,
+        } {
+            *i += 1;
+            let inner = tokenize_slice(chars, i, Some(close));
+            tokens.push(Token::Group(delim, inner));
+            continue;
+        }
+        // Identifier.
+        if is_ident_start(c) {
+            let start = *i;
+            while *i < chars.len() && is_ident_continue(chars[*i]) {
+                *i += 1;
+            }
+            let name: String = chars[start..*i].iter().collect();
+            tokens.push(Token::Ident { name, raw: false });
+            continue;
+        }
+        // Number literal.
+        if c.is_ascii_digit() {
+            while *i < chars.len() && is_ident_continue(chars[*i]) {
+                *i += 1;
+            }
+            tokens.push(Token::Literal);
+            continue;
+        }
+        *i += 1;
+        tokens.push(Token::Punct(c));
+    }
+    tokens
+}
+
+fn tokenize(text: &str) -> Vec<Token> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    tokenize_slice(&chars, &mut i, None)
+}
+
+fn file_mod_path(rel: &str) -> Vec<String> {
+    let stem = rel.strip_suffix(".rs").unwrap_or(rel);
+    let mut parts: Vec<String> = stem
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if parts.as_slice() == ["lib"] || parts.as_slice() == ["main"] {
+        return Vec::new();
+    }
+    if parts.last().is_some_and(|s| s == "mod") {
+        parts.pop();
+    }
+    parts
+}
+
+fn qualify(mod_path: &[String], name: &str) -> String {
+    if mod_path.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{}::{name}", mod_path.join("::"))
+    }
+}
+
+fn split_top_level_commas(tokens: &[Token]) -> Vec<&[Token]> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for (idx, tok) in tokens.iter().enumerate() {
+        if matches!(tok, Token::Punct(',')) {
+            parts.push(&tokens[start..idx]);
+            start = idx + 1;
+        }
+    }
+    if start < tokens.len() {
+        parts.push(&tokens[start..]);
+    }
+    parts
+}
+
+fn leading_path_segments(tokens: &[Token]) -> (Vec<&str>, usize, bool) {
+    let mut i = 0;
+    let mut leading_colons = false;
+    if matches!(tokens.get(i), Some(Token::Punct(':')))
+        && matches!(tokens.get(i + 1), Some(Token::Punct(':')))
+    {
+        leading_colons = true;
+        i += 2;
+    }
+    let mut segs = Vec::new();
+    while let Some(name) = tokens.get(i).and_then(Token::ident_name) {
+        segs.push(name);
+        i += 1;
+        if matches!(tokens.get(i), Some(Token::Punct(':')))
+            && matches!(tokens.get(i + 1), Some(Token::Punct(':')))
+        {
+            i += 2;
+        } else {
+            break;
+        }
+    }
+    (segs, i, leading_colons)
+}
+
+fn is_debug_trait_path(segs: &[&str]) -> bool {
+    matches!(
+        segs,
+        ["Debug"] | ["fmt", "Debug"] | ["std", "fmt", "Debug"] | ["core", "fmt", "Debug"]
+    )
+}
+
+fn attr_has_path_override(tokens: &[Token]) -> bool {
+    let (segs, rest_idx, _) = leading_path_segments(tokens);
+    if segs == ["path"] && matches!(tokens.get(rest_idx), Some(Token::Punct('='))) {
+        return true;
+    }
+    if segs == ["cfg_attr"]
+        && let Some(Token::Group(Delim::Paren, inner)) = tokens.get(rest_idx)
+    {
+        // First argument to `cfg_attr(predicate, attr1, ...)` is the predicate;
+        // only the emitted attributes after the first comma can be `path = ...`.
+        for emitted in split_top_level_commas(inner).into_iter().skip(1) {
+            if attr_has_path_override(emitted) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn attr_derives_debug(tokens: &[Token]) -> bool {
+    let (segs, rest_idx, _) = leading_path_segments(tokens);
+    let is_derive = matches!(
+        segs.as_slice(),
+        ["derive"] | ["core", "prelude", "v1", "derive"] | ["std", "prelude", "v1", "derive"]
+    );
+    if is_derive && let Some(Token::Group(Delim::Paren, inner)) = tokens.get(rest_idx) {
+        for item in split_top_level_commas(inner) {
+            let (trait_segs, _, _) = leading_path_segments(item);
+            if is_debug_trait_path(&trait_segs) {
+                return true;
+            }
+        }
+    }
+    if segs == ["cfg_attr"]
+        && let Some(Token::Group(Delim::Paren, inner)) = tokens.get(rest_idx)
+    {
+        for emitted in split_top_level_commas(inner).into_iter().skip(1) {
+            if attr_derives_debug(emitted) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn attrs_derive_debug(attrs: &[&[Token]]) -> bool {
+    attrs.iter().any(|attr| attr_derives_debug(attr))
+}
+
+fn attrs_is_cfg_test(attrs: &[&[Token]]) -> bool {
+    attrs.iter().any(|attr| {
+        let (segs, rest_idx, _) = leading_path_segments(attr);
+        if segs == ["cfg"]
+            && let Some(Token::Group(Delim::Paren, inner)) = attr.get(rest_idx)
+        {
+            return inner.len() == 1 && inner[0].is_kw("test");
+        }
+        false
+    })
+}
+
+fn contains_type_keyword(tokens: &[Token]) -> bool {
+    for tok in tokens {
+        if tok.is_kw("struct") || tok.is_kw("enum") || tok.is_kw("union") {
+            return true;
+        }
+        if let Token::Group(_, inner) = tok
+            && contains_type_keyword(inner)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn parse_impl_debug(mod_path: &[String], header: &[Token]) -> Option<String> {
+    let mut i = 0;
+    // Skip optional generic parameters: `impl<...>`.
+    if matches!(header.get(i), Some(Token::Punct('<'))) {
+        let mut angle = 0usize;
+        while i < header.len() {
+            match header[i] {
+                Token::Punct('<') => angle += 1,
+                Token::Punct('>') => {
+                    angle -= 1;
+                    i += 1;
+                    if angle == 0 {
                         break;
                     }
+                    continue;
                 }
                 _ => {}
             }
-        }
-        if type_re.is_match(&text[start..end]) {
-            problems.push(format!(
-                "{file}: `macro_rules! {name}` defines a struct, enum or union"
-            ));
+            i += 1;
         }
     }
-    problems
+    // Find top-level `for` outside `<...>`.
+    let mut angle = 0usize;
+    let mut for_idx = None;
+    for (idx, tok) in header.iter().enumerate().skip(i) {
+        match tok {
+            Token::Punct('<') => angle += 1,
+            Token::Punct('>') => angle = angle.saturating_sub(1),
+            _ if angle == 0 && tok.is_kw("for") => {
+                for_idx = Some(idx);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let for_idx = for_idx?;
+    let (trait_segs, _, _) = leading_path_segments(&header[i..for_idx]);
+    if !is_debug_trait_path(&trait_segs) {
+        return None;
+    }
+    let self_tokens = &header[for_idx + 1..];
+    let (self_segs, _, leading_colons) = leading_path_segments(self_tokens);
+    if self_segs.is_empty() {
+        return None;
+    }
+    if leading_colons {
+        return Some(self_segs.join("::"));
+    }
+    match self_segs[0] {
+        "crate" => Some(self_segs[1..].join("::")),
+        "self" => {
+            let mut full: Vec<&str> = mod_path.iter().map(String::as_str).collect();
+            full.extend_from_slice(&self_segs[1..]);
+            Some(full.join("::"))
+        }
+        "super" => {
+            let mut full: Vec<&str> = mod_path.iter().map(String::as_str).collect();
+            let mut idx = 0;
+            while self_segs.get(idx) == Some(&"super") {
+                full.pop();
+                idx += 1;
+            }
+            full.extend_from_slice(&self_segs[idx..]);
+            Some(full.join("::"))
+        }
+        _ => {
+            let mut full: Vec<&str> = mod_path.iter().map(String::as_str).collect();
+            full.extend_from_slice(&self_segs);
+            Some(full.join("::"))
+        }
+    }
+}
+
+#[derive(Default)]
+struct ScanResult {
+    pub_types: BTreeSet<String>,
+    debug_types: BTreeSet<String>,
+    disallowed: Vec<String>,
+}
+
+fn scan_disallowed_in_tokens(file: &str, tokens: &[Token], disallowed: &mut Vec<String>) {
+    let mut i = 0;
+    while i < tokens.len() {
+        // Attributes: #[...] or #![...].
+        if matches!(tokens[i], Token::Punct('#')) {
+            let bracket_idx = if matches!(tokens.get(i + 1), Some(Token::Punct('!'))) {
+                i + 2
+            } else {
+                i + 1
+            };
+            if let Some(Token::Group(Delim::Bracket, attr_tokens)) = tokens.get(bracket_idx) {
+                if attr_has_path_override(attr_tokens) {
+                    disallowed.push(format!(
+                        "{file}: `#[path = ...]` hides source from the walk"
+                    ));
+                }
+                i = bracket_idx + 1;
+                continue;
+            }
+        }
+        // `include!` macro invocation.
+        if tokens[i].is_kw("include") && matches!(tokens.get(i + 1), Some(Token::Punct('!'))) {
+            disallowed.push(format!("{file}: `include!` hides source from the walk"));
+            i += 2;
+            continue;
+        }
+        // `macro_rules! name { ... }`, `macro_rules! name ( ... );`, `macro_rules! name [ ... ];`.
+        if tokens[i].is_kw("macro_rules")
+            && matches!(tokens.get(i + 1), Some(Token::Punct('!')))
+            && let Some(name) = tokens.get(i + 2).and_then(Token::ident_name)
+            && let Some(Token::Group(_, body)) = tokens.get(i + 3)
+        {
+            if contains_type_keyword(body) {
+                disallowed.push(format!(
+                    "{file}: `macro_rules! {name}` defines a struct, enum or union"
+                ));
+            }
+            i += 4;
+            continue;
+        }
+        if let Token::Group(_, inner) = &tokens[i] {
+            scan_disallowed_in_tokens(file, inner, disallowed);
+        }
+        i += 1;
+    }
+}
+
+fn scan_items(file: &str, mod_path: &mut Vec<String>, tokens: &[Token], out: &mut ScanResult) {
+    let mut pending_attrs: Vec<&[Token]> = Vec::new();
+    let mut is_pub = false;
+    let mut i = 0;
+    while i < tokens.len() {
+        // Inner attribute: #![...].
+        if matches!(tokens[i], Token::Punct('#'))
+            && matches!(tokens.get(i + 1), Some(Token::Punct('!')))
+            && let Some(Token::Group(Delim::Bracket, attr_tokens)) = tokens.get(i + 2)
+        {
+            if attr_has_path_override(attr_tokens) {
+                out.disallowed.push(format!(
+                    "{file}: `#[path = ...]` hides source from the walk"
+                ));
+            }
+            i += 3;
+            continue;
+        }
+        // Outer attribute: #[...].
+        if matches!(tokens[i], Token::Punct('#'))
+            && let Some(Token::Group(Delim::Bracket, attr_tokens)) = tokens.get(i + 1)
+        {
+            if attr_has_path_override(attr_tokens) {
+                out.disallowed.push(format!(
+                    "{file}: `#[path = ...]` hides source from the walk"
+                ));
+            }
+            pending_attrs.push(attr_tokens.as_slice());
+            i += 2;
+            continue;
+        }
+        // Visibility modifier: `pub` or `pub(...)`.
+        if tokens[i].is_kw("pub") {
+            is_pub = true;
+            i += 1;
+            if matches!(tokens.get(i), Some(Token::Group(Delim::Paren, _))) {
+                i += 1;
+            }
+            continue;
+        }
+        // `unsafe` may precede `impl`, `fn`, `trait`, or `extern`.
+        if tokens[i].is_kw("unsafe") {
+            i += 1;
+            continue;
+        }
+        // Type definitions: struct, enum, union.
+        if (tokens[i].is_kw("struct") || tokens[i].is_kw("enum") || tokens[i].is_kw("union"))
+            && let Some(name) = tokens.get(i + 1).and_then(Token::ident_name)
+        {
+            let qualified = qualify(mod_path, name);
+            if is_pub {
+                out.pub_types.insert(qualified.clone());
+            }
+            if attrs_derive_debug(&pending_attrs) {
+                out.debug_types.insert(qualified);
+            }
+            pending_attrs.clear();
+            is_pub = false;
+            i += 2;
+            continue;
+        }
+        // Module items: `mod foo { ... }` or `mod foo;`.
+        if tokens[i].is_kw("mod")
+            && let Some(name) = tokens.get(i + 1).and_then(Token::ident_name)
+        {
+            let skip_cfg_test = attrs_is_cfg_test(&pending_attrs);
+            pending_attrs.clear();
+            is_pub = false;
+            if let Some(Token::Group(Delim::Brace, body)) = tokens.get(i + 2) {
+                if !skip_cfg_test {
+                    mod_path.push(name.to_owned());
+                    scan_items(file, mod_path, body, out);
+                    mod_path.pop();
+                }
+                i += 3;
+                continue;
+            }
+            i += 2;
+            continue;
+        }
+        // Manual `impl ... Debug for Type { ... }`.
+        if tokens[i].is_kw("impl") {
+            pending_attrs.clear();
+            is_pub = false;
+            let header_start = i + 1;
+            let mut j = header_start;
+            while j < tokens.len() && !matches!(tokens[j], Token::Group(Delim::Brace, _)) {
+                j += 1;
+            }
+            if let Some(qualified) = parse_impl_debug(mod_path, &tokens[header_start..j]) {
+                out.debug_types.insert(qualified);
+            }
+            if let Some(Token::Group(Delim::Brace, body)) = tokens.get(j) {
+                scan_disallowed_in_tokens(file, body, &mut out.disallowed);
+                i = j + 1;
+                continue;
+            }
+            i = j;
+            continue;
+        }
+        // `include!` macro invocation.
+        if tokens[i].is_kw("include") && matches!(tokens.get(i + 1), Some(Token::Punct('!'))) {
+            out.disallowed
+                .push(format!("{file}: `include!` hides source from the walk"));
+            pending_attrs.clear();
+            is_pub = false;
+            i += 2;
+            continue;
+        }
+        // `macro_rules! name { ... }`, `macro_rules! name ( ... );`, `macro_rules! name [ ... ];`.
+        if tokens[i].is_kw("macro_rules")
+            && matches!(tokens.get(i + 1), Some(Token::Punct('!')))
+            && let Some(name) = tokens.get(i + 2).and_then(Token::ident_name)
+            && let Some(Token::Group(_, body)) = tokens.get(i + 3)
+        {
+            if contains_type_keyword(body) {
+                out.disallowed.push(format!(
+                    "{file}: `macro_rules! {name}` defines a struct, enum or union"
+                ));
+            }
+            pending_attrs.clear();
+            is_pub = false;
+            i += 4;
+            continue;
+        }
+        if let Token::Group(_, inner) = &tokens[i] {
+            scan_disallowed_in_tokens(file, inner, &mut out.disallowed);
+            pending_attrs.clear();
+            is_pub = false;
+            i += 1;
+            continue;
+        }
+        if matches!(tokens[i], Token::Punct(';'))
+            || tokens[i].is_kw("fn")
+            || tokens[i].is_kw("const")
+            || tokens[i].is_kw("static")
+            || tokens[i].is_kw("type")
+            || tokens[i].is_kw("trait")
+            || tokens[i].is_kw("use")
+            || tokens[i].is_kw("extern")
+            || tokens[i].is_kw("async")
+        {
+            pending_attrs.clear();
+            is_pub = false;
+        }
+        i += 1;
+    }
 }
 
 fn plain_secret_fields_in(file: &str, text: &str) -> Vec<String> {
@@ -613,13 +1231,17 @@ fn plain_secret_fields_in(file: &str, text: &str) -> Vec<String> {
 fn check_coverage_dir(root: &Path) -> Result<(), String> {
     let mut files = Vec::new();
     rs_files_under(root, root, &mut files);
-    let mut discovered = BTreeSet::new();
+    let mut discovered_pub = BTreeSet::new();
+    let mut discovered_debug = BTreeSet::new();
     let mut disallowed = Vec::new();
     for (rel, text) in &files {
-        for name in pub_types_in(text) {
-            discovered.insert(name);
-        }
-        disallowed.extend(disallowed_constructs_in(rel, text));
+        let mut mod_path = file_mod_path(rel);
+        let tokens = tokenize(text);
+        let mut scan = ScanResult::default();
+        scan_items(rel, &mut mod_path, &tokens, &mut scan);
+        discovered_pub.extend(scan.pub_types);
+        discovered_debug.extend(scan.debug_types);
+        disallowed.extend(scan.disallowed);
     }
     if !disallowed.is_empty() {
         return Err(format!("disallowed constructs:\n{}", disallowed.join("\n")));
@@ -632,18 +1254,27 @@ fn check_coverage_dir(root: &Path) -> Result<(), String> {
     if registered.len() != REGISTRY.len() + NON_CONFIG_PUB_TYPES.len() {
         return Err("duplicate entry in REGISTRY or NON_CONFIG_PUB_TYPES".into());
     }
-    let missing: Vec<_> = discovered
+    let missing_pub: Vec<_> = discovered_pub
         .iter()
         .filter(|t| !registered.contains(t.as_str()))
         .collect();
-    if !missing.is_empty() {
+    if !missing_pub.is_empty() {
         return Err(format!(
-            "register these pub types in REGISTRY (or NON_CONFIG_PUB_TYPES if they hold no env data): {missing:?}"
+            "register these pub types in REGISTRY (or NON_CONFIG_PUB_TYPES if they hold no env data): {missing_pub:?}"
+        ));
+    }
+    let missing_debug: Vec<_> = discovered_debug
+        .iter()
+        .filter(|t| !registered.contains(t.as_str()))
+        .collect();
+    if !missing_debug.is_empty() {
+        return Err(format!(
+            "uncovered Debug types (make pub/pub(crate) and register in REGISTRY, or remove Debug): {missing_debug:?}"
         ));
     }
     let stale: Vec<_> = registered
         .iter()
-        .filter(|t| !discovered.contains(**t))
+        .filter(|t| !discovered_pub.contains(**t) && !discovered_debug.contains(**t))
         .collect();
     if !stale.is_empty() {
         return Err(format!("registered but gone from src/: {stale:?}"));
@@ -746,6 +1377,137 @@ fn coverage_check_catches_every_escape_shape() {
         fs::write(dir.path().join("lib.rs"), src).unwrap();
         let err = check_coverage_dir(dir.path()).unwrap_err();
         assert!(err.contains(needle), "missed {needle}: {err}");
+    }
+}
+
+#[test]
+fn macro_rules_paren_and_bracket_delimiters_are_rejected() {
+    for src in [
+        "macro_rules! mk ( ($n:ident) => { pub struct $n; }; ); mk!(Added);",
+        "macro_rules! mk [ ($n:ident) => { pub enum $n { A } }; ]; mk!(Added);",
+        "macro_rules! mk { ($n:ident) => { pub union $n { a: u8 } }; }",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("lib.rs"), src).unwrap();
+        let err = check_coverage_dir(dir.path()).unwrap_err();
+        assert!(
+            err.contains("macro_rules! mk"),
+            "missed macro_rules! delimiter form `{src}`: {err}"
+        );
+    }
+}
+
+#[test]
+fn private_debug_types_are_caught() {
+    for (src, needle) in [
+        ("#[derive(Debug)] struct Hidden { value: String }", "Hidden"),
+        (
+            "#[cfg_attr(all(), derive(std::fmt::Debug))] enum HiddenEnum { A(String) }",
+            "HiddenEnum",
+        ),
+        (
+            "struct ManualHidden { value: String }\nimpl std::fmt::Debug for ManualHidden { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { Ok(()) } }",
+            "ManualHidden",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("lib.rs"), src).unwrap();
+        let err = check_coverage_dir(dir.path()).unwrap_err();
+        assert!(
+            err.contains(needle),
+            "missed private Debug type `{needle}` in `{src}`: {err}"
+        );
+    }
+}
+
+#[test]
+fn pub_types_are_discovered_regardless_of_line_layout() {
+    for (src, needle) in [
+        (
+            "#[derive(Debug)] pub struct Added { value: String }",
+            "Added",
+        ),
+        (
+            "mod inner { pub struct Added { value: String } }",
+            "inner::Added",
+        ),
+        (
+            "#[allow(dead_code)] pub(crate) enum InlineEnum { A }",
+            "InlineEnum",
+        ),
+        (
+            "pub mod inner {\n    pub struct InlineType;\n}",
+            "inner::InlineType",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("lib.rs"), src).unwrap();
+        let err = check_coverage_dir(dir.path()).unwrap_err();
+        assert!(
+            err.contains(needle),
+            "missed pub type `{needle}` in `{src}`: {err}"
+        );
+    }
+}
+
+#[test]
+fn same_named_type_in_another_module_is_not_masked() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("env.rs"),
+        "#[derive(Debug)] pub struct Source { pub value: String }",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("extra.rs"),
+        "#[derive(Debug)] pub struct Source { pub value: String }",
+    )
+    .unwrap();
+    let err = check_coverage_dir(dir.path()).unwrap_err();
+    assert!(
+        err.contains("extra::Source"),
+        "missed duplicate-named type in another module: {err}"
+    );
+    assert!(
+        !err.contains("env::Source"),
+        "registered env::Source should not be reported missing: {err}"
+    );
+}
+
+#[test]
+fn path_attributes_with_comments_and_cfg_attr_are_handled() {
+    for src in [
+        "#[path /* comment */ = \"../extra.rs\"] mod extra;",
+        "#![path /* comment */ = \"../extra.rs\"]",
+        "#[cfg_attr(unix, path /* comment */ = \"../extra.rs\")] mod extra;",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("lib.rs"), src).unwrap();
+        let err = check_coverage_dir(dir.path()).unwrap_err();
+        assert!(
+            err.contains("#[path"),
+            "missed path attribute in `{src}`: {err}"
+        );
+    }
+
+    // cfg_attr predicate (first arg) and cfg(path = ...) are predicates, not emitted path attributes.
+    for (src, needle) in [
+        (
+            "#[cfg_attr(path = \"foo\", allow(dead_code))] pub struct PredicateOnly;",
+            "PredicateOnly",
+        ),
+        (
+            "#[cfg(path = \"foo\")] pub struct CfgPredicateOnly;",
+            "CfgPredicateOnly",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("lib.rs"), src).unwrap();
+        let err = check_coverage_dir(dir.path()).unwrap_err();
+        assert!(
+            !err.contains("#[path") && err.contains(needle),
+            "predicate falsely rejected as #[path in `{src}`: {err}"
+        );
     }
 }
 
