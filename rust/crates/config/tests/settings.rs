@@ -674,7 +674,7 @@ fn skipped_list_entries_are_reported() {
             .findings
             .into_iter()
             .filter(|f| f.level == Level::Warn)
-            .map(|f| f.message)
+            .map(|f| f.message.to_string())
             .collect()
     };
     let exits = warned(&[(

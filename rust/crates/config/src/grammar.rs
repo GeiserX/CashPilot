@@ -44,7 +44,7 @@ impl Level {
 pub struct Finding {
     pub key: String,
     pub level: Level,
-    pub message: String,
+    pub message: Shown,
 }
 
 impl fmt::Display for Finding {
@@ -57,22 +57,264 @@ impl fmt::Display for Finding {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InvalidSetting {
     pub key: String,
-    pub expected: String,
+    pub expected: Shown,
     /// `None` for secrets, whose values never appear in a message.
-    pub got: Option<String>,
+    pub got: Option<Shown>,
 }
 
 impl fmt::Display for InvalidSetting {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: expected {}", self.key, self.expected)?;
         if let Some(got) = &self.got {
-            write!(f, ", got {}", quote(got))?;
+            write!(f, ", got {}", got.quoted())?;
         }
         f.write_str(" (from the environment)")
     }
 }
 
 impl std::error::Error for InvalidSetting {}
+
+/// Text a finding or an error may carry. Only these make one:
+///
+/// - text this crate wrote: a string literal or a key name (`&'static str`);
+/// - text from the environment that went through [`shown`] or [`shown_path`],
+///   which decide on the whole value;
+/// - `shown!`, whose arguments must all be [`SafeText`] and whose format
+///   string names no variable inside its braces.
+///
+/// There is no conversion from a `String`, so text from the environment
+/// cannot reach a message without passing the gate. None of these compile:
+///
+/// ```compile_fail
+/// # use cashpilot_config::{Finding, Level};
+/// let raw = String::from("http://user:hunter2@proxy");
+/// let _ = Finding { key: "K".into(), level: Level::Warn, message: raw.into() };
+/// ```
+///
+/// ```compile_fail
+/// # use cashpilot_config::{Finding, Level};
+/// let raw = String::from("hunter2");
+/// let _ = Finding { key: "K".into(), level: Level::Warn, message: "got ".to_owned() + &raw };
+/// ```
+///
+/// ```compile_fail
+/// # use cashpilot_config::{Finding, Level};
+/// let raw = String::from("hunter2");
+/// let _ = Finding { key: "K".into(), level: Level::Warn, message:raw };
+/// ```
+///
+/// A helper that takes a message (`Ctx::push`, `Reader::warn`,
+/// `Reader::refuse`) takes a `Shown`, so a String built from a value does
+/// not reach it either:
+///
+/// ```compile_fail
+/// fn warn(_key: &str, _message: cashpilot_config::Shown) {}
+/// let raw = String::from("hunter2");
+/// let message = raw.to_owned();
+/// warn("K", message);
+/// ```
+///
+/// ```compile_fail
+/// # use cashpilot_config::InvalidSetting;
+/// let raw = String::from("http://user:hunter2@proxy");
+/// let _ = InvalidSetting { key: "K".into(), expected: "a URL".into(), got: Some(raw.into()) };
+/// ```
+///
+/// ```compile_fail
+/// let raw = String::from("hunter2");
+/// let _ = cashpilot_config::shown!("got {}", raw);
+/// ```
+///
+/// ```compile_fail
+/// let owned = String::from("hunter2");
+/// let raw: &str = &owned;
+/// let _ = cashpilot_config::shown!("got {}", raw);
+/// ```
+///
+/// ```compile_fail
+/// let raw = cashpilot_config::Redacted("http://user:hunter2@proxy");
+/// let _ = cashpilot_config::shown!("got {}", raw);
+/// ```
+///
+/// ```compile_fail
+/// let raw = "hunter2";
+/// let _ = cashpilot_config::shown!("got {raw}");
+/// ```
+///
+/// The same lines with text this crate wrote compile:
+///
+/// ```
+/// # use cashpilot_config::{Finding, InvalidSetting, Level};
+/// let _ = Finding { key: "K".into(), level: Level::Warn, message: "a literal".into() };
+/// let _ = InvalidSetting { key: "K".into(), expected: "a URL".into(), got: None };
+/// let raw = "a literal";
+/// let message = cashpilot_config::shown!("got {} of {}", raw, 3u16);
+/// assert_eq!(message, "got a literal of 3");
+/// ```
+#[derive(Clone, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct Shown(String);
+
+impl Shown {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Quoted for a message: cut when long, control characters escaped.
+    pub(crate) fn quoted(&self) -> Self {
+        Self(quote(&self.0))
+    }
+
+    /// Only for `shown!`, which checks every argument's type.
+    #[doc(hidden)]
+    pub fn __formatted(args: fmt::Arguments<'_>) -> Self {
+        Self(args.to_string())
+    }
+}
+
+impl From<&'static str> for Shown {
+    fn from(text: &'static str) -> Self {
+        Self(text.to_owned())
+    }
+}
+
+impl std::ops::Deref for Shown {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Shown {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl fmt::Debug for Shown {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.0, f)
+    }
+}
+
+impl PartialEq<str> for Shown {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+impl PartialEq<&str> for Shown {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
+/// A [`Shown`] from a format string and arguments that are all [`SafeText`].
+/// A variable named inside the braces (`{raw}`) is refused when it compiles,
+/// because its type would not be checked.
+#[macro_export]
+macro_rules! shown {
+    ($fmt:literal $(, $arg:expr)* $(,)?) => {{
+        const _: () = $crate::no_inline_args($fmt);
+        $crate::Shown::__formatted(::std::format_args!($fmt $(, $crate::Safe(&$arg))*))
+    }};
+}
+
+/// Refuses a format string that names a variable inside its braces.
+#[doc(hidden)]
+pub const fn no_inline_args(fmt: &str) {
+    let bytes = fmt.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'{' {
+            if i + 1 < bytes.len() && bytes[i + 1] == b'{' {
+                i += 2;
+                continue;
+            }
+            let mut j = i + 1;
+            while j < bytes.len() && bytes[j] != b'}' && bytes[j] != b':' {
+                assert!(
+                    bytes[j].is_ascii_digit(),
+                    "shown!: pass each value as an argument, so its type is checked"
+                );
+                j += 1;
+            }
+            i = j;
+        }
+        i += 1;
+    }
+}
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// Text that may go into a message as it is: text this crate wrote, text
+/// that already passed the gate, numbers and error kinds. Sealed, so no
+/// other crate adds a type.
+pub trait SafeText: sealed::Sealed {
+    #[doc(hidden)]
+    fn write(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result;
+}
+
+/// An argument of `shown!`. Building one checks that the type is [`SafeText`].
+#[doc(hidden)]
+pub struct Safe<'a, T: SafeText + ?Sized>(pub &'a T);
+
+impl<T: SafeText + ?Sized> fmt::Display for Safe<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.write(f)
+    }
+}
+
+macro_rules! safe_display {
+    ($($ty:ty),*) => {$(
+        impl sealed::Sealed for $ty {}
+        impl SafeText for $ty {
+            fn write(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                fmt::Display::fmt(self, f)
+            }
+        }
+    )*};
+}
+
+safe_display!(
+    &'static str,
+    Shown,
+    &Shown,
+    InvalidSetting,
+    std::io::ErrorKind,
+    u8,
+    u16,
+    u32,
+    u64,
+    usize,
+    i32,
+    i64
+);
+
+/// A schema type, as its description. Every part of it is `'static`.
+impl sealed::Sealed for Type {}
+impl SafeText for Type {
+    fn write(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.describe())
+    }
+}
+
+/// A schema default, as its description. Every part of it is `'static`.
+impl sealed::Sealed for schema::Default {}
+impl SafeText for schema::Default {
+    fn write(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.describe())
+    }
+}
+
+/// Where a value came from. A path in it shows through [`shown_path`].
+impl sealed::Sealed for crate::env::Source {}
+impl SafeText for crate::env::Source {
+    fn write(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.describe())
+    }
+}
 
 /// Quote a value for a message. Long values are cut, control characters escaped.
 pub(crate) fn quote(raw: &str) -> String {
@@ -195,8 +437,18 @@ fn redact(raw: &str) -> String {
 }
 
 /// A path that came from the environment, for a message.
-pub(crate) fn shown_path(path: &std::path::Path) -> String {
-    Redacted(&path.display().to_string()).to_string()
+pub(crate) fn shown_path(path: &std::path::Path) -> Shown {
+    Shown(Redacted(&path.display().to_string()).to_string())
+}
+
+/// A variable name from the environment, for a message. A name is not a
+/// value, but one with anything other than letters, digits and `_` is hidden.
+pub(crate) fn shown_name(name: &str) -> Shown {
+    if name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        Shown(name.to_owned())
+    } else {
+        Shown::from("<name hidden>")
+    }
 }
 
 /// What a value that is not UTF-8 reads as, for a key whose grammar checks
@@ -209,17 +461,17 @@ pub(crate) const NOT_UTF8: &str = "\u{FFFD}";
 /// split at a comma or a colon (the separators the schema's lists use), the
 /// whole value is hidden. A comma or colon can sit inside a password or a
 /// query, so showing the other pieces could show the rest of it.
-pub(crate) fn shown(key: &Key, raw: &str) -> Option<String> {
+pub(crate) fn shown(key: &Key, raw: &str) -> Option<Shown> {
     if key.secret {
         return None;
     }
     let changes = |piece: &str| Redacted(piece.trim()).to_string() != piece.trim();
     let hidden = changes(raw) || [',', ':'].iter().any(|sep| raw.split(*sep).any(changes));
-    Some(if hidden {
+    Some(Shown(if hidden {
         HIDDEN_URL.into()
     } else {
         raw.to_owned()
-    })
+    }))
 }
 
 /// Reads keys from one environment snapshot and collects every finding.
@@ -295,10 +547,11 @@ impl<'e> Ctx<'e> {
                 self.push(
                     key.name,
                     Level::Meaning,
-                    format!(
-                        "{}: an empty value now means unset, so the default ({}); 3.x read it as {old}",
+                    crate::shown!(
+                        "{}: an empty value now means unset, so the default ({}); 3.x read it as {}",
                         key.name,
-                        key.default.describe()
+                        key.default,
+                        old
                     ),
                 );
             }
@@ -307,17 +560,24 @@ impl<'e> Ctx<'e> {
         Some(raw)
     }
 
-    fn meaning(&mut self, key: &Key, raw: &str, old: &str, new: &str) {
-        let value = shown(key, raw).map_or_else(String::new, |v| format!("={}", quote(&v)));
+    fn meaning(&mut self, key: &'static Key, raw: &str, old: &'static str, new: &'static str) {
+        let value =
+            shown(key, raw).map_or_else(Shown::default, |v| crate::shown!("={}", v.quoted()));
         let message = if old == new {
-            format!("{}{value} still means {new}, as in 3.x", key.name)
+            crate::shown!("{}{} still means {}, as in 3.x", key.name, value, new)
         } else {
-            format!("{}{value} now means {new}; 3.x read it as {old}", key.name)
+            crate::shown!(
+                "{}{} now means {}; 3.x read it as {}",
+                key.name,
+                value,
+                new,
+                old
+            )
         };
         self.push(key.name, Level::Meaning, message);
     }
 
-    pub fn push(&mut self, key: &str, level: Level, message: String) {
+    pub fn push(&mut self, key: &str, level: Level, message: Shown) {
         self.findings.push(Finding {
             key: key.to_owned(),
             level,
@@ -327,8 +587,14 @@ impl<'e> Ctx<'e> {
 
     /// Apply the key's policy to a value the grammar rejected. `raw` may be
     /// one entry of a list; when the whole value has to be hidden (a comma
-    /// inside a password or a query), the entry is hidden too.
-    pub fn invalid(&mut self, name: &'static str, raw: &str, expected: &str) {
+    /// inside a password or a query), the entry is hidden too. Returns the
+    /// error recorded, so a deferred key fails at use with the same words.
+    pub fn invalid(
+        &mut self,
+        name: &'static str,
+        raw: &str,
+        expected: impl SafeText,
+    ) -> InvalidSetting {
         let key = schema::key(name);
         if !self.env.utf8(name) {
             return self.reject(name, None, "UTF-8 text");
@@ -337,28 +603,41 @@ impl<'e> Ctx<'e> {
             Some(whole) if whole == HIDDEN_URL => Some(whole),
             _ => shown(key, raw),
         };
-        self.reject(name, got, expected);
+        self.reject(name, got, expected)
     }
 
-    fn reject(&mut self, name: &'static str, got: Option<String>, expected: &str) {
+    fn reject(
+        &mut self,
+        name: &'static str,
+        got: Option<Shown>,
+        expected: impl SafeText,
+    ) -> InvalidSetting {
         let key = schema::key(name);
         let error = InvalidSetting {
             key: key.name.to_owned(),
-            expected: expected.to_owned(),
+            expected: crate::shown!("{}", expected),
             got,
         };
         match key.invalid {
             Invalid::Refuse => {
-                self.push(key.name, Level::Refuse, error.to_string());
-                self.refusals.push(error);
+                self.push(key.name, Level::Refuse, crate::shown!("{}", error));
+                self.refusals.push(error.clone());
                 self.rejected.push(key.name);
             }
             Invalid::Fallback(fallback) => {
-                self.push(key.name, Level::Warn, format!("{error}; using {fallback}"));
+                self.push(
+                    key.name,
+                    Level::Warn,
+                    crate::shown!("{}; using {}", error, fallback),
+                );
                 self.rejected.push(key.name);
             }
             Invalid::Deferred(effect) => {
-                self.push(key.name, Level::Warn, format!("{error}; {effect}"));
+                self.push(
+                    key.name,
+                    Level::Warn,
+                    crate::shown!("{}; {}", error, effect),
+                );
                 self.rejected.push(key.name);
                 self.used.insert(key.name, None);
             }
@@ -366,10 +645,11 @@ impl<'e> Ctx<'e> {
                 self.push(
                     key.name,
                     Level::Warn,
-                    format!("{error}; that entry is skipped"),
+                    crate::shown!("{}; that entry is skipped", error),
                 );
             }
         }
+        error
     }
 
     pub fn boolean(&mut self, name: &'static str) -> bool {
@@ -377,7 +657,7 @@ impl<'e> Ctx<'e> {
         match self.value(name) {
             None => fallback,
             Some(raw) => boolean(raw).unwrap_or_else(|| {
-                self.invalid(name, raw, &Type::Bool.describe());
+                self.invalid(name, raw, Type::Bool);
                 fallback
             }),
         }
@@ -386,7 +666,7 @@ impl<'e> Ctx<'e> {
     pub fn integer<T: std::str::FromStr>(
         &mut self,
         name: &'static str,
-        expected: &str,
+        expected: &'static str,
     ) -> Option<T> {
         let raw = self.value(name)?;
         let parsed = number(raw);
@@ -404,7 +684,7 @@ impl<'e> Ctx<'e> {
         let wanted = raw.trim().to_ascii_lowercase();
         let found = values.iter().copied().find(|v| *v == wanted);
         if found.is_none() {
-            self.invalid(name, raw, &schema::one_of(values));
+            self.invalid(name, raw, Type::Enum(values));
         }
         found
     }
@@ -418,8 +698,7 @@ impl<'e> Ctx<'e> {
         };
         let raw = self.value(name)?;
         if url(raw, schemes).is_none() {
-            let expected = schema::key(name).ty.describe();
-            self.invalid(name, raw, &expected);
+            self.invalid(name, raw, schema::key(name).ty);
             // A deferred value keeps failing where 3.x failed: at use.
             return matches!(schema::key(name).invalid, Invalid::Deferred(_))
                 .then(|| raw.trim().to_owned());
@@ -474,17 +753,23 @@ pub(crate) fn names(env: &Env, role_reads: impl Fn(&Key) -> bool) -> Vec<Finding
                     Status::Keep => continue,
                     Status::Legacy(instead) => (
                         Level::Legacy,
-                        format!(
-                            "{name} is a legacy name and still works; the current name is {instead}"
+                        crate::shown!(
+                            "{} is a legacy name and still works; the current name is {}",
+                            key.name,
+                            instead
                         ),
                     ),
                     Status::Constant(why) => (
                         Level::Legacy,
-                        format!("{name} is no longer a setting: {why}"),
+                        crate::shown!("{} is no longer a setting: {}", key.name, why),
                     ),
                     Status::Ignored(why) | Status::Removed(why) => (
                         Level::Ignored,
-                        format!("{name} is no longer used and is harmless to keep: {why}"),
+                        crate::shown!(
+                            "{} is no longer used and is harmless to keep: {}",
+                            key.name,
+                            why
+                        ),
                     ),
                 };
                 findings.push(Finding {
@@ -497,8 +782,9 @@ pub(crate) fn names(env: &Env, role_reads: impl Fn(&Key) -> bool) -> Vec<Finding
                 findings.push(Finding {
                     key: name.to_owned(),
                     level: Level::Warn,
-                    message: format!(
-                        "{name} is not a CashPilot setting and is ignored; check the spelling"
+                    message: crate::shown!(
+                        "{} is not a CashPilot setting and is ignored; check the spelling",
+                        shown_name(name)
                     ),
                 });
             }

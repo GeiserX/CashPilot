@@ -36,7 +36,7 @@ fn messages(report: &Report, level: Level) -> Vec<String> {
         .findings
         .iter()
         .filter(|f| f.level == level)
-        .map(|f| f.message.clone())
+        .map(|f| f.message.to_string())
         .collect()
 }
 

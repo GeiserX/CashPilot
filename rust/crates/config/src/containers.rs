@@ -1,6 +1,6 @@
 use crate::{
     InvalidSetting,
-    grammar::{self, Ctx, csv},
+    grammar::{self, Ctx, Shown, csv},
     schema,
 };
 use regex::Regex;
@@ -22,13 +22,8 @@ pub struct Containers {
     pub tunnel_image: Result<String, InvalidSetting>,
 }
 
-fn deferred(ctx: &mut Ctx<'_>, key: &'static str, raw: &str, expected: &str) -> InvalidSetting {
-    ctx.invalid(key, raw, expected);
-    InvalidSetting {
-        key: key.into(),
-        expected: expected.to_owned(),
-        got: grammar::shown(schema::key(key), raw),
-    }
+fn deferred(ctx: &mut Ctx<'_>, key: &'static str, raw: &str, expected: Shown) -> InvalidSetting {
+    ctx.invalid(key, raw, &expected)
 }
 
 impl Containers {
@@ -40,7 +35,7 @@ impl Containers {
                     ctx,
                     "CASHPILOT_CONTAINER_DNS",
                     raw,
-                    "comma-separated IP addresses",
+                    "comma-separated IP addresses".into(),
                 )),
                 None => Ok(csv(raw).map(str::to_owned).collect()),
             },
@@ -61,7 +56,7 @@ impl Containers {
                         ctx,
                         "CASHPILOT_CONTAINER_RUNTIME_OVERRIDES",
                         raw,
-                        "service=runtime pairs",
+                        "service=runtime pairs".into(),
                     )
                 }),
         };
@@ -99,7 +94,7 @@ impl Containers {
                 ctx,
                 "CASHPILOT_TUNNEL_IMAGE",
                 tunnel.as_deref().unwrap_or_default(),
-                &error.expected,
+                error.expected,
             )),
             other => other,
         };

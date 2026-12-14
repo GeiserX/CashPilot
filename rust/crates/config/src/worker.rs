@@ -41,7 +41,9 @@ impl Egress {
         if let Some(raw) = ctx.value("CASHPILOT_EGRESS_IP") {
             match public_ip(raw) {
                 Some(ip) => return Self::Fixed(ip),
-                None => ctx.invalid("CASHPILOT_EGRESS_IP", raw, "a public IP address"),
+                None => {
+                    ctx.invalid("CASHPILOT_EGRESS_IP", raw, "a public IP address");
+                }
             }
         }
         Self::Detect(match ctx.url("CASHPILOT_EGRESS_IP_URL") {
@@ -144,18 +146,20 @@ impl WorkerSettings {
         for error in &miners.errors {
             let message = match error {
                 crate::MinerError::TooMany => {
-                    "CASHPILOT_MINERS: more than 64 entries; none are used".to_owned()
+                    "CASHPILOT_MINERS: more than 64 entries; none are used".into()
                 }
                 crate::MinerError::Malformed(i) => {
                     skipped.push(*i);
-                    format!(
-                        "CASHPILOT_MINERS: entry {i} is not an axeos:// or cgminer:// address; it is skipped"
+                    crate::shown!(
+                        "CASHPILOT_MINERS: entry {} is not an axeos:// or cgminer:// address; it is skipped",
+                        *i
                     )
                 }
                 crate::MinerError::AddressNotAllowed(i) => {
                     skipped.push(*i);
-                    format!(
-                        "CASHPILOT_MINERS: entry {i} is not a private LAN address; it is skipped"
+                    crate::shown!(
+                        "CASHPILOT_MINERS: entry {} is not a private LAN address; it is skipped",
+                        *i
                     )
                 }
             };
