@@ -34,7 +34,7 @@ const box = (id, slugs, status = 'online') => ({ id, name: `box${id}`, status, c
 const platformHelpers = [grab('capFirst'), grab('platformName')].join('\n');
 const renderAs = (isOwner, onlineWorkers) => new Function(
   'escapeHtml', '_isOwner', 'catalogOnlineWorkers',
-  `${platformHelpers}\n${grab('categoryLabel')}\n${grab('runsOn')}\n${grab('workerCopies')}\n${grab('gradeBadge')}\n${grab('isThirdPartyImage')}\n${grab('thirdPartyBadge')}\n${grab('renderCatalogCard')}\nreturn renderCatalogCard;`,
+  `${platformHelpers}\n${grab('categoryLabel')}\n${grab('runsOn')}\n${grab('workerCopies')}\n${grab('gradeBadge')}\n${grab('isThirdPartyImage')}\n${grab('thirdPartyBadge')}\n${grab('hasReferral')}\n${grab('signupLink')}\n${grab('renderCatalogCard')}\nreturn renderCatalogCard;`,
 )(escapeHtml, isOwner, onlineWorkers);
 const row = (slug, { owner = true, workers = null } = {}) => renderAs(owner, workers)(services.find(s => s.slug === slug));
 const addHref = html => (html.match(/<a href="(\/setup\?[^"]*)"/) || [])[1];
@@ -178,7 +178,7 @@ console.log('/setup?service=<slug> starts the wizard at the setup step with that
   const app = { manual_only: true, slug: 'grass', name: 'Grass', category: 'depin', platforms: ['desktop'], docker: { image: '' } };
   const referralNote = () => '';
   const form = new Function('escapeHtml', 'referralNote', 'envInputFields',
-    `${platformHelpers}\n${grab('categoryLabel')}\n${grab('hasAccount')}\n${grab('renderServiceSetupForm')}\nreturn renderServiceSetupForm;`)(escapeHtml, referralNote, () => '');
+    `${platformHelpers}\n${grab('categoryLabel')}\n${grab('hasAccount')}\n${grab('hasReferral')}\n${grab('signupLink')}\n${grab('renderServiceSetupForm')}\nreturn renderServiceSetupForm;`)(escapeHtml, referralNote, () => '');
   const html = form(pool, []);
   assert.match(html, /<a href="\/settings#collector-ocean"[^>]*>Add your payout address<\/a>/, 'the pool step links to its Settings field');
   assert.match(html, /CashPilotClub runs no miner for it/);

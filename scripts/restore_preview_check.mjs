@@ -154,9 +154,9 @@ function runRemove({owner, answers, refusal = 'restore_unfinished', box = {worke
   const toast = (text, kind) => toasts.push(`${kind}: ${text}`);
   const askStepUp = async (text) => { prompted.push(text); return password; };
   const {removeService} = new Function(
-    'fetch', 'askConfirm', 'toast', 'loadServicesTable', 'openServiceDetail', '_isOwner', 'askStepUp',
+    'fetch', 'askConfirm', 'toast', 'loadServicesTable', 'refreshAccountLinks', 'openServiceDetail', '_isOwner', 'askStepUp',
     `${apiSrc}\n${removeSrc}\nreturn {removeService};`,
-  )(fetch, askConfirm, toast, () => {}, (slug) => reopened.push(slug), owner, askStepUp);
+  )(fetch, askConfirm, toast, () => {}, () => {}, (slug) => reopened.push(slug), owner, askStepUp);
   return removeService('mysterium', ...args).then(() => ({sent, bodies, asked, prompted, toasts, reopened}));
 }
 
@@ -285,9 +285,9 @@ async function runCustomRemove({answers, password}) {
   const fetch = stubServer({refusal: null, box: {}, failed: [], stepUp: true, critical: true, sent, bodies});
   const askConfirm = async () => answers.shift();
   const {removeCustomFromBox} = new Function(
-    'fetch', 'toast', 'openServiceDetail', '_isOwner', 'askStepUp', 'askConfirm',
+    'fetch', 'toast', 'openServiceDetail', 'refreshAccountLinks', '_isOwner', 'askStepUp', 'askConfirm',
     `${apiSrc}\n${customSrc}\nreturn {removeCustomFromBox};`,
-  )(fetch, (text, kind) => toasts.push(`${kind}: ${text}`), () => {}, true,
+  )(fetch, (text, kind) => toasts.push(`${kind}: ${text}`), () => {}, () => {}, true,
     async (text) => { prompted.push(text); return password; }, askConfirm);
   await removeCustomFromBox('mine', 3, 'box-c');
   return {sent, bodies, prompted, toasts};
@@ -375,9 +375,9 @@ async function restoreThenCheck(checkAnother) {
   const fetch = () => new Promise((resolve) => fetches.push(resolve));
   let finish;
   const api = () => new Promise((resolve) => { finish = resolve; });
-  const {checkRestoreFile, submitRestore} = new Function('document', 'fetch', 'api', 'toast', 'loadIdentities',
+  const {checkRestoreFile, submitRestore} = new Function('document', 'fetch', 'api', 'toast', 'loadIdentities', 'refreshAccountLinks',
     `${escape}\n${stamp}\n${preview}\nasync ${checkSrc}\nasync ${submitSrc}\n`
-    + 'return {checkRestoreFile, submitRestore};')(document, fetch, api, () => {}, () => {});
+    + 'return {checkRestoreFile, submitRestore};')(document, fetch, api, () => {}, () => {}, () => {});
   const reply = (id) => ({ok: true, status: 200, json: async () => ({...base, upload_id: id})});
   const firstCheck = checkRestoreFile();
   fetches[0](reply('first-upload'));
@@ -414,9 +414,9 @@ async function restoreAfterPicking(pickAnother) {
   const sent = [];
   const toasts = [];
   const api = async (path, opts) => { sent.push(opts.body.upload_id); return {service: 'Mysterium', worker: 'box-a', files: 1, started: true}; };
-  const {checkRestoreFile, submitRestore} = new Function('document', 'fetch', 'api', 'toast', 'loadIdentities',
+  const {checkRestoreFile, submitRestore} = new Function('document', 'fetch', 'api', 'toast', 'loadIdentities', 'refreshAccountLinks',
     `${escape}\n${stamp}\n${preview}\nasync ${checkSrc}\nasync ${submitSrc}\n`
-    + 'return {checkRestoreFile, submitRestore};')(document, fetch, api, (t, k) => toasts.push(`${k}: ${t}`), () => {});
+    + 'return {checkRestoreFile, submitRestore};')(document, fetch, api, (t, k) => toasts.push(`${k}: ${t}`), () => {}, () => {});
   const firstCheck = checkRestoreFile();
   fetches[0]({ok: true, status: 200, json: async () => ({...base, upload_id: 'first-upload'})});
   await firstCheck;
@@ -452,9 +452,9 @@ function restoreHarness({hold = false} = {}) {
     sent.push(opts.body.upload_id);
     return hold ? new Promise((resolve) => finishes.push(resolve)) : Promise.resolve(done);
   };
-  const fns = new Function('document', 'fetch', 'api', 'toast', 'loadIdentities',
+  const fns = new Function('document', 'fetch', 'api', 'toast', 'loadIdentities', 'refreshAccountLinks',
     `${escape}\n${stamp}\n${preview}\nasync ${checkSrc}\nasync ${submitSrc}\n`
-    + 'return {checkRestoreFile, submitRestore, restoreFileChanged};')(document, fetch, api, (t, k) => toasts.push(`${k}: ${t}`), () => {});
+    + 'return {checkRestoreFile, submitRestore, restoreFileChanged};')(document, fetch, api, (t, k) => toasts.push(`${k}: ${t}`), () => {}, () => {});
   const reply = (id) => ({ok: true, status: 200, json: async () => ({...base, upload_id: id})});
   const pick = (file) => { input.files = [file]; input.value = file.name; fns.restoreFileChanged(); };
   return {input, out, fetches, sent, toasts, finishes, reply, pick, done, ...fns};

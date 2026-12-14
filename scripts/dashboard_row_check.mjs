@@ -66,7 +66,7 @@ const rows = build(escapeHtml, formatCurrency, () => '', () => '', () => '', () 
 
 // What /api/services/deployed sends: the catalog's cashout block, raw.
 const deployed = (slug, min) => ({
-  slug, name: slug, container_status: 'running', instances: 1, instance_details: [],
+  slug, name: slug, container_status: 'running', instances: 1, instance_details: [], in_use: true,
   cashout: {min_amount: min, method: 'redirect', dashboard_url: `https://example.test/${slug}`},
 });
 // What /api/earnings/breakdown sends for the same service.

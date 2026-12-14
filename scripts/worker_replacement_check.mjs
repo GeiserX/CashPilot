@@ -8,7 +8,7 @@ const app = readFileSync('app/static/js/app.js', 'utf8');
 const fleet = readFileSync('app/templates/fleet.html', 'utf8');
 
 function extract(source, name) {
-  const start = source.indexOf(`  async function ${name}(`);
+  const start = source.search(new RegExp(`  (?:async )?function ${name}\\(`));
   assert.ok(start >= 0, name);
   return source.slice(start, source.indexOf('\n  }', start) + 4);
 }
@@ -52,6 +52,8 @@ function dashboard(action, { accepts = true, fresh = false, mixed = false } = {}
     wizardState: { deployed: [] },
     runsOn: () => true,
     _showDeviceLink: () => {},
+    dropSignupLinks: () => {},
+    refreshAccountLinks: () => {},
     toast: () => {},
     loadFleet: () => {},
     loadServicesTable: () => {},
@@ -62,7 +64,7 @@ function dashboard(action, { accepts = true, fresh = false, mixed = false } = {}
   const source = ['moveBehindFence', 'enableFence'].includes(action) ? fleet : app;
   const run = new Function(
     ...Object.keys(globals),
-    `${extract(app, '_deployToWorkers')}\n${extract(source, action)}\nreturn ${action};`,
+    `${extract(app, '_applyDeployAnswer')}\n${extract(app, '_deployToWorkers')}\n${extract(source, action)}\nreturn ${action};`,
   )(...Object.values(globals));
   return { run, posted, prompts };
 }

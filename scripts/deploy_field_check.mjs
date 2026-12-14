@@ -157,8 +157,8 @@ test('an Instances edit during preflight does not change the deployed count', as
   const assessed = [];
   const sent = [];
   const run = lift(['document', 'api', 'toast', '_confirmPreflight', 'wizardState', '_imageChoice',
-    '_instancesFor', '_showDeviceLink', '_routeChoice', '_confirmDeviceRenames'], ['_deployToWorkers'],
-    'const _walletRequest = () => undefined;\nconst _routeAcks = () => [];', ['_walletBox', 'showWalletPhrase'])(
+    '_instancesFor', '_showDeviceLink', '_routeChoice', '_confirmDeviceRenames'], ['_applyDeployAnswer', '_deployToWorkers'],
+    'const _walletRequest = () => undefined;\nconst _routeAcks = () => [];\nconst dropSignupLinks = () => {};\nconst refreshAccountLinks = () => {};', ['_walletBox', 'showWalletPhrase'])(
     {getElementById: () => null, querySelectorAll: () => []},
     async (_path, {body}) => { sent.push(body.instances); return {}; },
     () => {},
@@ -213,7 +213,7 @@ const shownLinks = [];
 // provider device; renameAnswer is what the user clicks.
 let renameAnswer = false;
 const deploy = lift(['document', 'api', 'toast', '_confirmPreflight', 'wizardState', '_imageChoice', '_instancesFor', '_showDeviceLink', '_routeChoice', '_confirmDeviceRenames'],
-  ['_deployToWorkers'], 'const _walletRequest = () => undefined;\nconst _routeAcks = () => [];', ['_walletBox', 'showWalletPhrase'])(document, api, () => { toasts++; },
+  ['_applyDeployAnswer', '_deployToWorkers'], 'const _walletRequest = () => undefined;\nconst _routeAcks = () => [];\nconst dropSignupLinks = () => {};\nconst refreshAccountLinks = () => {};', ['_walletBox', 'showWalletPhrase'])(document, api, () => { toasts++; },
   async () => { preflights++; return true; }, { deployed: [] }, () => undefined, () => undefined,
   (slug, statusEl, links) => shownLinks.push(links), () => undefined, async () => renameAnswer);
 const input = (key, value, { valid, required }) => ({ value, required, pattern: '[a-f0-9-]+',
@@ -276,7 +276,7 @@ assert.deepEqual(shownLinks.at(-1), [], 'no device_link, nothing to link');
 // The step itself: the id, a copy button and the link, after the status row.
 let inserted = '';
 const docStub = { getElementById: () => null };
-const show = lift(['document', 'escapeHtml'], ['_showDeviceLink'])(docStub, escapeHtml);
+const show = lift(['document', 'escapeHtml'], ['hasReferral', 'accountLink', '_showDeviceLink'])(docStub, escapeHtml);
 show('earnapp', { parentElement: { insertAdjacentHTML: (where, html) => { inserted = `${where}|${html}`; } } }, [link]);
 assert.match(inserted, /^afterend\|/);
 assert.match(inserted, /Link this device to your account/);
