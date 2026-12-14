@@ -1347,6 +1347,7 @@ class _BorrowedConnection:
 
         See ``_rollback_if_busy``. Returns the same cursor aiosqlite would.
         """
+        await _wait_for_shared_hold()
         conn = object.__getattribute__(self, "_conn")
         raw = conn._conn
         cursor = await conn._execute(_rollback_if_busy, raw, raw.execute, sql, [] if parameters is None else parameters)
@@ -1355,10 +1356,33 @@ class _BorrowedConnection:
     @_awaitable_or_context
     async def executemany(self, sql: str, parameters: Any) -> aiosqlite.Cursor:
         """``Connection.executemany`` with the same guard as ``execute``."""
+        await _wait_for_shared_hold()
         conn = object.__getattribute__(self, "_conn")
         raw = conn._conn
         cursor = await conn._execute(_rollback_if_busy, raw, raw.executemany, sql, parameters)
         return aiosqlite.Cursor(conn, cursor)
+
+    # Every other way to run SQL or end a transaction also waits for a hold,
+    # so no statement of another task lands inside the holder's transaction.
+    async def executescript(self, sql: str) -> aiosqlite.Cursor:
+        await _wait_for_shared_hold()
+        return await object.__getattribute__(self, "_conn").executescript(sql)
+
+    async def execute_fetchall(self, sql: str, parameters: Any = None) -> Any:
+        await _wait_for_shared_hold()
+        return await object.__getattribute__(self, "_conn").execute_fetchall(sql, parameters)
+
+    async def execute_insert(self, sql: str, parameters: Any = None) -> Any:
+        await _wait_for_shared_hold()
+        return await object.__getattribute__(self, "_conn").execute_insert(sql, parameters)
+
+    async def commit(self) -> None:
+        await _wait_for_shared_hold()
+        await object.__getattribute__(self, "_conn").commit()
+
+    async def rollback(self) -> None:
+        await _wait_for_shared_hold()
+        await object.__getattribute__(self, "_conn").rollback()
 
     async def close(self) -> None:
         """No-op: the shared connection outlives any individual borrow."""
@@ -1425,6 +1449,62 @@ async def _get_db() -> _BorrowedConnection:
 async def connect_shared() -> None:
     """Eagerly open the shared connection for the current event loop."""
     await _get_db()
+
+
+#: Per event loop: the task that holds the shared connection, and the event
+#: set when it lets go. See _hold_shared_connection.
+_shared_holds: dict[int, tuple[asyncio.Task[Any] | None, asyncio.Event]] = {}
+
+#: How long a hold waits for a transaction another task left open on the
+#: shared connection (a write between its statement and its commit).
+SHARED_HOLD_WAIT = 30.0
+
+
+async def _wait_for_shared_hold() -> None:
+    """Wait while another task holds this loop's shared connection."""
+    key = id(asyncio.get_running_loop())
+    while (hold := _shared_holds.get(key)) is not None and hold[0] is not asyncio.current_task():
+        await hold[1].wait()
+
+
+@contextlib.asynccontextmanager
+async def _hold_shared_connection(db: _BorrowedConnection) -> AsyncIterator[None]:
+    """Run the body as the only task using the shared connection.
+
+    Every statement, commit and rollback that another task sends through a
+    borrowed connection waits until the body ends (_BorrowedConnection), so
+    none of them lands inside a transaction the body opens. The hold starts
+    only when no other task has a transaction open on the connection: that
+    task finishes its commit first. Holds queue behind each other.
+    """
+    loop = asyncio.get_running_loop()
+    key = id(loop)
+    conn = object.__getattribute__(db, "_conn")
+    deadline = loop.time() + SHARED_HOLD_WAIT
+    while True:
+        await _wait_for_shared_hold()
+        released = asyncio.Event()
+        _shared_holds[key] = (asyncio.current_task(), released)
+        # Queued after every statement sent before the hold, so it sees the
+        # transaction state they leave.
+        try:
+            busy = await conn._execute(lambda: conn._conn.in_transaction)
+        except BaseException:
+            _shared_holds.pop(key, None)
+            released.set()
+            raise
+        if not busy:
+            break
+        _shared_holds.pop(key, None)
+        released.set()
+        if loop.time() > deadline:
+            raise TimeoutError("another task keeps a transaction open on the shared database connection")
+        await asyncio.sleep(0.05)
+    try:
+        yield
+    finally:
+        _shared_holds.pop(key, None)
+        released.set()
 
 
 #: How long ``close_shared`` waits for earnings imports still writing. The
@@ -2301,10 +2381,11 @@ async def get_earnings_summary() -> list[dict[str, Any]]:
         await db.close()
 
 
-async def get_earnings_history(
-    period: str = "week",
-) -> list[dict[str, Any]]:
-    """Return earnings history filtered by period (week, month, year, all)."""
+async def get_earnings_history(period: str = "week", *, limit: int | None = 50000) -> list[dict[str, Any]]:
+    """Return earnings history filtered by period (week, month, year, all).
+
+    ``limit`` None reads every day (the retention check compares them all).
+    """
     days_map = {"week": 7, "month": 30, "year": 365}
     days = days_map.get(period)
 
@@ -2313,7 +2394,9 @@ async def get_earnings_history(
         query = f"SELECT platform, SUM(balance) AS balance, currency, date FROM ({_DAILY_BALANCES})"
         if days:
             query += " WHERE date >= date('now', ?)"
-        query += " GROUP BY platform, currency, date ORDER BY date DESC, platform LIMIT 50000"
+        query += " GROUP BY platform, currency, date ORDER BY date DESC, platform"
+        if limit is not None:
+            query += f" LIMIT {int(limit)}"
         cursor = await db.execute(query, (f"-{days} days",) if days else ())
         rows = await cursor.fetchall()
         return [dict(r) for r in rows]
@@ -6026,71 +6109,201 @@ HEALTH_CHECK_RETENTION_DAYS = 95
 _HEALTH_CHECK_EVENTS = ("check_ok", "check_down")
 
 
+class RetentionRefused(Exception):
+    """Deleting expired earnings would change a report. Nothing was deleted.
+
+    Retention stays stopped until the cause is fixed, so the database keeps
+    growing: callers must show this as a warning, not only log it.
+    """
+
+    def __init__(self, platform: str, figure: str, date: str = "") -> None:
+        self.platform, self.figure, self.date = platform, figure, date
+        where = f" on {date}" if date else ""
+        super().__init__(f"retention would change the {figure} of {platform}{where}; nothing was deleted")
+
+
+#: The earnings rows retention keeps: every row of each provider that has a
+#: row written inside retention. Reports read a provider's days as a chain.
+#: Each day's figures compare a day with its previous winner in every series,
+#: carry counters forward through linked plain readings, merge untagged
+#: sources and regroup holdings by later rules. Keeping only some of an older
+#: day's rows changes that day's figures, and keeping a day means keeping what
+#: it is compared with. So a provider expires whole, once nothing has been
+#: written for it inside retention. Its current balance then leaves the
+#: totals, as a removed service's should.
+_RETAINED_EARNINGS = """
+    SELECT e.id FROM earnings e
+    WHERE e.platform IN (SELECT platform FROM earnings WHERE created_at >= :cutoff)
+"""
+
+
+async def _earnings_reports(platforms: Collection[str], days: int) -> dict[tuple[str, str, str], list[Any]]:
+    """What the earnings readers show for ``platforms``, by (platform, figure, day).
+
+    Read through the readers themselves, so the retention check cannot drift
+    from what people see. ``days`` reaches back to the oldest row the purge
+    deletes; unwindowed readers read everything. Day is "" for a figure that
+    is not per day. Runs under the purge's hold: the readers borrow the shared
+    connection and so see its open transaction.
+    """
+    out: dict[tuple[str, str, str], list[Any]] = {}
+
+    def put(platform: str, figure: str, day: str, value: Any) -> None:
+        if platform in platforms:
+            out.setdefault((platform, figure, day or ""), []).append(value)
+
+    # get_latest_balance reads these same rows for one provider.
+    for row in await get_earnings_summary():
+        put(row["platform"], "current balance", "", row)
+    for row in await get_earnings_per_service():
+        put(row["platform"], "previous balance", "", row)
+    for row in await get_earnings_history("all", limit=None):
+        put(row["platform"], "balances", row["date"], row)
+    measured: set[str] = set()
+    covered: dict[str, int] = {}
+    for platform, earned in (await get_earned_by_platform(days, measured, covered)).items():
+        put(platform, "earned", "", (earned, platform in measured, covered.get(platform)))
+    for row in await get_flatlined_services():
+        put(row["platform"], "quiet balance", "", row)
+    # The dashboard, the chart and the income export: iter_earned_steps feeds
+    # the same rows to the same steps, but on a connection of its own, which
+    # cannot see this transaction.
+    db = await _get_db()
+    try:
+        cursor = await db.execute(_ACCRUAL + " ORDER BY date, platform, series")
+        rows = await cursor.fetchall()
+    finally:
+        await db.close()
+    for priced_only in (True, False):
+        steps = _EarnedSteps(priced_only=priced_only)
+        for row in rows:
+            if (step := steps.feed(row)) is not None:
+                put(step.platform, "income steps", step.date, (priced_only, step))
+    for platform in sorted(platforms):
+        for row in await get_balance_history(platform, days):
+            put(platform, "balance history", row["date"], row)
+        for row in await get_server_daily_lows(platform, days):
+            put(platform, "server readings", row["date"], row)
+    return out
+
+
+def _first_change(
+    before: dict[tuple[str, str, str], list[Any]], after: dict[tuple[str, str, str], list[Any]]
+) -> tuple[str, str, str] | None:
+    """The earliest (platform, figure, day) whose value differs, per-day figures first."""
+    changed = [key for key in before.keys() | after.keys() if before.get(key) != after.get(key)]
+    return min(changed, key=lambda k: (k[2] == "", k[2], k[0], k[1])) if changed else None
+
+
+async def _purge_expired_earnings(db: _BorrowedConnection) -> int:
+    """Delete expired earnings, or raise RetentionRefused. Inside the purge's transaction."""
+    cutoff = {"cutoff": (datetime.now(UTC) - timedelta(days=RETENTION_DAYS)).strftime("%Y-%m-%d %H:%M:%S")}
+    # The keep set goes into a table first, so the counts, the delete and the
+    # check after it all read one fixed set.
+    await db.execute("DROP TABLE IF EXISTS temp.retained_earnings")
+    await db.execute("CREATE TEMP TABLE retained_earnings(id INTEGER PRIMARY KEY)")
+    await db.execute(f"INSERT OR IGNORE INTO temp.retained_earnings {_RETAINED_EARNINGS}", cutoff)
+    expired = "FROM earnings WHERE created_at < :cutoff AND id NOT IN (SELECT id FROM temp.retained_earnings)"
+    cursor = await db.execute(f"SELECT count(*), min(date), (SELECT count(*) FROM earnings) {expired}", cutoff)
+    expiring, oldest, total = await cursor.fetchone()
+    if not expiring:
+        await db.execute("DROP TABLE temp.retained_earnings")
+        return 0
+    cursor = await db.execute(
+        "SELECT DISTINCT platform FROM earnings WHERE created_at >= :cutoff "
+        "OR id IN (SELECT id FROM temp.retained_earnings)",
+        cutoff,
+    )
+    platforms = {row[0] for row in await cursor.fetchall()}
+    try:
+        days = (datetime.now(UTC).date() - datetime.fromisoformat(oldest).date()).days + 1
+    except (TypeError, ValueError):
+        days = 36500
+    before = await _earnings_reports(platforms, max(days, 1))
+    deleted = (await db.execute(f"DELETE {expired}", cutoff)).rowcount
+    cursor = await db.execute(
+        f"""SELECT (SELECT count(*) FROM earnings),
+                   (SELECT count(*) {expired}),
+                   (SELECT count(*) FROM temp.retained_earnings k WHERE NOT EXISTS (
+                        SELECT 1 FROM earnings e WHERE e.id = k.id))""",
+        cutoff,
+    )
+    left, still_expired, lost = await cursor.fetchone()
+    if deleted != expiring or left != total - expiring or still_expired or lost:
+        raise RetentionRefused("earnings", "kept rows")
+    if (change := _first_change(before, await _earnings_reports(platforms, max(days, 1)))) is not None:
+        platform, figure, day = change
+        raise RetentionRefused(platform, figure, day)
+    await db.execute("DROP TABLE temp.retained_earnings")
+    return deleted
+
+
 async def purge_old_data() -> int:
     """Delete data past retention. Returns rows deleted.
 
     Earnings and lifecycle health events are kept RETENTION_DAYS; the far more
     numerous uptime-sample events are trimmed to HEALTH_CHECK_RETENTION_DAYS.
-    Each earnings series that still has a reading inside retention also keeps
-    its newest older reading, so the next increase can still be measured.
+    A provider's earnings go only once it has no row written inside retention
+    (_RETAINED_EARNINGS).
+
+    Fails closed. Before it commits, it reads every earnings report for the
+    providers that keep rows, over every day from the oldest deleted row to
+    today, and compares them with the same reports before the delete. On any
+    difference it rolls everything back, deletes nothing, and raises
+    RetentionRefused. It holds the shared connection throughout
+    (_hold_shared_connection), so no other task's statement or commit lands in
+    its transaction.
     """
     db = await _get_db()
     try:
-        cutoff = f"-{RETENTION_DAYS} days"
-        check_cutoff = f"-{HEALTH_CHECK_RETENTION_DAYS} days"
-        # Preserve the daily winner that opens each retained interval. The
-        # observer can change, and a split can still need an earlier winner
-        # than the one opening the continuing group. Decide before deleting.
-        c1 = await db.execute(
-            f"""
-            DELETE FROM earnings WHERE created_at < :cutoff AND id NOT IN (
-              WITH daily AS MATERIALIZED ({_ACCRUAL}), history AS (
-                SELECT *, LAG(id) OVER (PARTITION BY platform, series ORDER BY date) AS prev
-                FROM daily
-              ), anchors AS (
-                SELECT COALESCE(prev, CASE WHEN boundary>'0001-01-01' THEN
-                    (SELECT d.id FROM daily d WHERE d.platform=h.platform AND d.series=h.prior_series
-                     AND d.date<h.boundary ORDER BY d.date DESC LIMIT 1) END) AS anchor
-                FROM history h WHERE h.created_at >= :cutoff
-              )
-              SELECT anchor FROM anchors WHERE anchor IS NOT NULL
-            )
-            """,
-            {"cutoff": (datetime.now(UTC) - timedelta(days=RETENTION_DAYS)).strftime("%Y-%m-%d %H:%M:%S")},
-        )
-        c2 = await db.execute(
-            "DELETE FROM health_events WHERE created_at < datetime('now', ?)",
-            (cutoff,),
-        )
-        c3 = await db.execute(
-            "DELETE FROM health_events WHERE event IN ('check_ok', 'check_down') AND created_at < datetime('now', ?)",
-            (check_cutoff,),
-        )
-        # Alerts are deduped on write so the table stays small, but a service that
-        # was removed long ago should not leave its last failure sitting there forever.
-        c4 = await db.execute(
-            "DELETE FROM alerts WHERE created_at < datetime('now', ?)",
-            (cutoff,),
-        )
-        c5 = await db.execute(
-            "DELETE FROM usage_hourly WHERE hour < ?",
-            (int(time.time()) - USAGE_RETENTION_DAYS * 86400,),
-        )
-        # A baseline is useless after an hour (app/usage.py); a day is plenty.
-        c6 = await db.execute("DELETE FROM usage_counters WHERE seen_at < ?", (time.time() - 86400,))
-        activity_cutoff = int(time.time()) - ACTIVITY_RETENTION_DAYS * 86400
-        c7 = await db.execute("DELETE FROM activity_samples WHERE window_end < ?", (activity_cutoff,))
-        c8 = await db.execute("DELETE FROM activity_hourly WHERE hour < ?", (activity_cutoff,))
-        c9 = await db.execute("DELETE FROM audit_events WHERE created_at < datetime('now', ?)", (cutoff,))
-        c10 = await db.execute(
-            "DELETE FROM claim_log WHERE at < ?",
-            ((datetime.now(UTC) - timedelta(days=RETENTION_DAYS)).isoformat(),),
-        )
-        await db.commit()
-        return sum((c.rowcount or 0) for c in (c1, c2, c3, c4, c5, c6, c7, c8, c9, c10))
+        async with _hold_shared_connection(db):
+            await db.execute("BEGIN IMMEDIATE")
+            try:
+                deleted = await _purge_expired_earnings(db)
+                deleted += await _purge_other_expired(db)
+            except BaseException:
+                await db.rollback()
+                raise
+            await db.commit()
+            return deleted
     finally:
         _forget_health_scores()
         await db.close()
+
+
+async def _purge_other_expired(db: _BorrowedConnection) -> int:
+    """Delete every other table's expired rows. Inside the purge's transaction."""
+    cutoff = f"-{RETENTION_DAYS} days"
+    check_cutoff = f"-{HEALTH_CHECK_RETENTION_DAYS} days"
+    c2 = await db.execute(
+        "DELETE FROM health_events WHERE created_at < datetime('now', ?)",
+        (cutoff,),
+    )
+    c3 = await db.execute(
+        "DELETE FROM health_events WHERE event IN ('check_ok', 'check_down') AND created_at < datetime('now', ?)",
+        (check_cutoff,),
+    )
+    # Alerts are deduped on write so the table stays small, but a service that
+    # was removed long ago should not leave its last failure sitting there forever.
+    c4 = await db.execute(
+        "DELETE FROM alerts WHERE created_at < datetime('now', ?)",
+        (cutoff,),
+    )
+    c5 = await db.execute(
+        "DELETE FROM usage_hourly WHERE hour < ?",
+        (int(time.time()) - USAGE_RETENTION_DAYS * 86400,),
+    )
+    # A baseline is useless after an hour (app/usage.py); a day is plenty.
+    c6 = await db.execute("DELETE FROM usage_counters WHERE seen_at < ?", (time.time() - 86400,))
+    activity_cutoff = int(time.time()) - ACTIVITY_RETENTION_DAYS * 86400
+    c7 = await db.execute("DELETE FROM activity_samples WHERE window_end < ?", (activity_cutoff,))
+    c8 = await db.execute("DELETE FROM activity_hourly WHERE hour < ?", (activity_cutoff,))
+    c9 = await db.execute("DELETE FROM audit_events WHERE created_at < datetime('now', ?)", (cutoff,))
+    c10 = await db.execute(
+        "DELETE FROM claim_log WHERE at < ?",
+        ((datetime.now(UTC) - timedelta(days=RETENTION_DAYS)).isoformat(),),
+    )
+    return sum((c.rowcount or 0) for c in (c2, c3, c4, c5, c6, c7, c8, c9, c10))
 
 
 async def vacuum_database() -> None:

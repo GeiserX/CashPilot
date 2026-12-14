@@ -9499,6 +9499,8 @@ const CP = (() => {
         const isStall = a.kind === 'stall';
         // An app image update that was undone, failed or waits (app/image_updates.py): see the Fleet page.
         const isImageUpdate = a.kind === 'image_update';
+        // Data retention stopped because a purge would change a report (main._run_data_retention): no credential fixes it.
+        const isRetention = a.kind === 'retention';
         // A catalog deadline or the yearly tax export (main._reminder_bell): act on the provider's page.
         const isReminder = a.kind === 'reminder';
         const isDeadline = isReminder && a.category === 'deadline';
@@ -9527,6 +9529,7 @@ const CP = (() => {
           : isDocker ? t('app.bell.s.docker')
           : isStall ? t('app.bell.s.stall')
           : isImageUpdate ? t('app.bell.s.image_update')
+          : isRetention ? t('app.bell.s.retention')
           : isDisabled ? t('app.bell.s.disabled')
           : isMissing ? (a.everywhere === false ? t('app.bell.s.gone_from_box') : a.everywhere ? t('app.bell.s.runs_nowhere') : t('app.bell.s.missing'))
           : isQuiet ? t('app.bell.s.quiet')
@@ -9542,7 +9545,7 @@ const CP = (() => {
         const collectorAction = isCollectorProblem(a) ? attention.get(a.platform)?.action : null;
         const showFix = !isPayout && !isNotice && !isTransient && !isShape && _isOwner
           && !isContainer && !isMissing && !isActivity && !isProxyCap
-          && !isStall && !isImageUpdate && !isProxied && !isDocker && !isReminder
+          && !isStall && !isImageUpdate && !isProxied && !isDocker && !isReminder && !isRetention
           && (collectorAction === 'credentials' || collectorAction === null);
         const key = isDeadline ? pollKey('reminder', a.slug, a.rule, a.occurrence)
           : pollKey(a.kind || 'collector', a.focus_id ?? a.platform, isExpiring ? 'forecast' : '');
