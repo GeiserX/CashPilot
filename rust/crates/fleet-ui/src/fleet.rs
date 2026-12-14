@@ -19,6 +19,35 @@ pub(super) fn overview(summary: &Value, messages: &Catalog<'_>) -> impl IntoView
             {metric(group("fleet.col.containers", "fleet.row.not_reporting"), "unreachable_containers")}
             {metric(group("fleet.col.containers", "fleet.row.locked_out"), "locked_out_containers")}
         </dl>
+        {identity_block(&summary["fleet_identity"], messages)}
+    }
+}
+
+fn identity_block(fid: &Value, messages: &Catalog<'_>) -> impl IntoView + use<> {
+    let state = fid["state"].as_str();
+    let eid = fid["endpoint_id"].as_str().filter(|s| !s.is_empty());
+    let ui_url = fid["ui_url"].as_str().unwrap_or("http://<ui-host>:8080");
+    match (state, eid) {
+        (Some("running"), Some(eid)) => {
+            // Print CASHPILOT_UI_KEY (Android pins it) plus WORKER_URL and WORKER_BIND_ADDR
+            // so a remote worker block can actually work; never print CASHPILOT_UI_FLEET_URL.
+            let env_block = format!(
+                "CASHPILOT_UI_URL={ui_url}\nCASHPILOT_UI_KEY={eid}\nCASHPILOT_WORKER_NAME=server-name\nCASHPILOT_WORKER_URL=http://<box-ip>:8081\nCASHPILOT_WORKER_BIND_ADDR=<box-ip>"
+            );
+            view! {
+                <section class="cpf-identity">
+                    <dl>
+                        {field(text(messages, "fleet.identity.label"), eid.to_owned())}
+                    </dl>
+                    <pre class="cpf-worker-env"><code>{env_block}</code></pre>
+                </section>
+            }
+            .into_any()
+        }
+        (Some("off"), _) => {
+            view! { <p class="cpf-muted">{text(messages, "fleet.identity.off")}</p> }.into_any()
+        }
+        _ => ().into_any(),
     }
 }
 

@@ -4,8 +4,11 @@ mod demo;
 
 use axum::Router;
 use cashpilot_config::{Env, check};
-use cashpilot_health::{Server, run_disposable};
+use cashpilot_contracts::VersionInfo;
+use cashpilot_fleet_tls::listener::FleetListener;
+use cashpilot_health::{Server, run_disposable, version_routes};
 use ipnet::IpNet;
+use std::net::{IpAddr, Ipv4Addr};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -27,9 +30,21 @@ fn main() -> ExitCode {
         .expect("start the runtime");
     let proxies = settings.base_path_proxies;
     let metrics = settings.metrics_enabled;
-    match runtime
-        .block_on(async { run_disposable::<Server>(configure(proxies, metrics).await).await })
-    {
+    let data_dir = settings.common.data_dir;
+    let fleet_port = settings.fleet_port.ok().flatten();
+    match runtime.block_on(async {
+        let mut fleet = FleetListener::start(
+            &data_dir,
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            fleet_port,
+            None,
+            Router::new(),
+        )
+        .await;
+        let result = run_disposable::<Server>(configure(proxies, metrics).await).await;
+        fleet.stop().await;
+        result
+    }) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
@@ -66,7 +81,12 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
 async fn configure(proxies: Vec<IpNet>, metrics: bool) -> impl FnOnce(Router) -> Router {
     #[cfg(feature = "demo")]
     let demo = demo::routes().await;
+    let version = version_routes(VersionInfo::server(
+        env!("CARGO_PKG_VERSION"),
+        vec!["fleet_tls".into(), "protocol_v1".into()],
+    ));
     move |routes: Router| {
+        let routes = routes.merge(version);
         #[cfg(feature = "demo")]
         let routes = routes.merge(demo);
         base_path::apply(routes, proxies, metrics)
@@ -87,6 +107,7 @@ async fn default_build_serves_only_health() {
     let app = wrap(health);
     for (path, status) in [
         ("/api/health", StatusCode::SERVICE_UNAVAILABLE),
+        ("/api/version", StatusCode::OK),
         ("/_demo", StatusCode::NOT_FOUND),
         ("/_demo/dashboard.json", StatusCode::NOT_FOUND),
         ("/_demo/api/earnings/summary", StatusCode::NOT_FOUND),
