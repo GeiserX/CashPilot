@@ -4509,7 +4509,8 @@ def _apply_service_meta(entry: dict[str, Any], svc: dict[str, Any] | None, in_us
     # unknown, so neither the signup nor the account links show.
     entry["in_use"] = in_use.state(entry["slug"])
     entry["website"] = svc.get("website", "")
-    entry["support_url"] = svc.get("support_url", "")
+    # An account link (_eligibility): only while the service is surely in use.
+    entry["support_url"] = svc.get("support_url", "") if in_use.link_shown(entry["slug"]) else ""
 
 
 #: Config key holding the muted drift warnings: {"<slug>|<worker id>": catalog fingerprint}.

@@ -3094,9 +3094,11 @@ const CP = (() => {
     if (_canWrite && !svc.unmanaged && stoppableCopies(svc).length) {
       actions += `<button class="btn btn-ghost btn-sm" data-action="stopEverywhere" data-a1="${escapeHtml(svc.slug)}">${t('app.attn.stop_everywhere')}</button>`;
     }
-    // The server sends support_url only while the service is in use.
-    if (/^https:\/\//.test(String(svc.support_url || ''))) {
-      actions += ` <a class="btn btn-ghost btn-sm" href="${escapeHtml(accountLink(null, svc.support_url))}" target="_blank" rel="noopener noreferrer">${t('app.attn.contact', { name })}</a>`;
+    // The server sends support_url only while the service is in use; the
+    // entry's in_use gates it here too.
+    const support = accountLink(svc, svc.support_url);
+    if (/^https:\/\//.test(support)) {
+      actions += ` <a class="btn btn-ghost btn-sm" href="${escapeHtml(support)}" target="_blank" rel="noopener noreferrer">${t('app.attn.contact', { name })}</a>`;
     }
     // The Services table keeps showing the last balance read, so say that
     // figure here too: "no balance can be read" next to "$7.62" read as a
@@ -5943,12 +5945,14 @@ const CP = (() => {
       // Visit opens the signup page. Where the signup never reads the code from
       // the link (Dawn's extension), the code sits right beside it, or a user
       // who signs up from this row credits nobody.
-      const code = svc.referral && svc.referral.code_entry;
+      // The code goes with the signup link: none once the service is in use or
+      // its state is unknown, and a deploy drops both (data-signup).
+      const code = url && svc.referral && svc.referral.code_entry;
       actionBtn = [
         url ? `<a href="${escapeHtml(url)}" data-signup="${escapeHtml(svc.slug)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">${t('app.wiz.visit')}</a>` : '',
         // On its own line: the action cell does not wrap, and both buttons on one
         // line push a phone-width table past the screen edge.
-        code ? `<span class="cat-act-code">${codeEntryCopy(svc, t('app.cat.code', { code: escapeHtml(code) }))}</span>` : '',
+        code ? `<span class="cat-act-code" data-signup="${escapeHtml(svc.slug)}">${codeEntryCopy(svc, t('app.cat.code', { code: escapeHtml(code) }))}</span>` : '',
       ].filter(Boolean).join(' ');
     }
 
@@ -6231,7 +6235,7 @@ const CP = (() => {
       const link = res && res.device_link;
       if (link && link.id && !link.registered) toast(t('app.redeploy.link_device', { slug, id: link.id, steps: link.steps || '' }), 'warning');
       toast(t('app.redeploy.done', { slug }), 'success');
-      loadServicesTable();
+      refreshAccountLinks();
     } catch (err) {
       toast(t('app.redeploy.failed', { error: err.message }), 'error');
     }
@@ -6265,6 +6269,7 @@ const CP = (() => {
       }
     }
     input.dataset.initial = image;
+    if (ok > 0) refreshAccountLinks();
     if (statusEl) {
       statusEl.textContent = fail === 0 ? t('app.image.redeployed', { n: ok }) : t('app.dep.ok_failed', { ok, fail });
       statusEl.style.color = fail === 0 ? 'var(--success)' : 'var(--error)';
@@ -8493,6 +8498,8 @@ const CP = (() => {
         previewedFile = null;
       }
       loadIdentities();
+      // A restore can start the service: it may be in use now.
+      if (res.started) refreshAccountLinks();
     } catch (err) {
       toast(err.message, 'error');
     } finally {
@@ -8878,6 +8885,8 @@ const CP = (() => {
     try {
       await api('/api/config', { method: 'POST', body: { data } });
       toast(t('app.env.saved'), 'success');
+      // A saved account sign-in can put a node in use (referral.account_fields).
+      refreshAccountLinks();
     } catch (err) {
       toast(t('app.save_failed', { error: err.message }), 'error');
     }

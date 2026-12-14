@@ -861,3 +861,92 @@ def test_each_live_change_goes_red_when_its_refresh_breaks(tmp_path, label):
     broken.write_text(src.replace(old, new), encoding="utf-8")
     steps, slug, in_use = LIVE[change]
     assert page_problems(slug, live(steps(), broken), in_use), f"{label}: the page stayed green"
+
+
+# ---------------------------------------------------------------------------
+# Spots the matrix does not draw: a deployed service that is not (or not
+# surely) in use, and a referral code shown as a Copy button, not a link.
+# ---------------------------------------------------------------------------
+def draw(cases: list[dict], app_js: Path = APP_JS) -> dict[str, str]:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    with tempfile.TemporaryDirectory() as tmp:
+        path, result = Path(tmp, "cases.json"), Path(tmp, "out.json")
+        path.write_text(json.dumps({"api": {}, "cases": cases}), encoding="utf-8")
+        out = subprocess.run(
+            [node, *NODE_T, str(HARNESS), str(app_js), str(path), str(result)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        assert result.exists(), out.stderr[-3000:]
+        data = json.loads(result.read_text(encoding="utf-8"))
+    broken = {name: r["error"] for name, r in data.items() if "error" in r}
+    assert not broken, broken
+    return {name: r["html"] for name, r in data.items()}
+
+
+def _code_entry_service() -> dict:
+    found = [
+        s for s in referral_services() if s["referral"].get("code_entry") and not (s.get("docker") or {}).get("image")
+    ]
+    assert found, "no manual-only provider has referral.code_entry"
+    return found[0]
+
+
+@pytest.mark.parametrize("used", [False, True, None])
+def test_the_catalog_row_shows_the_typed_code_only_with_its_signup(used):
+    svc = _code_entry_service()
+    code = svc["referral"]["code_entry"]
+    entry = {**svc, "deployed": False, "in_use": used}
+    html = draw([{"name": "card", "call": "renderCatalogCard", "args": [entry]}])["card"]
+    if used is False:
+        assert code in html
+        # A deploy takes the code away with the signup it belongs to.
+        assert re.search(rf'class="cat-act-code" data-signup="{re.escape(svc["slug"])}"', html), html
+    else:
+        assert code not in html, f"in_use={used}: the referral code shows: {html}"
+
+
+def _support_service() -> dict:
+    found = [s for s in referral_services() if (s.get("support_url") or "").startswith("https://")]
+    assert found, "no referral provider has a support_url"
+    return found[0]
+
+
+@pytest.mark.parametrize("used", [False, True, None])
+def test_the_disabled_account_contact_shows_only_in_use(used):
+    """The bell's Contact link reads the deployed entry: its in_use gates it, not the alert."""
+    svc = _support_service()
+    entry = {**svc, "in_use": used, "unmanaged": True}
+    html = draw([{"name": "item", "call": "accountDisabledItem", "args": [entry]}])["item"]
+    assert (svc["support_url"] in html) is (used is True), f"in_use={used}: {html}"
+
+
+@pytest.mark.parametrize(
+    "in_use",
+    [
+        pytest.param(lambda m, slug: m.Eligibility(in_use=frozenset({slug})), id="in-use"),
+        pytest.param(lambda m, slug: m.Eligibility(), id="not-in-use"),
+        pytest.param(lambda m, slug: m.Eligibility(all_unknown=True), id="unknown"),
+    ],
+)
+def test_the_service_api_sends_support_url_only_in_use(in_use):
+    from app import main
+
+    svc = _support_service()
+    snapshot = in_use(main, svc["slug"])
+    entry = {"slug": svc["slug"]}
+    main._apply_service_meta(entry, svc, snapshot)
+    expected = svc["support_url"] if snapshot.state(svc["slug"]) is True else ""
+    assert entry["support_url"] == expected
+
+
+@pytest.mark.parametrize("action", ["submitRestore", "saveEnvSettings", "redeployOnWorker", "redeployWithImage"])
+def test_each_action_that_can_put_a_service_in_use_redraws_the_links(action):
+    """A restore that starts a copy, a saved sign-in and a redeploy each redraw every panel."""
+    src = APP_JS.read_text(encoding="utf-8")
+    start = src.index(f"  async function {action}(")
+    body = src[start : src.index("\n  }\n", start)]
+    assert "refreshAccountLinks()" in body, f"{action} leaves the panels on the old in-use state"

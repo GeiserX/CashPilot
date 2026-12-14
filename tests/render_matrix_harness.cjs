@@ -27,6 +27,7 @@ const EXPORTS = [
   "renderServiceRow", "openClaimModal", "_showDeviceLink", "obligationRow", "claimRow",
   "loadCollectorAlerts", "renderAttention", "signupLink", "accountLink",
   "loadMoneyWaiting", "loadDailyRewards", "loadServicesTable", "refreshAccountLinks", "dropUsedSignups", "_applyDeployAnswer",
+  "accountDisabledItem",
 ];
 let src = fs.readFileSync(appPath, "utf8");
 const marker = "'use strict';";
@@ -196,7 +197,9 @@ function document_el(id) { return ctx.document.getElementById(id); }
     if (c.call === "_showDeviceLink") args = [args[0], { parentElement: element("row") }, args[2]];
     try {
       const value = await fn(...args);
-      out[c.name] = { html: [typeof value === "string" ? value : "", ...written].join("\n") };
+      // An attention item is an object: its buttons are its HTML.
+      const html = typeof value === "string" ? value : (value && typeof value.actions === "string" ? value.actions : "");
+      out[c.name] = { html: [html, ...written].join("\n") };
     } catch (err) {
       out[c.name] = { error: String(err && err.stack || err) };
     }
