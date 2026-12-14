@@ -1094,8 +1094,8 @@ honeygain.collector.credential_hint:
   text: "Gunakan email dan kata sandi akun Honeygain Anda."
   source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
-  text: "30% dalam mode Honeygain"
-  source: "8ceb9f8116af"
+  text: "Hingga 25% dalam mode Honeygain"
+  source: "8d71464e9c90"
 honeygain.referral.bonus.referee:
   text: "Bonus pendaftaran $3 dengan tautan ini"
   source: "9ee5d2215305"

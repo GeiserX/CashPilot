@@ -1094,8 +1094,8 @@ honeygain.collector.credential_hint:
   text: "Використайте електронну пошту й пароль свого акаунта Honeygain."
   source: "963ba9b9dab4"
 honeygain.referral.bonus.referrer:
-  text: "30% у режимі Honeygain"
-  source: "8ceb9f8116af"
+  text: "До 25% у режимі Honeygain"
+  source: "8d71464e9c90"
 honeygain.referral.bonus.referee:
   text: "Бонус $3 за реєстрацію за цим посиланням"
   source: "9ee5d2215305"
