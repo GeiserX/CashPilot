@@ -567,11 +567,9 @@ const CP = (() => {
     if (refreshTimer) clearInterval(refreshTimer);
     refreshTimer = setInterval(() => {
       loadDashboardStats();
-      loadServicesTable();
       loadPayoutQueue();
-      loadMoneyWaiting();
-      loadDailyRewards();
       loadUsagePanel();
+      refreshAccountLinks();
     }, 3600000);
   }
 
@@ -1054,12 +1052,15 @@ const CP = (() => {
   };
 
   // Which links to a provider a card may show. A provider with a referral link
-  // (referral.code and signup_url) is in one of two states that never mix,
-  // decided by the server (svc.in_use, app/main.py _services_in_use):
-  //   not in use: its referral signup link only;
-  //   in use:     its account links only (cashout.dashboard_url,
-  //               daily_reward.url, device_link.url, support_url, a
-  //               reminder's page), and no signup button.
+  // (referral.code and signup_url) is in one of three states that never mix,
+  // decided by the server from one snapshot per read (svc.in_use, app/main.py
+  // _eligibility):
+  //   false (not in use): its referral signup link only;
+  //   true (in use):      its account links only (cashout.dashboard_url,
+  //                       daily_reward.url, device_link.url, support_url, a
+  //                       reminder's page), and no signup button;
+  //   null (unknown, an input could not be read, or a field missing): no
+  //                       provider link at all.
   // A provider without a referral link shows both. Every provider link renders
   // through signupLink() or accountLink(); tests/test_referral_render_matrix.py
   // renders every surface in both states and checks the links. Items the server
@@ -1071,22 +1072,23 @@ const CP = (() => {
 
   function signupLink(svc) {
     if (!svc) return '';
-    if (hasReferral(svc)) return svc.in_use ? '' : svc.referral.signup_url;
+    if (hasReferral(svc)) return svc.in_use === false ? svc.referral.signup_url : '';
     return (svc.referral && svc.referral.signup_url) || svc.website || '';
   }
 
   function accountLink(svc, url) {
-    return hasReferral(svc) && !svc.in_use ? '' : String(url || '');
+    return hasReferral(svc) && svc.in_use !== true ? '' : String(url || '');
   }
 
   // A deploy can make the service in use: then its signup buttons on screen go
   // (every one carries data-signup="<slug>"). The server decides, not the
   // deploy: a node whose catalog names account_fields (MystNodes) is in use only
-  // once its account sign-in is saved, and keeps the signup until then.
-  async function dropSignupLinks(slug) {
-    let svc = null;
-    try { svc = await api(`/api/services/${encodeURIComponent(slug)}`); } catch { return; }
-    if (!svc || svc.in_use !== true) return;
+  // once its account sign-in is saved, and keeps the signup until then. The
+  // deploy answer carries that decision (in_use, read after the deploy), so the
+  // signup goes in the same step as the device link draws: true or null (unknown)
+  // drops it, only false keeps it.
+  function dropSignupLinks(slug, inUse) {
+    if (inUse === false) return;
     document.querySelectorAll(`[data-signup="${CSS.escape(String(slug))}"]`).forEach(el => el.remove());
   }
 
@@ -1200,7 +1202,38 @@ const CP = (() => {
     });
   });
 
+  // Each panel draws only its newest read: an older read still on its way
+  // when a removal re-reads the panel must not draw the links it held.
+  const _panelReads = {};
+  function _startRead(panel) { return (_panelReads[panel] = (_panelReads[panel] || 0) + 1); }
+  function _isLatest(panel, read) { return _panelReads[panel] === read; }
+
+  // After any change to what is in use (a deploy, a save or clear of
+  // credentials, a removal, a forget, and the hourly read that sees a new
+  // balance or a box's own container), every panel that draws a provider's
+  // links reads again at once: the services table, the bell, Money waiting,
+  // the daily rewards, and the signups still on screen. The server decides
+  // each from one fresh snapshot.
+  function refreshAccountLinks() {
+    return Promise.all([loadServicesTable(), loadCollectorAlerts(), loadMoneyWaiting(), loadDailyRewards(), dropUsedSignups()]);
+  }
+
+  // A signup drawn earlier (a setup form, a catalog card, a detail page) stays
+  // only while its service is surely not in use. A failed read is unknown, and
+  // unknown shows no signup.
+  async function dropUsedSignups() {
+    const read = _startRead('signups');
+    const shown = new Set(Array.from(document.querySelectorAll('[data-signup]')).map(el => el.dataset.signup));
+    if (!shown.size) return;
+    let list = null;
+    try { list = await api('/api/services/available'); } catch { list = null; }
+    if (!_isLatest('signups', read)) return;
+    const states = new Map((Array.isArray(list) ? list : []).map(s => [s.slug, s.in_use]));
+    shown.forEach(slug => dropSignupLinks(slug, states.has(slug) ? states.get(slug) : null));
+  }
+
   async function loadMoneyWaiting() {
+    const read = _startRead('money');
     const section = document.getElementById('money-waiting');
     const list = document.getElementById('money-waiting-list');
     const foot = document.getElementById('money-waiting-muted');
@@ -1210,6 +1243,7 @@ const CP = (() => {
     try {
       data = await api('/api/obligations');
     } catch (err) {
+      if (!_isLatest('money', read)) return;
       console.warn('Could not check the reminders:', err);
       section.hidden = false;
       if (count) count.textContent = '';
@@ -1217,6 +1251,7 @@ const CP = (() => {
       if (foot) foot.hidden = true;
       return;
     }
+    if (!_isLatest('money', read)) return;
     const items = (data.items || []).filter(i => i.kind !== 'credential');
     const muted = data.muted || [];
     list.innerHTML = items.map(obligationRow).join('');
@@ -1414,6 +1449,7 @@ const CP = (() => {
   }
 
   async function loadDailyRewards() {
+    const read = _startRead('rewards');
     const section = document.getElementById('daily-rewards');
     const list = document.getElementById('daily-rewards-list');
     const count = document.getElementById('daily-rewards-count');
@@ -1422,12 +1458,14 @@ const CP = (() => {
     try {
       data = await api('/api/claims');
     } catch (err) {
+      if (!_isLatest('rewards', read)) return;
       console.warn('Could not check the daily rewards:', err);
       section.hidden = false;
       if (count) count.textContent = '';
       list.innerHTML = `<div class="attn-row attn-unknown"><span class="attn-tag">${t('app.obl.unknown_tag')}</span><span class="attn-what">${t('claims.title')}</span><span class="attn-why">${t('claims.check_failed')}</span><span class="attn-actions"></span></div>`;
       return;
     }
+    if (!_isLatest('rewards', read)) return;
     const items = data.items || [];
     // Due first, then what needs a person, then the rest.
     const order = { needs_you: 0, due: 1, unknown: 2, waiting: 3, done: 4 };
@@ -2544,11 +2582,15 @@ const CP = (() => {
       // Taken before the requests, so an older refresh that answers last
       // cannot claim the newest number.
       const seq = ++_attentionSeq;
+      // Only the newest read draws: one sent before a removal that answers
+      // after it would draw the removed row and its dashboard link again.
+      const read = _startRead('services');
       const [services, breakdown, workers] = await Promise.all([
         api('/api/services/deployed'),
         api('/api/earnings/breakdown').catch(() => []),
         api('/api/workers').catch(() => null),
       ]);
+      if (!_isLatest('services', read)) return;
       _hostResources = buildHostResourceMap(workers);
       // The GPU column only earns its width when some box has a GPU: on a
       // fleet without one every row read "None" or a dash. The cells are still
@@ -4060,6 +4102,8 @@ const CP = (() => {
     try {
       await api('/api/config', { method: 'POST', body: { data } });
       closeModal('cred-modal');
+      // Saved account sign-in fields (referral.account_fields) can put a node in use.
+      refreshAccountLinks();
 
       // Say whether the credentials WORK, not just that they were stored.
       //
@@ -4298,7 +4342,7 @@ const CP = (() => {
       const extIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
 
       // /api/earnings/breakdown sends dashboard_url only while the service is
-      // in use (app/main.py _account_link_shown).
+      // in use (app/main.py Eligibility.link_shown).
       let actionSection = '';
       if (co.method === 'auto') {
         // Auto-settle services — always show the dashboard link (e.g. rewards page)
@@ -4415,8 +4459,7 @@ const CP = (() => {
     try {
       await api(`/api/deployments/${encodeURIComponent(slug)}${q}`, { method: 'DELETE' });
       toast(t('app.svc.forgotten', { slug }), 'success');
-      loadServicesTable();
-      loadCollectorAlerts();
+      refreshAccountLinks();
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -4565,7 +4608,7 @@ const CP = (() => {
 
     function removed(result) {
       _removeToast(pinned ? t('app.svc.removed_from', { slug, box: fromBox }) : t('app.svc.removed', { slug }), result);
-      loadServicesTable();
+      refreshAccountLinks();
       if (pinned) openServiceDetail(slug);
     }
   }
@@ -5616,6 +5659,8 @@ const CP = (() => {
     }
 
     let ok = 0, fail = 0;
+    // The last successful answer's in_use: the state after every deploy so far.
+    let inUse = null;
     const links = new Map();
     const newWallets = [];
     for (const wid of workerIds) {
@@ -5632,6 +5677,7 @@ const CP = (() => {
         if (route > 0 || (route === undefined && routeAcks.length)) body.route_acknowledged = routeAcks;
         const res = await api(`/api/deploy/${slug}?worker_id=${wid}`, { method: 'POST', body });
         ok++;
+        inUse = res && 'in_use' in res ? res.in_use : null;
         if (res && res.wallet && res.wallet.phrase) newWallets.push({ wid, wallet: res.wallet });
         if (res && res.device_link && res.device_link.id) links.set(res.device_link.id, res.device_link);
         // A redeploy rebuilds from the RECORDED spec where it diverges from
@@ -5652,7 +5698,9 @@ const CP = (() => {
       statusEl.textContent = fail === 0 ? t('app.dep.deployed_to', { n: ok }) : t('app.dep.ok_failed', { ok, fail });
       statusEl.style.color = fail === 0 ? 'var(--success)' : 'var(--error)';
     }
-    _showDeviceLink(slug, statusEl, [...links.values()]);
+    // Both link groups change together: the signup goes and the device link
+    // (whose url the server blanked unless an account link may show) draws.
+    _applyDeployAnswer(slug, statusEl, ok, inUse, [...links.values()]);
     // Last, one at a time: each new wallet's phrase is on screen once.
     if (wallet) {
       const area = _walletBox(slug) && _walletBox(slug).querySelector('.wallet-phrase');
@@ -5671,9 +5719,18 @@ const CP = (() => {
       if (!wizardState.deployed.includes(slug)) {
         wizardState.deployed.push(slug);
       }
-      await dropSignupLinks(slug);
     }
     return ok;
+  }
+
+  // What a deploy changes on screen, in one step from its answer: the signup
+  // goes unless the answer says the service is surely not in use, the device
+  // link draws (its url blanked by the server unless an account link may
+  // show), and every other panel reads the new state.
+  function _applyDeployAnswer(slug, statusEl, ok, inUse, links) {
+    if (ok > 0) dropSignupLinks(slug, inUse);
+    _showDeviceLink(slug, statusEl, links);
+    if (ok > 0) refreshAccountLinks();
   }
 
   // Some providers pay a device only once the user adds its id to their
@@ -9106,6 +9163,7 @@ const CP = (() => {
       toast(t('app.coll.saved'), 'success');
       if (document.getElementById('collectors-container')) loadCollectors();
       else loadSettings();
+      refreshAccountLinks();
     } catch (err) {
       toast(t('app.save_failed', { error: err.message }), 'error');
     }
@@ -9129,6 +9187,9 @@ const CP = (() => {
       closeModal('cred-modal');
       if (document.getElementById('collectors-container')) loadCollectors();
       else loadSettings();
+      // A cleared account sign-in (referral.account_fields) can take a node
+      // out of use: the panels on screen drop its account links now.
+      refreshAccountLinks();
     } catch (err) {
       toast(t('app.coll.clear_failed', { error: err.message }), 'error');
     }

@@ -1,12 +1,15 @@
-"""Every surface, every referral provider, both states: the links the web app draws.
+"""Every surface, every referral provider, every state: the links the web app draws.
 
 A provider with a referral link (referral.code and referral.signup_url) is in
-one of two states that never mix, decided once on the server
-(app/main.py _services_in_use):
+one of three states that never mix, decided on the server from one snapshot
+per read (app/main.py _eligibility):
 
-* not in use: the only link to the provider is its referral signup, exactly;
-* in use: no referral signup, and every link to the provider is an account
-  link from its catalog entry that passes scripts/referral_text_lint.py.
+* not in use: the only link to the provider is its referral signup, exactly,
+  and no account address shows, as a link or as text;
+* in use: no referral signup, as a link or as text, and every link to the
+  provider is an account link from its catalog entry that passes
+  scripts/referral_text_lint.py;
+* unknown (an input could not be read): neither.
 
 This test asks the real API for each state (the service list, a service's
 detail, the deployed rows, the payout dialog's breakdown and the bell), runs
@@ -25,6 +28,9 @@ found, and each must turn this red.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import html as htmllib
 import json
 import re
 import shutil
@@ -87,11 +93,22 @@ def state(
     balances: dict[str, float] | None = None,
     alerts: list[dict] | None = None,
     account: dict[str, str] | None = None,
+    *,
+    removed: set[str] | None = None,
+    worker_only: set[str] | None = None,
+    missing: set[str] | None = None,
+    failing: set[str] | None = None,
+    reminders: bool = False,
 ):
     """The app with ``used`` deployed and running, the given balances and cached bell alerts.
 
     ``account`` is what Settings holds for the catalog's account_fields; by default
-    every one is saved, so a deployed node is on its account.
+    every one is saved, so a deployed node is on its account. ``removed``: the
+    slugs removed from the whole fleet (database.removed_slugs). ``worker_only``:
+    containers a box reports with no deployment row. ``missing``: rows a box
+    lists as ``missing``. ``failing``: the inputs whose read raises, of
+    "deployments", "containers", "balances", "removals" and "config".
+    ``reminders``: the bell's reminders are worked out for real, not left empty.
     """
     from app import main
 
@@ -103,10 +120,23 @@ def state(
             return {**(await real_config() or {}), **saved}
         return saved[key] if key in saved else await real_config(key)
 
+    failing = failing or set()
+
+    def failed(name, value):
+        if name in failing:
+            return AsyncMock(side_effect=RuntimeError(f"{name} unreadable"))
+        return AsyncMock(return_value=value)
+
+    async def config_failed(key=None):
+        raise RuntimeError("config unreadable")
+
     deployments = [{"slug": slug, "worker_id": 1} for slug in sorted(used)]
     containers = [
         {"slug": slug, "status": "running", "_node": "local", "_worker_id": 1, "name": f"cashpilot-{slug}"}
-        for slug in sorted(used)
+        for slug in sorted(used | (worker_only or set()))
+    ] + [
+        {"slug": slug, "status": "missing", "_node": "local", "_worker_id": 1, "name": f"cashpilot-{slug}"}
+        for slug in sorted(missing or set())
     ]
     balances = balances or {}
     summary = [{"platform": p, "balance": b, "currency": "USD", "date": "2026-12-14"} for p, b in balances.items()]
@@ -114,14 +144,17 @@ def state(
     with (
         patch("app.main.auth.get_current_user", return_value={"uid": 1, "u": "admin", "r": "owner"}),
         patch("app.main._signed_in_owner", return_value=True),
-        patch("app.main.database.get_deployments", new_callable=AsyncMock, return_value=deployments),
-        patch("app.main._get_all_worker_containers", new_callable=AsyncMock, return_value=containers),
+        patch("app.main.database.get_deployments", failed("deployments", deployments)),
+        patch("app.main._get_all_worker_containers", failed("containers", containers)),
         patch("app.main.database.list_worker_specs", new_callable=AsyncMock, return_value=[]),
-        patch("app.main.database.get_earnings_summary", new_callable=AsyncMock, return_value=summary),
+        patch("app.main.database.get_earnings_summary", failed("balances", summary)),
+        patch("app.main.database.removed_slugs", failed("removals", set(removed or ()))),
         patch("app.main.database.get_earnings_per_service", new_callable=AsyncMock, return_value=per_service),
-        patch("app.main._reminder_bell", new_callable=AsyncMock, return_value=[]),
+        contextlib.nullcontext()
+        if reminders
+        else patch("app.main._reminder_bell", new_callable=AsyncMock, return_value=[]),
         patch.object(main, "_collector_alerts", alerts or []),
-        patch("app.main.database.get_config", side_effect=get_config),
+        patch("app.main.database.get_config", side_effect=config_failed if "config" in failing else get_config),
     ):
         yield TestClient(main.app)
 
@@ -267,9 +300,22 @@ def provider_links(svc: dict, html: str) -> list[dict[str, str]]:
     return found
 
 
-def check(rendered: dict[str, str], used: set[str], app_js: Path = APP_JS) -> list[str]:
-    """Every violation of the two states in the rendered HTML."""
+def mentions(html: str, url: str) -> bool:
+    """Whether ``url`` is anywhere in ``html``: a link, an attribute, or text a person reads."""
+    if not url:
+        return False
+    text = htmllib.unescape(html)
+    bare = re.sub(r"^https?://", "", url).rstrip("/")
+    # The address itself, not the start of a longer one (a signup on the same host).
+    return re.search(rf"(?<![\w.-]){re.escape(bare)}/?(?![\w/?#&=%.-])", text) is not None
+
+
+def check(
+    rendered: dict[str, str], used: set[str], app_js: Path = APP_JS, unknown: set[str] | None = None
+) -> list[str]:
+    """Every violation of the three states in the rendered HTML."""
     allowed = citation_classes(app_js)
+    unknown = unknown or set()
     problems = []
     for svc in referral_services():
         slug = svc["slug"]
@@ -283,6 +329,18 @@ def check(rendered: dict[str, str], used: set[str], app_js: Path = APP_JS) -> li
             if owner == "*":
                 mine = [link for link in mine if lint.canonical_url(link["url"])]
             urls = [link["url"] for link in mine]
+            if owner == slug and slug in used and mentions(html, signup):
+                problems.append(f"{name}: in use, but the referral signup {signup} is on the page")
+            if owner == slug and slug not in used:
+                problems += [
+                    f"{name}: not in use, but its account address {url} is on the page"
+                    for url in sorted(account_urls(svc) - {signup})
+                    if mentions(html, url)
+                ]
+            if slug in unknown:
+                if mine or (owner == slug and mentions(html, signup)):
+                    problems.append(f"{name}: unknown, but links the provider: {urls or [signup]}")
+                continue
             if slug in used:
                 for link in mine:
                     url = link["url"]
@@ -329,10 +387,14 @@ def providers():
 def matrix(providers):
     out = {}
     services = [catalog.get_service(slug) for slug in providers]
-    for used in (False, True):
+    for used in (False, True, None):
         in_use = set(providers) if used else set()
-        balances = {slug: 0.0 for slug in providers}
-        with state(in_use, balances, bell_alerts(services)) as client:
+        # Unknown: every provider holds a balance and the removals cannot be
+        # read, so none is known to be in use or out of it. (Each other input
+        # failing is checked on the snapshot itself, tests/test_in_use_snapshot.py.)
+        balances = {slug: 1.0 if used is None else 0.0 for slug in providers}
+        failing = {"removals"} if used is None else set()
+        with state(in_use, balances, bell_alerts(services), failing=failing) as client:
             answers = api_answers(client, providers)
         out[used] = (answers, render(answers, providers))
     return out
@@ -343,6 +405,13 @@ def test_the_api_decides_once(matrix, providers):
         flags = {answers["detail"][slug]["in_use"] for slug in providers}
         flags |= {answers["available"][slug]["in_use"] for slug in providers if slug in answers["available"]}
         assert flags == {used}
+
+
+def test_unknown_shows_no_provider_link(matrix, providers):
+    """A read that fails is unknown: no signup and no account link anywhere."""
+    _, rendered = matrix[None]
+    problems = check(rendered, set(), unknown=set(providers))
+    assert not problems, "\n".join(problems)
 
 
 def test_not_in_use_shows_only_the_referral_signup(matrix):
@@ -485,12 +554,12 @@ MUTATIONS = {
     ),
     # The signup button kept once the service is in use.
     "signup kept in use": (
-        "    if (hasReferral(svc)) return svc.in_use ? '' : svc.referral.signup_url;",
+        "    if (hasReferral(svc)) return svc.in_use === false ? svc.referral.signup_url : '';",
         "    if (hasReferral(svc)) return svc.referral.signup_url;",
     ),
     # Account links shown before use (the pre-use reward link).
     "account link before use": (
-        "    return hasReferral(svc) && !svc.in_use ? '' : String(url || '');",
+        "    return hasReferral(svc) && svc.in_use !== true ? '' : String(url || '');",
         "    return String(url || '');",
     ),
     # The row falls back to the website for a referral provider with no dashboard.
@@ -502,6 +571,27 @@ MUTATIONS = {
     "signup without its note": (
         "    if (!signupLink(svc) || !ref.code || !ref.signup_url) return '';",
         "    return '';",
+    ),
+    # The signup URL as plain text in an in-use card (no href to find): the
+    # visible text check must see it.
+    "visible signup text in use": (
+        "    const nameTitle = t('app.row.open_dashboard');",
+        "    const nameTitle = t('app.row.open_dashboard') + (svc.referral ? ' ' + svc.referral.signup_url : '');",
+    ),
+    "visible signup text in a card body": (
+        "    const name = escapeHtml(svc.name);\n    const dashUrl",
+        "    const name = escapeHtml(svc.name) + (svc.referral ? ' ' + escapeHtml(svc.referral.signup_url) : '');\n"
+        "    const dashUrl",
+    ),
+    # Unknown read as not in use: the signup shows when nothing is known.
+    "unknown shows the signup": (
+        "    if (hasReferral(svc)) return svc.in_use === false ? svc.referral.signup_url : '';",
+        "    if (hasReferral(svc)) return svc.in_use !== true ? svc.referral.signup_url : '';",
+    ),
+    # Unknown read as in use: the account links show when nothing is known.
+    "unknown shows the account links": (
+        "    return hasReferral(svc) && svc.in_use !== true ? '' : String(url || '');",
+        "    return hasReferral(svc) && svc.in_use === false ? '' : String(url || '');",
     ),
     # A citation drawn as a primary button.
     "primary citation": (
@@ -520,11 +610,254 @@ def test_each_mutation_turns_the_matrix_red(tmp_path, mutation):
     broken.write_text(src.replace(old, new), encoding="utf-8")
     slugs = ["honeygain", "proxybase-xyz", "wipter", "earnapp"]
     problems = []
-    for used in (set(), set(slugs)):
-        with state(used, {slug: 0.0 for slug in slugs}, bell_alerts([catalog.get_service(s) for s in slugs])) as c:
+    alerts = bell_alerts([catalog.get_service(s) for s in slugs])
+    for used, unknown in ((set(), set()), (set(slugs), set()), (set(), set(slugs))):
+        balances = {slug: 1.0 if unknown else 0.0 for slug in slugs}
+        with state(used, balances, alerts, failing={"removals"} if unknown else set()) as c:
             answers = api_answers(c, slugs)
-        problems += check(render(answers, slugs, broken), used, broken)
+        problems += check(render(answers, slugs, broken), used, broken, unknown=unknown)
     # The primary citation also changes what the helper can draw; read the real one.
     if mutation == "primary citation":
         problems += [p for p in check(render(answers, slugs, broken), set(slugs)) if "citation" in p]
     assert problems, f"{mutation}: the matrix stayed green"
+
+
+# ---------------------------------------------------------------------------
+# Live page: one page through a change, keeping what it drew before.
+#
+# A browser does not reload after a deploy, a save, a removal, a new balance
+# or a box that starts reporting a container: what the page drew before stays
+# until something redraws it. Each case draws the page in the old state, makes
+# the change, runs what app.js runs after it (the deploy answer, or the
+# refresh every other change and the hourly read run), and checks the whole
+# page, links and visible text, against the new state.
+# ---------------------------------------------------------------------------
+TODAY = "2026-12-14T12:00:00+00:00"
+
+
+def page_answers(client) -> dict:
+    return {
+        "/api/services/available": get(client, "/api/services/available"),
+        "/api/services/deployed": get(client, "/api/services/deployed"),
+        "/api/earnings/breakdown": get(client, "/api/earnings/breakdown"),
+        "/api/collector-alerts": get(client, "/api/collector-alerts"),
+        "/api/obligations": get(client, "/api/obligations"),
+        "/api/claims": get(client, "/api/claims"),
+        "/api/workers": [],
+    }
+
+
+@contextmanager
+def live_state(*args, **kwargs):
+    from datetime import datetime
+
+    from app import main
+
+    now = datetime.fromisoformat(TODAY)
+    with (
+        state(*args, **kwargs) as client,
+        patch.object(main, "_obligations_now", AsyncMock(return_value=now)),
+        patch.object(main, "_credential_report", AsyncMock(return_value=[])),
+        patch.object(main.database, "get_balance_history", AsyncMock(return_value=[])),
+        patch.object(main.database, "get_payouts", AsyncMock(return_value=[])),
+    ):
+        yield client
+
+
+def answers_in(*args, **kwargs) -> dict:
+    with live_state(*args, **kwargs) as client:
+        return page_answers(client)
+
+
+def drawn_off(slug: str, before: dict) -> list[dict]:
+    """The setup form and the detail page drawn while the service was not in use."""
+    svc = next(s for s in before["/api/services/available"] if s["slug"] == slug)
+    return [
+        {"call": "renderServiceSetupForm", "args": [svc, []], "into": "setup", "api": before},
+        {"call": "renderServiceDetail", "args": [svc, []], "into": "detail", "api": before},
+    ]
+
+
+def drawn_panels(before: dict) -> list[dict]:
+    """The dashboard panels drawn in the old state: the table, the bell, Money waiting, the rewards.
+
+    Each by its own loader, so a break of the refresh cannot also skip drawing them.
+    """
+    return [
+        {"call": call, "args": [], "api": before}
+        for call in ("loadServicesTable", "loadCollectorAlerts", "loadMoneyWaiting", "loadDailyRewards")
+    ]
+
+
+def live(steps: list[dict], app_js: Path = APP_JS) -> str:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    with tempfile.TemporaryDirectory() as tmp:
+        path, result = Path(tmp, "cases.json"), Path(tmp, "out.json")
+        path.write_text(json.dumps({"api": {}, "cases": [{"name": "page", "steps": steps}]}), encoding="utf-8")
+        out = subprocess.run(
+            [node, *NODE_T, str(HARNESS), str(app_js), str(path), str(result)],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        assert result.exists(), out.stderr[-3000:]
+        data = json.loads(result.read_text(encoding="utf-8"))
+    assert "error" not in data, data.get("error")
+    assert "error" not in data["page"], data["page"]["error"][:3000]
+    return data["page"]["html"]
+
+
+def page_problems(slug: str, html: str, in_use: bool | None) -> list[str]:
+    svc = catalog.get_service(slug)
+    signup = svc["referral"]["signup_url"]
+    accounts = sorted(account_urls(svc) - {signup})
+    shown = [u for u in accounts if mentions(html, u)]
+    if in_use is True:
+        return [f"in use, but the page still shows the signup {signup}"] if mentions(html, signup) else []
+    problems = [f"not in use, but the page still shows {u}" for u in shown]
+    if in_use is None and mentions(html, signup):
+        problems.append(f"unknown, but the page shows the signup {signup}")
+    return problems
+
+
+def deploy_answer(slug: str, **after) -> dict:
+    """What POST /api/deploy answers about links, from the real server code (_stamp_in_use)."""
+    from app import main
+
+    svc = catalog.get_service(slug)
+    link = {"id": "dev-1", "url": device_url(svc), "steps": "Add it.", "registered": False}
+    response = {"status": "deployed", "device_link": link} if device_url(svc) else {"status": "deployed"}
+    with live_state(**after):
+        asyncio.run(main._stamp_in_use(response, slug))
+    return response
+
+
+def deploy_steps(slug: str) -> list[dict]:
+    before = answers_in(set())
+    after = answers_in({slug})
+    res = deploy_answer(slug, used={slug})
+    links = [res["device_link"]] if "device_link" in res else []
+    return [
+        *drawn_off(slug, before),
+        {"call": "_applyDeployAnswer", "args": [slug, 1, res.get("in_use"), links], "api": after},
+    ]
+
+
+def save_steps() -> list[dict]:
+    """MystNodes deployed off its account; then its sign-in is saved."""
+    before = answers_in({"mysterium"}, account={})
+    after = answers_in({"mysterium"})
+    return [*drawn_off("mysterium", before), {"call": "refreshAccountLinks", "args": [], "api": after}]
+
+
+def balance_steps(slug: str) -> list[dict]:
+    before = answers_in(set())
+    after = answers_in(set(), {slug: 5.0})
+    return [*drawn_off(slug, before), {"call": "refreshAccountLinks", "args": [], "api": after}]
+
+
+def worker_only_steps(slug: str) -> list[dict]:
+    before = answers_in(set())
+    after = answers_in(set(), worker_only={slug})
+    return [*drawn_off(slug, before), {"call": "refreshAccountLinks", "args": [], "api": after}]
+
+
+def remove_steps(slug: str, stale: bool = False) -> list[dict]:
+    """In use with a balance and a reminder; then removed from the whole fleet, the balance left."""
+    alerts = bell_alerts([catalog.get_service(slug)])
+    before = answers_in({slug}, {slug: 50.0}, alerts, reminders=True)
+    after = answers_in(set(), {slug: 50.0}, alerts, removed={slug}, reminders=True)
+    if not stale:
+        return [*drawn_panels(before), {"call": "refreshAccountLinks", "args": [], "api": after}]
+    # A read sent before the removal lands after the one sent after it.
+    late = {path: {"__delay": 80, "__body": body} for path, body in before.items()}
+    return [
+        *drawn_panels(before),
+        {
+            "together": [
+                {"call": "refreshAccountLinks", "args": [], "api": late},
+                {"call": "refreshAccountLinks", "args": [], "api": after},
+            ]
+        },
+    ]
+
+
+LIVE = {
+    "deploy": (lambda: deploy_steps("earnapp"), "earnapp", True),
+    "save": (save_steps, "mysterium", True),
+    "balance": (lambda: balance_steps("honeygain"), "honeygain", True),
+    "worker-only": (lambda: worker_only_steps("honeygain"), "honeygain", True),
+    "remove": (lambda: remove_steps("grass"), "grass", False),
+    "remove, an older read landing last": (lambda: remove_steps("grass", stale=True), "grass", False),
+    "remove, a daily reward": (lambda: remove_steps("honeygain"), "honeygain", False),
+}
+
+
+@pytest.mark.parametrize("change", sorted(LIVE))
+def test_a_live_page_follows_each_change(change):
+    steps, slug, in_use = LIVE[change]
+    problems = page_problems(slug, live(steps()), in_use)
+    assert not problems, f"{change}: " + "; ".join(problems)
+
+
+def test_the_live_pages_hold_what_they_test():
+    """Positive controls: the old state's page holds the links the change must take away."""
+    grass = catalog.get_service("grass")
+    alerts = bell_alerts([grass])
+    before = answers_in({"grass"}, {"grass": 50.0}, alerts, reminders=True)
+    reminders = [a for a in before["/api/collector-alerts"]["alerts"] if a.get("kind") == "reminder"]
+    assert any(r["url"] == "https://app.grass.io/dashboard" for r in reminders), "no populated reminder"
+    assert any(i.get("url") for i in before["/api/obligations"]["items"]), "Money waiting holds no link"
+    html = live(drawn_panels(before))
+    assert mentions(html, grass["cashout"]["dashboard_url"])
+    after = answers_in(set(), {"grass": 50.0}, alerts, removed={"grass"}, reminders=True)
+    assert any(a.get("kind") == "reminder" for a in after["/api/collector-alerts"]["alerts"]), (
+        "a removed service keeps its reminder text"
+    )
+    off = live(drawn_off("honeygain", answers_in(set())))
+    assert mentions(off, catalog.get_service("honeygain")["referral"]["signup_url"])
+    res = deploy_answer("earnapp", used={"earnapp"})
+    assert res["in_use"] is True and res["device_link"]["url"]
+
+
+# Each change has a break of app.js that leaves the old links on the page:
+# {label: (change, old, new)}.
+REFRESH = "    return Promise.all([loadServicesTable(), loadCollectorAlerts(), loadMoneyWaiting(), loadDailyRewards(), dropUsedSignups()]);"
+STALE = "remove, an older read landing last"
+LIVE_MUTATIONS = {
+    "deploy keeps the signup": ("deploy", "    if (ok > 0) dropSignupLinks(slug, inUse);\n", ""),
+    "save leaves the signups on screen": ("save", "loadDailyRewards(), dropUsedSignups()]);", "loadDailyRewards()]);"),
+    "a balance leaves the signups on screen": (
+        "balance",
+        "loadDailyRewards(), dropUsedSignups()]);",
+        "loadDailyRewards()]);",
+    ),
+    "a box's own container leaves the signups on screen": (
+        "worker-only",
+        "loadDailyRewards(), dropUsedSignups()]);",
+        "loadDailyRewards()]);",
+    ),
+    "remove skips the bell": ("remove", REFRESH, REFRESH.replace(" loadCollectorAlerts(),", "")),
+    "remove skips Money waiting": ("remove", REFRESH, REFRESH.replace(" loadMoneyWaiting(),", "")),
+    "remove skips the daily rewards": ("remove, a daily reward", REFRESH, REFRESH.replace(" loadDailyRewards(),", "")),
+    "remove skips the table": ("remove", REFRESH, REFRESH.replace("loadServicesTable(), ", "")),
+    "an older table read draws last": (STALE, "      if (!_isLatest('services', read)) return;\n", ""),
+    "an older Money waiting read draws last": (
+        STALE,
+        "    if (!_isLatest('money', read)) return;\n    const items",
+        "    const items",
+    ),
+}
+
+
+@pytest.mark.parametrize("label", sorted(LIVE_MUTATIONS))
+def test_each_live_change_goes_red_when_its_refresh_breaks(tmp_path, label):
+    change, old, new = LIVE_MUTATIONS[label]
+    src = APP_JS.read_text(encoding="utf-8")
+    assert src.count(old) == 1, f"the mutation {label!r} no longer applies"
+    broken = tmp_path / "app.js"
+    broken.write_text(src.replace(old, new), encoding="utf-8")
+    steps, slug, in_use = LIVE[change]
+    assert page_problems(slug, live(steps(), broken), in_use), f"{label}: the page stayed green"

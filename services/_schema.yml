@@ -59,9 +59,15 @@
 #            a required collector credential of this service: on the web the
 #            Settings key <slug>_<name>, on Desktop the collector field whose key
 #            ends in _<NAME>. Until every one is saved the service is not in use
-#            (app/main.py _services_in_use, Desktop servicesInUse), so its card
+#            (app/main.py _eligibility, Desktop servicesInUse), so its card
 #            keeps the referral signup after a deploy. Absent: a deployment is in
 #            use as it is.
+#   account_group: (optional) a name shared by the services that run on ONE
+#            provider account: when any of them is in use, all of them are, so
+#            none shows the referral signup and each shows its account links.
+#            Only for a provider whose own pages say one sign-up covers them
+#            (Kryptex: one kryptex.com account, its email the pool username of
+#            every coin). Absent: the service's own account.
 
 # terms: the provider's own terms, as a person read them. Required on every entry
 #   added after the intake rules (scripts/check_catalog_intake.py); the entries

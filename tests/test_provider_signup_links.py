@@ -132,7 +132,10 @@ def js_pages():
     if not node:
         pytest.skip("node is not installed")
     services = [
-        dict(service, deployed=deployed, manual_only=not (service.get("docker") or {}).get("image"))
+        # in_use is what the API sends (app/main.py _eligibility): False here, so a
+        # deployed row not yet in use (a node off its account) keeps its signup.
+        # Unknown (None) shows no signup: tests/test_referral_render_matrix.py.
+        dict(service, deployed=deployed, in_use=False, manual_only=not (service.get("docker") or {}).get("image"))
         for deployed in (False, True)
         for service in catalog.get_services()
         if _signup(service)

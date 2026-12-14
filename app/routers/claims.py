@@ -37,7 +37,7 @@ from app.i18n import t
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
-#: Set by app.main: every slug this install uses (main._services_in_use).
+#: Set by app.main: every slug this install uses (main._eligibility).
 in_use: Callable[[], Awaitable[set[str]]] | None = None
 #: Set by app.main: "now" in the owner's timezone, for the Money waiting reminders.
 local_now: Callable[[], Awaitable[datetime]] | None = None

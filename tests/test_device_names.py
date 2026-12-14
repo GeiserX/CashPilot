@@ -569,7 +569,8 @@ _HARNESS = r"""
 const fs = require('fs');
 const src = fs.readFileSync(process.argv[1], 'utf8');
 function grab(name) {
-  const at = src.indexOf(`async function ${name}(`);
+  const plain = src.indexOf(`  function ${name}(`);
+  const at = plain >= 0 ? plain + 2 : src.indexOf(`async function ${name}(`);
   if (at < 0) throw new Error('missing ' + name);
   // The body's brace, not one in a destructured parameter.
   let depth = 0, i = src.indexOf(') {', at) + 2;
@@ -609,6 +610,7 @@ const env = {
   runsOn: (w, slug) => (w.containers || []).some(c => c.slug === slug),
   CSS: { escape: (v) => String(v) },
   escapeHtml: (t) => String(t), loadServicesTable() {}, openServiceDetail() {}, _showDeviceLink() {},
+  refreshAccountLinks() {},
   _detailWorkers: scenario.detailWorkers || [],
 };
 // The rename note on the service page, for the scenarios that open it.
@@ -627,7 +629,7 @@ env.document = {
 };
 env.openServiceDetail = () => { note.reopened = true; };
 note.details = details;
-const names = ['_deviceRenameLines', '_confirmDeviceRenames', '_deployToWorkers', 'dropSignupLinks', 'loadDeviceRenames',
+const names = ['_deviceRenameLines', '_confirmDeviceRenames', '_deployToWorkers', 'dropSignupLinks', '_applyDeployAnswer', 'loadDeviceRenames',
   'renameDevices', 'redeployOnWorker', 'redeployWithValues', 'redeployWithImage'];
 const body = `${names.map(grab).join('\n')}\nfunction _runningWorkerIds(slug) {
   return (_detailWorkers || []).filter(w => w.status === 'online' && (w.containers || []).some(c => c.slug === slug)).map(w => w.id);
@@ -934,14 +936,17 @@ class TestAnImageRedeployShowsItsNotes:
 
 
 class TestADeployDropsTheSignupOnlyWhenTheServerSaysInUse:
-    """The deploy asks /api/services/<slug>; a node not yet on an account keeps its signup."""
+    """The deploy answer says in_use (read after the deploy); a node not yet on an account keeps its signup."""
 
     def test_in_use_after_the_deploy_drops_the_signup(self):
-        result = _run_form(workers=[1], renames={}, answer=True, serviceAnswer={"in_use": True})
+        result = _run_form(workers=[1], renames={}, answer=True, deployAnswer={"in_use": True})
         assert result["drops"] == ['[data-signup="iproyal"]']
 
     def test_not_in_use_after_the_deploy_keeps_the_signup(self):
-        result = _run_form(workers=[1], renames={}, answer=True, serviceAnswer={"in_use": False})
-        assert any(c["url"] == "/api/services/iproyal" for c in result["calls"])
+        result = _run_form(workers=[1], renames={}, answer=True, deployAnswer={"in_use": False})
         assert result["drops"] == []
 
+    def test_an_unknown_answer_drops_the_signup(self):
+        """An answer with no decision (an older server, a failed read) is unknown: no signup."""
+        result = _run_form(workers=[1], renames={}, answer=True, deployAnswer={"in_use": None})
+        assert result["drops"] == ['[data-signup="iproyal"]']

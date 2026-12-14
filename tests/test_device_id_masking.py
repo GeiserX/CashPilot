@@ -210,13 +210,19 @@ _NOTICE = {
 }
 
 
+def _in_use(slugs):
+    from app import main
+
+    return main.Eligibility(in_use=frozenset(slugs), money=frozenset(slugs))
+
+
 def _bell(client, user):
     # EarnApp runs: a collector reports unlinked devices only for a service in use,
     # and the bell blanks a referral provider's link otherwise.
     with (
         patch("app.main._collector_alerts", [dict(_NOTICE)]),
         patch("app.main.auth.get_current_user", return_value=user),
-        patch("app.main._services_in_use", AsyncMock(return_value={"earnapp"})),
+        patch("app.main._eligibility", AsyncMock(return_value=_in_use({"earnapp"}))),
     ):
         return client.get("/api/collector-alerts")
 
@@ -560,7 +566,7 @@ def test_the_bell_drops_the_device_link_once_the_service_is_not_in_use(client):
     with (
         patch("app.main._collector_alerts", [dict(_NOTICE)]),
         patch("app.main.auth.get_current_user", return_value=OWNER),
-        patch("app.main._services_in_use", AsyncMock(return_value=set())),
+        patch("app.main._eligibility", AsyncMock(return_value=_in_use(set()))),
     ):
         (entry,) = client.get("/api/collector-alerts").json()["alerts"]
     assert [d["url"] for d in entry["devices"]] == [""]

@@ -171,7 +171,8 @@ class TestInUse:
             patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=[])),
             patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=rows)),
         ):
-            return asyncio.run(main._services_in_use())
+            # The reminders read Eligibility.money: in use, or a balance left.
+            return asyncio.run(main._eligibility()).money
 
     def test_saving_a_complete_credential_set_tracks_the_service(self):
         """The external row the save creates is what makes it in use."""
@@ -204,7 +205,7 @@ class TestInUse:
             patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=[{"slug": "salad"}])),
             patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
         ):
-            assert asyncio.run(main._services_in_use()) == {"honeygain", "grass", "salad"}
+            assert asyncio.run(main._eligibility()).in_use == {"honeygain", "grass", "salad"}
 
 
 # ---------------------------------------------------------------------------
@@ -281,11 +282,13 @@ def bell():
 
     def read(role, today=date(2026, 12, 10), income=True, done=None, in_use=("acme",), fail=False):
         now = datetime(today.year, today.month, today.day, 12, tzinfo=UTC)
-        services = AsyncMock(side_effect=RuntimeError("db down")) if fail else AsyncMock(return_value=set(in_use))
+        used = frozenset(in_use)
+        snapshot = main.Eligibility(all_unknown=True) if fail else main.Eligibility(in_use=used, money=used)
+        services = AsyncMock(return_value=snapshot)
         with (
             patch.object(main, "_collector_alerts", [{"kind": "collector", "platform": "other", "error": "boom"}]),
             patch.object(main, "_obligations_now", AsyncMock(return_value=now)),
-            patch.object(main, "_services_in_use", services),
+            patch.object(main, "_eligibility", services),
             patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
             patch.object(main.database, "get_obligation_state", AsyncMock(return_value={})),
             patch.object(main.database, "has_income_in_year", AsyncMock(return_value=income)),

@@ -6,6 +6,14 @@
 //
 // cases.json: {"api": {"/path": answer, ...}, "cases": [{"name", "call", "args", "api"?}]}; a
 // case's own "api" answers win over the shared ones for that call.
+//
+// A case with "steps" instead of "call" is a live page: its steps run in order
+// on one page that keeps what each drew, as a browser does between a deploy
+// and the next read. A step is {"call", "args", "api"?, "into"?} ("into": an
+// element id the call's returned HTML is written to) or {"together": [step,
+// ...]}, started at once and awaited together. An answer {"__delay": ms,
+// "__body": x} arrives ms later, so an older read can land after a newer one.
+// The case's html is the whole page after the last step.
 // Writes {"<name>": {"html"} | {"error"}} to out.json, or {"error": "..."} when app.js cannot load.
 // A file, not stdout: a large stdout write to a pipe can be cut short.
 "use strict";
@@ -18,6 +26,7 @@ const EXPORTS = [
   "renderServiceSetupForm", "renderCatalogCard", "renderServiceDetail", "loadDailyRewardCard",
   "renderServiceRow", "openClaimModal", "_showDeviceLink", "obligationRow", "claimRow",
   "loadCollectorAlerts", "renderAttention", "signupLink", "accountLink",
+  "loadMoneyWaiting", "loadDailyRewards", "loadServicesTable", "refreshAccountLinks", "dropUsedSignups", "_applyDeployAnswer",
 ];
 let src = fs.readFileSync(appPath, "utf8");
 const marker = "'use strict';";
@@ -42,13 +51,59 @@ function any(name) {
   });
 }
 const elements = new Map();
+// The page: every element's HTML and what was inserted after it, in the order
+// first drawn. querySelectorAll('[data-signup]') and ('[data-signup="x"]')
+// find the drawn elements, and remove() cuts each from the page's HTML.
+function pageHtml() {
+  return [...elements.values()].map((el) => [el._html, ...el._after].join("\n")).join("\n");
+}
+const VOID = new Set(["input", "img", "br", "hr", "meta", "link", "source", "wbr"]);
+function cutElement(html, start) {
+  const tag = /^<([a-zA-Z0-9-]+)/.exec(html.slice(start))[1].toLowerCase();
+  const open = html.indexOf(">", start) + 1;
+  if (VOID.has(tag)) return html.slice(0, start) + html.slice(open);
+  const re = new RegExp(`<(/?)${tag}\\b[^>]*>`, "gi");
+  re.lastIndex = open;
+  let depth = 1, m;
+  while ((m = re.exec(html))) {
+    depth += m[1] ? -1 : 1;
+    if (!depth) return html.slice(0, start) + html.slice(m.index + m[0].length);
+  }
+  return html.slice(0, start);
+}
+function signupNodes(slug) {
+  const found = [];
+  const attr = /<[a-zA-Z][^>]*\bdata-signup="([^"]*)"[^>]*>/g;
+  for (const el of elements.values()) {
+    for (const part of ["_html", ..._after(el)]) {
+      for (const m of String(part === "_html" ? el._html : el._after[part]).matchAll(attr)) {
+        if (slug === undefined || m[1] === slug) found.push({ el, part, at: m[0], slug: m[1] });
+      }
+    }
+  }
+  return found.map(({ el, part, at, slug: s }) => ({
+    dataset: { signup: s },
+    remove() {
+      const text = part === "_html" ? el._html : el._after[part];
+      const start = text.indexOf(at);
+      if (start < 0) return;
+      const cut = cutElement(text, start);
+      if (part === "_html") el._html = cut; else el._after[part] = cut;
+    },
+  }));
+}
+function _after(el) { return el._after.map((_, i) => i); }
+function querySelectorAll(selector) {
+  const m = /^\[data-signup(?:="([^"]*)")?\]$/.exec(String(selector));
+  return m ? signupNodes(m[1]) : [];
+}
 function element(id) {
   const node = {
-    id, style: {}, dataset: {}, _html: "", textContent: "", title: "", value: "", parentElement: null,
+    id, style: {}, dataset: {}, _html: "", _after: [], textContent: "", title: "", value: "", parentElement: null,
     classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
     set innerHTML(html) { this._html = String(html); written.push(this._html); },
     get innerHTML() { return this._html; },
-    insertAdjacentHTML(_, html) { written.push(String(html)); },
+    insertAdjacentHTML(_, html) { this._after.push(String(html)); written.push(String(html)); },
     setAttribute() {}, getAttribute: () => null, removeAttribute() {}, addEventListener() {}, remove() {},
     querySelector: () => null, querySelectorAll: () => [], closest: () => null, contains: () => false, appendChild() {}, focus() {},
   };
@@ -60,15 +115,23 @@ const documentStub = new Proxy({
     return elements.get(id);
   },
   querySelector: () => null,
-  querySelectorAll: () => [],
+  querySelectorAll,
   createElement: () => element(""),
 }, { get: (target, key) => (key in target ? target[key] : any(`document.${String(key)}`)) });
 
+const realTimeout = setTimeout;
+const { AsyncLocalStorage } = require("async_hooks");
+const stepAnswers = new AsyncLocalStorage();
 let answers = input.api || {};
 async function fakeFetch(url) {
   const path = String(url).replace(/^https?:\/\/[^/]+/, "").split("?")[0];
-  const key = Object.keys(answers).find((k) => k === path || k === String(url));
-  const body = key === undefined ? {} : answers[key];
+  const known = stepAnswers.getStore() || answers;
+  const key = Object.keys(known).find((k) => k === path || k === String(url));
+  let body = key === undefined ? {} : known[key];
+  if (body && typeof body === "object" && "__delay" in body) {
+    await new Promise((done) => realTimeout(done, body.__delay));
+    body = body.__body;
+  }
   return {
     ok: true, status: 200, headers: { get: () => "application/json" },
     json: async () => JSON.parse(JSON.stringify(body)), text: async () => JSON.stringify(body),
@@ -97,9 +160,33 @@ try {
   process.exit(0);
 }
 
+// Each call of a step reads its own answers: a step started earlier keeps
+// the answers it began with, as a request already sent does.
+async function runStep(step) {
+  if (step.together) return Promise.all(step.together.map(runStep));
+  const fn = ctx.__cp[step.call];
+  if (typeof fn !== "function") throw new Error(`${step.call} is not in app.js`);
+  const mine = { ...(input.api || {}), ...(step.api || {}) };
+  let args = step.args || [];
+  if (step.call === "_applyDeployAnswer") args = [args[0], { parentElement: document_el("deploy-row") }, ...args.slice(1)];
+  const value = await stepAnswers.run(mine, () => fn(...args));
+  if (step.into) ctx.document.getElementById(step.into).innerHTML = typeof value === "string" ? value : "";
+}
+function document_el(id) { return ctx.document.getElementById(id); }
+
 (async () => {
   const out = {};
   for (const c of input.cases) {
+    if (c.steps) {
+      elements.clear();
+      try {
+        for (const step of c.steps) await runStep(step);
+        out[c.name] = { html: pageHtml() };
+      } catch (err) {
+        out[c.name] = { error: String(err && err.stack || err) };
+      }
+      continue;
+    }
     const fn = ctx.__cp[c.call];
     if (typeof fn !== "function") { out[c.name] = { error: `${c.call} is not in app.js` }; continue; }
     written = [];

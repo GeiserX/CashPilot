@@ -298,10 +298,25 @@ def _settle(
     return item
 
 
+def account_url(svc: dict[str, Any]) -> str:
+    """Where a reminder sends the user: the account dashboard, or the website.
+
+    A referral provider never falls back to its website: that page signs a
+    new user up without the referral, and a user with an account there needs
+    the dashboard. With no dashboard in the catalog it gets no link.
+    """
+    cashout = svc.get("cashout") if isinstance(svc.get("cashout"), dict) else {}
+    ref = svc.get("referral") if isinstance(svc.get("referral"), dict) else {}
+    if cashout.get("dashboard_url"):
+        return str(cashout["dashboard_url"])
+    if ref.get("code") and ref.get("signup_url"):
+        return ""
+    return str(svc.get("website") or "")
+
+
 def _rule_items(svc: dict[str, Any], facts: ServiceFacts, state: dict, today: date, out: Evaluation) -> list[Item]:
     slug, name = svc["slug"], svc.get("name") or svc["slug"]
-    cashout = svc.get("cashout") if isinstance(svc.get("cashout"), dict) else {}
-    default_url = cashout.get("dashboard_url") or svc.get("website") or ""
+    default_url = account_url(svc)
     items: list[Item] = []
     for rule in svc.get("obligations") or []:
         rid = rule["id"]
@@ -395,7 +410,7 @@ def _cashout_item(svc: dict[str, Any], facts: ServiceFacts, state: dict, today: 
         title=t("obligations.cash_out.title", name=name),
         loss=t("obligations.cash_out.loss"),
         how=str(cashout.get("notes") or "").strip(),
-        url=cashout.get("dashboard_url") or svc.get("website") or "",
+        url=account_url(svc),
         occurrence=start.isoformat(),
         stage="ready" if (today - start).days < CASHOUT_STILL_READY_DAYS else "still-ready",
         balance=facts.balance,

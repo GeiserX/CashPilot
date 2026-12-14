@@ -502,8 +502,13 @@ class TestWhatCountsAsInUse:
             patch.object(main.database, "get_config_updated_at", AsyncMock(return_value={})),
             patch.object(main.database, "get_balance_history", AsyncMock(return_value=[])),
             patch.object(main.database, "get_payouts", AsyncMock(return_value=[])),
+            patch.object(main.database, "removed_slugs", AsyncMock(return_value=set())),
         ):
-            return asyncio.run(main._obligation_facts(datetime(2026, 11, 24, 12, tzinfo=UTC)))
+
+            async def run():
+                return await main._obligation_facts(datetime(2026, 11, 24, 12, tzinfo=UTC), await main._eligibility())
+
+            return asyncio.run(run())
 
     def test_each_way_in(self):
         facts = self._facts_for(
