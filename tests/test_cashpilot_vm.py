@@ -7096,6 +7096,24 @@ echo "marker=$([ -e "$RUN_DIR/halted" ] && echo yes || echo no)"; cat "$T/calls"
     assert _ok(_desktop(body)).splitlines() == ["marker=no", "systemctl stop cashpilot-vm.service"]
 
 
+@needs_flock
+@pytest.mark.parametrize(("cut", "want"), [("ok", "rc=0 marker=no locked-at-rm=1"), ("fails", "rc=1 marker=yes locked-at-rm=")])
+def test_net_down_drops_an_older_scripts_halt_marker_after_its_cut(cut, want):
+    # The script was copied over an older one whose guard had halted the
+    # guest, and the net unit stops. The next guard pass would start the
+    # guest's unit, which brings the net unit back up. A cut that worked
+    # drops the marker under its lock; a failed cut leaves it.
+    body = r"""
+CUT=$1; DESKTOP=0; is_unraid() { return 1; }; need_root() { :; }; load_conf() { :; }; log() { :; }
+link_cut() { [ "$CUT" = ok ] || return 1; LINK_LOCKED=1; }
+rm() { [ "$*" != "-f $RUN_DIR/halted" ] || echo "$LINK_LOCKED" >"$T/locked"; command rm "$@"; }
+touch "$RUN_DIR/halted"
+rc=0; (main net-down) || rc=$?
+echo "rc=$rc marker=$([ -e "$RUN_DIR/halted" ] && echo yes || echo no) locked-at-rm=$(cat "$T/locked" 2>/dev/null)"
+"""
+    assert _ok(_desktop(body, cut)).splitlines() == [want]
+
+
 def test_a_server_start_goes_on_when_the_net_unit_fails():
     # The guest's unit sets the namespace up itself and retries, so a net
     # unit that fails must not keep the guard's timer and the guest's unit

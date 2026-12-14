@@ -4961,7 +4961,16 @@ main() {
       guard_pass || warn "the fence is not checked yet; the guest starts cut off and the guard tries again every 60 s"
       write_status || warn "the status for Desktop could not be written"
       ;;
-    net-down) need_root; load_conf || { link_down_unconfigured; exit 0; }; link_cut ;;
+    net-down)
+      need_root
+      load_conf || { link_down_unconfigured; exit 0; }
+      # The fence goes down. An older script's halt marker would have the
+      # next guard pass start the guest's unit, whose Wants= brings this net
+      # unit back up (legacy_adopt); a cut ends it, as a stop does. Under the
+      # cut's lock, held to the exit. A cut that failed leaves it.
+      link_cut || exit 1
+      rm -f "$RUN_DIR/halted"
+      ;;
     run) need_root; guest_run "$@" ;;
     shutdown) need_root; load_conf || exit 0; guest_stop ;;
     start)
