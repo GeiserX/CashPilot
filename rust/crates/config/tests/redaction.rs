@@ -616,6 +616,19 @@ fn try_raw_string(chars: &[char], start: usize) -> Option<usize> {
     Some(chars.len())
 }
 
+fn skip_quoted(chars: &[char], i: &mut usize, quote: char) {
+    while *i < chars.len() {
+        if chars[*i] == '\\' {
+            *i += 2;
+        } else if chars[*i] == quote {
+            *i += 1;
+            break;
+        } else {
+            *i += 1;
+        }
+    }
+}
+
 fn tokenize_slice(chars: &[char], i: &mut usize, closing: Option<char>) -> Vec<Token> {
     let mut tokens = Vec::new();
     while *i < chars.len() {
@@ -676,48 +689,21 @@ fn tokenize_slice(chars: &[char], i: &mut usize, closing: Option<char>) -> Vec<T
         // Byte or c string literal: b"...", c"...".
         if matches!(c, 'b' | 'c') && chars.get(*i + 1) == Some(&'"') {
             *i += 2;
-            while *i < chars.len() {
-                if chars[*i] == '\\' {
-                    *i += 2;
-                } else if chars[*i] == '"' {
-                    *i += 1;
-                    break;
-                } else {
-                    *i += 1;
-                }
-            }
+            skip_quoted(chars, i, '"');
             tokens.push(Token::Literal);
             continue;
         }
         // Byte char literal: b'a', b'\''...
         if c == 'b' && chars.get(*i + 1) == Some(&'\'') {
             *i += 2;
-            while *i < chars.len() {
-                if chars[*i] == '\\' {
-                    *i += 2;
-                } else if chars[*i] == '\'' {
-                    *i += 1;
-                    break;
-                } else {
-                    *i += 1;
-                }
-            }
+            skip_quoted(chars, i, '\'');
             tokens.push(Token::Literal);
             continue;
         }
         // Normal string literal.
         if c == '"' {
             *i += 1;
-            while *i < chars.len() {
-                if chars[*i] == '\\' {
-                    *i += 2;
-                } else if chars[*i] == '"' {
-                    *i += 1;
-                    break;
-                } else {
-                    *i += 1;
-                }
-            }
+            skip_quoted(chars, i, '"');
             tokens.push(Token::Literal);
             continue;
         }
@@ -725,16 +711,7 @@ fn tokenize_slice(chars: &[char], i: &mut usize, closing: Option<char>) -> Vec<T
         if c == '\'' {
             if chars.get(*i + 1) == Some(&'\\') {
                 *i += 2;
-                while *i < chars.len() {
-                    if chars[*i] == '\\' {
-                        *i += 2;
-                    } else if chars[*i] == '\'' {
-                        *i += 1;
-                        break;
-                    } else {
-                        *i += 1;
-                    }
-                }
+                skip_quoted(chars, i, '\'');
                 tokens.push(Token::Literal);
                 continue;
             }
@@ -853,29 +830,33 @@ fn leading_path_segments(tokens: &[Token]) -> (Vec<&str>, usize, bool) {
 }
 
 fn is_debug_trait_path(segs: &[&str]) -> bool {
-    matches!(
-        segs,
-        ["Debug"] | ["fmt", "Debug"] | ["std", "fmt", "Debug"] | ["core", "fmt", "Debug"]
-    )
+    segs.last() == Some(&"Debug")
 }
 
-fn attr_has_path_override(tokens: &[Token]) -> bool {
+fn check_attr_disallowed(file: &str, tokens: &[Token], disallowed: &mut Vec<String>) {
     let (segs, rest_idx, _) = leading_path_segments(tokens);
     if segs == ["path"] && matches!(tokens.get(rest_idx), Some(Token::Punct('='))) {
-        return true;
+        disallowed.push(format!(
+            "{file}: `#[path = ...]` hides source from the walk"
+        ));
+        return;
     }
-    if segs == ["cfg_attr"]
-        && let Some(Token::Group(Delim::Paren, inner)) = tokens.get(rest_idx)
-    {
-        // First argument to `cfg_attr(predicate, attr1, ...)` is the predicate;
-        // only the emitted attributes after the first comma can be `path = ...`.
-        for emitted in split_top_level_commas(inner).into_iter().skip(1) {
-            if attr_has_path_override(emitted) {
-                return true;
+    if segs == ["cfg_attr"] {
+        if let Some(Token::Group(Delim::Paren, inner)) = tokens.get(rest_idx) {
+            let parts = split_top_level_commas(inner);
+            if parts.len() < 2 {
+                disallowed.push(format!("{file}: malformed `cfg_attr`"));
+                return;
             }
+            // First argument to `cfg_attr(predicate, attr1, ...)` is the predicate;
+            // only the emitted attributes after the first comma can be `path = ...`.
+            for emitted in parts.into_iter().skip(1) {
+                check_attr_disallowed(file, emitted, disallowed);
+            }
+        } else {
+            disallowed.push(format!("{file}: malformed `cfg_attr`"));
         }
     }
-    false
 }
 
 fn attr_derives_debug(tokens: &[Token]) -> bool {
@@ -1014,53 +995,6 @@ struct ScanResult {
     disallowed: Vec<String>,
 }
 
-fn scan_disallowed_in_tokens(file: &str, tokens: &[Token], disallowed: &mut Vec<String>) {
-    let mut i = 0;
-    while i < tokens.len() {
-        // Attributes: #[...] or #![...].
-        if matches!(tokens[i], Token::Punct('#')) {
-            let bracket_idx = if matches!(tokens.get(i + 1), Some(Token::Punct('!'))) {
-                i + 2
-            } else {
-                i + 1
-            };
-            if let Some(Token::Group(Delim::Bracket, attr_tokens)) = tokens.get(bracket_idx) {
-                if attr_has_path_override(attr_tokens) {
-                    disallowed.push(format!(
-                        "{file}: `#[path = ...]` hides source from the walk"
-                    ));
-                }
-                i = bracket_idx + 1;
-                continue;
-            }
-        }
-        // `include!` macro invocation.
-        if tokens[i].is_kw("include") && matches!(tokens.get(i + 1), Some(Token::Punct('!'))) {
-            disallowed.push(format!("{file}: `include!` hides source from the walk"));
-            i += 2;
-            continue;
-        }
-        // `macro_rules! name { ... }`, `macro_rules! name ( ... );`, `macro_rules! name [ ... ];`.
-        if tokens[i].is_kw("macro_rules")
-            && matches!(tokens.get(i + 1), Some(Token::Punct('!')))
-            && let Some(name) = tokens.get(i + 2).and_then(Token::ident_name)
-            && let Some(Token::Group(_, body)) = tokens.get(i + 3)
-        {
-            if contains_type_keyword(body) {
-                disallowed.push(format!(
-                    "{file}: `macro_rules! {name}` defines a struct, enum or union"
-                ));
-            }
-            i += 4;
-            continue;
-        }
-        if let Token::Group(_, inner) = &tokens[i] {
-            scan_disallowed_in_tokens(file, inner, disallowed);
-        }
-        i += 1;
-    }
-}
-
 fn scan_items(file: &str, mod_path: &mut Vec<String>, tokens: &[Token], out: &mut ScanResult) {
     let mut pending_attrs: Vec<&[Token]> = Vec::new();
     let mut is_pub = false;
@@ -1071,11 +1005,7 @@ fn scan_items(file: &str, mod_path: &mut Vec<String>, tokens: &[Token], out: &mu
             && matches!(tokens.get(i + 1), Some(Token::Punct('!')))
             && let Some(Token::Group(Delim::Bracket, attr_tokens)) = tokens.get(i + 2)
         {
-            if attr_has_path_override(attr_tokens) {
-                out.disallowed.push(format!(
-                    "{file}: `#[path = ...]` hides source from the walk"
-                ));
-            }
+            check_attr_disallowed(file, attr_tokens, &mut out.disallowed);
             i += 3;
             continue;
         }
@@ -1083,12 +1013,18 @@ fn scan_items(file: &str, mod_path: &mut Vec<String>, tokens: &[Token], out: &mu
         if matches!(tokens[i], Token::Punct('#'))
             && let Some(Token::Group(Delim::Bracket, attr_tokens)) = tokens.get(i + 1)
         {
-            if attr_has_path_override(attr_tokens) {
-                out.disallowed.push(format!(
-                    "{file}: `#[path = ...]` hides source from the walk"
-                ));
-            }
+            check_attr_disallowed(file, attr_tokens, &mut out.disallowed);
             pending_attrs.push(attr_tokens.as_slice());
+            i += 2;
+            continue;
+        }
+        // Renaming `Debug` (e.g. `use std::fmt::Debug as D`) hides Debug impls.
+        if tokens[i].ident_name() == Some("Debug")
+            && tokens.get(i + 1).is_some_and(|t| t.is_kw("as"))
+        {
+            out.disallowed.push(format!(
+                "{file}: renaming `Debug` with `as` hides Debug impls from the walk"
+            ));
             i += 2;
             continue;
         }
@@ -1154,7 +1090,7 @@ fn scan_items(file: &str, mod_path: &mut Vec<String>, tokens: &[Token], out: &mu
                 out.debug_types.insert(qualified);
             }
             if let Some(Token::Group(Delim::Brace, body)) = tokens.get(j) {
-                scan_disallowed_in_tokens(file, body, &mut out.disallowed);
+                scan_items(file, mod_path, body, out);
                 i = j + 1;
                 continue;
             }
@@ -1171,6 +1107,9 @@ fn scan_items(file: &str, mod_path: &mut Vec<String>, tokens: &[Token], out: &mu
             continue;
         }
         // `macro_rules! name { ... }`, `macro_rules! name ( ... );`, `macro_rules! name [ ... ];`.
+        // Note: a Debug impl generated by a macro (such as `opaque_debug!` in lib.rs)
+        // is invisible to the scanner. Every type passed to `opaque_debug!` must be
+        // public and registered.
         if tokens[i].is_kw("macro_rules")
             && matches!(tokens.get(i + 1), Some(Token::Punct('!')))
             && let Some(name) = tokens.get(i + 2).and_then(Token::ident_name)
@@ -1187,7 +1126,7 @@ fn scan_items(file: &str, mod_path: &mut Vec<String>, tokens: &[Token], out: &mu
             continue;
         }
         if let Token::Group(_, inner) = &tokens[i] {
-            scan_disallowed_in_tokens(file, inner, &mut out.disallowed);
+            scan_items(file, mod_path, inner, out);
             pending_attrs.clear();
             is_pub = false;
             i += 1;
@@ -1409,6 +1348,22 @@ fn private_debug_types_are_caught() {
             "struct ManualHidden { value: String }\nimpl std::fmt::Debug for ManualHidden { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { Ok(()) } }",
             "ManualHidden",
         ),
+        (
+            "fn f() { #[derive(Debug)] struct Inner { value: String } }",
+            "Inner",
+        ),
+        (
+            "some_macro! { #[derive(Debug)] struct MacroInner { value: String } }",
+            "MacroInner",
+        ),
+        (
+            "const _: () = { #[derive(Debug)] struct ConstInner { value: String } };",
+            "ConstInner",
+        ),
+        (
+            "#[derive(derive_more::Debug)] struct CustomDerived { value: String }",
+            "CustomDerived",
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("lib.rs"), src).unwrap();
@@ -1416,6 +1371,54 @@ fn private_debug_types_are_caught() {
         assert!(
             err.contains(needle),
             "missed private Debug type `{needle}` in `{src}`: {err}"
+        );
+    }
+}
+
+#[test]
+fn fn_body_private_debug_in_src_copy_is_caught() {
+    let real_src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let dir = tempfile::tempdir().unwrap();
+    let mut files = Vec::new();
+    rs_files_under(&real_src, &real_src, &mut files);
+    for (rel, text) in files {
+        let dest = dir.path().join(&rel);
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        let content = if rel == "env.rs" {
+            format!("{text}\nfn _leak() {{ #[derive(Debug)] struct Hidden {{ v: String }} }}\n")
+        } else {
+            text
+        };
+        fs::write(dest, content).unwrap();
+    }
+    let err = check_coverage_dir(dir.path()).unwrap_err();
+    assert!(
+        err.contains("env::Hidden"),
+        "missed fn-local private Debug type in copied src/env.rs: {err}"
+    );
+}
+
+#[test]
+fn debug_rename_and_malformed_cfg_attr_are_rejected() {
+    for (src, needle) in [
+        (
+            "use std::fmt::Debug as D; struct X; impl D for X { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { Ok(()) } }",
+            "Debug",
+        ),
+        ("use std::fmt::{Debug as D};", "Debug"),
+        (
+            "#[cfg_attr(unix)] pub struct MalformedCfgAttr;",
+            "malformed `cfg_attr`",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("lib.rs"), src).unwrap();
+        let err = check_coverage_dir(dir.path()).unwrap_err();
+        assert!(
+            err.contains(needle),
+            "missed disallowed construct `{needle}` in `{src}`: {err}"
         );
     }
 }
