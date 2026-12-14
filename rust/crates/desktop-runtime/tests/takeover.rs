@@ -805,7 +805,7 @@ fn row28_m3_m8_keychain_seams_and_unavailable_never_mints() {
     assert_eq!(got_linux.expose(), raw_b64);
 
     let err_linux_dbus = linux_secret_service_get_via(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, |_| {
-        Err("D-Bus connection refused".to_owned())
+        Err(KeychainError::Unavailable("D-Bus connection refused".to_owned()))
     })
     .unwrap_err();
     assert!(matches!(err_linux_dbus, KeychainError::Unavailable(_)));
@@ -1725,4 +1725,41 @@ fn c1a_f2_live_process_probe_matches_child_and_stops_via_go_state_json() {
     );
     assert!(kept_dir.exists(), "earner folder must be kept on identity failure");
     assert!(state_path.exists(), "state.json must be kept on identity failure");
+}
+
+#[test]
+fn c1a_f3_linux_locked_keyring_refuses_and_never_mints() {
+    // Seam returning a locked/dismissed error must map to LockedOrDenied (NEVER Unavailable)
+    // and resolve_master_key must refuse without minting or writing .credential_key.
+    struct SeamLinuxLockedBackend;
+    impl KeychainBackend for SeamLinuxLockedBackend {
+        fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+            linux_secret_service_get_via(service, account, |_| {
+                Err(KeychainError::LockedOrDenied(
+                    "keyring collection locked: prompt dismissed".to_owned(),
+                ))
+            })
+        }
+        fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+            Err(KeychainError::LockedOrDenied("locked".to_owned()))
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+            Ok(())
+        }
+        fn is_always_present(&self) -> bool {
+            false
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let backend = SeamLinuxLockedBackend;
+    let err = resolve_master_key(&backend, tmp.path(), false, true).unwrap_err();
+    assert!(
+        matches!(err, MasterKeyError::KeychainLocked(ref m) if m.contains("locked")),
+        "locked Linux keyring must refuse with KeychainLocked naming the state, got: {err}"
+    );
+    assert!(
+        !tmp.path().join(".credential_key").exists(),
+        "locked Linux keyring must never mint or write .credential_key"
+    );
 }

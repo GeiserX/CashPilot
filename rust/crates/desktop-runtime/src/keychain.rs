@@ -179,13 +179,15 @@ where
 }
 
 /// Seam for testing the Linux Secret Service D-Bus call path on any OS (M8).
+/// The closure returns `KeychainError` directly so locked/dismissed prompts
+/// (`LockedOrDenied`) are never collapsed into `Unavailable`.
 pub fn linux_secret_service_get_via<F>(
     service: &str,
     account: &str,
     search_fn: F,
 ) -> Result<Secret, KeychainError>
 where
-    F: FnOnce(&[(&str, &str)]) -> Result<Option<Vec<u8>>, String>,
+    F: FnOnce(&[(&str, &str)]) -> Result<Option<Vec<u8>>, KeychainError>,
 {
     let attrs = [("service", service), ("username", account)];
     match search_fn(&attrs) {
@@ -193,7 +195,7 @@ where
             .map(Secret::new)
             .map_err(|e| KeychainError::InvalidEncoding(e.to_string())),
         Ok(None) => Err(KeychainError::NotFound),
-        Err(msg) => Err(KeychainError::Unavailable(msg)),
+        Err(err) => Err(err),
     }
 }
 
@@ -737,35 +739,44 @@ mod os_impl {
                 .iter()
                 .map(|&(k, v)| (k.to_owned(), v.to_owned()))
                 .collect();
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|e| format!("tokio runtime: {e}"))?;
-            rt.block_on(async move {
+            run_rt(async move {
                 let ss = SecretService::connect(EncryptionType::Dh)
                     .await
-                    .map_err(|e| format!("D-Bus Secret Service: {e}"))?;
-                let collection = open_linux_collection(&ss)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                if collection.is_locked().await.unwrap_or(false) {
-                    collection.unlock().await.map_err(|e| e.to_string())?;
+                    .map_err(|e| KeychainError::Unavailable(format!("D-Bus Secret Service: {e}")))?;
+                let collection = open_linux_collection(&ss).await?;
+                let coll_locked = collection.is_locked().await.map_err(|e| {
+                    KeychainError::LockedOrDenied(format!("keyring collection lock check failed: {e}"))
+                })?;
+                if coll_locked {
+                    collection.unlock().await.map_err(|e| {
+                        KeychainError::LockedOrDenied(format!(
+                            "keyring collection locked or unlock prompt dismissed: {e}"
+                        ))
+                    })?;
                 }
                 let search_map: HashMap<&str, &str> = owned_attrs
                     .iter()
                     .map(|(k, v)| (k.as_str(), v.as_str()))
                     .collect();
-                let items = collection
-                    .search_items(search_map)
-                    .await
-                    .map_err(|e| format!("search_items: {e}"))?;
+                let items = collection.search_items(search_map).await.map_err(|e| {
+                    KeychainError::LockedOrDenied(format!("keyring search_items denied: {e}"))
+                })?;
                 let Some(item) = items.into_iter().next() else {
                     return Ok(None);
                 };
-                if item.is_locked().await.unwrap_or(false) {
-                    item.unlock().await.map_err(|e| e.to_string())?;
+                let item_locked = item.is_locked().await.map_err(|e| {
+                    KeychainError::LockedOrDenied(format!("keyring item lock check failed: {e}"))
+                })?;
+                if item_locked {
+                    item.unlock().await.map_err(|e| {
+                        KeychainError::LockedOrDenied(format!(
+                            "keyring item locked or unlock prompt dismissed: {e}"
+                        ))
+                    })?;
                 }
-                let bytes = item.get_secret().await.map_err(|e| e.to_string())?;
+                let bytes = item.get_secret().await.map_err(|e| {
+                    KeychainError::LockedOrDenied(format!("keyring get_secret failed: {e}"))
+                })?;
                 Ok(Some(bytes))
             })
         })
