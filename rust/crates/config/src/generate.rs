@@ -118,7 +118,7 @@ pub fn docs() -> String {
     out.push_str("| `TZ` | the owner's time zone, then `TZ`, then UTC |\n");
     out.push_str("| `CASHPILOT_ENCRYPTION_KEY` | `CASHPILOT_ENCRYPTION_KEY_FILE`, then `<data>/.fernet_key`, then the variable, then a new key. The stored key wins over the variable, with a warning |\n");
     out.push_str("| `CASHPILOT_SECRET_KEY` | `CASHPILOT_SECRET_KEY_FILE`, then the variable, then `<data>/.secret_key`, then a new key |\n");
-    out.push_str("| `CASHPILOT_API_KEY` | `CASHPILOT_API_KEY_FILE`, then the variable, then `<fleet>/.fleet_key`, then a new key. When the variable and the file disagree, the variable wins with a warning. A worker that enrols with `CASHPILOT_ENROLL_TOKEN` and has no key set uses no shared key |\n");
+    out.push_str("| `CASHPILOT_API_KEY` | `CASHPILOT_API_KEY_FILE`, then the variable, then `<fleet>/.fleet_key`, then a new key. When the variable and the file disagree, the variable wins with a warning. A worker that enrols with `CASHPILOT_ENROLL_TOKEN` never reads the file, so it uses the variable or, with no key set, no shared key |\n");
     out.push_str("| Every other secret | `<NAME>_FILE`, then the variable, then the built-in default where there is one (the `CASHPILOT_ONCHAIN_URL_<CHAIN>` endpoints), else unset. An empty `CASHPILOT_ONCHAIN_URL_<CHAIN>` turns that chain off |\n\n");
     out.push_str("## Values\n\n");
     out.push_str("- Booleans: `1`, `0`, `true`, `false`, `yes`, `no`, `on` and `off`, in any case, with spaces trimmed.\n");
@@ -132,7 +132,7 @@ pub fn docs() -> String {
     out.push_str(
         "- The version is built into each binary. `CASHPILOT_VERSION` is no longer read.\n",
     );
-    out.push_str("- A bad value refuses the start only where 3.x crashed on it, for a key new in 4.x, or when a secret is not valid UTF-8, because ignoring it could put a stored, generated or default value in its place. Otherwise the start keeps the 3.x fallback and logs a warning. The error names the key and the value, never a secret: `CASHPILOT_COLLECT_INTERVAL: expected a whole number of minutes, got \"6o\" (from the environment)`.\n\n");
+    out.push_str("- A bad value refuses the start only where 3.x crashed on it, for a key new in 4.x, or when a secret that guards access or signs is not valid UTF-8, because ignoring it could put a stored, generated or default value in its place. An optional outbound secret that is not valid UTF-8, such as `CASHPILOT_TELEGRAM_BOT_TOKEN`, logs a warning and turns its feature off. Otherwise the start keeps the 3.x fallback and logs a warning. The error names the key and the value, never a secret: `CASHPILOT_COLLECT_INTERVAL: expected a whole number of minutes, got \"6o\" (from the environment)`.\n\n");
     let sections = [
         ("Server", Role::Server),
         ("Worker", Role::Worker),
@@ -205,7 +205,7 @@ fn env_example(side: Side) -> String {
 fn side_text(key: &Key, side: Side) -> (&'static str, String) {
     if side == Side::Worker && key.name == "CASHPILOT_API_KEY" {
         return (
-            "The shared key that enrols this box. Order: `CASHPILOT_API_KEY_FILE`, this variable, then `<fleet>/.fleet_key`. When this variable and the file disagree, the variable wins with a warning. A worker never makes a key of its own, and a worker that enrols with `CASHPILOT_ENROLL_TOKEN` and has no key set uses none.",
+            "The shared key that enrols this box. Order: `CASHPILOT_API_KEY_FILE`, this variable, then `<fleet>/.fleet_key`. When this variable and the file disagree, the variable wins with a warning. A worker never makes a key of its own. A worker that enrols with `CASHPILOT_ENROLL_TOKEN` never reads `<fleet>/.fleet_key`, so it uses this variable or, with no key set, none.",
             "the key stored in `<fleet>/.fleet_key`, else unset".into(),
         );
     }

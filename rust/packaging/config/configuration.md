@@ -14,7 +14,7 @@ Every setting is an environment variable, declared once in the configuration sch
 | `TZ` | the owner's time zone, then `TZ`, then UTC |
 | `CASHPILOT_ENCRYPTION_KEY` | `CASHPILOT_ENCRYPTION_KEY_FILE`, then `<data>/.fernet_key`, then the variable, then a new key. The stored key wins over the variable, with a warning |
 | `CASHPILOT_SECRET_KEY` | `CASHPILOT_SECRET_KEY_FILE`, then the variable, then `<data>/.secret_key`, then a new key |
-| `CASHPILOT_API_KEY` | `CASHPILOT_API_KEY_FILE`, then the variable, then `<fleet>/.fleet_key`, then a new key. When the variable and the file disagree, the variable wins with a warning. A worker that enrols with `CASHPILOT_ENROLL_TOKEN` and has no key set uses no shared key |
+| `CASHPILOT_API_KEY` | `CASHPILOT_API_KEY_FILE`, then the variable, then `<fleet>/.fleet_key`, then a new key. When the variable and the file disagree, the variable wins with a warning. A worker that enrols with `CASHPILOT_ENROLL_TOKEN` never reads the file, so it uses the variable or, with no key set, no shared key |
 | Every other secret | `<NAME>_FILE`, then the variable, then the built-in default where there is one (the `CASHPILOT_ONCHAIN_URL_<CHAIN>` endpoints), else unset. An empty `CASHPILOT_ONCHAIN_URL_<CHAIN>` turns that chain off |
 
 ## Values
@@ -24,7 +24,7 @@ Every setting is an environment variable, declared once in the configuration sch
 - URLs: parsed as URLs. A user name, a password, a query and a fragment are allowed; logs and `check` hide all four, and show `<address hidden>` for a value they cannot take apart. `DOCKER_HOST` also accepts `unix`, `npipe`, `tcp` and `ssh` addresses.
 - An empty value means unset, so the default applies. Three exceptions keep their 3.x meaning: `CASHPILOT_UPGRADE_MODE` set to spaces keeps updates locked, an empty `CASHPILOT_ACTIVITY_ASN_URL` turns the network-name download off, and an empty `CASHPILOT_ONCHAIN_URL_<CHAIN>` turns that chain's lookups off.
 - The version is built into each binary. `CASHPILOT_VERSION` is no longer read.
-- A bad value refuses the start only where 3.x crashed on it, for a key new in 4.x, or when a secret is not valid UTF-8, because ignoring it could put a stored, generated or default value in its place. Otherwise the start keeps the 3.x fallback and logs a warning. The error names the key and the value, never a secret: `CASHPILOT_COLLECT_INTERVAL: expected a whole number of minutes, got "6o" (from the environment)`.
+- A bad value refuses the start only where 3.x crashed on it, for a key new in 4.x, or when a secret that guards access or signs is not valid UTF-8, because ignoring it could put a stored, generated or default value in its place. An optional outbound secret that is not valid UTF-8, such as `CASHPILOT_TELEGRAM_BOT_TOKEN`, logs a warning and turns its feature off. Otherwise the start keeps the 3.x fallback and logs a warning. The error names the key and the value, never a secret: `CASHPILOT_COLLECT_INTERVAL: expected a whole number of minutes, got "6o" (from the environment)`.
 
 ## Server
 

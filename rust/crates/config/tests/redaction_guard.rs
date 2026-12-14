@@ -27,7 +27,7 @@ const REVIEWED: &[(&str, &[&str])] = &[
             "f.key.as_str()",
             "e.value.as_deref()",
             "f.message.as_str()",
-            "e.value.is_some() || (e.secret && !matches!(e.source, Source::Unset) && !e.rejected)",
+            "e.set()",
             "e.read_only",
             "e.rejected",
             "e.secret",

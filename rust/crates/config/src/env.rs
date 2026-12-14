@@ -24,6 +24,8 @@ pub enum Source {
     Off,
     /// The environment's value was rejected; the start uses the key's fallback.
     Fallback,
+    /// Not read, because another setting makes it moot.
+    Unused,
     Unset,
 }
 
@@ -51,6 +53,7 @@ impl Source {
             Self::Derived => "derived at start".into(),
             Self::Off => "environment, empty, so off".into(),
             Self::Fallback => "fallback for a rejected value".into(),
+            Self::Unused => "not read, because another setting decides".into(),
             Self::Unset => "unset".into(),
         }
     }
@@ -66,6 +69,7 @@ impl Source {
             Self::Derived => "derived",
             Self::Off => "off",
             Self::Fallback => "fallback",
+            Self::Unused => "unused",
             Self::Unset => "unset",
         }
     }
@@ -107,6 +111,8 @@ impl Env {
                 continue;
             };
             if relevant(&name) {
+                // The marker follows the last value given for the name.
+                env.not_utf8.remove(&name);
                 let value = value.into_string().unwrap_or_else(|raw| {
                     env.not_utf8.insert(name.clone());
                     format!("\u{FFFD}{}", raw.len())

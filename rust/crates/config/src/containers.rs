@@ -211,19 +211,34 @@ impl Mounts {
         }
         let proxy_bind_mounts: Vec<_> = binds.split(',').filter_map(bind).collect();
         let (mut kept, mut skipped) = (Vec::new(), false);
+        const EXPECTED: &str = "absolute folders without surrounding spaces";
         for entry in binds.split(',') {
             if !entry.trim().is_empty() && bind(entry).is_none() {
                 skipped = true;
-                ctx.invalid(
-                    "CASHPILOT_PROXY_BIND_MOUNTS",
-                    entry,
-                    "absolute folders without surrounding spaces",
-                );
+                // The worker trims each entry, so it still uses this one.
+                if bind(entry.trim()).is_some() {
+                    ctx.entry_read_apart(
+                        "CASHPILOT_PROXY_BIND_MOUNTS",
+                        entry,
+                        EXPECTED,
+                        "the socket proxy skips that entry, and the worker uses it trimmed",
+                    );
+                } else {
+                    ctx.invalid("CASHPILOT_PROXY_BIND_MOUNTS", entry, EXPECTED);
+                }
             } else if !entry.trim().is_empty() {
                 kept.push(entry);
             }
         }
-        if skipped {
+        // The worker's part of this list, as its candidates read it below.
+        let worker: Vec<_> = binds
+            .split(',')
+            .map(str::trim)
+            .filter(|entry| entry.starts_with('/'))
+            .collect();
+        if skipped && worker != kept {
+            ctx.kept_apart("CASHPILOT_PROXY_BIND_MOUNTS", &kept, &worker);
+        } else if skipped {
             ctx.kept("CASHPILOT_PROXY_BIND_MOUNTS", &kept, ",");
         }
         let (mut kept, mut skipped) = (Vec::new(), false);
