@@ -214,15 +214,14 @@ fn safe_data_dir_with_marker(
             dir.display()
         ));
     }
-    if let Some(home_dir) = home {
-        if same_path_normalized_for(dir, home_dir, TargetOs::current())
-            || paths_refer_to_same_existing_entry(dir, home_dir)?
-        {
-            return Err(format!(
-                "refusing to delete the user home folder: {}",
-                dir.display()
-            ));
-        }
+    if let Some(home_dir) = home
+        && (same_path_normalized_for(dir, home_dir, TargetOs::current())
+            || paths_refer_to_same_existing_entry(dir, home_dir)?)
+    {
+        return Err(format!(
+            "refusing to delete the user home folder: {}",
+            dir.display()
+        ));
     }
     if require_marker && dir.exists() {
         let has_config = dir.join("config.json").is_file();
