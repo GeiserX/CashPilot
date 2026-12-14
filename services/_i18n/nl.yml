@@ -1081,12 +1081,15 @@ honeygain.docker.env.HONEYGAIN_DEVICE_NAME.description:
 honeygain.earnings.notes:
   text: "Verschilt per locatie. IP-adressen in de VS/EU verdienen meer. Max. 10 apparaten per account."
   source: "63596c227cd4"
+honeygain.payment.minimum_payout:
+  text: "$20 (Honeygain-modus / PayPal); $0,50 via JumpTask ($1 eerste uitbetaling)"
+  source: "1e567b42329d"
 honeygain.payment.frequency:
   text: "Op aanvraag"
   source: "be820103712e"
 honeygain.cashout.notes:
-  text: "Minimum $20 (20.000 credits). Twee opties: PayPal via Tipalti, met ongeveer 15% kosten, of JumpTask-credits zonder kosten, uitbetaald in een JumpTask-wallet. Voor een aanvraag is een 6-cijferige code nodig die per e-mail wordt verstuurd. De eerste PayPal-uitbetaling blijft op \"waiting for details\" staan totdat je je bij Tipalti registreert via de link die ze je mailen. Die link werkt maar één keer, dus open hem wanneer je alles in één keer kunt afronden en je telefoon bij de hand hebt: nadat je een wachtwoord hebt ingesteld, laat Tipalti je een mobiel nummer per sms bevestigen (de codes verlopen binnen enkele minuten), en daarna vraagt het om je naam, adres, land en geboortedatum, en je PayPal-adres. Tipalti rekent $2.02 per betaling; kies USD om de valutaomrekeningskosten van 1.9-3% te vermijden. De betaling volgt binnen 2 werkdagen. Het saldo verdwijnt van je account zodra je de aanvraag doet, ook terwijl de uitbetaling op Tipalti wacht. Bij elke volgende Tipalti-login wordt een nieuwe sms-code verstuurd, tenzij je de optie aanvinkt om het apparaat 30 dagen te onthouden. In oktober 2026 vroeg Tipalti een ontvanger in Spanje niet om een belastingformulier."
-  source: "553463d96535"
+  text: "Twee modi met aparte minima. In Honeygain-modus is het minimum $20 (20.000 credits), uitbetaald naar PayPal via Tipalti (ongeveer 15% kosten) of overgezet naar JumpTask. In JumpTask-modus worden inkomsten opgebouwd als JumpTask-credits tegen een vaste koers (1.000 credits = $1,00) zonder overdrachtskosten van Honeygain en uitbetaald via GIFQ (redeem.gifq.com) als cadeaubonnen, prepaid-wallets of crypto (Bitcoin, Ethereum, Tron, USDC) vanaf $0,50 ($1 voor de eerste uitbetaling; sommige opties hanteren een hoger minimum). Voor een aanvraag is een 6-cijferige code nodig die per e-mail wordt verstuurd. De eerste PayPal-uitbetaling blijft op \"waiting for details\" staan totdat je je bij Tipalti registreert via de link die ze je mailen. Die link werkt maar één keer, dus open hem wanneer je alles in één keer kunt afronden en je telefoon bij de hand hebt: nadat je een wachtwoord hebt ingesteld, laat Tipalti je een mobiel nummer per sms bevestigen (de codes verlopen binnen enkele minuten), en daarna vraagt het om je naam, adres, land en geboortedatum, en je PayPal-adres. Tipalti rekent $2.02 per betaling; kies USD om de valutaomrekeningskosten van 1.9-3% te vermijden. De betaling volgt binnen 2 werkdagen. Het saldo verdwijnt van je account zodra je de aanvraag doet, ook terwijl de uitbetaling op Tipalti wacht. Bij elke volgende Tipalti-login wordt een nieuwe sms-code verstuurd, tenzij je de optie aanvinkt om het apparaat 30 dagen te onthouden. In oktober 2026 vroeg Tipalti een ontvanger in Spanje niet om een belastingformulier."
+  source: "f8a2f1546e0b"
 honeygain.payout.notes:
   text: "Het saldo wordt door Honeygain aangehouden; opgenomen op aanvraag."
   source: "cd21f1bead11"
