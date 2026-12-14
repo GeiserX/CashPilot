@@ -24,7 +24,7 @@ Every setting is an environment variable, declared once in the configuration sch
 - URLs: parsed as URLs. A user name, a password, a query and a fragment are allowed; logs and `check` hide all four, and show `<address hidden>` for a value they cannot take apart. `DOCKER_HOST` also accepts `unix`, `npipe`, `tcp` and `ssh` addresses.
 - An empty value means unset, so the default applies. Three exceptions keep their 3.x meaning: `CASHPILOT_UPGRADE_MODE` set to spaces keeps updates locked, an empty `CASHPILOT_ACTIVITY_ASN_URL` turns the network-name download off, and an empty `CASHPILOT_ONCHAIN_URL_<CHAIN>` turns that chain's lookups off.
 - The version is built into each binary. `CASHPILOT_VERSION` is no longer read.
-- A bad value refuses the start only where 3.x crashed on it, or for a key new in 4.x. Otherwise the start keeps the 3.x fallback and logs a warning. The error names the key and the value, never a secret: `CASHPILOT_COLLECT_INTERVAL: expected a whole number of minutes, got "6o" (from the environment)`.
+- A bad value refuses the start only where 3.x crashed on it, for a key new in 4.x, or when a secret is not valid UTF-8, because ignoring it could put a stored, generated or default value in its place. Otherwise the start keeps the 3.x fallback and logs a warning. The error names the key and the value, never a secret: `CASHPILOT_COLLECT_INTERVAL: expected a whole number of minutes, got "6o" (from the environment)`.
 
 ## Server
 
