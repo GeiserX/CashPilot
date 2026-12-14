@@ -143,12 +143,18 @@ impl Walker<'_> {
             .join("::")
     }
 
-    fn derives_debug(&self, attrs: &[syn::Attribute]) -> bool {
-        attrs.iter().any(|a| meta_derives_debug(&a.meta))
+    fn derives_debug(&mut self, attrs: &[syn::Attribute]) -> bool {
+        let mut found = false;
+        for a in attrs {
+            if self.meta_derives_debug(&a.meta) {
+                found = true;
+            }
+        }
+        found
     }
 
     fn item(&mut self, attrs: &[syn::Attribute], ident: &syn::Ident) {
-        let name = self.path(&ident.to_string());
+        let name = self.path(&unraw(ident));
         self.out.defined.insert(name.clone());
         if self.derives_debug(attrs) {
             self.out.types.insert(name);
@@ -158,7 +164,7 @@ impl Walker<'_> {
     fn check_use_tree(&mut self, prefix: &mut Vec<String>, tree: &syn::UseTree) {
         match tree {
             syn::UseTree::Path(p) => {
-                prefix.push(p.ident.to_string());
+                prefix.push(unraw(&p.ident));
                 self.check_use_tree(prefix, &p.tree);
                 prefix.pop();
             }
@@ -168,11 +174,13 @@ impl Walker<'_> {
                 }
             }
             syn::UseTree::Rename(r) => {
-                let ident = r.ident.to_string();
-                let is_debug = ident == "Debug";
-                let is_fmt = ident == "fmt"
-                    || (ident == "self" && prefix.last().is_some_and(|s| s == "fmt"));
-                if is_debug || is_fmt {
+                let ident = unraw(&r.ident);
+                let target = if ident == "self" {
+                    prefix.last().map(String::as_str).unwrap_or("")
+                } else {
+                    ident.as_str()
+                };
+                if matches!(target, "Debug" | "fmt") {
                     let line = r.span().start().line;
                     let orig = if ident == "self" {
                         prefix.join("::")
@@ -183,69 +191,230 @@ impl Walker<'_> {
                     };
                     self.out.renames.push(format!(
                         "{}:{line}: renames `{orig}` as `{}`",
-                        self.file, r.rename
+                        self.file,
+                        unraw(&r.rename)
                     ));
                 }
             }
             syn::UseTree::Name(_) | syn::UseTree::Glob(_) => {}
         }
     }
-}
 
-fn meta_derives_debug(meta: &syn::Meta) -> bool {
-    let syn::Meta::List(list) = meta else {
-        return false;
-    };
-    if list.path.is_ident("derive") {
-        list.parse_args_with(
-            syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
-        )
-        .is_ok_and(|paths| paths.iter().any(|p| last(p) == "Debug"))
-    } else if list.path.is_ident("cfg_attr") {
-        list.parse_args_with(
-            syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
-        )
-        .is_ok_and(|metas| metas.iter().skip(1).any(meta_derives_debug))
-    } else {
+    fn meta_derives_debug(&mut self, meta: &syn::Meta) -> bool {
+        let syn::Meta::List(list) = meta else {
+            return false;
+        };
+        if path_is_ident(&list.path, "derive") {
+            match list.parse_args_with(
+                syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
+            ) {
+                Ok(paths) => paths.iter().any(|p| last(p) == "Debug"),
+                Err(err) => {
+                    let line = list.span().start().line;
+                    self.out
+                        .unwalked
+                        .push(format!("{}:{line}: unparseable `derive`: {err}", self.file));
+                    false
+                }
+            }
+        } else if path_is_ident(&list.path, "cfg_attr") {
+            match parse_cfg_attr_metas(list) {
+                Ok(metas) => {
+                    let mut found = false;
+                    for m in &metas {
+                        if self.meta_derives_debug(m) {
+                            found = true;
+                        }
+                    }
+                    found
+                }
+                Err(err) => {
+                    let line = list.span().start().line;
+                    self.out.unwalked.push(format!(
+                        "{}:{line}: unparseable `cfg_attr`: {err}",
+                        self.file
+                    ));
+                    false
+                }
+            }
+        } else {
+            false
+        }
+    }
+
+    fn meta_has_path_attr(&mut self, meta: &syn::Meta) -> bool {
+        if path_is_ident(meta.path(), "path") {
+            return true;
+        }
+        if let syn::Meta::List(list) = meta
+            && path_is_ident(&list.path, "cfg_attr")
+        {
+            return match parse_cfg_attr_metas(list) {
+                Ok(metas) => {
+                    let mut found = false;
+                    for m in &metas {
+                        if self.meta_has_path_attr(m) {
+                            found = true;
+                        }
+                    }
+                    found
+                }
+                Err(err) => {
+                    let line = list.span().start().line;
+                    self.out.unwalked.push(format!(
+                        "{}:{line}: unparseable `cfg_attr` on `mod`: {err}",
+                        self.file
+                    ));
+                    false
+                }
+            };
+        }
         false
     }
+
+    fn scan_macro_tokens(&mut self, tokens: proc_macro2::TokenStream) {
+        let trees: Vec<proc_macro2::TokenTree> = tokens.into_iter().collect();
+        for (idx, tree) in trees.iter().enumerate() {
+            match tree {
+                proc_macro2::TokenTree::Ident(id) => {
+                    let name = unraw(id);
+                    if name == "include" {
+                        let line = id.span().start().line;
+                        self.out.unwalked.push(format!(
+                            "{}:{line}: macro body contains `include`",
+                            self.file
+                        ));
+                    } else if name == "use" {
+                        let mut end = trees.len();
+                        for (j, t) in trees.iter().enumerate().skip(idx + 1) {
+                            if matches!(t, proc_macro2::TokenTree::Punct(p) if p.as_char() == ';') {
+                                end = j;
+                                break;
+                            }
+                        }
+                        let use_stream: proc_macro2::TokenStream =
+                            trees[idx + 1..end].iter().cloned().collect();
+                        if let Some(line) = find_ident_line(use_stream, &["Debug", "fmt"]) {
+                            self.out.renames.push(format!(
+                                "{}:{line}: macro body has `use` naming `Debug` or `fmt`",
+                                self.file
+                            ));
+                        }
+                    } else if name == "as"
+                        && let Some(proc_macro2::TokenTree::Ident(next)) = trees.get(idx + 1)
+                        && matches!(unraw(next).as_str(), "Debug" | "fmt")
+                    {
+                        let line = next.span().start().line;
+                        self.out.renames.push(format!(
+                            "{}:{line}: macro body renames to `{}`",
+                            self.file,
+                            unraw(next)
+                        ));
+                    } else if matches!(name.as_str(), "Debug" | "fmt")
+                        && let Some(proc_macro2::TokenTree::Ident(next)) = trees.get(idx + 1)
+                        && unraw(next) == "as"
+                    {
+                        let line = id.span().start().line;
+                        self.out
+                            .renames
+                            .push(format!("{}:{line}: macro body renames `{name}`", self.file));
+                    }
+                }
+                proc_macro2::TokenTree::Punct(p) if p.as_char() == '#' => {
+                    let bracket_idx = if matches!(
+                        trees.get(idx + 1),
+                        Some(proc_macro2::TokenTree::Punct(bang)) if bang.as_char() == '!'
+                    ) {
+                        idx + 2
+                    } else {
+                        idx + 1
+                    };
+                    if let Some(proc_macro2::TokenTree::Group(g)) = trees.get(bracket_idx)
+                        && g.delimiter() == proc_macro2::Delimiter::Bracket
+                        && let Some(line) = find_ident_line(g.stream(), &["path"])
+                    {
+                        self.out.unwalked.push(format!(
+                            "{}:{line}: macro body contains `#[path = ...]`",
+                            self.file
+                        ));
+                    }
+                }
+                proc_macro2::TokenTree::Group(g) => {
+                    self.scan_macro_tokens(g.stream());
+                }
+                proc_macro2::TokenTree::Punct(_) | proc_macro2::TokenTree::Literal(_) => {}
+            }
+        }
+    }
 }
 
-fn meta_has_path_attr(meta: &syn::Meta) -> bool {
-    if meta.path().is_ident("path") {
-        return true;
+fn unraw(ident: &syn::Ident) -> String {
+    let name = ident.to_string();
+    name.strip_prefix("r#").unwrap_or(&name).to_owned()
+}
+
+fn path_is_ident(path: &syn::Path, want: &str) -> bool {
+    path.leading_colon.is_none()
+        && path.segments.len() == 1
+        && path.segments[0].arguments.is_none()
+        && unraw(&path.segments[0].ident) == want
+}
+
+fn parse_cfg_attr_metas(list: &syn::MetaList) -> syn::Result<Vec<syn::Meta>> {
+    list.parse_args_with(|input: syn::parse::ParseStream<'_>| {
+        while !input.is_empty() && !input.peek(syn::Token![,]) {
+            let _: proc_macro2::TokenTree = input.parse()?;
+        }
+        if input.is_empty() {
+            return Ok(Vec::new());
+        }
+        let _: syn::Token![,] = input.parse()?;
+        let metas =
+            syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated(input)?;
+        Ok(metas.into_iter().collect())
+    })
+}
+
+fn find_ident_line(tokens: proc_macro2::TokenStream, names: &[&str]) -> Option<usize> {
+    for tree in tokens {
+        match tree {
+            proc_macro2::TokenTree::Ident(id) => {
+                let name = unraw(&id);
+                if names.contains(&name.as_str()) {
+                    return Some(id.span().start().line);
+                }
+            }
+            proc_macro2::TokenTree::Group(g) => {
+                if let Some(line) = find_ident_line(g.stream(), names) {
+                    return Some(line);
+                }
+            }
+            proc_macro2::TokenTree::Punct(_) | proc_macro2::TokenTree::Literal(_) => {}
+        }
     }
-    if let syn::Meta::List(list) = meta
-        && list.path.is_ident("cfg_attr")
-    {
-        return list
-            .parse_args_with(
-                syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
-            )
-            .is_ok_and(|metas| metas.iter().skip(1).any(meta_has_path_attr));
-    }
-    false
+    None
 }
 
 fn last(path: &syn::Path) -> String {
     path.segments
         .last()
-        .map(|s| s.ident.to_string())
+        .map(|s| unraw(&s.ident))
         .unwrap_or_default()
 }
 
 impl<'ast> syn::visit::Visit<'ast> for Walker<'_> {
     fn visit_item_mod(&mut self, m: &'ast syn::ItemMod) {
         for attr in &m.attrs {
-            if meta_has_path_attr(&attr.meta) {
+            if self.meta_has_path_attr(&attr.meta) {
                 let line = attr.span().start().line;
                 self.out.unwalked.push(format!(
                     "{}:{line}: `#[path = ...]` on `mod {}`",
-                    self.file, m.ident
+                    self.file,
+                    unraw(&m.ident)
                 ));
             }
         }
-        self.module.push(m.ident.to_string());
+        self.module.push(unraw(&m.ident));
         syn::visit::visit_item_mod(self, m);
         self.module.pop();
     }
@@ -274,15 +443,11 @@ impl<'ast> syn::visit::Visit<'ast> for Walker<'_> {
         if let Some((_, trait_path, _)) = &i.trait_
             && last(trait_path) == "Debug"
         {
-            let generic = |name: &str| i.generics.type_params().any(|p| p.ident == name);
+            let generic = |name: &str| i.generics.type_params().any(|p| unraw(&p.ident) == name);
             match &*i.self_ty {
                 syn::Type::Path(t) if t.qself.is_none() && !generic(&last(&t.path)) => {
-                    let segments: Vec<_> = t
-                        .path
-                        .segments
-                        .iter()
-                        .map(|s| s.ident.to_string())
-                        .collect();
+                    let segments: Vec<_> =
+                        t.path.segments.iter().map(|s| unraw(&s.ident)).collect();
                     let name = match segments.first().map(String::as_str) {
                         Some("crate") => segments[1..].join("::"),
                         Some("self") => self.path(&segments[1..].join("::")),
@@ -307,11 +472,11 @@ impl<'ast> syn::visit::Visit<'ast> for Walker<'_> {
     }
 
     fn visit_item_macro(&mut self, i: &'ast syn::ItemMacro) {
-        if i.mac.path.is_ident("macro_rules")
+        if path_is_ident(&i.mac.path, "macro_rules")
             && let Some(name) = &i.ident
-            && i.mac.tokens.to_string().contains("Debug")
+            && find_ident_line(i.mac.tokens.clone(), &["Debug"]).is_some()
         {
-            self.out.macros.push(name.to_string());
+            self.out.macros.push(unraw(name));
         }
         syn::visit::visit_item_macro(self, i);
     }
@@ -324,6 +489,7 @@ impl<'ast> syn::visit::Visit<'ast> for Walker<'_> {
                 self.file
             ));
         }
+        self.scan_macro_tokens(m.tokens.clone());
         if last(&m.path) == "opaque_debug" {
             let types = m
                 .parse_body_with(
@@ -335,7 +501,7 @@ impl<'ast> syn::visit::Visit<'ast> for Walker<'_> {
                     self.module.join("::"),
                     path.segments
                         .iter()
-                        .map(|s| s.ident.to_string())
+                        .map(|s| unraw(&s.ident))
                         .collect::<Vec<_>>()
                         .join("::"),
                 ));
@@ -661,6 +827,197 @@ fn the_debug_discovery_refuses_path_mods_and_include() {
             debugs.unwalked.is_empty(),
             "false positive for `{clean}`: {:?}",
             debugs.unwalked
+        );
+    }
+}
+
+#[test]
+fn the_debug_discovery_normalizes_raw_identifiers() {
+    let mut debugs = Debugs::default();
+    discover(
+        "planted.rs",
+        &["planted".to_owned()],
+        "#[r#cfg_attr(all(), derive(Debug))]\nstruct RawCfgAttr;\n#[r#derive(r#Debug)]\nstruct RawDerive;\n#[derive(Clone)]\nstruct NormalControl;",
+        &mut debugs,
+    );
+    assert!(
+        debugs.types.contains("planted::RawCfgAttr"),
+        "missed RawCfgAttr: {debugs:?}"
+    );
+    assert!(
+        debugs.types.contains("planted::RawDerive"),
+        "missed RawDerive: {debugs:?}"
+    );
+    assert!(
+        !debugs.types.contains("planted::NormalControl"),
+        "false positive NormalControl: {debugs:?}"
+    );
+
+    let mut debugs = Debugs::default();
+    discover(
+        "planted.rs",
+        &[],
+        "use std::fmt::r#Debug as D;\nstruct T;\nimpl D for T {}",
+        &mut debugs,
+    );
+    assert!(
+        debugs.renames.len() == 1 && debugs.renames[0].contains("planted.rs:1"),
+        "expected raw Debug rename at planted.rs:1, got {:?}",
+        debugs.renames
+    );
+
+    for (planted, expected_kind) in [
+        ("#[r#path = \"hidden.rs\"]\nmod hidden;", "path"),
+        ("r#include!(\"hidden.rs\");", "include!"),
+    ] {
+        let mut debugs = Debugs::default();
+        discover("planted.rs", &[], planted, &mut debugs);
+        assert!(
+            debugs.unwalked.len() == 1
+                && debugs.unwalked[0].contains("planted.rs:1")
+                && debugs.unwalked[0].contains(expected_kind),
+            "expected {expected_kind} at planted.rs:1 for `{planted}`, got {:?}",
+            debugs.unwalked
+        );
+    }
+}
+
+#[test]
+fn the_debug_discovery_refuses_self_rename_of_debug_and_fmt() {
+    for (planted, expected_loc) in [
+        (
+            "use std::fmt::Debug::{self as D};\nstruct X;\nimpl D for X {}",
+            "planted.rs:1",
+        ),
+        (
+            "use std::fmt::r#Debug::{self as D};\nstruct X;\nimpl D for X {}",
+            "planted.rs:1",
+        ),
+        (
+            "use core::fmt::{self as f};\nstruct X;\nimpl f::Debug for X {}",
+            "planted.rs:1",
+        ),
+    ] {
+        let mut debugs = Debugs::default();
+        discover("planted.rs", &[], planted, &mut debugs);
+        assert!(
+            debugs.renames.len() == 1 && debugs.renames[0].contains(expected_loc),
+            "expected rename at {expected_loc} for `{planted}`, got {:?}",
+            debugs.renames
+        );
+    }
+    let mut debugs = Debugs::default();
+    discover("planted.rs", &[], "use std::io::{self as io};", &mut debugs);
+    assert!(
+        debugs.renames.is_empty(),
+        "false positive for io self-rename: {:?}",
+        debugs.renames
+    );
+}
+
+#[test]
+fn the_debug_discovery_handles_bool_cfg_attr_predicates_and_fails_closed() {
+    let mut debugs = Debugs::default();
+    discover(
+        "planted.rs",
+        &["planted".to_owned()],
+        "#[cfg_attr(true, derive(Debug))]\nstruct BoolPred;\n#[cfg_attr(derive(Debug), allow(dead_code))]\nstruct PredicateOnly;",
+        &mut debugs,
+    );
+    assert!(
+        debugs.types.contains("planted::BoolPred"),
+        "missed BoolPred: {debugs:?}"
+    );
+    assert!(
+        !debugs.types.contains("planted::PredicateOnly"),
+        "false positive PredicateOnly: {debugs:?}"
+    );
+    assert!(debugs.unwalked.is_empty(), "{:?}", debugs.unwalked);
+
+    let mut debugs = Debugs::default();
+    discover(
+        "planted.rs",
+        &[],
+        "#[cfg_attr(true, path = \"../hidden.rs\")]\nmod hidden;",
+        &mut debugs,
+    );
+    assert!(
+        debugs.unwalked.len() == 1
+            && debugs.unwalked[0].contains("planted.rs:1")
+            && debugs.unwalked[0].contains("path"),
+        "expected path at planted.rs:1, got {:?}",
+        debugs.unwalked
+    );
+
+    let mut debugs = Debugs::default();
+    discover(
+        "planted.rs",
+        &["planted".to_owned()],
+        "#[cfg_attr(true, 123)]\nstruct Unparseable;",
+        &mut debugs,
+    );
+    assert!(
+        debugs.unwalked.len() == 1 && debugs.unwalked[0].contains("planted.rs:1"),
+        "expected fail-closed error at planted.rs:1, got {:?}",
+        debugs.unwalked
+    );
+}
+
+#[test]
+fn the_debug_discovery_refuses_hidden_shapes_in_macro_bodies() {
+    for (planted, expected_loc) in [
+        (
+            "macro_rules! load {\n    () => { include!(\"../hidden.rs\"); };\n}\nload!();",
+            "planted.rs:2",
+        ),
+        (
+            "macro_rules! load_mod {\n    () => { #[path = \"../hidden.rs\"] mod hidden; };\n}",
+            "planted.rs:2",
+        ),
+        (
+            "some_macro!(\n    r#include!(\"../hidden.rs\")\n);",
+            "planted.rs:2",
+        ),
+    ] {
+        let mut debugs = Debugs::default();
+        discover("planted.rs", &[], planted, &mut debugs);
+        assert!(
+            !debugs.unwalked.is_empty() && debugs.unwalked.iter().any(|u| u.contains(expected_loc)),
+            "expected unwalked failure at {expected_loc} for `{planted}`, got {:?}",
+            debugs.unwalked
+        );
+    }
+
+    for (planted, expected_loc) in [
+        (
+            "macro_rules! alias_debug {\n    () => { use std::fmt::Debug as D; };\n}",
+            "planted.rs:2",
+        ),
+        (
+            "macro_rules! alias_fmt {\n    () => { use core::fmt::{self as f}; };\n}",
+            "planted.rs:2",
+        ),
+    ] {
+        let mut debugs = Debugs::default();
+        discover("planted.rs", &[], planted, &mut debugs);
+        assert!(
+            !debugs.renames.is_empty() && debugs.renames.iter().any(|r| r.contains(expected_loc)),
+            "expected rename failure at {expected_loc} for `{planted}`, got {:?}",
+            debugs.renames
+        );
+    }
+
+    for clean in [
+        "macro_rules! ok { () => { const S: &str = include_str!(\"a.txt\"); const B: &[u8] = include_bytes!(\"a.bin\"); }; }",
+        "format!(\"{}\", shown_path(path));",
+    ] {
+        let mut debugs = Debugs::default();
+        discover("planted.rs", &[], clean, &mut debugs);
+        assert!(
+            debugs.unwalked.is_empty() && debugs.renames.is_empty(),
+            "false positive for `{clean}`: unwalked={:?}, renames={:?}",
+            debugs.unwalked,
+            debugs.renames
         );
     }
 }
