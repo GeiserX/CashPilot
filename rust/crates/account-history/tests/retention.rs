@@ -406,6 +406,12 @@ fn a_changed_row_on_an_intermediate_day_is_refused_and_rolled_back() {
             "node_sources",
             "grass",
         ),
+        (
+            // Every row of one group goes, so only the copy from before has it.
+            "DELETE FROM node_sources WHERE platform='grass'",
+            "node_sources",
+            "grass",
+        ),
     ];
     for (body, table, platform) in cases {
         db.execute_batch(&format!(
@@ -548,6 +554,34 @@ fn invalid_history_is_refused_and_rolled_back() {
         [],
     )
     .unwrap();
+    assert_eq!(rows(&db), before);
+
+    // Year 0 passes SQLite's date() round trip, but `replay` rejects it.
+    db.execute(
+        "UPDATE earnings SET date='0000-01-01' WHERE platform='grass' AND source='old'
+         AND date='1970-01-05'",
+        [],
+    )
+    .unwrap();
+    assert!(matches!(
+        refused(&mut db, CUTOFF),
+        RetainError::History(Error::InvalidHistory)
+    ));
+    db.execute(
+        "UPDATE earnings SET date='1970-01-05' WHERE date='0000-01-01'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(rows(&db), before);
+
+    // Another schema version is refused before anything is read or deleted,
+    // even when nothing would expire.
+    db.execute_batch("PRAGMA user_version=21").unwrap();
+    assert!(matches!(
+        refused(&mut db, Day::MIN),
+        RetainError::History(Error::UnsupportedSchema)
+    ));
+    db.execute_batch("PRAGMA user_version=22").unwrap();
     assert_eq!(rows(&db), before);
 
     // A kept close without a registration: the result does not load.
