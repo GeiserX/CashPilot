@@ -1152,8 +1152,10 @@ fn r1_cr6_finish_open_does_not_recreate_missing_db() {
         key_env: Some(key.as_base64()),
         ..Default::default()
     };
+    let lock = cashpilot_store_server::MigrateLock::try_acquire(dir.path()).unwrap();
     let resolved = ServerStore::resolve_key(dir.path(), &opts).unwrap();
     let verified = ServerStore::verify_key(dir.path(), &resolved, false).unwrap();
+    let backup = cashpilot_store_server::BackupOutcome::AlreadyExists;
     let upgrade = ServerStore::upgrade_schema(dir.path()).unwrap();
 
     // Remove the database between upgrade_schema and finish_open.
@@ -1161,7 +1163,8 @@ fn r1_cr6_finish_open_does_not_recreate_missing_db() {
     let _ = fs::remove_file(dir.path().join("cashpilot.db-wal"));
     let _ = fs::remove_file(dir.path().join("cashpilot.db-shm"));
 
-    let err = ServerStore::finish_open(dir.path(), resolved, verified, upgrade).unwrap_err();
+    let err = ServerStore::finish_open(dir.path(), lock, resolved, verified, backup, upgrade)
+        .unwrap_err();
     assert!(
         matches!(err, StoreError::Sqlite(_)),
         "finish_open on vanished DB must return Sqlite error, got {err:?}"
@@ -2076,8 +2079,10 @@ fn a22_p1_3_finish_open_rejects_replaced_database() {
         key_env: Some(fixture_key()),
         ..Default::default()
     };
+    let lock = cashpilot_store_server::MigrateLock::try_acquire(dir.path()).unwrap();
     let resolved = ServerStore::resolve_key(dir.path(), &opts).unwrap();
     let verify = ServerStore::verify_key(dir.path(), &resolved, false).unwrap();
+    let backup = cashpilot_store_server::BackupOutcome::AlreadyExists;
     let upgrade = ServerStore::upgrade_schema(dir.path()).unwrap();
 
     // Substitute a config-only DB stamped 888 with a plaintext row
@@ -2100,7 +2105,8 @@ fn a22_p1_3_finish_open_rejects_replaced_database() {
         .unwrap();
     }
 
-    let err = ServerStore::finish_open(dir.path(), resolved, verify, upgrade).unwrap_err();
+    let err =
+        ServerStore::finish_open(dir.path(), lock, resolved, verify, backup, upgrade).unwrap_err();
     assert!(
         matches!(err, StoreError::UnsupportedSchema(888)),
         "finish_open must reject substituted DB stamped 888, got {err:?}"
