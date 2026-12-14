@@ -95,3 +95,63 @@ fn local_permission_exposes_only_the_desktop_commands() {
         ]
     );
 }
+
+#[test]
+fn check_flag_handles_custom_data_dir_with_spaces_and_refuses_1x() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let spaced = tmp.path().join("My CashPilot Data");
+    std::fs::create_dir_all(&spaced).unwrap();
+
+    // Clean folder -> --check --json exits 0
+    let ok = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
+        .args(["--check", "--upgrade", "--json", "--data-dir"])
+        .arg(&spaced)
+        .output()
+        .unwrap();
+    assert_eq!(ok.status.code(), Some(0));
+    let parsed: Value = serde_json::from_slice(&ok.stdout).unwrap();
+    assert_eq!(parsed["exitCode"], 0);
+    assert_eq!(parsed["appDir"], spaced.display().to_string());
+
+    // Desktop 1.x config.json -> --check exits 1
+    std::fs::write(
+        spaced.join("config.json"),
+        r#"{"firstRunComplete":true,"fleetApiKey":"","mode":"lead"}"#,
+    )
+    .unwrap();
+    let refused = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
+        .args(["--check", "--upgrade", "--json", "--data-dir"])
+        .arg(&spaced)
+        .output()
+        .unwrap();
+    assert_eq!(refused.status.code(), Some(1));
+    let parsed_refused: Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert_eq!(parsed_refused["exitCode"], 1);
+}
+
+#[test]
+fn macvm_and_vm_guard_flags_are_dispatched_before_gui() {
+    let macvm = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
+        .args(["--macvm", "daemon"])
+        .output()
+        .unwrap();
+    assert_eq!(macvm.status.code(), Some(2));
+    let stderr = String::from_utf8(macvm.stderr).unwrap();
+    assert!(stderr.contains("root"), "{stderr}");
+
+    let guard = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
+        .args([
+            "--vm-guard",
+            r"C:\ProgramData\CashPilot\SecureVM",
+            "--once",
+            "boot",
+        ])
+        .output()
+        .unwrap();
+    #[cfg(not(target_os = "windows"))]
+    {
+        assert_eq!(guard.status.code(), Some(2));
+        let gerr = String::from_utf8(guard.stderr).unwrap();
+        assert!(gerr.contains("only supported on Windows"), "{gerr}");
+    }
+}

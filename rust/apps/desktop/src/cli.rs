@@ -1,8 +1,10 @@
 use std::ffi::OsStr;
+use std::path::PathBuf;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Launch {
     pub resume_setup: bool,
+    pub data_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -10,29 +12,43 @@ pub enum Command {
     Window(Launch),
     #[cfg(feature = "headless")]
     Disposable,
+    Daemon {
+        data_dir: Option<PathBuf>,
+    },
+    Check {
+        upgrade: bool,
+        json: bool,
+        data_dir: Option<PathBuf>,
+    },
+    UninstallCleanup {
+        remove_earners: bool,
+        delete_data: bool,
+        data_dir: Option<PathBuf>,
+    },
+    MacVm {
+        role: String,
+        args: Vec<String>,
+    },
+    VmGuard {
+        dir: String,
+        once: Option<String>,
+    },
 }
 
-// Only a new process may opt in. The single-instance callback uses route()
-// directly and must reject the pair even when both features are enabled.
-pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Command, &'static str> {
-    #[cfg(feature = "headless")]
-    let args: Vec<_> = args.into_iter().collect();
-    #[cfg(feature = "headless")]
-    if let [first, second] = args.as_slice()
-        && matches!(
-            (first.as_ref().to_str(), second.as_ref().to_str()),
-            (Some("--daemon"), Some("--disposable")) | (Some("--disposable"), Some("--daemon"))
-        )
-    {
-        return Ok(Command::Disposable);
-    }
-    route(args).map(Command::Window)
-}
-
-// main.go dispatches in this order, independent of the order of flags.
-// Only fixed names ever reach diagnostics. No paths, role arguments or
-// unrecognized launcher arguments are returned to the caller.
+// Service roles not yet implemented in Desktop 3.0. Only fixed names ever
+// reach diagnostics: no paths, role arguments or unrecognized launcher
+// arguments are returned to the caller.
 const UNSUPPORTED: &[&str] = &[
+    "vm-inspect",
+    "vm-setup",
+    "vm-remove",
+    "vm-earner-password",
+    "disposable",
+];
+
+// Single-instance callback flags that must never fall through to a GUI window.
+#[cfg(any(feature = "gui", test))]
+const NON_WINDOW_FLAGS: &[&str] = &[
     "macvm",
     "vm-inspect",
     "vm-guard",
@@ -41,32 +57,256 @@ const UNSUPPORTED: &[&str] = &[
     "vm-earner-password",
     "uninstall-cleanup",
     "daemon",
+    "check",
     "once",
     "remove-earners",
     "delete-data",
     "disposable",
 ];
 
-pub fn route(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Launch, &'static str> {
+/// Parse process arguments into a Desktop CLI command.
+/// Only a new process may opt into headless/service roles; the single-instance
+/// callback uses `route()` directly and rejects them.
+pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Command, &'static str> {
+    let raw: Vec<String> = args
+        .into_iter()
+        .map(|a| a.as_ref().to_string_lossy().into_owned())
+        .collect();
+
+    // Exact disposable pair (existing headless CI contract).
+    #[cfg(feature = "headless")]
+    if let [first, second] = raw.as_slice()
+        && matches!(
+            (first.as_str(), second.as_str()),
+            ("--daemon", "--disposable") | ("--disposable", "--daemon")
+        )
+    {
+        return Ok(Command::Disposable);
+    }
+
+    // `--macvm <role> [role flags...]` is parsed before app flags (Go main.go:48-50).
+    if let Some(first) = raw.first()
+        && (first == "--macvm" || first == "-macvm")
+    {
+        let Some(role) = raw.get(1) else {
+            return Err("macvm");
+        };
+        return Ok(Command::MacVm {
+            role: role.clone(),
+            args: raw[2..].to_vec(),
+        });
+    }
+
     let mut launch = Launch::default();
-    let mut requested = [false; UNSUPPORTED.len()];
+    let mut daemon = false;
+    let mut check = false;
+    let mut upgrade = false;
+    let mut json = false;
+    let mut uninstall = false;
+    let mut remove_earners = false;
+    let mut delete_data = false;
+    let mut vm_guard: Option<String> = None;
+    let mut once: Option<String> = None;
+    let mut unsupported_hit: Option<&'static str> = None;
     let mut positional = false;
-    for arg in args {
-        let arg = arg.as_ref().to_string_lossy();
+
+    let mut i = 0;
+    while i < raw.len() {
+        let arg = &raw[i];
         if arg == "--" {
             positional = true;
+            i += 1;
             continue;
         }
         let Some(flag) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) else {
+            i += 1;
+            continue;
+        };
+        let (name, value) = match flag.split_once('=') {
+            Some((k, v)) => (k, Some(v)),
+            None => (flag, None),
+        };
+        if positional && name != "disposable" {
+            i += 1;
+            continue;
+        }
+
+        let enabled = !matches!(value, Some("0" | "f" | "F" | "false" | "False" | "FALSE"));
+
+        match name {
+            "resume-setup" => {
+                if enabled
+                    && !matches!(
+                        value,
+                        None | Some("1" | "t" | "T" | "true" | "True" | "TRUE")
+                    )
+                {
+                    return Err("resume-setup");
+                }
+                launch.resume_setup = enabled;
+            }
+            "data-dir" => {
+                let dir = if let Some(v) = value {
+                    v.to_owned()
+                } else {
+                    i += 1;
+                    let Some(next) = raw.get(i) else {
+                        return Err("data-dir");
+                    };
+                    next.clone()
+                };
+                if dir.trim().is_empty() {
+                    return Err("data-dir");
+                }
+                launch.data_dir = Some(PathBuf::from(dir));
+            }
+            "daemon" => {
+                if !matches!(
+                    value,
+                    None | Some(
+                        "1" | "t"
+                            | "T"
+                            | "true"
+                            | "True"
+                            | "TRUE"
+                            | "0"
+                            | "f"
+                            | "F"
+                            | "false"
+                            | "False"
+                            | "FALSE"
+                    )
+                ) {
+                    return Err("daemon");
+                }
+                daemon = enabled;
+            }
+            "check" => {
+                check = enabled;
+            }
+            "upgrade" => {
+                upgrade = enabled;
+            }
+            "json" => {
+                json = enabled;
+            }
+            "uninstall-cleanup" => {
+                uninstall = enabled;
+            }
+            "remove-earners" => {
+                remove_earners = enabled;
+            }
+            "delete-data" => {
+                delete_data = enabled;
+            }
+            "vm-guard" => {
+                let dir = if let Some(v) = value {
+                    v.to_owned()
+                } else {
+                    i += 1;
+                    let Some(next) = raw.get(i) else {
+                        return Err("vm-guard");
+                    };
+                    next.clone()
+                };
+                vm_guard = Some(dir);
+            }
+            "once" => {
+                let val = if let Some(v) = value {
+                    v.to_owned()
+                } else {
+                    i += 1;
+                    let Some(next) = raw.get(i) else {
+                        return Err("once");
+                    };
+                    next.clone()
+                };
+                once = Some(val);
+            }
+            "macvm" => {
+                return Err("macvm");
+            }
+            other => {
+                if let Some(&mode) = UNSUPPORTED.iter().find(|&&m| m == other) {
+                    unsupported_hit.get_or_insert(mode);
+                }
+            }
+        }
+        i += 1;
+    }
+
+    if let Some(mode) = unsupported_hit {
+        return Err(mode);
+    }
+
+    // Dispatch order matches Go main.go:78-101.
+    if let Some(dir) = vm_guard {
+        if dir.trim().is_empty() {
+            return Err("vm-guard");
+        }
+        return Ok(Command::VmGuard { dir, once });
+    }
+    if once.is_some() {
+        return Err("once");
+    }
+    if uninstall {
+        return Ok(Command::UninstallCleanup {
+            remove_earners,
+            delete_data,
+            data_dir: launch.data_dir,
+        });
+    }
+    if remove_earners {
+        return Err("remove-earners");
+    }
+    if delete_data {
+        return Err("delete-data");
+    }
+    if check {
+        return Ok(Command::Check {
+            upgrade,
+            json,
+            data_dir: launch.data_dir,
+        });
+    }
+    if daemon {
+        return Ok(Command::Daemon {
+            data_dir: launch.data_dir,
+        });
+    }
+
+    Ok(Command::Window(launch))
+}
+
+/// Route arguments delivered to an already-running GUI window via single-instance.
+/// Rejects every headless/service role so it can never fall through to a GUI window.
+#[cfg(any(feature = "gui", test))]
+pub fn route(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Launch, &'static str> {
+    let raw: Vec<String> = args
+        .into_iter()
+        .map(|a| a.as_ref().to_string_lossy().into_owned())
+        .collect();
+    let mut launch = Launch::default();
+    let mut requested = [false; NON_WINDOW_FLAGS.len()];
+    let mut positional = false;
+    let mut i = 0;
+    while i < raw.len() {
+        let arg = &raw[i];
+        if arg == "--" {
+            positional = true;
+            i += 1;
+            continue;
+        }
+        let Some(flag) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) else {
+            i += 1;
             continue;
         };
         let (name, value) = match flag.split_once('=') {
             Some((key, value)) => (key, Some(value)),
             None => (flag, None),
         };
-        // A separator is an extra argument too. Never let it turn a
-        // malformed disposable invocation into an ordinary GUI launch.
         if positional && name != "disposable" {
+            i += 1;
             continue;
         }
         let enabled = !matches!(value, Some("0" | "f" | "F" | "false" | "False" | "FALSE"));
@@ -80,18 +320,31 @@ pub fn route(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Launch
                 return Err("resume-setup");
             }
             launch.resume_setup = enabled;
-        } else if let Some(index) = UNSUPPORTED.iter().position(|&mode| mode == name) {
-            // A missing operand or malformed request must still stay headless.
+        } else if name == "data-dir" {
+            let dir = if let Some(v) = value {
+                v.to_owned()
+            } else {
+                i += 1;
+                let Some(next) = raw.get(i) else {
+                    return Err("data-dir");
+                };
+                next.clone()
+            };
+            if dir.trim().is_empty() {
+                return Err("data-dir");
+            }
+            launch.data_dir = Some(PathBuf::from(dir));
+        } else if let Some(index) = NON_WINDOW_FLAGS.iter().position(|&mode| mode == name) {
             requested[index] = match name {
                 "daemon" | "uninstall-cleanup" | "vm-earner-password" | "remove-earners"
-                | "delete-data" => enabled,
+                | "delete-data" | "check" => enabled,
                 _ => true,
             };
         }
-        // Finder and other launchers supply unrelated arguments such as -psn_….
+        i += 1;
     }
     if let Some(index) = requested.iter().position(|&active| active) {
-        return Err(UNSUPPORTED[index]);
+        return Err(NON_WINDOW_FLAGS[index]);
     }
     Ok(launch)
 }
@@ -106,7 +359,7 @@ mod tests {
             #[cfg(feature = "headless")]
             assert_eq!(command(args), Ok(Command::Disposable));
             #[cfg(not(feature = "headless"))]
-            assert_eq!(command(args), Err("daemon"));
+            assert_eq!(command(args), Err("disposable"));
             assert_eq!(route(args), Err("daemon"));
         }
         for args in [
@@ -127,10 +380,6 @@ mod tests {
         ] {
             assert!(command(args.split_whitespace()).is_err(), "{args}");
         }
-        for mode in UNSUPPORTED {
-            let flag = format!("--{mode}");
-            assert!(command(["--daemon", "--disposable", &flag]).is_err());
-        }
     }
 
     #[test]
@@ -145,39 +394,96 @@ mod tests {
             assert_eq!(route(args), Ok(Launch::default()));
         }
         for flag in ["-resume-setup", "--resume-setup", "--resume-setup=true"] {
-            assert_eq!(route(["-psn_1", flag]), Ok(Launch { resume_setup: true }));
+            assert_eq!(
+                route(["-psn_1", flag]),
+                Ok(Launch {
+                    resume_setup: true,
+                    data_dir: None,
+                })
+            );
             assert_eq!(
                 command(["-psn_1", flag]),
-                Ok(Command::Window(Launch { resume_setup: true }))
+                Ok(Command::Window(Launch {
+                    resume_setup: true,
+                    data_dir: None,
+                }))
             );
         }
         assert_eq!(route(["--resume-setup=bad"]), Err("resume-setup"));
     }
 
     #[test]
-    fn service_roles_and_modifiers_never_fall_through_to_a_window() {
+    fn b17c_supported_flags_and_windows_paths_with_spaces() {
+        let win_path = r"C:\Users\Jane Doe\My CashPilot Data";
+        assert_eq!(
+            command(["--daemon", "--data-dir", win_path]),
+            Ok(Command::Daemon {
+                data_dir: Some(PathBuf::from(win_path)),
+            })
+        );
+        assert_eq!(
+            command([
+                "--uninstall-cleanup",
+                "--remove-earners",
+                "--delete-data",
+                "--data-dir",
+                win_path,
+            ]),
+            Ok(Command::UninstallCleanup {
+                remove_earners: true,
+                delete_data: true,
+                data_dir: Some(PathBuf::from(win_path)),
+            })
+        );
+        assert_eq!(
+            command(["--macvm", "daemon"]),
+            Ok(Command::MacVm {
+                role: "daemon".to_owned(),
+                args: vec![],
+            })
+        );
+        assert_eq!(
+            command([
+                "--vm-guard",
+                r"C:\ProgramData\CashPilot\SecureVM",
+                "--once",
+                "boot"
+            ]),
+            Ok(Command::VmGuard {
+                dir: r"C:\ProgramData\CashPilot\SecureVM".to_owned(),
+                once: Some("boot".to_owned()),
+            })
+        );
+        assert_eq!(
+            command(["--check", "--upgrade", "--json", "--data-dir", win_path]),
+            Ok(Command::Check {
+                upgrade: true,
+                json: true,
+                data_dir: Some(PathBuf::from(win_path)),
+            })
+        );
+        // Single-instance route() still rejects every service/headless flag
+        for args in [
+            vec!["--daemon"],
+            vec!["--uninstall-cleanup"],
+            vec!["--macvm", "daemon"],
+            vec!["--vm-guard", "folder"],
+            vec!["--check"],
+        ] {
+            assert!(route(args).is_err());
+        }
+    }
+
+    #[test]
+    fn unsupported_roles_and_bare_modifiers_never_fall_through() {
         for (args, mode) in [
-            (vec!["--macvm", "daemon"], "macvm"),
-            (vec!["--macvm", "install", "--daemon"], "macvm"),
-            (vec!["--macvm", "remove"], "macvm"),
             (vec!["--vm-inspect=desired.json"], "vm-inspect"),
-            (vec!["-vm-guard", "folder", "--once", "boot"], "vm-guard"),
             (vec!["--vm-setup", "params.json"], "vm-setup"),
             (vec!["--vm-remove", "folder"], "vm-remove"),
             (vec!["--vm-earner-password"], "vm-earner-password"),
-            (
-                vec!["-uninstall-cleanup", "--remove-earners", "--delete-data"],
-                "uninstall-cleanup",
-            ),
-            (vec!["--daemon"], "daemon"),
-            (vec!["-daemon"], "daemon"),
             (vec!["--once", "pass"], "once"),
             (vec!["--remove-earners"], "remove-earners"),
             (vec!["--delete-data"], "delete-data"),
-            (
-                vec!["--resume-setup", "--daemon", "--vm-inspect"],
-                "vm-inspect",
-            ),
             (vec!["-psn_1", "--vm-guard="], "vm-guard"),
         ] {
             assert_eq!(command(&args), Err(mode));
