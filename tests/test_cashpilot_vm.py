@@ -32,29 +32,34 @@ needs_flock = pytest.mark.skipif(shutil.which("flock") is None, reason="the link
 # box. Every bash a test starts sources this first (BASH_ENV), and PATH has a
 # kill and a pkill that do the same. A signal goes only to a process of this
 # test: a live one with the test's token in its environment, or below one
-# that has it (a child that changed its user cannot show its environment);
-# or one that is gone and was started after the test began (a test's
-# cleanup kills its stand-ins whether or not they are still there), which a
-# made-up PID never is. pkill only with -P and a parent of this test.
-# Anything else gets no signal: the call goes to the test's log, and the
-# test fails. kill -0 and kill -l send nothing. A test that needs a kill of
-# a made-up PID stubs kill itself.
+# that has it (a child that changed its user cannot show its environment).
+# A PID that is gone counts only when this test said it started it
+# (cpvm_spawned), the guard saw it alive as the test's before, or it is the
+# calling shell's own last background job ($!); a made-up PID never is. pkill only with one numeric -P of this test, and never
+# inverted. Anything else gets no signal: the call goes to the test's log,
+# and the test fails. kill -0 and kill -l send nothing. A test that needs a
+# kill of a made-up PID stubs kill itself.
 _KILL_GUARD = r"""
 if [ "${CASHPILOT_VM_TEST:-}" = 1 ]; then
+cpvm_spawned() {
+  local p
+  for p in "$@"; do printf '%s\n' "$p" >>"$CPVM_KILL_SEEN"; done
+}
 cpvm_guard_own() {
   local p=$1 st i
   [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] || return 1
   for ((i = 0; i < 64; i++)); do
     if ! read -r st 2>/dev/null <"/proc/$p/stat"; then
       # The PID asked about is gone. An ancestor that went proves nothing.
-      [ "$i" = 0 ] && [ "$p" -ge "$CPVM_TEST_PID_FLOOR" ]
+      [ "$i" = 0 ] && { [ "$1" = "${!:-}" ] || grep -qxF "$1" "$CPVM_KILL_SEEN" 2>/dev/null; }
       return
     fi
-    st=${st##*) }
-    [ "$i" != 0 ] || [ "${st%% *}" != Z ] || return 0
-    grep -qzxF "CPVM_TEST_TOKEN=$CPVM_TEST_TOKEN" "/proc/$p/environ" 2>/dev/null && return 0
+    if grep -qzxF "CPVM_TEST_TOKEN=$CPVM_TEST_TOKEN" "/proc/$p/environ" 2>/dev/null; then
+      cpvm_spawned "$1"
+      return 0
+    fi
     # Up from the parent read with the state, even if this one ends now.
-    st=${st#* }; p=${st%% *}
+    st=${st##*) }; st=${st#* }; p=${st%% *}
     [ "$p" -gt 1 ] || return 1
   done
   return 1
@@ -64,36 +69,39 @@ cpvm_guard_refuse() {
   printf 'test guard: refused "%s": not a process of this test\n' "$*" >&2
   return 1
 }
+# kill [-s SIG | -n NUM | -SIG] [--] TARGET...: one signal at most, and
+# every word after it a target, a negative one (a process group) too.
 kill() {
-  local a end=0 skip=0 sig0=0 targets=()
-  for a in "$@"; do
-    if [ "$skip" = 1 ]; then skip=0; [ "$a" != 0 ] || sig0=1; continue; fi
-    if [ "$end" = 0 ]; then
-      case "$a" in
-        --) end=1; continue ;;
-        -l | -L) builtin kill "$@"; return ;;
-        -0) sig0=1; continue ;;
-        -s | -n) skip=1; continue ;;
-        -*) continue ;;
-      esac
-    fi
-    targets+=("$a")
+  local args=("$@") i=0 sig0=0 a
+  case "${1:-}" in -l | -L) builtin kill "$@"; return ;; esac
+  case "${1:-}" in
+    -s | -n) [ "${2:-}" != 0 ] || sig0=1; i=2 ;;
+    -0) sig0=1; i=1 ;;
+    --) ;;
+    -*) i=1 ;;
+  esac
+  [ "${args[i]:-}" != -- ] || i=$((i + 1))
+  if [ "$i" -ge "${#args[@]}" ]; then cpvm_guard_refuse "kill $*"; return 1; fi
+  for a in "${args[@]:i}"; do
+    case "$a" in %*) continue ;; esac
+    if [ "$sig0" = 1 ]; then cpvm_guard_own "$a" || true; continue; fi
+    cpvm_guard_own "$a" || { cpvm_guard_refuse "kill $*"; return 1; }
   done
-  if [ "$sig0" = 0 ]; then
-    for a in "${targets[@]}"; do
-      case "$a" in %*) continue ;; esac
-      cpvm_guard_own "$a" || { cpvm_guard_refuse "kill $*"; return 1; }
-    done
-  fi
   builtin kill "$@"
 }
 pkill() {
-  local a parent="" next=0
+  local a next=0 parents=0 parent=""
   for a in "$@"; do
-    if [ "$next" = 1 ]; then parent=$a; break; fi
-    [ "$a" != -P ] || next=1
+    if [ "$next" = 1 ]; then parent=$a; parents=$((parents + 1)); next=0; continue; fi
+    case "$a" in
+      -P | --parent) next=1 ;;
+      -P?* | --parent=*) parent=${a#-P}; parent=${parent#--parent=}; parents=$((parents + 1)) ;;
+      --inverse) cpvm_guard_refuse "pkill $*"; return 1 ;;
+      --*) ;;
+      -*v*) cpvm_guard_refuse "pkill $*"; return 1 ;;
+    esac
   done
-  if [ -n "$parent" ] && cpvm_guard_own "$parent" && [ -d "/proc/$parent" ]; then
+  if [ "$parents" = 1 ] && cpvm_guard_own "$parent"; then
     "$CPVM_REAL_PKILL" "$@"
     return
   fi
@@ -116,13 +124,12 @@ def _no_signal_leaves_the_test(tmp_path_factory, monkeypatch):
         shim.chmod(0o755)
     log = guard_dir / "refused"
     log.touch()
-    # Every process this test starts gets a PID above this one, until the
-    # PIDs wrap.
-    floor = subprocess.run(["sh", "-c", "echo $$"], capture_output=True, text=True, check=True).stdout.strip()
+    seen = guard_dir / "seen"
+    seen.touch()
     monkeypatch.setenv("CASHPILOT_VM_TEST", "1")
     monkeypatch.setenv("BASH_ENV", str(guard))
     monkeypatch.setenv("CPVM_TEST_TOKEN", uuid.uuid4().hex)
-    monkeypatch.setenv("CPVM_TEST_PID_FLOOR", floor)
+    monkeypatch.setenv("CPVM_KILL_SEEN", str(seen))
     monkeypatch.setenv("CPVM_KILL_LOG", str(log))
     monkeypatch.setenv("CPVM_REAL_PKILL", shutil.which("pkill") or "/bin/false")
     monkeypatch.setenv("PATH", f"{shims}{os.pathsep}{os.environ.get('PATH', '')}")
@@ -133,27 +140,85 @@ def _no_signal_leaves_the_test(tmp_path_factory, monkeypatch):
 
 @pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
 def test_the_kill_guard_signals_only_the_tests_own_processes(tmp_path):
-    # The guard's own red: PID 1 is never the test's, and a made-up PID that
-    # is not there is below every PID of the test. Neither gets a signal, and
-    # both are logged. The test's own child gets its signal.
+    # The guard's own red. PID 1 is never the test's. A made-up PID that is
+    # not there was never the test's either, in a fresh container too. A
+    # process group (a negative target) after any form of signal is refused,
+    # and so is a kill with no target. pkill is refused unless it names one
+    # numeric parent of the test, and when it is inverted. The test's own
+    # children get their signals, also once they are gone: a child the guard
+    # saw, or the shell's last background job even unseen. An unseen gone
+    # child that is no longer the last job gets none.
     log = tmp_path / "refused"
     body = r"""
-kill 1; echo "pid1=$?"
-kill -9 4242; echo "made-up=$?"
+r() { "$@" 2>/dev/null; echo "$*=$?"; }
+echo "$$"
+r kill 1
+r kill -9 4242
+r kill -9 -4242
+r kill -TERM -1
+r kill -s KILL -1
+r kill -n 9 -1
+r kill -- -1
+r kill -9
+r pkill -P 1 -x init
+r pkill -v -P "$$" -x nothing
+r pkill --inverse -P "$$" -x nothing
+r pkill -fv -P "$$" nothing
+r pkill -P "$$" -P "$$" -x nothing
+r pkill -P "$$,1" -x nothing
 kill -0 1 2>/dev/null || true # sends nothing: never refused, whatever the kernel answers
 sleep 30 & c=$!
-kill "$c"; echo "own=$?"
+r kill "$c"
 wait "$c" 2>/dev/null; echo "child=$?"
+sleep 30 & d=$!
+r kill "$c"
+r pkill -P "$$" -x sleep
+wait "$d" 2>/dev/null; echo "pchild=$?"
+( exit 0 ) & e=$!; wait "$e"
+r kill -9 "$e"
+( exit 0 ) & f=$!; wait "$f"
+echo "$e"
+r kill -9 "$e"
 """
     out = subprocess.run(
         ["bash", "-c", body],
         capture_output=True,
         text=True,
         check=False,
-        env={**os.environ, "CPVM_KILL_LOG": str(log), "CPVM_TEST_PID_FLOOR": "99999999"},
+        env={**os.environ, "CPVM_KILL_LOG": str(log)},
     )
-    assert out.stdout.split() == ["pid1=1", "made-up=1", "own=0", "child=143"], out.stdout + out.stderr
-    assert log.read_text().splitlines() == ["kill 1", "kill -9 4242"]
+    refused = [
+        "kill 1",
+        "kill -9 4242",
+        "kill -9 -4242",
+        "kill -TERM -1",
+        "kill -s KILL -1",
+        "kill -n 9 -1",
+        "kill -- -1",
+        "kill -9",
+        "pkill -P 1 -x init",
+        "pkill -v -P $$ -x nothing",
+        "pkill --inverse -P $$ -x nothing",
+        "pkill -fv -P $$ nothing",
+        "pkill -P $$ -P $$ -x nothing",
+        "pkill -P $$,1 -x nothing",
+    ]
+    shell, *lines = out.stdout.splitlines()
+    refused = [c.replace("$$", shell) for c in refused]
+    assert lines[: len(refused)] == [c + "=1" for c in refused], out.stdout + out.stderr
+    own = [ln.split("=")[0] for ln in lines[len(refused) :]]
+    gone = lines[-2]
+    assert lines[len(refused) :] == [
+        own[0] + "=0",
+        "child=143",
+        own[2] + "=1",
+        "pkill -P " + shell + " -x sleep=0",
+        "pchild=143",
+        f"kill -9 {gone}=1",
+        gone,
+        f"kill -9 {gone}=1",
+    ], out.stdout + out.stderr
+    assert log.read_text().splitlines() == [*refused, f"kill -9 {gone}"]
 
 
 def test_the_script_signals_only_through_kill_and_pkill_by_name():
@@ -3206,6 +3271,100 @@ grep -qx "kill $Q" "$T/calls" && echo KILL-TRIED
     assert "PHASE=removing" in lines, lines
     assert "a running guest" in r["json"]["left"], r["json"]
     assert {"HAVE wrapper", "HAVE bin", "HAVE desktop"} <= set(lines), lines
+
+
+_STAND_IN_QEMU = r"""
+# A live stand-in for the guest's QEMU: its own command line names the guest.
+# Off the test's output, and each of its sleeps short, so it holds nothing
+# open once it is killed.
+stand_in() {
+  bash -c 'while :; do sleep 0.2; done' qemu-system-x86_64 -name cashpilot-vm,process=cashpilot-vm >/dev/null 2>&1 &
+  echo "$!" >>"$T/stand-ins"
+  echo "$!"
+}
+"""
+
+_STAND_IN_GONE = r"""
+echo "STAND-INS $(tr '\n' ' ' <"$T/stand-ins" 2>/dev/null)"
+for q in $(cat "$T/stand-ins" 2>/dev/null); do builtin kill "$q" 2>/dev/null || true; done
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@pytest.mark.parametrize(
+    ("before", "when"),
+    [("absent", "stop"), ("stale", "stop"), ("absent", "after-the-cut"), ("live", "stop-names-a-gone-one")],
+)
+def test_undo_reads_the_pid_file_again_once_the_guest_stopped(before, when):
+    # The PID file names no live QEMU when Undo begins: none yet, or an old
+    # one. The guest's QEMU starts again during the stop, or writes its file
+    # late, once the fence check passed, and the file names it then. Undo
+    # must find it before it deletes the run folder, and refuse. live: the
+    # QEMU the file named first runs on, while the stop rewrites the file
+    # with a PID that is gone. Undo must still go by the first one.
+    r = _remove_run(
+        _DESKTOP_INSTALLED.replace("write_install_json", "L_USER_CREATED=false L_IP_FORWARD_WAS=1; write_install_json")
+        + _STAND_IN_QEMU
+        + {
+            "absent": "",
+            "stale": 'mkdir -p "$RUN_DIR"; echo 999999999 >"$RUN_DIR/qemu.pid"\n',
+            "live": 'mkdir -p "$RUN_DIR"; stand_in >"$RUN_DIR/qemu.pid"\n',
+        }[before]
+        + {
+            "stop": 'guest_stop() { mkdir -p "$RUN_DIR"; stand_in >"$RUN_DIR/qemu.pid"; }\n',
+            "after-the-cut": 'host_rules_remove() { mkdir -p "$RUN_DIR"; stand_in >"$RUN_DIR/qemu.pid"; }\n',
+            "stop-names-a-gone-one": 'guest_stop() { echo 999999999 >"$RUN_DIR/qemu.pid"; }\n',
+        }[when],
+        after=_STAND_IN_GONE,
+    )
+    lines = r["lines"]
+    assert "RC=1" in lines, lines
+    assert "PHASE=removing" in lines, lines
+    assert "a running guest" in r["json"]["left"], r["json"]
+    if when != "after-the-cut":
+        assert "the guest" not in r["json"]["removed"], r["json"]
+        # Undo's kill reaches every QEMU the file named before it.
+        qemus = next(ln for ln in lines if ln.startswith("STAND-INS")).split()[1:]
+        assert qemus, lines
+        assert all(f"CALL kill {q}" in lines for q in qemus), lines
+    assert {"HAVE wrapper", "HAVE bin", "HAVE desktop"} <= set(lines), lines
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@pytest.mark.parametrize("pidfile_qemu", ["stays", "stops"])
+def test_undo_reports_the_guest_removed_only_when_its_pid_file_qemu_is_gone_too(pidfile_qemu):
+    # stays: the process list's QEMU (4242) goes with the stop, the one the
+    # PID file names does not. "the guest" must not be in removed while
+    # left says a running guest. stops: only the PID file knew the guest,
+    # and it went with the stop: then it is reported removed.
+    r = _remove_run(
+        _DESKTOP_INSTALLED.replace("write_install_json", "L_USER_CREATED=false L_IP_FORWARD_WAS=1; write_install_json")
+        + _STAND_IN_QEMU
+        + r"""
+mkdir -p "$RUN_DIR"; Q=$(stand_in); echo "$Q" >"$RUN_DIR/qemu.pid"
+"""
+        + (
+            r"""
+pgrep() { [ -e "$T/stopped" ] || echo 4242; }
+proc_real_uid() { echo 0; }
+readlink() { if [ "$1" = /proc/4242/exe ]; then echo /usr/bin/qemu-system-x86_64; else command readlink "$@"; fi; }
+guest_stop() { touch "$T/stopped"; }
+"""
+            if pidfile_qemu == "stays"
+            else r"""
+guest_stop() { builtin kill "$Q"; wait "$Q" 2>/dev/null || true; }
+"""
+        ),
+        after=_STAND_IN_GONE,
+    )
+    lines, result = r["lines"], r["json"]
+    if pidfile_qemu == "stays":
+        assert "RC=1" in lines, lines
+        assert "a running guest" in result["left"], result
+        assert "the guest" not in result["removed"], result
+    else:
+        assert "RC=0" in lines, lines
+        assert "the guest" in result["removed"], result
 
 
 def test_remove_does_not_take_a_process_that_only_names_the_guest_for_a_running_guest():
@@ -6405,7 +6564,7 @@ esac
 # Not in a condition, so set -e stops the install at the failed step, as in cmd_install.
 set +e
 (set -e; desktop_persist_first) 2>/dev/null
-for f in "$DESKTOP_DIR" "$WRAPPER" "$BIN"; do if [ -e "$f" ]; then echo "HAVE ${f#"$T"/}"; fi; done
+for f in "$DESKTOP_DIR" "$WRAPPER" "$BIN" "$WRAPPER.new"; do if [ -e "$f" ]; then echo "HAVE ${f#"$T"/}"; fi; done
 load_conf() { return 1; }
 (install_absent) 2>&1 | sed -n "s|.*or run: |UNDO |p" | sed "s|$T/|T/|"
 true
@@ -6927,12 +7086,17 @@ mkdir -p "$T/path" "$CONF_DIR"; : >"$CONF"; echo rules >"$STATE/fence.rules"; ec
 cat >"$T/path/ip" <<'IP'
 #!/bin/bash
 [ "$1 $2" = "netns exec" ] || exit 0
+# Told to the test's kill guard: a kill may reach it once it is gone.
+[ -z "${CPVM_KILL_SEEN:-}" ] || echo "$$" >>"$CPVM_KILL_SEEN"
 exec -a cashpilot-vm-qemu sleep 30
 IP
 chmod +x "$T/path/ip"
 {
   declare -p T RUN_DIR STATE CONF CONF_DIR DESKTOP_DIR STATUS_DIR NETNS_ETC BIN WRAPPER UNIT_DIR
   cat <<'STUBS'
+# The stand-ins it starts, for the test's kill guard: it lets a kill reach
+# one that is gone only when the test said it started it.
+spawned() { ! declare -F cpvm_spawned >/dev/null || cpvm_spawned "$@"; }
 DESKTOP=0; NET_BASE=10.213.0; derive_net
 need_root() { :; }; load_conf() { [ ! -e "$T/no-conf" ]; }; log() { :; }; warn() { :; }; chown() { :; }; selftest_if_asked() { :; }
 qemu_bin() { echo /bin/true; }; qemu_args() { printf '%s\0' -name x; }; pgrep() { return 1; }
@@ -6982,9 +7146,9 @@ setsid() {
   local q fd9=closed; [ -e "/proc/$BASHPID/fd/9" ] && fd9=open
   echo "launch guard-lock-fd=$fd9" >>"$T/calls"
   if [ -e "$T/qemu-fails" ]; then rm -f "$T/qemu-fails"; return 1; fi
-  if [ -e "$T/qemu-slow" ]; then rm -f "$T/qemu-slow"; echo "$BASHPID" >>"$T/qemus"; exec -a cashpilot-vm-qemu sleep 30; fi
+  if [ -e "$T/qemu-slow" ]; then rm -f "$T/qemu-slow"; echo "$BASHPID" >>"$T/qemus"; spawned "$BASHPID"; exec -a cashpilot-vm-qemu sleep 30; fi
   bash -c 'exec -a cashpilot-vm-qemu sleep 30' </dev/null >/dev/null 2>&1 &
-  q=$!; echo "$q" >>"$T/qemus"
+  q=$!; echo "$q" >>"$T/qemus"; spawned "$q"
   stop_between
   echo "$q" >"$RUN_DIR/qemu.pid"
   wait "$q" || true
@@ -7033,10 +7197,10 @@ source "$T/stubs.sh"
 unit_start() {
   local u i
   if grep -q '^ExecStartPre=\$BIN run --check$' "$SCRIPT_PATH" &&
-    ! ( echo "$BASHPID" >>"$T/cgroup"; PATH="$T/path:$PATH" exec "$BIN" run --check </dev/null >/dev/null 2>&1 ); then
+    ! ( echo "$BASHPID" >>"$T/cgroup"; spawned "$BASHPID"; PATH="$T/path:$PATH" exec "$BIN" run --check </dev/null >/dev/null 2>&1 ); then
     echo gate-failed >>"$T/calls"; echo auto-restart >"$T/unit-state"; return 0
   fi
-  ( echo "$BASHPID" >>"$T/cgroup"; PATH="$T/path:$PATH" exec "$BIN" run </dev/null >/dev/null 2>&1 ) &
+  ( echo "$BASHPID" >>"$T/cgroup"; spawned "$BASHPID"; PATH="$T/path:$PATH" exec "$BIN" run </dev/null >/dev/null 2>&1 ) &
   u=$!; echo "$u" >>"$T/unit"; echo "$u" >>"$T/qemus"; echo active >"$T/unit-state"
   for i in $(seq 200); do is_qemu "$u" || ! alive "$u" && break; sleep 0.05; done
 }
@@ -7070,7 +7234,7 @@ qemu_started() { local p; for p in $(cat "$T/unit" 2>/dev/null); do is_qemu "$p"
 stray_qemu() {
   local i
   bash -c 'exec -a cashpilot-vm-qemu sleep 30' </dev/null >/dev/null 2>&1 &
-  echo "$!" >>"$T/qemus"; [ -z "${1:-}" ] || { echo "$!" >>"$T/unit"; echo active >"$T/unit-state"; }
+  echo "$!" >>"$T/qemus"; spawned "$!"; [ -z "${1:-}" ] || { echo "$!" >>"$T/unit"; echo active >"$T/unit-state"; }
   for i in $(seq 200); do is_qemu "$!" && break; sleep 0.05; done
 }
 end() {
@@ -8242,6 +8406,25 @@ guest_qemu_pids() { case "$Q" in running) echo 4242 ;; unreadable) return 1 ;; e
 rc=0; desktop_stop || rc=$?; echo "rc=$rc"
 """
     assert _ok(_desktop(body, state, mode, qemu)).splitlines() == [f"rc={want}"]
+
+
+@needs_flock
+@pytest.mark.parametrize("read", ["stopped-with-qemu", "no-state"])
+def test_a_desktop_stop_rechecks_its_marker_before_it_fails(read):
+    # A Start takes the marker back between Stop's last look at it and the
+    # read that would fail the stop: the guest runs because someone asked.
+    body = r"""
+READ=$1; log() { :; }; warn() { echo "WARN $*"; }; write_status() { :; }; link_cut() { :; }; nsx() { :; }; sleep() { :; }
+start_takes_it() { rm -f "$STATE/stopped" "$RUN_DIR/stopped"; }
+systemctl() {
+  case "$*" in
+    "show -p ActiveState "*) if [ "$READ" = no-state ]; then start_takes_it; echo unknown; else echo inactive; fi ;;
+  esac
+}
+guest_qemu_pids() { start_takes_it; echo 4242; }
+rc=0; desktop_stop || rc=$?; echo "rc=$rc"
+"""
+    assert _ok(_desktop(body, read)).splitlines() == ["rc=0"]
 
 
 @needs_flock
