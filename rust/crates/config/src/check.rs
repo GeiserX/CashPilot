@@ -219,11 +219,16 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
                 "CASHPILOT_CAPTCHA_SITE_KEY: expected a site key, because CASHPILOT_CAPTCHA_PROVIDER is set (from the environment)",
             );
         }
-        if secrets
-            .plain(schema::key("CASHPILOT_CAPTCHA_SECRET_KEY"))
-            .secret
-            .is_none()
-        {
+        const CAPTCHA_SECRET: &str = "CASHPILOT_CAPTCHA_SECRET_KEY";
+        let captcha = secrets.plain(schema::key(CAPTCHA_SECRET));
+        let refused = secrets
+            .findings
+            .iter()
+            .any(|f| f.key == CAPTCHA_SECRET && f.level == Level::Refuse);
+        let missing = captcha.secret.is_none();
+        // Read once, so a refusal of its own is not reported twice.
+        resolved.push((CAPTCHA_SECRET, captcha));
+        if missing && !refused {
             refuse(
                 &mut findings,
                 "CASHPILOT_CAPTCHA_SECRET_KEY",
@@ -401,7 +406,7 @@ fn finish(
                 source: result.source,
                 secret: true,
                 read_only: true,
-                rejected: rejected.contains(&key.name),
+                rejected: rejected.contains(&key.name) || secrets.rejected.contains(&key.name),
             });
             continue;
         }

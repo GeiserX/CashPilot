@@ -96,22 +96,12 @@ impl<'e> Reader<'e> {
     /// `<NAME>_FILE`, then the variable. `None` means neither is set.
     fn direct(&mut self, key: &'static Key) -> Option<Resolved> {
         let file_name = key.file_name().expect("secret keys accept _FILE");
-        let mut from_env = self
+        let from_env = self
             .env
             .raw(key.name)
             .filter(|raw| !raw.trim().is_empty())
             .map(str::to_owned);
-        // 3.x started with such a value, so it is ignored with a warning.
-        if from_env.is_some() && !self.env.utf8(key.name) {
-            self.warn(
-                key.name,
-                format!(
-                    "{}: expected UTF-8 text (from the environment); it is ignored",
-                    key.name
-                ),
-            );
-            from_env = None;
-        }
+        let not_utf8 = from_env.is_some() && !self.env.utf8(key.name);
         let path = self
             .env
             .raw(&file_name)
@@ -158,10 +148,39 @@ impl<'e> Reader<'e> {
                 }
             };
         }
+        if not_utf8 {
+            return Some(self.not_utf8(key));
+        }
         from_env.map(|value| Resolved {
             secret: Some(Secret(value)),
             source: Source::Environment,
         })
+    }
+
+    /// A value that is not UTF-8 follows the key's policy. 3.x kept such a
+    /// value set and failed each call that used it, so access stayed shut. A
+    /// key that guards access or signs (`Invalid::Refuse`, every secret's
+    /// default) refuses to start: unset, a stored key or a generated one could
+    /// open access or bring back a key the owner replaced. A key whose
+    /// absence turns one feature off (`Invalid::Deferred`) warns, and that
+    /// feature is off; it never falls back to a default endpoint.
+    fn not_utf8(&mut self, key: &'static Key) -> Resolved {
+        if let schema::Invalid::Deferred(effect) = key.invalid {
+            self.warn(
+                key.name,
+                format!(
+                    "{}: expected UTF-8 text (from the environment); {effect}",
+                    key.name
+                ),
+            );
+            self.rejected.push(key.name);
+            return Resolved {
+                secret: None,
+                source: Source::Environment,
+            };
+        }
+        self.refuse(key.name, "UTF-8 text".into(), None);
+        Resolved::unset()
     }
 
     /// Like [`Self::plain`], but a key with the empty-means-off exception

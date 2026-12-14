@@ -894,33 +894,21 @@ fn check_reports_the_value_the_start_uses() {
     );
 }
 
-// CR 4909564449: a value that is not UTF-8 is an error, never a secret.
+// CR 4909564449: a value that is not UTF-8 is never taken as a secret. A
+// plain value follows its key's policy (PIDS_LIMIT warns and uses 512).
 #[cfg(unix)]
 #[test]
-fn a_value_that_is_not_utf8_is_named_and_ignored() {
+fn a_plain_value_that_is_not_utf8_follows_its_policy() {
     use std::{ffi::OsString, os::unix::ffi::OsStringExt};
     let host = Host::new();
     let data = host.path("data").display().to_string();
     let env = Env::from_os_pairs([
         ("CASHPILOT_DATA_DIR".into(), OsString::from(data)),
         (
-            "CASHPILOT_ADMIN_API_KEY".into(),
-            OsString::from_vec(b"ab\xffcd".to_vec()),
-        ),
-        (
             "CASHPILOT_PIDS_LIMIT".into(),
             OsString::from_vec(b"5\xff".to_vec()),
         ),
     ]);
-    let (report, _) = check::server(&env);
-    let entry = setting(&report, "CASHPILOT_ADMIN_API_KEY");
-    assert_eq!(entry["set"], false, "{entry}");
-    assert!(
-        messages(&report, Level::Warn).iter().any(|m| m
-            == "CASHPILOT_ADMIN_API_KEY: expected UTF-8 text (from the environment); it is ignored"),
-        "{:?}",
-        report.findings
-    );
     let (report, _) = check::worker(&env, "n");
     assert!(
         messages(&report, Level::Warn)
@@ -929,6 +917,161 @@ fn a_value_that_is_not_utf8_is_named_and_ignored() {
         "{:?}",
         report.findings
     );
+}
+
+/// Secrets whose absence only turns one outbound feature off, so ignoring a
+/// value that is not UTF-8 is no more open than 3.x, which failed each call.
+const OFF_WHEN_NOT_UTF8: &[&str] = &[
+    "CASHPILOT_NTFY_URL",
+    "CASHPILOT_WEBHOOK_URL",
+    "CASHPILOT_TELEGRAM_BOT_TOKEN",
+    "CASHPILOT_ETHERSCAN_API_KEY",
+    "CASHPILOT_IP_REPUTATION_URL",
+    "CASHPILOT_ONCHAIN_URL_ETHEREUM",
+    "CASHPILOT_ONCHAIN_URL_ETHEREUM_CLASSIC",
+    "CASHPILOT_ONCHAIN_URL_POLYGON",
+    "CASHPILOT_ONCHAIN_URL_SOLANA",
+    "CASHPILOT_ONCHAIN_URL_BITCOIN",
+    "CASHPILOT_ONCHAIN_URL_KASPA",
+];
+
+// Every secret of both roles, with bytes that are not UTF-8. A key that
+// guards access or signs refuses to start: its fallback (unset, a stored or a
+// generated key) could open access or bring back a key the owner replaced.
+// A key whose absence turns one feature off warns, and that feature is off;
+// it never falls back to a default endpoint.
+#[cfg(unix)]
+#[test]
+fn a_secret_that_is_not_utf8_refuses_unless_its_absence_is_off() {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+    let mut refused = Vec::new();
+    for role in [Role::Server, Role::Worker] {
+        for key in schema::keys().iter().filter(|k| k.secret && role.reads(k)) {
+            let host = Host::new();
+            let env = Env::from_os_pairs([
+                (
+                    "CASHPILOT_DATA_DIR".into(),
+                    host.path("data").into_os_string(),
+                ),
+                (
+                    "CASHPILOT_FLEET_DIR".into(),
+                    host.path("fleet").into_os_string(),
+                ),
+                (key.name.into(), OsString::from_vec(b"ab\xffcd".to_vec())),
+            ]);
+            let (report, started) = match role {
+                Role::Server => {
+                    let (report, settings) = check::server(&env);
+                    let onchain = settings.as_ref().map(|s| {
+                        (
+                            s.onchain.get(key.name).cloned().flatten(),
+                            s.ip_reputation_url.clone(),
+                        )
+                    });
+                    if OFF_WHEN_NOT_UTF8.contains(&key.name) {
+                        let (chain, reputation) = onchain.expect("the server starts");
+                        assert!(chain.is_none() && reputation.is_none(), "{}", key.name);
+                    }
+                    (report, settings.is_some())
+                }
+                Role::Worker => {
+                    let (report, settings) = check::worker(&env, "n");
+                    (report, settings.is_some())
+                }
+            };
+            let text = format!("{:?}", report.findings);
+            assert!(!text.contains('\u{FFFD}'), "{}: {text}", key.name);
+            let entry = setting(&report, key.name);
+            assert_eq!(entry["set"], false, "{}: {entry}", key.name);
+            if OFF_WHEN_NOT_UTF8.contains(&key.name) {
+                assert!(started, "{}: {text}", key.name);
+                assert_eq!(entry["rejected"], true, "{}: {entry}", key.name);
+                assert!(
+                    messages(&report, Level::Warn)
+                        .iter()
+                        .any(|m| m.starts_with(&format!(
+                            "{}: expected UTF-8 text (from the environment); ",
+                            key.name
+                        )) && m.contains(" off")),
+                    "{}: {text}",
+                    key.name
+                );
+            } else {
+                assert!(!started, "{} must refuse: {text}", key.name);
+                assert_eq!(report.exit_code(), 1, "{}", key.name);
+                let refusals: Vec<_> = report
+                    .findings
+                    .iter()
+                    .filter(|f| f.level == Level::Refuse && f.key == key.name)
+                    .collect();
+                assert_eq!(refusals.len(), 1, "{}: {text}", key.name);
+                refused.push(key.name);
+            }
+        }
+    }
+    refused.sort_unstable();
+    refused.dedup();
+    assert_eq!(
+        refused,
+        [
+            "CASHPILOT_ADMIN_API_KEY",
+            "CASHPILOT_API_KEY",
+            "CASHPILOT_CAPTCHA_SECRET_KEY",
+            "CASHPILOT_ENCRYPTION_KEY",
+            "CASHPILOT_ENROLL_TOKEN",
+            "CASHPILOT_METRICS_TOKEN",
+            "CASHPILOT_READONLY_API_KEY",
+            "CASHPILOT_SECRET_KEY",
+            "CASHPILOT_UMBREL_SETUP_TOKEN",
+        ]
+    );
+}
+
+// The access keys name the problem, never the bytes, and the start refuses
+// even when a stored key could stand in (CASHPILOT_API_KEY on a worker).
+#[cfg(unix)]
+#[test]
+fn an_access_key_that_is_not_utf8_refuses_even_with_a_stored_key() {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+    let host = Host::new();
+    host.write("fleet/.fleet_key", "stored-fleet-key");
+    host.write("data/.secret_key", "stored-session-key");
+    for (key, role) in [
+        ("CASHPILOT_API_KEY", Role::Worker),
+        ("CASHPILOT_API_KEY", Role::Server),
+        ("CASHPILOT_SECRET_KEY", Role::Server),
+        ("CASHPILOT_METRICS_TOKEN", Role::Server),
+        ("CASHPILOT_ADMIN_API_KEY", Role::Server),
+        ("CASHPILOT_ENROLL_TOKEN", Role::Worker),
+    ] {
+        let env = Env::from_os_pairs([
+            (
+                "CASHPILOT_DATA_DIR".into(),
+                host.path("data").into_os_string(),
+            ),
+            (
+                "CASHPILOT_FLEET_DIR".into(),
+                host.path("fleet").into_os_string(),
+            ),
+            (key.into(), OsString::from_vec(b"ab\xffcd".to_vec())),
+        ]);
+        let (report, started) = match role {
+            Role::Server => {
+                let (r, s) = check::server(&env);
+                (r, s.is_some())
+            }
+            Role::Worker => {
+                let (r, s) = check::worker(&env, "n");
+                (r, s.is_some())
+            }
+        };
+        assert!(!started, "{key}");
+        assert_eq!(
+            messages(&report, Level::Refuse),
+            [format!("{key}: expected UTF-8 text (from the environment)")],
+            "{key}"
+        );
+    }
 }
 
 // CR 4909564472: token enrolment never touches the stored key file, which
