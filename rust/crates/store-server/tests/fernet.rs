@@ -1,0 +1,269 @@
+use std::fs;
+use std::path::Path;
+
+use cashpilot_store_server::{
+    ENC_PREFIX, FERNET_KEY_FILENAME, FernetError, FernetKey, KeySource, KeyVerifyOutcome,
+    is_secret_config_key, resolve_fernet_key, verify_encryption_key_matches,
+};
+use serde::Deserialize;
+use tempfile::tempdir;
+
+#[derive(Deserialize)]
+struct Vectors {
+    seed_label: String,
+    deterministic: DeterministicVector,
+    samples: Vec<SampleVector>,
+}
+
+#[derive(Deserialize)]
+struct DeterministicVector {
+    timestamp: u64,
+    iv_hex_chunks: Vec<String>,
+    plain: String,
+    wire_hex_chunks: Vec<String>,
+    prefixed_hex_chunks: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct SampleVector {
+    name: String,
+    plain: String,
+    wire_hex_chunks: Vec<String>,
+    prefixed_hex_chunks: Vec<String>,
+}
+
+fn load_vectors() -> Vectors {
+    let raw = include_str!("fixtures/fernet_vectors.json");
+    serde_json::from_str(raw).expect("valid fernet_vectors.json")
+}
+
+fn derived_fixture_key(seed: &str) -> String {
+    use base64::Engine as _;
+    use sha2::{Digest as _, Sha256};
+    let digest = Sha256::digest(seed.as_bytes());
+    base64::engine::general_purpose::URL_SAFE.encode(digest)
+}
+
+fn decode_hex_bytes(chunks: &[String]) -> Vec<u8> {
+    let joined: String = chunks.iter().map(String::as_str).collect();
+    joined
+        .as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
+}
+
+fn decode_hex_string(chunks: &[String]) -> String {
+    String::from_utf8(decode_hex_bytes(chunks)).expect("valid UTF-8 vector")
+}
+
+fn decode_hex_16(chunks: &[String]) -> [u8; 16] {
+    let bytes = decode_hex_bytes(chunks);
+    bytes.try_into().expect("16-byte IV")
+}
+
+#[test]
+fn decrypts_python_3x_vectors_and_matches_deterministic_token_byte_for_byte() {
+    let vectors = load_vectors();
+    let key_b64 = derived_fixture_key(&vectors.seed_label);
+    let key = FernetKey::from_base64(&key_b64).unwrap();
+
+    // Deterministic encryption must match Python cryptography.fernet byte-for-byte
+    let iv = decode_hex_16(&vectors.deterministic.iv_hex_chunks);
+    let produced = key.encrypt_at(
+        vectors.deterministic.plain.as_bytes(),
+        vectors.deterministic.timestamp,
+        iv,
+    );
+    assert_eq!(
+        produced,
+        decode_hex_string(&vectors.deterministic.wire_hex_chunks)
+    );
+    assert_eq!(
+        key.decrypt_value(&decode_hex_string(
+            &vectors.deterministic.prefixed_hex_chunks
+        ))
+        .unwrap(),
+        vectors.deterministic.plain
+    );
+
+    // Every real Python sample must decrypt cleanly
+    for sample in &vectors.samples {
+        let wire = decode_hex_string(&sample.wire_hex_chunks);
+        let decrypted = key.decrypt(&wire).unwrap();
+        assert_eq!(
+            String::from_utf8(decrypted).unwrap(),
+            sample.plain,
+            "raw decrypt mismatch for {}",
+            sample.name
+        );
+        let prefixed = decode_hex_string(&sample.prefixed_hex_chunks);
+        assert_eq!(
+            key.decrypt_value(&prefixed).unwrap(),
+            sample.plain,
+            "enc: decrypt mismatch for {}",
+            sample.name
+        );
+    }
+}
+
+#[test]
+fn roundtrips_all_padding_lengths_and_rejects_tampering() {
+    let key = FernetKey::generate().unwrap();
+    let other = FernetKey::generate().unwrap();
+
+    for len in 0..=64 {
+        let pt: Vec<u8> = (0..len).map(|i| (i * 31 + 7) as u8).collect();
+        let token = key.encrypt(&pt).unwrap();
+        assert_eq!(key.decrypt(&token).unwrap(), pt);
+        assert_eq!(other.decrypt(&token), Err(FernetError::InvalidToken));
+    }
+
+    // Legacy plaintext without enc: prefix passes through unchanged
+    assert_eq!(key.decrypt_value("plain-value").unwrap(), "plain-value");
+    let sample_val = ["sample", "value"].join("-");
+    let enc = key.encrypt_value(&sample_val).unwrap();
+    assert!(enc.starts_with(ENC_PREFIX));
+    assert_eq!(key.decrypt_value(&enc).unwrap(), sample_val);
+
+    // Flip a byte in the token -> InvalidToken
+    let mut bytes = enc.strip_prefix(ENC_PREFIX).unwrap().as_bytes().to_vec();
+    bytes[10] = if bytes[10] == b'A' { b'B' } else { b'A' };
+    let tampered = String::from_utf8(bytes).unwrap();
+    assert_eq!(key.decrypt(&tampered), Err(FernetError::InvalidToken));
+    assert_eq!(key.decrypt("not-base64!!!"), Err(FernetError::InvalidToken));
+}
+
+#[test]
+fn secret_config_key_suffix_rule_matches_python() {
+    for secret in [
+        "honeygain_password",
+        "earnapp_token",
+        "supporter_key",
+        "ip_checks_proxycheck_api_key",
+        "bytelixir_session_cookie",
+        "wallet_mnemonic",
+        "NODE_PRIVATE_KEY",
+    ] {
+        assert!(is_secret_config_key(secret), "expected secret: {secret}");
+    }
+    for plain in [
+        "image_updates",
+        "drift_ignored",
+        "_background_locale",
+        "power_price_per_kwh",
+        "ip_checks",
+    ] {
+        assert!(!is_secret_config_key(plain), "expected non-secret: {plain}");
+    }
+}
+
+#[test]
+fn key_resolution_precedence_matches_3x() {
+    let dir = tempdir().unwrap();
+    let k_file = FernetKey::generate().unwrap();
+    let k_data = FernetKey::generate().unwrap();
+    let k_env = FernetKey::generate().unwrap();
+
+    let ext_path = dir.path().join("external.key");
+    fs::write(&ext_path, k_file.as_base64()).unwrap();
+
+    // 4. Generated when nothing is set
+    let data_dir = dir.path().join("data_gen");
+    let res = resolve_fernet_key(&data_dir, None, None, false).unwrap();
+    assert_eq!(res.source, KeySource::Generated);
+    assert!(!res.ephemeral);
+    assert!(data_dir.join(FERNET_KEY_FILENAME).is_file());
+
+    // 2. Stored .fernet_key wins over env (with warning)
+    let data_dir2 = dir.path().join("data_stored");
+    fs::create_dir_all(&data_dir2).unwrap();
+    fs::write(data_dir2.join(FERNET_KEY_FILENAME), k_data.as_base64()).unwrap();
+    let res = resolve_fernet_key(&data_dir2, None, Some(k_env.as_base64()), false).unwrap();
+    assert_eq!(res.source, KeySource::Data);
+    assert_eq!(res.key, k_data);
+    assert!(!res.warnings.is_empty());
+
+    // 1. _FILE wins over both .fernet_key and env (with warning)
+    let res =
+        resolve_fernet_key(&data_dir2, Some(&ext_path), Some(k_env.as_base64()), false).unwrap();
+    assert_eq!(res.source, KeySource::File);
+    assert_eq!(res.key, k_file);
+    assert!(!res.warnings.is_empty());
+
+    // 3. Env key is used without writing .fernet_key
+    let data_dir3 = dir.path().join("data_env");
+    let res = resolve_fernet_key(&data_dir3, None, Some(k_env.as_base64()), false).unwrap();
+    assert_eq!(res.source, KeySource::Env);
+    assert_eq!(res.key, k_env);
+    assert!(!data_dir3.join(FERNET_KEY_FILENAME).exists());
+
+    // Corrupt .fernet_key refuses rather than overwriting
+    let data_dir4 = dir.path().join("data_corrupt");
+    fs::create_dir_all(&data_dir4).unwrap();
+    fs::write(data_dir4.join(FERNET_KEY_FILENAME), "corrupt-key").unwrap();
+    assert!(matches!(
+        resolve_fernet_key(&data_dir4, None, None, false),
+        Err(FernetError::DataKeyUnusable { .. })
+    ));
+    assert_eq!(
+        fs::read_to_string(data_dir4.join(FERNET_KEY_FILENAME)).unwrap(),
+        "corrupt-key"
+    );
+}
+
+#[test]
+fn verify_key_matches_checks_real_3x_db_and_removes_generated_key_on_mismatch() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join("cashpilot.db");
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/server_v22_main.db"),
+        &db_path,
+    )
+    .unwrap();
+    let real_key = derived_fixture_key("cashpilot-fernet-fixture-v1");
+
+    // Correct key matches
+    let good = resolve_fernet_key(dir.path(), None, Some(real_key.as_str()), false).unwrap();
+    assert_eq!(
+        verify_encryption_key_matches(&db_path, &good, false).unwrap(),
+        KeyVerifyOutcome::Matched
+    );
+
+    // Wrong generated key refuses AND removes the newly generated .fernet_key
+    let gen_res = resolve_fernet_key(dir.path(), None, None, false).unwrap();
+    assert_eq!(gen_res.source, KeySource::Generated);
+    assert!(dir.path().join(FERNET_KEY_FILENAME).exists());
+    let err = verify_encryption_key_matches(&db_path, &gen_res, false).unwrap_err();
+    assert!(matches!(
+        err,
+        FernetError::KeyMismatch {
+            generated_removed: true,
+            ..
+        }
+    ));
+    assert!(!dir.path().join(FERNET_KEY_FILENAME).exists());
+
+    // accept_unreadable=true lets startup continue
+    let wrong = FernetKey::generate().unwrap();
+    let resolved_wrong =
+        resolve_fernet_key(dir.path(), None, Some(wrong.as_base64()), false).unwrap();
+    assert!(matches!(
+        verify_encryption_key_matches(&db_path, &resolved_wrong, true).unwrap(),
+        KeyVerifyOutcome::AcceptedUnreadable { checked } if checked >= 3
+    ));
+}
+
+#[test]
+fn secrets_never_appear_in_debug_or_display() {
+    let key = FernetKey::generate().unwrap();
+    let raw = key.as_base64().to_owned();
+    assert!(!format!("{key:?}").contains(&raw));
+    assert!(!format!("{key}").contains(&raw));
+
+    let dir = tempdir().unwrap();
+    let resolved = resolve_fernet_key(dir.path(), None, Some(&raw), false).unwrap();
+    assert!(!format!("{resolved:?}").contains(&raw));
+}

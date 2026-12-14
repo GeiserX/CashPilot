@@ -3,13 +3,45 @@
 //! This is a blocking operation. Call it only on a private copy of a server
 //! database. Application startup also requires credential conversion.
 
+pub mod fernet;
+pub mod store;
+pub mod upgrade;
+
+pub use fernet::{
+    ENC_PREFIX, FERNET_KEY_FILENAME, FernetError, FernetKey, KeySource, KeyVerifyOutcome,
+    ResolvedKey, is_secret_config_key, resolve_fernet_key, verify_encryption_key_matches,
+};
+pub use store::{
+    MigrationRecord, OpenOptions, OpenReport, SERVER_DB_FILENAME, ServerStore, StoreError,
+};
+pub use upgrade::{INERT_CONFIG_KEYS, UpgradeFault, UpgradeReport, upgrade_to_v4};
+
 use std::{collections::HashSet, error::Error, fmt, path::Path, time::Duration};
 
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
+/// Legacy v21 baseline schema version (CashPilot v3.7.0 / `c3c833f4`).
 pub const SCHEMA_VERSION: i32 = 21;
+/// Python main schema version with `earning_accounts`.
+pub const ACCOUNTS_SCHEMA_VERSION: i32 = 22;
+/// CashPilot 4.0.0 additive schema version (superset of 21 and 22, plus `migrations` table).
+pub const V4_SCHEMA_VERSION: i32 = 23;
+
+/// True for any schema version that server reader crates accept (v21, v22, or 4.0 v23).
+pub const fn is_supported_reader_version(version: i32) -> bool {
+    matches!(
+        version,
+        SCHEMA_VERSION | ACCOUNTS_SCHEMA_VERSION | V4_SCHEMA_VERSION
+    )
+}
+
+/// True for any schema version that account-aware crates accept (v22 or 4.0 v23).
+pub const fn is_supported_account_version(version: i32) -> bool {
+    matches!(version, ACCOUNTS_SCHEMA_VERSION | V4_SCHEMA_VERSION)
+}
+
 const PAYOUT_EVIDENCE_SINCE: i32 = 21;
-const SCHEMA: &str = include_str!("schema.sql");
+pub(crate) const SCHEMA: &str = include_str!("schema.sql");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CredentialMigration {
@@ -25,6 +57,7 @@ pub enum MigrationError {
     InvalidPath,
     UnsupportedVersion(i32),
     UnsupportedWorkers,
+    Interrupted,
     Sqlite(rusqlite::Error),
 }
 
@@ -35,6 +68,7 @@ impl fmt::Display for MigrationError {
             Self::InvalidPath => write!(f, "expected a database file path"),
             Self::UnsupportedVersion(version) => write!(f, "unsupported schema version {version}"),
             Self::UnsupportedWorkers => write!(f, "cannot safely rebuild legacy workers"),
+            Self::Interrupted => write!(f, "migration interrupted before commit"),
             // SQLite errors can contain trigger text supplied by the database.
             Self::Sqlite(_) => write!(f, "SQLite operation failed"),
         }
@@ -128,7 +162,7 @@ fn version(db: &Connection) -> Result<i32, MigrationError> {
     Ok(version)
 }
 
-fn columns(db: &Connection, table: &str) -> rusqlite::Result<HashSet<String>> {
+pub(crate) fn columns(db: &Connection, table: &str) -> rusqlite::Result<HashSet<String>> {
     db.prepare("SELECT name FROM pragma_table_info(?1)")?
         .query_map([table], |row| row.get(0))?
         .collect()
@@ -153,7 +187,7 @@ fn add_missing(
     Ok(before)
 }
 
-fn deduplicate_earnings(db: &Connection) -> rusqlite::Result<()> {
+pub(crate) fn deduplicate_earnings(db: &Connection) -> rusqlite::Result<()> {
     let indexed: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master
          WHERE type='index' AND name='idx_earnings_platform_source_date')",
@@ -165,7 +199,10 @@ fn deduplicate_earnings(db: &Connection) -> rusqlite::Result<()> {
     }
     // Before source existed, every reading belonged to the server. Group
     // actual columns so delimiters in a platform or source cannot merge rows.
-    let group = if columns(db, "earnings")?.contains("source") {
+    let cols = columns(db, "earnings")?;
+    let group = if cols.contains("source") && cols.contains("account_id") {
+        "platform, source, account_id, date"
+    } else if cols.contains("source") {
         "platform, source, date"
     } else {
         "platform, date"
@@ -187,7 +224,7 @@ fn deduplicate_earnings(db: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-fn migrate_workers(db: &Connection) -> Result<(), MigrationError> {
+pub(crate) fn migrate_workers(db: &Connection) -> Result<(), MigrationError> {
     let before = columns(db, "workers")?;
     if !before.contains("client_id") {
         // Only the legacy layout can be projected without losing columns.
@@ -256,7 +293,7 @@ fn migrate_workers(db: &Connection) -> Result<(), MigrationError> {
     Ok(())
 }
 
-fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Result<()> {
+pub(crate) fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Result<()> {
     add_missing(db, "deployment_specs", &[("prior_spec_encrypted", "TEXT")])?;
     add_missing(
         db,
@@ -287,11 +324,15 @@ fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Result<()> {
     )?;
     // Older volumes can still forbid a second source for the same day.
     // Both fresh and upgraded files need the index only after source exists.
-    db.execute_batch(
-        "DROP INDEX IF EXISTS idx_earnings_platform_date;
-         CREATE UNIQUE INDEX IF NOT EXISTS idx_earnings_platform_source_date
-             ON earnings (platform, source, date);",
-    )?;
+    // On v22+ databases (where account_id exists), the 4-column index is managed
+    // by ensure_v22_earnings_index so two accounts on the same day never collide.
+    if !earnings.contains("account_id") {
+        db.execute_batch(
+            "DROP INDEX IF EXISTS idx_earnings_platform_date;
+             CREATE UNIQUE INDEX IF NOT EXISTS idx_earnings_platform_source_date
+                 ON earnings (platform, source, date);",
+        )?;
+    }
 
     add_missing(
         db,
