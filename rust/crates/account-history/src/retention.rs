@@ -177,7 +177,7 @@ pub fn retain(db: &mut Connection, cutoff: Day) -> Result<RetainReport, RetainEr
         return Err(RetainError::JournalingDisabled);
     }
     let version: i32 = tx.query_row("PRAGMA main.user_version", [], |row| row.get(0))?;
-    if version != 22 {
+    if !matches!(version, 22 | 23) {
         return Err(RetainError::History(Error::UnsupportedSchema));
     }
 

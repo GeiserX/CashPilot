@@ -75,7 +75,7 @@ pub fn run_account_batch(
 ) -> Result<Batch, account_readings::Error> {
     // Check before querying account_id, which does not exist on v21.
     let version: i32 = db.query_row("PRAGMA main.user_version", [], |row| row.get(0))?;
-    if version != cashpilot_account_schema::SCHEMA_VERSION {
+    if !matches!(version, cashpilot_account_schema::SCHEMA_VERSION | 23) {
         return Err(account_readings::Error::UnsupportedSchema);
     }
     for job in &mut jobs {

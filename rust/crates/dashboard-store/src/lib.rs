@@ -130,7 +130,7 @@ fn server_ledger(db: &Connection) -> Result<Ledger, Error> {
         .map_err(|error| Error::Readings(ReadingsError::Sqlite(error)))?;
     match version {
         cashpilot_store_server::SCHEMA_VERSION => replay(load_server(db).map_err(Error::Readings)?),
-        cashpilot_account_schema::SCHEMA_VERSION => {
+        cashpilot_account_schema::SCHEMA_VERSION | cashpilot_store_server::V4_SCHEMA_VERSION => {
             cashpilot_account_history::load(db).map_err(|error| match error {
                 HistoryError::UnsupportedSchema => {
                     Error::Readings(ReadingsError::UnsupportedSchema)

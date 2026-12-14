@@ -226,7 +226,7 @@ fn persist(db: &mut Connection, closes: &[Close<'_>], now: i64) -> Result<usize>
     }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: i32 = tx.query_row("PRAGMA main.user_version", [], |row| row.get(0))?;
-    if version != SCHEMA_VERSION
+    if !matches!(version, SCHEMA_VERSION | 23)
         || !tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type='trigger'
           AND name='register_earning_account' AND tbl_name='earnings')",
