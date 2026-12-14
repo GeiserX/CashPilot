@@ -76,7 +76,8 @@ def test_a_proxyrack_deploy_returns_the_uuid_to_add_by_hand(client):
     assert resp.status_code == 200, resp.text
     link = resp.json()["device_link"]
     assert link["id"] == PROXYRACK_UUID
-    assert link["url"] == "https://peer.proxyrack.com"
+    # The signed-in dashboard: the bare host is ProxyRack's landing page.
+    assert link["url"] == "https://peer.proxyrack.com/dashboard"
     assert "Add device" in link["steps"]
     assert link["registered"] is False  # no ProxyRack API key saved
 

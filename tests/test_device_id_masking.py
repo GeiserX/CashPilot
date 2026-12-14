@@ -161,7 +161,7 @@ def _collect_once(slug: str, collector, device_id: str, caplog, *, prior_alerts=
             "...cdef",
             f"https://earnapp.com/r/{EARNAPP_ID}",
         ),
-        ("proxyrack", lambda: ProxyRackCollector(api_key="k"), PROXYRACK_ID, "...9a8b", "https://peer.proxyrack.com"),
+        ("proxyrack", lambda: ProxyRackCollector(api_key="k"), PROXYRACK_ID, "...9a8b", "https://peer.proxyrack.com/dashboard"),
     ],
 )
 def test_the_loop_masks_the_id_in_every_sink_and_keeps_it_for_the_owner(slug, make, device_id, masked, url, caplog):
