@@ -1,0 +1,412 @@
+//! Fleet identity key and TLS leaf file management with flock locking and 0600 permissions.
+
+use std::{
+    fmt,
+    fs::{self, File, OpenOptions},
+    io::{self, BufReader, Write},
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+use base64::Engine as _;
+use fs2::FileExt;
+use rcgen::{KeyPair, PKCS_ECDSA_P256_SHA256, PKCS_ED25519};
+use rustls_pki_types::pem::PemObject;
+use rustls_pki_types::CertificateDer;
+
+use crate::{
+    IDENTITY_KEY_FILE, LOCK_FILE, TLS_CHAIN_FILE, TLS_KEY_FILE,
+    cert::{build_identity_cert, build_leaf_cert, cert_spki_der, verify_pinned_chain},
+    endpoint_id,
+};
+
+const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
+const LOCK_POLL: Duration = Duration::from_millis(50);
+
+#[derive(Debug)]
+pub enum IdentityError {
+    BrokenKey { path: PathBuf, detail: String },
+    Unreadable { path: PathBuf, detail: String },
+    LooseKey { path: PathBuf, detail: String },
+    LockBusy { path: PathBuf, waited: Duration },
+    Io { path: PathBuf, source: io::Error },
+}
+
+impl fmt::Display for IdentityError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BrokenKey { path, detail } => write!(f, "{}: {detail}", path.display()),
+            Self::Unreadable { path, detail } => write!(f, "{}: {detail}", path.display()),
+            Self::LooseKey { path, detail } => write!(f, "{}: {detail}", path.display()),
+            Self::LockBusy { path, waited } => write!(
+                f,
+                "another process has held its lock file {} for over {:.1} s. \
+                 Stop any other CashPilotClub that uses this data folder, then restart CashPilotClub",
+                path.display(),
+                waited.as_secs_f64()
+            ),
+            Self::Io { path, source } => write!(f, "{}: {source}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for IdentityError {}
+
+pub struct Identity {
+    raw_public_key: [u8; 32],
+    pub tls_key_path: PathBuf,
+    pub tls_chain_path: PathBuf,
+}
+
+impl fmt::Debug for Identity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Identity")
+            .field("endpoint_id", &self.endpoint_id())
+            .field("tls_key_path", &self.tls_key_path)
+            .field("tls_chain_path", &self.tls_chain_path)
+            .finish()
+    }
+}
+
+impl Identity {
+    pub fn endpoint_id(&self) -> String {
+        endpoint_id(&self.raw_public_key)
+    }
+
+    pub fn raw_public_key(&self) -> &[u8; 32] {
+        &self.raw_public_key
+    }
+}
+
+struct FolderLock {
+    _file: Option<File>,
+    locked: bool,
+}
+
+fn acquire_folder_lock(folder: &Path) -> Result<FolderLock, IdentityError> {
+    let lock_path = folder.join(LOCK_FILE);
+    let mut opts = OpenOptions::new();
+    opts.read(true).write(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let file = match opts.open(&lock_path) {
+        Ok(f) => f,
+        Err(_) => {
+            // Read-only /data or unwritable lock file: continue in read/hard-link only mode.
+            return Ok(FolderLock {
+                _file: None,
+                locked: false,
+            });
+        }
+    };
+    let deadline = Instant::now() + LOCK_TIMEOUT;
+    loop {
+        match file.try_lock_exclusive() {
+            Ok(()) => {
+                return Ok(FolderLock {
+                    _file: Some(file),
+                    locked: true,
+                });
+            }
+            Err(_) => {
+                let now = Instant::now();
+                if now >= deadline {
+                    return Err(IdentityError::LockBusy {
+                        path: lock_path,
+                        waited: LOCK_TIMEOUT,
+                    });
+                }
+                let sleep_for = LOCK_POLL.min(deadline - now);
+                std::thread::sleep(sleep_for);
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+fn ensure_private(path: &Path) -> Result<bool, io::Error> {
+    use std::os::unix::fs::PermissionsExt;
+    let meta = fs::metadata(path)?;
+    let mode = meta.permissions().mode() & 0o777;
+    if mode & 0o077 == 0 {
+        return Ok(true);
+    }
+    match fs::set_permissions(path, fs::Permissions::from_mode(0o600)) {
+        Ok(()) => Ok(true),
+        Err(_) => Ok(false),
+    }
+}
+
+#[cfg(not(unix))]
+fn ensure_private(_path: &Path) -> Result<bool, io::Error> {
+    Ok(true)
+}
+
+fn write_atomic(
+    path: &Path,
+    data: &[u8],
+    mode: u32,
+    replace: bool,
+    locked: bool,
+) -> Result<bool, IdentityError> {
+    let folder = path.parent().unwrap_or_else(|| Path::new("."));
+    let mut rand_bytes = [0u8; 6];
+    getrandom::fill(&mut rand_bytes).map_err(|e| IdentityError::Io {
+        path: path.to_path_buf(),
+        source: io::Error::other(e.to_string()),
+    })?;
+    let tmp_name = format!(
+        "{}.{}.tmp",
+        path.file_name().and_then(|s| s.to_str()).unwrap_or("fleet"),
+        hex::encode(rand_bytes)
+    );
+    let tmp_path = folder.join(tmp_name);
+
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(mode);
+    }
+    let mut file = opts.open(&tmp_path).map_err(|source| IdentityError::Io {
+        path: tmp_path.clone(),
+        source,
+    })?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = file.set_permissions(fs::Permissions::from_mode(mode));
+    }
+    let write_res = (|| -> io::Result<()> {
+        file.write_all(data)?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    drop(file);
+    if let Err(source) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(IdentityError::Io {
+            path: tmp_path,
+            source,
+        });
+    }
+
+    let won = if replace {
+        fs::rename(&tmp_path, path).map_err(|source| {
+            let _ = fs::remove_file(&tmp_path);
+            IdentityError::Io {
+                path: path.to_path_buf(),
+                source,
+            }
+        })?;
+        true
+    } else {
+        match fs::hard_link(&tmp_path, path) {
+            Ok(()) => {
+                let _ = fs::remove_file(&tmp_path);
+                true
+            }
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+                let _ = fs::remove_file(&tmp_path);
+                false
+            }
+            Err(err) => {
+                let _ = fs::remove_file(&tmp_path);
+                if !locked {
+                    return Err(IdentityError::Io {
+                        path: path.to_path_buf(),
+                        source: err,
+                    });
+                }
+                // Fallback when filesystem has no hard links (locked only).
+                let mut ex = OpenOptions::new();
+                ex.write(true).create_new(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    ex.mode(mode);
+                }
+                match ex.open(path) {
+                    Ok(mut f) => {
+                        if let Err(source) = f.write_all(data).and_then(|()| f.sync_all()) {
+                            let _ = fs::remove_file(path);
+                            return Err(IdentityError::Io {
+                                path: path.to_path_buf(),
+                                source,
+                            });
+                        }
+                        true
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => false,
+                    Err(source) => {
+                        return Err(IdentityError::Io {
+                            path: path.to_path_buf(),
+                            source,
+                        });
+                    }
+                }
+            }
+        }
+    };
+    Ok(won)
+}
+
+fn load_identity_key(path: &Path) -> Result<KeyPair, IdentityError> {
+    let pem = fs::read_to_string(path).map_err(|e| IdentityError::Unreadable {
+        path: path.to_path_buf(),
+        detail: e.to_string(),
+    })?;
+    let key = KeyPair::from_pem(&pem).map_err(|e| IdentityError::BrokenKey {
+        path: path.to_path_buf(),
+        detail: format!("not a PEM private key ({e})"),
+    })?;
+    if key.algorithm() != &PKCS_ED25519 {
+        return Err(IdentityError::BrokenKey {
+            path: path.to_path_buf(),
+            detail: "not an Ed25519 key".into(),
+        });
+    }
+    let private = ensure_private(path).map_err(|e| IdentityError::Unreadable {
+        path: path.to_path_buf(),
+        detail: e.to_string(),
+    })?;
+    if !private {
+        return Err(IdentityError::LooseKey {
+            path: path.to_path_buf(),
+            detail: "readable by other users and could not be made 0600".into(),
+        });
+    }
+    Ok(key)
+}
+
+/// RFC 8410 PKCS#8 v1 header for a 32-byte Ed25519 private key seed.
+/// Matches Python `cryptography` `Ed25519PrivateKey.private_bytes(PEM, PKCS8, NoEncryption)`.
+const ED25519_PKCS8_V1_PREFIX: [u8; 16] = [
+    0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
+];
+
+fn generate_ed25519_pkcs8_v1_pem(path: &Path) -> Result<(KeyPair, String), IdentityError> {
+    let mut seed = [0u8; 32];
+    getrandom::fill(&mut seed).map_err(|e| IdentityError::Io {
+        path: path.to_path_buf(),
+        source: io::Error::other(e.to_string()),
+    })?;
+    let mut der = [0u8; 48];
+    der[..16].copy_from_slice(&ED25519_PKCS8_V1_PREFIX);
+    der[16..].copy_from_slice(&seed);
+    let b64 = base64::engine::general_purpose::STANDARD.encode(der);
+    let pem = format!("-----BEGIN PRIVATE KEY-----\n{b64}\n-----END PRIVATE KEY-----\n");
+    let key = KeyPair::from_pem(&pem).map_err(|e| IdentityError::Io {
+        path: path.to_path_buf(),
+        source: io::Error::other(e.to_string()),
+    })?;
+    Ok((key, pem))
+}
+
+fn load_or_create_identity_key(folder: &Path, locked: bool) -> Result<KeyPair, IdentityError> {
+    let path = folder.join(IDENTITY_KEY_FILE);
+    if path.exists() {
+        return load_identity_key(&path);
+    }
+    let (key, pem) = generate_ed25519_pkcs8_v1_pem(&path)?;
+    if !write_atomic(&path, pem.as_bytes(), 0o600, false, locked)? {
+        return load_identity_key(&path);
+    }
+    Ok(key)
+}
+
+fn leaf_matches(identity_raw: &[u8; 32], key_path: &Path, chain_path: &Path) -> bool {
+    if !ensure_private(key_path).unwrap_or(false) {
+        return false;
+    }
+    let Ok(key_pem) = fs::read_to_string(key_path) else {
+        return false;
+    };
+    let Ok(leaf_key) = KeyPair::from_pem(&key_pem) else {
+        return false;
+    };
+    if leaf_key.algorithm() != &PKCS_ECDSA_P256_SHA256 {
+        return false;
+    }
+    let Ok(chain_file) = File::open(chain_path) else {
+        return false;
+    };
+    let certs: Vec<Vec<u8>> = CertificateDer::pem_reader_iter(&mut BufReader::new(chain_file))
+        .filter_map(Result::ok)
+        .map(|c| c.as_ref().to_vec())
+        .collect();
+    if certs.len() != 2 {
+        return false;
+    }
+    if verify_pinned_chain(&certs, |raw| raw == identity_raw).is_err() {
+        return false;
+    }
+    let Ok(cert_spki) = cert_spki_der(&certs[0]) else {
+        return false;
+    };
+    cert_spki == leaf_key.public_key_der()
+}
+
+fn ensure_leaf(
+    identity: &KeyPair,
+    identity_raw: &[u8; 32],
+    folder: &Path,
+    locked: bool,
+) -> Result<(PathBuf, PathBuf), IdentityError> {
+    let key_path = folder.join(TLS_KEY_FILE);
+    let chain_path = folder.join(TLS_CHAIN_FILE);
+    if leaf_matches(identity_raw, &key_path, &chain_path) {
+        return Ok((key_path, chain_path));
+    }
+    if !locked {
+        return Err(IdentityError::Io {
+            path: folder.join(LOCK_FILE),
+            source: io::Error::other(
+                "the TLS leaf must be made again, which needs the folder lock",
+            ),
+        });
+    }
+    let leaf_key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).map_err(|e| IdentityError::Io {
+        path: key_path.clone(),
+        source: io::Error::other(e.to_string()),
+    })?;
+    let ident_cert = build_identity_cert(identity).map_err(|e| IdentityError::Io {
+        path: chain_path.clone(),
+        source: io::Error::other(e.to_string()),
+    })?;
+    let leaf_cert = build_leaf_cert(identity, &ident_cert, &leaf_key).map_err(|e| {
+        IdentityError::Io {
+            path: chain_path.clone(),
+            source: io::Error::other(e.to_string()),
+        }
+    })?;
+    let key_pem = leaf_key.serialize_pem();
+    let chain_pem = format!("{}{}", leaf_cert.pem(), ident_cert.pem());
+    // Key first, matching app/fleet_tls.py:554-557.
+    write_atomic(&key_path, key_pem.as_bytes(), 0o600, true, locked)?;
+    write_atomic(&chain_path, chain_pem.as_bytes(), 0o644, true, locked)?;
+    Ok((key_path, chain_path))
+}
+
+/// Load or create the UI's fleet identity key and TLS leaf pair under `folder`.
+pub fn load_identity(folder: &Path) -> Result<Identity, IdentityError> {
+    let lock = acquire_folder_lock(folder)?;
+    let key = load_or_create_identity_key(folder, lock.locked)?;
+    let raw_public_key: [u8; 32] = key
+        .public_key_raw()
+        .try_into()
+        .map_err(|_| IdentityError::BrokenKey {
+            path: folder.join(IDENTITY_KEY_FILE),
+            detail: "not a 32-byte Ed25519 key".into(),
+        })?;
+    let (tls_key_path, tls_chain_path) = ensure_leaf(&key, &raw_public_key, folder, lock.locked)?;
+    Ok(Identity {
+        raw_public_key,
+        tls_key_path,
+        tls_chain_path,
+    })
+}
