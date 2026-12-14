@@ -4,7 +4,7 @@
 //! at start, and the start itself writes it.
 use crate::{
     Env, Source,
-    grammar::{Finding, InvalidSetting, Level},
+    grammar::{Finding, InvalidSetting, Level, shown_path},
     schema::{self, Key},
 };
 use base64::Engine;
@@ -57,6 +57,8 @@ pub(crate) struct Reader<'e> {
     env: &'e Env,
     pub findings: Vec<Finding>,
     pub refusals: Vec<InvalidSetting>,
+    /// Keys whose value was rejected, so the start runs without it.
+    pub rejected: Vec<&'static str>,
 }
 
 impl<'e> Reader<'e> {
@@ -65,6 +67,7 @@ impl<'e> Reader<'e> {
             env,
             findings: Vec::new(),
             refusals: Vec::new(),
+            rejected: Vec::new(),
         }
     }
 
@@ -93,16 +96,31 @@ impl<'e> Reader<'e> {
     /// `<NAME>_FILE`, then the variable. `None` means neither is set.
     fn direct(&mut self, key: &'static Key) -> Option<Resolved> {
         let file_name = key.file_name().expect("secret keys accept _FILE");
-        let from_env = self
+        let mut from_env = self
             .env
             .raw(key.name)
             .filter(|raw| !raw.trim().is_empty())
             .map(str::to_owned);
+        // 3.x started with such a value, so it is ignored with a warning.
+        if from_env.is_some() && !self.env.utf8(key.name) {
+            self.warn(
+                key.name,
+                format!(
+                    "{}: expected UTF-8 text (from the environment); it is ignored",
+                    key.name
+                ),
+            );
+            from_env = None;
+        }
         let path = self
             .env
             .raw(&file_name)
             .map(str::trim)
             .filter(|raw| !raw.is_empty());
+        if path.is_some() && !self.env.utf8(&file_name) {
+            self.refuse(&file_name, "a UTF-8 path".into(), None);
+            return Some(Resolved::unset());
+        }
         if let Some(path) = path {
             let path = PathBuf::from(path);
             return match fs::read_to_string(&path) {
@@ -110,7 +128,7 @@ impl<'e> Reader<'e> {
                     self.refuse(
                         &file_name,
                         format!("a readable file ({})", error.kind()),
-                        Some(path.display().to_string()),
+                        Some(shown_path(&path)),
                     );
                     Some(Resolved::unset())
                 }
@@ -118,7 +136,7 @@ impl<'e> Reader<'e> {
                     self.refuse(
                         &file_name,
                         "a file that holds the value".into(),
-                        Some(path.display().to_string()),
+                        Some(shown_path(&path)),
                     );
                     Some(Resolved::unset())
                 }
@@ -205,6 +223,7 @@ impl<'e> Reader<'e> {
             ),
         );
         resolved.secret = None;
+        self.rejected.push(key.name);
         resolved
     }
 
@@ -260,13 +279,18 @@ impl<'e> Reader<'e> {
     pub fn fleet_key(&mut self, fleet_dir: &Path, generate: bool, enrolling: bool) -> Resolved {
         let key = schema::key("CASHPILOT_API_KEY");
         let stored = fleet_dir.join(".fleet_key");
+        let direct = self.direct(key);
+        // Token enrolment never touches the stored file (app/worker_api.py:110).
+        if direct.is_none() && enrolling {
+            return Resolved::unset();
+        }
         let read = fs::read_to_string(&stored);
         let file = read
             .as_ref()
             .ok()
             .map(|text| text.trim().to_owned())
             .filter(|text| !text.is_empty());
-        if let Some(resolved) = self.direct(key) {
+        if let Some(resolved) = direct {
             if let (Some(secret), Some(file)) = (&resolved.secret, &file)
                 && secret.expose() != file
             {
@@ -275,14 +299,11 @@ impl<'e> Reader<'e> {
                     format!(
                         "{} differs from the key stored in {}; the variable wins",
                         key.name,
-                        stored.display()
+                        shown_path(&stored)
                     ),
                 );
             }
             return resolved;
-        }
-        if enrolling {
-            return Resolved::unset();
         }
         // 3.x logged an unreadable key file and carried on (app/fleet_key.py).
         if let Err(error) = &read
@@ -293,7 +314,7 @@ impl<'e> Reader<'e> {
                 format!(
                     "{}: {} cannot be read ({}); a replacement key would reject every enrolled worker, so fix the file's permissions or set {}",
                     key.name,
-                    stored.display(),
+                    shown_path(&stored),
                     error.kind(),
                     key.name
                 ),
@@ -331,7 +352,7 @@ impl<'e> Reader<'e> {
             .filter(|raw| !raw.is_empty());
         if let Some(path) = external {
             let path = PathBuf::from(path);
-            let shown = Some(path.display().to_string());
+            let shown = Some(shown_path(&path));
             return match fs::read_to_string(&path) {
                 Err(error) => {
                     self.refuse(FILE, format!("a readable file ({})", error.kind()), shown);
@@ -362,7 +383,7 @@ impl<'e> Reader<'e> {
                 if !fernet_key(text) {
                     self.refuse(
                         NAME,
-                        format!("a valid Fernet key in {}", stored.display()),
+                        format!("a valid Fernet key in {}", shown_path(&stored)),
                         None,
                     );
                     return Resolved::unset();
@@ -370,14 +391,14 @@ impl<'e> Reader<'e> {
                 if env_valid == Some(false) {
                     self.warn(
                         NAME,
-                        format!("{NAME} is not a valid Fernet key and is ignored; the key stored in {} wins", stored.display()),
+                        format!("{NAME} is not a valid Fernet key and is ignored; the key stored in {} wins", shown_path(&stored)),
                     );
                 } else if env_value.as_deref().is_some_and(|env| env != text) {
                     self.warn(
                         NAME,
                         format!(
                             "{NAME} differs from the key stored in {}; the stored key wins, because a different key cannot read the stored credentials",
-                            stored.display()
+                            shown_path(&stored)
                         ),
                     );
                 }
@@ -389,7 +410,7 @@ impl<'e> Reader<'e> {
             Err(error) if stored.exists() => {
                 self.refuse(
                     NAME,
-                    format!("a readable {} ({})", stored.display(), error.kind()),
+                    format!("a readable {} ({})", shown_path(&stored), error.kind()),
                     None,
                 );
                 return Resolved::unset();

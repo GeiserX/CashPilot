@@ -11,9 +11,15 @@ use std::{collections::BTreeMap, path::PathBuf};
 const ONCHAIN: &str = "CASHPILOT_ONCHAIN_URL_";
 
 /// app/ipgeo.py::_validate_https_url, after the `{ip}` placeholder is filled.
+/// `urlsplit` finds a host only after exactly two slashes, so `https:host`,
+/// `https:/host` and `https:///host` have none.
 fn reputation_url(template: &str) -> bool {
     let url = template.trim().replace("{ip}", "192.0.2.1");
-    !url.contains(['{', '}'])
+    let authority = url
+        .split_once(':')
+        .is_some_and(|(_, rest)| rest.starts_with("//") && !rest.starts_with("///"));
+    authority
+        && !url.contains(['{', '}'])
         && url::Url::parse(&url)
             .is_ok_and(|u| u.scheme() == "https" && u.host_str().is_some_and(|h| !h.is_empty()))
 }
@@ -124,12 +130,15 @@ impl ServerSettings {
         findings.append(&mut secrets.findings);
         let mut refusals = ctx.refusals;
         refusals.append(&mut secrets.refusals);
+        let mut rejected = ctx.rejected;
+        rejected.append(&mut secrets.rejected);
         Loaded {
             settings: refusals.is_empty().then_some(settings),
             findings,
             refusals,
             consulted: ctx.consulted,
             resolved,
+            rejected,
         }
     }
 
@@ -292,7 +301,7 @@ fn fleet_port(ctx: &mut Ctx<'_>) -> Result<Option<u16>, InvalidSetting> {
             Err(InvalidSetting {
                 key: KEY.into(),
                 expected,
-                got: Some(raw.to_owned()),
+                got: grammar::shown(schema::key(KEY), raw),
             })
         }
     }

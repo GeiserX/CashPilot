@@ -20,7 +20,7 @@ mod worker;
 pub use addresses::{AllowedHosts, FenceExits};
 pub use containers::{Containers, Mounts};
 pub use env::{Env, Source};
-pub use grammar::{Finding, InvalidSetting, Level, redact_url};
+pub use grammar::{Finding, HIDDEN_URL, InvalidSetting, Level, Redacted};
 pub use miners::{Miner, MinerError, Miners};
 pub use server::{CaptchaProvider, IpChecks, ServerSettings};
 pub use worker::{Egress, FenceBackend, Isolation, NetworkType, WorkerSettings, migration_volumes};
@@ -44,6 +44,8 @@ pub struct Loaded<T> {
     pub consulted: Vec<&'static str>,
     /// Secrets the parse resolved, with their sources, for `check`.
     pub resolved: Vec<(&'static str, secrets::Resolved)>,
+    /// Keys whose environment value was rejected: the start uses a fallback.
+    pub rejected: Vec<&'static str>,
 }
 
 impl<T> Loaded<T> {

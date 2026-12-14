@@ -188,15 +188,28 @@ fn env_example(side: Side) -> String {
             continue;
         }
         let example = shown_default(key);
+        let (doc, default) = side_text(key, side);
         out.push_str(&format!(
             "\n# {}: {}\n# Default: {}.\n",
             key.label,
-            plain(key.doc),
-            plain(&key.default.describe())
+            plain(doc),
+            plain(&default)
         ));
         out.push_str(&format!("# {}={example}\n", key.name));
     }
     out
+}
+
+/// A key's description and default as one side reads it. A worker never
+/// writes a fleet key, and one that enrols with a token uses no stored key.
+fn side_text(key: &Key, side: Side) -> (&'static str, String) {
+    if side == Side::Worker && key.name == "CASHPILOT_API_KEY" {
+        return (
+            "The shared key that enrols this box. Order: `CASHPILOT_API_KEY_FILE`, this variable, then `<fleet>/.fleet_key`. When this variable and the file disagree, the variable wins with a warning. A worker never makes a key of its own, and a worker that enrols with `CASHPILOT_ENROLL_TOKEN` and has no key set uses none.",
+            "the key stored in `<fleet>/.fleet_key`, else unset".into(),
+        );
+    }
+    (key.doc, key.default.describe())
 }
 
 fn xml(text: &str) -> String {
@@ -218,7 +231,7 @@ fn unraid(side: Side) -> String {
             xml(key.label),
             key.name,
             xml(default),
-            xml(&plain(key.doc)),
+            xml(&plain(side_text(key, side).0)),
             key.secret
         ));
     }

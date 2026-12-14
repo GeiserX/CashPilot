@@ -129,13 +129,34 @@ pub(crate) fn url(raw: &str, schemes: &[&str]) -> Option<url::Url> {
 
 pub(crate) const DOCKER: &[&str] = &["unix", "npipe", "tcp", "ssh", "http", "https"];
 
-/// What a URL shows as when it cannot be redacted with certainty.
+/// What an address shows as when it cannot be redacted with certainty.
 pub const HIDDEN_URL: &str = "<address hidden>";
 
-/// A URL for logs and `check`. A user name and password become `***`, and a
-/// query or fragment becomes `***`, since either can carry a key. A value
-/// that cannot be redacted with certainty shows as [`HIDDEN_URL`].
-pub fn redact_url(raw: &str) -> String {
+/// Text from the environment as logs, errors, `check` and debug output show
+/// it. This is the one way such text reaches a message. It never writes a
+/// user name, a password, a query, a fragment or anything else that could
+/// carry a credential, whether or not the text is a valid address: text it
+/// cannot take apart shows as [`HIDDEN_URL`]. Plain text with none of `@`,
+/// `?`, `#` and `://` shows as it is.
+#[derive(Clone, Copy)]
+pub struct Redacted<'a>(pub &'a str);
+
+impl fmt::Display for Redacted<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&redact(self.0))
+    }
+}
+
+impl fmt::Debug for Redacted<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?}", redact(self.0))
+    }
+}
+
+fn redact(raw: &str) -> String {
+    if !raw.contains(['@', '?', '#']) && !raw.contains("://") {
+        return raw.to_owned();
+    }
     let raw = raw.trim();
     // A value that does not parse has no scheme to trust, so nothing of it shows.
     let Ok(mut parsed) = url::Url::parse(raw) else {
@@ -150,6 +171,12 @@ pub fn redact_url(raw: &str) -> String {
         } else {
             raw.to_owned()
         };
+    }
+    // `tcp:/user:pass@host` parses with no host and the credential in the
+    // path. A path keeps no `@`, and a path without a host keeps no `:`.
+    let path = parsed.path();
+    if path.contains('@') || (!parsed.has_host() && path.contains(':')) {
+        return HIDDEN_URL.into();
     }
     let credentials = !parsed.username().is_empty() || parsed.password().is_some();
     if !credentials && parsed.query().is_none() && parsed.fragment().is_none() {
@@ -167,14 +194,25 @@ pub fn redact_url(raw: &str) -> String {
     parsed.to_string()
 }
 
-/// A value for messages: secrets never appear, URLs lose their credentials.
+/// A path that came from the environment, for a message.
+pub(crate) fn shown_path(path: &std::path::Path) -> String {
+    Redacted(&path.display().to_string()).to_string()
+}
+
+/// A value for messages: secrets never appear, and everything else goes
+/// through [`Redacted`], entry by entry for a comma-separated list.
 pub(crate) fn shown(key: &Key, raw: &str) -> Option<String> {
     if key.secret {
         None
-    } else if matches!(key.ty, Type::Url(_) | Type::DockerHost) {
-        Some(redact_url(raw))
+    } else if matches!(key.ty, Type::List | Type::Pairs) {
+        Some(
+            raw.split(',')
+                .map(|entry| Redacted(entry).to_string())
+                .collect::<Vec<_>>()
+                .join(","),
+        )
     } else {
-        Some(raw.to_owned())
+        Some(Redacted(raw).to_string())
     }
 }
 
@@ -185,6 +223,8 @@ pub(crate) struct Ctx<'e> {
     pub refusals: Vec<InvalidSetting>,
     /// Keys this parse consulted, in order.
     pub consulted: Vec<&'static str>,
+    /// Keys whose environment value was rejected for a fallback.
+    pub rejected: Vec<&'static str>,
 }
 
 impl<'e> Ctx<'e> {
@@ -194,6 +234,7 @@ impl<'e> Ctx<'e> {
             findings: Vec::new(),
             refusals: Vec::new(),
             consulted: Vec::new(),
+            rejected: Vec::new(),
         }
     }
 
@@ -202,6 +243,10 @@ impl<'e> Ctx<'e> {
         let key = schema::key(name);
         self.consulted.push(name);
         let raw = self.env.raw(name)?;
+        if !self.env.utf8(name) {
+            self.invalid(name, raw, "UTF-8 text");
+            return None;
+        }
         if let Some(meaning) = key.meaning
             && let Some((old, new)) = meaning(raw)
         {
@@ -258,6 +303,7 @@ impl<'e> Ctx<'e> {
             }
             Invalid::Fallback(fallback) => {
                 self.push(key.name, Level::Warn, format!("{error}; using {fallback}"));
+                self.rejected.push(key.name);
             }
             Invalid::Deferred(effect) => {
                 self.push(key.name, Level::Warn, format!("{error}; {effect}"));

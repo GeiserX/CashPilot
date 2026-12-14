@@ -4,7 +4,7 @@
 //! Exit codes: 0 ready, 1 the start would refuse, 2 warnings or meaning changes.
 use crate::{
     Env, ServerSettings, Source, WorkerSettings,
-    grammar::{self, Finding, Level},
+    grammar::{self, Finding, Level, shown_path},
     schema::{self, Kind, Status},
     secrets::{Reader, Resolved},
 };
@@ -44,6 +44,9 @@ pub struct Entry {
     /// The dashboard cannot change it: a deploy setting, a box lock, or a
     /// dashboard setting that the environment set (§3.1 rule 2).
     pub read_only: bool,
+    /// The environment set a value the start rejected. `value` and `source`
+    /// then say what the start uses instead.
+    pub rejected: bool,
 }
 
 pub struct Report {
@@ -105,7 +108,8 @@ impl Report {
                     "key": e.key,
                     "value": e.value,
                     "secret": e.secret,
-                    "set": !matches!(e.source, Source::Unset),
+                    "set": !matches!(e.source, Source::Unset) && !e.rejected,
+                    "rejected": e.rejected,
                     "source": e.source.kind(),
                     "from": e.source.describe(),
                     "read_only": e.read_only,
@@ -153,6 +157,7 @@ impl Report {
         out.push_str("\nSettings:\n");
         for entry in &self.entries {
             let value = match (&entry.value, entry.secret, &entry.source) {
+                (_, true, _) if entry.rejected => "(rejected, off)".to_owned(),
                 (_, true, Source::Unset) => "(unset)".to_owned(),
                 (_, true, Source::Off) => "off".to_owned(),
                 (_, true, Source::Generated(_)) => "(not stored yet)".to_owned(),
@@ -174,6 +179,7 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
     let loaded = ServerSettings::read(env);
     let mut findings = loaded.findings;
     let parsed_secrets = loaded.resolved;
+    let rejected = loaded.rejected;
     let mut secrets = Reader::new(env);
     let (data_dir, fleet_dir) = match &loaded.settings {
         Some(s) => (s.common.data_dir.clone(), s.common.fleet_dir.clone()),
@@ -182,7 +188,7 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
             crate::clean_path(nonblank(env, "CASHPILOT_FLEET_DIR").unwrap_or("/fleet")),
         ),
     };
-    folder(&mut findings, "CASHPILOT_DATA_DIR", &data_dir, true);
+    folder(&mut findings, "CASHPILOT_DATA_DIR", &data_dir, Folder::Data);
     let mut resolved = vec![
         ("CASHPILOT_SECRET_KEY", secrets.session_key(&data_dir)),
         (
@@ -195,7 +201,12 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
         ),
     ];
     if matches!(resolved[2].1.source, Source::Generated(_)) {
-        folder(&mut findings, "CASHPILOT_FLEET_DIR", &fleet_dir, false);
+        folder(
+            &mut findings,
+            "CASHPILOT_FLEET_DIR",
+            &fleet_dir,
+            Folder::ServerFleet,
+        );
     }
     resolved.extend(parsed_secrets);
     if let Some(s) = &loaded.settings
@@ -220,7 +231,14 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
             );
         }
     }
-    let report = finish(Role::Server, env, findings, &mut secrets, &mut resolved);
+    let report = finish(
+        Role::Server,
+        env,
+        findings,
+        &mut secrets,
+        &mut resolved,
+        &rejected,
+    );
     let ready = report.exit_code() != 1;
     (report, loaded.settings.filter(|_| ready))
 }
@@ -234,18 +252,32 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
         None => crate::clean_path(nonblank(env, "CASHPILOT_DATA_DIR").unwrap_or("/data")),
     };
     let fleet_dir = crate::clean_path(nonblank(env, "CASHPILOT_FLEET_DIR").unwrap_or("/fleet"));
-    folder(&mut findings, "CASHPILOT_DATA_DIR", &data_dir, true);
+    folder(&mut findings, "CASHPILOT_DATA_DIR", &data_dir, Folder::Data);
     // A worker that enrols with a token and has no key set uses no shared key.
     let enroll = secrets.plain(schema::key("CASHPILOT_ENROLL_TOKEN"));
     let enrolling = enroll.secret.is_some();
+    let api_key = secrets.fleet_key(&fleet_dir, false, enrolling);
+    // A worker with no key set and no token relies on the stored key.
+    if !enrolling && api_key.source == Source::Unset {
+        folder(
+            &mut findings,
+            "CASHPILOT_FLEET_DIR",
+            &fleet_dir,
+            Folder::WorkerFleet,
+        );
+    }
     let mut resolved = vec![
         ("CASHPILOT_ENROLL_TOKEN", enroll),
-        (
-            "CASHPILOT_API_KEY",
-            secrets.fleet_key(&fleet_dir, false, enrolling),
-        ),
+        ("CASHPILOT_API_KEY", api_key),
     ];
-    let report = finish(Role::Worker, env, findings, &mut secrets, &mut resolved);
+    let report = finish(
+        Role::Worker,
+        env,
+        findings,
+        &mut secrets,
+        &mut resolved,
+        &loaded.rejected,
+    );
     let ready = report.exit_code() != 1;
     (report, loaded.settings.filter(|_| ready))
 }
@@ -262,44 +294,56 @@ fn refuse(findings: &mut Vec<Finding>, key: &str, message: &str) {
     });
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Folder {
+    Data,
+    ServerFleet,
+    WorkerFleet,
+}
+
 /// The data folder must be a readable folder; a missing one is created at
 /// start. A fleet folder problem only warns: 3.x caught it and started, as on
 /// Unraid with an explicit `--user` (app/fleet_key.py).
-fn folder(findings: &mut Vec<Finding>, key: &str, path: &Path, data: bool) {
-    let (bad, effect) = if data {
-        (Level::Refuse, "")
-    } else {
-        (
+fn folder(findings: &mut Vec<Finding>, key: &str, path: &Path, kind: Folder) {
+    let (bad, effect) = match kind {
+        Folder::Data => (Level::Refuse, ""),
+        Folder::ServerFleet => (
             Level::Warn,
             "; no shared fleet key can be stored there, so set CASHPILOT_API_KEY or fix the folder",
-        )
+        ),
+        Folder::WorkerFleet => (
+            Level::Warn,
+            "; this worker has no shared fleet key, so set CASHPILOT_API_KEY or CASHPILOT_ENROLL_TOKEN, or mount the fleet folder",
+        ),
     };
+    let shown = shown_path(path);
     let (level, message) = match fs::metadata(path) {
         Ok(meta) if meta.is_dir() => match fs::read_dir(path) {
             Ok(_) => return,
             Err(error) => (
                 bad,
-                format!(
-                    "{key}: {} cannot be read ({}){effect}",
-                    path.display(),
-                    error.kind()
-                ),
+                format!("{key}: {shown} cannot be read ({}){effect}", error.kind()),
             ),
         },
-        Ok(_) => (
-            bad,
-            format!("{key}: {} is not a folder{effect}", path.display()),
-        ),
-        Err(_) if data => (
-            Level::Warn,
-            format!(
-                "{key}: {} does not exist yet; the start creates it",
-                path.display()
+        Ok(_) => (bad, format!("{key}: {shown} is not a folder{effect}")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => match kind {
+            Folder::Data => (
+                Level::Warn,
+                format!("{key}: {shown} does not exist yet; the start creates it"),
             ),
-        ),
-        Err(_) => (
-            Level::Warn,
-            format!("{key}: {} does not exist{effect}", path.display()),
+            _ => (
+                Level::Warn,
+                format!("{key}: {shown} does not exist{effect}"),
+            ),
+        },
+        // The path exists but cannot be looked at, such as a parent without
+        // search permission, so the start cannot create or use it either.
+        Err(error) => (
+            bad,
+            format!(
+                "{key}: {shown} cannot be reached ({}){effect}",
+                error.kind()
+            ),
         ),
     };
     findings.push(Finding {
@@ -315,6 +359,7 @@ fn finish(
     mut findings: Vec<Finding>,
     secrets: &mut Reader<'_>,
     resolved: &mut Vec<(&'static str, Resolved)>,
+    rejected: &[&'static str],
 ) -> Report {
     let mut entries = Vec::new();
     for key in schema::keys() {
@@ -340,6 +385,7 @@ fn finish(
                 source: Source::Off,
                 secret: false,
                 read_only: true,
+                rejected: false,
             });
             continue;
         }
@@ -355,20 +401,20 @@ fn finish(
                 source: result.source,
                 secret: true,
                 read_only: true,
+                rejected: rejected.contains(&key.name),
             });
             continue;
         }
+        let is_rejected = raw.is_some() && rejected.contains(&key.name);
         let (value, source) = match raw {
+            Some(_) if is_rejected => fallback(key),
             Some(raw) => (grammar::shown(key, raw), Source::Environment),
-            None => match key.default {
-                schema::Default::Value("") | schema::Default::None => (None, Source::Unset),
-                schema::Default::Value(value) => (Some(value.to_owned()), Source::Default),
-                schema::Default::Dashboard(value) => (Some(value.to_owned()), Source::Dashboard),
-                schema::Default::Derived(how) => (Some(how.to_owned()), Source::Derived),
-                schema::Default::Generated(place) => (Some(place.to_owned()), Source::Derived),
-            },
+            None => default(key),
         };
-        let from_env = source == Source::Environment;
+        // A rejected value still wins over the dashboard unless its fallback
+        // is the dashboard's own setting: a bad UPGRADE_MODE still locks.
+        let from_env = raw.is_some()
+            && !(is_rejected && key.invalid == schema::Invalid::Fallback(DASHBOARD_FALLBACK));
         if key.kind == Kind::Dashboard && from_env {
             findings.push(Finding {
                 key: key.name.to_owned(),
@@ -385,6 +431,7 @@ fn finish(
             source,
             secret: false,
             read_only: key.kind != Kind::Dashboard || from_env,
+            rejected: is_rejected,
         });
     }
     findings.append(&mut secrets.findings);
@@ -403,6 +450,31 @@ fn finish(
         entries,
         findings,
         upgrade: false,
+    }
+}
+
+/// The fallback that hands a rejected value back to the dashboard.
+const DASHBOARD_FALLBACK: &str = "the dashboard's setting";
+
+/// What the start uses for an unset key.
+fn default(key: &schema::Key) -> (Option<String>, Source) {
+    match key.default {
+        schema::Default::Value("") | schema::Default::None => (None, Source::Unset),
+        schema::Default::Value(value) => (Some(value.to_owned()), Source::Default),
+        schema::Default::Dashboard(value) => (Some(value.to_owned()), Source::Dashboard),
+        schema::Default::Derived(how) => (Some(how.to_owned()), Source::Derived),
+        schema::Default::Generated(place) => (Some(place.to_owned()), Source::Derived),
+    }
+}
+
+/// What the start uses when it rejected the environment's value: the key's
+/// fallback, which for a dashboard setting is the dashboard's value.
+fn fallback(key: &schema::Key) -> (Option<String>, Source) {
+    match key.invalid {
+        schema::Invalid::Fallback(DASHBOARD_FALLBACK) => default(key),
+        schema::Invalid::Fallback("unset") => (None, Source::Fallback),
+        schema::Invalid::Fallback(used) => (Some(used.to_owned()), Source::Fallback),
+        _ => default(key),
     }
 }
 
