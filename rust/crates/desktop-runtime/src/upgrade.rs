@@ -202,7 +202,8 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
             });
         }
         BackupState::IncompleteNoManifest => {
-            planned_steps.push("redo incomplete backups/pre-3.0.0/ (via c2 backup module)".to_owned());
+            planned_steps
+                .push("redo incomplete backups/pre-3.0.0/ (via c2 backup module)".to_owned());
         }
         BackupState::Absent => {
             planned_steps.push("create backups/pre-3.0.0/ (via c2 backup module)".to_owned());
@@ -244,8 +245,9 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                 findings.push(CheckFinding {
                     level: "warn".to_owned(),
                     code: "dead_settings_removed".to_owned(),
-                    message: "dead config.json fields (timezone/autoUpdate) will be dropped on save"
-                        .to_owned(),
+                    message:
+                        "dead config.json fields (timezone/autoUpdate) will be dropped on save"
+                            .to_owned(),
                 });
             }
             let carry = carry_over_env_into_config(&mut cfg, ctx.env);
@@ -439,6 +441,7 @@ fn run_upgrade_locked(
 
     // Step 5b: Schema open/upgrade via `store-desktop` (accepts 2.3.0 baseline & 968759f1 accounts),
     // with `DuringSchemaStep` fault INSIDE the SQLite write transaction so SQLite rolls back atomically (M8).
+    #[cfg_attr(not(any(test, feature = "fault-injection")), allow(unused_mut))]
     let mut store = Store::open_with_accounts(&data_dir)
         .map_err(|e| format!("failed to open Desktop database: {e}"))?;
 

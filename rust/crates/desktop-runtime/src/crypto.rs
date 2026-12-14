@@ -199,9 +199,9 @@ impl fmt::Display for CryptoError {
             Self::PayloadTooShort => f.write_str("encrypted payload too short"),
             Self::RngFailed => f.write_str("system random number generator failed"),
             Self::EncryptFailed => f.write_str("AES-256-GCM encryption failed"),
-            Self::DecryptFailed => f.write_str(
-                "AES-256-GCM decryption failed (wrong key or tampered ciphertext)",
-            ),
+            Self::DecryptFailed => {
+                f.write_str("AES-256-GCM decryption failed (wrong key or tampered ciphertext)")
+            }
         }
     }
 }
@@ -286,8 +286,8 @@ pub fn load_native_registry(app_dir: &Path) -> Result<Option<NativeRegistry>, St
     if !path.exists() {
         return Ok(None);
     }
-    let raw = fs::read_to_string(&path)
-        .map_err(|e| format!("failed to read native/state.json: {e}"))?;
+    let raw =
+        fs::read_to_string(&path).map_err(|e| format!("failed to read native/state.json: {e}"))?;
     let reg: NativeRegistry = serde_json::from_str(&raw)
         .map_err(|e| format!("failed to parse native/state.json: {e}"))?;
     Ok(Some(reg))

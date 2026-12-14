@@ -502,7 +502,7 @@ const KEY_FILE_LIMIT: u64 = 64 * 1024;
 
 /// Why a key or secret file could not be read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FileError {
+pub enum FileError {
     Io(std::io::ErrorKind),
     /// A pipe, a device, a folder or a socket.
     NotRegular,
@@ -531,7 +531,7 @@ impl crate::grammar::SafeText for FileError {
 /// stored key. Nothing here can block: a pipe opens without waiting for a
 /// writer, and only a regular file is read, at most [`KEY_FILE_LIMIT`]
 /// bytes of it. A symlink is followed, as for a mounted secret.
-pub(crate) fn read_key_file(path: &Path) -> Result<String, FileError> {
+pub fn read_key_file(path: &Path) -> Result<String, FileError> {
     use std::io::Read as _;
     let io = |error: std::io::Error| FileError::Io(error.kind());
     // Refuse a pipe or a device before any open where the platform has no

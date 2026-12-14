@@ -133,7 +133,11 @@ pub fn linux_secret_label(service: &str, account: &str) -> String {
 }
 
 /// Seam for testing the macOS `/usr/bin/security` call path on any OS (M8).
-pub fn macos_security_get_via<F>(service: &str, account: &str, run: F) -> Result<Secret, KeychainError>
+pub fn macos_security_get_via<F>(
+    service: &str,
+    account: &str,
+    run: F,
+) -> Result<Secret, KeychainError>
 where
     F: FnOnce(&[&str]) -> Result<(bool, String, String), String>,
 {
@@ -348,15 +352,31 @@ pub fn resolve_master_key(
     };
 
     let fallback_path = app_dir.join(FALLBACK_MASTER_KEY);
-    if let Ok(raw) = fs::read_to_string(&fallback_path)
-        && !raw.trim().is_empty()
-    {
-        let key = MasterKey::from_base64(&raw)
-            .map_err(|e| MasterKeyError::MalformedKey(e.to_string()))?;
-        return Ok(ResolvedMasterKey {
-            key,
-            origin: KeyOrigin::FallbackFile,
-        });
+    match cashpilot_config::secrets::read_key_file(&fallback_path) {
+        Ok(raw) if !raw.trim().is_empty() => {
+            let key = MasterKey::from_base64(&raw)
+                .map_err(|e| MasterKeyError::MalformedKey(e.to_string()))?;
+            return Ok(ResolvedMasterKey {
+                key,
+                origin: KeyOrigin::FallbackFile,
+            });
+        }
+        Ok(_) | Err(cashpilot_config::secrets::FileError::Io(std::io::ErrorKind::NotFound)) => {}
+        Err(cashpilot_config::secrets::FileError::NotRegular) => {
+            return Err(MasterKeyError::MalformedKey(
+                ".credential_key is not a regular file".to_owned(),
+            ));
+        }
+        Err(cashpilot_config::secrets::FileError::TooLarge) => {
+            return Err(MasterKeyError::MalformedKey(
+                ".credential_key exceeds 64 KiB limit".to_owned(),
+            ));
+        }
+        Err(cashpilot_config::secrets::FileError::Io(kind)) => {
+            return Err(MasterKeyError::MalformedKey(format!(
+                "could not read .credential_key ({kind})"
+            )));
+        }
     }
 
     // No-mint rule: ciphertext present + unreadable/missing key -> ALWAYS refuse, NEVER mint.
@@ -377,7 +397,8 @@ pub fn resolve_master_key(
         });
     }
 
-    let key = MasterKey::generate().map_err(|e| MasterKeyError::PersistenceFailed(e.to_string()))?;
+    let key =
+        MasterKey::generate().map_err(|e| MasterKeyError::PersistenceFailed(e.to_string()))?;
     let encoded = Secret::new(key.to_base64());
     if backend
         .set(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &encoded)
@@ -407,10 +428,28 @@ pub fn read_secret(
     };
 
     let path = app_dir.join(fallback_file);
-    if let Ok(raw) = fs::read_to_string(&path) {
-        let trimmed = raw.trim();
-        if !trimmed.is_empty() {
-            return Ok(Some(Secret::new(trimmed.to_owned())));
+    match cashpilot_config::secrets::read_key_file(&path) {
+        Ok(raw) => {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                return Ok(Some(Secret::new(trimmed.to_owned())));
+            }
+        }
+        Err(cashpilot_config::secrets::FileError::Io(std::io::ErrorKind::NotFound)) => {}
+        Err(cashpilot_config::secrets::FileError::NotRegular) => {
+            return Err(KeychainError::InvalidEncoding(format!(
+                "{fallback_file} is not a regular file"
+            )));
+        }
+        Err(cashpilot_config::secrets::FileError::TooLarge) => {
+            return Err(KeychainError::InvalidEncoding(format!(
+                "{fallback_file} exceeds 64 KiB limit"
+            )));
+        }
+        Err(cashpilot_config::secrets::FileError::Io(kind)) => {
+            return Err(KeychainError::Unavailable(format!(
+                "could not read {fallback_file} ({kind})"
+            )));
         }
     }
 
@@ -768,14 +807,20 @@ mod os_impl {
     use super::*;
 
     pub fn get(_service: &str, _account: &str) -> Result<Secret, KeychainError> {
-        Err(KeychainError::Unavailable("unsupported OS keychain".to_owned()))
+        Err(KeychainError::Unavailable(
+            "unsupported OS keychain".to_owned(),
+        ))
     }
 
     pub fn set(_service: &str, _account: &str, _value: &Secret) -> Result<(), KeychainError> {
-        Err(KeychainError::Unavailable("unsupported OS keychain".to_owned()))
+        Err(KeychainError::Unavailable(
+            "unsupported OS keychain".to_owned(),
+        ))
     }
 
     pub fn delete(_service: &str, _account: &str) -> Result<(), KeychainError> {
-        Err(KeychainError::Unavailable("unsupported OS keychain".to_owned()))
+        Err(KeychainError::Unavailable(
+            "unsupported OS keychain".to_owned(),
+        ))
     }
 }

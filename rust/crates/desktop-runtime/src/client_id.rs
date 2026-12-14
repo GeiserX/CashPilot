@@ -6,6 +6,7 @@
 //! Legacy hostname lookup matches Go's `os.Hostname()` byte-for-byte:
 //! - Unix: `libc::gethostname`
 //! - Windows: `GetComputerNameExW(ComputerNameDnsHostname, ...)`
+//!
 //! Falling back to `"desktop"` only if the OS call fails or returns empty.
 
 use crate::crypto::write_private_atomic;

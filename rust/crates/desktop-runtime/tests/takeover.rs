@@ -1,7 +1,7 @@
 use cashpilot_desktop_runtime::{
     client_id::{ClientIdentity, device_hostname},
     config::{
-        DesktopConfig, ENV_EARNFM_KEY, ENV_EARNER_SECRETS, ENV_PIDS_LIMIT, ENV_PROXIED_ONLY,
+        DesktopConfig, ENV_EARNER_SECRETS, ENV_EARNFM_KEY, ENV_PIDS_LIMIT, ENV_PROXIED_ONLY,
         ENV_REPOCKET_KEY, ENV_TUNNEL_IMAGE, Pairing, PairingCredential, detect_desktop_1x,
         load_config, read_pairing, settings_rows,
     },
@@ -24,12 +24,10 @@ use cashpilot_desktop_runtime::{
         windows_cred_read_via, windows_target_name,
     },
     paths::{TargetOs, resolve_app_dir_for, safe_data_dir, safe_data_dir_for_delete},
-    uninstall::{
-        MANUAL_DOCKER_REMOVE_CMD, UninstallHooks, UninstallOptions, run_uninstall,
-    },
+    uninstall::{MANUAL_DOCKER_REMOVE_CMD, UninstallHooks, UninstallOptions, run_uninstall},
     upgrade::{
-        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupManifest, BackupState, FaultPoint,
-        MIGRATIONS_LOG_FILE, UpgradeContext, inspect_pre_300_backup, run_preflight, run_upgrade,
+        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupManifest, BackupState, MIGRATIONS_LOG_FILE,
+        UpgradeContext, inspect_pre_300_backup, run_preflight, run_upgrade,
     },
     vm_roles::{
         MACVM_DAEMON_LABEL, MacVmRole, VmGuardOnce, WINVM_MAX_LAB_INSTANCE, WINVM_PRODUCT_DATA_DIR,
@@ -129,12 +127,14 @@ impl KeychainBackend for FakeKeychain {
     }
 }
 
+type InstalledReg = (String, Vec<String>);
+
 #[derive(Clone, Default)]
 struct FakeHelper {
     status: Arc<Mutex<HelperStatus>>,
     stopped: Arc<Mutex<bool>>,
     uninstalled: Arc<Mutex<bool>>,
-    installed_args: Arc<Mutex<Option<(String, Vec<String>)>>>,
+    installed_args: Arc<Mutex<Option<InstalledReg>>>,
     stop_polls_remaining: Arc<Mutex<usize>>,
     stay_running_forever: bool,
     fail_on_self_stop: bool,
@@ -242,7 +242,10 @@ impl FakeUninstallHooks {
 
 impl UninstallHooks for FakeUninstallHooks {
     fn disarm_run_once(&self) -> Result<(), String> {
-        self.events.lock().unwrap().push("disarm_run_once".to_owned());
+        self.events
+            .lock()
+            .unwrap()
+            .push("disarm_run_once".to_owned());
         Ok(())
     }
 
@@ -276,10 +279,10 @@ impl UninstallHooks for FakeUninstallHooks {
     }
 
     fn remove_dir_all(&self, dir: &Path) -> Result<(), String> {
-        self.events
-            .lock()
-            .unwrap()
-            .push(format!("remove_dir:{}", dir.file_name().unwrap().to_string_lossy()));
+        self.events.lock().unwrap().push(format!(
+            "remove_dir:{}",
+            dir.file_name().unwrap().to_string_lossy()
+        ));
         if dir.exists() {
             fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
         }
@@ -438,7 +441,8 @@ fn test_ctx<'a>(
         self_is_daemon: false,
         stop_timeout: Duration::from_millis(50),
         stop_poll_interval: Duration::from_millis(1),
-        fault: FaultPoint::None,
+        #[cfg(feature = "fault-injection")]
+        fault: cashpilot_desktop_runtime::upgrade::FaultPoint::None,
     }
 }
 
@@ -459,7 +463,10 @@ fn c1_daemon_refuses_to_stop_own_job_and_stop_waits_for_exit() {
     let mut ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
     ctx.self_is_daemon = true;
     let err = run_upgrade(&ctx).unwrap_err();
-    assert!(err.contains("daemon process must never stop its own service job"), "{err}");
+    assert!(
+        err.contains("daemon process must never stop its own service job"),
+        "{err}"
+    );
     assert!(!helper.was_stopped());
 
     // stop_and_wait polls until !running, and times out with an error if the helper refuses to stop
@@ -467,9 +474,12 @@ fn c1_daemon_refuses_to_stop_own_job_and_stop_waits_for_exit() {
         stay_running_forever: true,
         ..FakeHelper::running_2x("CashPilot\\Helper", tmp.path().to_path_buf())
     };
-    let timeout_err =
-        stop_and_wait(&stuck_helper, Duration::from_millis(10), Duration::from_millis(2))
-            .unwrap_err();
+    let timeout_err = stop_and_wait(
+        &stuck_helper,
+        Duration::from_millis(10),
+        Duration::from_millis(2),
+    )
+    .unwrap_err();
     assert!(timeout_err.contains("did not stop"), "{timeout_err}");
 }
 
@@ -745,11 +755,10 @@ fn row28_m3_m8_keychain_seams_and_unavailable_never_mints() {
     .unwrap();
     assert_eq!(got_linux.expose(), raw_b64);
 
-    let err_linux_dbus =
-        linux_secret_service_get_via(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, |_| {
-            Err("D-Bus connection refused".to_owned())
-        })
-        .unwrap_err();
+    let err_linux_dbus = linux_secret_service_get_via(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, |_| {
+        Err("D-Bus connection refused".to_owned())
+    })
+    .unwrap_err();
     assert!(matches!(err_linux_dbus, KeychainError::Unavailable(_)));
 
     // 4. M3: Keychain Unavailable (e.g. D-Bus failure) is NEVER treated as "no key", even with 0 ciphertext!
@@ -764,7 +773,20 @@ fn row28_m3_m8_keychain_seams_and_unavailable_never_mints() {
     assert_eq!(unavailable_kc.set_count(), 0);
     assert!(!tmp.path().join(".credential_key").exists());
 
-    // 5. Fresh install (no ciphertext) + NotFound -> mints 32-byte key
+    // 5. Non-regular .credential_key (directory) is refused via read_key_file
+    let bad_dir = TempDir::new().unwrap();
+    fs::create_dir(bad_dir.path().join(".credential_key")).unwrap();
+    let empty_kc = FakeKeychain {
+        always_present: false,
+        ..Default::default()
+    };
+    let err_nonreg = resolve_master_key(&empty_kc, bad_dir.path(), false, true).unwrap_err();
+    assert!(
+        matches!(err_nonreg, MasterKeyError::MalformedKey(ref m) if m.contains("not a regular file")),
+        "{err_nonreg}"
+    );
+
+    // 6. Fresh install (no ciphertext) + NotFound -> mints 32-byte key
     let fresh_kc = FakeKeychain {
         always_present: true,
         ..Default::default()
@@ -918,8 +940,10 @@ fn row25_upgrade_from_desktop_main_with_account_tables() {
 // Matrix row 18 & M8: Interrupted upgrade (schema tx rollback, key read, disk)
 // =========================================================================
 
+#[cfg(feature = "fault-injection")]
 #[test]
 fn row18_m8_interrupted_schema_tx_key_read_and_full_disk() {
+    use cashpilot_desktop_runtime::upgrade::FaultPoint;
     let helper = FakeHelper::default();
     let env = BTreeMap::new();
 
@@ -941,7 +965,8 @@ fn row18_m8_interrupted_schema_tx_key_read_and_full_disk() {
     assert!(err.contains("schema step rolled back"), "{err}");
 
     // Verify SQLite rolled back the probe row written inside the faulted tx!
-    let db = rusqlite::Connection::open(tmp_schema.path().join("data").join(DATABASE_NAME)).unwrap();
+    let db =
+        rusqlite::Connection::open(tmp_schema.path().join("data").join(DATABASE_NAME)).unwrap();
     let probe_count: i64 = db
         .query_row(
             "SELECT COUNT(*) FROM runtime_events WHERE slug='__upgrade_probe__'",
@@ -1074,7 +1099,11 @@ fn row27_desktop_1x_is_refused_and_23_firewall_json_is_allowed() {
         raw_fleet_api_key: "".to_owned(),
         ..Default::default()
     };
-    assert!(detect_desktop_1x(tmp1.path(), &cfg).unwrap().contains("2.3.0"));
+    assert!(
+        detect_desktop_1x(tmp1.path(), &cfg)
+            .unwrap()
+            .contains("2.3.0")
+    );
 
     let tmp2 = TempDir::new().unwrap();
     fs::write(tmp2.path().join(".upstream_enrolment_key"), "").unwrap();
@@ -1257,7 +1286,8 @@ fn row31_m6_uninstall_stops_native_first_reports_docker_error_and_checks_path_be
     assert!(safe_data_dir_for_delete(&unmarked, None).is_err());
 
     // 2. Unreachable Docker reports an error with the manual command (M6)
-    let hooks_nodocker = FakeUninstallHooks::new(tmp.path().join("home"), Some(vm_dir.clone()), true);
+    let hooks_nodocker =
+        FakeUninstallHooks::new(tmp.path().join("home"), Some(vm_dir.clone()), true);
     let rep_nodocker = run_uninstall(
         &custom_dir,
         &UninstallOptions {
@@ -1299,8 +1329,14 @@ fn row31_m6_uninstall_stops_native_first_reports_docker_error_and_checks_path_be
     assert!(vm_dir.exists());
 
     let evs = hooks2.events();
-    let stop_idx = evs.iter().position(|e| e == "stop_native:earnapp:9999").unwrap();
-    let fw_idx = evs.iter().position(|e| e == "remove_firewall:earnapp").unwrap();
+    let stop_idx = evs
+        .iter()
+        .position(|e| e == "stop_native:earnapp:9999")
+        .unwrap();
+    let fw_idx = evs
+        .iter()
+        .position(|e| e == "remove_firewall:earnapp")
+        .unwrap();
     let del_idx = evs.iter().position(|e| e == "remove_dir:earnapp").unwrap();
     assert!(stop_idx < fw_idx && fw_idx < del_idx, "events: {evs:?}");
 }
@@ -1336,7 +1372,12 @@ fn row32_uuid_client_id_retries_on_lost_merge_heartbeat() {
 fn d11_metrics_requires_fleet_key_and_secrets_never_print() {
     let fleet_key = Secret::new("");
     assert_eq!(
-        authorize_metrics(false, Some(&fleet_key), Some("Bearer "), None),
+        authorize_metrics(
+            false,
+            Some(&fleet_key),
+            Some("Bearer "),
+            None
+        ),
         MetricsAuthResult::Disabled
     );
     assert_eq!(
@@ -1372,7 +1413,13 @@ fn d11_metrics_requires_fleet_key_and_secrets_never_print() {
     assert!(!dbg.contains(""), "{dbg}");
 
     let rows = settings_rows(&cfg, Path::new("/custom/folder"));
-    assert!(rows.iter().any(|r| r.label == "Data folder" && r.value == "/custom/folder"));
+    assert!(
+        rows.iter()
+            .any(|r| r.label == "Data folder" && r.value == "/custom/folder")
+    );
     assert!(rows.iter().all(|r| !r.label.contains("CASHPILOT_")));
-    assert!(rows.iter().all(|r| r.key != "timezone" && r.key != "autoUpdate"));
+    assert!(
+        rows.iter()
+            .all(|r| r.key != "timezone" && r.key != "autoUpdate")
+    );
 }
