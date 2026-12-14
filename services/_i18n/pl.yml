@@ -1081,12 +1081,15 @@ honeygain.docker.env.HONEYGAIN_DEVICE_NAME.description:
 honeygain.earnings.notes:
   text: "Zależy od lokalizacji. IP z USA i UE zarabiają więcej. Maks. 10 urządzeń na konto."
   source: "63596c227cd4"
+honeygain.payment.minimum_payout:
+  text: "$20 (tryb Honeygain / PayPal); $0,50 przez JumpTask ($1 pierwsza wypłata)"
+  source: "1e567b42329d"
 honeygain.payment.frequency:
   text: "Na żądanie"
   source: "be820103712e"
 honeygain.cashout.notes:
-  text: "Minimum $20 (20 000 kredytów). Dwie opcje: PayPal przez Tipalti, z opłatą około 15%, albo kredyty JumpTask bez opłat, wypłacane do portfela JumpTask. Zlecenie wymaga 6-cyfrowego kodu wysłanego e-mailem. Pierwsza wypłata PayPal ma status „waiting for details”, dopóki nie zarejestrujesz się w Tipalti przez link z e-maila. Ten link działa tylko raz, więc otwórz go, gdy możesz skończyć za jednym podejściem i masz telefon pod ręką: po ustawieniu hasła Tipalti każe potwierdzić numer telefonu komórkowego SMS-em (kody wygasają w ciągu kilku minut), a potem prosi o imię i nazwisko, adres, kraj i datę urodzenia oraz adres PayPal. Tipalti pobiera $2.02 za każdą płatność; wybierz USD, aby uniknąć jego opłaty za przewalutowanie 1.9-3%. Płatność następuje w ciągu 2 dni roboczych. Saldo znika z Twojego konta od razu po zleceniu, nawet gdy wypłata czeka na Tipalti. Każde kolejne logowanie do Tipalti wysyła nowy kod SMS, chyba że zaznaczysz opcję zapamiętania urządzenia na 30 dni. W październiku 2026 Tipalti nie poprosił odbiorcy w Hiszpanii o formularz podatkowy."
-  source: "553463d96535"
+  text: "Dwa tryby z osobnymi minimami. W trybie Honeygain minimum wynosi $20 (20 000 kredytów), wypłacane na PayPal przez Tipalti (opłata ok. 15%) lub przenoszone do JumpTask. W trybie JumpTask zarobki gromadzą się jako kredyty JumpTask o stałym kursie (1 000 kredytów = $1,00) bez opłaty transferowej Honeygain i są wypłacane przez GIFQ (redeem.gifq.com) jako karty podarunkowe, portfele przedpłacone lub kryptowaluty (Bitcoin, Ethereum, Tron, USDC) od $0,50 ($1 przy pierwszej wypłacie; część opcji ma wyższe minimum). Zlecenie wymaga 6-cyfrowego kodu wysłanego e-mailem. Pierwsza wypłata PayPal ma status „waiting for details”, dopóki nie zarejestrujesz się w Tipalti przez link z e-maila. Ten link działa tylko raz, więc otwórz go, gdy możesz skończyć za jednym podejściem i masz telefon pod ręką: po ustawieniu hasła Tipalti każe potwierdzić numer telefonu komórkowego SMS-em (kody wygasają w ciągu kilku minut), a potem prosi o imię i nazwisko, adres, kraj i datę urodzenia oraz adres PayPal. Tipalti pobiera $2.02 za każdą płatność; wybierz USD, aby uniknąć jego opłaty za przewalutowanie 1.9-3%. Płatność następuje w ciągu 2 dni roboczych. Saldo znika z Twojego konta od razu po zleceniu, nawet gdy wypłata czeka na Tipalti. Każde kolejne logowanie do Tipalti wysyła nowy kod SMS, chyba że zaznaczysz opcję zapamiętania urządzenia na 30 dni. W październiku 2026 Tipalti nie poprosił odbiorcy w Hiszpanii o formularz podatkowy."
+  source: "f8a2f1546e0b"
 honeygain.payout.notes:
   text: "Saldo przechowuje Honeygain; wypłacane na żądanie."
   source: "cd21f1bead11"

@@ -362,7 +362,7 @@ What evidence a con or pro can use:
 **Pros**
 
 - KRig's license permits downloading the release and running it from mining software. [Source](https://github.com/kryptex/krig-miner/blob/v1.8.2/LICENSE), checked 2026-11-28.
-- KRig uses a published TLS endpoint to submit Quantus shares to Kryptex Pool. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-quantus.md), checked 2026-11-28.
+- KRig uses a published TLS endpoint to submit Quantus shares to Kryptex Pool. [Source](https://pool.kryptex.com/en/articles/how-to-mine-quantus-en), checked 2026-12-14.
 - Kryptex pays directly to a mining wallet without requiring a Kryptex account. [Source](https://pool.kryptex.com/articles/about-pool-en), checked 2026-12-03.
 - Kryptex documents email confirmation for withdrawals from an auto-convert account. [Source](https://pool.kryptex.com/en/articles/account-mining-en), checked 2026-12-03.
 - Kryptex Pool answered our support message in about five hours. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md), checked 2026-12-03.
