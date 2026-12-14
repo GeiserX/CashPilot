@@ -14,8 +14,6 @@ Repocket lets you earn passive income by sharing your unused internet bandwidth.
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $4 (estimate) |
-| Per | device |
 | Minimum payout | $4 ($2 after the first payout) |
 | Payout frequency | On request |
 | Payment methods | Gift card (Tremendous), Crypto (USDT on Polygon) |

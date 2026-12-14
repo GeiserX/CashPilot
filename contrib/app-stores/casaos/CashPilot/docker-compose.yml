@@ -2,7 +2,7 @@ name: cashpilot
 
 services:
   cashpilot-ui:
-    image: drumsergio/cashpilot:3.6.0
+    image: drumsergio/cashpilot:3.7.0
     container_name: cashpilot-ui
     deploy:
       resources:
@@ -69,7 +69,7 @@ services:
   # labelled one, data checked, and keeps the original as <volume>-pre-isolation.
   # It holds the raw socket only while it runs.
   cashpilot-migrate:
-    image: drumsergio/cashpilot-worker:3.6.0
+    image: drumsergio/cashpilot-worker:3.7.0
     container_name: cashpilot-migrate
     user: "0:0"
     entrypoint: ["python", "-m", "app.owner_migrate"]
@@ -166,7 +166,7 @@ services:
             en_US: Host paths service containers may bind, comma-separated. Each one binds only as itself, never a folder under it. Write each as an exact absolute path with no trailing slash, // , . or .. (the proxy does not start otherwise). Put the same list in the worker's CASHPILOT_PROXY_BIND_MOUNTS.
 
   cashpilot-worker:
-    image: drumsergio/cashpilot-worker:3.6.0
+    image: drumsergio/cashpilot-worker:3.7.0
     # The proxy's owner label, so the worker may read its own container.
     labels:
       cashpilot.deployed-by: worker
@@ -433,11 +433,12 @@ x-casaos:
   index: /
   port_map: "8080"
   scheme: http
-  version: "3.6.0"
-  update_at: "2026-12-09"
+  version: "3.7.0"
+  update_at: "2026-12-12"
   release_notes:
     en_US: |-
-      - CashPilotClub 3.6.0. CashPilot is now called CashPilotClub; only the name changed.
+      - CashPilotClub 3.7.0.
+      - Since 3.6.0, CashPilot is called CashPilotClub; only the name changed.
       - The socket proxy moves to sockguard 3.0.0, which refuses a container that replaces Docker's list of masked paths.
       - Each server can lock out updates from the dashboard (Announce only is the default since 3.4.0).
       - Each user picks the web UI's language, and the catalog is translated into 19 languages.

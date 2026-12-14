@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "slug": "traffmonetizer",
+  "source": "web",
+  "currency": "USD",
+  "arguments": {},
+  "cases": [
+    {
+      "id": "desktop-success",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/get_balance",
+          "status": 200,
+          "json": {
+            "data": {
+              "balance": 7.25
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 7.25
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/get_balance",
+          "status": 200,
+          "json": {
+            "data": {
+              "balance": "0.0"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0
+      }
+    },
+    {
+      "id": "missing-or-invalid",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/get_balance",
+          "status": 200,
+          "json": {
+            "data": {
+              "balance": false
+            }
+          }
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
+      "id": "denied",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/get_balance",
+          "status": 401,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "auth"
+      }
+    },
+    {
+      "id": "outage",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/get_balance",
+          "status": 503,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "transient"
+      }
+    }
+  ]
+}

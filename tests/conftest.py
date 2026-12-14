@@ -582,3 +582,15 @@ def pytest_sessionstart(session):  # noqa: ARG001 - pytest hook signature
         "  git show <branch>:<path> | diff - <path>\n\n"
         "Set CASHPILOT_ALLOW_STRAY_FILES=1 to run anyway."
     )
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config, items):
+    """Keep only this CI shard's modules when CASHPILOT_TEST_SHARD is set (see tests/shards.py).
+
+    trylast: after `-m 'not live'` and any -k, so the shards split what would
+    really run. Without the variable nothing changes.
+    """
+    from tests import shards
+
+    shards.keep_this_shard(config, items)

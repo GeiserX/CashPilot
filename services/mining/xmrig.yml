@@ -120,8 +120,8 @@ earnings:
   currency: USD
   per: device
   notes: >-
-    Gross estimate before electricity. On 2026-11-25, 1 kH/s was worth about
-    $1 a month at the observed XMR price and network difficulty. A desktop
+    Gross estimate before electricity. Earnings scale with your hashrate and
+    move with the XMR price and network difficulty. A desktop
     CPU at half its threads can draw 30 to 50 W extra. Check your actual usage
     and electricity price to see if it pays.
 cashout:

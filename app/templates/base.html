@@ -8,7 +8,7 @@
   {% include "_base_path.html" %}
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
-  <title>{% block title %}CashPilot{% endblock %}</title>
+  <title>{% block title %}CashPilotClub{% endblock %}</title>
   <link rel="icon" type="image/svg+xml" href="{{ base }}/static/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -47,7 +47,7 @@
   <div class="main-content">
     <header class="topbar">
       <a href="{{ base }}/" class="topbar-brand" aria-label="{{ t('base.home') }}">
-      <svg width="20" height="20" viewBox="0 0 256 256" role="img" aria-label="CashPilot">
+      <svg width="20" height="20" viewBox="0 0 256 256" role="img" aria-label="CashPilotClub">
         <defs>
           <linearGradient id="cpSun" x1="0%" y1="0%" x2="0%" y2="100%">
             <stop offset="0%" stop-color="#FFD54F"/>
@@ -73,7 +73,7 @@
           </g>
         </g>
       </svg>
-        <span>CashPilot</span>
+        <span>CashPilotClub</span>
       </a>
       <nav class="topnav" aria-label="{{ t('base.nav.aria') }}">
         <a href="{{ base }}/" class="sidebar-link {% if active_page == 'dashboard' %}active{% endif %}" data-key="d">{{ t('base.nav.dashboard') }}</a>
@@ -173,7 +173,7 @@
       {% block content %}{% endblock %}
     </main>
     <footer class="page-foot">
-      <span class="sidebar-footer-version">CashPilot {{ app_version() }}</span>
+      <span class="sidebar-footer-version">CashPilotClub {{ app_version() }}</span>
       <a href="https://github.com/GeiserX/CashPilot" target="_blank" rel="noopener">{{ t('base.foot.source') }}</a>
       <a href="https://github.com/GeiserX/CashPilot/issues" target="_blank" rel="noopener">{{ t('base.foot.report') }}</a>
       <a href="https://geiserx.github.io/CashPilot/tools/" target="_blank" rel="noopener">{{ t('base.foot.tools') }}</a>

@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "slug": "packetstream",
+  "source": "web",
+  "currency": "USD",
+  "arguments": {},
+  "cases": [
+    {
+      "id": "success",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/dashboard",
+          "status": 200,
+          "text": "<div class=\"metric-card-balance\">$1,250.40</div>"
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 1250.4
+      }
+    },
+    {
+      "id": "zero",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/dashboard",
+          "status": 200,
+          "text": "<h3>Balance</h3><h2>$0.00</h2>"
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 0
+      }
+    },
+    {
+      "id": "missing-or-invalid",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/dashboard",
+          "status": 200,
+          "text": "<template><script>window.userData={\"balance\":50};</script></template>"
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "shape"
+      }
+    },
+    {
+      "id": "denied",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/dashboard",
+          "status": 401,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "auth"
+      }
+    },
+    {
+      "id": "outage",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/dashboard",
+          "status": 503,
+          "json": {}
+        }
+      ],
+      "expected": {
+        "state": "error",
+        "balance": null,
+        "error_kind": "transient"
+      }
+    },
+    {
+      "id": "legacy",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/dashboard",
+          "status": 200,
+          "text": "<script>window.userData = {\"balance\":\"8.75\"};</script>"
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 8.75
+      }
+    },
+    {
+      "id": "legacy-type-plain",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/dashboard",
+          "status": 200,
+          "text": "<script type=\"text/javascript\">window.userData={\"balance\":2.5};</script>"
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 2.5
+      }
+    },
+    {
+      "id": "legacy-type-encoded",
+      "responses": [
+        {
+          "method": "GET",
+          "path_suffix": "/dashboard",
+          "status": 200,
+          "text": "<script type=\"text&#47;javascript\">window.userData={\"balance\":2.5};</script>"
+        }
+      ],
+      "expected": {
+        "state": "reading",
+        "balance": 2.5
+      }
+    }
+  ]
+}

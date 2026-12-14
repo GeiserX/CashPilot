@@ -53,6 +53,8 @@ This starts three long-running containers. Before them, a one-shot
 
 Navigate to [http://localhost:8080](http://localhost:8080) in your browser. Since no account exists yet, you land on the welcome page, which creates the owner account.
 
+On a headless server, the dashboard listens on the server's loopback only. Open a tunnel from your own computer first, then browse http://localhost:8080 there: `ssh -L 8080:localhost:8080 <your-server>`.
+
 !!! tip "Port 8080 already in use?"
     Choose another host port in a `.env` file next to `docker-compose.yml`,
     instead of editing the compose file:
@@ -81,15 +83,16 @@ Navigate to [http://localhost:8080](http://localhost:8080) in your browser. Sinc
     Look for a line like:
 
     ```
-    FIRST-RUN SETUP: no account exists yet. Open /register and enter this
-    one-time setup token to create the owner account: <token>
+    Setup token to create the owner account: <token>  (first run: ...)
     ```
+
+    To print only that line: `docker compose logs cashpilot-ui | grep "Setup token"`.
 
     Copy that token into the **Setup token** field on the **Owner account** step of the welcome page, together with a username and password, to create the first (owner) account. It is only ever shown in the logs, never in a URL, and is discarded permanently once the owner account exists.
 
 ### 3. Browse the service catalog
 
-The **Catalog** page lists every service with its platforms, a monthly estimate and what it needs (residential IP, GPU). Filter by category (Bandwidth, DePIN, Storage, Compute, Mining, Sensors) or search by name. **Add** opens the setup wizard on that service, **Details** shows its description, payouts and deploy risk, and services that do not run in Docker get a **Visit** link instead.
+The **Catalog** page lists every service with its platforms and what it needs (residential IP, GPU). Filter by category (Bandwidth, DePIN, Storage, Compute, Mining, Sensors) or search by name. **Add** opens the setup wizard on that service, **Details** shows its description, payouts and deploy risk, and services that do not run in Docker get a **Visit** link instead.
 
 Two kinds of service need a closer look first: services that pay only after you lock up a token stake, such as Anyone Protocol, Sia and Flux, and relays that publish your IP, which may lower what residential bandwidth apps pay you. See [Check two things before you deploy](guides/index.md).
 

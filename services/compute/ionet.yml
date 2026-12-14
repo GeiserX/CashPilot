@@ -41,7 +41,7 @@ earnings:
   monthly_high: 500
   currency: USD
   per: "GPU"
-  notes: "Requires NVIDIA GPU with 8GB+ VRAM. RTX 4090 claims of $500-1000/mo (likely lower in practice)."
+  notes: "Requires NVIDIA GPU with 8GB+ VRAM. Claimed earnings for an RTX 4090 are likely higher than what it earns in practice."
 
 cashout:
   method: manual

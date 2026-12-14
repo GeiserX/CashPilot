@@ -114,10 +114,10 @@ ETHERSCAN_PACE = 0.4
 #: ``payouts.rcpt.why.<reason>``; ``detail`` is for the API and the logs.
 _UNSUPPORTED_WHY = {
     "solana": ("solana", "A Solana token payout lands in a token account this address's history does not list."),
-    "ethereum-classic": ("ethereum_classic", "No explorer CashPilot can use lists Ethereum Classic transfers."),
+    "ethereum-classic": ("ethereum_classic", "No explorer CashPilotClub can use lists Ethereum Classic transfers."),
     "monero": ("monero", "Monero transfers are private by design."),
 }
-NOT_READABLE = "The explorer sent an answer CashPilot could not read."
+NOT_READABLE = "The explorer sent an answer CashPilotClub could not read."
 NO_ANSWER = "The explorer did not answer."
 #: The longest decimal a uint256 amount can be. Longer is malformed, and a
 #: string past Python's int-conversion limit would raise outside our errors.

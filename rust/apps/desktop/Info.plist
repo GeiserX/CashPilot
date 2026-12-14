@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>LSHasLocalizedDisplayName</key>
+  <true/>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>en</string><string>es</string><string>pt-BR</string><string>fr</string>
+    <string>de</string><string>it</string><string>nl</string><string>pl</string>
+    <string>ru</string><string>uk</string><string>tr</string><string>ar</string>
+    <string>hi</string><string>id</string><string>vi</string><string>th</string>
+    <string>fil</string><string>zh-Hans</string><string>ja</string><string>ko</string>
+  </array>
+</dict>
+</plist>

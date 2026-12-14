@@ -1,0 +1,13 @@
+[package]
+name = "cashpilot-account-decisions-replay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cashpilot-account-decisions = { path = "../../crates/account-decisions" }
+cashpilot-account-history = { path = "../../crates/account-history" }
+cashpilot-earnings = { path = "../../crates/earnings" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = "1"

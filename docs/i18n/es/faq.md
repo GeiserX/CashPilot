@@ -9,7 +9,7 @@ Los servicios para compartir ancho de banda suelen dirigir por tu conexión trá
 
 **¿Cuánto puedo ganar?**
 
-Las ganancias varían mucho según la ubicación, el proveedor de internet, el número de dispositivos y los servicios que ejecutes. El panel sigue tus ganancias reales a lo largo del tiempo para que puedas optimizar tu configuración. Como orientación aproximada, y no como promesa, un servidor doméstico con 10 a 15 servicios gana unos $30 a $100 al mes, y puede ganar menos, hasta cero. Más servidores, o el cómputo con GPU, suman a eso.
+Las ganancias varían mucho según la ubicación, el proveedor de internet, el número de dispositivos y los servicios que ejecutes. El panel sigue tus ganancias reales a lo largo del tiempo para que puedas optimizar tu configuración.
 
 **¿Puedo ejecutarlo en un VPS o en un servidor en la nube?**
 
