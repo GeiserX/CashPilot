@@ -32,10 +32,21 @@ download or application source is needed in the build context.
     mkdir "$stage/$role"
     install -m 0644 "packaging/docker/$recipe" "$stage/$role/Dockerfile"
     install -m 0644 packaging/docker/probe.sh "$stage/$role/"
+    install -m 0755 packaging/docker/entrypoint.sh "$stage/$role/"
+    install -m 0755 packaging/docker/cashpilot-cli.sh "$stage/$role/"
+    if [ "$role" = worker ]; then
+      install -m 0755 packaging/docker/compat-python.sh "$stage/$role/"
+    fi
     install -m 0755 "target/release/cashpilot-$role" "$stage/$role/"
     docker build --pull=false --network=none --load \
       -t "cashpilot-rust-$role:disposable" "$stage/$role"
   done
+  mkdir "$stage/socket-proxy"
+  install -m 0644 packaging/docker/Dockerfile.socket-proxy "$stage/socket-proxy/Dockerfile"
+  install -m 0755 target/release/cashpilot-socket-proxy "$stage/socket-proxy/"
+  target/release/cashpilot-worker policy render --out "$stage/socket-proxy"
+  docker build --pull=false --network=none --load \
+    -t "cashpilot-rust-socket-proxy:disposable" "$stage/socket-proxy"
 )
 ```
 
@@ -94,7 +105,11 @@ The [disposable Rust listeners](../../crates/health/README.md) bind only
 container loopback on 8080 and 8081. Nothing listens on 8443. The smoke
 checks invoke the probe directly without waiting for Docker's health timer.
 
-There is no live scheduler, database, Docker control, heartbeat, fleet TLS,
-migration, Python CLI compatibility, entrypoint ownership repair or deployment
-integration in this exercise. Do not substitute these tags into existing
-installations, attach real state or infer readiness from synthetic responses.
+The 4.0 recipes include the `entrypoint.sh` ownership repair and `setpriv`
+privilege drop (skipping under `--user`), the `/usr/local/bin/cashpilot` CLI
+alias, the worker's compatibility `/usr/local/bin/python` shim (D8), and
+`Dockerfile.socket-proxy` with its baked sockguard policy and digest file.
+There is still no live scheduler, database, Docker control, heartbeat, fleet
+TLS, migration or deployment integration in this disposable exercise. Do not
+substitute these tags into existing installations, attach real state or infer
+readiness from synthetic responses.

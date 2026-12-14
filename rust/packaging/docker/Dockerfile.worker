@@ -1,11 +1,14 @@
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 WORKDIR /app
-RUN install -d -m 0700 -o 1000 -g 0 /data
+RUN install -d -m 0700 -o 1000 -g 0 /data /fleet
 COPY probe.sh /app/probe.sh
+COPY entrypoint.sh /app/entrypoint.sh
+COPY cashpilot-cli.sh /usr/local/bin/cashpilot
+COPY compat-python.sh /usr/local/bin/python
 COPY cashpilot-worker /app/cashpilot-worker
-USER 1000:0
+RUN chmod 0755 /app/entrypoint.sh /usr/local/bin/cashpilot /usr/local/bin/python /app/cashpilot-worker
 VOLUME ["/data"]
 EXPOSE 8081
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD ["timeout", "3s", "/bin/bash", "/app/probe.sh", "8081"]
-ENTRYPOINT ["/app/cashpilot-worker", "--disposable", "--port", "8081"]
+ENTRYPOINT ["/app/entrypoint.sh", "/app/cashpilot-worker", "--disposable", "--port", "8081"]

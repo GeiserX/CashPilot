@@ -1,0 +1,13 @@
+FROM codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a AS sockguard
+
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+COPY --from=sockguard /sockguard /sockguard
+COPY sockguard.yaml /etc/sockguard/sockguard.yaml
+COPY policy.digest /etc/sockguard/policy.digest
+COPY cashpilot-socket-proxy /usr/local/bin/cashpilot-socket-proxy
+RUN chmod 0644 /etc/sockguard/sockguard.yaml /etc/sockguard/policy.digest \
+    && chmod 0755 /usr/local/bin/cashpilot-socket-proxy \
+    && /sockguard validate --config /etc/sockguard/sockguard.yaml
+HEALTHCHECK --interval=60s --timeout=10s --start-period=20s --retries=3 \
+    CMD ["/usr/local/bin/cashpilot-socket-proxy", "verify"]
+ENTRYPOINT ["/usr/local/bin/cashpilot-socket-proxy"]

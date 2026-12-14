@@ -99,3 +99,66 @@ smoke_role server 8080 '{"8080/tcp":{},"8443/tcp":{}}' \
 smoke_role worker 8081 '{"8081/tcp":{}}' \
     '{"worker":"box","heartbeat":{"state":"unconfigured"},"docker":{"state":"reachable"}}' \
     '{"status":"ok","worker":"box"}'
+
+# Matrix row 1 + CARRIED q5: `cashpilot check` alias works in both images.
+for role in server worker; do
+    docker_local run --rm --pull=never --network=none --user 1000:0 --read-only \
+        --cap-drop=ALL --security-opt=no-new-privileges \
+        --tmpfs /data:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=0,mode=0700 \
+        --tmpfs /fleet:rw,noexec,nosuid,nodev,size=1m,uid=1000,gid=0,mode=0700 \
+        --entrypoint /usr/local/bin/cashpilot "cashpilot-rust-$role:disposable" check --json >/dev/null
+done
+
+# Matrix row 8 (§7 #13, #35): root-owned /data is re-owned to 1000:0 and privileges dropped.
+row8_out=$(docker_local run --rm --pull=never --network=none \
+    --tmpfs /data:rw,noexec,nosuid,nodev,size=16m,uid=0,gid=0,mode=0755 \
+    --tmpfs /fleet:rw,noexec,nosuid,nodev,size=1m,uid=0,gid=0,mode=0755 \
+    --entrypoint /bin/sh cashpilot-rust-server:disposable -c \
+    'touch /data/restored.db && exec /app/entrypoint.sh /bin/sh -c "id -u && stat -c %u:%g /data/restored.db"')
+[[ $row8_out == $'1000\n1000:0' ]] || {
+    echo "row 8 entrypoint failed: got $row8_out" >&2
+    exit 1
+}
+
+# Matrix row 9 (D8, Q2, Q4): compatibility `python` entry on worker image.
+# -m app.owner_migrate forwards exact argv, exit code, and stderr (exit-0 leg closes in b17b/part3).
+mig_rc=0
+mig_err=$(docker_local run --rm --pull=never --network=none --user 1000:0 --read-only \
+    --cap-drop=ALL --security-opt=no-new-privileges \
+    --entrypoint /usr/local/bin/python cashpilot-rust-worker:disposable \
+    -m app.owner_migrate --check 2>&1) || mig_rc=$?
+[[ $mig_rc -ne 0 && $mig_err == *"not implemented in this build yet; volumes not changed"* ]] || {
+    echo "compat python -m app.owner_migrate unexpected result (rc=$mig_rc): $mig_err" >&2
+    exit 1
+}
+
+unraid_cmd="import sys; from app.socket_policy import policy, digest; sys.stdout.write(policy()); print('Proxy policy fingerprint:', digest(), file=sys.stderr)"
+unraid_err="$scratch/unraid.stderr"
+unraid_yaml=$(docker_local run --rm --pull=never --network=none --user 1000:0 --read-only \
+    --cap-drop=ALL --security-opt=no-new-privileges \
+    --entrypoint /usr/local/bin/python cashpilot-rust-worker:disposable \
+    -c "$unraid_cmd" 2>"$unraid_err")
+[[ $unraid_yaml == *"socket_gid: 1000"* ]] || { echo "compat unraid -c missing policy" >&2; exit 1; }
+grep -q '^Proxy policy fingerprint: [0-9a-f]\{16\}$' "$unraid_err" || {
+    echo "compat unraid -c missing fingerprint: $(cat "$unraid_err")" >&2
+    exit 1
+}
+if docker_local run --rm --pull=never --network=none --user 1000:0 --read-only \
+    --cap-drop=ALL --security-opt=no-new-privileges \
+    --entrypoint /usr/local/bin/python cashpilot-rust-worker:disposable \
+    -c "${unraid_cmd} " >/dev/null 2>&1; then
+    echo "compat python accepted a 1-char variant of the Unraid -c command" >&2
+    exit 1
+fi
+
+# Socket-proxy image: baked digest matches worker digest and writes /run/cashpilot-docker/policy.digest.
+if docker_local image inspect cashpilot-rust-socket-proxy:disposable >/dev/null 2>&1; then
+    worker_digest=$(docker_local run --rm --pull=never --network=none --user 1000:0 \
+        --entrypoint /app/cashpilot-worker cashpilot-rust-worker:disposable policy digest)
+    proxy_digest=$(docker_local run --rm --pull=never --network=none \
+        --entrypoint /bin/cat cashpilot-rust-socket-proxy:disposable /etc/sockguard/policy.digest)
+    [[ $worker_digest == "$proxy_digest" ]] || {
+        echo "socket-proxy digest ($proxy_digest) != worker digest ($worker_digest)" >&2
+        exit 1
+    }
+fi
