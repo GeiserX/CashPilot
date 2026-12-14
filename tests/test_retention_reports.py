@@ -102,9 +102,8 @@ async def _purge_keeps_the_report():
     deleted = await database.purge_old_data()
     after = await _report()
     assert after == before
-    # The control in every case: the expired provider goes, so retention ran:
-    # its two readings and its account registration.
-    assert deleted == 3
+    # The control in every case: the expired provider goes, so retention ran.
+    assert deleted == 2
     assert await _sql("SELECT count(*) FROM earnings WHERE platform='retired'") == [(0,)]
 
 
@@ -229,8 +228,7 @@ async def test_a_normal_purge_deletes_truly_old_rows(ledger):
     await _expired_platform()
     await database.upsert_earnings("gone", 7, date=D[3], account_id=str(uuid4()), source="desktop")
     await _sql("UPDATE earnings SET created_at = datetime('now', ?) WHERE platform='gone'", (OLD,))
-    # Three readings and the two providers' account registrations.
-    assert await database.purge_old_data() == 5
+    assert await database.purge_old_data() == 3
     assert await _sql("SELECT DISTINCT platform FROM earnings") == [("grass",)]
     assert [r["platform"] for r in await database.get_earnings_summary()] == ["grass"]
 
@@ -258,9 +256,7 @@ async def test_deletes_exactly_the_complement_of_the_keep_set(ledger):
     every = {i for (i,) in await _sql("SELECT id FROM earnings")}
     old = {i for (i,) in await _sql("SELECT id FROM earnings WHERE created_at < ?", (cutoff,))}
     kept = {i for (i,) in await _sql(database._RETAINED_EARNINGS, {"cutoff": cutoff})}
-    assert len(old - kept) == 3
-    # The expired readings, and the registrations of the two providers they end.
-    assert await database.purge_old_data() == len(old - kept) + 2
+    assert await database.purge_old_data() == len(old - kept) == 3
     left = {i for (i,) in await _sql("SELECT id FROM earnings")}
     assert every - left == old - kept
     assert kept <= left
@@ -398,7 +394,7 @@ async def test_no_other_task_writes_inside_the_purge(ledger, monkeypatch):
 
     monkeypatch.setattr(database._BorrowedConnection, "commit", commit)
     purge = asyncio.ensure_future(database.purge_old_data())
-    assert await purge == 3
+    assert await purge == 2
     await asyncio.sleep(0.1)
     assert order[:4] == ["check", "check done", "check", "check done"]
     assert order.index("commit") < order.index("other commit")
@@ -423,16 +419,85 @@ async def test_the_unit_is_the_platform_not_its_source(ledger):
     grass = await _sql("SELECT * FROM earnings WHERE platform='grass' ORDER BY id")
     assert len(grass) == 4
 
-    # Two readings and two account registrations, all of gonecoin.
-    assert await database.purge_old_data() == 4
+    # The two readings of gonecoin.
+    assert await database.purge_old_data() == 2
     assert await _sql("SELECT * FROM earnings WHERE platform='grass' ORDER BY id") == grass
     assert await _sql("SELECT count(*) FROM earnings WHERE platform='gonecoin'") == [(0,)]
 
 
-# --- An expired provider takes its other rows with it --------------------------
+# --- An expired provider keeps its registry ----------------------------------
 
 
-async def test_an_expired_provider_leaves_nothing_behind_after_a_reload(ledger):
+async def _gonecoin_rows():
+    return {
+        table: (await _sql(f"SELECT count(*) FROM {table} WHERE {where}"))[0][0]
+        for table, where in (
+            ("earnings", "platform='gonecoin'"),
+            ("node_earnings", "platform='gonecoin'"),
+            ("source_accounts", "platform='gonecoin'"),
+            ("account_rules", "canonical='one'"),
+            ("node_sources", "platform='gonecoin'"),
+            ("collector_accounts", "platform='gonecoin'"),
+            ("payouts", "platform='gonecoin'"),
+        )
+    }
+
+
+async def _gonecoin_balance():
+    return [r["balance"] for r in await database.get_earnings_summary() if r["platform"] == "gonecoin"]
+
+
+async def test_a_retired_account_stays_retired_after_its_provider_expires(ledger):
+    # gonecoin's collector read account A, then its credential changed and
+    # A was retired; B took over. Both went silent for 400 days.
+    retired, current = str(uuid4()), str(uuid4())
+    await _close("server", 1, 10)
+    await _write_times("1")
+    await database.upsert_earnings("gonecoin", 50, date=D[1], account_id=retired)
+    await _sql("INSERT INTO collector_accounts(platform, account_id, setting) VALUES ('gonecoin', ?, 'gc')", (retired,))
+    await database.set_config("gc", "rotated")
+    await database.upsert_earnings("gonecoin", 7, date=D[2], account_id=current)
+    await _sql("UPDATE earnings SET created_at = datetime('now', ?) WHERE platform='gonecoin'", (OLD,))
+    assert await _sql("SELECT retired FROM source_accounts WHERE account_id=?", (retired,)) == [(1,)]
+    assert await _gonecoin_balance() == [7]
+
+    assert await database.purge_old_data() == 2
+    assert await _sql("SELECT count(*) FROM earnings WHERE platform='gonecoin'") == [(0,)]
+
+    # A late write and a late import for the retired account, then the
+    # current account reads again.
+    await database.upsert_earnings("gonecoin", 50, date=_day(-1), account_id=retired)
+    await database.upsert_earnings_many([{"platform": "gonecoin", "balance": 50, "account_id": retired}])
+    await database.upsert_earnings("gonecoin", 8, account_id=current)
+    assert await _sql("SELECT retired FROM source_accounts WHERE account_id=?", (retired,)) == [(1,)]
+    assert await _gonecoin_balance() == [8]
+
+
+async def test_a_provider_that_comes_back_keeps_its_account_rules(ledger):
+    # gonecoin's server and desktop read the same account, and the owner
+    # linked them with a rule. Then gonecoin went silent for 400 days.
+    server, desktop = str(uuid4()), str(uuid4())
+    await _close("server", 1, 10)
+    await _write_times("1")
+    await database.upsert_earnings("gonecoin", 3, date=D[1], account_id=server)
+    await database.upsert_earnings("gonecoin", 3, date=D[1], source="desktop", account_id=desktop)
+    await _sql(
+        "INSERT INTO account_rules(stream, effective, canonical) "
+        "SELECT id, '0001-01-01', 'one' FROM source_accounts WHERE platform='gonecoin'"
+    )
+    await _sql("UPDATE earnings SET created_at = datetime('now', ?) WHERE platform='gonecoin'", (OLD,))
+    assert await _gonecoin_balance() == [3]
+
+    assert await database.purge_old_data() == 2
+
+    # It comes back: both sources read the one account again.
+    await database.upsert_earnings("gonecoin", 12, account_id=server)
+    await database.upsert_earnings("gonecoin", 12, source="desktop", account_id=desktop)
+    assert await _sql("SELECT count(*) FROM account_rules WHERE canonical='one'") == [(2,)]
+    assert await _gonecoin_balance() == [12]
+
+
+async def test_an_expired_provider_leaves_no_figures_and_the_readers_reload(ledger):
     from app.routers import earning_accounts as routes
 
     server, desktop = str(uuid4()), str(uuid4())
@@ -452,44 +517,17 @@ async def test_an_expired_provider_leaves_nothing_behind_after_a_reload(ledger):
     await _sql("INSERT INTO collector_accounts(platform, account_id, setting) VALUES ('gonecoin', ?, 'gc')", (server,))
     await database.add_manual_payout("gonecoin", 2, paid_on=D[2])
     await _sql("UPDATE earnings SET created_at = datetime('now', ?) WHERE platform='gonecoin'", (OLD,))
+    registry = {"source_accounts": 2, "account_rules": 2, "node_sources": 1, "collector_accounts": 1, "payouts": 1}
+    assert await _gonecoin_rows() == {"earnings": 2, "node_earnings": 1, **registry}
 
-    def tables():
-        return {
-            table: _sql(f"SELECT count(*) FROM {table} WHERE {where}")
-            for table, where in (
-                ("source_accounts", "platform='gonecoin'"),
-                ("account_rules", "canonical='one'"),
-                ("node_sources", "platform='gonecoin'"),
-                ("node_earnings", "platform='gonecoin'"),
-                ("collector_accounts", "platform='gonecoin'"),
-                ("payouts", "platform='gonecoin'"),
-            )
-        }
-
-    assert {t: await c for t, c in tables().items()} == {
-        "source_accounts": [(2,)],
-        "account_rules": [(2,)],
-        "node_sources": [(1,)],
-        "node_earnings": [(1,)],
-        "collector_accounts": [(1,)],
-        "payouts": [(1,)],
-    }
-    # Two readings, two registrations, two rules, the node and its source.
-    assert await database.purge_old_data() == 8
-    assert {t: await c for t, c in tables().items()} == {
-        "source_accounts": [(0,)],
-        "account_rules": [(0,)],
-        "node_sources": [(0,)],
-        "node_earnings": [(0,)],
-        # Kept: the saved credential's account, and the money record.
-        "collector_accounts": [(1,)],
-        "payouts": [(1,)],
-    }
+    # Two readings and the node's figures. The registry stays.
+    assert await database.purge_old_data() == 3
+    assert await _gonecoin_rows() == {"earnings": 0, "node_earnings": 0, **registry}
 
     # Reopen the database and run every reader and loader.
     await database.close_shared()
     await database.init_db()
-    shown = [
+    figures = [
         await database.get_earnings_summary(),
         await database.get_earnings_per_service(),
         await database.get_earnings_history("all", limit=None),
@@ -502,11 +540,11 @@ async def test_an_expired_provider_leaves_nothing_behind_after_a_reload(ledger):
         await database.get_latest_balance("gonecoin"),
         await database.get_node_totals(),
         await database.get_node_ids("gonecoin"),
-        await routes.accounts({}),
-        await database.get_config(),
     ]
-    assert "gonecoin" not in repr(shown)
-    assert "grass" in repr(shown)
+    assert "gonecoin" not in repr(figures)
+    assert "grass" in repr(figures)
+    await routes.accounts({})
+    await database.get_config()
     # The payout stays where payouts are listed.
     assert [p["platform"] for p in await database.get_payouts()] == ["gonecoin"]
 
@@ -544,7 +582,7 @@ async def test_a_collection_that_starts_during_a_purge_waits_for_it_and_runs(led
     done, _ = await asyncio.wait({collection}, timeout=3)
     assert not done
     release.set()
-    assert await purge == 3
+    assert await purge == 2
     await collection
     assert [a for a in main._collector_alerts if a.get("platform") == "collection"] == []
     assert await database.last_collection_attempt() is True
@@ -620,7 +658,7 @@ async def test_a_purge_across_utc_midnight_runs_again_instead_of_refusing(ledger
         return out
 
     monkeypatch.setattr(database, "_earnings_reports", moving_window)
-    assert await database.purge_old_data() == 3
+    assert await database.purge_old_data() == 2
     assert reads == 4
     assert await _sql("SELECT count(*) FROM earnings WHERE platform='retired'") == [(0,)]
 
@@ -695,3 +733,24 @@ async def test_a_second_cancel_does_not_end_the_hold_before_the_rollback(ledger,
         await purge
     assert not await shared._execute(lambda: shared._conn.in_transaction)
     assert database._shared_holds.get(id(loop)) is None
+
+
+async def test_the_checked_window_counts_from_the_purge_day(ledger, monkeypatch):
+    # The window the check reads runs from the oldest deleted row to the day
+    # the purge pinned, the same day its midnight test uses.
+    await _close("server", 1, 10)
+    await _write_times("1")
+    await _expired_platform()
+    oldest = datetime.fromisoformat((await _sql("SELECT MIN(created_at) FROM earnings"))[0][0]).date()
+    pinned = datetime.now(UTC).date() + timedelta(days=3)
+    monkeypatch.setattr(database, "_utc_today", lambda: pinned)
+    reports = database._earnings_reports
+    windows = []
+
+    async def recorded(platforms, days):
+        windows.append(days)
+        return await reports(platforms, days)
+
+    monkeypatch.setattr(database, "_earnings_reports", recorded)
+    assert await database.purge_old_data() == 2
+    assert windows == [(pinned - oldest).days + 1] * 2

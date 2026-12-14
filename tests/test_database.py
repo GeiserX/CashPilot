@@ -1102,8 +1102,7 @@ class TestDataRetention:
             await _reading("retired", "server", "2024-01-01", old + 1)  # a removed service -> purged
             await _reading("retired", "server", "2024-01-02", old)  # its last balance -> purged too
 
-            # Its two readings and its account registration.
-            assert await database.purge_old_data() == 3
+            assert await database.purge_old_data() == 2
 
             conn = await database._get_db()
             try:

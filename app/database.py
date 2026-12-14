@@ -1381,6 +1381,7 @@ class _BorrowedConnection:
 
     @_awaitable_or_context
     async def cursor(self) -> aiosqlite.Cursor:
+        # Waits when the cursor is opened only: a cursor opened before a hold is not covered.
         await _wait_for_shared_hold()
         return await object.__getattribute__(self, "_conn").cursor()
 
@@ -6147,19 +6148,14 @@ def _utc_today() -> date:
     return datetime.now(UTC).date()
 
 
-#: Tables that hold rows of a provider outside earnings. When a provider's
-#: last earnings row expires, its rows here go in the same transaction, so
-#: nothing left refers to it. Kept on purpose: collector_accounts binds the
-#: saved credential to its account id (deleting it would retire the account),
-#: payouts are the money record the tax export reads, and alerts and the
-#: tables keyed by service slug have lifecycles of their own.
-_EXPIRED_PROVIDER_ROWS = (
-    "DELETE FROM account_rules WHERE stream IN (SELECT id FROM source_accounts "
-    "WHERE platform IN (SELECT platform FROM temp.expired_platforms))",
-    "DELETE FROM source_accounts WHERE platform IN (SELECT platform FROM temp.expired_platforms)",
-    "DELETE FROM node_sources WHERE platform IN (SELECT platform FROM temp.expired_platforms)",
-    "DELETE FROM node_earnings WHERE platform IN (SELECT platform FROM temp.expired_platforms)",
-)
+#: The other figures of a provider. When a provider's last earnings row
+#: expires, its node figures go in the same transaction. Its account
+#: registrations (source_accounts), account rules, node sources, saved
+#: collector accounts, payouts and alerts stay: a registration carries the
+#: retired flag, so without it a late write would register a retired account
+#: as active again, and the rules are the owner's mapping decisions, which a
+#: provider that comes back still needs.
+_EXPIRED_PROVIDER_ROWS = "DELETE FROM node_earnings WHERE platform IN (SELECT platform FROM temp.expired_platforms)"
 
 
 #: The earnings rows retention keeps: every row of each provider that has a
@@ -6257,7 +6253,7 @@ async def _purge_expired_earnings(db: _BorrowedConnection) -> int:
     )
     platforms = {row[0] for row in await cursor.fetchall()}
     try:
-        days = (datetime.now(UTC).date() - datetime.fromisoformat(oldest).date()).days + 1
+        days = (today - datetime.fromisoformat(oldest).date()).days + 1
     except (TypeError, ValueError):
         days = 36500
     await db.execute("DROP TABLE IF EXISTS temp.expired_platforms")
@@ -6274,10 +6270,9 @@ async def _purge_expired_earnings(db: _BorrowedConnection) -> int:
     left, still_expired, lost = await cursor.fetchone()
     if deleted != expiring or left != total - expiring or still_expired or lost:
         raise RetentionRefused("earnings", "kept rows")
-    # A provider with no earnings row left expires whole: its other rows go too.
+    # A provider with no earnings row left expires whole: its node figures go too.
     await db.execute("DELETE FROM temp.expired_platforms WHERE platform IN (SELECT platform FROM earnings)")
-    for sql in _EXPIRED_PROVIDER_ROWS:
-        deleted += max(0, (await db.execute(sql)).rowcount)
+    deleted += max(0, (await db.execute(_EXPIRED_PROVIDER_ROWS)).rowcount)
     if (change := _first_change(before, await _earnings_reports(platforms, max(days, 1)))) is not None:
         # The readers count days back from date('now'). Across UTC midnight
         # their windows move, which changes the reports without any loss.
@@ -6298,8 +6293,10 @@ async def purge_old_data() -> int:
     For earnings the unit is the provider (the platform, across all its
     sources and accounts):
     a provider keeps all its history while it has any row in the last 400 days; a provider silent for 400 days expires whole.
-    Its account registrations, account rules and node figures go with its
-    last earnings row (_EXPIRED_PROVIDER_ROWS).
+    Its node figures go with its last earnings row (_EXPIRED_PROVIDER_ROWS).
+    Its account registrations, account rules, node sources, saved collector
+    accounts, payouts and alerts stay, so a retired account stays retired and
+    a provider that comes back keeps its mapping.
 
     Fails closed. Before it commits, it reads every earnings report for the
     providers that keep rows, over every day from the oldest deleted row to
