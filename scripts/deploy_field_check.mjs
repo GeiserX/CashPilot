@@ -16,8 +16,29 @@ const grab = name => {
   const next = rest.search(/\n  (?:async )?function /);
   return next >= 0 ? rest.slice(0, next) : rest;
 };
+// Every function app.js defines at its top level. A lifted function that calls
+// one of them needs it loaded too, or stubbed as a parameter.
+const appFunctions = new Set([...src.matchAll(/\n  (?:async )?function ([\w$]+)\(/g)].map(m => m[1]));
+// Build the last of `names` from app.js, with the other names loaded beside it
+// and `params` as stand-ins. `unreached` names helpers on paths these checks
+// never take; each becomes a stand-in that throws if it is called. Refuse to run when the code calls an app.js
+// function that is neither loaded nor a stand-in: otherwise a template that
+// starts calling a new helper fails later as a bare ReferenceError.
+const lift = (params, names, prelude = '', unreached = []) => {
+  const stubs = unreached.map(name => `const ${name} = () => { throw new Error('${name} is not loaded'); };`);
+  prelude = [...stubs, prelude].join('\n');
+  const code = `${prelude}\n${names.map(grab).join('\n')}`;
+  const declared = new Set([...names, ...params,
+    ...[...prelude.matchAll(/\b(?:const|let|function)\s+([\w$]+)/g)].map(m => m[1])]);
+  const missing = [...new Set([...code.matchAll(/(?<![.\w$])([\w$]+)\s*\(/g)].map(m => m[1]))]
+    .filter(name => appFunctions.has(name) && !declared.has(name));
+  assert.deepEqual(missing, [],
+    `${names.at(-1)} calls app.js helper(s) the check does not load: ${missing.join(', ')}. `
+    + 'Add each to the names lift() loads, or pass a stand-in as a parameter.');
+  return new Function(...params, `${code}\nreturn ${names.at(-1)};`);
+};
 
-const fillDeployRisk = new Function('api', 'escapeHtml', `${grab('fillDeployRisk')}\nreturn fillDeployRisk;`)(
+const fillDeployRisk = lift(['api', 'escapeHtml'], ['citationLink', 'fillDeployRisk'])(
   async () => ({
     mining: { dev_fee_percent: 0, dev_fee_source: 'https://example.com/?a=1&b=2', pool_fee_note: '<untrusted>' },
   }),
@@ -33,7 +54,7 @@ assert.match(riskBody.innerHTML, /https:\/\/example.com\/\?a=1&amp;b=2/);
 assert.match(riskBody.innerHTML, /CashPilotClub lists tracked pool balances as accrued/);
 console.log('A miner shows its fee, source and pool note before deploy.');
 
-const fillInternalRisk = new Function('api', 'escapeHtml', `${grab('fillDeployRisk')}\nreturn fillDeployRisk;`)(
+const fillInternalRisk = lift(['api', 'escapeHtml'], ['citationLink', 'fillDeployRisk'])(
   async () => ({
     mining: { dev_fee_percent: 0, dev_fee_source: 'https://example.com/', payout_model: 'internal' },
   }),
@@ -45,8 +66,7 @@ assert.match(internalBody.innerHTML, /keeps your balance in its account until yo
 assert.doesNotMatch(internalBody.innerHTML, /Payouts arrive in your wallet/);
 console.log('A pool that holds the balance does not promise wallet payouts.');
 
-const failedRisk = new Function('api', 'escapeHtml', 'console',
-  `${grab('fillDeployRisk')}\nreturn fillDeployRisk;`)(
+const failedRisk = lift(['api', 'escapeHtml', 'console'], ['citationLink', 'fillDeployRisk'])(
   async () => { throw new Error('unavailable'); }, escapeHtml, {warn() {}},
 );
 const failedBody = {innerHTML: ''};
@@ -59,9 +79,7 @@ test('a failed risk request leaves a visible warning', async () => {
 });
 
 const warnings = [];
-const confirmPreflight = new Function(
-  'api', '_instancesFor', 'askConfirm', `${grab('_confirmPreflight')}\nreturn _confirmPreflight;`,
-)(
+const confirmPreflight = lift(['api', '_instancesFor', 'askConfirm'], ['_confirmPreflight'])(
   async () => ({ blocking: false, findings: [
     { verdict: 'check_these', message: 'Routine advice' },
     { verdict: 'check_these', kind: 'hosting_note', message: 'Check your hosting terms.' },
@@ -77,9 +95,7 @@ console.log('The deploy confirmation shows the hosting terms and lets the user p
 
 const partialWarnings = [];
 const requested = [];
-const confirmPartialPreflight = new Function(
-  'api', '_instancesFor', 'askConfirm', 'console', `${grab('_confirmPreflight')}\nreturn _confirmPreflight;`,
-)(
+const confirmPartialPreflight = lift(['api', '_instancesFor', 'askConfirm', 'console'], ['_confirmPreflight'])(
   async path => {
     const params = new URL(path, 'https://example.com').searchParams;
     requested.push(params);
@@ -102,10 +118,7 @@ test('a warning from the available box reaches the user', async () => {
 
 test('a pending preflight request cannot stall the other findings', async () => {
   const notices = [];
-  const assess = new Function(
-    'api', '_instancesFor', 'askConfirm', 'console', 'AbortSignal',
-    `${grab('_confirmPreflight')}\nreturn _confirmPreflight;`,
-  )(
+  const assess = lift(['api', '_instancesFor', 'askConfirm', 'console', 'AbortSignal'], ['_confirmPreflight'])(
     async (path, {signal} = {}) => {
       const id = new URL(path, 'https://example.com').searchParams.get('worker_id');
       if (id === '1') throw new Error('unavailable');
@@ -130,9 +143,7 @@ test('a pending preflight request cannot stall the other findings', async () => 
 
 test('preflight assesses the counts the caller passes, not the form', async () => {
   const sent = [];
-  const assess = new Function(
-    'api', '_instancesFor', 'askConfirm', `${grab('_confirmPreflight')}\nreturn _confirmPreflight;`,
-  )(
+  const assess = lift(['api', '_instancesFor', 'askConfirm'], ['_confirmPreflight'])(
     async path => { sent.push(new URL(path, 'https://example.com').searchParams.get('instances')); return {}; },
     () => 9,
     async () => true,
@@ -145,9 +156,9 @@ test('an Instances edit during preflight does not change the deployed count', as
   let typed = 2;
   const assessed = [];
   const sent = [];
-  const run = new Function('document', 'api', 'toast', '_confirmPreflight', 'wizardState', '_imageChoice',
-    '_instancesFor', '_showDeviceLink', '_routeChoice', '_confirmDeviceRenames',
-    `const _walletRequest = () => undefined;\nconst _routeAcks = () => [];\n${grab('_deployToWorkers')}\nreturn _deployToWorkers;`)(
+  const run = lift(['document', 'api', 'toast', '_confirmPreflight', 'wizardState', '_imageChoice',
+    '_instancesFor', '_showDeviceLink', '_routeChoice', '_confirmDeviceRenames'], ['_deployToWorkers'],
+    'const _walletRequest = () => undefined;\nconst _routeAcks = () => [];', ['_walletBox', 'showWalletPhrase'])(
     {getElementById: () => null, querySelectorAll: () => []},
     async (_path, {body}) => { sent.push(body.instances); return {}; },
     () => {},
@@ -162,10 +173,7 @@ test('an Instances edit during preflight does not change the deployed count', as
 
 // A secret field with a pattern renders the pattern and asks the browser for
 // a new secret, never a saved one; a plain field renders neither.
-const render = new Function(
-  'escapeHtml', '_isOwner',
-  `${grab('isIdentityField')}\n${grab('identityPickButton')}\n${grab('envInputFields')}\nreturn envInputFields;`,
-)(escapeHtml, true);
+const render = lift(['escapeHtml', '_isOwner'], ['isIdentityField', 'identityPickButton', 'envInputFields'], '', ['walletSeedField'])(escapeHtml, true);
 const envs = [
   { key: 'API_KEY', label: 'API key', secret: true, required: true, pattern: '[a-f0-9-]+' },
   { key: 'EMAIL', label: 'Email', secret: false, required: true },
@@ -204,8 +212,8 @@ const shownLinks = [];
 // the env alone. _confirmDeviceRenames asks before a redeploy renames a
 // provider device; renameAnswer is what the user clicks.
 let renameAnswer = false;
-const deploy = new Function('document', 'api', 'toast', '_confirmPreflight', 'wizardState', '_imageChoice', '_instancesFor', '_showDeviceLink', '_routeChoice', '_confirmDeviceRenames',
-  `const _walletRequest = () => undefined;\nconst _routeAcks = () => [];\n${grab('_deployToWorkers')}\nreturn _deployToWorkers;`)(document, api, () => { toasts++; },
+const deploy = lift(['document', 'api', 'toast', '_confirmPreflight', 'wizardState', '_imageChoice', '_instancesFor', '_showDeviceLink', '_routeChoice', '_confirmDeviceRenames'],
+  ['_deployToWorkers'], 'const _walletRequest = () => undefined;\nconst _routeAcks = () => [];', ['_walletBox', 'showWalletPhrase'])(document, api, () => { toasts++; },
   async () => { preflights++; return true; }, { deployed: [] }, () => undefined, () => undefined,
   (slug, statusEl, links) => shownLinks.push(links), () => undefined, async () => renameAnswer);
 const input = (key, value, { valid, required }) => ({ value, required, pattern: '[a-f0-9-]+',
@@ -268,7 +276,7 @@ assert.deepEqual(shownLinks.at(-1), [], 'no device_link, nothing to link');
 // The step itself: the id, a copy button and the link, after the status row.
 let inserted = '';
 const docStub = { getElementById: () => null };
-const show = new Function('document', 'escapeHtml', `${grab('_showDeviceLink')}\nreturn _showDeviceLink;`)(docStub, escapeHtml);
+const show = lift(['document', 'escapeHtml'], ['_showDeviceLink'])(docStub, escapeHtml);
 show('earnapp', { parentElement: { insertAdjacentHTML: (where, html) => { inserted = `${where}|${html}`; } } }, [link]);
 assert.match(inserted, /^afterend\|/);
 assert.match(inserted, /Link this device to your account/);
