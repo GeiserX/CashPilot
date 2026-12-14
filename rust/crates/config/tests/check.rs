@@ -1186,14 +1186,14 @@ fn run_role(role: Role, env: &Env) -> (Report, bool) {
 }
 
 /// The errors the start keeps for a deferred key, as they are logged at use.
-fn deferred_errors(role: Role, env: &Env) -> String {
+fn deferred_errors(role: Role, env: &Env) -> Vec<cashpilot_config::InvalidSetting> {
     let mut out = Vec::new();
     match role {
         Role::Server => {
             if let Some(s) = cashpilot_config::ServerSettings::read(env).settings
                 && let Err(error) = &s.fleet_port
             {
-                out.push(error.to_string());
+                out.push(error.clone());
             }
         }
         Role::Worker => {
@@ -1207,12 +1207,12 @@ fn deferred_errors(role: Role, env: &Env) -> String {
                 .into_iter()
                 .flatten()
                 {
-                    out.push(error.to_string());
+                    out.push(error.clone());
                 }
             }
         }
     }
-    out.join("\n")
+    out
 }
 
 /// `text` followed by one unit that is not text: a 0xFF byte on Unix, and an
@@ -1255,12 +1255,49 @@ fn env_of(host: &Host, key: &str, value: Option<std::ffi::OsString>) -> Env {
     Env::from_os_pairs(pairs)
 }
 
+/// Everything the start and `check` derive for one key, compared as a whole
+/// between two runs, so a property added to an entry or a finding is
+/// compared too.
+#[derive(Clone, Debug, PartialEq)]
+struct Derived {
+    started: bool,
+    exit: u8,
+    entry: Option<check::Entry>,
+    /// Every finding of the run, by kind and key.
+    findings: Vec<(Level, String)>,
+    /// The keys whose deferred error the start keeps for use.
+    deferred: Vec<String>,
+}
+
+fn derived(role: Role, env: &Env, key: &str) -> Derived {
+    let (report, started) = run_role(role, env);
+    let mut findings: Vec<_> = report
+        .findings
+        .iter()
+        .map(|f| (f.level, f.key.to_string()))
+        .collect();
+    findings.sort();
+    Derived {
+        started,
+        exit: report.exit_code(),
+        entry: report.entry(key).cloned(),
+        findings,
+        deferred: deferred_errors(role, env)
+            .iter()
+            .map(|e| e.key.to_string())
+            .collect(),
+    }
+}
+
 // A value that is not UTF-8 is a bad value, never an unset one, for every
 // key the start reads. The parse reads the environment only through its
 // grammar, which hands a key with a grammar the stand-in "\u{FFFD}". So the
 // start and check must match a run with that stand-in set as UTF-8 text, and
-// that run must reject it. A key that takes any text applies its policy and
-// must match a run with the key unset. No output shows the stand-in.
+// that run must reject it. A key that takes any text applies its policy.
+// Wherever the start then uses what it uses for an unset key, everything
+// else must match a run with the key unset: check must not say the
+// environment owns a key the start handed back (Gemini round 4, item 1).
+// No output shows the stand-in.
 #[test]
 fn every_key_treats_bytes_that_are_not_utf8_as_a_bad_value() {
     use std::ffi::OsString;
@@ -1279,16 +1316,7 @@ fn every_key_treats_bytes_that_are_not_utf8_as_a_bad_value() {
             "{file} reads the environment past the grammar"
         );
     }
-    let pairs = |r: &Report| {
-        let mut v: Vec<_> = r
-            .findings
-            .iter()
-            .map(|f| (f.key.clone(), f.level))
-            .collect();
-        v.sort();
-        v
-    };
-    let mut checked = 0;
+    let (mut checked, mut as_unset) = (0, 0);
     for role in [Role::Server, Role::Worker] {
         let consulted = match role {
             Role::Server => {
@@ -1311,15 +1339,18 @@ fn every_key_treats_bytes_that_are_not_utf8_as_a_bad_value() {
         {
             let host = Host::new();
             let bytes = env_with(&host, key.name, not_utf8("abcd"));
-            let (report, started) = run_role(role, &bytes);
+            let (report, _) = run_role(role, &bytes);
             let (json, _) = check::run(role, &["--json".into()], &bytes, "n");
             let (text, _) = check::run(role, &[], &bytes, "n");
             // The errors a deferred key logs at use say the same.
-            let deferred = deferred_errors(role, &bytes);
-            let out = format!("{json}\n{text}\n{:?}\n{deferred}", report.findings);
+            let deferred: Vec<_> = deferred_errors(role, &bytes)
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            let out = format!("{json}\n{text}\n{:?}\n{deferred:?}", report.findings);
             assert!(!out.contains('\u{FFFD}'), "{}: {out}", key.name);
+            let mine = derived(role, &bytes, key.name);
             let stand_in = env_with(&host, key.name, OsString::from("\u{FFFD}"));
-            let (other, other_started) = run_role(role, &stand_in);
             // Rejected by the parse itself, under any policy.
             let grammar_rejects = match role {
                 Role::Server => cashpilot_config::ServerSettings::read(&stand_in).rejected,
@@ -1328,13 +1359,10 @@ fn every_key_treats_bytes_that_are_not_utf8_as_a_bad_value() {
             .contains(&key.name);
             if grammar_rejects {
                 // The same bad value as far as the start and check go.
-                assert_eq!(started, other_started, "{}", key.name);
-                assert_eq!(report.exit_code(), other.exit_code(), "{}", key.name);
-                assert_eq!(pairs(&report), pairs(&other), "{}", key.name);
-                assert_eq!(report.entries, other.entries, "{}", key.name);
+                assert_eq!(mine, derived(role, &stand_in, key.name), "{}", key.name);
             } else {
                 // Any text is valid, so the policy applies: never a refusal
-                // 3.x did not have, a warning, and the value of an unset key.
+                // 3.x did not have, and a warning.
                 assert!(
                     matches!(key.invalid, schema::Invalid::Fallback(_)),
                     "{}: a key that takes any text falls back",
@@ -1347,17 +1375,82 @@ fn every_key_treats_bytes_that_are_not_utf8_as_a_bad_value() {
                     "{}: {out}",
                     key.name
                 );
-                let (base, base_started) = run_role(role, &env_of(&host, key.name, None));
-                assert_eq!(started, base_started, "{}", key.name);
-                if let (Some(mine), Some(theirs)) = (report.entry(key.name), base.entry(key.name)) {
-                    assert_eq!(mine.value, theirs.value, "{}", key.name);
-                    assert!(mine.rejected, "{}", key.name);
+            }
+            let unset = derived(role, &env_of(&host, key.name, None), key.name);
+            let value = |d: &Derived| d.entry.as_ref().map(|e| e.value.clone());
+            let falls_back_to_unset = matches!(key.invalid, schema::Invalid::Fallback(_))
+                && (!grammar_rejects
+                    || (key.kind != Kind::Hidden && value(&mine) == value(&unset)));
+            if falls_back_to_unset {
+                let mut mine = mine.clone();
+                // Excluded by name, and why: `rejected` and `source` say the
+                // value was rejected and name the fallback; that key's own
+                // warning says why, and raises the exit code to 2.
+                if key.kind == Kind::Hidden {
+                    // Excluded too: check lists a hidden key only while it is set.
+                    mine.entry.clone_from(&unset.entry);
+                } else if let (Some(m), Some(u)) = (&mut mine.entry, &unset.entry) {
+                    assert!(m.rejected, "{}", key.name);
+                    m.rejected = u.rejected;
+                    m.source = u.source.clone();
                 }
+                mine.exit = unset.exit;
+                let own = (Level::Warn, key.name.to_owned());
+                let at = mine.findings.iter().position(|f| *f == own);
+                mine.findings
+                    .remove(at.unwrap_or_else(|| panic!("{}: no warning", key.name)));
+                assert_eq!(mine, unset, "{}", key.name);
+                as_unset += 1;
             }
             checked += 1;
         }
     }
     assert!(checked >= 70, "{checked}");
+    assert!(as_unset >= 10, "{as_unset}");
+}
+
+// Gemini round 4, item 3: the start and check decide whether the old
+// CASHPILOT_PORT is still used from the same read of CASHPILOT_WORKER_URL,
+// so exactly one of its warning and its "no longer used" line shows.
+#[test]
+fn the_old_port_follows_the_worker_url_the_start_reads() {
+    for (url, used) in [
+        (None, true),
+        (
+            Some(std::ffi::OsString::from("http://worker.lan:8081")),
+            false,
+        ),
+        (Some(std::ffi::OsString::from("not an address")), false),
+        (Some(not_utf8("http://worker.lan")), false),
+    ] {
+        let host = Host::new();
+        let mut pairs: Vec<(std::ffi::OsString, std::ffi::OsString)> = vec![
+            (
+                "CASHPILOT_DATA_DIR".into(),
+                host.path("data").into_os_string(),
+            ),
+            (
+                "CASHPILOT_FLEET_DIR".into(),
+                host.path("fleet").into_os_string(),
+            ),
+            ("CASHPILOT_PORT".into(), "9000".into()),
+        ];
+        pairs.extend(url.clone().map(|url| ("CASHPILOT_WORKER_URL".into(), url)));
+        let (report, _) = check::worker(&Env::from_os_pairs(pairs), "n");
+        let has = |level| {
+            report
+                .findings
+                .iter()
+                .any(|f| f.key == "CASHPILOT_PORT" && f.level == level)
+        };
+        let (warned, ignored) = (has(Level::Warn), has(Level::Ignored));
+        assert_eq!(
+            (warned, ignored),
+            (used, !used),
+            "{url:?}: {:?}",
+            report.findings
+        );
+    }
 }
 
 // Gemini round 3, item 3: a refused key that is not UTF-8 is not "set": it

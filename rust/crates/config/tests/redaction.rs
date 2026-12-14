@@ -43,8 +43,20 @@ fn outputs(role: Role, env: &Env) -> String {
     let lines: Vec<_> = report.startup_lines().map(|f| f.to_string()).collect();
     let (text, _) = check::run(role, &[], env, "n");
     let (json, _) = check::run(role, &["--json".into()], env, "n");
+    // Debug prints every field of every finding, refusal and read, so a
+    // field added later is scanned too.
+    let parsed = match role {
+        Role::Server => {
+            let l = cashpilot_config::ServerSettings::read(env);
+            format!("{:?}\n{:?}\n{:?}", l.findings, l.refusals, l.reads)
+        }
+        Role::Worker => {
+            let l = cashpilot_config::WorkerSettings::read(env, "n");
+            format!("{:?}\n{:?}\n{:?}", l.findings, l.refusals, l.reads)
+        }
+    };
     format!(
-        "{}\n{text}\n{json}\n{:?}\n{:?}",
+        "{}\n{text}\n{json}\n{:?}\n{:?}\n{parsed}",
         lines.join("\n"),
         report.findings,
         report.entries
@@ -83,6 +95,30 @@ fn no_key_shows_a_credential() {
         }
     }
     assert!(seen > 100 * TRICKY.len(), "{seen}");
+}
+
+// Gemini round 4, item 2: the name of a variable that is not a setting
+// reaches a finding's key, so it goes through the gate too.
+#[test]
+fn no_variable_name_shows_a_credential() {
+    let dir = tempfile::tempdir().unwrap();
+    for sub in ["data", "fleet"] {
+        fs::create_dir(dir.path().join(sub)).unwrap();
+    }
+    let base = |name: &str| dir.path().join(name).display().to_string();
+    for role in [Role::Server, Role::Worker] {
+        for raw in TRICKY {
+            let name = format!("CASHPILOT_{raw}");
+            let env = Env::from_pairs([
+                ("CASHPILOT_DATA_DIR".to_owned(), base("data")),
+                ("CASHPILOT_FLEET_DIR".to_owned(), base("fleet")),
+                (name.clone(), "x".to_owned()),
+            ]);
+            let out = outputs(role, &env);
+            assert!(out.contains("<name hidden>"), "{name}:\n{out}");
+            assert!(!out.contains("hunter2"), "{name}:\n{out}");
+        }
+    }
 }
 
 // A valid local socket still shows, so the owner can read their own setting.

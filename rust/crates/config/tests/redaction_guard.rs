@@ -24,7 +24,7 @@ const REVIEWED: &[(&str, &[&str])] = &[
             // JSON output. Key names come from the schema; values and
             // messages are `Shown`; the rest are flags, kinds and codes.
             "e.key",
-            "f.key",
+            "f.key.as_str()",
             "e.value.as_deref()",
             "f.message.as_str()",
             "e.value.is_some() || (e.secret && !matches!(e.source, Source::Unset) && !e.rejected)",
@@ -520,6 +520,63 @@ fn no_raw_value_reaches_a_message() {
     }
     assert!(scanned >= 9, "{scanned}");
     assert!(report.is_empty(), "\n{}", report.join("\n"));
+}
+
+/// Direct reads of the environment in one file. `check` takes every
+/// decision from how the start read the environment (`Loaded`, its `reads`,
+/// and the shared readers it passes the snapshot to), so it never looks at
+/// the snapshot or the process environment itself.
+fn direct_env_reads(text: &str) -> Vec<String> {
+    let code = code_only(&strip_comments(text));
+    let read = Regex::new(
+        r"\benv\s*(\.|\[)|\bstd\s*::\s*env\b|\benv\s*::|\bEnv\s*::|\.\s*(raw|utf8|names)\s*\(|\bnonblank\b",
+    )
+    .unwrap();
+    read.find_iter(&code)
+        .map(|m| {
+            let line = code[..m.start()].matches('\n').count() + 1;
+            format!("line {line}: `{}`", m.as_str())
+        })
+        .collect()
+}
+
+// Gemini round 4, item 3: check reads the environment only through the
+// start's own read, so the two cannot decide differently.
+#[test]
+fn check_never_reads_the_environment_itself() {
+    let text = fs::read_to_string(src().join("check.rs")).unwrap();
+    let reads = direct_env_reads(&text);
+    assert!(
+        reads.is_empty(),
+        "check.rs reads the environment:\n{}",
+        reads.join("\n")
+    );
+}
+
+// The lint goes red on each way check could read the environment.
+#[test]
+fn the_env_lint_sees_a_direct_read() {
+    for planted in [
+        r#"fn f(env: &Env) -> bool { env.raw("X").is_some() }"#,
+        r#"fn f(e: &Env) -> bool { e.utf8("X") }"#,
+        r#"fn f(e: &Env) -> usize { e.names().count() }"#,
+        r#"fn f() -> bool { std::env::var("X").is_ok() }"#,
+        r#"fn f() -> bool { env::var_os("X").is_some() }"#,
+        r#"fn f() -> Env { Env::from_process() }"#,
+        r#"fn f(env: &Env) -> Option<&str> { nonblank(env, "X") }"#,
+    ] {
+        assert!(
+            !direct_env_reads(planted).is_empty(),
+            "not caught: {planted}"
+        );
+    }
+    for clean in [
+        r#"fn f(env: &Env) -> Report { finish(Role::Server, env, ServerSettings::read(env)) }"#,
+        r#"fn f(r: &Reads) -> bool { r.set("X") } // env.raw("X") in a comment"#,
+        r#"fn f() -> &'static str { "env.raw(X)" }"#,
+    ] {
+        assert!(direct_env_reads(clean).is_empty(), "{clean}");
+    }
 }
 
 #[test]

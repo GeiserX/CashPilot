@@ -20,7 +20,9 @@ mod worker;
 pub use addresses::{AllowedHosts, FenceExits};
 pub use containers::{Containers, Mounts};
 pub use env::{Env, Source};
-pub use grammar::{Finding, HIDDEN_URL, InvalidSetting, Level, Redacted, SafeText, Shown};
+pub use grammar::{
+    Finding, HIDDEN_URL, InvalidSetting, Level, Read, Reads, Redacted, SafeText, Shown,
+};
 #[doc(hidden)]
 pub use grammar::{Safe, no_inline_args};
 pub use miners::{Miner, MinerError, Miners};
@@ -49,7 +51,12 @@ pub struct Loaded<T> {
     /// Keys whose environment value the start does not use as it is.
     pub rejected: Vec<&'static str>,
     /// What the start uses instead of a dropped or partly skipped value.
-    pub used: std::collections::BTreeMap<&'static str, Option<String>>,
+    pub used: std::collections::BTreeMap<&'static str, Option<Shown>>,
+    /// How the start read each key it consulted. `check` decides from this.
+    pub reads: Reads,
+    /// The folders the start uses, also when it refuses.
+    pub data_dir: PathBuf,
+    pub fleet_dir: PathBuf,
 }
 
 impl<T> Loaded<T> {

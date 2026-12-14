@@ -42,7 +42,7 @@ impl Level {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Finding {
-    pub key: String,
+    pub key: Shown,
     pub level: Level,
     pub message: Shown,
 }
@@ -56,7 +56,7 @@ impl fmt::Display for Finding {
 /// A value the start refuses, named in the §3.4 error format.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InvalidSetting {
-    pub key: String,
+    pub key: Shown,
     pub expected: Shown,
     /// `None` for secrets, whose values never appear in a message.
     pub got: Option<Shown>,
@@ -474,6 +474,66 @@ pub(crate) fn shown(key: &Key, raw: &str) -> Option<Shown> {
     }))
 }
 
+/// How the start read one key. `check` takes every decision about a key
+/// from this record and never reads the environment itself, so the two
+/// cannot disagree about whether a key is set.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Read {
+    /// Set to a value the start reads: not blank, or spaces alone for
+    /// `CASHPILOT_UPGRADE_MODE` (§3.4). A value that is not UTF-8 is set.
+    pub set: bool,
+    /// Set and empty, which turns the feature off (a named exception).
+    pub off: bool,
+    /// The value as set, for messages: through [`shown`], and `None` when
+    /// it is not UTF-8 or not set.
+    pub shown: Option<Shown>,
+}
+
+/// The [`Read`] of every key a parse consulted.
+#[derive(Clone, Debug, Default)]
+pub struct Reads(BTreeMap<&'static str, Read>);
+
+impl Reads {
+    /// How the start read `name`; unset when the parse never consulted it.
+    pub fn get(&self, name: &str) -> Read {
+        self.0.get(name).cloned().unwrap_or_default()
+    }
+
+    /// Whether the start read `name` as set. The start and `check` both
+    /// decide presence through this.
+    pub fn set(&self, name: &str) -> bool {
+        self.0.get(name).is_some_and(|read| read.set)
+    }
+
+    /// Whether the parse consulted `name`.
+    pub fn contains(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
+
+    /// The one place a key's presence is read from the environment.
+    fn record(&mut self, env: &Env, key: &'static Key) {
+        let read = match env.raw(key.name) {
+            None => Read::default(),
+            Some(_) if !env.utf8(key.name) => Read {
+                set: true,
+                off: false,
+                shown: None,
+            },
+            Some(raw) => {
+                let blank = raw.trim().is_empty();
+                // UPGRADE_MODE keeps its 3.x lock for spaces alone (§3.4).
+                let set = !blank || (key.name == "CASHPILOT_UPGRADE_MODE" && !raw.is_empty());
+                Read {
+                    set,
+                    off: blank && key.empty_off,
+                    shown: if set { shown(key, raw) } else { None },
+                }
+            }
+        };
+        self.0.insert(key.name, read);
+    }
+}
+
 /// Reads keys from one environment snapshot and collects every finding.
 pub(crate) struct Ctx<'e> {
     pub env: &'e Env,
@@ -484,8 +544,10 @@ pub(crate) struct Ctx<'e> {
     /// Keys whose environment value the start does not use as it is.
     pub rejected: Vec<&'static str>,
     /// What the start uses instead of the raw value, for a key whose value
-    /// was dropped (`None`) or partly skipped (the entries kept).
-    pub used: BTreeMap<&'static str, Option<String>>,
+    /// was dropped (`None`) or partly skipped (the entries kept, as shown).
+    pub used: BTreeMap<&'static str, Option<Shown>>,
+    /// How the start read each key it consulted.
+    pub reads: Reads,
 }
 
 impl<'e> Ctx<'e> {
@@ -497,6 +559,17 @@ impl<'e> Ctx<'e> {
             consulted: Vec::new(),
             rejected: Vec::new(),
             used: BTreeMap::new(),
+            reads: Reads::default(),
+        }
+    }
+
+    /// Records how the environment sets every other key `role` reads, so
+    /// `check` can show it without reading the environment itself.
+    pub fn record_rest(&mut self, role: crate::check::Role) {
+        for key in schema::keys() {
+            if role.reads(key) && !key.secret && !self.reads.contains(key.name) {
+                self.reads.record(self.env, key);
+            }
         }
     }
 
@@ -506,7 +579,13 @@ impl<'e> Ctx<'e> {
             self.rejected.push(name);
             self.used.insert(name, None);
         } else {
-            self.used.insert(name, Some(kept.join(separator)));
+            // The entries kept of a value that has to be hidden stay hidden.
+            let key = schema::key(name);
+            let shown = match self.reads.get(name).shown {
+                Some(whole) if whole == HIDDEN_URL => Some(whole),
+                _ => shown(key, &kept.join(separator)),
+            };
+            self.used.insert(name, shown);
         }
     }
 
@@ -515,6 +594,7 @@ impl<'e> Ctx<'e> {
     /// the key's policy, since any text would do.
     pub fn consult(&mut self, name: &'static str) {
         self.consulted.push(name);
+        self.reads.record(self.env, schema::key(name));
         if self.env.raw(name).is_some() && !self.env.utf8(name) {
             self.reject(name, None, "UTF-8 text");
         }
@@ -524,6 +604,7 @@ impl<'e> Ctx<'e> {
     pub fn value(&mut self, name: &'static str) -> Option<&'e str> {
         let key = schema::key(name);
         self.consulted.push(name);
+        self.reads.record(self.env, key);
         let mut raw = self.env.raw(name)?;
         // A value that is not UTF-8 is never unset. A key with a grammar
         // reads the stand-in, which no grammar accepts, so the key's own
@@ -541,8 +622,7 @@ impl<'e> Ctx<'e> {
         {
             self.meaning(key, raw, old, new);
         }
-        // UPGRADE_MODE keeps its 3.x lock for spaces alone (§3.4).
-        if raw.trim().is_empty() && !(name == "CASHPILOT_UPGRADE_MODE" && !raw.is_empty()) {
+        if !self.reads.set(name) {
             if let Some(old) = key.blank {
                 self.push(
                     key.name,
@@ -577,9 +657,9 @@ impl<'e> Ctx<'e> {
         self.push(key.name, Level::Meaning, message);
     }
 
-    pub fn push(&mut self, key: &str, level: Level, message: Shown) {
+    pub fn push(&mut self, key: &'static str, level: Level, message: Shown) {
         self.findings.push(Finding {
-            key: key.to_owned(),
+            key: key.into(),
             level,
             message,
         });
@@ -614,7 +694,7 @@ impl<'e> Ctx<'e> {
     ) -> InvalidSetting {
         let key = schema::key(name);
         let error = InvalidSetting {
-            key: key.name.to_owned(),
+            key: key.name.into(),
             expected: crate::shown!("{}", expected),
             got,
         };
@@ -709,9 +789,9 @@ impl<'e> Ctx<'e> {
     /// A named exception to "empty means unset": the key is set and empty,
     /// which turns its feature off, as in 3.x.
     pub fn off(&mut self, name: &'static str) -> bool {
-        let key = schema::key(name);
         self.consulted.push(name);
-        key.empty_off && self.env.raw(name).is_some_and(|raw| raw.trim().is_empty())
+        self.reads.record(self.env, schema::key(name));
+        self.reads.get(name).off
     }
 
     pub fn text(&mut self, name: &'static str) -> Option<String> {
@@ -773,14 +853,14 @@ pub(crate) fn names(env: &Env, role_reads: impl Fn(&Key) -> bool) -> Vec<Finding
                     ),
                 };
                 findings.push(Finding {
-                    key: name.to_owned(),
+                    key: key.name.into(),
                     level,
                     message,
                 });
             }
             None if name.starts_with("CASHPILOT_") && !schema::exclusions().any(|n| n == name) => {
                 findings.push(Finding {
-                    key: name.to_owned(),
+                    key: shown_name(name),
                     level: Level::Warn,
                     message: crate::shown!(
                         "{} is not a CashPilot setting and is ignored; check the spelling",
