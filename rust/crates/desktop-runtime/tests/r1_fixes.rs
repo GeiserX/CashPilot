@@ -951,3 +951,431 @@ fn r1_minor45_stop_and_wait_deadline_covers_stop_and_clamps_sleep() {
         "stop_and_wait must not sleep full 500ms poll interval past deadline (elapsed {elapsed:?})"
     );
 }
+
+#[test]
+fn r1_m07_systemd_failed_reload_is_retried_even_when_unit_matches() {
+    use cashpilot_desktop_runtime::takeover::{
+        RewriteResult, rewrite_systemd_unit_with_reload_marker,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let tmp = TempDir::new().unwrap();
+    let unit = tmp.path().join("cashpilot-helper.service");
+    let marker = tmp.path().join("systemd-reload-pending");
+    let content = "[Service]\nExecStart=/usr/bin/cashpilot --daemon\n";
+
+    // Attempt 1: unit changes, write succeeds, reload FAILS.
+    let res1 = rewrite_systemd_unit_with_reload_marker(&unit, &marker, content, false, || {
+        Err("dbus unavailable".to_owned())
+    });
+    assert!(res1.is_err());
+    assert!(marker.exists(), "reload-pending marker must remain after failed reload");
+
+    // Attempt 2: file is now byte-equal AND force_reload=false, yet reload MUST run!
+    let reloads = AtomicUsize::new(0);
+    let res2 = rewrite_systemd_unit_with_reload_marker(&unit, &marker, content, false, || {
+        reloads.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(res2, RewriteResult::Unchanged);
+    assert_eq!(reloads.load(Ordering::SeqCst), 1, "pending reload must be retried");
+    assert!(!marker.exists(), "marker must be cleared after reload succeeds");
+
+    // Attempt 3: both file and manager match -> zero reloads!
+    let res3 = rewrite_systemd_unit_with_reload_marker(&unit, &marker, content, false, || {
+        reloads.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(res3, RewriteResult::Unchanged);
+    assert_eq!(
+        reloads.load(Ordering::SeqCst),
+        1,
+        "no reload when unit and manager already match"
+    );
+}
+
+#[test]
+fn r1_m08_existing_unparseable_registration_returns_error() {
+    use cashpilot_desktop_runtime::takeover::{
+        linux_registered_exe_from_path, macos_registered_exe_from_path,
+        windows_registered_exe_from_xml,
+    };
+
+    let tmp = TempDir::new().unwrap();
+    let bad_plist = tmp.path().join("bad.plist");
+    fs::write(&bad_plist, "<plist><dict><key>Label</key><string>x</string></dict></plist>")
+        .unwrap();
+    assert!(
+        macos_registered_exe_from_path(&bad_plist).is_err(),
+        "existing plist without ProgramArguments must return Err, not Ok(None)"
+    );
+
+    let bad_unit = tmp.path().join("bad.service");
+    fs::write(&bad_unit, "[Unit]\nDescription=No ExecStart\n").unwrap();
+    assert!(
+        linux_registered_exe_from_path(&bad_unit).is_err(),
+        "existing systemd unit without ExecStart must return Err, not Ok(None)"
+    );
+
+    assert!(
+        windows_registered_exe_from_xml("<Task><Actions/></Task>").is_err(),
+        "existing Windows task XML without <Command> must return Err"
+    );
+}
+
+#[test]
+fn r1_m12_unreadable_younger_candidate_not_exempt_by_age_alone() {
+    use cashpilot_desktop_runtime::takeover::{
+        self, CallerRole, Clock, HelperRegistrar, ProcProbe, ProcessTable, RewriteResult,
+        StopSignal, TakeoverContext, TakeoverState,
+    };
+    use cashpilot_desktop_runtime::upgrade::BACKUP_DIR_NAME;
+    use sha2::{Digest, Sha256};
+
+    struct YoungerUnreadableLegacy;
+    impl ProcessTable for YoungerUnreadableLegacy {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![777])
+        }
+        fn probe(&self, pid: u32) -> ProcProbe {
+            if pid == 777 {
+                // Younger than own_start_time_ms (5000), unreadable, with legacy path hint!
+                ProcProbe::Unreadable {
+                    exe_path: Some("/opt/legacy-2x/cashpilot-desktop".to_owned()),
+                    start_time_ms: Some(9000),
+                    reason: "EPERM".to_owned(),
+                }
+            } else {
+                ProcProbe::Gone
+            }
+        }
+        fn signal(&self, _: u32, _: StopSignal) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    struct LegacyReg;
+    impl HelperRegistrar for LegacyReg {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(Some("/opt/legacy-2x/cashpilot-desktop".to_owned()))
+        }
+        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Unchanged)
+        }
+    }
+    struct FixedClock;
+    impl Clock for FixedClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-14T16:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_700_000_000_000
+        }
+        fn sleep(&self, _: std::time::Duration) {}
+    }
+
+    let tmp = TempDir::new().unwrap();
+    fs::write(tmp.path().join("config.json"), r#"{"mode":"lead"}"#).unwrap();
+    let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
+    fs::create_dir_all(&backup_dir).unwrap();
+    let cfg_bytes = fs::read(tmp.path().join("config.json")).unwrap();
+    fs::write(backup_dir.join("config.json"), &cfg_bytes).unwrap();
+    let hex: String = Sha256::digest(&cfg_bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    fs::write(
+        backup_dir.join("manifest.json"),
+        serde_json::to_vec(&serde_json::json!({"version":"pre-3.0.0","files":{"config.json":hex}}))
+            .unwrap(),
+    )
+    .unwrap();
+
+    let env = BTreeMap::new();
+    let kc = MemKeychain::default();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::Linux,
+        tmp.path(),
+        None,
+        &env,
+        200,
+        Some(1),
+        "/usr/local/bin/cashpilot-desktop",
+        5000,
+        &YoungerUnreadableLegacy,
+        &LegacyReg,
+        &kc,
+        &FixedClock,
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(
+        out.state,
+        TakeoverState::Refused,
+        "younger unreadable legacy process must NOT be exempted by age alone: {out:?}"
+    );
+    assert_eq!(out.reason, "old_helper_alive");
+}
+
+#[test]
+fn r1_m13_corrupt_takeover_json_returns_error_without_overwriting() {
+    use cashpilot_desktop_runtime::takeover::{
+        self, CallerRole, Clock, HelperRegistrar, ProcProbe, ProcessTable, RewriteResult,
+        StopSignal, TAKEOVER_STATE_REL, TakeoverContext,
+    };
+
+    struct EmptyProcs;
+    impl ProcessTable for EmptyProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(Vec::new())
+        }
+        fn probe(&self, _: u32) -> ProcProbe {
+            ProcProbe::Gone
+        }
+        fn signal(&self, _: u32, _: StopSignal) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    struct NoopReg;
+    impl HelperRegistrar for NoopReg {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Unchanged)
+        }
+    }
+    struct FixedClock;
+    impl Clock for FixedClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-14T16:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_700_000_000_000
+        }
+        fn sleep(&self, _: std::time::Duration) {}
+    }
+
+    let tmp = TempDir::new().unwrap();
+    fs::create_dir_all(tmp.path().join("data")).unwrap();
+    let corrupt_bytes = b"{corrupt takeover record";
+    fs::write(tmp.path().join(TAKEOVER_STATE_REL), corrupt_bytes).unwrap();
+
+    let env = BTreeMap::new();
+    let kc = MemKeychain::default();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::Linux,
+        tmp.path(),
+        None,
+        &env,
+        200,
+        Some(1),
+        "/usr/local/bin/cashpilot-desktop",
+        5000,
+        &EmptyProcs,
+        &NoopReg,
+        &kc,
+        &FixedClock,
+    );
+    let res = takeover::run(&ctx);
+    assert!(
+        res.is_err(),
+        "corrupt takeover.json must return Err instead of treating as absent: {res:?}"
+    );
+    assert_eq!(
+        fs::read(tmp.path().join(TAKEOVER_STATE_REL)).unwrap(),
+        corrupt_bytes,
+        "corrupt takeover.json must NOT be overwritten with Pending"
+    );
+}
+
+#[test]
+fn r1_minor42_takeover_deadlines_use_monotonic_clock_not_wall_clock() {
+    use cashpilot_desktop_runtime::takeover::{
+        self, CallerRole, Clock, HelperRegistrar, ProcProbe, ProcessTable, RewriteResult,
+        StopSignal, TAKEOVER_LOCK_FILE, TakeoverContext, TakeoverState,
+    };
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Duration;
+
+    struct BackwardWallClock {
+        wall: AtomicU64,
+        mono: AtomicU64,
+    }
+    impl Clock for BackwardWallClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-14T16:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            self.wall.load(Ordering::SeqCst)
+        }
+        fn monotonic_ms(&self) -> u64 {
+            self.mono.load(Ordering::SeqCst)
+        }
+        fn sleep(&self, dur: Duration) {
+            // Wall clock jumps BACKWARD, monotonic clock moves FORWARD!
+            self.wall.fetch_sub(1_000, Ordering::SeqCst);
+            self.mono
+                .fetch_add(dur.as_millis().max(1) as u64, Ordering::SeqCst);
+        }
+    }
+    struct EmptyProcs;
+    impl ProcessTable for EmptyProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(Vec::new())
+        }
+        fn probe(&self, _: u32) -> ProcProbe {
+            ProcProbe::Gone
+        }
+        fn signal(&self, _: u32, _: StopSignal) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    struct NoopReg;
+    impl HelperRegistrar for NoopReg {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Unchanged)
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(tmp.path().join(TAKEOVER_LOCK_FILE))
+        .unwrap();
+    lock.try_lock().unwrap();
+
+    let clock = BackwardWallClock {
+        wall: AtomicU64::new(1_700_000_000_000),
+        mono: AtomicU64::new(1_000),
+    };
+    let env = BTreeMap::new();
+    let kc = MemKeychain::default();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::Linux,
+        tmp.path(),
+        None,
+        &env,
+        200,
+        Some(1),
+        "/usr/local/bin/cashpilot-desktop",
+        5000,
+        &EmptyProcs,
+        &NoopReg,
+        &kc,
+        &clock,
+    )
+    .with_timeouts(
+        Duration::from_millis(50),
+        Duration::from_millis(50),
+        Duration::from_millis(10),
+    );
+
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused);
+    assert_eq!(
+        out.reason, "lock_timeout",
+        "backward wall-clock jump must not stall lock-wait deadline"
+    );
+}
+
+#[test]
+fn r1_minor43_sqlite_uri_encodes_literal_percent_in_data_dir() {
+    use cashpilot_desktop_runtime::takeover::{
+        self, CallerRole, Clock, HelperRegistrar, ProcProbe, ProcessTable, RewriteResult,
+        StopSignal, TakeoverContext, TakeoverState,
+    };
+    use cashpilot_desktop_runtime::upgrade::BACKUP_DIR_NAME;
+    use cashpilot_store_desktop::{DATABASE_NAME, Store};
+    use sha2::{Digest, Sha256};
+
+    struct EmptyProcs;
+    impl ProcessTable for EmptyProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(Vec::new())
+        }
+        fn probe(&self, _: u32) -> ProcProbe {
+            ProcProbe::Gone
+        }
+        fn signal(&self, _: u32, _: StopSignal) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    struct NoopReg;
+    impl HelperRegistrar for NoopReg {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Unchanged)
+        }
+    }
+    struct FixedClock;
+    impl Clock for FixedClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-14T16:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_700_000_000_000
+        }
+        fn sleep(&self, _: std::time::Duration) {}
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let pct_dir = tmp.path().join("CP%20Data");
+    let store = Store::open(pct_dir.join("data")).unwrap();
+    drop(store);
+    // Remove -wal/-shm if any so preflight takes the URI `immutable=1` path.
+    let _ = fs::remove_file(pct_dir.join("data").join(format!("{DATABASE_NAME}-wal")));
+    let _ = fs::remove_file(pct_dir.join("data").join(format!("{DATABASE_NAME}-shm")));
+
+    let backup_dir = pct_dir.join("backups").join(BACKUP_DIR_NAME);
+    fs::create_dir_all(backup_dir.join("data")).unwrap();
+    let db_bytes = fs::read(pct_dir.join("data").join(DATABASE_NAME)).unwrap();
+    fs::write(backup_dir.join("data").join(DATABASE_NAME), &db_bytes).unwrap();
+    let hex: String = Sha256::digest(&db_bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    fs::write(
+        backup_dir.join("manifest.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "version": "pre-3.0.0",
+            "files": { format!("data/{DATABASE_NAME}"): hex }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let env = BTreeMap::new();
+    let kc = MemKeychain::default();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::Linux,
+        &pct_dir,
+        Some(&pct_dir),
+        &env,
+        200,
+        Some(1),
+        "/usr/local/bin/cashpilot-desktop",
+        5000,
+        &EmptyProcs,
+        &NoopReg,
+        &kc,
+        &FixedClock,
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(
+        out.state,
+        TakeoverState::Done,
+        "preflight must open DB in path containing literal %20: {out:?}"
+    );
+}

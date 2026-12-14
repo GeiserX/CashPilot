@@ -163,6 +163,11 @@ pub trait HelperRegistrar: Send + Sync {
 pub trait Clock: Send + Sync {
     fn now_rfc3339(&self) -> String;
     fn now_ms(&self) -> u64;
+    /// Monotonic clock in milliseconds for elapsed-time deadlines (immune to wall-clock jumps).
+    /// Defaults to `now_ms()` for deterministic fake clocks unless overridden.
+    fn monotonic_ms(&self) -> u64 {
+        self.now_ms()
+    }
     fn sleep(&self, dur: Duration);
 }
 
@@ -308,8 +313,32 @@ impl<'a> TakeoverContext<'a> {
 }
 
 pub fn read_takeover_record(app_dir: &Path) -> Option<TakeoverRecord> {
-    let raw = fs::read_to_string(app_dir.join(TAKEOVER_STATE_REL)).ok()?;
-    serde_json::from_str(&raw).ok()
+    read_takeover_record_strict(app_dir).ok().flatten()
+}
+
+/// Strictly read `<appDir>/data/takeover.json`: returns `Ok(None)` ONLY when
+/// the file does not exist (`ErrorKind::NotFound`), and returns `Err` on I/O
+/// or JSON parse failures so a corrupt/unreadable completion record is never
+/// overwritten with `Pending`.
+pub fn read_takeover_record_strict(app_dir: &Path) -> Result<Option<TakeoverRecord>, String> {
+    let path = app_dir.join(TAKEOVER_STATE_REL);
+    let raw = match fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(format!(
+                "failed to read takeover state {}: {e}",
+                path.display()
+            ));
+        }
+    };
+    let rec: TakeoverRecord = serde_json::from_str(&raw).map_err(|e| {
+        format!(
+            "failed to parse takeover state {}: {e}",
+            path.display()
+        )
+    })?;
+    Ok(Some(rec))
 }
 
 fn write_takeover_record(app_dir: &Path, rec: &TakeoverRecord) -> Result<(), String> {
@@ -659,7 +688,9 @@ where
 pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // Step 1 (checked first per N2): if takeover is already `done`, a self-record
     // error is only a warning and must NEVER overwrite `takeover.json`.
-    if let Some(rec) = read_takeover_record(ctx.app_dir)
+    // Propagate I/O or JSON parse errors on an existing `takeover.json` so a
+    // corrupt/unreadable completion record is never replaced with `Pending`.
+    if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
         && rec.state == TakeoverState::Done
     {
         if let Err(err) = record_self_process(ctx) {
@@ -731,13 +762,14 @@ fn wait_for_lock_holder(
     ctx: &TakeoverContext<'_>,
     lock_file: &fs::File,
 ) -> Result<TakeoverOutcome, String> {
-    let wait_started_ms = ctx.clock.now_ms();
+    let wait_started_wall_ms = ctx.clock.now_ms();
+    let wait_started_mono_ms = ctx.clock.monotonic_ms();
     let wait_started_at = ctx.clock.now_rfc3339();
     let timeout_ms = ctx.lock_wait_timeout.as_millis() as u64;
 
     loop {
-        if let Some(rec) = read_takeover_record(ctx.app_dir)
-            && record_is_fresh_for_waiter(&rec, wait_started_ms, &wait_started_at)
+        if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
+            && record_is_fresh_for_waiter(&rec, wait_started_wall_ms, &wait_started_at)
         {
             match rec.state {
                 TakeoverState::Done => {
@@ -775,7 +807,7 @@ fn wait_for_lock_holder(
             return res;
         }
 
-        let elapsed = ctx.clock.now_ms().saturating_sub(wait_started_ms);
+        let elapsed = ctx.clock.monotonic_ms().saturating_sub(wait_started_mono_ms);
         if ctx.role == CallerRole::Window && elapsed >= timeout_ms {
             return Ok(TakeoverOutcome {
                 state: TakeoverState::Refused,
@@ -793,7 +825,7 @@ fn wait_for_lock_holder(
 
 fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // Re-check state now that we hold the lock (in case the previous holder just finished).
-    if let Some(rec) = read_takeover_record(ctx.app_dir)
+    if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
         && rec.state == TakeoverState::Done
     {
         return verify_registration_when_done(ctx, &rec);
@@ -985,6 +1017,7 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
                 "file:{}?mode=ro&immutable=1",
                 db_path
                     .to_string_lossy()
+                    .replace('%', "%25")
                     .replace('?', "%3f")
                     .replace('#', "%23")
             );
@@ -1119,8 +1152,8 @@ fn step_stop_old_helpers(
         let _ = ctx.processes.signal(pid, StopSignal::Term);
         stopped_pids.push(pid);
 
-        // Wait up to `stop_timeout` (10s) for exit.
-        let start_ms = ctx.clock.now_ms();
+        // Wait up to `stop_timeout` (10s) for exit using monotonic clock.
+        let start_mono_ms = ctx.clock.monotonic_ms();
         let timeout_ms = ctx.stop_timeout.as_millis() as u64;
         let mut exited = false;
         loop {
@@ -1138,7 +1171,7 @@ fn step_stop_old_helpers(
                 }
                 _ => {}
             }
-            if ctx.clock.now_ms().saturating_sub(start_ms) >= timeout_ms {
+            if ctx.clock.monotonic_ms().saturating_sub(start_mono_ms) >= timeout_ms {
                 break;
             }
             ctx.clock.sleep(ctx.poll_interval);
@@ -1206,9 +1239,18 @@ fn step_stop_old_helpers(
                 start_time_ms,
                 reason,
             } => {
-                // Addendum #4: If unprivileged start time was read and is >= our own,
-                // this process started after us and cannot be a pre-update 2.x helper.
-                if start_time_ms.is_some_and(|ct| ct >= ctx.own_start_time_ms) {
+                // Only exempt a younger unreadable process when we have positive evidence
+                // that it is our new Desktop (either recorded in 3x-processes.json or
+                // its exe hint matches our own 3.0 executable path). Age alone must not
+                // exempt a younger legacy 2.x process at a different path.
+                let is_positive_new_desktop = start_time_ms.is_some_and(|ct| {
+                    is_recorded_3x(&recorded_after, pid, ct)
+                        || (ct >= ctx.own_start_time_ms
+                            && exe_path
+                                .as_deref()
+                                .is_some_and(|p| same_path(p, ctx.own_exe, ctx.os)))
+                });
+                if is_positive_new_desktop {
                     continue;
                 }
                 if unreadable_hint_matches_targets(exe_path.as_deref(), &targets, ctx.os) {
@@ -1447,10 +1489,18 @@ pub fn extract_systemd_exec_start(unit: &str) -> Option<String> {
 }
 
 /// Read a macOS plist file, returning `Ok(None)` ONLY on `NotFound` and `Err` on
-/// permission/IO errors (Finding 7).
+/// permission/IO errors or an existing plist with no parseable executable (Finding 7).
 pub fn macos_registered_exe_from_path(plist_path: &Path) -> Result<Option<String>, String> {
     match fs::read_to_string(plist_path) {
-        Ok(raw) => Ok(extract_plist_first_program_arg(&raw)),
+        Ok(raw) => extract_plist_first_program_arg(&raw)
+            .filter(|s| !s.trim().is_empty())
+            .map(Some)
+            .ok_or_else(|| {
+                format!(
+                    "existing LaunchAgent plist {} has no parseable ProgramArguments executable",
+                    plist_path.display()
+                )
+            }),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!(
             "cannot read LaunchAgent plist {}: {e}",
@@ -1460,16 +1510,32 @@ pub fn macos_registered_exe_from_path(plist_path: &Path) -> Result<Option<String
 }
 
 /// Read a Linux systemd unit file, returning `Ok(None)` ONLY on `NotFound` and `Err` on
-/// permission/IO errors (Finding 7).
+/// permission/IO errors or an existing unit with no parseable executable (Finding 7).
 pub fn linux_registered_exe_from_path(unit_path: &Path) -> Result<Option<String>, String> {
     match fs::read_to_string(unit_path) {
-        Ok(raw) => Ok(extract_systemd_exec_start(&raw)),
+        Ok(raw) => extract_systemd_exec_start(&raw)
+            .filter(|s| !s.trim().is_empty())
+            .map(Some)
+            .ok_or_else(|| {
+                format!(
+                    "existing systemd user unit {} has no parseable ExecStart executable",
+                    unit_path.display()
+                )
+            }),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!(
             "cannot read systemd user unit {}: {e}",
             unit_path.display()
         )),
     }
+}
+
+/// Parse an existing Windows Task Scheduler XML definition, returning `Err` if
+/// the task XML exists but contains no parseable `<Command>` executable.
+pub fn windows_registered_exe_from_xml(xml: &str) -> Result<String, String> {
+    parse_windows_task_command(xml).ok_or_else(|| {
+        "existing Windows scheduled task XML has no parseable <Command> executable".to_owned()
+    })
 }
 
 fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
@@ -1530,6 +1596,11 @@ impl Clock for SystemClock {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as u64
+    }
+
+    fn monotonic_ms(&self) -> u64 {
+        static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        EPOCH.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
     }
 
     fn sleep(&self, dur: Duration) {
@@ -1682,44 +1753,34 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join("systemd")
                 .join("user")
                 .join(LINUX_UNIT_NAME);
-            if let Some(parent) = unit.parent() {
-                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-            }
-            let existing = match fs::read_to_string(&unit) {
-                Ok(s) => Some(s),
-                Err(e) if e.kind() == ErrorKind::NotFound => None,
-                Err(e) => {
-                    return Err(format!(
-                        "cannot read existing systemd unit {}: {e}",
-                        unit.display()
-                    ));
-                }
-            };
+            let reload_marker = self
+                .log_dir
+                .parent()
+                .unwrap_or(&self.log_dir)
+                .join(TAKEOVER_RUN_DIR)
+                .join("systemd-reload-pending");
             let rendered = render_systemd_user_unit(exec_path, args, HELPER_DESCRIPTION);
-            let file_changed = existing.as_deref() != Some(rendered.as_str());
-            if file_changed {
-                write_private_atomic(&unit, rendered.as_bytes()).map_err(|e| e.to_string())?;
-            }
-            // Finding 10: When takeover is not yet `done` (`force_reload == true`), run
-            // `daemon-reload` even if the unit file was already byte-equal (e.g. after a
-            // crash between write and reload).
-            if file_changed || force_reload {
-                let out = std::process::Command::new("systemctl")
-                    .args(["--user", "daemon-reload"])
-                    .output()
-                    .map_err(|e| format!("failed to run systemctl --user daemon-reload: {e}"))?;
-                if !out.status.success() {
-                    return Err(format!(
-                        "systemctl --user daemon-reload failed: {}",
-                        String::from_utf8_lossy(&out.stderr).trim()
-                    ));
-                }
-            }
-            if file_changed {
-                Ok(RewriteResult::Rewritten)
-            } else {
-                Ok(RewriteResult::Unchanged)
-            }
+            rewrite_systemd_unit_with_reload_marker(
+                &unit,
+                &reload_marker,
+                &rendered,
+                force_reload,
+                || {
+                    let out = std::process::Command::new("systemctl")
+                        .args(["--user", "daemon-reload"])
+                        .output()
+                        .map_err(|e| {
+                            format!("failed to run systemctl --user daemon-reload: {e}")
+                        })?;
+                    if !out.status.success() {
+                        return Err(format!(
+                            "systemctl --user daemon-reload failed: {}",
+                            String::from_utf8_lossy(&out.stderr).trim()
+                        ));
+                    }
+                    Ok(())
+                },
+            )
         }
     }
 }
@@ -1777,12 +1838,62 @@ fn query_windows_task_xml() -> Result<Option<String>, String> {
     }
 }
 
+/// Rewrite a systemd user unit file and track reload completion independently of
+/// file equality via `reload_marker_path`. If a reload fails after writing a changed
+/// unit, the marker stays on disk so the next retry runs `reload_fn` even when
+/// `force_reload` is false and the unit file is already byte-equal. When both file
+/// and manager are already in sync (no marker, unchanged file, `!force_reload`),
+/// `reload_fn` is NOT called.
+pub fn rewrite_systemd_unit_with_reload_marker<F>(
+    unit_path: &Path,
+    reload_marker_path: &Path,
+    rendered: &str,
+    force_reload: bool,
+    reload_fn: F,
+) -> Result<RewriteResult, String>
+where
+    F: FnOnce() -> Result<(), String>,
+{
+    if let Some(parent) = unit_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let existing = match fs::read_to_string(unit_path) {
+        Ok(s) => Some(s),
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        Err(e) => {
+            return Err(format!(
+                "cannot read existing systemd unit {}: {e}",
+                unit_path.display()
+            ));
+        }
+    };
+    let file_changed = existing.as_deref() != Some(rendered);
+    let reload_pending = reload_marker_path.exists();
+    if file_changed {
+        // Persist the reload-pending marker BEFORE writing the unit so any crash
+        // or reload failure forces a retry even when the unit file matches on disk.
+        write_private_atomic(reload_marker_path, b"pending\n").map_err(|e| e.to_string())?;
+        write_private_atomic(unit_path, rendered.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    if file_changed || force_reload || reload_pending {
+        reload_fn()?;
+        if reload_marker_path.exists() {
+            let _ = fs::remove_file(reload_marker_path);
+        }
+    }
+    if file_changed {
+        Ok(RewriteResult::Rewritten)
+    } else {
+        Ok(RewriteResult::Unchanged)
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn query_windows_registered_exe() -> Result<Option<String>, String> {
     let Some(xml) = query_windows_task_xml()? else {
         return Ok(None);
     };
-    Ok(parse_windows_task_command(&xml))
+    windows_registered_exe_from_xml(&xml).map(Some)
 }
 
 /// Live OS process table backed by the shared `crate::process_probe` module
