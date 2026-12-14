@@ -663,6 +663,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "alert.retention": {
+    "text": "Huminto ang pagpapanatili ng data: babaguhin ng pagbura ng lumang kita ang {figure} ng {platform}{day, select, none {} other { sa {day}}}. Walang nabura, kaya patuloy na lalaki ang database hanggang maayos ito. Pakiulat ito sa https://github.com/GeiserX/CashPilot/issues",
+    "source": "afe98c60f428"
+  },
   "alert.stall": {
     "text": "Nagpadala ang {name} sa {box} ng {sent} kada oras sa loob ng {hours, plural, one {# oras} other {# oras}}; nagpadala ang iba nitong kopya ng {peers} kada oras. Tumatakbo ito pero halos walang natatanggap na trabaho: tingnan ang logs nito, at i-restart ito mula sa dashboard kung magpapatuloy ito. Hindi ito kusang nire-restart ng CashPilotClub.",
     "source": "aab0bff553da"
@@ -2306,6 +2310,10 @@
   "app.bell.s.quiet": {
     "text": " — tumahimik",
     "source": "854f5e7992e6"
+  },
+  "app.bell.s.retention": {
+    "text": " — huminto ang pagpapanatili ng data",
+    "source": "73ea80a7aa18"
   },
   "app.bell.s.runs_nowhere": {
     "text": " — hindi tumatakbo kahit saan",

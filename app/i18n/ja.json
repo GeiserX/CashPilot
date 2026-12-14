@@ -663,6 +663,10 @@
     "text": "ワーカー {id}",
     "source": "3e470d3ae39b"
   },
+  "alert.retention": {
+    "text": "データ保持を停止しました：古い収益を削除すると、{platform} の {figure}{day, select, none {} other {（{day}）}}が変わってしまいます。何も削除していないため、修正されるまでデータベースは大きくなり続けます。こちらで報告してください：https://github.com/GeiserX/CashPilot/issues",
+    "source": "afe98c60f428"
+  },
   "alert.stall": {
     "text": "{box} 上の {name} は {hours, plural, other {# 時間}}にわたって 1 時間あたり {sent} を送信しています。他のコピーは 1 時間あたり {peers} を送信しました。動作はしていますが、ほとんど仕事を受けていません。ログを確認し、これが続く場合はダッシュボードから再起動してください。CashPilotClub が自動で再起動することはありません。",
     "source": "aab0bff553da"
@@ -2306,6 +2310,10 @@
   "app.bell.s.quiet": {
     "text": " — 応答が途絶",
     "source": "854f5e7992e6"
+  },
+  "app.bell.s.retention": {
+    "text": " — データ保持を停止",
+    "source": "73ea80a7aa18"
   },
   "app.bell.s.runs_nowhere": {
     "text": " — どこでも未実行",

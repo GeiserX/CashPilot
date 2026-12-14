@@ -663,6 +663,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "alert.retention": {
+    "text": "Retensi data berhenti: menghapus pendapatan lama akan mengubah {figure} dari {platform}{day, select, none {} other { pada {day}}}. Tidak ada yang dihapus, jadi database terus bertambah sampai ini diperbaiki. Laporkan di https://github.com/GeiserX/CashPilot/issues",
+    "source": "afe98c60f428"
+  },
   "alert.stall": {
     "text": "{name} di {box} mengirim {sent} per jam selama {hours, plural, other {# jam}}; salinan lainnya mengirim {peers} per jam. Aplikasi ini berjalan tetapi hampir tidak mendapat pekerjaan: periksa log-nya, dan mulai ulang dari dasbor jika ini berlanjut. CashPilotClub tidak memulai ulangnya dengan sendirinya.",
     "source": "aab0bff553da"
@@ -2306,6 +2310,10 @@
   "app.bell.s.quiet": {
     "text": " — menjadi senyap",
     "source": "854f5e7992e6"
+  },
+  "app.bell.s.retention": {
+    "text": " — retensi data berhenti",
+    "source": "73ea80a7aa18"
   },
   "app.bell.s.runs_nowhere": {
     "text": " — tidak berjalan di mana pun",

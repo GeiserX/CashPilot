@@ -663,6 +663,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "alert.retention": {
+    "text": "Gegevensbewaring gestopt: oude inkomsten verwijderen zou {figure} van {platform}{day, select, none {} other { op {day}}} veranderen. Er is niets verwijderd, dus de database blijft groeien tot dit is opgelost. Meld het op https://github.com/GeiserX/CashPilot/issues",
+    "source": "afe98c60f428"
+  },
   "alert.stall": {
     "text": "{name} op {box} verzendt al {hours, plural, one {# uur} other {# uur}} {sent} per uur; de andere kopieën ervan verzonden {peers} per uur. Hij draait maar krijgt bijna geen werk: bekijk zijn logboeken, en herstart hem vanaf het dashboard als dit aanhoudt. CashPilotClub herstart hem niet vanzelf.",
     "source": "aab0bff553da"
@@ -2306,6 +2310,10 @@
   "app.bell.s.quiet": {
     "text": " — stil geworden",
     "source": "854f5e7992e6"
+  },
+  "app.bell.s.retention": {
+    "text": " — gegevensbewaring gestopt",
+    "source": "73ea80a7aa18"
   },
   "app.bell.s.runs_nowhere": {
     "text": " — draait nergens",

@@ -663,6 +663,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "alert.retention": {
+    "text": "Conservazione dei dati interrotta: eliminare i vecchi guadagni cambierebbe {figure} di {platform}{day, select, none {} other { il {day}}}. Non è stato eliminato nulla, quindi il database continua a crescere finché non viene risolto. Segnalalo su https://github.com/GeiserX/CashPilot/issues",
+    "source": "afe98c60f428"
+  },
   "alert.stall": {
     "text": "{name} su {box} invia {sent} all'ora da {hours, plural, one {# ora} other {# ore}}; le sue altre copie inviano {peers} all'ora. È in esecuzione ma non riceve quasi lavoro: controlla i suoi log e riavvialo dalla dashboard se la situazione continua. CashPilotClub non lo riavvia da solo.",
     "source": "aab0bff553da"
@@ -2306,6 +2310,10 @@
   "app.bell.s.quiet": {
     "text": " — diventato silenzioso",
     "source": "854f5e7992e6"
+  },
+  "app.bell.s.retention": {
+    "text": " — conservazione dei dati interrotta",
+    "source": "73ea80a7aa18"
   },
   "app.bell.s.runs_nowhere": {
     "text": " — non funziona da nessuna parte",

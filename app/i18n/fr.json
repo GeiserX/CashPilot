@@ -663,6 +663,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "alert.retention": {
+    "text": "Rétention des données arrêtée : supprimer d'anciens gains modifierait {figure} de {platform}{day, select, none {} other { le {day}}}. Rien n'a été supprimé, la base de données continue donc de grossir jusqu'à la correction. Merci de le signaler sur https://github.com/GeiserX/CashPilot/issues",
+    "source": "afe98c60f428"
+  },
   "alert.stall": {
     "text": "{name} sur {box} envoie {sent} par heure depuis {hours, plural, one {# heure} other {# heures}} ; ses autres copies ont envoyé {peers} par heure. Il tourne mais ne reçoit presque aucun travail : consultez ses journaux, et redémarrez-le depuis le tableau de bord si cela dure. CashPilotClub ne le redémarre pas de lui-même.",
     "source": "aab0bff553da"
@@ -2306,6 +2310,10 @@
   "app.bell.s.quiet": {
     "text": " — devenu silencieux",
     "source": "854f5e7992e6"
+  },
+  "app.bell.s.retention": {
+    "text": " — rétention des données arrêtée",
+    "source": "73ea80a7aa18"
   },
   "app.bell.s.runs_nowhere": {
     "text": " — ne tourne nulle part",
