@@ -459,6 +459,8 @@ fn m5_set_config_matches_python_collector_and_email_semantics() {
         )
     });
     assert!(raw_empty.starts_with(ENC_PREFIX));
+    // CR #16: decrypt raw_empty directly to prove valid ciphertext (not bare "enc:").
+    assert_eq!(store.fernet().decrypt_value(&raw_empty).unwrap(), "");
     assert_eq!(
         store.get_config("honeygain_password").unwrap().as_deref(),
         Some("")
@@ -703,10 +705,11 @@ fn matrix_row_19_three_runs_are_idempotent() {
     }
 }
 
-/// Matrix row 20 (tag-only rollback + re-upgrade): 3.x writes rows & rewrites user_version,
-/// then 4.0 re-upgrades cleanly without data loss.
+/// CR #17: Version-stamp replay on the v23 layout: inserting a row on v23 and resetting
+/// `user_version` to 21 replays `upgrade_to_v4` cleanly and preserves all streams.
+/// (Supported downgrades to 3.x restore the pre-upgrade backup; this tests version-stamp replay.)
 #[test]
-fn matrix_row_20_rollback_to_3x_then_reupgrade_to_4_0() {
+fn version_stamp_replay_on_v23_layout_preserves_streams() {
     let dir = tempdir().unwrap();
     let db_path = dir.path().join(SERVER_DB_FILENAME);
     fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
@@ -765,6 +768,13 @@ fn n1_unreadable_db_refuses_without_minting_and_recovers_after_chmod() {
     let key_file = dir.path().join(".fernet_key");
 
     fs::set_permissions(&db_path, fs::Permissions::from_mode(0o000)).unwrap();
+    // CR #18: verify the runner actually receives PermissionDenied on the mode-000 file
+    // (privileged/root runners with DAC_OVERRIDE bypass 000).
+    if fs::File::open(&db_path).is_ok() {
+        fs::set_permissions(&db_path, fs::Permissions::from_mode(0o644)).unwrap();
+        eprintln!("skipping permission-denied assertion: runner can read mode-000 files");
+        return;
+    }
     let err = ServerStore::open(dir.path(), OpenOptions::default()).unwrap_err();
     // Restore permissions immediately so tempdir cleanup always succeeds even if an assertion fails.
     fs::set_permissions(&db_path, fs::Permissions::from_mode(0o644)).unwrap();
@@ -853,5 +863,238 @@ fn n9_sqlite_errors_redact_trigger_text_and_report_code() {
     assert!(
         display.contains("ConstraintViolation"),
         "MigrationError Display missing SQLite code: {display}"
+    );
+}
+
+/// CR #9: Nonempty secret writes via `ServerStore::from_connection` on a schema-21 database
+/// (without `collector_accounts`) must succeed.
+#[test]
+fn cr9_nonempty_secret_write_succeeds_on_schema_21_connection() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v21_3_7.db"), &db_path).unwrap();
+
+    let key = FernetKey::from_base64(fixture_key()).unwrap();
+    let conn = Connection::open(&db_path).unwrap();
+    let store = ServerStore::from_connection(conn, key, KeySource::Env, false).unwrap();
+
+    store
+        .set_config("honeygain_password", "updated-on-v21")
+        .unwrap();
+    assert_eq!(
+        store.get_config("honeygain_password").unwrap().as_deref(),
+        Some("updated-on-v21")
+    );
+}
+
+/// CR #10 + #11: Legacy credential encryption runs in a single IMMEDIATE transaction (rolling back
+/// all updates if a later row fails) and uses compare-and-swap so concurrent writes are never lost.
+#[test]
+fn cr10_cr11_legacy_encryption_is_transactional_and_cas_safe() {
+    let dir = tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+
+    store.with_connection(|db| {
+        db.execute(
+            "INSERT INTO config (key, value) VALUES ('a_api_key', 'plain-a'), ('b_api_key', 'plain-b')",
+            [],
+        )
+        .unwrap();
+        // Trigger aborts the 2nd update ('b_api_key')
+        db.execute_batch(
+            "CREATE TRIGGER fail_b BEFORE UPDATE ON config WHEN NEW.key = 'b_api_key' BEGIN
+                 SELECT RAISE(ABORT, 'fail second update');
+             END;",
+        )
+        .unwrap();
+    });
+
+    // CR #10: Second row failure rolls back the first row too (both stay plaintext)
+    assert!(store.encrypt_legacy_plaintext_credentials().is_err());
+    let raw_a: String =
+        store.with_connection(|db| read(db, "SELECT value FROM config WHERE key = 'a_api_key'"));
+    let raw_b: String =
+        store.with_connection(|db| read(db, "SELECT value FROM config WHERE key = 'b_api_key'"));
+    assert_eq!(
+        raw_a, "plain-a",
+        "first update must roll back on batch failure"
+    );
+    assert_eq!(raw_b, "plain-b");
+
+    // Remove failing trigger; verify CAS (CR #11): a trigger modifying `b_api_key` during
+    // `a_api_key`'s update causes `b_api_key`'s CAS `WHERE value = 'plain-b'` to match 0 rows,
+    // preserving the newer save instead of overwriting it with encrypted 'plain-b'.
+    store.with_connection(|db| {
+        db.execute_batch(
+            "DROP TRIGGER fail_b;
+             CREATE TRIGGER concurrent_save_b AFTER UPDATE ON config WHEN NEW.key = 'a_api_key' BEGIN
+                 UPDATE config SET value = 'enc:concurrent-winner' WHERE key = 'b_api_key';
+             END;",
+        )
+        .unwrap();
+    });
+
+    let encrypted = store.encrypt_legacy_plaintext_credentials().unwrap();
+    assert_eq!(encrypted, vec!["a_api_key".to_owned()]);
+    let raw_b_after: String =
+        store.with_connection(|db| read(db, "SELECT value FROM config WHERE key = 'b_api_key'"));
+    assert_eq!(
+        raw_b_after, "enc:concurrent-winner",
+        "CAS must never overwrite a concurrent save"
+    );
+}
+
+/// CR #12 + #13: `seed_image_updates` is recorded only if the insert wrote a row; repaired v22
+/// tables, triggers, and worker columns are recorded individually even when siblings exist.
+#[test]
+fn cr12_cr13_records_actual_seed_and_individual_repaired_objects() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    // Remove image_updates table while keeping existing config['image_updates'], and drop one
+    // sibling v22 table + one sibling trigger to simulate partial repair.
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "DROP TABLE image_updates;
+             INSERT OR REPLACE INTO config (key, value) VALUES ('image_updates', '{\"mode\":\"manual\"}');
+             DROP TABLE collector_accounts;
+             DROP TRIGGER rotate_collector_DELETE;",
+        )
+        .unwrap();
+    }
+
+    let report = upgrade_to_v4(&db_path).unwrap();
+    // CR #12: existing config['image_updates'] kept and NOT recorded as seeded
+    assert!(
+        !report.applied.iter().any(|s| s == "seed_image_updates"),
+        "must not record seed_image_updates when insert affected 0 rows: {:?}",
+        report.applied
+    );
+    // CR #13: repaired sibling table and trigger ARE individually recorded
+    assert!(
+        report
+            .applied
+            .iter()
+            .any(|s| s == "v22.table.collector_accounts"),
+        "missing repaired table record: {:?}",
+        report.applied
+    );
+    assert!(
+        report
+            .applied
+            .iter()
+            .any(|s| s == "v22.trigger.retire_collector"),
+        "missing repaired trigger record: {:?}",
+        report.applied
+    );
+
+    // Retry on complete schema records zero new steps
+    let retry = upgrade_to_v4(&db_path).unwrap();
+    assert!(retry.applied.is_empty());
+}
+
+/// CR #14 (MAJOR): Validate earnings index uniqueness and non-partiality before stamping v23.
+/// Partial index is repaired to full unique index; duplicate rows blocking uniqueness roll back.
+#[test]
+fn cr14_validates_earnings_index_repairs_partial_and_fails_on_duplicates() {
+    // 1. Partial index with the 4 expected columns is repaired to a full unique index
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "DROP INDEX idx_earnings_platform_source_date;
+             CREATE UNIQUE INDEX idx_earnings_platform_source_date
+                 ON earnings(platform, source, account_id, date) WHERE balance >= 0;",
+        )
+        .unwrap();
+    }
+
+    let report = upgrade_to_v4(&db_path).unwrap();
+    assert!(
+        report
+            .applied
+            .iter()
+            .any(|s| s == "v22.idx_earnings_platform_source_date"),
+        "partial index must be repaired: {:?}",
+        report.applied
+    );
+    // Verify the repaired index supports full 4-column UPSERT
+    let conn = Connection::open(&db_path).unwrap();
+    conn.execute(
+        "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+         VALUES ('honeygain', 'server', '11111111-1111-4111-8111-111111111111', '2026-12-10', 15.0, 'USD')
+         ON CONFLICT(platform, source, account_id, date) DO UPDATE SET balance = excluded.balance",
+        [],
+    )
+    .unwrap();
+
+    // 2. Non-unique index with duplicate rows must fail upgrade and roll back (stay v22)
+    let dir2 = tempdir().unwrap();
+    let db_path2 = dir2.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path2).unwrap();
+    {
+        let conn = Connection::open(&db_path2).unwrap();
+        conn.execute_batch(
+            "DROP INDEX idx_earnings_platform_source_date;
+             CREATE INDEX idx_earnings_platform_source_date
+                 ON earnings(platform, source, account_id, date);
+             INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+             VALUES ('honeygain', 'server', '11111111-1111-4111-8111-111111111111', '2026-12-10', 99.0, 'USD');",
+        )
+        .unwrap();
+    }
+    let err = upgrade_to_v4(&db_path2).unwrap_err();
+    assert!(
+        matches!(err, MigrationError::Sqlite(_)),
+        "duplicate rows blocking unique index must fail upgrade, got {err:?}"
+    );
+    let conn2 = Connection::open(&db_path2).unwrap();
+    assert_eq!(
+        read::<i32>(&conn2, "PRAGMA user_version"),
+        22,
+        "failed index repair must roll back and NOT stamp v23"
+    );
+}
+
+/// CR #19 (Review body): A failed `source_accounts` registry insert must abort and roll back
+/// `upgrade_to_v4` instead of being silently suppressed by `INSERT OR IGNORE`.
+#[test]
+fn cr19_registry_insert_failure_aborts_and_rolls_back_upgrade() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        // Remove the registered honeygain stream so backfill must insert it, and install a trigger
+        // that causes a constraint failure on source_accounts insert (simulating PK collision).
+        conn.execute(
+            "DELETE FROM source_accounts WHERE platform = 'honeygain'",
+            [],
+        )
+        .unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER simulate_pk_collision BEFORE INSERT ON source_accounts BEGIN
+                 INSERT INTO source_accounts (id, platform, source, account_id)
+                 VALUES ('retired-stream-0001', 'dup', 'dup', 'dup');
+             END;",
+        )
+        .unwrap();
+    }
+
+    let err = upgrade_to_v4(&db_path).unwrap_err();
+    assert!(
+        matches!(err, MigrationError::Sqlite(_)),
+        "registry insert failure must abort upgrade, got {err:?}"
+    );
+    let conn = Connection::open(&db_path).unwrap();
+    assert_eq!(
+        read::<i32>(&conn, "PRAGMA user_version"),
+        22,
+        "failed registry insert must roll back and NOT stamp v23"
     );
 }
