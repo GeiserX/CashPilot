@@ -102,8 +102,9 @@ async def _purge_keeps_the_report():
     deleted = await database.purge_old_data()
     after = await _report()
     assert after == before
-    # The control in every case: the expired provider goes, so retention ran.
-    assert deleted == 2
+    # The control in every case: the expired provider goes, so retention ran:
+    # its two readings and its account registration.
+    assert deleted == 3
     assert await _sql("SELECT count(*) FROM earnings WHERE platform='retired'") == [(0,)]
 
 
@@ -205,7 +206,7 @@ async def _a_tagged_row_superseding_an_untagged_one():
 async def _gap_days_between_retained_days():
     for day, balance in ((1, 10), (2, 15), (3, 12), (4, 14)):
         await _close("server", day, balance)
-    await _write_times(f"date IN ('{D[2]}', '{D[5]}')")
+    await _write_times(f"date IN ('{D[2]}', '{D[4]}')")
 
 
 @pytest.mark.parametrize(
@@ -228,7 +229,8 @@ async def test_a_normal_purge_deletes_truly_old_rows(ledger):
     await _expired_platform()
     await database.upsert_earnings("gone", 7, date=D[3], account_id=str(uuid4()), source="desktop")
     await _sql("UPDATE earnings SET created_at = datetime('now', ?) WHERE platform='gone'", (OLD,))
-    assert await database.purge_old_data() == 3
+    # Three readings and the two providers' account registrations.
+    assert await database.purge_old_data() == 5
     assert await _sql("SELECT DISTINCT platform FROM earnings") == [("grass",)]
     assert [r["platform"] for r in await database.get_earnings_summary()] == ["grass"]
 
@@ -256,7 +258,9 @@ async def test_deletes_exactly_the_complement_of_the_keep_set(ledger):
     every = {i for (i,) in await _sql("SELECT id FROM earnings")}
     old = {i for (i,) in await _sql("SELECT id FROM earnings WHERE created_at < ?", (cutoff,))}
     kept = {i for (i,) in await _sql(database._RETAINED_EARNINGS, {"cutoff": cutoff})}
-    assert await database.purge_old_data() == len(old - kept) == 3
+    assert len(old - kept) == 3
+    # The expired readings, and the registrations of the two providers they end.
+    assert await database.purge_old_data() == len(old - kept) + 2
     left = {i for (i,) in await _sql("SELECT id FROM earnings")}
     assert every - left == old - kept
     assert kept <= left
@@ -394,8 +398,300 @@ async def test_no_other_task_writes_inside_the_purge(ledger, monkeypatch):
 
     monkeypatch.setattr(database._BorrowedConnection, "commit", commit)
     purge = asyncio.ensure_future(database.purge_old_data())
-    assert await purge == 2
+    assert await purge == 3
     await asyncio.sleep(0.1)
     assert order[:4] == ["check", "check done", "check", "check done"]
     assert order.index("commit") < order.index("other commit")
     assert (await database.get_config())["probe"] == "1"
+
+
+# --- The unit is the provider ----------------------------------------------------
+
+
+async def test_the_unit_is_the_platform_not_its_source(ledger):
+    # grass: every server row is old, and one desktop row is recent. The whole
+    # platform stays, both sources. gonecoin: two sources, every row old. The
+    # whole platform goes, both sources.
+    desktop = str(uuid4())
+    await _close("server", 1, 10)
+    await _close("server", 2, 11)
+    await _close("desktop", 1, 5, account=desktop)
+    await _close("desktop", 3, 6, account=desktop)
+    await database.upsert_earnings("gonecoin", 1, date=D[1])
+    await database.upsert_earnings("gonecoin", 2, date=D[2], source="desktop", account_id=str(uuid4()))
+    await _write_times(f"platform='grass' AND source='desktop' AND date='{D[3]}'")
+    grass = await _sql("SELECT * FROM earnings WHERE platform='grass' ORDER BY id")
+    assert len(grass) == 4
+
+    # Two readings and two account registrations, all of gonecoin.
+    assert await database.purge_old_data() == 4
+    assert await _sql("SELECT * FROM earnings WHERE platform='grass' ORDER BY id") == grass
+    assert await _sql("SELECT count(*) FROM earnings WHERE platform='gonecoin'") == [(0,)]
+
+
+# --- An expired provider takes its other rows with it --------------------------
+
+
+async def test_an_expired_provider_leaves_nothing_behind_after_a_reload(ledger):
+    from app.routers import earning_accounts as routes
+
+    server, desktop = str(uuid4()), str(uuid4())
+    await _close("server", 1, 10)
+    await _write_times("1")
+    # gonecoin, silent for 400 days: readings from two sources linked by a
+    # rule, figures node by node, a saved collector account and a payout.
+    await database.upsert_earnings("gonecoin", 3, date=D[1], account_id=server)
+    await database.upsert_earnings("gonecoin", 4, date=D[2], source="desktop", account_id=desktop)
+    await _sql(
+        "INSERT INTO account_rules(stream, effective, canonical) "
+        "SELECT id, '0001-01-01', 'one' FROM source_accounts WHERE platform='gonecoin'"
+    )
+    await database.record_node_figures(
+        "gonecoin", [{"node": "n1", "balance": 1, "lifetime": 5, "worker_id": 1, "account_id": server}], "USD"
+    )
+    await _sql("INSERT INTO collector_accounts(platform, account_id, setting) VALUES ('gonecoin', ?, 'gc')", (server,))
+    await database.add_manual_payout("gonecoin", 2, paid_on=D[2])
+    await _sql("UPDATE earnings SET created_at = datetime('now', ?) WHERE platform='gonecoin'", (OLD,))
+
+    def tables():
+        return {
+            table: _sql(f"SELECT count(*) FROM {table} WHERE {where}")
+            for table, where in (
+                ("source_accounts", "platform='gonecoin'"),
+                ("account_rules", "canonical='one'"),
+                ("node_sources", "platform='gonecoin'"),
+                ("node_earnings", "platform='gonecoin'"),
+                ("collector_accounts", "platform='gonecoin'"),
+                ("payouts", "platform='gonecoin'"),
+            )
+        }
+
+    assert {t: await c for t, c in tables().items()} == {
+        "source_accounts": [(2,)],
+        "account_rules": [(2,)],
+        "node_sources": [(1,)],
+        "node_earnings": [(1,)],
+        "collector_accounts": [(1,)],
+        "payouts": [(1,)],
+    }
+    # Two readings, two registrations, two rules, the node and its source.
+    assert await database.purge_old_data() == 8
+    assert {t: await c for t, c in tables().items()} == {
+        "source_accounts": [(0,)],
+        "account_rules": [(0,)],
+        "node_sources": [(0,)],
+        "node_earnings": [(0,)],
+        # Kept: the saved credential's account, and the money record.
+        "collector_accounts": [(1,)],
+        "payouts": [(1,)],
+    }
+
+    # Reopen the database and run every reader and loader.
+    await database.close_shared()
+    await database.init_db()
+    shown = [
+        await database.get_earnings_summary(),
+        await database.get_earnings_per_service(),
+        await database.get_earnings_history("all", limit=None),
+        await database.get_earnings_dashboard_summary(),
+        await database.get_earned_by_platform(days=600),
+        await database.get_flatlined_services(),
+        [s async for s in database.iter_earned_steps()],
+        await database.get_balance_history("gonecoin", days=600),
+        await database.get_server_daily_lows("gonecoin", days=600),
+        await database.get_latest_balance("gonecoin"),
+        await database.get_node_totals(),
+        await database.get_node_ids("gonecoin"),
+        await routes.accounts({}),
+        await database.get_config(),
+    ]
+    assert "gonecoin" not in repr(shown)
+    assert "grass" in repr(shown)
+    # The payout stays where payouts are listed.
+    assert [p["platform"] for p in await database.get_payouts()] == ["gonecoin"]
+
+
+# --- The purge and other writers -----------------------------------------------
+
+
+async def test_a_collection_that_starts_during_a_purge_waits_for_it_and_runs(ledger, monkeypatch):
+    # The purge holds the write lock until the test lets it go. A collection
+    # starts meanwhile: its first write must wait for the commit, not fail.
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from app import main
+
+    await _close("server", 1, 10)
+    await _write_times("1")
+    await _expired_platform()
+    holding, release = asyncio.Event(), asyncio.Event()
+    reports = database._earnings_reports
+
+    async def held(platforms, days):
+        if not holding.is_set():
+            holding.set()
+            await release.wait()
+        return await reports(platforms, days)
+
+    monkeypatch.setattr(database, "_earnings_reports", held)
+    monkeypatch.setattr(main, "_collector_alerts", [])
+    monkeypatch.setattr(main.database, "get_deployments", AsyncMock(return_value=[]))
+    purge = asyncio.ensure_future(database.purge_old_data())
+    await holding.wait()
+    collection = asyncio.ensure_future(main._run_collection())
+    # Longer than a 1 s busy timeout, well short of 10 s: still waiting.
+    done, _ = await asyncio.wait({collection}, timeout=3)
+    assert not done
+    release.set()
+    assert await purge == 3
+    await collection
+    assert [a for a in main._collector_alerts if a.get("platform") == "collection"] == []
+    assert await database.last_collection_attempt() is True
+
+
+@pytest.mark.parametrize("at", ["begin", "check"])
+async def test_a_cancelled_purge_leaves_the_shared_connection_free(ledger, monkeypatch, at):
+    import asyncio
+
+    import aiosqlite
+
+    await _close("server", 1, 10)
+    await _write_times("1")
+    await _expired_platform()
+    loop = asyncio.get_running_loop()
+    shared = object.__getattribute__(await database._get_db(), "_conn")
+    reached = asyncio.Event()
+
+    def trace(sql):
+        if sql.startswith("BEGIN IMMEDIATE"):
+            loop.call_soon_threadsafe(reached.set)
+
+    async with aiosqlite.connect(database.DB_PATH) as other:
+        if at == "begin":
+            # The purge's BEGIN waits for this lock, and the cancel lands then.
+            await other.execute("BEGIN IMMEDIATE")
+            await shared._execute(shared._conn.set_trace_callback, trace)
+        else:
+
+            async def stuck(platforms, days):
+                reached.set()
+                await asyncio.Event().wait()
+
+            monkeypatch.setattr(database, "_earnings_reports", stuck)
+        purge = asyncio.ensure_future(database.purge_old_data())
+        await reached.wait()
+        purge.cancel()
+        # The BEGIN still runs on the connection's thread once the lock is free.
+        await other.rollback()
+        with pytest.raises(asyncio.CancelledError):
+            await purge
+    await shared._execute(shared._conn.set_trace_callback, None)
+
+    # Sent after everything the purge sent, so it sees the state the purge left.
+    assert not await shared._execute(lambda: shared._conn.in_transaction)
+    assert database._shared_holds.get(id(loop)) is None
+    await database.set_config("after_the_purge", "1")
+    async with aiosqlite.connect(database.DB_PATH) as reader:
+        assert await reader.execute_fetchall("SELECT value FROM config WHERE key='after_the_purge'") == [("1",)]
+        # Nothing was deleted.
+        assert await reader.execute_fetchall("SELECT count(*) FROM earnings WHERE platform='retired'") == [(2,)]
+
+
+async def test_a_purge_across_utc_midnight_runs_again_instead_of_refusing(ledger, monkeypatch):
+    # The readers count days back from date('now'). When UTC midnight passes
+    # between the two reads, their windows move and the reports differ
+    # without any loss. Simulated here with a clock the test moves.
+    await _close("server", 1, 10)
+    await _write_times("1")
+    await _expired_platform()
+    today = datetime.now(UTC).date()
+    clock = [today, today + timedelta(days=1)]
+    monkeypatch.setattr(database, "_utc_today", lambda: clock.pop(0) if len(clock) > 1 else clock[0], raising=False)
+    reports = database._earnings_reports
+    reads = 0
+
+    async def moving_window(platforms, days):
+        nonlocal reads
+        reads += 1
+        out = await reports(platforms, days)
+        if reads == 2:  # The first attempt's second read, after midnight.
+            out[("grass", "balance history", "moved")] = ["a day more"]
+        return out
+
+    monkeypatch.setattr(database, "_earnings_reports", moving_window)
+    assert await database.purge_old_data() == 3
+    assert reads == 4
+    assert await _sql("SELECT count(*) FROM earnings WHERE platform='retired'") == [(0,)]
+
+
+async def test_a_cursor_opened_during_the_hold_waits_for_it(ledger):
+    import asyncio
+
+    held = await database._get_db()
+    other = await database._get_db()
+
+    async def open_cursor():
+        cursor = await other.cursor()
+        await cursor.execute("SELECT 1")
+        return await cursor.fetchall()
+
+    async with database._hold_shared_connection(held):
+        opening = asyncio.ensure_future(open_cursor())
+        done, _ = await asyncio.wait({opening}, timeout=0.5)
+        assert not done
+    assert [tuple(r) for r in await opening] == [(1,)]
+
+
+async def test_every_borrowed_helper_also_works_as_a_context_manager(ledger):
+    db = await database._get_db()
+    async with db.cursor() as cursor:
+        await cursor.execute("SELECT 1")
+    async with db.executescript("SELECT 1;") as cursor:
+        pass
+    async with db.execute_insert("INSERT INTO config(key, value) VALUES ('ctx', '1')") as row:
+        assert row is not None
+    async with db.execute_fetchall("SELECT value FROM config WHERE key='ctx'") as rows:
+        assert [tuple(r) for r in rows] == [("1",)]
+    await db.commit()
+
+
+async def test_a_second_cancel_does_not_end_the_hold_before_the_rollback(ledger, monkeypatch):
+    # The connection's thread is busy when the purge is cancelled, so its
+    # rollback waits in the queue. A second cancel then must not end the hold:
+    # the hold ends only once the transaction is closed.
+    import asyncio
+    import threading
+
+    await _close("server", 1, 10)
+    await _write_times("1")
+    await _expired_platform()
+    loop = asyncio.get_running_loop()
+    shared = object.__getattribute__(await database._get_db(), "_conn")
+    reached, busy = asyncio.Event(), threading.Event()
+
+    async def stuck(platforms, days):
+        reached.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(database, "_earnings_reports", stuck)
+    purge = asyncio.ensure_future(database.purge_old_data())
+    await reached.wait()
+    blocker = asyncio.ensure_future(shared._execute(busy.wait))
+    try:
+        await asyncio.sleep(0)
+        purge.cancel()
+        for _ in range(5):
+            await asyncio.sleep(0)
+        purge.cancel()
+        done, _ = await asyncio.wait({purge}, timeout=0.5)
+        # Still held: the rollback has not run yet.
+        assert not done
+        assert database._shared_holds.get(id(loop)) is not None
+    finally:
+        busy.set()
+        await blocker
+    with pytest.raises(asyncio.CancelledError):
+        await purge
+    assert not await shared._execute(lambda: shared._conn.in_transaction)
+    assert database._shared_holds.get(id(loop)) is None

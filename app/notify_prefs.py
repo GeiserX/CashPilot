@@ -67,7 +67,7 @@ GROUPS: tuple[Group, ...] = (
     ),
     Group(
         "collection",
-        # "retention": keeping old earnings would change a report, so retention stopped.
+        # "retention": deleting old earnings would change a report, so retention stopped.
         ("collector", "notice", "account_disabled", "retention"),
         "problems",
         label=lambda: t("settings.notify.kind.collection"),

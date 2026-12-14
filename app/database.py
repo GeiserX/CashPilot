@@ -20,7 +20,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
@@ -1364,17 +1364,25 @@ class _BorrowedConnection:
 
     # Every other way to run SQL or end a transaction also waits for a hold,
     # so no statement of another task lands inside the holder's transaction.
+    @_awaitable_or_context
     async def executescript(self, sql: str) -> aiosqlite.Cursor:
         await _wait_for_shared_hold()
         return await object.__getattribute__(self, "_conn").executescript(sql)
 
+    @_awaitable_or_context
     async def execute_fetchall(self, sql: str, parameters: Any = None) -> Any:
         await _wait_for_shared_hold()
         return await object.__getattribute__(self, "_conn").execute_fetchall(sql, parameters)
 
+    @_awaitable_or_context
     async def execute_insert(self, sql: str, parameters: Any = None) -> Any:
         await _wait_for_shared_hold()
         return await object.__getattribute__(self, "_conn").execute_insert(sql, parameters)
+
+    @_awaitable_or_context
+    async def cursor(self) -> aiosqlite.Cursor:
+        await _wait_for_shared_hold()
+        return await object.__getattribute__(self, "_conn").cursor()
 
     async def commit(self) -> None:
         await _wait_for_shared_hold()
@@ -2803,9 +2811,17 @@ TARIFF_PRICE_KEYS = ("power_price_per_kwh", "electricity_price_per_kwh")
 TARIFF_CONFIG_KEYS = (*TARIFF_PRICE_KEYS, "power_currency")
 
 
+#: How long the stamp of a collection attempt waits for the write lock. Data
+#: retention holds it for a few seconds while it checks the reports, and a
+#: collection that starts then must wait, not fail to start. Nothing treats
+#: this as a deadline: the stamp is one autocommit write, and the collection
+#: deadline (at least 48 s) bounds the run around it.
+COLLECTION_STAMP_BUSY_TIMEOUT = 10.0
+
+
 async def record_collection_attempt(succeeded: bool) -> None:
     """Persist the bell's last check without leaving a transaction on cancellation."""
-    async with aiosqlite.connect(str(DB_PATH), timeout=1, isolation_level=None) as db:
+    async with aiosqlite.connect(str(DB_PATH), timeout=COLLECTION_STAMP_BUSY_TIMEOUT, isolation_level=None) as db:
         await db.execute(
             "INSERT OR REPLACE INTO collection_status (id, succeeded) VALUES (1, ?)",
             (succeeded,),
@@ -6122,6 +6138,30 @@ class RetentionRefused(Exception):
         super().__init__(f"retention would change the {figure} of {platform}{where}; nothing was deleted")
 
 
+class _DayChanged(Exception):
+    """UTC midnight passed while the purge compared the reports. Nothing was deleted."""
+
+
+def _utc_today() -> date:
+    """The day the readers' date('now') means. A function so tests can move it."""
+    return datetime.now(UTC).date()
+
+
+#: Tables that hold rows of a provider outside earnings. When a provider's
+#: last earnings row expires, its rows here go in the same transaction, so
+#: nothing left refers to it. Kept on purpose: collector_accounts binds the
+#: saved credential to its account id (deleting it would retire the account),
+#: payouts are the money record the tax export reads, and alerts and the
+#: tables keyed by service slug have lifecycles of their own.
+_EXPIRED_PROVIDER_ROWS = (
+    "DELETE FROM account_rules WHERE stream IN (SELECT id FROM source_accounts "
+    "WHERE platform IN (SELECT platform FROM temp.expired_platforms))",
+    "DELETE FROM source_accounts WHERE platform IN (SELECT platform FROM temp.expired_platforms)",
+    "DELETE FROM node_sources WHERE platform IN (SELECT platform FROM temp.expired_platforms)",
+    "DELETE FROM node_earnings WHERE platform IN (SELECT platform FROM temp.expired_platforms)",
+)
+
+
 #: The earnings rows retention keeps: every row of each provider that has a
 #: row written inside retention. Reports read a provider's days as a chain.
 #: Each day's figures compare a day with its previous winner in every series,
@@ -6197,6 +6237,7 @@ def _first_change(
 
 async def _purge_expired_earnings(db: _BorrowedConnection) -> int:
     """Delete expired earnings, or raise RetentionRefused. Inside the purge's transaction."""
+    today = _utc_today()
     cutoff = {"cutoff": (datetime.now(UTC) - timedelta(days=RETENTION_DAYS)).strftime("%Y-%m-%d %H:%M:%S")}
     # The keep set goes into a table first, so the counts, the delete and the
     # check after it all read one fixed set.
@@ -6219,6 +6260,8 @@ async def _purge_expired_earnings(db: _BorrowedConnection) -> int:
         days = (datetime.now(UTC).date() - datetime.fromisoformat(oldest).date()).days + 1
     except (TypeError, ValueError):
         days = 36500
+    await db.execute("DROP TABLE IF EXISTS temp.expired_platforms")
+    await db.execute(f"CREATE TEMP TABLE expired_platforms AS SELECT DISTINCT platform {expired}", cutoff)
     before = await _earnings_reports(platforms, max(days, 1))
     deleted = (await db.execute(f"DELETE {expired}", cutoff)).rowcount
     cursor = await db.execute(
@@ -6231,10 +6274,19 @@ async def _purge_expired_earnings(db: _BorrowedConnection) -> int:
     left, still_expired, lost = await cursor.fetchone()
     if deleted != expiring or left != total - expiring or still_expired or lost:
         raise RetentionRefused("earnings", "kept rows")
+    # A provider with no earnings row left expires whole: its other rows go too.
+    await db.execute("DELETE FROM temp.expired_platforms WHERE platform IN (SELECT platform FROM earnings)")
+    for sql in _EXPIRED_PROVIDER_ROWS:
+        deleted += max(0, (await db.execute(sql)).rowcount)
     if (change := _first_change(before, await _earnings_reports(platforms, max(days, 1)))) is not None:
+        # The readers count days back from date('now'). Across UTC midnight
+        # their windows move, which changes the reports without any loss.
+        if _utc_today() != today:
+            raise _DayChanged
         platform, figure, day = change
         raise RetentionRefused(platform, figure, day)
     await db.execute("DROP TABLE temp.retained_earnings")
+    await db.execute("DROP TABLE temp.expired_platforms")
     return deleted
 
 
@@ -6243,32 +6295,74 @@ async def purge_old_data() -> int:
 
     Earnings and lifecycle health events are kept RETENTION_DAYS; the far more
     numerous uptime-sample events are trimmed to HEALTH_CHECK_RETENTION_DAYS.
-    A provider's earnings go only once it has no row written inside retention
-    (_RETAINED_EARNINGS).
+    For earnings the unit is the provider (the platform, across all its
+    sources and accounts):
+    a provider keeps all its history while it has any row in the last 400 days; a provider silent for 400 days expires whole.
+    Its account registrations, account rules and node figures go with its
+    last earnings row (_EXPIRED_PROVIDER_ROWS).
 
     Fails closed. Before it commits, it reads every earnings report for the
     providers that keep rows, over every day from the oldest deleted row to
     today, and compares them with the same reports before the delete. On any
     difference it rolls everything back, deletes nothing, and raises
-    RetentionRefused. It holds the shared connection throughout
-    (_hold_shared_connection), so no other task's statement or commit lands in
-    its transaction.
+    RetentionRefused. A difference that comes only from UTC midnight passing
+    during the check is not a loss: the purge rolls back and runs once more.
+    It holds the shared connection throughout (_hold_shared_connection), so
+    no other task's statement or commit lands in its transaction.
     """
+    try:
+        return await _purge_once()
+    except _DayChanged:
+        _logger.info("Data retention crossed UTC midnight while checking the reports; running it again")
+    try:
+        return await _purge_once()
+    except _DayChanged:
+        _logger.info("Data retention crossed UTC midnight twice; it deletes nothing until its next run")
+        return 0
+
+
+async def _purge_once() -> int:
     db = await _get_db()
     try:
         async with _hold_shared_connection(db):
-            await db.execute("BEGIN IMMEDIATE")
             try:
+                await db.execute("BEGIN IMMEDIATE")
                 deleted = await _purge_expired_earnings(db)
                 deleted += await _purge_other_expired(db)
+                await db.commit()
             except BaseException:
-                await db.rollback()
+                await _roll_back_what_is_open(db)
                 raise
-            await db.commit()
             return deleted
     finally:
         _forget_health_scores()
         await db.close()
+
+
+async def _roll_back_what_is_open(db: _BorrowedConnection) -> None:
+    """End the transaction a failed or cancelled holder left open, before the hold ends.
+
+    Runs on the connection's thread after everything already sent, so it also
+    ends a BEGIN that was still waiting for the lock when the task was
+    cancelled. A second cancel does not stop it: the hold must not end with a
+    transaction open on the shared connection.
+    """
+    conn = object.__getattribute__(db, "_conn")
+
+    def roll_back() -> None:
+        if conn._conn.in_transaction:
+            conn._conn.rollback()
+
+    ending = asyncio.ensure_future(conn._execute(roll_back))
+    cancelled = False
+    while not ending.done():
+        try:
+            await asyncio.shield(ending)
+        except asyncio.CancelledError:
+            cancelled = True
+    ending.result()
+    if cancelled:
+        raise asyncio.CancelledError
 
 
 async def _purge_other_expired(db: _BorrowedConnection) -> int:
