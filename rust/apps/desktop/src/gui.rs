@@ -1,9 +1,15 @@
-use std::sync::Mutex;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
+use cashpilot_desktop_app::{
+    AppEvent, AppState, DesktopApp, Engines, EventSink, FakeContainerRuntime, FakeFirewall,
+    FakeServiceRegistrar, LanguageState, Notification, SettingsState, StartupOptions,
+    traits::keychain::OsKeychainEngine,
+};
 use serde::Serialize;
 use tauri::{
-    AppHandle, Emitter, Manager, State, WebviewWindowBuilder, Wry,
+    AppHandle, Emitter, LogicalSize, Manager, RunEvent, Size, State, WebviewWindowBuilder, Wry,
     image::Image,
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -141,14 +147,84 @@ impl Default for TakeoverUiStatus {
 
 struct TakeoverStateStore(Mutex<TakeoverUiStatus>);
 
+struct DesktopAppState(Arc<DesktopApp>);
+
+struct TauriEventSink(AppHandle);
+
+impl EventSink for TauriEventSink {
+    fn emit(&self, event: AppEvent) {
+        match event {
+            AppEvent::Error { scope, error } => {
+                let payload = serde_json::json!({ "scope": scope, "error": error });
+                let _ = self.0.emit_to(WINDOW, "app:error", payload);
+            }
+            AppEvent::Notice { scope, message } => {
+                let payload = serde_json::json!({ "scope": scope, "message": message });
+                let _ = self.0.emit_to(WINDOW, "app:notice", payload);
+            }
+        }
+    }
+}
+
 #[tauri::command]
 fn takeover_status(store: State<'_, TakeoverStateStore>) -> TakeoverUiStatus {
     store.0.lock().map(|g| g.clone()).unwrap_or_default()
 }
 
+#[tauri::command]
+fn get_app_state(app_state: State<'_, DesktopAppState>) -> Result<AppState, String> {
+    app_state.0.get_app_state()
+}
+
+#[tauri::command]
+fn get_language_state(
+    webview: Vec<String>,
+    app_state: State<'_, DesktopAppState>,
+) -> Result<LanguageState, String> {
+    app_state.0.get_language_state(&webview)
+}
+
+#[tauri::command]
+fn set_language(
+    code: String,
+    webview: Vec<String>,
+    app_state: State<'_, DesktopAppState>,
+    items: State<'_, TrayItems>,
+) -> Result<LanguageState, String> {
+    let state = app_state.0.set_language(&code, &webview)?;
+    if let Some((show, quit)) = tray::labels(&state.active) {
+        let _ = items.show.set_text(show);
+        let _ = items.quit.set_text(quit);
+    }
+    Ok(state)
+}
+
+#[tauri::command]
+fn get_settings_state(app_state: State<'_, DesktopAppState>) -> Result<SettingsState, String> {
+    app_state.0.get_settings_state()
+}
+
+#[tauri::command]
+fn save_settings(
+    values: BTreeMap<String, String>,
+    app_state: State<'_, DesktopAppState>,
+) -> Result<SettingsState, String> {
+    app_state.0.save_settings(&values)
+}
+
+#[tauri::command]
+fn complete_onboarding(app_state: State<'_, DesktopAppState>) -> Result<(), String> {
+    app_state.0.complete_onboarding()
+}
+
+#[tauri::command]
+fn get_notifications(app_state: State<'_, DesktopAppState>) -> Result<Vec<Notification>, String> {
+    app_state.0.notifications()
+}
+
 pub fn run(launch: cli::Launch) -> tauri::Result<()> {
     let cli_data_dir = launch.data_dir.clone();
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(AtomicBool::new(launch.resume_setup))
         .manage(Accounts::default())
         .manage(TakeoverStateStore(Mutex::new(TakeoverUiStatus::default())))
@@ -177,17 +253,63 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             desktop_info,
             take_setup_resume,
             set_tray_locale,
-            takeover_status
+            takeover_status,
+            get_app_state,
+            get_language_state,
+            set_language,
+            get_settings_state,
+            save_settings,
+            complete_onboarding,
+            get_notifications
         ])
         .setup(move |app| {
             install_tray(app.handle())?;
+            let engines = Engines {
+                runtime: Arc::new(FakeContainerRuntime::default()),
+                keychain: Arc::new(OsKeychainEngine),
+                registrar: Arc::new(FakeServiceRegistrar::default()),
+                firewall: Arc::new(FakeFirewall::default()),
+            };
+            let desktop_app = Arc::new(DesktopApp::new(
+                engines,
+                Arc::new(TauriEventSink(app.handle().clone())),
+            ));
+            app.manage(DesktopAppState(Arc::clone(&desktop_app)));
+
             let config = &app.config().app.windows[0];
-            WebviewWindowBuilder::from_config(app, config)?
+            let window = WebviewWindowBuilder::from_config(app, config)?
                 .prevent_overflow()
                 .on_navigation(is_local_navigation)
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .on_download(|_, _| false)
                 .build()?;
+
+            // L02: fit the window to the primary monitor work area if smaller than default.
+            let work_area = window.primary_monitor().ok().flatten().map(|m| {
+                let sz = m.size();
+                let scale = m.scale_factor();
+                (
+                    (sz.width as f64 / scale) as i32,
+                    (sz.height as f64 / scale) as i32,
+                )
+            });
+            let plan = desktop_app.dom_ready(work_area);
+            if plan.resize_needed {
+                let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(
+                    f64::from(plan.fit.min_w),
+                    f64::from(plan.fit.min_h),
+                ))));
+                let _ = window.set_size(Size::Logical(LogicalSize::new(
+                    f64::from(plan.fit.w),
+                    f64::from(plan.fit.h),
+                )));
+            }
+            if plan.position_primary {
+                let _ = window.center();
+            }
+            if plan.show {
+                let _ = window.show();
+            }
 
             // C1B-SPEC + Finding 14: run takeover::run AFTER the single-instance check,
             // OFF the main UI thread so the window stays responsive while waiting up to 120s,
@@ -210,6 +332,14 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                         "CashPilotClub Desktop takeover {}: {} ({})",
                         final_status.state, final_status.reason, final_status.detail
                     );
+                    let _ = desktop_app.fail_start(&final_status.reason, &final_status.detail);
+                } else if let Ok(app_dir) =
+                    cashpilot_desktop_runtime::paths::resolve_app_dir(cli_data_dir.as_deref())
+                {
+                    let mut opts = StartupOptions::new(app_dir);
+                    opts.env = std::env::vars().collect();
+                    opts.os_locales = sys_locale::get_locales().collect();
+                    let _ = desktop_app.startup(opts);
                 }
                 if let Ok(mut guard) = handle.state::<TakeoverStateStore>().0.lock() {
                     *guard = final_status.clone();
@@ -218,7 +348,16 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             });
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())?;
+
+    app.run(|app_handle, event| {
+        if let RunEvent::Exit = event
+            && let Some(state) = app_handle.try_state::<DesktopAppState>()
+        {
+            let _ = state.0.shutdown();
+        }
+    });
+    Ok(())
 }
 
 fn run_window_takeover(data_dir: Option<&std::path::Path>) -> TakeoverUiStatus {
