@@ -35,6 +35,7 @@ jobs:
       github.event_name != 'workflow_run' ||
       github.event.workflow_run.conclusion == 'success'
     permissions:
+      actions: read
       contents: read
       attestations: read
       issues: write
@@ -53,11 +54,26 @@ jobs:
         id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
           INPUT_VERSION: ${{ inputs.version }}
+          WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
           if [ -n "$INPUT_VERSION" ]; then
             tag="${INPUT_VERSION#v}"
+          elif [ "$EVENT_NAME" = "workflow_run" ]; then
+            if [ -z "${WORKFLOW_RUN_ID:-}" ]; then
+              echo "::error::Missing triggering workflow_run id"
+              exit 1
+            fi
+            artifacts_json=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$WORKFLOW_RUN_ID/artifacts")
+            release_tag=$(jq -r '.artifacts[]?.name | select(test("^release-notes-v(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}$")) | sub("^release-notes-"; "")' <<< "$artifacts_json" | sort -V | tail -n 1)
+            if [ -z "$release_tag" ]; then
+              echo "Triggering Auto Release run $WORKFLOW_RUN_ID did not publish a release; skipping."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            tag="${release_tag#v}"
           else
             latest=$(gh release view --json tagName --jq '.tagName')
             tag="${latest#v}"
@@ -70,24 +86,30 @@ jobs:
           echo "Checking release $version (Docker Hub tag: $tag)"
 
           digests_file="$RUNNER_TEMP/image-digests.txt"
+          resolve_errors_file="$RUNNER_TEMP/resolve-errors.md"
           : > "$digests_file"
+          : > "$resolve_errors_file"
           for image in drumsergio/cashpilot drumsergio/cashpilot-worker drumsergio/cashpilot-tunnel; do
-            digest=$(docker buildx imagetools inspect "$image:$tag" --format '{{.Manifest.Digest}}')
-            if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-              echo "::error::Could not resolve digest for $image:$tag (got: $digest)"
-              exit 1
+            if digest=$(docker buildx imagetools inspect "$image:$tag" --format '{{.Manifest.Digest}}' 2>&1) \
+                && [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "$image $digest" >> "$digests_file"
+              echo "Resolved $image:$tag -> $digest"
+            else
+              echo "::warning::Could not resolve digest for $image:$tag (output: $digest)"
+              printf -- "- \`%s:%s\`: could not resolve image digest\n" "$image" "$tag" >> "$resolve_errors_file"
             fi
-            echo "$image $digest" >> "$digests_file"
-            echo "Resolved $image:$tag -> $digest"
           done
 
           {
+            echo "skip=false"
             echo "version=$version"
             echo "digests_file=$digests_file"
+            echo "resolve_errors_file=$resolve_errors_file"
           } >> "$GITHUB_OUTPUT"
 
       - name: Poll referrers visibility for all release images
         id: poll
+        if: steps.resolve.outputs.skip != 'true' && steps.resolve.outputs.version != ''
         env:
           GH_TOKEN: ${{ github.token }}
           DIGESTS_FILE: ${{ steps.resolve.outputs.digests_file }}
@@ -95,18 +117,45 @@ jobs:
           SIGNER_REF: refs/heads/main
           MAX_ATTEMPTS: "60"
           POLL_INTERVAL_SECONDS: "60"
+          POLL_BUDGET_SECONDS: "3600"
         run: |
           set -euo pipefail
           missing_file="$RUNNER_TEMP/missing-visibility.md"
+          : > "$missing_file"
           all_visible=false
+
+          if [ ! -s "$DIGESTS_FILE" ]; then
+            echo "No resolved image digests to poll."
+            {
+              echo "all_visible=false"
+              echo "missing_file=$missing_file"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          start_ts=$(date +%s)
+          deadline=$((start_ts + POLL_BUDGET_SECONDS))
 
           for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
             : > "$missing_file"
             pending=0
             while read -r image digest; do
               [ -n "$image" ] || continue
-              if err=$(IMAGE="$image" DIGEST="$digest" .github/scripts/image-signing.sh visible 2>&1); then
+              remaining=$((deadline - $(date +%s)))
+              if [ "$remaining" -le 0 ]; then
+                pending=1
+                echo "[attempt $attempt/$MAX_ATTEMPTS] budget exhausted before checking $image@$digest"
+                printf -- "- \`%s@%s\`: visibility check did not finish within the polling window\n" "$image" "$digest" >> "$missing_file"
+                continue
+              fi
+              rc=0
+              err=$(timeout -k 5 "$remaining" env IMAGE="$image" DIGEST="$digest" .github/scripts/image-signing.sh visible 2>&1) || rc=$?
+              if [ "$rc" -eq 0 ]; then
                 echo "[attempt $attempt/$MAX_ATTEMPTS] ok: $image@$digest"
+              elif [ "$rc" -eq 124 ]; then
+                pending=1
+                echo "[attempt $attempt/$MAX_ATTEMPTS] timed out: $image@$digest"
+                printf -- "- \`%s@%s\`: visibility lookup timed out within the polling window\n" "$image" "$digest" >> "$missing_file"
               else
                 pending=1
                 missing_parts=()
@@ -130,8 +179,11 @@ jobs:
               all_visible=true
               break
             fi
-            if [ "$attempt" -lt "$MAX_ATTEMPTS" ]; then
+            remaining=$((deadline - $(date +%s)))
+            if [ "$attempt" -lt "$MAX_ATTEMPTS" ] && [ "$remaining" -gt "$POLL_INTERVAL_SECONDS" ]; then
               sleep "$POLL_INTERVAL_SECONDS"
+            else
+              break
             fi
           done
 
@@ -144,43 +196,131 @@ jobs:
       # issue itself is the single signal (same pattern as catalog-liveness.yml).
       - name: Report or close visibility issue
         id: report
+        if: >-
+          !cancelled() &&
+          steps.resolve.outputs.skip != 'true' &&
+          steps.resolve.outputs.version != ''
         env:
           GH_TOKEN: ${{ github.token }}
           ALL_VISIBLE: ${{ steps.poll.outputs.all_visible }}
+          POLL_OUTCOME: ${{ steps.poll.outcome }}
           VERSION: ${{ steps.resolve.outputs.version }}
           MISSING_FILE: ${{ steps.poll.outputs.missing_file }}
+          RESOLVE_ERRORS_FILE: ${{ steps.resolve.outputs.resolve_errors_file }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           title="Users cannot find a published image signature"
-          existing=$(gh issue list --state open --search "\"$title\" in:title" --limit 100 --json number,title \
-            | jq -r --arg title "$title" '[.[] | select(.title == $title)][0].number // empty')
+          existing_json=$(gh issue list --state open --search "\"$title\" in:title" --limit 100 --json number,title,body \
+            | jq --arg title "$title" '[.[] | select(.title == $title)][0] // {}')
+          existing=$(jq -r '.number // empty' <<< "$existing_json")
+          existing_body_file="$RUNNER_TEMP/existing-visibility-issue.md"
+          jq -r '.body // ""' <<< "$existing_json" > "$existing_body_file"
 
-          if [ "$ALL_VISIBLE" = "true" ]; then
-            if [ -n "$existing" ]; then
-              gh issue close "$existing" --comment "All image signatures and provenance attestations for $VERSION are now visible through Docker Hub referrers ($RUN_URL)."
-              echo "Closed issue #$existing for $VERSION."
-            else
-              echo "All image signatures and provenance attestations for $VERSION are visible."
-            fi
-            exit 0
+          findings_file="$RUNNER_TEMP/visibility-findings.md"
+          : > "$findings_file"
+          if [ -n "${RESOLVE_ERRORS_FILE:-}" ] && [ -s "$RESOLVE_ERRORS_FILE" ]; then
+            cat "$RESOLVE_ERRORS_FILE" >> "$findings_file"
+          fi
+          if [ "${ALL_VISIBLE:-}" != "true" ] && [ -n "${MISSING_FILE:-}" ] && [ -s "$MISSING_FILE" ]; then
+            cat "$MISSING_FILE" >> "$findings_file"
+          fi
+
+          healthy=false
+          if [ "${ALL_VISIBLE:-}" = "true" ] && [ "${POLL_OUTCOME:-success}" = "success" ] && [ ! -s "$findings_file" ]; then
+            healthy=true
+          elif [ ! -s "$findings_file" ]; then
+            printf -- "- Visibility check did not complete cleanly (poll outcome: %s)\n" "${POLL_OUTCOME:-unknown}" >> "$findings_file"
           fi
 
           body_file="$RUNNER_TEMP/visibility-issue.md"
-          {
-            echo "Users could not discover one or more published image bundles for **$VERSION** through Docker Hub's referrers list within the polling window."
-            echo ""
-            echo "### Missing bundles"
-            echo ""
-            cat "$MISSING_FILE"
-            echo ""
-            echo "Workflow run: $RUN_URL"
-          } > "$body_file"
+          action=$(python3 - "$existing_body_file" "$findings_file" "$body_file" "$VERSION" "$RUN_URL" "$healthy" "$existing" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
 
-          if [ -n "$existing" ]; then
-            gh issue edit "$existing" --body-file "$body_file"
-            echo "Updated issue #$existing for $VERSION."
-          else
-            gh issue create --title "$title" --body-file "$body_file"
-            echo "Opened visibility issue for $VERSION."
-          fi
+          existing_body = Path(sys.argv[1]).read_text(encoding="utf-8")
+          findings = Path(sys.argv[2]).read_text(encoding="utf-8").strip()
+          out_path = Path(sys.argv[3])
+          version = sys.argv[4]
+          run_url = sys.argv[5]
+          healthy = sys.argv[6] == "true"
+          has_existing = bool(sys.argv[7])
+
+          header = (
+              "Users could not discover one or more published image bundles through "
+              "Docker Hub's referrers list within the polling window."
+          )
+          pattern = re.compile(
+              r"<!-- sigvis:start:(\S+) -->\n(.*?)\n<!-- sigvis:end:\1 -->",
+              re.S,
+          )
+          sections: dict[str, str] = {}
+          for match in pattern.finditer(existing_body):
+              sections[match.group(1)] = match.group(0)
+
+          # Preserve a legacy unmarked body for a different version so a healthy
+          # check for $version cannot close or overwrite it.
+          if not sections and existing_body.strip():
+              legacy_ver = re.search(r"\*\*(v[0-9]+\.[0-9]+\.[0-9]+)\*\*", existing_body)
+              if legacy_ver and legacy_ver.group(1) != version:
+                  lv = legacy_ver.group(1)
+                  sections[lv] = (
+                      f"<!-- sigvis:start:{lv} -->\n"
+                      f"### {lv}\n\n"
+                      f"{existing_body.strip()}\n"
+                      f"<!-- sigvis:end:{lv} -->"
+                  )
+
+          if healthy:
+              if not has_existing:
+                  print("noop")
+                  sys.exit(0)
+              removed = sections.pop(version, None) is not None
+              if not sections:
+                  print("close")
+                  sys.exit(0)
+              if not removed:
+                  print("noop")
+                  sys.exit(0)
+              out_path.write_text(header + "\n\n" + "\n\n".join(sections.values()) + "\n", encoding="utf-8")
+              print("edit")
+              sys.exit(0)
+
+          sections[version] = (
+              f"<!-- sigvis:start:{version} -->\n"
+              f"### {version}\n\n"
+              f"{findings}\n\n"
+              f"Workflow run: {run_url}\n"
+              f"<!-- sigvis:end:{version} -->"
+          )
+          out_path.write_text(header + "\n\n" + "\n\n".join(sections.values()) + "\n", encoding="utf-8")
+          print("edit" if has_existing else "create")
+          PY
+          )
+
+          case "$action" in
+            noop)
+              if [ -n "$existing" ]; then
+                echo "All image signatures and provenance attestations for $VERSION are visible; leaving issue #$existing open for other versions."
+              else
+                echo "All image signatures and provenance attestations for $VERSION are visible."
+              fi
+              ;;
+            close)
+              gh issue close "$existing" --comment "All image signatures and provenance attestations for $VERSION are now visible through Docker Hub referrers ($RUN_URL)."
+              echo "Closed issue #$existing for $VERSION."
+              ;;
+            edit)
+              gh issue edit "$existing" --body-file "$body_file"
+              echo "Updated issue #$existing for $VERSION."
+              ;;
+            create)
+              gh issue create --title "$title" --body-file "$body_file"
+              echo "Opened visibility issue for $VERSION."
+              ;;
+            *)
+              echo "::error::Unexpected report action: $action"
+              exit 1
+              ;;
+          esac

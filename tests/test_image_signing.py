@@ -877,3 +877,376 @@ def test_signature_visibility_issue_lifecycle(tmp_path, all_visible, existing_js
         assert "issue create" not in logged
         assert "issue edit" not in logged
         assert "issue close" not in logged
+
+
+def _run_sigvis_step(step_id, env, cwd=ROOT, timeout=None):
+    wf = yaml.safe_load((WORKFLOWS / "signature-visibility.yml").read_text())
+    job = next(iter(wf["jobs"].values()))
+    step = next(s for s in job["steps"] if s.get("id") == step_id)
+    return subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", step["run"]],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+
+
+def _parse_github_output(path: Path) -> dict[str, str]:
+    return dict(line.split("=", 1) for line in path.read_text().splitlines() if "=" in line)
+
+
+def test_signature_visibility_workflow_run_checks_triggering_release_not_latest(tmp_path):
+    """A workflow_run follow-up checks the release that triggered it, not the globally latest release."""
+    calls = tmp_path / "calls"
+    calls.write_text("")
+    gh = tmp_path / "gh"
+    gh.write_text(
+        "#!/bin/sh\n"
+        f'printf "gh %s\\n" "$*" >> "{calls}"\n'
+        'if [ "$1" = "api" ]; then\n'
+        '  printf \'{"artifacts":[{"name":"release-notes-v3.4.0"}]}\\n\'\n'
+        "  exit 0\n"
+        "fi\n"
+        'if [ "$1" = "release" ] && [ "$2" = "view" ]; then\n'
+        '  printf "v3.5.0\\n"\n'
+        "  exit 0\n"
+        "fi\n"
+        "exit 1\n"
+    )
+    gh.chmod(0o755)
+    docker = tmp_path / "docker"
+    docker.write_text(f'#!/bin/sh\nprintf "docker %s\\n" "$*" >> "{calls}"\nprintf "%s\\n" "{A}"\n')
+    docker.chmod(0o755)
+    out = tmp_path / "out"
+    out.write_text("")
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_OUTPUT": str(out),
+        "GITHUB_REPOSITORY": "GeiserX/CashPilot",
+        "EVENT_NAME": "workflow_run",
+        "INPUT_VERSION": "",
+        "WORKFLOW_RUN_ID": "777",
+    }
+    proc = _run_sigvis_step("resolve", env)
+    assert proc.returncode == 0, proc.stderr
+    outputs = _parse_github_output(out)
+    assert outputs["version"] == "v3.4.0"
+    logged = calls.read_text()
+    assert "gh release view" not in logged
+    assert "drumsergio/cashpilot:3.4.0" in logged
+
+
+def test_signature_visibility_workflow_run_skips_when_release_published_nothing(tmp_path):
+    """A no-op Auto Release run (no release-notes artifact) skips instead of falling back to latest."""
+    calls = tmp_path / "calls"
+    calls.write_text("")
+    gh = tmp_path / "gh"
+    gh.write_text(
+        "#!/bin/sh\n"
+        f'printf "gh %s\\n" "$*" >> "{calls}"\n'
+        'if [ "$1" = "api" ]; then\n'
+        "  printf '{\"artifacts\":[]}\\n'\n"
+        "  exit 0\n"
+        "fi\n"
+        "exit 1\n"
+    )
+    gh.chmod(0o755)
+    out = tmp_path / "out"
+    out.write_text("")
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_OUTPUT": str(out),
+        "GITHUB_REPOSITORY": "GeiserX/CashPilot",
+        "EVENT_NAME": "workflow_run",
+        "INPUT_VERSION": "",
+        "WORKFLOW_RUN_ID": "778",
+    }
+    proc = _run_sigvis_step("resolve", env)
+    assert proc.returncode == 0, proc.stderr
+    outputs = _parse_github_output(out)
+    assert outputs.get("skip") == "true"
+    assert "gh release view" not in calls.read_text()
+
+
+def test_signature_visibility_schedule_falls_back_to_latest_release(tmp_path):
+    """Scheduled runs without an explicit version still fall back to the latest release."""
+    gh = tmp_path / "gh"
+    gh.write_text('#!/bin/sh\nif [ "$1" = "release" ] && [ "$2" = "view" ]; then echo v3.5.0; exit 0; fi\nexit 1\n')
+    gh.chmod(0o755)
+    docker = tmp_path / "docker"
+    docker.write_text(f'#!/bin/sh\nprintf "%s\\n" "{A}"\n')
+    docker.chmod(0o755)
+    out = tmp_path / "out"
+    out.write_text("")
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_OUTPUT": str(out),
+        "GITHUB_REPOSITORY": "GeiserX/CashPilot",
+        "EVENT_NAME": "schedule",
+        "INPUT_VERSION": "",
+        "WORKFLOW_RUN_ID": "",
+    }
+    proc = _run_sigvis_step("resolve", env)
+    assert proc.returncode == 0, proc.stderr
+    assert _parse_github_output(out)["version"] == "v3.5.0"
+
+
+def test_signature_visibility_digest_lookup_failure_is_non_blocking_and_reported(tmp_path):
+    """A failed digest lookup does not abort resolve; resolved images still poll and the failure is reported."""
+    docker = tmp_path / "docker"
+    docker.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        '  *"drumsergio/cashpilot:3.4.0"*) echo "manifest unknown" >&2; exit 1 ;;\n'
+        f'  *) printf "%s\\n" "{A}" ;;\n'
+        "esac\n"
+    )
+    docker.chmod(0o755)
+    out = tmp_path / "out"
+    out.write_text("")
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_OUTPUT": str(out),
+        "GITHUB_REPOSITORY": "GeiserX/CashPilot",
+        "EVENT_NAME": "workflow_dispatch",
+        "INPUT_VERSION": "v3.4.0",
+    }
+    proc = _run_sigvis_step("resolve", env)
+    assert proc.returncode == 0, proc.stderr
+    outputs = _parse_github_output(out)
+    digests_text = Path(outputs["digests_file"]).read_text()
+    assert "drumsergio/cashpilot-worker " in digests_text
+    assert "drumsergio/cashpilot-tunnel " in digests_text
+    assert "drumsergio/cashpilot " not in digests_text
+    errors_file = Path(outputs["resolve_errors_file"])
+    assert "drumsergio/cashpilot:3.4.0" in errors_file.read_text()
+
+    # Now report with ALL_VISIBLE=true (resolved images passed) and the resolve error present.
+    calls = tmp_path / "gh_calls"
+    calls.write_text("")
+    body_dump = tmp_path / "body_dump"
+    body_dump.write_text("")
+    gh = tmp_path / "gh"
+    gh.write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> "{calls}"\n'
+        'if [ "$1" = "issue" ] && [ "$2" = "list" ]; then echo "[]"; exit 0; fi\n'
+        'while [ "$#" -gt 0 ]; do\n'
+        '  if [ "$1" = "--body-file" ]; then cat "$2" > "' + str(body_dump) + '"; shift; fi\n'
+        "  shift\n"
+        "done\n"
+    )
+    gh.chmod(0o755)
+    missing_file = tmp_path / "missing.md"
+    missing_file.write_text("")
+    report_env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "ALL_VISIBLE": "true",
+        "POLL_OUTCOME": "success",
+        "VERSION": "v3.4.0",
+        "MISSING_FILE": str(missing_file),
+        "RESOLVE_ERRORS_FILE": str(errors_file),
+        "RUN_URL": "https://github.com/GeiserX/CashPilot/actions/runs/888",
+    }
+    report_proc = _run_sigvis_step("report", report_env)
+    assert report_proc.returncode == 0, report_proc.stderr
+    assert "issue create" in calls.read_text()
+    body = body_dump.read_text()
+    assert "drumsergio/cashpilot:3.4.0" in body
+    assert "https://github.com/GeiserX/CashPilot/actions/runs/888" in body
+
+
+def test_signature_visibility_poll_bounds_elapsed_time_and_lookup_duration(tmp_path):
+    """Polling stops before a sleep would pass the budget and bounds each visible lookup by time left."""
+    import time
+
+    digests_file = tmp_path / "digests.txt"
+    digests_file.write_text(f"drumsergio/cashpilot {A}\n")
+    # Fake cosign that hangs for 10s so timeout must interrupt it within the 2s budget.
+    cosign = tmp_path / "cosign"
+    cosign.write_text("#!/bin/sh\nsleep 10\nexit 1\n")
+    cosign.chmod(0o755)
+    gh = tmp_path / "gh"
+    gh.write_text("#!/bin/sh\nexit 1\n")
+    gh.chmod(0o755)
+    out = tmp_path / "out"
+    out.write_text("")
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_OUTPUT": str(out),
+        "GITHUB_SERVER_URL": "https://github.invalid",
+        "GITHUB_REPOSITORY": "GeiserX/CashPilot",
+        "DIGESTS_FILE": str(digests_file),
+        "WORKFLOW": ".github/workflows/build.yml",
+        "SIGNER_REF": "refs/heads/main",
+        "MAX_ATTEMPTS": "60",
+        "POLL_INTERVAL_SECONDS": "15",
+        "POLL_BUDGET_SECONDS": "2",
+    }
+    t0 = time.monotonic()
+    proc = _run_sigvis_step("poll", env, timeout=6)
+    elapsed = time.monotonic() - t0
+    assert proc.returncode == 0, proc.stderr
+    assert elapsed < 6.0, f"poll took {elapsed:.1f}s, expected bounded by 2s budget"
+    outputs = _parse_github_output(out)
+    assert outputs["all_visible"] == "false"
+    assert A in Path(outputs["missing_file"]).read_text()
+
+
+def test_signature_visibility_report_runs_when_poll_fails(tmp_path):
+    """The report step still runs if poll fails and records the failure in the visibility issue."""
+    wf = yaml.safe_load((WORKFLOWS / "signature-visibility.yml").read_text())
+    job = next(iter(wf["jobs"].values()))
+    report = next(s for s in job["steps"] if s.get("id") == "report")
+    assert "if" in report and ("!cancelled()" in report["if"] or "always()" in report["if"])
+
+    calls = tmp_path / "gh_calls"
+    calls.write_text("")
+    body_dump = tmp_path / "body_dump"
+    body_dump.write_text("")
+    gh = tmp_path / "gh"
+    gh.write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> "{calls}"\n'
+        'if [ "$1" = "issue" ] && [ "$2" = "list" ]; then echo "[]"; exit 0; fi\n'
+        'while [ "$#" -gt 0 ]; do\n'
+        '  if [ "$1" = "--body-file" ]; then cat "$2" > "' + str(body_dump) + '"; shift; fi\n'
+        "  shift\n"
+        "done\n"
+    )
+    gh.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "ALL_VISIBLE": "",
+        "POLL_OUTCOME": "failure",
+        "VERSION": "v3.4.0",
+        "MISSING_FILE": "",
+        "RESOLVE_ERRORS_FILE": "",
+        "RUN_URL": "https://github.com/GeiserX/CashPilot/actions/runs/901",
+    }
+    proc = _run_sigvis_step("report", env)
+    assert proc.returncode == 0, proc.stderr
+    assert "issue create" in calls.read_text()
+    assert "https://github.com/GeiserX/CashPilot/actions/runs/901" in body_dump.read_text()
+
+
+def test_signature_visibility_issue_tracks_versions_independently(tmp_path):
+    """A healthy check for one version never closes or overwrites another version's open findings."""
+    import json
+
+    state = {"number": None, "body": "", "closed": False}
+
+    def run_report(*, version: str, all_visible: bool, missing_text: str = "", run_id: str = "100"):
+        calls = tmp_path / f"calls_{version}_{run_id}"
+        calls.write_text("")
+        body_dump = tmp_path / f"body_{version}_{run_id}"
+        body_dump.write_text("")
+        existing_file = tmp_path / f"existing_{version}_{run_id}.json"
+        if state["number"] is not None and not state["closed"]:
+            existing_file.write_text(
+                json.dumps(
+                    [
+                        {
+                            "number": state["number"],
+                            "title": "Users cannot find a published image signature",
+                            "body": state["body"],
+                        }
+                    ]
+                )
+            )
+        else:
+            existing_file.write_text("[]")
+        gh = tmp_path / "gh"
+        gh.write_text(
+            "#!/bin/sh\n"
+            f'printf "%s\\n" "$*" >> "{calls}"\n'
+            'if [ "$1" = "issue" ] && [ "$2" = "list" ]; then\n'
+            f'  cat "{existing_file}"\n'
+            "  exit 0\n"
+            "fi\n"
+            'while [ "$#" -gt 0 ]; do\n'
+            '  if [ "$1" = "--body-file" ]; then cat "$2" > "' + str(body_dump) + '"; shift; fi\n'
+            "  shift\n"
+            "done\n"
+        )
+        gh.chmod(0o755)
+        missing_file = tmp_path / f"missing_{version}_{run_id}.md"
+        missing_file.write_text(missing_text)
+        env = {
+            **os.environ,
+            "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+            "RUNNER_TEMP": str(tmp_path),
+            "ALL_VISIBLE": "true" if all_visible else "false",
+            "POLL_OUTCOME": "success",
+            "VERSION": version,
+            "MISSING_FILE": str(missing_file),
+            "RESOLVE_ERRORS_FILE": "",
+            "RUN_URL": f"https://github.com/GeiserX/CashPilot/actions/runs/{run_id}",
+        }
+        proc = _run_sigvis_step("report", env)
+        assert proc.returncode == 0, proc.stderr
+        logged = calls.read_text()
+        if "issue create" in logged:
+            state["number"] = 42
+            state["closed"] = False
+            state["body"] = body_dump.read_text()
+        elif "issue edit" in logged:
+            state["body"] = body_dump.read_text()
+        elif "issue close" in logged:
+            state["closed"] = True
+        return logged
+
+    # 1. v3.5.0 fails -> opens issue #42 with v3.5.0 findings.
+    logged = run_report(
+        version="v3.5.0",
+        all_visible=False,
+        missing_text=f"- `drumsergio/cashpilot@{A}`: missing signature\n",
+        run_id="101",
+    )
+    assert "issue create" in logged
+    assert "v3.5.0" in state["body"]
+
+    # 2. Healthy manual check of v3.4.0 -> must NOT close #42 or drop v3.5.0.
+    logged = run_report(version="v3.4.0", all_visible=True, run_id="102")
+    assert "issue close" not in logged
+    assert not state["closed"]
+    assert "v3.5.0" in state["body"]
+
+    # 3. v3.4.0 fails -> edits #42 keeping BOTH v3.5.0 and v3.4.0.
+    logged = run_report(
+        version="v3.4.0",
+        all_visible=False,
+        missing_text=f"- `drumsergio/cashpilot-worker@{B}`: missing attestation\n",
+        run_id="103",
+    )
+    assert "issue edit 42" in logged
+    assert "v3.5.0" in state["body"] and A in state["body"]
+    assert "v3.4.0" in state["body"] and B in state["body"]
+
+    # 4. v3.4.0 recovers -> removes only v3.4.0, keeps v3.5.0 open.
+    logged = run_report(version="v3.4.0", all_visible=True, run_id="104")
+    assert "issue edit 42" in logged
+    assert "issue close" not in logged
+    assert "v3.5.0" in state["body"] and A in state["body"]
+    assert "v3.4.0" not in state["body"] and B not in state["body"]
+
+    # 5. v3.5.0 recovers -> no versions left, closes #42.
+    logged = run_report(version="v3.5.0", all_visible=True, run_id="105")
+    assert "issue close 42" in logged
+    assert state["closed"]
