@@ -6,8 +6,8 @@ use cashpilot_desktop_runtime::{
         load_config, read_pairing, settings_rows,
     },
     crypto::{
-        EncryptedColumn, MasterKey, encrypt_column_value, load_native_registry,
-        read_native_entry_env,
+        EncryptedColumn, MasterKey, NativeRegistryEntry, encrypt_column_value,
+        load_native_registry, read_native_entry_env,
     },
     helper::{
         HelperManager, HelperRecord, HelperStatus, daemon_handoff_to_window_once,
@@ -1761,5 +1761,23 @@ fn c1a_f3_linux_locked_keyring_refuses_and_never_mints() {
     assert!(
         !tmp.path().join(".credential_key").exists(),
         "locked Linux keyring must never mint or write .credential_key"
+    );
+}
+
+#[test]
+fn c1a_f4_decrypted_native_env_parse_error_never_echoes_plaintext_secret() {
+    let mk = MasterKey::generate().unwrap();
+    let sentinel = "";
+    // Encrypt a JSON string (wrong type for Vec<String>) so serde_json would echo it in its error.
+    let ct = mk.encrypt(format!(r#""{sentinel}""#).as_bytes()).unwrap();
+    let entry = NativeRegistryEntry {
+        slug: "earnapp".to_owned(),
+        env_enc: Some(ct),
+        ..Default::default()
+    };
+    let err = read_native_entry_env(&entry, &mk).unwrap_err();
+    assert!(
+        !err.contains(sentinel),
+        "decrypted native env parse error leaked plaintext secret: {err}"
     );
 }

@@ -326,8 +326,14 @@ pub fn read_native_entry_env(
         let plain = master_key
             .decrypt(enc)
             .map_err(|e| format!("failed to decrypt native env: {e}"))?;
-        let env: Vec<String> = serde_json::from_slice(&plain)
-            .map_err(|e| format!("failed to parse decrypted native env: {e}"))?;
+        // Never include serde_json's error text, which can echo decrypted secret values.
+        let env: Vec<String> = serde_json::from_slice(&plain).map_err(|e| {
+            format!(
+                "failed to parse decrypted native env (invalid JSON at line {} column {}; details redacted)",
+                e.line(),
+                e.column()
+            )
+        })?;
         return Ok(env);
     }
     Ok(entry.env.clone())
