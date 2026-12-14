@@ -2,8 +2,9 @@ use std::fs;
 use std::path::Path;
 
 use cashpilot_store_server::{
-    ENC_PREFIX, FERNET_KEY_FILENAME, FernetError, FernetKey, KeySource, KeyVerifyOutcome,
-    is_secret_config_key, resolve_fernet_key, verify_encryption_key_matches,
+    DataKeyCopy, ENC_PREFIX, FERNET_KEY_FILENAME, FernetError, FernetKey, KeySource,
+    KeyVerifyOutcome, encryption_key_status, encryption_key_value, is_secret_config_key,
+    remove_data_folder_key, resolve_fernet_key, verify_encryption_key_matches,
 };
 use serde::Deserialize;
 use tempfile::tempdir;
@@ -266,4 +267,41 @@ fn secrets_never_appear_in_debug_or_display() {
     let dir = tempdir().unwrap();
     let resolved = resolve_fernet_key(dir.path(), None, Some(&raw), false).unwrap();
     assert!(!format!("{resolved:?}").contains(&raw));
+}
+
+#[test]
+fn m4_encryption_key_status_reveal_and_remove_data_folder_key() {
+    let dir = tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    fs::create_dir_all(&data_dir).unwrap();
+    let key = FernetKey::generate().unwrap();
+    let ext_file = dir.path().join("external.key");
+    fs::write(&ext_file, key.as_base64()).unwrap();
+    fs::write(data_dir.join(FERNET_KEY_FILENAME), key.as_base64()).unwrap();
+
+    // Active key comes from external file while identical copy sits in data_dir -> removable
+    let resolved = resolve_fernet_key(&data_dir, Some(&ext_file), None, false).unwrap();
+    assert_eq!(encryption_key_value(&resolved), key.as_base64());
+    let st = encryption_key_status(&resolved);
+    assert_eq!(st.source, KeySource::File);
+    assert_eq!(st.data_copy, DataKeyCopy::Same);
+    assert!(!st.file_inside);
+    assert!(st.removable);
+
+    // If external file is unmounted/removed before removal, remove_data_folder_key refuses
+    fs::remove_file(&ext_file).unwrap();
+    assert_eq!(
+        remove_data_folder_key(&resolved),
+        Err(FernetError::KeyNotRemovable)
+    );
+    assert!(data_dir.join(FERNET_KEY_FILENAME).is_file());
+
+    // Restore external file -> removal succeeds
+    fs::write(&ext_file, key.as_base64()).unwrap();
+    remove_data_folder_key(&resolved).unwrap();
+    assert!(!data_dir.join(FERNET_KEY_FILENAME).exists());
+    let st_after = encryption_key_status(&resolved);
+    assert_eq!(st_after.data_copy, DataKeyCopy::None);
+    assert!(st_after.outside);
+    assert!(!st_after.removable);
 }

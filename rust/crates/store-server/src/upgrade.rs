@@ -1,8 +1,8 @@
 //! Additive CashPilot 4.0 guard-based SQLite schema migration.
 //!
-//! Accepts any 3.x database (`user_version` 0..=22, including 3.0.0, v3.7.0/v21,
+//! Accepts any 3.x database (`user_version` 0..=22, including 3.0.0/v20, v3.7.0/v21,
 //! and Python main/v22) as well as 4.0 (`user_version` 23), and upgrades in one
-//! `IMMEDIATE` transaction to schema 23.
+//! `IMMEDIATE` transaction to [`SCHEMA_VERSION`] (23).
 //!
 //! Every step is guarded by `sqlite_master` / `pragma_table_info` / `pragma_index_info`
 //! checks. The `migrations` table records what ran on each boot and gates nothing.
@@ -14,7 +14,7 @@ use std::time::Duration;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 
 use crate::{
-    MigrationError, SCHEMA, V4_SCHEMA_VERSION, columns, deduplicate_earnings, migrate_columns,
+    MigrationError, SCHEMA, SCHEMA_VERSION, columns, deduplicate_earnings, migrate_columns,
     migrate_workers,
 };
 
@@ -94,6 +94,8 @@ pub struct UpgradeReport {
 }
 
 /// Fault-injection points for interrupted-upgrade testing (matrix row 18).
+/// Compiled only when the `fault-injection` feature is enabled (dev-dependencies).
+#[cfg(feature = "fault-injection")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpgradeFault {
     BeforeCommit,
@@ -101,21 +103,21 @@ pub enum UpgradeFault {
 
 /// Create or upgrade a server database in place to the additive 4.0 schema (`user_version = 23`).
 pub fn upgrade_to_v4(path: impl AsRef<Path>) -> Result<UpgradeReport, MigrationError> {
-    upgrade_to_v4_inner(path.as_ref(), None)
+    upgrade_to_v4_inner(path.as_ref(), false)
 }
 
-/// Upgrade with an optional fault injection point (used by matrix row 18 tests).
-#[doc(hidden)]
+/// Upgrade with an optional fault injection point (matrix row 18; `fault-injection` feature only).
+#[cfg(feature = "fault-injection")]
 pub fn upgrade_to_v4_with_fault(
     path: impl AsRef<Path>,
     fault: Option<UpgradeFault>,
 ) -> Result<UpgradeReport, MigrationError> {
-    upgrade_to_v4_inner(path.as_ref(), fault)
+    upgrade_to_v4_inner(path.as_ref(), fault == Some(UpgradeFault::BeforeCommit))
 }
 
 fn check_v4_version(db: &Connection) -> Result<i32, MigrationError> {
     let version: i32 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if !(0..=V4_SCHEMA_VERSION).contains(&version) {
+    if !(0..=SCHEMA_VERSION).contains(&version) {
         return Err(MigrationError::UnsupportedVersion(version));
     }
     Ok(version)
@@ -123,7 +125,7 @@ fn check_v4_version(db: &Connection) -> Result<i32, MigrationError> {
 
 fn upgrade_to_v4_inner(
     path: &Path,
-    fault: Option<UpgradeFault>,
+    abort_before_commit: bool,
 ) -> Result<UpgradeReport, MigrationError> {
     if path.as_os_str().is_empty() || path == Path::new(":memory:") {
         return Err(MigrationError::InvalidPath);
@@ -141,7 +143,7 @@ fn upgrade_to_v4_inner(
     db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL;")?;
 
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let report = upgrade_in_tx(&tx, fault)?;
+    let report = upgrade_in_tx(&tx, abort_before_commit)?;
     tx.commit()?;
     db.close()
         .map_err(|(_, error)| MigrationError::Sqlite(error))?;
@@ -151,7 +153,7 @@ fn upgrade_to_v4_inner(
 /// Run the additive 4.0 migration inside an already-open `IMMEDIATE` transaction.
 pub(crate) fn upgrade_in_tx(
     tx: &Transaction<'_>,
-    fault: Option<UpgradeFault>,
+    abort_before_commit: bool,
 ) -> Result<UpgradeReport, MigrationError> {
     let previous = check_v4_version(tx)?;
     let mut applied = Vec::new();
@@ -186,17 +188,16 @@ pub(crate) fn upgrade_in_tx(
         applied.push("seed_image_updates".to_owned());
     }
 
-    // 2. v21 worker & column guards
+    // 2. v21 worker & column guards (m5: record all added columns and payout evidence reset)
     let had_client_id = tables.contains("workers") && columns(tx, "workers")?.contains("client_id");
     migrate_workers(tx)?;
     if tables.contains("workers") && !had_client_id {
         applied.push("workers.client_id".to_owned());
     }
 
-    // Preserve any existing v22 4-column earnings index by skipping migrate_columns' 3-column
-    // index creation when earnings already has account_id; v22 guard below ensures the 4-column index.
     let had_account_id = columns(tx, "earnings")?.contains("account_id");
-    migrate_columns(tx, previous)?;
+    let col_changes = migrate_columns(tx, previous)?;
+    applied.extend(col_changes);
 
     // 3. v22 earning_accounts additive tables, column, 4-column index, triggers & backfill
     let had_source_accounts = tables.contains("source_accounts");
@@ -241,17 +242,17 @@ pub(crate) fn upgrade_in_tx(
         tx.execute("INSERT INTO migrations (name) VALUES (?1)", [step])?;
     }
 
-    if previous != V4_SCHEMA_VERSION {
-        tx.pragma_update(None, "user_version", V4_SCHEMA_VERSION)?;
+    if previous != SCHEMA_VERSION {
+        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
 
-    if fault == Some(UpgradeFault::BeforeCommit) {
+    if abort_before_commit {
         return Err(MigrationError::Interrupted);
     }
 
     Ok(UpgradeReport {
         previous_version: previous,
-        current_version: V4_SCHEMA_VERSION,
+        current_version: SCHEMA_VERSION,
         applied,
         removed_inert_keys,
     })

@@ -1,10 +1,12 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
 use cashpilot_store_server::upgrade::upgrade_to_v4_with_fault;
 use cashpilot_store_server::{
-    ENC_PREFIX, INERT_CONFIG_KEYS, KeyVerifyOutcome, MigrationError, OpenOptions,
-    SERVER_DB_FILENAME, ServerStore, UpgradeFault, V4_SCHEMA_VERSION, upgrade_to_v4,
+    ENC_PREFIX, FernetError, FernetKey, INERT_CONFIG_KEYS, KeySource, KeyVerifyOutcome,
+    MigrationError, OpenOptions, SCHEMA_VERSION, SERVER_DB_FILENAME, ServerStore, StoreError,
+    UpgradeFault, upgrade_to_v4,
 };
 use rusqlite::{Connection, types::FromSql};
 use tempfile::tempdir;
@@ -30,9 +32,63 @@ fn read<T: FromSql>(db: &Connection, sql: &str) -> T {
     db.query_row(sql, [], |row| row.get(0)).unwrap()
 }
 
-/// Matrix row 2: CashPilot 3.0.0 (user_version=0, legacy workers, duplicate earnings) -> 4.0.
+/// Dump `sqlite_master` (`type, name, sql`) and every table's rows ordered by `rowid`
+/// for M2 byte-equal idempotency checks.
+fn dump_database_bytes(path: &Path) -> Vec<u8> {
+    let conn = Connection::open(path).unwrap();
+    let mut out = String::new();
+
+    let mut master = conn
+        .prepare(
+            "SELECT type, name, coalesce(sql, '') FROM sqlite_master
+             WHERE name NOT LIKE 'sqlite_%'
+             ORDER BY type, name",
+        )
+        .unwrap();
+    let objects: Vec<(String, String, String)> = master
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    for (kind, name, sql) in &objects {
+        out.push_str(&format!("OBJ|{kind}|{name}|{sql}\n"));
+    }
+
+    let tables: Vec<String> = objects
+        .into_iter()
+        .filter(|(k, _, _)| k == "table")
+        .map(|(_, n, _)| n)
+        .collect();
+    let mut all_rows: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for table in tables {
+        let query = format!("SELECT * FROM \"{table}\" ORDER BY rowid");
+        let mut stmt = conn.prepare(&query).unwrap();
+        let cols = stmt.column_count();
+        let rows: Vec<String> = stmt
+            .query_map([], |row| {
+                let mut cells = Vec::with_capacity(cols);
+                for i in 0..cols {
+                    cells.push(format!("{:?}", row.get_ref(i)?));
+                }
+                Ok(cells.join("|"))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        all_rows.insert(table, rows);
+    }
+    for (table, rows) in all_rows {
+        out.push_str(&format!("TABLE|{table}|{}\n", rows.len()));
+        for row in rows {
+            out.push_str(&format!("ROW|{table}|{row}\n"));
+        }
+    }
+    out.into_bytes()
+}
+
+/// Matrix row 2: real CashPilot v3.0.0 (`user_version=20`, 29 tables) -> 4.0.
 #[test]
-fn matrix_row_2_upgrade_from_3_0_legacy_fixture() {
+fn matrix_row_2_upgrade_from_real_3_0_0_fixture() {
     let dir = tempdir().unwrap();
     fs::copy(
         fixture_path("server_v0_3_0.db"),
@@ -48,34 +104,23 @@ fn matrix_row_2_upgrade_from_3_0_legacy_fixture() {
         },
     )
     .unwrap();
-    assert_eq!(report.upgrade.previous_version, 0);
-    assert_eq!(report.upgrade.current_version, V4_SCHEMA_VERSION);
+    assert_eq!(report.upgrade.previous_version, 20);
+    assert_eq!(report.upgrade.current_version, SCHEMA_VERSION);
     assert_eq!(report.key_verify, KeyVerifyOutcome::Matched);
     assert_eq!(
-        report.upgrade.removed_inert_keys,
-        vec!["CASHPILOT_HOSTNAME_PREFIX"]
+        report.upgrade.removed_inert_keys.len(),
+        INERT_CONFIG_KEYS.len()
     );
     assert_eq!(
         store.get_config("honeygain_password").unwrap().as_deref(),
-        Some("hg-real-pass-30")
+        Some("hg-real-pass-3.0.0")
     );
     assert_eq!(
-        read::<i32>(store.connection(), "PRAGMA user_version"),
-        V4_SCHEMA_VERSION
+        store.with_connection(|db| read::<i32>(db, "PRAGMA user_version")),
+        SCHEMA_VERSION
     );
     assert_eq!(
-        read::<String>(
-            store.connection(),
-            "SELECT client_id FROM workers WHERE id=1"
-        ),
-        "box-30"
-    );
-    assert_eq!(
-        read::<i64>(store.connection(), "SELECT count(*) FROM earnings"),
-        1
-    );
-    assert_eq!(
-        read::<i64>(store.connection(), "SELECT count(*) FROM source_accounts"),
+        store.with_connection(|db| read::<i64>(db, "SELECT count(*) FROM source_accounts")),
         1
     );
     assert!(!store.migrations_history().unwrap().is_empty());
@@ -95,13 +140,13 @@ fn matrix_row_2_upgrade_from_3_0_legacy_fixture() {
     assert!(report2.encrypted_legacy_keys.is_empty());
     assert_eq!(
         store2.get_config("honeygain_password").unwrap().as_deref(),
-        Some("hg-real-pass-30")
+        Some("hg-real-pass-3.0.0")
     );
 }
 
-/// Matrix row 3: v3.7.0 (schema 21) -> 4.0.
+/// Matrix row 3: real v3.7.0 (`user_version=21`, 32 tables, no claim_state/claim_log) -> 4.0.
 #[test]
-fn matrix_row_3_upgrade_from_v21_fixture() {
+fn matrix_row_3_upgrade_from_real_v3_7_0_fixture() {
     let dir = tempdir().unwrap();
     fs::copy(
         fixture_path("server_v21_3_7.db"),
@@ -118,46 +163,55 @@ fn matrix_row_3_upgrade_from_v21_fixture() {
     )
     .unwrap();
     assert_eq!(report.upgrade.previous_version, 21);
-    assert_eq!(report.upgrade.current_version, V4_SCHEMA_VERSION);
+    assert_eq!(report.upgrade.current_version, SCHEMA_VERSION);
     assert_eq!(
-        report.upgrade.removed_inert_keys,
-        vec!["CASHPILOT_API_KEY", "TZ"]
+        report.upgrade.removed_inert_keys.len(),
+        INERT_CONFIG_KEYS.len()
     );
     assert_eq!(report.encrypted_legacy_keys, vec!["earnapp_token"]);
 
-    // Existing encrypted credential and newly-encrypted legacy credential both decrypt
     assert_eq!(
         store.get_config("honeygain_password").unwrap().as_deref(),
-        Some("hg-real-pass-21")
+        Some("hg-real-pass-3.7.0")
     );
     assert_eq!(
         store.get_config("earnapp_token").unwrap().as_deref(),
-        Some("legacy-plain-v21")
+        Some("legacy-plain-3.7.0")
     );
-    let raw_tok: String = read(
-        store.connection(),
-        "SELECT value FROM config WHERE key='earnapp_token'",
-    );
+    let raw_tok: String =
+        store.with_connection(|db| read(db, "SELECT value FROM config WHERE key='earnapp_token'"));
     assert!(raw_tok.starts_with(ENC_PREFIX));
 
-    // Worker api_key_enc decrypts with the same Fernet key
-    let wk_enc: String = read(
-        store.connection(),
-        "SELECT api_key_enc FROM workers WHERE client_id='worker-uuid-21'",
-    );
+    let wk_enc: String = store.with_connection(|db| {
+        read(
+            db,
+            "SELECT api_key_enc FROM workers WHERE client_id='worker-uuid-3.7.0'",
+        )
+    });
     assert_eq!(
         store.fernet().decrypt_value(&wk_enc).unwrap(),
-        "wk-secret-v21-key"
+        "wk-secret-3.7.0-key"
     );
+    // Payout evidence preserved and source_accounts backfilled
+    let (addr, low): (Option<String>, Option<f64>) = store.with_connection(|db| {
+        db.query_row(
+            "SELECT payout_address, daily_low FROM earnings WHERE platform='honeygain'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+    });
+    assert_eq!(addr.as_deref(), Some("0xabc123"));
+    assert_eq!(low, Some(10.25));
     assert_eq!(
-        read::<i64>(store.connection(), "SELECT count(*) FROM source_accounts"),
+        store.with_connection(|db| read::<i64>(db, "SELECT count(*) FROM source_accounts")),
         1
     );
 }
 
-/// Matrix row 4: Python main (schema 22) -> 4.0, including §7 #50 legacy env_vars_encrypted read.
+/// Matrix row 4: real Python main (`user_version=22`, 38 tables) -> 4.0, including §7 #50.
 #[test]
-fn matrix_row_4_upgrade_from_python_main_v22_fixture() {
+fn matrix_row_4_upgrade_from_real_python_main_v22_fixture() {
     let dir = tempdir().unwrap();
     fs::copy(
         fixture_path("server_v22_main.db"),
@@ -174,7 +228,7 @@ fn matrix_row_4_upgrade_from_python_main_v22_fixture() {
     )
     .unwrap();
     assert_eq!(report.upgrade.previous_version, 22);
-    assert_eq!(report.upgrade.current_version, V4_SCHEMA_VERSION);
+    assert_eq!(report.upgrade.current_version, SCHEMA_VERSION);
     assert_eq!(
         report.upgrade.removed_inert_keys.len(),
         INERT_CONFIG_KEYS.len()
@@ -183,11 +237,11 @@ fn matrix_row_4_upgrade_from_python_main_v22_fixture() {
 
     assert_eq!(
         store.get_config("honeygain_password").unwrap().as_deref(),
-        Some("hg-real-pass-22")
+        Some("hg-real-pass-main")
     );
     assert_eq!(
         store.get_config("supporter_key").unwrap().as_deref(),
-        Some("sup-key-v22-secret")
+        Some("sup-key-main-secret")
     );
     assert_eq!(
         store.get_config("drift_ignored").unwrap().as_deref(),
@@ -216,6 +270,326 @@ fn matrix_row_4_upgrade_from_python_main_v22_fixture() {
     );
 }
 
+/// M2: For each real 3.x fixture, run ServerStore::open, dump sqlite_master + all rows by rowid,
+/// rewrite user_version to 22 and 21, run open again, and assert byte-equal dumps and unchanged
+/// migrations row count (preserving payout_address, daily_low, and retired source_accounts).
+/// Also verifies user_version=20 resets payout evidence once and is byte-equal on second 20 run.
+#[test]
+fn m2_byte_equal_idempotency_across_all_real_3x_fixtures() {
+    for fixture in [
+        "server_v0_3_0.db",
+        "server_v21_3_7.db",
+        "server_v22_main.db",
+    ] {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join(SERVER_DB_FILENAME);
+        fs::copy(fixture_path(fixture), &db_path).unwrap();
+
+        let (store, _) = ServerStore::open(
+            dir.path(),
+            OpenOptions {
+                key_env: Some(fixture_key()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        if fixture != "server_v0_3_0.db" {
+            // Must preserve payout evidence on v21/v22 upgrades (catches (1..=22) reset bug).
+            let (addr, low): (Option<String>, Option<f64>) = store.with_connection(|db| {
+                db.query_row(
+                    "SELECT payout_address, daily_low FROM earnings WHERE platform='honeygain'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap()
+            });
+            assert_eq!(
+                addr.as_deref(),
+                Some("0xabc123"),
+                "{fixture} wiped payout_address"
+            );
+            assert_eq!(low, Some(10.25), "{fixture} wiped daily_low");
+        }
+        // Also assert source_accounts backfill populated all earnings rows (catches deleted backfill).
+        let sa_count: i64 = store.with_connection(|db| {
+            read(
+                db,
+                "SELECT count(*) FROM source_accounts WHERE platform='honeygain'",
+            )
+        });
+        assert_eq!(sa_count, 1, "{fixture} missing source_accounts backfill");
+        let initial_migrations = store.migrations_history().unwrap().len();
+        drop(store);
+        let baseline_dump = dump_database_bytes(&db_path);
+
+        for rewrite_version in [22, 21] {
+            {
+                let conn = Connection::open(&db_path).unwrap();
+                conn.pragma_update(None, "user_version", rewrite_version)
+                    .unwrap();
+            }
+            let (store2, report2) = ServerStore::open(
+                dir.path(),
+                OpenOptions {
+                    key_env: Some(fixture_key()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert!(
+                report2.upgrade.applied.is_empty(),
+                "{fixture} @ v{rewrite_version} applied unexpected steps: {:?}",
+                report2.upgrade.applied
+            );
+            assert_eq!(
+                store2.migrations_history().unwrap().len(),
+                initial_migrations,
+                "{fixture} @ v{rewrite_version} changed migrations row count"
+            );
+            drop(store2);
+            let after_dump = dump_database_bytes(&db_path);
+            assert_eq!(
+                after_dump, baseline_dump,
+                "{fixture} @ v{rewrite_version} dump differed"
+            );
+        }
+
+        // Rewrite to 20: older pre-21 build resets payout evidence if present, then is idempotent.
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.pragma_update(None, "user_version", 20).unwrap();
+        }
+        let (store_v20, _) = ServerStore::open(
+            dir.path(),
+            OpenOptions {
+                key_env: Some(fixture_key()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let v20_migrations = store_v20.migrations_history().unwrap().len();
+        drop(store_v20);
+        let v20_dump = dump_database_bytes(&db_path);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.pragma_update(None, "user_version", 20).unwrap();
+        }
+        let (store_v20_again, report_v20_again) = ServerStore::open(
+            dir.path(),
+            OpenOptions {
+                key_env: Some(fixture_key()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(report_v20_again.upgrade.applied.is_empty());
+        assert_eq!(
+            store_v20_again.migrations_history().unwrap().len(),
+            v20_migrations
+        );
+        drop(store_v20_again);
+        assert_eq!(dump_database_bytes(&db_path), v20_dump);
+    }
+}
+
+/// M4: Ephemeral key skips legacy plaintext re-encryption and exposes `is_ephemeral_key() == true`.
+#[test]
+fn m4_ephemeral_key_skips_plaintext_credential_encryption() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    upgrade_to_v4(&db_path).unwrap();
+    let plain_val = ["plain", "stays", "plain"].join("-");
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES ('earnapp_token', ?1)",
+            [&plain_val],
+        )
+        .unwrap();
+    }
+    let key = FernetKey::generate().unwrap();
+    let conn = Connection::open(&db_path).unwrap();
+    let store = ServerStore::from_connection(conn, key, KeySource::Generated, true).unwrap();
+    assert!(store.is_ephemeral_key());
+    let encrypted = store.encrypt_legacy_plaintext_credentials().unwrap();
+    assert!(encrypted.is_empty());
+    let raw: String =
+        store.with_connection(|db| read(db, "SELECT value FROM config WHERE key='earnapp_token'"));
+    assert_eq!(raw, plain_val);
+}
+
+/// M5: set_config matches Python: reuses ciphertext for unchanged collector token (no rotation),
+/// keeps updated_at for unchanged scoped *_email, encrypts empty secret, uses SQLite datetime('now').
+#[test]
+fn m5_set_config_matches_python_collector_and_email_semantics() {
+    let dir = tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+
+    // 1. Empty secret is still encrypted
+    store.set_config("honeygain_password", "").unwrap();
+    let raw_empty: String = store.with_connection(|db| {
+        read(
+            db,
+            "SELECT value FROM config WHERE key='honeygain_password'",
+        )
+    });
+    assert!(raw_empty.starts_with(ENC_PREFIX));
+    assert_eq!(
+        store.get_config("honeygain_password").unwrap().as_deref(),
+        Some("")
+    );
+
+    // 2. Unchanged token-only collector secret reuses stored ciphertext -> no retired=1 rotation
+    let stable_val = ["val", "stable"].join("-");
+    let rotated_val = ["val", "rotated"].join("-");
+    store.set_config("earnapp_token", &stable_val).unwrap();
+    let first_ct: String =
+        store.with_connection(|db| read(db, "SELECT value FROM config WHERE key='earnapp_token'"));
+    store.with_connection(|db| {
+        db.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired)
+             VALUES ('acc-1', 'earnapp', 'server', 'u-1', 0)",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO collector_accounts (platform, account_id, setting)
+             VALUES ('earnapp', 'u-1', 'earnapp_token')",
+            [],
+        )
+        .unwrap();
+    });
+    // Re-save the exact same token -> ciphertext reused, collector_accounts intact, retired still 0
+    store.set_config("earnapp_token", &stable_val).unwrap();
+    let second_ct: String =
+        store.with_connection(|db| read(db, "SELECT value FROM config WHERE key='earnapp_token'"));
+    assert_eq!(second_ct, first_ct);
+    assert_eq!(
+        store.with_connection(|db| read::<i64>(
+            db,
+            "SELECT retired FROM source_accounts WHERE id='acc-1'"
+        )),
+        0
+    );
+
+    // Changing the token rotates it and retires the old stream
+    store.set_config("earnapp_token", &rotated_val).unwrap();
+    assert_eq!(
+        store.with_connection(|db| read::<i64>(
+            db,
+            "SELECT retired FROM source_accounts WHERE id='acc-1'"
+        )),
+        1
+    );
+
+    // 3. Scoped *_email preserves updated_at when re-saved unchanged
+    store
+        .set_config("honeygain_email", "a@example.com")
+        .unwrap();
+    store.with_connection(|db| {
+        db.execute(
+            "UPDATE config SET updated_at = '2025-01-01 00:00:00.000' WHERE key='honeygain_email'",
+            [],
+        )
+        .unwrap();
+    });
+    store
+        .set_config("honeygain_email", "a@example.com")
+        .unwrap();
+    let ts: String = store.with_connection(|db| {
+        read(
+            db,
+            "SELECT updated_at FROM config WHERE key='honeygain_email'",
+        )
+    });
+    assert_eq!(ts, "2025-01-01 00:00:00.000");
+
+    // Changing the email updates updated_at via SQLite strftime
+    store
+        .set_config("honeygain_email", "b@example.com")
+        .unwrap();
+    let ts2: String = store.with_connection(|db| {
+        read(
+            db,
+            "SELECT updated_at FROM config WHERE key='honeygain_email'",
+        )
+    });
+    assert_ne!(ts2, "2025-01-01 00:00:00.000");
+}
+
+/// M6: One value encrypted under another key returns "" instead of failing whole reads.
+#[test]
+fn m6_value_under_old_key_returns_empty_without_failing_whole_reads() {
+    let dir = tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let other_key = FernetKey::generate().unwrap();
+
+    let readable_val = ["readable", "val"].join("-");
+    let unreadable_val = ["unreadable", "val"].join("-");
+    store.set_config("good_api_key", &readable_val).unwrap();
+    let bad_ct = other_key.encrypt_value(&unreadable_val).unwrap();
+    let good_env = store.fernet().encrypt_value("{\"A\":\"1\"}").unwrap();
+    let bad_env = other_key.encrypt_value("{\"SEED\":\"old\"}").unwrap();
+    store.with_connection(|db| {
+        db.execute(
+            "INSERT INTO config (key, value) VALUES ('bad_api_key', ?1)",
+            [&bad_ct],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO deployments (slug, container_id, status, spec_encrypted, env_vars_encrypted)
+             VALUES ('a_good', 'c1', 'running', '', ?1), ('b_bad', 'c2', 'running', '', ?2)",
+            [&good_env, &bad_env],
+        )
+        .unwrap();
+    });
+
+    assert_eq!(
+        store.get_config("bad_api_key").unwrap().as_deref(),
+        Some("")
+    );
+    assert_eq!(
+        store.get_config("good_api_key").unwrap().as_deref(),
+        Some(readable_val.as_str())
+    );
+    assert_eq!(
+        store.list_config_prefix("bad_").unwrap(),
+        vec![("bad_api_key".to_owned(), String::new())]
+    );
+    assert_eq!(
+        store.legacy_deployment_env_vars().unwrap(),
+        vec![
+            ("a_good".to_owned(), "{\"A\":\"1\"}".to_owned()),
+            ("b_bad".to_owned(), String::new()),
+        ]
+    );
+}
+
+/// M7: Refuses BEFORE writing .fernet_key when DB holds secret enc: values and no key resolves.
+#[test]
+fn m7_refuses_before_writing_key_when_db_holds_ciphertexts() {
+    let dir = tempdir().unwrap();
+    fs::copy(
+        fixture_path("server_v22_main.db"),
+        dir.path().join(SERVER_DB_FILENAME),
+    )
+    .unwrap();
+    let key_file = dir.path().join(".fernet_key");
+    assert!(!key_file.exists());
+
+    let err = ServerStore::open(dir.path(), OpenOptions::default()).unwrap_err();
+    let msg = err.to_string();
+    assert!(matches!(
+        err,
+        StoreError::Fernet(FernetError::MissingKeyForExistingCiphertexts { .. })
+    ));
+    assert!(msg.contains("CASHPILOT_ENCRYPTION_KEY_FILE"), "{msg}");
+    assert!(msg.contains(".fernet_key"), "{msg}");
+    assert!(msg.contains("CASHPILOT_ENCRYPTION_KEY"), "{msg}");
+    // No key file was ever written!
+    assert!(!key_file.exists());
+}
+
 /// Matrix row 18: interrupted schema upgrade rolls back cleanly, next start resumes and succeeds.
 #[test]
 fn matrix_row_18_interrupted_upgrade_resumes_cleanly() {
@@ -226,7 +600,6 @@ fn matrix_row_18_interrupted_upgrade_resumes_cleanly() {
     let err = upgrade_to_v4_with_fault(&db_path, Some(UpgradeFault::BeforeCommit)).unwrap_err();
     assert!(matches!(err, MigrationError::Interrupted));
 
-    // Rolled back: still user_version 21, no migrations table, inert keys untouched
     {
         let db = Connection::open(&db_path).unwrap();
         assert_eq!(read::<i32>(&db, "PRAGMA user_version"), 21);
@@ -237,12 +610,11 @@ fn matrix_row_18_interrupted_upgrade_resumes_cleanly() {
         assert!(!has_migrations);
     }
 
-    // Resume succeeds cleanly
     let report = upgrade_to_v4(&db_path).unwrap();
     assert_eq!(report.previous_version, 21);
-    assert_eq!(report.current_version, V4_SCHEMA_VERSION);
+    assert_eq!(report.current_version, SCHEMA_VERSION);
     let db = Connection::open(&db_path).unwrap();
-    assert_eq!(read::<i32>(&db, "PRAGMA user_version"), V4_SCHEMA_VERSION);
+    assert_eq!(read::<i32>(&db, "PRAGMA user_version"), SCHEMA_VERSION);
     assert_eq!(read::<String>(&db, "PRAGMA integrity_check"), "ok");
 }
 
@@ -262,7 +634,7 @@ fn matrix_row_19_three_runs_are_idempotent() {
 
     for _ in 0..2 {
         let retry = upgrade_to_v4(&db_path).unwrap();
-        assert_eq!(retry.previous_version, V4_SCHEMA_VERSION);
+        assert_eq!(retry.previous_version, SCHEMA_VERSION);
         assert!(retry.applied.is_empty());
         assert!(retry.removed_inert_keys.is_empty());
         let db = Connection::open(&db_path).unwrap();
@@ -283,8 +655,6 @@ fn matrix_row_20_rollback_to_3x_then_reupgrade_to_4_0() {
 
     upgrade_to_v4(&db_path).unwrap();
 
-    // Simulate a 3.7.x run in between: inserts a row using the 3.x columns (account_id defaults to '')
-    // and rewrites PRAGMA user_version = 21.
     {
         let db = Connection::open(&db_path).unwrap();
         db.execute(
@@ -295,18 +665,17 @@ fn matrix_row_20_rollback_to_3x_then_reupgrade_to_4_0() {
         db.pragma_update(None, "user_version", 21).unwrap();
     }
 
-    // Re-upgrade to 4.0
     let report = upgrade_to_v4(&db_path).unwrap();
     assert_eq!(report.previous_version, 21);
-    assert_eq!(report.current_version, V4_SCHEMA_VERSION);
+    assert_eq!(report.current_version, SCHEMA_VERSION);
     let db = Connection::open(&db_path).unwrap();
-    assert_eq!(read::<i32>(&db, "PRAGMA user_version"), V4_SCHEMA_VERSION);
+    assert_eq!(read::<i32>(&db, "PRAGMA user_version"), SCHEMA_VERSION);
     assert_eq!(
         read::<i64>(
             &db,
             "SELECT count(*) FROM source_accounts WHERE platform='pawns'"
         ),
-        1
+        2 // 1 retired stream from main fixture + 1 new stream from 3.x rollback
     );
 }
 
@@ -314,7 +683,7 @@ fn matrix_row_20_rollback_to_3x_then_reupgrade_to_4_0() {
 fn rejects_negative_and_future_schema_versions() {
     let dir = tempdir().unwrap();
     let db_path = dir.path().join("future.db");
-    for bad in [-1, V4_SCHEMA_VERSION + 1] {
+    for bad in [-1, SCHEMA_VERSION + 1] {
         let db = Connection::open(&db_path).unwrap();
         db.pragma_update(None, "user_version", bad).unwrap();
         drop(db);
