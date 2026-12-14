@@ -1872,3 +1872,41 @@ fn c1a_f7_uninstall_refuses_and_keeps_corrupt_native_state_json() {
     );
     assert_eq!(fs::read(&state_path).unwrap(), b"{not valid json");
 }
+
+#[test]
+fn c1a_f3_windows_1312_no_logon_session_returns_locked_or_denied_and_never_mints() {
+    let err = windows_cred_read_via(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, |_| Err(1312)).unwrap_err();
+    assert!(
+        matches!(err, KeychainError::LockedOrDenied(ref m) if m.contains("signed-in Windows session")),
+        "Win32 1312 must map to LockedOrDenied naming signed-in Windows session, got: {err}"
+    );
+
+    struct SeamWin1312Backend;
+    impl KeychainBackend for SeamWin1312Backend {
+        fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+            windows_cred_read_via(service, account, |_| Err(1312))
+        }
+        fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+            Err(KeychainError::LockedOrDenied(
+                "signed-in Windows session required".to_owned(),
+            ))
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+            Ok(())
+        }
+        fn is_always_present(&self) -> bool {
+            true
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let res_err = resolve_master_key(&SeamWin1312Backend, tmp.path(), false, true).unwrap_err();
+    assert!(
+        matches!(res_err, MasterKeyError::KeychainLocked(ref m) if m.contains("signed-in Windows session")),
+        "1312 must refuse with KeychainLocked naming signed-in Windows session, got: {res_err}"
+    );
+    assert!(
+        !tmp.path().join(".credential_key").exists(),
+        "1312 must never mint or write .credential_key"
+    );
+}

@@ -168,12 +168,16 @@ where
     F: FnOnce(&str) -> Result<Vec<u8>, u32>,
 {
     const WIN32_ERROR_NOT_FOUND: u32 = 1168;
+    const WIN32_ERROR_NO_SUCH_LOGON_SESSION: u32 = 1312;
     let target = windows_target_name(service, account);
     match read_fn(&target) {
         Ok(bytes) => String::from_utf8(bytes)
             .map(Secret::new)
             .map_err(|e| KeychainError::InvalidEncoding(e.to_string())),
         Err(WIN32_ERROR_NOT_FOUND) => Err(KeychainError::NotFound),
+        Err(WIN32_ERROR_NO_SUCH_LOGON_SESSION) => Err(KeychainError::LockedOrDenied(
+            "the helper needs a signed-in Windows session (Windows Credential Manager returned ERROR_NO_SUCH_LOGON_SESSION / 1312)".to_owned(),
+        )),
         Err(code) => Err(KeychainError::LockedOrDenied(format!("Win32 error {code}"))),
     }
 }
