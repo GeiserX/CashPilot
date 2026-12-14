@@ -12,6 +12,7 @@ import ipaddress
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -252,7 +253,7 @@ def test_the_pkill_guard_passes_only_its_one_shape(tmp_path):
     # and the tests use still pass, and each reaches pkill unchanged.
     log, ran = tmp_path / "refused", tmp_path / "ran"
     fake = tmp_path / "pkill"
-    fake.write_text(f'#!/bin/sh\necho "$*" >>{ran}\n')
+    fake.write_text(f'#!/bin/sh\necho "$*" >>{shlex.quote(str(ran))}\n')
     fake.chmod(0o755)
     body = r"""
 r() { "$@" 2>/dev/null; echo "$*=$?"; }
@@ -304,7 +305,7 @@ def test_the_kill_guard_passes_only_its_allowed_shapes(tmp_path):
     # real gets signalled if a bypass slips through.
     log, ran = tmp_path / "refused", tmp_path / "ran"
     fake = tmp_path / "kill"
-    fake.write_text(f'#!/bin/sh\necho "$*" >>{ran}\n')
+    fake.write_text(f'#!/bin/sh\necho "$*" >>{shlex.quote(str(ran))}\n')
     fake.chmod(0o755)
     body = r"""
 r() { "$@" 2>/dev/null; echo "$*=$?"; }
@@ -1204,6 +1205,7 @@ ip() { [ "$STEP" = veth ] && [ "$*" = "addr replace 10.213.0.5/30 dev cpvm-host"
 nsx() { [ "$STEP" = tap-gateway ] && [ "$*" = "ip addr replace 10.213.0.1/30 dev cpvm-tap" ] && return 1; return 0; }
 net_up && echo NET=0 || echo NET=1
 # The guard: a namespace that is not ready runs net_up, and stops on its failure.
+link_unlock
 CONF=$(mktemp); RUN_DIR=$(mktemp -d); load_conf() { :; }; ns_ready() { return 1; }; log() { :; }
 link_cut() { echo link_cut >>"$CALLS"; }; link_connect() { echo link_connect >>"$CALLS"; }
 render_ns_rules() { echo rules; }; apply_ns_rules() { echo apply >>"$CALLS"; }
@@ -2339,8 +2341,14 @@ def test_stop_lasts_and_start_takes_it_back():
 CALLS=$(mktemp)
 systemctl() {
   [ "$*" != "show -p KillMode --value cashpilot-vm.service" ] || { echo control-group; return 0; }
-  echo "systemctl $*" >>"$CALLS"; [ "$1" != show ] || echo inactive
+  echo "systemctl $*" >>"$CALLS"
+  case "$1" in
+    show) echo inactive ;;
+    enable) touch "$T/guest-live" ;;
+    disable) rm -f "$T/guest-live" ;;
+  esac
 }
+guest_confirmed_running() { [ -e "$T/guest-live" ]; }
 nsx() { echo "nsx $*" >>"$CALLS"; }
 link_cut() { echo link_cut >>"$CALLS"; }
 guard_pass() { echo "guard_pass stopped=$([ -e "$STATE/stopped" ] && echo yes || echo no)" >>"$CALLS"; }
@@ -2376,6 +2384,7 @@ def test_start_after_a_leak_makes_the_next_proof_due_at_once():
     # rules the guest is connected on again.
     body = r"""
 systemctl() { :; }; guard_pass() { :; }; write_status() { :; }; need_root() { :; }; load_conf() { :; }
+guest_confirmed_running() { return 0; }
 echo 3 >"$RUN_DIR/gen"; touch "$STATE/leak"
 printf '{"checked_at": %s, "gen": 3, "ok": false, "leak": true, "earners": 0, "lines": []}\n' "$(date +%s)" >"$RUN_DIR/proof.json"
 proof_due && echo due || echo wait
@@ -2520,8 +2529,8 @@ systemctl() { echo "systemctl $*" >>"$LOG"; }
 @pytest.mark.parametrize("bin_", ["absent", "folder"])
 def test_a_server_install_writes_bin_as_a_file_or_stops(tmp_path, bin_):
     # The guest's units run $BIN. A folder there would take the script inside
-    # it and pass, and the units would run nothing: the install stops before
-    # it writes them.
+    # it and pass, and the units would run nothing: the install stops BEFORE
+    # publishing $CONF or writing units, so fixing $BIN lets a retry succeed.
     owner = str(os.getuid() or 65534)
     body = (
         _INSTALL_STUBS
@@ -2541,47 +2550,71 @@ rc=0; ( CASHPILOT_API_KEY=0123456789abcdef0123 cmd_install --ui http://192.168.1
 echo "rc=$rc"
 grep -qx svc_install "$LOG" && echo UNITS-WRITTEN
 [ -f "$BIN" ] && [ -x "$BIN" ] && echo BIN-RUNS
+[ -e "$CONF" ] && echo CONF-WRITTEN
 grep -q "could not write $BIN" "$T/err" && echo SAID-SO
+if [ "$4" = folder ]; then
+  rmdir "$BIN"
+  : >"$LOG"
+  rc2=0; ( CASHPILOT_API_KEY=0123456789abcdef0123 cmd_install --ui http://192.168.1.5:8080 --yes >/dev/null 2>"$T/err2" ) || rc2=$?
+  grep -qx svc_install "$LOG" && echo RETRY-UNITS
+  [ -f "$CONF" ] && [ -f "$BIN" ] && [ -x "$BIN" ] && echo RETRY-OK
+fi
 true
 """
     )
     out = _ok(_desktop(body, owner, str(SCRIPT), str(tmp_path), bin_, detached=True)).splitlines()
     if bin_ == "absent":
-        # The control: the same install gets past $BIN to the units.
-        assert {"UNITS-WRITTEN", "BIN-RUNS"} <= set(out), out
+        # The control: the same install gets past $BIN to $CONF and the units.
+        assert {"UNITS-WRITTEN", "BIN-RUNS", "CONF-WRITTEN"} <= set(out), out
     else:
         assert out[0] != "rc=0" and "SAID-SO" in out, out
-        assert "UNITS-WRITTEN" not in out and "BIN-RUNS" not in out, out
+        assert "UNITS-WRITTEN" not in out and "BIN-RUNS" not in out and "CONF-WRITTEN" not in out, out
+        assert {"RETRY-UNITS", "RETRY-OK"} <= set(out), out
 
 
-@pytest.mark.skipif(
-    os.path.exists("/boot/config") or os.path.exists("/usr/local/emhttp"),
-    reason="an Unraid host: unraid_boot's hooks and cron line would land in its real folders",
-)
 @pytest.mark.parametrize("bin_", ["absent", "folder"])
 def test_an_unraid_boot_writes_bin_as_a_file_before_its_hooks_run_it(bin_):
     # Each boot puts $BIN back from the flash copy, then the array hooks and
-    # the cron line that run it. A folder at $BIN would take the copy inside
-    # it and pass, and every hook would run nothing.
+    # the cron line that run it. Direct writes to temporary destinations and
+    # assert both hooks and the cron file exist with expected contents. A folder
+    # at $BIN fails before writing any hook or cron file.
     body = r"""
 CONF_DIR=$T/conf; mkdir -p "$CONF_DIR"; printf '#!/bin/bash\n' >"$CONF_DIR/cashpilot-vm"
+UNRAID_EVENT_DIR=$T/emhttp/event
+UNRAID_CRON=$T/cron/cashpilot-vm.cron
 [ "$1" = absent ] || mkdir "$BIN"
-# The hooks' folders are never made, so nothing is written outside $T.
-mkdir() { echo "mkdir $*" >>"$T/calls"; }; chmod() { :; }; update_cron() { echo update_cron >>"$T/calls"; }
+update_cron() { echo update_cron >>"$T/calls"; }
 rc=0; (unraid_boot) 2>"$T/err" || rc=$?
 echo "rc=$rc"
 [ -f "$BIN" ] && [ -x "$BIN" ] && echo BIN-RUNS
 grep -q "could not write $BIN" "$T/err" && echo SAID-SO
-grep -q '^mkdir ' "$T/calls" 2>/dev/null && echo HOOKS
-grep -qx update_cron "$T/calls" 2>/dev/null && echo CRON
+if [ -f "$UNRAID_EVENT_DIR/disks_mounted/cashpilot-vm" ] && [ -x "$UNRAID_EVENT_DIR/disks_mounted/cashpilot-vm" ]; then
+  echo "MOUNT_HOOK=$(tr '\n' '|' <"$UNRAID_EVENT_DIR/disks_mounted/cashpilot-vm")"
+fi
+if [ -f "$UNRAID_EVENT_DIR/unmounting_disks/cashpilot-vm" ] && [ -x "$UNRAID_EVENT_DIR/unmounting_disks/cashpilot-vm" ]; then
+  echo "UNMOUNT_HOOK=$(tr '\n' '|' <"$UNRAID_EVENT_DIR/unmounting_disks/cashpilot-vm")"
+fi
+if [ -f "$UNRAID_CRON" ]; then
+  echo "CRON_FILE=$(tr '\n' '|' <"$UNRAID_CRON")"
+fi
+grep -qx update_cron "$T/calls" 2>/dev/null && echo CRON-UPDATED
+echo "BIN_PATH=$BIN"
 true
 """
     out = _ok(_desktop(body, bin_)).splitlines()
-    want = {
-        "absent": ["rc=0", "BIN-RUNS", "HOOKS", "CRON"],
-        "folder": ["rc=1", "SAID-SO"],
-    }[bin_]
-    assert out == want, out
+    bin_path = next(ln.split("=", 1)[1] for ln in out if ln.startswith("BIN_PATH="))
+    out = [ln for ln in out if not ln.startswith("BIN_PATH=")]
+    if bin_ == "absent":
+        assert out == [
+            "rc=0",
+            "BIN-RUNS",
+            f"MOUNT_HOOK=#!/bin/bash|{bin_path} start >/dev/null 2>&1 &|",
+            f"UNMOUNT_HOOK=#!/bin/bash|{bin_path} stop|",
+            f"CRON_FILE=# cashpilot-vm: the Secure VM guard|* * * * * {bin_path} guard >/dev/null 2>&1|",
+            "CRON-UPDATED",
+        ], out
+    else:
+        assert out == ["rc=1", "SAID-SO"], out
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
@@ -3093,12 +3126,10 @@ fi
 
 
 @pytest.mark.parametrize("started", [False, True])
-def test_undo_without_pgrep_finishes_only_when_no_guest_can_have_started(started):
-    # Install wrote install.json, then its package step failed before procps
-    # put pgrep on the host. The guest starts only after host firewall setup,
-    # so a ledger that says it never started proves no guest process: Undo
-    # finishes. Once it started, a missing pgrep leaves the guest's
-    # processes unknown, and Undo keeps its way back.
+def test_undo_without_pgrep_keeps_the_fence_even_when_ledger_says_fw_never_started(started):
+    # A missing pgrep leaves the guest's processes unknown, even if the ledger
+    # says host firewall setup never started: fail closed, keep the fence and
+    # keep Undo's entry points until pgrep is available.
     r = _remove_run(
         r"""
 mkdir -p "$T/units" "$DESKTOP_DIR" "$T/state/cashpilot-vm"; STATE=$T/state/cashpilot-vm
@@ -3108,16 +3139,13 @@ L_USER_CREATED=false; L_HOST_FW_STARTED=@STARTED@; write_install_json
 DESKTOP=0
 # No pgrep: has() says so, and pgrep fails as a missing command does.
 has() { [ "$1" = firewall-cmd ] || [ "$1" = iptables-save ]; }; pgrep() { return 127; }
+host_rules_remove() { call host_rules_remove; }
 """.replace("@STARTED@", "true" if started else "false")
     )
     lines = r["lines"]
-    if started:
-        assert "RC=1" in lines and "HAVE wrapper" in lines and "HAVE bin" in lines, lines
-    else:
-        assert "RC=0" in lines, lines
-        assert r["json"]["left"] == []
-        assert "PHASE=removed" not in lines
-        assert [ln for ln in lines if ln.startswith("HAVE")] == ["HAVE status/remove.json"]
+    assert "RC=1" in lines and "HAVE wrapper" in lines and "HAVE bin" in lines and "HAVE desktop" in lines, lines
+    assert "CALL host_rules_remove" not in lines, lines
+    assert "the guest's processes (they could not be read)" in r["json"]["left"], r["json"]
 
 
 def test_undo_without_iptables_after_firewall_setup_started_cannot_verify_and_keeps_its_way_back():
@@ -3364,26 +3392,42 @@ def test_remove_never_reports_removed_while_a_guest_process_is_left():
 
 
 @pytest.mark.parametrize(
-    ("passwd", "getent", "uid", "want"),
+    ("passwd", "getent", "launch_uid", "uid", "want"),
     [
         # The account is in the name service only (LDAP, sssd, systemd's
         # DynamicUser): QEMU's getpwnam found it there, so its QEMU counts.
-        ("", "0 cashpilot-vm:x:990:990::/:/bin/false", "990", "rc=0 pids=4242"),
-        # Another user's QEMU never counts, from either source.
-        ("", "0 cashpilot-vm:x:990:990::/:/bin/false", "991", "rc=0 pids="),
-        ("cashpilot-vm:x:990:990::/:/bin/false", "2", "990", "rc=0 pids=4242"),
-        ("cashpilot-vm:x:990:990::/:/bin/false", "2", "991", "rc=0 pids="),
-        # No such account anywhere: no QEMU can run as it.
-        ("", "2", "990", "rc=0 pids="),
+        ("", "0 cashpilot-vm:x:990:990::/:/bin/false", "", "990", "rc=0 pids=4242"),
+        # Another known user's QEMU never counts, from either source.
+        ("other:x:991:991::/:/bin/false", "0 cashpilot-vm:x:990:990::/:/bin/false", "", "991", "rc=0 pids="),
+        ("cashpilot-vm:x:990:990::/:/bin/false", "2", "", "990", "rc=0 pids=4242"),
+        (
+            "cashpilot-vm:x:990:990::/:/bin/false\nother:x:991:991::/:/bin/false",
+            "2",
+            "",
+            "991",
+            "rc=0 pids=",
+        ),
+        # Recorded launch UID still matches even if cashpilot-vm's UID changed later.
+        ("cashpilot-vm:x:995:995::/:/bin/false", "2", "990", "990", "rc=0 pids=4242"),
+        # Recorded launch UID rejects an unrelated UID.
+        ("cashpilot-vm:x:995:995::/:/bin/false", "2", "990", "991", "rc=0 pids="),
+        # Missing launch UID and unmapped differing UID -> unknown (fail closed), not absent!
+        ("cashpilot-vm:x:995:995::/:/bin/false", "2", "", "990", "rc=1 pids="),
+        # Account deleted and no launch UID -> orphaned UID is unknown, not absent.
+        ("", "2", "", "990", "rc=1 pids="),
+        # Corrupt launch UID record -> unknown (fail closed).
+        ("cashpilot-vm:x:990:990::/:/bin/false", "2", "not-a-uid", "990", "rc=1 pids="),
         # A name service that does not answer: the list is unknown, not empty.
-        ("", "1", "990", "rc=1 pids="),
+        ("", "1", "", "990", "rc=1 pids="),
     ],
 )
-def test_the_guests_user_is_found_where_qemu_found_it(passwd, getent, uid, want):
+def test_the_guests_user_is_found_where_qemu_found_it(passwd, getent, launch_uid, uid, want):
     out = _run(
         r"""
 PASSWD_FILE=$(mktemp); printf '%s\n' "root:x:0:0::/root:/bin/bash" "$1" >"$PASSWD_FILE"
-GETENT=$2; QUID=$3
+RUN_DIR=$(mktemp -d)
+GETENT=$2; LUID=$3; QUID=$4
+[ -z "$LUID" ] || printf '%s\n' "$LUID" >"$RUN_DIR/qemu.uid"
 getent() { set -- $GETENT; [ "$#" -lt 2 ] || echo "$2"; return "$1"; }
 pgrep() { echo 4242; }
 readlink() { if [ "$1" = /proc/4242/exe ]; then echo /usr/bin/qemu-system-x86_64; else return 1; fi; }
@@ -3392,6 +3436,7 @@ rc=0; pids=$(guest_qemu_pids) || rc=$?; echo "rc=$rc pids=$pids"
 """,
         passwd,
         getent,
+        launch_uid,
         uid,
     )
     assert out.strip() == want
@@ -3428,17 +3473,40 @@ _STAND_IN_QEMU = r"""
 # the guest. Off the test's output, and each of its sleeps short, so it holds
 # nothing open once it is killed. watcher: a program that is no QEMU and
 # carries the guest's name, as an admin's `watch pgrep -af` does.
+# Both wait (bounded) for the child to exec its target executable and command
+# line before returning its PID.
 cp "$(command -v bash)" "$T/qemu-system-x86_64"
 PASSWD_FILE=$T/passwd; echo "cashpilot-vm:x:$(command id -u):$(command id -g)::/:/bin/false" >"$PASSWD_FILE"
+wait_stand_in() {
+  local p=$1 exe_pat=$2 cmd_sub=$3 i e="" c=""
+  for ((i = 0; i < 200; i++)); do
+    e=$(command readlink "/proc/$p/exe" 2>/dev/null || true)
+    c=$(command tr '\0' ' ' <"/proc/$p/cmdline" 2>/dev/null || true)
+    case "${e##*/}" in
+      $exe_pat)
+        if [[ "$c" == *"$cmd_sub"* ]]; then return 0; fi
+        ;;
+    esac
+    command sleep 0.02
+  done
+  printf 'stand-in %s never reached exe=%s cmd=%s (got exe=%s cmd=%s)\n' "$p" "$exe_pat" "$cmd_sub" "$e" "$c" >&2
+  return 1
+}
 stand_in() {
+  local p
   "$T/qemu-system-x86_64" -c 'while :; do sleep 0.2; done' qemu-system-x86_64 -name cashpilot-vm,process=cashpilot-vm >/dev/null 2>&1 &
-  echo "$!" >>"$T/stand-ins"
-  echo "$!"
+  p=$!
+  echo "$p" >>"$T/stand-ins"
+  wait_stand_in "$p" 'qemu-*' 'process=cashpilot-vm'
+  echo "$p"
 }
 watcher() {
+  local p
   bash -c 'while :; do sleep 0.2; done' watch pgrep -af process=cashpilot-vm >/dev/null 2>&1 &
-  echo "$!" >>"$T/stand-ins"
-  echo "$!"
+  p=$!
+  echo "$p" >>"$T/stand-ins"
+  wait_stand_in "$p" 'bash' 'process=cashpilot-vm'
+  echo "$p"
 }
 """
 
@@ -3652,7 +3720,7 @@ def test_real_guest_stop_rechecks_pid_before_signalling(case):
             '"$T/qemu-system-x86_64" -c '
             '\'while [ ! -e "$1" ]; do command sleep 0.02; done; exec bash -c "while :; do sleep 0.2; done"\' '
             'qemu-system-x86_64 "$T/morph" -name cashpilot-vm,process=cashpilot-vm >/dev/null 2>&1 &\n'
-            'P=$!; echo "$P" >>"$T/stand-ins"; echo "$P" >"$RUN_DIR/qemu.pid"\n'
+            'P=$!; echo "$P" >>"$T/stand-ins"; wait_stand_in "$P" \'qemu-*\' \'process=cashpilot-vm\'; echo "$P" >"$RUN_DIR/qemu.pid"\n'
         )
         trigger_at = 1 if case == "replaced-during-wait" else 60
         trigger_action = (
@@ -3671,7 +3739,7 @@ def test_real_guest_stop_rechecks_pid_before_signalling(case):
             '"$T/qemu-system-x86_64" -c '
             "'trap \"\" TERM; while :; do command sleep 0.2; done' "
             "qemu-system-x86_64 -name cashpilot-vm,process=cashpilot-vm >/dev/null 2>&1 &\n"
-            'P=$!; echo "$P" >>"$T/stand-ins"; echo "$P" >"$RUN_DIR/qemu.pid"\n'
+            'P=$!; echo "$P" >>"$T/stand-ins"; wait_stand_in "$P" \'qemu-*\' \'process=cashpilot-vm\'; echo "$P" >"$RUN_DIR/qemu.pid"\n'
         )
         trigger_at = 70
         trigger_action = 'touch "$T/blind"\n'
@@ -3694,7 +3762,7 @@ def test_real_guest_stop_rechecks_pid_before_signalling(case):
         + _STAND_IN_QEMU
         + launch
         + 'echo "TARGET=$P"\n'
-        + "guest_stop\n"
+        + 'rc=0; guest_stop || rc=$?; echo "STOP_RC=$rc"\n'
         + 'if guard_kill -0 "$P" 2>/dev/null; then echo ALIVE=yes; else echo ALIVE=no; fi\n'
         + '[ ! -f "$T/calls" ] || sed "s/^/CALL /" "$T/calls"\n'
     )
@@ -3705,11 +3773,17 @@ def test_real_guest_stop_rechecks_pid_before_signalling(case):
     sleeps = [c for c in calls if c.startswith("sleep ")]
     assert "ALIVE=yes" in lines, lines
     if case == "replaced-during-wait":
+        assert "STOP_RC=0" in lines, lines
         assert not any(c.startswith("kill ") for c in calls), calls
         assert len(sleeps) < 60, f"wait should stop once PID is no longer ours, got {len(sleeps)} sleeps"
-    elif case in ("replaced-at-term", "cant-tell-at-term"):
+    elif case == "replaced-at-term":
+        assert "STOP_RC=0" in lines, lines
+        assert not any(c.startswith("kill ") for c in calls), calls
+    elif case == "cant-tell-at-term":
+        assert "STOP_RC=2" in lines, lines
         assert not any(c.startswith("kill ") for c in calls), calls
     else:
+        assert "STOP_RC=2" in lines, lines
         assert any(c == f"kill {p}" for c in calls), calls
         assert not any(c.startswith("kill -9") for c in calls), calls
 
@@ -5203,6 +5277,7 @@ nsx() {
 rc=0; desktop_stop 2>/dev/null || rc=$?; echo "stop rc=$rc"
 guest_held_down && echo HELD || echo NOT-HELD
 : >"$T/calls"; guest_restart_if_wanted; grep -c start "$T/calls" || true
+guest_confirmed_running() { return 0; }
 desktop_start >/dev/null 2>&1 || true
 guest_held_down && echo HELD || echo NOT-HELD
 """
@@ -5213,6 +5288,7 @@ guest_held_down && echo HELD || echo NOT-HELD
 def test_start_takes_back_a_leaks_hold():
     body = r"""
 need_root() { :; }; load_conf() { :; }; systemctl() { :; }; guard_pass() { :; }; write_status() { :; }
+guest_confirmed_running() { return 0; }
 touch "$STATE/leak" "$STATE/stopped"; (main start); ls "$STATE"
 """
     assert _ok(_desktop(body)).split() == []
@@ -6126,7 +6202,7 @@ P=$!
 read -r -t 30 msg <&4; echo "$msg"
 blocking_flock_signals
 rc=0; desktop_stop || rc=$?; echo "stop rc=$rc"
-echo go >&5; wait "$P"
+echo go >&5; wait "$P" || true
 grep cashpilot-vm.service "$T/sys"
 [ -e "$STATE/stopped" ] && echo marker=yes || echo marker=no
 """
@@ -6508,7 +6584,7 @@ def test_no_order_of_start_net_change_guard_and_proof_leaves_a_seen_leak_connect
     body = r"""
 LA=$1; LB=$2; shift 2
 cat >>"$T/stubs.sh" <<'STUB'
-write_status() { :; }; canary_stop() { :; }; systemctl() { :; }
+write_status() { :; }; canary_stop() { :; }; systemctl() { :; }; guest_confirmed_running() { return 0; }
 guard_pass() { link_lock; guard_connect || true; link_unlock; }
 STUB
 source "$T/stubs.sh"
@@ -6579,23 +6655,38 @@ done
 
 @needs_flock
 @pytest.mark.parametrize(
-    "fail", ["proof-still-runs", "fence-lock", "gen", "disk-marker", "run-marker", "run-marker-and-gen"]
+    "fail",
+    [
+        "proof-still-runs",
+        "fence-lock",
+        "gen",
+        "gen-is-dir",
+        "disk-marker",
+        "run-marker",
+        "run-marker-and-gen",
+        "guest-never-starts",
+        "second-fence-lock",
+    ],
 )
 def test_a_start_that_cannot_take_back_a_leaks_hold_changes_nothing(fail):
     # A stopped guest whose last proof found a leak, held on the disk and
-    # under /run. Start cannot take the hold back: a proof outlasts its wait
-    # (it lets go later, as a real one ends), the fence lock or gen fails, or
-    # a marker will not go (the one under /run after the disk's went too:
-    # that one comes back, and gen does not move). Start must fail with its retry
-    # line last on stderr, the one Desktop shows, and change nothing: no
-    # unit started or enabled, no guard pass, the Stop markers and the hold
-    # kept, gen where it was.
+    # under /run. Start keeps the leak hold while starting the guest and only
+    # releases it after confirmed QEMU liveness. On any failure (proof timeout,
+    # fence lock, directory at gen, guest never starts, second fence lock,
+    # gen_bump failing, or a leak marker that will not go), Start must fail
+    # with its retry line last on stderr, keep BOTH leak markers and gen=3,
+    # and restore BOTH Stop markers (and disable the unit again if started).
     body = r"""
 export FAIL=$1
 echo 3 >"$RUN_DIR/gen"; : >"$STATE/leak"; : >"$RUN_DIR/leak"; : >"$STATE/stopped"; : >"$RUN_DIR/stopped"; : >"$T/calls"
 cat >>"$T/stubs.sh" <<'STUB'
 write_status() { echo write_status >>"$T/calls"; }
-systemctl() { echo "systemctl $*" >>"$T/calls"; }
+systemctl() {
+  echo "systemctl $*" >>"$T/calls"
+  if [ "$1" = enable ] && [ "$FAIL" != guest-never-starts ]; then touch "$T/live"; fi
+  if [ "$1" = disable ]; then rm -f "$T/live"; fi
+}
+guest_confirmed_running() { [ -e "$T/live" ]; }
 guard_pass() { echo guard_pass >>"$T/calls"; }
 STUB
 H=""
@@ -6604,11 +6695,20 @@ if [ "$FAIL" = proof-still-runs ]; then
   H=$!
   until ! flock -n "$RUN_DIR/proof.lock" true; do sleep 0.05; done
 fi
+if [ "$FAIL" = gen-is-dir ]; then
+  rm -f "$RUN_DIR/gen"
+  mkdir "$RUN_DIR/gen"
+fi
 rc=0
 child '
 START_PROOF_WAIT=1
+START_GUEST_WAIT=1
+sleep() { :; }
 case "$FAIL" in
   fence-lock) link_lock() { return 1; } ;;
+  second-fence-lock)
+    eval "real_$(declare -f link_lock)"
+    link_lock() { [ ! -e "$T/l1" ] || return 1; touch "$T/l1"; real_link_lock "$@"; } ;;
   gen) gen_bump() { return 1; } ;;
   disk-marker) rm() { [ "$*" != "-f $STATE/leak" ] || return 1; command rm "$@"; } ;;
   run-marker*) rm() { [ "$*" != "-f $RUN_DIR/leak" ] || return 1; command rm "$@"; } ;;
@@ -6619,25 +6719,41 @@ desktop_start
 [ -z "$H" ] || wait "$H"
 echo "RC=$rc"
 echo "LAST=$(tail -n 1 "$T/err")"
-echo "CALLS=$(tr '\n' ' ' <"$T/calls")"
+echo "GUARD_PASSED=$(grep -cx guard_pass "$T/calls" || true)"
+echo "ENABLE_COUNT=$(grep -c '^systemctl enable ' "$T/calls" || true)"
+echo "DISABLE_COUNT=$(grep -c '^systemctl disable ' "$T/calls" || true)"
 [ -e "$STATE/stopped" ] && echo "STOPPED-STATE kept" || echo "STOPPED-STATE gone"
 [ -e "$RUN_DIR/stopped" ] && echo "STOPPED-RUN kept" || echo "STOPPED-RUN gone"
 [ -e "$STATE/leak" ] && echo "HOLD kept" || echo "HOLD gone"
 [ -e "$RUN_DIR/leak" ] && echo "RUN-HOLD kept" || echo "RUN-HOLD gone"
-echo "GEN=$(cat "$RUN_DIR/gen")"
+if [ -d "$RUN_DIR/gen" ]; then echo "GEN=dir"; else echo "GEN=$(cat "$RUN_DIR/gen")"; fi
 """
     out = _two_process(body, True, fail).splitlines()
     assert out[0] == "RC=1", out
     assert out[1].startswith("LAST=cashpilot-vm: ") and out[1].endswith("try Start again in a minute"), out
-    assert out[2:] == ["CALLS=", "STOPPED-STATE kept", "STOPPED-RUN kept", "HOLD kept", "RUN-HOLD kept", "GEN=3"], out
+    assert "GUARD_PASSED=0" in out, out
+    assert "HOLD kept" in out and "RUN-HOLD kept" in out, out
+    assert (f"GEN={'dir' if fail == 'gen-is-dir' else '3'}") in out, out
+    if fail in ("proof-still-runs", "fence-lock", "gen-is-dir"):
+        assert "ENABLE_COUNT=0" in out and "DISABLE_COUNT=0" in out, out
+        assert "STOPPED-STATE kept" in out and "STOPPED-RUN kept" in out, out
+    elif fail == "second-fence-lock":
+        # Without the fence lock, cannot safely touch Stop markers, and must NOT release leak hold.
+        assert "ENABLE_COUNT=1" in out, out
+    else:
+        # Guest start was attempted; failure restored prior stopped state and disabled unit again.
+        assert "ENABLE_COUNT=1" in out and "DISABLE_COUNT=1" in out, out
+        assert "STOPPED-STATE kept" in out and "STOPPED-RUN kept" in out, out
 
 
 @needs_flock
-def test_start_takes_each_lock_once_and_waits_on_systemd_under_neither():
-    # A stopped guest with a leak's hold. Start takes the proof lock, then the
-    # fence lock once for the hold, gen, the Stop markers and the unit: a
-    # second wait for the fence lock could fail after the hold went. The wait
-    # for the watcher's start comes after both locks.
+def test_start_keeps_leak_hold_until_qemu_is_confirmed_running_and_waits_outside_fence_lock():
+    # A stopped guest with a leak's hold. Start takes the proof lock, then
+    # takes the fence lock to clear Stop markers and submit `systemctl enable`
+    # while KEEPING the leak hold intact; unlocks the fence lock before waiting
+    # for confirmed QEMU liveness; re-takes the fence lock to recheck and run
+    # leak_unhold (gen bump + release hold); then unlocks both locks before
+    # starting netwatch and guard_pass.
     body = r"""
 echo 3 >"$RUN_DIR/gen"; : >"$STATE/leak"; : >"$STATE/stopped"; : >"$T/calls"
 cat >>"$T/stubs.sh" <<'STUB'
@@ -6646,11 +6762,18 @@ guard_pass() { echo guard_pass >>"$T/calls"; }
 STUB
 child '
 eval "real_$(declare -f link_lock)"
-link_lock() { echo "link_lock" >>"$T/calls"; [ ! -e "$T/second" ] || return 1; touch "$T/second"; real_link_lock "$@"; }
+link_lock() { echo "link_lock" >>"$T/calls"; real_link_lock "$@"; }
 systemctl() {
-  local proof=free
+  local proof=free hold=no
   flock -n "$RUN_DIR/proof.lock" true || proof=held
-  echo "systemctl $1 fence=$LINK_LOCKED proof=$proof" >>"$T/calls"
+  leak_held && hold=yes
+  echo "systemctl $1 fence=$LINK_LOCKED proof=$proof hold=$hold" >>"$T/calls"
+}
+guest_confirmed_running() {
+  local hold=no
+  leak_held && hold=yes
+  echo "liveness fence=$LINK_LOCKED hold=$hold" >>"$T/calls"
+  return 0
 }
 desktop_start
 ' >/dev/null 2>"$T/err" || echo "RC=$?"
@@ -6662,8 +6785,11 @@ echo "GEN=$(cat "$RUN_DIR/gen")"
     out = _two_process(body, True).splitlines()
     assert out == [
         "link_lock",
-        "systemctl enable fence=1 proof=held",
-        "systemctl start fence=0 proof=free",
+        "systemctl enable fence=1 proof=held hold=yes",
+        "liveness fence=0 hold=yes",
+        "link_lock",
+        "liveness fence=1 hold=yes",
+        "systemctl start fence=0 proof=free hold=no",
         "guard_pass",
         "HOLD gone",
         "STOPPED gone",
@@ -8852,3 +8978,569 @@ mkdir -p "$UNIT_DIR"; units_write; cat "$UNIT_DIR/cashpilot-vm.service"
     unit = _ok(_desktop(body))
     modes = [ln.split("=", 1)[1].strip() for ln in unit.splitlines() if ln.strip().startswith("KillMode=")]
     assert modes in ([], ["control-group"]), modes
+
+
+# ---------------------------------------------------------------------------
+# Unified Prepare -> Commit -> Release transition primitive, fail-closed checks,
+# field-22 exit proof, launch-UID tracking, and test-harness guards.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+def test_kill_and_pkill_guard_recorders_work_when_temp_path_contains_spaces(tmp_path):
+    # Finding 4915722691: --basetemp paths with spaces must not break either
+    # fake executable recorder script.
+    spaced_pkill = tmp_path / "dir with spaces pkill"
+    spaced_kill = tmp_path / "dir with spaces kill"
+    spaced_pkill.mkdir()
+    spaced_kill.mkdir()
+    test_the_pkill_guard_passes_only_its_one_shape(spaced_pkill)
+    test_the_kill_guard_passes_only_its_allowed_shapes(spaced_kill)
+
+
+@pytest.mark.parametrize("fail", ["stage-hook", "rename-hook", "rename-cron", "update-cron"])
+def test_unraid_boot_transition_failure_leaves_no_partial_state(fail):
+    # Finding 4915722706 + transition primitive: a failure in staging, rename,
+    # or release fails unraid_boot and leaves no uncommitted staging files.
+    body = r"""
+FAIL=$1
+CONF_DIR=$T/conf; mkdir -p "$CONF_DIR"; printf '#!/bin/bash\n' >"$CONF_DIR/cashpilot-vm"
+UNRAID_EVENT_DIR=$T/emhttp/event
+UNRAID_CRON=$T/cron/cashpilot-vm.cron
+update_cron() { [ "$FAIL" != update-cron ]; }
+case "$FAIL" in
+  stage-hook)
+    mkdir -p "$UNRAID_EVENT_DIR/disks_mounted/cashpilot-vm" ;;
+  rename-hook)
+    mv() { case "$*" in *disks_mounted/cashpilot-vm) return 1 ;; esac; command mv "$@"; } ;;
+  rename-cron)
+    mv() { case "$*" in *cashpilot-vm.cron) return 1 ;; esac; command mv "$@"; } ;;
+esac
+rc=0; (unraid_boot) 2>"$T/err" || rc=$?
+echo "rc=$rc"
+left_stage=$(find "$T" -name '*.new' 2>/dev/null | wc -l | tr -d ' ')
+echo "stage_left=$left_stage"
+[ -f "$UNRAID_CRON" ] && echo CRON-PRESENT || echo CRON-ABSENT
+"""
+    out = _ok(_desktop(body, fail)).splitlines()
+    assert out[0] == "rc=1", out
+    assert out[1] == "stage_left=0", out
+    if fail in ("stage-hook", "rename-hook", "rename-cron"):
+        assert out[2] == "CRON-ABSENT", out
+    else:
+        assert out[2] == "CRON-PRESENT", out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+def test_stand_in_wait_confirms_exe_and_cmdline_before_publishing_pid():
+    # Finding 4915722713: wait_stand_in blocks until a delayed child actually
+    # execs the target qemu-* binary with process=cashpilot-vm, so the very
+    # first guest_pidfile_proc check immediately returns 0.
+    body = (
+        'trap \'for q in $(cat "$T/stand-ins" 2>/dev/null); do builtin kill -9 "$q" 2>/dev/null || true; done; rm -rf "$T"\' EXIT\n'
+        + _STAND_IN_QEMU
+        + r"""
+sh -c 'sleep 0.25; exec "$1" -c "while :; do sleep 0.2; done" qemu-system-x86_64 -name cashpilot-vm,process=cashpilot-vm' sh "$T/qemu-system-x86_64" >/dev/null 2>&1 &
+P=$!
+echo "$P" >>"$T/stand-ins"
+wait_stand_in "$P" 'qemu-*' 'process=cashpilot-vm'
+e=$(command readlink "/proc/$P/exe")
+echo "EXE=${e##*/}"
+rc=0; guest_pidfile_proc "$P" || rc=$?
+echo "PROC_RC=$rc"
+"""
+    )
+    out = _ok(_desktop(body)).splitlines()
+    assert out == ["EXE=qemu-system-x86_64", "PROC_RC=0"], out
+
+
+@needs_flock
+@pytest.mark.parametrize("case", ["regular-file", "directory", "lock-lost", "stage-write-fails", "rename-fails"])
+def test_gen_bump_targets_exact_path_and_rejects_directory_or_lost_lock(case):
+    # Outside-diff finding at :1777 + transition primitive: gen_bump targets
+    # $RUN_DIR/gen exactly (mv -fT) under link_lock_held. A directory at gen,
+    # a lost lock, a failed stage write, or a failed rename all fail closed and
+    # keep leak_unhold's markers intact.
+    body = r"""
+CASE=$1
+mkdir -p "$RUN_DIR" "$STATE"
+echo 3 >"$RUN_DIR/gen"
+: >"$STATE/leak"; : >"$RUN_DIR/leak"
+link_lock
+case "$CASE" in
+  directory)
+    rm -f "$RUN_DIR/gen"; mkdir "$RUN_DIR/gen" ;;
+  lock-lost)
+    rm -f "$RUN_DIR/link.lock" ;;
+  stage-write-fails)
+    cat() { return 1; } ;;
+  rename-fails)
+    mv() { return 1; } ;;
+esac
+rc=0; leak_unhold || rc=$?
+echo "rc=$rc"
+[ -e "$STATE/leak" ] && echo "STATE_LEAK=kept" || echo "STATE_LEAK=gone"
+[ -e "$RUN_DIR/leak" ] && echo "RUN_LEAK=kept" || echo "RUN_LEAK=gone"
+if [ -d "$RUN_DIR/gen" ]; then
+  echo "GEN=dir:$(ls -A "$RUN_DIR/gen" | wc -l | tr -d ' ')"
+else
+  echo "GEN=$(command cat "$RUN_DIR/gen")"
+fi
+stage_left=$(find "$RUN_DIR" -name '*.new' 2>/dev/null | wc -l | tr -d ' ')
+echo "STAGE_LEFT=$stage_left"
+link_unlock
+"""
+    out = _ok(_desktop(body, case)).splitlines()
+    if case == "regular-file":
+        assert out == ["rc=0", "STATE_LEAK=gone", "RUN_LEAK=gone", "GEN=4", "STAGE_LEFT=0"], out
+    elif case == "directory":
+        assert out == ["rc=1", "STATE_LEAK=kept", "RUN_LEAK=kept", "GEN=dir:0", "STAGE_LEFT=0"], out
+    else:
+        assert out == ["rc=1", "STATE_LEAK=kept", "RUN_LEAK=kept", "GEN=3", "STAGE_LEFT=0"], out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@needs_flock
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        "qemu-never-starts",
+        "qemu-exits-before-finalize",
+        "lock-lost-before-unhold",
+        "unhold-rename-fails",
+        "unhold-release-fails",
+        "qemu-confirmed",
+    ],
+)
+def test_desktop_start_keeps_leak_hold_until_qemu_is_confirmed_running(outcome):
+    # Finding 4915722623 (Major): Start keeps the leak hold while starting the
+    # guest, waits for confirmed QEMU liveness outside the fence lock, rechecks
+    # under the lock, and ONLY THEN bumps gen and releases the leak hold. On
+    # any failure, the leak hold and gen stay intact and prior stopped state is
+    # restored.
+    body = (
+        'trap \'for q in $(cat "$T/stand-ins" 2>/dev/null); do builtin kill -9 "$q" 2>/dev/null || true; done; rm -rf "$T"\' EXIT\n'
+        + _STAND_IN_QEMU
+        + r"""
+OUTCOME=$1
+START_GUEST_WAIT=1
+echo 3 >"$RUN_DIR/gen"
+: >"$STATE/leak"; : >"$RUN_DIR/leak"
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+write_status() { :; }
+guard_pass() { echo guard_pass >>"$T/calls"; }
+sleep() { :; }
+systemctl() {
+  echo "systemctl $1 hold=$(leak_held && echo yes || echo no)" >>"$T/calls"
+  if [ "$1" = enable ] && [ "$OUTCOME" != qemu-never-starts ]; then
+    Q=$(exec 7>&- 8>&-; stand_in)
+    echo "$Q" >"$RUN_DIR/qemu.pid"
+  fi
+}
+if [ "$OUTCOME" = qemu-exits-before-finalize ]; then
+  eval "real_$(declare -f link_lock)"
+  link_lock() {
+    real_link_lock "$@" || return 1
+    if [ -e "$T/seen-enable-lock" ] && [ ! -e "$T/killed-q" ]; then
+      touch "$T/killed-q"
+      local qp; qp=$(cat "$RUN_DIR/qemu.pid")
+      builtin kill -9 "$qp" 2>/dev/null || true
+      for _ in $(seq 50); do [ -d "/proc/$qp" ] || break; command sleep 0.02; done
+    fi
+    touch "$T/seen-enable-lock"
+  }
+elif [ "$OUTCOME" = lock-lost-before-unhold ]; then
+  eval "real_$(declare -f leak_unhold)"
+  leak_unhold() { rm -f "$RUN_DIR/link.lock"; real_leak_unhold; }
+elif [ "$OUTCOME" = unhold-rename-fails ]; then
+  mv() { case "$*" in *"$RUN_DIR/gen") return 1 ;; esac; command mv "$@"; }
+elif [ "$OUTCOME" = unhold-release-fails ]; then
+  rm() { [ "$*" != "-f $STATE/leak" ] || return 1; command rm "$@"; }
+fi
+rc=0; (desktop_start) >/dev/null 2>"$T/err" || rc=$?
+echo "rc=$rc"
+echo "HOLD_STATE=$([ -e "$STATE/leak" ] && echo kept || echo gone)"
+echo "HOLD_RUN=$([ -e "$RUN_DIR/leak" ] && echo kept || echo gone)"
+echo "STOP_STATE=$([ -e "$STATE/stopped" ] && echo kept || echo gone)"
+echo "STOP_RUN=$([ -e "$RUN_DIR/stopped" ] && echo kept || echo gone)"
+echo "GEN=$(cat "$RUN_DIR/gen")"
+cat "$T/calls"
+"""
+    )
+    out = _ok(_desktop(body, outcome)).splitlines()
+    if outcome == "qemu-confirmed":
+        assert out[:6] == [
+            "rc=0",
+            "HOLD_STATE=gone",
+            "HOLD_RUN=gone",
+            "STOP_STATE=gone",
+            "STOP_RUN=gone",
+            "GEN=4",
+        ], out
+        assert "systemctl enable hold=yes" in out, out
+        assert "systemctl start hold=no" in out, out
+        assert "guard_pass" in out, out
+    else:
+        assert out[0] == "rc=1", out
+        assert "HOLD_STATE=kept" in out and "HOLD_RUN=kept" in out, out
+        assert "GEN=3" in out, out
+        assert "guard_pass" not in out, out
+        if outcome != "lock-lost-before-unhold":
+            assert "STOP_STATE=kept" in out and "STOP_RUN=kept" in out, out
+            assert "systemctl disable hold=yes" in out, out
+
+
+@pytest.mark.parametrize("retry_mode", ["recover-wrapper", "finish-removal"])
+def test_undo_keeps_and_reports_wrapper_backup_when_restore_fails_and_retry_recovers(retry_mode):
+    # Finding 4915722639: when $BIN cannot be removed AND restoring $WRAPPER
+    # from $WRAPPER.keep fails, cleanup MUST retain and report $WRAPPER.keep
+    # rather than deleting it. A subsequent retry either recovers $WRAPPER from
+    # the backup (if $BIN still cannot be removed) or finishes removing both.
+    r = _remove_run(
+        _ENTRY_POINTS
+        + r"""
+touch "$T/deny-bin" "$T/deny-restore"
+mv() {
+  if [ -e "$T/deny-restore" ] && [ "${*: -1}" = "$WRAPPER" ]; then return 1; fi
+  command mv "$@"
+}
+""",
+        after=r"""
+[ -e "$WRAPPER" ] && echo "R1_WRAPPER=yes" || echo "R1_WRAPPER=no"
+[ -f "$WRAPPER.keep" ] && cmp -s "$WRAPPER.keep" "$T/wrapper.orig" && echo "R1_KEEP=intact" || echo "R1_KEEP=lost"
+grep -q "backup kept at $WRAPPER.keep" "$T/err" && echo "R1_WARNED=yes" || echo "R1_WARNED=no"
+rm -f "$T/deny-restore"
+if [ "$RETRY_MODE" = finish-removal ]; then rm -f "$T/deny-bin"; fi
+rc2=0; (cmd_remove --yes --json) >"$T/out2" 2>"$T/err2" || rc2=$?
+echo "RC2=$rc2"
+echo "OUT2=$(cat "$T/out2")"
+[ -f "$WRAPPER" ] && cmp -s "$WRAPPER" "$T/wrapper.orig" && echo "R2_WRAPPER=restored" || echo "R2_WRAPPER=absent"
+[ -e "$WRAPPER.keep" ] && echo "R2_KEEP=yes" || echo "R2_KEEP=no"
+[ -e "$BIN" ] && echo "R2_BIN=yes" || echo "R2_BIN=no"
+[ -e "$DESKTOP_DIR" ] && echo "R2_DESKTOP=yes" || echo "R2_DESKTOP=no"
+""",
+        RETRY_MODE=retry_mode,
+    )
+    lines = r["lines"]
+    assert "RC=1" in lines, lines
+    assert "R1_WRAPPER=no" in lines, lines
+    assert "R1_KEEP=intact" in lines, lines
+    assert "R1_WARNED=yes" in lines, lines
+    assert any(item.endswith("wrapper.keep") for item in r["json"]["left"]), r["json"]
+    out2 = json.loads(next(ln[5:] for ln in lines if ln.startswith("OUT2=")))
+    if retry_mode == "recover-wrapper":
+        assert "RC2=1" in lines, lines
+        assert "R2_WRAPPER=restored" in lines, lines
+        assert "R2_KEEP=no" in lines, lines
+        assert "R2_BIN=yes" in lines and "R2_DESKTOP=yes" in lines, lines
+        assert not any(item.endswith("wrapper.keep") for item in out2["left"]), out2
+    else:
+        assert "RC2=0" in lines, lines
+        assert out2["left"] == [], out2
+        assert "R2_WRAPPER=absent" in lines and "R2_KEEP=no" in lines, lines
+        assert "R2_BIN=no" in lines and "R2_DESKTOP=no" in lines, lines
+
+
+@pytest.mark.parametrize("fail", ["bin-is-dir", "stage-conf-fails", "put-command-fails", "commit-conf-fails"])
+def test_install_publish_transition_failures_never_publish_conf(fail):
+    # Finding 4915722609 + transition primitive: failure at any step of
+    # install_publish leaves $CONF unpublished and cleans up staged files.
+    body = r"""
+FAIL=$1
+DESKTOP=0
+mkdir -p "$CONF_DIR" "$STATE"
+self_file() { echo "$CPVM_SCRIPT"; }
+write_conf() { echo "CPVM_HOME=$STATE"; }
+case "$FAIL" in
+  bin-is-dir) mkdir "$BIN" ;;
+  stage-conf-fails) mkdir "$CONF" ;;
+  put-command-fails) put_command() { return 1; } ;;
+  commit-conf-fails) mv() { return 1; } ;;
+esac
+rc=0; (state_transition _install_publish_prepare _install_publish_commit "" _install_publish_rollback) 2>/dev/null || rc=$?
+echo "rc=$rc"
+[ -f "$CONF" ] && echo "CONF=file" || echo "CONF=absent"
+echo "STAGE_LEFT=$(find "$CONF_DIR" -name '*.new' 2>/dev/null | wc -l | tr -d ' ')"
+"""
+    out = _ok(_desktop(body, fail, env={"CPVM_SCRIPT": str(SCRIPT)})).splitlines()
+    assert out == ["rc=1", "CONF=absent", "STAGE_LEFT=0"], out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@pytest.mark.parametrize(
+    "case",
+    [
+        "proc-gone",
+        "start-time-changed",
+        "start-time-unreadable",
+        "pid-unreadable-during-wait",
+        "pid-file-unreadable",
+        "pgrep-missing",
+    ],
+)
+def test_direct_shutdown_and_guest_stop_prove_exit_by_proc_or_start_time(case):
+    # Finding 4915722584 + Rules 2 & 3: direct `cashpilot-vm shutdown` returns
+    # 0 ONLY when QEMU exit is proven (/proc/<pid> gone or field-22 start time
+    # changed). Unreadable PID, unreadable start time, or missing pgrep fail
+    # closed with exit 2 and never signal an unconfirmed process.
+    body = (
+        'trap \'for q in $(cat "$T/stand-ins" 2>/dev/null); do builtin kill -9 "$q" 2>/dev/null || true; done; rm -rf "$T"\' EXIT\n'
+        + 'need_root() { :; }; load_conf() { :; }; call() { echo "$*" >>"$T/calls"; }\n'
+        + 'eval "guard_$(declare -f kill)"\n'
+        + 'kill() { call "kill $*"; guard_kill "$@"; }\n'
+        + 'sleep() { call "sleep $*"; command sleep 0.01; }\n'
+        + _STAND_IN_QEMU
+        + r"""
+CASE=$1
+P=$(stand_in)
+echo "$P" >"$RUN_DIR/qemu.pid"
+echo "TARGET=$P"
+case "$CASE" in
+  proc-gone)
+    guest_ssh() { builtin kill -9 "$P" 2>/dev/null || true; for _ in $(seq 50); do [ -d "/proc/$P" ] || break; command sleep 0.02; done; return 0; } ;;
+  start-time-changed)
+    eval "real_$(declare -f proc_id)"
+    guest_ssh() { touch "$T/reused"; return 1; }
+    proc_id() {
+      if [ -e "$T/reused" ] && [ "$1" = "$P" ]; then echo "$P 999999999"; else real_proc_id "$@"; fi
+    } ;;
+  start-time-unreadable)
+    eval "real_$(declare -f proc_id)"
+    guest_ssh() { touch "$T/no-stat"; return 1; }
+    proc_id() {
+      if [ -e "$T/no-stat" ] && [ "$1" = "$P" ]; then return 1; else real_proc_id "$@"; fi
+    } ;;
+  pid-unreadable-during-wait)
+    guest_ssh() { touch "$T/blind"; return 1; }
+    readlink() { if [ -e "$T/blind" ] && [ "$1" = "/proc/$P/exe" ]; then return 1; else command readlink "$@"; fi; } ;;
+  pid-file-unreadable)
+    guest_ssh() { return 1; }
+    cat() { if [ "$1" = "$RUN_DIR/qemu.pid" ]; then return 1; else command cat "$@"; fi; } ;;
+  pgrep-missing)
+    rm -f "$RUN_DIR/qemu.pid"
+    pgrep() { return 127; }
+    guest_ssh() { return 1; } ;;
+esac
+rc=0; (main shutdown) >/dev/null 2>"$T/err" || rc=$?
+echo "RC=$rc"
+[ ! -f "$T/calls" ] || sed 's/^/CALL /' "$T/calls"
+"""
+    )
+    out = _ok(_desktop(body, case)).splitlines()
+    calls = [ln[5:] for ln in out if ln.startswith("CALL ")]
+    if case in ("proc-gone", "start-time-changed"):
+        assert "RC=0" in out, out
+        assert not any(c.startswith("kill ") for c in calls), calls
+    else:
+        assert "RC=2" in out, out
+        assert not any(c.startswith("kill ") for c in calls), calls
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+def test_undo_with_missing_pgrep_and_live_pidfile_keeps_fence_even_if_ledger_says_fw_never_started():
+    # Finding 4915722651: exact exploit reproduction. Even when
+    # HOST_FW_NEVER_STARTED=1 and tap reads down, a missing pgrep MUST NOT let
+    # guest_in_ns / link_cut pass and drop host firewall rules while a live
+    # QEMU is in qemu.pid.
+    r = _remove_run(
+        r"""
+mkdir -p "$T/units" "$DESKTOP_DIR" "$T/state/cashpilot-vm" "$RUN_DIR"; STATE=$T/state/cashpilot-vm
+touch "$WRAPPER" "$BIN"
+DESKTOP=1 OWNER_UID=1000 INSTALL_ID=0123456789abcdef0123456789abcdef INSTALL_PHASE=installing INSTALL_STEP=packages NET_BASE=10.213.0
+L_USER_CREATED=false; L_HOST_FW_STARTED=false; write_install_json
+DESKTOP=0
+"""
+        + _STAND_IN_QEMU
+        + r"""
+Q=$(stand_in); echo "$Q" >"$RUN_DIR/qemu.pid"
+tap_state() { echo down; }
+has() { [ "$1" = firewall-cmd ] || [ "$1" = iptables-save ]; }
+pgrep() { return 127; }
+host_rules_remove() { call host_rules_remove; }
+""",
+        after=_STAND_IN_GONE,
+    )
+    lines = r["lines"]
+    assert "RC=1" in lines, lines
+    assert "CALL host_rules_remove" not in lines, lines
+    assert {"HAVE wrapper", "HAVE bin", "HAVE desktop"} <= set(lines), lines
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@pytest.mark.parametrize("has_record", [True, False])
+def test_guest_run_records_launch_uid_and_undo_catches_guest_after_account_uid_change(has_record):
+    # Additional finding at :750-751: guest_run records $RUN_DIR/qemu.uid. If
+    # cashpilot-vm's UID changes while QEMU runs:
+    # - with the record: QEMU is still classified as ours (0) and signalled/kept.
+    # - without the record: differing unmapped UID is classified as unknown (2),
+    #   status reports unknown (never stopped), and Undo keeps the fence.
+    body = (
+        'trap \'for q in $(cat "$T/stand-ins" 2>/dev/null); do builtin kill -9 "$q" 2>/dev/null || true; done; rm -rf "$T"\' EXIT\n'
+        + _STAND_IN_QEMU
+        + r"""
+HAS_REC=$1
+echo "cashpilot-vm:x:990:990::/:/bin/false" >"$PASSWD_FILE"
+getent() { return 2; }
+# Step 1: verify guest_run writes $RUN_DIR/qemu.uid (990) before launching QEMU.
+mkdir -p "$T/bin"; printf '#!/bin/sh\nexit 0\n' >"$T/bin/ip"; chmod +x "$T/bin/ip"
+PATH="$T/bin:$PATH"
+load_conf() { :; }; qemu_bin() { echo qemu; }; ns_exists() { :; }; ns_ready() { :; }; chown() { :; }
+qemu_args() { printf '%s\0' -name cashpilot-vm; }; tap_state() { echo down; }
+(guest_run) 2>/dev/null
+echo "RECORDED=$(cat "$RUN_DIR/qemu.uid" 2>/dev/null || echo missing)"
+# Step 2: stand-in runs as launch UID 990, then cashpilot-vm's UID changes to 99999.
+Q=$(stand_in); echo "$Q" >"$RUN_DIR/qemu.pid"
+proc_real_uid() { echo 990; }
+echo "cashpilot-vm:x:99999:99999::/:/bin/false" >"$PASSWD_FILE"
+if [ "$HAS_REC" = no ]; then rm -f "$RUN_DIR/qemu.uid"; fi
+prc=0; guest_pidfile_proc "$Q" || prc=$?
+echo "PROC_RC=$prc"
+WORKER_NAME=w HOST_WORKER=hw VM_RAM_MB=2048 OWNER_UID=1000
+tap_up() { return 1; }
+cmd_status --json
+"""
+    )
+    out = _ok(_desktop(body, "yes" if has_record else "no")).splitlines()
+    assert out[0] == "RECORDED=990", out
+    status = json.loads(out[2])
+    if has_record:
+        assert out[1] == "PROC_RC=0", out
+        assert status["guest"] == "running", status
+    else:
+        assert out[1] == "PROC_RC=2", out
+        assert status["guest"] == "unknown", status
+
+
+@needs_flock
+@pytest.mark.parametrize(
+    "fail", ["lock-lost", "stage-rules-fails", "stage-golden-fails", "rename-golden-fails", "rename-rules-fails"]
+)
+def test_fence_rewrite_transition_failure_injection(fail):
+    # Fence rewrite transition (guard_check): inject failure at lock-lost,
+    # staging write, and rename; previous fence stays intact (before commit),
+    # no .new staging files remain, and guest never connects.
+    body = r"""
+FAIL=$1; CALLS=$(mktemp)
+load_conf() { :; }; CONF=$(mktemp); GUARD_LOCKED=1; DESKTOP=0
+ns_ready() { :; }; log() { :; }; host_rules_ensure() { :; }
+render_ns_rules() { echo new-rules; }
+echo old-rules >"$STATE/fence.rules"; echo old-golden >"$STATE/fence.golden"
+link_connect() { echo connect >>"$CALLS"; }
+apply_ns_rules() {
+  if [ "$FAIL" = lock-lost ]; then rm -f "$RUN_DIR/link.lock"; fi
+  return 0
+}
+ns_filter_matches() { echo new-filter; }; ns_base_ok() { :; }; ns_fingerprint() { echo new-live; }
+guard_fail() { echo "fail:$1" >>"$CALLS"; }
+case "$FAIL" in
+  stage-rules-fails) mkdir "$STATE/fence.rules.new" ;;
+  stage-golden-fails) mkdir "$STATE/fence.golden.new" ;;
+  rename-golden-fails) mv() { case "$*" in *fence.golden.new*) return 1 ;; esac; command mv "$@"; } ;;
+  rename-rules-fails) mv() { case "$*" in *fence.rules.new*) return 1 ;; esac; command mv "$@"; } ;;
+esac
+# Use real link_lock via link_cut stub so lock-lost is genuinely checked!
+link_cut() { link_lock && echo cut >>"$CALLS"; }
+rc=0; guard_pass || rc=$?
+echo "rc=$rc"
+echo "RULES=$(cat "$STATE/fence.rules")"
+echo "GOLDEN=$(cat "$STATE/fence.golden")"
+echo "CONNECTED=$(grep -cx connect "$CALLS" || true)"
+echo "NEW_FILES=$(find "$STATE" -maxdepth 1 -type f -name '*.new' | wc -l | tr -d ' ')"
+"""
+    out = _ok(_desktop(body, fail)).splitlines()
+    assert out[0] == "rc=1", out
+    assert "RULES=old-rules" in out, out
+    if fail != "rename-rules-fails":
+        assert "GOLDEN=old-golden" in out, out
+    assert "CONNECTED=0" in out, out
+    assert "NEW_FILES=0" in out, out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@needs_flock
+@pytest.mark.parametrize(
+    "fail",
+    [
+        "lock-lost",
+        "marker-stage-fails",
+        "marker-rename-fails",
+        "start-time-unreadable",
+        "pid-file-unreadable",
+        "pgrep-missing",
+        "start-time-changed",
+    ],
+)
+def test_desktop_stop_transition_failure_injection(fail):
+    # Desktop stop transition: fail closed on lock lost, marker stage/rename
+    # failure, unreadable start time, unreadable PID file, or missing pgrep;
+    # succeed when field-22 start time changed and no guest remains.
+    body = (
+        'trap \'for q in $(cat "$T/stand-ins" 2>/dev/null); do builtin kill -9 "$q" 2>/dev/null || true; done; rm -rf "$T"\' EXIT\n'
+        + _STAND_IN_QEMU
+        + r"""
+FAIL=$1
+log() { :; }; warn() { :; }; write_status() { :; }; nsx() { :; }; sleep() { :; }
+link_cut() { :; }
+systemctl() { [ "$1" != show ] || echo inactive; }
+case "$FAIL" in
+  lock-lost)
+    eval "real_$(declare -f state_stage)"
+    state_stage() { rm -f "$RUN_DIR/link.lock"; real_state_stage "$@"; } ;;
+  marker-stage-fails)
+    mkdir "$STATE/stopped" "$RUN_DIR/stopped" ;;
+  marker-rename-fails)
+    mv() { return 1; } ;;
+  start-time-unreadable)
+    P=$(stand_in); echo "$P" >"$RUN_DIR/qemu.pid"
+    eval "real_$(declare -f proc_id)"
+    systemctl() { [ "$1" = show ] && { touch "$T/no-stat"; echo inactive; } || true; }
+    proc_id() { if [ -e "$T/no-stat" ] && [ "$1" = "$P" ]; then return 1; else real_proc_id "$@"; fi; } ;;
+  pid-file-unreadable)
+    P=$(stand_in); echo "$P" >"$RUN_DIR/qemu.pid"
+    cat() { if [ "$1" = "$RUN_DIR/qemu.pid" ]; then return 1; else command cat "$@"; fi; } ;;
+  pgrep-missing)
+    pgrep() { return 127; } ;;
+  start-time-changed)
+    P=$(stand_in); echo "$P" >"$RUN_DIR/qemu.pid"
+    eval "real_$(declare -f proc_id)"
+    systemctl() { [ "$1" = show ] && { touch "$T/reused"; echo inactive; } || true; }
+    proc_id() { if [ -e "$T/reused" ] && [ "$1" = "$P" ]; then echo "$P 999999999"; else real_proc_id "$@"; fi; }
+    guest_pid() { [ ! -e "$T/reused" ] && echo "$P" || return 1; }
+    guest_qemu_pids() { [ ! -e "$T/reused" ] && echo "$P" || true; } ;;
+esac
+rc=0; desktop_stop || rc=$?
+echo "rc=$rc"
+"""
+    )
+    out = _ok(_desktop(body, fail)).splitlines()
+    want = "rc=0" if fail == "start-time-changed" else "rc=1"
+    assert out == [want], out
+
+
+@needs_flock
+@pytest.mark.parametrize("fail", ["lock-lost", "release-fails", "ok"])
+def test_net_down_transition_failure_injection(fail):
+    # net-down transition: refuses to drop $RUN_DIR/halted if lock is lost,
+    # fails honestly without claiming "marker is gone" if rm fails, and logs
+    # the marker-gone message only when actually removed under the lock.
+    body = r"""
+FAIL=$1; DESKTOP=0; is_unraid() { return 1; }; need_root() { :; }; load_conf() { :; }
+log() { echo "$*" >>"$T/log"; }
+touch "$RUN_DIR/halted"
+link_cut() {
+  link_lock || return 1
+  if [ "$FAIL" = lock-lost ]; then rm -f "$RUN_DIR/link.lock"; fi
+}
+if [ "$FAIL" = release-fails ]; then
+  rm() { [ "$*" != "-f $RUN_DIR/halted" ] || return 1; command rm "$@"; }
+fi
+rc=0; (main net-down) || rc=$?
+echo "rc=$rc"
+[ -e "$RUN_DIR/halted" ] && echo "HALTED=kept" || echo "HALTED=gone"
+grep -q "its marker is gone" "$T/log" 2>/dev/null && echo "SAID_GONE=yes" || echo "SAID_GONE=no"
+"""
+    out = _ok(_desktop(body, fail)).splitlines()
+    if fail == "ok":
+        assert out == ["rc=0", "HALTED=gone", "SAID_GONE=yes"], out
+    else:
+        assert out == ["rc=1", "HALTED=kept", "SAID_GONE=no"], out
