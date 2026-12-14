@@ -6,6 +6,7 @@ use cashpilot_config::{
     schema,
 };
 use std::fs;
+use syn::spanned::Spanned;
 
 const TRICKY: &[&str] = &[
     "http://user:hunter2@proxy",
@@ -118,11 +119,16 @@ struct Debugs {
     macros: Vec<String>,
     /// Debug impls for a target that is not a named type (a blanket impl).
     blanket: Vec<String>,
+    /// `use` items that rename `Debug` or `fmt`, with file and line.
+    renames: Vec<String>,
+    /// `#[path = ...]` modules and `include!` calls the walk cannot follow.
+    unwalked: Vec<String>,
     /// Every type defined, by module path.
     defined: std::collections::BTreeSet<String>,
 }
 
 struct Walker<'a> {
+    file: &'a str,
     module: Vec<String>,
     out: &'a mut Debugs,
 }
@@ -138,15 +144,7 @@ impl Walker<'_> {
     }
 
     fn derives_debug(&self, attrs: &[syn::Attribute]) -> bool {
-        attrs
-            .iter()
-            .filter(|a| a.path().is_ident("derive"))
-            .any(|a| {
-                a.parse_args_with(
-                    syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
-                )
-                .is_ok_and(|paths| paths.iter().any(|p| last(p) == "Debug"))
-            })
+        attrs.iter().any(|a| meta_derives_debug(&a.meta))
     }
 
     fn item(&mut self, attrs: &[syn::Attribute], ident: &syn::Ident) {
@@ -156,6 +154,77 @@ impl Walker<'_> {
             self.out.types.insert(name);
         }
     }
+
+    fn check_use_tree(&mut self, prefix: &mut Vec<String>, tree: &syn::UseTree) {
+        match tree {
+            syn::UseTree::Path(p) => {
+                prefix.push(p.ident.to_string());
+                self.check_use_tree(prefix, &p.tree);
+                prefix.pop();
+            }
+            syn::UseTree::Group(g) => {
+                for item in &g.items {
+                    self.check_use_tree(prefix, item);
+                }
+            }
+            syn::UseTree::Rename(r) => {
+                let ident = r.ident.to_string();
+                let is_debug = ident == "Debug";
+                let is_fmt = ident == "fmt"
+                    || (ident == "self" && prefix.last().is_some_and(|s| s == "fmt"));
+                if is_debug || is_fmt {
+                    let line = r.span().start().line;
+                    let orig = if ident == "self" {
+                        prefix.join("::")
+                    } else if prefix.is_empty() {
+                        ident
+                    } else {
+                        format!("{}::{ident}", prefix.join("::"))
+                    };
+                    self.out.renames.push(format!(
+                        "{}:{line}: renames `{orig}` as `{}`",
+                        self.file, r.rename
+                    ));
+                }
+            }
+            syn::UseTree::Name(_) | syn::UseTree::Glob(_) => {}
+        }
+    }
+}
+
+fn meta_derives_debug(meta: &syn::Meta) -> bool {
+    let syn::Meta::List(list) = meta else {
+        return false;
+    };
+    if list.path.is_ident("derive") {
+        list.parse_args_with(
+            syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
+        )
+        .is_ok_and(|paths| paths.iter().any(|p| last(p) == "Debug"))
+    } else if list.path.is_ident("cfg_attr") {
+        list.parse_args_with(
+            syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+        )
+        .is_ok_and(|metas| metas.iter().skip(1).any(meta_derives_debug))
+    } else {
+        false
+    }
+}
+
+fn meta_has_path_attr(meta: &syn::Meta) -> bool {
+    if meta.path().is_ident("path") {
+        return true;
+    }
+    if let syn::Meta::List(list) = meta
+        && list.path.is_ident("cfg_attr")
+    {
+        return list
+            .parse_args_with(
+                syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+            )
+            .is_ok_and(|metas| metas.iter().skip(1).any(meta_has_path_attr));
+    }
+    false
 }
 
 fn last(path: &syn::Path) -> String {
@@ -167,9 +236,23 @@ fn last(path: &syn::Path) -> String {
 
 impl<'ast> syn::visit::Visit<'ast> for Walker<'_> {
     fn visit_item_mod(&mut self, m: &'ast syn::ItemMod) {
+        for attr in &m.attrs {
+            if meta_has_path_attr(&attr.meta) {
+                let line = attr.span().start().line;
+                self.out.unwalked.push(format!(
+                    "{}:{line}: `#[path = ...]` on `mod {}`",
+                    self.file, m.ident
+                ));
+            }
+        }
         self.module.push(m.ident.to_string());
         syn::visit::visit_item_mod(self, m);
         self.module.pop();
+    }
+
+    fn visit_item_use(&mut self, i: &'ast syn::ItemUse) {
+        self.check_use_tree(&mut Vec::new(), &i.tree);
+        syn::visit::visit_item_use(self, i);
     }
 
     fn visit_item_struct(&mut self, i: &'ast syn::ItemStruct) {
@@ -234,6 +317,13 @@ impl<'ast> syn::visit::Visit<'ast> for Walker<'_> {
     }
 
     fn visit_macro(&mut self, m: &'ast syn::Macro) {
+        if last(&m.path) == "include" {
+            let line = m.path.span().start().line;
+            self.out.unwalked.push(format!(
+                "{}:{line}: `include!` pulls in source outside the walk",
+                self.file
+            ));
+        }
         if last(&m.path) == "opaque_debug" {
             let types = m
                 .parse_body_with(
@@ -256,30 +346,41 @@ impl<'ast> syn::visit::Visit<'ast> for Walker<'_> {
 }
 
 /// Parses one file as the module `module` and adds what it finds.
-fn discover(module: &[String], text: &str, out: &mut Debugs) {
-    let file = syn::parse_file(text).expect("the source parses");
+fn discover(file: &str, module: &[String], text: &str, out: &mut Debugs) {
+    let parsed = syn::parse_file(text).expect("the source parses");
     let mut walker = Walker {
+        file,
         module: module.to_vec(),
         out,
     };
-    syn::visit::Visit::visit_file(&mut walker, &file);
+    syn::visit::Visit::visit_file(&mut walker, &parsed);
 }
 
-/// Every `.rs` file under `dir`, with its module path (lib.rs is the root).
-fn sources(dir: &std::path::Path, module: &[String], out: &mut Vec<(Vec<String>, String)>) {
+/// Every `.rs` file under `dir`, with its relative path and module path (lib.rs is the root).
+fn sources(
+    root: &std::path::Path,
+    dir: &std::path::Path,
+    module: &[String],
+    out: &mut Vec<(String, Vec<String>, String)>,
+) {
     for entry in fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
         if path.is_dir() {
             let mut inner = module.to_vec();
             inner.push(stem);
-            sources(&path, &inner, out);
+            sources(root, &path, &inner, out);
         } else if path.extension().is_some_and(|e| e == "rs") {
             let mut inner = module.to_vec();
             if !matches!(stem.as_str(), "lib" | "main" | "mod") {
                 inner.push(stem);
             }
-            out.push((inner, fs::read_to_string(&path).unwrap()));
+            let rel = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            out.push((rel, inner, fs::read_to_string(&path).unwrap()));
         }
     }
 }
@@ -317,16 +418,23 @@ fn resolve(debugs: &Debugs, module: &str, name: &str) -> Result<String, String> 
 // impl counts.
 #[test]
 fn every_debug_type_is_swept_or_holds_no_environment_data() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
-    sources(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-        &[],
-        &mut files,
-    );
+    sources(&root, &root, &[], &mut files);
     let mut debugs = Debugs::default();
-    for (module, text) in &files {
-        discover(module, text, &mut debugs);
+    for (file, module, text) in &files {
+        discover(file, module, text, &mut debugs);
     }
+    assert!(
+        debugs.renames.is_empty(),
+        "Debug or fmt renames cannot be followed:\n{}",
+        debugs.renames.join("\n")
+    );
+    assert!(
+        debugs.unwalked.is_empty(),
+        "code outside the directory walk:\n{}",
+        debugs.unwalked.join("\n")
+    );
     assert!(
         debugs.blanket.is_empty(),
         "blanket Debug impls: {:?}",
@@ -394,7 +502,7 @@ fn the_debug_discovery_sees_every_shape() {
         fn f() { crate::opaque_debug!(Later, crate::m::Deep); }
     "#;
     let mut debugs = Debugs::default();
-    discover(&["planted".to_owned()], planted, &mut debugs);
+    discover("planted.rs", &["planted".to_owned()], planted, &mut debugs);
     for name in [
         "planted::A",
         "planted::B",
@@ -417,8 +525,143 @@ fn the_debug_discovery_sees_every_shape() {
         "impl<T: Send> fmt::Debug for T { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { Ok(()) } }",
     ] {
         let mut debugs = Debugs::default();
-        discover(&[], blanket, &mut debugs);
+        discover("planted.rs", &[], blanket, &mut debugs);
         assert_eq!(debugs.blanket.len(), 1, "{blanket}");
+    }
+}
+
+#[test]
+fn the_debug_discovery_sees_cfg_attr_derives() {
+    let planted = r#"
+        #[cfg_attr(test, derive(Debug))]
+        struct Plain;
+        #[cfg_attr(feature = "extra", derive(Clone, Debug, PartialEq))]
+        struct WithOthers;
+        #[cfg_attr(unix, derive(std::fmt::Debug))]
+        enum Qualified { A }
+        #[cfg_attr(a, cfg_attr(b, derive(Debug)))]
+        struct Nested;
+        #[cfg_attr(a, allow(dead_code), cfg_attr(b, allow(unused), derive(Clone, core::fmt::Debug)))]
+        union DeepNested { a: u8 }
+        #[cfg_attr(derive(Debug), allow(dead_code))]
+        struct PredicateOnly;
+        #[cfg_attr(unix, derive(Clone))]
+        struct NoDebug;
+    "#;
+    let mut debugs = Debugs::default();
+    discover("planted.rs", &["planted".to_owned()], planted, &mut debugs);
+    for name in [
+        "planted::Plain",
+        "planted::WithOthers",
+        "planted::Qualified",
+        "planted::Nested",
+        "planted::DeepNested",
+    ] {
+        assert!(debugs.types.contains(name), "missed {name}: {debugs:?}");
+    }
+    for name in ["planted::PredicateOnly", "planted::NoDebug"] {
+        assert!(
+            !debugs.types.contains(name),
+            "false positive {name}: {debugs:?}"
+        );
+    }
+}
+
+#[test]
+fn the_debug_discovery_refuses_debug_renames() {
+    for (planted, expected_loc) in [
+        (
+            "use std::fmt::Debug as D;\nstruct T;\nimpl D for T {}",
+            "planted.rs:1",
+        ),
+        (
+            "struct T;\nuse std::fmt::Debug as D;\n#[derive(D)]\nstruct U;",
+            "planted.rs:2",
+        ),
+        (
+            "use core::fmt::{self as f};\nstruct T;\nimpl f::Debug for T {}",
+            "planted.rs:1",
+        ),
+        ("use std::fmt as f;", "planted.rs:1"),
+        ("use core::fmt::{Display, Debug as D};", "planted.rs:1"),
+        ("mod m {\n    use std::fmt::Debug as D;\n}", "planted.rs:2"),
+    ] {
+        let mut debugs = Debugs::default();
+        discover("planted.rs", &[], planted, &mut debugs);
+        assert!(
+            debugs.renames.len() == 1 && debugs.renames[0].contains(expected_loc),
+            "expected rename at {expected_loc} for `{planted}`, got {:?}",
+            debugs.renames
+        );
+    }
+    for clean in [
+        "use std::fmt;",
+        "use std::fmt::Debug;",
+        "use std::io::Read as _;",
+        "use std::io::{self as io};",
+    ] {
+        let mut debugs = Debugs::default();
+        discover("planted.rs", &[], clean, &mut debugs);
+        assert!(
+            debugs.renames.is_empty(),
+            "false positive for `{clean}`: {:?}",
+            debugs.renames
+        );
+    }
+}
+
+#[test]
+fn the_debug_discovery_refuses_path_mods_and_include() {
+    for (planted, expected_loc, expected_kind) in [
+        (
+            "#[path = \"other.rs\"]\nmod hidden;",
+            "planted.rs:1",
+            "path",
+        ),
+        (
+            "#[cfg_attr(unix, path = \"unix.rs\")]\nmod platform;",
+            "planted.rs:1",
+            "path",
+        ),
+        (
+            "#[cfg_attr(a, cfg_attr(b, path = \"deep.rs\"))]\nmod deep;",
+            "planted.rs:1",
+            "path",
+        ),
+        ("include!(\"extra.rs\");", "planted.rs:1", "include!"),
+        (
+            "std::include!(concat!(env!(\"OUT_DIR\"), \"/gen.rs\"));",
+            "planted.rs:1",
+            "include!",
+        ),
+        (
+            "fn f() {\n    core::include!(\"body.rs\");\n}",
+            "planted.rs:2",
+            "include!",
+        ),
+    ] {
+        let mut debugs = Debugs::default();
+        discover("planted.rs", &[], planted, &mut debugs);
+        assert!(
+            debugs.unwalked.len() == 1
+                && debugs.unwalked[0].contains(expected_loc)
+                && debugs.unwalked[0].contains(expected_kind),
+            "expected {expected_kind} at {expected_loc} for `{planted}`, got {:?}",
+            debugs.unwalked
+        );
+    }
+    for clean in [
+        "const S: &str = include_str!(\"a.txt\");",
+        "const B: &[u8] = include_bytes!(\"a.bin\");",
+        "mod normal { struct A; }",
+    ] {
+        let mut debugs = Debugs::default();
+        discover("planted.rs", &[], clean, &mut debugs);
+        assert!(
+            debugs.unwalked.is_empty(),
+            "false positive for `{clean}`: {:?}",
+            debugs.unwalked
+        );
     }
 }
 
