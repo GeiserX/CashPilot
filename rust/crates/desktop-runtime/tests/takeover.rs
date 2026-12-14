@@ -1570,3 +1570,36 @@ fn item6_parse_errors_never_echo_secrets() {
         "native/state.json parse error leaked secret: {native_err}"
     );
 }
+
+#[test]
+fn item7_corrupt_native_state_is_tolerated_and_empty_manifest_is_rejected() {
+    // 1. Corrupt native/state.json is treated as empty (matching Go readRegistry) and does NOT block upgrade
+    let tmp = TempDir::new().unwrap();
+    let (_, keychain, _) = build_go_230_fixture(tmp.path());
+    fs::write(
+        tmp.path().join("native").join("state.json"),
+        b"{corrupt json",
+    )
+    .unwrap();
+    let helper = FakeHelper::default();
+    let env = BTreeMap::new();
+    let ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
+    assert_ne!(run_preflight(&ctx).exit_code, 1);
+    run_upgrade(&ctx).unwrap();
+
+    // 2. Empty manifest `{"version":"pre-3.0.0","files":{}}` is NEVER Complete
+    let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
+    fs::create_dir_all(&backup_dir).unwrap();
+    fs::write(
+        backup_dir.join(BACKUP_MANIFEST_FILE),
+        r#"{"version":"pre-3.0.0","files":{}}"#,
+    )
+    .unwrap();
+    assert!(
+        matches!(
+            inspect_pre_300_backup(tmp.path()),
+            BackupState::CorruptManifest(_)
+        ),
+        "empty manifest must NOT be treated as Complete"
+    );
+}

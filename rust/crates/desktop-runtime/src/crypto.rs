@@ -294,11 +294,18 @@ pub fn load_native_registry(app_dir: &Path) -> Result<Option<NativeRegistry>, St
     Ok(Some(reg))
 }
 
+/// Load `<appDir>/native/state.json`, treating missing OR corrupt JSON as an empty
+/// registry (matching Go's `NativeProcessProvider.readRegistry()`).
+pub fn load_native_registry_or_empty(app_dir: &Path) -> NativeRegistry {
+    load_native_registry(app_dir)
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
 /// Returns true if `<appDir>/native/state.json` contains any non-empty `envEnc` ciphertext.
 pub fn native_state_has_ciphertext(app_dir: &Path) -> Result<bool, String> {
-    let Some(reg) = load_native_registry(app_dir)? else {
-        return Ok(false);
-    };
+    let reg = load_native_registry_or_empty(app_dir);
     Ok(reg.entries.values().any(|entry| {
         entry
             .env_enc

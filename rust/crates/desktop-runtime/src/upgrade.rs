@@ -17,7 +17,7 @@ use crate::client_id::{ClientIdentity, device_hostname};
 use crate::config::{
     CarryOverEvent, carry_over_env_into_config, detect_desktop_1x, load_config, save_config,
 };
-use crate::crypto::{load_native_registry, write_private_atomic};
+use crate::crypto::{load_native_registry_or_empty, write_private_atomic};
 use crate::helper::{
     DEFAULT_STOP_POLL, DEFAULT_STOP_TIMEOUT, HelperManager, clear_takeover_handoff_marker,
     helper_args, stop_legacy_helper_if_needed,
@@ -185,6 +185,21 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
             ));
         }
     };
+    if manifest.files.is_empty() {
+        return BackupState::CorruptManifest(format!(
+            "pre-3.0.0 backup manifest {} lists no files; refusing to treat an empty manifest as complete",
+            manifest_path.display()
+        ));
+    }
+    let db_rel = format!("data/{DATABASE_NAME}");
+    for required in ["config.json", db_rel.as_str()] {
+        if app_dir.join(required).is_file() && !manifest.files.contains_key(required) {
+            return BackupState::CorruptManifest(format!(
+                "pre-3.0.0 backup manifest {} is missing required file {required}; refusing to overwrite an existing backup",
+                manifest_path.display()
+            ));
+        }
+    }
     for (rel, expected_hash) in &manifest.files {
         let file_path = backup_dir.join(rel);
         match sha256_file(&file_path) {
@@ -289,15 +304,8 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
         }
     }
 
-    // 3. Validate native/state.json (Go's real {"entries": {...}} shape, M2).
-    if let Err(err) = load_native_registry(ctx.app_dir) {
-        refused = true;
-        findings.push(CheckFinding {
-            level: "refuse".to_owned(),
-            code: "invalid_native_state".to_owned(),
-            message: err,
-        });
-    }
+    // 3. Tolerate corrupt native/state.json as empty (matching Go readRegistry(), Item 7).
+    let _ = load_native_registry_or_empty(ctx.app_dir);
 
     // 4. Inspect DB ciphertext (all ENCRYPTED_COLUMNS) + native/state.json envEnc + keychain no-mint rule (C2, M3).
     let db_path = ctx.app_dir.join("data").join(DATABASE_NAME);
@@ -498,8 +506,8 @@ fn run_upgrade_locked(
     let _resolved_key = resolve_master_key(ctx.keychain, ctx.app_dir, has_ciphertext, true)
         .map_err(|e| e.to_string())?;
 
-    // Step 5d: Validate native/state.json in Go's real format and preserve it plaintext (M2 lead decision: no envEnc).
-    let _ = load_native_registry(ctx.app_dir)?;
+    // Step 5d: Preserve native/state.json plaintext (M2 lead decision: no envEnc; corrupt treated as empty).
+    let _ = load_native_registry_or_empty(ctx.app_dir);
 
     // Step 5e: Initialize persisted UUID `data/.client_id` using `cfg_existed || db_existed` (M4).
     let client_id_existed = ClientIdentity::file_path(ctx.app_dir).exists();

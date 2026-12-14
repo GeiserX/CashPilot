@@ -665,13 +665,7 @@ impl HelperManager for OsHelperManager {
 }
 
 #[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
 fn current_uid_string() -> String {
-    Command::new("id")
-        .arg("-u")
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "501".to_owned())
+    unsafe { libc::getuid() }.to_string()
 }

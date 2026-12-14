@@ -12,7 +12,7 @@
 //! - Validates `safe_data_dir_for_delete` BEFORE deleting keychain secrets or the folder (Minor 1 & 2).
 //! - Never removes the Secure VM data folder.
 
-use crate::crypto::{NativeRegistryEntry, load_native_registry};
+use crate::crypto::{NativeRegistryEntry, load_native_registry_or_empty};
 use crate::helper::HelperManager;
 use crate::keychain::{KeychainBackend, delete_all_keychain_secrets};
 use crate::paths::safe_data_dir_for_delete;
@@ -377,44 +377,43 @@ pub fn remove_native_earners_with_hooks(
     let mut notes = Vec::new();
     let mut errors = Vec::new();
 
-    if let Some(reg) = load_native_registry(app_dir)? {
-        for (slug, entry) in &reg.entries {
-            if entry.pid > 0 {
-                if entry_is_ours(entry, hooks) {
-                    if let Err(e) = hooks.stop_native_process(slug, entry.pid) {
-                        errors.push(format!("{slug} (stop): {e}"));
-                        continue;
-                    }
-                } else {
+    let reg = load_native_registry_or_empty(app_dir);
+    for (slug, entry) in &reg.entries {
+        if entry.pid > 0 {
+            if entry_is_ours(entry, hooks) {
+                if let Err(e) = hooks.stop_native_process(slug, entry.pid) {
+                    errors.push(format!("{slug} (stop): {e}"));
+                    continue;
+                }
+            } else {
+                notes.push(format!(
+                    "Skipped PID {} for native earner {slug} (process identity did not match).",
+                    entry.pid
+                ));
+            }
+        }
+        if !entry.firewall_block.is_empty() {
+            match hooks.remove_native_firewall(slug, &entry.bin_path) {
+                Ok(FirewallRemoval::Removed(_)) => {}
+                Ok(FirewallRemoval::NotFound(rule)) => {
                     notes.push(format!(
-                        "Skipped PID {} for native earner {slug} (process identity did not match).",
-                        entry.pid
+                        "Expected firewall rule was not found (no rules matched): {rule}"
                     ));
                 }
-            }
-            if !entry.firewall_block.is_empty() {
-                match hooks.remove_native_firewall(slug, &entry.bin_path) {
-                    Ok(FirewallRemoval::Removed(_)) => {}
-                    Ok(FirewallRemoval::NotFound(rule)) => {
-                        notes.push(format!(
-                            "Expected firewall rule was not found (no rules matched): {rule}"
-                        ));
-                    }
-                    Err(e) => {
-                        errors.push(format!("{slug} (firewall): {e}"));
-                        continue;
-                    }
+                Err(e) => {
+                    errors.push(format!("{slug} (firewall): {e}"));
+                    continue;
                 }
             }
-            let slug_dir = native_dir.join(slug);
-            if slug_dir.exists()
-                && let Err(e) = hooks.remove_dir_all(&slug_dir)
-            {
-                errors.push(format!("{slug} (delete): {e}"));
-                continue;
-            }
-            removed.push(slug.clone());
         }
+        let slug_dir = native_dir.join(slug);
+        if slug_dir.exists()
+            && let Err(e) = hooks.remove_dir_all(&slug_dir)
+        {
+            errors.push(format!("{slug} (delete): {e}"));
+            continue;
+        }
+        removed.push(slug.clone());
     }
 
     if errors.is_empty() {
