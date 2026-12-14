@@ -1121,12 +1121,16 @@ CASHPILOT_WORKER_NAME=server-name</code>
     if (!iso || !iso.mode) return '';
     const fence = iso.fence || {};
     const outside = iso.earners_outside || [];
+    const restarting = iso.earners_outside_restarting || [];
     const stopped = iso.earners_outside_stopped || [];
-    // A redeploy starts the container, so the switch leaves stopped earners
-    // where they are; they move the next time they are deployed.
-    const stoppedNote = stopped.length
+    // A redeploy starts the container, so the switch leaves stopped and
+    // restarting earners where they are; they move the next time they are
+    // deployed. A restarting one is not stopped, so it gets its own note.
+    const stoppedNote = (restarting.length
+      ? ` <span class="muted">${t('fleet.fence.restarting', { names: esc(restarting.join(', ')) })}</span>`
+      : '') + (stopped.length
       ? ` <span class="muted">${t('fleet.fence.stopped', { names: esc(stopped.join(', ')) })}</span>`
-      : '';
+      : '');
     const canSwitch = _isOwner && (sysInfo.features || []).includes('isolation_default');
     const button = (text) => canSwitch && !(sw && sw.busy)
       ? ` <button class="btn btn-primary btn-sm btn-fence-on" data-worker-id="${w.id}" data-worker-name="${esc(w.name)}">${text}</button>`
@@ -1140,14 +1144,14 @@ CASHPILOT_WORKER_NAME=server-name</code>
       line = `<span class="text-fail">${t('fleet.fence.failed', { error: esc(fence.error || t('fleet.fence.unknown_error')) })}</span>`;
     } else if (iso.mode === 'on' && outside.length) {
       line = `<span class="text-warn">${t('fleet.fence.outside', { names: esc(outside.join(', ')) })}</span>${button(t('fleet.fence.move'))}${stoppedNote}`;
-    } else if (iso.mode === 'on' && stopped.length) {
+    } else if (iso.mode === 'on' && (restarting.length || stopped.length)) {
       line = stoppedNote.trim();
-    } else if (iso.mode === 'operator' && (outside.length || stopped.length)) {
+    } else if (iso.mode === 'operator' && (outside.length || restarting.length || stopped.length)) {
       // The operator's network carries their own rules, so there is no switch
       // to offer (the worker refuses it): a redeploy is what moves each one,
-      // stopped or not, so stopped ones alone still get the warning. The
-      // stopped note says which are stopped and that each moves when next deployed.
-      const names = outside.length ? outside : stopped;
+      // running or not, so restarting or stopped ones alone still get the
+      // warning. Their notes say which and that each moves when next deployed.
+      const names = outside.length ? outside : [...restarting, ...stopped];
       line = `<span class="text-warn">${t('fleet.fence.outside_operator', { network: esc(iso.network || ''), names: esc(names.join(', ')) })}</span>${stoppedNote}`;
     } else if (iso.mode === 'off' && outside.length === 0 && fence.state === 'reduced') {
       line = `<span class="muted">${t('fleet.fence.off')}</span>`;

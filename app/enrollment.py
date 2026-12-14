@@ -195,7 +195,7 @@ def build_command(
         # Compose names the project after the folder, so a worker installed in
         # another cashpilot-worker folder would be recreated with this .env.
         "if docker container inspect cashpilot-worker >/dev/null 2>&1; then",
-        "  echo 'CashPilot: a worker already runs on this server.' >&2; exit 1",
+        "  echo 'CashPilotClub: a worker already runs on this server.' >&2; exit 1",
         "fi",
     ]
     if managed:
@@ -203,7 +203,7 @@ def build_command(
         # in the path would change its meaning. Stop before anything is written.
         lines += [
             'case "$PWD" in *[!A-Za-z0-9/._-]*)',
-            "  echo 'CashPilot: run this in a folder whose path has only letters, digits and / . _ -' >&2; exit 1;;",
+            "  echo 'CashPilotClub: run this in a folder whose path has only letters, digits and / . _ -' >&2; exit 1;;",
             "esac",
         ]
     lines += [

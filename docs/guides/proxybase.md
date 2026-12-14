@@ -16,8 +16,6 @@ ProxyBase is a bandwidth-sharing platform that pays users in cryptocurrency for 
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $5 (estimate) |
-| Per | device |
 | Minimum payout | $0.20 |
 | Payout frequency | On request |
 | Payment methods | Crypto |

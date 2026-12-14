@@ -92,7 +92,7 @@ Mở [http://localhost:8080](http://localhost:8080) trong trình duyệt. Vì ch
 
 ### 3. Xem danh mục dịch vụ { #3-browse-the-service-catalog }
 
-Trang **Catalog** (Danh mục) liệt kê mọi dịch vụ cùng các nền tảng, mức ước tính hằng tháng và những gì nó cần (IP dân cư, GPU). Lọc theo nhóm (**Bandwidth** (Băng thông), **DePIN** (DePIN), **Storage** (Lưu trữ), **Compute** (Điện toán), **Mining** (Đào coin), **Sensors** (Cảm biến)) hoặc tìm theo tên. **Add** (Thêm) mở trình hướng dẫn cài đặt cho dịch vụ đó, **Details** (Chi tiết) hiển thị mô tả, các khoản thanh toán và rủi ro khi triển khai, còn các dịch vụ không chạy trong Docker có liên kết **Visit** (Truy cập) thay thế.
+Trang **Catalog** (Danh mục) liệt kê mọi dịch vụ cùng các nền tảng và những gì nó cần (IP dân cư, GPU). Lọc theo nhóm (**Bandwidth** (Băng thông), **DePIN** (DePIN), **Storage** (Lưu trữ), **Compute** (Điện toán), **Mining** (Đào coin), **Sensors** (Cảm biến)) hoặc tìm theo tên. **Add** (Thêm) mở trình hướng dẫn cài đặt cho dịch vụ đó, **Details** (Chi tiết) hiển thị mô tả, các khoản thanh toán và rủi ro khi triển khai, còn các dịch vụ không chạy trong Docker có liên kết **Visit** (Truy cập) thay thế.
 
 Có hai loại dịch vụ cần xem kỹ trước: các dịch vụ chỉ trả tiền sau khi bạn khóa một khoản stake token, như Anyone Protocol, Sia và Flux, và các relay công khai IP của bạn, điều có thể làm giảm số tiền các ứng dụng băng thông dân cư trả cho bạn. Xem [Kiểm tra hai điều trước khi triển khai](guides/index.md).
 

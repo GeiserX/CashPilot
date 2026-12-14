@@ -9,7 +9,7 @@ Dienste zum Teilen von Bandbreite leiten in der Regel legitimen Verkehr (Marktfo
 
 **Wie viel kann ich verdienen?**
 
-Die Einnahmen schwanken stark je nach Standort, Internetanbieter, Anzahl der Geräte und den Diensten, die du betreibst. Das Dashboard verfolgt deine tatsächlichen Einnahmen über die Zeit, damit du deine Einrichtung optimieren kannst. Als grobe Orientierung, nicht als Versprechen: Ein Heimserver mit 10 bis 15 Diensten bringt etwa $30 bis $100 im Monat, und es kann weniger sein, bis hin zu null. Mehr Server oder GPU-Rechenleistung kommen noch hinzu.
+Die Einnahmen schwanken stark je nach Standort, Internetanbieter, Anzahl der Geräte und den Diensten, die du betreibst. Das Dashboard verfolgt deine tatsächlichen Einnahmen über die Zeit, damit du deine Einrichtung optimieren kannst.
 
 **Kann ich das auf einem VPS oder Cloud-Server betreiben?**
 

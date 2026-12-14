@@ -69,22 +69,9 @@ It answers:
 | `403` | this worker is not fully enrolled yet; send a heartbeat first, then retry |
 | `422` | The body contains an invalid reading or more than 2000 readings. Each date must be a real `YYYY-MM-DD` day on or before today in UTC. The `balance` and any supplied `fx_rate_usd` must be finite. |
 
-Three things about it are deliberate:
-
-- **Each client's readings are stored under their own source, not merged with the
-  server's.** Earnings are clamped deltas between consecutive readings of the same
-  balance, so interleaving two samplers of one account makes every apparent drop
-  clamp to zero and understates the total. Separate series are differenced
-  separately and then summed.
-- **The source is taken from the authenticated worker, never from the request
-  body.** Otherwise any enrolled client could write into another's history, or
-  into the server's own.
-- **Only a fully enrolled worker may import.** A caller still presenting the
-  shared enrollment key gets `403` with instructions to heartbeat first: every
-  worker holds that key, and this writes durable money data.
-
-Re-sending the same day updates it rather than appending, so a retried or
-repeated import is safe.
+The server stores each authenticated source separately. Only an owner can
+link accounts. A worker cannot select a canonical account or supply another
+source. A shared enrollment key cannot import readings.
 
 `date` must be `YYYY-MM-DD` and a real calendar day. It is not free text: both
 delta readers order by it, so a differently shaped date sorts into the wrong
@@ -100,6 +87,93 @@ misbehaves silently and the account total becomes `NaN`. They are rejected with
 
 Unknown slugs come back in `skipped` as a **distinct, sorted** list, so a year of
 one unrecognised platform is reported once rather than 400 times.
+
+### Mapping earnings accounts
+
+An account can have more than one observer. If two machines each report USD
+10, 11 and 12 for one provider, keeping the two accounts separate gives USD
+24 in current holdings and USD 4 earned. After the owner links the two
+observers for all history, those figures are USD 12 and USD 2. Matching
+amounts, dates or UUIDs never create a link.
+
+**Client contract.** A server that understands account IDs returns
+`"earnings_account_ids": true` at the top level of a successful heartbeat.
+Wait for this signal before importing tagged readings. Older servers can
+ignore unfamiliar fields. Each element of `readings` can include an
+`account_id`, for example `"f14ab15a-8876-471d-b7e5-2bb99e249f60"`. Generate a
+random lowercase UUID v4, persist it across restarts, and use a new one
+when switching accounts. Never derive it from a login, login hash, secret
+or address. Omit the field for historical rows whose identity is unknown.
+An invalid supplied ID rejects the batch. The import accepts only the
+worker's own key. The provider, authenticated source, local account ID and
+UTC date identify a reading. A later upload updates that day's close.
+`imported` includes accepted retries.
+
+**How readings count.** A tagged account starts independent of every other
+source. Legacy observations without an ID keep separate accruals per source
+and a single current snapshot per provider. On the latest UTC day, the
+untagged row with the highest database ID wins. When a source starts sending IDs,
+its older untagged balance stops contributing to current holdings. Historical
+accruals stay untouched. To continue an old series, review and link the
+legacy and tagged streams. The next login setting change on the server
+retires its old balance and starts a fresh stream. On token-only providers
+a credential replacement can also start a fresh stream. Compare the dates
+and IDs before linking it back.
+
+For each mapped account and UTC day, CashPilotClub uses the server observation
+first, then a running earnings counter if available, then a stable order of
+sources and account IDs. A fallback-only day can supply the balance. When a
+server counter resumes, the increase already counted during the gap is
+deducted. Accruals use differences in the same native unit, with drops
+clamped separately per account. A currency change starts a baseline. A
+missing price breaks the USD baseline. Native exports can still contain
+amounts with unknown USD value. Holdings in different currencies stay
+separate. A pooled balance cannot establish cashout eligibility.
+The payout progress response and each breakdown row's `cashout` object
+report `projection_balance`, the largest individual balance used to compare
+with the minimum. The displayed total still includes all accounts.
+
+If an observer separates and reports late, its first gain starts from the
+group's last reading before the effective date. The continuing group's
+later gains belong to that group alone. Retention keeps the opening
+reading for each retained interval, even if a different observer supplied it.
+
+Python workers return a persistent random ID for each managed service copy
+from `GET /api/node-earnings`. The server records the reporting worker and
+provider alongside its node observation. Individual nodes are additive
+components of the server account. Only the combined balance and cumulative
+counter enter account reconciliation. Old workers can omit the ID.
+
+**Owner API.** Use the dashboard's owner authentication for all three routes.
+
+1. `GET /api/earnings/accounts` returns `accounts` with a registry `id`,
+   `platform`, safe `source` label, local `account_id` (null for legacy),
+   `first_date`, `last_date`, `balance`, `currency`, current `canonical_id`
+   and any `pending_canonical_id` and `pending_date`.
+2. `POST /api/earnings/accounts/preview` takes
+   `{"ids":["<registry id>","<registry id>"],"scope":"history"}`.
+   Select all streams that belong together, up to 256 for one provider.
+   Selecting one gives it a separate account. Unselected streams keep
+   their rules. The read-only response contains a `token`, `effective_date`,
+   `before`, `after` and a `changes` array with the affected UTC days and
+   their before and after figures. Top-level figures cover this provider's
+   current `balances` by currency and retained `accrued_usd` and
+   `accrued_native`. Daily figures cover that day's readings and gains.
+   `unpriced` lists providers with missing prices, excluding points that have no USD price by design. USD totals exclude
+   unpriced intervals.
+3. To accept, POST the same selection with the returned `token` and
+   `"approve":true` to `/api/earnings/accounts/apply`. Success returns
+   `{"ok":true}`. A stale or reused token returns `409`. Preview again
+   after changes to the provider's readings, mappings, owner, UTC day or
+   selection, or after 15 minutes. Applying replaces the selected rules
+   atomically and keeps the original readings.
+
+Choose `"scope":"future"` for a rule starting tomorrow UTC. It leaves
+previous days and their exports unchanged and replaces any scheduled rule
+for the selection. A history decision replaces both historical and scheduled
+rules for those streams and includes later imports of older dates. Review
+the preview before applying, particularly for periods already exported.
+Changing a mapping cannot recover rows that have expired under retention.
 
 ## Setting Up the Fleet
 

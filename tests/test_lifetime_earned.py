@@ -228,6 +228,6 @@ def test_claim_figures_share_the_exclusive_minimums_unit():
     from pathlib import Path
 
     src = (Path(__file__).resolve().parents[1] / "app/static/js/app.js").read_text(encoding="utf-8")
-    assert "t('app.claim.balance_html', { amount: claimAmount(svc.balance) })" in src
+    assert "t('app.claim.balance_html', { amount: claimAmount(progressBalance) })" in src
     assert "t('app.claim.remaining', { amount: claimAmount(remaining) })" in src
     assert "co.min_amount_exclusive ? `&gt; ${claimAmount(minAmount)}`" in src

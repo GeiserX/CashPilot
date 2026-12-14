@@ -9,7 +9,7 @@ Les services de partage de bande passante font généralement passer par votre c
 
 **Combien puis-je gagner ?**
 
-Les gains varient beaucoup selon le lieu, le fournisseur d'accès, le nombre d'appareils et les services que vous faites tourner. Le tableau de bord suit vos gains réels dans le temps pour que vous puissiez optimiser votre installation. À titre indicatif, et sans aucune promesse, un serveur domestique qui fait tourner 10 à 15 services rapporte environ 30 à 100 $ par mois, et il peut rapporter moins, jusqu'à zéro. Davantage de serveurs, ou du calcul GPU, s'y ajoutent.
+Les gains varient beaucoup selon le lieu, le fournisseur d'accès, le nombre d'appareils et les services que vous faites tourner. Le tableau de bord suit vos gains réels dans le temps pour que vous puissiez optimiser votre installation.
 
 **Puis-je l'exécuter sur un VPS ou un serveur cloud ?**
 

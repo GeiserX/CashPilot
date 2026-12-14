@@ -93,7 +93,7 @@ MODE_LEGACY = "legacy"
 MODE_UNSUPPORTED = "unsupported"
 
 PODMAN_UNSUPPORTED = (
-    "CashPilot cannot fence earners off the LAN on Podman yet: its Docker-compatible API does not keep "
+    "CashPilotClub cannot fence earners off the LAN on Podman yet: its Docker-compatible API does not keep "
     "the network settings the fence relies on"
 )
 
@@ -630,6 +630,7 @@ _state: dict[str, Any] = {
     "network": None,
     "fence": {"state": "n/a", "backend": None, "error": "", "applied_at": None},
     "earners_outside": [],
+    "earners_outside_restarting": [],
     "earners_outside_stopped": [],
     # Fence-gated containers the guard holds stopped, by name, with the reason.
     "guard": {},
@@ -976,9 +977,9 @@ def ensure_network(client: Any) -> Any:
     if other is not None and getattr(other, "name", NETWORK_NAME) == NETWORK_NAME:
         if (other.attrs or {}).get("Containers"):
             raise IsolationConflict(
-                f"A network named {NETWORK_NAME} already exists, CashPilot did not create it, and containers use "
+                f"A network named {NETWORK_NAME} already exists, CashPilotClub did not create it, and containers use "
                 f"it. Either set CASHPILOT_CONTAINER_NETWORK={NETWORK_NAME} to keep managing it and its firewall "
-                "rules yourself, or remove it so CashPilot can create its own."
+                "rules yourself, or remove it so CashPilotClub can create its own."
             )
         other.remove()
     logger.info("Creating the isolated network %s (interface %s)", NETWORK_NAME, BRIDGE_INTERFACE)
@@ -1012,9 +1013,9 @@ def _check_managed(net: Any) -> None:
     wrong = [k for k, v in _REQUIRED_OPTIONS.items() if str(options.get(k, "")).lower() != v]
     if attrs.get("Driver", "bridge") != "bridge" or wrong:
         raise IsolationConflict(
-            f"The {NETWORK_NAME} network carries CashPilot's label but not the settings its fence needs "
+            f"The {NETWORK_NAME} network carries CashPilotClub's label but not the settings its fence needs "
             f"({', '.join(wrong) or 'driver ' + str(attrs.get('Driver'))}). Remove it, or move its containers "
-            "off it, so CashPilot can create it again."
+            "off it, so CashPilotClub can create it again."
         )
 
 
@@ -1721,15 +1722,21 @@ def _outside_containers(client: Any, network: str) -> list[Any]:
 
 
 def _set_outside(containers: list[Any]) -> None:
-    """Running earners outside the fence, and stopped ones apart.
+    """Running earners outside the fence, and restarting and stopped ones apart.
 
-    The switch redeploys the first list. A redeploy starts the container, so a
-    stopped earner is left alone and moves the next time it is deployed.
+    The switch redeploys the first list. A redeploy starts the container, so an
+    earner that is not running is left alone and moves the next time it is
+    deployed. A restarting one is not stopped: Docker keeps bringing it back up
+    on its old network, so the fleet page names it on its own.
     """
     running = [c for c in containers if c.status == "running"]
-    stopped = [c for c in containers if c.status != "running"]
+    restarting = [c for c in containers if c.status == "restarting"]
+    stopped = [c for c in containers if c.status not in ("running", "restarting")]
     _state["earners_outside"] = _labels_or_names(running)
-    _state["earners_outside_stopped"] = sorted(set(_labels_or_names(stopped)) - set(_state["earners_outside"]))
+    _state["earners_outside_restarting"] = sorted(set(_labels_or_names(restarting)) - set(_state["earners_outside"]))
+    _state["earners_outside_stopped"] = sorted(
+        set(_labels_or_names(stopped)) - set(_state["earners_outside"]) - set(_state["earners_outside_restarting"])
+    )
 
 
 def reconcile() -> dict[str, Any]:
@@ -1740,7 +1747,9 @@ def reconcile() -> dict[str, Any]:
     """
     orch = _orchestrator()
     if not orch.docker_available():
-        _state.update(mode=None, network=None, earners_outside=[], earners_outside_stopped=[])
+        _state.update(
+            mode=None, network=None, earners_outside=[], earners_outside_restarting=[], earners_outside_stopped=[]
+        )
         _set_fence("n/a")
         return status()
     try:
@@ -1820,7 +1829,7 @@ def enable() -> dict[str, Any]:
     if orch._CONTAINER_NETWORK:
         raise IsolationConflict(
             f"This worker uses CASHPILOT_CONTAINER_NETWORK={orch._CONTAINER_NETWORK}, so its firewall rules are "
-            "yours to manage. Remove that setting to let CashPilot fence the earners."
+            "yours to manage. Remove that setting to let CashPilotClub fence the earners."
         )
     if setting() == "off":
         raise IsolationConflict(
@@ -1847,6 +1856,7 @@ def status() -> dict[str, Any]:
         "network": _state["network"],
         "fence": dict(_state["fence"]),
         "earners_outside": list(_state["earners_outside"]),
+        "earners_outside_restarting": list(_state.get("earners_outside_restarting") or []),
         "earners_outside_stopped": list(_state.get("earners_outside_stopped") or []),
         "guard": dict(_state.get("guard") or {}),
         "unfenced": [dict(u) for u in _state.get("unfenced") or []],

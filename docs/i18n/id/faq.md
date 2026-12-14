@@ -9,7 +9,7 @@ Layanan berbagi bandwidth umumnya merutekan lalu lintas yang sah (riset pasar, v
 
 **Berapa banyak yang bisa saya hasilkan?**
 
-Penghasilan sangat bervariasi tergantung lokasi, ISP, jumlah perangkat, dan layanan mana yang Anda jalankan. Dasbor melacak penghasilan Anda yang sebenarnya dari waktu ke waktu sehingga Anda bisa mengoptimalkan penyiapan Anda. Sebagai gambaran kasar, dan bukan janji, satu server rumah yang menjalankan 10 sampai 15 layanan menghasilkan sekitar $30 sampai $100 sebulan, dan bisa menghasilkan lebih sedikit, sampai nol. Lebih banyak server, atau komputasi GPU, menambah jumlah itu.
+Penghasilan sangat bervariasi tergantung lokasi, ISP, jumlah perangkat, dan layanan mana yang Anda jalankan. Dasbor melacak penghasilan Anda yang sebenarnya dari waktu ke waktu sehingga Anda bisa mengoptimalkan penyiapan Anda.
 
 **Bisakah saya menjalankannya di VPS atau server cloud?**
 

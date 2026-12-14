@@ -99,11 +99,11 @@ rating:
     identity_checks: Nodle documents a wallet-only setup for app rewards.
     support: Nodle staff replies on the App Store point users to email support. We did not verify a pattern
       of ticket response times.
-    earnings_realism: One reviewer earned about $3 over three to four years
+    earnings_realism: One reviewer earned very little over three to four years
     longevity: Nodle International is named in the EULA. Its network relaunched on ZKsync after running
       on Polkadot.
   cons:
-  - text: One reviewer reports about $3 earned over three to four years; others report daily earnings
+  - text: One reviewer reports very little earned over three to four years; others report daily earnings
       falling sharply.
     criterion: earnings_realism
     kind: user_reports

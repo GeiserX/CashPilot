@@ -14,7 +14,6 @@ You must buy some Siacoin before the node earns anything. Hosts lock collateral 
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $2 per TB stored (estimate) |
 | Payout token | Siacoin (SC) |
 | Minimum payout | $0 (no threshold, funds land in your own wallet) |
 | Payout frequency | Continuous: revenue reaches the node's wallet as contracts complete |

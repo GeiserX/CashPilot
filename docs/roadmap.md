@@ -30,8 +30,9 @@ it. Credentials are encrypted at rest. Deployed containers run with all Linux
 capabilities dropped, `no-new-privileges`, and a PID limit.
 
 **What it is not.** It is not a hosted service, not a wallet, not an exchange, and
-not a way to make meaningful money. Realistic earnings for a home setup are a few
-euros a month per service. Anyone promising otherwise is selling something.
+not a way to make meaningful money. What a service pays depends on your connection,
+location and demand, and the dashboard shows what your own nodes report. Anyone
+promising a figure is selling something.
 
 ## What we want it to become
 
@@ -49,8 +50,9 @@ override.
 
 **Honest.** The passive-income space is full of inflated earnings claims, dead
 services still listed as live, and referral links dressed up as recommendations. We
-publish earnings ranges that start at zero, mark services dead when they die, and
-check the catalog against reality on a schedule.
+state no figure for what a service should earn, mark services dead when they die,
+and check the catalog against reality on a schedule. What your own nodes earn is
+what the dashboard shows.
 
 **Boring.** Set it up, and it should keep working without you. Credentials that
 expire should say so before they break. A service that stops earning should raise an
@@ -363,9 +365,10 @@ Concretely, in the order a user would notice:
 4. **Moving to a new machine stops being frightening.** Export, verify, restore.
 5. **The catalog reflects reality.** Dead services are marked dead; services that
    merely had a bad afternoon are not.
-6. **Earnings expectations stay honest.** Ranges start at zero, power costs are
-   stated for anything compute-related, and no service is recommended on the
-   strength of a referral.
+6. **Earnings stay honest.** No page states what a service should earn: the
+   dashboard shows what your own nodes report. Power costs are stated for
+   anything compute-related, and no service is recommended on the strength of
+   a referral.
 
 ## Principles
 
@@ -374,8 +377,8 @@ When a decision is unclear, these resolve it:
 - **The user holds everything.** No key we cannot lose, because we never had it.
 - **Irreversible operations must be hard to trigger and easy to understand.**
 - **Silence is a bug.** A service that stops earning should say so.
-- **Honest numbers, including zero.** Earnings ranges are floors as well as
-  ceilings.
+- **Honest numbers, including zero.** The only earnings figures we show are the
+  ones your own nodes report, and zero is a real answer.
 - **The catalog is the source of truth**, and it must be checked against reality
   rather than trusted.
 - **Third-party containers are untrusted.** They run with minimum privilege, and

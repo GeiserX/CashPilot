@@ -9,7 +9,7 @@ I servizi di condivisione di banda in genere fanno passare dalla tua connessione
 
 **Quanto posso guadagnare?**
 
-I guadagni variano molto in base alla posizione, al provider internet, al numero di dispositivi e ai servizi che esegui. La dashboard segue i tuoi guadagni reali nel tempo, così puoi ottimizzare la tua configurazione. Come indicazione di massima, e non come promessa, un server di casa che esegue da 10 a 15 servizi rende circa 30-100 $ al mese, e può rendere meno, fino a zero. Più server, o il calcolo su GPU, si aggiungono a questo.
+I guadagni variano molto in base alla posizione, al provider internet, al numero di dispositivi e ai servizi che esegui. La dashboard segue i tuoi guadagni reali nel tempo, così puoi ottimizzare la tua configurazione.
 
 **Posso eseguirlo su un VPS o un server cloud?**
 

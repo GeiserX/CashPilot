@@ -2221,7 +2221,7 @@ def _aside_taken(client: Any, old: Any, name: str, slug: str) -> str | None:
         return None
     return (
         f"{name} was not replaced: {aside}, the name it is moved aside to while its replacement starts, belongs to "
-        f"{labels.get(LABEL_SERVICE) or 'a container CashPilot did not deploy'}. The running container was not "
+        f"{labels.get(LABEL_SERVICE) or 'a container CashPilotClub did not deploy'}. The running container was not "
         "touched; remove or rename that container, then redeploy."
     )
 
@@ -2706,7 +2706,7 @@ def _remove_old_image(client: Any, image_id: str) -> str | None:
         return None
     except APIError as exc:
         if proxy_refusal(exc) or getattr(exc, "status_code", None) == 403:
-            return "the Docker socket proxy does not let CashPilot delete images"
+            return "the Docker socket proxy does not let CashPilotClub delete images"
         # A 409 is a container that still uses it, or another tag that names it:
         # Docker's own reason says which.
         return " ".join(str(exc.explanation or exc).split())[:200]
@@ -7168,9 +7168,11 @@ def _build_image_slug_map() -> dict[str, str]:
         if image:
             # Map both "image" and "image:latest" to the slug
             mapping[image] = svc["slug"]
+            # An external container on another tag or digest of the same
+            # repository is still this service: the status paths fall back to
+            # this key when the exact reference misses.
+            mapping.setdefault(_image_repository(image), svc["slug"])
             if "@" in image:
-                # A digest-pinned image: an external container on an older
-                # digest of the same repository is still this service.
                 mapping[image.split("@")[0]] = svc["slug"]
             elif ":" not in image:
                 mapping[f"{image}:latest"] = svc["slug"]

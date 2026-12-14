@@ -15,8 +15,6 @@ Storj is a decentralized cloud storage network where you earn by renting out you
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $15 (estimate) |
-| Per | TB |
 | Minimum payout | 4x the Ethereum transaction fee; smaller unpaid earnings roll over |
 | Payout frequency | Monthly |
 | Payment methods | Crypto |

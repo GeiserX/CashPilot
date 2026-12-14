@@ -19,8 +19,6 @@ earn.cc is a bandwidth monetization service similar to Honeygain. Desktop GUI on
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $0 (estimate) |
-| Per | device |
 | Minimum payout | Unknown |
 | Payout frequency | Unknown |
 | Payment methods | Crypto |

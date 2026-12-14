@@ -24,8 +24,6 @@ Source: [ProxyBase's referral program rules](https://proxybase.xyz/referrals).
 
 | Metric | Value |
 |--------|-------|
-| Monthly range | $0 - $15 (estimate) |
-| Per | device |
 | Minimum payout | $1 |
 | Payout frequency | On request |
 | Payment methods | Crypto (USDC on Tempo Chain) |

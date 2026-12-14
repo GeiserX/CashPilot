@@ -63,7 +63,7 @@ readonly COMPOSE_SHA256=9ad55c2a894a34792d705df01c50e50d511f9ba29c4ae9da81e771d7
 # Desktop mode's guest runs this worker image for both the migrate and the
 # worker service, pinned by digest (the multi-arch index of the tag). Server
 # mode keeps the compose file's own tag.
-readonly WORKER_IMAGE="drumsergio/cashpilot-worker:3.4.0@sha256:2fadd4c385c46add5fd89cb0e77d585d993af621a7b06cc77ab7ea5fdc4ca427"
+readonly WORKER_IMAGE="drumsergio/cashpilot-worker:3.7.0@sha256:19a4f7df51e4f6ae5acb0a9c5156a7ee0a8c6c607312d03b4d7e5318f907719d"
 
 # Ranges the fence drops for anything leaving the guest. Name, CIDR.
 readonly BLOCKED=(

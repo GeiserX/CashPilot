@@ -9,7 +9,7 @@ Karaniwang nagruruta ang mga bandwidth sharing service ng lehitimong traffic (ma
 
 **Magkano ang maaari kong kitain?**
 
-Malaki ang pagkakaiba-iba ng kita ayon sa lokasyon, ISP, bilang ng device, at kung aling mga serbisyo ang pinapatakbo mo. Sinusubaybayan ng dashboard ang aktwal mong kita sa paglipas ng panahon para ma-optimize mo ang iyong setup. Bilang magaspang na gabay, at hindi pangako, ang isang home server na nagpapatakbo ng 10 hanggang 15 serbisyo ay kumikita ng mga $30 hanggang $100 kada buwan, at maaari itong kumita nang mas kaunti, hanggang sa zero. Nadadagdagan iyon ng mas maraming server, o ng GPU compute.
+Malaki ang pagkakaiba-iba ng kita ayon sa lokasyon, ISP, bilang ng device, at kung aling mga serbisyo ang pinapatakbo mo. Sinusubaybayan ng dashboard ang aktwal mong kita sa paglipas ng panahon para ma-optimize mo ang iyong setup.
 
 **Maaari ba akong magpatakbo sa isang VPS o cloud server?**
 

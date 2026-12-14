@@ -44,7 +44,7 @@ earnings:
   monthly_high: 100
   currency: USD
   per: "GPU"
-  notes: "Earnings depend on GPU model and availability of work. RTX 3060 ~$1-3/day. Windows only. Native app, no Docker support. Redeemable for gift cards, games, or PayPal."
+  notes: "Earnings depend on GPU model and availability of work. Windows only. Native app, no Docker support. Redeemable for gift cards, games, or PayPal."
 
 cashout:
   method: redirect
