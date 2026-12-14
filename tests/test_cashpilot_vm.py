@@ -7125,7 +7125,7 @@ def test_the_guest_unit_retries_its_gated_start_for_good_and_needs_no_net_unit()
     # every failure tried again after 15 to 30 s, and no start limit, so a gate
     # that keeps failing never leaves the unit failed for good.
     text = SCRIPT.read_text()
-    unit = re.search(r'cat >"\$UNIT_DIR/cashpilot-vm\.service" <<EOF\n(.*?)\nEOF\n', text, re.S).group(1)
+    unit = re.search(r'cat >"\$UNIT_DIR/cashpilot-vm\.service" <<EOF(?: \|\| return 1)?\n(.*?)\nEOF\n', text, re.S).group(1)
     head, service = unit.split("[Service]")
     lines = unit.splitlines()
     assert "Wants=cashpilot-vm-net.service" in lines and "After=cashpilot-vm-net.service" in lines
@@ -7542,6 +7542,18 @@ echo "rc=$rc marked=$(veth_ours cpvm-host && echo yes || echo no)"
     )
     out = _ok(_desktop(body, case)).splitlines()
     assert out == ["rc=0 marked=yes" if case == "second-mark" else "rc=1 marked=yes"], out
+
+
+@pytest.mark.parametrize("unit", ["cashpilot-vm-net.service", "cashpilot-vm.service", "cashpilot-vm-guard.timer"])
+def test_units_write_fails_when_any_unit_cannot_be_written(unit):
+    # Only the named unit cannot be written: a folder stands in its place.
+    # The refresh calls units_write under `if !`, where errexit is off, so a
+    # later write that works must not hide the failed one.
+    body = r"""
+U=$1; mkdir -p "$T/units/$U"
+if UNIT_DIR=$T/units units_write 2>/dev/null; then echo ok; else echo failed; fi
+"""
+    assert _ok(_desktop(body, unit)).splitlines() == ["failed"]
 
 
 @pytest.mark.parametrize(("need", "reloads"), [("yes", "1"), ("no", "0")])

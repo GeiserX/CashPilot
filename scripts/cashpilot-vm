@@ -2563,9 +2563,11 @@ svc_install() {
   is_desktop || systemctl enable -q "${units[@]}"
 }
 
-# The units as this script writes them, into $UNIT_DIR.
+# The units as this script writes them, into $UNIT_DIR. Each write is checked:
+# a caller's `if !` turns errexit off in here, and a later write that works
+# would hide an earlier one that failed.
 units_write() {
-  cat >"$UNIT_DIR/cashpilot-vm-net.service" <<EOF
+  cat >"$UNIT_DIR/cashpilot-vm-net.service" <<EOF || return 1
 [Unit]
 Description=CashPilot Secure VM: network namespace and fence
 Wants=network-online.target
@@ -2586,7 +2588,7 @@ EOF
   # down or matches the fence. Every failure (the gate's, QEMU's, the guard's
   # kill) is tried again after RestartSec with no start limit, so no failure
   # is for good.
-  cat >"$UNIT_DIR/cashpilot-vm.service" <<EOF
+  cat >"$UNIT_DIR/cashpilot-vm.service" <<EOF || return 1
 [Unit]
 Description=CashPilot Secure VM: the guest
 Wants=cashpilot-vm-net.service
@@ -2605,7 +2607,7 @@ RestartSec=20
 [Install]
 WantedBy=multi-user.target
 EOF
-  cat >"$UNIT_DIR/cashpilot-vm-guard.service" <<EOF
+  cat >"$UNIT_DIR/cashpilot-vm-guard.service" <<EOF || return 1
 [Unit]
 Description=CashPilot Secure VM: fence guard
 After=cashpilot-vm-net.service
@@ -2614,7 +2616,7 @@ After=cashpilot-vm-net.service
 Type=oneshot
 ExecStart=$BIN guard
 EOF
-  cat >"$UNIT_DIR/cashpilot-vm-guard.timer" <<EOF
+  cat >"$UNIT_DIR/cashpilot-vm-guard.timer" <<EOF || return 1
 [Unit]
 Description=CashPilot Secure VM: fence guard every 60 s
 
@@ -2631,7 +2633,7 @@ EOF
   # probes take, as it did inside the guard.
   local proof_cap=infinity
   is_desktop && proof_cap=120
-  cat >"$UNIT_DIR/cashpilot-vm-proof.service" <<EOF
+  cat >"$UNIT_DIR/cashpilot-vm-proof.service" <<EOF || return 1
 [Unit]
 Description=CashPilot Secure VM: proof of the fence
 After=cashpilot-vm-net.service
@@ -2642,7 +2644,7 @@ ExecStart=$BIN proof
 TimeoutStartSec=$proof_cap
 EOF
   if is_desktop; then
-    cat >"$UNIT_DIR/cashpilot-vm-netwatch.service" <<EOF
+    cat >"$UNIT_DIR/cashpilot-vm-netwatch.service" <<EOF || return 1
 [Unit]
 Description=CashPilot Secure VM: cut the guest on a network change
 After=cashpilot-vm-net.service
