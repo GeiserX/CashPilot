@@ -764,14 +764,16 @@ fn random_tmp_key_path(parent: &Path) -> Result<PathBuf, String> {
     )))
 }
 
-/// Fault points for testing atomic key publication (CR #6, #7; `fault-injection` feature only).
+/// Fault points for testing atomic key publication (CR #6, #7, F3; `fault-injection` feature only).
 #[cfg(feature = "fault-injection")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyPublishFault {
     /// Simulate a crash right after `hard_link` and before removing the temp file.
     CrashAfterLinkBeforeUnlink,
-    /// Simulate a filesystem where `hard_link` is unsupported.
+    /// Simulate a filesystem where `hard_link` returns EPERM/ENOTSUP (triggers F3 fallback).
     LinkUnsupported,
+    /// Simulate a non-fallback publication failure (e.g. read-only filesystem).
+    PublishFailed,
 }
 
 fn has_temp_key_files(dir: &Path) -> bool {
@@ -846,10 +848,20 @@ fn write_synced_temp_key(parent: &Path, encoded: &str) -> Result<PathBuf, String
         match write_to(&candidate) {
             Ok(()) => return Ok(candidate),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e.kind().to_string()),
+            Err(e) => {
+                return Err(format!(
+                    "failed to write temp key in {}: {}",
+                    parent.display(),
+                    e.kind()
+                ));
+            }
         }
     }
-    Err(io::ErrorKind::AlreadyExists.to_string())
+    Err(format!(
+        "failed to allocate unique temp key in {}: {}",
+        parent.display(),
+        io::ErrorKind::AlreadyExists
+    ))
 }
 
 /// Write a secret key file with no-clobber semantics (N4, m2, CR #6, #7):
@@ -877,25 +889,31 @@ fn write_key_file_inner(
     #[cfg(not(feature = "fault-injection"))] _fault: Option<()>,
 ) -> Result<WriteKeyOutcome, String> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let tmp_path = write_synced_temp_key(parent, encoded)?;
+    let tmp_path = write_synced_temp_key(parent, encoded).map_err(|reason| {
+        format!(
+            "failed to stage key file {} ({reason}): check directory permissions",
+            path.display()
+        )
+    })?;
 
     #[cfg(feature = "fault-injection")]
-    if fault == Some(KeyPublishFault::LinkUnsupported) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(io::ErrorKind::Unsupported.to_string());
-    }
-
-    let link_res = fs::hard_link(&tmp_path, path);
-
-    #[cfg(feature = "fault-injection")]
-    if fault == Some(KeyPublishFault::CrashAfterLinkBeforeUnlink) && link_res.is_ok() {
-        return Ok(WriteKeyOutcome::Written);
-    }
-
-    let _ = fs::remove_file(&tmp_path);
+    let link_res: io::Result<()> = match fault {
+        Some(KeyPublishFault::LinkUnsupported) => Err(io::Error::from(io::ErrorKind::Unsupported)),
+        Some(KeyPublishFault::PublishFailed) => {
+            Err(io::Error::from(io::ErrorKind::ReadOnlyFilesystem))
+        }
+        _ => fs::hard_link(&tmp_path, path),
+    };
+    #[cfg(not(feature = "fault-injection"))]
+    let link_res: io::Result<()> = fs::hard_link(&tmp_path, path);
 
     match link_res {
         Ok(()) => {
+            #[cfg(feature = "fault-injection")]
+            if fault == Some(KeyPublishFault::CrashAfterLinkBeforeUnlink) {
+                return Ok(WriteKeyOutcome::Written);
+            }
+            let _ = fs::remove_file(&tmp_path);
             #[cfg(unix)]
             if let Ok(dir) = fs::File::open(parent) {
                 let _ = dir.sync_all();
@@ -903,10 +921,67 @@ fn write_key_file_inner(
             Ok(WriteKeyOutcome::Written)
         }
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+            let _ = fs::remove_file(&tmp_path);
             Ok(WriteKeyOutcome::AlreadyExists)
         }
-        // CR #7: never fall back to creating `path` before writing the key.
-        Err(err) => Err(err.kind().to_string()),
+        // F3: On filesystems without hard-link support (EPERM/ENOTSUP), fall back to a
+        // locked no-replace rename so we still never clobber an existing key or expose a partial one.
+        Err(err)
+            if matches!(
+                err.kind(),
+                io::ErrorKind::PermissionDenied | io::ErrorKind::Unsupported
+            ) =>
+        {
+            let _lock = match lock_fernet_key_file(parent) {
+                Ok(l) => l,
+                Err(lock_err) => {
+                    let _ = fs::remove_file(&tmp_path);
+                    return Err(format!(
+                        "failed to publish key file {} after hard-link fallback ({lock_err})",
+                        path.display()
+                    ));
+                }
+            };
+            match fs::symlink_metadata(path) {
+                Ok(_) => {
+                    let _ = fs::remove_file(&tmp_path);
+                    Ok(WriteKeyOutcome::AlreadyExists)
+                }
+                Err(meta_err) if meta_err.kind() == io::ErrorKind::NotFound => {
+                    if let Err(rename_err) = fs::rename(&tmp_path, path) {
+                        let _ = fs::remove_file(&tmp_path);
+                        return Err(format!(
+                            "failed to publish key file {} via no-replace rename ({}): check directory permissions",
+                            path.display(),
+                            rename_err.kind()
+                        ));
+                    }
+                    #[cfg(unix)]
+                    if let Ok(dir) = fs::File::open(parent) {
+                        let _ = dir.sync_all();
+                    }
+                    Ok(WriteKeyOutcome::Written)
+                }
+                Err(meta_err) => {
+                    let _ = fs::remove_file(&tmp_path);
+                    Err(format!(
+                        "failed to inspect key file {} ({}): check directory permissions",
+                        path.display(),
+                        meta_err.kind()
+                    ))
+                }
+            }
+        }
+        // CR #7 / F3: never fall back to creating `path` before writing the key; return an
+        // actionable error naming the target path.
+        Err(err) => {
+            let _ = fs::remove_file(&tmp_path);
+            Err(format!(
+                "failed to publish key file {} ({}): check directory permissions and filesystem support",
+                path.display(),
+                err.kind()
+            ))
+        }
     }
 }
 
@@ -1243,20 +1318,76 @@ mod tests {
         assert!(!has_temp_key_files(&data_dir));
         assert!(encryption_key_status(&resolved).outside);
 
-        // (b) LinkUnsupported returns error without creating .fernet_key
+        // (b) PublishFailed returns an actionable error naming the path without creating .fernet_key
         let dir2 = tempfile::tempdir().unwrap();
         let data_key2 = dir2.path().join(FERNET_KEY_FILENAME);
         let err = write_key_file_with_fault(
             &data_key2,
             key.as_base64(),
-            Some(KeyPublishFault::LinkUnsupported),
+            Some(KeyPublishFault::PublishFailed),
         )
         .unwrap_err();
-        assert!(!err.is_empty());
+        assert!(
+            err.contains(&data_key2.display().to_string()),
+            "publish failure must name target path, got: {err}"
+        );
         assert!(
             !data_key2.exists(),
             ".fernet_key must never be created when atomic publication fails"
         );
+        assert!(!has_temp_key_files(dir2.path()));
+    }
+
+    /// F3: When `hard_link` returns EPERM/ENOTSUP, fall back to a locked no-replace rename;
+    /// on other errors, return an actionable error naming the target path without creating it.
+    #[cfg(feature = "fault-injection")]
+    #[test]
+    fn f3_hard_link_unsupported_falls_back_to_no_replace_rename_and_errors_name_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_key = dir.path().join(FERNET_KEY_FILENAME);
+        let k1 = FernetKey::generate().unwrap();
+        let k2 = FernetKey::generate().unwrap();
+
+        // 1. Empty dir + LinkUnsupported -> falls back to locked no-replace rename and writes k1
+        let outcome = write_key_file_inner(
+            &data_key,
+            k1.as_base64(),
+            Some(KeyPublishFault::LinkUnsupported),
+        )
+        .expect("LinkUnsupported must fall back to no-replace rename");
+        assert_eq!(outcome, WriteKeyOutcome::Written);
+        assert_eq!(fs::read_to_string(&data_key).unwrap(), k1.as_base64());
+        assert!(!has_temp_key_files(dir.path()));
+
+        // 2. Existing key + LinkUnsupported -> must NOT replace existing k1
+        let outcome2 = write_key_file_inner(
+            &data_key,
+            k2.as_base64(),
+            Some(KeyPublishFault::LinkUnsupported),
+        )
+        .expect("existing key under fallback must return AlreadyExists");
+        assert_eq!(outcome2, WriteKeyOutcome::AlreadyExists);
+        assert_eq!(
+            fs::read_to_string(&data_key).unwrap(),
+            k1.as_base64(),
+            "no-replace fallback must preserve existing key"
+        );
+        assert!(!has_temp_key_files(dir.path()));
+
+        // 3. Non-fallback failure -> actionable error names target path without creating it
+        let dir2 = tempfile::tempdir().unwrap();
+        let blocked_key = dir2.path().join(FERNET_KEY_FILENAME);
+        let err = write_key_file_inner(
+            &blocked_key,
+            k1.as_base64(),
+            Some(KeyPublishFault::PublishFailed),
+        )
+        .unwrap_err();
+        assert!(
+            err.contains(&blocked_key.display().to_string()),
+            "error must name target path, got: {err}"
+        );
+        assert!(!blocked_key.exists());
         assert!(!has_temp_key_files(dir2.path()));
     }
 }
