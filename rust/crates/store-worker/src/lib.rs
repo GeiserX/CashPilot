@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use cashpilot_backup::{
     BackupOutcome, BackupSpec, MigrateLock, PRE_4_0_BACKUP_NAME, PreUpgradeError as BackupError,
-    atomic_write_synced, create_pre_upgrade_backup,
+    atomic_write_synced, check_no_restore_in_progress, create_pre_upgrade_backup,
 };
 use cashpilot_config::secrets::read_key_file;
 use rusqlite::{Connection, OpenFlags, params};
@@ -140,8 +140,9 @@ impl WorkerStore {
         let data_dir = data_dir.as_ref().to_path_buf();
         fs::create_dir_all(&data_dir)?;
 
-        // 1. Exclusive process-lifetime lock + one-time pre-4.0.0 backup of worker /data (§5.1, C1)
+        // 1. Exclusive process-lifetime lock, incomplete-restore guard, + one-time pre-4.0.0 backup (§5.1, C1, N3)
         let lock = MigrateLock::try_acquire(&data_dir)?;
+        check_no_restore_in_progress(&data_dir)?;
         let spec = BackupSpec::worker(&data_dir, PRE_4_0_BACKUP_NAME);
         let backup = create_pre_upgrade_backup(&spec)?;
 

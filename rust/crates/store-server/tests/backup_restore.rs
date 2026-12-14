@@ -5,9 +5,9 @@ use std::path::Path;
 use cashpilot_store_server::keys::drift_ignore_key;
 use cashpilot_store_server::{
     BackupError, BackupFault, BackupOutcome, BackupSpec, FERNET_KEY_FILENAME, MANIFEST_FILENAME,
-    MigrateLock, OpenOptions, PRE_4_0_BACKUP_NAME, SCHEMA_VERSION, SERVER_DB_FILENAME, ServerStore,
-    StoreError, create_pre_upgrade_backup, create_pre_upgrade_backup_with_hooks, restore_backup,
-    restore_backup_with_fault,
+    MigrateLock, OpenOptions, PRE_4_0_BACKUP_NAME, RESTORE_IN_PROGRESS_FILENAME, SCHEMA_VERSION,
+    SERVER_DB_FILENAME, ServerStore, StoreError, create_pre_upgrade_backup,
+    create_pre_upgrade_backup_with_hooks, restore_backup, restore_backup_with_fault,
 };
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
@@ -20,7 +20,13 @@ fn fixture_path(name: &str) -> std::path::PathBuf {
 }
 
 fn fixture_key() -> &'static str {
-    include_str!("fixtures/fixture.fernet_key").trim()
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| {
+        use base64::Engine as _;
+        let digest = Sha256::digest(b"cashpilot-fernet-fixture-v1");
+        base64::engine::general_purpose::URL_SAFE.encode(digest)
+    })
+    .as_str()
 }
 
 fn sha256_file(path: &Path) -> Option<Vec<u8>> {
@@ -565,4 +571,193 @@ fn q2_downgraded_user_version_22_rerun_is_strictly_idempotent() {
 
     let snap_after_second = snapshot_db(&db_path);
     assert_eq!(snap_after_second, snap_after_first);
+}
+
+/// N1 (MUST): If removing `-wal`/`-shm`/`-journal` fails with anything other than NotFound,
+/// `restore_backup` MUST fail BEFORE renaming, leaving the live DB untouched.
+/// Also verifies `-journal` is removed on restore and excluded from backup.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn n1_undeletable_wal_sidecar_aborts_restore_before_rename() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    let (store, _) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    store.set_config("n1_live_v4", "stay-intact").unwrap();
+    drop(store);
+
+    let wal_path = dir.path().join("cashpilot.db-wal");
+    fs::write(&wal_path, b"undeletable-4.0-wal").unwrap();
+    let db_hash_before = sha256_file(&db_path).unwrap();
+
+    // Make the WAL undeletable: `chflags uchg` on macOS, or read-only parent dir on Linux.
+    #[cfg(target_os = "macos")]
+    {
+        let st = std::process::Command::new("chflags")
+            .args(["uchg", wal_path.to_str().unwrap()])
+            .status()
+            .expect("chflags uchg");
+        assert!(st.success(), "chflags uchg failed");
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
+    }
+
+    let res = restore_backup(dir.path(), PRE_4_0_BACKUP_NAME);
+
+    // Always undo immutability / permissions so tempdir cleanup succeeds.
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("chflags")
+            .args(["nouchg", wal_path.to_str().unwrap()])
+            .status();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755));
+    }
+
+    assert!(
+        matches!(res, Err(BackupError::Io(_))),
+        "undeletable WAL must fail restore with Io error, got {res:?}"
+    );
+    // Live DB was NOT renamed over!
+    assert_eq!(sha256_file(&db_path).unwrap(), db_hash_before);
+
+    // Once WAL is deletable and a -journal sidecar exists, restore succeeds and removes -journal too.
+    let journal_path = dir.path().join("cashpilot.db-journal");
+    fs::write(&journal_path, b"stale-journal").unwrap();
+    restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap();
+    assert!(!wal_path.exists());
+    assert!(!journal_path.exists());
+}
+
+/// N3: `.restore-in-progress` causes `ServerStore::open` to refuse with `RestoreInProgress`;
+/// re-running `restore_backup` completes the restore and removes the marker.
+#[test]
+fn n3_restore_in_progress_blocks_open_until_restore_completes() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    let (store, _) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    drop(store);
+
+    let marker = dir.path().join(RESTORE_IN_PROGRESS_FILENAME);
+    fs::write(&marker, PRE_4_0_BACKUP_NAME).unwrap();
+
+    let err = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, StoreError::Backup(BackupError::RestoreInProgress)),
+        "expected RestoreInProgress, got {err:?}"
+    );
+
+    // Re-running restore_backup finishes cleanly and removes `.restore-in-progress`.
+    restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap();
+    assert!(!marker.exists());
+
+    // Now ServerStore::open succeeds again.
+    let (_store2, _) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+}
+
+/// N7 + N9:
+/// - Manifest stores `source_db_present` and `source_user_version`.
+/// - Already-v23 DB with no `pre-4.0.0` returns `BackupOutcome::SkippedUpToDate { user_version: 23 }`.
+/// - Empty `manifest.files` and `manifest.name != folder` mismatch both refuse with `CorruptBackup`.
+/// - Non-contention `MigrateLock::try_acquire` failure returns `Io`, NOT `LockHeld`.
+#[test]
+fn n7_n9_manifest_version_checks_empty_mismatch_and_lock_io_error() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    let (store, _) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    drop(store);
+
+    // Verify manifest recorded source_db_present=true and source_user_version=Some(22)
+    let backup_dir = dir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
+    let manifest_path = backup_dir.join(MANIFEST_FILENAME);
+    let orig_manifest_raw = fs::read_to_string(&manifest_path).unwrap();
+    let parsed: cashpilot_store_server::BackupManifest =
+        serde_json::from_str(&orig_manifest_raw).unwrap();
+    assert!(parsed.source_db_present);
+    assert_eq!(parsed.source_user_version, Some(22));
+
+    // N7: Empty manifest.files refuses with CorruptBackup
+    let mut empty_m: serde_json::Value = serde_json::from_str(&orig_manifest_raw).unwrap();
+    empty_m["files"] = serde_json::json!({});
+    fs::write(&manifest_path, serde_json::to_vec(&empty_m).unwrap()).unwrap();
+    assert!(matches!(
+        restore_backup(dir.path(), PRE_4_0_BACKUP_NAME),
+        Err(BackupError::CorruptBackup(_))
+    ));
+
+    // N7: Name/folder mismatch refuses with CorruptBackup
+    let mut wrong_name: serde_json::Value = serde_json::from_str(&orig_manifest_raw).unwrap();
+    wrong_name["name"] = serde_json::json!("other-label");
+    fs::write(&manifest_path, serde_json::to_vec(&wrong_name).unwrap()).unwrap();
+    assert!(matches!(
+        restore_backup(dir.path(), PRE_4_0_BACKUP_NAME),
+        Err(BackupError::CorruptBackup(_))
+    ));
+
+    // N7: If pre-4.0.0 does not exist and DB is already v23, backup is SkippedUpToDate
+    fs::remove_dir_all(dir.path().join("backups")).unwrap();
+    let spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
+    let outcome = create_pre_upgrade_backup(&spec).unwrap();
+    assert_eq!(
+        outcome,
+        BackupOutcome::SkippedUpToDate {
+            user_version: SCHEMA_VERSION
+        }
+    );
+    assert!(!backup_dir.exists());
+
+    // N9: Non-contention I/O error on MigrateLock returns BackupError::Io (not LockHeld)
+    let file_as_dir = dir.path().join("not-a-dir");
+    fs::write(&file_as_dir, b"file").unwrap();
+    let err = MigrateLock::try_acquire(&file_as_dir).unwrap_err();
+    assert!(
+        matches!(err, BackupError::Io(_)),
+        "non-contention lock error must be Io, got {err:?}"
+    );
 }

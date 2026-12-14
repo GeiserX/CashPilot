@@ -147,4 +147,21 @@ fn matrix_row_7_migrates_3_0_worker_without_worker_id_file() {
     let (store2, report2) = WorkerStore::open(dir2.path(), "a1b2c3d4e5f6", true).unwrap();
     assert!(report2.ephemeral_name_warning);
     assert_ne!(store2.client_id(), "a1b2c3d4e5f6");
+    drop(store2);
+
+    // N3: `.restore-in-progress` blocks WorkerStore::open with RestoreInProgress
+    fs::write(
+        dir2.path()
+            .join(cashpilot_backup::RESTORE_IN_PROGRESS_FILENAME),
+        PRE_4_0_BACKUP_NAME,
+    )
+    .unwrap();
+    let err = WorkerStore::open(dir2.path(), "homelab-box", true).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            cashpilot_store_worker::WorkerStoreError::Backup(PreUpgradeError::RestoreInProgress)
+        ),
+        "expected RestoreInProgress, got {err:?}"
+    );
 }

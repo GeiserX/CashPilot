@@ -19,7 +19,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, pa
 
 use cashpilot_backup::{
     BackupOutcome, BackupSpec, MigrateLock, PRE_4_0_BACKUP_NAME, PreUpgradeError as BackupError,
-    create_pre_upgrade_backup,
+    check_no_restore_in_progress, create_pre_upgrade_backup,
 };
 
 pub use crate::SqliteErrorKind;
@@ -34,6 +34,9 @@ use crate::{MigrationError, SCHEMA_VERSION, is_supported_reader_version};
 /// Default server database filename inside the data directory.
 pub const SERVER_DB_FILENAME: &str = "cashpilot.db";
 
+/// SQLite upsert matching `app/database.py` `_UPSERT_CONFIG`:
+/// - Uses SQLite `datetime('now')` (or `strftime('%Y-%m-%d %H:%M:%f', 'now')` for scoped emails)
+/// - Preserves `updated_at` on an unchanged scoped `*_email` key.
 const UPSERT_CONFIG_SQL: &str = "
     INSERT INTO config (key, value, updated_at) VALUES (
         ?1, ?2, CASE WHEN ?3 THEN strftime('%Y-%m-%d %H:%M:%f', 'now') ELSE datetime('now') END
@@ -313,17 +316,19 @@ impl ServerStore {
         Ok((store, report))
     }
 
-    /// Full open sequence (§5.1, C1):
+    /// Full open sequence (§5.1, C1, N3):
     /// 1. Acquire process-lifetime `.migrate.lock` FIRST (before any key mint/write).
-    /// 2. Preflight layout check -> `resolve_key` -> `verify_key`
-    /// 3. One-time `pre-4.0.0` backup via [`BackupSpec::server`]
-    /// 4. `upgrade_schema` -> `finish_open` (retaining `.migrate.lock` inside `ServerStore`).
+    /// 2. Refuse if `.restore-in-progress` exists (incomplete prior restore).
+    /// 3. Preflight layout check -> `resolve_key` -> `verify_key`
+    /// 4. One-time `pre-4.0.0` backup via [`BackupSpec::server`] (skipped if DB is already v23+)
+    /// 5. `upgrade_schema` -> `finish_open` (retaining `.migrate.lock` inside `ServerStore`).
     pub fn open(
         data_dir: impl AsRef<Path>,
         options: OpenOptions<'_>,
     ) -> Result<(Self, OpenReport), StoreError> {
         let data_dir = data_dir.as_ref();
         let lock = MigrateLock::try_acquire(data_dir)?;
+        check_no_restore_in_progress(data_dir)?;
         // A22-1: Reject foreign / non-empty incompatible databases BEFORE generating `.fernet_key`.
         let db_path = data_dir.join(SERVER_DB_FILENAME);
         if let Ok(meta) = std::fs::metadata(&db_path)
@@ -386,17 +391,20 @@ impl ServerStore {
         self.db_path.as_deref()
     }
 
+    /// Acquire the connection mutex guard.
     pub fn connection_lock(&self) -> MutexGuard<'_, Connection> {
         self.db
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// Run a closure with a shared reference to the underlying SQLite connection.
     pub fn with_connection<R>(&self, f: impl FnOnce(&Connection) -> R) -> R {
         let guard = self.connection_lock();
         f(&guard)
     }
 
+    /// Run a closure with a mutable reference to the underlying SQLite connection.
     pub fn with_connection_mut<R>(&self, f: impl FnOnce(&mut Connection) -> R) -> R {
         let mut guard = self.connection_lock();
         f(&mut guard)
@@ -410,10 +418,13 @@ impl ServerStore {
         self.key_source
     }
 
+    /// True when the active encryption key could not be persisted and dies with this process (M4).
     pub fn is_ephemeral_key(&self) -> bool {
         self.ephemeral
     }
 
+    /// Decrypt an `enc:` value, returning `""` and logging an error if encrypted under another key
+    /// (M6, matching Python `app/database.py:518-536`). Never prints the value or key.
     fn decrypt_lossy(&self, raw: &str, context_key: &str) -> String {
         match self.fernet.decrypt_value(raw) {
             Ok(plain) => plain,

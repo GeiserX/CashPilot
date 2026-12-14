@@ -61,8 +61,9 @@ impl ServerStore {
         Ok(out)
     }
 
-    /// Persist the muted drift warnings map in sorted-key JSON object form,
-    /// matching `json.dumps(ignored, sort_keys=True)` (`app/main.py:4576`).
+    /// Persist the muted drift warnings map as a sorted-key compact JSON object
+    /// (`{"k":"v"}` via `serde_json::to_string`; semantically identical to Python's
+    /// spaced `json.dumps(ignored, sort_keys=True)` at `app/main.py:4576` and readable by 3.x).
     pub fn set_drift_ignored(&self, map: &BTreeMap<String, String>) -> Result<(), StoreError> {
         let json = serde_json::to_string(map).unwrap_or_else(|_| "{}".to_owned());
         self.set_config(KEY_DRIFT_IGNORED, &json)

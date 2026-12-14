@@ -11,9 +11,10 @@ pub use pre_upgrade::{
 };
 pub use pre_upgrade::{
     BackupManifest, BackupOutcome, BackupSpec, EntryKind, MANIFEST_FILENAME, MIGRATE_LOCK_FILENAME,
-    MigrateLock, PRE_3_0_BACKUP_NAME, PRE_4_0_BACKUP_NAME, PreUpgradeError, atomic_write_synced,
-    check_free_space, copy_file_synced, create_pre_upgrade_backup, estimate_backup_bytes,
-    restore_backup, sync_dir, validate_relative_key,
+    MigrateLock, PRE_3_0_BACKUP_NAME, PRE_4_0_BACKUP_NAME, PreUpgradeError,
+    RESTORE_IN_PROGRESS_FILENAME, atomic_write_synced, check_free_space,
+    check_no_restore_in_progress, copy_file_synced, create_pre_upgrade_backup,
+    estimate_backup_bytes, restore_backup, sync_dir, validate_relative_key,
 };
 
 use std::fmt;

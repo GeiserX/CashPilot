@@ -28,6 +28,8 @@ pub const PRE_4_0_BACKUP_NAME: &str = "pre-4.0.0";
 pub const PRE_3_0_BACKUP_NAME: &str = "pre-3.0.0";
 /// Manifest written LAST to mark a backup complete.
 pub const MANIFEST_FILENAME: &str = "manifest.json";
+/// Synced marker written before restore commit phase and removed on completion (N3).
+pub const RESTORE_IN_PROGRESS_FILENAME: &str = ".restore-in-progress";
 
 const SAFETY_MARGIN_BYTES: u64 = 64 * 1024;
 const RESTORE_TMP_SUFFIX: &str = ".restore.tmp";
@@ -55,6 +57,9 @@ pub struct BackupSpec {
     pub root: PathBuf,
     pub label: String,
     pub entries: Vec<EntryKind>,
+    /// When set, skip creating a fresh backup if the spec's SQLite database already exists
+    /// at `PRAGMA user_version >= this value` (N7: pre-4.0.0 is taken only when DB < 23 or absent).
+    pub skip_if_user_version_at_least: Option<i32>,
 }
 
 impl BackupSpec {
@@ -63,6 +68,7 @@ impl BackupSpec {
         Self {
             root: data_dir.into(),
             label: label.into(),
+            skip_if_user_version_at_least: Some(23),
             entries: vec![
                 EntryKind::SqliteFile("cashpilot.db".into()),
                 EntryKind::Folder {
@@ -70,10 +76,12 @@ impl BackupSpec {
                     recursive: false,
                     exclude_names: vec![
                         MIGRATE_LOCK_FILENAME.into(),
+                        RESTORE_IN_PROGRESS_FILENAME.into(),
                         "backups".into(),
                         "cashpilot.db".into(),
                         "cashpilot.db-wal".into(),
                         "cashpilot.db-shm".into(),
+                        "cashpilot.db-journal".into(),
                         ".fleet_tls.lock".into(),
                     ],
                     exclude_prefixes: vec!["ipgeo.sqlite".into(), "ipq-".into(), ".tls_".into()],
@@ -87,6 +95,7 @@ impl BackupSpec {
         Self {
             root: data_dir.into(),
             label: label.into(),
+            skip_if_user_version_at_least: None,
             entries: vec![
                 EntryKind::SqliteFile(".node-accounts.db".into()),
                 EntryKind::Folder {
@@ -94,10 +103,12 @@ impl BackupSpec {
                     recursive: true,
                     exclude_names: vec![
                         MIGRATE_LOCK_FILENAME.into(),
+                        RESTORE_IN_PROGRESS_FILENAME.into(),
                         "backups".into(),
                         ".node-accounts.db".into(),
                         ".node-accounts.db-wal".into(),
                         ".node-accounts.db-shm".into(),
+                        ".node-accounts.db-journal".into(),
                     ],
                     exclude_prefixes: Vec::new(),
                 },
@@ -113,10 +124,16 @@ pub struct BackupManifest {
     pub name: String,
     /// Relative path (forward-slash separated) -> lowercase hex SHA-256.
     pub files: BTreeMap<String, String>,
-    /// Relative paths in `files` that are SQLite databases (whose `-wal`/`-shm`
+    /// Relative paths in `files` that are SQLite databases (whose `-wal`/`-shm`/`-journal`
     /// sidecars must be cleared right before renaming into place on restore).
     #[serde(default)]
     pub sqlite_files: Vec<String>,
+    /// True if a primary SQLite database file existed when the backup was taken (N7).
+    #[serde(default)]
+    pub source_db_present: bool,
+    /// Source SQLite `PRAGMA user_version` recorded when the backup was taken (N7).
+    #[serde(default)]
+    pub source_user_version: Option<i32>,
 }
 
 /// Result of running the one-time pre-upgrade backup.
@@ -124,6 +141,8 @@ pub struct BackupManifest {
 pub enum BackupOutcome {
     /// A complete backup with a valid `manifest.json` already existed; left untouched.
     AlreadyExists,
+    /// Source DB was already at or above the target schema version; no pre-upgrade backup needed (N7).
+    SkippedUpToDate { user_version: i32 },
     /// Created a new backup with `files_backed_up` entries.
     Created { files_backed_up: usize, bytes: u64 },
 }
@@ -141,6 +160,7 @@ pub enum BackupFault {
 #[derive(Debug)]
 pub enum PreUpgradeError {
     LockHeld,
+    RestoreInProgress,
     InsufficientSpace { required: u64, available: u64 },
     MissingBackup(String),
     CorruptBackup(String),
@@ -155,6 +175,9 @@ impl fmt::Display for PreUpgradeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::LockHeld => f.write_str("another CashPilot process holds .migrate.lock"),
+            Self::RestoreInProgress => f.write_str(
+                "a previous restore-backup did not finish (.restore-in-progress exists); re-run restore-backup to complete it",
+            ),
             Self::InsufficientSpace {
                 required,
                 available,
@@ -169,7 +192,11 @@ impl fmt::Display for PreUpgradeError {
             Self::InvalidBackupName(name) => write!(f, "invalid backup name '{name}'"),
             Self::Interrupted => f.write_str("backup or restore interrupted"),
             Self::Io(e) => write!(f, "I/O error: {e}"),
-            Self::Sqlite(_) => f.write_str("SQLite backup error"),
+            // N6: show the SQLite error code without leaking trigger text or values.
+            Self::Sqlite(e) => match e.sqlite_error_code() {
+                Some(code) => write!(f, "SQLite backup error ({code:?})"),
+                None => f.write_str("SQLite backup error"),
+            },
             Self::Json(_) => f.write_str("manifest JSON error"),
         }
     }
@@ -224,14 +251,28 @@ impl MigrateLock {
             .create(true)
             .truncate(false)
             .open(&path)?;
-        file.try_lock_exclusive()
-            .map_err(|_| PreUpgradeError::LockHeld)?;
+        // N9: map ONLY fs2::lock_contended_error() to LockHeld; all other OS errors are I/O.
+        if let Err(err) = file.try_lock_exclusive() {
+            let contended = fs2::lock_contended_error();
+            if err.raw_os_error() == contended.raw_os_error() || err.kind() == contended.kind() {
+                return Err(PreUpgradeError::LockHeld);
+            }
+            return Err(PreUpgradeError::Io(err));
+        }
         Ok(Self { file, path })
     }
 
     pub fn path(&self) -> &Path {
         &self.path
     }
+}
+
+/// Refuse startup if an interrupted `restore_backup` left `.restore-in-progress` behind (N3).
+pub fn check_no_restore_in_progress(root: &Path) -> Result<(), PreUpgradeError> {
+    if root.join(RESTORE_IN_PROGRESS_FILENAME).exists() {
+        return Err(PreUpgradeError::RestoreInProgress);
+    }
+    Ok(())
 }
 
 impl Drop for MigrateLock {
@@ -422,8 +463,19 @@ fn create_pre_upgrade_backup_inner(
     // M1: If manifest.json exists at all, NEVER delete or overwrite the backup.
     // A corrupt/truncated manifest must refuse with CorruptBackup so pre-4.0.0 is preserved.
     if manifest_path.exists() {
-        read_manifest(&manifest_path)?;
+        read_manifest(&manifest_path, &spec.label)?;
         return Ok(BackupOutcome::AlreadyExists);
+    }
+
+    // N7: Inspect primary SQLite DB user_version before deciding whether to take a backup.
+    let (source_db_present, source_user_version) = inspect_source_sqlite_version(spec)?;
+    if let (Some(min_ver), Some(actual_ver)) =
+        (spec.skip_if_user_version_at_least, source_user_version)
+        && actual_ver >= min_ver
+    {
+        return Ok(BackupOutcome::SkippedUpToDate {
+            user_version: actual_ver,
+        });
     }
 
     // Preflight free-space check before writing anything (§5.1 item 2).
@@ -442,6 +494,8 @@ fn create_pre_upgrade_backup_inner(
     let entries = collect_spec_entries(spec)?;
     let mut files_map = BTreeMap::new();
     let mut sqlite_files = Vec::new();
+    let mut created_dirs = BTreeSet::new();
+    created_dirs.insert(backup_dir.clone());
     let mut total_bytes: u64 = 0;
 
     for (idx, entry) in entries.iter().enumerate() {
@@ -455,6 +509,14 @@ fn create_pre_upgrade_backup_inner(
         let dest = backup_dir.join(&entry.rel_path);
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent)?;
+            let mut cur = parent;
+            while cur != backup_dir && cur.starts_with(&backup_dir) {
+                created_dirs.insert(cur.to_path_buf());
+                let Some(next) = cur.parent() else {
+                    break;
+                };
+                cur = next;
+            }
         }
         if entry.is_sqlite {
             sqlite_backup_file_synced(&entry.abs_path, &dest)?;
@@ -472,11 +534,18 @@ fn create_pre_upgrade_backup_inner(
         return Err(PreUpgradeError::Interrupted);
     }
 
+    // N8: fsync every created parent dir BEFORE writing manifest.json.
+    for dir in &created_dirs {
+        sync_dir(dir)?;
+    }
+
     let manifest = BackupManifest {
         version: 1,
         name: spec.label.clone(),
         files: files_map,
         sqlite_files,
+        source_db_present,
+        source_user_version,
     };
     let manifest_json = serde_json::to_vec_pretty(&manifest)?;
     atomic_write_synced(&manifest_path, &manifest_json, 0o600)?;
@@ -487,6 +556,28 @@ fn create_pre_upgrade_backup_inner(
         files_backed_up: entries.len(),
         bytes: total_bytes,
     })
+}
+
+fn inspect_source_sqlite_version(
+    spec: &BackupSpec,
+) -> Result<(bool, Option<i32>), PreUpgradeError> {
+    for kind in &spec.entries {
+        if let EntryKind::SqliteFile(rel) = kind {
+            validate_relative_key(rel)?;
+            let abs = spec.root.join(rel);
+            let Ok(meta) = fs::symlink_metadata(&abs) else {
+                return Ok((false, None));
+            };
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                return Ok((false, None));
+            }
+            let conn = Connection::open_with_flags(&abs, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+            conn.busy_timeout(Duration::from_secs(5))?;
+            let uv: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+            return Ok((true, Some(uv)));
+        }
+    }
+    Ok((false, None))
 }
 
 /// Restore `<root>/backups/<backup_name>` back into `<root>`.
@@ -521,7 +612,7 @@ fn restore_backup_inner(
     if !manifest_path.is_file() {
         return Err(PreUpgradeError::MissingBackup(backup_name.to_owned()));
     }
-    let manifest = read_manifest(&manifest_path)?;
+    let manifest = read_manifest(&manifest_path, backup_name)?;
 
     // Verify EVERY manifest path (M7a) and SHA-256 before modifying anything in root.
     for (rel_key, expected_sha) in &manifest.files {
@@ -547,17 +638,7 @@ fn restore_backup_inner(
 
     // Stage ALL files to *.restore.tmp and fsync them BEFORE touching any live file or WAL (M2, M3).
     let mut staged: Vec<(PathBuf, PathBuf, bool)> = Vec::with_capacity(manifest.files.len());
-    for (idx, rel_key) in manifest.files.keys().enumerate() {
-        #[cfg(feature = "fault-injection")]
-        if fault == Some(BackupFault::RestoreMidCopy) && idx == 0 {
-            for (tmp, _, _) in &staged {
-                let _ = fs::remove_file(tmp);
-            }
-            return Err(PreUpgradeError::Interrupted);
-        }
-        #[cfg(not(feature = "fault-injection"))]
-        let _ = idx;
-
+    for rel_key in manifest.files.keys() {
         let src = backup_dir.join(rel_key);
         let dest = root.join(rel_key);
         if let Some(parent) = dest.parent() {
@@ -573,15 +654,48 @@ fn restore_backup_inner(
         }
         let is_sqlite = sqlite_set.contains(rel_key.as_str());
         staged.push((tmp, dest, is_sqlite));
+
+        // N4: fire RestoreMidCopy AFTER the SQLite file has been staged so the test proves
+        // staging ran while the live WAL remained untouched and byte-equal.
+        #[cfg(feature = "fault-injection")]
+        if fault == Some(BackupFault::RestoreMidCopy) && is_sqlite {
+            for (prev_tmp, _, _) in &staged {
+                let _ = fs::remove_file(prev_tmp);
+            }
+            return Err(PreUpgradeError::Interrupted);
+        }
     }
 
-    // Commit phase: remove SQLite sidecars ONLY after tmp is fsynced, then rename & fsync parent dir.
-    let mut synced_dirs = BTreeSet::new();
-    for (tmp, dest, is_sqlite) in staged {
-        if is_sqlite {
-            let _ = fs::remove_file(PathBuf::from(format!("{}-wal", dest.display())));
-            let _ = fs::remove_file(PathBuf::from(format!("{}-shm", dest.display())));
+    // N3: Write a synced `.restore-in-progress` marker before the commit phase.
+    let marker_path = root.join(RESTORE_IN_PROGRESS_FILENAME);
+    atomic_write_synced(&marker_path, backup_name.as_bytes(), 0o600)?;
+
+    // N1 + N3: Remove SQLite sidecars (-wal, -shm, -journal) strictly (any error except NotFound
+    // is fatal BEFORE renaming!), then fsync their parent dirs before the renames.
+    let mut sidecar_dirs = BTreeSet::new();
+    for (_, dest, is_sqlite) in &staged {
+        if *is_sqlite {
+            for suffix in ["-wal", "-shm", "-journal"] {
+                let sidecar = PathBuf::from(format!("{}{suffix}", dest.display()));
+                if let Err(err) = remove_sidecar_strict(&sidecar) {
+                    for (prev_tmp, _, _) in &staged {
+                        let _ = fs::remove_file(prev_tmp);
+                    }
+                    return Err(PreUpgradeError::Io(err));
+                }
+            }
+            if let Some(parent) = dest.parent() {
+                sidecar_dirs.insert(parent.to_path_buf());
+            }
         }
+    }
+    for dir in &sidecar_dirs {
+        sync_dir(dir)?;
+    }
+
+    // Commit phase: atomically rename staged files into place and fsync every parent dir.
+    let mut synced_dirs = BTreeSet::new();
+    for (tmp, dest, _) in staged {
         fs::rename(&tmp, &dest)?;
         if let Some(parent) = dest.parent() {
             synced_dirs.insert(parent.to_path_buf());
@@ -591,7 +705,19 @@ fn restore_backup_inner(
         sync_dir(&dir)?;
     }
 
+    // N3: Remove `.restore-in-progress` and fsync root dir once restore is complete.
+    remove_sidecar_strict(&marker_path)?;
+    sync_dir(root)?;
+
     Ok(manifest)
+}
+
+fn remove_sidecar_strict(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 fn restore_tmp_path(dest: &Path) -> PathBuf {
@@ -620,7 +746,7 @@ fn cleanup_restore_temps(dir: &Path) {
     }
 }
 
-fn read_manifest(path: &Path) -> Result<BackupManifest, PreUpgradeError> {
+fn read_manifest(path: &Path, expected_name: &str) -> Result<BackupManifest, PreUpgradeError> {
     let raw = fs::read(path).map_err(|e| PreUpgradeError::CorruptBackup(e.to_string()))?;
     let manifest: BackupManifest = serde_json::from_slice(&raw)
         .map_err(|e| PreUpgradeError::CorruptBackup(format!("invalid manifest.json: {e}")))?;
@@ -628,6 +754,18 @@ fn read_manifest(path: &Path) -> Result<BackupManifest, PreUpgradeError> {
         return Err(PreUpgradeError::CorruptBackup(format!(
             "unsupported manifest version {}",
             manifest.version
+        )));
+    }
+    // N7: Refuse an empty manifest and a name/folder mismatch.
+    if manifest.files.is_empty() {
+        return Err(PreUpgradeError::CorruptBackup(
+            "manifest contains no files".to_owned(),
+        ));
+    }
+    if manifest.name != expected_name {
+        return Err(PreUpgradeError::CorruptBackup(format!(
+            "manifest name '{}' does not match backup folder '{}'",
+            manifest.name, expected_name
         )));
     }
     Ok(manifest)
@@ -809,7 +947,8 @@ fn collect_folder(
 }
 
 fn sqlite_backup_file_synced(src: &Path, dest: &Path) -> Result<(), PreUpgradeError> {
-    let reader = Connection::open_with_flags(src, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    // N6: Open source READ_WRITE so any 3.x hot rollback journal rolls back cleanly before backup.
+    let reader = Connection::open_with_flags(src, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     reader.busy_timeout(Duration::from_secs(5))?;
     let mut writer = Connection::open(dest)?;
     {
@@ -820,7 +959,8 @@ fn sqlite_backup_file_synced(src: &Path, dest: &Path) -> Result<(), PreUpgradeEr
         .close()
         .map_err(|(_, e)| PreUpgradeError::Sqlite(e))?;
     set_unix_mode(dest, 0o600)?;
-    File::open(dest)?.sync_all()?;
+    // N2: Open write(true) so FlushFileBuffers succeeds on Windows as well as Unix.
+    fs::OpenOptions::new().write(true).open(dest)?.sync_all()?;
     Ok(())
 }
 
