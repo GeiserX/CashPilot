@@ -28,11 +28,15 @@ def quoted_minimums(entry: dict) -> list[tuple[float, str]]:
 
 
 def _stated(text: object) -> tuple[float, str] | None:
-    """payment.minimum_payout as (amount, unit): "$5" is (5.0, "USD"), "250 UPT" is (250.0, "UPT")."""
-    m = re.fullmatch(r"(?P<usd>\$)?(?P<amount>\d[\d,]*(?:\.\d+)?) ?(?P<unit>[A-Z]{2,6})?", str(text or "").strip())
+    """Leading minimum from payment.minimum_payout: "$5" or "$20 (PayPal)..." -> (amount, unit)."""
+    m = re.match(
+        r"(?P<usd>\$)?(?P<amount>\d[\d,]*(?:\.\d+)?) ?(?P<unit>[A-Z]{2,6})?(?:\b|\s|$)", str(text or "").strip()
+    )
     if not m:
         return None
     unit = "USD" if m.group("usd") else (m.group("unit") or "")
+    if not unit:
+        return None
     return float(m.group("amount").replace(",", "")), unit
 
 

@@ -1081,12 +1081,15 @@ honeygain.docker.env.HONEYGAIN_DEVICE_NAME.description:
 honeygain.earnings.notes:
   text: "Varia conforme a localização. IPs dos EUA/UE ganham mais. Máximo de 10 dispositivos por conta."
   source: "63596c227cd4"
+honeygain.payment.minimum_payout:
+  text: "$20 (modo Honeygain / PayPal); $0,50 via JumpTask ($1 no primeiro saque)"
+  source: "1e567b42329d"
 honeygain.payment.frequency:
   text: "Sob solicitação"
   source: "be820103712e"
 honeygain.cashout.notes:
-  text: "Mínimo de $20 (20.000 créditos). Duas opções: PayPal pela Tipalti, com taxa de cerca de 15%, ou créditos JumpTask sem taxa, pagos em uma carteira JumpTask. Uma solicitação exige um código de 6 dígitos enviado por e-mail. O primeiro pagamento via PayPal fica \"waiting for details\" até você se cadastrar na Tipalti pelo link que eles enviam por e-mail. Esse link funciona apenas uma vez, então abra-o quando puder terminar tudo de uma vez e estiver com o celular à mão: depois de definir uma senha, a Tipalti pede que você confirme um número de celular por SMS (os códigos expiram em poucos minutos) e depois pede o seu nome, endereço, país e data de nascimento, além do seu endereço do PayPal. A Tipalti cobra $2.02 por pagamento; escolha USD para evitar a taxa de conversão de moeda de 1.9-3%. O pagamento sai em até 2 dias úteis. O saldo sai da sua conta assim que você faz a solicitação, mesmo enquanto o pagamento aguarda a Tipalti. Cada login posterior na Tipalti envia um novo código por SMS, a menos que você marque a opção de lembrar o dispositivo por 30 dias. Em outubro de 2026, a Tipalti não pediu formulário fiscal a um beneficiário na Espanha."
-  source: "553463d96535"
+  text: "Dois modos com mínimos separados. No modo Honeygain, o mínimo é de $20 (20.000 créditos), pagos no PayPal pela Tipalti (taxa de cerca de 15%) ou transferidos para o JumpTask. No modo JumpTask, os ganhos acumulam em créditos JumpTask com taxa fixa (1.000 créditos = $1,00), sem taxa de transferência do Honeygain, e são sacados pela GIFQ (redeem.gifq.com) em cartões-presente, carteiras pré-pagas ou cripto (Bitcoin, Ethereum, Tron, USDC) a partir de $0,50 ($1 no primeiro saque; algumas opções exigem um mínimo maior). Uma solicitação exige um código de 6 dígitos enviado por e-mail. O primeiro pagamento via PayPal fica \"waiting for details\" até você se cadastrar na Tipalti pelo link que eles enviam por e-mail. Esse link funciona apenas uma vez, então abra-o quando puder terminar tudo de uma vez e estiver com o celular à mão: depois de definir uma senha, a Tipalti pede que você confirme um número de celular por SMS (os códigos expiram em poucos minutos) e depois pede o seu nome, endereço, país e data de nascimento, além do seu endereço do PayPal. A Tipalti cobra $2.02 por pagamento; escolha USD para evitar a taxa de conversão de moeda de 1.9-3%. O pagamento sai em até 2 dias úteis. O saldo sai da sua conta assim que você faz a solicitação, mesmo enquanto o pagamento aguarda a Tipalti. Cada login posterior na Tipalti envia um novo código por SMS, a menos que você marque a opção de lembrar o dispositivo por 30 dias. Em outubro de 2026, a Tipalti não pediu formulário fiscal a um beneficiário na Espanha."
+  source: "f8a2f1546e0b"
 honeygain.payout.notes:
   text: "Saldo mantido pelo Honeygain; sacado sob solicitação."
   source: "cd21f1bead11"

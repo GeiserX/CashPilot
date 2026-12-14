@@ -1081,12 +1081,15 @@ honeygain.docker.env.HONEYGAIN_DEVICE_NAME.description:
 honeygain.earnings.notes:
   text: "위치에 따라 다릅니다. 미국/EU IP가 더 많이 법니다. 계정당 최대 10대의 기기."
   source: "63596c227cd4"
+honeygain.payment.minimum_payout:
+  text: "$20(Honeygain 모드 / PayPal), JumpTask 이용 시 $0.50(첫 출금 $1)"
+  source: "1e567b42329d"
 honeygain.payment.frequency:
   text: "요청 시"
   source: "be820103712e"
 honeygain.cashout.notes:
-  text: "최소 $20(20,000 크레딧). 두 가지 방법이 있습니다: Tipalti를 통한 PayPal(수수료 약 15%), 또는 수수료 없이 JumpTask 지갑으로 지급되는 JumpTask 크레딧. 요청하려면 이메일로 받은 6자리 코드가 필요합니다. 첫 PayPal 지급은 Tipalti가 이메일로 보내는 링크에서 등록하기 전까지 \"waiting for details\" 상태로 남습니다. 그 링크는 한 번만 작동하므로, 한 번에 끝낼 수 있고 휴대폰을 곁에 둘 수 있을 때 여십시오. 비밀번호를 설정하면 Tipalti가 SMS로 휴대폰 번호를 확인하게 하고(코드는 몇 분 안에 만료됨), 이어서 이름, 주소, 국가, 생년월일과 PayPal 주소를 묻습니다. Tipalti는 지급 건당 $2.02를 부과합니다. 1.9-3% 환전 수수료를 피하려면 USD를 선택하십시오. 지급은 영업일 기준 2일 이내에 이루어집니다. 잔액은 요청하는 즉시 계정에서 빠져나가며, 지급이 Tipalti를 기다리는 동안에도 마찬가지입니다. 이후 Tipalti에 로그인할 때마다 새 SMS 코드가 발송되며, 기기를 30일 동안 기억하는 옵션을 체크하면 그렇지 않습니다. 2026년 10월에 Tipalti는 스페인의 수취인에게 세금 양식을 요구하지 않았습니다."
-  source: "553463d96535"
+  text: "최소 금액이 다른 두 가지 모드가 있습니다. Honeygain 모드에서는 최소 $20(20,000 크레딧)이며 Tipalti를 통한 PayPal(수수료 약 15%)로 지급받거나 JumpTask로 이전할 수 있습니다. JumpTask 모드에서는 Honeygain 이전 수수료 없이 고정 환율의 JumpTask 크레딧(1,000 크레딧 = $1.00)으로 적립되며 GIFQ(redeem.gifq.com)를 통해 기프트 카드, 선불 지갑 또는 암호화폐(Bitcoin, Ethereum, Tron, USDC)로 $0.50부터 출금할 수 있습니다(첫 출금은 $1, 일부 옵션은 최소 금액이 더 높음). 요청하려면 이메일로 받은 6자리 코드가 필요합니다. 첫 PayPal 지급은 Tipalti가 이메일로 보내는 링크에서 등록하기 전까지 \"waiting for details\" 상태로 남습니다. 그 링크는 한 번만 작동하므로, 한 번에 끝낼 수 있고 휴대폰을 곁에 둘 수 있을 때 여십시오. 비밀번호를 설정하면 Tipalti가 SMS로 휴대폰 번호를 확인하게 하고(코드는 몇 분 안에 만료됨), 이어서 이름, 주소, 국가, 생년월일과 PayPal 주소를 묻습니다. Tipalti는 지급 건당 $2.02를 부과합니다. 1.9-3% 환전 수수료를 피하려면 USD를 선택하십시오. 지급은 영업일 기준 2일 이내에 이루어집니다. 잔액은 요청하는 즉시 계정에서 빠져나가며, 지급이 Tipalti를 기다리는 동안에도 마찬가지입니다. 이후 Tipalti에 로그인할 때마다 새 SMS 코드가 발송되며, 기기를 30일 동안 기억하는 옵션을 체크하면 그렇지 않습니다. 2026년 10월에 Tipalti는 스페인의 수취인에게 세금 양식을 요구하지 않았습니다."
+  source: "f8a2f1546e0b"
 honeygain.payout.notes:
   text: "잔액은 Honeygain이 보유하며, 요청 시 출금합니다."
   source: "cd21f1bead11"
