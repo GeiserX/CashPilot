@@ -564,7 +564,7 @@ pub(crate) fn read_key_file(path: &Path) -> Result<String, FileError> {
 #[cfg(test)]
 mod tests {
     use super::{FileError, KEY_FILE_LIMIT, read_key_file};
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
 
     // Conditions only: a message here would print a read value.
     fn dir(name: &str) -> PathBuf {
@@ -591,10 +591,13 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    // A pipe with no writer and an endless device are refused, not read.
+    // A pipe with no writer and an endless device are refused, not read,
+    // both directly and through a symlink (mounted secrets are symlinks).
     #[cfg(unix)]
     #[test]
     fn refuses_a_pipe_and_a_device_without_blocking() {
+        use std::path::Path;
+
         let dir = dir("pipe");
         let fifo = dir.join("fifo");
         let made = std::process::Command::new("mkfifo")
@@ -602,8 +605,14 @@ mod tests {
             .status()
             .unwrap();
         assert!(made.success());
+        let fifo_link = dir.join("fifo-link");
+        std::os::unix::fs::symlink(&fifo, &fifo_link).unwrap();
+        let zero_link = dir.join("zero-link");
+        std::os::unix::fs::symlink(Path::new("/dev/zero"), &zero_link).unwrap();
         assert!(read_key_file(&fifo) == Err(FileError::NotRegular));
+        assert!(read_key_file(&fifo_link) == Err(FileError::NotRegular));
         assert!(read_key_file(Path::new("/dev/zero")) == Err(FileError::NotRegular));
+        assert!(read_key_file(&zero_link) == Err(FileError::NotRegular));
         std::fs::remove_dir_all(&dir).ok();
     }
 }
