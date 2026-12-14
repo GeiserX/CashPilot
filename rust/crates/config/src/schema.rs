@@ -633,6 +633,7 @@ static KEYS: &[Key] = &[
     Key {
         doc: "Networks, `*.suffix` names and exact names, comma-separated, that the strict worker address policy accepts.",
         example: "192.168.1.0/24,*.lan",
+        invalid: Invalid::Skip,
         ..key_(
             "CASHPILOT_WORKER_ALLOWED_HOSTS",
             "Allowed worker hosts",

@@ -307,7 +307,8 @@ fn urls_take_credentials_queries_and_docker_addresses() {
         .value
         .clone()
         .unwrap();
-    assert_eq!(shown, "https://***@ui.lan:8443/base?***#***");
+    // Credentials, a query or a fragment hide the whole address.
+    assert_eq!(shown, cashpilot_config::HIDDEN_URL);
     let text = format!("{}{}", report.text(), report.json());
     assert!(
         !text.contains("hunter2") && !text.contains("admin@"),

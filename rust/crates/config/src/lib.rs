@@ -103,8 +103,8 @@ impl Common {
         for name in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
             ctx.url(name);
         }
-        ctx.value("NO_PROXY");
-        ctx.value("TZ");
+        ctx.consult("NO_PROXY");
+        ctx.consult("TZ");
         Self {
             data_dir: ctx.path("CASHPILOT_DATA_DIR"),
             fleet_dir: ctx.path("CASHPILOT_FLEET_DIR"),

@@ -28,6 +28,11 @@ const TRICKY: &[&str] = &[
     "axeos://user:a,hunter2,b@192.168.1.50",
     "socks5://user:a,hunter2@proxy:1080",
     "http://user:a,hunter2@proxy",
+    // The same with a colon, the separator of the colon lists.
+    "http://proxy/?key=a:hunter2",
+    "http://user:hunter2:more@proxy",
+    "http://proxy/#a:hunter2",
+    "/mnt/a:http://u:hunter2@x",
 ];
 
 fn outputs(role: Role, env: &Env) -> String {
