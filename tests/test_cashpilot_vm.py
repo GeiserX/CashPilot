@@ -3301,12 +3301,9 @@ def test_undo_never_reports_removed_while_the_qemu_its_pid_file_names_runs():
     # Undo must not pass, and its commands stay for the next Undo.
     r = _remove_run(
         _DESKTOP_INSTALLED.replace("write_install_json", "L_USER_CREATED=false L_IP_FORWARD_WAS=1; write_install_json")
+        + _STAND_IN_QEMU
         + r"""
-# Its own command line names the guest. Off the test's output, and each of
-# its sleeps short, so it holds nothing open once it is killed.
-bash -c 'while :; do sleep 0.2; done' qemu-system-x86_64 -name cashpilot-vm,process=cashpilot-vm >/dev/null 2>&1 &
-Q=$!
-mkdir -p "$RUN_DIR"; echo "$Q" >"$RUN_DIR/qemu.pid"
+Q=$(stand_in); mkdir -p "$RUN_DIR"; echo "$Q" >"$RUN_DIR/qemu.pid"
 """,
         after=r"""
 echo "ALIVE=$([ -d "/proc/$Q" ] && echo yes || echo no)"
@@ -3323,11 +3320,20 @@ grep -qx "kill $Q" "$T/calls" && echo KILL-TRIED
 
 
 _STAND_IN_QEMU = r"""
-# A live stand-in for the guest's QEMU: its own command line names the guest.
-# Off the test's output, and each of its sleeps short, so it holds nothing
-# open once it is killed.
+# A live stand-in for the guest's QEMU: a copy of bash under QEMU's name, run
+# by the account $PASSWD_FILE gives $SVC_USER, its own command line naming
+# the guest. Off the test's output, and each of its sleeps short, so it holds
+# nothing open once it is killed. watcher: a program that is no QEMU and
+# carries the guest's name, as an admin's `watch pgrep -af` does.
+cp "$(command -v bash)" "$T/qemu-system-x86_64"
+PASSWD_FILE=$T/passwd; echo "cashpilot-vm:x:$(command id -u):$(command id -g)::/:/bin/false" >"$PASSWD_FILE"
 stand_in() {
-  bash -c 'while :; do sleep 0.2; done' qemu-system-x86_64 -name cashpilot-vm,process=cashpilot-vm >/dev/null 2>&1 &
+  "$T/qemu-system-x86_64" -c 'while :; do sleep 0.2; done' qemu-system-x86_64 -name cashpilot-vm,process=cashpilot-vm >/dev/null 2>&1 &
+  echo "$!" >>"$T/stand-ins"
+  echo "$!"
+}
+watcher() {
+  bash -c 'while :; do sleep 0.2; done' watch pgrep -af process=cashpilot-vm >/dev/null 2>&1 &
   echo "$!" >>"$T/stand-ins"
   echo "$!"
 }
@@ -3414,6 +3420,53 @@ guest_stop() { builtin kill "$Q"; wait "$Q" 2>/dev/null || true; }
     else:
         assert "RC=0" in lines, lines
         assert "the guest" in result["removed"], result
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+def test_undo_counts_a_qemu_that_wrote_its_pid_file_while_undo_waited_for_the_fence_lock():
+    # The guest's QEMU starts again while Undo waits for the fence lock, after
+    # Undo last read the PID file, and the guest's link cannot be proven cut.
+    # Undo must read the file again under the lock and keep the whole fence.
+    r = _remove_run(
+        _DESKTOP_INSTALLED.replace("write_install_json", "L_USER_CREATED=false L_IP_FORWARD_WAS=1; write_install_json")
+        + _STAND_IN_QEMU
+        + r"""
+eval "orig_$(declare -f link_lock)"
+link_lock() {
+  if [ "${FUNCNAME[1]}" = cmd_remove ] && [ ! -e "$T/late" ]; then
+    touch "$T/late"; mkdir -p "$RUN_DIR"; stand_in >"$RUN_DIR/qemu.pid"
+  fi
+  orig_link_lock "$@"
+}
+link_cut() { call "link_cut"; return 1; }
+host_rules_remove() { call "host_rules_remove $*"; }
+""",
+        after=_STAND_IN_GONE,
+    )
+    lines, result = r["lines"], r["json"]
+    assert "RC=1" in lines, lines
+    assert "CALL link_cut" in lines, lines
+    assert not any(ln.startswith("CALL host_rules_remove") for ln in lines), lines
+    assert "the guest (it could not be cut off, so its fence stays)" in result["left"], result
+    assert "HAVE netns/cashpilot-vm" in lines, lines
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+def test_undo_neither_kills_nor_waits_on_a_pid_file_pid_that_no_qemu_holds():
+    # The PID file names a PID that is now an admin's `watch pgrep -af
+    # process=cashpilot-vm`: its command line names the guest, its program
+    # is no QEMU. Undo must not kill it, and must finish.
+    r = _remove_run(
+        _DESKTOP_INSTALLED.replace("write_install_json", "L_USER_CREATED=false L_IP_FORWARD_WAS=1; write_install_json")
+        + _STAND_IN_QEMU
+        + 'mkdir -p "$RUN_DIR"; W=$(watcher); echo "$W" >"$RUN_DIR/qemu.pid"; echo "WATCHER=$W"\n',
+        after=_STAND_IN_GONE,
+    )
+    lines, result = r["lines"], r["json"]
+    w = next(ln for ln in lines if ln.startswith("WATCHER=")).split("=")[1]
+    assert f"CALL kill {w}" not in lines, lines
+    assert "RC=0" in lines, lines
+    assert result["left"] == [], result
 
 
 def test_remove_does_not_take_a_process_that_only_names_the_guest_for_a_running_guest():

@@ -167,7 +167,7 @@ STATUS_DIR=/run/cashpilot-vm-status
 # Where `ip netns exec` finds per-namespace files such as resolv.conf.
 NETNS_ETC=/etc/netns
 NSSWITCH_CONF=/etc/nsswitch.conf
-# The accounts file useradd writes, where guest_qemu_pids looks first.
+# The accounts file useradd writes, where svc_uid looks first.
 PASSWD_FILE=/etc/passwd
 is_desktop() { [ "${DESKTOP:-0}" = 1 ]; }
 
@@ -710,43 +710,60 @@ link_cut_once() {
 # root or of $SVC_USER counts. Any user can run a copy of QEMU under the
 # guest's name; counted, it would keep the guest cut and Undo stuck.
 guest_qemu_pids() {
-  local pid exe uid pids rc=0 svc="" svc_read=0
+  local pid pids rc=0 is
   pids=$(guest_pgrep 2>/dev/null) || rc=$?
   [ "$rc" -le 1 ] || return 1
   for pid in $pids; do
-    if ! exe=$(readlink "/proc/$pid/exe" 2>/dev/null); then
-      [ ! -e "/proc/$pid" ] || return 1
-      continue
-    fi
-    # NixOS runs it as .qemu-system-x86_64-wrapped.
-    case "${exe##*/}" in qemu-* | .qemu-*) ;; *) continue ;; esac
-    if ! uid=$(proc_real_uid "$pid"); then
-      [ ! -e "/proc/$pid" ] || return 1
-      continue
-    fi
-    if [ "$uid" != 0 ]; then
-      # From the file useradd wrote it to, else from the name service, which
-      # is where QEMU's getpwnam found it: an account install found there
-      # (ensure_user takes any that `id` knows) has its QEMU counted too. No
-      # such account anywhere: no QEMU can run as it. A name service that
-      # does not answer leaves the list unknown, never empty.
-      if [ "$svc_read" = 0 ]; then
-        svc=$(awk -F: -v u="$SVC_USER" '$1 == u {print $3; exit}' "$PASSWD_FILE") || return 1
-        if [ -z "$svc" ]; then
-          local ent erc=0
-          ent=$(getent passwd "$SVC_USER" 2>/dev/null) || erc=$?
-          case "$erc" in
-            0) svc=$(cut -d: -f3 <<<"$ent") ;;
-            2) ;;
-            *) return 1 ;;
-          esac
-        fi
-        svc_read=1
-      fi
-      if [ -z "$svc" ] || [ "$uid" != "$svc" ]; then continue; fi
-    fi
-    echo "$pid"
+    is=0; guest_qemu_proc "$pid" || is=$?
+    case "$is" in
+      0) echo "$pid" ;;
+      1) ;;
+      *) return 1 ;;
+    esac
   done
+}
+
+# Whether a process whose command line names the guest is the guest's QEMU:
+# its program is a QEMU, and root or $SVC_USER runs it (see above). 0 yes,
+# 1 no or gone (a zombie, which runs nothing, too), 2 cannot tell: it is
+# still there and its program or its user cannot be read.
+guest_qemu_proc() {
+  local pid=$1 exe uid st svc
+  if ! exe=$(readlink "/proc/$pid/exe" 2>/dev/null); then
+    [ -e "/proc/$pid" ] || return 1
+    read -r st 2>/dev/null <"/proc/$pid/stat" || { [ -e "/proc/$pid" ] && return 2; return 1; }
+    st=${st##*) }
+    [ "${st%% *}" != Z ] || return 1
+    return 2
+  fi
+  # NixOS runs it as .qemu-system-x86_64-wrapped.
+  case "${exe##*/}" in qemu-* | .qemu-*) ;; *) return 1 ;; esac
+  if ! uid=$(proc_real_uid "$pid"); then
+    [ -e "/proc/$pid" ] && return 2
+    return 1
+  fi
+  [ "$uid" != 0 ] || return 0
+  svc=$(svc_uid) || return 2
+  [ -n "$svc" ] && [ "$uid" = "$svc" ]
+}
+
+# $SVC_USER's uid: from the file useradd wrote it to, else from the name
+# service, which is where QEMU's getpwnam found it: an account install found
+# there (ensure_user takes any that `id` knows) has its QEMU counted too.
+# Empty when no such account is anywhere: no QEMU can run as it. Fails when
+# the name service does not answer, so the list is unknown, never empty.
+svc_uid() {
+  local svc ent erc=0
+  svc=$(awk -F: -v u="$SVC_USER" '$1 == u {print $3; exit}' "$PASSWD_FILE") || return 1
+  if [ -z "$svc" ]; then
+    ent=$(getent passwd "$SVC_USER" 2>/dev/null) || erc=$?
+    case "$erc" in
+      0) svc=$(cut -d: -f3 <<<"$ent") ;;
+      2) ;;
+      *) return 1 ;;
+    esac
+  fi
+  echo "$svc"
 }
 
 # The real uid of a process. It cannot set that, nor hide it as it can its
@@ -4616,15 +4633,19 @@ qemu_pf_note() {
   [[ "$pid" =~ ^[0-9]+$ ]] || return 0
   [[ " $QEMU_PF " == *" $pid "* ]] || QEMU_PF+="${QEMU_PF:+ }$pid"
 }
-# A QEMU any of those PIDs named still runs: its PID is there, and its
-# command line names the guest. A PID that is there but whose command line
-# cannot be read counts as the guest; a zombie, which has none, does not.
+# A QEMU any of those PIDs named still runs: its PID is there, its command
+# line names the guest, and guest_qemu_proc takes it for the guest's QEMU,
+# as guest_qemu_pids does. A PID reused by anything else (an admin's
+# `watch pgrep -af process=cashpilot-vm`) is not the guest. A PID that is
+# there but cannot be read counts as the guest; a zombie does not.
 pidfile_guest_left() {
-  local pid cmd
+  local pid cmd is
   for pid in $QEMU_PF; do
     [ -d "/proc/$pid" ] || continue
     cmd=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null) || { [ ! -d "/proc/$pid" ] || return 0; continue; }
-    [[ "$cmd" != *process=cashpilot-vm* ]] || return 0
+    [[ "$cmd" == *process=cashpilot-vm* ]] || continue
+    is=0; guest_qemu_proc "$pid" || is=$?
+    [ "$is" = 1 ] || return 0
   done
   return 1
 }
@@ -4943,6 +4964,8 @@ cmd_remove() {
   # The host's rules and the namespace go under the fence lock, after the
   # units that take it are gone.
   link_lock || die "the fence lock is still held after 30 s; run remove again to finish"
+  # A QEMU that wrote its PID file while this waited for the lock counts below.
+  qemu_pf_note
   # The fence goes only under a proven cut, or with no guest left at all: a
   # unit that would not stop and a kill that is still on its way leave a
   # guest that may run on. Without either, nothing of the fence goes, and
