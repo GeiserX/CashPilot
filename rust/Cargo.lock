@@ -1966,6 +1966,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "cashpilot-catalog",
  "cashpilot-collectors",
  "cashpilot-health",
  "http-body-util",

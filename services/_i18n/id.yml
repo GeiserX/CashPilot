@@ -3506,8 +3506,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Path host di hard disk (HDD) untuk penyimpanan data Storj. Memerlukan ruang kosong minimal 550GB"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "Sebelum pertama kali dijalankan, inisialisasi konfigurasi node penyimpanan: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
-  source: "2d4cd46cc535"
+  text: "Sebelum pertama kali dijalankan, inisialisasi konfigurasi node penyimpanan: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "ab300110d72b"
 storj.docker.critical_volumes.0.holds:
   text: "Identitas node. ID-nya terikat proof-of-work dan butuh berjam-jam untuk dibuat ulang, dan tidak dapat dibuat ulang dari cadangan data lain. Kehilangannya berarti kehilangan saldo pembayaran yang ditahan."
   source: "23b24ee72d12"

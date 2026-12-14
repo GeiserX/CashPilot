@@ -3506,8 +3506,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Storj डेटा स्टोरेज के लिए घूमने वाली डिस्क (HDD) पर होस्ट का पाथ। कम से कम 550GB खाली जगह चाहिए"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "पहली बार चलाने से पहले, स्टोरेज नोड कॉन्फ़िग शुरू करें: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
-  source: "2d4cd46cc535"
+  text: "पहली बार चलाने से पहले, स्टोरेज नोड कॉन्फ़िग शुरू करें: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "ab300110d72b"
 storj.docker.critical_volumes.0.holds:
   text: "नोड की पहचान। इसकी ID proof-of-work से बँधी है और दोबारा बनाने में घंटों लगते हैं, और इसे किसी और चीज़ के बैकअप से फिर से नहीं बनाया जा सकता। इसे खोने पर रोका गया भुगतान बैलेंस ज़ब्त हो जाता है।"
   source: "23b24ee72d12"

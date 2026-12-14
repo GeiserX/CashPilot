@@ -1,9 +1,13 @@
+use std::path::Path;
+use std::sync::OnceLock;
+
 use axum::{
     Extension,
     body::{Body, to_bytes},
     http::Request,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use cashpilot_catalog::Catalog;
 use cashpilot_worker_api::{Authorized, Fixture, routes};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -41,8 +45,29 @@ async fn export(obs: Value) -> Value {
     post(EXPORT, json!({"passphrase":PLACEHOLDER}), obs, 200).await["bundle_b64"].clone()
 }
 
+fn catalog_image(slug: &str) -> &'static str {
+    static CATALOG: OnceLock<Catalog> = OnceLock::new();
+    let catalog = CATALOG.get_or_init(|| {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let root = [
+            "../../../services",
+            "../../../server/services",
+            "../../../../server/services",
+        ]
+        .into_iter()
+        .map(|p| base.join(p))
+        .find(|p| p.is_dir())
+        .expect("CashPilot services directory");
+        Catalog::load(&root).expect("CashPilot catalog")
+    });
+    catalog
+        .get(slug)
+        .and_then(|service| service.data()["docker"]["image"].as_str())
+        .unwrap_or_else(|| panic!("missing docker.image for {slug}"))
+}
+
 fn spec(bundle: Value) -> Value {
-    json!({"image":"ghcr.io/proxybasehq/proxybase-cli@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268",
+    json!({"image": catalog_image("proxybase-xyz"),
         "command":"proxybase-cli seller start --foreground",
         "volumes":{"proxybase-data":{"bind":"/home/proxybase/.proxybase/"}},
         "passphrase":PLACEHOLDER,"approval":"placeholder","bundle_b64":bundle})

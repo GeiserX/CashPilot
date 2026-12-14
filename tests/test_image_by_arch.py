@@ -40,7 +40,7 @@ def _traffmonetizer_docker() -> dict:
 class TestTheCatalogNamesTheArmBuilds:
     def test_traffmonetizer_declares_a_tag_per_arm_family(self):
         docker = _traffmonetizer_docker()
-        assert docker["image"].startswith("traffmonetizer/cli_v2@sha256:")
+        assert docker["image"].startswith("traffmonetizer/cli_v2:latest@sha256:")
         assert set(docker["image_by_arch"].keys()) == {"arm64", "arm"}
         assert docker["image_by_arch"]["arm64"].startswith("traffmonetizer/cli_v2:arm64v8@sha256:")
         assert docker["image_by_arch"]["arm"].startswith("traffmonetizer/cli_v2:arm32v7@sha256:")

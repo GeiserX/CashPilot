@@ -3506,8 +3506,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Ruta del equipo en un disco mecánico (HDD) para guardar los datos de Storj. Necesita al menos 550GB libres"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "Antes del primer arranque, inicializa la configuración del nodo de almacenamiento: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
-  source: "2d4cd46cc535"
+  text: "Antes del primer arranque, inicializa la configuración del nodo de almacenamiento: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "ab300110d72b"
 storj.docker.critical_volumes.0.holds:
   text: "Identidad del nodo. Su ID está ligado a una prueba de trabajo y tarda horas en regenerarse, y no se puede recrear a partir de una copia de seguridad de ninguna otra cosa. Si la pierdes, pierdes el saldo de pagos retenido."
   source: "23b24ee72d12"

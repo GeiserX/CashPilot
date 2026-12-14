@@ -1,0 +1,180 @@
+"""Every Docker image pin in the repository must agree on one digest.
+
+When a service image or base image is bumped in one place, a forgotten copy in a
+Rust fallback, a test literal, or a lab script silently drifts behind. Renovate
+can only keep every reference in sync if each image has one consistent pin.
+
+Rules enforced across all tracked files (skipping historical changelogs and the
+frozen ``rust/compat/`` parity fixtures):
+
+1. No ``(repo, tag)`` may map to more than one ``@sha256:<64 hex>`` digest.
+2. No ``repo`` may carry more than one ``(tag, digest)`` pin unless that repo is
+   explicitly listed in ``ALLOWED_MULTI_TAG_REPOS`` (e.g. multi-arch tags or
+   distinct OS base releases).
+"""
+
+from __future__ import annotations
+
+import collections
+import dataclasses
+import pathlib
+import re
+import subprocess
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+SKIP_EXACT = frozenset({"CHANGELOG.md", "UPGRADING.md"})
+SKIP_PREFIXES = ("changelog.d/", "rust/compat/")
+
+# Repos intentionally pinned to more than one tag across the repo.
+# Rule 1 still applies to every (repo, tag) pair inside these repos.
+ALLOWED_MULTI_TAG_REPOS: dict[str, str] = {
+    "alpine": "lab/test scripts pin 3.22 while images/xmrig/Dockerfile pins 3.25",
+    "debian": "service/Rust images pin bookworm-slim while tunnel/earnapp pin trixie-slim",
+    "traffmonetizer/cli_v2": "separate per-architecture tags (latest, arm64v8, arm32v7)",
+}
+
+PIN_RE = re.compile(
+    r"(?<![A-Za-z0-9._/@:-])"
+    r"((?:[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?(?::[0-9]+)?/)*[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*)"
+    r"(?::([A-Za-z0-9_][A-Za-z0-9_.-]{0,127}))?"
+    r"@(sha256:[0-9a-f]{64})"
+    r"(?![0-9a-f])"
+)
+
+
+@dataclasses.dataclass(frozen=True)
+class PinOccurrence:
+    repo: str
+    tag: str
+    digest: str
+    file: str
+    line: int
+
+    @property
+    def location(self) -> str:
+        return f"{self.file}:{self.line}"
+
+
+def _is_skipped(rel_path: str) -> bool:
+    return rel_path in SKIP_EXACT or rel_path.startswith(SKIP_PREFIXES)
+
+
+def scan_text(text: str, rel_path: str) -> list[PinOccurrence]:
+    occurrences: list[PinOccurrence] = []
+    for lineno, line in enumerate(text.splitlines(), 1):
+        for match in PIN_RE.finditer(line):
+            occurrences.append(
+                PinOccurrence(
+                    repo=match.group(1),
+                    tag=match.group(2) or "",
+                    digest=match.group(3),
+                    file=rel_path,
+                    line=lineno,
+                )
+            )
+    return occurrences
+
+
+def tracked_files(root: pathlib.Path = ROOT) -> list[str]:
+    out = subprocess.check_output(["git", "ls-files", "-z"], cwd=root)
+    return [p for p in out.decode("utf-8").split("\0") if p and not _is_skipped(p)]
+
+
+def scan_repo(root: pathlib.Path = ROOT) -> list[PinOccurrence]:
+    occurrences: list[PinOccurrence] = []
+    for rel_path in tracked_files(root):
+        path = root / rel_path
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        occurrences.extend(scan_text(text, rel_path))
+    return occurrences
+
+
+def find_pin_drifts(
+    occurrences: list[PinOccurrence],
+    *,
+    allowed_multi_tag: dict[str, str] | None = None,
+) -> list[str]:
+    if allowed_multi_tag is None:
+        allowed_multi_tag = ALLOWED_MULTI_TAG_REPOS
+
+    by_repo_tag: dict[tuple[str, str], dict[str, list[str]]] = collections.defaultdict(
+        lambda: collections.defaultdict(list)
+    )
+    by_repo: dict[str, dict[tuple[str, str], list[str]]] = collections.defaultdict(
+        lambda: collections.defaultdict(list)
+    )
+
+    for occ in occurrences:
+        by_repo_tag[(occ.repo, occ.tag)][occ.digest].append(occ.location)
+        by_repo[occ.repo][(occ.tag, occ.digest)].append(occ.location)
+
+    drifts: list[str] = []
+
+    for (repo, tag), digests in sorted(by_repo_tag.items()):
+        if len(digests) > 1:
+            ref = f"{repo}:{tag}" if tag else repo
+            details = "; ".join(f"{digest} at {', '.join(locs)}" for digest, locs in sorted(digests.items()))
+            drifts.append(f"digest drift for {ref}: {details}")
+
+    for repo, pins in sorted(by_repo.items()):
+        if repo in allowed_multi_tag or len(pins) <= 1:
+            continue
+        # Avoid duplicating errors already reported as same-(repo, tag) digest drift.
+        distinct_tags = {tag for tag, _ in pins}
+        if len(distinct_tags) <= 1:
+            continue
+        details = "; ".join(
+            f"{(f':{tag}' if tag else '<untagged>')}@{digest} at {', '.join(locs)}"
+            for (tag, digest), locs in sorted(pins.items())
+        )
+        drifts.append(f"tag/digest drift for {repo}: {details}")
+
+    return drifts
+
+
+def test_every_tracked_image_pin_is_consistent():
+    drifts = find_pin_drifts(scan_repo())
+    assert drifts == [], "Drifted Docker image pins found:\n" + "\n".join(f"  - {d}" for d in drifts)
+
+
+def test_planted_fault_catches_disagreeing_digests():
+    digest_a = "sha256:" + "a" * 64
+    digest_b = "sha256:" + "b" * 64
+    occurrences = [
+        *scan_text(f"image: example/widget:1.2.3@{digest_a}\n", "services/example/widget.yml"),
+        *scan_text(f"WIDGET = 'example/widget:1.2.3@{digest_b}'\n", "scripts/lab.sh"),
+    ]
+    drifts = find_pin_drifts(occurrences)
+    assert len(drifts) == 1
+    assert "example/widget:1.2.3" in drifts[0]
+    assert digest_a in drifts[0]
+    assert digest_b in drifts[0]
+
+
+def test_planted_fault_catches_stale_tag_copy():
+    digest_old = "sha256:" + "1" * 64
+    digest_new = "sha256:" + "2" * 64
+    occurrences = [
+        *scan_text(f"FROM example/daemon:1.0.0@{digest_old}\n", "scripts/old.sh"),
+        *scan_text(f"FROM example/daemon:1.0.1@{digest_new}\n", "Dockerfile.daemon"),
+    ]
+    drifts = find_pin_drifts(occurrences)
+    assert len(drifts) == 1
+    assert "example/daemon" in drifts[0]
+    assert ":1.0.0@" in drifts[0]
+    assert ":1.0.1@" in drifts[0]
+
+
+def test_matching_digests_pass_cleanly():
+    digest = "sha256:" + "c" * 64
+    occurrences = [
+        *scan_text(f"image: example/widget:1.2.3@{digest}\n", "services/example/widget.yml"),
+        *scan_text(f"WIDGET = 'example/widget:1.2.3@{digest}'\n", "scripts/lab.sh"),
+    ]
+    assert find_pin_drifts(occurrences) == []

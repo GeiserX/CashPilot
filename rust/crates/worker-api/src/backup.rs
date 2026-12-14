@@ -1,6 +1,8 @@
 //! Synthetic worker backups. Only a manifest digest crosses the wire. No archive,
 //! key, passphrase or approval is stored, opened, or used as a fixture lookup.
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path as FsPath;
+use std::sync::OnceLock;
 
 use axum::{
     Extension, Json, Router,
@@ -73,6 +75,31 @@ struct Catalog {
     fence_gated: bool,
 }
 
+fn services_catalog() -> &'static cashpilot_catalog::Catalog {
+    static SERVICES: OnceLock<cashpilot_catalog::Catalog> = OnceLock::new();
+    SERVICES.get_or_init(|| {
+        let base = FsPath::new(env!("CARGO_MANIFEST_DIR"));
+        let root = [
+            "../../../services",
+            "../../../server/services",
+            "../../../../server/services",
+        ]
+        .into_iter()
+        .map(|p| base.join(p))
+        .find(|p| p.is_dir())
+        .expect("CashPilot services directory");
+        cashpilot_catalog::Catalog::load(&root).expect("CashPilot catalog")
+    })
+}
+
+fn catalog_image(slug: &str) -> String {
+    services_catalog()
+        .get(slug)
+        .and_then(|service| service.data()["docker"]["image"].as_str())
+        .map(str::to_owned)
+        .unwrap_or_else(|| panic!("missing docker.image for {slug} in CashPilot services catalog"))
+}
+
 fn catalog(slug: &str, obs: &Value) -> Catalog {
     let data = if obs["catalog"].is_object() {
         obs["catalog"].clone()
@@ -80,18 +107,18 @@ fn catalog(slug: &str, obs: &Value) -> Catalog {
         match slug {
             "proxybase-xyz" => json!({
                 "targets":{"/home/proxybase/.proxybase":"proxybase-data"},
-                "image":"ghcr.io/proxybasehq/proxybase-cli@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268",
+                "image": catalog_image("proxybase-xyz"),
                 "command":"proxybase-cli seller start --foreground", "env":["PROXYBASE_BACKEND"]
             }),
             "mysterium" => json!({
                 "targets":{"/var/lib/mysterium-node":"mysterium-data"},
-                "image":"mysteriumnetwork/myst:1.39.9-alpine@sha256:f89347d244efeeaf29555e876404cf8aebcd41561c5cbed06c365ba64beb8564",
+                "image": catalog_image("mysterium"),
                 "command":"--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=${UDP_PORTS} service --agreed-terms-and-conditions",
                 "env":["UI_ADDRESS","UDP_PORTS"], "cap_add":["NET_ADMIN","SETUID","SETGID"], "devices":["/dev/net/tun"], "fence_gated":true
             }),
             "anyone-protocol" => json!({
                 "targets":{"/var/lib/anon":"anon-data"}, "mounts":["/etc/anon","/run/anon"],
-                "image":"drumsergio/cashpilot-anyone:0.4.10.2-r2@sha256:f32eddfd84cbad4e11e89b92eda985c208f38957f7e3515e665fdbda453a5506"
+                "image": catalog_image("anyone-protocol")
             }),
             "storj" => json!({"targets":{"/app/identity":"","/app/config":""}}),
             "sia-hostd" => json!({"targets":{"/data":"sia-hostd-data","/storage":""}}),

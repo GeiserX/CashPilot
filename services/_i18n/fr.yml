@@ -3506,8 +3506,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Chemin sur l'hôte, sur un disque dur mécanique (HDD), pour le stockage des données Storj. Nécessite au moins 550GB libres"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "Avant le premier lancement, initialisez la configuration du nœud de stockage : docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
-  source: "2d4cd46cc535"
+  text: "Avant le premier lancement, initialisez la configuration du nœud de stockage : docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
+  source: "ab300110d72b"
 storj.docker.critical_volumes.0.holds:
   text: "Identité du nœud. Son ID est lié à une preuve de travail et prend des heures à régénérer, et il ne peut être recréé à partir d'aucune autre sauvegarde. La perdre fait perdre le solde de paiement retenu."
   source: "23b24ee72d12"

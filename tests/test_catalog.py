@@ -1,5 +1,6 @@
 """Validate all YAML service definitions against the schema."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -156,7 +157,7 @@ def test_proxybase_container_contract():
         data = yaml.safe_load(f)
 
     image = data["docker"]["image"]
-    assert image.startswith("ghcr.io/proxybaseorg/peer-cli@sha256:"), (
+    assert re.fullmatch(r"ghcr\.io/proxybaseorg/peer-cli:[^@\s]+@sha256:[0-9a-f]{64}", image), (
         f"ProxyBase must use the digest-pinned GHCR peer-cli image, got {image}"
     )
     assert "linux/arm64" in data["docker"]["platforms"], (
@@ -208,7 +209,7 @@ def test_proxybase_markets_referral_and_image_contract():
     )
 
     image = data["docker"]["image"]
-    assert image.startswith("ghcr.io/proxybasehq/proxybase-cli@sha256:"), (
+    assert re.fullmatch(r"ghcr\.io/proxybasehq/proxybase-cli:[^@\s]+@sha256:[0-9a-f]{64}", image), (
         f"ProxyBase Markets must stay digest-pinned to the GHCR image, got {image}"
     )
     assert "linux/arm64" in data["docker"]["platforms"], (

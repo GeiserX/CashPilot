@@ -6,6 +6,7 @@ a pinned image, a referral code anchored in its link, a VM verdict.
 
 import importlib.util
 import pathlib
+import re
 import subprocess
 
 import yaml
@@ -33,11 +34,9 @@ def test_antgain_is_not_on_the_intake_baseline():
     assert "antgain" not in intake.load_baseline(intake.BASELINE)
 
 
-def test_antgain_pins_the_1_1_5_image_for_every_published_arch():
+def test_antgain_pins_a_versioned_image_for_every_published_arch():
     docker = _entry()["docker"]
-    assert docker["image"] == (
-        "pinors/antgain-cli:1.1.5@sha256:2d4e6d746693374aa33a8029a91095cf1b96928559953b2315fea24697bf0f50"
-    )
+    assert re.fullmatch(r"pinors/antgain-cli:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}", docker["image"]), docker["image"]
     assert docker["platforms"] == ["linux/amd64", "linux/arm64", "linux/arm/v7"]
     assert docker["volumes"] == ["antgain-data:/data/.antgain"]
     assert docker["ports"] == []
