@@ -170,14 +170,14 @@ The restart binds the new socket, and the worker finds Docker again at its next 
           recursive: disabled
       - cashpilot_docker_api:/run/cashpilot-docker
     environment:
-      # Keep the lines that are already there, and add this one:
+      # Keep any existing CASHPILOT_* variables, and add this one:
       - SOCKGUARD_UPSTREAM_SOCKET=/host-run/docker.sock
 ```
 
-Then run `docker compose up -d`. The same change works in `docker-compose.worker.yml` and `docker-compose.fleet.yml`. Compose reads those files only when you name them, so run `docker compose -f docker-compose.worker.yml up -d` or `docker compose -f docker-compose.fleet.yml up -d`, unless `COMPOSE_FILE` already names the file.
+Then run `docker compose up -d`. The same change works in `docker-compose.worker.yml` (Compose reads that file only when you name it with `docker compose -f docker-compose.worker.yml up -d`, unless `COMPOSE_FILE` already names it).
 
 - `recursive: disabled` is necessary. `/var/run` holds other mounts, for example Docker's network namespaces under `/run/docker/netns` and `/run/user/...`. A recursive bind brings them all into the proxy. A non-recursive bind shows only the folder itself.
-- `SOCKGUARD_UPSTREAM_SOCKET` sends the proxy to the new path. The policy block and its fingerprint stay as they are, because the environment variable overrides `upstream.socket` in the policy. Without the variable the proxy does not start (`upstream socket not found (/var/run/docker.sock)`).
+- `SOCKGUARD_UPSTREAM_SOCKET` is explicitly allowed by `cashpilot-socket-proxy` and sends the proxy to the new path without changing the baked policy or its digest. Without the variable the proxy does not start (`upstream socket not found (/var/run/docker.sock)`).
 - The folder bind gives the proxy every socket in `/var/run`, not only Docker's. On a typical server that includes systemd's own socket, D-Bus, and the sockets of tools such as Tailscale or snapd. `read_only` does not stop a program from connecting to a socket, and the proxy runs as root. Access to the Docker socket already gives root on the host, so a compromised proxy gains little that it did not have. If you want the proxy to hold only the Docker socket, keep the file bind and restart the proxy after a Docker update: the alert above tells you when.
 - It needs Docker Compose 2.30.0 or newer. Older releases refuse the whole file with `Additional property recursive is not allowed`. Run `docker compose version` to check. Debian 13 packages Compose 2.26.1, so on Debian install Compose from Docker's own repository. The in-app update uses its own Compose 2.33, so it reads the changed file.
 - It works only on Linux. Docker Desktop on macOS and Windows maps only `/var/run/docker.sock` into its virtual machine. There, `/var/run` is a folder on your Mac or PC, with no Docker socket in it.

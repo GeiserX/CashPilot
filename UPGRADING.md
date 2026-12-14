@@ -21,6 +21,21 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 
 ---
 
+## 4.0 (draft): Unraid socket-proxy saved template
+
+**Affects you if** you installed `cashpilot-socket-proxy` on Unraid on 3.x and are upgrading it to 4.0.
+
+**What changes.** In 4.0, `drumsergio/cashpilot-socket-proxy` bakes the sockguard policy into the image and refuses extra arguments or policy-overriding `SOCKGUARD_*` environment variables so a stale 3.x config cannot silently run behind a 4.0 image. Unraid keeps your saved XML template across updates, so an upgraded container still carries the 3.x **Post Arguments** (`serve --config /config/sockguard.yaml`) and any old `SOCKGUARD_*` variables.
+
+**What to do.**
+
+1. In Unraid's **Docker** tab, click **Edit** on `cashpilot-socket-proxy` and switch on **Advanced View**.
+2. Clear **Post Arguments** (remove `serve --config /config/sockguard.yaml`).
+3. Remove any `SOCKGUARD_*` environment variables other than `SOCKGUARD_UPSTREAM_SOCKET` or `SOCKGUARD_LOG_LEVEL`. If you previously set `SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS` for extra host paths (such as Storj), move those comma-separated paths to `CASHPILOT_PROXY_BIND_MOUNTS`.
+4. Click **Apply**.
+
+---
+
 ## Unraid: follow `:3`, not `:latest`
 
 **Affects you if** an Unraid app's **Repository** ends in `:latest`:

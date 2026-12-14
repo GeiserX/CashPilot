@@ -165,3 +165,28 @@ def test_readme_installer_requires_compose_224_and_backs_up_modified_compose() -
     assert "CASHPILOT_EARNER_SECRETS=file" in readme
     assert "check --upgrade" in readme
     assert not re.search(r"drumsergio/cashpilot(?:-[a-z-]+)?:4\.[0-9]", readme)
+
+
+def test_no_sockguard_env_or_postargs_in_compose_or_templates_and_docs_updated() -> None:
+    """D2 Part2: no SOCKGUARD_* or Unraid PostArgs in shipped compose/templates; FAQ & UPGRADING updated."""
+    for rel in (
+        "docker-compose.yml",
+        "docker-compose.worker.yml",
+        "docker-compose.build.yml",
+        "unraid/cashpilot-socket-proxy.xml",
+        "contrib/app-stores/casaos/CashPilot/docker-compose.yml",
+        "contrib/app-stores/runtipi/cashpilot/docker-compose.yml",
+    ):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert "SOCKGUARD_" not in text, f"{rel} still contains SOCKGUARD_*"
+        assert "serve --config /config/sockguard.yaml" not in text, f"{rel} still contains 3.x PostArgs"
+        assert "<PostArgs>" not in text or "<PostArgs/>" in text, f"{rel} has non-empty PostArgs"
+
+    faq = (ROOT / "docs/faq.md").read_text(encoding="utf-8")
+    assert "SOCKGUARD_UPSTREAM_SOCKET=/host-run/docker.sock" in faq
+    assert "docker-compose.fleet.yml" not in faq
+
+    upgrading = (ROOT / "UPGRADING.md").read_text(encoding="utf-8")
+    assert "serve --config /config/sockguard.yaml" in upgrading
+    assert "Post Arguments" in upgrading
+    assert "CASHPILOT_PROXY_BIND_MOUNTS" in upgrading
