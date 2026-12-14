@@ -43,24 +43,115 @@ fn outputs(role: Role, env: &Env) -> String {
     let lines: Vec<_> = report.startup_lines().map(|f| f.to_string()).collect();
     let (text, _) = check::run(role, &[], env, "n");
     let (json, _) = check::run(role, &["--json".into()], env, "n");
-    // Debug prints every field of every finding, refusal and read, so a
-    // field added later is scanned too.
+    // Debug prints every field of every finding, refusal, read and secret
+    // source, so a field added later is scanned too. SWEPT names each type
+    // this prints; every_debug_type_is_swept_or_holds_no_environment_data
+    // keeps that list complete.
     let parsed = match role {
         Role::Server => {
             let l = cashpilot_config::ServerSettings::read(env);
-            format!("{:?}\n{:?}\n{:?}", l.findings, l.refusals, l.reads)
+            format!(
+                "{:?}\n{:?}\n{:?}\n{:?}\n{:?}",
+                l.findings, l.refusals, l.reads, l.resolved, l.settings
+            )
         }
         Role::Worker => {
             let l = cashpilot_config::WorkerSettings::read(env, "n");
-            format!("{:?}\n{:?}\n{:?}", l.findings, l.refusals, l.reads)
+            format!(
+                "{:?}\n{:?}\n{:?}\n{:?}\n{:?}",
+                l.findings, l.refusals, l.reads, l.resolved, l.settings
+            )
         }
     };
     format!(
-        "{}\n{text}\n{json}\n{:?}\n{:?}\n{parsed}",
+        "{}\n{text}\n{json}\n{:?}\n{:?}\n{parsed}\n{env:?}",
         lines.join("\n"),
         report.findings,
         report.entries
     )
+}
+
+/// Every type `outputs` prints with Debug, directly or inside another.
+const SWEPT: &[&str] = &[
+    "Env",
+    "Finding",
+    "InvalidSetting",
+    "Shown",
+    "Entry",
+    "Read",
+    "Reads",
+    "Resolved",
+    "Secret",
+    "Source",
+    "Level",
+];
+
+/// Types with Debug that hold no text from the environment, and why.
+const NO_ENV_DATA: &[(&str, &str)] = &[
+    ("MinerError", "an entry number"),
+    ("Role", "server or worker"),
+    ("NetworkType", "a fixed variant"),
+    ("Isolation", "a fixed variant"),
+    ("FenceBackend", "a fixed variant"),
+    ("CaptchaProvider", "a fixed variant"),
+    ("IpChecks", "a fixed variant"),
+    ("Kind", "schema data"),
+    ("Type", "schema data"),
+    ("Default", "schema data"),
+    ("Invalid", "schema data"),
+    ("Status", "schema data"),
+    // Debug is Display: the redaction itself, tested above on every shape.
+    ("Redacted", "it redacts"),
+];
+
+// Gemini SHIP note on 600c8d99: Env's Debug showed raw names. Every type in
+// src/ with a Debug impl (derived, written out, or opaque_debug!) is either
+// printed by `outputs`, opaque, or listed as holding no environment text,
+// so a new one cannot be missed.
+#[test]
+fn every_debug_type_is_swept_or_holds_no_environment_data() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let derived = regex::Regex::new(
+        r"#\[derive\([^)]*\bDebug\b[^)]*\)\]\s*(?:#\[[^\]]*\]\s*)*pub(?:\([^)]*\))?\s+(?:struct|enum)\s+(\w+)",
+    )
+    .unwrap();
+    let written =
+        regex::Regex::new(r"impl(?:<[^>]*>)?\s+(?:std::)?fmt::Debug\s+for\s+(\w+)").unwrap();
+    let mut found = Vec::new();
+    let mut opaque = Vec::new();
+    for entry in fs::read_dir(&src).unwrap() {
+        let text = fs::read_to_string(entry.unwrap().path()).unwrap();
+        for re in [&derived, &written] {
+            found.extend(re.captures_iter(&text).map(|c| c[1].to_owned()));
+        }
+        if let Some(at) = text.find("\nopaque_debug!(") {
+            let list = &text[at + 15..];
+            let list = &list[..list.find(')').unwrap()];
+            opaque.extend(
+                list.split(',')
+                    .map(|t| t.trim().to_owned())
+                    .filter(|t| !t.is_empty()),
+            );
+        }
+    }
+    assert!(
+        found.contains(&"Env".to_owned()) && opaque.len() >= 8,
+        "{found:?} {opaque:?}"
+    );
+    let unknown: Vec<_> = found
+        .iter()
+        .filter(|t| *t != "$t")
+        .filter(|t| !SWEPT.contains(&t.as_str()) && !opaque.contains(t))
+        .filter(|t| !NO_ENV_DATA.iter().any(|(n, _)| n == t))
+        .collect();
+    assert!(unknown.is_empty(), "sweep these or list them: {unknown:?}");
+    let stale: Vec<_> = SWEPT
+        .iter()
+        .copied()
+        .chain(NO_ENV_DATA.iter().map(|(n, _)| *n))
+        .filter(|n| !found.iter().any(|t| t == n))
+        .collect();
+    assert!(stale.is_empty(), "listed but gone: {stale:?}");
 }
 
 // Every key either role reads, the `_FILE` names included.
