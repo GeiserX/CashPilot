@@ -183,11 +183,11 @@ fn m2_m3_modes_and_restore_mid_copy_fault_leaves_live_db_and_wal_untouched() {
         .unwrap();
     drop(store);
 
-    let backups_root = dir.path().join("backups");
-    let backup_dir = backups_root.join(PRE_4_0_BACKUP_NAME);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        let backups_root = dir.path().join("backups");
+        let backup_dir = backups_root.join(PRE_4_0_BACKUP_NAME);
         assert_eq!(
             fs::metadata(&backups_root).unwrap().permissions().mode() & 0o777,
             0o700
