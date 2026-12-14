@@ -6577,6 +6577,33 @@ ls "$UNIT_DIR"; cat "$T/calls"
     assert _ok(_desktop(body)).splitlines() == ["1", "same", "cashpilot-vm.service", "systemctl daemon-reload"]
 
 
+def test_the_guard_checks_the_units_before_the_run_dir_exists():
+    # At boot the guard's first pass can come before anything made $RUN_DIR
+    # (the net unit has not run, or failed first). The unit check must not
+    # fail for that and wait a whole pass.
+    body = r"""
+DESKTOP=0; is_unraid() { return 1; }; log() { :; }; systemctl() { :; }
+mkdir -p "$UNIT_DIR"; rm -rf "$RUN_DIR"
+if units_refresh; then echo ok; else echo failed; fi
+"""
+    assert _ok(_desktop(body)).splitlines() == ["ok"]
+
+
+def test_a_stop_drops_an_older_scripts_halt_marker():
+    # The script was copied over an older one whose guard had halted the
+    # guest, and the owner stops it before the next guard pass. The stop
+    # holds: the marker goes, so no pass starts the guest again.
+    body = r"""
+DESKTOP=0; is_unraid() { return 1; }; need_root() { :; }; load_conf() { :; }
+nsx() { :; }; link_cut() { :; }; link_unlock() { :; }; guest_stop() { :; }
+systemctl() { echo "systemctl $*" >>"$T/calls"; }
+touch "$RUN_DIR/halted"
+main stop
+echo "marker=$([ -e "$RUN_DIR/halted" ] && echo yes || echo no)"; cat "$T/calls"
+"""
+    assert _ok(_desktop(body)).splitlines() == ["marker=no", "systemctl stop cashpilot-vm.service"]
+
+
 def test_a_server_start_goes_on_when_the_net_unit_fails():
     # The guest's unit sets the namespace up itself and retries, so a net
     # unit that fails must not keep the guard's timer and the guest's unit
