@@ -253,6 +253,7 @@ def render(answers: dict, slugs: list[str], app_js: Path = APP_JS) -> dict[str, 
             text=True,
             timeout=300,
         )
+        assert out.returncode == 0, f"node exited {out.returncode}: {out.stderr[-3000:]}"
         assert result.exists(), out.stderr[-3000:]
         data = json.loads(result.read_text(encoding="utf-8"))
     assert "error" not in data, data.get("error")
@@ -704,6 +705,7 @@ def live(steps: list[dict], app_js: Path = APP_JS) -> str:
             text=True,
             timeout=300,
         )
+        assert out.returncode == 0, f"node exited {out.returncode}: {out.stderr[-3000:]}"
         assert result.exists(), out.stderr[-3000:]
         data = json.loads(result.read_text(encoding="utf-8"))
     assert "error" not in data, data.get("error")
@@ -882,6 +884,7 @@ def draw(cases: list[dict], app_js: Path = APP_JS) -> dict[str, str]:
             text=True,
             timeout=120,
         )
+        assert out.returncode == 0, f"node exited {out.returncode}: {out.stderr[-3000:]}"
         assert result.exists(), out.stderr[-3000:]
         data = json.loads(result.read_text(encoding="utf-8"))
     broken = {name: r["error"] for name, r in data.items() if "error" in r}
@@ -996,16 +999,21 @@ def test_shared_account_catalog_cache_updates_before_filter_rerender():
     xmr_on = {**xmr_off, "deployed": True, "in_use": True}
     cfx_on = {**cfx_off, "deployed": False, "in_use": True}
     signup_url = cfx_off["referral"]["signup_url"]
-    html = draw(
+    initial_api = {
+        "/api/services/available": [xmr_off, cfx_off],
+        "/api/workers": [],
+        "/api/custom-services": [],
+    }
+    drawn = draw(
         [
             {
-                "name": "kryptex-cache",
+                "name": "before",
+                "steps": [{"call": "loadCatalog", "args": [], "api": initial_api}],
+            },
+            {
+                "name": "after",
                 "steps": [
-                    {
-                        "call": "loadCatalog",
-                        "args": [],
-                        "api": {"/api/services/available": [xmr_off, cfx_off], "/api/workers": []},
-                    },
+                    {"call": "loadCatalog", "args": [], "api": initial_api},
                     {
                         "call": "dropUsedSignups",
                         "args": [],
@@ -1013,10 +1021,13 @@ def test_shared_account_catalog_cache_updates_before_filter_rerender():
                     },
                     {"call": "filterCatalog", "args": []},
                 ],
-            }
+            },
         ]
-    )["kryptex-cache"]
-    assert signup_url not in html, f"filterCatalog recreated Kryptex signup from stale catalogServices: {html}"
+    )
+    assert signup_url in drawn["before"], f"Kryptex signup was not rendered initially: {drawn['before']}"
+    assert signup_url not in drawn["after"], (
+        f"filterCatalog recreated Kryptex signup from stale catalogServices: {drawn['after']}"
+    )
 
 
 def test_refresh_account_links_updates_open_service_detail_links_and_reward():
@@ -1061,3 +1072,127 @@ def test_refresh_account_links_updates_open_service_detail_links_and_reward():
     )["detail-refresh"]
     assert signup_url in html, f"newly eligible MystNodes signup did not appear in open detail: {html}"
     assert reward_url not in html, f"stale MystNodes reward link remained in open detail: {html}"
+
+
+def test_open_service_detail_racing_refresh_keeps_fresh_eligibility():
+    """A delayed openServiceDetail(false) racing a newer refreshOpenServiceDetail(true) must not draw a stale signup."""
+    myst = catalog.get_service("mysterium")
+    myst_off = {**myst, "deployed": True, "in_use": False}
+    myst_on = {**myst, "deployed": True, "in_use": True}
+    signup_url = myst["referral"]["signup_url"]
+    html = draw(
+        [
+            {
+                "name": "detail-race",
+                "steps": [
+                    {
+                        "together": [
+                            {
+                                "call": "openServiceDetail",
+                                "args": ["mysterium"],
+                                "api": {
+                                    "/api/services/mysterium": myst_off,
+                                    "/api/workers": {"__delay": 60, "__body": []},
+                                    "/api/claims": {"items": []},
+                                    "/api/claims/mysterium/log": {"entries": []},
+                                },
+                            },
+                            {
+                                "call": "refreshOpenServiceDetail",
+                                "args": [],
+                                "api": {
+                                    "/api/services/mysterium": {"__delay": 10, "__body": myst_on},
+                                    "/api/claims": {"items": []},
+                                    "/api/claims/mysterium/log": {"entries": []},
+                                },
+                            },
+                        ]
+                    }
+                ],
+            }
+        ]
+    )["detail-race"]
+    assert signup_url not in html, f"delayed openServiceDetail drew stale signup after refresh: {html}"
+
+
+def test_load_catalog_racing_drop_used_signups_keeps_fresh_eligibility():
+    """A delayed loadCatalog(false) racing a newer dropUsedSignups(true) must not draw a stale signup."""
+    cfx_off = {**catalog.get_service("kryptex-conflux"), "deployed": False, "in_use": False}
+    cfx_on = {**cfx_off, "in_use": True}
+    signup_url = cfx_off["referral"]["signup_url"]
+    html = draw(
+        [
+            {
+                "name": "catalog-race",
+                "steps": [
+                    {
+                        "together": [
+                            {
+                                "call": "loadCatalog",
+                                "args": [],
+                                "api": {
+                                    "/api/services/available": [cfx_off],
+                                    "/api/workers": {"__delay": 60, "__body": []},
+                                    "/api/custom-services": [],
+                                },
+                            },
+                            {
+                                "call": "dropUsedSignups",
+                                "args": [],
+                                "api": {
+                                    "/api/services/available": {"__delay": 10, "__body": [cfx_on]},
+                                },
+                            },
+                        ]
+                    }
+                ],
+            }
+        ]
+    )["catalog-race"]
+    assert signup_url not in html, f"delayed loadCatalog drew stale signup after dropUsedSignups: {html}"
+
+
+def test_drop_used_signups_restores_newly_eligible_catalog_signup():
+    """When a manual catalog service flips from in_use=True to in_use=False, dropUsedSignups restores its signup."""
+    cfx_on = {**catalog.get_service("kryptex-conflux"), "deployed": False, "in_use": True}
+    cfx_off = {**cfx_on, "in_use": False}
+    signup_url = cfx_off["referral"]["signup_url"]
+    drawn = draw(
+        [
+            {
+                "name": "before",
+                "steps": [
+                    {
+                        "call": "loadCatalog",
+                        "args": [],
+                        "api": {
+                            "/api/services/available": [cfx_on],
+                            "/api/workers": [],
+                            "/api/custom-services": [],
+                        },
+                    }
+                ],
+            },
+            {
+                "name": "after",
+                "steps": [
+                    {
+                        "call": "loadCatalog",
+                        "args": [],
+                        "api": {
+                            "/api/services/available": [cfx_on],
+                            "/api/workers": [],
+                            "/api/custom-services": [],
+                        },
+                    },
+                    {
+                        "call": "dropUsedSignups",
+                        "args": [],
+                        "api": {"/api/services/available": [cfx_off]},
+                    },
+                ],
+            },
+        ]
+    )
+    assert signup_url not in drawn["before"], f"signup should be absent while in_use=True: {drawn['before']}"
+    assert signup_url in drawn["after"], f"dropUsedSignups did not restore newly eligible signup: {drawn['after']}"

@@ -1243,14 +1243,14 @@ const CP = (() => {
   // inputs intact. A failed read is unknown and drops both.
   async function refreshOpenServiceDetail() {
     const modal = document.getElementById('service-detail-modal');
-    if (!modal || !modal.classList.contains('open') || !_detailSvc || !_detailSvc.slug) return;
-    const slug = _detailSvc.slug;
+    const slug = (_detailSvc && _detailSvc.slug) || _detailSlug;
+    if (!modal || !modal.classList.contains('open') || !slug) return;
     const read = _startRead('detail-links');
     let svc = null;
     try { svc = await api(`/api/services/${encodeURIComponent(slug)}`); } catch { svc = null; }
     if (!_isLatest('detail-links', read)) return;
-    if (!modal.classList.contains('open') || !_detailSvc || _detailSvc.slug !== slug) return;
-    const fresh = svc || { ..._detailSvc, in_use: null };
+    if (!modal.classList.contains('open') || _detailSlug !== slug) return;
+    const fresh = svc || { ...(_detailSvc || { slug }), in_use: null };
     _detailSvc = fresh;
     const links = modal.querySelector('.sd-links');
     if (links) links.innerHTML = sdLinksHtml(fresh);
@@ -1259,22 +1259,29 @@ const CP = (() => {
 
   // A signup drawn earlier (a setup form, a catalog card, a detail page) stays
   // only while its service is surely not in use. A failed read is unknown, and
-  // unknown shows no signup. Also updates cached catalogServices eligibility so
-  // subsequent filterCatalog renders keep the fresh state.
+  // unknown shows no signup. Also updates cached catalogServices eligibility and
+  // redraws catalog actions in both directions without touching form inputs.
   async function dropUsedSignups() {
-    const read = _startRead('signups');
     const shown = new Set(Array.from(document.querySelectorAll('[data-signup]')).map(el => el.dataset.signup));
     const hasCatalog = Array.isArray(catalogServices) && catalogServices.length > 0;
-    if (!shown.size && !hasCatalog) return;
+    if (!shown.size && !hasCatalog && !_catalogPending) return;
+    const read = _startRead('signups');
     let list = null;
     try { list = await api('/api/services/available'); } catch { list = null; }
     if (!_isLatest('signups', read)) return;
     const bySlug = new Map((Array.isArray(list) ? list : []).map(s => [s.slug, s]));
-    if (hasCatalog) {
+    _latestSignupState = bySlug;
+    let catalogChanged = false;
+    if (Array.isArray(catalogServices) && catalogServices.length > 0) {
       catalogServices.forEach(s => {
         const fresh = bySlug.get(s.slug);
-        s.in_use = fresh ? fresh.in_use : null;
+        const next = fresh ? fresh.in_use : null;
+        if (s.in_use !== next) catalogChanged = true;
+        s.in_use = next;
       });
+    }
+    if (catalogChanged && document.getElementById('catalog-grid')) {
+      filterCatalog();
     }
     shown.forEach(slug => {
       const fresh = bySlug.get(slug);
@@ -5878,12 +5885,27 @@ const CP = (() => {
   // The deploy targets, so Add stays hidden when a service runs on all of them.
   // null when the targets are unknown: then Add stays visible.
   let catalogOnlineWorkers = null;
+  let _catalogPending = false;
+  let _latestSignupState = null;
 
   async function loadCatalog() {
+    const read = _startRead('signups');
+    _catalogPending = true;
     const [services, workers] = await Promise.all([
       api('/api/services/available').catch(() => []),
       _isOwner ? api('/api/workers').catch(() => null) : Promise.resolve(null),
     ]);
+    _catalogPending = false;
+    if (!_isLatest('signups', read)) {
+      if (_latestSignupState) {
+        services.forEach(s => {
+          const fresh = _latestSignupState.get(s.slug);
+          s.in_use = fresh ? fresh.in_use : null;
+        });
+      }
+    } else {
+      _latestSignupState = null;
+    }
     catalogServices = services;
     catalogOnlineWorkers = Array.isArray(workers) ? onlineDeployWorkers(workers) : null;
     filterCatalog();
@@ -6119,13 +6141,17 @@ const CP = (() => {
   // Cached workers for detail modal
   let _detailWorkers = [];
   let _detailSvc = null;
+  let _detailSlug = null;
 
   async function openServiceDetail(slug) {
+    const modal = document.getElementById('service-detail-modal');
     openModal('service-detail-modal');
     const body = document.getElementById('service-detail-body');
     const title = document.getElementById('service-detail-title');
     if (body) body.innerHTML = '<div class="spinner spinner-block"></div>';
     if (title) title.textContent = t('app.detail.loading');
+    const read = _startRead('detail-links');
+    _detailSlug = slug;
     _detailSvc = null;
 
     try {
@@ -6133,15 +6159,18 @@ const CP = (() => {
         api(`/api/services/${slug}`),
         api('/api/workers').catch(() => []),
       ]);
+      if ((modal && !modal.classList.contains('open')) || _detailSlug !== slug) return;
+      const stale = !_isLatest('detail-links', read);
+      const effective = (stale && _detailSvc && _detailSvc.slug === slug) ? { ...svc, ..._detailSvc } : svc;
       _detailWorkers = workers;
-      _detailSvc = svc;
-      if (title) title.textContent = svc.name;
-      if (body) body.innerHTML = renderServiceDetail(svc, workers);
+      _detailSvc = effective;
+      if (title) title.textContent = effective.name || svc.name;
+      if (body) body.innerHTML = renderServiceDetail(effective, workers);
       // After the markup is in the DOM, not before: the container it fills is
       // created by the line above. Not awaited, so a slow earnings query never
       // holds up the rest of the modal.
       loadPayoutProgress();
-      loadDailyRewardCard(svc);
+      loadDailyRewardCard(effective);
       loadDeployRisk();
       loadRouteChoices(svc.slug, body);
       loadDeviceRenames(slug);
