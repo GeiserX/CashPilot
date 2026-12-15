@@ -1353,6 +1353,7 @@ fn r1_cr11_account_aware_v22_duplicates_fail_without_deleting_rows() {
     // CLI must also print this actionable message instead of SQLite ConstraintViolation
     let cli_out = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-store-server"))
         .args(["upgrade", "--database", db_path.to_str().unwrap()])
+        .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
         .output()
         .expect("run cashpilot-store-server upgrade");
     assert!(!cli_out.status.success());

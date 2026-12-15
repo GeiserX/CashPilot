@@ -2,7 +2,7 @@ use std::{env, path::Path, process::ExitCode};
 
 use cashpilot_store_server::{
     CredentialMigration, OpenOptions, ServerStore, migrate, resolve_fernet_key_for_db,
-    upgrade_existing_to_v4, verify_encryption_key_matches,
+    upgrade_existing_to_v4, validate_existing_db_readonly, verify_encryption_key_matches,
 };
 use rusqlite::{Connection, OpenFlags};
 
@@ -16,11 +16,9 @@ fn env_flag(name: &str) -> bool {
 }
 
 fn upgrade_database_and_credentials(db_path: &Path) -> Result<(), String> {
-    let meta = std::fs::symlink_metadata(db_path)
-        .map_err(|e| format!("cannot inspect database {}: {e}", db_path.display()))?;
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-        return Err("database path must be a regular file, not a symlink".to_owned());
-    }
+    // Validate existing regular DB + CashPilot schema layout read-only BEFORE resolving or
+    // minting any key, so foreign or missing DBs never cause `.fernet_key` to be created.
+    validate_existing_db_readonly(db_path).map_err(|e| e.to_string())?;
 
     let data_dir = db_path
         .parent()

@@ -367,6 +367,33 @@ fn validate_existing_v22_triggers(db: &Connection) -> Result<(), MigrationError>
     Ok(())
 }
 
+/// Read-only preflight: verify `path` is an existing regular file with a supported CashPilot
+/// schema version and layout without opening read-write or mutating anything (F5).
+pub fn validate_existing_db_readonly(path: &Path) -> Result<i32, MigrationError> {
+    if path.as_os_str().is_empty() || path == Path::new(":memory:") {
+        return Err(MigrationError::InvalidPath);
+    }
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err(MigrationError::IncompatibleSchema(
+                "database path must be a regular file, not a symlink",
+            ));
+        }
+        Ok(_) => {}
+        Err(e) => {
+            return Err(MigrationError::Sqlite(crate::SqliteErrorKind {
+                code: Some(rusqlite::ErrorCode::CannotOpen),
+                extended: None,
+                os_kind: Some(e.kind()),
+            }));
+        }
+    }
+    let ro = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let ver = check_v4_version(&ro)?;
+    validate_cashpilot_layout(&ro, false)?;
+    Ok(ver)
+}
+
 fn upgrade_to_v4_inner(
     path: &Path,
     create_if_missing: bool,

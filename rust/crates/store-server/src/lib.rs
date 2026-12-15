@@ -31,7 +31,10 @@ pub use store::{
 };
 #[cfg(feature = "fault-injection")]
 pub use upgrade::UpgradeFault;
-pub use upgrade::{INERT_CONFIG_KEYS, UpgradeReport, upgrade_existing_to_v4, upgrade_to_v4};
+pub use upgrade::{
+    INERT_CONFIG_KEYS, UpgradeReport, upgrade_existing_to_v4, upgrade_to_v4,
+    validate_existing_db_readonly,
+};
 
 use std::{collections::HashSet, error::Error, fmt, fs, io, path::Path, time::Duration};
 
