@@ -58,7 +58,7 @@ platforms: [linux]
 
 collector:
   type: manual
-  notes: "Check node earnings in the Nosana dashboard (app.nosana.io/dashboard) or on-chain via your Solana wallet. CashPilot has no Nosana collector."
+  notes: "Check node earnings in the Nosana host dashboard (host.nosana.com) or on-chain via your Solana wallet. CashPilot has no Nosana collector."
 
 payout:
   model: minted
