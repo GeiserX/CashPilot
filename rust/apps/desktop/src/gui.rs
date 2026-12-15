@@ -426,12 +426,9 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                                     }
                                 }
                                 Err(err) => {
-                                    // P2 #13: fold startup failure into published status.
-                                    final_status = TakeoverUiStatus {
-                                        state: "failed".to_owned(),
-                                        reason: "startup_failed".to_owned(),
-                                        detail: err.clone(),
-                                    };
+                                    // P2-1: publish startup failure as refused/startup_failed so
+                                    // the web client treats it as terminal and never leaves a spinner.
+                                    final_status = startup_failure_takeover_status(err.clone());
                                     StartupUiStatus {
                                         state: "failed".to_owned(),
                                         error: err,
@@ -441,11 +438,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                         }
                         Err(err) => {
                             let formatted = desktop_app.fail_start("config", &err);
-                            final_status = TakeoverUiStatus {
-                                state: "failed".to_owned(),
-                                reason: "startup_failed".to_owned(),
-                                detail: formatted.clone(),
-                            };
+                            final_status = startup_failure_takeover_status(formatted.clone());
                             StartupUiStatus {
                                 state: "failed".to_owned(),
                                 error: formatted,
@@ -484,6 +477,14 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
         }
     });
     Ok(())
+}
+
+fn startup_failure_takeover_status(detail: String) -> TakeoverUiStatus {
+    TakeoverUiStatus {
+        state: "refused".to_owned(),
+        reason: "startup_failed".to_owned(),
+        detail,
+    }
 }
 
 fn run_window_takeover(data_dir: Option<&std::path::Path>) -> TakeoverUiStatus {
@@ -594,5 +595,13 @@ mod tests {
             tauri::async_runtime::block_on(demo_dashboard()),
             Ok(snapshot)
         );
+    }
+
+    #[test]
+    fn startup_failure_publishes_refused_with_startup_failed_reason() {
+        let status = startup_failure_takeover_status("config corrupt".to_owned());
+        assert_eq!(status.state, "refused");
+        assert_eq!(status.reason, "startup_failed");
+        assert_eq!(status.detail, "config corrupt");
     }
 }

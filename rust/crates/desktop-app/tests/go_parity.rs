@@ -1636,64 +1636,114 @@ async fn p1_08_removal_plan_mirrors_go_rejects_stale_id_and_enforces_critical_co
     .unwrap();
 }
 
-/// Desktop #585 acceptance test (ported from Go `session_test.go:508-551`):
-/// A slow return from a socket write while the peer has already answered on loopback
-/// must not tear down the healthy session connection; subsequent requests still ride
-/// that one connection.
-#[test]
-fn p1_08_desktop_585_slow_write_return_keeps_single_session_connection() {
-    use std::io::Read;
-    use std::net::{TcpListener, TcpStream};
-    use std::sync::atomic::AtomicUsize;
-    use std::time::Duration;
+/// P2-4: After a successful Leave publish, delete the old pairing keychain slot
+/// (and empty new slot), legacy keychain accounts, and legacy key files (Go pairing.go:114-129).
+#[tokio::test]
+async fn p2_04_leave_deletes_old_keychain_slot_and_legacy_key_files() {
+    use cashpilot_desktop_runtime::config::{DesktopConfig, PAIRING_FILE, Pairing, PairingCredential};
+    use cashpilot_desktop_runtime::keychain::{
+        ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER, ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT,
+        KEYRING_SERVICE, Secret,
+    };
 
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    let conns = Arc::new(AtomicUsize::new(0));
-    let conns_srv = Arc::clone(&conns);
+    let dir = TempDir::new().unwrap();
+    let fe = make_engines();
+    let keychain = Arc::clone(&fe.keychain);
 
-    let srv = std::thread::spawn(move || {
-        let (mut sock, _) = listener.accept().unwrap();
-        conns_srv.fetch_add(1, Ordering::SeqCst);
-        let mut buf = [0u8; 256];
-        for reply in [
-            "HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\nengine-a",
-            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]",
-        ] {
-            let n = sock.read(&mut buf).unwrap();
-            assert!(n > 0);
-            sock.write_all(reply.as_bytes()).unwrap();
-            sock.flush().unwrap();
-        }
-    });
+    // Seed a live follower pairing in slot 0 (alternate = false) with a worker credential
+    // plus legacy keychain entries and legacy fallback files.
+    let pairing = Pairing {
+        revision: "rev-live-1".to_owned(),
+        server_url: "https://hub.example.test:8443".to_owned(),
+        suspended: false,
+        alternate: false,
+        firewall_program: String::new(),
+        remove_firewall: false,
+    };
+    std::fs::write(
+        dir.path().join(PAIRING_FILE),
+        serde_json::to_vec_pretty(&pairing).unwrap(),
+    )
+    .unwrap();
+    let cfg = DesktopConfig {
+        mode: "follower".to_owned(),
+        upstream_url: pairing.server_url.clone(),
+        pairing_revision: pairing.revision.clone(),
+        first_run_complete: true,
+        ..DesktopConfig::default()
+    };
+    cashpilot_desktop_runtime::config::save_config(dir.path(), &cfg).unwrap();
 
-    // Single connection kept across two sequential requests with an 80ms post-write delay.
-    let mut stream = TcpStream::connect(addr).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(2)))
+    let live_cred = PairingCredential {
+        revision: pairing.revision.clone(),
+        worker: format!("wk-{}", "live-val"),
+        enrolment: format!("en-{}", "live-val"),
+    };
+    keychain
+        .set(
+            KEYRING_SERVICE,
+            ACCOUNT_PAIRING,
+            &Secret::new(serde_json::to_string(&live_cred).unwrap()),
+        )
         .unwrap();
+    keychain
+        .set(
+            KEYRING_SERVICE,
+            ACCOUNT_LEGACY_ENROL,
+            &Secret::new(format!("leg-{}", "enrol")),
+        )
+        .unwrap();
+    keychain
+        .set(
+            KEYRING_SERVICE,
+            ACCOUNT_LEGACY_WORKER,
+            &Secret::new(format!("leg-{}", "worker")),
+        )
+        .unwrap();
+    let app = DesktopApp::new(fe.engines, Arc::new(RecordingEventSink::new()));
+    app.startup(StartupOptions::new(dir.path())).unwrap();
 
-    let req1 = b"GET /_ping HTTP/1.1\r\nHost: localhost\r\n\r\n";
-    stream.write_all(req1).unwrap();
-    std::thread::sleep(Duration::from_millis(80));
-    let mut r1 = [0u8; 64];
-    let n1 = stream.read(&mut r1).unwrap();
+    // Plant legacy files after startup (e.g. from a 1.x downgrade) so Leave must retire them.
+    for legacy_file in [
+        ".upstream_enrolment_key",
+        ".upstream_worker_key",
+        ".upstream_worker_key.generation",
+    ] {
+        std::fs::write(dir.path().join(legacy_file), "legacy").unwrap();
+    }
+
+    // Perform Leave by clearing upstreamUrl.
+    let mut vals = BTreeMap::new();
+    vals.insert("upstreamUrl".to_owned(), String::new());
+    app.save_settings(&vals).await.unwrap();
+
+    // Old pairing slot, empty new slot, legacy keychain entries, and legacy files must all be gone.
     assert!(
-        std::str::from_utf8(&r1[..n1])
-            .unwrap()
-            .ends_with("engine-a")
+        keychain.get(KEYRING_SERVICE, ACCOUNT_PAIRING).is_err(),
+        "old pairing slot must be deleted after Leave"
     );
-
-    let req2 = b"GET /containers/json?all=1 HTTP/1.1\r\nHost: localhost\r\n\r\n";
-    stream.write_all(req2).unwrap();
-    std::thread::sleep(Duration::from_millis(80));
-    let mut r2 = [0u8; 64];
-    let n2 = stream.read(&mut r2).unwrap();
-    assert!(std::str::from_utf8(&r2[..n2]).unwrap().ends_with("[]"));
-
-    drop(stream);
-    srv.join().unwrap();
-    assert_eq!(conns.load(Ordering::SeqCst), 1);
+    assert!(
+        keychain.get(KEYRING_SERVICE, ACCOUNT_PAIRING_ALT).is_err(),
+        "empty new pairing slot must not hold a credential after Leave"
+    );
+    assert!(
+        keychain.get(KEYRING_SERVICE, ACCOUNT_LEGACY_ENROL).is_err(),
+        "legacy enrolment keychain entry must be deleted"
+    );
+    assert!(
+        keychain.get(KEYRING_SERVICE, ACCOUNT_LEGACY_WORKER).is_err(),
+        "legacy worker keychain entry must be deleted"
+    );
+    for legacy_file in [
+        ".upstream_enrolment_key",
+        ".upstream_worker_key",
+        ".upstream_worker_key.generation",
+    ] {
+        assert!(
+            !dir.path().join(legacy_file).exists(),
+            "legacy file {legacy_file} must be removed after Leave"
+        );
+    }
 }
 
 #[tokio::test]

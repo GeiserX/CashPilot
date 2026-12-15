@@ -37,8 +37,9 @@ use cashpilot_desktop_runtime::config::{
 };
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
 use cashpilot_desktop_runtime::keychain::{
-    ACCOUNT_FLEET_KEY, ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_FLEET_KEY, FALLBACK_PAIRING,
-    FALLBACK_PAIRING_ALT, Secret, read_secret, resolve_master_key_verified, write_secret,
+    ACCOUNT_FLEET_KEY, ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER, ACCOUNT_PAIRING,
+    ACCOUNT_PAIRING_ALT, FALLBACK_FLEET_KEY, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT,
+    KEYRING_SERVICE, Secret, read_secret, resolve_master_key_verified, write_secret,
 };
 use cashpilot_store_desktop::Store;
 use std::cell::Cell;
@@ -1520,6 +1521,31 @@ fn publish_pairing_locked(
     key: &str,
     left: bool,
 ) -> Result<String, String> {
+    publish_pairing_locked_with(
+        app_dir,
+        backend,
+        firewall_needed,
+        cfg,
+        expected_revision,
+        server_url,
+        key,
+        left,
+        write_file_atomic,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn publish_pairing_locked_with(
+    app_dir: &Path,
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    firewall_needed: bool,
+    cfg: &mut DesktopConfig,
+    expected_revision: &str,
+    server_url: &str,
+    key: &str,
+    left: bool,
+    write_pairing: impl FnOnce(&Path, &[u8]) -> Result<(), String>,
+) -> Result<String, String> {
     let pairing_path = app_dir.join(PAIRING_FILE);
     let prev_bytes = match std::fs::read(&pairing_path) {
         Ok(b) => Some(b),
@@ -1582,8 +1608,13 @@ fn publish_pairing_locked(
     };
     let pairing_bytes = serde_json::to_vec_pretty(&pairing)
         .map_err(|e| format!("failed to serialize pairing.json: {e}"))?;
-    write_file_atomic(&pairing_path, &pairing_bytes)
-        .map_err(|e| format!("failed to write pairing.json: {e}"))?;
+
+    // P2-3: Write config.json marker FIRST (Go pairing.go:102-113), then pairing.json,
+    // restoring the previous config fields if pairing.json fails to write.
+    let prev_upstream_url = cfg.upstream_url.clone();
+    let prev_pairing_revision = cfg.pairing_revision.clone();
+    let prev_mode = cfg.mode.clone();
+    let prev_fleet_server_enabled = cfg.fleet_server_enabled;
 
     cfg.upstream_url = server_url.to_owned();
     cfg.pairing_revision = next_rev.clone();
@@ -1594,17 +1625,46 @@ fn publish_pairing_locked(
         cfg.fleet_server_enabled = false;
     }
 
-    if let Err(err) = write_config_atomic(app_dir, cfg) {
-        // Restore previous pairing.json marker on config save failure.
-        match prev_bytes {
-            Some(old) => {
-                let _ = write_file_atomic(&pairing_path, &old);
-            }
-            None => {
-                let _ = std::fs::remove_file(&pairing_path);
-            }
-        }
-        return Err(err);
+    write_config_atomic(app_dir, cfg)?;
+
+    if let Err(err) = write_pairing(&pairing_path, &pairing_bytes) {
+        cfg.upstream_url = prev_upstream_url;
+        cfg.pairing_revision = prev_pairing_revision;
+        cfg.mode = prev_mode;
+        cfg.fleet_server_enabled = prev_fleet_server_enabled;
+        let _ = write_config_atomic(app_dir, cfg);
+        return Err(format!("failed to write pairing.json: {err}"));
+    }
+
+    // P2-4: After a successful publish, delete the previous slot's credential, delete the
+    // new slot too when empty (Leave), and retire legacy pre-revision credentials and files
+    // (Go pairing.go:114-130).
+    let clear_slot = |alt: bool| {
+        let (account, fallback) = if alt {
+            (ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING_ALT)
+        } else {
+            (ACCOUNT_PAIRING, FALLBACK_PAIRING)
+        };
+        let _ = backend.delete(KEYRING_SERVICE, account);
+        let _ = std::fs::remove_file(app_dir.join(fallback));
+    };
+    let prev_alt = current_pairing.as_ref().is_some_and(|p| p.alternate);
+    clear_slot(prev_alt);
+    if server_url.is_empty() && key.is_empty() {
+        clear_slot(alternate);
+    }
+    for legacy_account in [ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER] {
+        let _ = backend.delete(KEYRING_SERVICE, legacy_account);
+    }
+    for legacy_file in [
+        ".upstream_worker_key",
+        ".upstream_worker_key.generation",
+        ".upstream_enrolment_key",
+    ] {
+        let _ = std::fs::remove_file(app_dir.join(legacy_file));
+    }
+    if expected_revision.is_empty() {
+        let _ = std::fs::remove_file(app_dir.join("server-commands-firewall.json"));
     }
 
     Ok(next_rev)
@@ -1803,4 +1863,74 @@ fn query_pending_device_links(store: &Store) -> Result<Vec<PendingDeviceLink>, S
         out.push(r.map_err(|e| format!("failed to read pending_device_link row: {e}"))?);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::traits::FakeKeychain;
+
+    #[test]
+    fn p2_03_publish_writes_config_marker_before_pairing_and_restores_on_crash() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = DesktopConfig {
+            mode: "lead".to_owned(),
+            upstream_url: String::new(),
+            pairing_revision: "rev-old".to_owned(),
+            fleet_server_enabled: true,
+            ..DesktopConfig::default()
+        };
+        save_config(dir.path(), &cfg).unwrap();
+        let initial_pairing = Pairing {
+            revision: "rev-old".to_owned(),
+            server_url: String::new(),
+            suspended: false,
+            alternate: false,
+            firewall_program: String::new(),
+            remove_firewall: false,
+        };
+        std::fs::write(
+            dir.path().join(PAIRING_FILE),
+            serde_json::to_vec_pretty(&initial_pairing).unwrap(),
+        )
+        .unwrap();
+
+        let kc = FakeKeychain::default();
+        let backend = KeychainBackendAdapter(&kc);
+        let saw_config_marked_first = std::cell::Cell::new(false);
+
+        let err = publish_pairing_locked_with(
+            dir.path(),
+            &backend,
+            false,
+            &mut cfg,
+            "rev-old",
+            "https://hub.example.test:8443",
+            "",
+            false,
+            |_path, _bytes| {
+                let (on_disk, _) = load_config(dir.path()).unwrap();
+                if on_disk.pairing_revision != "rev-old"
+                    && on_disk.mode == "follower"
+                    && !on_disk.fleet_server_enabled
+                {
+                    saw_config_marked_first.set(true);
+                }
+                Err("simulated crash before pairing rename".to_owned())
+            },
+        )
+        .unwrap_err();
+        assert!(err.contains("simulated crash"));
+        assert!(
+            saw_config_marked_first.get(),
+            "config.json marker must be written BEFORE pairing.json"
+        );
+
+        let (restored, _) = load_config(dir.path()).unwrap();
+        assert_eq!(restored.pairing_revision, "rev-old");
+        assert_eq!(restored.mode, "lead");
+        assert_eq!(restored.upstream_url, "");
+        assert!(restored.fleet_server_enabled);
+        assert_eq!(cfg.pairing_revision, "rev-old");
+    }
 }
