@@ -11562,3 +11562,143 @@ trap - EXIT
         "QEMU_ALIVE=yes",
         "LAUNCH_LOCK_AFTER=free",
     ], out
+
+
+@needs_flock
+@pytest.mark.parametrize("path", ["phase2-timeout", "phase3"])
+def test_r9_1_start_install_lock_timeout_reports_busy_and_skips_status_write(path):
+    # If the install lock is held exclusively past the timeout, Start must
+    # report rb_state=busy honestly (no "rolling back ... failed"), skip
+    # write_status so RUN_DIR is not recreated and status.json is not written,
+    # keep the leak hold, and exit non-zero.
+    body = r"""
+PATH_CASE=$1
+mkdir -p "$STATE" "$RUN_DIR" "$STATUS_DIR" "$(dirname "$CONF")"
+printf 'WORKER_NAME=w\n' >"$CONF"
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"; : >"$STATE/leak"
+echo inactive >"$T/active"
+echo disabled >"$T/ufile"
+cat >>"$T/stubs.sh" <<'STUB'
+status_json() { echo '{"ok":true}'; }
+guard_pass() { :; }
+guest_pid() { return 1; }
+guest_qemu_pids() { return 0; }
+systemctl() {
+  case "$1" in
+    show)
+      case "$*" in
+        *"-p ActiveState"*) cat "$T/active" ;;
+        *"-p UnitFileState"*) cat "$T/ufile" ;;
+      esac
+      return 0 ;;
+    *) return 0 ;;
+  esac
+}
+STUB
+child '
+PATH_CASE='"$PATH_CASE"'
+START_GUEST_WAIT=1
+flock() {
+  if [ "${1:-}" = -s ] && [ "${2:-}" = -w ]; then
+    command flock -s -w 0.1 "${@:4}"
+  else
+    command flock "$@"
+  fi
+}
+if [ "$PATH_CASE" = phase2-timeout ]; then
+  guest_confirmed_running() { return 1; }
+  sleep() {
+    if [ ! -e "$T/p2" ]; then
+      touch "$T/p2"
+      echo p2 >"$T/main.fifo"
+      read -r -t 30 _ <"$T/a.fifo" || true
+    fi
+  }
+else
+  guest_confirmed_running() {
+    if [ ! -e "$T/p2" ]; then
+      touch "$T/p2"
+      echo p2 >"$T/main.fifo"
+      read -r -t 30 _ <"$T/a.fifo" || true
+    fi
+    return 0
+  }
+  sleep() { :; }
+fi
+rc=0
+(desktop_start) >/dev/null 2>"$T/err_start" || rc=$?
+echo "start_rc=$rc" >"$T/start_rc"
+' &
+PA=$!
+read -r -t 30 msg <&4
+echo "$msg"
+# Hold install_lock exclusively past Start's timeout and remove RUN_DIR
+# (simulating Undo halfway through) before releasing Start.
+install_lock || exit 2
+rm -rf "$RUN_DIR"
+echo go >&5
+wait "$PA" || true
+exec 6>&-
+cat "$T/start_rc"
+grep -q "still held the install lock after 120 s" "$T/err_start" && echo "HONEST_MSG=yes" || echo "HONEST_MSG=no"
+grep -q "nothing was rolled back" "$T/err_start" && echo "NO_ROLLBACK_MSG=yes" || echo "NO_ROLLBACK_MSG=no"
+grep -q "rolling back .* failed" "$T/err_start" && echo "FALSE_FAIL_MSG=yes" || echo "FALSE_FAIL_MSG=no"
+[ -d "$RUN_DIR" ] && echo "RUN_DIR_EXISTS=yes" || echo "RUN_DIR_EXISTS=no"
+[ -e "$STATUS_DIR/status.json" ] && echo "STATUS_JSON=yes" || echo "STATUS_JSON=no"
+[ -e "$STATE/leak" ] && echo "LEAK_HELD=yes" || echo "LEAK_HELD=no"
+"""
+    out = _two_process(body, True, path).splitlines()
+    assert out == [
+        "p2",
+        "start_rc=1",
+        "HONEST_MSG=yes",
+        "NO_ROLLBACK_MSG=yes",
+        "FALSE_FAIL_MSG=no",
+        "RUN_DIR_EXISTS=no",
+        "STATUS_JSON=no",
+        "LEAK_HELD=yes",
+    ], out
+
+
+@needs_flock
+def test_r9_2_start_rollback_restores_markers_when_conf_and_conf_removing_both_exist():
+    # A remove that died after `cp -p "$CONF.removing" "$CONF"` leaves both
+    # files present; Start's rollback must not treat that as "removed" and must
+    # restore the prior Stop markers.
+    body = r"""
+mkdir -p "$STATE" "$RUN_DIR" "$(dirname "$CONF")"
+printf 'WORKER_NAME=w\n' >"$CONF"
+cp -p "$CONF" "$CONF.removing"
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+START_GUEST_WAIT=1
+write_status() { :; }
+guard_pass() { :; }
+sleep() { :; }
+guest_confirmed_running() { return 1; }
+guest_pid() { return 1; }
+guest_qemu_pids() { return 0; }
+systemctl() {
+  case "$1" in
+    show)
+      case "$*" in
+        *"-p ActiveState"*) echo inactive ;;
+        *"-p UnitFileState"*) echo disabled ;;
+      esac
+      return 0 ;;
+    *) return 0 ;;
+  esac
+}
+rc=0
+(desktop_start) >/dev/null 2>"$T/err" || rc=$?
+echo "rc=$rc"
+[ -e "$STATE/stopped" ] && echo "STATE_STOPPED=yes" || echo "STATE_STOPPED=no"
+[ -e "$RUN_DIR/stopped" ] && echo "RUN_STOPPED=yes" || echo "RUN_STOPPED=no"
+grep -q "superseded by removal" "$T/err" && echo "SAID_REMOVED=yes" || echo "SAID_REMOVED=no"
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out == [
+        "rc=1",
+        "STATE_STOPPED=yes",
+        "RUN_STOPPED=yes",
+        "SAID_REMOVED=no",
+    ], out
