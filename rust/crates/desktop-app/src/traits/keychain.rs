@@ -248,3 +248,20 @@ mod fake {
 
 #[cfg(any(test, feature = "fakes"))]
 pub use fake::FakeKeychain;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn run_off_tokio_allows_nested_runtime_block_on() {
+        let out = run_off_tokio(|| {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| KeychainError::Unavailable(e.to_string()))?;
+            Ok(rt.block_on(async { 7usize }))
+        });
+        assert_eq!(out, Ok(7));
+    }
+}

@@ -1447,11 +1447,21 @@ async fn p1_07_reentrant_store_and_progress_callbacks_do_not_deadlock() {
     let dir = TempDir::new().unwrap();
     let fe = make_engines();
     let runtime = Arc::clone(&fe.runtime);
-    let app = DesktopApp::new(fe.engines, Arc::new(RecordingEventSink::new()));
+    // Re-entering DesktopApp::get_credentials inside with_store must return an error, never deadlock.
+    // Run on a helper thread with a bounded receive timeout so a regression fails in seconds, not 400s.
+    let app = Arc::new(DesktopApp::new(fe.engines, Arc::new(RecordingEventSink::new())));
     app.startup(StartupOptions::new(dir.path())).unwrap();
 
-    // Re-entering DesktopApp::get_credentials inside with_store must return an error, never deadlock.
-    let inner_res = app.with_store(|_| app.get_credentials("pawns")).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let app_reenter = Arc::clone(&app);
+    std::thread::spawn(move || {
+        let res = app_reenter.with_store(|_| app_reenter.get_credentials("pawns"));
+        let _ = tx.send(res);
+    });
+    let inner_res = rx
+        .recv_timeout(std::time::Duration::from_secs(3))
+        .expect("re-entrant store access deadlocked instead of returning an error")
+        .unwrap();
     assert!(
         inner_res.is_err(),
         "re-entrant store access must return an error instead of deadlocking"
@@ -1481,6 +1491,48 @@ async fn p1_07_reentrant_store_and_progress_callbacks_do_not_deadlock() {
         .await
         .unwrap();
     assert!(saw_ready.load(Ordering::SeqCst));
+}
+
+#[test]
+fn p1_01_with_store_callback_reading_state_does_not_deadlock_shutdown() {
+    let dir = TempDir::new().unwrap();
+    let fe = make_engines();
+    let app = Arc::new(DesktopApp::new(fe.engines, Arc::new(RecordingEventSink::new())));
+    app.startup(StartupOptions::new(dir.path())).unwrap();
+
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (res_a_tx, res_a_rx) = std::sync::mpsc::channel();
+    let (res_b_tx, res_b_rx) = std::sync::mpsc::channel();
+
+    let app_a = Arc::clone(&app);
+    std::thread::spawn(move || {
+        let res = app_a.with_store(|_| {
+            let _ = entered_tx.send(());
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            let _locale = app_a.active_locale();
+            let _ready = app_a.ready();
+        });
+        let _ = res_a_tx.send(res);
+    });
+
+    entered_rx
+        .recv_timeout(std::time::Duration::from_secs(3))
+        .expect("with_store thread never entered callback");
+
+    let app_b = Arc::clone(&app);
+    std::thread::spawn(move || {
+        let res = app_b.shutdown();
+        let _ = res_b_tx.send(res);
+    });
+
+    let a_out = res_a_rx
+        .recv_timeout(std::time::Duration::from_secs(3))
+        .expect("with_store callback deadlocked against concurrent shutdown");
+    let b_out = res_b_rx
+        .recv_timeout(std::time::Duration::from_secs(3))
+        .expect("shutdown deadlocked against concurrent with_store callback");
+    assert!(a_out.is_ok(), "with_store callback failed: {a_out:?}");
+    assert!(b_out.is_ok(), "shutdown failed: {b_out:?}");
 }
 
 #[tokio::test]

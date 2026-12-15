@@ -497,14 +497,17 @@ impl DesktopApp {
     pub fn shutdown(&self) -> Result<(), String> {
         self.cancel.cancel();
 
-        // Transition to terminal Stopped and take the store under the same state -> store
-        // lock order as startup(), so a concurrent startup cannot publish after shutdown.
-        let (prev, taken_store) = {
+        // Transition to terminal Stopped under the state lock, drop it, then take the
+        // store. Concurrent startup() checks Lifecycle::Stopped under the state lock
+        // before publishing, and releasing the state lock first prevents AB-BA deadlocks
+        // with with_store* callbacks that read lifecycle state (active_locale, ready).
+        let prev = {
             let mut state_guard = self.lock_state()?;
-            let prev = std::mem::replace(&mut *state_guard, Lifecycle::Stopped);
+            std::mem::replace(&mut *state_guard, Lifecycle::Stopped)
+        };
+        let taken_store = {
             let mut store_guard = self.lock_store()?;
-            let taken = store_guard.take();
-            (prev, taken)
+            store_guard.take()
         };
 
         let hooks: Vec<ShutdownHook> = {
