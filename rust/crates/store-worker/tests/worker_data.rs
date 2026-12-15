@@ -313,3 +313,91 @@ fn f6_worker_store_error_debug_hides_raw_sqlite_message() {
         "WorkerStoreError Display leaked sentinel: {disp}"
     );
 }
+
+/// N1 (P1): A brand-new 4.0 worker takes an empty `pre-4.0.0` manifest on first start, then
+/// creates `.node-accounts.db` in normal operation; subsequent starts must still succeed.
+#[test]
+fn n1_fresh_worker_restarts_after_node_accounts_db_created() {
+    let dir = tempdir().unwrap();
+    let (store1, report1) = WorkerStore::open(dir.path(), "w1", false).unwrap();
+    assert!(matches!(
+        report1.backup,
+        BackupOutcome::Created {
+            files_backed_up: 0,
+            ..
+        }
+    ));
+    let id = store1.node_account_id("honeygain", 0).unwrap();
+    assert!(!id.is_empty());
+    drop(store1);
+    assert!(dir.path().join(NODE_ACCOUNTS_DB_FILENAME).is_file());
+
+    let (store2, report2) = WorkerStore::open(dir.path(), "w1", false)
+        .expect("fresh worker must restart cleanly after .node-accounts.db is created");
+    assert_eq!(report2.backup, BackupOutcome::AlreadyExists);
+    assert_eq!(store2.node_account_id("honeygain", 0).unwrap(), id);
+}
+
+/// N2 (P1): A damaged or pruned old `pre-4.0.0` snapshot must not block subsequent worker
+/// startups; full SHA-256 verification stays in `restore_backup`.
+#[test]
+fn n2_worker_damaged_snapshot_does_not_block_later_start() {
+    let dir = tempdir().unwrap();
+    {
+        let c = Connection::open(dir.path().join(NODE_ACCOUNTS_DB_FILENAME)).unwrap();
+        c.execute_batch(
+            "CREATE TABLE accounts (id INTEGER PRIMARY KEY); INSERT INTO accounts VALUES (1);",
+        )
+        .unwrap();
+    }
+    let (store1, _) = WorkerStore::open(dir.path(), "w1", false).unwrap();
+    drop(store1);
+
+    let snap = dir
+        .path()
+        .join("backups")
+        .join(PRE_4_0_BACKUP_NAME)
+        .join(NODE_ACCOUNTS_DB_FILENAME);
+    assert!(snap.is_file());
+    fs::remove_file(&snap).unwrap();
+
+    let (store2, report2) = WorkerStore::open(dir.path(), "w1", false)
+        .expect("damaged old snapshot must not block worker startup");
+    assert_eq!(report2.backup, BackupOutcome::AlreadyExists);
+    drop(store2);
+
+    // Full integrity check still refuses restore_backup on the damaged snapshot.
+    let err = restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap_err();
+    assert!(
+        matches!(err, PreUpgradeError::CorruptBackup(_)),
+        "restore_backup must still refuse damaged worker snapshot, got {err:?}"
+    );
+}
+
+/// N3 (P1): Odd filenames (backslash, root `manifest.json`) anywhere in the worker `/data` tree
+/// must be skipped during folder walks instead of blocking `WorkerStore::open`.
+#[test]
+fn n3_worker_backslash_and_odd_names_do_not_block_start() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("manifest.json"), b"user-manifest").unwrap();
+    #[cfg(unix)]
+    {
+        fs::create_dir_all(dir.path().join("svc")).unwrap();
+        fs::write(dir.path().join("svc").join("a\\b.json"), b"{}").unwrap();
+    }
+
+    let (store, report) = WorkerStore::open(dir.path(), "w1", false)
+        .expect("odd filenames in worker data tree must not block WorkerStore::open");
+    assert!(matches!(report.backup, BackupOutcome::Created { .. }));
+    drop(store);
+
+    assert_eq!(
+        fs::read(dir.path().join("manifest.json")).unwrap(),
+        b"user-manifest"
+    );
+    #[cfg(unix)]
+    assert_eq!(
+        fs::read(dir.path().join("svc").join("a\\b.json")).unwrap(),
+        b"{}"
+    );
+}

@@ -1038,26 +1038,42 @@ fn create_pre_upgrade_backup_inner(
         });
     }
 
-    // M1 + B2 + A2: If manifest.json exists at all, NEVER delete or overwrite the backup.
-    // Validate the manifest AND every listed file/hash read-only before reporting AlreadyExists.
-    if let ExistingBackupState::Valid(existing_manifest) =
+    // M1 + B2 + A2 + N1 + N2 + N4:
+    // - For non-version-gated specs (worker), once `manifest.json` exists we parse it, warn if
+    //   any listed file is missing/invalid, and return `AlreadyExists` without re-hashing every
+    //   file on every startup (N2). Full SHA-256 verification happens in `restore_backup`.
+    //   An empty manifest is also the normal fresh-install state on workers (N1).
+    // - For version-gated specs (server, live DB < min_ver or absent), verify the existing
+    //   snapshot read-only, enforce the empty-manifest guard (A2/N1), and if the live DB
+    //   differs from the snapshot (e.g. re-upgrade after rollback + new 3.x writes, N4),
+    //   archive the old snapshot under `<label>-<n>` and take a fresh snapshot.
+    let mut stale_manifest_to_archive: Option<BackupManifest> = None;
+    if spec.skip_if_user_version_at_least.is_none() {
+        if inspect_existing_backup_manifest_only(&spec.root, &spec.label)?.is_some() {
+            return Ok(BackupOutcome::AlreadyExists);
+        }
+    } else if let ExistingBackupState::Valid(existing_manifest) =
         inspect_existing_backup_readonly(&spec.root, &spec.label)?
     {
-        // A2 + F11: An empty fresh-install manifest cannot protect an existing database
-        // (applies to both server and worker specs).
+        // A2 + N1: An empty fresh-install manifest cannot protect an existing pre-upgrade
+        // database on version-gated specs (server).
         if existing_manifest.files.is_empty()
             && !existing_manifest.source_db_present
             && source_db_present
-            && spec.skip_if_user_version_at_least.is_none_or(|min_ver| {
-                source_user_version.is_none_or(|actual_ver| actual_ver < min_ver)
-            })
         {
             return Err(PreUpgradeError::CorruptBackup(format!(
                 "existing backup manifest '{}' is empty and cannot protect an existing database; delete the empty backups/{} folder and retry",
                 spec.label, spec.label
             )));
         }
-        return Ok(BackupOutcome::AlreadyExists);
+        // N4: If a pre-upgrade live DB differs from the existing snapshot (e.g. after a
+        // rollback followed by new 3.x writes), preserve the old snapshot under a new label
+        // and take a fresh snapshot so the new rows are protected.
+        if source_db_present && !live_db_matches_snapshot(spec, &backup_dir, &existing_manifest)? {
+            stale_manifest_to_archive = Some(existing_manifest);
+        } else {
+            return Ok(BackupOutcome::AlreadyExists);
+        }
     }
 
     // Collect and validate all source entries BEFORE creating directories or copying files (A3, A5).
@@ -1067,8 +1083,10 @@ fn create_pre_upgrade_backup_inner(
     let required = estimate_backup_bytes(spec)?;
     check_free_space(&spec.root, required, available_space_override)?;
 
-    // Clean any incomplete backup left without a manifest.
-    if backup_dir.exists() {
+    if let Some(stale_manifest) = stale_manifest_to_archive {
+        archive_stale_backup(&backups_root, &backup_dir, &spec.label, stale_manifest)?;
+    } else if backup_dir.exists() {
+        // Clean any incomplete backup left without a manifest.
         fs::remove_dir_all(&backup_dir)?;
     }
     fs::create_dir_all(&backups_root)?;
@@ -1140,6 +1158,162 @@ fn create_pre_upgrade_backup_inner(
         files_backed_up: entries.len(),
         bytes: total_bytes,
     })
+}
+
+fn inspect_existing_backup_manifest_only(
+    root: &Path,
+    backup_name: &str,
+) -> Result<Option<BackupManifest>, PreUpgradeError> {
+    let backups_root = root.join("backups");
+    match fs::symlink_metadata(&backups_root) {
+        Ok(m) if is_symlink_or_reparse(&m) || !m.is_dir() => {
+            return Err(PreUpgradeError::CorruptBackup(
+                "backups path must be a regular directory, not a symlink".to_owned(),
+            ));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(PreUpgradeError::Io(e)),
+    }
+    let backup_dir = backups_root.join(backup_name);
+    match fs::symlink_metadata(&backup_dir) {
+        Ok(m) if is_symlink_or_reparse(&m) || !m.is_dir() => {
+            return Err(PreUpgradeError::CorruptBackup(format!(
+                "backup path '{backup_name}' must be a regular directory, not a symlink"
+            )));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(PreUpgradeError::Io(e)),
+    }
+    if let (Some(root_id), Some(bdir_id)) = (
+        file_identity_no_follow(root),
+        file_identity_no_follow(&backup_dir),
+    ) && root_id == bdir_id
+    {
+        return Err(PreUpgradeError::CorruptBackup(
+            "backup directory aliases data root".to_owned(),
+        ));
+    }
+    let manifest_path = backup_dir.join(MANIFEST_FILENAME);
+    match fs::symlink_metadata(&manifest_path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(PreUpgradeError::Io(e)),
+        Ok(m) if is_symlink_or_reparse(&m) || !m.is_file() => {
+            return Err(PreUpgradeError::CorruptBackup(
+                "manifest.json must be a regular file, not a symlink".to_owned(),
+            ));
+        }
+        Ok(_) => {}
+    }
+    let manifest = read_manifest(&backup_dir, backup_name)?;
+    for rel_key in manifest.files.keys() {
+        if let Err(err) = validate_existing_file_under(&backup_dir, rel_key) {
+            eprintln!(
+                "cashpilot-backup: warning: existing backup '{backup_name}' has missing or invalid file '{rel_key}': {err}"
+            );
+        }
+    }
+    Ok(Some(manifest))
+}
+
+fn live_db_matches_snapshot(
+    spec: &BackupSpec,
+    backup_dir: &Path,
+    existing_manifest: &BackupManifest,
+) -> Result<bool, PreUpgradeError> {
+    let Some(db_rel) = spec.entries.iter().find_map(|kind| match kind {
+        EntryKind::SqliteFile(rel) => Some(rel.as_str()),
+        _ => None,
+    }) else {
+        return Ok(true);
+    };
+    let Some(expected_sha) = existing_manifest.files.get(db_rel) else {
+        return Ok(false);
+    };
+    let live_db = spec.root.join(db_rel);
+    let (live_raw_sha, live_norm_sha) = checkpoint_and_hash_sqlite(&live_db)?;
+    if &live_raw_sha == expected_sha {
+        return Ok(true);
+    }
+    let backup_db = backup_dir.join(db_rel);
+    let backup_norm_sha = sha256_sqlite_normalized(&backup_db)?;
+    Ok(live_norm_sha == backup_norm_sha)
+}
+
+fn archive_stale_backup(
+    backups_root: &Path,
+    backup_dir: &Path,
+    label: &str,
+    mut manifest: BackupManifest,
+) -> Result<(), PreUpgradeError> {
+    for n in 1u64.. {
+        let archived_label = format!("{label}-{n}");
+        let archived_dir = backups_root.join(&archived_label);
+        match fs::symlink_metadata(&archived_dir) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                fs::rename(backup_dir, &archived_dir)?;
+                manifest.name = archived_label;
+                write_manifest(&archived_dir, &manifest)?;
+                sync_dir(backups_root)?;
+                return Ok(());
+            }
+            Ok(_) => continue,
+            Err(e) => return Err(PreUpgradeError::Io(e)),
+        }
+    }
+    Err(PreUpgradeError::CorruptBackup(format!(
+        "exhausted archive labels for stale backup '{label}'"
+    )))
+}
+
+fn checkpoint_and_hash_sqlite(path: &Path) -> Result<(String, String), PreUpgradeError> {
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    conn.busy_timeout(Duration::from_secs(5))?;
+    let _: (i64, i64, i64) = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+    })?;
+    conn.close().map_err(|(_, e)| PreUpgradeError::Sqlite(e))?;
+    let (raw_sha, _) = sha256_file(path)?;
+    let norm_sha = sha256_sqlite_normalized(path)?;
+    Ok((raw_sha, norm_sha))
+}
+
+fn sha256_sqlite_normalized(path: &Path) -> Result<String, PreUpgradeError> {
+    let mut file = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut header = [0u8; 100];
+    let mut header_len = 0usize;
+    while header_len < header.len() {
+        let n = file.read(&mut header[header_len..])?;
+        if n == 0 {
+            break;
+        }
+        header_len += n;
+    }
+    if header_len == 100 && &header[..16] == b"SQLite format 3\0" {
+        // Ignore header bytes that SQLite updates when converting WAL -> DELETE mode
+        // (write/read format versions, file change counter, version-valid-for, SQLite version).
+        header[18..20].fill(0);
+        header[24..28].fill(0);
+        header[92..100].fill(0);
+    }
+    hasher.update(&header[..header_len]);
+    let mut buf = [0u8; 8192];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{b:02x}");
+    }
+    Ok(hex)
 }
 
 fn inspect_source_sqlite_version(
@@ -1568,6 +1742,27 @@ fn collect_folder(
         }
         if meta.is_dir() {
             if recursive {
+                let rel_path = abs
+                    .strip_prefix(root)
+                    .expect("child under root")
+                    .to_path_buf();
+                let rel_key = match rel_path_to_manifest_key(&rel_path) {
+                    Ok(k) => k,
+                    Err(err) => {
+                        eprintln!(
+                            "cashpilot-backup: warning: skipping directory with unrepresentable name '{}': {err}",
+                            rel_path.display()
+                        );
+                        continue;
+                    }
+                };
+                if let Err(err) = validate_relative_key(&rel_key) {
+                    eprintln!(
+                        "cashpilot-backup: warning: skipping directory with unrepresentable name '{}': {err}",
+                        rel_path.display()
+                    );
+                    continue;
+                }
                 collect_folder(
                     root,
                     &abs,
@@ -1591,14 +1786,31 @@ fn collect_folder(
                 .strip_prefix(root)
                 .expect("child under root")
                 .to_path_buf();
-            // F9: Refuse non-UTF-8 filenames cleanly instead of writing a lossy manifest key.
-            let rel_key = rel_path_to_manifest_key(&rel_path)?;
-            // A5: Enforce lossless name policy at backup time so restore can never fail.
-            validate_relative_key(&rel_key)?;
+            // N3: In folder walks, skip unrepresentable names (non-UTF-8, backslashes, Windows
+            // drive prefixes, root-level `manifest.json`) with a warning instead of blocking
+            // startup. Explicit `SqliteFile`/`PlainFile` entries remain strict.
+            let rel_key = match rel_path_to_manifest_key(&rel_path) {
+                Ok(k) => k,
+                Err(err) => {
+                    eprintln!(
+                        "cashpilot-backup: warning: skipping file with unrepresentable name '{}': {err}",
+                        rel_path.display()
+                    );
+                    continue;
+                }
+            };
+            if let Err(err) = validate_relative_key(&rel_key) {
+                eprintln!(
+                    "cashpilot-backup: warning: skipping file with unrepresentable name '{}': {err}",
+                    rel_path.display()
+                );
+                continue;
+            }
             if rel_key.eq_ignore_ascii_case(MANIFEST_FILENAME) {
-                return Err(PreUpgradeError::CorruptBackup(
-                    "data directory contains reserved filename 'manifest.json'".to_owned(),
-                ));
+                eprintln!(
+                    "cashpilot-backup: warning: skipping reserved filename '{rel_key}' in data folder"
+                );
+                continue;
             }
             if seen.insert(rel_key.clone()) {
                 out.push(CollectedEntry {
@@ -1858,8 +2070,8 @@ mod tests {
         );
     }
 
-    /// F9: Non-UTF-8 filenames must be refused cleanly via `OsStr` inspection instead of
-    /// silently producing a lossy UTF-8 manifest key that fails later verification.
+    /// F9 + N3: `rel_path_to_manifest_key` refuses non-UTF-8 components cleanly, and folder walks
+    /// skip non-UTF-8 filenames instead of blocking backup creation / startup.
     #[cfg(unix)]
     #[test]
     fn f9_non_utf8_filename_is_refused() {
@@ -1878,21 +2090,41 @@ mod tests {
             rel_path_to_manifest_key(good).unwrap(),
             "subdir/good-file.txt"
         );
+
+        // On filesystems that allow non-UTF-8 filenames (e.g. Linux ext4/tmpfs), folder walks
+        // must skip them instead of failing backup creation.
+        let dir = tempfile::tempdir().unwrap();
+        let bad_file = dir.path().join(OsStr::from_bytes(b"bad-\xff-note.txt"));
+        if fs::write(&bad_file, b"keep-me").is_ok() {
+            fs::write(dir.path().join("good.txt"), b"ok").unwrap();
+            let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+            let spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
+            let outcome = create_pre_upgrade_backup(&spec, &lock).unwrap();
+            assert!(matches!(
+                outcome,
+                BackupOutcome::Created {
+                    files_backed_up: 1,
+                    ..
+                }
+            ));
+            assert_eq!(fs::read(&bad_file).unwrap(), b"keep-me");
+        }
     }
 
-    /// F11: Empty-manifest guard must fire for worker specs (`skip_if_user_version_at_least: None`)
-    /// and include the recovery remedy.
+    /// N1: Empty-manifest guard fires for version-gated (server) specs when an existing
+    /// pre-upgrade DB is present, while worker specs (`skip_if_user_version_at_least: None`)
+    /// treat an empty manifest as the normal fresh-install state.
     #[test]
-    fn f11_empty_manifest_guard_fires_for_worker_spec() {
-        let dir = tempfile::tempdir().unwrap();
-        let db_path = dir.path().join(".node-accounts.db");
+    fn n1_empty_manifest_guard_is_server_only() {
+        // 1. Server spec (version-gated) with an existing v22 DB refuses an empty manifest.
+        let server_dir = tempfile::tempdir().unwrap();
+        let server_db = server_dir.path().join("cashpilot.db");
         {
-            let conn = Connection::open(&db_path).unwrap();
-            conn.execute_batch("CREATE TABLE accounts (id INTEGER PRIMARY KEY);")
-                .unwrap();
+            let conn = Connection::open(&server_db).unwrap();
+            conn.pragma_update(None, "user_version", 22).unwrap();
         }
-        let backup_dir = dir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
-        fs::create_dir_all(&backup_dir).unwrap();
+        let server_backup = server_dir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
+        fs::create_dir_all(&server_backup).unwrap();
         let empty = BackupManifest {
             version: BACKUP_MANIFEST_VERSION,
             name: PRE_4_0_BACKUP_NAME.to_owned(),
@@ -1902,14 +2134,34 @@ mod tests {
             source_db_present: false,
             source_user_version: None,
         };
-        write_manifest(&backup_dir, &empty).unwrap();
+        write_manifest(&server_backup, &empty).unwrap();
 
-        let lock = MigrateLock::try_acquire(dir.path()).unwrap();
-        let spec = BackupSpec::worker(dir.path(), PRE_4_0_BACKUP_NAME);
-        let err = create_pre_upgrade_backup(&spec, &lock).unwrap_err();
+        let server_lock = MigrateLock::try_acquire(server_dir.path()).unwrap();
+        let server_spec = BackupSpec::server(server_dir.path(), PRE_4_0_BACKUP_NAME);
+        let err = create_pre_upgrade_backup(&server_spec, &server_lock).unwrap_err();
         assert!(
             matches!(err, PreUpgradeError::CorruptBackup(ref msg) if msg.contains("delete the empty")),
-            "worker empty-manifest guard must refuse with remedy, got {err:?}"
+            "server empty-manifest guard must refuse with remedy, got {err:?}"
+        );
+
+        // 2. Worker spec (no version gate) with an existing .node-accounts.db accepts the empty
+        // fresh-install manifest as AlreadyExists.
+        let worker_dir = tempfile::tempdir().unwrap();
+        let worker_db = worker_dir.path().join(".node-accounts.db");
+        {
+            let conn = Connection::open(&worker_db).unwrap();
+            conn.execute_batch("CREATE TABLE accounts (id INTEGER PRIMARY KEY);")
+                .unwrap();
+        }
+        let worker_backup = worker_dir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
+        fs::create_dir_all(&worker_backup).unwrap();
+        write_manifest(&worker_backup, &empty).unwrap();
+
+        let worker_lock = MigrateLock::try_acquire(worker_dir.path()).unwrap();
+        let worker_spec = BackupSpec::worker(worker_dir.path(), PRE_4_0_BACKUP_NAME);
+        assert_eq!(
+            create_pre_upgrade_backup(&worker_spec, &worker_lock).unwrap(),
+            BackupOutcome::AlreadyExists
         );
     }
 

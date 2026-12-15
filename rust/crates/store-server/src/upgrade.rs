@@ -8,7 +8,8 @@
 //! checks. The `migrations` table records what ran on each boot and gates nothing.
 
 use std::collections::HashSet;
-use std::path::Path;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
@@ -367,8 +368,18 @@ fn validate_existing_v22_triggers(db: &Connection) -> Result<(), MigrationError>
     Ok(())
 }
 
+fn has_sqlite_header_magic(path: &Path) -> bool {
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut magic = [0u8; 16];
+    file.read_exact(&mut magic).is_ok() && &magic == b"SQLite format 3\0"
+}
+
 /// Read-only preflight: verify `path` is an existing regular file with a supported CashPilot
-/// schema version and layout without opening read-write or mutating anything (F5).
+/// schema version and layout before key resolution or migration (F5). If a hot rollback
+/// `-journal` is present on a genuine SQLite file, recover it first via a read-write open
+/// without CREATE (A7 / N5) so read-only validation does not fail with `ReadOnly`.
 pub fn validate_existing_db_readonly(path: &Path) -> Result<i32, MigrationError> {
     if path.as_os_str().is_empty() || path == Path::new(":memory:") {
         return Err(MigrationError::InvalidPath);
@@ -387,6 +398,16 @@ pub fn validate_existing_db_readonly(path: &Path) -> Result<i32, MigrationError>
                 os_kind: Some(e.kind()),
             }));
         }
+    }
+    let journal_path = PathBuf::from(format!("{}-journal", path.display()));
+    if std::fs::symlink_metadata(&journal_path)
+        .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file())
+        && has_sqlite_header_magic(path)
+    {
+        let rw = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+            .map_err(|e| MigrationError::Sqlite(SqliteErrorKind::from_error_for_path(&e, path)))?;
+        rw.busy_timeout(Duration::from_secs(5))?;
+        let _: i32 = rw.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     }
     let ro = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let ver = check_v4_version(&ro)?;

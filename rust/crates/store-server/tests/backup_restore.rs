@@ -571,7 +571,17 @@ fn q2_downgraded_user_version_22_rerun_is_strictly_idempotent() {
         },
     )
     .unwrap();
-    assert_eq!(report2.backup, BackupOutcome::AlreadyExists);
+    // N4: live DB differs from the original pre-4.0.0 snapshot (was already upgraded before
+    // user_version was reset to 22), so the old snapshot is archived as pre-4.0.0-1 and a fresh
+    // snapshot is taken.
+    assert!(matches!(report2.backup, BackupOutcome::Created { .. }));
+    assert!(
+        dir.path()
+            .join("backups")
+            .join("pre-4.0.0-1")
+            .join(MANIFEST_FILENAME)
+            .is_file()
+    );
     assert_eq!(report2.upgrade.previous_version, 22);
     assert_eq!(report2.upgrade.current_version, SCHEMA_VERSION);
     assert!(report2.upgrade.applied.is_empty());
@@ -1327,39 +1337,80 @@ fn a23_p1_4_restore_validates_intermediate_symlinks_and_never_escapes_root() {
     );
 }
 
-/// A23 P1 #5: Backup creation must reject reserved `manifest.json` collision, backslashes,
-/// and avoid APFS case-insensitive duplicates.
+/// A23 P1 #5 + N3: Explicit entries still reject reserved `manifest.json` and backslashes,
+/// while folder walks skip unrepresentable names instead of blocking startup, and APFS
+/// case-insensitive duplicates are avoided.
 #[test]
 fn a23_p1_5_backup_rejects_reserved_manifest_backslash_and_case_collisions() {
-    // 1. Root `manifest.json` collision must be refused at backup creation time.
+    // 1. Explicit PlainFile("manifest.json") is strictly refused.
     let dir1 = tempdir().unwrap();
     fs::write(dir1.path().join("manifest.json"), b"user-file").unwrap();
     let lock1 = MigrateLock::try_acquire(dir1.path()).unwrap();
-    let err1 = create_pre_upgrade_backup(
+    let explicit_manifest_spec = BackupSpec {
+        root: dir1.path().to_path_buf(),
+        label: PRE_4_0_BACKUP_NAME.to_owned(),
+        entries: vec![cashpilot_store_server::EntryKind::PlainFile(
+            "manifest.json".to_owned(),
+        )],
+        skip_if_user_version_at_least: None,
+        source_app_version: None,
+    };
+    let err1 = create_pre_upgrade_backup(&explicit_manifest_spec, &lock1).unwrap_err();
+    assert!(
+        matches!(err1, BackupError::CorruptBackup(_)),
+        "explicit manifest.json entry must fail backup creation, got {err1:?}"
+    );
+    // In a folder walk (BackupSpec::server), root manifest.json is skipped cleanly (N3).
+    let outcome1 = create_pre_upgrade_backup(
         &BackupSpec::server(dir1.path(), PRE_4_0_BACKUP_NAME),
         &lock1,
     )
-    .unwrap_err();
-    assert!(
-        matches!(err1, BackupError::CorruptBackup(_)),
-        "root manifest.json collision must fail backup creation, got {err1:?}"
+    .unwrap();
+    assert!(matches!(
+        outcome1,
+        BackupOutcome::Created {
+            files_backed_up: 0,
+            ..
+        }
+    ));
+    assert_eq!(
+        fs::read(dir1.path().join("manifest.json")).unwrap(),
+        b"user-file"
     );
 
-    // 2. Unix filename containing a backslash must be refused at backup creation time.
+    // 2. Explicit PlainFile("bad\\name") is strictly refused, while folder walk skips it (N3).
     #[cfg(unix)]
     {
         let dir2 = tempdir().unwrap();
         fs::write(dir2.path().join("bad\\name"), b"payload").unwrap();
         let lock2 = MigrateLock::try_acquire(dir2.path()).unwrap();
-        let err2 = create_pre_upgrade_backup(
+        let explicit_backslash_spec = BackupSpec {
+            root: dir2.path().to_path_buf(),
+            label: PRE_4_0_BACKUP_NAME.to_owned(),
+            entries: vec![cashpilot_store_server::EntryKind::PlainFile(
+                "bad\\name".to_owned(),
+            )],
+            skip_if_user_version_at_least: None,
+            source_app_version: None,
+        };
+        let err2 = create_pre_upgrade_backup(&explicit_backslash_spec, &lock2).unwrap_err();
+        assert!(
+            matches!(err2, BackupError::CorruptBackup(_)),
+            "explicit backslash entry must fail backup creation, got {err2:?}"
+        );
+        let outcome2 = create_pre_upgrade_backup(
             &BackupSpec::server(dir2.path(), PRE_4_0_BACKUP_NAME),
             &lock2,
         )
-        .unwrap_err();
-        assert!(
-            matches!(err2, BackupError::CorruptBackup(_)),
-            "backslash filename must fail backup creation, got {err2:?}"
-        );
+        .unwrap();
+        assert!(matches!(
+            outcome2,
+            BackupOutcome::Created {
+                files_backed_up: 0,
+                ..
+            }
+        ));
+        assert_eq!(fs::read(dir2.path().join("bad\\name")).unwrap(), b"payload");
     }
 
     // 3. Case-variant `CashPilot.DB` on case-insensitive FS (e.g. macOS APFS) must not double-collect.
@@ -1736,11 +1787,9 @@ fn f2_readonly_verify_and_second_start_leave_backup_folder_unchanged() {
         "snapshot DB must be in DELETE mode"
     );
 
-    // Reset live DB user_version to 22 so the second start actively inspects the backup DB read-only.
-    {
-        let conn = Connection::open(&db_path).unwrap();
-        conn.pragma_update(None, "user_version", 22).unwrap();
-    }
+    // Restore the snapshot so the live DB is v22 and matches the snapshot; the second start
+    // actively inspects the backup DB read-only and reuses it as AlreadyExists.
+    restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap();
     let (store2, report2) = ServerStore::open(
         dir.path(),
         OpenOptions {
@@ -2072,5 +2121,322 @@ fn a3_layers_2_and_5_upgrade_and_fernet_independently_refuse_symlinked_db() {
             cashpilot_store_server::FernetError::DatabaseCheckFailed { .. }
         ),
         "layer 5 (verify_encryption_key_matches) must refuse symlinked DB, got {err_fernet:?}"
+    );
+}
+
+/// N3 (P1): Odd filenames in the server data root (backslash, `C:x`, root-level `manifest.json`)
+/// must be skipped during folder walks instead of blocking `ServerStore::open`, while leaving
+/// those files untouched on disk.
+#[test]
+fn n3_backslash_and_odd_names_in_data_root_do_not_block_open() {
+    let dir = tempdir().unwrap();
+    fs::copy(
+        fixture_path("server_v22_main.db"),
+        dir.path().join(SERVER_DB_FILENAME),
+    )
+    .unwrap();
+    fs::write(dir.path().join("manifest.json"), b"user-manifest").unwrap();
+    #[cfg(unix)]
+    {
+        fs::write(dir.path().join("notes\\2026.txt"), b"x").unwrap();
+        fs::write(dir.path().join("C:odd.txt"), b"drive-prefix").unwrap();
+    }
+
+    let (store, report) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .expect("odd filenames in data root must not block ServerStore::open");
+    assert!(matches!(
+        report.backup,
+        BackupOutcome::Created {
+            files_backed_up: 1,
+            ..
+        }
+    ));
+    drop(store);
+
+    assert_eq!(
+        fs::read(dir.path().join("manifest.json")).unwrap(),
+        b"user-manifest"
+    );
+    #[cfg(unix)]
+    {
+        assert_eq!(fs::read(dir.path().join("notes\\2026.txt")).unwrap(), b"x");
+        assert_eq!(
+            fs::read(dir.path().join("C:odd.txt")).unwrap(),
+            b"drive-prefix"
+        );
+    }
+}
+
+/// N4 (P2): Re-upgrading after a rollback + new 3.x writes must preserve the previous snapshot
+/// under `<label>-1` and take a fresh `pre-4.0.0` snapshot that contains the new 3.x rows.
+#[test]
+fn n4_reupgrade_after_rollback_archives_old_snapshot_and_protects_new_rows() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+
+    let (s, r) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(matches!(r.backup, BackupOutcome::Created { .. }));
+    drop(s);
+
+    restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap();
+    {
+        let c = Connection::open(&db).unwrap();
+        let v: i32 = c
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert!(v < SCHEMA_VERSION);
+        c.execute(
+            "INSERT OR REPLACE INTO config (key, value) VALUES ('written_by_3x_after_rollback', 'month-of-data')",
+            [],
+        )
+        .unwrap();
+    }
+
+    let (s, r) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(
+        matches!(r.backup, BackupOutcome::Created { .. }),
+        "re-upgrade after rollback + new writes must take a fresh snapshot, got {:?}",
+        r.backup
+    );
+    drop(s);
+
+    // Fresh pre-4.0.0 snapshot MUST contain the row written by 3.x after rollback.
+    let snap = dir
+        .path()
+        .join("backups")
+        .join(PRE_4_0_BACKUP_NAME)
+        .join(SERVER_DB_FILENAME);
+    let c = Connection::open_with_flags(&snap, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let n: i64 = c
+        .query_row(
+            "SELECT count(*) FROM config WHERE key='written_by_3x_after_rollback'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 1, "fresh pre-4.0.0 snapshot must protect new 3.x rows");
+
+    // Archived pre-4.0.0-1 preserves the original snapshot (0 new rows) and remains restorable.
+    let archived = dir
+        .path()
+        .join("backups")
+        .join("pre-4.0.0-1")
+        .join(SERVER_DB_FILENAME);
+    let ca =
+        Connection::open_with_flags(&archived, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let na: i64 = ca
+        .query_row(
+            "SELECT count(*) FROM config WHERE key='written_by_3x_after_rollback'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        na, 0,
+        "archived pre-4.0.0-1 must preserve original snapshot"
+    );
+    drop(c);
+    drop(ca);
+    restore_backup(dir.path(), "pre-4.0.0-1")
+        .expect("archived pre-4.0.0-1 snapshot must remain valid and restorable");
+}
+
+/// N5 (P3): `cashpilot-store-server upgrade --database` must recover a real hot rollback
+/// `-journal` cleanly (matching A7) instead of failing with SQLite `ReadOnly`.
+#[test]
+fn n5_upgrade_database_cli_recovers_hot_journal() {
+    let src_dir = tempdir().unwrap();
+    let src_db = src_dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &src_db).unwrap();
+
+    let conn = Connection::open(&src_db).unwrap();
+    conn.pragma_update(None, "journal_mode", "DELETE").unwrap();
+    conn.execute(
+        "CREATE TABLE n5_probe (id INTEGER PRIMARY KEY, committed INTEGER NOT NULL, payload TEXT NOT NULL)",
+        [],
+    )
+    .unwrap();
+    for i in 1..=20 {
+        conn.execute(
+            "INSERT INTO n5_probe (id, committed, payload) VALUES (?1, 1, 'ok')",
+            [i],
+        )
+        .unwrap();
+    }
+    conn.pragma_update(None, "cache_size", 1).unwrap();
+    conn.execute_batch("BEGIN IMMEDIATE;").unwrap();
+    let big = "x".repeat(2048);
+    for i in 21..=220 {
+        conn.execute(
+            "INSERT INTO n5_probe (id, committed, payload) VALUES (?1, 0, ?2)",
+            rusqlite::params![i, &big],
+        )
+        .unwrap();
+    }
+    let src_journal = src_dir.path().join("cashpilot.db-journal");
+    assert!(src_journal.is_file());
+
+    let crash_dir = tempdir().unwrap();
+    let crash_db = crash_dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(&src_db, &crash_db).unwrap();
+    fs::copy(&src_journal, crash_dir.path().join("cashpilot.db-journal")).unwrap();
+    drop(conn);
+
+    // Positive control: prove plain READ_ONLY open hits SQLITE_READONLY_ROLLBACK (776).
+    let ro =
+        Connection::open_with_flags(&crash_db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let ro_err = ro
+        .query_row("SELECT COUNT(*) FROM n5_probe", [], |r| r.get::<_, i64>(0))
+        .unwrap_err();
+    assert_eq!(
+        ro_err.sqlite_error().map(|e| e.extended_code),
+        Some(776),
+        "positive control must hit SQLITE_READONLY_ROLLBACK (776), got {ro_err:?}"
+    );
+    drop(ro);
+
+    let bin = env!("CARGO_BIN_EXE_cashpilot-store-server");
+    let out = std::process::Command::new(bin)
+        .args(["upgrade", "--database", crash_db.to_str().unwrap()])
+        .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
+        .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+        .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
+        .output()
+        .expect("run cashpilot-store-server");
+    assert!(
+        out.status.success(),
+        "upgrade --database must recover hot journal and succeed; stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let upgraded = Connection::open(&crash_db).unwrap();
+    let ver: i32 = upgraded
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(ver, SCHEMA_VERSION);
+    let committed: i64 = upgraded
+        .query_row(
+            "SELECT COUNT(*) FROM n5_probe WHERE committed = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let uncommitted: i64 = upgraded
+        .query_row(
+            "SELECT COUNT(*) FROM n5_probe WHERE committed = 0",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(committed, 20);
+    assert_eq!(uncommitted, 0);
+}
+
+/// N6(a): Flipping snapshot DB header bytes 18-19 to `02 02` (legacy WAL-flagged snapshot)
+/// proves `sqlite_immutable_ro_uri` sets `immutable=1` so read-only snapshot verification
+/// succeeds without creating `-wal`/`-shm` sidecars in the backup folder.
+#[test]
+fn n6_immutable_ro_uri_opens_legacy_wal_flagged_snapshot_without_sidecars() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    let (store1, _) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    drop(store1);
+
+    restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap();
+
+    // Flip header bytes 18-19 of the backup DB to 02/02 (WAL mode) and update manifest SHA-256.
+    let backup_dir = dir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
+    let backup_db = backup_dir.join(SERVER_DB_FILENAME);
+    let mut bytes = fs::read(&backup_db).unwrap();
+    bytes[18] = 2;
+    bytes[19] = 2;
+    fs::write(&backup_db, &bytes).unwrap();
+    let new_sha: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let manifest_path = backup_dir.join(MANIFEST_FILENAME);
+    let mut manifest_val: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    manifest_val["files"][SERVER_DB_FILENAME] = serde_json::Value::String(new_sha);
+    fs::write(
+        &manifest_path,
+        serde_json::to_vec_pretty(&manifest_val).unwrap(),
+    )
+    .unwrap();
+
+    // Without `immutable=1`, opening a WAL-flagged DB with `?mode=ro` either fails or creates
+    // `-shm` in the backup directory.
+    let (store2, report2) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .expect("immutable=1 must allow read-only inspection of a WAL-flagged snapshot");
+    assert_eq!(report2.backup, BackupOutcome::AlreadyExists);
+    drop(store2);
+
+    assert!(
+        !backup_dir.join("cashpilot.db-wal").exists(),
+        "immutable read-only inspection must not create -wal in backup dir"
+    );
+    assert!(
+        !backup_dir.join("cashpilot.db-shm").exists(),
+        "immutable read-only inspection must not create -shm in backup dir"
+    );
+}
+
+/// N6(b): `validate_existing_db_readonly` (CLI read-only validator) must refuse a symlinked DB.
+#[cfg(unix)]
+#[test]
+fn n6_validate_existing_db_readonly_refuses_symlinked_db() {
+    let real_dir = tempdir().unwrap();
+    let real_db = real_dir.path().join("real.db");
+    fs::copy(fixture_path("server_v22_main.db"), &real_db).unwrap();
+
+    let dir = tempdir().unwrap();
+    let link_db = dir.path().join(SERVER_DB_FILENAME);
+    std::os::unix::fs::symlink(&real_db, &link_db).unwrap();
+
+    let err = cashpilot_store_server::validate_existing_db_readonly(&link_db).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            cashpilot_store_server::MigrationError::IncompatibleSchema(msg)
+                if msg.contains("symlink")
+        ),
+        "validate_existing_db_readonly must refuse symlinked DB, got {err:?}"
     );
 }
