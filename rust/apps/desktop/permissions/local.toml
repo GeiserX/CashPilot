@@ -1,4 +1,4 @@
 [[permission]]
 identifier = "desktop-local"
 description = "Use the synthetic account demo, read and refresh the synthetic dashboard, read shell metadata and the system locale, consume a pending setup request and change tray labels."
-commands.allow = ["demo_accounts", "demo_dashboard", "refresh_dashboard", "desktop_locale", "desktop_info", "take_setup_resume", "set_tray_locale", "takeover_status"]
+commands.allow = ["demo_accounts", "demo_dashboard", "refresh_dashboard", "desktop_locale", "desktop_info", "take_setup_resume", "set_tray_locale", "takeover_status", "get_app_state", "get_language_state", "set_language", "get_settings_state", "save_settings", "complete_onboarding", "get_notifications"]

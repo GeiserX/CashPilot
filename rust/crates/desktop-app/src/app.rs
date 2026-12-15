@@ -23,14 +23,15 @@ use crate::state::{
     RemindersView, RouteState,
 };
 use crate::traits::{
-    ContainerRuntime, Firewall, Keychain, KeychainBackendAdapter, LanFence, ServiceRegistrar,
+    ContainerRuntime, Firewall, FirewallRuleGuard, JoinRequest, Keychain, KeychainBackendAdapter,
+    LanFence, PairingEnroller, ServiceRegistrar,
 };
 use crate::window_fit::{DomReadyPlan, fit_window};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use cashpilot_desktop_runtime::config::{
-    DesktopConfig, PAIRING_FILE, Pairing, PairingCredential, carry_over_env_into_config,
-    detect_desktop_1x, load_config, read_pairing, save_config,
+    CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, Pairing, PairingCredential,
+    carry_over_env_into_config, detect_desktop_1x, load_config, read_pairing, save_config,
 };
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
 use cashpilot_desktop_runtime::keychain::{
@@ -44,7 +45,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 
-/// Bundle of the five Wave 0 engine trait objects.
+/// Bundle of the Wave 0 engine trait objects.
 #[derive(Clone)]
 pub struct Engines {
     pub runtime: Arc<dyn ContainerRuntime>,
@@ -52,6 +53,7 @@ pub struct Engines {
     pub keychain: Arc<dyn Keychain>,
     pub registrar: Arc<dyn ServiceRegistrar>,
     pub firewall: Arc<dyn Firewall>,
+    pub pairing: Arc<dyn PairingEnroller>,
 }
 
 /// Catalog device-link metadata needed by E14 unlinked and gave-up notifications.
@@ -579,51 +581,146 @@ impl DesktopApp {
         &self,
         values: &BTreeMap<String, String>,
     ) -> Result<SettingsState, String> {
-        let (locale, app_dir, outcome, left_pairing) = {
-            let mut guard = self.state.lock().unwrap();
-            let core = require_ready_mut(&mut guard)?;
-            let locale = core.active_locale.clone();
-            let mut updated = core.config.clone();
-            let mut outcome = apply_settings(&locale, &mut updated, values)?;
-
-            let has_addr = values.contains_key("upstreamUrl");
-            let has_key = values.contains_key("upstreamKey");
-            let mut left = false;
-            if has_addr || has_key {
-                let addr = values
-                    .get("upstreamUrl")
-                    .map(|s| s.trim().trim_end_matches('/').to_owned())
-                    .unwrap_or_default();
-                let key = values
-                    .get("upstreamKey")
-                    .map(|s| s.trim().to_owned())
-                    .unwrap_or_default();
-                let kc_adapter = KeychainBackendAdapter(self.engines.keychain.as_ref());
-                left = save_settings_pairing(
-                    &locale,
-                    &core.app_dir,
-                    &kc_adapter,
-                    self.engines.firewall.rule_needed(),
-                    &mut updated,
-                    &addr,
-                    has_addr,
-                    &key,
-                    has_key,
-                )?;
-                outcome.pairing_left = left;
-            }
-
-            save_config(&core.app_dir, &updated)?;
-            core.config = updated;
-            (locale, core.app_dir.clone(), outcome, left)
+        let (locale, app_dir, snapshot_cfg) = {
+            let guard = self.lock_state()?;
+            let core = require_ready(&guard)?;
+            (
+                core.active_locale.clone(),
+                core.app_dir.clone(),
+                core.config.clone(),
+            )
         };
 
-        if left_pairing && self.engines.firewall.rule_needed() {
+        // Pre-validate non-pairing settings before touching pairing or disk.
+        let mut preview_cfg = snapshot_cfg.clone();
+        let _ = apply_settings(&locale, &mut preview_cfg, values)?;
+
+        let has_addr = values.contains_key("upstreamUrl");
+        let has_key = values.contains_key("upstreamKey");
+        let kc_adapter = KeychainBackendAdapter(self.engines.keychain.as_ref());
+
+        // Evaluate Go's saveSettingsPairing branches in order before acquiring config lock.
+        let pairing_plan = if has_addr || has_key {
+            let addr = values
+                .get("upstreamUrl")
+                .map(|s| s.trim().trim_end_matches('/').to_owned())
+                .unwrap_or_default();
+            let key = values
+                .get("upstreamKey")
+                .map(|s| s.trim().to_owned())
+                .unwrap_or_default();
+            let (disk_cfg, _) = load_config(&app_dir)?;
+            plan_settings_pairing(
+                &locale,
+                &app_dir,
+                &kc_adapter,
+                &disk_cfg,
+                &addr,
+                has_addr,
+                &key,
+                has_key,
+            )?
+        } else {
+            PairingPlan::NoOp
+        };
+
+        // Step 1 (no locks held): if address + key were supplied, delegate to PairingEnroller.
+        // Never publish an unconfirmed follower join or clobber a live worker identity.
+        if let PairingPlan::Enrol { req, current } = pairing_plan {
             let cancel = self.cancellation_token();
+            let res = self
+                .engines
+                .pairing
+                .enrol(&req, current.as_ref(), cancel)
+                .await
+                .map_err(|e| e.to_string())?;
+            if !res.ok {
+                return Err(if res.message.is_empty() {
+                    "pairing enrolment rejected".to_owned()
+                } else {
+                    res.message
+                });
+            }
+            // Enroller owns pairing publication; reload config and apply any non-pairing settings.
+            let (updated, outcome) = with_config_lock(&app_dir, || {
+                let (mut disk_cfg, _) = load_config(&app_dir)?;
+                let outcome = apply_settings(&locale, &mut disk_cfg, values)?;
+                write_config_atomic(&app_dir, &disk_cfg)?;
+                Ok((disk_cfg, outcome))
+            })?;
+            {
+                let mut guard = self.lock_state()?;
+                let core = require_ready_mut(&mut guard)?;
+                core.config = updated;
+            }
+            self.run_post_save_effects(&locale, &app_dir, &outcome, None)
+                .await;
+            return self.get_settings_state();
+        }
+
+        // Step 2: atomically reload config, verify pairing revision, write pairing.json
+        // (via temp+rename) and config.json under config.json.lock, rolling back pairing.json
+        // on failure.
+        let firewall_needed = self.engines.firewall.rule_needed();
+        let (updated, outcome, new_pairing_rev) = with_config_lock(&app_dir, || {
+            let (mut disk_cfg, _) = load_config(&app_dir)?;
+            let mut outcome = apply_settings(&locale, &mut disk_cfg, values)?;
+            let mut published_rev: Option<String> = None;
+
+            if let PairingPlan::Publish {
+                expected_revision,
+                server_url,
+                key,
+                left,
+            } = &pairing_plan
+            {
+                let rev = publish_pairing_locked(
+                    &app_dir,
+                    &kc_adapter,
+                    firewall_needed,
+                    &mut disk_cfg,
+                    expected_revision,
+                    server_url,
+                    key,
+                    *left,
+                )?;
+                outcome.pairing_left = *left;
+                published_rev = Some(rev);
+            } else {
+                write_config_atomic(&app_dir, &disk_cfg)?;
+            }
+
+            Ok((disk_cfg, outcome, published_rev))
+        })?;
+
+        {
+            let mut guard = self.lock_state()?;
+            let core = require_ready_mut(&mut guard)?;
+            core.config = updated;
+        }
+
+        self.run_post_save_effects(&locale, &app_dir, &outcome, new_pairing_rev.as_deref())
+            .await;
+        self.get_settings_state()
+    }
+
+    async fn run_post_save_effects(
+        &self,
+        locale: &str,
+        app_dir: &Path,
+        outcome: &crate::settings::SaveSettingsOutcome,
+        new_pairing_rev: Option<&str>,
+    ) {
+        if outcome.pairing_left && self.engines.firewall.rule_needed() {
+            let cancel = self.cancellation_token();
+            let guard = new_pairing_rev.map(|rev| FirewallRuleGuard {
+                pairing_path: app_dir.join(PAIRING_FILE),
+                pairing_revision: rev.to_owned(),
+            });
             if let Err(err) = self
                 .engines
                 .firewall
-                .remove_rule("CashPilot.Desktop.ServerCommands", None, cancel)
+                .remove_rule("CashPilot.Desktop.ServerCommands", guard.as_ref(), cancel)
                 .await
             {
                 self.emit_notice("server-commands", &err.to_string());
@@ -633,24 +730,39 @@ impl DesktopApp {
         if outcome.fleet_restart_needed {
             self.emit_notice(
                 "fleet-api",
-                &i18n::t(&locale, "go.app.notice.fleetRestart", &[]),
+                &i18n::t(locale, "go.app.notice.fleetRestart", &[]),
             );
         }
         if outcome.isolation_changed {
             let cancel = self.cancellation_token();
-            let _ = self.engines.lan_fence.reconcile(cancel).await;
+            if let Err(err) = self.engines.lan_fence.reconcile(cancel).await {
+                self.emit_notice("isolation", &err.to_string());
+            }
         }
-        let _ = app_dir;
-        self.get_settings_state()
     }
 
-    /// L12: Mark first-run onboarding complete and persist `config.json`.
+    /// L12: Mark first-run onboarding complete, infer `mode` if unset (`lead` or `follower`),
+    /// and persist `config.json` atomically under the config lock.
     pub fn complete_onboarding(&self) -> Result<(), String> {
-        let mut guard = self.state.lock().unwrap();
+        let app_dir = {
+            let guard = self.lock_state()?;
+            require_ready(&guard)?.app_dir.clone()
+        };
+        let updated = with_config_lock(&app_dir, || {
+            let (mut cfg, _) = load_config(&app_dir)?;
+            cfg.first_run_complete = true;
+            if cfg.mode.trim().is_empty() {
+                cfg.mode = if cfg.upstream_url.trim().is_empty() {
+                    "lead".to_owned()
+                } else {
+                    "follower".to_owned()
+                };
+            }
+            write_config_atomic(&app_dir, &cfg)?;
+            Ok(cfg)
+        })?;
+        let mut guard = self.lock_state()?;
         let core = require_ready_mut(&mut guard)?;
-        let mut updated = core.config.clone();
-        updated.first_run_complete = true;
-        save_config(&core.app_dir, &updated)?;
         core.config = updated;
         Ok(())
     }
@@ -951,8 +1063,14 @@ impl DesktopApp {
         Ok(f(store, &key))
     }
 
+    fn lock_state(&self) -> Result<std::sync::MutexGuard<'_, Lifecycle>, String> {
+        self.state
+            .lock()
+            .map_err(|_| "desktop app lifecycle lock poisoned".to_owned())
+    }
+
     fn master_key(&self) -> Result<Arc<MasterKey>, String> {
-        let guard = self.state.lock().unwrap();
+        let guard = self.lock_state()?;
         let core = require_ready(&guard)?;
         Ok(Arc::clone(&core.master_key))
     }
@@ -976,28 +1094,150 @@ fn require_ready_mut(lifecycle: &mut Lifecycle) -> Result<&mut RunningCore, Stri
     }
 }
 
+fn with_config_lock<T>(app_dir: &Path, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::fs::create_dir_all(app_dir).map_err(|e| format!("failed to create app dir: {e}"))?;
+    let lock_path = app_dir.join(CONFIG_LOCK_FILE);
+    let lock_file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|e| format!("failed to open config.json.lock: {e}"))?;
+    lock_file
+        .lock()
+        .map_err(|e| format!("failed to lock config.json.lock: {e}"))?;
+    let res = f();
+    let _ = lock_file.unlock();
+    res
+}
+
+fn write_file_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("path has no parent directory: {}", path.display()))?;
+    std::fs::create_dir_all(parent).map_err(|e| format!("failed to create directory: {e}"))?;
+    let mut suffix = [0u8; 6];
+    let _ = getrandom::fill(&mut suffix);
+    let hex: String = suffix.iter().map(|b| format!("{b:02x}")).collect();
+    let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("tmp");
+    let tmp_path = parent.join(format!(".{file_name}.{hex}.tmp"));
+
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let write_res = (|| -> Result<(), String> {
+        use std::io::Write;
+        let mut f = opts
+            .open(&tmp_path)
+            .map_err(|e| format!("failed to create temp file {}: {e}", tmp_path.display()))?;
+        f.write_all(bytes)
+            .map_err(|e| format!("failed to write temp file {}: {e}", tmp_path.display()))?;
+        f.sync_all()
+            .map_err(|e| format!("failed to sync temp file {}: {e}", tmp_path.display()))?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+    if let Err(err) = std::fs::rename(&tmp_path, path) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(format!(
+            "failed to rename {} into place: {err}",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
+fn write_config_atomic(app_dir: &Path, cfg: &DesktopConfig) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(cfg)
+        .map_err(|e| format!("failed to serialize config.json: {e}"))?;
+    write_file_atomic(&app_dir.join(CONFIG_FILE), &bytes)
+        .map_err(|e| format!("failed to write config.json: {e}"))
+}
+
+enum PairingPlan {
+    NoOp,
+    Enrol {
+        req: JoinRequest,
+        current: Option<Pairing>,
+    },
+    Publish {
+        expected_revision: String,
+        server_url: String,
+        key: String,
+        left: bool,
+    },
+}
+
+fn read_legacy_enrolment_key(app_dir: &Path) -> String {
+    std::fs::read_to_string(app_dir.join(".upstream_enrolment_key"))
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_default()
+}
+
+/// Evaluate Go `saveSettingsPairing` (`mode.go:313-363`) branches in exact order.
 #[allow(clippy::too_many_arguments)]
-fn save_settings_pairing(
+fn plan_settings_pairing(
     locale: &str,
     app_dir: &Path,
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
-    firewall_needed: bool,
-    cfg: &mut DesktopConfig,
+    cfg: &DesktopConfig,
     address: &str,
     has_address: bool,
     key: &str,
     has_key: bool,
-) -> Result<bool, String> {
-    let existing = read_pairing(app_dir, backend)?;
-    let (current_pairing, stored_cred) = match existing {
-        Some((p, c)) => (Some(p), c),
-        None => (None, None),
+) -> Result<PairingPlan, String> {
+    let pairing_path = app_dir.join(PAIRING_FILE);
+    let current_pairing: Option<Pairing> = match std::fs::read_to_string(&pairing_path) {
+        Ok(raw) => {
+            let p: Pairing =
+                serde_json::from_str(&raw).map_err(|e| format!("invalid pairing.json: {e}"))?;
+            if p.revision.is_empty() {
+                return Err("pairing.json has an empty revision".to_owned());
+            }
+            Some(p)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("failed to read pairing.json: {e}")),
     };
-    let before = current_pairing
-        .as_ref()
-        .map(|p| p.server_url.clone())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| cfg.upstream_url.clone());
+
+    let mut key_err: Option<String> = None;
+    let mut superseded = false;
+    let mut stored_cred: Option<PairingCredential> = None;
+
+    if let Some(ref p) = current_pairing {
+        if cfg.pairing_revision != p.revision {
+            superseded = true;
+            key_err = Some("pairing superseded by config.json".to_owned());
+        } else {
+            match read_pairing(app_dir, backend) {
+                Ok(Some((_, cred))) => {
+                    stored_cred = cred;
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    key_err = Some(err);
+                }
+            }
+        }
+    }
+
+    if let Some(ref err) = key_err
+        && current_pairing.is_none()
+    {
+        return Err(err.clone());
+    }
+
+    let before = match current_pairing.as_ref() {
+        Some(p) if !p.revision.is_empty() && !superseded => p.server_url.clone(),
+        _ => cfg.upstream_url.clone(),
+    };
 
     let effective_addr = if has_address {
         address.to_owned()
@@ -1015,18 +1255,57 @@ fn save_settings_pairing(
     }
 
     if effective_addr == before && !has_key {
-        return Ok(false);
+        return Ok(PairingPlan::NoOp);
     }
 
-    let prev_enrolment = stored_cred
-        .as_ref()
-        .map(|c| c.enrolment.as_str())
-        .unwrap_or("");
+    if let Some(ref err) = key_err
+        && !has_key
+        && !effective_addr.is_empty()
+        && before.is_empty()
+    {
+        return Err(err.clone());
+    }
+
+    let prev_enrolment = if current_pairing.is_none() {
+        read_legacy_enrolment_key(app_dir)
+    } else {
+        stored_cred
+            .as_ref()
+            .map(|c| c.enrolment.clone())
+            .unwrap_or_default()
+    };
+
     let effective_key = if !has_key && before.is_empty() {
-        prev_enrolment.to_owned()
+        prev_enrolment.clone()
     } else {
         key.to_owned()
     };
+
+    let current_suspended = current_pairing.as_ref().is_some_and(|p| p.suspended);
+    let stored_worker = stored_cred
+        .as_ref()
+        .map(|c| c.worker.as_str())
+        .unwrap_or("");
+
+    // Identical live pairing with a worker: return early without re-enrolling or minting a revision.
+    if effective_addr == before
+        && effective_key == prev_enrolment
+        && !current_suspended
+        && !stored_worker.is_empty()
+    {
+        return Ok(PairingPlan::NoOp);
+    }
+
+    // With both an address and a key, delegate to PairingEnroller; never publish unconfirmed joins.
+    if !effective_addr.is_empty() && !effective_key.is_empty() {
+        return Ok(PairingPlan::Enrol {
+            req: JoinRequest {
+                url: effective_addr,
+                key: effective_key,
+            },
+            current: current_pairing,
+        });
+    }
 
     let left = effective_addr.is_empty()
         && (!before.is_empty()
@@ -1036,53 +1315,121 @@ fn save_settings_pairing(
 
     let final_key = if left { String::new() } else { effective_key };
 
-    // Generate next pairing revision (16 random hex bytes).
+    let expected_revision = current_pairing
+        .as_ref()
+        .map(|p| p.revision.clone())
+        .unwrap_or_default();
+
+    Ok(PairingPlan::Publish {
+        expected_revision,
+        server_url: effective_addr,
+        key: final_key,
+        left,
+    })
+}
+
+/// Atomically publish a new pairing revision and `config.json` while holding `config.json.lock`.
+/// Verifies `expected_revision` against disk, writes `pairing.json` via temp+rename, then writes
+/// `config.json`, restoring the previous `pairing.json` on failure.
+#[allow(clippy::too_many_arguments)]
+fn publish_pairing_locked(
+    app_dir: &Path,
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    firewall_needed: bool,
+    cfg: &mut DesktopConfig,
+    expected_revision: &str,
+    server_url: &str,
+    key: &str,
+    left: bool,
+) -> Result<String, String> {
+    let pairing_path = app_dir.join(PAIRING_FILE);
+    let prev_bytes = match std::fs::read(&pairing_path) {
+        Ok(b) => Some(b),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("failed to read pairing.json: {e}")),
+    };
+    let current_pairing: Option<Pairing> = match prev_bytes.as_deref() {
+        Some(b) => {
+            Some(serde_json::from_slice(b).map_err(|e| format!("invalid pairing.json: {e}"))?)
+        }
+        None => None,
+    };
+    let disk_rev = current_pairing
+        .as_ref()
+        .map(|p| p.revision.as_str())
+        .unwrap_or("");
+    if disk_rev != expected_revision {
+        return Err(format!(
+            "pairing changed concurrently (expected revision {:?}, found {:?})",
+            expected_revision, disk_rev
+        ));
+    }
+
     let mut rev_bytes = [0u8; 8];
     getrandom::fill(&mut rev_bytes)
         .map_err(|e| format!("failed to generate pairing revision: {e}"))?;
     let next_rev: String = rev_bytes.iter().map(|b| format!("{b:02x}")).collect();
     let alternate = current_pairing.as_ref().is_some_and(|p| !p.alternate);
 
-    let cred = PairingCredential {
-        revision: next_rev.clone(),
-        worker: String::new(),
-        enrolment: final_key,
-    };
-    let cred_json = serde_json::to_string(&cred)
-        .map_err(|e| format!("failed to serialize pairing credential: {e}"))?;
-    let (account, fallback) = if alternate {
-        (ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING_ALT)
-    } else {
-        (ACCOUNT_PAIRING, FALLBACK_PAIRING)
-    };
-    write_secret(backend, app_dir, account, fallback, &Secret::new(cred_json))?;
+    if !server_url.is_empty() || !key.is_empty() {
+        let cred = PairingCredential {
+            revision: next_rev.clone(),
+            worker: String::new(),
+            enrolment: key.to_owned(),
+        };
+        let cred_json = serde_json::to_string(&cred)
+            .map_err(|e| format!("failed to serialize pairing credential: {e}"))?;
+        let (account, fallback) = if alternate {
+            (ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING_ALT)
+        } else {
+            (ACCOUNT_PAIRING, FALLBACK_PAIRING)
+        };
+        write_secret(backend, app_dir, account, fallback, &Secret::new(cred_json))?;
+    }
+
+    let prev_remove_firewall = current_pairing
+        .as_ref()
+        .is_some_and(|p| p.remove_firewall || !p.firewall_program.is_empty());
 
     let pairing = Pairing {
         revision: next_rev.clone(),
-        server_url: effective_addr.clone(),
+        server_url: server_url.to_owned(),
         suspended: false,
         alternate,
         firewall_program: current_pairing
             .as_ref()
             .map(|p| p.firewall_program.clone())
             .unwrap_or_default(),
-        remove_firewall: left && firewall_needed,
+        remove_firewall: (left && firewall_needed) || prev_remove_firewall,
     };
     let pairing_bytes = serde_json::to_vec_pretty(&pairing)
         .map_err(|e| format!("failed to serialize pairing.json: {e}"))?;
-    std::fs::write(app_dir.join(PAIRING_FILE), pairing_bytes)
+    write_file_atomic(&pairing_path, &pairing_bytes)
         .map_err(|e| format!("failed to write pairing.json: {e}"))?;
 
-    cfg.upstream_url = effective_addr.clone();
-    cfg.pairing_revision = next_rev;
-    if effective_addr.is_empty() {
+    cfg.upstream_url = server_url.to_owned();
+    cfg.pairing_revision = next_rev.clone();
+    if server_url.is_empty() {
         cfg.mode = "lead".to_owned();
     } else {
         cfg.mode = "follower".to_owned();
         cfg.fleet_server_enabled = false;
     }
 
-    Ok(left)
+    if let Err(err) = write_config_atomic(app_dir, cfg) {
+        // Restore previous pairing.json marker on config save failure.
+        match prev_bytes {
+            Some(old) => {
+                let _ = write_file_atomic(&pairing_path, &old);
+            }
+            None => {
+                let _ = std::fs::remove_file(&pairing_path);
+            }
+        }
+        return Err(err);
+    }
+
+    Ok(next_rev)
 }
 
 fn ensure_fleet_api_key(

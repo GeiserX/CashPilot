@@ -15,6 +15,7 @@ pub mod container;
 pub mod firewall;
 pub mod keychain;
 pub mod lan_fence;
+pub mod pairing;
 pub mod registrar;
 
 use std::future::Future;
@@ -45,6 +46,12 @@ pub use keychain::{Keychain, KeychainBackendAdapter, KeychainError, OsKeychainEn
 #[cfg(any(test, feature = "fakes"))]
 pub use lan_fence::FakeLanFence;
 pub use lan_fence::{FenceStatus, LanFence, UnavailableLanFence};
+
+#[cfg(any(test, feature = "fakes"))]
+pub use pairing::FakePairingEnroller;
+pub use pairing::{
+    JoinRequest, JoinResult, PairingEnroller, PairingError, UnavailablePairingEnroller,
+};
 
 #[cfg(any(test, feature = "fakes"))]
 pub use registrar::FakeServiceRegistrar;

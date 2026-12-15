@@ -54,15 +54,17 @@ pub use state::{
 pub use traits::{
     BoxFuture, ContainerDetails, ContainerError, ContainerEvent, ContainerInfo, ContainerRuntime,
     ContainerStats, DeploySpec, FenceStatus, Firewall, FirewallError, FirewallRuleGuard,
-    FirewallRuleSpec, FirewallRuleState, Keychain, KeychainBackendAdapter, KeychainError, LanFence,
-    MountSpec, OsKeychainEngine, PortMapping, RegistrarError, RemovalPlan, RemoveOptions,
-    RuntimeStatus, ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceStatus,
-    ServiceTrigger, UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
+    FirewallRuleSpec, FirewallRuleState, JoinRequest, JoinResult, Keychain, KeychainBackendAdapter,
+    KeychainError, LanFence, MountSpec, OsKeychainEngine, PairingEnroller, PairingError,
+    PortMapping, RegistrarError, RemovalPlan, RemoveOptions, RuntimeStatus, ServiceDefinition,
+    ServiceRegistrar, ServiceScope, ServiceStatus, ServiceTrigger, UnavailableContainerRuntime,
+    UnavailableFirewall, UnavailableLanFence, UnavailablePairingEnroller,
     UnavailableServiceRegistrar,
 };
 #[cfg(any(test, feature = "fakes"))]
 pub use traits::{
-    FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence, FakeServiceRegistrar,
+    FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence, FakePairingEnroller,
+    FakeServiceRegistrar,
 };
 pub use window_fit::{
     DomReadyPlan, WINDOW_HEIGHT, WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH, WINDOW_WIDTH, WindowFit,

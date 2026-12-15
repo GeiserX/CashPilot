@@ -5,13 +5,14 @@
 use cashpilot_desktop_app::{
     AppEvent, CatalogEntryMeta, ContainerError, ContainerRuntime, DEFAULT_LOG_CAP_BYTES,
     DeploySpec, DesktopApp, DeviceLinkMeta, ERR_STILL_STARTING, Engines, FakeContainerRuntime,
-    FakeFirewall, FakeKeychain, FakeLanFence, FakeServiceRegistrar, FenceStatus, Firewall,
-    FirewallError, FirewallRuleSpec, IP_QUALITY_LISTS, Keychain, KeychainError, LanFence,
-    RecordingEventSink, ReminderItem, RemoveOptions, RotatingLogWriter, RuntimeStatus,
-    ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceTrigger, StartupOptions,
-    UnavailableContainerRuntime, UnavailableLanFence, decode_credentials_blob, decrypt_field,
-    encode_credentials_blob, fit_window, get_credentials, image_outdated, logical_pixels,
-    read_log_tail, save_credentials, save_credentials_keeping, shipped_languages,
+    FakeFirewall, FakeKeychain, FakeLanFence, FakePairingEnroller, FakeServiceRegistrar,
+    FenceStatus, Firewall, FirewallError, FirewallRuleSpec, IP_QUALITY_LISTS, Keychain,
+    KeychainError, LanFence, PairingEnroller, RecordingEventSink, ReminderItem, RemoveOptions,
+    RotatingLogWriter, RuntimeStatus, ServiceDefinition, ServiceRegistrar, ServiceScope,
+    ServiceTrigger, StartupOptions, UnavailableContainerRuntime, UnavailableLanFence,
+    decode_credentials_blob, decrypt_field, encode_credentials_blob, fit_window, get_credentials,
+    image_outdated, logical_pixels, read_log_tail, save_credentials, save_credentials_keeping,
+    shipped_languages,
 };
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
 use cashpilot_desktop_runtime::keychain::{ACCOUNT_MASTER_KEY, KEYRING_SERVICE, Secret};
@@ -35,6 +36,7 @@ struct FakeEngines {
     keychain: Arc<FakeKeychain>,
     registrar: Arc<FakeServiceRegistrar>,
     firewall: Arc<FakeFirewall>,
+    pairing: Arc<FakePairingEnroller>,
 }
 
 fn make_engines() -> FakeEngines {
@@ -43,12 +45,14 @@ fn make_engines() -> FakeEngines {
     let keychain = Arc::new(FakeKeychain::default());
     let registrar = Arc::new(FakeServiceRegistrar::default());
     let firewall = Arc::new(FakeFirewall::default());
+    let pairing = Arc::new(FakePairingEnroller::default());
     let engines = Engines {
         runtime: Arc::clone(&runtime) as Arc<dyn ContainerRuntime>,
         lan_fence: Arc::clone(&lan_fence) as Arc<dyn LanFence>,
         keychain: Arc::clone(&keychain) as Arc<dyn Keychain>,
         registrar: Arc::clone(&registrar) as Arc<dyn ServiceRegistrar>,
         firewall: Arc::clone(&firewall) as Arc<dyn Firewall>,
+        pairing: Arc::clone(&pairing) as Arc<dyn PairingEnroller>,
     };
     FakeEngines {
         engines,
@@ -57,6 +61,7 @@ fn make_engines() -> FakeEngines {
         keychain,
         registrar,
         firewall,
+        pairing,
     }
 }
 
@@ -478,7 +483,28 @@ async fn l11_save_settings_matches_go_validation_pairing_and_errors() {
     let pair_err = app.save_settings(&bad_pair).await.unwrap_err();
     assert!(pair_err.starts_with("pairing address: "), "got {pair_err}");
 
-    // Valid save including miners, ipChecks=off, pairing (https), and fleet port change.
+    // Joining with both address and enrolment key calls PairingEnroller; when unavailable,
+    // it reports unavailable and touches neither pairing.json nor config.json (P0 #3).
+    let mut join_attempt = BTreeMap::new();
+    join_attempt.insert(
+        "upstreamUrl".to_owned(),
+        "https://pilot.example.com/".to_owned(),
+    );
+    join_attempt.insert("upstreamKey".to_owned(), format!("enrol-{}", "pair-test"));
+    let join_err = app.save_settings(&join_attempt).await.unwrap_err();
+    assert!(
+        join_err.contains("unavailable"),
+        "expected unavailable enrolment error, got: {join_err}"
+    );
+    assert!(
+        !dir.path().join("pairing.json").exists(),
+        "failed enrolment must not write pairing.json"
+    );
+    let (cfg_after_fail, _) = cashpilot_desktop_runtime::config::load_config(dir.path()).unwrap();
+    assert_ne!(cfg_after_fail.mode, "follower");
+    assert!(cfg_after_fail.upstream_url.is_empty());
+
+    // Valid save including miners, ipChecks=off, fleet port change, and isolation=off.
     let mut good = BTreeMap::new();
     good.insert("displayCurrency".to_owned(), "eur".to_owned());
     good.insert("hostnamePrefix".to_owned(), "rig".to_owned());
@@ -492,11 +518,6 @@ async fn l11_save_settings_matches_go_validation_pairing_and_errors() {
         "miners".to_owned(),
         "axeos://192.168.1.50, cgminer://10.0.0.10:4028".to_owned(),
     );
-    good.insert(
-        "upstreamUrl".to_owned(),
-        "https://pilot.example.com/".to_owned(),
-    );
-    good.insert("upstreamKey".to_owned(), format!("enrol-{}", "pair-test"));
 
     let saved = app.save_settings(&good).await.unwrap();
     assert_eq!(saved.config.display_currency, "EUR");
@@ -507,9 +528,6 @@ async fn l11_save_settings_matches_go_validation_pairing_and_errors() {
     assert!(saved.config.drift_warnings_off);
     assert_eq!(saved.config.isolation, "off");
     assert_eq!(saved.ip_checks.mode, "off");
-    assert_eq!(saved.config.upstream_url, "https://pilot.example.com");
-    assert_eq!(saved.config.mode, "follower");
-    assert!(dir.path().join("pairing.json").is_file());
 
     // Exact Go notice string on fleet port/bind change + LanFence reconcile on isolation change.
     assert!(events.events().iter().any(|e| matches!(
@@ -520,25 +538,106 @@ async fn l11_save_settings_matches_go_validation_pairing_and_errors() {
     )));
     assert!(lan_fence.calls().contains(&"reconcile".to_owned()));
 
-    // Clearing upstreamUrl leaves pairing and returns to lead mode.
+    // Pre-populate an active follower pairing with a worker identity; re-saving the identical
+    // address and enrolment key must be a no-op (same revision, enroller not called).
+    let live_rev = "rev-live-0001".to_owned();
+    let live_enrol = format!("enrol-{}", "live-worker");
+    let live_worker = format!("worker-{}", "id-42");
+    let live_pairing = cashpilot_desktop_runtime::config::Pairing {
+        revision: live_rev.clone(),
+        server_url: "https://pilot.example.com".to_owned(),
+        suspended: false,
+        alternate: false,
+        firewall_program: String::new(),
+        remove_firewall: false,
+    };
+    std::fs::write(
+        dir.path().join("pairing.json"),
+        serde_json::to_vec_pretty(&live_pairing).unwrap(),
+    )
+    .unwrap();
+    let cred = cashpilot_desktop_runtime::config::PairingCredential {
+        revision: live_rev.clone(),
+        worker: live_worker,
+        enrolment: live_enrol.clone(),
+    };
+    fe.keychain
+        .set(
+            KEYRING_SERVICE,
+            cashpilot_desktop_runtime::keychain::ACCOUNT_PAIRING,
+            &Secret::new(serde_json::to_string(&cred).unwrap()),
+        )
+        .unwrap();
+    let (mut cfg_live, _) = cashpilot_desktop_runtime::config::load_config(dir.path()).unwrap();
+    cfg_live.mode = "follower".to_owned();
+    cfg_live.upstream_url = "https://pilot.example.com".to_owned();
+    cfg_live.pairing_revision = live_rev.clone();
+    cashpilot_desktop_runtime::config::save_config(dir.path(), &cfg_live).unwrap();
+
+    let calls_before = fe.pairing.calls().len();
+    let mut identical = BTreeMap::new();
+    identical.insert(
+        "upstreamUrl".to_owned(),
+        "https://pilot.example.com".to_owned(),
+    );
+    identical.insert("upstreamKey".to_owned(), live_enrol);
+    let unchanged = app.save_settings(&identical).await.unwrap();
+    assert_eq!(unchanged.config.pairing_revision, live_rev);
+    assert_eq!(fe.pairing.calls().len(), calls_before);
+
+    // Clearing upstreamUrl leaves pairing, mints a new revision, and returns to lead mode.
     let mut leave = BTreeMap::new();
     leave.insert("upstreamUrl".to_owned(), String::new());
     let left_state = app.save_settings(&leave).await.unwrap();
     assert_eq!(left_state.config.mode, "lead");
     assert!(left_state.config.upstream_url.is_empty());
+    assert_ne!(left_state.config.pairing_revision, live_rev);
 }
 
 #[tokio::test]
-async fn l12_complete_onboarding_persists_first_run_complete() {
+async fn l12_complete_onboarding_persists_first_run_complete_and_survives_restart() {
     let dir = TempDir::new().unwrap();
-    let (app, _) = started_app(&dir);
-    assert!(!app.get_app_state().await.unwrap().config.first_run_complete);
+    let fe1 = make_engines();
+    let kc = Arc::clone(&fe1.keychain);
+    let app1 = DesktopApp::new(fe1.engines, Arc::new(RecordingEventSink::new()));
+    app1.startup(StartupOptions::new(dir.path())).unwrap();
+    assert!(
+        !app1
+            .get_app_state()
+            .await
+            .unwrap()
+            .config
+            .first_run_complete
+    );
 
-    app.complete_onboarding().unwrap();
-    assert!(app.get_app_state().await.unwrap().config.first_run_complete);
+    app1.complete_onboarding().unwrap();
+    assert!(
+        app1.get_app_state()
+            .await
+            .unwrap()
+            .config
+            .first_run_complete
+    );
+    app1.shutdown().unwrap();
 
     let (cfg, _) = cashpilot_desktop_runtime::config::load_config(dir.path()).unwrap();
     assert!(cfg.first_run_complete);
+    assert_eq!(cfg.mode, "lead");
+    assert_eq!(
+        cashpilot_desktop_runtime::config::detect_desktop_1x(dir.path(), &cfg),
+        None,
+        "completed onboarding config must pass detect_desktop_1x"
+    );
+
+    // Restart a new DesktopApp on the same directory and verify it starts cleanly as lead.
+    let mut fe2 = make_engines();
+    fe2.engines.keychain = kc;
+    let app2 = DesktopApp::new(fe2.engines, Arc::new(RecordingEventSink::new()));
+    app2.startup(StartupOptions::new(dir.path()))
+        .expect("second startup after onboarding must succeed");
+    let state2 = app2.get_app_state().await.unwrap();
+    assert!(state2.config.first_run_complete);
+    assert_eq!(state2.config.mode, "lead");
 }
 
 #[tokio::test]

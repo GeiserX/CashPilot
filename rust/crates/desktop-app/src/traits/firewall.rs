@@ -209,15 +209,24 @@ mod fake {
         fn ensure_rule<'a>(
             &'a self,
             spec: &'a FirewallRuleSpec,
-            _guard: Option<&'a FirewallRuleGuard>,
+            guard: Option<&'a FirewallRuleGuard>,
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<(), FirewallError>> {
             Box::pin(async move {
                 if cancel.is_cancelled() {
                     return Err(FirewallError::Cancelled);
                 }
-                let mut st = self.inner.lock().unwrap();
-                st.calls.push(format!("ensure_rule:{}", spec.id));
+                if let Some(g) = guard {
+                    verify_pairing_guard(g)?;
+                }
+                let mut st = self.inner.lock().map_err(|_| {
+                    FirewallError::Failed("firewall fake mutex poisoned".to_owned())
+                })?;
+                let tag = match guard {
+                    Some(g) => format!("ensure_rule:{}:rev={}", spec.id, g.pairing_revision),
+                    None => format!("ensure_rule:{}", spec.id),
+                };
+                st.calls.push(tag);
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
@@ -229,15 +238,24 @@ mod fake {
         fn remove_rule<'a>(
             &'a self,
             id: &'a str,
-            _guard: Option<&'a FirewallRuleGuard>,
+            guard: Option<&'a FirewallRuleGuard>,
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<(), FirewallError>> {
             Box::pin(async move {
                 if cancel.is_cancelled() {
                     return Err(FirewallError::Cancelled);
                 }
-                let mut st = self.inner.lock().unwrap();
-                st.calls.push(format!("remove_rule:{id}"));
+                if let Some(g) = guard {
+                    verify_pairing_guard(g)?;
+                }
+                let mut st = self.inner.lock().map_err(|_| {
+                    FirewallError::Failed("firewall fake mutex poisoned".to_owned())
+                })?;
+                let tag = match guard {
+                    Some(g) => format!("remove_rule:{id}:rev={}", g.pairing_revision),
+                    None => format!("remove_rule:{id}"),
+                };
+                st.calls.push(tag);
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
@@ -245,6 +263,25 @@ mod fake {
                 Ok(())
             })
         }
+    }
+
+    fn verify_pairing_guard(guard: &FirewallRuleGuard) -> Result<(), FirewallError> {
+        if guard.pairing_revision.is_empty() {
+            return Err(FirewallError::Failed(
+                "firewall guard has empty pairing revision".to_owned(),
+            ));
+        }
+        if let Ok(raw) = std::fs::read_to_string(&guard.pairing_path)
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+            && let Some(rev) = val.get("revision").and_then(|v| v.as_str())
+            && rev != guard.pairing_revision
+        {
+            return Err(FirewallError::Failed(format!(
+                "stale pairing revision: expected {}, found {rev}",
+                guard.pairing_revision
+            )));
+        }
+        Ok(())
     }
 }
 

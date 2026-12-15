@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex};
 use cashpilot_desktop_app::{
     AppEvent, AppState, DesktopApp, Engines, EventSink, LanguageState, Notification,
     OsKeychainEngine, SettingsState, StartupOptions, UnavailableContainerRuntime,
-    UnavailableFirewall, UnavailableLanFence, UnavailableServiceRegistrar,
+    UnavailableFirewall, UnavailableLanFence, UnavailablePairingEnroller,
+    UnavailableServiceRegistrar,
 };
 use serde::Serialize;
 use tauri::{
@@ -275,6 +276,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 keychain: Arc::new(OsKeychainEngine),
                 registrar: Arc::new(UnavailableServiceRegistrar),
                 firewall: Arc::new(UnavailableFirewall),
+                pairing: Arc::new(UnavailablePairingEnroller),
             };
             let desktop_app = Arc::new(DesktopApp::new(
                 engines,
