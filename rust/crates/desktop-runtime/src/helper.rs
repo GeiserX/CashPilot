@@ -240,6 +240,9 @@ pub fn parse_windows_ps_task_query(
 /// When `schtasks /query` exits non-zero, PowerShell is still queried to confirm
 /// whether the task is genuinely `absent` (HRESULT 0x80070002/0x80070003). An
 /// access-denied or Task Scheduler error returns `Err` and never classifies as absent.
+/// Deliberate fail-closed behaviour (R4-6): if `powershell.exe` cannot start (e.g.
+/// blocked by AppLocker/WDAC) or times out, uninstall returns `Err` and does not
+/// delete user data without confirming task absence.
 pub fn resolve_windows_schtasks_status<F>(
     schtasks_result: Result<(bool, String, String), String>,
     query_ps: F,

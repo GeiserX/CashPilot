@@ -36,7 +36,7 @@ fn parse_go_bool(v: &str) -> Option<bool> {
 
 /// Classify a Desktop process's role from its full `argv` (`args[0]` is argv[0],
 /// flags start at `args[1..]`), matching Go Desktop 2.x `flag.NewFlagSet(..., ContinueOnError)`
-/// (`main.go:52-83`) and Rust Desktop CLI.
+/// (`main.go:48-101`).
 ///
 /// Stops at the first non-flag argument, at `--`, at an undefined flag, or at bad flag syntax.
 /// Returns `Unknown` on a malformed boolean value so ambiguous processes are never signalled.
@@ -45,7 +45,8 @@ pub fn classify_process_argv<S: AsRef<str>>(args: &[S]) -> ObservedProcessRole {
         return ObservedProcessRole::Unknown;
     }
     let tail = &args[1..];
-    if tail.first().is_some_and(|a| a.as_ref() == "--macvm") {
+    // Go `main.go:48`: `if len(os.Args) > 2 && os.Args[1] == "--macvm"`.
+    if tail.len() >= 2 && tail[0].as_ref() == "--macvm" {
         return ObservedProcessRole::Other;
     }
     let mut is_daemon = false;
@@ -81,7 +82,15 @@ pub fn classify_process_argv<S: AsRef<str>>(args: &[S]) -> ObservedProcessRole {
                     None => return ObservedProcessRole::Unknown,
                 },
             },
-            "macvm" | "uninstall-cleanup" | "vm-earner-password" => match val {
+            // Go 2.x defined bool flags that do not select a non-window role (R4-4).
+            "resume-setup" | "remove-earners" | "delete-data" => {
+                if let Some(v) = val
+                    && parse_go_bool(v).is_none()
+                {
+                    return ObservedProcessRole::Unknown;
+                }
+            }
+            "uninstall-cleanup" | "vm-earner-password" => match val {
                 None => is_other = true,
                 Some(v) => match parse_go_bool(v) {
                     Some(true) => is_other = true,
@@ -89,9 +98,28 @@ pub fn classify_process_argv<S: AsRef<str>>(args: &[S]) -> ObservedProcessRole {
                     None => return ObservedProcessRole::Unknown,
                 },
             },
-            // Go's string flags for CLI sub-roles: consume a separate value when no `=`.
+            // Go's string flags for CLI sub-roles: consume a separate value when no `=`,
+            // and trigger Other only when a non-empty value is supplied (missing value
+            // causes Go's FlagSet to error and leave the flag unset).
             "vm-inspect" | "vm-guard" | "vm-setup" | "vm-remove" => {
-                is_other = true;
+                let value = match val {
+                    Some(v) => Some(v),
+                    None if idx < tail.len() => {
+                        let v = tail[idx].as_ref();
+                        idx += 1;
+                        Some(v)
+                    }
+                    None => None,
+                };
+                match value {
+                    Some(v) if !v.is_empty() => is_other = true,
+                    Some(_) => {}
+                    None => break,
+                }
+            }
+            // Value-taking string flag whose separate argument must not be inspected as a flag.
+            // Note: `data-dir` is NOT a Go 2.x flag and intentionally falls through to `_ => break`.
+            "once" => {
                 if val.is_none() {
                     if idx < tail.len() {
                         idx += 1;
@@ -100,18 +128,9 @@ pub fn classify_process_argv<S: AsRef<str>>(args: &[S]) -> ObservedProcessRole {
                     }
                 }
             }
-            // Value-taking string flags whose separate argument must not be inspected as a flag.
-            "once" | "data-dir" => {
-                if val.is_none() {
-                    if idx < tail.len() {
-                        idx += 1;
-                    } else {
-                        break;
-                    }
-                }
-            }
-            // Undefined flag (e.g. macOS `-psn_0_1`): Go's `flag.NewFlagSet(..., ContinueOnError)`
-            // stops parsing immediately and keeps only the flags parsed before it.
+            // Undefined flag (e.g. macOS `-psn_0_1` or `--data-dir`): Go's
+            // `flag.NewFlagSet(..., ContinueOnError)` stops parsing immediately and keeps
+            // only the flags parsed before it.
             _ => break,
         }
     }
@@ -191,7 +210,9 @@ pub fn parse_windows_command_line(cmdline: &str) -> Vec<String> {
 ///   that classification is authoritative.
 /// - Fallback when `cmdline` is unavailable or yields `Unknown`: if
 ///   `window_mutex_exists == Some(false)` (confirmed no 2.x Wails window is open),
-///   a same-path process is treated as `ObservedProcessRole::Daemon`.
+///   a same-path process is deliberately promoted to `ObservedProcessRole::Daemon`
+///   as the documented minimum fallback (R4-5: may also classify an unreadable
+///   same-user CLI sub-role such as `--vm-setup` when command-line query fails).
 /// - Otherwise fail closed as `ObservedProcessRole::Unknown`.
 pub fn resolve_windows_process_role(
     cmdline: Option<&str>,
@@ -1512,10 +1533,18 @@ mod windows_verified_kill_tests {
             panic!("expected Alive for own process, got {probe:?}");
         };
         assert!(!id.exe_path.is_empty());
-        assert_ne!(
+        // The test runner has no `--daemon` flag, so `NtQueryInformationProcess`
+        // must classify it as `Window` (not fall back to `Daemon` via the absent
+        // Wails mutex when command-line reading breaks; R4-3).
+        let own_args: Vec<String> = std::env::args().collect();
+        assert_eq!(
+            classify_process_argv(&own_args),
+            ObservedProcessRole::Window
+        );
+        assert_eq!(
             id.role,
-            ObservedProcessRole::Unknown,
-            "NtQueryInformationProcess(ProcessCommandLineInformation) must classify own process"
+            ObservedProcessRole::Window,
+            "NtQueryInformationProcess(ProcessCommandLineInformation) must classify own process as Window"
         );
     }
 }

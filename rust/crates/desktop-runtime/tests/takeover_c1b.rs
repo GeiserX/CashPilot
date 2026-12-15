@@ -3521,3 +3521,90 @@ fn x13_classify_process_argv_and_live_probe_role() {
         assert_eq!(daemon_id.role, ObservedProcessRole::Daemon);
     }
 }
+
+#[test]
+fn r5_r4_4_go2x_flag_parity_table() {
+    use cashpilot_desktop_runtime::process_probe::classify_process_argv;
+
+    let cases: &[(&[&str], ObservedProcessRole)] = &[
+        // Go 2.x defined no-op bools do not stop parsing before --daemon.
+        (
+            &["CashPilotClub", "--resume-setup", "--daemon"],
+            ObservedProcessRole::Daemon,
+        ),
+        (
+            &["CashPilotClub", "--remove-earners", "--daemon"],
+            ObservedProcessRole::Daemon,
+        ),
+        (
+            &["CashPilotClub", "--delete-data", "--daemon"],
+            ObservedProcessRole::Daemon,
+        ),
+        (
+            &["CashPilotClub", "--resume-setup=false", "--daemon"],
+            ObservedProcessRole::Daemon,
+        ),
+        (
+            &["CashPilotClub", "--remove-earners=1", "--daemon"],
+            ObservedProcessRole::Daemon,
+        ),
+        (
+            &["CashPilotClub", "--delete-data=TRUE", "--daemon"],
+            ObservedProcessRole::Daemon,
+        ),
+        // Malformed bool value on defined Go 2.x bool -> fail closed Unknown.
+        (
+            &["CashPilotClub", "--resume-setup=bogus", "--daemon"],
+            ObservedProcessRole::Unknown,
+        ),
+        // `data-dir` is NOT a Go 2.x flag: stops parsing before --daemon -> Window (never Daemon).
+        (
+            &["CashPilotClub", "--data-dir", "/tmp/d", "--daemon"],
+            ObservedProcessRole::Window,
+        ),
+        (
+            &["CashPilotClub", "--data-dir=/tmp/d", "--daemon"],
+            ObservedProcessRole::Window,
+        ),
+        // Go 2.x string sub-role flags with missing value error and stay unset -> Window.
+        (
+            &["CashPilotClub", "--vm-setup"],
+            ObservedProcessRole::Window,
+        ),
+        (
+            &["CashPilotClub", "--vm-guard"],
+            ObservedProcessRole::Window,
+        ),
+        (
+            &["CashPilotClub", "--vm-inspect"],
+            ObservedProcessRole::Window,
+        ),
+        (
+            &["CashPilotClub", "--vm-remove"],
+            ObservedProcessRole::Window,
+        ),
+        // Non-empty value sets Other.
+        (
+            &["CashPilotClub", "--vm-setup", "/tmp/params.json"],
+            ObservedProcessRole::Other,
+        ),
+        // `--macvm` is only special at os.Args[1] with a role argument (len(os.Args) > 2).
+        (&["CashPilotClub", "--macvm"], ObservedProcessRole::Window),
+        (
+            &["CashPilotClub", "--macvm", "install"],
+            ObservedProcessRole::Other,
+        ),
+        (
+            &["CashPilotClub", "--daemon", "--macvm"],
+            ObservedProcessRole::Daemon,
+        ),
+    ];
+
+    for (argv, expected) in cases {
+        assert_eq!(
+            classify_process_argv(argv),
+            *expected,
+            "mismatch for argv={argv:?}"
+        );
+    }
+}
