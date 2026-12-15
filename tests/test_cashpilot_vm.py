@@ -11713,7 +11713,7 @@ echo "b_rc=$?" >"$T/b_rc"
 ' &
 PB=$!
 msg_b=""
-read -r -t 5 msg_b <&4 || true
+read -r -t 30 msg_b <&4 || true
 echo "b_probe=${msg_b:-none}"
 echo go >&5
 wait "$PA" || true

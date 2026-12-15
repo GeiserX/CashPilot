@@ -2871,7 +2871,7 @@ qemu_args() {
 _daemonize_kill_and_wait() {
   local target=$1 w st
   kill -9 "$target" 2>/dev/null || true
-  for ((w = 0; w < 10; w++)); do
+  for ((w = 0; w <= 10; w++)); do
     if ! kill -0 "$target" 2>/dev/null; then
       return 0
     fi
@@ -2879,15 +2879,8 @@ _daemonize_kill_and_wait() {
       st=${st##*) }
       [ "${st%% *}" != Z ] || return 0
     fi
-    sleep 0.5
+    [ "$w" -eq 10 ] || sleep 0.5
   done
-  if ! kill -0 "$target" 2>/dev/null; then
-    return 0
-  fi
-  if read -r st 2>/dev/null <"/proc/$target/stat"; then
-    st=${st##*) }
-    [ "${st%% *}" != Z ] || return 0
-  fi
   return 1
 }
 
@@ -2940,7 +2933,7 @@ guest_run() {
     # QEMU publishes qemu.pid or fails, so a second `run --daemonize` cannot
     # unlink qemu.pid or start a duplicate QEMU during `ip netns exec`.
     # The second launcher holds fd 8 while waiting on launch.lock (bounded by
-    # the first launcher's ~10 s QEMU wait; callers that only try fd 8 treat
+    # the first launcher's ~15 s QEMU wait; callers that only try fd 8 treat
     # busy as retry). Lock order: install lock -> start.lock -> fd 9 -> fd 7
     # -> fd 8 -> launch.lock (innermost; all waits are bounded).
     if ! exec {launch_fd}>"$RUN_DIR/launch.lock" || ! flock -w 30 "$launch_fd"; then
@@ -2948,9 +2941,10 @@ guest_run() {
       link_unlock
       die "the launch lock could not be taken, so the guest is not started"
     fi
-    # A QEMU of the guest that runs already (one an older script started,
-    # with no PID file yet, or one still running under a prior launch UID)
-    # keeps its PID file, launch UID and log, and no second one starts beside it.
+    # A QEMU of the guest that runs already (one still running under a prior
+    # launch UID) keeps its PID file, launch UID and log, and no second one
+    # starts beside it. One with no PID file (an older script's
+    # start, still starting) also blocks a second one, but the start fails.
     local running
     if ! running=$(guest_qemu_pids); then
       exec {launch_fd}>&-
@@ -2964,7 +2958,7 @@ guest_run() {
         log "a QEMU of the guest runs already, so no other one starts"
         return 0
       fi
-      die "a QEMU of the guest is still running without a PID file, so the guest is not started"
+      die "a QEMU of the guest runs without a PID file, so no other one starts and the start is not confirmed"
     fi
   fi
   # Record the UID QEMU will drop to under the fence lock before launching,
@@ -5627,7 +5621,7 @@ _start_finalize_rollback() {
 }
 
 # Serialize Starts against install/remove (shared non-blocking flock on
-# $RUN_DIR.install.lock, taken first) and against other Starts (exclusive
+# $RUN_DIR.install.lock, taken first; the caller may already hold it shared) and against other Starts (exclusive
 # non-blocking flock on $RUN_DIR/start.lock). A crashed/SIGKILLed Start leaves
 # no stale lock; the next Start samples the live unit and marker state.
 # Lock order: install lock -> start.lock -> fd 9 -> fd 7 -> fd 8 ->
@@ -6408,6 +6402,10 @@ main() {
       ;;
     start)
       need_root
+      # Shared install lock before load_conf, so the config is read while no
+      # install or remove runs. It is closed before svc_start and for
+      # desktop_start, so the guard and QEMU never hold it; desktop_start takes
+      # it again, shared, on its own fd, to stay whole for direct callers.
       local start_install_fd=""
       exec {start_install_fd}>"$RUN_DIR.install.lock" || die "the install lock could not be opened"
       if ! flock -n -s "$start_install_fd"; then
