@@ -360,7 +360,30 @@ fn load_or_create_client_id(
 }
 
 fn is_safe_marker_name(name: &str) -> bool {
-    !name.is_empty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\')
+    if matches!(
+        name,
+        ISOLATION_ON_FILENAME
+            | ROUTED_FILENAME
+            | RESTORE_UNFINISHED_FILENAME
+            | FENCE_GATED_STOPPED_FILENAME
+            | FENCE_GATED_FAILED_FILENAME
+    ) {
+        return true;
+    }
+    let Some(suffix) = name.strip_prefix(PROXIED_MARKER_PREFIX) else {
+        return false;
+    };
+    if suffix.is_empty()
+        || suffix == "."
+        || suffix == ".."
+        || suffix.ends_with('.')
+        || suffix.ends_with(' ')
+    {
+        return false;
+    }
+    suffix
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
 fn validate_marker_name(name: &str) -> Result<(), WorkerStoreError> {

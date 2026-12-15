@@ -201,3 +201,82 @@ fn b2_fresh_worker_folder_opens_twice() {
         "restore_backup on empty fresh-install backup must explain why, got {err:?}"
     );
 }
+
+/// A23 P1 #9: Worker marker API must only accept defined marker files and `.proxied_*` markers,
+/// never `.worker_key`, `.worker_id`, `.node-accounts.db`, `.migrate.lock`, or Windows aliases.
+#[test]
+fn a23_p1_9_marker_validator_rejects_reserved_files_and_accepts_only_markers() {
+    let dir = tempdir().unwrap();
+    let derived_wk = derive_fixture_val("a23-p1-9-worker-key");
+    fs::write(dir.path().join(WORKER_KEY_FILENAME), &derived_wk).unwrap();
+
+    let (store, _report) = WorkerStore::open(dir.path(), "marker-box", false).unwrap();
+
+    // Forbidden reserved files and aliases must all be rejected.
+    for forbidden in [
+        WORKER_KEY_FILENAME,
+        ".WORKER_KEY",
+        WORKER_ID_FILENAME,
+        NODE_ACCOUNTS_DB_FILENAME,
+        cashpilot_backup::MIGRATE_LOCK_FILENAME,
+        cashpilot_backup::RESTORE_IN_PROGRESS_FILENAME,
+        "backups",
+        "arbitrary.txt",
+        ".proxied_",
+        ".proxied_../escape",
+        ".proxied_bad:name",
+        ".proxied_trailing.",
+        ".proxied_trailing ",
+    ] {
+        assert!(
+            !store.has_marker(forbidden),
+            "has_marker must return false for forbidden name '{forbidden}'"
+        );
+        assert!(
+            matches!(
+                store.read_marker(forbidden),
+                Err(cashpilot_store_worker::WorkerStoreError::InvalidMarkerName(_))
+            ),
+            "read_marker must reject '{forbidden}'"
+        );
+        assert!(
+            matches!(
+                store.write_marker(forbidden, "x"),
+                Err(cashpilot_store_worker::WorkerStoreError::InvalidMarkerName(_))
+            ),
+            "write_marker must reject '{forbidden}'"
+        );
+        assert!(
+            matches!(
+                store.remove_marker(forbidden),
+                Err(cashpilot_store_worker::WorkerStoreError::InvalidMarkerName(_))
+            ),
+            "remove_marker must reject '{forbidden}'"
+        );
+    }
+
+    // Lock must still be intact (a second open must fail with LockHeld).
+    assert!(matches!(
+        WorkerStore::open(dir.path(), "marker-box", false),
+        Err(cashpilot_store_worker::WorkerStoreError::Backup(
+            PreUpgradeError::LockHeld
+        ))
+    ));
+
+    // Defined marker names and valid `.proxied_*` markers must still work.
+    for allowed in [
+        ISOLATION_ON_FILENAME,
+        ROUTED_FILENAME,
+        RESTORE_UNFINISHED_FILENAME,
+        FENCE_GATED_STOPPED_FILENAME,
+        FENCE_GATED_FAILED_FILENAME,
+        ".proxied_gluetun",
+        ".proxied_earner-1",
+    ] {
+        store.write_marker(allowed, "ok").unwrap();
+        assert!(store.has_marker(allowed));
+        assert_eq!(store.read_marker(allowed).unwrap().as_deref(), Some("ok"));
+        assert!(store.remove_marker(allowed).unwrap());
+        assert!(!store.has_marker(allowed));
+    }
+}
