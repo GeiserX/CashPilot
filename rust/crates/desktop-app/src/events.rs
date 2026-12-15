@@ -1,6 +1,7 @@
 //! D12: Start-failure reporting (`app:error`, `failStart`) and advisory notices (`app:notice`).
 
 use serde::{Deserialize, Serialize};
+#[cfg(any(test, feature = "fakes"))]
 use std::sync::Mutex;
 
 /// Exact text returned by bound methods before `Startup` finishes.
@@ -44,28 +45,35 @@ impl EventSink for NoopEventSink {
     fn emit(&self, _event: AppEvent) {}
 }
 
-/// In-memory recording event sink for tests.
+/// In-memory recording event sink for tests and Wave 1 crates (`feature = "fakes"`).
+#[cfg(any(test, feature = "fakes"))]
 #[derive(Debug, Default)]
 pub struct RecordingEventSink {
     events: Mutex<Vec<AppEvent>>,
 }
 
+#[cfg(any(test, feature = "fakes"))]
 impl RecordingEventSink {
     pub fn new() -> Self {
         Self::default()
     }
 
     pub fn events(&self) -> Vec<AppEvent> {
-        self.events.lock().unwrap().clone()
+        self.events.lock().map(|g| g.clone()).unwrap_or_default()
     }
 
     pub fn clear(&self) {
-        self.events.lock().unwrap().clear();
+        if let Ok(mut g) = self.events.lock() {
+            g.clear();
+        }
     }
 }
 
+#[cfg(any(test, feature = "fakes"))]
 impl EventSink for RecordingEventSink {
     fn emit(&self, event: AppEvent) {
-        self.events.lock().unwrap().push(event);
+        if let Ok(mut g) = self.events.lock() {
+            g.push(event);
+        }
     }
 }

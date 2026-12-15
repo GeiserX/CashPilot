@@ -106,19 +106,10 @@ pub struct UnavailableServiceRegistrar;
 impl ServiceRegistrar for UnavailableServiceRegistrar {
     fn status<'a>(
         &'a self,
-        def: &'a ServiceDefinition,
+        _def: &'a ServiceDefinition,
         _cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<ServiceStatus, RegistrarError>> {
-        let label = def.label.clone();
-        Box::pin(async move {
-            Ok(ServiceStatus {
-                installed: false,
-                running: false,
-                label,
-                exec_path: String::new(),
-                args: Vec::new(),
-            })
-        })
+        Box::pin(async { Err(RegistrarError::Unsupported("not implemented".to_owned())) })
     }
 
     fn install<'a>(

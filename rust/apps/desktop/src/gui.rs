@@ -465,18 +465,31 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
         if let RunEvent::Exit = event
             && let Some(state) = app_handle.try_state::<DesktopAppState>()
         {
-            // P1 #5: cancel in-flight startup, join the startup thread, then shut down.
+            // P1 #5 & P3-7: cancel in-flight startup, wait with a short bound so a
+            // takeover lock wait never hangs quit for 120s, then shut down.
             state.0.cancel();
             if let Some(handle_store) = app_handle.try_state::<StartupThreadHandle>()
                 && let Ok(mut guard) = handle_store.0.lock()
                 && let Some(join) = guard.take()
             {
-                let _ = join.join();
+                let _ = join_with_timeout(join, std::time::Duration::from_secs(2));
             }
             let _ = state.0.shutdown();
         }
     });
     Ok(())
+}
+
+fn join_with_timeout(join: std::thread::JoinHandle<()>, timeout: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    while !join.is_finished() {
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let _ = join.join();
+    true
 }
 
 fn startup_failure_takeover_status(detail: String) -> TakeoverUiStatus {
@@ -603,5 +616,19 @@ mod tests {
         assert_eq!(status.state, "refused");
         assert_eq!(status.reason, "startup_failed");
         assert_eq!(status.detail, "config corrupt");
+    }
+
+    #[test]
+    fn exit_join_bound_returns_promptly_for_stuck_thread() {
+        let fast = std::thread::spawn(|| {});
+        assert!(join_with_timeout(fast, std::time::Duration::from_secs(1)));
+
+        let slow = std::thread::spawn(|| std::thread::sleep(std::time::Duration::from_secs(5)));
+        let start = std::time::Instant::now();
+        assert!(!join_with_timeout(
+            slow,
+            std::time::Duration::from_millis(80)
+        ));
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
     }
 }

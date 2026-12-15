@@ -28,9 +28,10 @@ pub use credentials::{
     delete_credentials_with_key, encode_credentials_blob, encrypt_field, get_credentials,
     list_credential_slugs, save_credentials, save_credentials_keeping,
 };
+#[cfg(any(test, feature = "fakes"))]
+pub use events::RecordingEventSink;
 pub use events::{
     AppEvent, ERR_STILL_STARTING, EVENT_APP_ERROR, EVENT_APP_NOTICE, EventSink, NoopEventSink,
-    RecordingEventSink,
 };
 pub use language::{LanguageOption, LanguageState, shipped_languages, tray_labels_for};
 pub use logs::{

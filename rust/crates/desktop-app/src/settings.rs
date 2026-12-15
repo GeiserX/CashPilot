@@ -184,6 +184,8 @@ pub fn fleet_url_for(listen: &str, lan_address: impl FnOnce() -> String) -> Stri
 }
 
 /// Best-effort local LAN IP discovery matching Go `firstLANAddress` (`fleet_server.go:569`).
+/// Tries a UDP route lookup first, then falls back to scanning up, non-loopback IPv4 interfaces
+/// so offline LAN-only machines still get their LAN address instead of `127.0.0.1`.
 pub fn first_lan_address() -> String {
     if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0")
         && sock.connect("8.8.8.8:80").is_ok()
@@ -191,7 +193,90 @@ pub fn first_lan_address() -> String {
     {
         return local.ip().to_string();
     }
-    String::new()
+    first_lan_address_from_interfaces().unwrap_or_default()
+}
+
+fn first_lan_address_from_interfaces() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    let cmds: &[(&str, &[&str])] = &[("ipconfig", &[])];
+    #[cfg(not(target_os = "windows"))]
+    let cmds: &[(&str, &[&str])] = &[
+        ("ip", &["-4", "-o", "addr", "show", "up"]),
+        ("ifconfig", &[]),
+    ];
+
+    for (prog, args) in cmds {
+        if let Ok(out) = std::process::Command::new(prog).args(*args).output()
+            && out.status.success()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            if let Some(ip) = parse_lan_ipv4_from_iface_output(&text) {
+                return Some(ip);
+            }
+        }
+    }
+    None
+}
+
+/// Extract the first non-loopback, non-unspecified IPv4 address from `ip -4 -o addr`,
+/// `ifconfig`, or `ipconfig` output, skipping loopback and down interfaces.
+pub fn parse_lan_ipv4_from_iface_output(output: &str) -> Option<String> {
+    let mut iface_eligible = true;
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        // `ip -4 -o addr show up` format: `2: eth0    inet 192.168.1.20/24 ...`
+        if let Some(rest) = trimmed.split_once(": ")
+            && rest.0.chars().all(|c| c.is_ascii_digit())
+        {
+            let is_lo = rest.1.starts_with("lo ") || rest.1.starts_with("lo\t");
+            if is_lo {
+                continue;
+            }
+            if let Some(ip) = extract_ipv4_after_token(rest.1, "inet ") {
+                return Some(ip);
+            }
+            continue;
+        }
+        // `ifconfig` header line (starts at column 0): `en0: flags=8863<UP,...>`
+        if !line.starts_with(char::is_whitespace) && line.contains("flags=") {
+            let flags = line
+                .split_once('<')
+                .and_then(|(_, r)| r.split_once('>'))
+                .map(|(f, _)| f)
+                .unwrap_or("");
+            let is_up = flags.split(',').any(|f| f == "UP");
+            let is_lo = flags.split(',').any(|f| f == "LOOPBACK");
+            iface_eligible = is_up && !is_lo;
+            continue;
+        }
+        if !iface_eligible {
+            continue;
+        }
+        if let Some(ip) = extract_ipv4_after_token(trimmed, "inet ") {
+            return Some(ip);
+        }
+        if let Some(ip) = extract_ipv4_after_token(trimmed, "IPv4 Address") {
+            return Some(ip);
+        }
+    }
+    None
+}
+
+fn extract_ipv4_after_token(line: &str, token: &str) -> Option<String> {
+    let (_, after) = line.split_once(token)?;
+    for word in after.split(|c: char| c.is_whitespace() || c == ':' || c == '/') {
+        let candidate = word.trim_start_matches("addr:");
+        if let Ok(ip) = candidate.parse::<std::net::Ipv4Addr>()
+            && !ip.is_loopback()
+            && !ip.is_unspecified()
+        {
+            return Some(ip.to_string());
+        }
+    }
+    None
 }
 
 /// Snapshot returned by `GetSettingsState` and `SaveSettings` (matches Go `SettingsState`).

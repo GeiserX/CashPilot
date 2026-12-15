@@ -349,7 +349,10 @@ impl SlugLocker {
 
     /// Try to acquire the exclusive hold for `slug`, returning `Err(ContainerError::Conflict)`
     /// if another holder currently keeps it.
-    pub fn try_lock(&self, slug: impl Into<String>) -> Result<(HeldSlug, SlugReleaseGuard), ContainerError> {
+    pub fn try_lock(
+        &self,
+        slug: impl Into<String>,
+    ) -> Result<(HeldSlug, SlugReleaseGuard), ContainerError> {
         let slug = slug.into();
         let mut set = self
             .held

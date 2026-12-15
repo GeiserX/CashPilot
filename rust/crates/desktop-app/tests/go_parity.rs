@@ -11,9 +11,10 @@ use cashpilot_desktop_app::{
     JoinRequest, JoinResult, Keychain, KeychainError, LanFence, MountSpec, PairingEnroller,
     RecordingEventSink, ReminderItem, RemoveOptions, RotatingLogWriter, RuntimeStatus,
     SchedulerProvider, ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceTrigger,
-    SlugLocker, StartupOptions, UnavailableContainerRuntime, UnavailableLanFence, UpstreamProvider, decode_credentials_blob,
-    decrypt_field, encode_credentials_blob, fit_window, get_credentials, image_outdated,
-    logical_pixels, read_log_tail, save_credentials, save_credentials_keeping, shipped_languages,
+    SlugLocker, StartupOptions, UnavailableContainerRuntime, UnavailableLanFence, UpstreamProvider,
+    decode_credentials_blob, decrypt_field, encode_credentials_blob, fit_window, get_credentials,
+    image_outdated, logical_pixels, read_log_tail, save_credentials, save_credentials_keeping,
+    shipped_languages,
 };
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
 use cashpilot_desktop_runtime::keychain::{ACCOUNT_MASTER_KEY, KEYRING_SERVICE, Secret};
@@ -707,7 +708,14 @@ async fn e01_get_app_state_go_image_outdated_json_shapes_and_unavailable_engines
             vec![],
             None,
         ),
-        catalog_meta("migrated", "Migrated", "neworg/app:1.0", "api", vec![], None),
+        catalog_meta(
+            "migrated",
+            "Migrated",
+            "neworg/app:1.0",
+            "api",
+            vec![],
+            None,
+        ),
         catalog_meta(
             "custom-pinned",
             "CustomPinned",
@@ -1235,7 +1243,13 @@ async fn engine_traits_async_fakes_and_cancellation() {
         .await
         .unwrap();
     runtime
-        .remove(&held_pawns, &plan, 1, RemoveOptions::default(), cancel.clone())
+        .remove(
+            &held_pawns,
+            &plan,
+            1,
+            RemoveOptions::default(),
+            cancel.clone(),
+        )
         .await
         .unwrap();
 
@@ -1461,7 +1475,10 @@ async fn p1_07_reentrant_store_and_progress_callbacks_do_not_deadlock() {
     let runtime = Arc::clone(&fe.runtime);
     // Re-entering DesktopApp::get_credentials inside with_store must return an error, never deadlock.
     // Run on a helper thread with a bounded receive timeout so a regression fails in seconds, not 400s.
-    let app = Arc::new(DesktopApp::new(fe.engines, Arc::new(RecordingEventSink::new())));
+    let app = Arc::new(DesktopApp::new(
+        fe.engines,
+        Arc::new(RecordingEventSink::new()),
+    ));
     app.startup(StartupOptions::new(dir.path())).unwrap();
 
     let (tx, rx) = std::sync::mpsc::channel();
@@ -1506,7 +1523,10 @@ async fn p1_07_reentrant_store_and_progress_callbacks_do_not_deadlock() {
 fn p1_01_with_store_callback_reading_state_does_not_deadlock_shutdown() {
     let dir = TempDir::new().unwrap();
     let fe = make_engines();
-    let app = Arc::new(DesktopApp::new(fe.engines, Arc::new(RecordingEventSink::new())));
+    let app = Arc::new(DesktopApp::new(
+        fe.engines,
+        Arc::new(RecordingEventSink::new()),
+    ));
     app.startup(StartupOptions::new(dir.path())).unwrap();
 
     let (entered_tx, entered_rx) = std::sync::mpsc::channel();
@@ -1637,7 +1657,9 @@ async fn p1_08_removal_plan_mirrors_go_rejects_stale_id_and_enforces_critical_co
 /// (and empty new slot), legacy keychain accounts, and legacy key files (Go pairing.go:114-129).
 #[tokio::test]
 async fn p2_04_leave_deletes_old_keychain_slot_and_legacy_key_files() {
-    use cashpilot_desktop_runtime::config::{DesktopConfig, PAIRING_FILE, Pairing, PairingCredential};
+    use cashpilot_desktop_runtime::config::{
+        DesktopConfig, PAIRING_FILE, Pairing, PairingCredential,
+    };
     use cashpilot_desktop_runtime::keychain::{
         ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER, ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT,
         KEYRING_SERVICE, Secret,
@@ -1728,7 +1750,9 @@ async fn p2_04_leave_deletes_old_keychain_slot_and_legacy_key_files() {
         "legacy enrolment keychain entry must be deleted"
     );
     assert!(
-        keychain.get(KEYRING_SERVICE, ACCOUNT_LEGACY_WORKER).is_err(),
+        keychain
+            .get(KEYRING_SERVICE, ACCOUNT_LEGACY_WORKER)
+            .is_err(),
         "legacy worker keychain entry must be deleted"
     );
     for legacy_file in [
@@ -2179,12 +2203,21 @@ async fn freeze_held_slug_and_bound_session_contract() {
     // Open one checked session and run copies, remove_copy, remove_all_proxied, and remove through it.
     let session = rt.open_session(cancel.clone()).await.unwrap();
     assert!(!session.session_id().is_empty());
-    assert_eq!(session.copies("pawns", cancel.clone()).await.unwrap(), vec![2]);
+    assert_eq!(
+        session.copies("pawns", cancel.clone()).await.unwrap(),
+        vec![2]
+    );
     session
         .remove_copy(&held_pawns, "pawns", 2, 10, &[], cancel.clone())
         .await
         .unwrap();
-    assert!(session.copies("pawns", cancel.clone()).await.unwrap().is_empty());
+    assert!(
+        session
+            .copies("pawns", cancel.clone())
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert!(
         session
             .remove_all_proxied(&held_pawns, "pawns", cancel.clone())
@@ -2197,7 +2230,13 @@ async fn freeze_held_slug_and_bound_session_contract() {
         .await
         .unwrap();
     session
-        .remove(&held_pawns, &plan, 1, RemoveOptions::default(), cancel.clone())
+        .remove(
+            &held_pawns,
+            &plan,
+            1,
+            RemoveOptions::default(),
+            cancel.clone(),
+        )
         .await
         .unwrap();
     assert!(rt.list(cancel.clone()).await.unwrap().is_empty());
@@ -2251,4 +2290,76 @@ async fn freeze_pairing_enroller_block_worker_and_join_result() {
     assert_eq!(json["hubWasOn"], true);
     assert_eq!(json["hubDevices"], serde_json::json!(["nuc-1", "phone-1"]));
     assert_eq!(json["serverCommandsOn"], true);
+}
+
+#[tokio::test]
+async fn p3_fixes_lan_fallback_first_slot_registrar_and_per_app_store_guard() {
+    use cashpilot_desktop_app::{
+        RegistrarError, UnavailableServiceRegistrar, settings::parse_lan_ipv4_from_iface_output,
+    };
+
+    // P3-1: Interface fallback skips loopback & down interfaces and picks first up IPv4.
+    let ifconfig_sample = "\
+lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384
+\tinet 127.0.0.1 netmask 0xff000000
+en1: flags=8822<BROADCAST,SMART,SIMPLEX,MULTICAST> mtu 1500
+\tinet 10.0.0.99 netmask 0xffffff00
+en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+\tinet 192.168.42.17 netmask 0xffffff00 broadcast 192.168.42.255
+";
+    assert_eq!(
+        parse_lan_ipv4_from_iface_output(ifconfig_sample).as_deref(),
+        Some("192.168.42.17")
+    );
+    let ip_addr_sample = "\
+1: lo    inet 127.0.0.1/8 scope host lo
+2: eth0    inet 10.10.0.55/24 brd 10.10.0.255 scope global eth0
+";
+    assert_eq!(
+        parse_lan_ipv4_from_iface_output(ip_addr_sample).as_deref(),
+        Some("10.10.0.55")
+    );
+
+    // P3-3: UnavailableServiceRegistrar::status returns Unsupported, not installed: false.
+    let def = ServiceDefinition {
+        label: "com.cashpilot.helper".to_owned(),
+        scope: ServiceScope::User,
+        exec_path: "/usr/bin/cashpilot".to_owned(),
+        args: Vec::new(),
+        trigger: ServiceTrigger::Login,
+        log_dir: None,
+    };
+    let status_err = UnavailableServiceRegistrar
+        .status(&def, CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert!(matches!(status_err, RegistrarError::Unsupported(_)));
+
+    // P3-2: First publication (no prior pairing.json) uses alternate = true (Go pairing.go:86).
+    let dir1 = TempDir::new().unwrap();
+    let (app1, _) = started_app(&dir1);
+    let mut vals = BTreeMap::new();
+    vals.insert(
+        "upstreamUrl".to_owned(),
+        "https://hub.example.test:8443".to_owned(),
+    );
+    app1.save_settings(&vals).await.unwrap();
+    let pairing: cashpilot_desktop_runtime::config::Pairing = serde_json::from_slice(
+        &std::fs::read(
+            dir1.path()
+                .join(cashpilot_desktop_runtime::config::PAIRING_FILE),
+        )
+        .expect("pairing.json must exist after first publish"),
+    )
+    .unwrap();
+    assert!(
+        pairing.alternate,
+        "first publication must use alternate = true matching Go !current.Alternate"
+    );
+
+    // P3-5: Holding app1's store lock does not falsely block app2 on the same thread.
+    let dir2 = TempDir::new().unwrap();
+    let (app2, _) = started_app(&dir2);
+    let cross_app = app1.with_store(|_| app2.with_store(|_| 42usize)).unwrap();
+    assert_eq!(cross_app, Ok(42));
 }

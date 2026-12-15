@@ -42,7 +42,7 @@ use cashpilot_desktop_runtime::keychain::{
     KEYRING_SERVICE, Secret, read_secret, resolve_master_key_verified, write_secret,
 };
 use cashpilot_store_desktop::Store;
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -50,16 +50,22 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use tokio_util::sync::CancellationToken;
 
 thread_local! {
-    static STORE_LOCK_HELD: Cell<bool> = const { Cell::new(false) };
+    static HELD_STORE_APPS: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
 }
 
 struct StoreGuard<'a> {
+    app_id: usize,
     guard: MutexGuard<'a, Option<Store>>,
 }
 
 impl Drop for StoreGuard<'_> {
     fn drop(&mut self) {
-        STORE_LOCK_HELD.with(|flag| flag.set(false));
+        HELD_STORE_APPS.with(|held| {
+            let mut list = held.borrow_mut();
+            if let Some(pos) = list.iter().rposition(|&id| id == self.app_id) {
+                list.remove(pos);
+            }
+        });
     }
 }
 
@@ -1235,7 +1241,9 @@ impl DesktopApp {
     }
 
     fn lock_store(&self) -> Result<StoreGuard<'_>, String> {
-        if STORE_LOCK_HELD.with(Cell::get) {
+        let app_id = self as *const Self as usize;
+        let already_held = HELD_STORE_APPS.with(|held| held.borrow().contains(&app_id));
+        if already_held {
             return Err(
                 "re-entrant DesktopApp store access is not permitted; use the borrowed &Store directly"
                     .to_owned(),
@@ -1245,8 +1253,8 @@ impl DesktopApp {
             .store
             .lock()
             .map_err(|_| "desktop app store lock poisoned".to_owned())?;
-        STORE_LOCK_HELD.with(|flag| flag.set(true));
-        Ok(StoreGuard { guard })
+        HELD_STORE_APPS.with(|held| held.borrow_mut().push(app_id));
+        Ok(StoreGuard { app_id, guard })
     }
 
     fn master_key(&self) -> Result<Arc<MasterKey>, String> {
@@ -1571,7 +1579,9 @@ fn publish_pairing_locked_with(
     getrandom::fill(&mut rev_bytes)
         .map_err(|e| format!("failed to generate pairing revision: {e}"))?;
     let next_rev: String = rev_bytes.iter().map(|b| format!("{b:02x}")).collect();
-    let alternate = current_pairing.as_ref().is_some_and(|p| !p.alternate);
+    // P3-2: Mirror Go `Alternate: !current.Alternate` (pairing.go:86), so the first
+    // publication (where current is absent / alternate == false) uses the alternate slot.
+    let alternate = !current_pairing.as_ref().is_some_and(|p| p.alternate);
 
     if !server_url.is_empty() || !key.is_empty() {
         let cred = PairingCredential {
