@@ -305,9 +305,12 @@ def _parse_worker_containers(workers: list[dict[str, Any]], *, online_only: bool
     """Parse container/app rows from workers' heartbeat data without touching DB or network."""
     result: list[dict[str, Any]] = []
     for w in workers:
+        if not isinstance(w, dict):
+            continue
         if online_only and w.get("status") != "online":
             continue
-        sys_info = _safe_json(w.get("system_info", "{}"), {})
+        raw_sys_info = _safe_json(w.get("system_info", "{}"), {})
+        sys_info = raw_sys_info if isinstance(raw_sys_info, dict) else {}
         worker_has_docker = sys_info.get("docker_available", False)
         is_android = placement.is_android(sys_info)
         # Whether this box takes container commands (start, stop, restart, logs).
@@ -320,10 +323,13 @@ def _parse_worker_containers(workers: list[dict[str, Any]], *, online_only: bool
 
         # Docker containers (from Docker-based workers only — skip for Android)
         if not is_android:
-            containers = _safe_json(w.get("containers", "[]"))
+            raw_containers = _safe_json(w.get("containers", "[]"))
+            containers = raw_containers if isinstance(raw_containers, list) else []
             for c in containers:
+                if not isinstance(c, dict):
+                    continue
                 slug = c.get("slug", "")
-                if slug:
+                if isinstance(slug, str) and slug.strip():
                     result.append(
                         {
                             "slug": slug,
@@ -398,9 +404,14 @@ def _parse_worker_containers(workers: list[dict[str, Any]], *, online_only: bool
             # runs only as a proxied copy, which the containers list leaves out.
             # It is this box's copy of the service all the same.
             for e in proxies.routed_entries({"system_info": sys_info}):
+                if not isinstance(e, dict):
+                    continue
+                rslug = e.get("slug")
+                if not isinstance(rslug, str) or not rslug.strip():
+                    continue
                 result.append(
                     {
-                        "slug": str(e.get("slug")),
+                        "slug": rslug,
                         "name": str(e.get("name") or e.get("slug")),
                         "status": str(e.get("status") or "unknown"),
                         # A worker older than the field sends none.
@@ -435,10 +446,13 @@ def _parse_worker_containers(workers: list[dict[str, Any]], *, online_only: bool
 
         # Android apps (from Android workers)
         if is_android:
-            apps = _safe_json(w.get("apps", "[]"))
+            raw_apps = _safe_json(w.get("apps", "[]"))
+            apps = raw_apps if isinstance(raw_apps, list) else []
             for a in apps:
+                if not isinstance(a, dict):
+                    continue
                 slug = a.get("slug", "")
-                if slug:
+                if isinstance(slug, str) and slug.strip():
                     result.append(
                         {
                             "slug": slug,
@@ -11683,6 +11697,52 @@ def _is_referral(slug: str) -> bool:
     return bool(ref.get("code") and ref.get("signup_url"))
 
 
+def _parse_json_strict(raw: Any, expected: type) -> tuple[Any, bool]:
+    """Decode a worker JSON column; return (value, ok). ok is False on bad JSON or wrong type."""
+    if isinstance(raw, expected):
+        return raw, True
+    if not isinstance(raw, str):
+        return expected(), False
+    try:
+        parsed = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return expected(), False
+    if not isinstance(parsed, expected):
+        return expected(), False
+    return parsed, True
+
+
+def _worker_inventory_unreadable(worker: Any) -> bool:
+    """Whether this worker row cannot prove absence of unlisted services.
+
+    True for any malformed row/JSON/slug shape (online or offline), and for an
+    online Docker host that is blind (docker_available=False) or sent a partial
+    inventory (containers_listed=False, proxied_listed=False, proxied=None,
+    routes_read=False). Phones, Desktops and minimal empty dicts are not blind.
+    """
+    if not isinstance(worker, dict):
+        return True
+    info, info_ok = _parse_json_strict(worker.get("system_info", "{}"), dict)
+    if not info_ok:
+        return True
+    field = "apps" if placement.is_android(info) else "containers"
+    items, items_ok = _parse_json_strict(worker.get(field, "[]"), list)
+    if not items_ok:
+        return True
+    for entry in items:
+        if not isinstance(entry, dict):
+            return True
+        slug = entry.get("slug")
+        if slug is not None and (not isinstance(slug, str) or not slug.strip()):
+            return True
+    if worker.get("status") == "online":
+        if placement.heartbeat_partial(info):
+            return True
+        if info.get("docker_available") is False and placement.is_blind({"system_info": info}):
+            return True
+    return False
+
+
 async def _eligibility(
     deployments: list[dict[str, Any]] | None = None,
     containers: list[dict[str, Any]] | None = None,
@@ -11733,8 +11793,28 @@ async def _eligibility(
     except Exception as exc:  # noqa: BLE001
         logger.warning("In use: could not read worker containers: %s", type(exc).__name__)
         containers, all_unknown = [], True
-    running = {d["slug"] for d in deployments if d.get("slug")}
-    running |= {c["slug"] for c in containers if c.get("slug") and c.get("status") != "missing"}
+    running: set[str] = set()
+    for d in deployments:
+        if not isinstance(d, dict):
+            all_unknown = True
+            continue
+        slug = d.get("slug")
+        if isinstance(slug, str) and slug.strip():
+            running.add(slug)
+        elif slug is not None:
+            all_unknown = True
+    for c in containers:
+        if not isinstance(c, dict):
+            all_unknown = True
+            continue
+        slug = c.get("slug")
+        if slug is not None and (not isinstance(slug, str) or not slug.strip()):
+            all_unknown = True
+            continue
+        if isinstance(slug, str) and slug.strip() and c.get("status") != "missing":
+            running.add(slug)
+    if any(_worker_inventory_unreadable(w) for w in workers):
+        all_unknown = True
     try:
         # Every row, not one per platform: a platform with two currencies has two.
         holding = {r["platform"] for r in await database.get_earnings_summary() if (r.get("balance") or 0) > 0}
@@ -11750,7 +11830,7 @@ async def _eligibility(
     in_use = running | (holding - removed - unknown)
     money = running | holding
     # Slugs last reported by an offline worker are unknown unless another input proves them in use.
-    offline = [w for w in workers if w.get("status") != "online"]
+    offline = [w for w in workers if isinstance(w, dict) and w.get("status") != "online"]
     unknown |= {c["slug"] for c in _parse_worker_containers(offline, online_only=False) if c.get("status") != "missing"}
     try:
         off = await _off_account(in_use | money)
@@ -15238,6 +15318,15 @@ class WorkerHeartbeat(BaseModel):
     #: random install id here; see ``_phone_move_target``. An older server
     #: ignores it, so the phone keeps the old name there.
     new_client_id: str = ""
+
+    @field_validator("containers", "apps")
+    @classmethod
+    def _validate_entry_slugs(cls, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        for item in items:
+            slug = item.get("slug")
+            if slug is not None and (not isinstance(slug, str) or not slug.strip()):
+                raise ValueError("container/app slug must be a non-empty string")
+        return items
 
 
 def _android_app_status(running: object) -> str:

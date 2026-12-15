@@ -347,3 +347,167 @@ def test_offline_worker_container_resolves_to_unknown_until_proven_in_use():
         "apps": json.dumps([{"slug": "honeygain", "running": True}]),
     }
     assert snapshot(workers=[phone_off]).state("honeygain") is None
+
+
+# ---------------------------------------------------------------------------
+# Astra 19 P1 #1: incomplete online worker inventory must give unknown, never False.
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "sys_info",
+    [
+        pytest.param({"docker_available": True, "containers_listed": False}, id="containers-not-listed"),
+        pytest.param({"docker_available": True, "proxied_listed": False}, id="proxied-not-listed"),
+        pytest.param({"docker_available": False}, id="blind-docker-host"),
+    ],
+)
+def test_incomplete_online_worker_inventory_gives_unknown_and_keeps_consent(sys_info):
+    """An online Docker worker with a partial or blind listing cannot prove absence."""
+    import json
+
+    from app import main
+    from app.routers import claims as claims_router
+
+    worker = {
+        "id": 21,
+        "name": "box-partial",
+        "status": "online",
+        "system_info": json.dumps(sys_info),
+        "containers": json.dumps([]),
+    }
+    # Internally parsed containers (containers=None) and pre-supplied containers=[].
+    with (
+        patch.object(main.database, "get_deployments", AsyncMock(return_value=[{"slug": "salad"}])),
+        patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
+        patch.object(main.database, "removed_slugs", AsyncMock(return_value=set())),
+        patch.object(main.database, "get_config", AsyncMock(return_value={})),
+    ):
+        internal = asyncio.run(main._eligibility(workers=[worker]))
+        presupplied = asyncio.run(main._eligibility(deployments=[{"slug": "salad"}], containers=[], workers=[worker]))
+
+    for snap in (internal, presupplied):
+        assert snap.state("earnapp") is None
+        assert not snap.link_shown("earnapp")
+        assert snap.state("salad") is True, "positive evidence must be preserved"
+
+    # Consent must not lapse as not_listed when inventory is incomplete.
+    stored = {"honeygain": {"auto_enabled": 1, "login_fp": "fp-1"}}
+    lapsed = AsyncMock(return_value=True)
+    with (
+        patch.object(claims_router, "in_use", AsyncMock(return_value=internal)),
+        patch.object(claims_router.database, "get_claim_state", AsyncMock(return_value=stored)),
+        patch.object(claims_router.database, "get_config", AsyncMock(return_value={})),
+        patch.object(claims_router, "_marks", AsyncMock(return_value={})),
+        patch.object(claims_router, "_consent_lapsed", lapsed),
+    ):
+        asyncio.run(claims_router.items())
+    lapsed.assert_not_called()
+
+
+def test_phones_desktops_and_empty_fleet_are_not_blind_docker_hosts():
+    """Phones, report-only Desktops and an empty fleet do not trigger unknown."""
+    import json
+
+    phone = {
+        "id": 22,
+        "name": "pixel",
+        "status": "online",
+        "system_info": json.dumps({"device_type": "android", "docker_available": False}),
+        "apps": json.dumps([]),
+    }
+    desktop = {
+        "id": 23,
+        "name": "macbook",
+        "status": "online",
+        "url": "",
+        "system_info": json.dumps({"device_type": "desktop", "docker_available": False}),
+        "containers": json.dumps([]),
+    }
+    assert snapshot(workers=[]).state("earnapp") is False
+    assert snapshot(workers=[phone]).state("earnapp") is False
+    assert snapshot(workers=[desktop]).state("earnapp") is False
+
+
+# ---------------------------------------------------------------------------
+# Astra 19 P1 #2: malformed worker rows degrade to unknown, never raise.
+# ---------------------------------------------------------------------------
+def test_worker_heartbeat_rejects_malformed_slugs_and_null_system_info():
+    """WorkerHeartbeat rejects non-string container/app slugs and null system_info."""
+    from pydantic import ValidationError
+
+    from app import main
+
+    with pytest.raises(ValidationError):
+        main.WorkerHeartbeat(name="bad", containers=[{"slug": ["x"]}])
+    with pytest.raises(ValidationError):
+        main.WorkerHeartbeat(name="bad", apps=[{"slug": ["x"]}])
+    with pytest.raises(ValidationError):
+        main.WorkerHeartbeat(name="bad", system_info=None)
+
+
+@pytest.mark.parametrize(
+    "worker",
+    [
+        pytest.param(
+            {
+                "id": 31,
+                "name": "off-list-slug",
+                "status": "offline",
+                "system_info": '{"docker_available": true}',
+                "containers": '[{"slug": ["x"]}]',
+            },
+            id="offline-unhashable-slug",
+        ),
+        pytest.param(
+            {
+                "id": 32,
+                "name": "on-list-slug",
+                "status": "online",
+                "system_info": '{"docker_available": true}',
+                "containers": '[{"slug": ["x"]}]',
+            },
+            id="online-unhashable-slug",
+        ),
+        pytest.param(
+            {
+                "id": 33,
+                "name": "null-sysinfo",
+                "status": "offline",
+                "system_info": "null",
+                "containers": "[]",
+            },
+            id="null-system-info",
+        ),
+        pytest.param(
+            {
+                "id": 34,
+                "name": "bad-json",
+                "status": "online",
+                "system_info": '{"docker_available": true}',
+                "containers": "{not-json",
+            },
+            id="malformed-containers-json",
+        ),
+    ],
+)
+def test_malformed_worker_row_degrades_to_unknown_without_raising(worker):
+    """Malformed worker data never raises and degrades unproven slugs to unknown while keeping good facts."""
+    from app import main
+
+    with (
+        patch.object(main.database, "get_deployments", AsyncMock(return_value=[{"slug": "salad"}])),
+        patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
+        patch.object(main.database, "removed_slugs", AsyncMock(return_value=set())),
+        patch.object(main.database, "get_config", AsyncMock(return_value={})),
+    ):
+        snap = asyncio.run(main._eligibility(workers=[worker]))
+
+    assert snap.state("earnapp") is None
+    assert not snap.link_shown("earnapp")
+    assert snap.state("salad") is True, "known good deployment must still be in use"
+
+
+def test_presupplied_malformed_container_row_degrades_to_unknown():
+    """Pre-supplied containers with an unhashable slug degrade to unknown instead of raising TypeError."""
+    snap = snapshot(deployments=["salad"], containers=[{"slug": ["x"], "status": "running"}])
+    assert snap.state("earnapp") is None
+    assert snap.state("salad") is True
