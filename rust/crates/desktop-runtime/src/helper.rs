@@ -212,6 +212,58 @@ pub fn classify_windows_schtasks_query(
     Ok(ok)
 }
 
+/// Parse the language-independent PowerShell `Schedule.Service` task query output:
+/// - `Ok(None)` when the task is confirmed absent (`absent`, from HRESULT 0x80070002/0x80070003),
+/// - `Ok(Some(running))` when the task exists with numeric `TASK_STATE` `0..=4`,
+/// - `Err` on spawn/timeout/non-zero exit or unrecognized output.
+pub fn parse_windows_ps_task_query(
+    result: Result<(bool, String, String), String>,
+) -> Result<Option<bool>, String> {
+    let (ok, stdout, stderr) = result?;
+    if !ok {
+        return Err(format!(
+            "PowerShell task state query failed: {}",
+            stderr.trim()
+        ));
+    }
+    let trimmed = stdout.trim_start_matches('\u{feff}').trim();
+    if trimmed.eq_ignore_ascii_case("absent") {
+        return Ok(None);
+    }
+    let state = crate::takeover::parse_windows_task_state(trimmed)?;
+    Ok(Some(state.is_running()))
+}
+
+/// Resolve Windows task `(installed, running)` from `schtasks /query` and the
+/// language-independent PowerShell `Schedule.Service` query (F5).
+///
+/// When `schtasks /query` exits non-zero, PowerShell is still queried to confirm
+/// whether the task is genuinely `absent` (HRESULT 0x80070002/0x80070003). An
+/// access-denied or Task Scheduler error returns `Err` and never classifies as absent.
+pub fn resolve_windows_schtasks_status<F>(
+    schtasks_result: Result<(bool, String, String), String>,
+    query_ps: F,
+) -> Result<(bool, bool), String>
+where
+    F: FnOnce() -> Result<Option<bool>, String>,
+{
+    let (ok, _stdout, stderr) = schtasks_result?;
+    match query_ps() {
+        Ok(Some(running)) => Ok((true, running)),
+        Ok(None) => Ok((false, false)),
+        Err(ps_err) => {
+            if ok {
+                Err(ps_err)
+            } else {
+                Err(format!(
+                    "schtasks /query failed ({}) and PowerShell could not confirm task absence: {ps_err}",
+                    stderr.trim()
+                ))
+            }
+        }
+    }
+}
+
 /// Classify Linux `systemctl --user is-active` result: `Ok(true)` if active or
 /// in a transition state (`deactivating`, `activating`, `reloading`, `maintenance`),
 /// `Ok(false)` if confirmed inactive/failed/dead/absent, `Err` on indeterminate failure.
@@ -732,11 +784,12 @@ impl HelperManager for OsHelperManager {
                     String::from_utf8_lossy(&out.stderr).into_owned(),
                 )
             });
-            if classify_windows_schtasks_query(res)? {
-                st.installed = true;
+            let (installed, running) = resolve_windows_schtasks_status(res, || {
                 let ps_remaining = deadline.saturating_duration_since(Instant::now());
-                st.running = query_windows_task_running(WINDOWS_TASK_NAME, ps_remaining)?;
-            }
+                query_windows_task_state(WINDOWS_TASK_NAME, ps_remaining)
+            })?;
+            st.installed = installed;
+            st.running = running;
             Ok(st)
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -979,7 +1032,7 @@ fn current_uid_string() -> String {
 }
 
 #[cfg(target_os = "windows")]
-fn query_windows_task_running(task_name: &str, timeout: Duration) -> Result<bool, String> {
+fn query_windows_task_state(task_name: &str, timeout: Duration) -> Result<Option<bool>, String> {
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
 
@@ -1015,18 +1068,12 @@ fn query_windows_task_running(task_name: &str, timeout: Duration) -> Result<bool
     let encoded = STANDARD.encode(utf16_bytes);
     let mut cmd = Command::new("powershell.exe");
     cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded]);
-    let out = run_command_with_timeout(cmd, timeout, "powershell.exe task state")?;
-    if !out.status.success() {
-        return Err(format!(
-            "PowerShell task state query failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let trimmed = text.trim_start_matches('\u{feff}').trim();
-    if trimmed.eq_ignore_ascii_case("absent") {
-        return Ok(false);
-    }
-    let state = crate::takeover::parse_windows_task_state(trimmed)?;
-    Ok(state.is_running())
+    let res = run_command_with_timeout(cmd, timeout, "powershell.exe task state").map(|out| {
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    });
+    parse_windows_ps_task_query(res)
 }

@@ -4178,15 +4178,20 @@ fn r4_f4_pure_wrong_key_refused_before_stop_with_files_untouched() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    struct StaticClock;
-    impl Clock for StaticClock {
+    struct AdvClock {
+        ms: std::sync::atomic::AtomicU64,
+    }
+    impl Clock for AdvClock {
         fn now_rfc3339(&self) -> String {
             "2026-12-15T00:00:00Z".to_owned()
         }
         fn now_ms(&self) -> u64 {
-            1_700_000_000_000
+            self.ms.load(Ordering::SeqCst)
         }
-        fn sleep(&self, _dur: Duration) {}
+        fn sleep(&self, dur: Duration) {
+            self.ms
+                .fetch_add(dur.as_millis().max(1) as u64, Ordering::SeqCst);
+        }
     }
 
     struct RecordingProcs {
@@ -4291,7 +4296,9 @@ fn r4_f4_pure_wrong_key_refused_before_stop_with_files_untouched() {
         ACCOUNT_MASTER_KEY,
         &wrong_key.to_base64(),
     );
-    let clock = StaticClock;
+    let clock = AdvClock {
+        ms: std::sync::atomic::AtomicU64::new(1_700_000_000_000),
+    };
     let procs = RecordingProcs {
         signals: AtomicUsize::new(0),
     };
@@ -4325,5 +4332,106 @@ fn r4_f4_pure_wrong_key_refused_before_stop_with_files_untouched() {
     assert!(
         !ClientIdentity::file_path(&app_dir).exists(),
         "pure wrong key refusal must not create data/.client_id"
+    );
+}
+
+#[test]
+fn r4_f5_windows_schtasks_nonzero_requires_ps_absence_before_uninstall_deletes_data() {
+    use cashpilot_desktop_runtime::helper::{
+        HelperManager, HelperStatus, parse_windows_ps_task_query, resolve_windows_schtasks_status,
+    };
+    use cashpilot_desktop_runtime::uninstall::{UninstallOptions, run_uninstall};
+
+    // 1. Localized Spanish schtasks non-zero + PowerShell 'absent' -> confirmed not installed.
+    let es_err = "ERROR: El sistema no puede encontrar el archivo especificado.\r\n".to_owned();
+    let res_absent = resolve_windows_schtasks_status(Ok((false, String::new(), es_err)), || {
+        parse_windows_ps_task_query(Ok((true, "absent".to_owned(), String::new())))
+    });
+    assert_eq!(res_absent, Ok((false, false)));
+
+    // 2. Access denied on schtasks non-zero + PowerShell access denied -> MUST return Err, NEVER (false, false).
+    let res_denied = resolve_windows_schtasks_status(
+        Ok((false, String::new(), "ERROR: Access is denied.".to_owned())),
+        || {
+            parse_windows_ps_task_query(Ok((
+                false,
+                String::new(),
+                "Access is denied. (0x80070005)".to_owned(),
+            )))
+        },
+    );
+    assert!(
+        res_denied.is_err(),
+        "schtasks access-denied must never classify as absent: {res_denied:?}"
+    );
+
+    // 3. schtasks non-zero + PowerShell reports State 4 (Running) -> installed & running.
+    let res_running = resolve_windows_schtasks_status(
+        Ok((false, String::new(), "ERROR: transient".to_owned())),
+        || parse_windows_ps_task_query(Ok((true, "4\r\n".to_owned(), String::new()))),
+    );
+    assert_eq!(res_running, Ok((true, true)));
+
+    // 4. End-to-end uninstall: when Windows helper status returns access-denied Err,
+    //    uninstall must NOT delete data or keychain entries.
+    struct AccessDeniedWindowsHelper;
+    impl HelperManager for AccessDeniedWindowsHelper {
+        fn status(&self) -> Result<HelperStatus, String> {
+            let (installed, running) = resolve_windows_schtasks_status(
+                Ok((false, String::new(), "ERROR: Access is denied.".to_owned())),
+                || {
+                    parse_windows_ps_task_query(Ok((
+                        false,
+                        String::new(),
+                        "Access is denied. (0x80070005)".to_owned(),
+                    )))
+                },
+            )?;
+            Ok(HelperStatus {
+                installed,
+                running,
+                label: "CashPilot".to_owned(),
+            })
+        }
+        fn stop(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn uninstall(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let app_dir = tmp.path().join("CashPilot");
+    fs::create_dir_all(app_dir.join("data")).unwrap();
+    fs::write(app_dir.join("config.json"), r#"{"mode":"standalone"}"#).unwrap();
+    let kc = MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, "kept-key");
+    let hooks = DummyHooks {
+        home: tmp.path().join("home"),
+    };
+    let report = run_uninstall(
+        &app_dir,
+        &UninstallOptions {
+            remove_earners: false,
+            delete_data: true,
+        },
+        &AccessDeniedWindowsHelper,
+        &kc,
+        &hooks,
+    );
+    assert!(
+        !report.failures.is_empty(),
+        "access-denied helper status must record a failure: {report:?}"
+    );
+    assert!(
+        app_dir.join("config.json").exists(),
+        "access-denied schtasks must NEVER lead to deleting user data"
+    );
+    assert!(
+        kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok(),
+        "access-denied schtasks must NEVER delete keychain entries"
     );
 }
