@@ -25,6 +25,49 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
+def count_go_package_refs(code: bytes, package: str) -> int:
+    """Count real Go selector references like `config.` outside comments and literals."""
+    text = code.decode("utf-8")
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            i += 2
+            while i < n and text[i] != "\n":
+                i += 1
+            out.append(" ")
+        elif ch == "/" and nxt == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i = min(i + 2, n)
+            out.append(" ")
+        elif ch == "`":
+            i += 1
+            while i < n and text[i] != "`":
+                i += 1
+            i = min(i + 1, n)
+            out.append(" ")
+        elif ch in ('"', "'"):
+            quote = ch
+            i += 1
+            while i < n and text[i] != quote:
+                if text[i] == "\\" and i + 1 < n:
+                    i += 2
+                else:
+                    i += 1
+            i = min(i + 1, n)
+            out.append(" ")
+        else:
+            out.append(ch)
+            i += 1
+    stripped = "".join(out)
+    return len(re.findall(rf"(?<![A-Za-z0-9_]){re.escape(package)}\.", stripped))
+
+
 def build_fixture(repo, root):
     # Never use the working tree or resolve a moving tag. Extract committed files
     # into a private directory, including the release's module and checksum files.
@@ -44,7 +87,7 @@ def build_fixture(repo, root):
     code = original.read_bytes()
     provider = b'"github.com/GeiserX/CashPilot-Desktop/internal/config"'
     require(
-        code.count(provider) == 1 and code.count(b"config.") == 1,
+        code.count(provider) == 1 and count_go_package_refs(code, "config") == 1,
         "unexpected release key provider",
     )
     overlaid = root / "store.go"
