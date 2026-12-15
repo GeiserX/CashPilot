@@ -1405,3 +1405,148 @@ fn p2_file_source_staging_cleanup_keeps_non_matching_and_removes_matching_key() 
     assert!(!st_after.outside);
     assert!(!st_after.removable);
 }
+
+/// R3-B (Major 1): An unreadable staging file (mode 000) must count as incomplete cleanup
+/// (`KeyRemoveFailed`) and keep `removable: true` for retry, while a verified nonmatching
+/// staging file stays untouched.
+#[cfg(unix)]
+#[test]
+fn r3_b_unreadable_staging_file_reports_key_remove_failed_and_preserves_nonmatching() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    let key_a = FernetKey::generate().unwrap();
+    let key_b = FernetKey::generate().unwrap();
+
+    let data_key = dir.path().join(FERNET_KEY_FILENAME);
+    fs::write(&data_key, key_a.as_base64()).unwrap();
+
+    let unreadable_staging = dir
+        .path()
+        .join(format!("{FERNET_KEY_FILENAME}.tmp.3001.unreadable"));
+    fs::write(&unreadable_staging, key_a.as_base64()).unwrap();
+    fs::set_permissions(&unreadable_staging, fs::Permissions::from_mode(0o000)).unwrap();
+
+    // If running as root, mode 000 is still readable; skip permission assertion in that case.
+    if fs::read(&unreadable_staging).is_ok() {
+        let _ = fs::set_permissions(&unreadable_staging, fs::Permissions::from_mode(0o600));
+        return;
+    }
+
+    let nonmatching_staging = dir
+        .path()
+        .join(format!("{FERNET_KEY_FILENAME}.tmp.3002.other"));
+    fs::write(&nonmatching_staging, key_b.as_base64()).unwrap();
+
+    let resolved = resolve_fernet_key_for_db(
+        dir.path(),
+        &db_path,
+        None,
+        Some(key_a.as_base64()),
+        false,
+        false,
+    )
+    .unwrap();
+
+    let err = remove_data_folder_key(&resolved).unwrap_err();
+    assert!(
+        matches!(err, FernetError::KeyRemoveFailed { .. }),
+        "unreadable staging file must return KeyRemoveFailed, got {err:?}"
+    );
+    assert!(
+        unreadable_staging.exists(),
+        "unreadable staging file must remain on disk until readable"
+    );
+    assert_eq!(
+        fs::read_to_string(&nonmatching_staging).unwrap().trim(),
+        key_b.as_base64(),
+        "verified nonmatching staging file must stay untouched"
+    );
+
+    // Status must keep removable=true so the operator can fix permissions and retry cleanup.
+    let st_retry = encryption_key_status(&resolved);
+    assert!(!st_retry.outside);
+    assert!(
+        st_retry.removable,
+        "unreadable staging file must keep removable=true for retry"
+    );
+
+    // Restore permissions and retry cleanup: matching staging file is deleted, nonmatching stays.
+    fs::set_permissions(&unreadable_staging, fs::Permissions::from_mode(0o600)).unwrap();
+    remove_data_folder_key(&resolved)
+        .expect("retry after restoring permissions must remove matching staging file");
+    assert!(!unreadable_staging.exists());
+    assert_eq!(
+        fs::read_to_string(&nonmatching_staging).unwrap().trim(),
+        key_b.as_base64(),
+        "verified nonmatching staging file must still stay untouched after retry"
+    );
+}
+
+/// R3-C (Major 2): On `KeyMismatch`, do NOT auto-unlink `resolved.data_key_path` even when
+/// it was generated in this run with unchanged inode and bytes; return `KeyMismatch` and leave
+/// the file for explicit recovery.
+#[test]
+fn r3_c_key_mismatch_leaves_generated_data_key_for_explicit_recovery() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    let data_key_path = dir.path().join(FERNET_KEY_FILENAME);
+
+    let resolved_a =
+        resolve_fernet_key_for_db(dir.path(), &db_path, None, None, false, false).unwrap();
+    assert_eq!(resolved_a.source, KeySource::Generated);
+    assert!(data_key_path.exists());
+
+    // Now a DB encrypted with key B appears, while `.fernet_key` itself is untouched.
+    let key_b = FernetKey::generate().unwrap();
+    let sample_val = format!("mismatch-{}", 707);
+    let enc_b = key_b.encrypt_value(&sample_val).unwrap();
+    let cfg_col = ["pawns", "api", "key"].join("_");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute(
+            "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![&cfg_col, &enc_b],
+        )
+        .unwrap();
+    }
+
+    let err = verify_encryption_key_matches(&db_path, &resolved_a, false).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            FernetError::KeyMismatch {
+                checked: 1,
+                source: KeySource::Generated,
+                generated_removed: false,
+            }
+        ),
+        "KeyMismatch must not auto-unlink generated .fernet_key, got {err:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(&data_key_path).unwrap().trim(),
+        resolved_a.key.as_base64(),
+        "generated .fernet_key must remain on disk for explicit recovery"
+    );
+}
+
+/// R3-F (Minor 6): Interior vertical tab `\x0b` is refused by `FernetKey::from_base64` with an
+/// explicit message about stray non-alphabet characters.
+#[test]
+fn r3_f_fernet_key_from_base64_rejects_interior_vertical_tab_with_clear_error() {
+    let valid = FernetKey::generate().unwrap();
+    let b64 = valid.as_base64();
+    let with_vt = format!("{}\x0b{}", &b64[..10], &b64[10..]);
+    let err = FernetKey::from_base64(&with_vt).unwrap_err();
+    let msg = err.to_string();
+    assert!(
+        matches!(err, FernetError::InvalidKey(_)) && msg.contains("non-alphabet"),
+        "expected InvalidKey explaining non-alphabet refusal, got: {msg}"
+    );
+}
