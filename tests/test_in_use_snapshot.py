@@ -1026,6 +1026,154 @@ def test_available_services_snapshot_sees_deployment_saved_during_worker_read():
     assert earnapp["in_use"] is True
 
 
+def test_service_detail_snapshot_sees_deployment_saved_during_worker_read():
+    """/api/services/{slug} must not return in_use=False when a tracking deployment is saved before workers are read."""
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    state = {"saved": False}
+
+    async def get_deployments():
+        return [{"slug": "earnapp"}] if state["saved"] else []
+
+    async def list_workers():
+        # Simulate Settings saving a tracking deployment + a complete heartbeat omitting the container.
+        state["saved"] = True
+        return [
+            {
+                "id": 47,
+                "name": "box-1",
+                "status": "online",
+                "system_info": json.dumps({"docker_available": True, "containers_listed": True}),
+                "containers": "[]",
+            }
+        ]
+
+    with (
+        patch.object(main.auth, "get_current_user", return_value={"uid": 1, "u": "admin", "r": "owner"}),
+        patch.object(main.database, "get_deployments", side_effect=get_deployments),
+        patch.object(main.database, "list_workers", side_effect=list_workers),
+        patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
+        patch.object(main.database, "removed_slugs", AsyncMock(return_value=set())),
+        patch.object(main.database, "get_config", AsyncMock(return_value={})),
+        patch.object(main.database, "get_custom_images", AsyncMock(return_value={})),
+        patch.object(main.database, "list_worker_specs", AsyncMock(return_value=[])),
+        patch.object(main, "_recorded_routes", AsyncMock(return_value={})),
+    ):
+        client = TestClient(main.app)
+        resp = client.get("/api/services/earnapp")
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["in_use"] is True
+
+
+def test_eligibility_default_reads_workers_before_deployments():
+    """_eligibility() with no args must not return False when a tracking deployment is saved during worker read."""
+    import json
+
+    from app import main
+
+    state = {"saved": False}
+
+    async def get_deployments():
+        return [{"slug": "earnapp"}] if state["saved"] else []
+
+    async def list_workers():
+        state["saved"] = True
+        return [
+            {
+                "id": 48,
+                "name": "box-1",
+                "status": "online",
+                "system_info": json.dumps({"docker_available": True, "containers_listed": True}),
+                "containers": "[]",
+            }
+        ]
+
+    with (
+        patch.object(main.database, "get_deployments", side_effect=get_deployments),
+        patch.object(main.database, "list_workers", side_effect=list_workers),
+        patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
+        patch.object(main.database, "removed_slugs", AsyncMock(return_value=set())),
+        patch.object(main.database, "get_config", AsyncMock(return_value={})),
+    ):
+        snap = asyncio.run(main._eligibility())
+
+    assert snap.state("earnapp") is True
+
+
+def test_android_worker_apps_listed_false_marks_android_slugs_unknown():
+    """An Android worker with apps_listed=False marks Android slugs unknown while leaving Docker-only slugs known."""
+    import json
+
+    from app import main
+
+    android_slugs = main._android_slugs()
+    docker_only_slugs = main._docker_slugs() - android_slugs
+    assert android_slugs and docker_only_slugs
+    android_slug = next(iter(sorted(android_slugs)))
+    docker_only_slug = next(iter(sorted(docker_only_slugs)))
+
+    phone = {
+        "id": 49,
+        "name": "phone-partial",
+        "status": "online",
+        "system_info": json.dumps({"device_type": "android", "apps_listed": False}),
+        "apps": "[]",
+    }
+    snap = snapshot(workers=[phone])
+    assert snap.state(android_slug) is None
+    assert not snap.link_shown(android_slug)
+    assert snap.state(docker_only_slug) is False
+
+
+def test_offline_worker_slugs_malformed_apps_returns_android_slugs():
+    """_offline_worker_slugs returns all Android slugs when an offline Android worker's apps JSON is invalid."""
+    import json
+
+    from app import main
+
+    offline_phone = {
+        "id": 50,
+        "name": "phone-offline-bad-apps",
+        "status": "offline",
+        "system_info": json.dumps({"device_type": "android"}),
+        "apps": "{not-json",
+    }
+    slugs, all_unknown = main._offline_worker_slugs(offline_phone)
+    assert all_unknown is False
+    assert slugs == main._android_slugs()
+    assert len(slugs) > 0
+
+
+def test_heartbeat_non_dict_system_info_still_rejected_with_422():
+    """_mark_filtered_partial must not coerce a non-dict system_info into a dict; invalid system_info stays 422."""
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    client = TestClient(main.app)
+    resp = client.post(
+        "/api/workers/heartbeat",
+        json={
+            "name": "bad-sysinfo",
+            "system_info": "not-a-dict",
+            "containers": [{"slug": ["bad"], "status": "running"}],
+        },
+    )
+    assert resp.status_code == 422, resp.text
+
+    # Omitted system_info still gets the partial flag when malformed entries are filtered.
+    omitted = main.WorkerHeartbeat(
+        name="omitted-sysinfo",
+        containers=[{"slug": ["bad"], "status": "running"}],
+    )
+    assert omitted.system_info.get("containers_listed") is False
+
+
 def test_catalog_disqualification_revokes_consent_even_when_inventory_unknown():
     """Broken/removed-reward services revoke auto-claim consent even when eligibility is unknown."""
     from app import main

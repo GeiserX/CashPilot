@@ -178,7 +178,7 @@ console.log('/setup?service=<slug> starts the wizard at the setup step with that
   const app = { manual_only: true, slug: 'grass', name: 'Grass', category: 'depin', platforms: ['desktop'], docker: { image: '' } };
   const referralNote = () => '';
   const form = new Function('escapeHtml', 'referralNote', 'envInputFields',
-    `${platformHelpers}\n${grab('categoryLabel')}\n${grab('hasAccount')}\n${grab('hasReferral')}\n${grab('signupLink')}\n${grab('_setupSignupHtml')}\n${grab('renderServiceSetupForm')}\nreturn renderServiceSetupForm;`)(escapeHtml, referralNote, () => '');
+    `const _setupServices = new Map();\n${platformHelpers}\n${grab('categoryLabel')}\n${grab('hasAccount')}\n${grab('hasReferral')}\n${grab('signupLink')}\n${grab('_setupSignupHtml')}\n${grab('renderServiceSetupForm')}\nreturn renderServiceSetupForm;`)(escapeHtml, referralNote, () => '');
   const html = form(pool, []);
   assert.match(html, /<a href="\/settings#collector-ocean"[^>]*>Add your payout address<\/a>/, 'the pool step links to its Settings field');
   assert.match(html, /CashPilotClub runs no miner for it/);

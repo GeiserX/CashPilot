@@ -140,7 +140,7 @@ const { setup, detail } = JSON.parse(process.argv[2]);
 const stubs = {
   escapeHtml: (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
   capFirst: (t) => String(t || ''),
-  _isOwner: true, _detailWorkers: [], wizardState: { deployed: [] },
+  _isOwner: true, _detailWorkers: [], wizardState: { deployed: [] }, _setupServices: new Map(),
 };
 const env = new Proxy(stubs, {
   has: (t, k) => typeof k === 'string' && !(k in globalThis),

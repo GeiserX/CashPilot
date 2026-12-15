@@ -1242,7 +1242,7 @@ const CP = (() => {
   function _reconcileDeviceLink(slug, inUse) {
     const box = document.getElementById(`device-link-${slug}`);
     if (!box) return;
-    const urls = typeof _deviceLinkUrls !== 'undefined' ? _deviceLinkUrls.get(slug) : null;
+    const urls = _deviceLinkUrls.get(slug);
     box.querySelectorAll('.device-link-item').forEach(el => {
       const existing = el.querySelector('a[data-device-link], a[href]');
       if (inUse !== true) {
@@ -5333,9 +5333,7 @@ const CP = (() => {
   }
 
   function renderServiceSetupForm(svc, workers) {
-    if (typeof _setupServices !== 'undefined' && _setupServices && typeof _setupServices.set === 'function') {
-      _setupServices.set(svc.slug, svc);
-    }
+    _setupServices.set(svc.slug, svc);
     const accountRequired = hasAccount(svc);
     const signupRegion = `<div class="setup-signup-region" data-setup-signup="${escapeHtml(svc.slug)}">${_setupSignupHtml(svc)}</div>`;
 
@@ -5884,13 +5882,11 @@ const CP = (() => {
     // nothing left to do, so say so instead of asking for a manual step.
     const todo = links.filter(l => !l.registered);
     const done = links.filter(l => l.registered);
-    if (typeof _deviceLinkUrls !== 'undefined') {
-      const urls = new Map();
-      todo.forEach(l => {
-        if (l.url) urls.set(String(l.id), l.url);
-      });
-      _deviceLinkUrls.set(slug, urls);
-    }
+    const urls = new Map();
+    todo.forEach(l => {
+      if (l.url) urls.set(String(l.id), l.url);
+    });
+    _deviceLinkUrls.set(slug, urls);
     const item = (l, linkBtn) => `
       <div class="device-link-item" data-device-id="${escapeHtml(l.id)}">
         <code class="device-link-id">${escapeHtml(l.id)}</code>

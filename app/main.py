@@ -5045,9 +5045,9 @@ async def api_get_service(request: Request, slug: str) -> dict[str, Any]:
         svc = custom_services.redacted(svc)
     svc = catalog.localized_service(svc, i18n.current())
 
-    # Enrich with deployment status (same logic as /api/services/available)
-    deployments = await database.get_deployments()
-    deployed_slugs = {d["slug"] for d in deployments}
+    # Enrich with deployment status (same logic as /api/services/available):
+    # read workers and containers before deployments so a tracking deployment
+    # saved concurrently with a container-omitting heartbeat is never missed.
     workers = await database.list_workers()
     worker_containers = await _get_all_worker_containers(workers)
     worker_slugs = {c["slug"] for c in worker_containers if c.get("slug")}
@@ -5055,6 +5055,9 @@ async def api_get_service(request: Request, slug: str) -> dict[str, Any]:
     for c in worker_containers:
         if c.get("slug") == slug:
             worker_nodes.add(c.get("_node", "unknown"))
+
+    deployments = await database.get_deployments()
+    deployed_slugs = {d["slug"] for d in deployments}
 
     svc["deployed"] = slug in deployed_slugs or slug in worker_slugs
     svc["in_use"] = (await _eligibility(deployments, worker_containers, workers=workers)).state(slug)
@@ -11747,10 +11750,7 @@ def _worker_unknown_slugs(worker: Any) -> tuple[set[str], bool]:
     is_android = placement.is_android(info)
     field = "apps" if is_android else "containers"
     items, items_ok = _parse_json_strict(worker.get(field, "[]"), list)
-    malformed = not items_ok or any(
-        not isinstance(entry, dict) or (entry.get("slug") is not None and not isinstance(entry.get("slug"), str))
-        for entry in items
-    )
+    malformed = not items_ok or any(_is_malformed_heartbeat_entry(entry) for entry in items)
     if malformed:
         return (_android_slugs(), False) if is_android else (_docker_slugs(), False)
     if is_android and info.get("apps_listed") is False:
@@ -11840,15 +11840,9 @@ async def _eligibility(
     all_unknown = False
     unknown: set[str] = set()
     try:
-        if deployments is None:
-            deployments = await database.get_deployments()
-    except Exception as exc:  # noqa: BLE001 - an unread input makes the rest unknown
-        logger.warning("In use: could not read deployments: %s", type(exc).__name__)
-        deployments, all_unknown = [], True
-    try:
         if workers is None:
             workers = await database.list_workers()
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001 - an unread input makes the rest unknown
         logger.warning("In use: could not read workers: %s", type(exc).__name__)
         workers, all_unknown = [], True
     try:
@@ -11857,6 +11851,12 @@ async def _eligibility(
     except Exception as exc:  # noqa: BLE001
         logger.warning("In use: could not read worker containers: %s", type(exc).__name__)
         containers, all_unknown = [], True
+    try:
+        if deployments is None:
+            deployments = await database.get_deployments()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("In use: could not read deployments: %s", type(exc).__name__)
+        deployments, all_unknown = [], True
     running: set[str] = set()
     for d in deployments:
         if not isinstance(d, dict):
@@ -15421,7 +15421,10 @@ class WorkerHeartbeat(BaseModel):
         bad_apps = isinstance(raw_apps, list) and any(_is_malformed_heartbeat_entry(item) for item in raw_apps)
         if not bad_containers and not bad_apps:
             return data
-        sys_info = dict(data["system_info"]) if isinstance(data.get("system_info"), dict) else {}
+        raw_sys_info = data.get("system_info")
+        if "system_info" in data and not isinstance(raw_sys_info, dict):
+            return data
+        sys_info = dict(raw_sys_info) if isinstance(raw_sys_info, dict) else {}
         if bad_containers:
             sys_info["containers_listed"] = False
         if bad_apps:

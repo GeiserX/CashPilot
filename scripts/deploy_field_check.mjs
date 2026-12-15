@@ -276,7 +276,7 @@ assert.deepEqual(shownLinks.at(-1), [], 'no device_link, nothing to link');
 // The step itself: the id, a copy button and the link, after the status row.
 let inserted = '';
 const docStub = { getElementById: () => null };
-const show = lift(['document', 'escapeHtml'], ['hasReferral', 'accountLink', '_showDeviceLink'])(docStub, escapeHtml);
+const show = lift(['document', 'escapeHtml', '_deviceLinkUrls'], ['hasReferral', 'accountLink', '_showDeviceLink'])(docStub, escapeHtml, new Map());
 show('earnapp', { parentElement: { insertAdjacentHTML: (where, html) => { inserted = `${where}|${html}`; } } }, [link]);
 assert.match(inserted, /^afterend\|/);
 assert.match(inserted, /Link this device to your account/);
