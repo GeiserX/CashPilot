@@ -36,4 +36,4 @@ jobs:
             -v "${GITHUB_WORKSPACE}:/repo:ro" \
             -w /repo \
             ghcr.io/renovatebot/renovate:45.35.2@sha256:180e4b004327273361388434e62b916fc8555e8041ff5ec1a997df9b2a9cccdb \
-            -ec 'renovate-config-validator --strict && node scripts/renovate_lookup.mjs "$(command -v renovate-config-validator)"'
+            -ec 'renovate-config-validator --strict && node scripts/renovate_lookup.mjs /usr/local/renovate/dist/config-validator.js'

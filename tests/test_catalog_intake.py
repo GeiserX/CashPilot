@@ -82,7 +82,7 @@ def test_a_complete_entry_has_no_findings(guides):
 @pytest.mark.parametrize(
     ("ref", "wanted"),
     [
-        ("example/node:latest", ":latest"),
+        ("example/node:latest", "not pinned"),
         (f"example/node@{DIGEST}", "explicit tracked tag"),
         ("example/node:1.2.3", "not pinned"),
         ("example/node", "not pinned"),

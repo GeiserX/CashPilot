@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { text } from 'node:stream/consumers';
 
 const dist = dirname(realpathSync(process.argv[2]));
 const load = (path) => import(join(dist, path + '.js'));
@@ -82,7 +83,7 @@ for (const updateType of ['digest', 'patch', 'minor', 'major']) {
   assert.equal(rule.enabled, updateType === 'digest');
 }
 
-const { files, expected } = JSON.parse(readFileSync(0, 'utf8'));
+const { files, expected } = JSON.parse(await text(process.stdin));
 platformScmImpls.set(
   'local',
   class {
