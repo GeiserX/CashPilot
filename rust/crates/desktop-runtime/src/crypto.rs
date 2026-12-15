@@ -668,12 +668,32 @@ mod tests {
             s
         };
         assert!(
-            sddl.starts_with("D:P("),
-            "file DACL must be protected (D:P): {sddl}"
+            is_protected_owner_only_sddl(&sddl).is_ok(),
+            "unexpected file DACL SDDL: {sddl} ({:?})",
+            is_protected_owner_only_sddl(&sddl)
         );
+    }
+
+    fn is_protected_owner_only_sddl(sddl: &str) -> Result<(), String> {
+        if !sddl.starts_with("D:P") {
+            return Err(format!("file DACL must be protected (D:P): {sddl}"));
+        }
+        if sddl.contains(";WD)") || sddl.contains(";BU)") || sddl.contains(";AU)") {
+            return Err(format!(
+                "file DACL must be owner-only without Everyone/Users/Authenticated Users: {sddl}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn r4_f3_windows_sddl_accepts_dpai_protected_dacl() {
+        assert!(is_protected_owner_only_sddl("D:P(A;;FA;;;S-1-5-21-1000)").is_ok());
         assert!(
-            !sddl.contains(";WD)") && !sddl.contains(";BU)") && !sddl.contains(";AU)"),
-            "file DACL must be owner-only without Everyone/Users/Authenticated Users: {sddl}"
+            is_protected_owner_only_sddl("D:PAI(A;;FA;;;S-1-5-21-1000)").is_ok(),
+            "NTFS reports protected DACL with auto-inherited flag as D:PAI(...)"
         );
+        assert!(is_protected_owner_only_sddl("D:AI(A;;FA;;;S-1-5-21-1000)").is_err());
+        assert!(is_protected_owner_only_sddl("D:PAI(A;;FA;;;WD)").is_err());
     }
 }
