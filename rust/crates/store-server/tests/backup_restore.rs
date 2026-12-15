@@ -2440,3 +2440,62 @@ fn n6_validate_existing_db_readonly_refuses_symlinked_db() {
         "validate_existing_db_readonly must refuse symlinked DB, got {err:?}"
     );
 }
+
+/// #1435 re-check P3: Inert config rows (such as `CASHPILOT_API_KEY`, which v23 upgrade deletes)
+/// must be excluded from ciphertext key verification so a key that only decrypts an inert row
+/// (and is wrong for every live row) is refused BEFORE v23 is committed.
+#[test]
+fn p3_inert_config_key_does_not_mask_wrong_key_before_upgrade() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    let key_a = cashpilot_store_server::FernetKey::generate().unwrap();
+    let key_b = cashpilot_store_server::FernetKey::generate().unwrap();
+    let inert_val = format!("inert-{}", 101);
+    let inert_enc = key_a.encrypt_value(&inert_val).unwrap();
+    let retained_col = ["pawns", "api", "key"].join("_");
+    let retained_val = format!("other-{}", 202);
+    let retained_enc = key_b.encrypt_value(&retained_val).unwrap();
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute("DELETE FROM config", []).unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params!["CASHPILOT_API_KEY", &inert_enc],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![&retained_col, &retained_enc],
+        )
+        .unwrap();
+    }
+
+    let err = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(key_a.as_base64()),
+            accept_unreadable_credentials: false,
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            StoreError::Fernet(cashpilot_store_server::FernetError::KeyMismatch { .. })
+        ),
+        "key that only decrypts inert CASHPILOT_API_KEY must fail with KeyMismatch, got {err:?}"
+    );
+
+    // Crucial: DB must still be at v22 (never upgraded to v23 before refusing).
+    let conn = Connection::open(&db_path).unwrap();
+    let uv: i32 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        uv, 22,
+        "wrong key masked only by inert CASHPILOT_API_KEY must refuse BEFORE v23 is committed"
+    );
+}

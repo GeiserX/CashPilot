@@ -111,6 +111,7 @@ fn bare_start_prints_usage_and_leaves_data_dir_byte_equal() {
 
 /// F6 (audit-23 P2): `cashpilot-worker restore-backup` must redact credential-shaped
 /// `CASHPILOT_DATA_DIR` components on both stdout and stderr.
+#[cfg(unix)]
 #[test]
 fn f6_restore_backup_cli_redacts_credential_shaped_data_dir() {
     let marker = ["synth", "cred", "9922"].join("-");

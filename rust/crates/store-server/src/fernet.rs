@@ -1744,7 +1744,10 @@ fn collect_stored_ciphertexts(conn: &Connection) -> rusqlite::Result<Vec<String>
                     let Some(val) = value_ref_utf8(row.get_ref(1)?) else {
                         continue;
                     };
-                    if is_secret_config_key(key) && val.starts_with(ENC_PREFIX) {
+                    if !crate::upgrade::INERT_CONFIG_KEYS.contains(&key)
+                        && is_secret_config_key(key)
+                        && val.starts_with(ENC_PREFIX)
+                    {
                         out.push(val.to_owned());
                     }
                 }
