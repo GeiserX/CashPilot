@@ -1839,10 +1839,45 @@ fn r1_n10_set_config_rejects_trigger_skipped_write_and_allows_scoped_noop() {
     );
 }
 
-/// R1-N11: `decrypt_lossy` must return `Some("")` even when decryption fails and diagnostic
-/// writes use non-panicking stderr I/O.
+/// R1-N11: `decrypt_lossy` must return `Some("")` even when decryption fails and stderr is a
+/// closed pipe (non-panicking stderr I/O).
 #[test]
 fn r1_n11_decrypt_lossy_returns_empty_on_broken_stderr() {
+    const CHILD_ENV: &str = "CASHPILOT_TEST_BROKEN_STDERR_N11";
+    if std::env::var_os(CHILD_ENV).is_none() {
+        let exe = std::env::current_exe().unwrap();
+        let mut child = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "r1_n11_decrypt_lossy_returns_empty_on_broken_stderr",
+                "--nocapture",
+            ])
+            .env(CHILD_ENV, "1")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Close the read end of stderr before releasing the child via stdin EOF.
+        drop(child.stderr.take());
+        drop(child.stdin.take());
+        let output = child.wait_with_output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "decrypt_lossy must survive a closed stderr pipe without panicking (status={:?}, stdout={stdout})",
+            output.status
+        );
+        assert!(
+            stdout.contains("1 passed"),
+            "subprocess must execute the exact test: {stdout}"
+        );
+        return;
+    }
+
+    let mut sync_buf = Vec::new();
+    let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut sync_buf);
+
     let dir = tempdir().unwrap();
     let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
     let other_key = FernetKey::generate().unwrap();

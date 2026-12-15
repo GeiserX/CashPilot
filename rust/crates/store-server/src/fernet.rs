@@ -2162,11 +2162,46 @@ mod tests {
     }
 
     /// R1-N13: Existing-key dir-sync failure records warning in `ResolvedKey.warnings` and returns
-    /// the key using a non-panicking diagnostic write.
+    /// the key even when stderr is a closed pipe (non-panicking diagnostic write).
     #[cfg(unix)]
     #[test]
     fn r1_n13_existing_key_dir_sync_warning_survives_broken_stderr() {
         use std::os::unix::fs::PermissionsExt;
+
+        const CHILD_ENV: &str = "CASHPILOT_TEST_BROKEN_STDERR_N13";
+        if std::env::var_os(CHILD_ENV).is_none() {
+            let exe = std::env::current_exe().unwrap();
+            let mut child = std::process::Command::new(exe)
+                .args([
+                    "--exact",
+                    "fernet::tests::r1_n13_existing_key_dir_sync_warning_survives_broken_stderr",
+                    "--nocapture",
+                ])
+                .env(CHILD_ENV, "1")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            // Close the read end of stderr before releasing the child via stdin EOF.
+            drop(child.stderr.take());
+            drop(child.stdin.take());
+            let output = child.wait_with_output().unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success(),
+                "dir-sync warning must survive a closed stderr pipe without panicking (status={:?}, stdout={stdout})",
+                output.status
+            );
+            assert!(
+                stdout.contains("1 passed"),
+                "subprocess must execute the exact test: {stdout}"
+            );
+            return;
+        }
+
+        let mut sync_buf = Vec::new();
+        let _ = io::Read::read_to_end(&mut io::stdin(), &mut sync_buf);
 
         let dir = tempfile::tempdir().unwrap();
         let sub = dir.path().join("restricted");
