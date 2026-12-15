@@ -1405,7 +1405,12 @@ fn r3_unified_lock_and_malformed_client_id_refused_before_stop() {
         fn registered_exe(&self) -> Result<Option<String>, String> {
             Ok(None)
         }
-        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+        fn rewrite_in_place(
+            &self,
+            _: &str,
+            _: &[String],
+            _: bool,
+        ) -> Result<RewriteResult, String> {
             Ok(RewriteResult::Unchanged)
         }
     }
@@ -1582,7 +1587,12 @@ fn r3_migration_faults_after_config_after_db_before_id_and_during_registration_r
         fn registered_exe(&self) -> Result<Option<String>, String> {
             Ok(Some("/opt/cashpilot/cashpilot-desktop".to_owned()))
         }
-        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+        fn rewrite_in_place(
+            &self,
+            _: &str,
+            _: &[String],
+            _: bool,
+        ) -> Result<RewriteResult, String> {
             if self.fail_next.swap(false, Ordering::SeqCst) {
                 Err("transient registration write error".to_owned())
             } else {
@@ -1742,7 +1752,12 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
         fn registered_exe(&self) -> Result<Option<String>, String> {
             Ok(self.exe.clone())
         }
-        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+        fn rewrite_in_place(
+            &self,
+            _: &str,
+            _: &[String],
+            _: bool,
+        ) -> Result<RewriteResult, String> {
             self.rewrote.store(true, Ordering::SeqCst);
             Ok(RewriteResult::Rewritten)
         }
@@ -1965,7 +1980,6 @@ fn r3_uninstall_guards_native_cleanup_dangling_symlink_transition_states_and_dea
     let kc = MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &runtime_val);
     let hooks = DummyHooks {
         home: tmp1.path().join("home"),
-        vm_dir: None,
     };
     let report = run_uninstall(
         &app1,
@@ -2160,7 +2174,12 @@ fn r3_readonly_preflight_and_daemon_refusal_create_no_shm_sidecars_on_wal_db() {
         fn registered_exe(&self) -> Result<Option<String>, String> {
             Ok(None)
         }
-        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+        fn rewrite_in_place(
+            &self,
+            _: &str,
+            _: &[String],
+            _: bool,
+        ) -> Result<RewriteResult, String> {
             Ok(RewriteResult::Unchanged)
         }
     }

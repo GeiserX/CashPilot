@@ -792,7 +792,9 @@ fn done_record_matches_current_install(ctx: &TakeoverContext<'_>, rec: &Takeover
 
     // Legacy Done marker without `generation`: still guard against post-fresh-install
     // legacy drop-ins and incompatible databases.
-    if rec.reason == "fresh_install" && has_legacy_install(ctx.app_dir) && current_client_id.is_none()
+    if rec.reason == "fresh_install"
+        && has_legacy_install(ctx.app_dir)
+        && current_client_id.is_none()
     {
         return false;
     }
@@ -838,9 +840,9 @@ fn verify_registration_when_done_locked(
         .truncate(false)
         .open(&lock_path)
         .map_err(|e| format!("failed to open {TAKEOVER_LOCK_FILE}: {e}"))?;
-    lock_file
-        .lock()
-        .map_err(|e| format!("failed to acquire {TAKEOVER_LOCK_FILE} for registration repair: {e}"))?;
+    lock_file.lock().map_err(|e| {
+        format!("failed to acquire {TAKEOVER_LOCK_FILE} for registration repair: {e}")
+    })?;
     let res = verify_registration_when_done(ctx, prev);
     let _ = lock_file.unlock();
     res
@@ -1036,9 +1038,7 @@ pub fn classify_wait_lock_attempt(res: Result<(), TryLockError>) -> Result<bool,
     match res {
         Ok(()) => Ok(true),
         Err(TryLockError::WouldBlock) => Ok(false),
-        Err(TryLockError::Error(e)) => {
-            Err(format!("failed to acquire {TAKEOVER_LOCK_FILE}: {e}"))
-        }
+        Err(TryLockError::Error(e)) => Err(format!("failed to acquire {TAKEOVER_LOCK_FILE}: {e}")),
     }
 }
 
@@ -1505,10 +1505,7 @@ fn step_stop_old_helpers(
                     exited = true;
                 }
                 ProcProbe::Alive(cur) => {
-                    if let Err(err) = ctx
-                        .processes
-                        .signal_verified(pid, &cur, StopSignal::Kill)
-                    {
+                    if let Err(err) = ctx.processes.signal_verified(pid, &cur, StopSignal::Kill) {
                         return Err((
                             "old_helper_alive".to_owned(),
                             format!(
@@ -1520,7 +1517,9 @@ fn step_stop_old_helpers(
                     }
                     // Verify exit after force-stop.
                     let kill_start = ctx.clock.monotonic_ms();
-                    let kill_wait_ms = timeout_ms.min(2_000).max(ctx.poll_interval.as_millis() as u64);
+                    let kill_wait_ms = timeout_ms
+                        .min(2_000)
+                        .max(ctx.poll_interval.as_millis() as u64);
                     loop {
                         match ctx.processes.probe(pid) {
                             ProcProbe::Gone => {

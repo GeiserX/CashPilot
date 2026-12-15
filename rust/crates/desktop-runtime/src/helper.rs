@@ -765,15 +765,14 @@ impl HelperManager for OsHelperManager {
             let mut cmd = Command::new("systemctl");
             cmd.args(["--user", "is-active", LINUX_UNIT_NAME]);
             let remaining = deadline.saturating_duration_since(Instant::now());
-            let res = run_command_with_timeout(cmd, remaining, "systemctl --user is-active").map(
-                |out| {
+            let res =
+                run_command_with_timeout(cmd, remaining, "systemctl --user is-active").map(|out| {
                     (
                         out.status.success(),
                         String::from_utf8_lossy(&out.stdout).into_owned(),
                         String::from_utf8_lossy(&out.stderr).into_owned(),
                     )
-                },
-            );
+                });
             if classify_linux_systemctl_is_active(res)? {
                 st.installed = true;
                 st.running = true;
