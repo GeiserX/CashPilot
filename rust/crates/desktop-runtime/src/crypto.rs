@@ -602,4 +602,78 @@ mod tests {
             "must not grant access to Builtin Users"
         );
     }
+
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    #[test]
+    fn r3_windows_private_file_has_protected_owner_only_dacl() {
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr;
+        use windows_sys::Win32::Foundation::{ERROR_SUCCESS, LocalFree};
+        use windows_sys::Win32::Security::Authorization::{
+            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW,
+            SDDL_REVISION_1, SE_FILE_OBJECT,
+        };
+        use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file_path = tmp.path().join("private.bin");
+        write_private_atomic(&file_path, b"payload").unwrap();
+
+        let wide: Vec<u16> = file_path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
+        let rc = unsafe {
+            GetNamedSecurityInfoW(
+                wide.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut sd,
+            )
+        };
+        assert_eq!(rc, ERROR_SUCCESS, "GetNamedSecurityInfoW failed: {rc}");
+        assert!(!sd.is_null());
+
+        let mut sddl_ptr: *mut u16 = ptr::null_mut();
+        let ok = unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                sd,
+                SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION,
+                &mut sddl_ptr,
+                ptr::null_mut(),
+            )
+        };
+        unsafe { LocalFree(sd.cast()) };
+        assert_ne!(
+            ok, 0,
+            "ConvertSecurityDescriptorToStringSecurityDescriptorW failed"
+        );
+        assert!(!sddl_ptr.is_null());
+
+        let sddl = unsafe {
+            let mut len = 0usize;
+            while *sddl_ptr.add(len) != 0 {
+                len += 1;
+            }
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(sddl_ptr, len));
+            LocalFree(sddl_ptr.cast());
+            s
+        };
+        assert!(
+            sddl.starts_with("D:P("),
+            "file DACL must be protected (D:P): {sddl}"
+        );
+        assert!(
+            !sddl.contains(";WD)") && !sddl.contains(";BU)") && !sddl.contains(";AU)"),
+            "file DACL must be owner-only without Everyone/Users/Authenticated Users: {sddl}"
+        );
+    }
 }

@@ -202,20 +202,14 @@ pub fn classify_macos_launchctl_print(
     Err(format!("launchctl print failed: {}", stderr.trim()))
 }
 
-/// Classify Windows `schtasks /query` result: `Ok(true)` if task exists,
-/// `Ok(false)` if confirmed absent, `Err` on indeterminate failure.
+/// Classify Windows `schtasks /query` result (O2): `Ok(true)` if task exists,
+/// `Ok(false)` on any non-zero exit (localized `schtasks` prints in the OS language;
+/// matches Go `internal/bgservice/agent_windows.go:81-90`), `Err` only on spawn/timeout error.
 pub fn classify_windows_schtasks_query(
     result: Result<(bool, String, String), String>,
 ) -> Result<bool, String> {
-    let (ok, stdout, stderr) = result?;
-    if ok {
-        return Ok(true);
-    }
-    let combined = format!("{stdout}{stderr}").to_ascii_lowercase();
-    if combined.contains("cannot find") || combined.contains("does not exist") {
-        return Ok(false);
-    }
-    Err(format!("schtasks /query failed: {}", combined.trim()))
+    let (ok, _stdout, _stderr) = result?;
+    Ok(ok)
 }
 
 /// Classify Linux `systemctl --user is-active` result: `Ok(true)` if active or
@@ -809,21 +803,10 @@ impl HelperManager for OsHelperManager {
         {
             let mut cmd = Command::new("schtasks");
             cmd.args(["/end", "/tn", WINDOWS_TASK_NAME]);
-            let out = run_command_with_timeout(cmd, timeout, "schtasks /end")?;
-            if !out.status.success() {
-                let combined = format!(
-                    "{}{}",
-                    String::from_utf8_lossy(&out.stdout),
-                    String::from_utf8_lossy(&out.stderr)
-                )
-                .to_ascii_lowercase();
-                if !combined.contains("not currently running")
-                    && !combined.contains("cannot find")
-                    && !combined.contains("does not exist")
-                {
-                    return Err(format!("schtasks /end failed: {}", combined.trim()));
-                }
-            }
+            // Run `schtasks /end` under the remaining deadline; do not match localized
+            // English error text (e.g. "not currently running"). `status()` / `stop_and_wait`
+            // confirms whether the task is actually stopped (O2).
+            let _out = run_command_with_timeout(cmd, timeout, "schtasks /end")?;
             Ok(())
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -1016,7 +999,7 @@ fn query_windows_task_running(task_name: &str, timeout: Duration) -> Result<bool
          $s.Connect()\n\
          try {{ $task = $s.GetFolder({folder}).GetTask({name}) }} catch {{\n\
            for ($e = $_.Exception; $e; $e = $e.InnerException) {{\n\
-             if ($e.HResult -eq -2147024894 -or $e.HResult -eq -2147024893) {{ exit 0 }}\n\
+             if ($e.HResult -eq -2147024894 -or $e.HResult -eq -2147024893) {{ [Console]::Out.Write('absent'); exit 0 }}\n\
            }}\n\
            throw\n\
          }}\n\
@@ -1040,6 +1023,10 @@ fn query_windows_task_running(task_name: &str, timeout: Duration) -> Result<bool
         ));
     }
     let text = String::from_utf8_lossy(&out.stdout);
-    let state = crate::takeover::parse_windows_task_state(&text)?;
+    let trimmed = text.trim_start_matches('\u{feff}').trim();
+    if trimmed.eq_ignore_ascii_case("absent") {
+        return Ok(false);
+    }
+    let state = crate::takeover::parse_windows_task_state(trimmed)?;
     Ok(state.is_running())
 }

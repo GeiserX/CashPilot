@@ -20,7 +20,9 @@ use crate::helper::{
 use crate::helper::{
     HELPER_RECORD_FILE, helper_args, quote_windows_arg, read_helper_record_strict, xml_unescape,
 };
-use crate::keychain::{KeychainBackend, first_ciphertext_sample, preflight_master_key};
+use crate::keychain::{
+    KeychainBackend, collect_ciphertext_samples, preflight_master_key_with_samples,
+};
 use crate::paths::TargetOs;
 use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
 #[cfg(any(test, feature = "fault-injection"))]
@@ -218,6 +220,14 @@ pub trait Clock: Send + Sync {
 pub enum TakeoverFault {
     #[default]
     None,
+    /// Fail INSIDE the schema SQLite transaction after a write so SQLite rolls back atomically.
+    DuringSchemaStep,
+    /// Fail during key reading (row 18: refuses without minting).
+    DuringKeyRead,
+    /// Fail immediately after `config.json` atomic rename, before DB migration.
+    AfterConfigWrite,
+    /// Fail immediately after DB schema commit, before `data/.client_id` persistence.
+    AfterDbCommit,
     /// Fault inside Step 7 (Migrate) after migration writes complete, before Step 8 (T8).
     AfterMigrate,
     /// Fault inside Step 8 (Registration rewrite) after rewrite completes, before Step 9 (T9).
@@ -617,6 +627,7 @@ fn has_legacy_install(app_dir: &Path) -> bool {
     app_dir.join("data").join(DATABASE_NAME).exists()
         || app_dir.join(HELPER_RECORD_FILE).exists()
         || app_dir.join("config.json").exists()
+        || app_dir.join("native").join("state.json").exists()
         || app_dir.join("desktop.db").exists()
         || app_dir.join("data").join("desktop.db").exists()
 }
@@ -1187,7 +1198,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     ) {
         (Ok(reg), Ok(rec)) => reg.is_some() || rec.is_some(),
         (Err(e), _) | (_, Err(e)) => {
-            return refuse(ctx, "registration_failed", e, Vec::new());
+            return refuse(ctx, "old_helper_alive", e, Vec::new());
         }
     };
     if has_registration {
@@ -1321,7 +1332,7 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
     // Uses the shared sidecar-free read-only snapshot (`open_db_readonly_without_sidecars`) so
     // daemon refusal and `--check` follow one consistent policy and never create `-shm` in live `data/`.
     let db_path = ctx.app_dir.join("data").join(DATABASE_NAME);
-    let sample_ciphertext = if db_path.exists() {
+    let (sample_ciphertexts, native_parse_corrupt) = if db_path.exists() {
         let guard = match open_db_readonly_without_sidecars(&db_path) {
             Ok(g) => g,
             Err(e) => {
@@ -1341,26 +1352,28 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
                 Vec::new(),
             )?));
         }
-        match first_ciphertext_sample(Some(guard.connection()), ctx.app_dir) {
-            Ok(v) => v,
+        match collect_ciphertext_samples(Some(guard.connection()), ctx.app_dir) {
+            Ok(v) => (v, false),
+            Err(e) if e.starts_with("failed to parse native/state.json:") => (Vec::new(), true),
             Err(e) => {
                 return Ok(Some(refuse(ctx, "database_query_failed", e, Vec::new())?));
             }
         }
     } else {
-        match first_ciphertext_sample(None, ctx.app_dir) {
-            Ok(v) => v,
+        match collect_ciphertext_samples(None, ctx.app_dir) {
+            Ok(v) => (v, false),
+            Err(e) if e.starts_with("failed to parse native/state.json:") => (Vec::new(), true),
             Err(e) => {
                 return Ok(Some(refuse(ctx, "native_state_unreadable", e, Vec::new())?));
             }
         }
     };
 
-    if let Err(err) = preflight_master_key(
+    if let Err(err) = preflight_master_key_with_samples(
         ctx.keychain,
         ctx.app_dir,
-        sample_ciphertext.is_some(),
-        sample_ciphertext.as_deref(),
+        !sample_ciphertexts.is_empty() || native_parse_corrupt,
+        &sample_ciphertexts,
     ) {
         return Ok(Some(refuse(
             ctx,
@@ -1557,7 +1570,7 @@ fn step_stop_old_helpers(
             return Err((
                 "old_helper_alive".to_owned(),
                 format!(
-                    "old helper pid={pid} ({}) did not exit after stop signals",
+                    "an older CashPilot process ({}) is still running (pid={pid}) after stop; quit all running CashPilot processes, then reopen CashPilot 3.0",
                     verified.exe_path
                 ),
                 stopped_pids,
@@ -1650,16 +1663,23 @@ fn step_stop_old_helpers(
 }
 
 fn step_migrate(ctx: &TakeoverContext<'_>) -> Result<(), String> {
-    // Delegate to the single shared migration routine under `.takeover.lock` (#54).
+    #[cfg(any(test, feature = "fault-injection"))]
+    let fault = match ctx.fault {
+        TakeoverFault::DuringSchemaStep => FaultPoint::DuringSchemaStep,
+        TakeoverFault::DuringKeyRead => FaultPoint::DuringKeyRead,
+        TakeoverFault::AfterConfigWrite => FaultPoint::AfterConfigWrite,
+        TakeoverFault::AfterDbCommit => FaultPoint::AfterDbCommit,
+        _ => FaultPoint::None,
+    };
+    // Delegate to the single migration routine under `.takeover.lock` (#54).
     // Backup was already verified in Step 5 before stopping old helpers.
     let _ = run_migration_locked(MigrationParams {
         app_dir: ctx.app_dir,
         env: ctx.env,
         keychain: ctx.keychain,
         legacy_hostname: ctx.legacy_hostname,
-        require_backup_for_legacy: false,
         #[cfg(any(test, feature = "fault-injection"))]
-        fault: FaultPoint::None,
+        fault,
     })?;
 
     #[cfg(any(test, feature = "fault-injection"))]

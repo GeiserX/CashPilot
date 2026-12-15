@@ -14,13 +14,11 @@
 //!    installed, and clear the daemon handoff marker.
 
 use crate::client_id::{ClientIdentity, device_hostname};
-use crate::config::{
-    CarryOverEvent, carry_over_env_into_config, detect_desktop_1x, load_config, save_config,
-};
-use crate::crypto::{load_native_registry_or_empty, write_private_atomic};
+use crate::config::{carry_over_env_into_config, detect_desktop_1x, load_config, save_config};
+use crate::crypto::load_native_registry_or_empty;
 use crate::helper::{DEFAULT_STOP_POLL, DEFAULT_STOP_TIMEOUT, HelperManager};
 use crate::keychain::{
-    KeychainBackend, first_ciphertext_sample, preflight_master_key, resolve_master_key_with_sample,
+    KeychainBackend, collect_ciphertext_samples, preflight_master_key_with_samples,
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use rusqlite::{Connection, OpenFlags};
@@ -31,11 +29,8 @@ use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const MIGRATE_LOCK_FILE: &str = crate::takeover::TAKEOVER_LOCK_FILE;
 pub const BACKUP_DIR_NAME: &str = "pre-3.0.0";
 pub const BACKUP_MANIFEST_FILE: &str = "manifest.json";
-pub const MIGRATIONS_LOG_FILE: &str = "migrations.json";
-const MIGRATIONS_PENDING_FILE: &str = ".migrations-pending.json";
 
 /// Fault-injection hook compiled ONLY into test / `fault-injection` builds (Minor 4, M8).
 #[cfg(any(test, feature = "fault-injection"))]
@@ -93,15 +88,6 @@ pub struct CheckReport {
     pub backup_needed: bool,
     pub planned_steps: Vec<String>,
     pub findings: Vec<CheckFinding>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UpgradeOutcome {
-    pub stopped_legacy_helper: bool,
-    pub reregistered_helper: bool,
-    pub carry_over_events: Vec<CarryOverEvent>,
-    pub client_id: ClientIdentity,
-    pub steps_applied: Vec<String>,
 }
 
 pub struct UpgradeContext<'a> {
@@ -454,11 +440,25 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
     let mut warned = false;
 
     // 1. Check backup state (M1: fail closed on corrupt manifest; never overwrite).
+    //    Align `--check` with daemon takeover: refuse `backup_missing` on legacy installs
+    //    that lack a complete pre-3.0.0 backup (until c2 wires backup creation).
+    let has_legacy = ctx.app_dir.join("data").join(DATABASE_NAME).exists()
+        || ctx.app_dir.join(crate::helper::HELPER_RECORD_FILE).exists()
+        || ctx.app_dir.join("config.json").exists()
+        || ctx.app_dir.join("desktop.db").exists()
+        || ctx.app_dir.join("data").join("desktop.db").exists();
+    let has_valid_client_id = ClientIdentity::validate_existing(ctx.app_dir)
+        .ok()
+        .flatten()
+        .is_some();
+    let is_legacy = has_legacy && !has_valid_client_id;
+
     let backup_state = inspect_pre_300_backup(ctx.app_dir);
-    let backup_needed = matches!(
-        backup_state,
-        BackupState::Absent | BackupState::IncompleteNoManifest
-    );
+    let backup_needed = is_legacy
+        && matches!(
+            backup_state,
+            BackupState::Absent | BackupState::IncompleteNoManifest
+        );
     match &backup_state {
         BackupState::CorruptManifest(msg) => {
             refused = true;
@@ -468,24 +468,60 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                 message: msg.clone(),
             });
         }
-        BackupState::IncompleteNoManifest => {
-            planned_steps
-                .push("redo incomplete backups/pre-3.0.0/ (via c2 backup module)".to_owned());
+        BackupState::IncompleteNoManifest if is_legacy => {
+            refused = true;
+            findings.push(CheckFinding {
+                level: "refuse".to_owned(),
+                code: "backup_missing".to_owned(),
+                message:
+                    "complete backups/pre-3.0.0/ with manifest.json is required before takeover"
+                        .to_owned(),
+            });
         }
-        BackupState::Absent => {
-            planned_steps.push("create backups/pre-3.0.0/ (via c2 backup module)".to_owned());
+        BackupState::Absent if is_legacy => {
+            refused = true;
+            findings.push(CheckFinding {
+                level: "refuse".to_owned(),
+                code: "backup_missing".to_owned(),
+                message:
+                    "complete backups/pre-3.0.0/ with manifest.json is required before takeover"
+                        .to_owned(),
+            });
         }
-        BackupState::Complete => {}
+        BackupState::IncompleteNoManifest | BackupState::Absent | BackupState::Complete => {}
     }
 
+    // 1b. Real free disk space check matching daemon takeover preflight.
     #[cfg(any(test, feature = "fault-injection"))]
-    if ctx.fault == FaultPoint::InsufficientDiskSpace && backup_needed {
+    if ctx.fault == FaultPoint::InsufficientDiskSpace {
         refused = true;
         findings.push(CheckFinding {
             level: "refuse".to_owned(),
             code: "insufficient_disk_space".to_owned(),
             message: "insufficient free disk space for pre-3.0.0 backup".to_owned(),
         });
+    }
+    let required_bytes = crate::takeover::required_takeover_disk_bytes(ctx.app_dir);
+    match crate::takeover::available_disk_space(ctx.app_dir) {
+        Err(err) => {
+            refused = true;
+            findings.push(CheckFinding {
+                level: "refuse".to_owned(),
+                code: "insufficient_disk_space".to_owned(),
+                message: format!("cannot verify free disk space: {err}"),
+            });
+        }
+        Ok(avail) if avail < required_bytes => {
+            refused = true;
+            findings.push(CheckFinding {
+                level: "refuse".to_owned(),
+                code: "insufficient_disk_space".to_owned(),
+                message: format!(
+                    "insufficient free disk space ({avail} bytes available, {required_bytes} bytes required)"
+                ),
+            });
+        }
+        Ok(_) => {}
     }
 
     // 2. Load config.json and check Desktop 1.x refusal (D5, matrix row 27).
@@ -541,9 +577,9 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
     let _ = load_native_registry_or_empty(ctx.app_dir);
 
     // 4. Inspect DB compatibility & ciphertext (without creating -wal/-shm sidecars in the live dir)
-    //    + native/state.json envEnc + keychain no-mint rule (C2, M3).
+    //    + native/state.json envEnc + keychain no-mint rule (C2, M3, O4).
     let db_path = ctx.app_dir.join("data").join(DATABASE_NAME);
-    let mut sample_ciphertext: Option<String> = None;
+    let mut sample_ciphertexts: Vec<String> = Vec::new();
     let mut native_parse_corrupt = false;
     if db_path.exists() {
         match open_db_readonly_without_sidecars(&db_path) {
@@ -564,8 +600,8 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                         message: format!("incompatible Desktop database: {err}"),
                     });
                 } else {
-                    match first_ciphertext_sample(Some(guard.connection()), ctx.app_dir) {
-                        Ok(v) => sample_ciphertext = v,
+                    match collect_ciphertext_samples(Some(guard.connection()), ctx.app_dir) {
+                        Ok(v) => sample_ciphertexts = v,
                         Err(err) if err.starts_with("failed to parse native/state.json:") => {
                             // Corrupt native/state.json JSON is tolerated ONLY if a valid master
                             // key already exists (never permits minting).
@@ -584,8 +620,8 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
             }
         }
     } else {
-        match first_ciphertext_sample(None, ctx.app_dir) {
-            Ok(v) => sample_ciphertext = v,
+        match collect_ciphertext_samples(None, ctx.app_dir) {
+            Ok(v) => sample_ciphertexts = v,
             Err(err) if err.starts_with("failed to parse native/state.json:") => {
                 native_parse_corrupt = true;
             }
@@ -612,11 +648,11 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
     }
 
     if !refused
-        && let Err(err) = preflight_master_key(
+        && let Err(err) = preflight_master_key_with_samples(
             ctx.keychain,
             ctx.app_dir,
-            sample_ciphertext.is_some() || native_parse_corrupt,
-            sample_ciphertext.as_deref(),
+            !sample_ciphertexts.is_empty() || native_parse_corrupt,
+            &sample_ciphertexts,
         )
     {
         refused = true;
@@ -652,106 +688,19 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
     }
 }
 
-/// Parameters for the single shared migration routine used by GUI, daemon, and `run_upgrade`.
+/// Parameters for the single migration routine used exclusively by `takeover::run`.
 pub(crate) struct MigrationParams<'a> {
     pub app_dir: &'a Path,
     pub env: &'a BTreeMap<String, String>,
     pub keychain: &'a dyn KeychainBackend,
     pub legacy_hostname: Option<&'a str>,
-    pub require_backup_for_legacy: bool,
     #[cfg(any(test, feature = "fault-injection"))]
     pub fault: FaultPoint,
 }
 
-pub(crate) struct MigrationResult {
-    pub carry_over_events: Vec<CarryOverEvent>,
-    pub client_id: ClientIdentity,
-    pub steps_applied: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PendingMigrationIntent {
-    op_id: String,
-    steps: Vec<String>,
-}
-
-/// Execute the Desktop data migration under the shared `.takeover.lock` (preflight,
-/// fail-closed `backups/pre-3.0.0/` verification, schema tx, keychain + no-mint,
-/// config carry-over, native/state.json preservation, UUID `.client_id`).
-///
-/// Full takeover orchestration (process stop + registration rewrite) lives in `crate::takeover::run`.
-pub fn run_upgrade(ctx: &UpgradeContext<'_>) -> Result<UpgradeOutcome, String> {
-    // If app_dir does not exist yet, run preflight first so a refused preflight
-    // creates no directories on disk.
-    if !ctx.app_dir.exists() {
-        let preflight = run_preflight(ctx);
-        if preflight.exit_code == 1 {
-            let msgs: Vec<&str> = preflight
-                .findings
-                .iter()
-                .filter(|f| f.level == "refuse")
-                .map(|f| f.message.as_str())
-                .collect();
-            return Err(msgs.join("; "));
-        }
-        fs::create_dir_all(ctx.app_dir).map_err(|e| {
-            format!(
-                "failed to create app directory {}: {e}",
-                ctx.app_dir.display()
-            )
-        })?;
-    }
-
-    // Exclusive shared lock (`.takeover.lock`, same lock as GUI and daemon takeover).
-    let lock_path = ctx.app_dir.join(MIGRATE_LOCK_FILE);
-    let lock_file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
-        .map_err(|e| format!("failed to open {MIGRATE_LOCK_FILE}: {e}"))?;
-    lock_file
-        .lock()
-        .map_err(|e| format!("failed to acquire exclusive {MIGRATE_LOCK_FILE}: {e}"))?;
-
-    let result = (|| {
-        // Re-run preflight UNDER the shared lock so concurrent callers cannot race.
-        let preflight = run_preflight(ctx);
-        if preflight.exit_code == 1 {
-            let msgs: Vec<&str> = preflight
-                .findings
-                .iter()
-                .filter(|f| f.level == "refuse")
-                .map(|f| f.message.as_str())
-                .collect();
-            return Err(msgs.join("; "));
-        }
-        let res = run_migration_locked(MigrationParams {
-            app_dir: ctx.app_dir,
-            env: ctx.env,
-            keychain: ctx.keychain,
-            legacy_hostname: ctx.legacy_hostname,
-            require_backup_for_legacy: true,
-            #[cfg(any(test, feature = "fault-injection"))]
-            fault: ctx.fault,
-        })?;
-        Ok(UpgradeOutcome {
-            stopped_legacy_helper: false,
-            reregistered_helper: false,
-            carry_over_events: res.carry_over_events,
-            client_id: res.client_id,
-            steps_applied: res.steps_applied,
-        })
-    })();
-    let _ = lock_file.unlock();
-    result
-}
-
-/// Single unified migration routine called under `.takeover.lock` by BOTH
-/// `takeover::run` (GUI + daemon) and `upgrade::run_upgrade`.
-pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<MigrationResult, String> {
-    // 1. Validate existing `data/.client_id` UNDER the lock before any mutation or backup skip.
+/// Single migration routine called under `.takeover.lock` exclusively by `takeover::run`.
+pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<ClientIdentity, String> {
+    // 1. Validate existing `data/.client_id` UNDER the lock before any mutation.
     let existing_client_id = ClientIdentity::validate_existing(params.app_dir)?;
     let client_id_existed = existing_client_id.is_some();
 
@@ -761,107 +710,57 @@ pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<Migrat
     let (mut cfg, cfg_existed) = load_config(params.app_dir)?;
     let is_legacy = (cfg_existed || db_existed) && !client_id_existed;
 
-    // 2. Fail-closed pre-3.0.0 backup verification before mutating a legacy install.
-    if params.require_backup_for_legacy {
-        match inspect_pre_300_backup(params.app_dir) {
-            BackupState::Complete => {}
-            BackupState::CorruptManifest(msg) => return Err(msg),
-            BackupState::Absent | BackupState::IncompleteNoManifest if is_legacy => {
-                return Err(
-                    "complete backups/pre-3.0.0/ with manifest.json is required before upgrading an existing install"
-                        .to_owned(),
-                );
-            }
-            BackupState::Absent | BackupState::IncompleteNoManifest => {}
-        }
-    }
-
-    // 3. Validate/resolve the master key BEFORE mutating config.json or the database
+    // 2. Validate/resolve the master key BEFORE mutating config.json or the database
     //    so a locked/missing/wrong key never leaves partially applied state.
     #[cfg(any(test, feature = "fault-injection"))]
     if params.fault == FaultPoint::DuringKeyRead {
-        return Err("fault injected during master key read".to_owned());
+        return Err("fault injected during key reading".to_owned());
     }
-    let (pre_sample, pre_native_corrupt) = if db_existed {
+    let (pre_samples, pre_native_corrupt) = if db_existed {
         let guard = open_db_readonly_without_sidecars(&db_path)
             .map_err(|e| format!("cannot open {}: {e}", db_path.display()))?;
-        match first_ciphertext_sample(Some(guard.connection()), params.app_dir) {
-            Ok(sample) => (sample, false),
-            Err(err) if err.starts_with("failed to parse native/state.json:") => (None, true),
+        match crate::keychain::collect_ciphertext_samples(Some(guard.connection()), params.app_dir)
+        {
+            Ok(samples) => (samples, false),
+            Err(err) if err.starts_with("failed to parse native/state.json:") => (Vec::new(), true),
             Err(err) => return Err(err),
         }
     } else {
-        match first_ciphertext_sample(None, params.app_dir) {
-            Ok(sample) => (sample, false),
-            Err(err) if err.starts_with("failed to parse native/state.json:") => (None, true),
+        match crate::keychain::collect_ciphertext_samples(None, params.app_dir) {
+            Ok(samples) => (samples, false),
+            Err(err) if err.starts_with("failed to parse native/state.json:") => (Vec::new(), true),
             Err(err) => return Err(err),
         }
     };
-    let _resolved_key = resolve_master_key_with_sample(
+    let _resolved_key = crate::keychain::resolve_master_key_with_samples(
         params.keychain,
         params.app_dir,
-        pre_sample.is_some() || pre_native_corrupt,
-        pre_sample.as_deref(),
+        !pre_samples.is_empty() || pre_native_corrupt,
+        &pre_samples,
         true,
     )
     .map_err(|e| e.to_string())?;
 
-    // 4. Compute planned migration steps and persist intent BEFORE any mutation (#54, #55).
-    let carry_over_events = carry_over_env_into_config(&mut cfg, params.env);
-    let had_dead_fields = !cfg.legacy_timezone.is_empty() || cfg.legacy_auto_update;
-    let mut planned_steps = Vec::new();
-    if !client_id_existed {
-        planned_steps.push("identity:uuid-client-id".to_owned());
-    }
-    if !carry_over_events.is_empty() {
-        planned_steps.push("config:env-carry-over".to_owned());
-    }
-    if had_dead_fields {
-        planned_steps.push("config:drop-dead-fields".to_owned());
-    }
-
-    let pending_path = params.app_dir.join(MIGRATIONS_PENDING_FILE);
-    let mut intent = load_pending_migrations(&pending_path)?;
-    for step in &planned_steps {
-        if !intent.steps.contains(step) {
-            intent.steps.push(step.clone());
-        }
-    }
-    if !intent.steps.is_empty() {
-        let intent_bytes = serde_json::to_vec(&intent)
-            .map_err(|e| format!("failed to serialize pending migrations intent: {e}"))?;
-        write_private_atomic(&pending_path, &intent_bytes)
-            .map_err(|e| format!("failed to persist migration intent: {e}"))?;
-    }
-
-    let mut steps_applied = Vec::new();
-
-    // 5. For a fresh install, initialize `data/.client_id` (merged=true) before creating
+    // 3. For a fresh install, initialize `data/.client_id` (merged=true) before creating
     //    config.json or the database so a transient error cannot leave newly created files
     //    behind that would cause a retry to misclassify as legacy.
     let mut fresh_client_id: Option<ClientIdentity> = None;
     if !is_legacy && !client_id_existed {
-        let id = ClientIdentity::load_or_init(params.app_dir, None)?;
-        steps_applied.push("identity:uuid-client-id".to_owned());
-        fresh_client_id = Some(id);
+        fresh_client_id = Some(ClientIdentity::load_or_init(params.app_dir, None)?);
     }
 
-    // 6. Write `config.json` atomically if changed or absent.
+    // 4. Write `config.json` atomically if changed or absent.
+    let carry_over_events = carry_over_env_into_config(&mut cfg, params.env);
+    let had_dead_fields = !cfg.legacy_timezone.is_empty() || cfg.legacy_auto_update;
     if !carry_over_events.is_empty() || had_dead_fields || !cfg_existed {
         save_config(params.app_dir, &cfg)?;
-        if !carry_over_events.is_empty() {
-            steps_applied.push("config:env-carry-over".to_owned());
-        }
-        if had_dead_fields {
-            steps_applied.push("config:drop-dead-fields".to_owned());
-        }
     }
     #[cfg(any(test, feature = "fault-injection"))]
     if params.fault == FaultPoint::AfterConfigWrite {
         return Err("fault injected after config.json rename".to_owned());
     }
 
-    // 7. Schema open/upgrade via `store-desktop` (atomic transaction).
+    // 5. Schema open/upgrade via `store-desktop` (atomic transaction).
     #[cfg(any(test, feature = "fault-injection"))]
     let store = if params.fault == FaultPoint::DuringSchemaStep {
         Store::open_with_accounts_before_commit(&data_dir, |_tx| {
@@ -884,10 +783,10 @@ pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<Migrat
         return Err("fault injected after DB commit, before client_id persistence".to_owned());
     }
 
-    // 8. Preserve `native/state.json` plaintext (corrupt treated as empty).
+    // 6. Preserve `native/state.json` plaintext (corrupt treated as empty).
     let _ = load_native_registry_or_empty(params.app_dir);
 
-    // 9. Initialize persisted UUID `data/.client_id` (idempotent).
+    // 7. Initialize persisted UUID `data/.client_id` (idempotent).
     let client_id = if let Some(id) = fresh_client_id {
         id
     } else if let Some(id) = existing_client_id {
@@ -903,23 +802,10 @@ pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<Migrat
         } else {
             None
         };
-        let id = ClientIdentity::load_or_init(params.app_dir, legacy_host.as_deref())?;
-        steps_applied.push("identity:uuid-client-id".to_owned());
-        id
+        ClientIdentity::load_or_init(params.app_dir, legacy_host.as_deref())?
     };
 
-    // 10. Commit audit log (`migrations.json`) deduplicated by migration operation,
-    //     then clear the intent file.
-    if !intent.steps.is_empty() {
-        record_migrations(params.app_dir, &intent.steps)?;
-        let _ = fs::remove_file(&pending_path);
-    }
-
-    Ok(MigrationResult {
-        carry_over_events,
-        client_id,
-        steps_applied,
-    })
+    Ok(client_id)
 }
 
 pub(crate) struct ReadOnlyDbGuard {
@@ -1015,45 +901,4 @@ fn sha256_reader<R: std::io::Read>(reader: &mut R, path: &Path) -> Result<String
         hex.push_str(&format!("{b:02x}"));
     }
     Ok(hex)
-}
-
-fn load_pending_migrations(path: &Path) -> Result<PendingMigrationIntent, String> {
-    match fs::read_to_string(path) {
-        Ok(raw) => {
-            if let Ok(intent) = serde_json::from_str::<PendingMigrationIntent>(&raw) {
-                return Ok(intent);
-            }
-            // Backward compatibility with legacy Vec<String> pending file.
-            let steps: Vec<String> = serde_json::from_str(&raw)
-                .map_err(|e| format!("failed to parse pending migrations log: {e}"))?;
-            Ok(PendingMigrationIntent {
-                op_id: uuid::Uuid::new_v4().to_string(),
-                steps,
-            })
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(PendingMigrationIntent {
-            op_id: uuid::Uuid::new_v4().to_string(),
-            steps: Vec::new(),
-        }),
-        Err(e) => Err(format!("failed to read pending migrations log: {e}")),
-    }
-}
-
-fn record_migrations(app_dir: &Path, applied: &[String]) -> Result<(), String> {
-    let path: PathBuf = app_dir.join(MIGRATIONS_LOG_FILE);
-    let mut existing: Vec<String> = match fs::read_to_string(&path) {
-        Ok(raw) => serde_json::from_str(&raw).map_err(|e| {
-            format!("failed to parse existing migrations.json (preserving original file): {e}")
-        })?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(e) => return Err(format!("failed to read migrations.json: {e}")),
-    };
-    for step in applied {
-        if !existing.contains(step) {
-            existing.push(step.clone());
-        }
-    }
-    let bytes = serde_json::to_vec_pretty(&existing)
-        .map_err(|e| format!("failed to serialize migrations.json: {e}"))?;
-    write_private_atomic(&path, &bytes).map_err(|e| format!("failed to write migrations.json: {e}"))
 }

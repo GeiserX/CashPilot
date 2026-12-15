@@ -23,18 +23,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 #[cfg(windows)]
-pub const MANUAL_DOCKER_REMOVE_CMD: &str = r#"for /f "tokens=*" %i in ('docker ps -aq --filter label=cashpilot.runtime=existing-docker') do docker rm -f %i"#;
+pub const MANUAL_DOCKER_REMOVE_CMD: &str = r#"for /f "tokens=*" %i in ('docker ps -aq --filter label^=cashpilot.runtime^=existing-docker') do docker rm -f %i"#;
 
 #[cfg(not(windows))]
 pub const MANUAL_DOCKER_REMOVE_CMD: &str =
     "docker rm -f $(docker ps -aq --filter label=cashpilot.runtime=existing-docker)";
 
 /// Return a manual Docker cleanup command compatible with the target OS's default shell
-/// (Windows Command Prompt does not expand `$(...)`).
+/// (Windows Command Prompt does not expand `$(...)` and splits unescaped `=` inside `for /f`).
 pub const fn manual_docker_remove_cmd_for(os: TargetOs) -> &'static str {
     match os {
         TargetOs::Windows => {
-            r#"for /f "tokens=*" %i in ('docker ps -aq --filter label=cashpilot.runtime=existing-docker') do docker rm -f %i"#
+            r#"for /f "tokens=*" %i in ('docker ps -aq --filter label^=cashpilot.runtime^=existing-docker') do docker rm -f %i"#
         }
         TargetOs::MacOs | TargetOs::Linux => {
             "docker rm -f $(docker ps -aq --filter label=cashpilot.runtime=existing-docker)"
@@ -749,45 +749,61 @@ pub fn run_uninstall(
     let mut report = UninstallReport::default();
 
     // 1. Stop and uninstall background helper.
+    //    Decide whether shutdown is confirmed from `status()` after `stop()` (as Go does),
+    //    rather than trusting `stop()`'s localized error text when the service is already stopped.
+    //    When `stop()` succeeded and the helper is still winding down (e.g. systemd `deactivating`),
+    //    poll `status()` up to the remaining `DEFAULT_STOP_TIMEOUT` deadline before deciding.
     let mut helper_shutdown_unconfirmed = false;
-    if let Err(err) = helper.stop() {
-        helper_shutdown_unconfirmed = true;
-        report
-            .failures
-            .push(format!("failed to stop background helper: {err}"));
-    }
-    match helper.status() {
+    let deadline = std::time::Instant::now() + crate::helper::DEFAULT_STOP_TIMEOUT;
+    let stop_err = helper
+        .stop_with_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+        .err();
+    let status_res = loop {
+        let now = std::time::Instant::now();
+        let remaining = deadline.saturating_duration_since(now);
+        match helper.status_with_timeout(remaining) {
+            Ok(st) if !st.running => break Ok(st),
+            Ok(st) => {
+                if stop_err.is_some() || now >= deadline {
+                    break Ok(st);
+                }
+                let sleep_for = crate::helper::DEFAULT_STOP_POLL.min(remaining);
+                if sleep_for.is_zero() {
+                    break Ok(st);
+                }
+                std::thread::sleep(sleep_for);
+            }
+            Err(e) => break Err(e),
+        }
+    };
+    match status_res {
         Err(err) => {
             helper_shutdown_unconfirmed = true;
+            if let Some(se) = stop_err {
+                report
+                    .failures
+                    .push(format!("failed to stop background helper: {se}"));
+            }
             report
                 .failures
                 .push(format!("helper status check failed: {err}"));
         }
-        Ok(st) if !st.installed => {
-            if st.running {
-                helper_shutdown_unconfirmed = true;
-                report.failures.push(format!(
-                    "background helper ({}) is still running after stop",
-                    st.label
-                ));
-            } else {
-                report
-                    .lines
-                    .push("No background helper was registered.".to_owned());
-            }
-        }
-        Ok(st) if helper_shutdown_unconfirmed => {
-            report.failures.push(format!(
-                "kept background helper ({}) registration because stop failed",
-                st.label
-            ));
-        }
         Ok(st) if st.running => {
             helper_shutdown_unconfirmed = true;
+            if let Some(se) = stop_err {
+                report
+                    .failures
+                    .push(format!("failed to stop background helper: {se}"));
+            }
             report.failures.push(format!(
                 "background helper ({}) is still running after stop; keeping registration",
                 st.label
             ));
+        }
+        Ok(st) if !st.installed => {
+            report
+                .lines
+                .push("No background helper was registered.".to_owned());
         }
         Ok(st) => match helper.uninstall() {
             Ok(()) => report

@@ -996,7 +996,9 @@ fn windows_stop_verified_pid(
         (u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime);
     let create_time_ms = (filetime_100ns.saturating_sub(WINDOWS_EPOCH_DIFF_100NS) / 10_000) as i64;
 
-    if exe_path != expected_exe || create_time_ms != expected_create_time_ms {
+    if !crate::takeover::same_path(&exe_path, expected_exe, crate::paths::TargetOs::Windows)
+        || create_time_ms != expected_create_time_ms
+    {
         unsafe { CloseHandle(handle) };
         return Ok(());
     }
@@ -1047,4 +1049,20 @@ fn windows_terminate_pid(pid: u32) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod windows_verified_kill_tests {
+    use super::*;
+
+    #[test]
+    fn r3_windows_verified_kill_skips_on_identity_mismatch() {
+        let own_pid = std::process::id();
+        // Mismatched expected_exe + create_time_ms must NOT terminate the current process.
+        let res = signal_verified_pid(own_pid, r"C:\NonExistent\other-process.exe", 1, true);
+        assert!(
+            res.is_ok(),
+            "identity mismatch must cleanly skip termination without error: {res:?}"
+        );
+    }
 }

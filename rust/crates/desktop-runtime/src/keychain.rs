@@ -327,10 +327,24 @@ impl fmt::Display for MasterKeyError {
 
 impl std::error::Error for MasterKeyError {}
 
-/// Inspect a Desktop SQLite database and return the first non-empty ciphertext value
-/// across all authoritative `ENCRYPTED_COLUMNS`, if any.
-pub fn first_db_ciphertext(db: &Connection) -> Result<Option<String>, rusqlite::Error> {
+/// Maximum number of stored ciphertexts sampled during master-key authentication (O4).
+/// A key passes if ANY sampled ciphertext authenticates; takeover refuses only if NONE do.
+pub const MAX_KEY_CHECK_SAMPLES: usize = 5;
+
+/// Inspect a Desktop SQLite database and collect up to `limit` non-empty ciphertext values
+/// across all authoritative `ENCRYPTED_COLUMNS`.
+pub fn collect_db_ciphertext_samples(
+    db: &Connection,
+    limit: usize,
+) -> Result<Vec<String>, rusqlite::Error> {
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+    let mut samples = Vec::new();
     for &col in ENCRYPTED_COLUMNS {
+        if samples.len() >= limit {
+            break;
+        }
         let table = col.table();
         let column = col.column();
         let table_exists: bool = db.query_row(
@@ -351,18 +365,25 @@ pub fn first_db_ciphertext(db: &Connection) -> Result<Option<String>, rusqlite::
         if !col_exists {
             continue;
         }
-        let sample: Option<String> = db.query_row(
-            &format!(
-                "SELECT {column} FROM {table} WHERE {column} IS NOT NULL AND trim({column}) != '' LIMIT 1"
-            ),
-            [],
-            |row| row.get(0),
-        ).ok();
-        if let Some(val) = sample {
-            return Ok(Some(val));
+        let remaining = limit - samples.len();
+        let mut stmt = db.prepare(&format!(
+            "SELECT {column} FROM {table} WHERE {column} IS NOT NULL AND trim({column}) != '' LIMIT {remaining}"
+        ))?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        for val in rows.flatten() {
+            samples.push(val);
+            if samples.len() >= limit {
+                break;
+            }
         }
     }
-    Ok(None)
+    Ok(samples)
+}
+
+/// Inspect a Desktop SQLite database and return the first non-empty ciphertext value
+/// across all authoritative `ENCRYPTED_COLUMNS`, if any.
+pub fn first_db_ciphertext(db: &Connection) -> Result<Option<String>, rusqlite::Error> {
+    Ok(collect_db_ciphertext_samples(db, 1)?.into_iter().next())
 }
 
 /// Inspect a Desktop SQLite database to determine whether ANY authoritative
@@ -371,27 +392,41 @@ pub fn db_has_ciphertext(db: &Connection) -> Result<bool, rusqlite::Error> {
     Ok(first_db_ciphertext(db)?.is_some())
 }
 
+/// Collect up to `MAX_KEY_CHECK_SAMPLES` non-empty ciphertexts across SQLite
+/// (`ENCRYPTED_COLUMNS`) and `<appDir>/native/state.json` (`envEnc`).
+pub fn collect_ciphertext_samples(
+    db: Option<&Connection>,
+    app_dir: &Path,
+) -> Result<Vec<String>, String> {
+    let mut samples = if let Some(conn) = db {
+        collect_db_ciphertext_samples(conn, MAX_KEY_CHECK_SAMPLES).map_err(|e| e.to_string())?
+    } else {
+        Vec::new()
+    };
+    if samples.len() < MAX_KEY_CHECK_SAMPLES
+        && let Some(reg) = crate::crypto::load_native_registry(app_dir)?
+    {
+        for entry in reg.entries.values() {
+            if let Some(enc) = entry.env_enc.as_deref()
+                && !enc.trim().is_empty()
+            {
+                samples.push(enc.to_owned());
+                if samples.len() >= MAX_KEY_CHECK_SAMPLES {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(samples)
+}
+
 /// Return the first non-empty ciphertext across SQLite (`ENCRYPTED_COLUMNS`)
 /// and `<appDir>/native/state.json` (`envEnc`).
 pub fn first_ciphertext_sample(
     db: Option<&Connection>,
     app_dir: &Path,
 ) -> Result<Option<String>, String> {
-    if let Some(conn) = db
-        && let Some(sample) = first_db_ciphertext(conn).map_err(|e| e.to_string())?
-    {
-        return Ok(Some(sample));
-    }
-    if let Some(reg) = crate::crypto::load_native_registry(app_dir)? {
-        for entry in reg.entries.values() {
-            if let Some(enc) = entry.env_enc.as_deref()
-                && !enc.trim().is_empty()
-            {
-                return Ok(Some(enc.to_owned()));
-            }
-        }
-    }
-    Ok(None)
+    Ok(collect_ciphertext_samples(db, app_dir)?.into_iter().next())
 }
 
 /// Combined ciphertext detector across BOTH SQLite (`ENCRYPTED_COLUMNS`) AND
@@ -437,10 +472,10 @@ pub fn resolve_master_key_verified(
     db: Option<&Connection>,
     allow_mint: bool,
 ) -> Result<ResolvedMasterKey, MasterKeyError> {
-    let sample = first_ciphertext_sample(db, app_dir)
+    let samples = collect_ciphertext_samples(db, app_dir)
         .map_err(|e| MasterKeyError::RefusedNoMint { reason: e })?;
-    let has_ct = sample.is_some();
-    resolve_master_key_with_sample(backend, app_dir, has_ct, sample.as_deref(), allow_mint)
+    let has_ct = !samples.is_empty();
+    resolve_master_key_with_samples(backend, app_dir, has_ct, &samples, allow_mint)
 }
 
 /// Shared read-only preflight check for both `takeover::run` and `upgrade::run_preflight`.
@@ -453,12 +488,21 @@ pub fn preflight_master_key(
     has_ciphertext: bool,
     sample_ciphertext: Option<&str>,
 ) -> Result<(), MasterKeyError> {
-    match resolve_master_key_with_sample(backend, app_dir, has_ciphertext, sample_ciphertext, false)
-    {
+    let samples: Vec<String> = sample_ciphertext.map(str::to_owned).into_iter().collect();
+    preflight_master_key_with_samples(backend, app_dir, has_ciphertext, &samples)
+}
+
+/// Multi-sample variant of [`preflight_master_key`] (O4): passes if ANY sampled
+/// ciphertext authenticates with the stored key; refuses only if NONE do.
+pub fn preflight_master_key_with_samples(
+    backend: &dyn KeychainBackend,
+    app_dir: &Path,
+    has_ciphertext: bool,
+    samples: &[String],
+) -> Result<(), MasterKeyError> {
+    match resolve_master_key_with_samples(backend, app_dir, has_ciphertext, samples, false) {
         Ok(_) => Ok(()),
-        Err(MasterKeyError::RefusedNoMint { .. })
-            if !has_ciphertext && sample_ciphertext.is_none() =>
-        {
+        Err(MasterKeyError::RefusedNoMint { .. }) if !has_ciphertext && samples.is_empty() => {
             Ok(())
         }
         Err(err) => Err(err),
@@ -472,13 +516,24 @@ pub fn resolve_master_key_with_sample(
     sample_ciphertext: Option<&str>,
     allow_mint: bool,
 ) -> Result<ResolvedMasterKey, MasterKeyError> {
+    let samples: Vec<String> = sample_ciphertext.map(str::to_owned).into_iter().collect();
+    resolve_master_key_with_samples(backend, app_dir, has_ciphertext, &samples, allow_mint)
+}
+
+pub fn resolve_master_key_with_samples(
+    backend: &dyn KeychainBackend,
+    app_dir: &Path,
+    has_ciphertext: bool,
+    samples: &[String],
+    allow_mint: bool,
+) -> Result<ResolvedMasterKey, MasterKeyError> {
     let mut kc_auth_failed = false;
     let kc_err = match backend.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY) {
         Ok(secret) if !secret.expose().trim().is_empty() => {
             let key = MasterKey::from_base64(secret.expose())
                 .map_err(|e| MasterKeyError::MalformedKey(e.to_string()))?;
-            if let Some(ct) = sample_ciphertext {
-                if key.decrypt(ct).is_ok() {
+            if !samples.is_empty() {
+                if samples.iter().any(|ct| key.decrypt(ct).is_ok()) {
                     return Ok(ResolvedMasterKey {
                         key,
                         origin: KeyOrigin::Keychain,
@@ -504,8 +559,8 @@ pub fn resolve_master_key_with_sample(
         Ok(raw) if !raw.trim().is_empty() => {
             let key = MasterKey::from_base64(&raw)
                 .map_err(|e| MasterKeyError::MalformedKey(e.to_string()))?;
-            if let Some(ct) = sample_ciphertext {
-                if key.decrypt(ct).is_ok() {
+            if !samples.is_empty() {
+                if samples.iter().any(|ct| key.decrypt(ct).is_ok()) {
                     return Ok(ResolvedMasterKey {
                         key,
                         origin: KeyOrigin::FallbackFile,
@@ -547,7 +602,7 @@ pub fn resolve_master_key_with_sample(
     }
 
     // No-mint rule: ciphertext present + unreadable/missing key -> ALWAYS refuse, NEVER mint.
-    if has_ciphertext || sample_ciphertext.is_some() {
+    if has_ciphertext || !samples.is_empty() {
         return Err(MasterKeyError::RefusedNoMint {
             reason: kc_err.to_string(),
         });
