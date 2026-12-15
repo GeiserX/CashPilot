@@ -198,10 +198,29 @@ worker_digest=$(docker_local run --rm --pull=never --network=none --user 1000:0 
     --entrypoint /app/cashpilot-worker cashpilot-rust-worker:disposable policy digest)
 docker_local volume create "cashpilot-smoke-proxy-${$}" >/dev/null
 proxy_vol="cashpilot-smoke-proxy-${$}"
-# Run the real entrypoint (no docker.sock, so sockguard itself exits after entrypoint writes policy.digest).
-docker_local run --rm --pull=never --network=none \
+# Run the real proxy container with a live upstream socket so sockguard starts
+# cleanly, assert proxy health via its verify subcommand (no `|| true`), and
+# then assert /run/cashpilot-docker/policy.digest matches the worker digest.
+proxy_cid=$(docker_local run -d --pull=never --network=none \
+    -v /var/run/docker.sock:/var/run/docker.sock:ro \
     -v "${proxy_vol}:/run/cashpilot-docker" \
-    cashpilot-rust-socket-proxy:disposable >/dev/null 2>&1 || true
+    cashpilot-rust-socket-proxy:disposable)
+proxy_ready=0
+for _ in $(seq 1 30); do
+    if docker_local exec "$proxy_cid" /usr/local/bin/cashpilot-socket-proxy verify >/dev/null 2>&1; then
+        proxy_ready=1
+        break
+    fi
+    sleep 0.2
+done
+if [[ $proxy_ready -ne 1 ]]; then
+    docker_local logs "$proxy_cid" >&2 || true
+    docker_local rm -f "$proxy_cid" >/dev/null 2>&1 || true
+    docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
+    echo "socket-proxy failed health check (cashpilot-socket-proxy verify)" >&2
+    exit 1
+fi
+docker_local rm -f "$proxy_cid" >/dev/null 2>&1 || true
 written_digest=$(docker_local run --rm --pull=never --network=none \
     -v "${proxy_vol}:/run/cashpilot-docker:ro" \
     --entrypoint /bin/cat cashpilot-rust-socket-proxy:disposable /run/cashpilot-docker/policy.digest)

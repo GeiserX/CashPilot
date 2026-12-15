@@ -1,26 +1,38 @@
 use cashpilot_socket_proxy::{
     CliMode, DEFAULT_SOCKGUARD_BIN, LaunchConfig, SOCKGUARD_BIND_MOUNTS_ENV, parse_cli_mode,
-    prepare_with_args,
+    prepare_with_args, remove_digest_marker, validate_and_publish,
 };
 use std::{
     env,
+    path::Path,
     process::{Command, ExitCode},
 };
 
 #[cfg(unix)]
-fn exec_command(cmd: &mut Command) -> ExitCode {
+fn exec_command(cmd: &mut Command, digest_to_clean: Option<&Path>) -> ExitCode {
     use std::os::unix::process::CommandExt;
     let err = cmd.exec();
+    if let Some(path) = digest_to_clean {
+        remove_digest_marker(path);
+    }
     eprintln!("failed to exec {:?}: {err}", cmd.get_program());
     ExitCode::FAILURE
 }
 
 #[cfg(not(unix))]
-fn exec_command(cmd: &mut Command) -> ExitCode {
+fn exec_command(cmd: &mut Command, digest_to_clean: Option<&Path>) -> ExitCode {
     match cmd.status() {
         Ok(status) if status.success() => ExitCode::SUCCESS,
-        Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
+        Ok(status) => {
+            if let Some(path) = digest_to_clean {
+                remove_digest_marker(path);
+            }
+            ExitCode::from(status.code().unwrap_or(1) as u8)
+        }
         Err(err) => {
+            if let Some(path) = digest_to_clean {
+                remove_digest_marker(path);
+            }
             eprintln!("failed to run {:?}: {err}", cmd.get_program());
             ExitCode::FAILURE
         }
@@ -37,7 +49,7 @@ fn main() -> ExitCode {
     if parse_cli_mode(&args) == Ok(CliMode::Verify) {
         let mut cmd = Command::new(DEFAULT_SOCKGUARD_BIN);
         cmd.arg("verify");
-        return exec_command(&mut cmd);
+        return exec_command(&mut cmd, None);
     }
 
     let config = LaunchConfig::from_env();
@@ -49,6 +61,11 @@ fn main() -> ExitCode {
         }
     };
 
+    if let Err(err) = validate_and_publish(&launch, &config.env_vars) {
+        eprintln!("cashpilot-socket-proxy: {err}");
+        return ExitCode::FAILURE;
+    }
+
     for line in &launch.log_lines {
         eprintln!("{line}");
     }
@@ -56,5 +73,5 @@ fn main() -> ExitCode {
     let mut cmd = Command::new(&launch.bin);
     cmd.args(&launch.args);
     cmd.env(SOCKGUARD_BIND_MOUNTS_ENV, &launch.allowed_bind_mounts);
-    exec_command(&mut cmd)
+    exec_command(&mut cmd, Some(&launch.runtime_digest_path))
 }

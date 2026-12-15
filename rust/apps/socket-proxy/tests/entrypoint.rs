@@ -4,9 +4,21 @@ use cashpilot_socket_policy::{
 use cashpilot_socket_proxy::{
     BIND_MOUNTS_UNSET, COMPOSE_DIR_UNSET, CliMode, LaunchConfig, SOCKGUARD_BIND_MOUNTS_ENV,
     UNRAID_POST_ARGS_HINT, build_allowed_bind_mounts, parse_cli_mode, prepare, prepare_with_args,
-    refuse_with_custom_policy_using, reject_sockguard_env, validate_bind_mount,
+    refuse_with_custom_policy_using, reject_sockguard_env, remove_digest_marker,
+    validate_and_publish, validate_bind_mount,
 };
 use std::path::PathBuf;
+
+fn write_stub_sockguard(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
+    let path = dir.join(name);
+    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    path
+}
 
 fn write_valid_policy_files(dir: &std::path::Path) -> (PathBuf, PathBuf, String) {
     let policy_path = dir.join("sockguard.yaml");
@@ -159,11 +171,12 @@ fn d2_allows_upstream_socket_log_level_and_equal_bind_mounts_refuses_unequal() {
     let (policy_path, baked_digest_path, want_digest) = write_valid_policy_files(dir.path());
     let runtime_digest = dir.path().join("run/policy.digest");
 
+    let stub = write_stub_sockguard(dir.path(), "sockguard-ok", "exit 0");
     let cfg_allowed = LaunchConfig {
         baked_digest_path: baked_digest_path.clone(),
         runtime_digest_path: runtime_digest.clone(),
         policy_path: policy_path.clone(),
-        sockguard_bin: PathBuf::from("/sockguard"),
+        sockguard_bin: stub,
         env_vars: vec![
             (
                 "SOCKGUARD_UPSTREAM_SOCKET".to_owned(),
@@ -182,6 +195,10 @@ fn d2_allows_upstream_socket_log_level_and_equal_bind_mounts_refuses_unequal() {
     };
     let launch = prepare(&cfg_allowed).expect("allowed SOCKGUARD_* vars should start");
     assert_eq!(launch.policy_digest, want_digest);
+    // P1-6: digest is not written until validate_and_publish succeeds.
+    assert!(!runtime_digest.exists());
+    validate_and_publish(&launch, &cfg_allowed.env_vars)
+        .expect("validate_and_publish should succeed");
     assert_eq!(
         std::fs::read_to_string(&runtime_digest).unwrap().trim(),
         want_digest
@@ -301,13 +318,14 @@ fn f5_unset_compose_dir_always_uses_deny_placeholder_and_explicit_dir_is_honored
     let (policy_path, baked_digest_path, want_digest) = write_valid_policy_files(dir.path());
     let runtime_digest = dir.path().join("run/policy.digest");
 
+    let stub = write_stub_sockguard(dir.path(), "sockguard-ok", "exit 0");
     // F5: when CASHPILOT_COMPOSE_DIR is unset/empty (e.g. Umbrel), never
     // auto-detect compose working_dir; always use COMPOSE_DIR_UNSET.
     let cfg_unset = LaunchConfig {
         baked_digest_path: baked_digest_path.clone(),
         runtime_digest_path: runtime_digest.clone(),
         policy_path: policy_path.clone(),
-        sockguard_bin: PathBuf::from("/sockguard"),
+        sockguard_bin: stub,
         env_vars: vec![
             ("CASHPILOT_COMPOSE_DIR".to_owned(), "".to_owned()),
             ("CASHPILOT_PROXY_BIND_MOUNTS".to_owned(), "".to_owned()),
@@ -319,6 +337,8 @@ fn f5_unset_compose_dir_always_uses_deny_placeholder_and_explicit_dir_is_honored
         format!("{COMPOSE_DIR_UNSET},{BIND_MOUNTS_UNSET}")
     );
     assert_eq!(launch_unset.policy_digest, want_digest);
+    validate_and_publish(&launch_unset, &cfg_unset.env_vars)
+        .expect("validate_and_publish should succeed");
     assert_eq!(
         read_digest_file(&runtime_digest).unwrap().as_deref(),
         Some(want_digest.as_str())
@@ -386,4 +406,138 @@ fn item_5_refusal_removes_stale_digest_and_surfaces_marker_write_failure() {
         err_blocked.contains("failed to record \"custom policy\""),
         "marker write failure must be surfaced, got: {err_blocked}"
     );
+}
+
+#[test]
+fn p1_5_accepts_saved_unraid_3x_lone_bind_placeholder_as_unset() {
+    let dir = tempfile::tempdir().unwrap();
+    let (policy_path, baked_digest_path, want_digest) = write_valid_policy_files(dir.path());
+    let runtime_digest = dir.path().join("run/policy.digest");
+    let stub = write_stub_sockguard(dir.path(), "sockguard-ok", "exit 0");
+
+    // Replay the saved 3.x Unraid XML environment (82c82299:unraid/cashpilot-socket-proxy.xml:41):
+    // SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS=/dev/null/cashpilot-bind-mounts-unset
+    let cfg_unraid_3x = LaunchConfig {
+        baked_digest_path: baked_digest_path.clone(),
+        runtime_digest_path: runtime_digest.clone(),
+        policy_path: policy_path.clone(),
+        sockguard_bin: stub.clone(),
+        env_vars: vec![(
+            SOCKGUARD_BIND_MOUNTS_ENV.to_owned(),
+            BIND_MOUNTS_UNSET.to_owned(),
+        )],
+    };
+    let launch = prepare(&cfg_unraid_3x)
+        .expect("saved 3.x Unraid lone bind placeholder must be accepted when no user binds set");
+    assert_eq!(
+        launch.allowed_bind_mounts,
+        format!("{COMPOSE_DIR_UNSET},{BIND_MOUNTS_UNSET}")
+    );
+    assert_eq!(launch.policy_digest, want_digest);
+    validate_and_publish(&launch, &cfg_unraid_3x.env_vars).unwrap();
+    assert_eq!(
+        read_digest_file(&runtime_digest).unwrap().as_deref(),
+        Some(want_digest.as_str())
+    );
+
+    // When user paths ARE configured, the legacy lone placeholder is still refused.
+    let cfg_conflict = LaunchConfig {
+        env_vars: vec![
+            (
+                SOCKGUARD_BIND_MOUNTS_ENV.to_owned(),
+                BIND_MOUNTS_UNSET.to_owned(),
+            ),
+            (
+                "CASHPILOT_PROXY_BIND_MOUNTS".to_owned(),
+                "/mnt/user/storj".to_owned(),
+            ),
+        ],
+        ..cfg_unraid_3x
+    };
+    assert!(prepare(&cfg_conflict).is_err());
+}
+
+#[test]
+fn p1_6_sockguard_receives_private_verified_copy_and_no_digest_on_failed_validate_or_exec() {
+    let dir = tempfile::tempdir().unwrap();
+    let (policy_path, baked_digest_path, want_digest) = write_valid_policy_files(dir.path());
+    let runtime_digest = dir.path().join("run/policy.digest");
+
+    // Seed a stale digest to prove prepare() clears it before validation.
+    write_digest_file(&runtime_digest, &want_digest).unwrap();
+
+    let stub_fail = write_stub_sockguard(
+        dir.path(),
+        "sockguard-fail",
+        "echo 'invalid log level' >&2; exit 2",
+    );
+    let cfg_fail = LaunchConfig {
+        baked_digest_path: baked_digest_path.clone(),
+        runtime_digest_path: runtime_digest.clone(),
+        policy_path: policy_path.clone(),
+        sockguard_bin: stub_fail,
+        env_vars: vec![("SOCKGUARD_LOG_LEVEL".to_owned(), "bogus".to_owned())],
+    };
+    let launch = prepare(&cfg_fail).expect("prepare should succeed");
+    assert!(
+        !runtime_digest.exists(),
+        "prepare() must clear stale digest and not write a new one before validation"
+    );
+    assert_ne!(
+        launch.verified_policy_path, policy_path,
+        "sockguard must receive a private copy, not the original policy_path"
+    );
+    assert_eq!(
+        launch.args,
+        vec![
+            "serve".to_owned(),
+            "--config".to_owned(),
+            launch.verified_policy_path.display().to_string(),
+        ]
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&launch.verified_policy_path)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o400, "private verified policy copy must be 0400");
+    }
+
+    // Mutate the original policy_path AFTER verification; the private copy must stay intact.
+    let expected_bytes = policy(Profile::Default).unwrap();
+    std::fs::write(&policy_path, "tampered: true\n").unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&launch.verified_policy_path).unwrap(),
+        expected_bytes
+    );
+
+    // Failed sockguard validation must NOT write policy.digest.
+    let err = validate_and_publish(&launch, &cfg_fail.env_vars).unwrap_err();
+    assert!(err.contains("invalid log level"), "got: {err}");
+    assert!(
+        !runtime_digest.exists(),
+        "failed sockguard validation must leave no policy.digest"
+    );
+
+    // Nonexistent sockguard binary (failed spawn/exec) must also leave no policy.digest.
+    let cfg_missing = LaunchConfig {
+        baked_digest_path,
+        runtime_digest_path: runtime_digest.clone(),
+        policy_path: launch.verified_policy_path.clone(),
+        sockguard_bin: dir.path().join("no-such-sockguard"),
+        env_vars: vec![],
+    };
+    let launch_missing = prepare(&cfg_missing).expect("prepare against verified copy");
+    let err_missing = validate_and_publish(&launch_missing, &[]).unwrap_err();
+    assert!(err_missing.contains("failed to run"), "got: {err_missing}");
+    assert!(!runtime_digest.exists());
+
+    // Direct cleanup helper removes any digest marker on exec failure.
+    write_digest_file(&runtime_digest, &want_digest).unwrap();
+    assert!(runtime_digest.exists());
+    remove_digest_marker(&runtime_digest);
+    assert!(!runtime_digest.exists());
 }

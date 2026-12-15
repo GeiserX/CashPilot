@@ -18,8 +18,13 @@ use cashpilot_socket_policy::{
 };
 use std::{
     env, fs,
+    io::Write,
     path::{Path, PathBuf},
+    process::Command,
+    sync::atomic::{AtomicU64, Ordering},
 };
+
+static VERIFIED_POLICY_SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub const COMPOSE_DIR_UNSET: &str = "/dev/null/cashpilot-compose-dir-unset";
 pub const BIND_MOUNTS_UNSET: &str = "/dev/null/cashpilot-bind-mounts-unset";
@@ -198,9 +203,126 @@ impl LaunchConfig {
 pub struct PreparedLaunch {
     pub bin: PathBuf,
     pub args: Vec<String>,
+    pub verified_policy_path: PathBuf,
+    pub runtime_digest_path: PathBuf,
     pub allowed_bind_mounts: String,
     pub policy_digest: String,
     pub log_lines: Vec<String>,
+}
+
+/// Write verified policy bytes to a fresh private 0400 file inside a 0700
+/// directory so sockguard never reopens the original `policy_path` (P1-6).
+fn write_verified_policy_copy(
+    runtime_digest_path: &Path,
+    policy_bytes: &[u8],
+) -> std::io::Result<PathBuf> {
+    let base_dir = runtime_digest_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+        .unwrap_or_else(env::temp_dir);
+    let private_dir = base_dir.join(".sockguard-verified");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        if !private_dir.exists() {
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&private_dir)?;
+        }
+        fs::set_permissions(&private_dir, fs::Permissions::from_mode(0o700))?;
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir_all(&private_dir)?;
+    }
+
+    let pid = std::process::id();
+    for _ in 0..32 {
+        let seq = VERIFIED_POLICY_SEQ.fetch_add(1, Ordering::Relaxed);
+        let path = private_dir.join(format!("sockguard-{pid}-{seq}.yaml"));
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        match opts.open(&path) {
+            Ok(mut file) => {
+                file.write_all(policy_bytes)?;
+                file.sync_all()?;
+                drop(file);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    fs::set_permissions(&path, fs::Permissions::from_mode(0o400))?;
+                }
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "failed to allocate unique private verified policy path",
+    ))
+}
+
+/// Remove any runtime digest marker (used when validation or exec fails so a
+/// stale or premature digest can never survive a failed startup).
+pub fn remove_digest_marker(digest_path: &Path) {
+    let _ = fs::remove_file(digest_path);
+}
+
+/// Validate the private verified policy with sockguard itself and publish
+/// `policy.digest` only after validation succeeds (P1-6).
+pub fn validate_and_publish(
+    launch: &PreparedLaunch,
+    env_vars: &[(String, String)],
+) -> Result<(), String> {
+    let mut cmd = Command::new(&launch.bin);
+    cmd.args([
+        "validate",
+        "--strict",
+        "--config",
+        &launch.verified_policy_path.display().to_string(),
+    ]);
+    cmd.env(SOCKGUARD_BIND_MOUNTS_ENV, &launch.allowed_bind_mounts);
+    for (k, v) in env_vars {
+        if ALLOWED_SOCKGUARD_ENV.contains(&k.as_str()) {
+            cmd.env(k, v);
+        }
+    }
+    let output = cmd.output().map_err(|e| {
+        remove_digest_marker(&launch.runtime_digest_path);
+        format!("failed to run {:?} validate: {e}", launch.bin.display())
+    })?;
+    if !output.status.success() {
+        remove_digest_marker(&launch.runtime_digest_path);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        return Err(format!(
+            "sockguard config validation failed ({}): {}{}",
+            output.status,
+            stderr.trim(),
+            if stdout.trim().is_empty() {
+                String::new()
+            } else {
+                format!(" {}", stdout.trim())
+            }
+        ));
+    }
+
+    write_digest_file(&launch.runtime_digest_path, &launch.policy_digest).map_err(|e| {
+        remove_digest_marker(&launch.runtime_digest_path);
+        format!(
+            "failed to write {}: {e}",
+            launch.runtime_digest_path.display()
+        )
+    })
 }
 
 /// Remove any stale baked digest first so it can never survive a refusal even
@@ -334,10 +456,14 @@ pub fn prepare_with_args(
         }
     };
 
-    // D2: accept SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS
-    // only when it equals the exact value computed by the proxy.
+    // D2 + P1-5: accept SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS
+    // when it equals the exact value computed by the proxy, OR when it is the
+    // saved 3.x Unraid template's lone unset placeholder and no user bind paths
+    // are configured.
+    let default_unset = format!("{COMPOSE_DIR_UNSET},{BIND_MOUNTS_UNSET}");
     if let Some(existing) = config.env_get(SOCKGUARD_BIND_MOUNTS_ENV)
         && existing != allowed_bind_mounts
+        && !(existing == BIND_MOUNTS_UNSET && allowed_bind_mounts == default_unset)
     {
         return Err(refuse_with_custom_policy(
             &config.runtime_digest_path,
@@ -349,20 +475,24 @@ pub fn prepare_with_args(
         ));
     }
 
-    write_digest_file(&config.runtime_digest_path, &actual_digest).map_err(|e| {
-        format!(
-            "failed to write {}: {e}",
-            config.runtime_digest_path.display()
-        )
-    })?;
+    // P1-6: clear any stale digest before validation/startup; digest is only
+    // published by `validate_and_publish` after sockguard validates the private
+    // verified copy.
+    remove_digest_marker(&config.runtime_digest_path);
+
+    let verified_policy_path =
+        write_verified_policy_copy(&config.runtime_digest_path, policy_text.as_bytes())
+            .map_err(|e| format!("failed to write private verified policy copy: {e}"))?;
 
     Ok(PreparedLaunch {
         bin: config.sockguard_bin.clone(),
         args: vec![
             "serve".to_owned(),
             "--config".to_owned(),
-            config.policy_path.display().to_string(),
+            verified_policy_path.display().to_string(),
         ],
+        verified_policy_path,
+        runtime_digest_path: config.runtime_digest_path.clone(),
         allowed_bind_mounts,
         policy_digest: actual_digest,
         log_lines,
