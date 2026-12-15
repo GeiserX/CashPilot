@@ -3038,9 +3038,18 @@ fn go_240_fixture_takeover_preflight_migrate_reopen_and_restore() {
     let restored_dir = TempDir::new().unwrap();
     let restored_db = restored_dir.path().join(DATABASE_NAME);
     fs::copy(&backup_db, &restored_db).unwrap();
+    // L8: Compare the restored DB against the deterministic SHA-256 committed in this test
+    // (not just a copy of `fixture` against itself), so corruption or drift fails loudly.
+    const EXPECTED_GO_240_FIXTURE_SHA256: &str =
+        "9c643a26a78ec2034107bafb641556fd235bcef0b3edc31c206b3cff3b8c2e50";
+    let restored_bytes = fs::read(&restored_db).unwrap();
+    let restored_sha256 = format!("{:x}", Sha256::digest(&restored_bytes));
     assert_eq!(
-        fs::read(&restored_db).unwrap(),
-        fixture,
+        restored_sha256, EXPECTED_GO_240_FIXTURE_SHA256,
+        "restored pre-takeover DB must match the committed Go 2.4.0 fixture SHA-256"
+    );
+    assert_eq!(
+        restored_bytes, fixture,
         "restored pre-takeover DB must match original Go 2.4.0 fixture byte for byte"
     );
     let ro = rusqlite::Connection::open_with_flags(

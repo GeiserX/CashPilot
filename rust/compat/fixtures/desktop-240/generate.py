@@ -159,6 +159,25 @@ def main() -> None:
             if (data_dir / f"{DATABASE}{suffix}").exists():
                 raise RuntimeError(f"unexpected SQLite sidecar {DATABASE}{suffix} after Close()")
 
+        # L7: Pin the three wall-clock datetime('now') timestamps so regenerating
+        # the fixture is byte-for-byte deterministic across runs.
+        pin_conn = sqlite3.connect(db_path)
+        try:
+            pin_conn.execute("PRAGMA journal_mode=DELETE")
+            pin_conn.execute(
+                "UPDATE obligation_anchors SET updated_at = '2026-01-01 00:00:00'"
+            )
+            pin_conn.execute(
+                "UPDATE service_details SET updated_at = '2026-01-01 00:00:00'"
+            )
+            pin_conn.commit()
+            pin_conn.execute("VACUUM")
+        finally:
+            pin_conn.close()
+        for suffix in ("-wal", "-shm", "-journal"):
+            if (data_dir / f"{DATABASE}{suffix}").exists():
+                raise RuntimeError(f"unexpected SQLite sidecar {DATABASE}{suffix} after pinning timestamps")
+
         conn = sqlite3.connect(db_path.as_uri() + "?mode=ro&immutable=1", uri=True)
         try:
             if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:

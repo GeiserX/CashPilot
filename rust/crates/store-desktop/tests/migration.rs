@@ -585,6 +585,27 @@ fn go_240_fixture_validates_migrates_and_preserves_obligation_clocks_and_late_sw
 #[test]
 fn go_240_mutated_obligation_anchors_and_late_sweep_are_refused() {
     let fixture = include_bytes!("../../../compat/fixtures/desktop-240/cashpilot-desktop.db");
+
+    // L2: Unmutated control so reverting the 2.4.0 schema fix makes this test go red
+    // instead of passing vacuously when everything is refused.
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_NAME);
+        std::fs::write(&path, fixture).unwrap();
+        let ro = Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .unwrap();
+        Store::validate_accounts_readonly(&ro)
+            .expect("unmutated Go 2.4.0 fixture control must pass readonly validation");
+        drop(ro);
+        Store::open_with_accounts(dir.path())
+            .expect("unmutated Go 2.4.0 fixture control must pass open_with_accounts")
+            .close()
+            .unwrap();
+    }
+
     let mutations = [
         (
             "extra_column",
