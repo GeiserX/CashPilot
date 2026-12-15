@@ -239,7 +239,7 @@ fn percent_encode_path_segment(input: &str) -> String {
         let safe = b.is_ascii_alphanumeric()
             || matches!(
                 b,
-                b'-' | b'_' | b'.' | b'~' | b'$' | b'&' | b'+' | b',' | b':' | b'=' | b'@'
+                b'-' | b'_' | b'.' | b'~' | b'$' | b'&' | b'+' | b':' | b'=' | b'@'
             );
         if safe {
             out.push(b as char);

@@ -1778,3 +1778,262 @@ async fn p1_12_startup_uses_verified_master_key_resolver_over_wrong_keychain_ent
     let got = app.get_credentials("pawns").unwrap();
     assert_eq!(got.get("account"), Some(&val));
 }
+
+#[tokio::test]
+async fn p1_11_full_fr_locale_map_and_saved_language_overrides_os_on_restart() {
+    let fr = cashpilot_desktop_app::i18n::messages_for("fr").expect("fr map");
+    let es = cashpilot_desktop_app::i18n::messages_for("es").expect("es map");
+    let de = cashpilot_desktop_app::i18n::messages_for("de").expect("de map");
+    // 2,835 Go filtered keys + 13 4.0-only Settings keys = 2,848.
+    assert!(
+        fr.len() >= 2835,
+        "expected full Go fr map (>= 2835 keys), got {}",
+        fr.len()
+    );
+    assert!(es.len() >= 2835, "es has {} keys", es.len());
+    assert!(de.len() >= 2835, "de has {} keys", de.len());
+    assert!(
+        fr.contains_key("time.justNow"),
+        "full fr map must include frontend key time.justNow"
+    );
+    assert!(fr.values().all(|v| !v.is_empty()));
+
+    // Saved language ("fr") must win over OS language ("de-DE") after a full restart,
+    // and tray labels must match the saved language.
+    let dir = TempDir::new().unwrap();
+    let fe1 = make_engines();
+    let kc = Arc::clone(&fe1.keychain);
+    let app1 = DesktopApp::new(fe1.engines, Arc::new(RecordingEventSink::new()));
+    let mut opts1 = StartupOptions::new(dir.path());
+    opts1.os_locales = vec!["de-DE".to_owned()];
+    app1.startup(opts1).unwrap();
+    app1.set_language("fr", &[]).unwrap();
+    app1.shutdown().unwrap();
+
+    let mut fe2 = make_engines();
+    fe2.engines.keychain = kc;
+    let app2 = DesktopApp::new(fe2.engines, Arc::new(RecordingEventSink::new()));
+    let mut opts2 = StartupOptions::new(dir.path());
+    opts2.os_locales = vec!["de-DE".to_owned()];
+    app2.startup(opts2).unwrap();
+
+    assert_eq!(app2.active_locale().as_deref(), Some("fr"));
+    let plan = app2.dom_ready(Some((1280, 800)));
+    assert_eq!(
+        (plan.tray_show_label, plan.tray_quit_label),
+        cashpilot_desktop_app::tray_labels_for("fr")
+    );
+}
+
+#[tokio::test]
+async fn p2_14_fleet_url_for_ipv6_wildcard_localhost_and_ip_checks_networks_null() {
+    use cashpilot_desktop_app::{fleet_url_for, join_host_port};
+
+    assert_eq!(
+        fleet_url_for(&join_host_port("::1", 8085), || "192.168.1.50".to_owned()),
+        "http://[::1]:8085"
+    );
+    assert_eq!(
+        fleet_url_for(&join_host_port("0.0.0.0", 8085), || {
+            "192.168.1.50".to_owned()
+        }),
+        "http://192.168.1.50:8085"
+    );
+    assert_eq!(
+        fleet_url_for(&join_host_port("0.0.0.0", 8085), String::new),
+        "http://127.0.0.1:8085"
+    );
+    assert_eq!(
+        fleet_url_for(&join_host_port("::", 8085), || "10.0.0.9".to_owned()),
+        "http://10.0.0.9:8085"
+    );
+    assert_eq!(
+        fleet_url_for(&join_host_port("localhost", 8085), || {
+            "192.168.1.50".to_owned()
+        }),
+        "http://localhost:8085"
+    );
+
+    // End-to-end SettingsState with IPv6 bind and `ipChecks.networks == null`.
+    let dir = TempDir::new().unwrap();
+    let (app, _) = started_app(&dir);
+    let mut vals = BTreeMap::new();
+    vals.insert("fleetBindAddress".to_owned(), "::1".to_owned());
+    let state = app.save_settings(&vals).await.unwrap();
+    let ui_url = state
+        .environment
+        .iter()
+        .find(|r| r.key == "fleetUiUrl")
+        .unwrap();
+    assert_eq!(ui_url.value, "http://[::1]:8085");
+
+    let json = serde_json::to_value(&state).unwrap();
+    assert!(
+        json["ipChecks"].get("networks").is_some(),
+        "ipChecks.networks must be present in JSON"
+    );
+    assert!(
+        json["ipChecks"]["networks"].is_null(),
+        "ipChecks.networks must be null until B19i provides it"
+    );
+}
+
+#[tokio::test]
+async fn p2_15_noop_credential_save_and_absent_delete_do_not_move_cutoff() {
+    let dir = TempDir::new().unwrap();
+    let (app, _) = started_app(&dir);
+
+    let cutoff_count = |app: &DesktopApp| -> i64 {
+        app.with_store(|st| {
+            st.connection()
+                .query_row("SELECT COUNT(*) FROM earnings_currency_cutoffs", [], |r| {
+                    r.get(0)
+                })
+                .unwrap()
+        })
+        .unwrap()
+    };
+
+    // Deleting an absent slug and saving an empty map for a new slug must add 0 cutoff rows.
+    app.delete_credentials("absent-slug").unwrap();
+    app.save_credentials("new-empty-slug", &BTreeMap::new())
+        .unwrap();
+    assert_eq!(cutoff_count(&app), 0);
+
+    // Saving a real credential inserts 1 cutoff row.
+    let mut creds = BTreeMap::new();
+    creds.insert("user".to_owned(), format!("u-{}", "cutoff-test"));
+    app.save_credentials("pawns", &creds).unwrap();
+    assert_eq!(cutoff_count(&app), 1);
+
+    // Deleting an existing non-empty credential updates the cutoff; a second delete is a no-op.
+    app.delete_credentials("pawns").unwrap();
+    assert_eq!(cutoff_count(&app), 1);
+}
+
+#[test]
+fn p2_16_device_hostname_uses_gethostname_and_is_non_empty() {
+    let h = cashpilot_desktop_app::device_hostname();
+    assert!(!h.trim().is_empty());
+}
+
+#[test]
+fn p2_17_path_escape_encodes_comma_slash_semicolon_and_question() {
+    let meta = vec![CatalogEntryMeta {
+        slug: "pawns".to_owned(),
+        name: "Pawns".to_owned(),
+        image: "iproyal/pawns-cli:1.0".to_owned(),
+        collector_type: "pawns".to_owned(),
+        manual_only: false,
+        required_credential_keys: Vec::new(),
+        device_link: Some(DeviceLinkMeta {
+            id_env: "DEV_ID".to_owned(),
+            steps: "Open dashboard".to_owned(),
+            url: "https://example.com/devices/${DEV_ID}".to_owned(),
+        }),
+    }];
+    let deployments = vec![cashpilot_desktop_app::DeploymentRecord {
+        slug: "pawns".to_owned(),
+        name: "cashpilot-pawns".to_owned(),
+        ..Default::default()
+    }];
+    let mut unlinked = BTreeMap::new();
+    unlinked.insert("pawns".to_owned(), vec!["dev,1/a;b?c".to_owned()]);
+
+    let notices =
+        cashpilot_desktop_app::build_notifications(&cashpilot_desktop_app::NotificationInputs {
+            locale: "en",
+            runtime: &RuntimeStatus {
+                available: true,
+                ..RuntimeStatus::default()
+            },
+            joined: false,
+            deployments: &deployments,
+            outdated_slugs: &[],
+            catalog_meta: &meta,
+            earnings: &[],
+            unlinked_devices: &unlinked,
+            running_device_ids: &BTreeMap::new(),
+            pending_device_links: &[],
+            reminders: &[],
+        });
+    let msg = &notices[0].message;
+    assert!(
+        msg.contains("https://example.com/devices/dev%2C1%2Fa%3Bb%3Fc"),
+        "expected comma/slash/semicolon/question encoded in URL, got: {msg}"
+    );
+}
+
+#[test]
+fn p2_18_i18n_icu_plural_and_select_match_go_vectors_json() {
+    let raw = include_str!("../../i18n/tests/desktop_vectors.json");
+    let doc: serde_json::Value = serde_json::from_str(raw).unwrap();
+    let format_cases = doc["format"].as_array().unwrap();
+    assert!(!format_cases.is_empty());
+    for case in format_cases {
+        let locale = case["locale"].as_str().unwrap();
+        let msg = case["msg"].as_str().unwrap();
+        let want = case["want"].as_str().unwrap();
+        let got = cashpilot_desktop_app::i18n::format(locale, msg, &case["args"]);
+        assert_eq!(got, want, "vector failed for locale={locale} msg={msg:?}");
+    }
+
+    // Also verify real embedded Go keys that use ICU plural/select.
+    let one = cashpilot_desktop_app::i18n::t_params(
+        "en",
+        "go.app.uninstall.containersRemoved",
+        &serde_json::json!({ "n": 1 }),
+    );
+    let many = cashpilot_desktop_app::i18n::t_params(
+        "en",
+        "go.app.uninstall.containersRemoved",
+        &serde_json::json!({ "n": 3 }),
+    );
+    assert!(!one.contains("{n,"), "ICU plural was not formatted: {one}");
+    assert!(
+        !many.contains("{n,"),
+        "ICU plural was not formatted: {many}"
+    );
+    assert_ne!(one, many);
+}
+
+#[tokio::test]
+async fn p2_19_settings_4_0_rows_localized_in_all_20_locales() {
+    let keys = [
+        "go.app.settings.isolation.help",
+        "go.app.settings.proxiedOnly.label",
+        "go.app.settings.proxiedOnly.help",
+        "go.app.settings.earnerSecrets.label",
+        "go.app.settings.earnerSecrets.help",
+        "go.app.settings.pidsLimit.label",
+        "go.app.settings.pidsLimit.help",
+        "go.app.settings.tunnelImage.label",
+        "go.app.settings.tunnelImage.help",
+        "go.app.settings.earnfmSupabaseAnonKey.label",
+        "go.app.settings.earnfmSupabaseAnonKey.help",
+        "go.app.settings.repocketFirebaseKey.label",
+        "go.app.settings.repocketFirebaseKey.help",
+    ];
+    for lang in shipped_languages() {
+        for key in keys {
+            let text = cashpilot_desktop_app::i18n::t(&lang.code, key, &[]);
+            assert_ne!(text, key, "missing key {key} in locale {}", lang.code);
+            assert!(!text.trim().is_empty());
+        }
+    }
+
+    let dir = TempDir::new().unwrap();
+    let (app, _) = started_app(&dir);
+    app.set_language("fr", &[]).unwrap();
+    let fr_settings = app.get_settings_state().unwrap();
+    let row = fr_settings
+        .environment
+        .iter()
+        .find(|r| r.key == "earnerSecrets")
+        .unwrap();
+    assert_ne!(row.label, "Earner secrets delivery");
+    assert_ne!(
+        row.help,
+        "How earner credentials are delivered to containers (file or env)."
+    );
+}

@@ -103,6 +103,15 @@ pub struct IpQualityListStatus {
     pub age_seconds: Option<i64>,
 }
 
+/// Network table status in `IpChecksView` (matches Go `activity.IPGeoStatus`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IpGeoStatus {
+    pub present: bool,
+    pub age_seconds: Option<i64>,
+    pub rows: Option<i64>,
+}
+
 /// IP checks card view in `SettingsState` (matches Go `IPChecksView`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +119,79 @@ pub struct IpChecksView {
     pub mode: String,
     #[serde(default)]
     pub lists: Vec<IpQualityListStatus>,
+    /// Populated by B19i; serialized as `null` until then.
+    pub networks: Option<IpGeoStatus>,
+}
+
+/// Join `host` and `port` into a host:port string, bracketing IPv6 literals
+/// (matching Go `net.JoinHostPort`).
+pub fn join_host_port(host: &str, port: u16) -> String {
+    let trimmed = host.trim();
+    if trimmed.contains(':') && !trimmed.starts_with('[') {
+        format!("[{trimmed}]:{port}")
+    } else {
+        format!("{trimmed}:{port}")
+    }
+}
+
+fn split_host_port(listen: &str) -> Option<(&str, &str)> {
+    if let Some(rest) = listen.strip_prefix('[') {
+        let (host, after) = rest.split_once("]:")?;
+        Some((host, after))
+    } else {
+        let (host, port) = listen.rsplit_once(':')?;
+        // Unbracketed IPv6 has more than one colon; reject as ambiguous.
+        if host.contains(':') {
+            return None;
+        }
+        Some((host, port))
+    }
+}
+
+fn is_wildcard_host(host: &str) -> bool {
+    let trimmed = host.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    trimmed
+        .parse::<IpAddr>()
+        .is_ok_and(|ip| ip.is_unspecified())
+}
+
+/// Format the URL workers should use for `CASHPILOT_UI_URL` from a listener
+/// `"host:port"` (matching Go `fleetURLFor`, `fleet_reach.go:83-95`):
+/// - swaps a wildcard host (`0.0.0.0`, `::`, `""`) for `lan_address()`, falling back to `127.0.0.1`;
+/// - brackets IPv6 literals via `net.JoinHostPort` semantics.
+pub fn fleet_url_for(listen: &str, lan_address: impl FnOnce() -> String) -> String {
+    let Some((host, port)) = split_host_port(listen) else {
+        return format!("http://{listen}");
+    };
+    let effective_host = if is_wildcard_host(host) {
+        let lan = lan_address();
+        if lan.trim().is_empty() {
+            "127.0.0.1".to_owned()
+        } else {
+            lan.trim().to_owned()
+        }
+    } else {
+        host.to_owned()
+    };
+    if effective_host.contains(':') && !effective_host.starts_with('[') {
+        format!("http://[{effective_host}]:{port}")
+    } else {
+        format!("http://{effective_host}:{port}")
+    }
+}
+
+/// Best-effort local LAN IP discovery matching Go `firstLANAddress` (`fleet_server.go:569`).
+pub fn first_lan_address() -> String {
+    if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0")
+        && sock.connect("8.8.8.8:80").is_ok()
+        && let Ok(local) = sock.local_addr()
+    {
+        return local.ip().to_string();
+    }
+    String::new()
 }
 
 /// Snapshot returned by `GetSettingsState` and `SaveSettings` (matches Go `SettingsState`).
@@ -599,7 +681,7 @@ pub fn build_env_settings(
             source: src_cfg.clone(),
             secret: false,
             read_only: false,
-            help: "Keep earners off the local network (auto, on, or off).".to_owned(),
+            help: i18n::t(locale, "go.app.settings.isolation.help", &[]),
         },
         EnvSetting {
             key: "miners".to_owned(),
@@ -657,16 +739,16 @@ pub fn build_env_settings(
         // Six §3.7 advanced settings carried over from environment into config.json.
         EnvSetting {
             key: "proxiedOnly".to_owned(),
-            label: "Only proxied earners".to_owned(),
+            label: i18n::t(locale, "go.app.settings.proxiedOnly.label", &[]),
             value: cfg.proxied_only.unwrap_or(false).to_string(),
             source: src_cfg.clone(),
             secret: false,
             read_only: false,
-            help: "Refuse to start earners on this computer's direct IP.".to_owned(),
+            help: i18n::t(locale, "go.app.settings.proxiedOnly.help", &[]),
         },
         EnvSetting {
             key: "earnerSecrets".to_owned(),
-            label: "Earner secrets delivery".to_owned(),
+            label: i18n::t(locale, "go.app.settings.earnerSecrets.label", &[]),
             value: cfg
                 .earner_secrets
                 .clone()
@@ -674,11 +756,11 @@ pub fn build_env_settings(
             source: src_cfg.clone(),
             secret: false,
             read_only: false,
-            help: "How earner credentials are delivered to containers (file or env).".to_owned(),
+            help: i18n::t(locale, "go.app.settings.earnerSecrets.help", &[]),
         },
         EnvSetting {
             key: "pidsLimit".to_owned(),
-            label: "Container process limit".to_owned(),
+            label: i18n::t(locale, "go.app.settings.pidsLimit.label", &[]),
             value: cfg
                 .pids_limit
                 .map(|n| n.to_string())
@@ -686,20 +768,20 @@ pub fn build_env_settings(
             source: src_cfg.clone(),
             secret: false,
             read_only: false,
-            help: "Maximum process count per earner container.".to_owned(),
+            help: i18n::t(locale, "go.app.settings.pidsLimit.help", &[]),
         },
         EnvSetting {
             key: "tunnelImage".to_owned(),
-            label: "Proxy tunnel image".to_owned(),
+            label: i18n::t(locale, "go.app.settings.tunnelImage.label", &[]),
             value: cfg.tunnel_image.clone().unwrap_or_default(),
             source: src_cfg.clone(),
             secret: false,
             read_only: false,
-            help: "Override container image for proxy tunnel sidecars.".to_owned(),
+            help: i18n::t(locale, "go.app.settings.tunnelImage.help", &[]),
         },
         EnvSetting {
             key: "earnfmSupabaseAnonKey".to_owned(),
-            label: "EarnFM collector key".to_owned(),
+            label: i18n::t(locale, "go.app.settings.earnfmSupabaseAnonKey.label", &[]),
             value: cfg
                 .collector_keys
                 .earnfm_supabase_anon_key
@@ -708,11 +790,11 @@ pub fn build_env_settings(
             source: src_cfg.clone(),
             secret: true,
             read_only: false,
-            help: "Optional override key for the EarnFM balance collector.".to_owned(),
+            help: i18n::t(locale, "go.app.settings.earnfmSupabaseAnonKey.help", &[]),
         },
         EnvSetting {
             key: "repocketFirebaseKey".to_owned(),
-            label: "Repocket collector key".to_owned(),
+            label: i18n::t(locale, "go.app.settings.repocketFirebaseKey.label", &[]),
             value: cfg
                 .collector_keys
                 .repocket_firebase_key
@@ -721,7 +803,7 @@ pub fn build_env_settings(
             source: src_cfg,
             secret: true,
             read_only: false,
-            help: "Optional override key for the Repocket balance collector.".to_owned(),
+            help: i18n::t(locale, "go.app.settings.repocketFirebaseKey.help", &[]),
         },
     ]
 }

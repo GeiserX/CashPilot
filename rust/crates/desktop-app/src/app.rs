@@ -16,7 +16,8 @@ use crate::logs::{DEFAULT_LOG_CAP_BYTES, RotatingLogWriter, ensure_logs_dir, log
 use crate::notifications::{Notification, NotificationInputs, build_notifications};
 use crate::settings::{
     CollectorSetting, IpChecksView, SettingsState, apply_settings, build_env_settings,
-    effective_ip_checks_mode, inspect_ip_quality_lists, supported_currencies, validate_server_url,
+    effective_ip_checks_mode, first_lan_address, fleet_url_for, inspect_ip_quality_lists,
+    join_host_port, supported_currencies, validate_server_url,
 };
 use crate::state::{
     AppState, DeploymentRecord, EarningsRecord, EarningsSummary, PendingDeviceLink, ReminderItem,
@@ -154,35 +155,15 @@ impl StartupOptions {
 }
 
 /// Return this machine's hostname matching Go `runtime.DeviceHostname()`
-/// (`internal/runtime/runtime.go:1629`): OS hostname, else `"desktop"`.
+/// (`internal/runtime/runtime.go:1629`): OS `gethostname()`, else `"desktop"`.
 pub fn device_hostname() -> String {
-    if let Ok(raw) = std::env::var("HOSTNAME") {
-        let trimmed = raw.trim();
-        if !trimmed.is_empty() {
-            return trimmed.to_owned();
-        }
+    let raw = gethostname::gethostname();
+    let trimmed = raw.to_string_lossy().trim().to_owned();
+    if trimmed.is_empty() {
+        "desktop".to_owned()
+    } else {
+        trimmed
     }
-    #[cfg(unix)]
-    {
-        if let Ok(out) = std::process::Command::new("hostname").output()
-            && out.status.success()
-        {
-            let h = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-            if !h.is_empty() {
-                return h;
-            }
-        }
-    }
-    #[cfg(windows)]
-    {
-        if let Ok(raw) = std::env::var("COMPUTERNAME") {
-            let trimmed = raw.trim();
-            if !trimmed.is_empty() {
-                return trimmed.to_owned();
-            }
-        }
-    }
-    "desktop".to_owned()
 }
 
 /// Split an OCI image reference into `(repo, tag, digest)`, matching Go
@@ -634,7 +615,13 @@ impl DesktopApp {
             .map(|c| c.enrolment)
             .unwrap_or_default();
 
-        let fleet_ui_url = format!("http://{}:{}", cfg.fleet_bind_address, cfg.fleet_port);
+        let listen = self
+            .engines
+            .upstream
+            .fleet_listen_addr()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| join_host_port(&cfg.fleet_bind_address, cfg.fleet_port));
+        let fleet_ui_url = fleet_url_for(&listen, first_lan_address);
         let environment = build_env_settings(
             &locale,
             &cfg,
@@ -679,6 +666,7 @@ impl DesktopApp {
         let ip_checks = IpChecksView {
             mode: effective_ip_checks_mode(&cfg.ip_checks).to_owned(),
             lists: inspect_ip_quality_lists(&app_dir.join("data")),
+            networks: None,
         };
 
         Ok(SettingsState {
@@ -959,6 +947,17 @@ impl DesktopApp {
             .as_mut()
             .ok_or_else(|| CredentialError::Sqlite("desktop store is closed".to_owned()))?;
         credentials::save_credentials_keeping(store, &key, slug, values, keep_key)
+    }
+
+    /// K06: Delete stored credentials for `slug` using the active master key so no-op
+    /// deletes do not advance `earnings_currency_cutoffs`.
+    pub fn delete_credentials(&self, slug: &str) -> Result<(), CredentialError> {
+        let key = self.master_key().map_err(CredentialError::Sqlite)?;
+        let mut store_guard = self.lock_store().map_err(CredentialError::Sqlite)?;
+        let store = store_guard
+            .as_mut()
+            .ok_or_else(|| CredentialError::Sqlite("desktop store is closed".to_owned()))?;
+        credentials::delete_credentials_with_key(store, &key, slug)
     }
 
     /// Set unlinked device IDs reported by collectors (for E14 notification bell).

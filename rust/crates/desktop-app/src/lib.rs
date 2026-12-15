@@ -25,8 +25,8 @@ pub use app::{
 };
 pub use credentials::{
     CredentialError, decode_credentials_blob, decrypt_field, delete_credentials,
-    encode_credentials_blob, encrypt_field, get_credentials, list_credential_slugs,
-    save_credentials, save_credentials_keeping,
+    delete_credentials_with_key, encode_credentials_blob, encrypt_field, get_credentials,
+    list_credential_slugs, save_credentials, save_credentials_keeping,
 };
 pub use events::{
     AppEvent, ERR_STILL_STARTING, EVENT_APP_ERROR, EVENT_APP_NOTICE, EventSink, NoopEventSink,
@@ -42,10 +42,10 @@ pub use notifications::{
     runtime_notification,
 };
 pub use settings::{
-    CollectorSetting, EnvSetting, IP_QUALITY_LISTS, IpChecksView, IpQualityListStatus,
+    CollectorSetting, EnvSetting, IP_QUALITY_LISTS, IpChecksView, IpGeoStatus, IpQualityListStatus,
     MAX_MINER_DEVICES, SUPPORTED_CURRENCIES, SaveSettingsOutcome, SettingsState,
-    clean_ip_checks_mode, is_supported_currency, supported_currencies, validate_miners_list,
-    validate_server_url,
+    clean_ip_checks_mode, first_lan_address, fleet_url_for, is_supported_currency, join_host_port,
+    supported_currencies, validate_miners_list, validate_server_url,
 };
 pub use state::{
     AppState, DeploymentRecord, EarningsRecord, EarningsSummary, PendingDeviceLink, ReminderItem,

@@ -144,46 +144,91 @@ pub fn save_credentials_keeping(
     values: &BTreeMap<String, String>,
     keep_key: &str,
 ) -> Result<(), CredentialError> {
+    write_credentials(store, Some(key), slug, values, keep_key, false)
+}
+
+/// Delete stored credentials for `slug` (no-op if absent, never moving the cutoff
+/// when no row existed; matches Go `Store.DeleteCredentials`).
+pub fn delete_credentials(store: &mut Store, slug: &str) -> Result<(), CredentialError> {
+    write_credentials(store, None, slug, &BTreeMap::new(), "", true)
+}
+
+/// Delete stored credentials for `slug` using `key` to check whether the existing row
+/// was already empty or unreadable (exact Go `Store.DeleteCredentials` parity).
+pub fn delete_credentials_with_key(
+    store: &mut Store,
+    key: &MasterKey,
+    slug: &str,
+) -> Result<(), CredentialError> {
+    write_credentials(store, Some(key), slug, &BTreeMap::new(), "", true)
+}
+
+/// Single write path mirroring Go `Store.writeCredentials` (`internal/store/store.go:314-367`):
+/// tracks `read_err` separately from `current` (empty when no row exists), preserves
+/// Go's overwrite-on-save semantics, and writes `earnings_currency_cutoffs` only when
+/// `read_err || current != to_store`.
+fn write_credentials(
+    store: &mut Store,
+    key: Option<&MasterKey>,
+    slug: &str,
+    values: &BTreeMap<String, String>,
+    keep_key: &str,
+    del: bool,
+) -> Result<(), CredentialError> {
     store
         .write(|tx| {
-            let previous: Option<String> = tx
+            let previous: String = tx
                 .query_row(
-                    "SELECT value FROM credentials WHERE slug = ?1",
+                    "SELECT COALESCE((SELECT value FROM credentials WHERE slug = ?1), '')",
                     [slug],
                     |row| row.get(0),
-                )
-                .optional()?;
+                )?;
 
-            let existing = match previous.as_deref() {
-                Some(prev) if !prev.is_empty() => decode_credentials_blob(key, prev).ok(),
-                _ => None,
+            let mut current = BTreeMap::new();
+            let mut read_err = false;
+            if !previous.is_empty() {
+                match key {
+                    Some(k) => match decode_credentials_blob(k, &previous) {
+                        Ok(map) => current = map,
+                        Err(_) => read_err = true,
+                    },
+                    None => read_err = true,
+                }
+            }
+
+            let mut to_store = if del {
+                BTreeMap::new()
+            } else {
+                values.clone()
             };
-
-            let mut to_store = values.clone();
-            if !keep_key.is_empty()
-                && let Some(ref cur) = existing
-                && let Some(kept) = cur.get(keep_key)
+            if !del
+                && !keep_key.is_empty()
+                && !read_err
+                && let Some(kept) = current.get(keep_key)
                 && !kept.is_empty()
             {
                 to_store.insert(keep_key.to_owned(), kept.clone());
             }
 
-            let changed = match existing {
-                Some(ref cur) => *cur != to_store,
-                None => true,
-            };
+            if del {
+                tx.execute("DELETE FROM credentials WHERE slug = ?1", [slug])?;
+            } else {
+                let k = key.ok_or_else(|| {
+                    cashpilot_store_desktop::Error::Unsupported(
+                        "master key required to save credentials".to_owned(),
+                    )
+                })?;
+                let encrypted = encode_credentials_blob(k, &to_store)
+                    .map_err(|e| cashpilot_store_desktop::Error::Unsupported(e.to_string()))?;
+                tx.execute(
+                    "INSERT INTO credentials(slug, value, updated_at)
+                     VALUES(?1, ?2, datetime('now'))
+                     ON CONFLICT(slug) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                    rusqlite::params![slug, encrypted],
+                )?;
+            }
 
-            let encrypted = encode_credentials_blob(key, &to_store)
-                .map_err(|e| cashpilot_store_desktop::Error::Unsupported(e.to_string()))?;
-
-            tx.execute(
-                "INSERT INTO credentials(slug, value, updated_at)
-                 VALUES(?1, ?2, datetime('now'))
-                 ON CONFLICT(slug) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-                rusqlite::params![slug, encrypted],
-            )?;
-
-            if changed {
+            if read_err || current != to_store {
                 tx.execute(
                     "INSERT INTO earnings_currency_cutoffs(platform, after_id)
                      SELECT ?1, COALESCE(MAX(id), 0) FROM earnings WHERE platform = ?1
@@ -191,22 +236,6 @@ pub fn save_credentials_keeping(
                     [slug],
                 )?;
             }
-            Ok(())
-        })
-        .map_err(|e| CredentialError::Sqlite(e.to_string()))
-}
-
-/// Delete stored credentials for `slug` (no-op if absent).
-pub fn delete_credentials(store: &mut Store, slug: &str) -> Result<(), CredentialError> {
-    store
-        .write(|tx| {
-            tx.execute("DELETE FROM credentials WHERE slug = ?1", [slug])?;
-            tx.execute(
-                "INSERT INTO earnings_currency_cutoffs(platform, after_id)
-                 SELECT ?1, COALESCE(MAX(id), 0) FROM earnings WHERE platform = ?1
-                 ON CONFLICT(platform) DO UPDATE SET after_id = excluded.after_id",
-                [slug],
-            )?;
             Ok(())
         })
         .map_err(|e| CredentialError::Sqlite(e.to_string()))
