@@ -2203,6 +2203,71 @@ fn r3_readonly_preflight_and_daemon_refusal_create_no_shm_sidecars_on_wal_db() {
 }
 
 #[test]
+fn r3_audit_replay_persists_intent_first_and_dedupes_after_crash_before_pending_delete() {
+    use cashpilot_desktop_runtime::upgrade::{
+        FaultPoint, MIGRATIONS_LOG_FILE, UpgradeContext, run_upgrade,
+    };
+
+    let tmp = TempDir::new().unwrap();
+    let app_dir = tmp.path().join("CashPilot");
+    let env = BTreeMap::new();
+    let kc = MemKeychain::default();
+
+    // 1. Crash after config write: intent file must already exist with opId + planned steps.
+    let mut ctx = UpgradeContext::new(
+        &app_dir,
+        None,
+        &env,
+        &kc,
+        &NoopHelper,
+        "/opt/cashpilot/cashpilot-desktop",
+        "4.0.0",
+        None,
+        false,
+    );
+    ctx.fault = FaultPoint::AfterConfigWrite;
+    assert!(run_upgrade(&ctx).is_err());
+    let pending_path = app_dir.join(".migrations-pending.json");
+    let pending_raw = fs::read_to_string(&pending_path).expect("intent file must be persisted");
+    assert!(
+        pending_raw.contains("opId") && pending_raw.contains("identity:uuid-client-id"),
+        "pending intent must record opId and planned steps: {pending_raw}"
+    );
+
+    // 2. Retry succeeds and commits `migrations.json`.
+    ctx.fault = FaultPoint::None;
+    run_upgrade(&ctx).unwrap();
+    let log_path = app_dir.join(MIGRATIONS_LOG_FILE);
+    let log_first: Vec<String> =
+        serde_json::from_str(&fs::read_to_string(&log_path).unwrap()).unwrap();
+    assert_eq!(
+        log_first
+            .iter()
+            .filter(|s| s.as_str() == "identity:uuid-client-id")
+            .count(),
+        1
+    );
+
+    // 3. Simulate crash right after writing `migrations.json` and BEFORE deleting `.migrations-pending.json`.
+    fs::write(&pending_path, &pending_raw).unwrap();
+    run_upgrade(&ctx).unwrap();
+    assert!(
+        !pending_path.exists(),
+        "pending intent file must be cleaned up on replay"
+    );
+    let log_after: Vec<String> =
+        serde_json::from_str(&fs::read_to_string(&log_path).unwrap()).unwrap();
+    assert_eq!(
+        log_after
+            .iter()
+            .filter(|s| s.as_str() == "identity:uuid-client-id")
+            .count(),
+        1,
+        "replaying pending intent must dedupe and never duplicate committed entries: {log_after:?}"
+    );
+}
+
+#[test]
 fn r1_m20_systemd_quote_escapes_percent_and_dollar_and_roundtrips() {
     use cashpilot_desktop_runtime::helper::{render_systemd_user_unit, systemd_quote};
     use cashpilot_desktop_runtime::takeover::extract_systemd_exec_start;
