@@ -1847,9 +1847,10 @@ guard_fail() {
 # guest left cut, so no other process raises the tap between a proven cut
 # and the last change made under it.
 #
-# Order: the guard lock (fd 9) first, then the proof lock (fd 7), then this
-# one. Nothing waits for fd 9 or fd 7 while it holds this one, and nothing
-# holds it across a systemctl call that starts a unit which takes it.
+# Order: the start lock (dynamic fd, fail-fast) first, then the guard lock
+# (fd 9), then the proof lock (fd 7), then this one (fd 8). Nothing waits for
+# an outer lock while it holds an inner one, and nothing holds fd 8 across a
+# systemctl call that starts a unit which takes it.
 #
 # A proof never waits on it before its probes: it reads the cut count, gen
 # and the tap under a try that does not wait (fence_snapshot). A lock that is
@@ -2992,7 +2993,6 @@ guest_stop() {
     raw_pids+=("$pid")
   fi
   for p in $gpids; do
-    [ -n "$p" ] || continue
     if [ -z "${seen_pids[$p]:-}" ]; then
       seen_pids["$p"]=1
       raw_pids+=("$p")
@@ -5308,81 +5308,52 @@ _timespan_to_sec() {
     }
   '
 }
+_unit_timespan() {
+  local prop=$1 key=$2 def=$3
+  local sec="" load_state="" raw="" f val=""
+  load_state=$(systemctl show -p LoadState --value cashpilot-vm.service 2>/dev/null) || load_state=""
+  if [ "$load_state" = loaded ]; then
+    raw=$(systemctl show -p "$prop" --value cashpilot-vm.service 2>/dev/null) || raw=""
+    if [ -n "$raw" ]; then
+      sec=$(_timespan_to_sec "$raw") || sec=""
+    fi
+  fi
+  if [ -z "$sec" ]; then
+    raw=""
+    for f in "$UNIT_DIR/cashpilot-vm.service" "$UNIT_DIR/cashpilot-vm.service.d"/*.conf; do
+      [ -f "$f" ] || continue
+      val=$(sed -n "s/^[[:space:]]*${key}=\\(.*\\)$/\\1/p" "$f" 2>/dev/null | tail -n 1)
+      [ -n "$val" ] && raw=$val
+    done
+    if [ -n "$raw" ]; then
+      sec=$(_timespan_to_sec "$raw") || sec=""
+    fi
+  fi
+  if [ -z "$sec" ]; then
+    raw=$(declare -f units_write | sed -n "s/^[[:space:]]*${key}=\\(.*\\)$/\\1/p" | head -n 1)
+    if [ -n "$raw" ]; then
+      sec=$(_timespan_to_sec "$raw") || sec=""
+    fi
+  fi
+  echo "${sec:-$def}"
+}
 start_guest_wait() {
   if [ -n "${START_GUEST_WAIT:-}" ]; then
     echo "$START_GUEST_WAIT"
     return 0
   fi
-  local rsec="" load_state="" raw_rsec="" f val=""
-  load_state=$(systemctl show -p LoadState --value cashpilot-vm.service 2>/dev/null) || load_state=""
-  if [ "$load_state" = loaded ]; then
-    raw_rsec=$(systemctl show -p RestartUSec --value cashpilot-vm.service 2>/dev/null) || raw_rsec=""
-    if [ -n "$raw_rsec" ]; then
-      rsec=$(_timespan_to_sec "$raw_rsec") || rsec=""
-    fi
-  fi
-  if [ -z "$rsec" ]; then
-    raw_rsec=""
-    for f in "$UNIT_DIR/cashpilot-vm.service" "$UNIT_DIR/cashpilot-vm.service.d"/*.conf; do
-      [ -f "$f" ] || continue
-      val=$(sed -n 's/^[[:space:]]*RestartSec=\(.*\)$/\1/p' "$f" 2>/dev/null | tail -n 1)
-      [ -n "$val" ] && raw_rsec=$val
-    done
-    if [ -n "$raw_rsec" ]; then
-      rsec=$(_timespan_to_sec "$raw_rsec") || rsec=""
-    fi
-  fi
-  if [ -z "$rsec" ]; then
-    raw_rsec=$(declare -f units_write | sed -n 's/^[[:space:]]*RestartSec=\(.*\)$/\1/p' | head -n 1)
-    if [ -n "$raw_rsec" ]; then
-      rsec=$(_timespan_to_sec "$raw_rsec") || rsec=""
-    fi
-  fi
-  [ -n "$rsec" ] || rsec=20
+  local rsec
+  rsec=$(_unit_timespan RestartUSec RestartSec 20)
   echo $((rsec * 2 + START_GUEST_MARGIN))
+}
+_start_stop_wait() {
+  local tsec
+  tsec=$(_unit_timespan TimeoutStopUSec TimeoutStopSec 90)
+  echo $((tsec + START_GUEST_MARGIN))
 }
 
 _ST_LEAK=0 _ST_HAD_STOP_STATE=0 _ST_HAD_STOP_RUN=0 _ST_REMOVED_STOPS=() _ST_FAIL="" _ST_ROLLBACK_OK=0
-_ST_OP_ID="" _ST_OP_STAGE="" _ST_PRIOR_ACTIVE="" _ST_PRIOR_UNIT_FILE="" _ST_PRIOR_WAS_STOPPED=0 _ST_NEED_STOP_VERIFY=0
-_ST_UNIT_DISABLED=0 _ST_INHERITED_ACTIVE=0 _ST_ENABLED_IN_SUBMIT=0
-_start_op_still_mine() {
-  local op_id=""
-  [ -n "$_ST_OP_ID" ] || return 1
-  read -r op_id _ 2>/dev/null <"$RUN_DIR/start.op" || return 1
-  [ "$op_id" = "$_ST_OP_ID" ]
-}
-_start_op_current() {
-  link_lock_held && _start_op_still_mine
-}
-_start_op_mark_done() {
-  _start_op_current || return 0
-  printf '%s done %s %s %s %s\n' \
-    "$_ST_OP_ID" "$_ST_HAD_STOP_STATE" "$_ST_HAD_STOP_RUN" "$_ST_PRIOR_WAS_STOPPED" "${_ST_PRIOR_UNIT_FILE:--}" |
-    state_write --locked "$RUN_DIR/start.op" || true
-}
-_start_stop_wait() {
-  local tsec="" load_state="" raw="" f val=""
-  load_state=$(systemctl show -p LoadState --value cashpilot-vm.service 2>/dev/null) || load_state=""
-  if [ "$load_state" = loaded ]; then
-    raw=$(systemctl show -p TimeoutStopUSec --value cashpilot-vm.service 2>/dev/null) || raw=""
-    if [ -n "$raw" ]; then
-      tsec=$(_timespan_to_sec "$raw") || tsec=""
-    fi
-  fi
-  if [ -z "$tsec" ]; then
-    raw=""
-    for f in "$UNIT_DIR/cashpilot-vm.service" "$UNIT_DIR/cashpilot-vm.service.d"/*.conf; do
-      [ -f "$f" ] || continue
-      val=$(sed -n 's/^[[:space:]]*TimeoutStopSec=\(.*\)$/\1/p' "$f" 2>/dev/null | tail -n 1)
-      [ -n "$val" ] && raw=$val
-    done
-    if [ -n "$raw" ]; then
-      tsec=$(_timespan_to_sec "$raw") || tsec=""
-    fi
-  fi
-  [ -n "$tsec" ] || tsec=90
-  echo $((tsec + START_GUEST_MARGIN))
-}
+_ST_PRIOR_ACTIVE="" _ST_PRIOR_UNIT_FILE="" _ST_PRIOR_WAS_STOPPED=0 _ST_NEED_STOP_VERIFY=0 _ST_UNIT_DISABLED=0
 _start_restore_stopped() {
   local f rc=0
   if [ "$_ST_HAD_STOP_STATE" = 1 ]; then
@@ -5411,9 +5382,12 @@ _start_guest_absent() {
   pids=$(guest_qemu_pids 2>/dev/null) || return 1
   [ -z "$pids" ]
 }
-_start_undo_unit() {
+_start_rollback_unit() {
   local rrc=0 want_stop=0 want_disable=0
-  _ST_NEED_STOP_VERIFY=0 _ST_UNIT_DISABLED=0
+  _ST_ROLLBACK_OK=0 _ST_NEED_STOP_VERIFY=0 _ST_UNIT_DISABLED=0
+  link_lock_held || return 1
+  if stop_held; then return 1; fi
+  _start_restore_stopped || rrc=1
   if [ "$_ST_HAD_STOP_STATE" = 1 ] || [ "$_ST_HAD_STOP_RUN" = 1 ]; then
     want_stop=1
     want_disable=1
@@ -5438,16 +5412,6 @@ _start_undo_unit() {
     systemctl stop --no-block cashpilot-vm.service >/dev/null 2>&1 || rrc=1
     _ST_NEED_STOP_VERIFY=1
   fi
-  return "$rrc"
-}
-_start_rollback_unit() {
-  local rrc=0
-  _ST_ROLLBACK_OK=0 _ST_NEED_STOP_VERIFY=0 _ST_UNIT_DISABLED=0
-  link_lock_held || return 1
-  if stop_held || ! _start_op_current; then return 1; fi
-  _start_restore_stopped || rrc=1
-  _start_undo_unit || rrc=1
-  _start_op_mark_done
   if [ "$rrc" = 0 ]; then
     _ST_ROLLBACK_OK=1
     return 0
@@ -5458,12 +5422,10 @@ _start_verify_unit_stopped() {
   local i wait_s state=""
   wait_s=$(_start_stop_wait)
   for ((i = 0; i < wait_s; i++)); do
-    if ! _start_op_still_mine; then return 2; fi
     state=$(systemctl show -p ActiveState --value cashpilot-vm.service 2>/dev/null) || state=""
     case "$state" in
       inactive | failed)
         if ! guest_confirmed_running && _start_guest_absent; then
-          _start_op_still_mine || return 2
           return 0
         fi
         sleep 1
@@ -5498,57 +5460,30 @@ _start_rollback_fail_msg() {
     "$reason" "$why" "$stop_state" "$unit_state" "$hold_state" "$BIN"
 }
 _start_submit_prepare() {
-  local prev_id="" prev_status="" prev_ss="" prev_sr="" prev_ws="" prev_uf="" prev_seq="" seq=1
   _ST_HAD_STOP_STATE=0 _ST_HAD_STOP_RUN=0 _ST_REMOVED_STOPS=() _ST_FAIL=""
-  _ST_OP_ID="" _ST_OP_STAGE="" _ST_PRIOR_ACTIVE="" _ST_PRIOR_UNIT_FILE="" _ST_PRIOR_WAS_STOPPED=0 _ST_NEED_STOP_VERIFY=0
-  _ST_UNIT_DISABLED=0 _ST_INHERITED_ACTIVE=0 _ST_ENABLED_IN_SUBMIT=0
+  _ST_PRIOR_ACTIVE="" _ST_PRIOR_UNIT_FILE="" _ST_PRIOR_WAS_STOPPED=0 _ST_NEED_STOP_VERIFY=0 _ST_UNIT_DISABLED=0
   if [ "$_ST_LEAK" = 1 ] && is_desktop; then
     if [ -d "$RUN_DIR/gen" ] && [ ! -L "$RUN_DIR/gen" ]; then
       _ST_FAIL=unhold
       return 1
     fi
   fi
-  if [ -e "$RUN_DIR/start.op" ]; then
-    if ! read -r prev_id prev_status prev_ss prev_sr prev_ws prev_uf 2>/dev/null <"$RUN_DIR/start.op"; then
-      _ST_FAIL="start-op"
-      return 1
-    fi
-    prev_seq=${prev_id%%:*}
-    if [[ "$prev_seq" =~ ^[0-9]+$ ]]; then seq=$((prev_seq + 1)); fi
-  fi
-  # If a prior Start is still in flight and no Stop intervened, inherit its
-  # original pre-Start snapshot instead of sampling its transient state.
-  if [ "$prev_status" = active ] && ! stop_held && [[ "$prev_ss" =~ ^[01]$ ]] && [[ "$prev_sr" =~ ^[01]$ ]] && [[ "$prev_ws" =~ ^[01]$ ]]; then
-    _ST_INHERITED_ACTIVE=1
-    _ST_HAD_STOP_STATE=$prev_ss
-    _ST_HAD_STOP_RUN=$prev_sr
-    _ST_PRIOR_WAS_STOPPED=$prev_ws
-    [ "$prev_uf" = "-" ] && _ST_PRIOR_UNIT_FILE="" || _ST_PRIOR_UNIT_FILE=$prev_uf
-  else
-    if [ -e "$STATE/stopped" ] || [ -L "$STATE/stopped" ]; then _ST_HAD_STOP_STATE=1; fi
-    if [ -e "$RUN_DIR/stopped" ] || [ -L "$RUN_DIR/stopped" ]; then _ST_HAD_STOP_RUN=1; fi
-    _ST_PRIOR_ACTIVE=$(systemctl show -p ActiveState --value cashpilot-vm.service 2>/dev/null) || _ST_PRIOR_ACTIVE=""
-    _ST_PRIOR_UNIT_FILE=$(systemctl show -p UnitFileState --value cashpilot-vm.service 2>/dev/null) || _ST_PRIOR_UNIT_FILE=""
-    case "$_ST_PRIOR_ACTIVE" in
-      active | activating | reloading) _ST_PRIOR_WAS_STOPPED=0 ;;
-      inactive | failed | deactivating) _ST_PRIOR_WAS_STOPPED=1 ;;
-      *)
-        if [ "$_ST_HAD_STOP_STATE" = 1 ] || [ "$_ST_HAD_STOP_RUN" = 1 ]; then
-          _ST_PRIOR_WAS_STOPPED=1
-        elif _start_guest_absent; then
-          _ST_PRIOR_WAS_STOPPED=1
-        else
-          _ST_PRIOR_WAS_STOPPED=0
-        fi ;;
-    esac
-  fi
-  _ST_OP_ID="${seq}:$$:${BASHPID}:$(date +%s%N 2>/dev/null || date +%s):${RANDOM}${RANDOM}"
-  _ST_OP_STAGE=$(printf '%s active %s %s %s %s\n' \
-    "$_ST_OP_ID" "$_ST_HAD_STOP_STATE" "$_ST_HAD_STOP_RUN" "$_ST_PRIOR_WAS_STOPPED" "${_ST_PRIOR_UNIT_FILE:--}" |
-    state_stage "$RUN_DIR/start.op") || {
-    _ST_FAIL="start-op"
-    return 1
-  }
+  if [ -e "$STATE/stopped" ] || [ -L "$STATE/stopped" ]; then _ST_HAD_STOP_STATE=1; fi
+  if [ -e "$RUN_DIR/stopped" ] || [ -L "$RUN_DIR/stopped" ]; then _ST_HAD_STOP_RUN=1; fi
+  _ST_PRIOR_ACTIVE=$(systemctl show -p ActiveState --value cashpilot-vm.service 2>/dev/null) || _ST_PRIOR_ACTIVE=""
+  _ST_PRIOR_UNIT_FILE=$(systemctl show -p UnitFileState --value cashpilot-vm.service 2>/dev/null) || _ST_PRIOR_UNIT_FILE=""
+  case "$_ST_PRIOR_ACTIVE" in
+    active | activating | reloading) _ST_PRIOR_WAS_STOPPED=0 ;;
+    inactive | failed | deactivating) _ST_PRIOR_WAS_STOPPED=1 ;;
+    *)
+      if [ "$_ST_HAD_STOP_STATE" = 1 ] || [ "$_ST_HAD_STOP_RUN" = 1 ]; then
+        _ST_PRIOR_WAS_STOPPED=1
+      elif _start_guest_absent; then
+        _ST_PRIOR_WAS_STOPPED=1
+      else
+        _ST_PRIOR_WAS_STOPPED=0
+      fi ;;
+  esac
 }
 _start_submit_commit() {
   local f
@@ -5564,29 +5499,15 @@ _start_submit_commit() {
     _ST_FAIL=enable
     return 1
   fi
-  _ST_ENABLED_IN_SUBMIT=1
-  # Publish start.op only after markers are cleared and the start job is
-  # submitted so a failed Start B never strands an earlier waiting Start A.
-  if ! state_commit --locked "$_ST_OP_STAGE" "$RUN_DIR/start.op"; then
-    _ST_OP_STAGE=""
-    _ST_FAIL="start-op"
-    return 1
-  fi
-  _ST_OP_STAGE=""
 }
 _start_submit_rollback() {
-  [ -z "$_ST_OP_STAGE" ] || rm -f "$_ST_OP_STAGE" 2>/dev/null || true
-  _ST_OP_STAGE=""
-  if link_lock_held && [ "$_ST_INHERITED_ACTIVE" = 0 ]; then
+  if link_lock_held; then
     _start_restore_stopped
-    if [ "$_ST_ENABLED_IN_SUBMIT" = 1 ]; then
-      _start_undo_unit || true
-    fi
   fi
 }
 _start_finalize_prepare() {
   _ST_FAIL=""
-  if stop_held || ! _start_op_current; then
+  if stop_held; then
     _ST_FAIL=superseded
     return 1
   fi
@@ -5606,7 +5527,6 @@ _start_finalize_commit() {
       return 1
     fi
   fi
-  _start_op_mark_done
 }
 _start_finalize_rollback() {
   case "$_ST_FAIL" in
@@ -5614,7 +5534,29 @@ _start_finalize_rollback() {
   esac
 }
 
+# Serialize Starts with a kernel-enforced exclusive flock on a dynamically
+# allocated fd ($RUN_DIR/start.lock, fail-fast) so two Starts can never overlap
+# or roll back each other, and a crashed/SIGKILLed Start leaves no stale state.
+# Lock order: start.lock -> fd 9 (guard) -> fd 7 (proof.lock) -> fd 8 (link.lock).
+# desktop_stop does not take start.lock, so Stop during Start still supersedes it.
 desktop_start() {
+  local start_fd="" rc=0
+  mkdir -p "$RUN_DIR"
+  exec {start_fd}>"$RUN_DIR/start.lock" || {
+    warn "the start lock could not be opened"
+    return 1
+  }
+  if ! flock -n "$start_fd"; then
+    exec {start_fd}>&-
+    warn "a Start is already running; wait for it to finish and try again"
+    return 1
+  fi
+  _desktop_start_body || rc=$?
+  exec {start_fd}>&-
+  return "$rc"
+}
+
+_desktop_start_body() {
   local rc=0 leak=0 i=0 started=0 superseded=0 wait_s=0
   wait_s=$(start_guest_wait)
   # Start also takes back the hold of a proof that found a leak: the guard
@@ -5671,30 +5613,26 @@ desktop_start() {
 
   # Phase 2: wait outside the fence lock for confirmed QEMU liveness.
   for ((i = 0; i < wait_s; i++)); do
-    if stop_held || ! _start_op_still_mine; then superseded=1; break; fi
+    if stop_held; then superseded=1; break; fi
     if guest_confirmed_running; then started=1; break; fi
     sleep 1
   done
   if [ "$started" = 0 ] && [ "$superseded" = 0 ]; then
-    if stop_held || ! _start_op_still_mine; then superseded=1
+    if stop_held; then superseded=1
     elif guest_confirmed_running; then started=1
     fi
   fi
 
   if [ "$superseded" = 1 ]; then
     [ "$leak" = 0 ] || exec 7>&-
-    if stop_held; then
-      warn "Start was superseded by Stop, so the guest stays stopped"
-    else
-      warn "Start was superseded by a newer Start"
-    fi
+    warn "Start was superseded by Stop, so the guest stays stopped"
     return 1
   fi
 
   if [ "$started" = 0 ]; then
-    local rb_state=no-lock v_rc=0
+    local rb_state=no-lock
     if link_lock 120; then
-      if stop_held || ! _start_op_current; then
+      if stop_held; then
         rb_state=superseded
       elif _start_rollback_unit; then
         rb_state=ok
@@ -5704,22 +5642,13 @@ desktop_start() {
       link_unlock
     fi
     if [ "$rb_state" = ok ] && [ "$_ST_NEED_STOP_VERIFY" = 1 ]; then
-      _start_verify_unit_stopped || v_rc=$?
-      case "$v_rc" in
-        0) ;;
-        2) rb_state=superseded ;;
-        *) rb_state=failed ;;
-      esac
+      _start_verify_unit_stopped || rb_state=failed
     fi
     [ "$leak" = 0 ] || exec 7>&-
     write_status || true
     case "$rb_state" in
       superseded)
-        if stop_held; then
-          warn "Start was superseded by Stop, so the guest stays stopped"
-        else
-          warn "Start was superseded by a newer Start"
-        fi
+        warn "Start was superseded by Stop, so the guest stays stopped"
         return 1 ;;
       ok)
         if [ "$leak" = 1 ]; then
@@ -5754,15 +5683,10 @@ desktop_start() {
   fi
   _ST_ROLLBACK_OK=0 _ST_NEED_STOP_VERIFY=0
   if ! state_transition --locked _start_finalize_prepare _start_finalize_commit "" _start_finalize_rollback; then
-    local why=$_ST_FAIL rb_ok=$_ST_ROLLBACK_OK need_v=$_ST_NEED_STOP_VERIFY v_rc=0
+    local why=$_ST_FAIL rb_ok=$_ST_ROLLBACK_OK need_v=$_ST_NEED_STOP_VERIFY
     link_unlock
     if [ "$rb_ok" = 1 ] && [ "$need_v" = 1 ]; then
-      _start_verify_unit_stopped || v_rc=$?
-      case "$v_rc" in
-        0) ;;
-        2) why=superseded; rb_ok=0 ;;
-        *) rb_ok=0 ;;
-      esac
+      _start_verify_unit_stopped || rb_ok=0
     fi
     [ "$leak" = 0 ] || exec 7>&-
     write_status || true
@@ -5786,11 +5710,7 @@ desktop_start() {
         warn "$msg"
         return 1 ;;
       superseded)
-        if stop_held; then
-          warn "Start was superseded by Stop, so the guest stays stopped"
-        else
-          warn "Start was superseded by a newer Start"
-        fi
+        warn "Start was superseded by Stop, so the guest stays stopped"
         return 1 ;;
       new-leak)
         die "a leak hold appeared while the guest started, so it stays; try Start again in a minute" ;;

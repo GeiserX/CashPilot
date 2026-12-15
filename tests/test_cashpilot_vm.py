@@ -10104,15 +10104,19 @@ cat "$T/calls" 2>/dev/null || true
 
 @needs_flock
 def test_older_start_does_not_roll_back_newer_start():
-    # Finding 4922452662 (Major): an expired Start A must not restore its old
-    # Stop marker or disable the unit after Stop + Start B took ownership,
-    # while an expired Start that still owns the operation must still roll back.
+    # Finding 4922452662 (Major): desktop_start serializes Starts with an
+    # exclusive flock on $RUN_DIR/start.lock (fail-fast). While Start A is
+    # running, Start B refuses immediately without enabling the unit, so A's
+    # rollback can never undo a newer Start; an expired A still rolls back its
+    # own state, after which B can run.
     body = r"""
 START_GUEST_WAIT=1
 : >"$STATE/stopped"; : >"$RUN_DIR/stopped"
 write_status() { :; }
 guard_pass() { :; }
 guest_confirmed_running() { return 1; }
+guest_pid() { return 1; }
+guest_qemu_pids() { return 0; }
 systemctl() {
   case "$1" in
     show) echo inactive; return 0 ;;
@@ -10120,48 +10124,31 @@ systemctl() {
   esac
 }
 sleep() {
-  # Simulate Stop then Start B while Start A is waiting in Phase 2.
-  if [ ! -e "$T/raced" ]; then
-    touch "$T/raced"
-    (
-      # Stop writes marker, then Start B clears it and submits a new Start.
-      : >"$STATE/stopped"; : >"$RUN_DIR/stopped"
-      START_GUEST_WAIT=0
-      sleep() { :; }
-      # Run only Phase 1 of Start B by letting Start B submit and exit before rollback
-      # via taking ownership of start.op under link_lock.
-      link_lock 10
-      _ST_LEAK=0
-      state_transition --locked _start_submit_prepare _start_submit_commit "" _start_submit_rollback
-      link_unlock
-    )
+  if [ ! -e "$T/tried_b" ]; then
+    touch "$T/tried_b"
+    rc_b=0
+    (desktop_start) >/dev/null 2>"$T/err_b" || rc_b=$?
+    echo "b_rc=$rc_b" >"$T/b_res"
   fi
 }
-rc=0; (desktop_start) >/dev/null 2>"$T/err" || rc=$?
-echo "raced_rc=$rc"
+rc_a=0; (desktop_start) >/dev/null 2>"$T/err_a" || rc_a=$?
+echo "a_rc=$rc_a"
+cat "$T/b_res"
+grep -q "already running" "$T/err_b" && echo "B_REFUSED=yes" || echo "B_REFUSED=no"
 [ -e "$STATE/stopped" ] && echo "STATE_STOP=present" || echo "STATE_STOP=absent"
 [ -e "$RUN_DIR/stopped" ] && echo "RUN_STOP=present" || echo "RUN_STOP=absent"
-grep -c "^systemctl disable" "$T/sys" || true
-# Control: expired Start that still owns the operation DOES roll back.
-rm -f "$T/sys" "$T/err"
-: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
-sleep() { :; }
-rc2=0; (desktop_start) >/dev/null 2>"$T/err" || rc2=$?
-echo "owned_rc=$rc2"
-[ -e "$STATE/stopped" ] && echo "OWNED_STATE_STOP=present" || echo "OWNED_STATE_STOP=absent"
-grep -c "^systemctl disable" "$T/sys" || true
+echo "ENABLE_COUNT=$(grep -c '^systemctl enable' "$T/sys" || true)"
+echo "DISABLE_COUNT=$(grep -c '^systemctl disable' "$T/sys" || true)"
 """
     out = _ok(_desktop(body)).splitlines()
-    assert out[:4] == [
-        "raced_rc=1",
-        "STATE_STOP=absent",
-        "RUN_STOP=absent",
-        "0",
-    ], out
-    assert out[4:7] == [
-        "owned_rc=1",
-        "OWNED_STATE_STOP=present",
-        "1",
+    assert out == [
+        "a_rc=1",
+        "b_rc=1",
+        "B_REFUSED=yes",
+        "STATE_STOP=present",
+        "RUN_STOP=present",
+        "ENABLE_COUNT=1",
+        "DISABLE_COUNT=1",
     ], out
 
 
@@ -10432,15 +10419,11 @@ cat "$T/events" 2>/dev/null || true
     [
         "active-disabled-preserved",
         "indeterminate-not-absent",
-        "failed-b-does-not-strand-a",
-        "unreadable-op-fails-closed",
     ],
 )
-def test_astra2_start_rollback_runtime_vs_enable_indeterminate_failed_b_and_op_id(case):
-    # Astra 2 (P1): Start rollback must (a) not stop an active disabled VM,
-    # (b) not certify stopped on indeterminate PID/scan or empty ActiveState,
-    # (c) not let a failed Start B overwrite start.op and strand A, and
-    # (d) not reuse op ID 1 when start.op is missing or unreadable.
+def test_astra2_start_rollback_runtime_vs_enable_and_indeterminate(case):
+    # Astra 2 (P1): Start rollback must (a) not stop an active disabled VM, and
+    # (b) not certify stopped on indeterminate PID/scan or empty ActiveState.
     body = r"""
 CASE=$1
 START_GUEST_WAIT=1
@@ -10485,62 +10468,13 @@ case "$CASE" in
     echo "rc=$rc"
     grep -q "the prior state was restored" "$T/err" && echo "CLAIMED_RESTORED=yes" || echo "CLAIMED_RESTORED=no"
     ;;
-  failed-b-does-not-strand-a)
-    : >"$STATE/stopped"; : >"$RUN_DIR/stopped"
-    guest_pid() { return 1; }
-    guest_qemu_pids() { return 0; }
-    guest_confirmed_running() { return 1; }
-    systemctl() {
-      case "$1" in
-        show) echo inactive; return 0 ;;
-        enable)
-          if [ -e "$T/fail_b_enable" ]; then return 1; fi
-          echo "systemctl $*" >>"$T/sys"
-          return 0 ;;
-        *) echo "systemctl $*" >>"$T/sys"; return 0 ;;
-      esac
-    }
-    sleep() {
-      if [ ! -e "$T/ran_b" ]; then
-        touch "$T/ran_b"
-        touch "$T/fail_b_enable"
-        (
-          link_lock 10
-          _ST_LEAK=0
-          state_transition --locked _start_submit_prepare _start_submit_commit "" _start_submit_rollback || true
-          link_unlock
-        )
-        rm -f "$T/fail_b_enable"
-      fi
-    }
-    rc=0; (desktop_start) >/dev/null 2>"$T/err" || rc=$?
-    echo "rc=$rc"
-    [ -e "$STATE/stopped" ] && echo "A_RESTORED_STOP=yes" || echo "A_RESTORED_STOP=no"
-    grep -q "systemctl disable" "$T/sys" && echo "A_DISABLED=yes" || echo "A_DISABLED=no"
-    ;;
-  unreadable-op-fails-closed)
-    systemctl() { return 0; }
-    guest_pid() { return 1; }
-    guest_qemu_pids() { return 0; }
-    mkdir -p "$RUN_DIR/start.op"
-    link_lock 10
-    _ST_LEAK=0
-    rc=0
-    state_transition --locked _start_submit_prepare _start_submit_commit "" _start_submit_rollback || rc=$?
-    link_unlock
-    echo "rc=$rc fail=$_ST_FAIL"
-    ;;
 esac
 """
     out = _ok(_desktop(body, case)).splitlines()
     if case == "active-disabled-preserved":
         assert out == ["rc=1", "STOPPED_ACTIVE=no", "DISABLED_BOOT=yes"], out
-    elif case == "indeterminate-not-absent":
-        assert out == ["rc=1", "CLAIMED_RESTORED=no"], out
-    elif case == "failed-b-does-not-strand-a":
-        assert out == ["rc=1", "A_RESTORED_STOP=yes", "A_DISABLED=yes"], out
     else:
-        assert out == ["rc=1 fail=start-op"], out
+        assert out == ["rc=1", "CLAIMED_RESTORED=no"], out
 
 
 @pytest.mark.parametrize("case", ["sort-fails-live-pid", "cmdline-dir-read-error", "unraid-restart-indeterminate-pid"])
@@ -10651,17 +10585,81 @@ echo "stage_left=$left_stage"
 
 
 @needs_flock
-def test_r7_1_two_starts_in_a_row_inherit_prior_snapshot_and_restore_stopped_state():
-    # Round 7 item 1 (Major): Desktop is stopped with Stop markers present.
-    # Start A removes markers and runs enable --now; Start B begins during A's
-    # wait (seeing no markers, ActiveState=activating, UnitFileState=enabled),
-    # with no Stop between them. Both fail. B must inherit A's prior snapshot
-    # and restore stopped, disabled, and both Stop markers.
+def test_r8_start_killed_with_sigkill_frees_start_lock_for_next_start():
+    # Round 8: a Start killed with SIGKILL partway through Phase 2 has its
+    # kernel flock on $RUN_DIR/start.lock released immediately, so a second
+    # Start acquires the lock, samples live state, and finishes cleanly.
     body = r"""
-START_GUEST_WAIT=1
+mkdir -p "$STATE" "$RUN_DIR"
 : >"$STATE/stopped"; : >"$RUN_DIR/stopped"
 echo inactive >"$T/active"
 echo disabled >"$T/ufile"
+cat >>"$T/stubs.sh" <<'STUB'
+write_status() { :; }
+guard_pass() { echo guard_pass >>"$T/calls"; }
+guest_pid() { return 1; }
+guest_qemu_pids() { return 0; }
+systemctl() {
+  case "$1" in
+    show)
+      case "$*" in
+        *"-p ActiveState"*) cat "$T/active" ;;
+        *"-p UnitFileState"*) cat "$T/ufile" ;;
+      esac
+      return 0 ;;
+    enable)
+      echo activating >"$T/active"
+      echo enabled >"$T/ufile"
+      return 0 ;;
+    *) return 0 ;;
+  esac
+}
+STUB
+child '
+START_GUEST_WAIT=60
+guest_confirmed_running() { return 1; }
+sleep() {
+  if [ ! -e "$T/in_phase2" ]; then
+    touch "$T/in_phase2"
+    echo "in_phase2 $$" >"$T/main.fifo"
+  fi
+  read -r -t 30 _ <"$T/a.fifo" || true
+}
+desktop_start
+' >/dev/null 2>"$T/err_a" &
+PA=$!
+read -r -t 30 msg child_pid <&4; echo "$msg"
+flock -n "$RUN_DIR/start.lock" true && echo "LOCK_WHILE_ALIVE=free" || echo "LOCK_WHILE_ALIVE=held"
+kill -9 "$child_pid" "$PA" 2>/dev/null || true
+wait "$PA" 2>/dev/null || true
+flock -n "$RUN_DIR/start.lock" true && echo "LOCK_AFTER_KILL=free" || echo "LOCK_AFTER_KILL=held"
+# Second Start acquires start.lock, samples live state, and succeeds once QEMU is up.
+rc_b=0
+child '
+START_GUEST_WAIT=1
+guest_confirmed_running() { return 0; }
+sleep() { :; }
+desktop_start
+' >/dev/null 2>"$T/err_b" || rc_b=$?
+echo "rc_b=$rc_b"
+grep -cx guard_pass "$T/calls" || true
+"""
+    out = _two_process(body, desktop=True).splitlines()
+    assert out == ["in_phase2", "LOCK_WHILE_ALIVE=held", "LOCK_AFTER_KILL=free", "rc_b=0", "1"], out
+
+
+@needs_flock
+def test_r8_overlapping_start_refuses_while_first_holds_start_lock():
+    # Round 8: two Starts overlap in separate processes. Start B fails fast
+    # with "a Start is already running" without touching markers or systemd,
+    # and Start A finishes its own rollback without blaming Stop.
+    body = r"""
+mkdir -p "$STATE" "$RUN_DIR"
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+echo inactive >"$T/active"
+echo disabled >"$T/ufile"
+cat >>"$T/stubs.sh" <<'STUB'
+warn() { printf 'cashpilot-vm: %s\n' "$*" >&2; }
 write_status() { :; }
 guard_pass() { :; }
 guest_confirmed_running() { return 1; }
@@ -10673,56 +10671,112 @@ systemctl() {
       case "$*" in
         *"-p ActiveState"*) cat "$T/active" ;;
         *"-p UnitFileState"*) cat "$T/ufile" ;;
-        *"-p LoadState"*) echo loaded ;;
-        *"-p TimeoutStopUSec"*) echo 90s ;;
       esac
       return 0 ;;
     enable)
-      echo "systemctl $*" >>"$T/sys"
+      echo "enable" >>"$T/sys"
       echo activating >"$T/active"
       echo enabled >"$T/ufile"
       return 0 ;;
     disable)
-      echo "systemctl $*" >>"$T/sys"
+      echo "disable" >>"$T/sys"
       echo inactive >"$T/active"
       echo disabled >"$T/ufile"
       return 0 ;;
-    stop)
-      echo "systemctl $*" >>"$T/sys"
-      echo inactive >"$T/active"
-      return 0 ;;
+    *) return 0 ;;
   esac
 }
+STUB
+child '
+START_GUEST_WAIT=1
 sleep() {
-  if [ ! -e "$T/started_b" ]; then
-    touch "$T/started_b"
-    # Run Start B to completion while Start A is still in Phase 2 wait.
-    rc_b=0
-    (
-      sleep() { :; }
-      desktop_start
-    ) >/dev/null 2>"$T/err_b" || rc_b=$?
-    echo "rc_b=$rc_b" >"$T/b_res"
+  if [ ! -e "$T/p2" ]; then
+    touch "$T/p2"
+    echo in_phase2 >"$T/main.fifo"
+    read -r -t 30 _ <"$T/a.fifo" || true
   fi
 }
-rc_a=0; (desktop_start) >/dev/null 2>"$T/err_a" || rc_a=$?
+desktop_start
+' >/dev/null 2>"$T/err_a" &
+PA=$!
+read -r -t 30 msg <&4; echo "$msg"
+rc_b=0
+child 'START_GUEST_WAIT=1; sleep() { :; }; desktop_start' >/dev/null 2>"$T/err_b" || rc_b=$?
+echo "rc_b=$rc_b"
+grep -q "a Start is already running" "$T/err_b" && echo "B_MSG=already-running" || echo "B_MSG=other"
+echo go >&5
+rc_a=0; wait "$PA" || rc_a=$?
 echo "rc_a=$rc_a"
-cat "$T/b_res"
-echo "ACTIVE=$(cat "$T/active")"
-echo "UFILE=$(cat "$T/ufile")"
+grep -q "superseded by Stop" "$T/err_a" && echo "A_BLAMED_STOP=yes" || echo "A_BLAMED_STOP=no"
+echo "ENABLES=$(grep -cx enable "$T/sys" || true)"
+echo "DISABLES=$(grep -cx disable "$T/sys" || true)"
 [ -e "$STATE/stopped" ] && echo "STATE_STOP=present" || echo "STATE_STOP=absent"
-[ -e "$RUN_DIR/stopped" ] && echo "RUN_STOP=present" || echo "RUN_STOP=absent"
-grep -q "prior state was restored" "$T/err_b" && echo "B_RESTORED=yes" || echo "B_RESTORED=no"
 """
-    out = _ok(_desktop(body)).splitlines()
+    out = _two_process(body, desktop=True).splitlines()
     assert out == [
-        "rc_a=1",
+        "in_phase2",
         "rc_b=1",
-        "ACTIVE=inactive",
-        "UFILE=disabled",
+        "B_MSG=already-running",
+        "rc_a=1",
+        "A_BLAMED_STOP=no",
+        "ENABLES=1",
+        "DISABLES=1",
         "STATE_STOP=present",
-        "RUN_STOP=present",
-        "B_RESTORED=yes",
+    ], out
+
+
+@needs_flock
+def test_r8_stop_during_start_still_supersedes_without_blocking_on_start_lock():
+    # Round 8: desktop_stop does not take start.lock, so a Stop while Start A
+    # is in Phase 2 runs immediately, writes Stop markers and disables the unit,
+    # and Start A exits as superseded by Stop without touching Stop's state.
+    body = r"""
+mkdir -p "$STATE" "$RUN_DIR"
+cat >>"$T/stubs.sh" <<'STUB'
+warn() { printf 'cashpilot-vm: %s\n' "$*" >&2; }
+write_status() { :; }
+guard_pass() { :; }
+link_cut() { :; }
+nsx() { :; }
+guest_confirmed_running() { return 1; }
+guest_pid() { return 1; }
+guest_qemu_pids() { return 0; }
+systemctl() {
+  case "$1" in
+    show) echo inactive; return 0 ;;
+    *) echo "systemctl $1" >>"$T/sys"; return 0 ;;
+  esac
+}
+STUB
+child '
+START_GUEST_WAIT=5
+sleep() {
+  if [ ! -e "$T/p2" ]; then
+    touch "$T/p2"
+    echo in_phase2 >"$T/main.fifo"
+    read -r -t 30 _ <"$T/a.fifo" || true
+  fi
+}
+desktop_start
+' >/dev/null 2>"$T/err_a" &
+PA=$!
+read -r -t 30 msg <&4; echo "$msg"
+rc_stop=0
+child 'desktop_stop' >/dev/null 2>"$T/err_stop" || rc_stop=$?
+echo "rc_stop=$rc_stop"
+echo go >&5
+rc_a=0; wait "$PA" || rc_a=$?
+echo "rc_a=$rc_a"
+grep -q "superseded by Stop" "$T/err_a" && echo "A_SUPERSEDED=yes" || echo "A_SUPERSEDED=no"
+[ -e "$STATE/stopped" ] && echo "STATE_STOP=present" || echo "STATE_STOP=absent"
+"""
+    out = _two_process(body, desktop=True).splitlines()
+    assert out == [
+        "in_phase2",
+        "rc_stop=0",
+        "rc_a=1",
+        "A_SUPERSEDED=yes",
+        "STATE_STOP=present",
     ], out
 
 
@@ -10789,35 +10843,6 @@ cat "$T/err"
         assert out[0].startswith("rc=1 "), out
         assert "remains enabled" not in err, err
         assert "was disabled" in err, err
-
-
-@needs_flock
-def test_r7_3_start_op_commit_failure_after_enable_undoes_enable():
-    # Round 7 item 3 (Minor): if committing start.op fails after
-    # `systemctl enable --now` succeeded, submit rollback must undo the enable
-    # instead of leaving the unit enabled and starting.
-    body = r"""
-: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
-write_status() { :; }
-guest_pid() { return 1; }
-guest_qemu_pids() { return 0; }
-systemctl() {
-  case "$1" in
-    show) echo inactive; return 0 ;;
-    *) echo "systemctl $*" >>"$T/sys"; return 0 ;;
-  esac
-}
-mv() {
-  case "$*" in *"$RUN_DIR/start.op") return 1 ;; esac
-  command mv "$@"
-}
-rc=0; (desktop_start) >/dev/null 2>"$T/err" || rc=$?
-echo "rc=$rc"
-[ -e "$STATE/stopped" ] && echo "STOP=present" || echo "STOP=absent"
-grep -c "^systemctl disable" "$T/sys" || true
-"""
-    out = _ok(_desktop(body)).splitlines()
-    assert out == ["rc=1", "STOP=present", "1"], out
 
 
 def test_r7_6_unraid_boot_keeps_new_file_when_restoring_previous_fails():
