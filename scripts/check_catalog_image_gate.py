@@ -1,38 +1,32 @@
 #!/usr/bin/env python3
-"""PR gate: verify every bumped earner image resolves on every declared platform with no new CRITICAL CVEs.
+"""Check effective web and Desktop pins on each normalized deployment platform.
 
-Diffs ``<base>...<head>`` under ``services/**`` to find every changed
-``docker.image`` (and ``docker.image_by_arch`` entry). When nothing changed,
-exits 0 cleanly so docs/copy PRs are unaffected.
-
-For each changed image:
-
-1. **Resolve & platform check:** verify the new image resolves in its registry
-   and its published platforms cover every entry in ``docker.platforms``
-   (reusing ``scripts/check_catalog_liveness.py`` helpers and respecting
-   ``docker.image_by_arch`` overrides).
-2. **Trivy CRITICAL regression check:** scan the new image with Trivy on every
-   declared platform (same flags as ``.github/trivy/scan.sh``:
-   ``--image-src remote --severity CRITICAL --ignore-unfixed``) and compare
-   CRITICAL CVE IDs against the old pin. Fails ONLY on newly introduced
-   CRITICAL CVEs that the old pin did not have — pre-existing third-party CVEs
-   do not block updates. When there is no old pin (brand-new service), reports
-   any CRITICAL CVEs clearly without failing.
+Resolve immutable manifest children and compare fixable CRITICAL findings by
+package. Removed support, inconclusive scans and regressions all block. Only a
+new deployment without a previous platform reports findings as informational.
 """
 
 from __future__ import annotations
 
 import argparse
 import importlib.util
+import io
 import json
 import os
+import re
 import subprocess
 import sys
+import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Lock
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from catalog_deployments import DESKTOP, RETIRED, deployments, service_yaml  # noqa: E402
 
 
 def _load_liveness():
@@ -52,7 +46,11 @@ def _load_liveness():
 liveness = _load_liveness()
 
 
-class TrivyScanError(RuntimeError):
+class CheckError(RuntimeError):
+    """An unavailable registry or scanner leaves the comparison inconclusive."""
+
+
+class TrivyScanError(CheckError):
     """Raised when Trivy fails to scan an image or produces unreadable JSON."""
 
 
@@ -64,8 +62,6 @@ class ImageChange:
     old_image: str | None
     new_image: str
     declared_platforms: tuple[str, ...]
-    old_declared_platforms: tuple[str, ...]
-    image_by_arch: dict[str, str]
     arch_family: str | None = None
 
 
@@ -104,16 +100,6 @@ class GateResult:
         return not any(diff.failed for diff in self.cve_diffs)
 
 
-def is_service_yaml(rel_path: str) -> bool:
-    """True for catalog service YAMLs under services/, excluding _schema/_i18n."""
-    parts = Path(rel_path).parts
-    if len(parts) < 2 or parts[0] != "services":
-        return False
-    if any(part.startswith("_") for part in parts[1:]):
-        return False
-    return Path(rel_path).suffix.lower() in (".yml", ".yaml")
-
-
 def _run_git(repo: Path, args: list[str], *, check: bool = True) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603
         ["git", "-C", str(repo), *args],  # noqa: S607
@@ -128,223 +114,254 @@ def git_merge_base(repo: Path, base: str, head: str) -> str:
     return proc.stdout.strip()
 
 
-def git_changed_service_files(repo: Path, base: str, head: str) -> list[tuple[str | None, str]]:
-    """Return (old_path_or_none, new_path) for added/modified/renamed service YAMLs."""
-    proc = _run_git(repo, ["diff", "--name-status", "-z", f"{base}...{head}", "--", "services/"])
-    tokens = [tok for tok in proc.stdout.split("\0") if tok != ""]
-    changed: list[tuple[str | None, str]] = []
-    idx = 0
-    while idx < len(tokens):
-        status = tokens[idx]
-        idx += 1
-        code = status[0]
-        if code in ("R", "C"):
-            if idx + 1 >= len(tokens):
-                break
-            old_path, new_path = tokens[idx], tokens[idx + 1]
-            idx += 2
-            if is_service_yaml(new_path):
-                changed.append((old_path if is_service_yaml(old_path) else None, new_path))
-        elif code == "D":
-            idx += 1
-        else:
-            if idx >= len(tokens):
-                break
-            path = tokens[idx]
-            idx += 1
-            if is_service_yaml(path):
-                changed.append((None if code == "A" else path, path))
-    return changed
+def _snapshot(repo: Path, ref: str) -> dict:
+    # ls-tree proves absence. A missing object, unreadable blob or malformed YAML
+    # must never silently turn an existing deployment into a brand-new one.
+    listing = _run_git(repo, ["ls-tree", "-r", "-z", ref, "--", "services/"]).stdout
+    objects = {}
+    for row in listing.split("\0"):
+        if not row:
+            continue
+        metadata, path = row.split("\t", 1)
+        if service_yaml(path) or (path.startswith(DESKTOP) and path.endswith((".yml", ".yaml"))):
+            objects[path] = metadata.split()[-1]
+    if not objects:
+        return {}
+    proc = subprocess.run(  # noqa: S603
+        ["git", "-C", str(repo), "cat-file", "--batch"],  # noqa: S607
+        input="".join(f"{oid}\n" for oid in objects.values()).encode(),
+        capture_output=True,
+        check=True,
+    )
+    stream = io.BytesIO(proc.stdout)
+    files = {}
+    for path, oid in objects.items():
+        header = stream.readline().decode().split()
+        if header[:2] != [oid, "blob"]:
+            raise ValueError(f"cannot read {ref}:{path}")
+        files[path] = stream.read(int(header[2])).decode()
+        if stream.read(1) != b"\n":
+            raise ValueError(f"truncated {ref}:{path}")
+    return deployments(files)
 
 
-def git_read_yaml(repo: Path, ref: str, rel_path: str) -> dict | None:
-    proc = _run_git(repo, ["show", f"{ref}:{rel_path}"], check=False)
-    if proc.returncode != 0:
-        return None
-    data = yaml.safe_load(proc.stdout)
-    return data if isinstance(data, dict) else None
+def immutable(ref: str) -> str:
+    name, sep, digest = ref.partition("@")
+    if not sep:
+        return ref
+    if ":" in name.rsplit("/", 1)[-1]:
+        name = name.rsplit(":", 1)[0]
+    return f"{name}@{digest}"
+
+
+def _effective(service: dict | None) -> dict[str, tuple[str, str | None]]:
+    if not service or service.get("status") in RETIRED:
+        return {}
+    docker = service.get("docker") or {}
+    base = (docker.get("image") or "").strip()
+    overrides = docker.get("image_by_arch") or {}
+    if not base and not overrides:
+        return {}
+    result = {}
+    families = set()
+    for platform in docker.get("platforms") or []:
+        norm = liveness.normalise_platform(platform)
+        if norm is None:
+            raise ValueError(f"unsupported platform {platform}")
+        family = liveness.platform_family(platform)
+        families.add(family)
+        arch = family if family in overrides else None
+        image = overrides[family] if arch else base
+        if not image:
+            raise ValueError(f"missing image for {platform}")
+        result["linux/" + liveness.describe_platform(norm)] = (image.strip(), arch)
+    if set(overrides) - families:
+        raise ValueError(f"override without matching deployment platform: {set(overrides) - families}")
+    if not result:
+        raise ValueError(f"no deployment platforms for {base}")
+    return result
 
 
 def extract_image_changes(old_svc: dict | None, new_svc: dict, path: str) -> list[ImageChange]:
-    """Compare old and new service YAML dicts and return every changed image pin."""
+    if new_svc.get("status") in RETIRED:
+        return []
     slug = str(new_svc.get("slug") or Path(path).stem)
-    old_docker = (old_svc or {}).get("docker") or {}
-    new_docker = new_svc.get("docker") or {}
-    if not isinstance(old_docker, dict):
-        old_docker = {}
-    if not isinstance(new_docker, dict):
-        new_docker = {}
-
-    declared_platforms = tuple(str(p).strip() for p in (new_docker.get("platforms") or []) if str(p).strip())
-    old_declared_platforms = tuple(str(p).strip() for p in (old_docker.get("platforms") or []) if str(p).strip())
-    new_arch = {
-        str(k).strip(): str(v).strip()
-        for k, v in (new_docker.get("image_by_arch") or {}).items()
-        if str(v or "").strip()
-    }
-    old_arch = {
-        str(k).strip(): str(v).strip()
-        for k, v in (old_docker.get("image_by_arch") or {}).items()
-        if str(v or "").strip()
-    }
-
-    changes: list[ImageChange] = []
-
-    old_image = str(old_docker.get("image") or "").strip() or None
-    new_image = str(new_docker.get("image") or "").strip()
-    if new_image and new_image != old_image:
-        changes.append(
-            ImageChange(
-                slug=slug,
-                path=path,
-                field="docker.image",
-                old_image=old_image,
-                new_image=new_image,
-                declared_platforms=declared_platforms,
-                old_declared_platforms=old_declared_platforms,
-                image_by_arch=new_arch,
-            )
+    old, new = _effective(old_svc), _effective(new_svc)
+    groups = {}
+    for platform in sorted(old.keys() | new.keys()):
+        before, old_arch = old.get(platform, (None, None))
+        after, arch = new.get(platform, ("", None))
+        if before and immutable(before) == immutable(after) and old_arch == arch:
+            continue
+        groups.setdefault((before, after, arch), []).append(platform)
+    return [
+        ImageChange(
+            slug,
+            path,
+            f"docker.image_by_arch.{arch}" if arch else "docker.image",
+            before,
+            after,
+            tuple(platforms),
+            arch,
         )
-
-    for family, arch_img in sorted(new_arch.items()):
-        old_arch_img = old_arch.get(family) or None
-        if arch_img != old_arch_img:
-            changes.append(
-                ImageChange(
-                    slug=slug,
-                    path=path,
-                    field=f"docker.image_by_arch.{family}",
-                    old_image=old_arch_img,
-                    new_image=arch_img,
-                    declared_platforms=declared_platforms,
-                    old_declared_platforms=old_declared_platforms,
-                    image_by_arch=new_arch,
-                    arch_family=family,
-                )
-            )
-
-    return changes
+        for (before, after, arch), platforms in groups.items()
+    ]
 
 
 def find_image_changes(repo: Path, base: str, head: str) -> list[ImageChange]:
-    """Find every changed docker.image (and image_by_arch) between base and head."""
-    changed_files = git_changed_service_files(repo, base, head)
-    if not changed_files:
-        return []
     merge_base = git_merge_base(repo, base, head)
-    changes: list[ImageChange] = []
-    for old_path, new_path in changed_files:
-        old_svc = git_read_yaml(repo, merge_base, old_path) if old_path else None
-        new_svc = git_read_yaml(repo, head, new_path)
-        if not new_svc:
-            continue
-        changes.extend(extract_image_changes(old_svc, new_svc, new_path))
+    if not _run_git(repo, ["diff", "--name-only", merge_base, head, "--", "services/"]).stdout:
+        return []
+    old = _snapshot(repo, merge_base)
+    new = _snapshot(repo, head)
+    changes = []
+    for key, (path, svc) in new.items():
+        previous = old.get(key, (None, None))[1]
+        for change in extract_image_changes(previous, svc, path):
+            if change not in changes:
+                changes.append(change)
     return changes
 
 
-PublishedFn = Callable[[str], tuple[str, set, str]]
-ScanFn = Callable[[str, str | None], frozenset[str] | set[str]]
+PublishedFn = Callable[[str], tuple[str, dict, str]]
+ScanFn = Callable[[str, str], frozenset[str] | set[str]]
+
+
+def _retry(fn, *args):
+    for attempt in range(3):
+        try:
+            return fn(*args)
+        except CheckError:
+            if attempt == 2:
+                raise
+            time.sleep(2**attempt)
+
+
+def _cached(fn):
+    # One in-flight request per key even across concurrent service checks.
+    locks = {}
+    results = {}
+
+    def call(*args):
+        with locks.setdefault(args, Lock()):
+            if args not in results:
+                try:
+                    results[args] = _retry(fn, *args)
+                except CheckError as exc:
+                    results[args] = str(exc)
+            value = results[args]
+            if isinstance(value, str):
+                raise CheckError(value)
+            return value
+
+    return call
+
+
+class Checks:
+    def __init__(self, published_fn: PublishedFn | None = None, scan_fn: ScanFn | None = None):
+        def inspect(ref):
+            status, children, detail = (published_fn or liveness.published_manifests)(ref)
+            if status == liveness.UNREACHABLE:
+                raise CheckError(f"registry unavailable for {ref}: {detail}")
+            return status, children, detail
+
+        self.inspect = _cached(inspect)
+        self.scan = _cached(scan_fn or scan_image_critical_cves)
+        self.live = published_fn is None
+
+    def child(self, image, platform):
+        ref = immutable(image)
+        status, children, detail = self.inspect(ref)
+        if status != liveness.OK:
+            raise CheckError(f"could not resolve {ref}: {detail}")
+        norm = liveness.normalise_platform(platform)
+        candidates = [p for p in children if liveness.covers({p}, norm)]
+        if not candidates:
+            raise CheckError(f"no baseline build for {platform} in {ref}")
+        actual = max(candidates)
+        digest = children[actual]
+        if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            raise CheckError(f"missing or invalid child digest for {platform} in {ref}")
+        return (immutable(ref.split("@")[0] + "@" + digest), "linux/" + liveness.describe_platform(actual))
 
 
 def check_image_platforms(
-    change: ImageChange,
-    *,
-    published_fn: PublishedFn | None = None,
+    change: ImageChange, *, published_fn: PublishedFn | None = None, checks=None
 ) -> PlatformCheckResult:
-    """Verify the new image resolves and covers every declared docker.platforms entry."""
-    inspect = published_fn or liveness.published_platforms
-    status, published, detail = inspect(change.new_image)
+    checks = checks or Checks(published_fn)
+    if not change.new_image:
+        return PlatformCheckResult(
+            False,
+            (),
+            change.declared_platforms,
+            f"support removed for {', '.join(change.declared_platforms)}; explicit approval required",
+        )
+    ref = immutable(change.new_image)
+    try:
+        status, published, detail = checks.inspect(ref)
+    except CheckError as exc:
+        return PlatformCheckResult(False, (), (), f"inconclusive: {exc}")
     if status != liveness.OK:
-        return PlatformCheckResult(
-            ok=False,
-            published=(),
-            missing=(),
-            detail=f"could not resolve {change.new_image} ({status}: {detail})",
-        )
-
-    published_desc = tuple(sorted(liveness.describe_platform(p) for p in published))
-
-    if change.arch_family is not None:
-        # image_by_arch entries exist specifically for single-arch tags whose
-        # manifest platform label lies (e.g. Traffmonetizer ARM tags labelled amd64).
-        return PlatformCheckResult(
-            ok=True,
-            published=published_desc,
-            missing=(),
-            detail=f"resolved {change.new_image} (arch override for {change.arch_family})",
-        )
-
-    missing: list[str] = []
-    for raw_platform in change.declared_platforms:
-        norm = liveness.normalise_platform(raw_platform)
-        if norm is None:
-            continue
-        family = liveness.platform_family(raw_platform)
-        if family and family in change.image_by_arch:
-            override_img = change.image_by_arch[family]
-            o_status, _o_pub, o_detail = inspect(override_img)
-            if o_status != liveness.OK:
-                return PlatformCheckResult(
-                    ok=False,
-                    published=published_desc,
-                    missing=(raw_platform,),
-                    detail=f"image_by_arch[{family}] ({override_img}) failed to resolve ({o_status}: {o_detail})",
-                )
-            continue
-        if not liveness.covers(published, norm):
-            missing.append(raw_platform)
-
-    if missing:
-        have = ", ".join(published_desc) or "nothing"
-        return PlatformCheckResult(
-            ok=False,
-            published=published_desc,
-            missing=tuple(sorted(missing)),
-            detail=f"declares {', '.join(sorted(missing))} but registry publishes {have}",
-        )
-
-    have = ", ".join(published_desc) or "none"
-    return PlatformCheckResult(
-        ok=True,
-        published=published_desc,
-        missing=(),
-        detail=f"covers all declared platforms (published: {have})",
+        return PlatformCheckResult(False, (), (), f"could not resolve {ref} ({status}: {detail})")
+    have = tuple(sorted(liveness.describe_platform(p) for p in published))
+    missing = tuple(
+        p for p in change.declared_platforms if not liveness.covers(set(published), liveness.normalise_platform(p))
     )
+    if missing:
+        return PlatformCheckResult(False, have, missing, f"declares {', '.join(missing)} but registry publishes {have}")
+    info = f"covers declared platforms (published: {have})"
+    if checks.live and ref != change.new_image:
+        # Tag drift is advisory. Never use the tag's children to decide coverage.
+        tag = change.new_image.split("@")[0]
+        try:
+            tag_status, current, _ = checks.inspect(tag)
+            if tag_status != liveness.OK:
+                info += "; tag unavailable"
+            elif current != published:
+                info += "; tag moved to different builds"
+        except CheckError:
+            info += "; tag check unavailable"
+    return PlatformCheckResult(True, have, (), info)
 
 
 def parse_trivy_critical_cves(raw_json: str) -> frozenset[str]:
-    """Extract all CRITICAL VulnerabilityIDs from Trivy JSON output."""
+    """Compare fixable CRITICAL findings per package. Scratch may omit Results."""
     try:
-        data = json.loads(raw_json or "{}")
+        data = json.loads(raw_json)
     except ValueError as exc:
         raise TrivyScanError(f"unparseable Trivy JSON output: {exc}") from exc
-    if not isinstance(data, dict):
-        raise TrivyScanError("unexpected Trivy JSON root (expected object)")
-
-    cves: set[str] = set()
-    for result in data.get("Results") or []:
-        if not isinstance(result, dict):
-            continue
-        for vuln in result.get("Vulnerabilities") or []:
-            if not isinstance(vuln, dict):
-                continue
-            severity = str(vuln.get("Severity") or "").upper()
-            vuln_id = str(vuln.get("VulnerabilityID") or "").strip()
-            if vuln_id and (not severity or severity == "CRITICAL"):
-                cves.add(vuln_id)
-    return frozenset(cves)
+    if not isinstance(data, dict) or data.get("SchemaVersion") != 2 or not isinstance(data.get("Results", []), list):
+        raise TrivyScanError("invalid Trivy report")
+    findings = set()
+    for result in data.get("Results", []):
+        if not isinstance(result, dict) or not isinstance(result.get("Target"), str):
+            raise TrivyScanError("invalid Trivy result")
+        vulns = result.get("Vulnerabilities", [])
+        if not isinstance(vulns, list):
+            raise TrivyScanError("invalid Trivy vulnerabilities")
+        for vuln in vulns:
+            if not isinstance(vuln, dict) or any(
+                not isinstance(vuln.get(k), str) or not vuln[k].strip()
+                for k in ("Severity", "VulnerabilityID", "PkgName")
+            ):
+                raise TrivyScanError("invalid Trivy vulnerability")
+            if vuln["Severity"] == "CRITICAL":
+                findings.add(f"{vuln['VulnerabilityID']} ({vuln['PkgName']})")
+    return frozenset(findings)
 
 
 def scan_image_critical_cves(
     image: str,
     platform: str | None = None,
     *,
-    timeout: int = 300,
+    timeout: int = 150,
 ) -> frozenset[str]:
     """Run Trivy against a remote image (optionally for one platform) and return CRITICAL CVE IDs."""
     cmd = [
         "trivy",
         "image",
+        "--cache-backend",
+        "memory",
         "--image-src",
         "remote",
         "--severity",
@@ -378,96 +395,21 @@ def scan_image_critical_cves(
     return parse_trivy_critical_cves(proc.stdout)
 
 
-def platforms_to_scan(change: ImageChange) -> list[str | None]:
-    """Return the platform arguments to pass to Trivy for this image change."""
-    if change.arch_family is not None:
-        return [None]
-    platforms = [
-        p
-        for p in change.declared_platforms
-        if liveness.normalise_platform(p) is not None and liveness.platform_family(p) not in change.image_by_arch
-    ]
-    return platforms if platforms else [None]
-
-
-def check_cve_regression(
-    change: ImageChange,
-    *,
-    scan_fn: ScanFn | None = None,
-) -> tuple[PlatformCveDiff, ...]:
-    """Compare CRITICAL CVE IDs between old and new image pins per declared platform."""
-    scanner = scan_fn or scan_image_critical_cves
-    diffs: list[PlatformCveDiff] = []
-
-    for plat in platforms_to_scan(change):
-        label = plat or "default"
+def check_cve_regression(change: ImageChange, checks: Checks) -> tuple[PlatformCveDiff, ...]:
+    diffs = []
+    for platform in change.declared_platforms:
+        new = old = frozenset()
+        error = None
+        stage = "candidate"
         try:
-            new_cves = frozenset(scanner(change.new_image, plat))
-        except TrivyScanError as exc:
-            diffs.append(
-                PlatformCveDiff(
-                    platform=label,
-                    old_cves=frozenset(),
-                    new_cves=frozenset(),
-                    introduced=frozenset(),
-                    baseline_available=bool(change.old_image),
-                    error=str(exc),
-                )
-            )
-            continue
-
-        if not change.old_image:
-            diffs.append(
-                PlatformCveDiff(
-                    platform=label,
-                    old_cves=frozenset(),
-                    new_cves=new_cves,
-                    introduced=frozenset(),
-                    baseline_available=False,
-                )
-            )
-            continue
-
-        newly_declared_platform = (
-            plat is not None and bool(change.old_declared_platforms) and plat not in change.old_declared_platforms
-        )
-        try:
-            old_cves = frozenset(scanner(change.old_image, plat))
-        except TrivyScanError as exc:
-            if newly_declared_platform:
-                diffs.append(
-                    PlatformCveDiff(
-                        platform=label,
-                        old_cves=frozenset(),
-                        new_cves=new_cves,
-                        introduced=frozenset(),
-                        baseline_available=False,
-                    )
-                )
-            else:
-                diffs.append(
-                    PlatformCveDiff(
-                        platform=label,
-                        old_cves=frozenset(),
-                        new_cves=new_cves,
-                        introduced=frozenset(),
-                        baseline_available=True,
-                        error=f"baseline scan failed: {exc}",
-                    )
-                )
-            continue
-
-        introduced = new_cves - old_cves
-        diffs.append(
-            PlatformCveDiff(
-                platform=label,
-                old_cves=old_cves,
-                new_cves=new_cves,
-                introduced=introduced,
-                baseline_available=True,
-            )
-        )
-
+            new = frozenset(checks.scan(*checks.child(change.new_image, platform)))
+            if change.old_image:
+                stage = "baseline"
+                old = frozenset(checks.scan(*checks.child(change.old_image, platform)))
+        except CheckError as exc:
+            error = f"inconclusive {stage} scan: {exc}"
+        introduced = new - old if change.old_image and not error else frozenset()
+        diffs.append(PlatformCveDiff(platform, old, new, introduced, bool(change.old_image), error))
     return tuple(diffs)
 
 
@@ -477,12 +419,12 @@ def evaluate_change(
     published_fn: PublishedFn | None = None,
     scan_fn: ScanFn | None = None,
     skip_trivy: bool = False,
+    checks=None,
 ) -> GateResult:
-    platform_check = check_image_platforms(change, published_fn=published_fn)
-    if not platform_check.ok or skip_trivy:
-        return GateResult(change=change, platform_check=platform_check, cve_diffs=())
-    cve_diffs = check_cve_regression(change, scan_fn=scan_fn)
-    return GateResult(change=change, platform_check=platform_check, cve_diffs=cve_diffs)
+    checks = checks or Checks(published_fn, scan_fn)
+    platform_check = check_image_platforms(change, checks=checks)
+    diffs = check_cve_regression(change, checks) if platform_check.ok and not skip_trivy else ()
+    return GateResult(change, platform_check, diffs)
 
 
 def format_report(results: list[GateResult]) -> str:
@@ -504,6 +446,7 @@ def format_report(results: list[GateResult]) -> str:
         old_display = f"`{ch.old_image}`" if ch.old_image else "_none (new)_"
         lines.append(f"## `{ch.slug}` (`{ch.field}`) — {verdict}")
         lines.append("")
+        lines.append(f"- Source: `{ch.path}` ({', '.join(ch.declared_platforms)})")
         lines.append(f"- Old: {old_display}")
         lines.append(f"- New: `{ch.new_image}`")
         plat_status = "PASS" if res.platform_check.ok else "FAIL"
@@ -556,7 +499,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-trivy", action="store_true", help="skip Trivy CVE checks (platform check only)")
     args = parser.parse_args(argv)
 
-    changes = find_image_changes(args.repo, args.base, args.head)
+    try:
+        changes = find_image_changes(args.repo, args.base, args.head)
+    except (ValueError, KeyError, TypeError, OSError, yaml.YAMLError, subprocess.CalledProcessError) as exc:
+        print(f"Catalog comparison inconclusive: {exc}", file=sys.stderr)
+        return 1
     if args.list_only:
         has_changes = "true" if changes else "false"
         if gh_out := os.getenv("GITHUB_OUTPUT"):
@@ -569,7 +516,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{ch.slug} ({ch.field}): {ch.old_image or '<new>'} -> {ch.new_image}")
         return 0
 
-    results = [evaluate_change(ch, skip_trivy=args.skip_trivy) for ch in changes]
+    checks = Checks()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda ch: evaluate_change(ch, checks=checks, skip_trivy=args.skip_trivy), changes))
     report = format_report(results)
     print(report)
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):

@@ -13,6 +13,8 @@ on:
     paths:
       - "services/**"
       - "scripts/check_catalog_image_gate.py"
+      - "scripts/catalog_deployments.py"
+      - "tests/test_catalog_image_gate.py"
       - "scripts/check_catalog_liveness.py"
       - ".github/trivy/**"
       - ".github/workflows/catalog-image-gate.yml"
@@ -25,7 +27,7 @@ jobs:
     # Public repo: GitHub-hosted runners are free, unlimited and ephemeral, and
     # a fork PR cannot reach the self-hosted fleet from here.
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

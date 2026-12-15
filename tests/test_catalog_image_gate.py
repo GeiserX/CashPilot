@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -92,7 +93,7 @@ class TestGitDiffNoOp:
         _commit_files(repo, {"services/bandwidth/demo.yml": _service_yaml(description="Updated copy")})
 
         with (
-            patch.object(liveness, "published_platforms", side_effect=AssertionError("docker should not run")),
+            patch.object(liveness, "published_manifests", side_effect=AssertionError("docker should not run")),
             patch.object(gate, "scan_image_critical_cves", side_effect=AssertionError("trivy should not run")),
         ):
             rc = gate.main(["--repo", str(repo), "--base", "main", "--head", "HEAD"])
@@ -183,7 +184,6 @@ class TestPlatformCheck:
         self,
         *,
         declared: tuple[str, ...] = ("linux/amd64", "linux/arm64"),
-        image_by_arch: dict[str, str] | None = None,
     ) -> gate.ImageChange:
         return gate.ImageChange(
             slug="demo",
@@ -192,8 +192,6 @@ class TestPlatformCheck:
             old_image=OLD_IMG,
             new_image=NEW_IMG,
             declared_platforms=declared,
-            old_declared_platforms=declared,
-            image_by_arch=image_by_arch or {},
         )
 
     def test_missing_declared_platform_fails(self):
@@ -230,22 +228,6 @@ class TestPlatformCheck:
         assert res.ok
         assert res.missing == ()
 
-    def test_image_by_arch_override_covers_declared_family(self):
-        ch = self._change(
-            declared=("linux/amd64", "linux/arm64"),
-            image_by_arch={"arm64": ARM_NEW},
-        )
-
-        def fake_published(img: str):
-            if img == NEW_IMG:
-                return liveness.OK, {"amd64"}, ""
-            if img == ARM_NEW:
-                return liveness.OK, {"amd64"}, ""  # single-arch ARM tag mislabelled amd64
-            return liveness.DEAD, set(), "unexpected"
-
-        res = gate.check_image_platforms(ch, published_fn=fake_published)
-        assert res.ok
-
 
 class TestTrivyCveRegression:
     def _change(self, *, old_image: str | None = OLD_IMG) -> gate.ImageChange:
@@ -256,21 +238,19 @@ class TestTrivyCveRegression:
             old_image=old_image,
             new_image=NEW_IMG,
             declared_platforms=("linux/amd64", "linux/arm64"),
-            old_declared_platforms=("linux/amd64", "linux/arm64") if old_image else (),
-            image_by_arch={},
         )
 
     def test_preexisting_critical_cve_in_both_old_and_new_passes(self):
         ch = self._change()
         scans = {
-            (OLD_IMG, "linux/amd64"): {"CVE-2024-0001"},
-            (NEW_IMG, "linux/amd64"): {"CVE-2024-0001"},
-            (OLD_IMG, "linux/arm64"): {"CVE-2024-0001", "CVE-2024-0002"},
-            (NEW_IMG, "linux/arm64"): {"CVE-2024-0001"},  # one fixed, one unchanged
+            (_pin(OLD_IMG), "linux/amd64"): {"CVE-2024-0001"},
+            (_pin(NEW_IMG), "linux/amd64"): {"CVE-2024-0001"},
+            (_pin(OLD_IMG), "linux/arm64"): {"CVE-2024-0001", "CVE-2024-0002"},
+            (_pin(NEW_IMG), "linux/arm64"): {"CVE-2024-0001"},  # one fixed, one unchanged
         }
         res = gate.evaluate_change(
             ch,
-            published_fn=lambda _img: (liveness.OK, {"amd64", "arm64"}, ""),
+            published_fn=_published,
             scan_fn=lambda img, plat: scans[(img, plat)],
         )
         assert res.passed
@@ -283,14 +263,14 @@ class TestTrivyCveRegression:
     def test_newly_introduced_critical_cve_fails(self):
         ch = self._change()
         scans = {
-            (OLD_IMG, "linux/amd64"): {"CVE-2024-0001"},
-            (NEW_IMG, "linux/amd64"): {"CVE-2024-0001"},
-            (OLD_IMG, "linux/arm64"): {"CVE-2024-0001"},
-            (NEW_IMG, "linux/arm64"): {"CVE-2024-0001", "CVE-2026-9999"},
+            (_pin(OLD_IMG), "linux/amd64"): {"CVE-2024-0001"},
+            (_pin(NEW_IMG), "linux/amd64"): {"CVE-2024-0001"},
+            (_pin(OLD_IMG), "linux/arm64"): {"CVE-2024-0001"},
+            (_pin(NEW_IMG), "linux/arm64"): {"CVE-2024-0001", "CVE-2026-9999"},
         }
         res = gate.evaluate_change(
             ch,
-            published_fn=lambda _img: (liveness.OK, {"amd64", "arm64"}, ""),
+            published_fn=_published,
             scan_fn=lambda img, plat: scans[(img, plat)],
         )
         assert not res.passed
@@ -305,7 +285,7 @@ class TestTrivyCveRegression:
         ch = self._change(old_image=None)
         res = gate.evaluate_change(
             ch,
-            published_fn=lambda _img: (liveness.OK, {"amd64", "arm64"}, ""),
+            published_fn=_published,
             scan_fn=lambda _img, _plat: {"CVE-2025-1111"},
         )
         assert res.passed
@@ -321,11 +301,11 @@ class TestTrivyCveRegression:
 
         res = gate.evaluate_change(
             ch,
-            published_fn=lambda _img: (liveness.OK, {"amd64", "arm64"}, ""),
+            published_fn=_published,
             scan_fn=boom,
         )
         assert not res.passed
-        assert any(d.error == "registry timeout" for d in res.cve_diffs)
+        assert any(d.error and "registry timeout" in d.error for d in res.cve_diffs)
 
     def test_parse_trivy_critical_cves_extracts_only_critical_ids(self):
         payload = json.dumps(
@@ -335,16 +315,16 @@ class TestTrivyCveRegression:
                     {
                         "Target": "alpine",
                         "Vulnerabilities": [
-                            {"VulnerabilityID": "CVE-2026-1000", "Severity": "CRITICAL"},
-                            {"VulnerabilityID": "CVE-2026-2000", "Severity": "HIGH"},
-                            {"VulnerabilityID": "CVE-2026-1000", "Severity": "CRITICAL"},
+                            {"PkgName": "libdemo", "VulnerabilityID": "CVE-2026-1000", "Severity": "CRITICAL"},
+                            {"PkgName": "libdemo", "VulnerabilityID": "CVE-2026-2000", "Severity": "HIGH"},
+                            {"PkgName": "libdemo", "VulnerabilityID": "CVE-2026-1000", "Severity": "CRITICAL"},
                         ],
                     },
-                    {"Target": "empty", "Vulnerabilities": None},
+                    {"Target": "empty", "Vulnerabilities": []},
                 ],
             }
         )
-        assert gate.parse_trivy_critical_cves(payload) == frozenset({"CVE-2026-1000"})
+        assert gate.parse_trivy_critical_cves(payload) == frozenset({"CVE-2026-1000 (libdemo)"})
 
     def test_parse_trivy_handles_scratch_image_with_no_results(self):
         assert gate.parse_trivy_critical_cves('{"SchemaVersion": 2}') == frozenset()
@@ -353,14 +333,24 @@ class TestTrivyCveRegression:
         fake = MagicMock(
             returncode=0,
             stdout=json.dumps(
-                {"Results": [{"Vulnerabilities": [{"VulnerabilityID": "CVE-2026-42", "Severity": "CRITICAL"}]}]}
+                {
+                    "SchemaVersion": 2,
+                    "Results": [
+                        {
+                            "Target": "demo",
+                            "Vulnerabilities": [
+                                {"PkgName": "libdemo", "VulnerabilityID": "CVE-2026-42", "Severity": "CRITICAL"}
+                            ],
+                        }
+                    ],
+                }
             ),
             stderr="",
         )
         with patch.object(subprocess, "run", return_value=fake) as mock_run:
             cves = gate.scan_image_critical_cves(NEW_IMG, "linux/arm64")
 
-        assert cves == frozenset({"CVE-2026-42"})
+        assert cves == frozenset({"CVE-2026-42 (libdemo)"})
         cmd = mock_run.call_args.args[0]
         assert cmd[:2] == ["trivy", "image"]
         assert "--image-src" in cmd and cmd[cmd.index("--image-src") + 1] == "remote"
@@ -379,24 +369,26 @@ class TestEndToEndCli:
 
         # Pre-existing CVE only -> exit 0
         with (
-            patch.object(liveness, "published_platforms", return_value=(liveness.OK, {"amd64", "arm64"}, "")),
+            patch.object(liveness, "published_manifests", side_effect=_published),
             patch.object(gate, "scan_image_critical_cves", return_value=frozenset({"CVE-2024-0001"})),
         ):
             assert gate.main(["--repo", str(repo), "--base", "main", "--head", "HEAD"]) == 0
 
         # Newly introduced CVE -> exit 1
         def introduced_scan(img: str, _plat: str | None) -> frozenset[str]:
-            return frozenset({"CVE-2024-0001", "CVE-2026-9999"}) if img == NEW_IMG else frozenset({"CVE-2024-0001"})
+            return (
+                frozenset({"CVE-2024-0001", "CVE-2026-9999"}) if img == _pin(NEW_IMG) else frozenset({"CVE-2024-0001"})
+            )
 
         with (
-            patch.object(liveness, "published_platforms", return_value=(liveness.OK, {"amd64", "arm64"}, "")),
+            patch.object(liveness, "published_manifests", side_effect=_published),
             patch.object(gate, "scan_image_critical_cves", side_effect=introduced_scan),
         ):
             assert gate.main(["--repo", str(repo), "--base", "main", "--head", "HEAD"]) == 1
 
         # Missing declared platform -> exit 1
         with (
-            patch.object(liveness, "published_platforms", return_value=(liveness.OK, {"amd64"}, "")),
+            patch.object(liveness, "published_manifests", return_value=(liveness.OK, {"amd64"}, "")),
             patch.object(gate, "scan_image_critical_cves", side_effect=AssertionError("trivy should not run")),
         ):
             assert gate.main(["--repo", str(repo), "--base", "main", "--head", "HEAD"]) == 1
@@ -421,3 +413,155 @@ class TestWorkflowContract:
         assert any("scripts/check_catalog_image_gate.py" in r for r in runs)
         # Never interpolate github.base_ref directly into bash run scripts.
         assert all("${{ github.base_ref }}" not in r for r in runs)
+
+
+def _changes(old, new):
+    return gate.extract_image_changes(
+        yaml.safe_load(_service_yaml(**old)), yaml.safe_load(_service_yaml(**new)), "demo.yml"
+    )
+
+
+def _pin(ref):
+    return ref.split("@")[0].rsplit(":", 1)[0] + "@" + ref.split("@")[1]
+
+
+def _published(image):
+    digest = image.split("@")[-1]
+    return liveness.OK, {"amd64": digest, "arm64": digest}, ""
+
+
+def test_moved_tag_cannot_veto_valid_pinned_manifest_or_scan():
+    ref = "localhost:5000/" + NEW_IMG
+    (change,) = _changes({}, {"image": ref})
+    seen = []
+
+    def inspect(image):
+        if image not in {_pin(ref), _pin(OLD_IMG)}:
+            return liveness.DEAD, set(), "tag has moved"
+        return _published(image)
+
+    result = gate.evaluate_change(change, published_fn=inspect, scan_fn=lambda img, plat: seen.append(img) or set())
+    assert result.passed
+    assert set(seen) == {_pin(ref), _pin(OLD_IMG)}
+
+
+def test_platform_only_loss_and_disguised_arm_regression_both_fail():
+    for image in (OLD_IMG, NEW_IMG):
+        changes = _changes({}, {"image": image, "platforms": ["linux/amd64"]})
+        assert changes
+        results = [
+            gate.evaluate_change(ch, published_fn=lambda _: (liveness.OK, {"amd64"}, ""), skip_trivy=True)
+            for ch in changes
+        ]
+        assert any(not r.passed and "linux/arm64" in r.platform_check.missing for r in results)
+
+
+def test_deleting_override_checks_base_on_arm_and_retains_baseline():
+    (change,) = _changes({"image_by_arch": {"arm64": ARM_OLD}}, {})
+    assert (change.old_image, change.new_image) == (ARM_OLD, OLD_IMG)
+    assert not gate.evaluate_change(change, published_fn=lambda _: (liveness.OK, {"amd64"}, ""), skip_trivy=True).passed
+
+
+def test_first_arm_override_compares_previous_base_on_arm():
+    (change,) = _changes({}, {"image_by_arch": {"arm64": ARM_NEW}})
+    assert change.old_image == OLD_IMG
+    seen = []
+
+    def scan(img, plat):
+        seen.append((img, plat))
+        return {"CVE-NEW"} if img == _pin(ARM_NEW) else set()
+
+    result = gate.evaluate_change(change, published_fn=_published, scan_fn=scan)
+    assert not result.passed and result.cve_diffs[0].introduced == {"CVE-NEW"}
+    assert seen == [(_pin(ARM_NEW), "linux/arm64"), (_pin(OLD_IMG), "linux/arm64")]
+
+
+def test_arm_override_with_wrong_arch_fails():
+    (change,) = _changes({"image_by_arch": {"arm64": ARM_OLD}}, {"image_by_arch": {"arm64": ARM_NEW}})
+    assert not gate.evaluate_change(change, published_fn=lambda _: (liveness.OK, {"amd64"}, ""), skip_trivy=True).passed
+
+
+def test_alias_and_baseline_429_block_without_masking_other_regression(monkeypatch):
+    import time
+
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    (change,) = _changes({}, {"image": NEW_IMG, "platforms": ["linux/amd64", "linux/arm64/v8"]})
+
+    def scan(img, plat):
+        if img in (OLD_IMG, _pin(OLD_IMG)):
+            if "arm64" in plat:
+                raise gate.TrivyScanError("429")
+            return set()
+        return {"CVE-NEW"}
+
+    result = gate.evaluate_change(change, published_fn=_published, scan_fn=scan)
+    assert any(d.error and "429" in d.error and d.failed for d in result.cve_diffs)
+    assert any(d.introduced == {"CVE-NEW"} for d in result.cve_diffs)
+    assert "inconclusive" in gate.format_report([result]).lower()
+
+
+def test_desktop_overlay_only_gets_previous_desktop_baseline(tmp_path):
+    path = "services/_desktop/image-pins.yml"
+
+    def overlay(pin):
+        return yaml.safe_dump({"pins": {"demo": {"image": pin}}})
+
+    repo = _init_repo(
+        tmp_path, {"services/demo.yaml": _service_yaml(image="example/earner:1.0"), path: overlay(OLD_IMG)}
+    )
+    new = NEW_IMG.replace(":1.1@", ":1.0@")
+    _commit_files(repo, {path: overlay(new)})
+    (change,) = gate.find_image_changes(repo, "main", "HEAD")
+    assert (change.old_image, change.new_image) == (OLD_IMG, new)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "",
+        "{}",
+        '{"Results":"bad"}',
+        '{"SchemaVersion":2,"Results":[null]}',
+        '{"SchemaVersion":2,"Results":[{"Target":"os","Vulnerabilities":{}}]}',
+    ],
+)
+def test_invalid_reports_fail_closed(raw):
+    with pytest.raises(gate.TrivyScanError):
+        gate.parse_trivy_critical_cves(raw)
+
+
+def test_same_id_in_additional_package_is_a_regression():
+    def report(*packages):
+        vulns = [{"VulnerabilityID": "CVE-1", "Severity": "CRITICAL", "PkgName": pkg} for pkg in packages]
+        return gate.parse_trivy_critical_cves(
+            json.dumps({"SchemaVersion": 2, "Results": [{"Target": "os", "Vulnerabilities": vulns}]})
+        )
+
+    assert report("a", "b") - report("a") == {"CVE-1 (b)"}
+
+
+def test_scans_resolved_children_on_actual_platform_and_caches_retries(monkeypatch):
+    monkeypatch.setattr(gate.time, "sleep", lambda _: None)
+    digest = "sha256:" + "9" * 64
+    inspect = MagicMock(side_effect=[(liveness.UNREACHABLE, {}, "timeout"), (liveness.OK, {("arm", 6): digest}, "")])
+    scan = MagicMock(side_effect=[gate.TrivyScanError("429"), set()])
+    checks = gate.Checks(inspect, scan)
+    (change,) = _changes({"image": ""}, {"platforms": ["linux/arm/v7"]})
+    for _ in range(2):
+        assert gate.evaluate_change(change, checks=checks).passed
+    assert inspect.call_count == scan.call_count == 2
+    scan.assert_called_with("example/earner@" + digest, "linux/arm/v6")
+
+
+def test_same_digest_retag_skips_work_but_new_platform_is_verified():
+    assert not _changes({}, {"image": _pin(OLD_IMG)})
+    (change,) = _changes({"platforms": ["linux/amd64"]}, {"image": _pin(OLD_IMG)})
+    assert change.declared_platforms == ("linux/arm64",)
+    assert not gate.evaluate_change(change, published_fn=lambda _: (liveness.OK, {"amd64"}, ""), skip_trivy=True).passed
+
+
+def test_git_read_failure_cannot_be_used_as_new_service(tmp_path):
+    repo = _init_repo(tmp_path, {"services/demo.yml": _service_yaml()})
+    _commit_files(repo, {"services/demo.yml": _service_yaml(image=NEW_IMG)})
+    with patch.object(gate, "_snapshot", side_effect=subprocess.CalledProcessError(1, "git")):
+        assert gate.main(["--repo", str(repo), "--base", "main"]) == 1
