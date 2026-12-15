@@ -1871,6 +1871,7 @@ dependencies = [
  "cashpilot-i18n",
  "cashpilot-income-api",
  "cashpilot-income-export",
+ "cashpilot-socket-policy",
  "cashpilot-store-server",
  "cashpilot-web",
  "ipnet",
