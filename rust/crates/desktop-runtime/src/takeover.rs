@@ -20,9 +20,7 @@ use crate::helper::{
 use crate::helper::{
     HELPER_RECORD_FILE, helper_args, quote_windows_arg, read_helper_record_strict, xml_unescape,
 };
-use crate::keychain::{
-    KeychainBackend, collect_ciphertext_samples, preflight_master_key_with_samples,
-};
+use crate::keychain::{KeychainBackend, VerifyKeyError, preflight_master_key_full_scan};
 use crate::paths::TargetOs;
 use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
 #[cfg(any(test, feature = "fault-injection"))]
@@ -687,6 +685,67 @@ fn capture_data_generation(app_dir: &Path, fresh_install: bool) -> DataGeneratio
     }
 }
 
+/// Detect positive 2.x helper or daemon signals after a `fresh_install` Done marker (R4-2):
+/// a registered helper executable pointing at a different path than `own_exe`, a non-3.x
+/// `helper-version` record, or (when legacy files are present) a live daemon at a different
+/// CashPilot executable path. Same-path `own_exe` helpers/daemons stay on the fast path.
+fn check_fresh_install_2x_helper_or_daemon(
+    ctx: &TakeoverContext<'_>,
+    legacy_present: bool,
+) -> DoneGenerationCheck {
+    match ctx.registrar.registered_exe() {
+        Ok(Some(reg_exe))
+            if !reg_exe.trim().is_empty() && !same_path(&reg_exe, ctx.own_exe, ctx.os) =>
+        {
+            return DoneGenerationCheck::Changed;
+        }
+        Ok(_) => {}
+        Err(err) => return DoneGenerationCheck::Unknown(err),
+    }
+
+    match read_helper_record_strict(ctx.app_dir) {
+        Ok(Some(hrec))
+            if (!hrec.exe.trim().is_empty() && !same_path(&hrec.exe, ctx.own_exe, ctx.os))
+                || (!hrec.version.is_empty() && !hrec.version.starts_with("3.")) =>
+        {
+            return DoneGenerationCheck::Changed;
+        }
+        Ok(_) => {}
+        Err(err) if err.starts_with("failed to read ") => {
+            return DoneGenerationCheck::Unknown(err);
+        }
+        Err(_) => return DoneGenerationCheck::Changed,
+    }
+
+    if legacy_present {
+        match ctx.processes.list_pids() {
+            Ok(pids) => {
+                let own_base = path_basename(ctx.own_exe);
+                for pid in pids {
+                    if pid == ctx.own_pid || ctx.parent_pid == Some(pid) {
+                        continue;
+                    }
+                    if let ProcProbe::Alive(id) = ctx.processes.probe(pid)
+                        && id.role == ObservedProcessRole::Daemon
+                        && !id.exe_path.trim().is_empty()
+                        && !same_path(&id.exe_path, ctx.own_exe, ctx.os)
+                    {
+                        let base = path_basename(&id.exe_path);
+                        if base.eq_ignore_ascii_case(own_base)
+                            || base.to_ascii_lowercase().contains("cashpilot")
+                        {
+                            return DoneGenerationCheck::Changed;
+                        }
+                    }
+                }
+            }
+            Err(err) => return DoneGenerationCheck::Unknown(err),
+        }
+    }
+
+    DoneGenerationCheck::Matches
+}
+
 /// Check whether a `TakeoverState::Done` marker still matches the installed data
 /// generation.
 ///
@@ -755,7 +814,12 @@ fn check_done_record_generation(
 
     if let Some(generation) = &rec.generation {
         if generation.fresh_install {
-            if has_legacy_install(ctx.app_dir) {
+            let legacy_present = has_legacy_install(ctx.app_dir);
+            match check_fresh_install_2x_helper_or_daemon(ctx, legacy_present) {
+                DoneGenerationCheck::Matches => {}
+                other => return other,
+            }
+            if legacy_present {
                 // If a legacy DB/config appeared after fresh_install without a matching 3.0
                 // .client_id, or if an incompatible DB was dropped in, re-run preflight/migration.
                 if current_client_id.is_none() {
@@ -810,12 +874,17 @@ fn check_done_record_generation(
     }
 
     // Legacy Done marker without `generation`: still guard against post-fresh-install
-    // legacy drop-ins and incompatible databases, without demoting on transient read errors.
-    if rec.reason == "fresh_install"
-        && has_legacy_install(ctx.app_dir)
-        && current_client_id.is_none()
-    {
-        return DoneGenerationCheck::Changed;
+    // legacy drop-ins, 2.x helpers/daemons, and incompatible databases, without demoting
+    // on transient read errors.
+    if rec.reason == "fresh_install" {
+        let legacy_present = has_legacy_install(ctx.app_dir);
+        match check_fresh_install_2x_helper_or_daemon(ctx, legacy_present) {
+            DoneGenerationCheck::Matches => {}
+            other => return other,
+        }
+        if legacy_present && current_client_id.is_none() {
+            return DoneGenerationCheck::Changed;
+        }
     }
     if db_exists {
         let guard = match open_db_readonly_without_sidecars(&db_path) {
@@ -1388,12 +1457,13 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
         Ok(_) => {}
     }
 
-    // 4d. No-mint rule + key verification: check ciphertext sample and validate key
-    // (refusing locked, malformed, unreadable, or non-authenticating keys BEFORE stopping helpers).
+    // 4d. No-mint rule + full-scan key verification (R4-1 / F4 ruling):
+    // accept the key when zero ciphertexts exist OR ANY ciphertext in the full scan decrypts;
+    // refuse only when zero decrypt and at least one ciphertext exists, BEFORE stopping helpers.
     // Uses the shared sidecar-free read-only snapshot (`open_db_readonly_without_sidecars`) so
     // daemon refusal and `--check` follow one consistent policy and never create `-shm` in live `data/`.
     let db_path = ctx.app_dir.join("data").join(DATABASE_NAME);
-    let (sample_ciphertexts, native_parse_corrupt) = if db_path.exists() {
+    let db_guard = if db_path.exists() {
         let guard = match open_db_readonly_without_sidecars(&db_path) {
             Ok(g) => g,
             Err(e) => {
@@ -1413,35 +1483,32 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
                 Vec::new(),
             )?));
         }
-        match collect_ciphertext_samples(Some(guard.connection()), ctx.app_dir) {
-            Ok(v) => (v, false),
-            Err(e) if e.starts_with("failed to parse native/state.json:") => (Vec::new(), true),
-            Err(e) => {
-                return Ok(Some(refuse(ctx, "database_query_failed", e, Vec::new())?));
-            }
-        }
+        Some(guard)
     } else {
-        match collect_ciphertext_samples(None, ctx.app_dir) {
-            Ok(v) => (v, false),
-            Err(e) if e.starts_with("failed to parse native/state.json:") => (Vec::new(), true),
-            Err(e) => {
-                return Ok(Some(refuse(ctx, "native_state_unreadable", e, Vec::new())?));
-            }
-        }
+        None
     };
 
-    if let Err(err) = preflight_master_key_with_samples(
+    if let Err(err) = preflight_master_key_full_scan(
         ctx.keychain,
         ctx.app_dir,
-        !sample_ciphertexts.is_empty() || native_parse_corrupt,
-        &sample_ciphertexts,
+        db_guard.as_ref().map(|g| g.connection()),
     ) {
-        return Ok(Some(refuse(
-            ctx,
-            "key_unreadable",
-            err.to_string(),
-            Vec::new(),
-        )?));
+        return match err {
+            VerifyKeyError::ScanFailed(e) => {
+                let code = if db_guard.is_some() {
+                    "database_query_failed"
+                } else {
+                    "native_state_unreadable"
+                };
+                Ok(Some(refuse(ctx, code, e, Vec::new())?))
+            }
+            VerifyKeyError::Key(e) => Ok(Some(refuse(
+                ctx,
+                "key_unreadable",
+                e.to_string(),
+                Vec::new(),
+            )?)),
+        };
     }
 
     Ok(None)

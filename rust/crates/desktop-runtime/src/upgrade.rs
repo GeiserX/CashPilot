@@ -18,7 +18,8 @@ use crate::config::{carry_over_env_into_config, detect_desktop_1x, load_config, 
 use crate::crypto::load_native_registry_or_empty;
 use crate::helper::{DEFAULT_STOP_POLL, DEFAULT_STOP_TIMEOUT, HelperManager};
 use crate::keychain::{
-    KeychainBackend, collect_ciphertext_samples, preflight_master_key_with_samples,
+    KeychainBackend, VerifyKeyError, preflight_master_key_full_scan,
+    resolve_master_key_verified_with_stats,
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use rusqlite::{Connection, OpenFlags};
@@ -577,10 +578,9 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
     let _ = load_native_registry_or_empty(ctx.app_dir);
 
     // 4. Inspect DB compatibility & ciphertext (without creating -wal/-shm sidecars in the live dir)
-    //    + native/state.json envEnc + keychain no-mint rule (C2, M3, O4).
+    //    + full-scan key verification across SQLite and native/state.json (C2, M3, O4, R4-1).
     let db_path = ctx.app_dir.join("data").join(DATABASE_NAME);
-    let mut sample_ciphertexts: Vec<String> = Vec::new();
-    let mut native_parse_corrupt = false;
+    let mut db_guard: Option<ReadOnlyDbGuard> = None;
     if db_path.exists() {
         match open_db_readonly_without_sidecars(&db_path) {
             Err(err) => {
@@ -600,38 +600,8 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                         message: format!("incompatible Desktop database: {err}"),
                     });
                 } else {
-                    match collect_ciphertext_samples(Some(guard.connection()), ctx.app_dir) {
-                        Ok(v) => sample_ciphertexts = v,
-                        Err(err) if err.starts_with("failed to parse native/state.json:") => {
-                            // Corrupt native/state.json JSON is tolerated ONLY if a valid master
-                            // key already exists (never permits minting).
-                            native_parse_corrupt = true;
-                        }
-                        Err(err) => {
-                            refused = true;
-                            findings.push(CheckFinding {
-                                level: "refuse".to_owned(),
-                                code: "database_query_failed".to_owned(),
-                                message: err,
-                            });
-                        }
-                    }
+                    db_guard = Some(guard);
                 }
-            }
-        }
-    } else {
-        match collect_ciphertext_samples(None, ctx.app_dir) {
-            Ok(v) => sample_ciphertexts = v,
-            Err(err) if err.starts_with("failed to parse native/state.json:") => {
-                native_parse_corrupt = true;
-            }
-            Err(err) => {
-                refused = true;
-                findings.push(CheckFinding {
-                    level: "refuse".to_owned(),
-                    code: "native_state_unreadable".to_owned(),
-                    message: err,
-                });
             }
         }
     }
@@ -648,24 +618,34 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
     }
 
     if !refused
-        && let Err(err) = preflight_master_key_with_samples(
+        && let Err(err) = preflight_master_key_full_scan(
             ctx.keychain,
             ctx.app_dir,
-            !sample_ciphertexts.is_empty() || native_parse_corrupt,
-            &sample_ciphertexts,
+            db_guard.as_ref().map(ReadOnlyDbGuard::connection),
         )
     {
         refused = true;
-        let code = match err {
-            crate::keychain::MasterKeyError::KeychainLocked(_) => "keychain_unavailable_or_locked",
-            _ => "master_key_unreadable",
+        let (code, message) = match err {
+            VerifyKeyError::ScanFailed(msg) => (
+                if db_guard.is_some() {
+                    "database_query_failed"
+                } else {
+                    "native_state_unreadable"
+                },
+                msg,
+            ),
+            VerifyKeyError::Key(crate::keychain::MasterKeyError::KeychainLocked(msg)) => {
+                ("keychain_unavailable_or_locked", msg)
+            }
+            VerifyKeyError::Key(e) => ("master_key_unreadable", e.to_string()),
         };
         findings.push(CheckFinding {
             level: "refuse".to_owned(),
             code: code.to_owned(),
-            message: err.to_string(),
+            message,
         });
     }
+    drop(db_guard);
 
     if !ClientIdentity::file_path(ctx.app_dir).exists() {
         planned_steps.push("initialize persisted UUID data/.client_id".to_owned());
@@ -731,27 +711,17 @@ pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<Migrat
     } else {
         None
     };
-    let (pre_samples, pre_native_corrupt) = match crate::keychain::collect_ciphertext_samples(
-        pre_db_guard.as_ref().map(ReadOnlyDbGuard::connection),
-        params.app_dir,
-    ) {
-        Ok(samples) => (samples, false),
-        Err(err) if err.starts_with("failed to parse native/state.json:") => (Vec::new(), true),
-        Err(err) => return Err(err),
-    };
-    let resolved_key = crate::keychain::resolve_master_key_with_samples(
+    let (_resolved_key, scan_stats) = resolve_master_key_verified_with_stats(
         params.keychain,
         params.app_dir,
-        !pre_samples.is_empty() || pre_native_corrupt,
-        &pre_samples,
+        pre_db_guard.as_ref().map(ReadOnlyDbGuard::connection),
         true,
     )
-    .map_err(|e| e.to_string())?;
-    let undecryptable_rows = crate::keychain::count_undecryptable_ciphertexts(
-        &resolved_key.key,
-        pre_db_guard.as_ref().map(ReadOnlyDbGuard::connection),
-        params.app_dir,
-    )?;
+    .map_err(|err| match err {
+        VerifyKeyError::ScanFailed(e) => e,
+        VerifyKeyError::Key(e) => e.to_string(),
+    })?;
+    let undecryptable_rows = scan_stats.undecryptable;
     drop(pre_db_guard);
     if undecryptable_rows > 0 {
         eprintln!(

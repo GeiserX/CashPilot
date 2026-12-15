@@ -387,9 +387,46 @@ pub fn first_db_ciphertext(db: &Connection) -> Result<Option<String>, rusqlite::
 }
 
 /// Inspect a Desktop SQLite database to determine whether ANY authoritative
-/// encrypted column (`ENCRYPTED_COLUMNS`) holds ciphertext (C2).
+/// encrypted column (`ENCRYPTED_COLUMNS`) holds a non-empty value, including
+/// non-TEXT (e.g. BLOB) values (C2, R4-7).
 pub fn db_has_ciphertext(db: &Connection) -> Result<bool, rusqlite::Error> {
-    Ok(first_db_ciphertext(db)?.is_some())
+    for &col in ENCRYPTED_COLUMNS {
+        let table = col.table();
+        let column = col.column();
+        let table_exists: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+            [table],
+            |row| row.get(0),
+        )?;
+        if !table_exists {
+            continue;
+        }
+        let col_exists: bool = db.query_row(
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table}') WHERE name='{column}')"
+            ),
+            [],
+            |row| row.get(0),
+        )?;
+        if !col_exists {
+            continue;
+        }
+        let exists: bool = db.query_row(
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM {table} WHERE {column} IS NOT NULL AND (\
+                    (typeof({column}) = 'text' AND trim({column}) != '') \
+                    OR (typeof({column}) = 'blob' AND length({column}) > 0) \
+                    OR typeof({column}) NOT IN ('text', 'blob', 'null')\
+                ))"
+            ),
+            [],
+            |row| row.get(0),
+        )?;
+        if exists {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Collect up to `MAX_KEY_CHECK_SAMPLES` non-empty ciphertexts across SQLite
@@ -420,16 +457,54 @@ pub fn collect_ciphertext_samples(
     Ok(samples)
 }
 
-/// Count all non-empty ciphertext values across SQLite (`ENCRYPTED_COLUMNS`) and
-/// `<appDir>/native/state.json` (`envEnc`) that cannot be decrypted with `key`.
+/// Outcome of a full read-only scan of all stored ciphertexts across SQLite
+/// (`ENCRYPTED_COLUMNS`) and `<appDir>/native/state.json` (`envEnc`) against one key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CiphertextScanStats {
+    pub decryptable: usize,
+    pub undecryptable: usize,
+    /// True when `native/state.json` existed but failed JSON parsing (treated as
+    /// potential ciphertext so minting is refused if no key exists).
+    pub native_parse_corrupt: bool,
+}
+
+impl CiphertextScanStats {
+    pub fn total(&self) -> usize {
+        self.decryptable + self.undecryptable
+    }
+
+    /// True if any ciphertext (or corrupt `native/state.json`) exists.
+    pub fn has_ciphertext(&self) -> bool {
+        self.total() > 0 || self.native_parse_corrupt
+    }
+
+    /// R4-1 / F4 ruling: accept the key when either zero ciphertexts exist OR at least
+    /// one ciphertext in the full scan decrypts. Refuse only when zero decrypt and at
+    /// least one ciphertext exists.
+    pub fn key_accepted(&self) -> bool {
+        self.total() == 0 || self.decryptable > 0
+    }
+}
+
+/// Error from full-scan key verification distinguishing DB/IO scan errors from
+/// master-key / authentication errors.
+#[derive(Debug)]
+pub enum VerifyKeyError {
+    ScanFailed(String),
+    Key(MasterKeyError),
+}
+
+/// Scan all non-empty values across SQLite (`ENCRYPTED_COLUMNS`) and
+/// `<appDir>/native/state.json` (`envEnc`) in a single read-only pass, counting both
+/// decryptable and undecryptable entries (including non-TEXT / BLOB values per R4-7).
 ///
 /// Strictly read-only: never modifies, deletes, or re-encrypts any row.
-pub fn count_undecryptable_ciphertexts(
+pub fn scan_ciphertexts_with_key(
     key: &MasterKey,
     db: Option<&Connection>,
     app_dir: &Path,
-) -> Result<usize, String> {
-    let mut undecryptable = 0usize;
+) -> Result<CiphertextScanStats, String> {
+    let mut stats = CiphertextScanStats::default();
     if let Some(conn) = db {
         for &col in ENCRYPTED_COLUMNS {
             let table = col.table();
@@ -458,15 +533,31 @@ pub fn count_undecryptable_ciphertexts(
             }
             let mut stmt = conn
                 .prepare(&format!(
-                    "SELECT {column} FROM {table} WHERE {column} IS NOT NULL AND trim({column}) != ''"
+                    "SELECT {column} FROM {table} WHERE {column} IS NOT NULL"
                 ))
                 .map_err(|e| e.to_string())?;
             let rows = stmt
-                .query_map([], |row| row.get::<_, String>(0))
+                .query_map([], |row| row.get::<_, rusqlite::types::Value>(0))
                 .map_err(|e| e.to_string())?;
-            for val in rows.flatten() {
-                if key.decrypt(&val).is_err() {
-                    undecryptable += 1;
+            for row_res in rows {
+                let val = row_res.map_err(|e| e.to_string())?;
+                match val {
+                    rusqlite::types::Value::Null => {}
+                    rusqlite::types::Value::Text(s) => {
+                        if !s.trim().is_empty() {
+                            if key.decrypt(&s).is_ok() {
+                                stats.decryptable += 1;
+                            } else {
+                                stats.undecryptable += 1;
+                            }
+                        }
+                    }
+                    rusqlite::types::Value::Blob(b) if b.is_empty() => {}
+                    rusqlite::types::Value::Blob(_)
+                    | rusqlite::types::Value::Integer(_)
+                    | rusqlite::types::Value::Real(_) => {
+                        stats.undecryptable += 1;
+                    }
                 }
             }
         }
@@ -476,17 +567,60 @@ pub fn count_undecryptable_ciphertexts(
             for entry in reg.entries.values() {
                 if let Some(enc) = entry.env_enc.as_deref()
                     && !enc.trim().is_empty()
-                    && key.decrypt(enc).is_err()
                 {
-                    undecryptable += 1;
+                    if key.decrypt(enc).is_ok() {
+                        stats.decryptable += 1;
+                    } else {
+                        stats.undecryptable += 1;
+                    }
                 }
             }
         }
         Ok(None) => {}
-        Err(err) if err.starts_with("failed to parse native/state.json:") => {}
+        Err(err) if err.starts_with("failed to parse native/state.json:") => {
+            stats.native_parse_corrupt = true;
+        }
         Err(err) => return Err(err),
     }
-    Ok(undecryptable)
+    Ok(stats)
+}
+
+/// Count all non-empty ciphertext values across SQLite (`ENCRYPTED_COLUMNS`) and
+/// `<appDir>/native/state.json` (`envEnc`) that cannot be decrypted with `key`,
+/// including non-TEXT (BLOB) values in encrypted columns (R4-7).
+///
+/// Strictly read-only: never modifies, deletes, or re-encrypts any row.
+pub fn count_undecryptable_ciphertexts(
+    key: &MasterKey,
+    db: Option<&Connection>,
+    app_dir: &Path,
+) -> Result<usize, String> {
+    Ok(scan_ciphertexts_with_key(key, db, app_dir)?.undecryptable)
+}
+
+fn has_any_ciphertext_or_corrupt(
+    db: Option<&Connection>,
+    app_dir: &Path,
+) -> Result<(bool, bool), String> {
+    let db_has = if let Some(conn) = db {
+        db_has_ciphertext(conn).map_err(|e| e.to_string())?
+    } else {
+        false
+    };
+    match crate::crypto::load_native_registry(app_dir) {
+        Ok(Some(reg)) => {
+            let native_has = reg.entries.values().any(|entry| {
+                entry
+                    .env_enc
+                    .as_deref()
+                    .is_some_and(|enc| !enc.trim().is_empty())
+            });
+            Ok((db_has || native_has, false))
+        }
+        Ok(None) => Ok((db_has, false)),
+        Err(err) if err.starts_with("failed to parse native/state.json:") => Ok((db_has, true)),
+        Err(err) => Err(err),
+    }
 }
 
 /// Return the first non-empty ciphertext across SQLite (`ENCRYPTED_COLUMNS`)
@@ -531,20 +665,228 @@ pub fn resolve_master_key(
     resolve_master_key_with_sample(backend, app_dir, has_ciphertext, None, allow_mint)
 }
 
-/// Resolve the Desktop master key AND verify it decrypts any stored ciphertext in
-/// `db` or `<appDir>/native/state.json`. If the OS keychain candidate fails AES-GCM
-/// authentication, checks `.credential_key`; refuses if neither authenticates without
-/// replacing either key.
+/// Resolve the Desktop master key AND verify it against ALL stored ciphertexts in
+/// `db` and `<appDir>/native/state.json` (R4-1). Accepts the key when either zero
+/// ciphertexts exist OR at least one ciphertext in the full scan decrypts; refuses
+/// only when zero decrypt and at least one ciphertext exists.
 pub fn resolve_master_key_verified(
     backend: &dyn KeychainBackend,
     app_dir: &Path,
     db: Option<&Connection>,
     allow_mint: bool,
 ) -> Result<ResolvedMasterKey, MasterKeyError> {
-    let samples = collect_ciphertext_samples(db, app_dir)
-        .map_err(|e| MasterKeyError::RefusedNoMint { reason: e })?;
-    let has_ct = !samples.is_empty();
-    resolve_master_key_with_samples(backend, app_dir, has_ct, &samples, allow_mint)
+    resolve_master_key_verified_with_stats(backend, app_dir, db, allow_mint)
+        .map(|(resolved, _)| resolved)
+        .map_err(|err| match err {
+            VerifyKeyError::ScanFailed(e) => MasterKeyError::RefusedNoMint { reason: e },
+            VerifyKeyError::Key(e) => e,
+        })
+}
+
+/// Resolve the Desktop master key and authenticate it against ALL stored ciphertexts
+/// in `db` and `<appDir>/native/state.json` in a single read-only scan per candidate
+/// key (R4-1). Returns both the resolved key and the full [`CiphertextScanStats`]
+/// (including `undecryptable`) so callers never need a second pass.
+pub fn resolve_master_key_verified_with_stats(
+    backend: &dyn KeychainBackend,
+    app_dir: &Path,
+    db: Option<&Connection>,
+    allow_mint: bool,
+) -> Result<(ResolvedMasterKey, CiphertextScanStats), VerifyKeyError> {
+    let mode = if allow_mint {
+        FullScanResolveMode::AllowMint
+    } else {
+        FullScanResolveMode::RefuseMint
+    };
+    let (resolved, stats) = resolve_master_key_full_scan_inner(backend, app_dir, db, mode)?;
+    Ok((
+        resolved.expect("non-preflight full-scan resolution always returns a key"),
+        stats,
+    ))
+}
+
+/// Shared read-only full-scan preflight check for both `takeover::run` (step 4d) and
+/// `upgrade::run_preflight` (R4-1). Uses the exact same acceptance rule as
+/// [`resolve_master_key_verified_with_stats`] so preflight and migration cannot disagree.
+pub fn preflight_master_key_full_scan(
+    backend: &dyn KeychainBackend,
+    app_dir: &Path,
+    db: Option<&Connection>,
+) -> Result<CiphertextScanStats, VerifyKeyError> {
+    let (_, stats) = resolve_master_key_full_scan_inner(
+        backend,
+        app_dir,
+        db,
+        FullScanResolveMode::PreflightDryRun,
+    )?;
+    Ok(stats)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FullScanResolveMode {
+    AllowMint,
+    RefuseMint,
+    PreflightDryRun,
+}
+
+fn resolve_master_key_full_scan_inner(
+    backend: &dyn KeychainBackend,
+    app_dir: &Path,
+    db: Option<&Connection>,
+    mode: FullScanResolveMode,
+) -> Result<(Option<ResolvedMasterKey>, CiphertextScanStats), VerifyKeyError> {
+    let mut kc_auth_failed = false;
+    let kc_err = match backend.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY) {
+        Ok(secret) if !secret.expose().trim().is_empty() => {
+            let key = MasterKey::from_base64(secret.expose())
+                .map_err(|e| VerifyKeyError::Key(MasterKeyError::MalformedKey(e.to_string())))?;
+            let stats =
+                scan_ciphertexts_with_key(&key, db, app_dir).map_err(VerifyKeyError::ScanFailed)?;
+            if stats.key_accepted() {
+                return Ok((
+                    Some(ResolvedMasterKey {
+                        key,
+                        origin: KeyOrigin::Keychain,
+                    }),
+                    stats,
+                ));
+            }
+            kc_auth_failed = true;
+            KeychainError::InvalidEncoding(
+                "keychain master key failed to decrypt stored ciphertext".to_owned(),
+            )
+        }
+        Ok(_) => KeychainError::NotFound,
+        Err(err) => err,
+    };
+
+    let fallback_path = app_dir.join(FALLBACK_MASTER_KEY);
+    match cashpilot_config::secrets::read_key_file(&fallback_path) {
+        Ok(raw) if !raw.trim().is_empty() => {
+            let key = MasterKey::from_base64(&raw)
+                .map_err(|e| VerifyKeyError::Key(MasterKeyError::MalformedKey(e.to_string())))?;
+            let stats =
+                scan_ciphertexts_with_key(&key, db, app_dir).map_err(VerifyKeyError::ScanFailed)?;
+            if stats.key_accepted() {
+                return Ok((
+                    Some(ResolvedMasterKey {
+                        key,
+                        origin: KeyOrigin::FallbackFile,
+                    }),
+                    stats,
+                ));
+            }
+            return Err(VerifyKeyError::Key(MasterKeyError::RefusedNoMint {
+                reason:
+                    "stored master key failed AES-GCM authentication against existing ciphertext"
+                        .to_owned(),
+            }));
+        }
+        Ok(_) | Err(cashpilot_config::secrets::FileError::Io(std::io::ErrorKind::NotFound)) => {}
+        Err(cashpilot_config::secrets::FileError::NotRegular) => {
+            return Err(VerifyKeyError::Key(MasterKeyError::MalformedKey(
+                ".credential_key is not a regular file".to_owned(),
+            )));
+        }
+        Err(cashpilot_config::secrets::FileError::TooLarge) => {
+            return Err(VerifyKeyError::Key(MasterKeyError::MalformedKey(
+                ".credential_key exceeds 64 KiB limit".to_owned(),
+            )));
+        }
+        Err(cashpilot_config::secrets::FileError::Io(kind)) => {
+            return Err(VerifyKeyError::Key(MasterKeyError::MalformedKey(format!(
+                "could not read .credential_key ({kind})"
+            ))));
+        }
+    }
+
+    if kc_auth_failed {
+        return Err(VerifyKeyError::Key(MasterKeyError::RefusedNoMint {
+            reason: "keychain master key failed AES-GCM authentication against existing ciphertext and no matching .credential_key exists"
+                .to_owned(),
+        }));
+    }
+
+    let (has_ct, native_parse_corrupt) =
+        has_any_ciphertext_or_corrupt(db, app_dir).map_err(VerifyKeyError::ScanFailed)?;
+    let has_ciphertext = has_ct || native_parse_corrupt;
+    let allow_mint = mode == FullScanResolveMode::AllowMint;
+    match finish_missing_master_key(backend, &fallback_path, kc_err, has_ciphertext, allow_mint) {
+        Ok(resolved) => Ok((
+            Some(resolved),
+            CiphertextScanStats {
+                decryptable: 0,
+                undecryptable: 0,
+                native_parse_corrupt,
+            },
+        )),
+        Err(MasterKeyError::RefusedNoMint { .. })
+            if mode == FullScanResolveMode::PreflightDryRun && !has_ciphertext =>
+        {
+            Ok((
+                None,
+                CiphertextScanStats {
+                    decryptable: 0,
+                    undecryptable: 0,
+                    native_parse_corrupt,
+                },
+            ))
+        }
+        Err(err) => Err(VerifyKeyError::Key(err)),
+    }
+}
+
+fn finish_missing_master_key(
+    backend: &dyn KeychainBackend,
+    fallback_path: &Path,
+    kc_err: KeychainError,
+    has_ciphertext: bool,
+    allow_mint: bool,
+) -> Result<ResolvedMasterKey, MasterKeyError> {
+    // No-mint rule: ciphertext present + unreadable/missing key -> ALWAYS refuse, NEVER mint.
+    if has_ciphertext {
+        return Err(MasterKeyError::RefusedNoMint {
+            reason: kc_err.to_string(),
+        });
+    }
+
+    // On platforms where the keychain is always present (macOS, Windows), any error
+    // other than NotFound means locked/denied -> refuse. On Linux, LockedOrDenied or
+    // InvalidEncoding refuses, while Unavailable (e.g. headless / dbus-run-session with
+    // no keyring) falls back to minting into the 0600 `.credential_key` file as Go does
+    // (internal/config/config.go:587-590, 615-619).
+    let refuse_without_ciphertext = if backend.is_always_present() {
+        !matches!(kc_err, KeychainError::NotFound)
+    } else {
+        !matches!(
+            kc_err,
+            KeychainError::NotFound | KeychainError::Unavailable(_)
+        )
+    };
+    if refuse_without_ciphertext {
+        return Err(MasterKeyError::KeychainLocked(kc_err.to_string()));
+    }
+
+    if !allow_mint {
+        return Err(MasterKeyError::RefusedNoMint {
+            reason: "master key not yet created (dry run)".to_owned(),
+        });
+    }
+
+    let key =
+        MasterKey::generate().map_err(|e| MasterKeyError::PersistenceFailed(e.to_string()))?;
+    let encoded = Secret::new(key.to_base64());
+    if backend
+        .set(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &encoded)
+        .is_err()
+    {
+        write_private_atomic(fallback_path, encoded.expose().as_bytes())
+            .map_err(|e| MasterKeyError::PersistenceFailed(e.to_string()))?;
+    }
+    Ok(ResolvedMasterKey {
+        key,
+        origin: KeyOrigin::Minted,
+    })
 }
 
 /// Shared read-only preflight check for both `takeover::run` and `upgrade::run_preflight`.
@@ -670,50 +1012,13 @@ pub fn resolve_master_key_with_samples(
         });
     }
 
-    // No-mint rule: ciphertext present + unreadable/missing key -> ALWAYS refuse, NEVER mint.
-    if has_ciphertext || !samples.is_empty() {
-        return Err(MasterKeyError::RefusedNoMint {
-            reason: kc_err.to_string(),
-        });
-    }
-
-    // On platforms where the keychain is always present (macOS, Windows), any error
-    // other than NotFound means locked/denied -> refuse. On Linux, LockedOrDenied or
-    // InvalidEncoding refuses, while Unavailable (e.g. headless / dbus-run-session with
-    // no keyring) falls back to minting into the 0600 `.credential_key` file as Go does
-    // (internal/config/config.go:587-590, 615-619).
-    let refuse_without_ciphertext = if backend.is_always_present() {
-        !matches!(kc_err, KeychainError::NotFound)
-    } else {
-        !matches!(
-            kc_err,
-            KeychainError::NotFound | KeychainError::Unavailable(_)
-        )
-    };
-    if refuse_without_ciphertext {
-        return Err(MasterKeyError::KeychainLocked(kc_err.to_string()));
-    }
-
-    if !allow_mint {
-        return Err(MasterKeyError::RefusedNoMint {
-            reason: "master key not yet created (dry run)".to_owned(),
-        });
-    }
-
-    let key =
-        MasterKey::generate().map_err(|e| MasterKeyError::PersistenceFailed(e.to_string()))?;
-    let encoded = Secret::new(key.to_base64());
-    if backend
-        .set(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &encoded)
-        .is_err()
-    {
-        write_private_atomic(&fallback_path, encoded.expose().as_bytes())
-            .map_err(|e| MasterKeyError::PersistenceFailed(e.to_string()))?;
-    }
-    Ok(ResolvedMasterKey {
-        key,
-        origin: KeyOrigin::Minted,
-    })
+    finish_missing_master_key(
+        backend,
+        &fallback_path,
+        kc_err,
+        has_ciphertext || !samples.is_empty(),
+        allow_mint,
+    )
 }
 
 /// Read a non-master Desktop secret (e.g. `fleet-api-key`) keychain-first, then 0600 fallback.
