@@ -6766,20 +6766,13 @@ if [ -d "$RUN_DIR/gen" ]; then echo "GEN=dir"; else echo "GEN=$(cat "$RUN_DIR/ge
 """
     out = _two_process(body, True, fail).splitlines()
     assert out[0] == "RC=1", out
-    if fail == "second-fence-lock":
-        assert out[1].startswith("LAST=cashpilot-vm: ") and "rollback is pending" in out[1], out
-        assert "the leak's hold is still held" in out[1], out
-    else:
-        assert out[1].startswith("LAST=cashpilot-vm: ") and out[1].endswith("try Start again in a minute"), out
+    assert out[1].startswith("LAST=cashpilot-vm: ") and out[1].endswith("try Start again in a minute"), out
     assert "GUARD_PASSED=0" in out, out
     assert "HOLD kept" in out and "RUN-HOLD kept" in out, out
     assert (f"GEN={'dir' if fail == 'gen-is-dir' else '3'}") in out, out
     if fail in ("proof-still-runs", "fence-lock", "gen-is-dir"):
         assert "ENABLE_COUNT=0" in out and "DISABLE_COUNT=0" in out, out
         assert "STOPPED-STATE kept" in out and "STOPPED-RUN kept" in out, out
-    elif fail == "second-fence-lock":
-        # Without the fence lock, cannot safely touch Stop markers, and must NOT release leak hold.
-        assert "ENABLE_COUNT=1" in out, out
     else:
         # Guest start was attempted; failure restored prior stopped state and disabled unit again.
         assert "ENABLE_COUNT=1" in out and "DISABLE_COUNT=1" in out, out
@@ -9774,14 +9767,16 @@ echo "rc=$rc"
         "phase2-lock-fails-with-leak",
         "phase2-lock-fails-no-leak",
         "phase2-disable-fails",
+        "phase2-unlocked-rollback-fails-no-leak",
         "phase3-not-running-rollback-fails",
     ],
 )
 def test_desktop_start_rollback_reporting(case):
     # desktop_start prints "restored" ONLY when _start_rollback_unit actually
-    # ran and succeeded. If link_lock fails or rollback fails, it must not
-    # claim the prior state was restored, and must state the exact leftover
-    # state (stop markers, unit enabled, leak hold) and the stop command.
+    # ran and succeeded (including unlocked rollback under start.lock when
+    # link_lock times out). If rollback fails, it must not claim the prior
+    # state was restored, and must state the exact leftover state (stop
+    # markers, unit enabled, leak hold) and the stop command.
     body = (
         'trap \'for q in $(cat "$T/stand-ins" 2>/dev/null); do builtin kill -9 "$q" 2>/dev/null || true; done; rm -rf "$T"\' EXIT\n'
         + _STAND_IN_QEMU
@@ -9790,12 +9785,15 @@ CASE=$1
 START_GUEST_WAIT=1
 echo 3 >"$RUN_DIR/gen"
 : >"$STATE/stopped"; : >"$RUN_DIR/stopped"
-if [ "$CASE" != phase2-lock-fails-no-leak ]; then
+if [ "$CASE" != phase2-lock-fails-no-leak ] && [ "$CASE" != phase2-unlocked-rollback-fails-no-leak ]; then
   : >"$STATE/leak"; : >"$RUN_DIR/leak"
 fi
 write_status() { :; }
 guard_pass() { echo guard_pass >>"$T/calls"; }
 sleep() { :; }
+if [ "$CASE" = phase2-unlocked-rollback-fails-no-leak ]; then
+  _start_restore_stopped() { return 1; }
+fi
 systemctl() {
   if [ "$1" = show ]; then echo inactive; return 0; fi
   echo "systemctl $1" >>"$T/calls"
@@ -9803,7 +9801,7 @@ systemctl() {
     Q=$(exec 7>&- 8>&-; stand_in)
     echo "$Q" >"$RUN_DIR/qemu.pid"
   fi
-  if [ "$1" = disable ] && { [ "$CASE" = phase2-disable-fails ] || [ "$CASE" = phase3-not-running-rollback-fails ]; }; then
+  if [ "$1" = disable ] && { [ "$CASE" = phase2-disable-fails ] || [ "$CASE" = phase2-unlocked-rollback-fails-no-leak ] || [ "$CASE" = phase3-not-running-rollback-fails ]; }; then
     return 1
   fi
   return 0
@@ -9811,7 +9809,7 @@ systemctl() {
 eval "real_$(declare -f link_lock)"
 link_lock() {
   if [ -e "$T/phase1-done" ]; then
-    if [ "$CASE" = phase2-lock-fails-with-leak ] || [ "$CASE" = phase2-lock-fails-no-leak ]; then
+    if [ "$CASE" = phase2-lock-fails-with-leak ] || [ "$CASE" = phase2-lock-fails-no-leak ] || [ "$CASE" = phase2-unlocked-rollback-fails-no-leak ]; then
       return 1
     fi
     real_link_lock "$@" || return 1
@@ -9834,19 +9832,21 @@ cat "$T/err"
     out = _ok(_desktop(body, case)).splitlines()
     err = "\n".join(out[1:])
     assert out[0] == "rc=1", out
-    if case == "phase2-rollback-ok":
+    if case in ("phase2-rollback-ok", "phase2-lock-fails-with-leak", "phase2-lock-fails-no-leak"):
         assert "the prior state was restored" in err, err
+        if case == "phase2-lock-fails-no-leak":
+            assert "leak" not in err, err
+        else:
+            assert "the leak's hold stays" in err, err
     else:
         assert "restored" not in err, err
         assert "cashpilot-vm.service remains enabled" in err, err
         assert 'stop"' in err, err
-        if case in ("phase2-lock-fails-with-leak", "phase2-lock-fails-no-leak"):
+        if case == "phase2-unlocked-rollback-fails-no-leak":
             assert "the stop markers remain removed" in err, err
-        else:
-            assert "the stop marker is back" in err, err
-        if case == "phase2-lock-fails-no-leak":
             assert "no leak hold is held" in err, err
         else:
+            assert "the stop marker is back" in err, err
             assert "the leak's hold is still held" in err, err
 
 
@@ -10973,13 +10973,13 @@ grep -q SECOND_LAUNCH "$T/events" 2>/dev/null && echo "LAUNCHED=yes" || echo "LA
 
 
 @needs_flock
-@pytest.mark.parametrize("case", ["recover-under-lock", "superseded-by-stop"])
-def test_r6_2_start_phase3_lock_timeout_recovers_stopped_state_and_respects_stop(case):
+@pytest.mark.parametrize("case", ["rollback-ok", "rollback-failed", "superseded-by-stop"])
+def test_r6_2_start_phase3_lock_timeout_rolls_back_in_place_and_respects_stop(case):
     # Finding 4923427048 (Major): when Phase 3 link_lock 120 times out, Start
-    # must keep the pending Start recoverable and report pending restoration
-    # clearly. Subsequent cleanup under the fence lock restores and verifies
-    # the prior stopped state while keeping the leak hold, or skips late stop
-    # jobs if a Stop has superseded Start.
+    # still holds start.lock and rolls back in place before returning: restores
+    # Stop markers, disables/stops the unit and verifies it stopped, keeps the
+    # leak hold, creates no start.pending file, and skips late stop jobs if a
+    # Stop superseded Start.
     body = r"""
 CASE=$1
 mkdir -p "$STATE" "$RUN_DIR" "$(dirname "$CONF")"
@@ -10995,14 +10995,13 @@ START_GUEST_WAIT=1
 load_conf() { :; }
 write_status() { :; }
 sleep() { :; }
-units_refresh() { return 0; }
-net_events_read() { echo "ev 1"; }
-guard_check() { return 0; }
-proof_if_due() { return 0; }
 link_lock() {
   local n; n=$(cat "$T/ll_calls")
   echo $((n + 1)) >"$T/ll_calls"
   if [ "$n" = 1 ]; then
+    if [ "$CASE" = superseded-by-stop ]; then
+      : >"$STATE/stopped"
+    fi
     return 1
   fi
   LINK_LOCKED=1
@@ -11018,7 +11017,121 @@ systemctl() {
     show)
       case "$*" in
         *"-p LoadState"*) echo loaded ;;
-        *"-p TimeoutStopUSec"*) echo 5s ;;
+        *"-p TimeoutStopUSec"*) echo 2s ;;
+        *"-p ActiveState"*) cat "$T/active" ;;
+        *"-p UnitFileState"*) cat "$T/ufile" ;;
+      esac
+      return 0 ;;
+    enable)
+      echo active >"$T/active"
+      echo enabled >"$T/ufile"
+      echo "systemctl $*" >>"$T/sys"
+      return 0 ;;
+    disable | stop)
+      echo "systemctl $*" >>"$T/sys"
+      if [ "$CASE" != rollback-failed ]; then
+        echo inactive >"$T/active"
+        echo disabled >"$T/ufile"
+        echo 0 >"$T/running"
+      fi
+      return 0 ;;
+    *) echo "systemctl $*" >>"$T/sys"; return 0 ;;
+  esac
+}
+rc=0
+(desktop_start) >/dev/null 2>"$T/err" || rc=$?
+echo "start_rc=$rc"
+[ -e "$RUN_DIR/start.pending" ] && echo "PENDING_FILE=yes" || echo "PENDING_FILE=no"
+[ -e "$STATE/stopped" ] && echo "STOP_STATE=yes" || echo "STOP_STATE=no"
+[ -e "$RUN_DIR/stopped" ] && echo "STOP_RUN=yes" || echo "STOP_RUN=no"
+[ -e "$STATE/leak" ] && [ -e "$RUN_DIR/leak" ] && echo "LEAK_HELD=yes" || echo "LEAK_HELD=no"
+grep -qE "^systemctl (disable|stop)" "$T/sys" && echo "STOP_JOB=yes" || echo "STOP_JOB=no"
+if grep -q "superseded by Stop" "$T/err"; then
+  echo "MSG=superseded"
+elif grep -q "the prior state was restored and the leak's hold stays" "$T/err"; then
+  echo "MSG=restored"
+elif grep -q "rollback did not finish" "$T/err" && grep -q "the leak's hold is still held" "$T/err"; then
+  echo "MSG=rollback-failed"
+else
+  echo "MSG=other:$(tail -n 1 "$T/err")"
+fi
+"""
+    out = _ok(_desktop(body, case)).splitlines()
+    if case == "rollback-ok":
+        assert out == [
+            "start_rc=1",
+            "PENDING_FILE=no",
+            "STOP_STATE=yes",
+            "STOP_RUN=yes",
+            "LEAK_HELD=yes",
+            "STOP_JOB=yes",
+            "MSG=restored",
+        ], out
+    elif case == "rollback-failed":
+        assert out == [
+            "start_rc=1",
+            "PENDING_FILE=no",
+            "STOP_STATE=yes",
+            "STOP_RUN=yes",
+            "LEAK_HELD=yes",
+            "STOP_JOB=yes",
+            "MSG=rollback-failed",
+        ], out
+    else:
+        assert out == [
+            "start_rc=1",
+            "PENDING_FILE=no",
+            "STOP_STATE=yes",
+            "STOP_RUN=no",
+            "LEAK_HELD=yes",
+            "STOP_JOB=no",
+            "MSG=superseded",
+        ], out
+
+
+@needs_flock
+@pytest.mark.parametrize("case", ["rollback-ok", "superseded-by-stop"])
+def test_r6_2_start_phase2_no_lock_rolls_back_in_place_and_respects_stop(case):
+    # Phase 2 timeout whose rollback link_lock 120 also times out takes the
+    # same in-place unlocked rollback path under start.lock, and submits no
+    # late stop job if Stop superseded Start.
+    body = r"""
+CASE=$1
+mkdir -p "$STATE" "$RUN_DIR" "$(dirname "$CONF")"
+touch "$CONF"
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+: >"$STATE/leak"; : >"$RUN_DIR/leak"
+echo 3 >"$RUN_DIR/gen"
+echo 0 >"$T/ll_calls"
+echo inactive >"$T/active"
+echo disabled >"$T/ufile"
+START_GUEST_WAIT=1
+load_conf() { :; }
+write_status() { :; }
+sleep() { :; }
+link_lock() {
+  local n; n=$(cat "$T/ll_calls")
+  echo $((n + 1)) >"$T/ll_calls"
+  if [ "$n" = 1 ]; then
+    if [ "$CASE" = superseded-by-stop ]; then
+      : >"$STATE/stopped"
+    fi
+    return 1
+  fi
+  LINK_LOCKED=1
+  return 0
+}
+link_unlock() { LINK_LOCKED=0; return 0; }
+link_lock_held() { [ "$LINK_LOCKED" = 1 ]; }
+guest_confirmed_running() { return 1; }
+guest_pid() { return 1; }
+guest_qemu_pids() { return 0; }
+systemctl() {
+  case "$1" in
+    show)
+      case "$*" in
+        *"-p LoadState"*) echo loaded ;;
+        *"-p TimeoutStopUSec"*) echo 2s ;;
         *"-p ActiveState"*) cat "$T/active" ;;
         *"-p UnitFileState"*) cat "$T/ufile" ;;
       esac
@@ -11031,7 +11144,6 @@ systemctl() {
     disable | stop)
       echo inactive >"$T/active"
       echo disabled >"$T/ufile"
-      echo 0 >"$T/running"
       echo "systemctl $*" >>"$T/sys"
       return 0 ;;
     *) echo "systemctl $*" >>"$T/sys"; return 0 ;;
@@ -11040,41 +11152,39 @@ systemctl() {
 rc=0
 (desktop_start) >/dev/null 2>"$T/err" || rc=$?
 echo "start_rc=$rc"
-grep -q "rollback is pending" "$T/err" && echo "MSG_PENDING=yes" || echo "MSG_PENDING=no"
 [ -e "$RUN_DIR/start.pending" ] && echo "PENDING_FILE=yes" || echo "PENDING_FILE=no"
-[ -e "$STATE/leak" ] && echo "LEAK_AFTER_START=yes" || echo "LEAK_AFTER_START=no"
-: >"$T/sys"
-if [ "$CASE" = superseded-by-stop ]; then
-  : >"$STATE/stopped"
+[ -e "$STATE/stopped" ] && echo "STOP_STATE=yes" || echo "STOP_STATE=no"
+[ -e "$RUN_DIR/stopped" ] && echo "STOP_RUN=yes" || echo "STOP_RUN=no"
+[ -e "$STATE/leak" ] && [ -e "$RUN_DIR/leak" ] && echo "LEAK_HELD=yes" || echo "LEAK_HELD=no"
+grep -qE "^systemctl (disable|stop)" "$T/sys" && echo "STOP_JOB=yes" || echo "STOP_JOB=no"
+if grep -q "superseded by Stop" "$T/err"; then
+  echo "MSG=superseded"
+elif grep -q "the guest did not start, so the prior state was restored and the leak's hold stays" "$T/err"; then
+  echo "MSG=restored"
+else
+  echo "MSG=other:$(tail -n 1 "$T/err")"
 fi
-guard_pass >/dev/null 2>&1 || true
-[ -e "$RUN_DIR/start.pending" ] && echo "PENDING_AFTER_CLEANUP=yes" || echo "PENDING_AFTER_CLEANUP=no"
-[ -e "$STATE/stopped" ] && echo "STOP_MARKER=yes" || echo "STOP_MARKER=no"
-[ -e "$STATE/leak" ] && echo "LEAK_AFTER_CLEANUP=yes" || echo "LEAK_AFTER_CLEANUP=no"
-grep -qE "systemctl (disable|stop)" "$T/sys" && echo "LATE_STOP_JOB=yes" || echo "LATE_STOP_JOB=no"
 """
     out = _ok(_desktop(body, case)).splitlines()
-    if case == "recover-under-lock":
+    if case == "rollback-ok":
         assert out == [
             "start_rc=1",
-            "MSG_PENDING=yes",
-            "PENDING_FILE=yes",
-            "LEAK_AFTER_START=yes",
-            "PENDING_AFTER_CLEANUP=no",
-            "STOP_MARKER=yes",
-            "LEAK_AFTER_CLEANUP=yes",
-            "LATE_STOP_JOB=yes",
+            "PENDING_FILE=no",
+            "STOP_STATE=yes",
+            "STOP_RUN=yes",
+            "LEAK_HELD=yes",
+            "STOP_JOB=yes",
+            "MSG=restored",
         ], out
     else:
         assert out == [
             "start_rc=1",
-            "MSG_PENDING=yes",
-            "PENDING_FILE=yes",
-            "LEAK_AFTER_START=yes",
-            "PENDING_AFTER_CLEANUP=no",
-            "STOP_MARKER=yes",
-            "LEAK_AFTER_CLEANUP=yes",
-            "LATE_STOP_JOB=no",
+            "PENDING_FILE=no",
+            "STOP_STATE=yes",
+            "STOP_RUN=no",
+            "LEAK_HELD=yes",
+            "STOP_JOB=no",
+            "MSG=superseded",
         ], out
 
 

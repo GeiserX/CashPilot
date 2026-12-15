@@ -2198,7 +2198,6 @@ guard_pass() {
     link_unlock
     return "$src"
   fi
-  [ ! -f "$RUN_DIR/start.pending" ] || _start_recover_pending || true
   # Desktop mode: a network change during the pass (net-changed moves gen)
   # means the pass renders again. One more look at the end, because starting
   # a guard that is running already queues nothing.
@@ -5209,7 +5208,6 @@ _desktop_stop_commit() {
   else
     _DS_STAGE=""
   fi
-  rm -f "$RUN_DIR/start.pending" 2>/dev/null || true
   link_cut || _DS_CUT_RC=1
   systemctl disable -q --now --no-block cashpilot-vm.service || _DS_UNIT_RC=1
   return 0
@@ -5395,7 +5393,7 @@ _start_guest_absent() {
 _start_rollback_unit() {
   local rrc=0 want_stop=0 want_disable=0
   _ST_ROLLBACK_OK=0 _ST_NEED_STOP_VERIFY=0 _ST_UNIT_DISABLED=0
-  link_lock_held || return 1
+  [ "${1:-}" = --unlocked ] || link_lock_held || return 1
   if stop_held; then return 1; fi
   _start_restore_stopped || rrc=1
   if [ "$_ST_HAD_STOP_STATE" = 1 ] || [ "$_ST_HAD_STOP_RUN" = 1 ]; then
@@ -5469,66 +5467,30 @@ _start_rollback_fail_msg() {
   printf '%s and rollback did not finish (%s): %s, %s, and %s; run "sudo %s stop" to stop the guest and put the stopped state back' \
     "$reason" "$why" "$stop_state" "$unit_state" "$hold_state" "$BIN"
 }
-_start_save_pending() {
-  mkdir -p "$RUN_DIR"
-  printf 'had_stop_state=%s\nhad_stop_run=%s\nprior_was_stopped=%s\nprior_unit_file=%s\n' \
-    "$_ST_HAD_STOP_STATE" "$_ST_HAD_STOP_RUN" "$_ST_PRIOR_WAS_STOPPED" "$_ST_PRIOR_UNIT_FILE" |
-    state_write "$RUN_DIR/start.pending"
-}
-_start_load_pending() {
-  local k="" v=""
-  [ -f "$RUN_DIR/start.pending" ] && [ ! -L "$RUN_DIR/start.pending" ] || return 1
-  _ST_HAD_STOP_STATE=0 _ST_HAD_STOP_RUN=0 _ST_PRIOR_WAS_STOPPED=0 _ST_PRIOR_UNIT_FILE="" _ST_REMOVED_STOPS=()
-  while IFS='=' read -r k v; do
-    case "$k" in
-      had_stop_state) [ "$v" = 1 ] && _ST_HAD_STOP_STATE=1 ;;
-      had_stop_run) [ "$v" = 1 ] && _ST_HAD_STOP_RUN=1 ;;
-      prior_was_stopped) [ "$v" = 1 ] && _ST_PRIOR_WAS_STOPPED=1 ;;
-      prior_unit_file) _ST_PRIOR_UNIT_FILE=$v ;;
-    esac
-  done <"$RUN_DIR/start.pending"
-}
-_start_recover_pending() {
-  [ -f "$RUN_DIR/start.pending" ] || return 0
-  local rec_fd="" rc=0
-  mkdir -p "$RUN_DIR"
-  exec {rec_fd}>"$RUN_DIR/start.lock" || return 1
-  if ! flock -n "$rec_fd"; then
-    exec {rec_fd}>&-
-    return 1
+_start_finish_rollback() {
+  local reason=$1 leak=$2 rb_state=$3
+  if [ "$rb_state" = ok ] && [ "$_ST_NEED_STOP_VERIFY" = 1 ]; then
+    _start_verify_unit_stopped || rb_state=failed
   fi
-  (
-    exec {rec_fd}>&-
-    local rb_ok=0 need_v=0
-    if ! link_lock 120; then exit 1; fi
-    if [ ! -f "$RUN_DIR/start.pending" ]; then
-      link_unlock
-      exit 0
-    fi
-    if stop_held; then
-      rm -f "$RUN_DIR/start.pending" 2>/dev/null || true
-      link_unlock
-      exit 0
-    fi
-    if _start_load_pending && _start_rollback_unit; then
-      rb_ok=$_ST_ROLLBACK_OK
-      need_v=$_ST_NEED_STOP_VERIFY
-      if [ "$rb_ok" = 1 ] && [ "$need_v" = 0 ]; then
-        rm -f "$RUN_DIR/start.pending" 2>/dev/null || true
+  [ "$leak" = 0 ] || exec 7>&-
+  write_status || true
+  case "$rb_state" in
+    superseded)
+      warn "Start was superseded by Stop, so the guest stays stopped"
+      return 1 ;;
+    ok)
+      if [ "$leak" = 1 ]; then
+        die "$reason, so the prior state was restored and the leak's hold stays; try Start again in a minute"
       fi
-    fi
-    link_unlock
-    if [ "$rb_ok" = 1 ] && [ "$need_v" = 1 ]; then
-      _start_verify_unit_stopped || rb_ok=0
-      if [ "$rb_ok" = 1 ]; then
-        rm -f "$RUN_DIR/start.pending" 2>/dev/null || true
-      fi
-    fi
-    write_status || true
-    [ "$rb_ok" = 1 ]
-  ) || rc=$?
-  exec {rec_fd}>&-
-  return "$rc"
+      warn "$reason, so the prior state was restored"
+      return 1 ;;
+    *)
+      local msg
+      msg=$(_start_rollback_fail_msg "$reason" "rolling back the unit or stop markers failed")
+      if [ "$leak" = 1 ]; then die "$msg"; fi
+      warn "$msg"
+      return 1 ;;
+  esac
 }
 _start_submit_prepare() {
   _ST_HAD_STOP_STATE=0 _ST_HAD_STOP_RUN=0 _ST_REMOVED_STOPS=() _ST_FAIL=""
@@ -5538,10 +5500,6 @@ _start_submit_prepare() {
       _ST_FAIL=unhold
       return 1
     fi
-  fi
-  if ! stop_held && [ -f "$RUN_DIR/start.pending" ] && [ ! -L "$RUN_DIR/start.pending" ]; then
-    _start_load_pending || true
-    return 0
   fi
   if [ -e "$STATE/stopped" ] || [ -L "$STATE/stopped" ]; then _ST_HAD_STOP_STATE=1; fi
   if [ -e "$RUN_DIR/stopped" ] || [ -L "$RUN_DIR/stopped" ]; then _ST_HAD_STOP_RUN=1; fi
@@ -5574,7 +5532,6 @@ _start_submit_commit() {
     _ST_FAIL=enable
     return 1
   fi
-  rm -f "$RUN_DIR/start.pending" 2>/dev/null || true
 }
 _start_submit_rollback() {
   if link_lock_held; then
@@ -5712,65 +5669,32 @@ _desktop_start_body() {
   fi
 
   if [ "$started" = 0 ]; then
-    local rb_state=no-lock
+    local rb_state=failed
     if link_lock 120; then
       if stop_held; then
         rb_state=superseded
       elif _start_rollback_unit; then
         rb_state=ok
-      else
-        rb_state=failed
       fi
       link_unlock
+    elif stop_held; then
+      rb_state=superseded
+    elif _start_rollback_unit --unlocked; then
+      rb_state=ok
     fi
-    if [ "$rb_state" = ok ] && [ "$_ST_NEED_STOP_VERIFY" = 1 ]; then
-      _start_verify_unit_stopped || rb_state=failed
-    fi
-    [ "$leak" = 0 ] || exec 7>&-
-    write_status || true
-    case "$rb_state" in
-      superseded)
-        warn "Start was superseded by Stop, so the guest stays stopped"
-        return 1 ;;
-      ok)
-        if [ "$leak" = 1 ]; then
-          die "the guest did not start, so the prior state was restored and the leak's hold stays; try Start again in a minute"
-        fi
-        warn "the guest did not start, so the prior state was restored"
-        return 1 ;;
-      no-lock)
-        stop_held || _start_save_pending || true
-        local msg
-        msg=$(_start_rollback_fail_msg "the guest did not start" "the fence lock could not be taken; rollback is pending")
-        if [ "$leak" = 1 ]; then die "$msg"; fi
-        warn "$msg"
-        return 1 ;;
-      *)
-        local msg
-        msg=$(_start_rollback_fail_msg "the guest did not start" "rolling back the unit or stop markers failed")
-        if [ "$leak" = 1 ]; then die "$msg"; fi
-        warn "$msg"
-        return 1 ;;
-    esac
+    _start_finish_rollback "the guest did not start" "$leak" "$rb_state" || return 1
   fi
 
   # Phase 3: re-take the fence lock, recheck Start preconditions and confirmed
   # QEMU liveness, then commit gen_bump and release the leak hold.
   if ! link_lock 120; then
+    local rb_state=failed
     if stop_held; then
-      [ "$leak" = 0 ] || exec 7>&-
-      write_status || true
-      warn "Start was superseded by Stop, so the guest stays stopped"
-      return 1
+      rb_state=superseded
+    elif _start_rollback_unit --unlocked; then
+      rb_state=ok
     fi
-    _start_save_pending || true
-    [ "$leak" = 0 ] || exec 7>&-
-    write_status || true
-    local msg
-    msg=$(_start_rollback_fail_msg "Start could not finish" "the fence lock could not be taken; rollback is pending")
-    if [ "$leak" = 1 ]; then die "$msg"; fi
-    warn "$msg"
-    return 1
+    _start_finish_rollback "the fence lock could not be taken" "$leak" "$rb_state" || return 1
   fi
   _ST_ROLLBACK_OK=0 _ST_NEED_STOP_VERIFY=0
   if ! state_transition --locked _start_finalize_prepare _start_finalize_commit "" _start_finalize_rollback; then
