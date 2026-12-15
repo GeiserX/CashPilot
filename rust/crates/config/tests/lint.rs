@@ -146,12 +146,29 @@ fn compose_hash_pins_match_shipped_files() {
     let root = root();
 
     let vm = fs::read_to_string(root.join("scripts/cashpilot-vm")).unwrap();
+    let worker = fs::read_to_string(root.join("docker-compose.worker.yml")).unwrap();
+    check_vm_pin(&vm, &worker);
+}
+
+#[test]
+fn compose_hash_pins_survive_crlf_checkout() {
+    let vm = format!(
+        "readonly COMPOSE_SHA256={}\r\n",
+        sha256_hex(b"services: {}\n")
+    );
+    check_vm_pin(&vm, "services: {}\r\n");
+}
+
+fn check_vm_pin(vm: &str, worker: &str) {
+    // Release assets use LF even when Git checks the repository out with CRLF.
+    let vm = vm.replace("\r\n", "\n");
+    let worker = worker.replace("\r\n", "\n");
     let vm_re = Regex::new(r"(?m)^readonly COMPOSE_SHA256=([0-9a-f]{64})$").unwrap();
     let vm_pin = vm_re
         .captures(&vm)
         .expect("scripts/cashpilot-vm must carry a readonly COMPOSE_SHA256=<64-hex> line")[1]
         .to_owned();
-    let worker_hash = sha256_hex(&fs::read(root.join("docker-compose.worker.yml")).unwrap());
+    let worker_hash = sha256_hex(worker.as_bytes());
     assert_eq!(
         vm_pin, worker_hash,
         "scripts/cashpilot-vm COMPOSE_SHA256 does not match docker-compose.worker.yml"
