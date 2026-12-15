@@ -1196,3 +1196,160 @@ def test_drop_used_signups_restores_newly_eligible_catalog_signup():
     )
     assert signup_url not in drawn["before"], f"signup should be absent while in_use=True: {drawn['before']}"
     assert signup_url in drawn["after"], f"dropUsedSignups did not restore newly eligible signup: {drawn['after']}"
+
+
+def test_failed_detail_refresh_drops_deployed_device_link_url_and_keeps_id():
+    """If refreshOpenServiceDetail fails after an EarnApp deploy, the device-link account URL is removed while keeping the device ID."""
+    earnapp = catalog.get_service("earnapp")
+    earnapp_on = {**earnapp, "deployed": True, "in_use": True}
+    device_url = "https://earnapp.com/r/sdk-node-abc123"
+    device_link = {"id": "sdk-node-abc123", "url": device_url, "steps": "Open EarnApp", "registered": False}
+    drawn = draw(
+        [
+            {
+                "name": "failed-refresh",
+                "steps": [
+                    {
+                        "call": "openServiceDetail",
+                        "args": ["earnapp"],
+                        "api": {
+                            "/api/services/earnapp": earnapp_on,
+                            "/api/workers": [],
+                            "/api/claims": {"items": []},
+                            "/api/claims/earnapp/log": {"entries": []},
+                        },
+                    },
+                    {
+                        "call": "_applyDeployAnswer",
+                        "args": ["earnapp", 1, True, [device_link]],
+                        "api": {
+                            "/api/services/earnapp": earnapp_on,
+                            "/api/services/available": [earnapp_on],
+                            "/api/services/deployed": [],
+                            "/api/alerts": [],
+                            "/api/obligations": {"items": [], "muted": []},
+                            "/api/claims": {"items": []},
+                            "/api/claims/earnapp/log": {"entries": []},
+                        },
+                    },
+                    {
+                        "call": "refreshOpenServiceDetail",
+                        "args": [],
+                        "api": {
+                            "/api/services/earnapp": {"__status": 500},
+                            "/api/claims": {"items": []},
+                            "/api/claims/earnapp/log": {"entries": []},
+                        },
+                    },
+                ],
+            },
+            {
+                "name": "recovered-refresh",
+                "steps": [
+                    {
+                        "call": "openServiceDetail",
+                        "args": ["earnapp"],
+                        "api": {
+                            "/api/services/earnapp": earnapp_on,
+                            "/api/workers": [],
+                            "/api/claims": {"items": []},
+                            "/api/claims/earnapp/log": {"entries": []},
+                        },
+                    },
+                    {
+                        "call": "_applyDeployAnswer",
+                        "args": ["earnapp", 1, True, [device_link]],
+                        "api": {
+                            "/api/services/earnapp": earnapp_on,
+                            "/api/services/available": [earnapp_on],
+                            "/api/services/deployed": [],
+                            "/api/alerts": [],
+                            "/api/obligations": {"items": [], "muted": []},
+                            "/api/claims": {"items": []},
+                            "/api/claims/earnapp/log": {"entries": []},
+                        },
+                    },
+                    {
+                        "call": "refreshOpenServiceDetail",
+                        "args": [],
+                        "api": {
+                            "/api/services/earnapp": {"__status": 500},
+                            "/api/claims": {"items": []},
+                            "/api/claims/earnapp/log": {"entries": []},
+                        },
+                    },
+                    {
+                        "call": "refreshOpenServiceDetail",
+                        "args": [],
+                        "api": {
+                            "/api/services/earnapp": earnapp_on,
+                            "/api/claims": {"items": []},
+                            "/api/claims/earnapp/log": {"entries": []},
+                        },
+                    },
+                ],
+            },
+        ]
+    )
+    assert device_url not in drawn["failed-refresh"], (
+        f"stale device link URL stayed clickable after failed refresh: {drawn['failed-refresh']}"
+    )
+    assert "sdk-node-abc123" in drawn["failed-refresh"], (
+        f"device ID should stay visible after failed refresh: {drawn['failed-refresh']}"
+    )
+    assert device_url in drawn["recovered-refresh"], (
+        f"device link URL did not restore after recovery: {drawn['recovered-refresh']}"
+    )
+
+
+def test_setup_signup_recovers_after_failed_refresh_without_rebuilding_form():
+    """On /setup, a failed dropUsedSignups removes referral signups, and a later successful refresh restores them."""
+    earnapp = catalog.get_service("earnapp")
+    earnapp_off = {**earnapp, "deployed": False, "in_use": False}
+    signup_url = earnapp["referral"]["signup_url"]
+    assert signup_url
+    drawn = draw(
+        [
+            {
+                "name": "after-failure",
+                "steps": [
+                    {
+                        "call": "renderServiceSetupForm",
+                        "args": [earnapp_off, []],
+                        "into": "wizard-setup-forms",
+                    },
+                    {
+                        "call": "dropUsedSignups",
+                        "args": [],
+                        "api": {"/api/services/available": {"__status": 500}},
+                    },
+                ],
+            },
+            {
+                "name": "after-recovery",
+                "steps": [
+                    {
+                        "call": "renderServiceSetupForm",
+                        "args": [earnapp_off, []],
+                        "into": "wizard-setup-forms",
+                    },
+                    {
+                        "call": "dropUsedSignups",
+                        "args": [],
+                        "api": {"/api/services/available": {"__status": 500}},
+                    },
+                    {
+                        "call": "dropUsedSignups",
+                        "args": [],
+                        "api": {"/api/services/available": [earnapp_off]},
+                    },
+                ],
+            },
+        ]
+    )
+    assert signup_url not in drawn["after-failure"], (
+        f"signup should be hidden after failed refresh: {drawn['after-failure']}"
+    )
+    assert signup_url in drawn["after-recovery"], (
+        f"setup signup did not recover after transient failure: {drawn['after-recovery']}"
+    )

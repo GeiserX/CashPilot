@@ -819,3 +819,238 @@ def test_presupplied_malformed_container_row_degrades_to_unknown():
     snap = snapshot(deployments=["salad"], containers=[{"slug": ["x"], "status": "running"}])
     assert snap.state("earnapp") is None
     assert snap.state("salad") is True
+
+
+# ---------------------------------------------------------------------------
+# PR #1431 Round 6 regression tests
+# ---------------------------------------------------------------------------
+def test_auto_claim_disable_succeeds_when_eligibility_is_unknown():
+    """PUT /api/claims/{slug}/auto with enabled=false disables consent even when eligibility is unknown."""
+    from fastapi.testclient import TestClient
+
+    from app import main
+    from app.routers import claims as claims_router
+
+    stored = {"mysterium": {"auto_enabled": 1, "enabled_at": "2026-01-01T00:00:00+00:00", "login_fp": "fp"}}
+    set_state = AsyncMock()
+    audit = AsyncMock()
+    unknown_snap = main.Eligibility(
+        in_use=frozenset(),
+        unknown=frozenset({"mysterium"}),
+        all_unknown=False,
+        money=frozenset({"mysterium"}),
+    )
+
+    with (
+        patch.object(claims_router.deps, "_require_owner", return_value={"uid": 1, "u": "admin", "r": "owner"}),
+        patch.object(claims_router, "_in_use", AsyncMock(return_value=unknown_snap)),
+        patch.object(claims_router.database, "get_claim_state", AsyncMock(return_value=stored)),
+        patch.object(claims_router.database, "set_claim_state", set_state),
+        patch.object(claims_router.database, "add_audit_event", audit),
+        patch.object(claims_router.database, "get_config", AsyncMock(return_value={})),
+        patch.object(claims_router.database, "get_claim_marks", AsyncMock(return_value={})),
+    ):
+        client = TestClient(main.app)
+        resp = client.put("/api/claims/mysterium/auto", json={"enabled": False})
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["auto"]["enabled"] is False
+    set_state.assert_awaited_once_with("mysterium", auto_enabled=0, next_attempt_at=None, notify_pending=None)
+    audit.assert_awaited_once()
+
+
+def test_offline_worker_malformed_fence_does_not_crash_eligibility():
+    """Malformed display-only fields (like nested fence) on an offline worker must not raise in _eligibility."""
+    import json
+
+    from app import layers_ui, main
+
+    bad_fence_offline = {
+        "id": 41,
+        "name": "box-bad-fence",
+        "status": "offline",
+        "system_info": json.dumps(
+            {
+                "docker_available": True,
+                "containers_listed": True,
+                "isolation": {"mode": "on", "fence": "not-a-dict"},
+            }
+        ),
+        "containers": json.dumps([{"slug": "earnapp", "status": "running", "network": layers_ui.FENCE_NETWORK}]),
+    }
+    with (
+        patch.object(main.database, "get_deployments", AsyncMock(return_value=[{"slug": "salad"}])),
+        patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
+        patch.object(main.database, "removed_slugs", AsyncMock(return_value=set())),
+        patch.object(main.database, "get_config", AsyncMock(return_value={})),
+    ):
+        snap = asyncio.run(main._eligibility(workers=[bad_fence_offline]))
+
+    assert snap.state("earnapp") is None
+    assert snap.state("salad") is True
+
+
+def test_failed_account_read_keeps_deployed_service_in_money_for_reminders():
+    """When _off_account fails, deployed account-gated services stay in money (with unknown link eligibility)."""
+    snap = snapshot(deployments=["mysterium"], failing=("config",))
+    assert snap.state("mysterium") is None
+    assert "mysterium" in snap.money
+
+
+def test_offline_worker_with_incomplete_inventory_keeps_docker_slugs_unknown():
+    """An offline worker whose last report had docker_available=False or partial inventory keeps Docker slugs unknown."""
+    import json
+
+    offline_blind = {
+        "id": 42,
+        "name": "box-blind-offline",
+        "status": "offline",
+        "system_info": json.dumps({"docker_available": False}),
+        "containers": "[]",
+    }
+    offline_partial = {
+        "id": 43,
+        "name": "box-partial-offline",
+        "status": "offline",
+        "system_info": json.dumps({"docker_available": True, "containers_listed": False}),
+        "containers": json.dumps([{"slug": "salad", "status": "running"}]),
+    }
+    for worker in (offline_blind, offline_partial):
+        snap = snapshot(workers=[worker])
+        assert snap.state("earnapp") is None, f"incomplete offline worker must keep earnapp unknown: {worker}"
+        assert not snap.link_shown("earnapp")
+
+
+def test_filtered_heartbeat_marks_persisted_inventory_partial_not_blank_slugs():
+    """Discarding a malformed entry marks persisted system_info partial; blank slugs stay complete."""
+    import json
+
+    from app import main
+
+    bad_hb = main.WorkerHeartbeat(
+        name="mixed-partial",
+        system_info={"docker_available": True, "containers_listed": True},
+        containers=[
+            {"slug": "salad", "status": "running"},
+            {"slug": ["bad"], "status": "running"},
+        ],
+    )
+    assert bad_hb.containers == [{"slug": "salad", "status": "running"}]
+    assert bad_hb.system_info.get("containers_listed") is False
+    persisted_bad = {
+        "id": 44,
+        "name": bad_hb.name,
+        "status": "online",
+        "system_info": json.dumps(bad_hb.system_info),
+        "containers": json.dumps(bad_hb.containers),
+    }
+    with (
+        patch.object(main.database, "get_deployments", AsyncMock(return_value=[])),
+        patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
+        patch.object(main.database, "removed_slugs", AsyncMock(return_value=set())),
+        patch.object(main.database, "get_config", AsyncMock(return_value={})),
+    ):
+        snap_bad = asyncio.run(main._eligibility(workers=[persisted_bad]))
+    assert snap_bad.state("salad") is True
+    assert snap_bad.state("earnapp") is None
+
+    blank_hb = main.WorkerHeartbeat(
+        name="blank-complete",
+        system_info={"docker_available": True, "containers_listed": True},
+        containers=[
+            {"slug": "salad", "status": "running"},
+            {"slug": "", "status": "running"},
+        ],
+    )
+    assert blank_hb.containers == [{"slug": "salad", "status": "running"}]
+    assert blank_hb.system_info.get("containers_listed") is True
+    persisted_blank = {
+        "id": 45,
+        "name": blank_hb.name,
+        "status": "online",
+        "system_info": json.dumps(blank_hb.system_info),
+        "containers": json.dumps(blank_hb.containers),
+    }
+    with (
+        patch.object(main.database, "get_deployments", AsyncMock(return_value=[])),
+        patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
+        patch.object(main.database, "removed_slugs", AsyncMock(return_value=set())),
+        patch.object(main.database, "get_config", AsyncMock(return_value={})),
+    ):
+        snap_blank = asyncio.run(main._eligibility(workers=[persisted_blank]))
+    assert snap_blank.state("salad") is True
+    assert snap_blank.state("earnapp") is False
+
+
+def test_available_services_snapshot_sees_deployment_saved_during_worker_read():
+    """/api/services/available must not return in_use=False when a tracking deployment is saved before workers are read."""
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    state = {"saved": False}
+
+    async def get_deployments():
+        return [{"slug": "earnapp"}] if state["saved"] else []
+
+    async def list_workers():
+        # Simulate Settings saving a tracking deployment + a complete heartbeat omitting the container.
+        state["saved"] = True
+        return [
+            {
+                "id": 46,
+                "name": "box-1",
+                "status": "online",
+                "system_info": json.dumps({"docker_available": True, "containers_listed": True}),
+                "containers": "[]",
+            }
+        ]
+
+    with (
+        patch.object(main.auth, "get_current_user", return_value={"uid": 1, "u": "admin", "r": "owner"}),
+        patch.object(main.database, "get_deployments", side_effect=get_deployments),
+        patch.object(main.database, "list_workers", side_effect=list_workers),
+        patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
+        patch.object(main.database, "removed_slugs", AsyncMock(return_value=set())),
+        patch.object(main.database, "get_config", AsyncMock(return_value={})),
+        patch.object(main.database, "list_worker_specs", AsyncMock(return_value=[])),
+        patch.object(main, "_recorded_routes", AsyncMock(return_value={})),
+    ):
+        client = TestClient(main.app)
+        resp = client.get("/api/services/available")
+
+    assert resp.status_code == 200, resp.text
+    earnapp = next(s for s in resp.json() if s["slug"] == "earnapp")
+    assert earnapp["in_use"] is True
+
+
+def test_catalog_disqualification_revokes_consent_even_when_inventory_unknown():
+    """Broken/removed-reward services revoke auto-claim consent even when eligibility is unknown."""
+    from app import main
+    from app.routers import claims as claims_router
+
+    stored = {"mysterium": {"auto_enabled": 1, "enabled_at": "2026-01-01T00:00:00+00:00", "login_fp": "fp"}}
+    unknown_snap = main.Eligibility(
+        in_use=frozenset(),
+        unknown=frozenset({"mysterium"}),
+        all_unknown=False,
+        money=frozenset({"mysterium"}),
+    )
+    broken_catalog = [
+        {**svc, "status": "broken"} if svc.get("slug") == "mysterium" else svc
+        for svc in claims_router.catalog.get_services()
+    ]
+    lapsed = AsyncMock(return_value=True)
+    with (
+        patch.object(claims_router, "_in_use", AsyncMock(return_value=unknown_snap)),
+        patch.object(claims_router.catalog, "get_services", return_value=broken_catalog),
+        patch.object(claims_router.database, "get_claim_state", AsyncMock(return_value=stored)),
+        patch.object(claims_router.database, "get_config", AsyncMock(return_value={})),
+        patch.object(claims_router.database, "get_claim_marks", AsyncMock(return_value={})),
+        patch.object(claims_router, "_consent_lapsed", lapsed),
+    ):
+        asyncio.run(claims_router.items())
+
+    lapsed.assert_awaited_once_with("mysterium", "not_listed", stored["mysterium"])

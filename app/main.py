@@ -38,7 +38,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator, model_validator
 from starlette.applications import Starlette
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.gzip import GZipMiddleware
@@ -4974,13 +4974,12 @@ async def api_services_available(request: Request) -> list[dict[str, Any]]:
     """Return available services from catalog, enriched with deployment status."""
     _require_auth_api(request)
     services = catalog.get_services()
-    deployments = await database.get_deployments()
-    deployed_slugs = {d["slug"] for d in deployments}
     # Imported here rather than at module scope: app.collectors pulls in every
     # collector module.
     from app.collectors import COLLECTOR_MAP as collector_map
 
-    # Also check worker containers for deployed status (catches externally-deployed services)
+    # Check worker containers before reading deployments so a tracking deployment
+    # saved concurrently with a container-omitting heartbeat is never missed.
     workers = await database.list_workers()
     worker_containers = await _get_all_worker_containers(workers)
     worker_slugs: set[str] = set()
@@ -4996,6 +4995,8 @@ async def api_services_available(request: Request) -> list[dict[str, Any]]:
 
     recorded_routes = await _recorded_routes()
     worker_specs = await database.list_worker_specs()
+    deployments = await database.get_deployments()
+    deployed_slugs = {d["slug"] for d in deployments}
     in_use = await _eligibility(deployments, worker_containers, workers=workers)
     locale = i18n.current()
     available = []
@@ -11731,10 +11732,12 @@ def _parse_json_strict(raw: Any, expected: type) -> tuple[Any, bool]:
 def _worker_unknown_slugs(worker: Any) -> tuple[set[str], bool]:
     """Slugs a worker row leaves unproven: ``(slugs, all_unknown)``.
 
-    Delegates online inventory trust to ``placement.eligibility_inventory_incomplete``
+    Delegates inventory trust to ``placement.eligibility_inventory_incomplete``
     (which shares ``heartbeat_partial`` and ``inventory_state`` with
-    ``fleet_inventory``), and adds malformed-shape handling on top. Blank string
-    slugs (``""``) from pre-upgrade rows are skipped rather than treated as malformed.
+    ``fleet_inventory``), and adds malformed-shape handling on top. An offline
+    transition does not make a previously incomplete inventory complete. Blank
+    string slugs (``""``) from pre-upgrade rows are skipped rather than treated
+    as malformed.
     """
     if not isinstance(worker, dict):
         return set(), True
@@ -11750,9 +11753,58 @@ def _worker_unknown_slugs(worker: Any) -> tuple[set[str], bool]:
     )
     if malformed:
         return (_android_slugs(), False) if is_android else (_docker_slugs(), False)
-    if worker.get("status") == "online" and placement.eligibility_inventory_incomplete(worker, info=info):
+    if is_android and info.get("apps_listed") is False:
+        return _android_slugs(), False
+    if placement.eligibility_inventory_incomplete(worker, info=info):
         return _docker_slugs(), False
     return set(), False
+
+
+def _offline_worker_slugs(worker: Any) -> tuple[set[str], bool]:
+    """Presence-only reader for an offline worker's last reported slugs: ``(slugs, all_unknown)``.
+
+    Avoids display-only parsers (such as ``layers_ui.fence``) so malformed
+    display fields on an offline worker can never fail eligibility or a
+    completed deploy. Any unreadable field preserves uncertainty for that worker.
+    """
+    if not isinstance(worker, dict):
+        return set(), True
+    info, info_ok = _parse_json_strict(worker.get("system_info", "{}"), dict)
+    if not info_ok:
+        return set(), True
+    is_android = placement.is_android(info)
+    slugs: set[str] = set()
+    if is_android:
+        apps, apps_ok = _parse_json_strict(worker.get("apps", "[]"), list)
+        if not apps_ok:
+            return _android_slugs(), False
+        for a in apps:
+            if not isinstance(a, dict):
+                continue
+            slug = a.get("slug")
+            if isinstance(slug, str) and slug.strip():
+                slugs.add(slug)
+        return slugs, False
+    containers, containers_ok = _parse_json_strict(worker.get("containers", "[]"), list)
+    if not containers_ok:
+        return _docker_slugs(), False
+    for c in containers:
+        if not isinstance(c, dict):
+            continue
+        slug = c.get("slug")
+        if isinstance(slug, str) and slug.strip() and c.get("status") != "missing":
+            slugs.add(slug)
+    try:
+        for e in proxies.routed_entries({"system_info": info}):
+            if not isinstance(e, dict):
+                continue
+            rslug = e.get("slug")
+            if isinstance(rslug, str) and rslug.strip() and e.get("status") != "missing":
+                slugs.add(rslug)
+    except Exception as exc:  # noqa: BLE001 - unreadable routed data degrades to unknown, never raises
+        logger.warning("In use: could not read offline routed entries: %s", type(exc).__name__)
+        slugs |= _docker_slugs()
+    return slugs, False
 
 
 async def _eligibility(
@@ -11848,17 +11900,31 @@ async def _eligibility(
         if w_all:
             all_unknown = True
     # Slugs last reported by an offline worker are unknown unless another input proves them in use.
-    offline = [w for w in workers if isinstance(w, dict) and w.get("status") != "online"]
-    unknown |= {c["slug"] for c in _parse_worker_containers(offline, online_only=False) if c.get("status") != "missing"}
+    for w in workers:
+        if not isinstance(w, dict) or w.get("status") == "online":
+            continue
+        try:
+            o_unknown, o_all = _offline_worker_slugs(w)
+            unknown |= o_unknown
+            if o_all:
+                all_unknown = True
+        except Exception as exc:  # noqa: BLE001 - preserve uncertainty instead of failing the caller
+            logger.warning("In use: could not read offline worker slugs: %s", type(exc).__name__)
+            all_unknown = True
+    account_read_ok = True
     try:
         off = await _off_account(in_use | money)
     except Exception as exc:  # noqa: BLE001
         logger.warning("In use: could not read the account fields: %s", type(exc).__name__)
+        account_read_ok = False
         off = {slug for slug in in_use | money if _account_fields(slug)}
         unknown |= off & in_use
     in_use -= off
     # A balance keeps reminders even when the service is removed or its login is cleared.
-    money -= off - holding
+    # When the account read failed, keep deployed slugs in money so due reminders still
+    # display (with unknown link eligibility, so without a URL).
+    if account_read_ok:
+        money -= off - holding
     for members in _account_groups().values():
         if members & in_use:
             in_use |= members
@@ -15322,6 +15388,11 @@ async def _authenticate_worker_heartbeat(request: Request, cid: str) -> str:
     raise HTTPException(status_code=401, detail=t("api.invalid_missing_per_worker_key"))
 
 
+def _is_malformed_heartbeat_entry(item: Any) -> bool:
+    """Whether a heartbeat container/app row is malformed (distinct from intentionally ignored blank slugs)."""
+    return not isinstance(item, dict) or (item.get("slug") is not None and not isinstance(item.get("slug"), str))
+
+
 class WorkerHeartbeat(BaseModel):
     name: str
     url: str = ""
@@ -15336,6 +15407,26 @@ class WorkerHeartbeat(BaseModel):
     #: random install id here; see ``_phone_move_target``. An older server
     #: ignores it, so the phone keeps the old name there.
     new_client_id: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _mark_filtered_partial(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        raw_containers = data.get("containers")
+        raw_apps = data.get("apps")
+        bad_containers = isinstance(raw_containers, list) and any(
+            _is_malformed_heartbeat_entry(item) for item in raw_containers
+        )
+        bad_apps = isinstance(raw_apps, list) and any(_is_malformed_heartbeat_entry(item) for item in raw_apps)
+        if not bad_containers and not bad_apps:
+            return data
+        sys_info = dict(data["system_info"]) if isinstance(data.get("system_info"), dict) else {}
+        if bad_containers:
+            sys_info["containers_listed"] = False
+        if bad_apps:
+            sys_info["apps_listed"] = False
+        return {**data, "system_info": sys_info}
 
     @field_validator("containers", "apps", mode="before")
     @classmethod

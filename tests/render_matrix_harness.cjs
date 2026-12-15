@@ -59,18 +59,22 @@ function pageHtml() {
   return [...elements.values()].map((el) => [el._html, ...el._after].join("\n")).join("\n");
 }
 const VOID = new Set(["input", "img", "br", "hr", "meta", "link", "source", "wbr"]);
-function cutElement(html, start) {
+function findElementSpan(html, start) {
   const tag = /^<([a-zA-Z0-9-]+)/.exec(html.slice(start))[1].toLowerCase();
   const open = html.indexOf(">", start) + 1;
-  if (VOID.has(tag)) return html.slice(0, start) + html.slice(open);
+  if (VOID.has(tag)) return { open, closeStart: open, end: open };
   const re = new RegExp(`<(/?)${tag}\\b[^>]*>`, "gi");
   re.lastIndex = open;
   let depth = 1, m;
   while ((m = re.exec(html))) {
     depth += m[1] ? -1 : 1;
-    if (!depth) return html.slice(0, start) + html.slice(m.index + m[0].length);
+    if (!depth) return { open, closeStart: m.index, end: m.index + m[0].length };
   }
-  return html.slice(0, start);
+  return { open, closeStart: html.length, end: html.length };
+}
+function cutElement(html, start) {
+  const span = findElementSpan(html, start);
+  return html.slice(0, start) + html.slice(span.end);
 }
 function signupNodes(slug) {
   const found = [];
@@ -93,8 +97,104 @@ function signupNodes(slug) {
     },
   }));
 }
+function setupSignupNodes() {
+  const found = [];
+  const attr = /<[a-zA-Z][^>]*\bdata-setup-signup="([^"]*)"[^>]*>/g;
+  for (const el of elements.values()) {
+    for (const part of ["_html", ..._after(el)]) {
+      for (const m of String(part === "_html" ? el._html : el._after[part]).matchAll(attr)) {
+        found.push({ el, part, at: m[0], slug: m[1] });
+      }
+    }
+  }
+  return found.map(({ el, part, at, slug: s }) => ({
+    dataset: { setupSignup: s },
+    set innerHTML(html) {
+      const text = part === "_html" ? el._html : el._after[part];
+      const start = text.indexOf(at);
+      if (start < 0) return;
+      const span = findElementSpan(text, start);
+      const next = text.slice(0, span.open) + String(html) + text.slice(span.closeStart);
+      if (part === "_html") el._html = next; else el._after[part] = next;
+      written.push(String(html));
+    },
+  }));
+}
+function findHtmlElementById(id) {
+  const needle = new RegExp(`<[a-zA-Z][^>]*\\bid="${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[^>]*>`);
+  for (const el of elements.values()) {
+    for (const part of ["_html", ..._after(el)]) {
+      const text = String(part === "_html" ? el._html : el._after[part]);
+      const m = needle.exec(text);
+      if (!m) continue;
+      return {
+        id,
+        remove() {
+          const cur = String(part === "_html" ? el._html : el._after[part]);
+          const idx = cur.indexOf(m[0]);
+          if (idx < 0) return;
+          const cut = cutElement(cur, idx);
+          if (part === "_html") el._html = cut; else el._after[part] = cut;
+        },
+        querySelectorAll(sel) {
+          if (sel !== ".device-link-item") return [];
+          const cur = String(part === "_html" ? el._html : el._after[part]);
+          const boxStart = cur.indexOf(m[0]);
+          if (boxStart < 0) return [];
+          const boxSpan = findElementSpan(cur, boxStart);
+          const boxHtml = cur.slice(boxSpan.open, boxSpan.closeStart);
+          const items = [];
+          const itemRe = /<div\b[^>]*\bclass="[^"]*\bdevice-link-item\b[^"]*"[^>]*>/g;
+          for (const im of boxHtml.matchAll(itemRe)) {
+            const idMatch = /\bdata-device-id="([^"]*)"/.exec(im[0]);
+            const itemTag = im[0];
+            items.push({
+              dataset: idMatch ? { deviceId: idMatch[1] } : {},
+              querySelector(asel) {
+                const cur2 = String(part === "_html" ? el._html : el._after[part]);
+                const iStart = cur2.indexOf(itemTag);
+                if (iStart < 0) return null;
+                const iSpan = findElementSpan(cur2, iStart);
+                const inner = cur2.slice(iSpan.open, iSpan.closeStart);
+                const am = /<a\b[^>]*\bhref="[^"]*"[^>]*>/.exec(inner);
+                if (!am) return null;
+                return {
+                  remove() {
+                    const cur3 = String(part === "_html" ? el._html : el._after[part]);
+                    const iStart3 = cur3.indexOf(itemTag);
+                    if (iStart3 < 0) return;
+                    const iSpan3 = findElementSpan(cur3, iStart3);
+                    const inner3 = cur3.slice(iSpan3.open, iSpan3.closeStart);
+                    const aIdx = inner3.indexOf(am[0]);
+                    if (aIdx < 0) return;
+                    const cutInner = cutElement(inner3, aIdx);
+                    const next = cur3.slice(0, iSpan3.open) + cutInner + cur3.slice(iSpan3.closeStart);
+                    if (part === "_html") el._html = next; else el._after[part] = next;
+                  },
+                };
+              },
+              insertAdjacentHTML(pos, html) {
+                if (pos !== "beforeend") return;
+                const cur3 = String(part === "_html" ? el._html : el._after[part]);
+                const iStart3 = cur3.indexOf(itemTag);
+                if (iStart3 < 0) return;
+                const iSpan3 = findElementSpan(cur3, iStart3);
+                const next = cur3.slice(0, iSpan3.closeStart) + String(html) + cur3.slice(iSpan3.closeStart);
+                if (part === "_html") el._html = next; else el._after[part] = next;
+                written.push(String(html));
+              },
+            });
+          }
+          return items;
+        },
+      };
+    }
+  }
+  return null;
+}
 function _after(el) { return el._after.map((_, i) => i); }
 function querySelectorAll(selector) {
+  if (String(selector) === "[data-setup-signup]") return setupSignupNodes();
   const m = /^\[data-signup(?:="([^"]*)")?\]$/.exec(String(selector));
   return m ? signupNodes(m[1]) : [];
 }
@@ -126,6 +226,10 @@ function element(id) {
 }
 const documentStub = new Proxy({
   getElementById(id) {
+    if (String(id).startsWith("device-link-")) {
+      const live = findHtmlElementById(id);
+      if (live) return live;
+    }
     if (!elements.has(id)) elements.set(id, element(id));
     return elements.get(id);
   },
@@ -143,12 +247,17 @@ async function fakeFetch(url) {
   const known = stepAnswers.getStore() || answers;
   const key = Object.keys(known).find((k) => k === path || k === String(url));
   let body = key === undefined ? {} : known[key];
+  let status = 200;
   if (body && typeof body === "object" && "__delay" in body) {
     await new Promise((done) => realTimeout(done, body.__delay));
     body = body.__body;
   }
+  if (body && typeof body === "object" && "__status" in body) {
+    status = body.__status;
+    body = body.__body !== undefined ? body.__body : { detail: "error" };
+  }
   return {
-    ok: true, status: 200, headers: { get: () => "application/json" },
+    ok: status >= 200 && status < 300, status, headers: { get: () => "application/json" },
     json: async () => JSON.parse(JSON.stringify(body)), text: async () => JSON.stringify(body),
   };
 }

@@ -1237,6 +1237,29 @@ const CP = (() => {
     return html;
   }
 
+  const _deviceLinkUrls = new Map();
+
+  function _reconcileDeviceLink(slug, inUse) {
+    const box = document.getElementById(`device-link-${slug}`);
+    if (!box) return;
+    const urls = typeof _deviceLinkUrls !== 'undefined' ? _deviceLinkUrls.get(slug) : null;
+    box.querySelectorAll('.device-link-item').forEach(el => {
+      const existing = el.querySelector('a[data-device-link], a[href]');
+      if (inUse !== true) {
+        if (existing) existing.remove();
+      } else if (!existing && urls) {
+        const rawUrl = urls.get(el.dataset.deviceId);
+        const href = rawUrl ? accountLink(null, rawUrl) : '';
+        if (href) {
+          el.insertAdjacentHTML(
+            'beforeend',
+            `<a href="${escapeHtml(href)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" data-device-link="1">${t('app.link.open')}</a>`,
+          );
+        }
+      }
+    });
+  }
+
   // If a service's detail modal is open when credentials or deployments change
   // (e.g. clearing MystNodes's sign-in), refresh only its eligibility-dependent
   // links and daily-reward card from fresh server state, keeping unsaved form
@@ -1254,17 +1277,20 @@ const CP = (() => {
     _detailSvc = fresh;
     const links = modal.querySelector('.sd-links');
     if (links) links.innerHTML = sdLinksHtml(fresh);
+    _reconcileDeviceLink(slug, fresh.in_use);
     await loadDailyRewardCard(fresh);
   }
 
   // A signup drawn earlier (a setup form, a catalog card, a detail page) stays
   // only while its service is surely not in use. A failed read is unknown, and
   // unknown shows no signup. Also updates cached catalogServices eligibility and
-  // redraws catalog actions in both directions without touching form inputs.
+  // redraws catalog actions and setup signup regions in both directions without
+  // touching form inputs.
   async function dropUsedSignups() {
     const shown = new Set(Array.from(document.querySelectorAll('[data-signup]')).map(el => el.dataset.signup));
+    const setupRegions = Array.from(document.querySelectorAll('[data-setup-signup]'));
     const hasCatalog = Array.isArray(catalogServices) && catalogServices.length > 0;
-    if (!shown.size && !hasCatalog && !_catalogPending) return;
+    if (!shown.size && !setupRegions.length && !hasCatalog && !_catalogPending) return;
     const read = _startRead('signups');
     let list = null;
     try { list = await api('/api/services/available'); } catch { list = null; }
@@ -1284,6 +1310,17 @@ const CP = (() => {
     if (catalogChanged && document.getElementById('catalog-grid')) {
       filterCatalog();
     }
+    setupRegions.forEach(region => {
+      const slug = region.dataset.setupSignup;
+      const prev = _setupServices.get(slug);
+      const fresh = bySlug.get(slug);
+      const updated = fresh ? { ...(prev || {}), ...fresh } : prev ? { ...prev, in_use: null } : null;
+      if (updated) {
+        _setupServices.set(slug, updated);
+        region.innerHTML = _setupSignupHtml(updated);
+      }
+      _reconcileDeviceLink(slug, updated ? updated.in_use : null);
+    });
     shown.forEach(slug => {
       const fresh = bySlug.get(slug);
       if (fresh && !hasReferral(fresh)) return;
@@ -5179,6 +5216,7 @@ const CP = (() => {
       ]);
       _wizardWorkers = workers;
       const selected = services.filter(s => wizardState.selectedServices.includes(s.slug));
+      _setupServices.clear();
       container.innerHTML = selected.map(svc => renderServiceSetupForm(svc, workers)).join('');
       loadDeployRisk();
       for (const svc of selected) loadRouteChoices(svc.slug, container);
@@ -5245,12 +5283,61 @@ const CP = (() => {
         </div>`;
   }
 
-  function renderServiceSetupForm(svc, workers) {
+  const _setupServices = new Map();
+
+  function _setupSignupHtml(svc) {
     const accountRequired = hasAccount(svc);
     // '' once a referral provider is in use: no signup button then.
     const signupUrl = signupLink(svc);
     const signupMark = hasReferral(svc) ? ` data-signup="${escapeHtml(svc.slug)}"` : '';
     const signupAttrs = `href="${escapeHtml(signupUrl)}"${signupMark} target="_blank" rel="noopener"`;
+    if (svc.manual_only && svc.category === 'mining') {
+      return `
+          <a href="${globalThis.CP_BASE || ''}/settings#collector-${escapeHtml(svc.slug)}" class="btn btn-primary btn-sm">${t('app.wiz.add_payout_address')}</a>
+          ${signupUrl ? `<a ${signupAttrs} class="btn btn-ghost btn-sm">
+            ${t('app.wiz.start_mining', { name: escapeHtml(svc.name) })}
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          </a>` : ''}
+          <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
+            ${t('app.wiz.setup_guide')}
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
+          </a>
+          ${referralNote(svc)}`;
+    }
+    if (svc.manual_only) {
+      const manualBtnLabel = accountRequired ? t('app.wiz.sign_up_for', { name: escapeHtml(svc.name) }) : t('app.wiz.visit_name', { name: escapeHtml(svc.name) });
+      return `
+          ${signupUrl ? `<a ${signupAttrs} class="btn btn-primary btn-sm">
+            ${manualBtnLabel}
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          </a>` : ''}
+          <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
+            ${t('app.wiz.setup_guide')}
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
+          </a>
+          ${referralNote(svc)}`;
+    }
+    return `
+        <p class="setup-line setup-links">
+          ${signupUrl ? `<span${signupMark}>${t('app.wiz.new_to', { name: escapeHtml(svc.name) })}</span>
+          <a ${signupAttrs} class="btn btn-primary btn-sm">
+            ${accountRequired ? t('app.wiz.sign_up') : t('app.wiz.visit')}
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          </a>` : ''}
+          <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
+            ${t('app.wiz.setup_guide')}
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
+          </a>
+        </p>
+        ${referralNote(svc)}`;
+  }
+
+  function renderServiceSetupForm(svc, workers) {
+    if (typeof _setupServices !== 'undefined' && _setupServices && typeof _setupServices.set === 'function') {
+      _setupServices.set(svc.slug, svc);
+    }
+    const accountRequired = hasAccount(svc);
+    const signupRegion = `<div class="setup-signup-region" data-setup-signup="${escapeHtml(svc.slug)}">${_setupSignupHtml(svc)}</div>`;
 
     // A mining pool with no image is tracked by its payout address: CashPilot
     // runs nothing, and the address goes in Settings, where the collector reads it.
@@ -5265,16 +5352,7 @@ const CP = (() => {
           <p class="setup-line">
             ${t('app.wiz.pool_html')}
           </p>
-          <a href="${globalThis.CP_BASE || ''}/settings#collector-${escapeHtml(svc.slug)}" class="btn btn-primary btn-sm">${t('app.wiz.add_payout_address')}</a>
-          ${signupUrl ? `<a ${signupAttrs} class="btn btn-ghost btn-sm">
-            ${t('app.wiz.start_mining', { name: escapeHtml(svc.name) })}
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-          </a>` : ''}
-          <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
-            ${t('app.wiz.setup_guide')}
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
-          </a>
-          ${referralNote(svc)}
+          ${signupRegion}
         </div>
       </div>`;
     }
@@ -5283,7 +5361,6 @@ const CP = (() => {
     if (svc.manual_only) {
       const platforms = (svc.platforms || []).map(platformName).join(', ');
       const manualEnvFields = envInputFields(svc, svc.docker && svc.docker.env);
-      const manualBtnLabel = accountRequired ? t('app.wiz.sign_up_for', { name: escapeHtml(svc.name) }) : t('app.wiz.visit_name', { name: escapeHtml(svc.name) });
       return `
       <div class="card setup-card" id="setup-${svc.slug}">
         <div class="card-header">
@@ -5297,15 +5374,7 @@ const CP = (() => {
           <p class="setup-line">
             ${t('app.wiz.install_app')}
           </p>
-          ${signupUrl ? `<a ${signupAttrs} class="btn btn-primary btn-sm">
-            ${manualBtnLabel}
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-          </a>` : ''}
-          <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
-            ${t('app.wiz.setup_guide')}
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
-          </a>
-          ${referralNote(svc)}
+          ${signupRegion}
           ${manualEnvFields ? `<div class="setup-fields">${manualEnvFields}</div>` : ''}
         </div>
       </div>`;
@@ -5323,18 +5392,7 @@ const CP = (() => {
       </div>
 
       <div class="setup-body">
-        <p class="setup-line setup-links">
-          ${signupUrl ? `<span${signupMark}>${t('app.wiz.new_to', { name: escapeHtml(svc.name) })}</span>
-          <a ${signupAttrs} class="btn btn-primary btn-sm">
-            ${accountRequired ? t('app.wiz.sign_up') : t('app.wiz.visit')}
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-          </a>` : ''}
-          <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
-            ${t('app.wiz.setup_guide')}
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
-          </a>
-        </p>
-        ${referralNote(svc)}
+        ${signupRegion}
         ${accountRequired ? `<p class="setup-line muted">${t('app.wiz.have_account')}</p>` : ''}
       </div>
 
@@ -5826,11 +5884,18 @@ const CP = (() => {
     // nothing left to do, so say so instead of asking for a manual step.
     const todo = links.filter(l => !l.registered);
     const done = links.filter(l => l.registered);
+    if (typeof _deviceLinkUrls !== 'undefined') {
+      const urls = new Map();
+      todo.forEach(l => {
+        if (l.url) urls.set(String(l.id), l.url);
+      });
+      _deviceLinkUrls.set(slug, urls);
+    }
     const item = (l, linkBtn) => `
-      <div class="device-link-item">
+      <div class="device-link-item" data-device-id="${escapeHtml(l.id)}">
         <code class="device-link-id">${escapeHtml(l.id)}</code>
         <button class="btn btn-ghost btn-sm" data-action="copyText" data-a1="${escapeHtml(l.id)}">${t('app.ref.copy')}</button>
-        ${linkBtn && l.url ? `<a href="${escapeHtml(accountLink(null, l.url))}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">${t('app.link.open')}</a>` : ''}
+        ${linkBtn && l.url ? `<a href="${escapeHtml(accountLink(null, l.url))}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" data-device-link="1">${t('app.link.open')}</a>` : ''}
       </div>`;
     row.insertAdjacentHTML('afterend', `
       <div class="device-link${todo.length ? '' : ' device-link-done'}" id="${id}">

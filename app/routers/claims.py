@@ -95,9 +95,17 @@ async def items(locale: str | None = None) -> list[claims.Item]:
     marks = await _marks(now, config)
     out = []
     listed: set[str] = set()
+    catalog_eligible: set[str] = set()
     for svc in catalog.get_services():
         slug = svc.get("slug")
-        if slug not in used or svc.get("status") in ("dead", "dropped", "broken") or claims.reward_of(svc) is None:
+        if (
+            not isinstance(slug, str)
+            or svc.get("status") in ("dead", "dropped", "broken")
+            or claims.reward_of(svc) is None
+        ):
+            continue
+        catalog_eligible.add(slug)
+        if slug not in used:
             continue
         mark = marks.get(slug) or {}
         state = states.get(slug)
@@ -124,9 +132,11 @@ async def items(locale: str | None = None) -> list[claims.Item]:
             out.append(item)
     for slug, state in states.items():
         # No longer listed at all: dropped from the catalog, the reward block
-        # gone, or the login removed and nothing else in use. Never lapse
-        # consent when the slug's in-use state could not be read (unknown).
-        if state.get("auto_enabled") and slug not in listed and not is_unknown(slug):
+        # gone, or the login removed and nothing else in use. Preserve consent
+        # only when an otherwise catalog-eligible service is absent because its
+        # in-use state could not be read (unknown); known catalog
+        # disqualifications always revoke consent immediately.
+        if state.get("auto_enabled") and slug not in listed and (slug not in catalog_eligible or not is_unknown(slug)):
             await _consent_lapsed(slug, "not_listed", state)
     return out
 
@@ -514,39 +524,41 @@ async def api_claim_check(slug: str, request: Request) -> dict[str, Any]:
 async def api_claim_auto(slug: str, body: AutoBody, request: Request) -> dict[str, Any]:
     """Switch auto-claim on or off. Owner only: it signs in with the owner's saved login."""
     user = deps._require_owner(request)
+    if not body.enabled:
+        state = (await database.get_claim_state()).get(slug) or {}
+        if state.get("auto_enabled"):
+            # Under claim_lock: a claim the job already started finishes first,
+            # and none starts after the owner is told it is off.
+            async with claim_lock:
+                if ((await database.get_claim_state()).get(slug) or {}).get("auto_enabled"):
+                    await database.set_claim_state(slug, auto_enabled=0, next_attempt_at=None, notify_pending=None)
+                    await database.add_audit_event("reward_auto_off", slug, "ok", actor=user)
+        return {"slug": slug, "auto": {"enabled": False}}
     item = await _item(slug)
     state = (await database.get_claim_state()).get(slug) or {}
-    if body.enabled:
-        auto = item.auto
-        if not auto.get("offered"):
-            reason = auto.get("reason") if auto.get("reason") in OFFER_REASONS else "unknown"
-            why = t(f"claims.auto.{reason}", name=item.name)  # i18n-keys: claims.auto.forbidden, claims.auto.unknown, claims.auto.no_adapter, claims.auto.no_credentials  # fmt: skip
-            raise HTTPException(status_code=409, detail=why)
-        if not state.get("auto_enabled"):
-            now = _now().isoformat()
-            # A fresh yes starts clean: no old pause, count or wait carries over.
-            # It is for the login saved now: another account later ends it.
-            await database.set_claim_state(
-                slug,
-                auto_enabled=1,
-                login_fp=login_fingerprint(slug, await database.get_config()),
-                enabled_by=_uid(user),
-                enabled_at=now,
-                paused=None,
-                failures=0,
-                posts=0,
-                posts_window=None,
-                next_attempt_at=now,
-                notify_pending=None,
-            )
-            await database.add_audit_event("reward_auto_on", slug, "ok", actor=user)
-    elif state.get("auto_enabled"):
-        # Under claim_lock: a claim the job already started finishes first,
-        # and none starts after the owner is told it is off.
-        async with claim_lock:
-            if ((await database.get_claim_state()).get(slug) or {}).get("auto_enabled"):
-                await database.set_claim_state(slug, auto_enabled=0, next_attempt_at=None, notify_pending=None)
-                await database.add_audit_event("reward_auto_off", slug, "ok", actor=user)
+    auto = item.auto
+    if not auto.get("offered"):
+        reason = auto.get("reason") if auto.get("reason") in OFFER_REASONS else "unknown"
+        why = t(f"claims.auto.{reason}", name=item.name)  # i18n-keys: claims.auto.forbidden, claims.auto.unknown, claims.auto.no_adapter, claims.auto.no_credentials  # fmt: skip
+        raise HTTPException(status_code=409, detail=why)
+    if not state.get("auto_enabled"):
+        now = _now().isoformat()
+        # A fresh yes starts clean: no old pause, count or wait carries over.
+        # It is for the login saved now: another account later ends it.
+        await database.set_claim_state(
+            slug,
+            auto_enabled=1,
+            login_fp=login_fingerprint(slug, await database.get_config()),
+            enabled_by=_uid(user),
+            enabled_at=now,
+            paused=None,
+            failures=0,
+            posts=0,
+            posts_window=None,
+            next_attempt_at=now,
+            notify_pending=None,
+        )
+        await database.add_audit_event("reward_auto_on", slug, "ok", actor=user)
     return (await _item(slug)).as_dict()
 
 
