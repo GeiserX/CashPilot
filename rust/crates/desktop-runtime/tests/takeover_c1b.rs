@@ -6,11 +6,11 @@ use cashpilot_desktop_runtime::{
     keychain::{ACCOUNT_MASTER_KEY, KEYRING_SERVICE, KeychainBackend, KeychainError, Secret},
     paths::{DATA_DIR_ENV, TargetOs, resolve_app_dir_and_override_for},
     takeover::{
-        self, CallerRole, Clock, DAEMON_REFUSAL_BACKOFF_SECS, HelperRegistrar, PROCESSES_3X_FILE,
-        ProcIdentity, ProcProbe, ProcessTable, RegistrationStatus, RewriteResult, StopSignal,
-        TAKEOVER_LOCK_FILE, TAKEOVER_RUN_DIR, TAKEOVER_STATE_REL, TakeoverContext, TakeoverFault,
-        TakeoverRecord, TakeoverState, WindowsTaskState, available_disk_space,
-        extract_plist_first_program_arg, extract_systemd_exec_start,
+        self, CallerRole, Clock, DAEMON_REFUSAL_BACKOFF_SECS, HelperRegistrar, ObservedProcessRole,
+        PROCESSES_3X_FILE, ProcIdentity, ProcProbe, ProcessTable, RegistrationStatus,
+        RewriteResult, StopSignal, TAKEOVER_LOCK_FILE, TAKEOVER_RUN_DIR, TAKEOVER_STATE_REL,
+        TakeoverContext, TakeoverFault, TakeoverRecord, TakeoverState, WindowsTaskState,
+        available_disk_space, extract_plist_first_program_arg, extract_systemd_exec_start,
         linux_registered_exe_from_path, macos_registered_exe_from_path, parse_windows_task_state,
         read_takeover_record, run_daemon_with_backoff, windows_task_xml_matches,
     },
@@ -104,6 +104,7 @@ enum FakeProcEntry {
     Alive {
         exe_path: String,
         start_time_ms: i64,
+        role: ObservedProcessRole,
         /// If true, survives SIGTERM and SIGKILL (for T15).
         immortal: bool,
     },
@@ -121,11 +122,22 @@ struct FakeProcessTable {
 
 impl FakeProcessTable {
     fn insert_alive(&self, pid: u32, exe: &str, start_time_ms: i64) {
+        self.insert_alive_with_role(pid, exe, start_time_ms, ObservedProcessRole::Daemon);
+    }
+
+    fn insert_alive_with_role(
+        &self,
+        pid: u32,
+        exe: &str,
+        start_time_ms: i64,
+        role: ObservedProcessRole,
+    ) {
         self.procs.lock().unwrap().insert(
             pid,
             FakeProcEntry::Alive {
                 exe_path: exe.to_owned(),
                 start_time_ms,
+                role,
                 immortal: false,
             },
         );
@@ -137,6 +149,7 @@ impl FakeProcessTable {
             FakeProcEntry::Alive {
                 exe_path: exe.to_owned(),
                 start_time_ms,
+                role: ObservedProcessRole::Daemon,
                 immortal: true,
             },
         );
@@ -167,10 +180,12 @@ impl ProcessTable for FakeProcessTable {
             Some(FakeProcEntry::Alive {
                 exe_path,
                 start_time_ms,
+                role,
                 ..
             }) => ProcProbe::Alive(ProcIdentity {
                 exe_path: exe_path.clone(),
                 start_time_ms: *start_time_ms,
+                role: *role,
             }),
             Some(FakeProcEntry::Unreadable { exe_path, reason }) => ProcProbe::Unreadable {
                 exe_path: exe_path.clone(),
@@ -2418,12 +2433,14 @@ fn m5_first_scan_and_presignal_reread_guards_proven_independently() {
                 4000 => ProcProbe::Alive(ProcIdentity {
                     exe_path: self.exe.clone(),
                     start_time_ms: 5000,
+                    role: ObservedProcessRole::Daemon,
                 }),
                 4001 => {
                     self.probes_4001.fetch_add(1, Ordering::SeqCst);
                     ProcProbe::Alive(ProcIdentity {
                         exe_path: self.exe.clone(),
                         start_time_ms: 4000,
+                        role: ObservedProcessRole::Daemon,
                     })
                 }
                 4002 => {
@@ -2436,6 +2453,7 @@ fn m5_first_scan_and_presignal_reread_guards_proven_independently() {
                     ProcProbe::Alive(ProcIdentity {
                         exe_path: self.exe.clone(),
                         start_time_ms: 4500,
+                        role: ObservedProcessRole::Daemon,
                     })
                 }
                 _ => ProcProbe::Gone,
@@ -2530,6 +2548,7 @@ fn n1_relaunched_2x_helper_at_different_path_refuses_old_helper_alive() {
                 Some((exe, st)) => ProcProbe::Alive(ProcIdentity {
                     exe_path: exe.clone(),
                     start_time_ms: *st,
+                    role: ObservedProcessRole::Daemon,
                 }),
                 None => ProcProbe::Gone,
             }
@@ -2873,4 +2892,389 @@ fn n4_pending_written_immediately_on_lock_acquisition() {
         *reg.saw_pending.lock().unwrap(),
         "takeover.json must be `pending` immediately after lock acquisition"
     );
+}
+
+#[test]
+fn go_240_fixture_takeover_preflight_migrate_reopen_and_restore() {
+    let fixture = include_bytes!("../../../compat/fixtures/desktop-240/cashpilot-desktop.db");
+    let tmp = TempDir::new().unwrap();
+    let app_dir = tmp.path();
+    let data_dir = app_dir.join("data");
+    fs::create_dir_all(&data_dir).unwrap();
+    let db_path = data_dir.join(DATABASE_NAME);
+    fs::write(&db_path, fixture).unwrap();
+    fs::write(
+        app_dir.join("config.json"),
+        r#"{"deviceName":"go-desktop-240","serverUrl":"https://api.example.com"}"#,
+    )
+    .unwrap();
+    write_helper_record(
+        app_dir,
+        &HelperRecord {
+            version: "2.4.0".to_owned(),
+            exe: "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub".to_owned(),
+            pid: 99999,
+            started: 1_700_000_000,
+        },
+    )
+    .unwrap();
+    add_complete_backup(app_dir);
+
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(6100, exe, 5000);
+    let reg = FakeRegistrar::with_2x(exe);
+    let key = generate_master_key();
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+
+    let ctx = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        app_dir,
+        None,
+        &env,
+        6100,
+        Some(1),
+        exe,
+        5000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+
+    // 1. Preflight + takeover migration succeed on the real Go 2.4.0 fixture.
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(
+        out.state,
+        TakeoverState::Done,
+        "Go 2.4.0 fixture must pass takeover preflight and migrate, got: {out:?}"
+    );
+
+    // 2. Verify both accounts' obligation clocks and the late Secure VM sweep survived.
+    let read_state = |dir: &Path| {
+        let store = Store::open_with_accounts(dir).unwrap();
+        let mut stmt = store
+            .connection()
+            .prepare(
+                "SELECT slug, rule, account_id, anchor_at, anchor_censored
+                 FROM obligation_anchors ORDER BY account_id",
+            )
+            .unwrap();
+        let anchors: Vec<(String, String, String, Option<String>, i64)> = stmt
+            .query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let sweep: (String, i64, String) = store
+            .connection()
+            .query_row(
+                "SELECT install_id, done, late FROM securevm_sweeps WHERE install_id='install-240-fixture'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        drop(stmt);
+        store.close().unwrap();
+        (anchors, sweep)
+    };
+
+    let expected_anchors = vec![
+        (
+            "alpha-service".to_owned(),
+            "monthly-checkin".to_owned(),
+            "acct-alpha".to_owned(),
+            Some("2026-01-10".to_owned()),
+            0,
+        ),
+        (
+            "alpha-service".to_owned(),
+            "monthly-checkin".to_owned(),
+            "acct-beta".to_owned(),
+            Some("2026-02-14".to_owned()),
+            1,
+        ),
+    ];
+    let expected_sweep = (
+        "install-240-fixture".to_owned(),
+        1,
+        r#"["late-earner"]"#.to_owned(),
+    );
+
+    let (anchors, sweep) = read_state(&data_dir);
+    assert_eq!(anchors, expected_anchors);
+    assert_eq!(sweep, expected_sweep);
+
+    // 3. Reopen (second start after Done) succeeds and preserves both clocks and the late sweep.
+    let out2 = takeover::run(&ctx).unwrap();
+    assert_eq!(out2.state, TakeoverState::Done);
+    let (anchors2, sweep2) = read_state(&data_dir);
+    assert_eq!(anchors2, expected_anchors);
+    assert_eq!(sweep2, expected_sweep);
+
+    // 4. Restore in c1b: c1b itself has no automated restore CLI yet (c2 adds backup
+    //    writing and restore on top of `backup::pre_upgrade`). Copying the closed DB
+    //    back from the verified `backups/pre-3.0.0` snapshot restores the original
+    //    Go 2.4.0 database byte for byte and passes read-only preflight again.
+    let backup_db = app_dir
+        .join("backups")
+        .join(BACKUP_DIR_NAME)
+        .join("data")
+        .join(DATABASE_NAME);
+    assert_eq!(
+        inspect_pre_300_backup(app_dir),
+        BackupState::Complete,
+        "pre-takeover backup must remain intact and complete after takeover"
+    );
+    let restored_dir = TempDir::new().unwrap();
+    let restored_db = restored_dir.path().join(DATABASE_NAME);
+    fs::copy(&backup_db, &restored_db).unwrap();
+    assert_eq!(
+        fs::read(&restored_db).unwrap(),
+        fixture,
+        "restored pre-takeover DB must match original Go 2.4.0 fixture byte for byte"
+    );
+    let ro = rusqlite::Connection::open_with_flags(
+        &restored_db,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    Store::validate_accounts_readonly(&ro).unwrap();
+}
+
+#[test]
+fn x13_window_vs_daemon_role_preservation_and_refusal() {
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+
+    // Case 1: Same-path legacy 2.x window + genuine registered 2.x daemon.
+    // The daemon MUST be stopped, the 2.x window MUST NOT be signalled, and
+    // takeover MUST refuse with `old_helper_alive` until the window exits.
+    {
+        let tmp = TempDir::new().unwrap();
+        let key = generate_master_key();
+        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        let db_before = fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
+
+        let env = BTreeMap::new();
+        let procs = FakeProcessTable::default();
+        procs.insert_alive_with_role(7000, exe, 5000, ObservedProcessRole::Daemon);
+        procs.insert_alive_with_role(7001, exe, 1000, ObservedProcessRole::Daemon);
+        procs.insert_alive_with_role(7002, exe, 1000, ObservedProcessRole::Window);
+        let reg = FakeRegistrar::with_2x(exe);
+        let kc = FakeKeychain::with_master_key(&key);
+        let clock = FakeClock::instant();
+
+        let ctx = TakeoverContext::new(
+            CallerRole::Daemon,
+            TargetOs::MacOs,
+            tmp.path(),
+            None,
+            &env,
+            7000,
+            Some(1),
+            exe,
+            5000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(out.state, TakeoverState::Refused);
+        assert_eq!(out.reason, "old_helper_alive");
+        assert!(
+            out.detail.contains("window"),
+            "refusal detail should explain the running window was preserved: {}",
+            out.detail
+        );
+        let signalled = procs.signalled_pids();
+        assert!(
+            signalled.iter().any(|(pid, _)| *pid == 7001),
+            "genuine 2.x daemon (7001) must be stopped"
+        );
+        assert!(
+            !signalled.iter().any(|(pid, _)| *pid == 7002),
+            "same-path legacy 2.x window (7002) must NEVER be signalled, got: {signalled:?}"
+        );
+        assert_eq!(
+            fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap(),
+            db_before,
+            "DB must stay untouched while legacy window is still running"
+        );
+
+        // Once the legacy window exits safely, retry succeeds.
+        procs.procs.lock().unwrap().remove(&7002);
+        let out2 = takeover::run(&ctx).unwrap();
+        assert_eq!(out2.state, TakeoverState::Done);
+    }
+
+    // Case 2: Uncertain-role process (`Unknown`) on same exe path.
+    // Must NEVER be signalled, and takeover MUST refuse with `old_helper_alive`.
+    {
+        let tmp = TempDir::new().unwrap();
+        let key = generate_master_key();
+        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        let db_before = fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
+
+        let env = BTreeMap::new();
+        let procs = FakeProcessTable::default();
+        procs.insert_alive_with_role(7100, exe, 5000, ObservedProcessRole::Daemon);
+        procs.insert_alive_with_role(7101, exe, 1000, ObservedProcessRole::Unknown);
+        let reg = FakeRegistrar::with_2x(exe);
+        let kc = FakeKeychain::with_master_key(&key);
+        let clock = FakeClock::instant();
+
+        let ctx = TakeoverContext::new(
+            CallerRole::Daemon,
+            TargetOs::MacOs,
+            tmp.path(),
+            None,
+            &env,
+            7100,
+            Some(1),
+            exe,
+            5000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(out.state, TakeoverState::Refused);
+        assert_eq!(out.reason, "old_helper_alive");
+        assert!(
+            procs.signalled_pids().is_empty(),
+            "uncertain-role process (7101) must NEVER be signalled"
+        );
+        assert_eq!(
+            fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap(),
+            db_before,
+            "DB must stay untouched when a same-path process role is uncertain"
+        );
+    }
+
+    // Case 3: Recorded 3.0 window on same exe path is preserved and takeover succeeds.
+    {
+        let tmp = TempDir::new().unwrap();
+        let key = generate_master_key();
+        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        let run_dir = tmp.path().join(TAKEOVER_RUN_DIR);
+        fs::create_dir_all(&run_dir).unwrap();
+        fs::write(
+            run_dir.join(PROCESSES_3X_FILE),
+            r#"{"entries":[{"pid":7202,"startTimeMs":4500}]}"#,
+        )
+        .unwrap();
+
+        let env = BTreeMap::new();
+        let procs = FakeProcessTable::default();
+        procs.insert_alive_with_role(7200, exe, 5000, ObservedProcessRole::Daemon);
+        procs.insert_alive_with_role(7202, exe, 4500, ObservedProcessRole::Window);
+        let reg = FakeRegistrar::with_2x(exe);
+        let kc = FakeKeychain::with_master_key(&key);
+        let clock = FakeClock::instant();
+
+        let ctx = TakeoverContext::new(
+            CallerRole::Daemon,
+            TargetOs::MacOs,
+            tmp.path(),
+            None,
+            &env,
+            7200,
+            Some(1),
+            exe,
+            5000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(out.state, TakeoverState::Done);
+        assert!(
+            procs.signalled_pids().is_empty(),
+            "recorded 3.0 window (7202) must NEVER be signalled"
+        );
+    }
+}
+
+#[test]
+fn x13_classify_process_argv_and_live_probe_role() {
+    use cashpilot_desktop_runtime::process_probe::classify_process_argv;
+
+    assert_eq!(
+        classify_process_argv::<&str>(&[]),
+        ObservedProcessRole::Unknown
+    );
+    assert_eq!(
+        classify_process_argv(&["CashPilotClub", "--daemon"]),
+        ObservedProcessRole::Daemon
+    );
+    assert_eq!(
+        classify_process_argv(&["CashPilotClub", "-daemon", "--data-dir", "/tmp/d"]),
+        ObservedProcessRole::Daemon
+    );
+    assert_eq!(
+        classify_process_argv(&["CashPilotClub", "--daemon=true"]),
+        ObservedProcessRole::Daemon
+    );
+    assert_eq!(
+        classify_process_argv(&["CashPilotClub", "--daemon=false"]),
+        ObservedProcessRole::Window
+    );
+    assert_eq!(
+        classify_process_argv(&["CashPilotClub", "-psn_0_12345", "--resume-setup"]),
+        ObservedProcessRole::Window
+    );
+    assert_eq!(
+        classify_process_argv(&["CashPilotClub", "--data-dir", "--daemon"]),
+        ObservedProcessRole::Window
+    );
+    assert_eq!(
+        classify_process_argv(&["CashPilotClub", "--macvm", "daemon"]),
+        ObservedProcessRole::Other
+    );
+    assert_eq!(
+        classify_process_argv(&["CashPilotClub", "--vm-guard", "/data"]),
+        ObservedProcessRole::Other
+    );
+    assert_eq!(
+        classify_process_argv(&["CashPilotClub", "--uninstall-cleanup", "--daemon"]),
+        ObservedProcessRole::Other
+    );
+
+    #[cfg(unix)]
+    {
+        use cashpilot_desktop_runtime::process_probe::{LiveProcessProbe, probe_pid};
+        use std::process::Command;
+
+        let mut win_child = Command::new("/bin/sh")
+            .args(["-c", "sleep 30", "CashPilotClub"])
+            .spawn()
+            .unwrap();
+        let mut daemon_child = Command::new("/bin/sh")
+            .args(["-c", "sleep 30", "CashPilotClub", "--daemon"])
+            .spawn()
+            .unwrap();
+
+        let win_probe = probe_pid(win_child.id() as i32);
+        let daemon_probe = probe_pid(daemon_child.id() as i32);
+        let _ = win_child.kill();
+        let _ = win_child.wait();
+        let _ = daemon_child.kill();
+        let _ = daemon_child.wait();
+
+        let LiveProcessProbe::Alive(win_id) = win_probe else {
+            panic!("expected Alive for window child, got {win_probe:?}");
+        };
+        let LiveProcessProbe::Alive(daemon_id) = daemon_probe else {
+            panic!("expected Alive for daemon child, got {daemon_probe:?}");
+        };
+        assert_eq!(win_id.role, ObservedProcessRole::Window);
+        assert_eq!(daemon_id.role, ObservedProcessRole::Daemon);
+    }
 }

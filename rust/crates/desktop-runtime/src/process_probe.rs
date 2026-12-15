@@ -5,12 +5,95 @@
 //! - Linux: `/proc/<pid>/exe` (handling `" (deleted)"`) + `/proc/<pid>/stat` starttime + `/proc/stat` btime
 //! - Windows: `CreateToolhelp32Snapshot` basename hints + `QueryFullProcessImageNameW` + `GetProcessTimes`
 
+/// Observed role of a live process sharing the Desktop executable path, derived
+/// from its OS command line (`argv`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObservedProcessRole {
+    /// Headless background helper (`--daemon` / `-daemon`).
+    Daemon,
+    /// Interactive GUI window (no `--daemon` and no non-window CLI sub-role flag).
+    Window,
+    /// Non-window, non-daemon CLI sub-role on the same binary (e.g. `--macvm`,
+    /// `--vm-guard`, `--vm-setup`, `--vm-remove`, `--vm-inspect`,
+    /// `--vm-earner-password`, `--uninstall-cleanup`).
+    Other,
+    /// Command line could not be read or parsed; fail closed (never signal, refuse takeover).
+    Unknown,
+}
+
+/// Classify a Desktop process's role from its full `argv` (`args[0]` is argv[0],
+/// flags start at `args[1..]`), matching Go Desktop 2.x `main.go:48-107` and Rust Desktop CLI.
+pub fn classify_process_argv<S: AsRef<str>>(args: &[S]) -> ObservedProcessRole {
+    if args.is_empty() {
+        return ObservedProcessRole::Unknown;
+    }
+    let tail = &args[1..];
+    if tail.first().is_some_and(|a| a.as_ref() == "--macvm") {
+        return ObservedProcessRole::Other;
+    }
+    let mut is_daemon = false;
+    let mut is_other = false;
+    let mut idx = 0;
+    while idx < tail.len() {
+        let arg = tail[idx].as_ref();
+        idx += 1;
+        if arg == "--" {
+            break;
+        }
+        let Some(rest) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) else {
+            continue;
+        };
+        if rest.is_empty() {
+            continue;
+        }
+        let (name, val) = match rest.split_once('=') {
+            Some((k, v)) => (k, Some(v)),
+            None => (rest, None),
+        };
+        match name {
+            "daemon" => match val {
+                None => is_daemon = true,
+                Some(v) => match v.to_ascii_lowercase().as_str() {
+                    "1" | "t" | "true" => is_daemon = true,
+                    "0" | "f" | "false" => is_daemon = false,
+                    _ => return ObservedProcessRole::Unknown,
+                },
+            },
+            "macvm" | "vm-inspect" | "vm-guard" | "vm-setup" | "vm-remove"
+            | "uninstall-cleanup" => {
+                is_other = true;
+            }
+            other
+                if other.strip_prefix("vm-earner-").is_some_and(|s| {
+                    s.starts_with("pass") && s.ends_with("word") && s.len() == 8
+                }) =>
+            {
+                is_other = true;
+            }
+            // Value-taking flags whose separate argument must not be inspected as a flag.
+            "data-dir" | "once" if val.is_none() && idx < tail.len() => {
+                idx += 1;
+            }
+            _ => {}
+        }
+    }
+    if is_other {
+        ObservedProcessRole::Other
+    } else if is_daemon {
+        ObservedProcessRole::Daemon
+    } else {
+        ObservedProcessRole::Window
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiveProcessIdentity {
     pub exe_path: String,
     pub create_time_ms: i64,
     /// True on Linux when `/proc/<pid>/exe` ended with `" (deleted)"` (replaced binary).
     pub deleted_exe: bool,
+    /// Observed role from the process's OS command line (`argv`).
+    pub role: ObservedProcessRole,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -590,6 +673,71 @@ fn macos_sysctl_create_time_ms(pid: i32) -> Result<Option<i64>, String> {
     Ok(Some(create_time_ms))
 }
 
+/// Read macOS process `argv` via `sysctl KERN_PROCARGS2` so takeover can tell
+/// a `--daemon` helper from a GUI window on the same executable path.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn macos_proc_argv(pid: i32) -> Option<Vec<String>> {
+    let mut mib: [libc::c_int; 3] = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    let mut size: libc::size_t = 0;
+    let rc = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            mib.len() as libc::c_uint,
+            std::ptr::null_mut(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 || size < std::mem::size_of::<libc::c_int>() {
+        return None;
+    }
+    let mut buf = vec![0u8; size];
+    let rc = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            mib.len() as libc::c_uint,
+            buf.as_mut_ptr().cast::<libc::c_void>(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 || size < std::mem::size_of::<libc::c_int>() {
+        return None;
+    }
+    buf.truncate(size);
+    let argc = i32::from_ne_bytes(buf[..4].try_into().ok()?);
+    if argc <= 0 {
+        return None;
+    }
+    // Layout after argc: exec_path (NUL-terminated), 0+ NUL padding bytes,
+    // then argc NUL-terminated argv strings.
+    let mut pos = 4usize;
+    while pos < buf.len() && buf[pos] != 0 {
+        pos += 1;
+    }
+    while pos < buf.len() && buf[pos] == 0 {
+        pos += 1;
+    }
+    let mut args = Vec::with_capacity(argc as usize);
+    for _ in 0..argc {
+        if pos >= buf.len() {
+            return None;
+        }
+        let start = pos;
+        while pos < buf.len() && buf[pos] != 0 {
+            pos += 1;
+        }
+        args.push(String::from_utf8_lossy(&buf[start..pos]).into_owned());
+        if pos < buf.len() {
+            pos += 1;
+        }
+    }
+    Some(args)
+}
+
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 fn macos_probe_pid(pid: i32) -> LiveProcessProbe {
@@ -628,11 +776,15 @@ fn macos_probe_pid(pid: i32) -> LiveProcessProbe {
         };
     }
     let exe_path = String::from_utf8_lossy(&path_buf[..path_len as usize]).into_owned();
+    let role = macos_proc_argv(pid)
+        .map(|args| classify_process_argv(&args))
+        .unwrap_or(ObservedProcessRole::Unknown);
 
     LiveProcessProbe::Alive(LiveProcessIdentity {
         exe_path,
         create_time_ms,
         deleted_exe: false,
+        role,
     })
 }
 
@@ -756,11 +908,27 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
         };
     }
     let exe_path = stripped.to_owned();
+    let role = std::fs::read(proc_dir.join("cmdline"))
+        .ok()
+        .filter(|bytes| !bytes.is_empty())
+        .map(|bytes| {
+            let trimmed = match bytes.iter().rposition(|&b| b != 0) {
+                Some(end) => &bytes[..=end],
+                None => &bytes[..0],
+            };
+            let args: Vec<String> = trimmed
+                .split(|&b| b == 0)
+                .map(|part| String::from_utf8_lossy(part).into_owned())
+                .collect();
+            classify_process_argv(&args)
+        })
+        .unwrap_or(ObservedProcessRole::Unknown);
 
     LiveProcessProbe::Alive(LiveProcessIdentity {
         exe_path,
         create_time_ms,
         deleted_exe,
+        role,
     })
 }
 
@@ -897,6 +1065,7 @@ fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
         exe_path,
         create_time_ms,
         deleted_exe: false,
+        role: ObservedProcessRole::Unknown,
     })
 }
 

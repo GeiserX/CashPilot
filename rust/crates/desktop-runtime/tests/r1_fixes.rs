@@ -403,8 +403,8 @@ fn r1_m03_takeover_verifies_key_decrypts_ciphertext_and_falls_back_to_file() {
 fn r1_m00_m09_m21_preflight_refuses_malformed_and_locked_key_without_stopping_or_db() {
     use cashpilot_desktop_runtime::keychain::FALLBACK_MASTER_KEY;
     use cashpilot_desktop_runtime::takeover::{
-        self, CallerRole, Clock, HelperRegistrar, ProcIdentity, ProcProbe, ProcessTable,
-        RewriteResult, StopSignal, TakeoverContext, TakeoverState,
+        self, CallerRole, Clock, HelperRegistrar, ObservedProcessRole, ProcIdentity, ProcProbe,
+        ProcessTable, RewriteResult, StopSignal, TakeoverContext, TakeoverState,
     };
     use cashpilot_desktop_runtime::upgrade::{UpgradeContext, run_preflight};
     use cashpilot_store_desktop::Store;
@@ -422,6 +422,7 @@ fn r1_m00_m09_m21_preflight_refuses_malformed_and_locked_key_without_stopping_or
                 ProcProbe::Alive(ProcIdentity {
                     exe_path: "/opt/old/cashpilot-desktop".to_owned(),
                     start_time_ms: 1000,
+                    role: ObservedProcessRole::Daemon,
                 })
             } else {
                 ProcProbe::Gone
@@ -1036,6 +1037,7 @@ fn r3_takeover_validates_registration_rewrite_before_stopping_helper() {
             ProcProbe::Alive(ProcIdentity {
                 exe_path: "/Applications/CashPilot.app/Contents/MacOS/CashPilot".to_owned(),
                 start_time_ms: 100,
+                role: cashpilot_desktop_runtime::takeover::ObservedProcessRole::Daemon,
             })
         }
         fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
@@ -1168,6 +1170,7 @@ fn r3_stale_done_marker_detects_post_fresh_install_db_and_go_rollback_while_keep
                 ProcProbe::Alive(ProcIdentity {
                     exe_path: "/opt/cashpilot/cashpilot-desktop".to_owned(),
                     start_time_ms: 100,
+                    role: cashpilot_desktop_runtime::takeover::ObservedProcessRole::Daemon,
                 })
             } else {
                 ProcProbe::Gone
@@ -1364,6 +1367,7 @@ fn r3_unified_lock_and_malformed_client_id_refused_before_stop() {
             ProcProbe::Alive(ProcIdentity {
                 exe_path: "/opt/cashpilot/cashpilot-desktop".to_owned(),
                 start_time_ms: 100,
+                role: cashpilot_desktop_runtime::takeover::ObservedProcessRole::Daemon,
             })
         }
         fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
@@ -1768,6 +1772,7 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
                 ProcProbe::Alive(ProcIdentity {
                     exe_path: "/opt/cashpilot/cashpilot-desktop".to_owned(),
                     start_time_ms: 100,
+                    role: cashpilot_desktop_runtime::takeover::ObservedProcessRole::Daemon,
                 })
             } else {
                 ProcProbe::Gone
