@@ -593,7 +593,7 @@ pub const CUSTOM_POLICY_MARKER: &str = "custom policy";
 
 fn atomic_write_marker(path: &Path, content: &str) -> io::Result<()> {
     use std::{
-        fs::{File, OpenOptions},
+        fs::OpenOptions,
         io::Write,
         sync::atomic::{AtomicU64, Ordering},
         time::{SystemTime, UNIX_EPOCH},
@@ -648,7 +648,7 @@ fn atomic_write_marker(path: &Path, content: &str) -> io::Result<()> {
     }
 
     #[cfg(unix)]
-    if let Ok(dir) = File::open(parent) {
+    if let Ok(dir) = std::fs::File::open(parent) {
         let _ = dir.sync_all();
     }
     Ok(())
