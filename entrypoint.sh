@@ -98,6 +98,7 @@ try:
 
     # M2 (P1-2): never recurse into a share root owned by a foreign user.
     if root_st.st_uid not in (from_uid, to_uid):
+        print(f"entrypoint: skipping ownership repair of {target} (owner uid {root_st.st_uid})", file=sys.stderr)
         recursive = False
 
     if recursive:

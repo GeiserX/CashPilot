@@ -33,6 +33,7 @@ pub struct RepairReport {
     pub entries_chowned: usize,
     pub skipped_recursive_mountinfo: bool,
     pub skipped_symlink_root: bool,
+    pub skipped_owner_uid: Option<u32>,
     pub errors: Vec<String>,
 }
 
@@ -355,6 +356,7 @@ mod unix_impl {
 
         // M2 (P1-2): never recurse into a share root owned by a foreign user.
         if root_st.st_uid != opts.from_uid && root_st.st_uid != opts.to_uid {
+            report.skipped_owner_uid = Some(root_st.st_uid);
             return report;
         }
 
@@ -491,6 +493,12 @@ pub fn run_cli(args: &[String]) -> u8 {
         mountinfo_path,
     };
     let report = repair_dir(&target, &opts);
+    if let Some(uid) = report.skipped_owner_uid {
+        eprintln!(
+            "entrypoint: skipping ownership repair of {} (owner uid {uid})",
+            target.display()
+        );
+    }
     if report.skipped_symlink_root {
         eprintln!(
             "entrypoint: {} is a symlink; ownership not changed",
@@ -719,6 +727,7 @@ mod tests {
             chowned_foreign.borrow()
         );
         assert!(chowned_foreign.borrow().is_empty());
+        assert_eq!(report_foreign.skipped_owner_uid, Some(99));
 
         // L4: different st_dev on child subdir with empty mountinfo must not cross mount.
         let chowned_dev = RefCell::new(Vec::<u64>::new());

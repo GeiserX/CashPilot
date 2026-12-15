@@ -512,8 +512,10 @@ os.fstat = fake_fstat
         "foreign.log",
     )
     assert res_foreign.returncode == 0, res_foreign.stderr
-    assert str(data_ino) not in ops_foreign, f"foreign-owned top dir was touched: {ops_foreign}"
-    assert str(child_ino) not in ops_foreign, f"recursed into foreign-owned top dir: {ops_foreign}"
+    assert f"skipping ownership repair of {fake_data} (owner uid 99)" in res_foreign.stderr
+    touched = {int(line.split()[1]) for line in ops_foreign.splitlines()}
+    assert data_ino not in touched, f"foreign-owned top dir was touched: {ops_foreign}"
+    assert child_ino not in touched, f"recursed into foreign-owned top dir: {ops_foreign}"
 
     # Case 2 (L4 st_dev): root is owned by UID 0, other_dev_dir has a different st_dev.
     # Mountinfo is empty, so only st_dev != root_dev prevents chowning other_dev_dir and its child.
@@ -537,8 +539,9 @@ os.fstat = fake_fstat
     assert res_dev.returncode == 0, res_dev.stderr
     assert f"fchown {data_ino} 1000:0" in ops_dev
     assert f"fchown {child_ino} 1000:0" in ops_dev
-    assert str(other_dev_ino) not in ops_dev, f"crossed st_dev boundary into dir: {ops_dev}"
-    assert str(other_dev_file_ino) not in ops_dev, f"crossed st_dev boundary into file: {ops_dev}"
+    touched = {int(line.split()[1]) for line in ops_dev.splitlines()}
+    assert other_dev_ino not in touched, f"crossed st_dev boundary into dir: {ops_dev}"
+    assert other_dev_file_ino not in touched, f"crossed st_dev boundary into file: {ops_dev}"
 
 
 def test_m3_python_walker_survives_deep_tree_without_recursion_error(tmp_path: Path) -> None:
@@ -613,3 +616,43 @@ exec(compile(code, "<entrypoint>", "exec"), {{"__name__": "__main__"}})
         finally:
             for fd in stack:
                 os.close(fd)
+
+
+@pytest.mark.parametrize("publish", [True, False], ids=["late-digest", "no-digest"])
+def test_proxy_smoke_waits_for_digest_and_logs_timeout(publish: bool) -> None:
+    """Sockguard verify succeeds even while its listener is down."""
+    smoke = (RUST_ENTRYPOINT.parent / "smoke.sh").read_text()
+    probe = smoke[smoke.index("proxy_ready=0") : smoke.index("written_digest=")]
+    stub = """
+proxy_cid=proxy
+proxy_vol=volume
+polls=0
+sleep() { :; }
+docker_local() {
+    case "$*" in
+        "exec proxy test -s /run/cashpilot-docker/policy.digest")
+            polls=$((polls + 1))
+            [[ $publish == yes && $polls -ge 2 ]] ;;
+        "exec proxy test -S /run/cashpilot-docker/docker.sock") return 0 ;;
+        "exec proxy /usr/local/bin/cashpilot-socket-proxy verify") return 0 ;;
+        "logs proxy") echo "proxy startup log" ;;
+        "rm -f proxy") echo "removed after $polls polls" >&3 ;;
+        "volume rm -f volume") return 0 ;;
+        *) exit 99 ;;
+    esac
+}
+exec 3>&1
+"""
+    result = subprocess.run(
+        ["bash", "-eu", "-c", stub + probe],
+        env={"PATH": os.environ["PATH"], "publish": "yes" if publish else "no"},
+        text=True,
+        capture_output=True,
+    )
+    if publish:
+        assert result.returncode == 0, result.stderr
+        assert "removed after 2 polls" in result.stdout
+    else:
+        assert result.returncode == 1
+        assert "proxy startup log" in result.stderr
+        assert "policy.digest" in result.stderr

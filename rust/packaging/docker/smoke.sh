@@ -115,6 +115,8 @@ done
 
 # Matrix row 8 (§7 #13, #35): root-owned /data and custom mounted CASHPILOT_DATA_DIR / FLEET_DIR
 # are re-owned to 1000:0 and privileges dropped with HOME set to DATA_DIR.
+# The container shell expands these variables.
+# shellcheck disable=SC2016
 row8_out=$(docker_local run --rm --pull=never --network=none \
     --tmpfs /data:rw,noexec,nosuid,nodev,size=16m,uid=0,gid=0,mode=0755 \
     --tmpfs /fleet:rw,noexec,nosuid,nodev,size=1m,uid=0,gid=0,mode=0755 \
@@ -126,6 +128,8 @@ row8_out=$(docker_local run --rm --pull=never --network=none \
 }
 
 row8_custom_err="$scratch/row8_custom.stderr"
+# The container shell expands these variables.
+# shellcheck disable=SC2016
 row8_custom=$(docker_local run --rm --pull=never --network=none \
     -e CASHPILOT_DATA_DIR=/mnt/custom-data \
     -e CASHPILOT_FLEET_DIR=/mnt/custom-fleet \
@@ -145,6 +149,8 @@ grep -q 'CASHPILOT_DATA_DIR=/mnt/custom-data is custom; ownership not changed' "
 
 # Item #1: worker entrypoint keeps supplementary group 1000 even when
 # DOCKER_HOST points at the proxy socket, so it can connect to a root:1000 0660 socket.
+# The container shell expands these variables.
+# shellcheck disable=SC2016
 proxy_sock_ok=$(docker_local run --rm --pull=never --network=none \
     -e DOCKER_HOST=unix:///run/cashpilot-docker/docker.sock \
     --tmpfs /run/cashpilot-docker:rw,noexec,nosuid,nodev,size=1m,uid=0,gid=0,mode=0755 \
@@ -207,7 +213,11 @@ proxy_cid=$(docker_local run -d --pull=never --network=none \
     cashpilot-rust-socket-proxy:disposable)
 proxy_ready=0
 for _ in $(seq 1 30); do
-    if docker_local exec "$proxy_cid" /usr/local/bin/cashpilot-socket-proxy verify >/dev/null 2>&1; then
+    # Sockguard 3 skips an absent listener in verify. Wait for validation
+    # to publish the digest and for serve to bind before probing health.
+    if docker_local exec "$proxy_cid" test -s /run/cashpilot-docker/policy.digest &&
+        docker_local exec "$proxy_cid" test -S /run/cashpilot-docker/docker.sock &&
+        docker_local exec "$proxy_cid" /usr/local/bin/cashpilot-socket-proxy verify >/dev/null 2>&1; then
         proxy_ready=1
         break
     fi
@@ -217,7 +227,7 @@ if [[ $proxy_ready -ne 1 ]]; then
     docker_local logs "$proxy_cid" >&2 || true
     docker_local rm -f "$proxy_cid" >/dev/null 2>&1 || true
     docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
-    echo "socket-proxy failed health check (cashpilot-socket-proxy verify)" >&2
+    echo "socket-proxy timed out waiting for policy.digest, docker.sock and a successful verify" >&2
     exit 1
 fi
 docker_local rm -f "$proxy_cid" >/dev/null 2>&1 || true
