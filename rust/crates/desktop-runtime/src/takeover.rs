@@ -1816,9 +1816,7 @@ pub fn extract_systemd_exec_start(unit: &str) -> Option<String> {
                 let mut chars = after_open.chars();
                 while let Some(ch) = chars.next() {
                     if ch == '\\' {
-                        let Some(next) = chars.next() else {
-                            return None;
-                        };
+                        let next = chars.next()?;
                         out.push(next);
                     } else if ch == '"' {
                         return Some(unescape_systemd_substitutions(&out));

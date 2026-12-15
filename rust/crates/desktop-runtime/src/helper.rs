@@ -488,13 +488,13 @@ fn parse_xml_element(input: &str) -> Result<(&str, &str, &str), String> {
 
     while pos < s.len() {
         let rem = &s[pos..];
-        if rem.starts_with("<!--") {
-            let end = rem[4..]
+        if let Some(after_comment) = rem.strip_prefix("<!--") {
+            let end = after_comment
                 .find("-->")
                 .ok_or_else(|| "unterminated XML comment in plist".to_owned())?;
             pos += 4 + end + 3;
-        } else if rem.starts_with("<![CDATA[") {
-            let end = rem[9..]
+        } else if let Some(after_cdata) = rem.strip_prefix("<![CDATA[") {
+            let end = after_cdata
                 .find("]]>")
                 .ok_or_else(|| "unterminated CDATA section in plist".to_owned())?;
             pos += 9 + end + 3;
