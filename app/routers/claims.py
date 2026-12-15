@@ -571,7 +571,8 @@ async def api_claim_auto(slug: str, body: AutoBody, request: Request) -> dict[st
         return (await _item(slug)).as_dict()
     except HTTPException:
         out = item.as_dict()
-        out["auto"] = {**out["auto"], "enabled": True, "paused": None}
+        latest = (await database.get_claim_state()).get(slug) or {}
+        out["auto"] = {**out["auto"], "enabled": bool(latest.get("auto_enabled")), "paused": latest.get("paused")}
         return out
 
 

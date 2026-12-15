@@ -498,9 +498,6 @@ async def _get_all_worker_containers(workers: list[dict[str, Any]] | None = None
     return _parse_worker_containers(workers)
 
 
-_DEFAULT_GET_ALL_WORKER_CONTAINERS = _get_all_worker_containers
-
-
 async def _resolve_worker_id(worker_id: int | None) -> int:
     """Auto-select a worker only when one online Docker worker has a command URL.
 
@@ -11896,29 +11893,22 @@ async def _eligibility(
         workers, all_unknown = [], True
     online_present: set[str] = set()
     if containers is None:
-        if _get_all_worker_containers is _DEFAULT_GET_ALL_WORKER_CONTAINERS:
-            containers = []
-            for w in workers:
-                if not isinstance(w, dict):
-                    all_unknown = True
-                    continue
-                if w.get("status") != "online":
-                    continue
-                try:
-                    w_present, w_unknown, w_all = _worker_presence_slugs(w)
-                    online_present |= w_present
-                    unknown |= w_unknown
-                    if w_all:
-                        all_unknown = True
-                except Exception as exc:  # noqa: BLE001 - isolate malformed worker without dropping others
-                    logger.warning("In use: could not read online worker presence: %s", type(exc).__name__)
-                    all_unknown = True
-        else:
+        containers = []
+        for w in workers:
+            if not isinstance(w, dict):
+                all_unknown = True
+                continue
+            if w.get("status") != "online":
+                continue
             try:
-                containers = await _get_all_worker_containers(workers)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("In use: could not read worker containers: %s", type(exc).__name__)
-                containers, all_unknown = [], True
+                w_present, w_unknown, w_all = _worker_presence_slugs(w)
+                online_present |= w_present
+                unknown |= w_unknown
+                if w_all:
+                    all_unknown = True
+            except Exception as exc:  # noqa: BLE001 - isolate malformed worker without dropping others
+                logger.warning("In use: could not read online worker presence: %s", type(exc).__name__)
+                all_unknown = True
     try:
         if deployments is None:
             deployments = await database.get_deployments()
@@ -12044,10 +12034,10 @@ async def _off_account(slugs: set[str]) -> tuple[set[str], set[str]]:
     unreadable: set[str] = set()
     for slug, fields in marked.items():
         keys = [f"{slug}_{name}" for name in fields]
-        if any(k in unreadable_keys for k in keys):
-            unreadable.add(slug)
-        elif not all(str(config.get(k) or "").strip() for k in keys):
+        if any(k not in unreadable_keys and not str(config.get(k) or "").strip() for k in keys):
             off.add(slug)
+        elif any(k in unreadable_keys for k in keys):
+            unreadable.add(slug)
     return off, unreadable
 
 
@@ -12280,8 +12270,7 @@ async def _reminder_bell(owner: bool, snapshot: Eligibility | None = None) -> li
         # Auto-claim stopped and waits for Resume: listed here even when the
         # push failed, waits for quiet hours or is switched off.
         try:
-            claims_snap = snapshot if claims_router.in_use is _DEFAULT_CLAIMS_IN_USE else None
-            entries.extend(await claims_router.bell(locale, eligibility=claims_snap))
+            entries.extend(await claims_router.bell(locale, eligibility=snapshot))
         except Exception as exc:  # noqa: BLE001 - the other reminders still show
             logger.warning("Bell: could not check auto-claim: %s", type(exc).__name__)
     if owner and (year := await _tax_reminder(today)) is not None:
@@ -17589,30 +17578,6 @@ async def _stamp_in_use(response: dict[str, Any], slug: str) -> None:
         response["device_link"] = {**link, "url": ""}
 
 
-@app.get("/api/services/{slug}/device-link")
-async def api_service_device_link(slug: str, request: Request, device_id: str = "") -> dict[str, Any]:
-    """Return the manual device-link URL for a deployed device once eligibility is known.
-
-    Signed-in owner only (same gate as ``_device_link_for``). Checks current
-    eligibility on every call so the URL stays hidden while eligibility is
-    unknown and can be recovered without redeploying once eligibility recovers.
-    """
-    _require_owner_session(request)
-    svc = catalog.get_service(slug)
-    if not svc:
-        raise HTTPException(status_code=404, detail=t("api.service_not_found"))
-    id_env = (svc.get("device_link") or {}).get("id_env")
-    if not id_env or not device_id.strip():
-        return {"id": device_id, "url": "", "in_use": None}
-    snapshot = await _eligibility()
-    if not snapshot.link_shown(slug):
-        return {"id": device_id, "url": "", "in_use": snapshot.state(slug)}
-    if not await _device_still_deployed(slug, device_id):
-        raise HTTPException(status_code=404, detail=t("api.service_not_found"))
-    step = catalog.device_link_step(svc, {id_env: device_id}) or {}
-    return {"id": device_id, "url": step.get("url", ""), "in_use": snapshot.state(slug)}
-
-
 def _device_link_for(user: dict[str, Any] | None, link: dict[str, Any]) -> dict[str, Any]:
     """A deploy answer's device_link: the id and the link that embeds it only for a signed-in owner."""
     if _signed_in_owner(user):
@@ -18650,7 +18615,6 @@ async def _claims_in_use() -> Eligibility:
 
 
 claims_router.in_use = lambda: _claims_in_use()
-_DEFAULT_CLAIMS_IN_USE = claims_router.in_use
 
 
 # The two import routes that need api_set_config and api_deploy. Their logic

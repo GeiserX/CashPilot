@@ -168,7 +168,7 @@ class TestInUse:
 
         rows = list((summary or {}).values())
         with (
-            patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=[])),
+            patch.object(main.database, "list_workers", AsyncMock(return_value=[])),
             patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=rows)),
         ):
             # The reminders read Eligibility.money: in use, or a balance left.
@@ -200,9 +200,16 @@ class TestInUse:
         from app import main
 
         rows = [{"slug": "honeygain"}, {"slug": "grass", "status": "external"}]
+        worker = {
+            "id": 1,
+            "name": "local",
+            "status": "online",
+            "system_info": json.dumps({"docker_available": True, "containers_listed": True}),
+            "containers": json.dumps([{"slug": "salad", "status": "running"}]),
+        }
         with (
             patch.object(main.database, "get_deployments", AsyncMock(return_value=rows)),
-            patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=[{"slug": "salad"}])),
+            patch.object(main.database, "list_workers", AsyncMock(return_value=[worker])),
             patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
         ):
             assert asyncio.run(main._eligibility()).in_use == {"honeygain", "grass", "salad"}

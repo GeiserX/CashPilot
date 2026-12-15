@@ -139,6 +139,15 @@ def state(
         {"slug": slug, "status": "missing", "_node": "local", "_worker_id": 1, "name": f"cashpilot-{slug}"}
         for slug in sorted(missing or set())
     ]
+    workers = [
+        {
+            "id": 1,
+            "name": "local",
+            "status": "online",
+            "system_info": json.dumps({"docker_available": True, "containers_listed": True}),
+            "containers": json.dumps(containers),
+        }
+    ]
     balances = balances or {}
     summary = [{"platform": p, "balance": b, "currency": "USD", "date": "2026-12-14"} for p, b in balances.items()]
     per_service = [{**row, "prev_balance": row["balance"], "largest_balance": row["balance"]} for row in summary]
@@ -146,6 +155,7 @@ def state(
         patch("app.main.auth.get_current_user", return_value={"uid": 1, "u": "admin", "r": "owner"}),
         patch("app.main._signed_in_owner", return_value=True),
         patch("app.main.database.get_deployments", failed("deployments", deployments)),
+        patch("app.main.database.list_workers", failed("containers", workers)),
         patch("app.main._get_all_worker_containers", failed("containers", containers)),
         patch("app.main.database.list_worker_specs", new_callable=AsyncMock, return_value=[]),
         patch("app.main.database.get_earnings_summary", failed("balances", summary)),
@@ -520,7 +530,7 @@ def test_a_node_keeps_its_signup_until_its_account_is_saved():
 
 def test_the_node_step_goes_red_when_a_deploy_alone_counts_as_in_use():
     """Negative control: with the account condition off, the empty-account step changes."""
-    with patch("app.main._off_account", new_callable=AsyncMock, return_value=set()):
+    with patch("app.main._off_account", new_callable=AsyncMock, return_value=(set(), set())):
         seen = walk("mysterium", steps=NODE_STEPS)
     assert seen[1] != expected_node_walk()[1]
     assert seen[1]["setup"] == set(), "deployed alone, the signup went"

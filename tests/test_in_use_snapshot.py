@@ -33,7 +33,7 @@ KRYPTEX_GROUP = {
 
 def snapshot(
     deployments=(),
-    containers=(),
+    containers=None,
     balances=None,
     removed=(),
     config=None,
@@ -48,14 +48,20 @@ def snapshot(
         return AsyncMock(return_value=value)
 
     summary = [{"platform": p, "balance": b, "currency": "USD"} for p, b in (balances or {}).items()]
+    workers_mock = (
+        AsyncMock(side_effect=RuntimeError("workers"))
+        if ("workers" in failing or "containers" in failing)
+        else AsyncMock(return_value=list(workers))
+    )
     with (
         patch.object(main.database, "get_deployments", read("deployments", [{"slug": s} for s in deployments])),
-        patch.object(main.database, "list_workers", read("workers", list(workers))),
-        patch.object(main, "_get_all_worker_containers", read("containers", list(containers))),
+        patch.object(main.database, "list_workers", workers_mock),
         patch.object(main.database, "get_earnings_summary", read("balances", summary)),
         patch.object(main.database, "removed_slugs", read("removals", set(removed))),
         patch.object(main.database, "get_config", read("config", config or {})),
     ):
+        if containers is not None:
+            return asyncio.run(main._eligibility(containers=list(containers)))
         return asyncio.run(main._eligibility())
 
 
@@ -218,7 +224,7 @@ def _stamped(slug, **state):
         patch.object(
             main.database, "get_deployments", AsyncMock(return_value=[{"slug": s} for s in state.get("deployed", [])])
         ),
-        patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=[])),
+        patch.object(main.database, "list_workers", AsyncMock(return_value=[])),
         patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
         patch.object(
             main.database,
@@ -1455,44 +1461,6 @@ def test_owner_bell_uses_one_eligibility_snapshot_for_deadlines_and_claims():
     assert elig_mock.await_count == 1
 
 
-def test_manual_device_link_recovery_endpoint_after_eligibility_recovers():
-    """Signed-in owner can recover a stripped manual device-link URL once eligibility recovers."""
-    from fastapi.testclient import TestClient
-
-    from app import main
-
-    unknown_snap = main.Eligibility(in_use=frozenset(), unknown=frozenset({"earnapp"}), all_unknown=False)
-    known_snap = main.Eligibility(in_use=frozenset({"earnapp"}), unknown=frozenset(), all_unknown=False)
-    client = TestClient(main.app)
-
-    # While eligibility is unknown, URL stays hidden.
-    with (
-        patch.object(main, "_require_owner", return_value={"uid": 1, "u": "admin", "r": "owner"}),
-        patch.object(main, "_eligibility", AsyncMock(return_value=unknown_snap)),
-        patch.object(main, "_device_still_deployed", AsyncMock(return_value=True)),
-    ):
-        r_unknown = client.get("/api/services/earnapp/device-link", params={"device_id": "sdk-node-abc123"})
-    assert r_unknown.status_code == 200, r_unknown.text
-    assert r_unknown.json()["url"] == ""
-    assert r_unknown.json()["in_use"] is None
-
-    # Once eligibility recovers, URL is restored.
-    with (
-        patch.object(main, "_require_owner", return_value={"uid": 1, "u": "admin", "r": "owner"}),
-        patch.object(main, "_eligibility", AsyncMock(return_value=known_snap)),
-        patch.object(main, "_device_still_deployed", AsyncMock(return_value=True)),
-    ):
-        r_known = client.get("/api/services/earnapp/device-link", params={"device_id": "sdk-node-abc123"})
-    assert r_known.status_code == 200, r_known.text
-    assert "sdk-node-abc123" in r_known.json()["url"]
-    assert r_known.json()["in_use"] is True
-
-    # API-key owner (uid=0) is forbidden from reading claimable device links.
-    with patch.object(main, "_require_owner", return_value={"uid": 0, "u": "api", "r": "owner"}):
-        r_apikey = client.get("/api/services/earnapp/device-link", params={"device_id": "sdk-node-abc123"})
-    assert r_apikey.status_code == 403
-
-
 def test_forbidden_verdict_and_missing_adapter_lapse_consent_even_when_unknown():
     """Known forbidden terms or missing adapter must lapse auto-claim consent even while in-use state is unknown."""
     from app import main
@@ -1605,7 +1573,11 @@ def test_claim_enable_and_resume_do_not_return_404_when_post_write_lookup_fails(
     with (
         patch.object(claims_router.deps, "_require_owner", return_value={"uid": 1, "role": "owner"}),
         patch.object(claims_router, "_item", AsyncMock(side_effect=[sample_item, HTTPException(status_code=404)])),
-        patch.object(claims_router.database, "get_claim_state", AsyncMock(return_value={})),
+        patch.object(
+            claims_router.database,
+            "get_claim_state",
+            AsyncMock(side_effect=[{}, {"mysterium": {"auto_enabled": 1, "paused": None}}]),
+        ),
         patch.object(claims_router.database, "get_config", AsyncMock(return_value={})),
         patch.object(claims_router.database, "set_claim_state", AsyncMock()),
         patch.object(claims_router.database, "add_audit_event", AsyncMock()),
@@ -1613,6 +1585,23 @@ def test_claim_enable_and_resume_do_not_return_404_when_post_write_lookup_fails(
         r_enable = client.put("/api/claims/mysterium/auto", json={"enabled": True})
     assert r_enable.status_code == 200, r_enable.text
     assert r_enable.json()["auto"]["enabled"] is True
+
+    # If the post-write _item refresh lapsed consent before raising 404, fallback reflects auto_enabled=0.
+    with (
+        patch.object(claims_router.deps, "_require_owner", return_value={"uid": 1, "role": "owner"}),
+        patch.object(claims_router, "_item", AsyncMock(side_effect=[sample_item, HTTPException(status_code=404)])),
+        patch.object(
+            claims_router.database,
+            "get_claim_state",
+            AsyncMock(side_effect=[{}, {"mysterium": {"auto_enabled": 0, "paused": None}}]),
+        ),
+        patch.object(claims_router.database, "get_config", AsyncMock(return_value={})),
+        patch.object(claims_router.database, "set_claim_state", AsyncMock()),
+        patch.object(claims_router.database, "add_audit_event", AsyncMock()),
+    ):
+        r_lapsed = client.put("/api/claims/mysterium/auto", json={"enabled": True})
+    assert r_lapsed.status_code == 200, r_lapsed.text
+    assert r_lapsed.json()["auto"]["enabled"] is False
 
     # Resume succeeds even when post-write _item raises 404.
     with (
@@ -1626,3 +1615,29 @@ def test_claim_enable_and_resume_do_not_return_404_when_post_write_lookup_fails(
         r_resume = client.post("/api/claims/mysterium/resume")
     assert r_resume.status_code == 200, r_resume.text
     assert r_resume.json()["auto"]["paused"] is None
+
+
+def test_off_account_checks_blank_field_before_unreadable_field():
+    """A slug with one blank required field and one undecryptable field is off, not unknown."""
+    from app import database, main
+
+    cfg_blank_and_unreadable = database._ConfigDict({"mysterium_email": "", "mysterium_password": ""})
+    cfg_blank_and_unreadable.unreadable_keys = frozenset({"mysterium_password"})
+    with patch.object(main.database, "get_config", AsyncMock(return_value=cfg_blank_and_unreadable)):
+        off, unreadable = asyncio.run(main._off_account({"mysterium"}))
+    assert off == {"mysterium"}
+    assert unreadable == set()
+
+    # Eligibility classifies it as off (False), not unknown (None).
+    snap = snapshot(deployments=["mysterium"], config=cfg_blank_and_unreadable)
+    assert snap.state("mysterium") is False
+
+    # Contrast: when the readable field is set and the other is undecryptable, it is unknown (None).
+    cfg_set_and_unreadable = database._ConfigDict({"mysterium_email": "me@example.com", "mysterium_password": ""})
+    cfg_set_and_unreadable.unreadable_keys = frozenset({"mysterium_password"})
+    with patch.object(main.database, "get_config", AsyncMock(return_value=cfg_set_and_unreadable)):
+        off2, unreadable2 = asyncio.run(main._off_account({"mysterium"}))
+    assert off2 == set()
+    assert unreadable2 == {"mysterium"}
+    snap2 = snapshot(deployments=["mysterium"], config=cfg_set_and_unreadable)
+    assert snap2.state("mysterium") is None
