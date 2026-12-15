@@ -78,10 +78,14 @@ def heartbeat_partial(info: dict[str, Any]) -> bool:
 
 
 def inventory_state(worker: dict[str, Any]) -> str:
-    """Whether an online worker's Docker container inventory can prove absence.
+    """Docker placement-host inventory state for an online worker.
+
+    Used by ``fleet_inventory`` to decide whether the fleet's Docker placement
+    targets sent a complete container listing. Phones and Desktops are not
+    Docker placement targets, so both return ``"not_docker"``.
 
     Returns one of:
-    - ``"not_docker"``: phone or Desktop (never blind or partial for Docker inventory)
+    - ``"not_docker"``: phone or Desktop (not a Docker placement host)
     - ``"blind"``: non-phone, non-Desktop worker without ``docker_available=True``
     - ``"partial"``: Docker worker with an incomplete listing (explicit partial
       flag, or older worker with no ``containers_listed`` and empty containers)
@@ -90,7 +94,7 @@ def inventory_state(worker: dict[str, Any]) -> str:
     info = system_info(worker)
     if is_android(info) or is_desktop(info):
         return "not_docker"
-    if not info.get("docker_available", False):
+    if is_blind(worker):
         return "blind"
     containers = _json(worker.get("containers"), [])
     # Older workers return an empty list on listing failure, too.
@@ -99,6 +103,24 @@ def inventory_state(worker: dict[str, Any]) -> str:
     if not containers_complete or heartbeat_partial(info):
         return "partial"
     return "complete"
+
+
+def eligibility_inventory_incomplete(worker: dict[str, Any]) -> bool:
+    """Whether an online worker's listing cannot prove Docker-earner absence.
+
+    Separates eligibility trust from Docker placement targeting
+    (``inventory_state`` / ``fleet_inventory``): Desktops are not placement
+    targets, but they DO run Docker earners and send ``heartbeat_partial``
+    flags (``containers_listed=false``, ``proxied=null``, ``routes_read=false``)
+    when a live read fails. Phones never run Docker earners, so they are always
+    trusted here.
+    """
+    info = system_info(worker)
+    if is_android(info):
+        return False
+    if is_desktop(info):
+        return heartbeat_partial(info)
+    return inventory_state(worker) in ("blind", "partial")
 
 
 def fleet_inventory(workers: list[dict[str, Any]]) -> tuple[bool, list[dict[str, Any]], list[dict[str, Any]]]:

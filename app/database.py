@@ -4219,12 +4219,10 @@ async def removed_slugs() -> set[str]:
 
 
 def _worker_is_blind(raw: Any) -> bool:
-    """A Docker host that said it cannot read its socket. Explicitly: a row with
-    no system_info at all is not evidence that it is hiding anything."""
+    """Whether a non-phone, non-Desktop worker cannot prove absence (missing or false docker_available)."""
     from app import placement
 
-    info = placement.system_info({"system_info": raw})
-    return info.get("docker_available") is False and placement.is_blind({"system_info": raw})
+    return placement.is_blind({"system_info": raw})
 
 
 async def _deployed_on_another_worker(db: Any, slug: str, worker_id: int) -> bool:

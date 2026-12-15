@@ -566,8 +566,8 @@ def test_stored_blank_slug_row_is_skipped_and_does_not_mark_unknown():
                 }
             ],
             False,
-            False,
-            False,
+            None,
+            None,
             False,
             id="desktop-partial",
         ),
@@ -667,9 +667,59 @@ def test_fleet_inventory_and_eligibility_agree_on_worker_trust(
         assert snap.state("earnapp") is expected_earnapp
         assert snap.state("honeygain") is expected_honeygain
         assert snap.state("grass") is expected_grass
-        if expected_untrusted:
+        if expected_honeygain is None:
             # Shared-account propagation: kryptex-xmr is Docker, so kryptex-conflux becomes unknown too.
             assert snap.state("kryptex-conflux") is None
+
+
+def test_malformed_desktop_row_narrows_unknown_to_docker_slugs():
+    """A malformed Desktop row makes Docker slugs unknown without turning browser extensions like Grass unknown."""
+    from app import main
+
+    bad_desktop = {
+        "id": 51,
+        "name": "desktop-bad",
+        "status": "online",
+        "system_info": '{"device_type": "desktop"}',
+        "containers": "{not-json",
+    }
+    with (
+        patch.object(main.database, "get_deployments", AsyncMock(return_value=[])),
+        patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
+        patch.object(main.database, "removed_slugs", AsyncMock(return_value=set())),
+        patch.object(main.database, "get_config", AsyncMock(return_value={})),
+    ):
+        snap = asyncio.run(main._eligibility(workers=[bad_desktop]))
+
+    assert snap.state("earnapp") is None
+    assert snap.state("kryptex-conflux") is None
+    assert snap.state("grass") is False
+
+
+def test_empty_system_info_blocks_fleet_wide_removal_like_docker_false():
+    """A worker with system_info={} is blind under placement.is_blind and blocks fleet-wide removal."""
+    from app import database
+
+    assert database._worker_is_blind("{}") is True
+    assert database._worker_is_blind('{"docker_available": false}') is True
+    assert database._worker_is_blind('{"docker_available": true}') is False
+    assert database._worker_is_blind('{"device_type": "android"}') is False
+    assert database._worker_is_blind('{"device_type": "desktop"}') is False
+
+
+def test_removed_slug_with_balance_becomes_unknown_when_docker_worker_is_blind():
+    """By design: a removed slug holding a balance becomes unknown (not False) when a Docker worker is blind."""
+    blind = {
+        "id": 52,
+        "name": "box-blind",
+        "status": "online",
+        "system_info": '{"docker_available": false}',
+        "containers": "[]",
+    }
+    snap = snapshot(balances={"honeygain": 5.0}, removed={"honeygain"}, workers=[blind])
+    assert snap.state("honeygain") is None
+    assert not snap.link_shown("honeygain")
+    assert "honeygain" in snap.money
 
 
 @pytest.mark.parametrize(

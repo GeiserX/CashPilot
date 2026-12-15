@@ -1587,7 +1587,7 @@ async def _worker_docker_check(workers: list[dict[str, Any]] | None = None) -> N
             cid = str(w.get("client_id") or w.get("name"))
             if w.get("status") != "online":
                 unjudged.add(cid)
-            elif placement.system_info(w).get("docker_available") is False and placement.is_blind(w):
+            elif placement.is_blind(w):
                 blind[cid] = w
         for cid, w in blind.items():
             # The worker's own clock wins when it reports one: it runs on through
@@ -11731,10 +11731,10 @@ def _parse_json_strict(raw: Any, expected: type) -> tuple[Any, bool]:
 def _worker_unknown_slugs(worker: Any) -> tuple[set[str], bool]:
     """Slugs a worker row leaves unproven: ``(slugs, all_unknown)``.
 
-    Delegates online Docker trust to ``placement.inventory_state`` so
-    ``fleet_inventory`` and ``_eligibility`` share one rule, and adds
-    malformed-shape handling on top. Blank string slugs (``""``) from
-    pre-upgrade rows are skipped rather than treated as malformed.
+    Delegates online inventory trust to ``placement.eligibility_inventory_incomplete``
+    (which shares ``heartbeat_partial`` and ``inventory_state`` with
+    ``fleet_inventory``), and adds malformed-shape handling on top. Blank string
+    slugs (``""``) from pre-upgrade rows are skipped rather than treated as malformed.
     """
     if not isinstance(worker, dict):
         return set(), True
@@ -11742,7 +11742,6 @@ def _worker_unknown_slugs(worker: Any) -> tuple[set[str], bool]:
     if not info_ok:
         return set(), True
     is_android = placement.is_android(info)
-    is_desktop = placement.is_desktop(info)
     field = "apps" if is_android else "containers"
     items, items_ok = _parse_json_strict(worker.get(field, "[]"), list)
     malformed = not items_ok or any(
@@ -11750,12 +11749,8 @@ def _worker_unknown_slugs(worker: Any) -> tuple[set[str], bool]:
         for entry in items
     )
     if malformed:
-        if is_android:
-            return _android_slugs(), False
-        if is_desktop:
-            return set(), True
-        return _docker_slugs(), False
-    if worker.get("status") == "online" and placement.inventory_state(worker) in ("blind", "partial"):
+        return (_android_slugs(), False) if is_android else (_docker_slugs(), False)
+    if worker.get("status") == "online" and placement.eligibility_inventory_incomplete(worker):
         return _docker_slugs(), False
     return set(), False
 
@@ -11844,8 +11839,9 @@ async def _eligibility(
         unknown |= holding - running
     in_use = running | (holding - removed - unknown)
     money = running | holding
-    # Untrusted or malformed workers leave their deployable slugs unknown unless
-    # another input (deployment, container, or balance) already proved them in use.
+    # By design: a removed slug holding a balance becomes unknown (None) when a
+    # Docker/Desktop worker is blind or partial, because the balance proves the
+    # account exists and the untrusted worker could be running it again.
     for w in workers:
         w_unknown, w_all = _worker_unknown_slugs(w)
         unknown |= w_unknown
