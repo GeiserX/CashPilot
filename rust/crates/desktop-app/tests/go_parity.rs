@@ -7,11 +7,11 @@ use cashpilot_desktop_app::{
     DEFAULT_LOG_CAP_BYTES, DeploySpec, DesktopApp, DeviceLinkMeta, ERR_STILL_STARTING, Engines,
     FakeCatalogProvider, FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence,
     FakePairingEnroller, FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider,
-    FenceStatus, Firewall, FirewallError, FirewallRuleSpec, IP_QUALITY_LISTS, JoinRequest,
-    Keychain, KeychainError, LanFence, MountSpec, PairingEnroller, RecordingEventSink,
-    ReminderItem, RemoveOptions, RotatingLogWriter, RuntimeStatus, SchedulerProvider,
-    ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceTrigger, StartupOptions,
-    UnavailableContainerRuntime, UnavailableLanFence, UpstreamProvider, decode_credentials_blob,
+    FenceStatus, Firewall, FirewallError, FirewallRuleSpec, HeldSlug, IP_QUALITY_LISTS,
+    JoinRequest, JoinResult, Keychain, KeychainError, LanFence, MountSpec, PairingEnroller,
+    RecordingEventSink, ReminderItem, RemoveOptions, RotatingLogWriter, RuntimeStatus,
+    SchedulerProvider, ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceTrigger,
+    SlugLocker, StartupOptions, UnavailableContainerRuntime, UnavailableLanFence, UpstreamProvider, decode_credentials_blob,
     decrypt_field, encode_credentials_blob, fit_window, get_credentials, image_outdated,
     logical_pixels, read_log_tail, save_credentials, save_credentials_keeping, shipped_languages,
 };
@@ -28,6 +28,35 @@ use tokio_util::sync::CancellationToken;
 fn derived_master_key(label: &str) -> MasterKey {
     let digest = Sha256::digest(label.as_bytes());
     MasterKey::from_bytes(&digest).expect("32-byte sha256")
+}
+
+fn catalog_meta(
+    slug: &str,
+    name: &str,
+    image: &str,
+    collector_type: &str,
+    required_credential_keys: Vec<&str>,
+    device_link: Option<DeviceLinkMeta>,
+) -> CatalogEntryMeta {
+    let mut m = CatalogEntryMeta::default();
+    m.slug = slug.to_owned();
+    m.name = name.to_owned();
+    m.image = image.to_owned();
+    m.collector_type = collector_type.to_owned();
+    m.required_credential_keys = required_credential_keys
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    m.device_link = device_link;
+    m
+}
+
+fn deploy_spec(slug: &str, image: &str, instance: u32) -> DeploySpec {
+    let mut s = DeploySpec::default();
+    s.slug = slug.to_owned();
+    s.image = image.to_owned();
+    s.instance = instance;
+    s
 }
 
 struct FakeEngines {
@@ -287,25 +316,16 @@ fn l10_get_settings_state_localized_complete_redacting_and_all_required_keys() {
     let mut opts = StartupOptions::new(dir.path());
     opts.os_locales = vec!["en-US".to_owned()];
     opts.catalog_meta = vec![
-        CatalogEntryMeta {
-            slug: "earnapp".to_owned(),
-            name: "EarnApp".to_owned(),
-            image: "earnapp:1".to_owned(),
-            collector_type: "api".to_owned(),
-            manual_only: false,
-            // Two required keys so mutating `.all` -> `.any` fails!
-            required_credential_keys: vec!["account".to_owned(), "region".to_owned()],
-            device_link: None,
-        },
-        CatalogEntryMeta {
-            slug: "broken-svc".to_owned(),
-            name: "Broken".to_owned(),
-            image: "broken:1".to_owned(),
-            collector_type: "api".to_owned(),
-            manual_only: false,
-            required_credential_keys: vec![],
-            device_link: None,
-        },
+        // Two required keys so mutating `.all` -> `.any` fails!
+        catalog_meta(
+            "earnapp",
+            "EarnApp",
+            "earnapp:1",
+            "api",
+            vec!["account", "region"],
+            None,
+        ),
+        catalog_meta("broken-svc", "Broken", "broken:1", "api", vec![], None),
     ];
     app.startup(opts).unwrap();
 
@@ -679,33 +699,23 @@ async fn e01_get_app_state_go_image_outdated_json_shapes_and_unavailable_engines
     let mut opts = StartupOptions::new(dir.path());
     opts.hostname = "macmini-e01".to_owned();
     opts.catalog_meta = vec![
-        CatalogEntryMeta {
-            slug: "pawns".to_owned(),
-            name: "Pawns.app".to_owned(),
-            image: "iproyal/pawns-cli:2.0".to_owned(),
-            collector_type: "api".to_owned(),
-            manual_only: false,
-            required_credential_keys: vec![],
-            device_link: None,
-        },
-        CatalogEntryMeta {
-            slug: "migrated".to_owned(),
-            name: "Migrated".to_owned(),
-            image: "neworg/app:1.0".to_owned(),
-            collector_type: "api".to_owned(),
-            manual_only: false,
-            required_credential_keys: vec![],
-            device_link: None,
-        },
-        CatalogEntryMeta {
-            slug: "custom-pinned".to_owned(),
-            name: "CustomPinned".to_owned(),
-            image: "official/app:1.0".to_owned(),
-            collector_type: "api".to_owned(),
-            manual_only: false,
-            required_credential_keys: vec![],
-            device_link: None,
-        },
+        catalog_meta(
+            "pawns",
+            "Pawns.app",
+            "iproyal/pawns-cli:2.0",
+            "api",
+            vec![],
+            None,
+        ),
+        catalog_meta("migrated", "Migrated", "neworg/app:1.0", "api", vec![], None),
+        catalog_meta(
+            "custom-pinned",
+            "CustomPinned",
+            "official/app:1.0",
+            "api",
+            vec![],
+            None,
+        ),
     ];
     app.startup(opts).unwrap();
 
@@ -788,19 +798,18 @@ async fn e14_notification_bell_go_text_gating_and_joined_suppression() {
     let app = DesktopApp::new(engines, Arc::new(RecordingEventSink::new()));
     let mut opts = StartupOptions::new(dir.path());
     opts.os_locales = vec!["en-US".to_owned()];
-    opts.catalog_meta = vec![CatalogEntryMeta {
-        slug: "proxyrack".to_owned(),
-        name: "ProxyRack".to_owned(),
-        image: "neworg/pop:1.0".to_owned(),
-        collector_type: "api".to_owned(),
-        manual_only: false,
-        required_credential_keys: vec![],
-        device_link: Some(DeviceLinkMeta {
+    opts.catalog_meta = vec![catalog_meta(
+        "proxyrack",
+        "ProxyRack",
+        "neworg/pop:1.0",
+        "api",
+        vec![],
+        Some(DeviceLinkMeta {
             id_env: "UUID".to_owned(),
             steps: "Open dashboard and add device.".to_owned(),
             url: "https://peer.proxyrack.com/add/${UUID}".to_owned(),
         }),
-    }];
+    )];
     app.startup(opts).unwrap();
 
     // Save credentials containing UUID=dev-gave-up so runsDevice("proxyrack", "dev-gave-up") is true.
@@ -1138,14 +1147,11 @@ async fn engine_traits_async_fakes_and_cancellation() {
     let progress_cb = move |_step: &str| {
         p_flag.store(true, Ordering::SeqCst);
     };
+    let held_pawns = HeldSlug::mint_for_test("pawns");
     let deployed = runtime
         .deploy(
-            &DeploySpec {
-                slug: "pawns".to_owned(),
-                image: "iproyal/pawns-cli:latest".to_owned(),
-                instance: 1,
-                ..DeploySpec::default()
-            },
+            &held_pawns,
+            &deploy_spec("pawns", "iproyal/pawns-cli:latest", 1),
             &progress_cb,
             cancel.clone(),
         )
@@ -1191,7 +1197,10 @@ async fn engine_traits_async_fakes_and_cancellation() {
         .connect_network("cp-net", &deployed.container_id, cancel.clone())
         .await
         .unwrap();
-    runtime.stop("pawns", 1, 10, cancel.clone()).await.unwrap();
+    runtime
+        .stop(&held_pawns, "pawns", 1, 10, cancel.clone())
+        .await
+        .unwrap();
     assert_eq!(
         runtime
             .inspect("pawns", 1, cancel.clone())
@@ -1200,7 +1209,10 @@ async fn engine_traits_async_fakes_and_cancellation() {
             .status,
         "exited"
     );
-    runtime.start("pawns", 1, cancel.clone()).await.unwrap();
+    runtime
+        .start(&held_pawns, "pawns", 1, cancel.clone())
+        .await
+        .unwrap();
     assert_eq!(
         runtime
             .inspect("pawns", 1, cancel.clone())
@@ -1210,7 +1222,7 @@ async fn engine_traits_async_fakes_and_cancellation() {
         "running"
     );
     runtime
-        .restart("pawns", 1, 10, cancel.clone())
+        .restart(&held_pawns, "pawns", 1, 10, cancel.clone())
         .await
         .unwrap();
     runtime.push_log("pawns", 1, "ready");
@@ -1223,7 +1235,7 @@ async fn engine_traits_async_fakes_and_cancellation() {
         .await
         .unwrap();
     runtime
-        .remove(&plan, 1, RemoveOptions::default(), cancel.clone())
+        .remove(&held_pawns, &plan, 1, RemoveOptions::default(), cancel.clone())
         .await
         .unwrap();
 
@@ -1477,14 +1489,11 @@ async fn p1_07_reentrant_store_and_progress_callbacks_do_not_deadlock() {
             saw_flag.store(true, Ordering::SeqCst);
         }
     };
+    let held_reentrant = HeldSlug::mint_for_test("reentrant");
     runtime
         .deploy(
-            &DeploySpec {
-                slug: "reentrant".to_owned(),
-                image: "example/img:1".to_owned(),
-                instance: 1,
-                ..DeploySpec::default()
-            },
+            &held_reentrant,
+            &deploy_spec("reentrant", "example/img:1", 1),
             &cb,
             CancellationToken::new(),
         )
@@ -1541,31 +1550,24 @@ async fn p1_08_removal_plan_mirrors_go_rejects_stale_id_and_enforces_critical_co
     let rt = fe.runtime;
     let cancel = CancellationToken::new();
 
+    let held_storj = HeldSlug::mint_for_test("storj");
+    let mut storj_spec = deploy_spec("storj", "storjlabs/storagenode:latest", 1);
+    storj_spec.mounts = vec![
+        MountSpec {
+            source: "storj-identity".to_owned(),
+            target: "/app/identity".to_owned(),
+            read_only: false,
+            kind: "volume".to_owned(),
+        },
+        MountSpec {
+            source: "/host/logs".to_owned(),
+            target: "/var/log".to_owned(),
+            read_only: false,
+            kind: "bind".to_owned(),
+        },
+    ];
     let deployed = rt
-        .deploy(
-            &DeploySpec {
-                slug: "storj".to_owned(),
-                image: "storjlabs/storagenode:latest".to_owned(),
-                instance: 1,
-                mounts: vec![
-                    MountSpec {
-                        source: "storj-identity".to_owned(),
-                        target: "/app/identity".to_owned(),
-                        read_only: false,
-                        kind: "volume".to_owned(),
-                    },
-                    MountSpec {
-                        source: "/host/logs".to_owned(),
-                        target: "/var/log".to_owned(),
-                        read_only: false,
-                        kind: "bind".to_owned(),
-                    },
-                ],
-                ..DeploySpec::default()
-            },
-            &|_| {},
-            cancel.clone(),
-        )
+        .deploy(&held_storj, &storj_spec, &|_| {}, cancel.clone())
         .await
         .unwrap();
 
@@ -1595,17 +1597,11 @@ async fn p1_08_removal_plan_mirrors_go_rejects_stale_id_and_enforces_critical_co
     assert_eq!(plan.volumes[0].holds, "Node identity keypair");
 
     // Deleting data without allow_critical is refused.
+    let mut no_consent = RemoveOptions::default();
+    no_consent.delete_data = true;
+    no_consent.allow_critical = false;
     let err = rt
-        .remove(
-            &plan,
-            1,
-            RemoveOptions {
-                delete_data: true,
-                allow_critical: false,
-                ..RemoveOptions::default()
-            },
-            cancel.clone(),
-        )
+        .remove(&held_storj, &plan, 1, no_consent, cancel.clone())
         .await
         .unwrap_err();
     assert!(matches!(err, ContainerError::Conflict(_)));
@@ -1614,26 +1610,27 @@ async fn p1_08_removal_plan_mirrors_go_rejects_stale_id_and_enforces_critical_co
     let mut stale_plan = plan.clone();
     stale_plan.container_id = "fake-stale-id".to_owned();
     let stale_err = rt
-        .remove(&stale_plan, 1, RemoveOptions::default(), cancel.clone())
+        .remove(
+            &held_storj,
+            &stale_plan,
+            1,
+            RemoveOptions::default(),
+            cancel.clone(),
+        )
         .await
         .unwrap_err();
     assert!(matches!(stale_err, ContainerError::Conflict(_)));
 
     // With explicit allow_critical and matching container ID, removal succeeds.
-    rt.remove(
-        &plan,
-        1,
-        RemoveOptions {
-            delete_data: true,
-            allow_critical: true,
-            stop_timeout_secs: Some(300),
-            container_id: Some(deployed.container_id),
-            critical: Some(crit),
-        },
-        cancel,
-    )
-    .await
-    .unwrap();
+    let mut allow_opts = RemoveOptions::default();
+    allow_opts.delete_data = true;
+    allow_opts.allow_critical = true;
+    allow_opts.stop_timeout_secs = Some(300);
+    allow_opts.container_id = Some(deployed.container_id);
+    allow_opts.critical = Some(crit);
+    rt.remove(&held_storj, &plan, 1, allow_opts, cancel)
+        .await
+        .unwrap();
 }
 
 /// P2-4: After a successful Leave publish, delete the old pairing keychain slot
@@ -1750,15 +1747,14 @@ async fn p2_04_leave_deletes_old_keychain_slot_and_legacy_key_files() {
 async fn p1_09_domain_providers_post_save_hook_and_reconcile_notice() {
     let dir = TempDir::new().unwrap();
     let fe = make_engines();
-    fe.catalog.set_entries(vec![CatalogEntryMeta {
-        slug: "pawns".to_owned(),
-        name: "Pawns".to_owned(),
-        image: "iproyal/pawns-cli:2.0".to_owned(),
-        collector_type: "pawns".to_owned(),
-        manual_only: false,
-        required_credential_keys: vec!["email".to_owned()],
-        device_link: None,
-    }]);
+    fe.catalog.set_entries(vec![catalog_meta(
+        "pawns",
+        "Pawns",
+        "iproyal/pawns-cli:2.0",
+        "pawns",
+        vec!["email"],
+        None,
+    )]);
     fe.lan_fence
         .set_failure(Some(FirewallError::Failed("nft unavailable".to_owned())));
 
@@ -1813,10 +1809,8 @@ fn p1_10_debug_redacts_env_values_and_secrets_sentinel() {
         "StartupOptions Debug leaked env value: {opts_dbg}"
     );
 
-    let mut spec = DeploySpec {
-        slug: "pawns".to_owned(),
-        ..DeploySpec::default()
-    };
+    let mut spec = DeploySpec::default();
+    spec.slug = "pawns".to_owned();
     spec.env.insert("EARNER_CRED".to_owned(), sentinel.clone());
     let spec_dbg = format!("{spec:?}");
     assert!(spec_dbg.contains("EARNER_CRED"));
@@ -1825,14 +1819,12 @@ fn p1_10_debug_redacts_env_values_and_secrets_sentinel() {
         "DeploySpec Debug leaked env value: {spec_dbg}"
     );
 
-    let req = JoinRequest {
-        url: "https://pilot.example.com".to_owned(),
-        key: sentinel.clone(),
-    };
+    let mut req = JoinRequest::new("https://pilot.example.com", sentinel.clone());
+    req.block = format!("block-{sentinel}");
     let req_dbg = format!("{req:?}");
     assert!(
         !req_dbg.contains(&sentinel),
-        "JoinRequest Debug leaked key: {req_dbg}"
+        "JoinRequest Debug leaked key or block: {req_dbg}"
     );
 }
 
@@ -2021,19 +2013,18 @@ fn p2_16_device_hostname_uses_gethostname_and_is_non_empty() {
 
 #[test]
 fn p2_17_path_escape_encodes_comma_slash_semicolon_and_question() {
-    let meta = vec![CatalogEntryMeta {
-        slug: "pawns".to_owned(),
-        name: "Pawns".to_owned(),
-        image: "iproyal/pawns-cli:1.0".to_owned(),
-        collector_type: "pawns".to_owned(),
-        manual_only: false,
-        required_credential_keys: Vec::new(),
-        device_link: Some(DeviceLinkMeta {
+    let meta = vec![catalog_meta(
+        "pawns",
+        "Pawns",
+        "iproyal/pawns-cli:1.0",
+        "pawns",
+        vec![],
+        Some(DeviceLinkMeta {
             id_env: "DEV_ID".to_owned(),
             steps: "Open dashboard".to_owned(),
             url: "https://example.com/devices/${DEV_ID}".to_owned(),
         }),
-    }];
+    )];
     let deployments = vec![cashpilot_desktop_app::DeploymentRecord {
         slug: "pawns".to_owned(),
         name: "cashpilot-pawns".to_owned(),
@@ -2138,4 +2129,126 @@ async fn p2_19_settings_4_0_rows_localized_in_all_20_locales() {
         row.help,
         "How earner credentials are delivered to containers (file or env)."
     );
+}
+
+#[tokio::test]
+async fn freeze_held_slug_and_bound_session_contract() {
+    let fe = make_engines();
+    let rt = fe.runtime;
+    let cancel = CancellationToken::new();
+    let locker = SlugLocker::new();
+
+    let (held_pawns, guard_pawns) = locker.try_lock("pawns").unwrap();
+    // Double-locking the same slug must fail with Conflict.
+    assert!(matches!(
+        locker.try_lock("pawns"),
+        Err(ContainerError::Conflict(_))
+    ));
+
+    // Wrong-slug proof must be rejected on mutating operations.
+    let wrong_slug = HeldSlug::mint_for_test("other");
+    let err = rt
+        .deploy(
+            &wrong_slug,
+            &deploy_spec("pawns", "iproyal/pawns-cli:latest", 1),
+            &|_| {},
+            cancel.clone(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ContainerError::Conflict(_)));
+
+    // Valid held-slug proof succeeds for primary + copy 2.
+    rt.deploy(
+        &held_pawns,
+        &deploy_spec("pawns", "iproyal/pawns-cli:latest", 1),
+        &|_| {},
+        cancel.clone(),
+    )
+    .await
+    .unwrap();
+    rt.deploy(
+        &held_pawns,
+        &deploy_spec("pawns", "iproyal/pawns-cli:latest", 2),
+        &|_| {},
+        cancel.clone(),
+    )
+    .await
+    .unwrap();
+
+    // Open one checked session and run copies, remove_copy, remove_all_proxied, and remove through it.
+    let session = rt.open_session(cancel.clone()).await.unwrap();
+    assert!(!session.session_id().is_empty());
+    assert_eq!(session.copies("pawns", cancel.clone()).await.unwrap(), vec![2]);
+    session
+        .remove_copy(&held_pawns, "pawns", 2, 10, &[], cancel.clone())
+        .await
+        .unwrap();
+    assert!(session.copies("pawns", cancel.clone()).await.unwrap().is_empty());
+    assert!(
+        session
+            .remove_all_proxied(&held_pawns, "pawns", cancel.clone())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let plan = rt
+        .plan_removal("pawns", 1, Some(&BTreeMap::new()), cancel.clone())
+        .await
+        .unwrap();
+    session
+        .remove(&held_pawns, &plan, 1, RemoveOptions::default(), cancel.clone())
+        .await
+        .unwrap();
+    assert!(rt.list(cancel.clone()).await.unwrap().is_empty());
+
+    // Dropping the guard releases the hold; reusing the released token is rejected.
+    drop(guard_pawns);
+    let released_err = rt
+        .deploy(
+            &held_pawns,
+            &deploy_spec("pawns", "iproyal/pawns-cli:latest", 1),
+            &|_| {},
+            cancel,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(released_err, ContainerError::Conflict(_)));
+}
+
+#[tokio::test]
+async fn freeze_pairing_enroller_block_worker_and_join_result() {
+    let enroller = FakePairingEnroller::succeeding();
+    let mut expected = JoinResult::default();
+    expected.ok = true;
+    expected.code = "ok".to_owned();
+    expected.server_url = "https://hub.example.test:8443".to_owned();
+    expected.server_host = "hub.example.test".to_owned();
+    expected.name = "macmini-node".to_owned();
+    expected.worker_id = 42;
+    expected.hub_was_on = true;
+    expected.hub_devices = vec!["nuc-1".to_owned(), "phone-1".to_owned()];
+    expected.server_commands_on = true;
+    enroller.set_result(Ok(expected.clone()));
+
+    let mut req = JoinRequest::from_block(format!("block-{}", "paste-val"));
+    req.url = "https://hub.example.test:8443".to_owned();
+    let worker_val = format!("wk-{}", "carryover");
+    let got = enroller
+        .enrol(&req, None, Some(&worker_val), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(got, expected);
+    assert_eq!(
+        enroller.calls(),
+        vec!["enrol:https://hub.example.test:8443:with-worker".to_owned()]
+    );
+
+    let json = serde_json::to_value(&got).unwrap();
+    assert_eq!(json["serverUrl"], "https://hub.example.test:8443");
+    assert_eq!(json["serverHost"], "hub.example.test");
+    assert_eq!(json["workerId"], 42);
+    assert_eq!(json["hubWasOn"], true);
+    assert_eq!(json["hubDevices"], serde_json::json!(["nuc-1", "phone-1"]));
+    assert_eq!(json["serverCommandsOn"], true);
 }

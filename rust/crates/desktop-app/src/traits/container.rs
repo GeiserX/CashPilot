@@ -5,8 +5,10 @@
 
 use crate::traits::BoxFuture;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 
 /// Snapshot of the container engine's availability (matches Go `runtime.Status`).
@@ -85,6 +87,7 @@ pub struct MountSpec {
 /// Full container deployment specification for B19b/B19c.
 /// Custom `Debug` prints only the `env` keys, never their values (earner credentials).
 #[derive(Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DeploySpec {
     pub slug: String,
     pub image: String,
@@ -198,6 +201,7 @@ pub struct DataMount {
 
 /// Options controlling container removal (mirrors Go `runtime.RemoveOptions`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct RemoveOptions {
     /// Also delete named Docker volumes mounted by the container. Host bind mounts are never deleted.
     pub delete_data: bool,
@@ -262,6 +266,160 @@ impl fmt::Display for ContainerError {
 
 impl std::error::Error for ContainerError {}
 
+/// Proof token that its holder currently holds the per-service lock for `slug`
+/// (mirrors Go `slughold.HeldSlug`, `internal/slughold/slughold.go`).
+///
+/// Only a [`SlugLocker`] (or `mint_for_test` under `test`/`fakes`) can construct a live
+/// token. Releasing the paired [`SlugReleaseGuard`] invalidates the token so any
+/// subsequent mutating call fails with [`ContainerError::Conflict`].
+#[derive(Debug, Clone)]
+pub struct HeldSlug {
+    slug: String,
+    released: Arc<AtomicBool>,
+}
+
+impl HeldSlug {
+    /// Construct a held-slug proof bound to an external release flag (for Wave 1 lockers).
+    pub fn from_locker(slug: impl Into<String>, released: Arc<AtomicBool>) -> Self {
+        Self {
+            slug: slug.into(),
+            released,
+        }
+    }
+
+    /// Mint an unlocked test proof for `slug` (mirrors Go `slughold.MintForTest`).
+    #[cfg(any(test, feature = "fakes"))]
+    pub fn mint_for_test(slug: impl Into<String>) -> Self {
+        Self {
+            slug: slug.into(),
+            released: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// The service slug whose lock this token proves.
+    pub fn slug(&self) -> &str {
+        &self.slug
+    }
+
+    /// Verify this token is still held and matches `slug` (mirrors Go `slughold.Verify`).
+    pub fn verify(&self, slug: &str) -> Result<(), ContainerError> {
+        if self.released.load(Ordering::SeqCst) {
+            return Err(ContainerError::Conflict(format!(
+                "held-slug lock for {:?} has already been released",
+                self.slug
+            )));
+        }
+        if self.slug != slug {
+            return Err(ContainerError::Conflict(format!(
+                "held-slug lock is for {:?}, not {:?}",
+                self.slug, slug
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// RAII release guard paired with a [`HeldSlug`] from [`SlugLocker::try_lock`].
+/// Dropping the guard marks the [`HeldSlug`] released and frees the in-process slot.
+pub struct SlugReleaseGuard {
+    slug: String,
+    released: Arc<AtomicBool>,
+    held: Arc<Mutex<BTreeSet<String>>>,
+}
+
+impl Drop for SlugReleaseGuard {
+    fn drop(&mut self) {
+        self.released.store(true, Ordering::SeqCst);
+        if let Ok(mut set) = self.held.lock() {
+            set.remove(&self.slug);
+        }
+    }
+}
+
+/// In-process per-slug locker issuing [`HeldSlug`] proof tokens.
+#[derive(Debug, Default, Clone)]
+pub struct SlugLocker {
+    held: Arc<Mutex<BTreeSet<String>>>,
+}
+
+impl SlugLocker {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Try to acquire the exclusive hold for `slug`, returning `Err(ContainerError::Conflict)`
+    /// if another holder currently keeps it.
+    pub fn try_lock(&self, slug: impl Into<String>) -> Result<(HeldSlug, SlugReleaseGuard), ContainerError> {
+        let slug = slug.into();
+        let mut set = self
+            .held
+            .lock()
+            .map_err(|_| ContainerError::Failed("slug locker mutex poisoned".to_owned()))?;
+        if !set.insert(slug.clone()) {
+            return Err(ContainerError::Conflict(format!(
+                "slug {slug:?} is currently locked by another holder"
+            )));
+        }
+        let released = Arc::new(AtomicBool::new(false));
+        let token = HeldSlug {
+            slug: slug.clone(),
+            released: Arc::clone(&released),
+        };
+        let guard = SlugReleaseGuard {
+            slug,
+            released,
+            held: Arc::clone(&self.held),
+        };
+        Ok((token, guard))
+    }
+}
+
+/// Container runtime bound to a single checked engine session for removal operations
+/// (mirrors Go `runtime.Bound` / `OpenEngine`, `internal/runtime/bound.go:10-54`).
+///
+/// Every step of a service's removal (primary container, copies, proxied copies) rides
+/// the one connection the engine was checked on.
+pub trait BoundContainerSession: Send + Sync {
+    /// Opaque identifier of the checked engine session.
+    fn session_id(&self) -> &str;
+
+    /// Remove the primary container on this checked session.
+    fn remove<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        plan: &'a RemovalPlan,
+        instance: u32,
+        opts: RemoveOptions,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>>;
+
+    /// List copy indices of `slug` on this checked session (mirrors Go `Bound.Copies`).
+    fn copies<'a>(
+        &'a self,
+        slug: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Vec<u32>, ContainerError>>;
+
+    /// Remove one numbered copy of `slug` on this checked session (mirrors Go `Bound.RemoveCopy`).
+    fn remove_copy<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        slug: &'a str,
+        copy_index: u32,
+        stop_timeout_secs: u32,
+        volumes: &'a [String],
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>>;
+
+    /// Remove all proxied copies of `slug` on this checked session (mirrors Go `Bound.RemoveAllProxied`).
+    fn remove_all_proxied<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        slug: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Vec<String>, ContainerError>>;
+}
+
 /// Async, cancellable engine trait for Docker / Podman / native earner providers.
 pub trait ContainerRuntime: Send + Sync {
     fn status(&self, cancel: CancellationToken) -> BoxFuture<'_, RuntimeStatus>;
@@ -271,6 +429,7 @@ pub trait ContainerRuntime: Send + Sync {
     ) -> BoxFuture<'_, Result<Vec<ContainerInfo>, ContainerError>>;
     fn deploy<'a>(
         &'a self,
+        held: &'a HeldSlug,
         spec: &'a DeploySpec,
         progress: &'a (dyn Fn(&str) + Send + Sync),
         cancel: CancellationToken,
@@ -318,12 +477,14 @@ pub trait ContainerRuntime: Send + Sync {
     ) -> BoxFuture<'a, Result<(), ContainerError>>;
     fn start<'a>(
         &'a self,
+        held: &'a HeldSlug,
         slug: &'a str,
         instance: u32,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>>;
     fn stop<'a>(
         &'a self,
+        held: &'a HeldSlug,
         slug: &'a str,
         instance: u32,
         timeout_secs: u32,
@@ -331,6 +492,7 @@ pub trait ContainerRuntime: Send + Sync {
     ) -> BoxFuture<'a, Result<(), ContainerError>>;
     fn restart<'a>(
         &'a self,
+        held: &'a HeldSlug,
         slug: &'a str,
         instance: u32,
         timeout_secs: u32,
@@ -338,6 +500,7 @@ pub trait ContainerRuntime: Send + Sync {
     ) -> BoxFuture<'a, Result<(), ContainerError>>;
     fn remove<'a>(
         &'a self,
+        held: &'a HeldSlug,
         plan: &'a RemovalPlan,
         instance: u32,
         opts: RemoveOptions,
@@ -357,6 +520,11 @@ pub trait ContainerRuntime: Send + Sync {
         lines: usize,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<String, ContainerError>>;
+    /// Open one checked engine session for bound removal steps (mirrors Go `OpenEngine` + `On`).
+    fn open_session(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Box<dyn BoundContainerSession>, ContainerError>>;
 }
 
 /// Honest production stub wired in the GUI until B19b supplies the real Docker engine.
@@ -386,6 +554,7 @@ impl ContainerRuntime for UnavailableContainerRuntime {
 
     fn deploy<'a>(
         &'a self,
+        _held: &'a HeldSlug,
         _spec: &'a DeploySpec,
         _progress: &'a (dyn Fn(&str) + Send + Sync),
         _cancel: CancellationToken,
@@ -460,6 +629,7 @@ impl ContainerRuntime for UnavailableContainerRuntime {
 
     fn start<'a>(
         &'a self,
+        _held: &'a HeldSlug,
         _slug: &'a str,
         _instance: u32,
         _cancel: CancellationToken,
@@ -469,6 +639,7 @@ impl ContainerRuntime for UnavailableContainerRuntime {
 
     fn stop<'a>(
         &'a self,
+        _held: &'a HeldSlug,
         _slug: &'a str,
         _instance: u32,
         _timeout_secs: u32,
@@ -479,6 +650,7 @@ impl ContainerRuntime for UnavailableContainerRuntime {
 
     fn restart<'a>(
         &'a self,
+        _held: &'a HeldSlug,
         _slug: &'a str,
         _instance: u32,
         _timeout_secs: u32,
@@ -489,6 +661,7 @@ impl ContainerRuntime for UnavailableContainerRuntime {
 
     fn remove<'a>(
         &'a self,
+        _held: &'a HeldSlug,
         _plan: &'a RemovalPlan,
         _instance: u32,
         _opts: RemoveOptions,
@@ -516,12 +689,18 @@ impl ContainerRuntime for UnavailableContainerRuntime {
     ) -> BoxFuture<'a, Result<String, ContainerError>> {
         Box::pin(async { Err(ContainerError::Unavailable("not implemented".to_owned())) })
     }
+
+    fn open_session(
+        &self,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Box<dyn BoundContainerSession>, ContainerError>> {
+        Box::pin(async { Err(ContainerError::Unavailable("not implemented".to_owned())) })
+    }
 }
 
 #[cfg(any(test, feature = "fakes"))]
 mod fake {
     use super::*;
-    use std::sync::Mutex;
 
     #[derive(Default)]
     struct FakeContainerState {
@@ -532,14 +711,16 @@ mod fake {
         networks: BTreeMap<String, Vec<String>>,
         events: Vec<ContainerEvent>,
         logs: BTreeMap<(String, u32), Vec<String>>,
+        proxied_copies: BTreeMap<String, Vec<String>>,
         next_id: u64,
+        next_session: u64,
         fail_with: Option<ContainerError>,
         calls: Vec<String>,
     }
 
     /// In-memory fake implementation of [`ContainerRuntime`] for tests and Wave 1 crates.
     pub struct FakeContainerRuntime {
-        inner: Mutex<FakeContainerState>,
+        inner: Arc<Mutex<FakeContainerState>>,
     }
 
     impl Default for FakeContainerRuntime {
@@ -558,10 +739,10 @@ mod fake {
     impl FakeContainerRuntime {
         pub fn new(status: RuntimeStatus) -> Self {
             Self {
-                inner: Mutex::new(FakeContainerState {
+                inner: Arc::new(Mutex::new(FakeContainerState {
                     status,
                     ..FakeContainerState::default()
-                }),
+                })),
             }
         }
 
@@ -645,12 +826,14 @@ mod fake {
 
         fn deploy<'a>(
             &'a self,
+            held: &'a HeldSlug,
             spec: &'a DeploySpec,
             progress: &'a (dyn Fn(&str) + Send + Sync),
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<ContainerInfo, ContainerError>> {
             Box::pin(async move {
                 check_cancel(&cancel)?;
+                held.verify(&spec.slug)?;
                 progress("starting");
                 let mut st = self.inner.lock().unwrap();
                 let inst = normalize_instance(spec.instance);
@@ -871,12 +1054,14 @@ mod fake {
 
         fn start<'a>(
             &'a self,
+            held: &'a HeldSlug,
             slug: &'a str,
             instance: u32,
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<(), ContainerError>> {
             Box::pin(async move {
                 check_cancel(&cancel)?;
+                held.verify(slug)?;
                 let mut st = self.inner.lock().unwrap();
                 let inst = normalize_instance(instance);
                 st.calls.push(format!("start:{slug}:{inst}"));
@@ -898,6 +1083,7 @@ mod fake {
 
         fn stop<'a>(
             &'a self,
+            held: &'a HeldSlug,
             slug: &'a str,
             instance: u32,
             _timeout_secs: u32,
@@ -905,6 +1091,7 @@ mod fake {
         ) -> BoxFuture<'a, Result<(), ContainerError>> {
             Box::pin(async move {
                 check_cancel(&cancel)?;
+                held.verify(slug)?;
                 let mut st = self.inner.lock().unwrap();
                 let inst = normalize_instance(instance);
                 st.calls.push(format!("stop:{slug}:{inst}"));
@@ -926,6 +1113,7 @@ mod fake {
 
         fn restart<'a>(
             &'a self,
+            held: &'a HeldSlug,
             slug: &'a str,
             instance: u32,
             _timeout_secs: u32,
@@ -933,6 +1121,7 @@ mod fake {
         ) -> BoxFuture<'a, Result<(), ContainerError>> {
             Box::pin(async move {
                 check_cancel(&cancel)?;
+                held.verify(slug)?;
                 let mut st = self.inner.lock().unwrap();
                 let inst = normalize_instance(instance);
                 st.calls.push(format!("restart:{slug}:{inst}"));
@@ -954,6 +1143,7 @@ mod fake {
 
         fn remove<'a>(
             &'a self,
+            held: &'a HeldSlug,
             plan: &'a RemovalPlan,
             instance: u32,
             opts: RemoveOptions,
@@ -961,45 +1151,8 @@ mod fake {
         ) -> BoxFuture<'a, Result<(), ContainerError>> {
             Box::pin(async move {
                 check_cancel(&cancel)?;
-                let mut st = self.inner.lock().unwrap();
-                let inst = normalize_instance(instance);
-                st.calls.push(format!("remove:{}:{inst}", plan.slug));
-                if let Some(ref err) = st.fail_with {
-                    return Err(err.clone());
-                }
-                if opts.delete_data && plan.has_critical() && !opts.allow_critical {
-                    return Err(ContainerError::Conflict(format!(
-                        "refusing to delete critical volumes for {} without allow_critical",
-                        plan.slug
-                    )));
-                }
-                let key = (plan.slug.clone(), inst);
-                let expected_id = opts.container_id.as_deref().filter(|id| !id.is_empty()).or(
-                    if plan.container_id.is_empty() {
-                        None
-                    } else {
-                        Some(plan.container_id.as_str())
-                    },
-                );
-                if let Some(want_id) = expected_id {
-                    match st.containers.get(&key) {
-                        Some(live) if live.container_id == want_id => {}
-                        Some(live) => {
-                            return Err(ContainerError::Conflict(format!(
-                                "stale removal plan for {}: expected container {}, found {}",
-                                plan.slug, want_id, live.container_id
-                            )));
-                        }
-                        None => {
-                            return Err(ContainerError::NotFound(format!(
-                                "container {want_id} not found"
-                            )));
-                        }
-                    }
-                }
-                st.containers.remove(&key);
-                st.details.remove(&key);
-                Ok(())
+                held.verify(&plan.slug)?;
+                remove_in_state(&self.inner, None, plan, instance, opts)
             })
         }
 
@@ -1096,6 +1249,177 @@ mod fake {
                 } else {
                     Ok(entries[entries.len() - lines..].join("\n"))
                 }
+            })
+        }
+
+        fn open_session(
+            &self,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'_, Result<Box<dyn BoundContainerSession>, ContainerError>> {
+            Box::pin(async move {
+                check_cancel(&cancel)?;
+                let mut st = self.inner.lock().unwrap();
+                if let Some(ref err) = st.fail_with {
+                    return Err(err.clone());
+                }
+                st.next_session += 1;
+                let sid = format!("fake-session-{}", st.next_session);
+                st.calls.push(format!("open_session:{sid}"));
+                let session: Box<dyn BoundContainerSession> = Box::new(FakeBoundSession {
+                    session_id: sid,
+                    inner: Arc::clone(&self.inner),
+                });
+                Ok(session)
+            })
+        }
+    }
+
+    fn remove_in_state(
+        inner: &Arc<Mutex<FakeContainerState>>,
+        session_id: Option<&str>,
+        plan: &RemovalPlan,
+        instance: u32,
+        opts: RemoveOptions,
+    ) -> Result<(), ContainerError> {
+        let mut st = inner.lock().unwrap();
+        let inst = normalize_instance(instance);
+        let call = match session_id {
+            Some(sid) => format!("session:{sid}:remove:{}:{inst}", plan.slug),
+            None => format!("remove:{}:{inst}", plan.slug),
+        };
+        st.calls.push(call);
+        if let Some(ref err) = st.fail_with {
+            return Err(err.clone());
+        }
+        if opts.delete_data && plan.has_critical() && !opts.allow_critical {
+            return Err(ContainerError::Conflict(format!(
+                "refusing to delete critical volumes for {} without allow_critical",
+                plan.slug
+            )));
+        }
+        let key = (plan.slug.clone(), inst);
+        let expected_id = opts.container_id.as_deref().filter(|id| !id.is_empty()).or(
+            if plan.container_id.is_empty() {
+                None
+            } else {
+                Some(plan.container_id.as_str())
+            },
+        );
+        if let Some(want_id) = expected_id {
+            match st.containers.get(&key) {
+                Some(live) if live.container_id == want_id => {}
+                Some(live) => {
+                    return Err(ContainerError::Conflict(format!(
+                        "stale removal plan for {}: expected container {}, found {}",
+                        plan.slug, want_id, live.container_id
+                    )));
+                }
+                None => {
+                    return Err(ContainerError::NotFound(format!(
+                        "container {want_id} not found"
+                    )));
+                }
+            }
+        }
+        st.containers.remove(&key);
+        st.details.remove(&key);
+        Ok(())
+    }
+
+    struct FakeBoundSession {
+        session_id: String,
+        inner: Arc<Mutex<FakeContainerState>>,
+    }
+
+    impl BoundContainerSession for FakeBoundSession {
+        fn session_id(&self) -> &str {
+            &self.session_id
+        }
+
+        fn remove<'a>(
+            &'a self,
+            held: &'a HeldSlug,
+            plan: &'a RemovalPlan,
+            instance: u32,
+            opts: RemoveOptions,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<(), ContainerError>> {
+            Box::pin(async move {
+                check_cancel(&cancel)?;
+                held.verify(&plan.slug)?;
+                remove_in_state(&self.inner, Some(&self.session_id), plan, instance, opts)
+            })
+        }
+
+        fn copies<'a>(
+            &'a self,
+            slug: &'a str,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<Vec<u32>, ContainerError>> {
+            Box::pin(async move {
+                check_cancel(&cancel)?;
+                let mut st = self.inner.lock().unwrap();
+                st.calls
+                    .push(format!("session:{}:copies:{slug}", self.session_id));
+                if let Some(ref err) = st.fail_with {
+                    return Err(err.clone());
+                }
+                let mut out: Vec<u32> = st
+                    .containers
+                    .keys()
+                    .filter(|(s, inst)| s == slug && *inst > 1)
+                    .map(|(_, inst)| *inst)
+                    .collect();
+                out.sort_unstable();
+                Ok(out)
+            })
+        }
+
+        fn remove_copy<'a>(
+            &'a self,
+            held: &'a HeldSlug,
+            slug: &'a str,
+            copy_index: u32,
+            _stop_timeout_secs: u32,
+            _volumes: &'a [String],
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<(), ContainerError>> {
+            Box::pin(async move {
+                check_cancel(&cancel)?;
+                held.verify(slug)?;
+                let mut st = self.inner.lock().unwrap();
+                st.calls.push(format!(
+                    "session:{}:remove_copy:{slug}:{copy_index}",
+                    self.session_id
+                ));
+                if let Some(ref err) = st.fail_with {
+                    return Err(err.clone());
+                }
+                let key = (slug.to_owned(), copy_index);
+                st.containers.remove(&key);
+                st.details.remove(&key);
+                Ok(())
+            })
+        }
+
+        fn remove_all_proxied<'a>(
+            &'a self,
+            held: &'a HeldSlug,
+            slug: &'a str,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<Vec<String>, ContainerError>> {
+            Box::pin(async move {
+                check_cancel(&cancel)?;
+                held.verify(slug)?;
+                let mut st = self.inner.lock().unwrap();
+                st.calls.push(format!(
+                    "session:{}:remove_all_proxied:{slug}",
+                    self.session_id
+                ));
+                if let Some(ref err) = st.fail_with {
+                    return Err(err.clone());
+                }
+                Ok(st.proxied_copies.remove(slug).unwrap_or_default())
             })
         }
     }

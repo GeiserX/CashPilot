@@ -101,6 +101,7 @@ pub struct DeviceLinkMeta {
 /// Catalog metadata supplied by Wave 1 crates (or tests) for `GetSettingsState`,
 /// `GetAppState`, and E14 notification bell checks.
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct CatalogEntryMeta {
     pub slug: String,
     pub name: String,
@@ -738,7 +739,7 @@ impl DesktopApp {
             let res = self
                 .engines
                 .pairing
-                .enrol(&req, current.as_ref(), cancel)
+                .enrol(&req, current.as_ref(), None, cancel)
                 .await
                 .map_err(|e| e.to_string())?;
             if !res.ok {
@@ -1478,10 +1479,7 @@ fn plan_settings_pairing(
     // With both an address and a key, delegate to PairingEnroller; never publish unconfirmed joins.
     if !effective_addr.is_empty() && !effective_key.is_empty() {
         return Ok(PairingPlan::Enrol {
-            req: JoinRequest {
-                url: effective_addr,
-                key: effective_key,
-            },
+            req: JoinRequest::new(effective_addr, effective_key),
             current: current_pairing,
         });
     }

@@ -52,14 +52,15 @@ pub use state::{
     RemindersView, RouteState,
 };
 pub use traits::{
-    BoxFuture, CatalogProvider, ContainerDetails, ContainerError, ContainerEvent, ContainerInfo,
-    ContainerRuntime, ContainerStats, DataMount, DeploySpec, EmptyCatalogProvider, FenceStatus,
-    Firewall, FirewallError, FirewallRuleGuard, FirewallRuleSpec, FirewallRuleState, JoinRequest,
-    JoinResult, Keychain, KeychainBackendAdapter, KeychainError, LanFence, MountSpec,
-    NoopSchedulerProvider, NoopUpstreamProvider, OsKeychainEngine, PairingEnroller, PairingError,
-    PortMapping, RegistrarError, RemovalPlan, RemoveOptions, RuntimeStatus, SchedulerProvider,
-    ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceStatus, ServiceTrigger,
-    UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
+    BoundContainerSession, BoxFuture, CatalogProvider, ContainerDetails, ContainerError,
+    ContainerEvent, ContainerInfo, ContainerRuntime, ContainerStats, DataMount, DeploySpec,
+    EmptyCatalogProvider, FenceStatus, Firewall, FirewallError, FirewallRuleGuard,
+    FirewallRuleSpec, FirewallRuleState, HeldSlug, JoinRequest, JoinResult, Keychain,
+    KeychainBackendAdapter, KeychainError, LanFence, MountSpec, NoopSchedulerProvider,
+    NoopUpstreamProvider, OsKeychainEngine, PairingEnroller, PairingError, PortMapping,
+    RegistrarError, RemovalPlan, RemoveOptions, RuntimeStatus, SchedulerProvider,
+    ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceStatus, ServiceTrigger, SlugLocker,
+    SlugReleaseGuard, UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
     UnavailablePairingEnroller, UnavailableServiceRegistrar, UpstreamProvider,
 };
 #[cfg(any(test, feature = "fakes"))]

@@ -6,31 +6,74 @@
 
 use crate::traits::BoxFuture;
 use cashpilot_desktop_runtime::config::Pairing;
+use serde::{Deserialize, Serialize};
 use std::fmt;
 use tokio_util::sync::CancellationToken;
 
-/// Request to enrol this desktop node with an upstream CashPilot fleet server.
-/// Custom `Debug` redacts `key` so enrolment tokens are never printed.
-#[derive(Clone, PartialEq, Eq)]
+/// Request to enrol this desktop node with an upstream CashPilot fleet server
+/// (mirrors Go `JoinRequest`, `mode.go:157-161`).
+/// Custom `Debug` redacts `block` and `key` so enrolment tokens are never printed.
+#[derive(Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct JoinRequest {
+    /// Pasted "Add a box" block, if supplied instead of separate `url` + `key`.
+    pub block: String,
     pub url: String,
     pub key: String,
+}
+
+impl JoinRequest {
+    pub fn new(url: impl Into<String>, key: impl Into<String>) -> Self {
+        Self {
+            block: String::new(),
+            url: url.into(),
+            key: key.into(),
+        }
+    }
+
+    pub fn from_block(block: impl Into<String>) -> Self {
+        Self {
+            block: block.into(),
+            url: String::new(),
+            key: String::new(),
+        }
+    }
 }
 
 impl fmt::Debug for JoinRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("JoinRequest")
+            .field("block", &"<hidden>")
             .field("url", &self.url)
             .field("key", &"<hidden>")
             .finish()
     }
 }
 
-/// Outcome returned by [`PairingEnroller::enrol`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Outcome returned by [`PairingEnroller::enrol`] (mirrors Go `JoinResult`, `mode.go:165-183`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct JoinResult {
     pub ok: bool,
+    #[serde(default)]
+    pub code: String,
+    #[serde(default)]
     pub message: String,
+    #[serde(default)]
+    pub server_url: String,
+    #[serde(default)]
+    pub server_host: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub worker_id: i64,
+    #[serde(default)]
+    pub hub_was_on: bool,
+    #[serde(default)]
+    pub hub_devices: Vec<String>,
+    #[serde(default)]
+    pub server_commands_on: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,11 +96,15 @@ impl fmt::Display for PairingError {
 impl std::error::Error for PairingError {}
 
 /// Async, cancellable engine trait for upstream fleet enrolment (B19e).
+///
+/// `worker` mirrors Go `enrolPairing`'s fourth argument (`mode.go:209`): an existing
+/// worker key presented during upgrade carry-over in place of the shared enrolment key.
 pub trait PairingEnroller: Send + Sync {
     fn enrol<'a>(
         &'a self,
         req: &'a JoinRequest,
         current: Option<&'a Pairing>,
+        worker: Option<&'a str>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<JoinResult, PairingError>>;
 }
@@ -71,6 +118,7 @@ impl PairingEnroller for UnavailablePairingEnroller {
         &'a self,
         _req: &'a JoinRequest,
         _current: Option<&'a Pairing>,
+        _worker: Option<&'a str>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<JoinResult, PairingError>> {
         Box::pin(async move {
@@ -122,7 +170,7 @@ mod fake {
                 inner: Mutex::new(FakePairingState {
                     result: Ok(JoinResult {
                         ok: true,
-                        message: String::new(),
+                        ..JoinResult::default()
                     }),
                     calls: Vec::new(),
                 }),
@@ -148,6 +196,7 @@ mod fake {
             &'a self,
             req: &'a JoinRequest,
             _current: Option<&'a Pairing>,
+            worker: Option<&'a str>,
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<JoinResult, PairingError>> {
             Box::pin(async move {
@@ -158,7 +207,12 @@ mod fake {
                     .inner
                     .lock()
                     .map_err(|_| PairingError::Failed("pairing fake mutex poisoned".to_owned()))?;
-                st.calls.push(format!("enrol:{}", req.url));
+                let tag = if worker.is_some_and(|w| !w.is_empty()) {
+                    format!("enrol:{}:with-worker", req.url)
+                } else {
+                    format!("enrol:{}", req.url)
+                };
+                st.calls.push(tag);
                 st.result.clone()
             })
         }
