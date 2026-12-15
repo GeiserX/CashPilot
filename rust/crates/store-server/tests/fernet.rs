@@ -48,13 +48,21 @@ fn derived_fixture_key(seed: &str) -> String {
 
 fn decode_hex_bytes(chunks: &[String]) -> Vec<u8> {
     let joined: String = chunks.iter().map(String::as_str).collect();
-    joined
-        .as_bytes()
-        .as_chunks::<2>()
-        .0
+    let (pairs, remainder) = joined.as_bytes().as_chunks::<2>();
+    assert!(
+        remainder.is_empty(),
+        "vector hex must have an even number of digits, got trailing byte(s): {remainder:?}"
+    );
+    pairs
         .iter()
         .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
         .collect()
+}
+
+#[test]
+#[should_panic(expected = "even number of digits")]
+fn r1_n15_decode_hex_rejects_odd_digit_count() {
+    let _ = decode_hex_bytes(&["deadbee".to_owned()]);
 }
 
 fn decode_hex_string(chunks: &[String]) -> String {
@@ -637,8 +645,10 @@ fn cr3_accept_unreadable_still_inspects_db_before_minting_or_replacing_empty_key
         "empty-key refusal must give actionable message, got: {msg2}"
     );
     assert!(
-        !msg2.contains("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS"),
-        "empty-key refusal must NOT tell operator to set CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS, got: {msg2}"
+        msg2.contains(
+            "both delete the empty file and set CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS=true"
+        ) && msg2.contains("will not replace the empty file"),
+        "empty-key refusal must require both steps and clarify option alone will not replace empty file, got: {msg2}"
     );
     assert_eq!(fs::read_to_string(&key_file2).unwrap(), "");
 }
@@ -720,5 +730,170 @@ fn cr7_blob_enc_values_block_minting_and_participate_in_verify() {
             FernetError::MissingKeyForExistingCiphertexts { checked: 1, .. }
         ),
         "BLOB enc: in deployments.env_vars_encrypted must block minting, got {err2:?}"
+    );
+}
+
+/// R1-M4: If `CASHPILOT_ENCRYPTION_KEY_FILE` resolves through `<data_dir>/.fernet_key` to an
+/// external target (`/outside/configured.key -> /data/.fernet_key -> /outside/original.key`),
+/// `encryption_key_status` must NOT mark it removable or outside, and `remove_data_folder_key`
+/// must refuse so the next startup does not break.
+#[cfg(unix)]
+#[test]
+fn r1_m4_refuses_removing_data_key_when_external_key_symlinks_through_it() {
+    use std::os::unix::fs::symlink;
+
+    let root = tempdir().unwrap();
+    let data_dir = root.path().join("data");
+    let outside_dir = root.path().join("outside");
+    fs::create_dir(&data_dir).unwrap();
+    fs::create_dir(&outside_dir).unwrap();
+
+    let key = FernetKey::generate().unwrap();
+    let original_key = outside_dir.join("original.key");
+    fs::write(&original_key, key.as_base64()).unwrap();
+
+    let data_key = data_dir.join(FERNET_KEY_FILENAME);
+    symlink(&original_key, &data_key).unwrap();
+
+    let configured_key = outside_dir.join("configured.key");
+    symlink(&data_key, &configured_key).unwrap();
+
+    let db_path = data_dir.join(SERVER_DB_FILENAME);
+    let resolved = resolve_fernet_key_for_db(
+        &data_dir,
+        &db_path,
+        Some(&configured_key),
+        None,
+        false,
+        false,
+    )
+    .unwrap();
+    assert_eq!(resolved.source, KeySource::File);
+
+    let status = encryption_key_status(&resolved);
+    assert!(
+        !status.removable,
+        "data key used as symlink hop by configured external key must not be removable"
+    );
+    assert!(
+        !status.outside,
+        "external key that depends on data key hop must not report outside: true"
+    );
+    assert!(matches!(
+        remove_data_folder_key(&resolved),
+        Err(FernetError::KeyNotRemovable)
+    ));
+    assert!(
+        fs::symlink_metadata(&data_key).is_ok(),
+        "data key symlink must still exist"
+    );
+    // Next startup using configured_key must still succeed
+    let resolved2 = resolve_fernet_key_for_db(
+        &data_dir,
+        &db_path,
+        Some(&configured_key),
+        None,
+        false,
+        false,
+    )
+    .unwrap();
+    assert_eq!(resolved2.key, key);
+}
+
+/// R1-M5: When the data directory cannot be scanned (e.g. mode 0300), `encryption_key_status`
+/// must not claim `outside: true`, and `remove_data_folder_key` must unlink `.fernet_key`,
+/// report incomplete cleanup, and allow retry after permissions are restored.
+#[cfg(unix)]
+#[test]
+fn r1_m5_unscannable_data_dir_not_outside_and_reports_incomplete_cleanup() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tempdir().unwrap();
+    let data_dir = root.path().join("data");
+    let outside_dir = root.path().join("outside");
+    fs::create_dir(&data_dir).unwrap();
+    fs::create_dir(&outside_dir).unwrap();
+
+    let key = FernetKey::generate().unwrap();
+    let ext_key = outside_dir.join("external.key");
+    let data_key = data_dir.join(FERNET_KEY_FILENAME);
+    let staging_copy = data_dir.join(format!("{FERNET_KEY_FILENAME}.tmp.99999.deadbeef"));
+    fs::write(&ext_key, key.as_base64()).unwrap();
+    fs::write(&data_key, key.as_base64()).unwrap();
+    fs::write(&staging_copy, key.as_base64()).unwrap();
+
+    let db_path = data_dir.join(SERVER_DB_FILENAME);
+    let resolved =
+        resolve_fernet_key_for_db(&data_dir, &db_path, Some(&ext_key), None, false, false).unwrap();
+
+    fs::set_permissions(&data_dir, fs::Permissions::from_mode(0o300)).unwrap();
+    if fs::read_dir(&data_dir).is_ok() {
+        // Running as root: chmod 0300 does not block read_dir
+        let _ = fs::set_permissions(&data_dir, fs::Permissions::from_mode(0o700));
+        return;
+    }
+
+    // Attempt 1 under 0300: unlinks .fernet_key, fails to scan for staging copy -> KeyRemoveFailed
+    let err = remove_data_folder_key(&resolved).unwrap_err();
+    assert!(
+        matches!(err, FernetError::KeyRemoveFailed { .. }),
+        "expected KeyRemoveFailed when data dir cannot be scanned, got {err:?}"
+    );
+    assert!(
+        !data_key.exists(),
+        ".fernet_key itself should have been unlinked"
+    );
+
+    // Status while still 0300 must NOT claim outside: true, and must remain removable for retry
+    let st_0300 = encryption_key_status(&resolved);
+    assert!(
+        !st_0300.outside,
+        "must not report outside: true when data dir cannot be scanned"
+    );
+    assert!(
+        st_0300.removable,
+        "must remain removable so operator can fix permissions and retry cleanup"
+    );
+
+    // Restore permissions and retry cleanup
+    fs::set_permissions(&data_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    remove_data_folder_key(&resolved).expect("retry cleanup must succeed after chmod 0700");
+    assert!(
+        !staging_copy.exists(),
+        "staging copy must be removed on retry"
+    );
+    let st_after = encryption_key_status(&resolved);
+    assert!(st_after.outside);
+    assert!(!st_after.removable);
+}
+
+/// R1-N12: `EmptyDataKeyForExistingCiphertexts` error message must keep restoring the original
+/// key first and clearly state BOTH steps (deleting the empty file AND setting
+/// `CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS=true`) to start without the original key.
+#[test]
+fn r1_n12_empty_data_key_error_states_both_abandonment_steps() {
+    let dir = tempdir().unwrap();
+    let data_key = dir.path().join(FERNET_KEY_FILENAME);
+    let err = FernetError::EmptyDataKeyForExistingCiphertexts {
+        checked: 2,
+        data_key_path: data_key,
+    };
+    let msg = err.to_string();
+    let restore_pos = msg
+        .find("restore the original key")
+        .expect("must instruct restoring the original key first");
+    let delete_pos = msg
+        .find("delete the empty file")
+        .expect("must instruct deleting the empty file");
+    let opt_in_pos = msg
+        .find("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS=true")
+        .expect("must instruct setting CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS=true");
+    assert!(
+        restore_pos < delete_pos && restore_pos < opt_in_pos,
+        "restore instruction must come first: {msg}"
+    );
+    assert!(
+        msg.contains("will not replace the empty file"),
+        "must clarify that the option alone does not replace the empty file: {msg}"
     );
 }

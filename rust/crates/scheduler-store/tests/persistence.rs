@@ -1,7 +1,7 @@
 use cashpilot_scheduler::{Action, Clock, Config, Job, Outcome, Restored, Scheduler};
 use cashpilot_scheduler_runtime::{Failed, Stamp, Stamps};
 use cashpilot_scheduler_store::start;
-use cashpilot_store_server::{CredentialMigration::SkipForCompatibility, migrate};
+use cashpilot_store_server::{CredentialMigration::SkipForCompatibility, migrate, upgrade_to_v4};
 use rusqlite::{Connection, functions::FunctionFlags};
 use std::sync::mpsc::sync_channel;
 use std::task::{Context, Waker};
@@ -224,4 +224,28 @@ fn accepts_schema_22_and_v4_schema_23() {
         let (_stamps, worker) = start(db).unwrap();
         worker.shutdown().unwrap();
     }
+}
+
+#[test]
+fn round_trips_scheduler_state_on_v4_upgraded_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("upgraded.db");
+    let report = upgrade_to_v4(&path).unwrap();
+    assert_eq!(report.current_version, 23);
+
+    let rt = Builder::new_current_thread().build().unwrap();
+    let db = Connection::open(&path).unwrap();
+    let (stamps, worker) = start(db).unwrap();
+    let (mut scheduler, _) = startup(WALL, Restored::default());
+    let Action::BeginCollection(run) = scheduler.collect_now(Clock::default())[0] else {
+        panic!("expected BeginCollection action");
+    };
+    rt.block_on(stamps.save(Stamp::Attempt(run))).unwrap();
+    rt.block_on(stamps.save(Stamp::Success)).unwrap();
+    rt.block_on(stamps.save(Stamp::Vacuum(WALL))).unwrap();
+    worker.shutdown().unwrap();
+
+    let restored = restore(Connection::open(&path).unwrap());
+    assert_eq!(restored.last_collection_attempt, Some(true));
+    assert!(restored.last_vacuum_at.is_some());
 }

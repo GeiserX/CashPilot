@@ -12,10 +12,11 @@
 //! All key file reads go through `cashpilot_config::secrets::read_key_file`.
 //! Key material never prints in `Debug`, `Display`, or error messages.
 
+use std::collections::VecDeque;
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use aes::Aes128;
@@ -171,8 +172,9 @@ impl fmt::Display for FernetError {
             } => write!(
                 f,
                 "{} exists but is empty while the database already holds {checked} encrypted \
-                 credential(s); restore the original key, or delete the empty file to accept that \
-                 the old credentials are lost",
+                 credential(s); restore the original key, or to abandon the old credentials, \
+                 both delete the empty file and set CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS=true \
+                 (setting the option alone will not replace the empty file)",
                 data_key_path.display()
             ),
             Self::DatabaseCheckFailed { sqlite } => write!(
@@ -480,7 +482,7 @@ pub fn encryption_key_status(resolved: &ResolvedKey) -> EncryptionKeyStatus {
             (Ok(ext_c), Ok(par_c)) => ext_c.starts_with(&par_c),
             _ => true,
         };
-        if !file_inside {
+        if !file_inside && !path_depends_on_entry(ext_path, &resolved.data_key_path) {
             file_outside = read_key_file(ext_path)
                 .ok()
                 .and_then(|s| FernetKey::from_base64(&s).ok())
@@ -495,7 +497,9 @@ pub fn encryption_key_status(resolved: &ResolvedKey) -> EncryptionKeyStatus {
     let outside = (file_outside || reported_source == KeySource::Env)
         && data_copy == DataKeyCopy::None
         && !has_leftover_tmp;
-    let removable = data_copy == DataKeyCopy::Same && (file_outside || env_same);
+    let removable = (data_copy == DataKeyCopy::Same
+        || (data_copy == DataKeyCopy::None && has_leftover_tmp))
+        && (file_outside || env_same);
     EncryptionKeyStatus {
         source: reported_source,
         file: if reported_source == KeySource::File {
@@ -512,6 +516,98 @@ pub fn encryption_key_status(resolved: &ResolvedKey) -> EncryptionKeyStatus {
     }
 }
 
+/// Returns `true` if resolving `path` (following directory and file symlinks step by step)
+/// traverses `forbidden_entry`, or if resolution cannot be verified. Used so `remove_data_folder_key`
+/// never deletes `<data_dir>/.fernet_key` while `CASHPILOT_ENCRYPTION_KEY_FILE` still depends on it.
+fn path_depends_on_entry(path: &Path, forbidden_entry: &Path) -> bool {
+    const MAX_SYMLINK_HOPS: usize = 64;
+
+    let Some(forbidden_parent) = forbidden_entry.parent() else {
+        return true;
+    };
+    let Ok(forbidden_parent_canon) = fs::canonicalize(forbidden_parent) else {
+        return true;
+    };
+    let Some(forbidden_name) = forbidden_entry.file_name() else {
+        return true;
+    };
+
+    let start = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        let Ok(cwd) = std::env::current_dir() else {
+            return true;
+        };
+        cwd.join(path)
+    };
+
+    let mut resolved = PathBuf::new();
+
+    #[derive(Clone)]
+    enum Step {
+        Prefix(std::ffi::OsString),
+        Root,
+        Parent,
+        Normal(std::ffi::OsString),
+    }
+
+    let push_front_path = |steps: &mut VecDeque<Step>, p: &Path| {
+        let mut items = Vec::new();
+        for comp in p.components() {
+            match comp {
+                Component::Prefix(pre) => items.push(Step::Prefix(pre.as_os_str().to_os_string())),
+                Component::RootDir => items.push(Step::Root),
+                Component::CurDir => {}
+                Component::ParentDir => items.push(Step::Parent),
+                Component::Normal(s) => items.push(Step::Normal(s.to_os_string())),
+            }
+        }
+        for item in items.into_iter().rev() {
+            steps.push_front(item);
+        }
+    };
+
+    let mut steps: VecDeque<Step> = VecDeque::new();
+    push_front_path(&mut steps, &start);
+    let mut hops = 0usize;
+
+    while let Some(step) = steps.pop_front() {
+        match step {
+            Step::Prefix(pre) => resolved.push(pre),
+            Step::Root => resolved.push(Path::new(std::path::MAIN_SEPARATOR_STR)),
+            Step::Parent => {
+                resolved.pop();
+            }
+            Step::Normal(name) => {
+                if resolved == forbidden_parent_canon && name.as_os_str() == forbidden_name {
+                    return true;
+                }
+                let next = resolved.join(&name);
+                match fs::symlink_metadata(&next) {
+                    Ok(meta) if meta.file_type().is_symlink() => {
+                        hops += 1;
+                        if hops > MAX_SYMLINK_HOPS {
+                            return true;
+                        }
+                        let Ok(target) = fs::read_link(&next) else {
+                            return true;
+                        };
+                        if target.is_absolute() {
+                            resolved.clear();
+                        }
+                        push_front_path(&mut steps, &target);
+                    }
+                    Ok(_) => {
+                        resolved = next;
+                    }
+                    Err(_) => return true,
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Expose the active key string for explicit owner reveal (callers audit first and never log).
 pub fn encryption_key_value(resolved: &ResolvedKey) -> &str {
     resolved.key.as_base64()
@@ -520,14 +616,23 @@ pub fn encryption_key_value(resolved: &ResolvedKey) -> &str {
 /// Remove `<data_dir>/.fernet_key` once an external copy (external file or equal env var) is verified
 /// by re-reading at removal time (`app/database.py:490-501`).
 pub fn remove_data_folder_key(resolved: &ResolvedKey) -> Result<(), FernetError> {
-    if !encryption_key_status(resolved).removable {
+    let status = encryption_key_status(resolved);
+    if !status.removable {
         return Err(FernetError::KeyNotRemovable);
     }
-    fs::remove_file(&resolved.data_key_path).map_err(|e| FernetError::KeyRemoveFailed {
-        reason: e.kind().to_string(),
-    })?;
+    if status.data_copy != DataKeyCopy::None {
+        match fs::remove_file(&resolved.data_key_path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(FernetError::KeyRemoveFailed {
+                    reason: e.kind().to_string(),
+                });
+            }
+        }
+    }
     if let Some(parent) = resolved.data_key_path.parent() {
-        cleanup_temp_key_files(parent);
+        cleanup_temp_key_files(parent).map_err(|reason| FernetError::KeyRemoveFailed { reason })?;
     }
     Ok(())
 }
@@ -645,14 +750,10 @@ fn resolve_fernet_key_for_db_inner(
                         .to_owned(),
                 );
             }
-            // CR4 retry (Item 2): Best-effort parent-dir sync when loading an existing `.fernet_key`
-            // so a retry after an earlier dir-sync failure confirms durability. Do NOT hard-fail if
-            // the directory cannot be opened for reading (e.g. mode 0300 or restricted mounts):
-            // existing deployments must keep starting, as they do on 3.x.
-            if let Err(reason) = sync_parent_dir_with_fault(data_dir, fault) {
-                eprintln!("cashpilot-store-server: warning: {reason}");
-                warnings.push(reason);
-            }
+            // CR4 retry (Item 2) / R1-N13: Best-effort parent-dir sync when loading an existing
+            // `.fernet_key` so a retry after an earlier dir-sync failure confirms durability.
+            // Use a non-panicking stderr write so a broken stderr cannot interrupt startup.
+            warn_if_existing_dir_sync_fails(data_dir, &mut warnings, fault);
             return Ok(ResolvedKey {
                 key,
                 source: KeySource::Data,
@@ -764,6 +865,8 @@ fn persist_or_load_minted_key_inner(
                                 reason: "not a valid Fernet key".to_owned(),
                             }
                         })?;
+                        let parent = data_key_path.parent().unwrap_or_else(|| Path::new("."));
+                        warn_if_existing_dir_sync_fails(parent, &mut warnings, fault);
                         return Ok(ResolvedKey {
                             key: existing,
                             source: KeySource::Data,
@@ -781,6 +884,8 @@ fn persist_or_load_minted_key_inner(
                 FernetKey::from_base64(trimmed).map_err(|_| FernetError::DataKeyUnusable {
                     reason: "not a valid Fernet key".to_owned(),
                 })?;
+            let parent = data_key_path.parent().unwrap_or_else(|| Path::new("."));
+            warn_if_existing_dir_sync_fails(parent, &mut warnings, fault);
             Ok(ResolvedKey {
                 key: existing,
                 source: KeySource::Data,
@@ -791,7 +896,7 @@ fn persist_or_load_minted_key_inner(
                 env_key_matches: false,
             })
         }
-        Err(_reason) if allow_ephemeral => {
+        Err(WriteKeyError::BeforePublish(_reason)) if allow_ephemeral => {
             warnings.push(
                 "Running with an ephemeral credential-encryption key because CASHPILOT_ALLOW_EPHEMERAL_KEY is set."
                     .to_owned(),
@@ -806,7 +911,21 @@ fn persist_or_load_minted_key_inner(
                 env_key_matches: false,
             })
         }
-        Err(reason) => Err(FernetError::KeyPersistFailed { reason }),
+        Err(WriteKeyError::BeforePublish(reason) | WriteKeyError::AfterPublishDirSync(reason)) => {
+            Err(FernetError::KeyPersistFailed { reason })
+        }
+    }
+}
+
+fn warn_if_existing_dir_sync_fails(
+    parent: &Path,
+    warnings: &mut Vec<String>,
+    #[cfg(feature = "fault-injection")] fault: Option<KeyPublishFault>,
+    #[cfg(not(feature = "fault-injection"))] fault: Option<()>,
+) {
+    if let Err(reason) = sync_parent_dir_with_fault(parent, fault) {
+        warnings.push(reason.clone());
+        let _ = writeln!(io::stderr(), "cashpilot-store-server: warning: {reason}");
     }
 }
 
@@ -814,6 +933,37 @@ fn persist_or_load_minted_key_inner(
 enum WriteKeyOutcome {
     Written,
     AlreadyExists,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum WriteKeyError {
+    BeforePublish(String),
+    AfterPublishDirSync(String),
+}
+
+impl WriteKeyError {
+    fn as_str(&self) -> &str {
+        match self {
+            Self::BeforePublish(msg) | Self::AfterPublishDirSync(msg) => msg,
+        }
+    }
+
+    fn into_message(self) -> String {
+        match self {
+            Self::BeforePublish(msg) | Self::AfterPublishDirSync(msg) => msg,
+        }
+    }
+
+    #[cfg(test)]
+    fn contains(&self, pat: &str) -> bool {
+        self.as_str().contains(pat)
+    }
+}
+
+impl fmt::Display for WriteKeyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 fn random_tmp_key_path(parent: &Path) -> Result<PathBuf, String> {
@@ -848,33 +998,84 @@ pub enum KeyPublishFault {
 
 fn has_temp_key_files(dir: &Path) -> bool {
     let prefix = format!("{FERNET_KEY_FILENAME}.tmp.");
-    let Ok(entries) = fs::read_dir(dir) else {
-        return false;
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return false,
+        // R1-M5: If the directory cannot be scanned (e.g. mode 0300), treat staging copies as
+        // unknown rather than absent so status never reports `outside: true` prematurely.
+        Err(_) => return true,
     };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        if name.to_string_lossy().starts_with(&prefix)
-            && entry.file_type().is_ok_and(|ft| ft.is_file())
-        {
+    for entry in entries {
+        let Ok(entry) = entry else {
             return true;
+        };
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with(&prefix) {
+            match entry.file_type() {
+                Ok(ft) if ft.is_file() => return true,
+                Ok(_) => {}
+                Err(_) => return true,
+            }
         }
     }
     false
 }
 
-fn cleanup_temp_key_files(dir: &Path) {
+fn cleanup_temp_key_files(dir: &Path) -> Result<(), String> {
     let prefix = format!("{FERNET_KEY_FILENAME}.tmp.");
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => {
+            return Err(format!(
+                "could not scan {} for leftover staging key files ({}); fix directory permissions and retry cleanup",
+                dir.display(),
+                e.kind()
+            ));
+        }
     };
     let mut removed = false;
-    for entry in entries.flatten() {
+    let mut first_err: Option<String> = None;
+    for entry in entries {
+        let entry = match entry {
+            Ok(e) => e,
+            Err(e) => {
+                first_err.get_or_insert_with(|| {
+                    format!("could not read entry in {} ({})", dir.display(), e.kind())
+                });
+                continue;
+            }
+        };
         let name = entry.file_name();
-        if name.to_string_lossy().starts_with(&prefix)
-            && entry.file_type().is_ok_and(|ft| ft.is_file())
-            && fs::remove_file(entry.path()).is_ok()
-        {
-            removed = true;
+        if name.to_string_lossy().starts_with(&prefix) {
+            let is_file = match entry.file_type() {
+                Ok(ft) => ft.is_file(),
+                Err(e) => {
+                    first_err.get_or_insert_with(|| {
+                        format!(
+                            "could not inspect staging key file in {} ({})",
+                            dir.display(),
+                            e.kind()
+                        )
+                    });
+                    continue;
+                }
+            };
+            if is_file {
+                match fs::remove_file(entry.path()) {
+                    Ok(()) => removed = true,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => {
+                        first_err.get_or_insert_with(|| {
+                            format!(
+                                "could not remove staging key file in {} ({})",
+                                dir.display(),
+                                e.kind()
+                            )
+                        });
+                    }
+                }
+            }
         }
     }
     #[cfg(unix)]
@@ -883,6 +1084,10 @@ fn cleanup_temp_key_files(dir: &Path) {
     }
     #[cfg(not(unix))]
     let _ = removed;
+    if let Some(reason) = first_err {
+        return Err(reason);
+    }
+    Ok(())
 }
 
 fn write_synced_temp_key(parent: &Path, encoded: &str) -> Result<PathBuf, String> {
@@ -940,7 +1145,7 @@ fn write_synced_temp_key(parent: &Path, encoded: &str) -> Result<PathBuf, String
 /// Never creates the final `.fernet_key` name before the complete key is fsynced.
 #[cfg(test)]
 fn write_key_file(path: &Path, encoded: &str) -> Result<WriteKeyOutcome, String> {
-    write_key_file_inner(path, encoded, None, None)
+    write_key_file_inner(path, encoded, None, None).map_err(WriteKeyError::into_message)
 }
 
 #[cfg(feature = "fault-injection")]
@@ -950,7 +1155,9 @@ pub(crate) fn write_key_file_with_fault(
     encoded: &str,
     fault: Option<KeyPublishFault>,
 ) -> Result<(), String> {
-    write_key_file_inner(path, encoded, None, fault).map(|_| ())
+    write_key_file_inner(path, encoded, None, fault)
+        .map(|_| ())
+        .map_err(WriteKeyError::into_message)
 }
 
 /// CR-4: Fsync the parent directory on Unix and propagate open/sync failures so we never report
@@ -998,13 +1205,13 @@ fn write_key_file_inner(
     held_lock: Option<&fs::File>,
     #[cfg(feature = "fault-injection")] fault: Option<KeyPublishFault>,
     #[cfg(not(feature = "fault-injection"))] fault: Option<()>,
-) -> Result<WriteKeyOutcome, String> {
+) -> Result<WriteKeyOutcome, WriteKeyError> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let tmp_path = write_synced_temp_key(parent, encoded).map_err(|reason| {
-        format!(
+        WriteKeyError::BeforePublish(format!(
             "failed to stage key file {} ({reason}): check directory permissions",
             path.display()
-        )
+        ))
     })?;
 
     #[cfg(feature = "fault-injection")]
@@ -1027,7 +1234,8 @@ fn write_key_file_inner(
                 return Ok(WriteKeyOutcome::Written);
             }
             let _ = fs::remove_file(&tmp_path);
-            sync_parent_dir_with_fault(parent, fault)?;
+            sync_parent_dir_with_fault(parent, fault)
+                .map_err(WriteKeyError::AfterPublishDirSync)?;
             Ok(WriteKeyOutcome::Written)
         }
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
@@ -1051,10 +1259,10 @@ fn write_key_file_inner(
                     Ok(l) => Some(l),
                     Err(lock_err) => {
                         let _ = fs::remove_file(&tmp_path);
-                        return Err(format!(
+                        return Err(WriteKeyError::BeforePublish(format!(
                             "failed to publish key file {} after hard-link fallback ({lock_err})",
                             path.display()
-                        ));
+                        )));
                     }
                 }
             };
@@ -1066,22 +1274,23 @@ fn write_key_file_inner(
                 Err(meta_err) if meta_err.kind() == io::ErrorKind::NotFound => {
                     if let Err(rename_err) = fs::rename(&tmp_path, path) {
                         let _ = fs::remove_file(&tmp_path);
-                        return Err(format!(
+                        return Err(WriteKeyError::BeforePublish(format!(
                             "failed to publish key file {} via no-replace rename ({}): check directory permissions",
                             path.display(),
                             rename_err.kind()
-                        ));
+                        )));
                     }
-                    sync_parent_dir_with_fault(parent, fault)?;
+                    sync_parent_dir_with_fault(parent, fault)
+                        .map_err(WriteKeyError::AfterPublishDirSync)?;
                     Ok(WriteKeyOutcome::Written)
                 }
                 Err(meta_err) => {
                     let _ = fs::remove_file(&tmp_path);
-                    Err(format!(
+                    Err(WriteKeyError::BeforePublish(format!(
                         "failed to inspect key file {} ({}): check directory permissions",
                         path.display(),
                         meta_err.kind()
-                    ))
+                    )))
                 }
             }
         }
@@ -1089,11 +1298,11 @@ fn write_key_file_inner(
         // actionable error naming the target path.
         Err(err) => {
             let _ = fs::remove_file(&tmp_path);
-            Err(format!(
+            Err(WriteKeyError::BeforePublish(format!(
                 "failed to publish key file {} ({}): check directory permissions and filesystem support",
                 path.display(),
                 err.kind()
-            ))
+            )))
         }
     }
 }
@@ -1135,7 +1344,8 @@ fn replace_empty_key_file_inner(
         Ok(_) => {}
         Err(cashpilot_config::secrets::FileError::Io(io::ErrorKind::NotFound)) => {
             // Another process unlinked the empty file; publish with no-clobber while keeping our lock.
-            return write_key_file_inner(path, encoded, Some(&lock), fault);
+            return write_key_file_inner(path, encoded, Some(&lock), fault)
+                .map_err(WriteKeyError::into_message);
         }
         Err(_) => {
             return Err(format!(
@@ -1678,5 +1888,135 @@ mod tests {
             key.as_base64(),
             "visible replaced key must be preserved on disk for retry"
         );
+    }
+
+    /// R1-M6: Both `AlreadyExists` reload branches must check directory durability and record a
+    /// warning when directory sync fails (instead of silently returning a persistent key).
+    #[cfg(unix)]
+    #[test]
+    fn r1_m6_concurrent_winner_reload_checks_dir_sync_and_warns() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("restricted");
+        fs::create_dir(&sub).unwrap();
+        let data_key = sub.join(FERNET_KEY_FILENAME);
+        let winner_key = FernetKey::generate().unwrap();
+        let loser_key = FernetKey::generate().unwrap();
+        fs::write(&data_key, winner_key.as_base64()).unwrap();
+
+        fs::set_permissions(&sub, fs::Permissions::from_mode(0o300)).unwrap();
+        if fs::File::open(&sub).is_ok() {
+            let _ = fs::set_permissions(&sub, fs::Permissions::from_mode(0o700));
+            return;
+        }
+
+        let resolved = persist_or_load_minted_key_inner(
+            data_key.clone(),
+            loser_key,
+            false,
+            0,
+            Vec::new(),
+            None,
+        );
+        let _ = fs::set_permissions(&sub, fs::Permissions::from_mode(0o700));
+
+        let resolved = resolved.expect("concurrent winner reload must succeed with warning");
+        assert_eq!(resolved.source, KeySource::Data);
+        assert_eq!(resolved.key, winner_key);
+        assert!(
+            resolved
+                .warnings
+                .iter()
+                .any(|w| w.contains(&sub.display().to_string())
+                    && !w.contains(winner_key.as_base64())),
+            "concurrent winner reload must warn on dir-sync failure, got {:?}",
+            resolved.warnings
+        );
+    }
+
+    /// R1-M7: When key publication succeeds (file is visible on disk) and only parent directory
+    /// sync fails, `allow_ephemeral=true` must NOT fall back to an ephemeral key; it must return
+    /// `KeyPersistFailed` and preserve the published key for retry. Pre-publication failures still
+    /// fall back to ephemeral when `allow_ephemeral=true`.
+    #[cfg(unix)]
+    #[test]
+    fn r1_m7_dir_sync_failure_after_publish_does_not_fallback_to_ephemeral() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("restricted");
+        fs::create_dir(&sub).unwrap();
+        let data_key = sub.join(FERNET_KEY_FILENAME);
+        let key = FernetKey::generate().unwrap();
+
+        fs::set_permissions(&sub, fs::Permissions::from_mode(0o300)).unwrap();
+        if fs::File::open(&sub).is_ok() {
+            let _ = fs::set_permissions(&sub, fs::Permissions::from_mode(0o700));
+            return;
+        }
+
+        let res = persist_or_load_minted_key_inner(
+            data_key.clone(),
+            key.clone(),
+            true,
+            0,
+            Vec::new(),
+            None,
+        );
+        let _ = fs::set_permissions(&sub, fs::Permissions::from_mode(0o700));
+
+        assert!(
+            matches!(res, Err(FernetError::KeyPersistFailed { .. })),
+            "post-publication dir-sync failure must return KeyPersistFailed even with allow_ephemeral=true, got {res:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(&data_key).unwrap(),
+            key.as_base64(),
+            "published key file must be preserved on disk for retry"
+        );
+
+        // Pre-publication failure (read-only directory) with allow_ephemeral=true still falls back
+        let ro_sub = dir.path().join("readonly");
+        fs::create_dir(&ro_sub).unwrap();
+        let ro_key_path = ro_sub.join(FERNET_KEY_FILENAME);
+        fs::set_permissions(&ro_sub, fs::Permissions::from_mode(0o500)).unwrap();
+        let ro_res =
+            persist_or_load_minted_key_inner(ro_key_path.clone(), key, true, 0, Vec::new(), None);
+        let _ = fs::set_permissions(&ro_sub, fs::Permissions::from_mode(0o700));
+        let ro_resolved =
+            ro_res.expect("pre-publication failure with allow_ephemeral=true must fall back");
+        assert!(ro_resolved.ephemeral);
+        assert!(!ro_key_path.exists());
+    }
+
+    /// R1-N13: Existing-key dir-sync failure records warning in `ResolvedKey.warnings` and returns
+    /// the key using a non-panicking diagnostic write.
+    #[cfg(unix)]
+    #[test]
+    fn r1_n13_existing_key_dir_sync_warning_survives_broken_stderr() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("restricted");
+        fs::create_dir(&sub).unwrap();
+        let data_key = sub.join(FERNET_KEY_FILENAME);
+        let db_path = sub.join("cashpilot.db");
+        let key = FernetKey::generate().unwrap();
+        fs::write(&data_key, key.as_base64()).unwrap();
+
+        fs::set_permissions(&sub, fs::Permissions::from_mode(0o300)).unwrap();
+        if fs::File::open(&sub).is_ok() {
+            let _ = fs::set_permissions(&sub, fs::Permissions::from_mode(0o700));
+            return;
+        }
+
+        let resolved = resolve_fernet_key_for_db(&sub, &db_path, None, None, false, false);
+        let _ = fs::set_permissions(&sub, fs::Permissions::from_mode(0o700));
+
+        let resolved = resolved.expect("existing key load must succeed when dir sync fails");
+        assert_eq!(resolved.source, KeySource::Data);
+        assert_eq!(resolved.key, key);
+        assert!(!resolved.warnings.is_empty());
     }
 }

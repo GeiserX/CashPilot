@@ -18,7 +18,6 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -151,41 +150,53 @@ os._exit(0)
 
 
 def build_for_ref(repo: Path, ref: str, tag_label: str, out_db: Path, key_str: str) -> None:
-    tmp_root = Path(tempfile.mkdtemp(prefix=f"cp-fixture-{tag_label}-"))
-    wt_dir = tmp_root / "wt"
-    data_dir = tmp_root / "data"
-    data_dir.mkdir()
-    with tempfile.NamedTemporaryFile(
-        dir=out_db.parent,
-        prefix=f".{out_db.name}.tmp.",
-        delete=False,
-    ) as tmp_db_handle:
-        tmp_db = Path(tmp_db_handle.name)
-    try:
-        subprocess.run(
-            ["git", "-C", str(repo), "worktree", "add", "--detach", str(wt_dir), ref],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-        )
-        subprocess.run(
-            [sys.executable, "-c", SEED_SCRIPT, tag_label, str(wt_dir), str(data_dir), str(tmp_db), key_str],
-            check=True,
-            timeout=60,
-        )
-        tmp_db.replace(out_db)
-    except BaseException:
-        if tmp_db.exists():
-            tmp_db.unlink()
-        raise
-    finally:
-        subprocess.run(
-            ["git", "-C", str(repo), "worktree", "remove", "--force", str(wt_dir)],
-            check=False,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        shutil.rmtree(tmp_root, ignore_errors=True)
+    with tempfile.TemporaryDirectory(prefix=f"cp-fixture-{tag_label}-") as tmp_root_str:
+        tmp_root = Path(tmp_root_str)
+        wt_dir = tmp_root / "wt"
+        data_dir = tmp_root / "data"
+        data_dir.mkdir()
+        with tempfile.NamedTemporaryFile(
+            dir=out_db.parent,
+            prefix=f".{out_db.name}.tmp.",
+            delete=False,
+        ) as tmp_db_handle:
+            tmp_db = Path(tmp_db_handle.name)
+        worktree_added = False
+        try:
+            subprocess.run(
+                ["git", "-C", str(repo), "worktree", "add", "--detach", str(wt_dir), ref],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+            )
+            worktree_added = True
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    SEED_SCRIPT,
+                    tag_label,
+                    str(wt_dir),
+                    str(data_dir),
+                    str(tmp_db),
+                    key_str,
+                ],
+                check=True,
+                timeout=60,
+            )
+            tmp_db.replace(out_db)
+        except BaseException:
+            if tmp_db.exists():
+                tmp_db.unlink()
+            raise
+        finally:
+            if worktree_added:
+                subprocess.run(
+                    ["git", "-C", str(repo), "worktree", "remove", "--force", str(wt_dir)],
+                    check=False,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
 
 
 def main() -> None:

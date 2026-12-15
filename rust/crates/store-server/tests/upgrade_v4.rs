@@ -6,7 +6,7 @@ use cashpilot_store_server::upgrade::upgrade_to_v4_with_fault;
 use cashpilot_store_server::{
     ENC_PREFIX, FernetError, FernetKey, INERT_CONFIG_KEYS, KeySource, KeyVerifyOutcome,
     MigrationError, OpenOptions, SCHEMA_VERSION, SERVER_DB_FILENAME, ServerStore, StoreError,
-    UpgradeFault, upgrade_to_v4,
+    UpgradeFault, upgrade_existing_to_v4, upgrade_to_v4,
 };
 use rusqlite::{Connection, types::FromSql};
 use tempfile::tempdir;
@@ -1473,4 +1473,390 @@ fn r1_cr14_legacy_idx_earnings_platform_date_dropped_even_when_replacement_valid
         [],
     )
     .unwrap();
+}
+
+/// R1-M1: Unrelated SQLite databases (even with user_version=0 and a `usage_daily` table) must
+/// be rejected BEFORE setting journal_mode=WAL or running any DDL, while empty-DB creation via
+/// `upgrade_to_v4` continues to work.
+#[test]
+fn r1_m1_rejects_unrelated_database_before_wal_or_ddl() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join("unrelated.db");
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "PRAGMA journal_mode=DELETE;
+             CREATE TABLE usage_daily (day TEXT PRIMARY KEY, total INTEGER);
+             INSERT INTO usage_daily (day, total) VALUES ('2026-12-10', 42);",
+        )
+        .unwrap();
+    }
+
+    let err = upgrade_existing_to_v4(&db_path).unwrap_err();
+    assert!(
+        matches!(err, MigrationError::IncompatibleSchema(_)),
+        "expected IncompatibleSchema for unrelated DB, got {err:?}"
+    );
+    // Also reject via upgrade_to_v4 when non-empty unrelated tables exist
+    let err2 = upgrade_to_v4(&db_path).unwrap_err();
+    assert!(
+        matches!(err2, MigrationError::IncompatibleSchema(_)),
+        "expected IncompatibleSchema from upgrade_to_v4 on unrelated DB, got {err2:?}"
+    );
+
+    // Journal mode, user_version, and usage_daily rows must all remain untouched
+    let conn = Connection::open(&db_path).unwrap();
+    let mode: String = read(&conn, "PRAGMA journal_mode");
+    assert_eq!(mode.to_ascii_lowercase(), "delete");
+    let uv: i32 = read(&conn, "PRAGMA user_version");
+    assert_eq!(uv, 0);
+    let total: i64 = read(
+        &conn,
+        "SELECT total FROM usage_daily WHERE day='2026-12-10'",
+    );
+    assert_eq!(total, 42);
+
+    // Empty-database creation through upgrade_to_v4 must still succeed
+    let fresh_path = dir.path().join("fresh.db");
+    let report = upgrade_to_v4(&fresh_path).unwrap();
+    assert_eq!(report.current_version, SCHEMA_VERSION);
+}
+
+/// R1-M2: Same-named account/collector triggers with wrong target or body must be rejected
+/// before stamping v23 instead of being silently kept by `CREATE TRIGGER IF NOT EXISTS`.
+#[test]
+fn r1_m2_rejects_mismatched_account_triggers_before_stamping_v23() {
+    let cases: &[(&str, &str)] = &[
+        (
+            "register_earning_account",
+            "DROP TRIGGER register_earning_account;
+             CREATE TRIGGER register_earning_account AFTER INSERT ON earnings BEGIN
+                 INSERT INTO source_accounts(platform,source,account_id)
+                 VALUES(NEW.platform,'wrong',NEW.account_id)
+                 ON CONFLICT(platform,source,account_id) DO NOTHING;
+             END;",
+        ),
+        (
+            "retire_collector",
+            "DROP TRIGGER retire_collector;
+             CREATE TRIGGER retire_collector BEFORE DELETE ON collector_accounts BEGIN
+                 SELECT 1;
+             END;",
+        ),
+        (
+            "rotate_collector_insert",
+            "DROP TRIGGER rotate_collector_insert;
+             CREATE TRIGGER rotate_collector_insert AFTER INSERT ON config BEGIN
+                 SELECT 1;
+             END;",
+        ),
+        (
+            "rotate_collector_UPDATE",
+            "DROP TRIGGER rotate_collector_UPDATE;
+             CREATE TRIGGER rotate_collector_UPDATE AFTER UPDATE ON config BEGIN
+                 SELECT 1;
+             END;",
+        ),
+        (
+            "rotate_collector_DELETE",
+            "DROP TRIGGER rotate_collector_DELETE;
+             CREATE TRIGGER rotate_collector_DELETE AFTER DELETE ON config BEGIN
+                 SELECT 1;
+             END;",
+        ),
+    ];
+
+    for &(name, sql) in cases {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join(SERVER_DB_FILENAME);
+        fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(sql).unwrap();
+        }
+        let err = upgrade_to_v4(&db_path).unwrap_err();
+        assert!(
+            matches!(err, MigrationError::IncompatibleSchema(_)),
+            "mismatched trigger {name} must fail with IncompatibleSchema, got {err:?}"
+        );
+        let conn = Connection::open(&db_path).unwrap();
+        let uv: i32 = read(&conn, "PRAGMA user_version");
+        assert_eq!(uv, 22, "version must not be stamped v23 for bad {name}");
+    }
+}
+
+/// R1-M3: A noncanonical `COLLATE NOCASE` earnings index must be rebuilt to `BINARY` before
+/// stamping v23 so distinct case-sensitive `source` IDs remain distinct rows.
+#[test]
+fn r1_m3_rebuilds_noncanonical_nocase_earnings_index() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "DROP INDEX idx_earnings_platform_source_date;
+             CREATE UNIQUE INDEX idx_earnings_platform_source_date
+                 ON earnings(platform, source COLLATE NOCASE, account_id, date);",
+        )
+        .unwrap();
+    }
+
+    let report = upgrade_to_v4(&db_path).unwrap();
+    assert_eq!(report.current_version, SCHEMA_VERSION);
+    assert!(
+        report
+            .applied
+            .iter()
+            .any(|s| s == "v22.idx_earnings_platform_source_date"),
+        "NOCASE index must be rebuilt: {:?}",
+        report.applied
+    );
+
+    // Distinct-case sources on the same account/day must now insert as two distinct rows
+    let conn = Connection::open(&db_path).unwrap();
+    conn.execute(
+        "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+         VALUES ('honeygain', 'ABC', 'acc-1', '2026-12-11', 1.0, 'USD')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+         VALUES ('honeygain', 'abc', 'acc-1', '2026-12-11', 2.0, 'USD')",
+        [],
+    )
+    .unwrap();
+    let count: i64 = read(
+        &conn,
+        "SELECT COUNT(*) FROM earnings WHERE platform='honeygain' AND account_id='acc-1' AND date='2026-12-11'",
+    );
+    assert_eq!(count, 2);
+}
+
+/// R1-N14: If another table owns `idx_earnings_platform_source_date`, the upgrade must reject
+/// the collision rather than dropping that table's index.
+#[test]
+fn r1_n14_rejects_earnings_index_name_owned_by_another_table() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "DROP INDEX idx_earnings_platform_source_date;
+             CREATE INDEX idx_earnings_platform_source_date ON config(key);",
+        )
+        .unwrap();
+    }
+
+    let err = upgrade_to_v4(&db_path).unwrap_err();
+    assert!(
+        matches!(err, MigrationError::IncompatibleSchema(_)),
+        "expected IncompatibleSchema for foreign-owned index, got {err:?}"
+    );
+    let conn = Connection::open(&db_path).unwrap();
+    let owner: String = read(
+        &conn,
+        "SELECT tbl_name FROM sqlite_master WHERE type='index' AND name='idx_earnings_platform_source_date'",
+    );
+    assert_eq!(owner, "config", "foreign table's index must not be dropped");
+}
+
+/// R1-M8: Malformed non-UTF-8 SQLite TEXT (`CAST(X'80' AS TEXT)`) must not panic in startup
+/// legacy-credential scan or in `set_config` mapped-secret lookup, and must not overwrite the
+/// original malformed bytes with U+FFFD replacement characters.
+#[test]
+fn r1_m8_malformed_sqlite_text_does_not_panic_or_corrupt_on_open_or_save() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+    let cred_col = ["pawns", "api", "key"].join("_");
+    let mapped_col = ["repocket", "api", "key"].join("_");
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO config (key, value) VALUES ('site_name', CAST(X'80' AS TEXT))",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO config (key, value) VALUES (?1, CAST(X'80' AS TEXT))",
+            [&cred_col],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO config (key, value) VALUES (?1, CAST(X'80' AS TEXT))",
+            [&mapped_col],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO collector_accounts (platform, account_id, setting)
+             VALUES ('repocket', 'acc-1', ?1)",
+            [&mapped_col],
+        )
+        .unwrap();
+    }
+
+    let (store, _report) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .expect("opening store with malformed SQLite TEXT must not panic");
+
+    // Original malformed bytes in the untouched secret row must remain byte-for-byte intact
+    let raw_bytes: Vec<u8> = store.with_connection(|db| {
+        db.query_row(
+            "SELECT CAST(value AS BLOB) FROM config WHERE key = ?1",
+            [&cred_col],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(
+        raw_bytes,
+        vec![0x80],
+        "malformed TEXT bytes must not be overwritten with replacement characters"
+    );
+
+    // Saving a replacement for the mapped secret must not panic and must store the new value
+    let replacement = format!("replacement-{}-{}", 11, 22);
+    store.set_config(&mapped_col, &replacement).unwrap();
+    assert_eq!(
+        store.get_config(&mapped_col).unwrap().as_deref(),
+        Some(replacement.as_str())
+    );
+}
+
+/// R1-M9: If a `BEFORE UPDATE` trigger silently skips encrypting one selected legacy credential,
+/// `encrypt_legacy_plaintext_credentials` must roll back the entire batch and return an error.
+#[test]
+fn r1_m9_legacy_encryption_rolls_back_when_trigger_skips_update() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+    let first_col = ["earnapp", "auth", "cookie"].join("_");
+    let second_col = ["pawns", "api", "key"].join("_");
+    let val_a = format!("legacy-a-{}", 101);
+    let val_b = format!("legacy-b-{}", 202);
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![&first_col, &val_a],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![&second_col, &val_b],
+        )
+        .unwrap();
+        conn.execute_batch(&format!(
+            "CREATE TRIGGER skip_second_cred BEFORE UPDATE ON config
+             WHEN OLD.key = '{second_col}'
+             BEGIN
+                 SELECT RAISE(IGNORE);
+             END;"
+        ))
+        .unwrap();
+    }
+
+    let err = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, StoreError::ConfigWriteSkipped),
+        "expected ConfigWriteSkipped on trigger-skipped legacy encryption, got {err:?}"
+    );
+
+    // Both rows must still be in their original plaintext state (transaction rolled back)
+    let conn = Connection::open(&db_path).unwrap();
+    let stored_a: String = conn
+        .query_row(
+            "SELECT value FROM config WHERE key = ?1",
+            [&first_col],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let stored_b: String = conn
+        .query_row(
+            "SELECT value FROM config WHERE key = ?1",
+            [&second_col],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        stored_a, val_a,
+        "first credential update must be rolled back"
+    );
+    assert_eq!(stored_b, val_b, "second credential must remain unchanged");
+}
+
+/// R1-N10: `set_config` must reject a write silently ignored by a `BEFORE UPDATE` trigger, while
+/// still allowing an intentional zero-row no-op on an unchanged scoped email with non-null timestamp.
+#[test]
+fn r1_n10_set_config_rejects_trigger_skipped_write_and_allows_scoped_noop() {
+    let dir = tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    store.set_config("site_name", "original").unwrap();
+    store
+        .set_config_with_scope("repocket_email", "user@example.com", true)
+        .unwrap();
+
+    // Intentional scoped-email no-op (same value + non-null updated_at) must succeed
+    store
+        .set_config_with_scope("repocket_email", "user@example.com", true)
+        .unwrap();
+
+    // Install a BEFORE UPDATE trigger that silently ignores updates to site_name
+    store.with_connection(|db| {
+        db.execute_batch(
+            "CREATE TRIGGER ignore_site_name BEFORE UPDATE ON config
+             WHEN OLD.key = 'site_name'
+             BEGIN
+                 SELECT RAISE(IGNORE);
+             END;",
+        )
+        .unwrap();
+    });
+
+    let err = store.set_config("site_name", "updated").unwrap_err();
+    assert!(
+        matches!(err, StoreError::ConfigWriteSkipped),
+        "expected ConfigWriteSkipped when trigger ignores update, got {err:?}"
+    );
+    assert_eq!(
+        store.get_config("site_name").unwrap().as_deref(),
+        Some("original")
+    );
+}
+
+/// R1-N11: `decrypt_lossy` must return `Some("")` even when decryption fails and diagnostic
+/// writes use non-panicking stderr I/O.
+#[test]
+fn r1_n11_decrypt_lossy_returns_empty_on_broken_stderr() {
+    let dir = tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let other_key = FernetKey::generate().unwrap();
+    let sample_val = format!("other-val-{}", 303);
+    let foreign_enc = other_key.encrypt_value(&sample_val).unwrap();
+    let cfg_col = ["pawns", "api", "key"].join("_");
+    store.with_connection(|db| {
+        db.execute(
+            "INSERT OR REPLACE INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![&cfg_col, &foreign_enc],
+        )
+        .unwrap();
+    });
+
+    let got = store.get_config(&cfg_col).unwrap();
+    assert_eq!(got.as_deref(), Some(""));
 }

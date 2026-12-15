@@ -9,6 +9,7 @@
 //! shared axum handlers and background tasks without requiring a connection pool.
 
 use std::fmt;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -56,6 +57,7 @@ pub enum StoreError {
     Sqlite(SqliteErrorKind),
     UnsupportedSchema(i32),
     EphemeralKeyRefused,
+    ConfigWriteSkipped,
 }
 
 impl fmt::Display for StoreError {
@@ -71,6 +73,12 @@ impl fmt::Display for StoreError {
                     "refusing to write encrypted secret under an ephemeral encryption key"
                 )
             }
+            Self::ConfigWriteSkipped => {
+                write!(
+                    f,
+                    "config write was skipped without updating the target row"
+                )
+            }
         }
     }
 }
@@ -80,7 +88,10 @@ impl std::error::Error for StoreError {
         match self {
             Self::Migration(e) => Some(e),
             Self::Fernet(e) => Some(e),
-            Self::Sqlite(_) | Self::UnsupportedSchema(_) | Self::EphemeralKeyRefused => None,
+            Self::Sqlite(_)
+            | Self::UnsupportedSchema(_)
+            | Self::EphemeralKeyRefused
+            | Self::ConfigWriteSkipped => None,
         }
     }
 }
@@ -331,7 +342,8 @@ impl ServerStore {
         match self.fernet.decrypt_value(raw) {
             Ok(plain) => plain,
             Err(_) => {
-                eprintln!(
+                let _ = writeln!(
+                    std::io::stderr(),
                     "error: failed to decrypt stored value for '{context_key}': encryption key mismatch"
                 );
                 String::new()
@@ -396,12 +408,14 @@ impl ServerStore {
                      WHERE config.key = ?1",
                     [key],
                     |row| {
-                        let raw: SqlValue = row.get(0)?;
-                        let as_str = value_ref_to_string(row.get_ref(0)?);
-                        Ok((raw, as_str))
+                        let val_ref = row.get_ref(0)?;
+                        let raw = try_value_ref_to_owned(val_ref);
+                        let as_str = raw.as_ref().map(|_| value_ref_to_string(val_ref));
+                        Ok(raw.zip(as_str))
                     },
                 )
                 .optional()?
+                .flatten()
             } else {
                 None
             };
@@ -428,10 +442,24 @@ impl ServerStore {
             (SqlValue::Text(value.to_owned()), scoped_email)
         };
 
-        db.execute(
+        let changed = db.execute(
             UPSERT_CONFIG_SQL,
-            params![key, stored, scoped_flag, scoped_flag],
+            params![key, &stored, scoped_flag, scoped_flag],
         )?;
+        if changed == 0 {
+            let intentional_scoped_noop = scoped_flag
+                && db.query_row(
+                    "SELECT EXISTS(
+                         SELECT 1 FROM config
+                         WHERE key = ?1 AND value IS ?2 AND updated_at IS NOT NULL
+                     )",
+                    params![key, &stored],
+                    |row| row.get::<_, bool>(0),
+                )?;
+            if !intentional_scoped_noop {
+                return Err(StoreError::ConfigWriteSkipped);
+            }
+        }
         Ok(())
     }
 
@@ -483,24 +511,34 @@ impl ServerStore {
         }
         let mut db = self.connection_lock();
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let rows: Vec<(String, String, SqlValue)> = {
+        let rows: Vec<(String, Option<(String, SqlValue)>)> = {
             let mut stmt = tx.prepare("SELECT key, value FROM config")?;
             let mapped = stmt.query_map([], |row| {
-                Ok((
-                    value_ref_to_string(row.get_ref(0)?),
-                    value_ref_to_string(row.get_ref(1)?),
-                    row.get::<_, SqlValue>(1)?,
-                ))
+                let key = value_ref_to_string(row.get_ref(0)?);
+                let val_ref = row.get_ref(1)?;
+                let cell =
+                    try_value_ref_to_owned(val_ref).map(|raw| (value_ref_to_string(val_ref), raw));
+                Ok((key, cell))
             })?;
             mapped.collect::<rusqlite::Result<Vec<_>>>()?
         };
 
-        let mut stale: Vec<(String, String, SqlValue)> = rows
-            .into_iter()
-            .filter(|(k, v, _)| {
-                !v.is_empty() && is_secret_config_key(k) && !v.starts_with(ENC_PREFIX)
-            })
-            .collect();
+        let mut stale: Vec<(String, String, SqlValue)> = Vec::new();
+        for (k, cell) in rows {
+            if !is_secret_config_key(&k) {
+                continue;
+            }
+            let Some((v, raw)) = cell else {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "warning: skipping malformed non-UTF-8 TEXT credential for '{k}'"
+                );
+                continue;
+            };
+            if !v.is_empty() && !v.starts_with(ENC_PREFIX) {
+                stale.push((k, v, raw));
+            }
+        }
         if stale.is_empty() {
             tx.commit()?;
             return Ok(Vec::new());
@@ -515,8 +553,20 @@ impl ServerStore {
                 "UPDATE config SET value = ?1 WHERE key = ?2 AND value = ?3",
                 params![enc, key, orig_value],
             )?;
-            if changed > 0 {
+            if changed == 1 {
                 encrypted_names.push(key);
+            } else {
+                // R1-M9: Distinguish a concurrent save that already encrypted/cleared/deleted the
+                // row (CR #11) from a silent `BEFORE UPDATE` trigger skip that left plaintext behind.
+                let still_plaintext = tx
+                    .query_row("SELECT value FROM config WHERE key = ?1", [&key], |row| {
+                        Ok(value_ref_to_string(row.get_ref(0)?))
+                    })
+                    .optional()?
+                    .is_some_and(|cur| !cur.is_empty() && !cur.starts_with(ENC_PREFIX));
+                if still_plaintext || changed > 1 {
+                    return Err(StoreError::ConfigWriteSkipped);
+                }
             }
         }
         tx.commit()?;
@@ -562,6 +612,22 @@ impl ServerStore {
             rows.collect::<rusqlite::Result<Vec<_>>>()
         })
         .map_err(StoreError::from)
+    }
+}
+
+/// Safely convert a SQLite `ValueRef` to an owned `SqlValue` without panicking on malformed
+/// non-UTF-8 `TEXT` cells (`rusqlite::types::ValueRef::to_owned` unwraps `from_utf8`).
+/// Returns `None` for malformed `TEXT` so callers never panic or overwrite original bytes with
+/// replacement characters.
+fn try_value_ref_to_owned(val: ValueRef<'_>) -> Option<SqlValue> {
+    match val {
+        ValueRef::Null => Some(SqlValue::Null),
+        ValueRef::Integer(i) => Some(SqlValue::Integer(i)),
+        ValueRef::Real(f) => Some(SqlValue::Real(f)),
+        ValueRef::Text(b) => std::str::from_utf8(b)
+            .ok()
+            .map(|s| SqlValue::Text(s.to_owned())),
+        ValueRef::Blob(b) => Some(SqlValue::Blob(b.to_vec())),
     }
 }
 

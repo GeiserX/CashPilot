@@ -125,6 +125,7 @@ pub enum MigrationError {
     InvalidPath,
     UnsupportedVersion(i32),
     UnsupportedWorkers,
+    IncompatibleSchema(&'static str),
     DuplicateEarningsReadings(i64),
     IncompleteAccountRegistration(i64),
     Interrupted,
@@ -138,6 +139,9 @@ impl fmt::Display for MigrationError {
             Self::InvalidPath => write!(f, "expected a database file path"),
             Self::UnsupportedVersion(version) => write!(f, "unsupported schema version {version}"),
             Self::UnsupportedWorkers => write!(f, "cannot safely rebuild legacy workers"),
+            Self::IncompatibleSchema(reason) => {
+                write!(f, "incompatible server database schema: {reason}")
+            }
             Self::DuplicateEarningsReadings(n) => write!(
                 f,
                 "found {n} duplicate earnings reading(s) on an account-aware database; \
