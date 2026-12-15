@@ -423,3 +423,193 @@ def test_rust_entrypoint_uses_setpriv_with_group_1000_and_no_new_privs(tmp_path:
         "setpriv --no-new-privs --reuid=1000 --regid=0 --groups=0,1000 -- /app/cashpilot-worker --disposable" in calls
     ), f"unexpected setpriv args: {calls}"
     assert home_out.read_text().strip() == "/mnt/user"
+
+
+def test_m2_foreign_owner_root_does_not_recurse_and_l4_skips_different_st_dev(tmp_path: Path) -> None:
+    """M2 + L4: Python walker skips foreign-owned root without recursing, and skips entries with different st_dev."""
+    fake_data = tmp_path / "data"
+    fake_data.mkdir()
+    child = fake_data / "root_owned.db"
+    child.write_text("db\n")
+    other_dev_dir = fake_data / "other_dev"
+    other_dev_dir.mkdir()
+    other_dev_file = other_dev_dir / "nested.db"
+    other_dev_file.write_text("m\n")
+
+    fake_fleet = tmp_path / "fleet"
+    fake_fleet.mkdir()
+    mountinfo = tmp_path / "mountinfo"
+    mountinfo.write_text("")  # Empty mountinfo: only st_dev check can stop other_dev_dir.
+
+    data_ino = os.stat(fake_data).st_ino
+    child_ino = os.stat(child).st_ino
+    other_dev_ino = os.stat(other_dev_dir).st_ino
+    other_dev_file_ino = os.stat(other_dev_file).st_ino
+
+    def _run_with_fstat_override(override_py: str, log_name: str) -> tuple[subprocess.CompletedProcess, str]:
+        log_file = tmp_path / log_name
+        py_wrapper = tmp_path / f"wrap_{log_name}.sh"
+        py_wrapper.write_text(
+            f"""#!/bin/sh
+exec "{sys.executable}" -c '
+import os, sys
+log = "{log_file}"
+orig_fstat = os.fstat
+{override_py}
+def rec_chown(fd, uid, gid):
+    st = orig_fstat(fd)
+    with open(log, "a") as f:
+        f.write(f"fchown {{st.st_ino}} {{uid}}:{{gid}}\\n")
+def rec_chmod(fd, mode):
+    st = orig_fstat(fd)
+    with open(log, "a") as f:
+        f.write(f"fchmod {{st.st_ino}} {{oct(mode)}}\\n")
+os.fchown = rec_chown
+os.fchmod = rec_chmod
+args = [a for a in sys.argv[1:] if a != "-I"]
+assert args[0] == "-"
+sys.argv = args
+code = sys.stdin.read()
+exec(compile(code, "<entrypoint>", "exec"), {{"__name__": "__main__"}})
+' "$@"
+"""
+        )
+        py_wrapper.chmod(0o755)
+        bin_dir, _ = _setup_root_stubs(tmp_path)
+        copy_script = _patch_targets(ROOT_ENTRYPOINT, tmp_path, fake_data, fake_fleet)
+        res = subprocess.run(
+            ["/bin/sh", str(copy_script), "echo", "ok"],
+            env={
+                "PATH": f"{bin_dir}:/usr/bin:/bin",
+                "CP_PYTHON_BIN": str(py_wrapper),
+                "CP_MOUNTINFO_PATH": str(mountinfo),
+                "CP_REPAIR_FROM_UID": "0",
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        ops = log_file.read_text() if log_file.exists() else ""
+        return res, ops
+
+    # Case 1 (M2 + L4 foreign-owner): root is owned by foreign UID 99, child is owned by UID 0.
+    # Neither root nor child may be chowned or chmodded.
+    res_foreign, ops_foreign = _run_with_fstat_override(
+        f"""
+class _FakeStat:
+    def __init__(self, st, uid):
+        self._st = st
+        self.st_uid = uid
+    def __getattr__(self, name):
+        return getattr(self._st, name)
+def fake_fstat(fd):
+    st = orig_fstat(fd)
+    if st.st_ino == {data_ino}:
+        return _FakeStat(st, 99)
+    return _FakeStat(st, 0)
+os.fstat = fake_fstat
+""",
+        "foreign.log",
+    )
+    assert res_foreign.returncode == 0, res_foreign.stderr
+    assert str(data_ino) not in ops_foreign, f"foreign-owned top dir was touched: {ops_foreign}"
+    assert str(child_ino) not in ops_foreign, f"recursed into foreign-owned top dir: {ops_foreign}"
+
+    # Case 2 (L4 st_dev): root is owned by UID 0, other_dev_dir has a different st_dev.
+    # Mountinfo is empty, so only st_dev != root_dev prevents chowning other_dev_dir and its child.
+    res_dev, ops_dev = _run_with_fstat_override(
+        f"""
+class _FakeStat:
+    def __init__(self, st, uid, dev):
+        self._st = st
+        self.st_uid = uid
+        self.st_dev = dev
+    def __getattr__(self, name):
+        return getattr(self._st, name)
+def fake_fstat(fd):
+    st = orig_fstat(fd)
+    dev = st.st_dev + 1 if st.st_ino in ({other_dev_ino}, {other_dev_file_ino}) else st.st_dev
+    return _FakeStat(st, 0, dev)
+os.fstat = fake_fstat
+""",
+        "stdev.log",
+    )
+    assert res_dev.returncode == 0, res_dev.stderr
+    assert f"fchown {data_ino} 1000:0" in ops_dev
+    assert f"fchown {child_ino} 1000:0" in ops_dev
+    assert str(other_dev_ino) not in ops_dev, f"crossed st_dev boundary into dir: {ops_dev}"
+    assert str(other_dev_file_ino) not in ops_dev, f"crossed st_dev boundary into file: {ops_dev}"
+
+
+def test_m3_python_walker_survives_deep_tree_without_recursion_error(tmp_path: Path) -> None:
+    """M3: an 1,100-deep directory tree must not crash entrypoint.sh with RecursionError."""
+    fake_data = tmp_path / "data"
+    fake_data.mkdir()
+    fds: list[int] = []
+    cur_fd = os.open(fake_data, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for _ in range(1100):
+            os.mkdir("a", dir_fd=cur_fd)
+            next_fd = os.open("a", os.O_RDONLY | os.O_DIRECTORY, dir_fd=cur_fd)
+            fds.append(cur_fd)
+            cur_fd = next_fd
+        os.close(cur_fd)
+        for fd in fds:
+            os.close(fd)
+        fds.clear()
+
+        fake_fleet = tmp_path / "fleet"
+        fake_fleet.mkdir()
+        mountinfo = tmp_path / "mountinfo"
+        mountinfo.write_text("")
+
+        py_wrapper = tmp_path / "py_noop.sh"
+        py_wrapper.write_text(
+            f"""#!/bin/sh
+exec "{sys.executable}" -c '
+import os, sys
+os.fchown = lambda fd, uid, gid: None
+os.fchmod = lambda fd, mode: None
+args = [a for a in sys.argv[1:] if a != "-I"]
+assert args[0] == "-"
+sys.argv = args
+code = sys.stdin.read()
+exec(compile(code, "<entrypoint>", "exec"), {{"__name__": "__main__"}})
+' "$@"
+"""
+        )
+        py_wrapper.chmod(0o755)
+        bin_dir, _ = _setup_root_stubs(tmp_path)
+        copy_script = _patch_targets(ROOT_ENTRYPOINT, tmp_path, fake_data, fake_fleet)
+        res = subprocess.run(
+            ["/bin/sh", str(copy_script), "echo", "ok"],
+            env={
+                "PATH": f"{bin_dir}:/usr/bin:/bin",
+                "CP_PYTHON_BIN": str(py_wrapper),
+                "CP_MOUNTINFO_PATH": str(mountinfo),
+                "CP_REPAIR_FROM_UID": str(os.getuid()),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 0, f"deep tree crashed entrypoint: {res.stderr}"
+        assert "RecursionError" not in res.stderr
+        assert "max walk depth" in res.stderr
+    finally:
+        # Remove the 1,100-deep tree via dir_fd so PATH_MAX does not block cleanup on macOS.
+        stack: list[int] = [os.open(fake_data, os.O_RDONLY | os.O_DIRECTORY)]
+        try:
+            while True:
+                top = stack[-1]
+                try:
+                    nxt = os.open("a", os.O_RDONLY | os.O_DIRECTORY, dir_fd=top)
+                    stack.append(nxt)
+                except FileNotFoundError:
+                    break
+            while len(stack) > 1:
+                os.close(stack.pop())
+                os.rmdir("a", dir_fd=stack[-1])
+        finally:
+            for fd in stack:
+                os.close(fd)

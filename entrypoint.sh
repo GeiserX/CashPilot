@@ -96,6 +96,10 @@ try:
                 except OSError as exc:
                     errors.append(f"fchmod {target} failed: {exc}")
 
+    # M2 (P1-2): never recurse into a share root owned by a foreign user.
+    if root_st.st_uid not in (from_uid, to_uid):
+        recursive = False
+
     if recursive:
         try:
             with open(mountinfo_path, "r", encoding="utf-8", errors="replace") as fh:
@@ -104,14 +108,39 @@ try:
             errors.append(f"cannot read {mountinfo_path} ({exc}); skipping recursive repair of {target}")
         else:
             root_dev = root_st.st_dev
-
-            def walk(dir_fd: int, cur_path: str) -> None:
-                try:
-                    names = os.listdir(dir_fd)
-                except OSError as exc:
-                    errors.append(f"cannot read directory {cur_path}: {exc}")
-                    return
-                for name in names:
+            MAX_WALK_DEPTH = 256
+            # M3: iterative explicit stack of [dir_fd, cur_path, depth, owned_fd, names_iter].
+            stack: list[list[object]] = [[root_fd, target.rstrip("/"), 0, False, None]]
+            try:
+                while stack:
+                    frame = stack[-1]
+                    dir_fd = frame[0]
+                    cur_path = frame[1]
+                    depth = frame[2]
+                    names_iter = frame[4]
+                    if names_iter is None:
+                        if depth >= MAX_WALK_DEPTH:
+                            errors.append(f"max walk depth ({MAX_WALK_DEPTH}) exceeded at {cur_path}; skipping subtree")
+                            _, _, _, owned_fd, _ = stack.pop()
+                            if owned_fd:
+                                os.close(dir_fd)
+                            continue
+                        try:
+                            names_iter = iter(os.listdir(dir_fd))
+                        except OSError as exc:
+                            errors.append(f"cannot read directory {cur_path}: {exc}")
+                            _, _, _, owned_fd, _ = stack.pop()
+                            if owned_fd:
+                                os.close(dir_fd)
+                            continue
+                        frame[4] = names_iter
+                    try:
+                        name = next(names_iter)
+                    except StopIteration:
+                        _, _, _, owned_fd, _ = stack.pop()
+                        if owned_fd:
+                            os.close(dir_fd)
+                        continue
                     child_path = f"{cur_path}/{name}"
                     if child_path in mounts:
                         continue
@@ -122,6 +151,7 @@ try:
                             continue
                         errors.append(f"cannot open {child_path}: {exc}")
                         continue
+                    keep_open = False
                     try:
                         st = os.fstat(child_fd)
                         if st.st_dev != root_dev:
@@ -133,7 +163,8 @@ try:
                                     os.fchown(child_fd, to_uid, to_gid)
                                 except OSError as exc:
                                     errors.append(f"fchown {child_path} failed: {exc}")
-                            walk(child_fd, child_path)
+                            stack.append([child_fd, child_path, depth + 1, True, None])
+                            keep_open = True
                         elif mode == stat.S_IFREG:
                             if st.st_nlink == 1 and st.st_uid == from_uid:
                                 try:
@@ -141,9 +172,12 @@ try:
                                 except OSError as exc:
                                     errors.append(f"fchown {child_path} failed: {exc}")
                     finally:
-                        os.close(child_fd)
-
-            walk(root_fd, target.rstrip("/"))
+                        if not keep_open:
+                            os.close(child_fd)
+            finally:
+                for fd_i, _, _, owned_i, _ in stack:
+                    if owned_i:
+                        os.close(fd_i)
 finally:
     os.close(root_fd)
 

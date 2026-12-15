@@ -11,6 +11,9 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+/// Maximum directory recursion depth for ownership repair (M3).
+pub const MAX_WALK_DEPTH: usize = 256;
+
 /// Options for [`repair_dir`].
 #[derive(Clone)]
 pub struct RepairOptions {
@@ -78,7 +81,7 @@ fn unescape_mountinfo(raw: &str) -> String {
 
 #[cfg(unix)]
 mod unix_impl {
-    use super::{RepairOptions, RepairReport, parse_submounts};
+    use super::{MAX_WALK_DEPTH, RepairOptions, RepairReport, parse_submounts};
     use std::collections::HashSet;
     use std::ffi::{CStr, CString};
     use std::io;
@@ -179,7 +182,7 @@ mod unix_impl {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn walk_dir<F>(
+    fn walk_dir<F, S>(
         dir_fd: RawFd,
         cur_path: &str,
         root_dev: libc::dev_t,
@@ -187,9 +190,18 @@ mod unix_impl {
         opts: &RepairOptions,
         report: &mut RepairReport,
         chown_fn: &F,
+        stat_fn: &S,
+        depth: usize,
     ) where
         F: Fn(RawFd, u32, u32) -> io::Result<()>,
+        S: Fn(RawFd) -> io::Result<libc::stat>,
     {
+        if depth >= MAX_WALK_DEPTH {
+            report.errors.push(format!(
+                "max walk depth ({MAX_WALK_DEPTH}) exceeded at {cur_path}; skipping subtree"
+            ));
+            return;
+        }
         let entries = match read_dir_entries(dir_fd) {
             Ok(v) => v,
             Err(e) => {
@@ -221,7 +233,7 @@ mod unix_impl {
                 }
             };
 
-            let st = match fstat_fd(child_fd.as_raw_fd()) {
+            let st = match stat_fn(child_fd.as_raw_fd()) {
                 Ok(st) => st,
                 Err(e) => {
                     report.errors.push(format!("cannot stat {child_path}: {e}"));
@@ -252,6 +264,8 @@ mod unix_impl {
                     opts,
                     report,
                     chown_fn,
+                    stat_fn,
+                    depth + 1,
                 );
             } else if ftype == libc::S_IFREG {
                 // P1-1: check link count and owner on the opened fd before fchown.
@@ -267,15 +281,17 @@ mod unix_impl {
         }
     }
 
-    pub fn repair_dir_with<F, M>(
+    pub fn repair_dir_with_stat<F, M, S>(
         target: &Path,
         opts: &RepairOptions,
         chown_fn: F,
         chmod_fn: M,
+        stat_fn: S,
     ) -> RepairReport
     where
         F: Fn(RawFd, u32, u32) -> io::Result<()>,
         M: Fn(RawFd, u32) -> io::Result<()>,
+        S: Fn(RawFd) -> io::Result<libc::stat>,
     {
         let mut report = RepairReport::default();
 
@@ -304,7 +320,7 @@ mod unix_impl {
             }
         };
 
-        let root_st = match fstat_fd(root_fd.as_raw_fd()) {
+        let root_st = match stat_fn(root_fd.as_raw_fd()) {
             Ok(st) => st,
             Err(e) => {
                 report
@@ -337,6 +353,11 @@ mod unix_impl {
             }
         }
 
+        // M2 (P1-2): never recurse into a share root owned by a foreign user.
+        if root_st.st_uid != opts.from_uid && root_st.st_uid != opts.to_uid {
+            return report;
+        }
+
         if !opts.recursive {
             return report;
         }
@@ -364,8 +385,23 @@ mod unix_impl {
             opts,
             &mut report,
             &chown_fn,
+            &stat_fn,
+            0,
         );
         report
+    }
+
+    pub fn repair_dir_with<F, M>(
+        target: &Path,
+        opts: &RepairOptions,
+        chown_fn: F,
+        chmod_fn: M,
+    ) -> RepairReport
+    where
+        F: Fn(RawFd, u32, u32) -> io::Result<()>,
+        M: Fn(RawFd, u32) -> io::Result<()>,
+    {
+        repair_dir_with_stat(target, opts, chown_fn, chmod_fn, fstat_fd)
     }
 
     pub fn repair_dir(target: &Path, opts: &RepairOptions) -> RepairReport {
@@ -374,7 +410,7 @@ mod unix_impl {
 }
 
 #[cfg(unix)]
-pub use unix_impl::{repair_dir, repair_dir_with};
+pub use unix_impl::{repair_dir, repair_dir_with, repair_dir_with_stat};
 
 #[cfg(not(unix))]
 pub fn repair_dir(_target: &Path, _opts: &RepairOptions) -> RepairReport {
@@ -620,5 +656,180 @@ mod tests {
         assert!(report_mi.skipped_recursive_mountinfo);
         assert_eq!(report_mi.entries_chowned, 0);
         assert!(!report_mi.errors.is_empty());
+    }
+
+    #[test]
+    fn m2_foreign_owner_root_does_not_recurse_and_l4_skips_different_st_dev_and_m3_caps_depth() {
+        use std::os::unix::fs::MetadataExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        fs::create_dir(&data).unwrap();
+        let child = data.join("root_owned.db");
+        fs::write(&child, "db").unwrap();
+        let other_dev_dir = data.join("other_dev");
+        fs::create_dir(&other_dev_dir).unwrap();
+        let other_dev_file = other_dev_dir.join("nested.db");
+        fs::write(&other_dev_file, "m").unwrap();
+        let mountinfo = tmp.path().join("mountinfo");
+        fs::write(&mountinfo, "").unwrap();
+
+        let data_ino = fs::symlink_metadata(&data).unwrap().ino();
+        let child_ino = fs::symlink_metadata(&child).unwrap().ino();
+        let other_dev_ino = fs::symlink_metadata(&other_dev_dir).unwrap().ino();
+        let other_dev_file_ino = fs::symlink_metadata(&other_dev_file).unwrap().ino();
+
+        let opts = RepairOptions {
+            recursive: true,
+            chmod_root: Some(0o700),
+            from_uid: 0,
+            to_uid: 1000,
+            to_gid: 0,
+            mountinfo_path: mountinfo.clone(),
+        };
+
+        // M2: foreign-owned top dir (uid 99) containing a root-owned child (uid 0).
+        // Neither top dir nor child may be chowned.
+        let chowned_foreign = RefCell::new(Vec::<u64>::new());
+        let report_foreign = repair_dir_with_stat(
+            &data,
+            &opts,
+            |fd, _, _| {
+                let mut st: libc::stat = unsafe { std::mem::zeroed() };
+                assert_eq!(unsafe { libc::fstat(fd, &mut st) }, 0);
+                chowned_foreign.borrow_mut().push(st.st_ino);
+                Ok(())
+            },
+            |_, _| Ok(()),
+            |fd| {
+                let mut st: libc::stat = unsafe { std::mem::zeroed() };
+                if unsafe { libc::fstat(fd, &mut st) } != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                st.st_uid = if st.st_ino == data_ino { 99 } else { 0 };
+                Ok(st)
+            },
+        );
+        assert!(!report_foreign.top_chowned);
+        assert!(!report_foreign.top_chmodded);
+        assert_eq!(
+            report_foreign.entries_chowned,
+            0,
+            "recursed into foreign-owned share root: {:?}",
+            chowned_foreign.borrow()
+        );
+        assert!(chowned_foreign.borrow().is_empty());
+
+        // L4: different st_dev on child subdir with empty mountinfo must not cross mount.
+        let chowned_dev = RefCell::new(Vec::<u64>::new());
+        let report_dev = repair_dir_with_stat(
+            &data,
+            &opts,
+            |fd, _, _| {
+                let mut st: libc::stat = unsafe { std::mem::zeroed() };
+                assert_eq!(unsafe { libc::fstat(fd, &mut st) }, 0);
+                chowned_dev.borrow_mut().push(st.st_ino);
+                Ok(())
+            },
+            |_, _| Ok(()),
+            |fd| {
+                let mut st: libc::stat = unsafe { std::mem::zeroed() };
+                if unsafe { libc::fstat(fd, &mut st) } != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                st.st_uid = 0;
+                if st.st_ino == other_dev_ino || st.st_ino == other_dev_file_ino {
+                    st.st_dev = st.st_dev.wrapping_add(1);
+                }
+                Ok(st)
+            },
+        );
+        assert!(report_dev.top_chowned);
+        assert!(chowned_dev.borrow().contains(&child_ino));
+        assert!(
+            !chowned_dev.borrow().contains(&other_dev_ino),
+            "crossed st_dev boundary into dir"
+        );
+        assert!(
+            !chowned_dev.borrow().contains(&other_dev_file_ino),
+            "crossed st_dev boundary into file"
+        );
+
+        // M3: deep tree (> 256 levels) hits the depth cap and logs without failing.
+        let deep_root = tmp.path().join("deep");
+        fs::create_dir(&deep_root).unwrap();
+        let mut dir_fds: Vec<libc::c_int> = Vec::new();
+        {
+            use std::ffi::CString;
+            use std::os::unix::ffi::OsStrExt;
+            let c_root = CString::new(deep_root.as_os_str().as_bytes()).unwrap();
+            let c_a = CString::new("a").unwrap();
+            let mut cur_fd =
+                unsafe { libc::open(c_root.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY) };
+            assert!(cur_fd >= 0);
+            dir_fds.push(cur_fd);
+            for _ in 0..270 {
+                assert_eq!(unsafe { libc::mkdirat(cur_fd, c_a.as_ptr(), 0o700) }, 0);
+                let nxt = unsafe {
+                    libc::openat(
+                        cur_fd,
+                        c_a.as_ptr(),
+                        libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+                    )
+                };
+                assert!(nxt >= 0);
+                dir_fds.push(nxt);
+                cur_fd = nxt;
+            }
+            for &fd in &dir_fds {
+                unsafe { libc::close(fd) };
+            }
+        }
+        let report_deep = repair_dir_with_stat(
+            &deep_root,
+            &opts,
+            |_, _, _| Ok(()),
+            |_, _| Ok(()),
+            |fd| {
+                let mut st: libc::stat = unsafe { std::mem::zeroed() };
+                if unsafe { libc::fstat(fd, &mut st) } != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                st.st_uid = 0;
+                Ok(st)
+            },
+        );
+        // Clean up the deep tree via unlinkat so tempdir drop never hits PATH_MAX.
+        {
+            use std::ffi::CString;
+            use std::os::unix::ffi::OsStrExt;
+            let c_root = CString::new(deep_root.as_os_str().as_bytes()).unwrap();
+            let c_a = CString::new("a").unwrap();
+            let mut stack =
+                vec![unsafe { libc::open(c_root.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY) }];
+            loop {
+                let top = *stack.last().unwrap();
+                let nxt =
+                    unsafe { libc::openat(top, c_a.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY) };
+                if nxt < 0 {
+                    break;
+                }
+                stack.push(nxt);
+            }
+            while stack.len() > 1 {
+                unsafe { libc::close(stack.pop().unwrap()) };
+                let parent = *stack.last().unwrap();
+                unsafe { libc::unlinkat(parent, c_a.as_ptr(), libc::AT_REMOVEDIR) };
+            }
+            unsafe { libc::close(stack.pop().unwrap()) };
+        }
+        assert!(
+            report_deep
+                .errors
+                .iter()
+                .any(|e| e.contains("max walk depth")),
+            "expected max walk depth error, got: {:?}",
+            report_deep.errors
+        );
     }
 }
