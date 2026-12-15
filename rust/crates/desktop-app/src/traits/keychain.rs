@@ -9,6 +9,7 @@ use std::fmt;
 /// Keychain error distinguishing Windows error 1312 (`NoLogonSession`, CARRIED E)
 /// from locked/denied and unavailable errors.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum KeychainError {
     NotFound,
     NoLogonSession(String),

@@ -1767,6 +1767,163 @@ async fn p2_04_leave_deletes_old_keychain_slot_and_legacy_key_files() {
     }
 }
 
+/// P2-A: First pairing save must leave an existing `server-commands-firewall.json`
+/// byte-identical until B19e ports Go's `retireFirewallPrompt`.
+#[tokio::test]
+async fn p2_a_first_pairing_save_leaves_firewall_prompt_untouched() {
+    let dir = TempDir::new().unwrap();
+    let (app, _) = started_app(&dir);
+
+    let fw_path = dir.path().join("server-commands-firewall.json");
+    let original_bytes =
+        br#"{"program":"C:\\Program Files\\CashPilot\\cashpilot.exe","port":8443}"#;
+    std::fs::write(&fw_path, original_bytes).unwrap();
+
+    let mut vals = BTreeMap::new();
+    vals.insert(
+        "upstreamUrl".to_owned(),
+        "https://hub.example.test:8443".to_owned(),
+    );
+    app.save_settings(&vals).await.unwrap();
+
+    let after = std::fs::read(&fw_path).expect("server-commands-firewall.json must not be deleted");
+    assert_eq!(
+        after.as_slice(),
+        original_bytes,
+        "server-commands-firewall.json must remain byte-identical on first pairing save"
+    );
+}
+
+/// P3-C: A pairing save that keeps a server or key must retain the new credential
+/// in the new keychain slot and clear the old slot.
+#[tokio::test]
+async fn p3_c_publish_keeps_new_keychain_slot_and_clears_old_slot() {
+    use cashpilot_desktop_runtime::config::{
+        DesktopConfig, PAIRING_FILE, Pairing, PairingCredential,
+    };
+    use cashpilot_desktop_runtime::keychain::{
+        ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, KEYRING_SERVICE, Secret,
+    };
+
+    let dir = TempDir::new().unwrap();
+    let fe = make_engines();
+    let keychain = Arc::clone(&fe.keychain);
+
+    // Seed an existing pairing in slot 0 (alternate = false).
+    let prev_pairing = Pairing {
+        revision: "rev-prev-1".to_owned(),
+        server_url: "https://old-hub.example.test:8443".to_owned(),
+        suspended: false,
+        alternate: false,
+        firewall_program: String::new(),
+        remove_firewall: false,
+    };
+    std::fs::write(
+        dir.path().join(PAIRING_FILE),
+        serde_json::to_vec_pretty(&prev_pairing).unwrap(),
+    )
+    .unwrap();
+    let cfg = DesktopConfig {
+        mode: "follower".to_owned(),
+        upstream_url: prev_pairing.server_url.clone(),
+        pairing_revision: prev_pairing.revision.clone(),
+        first_run_complete: true,
+        ..DesktopConfig::default()
+    };
+    cashpilot_desktop_runtime::config::save_config(dir.path(), &cfg).unwrap();
+    let old_cred = PairingCredential {
+        revision: prev_pairing.revision.clone(),
+        worker: format!("wk-{}", "old-slot"),
+        enrolment: String::new(),
+    };
+    keychain
+        .set(
+            KEYRING_SERVICE,
+            ACCOUNT_PAIRING,
+            &Secret::new(serde_json::to_string(&old_cred).unwrap()),
+        )
+        .unwrap();
+
+    let app = DesktopApp::new(fe.engines, Arc::new(RecordingEventSink::new()));
+    app.startup(StartupOptions::new(dir.path())).unwrap();
+
+    // Update upstreamUrl (without enrolment key, so publish_pairing_locked runs directly).
+    let mut vals = BTreeMap::new();
+    vals.insert(
+        "upstreamUrl".to_owned(),
+        "https://new-hub.example.test:8443".to_owned(),
+    );
+    app.save_settings(&vals).await.unwrap();
+
+    let saved: Pairing =
+        serde_json::from_slice(&std::fs::read(dir.path().join(PAIRING_FILE)).unwrap()).unwrap();
+    assert!(
+        saved.alternate,
+        "next revision should flip to alternate slot"
+    );
+
+    let new_secret = keychain
+        .get(KEYRING_SERVICE, ACCOUNT_PAIRING_ALT)
+        .expect("new keychain slot must retain the published credential");
+    let new_cred: PairingCredential = serde_json::from_str(new_secret.expose()).unwrap();
+    assert_eq!(new_cred.revision, saved.revision);
+
+    assert!(
+        keychain.get(KEYRING_SERVICE, ACCOUNT_PAIRING).is_err(),
+        "old keychain slot must be cleared after publish"
+    );
+}
+
+/// P3-E: Publishing a new pairing revision drops `firewall_program` (matching Go `pairing.go:83-88`)
+/// while preserving `remove_firewall: true` when the previous revision recorded a program.
+#[tokio::test]
+async fn p3_e_publish_drops_firewall_program_and_keeps_remove_firewall() {
+    use cashpilot_desktop_runtime::config::{DesktopConfig, PAIRING_FILE, Pairing};
+
+    let dir = TempDir::new().unwrap();
+    let prev_pairing = Pairing {
+        revision: "rev-fw-1".to_owned(),
+        server_url: "https://old-hub.example.test:8443".to_owned(),
+        suspended: false,
+        alternate: false,
+        firewall_program: r"C:\Program Files\CashPilot\cashpilot.exe".to_owned(),
+        remove_firewall: false,
+    };
+    std::fs::write(
+        dir.path().join(PAIRING_FILE),
+        serde_json::to_vec_pretty(&prev_pairing).unwrap(),
+    )
+    .unwrap();
+    let cfg = DesktopConfig {
+        mode: "follower".to_owned(),
+        upstream_url: prev_pairing.server_url.clone(),
+        pairing_revision: prev_pairing.revision.clone(),
+        first_run_complete: true,
+        ..DesktopConfig::default()
+    };
+    cashpilot_desktop_runtime::config::save_config(dir.path(), &cfg).unwrap();
+
+    let (app, _) = started_app(&dir);
+    let mut vals = BTreeMap::new();
+    vals.insert(
+        "upstreamUrl".to_owned(),
+        "https://new-hub.example.test:8443".to_owned(),
+    );
+    app.save_settings(&vals).await.unwrap();
+
+    let saved: Pairing =
+        serde_json::from_slice(&std::fs::read(dir.path().join(PAIRING_FILE)).unwrap()).unwrap();
+    assert!(
+        saved.firewall_program.is_empty(),
+        "new pairing revision must drop firewall_program, got {:?}",
+        saved.firewall_program
+    );
+    assert!(
+        saved.remove_firewall,
+        "remove_firewall must stay true when previous revision had firewall_program"
+    );
+}
+
 #[tokio::test]
 async fn p1_09_domain_providers_post_save_hook_and_reconcile_notice() {
     let dir = TempDir::new().unwrap();
@@ -2163,13 +2320,13 @@ async fn freeze_held_slug_and_bound_session_contract() {
     let locker = SlugLocker::new();
 
     let (held_pawns, guard_pawns) = locker.try_lock("pawns").unwrap();
-    // Double-locking the same slug must fail with Conflict.
+    // Double-locking the same slug must fail with Busy (mirrors Go slughold.ErrBusy).
     assert!(matches!(
         locker.try_lock("pawns"),
-        Err(ContainerError::Conflict(_))
+        Err(ContainerError::Busy(_))
     ));
 
-    // Wrong-slug proof must be rejected on mutating operations.
+    // Wrong-slug proof must be rejected on mutating operations with NotHeld.
     let wrong_slug = HeldSlug::mint_for_test("other");
     let err = rt
         .deploy(
@@ -2180,7 +2337,7 @@ async fn freeze_held_slug_and_bound_session_contract() {
         )
         .await
         .unwrap_err();
-    assert!(matches!(err, ContainerError::Conflict(_)));
+    assert!(matches!(err, ContainerError::NotHeld(_)));
 
     // Valid held-slug proof succeeds for primary + copy 2.
     rt.deploy(
@@ -2241,7 +2398,7 @@ async fn freeze_held_slug_and_bound_session_contract() {
         .unwrap();
     assert!(rt.list(cancel.clone()).await.unwrap().is_empty());
 
-    // Dropping the guard releases the hold; reusing the released token is rejected.
+    // Dropping the guard releases the hold; reusing the released token is rejected with NotHeld.
     drop(guard_pawns);
     let released_err = rt
         .deploy(
@@ -2252,7 +2409,7 @@ async fn freeze_held_slug_and_bound_session_contract() {
         )
         .await
         .unwrap_err();
-    assert!(matches!(released_err, ContainerError::Conflict(_)));
+    assert!(matches!(released_err, ContainerError::NotHeld(_)));
 }
 
 #[tokio::test]
@@ -2293,32 +2450,8 @@ async fn freeze_pairing_enroller_block_worker_and_join_result() {
 }
 
 #[tokio::test]
-async fn p3_fixes_lan_fallback_first_slot_registrar_and_per_app_store_guard() {
-    use cashpilot_desktop_app::{
-        RegistrarError, UnavailableServiceRegistrar, settings::parse_lan_ipv4_from_iface_output,
-    };
-
-    // P3-1: Interface fallback skips loopback & down interfaces and picks first up IPv4.
-    let ifconfig_sample = "\
-lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384
-\tinet 127.0.0.1 netmask 0xff000000
-en1: flags=8822<BROADCAST,SMART,SIMPLEX,MULTICAST> mtu 1500
-\tinet 10.0.0.99 netmask 0xffffff00
-en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
-\tinet 192.168.42.17 netmask 0xffffff00 broadcast 192.168.42.255
-";
-    assert_eq!(
-        parse_lan_ipv4_from_iface_output(ifconfig_sample).as_deref(),
-        Some("192.168.42.17")
-    );
-    let ip_addr_sample = "\
-1: lo    inet 127.0.0.1/8 scope host lo
-2: eth0    inet 10.10.0.55/24 brd 10.10.0.255 scope global eth0
-";
-    assert_eq!(
-        parse_lan_ipv4_from_iface_output(ip_addr_sample).as_deref(),
-        Some("10.10.0.55")
-    );
+async fn p3_fixes_first_slot_registrar_and_per_app_store_guard() {
+    use cashpilot_desktop_app::{RegistrarError, UnavailableServiceRegistrar};
 
     // P3-3: UnavailableServiceRegistrar::status returns Unsupported, not installed: false.
     let def = ServiceDefinition {

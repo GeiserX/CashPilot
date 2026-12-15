@@ -778,34 +778,15 @@ impl DesktopApp {
         // on failure.
         let firewall_needed = self.engines.firewall.rule_needed();
         let (updated, outcome, new_pairing_rev) = with_config_lock(&app_dir, || {
-            let (mut disk_cfg, _) = load_config(&app_dir)?;
-            let mut outcome = apply_settings(&locale, &mut disk_cfg, values)?;
-            let mut published_rev: Option<String> = None;
-
-            if let PairingPlan::Publish {
-                expected_revision,
-                server_url,
-                key,
-                left,
-            } = &pairing_plan
-            {
-                let rev = publish_pairing_locked(
-                    &app_dir,
-                    &kc_adapter,
-                    firewall_needed,
-                    &mut disk_cfg,
-                    expected_revision,
-                    server_url,
-                    key,
-                    *left,
-                )?;
-                outcome.pairing_left = *left;
-                published_rev = Some(rev);
-            } else {
-                write_config_atomic(&app_dir, &disk_cfg)?;
-            }
-
-            Ok((disk_cfg, outcome, published_rev))
+            save_settings_locked_with(
+                &app_dir,
+                &locale,
+                &kc_adapter,
+                firewall_needed,
+                values,
+                &pairing_plan,
+                write_file_atomic,
+            )
         })?;
 
         let collect_interval = updated.collect_interval_minutes;
@@ -1513,31 +1494,62 @@ fn plan_settings_pairing(
     })
 }
 
-/// Atomically publish a new pairing revision and `config.json` while holding `config.json.lock`.
-/// Verifies `expected_revision` against disk, writes `pairing.json` via temp+rename, then writes
-/// `config.json`, restoring the previous `pairing.json` on failure.
 #[allow(clippy::too_many_arguments)]
-fn publish_pairing_locked(
+fn save_settings_locked_with(
     app_dir: &Path,
+    locale: &str,
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
     firewall_needed: bool,
-    cfg: &mut DesktopConfig,
-    expected_revision: &str,
-    server_url: &str,
-    key: &str,
-    left: bool,
-) -> Result<String, String> {
-    publish_pairing_locked_with(
-        app_dir,
-        backend,
-        firewall_needed,
-        cfg,
+    values: &BTreeMap<String, String>,
+    pairing_plan: &PairingPlan,
+    write_pairing: impl FnOnce(&Path, &[u8]) -> Result<(), String>,
+) -> Result<
+    (
+        DesktopConfig,
+        crate::settings::SaveSettingsOutcome,
+        Option<String>,
+    ),
+    String,
+> {
+    let (disk_cfg, _) = load_config(app_dir)?;
+    let mut next_cfg = disk_cfg.clone();
+    let mut outcome = apply_settings(locale, &mut next_cfg, values)?;
+    let mut published_rev: Option<String> = None;
+
+    if let PairingPlan::Publish {
         expected_revision,
         server_url,
         key,
         left,
-        write_file_atomic,
-    )
+    } = pairing_plan
+    {
+        // P3-A: Publish pairing against a clone of the pre-apply disk config so a failed
+        // pairing.json write leaves every non-pairing setting untouched on disk (mirrors
+        // Go app.go:1556-1565, which writes non-pairing settings only after PublishPairing).
+        let mut marker_cfg = disk_cfg;
+        let rev = publish_pairing_locked_with(
+            app_dir,
+            backend,
+            firewall_needed,
+            &mut marker_cfg,
+            expected_revision,
+            server_url,
+            key,
+            *left,
+            write_pairing,
+        )?;
+        next_cfg.upstream_url = marker_cfg.upstream_url;
+        next_cfg.pairing_revision = marker_cfg.pairing_revision;
+        next_cfg.mode = marker_cfg.mode;
+        next_cfg.fleet_server_enabled = marker_cfg.fleet_server_enabled;
+        write_config_atomic(app_dir, &next_cfg)?;
+        outcome.pairing_left = *left;
+        published_rev = Some(rev);
+    } else {
+        write_config_atomic(app_dir, &next_cfg)?;
+    }
+
+    Ok((next_cfg, outcome, published_rev))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1608,10 +1620,9 @@ fn publish_pairing_locked_with(
         server_url: server_url.to_owned(),
         suspended: false,
         alternate,
-        firewall_program: current_pairing
-            .as_ref()
-            .map(|p| p.firewall_program.clone())
-            .unwrap_or_default(),
+        // P3-E: Drop `firewall_program` on every new revision (mirrors Go pairing.go:83-88);
+        // `prev_remove_firewall` above already preserves the sticky removal signal.
+        firewall_program: String::new(),
         remove_firewall: (left && firewall_needed) || prev_remove_firewall,
     };
     let pairing_bytes = serde_json::to_vec_pretty(&pairing)
@@ -1671,9 +1682,10 @@ fn publish_pairing_locked_with(
     ] {
         let _ = std::fs::remove_file(app_dir.join(legacy_file));
     }
-    if expected_revision.is_empty() {
-        let _ = std::fs::remove_file(app_dir.join("server-commands-firewall.json"));
-    }
+    // B19e: Go's retireFirewallPrompt (pairing.go:88-95, 128-130, 348-366) locks
+    // server-commands-firewall.json on first publication, writes `{}` before publishing,
+    // sets removeFirewall on the new pairing, and deletes the file after publishing.
+    // Leave the file untouched here until B19e implements the full retirement sequence.
 
     Ok(next_rev)
 }
@@ -1940,5 +1952,71 @@ mod tests {
         assert_eq!(restored.upstream_url, "");
         assert!(restored.fleet_server_enabled);
         assert_eq!(cfg.pairing_revision, "rev-old");
+    }
+
+    #[test]
+    fn p3_a_failed_pairing_write_leaves_other_settings_unchanged_on_disk() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let orig = DesktopConfig {
+            mode: "lead".to_owned(),
+            language: "en".to_owned(),
+            collect_interval_minutes: 60,
+            upstream_url: String::new(),
+            pairing_revision: "rev-old".to_owned(),
+            fleet_server_enabled: true,
+            ..DesktopConfig::default()
+        };
+        save_config(dir.path(), &orig).unwrap();
+        let initial_pairing = Pairing {
+            revision: "rev-old".to_owned(),
+            server_url: String::new(),
+            suspended: false,
+            alternate: false,
+            firewall_program: String::new(),
+            remove_firewall: false,
+        };
+        std::fs::write(
+            dir.path().join(PAIRING_FILE),
+            serde_json::to_vec_pretty(&initial_pairing).unwrap(),
+        )
+        .unwrap();
+
+        let kc = FakeKeychain::default();
+        let backend = KeychainBackendAdapter(&kc);
+        let mut values = BTreeMap::new();
+        values.insert("language".to_owned(), "es".to_owned());
+        values.insert("collectIntervalMinutes".to_owned(), "15".to_owned());
+        let plan = PairingPlan::Publish {
+            expected_revision: "rev-old".to_owned(),
+            server_url: "https://hub.example.test:8443".to_owned(),
+            key: String::new(),
+            left: false,
+        };
+
+        let err = save_settings_locked_with(
+            dir.path(),
+            "en",
+            &backend,
+            false,
+            &values,
+            &plan,
+            |_path, _bytes| Err("injected pairing.json write failure".to_owned()),
+        )
+        .unwrap_err();
+        assert!(err.contains("injected pairing.json write failure"));
+
+        let (on_disk, _) = load_config(dir.path()).unwrap();
+        assert_eq!(
+            on_disk.language, "en",
+            "non-pairing setting `language` must stay unchanged on failed pairing.json write"
+        );
+        assert_eq!(
+            on_disk.collect_interval_minutes, 60,
+            "non-pairing setting `collect_interval_minutes` must stay unchanged on failed pairing.json write"
+        );
+        assert_eq!(on_disk.pairing_revision, "rev-old");
+        assert_eq!(on_disk.mode, "lead");
+        assert_eq!(on_disk.upstream_url, "");
+        assert!(on_disk.fleet_server_enabled);
     }
 }

@@ -77,6 +77,7 @@ pub struct JoinResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PairingError {
     Unavailable(String),
     Cancelled,

@@ -242,10 +242,15 @@ impl RemovalPlan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ContainerError {
     NotFound(String),
     Unavailable(String),
     Conflict(String),
+    /// Another holder currently keeps the per-service lock (mirrors Go `slughold.ErrBusy`).
+    Busy(String),
+    /// Mutating operation called with a released or mismatched `HeldSlug` (mirrors Go `slughold.ErrNotHeld`).
+    NotHeld(String),
     Cancelled,
     Timeout(String),
     Failed(String),
@@ -257,6 +262,8 @@ impl fmt::Display for ContainerError {
             Self::NotFound(msg) => write!(f, "container not found: {msg}"),
             Self::Unavailable(msg) => write!(f, "container runtime unavailable: {msg}"),
             Self::Conflict(msg) => write!(f, "container conflict: {msg}"),
+            Self::Busy(msg) => write!(f, "service lock busy: {msg}"),
+            Self::NotHeld(msg) => write!(f, "service lock not held: {msg}"),
             Self::Cancelled => f.write_str("container operation cancelled"),
             Self::Timeout(msg) => write!(f, "container operation timed out: {msg}"),
             Self::Failed(msg) => write!(f, "container operation failed: {msg}"),
@@ -271,7 +278,26 @@ impl std::error::Error for ContainerError {}
 ///
 /// Only a [`SlugLocker`] (or `mint_for_test` under `test`/`fakes`) can construct a live
 /// token. Releasing the paired [`SlugReleaseGuard`] invalidates the token so any
-/// subsequent mutating call fails with [`ContainerError::Conflict`].
+/// subsequent mutating call fails with [`ContainerError::NotHeld`].
+///
+/// External crates cannot forge a `HeldSlug` without taking a lock:
+///
+/// ```compile_fail
+/// use std::sync::{Arc, atomic::AtomicBool};
+/// use cashpilot_desktop_app::HeldSlug;
+///
+/// let _forged = HeldSlug::from_locker("pawns", Arc::new(AtomicBool::new(false)));
+/// ```
+///
+/// ```compile_fail
+/// use std::sync::{Arc, atomic::AtomicBool};
+/// use cashpilot_desktop_app::HeldSlug;
+///
+/// let _forged = HeldSlug {
+///     slug: "pawns".to_owned(),
+///     released: Arc::new(AtomicBool::new(false)),
+/// };
+/// ```
 #[derive(Debug, Clone)]
 pub struct HeldSlug {
     slug: String,
@@ -279,14 +305,6 @@ pub struct HeldSlug {
 }
 
 impl HeldSlug {
-    /// Construct a held-slug proof bound to an external release flag (for Wave 1 lockers).
-    pub fn from_locker(slug: impl Into<String>, released: Arc<AtomicBool>) -> Self {
-        Self {
-            slug: slug.into(),
-            released,
-        }
-    }
-
     /// Mint an unlocked test proof for `slug` (mirrors Go `slughold.MintForTest`).
     #[cfg(any(test, feature = "fakes"))]
     pub fn mint_for_test(slug: impl Into<String>) -> Self {
@@ -304,13 +322,13 @@ impl HeldSlug {
     /// Verify this token is still held and matches `slug` (mirrors Go `slughold.Verify`).
     pub fn verify(&self, slug: &str) -> Result<(), ContainerError> {
         if self.released.load(Ordering::SeqCst) {
-            return Err(ContainerError::Conflict(format!(
+            return Err(ContainerError::NotHeld(format!(
                 "held-slug lock for {:?} has already been released",
                 self.slug
             )));
         }
         if self.slug != slug {
-            return Err(ContainerError::Conflict(format!(
+            return Err(ContainerError::NotHeld(format!(
                 "held-slug lock is for {:?}, not {:?}",
                 self.slug, slug
             )));
@@ -347,7 +365,7 @@ impl SlugLocker {
         Self::default()
     }
 
-    /// Try to acquire the exclusive hold for `slug`, returning `Err(ContainerError::Conflict)`
+    /// Try to acquire the exclusive hold for `slug`, returning `Err(ContainerError::Busy)`
     /// if another holder currently keeps it.
     pub fn try_lock(
         &self,
@@ -359,7 +377,7 @@ impl SlugLocker {
             .lock()
             .map_err(|_| ContainerError::Failed("slug locker mutex poisoned".to_owned()))?;
         if !set.insert(slug.clone()) {
-            return Err(ContainerError::Conflict(format!(
+            return Err(ContainerError::Busy(format!(
                 "slug {slug:?} is currently locked by another holder"
             )));
         }

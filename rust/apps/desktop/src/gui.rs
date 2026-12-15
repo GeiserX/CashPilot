@@ -465,8 +465,10 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
         if let RunEvent::Exit = event
             && let Some(state) = app_handle.try_state::<DesktopAppState>()
         {
-            // P1 #5 & P3-7: cancel in-flight startup, wait with a short bound so a
-            // takeover lock wait never hangs quit for 120s, then shut down.
+            // P1 #5, P3-7 & P3-D: cancel in-flight startup, wait up to 2 s so a takeover
+            // lock wait never hangs quit for 120 s, then shut down. Note that cancellation
+            // does not reach `takeover::run`; if takeover is still blocked after the 2 s
+            // exit wait, the startup thread is abandoned and exits with the process.
             state.0.cancel();
             if let Some(handle_store) = app_handle.try_state::<StartupThreadHandle>()
                 && let Ok(mut guard) = handle_store.0.lock()
@@ -480,6 +482,9 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Wait up to `timeout` for `join` to finish; if the deadline expires, the thread is
+/// abandoned (detached) so process exit is not blocked. `DesktopApp::cancel` does not
+/// propagate into `takeover::run`, so an in-flight takeover wait relies on this bound.
 fn join_with_timeout(join: std::thread::JoinHandle<()>, timeout: std::time::Duration) -> bool {
     let deadline = std::time::Instant::now() + timeout;
     while !join.is_finished() {

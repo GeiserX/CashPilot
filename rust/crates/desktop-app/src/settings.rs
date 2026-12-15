@@ -196,80 +196,21 @@ pub fn first_lan_address() -> String {
     first_lan_address_from_interfaces().unwrap_or_default()
 }
 
-fn first_lan_address_from_interfaces() -> Option<String> {
-    #[cfg(target_os = "windows")]
-    let cmds: &[(&str, &[&str])] = &[("ipconfig", &[])];
-    #[cfg(not(target_os = "windows"))]
-    let cmds: &[(&str, &[&str])] = &[
-        ("ip", &["-4", "-o", "addr", "show", "up"]),
-        ("ifconfig", &[]),
-    ];
-
-    for (prog, args) in cmds {
-        if let Ok(out) = std::process::Command::new(prog).args(*args).output()
-            && out.status.success()
-        {
-            let text = String::from_utf8_lossy(&out.stdout);
-            if let Some(ip) = parse_lan_ipv4_from_iface_output(&text) {
-                return Some(ip);
-            }
-        }
-    }
-    None
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct InterfaceCandidate {
+    up: bool,
+    loopback: bool,
+    ip: IpAddr,
 }
 
-/// Extract the first non-loopback, non-unspecified IPv4 address from `ip -4 -o addr`,
-/// `ifconfig`, or `ipconfig` output, skipping loopback and down interfaces.
-pub fn parse_lan_ipv4_from_iface_output(output: &str) -> Option<String> {
-    let mut iface_eligible = true;
-    for line in output.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+/// Select the first up, non-loopback, non-unspecified IPv4 address (mirrors Go
+/// `firstLANAddress` interface scan in `fleet_server.go:577-600`).
+fn select_lan_ipv4(candidates: &[InterfaceCandidate]) -> Option<String> {
+    for cand in candidates {
+        if !cand.up || cand.loopback {
             continue;
         }
-        // `ip -4 -o addr show up` format: `2: eth0    inet 192.168.1.20/24 ...`
-        if let Some(rest) = trimmed.split_once(": ")
-            && rest.0.chars().all(|c| c.is_ascii_digit())
-        {
-            let is_lo = rest.1.starts_with("lo ") || rest.1.starts_with("lo\t");
-            if is_lo {
-                continue;
-            }
-            if let Some(ip) = extract_ipv4_after_token(rest.1, "inet ") {
-                return Some(ip);
-            }
-            continue;
-        }
-        // `ifconfig` header line (starts at column 0): `en0: flags=8863<UP,...>`
-        if !line.starts_with(char::is_whitespace) && line.contains("flags=") {
-            let flags = line
-                .split_once('<')
-                .and_then(|(_, r)| r.split_once('>'))
-                .map(|(f, _)| f)
-                .unwrap_or("");
-            let is_up = flags.split(',').any(|f| f == "UP");
-            let is_lo = flags.split(',').any(|f| f == "LOOPBACK");
-            iface_eligible = is_up && !is_lo;
-            continue;
-        }
-        if !iface_eligible {
-            continue;
-        }
-        if let Some(ip) = extract_ipv4_after_token(trimmed, "inet ") {
-            return Some(ip);
-        }
-        if let Some(ip) = extract_ipv4_after_token(trimmed, "IPv4 Address") {
-            return Some(ip);
-        }
-    }
-    None
-}
-
-fn extract_ipv4_after_token(line: &str, token: &str) -> Option<String> {
-    let (_, after) = line.split_once(token)?;
-    for word in after.split(|c: char| c.is_whitespace() || c == ':' || c == '/') {
-        let candidate = word.trim_start_matches("addr:");
-        if let Ok(ip) = candidate.parse::<std::net::Ipv4Addr>()
+        if let IpAddr::V4(ip) = cand.ip
             && !ip.is_loopback()
             && !ip.is_unspecified()
         {
@@ -277,6 +218,19 @@ fn extract_ipv4_after_token(line: &str, token: &str) -> Option<String> {
         }
     }
     None
+}
+
+fn first_lan_address_from_interfaces() -> Option<String> {
+    let ifaces = if_addrs::get_if_addrs().ok()?;
+    let candidates: Vec<InterfaceCandidate> = ifaces
+        .into_iter()
+        .map(|iface| InterfaceCandidate {
+            up: iface.is_oper_up(),
+            loopback: iface.is_loopback(),
+            ip: iface.ip(),
+        })
+        .collect();
+    select_lan_ipv4(&candidates)
 }
 
 /// Snapshot returned by `GetSettingsState` and `SaveSettings` (matches Go `SettingsState`).
@@ -1093,4 +1047,64 @@ pub fn apply_settings(
 
     *cfg = next;
     Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{Ipv4Addr, Ipv6Addr};
+
+    #[test]
+    fn p3_b_select_lan_ipv4_skips_loopback_down_ipv6_and_unspecified() {
+        let candidates = [
+            InterfaceCandidate {
+                up: true,
+                loopback: true,
+                ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            },
+            InterfaceCandidate {
+                up: false,
+                loopback: false,
+                ip: IpAddr::V4(Ipv4Addr::new(10, 0, 0, 99)),
+            },
+            InterfaceCandidate {
+                up: true,
+                loopback: false,
+                ip: IpAddr::V6(Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1)),
+            },
+            InterfaceCandidate {
+                up: true,
+                loopback: false,
+                ip: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            },
+            InterfaceCandidate {
+                up: true,
+                loopback: false,
+                ip: IpAddr::V4(Ipv4Addr::new(192, 168, 42, 17)),
+            },
+            InterfaceCandidate {
+                up: true,
+                loopback: false,
+                ip: IpAddr::V4(Ipv4Addr::new(10, 10, 0, 55)),
+            },
+        ];
+        assert_eq!(
+            select_lan_ipv4(&candidates).as_deref(),
+            Some("192.168.42.17")
+        );
+
+        let none_eligible = [
+            InterfaceCandidate {
+                up: true,
+                loopback: true,
+                ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            },
+            InterfaceCandidate {
+                up: false,
+                loopback: false,
+                ip: IpAddr::V4(Ipv4Addr::new(192, 168, 1, 5)),
+            },
+        ];
+        assert_eq!(select_lan_ipv4(&none_eligible), None);
+    }
 }

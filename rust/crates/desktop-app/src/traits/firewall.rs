@@ -47,6 +47,7 @@ pub struct FirewallRuleState {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum FirewallError {
     /// User declined the OS elevation prompt (e.g. Windows UAC "No").
     ElevationCancelled(String),
