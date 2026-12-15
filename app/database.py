@@ -4219,10 +4219,10 @@ async def removed_slugs() -> set[str]:
 
 
 def _worker_is_blind(raw: Any) -> bool:
-    """Whether a non-phone, non-Desktop worker cannot prove absence (missing or false docker_available)."""
+    """A Docker host that explicitly reported docker_available=False (placement.docker_lost)."""
     from app import placement
 
-    return placement.is_blind({"system_info": raw})
+    return placement.docker_lost({"system_info": raw})
 
 
 async def _deployed_on_another_worker(db: Any, slug: str, worker_id: int) -> bool:

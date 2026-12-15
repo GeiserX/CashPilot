@@ -696,19 +696,26 @@ def test_malformed_desktop_row_narrows_unknown_to_docker_slugs():
     assert snap.state("grass") is False
 
 
-def test_empty_system_info_blocks_fleet_wide_removal_like_docker_false():
-    """A worker with system_info={} is blind under placement.is_blind and blocks fleet-wide removal."""
-    from app import database
+def test_empty_system_info_does_not_block_removal_but_makes_docker_eligibility_unknown():
+    """Intended split: '{}' is not docker_lost (does not block removal), but is_blind makes Docker slugs unknown."""
+    from app import database, placement
 
-    assert database._worker_is_blind("{}") is True
+    assert database._worker_is_blind("{}") is False
+    assert placement.docker_lost({"system_info": "{}"}) is False
     assert database._worker_is_blind('{"docker_available": false}') is True
+    assert placement.docker_lost({"system_info": '{"docker_available": false}'}) is True
     assert database._worker_is_blind('{"docker_available": true}') is False
-    assert database._worker_is_blind('{"device_type": "android"}') is False
-    assert database._worker_is_blind('{"device_type": "desktop"}') is False
+    assert database._worker_is_blind('{"device_type": "android", "docker_available": false}') is False
+    assert database._worker_is_blind('{"device_type": "desktop", "docker_available": false}') is False
+
+    empty_worker = {"id": 53, "name": "enrolled", "status": "online", "system_info": "{}", "containers": "[]"}
+    snap = snapshot(workers=[empty_worker])
+    assert snap.state("earnapp") is None
+    assert snap.state("grass") is False
 
 
-def test_removed_slug_with_balance_becomes_unknown_when_docker_worker_is_blind():
-    """By design: a removed slug holding a balance becomes unknown (not False) when a Docker worker is blind."""
+def test_removed_docker_slug_becomes_unknown_when_docker_worker_is_blind():
+    """By design: any removed Docker slug (with or without a balance) becomes unknown while a Docker worker is blind."""
     blind = {
         "id": 52,
         "name": "box-blind",
@@ -716,10 +723,15 @@ def test_removed_slug_with_balance_becomes_unknown_when_docker_worker_is_blind()
         "system_info": '{"docker_available": false}',
         "containers": "[]",
     }
-    snap = snapshot(balances={"honeygain": 5.0}, removed={"honeygain"}, workers=[blind])
-    assert snap.state("honeygain") is None
-    assert not snap.link_shown("honeygain")
-    assert "honeygain" in snap.money
+    with_bal = snapshot(balances={"honeygain": 5.0}, removed={"honeygain"}, workers=[blind])
+    assert with_bal.state("honeygain") is None
+    assert not with_bal.link_shown("honeygain")
+    assert "honeygain" in with_bal.money
+
+    no_bal = snapshot(balances={}, removed={"honeygain"}, workers=[blind])
+    assert no_bal.state("honeygain") is None
+    assert not no_bal.link_shown("honeygain")
+    assert "honeygain" not in no_bal.money
 
 
 @pytest.mark.parametrize(

@@ -1587,7 +1587,7 @@ async def _worker_docker_check(workers: list[dict[str, Any]] | None = None) -> N
             cid = str(w.get("client_id") or w.get("name"))
             if w.get("status") != "online":
                 unjudged.add(cid)
-            elif placement.is_blind(w):
+            elif placement.docker_lost(w):
                 blind[cid] = w
         for cid, w in blind.items():
             # The worker's own clock wins when it reports one: it runs on through
@@ -11750,7 +11750,7 @@ def _worker_unknown_slugs(worker: Any) -> tuple[set[str], bool]:
     )
     if malformed:
         return (_android_slugs(), False) if is_android else (_docker_slugs(), False)
-    if worker.get("status") == "online" and placement.eligibility_inventory_incomplete(worker):
+    if worker.get("status") == "online" and placement.eligibility_inventory_incomplete(worker, info=info):
         return _docker_slugs(), False
     return set(), False
 
@@ -11839,9 +11839,9 @@ async def _eligibility(
         unknown |= holding - running
     in_use = running | (holding - removed - unknown)
     money = running | holding
-    # By design: a removed slug holding a balance becomes unknown (None) when a
-    # Docker/Desktop worker is blind or partial, because the balance proves the
-    # account exists and the untrusted worker could be running it again.
+    # By design: every removed Docker slug (with or without a balance) becomes
+    # unknown (None) while a Docker/Desktop inventory is incomplete, because an
+    # untrusted worker could be running it again.
     for w in workers:
         w_unknown, w_all = _worker_unknown_slugs(w)
         unknown |= w_unknown

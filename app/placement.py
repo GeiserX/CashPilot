@@ -53,11 +53,31 @@ def is_desktop(info: dict[str, Any]) -> bool:
     return info.get("device_type") == "desktop"
 
 
-def is_blind(worker: dict[str, Any]) -> bool:
-    """A Docker host that cannot read its socket: whatever it does not list may
-    still be running there. Phones and Desktops are never blind in this sense."""
+def is_blind(worker: dict[str, Any], *, info: dict[str, Any] | None = None) -> bool:
+    """A non-phone, non-Desktop worker that cannot prove Docker container absence
+    (``docker_available`` is False or missing).
+
+    Used by ``inventory_state``, placement, and eligibility so an enrolment row
+    or a worker that omits ``docker_available`` never proves a Docker earner is
+    absent. Differs from ``docker_lost``, which requires an explicit
+    ``docker_available: false`` so missing metadata does not raise a Docker
+    alert or block a fleet-wide removal record.
+    """
+    resolved = system_info(worker) if info is None else info
+    return not is_android(resolved) and not is_desktop(resolved) and not resolved.get("docker_available", False)
+
+
+def docker_lost(worker: dict[str, Any]) -> bool:
+    """A non-phone, non-Desktop worker that explicitly reported ``docker_available: false``.
+
+    Used by Docker outage alerts (``_sync_docker_alerts``) and fleet-wide
+    removal checks (``database._worker_is_blind``) so an enrolment row with
+    ``system_info: '{}'`` or a worker that omits ``docker_available`` does not
+    raise a false alert or block removals forever. Differs from ``is_blind``,
+    which also treats a missing flag as unable to prove absence.
+    """
     info = system_info(worker)
-    return not is_android(info) and not is_desktop(info) and not info.get("docker_available", False)
+    return not is_android(info) and not is_desktop(info) and info.get("docker_available") is False
 
 
 def can_see_docker(worker: dict[str, Any]) -> bool:
@@ -77,7 +97,7 @@ def heartbeat_partial(info: dict[str, Any]) -> bool:
     )
 
 
-def inventory_state(worker: dict[str, Any]) -> str:
+def inventory_state(worker: dict[str, Any], *, info: dict[str, Any] | None = None) -> str:
     """Docker placement-host inventory state for an online worker.
 
     Used by ``fleet_inventory`` to decide whether the fleet's Docker placement
@@ -91,21 +111,21 @@ def inventory_state(worker: dict[str, Any]) -> str:
       flag, or older worker with no ``containers_listed`` and empty containers)
     - ``"complete"``: Docker worker whose container inventory is complete
     """
-    info = system_info(worker)
-    if is_android(info) or is_desktop(info):
+    resolved = system_info(worker) if info is None else info
+    if is_android(resolved) or is_desktop(resolved):
         return "not_docker"
-    if is_blind(worker):
+    if is_blind(worker, info=resolved):
         return "blind"
     containers = _json(worker.get("containers"), [])
     # Older workers return an empty list on listing failure, too.
-    flag = info.get("containers_listed")
+    flag = resolved.get("containers_listed")
     containers_complete = flag is True or (flag is None and isinstance(containers, list) and bool(containers))
-    if not containers_complete or heartbeat_partial(info):
+    if not containers_complete or heartbeat_partial(resolved):
         return "partial"
     return "complete"
 
 
-def eligibility_inventory_incomplete(worker: dict[str, Any]) -> bool:
+def eligibility_inventory_incomplete(worker: dict[str, Any], *, info: dict[str, Any] | None = None) -> bool:
     """Whether an online worker's listing cannot prove Docker-earner absence.
 
     Separates eligibility trust from Docker placement targeting
@@ -115,12 +135,12 @@ def eligibility_inventory_incomplete(worker: dict[str, Any]) -> bool:
     when a live read fails. Phones never run Docker earners, so they are always
     trusted here.
     """
-    info = system_info(worker)
-    if is_android(info):
+    resolved = system_info(worker) if info is None else info
+    if is_android(resolved):
         return False
-    if is_desktop(info):
-        return heartbeat_partial(info)
-    return inventory_state(worker) in ("blind", "partial")
+    if is_desktop(resolved):
+        return heartbeat_partial(resolved)
+    return inventory_state(worker, info=resolved) in ("blind", "partial")
 
 
 def fleet_inventory(workers: list[dict[str, Any]]) -> tuple[bool, list[dict[str, Any]], list[dict[str, Any]]]:

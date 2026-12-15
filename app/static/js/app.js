@@ -5886,26 +5886,18 @@ const CP = (() => {
   // The deploy targets, so Add stays hidden when a service runs on all of them.
   // null when the targets are unknown: then Add stays visible.
   let catalogOnlineWorkers = null;
-  let _catalogPending = 0;
-  let _catalogRead = 0;
+  let _catalogPending = false;
   let _latestSignupState = null;
   let _latestSignupRead = 0;
 
   async function loadCatalog() {
     const read = _startRead('signups');
-    const catalogRead = ++_catalogRead;
-    _catalogPending += 1;
-    let services = [];
-    let workers = null;
-    try {
-      [services, workers] = await Promise.all([
-        api('/api/services/available').catch(() => []),
-        _isOwner ? api('/api/workers').catch(() => null) : Promise.resolve(null),
-      ]);
-    } finally {
-      _catalogPending = Math.max(0, _catalogPending - 1);
-    }
-    if (_catalogRead !== catalogRead) return;
+    _catalogPending = true;
+    const [services, workers] = await Promise.all([
+      api('/api/services/available').catch(() => []),
+      _isOwner ? api('/api/workers').catch(() => null) : Promise.resolve(null),
+    ]);
+    _catalogPending = false;
     if (!_isLatest('signups', read)) {
       if (_latestSignupState && _latestSignupRead > read) {
         services.forEach(s => {
