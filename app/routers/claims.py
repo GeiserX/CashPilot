@@ -136,11 +136,29 @@ async def items(locale: str | None = None, *, eligibility: Any = None) -> list[c
         # No longer listed at all: dropped from the catalog, the reward block
         # gone, forbidden/unadapted, or the login removed and nothing else in
         # use. Preserve consent only when an otherwise offerable service is
-        # absent because its in-use state could not be read (unknown); known
-        # catalog/terms/adapter disqualifications always revoke consent immediately.
-        if state.get("auto_enabled") and slug not in listed and (slug not in catalog_eligible or not is_unknown(slug)):
+        # absent because its in-use state could not be read (unknown) and its
+        # saved login is still the one consented to (or cannot be decrypted);
+        # known catalog/terms/adapter disqualifications and a login confirmed
+        # gone or changed always revoke consent immediately.
+        if not state.get("auto_enabled") or slug in listed:
+            continue
+        if slug not in catalog_eligible or not is_unknown(slug):
             await _consent_lapsed(slug, disqualified.get(slug, "not_listed"), state)
+        elif reason := _login_gone(slug, state, config):
+            await _consent_lapsed(slug, reason, state)
     return out
+
+
+def _login_gone(slug: str, state: dict[str, Any], config: dict[str, str]) -> str | None:
+    """Why the consented login is confirmed gone (``no_credentials``/``login_changed``), or None.
+
+    None also when a missing login may only be a credential that could not be
+    decrypted: that is not the owner removing it.
+    """
+    if not has_credentials(slug, config):
+        unreadable = getattr(config, "unreadable_keys", frozenset())
+        return None if any(k.startswith(f"{slug}_") for k in unreadable) else "no_credentials"
+    return "login_changed" if _login_changed(slug, state, config) else None
 
 
 def _login_changed(slug: str, state: dict[str, Any], config: dict[str, str]) -> bool:
@@ -609,7 +627,11 @@ async def api_claim_resume(slug: str, request: Request) -> dict[str, Any]:
         # Eligibility could not be read again: no account link without it.
         out["url"] = ""
         latest = (await database.get_claim_state()).get(slug) or {}
-        out["auto"] = {**out["auto"], "enabled": bool(latest.get("auto_enabled")), "paused": latest.get("paused")}
+        enabled = bool(latest.get("auto_enabled"))
+        out["auto"] = {**out["auto"], "enabled": enabled, "paused": latest.get("paused")}
+        if not enabled:
+            # Consent lapsed meanwhile: there is no next try to announce.
+            out["auto"]["next_attempt_at"] = None
         if out.get("state") == "needs_you":
             out["state"] = "unknown"
         return out

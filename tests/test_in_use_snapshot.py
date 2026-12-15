@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import secrets
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -266,9 +267,12 @@ def test_removed_account_gated_service_with_balance_keeps_money_when_login_clear
 def test_failed_account_read_does_not_lapse_auto_claim_consent():
     """A transient config-read failure makes MystNodes unknown, never not_listed: auto-claim consent stays."""
     from app import main
+    from app.collectors import login_fingerprint
     from app.routers import claims as claims_router
 
-    stored = {"mysterium": {"auto_enabled": 1, "login_fp": "fp-1"}}
+    # The consented login is still saved; only the eligibility read of it failed.
+    cfg = {"mysterium_email": "owner@example.com", "mysterium_password": secrets.token_hex(8)}
+    stored = {"mysterium": {"auto_enabled": 1, "login_fp": login_fingerprint("mysterium", cfg)}}
     lapsed = AsyncMock(return_value=True)
     snap = snapshot(deployments=["mysterium"], failing={"config"})
     assert snap.state("mysterium") is None
@@ -276,7 +280,7 @@ def test_failed_account_read_does_not_lapse_auto_claim_consent():
     with (
         patch.object(claims_router, "in_use", AsyncMock(return_value=snap)),
         patch.object(claims_router.database, "get_claim_state", AsyncMock(return_value=stored)),
-        patch.object(claims_router.database, "get_config", AsyncMock(return_value={})),
+        patch.object(claims_router.database, "get_config", AsyncMock(return_value=cfg)),
         patch.object(claims_router, "_marks", AsyncMock(return_value={})),
         patch.object(claims_router, "_consent_lapsed", lapsed),
     ):
@@ -290,7 +294,7 @@ def test_failed_account_read_does_not_lapse_auto_claim_consent():
     with (
         patch.object(claims_router, "in_use", AsyncMock(return_value=absent)),
         patch.object(claims_router.database, "get_claim_state", AsyncMock(return_value=stored)),
-        patch.object(claims_router.database, "get_config", AsyncMock(return_value={})),
+        patch.object(claims_router.database, "get_config", AsyncMock(return_value=cfg)),
         patch.object(claims_router, "_marks", AsyncMock(return_value={})),
         patch.object(claims_router, "_consent_lapsed", lapsed),
     ):
@@ -396,14 +400,18 @@ def test_incomplete_online_worker_inventory_gives_unknown_and_keeps_consent(sys_
         assert not snap.link_shown("earnapp")
         assert snap.state("salad") is True, "positive evidence must be preserved"
 
-    # Consent must not lapse as not_listed when inventory is incomplete (for an allowed, adapted service).
-    stored = {"mysterium": {"auto_enabled": 1, "login_fp": "fp-1"}}
+    # Consent must not lapse as not_listed when inventory is incomplete (for an allowed, adapted service)
+    # while the consented login is still saved.
+    from app.collectors import login_fingerprint
+
+    cfg = {"mysterium_email": "owner@example.com", "mysterium_password": secrets.token_hex(8)}
+    stored = {"mysterium": {"auto_enabled": 1, "login_fp": login_fingerprint("mysterium", cfg)}}
     lapsed = AsyncMock(return_value=True)
     with (
         patch.object(claims_router, "in_use", AsyncMock(return_value=internal)),
         patch.object(claims_router.claim_adapters, "has_adapter", return_value=True),
         patch.object(claims_router.database, "get_claim_state", AsyncMock(return_value=stored)),
-        patch.object(claims_router.database, "get_config", AsyncMock(return_value={})),
+        patch.object(claims_router.database, "get_config", AsyncMock(return_value=cfg)),
         patch.object(claims_router, "_marks", AsyncMock(return_value={})),
         patch.object(claims_router, "_consent_lapsed", lapsed),
     ):
@@ -1212,6 +1220,55 @@ def test_catalog_disqualification_revokes_consent_even_when_inventory_unknown():
     lapsed.assert_awaited_once_with("mysterium", "not_listed", stored["mysterium"])
 
 
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        ("same_login", None),
+        ("login_removed", "no_credentials"),
+        ("login_changed", "login_changed"),
+        ("password_undecryptable", None),
+    ],
+)
+def test_unknown_usage_keeps_consent_only_while_the_consented_login_is_saved(case, expected):
+    """Unknown usage keeps an unlisted consent, but a login confirmed gone or changed still revokes it."""
+    from app import main
+    from app.collectors import login_fingerprint
+    from app.database import _ConfigDict
+    from app.routers import claims as claims_router
+
+    login = {"mysterium_email": "owner@example.com", "mysterium_password": secrets.token_hex(8)}
+    stored = {"mysterium": {"auto_enabled": 1, "login_fp": login_fingerprint("mysterium", login)}}
+    config = _ConfigDict()
+    if case == "same_login":
+        config.update(login)
+    elif case == "login_changed":
+        config.update({**login, "mysterium_email": "someone-else@example.com"})
+    elif case == "password_undecryptable":
+        config.update({"mysterium_email": login["mysterium_email"], "mysterium_password": ""})
+        config.unreadable_keys = frozenset({"mysterium_password"})
+    unknown_snap = main.Eligibility(
+        in_use=frozenset(),
+        unknown=frozenset({"mysterium"}),
+        all_unknown=False,
+        money=frozenset({"mysterium"}),
+    )
+    lapsed = AsyncMock(return_value=True)
+    with (
+        patch.object(claims_router, "_in_use", AsyncMock(return_value=unknown_snap)),
+        patch.object(claims_router.claim_adapters, "has_adapter", return_value=True),
+        patch.object(claims_router.database, "get_claim_state", AsyncMock(return_value=stored)),
+        patch.object(claims_router.database, "get_config", AsyncMock(return_value=config)),
+        patch.object(claims_router, "_marks", AsyncMock(return_value={})),
+        patch.object(claims_router, "_consent_lapsed", lapsed),
+    ):
+        asyncio.run(claims_router.items())
+
+    if expected is None:
+        lapsed.assert_not_called()
+    else:
+        lapsed.assert_awaited_once_with("mysterium", expected, stored["mysterium"])
+
+
 def test_malformed_proxied_inventory_does_not_prove_absence():
     """Malformed system_info.proxied shape or rows mark Docker inventory incomplete while keeping valid rows."""
     import json
@@ -1679,7 +1736,13 @@ def test_claim_enable_and_resume_do_not_return_404_when_post_write_lookup_fails(
         manual="call",
         due=True,
         state="needs_you",
-        auto={"offered": True, "enabled": True, "paused": "captcha", "reason": ""},
+        auto={
+            "offered": True,
+            "enabled": True,
+            "paused": "captcha",
+            "reason": "",
+            "next_attempt_at": "2026-01-01T00:00:00+00:00",
+        },
     )
     client = TestClient(main.app)
 
@@ -1755,6 +1818,7 @@ def test_claim_enable_and_resume_do_not_return_404_when_post_write_lookup_fails(
         r_resume_lapsed = client.post("/api/claims/mysterium/resume")
     assert r_resume_lapsed.status_code == 200, r_resume_lapsed.text
     assert r_resume_lapsed.json()["auto"]["enabled"] is False
+    assert r_resume_lapsed.json()["auto"]["next_attempt_at"] is None, "no next try is shown once consent lapsed"
 
 
 def test_off_account_checks_blank_field_before_unreadable_field():
