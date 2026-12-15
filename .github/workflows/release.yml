@@ -60,10 +60,6 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-      - name: Hold releases until the install pins match the build
-        run: |
-          echo "::error::Release requires the matching Compose, VM and publish changes in B17d work."
-          exit 1
       - name: Compare main with the last release
         id: diff
         env:
@@ -516,26 +512,11 @@ jobs:
             fi
           done
 
-      # The tag's own install files pin this release (G20). Before this, the
-      # pins moved on main only after the tag, so every tag's docker-compose.yml
-      # installed the previous series: v3.6.0's pinned 3.5. One deterministic
-      # pin commit on the checkout moves docker-compose.yml,
-      # docker-compose.worker.yml (with its COMPOSE_SHA256 in
-      # scripts/cashpilot-vm) and the Unraid templates. build.yml runs the same
-      # deterministic tag-commit step before building each release image, so the
-      # UI image's baked scripts/cashpilot-vm matches the tag byte for byte.
-      #
-      # Main still never pins a series that has no tag (CashPilot-9fg): the next
-      # step pushes the tag and main in ONE atomic push, and when that push is
-      # refused (main moved, no deploy key) the tag goes on the checkout as
-      # before and the pins follow after it. Any failure here only warns.
+      # Reproduce build.yml's pin commit so the tag ships the same VM script
+      # and worker compose hash baked into the UI. A failure must stop release.
       - name: Pin the install files in the tagged commit
         id: pins
-        run: |
-          if ! python3 .github/scripts/release_pins.py tag-commit "$TAG"; then
-            echo "::warning::could not pin the install files before tagging $TAG; the tag goes on the build commit"
-            git reset -q --hard "$GITHUB_SHA"
-          fi
+        run: python3 .github/scripts/release_pins.py tag-commit "$TAG"
 
       # The tag goes out with the deploy key, not GITHUB_TOKEN. GitHub refuses
       # a ref that GITHUB_TOKEN creates on a commit whose .github/workflows/
@@ -554,26 +535,12 @@ jobs:
           MAIN: ${{ steps.pins.outputs.main }}
         run: |
           set -euo pipefail
-          # The commit the remote tag ends on: the pin commit after the atomic
-          # push, the build commit otherwise. The ship step checks the tag
-          # against it, while GITHUB_SHA stays the build the assets attest.
+          # Only accept an existing tag if it names the same pinned checkout.
           tagged() { echo "commit=$1" >> "$GITHUB_OUTPUT"; }
           checkout=$(git rev-parse HEAD)
           build=${BUILD:-$checkout}
           main=${MAIN:-$checkout}
-          # Without the deploy key main cannot take the pin commits, so the tag
-          # goes on the commit the images were built from.
-          if [ -z "$DEPLOY_KEY" ] && [ "$checkout" != "$build" ]; then
-            git checkout -q --detach "$build"
-            checkout=$build
-          fi
           if remote_commit=$(.github/scripts/release-assets.sh remote-tag "$TAG"); then
-            # An earlier attempt may have tagged the build commit (its push to
-            # main was refused); that tag stands.
-            if [ "$remote_commit" = "$build" ] && [ "$checkout" != "$build" ]; then
-              git checkout -q --detach "$build"
-              checkout=$build
-            fi
             if [ "$remote_commit" != "$checkout" ]; then
               echo "::error::Remote tag $TAG points to $remote_commit, expected $checkout"
               exit 1
@@ -608,22 +575,14 @@ jobs:
           (umask 077; printf '%s\n' "$DEPLOY_KEY" > "$key")
           curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/meta | jq -er '.ssh_keys[] | "github.com " + .' > "$hosts"
           export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes"
-          # The tag and the pins land together or not at all, so main never
-          # pins a series whose tag is missing. Refused when main moved while
-          # the images built: then the tag goes on the build commit, as before.
-          if [ "$main" != "$build" ]; then
-            if git push --atomic "git@github.com:${GITHUB_REPOSITORY}.git" "$main:refs/heads/main" "refs/tags/$TAG"; then
-              echo "Pushed $TAG on $checkout and its pins to main ($main)."
-              tagged "$checkout"
-              exit 0
-            fi
-            echo "::warning::main moved while $TAG was built, so $TAG goes on the build commit and its pins follow after the release"
-            git checkout -q --detach "$build"
-            checkout=$build
-            git tag -f -a "$TAG" -m "Release $TAG" "$build"
-          fi
-          git push "git@github.com:${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
+          # Publish the pinned tag first. A concurrent change on main can
+          # refuse the fast-forward without changing the released files.
+          remote="git@github.com:${GITHUB_REPOSITORY}.git"
+          git push "$remote" "refs/tags/$TAG"
           tagged "$checkout"
+          if [ "$main" != "$build" ] && ! git push "$remote" "$main:refs/heads/main"; then
+            echo "::warning::Could not fast-forward main to $main. The post-release step will retry the pins for $TAG."
+          fi
 
       - name: Check whether a release already exists
         id: release-state

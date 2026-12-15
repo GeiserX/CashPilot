@@ -5,9 +5,9 @@
                                            docker-compose.worker.yml is among them, move
                                            its hash in scripts/cashpilot-vm with it.
     release_pins.py tag-commit <tag>       on HEAD, the commit the images were built from,
-                                           make the commit the tag goes on, then the commit
-                                           main gets. Writes build=, tag= and main= to
-                                           $GITHUB_OUTPUT (or prints them).
+                                           make the pinned commit for the tag and main.
+                                           Writes build=, tag= and main= to $GITHUB_OUTPUT
+                                           (or prints them).
 
 Why a tag commit. A tag's docker-compose.yml and docker-compose.worker.yml used
 to pin the PREVIOUS series: the pins moved on main only after the tag
@@ -41,7 +41,6 @@ VM_SCRIPT = "scripts/cashpilot-vm"
 VM_HASH = re.compile(r"^readonly COMPOSE_SHA256=[0-9a-f]{64}$", re.M)
 BOT = ("github-actions[bot]", "github-actions[bot]@users.noreply.github.com")
 TAG_SUBJECT = "chore(release): pin the install files to {tag}"
-MAIN_SUBJECT = "chore(release): pin the Secure VM worker compose to {tag}"
 
 
 class PinError(Exception):
@@ -123,9 +122,7 @@ def _pin_unraid(tag: str) -> list[str]:
     script = Path(__file__).with_name("pin-unraid.py")
     proc = subprocess.run([sys.executable, str(script), tag], capture_output=True, text=True)
     if proc.returncode != 0:
-        print(f"::warning::could not pin the Unraid templates to {tag}: {proc.stderr.strip()}")
-        _git("checkout", "--", *UNRAID)
-        return []
+        raise PinError(f"could not pin the Unraid templates to {tag}: {proc.stderr.strip()}")
     return list(UNRAID)
 
 
@@ -135,16 +132,11 @@ def tag_commit(tag: str) -> dict[str, str]:
     try:
         changed = bump(tag, list(TAG_FILES)) + _pin_unraid(tag)
         tagged = _commit(TAG_SUBJECT.format(tag=tag), changed, build) if changed else build
-        main = tagged
-    except (PinError, OSError, subprocess.CalledProcessError) as exc:
-        print(
-            f"::warning::could not pin the install files before tagging {tag} ({exc}); the tag goes on the build commit"
-        )
-        _git("reset", "-q", "--hard", build)
-        tagged = main = build
-    else:
         _git("checkout", "-q", "--detach", tagged)
-    return {"build": build, "tag": tagged, "main": main}
+    except (PinError, OSError, subprocess.CalledProcessError):
+        _git("reset", "-q", "--hard", build)
+        raise
+    return {"build": build, "tag": tagged, "main": tagged}
 
 
 def main(argv: list[str]) -> int:
@@ -157,7 +149,12 @@ def main(argv: list[str]) -> int:
         print(f"moved to {series(argv[2])}: {', '.join(changed) or 'nothing, already there'}")
         return 0
     if len(argv) == 3 and argv[1] == "tag-commit":
-        lines = "".join(f"{key}={value}\n" for key, value in tag_commit(argv[2]).items())
+        try:
+            commits = tag_commit(argv[2])
+        except (PinError, OSError, subprocess.CalledProcessError) as exc:
+            print(f"::error::could not pin the install files for {argv[2]}: {exc}")
+            return 1
+        lines = "".join(f"{key}={value}\n" for key, value in commits.items())
         if out := os.environ.get("GITHUB_OUTPUT"):
             with open(out, "a", encoding="utf-8") as fh:
                 fh.write(lines)
