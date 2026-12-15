@@ -130,22 +130,20 @@ fn m1_corrupt_manifest_refuses_without_deleting_pre_upgrade_backup() {
     let db_path = dir.path().join(SERVER_DB_FILENAME);
     fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
 
-    let (store, _) = ServerStore::open(
-        dir.path(),
-        OpenOptions {
-            key_env: Some(fixture_key()),
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    drop(store);
+    // Create the pre-4.0.0 backup while the live DB is still at v22.
+    {
+        let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+        create_pre_upgrade_backup(&BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME), &lock)
+            .unwrap();
+    }
 
     let backup_dir = dir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
     let manifest_path = backup_dir.join(MANIFEST_FILENAME);
     // Truncate manifest.json so it exists on disk but fails to parse.
     fs::write(&manifest_path, "{truncated").unwrap();
 
-    // Restarting must refuse with CorruptBackup and NOT delete/recreate pre-4.0.0 from v23 DB.
+    // Starting on the pre-upgrade v22 DB must refuse with CorruptBackup and NOT delete/overwrite
+    // the existing pre-4.0.0 backup directory.
     let err = ServerStore::open(
         dir.path(),
         OpenOptions {
@@ -159,7 +157,7 @@ fn m1_corrupt_manifest_refuses_without_deleting_pre_upgrade_backup() {
         "expected CorruptBackup, got {err:?}"
     );
 
-    // The preserved backup DB must still be user_version 22 (not overwritten by v23).
+    // The preserved backup DB must still be user_version 22 (not deleted or overwritten).
     let conn = Connection::open(backup_dir.join(SERVER_DB_FILENAME)).unwrap();
     let uv: i32 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
@@ -254,7 +252,10 @@ fn m7a_manifest_path_traversal_keys_are_rejected() {
     fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
 
     let spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
-    create_pre_upgrade_backup(&spec).unwrap();
+    {
+        let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+        create_pre_upgrade_backup(&spec, &lock).unwrap();
+    }
     let backups_root = dir.path().join("backups");
     let manifest_path = backups_root
         .join(PRE_4_0_BACKUP_NAME)
@@ -306,9 +307,10 @@ fn matrix_row_18_preflight_disk_full_and_interrupted_backup_and_key_read_recover
     fs::write(dir.path().join(".secret_key"), &sess_val).unwrap();
 
     let spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
+    let lock = MigrateLock::try_acquire(dir.path()).unwrap();
 
     // Full disk refuses at preflight without creating backups/pre-4.0.0
-    let err = create_pre_upgrade_backup_with_hooks(&spec, None, Some(128)).unwrap_err();
+    let err = create_pre_upgrade_backup_with_hooks(&spec, &lock, None, Some(128)).unwrap_err();
     assert!(matches!(err, BackupError::InsufficientSpace { .. }));
     assert!(
         !dir.path()
@@ -318,21 +320,22 @@ fn matrix_row_18_preflight_disk_full_and_interrupted_backup_and_key_read_recover
     );
 
     // M7b: MidCopy fault leaves incomplete backup without manifest.json
-    let err =
-        create_pre_upgrade_backup_with_hooks(&spec, Some(BackupFault::MidCopy), None).unwrap_err();
+    let err = create_pre_upgrade_backup_with_hooks(&spec, &lock, Some(BackupFault::MidCopy), None)
+        .unwrap_err();
     assert!(matches!(err, BackupError::Interrupted));
     let backup_dir = dir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
     assert!(backup_dir.is_dir());
     assert!(!backup_dir.join(MANIFEST_FILENAME).exists());
 
     // Interrupted BeforeManifest also leaves no manifest.json
-    let err = create_pre_upgrade_backup_with_hooks(&spec, Some(BackupFault::BeforeManifest), None)
-        .unwrap_err();
+    let err =
+        create_pre_upgrade_backup_with_hooks(&spec, &lock, Some(BackupFault::BeforeManifest), None)
+            .unwrap_err();
     assert!(matches!(err, BackupError::Interrupted));
     assert!(!backup_dir.join(MANIFEST_FILENAME).exists());
 
     // Next start sees missing manifest and redoes backup cleanly
-    let outcome = create_pre_upgrade_backup(&spec).unwrap();
+    let outcome = create_pre_upgrade_backup(&spec, &lock).unwrap();
     assert!(matches!(
         outcome,
         BackupOutcome::Created {
@@ -343,18 +346,25 @@ fn matrix_row_18_preflight_disk_full_and_interrupted_backup_and_key_read_recover
     assert!(backup_dir.join(MANIFEST_FILENAME).is_file());
 
     // Subsequent run never overwrites completed backup
-    let second = create_pre_upgrade_backup(&spec).unwrap();
+    let second = create_pre_upgrade_backup(&spec, &lock).unwrap();
     assert_eq!(second, BackupOutcome::AlreadyExists);
+    drop(lock);
 
-    // M7b: Fault during key reading aborts before schema upgrade; next start resumes cleanly.
+    // M7b + F6: Fault during key reading validates DB and touches `.fernet_key` before aborting;
+    // DB remains at v22 and next start resumes cleanly.
     let dir2 = tempdir().unwrap();
-    fs::copy(
-        fixture_path("server_v22_main.db"),
-        dir2.path().join(SERVER_DB_FILENAME),
-    )
-    .unwrap();
+    let db2 = dir2.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db2).unwrap();
+    fs::write(dir2.path().join(".fernet_key"), fixture_key()).unwrap();
     let err = ServerStore::open_with_key_read_fault(dir2.path()).unwrap_err();
     assert!(matches!(err, StoreError::Backup(BackupError::Interrupted)));
+    {
+        let conn = Connection::open(&db2).unwrap();
+        let ver: i32 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ver, 22, "key-read fault must leave DB at v22");
+    }
     let (_store, report) = ServerStore::open(
         dir2.path(),
         OpenOptions {
@@ -598,7 +608,34 @@ fn n1_undeletable_wal_sidecar_aborts_restore_before_rename() {
     fs::write(&wal_path, b"undeletable-4.0-wal").unwrap();
     let db_hash_before = sha256_file(&db_path).unwrap();
 
-    // Make the WAL undeletable: `chflags uchg` on macOS, or read-only parent dir on Linux.
+    // F6: Exercise the sidecar-removal phase deterministically on every OS (including Linux,
+    // where a read-only parent directory would fail during staging before reaching sidecars).
+    let injected = restore_backup_with_fault(
+        dir.path(),
+        PRE_4_0_BACKUP_NAME,
+        Some(BackupFault::SidecarRemoveFailed),
+    );
+    assert!(
+        matches!(injected, Err(BackupError::Io(_))),
+        "SidecarRemoveFailed must fail with Io error, got {injected:?}"
+    );
+    let injected_msg = injected.unwrap_err().to_string();
+    assert!(
+        injected_msg.contains("cashpilot.db-wal"),
+        "sidecar fault must name the WAL sidecar, got: {injected_msg}"
+    );
+    // Proves staging completed and `.restore-in-progress` was written before sidecar removal.
+    assert!(
+        dir.path().join(RESTORE_IN_PROGRESS_FILENAME).is_file(),
+        "staging must have completed and written .restore-in-progress before sidecar removal"
+    );
+    assert_eq!(
+        sha256_file(&db_path).unwrap(),
+        db_hash_before,
+        "live DB must NOT be renamed over when sidecar removal fails"
+    );
+
+    // On macOS, also test real OS-enforced `chflags uchg` immutability on the WAL file.
     #[cfg(target_os = "macos")]
     {
         let st = std::process::Command::new("chflags")
@@ -606,42 +643,24 @@ fn n1_undeletable_wal_sidecar_aborts_restore_before_rename() {
             .status()
             .expect("chflags uchg");
         assert!(st.success(), "chflags uchg failed");
-    }
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
-    }
 
-    let res = restore_backup(dir.path(), PRE_4_0_BACKUP_NAME);
+        let res = restore_backup(dir.path(), PRE_4_0_BACKUP_NAME);
 
-    // Always undo immutability / permissions so tempdir cleanup succeeds.
-    #[cfg(target_os = "macos")]
-    {
         let _ = std::process::Command::new("chflags")
             .args(["nouchg", wal_path.to_str().unwrap()])
             .status();
-    }
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755));
-    }
 
-    assert!(
-        matches!(res, Err(BackupError::Io(_))),
-        "undeletable WAL must fail restore with Io error, got {res:?}"
-    );
-    #[cfg(target_os = "macos")]
-    {
+        assert!(
+            matches!(res, Err(BackupError::Io(_))),
+            "undeletable WAL must fail restore with Io error, got {res:?}"
+        );
         let msg = res.unwrap_err().to_string();
         assert!(
             msg.contains("cashpilot.db-wal"),
             "sidecar removal error must name the sidecar path, got: {msg}"
         );
+        assert_eq!(sha256_file(&db_path).unwrap(), db_hash_before);
     }
-    // Live DB was NOT renamed over!
-    assert_eq!(sha256_file(&db_path).unwrap(), db_hash_before);
 
     // Once WAL is deletable and a -journal sidecar exists, restore succeeds and removes -journal too.
     let journal_path = dir.path().join("cashpilot.db-journal");
@@ -764,7 +783,9 @@ fn n7_n9_manifest_version_checks_empty_mismatch_and_lock_io_error() {
     // N7: If pre-4.0.0 does not exist and DB is already v23, backup is SkippedUpToDate
     fs::remove_dir_all(dir.path().join("backups")).unwrap();
     let spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
-    let outcome = create_pre_upgrade_backup(&spec).unwrap();
+    let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+    let outcome = create_pre_upgrade_backup(&spec, &lock).unwrap();
+    drop(lock);
     assert_eq!(
         outcome,
         BackupOutcome::SkippedUpToDate {
@@ -819,7 +840,12 @@ fn b2_fresh_server_folder_with_env_key_opens_twice() {
         },
     )
     .expect("second ServerStore::open on fresh install must succeed");
-    assert_eq!(report2.backup, BackupOutcome::AlreadyExists);
+    assert_eq!(
+        report2.backup,
+        BackupOutcome::SkippedUpToDate {
+            user_version: SCHEMA_VERSION
+        }
+    );
     drop(store2);
 
     let err = restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap_err();
@@ -1065,7 +1091,10 @@ fn a23_p1_1_restore_refuses_missing_sqlite_files_and_removes_live_wal() {
     }
 
     let spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
-    create_pre_upgrade_backup(&spec).unwrap();
+    {
+        let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+        create_pre_upgrade_backup(&spec, &lock).unwrap();
+    }
 
     // Write a 2nd row into a live uncheckpointed WAL file.
     {
@@ -1136,7 +1165,11 @@ fn a23_p1_2_startup_refuses_damaged_or_unrelated_rollback_snapshot() {
     let dir = tempdir().unwrap();
     let db_path = dir.path().join(SERVER_DB_FILENAME);
     fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
-    create_pre_upgrade_backup(&BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME)).unwrap();
+    {
+        let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+        create_pre_upgrade_backup(&BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME), &lock)
+            .unwrap();
+    }
     fs::remove_file(
         dir.path()
             .join("backups")
@@ -1274,7 +1307,10 @@ fn a23_p1_4_restore_validates_intermediate_symlinks_and_never_escapes_root() {
     fs::write(sub.join("node1.id"), b"orig-id").unwrap();
 
     let spec = BackupSpec::worker(dir.path(), PRE_4_0_BACKUP_NAME);
-    create_pre_upgrade_backup(&spec).unwrap();
+    {
+        let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+        create_pre_upgrade_backup(&spec, &lock).unwrap();
+    }
 
     // Replace the backed-up subdirectory with a symlink pointing outside `dir`.
     fs::remove_dir_all(&sub).unwrap();
@@ -1298,8 +1334,12 @@ fn a23_p1_5_backup_rejects_reserved_manifest_backslash_and_case_collisions() {
     // 1. Root `manifest.json` collision must be refused at backup creation time.
     let dir1 = tempdir().unwrap();
     fs::write(dir1.path().join("manifest.json"), b"user-file").unwrap();
-    let err1 = create_pre_upgrade_backup(&BackupSpec::server(dir1.path(), PRE_4_0_BACKUP_NAME))
-        .unwrap_err();
+    let lock1 = MigrateLock::try_acquire(dir1.path()).unwrap();
+    let err1 = create_pre_upgrade_backup(
+        &BackupSpec::server(dir1.path(), PRE_4_0_BACKUP_NAME),
+        &lock1,
+    )
+    .unwrap_err();
     assert!(
         matches!(err1, BackupError::CorruptBackup(_)),
         "root manifest.json collision must fail backup creation, got {err1:?}"
@@ -1310,8 +1350,12 @@ fn a23_p1_5_backup_rejects_reserved_manifest_backslash_and_case_collisions() {
     {
         let dir2 = tempdir().unwrap();
         fs::write(dir2.path().join("bad\\name"), b"payload").unwrap();
-        let err2 = create_pre_upgrade_backup(&BackupSpec::server(dir2.path(), PRE_4_0_BACKUP_NAME))
-            .unwrap_err();
+        let lock2 = MigrateLock::try_acquire(dir2.path()).unwrap();
+        let err2 = create_pre_upgrade_backup(
+            &BackupSpec::server(dir2.path(), PRE_4_0_BACKUP_NAME),
+            &lock2,
+        )
+        .unwrap_err();
         assert!(
             matches!(err2, BackupError::CorruptBackup(_)),
             "backslash filename must fail backup creation, got {err2:?}"
@@ -1325,9 +1369,13 @@ fn a23_p1_5_backup_rejects_reserved_manifest_backslash_and_case_collisions() {
     // Check if the filesystem is case-insensitive.
     let is_case_insensitive = dir3.path().join("cashpilot.db").exists();
     if is_case_insensitive {
-        let outcome =
-            create_pre_upgrade_backup(&BackupSpec::server(dir3.path(), PRE_4_0_BACKUP_NAME))
-                .unwrap();
+        let lock3 = MigrateLock::try_acquire(dir3.path()).unwrap();
+        let outcome = create_pre_upgrade_backup(
+            &BackupSpec::server(dir3.path(), PRE_4_0_BACKUP_NAME),
+            &lock3,
+        )
+        .unwrap();
+        drop(lock3);
         assert!(matches!(
             outcome,
             BackupOutcome::Created {
@@ -1521,17 +1569,24 @@ fn a23_p1_10_unrelated_restore_never_clears_interrupted_restore_marker() {
     .unwrap();
     fs::write(dir.path().join("note.txt"), b"v1").unwrap();
 
-    create_pre_upgrade_backup(&BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME)).unwrap();
-    create_pre_upgrade_backup(&BackupSpec {
-        root: dir.path().to_path_buf(),
-        label: "other-backup".to_owned(),
-        entries: vec![cashpilot_store_server::EntryKind::PlainFile(
-            "note.txt".to_owned(),
-        )],
-        skip_if_user_version_at_least: None,
-        source_app_version: None,
-    })
-    .unwrap();
+    {
+        let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+        create_pre_upgrade_backup(&BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME), &lock)
+            .unwrap();
+        create_pre_upgrade_backup(
+            &BackupSpec {
+                root: dir.path().to_path_buf(),
+                label: "other-backup".to_owned(),
+                entries: vec![cashpilot_store_server::EntryKind::PlainFile(
+                    "note.txt".to_owned(),
+                )],
+                skip_if_user_version_at_least: None,
+                source_app_version: None,
+            },
+            &lock,
+        )
+        .unwrap();
+    }
 
     // Interrupt restore of `pre-4.0.0`, leaving `.restore-in-progress`.
     let err = restore_backup_with_fault(
@@ -1558,4 +1613,464 @@ fn a23_p1_10_unrelated_restore_never_clears_interrupted_restore_marker() {
     // Completing the interrupted `pre-4.0.0` restore clears the marker.
     restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap();
     assert!(!marker.exists());
+}
+
+/// F1 (P1): A damaged or pruned old `pre-4.0.0` snapshot must NOT block startup of an
+/// already-upgraded (v23+) server; crash-retry during backup (missing manifest while DB < 23)
+/// must still redo the snapshot cleanly.
+#[test]
+fn f1_damaged_old_snapshot_does_not_block_already_upgraded_server() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    // 1. Upgrade v22 -> v23 (publishes pre-4.0.0 snapshot).
+    let (store1, report1) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(report1.upgrade.current_version, SCHEMA_VERSION);
+    drop(store1);
+
+    // 2. Delete backups/pre-4.0.0/cashpilot.db (simulating pruning or disk corruption).
+    let backup_db = dir
+        .path()
+        .join("backups")
+        .join(PRE_4_0_BACKUP_NAME)
+        .join(SERVER_DB_FILENAME);
+    assert!(backup_db.is_file());
+    fs::remove_file(&backup_db).unwrap();
+
+    // 3. Reopening the already-upgraded v23 server MUST succeed.
+    let (store2, report2) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .expect("reopening already-upgraded v23 server with deleted old snapshot must succeed");
+    assert_eq!(
+        report2.backup,
+        BackupOutcome::SkippedUpToDate {
+            user_version: SCHEMA_VERSION
+        }
+    );
+    drop(store2);
+
+    // 4. Crash-retry check: on a v22 DB with an incomplete backup dir (no manifest.json),
+    // ServerStore::open must redo the snapshot cleanly.
+    let dir_retry = tempdir().unwrap();
+    fs::copy(
+        fixture_path("server_v22_main.db"),
+        dir_retry.path().join(SERVER_DB_FILENAME),
+    )
+    .unwrap();
+    let partial_dir = dir_retry.path().join("backups").join(PRE_4_0_BACKUP_NAME);
+    fs::create_dir_all(&partial_dir).unwrap();
+    fs::write(partial_dir.join("stale.part"), b"incomplete").unwrap();
+
+    let (store3, report3) = ServerStore::open(
+        dir_retry.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .expect("crash-retry without manifest must redo snapshot cleanly");
+    assert!(matches!(report3.backup, BackupOutcome::Created { .. }));
+    assert!(partial_dir.join(MANIFEST_FILENAME).is_file());
+    assert!(!partial_dir.join("stale.part").exists());
+    drop(store3);
+}
+
+/// F2: Read-only verification and second start must not create `-wal`/`-shm` in `backups/pre-4.0.0/`
+/// and must leave the backup folder's file list and hashes unchanged.
+#[test]
+fn f2_readonly_verify_and_second_start_leave_backup_folder_unchanged() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+    // Put the live v22 DB in WAL mode so SQLite backup API would otherwise copy the WAL flag.
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+    }
+
+    let (store1, _) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    drop(store1);
+
+    let backup_dir = dir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
+    let snapshot_dir = |d: &std::path::Path| -> std::collections::BTreeMap<String, Vec<u8>> {
+        let mut out = std::collections::BTreeMap::new();
+        for entry in fs::read_dir(d).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let hash = sha256_file(&entry.path()).unwrap();
+            out.insert(name, hash);
+        }
+        out
+    };
+
+    let before = snapshot_dir(&backup_dir);
+    assert!(
+        !before.contains_key("cashpilot.db-wal") && !before.contains_key("cashpilot.db-shm"),
+        "backup folder must not contain -wal/-shm after creation: {before:?}"
+    );
+    // Verify SQLite header bytes 18-19 are 01 01 (DELETE journal mode, not WAL 02 02).
+    let header = fs::read(backup_dir.join(SERVER_DB_FILENAME)).unwrap();
+    assert_eq!(
+        &header[18..20],
+        &[1, 1],
+        "snapshot DB must be in DELETE mode"
+    );
+
+    // Reset live DB user_version to 22 so the second start actively inspects the backup DB read-only.
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.pragma_update(None, "user_version", 22).unwrap();
+    }
+    let (store2, report2) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(report2.backup, BackupOutcome::AlreadyExists);
+    drop(store2);
+
+    let after = snapshot_dir(&backup_dir);
+    assert_eq!(
+        after, before,
+        "second start must leave backup folder file list and hashes unchanged"
+    );
+}
+
+/// F4: A symlinked data root is accepted (canonicalized once), while symlinks BELOW the root
+/// remain refused.
+#[cfg(unix)]
+#[test]
+fn f4_symlinked_data_root_accepted_and_nested_symlink_refused() {
+    let real_dir = tempdir().unwrap();
+    let link_parent = tempdir().unwrap();
+    let link_root = link_parent.path().join("data-link");
+    std::os::unix::fs::symlink(real_dir.path(), &link_root).unwrap();
+
+    fs::copy(
+        fixture_path("server_v22_main.db"),
+        real_dir.path().join(SERVER_DB_FILENAME),
+    )
+    .unwrap();
+
+    // Opening and restoring through the symlinked data root MUST succeed.
+    let (store, report) = ServerStore::open(
+        &link_root,
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .expect("symlinked data root must be accepted");
+    assert_eq!(report.upgrade.current_version, SCHEMA_VERSION);
+    drop(store);
+
+    restore_backup(&link_root, PRE_4_0_BACKUP_NAME)
+        .expect("restore_backup through symlinked data root must succeed");
+
+    // A symlink BELOW the symlinked data root must still be refused.
+    let outside = tempdir().unwrap();
+    let outside_db = outside.path().join("outside.db");
+    fs::copy(fixture_path("server_v22_main.db"), &outside_db).unwrap();
+    fs::remove_file(real_dir.path().join(SERVER_DB_FILENAME)).unwrap();
+    std::os::unix::fs::symlink(&outside_db, real_dir.path().join(SERVER_DB_FILENAME)).unwrap();
+
+    let err = ServerStore::open(
+        &link_root,
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            StoreError::Migration(cashpilot_store_server::MigrationError::IncompatibleSchema(
+                _
+            ))
+        ),
+        "symlink below symlinked data root must be refused, got {err:?}"
+    );
+}
+
+/// F5: `cashpilot-store-server upgrade --database` must verify the encryption key BEFORE
+/// migrating the schema so a wrong or missing key leaves the database version unchanged.
+#[test]
+fn f5_upgrade_database_cli_verifies_key_before_migrating() {
+    let bin = env!("CARGO_BIN_EXE_cashpilot-store-server");
+
+    // 1. Wrong key leaves DB at v22.
+    let dir_wrong = tempdir().unwrap();
+    let db_wrong = dir_wrong.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_wrong).unwrap();
+    let wrong_key = cashpilot_store_server::FernetKey::generate().unwrap();
+    let out = std::process::Command::new(bin)
+        .args(["upgrade", "--database", db_wrong.to_str().unwrap()])
+        .env("CASHPILOT_ENCRYPTION_KEY", wrong_key.as_base64())
+        .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+        .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
+        .output()
+        .expect("run cashpilot-store-server");
+    assert!(
+        !out.status.success(),
+        "upgrade --database with wrong key must fail"
+    );
+    {
+        let conn = Connection::open(&db_wrong).unwrap();
+        let ver: i32 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ver, 22, "wrong key must leave DB at v22");
+    }
+
+    // 2. Missing key leaves DB at v22.
+    let dir_missing = tempdir().unwrap();
+    let db_missing = dir_missing.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_missing).unwrap();
+    let out = std::process::Command::new(bin)
+        .args(["upgrade", "--database", db_missing.to_str().unwrap()])
+        .env_remove("CASHPILOT_ENCRYPTION_KEY")
+        .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+        .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
+        .output()
+        .expect("run cashpilot-store-server");
+    assert!(
+        !out.status.success(),
+        "upgrade --database with missing key must fail"
+    );
+    {
+        let conn = Connection::open(&db_missing).unwrap();
+        let ver: i32 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ver, 22, "missing key must leave DB at v22");
+    }
+}
+
+/// F6 (audit-23 P2): Concurrent `ignore_drift` calls must serialize inside a single transaction
+/// so every distinct update survives.
+#[test]
+fn f6_concurrent_ignore_drift_preserves_every_update() {
+    let dir = tempdir().unwrap();
+    let key = cashpilot_store_server::FernetKey::generate().unwrap();
+    let (store, _) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(key.as_base64()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let store = std::sync::Arc::new(store);
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(20));
+
+    let handles: Vec<_> = (0..20)
+        .map(|i| {
+            let s = std::sync::Arc::clone(&store);
+            let b = std::sync::Arc::clone(&barrier);
+            std::thread::spawn(move || {
+                b.wait();
+                s.ignore_drift(&format!("svc-{i}"), i as i64, &format!("fp-{i}"))
+                    .unwrap();
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().unwrap();
+    }
+
+    let map = store.get_drift_ignored().unwrap();
+    assert_eq!(
+        map.len(),
+        20,
+        "all 20 concurrent drift updates must survive, got {}: {map:?}",
+        map.len()
+    );
+    for i in 0..20 {
+        assert_eq!(
+            map.get(&format!("svc-{i}|{i}")).map(String::as_str),
+            Some(format!("fp-{i}").as_str())
+        );
+    }
+}
+
+/// F6 (audit-23 P2): Split-API `upgrade_schema` and `finish_open` must reject a `MigrateLock`
+/// acquired for a different directory.
+#[test]
+fn f6_split_api_rejects_lock_for_wrong_directory() {
+    let dir_a = tempdir().unwrap();
+    let dir_b = tempdir().unwrap();
+    let key = cashpilot_store_server::FernetKey::generate().unwrap();
+    let opts = OpenOptions {
+        key_env: Some(key.as_base64()),
+        ..Default::default()
+    };
+
+    let lock_b = MigrateLock::try_acquire(dir_b.path()).unwrap();
+    let err_upgrade = ServerStore::upgrade_schema(dir_a.path(), &lock_b).unwrap_err();
+    assert!(
+        matches!(
+            err_upgrade,
+            StoreError::Backup(BackupError::CorruptBackup(_))
+        ),
+        "upgrade_schema must reject lock from another dir, got {err_upgrade:?}"
+    );
+
+    let lock_a = MigrateLock::try_acquire(dir_a.path()).unwrap();
+    let resolved = ServerStore::resolve_key(dir_a.path(), &opts).unwrap();
+    let verified = ServerStore::verify_key(dir_a.path(), &resolved, false).unwrap();
+    let upgrade = ServerStore::upgrade_schema(dir_a.path(), &lock_a).unwrap();
+    drop(lock_a);
+
+    let err_finish = ServerStore::finish_open(
+        dir_a.path(),
+        lock_b,
+        resolved,
+        verified,
+        BackupOutcome::AlreadyExists,
+        upgrade,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            err_finish,
+            StoreError::Backup(BackupError::CorruptBackup(_))
+        ),
+        "finish_open must reject lock from another dir, got {err_finish:?}"
+    );
+}
+
+/// F8: A whitespace-only `.fernet_key` on a blank install must be treated like A6 (minting a
+/// new key AFTER taking the 0-file pre-4.0.0 backup, never backing up the newly minted key).
+#[test]
+fn f8_whitespace_only_fernet_key_takes_backup_before_minting() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join(".fernet_key"), "   \n\t \n").unwrap();
+
+    let (store, report) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    assert!(matches!(
+        report.backup,
+        BackupOutcome::Created {
+            files_backed_up: 1, // only the original whitespace-only file or 0 if overwritten after
+            ..
+        } | BackupOutcome::Created {
+            files_backed_up: 0,
+            ..
+        }
+    ));
+    // Crucial A6/F8 invariant: the backup copy (if present) must NOT contain the newly minted key!
+    let backup_key = dir
+        .path()
+        .join("backups")
+        .join(PRE_4_0_BACKUP_NAME)
+        .join(".fernet_key");
+    if backup_key.is_file() {
+        let backed_up = fs::read_to_string(&backup_key).unwrap();
+        assert!(
+            backed_up.trim().is_empty(),
+            "backup must never contain the newly minted key, got: {backed_up:?}"
+        );
+    }
+    let live_key = fs::read_to_string(dir.path().join(".fernet_key")).unwrap();
+    assert!(!live_key.trim().is_empty());
+    drop(store);
+}
+
+/// Mutation gap A3 layer 1: `ServerStore::open` must refuse a symlinked DB at layer 1
+/// (`MigrationError::IncompatibleSchema`) before reaching fernet/backup layers.
+#[cfg(unix)]
+#[test]
+fn a3_layer1_store_open_refuses_symlinked_db_with_incompatible_schema() {
+    let real_dir = tempdir().unwrap();
+    let real_db = real_dir.path().join("real.db");
+    fs::copy(fixture_path("server_v22_main.db"), &real_db).unwrap();
+
+    let dir = tempdir().unwrap();
+    std::os::unix::fs::symlink(&real_db, dir.path().join(SERVER_DB_FILENAME)).unwrap();
+
+    let err = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            StoreError::Migration(cashpilot_store_server::MigrationError::IncompatibleSchema(
+                _
+            ))
+        ),
+        "layer 1 (store.rs) must refuse symlinked DB with IncompatibleSchema, got {err:?}"
+    );
+}
+
+/// Mutation gap A3 layers 2 & 5: `upgrade_to_v4` (layer 2) and `verify_encryption_key_matches`
+/// / `check_db_ciphertexts` (layer 5) each independently refuse a symlinked SQLite database.
+#[cfg(unix)]
+#[test]
+fn a3_layers_2_and_5_upgrade_and_fernet_independently_refuse_symlinked_db() {
+    let real_dir = tempdir().unwrap();
+    let real_db = real_dir.path().join("real.db");
+    fs::copy(fixture_path("server_v22_main.db"), &real_db).unwrap();
+
+    let dir = tempdir().unwrap();
+    let link_db = dir.path().join(SERVER_DB_FILENAME);
+    std::os::unix::fs::symlink(&real_db, &link_db).unwrap();
+
+    // Layer 2: upgrade_to_v4 refuses symlinked DB directly.
+    let err_upgrade = cashpilot_store_server::upgrade_to_v4(&link_db).unwrap_err();
+    assert!(
+        matches!(
+            err_upgrade,
+            cashpilot_store_server::MigrationError::IncompatibleSchema(_)
+        ),
+        "layer 2 (upgrade_to_v4) must refuse symlinked DB, got {err_upgrade:?}"
+    );
+
+    // Layer 5: verify_encryption_key_matches / check_db_ciphertexts refuses symlinked DB directly.
+    let resolved = cashpilot_store_server::resolve_fernet_key_for_db(
+        dir.path(),
+        &real_db,
+        None,
+        Some(fixture_key()),
+        false,
+        false,
+    )
+    .unwrap();
+    let err_fernet =
+        cashpilot_store_server::verify_encryption_key_matches(&link_db, &resolved, false)
+            .unwrap_err();
+    assert!(
+        matches!(
+            err_fernet,
+            cashpilot_store_server::FernetError::DatabaseCheckFailed { .. }
+        ),
+        "layer 5 (verify_encryption_key_matches) must refuse symlinked DB, got {err_fernet:?}"
+    );
 }

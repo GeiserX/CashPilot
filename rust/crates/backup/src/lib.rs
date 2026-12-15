@@ -353,12 +353,16 @@ fn split_bundle(bundle: &[u8]) -> Result<(BundleHeader, &[u8], &[u8]), BackupErr
     if bundle.len() < 4 {
         return Err(BackupError::NotABundle);
     }
-    let length = u32::from_be_bytes([bundle[0], bundle[1], bundle[2], bundle[3]]) as usize;
-    if length == 0 || bundle.len() < 4 + length {
+    let length = usize::try_from(u32::from_be_bytes([
+        bundle[0], bundle[1], bundle[2], bundle[3],
+    ]))
+    .map_err(|_| BackupError::NotABundle)?;
+    let end = 4usize.checked_add(length).ok_or(BackupError::NotABundle)?;
+    if length == 0 || bundle.len() < end {
         return Err(BackupError::NotABundle);
     }
-    let header_bytes = &bundle[4..4 + length];
-    let ciphertext = &bundle[4 + length..];
+    let header_bytes = &bundle[4..end];
+    let ciphertext = &bundle[end..];
     let header: BundleHeader =
         serde_json::from_slice(header_bytes).map_err(|_| BackupError::NotABundle)?;
     if header.magic != MAGIC {
@@ -405,7 +409,7 @@ fn encode_hex(bytes: &[u8]) -> String {
 }
 
 fn decode_hex_fixed<const N: usize>(hex: &str) -> Option<[u8; N]> {
-    if hex.len() != N * 2 {
+    if hex.len() != N * 2 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     let mut out = [0u8; N];
@@ -414,4 +418,43 @@ fn decode_hex_fixed<const N: usize>(hex: &str) -> Option<[u8; N]> {
         out[i] = u8::from_str_radix(s, 16).ok()?;
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod hex_and_bundle_tests {
+    use super::*;
+
+    /// F6 (audit-23 P2): Malformed hex containing leading `+` signs must be rejected, and
+    /// truncated / overflowing bundle header lengths must return `NotABundle` without panicking.
+    #[test]
+    fn f6_decode_hex_rejects_leading_plus_and_split_bundle_rejects_overflow() {
+        let plus_hex = "+1".repeat(32);
+        assert_eq!(plus_hex.len(), 64);
+        assert!(
+            decode_hex_fixed::<32>(&plus_hex).is_none(),
+            "leading '+' in hex pairs must be rejected"
+        );
+        assert!(
+            RecipientPrivateKey::from_hex(&plus_hex).is_err(),
+            "RecipientPrivateKey::from_hex must reject signed hex pairs"
+        );
+        assert!(
+            decode_hex_fixed::<32>(&"ab".repeat(32)).is_some(),
+            "valid 64-char ASCII hex must decode"
+        );
+
+        // Overflowing 32-bit length header (0xFFFF_FFFF) and truncated headers must fail cleanly.
+        assert!(matches!(
+            split_bundle(&[0xff, 0xff, 0xff, 0xff, b'{', b'}']),
+            Err(BackupError::NotABundle)
+        ));
+        assert!(matches!(
+            split_bundle(&[0x00, 0x00, 0x00, 0x10, b'{']),
+            Err(BackupError::NotABundle)
+        ));
+        assert!(matches!(
+            split_bundle(&[0, 0]),
+            Err(BackupError::NotABundle)
+        ));
+    }
 }

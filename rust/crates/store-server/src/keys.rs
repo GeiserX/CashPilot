@@ -71,18 +71,51 @@ impl ServerStore {
     }
 
     /// Mute drift warning for `(slug, worker_id)` tied to `catalog_fingerprint`.
+    /// Runs the read, merge, and write inside a single `BEGIN IMMEDIATE` transaction so
+    /// concurrent updates never clobber one another (F6 / audit-23 P2).
     pub fn ignore_drift(
         &self,
         slug: &str,
         worker_id: i64,
         catalog_fingerprint: &str,
     ) -> Result<(), StoreError> {
-        let mut map = self.get_drift_ignored()?;
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let raw: Option<String> = tx
+            .query_row(
+                "SELECT value FROM config WHERE key = ?1",
+                [KEY_DRIFT_IGNORED],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let mut map = BTreeMap::new();
+        if let Some(raw) = raw
+            && let Ok(serde_json::Value::Object(obj)) =
+                serde_json::from_str::<serde_json::Value>(&raw)
+        {
+            for (k, v) in obj {
+                let val = match v {
+                    serde_json::Value::String(s) => s,
+                    other => other.to_string(),
+                };
+                map.insert(k, val);
+            }
+        }
         map.insert(
             drift_ignore_key(slug, worker_id),
             catalog_fingerprint.to_owned(),
         );
-        self.set_drift_ignored(&map)
+        let json = serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_owned());
+        let changed = tx.execute(
+            "INSERT INTO config (key, value, updated_at) VALUES (?1, ?2, datetime('now'))
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            params![KEY_DRIFT_IGNORED, json],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::ConfigWriteSkipped);
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Seed `_setup_token` from `CASHPILOT_UMBREL_SETUP_TOKEN` ONLY while no user exists

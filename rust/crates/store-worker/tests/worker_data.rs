@@ -286,3 +286,30 @@ fn a23_p1_9_marker_validator_rejects_reserved_files_and_accepts_only_markers() {
         assert!(!store.has_marker(allowed));
     }
 }
+
+/// F6 (Debug redaction): `WorkerStoreError::Sqlite` Debug output must never expose raw
+/// SQLite trigger or constraint messages.
+#[test]
+fn f6_worker_store_error_debug_hides_raw_sqlite_message() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    let sentinel = ["WORKER", "SQLITE", "SENTINEL", "8833"].join("_");
+    conn.execute_batch(&format!(
+        "CREATE TABLE t (x INT);
+         CREATE TRIGGER tr BEFORE INSERT ON t BEGIN
+           SELECT RAISE(ABORT, '{sentinel}');
+         END;"
+    ))
+    .unwrap();
+    let sql_err = conn.execute("INSERT INTO t VALUES (1)", []).unwrap_err();
+    let err = cashpilot_store_worker::WorkerStoreError::Sqlite(sql_err);
+    let dbg = format!("{err:?}");
+    let disp = format!("{err}");
+    assert!(
+        !dbg.contains(&sentinel),
+        "WorkerStoreError Debug leaked sentinel: {dbg}"
+    );
+    assert!(
+        !disp.contains(&sentinel),
+        "WorkerStoreError Display leaked sentinel: {disp}"
+    );
+}

@@ -60,13 +60,26 @@ impl fmt::Display for WorkerKey {
     }
 }
 
-/// Errors from worker `/data` operations. Never contains key material.
-#[derive(Debug)]
+/// Errors from worker `/data` operations. Never contains key material or raw SQLite values.
 pub enum WorkerStoreError {
     Backup(BackupError),
     Io(io::Error),
     Sqlite(rusqlite::Error),
     InvalidMarkerName(String),
+}
+
+impl fmt::Debug for WorkerStoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Backup(e) => f.debug_tuple("Backup").field(e).finish(),
+            Self::Io(e) => f.debug_tuple("Io").field(&e.kind()).finish(),
+            Self::Sqlite(e) => f
+                .debug_tuple("Sqlite")
+                .field(&e.sqlite_error_code())
+                .finish(),
+            Self::InvalidMarkerName(n) => f.debug_tuple("InvalidMarkerName").field(n).finish(),
+        }
+    }
 }
 
 impl fmt::Display for WorkerStoreError {
@@ -144,7 +157,7 @@ impl WorkerStore {
         let lock = MigrateLock::try_acquire(&data_dir)?;
         check_no_restore_in_progress(&data_dir)?;
         let spec = BackupSpec::worker(&data_dir, PRE_4_0_BACKUP_NAME);
-        let backup = create_pre_upgrade_backup(&spec)?;
+        let backup = create_pre_upgrade_backup(&spec, &lock)?;
 
         // 2. Load .worker_key if present (never modified unless enrolled/discarded)
         let worker_key = load_worker_key(&data_dir)?;

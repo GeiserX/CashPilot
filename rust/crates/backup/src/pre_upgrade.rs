@@ -212,12 +212,13 @@ pub enum BackupFault {
     MidCopy,
     BeforeManifest,
     RestoreMidCopy,
+    /// Fires during SQLite sidecar removal after staging and `.restore-in-progress` write.
+    SidecarRemoveFailed,
     /// Fires in the restore commit phase after sidecars are removed and before renames (K3).
     BeforeRestoreRenames,
 }
 
 /// Errors from locking, preflight, backup, or restore.
-#[derive(Debug)]
 pub enum PreUpgradeError {
     LockHeld,
     RestoreInProgress(PathBuf),
@@ -229,6 +230,36 @@ pub enum PreUpgradeError {
     Io(io::Error),
     Sqlite(rusqlite::Error),
     Json(serde_json::Error),
+}
+
+impl fmt::Debug for PreUpgradeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::LockHeld => f.write_str("LockHeld"),
+            Self::RestoreInProgress(p) => f.debug_tuple("RestoreInProgress").field(p).finish(),
+            Self::InsufficientSpace {
+                required,
+                available,
+            } => f
+                .debug_struct("InsufficientSpace")
+                .field("required", required)
+                .field("available", available)
+                .finish(),
+            Self::MissingBackup(name) => f.debug_tuple("MissingBackup").field(name).finish(),
+            Self::CorruptBackup(reason) => f.debug_tuple("CorruptBackup").field(reason).finish(),
+            Self::InvalidBackupName(name) => {
+                f.debug_tuple("InvalidBackupName").field(name).finish()
+            }
+            Self::Interrupted => f.write_str("Interrupted"),
+            Self::Io(e) => f.debug_tuple("Io").field(&e.kind()).finish(),
+            // Never expose raw rusqlite::Error text (which may include trigger messages or values).
+            Self::Sqlite(e) => f
+                .debug_tuple("Sqlite")
+                .field(&e.sqlite_error_code())
+                .finish(),
+            Self::Json(e) => f.debug_tuple("Json").field(&e.classify()).finish(),
+        }
+    }
 }
 
 impl fmt::Display for PreUpgradeError {
@@ -334,6 +365,17 @@ impl MigrateLock {
     pub fn path(&self) -> &Path {
         &self.path
     }
+
+    /// Returns `true` if this lock guards `root` (comparing canonical paths so a symlinked
+    /// data root matches its canonical target).
+    pub fn is_for_root(&self, root: impl AsRef<Path>) -> bool {
+        let Some(lock_root) = self.path.parent() else {
+            return false;
+        };
+        let a = fs::canonicalize(lock_root).unwrap_or_else(|_| lock_root.to_path_buf());
+        let b = fs::canonicalize(root.as_ref()).unwrap_or_else(|_| root.as_ref().to_path_buf());
+        a == b
+    }
 }
 
 /// Refuse startup if an interrupted `restore_backup` left `.restore-in-progress` behind (N3).
@@ -419,9 +461,8 @@ fn copy_file_synced_exclusive(src: &Path, dest: &Path, mode: u32) -> io::Result<
 pub fn sync_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
-        if let Ok(d) = File::open(dir) {
-            d.sync_all()?;
-        }
+        let d = File::open(dir)?;
+        d.sync_all()?;
     }
     #[cfg(not(unix))]
     {
@@ -522,18 +563,12 @@ pub fn validate_manifest(
             manifest.name, expected_name
         )));
     }
-    let mut seen_folded = BTreeSet::new();
     for rel_key in manifest.files.keys() {
         validate_relative_key(rel_key)?;
         if rel_key.eq_ignore_ascii_case(MANIFEST_FILENAME) {
             return Err(PreUpgradeError::CorruptBackup(
                 "manifest cannot contain reserved entry 'manifest.json'".to_owned(),
             ));
-        }
-        if !seen_folded.insert(rel_key.to_ascii_lowercase()) {
-            return Err(PreUpgradeError::CorruptBackup(format!(
-                "manifest contains case-insensitive duplicate path: {rel_key}"
-            )));
         }
     }
     let mut seen_sqlite = BTreeSet::new();
@@ -598,6 +633,20 @@ pub fn read_manifest(
     Ok(manifest)
 }
 
+/// Canonicalize `root` once so a symlinked data root (e.g. bare-metal or relocated Desktop
+/// folder) is accepted while symlinks BELOW the canonical root remain forbidden (F4).
+fn resolve_data_root(root: &Path) -> Result<PathBuf, PreUpgradeError> {
+    let canonical = fs::canonicalize(root).map_err(PreUpgradeError::Io)?;
+    let meta = fs::metadata(&canonical).map_err(PreUpgradeError::Io)?;
+    if !meta.is_dir() {
+        return Err(PreUpgradeError::Io(io::Error::new(
+            io::ErrorKind::NotADirectory,
+            "data root must be a directory",
+        )));
+    }
+    Ok(canonical)
+}
+
 /// Validate that `root/backups/<backup_name>` is a real, non-aliased backup directory and
 /// verify its `manifest.json` plus every listed file's path safety and SHA-256 checksum.
 /// Strictly read-only: safe to call in preflight BEFORE stopping any writer or helper.
@@ -607,13 +656,14 @@ pub fn verify_backup_readonly(
     require_non_empty: bool,
 ) -> Result<BackupManifest, PreUpgradeError> {
     validate_backup_name(backup_name)?;
-    let root_meta = fs::symlink_metadata(root)
-        .map_err(|e| PreUpgradeError::CorruptBackup(format!("invalid data root: {e}")))?;
-    if is_symlink_or_reparse(&root_meta) || !root_meta.is_dir() {
-        return Err(PreUpgradeError::CorruptBackup(
-            "data root must be a regular directory, not a symlink".to_owned(),
-        ));
-    }
+    let canonical_root = match resolve_data_root(root) {
+        Ok(p) => p,
+        Err(PreUpgradeError::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
+            return Err(PreUpgradeError::MissingBackup(backup_name.to_owned()));
+        }
+        Err(e) => return Err(e),
+    };
+    let root = canonical_root.as_path();
 
     let backups_root = root.join("backups");
     let backups_meta = match fs::symlink_metadata(&backups_root) {
@@ -695,6 +745,14 @@ pub fn inspect_existing_backup_readonly(
     backup_name: &str,
 ) -> Result<ExistingBackupState, PreUpgradeError> {
     validate_backup_name(backup_name)?;
+    let canonical_root = match resolve_data_root(root) {
+        Ok(p) => p,
+        Err(PreUpgradeError::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
+            return Ok(ExistingBackupState::Missing);
+        }
+        Err(e) => return Err(e),
+    };
+    let root = canonical_root.as_path();
     let backups_root = root.join("backups");
     match fs::symlink_metadata(&backups_root) {
         Ok(m) if is_symlink_or_reparse(&m) || !m.is_dir() => {
@@ -763,14 +821,16 @@ fn validate_existing_file_under(base: &Path, rel_key: &str) -> Result<PathBuf, P
     Ok(cur)
 }
 
-/// Validate every component of `rel_key` under `root` for restore destination safety.
-/// Refuses symlinks/reparse points in `root`, every intermediate directory, and the leaf.
-/// When `create_parents` is true, creates missing intermediate directories one segment at a time.
+/// Validate every component of `rel_key` under canonical `root` for restore destination safety.
+/// Refuses symlinks/reparse points in every intermediate directory and the leaf.
+/// When `create_parents` is true, creates missing intermediate directories one segment at a time
+/// and records every newly created directory (plus its parent) in `created_dirs` for syncing.
 /// Returns `(dest_path, parent_dir_identity)`.
 fn ensure_restore_dest_safe(
     root: &Path,
     rel_key: &str,
     create_parents: bool,
+    created_dirs: Option<&mut BTreeSet<PathBuf>>,
 ) -> Result<(PathBuf, Option<FileIdentity>), PreUpgradeError> {
     validate_relative_key(rel_key)?;
     let root_meta = fs::symlink_metadata(root)?;
@@ -780,9 +840,11 @@ fn ensure_restore_dest_safe(
         ));
     }
 
+    let mut created_dirs = created_dirs;
     let segments: Vec<&str> = rel_key.split('/').collect();
     let mut cur = root.to_path_buf();
     for seg in &segments[..segments.len() - 1] {
+        let parent_before = cur.clone();
         cur.push(seg);
         match fs::symlink_metadata(&cur) {
             Ok(meta) => {
@@ -800,6 +862,10 @@ fn ensure_restore_dest_safe(
                         return Err(PreUpgradeError::CorruptBackup(format!(
                             "unsafe symlink in created restore directory: {rel_key}"
                         )));
+                    }
+                    if let Some(dirs) = created_dirs.as_deref_mut() {
+                        dirs.insert(parent_before);
+                        dirs.insert(cur.clone());
                     }
                 } else {
                     return Err(PreUpgradeError::CorruptBackup(format!(
@@ -897,22 +963,31 @@ pub fn check_free_space(
 }
 
 /// Create `<spec.root>/backups/<spec.label>/` once (idempotent).
+///
+/// Requires a [`MigrateLock`] for `spec.root` so the "stop writers, acquire lock, then snapshot"
+/// contract is enforced by the type system (F12).
+/// - If the live SQLite DB is already at `>= skip_if_user_version_at_least`, returns
+///   `Ok(BackupOutcome::SkippedUpToDate)` without touching or failing on an old snapshot (F1).
 /// - If `manifest.json` exists and passes full read-only integrity verification -> `Ok(BackupOutcome::AlreadyExists)`.
 /// - If `manifest.json` exists but is corrupt, truncated, missing a listed file, or fails checksum ->
 ///   `Err(PreUpgradeError::CorruptBackup)` WITHOUT deleting or overwriting the backup directory.
 /// - If `manifest.json` does not exist -> redoes any incomplete backup cleanly, writing `manifest.json` last.
-pub fn create_pre_upgrade_backup(spec: &BackupSpec) -> Result<BackupOutcome, PreUpgradeError> {
-    create_pre_upgrade_backup_inner(spec, None, None)
+pub fn create_pre_upgrade_backup(
+    spec: &BackupSpec,
+    lock: &MigrateLock,
+) -> Result<BackupOutcome, PreUpgradeError> {
+    create_pre_upgrade_backup_inner(spec, lock, None, None)
 }
 
 /// Fault-injection test entry point (`fault-injection` feature only).
 #[cfg(feature = "fault-injection")]
 pub fn create_pre_upgrade_backup_with_hooks(
     spec: &BackupSpec,
+    lock: &MigrateLock,
     fault: Option<BackupFault>,
     available_space_override: Option<u64>,
 ) -> Result<BackupOutcome, PreUpgradeError> {
-    create_pre_upgrade_backup_inner(spec, fault, available_space_override)
+    create_pre_upgrade_backup_inner(spec, lock, fault, available_space_override)
 }
 
 fn validate_backup_name(name: &str) -> Result<(), PreUpgradeError> {
@@ -930,38 +1005,30 @@ fn validate_backup_name(name: &str) -> Result<(), PreUpgradeError> {
 
 fn create_pre_upgrade_backup_inner(
     spec: &BackupSpec,
+    lock: &MigrateLock,
     #[cfg(feature = "fault-injection")] fault: Option<BackupFault>,
     #[cfg(not(feature = "fault-injection"))] _fault: Option<()>,
     available_space_override: Option<u64>,
 ) -> Result<BackupOutcome, PreUpgradeError> {
     validate_backup_name(&spec.label)?;
+    let canonical_root = resolve_data_root(&spec.root)?;
+    if !lock.is_for_root(&canonical_root) {
+        return Err(PreUpgradeError::CorruptBackup(
+            "migrate lock does not match the backup data root".to_owned(),
+        ));
+    }
+    let mut canonical_spec = spec.clone();
+    canonical_spec.root = canonical_root.clone();
+    let spec = &canonical_spec;
+
     let backups_root = spec.root.join("backups");
     let backup_dir = backups_root.join(&spec.label);
 
     // Inspect source SQLite DB version first (refuses symlinked/non-regular DBs before any mutation).
     let (source_db_present, source_user_version) = inspect_source_sqlite_version(spec)?;
 
-    // M1 + B2 + A2: If manifest.json exists at all, NEVER delete or overwrite the backup.
-    // Validate the manifest AND every listed file/hash read-only before reporting AlreadyExists.
-    if let ExistingBackupState::Valid(existing_manifest) =
-        inspect_existing_backup_readonly(&spec.root, &spec.label)?
-    {
-        // A2: An empty fresh-install manifest cannot protect an existing pre-upgrade database.
-        if existing_manifest.files.is_empty()
-            && !existing_manifest.source_db_present
-            && source_db_present
-            && let (Some(min_ver), Some(actual_ver)) =
-                (spec.skip_if_user_version_at_least, source_user_version)
-            && actual_ver < min_ver
-        {
-            return Err(PreUpgradeError::CorruptBackup(
-                "existing backup manifest is empty and cannot protect an existing pre-upgrade database"
-                    .to_owned(),
-            ));
-        }
-        return Ok(BackupOutcome::AlreadyExists);
-    }
-
+    // F1: When the live DB is already at or above the target schema version, skip inspecting
+    // or creating the old pre-upgrade snapshot so a pruned/damaged snapshot never bricks startup.
     if let (Some(min_ver), Some(actual_ver)) =
         (spec.skip_if_user_version_at_least, source_user_version)
         && actual_ver >= min_ver
@@ -969,6 +1036,28 @@ fn create_pre_upgrade_backup_inner(
         return Ok(BackupOutcome::SkippedUpToDate {
             user_version: actual_ver,
         });
+    }
+
+    // M1 + B2 + A2: If manifest.json exists at all, NEVER delete or overwrite the backup.
+    // Validate the manifest AND every listed file/hash read-only before reporting AlreadyExists.
+    if let ExistingBackupState::Valid(existing_manifest) =
+        inspect_existing_backup_readonly(&spec.root, &spec.label)?
+    {
+        // A2 + F11: An empty fresh-install manifest cannot protect an existing database
+        // (applies to both server and worker specs).
+        if existing_manifest.files.is_empty()
+            && !existing_manifest.source_db_present
+            && source_db_present
+            && spec.skip_if_user_version_at_least.is_none_or(|min_ver| {
+                source_user_version.is_none_or(|actual_ver| actual_ver < min_ver)
+            })
+        {
+            return Err(PreUpgradeError::CorruptBackup(format!(
+                "existing backup manifest '{}' is empty and cannot protect an existing database; delete the empty backups/{} folder and retry",
+                spec.label, spec.label
+            )));
+        }
+        return Ok(BackupOutcome::AlreadyExists);
     }
 
     // Collect and validate all source entries BEFORE creating directories or copying files (A3, A5).
@@ -1111,6 +1200,9 @@ fn restore_backup_inner(
     #[cfg(not(feature = "fault-injection"))] _fault: Option<()>,
 ) -> Result<BackupManifest, PreUpgradeError> {
     validate_backup_name(backup_name)?;
+    // F4: Canonicalize the data root once; refuse symlinks only below it.
+    let canonical_root = resolve_data_root(root)?;
+    let root = canonical_root.as_path();
     let _lock = MigrateLock::try_acquire(root)?;
 
     // Verify EVERY manifest path, symlink safety, sqlite_files metadata, and SHA-256
@@ -1142,13 +1234,16 @@ fn restore_backup_inner(
 
     let sqlite_set: BTreeSet<&str> = manifest.sqlite_files.iter().map(String::as_str).collect();
 
-    // A4: Validate EVERY destination path (and intermediate directories) BEFORE staging,
-    // and clean up any leftover `.restore.tmp` for our target paths only.
+    // A4 + F6: Validate EVERY destination path (and intermediate directories) BEFORE staging,
+    // record any newly created ancestor dirs for fsync, and clean up any leftover `.restore.tmp`
+    // for our target paths only.
+    let mut created_ancestor_dirs = BTreeSet::new();
     let mut targets: Vec<(String, PathBuf, PathBuf, Option<FileIdentity>, bool)> =
         Vec::with_capacity(manifest.files.len());
     for rel_key in manifest.files.keys() {
         let src = validate_existing_file_under(&backup_dir, rel_key)?;
-        let (dest, parent_id) = ensure_restore_dest_safe(root, rel_key, true)?;
+        let (dest, parent_id) =
+            ensure_restore_dest_safe(root, rel_key, true, Some(&mut created_ancestor_dirs))?;
         let tmp = restore_tmp_path(&dest);
         match fs::symlink_metadata(&tmp) {
             Ok(m) if !is_symlink_or_reparse(&m) && m.is_file() => {
@@ -1205,6 +1300,19 @@ fn restore_backup_inner(
         if *is_sqlite {
             for suffix in ["-wal", "-shm", "-journal"] {
                 let sidecar = PathBuf::from(format!("{}{suffix}", dest.display()));
+                #[cfg(feature = "fault-injection")]
+                if fault == Some(BackupFault::SidecarRemoveFailed) && suffix == "-wal" {
+                    for (_, prev_tmp, _, _, _) in &staged {
+                        let _ = fs::remove_file(prev_tmp);
+                    }
+                    return Err(PreUpgradeError::Io(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        format!(
+                            "failed to remove sidecar {}: injected fault",
+                            sidecar.display()
+                        ),
+                    )));
+                }
                 if let Err(err) = remove_sidecar_strict(&sidecar) {
                     for (_, prev_tmp, _, _, _) in &staged {
                         let _ = fs::remove_file(prev_tmp);
@@ -1229,9 +1337,9 @@ fn restore_backup_inner(
     }
 
     // Commit phase: re-verify destination path safety and parent identity before each atomic rename.
-    let mut synced_dirs = BTreeSet::new();
+    let mut synced_dirs = created_ancestor_dirs;
     for (rel_key, tmp, dest, expected_parent_id, _) in staged {
-        let (_, current_parent_id) = ensure_restore_dest_safe(root, &rel_key, false)?;
+        let (_, current_parent_id) = ensure_restore_dest_safe(root, &rel_key, false, None)?;
         if expected_parent_id.is_some() && current_parent_id != expected_parent_id {
             return Err(PreUpgradeError::CorruptBackup(format!(
                 "restore target directory changed before commit: {rel_key}"
@@ -1309,6 +1417,7 @@ pub fn validate_relative_key(rel: &str) -> Result<(), PreUpgradeError> {
     Ok(())
 }
 
+#[derive(Debug)]
 struct CollectedEntry {
     abs_path: PathBuf,
     rel_path: PathBuf,
@@ -1316,19 +1425,32 @@ struct CollectedEntry {
     is_sqlite: bool,
 }
 
-fn collect_spec_entries(spec: &BackupSpec) -> Result<Vec<CollectedEntry>, PreUpgradeError> {
-    match fs::symlink_metadata(&spec.root) {
-        Ok(meta) if is_symlink_or_reparse(&meta) || !meta.is_dir() => {
-            return Err(PreUpgradeError::CorruptBackup(
-                "data root must be a regular directory, not a symlink".to_owned(),
-            ));
-        }
-        Ok(_) => {}
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(PreUpgradeError::Io(e)),
+/// Convert a relative filesystem path to a forward-slash UTF-8 manifest key, refusing any
+/// non-UTF-8 component instead of silently lossily mangling it (F9).
+fn rel_path_to_manifest_key(rel_path: &Path) -> Result<String, PreUpgradeError> {
+    let mut parts = Vec::new();
+    for comp in rel_path.components() {
+        let Some(s) = comp.as_os_str().to_str() else {
+            return Err(PreUpgradeError::CorruptBackup(format!(
+                "non-UTF-8 filename cannot be represented in backup manifest: {}",
+                rel_path.display()
+            )));
+        };
+        parts.push(s);
     }
+    Ok(parts.join("/"))
+}
+
+fn collect_spec_entries(spec: &BackupSpec) -> Result<Vec<CollectedEntry>, PreUpgradeError> {
+    let canonical_root = match resolve_data_root(&spec.root) {
+        Ok(p) => p,
+        Err(PreUpgradeError::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
+            return Ok(Vec::new());
+        }
+        Err(e) => return Err(e),
+    };
+    let root = canonical_root.as_path();
     let mut seen = BTreeSet::new();
-    let mut seen_folded = BTreeSet::new();
     let mut claimed_ids = BTreeSet::new();
     let mut entries = Vec::new();
 
@@ -1342,8 +1464,8 @@ fn collect_spec_entries(spec: &BackupSpec) -> Result<Vec<CollectedEntry>, PreUpg
                         "reserved filename 'manifest.json' cannot be backed up".to_owned(),
                     ));
                 }
-                ensure_source_parents_safe(&spec.root, rel)?;
-                let abs = spec.root.join(rel);
+                ensure_source_parents_safe(root, rel)?;
+                let abs = root.join(rel);
                 let meta = match fs::symlink_metadata(&abs) {
                     Ok(m) => m,
                     Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
@@ -1358,11 +1480,6 @@ fn collect_spec_entries(spec: &BackupSpec) -> Result<Vec<CollectedEntry>, PreUpg
                     claimed_ids.insert(id);
                 }
                 if seen.insert(rel.clone()) {
-                    if !seen_folded.insert(rel.to_ascii_lowercase()) {
-                        return Err(PreUpgradeError::CorruptBackup(format!(
-                            "case-insensitive filename collision: {rel}"
-                        )));
-                    }
                     entries.push(CollectedEntry {
                         abs_path: abs,
                         rel_path: PathBuf::from(rel),
@@ -1386,12 +1503,12 @@ fn collect_spec_entries(spec: &BackupSpec) -> Result<Vec<CollectedEntry>, PreUpg
         {
             if !rel_path.is_empty() {
                 validate_relative_key(rel_path)?;
-                ensure_source_parents_safe(&spec.root, rel_path)?;
+                ensure_source_parents_safe(root, rel_path)?;
             }
             let base = if rel_path.is_empty() {
-                spec.root.clone()
+                root.to_path_buf()
             } else {
-                spec.root.join(rel_path)
+                root.join(rel_path)
             };
             match fs::symlink_metadata(&base) {
                 Ok(m) if !is_symlink_or_reparse(&m) && m.is_dir() => {}
@@ -1400,13 +1517,12 @@ fn collect_spec_entries(spec: &BackupSpec) -> Result<Vec<CollectedEntry>, PreUpg
                 Err(e) => return Err(PreUpgradeError::Io(e)),
             }
             collect_folder(
-                &spec.root,
+                root,
                 &base,
                 *recursive,
                 exclude_names,
                 exclude_prefixes,
                 &mut seen,
-                &mut seen_folded,
                 &mut claimed_ids,
                 &mut entries,
             )?;
@@ -1425,7 +1541,6 @@ fn collect_folder(
     exclude_names: &[String],
     exclude_prefixes: &[String],
     seen: &mut BTreeSet<String>,
-    seen_folded: &mut BTreeSet<String>,
     claimed_ids: &mut BTreeSet<FileIdentity>,
     out: &mut Vec<CollectedEntry>,
 ) -> Result<(), PreUpgradeError> {
@@ -1436,18 +1551,20 @@ fn collect_folder(
         if is_symlink_or_reparse(&meta) {
             continue;
         }
-        let name = item.file_name().to_string_lossy().into_owned();
-        if name.ends_with(RESTORE_TMP_SUFFIX) {
-            continue;
-        }
-        let name_lower = name.to_ascii_lowercase();
-        if dir == root
-            && (exclude_names.iter().any(|e| e.eq_ignore_ascii_case(&name))
-                || exclude_prefixes
-                    .iter()
-                    .any(|p| name_lower.starts_with(&p.to_ascii_lowercase())))
-        {
-            continue;
+        let raw_name = item.file_name();
+        if let Some(name) = raw_name.to_str() {
+            if name.ends_with(RESTORE_TMP_SUFFIX) {
+                continue;
+            }
+            let name_lower = name.to_ascii_lowercase();
+            if dir == root
+                && (exclude_names.iter().any(|e| e.eq_ignore_ascii_case(name))
+                    || exclude_prefixes
+                        .iter()
+                        .any(|p| name_lower.starts_with(&p.to_ascii_lowercase())))
+            {
+                continue;
+            }
         }
         if meta.is_dir() {
             if recursive {
@@ -1458,7 +1575,6 @@ fn collect_folder(
                     exclude_names,
                     exclude_prefixes,
                     seen,
-                    seen_folded,
                     claimed_ids,
                     out,
                 )?;
@@ -1475,11 +1591,8 @@ fn collect_folder(
                 .strip_prefix(root)
                 .expect("child under root")
                 .to_path_buf();
-            let rel_key = rel_path
-                .components()
-                .map(|c| c.as_os_str().to_string_lossy())
-                .collect::<Vec<_>>()
-                .join("/");
+            // F9: Refuse non-UTF-8 filenames cleanly instead of writing a lossy manifest key.
+            let rel_key = rel_path_to_manifest_key(&rel_path)?;
             // A5: Enforce lossless name policy at backup time so restore can never fail.
             validate_relative_key(&rel_key)?;
             if rel_key.eq_ignore_ascii_case(MANIFEST_FILENAME) {
@@ -1488,11 +1601,6 @@ fn collect_folder(
                 ));
             }
             if seen.insert(rel_key.clone()) {
-                if !seen_folded.insert(rel_key.to_ascii_lowercase()) {
-                    return Err(PreUpgradeError::CorruptBackup(format!(
-                        "case-insensitive filename collision in data directory: {rel_key}"
-                    )));
-                }
                 out.push(CollectedEntry {
                     abs_path: abs,
                     rel_path,
@@ -1514,6 +1622,10 @@ fn sqlite_backup_file_synced(src: &Path, dest: &Path) -> Result<(), PreUpgradeEr
         let backup = Backup::new(&reader, &mut writer)?;
         backup.run_to_completion(100, Duration::from_millis(10), None)?;
     }
+    // F2: Switch the snapshot copy to DELETE journal mode BEFORE closing and hashing so
+    // header bytes 18-19 are 01 01 (never WAL-flagged), read-only opens never create
+    // `-wal`/`-shm` sidecars in the backup folder, and the recorded SHA-256 stays stable.
+    let _: String = writer.query_row("PRAGMA journal_mode=DELETE", [], |r| r.get(0))?;
     writer
         .close()
         .map_err(|(_, e)| PreUpgradeError::Sqlite(e))?;
@@ -1615,7 +1727,7 @@ mod tests {
 
         // 2. Writers stopped -> acquire lock and create snapshot (manifest written last).
         let lock = MigrateLock::try_acquire(dir.path()).unwrap();
-        let created = create_pre_upgrade_backup(&spec).unwrap();
+        let created = create_pre_upgrade_backup(&spec, &lock).unwrap();
         assert!(matches!(
             created,
             BackupOutcome::Created {
@@ -1651,7 +1763,7 @@ mod tests {
 
         // 4. Restart: second backup call sees verified AlreadyExists and touches nothing.
         assert_eq!(
-            create_pre_upgrade_backup(&spec).unwrap(),
+            create_pre_upgrade_backup(&spec, &lock).unwrap(),
             BackupOutcome::AlreadyExists
         );
         drop(lock);
@@ -1672,5 +1784,242 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(rows, vec![(1, "v2-orig".to_owned())]);
+    }
+
+    /// F3: `validate_manifest` and backup collection allow distinct files differing only by case
+    /// (`Notes.txt` and `notes.txt`); APFS aliasing is handled by inode dedupe instead.
+    #[test]
+    fn f3_case_differing_filenames_are_allowed() {
+        let mut files = BTreeMap::new();
+        files.insert("Notes.txt".to_owned(), "a".repeat(64));
+        files.insert("notes.txt".to_owned(), "b".repeat(64));
+        let manifest = BackupManifest {
+            version: BACKUP_MANIFEST_VERSION,
+            name: PRE_4_0_BACKUP_NAME.to_owned(),
+            source_app_version: None,
+            files,
+            sqlite_files: Vec::new(),
+            source_db_present: false,
+            source_user_version: None,
+        };
+        validate_manifest(&manifest, PRE_4_0_BACKUP_NAME)
+            .expect("Notes.txt and notes.txt must be accepted by validate_manifest");
+
+        // On a case-sensitive filesystem, also prove end-to-end backup + verify succeeds.
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("Notes.txt"), b"upper").unwrap();
+        fs::write(dir.path().join("notes.txt"), b"lower").unwrap();
+        let upper_bytes = fs::read(dir.path().join("Notes.txt")).unwrap();
+        let lower_bytes = fs::read(dir.path().join("notes.txt")).unwrap();
+        if upper_bytes != lower_bytes {
+            let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+            let spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
+            create_pre_upgrade_backup(&spec, &lock).unwrap();
+            let verified = verify_backup_readonly(dir.path(), PRE_4_0_BACKUP_NAME, true).unwrap();
+            assert!(verified.files.contains_key("Notes.txt"));
+            assert!(verified.files.contains_key("notes.txt"));
+        }
+    }
+
+    /// F6 (sync_dir): Unix directory-open failures must propagate instead of silently succeeding.
+    #[cfg(unix)]
+    #[test]
+    fn f6_sync_dir_propagates_open_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("does-not-exist");
+        let err = sync_dir(&missing).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+    }
+
+    /// F6 (Debug redaction): `PreUpgradeError::Sqlite` Debug output must not expose raw SQLite
+    /// trigger or constraint messages.
+    #[test]
+    fn f6_pre_upgrade_error_debug_hides_raw_sqlite_message() {
+        let conn = Connection::open_in_memory().unwrap();
+        let sentinel = ["SENTINEL", "SQLITE", "SECRET", "9911"].join("_");
+        conn.execute_batch(&format!(
+            "CREATE TABLE t (x INT);
+             CREATE TRIGGER tr BEFORE INSERT ON t BEGIN
+               SELECT RAISE(ABORT, '{sentinel}');
+             END;"
+        ))
+        .unwrap();
+        let sql_err = conn.execute("INSERT INTO t VALUES (1)", []).unwrap_err();
+        let err = PreUpgradeError::Sqlite(sql_err);
+        let dbg = format!("{err:?}");
+        let disp = format!("{err}");
+        assert!(
+            !dbg.contains(&sentinel),
+            "PreUpgradeError Debug leaked sentinel: {dbg}"
+        );
+        assert!(
+            !disp.contains(&sentinel),
+            "PreUpgradeError Display leaked sentinel: {disp}"
+        );
+    }
+
+    /// F9: Non-UTF-8 filenames must be refused cleanly via `OsStr` inspection instead of
+    /// silently producing a lossy UTF-8 manifest key that fails later verification.
+    #[cfg(unix)]
+    #[test]
+    fn f9_non_utf8_filename_is_refused() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        let bad = Path::new(OsStr::from_bytes(b"subdir/bad-\xff-file.txt"));
+        let err = rel_path_to_manifest_key(bad).unwrap_err();
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref msg) if msg.contains("non-UTF-8")),
+            "expected non-UTF-8 CorruptBackup error, got {err:?}"
+        );
+
+        let good = Path::new("subdir/good-file.txt");
+        assert_eq!(
+            rel_path_to_manifest_key(good).unwrap(),
+            "subdir/good-file.txt"
+        );
+    }
+
+    /// F11: Empty-manifest guard must fire for worker specs (`skip_if_user_version_at_least: None`)
+    /// and include the recovery remedy.
+    #[test]
+    fn f11_empty_manifest_guard_fires_for_worker_spec() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join(".node-accounts.db");
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch("CREATE TABLE accounts (id INTEGER PRIMARY KEY);")
+                .unwrap();
+        }
+        let backup_dir = dir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
+        fs::create_dir_all(&backup_dir).unwrap();
+        let empty = BackupManifest {
+            version: BACKUP_MANIFEST_VERSION,
+            name: PRE_4_0_BACKUP_NAME.to_owned(),
+            source_app_version: None,
+            files: BTreeMap::new(),
+            sqlite_files: Vec::new(),
+            source_db_present: false,
+            source_user_version: None,
+        };
+        write_manifest(&backup_dir, &empty).unwrap();
+
+        let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+        let spec = BackupSpec::worker(dir.path(), PRE_4_0_BACKUP_NAME);
+        let err = create_pre_upgrade_backup(&spec, &lock).unwrap_err();
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref msg) if msg.contains("delete the empty")),
+            "worker empty-manifest guard must refuse with remedy, got {err:?}"
+        );
+    }
+
+    /// F12: `create_pre_upgrade_backup` requires a `MigrateLock` for the target root and
+    /// refuses a lock acquired for a different directory.
+    #[test]
+    fn f12_create_backup_rejects_lock_for_wrong_directory() {
+        let dir_a = tempfile::tempdir().unwrap();
+        let dir_b = tempfile::tempdir().unwrap();
+        let lock_b = MigrateLock::try_acquire(dir_b.path()).unwrap();
+        let spec_a = BackupSpec::server(dir_a.path(), PRE_4_0_BACKUP_NAME);
+        let err = create_pre_upgrade_backup(&spec_a, &lock_b).unwrap_err();
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref msg) if msg.contains("migrate lock")),
+            "expected lock mismatch error, got {err:?}"
+        );
+    }
+
+    /// Mutation gap A1 layer 1: serde MUST require `sqlite_files` even when `source_db_present`
+    /// is false and no known SQLite filename is listed.
+    #[test]
+    fn a1_layer1_serde_requires_sqlite_files_field() {
+        let dir = tempfile::tempdir().unwrap();
+        let raw = serde_json::json!({
+            "version": 1,
+            "name": PRE_4_0_BACKUP_NAME,
+            "files": { "config.json": "a".repeat(64) },
+            "source_db_present": false
+        });
+        fs::write(
+            dir.path().join(MANIFEST_FILENAME),
+            serde_json::to_vec(&raw).unwrap(),
+        )
+        .unwrap();
+        let err = read_manifest(dir.path(), PRE_4_0_BACKUP_NAME).unwrap_err();
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref msg) if msg.contains("sqlite_files")),
+            "missing sqlite_files field must fail serde deserialization, got {err:?}"
+        );
+    }
+
+    /// Mutation gap A1 layer 2: `source_db_present: true` with empty `sqlite_files` MUST fail
+    /// even when the database filename is not in `is_known_sqlite_name`.
+    #[test]
+    fn a1_layer2_source_db_present_requires_non_empty_sqlite_files() {
+        let mut files = BTreeMap::new();
+        files.insert("custom-app.sqlite".to_owned(), "a".repeat(64));
+        let manifest = BackupManifest {
+            version: BACKUP_MANIFEST_VERSION,
+            name: PRE_4_0_BACKUP_NAME.to_owned(),
+            source_app_version: None,
+            files,
+            sqlite_files: Vec::new(),
+            source_db_present: true,
+            source_user_version: Some(22),
+        };
+        let err = validate_manifest(&manifest, PRE_4_0_BACKUP_NAME).unwrap_err();
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref msg) if msg.contains("source_db_present")),
+            "source_db_present=true with empty sqlite_files must fail, got {err:?}"
+        );
+    }
+
+    /// Mutation gap A1 layer 3: a known SQLite filename with `source_db_present: false` and
+    /// empty `sqlite_files` MUST fail `validate_manifest`.
+    #[test]
+    fn a1_layer3_known_sqlite_name_requires_sqlite_files_entry() {
+        let mut files = BTreeMap::new();
+        files.insert("cashpilot.db".to_owned(), "a".repeat(64));
+        let manifest = BackupManifest {
+            version: BACKUP_MANIFEST_VERSION,
+            name: PRE_4_0_BACKUP_NAME.to_owned(),
+            source_app_version: None,
+            files,
+            sqlite_files: Vec::new(),
+            source_db_present: false,
+            source_user_version: None,
+        };
+        let err = validate_manifest(&manifest, PRE_4_0_BACKUP_NAME).unwrap_err();
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref msg) if msg.contains("without sqlite_files")),
+            "known SQLite filename without sqlite_files entry must fail, got {err:?}"
+        );
+    }
+
+    /// Mutation gap A3 layers 3 & 4: `inspect_source_sqlite_version` and `collect_spec_entries`
+    /// each independently refuse a symlinked SQLite database file.
+    #[cfg(unix)]
+    #[test]
+    fn a3_layers_3_and_4_backup_inspect_and_collect_refuse_symlinked_db() {
+        let real_dir = tempfile::tempdir().unwrap();
+        let real_db = real_dir.path().join("real.db");
+        {
+            let conn = Connection::open(&real_db).unwrap();
+            conn.pragma_update(None, "user_version", 22).unwrap();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(&real_db, dir.path().join("cashpilot.db")).unwrap();
+        let spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
+
+        let err_inspect = inspect_source_sqlite_version(&spec).unwrap_err();
+        assert!(
+            matches!(err_inspect, PreUpgradeError::CorruptBackup(ref msg) if msg.contains("symlink")),
+            "layer 3 (inspect_source_sqlite_version) must refuse symlinked DB, got {err_inspect:?}"
+        );
+
+        let err_collect = collect_spec_entries(&spec).unwrap_err();
+        assert!(
+            matches!(err_collect, PreUpgradeError::CorruptBackup(ref msg) if msg.contains("symlink")),
+            "layer 4 (collect_spec_entries) must refuse symlinked DB, got {err_collect:?}"
+        );
     }
 }

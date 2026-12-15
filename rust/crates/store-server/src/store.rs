@@ -237,8 +237,20 @@ impl ServerStore {
     }
 
     /// Step 3: run the additive 4.0 schema upgrade in a single IMMEDIATE transaction.
-    pub fn upgrade_schema(data_dir: impl AsRef<Path>) -> Result<UpgradeReport, StoreError> {
-        let db_path = data_dir.as_ref().join(SERVER_DB_FILENAME);
+    ///
+    /// Requires a [`MigrateLock`] for `data_dir` so the split API cannot mutate the database
+    /// without holding the process-lifetime lock (F6).
+    pub fn upgrade_schema(
+        data_dir: impl AsRef<Path>,
+        lock: &MigrateLock,
+    ) -> Result<UpgradeReport, StoreError> {
+        let data_dir = data_dir.as_ref();
+        if !lock.is_for_root(data_dir) {
+            return Err(StoreError::Backup(BackupError::CorruptBackup(
+                "migrate lock does not match data_dir for upgrade_schema".to_owned(),
+            )));
+        }
+        let db_path = data_dir.join(SERVER_DB_FILENAME);
         Ok(upgrade_to_v4(&db_path)?)
     }
 
@@ -271,6 +283,11 @@ impl ServerStore {
         upgrade: UpgradeReport,
         accept_unreadable: bool,
     ) -> Result<(Self, OpenReport), StoreError> {
+        if !lock.is_for_root(data_dir) {
+            return Err(StoreError::Backup(BackupError::CorruptBackup(
+                "migrate lock does not match data_dir for finish_open".to_owned(),
+            )));
+        }
         let db_path = data_dir.join(SERVER_DB_FILENAME);
         // CR-6: Omit SQLITE_OPEN_CREATE here so a vanished DB fails instead of creating an empty file.
         let db = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
@@ -320,9 +337,11 @@ impl ServerStore {
     /// Full open sequence (§5.1, C1, N3):
     /// 1. Acquire process-lifetime `.migrate.lock` FIRST (before any key mint/write).
     /// 2. Refuse if `.restore-in-progress` exists (incomplete prior restore).
-    /// 3. Read-only preflight of any existing `pre-4.0.0` backup (hashes + layout).
-    /// 4. Validate source DB path (refuse symlinks/non-regular), recover any real hot rollback
+    /// 3. Validate source DB path (refuse symlinks/non-regular), recover any real hot rollback
     ///    journal under lock, and validate schema version + CashPilot layout.
+    /// 4. If the live DB is missing or below v23, run read-only preflight of any existing
+    ///    `pre-4.0.0` backup (hashes + layout). Already-upgraded (v23+) installs skip this so
+    ///    a pruned or damaged old snapshot never blocks startup (F1).
     /// 5. Separate read-only key verification from key publication so blank installs never back
     ///    up a freshly minted `.fernet_key`; take one-time `pre-4.0.0` backup via [`BackupSpec::server`].
     /// 6. `upgrade_schema` -> `finish_open` (retaining `.migrate.lock` inside `ServerStore`).
@@ -334,40 +353,13 @@ impl ServerStore {
         let lock = MigrateLock::try_acquire(data_dir)?;
         check_no_restore_in_progress(data_dir)?;
 
-        // A2 + B: Validate any existing `pre-4.0.0` backup read-only BEFORE mutating anything.
-        if let ExistingBackupState::Valid(existing_manifest) =
-            inspect_existing_backup_readonly(data_dir, PRE_4_0_BACKUP_NAME)?
-            && existing_manifest.files.contains_key(SERVER_DB_FILENAME)
-        {
-            let backup_db = data_dir
-                .join("backups")
-                .join(PRE_4_0_BACKUP_NAME)
-                .join(SERVER_DB_FILENAME);
-            let bro = Connection::open_with_flags(&backup_db, OpenFlags::SQLITE_OPEN_READ_ONLY)
-                .map_err(|_| {
-                    BackupError::CorruptBackup(
-                        "existing pre-4.0.0 backup database cannot be opened".to_owned(),
-                    )
-                })?;
-            check_v4_version(&bro).map_err(|_| {
-                BackupError::CorruptBackup(
-                    "existing pre-4.0.0 backup database has an unsupported schema version"
-                        .to_owned(),
-                )
-            })?;
-            validate_cashpilot_layout(&bro, false).map_err(|_| {
-                BackupError::CorruptBackup(
-                    "existing pre-4.0.0 backup database does not have the CashPilot server layout"
-                        .to_owned(),
-                )
-            })?;
-        }
         // A3 + A7 + A22-1: Validate `cashpilot.db` path (refuse symlinks/non-regular), recover any
         // real hot rollback journal under `.migrate.lock` without creating a DB, then validate
-        // schema version and CashPilot layout BEFORE generating `.fernet_key` or creating a backup.
+        // schema version and CashPilot layout BEFORE inspecting backups, generating `.fernet_key`,
+        // or creating a backup.
         let db_path = data_dir.join(SERVER_DB_FILENAME);
-        match std::fs::symlink_metadata(&db_path) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        let live_user_version: Option<i32> = match std::fs::symlink_metadata(&db_path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => {
                 return Err(StoreError::Sqlite(SqliteErrorKind {
                     code: Some(rusqlite::ErrorCode::CannotOpen),
@@ -383,8 +375,13 @@ impl ServerStore {
                 }
                 let journal_path = PathBuf::from(format!("{}-journal", db_path.display()));
                 if std::fs::symlink_metadata(&journal_path).is_ok() {
-                    // A7: A real hot rollback journal causes SQLITE_READONLY_ROLLBACK (776) on
-                    // READ_ONLY open. Recover it read-write (without CREATE) under `.migrate.lock`.
+                    // A7 + F7: A real hot rollback journal causes SQLITE_READONLY_ROLLBACK (776) on
+                    // READ_ONLY open. SQLite requires a read-write open (without CREATE) to roll
+                    // back the hot journal — the same rollback any 3.x reader performs on first
+                    // open, so committed data is preserved. Because this runs before
+                    // `check_v4_version`/`validate_cashpilot_layout`, an unrelated SQLite file
+                    // with a hot journal is rolled back before being refused; future hardening
+                    // can pre-check the 100-byte SQLite header magic or recover a scratch copy.
                     let rw =
                         Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
                             .map_err(|e| {
@@ -401,9 +398,48 @@ impl ServerStore {
                             sqlite: SqliteErrorKind::from_error_for_path(&e, &db_path),
                         })
                     })?;
-                check_v4_version(&ro)?;
+                let ver = check_v4_version(&ro)?;
                 validate_cashpilot_layout(&ro, true)?;
+                Some(ver)
             }
+        };
+
+        // F1 + A2 + B: Only verify/reuse an existing `pre-4.0.0` snapshot when the live DB is
+        // missing or still below v23. An already-upgraded (v23+) install must never be bricked
+        // by a pruned or damaged old snapshot.
+        if live_user_version.is_none_or(|v| v < SCHEMA_VERSION)
+            && let ExistingBackupState::Valid(existing_manifest) =
+                inspect_existing_backup_readonly(data_dir, PRE_4_0_BACKUP_NAME)?
+            && existing_manifest.files.contains_key(SERVER_DB_FILENAME)
+        {
+            let backup_db = data_dir
+                .join("backups")
+                .join(PRE_4_0_BACKUP_NAME)
+                .join(SERVER_DB_FILENAME);
+            // F2: Open immutable read-only so even a legacy WAL-flagged snapshot never creates
+            // `-wal`/`-shm` sidecars in the backup folder during preflight.
+            let bro_uri = sqlite_immutable_ro_uri(&backup_db);
+            let bro = Connection::open_with_flags(
+                &bro_uri,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+            )
+            .map_err(|_| {
+                BackupError::CorruptBackup(
+                    "existing pre-4.0.0 backup database cannot be opened".to_owned(),
+                )
+            })?;
+            check_v4_version(&bro).map_err(|_| {
+                BackupError::CorruptBackup(
+                    "existing pre-4.0.0 backup database has an unsupported schema version"
+                        .to_owned(),
+                )
+            })?;
+            validate_cashpilot_layout(&bro, false).map_err(|_| {
+                BackupError::CorruptBackup(
+                    "existing pre-4.0.0 backup database does not have the CashPilot server layout"
+                        .to_owned(),
+                )
+            })?;
         }
 
         let spec = BackupSpec::server(data_dir, PRE_4_0_BACKUP_NAME);
@@ -422,7 +458,7 @@ impl ServerStore {
                     &db_path,
                     options.accept_unreadable_credentials,
                 )?;
-                let backup = create_pre_upgrade_backup(&spec)?;
+                let backup = create_pre_upgrade_backup(&spec, &lock)?;
                 let resolved = Self::resolve_key(data_dir, &options)?;
                 let key_verify =
                     Self::verify_key(data_dir, &resolved, options.accept_unreadable_credentials)?;
@@ -431,11 +467,11 @@ impl ServerStore {
                 let resolved = Self::resolve_key(data_dir, &options)?;
                 let key_verify =
                     Self::verify_key(data_dir, &resolved, options.accept_unreadable_credentials)?;
-                let backup = create_pre_upgrade_backup(&spec)?;
+                let backup = create_pre_upgrade_backup(&spec, &lock)?;
                 (resolved, key_verify, backup)
             };
 
-        let upgrade = Self::upgrade_schema(data_dir)?;
+        let upgrade = Self::upgrade_schema(data_dir, &lock)?;
         // R3-H: Pass `options.accept_unreadable_credentials` directly into final verification
         // so the explicit override is honored even if the earlier check matched an inert key
         // that the upgrade subsequently deleted.
@@ -449,16 +485,39 @@ impl ServerStore {
         )
     }
 
-    /// Fault-injection test helper for row 18: fail during key reading under `.migrate.lock`.
+    /// Fault-injection test helper for row 18 (F6): runs lock acquisition, restore-marker check,
+    /// source DB validation, and reads `<data_dir>/.fernet_key`, then injects an interruption
+    /// during key resolution BEFORE backup or schema upgrade.
     #[cfg(feature = "fault-injection")]
     pub fn open_with_key_read_fault(
         data_dir: impl AsRef<Path>,
     ) -> Result<(Self, OpenReport), StoreError> {
-        let _lock = MigrateLock::try_acquire(data_dir.as_ref())?;
+        let data_dir = data_dir.as_ref();
+        let _lock = MigrateLock::try_acquire(data_dir)?;
+        check_no_restore_in_progress(data_dir)?;
+        let db_path = data_dir.join(SERVER_DB_FILENAME);
+        if db_path.exists() {
+            let ro = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .map_err(|e| {
+                    StoreError::Fernet(FernetError::DatabaseCheckFailed {
+                        sqlite: SqliteErrorKind::from_error_for_path(&e, &db_path),
+                    })
+                })?;
+            let _ = check_v4_version(&ro)?;
+            validate_cashpilot_layout(&ro, true)?;
+        }
+        // Actually touch the key-read phase (read `.fernet_key` if present) before injecting fault.
+        let key_path = data_dir.join(crate::FERNET_KEY_FILENAME);
+        let _ = std::fs::read(&key_path);
         Err(StoreError::Backup(BackupError::Interrupted))
     }
 
-    /// Wrap an already-open SQLite connection (verifying it is at schema 21, 22, or 23).
+    /// Offline/test constructor: wrap an already-open SQLite connection (verifying it is at
+    /// schema 21, 22, or 23).
+    ///
+    /// **Important (F6):** This constructor holds NO `.migrate.lock` and must NOT be used for
+    /// live server runtime opens. Runtime callers must use [`ServerStore::open`] or the
+    /// lock-checked split sequence (`MigrateLock::try_acquire` -> `upgrade_schema` -> `finish_open`).
     pub fn from_connection(
         db: Connection,
         fernet: FernetKey,
@@ -847,4 +906,28 @@ fn value_ref_to_string(val: ValueRef<'_>) -> String {
         ValueRef::Real(f) => f.to_string(),
         ValueRef::Text(b) | ValueRef::Blob(b) => String::from_utf8_lossy(b).into_owned(),
     }
+}
+
+/// Build a SQLite `file:` URI with `mode=ro&immutable=1` so read-only snapshot inspection
+/// never creates `-wal`/`-shm` sidecars in the backup folder (F2).
+fn sqlite_immutable_ro_uri(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    let mut encoded = String::with_capacity(raw.len() + 32);
+    encoded.push_str("file:");
+    #[cfg(windows)]
+    let raw_owned = raw.replace('\\', "/");
+    #[cfg(windows)]
+    let raw_str = raw_owned.as_str();
+    #[cfg(not(windows))]
+    let raw_str = raw.as_ref();
+    for ch in raw_str.chars() {
+        match ch {
+            '%' => encoded.push_str("%25"),
+            '?' => encoded.push_str("%3F"),
+            '#' => encoded.push_str("%23"),
+            _ => encoded.push(ch),
+        }
+    }
+    encoded.push_str("?mode=ro&immutable=1");
+    encoded
 }

@@ -16,7 +16,11 @@ fn env_flag(name: &str) -> bool {
 }
 
 fn upgrade_database_and_credentials(db_path: &Path) -> Result<(), String> {
-    upgrade_existing_to_v4(db_path).map_err(|e| e.to_string())?;
+    let meta = std::fs::symlink_metadata(db_path)
+        .map_err(|e| format!("cannot inspect database {}: {e}", db_path.display()))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err("database path must be a regular file, not a symlink".to_owned());
+    }
 
     let data_dir = db_path
         .parent()
@@ -32,6 +36,8 @@ fn upgrade_database_and_credentials(db_path: &Path) -> Result<(), String> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(Path::new);
+    // F5: Resolve and verify the encryption key read-only BEFORE migrating the schema so a
+    // wrong or missing key leaves the database version untouched.
     let resolved = resolve_fernet_key_for_db(
         data_dir,
         db_path,
@@ -43,6 +49,8 @@ fn upgrade_database_and_credentials(db_path: &Path) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     verify_encryption_key_matches(db_path, &resolved, accept_unreadable)
         .map_err(|e| e.to_string())?;
+
+    upgrade_existing_to_v4(db_path).map_err(|e| e.to_string())?;
 
     let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(|e| e.to_string())?;

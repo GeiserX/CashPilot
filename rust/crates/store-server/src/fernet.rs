@@ -1533,6 +1533,18 @@ fn replace_empty_key_file_inner(
     Ok(WriteKeyOutcome::Written)
 }
 
+/// Shared predicate (F8): returns `true` when `<data_dir>/.fernet_key` is absent or empty
+/// (0 bytes or whitespace-only), matching `resolve_fernet_key_for_db`'s `raw.trim().is_empty()`.
+fn is_data_key_absent_or_empty(data_key_path: &Path) -> bool {
+    match fs::symlink_metadata(data_key_path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => true,
+        Ok(m) if m.is_file() => read_key_file(data_key_path)
+            .map(|raw| raw.trim().is_empty())
+            .unwrap_or(false),
+        _ => false,
+    }
+}
+
 /// Returns `true` if `resolve_fernet_key_for_db` would mint a brand-new `.fernet_key`
 /// (i.e. neither `CASHPILOT_ENCRYPTION_KEY_FILE`, nor `CASHPILOT_ENCRYPTION_KEY`, nor a
 /// non-empty `<data_dir>/.fernet_key` is present). Used by `ServerStore::open` so a blank
@@ -1548,12 +1560,7 @@ pub(crate) fn will_mint_new_key(
     if key_env.map(str::trim).is_some_and(|s| !s.is_empty()) {
         return false;
     }
-    let data_key_path = data_dir.join(FERNET_KEY_FILENAME);
-    match fs::symlink_metadata(&data_key_path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => true,
-        Ok(m) if m.is_file() && m.len() == 0 => true,
-        _ => false,
-    }
+    is_data_key_absent_or_empty(&data_dir.join(FERNET_KEY_FILENAME))
 }
 
 /// Read-only preflight check before minting a new key: refuses if `db_path` exists and

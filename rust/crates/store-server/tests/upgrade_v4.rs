@@ -1156,7 +1156,7 @@ fn r1_cr6_finish_open_does_not_recreate_missing_db() {
     let resolved = ServerStore::resolve_key(dir.path(), &opts).unwrap();
     let verified = ServerStore::verify_key(dir.path(), &resolved, false).unwrap();
     let backup = cashpilot_store_server::BackupOutcome::AlreadyExists;
-    let upgrade = ServerStore::upgrade_schema(dir.path()).unwrap();
+    let upgrade = ServerStore::upgrade_schema(dir.path(), &lock).unwrap();
 
     // Remove the database between upgrade_schema and finish_open.
     fs::remove_file(&db_path).unwrap();
@@ -2083,7 +2083,7 @@ fn a22_p1_3_finish_open_rejects_replaced_database() {
     let resolved = ServerStore::resolve_key(dir.path(), &opts).unwrap();
     let verify = ServerStore::verify_key(dir.path(), &resolved, false).unwrap();
     let backup = cashpilot_store_server::BackupOutcome::AlreadyExists;
-    let upgrade = ServerStore::upgrade_schema(dir.path()).unwrap();
+    let upgrade = ServerStore::upgrade_schema(dir.path(), &lock).unwrap();
 
     // Substitute a config-only DB stamped 888 with a plaintext row
     let _ = fs::remove_file(dir.path().join("cashpilot.db-wal"));
