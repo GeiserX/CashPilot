@@ -1443,9 +1443,7 @@ fn collect_folder(
         }
         let name_lower = name.to_ascii_lowercase();
         if dir == root
-            && (exclude_names
-                .iter()
-                .any(|e| e.eq_ignore_ascii_case(&name))
+            && (exclude_names.iter().any(|e| e.eq_ignore_ascii_case(&name))
                 || exclude_prefixes
                     .iter()
                     .any(|p| name_lower.starts_with(&p.to_ascii_lowercase())))

@@ -5,10 +5,6 @@
 
 pub mod pre_upgrade;
 
-#[cfg(feature = "fault-injection")]
-pub use pre_upgrade::{
-    BackupFault, create_pre_upgrade_backup_with_hooks, restore_backup_with_fault,
-};
 pub use pre_upgrade::{
     BACKUP_MANIFEST_VERSION, BackupManifest, BackupOutcome, BackupSpec, EntryKind,
     ExistingBackupState, MANIFEST_FILENAME, MIGRATE_LOCK_FILENAME, MigrateLock,
@@ -17,6 +13,10 @@ pub use pre_upgrade::{
     create_pre_upgrade_backup, estimate_backup_bytes, inspect_existing_backup_readonly,
     read_manifest, restore_backup, sync_dir, validate_manifest, validate_relative_key,
     verify_backup_readonly, write_manifest,
+};
+#[cfg(feature = "fault-injection")]
+pub use pre_upgrade::{
+    BackupFault, create_pre_upgrade_backup_with_hooks, restore_backup_with_fault,
 };
 
 use std::fmt;

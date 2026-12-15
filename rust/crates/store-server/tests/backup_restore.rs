@@ -1074,8 +1074,12 @@ fn a23_p1_1_restore_refuses_missing_sqlite_files_and_removes_live_wal() {
         writer.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
         // Hold a reader open so closing writer does not auto-checkpoint the WAL.
         let reader = Connection::open(&db_path).unwrap();
-        reader.execute_batch("BEGIN DEFERRED; SELECT COUNT(*) FROM a1_probe;").unwrap();
-        writer.execute("INSERT INTO a1_probe VALUES (2)", []).unwrap();
+        reader
+            .execute_batch("BEGIN DEFERRED; SELECT COUNT(*) FROM a1_probe;")
+            .unwrap();
+        writer
+            .execute("INSERT INTO a1_probe VALUES (2)", [])
+            .unwrap();
         let wal_bytes = fs::read(dir.path().join("cashpilot.db-wal")).unwrap();
         assert!(!wal_bytes.is_empty(), "expected non-empty live WAL");
         let shm_bytes = fs::read(dir.path().join("cashpilot.db-shm")).ok();
@@ -1099,7 +1103,11 @@ fn a23_p1_1_restore_refuses_missing_sqlite_files_and_removes_live_wal() {
     let orig_manifest = fs::read(&manifest_path).unwrap();
     let mut json_val: serde_json::Value = serde_json::from_slice(&orig_manifest).unwrap();
     json_val.as_object_mut().unwrap().remove("sqlite_files");
-    fs::write(&manifest_path, serde_json::to_vec_pretty(&json_val).unwrap()).unwrap();
+    fs::write(
+        &manifest_path,
+        serde_json::to_vec_pretty(&json_val).unwrap(),
+    )
+    .unwrap();
 
     // Restore MUST refuse a manifest missing `sqlite_files`.
     let err = restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap_err();
@@ -1153,7 +1161,10 @@ fn a23_p1_2_startup_refuses_damaged_or_unrelated_rollback_snapshot() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(uv, 22, "live DB must not migrate when rollback snapshot is damaged");
+    assert_eq!(
+        uv, 22,
+        "live DB must not migrate when rollback snapshot is damaged"
+    );
 
     // Part 2: Unrelated database planted inside `backups/pre-4.0.0/` with valid checksums must be refused.
     let dir2 = tempdir().unwrap();
@@ -1198,7 +1209,9 @@ fn a23_p1_2_startup_refuses_damaged_or_unrelated_rollback_snapshot() {
         matches!(
             err2,
             StoreError::Backup(BackupError::CorruptBackup(_))
-                | StoreError::Migration(cashpilot_store_server::MigrationError::IncompatibleSchema(_))
+                | StoreError::Migration(
+                    cashpilot_store_server::MigrationError::IncompatibleSchema(_)
+                )
         ),
         "unrelated rollback snapshot must be refused, got {err2:?}"
     );
@@ -1206,7 +1219,10 @@ fn a23_p1_2_startup_refuses_damaged_or_unrelated_rollback_snapshot() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(uv2, 22, "live DB must not migrate when rollback snapshot is unrelated");
+    assert_eq!(
+        uv2, 22,
+        "live DB must not migrate when rollback snapshot is unrelated"
+    );
 }
 
 /// A23 P1 #3: A symlinked database must be refused before any mutation — never upgraded with
@@ -1294,9 +1310,8 @@ fn a23_p1_5_backup_rejects_reserved_manifest_backslash_and_case_collisions() {
     {
         let dir2 = tempdir().unwrap();
         fs::write(dir2.path().join("bad\\name"), b"payload").unwrap();
-        let err2 =
-            create_pre_upgrade_backup(&BackupSpec::server(dir2.path(), PRE_4_0_BACKUP_NAME))
-                .unwrap_err();
+        let err2 = create_pre_upgrade_backup(&BackupSpec::server(dir2.path(), PRE_4_0_BACKUP_NAME))
+            .unwrap_err();
         assert!(
             matches!(err2, BackupError::CorruptBackup(_)),
             "backslash filename must fail backup creation, got {err2:?}"
@@ -1313,7 +1328,13 @@ fn a23_p1_5_backup_rejects_reserved_manifest_backslash_and_case_collisions() {
         let outcome =
             create_pre_upgrade_backup(&BackupSpec::server(dir3.path(), PRE_4_0_BACKUP_NAME))
                 .unwrap();
-        assert!(matches!(outcome, BackupOutcome::Created { files_backed_up: 1, .. }));
+        assert!(matches!(
+            outcome,
+            BackupOutcome::Created {
+                files_backed_up: 1,
+                ..
+            }
+        ));
         restore_backup(dir3.path(), PRE_4_0_BACKUP_NAME).unwrap();
     }
 }
@@ -1445,8 +1466,8 @@ fn a23_p1_7_real_hot_journal_recovers_on_startup_instead_of_readonly_rollback_er
     drop(conn);
 
     // Positive control: prove READ_ONLY open actually hits SQLITE_READONLY_ROLLBACK (776).
-    let ro = Connection::open_with_flags(&crash_db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .unwrap();
+    let ro =
+        Connection::open_with_flags(&crash_db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     let ro_err = ro
         .query_row("SELECT COUNT(*) FROM a7_probe", [], |r| r.get::<_, i64>(0))
         .unwrap_err();
@@ -1469,10 +1490,18 @@ fn a23_p1_7_real_hot_journal_recovers_on_startup_instead_of_readonly_rollback_er
     assert!(matches!(report.backup, BackupOutcome::Created { .. }));
     let (committed, uncommitted): (i64, i64) = store.with_connection(|db| {
         let c: i64 = db
-            .query_row("SELECT COUNT(*) FROM a7_probe WHERE committed = 1", [], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM a7_probe WHERE committed = 1",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         let u: i64 = db
-            .query_row("SELECT COUNT(*) FROM a7_probe WHERE committed = 0", [], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM a7_probe WHERE committed = 0",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         (c, u)
     });

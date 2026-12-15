@@ -385,10 +385,13 @@ impl ServerStore {
                 if std::fs::symlink_metadata(&journal_path).is_ok() {
                     // A7: A real hot rollback journal causes SQLITE_READONLY_ROLLBACK (776) on
                     // READ_ONLY open. Recover it read-write (without CREATE) under `.migrate.lock`.
-                    let rw = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
-                        .map_err(|e| {
-                            StoreError::Sqlite(SqliteErrorKind::from_error_for_path(&e, &db_path))
-                        })?;
+                    let rw =
+                        Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+                            .map_err(|e| {
+                                StoreError::Sqlite(SqliteErrorKind::from_error_for_path(
+                                    &e, &db_path,
+                                ))
+                            })?;
                     rw.busy_timeout(Duration::from_secs(5))?;
                     let _: i32 = rw.query_row("PRAGMA user_version", [], |r| r.get(0))?;
                 }

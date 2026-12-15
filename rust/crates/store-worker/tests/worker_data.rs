@@ -235,21 +235,27 @@ fn a23_p1_9_marker_validator_rejects_reserved_files_and_accepts_only_markers() {
         assert!(
             matches!(
                 store.read_marker(forbidden),
-                Err(cashpilot_store_worker::WorkerStoreError::InvalidMarkerName(_))
+                Err(cashpilot_store_worker::WorkerStoreError::InvalidMarkerName(
+                    _
+                ))
             ),
             "read_marker must reject '{forbidden}'"
         );
         assert!(
             matches!(
                 store.write_marker(forbidden, "x"),
-                Err(cashpilot_store_worker::WorkerStoreError::InvalidMarkerName(_))
+                Err(cashpilot_store_worker::WorkerStoreError::InvalidMarkerName(
+                    _
+                ))
             ),
             "write_marker must reject '{forbidden}'"
         );
         assert!(
             matches!(
                 store.remove_marker(forbidden),
-                Err(cashpilot_store_worker::WorkerStoreError::InvalidMarkerName(_))
+                Err(cashpilot_store_worker::WorkerStoreError::InvalidMarkerName(
+                    _
+                ))
             ),
             "remove_marker must reject '{forbidden}'"
         );
