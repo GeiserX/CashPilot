@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// Options for [`repair_dir`].
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct RepairOptions {
     pub recursive: bool,
     pub chmod_root: Option<u32>,
@@ -23,7 +23,7 @@ pub struct RepairOptions {
 }
 
 /// Summary of a repair pass.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Default, PartialEq, Eq)]
 pub struct RepairReport {
     pub top_chowned: bool,
     pub top_chmodded: bool,
