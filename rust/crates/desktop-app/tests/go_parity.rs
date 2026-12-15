@@ -1743,7 +1743,7 @@ async fn p1_12_startup_uses_verified_master_key_resolver_over_wrong_keychain_ent
     // Seed a SQLite store with a credential encrypted under `real_key`, write `real_key`
     // into `.credential_key`, and plant `wrong_key` in the fake keychain.
     let mut store =
-        cashpilot_store_desktop::Store::open_with_accounts(&dir.path().join("data")).unwrap();
+        cashpilot_store_desktop::Store::open_with_accounts(dir.path().join("data")).unwrap();
     let mut creds = BTreeMap::new();
     let val = format!("val-{}", "preserved");
     creds.insert("account".to_owned(), val.clone());
