@@ -428,20 +428,248 @@ def test_phones_desktops_and_empty_fleet_are_not_blind_docker_hosts():
 
 
 # ---------------------------------------------------------------------------
-# Astra 19 P1 #2: malformed worker rows degrade to unknown, never raise.
+# Astra 19 P1 #2 + Round 3: malformed worker rows degrade to unknown, never raise;
+# heartbeat validator drops bad rows and keeps valid ones; stored slug="" is skipped.
 # ---------------------------------------------------------------------------
-def test_worker_heartbeat_rejects_malformed_slugs_and_null_system_info():
-    """WorkerHeartbeat rejects non-string container/app slugs and null system_info."""
-    from pydantic import ValidationError
+def test_worker_heartbeat_drops_malformed_entries_and_keeps_valid():
+    """WorkerHeartbeat drops non-dict rows and blank/non-string slugs instead of 422-ing the whole heartbeat."""
+    from app import main
+
+    hb = main.WorkerHeartbeat(
+        name="mixed",
+        containers=[
+            {"slug": "earnapp", "status": "running"},
+            {"slug": "", "status": "running"},
+            {"slug": "   ", "status": "running"},
+            {"slug": ["x"], "status": "running"},
+            "not-a-dict",
+        ],
+        apps=[
+            {"slug": "honeygain", "running": True},
+            {"slug": ""},
+            {"slug": 123},
+            None,
+        ],
+    )
+    assert hb.containers == [{"slug": "earnapp", "status": "running"}]
+    assert hb.apps == [{"slug": "honeygain", "running": True}]
+
+
+def test_stored_blank_slug_row_is_skipped_and_does_not_mark_unknown():
+    """Pre-upgrade worker rows with slug='' are skipped, never treated as malformed or blind."""
+    import json
 
     from app import main
 
-    with pytest.raises(ValidationError):
-        main.WorkerHeartbeat(name="bad", containers=[{"slug": ["x"]}])
-    with pytest.raises(ValidationError):
-        main.WorkerHeartbeat(name="bad", apps=[{"slug": ["x"]}])
-    with pytest.raises(ValidationError):
-        main.WorkerHeartbeat(name="bad", system_info=None)
+    online_blank = {
+        "id": 35,
+        "name": "box-blank",
+        "status": "online",
+        "system_info": json.dumps({"docker_available": True, "containers_listed": True}),
+        "containers": json.dumps([{"slug": "", "status": "running"}]),
+    }
+    offline_blank = {
+        "id": 36,
+        "name": "box-off-blank",
+        "status": "offline",
+        "system_info": json.dumps({"docker_available": True}),
+        "containers": json.dumps([{"slug": "", "status": "running"}]),
+    }
+    with (
+        patch.object(main.database, "get_deployments", AsyncMock(return_value=[])),
+        patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
+        patch.object(main.database, "removed_slugs", AsyncMock(return_value=set())),
+        patch.object(main.database, "get_config", AsyncMock(return_value={})),
+    ):
+        snap_on = asyncio.run(main._eligibility(workers=[online_blank]))
+        snap_off = asyncio.run(main._eligibility(workers=[offline_blank]))
+
+    assert snap_on.state("earnapp") is False
+    assert snap_off.state("earnapp") is False
+
+
+@pytest.mark.parametrize(
+    ("workers", "expected_untrusted", "expected_earnapp", "expected_honeygain", "expected_grass"),
+    [
+        pytest.param(
+            [
+                {
+                    "id": 41,
+                    "name": "older-empty",
+                    "status": "online",
+                    "system_info": '{"docker_available": true}',
+                    "containers": "[]",
+                }
+            ],
+            True,
+            None,
+            None,
+            False,
+            id="older-empty",
+        ),
+        pytest.param(
+            [
+                {
+                    "id": 42,
+                    "name": "no-flag-non-empty",
+                    "status": "online",
+                    "system_info": '{"docker_available": true}',
+                    "containers": '[{"slug": "salad", "status": "running"}]',
+                }
+            ],
+            False,
+            False,
+            False,
+            False,
+            id="no-flag-non-empty",
+        ),
+        pytest.param(
+            [
+                {
+                    "id": 43,
+                    "name": "all-flags-empty",
+                    "status": "online",
+                    "system_info": '{"docker_available": true, "containers_listed": true}',
+                    "containers": "[]",
+                }
+            ],
+            False,
+            False,
+            False,
+            False,
+            id="all-flags-empty",
+        ),
+        pytest.param(
+            [
+                {
+                    "id": 44,
+                    "name": "empty-sysinfo",
+                    "status": "online",
+                    "system_info": "{}",
+                    "containers": "[]",
+                }
+            ],
+            True,
+            None,
+            None,
+            False,
+            id="system-info-empty",
+        ),
+        pytest.param(
+            [
+                {
+                    "id": 45,
+                    "name": "desktop-partial",
+                    "status": "online",
+                    "system_info": '{"device_type": "desktop", "containers_listed": false, "proxied": null, "routes_read": false}',
+                    "containers": "[]",
+                }
+            ],
+            False,
+            False,
+            False,
+            False,
+            id="desktop-partial",
+        ),
+        pytest.param(
+            [
+                {
+                    "id": 46,
+                    "name": "phone",
+                    "status": "online",
+                    "system_info": '{"device_type": "android", "docker_available": false, "containers_listed": false, "proxied": null}',
+                    "apps": "[]",
+                }
+            ],
+            False,
+            False,
+            False,
+            False,
+            id="phone",
+        ),
+        pytest.param(
+            [
+                {
+                    "id": 47,
+                    "name": "offline-blank-slug",
+                    "status": "offline",
+                    "system_info": '{"docker_available": true}',
+                    "containers": '[{"slug": ""}]',
+                }
+            ],
+            False,
+            False,
+            False,
+            False,
+            id="offline-blank-slug",
+        ),
+        pytest.param(
+            [
+                {
+                    "id": 48,
+                    "name": "docker-false",
+                    "status": "online",
+                    "system_info": '{"docker_available": false}',
+                    "containers": "[]",
+                }
+            ],
+            True,
+            None,
+            None,
+            False,
+            id="docker-available-false",
+        ),
+        pytest.param(
+            [
+                {
+                    "id": 49,
+                    "name": "blind-host",
+                    "status": "online",
+                    "system_info": '{"docker_available": false}',
+                    "containers": "[]",
+                },
+                {
+                    "id": 50,
+                    "name": "good-host",
+                    "status": "online",
+                    "system_info": '{"docker_available": true, "containers_listed": true}',
+                    "containers": '[{"slug": "earnapp", "status": "running"}]',
+                },
+            ],
+            True,
+            True,
+            None,
+            False,
+            id="blind-plus-running-earnapp",
+        ),
+    ],
+)
+def test_fleet_inventory_and_eligibility_agree_on_worker_trust(
+    workers, expected_untrusted, expected_earnapp, expected_honeygain, expected_grass
+):
+    """fleet_inventory and _eligibility share one trust rule; Docker untrusted narrows unknown to Docker slugs."""
+    from app import main, placement
+
+    _, blind, partial = placement.fleet_inventory(workers)
+    assert bool(blind or partial) is expected_untrusted
+
+    with (
+        patch.object(main.database, "get_deployments", AsyncMock(return_value=[])),
+        patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
+        patch.object(main.database, "removed_slugs", AsyncMock(return_value=set())),
+        patch.object(main.database, "get_config", AsyncMock(return_value={})),
+    ):
+        internal = asyncio.run(main._eligibility(workers=workers))
+        parsed = main._parse_worker_containers(workers)
+        presupplied = asyncio.run(main._eligibility(deployments=[], containers=parsed, workers=workers))
+
+    for snap in (internal, presupplied):
+        assert snap.state("earnapp") is expected_earnapp
+        assert snap.state("honeygain") is expected_honeygain
+        assert snap.state("grass") is expected_grass
+        if expected_untrusted:
+            # Shared-account propagation: kryptex-xmr is Docker, so kryptex-conflux becomes unknown too.
+            assert snap.state("kryptex-conflux") is None
 
 
 @pytest.mark.parametrize(

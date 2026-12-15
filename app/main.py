@@ -11697,6 +11697,22 @@ def _is_referral(slug: str) -> bool:
     return bool(ref.get("code") and ref.get("signup_url"))
 
 
+def _docker_slugs() -> set[str]:
+    """Catalog slugs deployable on a Docker host (reusing catalog docker.image)."""
+    return {
+        svc["slug"]
+        for svc in catalog.get_services()
+        if svc.get("slug") and str((svc.get("docker") or {}).get("image") or "").strip()
+    }
+
+
+def _android_slugs() -> set[str]:
+    """Catalog slugs that can run on an Android phone (reusing catalog platforms)."""
+    return {
+        svc["slug"] for svc in catalog.get_services() if svc.get("slug") and "android" in (svc.get("platforms") or [])
+    }
+
+
 def _parse_json_strict(raw: Any, expected: type) -> tuple[Any, bool]:
     """Decode a worker JSON column; return (value, ok). ok is False on bad JSON or wrong type."""
     if isinstance(raw, expected):
@@ -11712,35 +11728,36 @@ def _parse_json_strict(raw: Any, expected: type) -> tuple[Any, bool]:
     return parsed, True
 
 
-def _worker_inventory_unreadable(worker: Any) -> bool:
-    """Whether this worker row cannot prove absence of unlisted services.
+def _worker_unknown_slugs(worker: Any) -> tuple[set[str], bool]:
+    """Slugs a worker row leaves unproven: ``(slugs, all_unknown)``.
 
-    True for any malformed row/JSON/slug shape (online or offline), and for an
-    online Docker host that is blind (docker_available=False) or sent a partial
-    inventory (containers_listed=False, proxied_listed=False, proxied=None,
-    routes_read=False). Phones, Desktops and minimal empty dicts are not blind.
+    Delegates online Docker trust to ``placement.inventory_state`` so
+    ``fleet_inventory`` and ``_eligibility`` share one rule, and adds
+    malformed-shape handling on top. Blank string slugs (``""``) from
+    pre-upgrade rows are skipped rather than treated as malformed.
     """
     if not isinstance(worker, dict):
-        return True
+        return set(), True
     info, info_ok = _parse_json_strict(worker.get("system_info", "{}"), dict)
     if not info_ok:
-        return True
-    field = "apps" if placement.is_android(info) else "containers"
+        return set(), True
+    is_android = placement.is_android(info)
+    is_desktop = placement.is_desktop(info)
+    field = "apps" if is_android else "containers"
     items, items_ok = _parse_json_strict(worker.get(field, "[]"), list)
-    if not items_ok:
-        return True
-    for entry in items:
-        if not isinstance(entry, dict):
-            return True
-        slug = entry.get("slug")
-        if slug is not None and (not isinstance(slug, str) or not slug.strip()):
-            return True
-    if worker.get("status") == "online":
-        if placement.heartbeat_partial(info):
-            return True
-        if info.get("docker_available") is False and placement.is_blind({"system_info": info}):
-            return True
-    return False
+    malformed = not items_ok or any(
+        not isinstance(entry, dict) or (entry.get("slug") is not None and not isinstance(entry.get("slug"), str))
+        for entry in items
+    )
+    if malformed:
+        if is_android:
+            return _android_slugs(), False
+        if is_desktop:
+            return set(), True
+        return _docker_slugs(), False
+    if worker.get("status") == "online" and placement.inventory_state(worker) in ("blind", "partial"):
+        return _docker_slugs(), False
+    return set(), False
 
 
 async def _eligibility(
@@ -11808,13 +11825,11 @@ async def _eligibility(
             all_unknown = True
             continue
         slug = c.get("slug")
-        if slug is not None and (not isinstance(slug, str) or not slug.strip()):
+        if slug is not None and not isinstance(slug, str):
             all_unknown = True
             continue
         if isinstance(slug, str) and slug.strip() and c.get("status") != "missing":
             running.add(slug)
-    if any(_worker_inventory_unreadable(w) for w in workers):
-        all_unknown = True
     try:
         # Every row, not one per platform: a platform with two currencies has two.
         holding = {r["platform"] for r in await database.get_earnings_summary() if (r.get("balance") or 0) > 0}
@@ -11829,6 +11844,13 @@ async def _eligibility(
         unknown |= holding - running
     in_use = running | (holding - removed - unknown)
     money = running | holding
+    # Untrusted or malformed workers leave their deployable slugs unknown unless
+    # another input (deployment, container, or balance) already proved them in use.
+    for w in workers:
+        w_unknown, w_all = _worker_unknown_slugs(w)
+        unknown |= w_unknown
+        if w_all:
+            all_unknown = True
     # Slugs last reported by an offline worker are unknown unless another input proves them in use.
     offline = [w for w in workers if isinstance(w, dict) and w.get("status") != "online"]
     unknown |= {c["slug"] for c in _parse_worker_containers(offline, online_only=False) if c.get("status") != "missing"}
@@ -15319,14 +15341,16 @@ class WorkerHeartbeat(BaseModel):
     #: ignores it, so the phone keeps the old name there.
     new_client_id: str = ""
 
-    @field_validator("containers", "apps")
+    @field_validator("containers", "apps", mode="before")
     @classmethod
-    def _validate_entry_slugs(cls, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        for item in items:
-            slug = item.get("slug")
-            if slug is not None and (not isinstance(slug, str) or not slug.strip()):
-                raise ValueError("container/app slug must be a non-empty string")
-        return items
+    def _sanitize_entries(cls, items: Any) -> Any:
+        if not isinstance(items, list):
+            return items
+        return [
+            item
+            for item in items
+            if isinstance(item, dict) and isinstance(item.get("slug"), str) and item["slug"].strip()
+        ]
 
 
 def _android_app_status(running: object) -> str:

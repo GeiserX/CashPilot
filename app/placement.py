@@ -77,6 +77,30 @@ def heartbeat_partial(info: dict[str, Any]) -> bool:
     )
 
 
+def inventory_state(worker: dict[str, Any]) -> str:
+    """Whether an online worker's Docker container inventory can prove absence.
+
+    Returns one of:
+    - ``"not_docker"``: phone or Desktop (never blind or partial for Docker inventory)
+    - ``"blind"``: non-phone, non-Desktop worker without ``docker_available=True``
+    - ``"partial"``: Docker worker with an incomplete listing (explicit partial
+      flag, or older worker with no ``containers_listed`` and empty containers)
+    - ``"complete"``: Docker worker whose container inventory is complete
+    """
+    info = system_info(worker)
+    if is_android(info) or is_desktop(info):
+        return "not_docker"
+    if not info.get("docker_available", False):
+        return "blind"
+    containers = _json(worker.get("containers"), [])
+    # Older workers return an empty list on listing failure, too.
+    flag = info.get("containers_listed")
+    containers_complete = flag is True or (flag is None and isinstance(containers, list) and bool(containers))
+    if not containers_complete or heartbeat_partial(info):
+        return "partial"
+    return "complete"
+
+
 def fleet_inventory(workers: list[dict[str, Any]]) -> tuple[bool, list[dict[str, Any]], list[dict[str, Any]]]:
     """Whether the fleet's online Docker workers sent a complete container inventory.
 
@@ -85,17 +109,20 @@ def fleet_inventory(workers: list[dict[str, Any]]) -> tuple[bool, list[dict[str,
     or sent a partial inventory (containers, proxied copies, or routes).
     """
     online = [w for w in workers if w.get("status") == "online"]
-    docker_online = [w for w in online if can_see_docker(w)]
-    blind = [w for w in online if is_blind(w)]
+    docker_online = []
+    blind = []
     partial = []
-    for worker in docker_online:
-        info = system_info(worker)
-        containers = _json(worker.get("containers"), [])
-        # Older workers return an empty list on listing failure, too.
-        flag = info.get("containers_listed")
-        containers_complete = flag is True or (flag is None and isinstance(containers, list) and bool(containers))
-        if not containers_complete or heartbeat_partial(info):
+    for worker in online:
+        state = inventory_state(worker)
+        if state == "not_docker":
+            continue
+        if state == "blind":
+            blind.append(worker)
+        elif state == "partial":
+            docker_online.append(worker)
             partial.append(worker)
+        else:
+            docker_online.append(worker)
     return bool(docker_online) and not blind and not partial, blind, partial
 
 
