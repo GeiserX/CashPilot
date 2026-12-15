@@ -10608,7 +10608,6 @@ async def _finish_copy_removal(
     slug: str,
     *,
     leaving_route: bool = False,
-    reported_info: str | None = None,
 ) -> None:
     """The worker confirmed the copy is gone: drop its record and its device's pending link.
 
@@ -10625,18 +10624,17 @@ async def _finish_copy_removal(
     IP (_deploy): its record stays, without the route, so a direct deploy
     that fails can be tried again with the same settings.
     """
-    if reported_info is None:
-        try:
-            reported_info = (await database.get_worker(worker_id) or {}).get("system_info")
-        except Exception as exc:  # noqa: BLE001 - the removal itself happened
-            logger.warning(
-                "Removed %s through proxy %s, but could not read worker %s's system_info: %s",
-                slug,
-                proxy_id,
-                worker_id,
-                exc,
-            )
-            reported_info = None
+    try:
+        reported_info = (await database.get_worker(worker_id) or {}).get("system_info")
+    except Exception as exc:  # noqa: BLE001 - the removal itself happened
+        logger.warning(
+            "Removed %s through proxy %s, but could not read worker %s's system_info: %s",
+            slug,
+            proxy_id,
+            worker_id,
+            exc,
+        )
+        reported_info = None
     await _record_removed_proxied_copies(worker_id, slug, proxy_id)
     await database.delete_proxied_copy(proxy_id, worker_id, slug)
     if leaving_route:

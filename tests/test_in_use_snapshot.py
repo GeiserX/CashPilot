@@ -119,7 +119,7 @@ def test_a_redeploy_after_a_removal_is_in_use():
 # ---------------------------------------------------------------------------
 # Unknown: a read that fails never means "not in use".
 # ---------------------------------------------------------------------------
-@pytest.mark.parametrize("failing", ["deployments", "containers", "balances"])
+@pytest.mark.parametrize("failing", ["deployments", "workers", "balances"])
 def test_an_unread_input_makes_every_other_slug_unknown(failing):
     snap = snapshot(deployments=["salad"] if failing != "deployments" else [], failing={failing})
     assert snap.state("honeygain") is None
@@ -1607,6 +1607,11 @@ def test_claim_enable_and_resume_do_not_return_404_when_post_write_lookup_fails(
     with (
         patch.object(claims_router.deps, "_require_owner", return_value={"uid": 1, "role": "owner"}),
         patch.object(claims_router, "_item", AsyncMock(side_effect=[paused_item, HTTPException(status_code=404)])),
+        patch.object(
+            claims_router.database,
+            "get_claim_state",
+            AsyncMock(return_value={"mysterium": {"auto_enabled": 1, "paused": None}}),
+        ),
         patch.object(claims_router.database, "get_config", AsyncMock(return_value={})),
         patch.object(claims_router, "_marks", AsyncMock(return_value={})),
         patch.object(claims_router.database, "set_claim_state", AsyncMock()),
@@ -1615,6 +1620,25 @@ def test_claim_enable_and_resume_do_not_return_404_when_post_write_lookup_fails(
         r_resume = client.post("/api/claims/mysterium/resume")
     assert r_resume.status_code == 200, r_resume.text
     assert r_resume.json()["auto"]["paused"] is None
+    assert r_resume.json()["auto"]["enabled"] is True
+
+    # If the post-write _item refresh lapsed consent before raising 404, the resume fallback reflects auto_enabled=0.
+    with (
+        patch.object(claims_router.deps, "_require_owner", return_value={"uid": 1, "role": "owner"}),
+        patch.object(claims_router, "_item", AsyncMock(side_effect=[paused_item, HTTPException(status_code=404)])),
+        patch.object(
+            claims_router.database,
+            "get_claim_state",
+            AsyncMock(return_value={"mysterium": {"auto_enabled": 0, "paused": None}}),
+        ),
+        patch.object(claims_router.database, "get_config", AsyncMock(return_value={})),
+        patch.object(claims_router, "_marks", AsyncMock(return_value={})),
+        patch.object(claims_router.database, "set_claim_state", AsyncMock()),
+        patch.object(claims_router.database, "add_audit_event", AsyncMock()),
+    ):
+        r_resume_lapsed = client.post("/api/claims/mysterium/resume")
+    assert r_resume_lapsed.status_code == 200, r_resume_lapsed.text
+    assert r_resume_lapsed.json()["auto"]["enabled"] is False
 
 
 def test_off_account_checks_blank_field_before_unreadable_field():
