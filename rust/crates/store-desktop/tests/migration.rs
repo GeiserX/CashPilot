@@ -501,3 +501,173 @@ fn deployment_checks_are_rejected_before_wal_even_with_comments() {
         assert_eq!(scalar::<String>(&db, "PRAGMA journal_mode"), "delete");
     }
 }
+
+#[test]
+fn go_240_fixture_validates_migrates_and_preserves_obligation_clocks_and_late_sweeps() {
+    let fixture = include_bytes!("../../../compat/fixtures/desktop-240/cashpilot-desktop.db");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(DATABASE_NAME);
+    std::fs::write(&path, fixture).unwrap();
+
+    // Read-only preflight validation accepts the real Go 2.4.0 fixture without modifying it.
+    let ro = Connection::open_with_flags(
+        &path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .unwrap();
+    Store::validate_accounts_readonly(&ro).unwrap();
+    drop(ro);
+    assert_eq!(std::fs::read(&path).unwrap(), fixture);
+
+    // Migrate under Layout::Accounts and verify both obligation clocks and late sweep survive.
+    let store = Store::open_with_accounts(dir.path()).unwrap();
+    assert!(store.has_accounts());
+    let anchors = rows(
+        store.connection(),
+        "SELECT slug, rule, account_id, anchor_at, anchor_censored
+         FROM obligation_anchors ORDER BY account_id",
+    );
+    assert_eq!(
+        anchors,
+        vec![
+            vec![
+                Value::Text("alpha-service".into()),
+                Value::Text("monthly-checkin".into()),
+                Value::Text("acct-alpha".into()),
+                Value::Text("2026-01-10".into()),
+                Value::Integer(0),
+            ],
+            vec![
+                Value::Text("alpha-service".into()),
+                Value::Text("monthly-checkin".into()),
+                Value::Text("acct-beta".into()),
+                Value::Text("2026-02-14".into()),
+                Value::Integer(1),
+            ],
+        ]
+    );
+    let sweeps = rows(
+        store.connection(),
+        "SELECT install_id, done, late FROM securevm_sweeps ORDER BY install_id",
+    );
+    assert_eq!(
+        sweeps,
+        vec![vec![
+            Value::Text("install-240-fixture".into()),
+            Value::Integer(1),
+            Value::Text(r#"["late-earner"]"#.into()),
+        ]]
+    );
+    let before = metadata(store.connection());
+    store.close().unwrap();
+
+    // Reopen is idempotent and preserves schema metadata and rows.
+    let reopened = Store::open_with_accounts(dir.path()).unwrap();
+    assert_eq!(metadata(reopened.connection()), before);
+    assert_eq!(
+        rows(
+            reopened.connection(),
+            "SELECT slug, rule, account_id, anchor_at, anchor_censored
+             FROM obligation_anchors ORDER BY account_id",
+        ),
+        anchors
+    );
+    assert_eq!(
+        rows(
+            reopened.connection(),
+            "SELECT install_id, done, late FROM securevm_sweeps ORDER BY install_id",
+        ),
+        sweeps
+    );
+    reopened.close().unwrap();
+}
+
+#[test]
+fn go_240_mutated_obligation_anchors_and_late_sweep_are_refused() {
+    let fixture = include_bytes!("../../../compat/fixtures/desktop-240/cashpilot-desktop.db");
+    let mutations = [
+        (
+            "extra_column",
+            "ALTER TABLE obligation_anchors ADD COLUMN extra TEXT",
+        ),
+        (
+            "wrong_type",
+            "DROP TABLE obligation_anchors;
+             CREATE TABLE obligation_anchors (
+                 slug TEXT NOT NULL,
+                 rule TEXT NOT NULL,
+                 account_id TEXT NOT NULL,
+                 anchor_at TEXT,
+                 anchor_censored TEXT NOT NULL DEFAULT '0',
+                 updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                 PRIMARY KEY (slug, rule, account_id)
+             );",
+        ),
+        (
+            "missing_pk",
+            "DROP TABLE obligation_anchors;
+             CREATE TABLE obligation_anchors (
+                 slug TEXT NOT NULL,
+                 rule TEXT NOT NULL,
+                 account_id TEXT NOT NULL,
+                 anchor_at TEXT,
+                 anchor_censored INTEGER NOT NULL DEFAULT 0,
+                 updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+             );",
+        ),
+        (
+            "extra_index",
+            "CREATE INDEX idx_obligation_anchors_extra ON obligation_anchors(slug);",
+        ),
+        (
+            "late_wrong_type",
+            "ALTER TABLE securevm_sweeps DROP COLUMN late;
+             ALTER TABLE securevm_sweeps ADD COLUMN late INTEGER NOT NULL DEFAULT 0;",
+        ),
+        (
+            "late_wrong_default",
+            "ALTER TABLE securevm_sweeps DROP COLUMN late;
+             ALTER TABLE securevm_sweeps ADD COLUMN late TEXT NOT NULL DEFAULT '';",
+        ),
+    ];
+
+    for (label, sql) in mutations {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_NAME);
+        std::fs::write(&path, fixture).unwrap();
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(
+            scalar::<String>(&db, "PRAGMA journal_mode=DELETE"),
+            "delete"
+        );
+        db.execute_batch(sql).unwrap();
+        drop(db);
+
+        let before = std::fs::read(&path).unwrap();
+        let ro = Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .unwrap();
+        assert!(
+            matches!(
+                Store::validate_accounts_readonly(&ro),
+                Err(Error::Unsupported(_))
+            ),
+            "readonly validation must refuse mutation {label}"
+        );
+        drop(ro);
+        assert!(
+            matches!(
+                Store::open_with_accounts(dir.path()),
+                Err(Error::Unsupported(_))
+            ),
+            "open_with_accounts must refuse mutation {label}"
+        );
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            before,
+            "refused mutation {label} must not modify database bytes"
+        );
+    }
+}

@@ -29,6 +29,24 @@ const ADDITIONS: &[(&str, &str, &str)] = &[
     ("securevm_sweeps", "owed", "TEXT NOT NULL DEFAULT '[]'"),
 ];
 
+// Go Desktop 2.4.0 (CashPilot-Desktop@25918aaf) always creates `obligation_anchors`
+// and adds `securevm_sweeps.late` on top of the accounts schema. Keep them in
+// `Layout::Accounts` so the pinned v2.3.0 baseline inventory stays unchanged.
+const OBLIGATION_ANCHORS_DDL: &str = "
+CREATE TABLE IF NOT EXISTS obligation_anchors (
+    slug TEXT NOT NULL,
+    rule TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    anchor_at TEXT,
+    anchor_censored INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (slug, rule, account_id)
+);
+";
+
+const ACCOUNTS_240_ADDITIONS: &[(&str, &str, &str)] =
+    &[("securevm_sweeps", "late", "TEXT NOT NULL DEFAULT '[]'")];
+
 #[derive(Clone, Copy)]
 pub(crate) enum Layout {
     Baseline,
@@ -44,9 +62,25 @@ impl Layout {
                 accounts::Error::Sqlite(err) => Error::Sqlite(err),
                 other => Error::Unsupported(other.to_string()),
             })?;
+            upgrade_accounts_bridge_240(tx)?;
         }
         Ok(())
     }
+}
+
+fn upgrade_accounts_bridge_240(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(OBLIGATION_ANCHORS_DDL)?;
+    let mut exists =
+        tx.prepare("SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)")?;
+    for &(table, name, definition) in ACCOUNTS_240_ADDITIONS {
+        if !exists.query_row([table, name], |row| row.get::<_, bool>(0))? {
+            // All interpolated identifiers and definitions are constants above.
+            tx.execute_batch(&format!(
+                "ALTER TABLE {table} ADD COLUMN {name} {definition}"
+            ))?;
+        }
+    }
+    Ok(())
 }
 
 fn upgrade_baseline(tx: &Transaction<'_>, seed: &str) -> rusqlite::Result<()> {
@@ -218,8 +252,11 @@ impl Reference {
                 }
             }
             for column in expected.keys() {
-                // Only the opt-in reference contains this guarded addition.
+                // Only the opt-in reference contains these guarded additions.
                 let guarded = (name == "earnings" && column == "account_id")
+                    || ACCOUNTS_240_ADDITIONS
+                        .iter()
+                        .any(|&(table, col, _)| table == name && col == column)
                     || ADDITIONS
                         .iter()
                         .any(|&(table, col, _)| table == name && col == column);
