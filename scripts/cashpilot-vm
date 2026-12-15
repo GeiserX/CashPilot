@@ -2866,6 +2866,31 @@ qemu_args() {
     "${drop[@]}" "${sandbox[@]}"
 }
 
+# Confirm a signalled detached QEMU has exited before releasing launch.lock,
+# so a waiting launcher never mistakes a dying QEMU for a running guest.
+_daemonize_kill_and_wait() {
+  local target=$1 w st
+  kill -9 "$target" 2>/dev/null || true
+  for ((w = 0; w < 10; w++)); do
+    if ! kill -0 "$target" 2>/dev/null; then
+      return 0
+    fi
+    if read -r st 2>/dev/null <"/proc/$target/stat"; then
+      st=${st##*) }
+      [ "${st%% *}" != Z ] || return 0
+    fi
+    sleep 0.5
+  done
+  if ! kill -0 "$target" 2>/dev/null; then
+    return 0
+  fi
+  if read -r st 2>/dev/null <"/proc/$target/stat"; then
+    st=${st##*) }
+    [ "${st%% *}" != Z ] || return 0
+  fi
+  return 1
+}
+
 # Runs in the foreground (systemd), detached with --daemonize (Unraid), or
 # with --check only its checks and no QEMU (the unit's ExecStartPre).
 guest_run() {
@@ -2935,8 +2960,11 @@ guest_run() {
     if [ -n "$running" ]; then
       exec {launch_fd}>&-
       link_unlock
-      log "a QEMU of the guest runs already, so no other one starts"
-      return 0
+      if [ -s "$RUN_DIR/qemu.pid" ]; then
+        log "a QEMU of the guest runs already, so no other one starts"
+        return 0
+      fi
+      die "a QEMU of the guest is still running without a PID file, so the guest is not started"
     fi
   fi
   # Record the UID QEMU will drop to under the fence lock before launching,
@@ -2968,25 +2996,31 @@ guest_run() {
     # Close launch_fd for the launched child so QEMU never inherits it.
     rm -f "$RUN_DIR/qemu.pid"
     setsid ip netns exec "$NS" "$q" "${args[@]}" </dev/null >"$STATE/qemu.log" 2>&1 {launch_fd}>&- &
-    local i pid
+    local child_pid=$! i pid
     for ((i = 0; i < 20; i++)); do
       if pid=$(guest_pid); then
         # A stop that came after the read above found no QEMU yet: it said
         # down first, so this read sees it, and the QEMU goes.
         if [ "$(desired_read)" = down ]; then
-          kill -9 "$pid" 2>/dev/null || true
+          if _daemonize_kill_and_wait "$pid"; then
+            [ "$pid" != "$child_pid" ] || wait "$child_pid" 2>/dev/null || true
+          fi
+          rm -f "$RUN_DIR/qemu.pid"
           exec {launch_fd}>&-
           die "the guest was stopped while it started, so it is stopped again"
         fi
         exec {launch_fd}>&-
         return 0
       fi
-      kill -0 $! 2>/dev/null || break
+      kill -0 "$child_pid" 2>/dev/null || break
       sleep 0.5
     done
     # A QEMU with no PID file by now goes: nothing else would know it is
-    # the guest's start. setsid and `ip netns exec` exec it, so $! is QEMU.
-    kill -9 $! 2>/dev/null || true
+    # the guest's start. setsid and `ip netns exec` exec it, so child_pid is QEMU.
+    if _daemonize_kill_and_wait "$child_pid"; then
+      wait "$child_pid" 2>/dev/null || true
+    fi
+    rm -f "$RUN_DIR/qemu.pid"
     exec {launch_fd}>&-
     die "QEMU did not start: $(tail -n 3 "$STATE/qemu.log" 2>/dev/null)"
   fi
@@ -6059,13 +6093,13 @@ cmd_remove() {
     esac
   done
   need_root
-  # A result Desktop finds from now on is this run's: an earlier run's goes
-  # before anything here can stop.
-  rm -f "$STATUS_DIR/remove.json"
   # With --json, stdout carries the result alone; every message goes to stderr.
   if [ "$json" = 1 ]; then exec 3>&1 1>&2; fi
   # Before anything is read: an install or a Start that is still running holds it.
   install_lock || die "an install, another remove or a Start is still running; nothing was changed. Run remove again once it has ended"
+  # A result Desktop finds from now on is this run's: an earlier run's goes
+  # before anything here can stop.
+  rm -f "$STATUS_DIR/remove.json"
   local installed=0 have_ij=0 had_rules=0 had_fw=0 fw entry table chain hook
   REMOVED=() LEFT=""
   # A remove that stopped half way left its config as a marker, so this run
@@ -6373,8 +6407,24 @@ main() {
       exit "$s_rc"
       ;;
     start)
-      need_root; load_conf || die "not installed"
-      if is_desktop; then desktop_start; else svc_start; fi
+      need_root
+      local start_install_fd=""
+      exec {start_install_fd}>"$RUN_DIR.install.lock" || die "the install lock could not be opened"
+      if ! flock -n -s "$start_install_fd"; then
+        exec {start_install_fd}>&-
+        die "an install or a remove is still running; nothing was changed. Run start again once it has ended"
+      fi
+      if ! load_conf; then
+        exec {start_install_fd}>&-
+        die "not installed"
+      fi
+      if is_desktop; then
+        desktop_start {start_install_fd}>&-
+        exec {start_install_fd}>&-
+      else
+        exec {start_install_fd}>&-
+        svc_start
+      fi
       ;;
     stop)
       need_root

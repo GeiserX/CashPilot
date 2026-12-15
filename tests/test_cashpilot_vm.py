@@ -4007,7 +4007,7 @@ def test_an_earlier_removes_result_is_gone_before_this_run_can_stop():
     body = r"""
 T=$(mktemp -d); printf "%s" "$REMOVE_STUBS" >"$T/stubs.sh"; source "$T/stubs.sh"
 mkdir -p "$STATUS_DIR" "$DESKTOP_DIR"; echo '{"removed": [], "kept": [], "left": ["unit x"]}' >"$STATUS_DIR/remove.json"
-flock() { return 1; }
+flock() { [ "${*: -1}" = 9 ] && return 1; return 0; }
 rc=0; (cmd_remove --yes --json) >/dev/null 2>&1 || rc=$?
 echo "RC=$rc"; [ -e "$STATUS_DIR/remove.json" ] && echo STALE-RESULT || echo NO-RESULT
 """
@@ -11436,6 +11436,7 @@ def test_r10_2_undo_refuses_while_start_holds_install_lock():
     body = r"""
 mkdir -p "$STATE" "$RUN_DIR" "$STATUS_DIR" "$(dirname "$CONF")"
 printf 'WORKER_NAME=w\n' >"$CONF"
+printf '{"status":"prior"}\n' >"$STATUS_DIR/remove.json"
 : >"$STATE/stopped"; : >"$RUN_DIR/stopped"
 echo inactive >"$T/active"
 echo disabled >"$T/ufile"
@@ -11482,6 +11483,7 @@ grep -q "an install, another remove or a Start is still running; nothing was cha
 [ -e "$CONF.removing" ] && echo "REMOVING_EXISTS=yes" || echo "REMOVING_EXISTS=no"
 [ -d "$STATE" ] && echo "STATE_EXISTS=yes" || echo "STATE_EXISTS=no"
 [ -d "$RUN_DIR" ] && echo "RUN_DIR_EXISTS=yes" || echo "RUN_DIR_EXISTS=no"
+[ -f "$STATUS_DIR/remove.json" ] && echo "REMOVE_JSON=$(cat "$STATUS_DIR/remove.json")" || echo "REMOVE_JSON=missing"
 echo go >&5
 wait "$PA" || true
 cat "$T/start_rc"
@@ -11496,6 +11498,7 @@ flock -n "$RUN_DIR.install.lock" true && echo "INSTALL_LOCK_AFTER=free" || echo 
         "REMOVING_EXISTS=no",
         "STATE_EXISTS=yes",
         "RUN_DIR_EXISTS=yes",
+        'REMOVE_JSON={"status":"prior"}',
         "start_rc=0",
         "INSTALL_LOCK_AFTER=free",
     ], out
@@ -11672,14 +11675,14 @@ STUB
 child '
 setsid() {
   echo launch_a >>"$T/launches"
-  # Keep a long-lived child representing QEMU; it must NOT inherit launch.lock.
-  command sleep 30 &
-  local qpid=$!
+  local qpid=$BASHPID
   echo "$qpid" >"$T/qemu_bg_pid"
   echo a_launching >"$T/main.fifo"
   read -r -t 30 _ <"$T/a.fifo" || true
   echo "$qpid" >"$RUN_DIR/qemu.pid"
   echo "$qpid" >"$T/qemu_visible"
+  # Keep the polled process itself alive as QEMU; it must NOT inherit launch.lock.
+  exec sleep 30
 }
 guest_run --daemonize >/dev/null 2>"$T/err_a"
 echo "a_rc=$?" >"$T/a_rc"
@@ -11689,18 +11692,29 @@ read -r -t 30 msg <&4
 echo "$msg"
 trap 'q=$(cat "$T/qemu_bg_pid" 2>/dev/null || true); [ -z "$q" ] || builtin kill -9 "$q" 2>/dev/null || true' EXIT
 # While Launch A is in its `ip netns exec` window (after link_unlock, before
-# qemu.pid is written), start Launch B. It must wait on launch.lock, then see
-# Launch A'\''s QEMU in guest_qemu_pids and neither remove qemu.pid nor launch.
+# qemu.pid is written), start Launch B. It must probe launch.lock non-blocking
+# and report contention before the harness releases A, then wait on launch.lock,
+# see Launch A'\''s QEMU in guest_qemu_pids, and neither remove qemu.pid nor launch.
 child '
 setsid() {
   echo launch_b >>"$T/launches"
+}
+flock() {
+  if [ "${1:-}" = -w ] && [ "${*: -1}" != 8 ] && [ ! -e "$T/b_contended" ]; then
+    if ! command flock -n "${*: -1}"; then
+      touch "$T/b_contended"
+      echo b_contended >"$T/main.fifo"
+    fi
+  fi
+  command flock "$@"
 }
 guest_run --daemonize >/dev/null 2>"$T/err_b"
 echo "b_rc=$?" >"$T/b_rc"
 ' &
 PB=$!
-# Give Launch B a moment to reach launch.lock (or race if unserialized).
-command sleep 0.3
+msg_b=""
+read -r -t 5 msg_b <&4 || true
+echo "b_probe=${msg_b:-none}"
 echo go >&5
 wait "$PA" || true
 wait "$PB" || true
@@ -11717,6 +11731,7 @@ trap - EXIT
     out = _two_process(body, desktop=False).splitlines()
     assert out == [
         "a_launching",
+        "b_probe=b_contended",
         "a_rc=0",
         "b_rc=0",
         "LAUNCH_COUNT=1",
@@ -11724,3 +11739,214 @@ trap - EXIT
         "QEMU_ALIVE=yes",
         "LAUNCH_LOCK_AFTER=free",
     ], out
+
+
+@needs_flock
+def test_r11_desktop_start_revalidates_install_under_lock_without_recreating_run_dir():
+    # Finding 4925312178 (Minor): `main start` must acquire the shared
+    # non-blocking install lock BEFORE loading Desktop config, so Undo cannot
+    # race between load_conf and desktop_start. When Undo holds the lock, Start
+    # refuses non-blocking; when $CONF was removed, Start exits 1 with "not
+    # installed" and does not recreate $RUN_DIR.
+    body = r"""
+rm -rf "$RUN_DIR" "$CONF"
+mkdir -p "$(dirname "$CONF")"
+printf 'CPVM_HOME=%s\nDESKTOP=1\n' "$T/state" >"$CONF"
+# 1. Verify load_conf runs while $RUN_DIR.install.lock is already held shared.
+rc_load=0
+bash -c '
+  set -euo pipefail
+  source "$1"
+  RUN_DIR=$2; CONF=$3; STATE=$4; STATUS_DIR=$5; DESKTOP_DIR=$6
+  need_root() { :; }
+  load_conf() {
+    flock -n "$RUN_DIR.install.lock" true && echo "LOCK_IN_LOAD_CONF=free" || echo "LOCK_IN_LOAD_CONF=held"
+    return 1
+  }
+  main start
+' bash "$SCRIPT" "$RUN_DIR" "$CONF" "$STATE" "$STATUS_DIR" "$DESKTOP_DIR" >"$T/out1" 2>"$T/err1" || rc_load=$?
+cat "$T/out1"
+echo "rc_load=$rc_load"
+grep -q "not installed" "$T/err1" && echo "NOT_INST_MSG=yes" || echo "NOT_INST_MSG=no"
+[ -e "$RUN_DIR" ] && echo "RUN_DIR_AFTER_LOAD=yes" || echo "RUN_DIR_AFTER_LOAD=no"
+flock -n "$RUN_DIR.install.lock" true && echo "LOCK_AFTER_LOAD=free" || echo "LOCK_AFTER_LOAD=held"
+# 2. While Undo holds install.lock exclusively, main start refuses non-blocking
+# before calling load_conf and without recreating $RUN_DIR.
+exec 7>"$RUN_DIR.install.lock"
+flock -x 7
+rc_busy=0
+bash -c '
+  set -euo pipefail
+  source "$1"
+  RUN_DIR=$2; CONF=$3; STATE=$4; STATUS_DIR=$5; DESKTOP_DIR=$6
+  need_root() { :; }
+  load_conf() { echo "LOAD_CONF_CALLED=yes"; return 0; }
+  main start
+' bash "$SCRIPT" "$RUN_DIR" "$CONF" "$STATE" "$STATUS_DIR" "$DESKTOP_DIR" >"$T/out2" 2>"$T/err2" || rc_busy=$?
+exec 7>&-
+echo "rc_busy=$rc_busy"
+grep -q "an install or a remove is still running" "$T/err2" && echo "BUSY_MSG=yes" || echo "BUSY_MSG=no"
+[ -s "$T/out2" ] && echo "LOAD_CONF_CALLED=yes" || echo "LOAD_CONF_CALLED=no"
+[ -e "$RUN_DIR" ] && echo "RUN_DIR_AFTER_BUSY=yes" || echo "RUN_DIR_AFTER_BUSY=no"
+"""
+    out = _two_process(body, desktop=True).splitlines()
+    assert out == [
+        "LOCK_IN_LOAD_CONF=held",
+        "rc_load=1",
+        "NOT_INST_MSG=yes",
+        "RUN_DIR_AFTER_LOAD=no",
+        "LOCK_AFTER_LOAD=free",
+        "rc_busy=1",
+        "BUSY_MSG=yes",
+        "LOAD_CONF_CALLED=no",
+        "RUN_DIR_AFTER_BUSY=no",
+    ], out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+@needs_flock
+@pytest.mark.parametrize("case", ["timeout-exits", "stop-exits", "timeout-stuck", "stop-stuck"])
+def test_r11_daemonize_waits_for_killed_qemu_and_second_launcher_refuses_straggler(case):
+    # Finding 4925312170 (Minor): on both timeout and Stop paths, guest_run
+    # --daemonize must wait (bounded) for the signalled QEMU to exit before
+    # releasing launch.lock; if it still cannot be confirmed gone, a subsequent
+    # launcher must refuse (non-zero) rather than reporting success.
+    body = r"""
+CASE=$1
+mkdir -p "$STATE" "$RUN_DIR" "$(dirname "$CONF")"
+printf 'WORKER_NAME=w\n' >"$CONF"
+echo up >"$RUN_DIR/desired"
+echo "GOLDEN" >"$STATE/fence.golden"
+cat >>"$T/stubs.sh" <<'STUB'
+is_unraid() { return 0; }
+qemu_bin() { echo /usr/bin/qemu-system-x86_64; }
+ns_ready() { return 0; }
+tap_state() { echo down; }
+svc_uid() { echo 990; }
+chown() { :; }
+qemu_args() { printf '%s\0' -name cashpilot-vm; }
+STUB
+case "$CASE" in
+  timeout-exits|stop-exits)
+    child '
+CASE='"$CASE"'
+sleep() { :; }
+guest_qemu_pids() { return 0; }
+if [ "$CASE" = timeout-exits ]; then
+  guest_pid() { return 1; }
+else
+  guest_pid() {
+    [ -f "$RUN_DIR/qemu.pid" ] || return 1
+    cat "$RUN_DIR/qemu.pid"
+  }
+fi
+setsid() {
+  local qpid=$BASHPID
+  echo "$qpid" >"$T/qemu_pid"
+  if [ "$CASE" = stop-exits ]; then
+    echo "$qpid" >"$RUN_DIR/qemu.pid"
+    echo down >"$RUN_DIR/desired"
+  fi
+  exec "$(type -P sleep)" 30
+}
+polls=0
+kill() {
+  if [ "$1" = -9 ]; then
+    echo "sigkill=$2" >>"$T/events"
+    return 0
+  fi
+  if [ "$1" = -0 ]; then
+    local qpid
+    qpid=$(cat "$T/qemu_pid" 2>/dev/null || true)
+    if [ -n "$qpid" ] && [ "$2" = "$qpid" ] && [ -s "$T/events" ]; then
+      polls=$((polls + 1))
+      if [ "$polls" -eq 1 ]; then
+        flock -n "$RUN_DIR/launch.lock" true && echo "lock_during_wait=free" >>"$T/events" || echo "lock_during_wait=held" >>"$T/events"
+        return 0
+      fi
+      builtin kill -9 "$qpid" 2>/dev/null || true
+      command sleep 0.05
+    fi
+  fi
+  builtin kill "$@"
+}
+rc=0
+(guest_run --daemonize) >/dev/null 2>"$T/err_a" || rc=$?
+echo "a_rc=$rc" >"$T/a_rc"
+'
+    qpid=$(cat "$T/qemu_pid" 2>/dev/null || true)
+    trap 'q=$(cat "$T/qemu_pid" 2>/dev/null || true); [ -z "$q" ] || builtin kill -9 "$q" 2>/dev/null || true' EXIT
+    cat "$T/a_rc"
+    grep -q "^lock_during_wait=held$" "$T/events" && echo "LOCK_HELD_UNTIL_EXIT=yes" || echo "LOCK_HELD_UNTIL_EXIT=no"
+    [ -n "$qpid" ] && builtin kill -0 "$qpid" 2>/dev/null && echo "QEMU_ALIVE_AFTER=yes" || echo "QEMU_ALIVE_AFTER=no"
+    [ -f "$RUN_DIR/qemu.pid" ] && echo "PIDFILE_AFTER=present" || echo "PIDFILE_AFTER=absent"
+    flock -n "$RUN_DIR/launch.lock" true && echo "LAUNCH_LOCK_AFTER=free" || echo "LAUNCH_LOCK_AFTER=held"
+    trap - EXIT
+    ;;
+  timeout-stuck|stop-stuck)
+    child '
+CASE='"$CASE"'
+sleep() { :; }
+guest_qemu_pids() { return 0; }
+if [ "$CASE" = timeout-stuck ]; then
+  guest_pid() { return 1; }
+else
+  guest_pid() {
+    [ -f "$RUN_DIR/qemu.pid" ] || return 1
+    cat "$RUN_DIR/qemu.pid"
+  }
+fi
+setsid() {
+  local qpid=$BASHPID
+  echo "$qpid" >"$T/qemu_pid"
+  if [ "$CASE" = stop-stuck ]; then
+    echo "$qpid" >"$RUN_DIR/qemu.pid"
+    echo down >"$RUN_DIR/desired"
+  fi
+  exec "$(type -P sleep)" 30
+}
+kill() {
+  if [ "$1" = -9 ]; then
+    return 0
+  fi
+  builtin kill "$@"
+}
+rc=0
+(guest_run --daemonize) >/dev/null 2>"$T/err_a" || rc=$?
+echo "a_rc=$rc" >"$T/a_rc"
+'
+    qpid=$(cat "$T/qemu_pid")
+    trap 'q=$(cat "$T/qemu_pid" 2>/dev/null || true); [ -z "$q" ] || builtin kill -9 "$q" 2>/dev/null || true' EXIT
+    echo up >"$RUN_DIR/desired"
+    child '
+guest_qemu_pids() { cat "$T/qemu_pid"; }
+setsid() { echo "SECOND_LAUNCH" >>"$T/second"; }
+rc=0
+(guest_run --daemonize) >/dev/null 2>"$T/err_b" || rc=$?
+echo "b_rc=$rc" >"$T/b_rc"
+'
+    cat "$T/a_rc"
+    cat "$T/b_rc"
+    [ -f "$T/second" ] && echo "SECOND_LAUNCH=yes" || echo "SECOND_LAUNCH=no"
+    [ -f "$RUN_DIR/qemu.pid" ] && echo "PIDFILE_AFTER=present" || echo "PIDFILE_AFTER=absent"
+    builtin kill -9 "$qpid" 2>/dev/null || true
+    trap - EXIT
+    ;;
+esac
+"""
+    out = _two_process(body, False, case).splitlines()
+    if case in ("timeout-exits", "stop-exits"):
+        assert out == [
+            "a_rc=1",
+            "LOCK_HELD_UNTIL_EXIT=yes",
+            "QEMU_ALIVE_AFTER=no",
+            "PIDFILE_AFTER=absent",
+            "LAUNCH_LOCK_AFTER=free",
+        ], out
+    else:
+        assert out == [
+            "a_rc=1",
+            "b_rc=1",
+            "SECOND_LAUNCH=no",
+            "PIDFILE_AFTER=absent",
+        ], out
