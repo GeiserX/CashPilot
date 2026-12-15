@@ -486,9 +486,12 @@ impl<'e> Reader<'e> {
     }
 }
 
-/// Decode a Fernet key or token using Python `cryptography.fernet` / `base64.urlsafe_b64decode`
-/// tolerance: strips ASCII whitespace, maps standard Base64 `+`/`/` to `-`/`_`, trims trailing
-/// `=` padding (including extra trailing `=`), and allows non-zero trailing pad bits.
+/// Decode a Fernet key or token using a strict subset of Python 3.15
+/// `cryptography.fernet` / `base64.urlsafe_b64decode`: strips ASCII whitespace (excluding VT),
+/// maps standard Base64 `+`/`/` to `-`/`_`, trims missing or extra trailing `=` padding, and
+/// allows non-zero trailing pad bits. Unlike Python's lenient decoder, stray non-alphabet
+/// characters are rejected rather than dropped, so this decoder never accepts or decodes
+/// anything differently from Python.
 pub fn decode_fernet_base64(raw: &str) -> Option<Vec<u8>> {
     use base64::alphabet;
     use base64::engine::DecodePaddingMode;
