@@ -553,9 +553,18 @@ pub fn scan_ciphertexts_with_key(
                         }
                     }
                     rusqlite::types::Value::Blob(b) if b.is_empty() => {}
-                    rusqlite::types::Value::Blob(_)
-                    | rusqlite::types::Value::Integer(_)
-                    | rusqlite::types::Value::Real(_) => {
+                    rusqlite::types::Value::Blob(b) => {
+                        // Match Go's go-sqlite3 string scan: try decrypting a valid UTF-8 BLOB
+                        // as its text; non-UTF-8 or undecryptable BLOBs stay undecryptable.
+                        if let Ok(s) = std::str::from_utf8(&b)
+                            && key.decrypt(s).is_ok()
+                        {
+                            stats.decryptable += 1;
+                        } else {
+                            stats.undecryptable += 1;
+                        }
+                    }
+                    rusqlite::types::Value::Integer(_) | rusqlite::types::Value::Real(_) => {
                         stats.undecryptable += 1;
                     }
                 }

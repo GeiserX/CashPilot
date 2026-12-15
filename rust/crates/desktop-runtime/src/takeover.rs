@@ -138,6 +138,11 @@ struct RecordedProcess {
 struct RecordedProcessList {
     #[serde(default)]
     entries: Vec<RecordedProcess>,
+    /// 3.0 executable paths that have recorded themselves in this app directory (R5-1).
+    /// Persists across restarts so a moved 3.0 install still recognizes its prior 3.0
+    /// registration path and never mistakes it for a 2.x helper.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    known_exes: Vec<String>,
 }
 
 pub use crate::process_probe::ObservedProcessRole;
@@ -409,7 +414,17 @@ fn write_takeover_record(app_dir: &Path, rec: &TakeoverRecord) -> Result<(), Str
 pub fn record_current_process_at_startup(app_dir: &Path) -> Result<(), String> {
     let start_ms = process_probe::current_start_time_ms()?;
     let procs = OsProcessTable::new();
-    record_process_entry(app_dir, std::process::id(), start_ms, &procs)
+    let own_exe = std::env::current_exe()
+        .ok()
+        .map(|p| p.display().to_string());
+    record_process_entry(
+        app_dir,
+        std::process::id(),
+        start_ms,
+        own_exe.as_deref(),
+        TargetOs::current(),
+        &procs,
+    )
 }
 
 /// Step 0: Append `(ctx.own_pid, ctx.own_start_time_ms)` to
@@ -424,6 +439,8 @@ pub fn record_self_process(ctx: &TakeoverContext<'_>) -> Result<(), String> {
         ctx.app_dir,
         ctx.own_pid,
         ctx.own_start_time_ms,
+        Some(ctx.own_exe),
+        ctx.os,
         ctx.processes,
     )
 }
@@ -432,6 +449,8 @@ fn record_process_entry(
     app_dir: &Path,
     own_pid: u32,
     own_start_time_ms: i64,
+    own_exe: Option<&str>,
+    os: TargetOs,
     processes: &dyn ProcessTable,
 ) -> Result<(), String> {
     let run_dir = app_dir.join(TAKEOVER_RUN_DIR);
@@ -449,7 +468,7 @@ fn record_process_entry(
         .map_err(|e| format!("failed to lock 3x-processes: {e}"))?;
 
     let list_path = run_dir.join(PROCESSES_3X_FILE);
-    let existing = match read_recorded_3x_unlocked(&list_path) {
+    let existing = match read_recorded_3x_list_unlocked(&list_path) {
         Ok(list) => list,
         Err(err) => {
             let _ = lock_file.unlock();
@@ -460,6 +479,7 @@ fn record_process_entry(
     // Prune entries whose PID is no longer alive with the recorded start time.
     // Keep entries whose probe is Unreadable (fail safe: never drop a live 3.0 entry).
     let mut entries: Vec<RecordedProcess> = existing
+        .entries
         .into_iter()
         .filter(|e| {
             if e.pid == own_pid {
@@ -478,8 +498,19 @@ fn record_process_entry(
         start_time_ms: own_start_time_ms,
     });
 
-    let bytes = serde_json::to_vec_pretty(&RecordedProcessList { entries })
-        .map_err(|e| format!("failed to serialize 3x-processes.json: {e}"))?;
+    let mut known_exes = existing.known_exes;
+    if let Some(exe) = own_exe
+        && !exe.trim().is_empty()
+        && !matches_any_target(exe, &known_exes, os)
+    {
+        known_exes.push(exe.to_owned());
+    }
+
+    let bytes = serde_json::to_vec_pretty(&RecordedProcessList {
+        entries,
+        known_exes,
+    })
+    .map_err(|e| format!("failed to serialize 3x-processes.json: {e}"))?;
     let write_res = write_private_atomic(&list_path, &bytes)
         .map_err(|e| format!("failed to write 3x-processes.json: {e}"));
     let _ = lock_file.unlock();
@@ -490,16 +521,19 @@ fn record_process_entry(
 /// ONLY `ErrorKind::NotFound` returns `Ok(Vec::new())`. Any IO or JSON parse error
 /// returns `Err`, which causes takeover to refuse with `old_helper_alive`.
 fn read_recorded_3x(app_dir: &Path) -> Result<Vec<RecordedProcess>, String> {
-    let list_path = app_dir.join(TAKEOVER_RUN_DIR).join(PROCESSES_3X_FILE);
-    read_recorded_3x_unlocked(&list_path)
+    read_recorded_3x_list(app_dir).map(|l| l.entries)
 }
 
-fn read_recorded_3x_unlocked(list_path: &Path) -> Result<Vec<RecordedProcess>, String> {
+fn read_recorded_3x_list(app_dir: &Path) -> Result<RecordedProcessList, String> {
+    let list_path = app_dir.join(TAKEOVER_RUN_DIR).join(PROCESSES_3X_FILE);
+    read_recorded_3x_list_unlocked(&list_path)
+}
+
+fn read_recorded_3x_list_unlocked(list_path: &Path) -> Result<RecordedProcessList, String> {
     match fs::read_to_string(list_path) {
         Ok(raw) => serde_json::from_str::<RecordedProcessList>(&raw)
-            .map(|l| l.entries)
             .map_err(|e| format!("corrupt {}: {e}", list_path.display())),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(RecordedProcessList::default()),
         Err(e) => Err(format!("unreadable {}: {e}", list_path.display())),
     }
 }
@@ -669,6 +703,9 @@ fn read_existing_client_id(app_dir: &Path) -> Result<Option<String>, String> {
 enum DoneGenerationCheck {
     Matches,
     Changed,
+    /// Demoted only by a 2.x helper registration, `helper-version`, or live daemon signal
+    /// after a `fresh_install` Done record (R5-1 defence in depth).
+    HelperOrDaemonChanged,
     Unknown(String),
 }
 
@@ -685,36 +722,59 @@ fn capture_data_generation(app_dir: &Path, fresh_install: bool) -> DataGeneratio
     }
 }
 
-/// Detect positive 2.x helper or daemon signals after a `fresh_install` Done marker (R4-2):
-/// a registered helper executable pointing at a different path than `own_exe`, a non-3.x
-/// `helper-version` record, or (when legacy files are present) a live daemon at a different
-/// CashPilot executable path. Same-path `own_exe` helpers/daemons stay on the fast path.
+/// Detect positive 2.x helper or daemon signals after a `fresh_install` Done marker (R4-2, R5-1):
+/// - a registered helper executable pointing at a different path than `own_exe` that is NOT
+///   marked as a 3.0 executable (via `3x-processes.json`'s `known_exes` or a `3.x` `helper-version`
+///   record);
+/// - a non-3.x `helper-version` record (or an unversioned record whose exe is not marked 3.0);
+/// - when legacy files are present, a live daemon at a different CashPilot executable path whose
+///   `(pid, start_time_ms)` is NOT recorded in `3x-processes.json`.
+/// Same-path `own_exe` and marked-3.0 helpers/daemons stay on the fast path.
 fn check_fresh_install_2x_helper_or_daemon(
     ctx: &TakeoverContext<'_>,
     legacy_present: bool,
 ) -> DoneGenerationCheck {
+    let recorded_list = match read_recorded_3x_list(ctx.app_dir) {
+        Ok(list) => list,
+        Err(err) => return DoneGenerationCheck::Unknown(err),
+    };
+
+    let helper_rec = match read_helper_record_strict(ctx.app_dir) {
+        Ok(rec) => rec,
+        Err(err) if err.starts_with("failed to read ") => {
+            return DoneGenerationCheck::Unknown(err);
+        }
+        Err(_) => return DoneGenerationCheck::HelperOrDaemonChanged,
+    };
+
+    let helper_is_3x = helper_rec
+        .as_ref()
+        .is_some_and(|h| h.version.starts_with("3."));
+
+    let is_marked_3x_exe = |exe: &str| -> bool {
+        same_path(exe, ctx.own_exe, ctx.os)
+            || matches_any_target(exe, &recorded_list.known_exes, ctx.os)
+            || (helper_is_3x
+                && helper_rec
+                    .as_ref()
+                    .is_some_and(|h| !h.exe.trim().is_empty() && same_path(exe, &h.exe, ctx.os)))
+    };
+
     match ctx.registrar.registered_exe() {
-        Ok(Some(reg_exe))
-            if !reg_exe.trim().is_empty() && !same_path(&reg_exe, ctx.own_exe, ctx.os) =>
-        {
-            return DoneGenerationCheck::Changed;
+        Ok(Some(reg_exe)) if !reg_exe.trim().is_empty() && !is_marked_3x_exe(&reg_exe) => {
+            return DoneGenerationCheck::HelperOrDaemonChanged;
         }
         Ok(_) => {}
         Err(err) => return DoneGenerationCheck::Unknown(err),
     }
 
-    match read_helper_record_strict(ctx.app_dir) {
-        Ok(Some(hrec))
-            if (!hrec.exe.trim().is_empty() && !same_path(&hrec.exe, ctx.own_exe, ctx.os))
-                || (!hrec.version.is_empty() && !hrec.version.starts_with("3.")) =>
-        {
-            return DoneGenerationCheck::Changed;
+    if let Some(hrec) = &helper_rec {
+        if !hrec.version.is_empty() && !hrec.version.starts_with("3.") {
+            return DoneGenerationCheck::HelperOrDaemonChanged;
         }
-        Ok(_) => {}
-        Err(err) if err.starts_with("failed to read ") => {
-            return DoneGenerationCheck::Unknown(err);
+        if hrec.version.is_empty() && !hrec.exe.trim().is_empty() && !is_marked_3x_exe(&hrec.exe) {
+            return DoneGenerationCheck::HelperOrDaemonChanged;
         }
-        Err(_) => return DoneGenerationCheck::Changed,
     }
 
     if legacy_present {
@@ -729,12 +789,13 @@ fn check_fresh_install_2x_helper_or_daemon(
                         && id.role == ObservedProcessRole::Daemon
                         && !id.exe_path.trim().is_empty()
                         && !same_path(&id.exe_path, ctx.own_exe, ctx.os)
+                        && !is_recorded_3x(&recorded_list.entries, pid, id.start_time_ms)
                     {
                         let base = path_basename(&id.exe_path);
                         if base.eq_ignore_ascii_case(own_base)
                             || base.to_ascii_lowercase().contains("cashpilot")
                         {
-                            return DoneGenerationCheck::Changed;
+                            return DoneGenerationCheck::HelperOrDaemonChanged;
                         }
                     }
                 }
@@ -815,10 +876,6 @@ fn check_done_record_generation(
     if let Some(generation) = &rec.generation {
         if generation.fresh_install {
             let legacy_present = has_legacy_install(ctx.app_dir);
-            match check_fresh_install_2x_helper_or_daemon(ctx, legacy_present) {
-                DoneGenerationCheck::Matches => {}
-                other => return other,
-            }
             if legacy_present {
                 // If a legacy DB/config appeared after fresh_install without a matching 3.0
                 // .client_id, or if an incompatible DB was dropped in, re-run preflight/migration.
@@ -854,7 +911,7 @@ fn check_done_record_generation(
                     }
                 }
             }
-            return DoneGenerationCheck::Matches;
+            return check_fresh_install_2x_helper_or_daemon(ctx, legacy_present);
         }
 
         // Migrated install: bind to stable identifiers (`.client_id`, `db_present`) rather
@@ -876,16 +933,15 @@ fn check_done_record_generation(
     // Legacy Done marker without `generation`: still guard against post-fresh-install
     // legacy drop-ins, 2.x helpers/daemons, and incompatible databases, without demoting
     // on transient read errors.
-    if rec.reason == "fresh_install" {
-        let legacy_present = has_legacy_install(ctx.app_dir);
-        match check_fresh_install_2x_helper_or_daemon(ctx, legacy_present) {
-            DoneGenerationCheck::Matches => {}
-            other => return other,
-        }
-        if legacy_present && current_client_id.is_none() {
+    let legacy_present = if rec.reason == "fresh_install" {
+        let lp = has_legacy_install(ctx.app_dir);
+        if lp && current_client_id.is_none() {
             return DoneGenerationCheck::Changed;
         }
-    }
+        Some(lp)
+    } else {
+        None
+    };
     if db_exists {
         let guard = match open_db_readonly_without_sidecars(&db_path) {
             Ok(g) => g,
@@ -909,6 +965,9 @@ fn check_done_record_generation(
             }
         }
     }
+    if let Some(lp) = legacy_present {
+        return check_fresh_install_2x_helper_or_daemon(ctx, lp);
+    }
     DoneGenerationCheck::Matches
 }
 
@@ -921,7 +980,7 @@ fn should_take_done_fast_path(ctx: &TakeoverContext<'_>, rec: &TakeoverRecord) -
             );
             true
         }
-        DoneGenerationCheck::Changed => false,
+        DoneGenerationCheck::Changed | DoneGenerationCheck::HelperOrDaemonChanged => false,
     }
 }
 
@@ -1237,11 +1296,23 @@ fn wait_for_lock_holder(
 
 fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // Re-check state now that we hold the lock (in case the previous holder just finished).
+    let mut helper_or_daemon_only_demotion = false;
     if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
         && rec.state == TakeoverState::Done
-        && should_take_done_fast_path(ctx, &rec)
     {
-        return verify_registration_when_done(ctx, &rec);
+        match check_done_record_generation(ctx, &rec) {
+            DoneGenerationCheck::Matches => return verify_registration_when_done(ctx, &rec),
+            DoneGenerationCheck::Unknown(reason) => {
+                eprintln!(
+                    "CashPilotClub Desktop warning: could not verify Done generation ({reason}); treating install as completed"
+                );
+                return verify_registration_when_done(ctx, &rec);
+            }
+            DoneGenerationCheck::Changed => {}
+            DoneGenerationCheck::HelperOrDaemonChanged => {
+                helper_or_daemon_only_demotion = true;
+            }
+        }
     }
 
     // Step 2: Detect legacy (2.x or 1.x) install (under lock per Finding 15).
@@ -1270,6 +1341,40 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             stopped_pids: Vec::new(),
             undecryptable_rows: 0,
         });
+    }
+
+    // R5-1 defence in depth: when a `fresh_install` Done record is demoted ONLY by a
+    // helper or daemon signal and no valid pre-3.0.0 backup exists, refuse BEFORE any
+    // stop and WITHOUT overwriting the existing Done record so a transient or false-positive
+    // signal can never leave the install permanently refused.
+    if helper_or_daemon_only_demotion {
+        match inspect_pre_300_backup(ctx.app_dir) {
+            BackupState::Complete => {}
+            BackupState::Absent | BackupState::IncompleteNoManifest => {
+                return Ok(TakeoverOutcome {
+                    state: TakeoverState::Refused,
+                    reason: "backup_missing".to_owned(),
+                    detail:
+                        "complete backups/pre-3.0.0/ with manifest.json is required before takeover"
+                            .to_owned(),
+                    registration: RegistrationStatus::Unchanged,
+                    migrated: false,
+                    stopped_pids: Vec::new(),
+                    undecryptable_rows: 0,
+                });
+            }
+            BackupState::CorruptManifest(msg) => {
+                return Ok(TakeoverOutcome {
+                    state: TakeoverState::Refused,
+                    reason: "corrupt_backup".to_owned(),
+                    detail: msg,
+                    registration: RegistrationStatus::Unchanged,
+                    migrated: false,
+                    stopped_pids: Vec::new(),
+                    undecryptable_rows: 0,
+                });
+            }
+        }
     }
 
     // Finding 6: Write `pending` IMMEDIATELY upon taking the lock so any concurrent

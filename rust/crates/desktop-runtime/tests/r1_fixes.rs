@@ -4950,3 +4950,414 @@ fn r5_r4_7_blob_in_encrypted_column_counted_as_undecryptable() {
     );
     assert!(preflight_master_key_full_scan(&kc, &app_dir, Some(store.connection())).is_ok());
 }
+
+#[test]
+fn r6_r5_1_fresh_install_moved_3x_helper_and_daemon_stay_on_fast_path() {
+    use cashpilot_desktop_runtime::paths::TargetOs;
+    use cashpilot_desktop_runtime::takeover::{
+        CallerRole, Clock, HelperRegistrar, ObservedProcessRole, ProcIdentity, ProcProbe,
+        ProcessTable, RegistrationStatus, RewriteResult, StopSignal, TakeoverContext,
+        TakeoverState, record_self_process, run as run_takeover,
+    };
+    use cashpilot_store_desktop::Store;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    struct StaticClock;
+    impl Clock for StaticClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-15T12:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_797_336_000_000
+        }
+        fn sleep(&self, _dur: Duration) {}
+    }
+
+    struct MutableReg {
+        exe: Mutex<Option<String>>,
+    }
+    impl HelperRegistrar for MutableReg {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(self.exe.lock().unwrap().clone())
+        }
+        fn rewrite_in_place(
+            &self,
+            exec_path: &str,
+            _args: &[String],
+            _force_reload: bool,
+        ) -> Result<RewriteResult, String> {
+            *self.exe.lock().unwrap() = Some(exec_path.to_owned());
+            Ok(RewriteResult::Rewritten)
+        }
+    }
+
+    struct Fake3xDaemonProcs {
+        old_exe: String,
+        daemon_pid: u32,
+        daemon_start_ms: i64,
+        alive: AtomicBool,
+        signals: AtomicUsize,
+    }
+    impl ProcessTable for Fake3xDaemonProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            if self.alive.load(Ordering::SeqCst) {
+                Ok(vec![self.daemon_pid])
+            } else {
+                Ok(vec![])
+            }
+        }
+        fn probe(&self, pid: u32) -> ProcProbe {
+            if pid == self.daemon_pid && self.alive.load(Ordering::SeqCst) {
+                ProcProbe::Alive(ProcIdentity {
+                    exe_path: self.old_exe.clone(),
+                    start_time_ms: self.daemon_start_ms,
+                    role: ObservedProcessRole::Daemon,
+                })
+            } else {
+                ProcProbe::Gone
+            }
+        }
+        fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
+            self.signals.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    let old_exe = "/Users/alice/Downloads/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let new_exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let env = BTreeMap::new();
+    let clock = StaticClock;
+
+    // 3 reviewer probe cases:
+    //   (a) registration still at old 3.0 path
+    //   (b) 3.0 daemon alive at old 3.0 path
+    //   (c) both
+    for (case_name, has_old_reg, has_old_daemon) in [
+        ("old_3x_registration_only", true, false),
+        ("old_3x_daemon_only", false, true),
+        ("old_3x_registration_and_daemon", true, true),
+    ] {
+        let tmp = TempDir::new().unwrap();
+        let app_dir = tmp.path().join("CashPilot");
+        let kc = MemKeychain::default();
+        let reg = MutableReg {
+            exe: Mutex::new(None),
+        };
+        let procs = Fake3xDaemonProcs {
+            old_exe: old_exe.to_owned(),
+            daemon_pid: 7300,
+            daemon_start_ms: 250,
+            alive: AtomicBool::new(false),
+            signals: AtomicUsize::new(0),
+        };
+
+        // Initial fresh 3.0 install at `old_exe`.
+        let old_ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            &app_dir,
+            None,
+            &env,
+            7200,
+            None,
+            old_exe,
+            200,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let fresh = run_takeover(&old_ctx).unwrap();
+        assert_eq!(fresh.state, TakeoverState::Done, "{case_name}: {fresh:?}");
+        assert_eq!(fresh.reason, "fresh_install", "{case_name}: {fresh:?}");
+
+        // 3.0 runtime opens the SQLite DB so `data/cashpilot-desktop.db` exists.
+        let data_dir = app_dir.join("data");
+        let _store = Store::open(&data_dir).unwrap();
+
+        if has_old_reg {
+            *reg.exe.lock().unwrap() = Some(old_exe.to_owned());
+        }
+        if has_old_daemon {
+            procs.alive.store(true, Ordering::SeqCst);
+            let daemon_ctx = TakeoverContext::new(
+                CallerRole::Daemon,
+                TargetOs::MacOs,
+                &app_dir,
+                None,
+                &env,
+                7300,
+                None,
+                old_exe,
+                250,
+                &procs,
+                &reg,
+                &kc,
+                &clock,
+            );
+            record_self_process(&daemon_ctx).unwrap();
+        }
+
+        // Launch 3.0 from `new_exe`: run 1 AND run 2 must both stay Done/fresh_install with 0 signals.
+        for (run_idx, pid) in [(1usize, 8101u32), (2usize, 8102u32)] {
+            let new_ctx = TakeoverContext::new(
+                CallerRole::Window,
+                TargetOs::MacOs,
+                &app_dir,
+                None,
+                &env,
+                pid,
+                None,
+                new_exe,
+                500 + run_idx as i64,
+                &procs,
+                &reg,
+                &kc,
+                &clock,
+            );
+            let out = run_takeover(&new_ctx).unwrap();
+            assert_eq!(
+                out.state,
+                TakeoverState::Done,
+                "{case_name} run {run_idx}: expected Done, got {out:?}"
+            );
+            assert_eq!(
+                out.reason, "fresh_install",
+                "{case_name} run {run_idx}: expected fresh_install, got {out:?}"
+            );
+            assert!(!out.migrated, "{case_name} run {run_idx}: {out:?}");
+            assert!(
+                out.stopped_pids.is_empty(),
+                "{case_name} run {run_idx}: {out:?}"
+            );
+            assert_eq!(
+                out.registration,
+                RegistrationStatus::Unchanged,
+                "{case_name} run {run_idx}: {out:?}"
+            );
+            assert_eq!(
+                procs.signals.load(Ordering::SeqCst),
+                0,
+                "{case_name} run {run_idx}: must send 0 signals"
+            );
+        }
+    }
+}
+
+#[test]
+fn r6_r5_1_helper_or_daemon_only_refusal_preserves_fresh_install_done_record() {
+    use cashpilot_desktop_runtime::paths::TargetOs;
+    use cashpilot_desktop_runtime::takeover::{
+        CallerRole, Clock, HelperRegistrar, ObservedProcessRole, ProcIdentity, ProcProbe,
+        ProcessTable, RewriteResult, StopSignal, TakeoverContext, TakeoverState,
+        read_takeover_record, run as run_takeover,
+    };
+    use cashpilot_store_desktop::Store;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    struct StaticClock;
+    impl Clock for StaticClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-15T12:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_797_336_000_000
+        }
+        fn sleep(&self, _dur: Duration) {}
+    }
+
+    struct MutableReg {
+        exe: Mutex<Option<String>>,
+    }
+    impl HelperRegistrar for MutableReg {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(self.exe.lock().unwrap().clone())
+        }
+        fn rewrite_in_place(
+            &self,
+            exec_path: &str,
+            _args: &[String],
+            _force_reload: bool,
+        ) -> Result<RewriteResult, String> {
+            *self.exe.lock().unwrap() = Some(exec_path.to_owned());
+            Ok(RewriteResult::Rewritten)
+        }
+    }
+
+    struct UnrecordedDaemonProcs {
+        exe_2x: String,
+        alive: AtomicBool,
+        signals: AtomicUsize,
+    }
+    impl ProcessTable for UnrecordedDaemonProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            if self.alive.load(Ordering::SeqCst) {
+                Ok(vec![4343])
+            } else {
+                Ok(vec![])
+            }
+        }
+        fn probe(&self, pid: u32) -> ProcProbe {
+            if pid == 4343 && self.alive.load(Ordering::SeqCst) {
+                ProcProbe::Alive(ProcIdentity {
+                    exe_path: self.exe_2x.clone(),
+                    start_time_ms: 100,
+                    role: ObservedProcessRole::Daemon,
+                })
+            } else {
+                ProcProbe::Gone
+            }
+        }
+        fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
+            self.signals.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    let own_exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let exe_2x = "/Applications/CashPilotClub-2.4.0.app/Contents/MacOS/CashPilotClub";
+    let env = BTreeMap::new();
+    let clock = StaticClock;
+
+    let tmp = TempDir::new().unwrap();
+    let app_dir = tmp.path().join("CashPilot");
+    let kc = MemKeychain::default();
+    let reg = MutableReg {
+        exe: Mutex::new(None),
+    };
+    let procs = UnrecordedDaemonProcs {
+        exe_2x: exe_2x.to_owned(),
+        alive: AtomicBool::new(false),
+        signals: AtomicUsize::new(0),
+    };
+
+    let make_ctx = |pid: u32| {
+        TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            &app_dir,
+            None,
+            &env,
+            pid,
+            None,
+            own_exe,
+            500,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+    };
+
+    let fresh = run_takeover(&make_ctx(9600)).unwrap();
+    assert_eq!(fresh.state, TakeoverState::Done);
+    assert_eq!(fresh.reason, "fresh_install");
+
+    let _store = Store::open(&app_dir.join("data")).unwrap();
+
+    // Unrecorded 2.x daemon appears with no backup: refuses without stopping anything AND
+    // without overwriting the existing Done/fresh_install record.
+    procs.alive.store(true, Ordering::SeqCst);
+    let refused = run_takeover(&make_ctx(9601)).unwrap();
+    assert_eq!(refused.state, TakeoverState::Refused, "{refused:?}");
+    assert_eq!(refused.reason, "backup_missing", "{refused:?}");
+    assert_eq!(procs.signals.load(Ordering::SeqCst), 0);
+
+    let on_disk = read_takeover_record(&app_dir).expect("takeover.json must still exist");
+    assert_eq!(
+        on_disk.state,
+        TakeoverState::Done,
+        "helper/daemon-only refusal without backup must NOT overwrite Done record: {on_disk:?}"
+    );
+    assert_eq!(on_disk.reason, "fresh_install");
+
+    // Once the unrecorded daemon exits, the next launch recovers cleanly on the fast path.
+    procs.alive.store(false, Ordering::SeqCst);
+    let recovered = run_takeover(&make_ctx(9602)).unwrap();
+    assert_eq!(recovered.state, TakeoverState::Done, "{recovered:?}");
+    assert_eq!(recovered.reason, "fresh_install", "{recovered:?}");
+    assert_eq!(procs.signals.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn r6_r5_2_valid_utf8_blob_ciphertext_accepted_matching_go() {
+    use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey, encrypt_column_value};
+    use cashpilot_desktop_runtime::keychain::{
+        count_undecryptable_ciphertexts, db_has_ciphertext, preflight_master_key_full_scan,
+        scan_ciphertexts_with_key,
+    };
+    use cashpilot_store_desktop::Store;
+
+    let tmp = TempDir::new().unwrap();
+    let app_dir = tmp.path().join("CashPilot");
+    let data_dir = app_dir.join("data");
+    fs::create_dir_all(&data_dir).unwrap();
+
+    let active_key = MasterKey::generate().unwrap();
+    let wrong_key = MasterKey::generate().unwrap();
+    let active_ct = encrypt_column_value(
+        &active_key,
+        EncryptedColumn::CredentialsValue,
+        format!("r6-utf8-blob-test-{}", std::process::id()).as_bytes(),
+    )
+    .unwrap();
+
+    // DB whose ONLY encrypted value is a valid UTF-8 BLOB holding base64 ciphertext.
+    let store = Store::open(&data_dir).unwrap();
+    store
+        .connection()
+        .execute(
+            "INSERT INTO credentials (slug, value, updated_at) VALUES ('utf8-blob', CAST(?1 AS BLOB), '2026-01-01')",
+            [&active_ct],
+        )
+        .unwrap();
+    assert!(db_has_ciphertext(store.connection()).unwrap());
+
+    // Right key: decrypts the UTF-8 BLOB matching Go's go-sqlite3 string scan.
+    let stats_ok =
+        scan_ciphertexts_with_key(&active_key, Some(store.connection()), &app_dir).unwrap();
+    assert_eq!(stats_ok.decryptable, 1);
+    assert_eq!(stats_ok.undecryptable, 0);
+    assert!(stats_ok.key_accepted());
+    assert_eq!(
+        count_undecryptable_ciphertexts(&active_key, Some(store.connection()), &app_dir).unwrap(),
+        0
+    );
+    let kc_ok =
+        MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &active_key.to_base64());
+    assert!(
+        preflight_master_key_full_scan(&kc_ok, &app_dir, Some(store.connection())).is_ok(),
+        "valid UTF-8 BLOB ciphertext with the right key must be accepted"
+    );
+
+    // Wrong key: still counted as undecryptable and refused.
+    let stats_wrong =
+        scan_ciphertexts_with_key(&wrong_key, Some(store.connection()), &app_dir).unwrap();
+    assert_eq!(stats_wrong.decryptable, 0);
+    assert_eq!(stats_wrong.undecryptable, 1);
+    assert!(!stats_wrong.key_accepted());
+    let kc_wrong =
+        MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &wrong_key.to_base64());
+    assert!(
+        preflight_master_key_full_scan(&kc_wrong, &app_dir, Some(store.connection())).is_err(),
+        "valid UTF-8 BLOB ciphertext with the wrong key must be refused"
+    );
+
+    // Non-UTF-8 BLOB added alongside: right key still accepted, non-UTF-8 BLOB counted as undecryptable.
+    store
+        .connection()
+        .execute(
+            "INSERT INTO credentials (slug, value, updated_at) VALUES ('raw-blob', X'deadbeef', '2026-01-02')",
+            [],
+        )
+        .unwrap();
+    let stats_mixed =
+        scan_ciphertexts_with_key(&active_key, Some(store.connection()), &app_dir).unwrap();
+    assert_eq!(stats_mixed.decryptable, 1);
+    assert_eq!(stats_mixed.undecryptable, 1);
+    assert!(stats_mixed.key_accepted());
+}
