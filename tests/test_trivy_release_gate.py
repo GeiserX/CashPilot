@@ -675,7 +675,20 @@ def test_prerelease_resolves_only_exact_tags(tmp_path):
         "worker_tags<<EOF",
         "drumsergio/cashpilot-worker:1.2.3-rc.2",
         "EOF",
+        "proxy_tags<<EOF",
+        "drumsergio/cashpilot-socket-proxy:1.2.3-rc.2",
+        "EOF",
     ]
+
+
+def test_verify_tags_promotes_the_socket_proxy_image():
+    jobs = workflow("build")["jobs"]
+    promotion = jobs["verify-tags"]
+    assert "build-socket-proxy" in promotion["needs"]
+    assert promotion["env"]["PROXY_DIGEST"] == "${{ needs.build-socket-proxy.outputs.digest }}"
+    assert promotion["env"]["PROXY_TAGS"] == "${{ inputs.build_worker && needs.resolve-tags.outputs.proxy_tags || '' }}"
+    promote = next(step["run"] for step in promotion["steps"] if step.get("id") == "promote")
+    assert 'drumsergio/cashpilot-socket-proxy "$PROXY_DIGEST" "$PROXY_TAGS" "$VERSION"' in promote
 
 
 @pytest.mark.parametrize("version", ["", "v1.2.3", "v1.2.3-rc.1", "invalid"])

@@ -47,6 +47,9 @@ jobs:
         Dockerfile.worker
         Dockerfile.tunnel
         tunnel/**
+        rust/packaging/docker/**
+        rust/apps/socket-proxy/**
+        rust/crates/socket-policy/**
         pyproject.toml
         uv.lock
         app/**

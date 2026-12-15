@@ -1,10 +1,23 @@
+ARG BIN_LAYOUT=flat
+
 FROM codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a AS sockguard
 
+FROM scratch AS bin-flat
+COPY cashpilot-socket-proxy /cashpilot-socket-proxy
+
+FROM scratch AS bin-multiarch
+ARG TARGETARCH
+COPY bin/${TARGETARCH}/cashpilot-socket-proxy /cashpilot-socket-proxy
+
+FROM bin-${BIN_LAYOUT} AS bin-selected
+
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+ARG CASHPILOT_VERSION=dev
+LABEL org.opencontainers.image.version="${CASHPILOT_VERSION}"
 COPY --from=sockguard /sockguard /sockguard
 COPY sockguard.yaml /etc/sockguard/sockguard.yaml
 COPY policy.digest /etc/sockguard/policy.digest
-COPY cashpilot-socket-proxy /usr/local/bin/cashpilot-socket-proxy
+COPY --from=bin-selected /cashpilot-socket-proxy /usr/local/bin/cashpilot-socket-proxy
 RUN chmod 0644 /etc/sockguard/sockguard.yaml /etc/sockguard/policy.digest \
     && chmod 0755 /usr/local/bin/cashpilot-socket-proxy \
     && /sockguard validate --strict --config /etc/sockguard/sockguard.yaml
