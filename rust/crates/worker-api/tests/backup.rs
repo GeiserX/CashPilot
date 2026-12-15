@@ -1,13 +1,9 @@
-use std::path::Path;
-use std::sync::OnceLock;
-
 use axum::{
     Extension,
     body::{Body, to_bytes},
     http::Request,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use cashpilot_catalog::Catalog;
 use cashpilot_worker_api::{Authorized, Fixture, routes};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -45,29 +41,8 @@ async fn export(obs: Value) -> Value {
     post(EXPORT, json!({"passphrase":PLACEHOLDER}), obs, 200).await["bundle_b64"].clone()
 }
 
-fn catalog_image(slug: &str) -> &'static str {
-    static CATALOG: OnceLock<Catalog> = OnceLock::new();
-    let catalog = CATALOG.get_or_init(|| {
-        let base = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let root = [
-            "../../../services",
-            "../../../server/services",
-            "../../../../server/services",
-        ]
-        .into_iter()
-        .map(|p| base.join(p))
-        .find(|p| p.is_dir())
-        .expect("CashPilot services directory");
-        Catalog::load(&root).expect("CashPilot catalog")
-    });
-    catalog
-        .get(slug)
-        .and_then(|service| service.data()["docker"]["image"].as_str())
-        .unwrap_or_else(|| panic!("missing docker.image for {slug}"))
-}
-
 fn spec(bundle: Value) -> Value {
-    json!({"image": catalog_image("proxybase-xyz"),
+    json!({"image": env!("REPLAY_PROXYBASE_XYZ"),
         "command":"proxybase-cli seller start --foreground",
         "volumes":{"proxybase-data":{"bind":"/home/proxybase/.proxybase/"}},
         "passphrase":PLACEHOLDER,"approval":"placeholder","bundle_b64":bundle})
@@ -558,5 +533,29 @@ async fn malformed_json_is_a_model_error_only_on_export_and_verify() {
         let result = send(request, json!({}), 422).await;
         assert_eq!(result["detail"][0]["type"], "json_invalid");
         assert_eq!(result["detail"][0]["loc"], json!(["body", 1]));
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn restore_matches_the_injected_pin_in_both_rollout_directions() {
+    let tagged = env!("REPLAY_PROXYBASE_XYZ");
+    let (name, digest) = tagged.split_once('@').unwrap();
+    let repo = name.rsplit_once(':').unwrap().0;
+    let bare = format!("{repo}@{digest}");
+    for (pin, request, status) in [
+        (tagged, bare.as_str(), 400),
+        (&bare, tagged, 400),
+        (tagged, &format!("{repo}:wrong@{digest}"), 403),
+        (tagged, &format!("{repo}@sha256:{}", "0".repeat(64)), 403),
+        (tagged, &format!("other@{digest}"), 403),
+    ] {
+        let obs = json!({"catalog":{"targets":{"/home/proxybase/.proxybase":"proxybase-data"},
+            "image":pin,"command":"proxybase-cli seller start --foreground"}});
+        let mut body = spec(json!("!"));
+        body["image"] = json!(request);
+        let result = post(RESTORE, body, obs, status).await;
+        if status == 400 {
+            assert_eq!(result["detail"], "The backup file is not valid base64");
+        }
     }
 }

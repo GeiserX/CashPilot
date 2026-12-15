@@ -178,3 +178,39 @@ def test_matching_digests_pass_cleanly():
         *scan_text(f"WIDGET = 'example/widget:1.2.3@{digest}'\n", "scripts/lab.sh"),
     ]
     assert find_pin_drifts(occurrences) == []
+
+
+def test_mixed_version_restore_requires_the_identical_repository_and_digest(monkeypatch):
+    from app import orchestrator
+
+    digest = "sha256:" + "1" * 64
+    old = f"example/agent@{digest}"
+    new = f"example/agent:v1@{digest}"
+    for pin, request in [(old, new), (new, old), (new, new)]:
+        service = {"docker": {"image": pin}}
+        monkeypatch.setattr(orchestrator, "get_service", lambda _slug, service=service: service)
+        assert orchestrator.critical_spec_deviations("agent", f"docker.io/{request}", None, {}, {}) == []
+        for bad in (request + "0", f"other/agent@{digest}", "example/agent:v1"):
+            assert not orchestrator.catalog_image_matches("agent", bad)
+    assert not orchestrator.catalog_image_matches("agent", f"example/agent:v2@{digest}")
+    assert not orchestrator.catalog_image_matches("agent", f"example/agent:@{digest}")
+    service["docker"]["image"] = "example/agent:v1"
+    assert not orchestrator.catalog_image_matches("agent", old)
+
+
+def test_storj_pin_refresh_keeps_translations_and_inserts_the_current_command():
+    import yaml
+
+    from app import catalog
+
+    service = yaml.safe_load((ROOT / "services/storage/storj.yml").read_text())
+    docker = service["docker"]
+    refreshed = "storjlabs/storagenode:latest@sha256:" + "0" * 64
+    assert docker["image"] in docker["setup"]
+    docker["setup"] = docker["setup"].replace(docker["image"], refreshed)
+    for locale in catalog.LOCALES:
+        if locale == "en":
+            continue
+        translated = catalog.translate("storj.docker.setup", docker["setup"], locale)
+        assert translated != docker["setup"], locale
+        assert translated.split("docker run ")[1] == docker["setup"].split("docker run ")[1]

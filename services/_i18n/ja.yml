@@ -3506,8 +3506,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Storj のデータを保存する、回転ディスク(HDD)上のホストパスです。550GB 以上の空きが必要です"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "初回起動の前に、ストレージノードの設定を初期化してください: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
-  source: "ab300110d72b"
+  text: "初回起動の前に、ストレージノードの設定を初期化してください: ${STORJ_SETUP_COMMAND}\n"
+  source: "7083af87c4c6"
 storj.docker.critical_volumes.0.holds:
   text: "ノードの識別情報です。その ID はプルーフ・オブ・ワークに結び付いており、再生成には何時間もかかります。また、他の何かのバックアップから作り直すことはできません。失うと、保留中の支払い残高が没収されます。"
   source: "23b24ee72d12"

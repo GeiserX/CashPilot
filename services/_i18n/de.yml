@@ -3506,8 +3506,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Host-Pfad auf einer Festplatte (HDD) für die Storj-Daten. Braucht mindestens 550GB freien Platz"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "Initialisiere vor dem ersten Start die Konfiguration des Storage Node: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
-  source: "ab300110d72b"
+  text: "Initialisiere vor dem ersten Start die Konfiguration des Storage Node: ${STORJ_SETUP_COMMAND}\n"
+  source: "7083af87c4c6"
 storj.docker.critical_volumes.0.holds:
   text: "Node-Identität. Ihre ID ist an einen Proof-of-Work gebunden, die Neuerzeugung dauert Stunden, und sie lässt sich nicht aus einer Sicherung von etwas anderem wiederherstellen. Geht sie verloren, verfällt das einbehaltene Auszahlungsguthaben."
   source: "23b24ee72d12"
