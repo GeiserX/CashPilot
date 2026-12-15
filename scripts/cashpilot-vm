@@ -5536,7 +5536,8 @@ _start_finalize_rollback() {
 
 # Serialize Starts with a kernel-enforced exclusive flock on a dynamically
 # allocated fd ($RUN_DIR/start.lock, fail-fast) so two Starts can never overlap
-# or roll back each other, and a crashed/SIGKILLed Start leaves no stale state.
+# or roll back each other. A crashed/SIGKILLed Start leaves no stale lock; the
+# next Start samples the live unit and marker state.
 # Lock order: start.lock -> fd 9 (guard) -> fd 7 (proof.lock) -> fd 8 (link.lock).
 # desktop_stop does not take start.lock, so Stop during Start still supersedes it.
 desktop_start() {
@@ -5551,7 +5552,10 @@ desktop_start() {
     warn "a Start is already running; wait for it to finish and try again"
     return 1
   fi
-  _desktop_start_body || rc=$?
+  # Called plainly, not on the left of ||, so set -e still applies inside the
+  # body. If the body aborts, the process exits and the kernel drops the lock.
+  _desktop_start_body
+  rc=$?
   exec {start_fd}>&-
   return "$rc"
 }

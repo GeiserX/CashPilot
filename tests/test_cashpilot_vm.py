@@ -10726,6 +10726,29 @@ echo "DISABLES=$(grep -cx disable "$T/sys" || true)"
 
 
 @needs_flock
+def test_r8_start_body_keeps_set_e_so_a_failed_proof_lock_open_aborts_honestly():
+    # The Start body is called plainly, not on the left of ||, so set -e still
+    # applies inside it. When the proof lock cannot be opened (here it is a
+    # directory), Start must stop at that line, not go on to report a proof
+    # that "still runs after N s".
+    body = r"""
+mkdir -p "$STATE" "$RUN_DIR" "$RUN_DIR/proof.lock"
+cat >>"$T/stubs.sh" <<'STUB'
+warn() { printf 'cashpilot-vm: %s\n' "$*" >&2; }
+write_status() { :; }
+guard_pass() { :; }
+leak_held() { return 0; }
+STUB
+rc=0
+child 'START_PROOF_WAIT=1; START_GUEST_WAIT=1; sleep() { :; }; desktop_start' >/dev/null 2>"$T/err" || rc=$?
+[ "$rc" -ne 0 ] && echo "RC=nonzero" || echo "RC=0"
+grep -q "still runs after" "$T/err" && echo "FALSE_PROOF_MSG=yes" || echo "FALSE_PROOF_MSG=no"
+"""
+    out = _two_process(body, desktop=True).splitlines()
+    assert out == ["RC=nonzero", "FALSE_PROOF_MSG=no"], out
+
+
+@needs_flock
 def test_r8_stop_during_start_still_supersedes_without_blocking_on_start_lock():
     # Round 8: desktop_stop does not take start.lock, so a Stop while Start A
     # is in Phase 2 runs immediately, writes Stop markers and disables the unit,
