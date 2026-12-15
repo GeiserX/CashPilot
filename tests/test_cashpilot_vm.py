@@ -10288,9 +10288,10 @@ cat "$T/out"
 @pytest.mark.parametrize("mode", ["unraid", "systemd-fallback"])
 @pytest.mark.parametrize("stop_rc", [1, 2])
 def test_install_failed_deletes_seed_img_when_guest_stop_returns_nonzero(mode, stop_rc):
-    # Outside-diff Major (~4529): install_failed runs under set -e and must
-    # delete seed.img (which holds the plaintext fleet key) even when
-    # guest_stop returns 1 or 2, on both Unraid and systemd fallback paths.
+    # Outside-diff Major (~4529) + r7 item 4: install_failed runs under set -e
+    # and must delete seed.img (which holds the plaintext fleet key) FIRST,
+    # before calling guest_stop, even when guest_stop returns 1 or 2, on both
+    # Unraid and systemd fallback paths.
     body = r"""
 set -e
 MODE=$1; S_RC=$2
@@ -10303,20 +10304,25 @@ else
   is_unraid() { return 1; }
   systemctl() { return 1; }
 fi
-guest_stop() { return "$S_RC"; }
+guest_stop() {
+  [ -e "$STATE/seed.img" ] && echo "SEED_AT_STOP=present" >>"$T/order" || echo "SEED_AT_STOP=deleted" >>"$T/order"
+  return "$S_RC"
+}
 set +e
 (set -e; install_failed) >"$T/out" 2>"$T/err"
 rc=$?
 set -e
 echo "rc=$rc"
 [ -e "$STATE/seed.img" ] && echo "SEED=kept" || echo "SEED=deleted"
+cat "$T/order"
 cat "$T/out"
 cat "$T/err"
 """
     out = _ok(_desktop(body, mode, str(stop_rc))).splitlines()
     assert out[0] == "rc=0", out
     assert out[1] == "SEED=deleted", out
-    combined = "\n".join(out[2:])
+    assert out[2] == "SEED_AT_STOP=deleted", out
+    combined = "\n".join(out[3:])
     assert "The guest is stopped" not in combined, combined
     assert f"exit {stop_rc}" in combined, combined
     assert "first-boot disk" in combined and "deleted" in combined, combined
@@ -10423,7 +10429,12 @@ cat "$T/events" 2>/dev/null || true
 @needs_flock
 @pytest.mark.parametrize(
     "case",
-    ["active-disabled-preserved", "indeterminate-not-absent", "failed-b-does-not-strand-a", "missing-op-no-id-reuse"],
+    [
+        "active-disabled-preserved",
+        "indeterminate-not-absent",
+        "failed-b-does-not-strand-a",
+        "unreadable-op-fails-closed",
+    ],
 )
 def test_astra2_start_rollback_runtime_vs_enable_indeterminate_failed_b_and_op_id(case):
     # Astra 2 (P1): Start rollback must (a) not stop an active disabled VM,
@@ -10507,19 +10518,17 @@ case "$CASE" in
     [ -e "$STATE/stopped" ] && echo "A_RESTORED_STOP=yes" || echo "A_RESTORED_STOP=no"
     grep -q "systemctl disable" "$T/sys" && echo "A_DISABLED=yes" || echo "A_DISABLED=no"
     ;;
-  missing-op-no-id-reuse)
+  unreadable-op-fails-closed)
     systemctl() { return 0; }
     guest_pid() { return 1; }
     guest_qemu_pids() { return 0; }
+    mkdir -p "$RUN_DIR/start.op"
     link_lock 10
     _ST_LEAK=0
-    state_transition --locked _start_submit_prepare _start_submit_commit "" _start_submit_rollback
-    op1=$(cat "$RUN_DIR/start.op")
-    rm -f "$RUN_DIR/start.op"
-    state_transition --locked _start_submit_prepare _start_submit_commit "" _start_submit_rollback
-    op2=$(cat "$RUN_DIR/start.op")
+    rc=0
+    state_transition --locked _start_submit_prepare _start_submit_commit "" _start_submit_rollback || rc=$?
     link_unlock
-    [ "$op1" != "$op2" ] && echo "UNIQUE=yes" || echo "UNIQUE=no ($op1 == $op2)"
+    echo "rc=$rc fail=$_ST_FAIL"
     ;;
 esac
 """
@@ -10531,7 +10540,7 @@ esac
     elif case == "failed-b-does-not-strand-a":
         assert out == ["rc=1", "A_RESTORED_STOP=yes", "A_DISABLED=yes"], out
     else:
-        assert out == ["UNIQUE=yes"], out
+        assert out == ["rc=1 fail=start-op"], out
 
 
 @pytest.mark.parametrize("case", ["sort-fails-live-pid", "cmdline-dir-read-error", "unraid-restart-indeterminate-pid"])
@@ -10639,3 +10648,205 @@ echo "stage_left=$left_stage"
         "cron=OLD_CRON",
         "stage_left=0",
     ], out
+
+
+@needs_flock
+def test_r7_1_two_starts_in_a_row_inherit_prior_snapshot_and_restore_stopped_state():
+    # Round 7 item 1 (Major): Desktop is stopped with Stop markers present.
+    # Start A removes markers and runs enable --now; Start B begins during A's
+    # wait (seeing no markers, ActiveState=activating, UnitFileState=enabled),
+    # with no Stop between them. Both fail. B must inherit A's prior snapshot
+    # and restore stopped, disabled, and both Stop markers.
+    body = r"""
+START_GUEST_WAIT=1
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+echo inactive >"$T/active"
+echo disabled >"$T/ufile"
+write_status() { :; }
+guard_pass() { :; }
+guest_confirmed_running() { return 1; }
+guest_pid() { return 1; }
+guest_qemu_pids() { return 0; }
+systemctl() {
+  case "$1" in
+    show)
+      case "$*" in
+        *"-p ActiveState"*) cat "$T/active" ;;
+        *"-p UnitFileState"*) cat "$T/ufile" ;;
+        *"-p LoadState"*) echo loaded ;;
+        *"-p TimeoutStopUSec"*) echo 90s ;;
+      esac
+      return 0 ;;
+    enable)
+      echo "systemctl $*" >>"$T/sys"
+      echo activating >"$T/active"
+      echo enabled >"$T/ufile"
+      return 0 ;;
+    disable)
+      echo "systemctl $*" >>"$T/sys"
+      echo inactive >"$T/active"
+      echo disabled >"$T/ufile"
+      return 0 ;;
+    stop)
+      echo "systemctl $*" >>"$T/sys"
+      echo inactive >"$T/active"
+      return 0 ;;
+  esac
+}
+sleep() {
+  if [ ! -e "$T/started_b" ]; then
+    touch "$T/started_b"
+    # Run Start B to completion while Start A is still in Phase 2 wait.
+    rc_b=0
+    (
+      sleep() { :; }
+      desktop_start
+    ) >/dev/null 2>"$T/err_b" || rc_b=$?
+    echo "rc_b=$rc_b" >"$T/b_res"
+  fi
+}
+rc_a=0; (desktop_start) >/dev/null 2>"$T/err_a" || rc_a=$?
+echo "rc_a=$rc_a"
+cat "$T/b_res"
+echo "ACTIVE=$(cat "$T/active")"
+echo "UFILE=$(cat "$T/ufile")"
+[ -e "$STATE/stopped" ] && echo "STATE_STOP=present" || echo "STATE_STOP=absent"
+[ -e "$RUN_DIR/stopped" ] && echo "RUN_STOP=present" || echo "RUN_STOP=absent"
+grep -q "prior state was restored" "$T/err_b" && echo "B_RESTORED=yes" || echo "B_RESTORED=no"
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out == [
+        "rc_a=1",
+        "rc_b=1",
+        "ACTIVE=inactive",
+        "UFILE=disabled",
+        "STATE_STOP=present",
+        "RUN_STOP=present",
+        "B_RESTORED=yes",
+    ], out
+
+
+@needs_flock
+@pytest.mark.parametrize("case", ["slow-stop-succeeds", "timeout-after-disable"])
+def test_r7_2_stop_verify_waits_for_timeout_stop_and_never_falsely_claims_enabled(case):
+    # Round 7 item 2 (Major): stop verification must wait up to TimeoutStopUSec
+    # (+ margin) so a 38 s shutdown succeeds, and if it still times out after
+    # disable succeeded, the message must never say "remains enabled".
+    body = r"""
+CASE=$1
+START_GUEST_WAIT=1
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+echo 0 >"$T/stop_ticks"
+echo 0 >"$T/disabled"
+write_status() { :; }
+guard_pass() { :; }
+guest_confirmed_running() { return 1; }
+guest_pid() { return 1; }
+guest_qemu_pids() { return 0; }
+sleep() {
+  if [ "$(cat "$T/disabled")" = 1 ]; then
+    local n; n=$(cat "$T/stop_ticks")
+    echo $((n + 1)) >"$T/stop_ticks"
+  fi
+}
+systemctl() {
+  case "$1" in
+    show)
+      case "$*" in
+        *"-p LoadState"*) echo loaded ;;
+        *"-p TimeoutStopUSec"*) echo 45s ;;
+        *"-p ActiveState"*)
+          if [ "$(cat "$T/disabled")" = 1 ]; then
+            local n; n=$(cat "$T/stop_ticks")
+            if [ "$CASE" = slow-stop-succeeds ] && [ "$n" -ge 38 ]; then
+              echo inactive
+            else
+              echo deactivating
+            fi
+          else
+            echo inactive
+          fi ;;
+        *"-p UnitFileState"*) echo disabled ;;
+      esac
+      return 0 ;;
+    disable)
+      echo 1 >"$T/disabled"
+      return 0 ;;
+    *) return 0 ;;
+  esac
+}
+rc=0; (desktop_start) >/dev/null 2>"$T/err" || rc=$?
+echo "rc=$rc ticks=$(cat "$T/stop_ticks")"
+cat "$T/err"
+"""
+    out = _ok(_desktop(body, case)).splitlines()
+    err = "\n".join(out[1:])
+    if case == "slow-stop-succeeds":
+        assert out[0] == "rc=1 ticks=38", out
+        assert "the prior state was restored" in err, err
+        assert "remains enabled" not in err, err
+    else:
+        assert out[0].startswith("rc=1 "), out
+        assert "remains enabled" not in err, err
+        assert "was disabled" in err, err
+
+
+@needs_flock
+def test_r7_3_start_op_commit_failure_after_enable_undoes_enable():
+    # Round 7 item 3 (Minor): if committing start.op fails after
+    # `systemctl enable --now` succeeded, submit rollback must undo the enable
+    # instead of leaving the unit enabled and starting.
+    body = r"""
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+write_status() { :; }
+guest_pid() { return 1; }
+guest_qemu_pids() { return 0; }
+systemctl() {
+  case "$1" in
+    show) echo inactive; return 0 ;;
+    *) echo "systemctl $*" >>"$T/sys"; return 0 ;;
+  esac
+}
+mv() {
+  case "$*" in *"$RUN_DIR/start.op") return 1 ;; esac
+  command mv "$@"
+}
+rc=0; (desktop_start) >/dev/null 2>"$T/err" || rc=$?
+echo "rc=$rc"
+[ -e "$STATE/stopped" ] && echo "STOP=present" || echo "STOP=absent"
+grep -c "^systemctl disable" "$T/sys" || true
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out == ["rc=1", "STOP=present", "1"], out
+
+
+def test_r7_6_unraid_boot_keeps_new_file_when_restoring_previous_fails():
+    # Round 7 item 6 (Nit): if restoring a pre-existing stop hook or cron fails
+    # during rollback, keep the newly published file instead of rm -f so we
+    # never leave a start hook without its stop hook or guard schedule.
+    body = r"""
+CONF_DIR=$T/conf; mkdir -p "$CONF_DIR"; printf '#!/bin/bash\n' >"$CONF_DIR/cashpilot-vm"
+UNRAID_EVENT_DIR=$T/emhttp/event
+UNRAID_CRON=$T/cron/cashpilot-vm.cron
+mkdir -p "$UNRAID_EVENT_DIR/disks_mounted" "$UNRAID_EVENT_DIR/unmounting_disks" "$T/cron"
+printf 'OLD_MOUNT\n' >"$UNRAID_EVENT_DIR/disks_mounted/cashpilot-vm"
+printf 'OLD_UNMOUNT\n' >"$UNRAID_EVENT_DIR/unmounting_disks/cashpilot-vm"
+printf 'OLD_CRON\n' >"$UNRAID_CRON"
+update_cron() { return 1; }
+# First mv to unmounting_disks succeeds (commit); second mv (restore) fails.
+echo 0 >"$T/um_mv"
+mv() {
+  case "$*" in
+    *unmounting_disks/cashpilot-vm)
+      local n; n=$(cat "$T/um_mv")
+      echo $((n + 1)) >"$T/um_mv"
+      if [ "$n" -ge 1 ]; then return 1; fi ;;
+  esac
+  command mv "$@"
+}
+rc=0; (unraid_boot) 2>"$T/err" || rc=$?
+echo "rc=$rc"
+[ -f "$UNRAID_EVENT_DIR/unmounting_disks/cashpilot-vm" ] && echo "UNMOUNT=present" || echo "UNMOUNT=absent"
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out == ["rc=1", "UNMOUNT=present"], out

@@ -886,7 +886,7 @@ proc_real_uid() { awk '/^Uid:/ {print $2; f = 1; exit} END {exit !f}' "$PROC_DIR
 # none matched, 2 if $PROC_DIR or any live process's cmdline/status cannot
 # be read (fail closed).
 _guest_proc_scan() {
-  local entry pid arg="" match found=0
+  local entry pid match found=0 cmd_lines=""
   [ -d "$PROC_DIR" ] && [ -r "$PROC_DIR" ] && [ -x "$PROC_DIR" ] || return 2
   [ -r "$PROC_DIR/$BASHPID/cmdline" ] && [ -r "$PROC_DIR/$BASHPID/status" ] || return 2
   for entry in "$PROC_DIR"/[0-9]*; do
@@ -894,14 +894,8 @@ _guest_proc_scan() {
     [[ "$pid" =~ ^[0-9]+$ ]] || continue
     if [ "$pid" = "$BASHPID" ] || [ "$pid" = "$$" ]; then continue; fi
     match=0
-    local cmd_lines=""
     if cmd_lines=$(tr '\0' '\n' <"$entry/cmdline" 2>/dev/null); then
-      while IFS= read -r arg; do
-        if [[ "$arg" == *process=cashpilot-vm* ]]; then
-          match=1
-          break
-        fi
-      done <<<"$cmd_lines"
+      [[ "$cmd_lines" == *process=cashpilot-vm* ]] && match=1
     else
       [ -e "$entry" ] && return 2
       continue
@@ -2997,13 +2991,13 @@ guest_stop() {
     seen_pids["$pid"]=1
     raw_pids+=("$pid")
   fi
-  while IFS= read -r p; do
+  for p in $gpids; do
     [ -n "$p" ] || continue
     if [ -z "${seen_pids[$p]:-}" ]; then
       seen_pids["$p"]=1
       raw_pids+=("$p")
     fi
-  done <<<"$gpids"
+  done
   for p in "${raw_pids[@]}"; do
     [ -n "$p" ] || continue
     if id_info=$(proc_id "$p"); then
@@ -3423,7 +3417,7 @@ _unraid_boot_restore_one() {
   local committed=$1 prev=$2 dst=$3
   if [ "$committed" = 1 ]; then
     if [ -n "$prev" ]; then
-      state_commit "$prev" "$dst" || rm -f "$dst" 2>/dev/null || true
+      state_commit "$prev" "$dst" || true
     else
       rm -f "$dst" 2>/dev/null || true
     fi
@@ -4647,14 +4641,16 @@ verify_lock() {
 install_failed() {
   [ -f "$STATE/seed.img" ] || return 0
   local stop_rc=0 seed_rm_rc=0
+  # Delete the first-boot disk (plaintext fleet key) first so a signal during a
+  # slow guest shutdown can never leave it on disk; QEMU keeps its open handle.
+  rm -f "$STATE/seed.img" 2>/dev/null || seed_rm_rc=$?
+  [ ! -e "$STATE/seed.img" ] || seed_rm_rc=1
   if is_unraid; then
     desired_set_locked down || true
     guest_stop || stop_rc=$?
   elif ! systemctl stop cashpilot-vm.service >/dev/null 2>&1; then
     guest_stop || stop_rc=$?
   fi
-  rm -f "$STATE/seed.img" 2>/dev/null || seed_rm_rc=$?
-  [ ! -e "$STATE/seed.img" ] || seed_rm_rc=1
   if [ "$stop_rc" = 0 ] && [ "$seed_rm_rc" = 0 ]; then
     say "The guest is stopped, and its first-boot disk, which held the fleet key, is deleted."
   else
@@ -5348,11 +5344,44 @@ start_guest_wait() {
 
 _ST_LEAK=0 _ST_HAD_STOP_STATE=0 _ST_HAD_STOP_RUN=0 _ST_REMOVED_STOPS=() _ST_FAIL="" _ST_ROLLBACK_OK=0
 _ST_OP_ID="" _ST_OP_STAGE="" _ST_PRIOR_ACTIVE="" _ST_PRIOR_UNIT_FILE="" _ST_PRIOR_WAS_STOPPED=0 _ST_NEED_STOP_VERIFY=0
+_ST_UNIT_DISABLED=0 _ST_INHERITED_ACTIVE=0 _ST_ENABLED_IN_SUBMIT=0
 _start_op_still_mine() {
-  [ -n "$_ST_OP_ID" ] && [ "$(cat "$RUN_DIR/start.op" 2>/dev/null || true)" = "$_ST_OP_ID" ]
+  local op_id=""
+  [ -n "$_ST_OP_ID" ] || return 1
+  read -r op_id _ 2>/dev/null <"$RUN_DIR/start.op" || return 1
+  [ "$op_id" = "$_ST_OP_ID" ]
 }
 _start_op_current() {
   link_lock_held && _start_op_still_mine
+}
+_start_op_mark_done() {
+  _start_op_current || return 0
+  printf '%s done %s %s %s %s\n' \
+    "$_ST_OP_ID" "$_ST_HAD_STOP_STATE" "$_ST_HAD_STOP_RUN" "$_ST_PRIOR_WAS_STOPPED" "${_ST_PRIOR_UNIT_FILE:--}" |
+    state_write --locked "$RUN_DIR/start.op" || true
+}
+_start_stop_wait() {
+  local tsec="" load_state="" raw="" f val=""
+  load_state=$(systemctl show -p LoadState --value cashpilot-vm.service 2>/dev/null) || load_state=""
+  if [ "$load_state" = loaded ]; then
+    raw=$(systemctl show -p TimeoutStopUSec --value cashpilot-vm.service 2>/dev/null) || raw=""
+    if [ -n "$raw" ]; then
+      tsec=$(_timespan_to_sec "$raw") || tsec=""
+    fi
+  fi
+  if [ -z "$tsec" ]; then
+    raw=""
+    for f in "$UNIT_DIR/cashpilot-vm.service" "$UNIT_DIR/cashpilot-vm.service.d"/*.conf; do
+      [ -f "$f" ] || continue
+      val=$(sed -n 's/^[[:space:]]*TimeoutStopSec=\(.*\)$/\1/p' "$f" 2>/dev/null | tail -n 1)
+      [ -n "$val" ] && raw=$val
+    done
+    if [ -n "$raw" ]; then
+      tsec=$(_timespan_to_sec "$raw") || tsec=""
+    fi
+  fi
+  [ -n "$tsec" ] || tsec=90
+  echo $((tsec + START_GUEST_MARGIN))
 }
 _start_restore_stopped() {
   local f rc=0
@@ -5382,12 +5411,9 @@ _start_guest_absent() {
   pids=$(guest_qemu_pids 2>/dev/null) || return 1
   [ -z "$pids" ]
 }
-_start_rollback_unit() {
+_start_undo_unit() {
   local rrc=0 want_stop=0 want_disable=0
-  _ST_ROLLBACK_OK=0 _ST_NEED_STOP_VERIFY=0
-  link_lock_held || return 1
-  if stop_held || ! _start_op_current; then return 1; fi
-  _start_restore_stopped || rrc=1
+  _ST_NEED_STOP_VERIFY=0 _ST_UNIT_DISABLED=0
   if [ "$_ST_HAD_STOP_STATE" = 1 ] || [ "$_ST_HAD_STOP_RUN" = 1 ]; then
     want_stop=1
     want_disable=1
@@ -5396,14 +5422,32 @@ _start_rollback_unit() {
     [ "$_ST_PRIOR_UNIT_FILE" = disabled ] && want_disable=1
   fi
   if [ "$want_disable" = 1 ] && [ "$want_stop" = 1 ]; then
-    systemctl disable -q --now --no-block cashpilot-vm.service >/dev/null 2>&1 || rrc=1
+    if systemctl disable -q --now --no-block cashpilot-vm.service >/dev/null 2>&1; then
+      _ST_UNIT_DISABLED=1
+    else
+      rrc=1
+    fi
     _ST_NEED_STOP_VERIFY=1
   elif [ "$want_disable" = 1 ]; then
-    systemctl disable -q cashpilot-vm.service >/dev/null 2>&1 || rrc=1
+    if systemctl disable -q cashpilot-vm.service >/dev/null 2>&1; then
+      _ST_UNIT_DISABLED=1
+    else
+      rrc=1
+    fi
   elif [ "$want_stop" = 1 ]; then
     systemctl stop --no-block cashpilot-vm.service >/dev/null 2>&1 || rrc=1
     _ST_NEED_STOP_VERIFY=1
   fi
+  return "$rrc"
+}
+_start_rollback_unit() {
+  local rrc=0
+  _ST_ROLLBACK_OK=0 _ST_NEED_STOP_VERIFY=0 _ST_UNIT_DISABLED=0
+  link_lock_held || return 1
+  if stop_held || ! _start_op_current; then return 1; fi
+  _start_restore_stopped || rrc=1
+  _start_undo_unit || rrc=1
+  _start_op_mark_done
   if [ "$rrc" = 0 ]; then
     _ST_ROLLBACK_OK=1
     return 0
@@ -5411,8 +5455,9 @@ _start_rollback_unit() {
   return 1
 }
 _start_verify_unit_stopped() {
-  local i state=""
-  for ((i = 0; i < 30; i++)); do
+  local i wait_s state=""
+  wait_s=$(_start_stop_wait)
+  for ((i = 0; i < wait_s; i++)); do
     if ! _start_op_still_mine; then return 2; fi
     state=$(systemctl show -p ActiveState --value cashpilot-vm.service 2>/dev/null) || state=""
     case "$state" in
@@ -5429,8 +5474,8 @@ _start_verify_unit_stopped() {
   return 1
 }
 _start_rollback_fail_msg() {
-  local reason=$1 why=$2 stop_state hold_state
-  if [ "${#_ST_REMOVED_STOPS[@]}" -gt 0 ]; then
+  local reason=$1 why=$2 stop_state hold_state unit_state
+  if [ "${#_ST_REMOVED_STOPS[@]}" -gt 0 ] || [ "$_ST_HAD_STOP_STATE" = 1 ] || [ "$_ST_HAD_STOP_RUN" = 1 ]; then
     if stop_held; then
       stop_state="the stop marker is back"
     else
@@ -5439,50 +5484,68 @@ _start_rollback_fail_msg() {
   else
     stop_state="no stop markers were removed"
   fi
+  if [ "$_ST_UNIT_DISABLED" = 1 ]; then
+    unit_state="cashpilot-vm.service was disabled (still stopping)"
+  else
+    unit_state="cashpilot-vm.service remains enabled"
+  fi
   if leak_held; then
     hold_state="the leak's hold is still held"
   else
     hold_state="no leak hold is held"
   fi
-  printf '%s and rollback did not finish (%s): %s, cashpilot-vm.service remains enabled, and %s; run "sudo %s stop" to stop the guest and put the stopped state back' \
-    "$reason" "$why" "$stop_state" "$hold_state" "$BIN"
+  printf '%s and rollback did not finish (%s): %s, %s, and %s; run "sudo %s stop" to stop the guest and put the stopped state back' \
+    "$reason" "$why" "$stop_state" "$unit_state" "$hold_state" "$BIN"
 }
 _start_submit_prepare() {
-  local prev_op="" prev_seq="" seq=1
+  local prev_id="" prev_status="" prev_ss="" prev_sr="" prev_ws="" prev_uf="" prev_seq="" seq=1
   _ST_HAD_STOP_STATE=0 _ST_HAD_STOP_RUN=0 _ST_REMOVED_STOPS=() _ST_FAIL=""
   _ST_OP_ID="" _ST_OP_STAGE="" _ST_PRIOR_ACTIVE="" _ST_PRIOR_UNIT_FILE="" _ST_PRIOR_WAS_STOPPED=0 _ST_NEED_STOP_VERIFY=0
+  _ST_UNIT_DISABLED=0 _ST_INHERITED_ACTIVE=0 _ST_ENABLED_IN_SUBMIT=0
   if [ "$_ST_LEAK" = 1 ] && is_desktop; then
     if [ -d "$RUN_DIR/gen" ] && [ ! -L "$RUN_DIR/gen" ]; then
       _ST_FAIL=unhold
       return 1
     fi
   fi
-  if [ -e "$STATE/stopped" ] || [ -L "$STATE/stopped" ]; then _ST_HAD_STOP_STATE=1; fi
-  if [ -e "$RUN_DIR/stopped" ] || [ -L "$RUN_DIR/stopped" ]; then _ST_HAD_STOP_RUN=1; fi
-  _ST_PRIOR_ACTIVE=$(systemctl show -p ActiveState --value cashpilot-vm.service 2>/dev/null) || _ST_PRIOR_ACTIVE=""
-  _ST_PRIOR_UNIT_FILE=$(systemctl show -p UnitFileState --value cashpilot-vm.service 2>/dev/null) || _ST_PRIOR_UNIT_FILE=""
-  case "$_ST_PRIOR_ACTIVE" in
-    active | activating | reloading) _ST_PRIOR_WAS_STOPPED=0 ;;
-    inactive | failed | deactivating) _ST_PRIOR_WAS_STOPPED=1 ;;
-    *)
-      if [ "$_ST_HAD_STOP_STATE" = 1 ] || [ "$_ST_HAD_STOP_RUN" = 1 ]; then
-        _ST_PRIOR_WAS_STOPPED=1
-      elif _start_guest_absent; then
-        _ST_PRIOR_WAS_STOPPED=1
-      else
-        _ST_PRIOR_WAS_STOPPED=0
-      fi ;;
-  esac
   if [ -e "$RUN_DIR/start.op" ]; then
-    prev_op=$(cat "$RUN_DIR/start.op" 2>/dev/null) || {
+    if ! read -r prev_id prev_status prev_ss prev_sr prev_ws prev_uf 2>/dev/null <"$RUN_DIR/start.op"; then
       _ST_FAIL="start-op"
       return 1
-    }
-    prev_seq=${prev_op%%:*}
+    fi
+    prev_seq=${prev_id%%:*}
     if [[ "$prev_seq" =~ ^[0-9]+$ ]]; then seq=$((prev_seq + 1)); fi
   fi
+  # If a prior Start is still in flight and no Stop intervened, inherit its
+  # original pre-Start snapshot instead of sampling its transient state.
+  if [ "$prev_status" = active ] && ! stop_held && [[ "$prev_ss" =~ ^[01]$ ]] && [[ "$prev_sr" =~ ^[01]$ ]] && [[ "$prev_ws" =~ ^[01]$ ]]; then
+    _ST_INHERITED_ACTIVE=1
+    _ST_HAD_STOP_STATE=$prev_ss
+    _ST_HAD_STOP_RUN=$prev_sr
+    _ST_PRIOR_WAS_STOPPED=$prev_ws
+    [ "$prev_uf" = "-" ] && _ST_PRIOR_UNIT_FILE="" || _ST_PRIOR_UNIT_FILE=$prev_uf
+  else
+    if [ -e "$STATE/stopped" ] || [ -L "$STATE/stopped" ]; then _ST_HAD_STOP_STATE=1; fi
+    if [ -e "$RUN_DIR/stopped" ] || [ -L "$RUN_DIR/stopped" ]; then _ST_HAD_STOP_RUN=1; fi
+    _ST_PRIOR_ACTIVE=$(systemctl show -p ActiveState --value cashpilot-vm.service 2>/dev/null) || _ST_PRIOR_ACTIVE=""
+    _ST_PRIOR_UNIT_FILE=$(systemctl show -p UnitFileState --value cashpilot-vm.service 2>/dev/null) || _ST_PRIOR_UNIT_FILE=""
+    case "$_ST_PRIOR_ACTIVE" in
+      active | activating | reloading) _ST_PRIOR_WAS_STOPPED=0 ;;
+      inactive | failed | deactivating) _ST_PRIOR_WAS_STOPPED=1 ;;
+      *)
+        if [ "$_ST_HAD_STOP_STATE" = 1 ] || [ "$_ST_HAD_STOP_RUN" = 1 ]; then
+          _ST_PRIOR_WAS_STOPPED=1
+        elif _start_guest_absent; then
+          _ST_PRIOR_WAS_STOPPED=1
+        else
+          _ST_PRIOR_WAS_STOPPED=0
+        fi ;;
+    esac
+  fi
   _ST_OP_ID="${seq}:$$:${BASHPID}:$(date +%s%N 2>/dev/null || date +%s):${RANDOM}${RANDOM}"
-  _ST_OP_STAGE=$(printf '%s\n' "$_ST_OP_ID" | state_stage "$RUN_DIR/start.op") || {
+  _ST_OP_STAGE=$(printf '%s active %s %s %s %s\n' \
+    "$_ST_OP_ID" "$_ST_HAD_STOP_STATE" "$_ST_HAD_STOP_RUN" "$_ST_PRIOR_WAS_STOPPED" "${_ST_PRIOR_UNIT_FILE:--}" |
+    state_stage "$RUN_DIR/start.op") || {
     _ST_FAIL="start-op"
     return 1
   }
@@ -5501,6 +5564,7 @@ _start_submit_commit() {
     _ST_FAIL=enable
     return 1
   fi
+  _ST_ENABLED_IN_SUBMIT=1
   # Publish start.op only after markers are cleared and the start job is
   # submitted so a failed Start B never strands an earlier waiting Start A.
   if ! state_commit --locked "$_ST_OP_STAGE" "$RUN_DIR/start.op"; then
@@ -5513,8 +5577,11 @@ _start_submit_commit() {
 _start_submit_rollback() {
   [ -z "$_ST_OP_STAGE" ] || rm -f "$_ST_OP_STAGE" 2>/dev/null || true
   _ST_OP_STAGE=""
-  if link_lock_held; then
+  if link_lock_held && [ "$_ST_INHERITED_ACTIVE" = 0 ]; then
     _start_restore_stopped
+    if [ "$_ST_ENABLED_IN_SUBMIT" = 1 ]; then
+      _start_undo_unit || true
+    fi
   fi
 }
 _start_finalize_prepare() {
@@ -5539,6 +5606,7 @@ _start_finalize_commit() {
       return 1
     fi
   fi
+  _start_op_mark_done
 }
 _start_finalize_rollback() {
   case "$_ST_FAIL" in
