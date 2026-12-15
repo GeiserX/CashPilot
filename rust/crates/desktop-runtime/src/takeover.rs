@@ -32,9 +32,7 @@ use crate::upgrade::{
     run_migration_locked,
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
-use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions, TryLockError};
 use std::io::ErrorKind;
@@ -90,8 +88,6 @@ pub struct DataGeneration {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_id: Option<String>,
     pub db_present: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub db_schema_hash: Option<String>,
     pub config_present: bool,
 }
 
@@ -661,166 +657,199 @@ fn read_existing_client_id(app_dir: &Path) -> Result<Option<String>, String> {
     Ok(Some(parsed.id))
 }
 
-fn compute_db_schema_hash(conn: &Connection) -> Result<String, String> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT type, name, tbl_name, COALESCE(sql, '') FROM sqlite_master \
-             WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
-        )
-        .map_err(|e| format!("failed to query sqlite_master: {e}"))?;
-    let rows = stmt
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-            ))
-        })
-        .map_err(|e| format!("failed to read sqlite_master: {e}"))?;
-    let mut hasher = Sha256::new();
-    for row in rows {
-        let (kind, name, tbl, sql) =
-            row.map_err(|e| format!("failed to decode sqlite_master row: {e}"))?;
-        hasher.update(kind.as_bytes());
-        hasher.update(b"\0");
-        hasher.update(name.as_bytes());
-        hasher.update(b"\0");
-        hasher.update(tbl.as_bytes());
-        hasher.update(b"\0");
-        hasher.update(sql.as_bytes());
-        hasher.update(b"\n");
-    }
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity(64);
-    for b in digest {
-        hex.push_str(&format!("{b:02x}"));
-    }
-    Ok(hex)
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DoneGenerationCheck {
+    Matches,
+    Changed,
+    Unknown(String),
 }
 
 fn capture_data_generation(app_dir: &Path, fresh_install: bool) -> DataGeneration {
     let db_path = app_dir.join("data").join(DATABASE_NAME);
     let db_present = db_path.exists();
-    let db_schema_hash = if db_present {
-        open_db_readonly_without_sidecars(&db_path)
-            .ok()
-            .and_then(|guard| compute_db_schema_hash(guard.connection()).ok())
-    } else {
-        None
-    };
     let client_id = read_existing_client_id(app_dir).ok().flatten();
     let config_present = app_dir.join("config.json").exists();
     DataGeneration {
         fresh_install,
         client_id,
         db_present,
-        db_schema_hash,
         config_present,
     }
 }
 
 /// Check whether a `TakeoverState::Done` marker still matches the installed data
-/// generation. Returns `false` if a restore, Go 2.x rollback, or post-fresh-install
-/// legacy DB/config change occurred so preflight/migration will re-run.
-/// Ordinary completed 3.0 launches return `true` without stopping anything.
-fn done_record_matches_current_install(ctx: &TakeoverContext<'_>, rec: &TakeoverRecord) -> bool {
-    if ctx.app_dir.join("desktop.db").exists()
-        || ctx.app_dir.join("data").join("desktop.db").exists()
-    {
-        return false;
+/// generation.
+///
+/// Tri-state:
+/// - `Matches`: stable identifiers match; take the fast path without stopping anything.
+/// - `Changed`: a positive 1.x/2.x signal, `.client_id` mismatch/absence, or rollback
+///   occurred; re-run preflight and migration.
+/// - `Unknown`: a transient read/stat/open error prevented verification; NEVER act on
+///   `Unknown` (log it, treat as completed, and take the fast path).
+fn check_done_record_generation(
+    ctx: &TakeoverContext<'_>,
+    rec: &TakeoverRecord,
+) -> DoneGenerationCheck {
+    for legacy_db in [
+        ctx.app_dir.join("desktop.db"),
+        ctx.app_dir.join("data").join("desktop.db"),
+    ] {
+        match legacy_db.try_exists() {
+            Ok(true) => return DoneGenerationCheck::Changed,
+            Ok(false) => {}
+            Err(e) => {
+                return DoneGenerationCheck::Unknown(format!(
+                    "cannot stat {}: {e}",
+                    legacy_db.display()
+                ));
+            }
+        }
     }
 
     // Check config.json for 1.x markers, parse corruption, re-introduced dead fields
     // from a Go 2.x rollback, or dropped carried-over env settings.
+    // Transient read errors return Unknown rather than demoting a completed install.
     match load_config(ctx.app_dir) {
-        Err(_) => return false,
+        Err(err) if err.starts_with("failed to read config.json:") => {
+            return DoneGenerationCheck::Unknown(err);
+        }
+        Err(_) => return DoneGenerationCheck::Changed,
         Ok((mut cfg, true)) => {
             if detect_desktop_1x(ctx.app_dir, &cfg).is_some() {
-                return false;
+                return DoneGenerationCheck::Changed;
             }
             if !cfg.legacy_timezone.is_empty() || cfg.legacy_auto_update {
-                return false;
+                return DoneGenerationCheck::Changed;
             }
             if !carry_over_env_into_config(&mut cfg, ctx.env).is_empty() {
-                return false;
+                return DoneGenerationCheck::Changed;
             }
         }
         Ok((_, false)) => {}
     }
 
     let db_path = ctx.app_dir.join("data").join(DATABASE_NAME);
-    let db_exists = db_path.exists();
+    let db_exists = match db_path.try_exists() {
+        Ok(v) => v,
+        Err(e) => {
+            return DoneGenerationCheck::Unknown(format!(
+                "cannot stat {}: {e}",
+                db_path.display()
+            ));
+        }
+    };
     let current_client_id = match read_existing_client_id(ctx.app_dir) {
         Ok(id) => id,
-        Err(_) => return false,
+        Err(err) if err.starts_with("failed to read data/.client_id:") => {
+            return DoneGenerationCheck::Unknown(err);
+        }
+        Err(_) => return DoneGenerationCheck::Changed,
     };
 
     if let Some(generation) = &rec.generation {
         if generation.fresh_install {
             if has_legacy_install(ctx.app_dir) {
-                // If a legacy DB/config appeared after fresh_install without a valid 3.0
-                // .client_id, or if the DB schema is incompatible, re-run preflight/migration.
+                // If a legacy DB/config appeared after fresh_install without a matching 3.0
+                // .client_id, or if an incompatible DB was dropped in, re-run preflight/migration.
                 if current_client_id.is_none() {
-                    return false;
+                    return DoneGenerationCheck::Changed;
+                }
+                if let Some(expected_id) = &generation.client_id
+                    && current_client_id.as_deref() != Some(expected_id.as_str())
+                {
+                    return DoneGenerationCheck::Changed;
                 }
                 if db_exists {
-                    let Ok(guard) = open_db_readonly_without_sidecars(&db_path) else {
-                        return false;
+                    let guard = match open_db_readonly_without_sidecars(&db_path) {
+                        Ok(g) => g,
+                        Err(e) => {
+                            return DoneGenerationCheck::Unknown(format!(
+                                "cannot open {}: {e}",
+                                db_path.display()
+                            ));
+                        }
                     };
-                    if Store::validate_accounts_readonly(guard.connection()).is_err() {
-                        return false;
+                    match Store::validate_accounts_readonly(guard.connection()) {
+                        Ok(()) => {}
+                        Err(cashpilot_store_desktop::Error::Unsupported(_)) => {
+                            return DoneGenerationCheck::Changed;
+                        }
+                        Err(e) => {
+                            return DoneGenerationCheck::Unknown(format!(
+                                "cannot validate {}: {e}",
+                                db_path.display()
+                            ));
+                        }
                     }
                 }
             }
-            return true;
+            return DoneGenerationCheck::Matches;
         }
 
-        // Migrated install: bind to client_id and DB schema generation.
+        // Migrated install: bind to stable identifiers (`.client_id`, `db_present`) rather
+        // than an exact SQLite schema hash so future 3.x column additions stay on the fast path.
         if let Some(expected_id) = &generation.client_id
             && current_client_id.as_deref() != Some(expected_id.as_str())
         {
-            return false;
+            return DoneGenerationCheck::Changed;
         }
         if generation.db_present != db_exists {
-            return false;
+            return DoneGenerationCheck::Changed;
         }
-        if db_exists {
-            let Ok(guard) = open_db_readonly_without_sidecars(&db_path) else {
-                return false;
-            };
-            if Store::validate_accounts_readonly(guard.connection()).is_err() {
-                return false;
-            }
-            if let Some(expected_hash) = &generation.db_schema_hash {
-                let Ok(actual_hash) = compute_db_schema_hash(guard.connection()) else {
-                    return false;
-                };
-                if &actual_hash != expected_hash {
-                    return false;
-                }
-            }
+        if db_exists && let Err(e) = open_db_readonly_without_sidecars(&db_path) {
+            return DoneGenerationCheck::Unknown(format!(
+                "cannot open {}: {e}",
+                db_path.display()
+            ));
         }
-        return true;
+        return DoneGenerationCheck::Matches;
     }
 
     // Legacy Done marker without `generation`: still guard against post-fresh-install
-    // legacy drop-ins and incompatible databases.
+    // legacy drop-ins and incompatible databases, without demoting on transient read errors.
     if rec.reason == "fresh_install"
         && has_legacy_install(ctx.app_dir)
         && current_client_id.is_none()
     {
-        return false;
+        return DoneGenerationCheck::Changed;
     }
     if db_exists {
-        let Ok(guard) = open_db_readonly_without_sidecars(&db_path) else {
-            return false;
+        let guard = match open_db_readonly_without_sidecars(&db_path) {
+            Ok(g) => g,
+            Err(e) => {
+                return DoneGenerationCheck::Unknown(format!(
+                    "cannot open {}: {e}",
+                    db_path.display()
+                ));
+            }
         };
-        if Store::validate_accounts_readonly(guard.connection()).is_err() {
-            return false;
+        match Store::validate_accounts_readonly(guard.connection()) {
+            Ok(()) => {}
+            Err(cashpilot_store_desktop::Error::Unsupported(_)) => {
+                return DoneGenerationCheck::Changed;
+            }
+            Err(e) => {
+                return DoneGenerationCheck::Unknown(format!(
+                    "cannot validate {}: {e}",
+                    db_path.display()
+                ));
+            }
         }
     }
-    true
+    DoneGenerationCheck::Matches
+}
+
+fn should_take_done_fast_path(ctx: &TakeoverContext<'_>, rec: &TakeoverRecord) -> bool {
+    match check_done_record_generation(ctx, rec) {
+        DoneGenerationCheck::Matches => true,
+        DoneGenerationCheck::Unknown(reason) => {
+            eprintln!(
+                "CashPilotClub Desktop warning: could not verify Done generation ({reason}); treating install as completed"
+            );
+            true
+        }
+        DoneGenerationCheck::Changed => false,
+    }
 }
 
 fn verify_registration_when_done_locked(
@@ -977,7 +1006,7 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // corrupt/unreadable completion record is never replaced with `Pending`.
     if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
         && rec.state == TakeoverState::Done
-        && done_record_matches_current_install(ctx, &rec)
+        && should_take_done_fast_path(ctx, &rec)
     {
         if let Err(err) = record_self_process(ctx) {
             eprintln!("CashPilotClub Desktop warning: could not update 3x-processes.json: {err}");
@@ -1129,13 +1158,17 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // Re-check state now that we hold the lock (in case the previous holder just finished).
     if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
         && rec.state == TakeoverState::Done
-        && done_record_matches_current_install(ctx, &rec)
+        && should_take_done_fast_path(ctx, &rec)
     {
         return verify_registration_when_done(ctx, &rec);
     }
 
     // Step 2: Detect legacy (2.x or 1.x) install (under lock per Finding 15).
     if !has_legacy_install(ctx.app_dir) {
+        // Persist `data/.client_id` (merged=true, no legacy hostname) BEFORE writing Done
+        // so later 3.0 runtime writes to config.json, the DB, or native/state.json keep
+        // the install on the Done fast path instead of triggering a legacy takeover.
+        let _ = ClientIdentity::load_or_init(ctx.app_dir, None)?;
         let rec = TakeoverRecord {
             state: TakeoverState::Done,
             reason: "fresh_install".to_owned(),

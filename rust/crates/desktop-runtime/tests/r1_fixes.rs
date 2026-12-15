@@ -3648,3 +3648,330 @@ fn r1_minor60_guard_log_rotation_error_stops_before_appending() {
         "must not append to oversized log after rotation failure"
     );
 }
+
+#[test]
+fn r4_f1_fresh_install_stays_done_after_30_writes_config_db_and_native_state() {
+    use cashpilot_desktop_runtime::client_id::ClientIdentity;
+    use cashpilot_desktop_runtime::takeover::{
+        CallerRole, Clock, HelperRegistrar, ObservedProcessRole, ProcIdentity, ProcProbe,
+        ProcessTable, RewriteResult, StopSignal, TakeoverContext, TakeoverState,
+        run as run_takeover,
+    };
+    use cashpilot_store_desktop::Store;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    struct StaticClock;
+    impl Clock for StaticClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-15T00:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_700_000_000_000
+        }
+        fn sleep(&self, _dur: Duration) {}
+    }
+
+    struct NoopRegistrar;
+    impl HelperRegistrar for NoopRegistrar {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn rewrite_in_place(
+            &self,
+            _exec_path: &str,
+            _args: &[String],
+            _force_reload: bool,
+        ) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Unchanged)
+        }
+    }
+
+    struct RecordingProcs {
+        signals: AtomicUsize,
+    }
+    impl ProcessTable for RecordingProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![4242])
+        }
+        fn probe(&self, pid: u32) -> ProcProbe {
+            if pid == 4242 {
+                ProcProbe::Alive(ProcIdentity {
+                    exe_path: "/opt/cashpilot/cashpilot-desktop".to_owned(),
+                    start_time_ms: 100,
+                    role: ObservedProcessRole::Daemon,
+                })
+            } else {
+                ProcProbe::Gone
+            }
+        }
+        fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
+            self.signals.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let app_dir = tmp.path().join("CashPilot");
+    let env = BTreeMap::new();
+    let kc = MemKeychain::default();
+    let clock = StaticClock;
+    let reg = NoopRegistrar;
+    let procs = RecordingProcs {
+        signals: AtomicUsize::new(0),
+    };
+
+    let make_ctx = |pid: u32| {
+        TakeoverContext::new(
+            CallerRole::Daemon,
+            TargetOs::MacOs,
+            &app_dir,
+            None,
+            &env,
+            pid,
+            None,
+            "/opt/cashpilot/cashpilot-desktop",
+            500,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+    };
+
+    // 1. Fresh install writes Done/fresh_install and creates data/.client_id (merged=true).
+    let first = run_takeover(&make_ctx(9100)).unwrap();
+    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
+    assert_eq!(first.reason, "fresh_install");
+    assert!(!first.migrated);
+    let cid = ClientIdentity::validate_existing(&app_dir)
+        .unwrap()
+        .expect("fresh install must create data/.client_id");
+    assert!(cid.merged, "fresh install .client_id must have merged=true");
+    assert!(cid.legacy_hostname.is_none());
+
+    // 2. 3.0 writes config.json -> relaunch must stay Done with 0 signals and no takeover.
+    fs::write(
+        app_dir.join("config.json"),
+        r#"{"firstRunComplete":true,"mode":"standalone"}"#,
+    )
+    .unwrap();
+    let after_cfg = run_takeover(&make_ctx(9101)).unwrap();
+    assert_eq!(after_cfg.state, TakeoverState::Done, "{after_cfg:?}");
+    assert_eq!(after_cfg.reason, "fresh_install");
+    assert!(!after_cfg.migrated);
+    assert_eq!(procs.signals.load(Ordering::SeqCst), 0);
+
+    // 3. 3.0 writes data/cashpilot-desktop.db -> relaunch must stay Done with 0 signals.
+    let store = Store::open_with_accounts(app_dir.join("data")).unwrap();
+    drop(store);
+    let after_db = run_takeover(&make_ctx(9102)).unwrap();
+    assert_eq!(after_db.state, TakeoverState::Done, "{after_db:?}");
+    assert_eq!(after_db.reason, "fresh_install");
+    assert!(!after_db.migrated);
+    assert_eq!(procs.signals.load(Ordering::SeqCst), 0);
+
+    // 4. 3.0 writes native/state.json -> relaunch must stay Done with 0 signals.
+    fs::create_dir_all(app_dir.join("native")).unwrap();
+    fs::write(app_dir.join("native").join("state.json"), r#"{"entries":{}}"#).unwrap();
+    let after_native = run_takeover(&make_ctx(9103)).unwrap();
+    assert_eq!(after_native.state, TakeoverState::Done, "{after_native:?}");
+    assert_eq!(after_native.reason, "fresh_install");
+    assert!(!after_native.migrated);
+    assert_eq!(procs.signals.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn r4_f2_completed_install_ignores_transient_read_error_and_added_column() {
+    use cashpilot_desktop_runtime::takeover::{
+        CallerRole, Clock, HelperRegistrar, ObservedProcessRole, ProcIdentity, ProcProbe,
+        ProcessTable, RewriteResult, StopSignal, TakeoverContext, TakeoverState,
+        run as run_takeover,
+    };
+    use cashpilot_store_desktop::{DATABASE_NAME, Store};
+    use rusqlite::Connection;
+    use sha2::{Digest, Sha256};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    struct StaticClock;
+    impl Clock for StaticClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-15T00:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_700_000_000_000
+        }
+        fn sleep(&self, _dur: Duration) {}
+    }
+
+    struct NoopRegistrar;
+    impl HelperRegistrar for NoopRegistrar {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn rewrite_in_place(
+            &self,
+            _exec_path: &str,
+            _args: &[String],
+            _force_reload: bool,
+        ) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Unchanged)
+        }
+    }
+
+    struct RecordingProcs {
+        signals: AtomicUsize,
+        has_other: bool,
+    }
+    impl ProcessTable for RecordingProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(if self.has_other { vec![4242] } else { vec![] })
+        }
+        fn probe(&self, pid: u32) -> ProcProbe {
+            if self.has_other && pid == 4242 {
+                ProcProbe::Alive(ProcIdentity {
+                    exe_path: "/opt/cashpilot/cashpilot-desktop".to_owned(),
+                    start_time_ms: 100,
+                    role: ObservedProcessRole::Daemon,
+                })
+            } else {
+                ProcProbe::Gone
+            }
+        }
+        fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
+            self.signals.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let app_dir = tmp.path().join("CashPilot");
+    let data_dir = app_dir.join("data");
+    fs::create_dir_all(&data_dir).unwrap();
+    let cfg_path = app_dir.join("config.json");
+    fs::write(
+        &cfg_path,
+        r#"{"firstRunComplete":true,"mode":"standalone"}"#,
+    )
+    .unwrap();
+    let _s = Store::open(&data_dir).unwrap();
+    drop(_s);
+
+    // Valid pre-3.0.0 backup so initial takeover completes cleanly.
+    let bdir = app_dir.join("backups").join("pre-3.0.0");
+    fs::create_dir_all(&bdir).unwrap();
+    let cfg_bytes = fs::read(&cfg_path).unwrap();
+    fs::write(bdir.join("config.json"), &cfg_bytes).unwrap();
+    let cfg_hash = format!("{:x}", Sha256::digest(&cfg_bytes));
+    fs::write(
+        bdir.join("manifest.json"),
+        format!(
+            r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
+        ),
+    )
+    .unwrap();
+
+    let env = BTreeMap::new();
+    let kc = MemKeychain::default();
+    let clock = StaticClock;
+    let reg = NoopRegistrar;
+    let procs_empty = RecordingProcs {
+        signals: AtomicUsize::new(0),
+        has_other: false,
+    };
+
+    let ctx_init = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        &app_dir,
+        None,
+        &env,
+        9200,
+        None,
+        "/opt/cashpilot/cashpilot-desktop",
+        500,
+        &procs_empty,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let init = run_takeover(&ctx_init).unwrap();
+    assert_eq!(init.state, TakeoverState::Done, "{init:?}");
+    assert!(init.migrated);
+
+    // Delete backups/pre-3.0.0 to ensure any accidental re-takeover would refuse with backup_missing.
+    fs::remove_dir_all(&bdir).unwrap();
+
+    let procs_other = RecordingProcs {
+        signals: AtomicUsize::new(0),
+        has_other: true,
+    };
+    let make_fast_ctx = |pid: u32| {
+        TakeoverContext::new(
+            CallerRole::Daemon,
+            TargetOs::MacOs,
+            &app_dir,
+            None,
+            &env,
+            pid,
+            None,
+            "/opt/cashpilot/cashpilot-desktop",
+            600,
+            &procs_other,
+            &reg,
+            &kc,
+            &clock,
+        )
+    };
+
+    // 1. Added column on a completed 3.0 install (simulating a future 3.x schema addition)
+    //    must stay on the Done fast path without re-running takeover.
+    let db_path = data_dir.join(DATABASE_NAME);
+    let conn = Connection::open(&db_path).unwrap();
+    conn.execute_batch("ALTER TABLE credentials ADD COLUMN future_3x_note TEXT DEFAULT '';")
+        .unwrap();
+    drop(conn);
+
+    let after_col = run_takeover(&make_fast_ctx(9201)).unwrap();
+    assert_eq!(
+        after_col.state,
+        TakeoverState::Done,
+        "added column on completed install must not re-run takeover: {after_col:?}"
+    );
+    assert!(!after_col.migrated);
+    assert_eq!(procs_other.signals.load(Ordering::SeqCst), 0);
+
+    // 2. Transient read error on a completed install must return Unknown -> fast path (never re-run).
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if unsafe { libc::geteuid() } != 0 {
+            let orig_mode = fs::metadata(&db_path).unwrap().permissions().mode();
+            fs::set_permissions(&db_path, fs::Permissions::from_mode(0o000)).unwrap();
+            let after_unreadable_db = run_takeover(&make_fast_ctx(9202));
+            fs::set_permissions(&db_path, fs::Permissions::from_mode(orig_mode)).unwrap();
+            let out_db = after_unreadable_db.unwrap();
+            assert_eq!(
+                out_db.state,
+                TakeoverState::Done,
+                "transient DB read error must treat Done as completed: {out_db:?}"
+            );
+            assert!(!out_db.migrated);
+            assert_eq!(procs_other.signals.load(Ordering::SeqCst), 0);
+
+            let orig_cfg_mode = fs::metadata(&cfg_path).unwrap().permissions().mode();
+            fs::set_permissions(&cfg_path, fs::Permissions::from_mode(0o000)).unwrap();
+            let after_unreadable_cfg = run_takeover(&make_fast_ctx(9203));
+            fs::set_permissions(&cfg_path, fs::Permissions::from_mode(orig_cfg_mode)).unwrap();
+            let out_cfg = after_unreadable_cfg.unwrap();
+            assert_eq!(
+                out_cfg.state,
+                TakeoverState::Done,
+                "transient config.json read error must treat Done as completed: {out_cfg:?}"
+            );
+            assert!(!out_cfg.migrated);
+            assert_eq!(procs_other.signals.load(Ordering::SeqCst), 0);
+        }
+    }
+}
