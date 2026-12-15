@@ -507,11 +507,12 @@ pub fn encryption_key_status(resolved: &ResolvedKey) -> EncryptionKeyStatus {
         .parent()
         .unwrap_or_else(|| Path::new("."));
     let has_leftover_tmp = has_temp_key_files(parent_dir);
+    let has_matching_tmp = has_matching_temp_key_files(parent_dir, &resolved.key);
     let outside = (file_outside || reported_source == KeySource::Env)
         && data_copy == DataKeyCopy::None
         && !has_leftover_tmp;
     let removable = (data_copy == DataKeyCopy::Same
-        || (data_copy == DataKeyCopy::None && has_leftover_tmp))
+        || (data_copy == DataKeyCopy::None && has_matching_tmp))
         && (file_outside
             || env_same
             || (reported_source == KeySource::Env && data_copy == DataKeyCopy::None));
@@ -686,7 +687,8 @@ pub fn remove_data_folder_key(resolved: &ResolvedKey) -> Result<(), FernetError>
         }
     }
     if let Some(parent) = resolved.data_key_path.parent() {
-        cleanup_temp_key_files(parent).map_err(|reason| FernetError::KeyRemoveFailed { reason })?;
+        cleanup_temp_key_files(parent, &resolved.key)
+            .map_err(|reason| FernetError::KeyRemoveFailed { reason })?;
     }
     Ok(())
 }
@@ -1091,7 +1093,43 @@ fn has_temp_key_files(dir: &Path) -> bool {
     false
 }
 
-fn cleanup_temp_key_files(dir: &Path) -> Result<(), String> {
+fn staging_file_matches_key(path: &Path, active_key: &FernetKey) -> bool {
+    read_key_file(path)
+        .ok()
+        .and_then(|raw| FernetKey::from_base64(raw.trim()).ok())
+        .is_some_and(|stored| stored == *active_key)
+}
+
+fn has_matching_temp_key_files(dir: &Path, active_key: &FernetKey) -> bool {
+    let prefix = format!("{FERNET_KEY_FILENAME}.tmp.");
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return false,
+        // R1-M5: If the directory cannot be scanned (e.g. mode 0300), keep removable=true
+        // so the operator can fix permissions and retry cleanup (which fails closed on scan).
+        Err(_) => return true,
+    };
+    for entry in entries {
+        let Ok(entry) = entry else {
+            return true;
+        };
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with(&prefix) {
+            match entry.file_type() {
+                Ok(ft) if ft.is_file() => {
+                    if staging_file_matches_key(&entry.path(), active_key) {
+                        return true;
+                    }
+                }
+                Ok(_) => {}
+                Err(_) => return true,
+            }
+        }
+    }
+    false
+}
+
+fn cleanup_temp_key_files(dir: &Path, active_key: &FernetKey) -> Result<(), String> {
     let prefix = format!("{FERNET_KEY_FILENAME}.tmp.");
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -1131,7 +1169,7 @@ fn cleanup_temp_key_files(dir: &Path) -> Result<(), String> {
                     continue;
                 }
             };
-            if is_file {
+            if is_file && staging_file_matches_key(&entry.path(), active_key) {
                 match fs::remove_file(entry.path()) {
                     Ok(()) => removed = true,
                     Err(e) if e.kind() == io::ErrorKind::NotFound => {}

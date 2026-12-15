@@ -1139,3 +1139,137 @@ fn a22_p2_12_empty_data_key_diagnosed_on_first_refusal_and_env_staging_cleanup()
     assert!(st_after.outside);
     assert!(!st_after.removable);
 }
+
+/// P2 (r1b): Env-source staging cleanup must only delete `.fernet_key.tmp.*` files whose content
+/// decodes to the active key; staging files holding a different key must not mark the folder
+/// removable and must be preserved.
+#[test]
+fn p2_env_staging_cleanup_keeps_non_matching_and_removes_matching_key() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    let key_a = FernetKey::generate().unwrap();
+    let key_b = FernetKey::generate().unwrap();
+
+    // Case 1: env key A + staging file holding key B -> NOT removable, file preserved.
+    let staging_b = dir
+        .path()
+        .join(format!("{FERNET_KEY_FILENAME}.tmp.1001.keyb"));
+    fs::write(&staging_b, key_b.as_base64()).unwrap();
+
+    let resolved_env = resolve_fernet_key_for_db(
+        dir.path(),
+        &db_path,
+        None,
+        Some(key_a.as_base64()),
+        false,
+        false,
+    )
+    .unwrap();
+    assert_eq!(resolved_env.source, KeySource::Env);
+
+    let st_b_only = encryption_key_status(&resolved_env);
+    assert!(
+        !st_b_only.outside,
+        "leftover staging file must keep outside=false"
+    );
+    assert!(
+        !st_b_only.removable,
+        "non-matching staging file must not make data folder removable"
+    );
+    assert!(
+        matches!(
+            remove_data_folder_key(&resolved_env),
+            Err(FernetError::KeyNotRemovable)
+        ),
+        "remove_data_folder_key must refuse when only non-matching staging files exist"
+    );
+    assert_eq!(
+        fs::read_to_string(&staging_b).unwrap().trim(),
+        key_b.as_base64(),
+        "staging file holding key B must be preserved"
+    );
+
+    // Case 2: add staging file holding key A alongside key B -> removable, removes A, keeps B.
+    let staging_a = dir
+        .path()
+        .join(format!("{FERNET_KEY_FILENAME}.tmp.1002.keya"));
+    fs::write(&staging_a, key_a.as_base64()).unwrap();
+
+    let st_both = encryption_key_status(&resolved_env);
+    assert!(!st_both.outside);
+    assert!(
+        st_both.removable,
+        "matching staging file must make data folder removable"
+    );
+    remove_data_folder_key(&resolved_env)
+        .expect("remove_data_folder_key must remove matching staging file");
+    assert!(!staging_a.exists(), "staging file holding key A must be removed");
+    assert_eq!(
+        fs::read_to_string(&staging_b).unwrap().trim(),
+        key_b.as_base64(),
+        "staging file holding key B must still be preserved after removing key A"
+    );
+    let st_after = encryption_key_status(&resolved_env);
+    assert!(!st_after.outside);
+    assert!(!st_after.removable);
+}
+
+/// P2 (r1b): Key-file source with `.fernet_key` absent applies the same content-verified staging
+/// rule: only staging files decoding to the active key make it removable and get deleted.
+#[test]
+fn p2_file_source_staging_cleanup_keeps_non_matching_and_removes_matching_key() {
+    let root = tempdir().unwrap();
+    let data_dir = root.path().join("data");
+    let outside_dir = root.path().join("outside");
+    fs::create_dir(&data_dir).unwrap();
+    fs::create_dir(&outside_dir).unwrap();
+
+    let key_a = FernetKey::generate().unwrap();
+    let key_b = FernetKey::generate().unwrap();
+    let ext_key = outside_dir.join("external.key");
+    fs::write(&ext_key, key_a.as_base64()).unwrap();
+
+    let staging_b = data_dir.join(format!("{FERNET_KEY_FILENAME}.tmp.2001.keyb"));
+    fs::write(&staging_b, key_b.as_base64()).unwrap();
+
+    let db_path = data_dir.join(SERVER_DB_FILENAME);
+    let resolved_file =
+        resolve_fernet_key_for_db(&data_dir, &db_path, Some(&ext_key), None, false, false).unwrap();
+    assert_eq!(resolved_file.source, KeySource::File);
+
+    let st_b_only = encryption_key_status(&resolved_file);
+    assert!(!st_b_only.outside);
+    assert!(
+        !st_b_only.removable,
+        "non-matching staging file under File source must not be removable"
+    );
+    assert!(
+        matches!(
+            remove_data_folder_key(&resolved_file),
+            Err(FernetError::KeyNotRemovable)
+        ),
+        "remove_data_folder_key must refuse non-matching staging file under File source"
+    );
+    assert_eq!(
+        fs::read_to_string(&staging_b).unwrap().trim(),
+        key_b.as_base64(),
+        "staging file holding key B must be preserved under File source"
+    );
+
+    let staging_a = data_dir.join(format!("{FERNET_KEY_FILENAME}.tmp.2002.keya"));
+    fs::write(&staging_a, key_a.as_base64()).unwrap();
+
+    let st_both = encryption_key_status(&resolved_file);
+    assert!(!st_both.outside);
+    assert!(st_both.removable);
+    remove_data_folder_key(&resolved_file)
+        .expect("remove_data_folder_key must remove matching staging file under File source");
+    assert!(!staging_a.exists());
+    assert_eq!(
+        fs::read_to_string(&staging_b).unwrap().trim(),
+        key_b.as_base64()
+    );
+    let st_after = encryption_key_status(&resolved_file);
+    assert!(!st_after.outside);
+    assert!(!st_after.removable);
+}
