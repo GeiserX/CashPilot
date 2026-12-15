@@ -247,5 +247,5 @@ fn round_trips_scheduler_state_on_v4_upgraded_database() {
 
     let restored = restore(Connection::open(&path).unwrap());
     assert_eq!(restored.last_collection_attempt, Some(true));
-    assert!(restored.last_vacuum_at.is_some());
+    assert_eq!(restored.last_vacuum_at, Some(WALL));
 }

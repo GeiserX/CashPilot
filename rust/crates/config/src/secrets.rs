@@ -487,11 +487,11 @@ impl<'e> Reader<'e> {
 }
 
 /// Decode a Fernet key or token using a strict subset of Python 3.15
-/// `cryptography.fernet` / `base64.urlsafe_b64decode`: strips ASCII whitespace (excluding VT),
-/// maps standard Base64 `+`/`/` to `-`/`_`, trims missing or extra trailing `=` padding, and
-/// allows non-zero trailing pad bits. Unlike Python's lenient decoder, stray non-alphabet
-/// characters are rejected rather than dropped, so this decoder never accepts or decodes
-/// anything differently from Python.
+/// `cryptography.fernet` / `base64.urlsafe_b64decode`: strips ASCII whitespace (excluding VT
+/// `\x0b`), maps standard Base64 `+`/`/` to `-`/`_`, trims missing or extra trailing `=` padding,
+/// and allows non-zero trailing pad bits. Unlike Python's lenient decoder, interior vertical tabs
+/// (`\x0b`) and other stray non-alphabet characters are rejected rather than silently discarded;
+/// hand-edited 3.x key files containing such bytes must have those stray characters removed.
 pub fn decode_fernet_base64(raw: &str) -> Option<Vec<u8>> {
     use base64::alphabet;
     use base64::engine::DecodePaddingMode;
@@ -520,7 +520,8 @@ pub fn decode_fernet_base64(raw: &str) -> Option<Vec<u8>> {
     DECODER.decode(trimmed.as_bytes()).ok()
 }
 
-/// A Fernet key: 32 bytes in urlsafe or standard base64 (matching Python `cryptography.fernet.Fernet`).
+/// A Fernet key: 32 bytes in urlsafe or standard base64, using the strict subset in
+/// [`decode_fernet_base64`] (rejects interior vertical tabs `\x0b` and other non-alphabet bytes).
 pub fn fernet_key(raw: &str) -> bool {
     decode_fernet_base64(raw).is_some_and(|bytes| bytes.len() == 32)
 }
@@ -654,5 +655,26 @@ mod tests {
         assert!(read_key_file(Path::new("/dev/zero")) == Err(FileError::NotRegular));
         assert!(read_key_file(&zero_link) == Err(FileError::NotRegular));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn rejects_interior_vertical_tab_and_non_alphabet_bytes() {
+        use base64::Engine as _;
+        use base64::engine::general_purpose::URL_SAFE;
+
+        let raw_bytes: Vec<u8> = (0u8..32u8).collect();
+        let valid = URL_SAFE.encode(raw_bytes);
+        assert!(super::fernet_key(&valid));
+        assert!(super::decode_fernet_base64(&valid).is_some());
+
+        let mut with_vt = valid.clone();
+        with_vt.insert(12, '\x0b');
+        assert!(super::decode_fernet_base64(&with_vt).is_none());
+        assert!(!super::fernet_key(&with_vt));
+
+        let mut with_bang = valid.clone();
+        with_bang.insert(12, '!');
+        assert!(super::decode_fernet_base64(&with_bang).is_none());
+        assert!(!super::fernet_key(&with_bang));
     }
 }
