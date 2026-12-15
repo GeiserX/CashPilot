@@ -106,8 +106,11 @@ fn finding_2a_and_3_refuse_sockguard_env_vars_and_record_custom_policy() {
     );
 
     assert!(
-        reject_sockguard_env(&[("CASHPILOT_PROXY_BIND_MOUNTS".to_owned(), "/srv/a".to_owned())])
-            .is_ok()
+        reject_sockguard_env(&[(
+            "CASHPILOT_PROXY_BIND_MOUNTS".to_owned(),
+            "/srv/a".to_owned()
+        )])
+        .is_ok()
     );
 }
 
@@ -167,8 +170,14 @@ fn d2_allows_upstream_socket_log_level_and_equal_bind_mounts_refuses_unequal() {
                 "/run/docker.sock".to_owned(),
             ),
             ("SOCKGUARD_LOG_LEVEL".to_owned(), "info".to_owned()),
-            ("CASHPILOT_COMPOSE_DIR".to_owned(), "/srv/cashpilot".to_owned()),
-            ("CASHPILOT_PROXY_BIND_MOUNTS".to_owned(), "/mnt/storj".to_owned()),
+            (
+                "CASHPILOT_COMPOSE_DIR".to_owned(),
+                "/srv/cashpilot".to_owned(),
+            ),
+            (
+                "CASHPILOT_PROXY_BIND_MOUNTS".to_owned(),
+                "/mnt/storj".to_owned(),
+            ),
         ],
     };
     let launch = prepare(&cfg_allowed).expect("allowed SOCKGUARD_* vars should start");
@@ -191,7 +200,10 @@ fn d2_allows_upstream_socket_log_level_and_equal_bind_mounts_refuses_unequal() {
     assert_eq!(launch_eq.policy_digest, want_digest);
 
     let mut env_unequal = cfg_allowed.env_vars;
-    env_unequal.push((SOCKGUARD_BIND_MOUNTS_ENV.to_owned(), "/mnt/other".to_owned()));
+    env_unequal.push((
+        SOCKGUARD_BIND_MOUNTS_ENV.to_owned(),
+        "/mnt/other".to_owned(),
+    ));
     let cfg_unequal = LaunchConfig {
         env_vars: env_unequal,
         ..cfg_allowed
@@ -270,11 +282,9 @@ fn item_3_invalid_bind_mounts_clears_stale_digest_and_remove_precedes_write() {
 
     write_digest_file(&runtime_digest, &want_digest).unwrap();
     assert!(runtime_digest.exists());
-    let err_io = refuse_with_custom_policy_using(
-        &runtime_digest,
-        "refused".to_owned(),
-        |_| Err(std::io::Error::other("injected disk full")),
-    );
+    let err_io = refuse_with_custom_policy_using(&runtime_digest, "refused".to_owned(), |_| {
+        Err(std::io::Error::other("injected disk full"))
+    });
     assert!(
         !runtime_digest.exists(),
         "stale baked digest survived failed custom-policy write!"
@@ -317,13 +327,22 @@ fn f5_unset_compose_dir_always_uses_deny_placeholder_and_explicit_dir_is_honored
     // Explicit CASHPILOT_COMPOSE_DIR + CASHPILOT_PROXY_BIND_MOUNTS is honored.
     let cfg_explicit = LaunchConfig {
         env_vars: vec![
-            ("CASHPILOT_COMPOSE_DIR".to_owned(), "/srv/cashpilot".to_owned()),
-            ("CASHPILOT_PROXY_BIND_MOUNTS".to_owned(), "/mnt/storj".to_owned()),
+            (
+                "CASHPILOT_COMPOSE_DIR".to_owned(),
+                "/srv/cashpilot".to_owned(),
+            ),
+            (
+                "CASHPILOT_PROXY_BIND_MOUNTS".to_owned(),
+                "/mnt/storj".to_owned(),
+            ),
         ],
         ..cfg_unset
     };
     let launch_explicit = prepare(&cfg_explicit).expect("prepare should succeed");
-    assert_eq!(launch_explicit.allowed_bind_mounts, "/srv/cashpilot,/mnt/storj");
+    assert_eq!(
+        launch_explicit.allowed_bind_mounts,
+        "/srv/cashpilot,/mnt/storj"
+    );
 }
 
 #[test]

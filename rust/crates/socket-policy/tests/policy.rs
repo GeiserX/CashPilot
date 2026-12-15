@@ -24,13 +24,19 @@ fn embedded_policy_matches_shipped_digest_and_compose_block() {
     let from_disk = policy_from_dir(&repo_root().join("services"), Profile::Default).unwrap();
     assert_eq!(rendered, from_disk);
     assert_eq!(got_digest, digest_of(&from_disk));
-    assert_eq!(catalog_commands().unwrap(), catalog_commands_from_dir(&repo_root().join("services")).unwrap());
+    assert_eq!(
+        catalog_commands().unwrap(),
+        catalog_commands_from_dir(&repo_root().join("services")).unwrap()
+    );
 }
 
 #[test]
 fn ha_profile_narrows_devices_drops_gpu_and_uses_worker_gid_1001() {
     let ha = policy(Profile::Ha).expect("render ha policy");
-    assert!(ha.contains("  socket_gid: 1001\n"), "HA profile must use worker GID 1001");
+    assert!(
+        ha.contains("  socket_gid: 1001\n"),
+        "HA profile must use worker GID 1001"
+    );
     assert!(!ha.contains("  socket_gid: 1000\n"));
     assert!(
         ha.contains("    allowed_devices: [/dev/net/tun]\n"),
@@ -40,8 +46,14 @@ fn ha_profile_narrows_devices_drops_gpu_and_uses_worker_gid_1001() {
         ha.contains("    allowed_device_requests: []\n"),
         "HA profile must forbid GPU device requests"
     );
-    assert!(!ha.contains("/dev/ttyUSB0"), "HA profile must not expose USB serial devices");
-    assert!(!ha.contains("/dev/dri/renderD128"), "HA profile must not expose GPU render nodes");
+    assert!(
+        !ha.contains("/dev/ttyUSB0"),
+        "HA profile must not expose USB serial devices"
+    );
+    assert!(
+        !ha.contains("/dev/dri/renderD128"),
+        "HA profile must not expose GPU render nodes"
+    );
     assert!(ha.contains("    allowed_bind_mounts: []\n"));
 }
 
@@ -62,7 +74,10 @@ fn digest_file_roundtrip_and_mismatch_detection() {
     assert!(!digest_matches(&path, &want).unwrap());
 
     write_digest_file(&path, &want).unwrap();
-    assert_eq!(read_digest_file(&path).unwrap().as_deref(), Some(want.as_str()));
+    assert_eq!(
+        read_digest_file(&path).unwrap().as_deref(),
+        Some(want.as_str())
+    );
     assert!(digest_matches(&path, &want).unwrap());
     assert!(!digest_matches(&path, "0000000000000000").unwrap());
 
@@ -103,6 +118,14 @@ fn write_digest_file_does_not_follow_preexisting_symlink() {
 
     // Symlink target must remain untouched and policy.digest must now be a regular file.
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "untouched\n");
-    assert!(!std::fs::symlink_metadata(&digest_path).unwrap().file_type().is_symlink());
-    assert_eq!(read_digest_file(&digest_path).unwrap().as_deref(), Some(want.as_str()));
+    assert!(
+        !std::fs::symlink_metadata(&digest_path)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(
+        read_digest_file(&digest_path).unwrap().as_deref(),
+        Some(want.as_str())
+    );
 }

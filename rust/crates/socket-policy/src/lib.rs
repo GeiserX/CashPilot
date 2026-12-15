@@ -18,8 +18,7 @@ include!(concat!(env!("OUT_DIR"), "/embedded_catalog.rs"));
 pub const DEFAULT_DIGEST_PATH: &str = "/run/cashpilot-docker/policy.digest";
 
 /// Marker lines wrapping inline policies in legacy 3.x compose files.
-pub const BEGIN_MARKER: &str =
-    "      # BEGIN socket proxy policy: written by scripts/socket_proxy_policy.py, do not edit by hand\n";
+pub const BEGIN_MARKER: &str = "      # BEGIN socket proxy policy: written by scripts/socket_proxy_policy.py, do not edit by hand\n";
 pub const END_MARKER: &str = "      # END socket proxy policy\n";
 
 const OWNER: &str = "worker";
@@ -106,7 +105,10 @@ impl fmt::Display for PolicyError {
             Self::Io(err) => write!(f, "{err}"),
             Self::Yaml { path, message } => write!(f, "{path}: {message}"),
             Self::InvalidProfile(p) => {
-                write!(f, "unknown policy profile {p:?}; expected \"default\" or \"ha\"")
+                write!(
+                    f,
+                    "unknown policy profile {p:?}; expected \"default\" or \"ha\""
+                )
             }
             Self::ComposePatch(msg) => write!(f, "{msg}"),
         }
@@ -289,11 +291,7 @@ fn render_policy_from_commands(commands: &[Vec<String>], profile: Profile) -> St
             default_allowed_devices().join(", "),
             ALLOWED_DEVICE_REQUESTS.join(", "),
         ),
-        Profile::Ha => (
-            HA_SOCKET_GID,
-            HA_ALLOWED_DEVICES.join(", "),
-            String::new(),
-        ),
+        Profile::Ha => (HA_SOCKET_GID, HA_ALLOWED_DEVICES.join(", "), String::new()),
     };
 
     format!(
@@ -475,10 +473,9 @@ pub fn patch_compose(text: &str, passes: Option<u32>) -> Result<String, PolicyEr
         }
     };
 
-    let proxy_anchor = Regex::new(
-        r"(?m)^( *)- SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS=.*\n",
-    )
-    .unwrap();
+    let proxy_anchor =
+        Regex::new(r"(?m)^( *)- SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS=.*\n")
+            .unwrap();
     let digest_re = Regex::new(r"(?m)^( *- CASHPILOT_PROXY_POLICY=)[^\s#]*").unwrap();
 
     let anchors: Vec<_> = proxy_anchor.captures_iter(text).collect();
