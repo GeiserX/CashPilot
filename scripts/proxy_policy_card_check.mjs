@@ -40,8 +40,7 @@ const check = (label, cond, detail) => {
 const base = {current_display: 'v2.1.9', compose_managed: true, known: true, latest: '2.1.9'};
 const fix = {
   release: 'v2.1.9',
-  command:
-    'docker run --rm -i --network none drumsergio/cashpilot-worker:2.1.9 python -m app.socket_policy < docker-compose.yml > docker-compose.new.yml',
+  command: 'docker compose pull cashpilot-socket-proxy cashpilot-worker',
   url: 'https://github.com/GeiserX/CashPilot/blob/v2.1.9/docker-compose.worker.yml',
   recreate: 'docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker',
 };
@@ -51,9 +50,11 @@ check('a current policy shows no note', !container.innerHTML.includes('socket pr
 
 render({...base, proxy_policy_fix: fix}, []);
 const html = container.innerHTML;
+const codeboxMatch = html.match(/<div class="codebox"><pre>([\s\S]*?)<\/pre>/);
 check('names the release', html.includes('this worker (v2.1.9) needs'), html);
-check('gives the filter command, escaped', html.includes('docker-compose.yml &gt; docker-compose.new.yml'), html);
-check('gives the recreate command', html.includes(fix.recreate), html);
+check('codebox pre equals command + newline + recreate',
+  codeboxMatch !== null && codeboxMatch[1] === `${fix.command}\n${fix.recreate}`,
+  html);
 check('links the release compose file', html.includes(`<a href="${fix.url}"`), html);
 
 render({...base, proxy_policy_fix: {...fix, url: 'javascript:alert(1)', command: '<img src=x onerror=alert(1)>'}}, []);

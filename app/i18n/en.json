@@ -1385,7 +1385,7 @@
   "app.update.not_compose_html": "This install is not managed by Docker Compose, so CashPilotClub cannot update itself. Update manually: pull the new images, then recreate the <code>cashpilot-ui</code> and <code>cashpilot-worker</code> containers the way you created them. If the installation pins image tags, set the new tags before recreating the containers.",
   "app.update.patch_note": "Installs the newest patch of your pinned series and recreates the CashPilotClub containers.",
   "app.update.proxy_copy": "See the release compose file for the matching socket-proxy image:",
-  "app.update.proxy_policy": "The socket proxy image is older than this worker ({release}) needs, so some Docker calls may be refused. Set cashpilot-socket-proxy to the matching {release} tag in your compose file, then pull and recreate both containers:",
+  "app.update.proxy_policy": "The socket proxy image is older than this worker ({release}) needs, so some Docker calls may be refused. Set the cashpilot-socket-proxy image in your compose file to the one in the release compose file below, then pull and recreate both containers:",
   "app.update.proxy_policy_unraid": "The socket proxy image is older than this worker ({release}) needs, so some Docker calls may be refused. In Unraid, edit the CashPilotClub socket proxy container, set Repository to the value below, remove any 3.x Post Arguments, and click Apply:",
   "app.update.pull_patches": "Pull newest patches",
   "app.update.read_failed": "Could not read update state. The local worker may be unreachable.",
