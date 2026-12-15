@@ -698,8 +698,15 @@ pub(crate) struct MigrationParams<'a> {
     pub fault: FaultPoint,
 }
 
+/// Result of the single migration routine used exclusively by `takeover::run`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MigrationOutput {
+    pub client_id: ClientIdentity,
+    pub undecryptable_rows: usize,
+}
+
 /// Single migration routine called under `.takeover.lock` exclusively by `takeover::run`.
-pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<ClientIdentity, String> {
+pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<MigrationOutput, String> {
     // 1. Validate existing `data/.client_id` UNDER the lock before any mutation.
     let existing_client_id = ClientIdentity::validate_existing(params.app_dir)?;
     let client_id_existed = existing_client_id.is_some();
@@ -716,23 +723,23 @@ pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<Client
     if params.fault == FaultPoint::DuringKeyRead {
         return Err("fault injected during key reading".to_owned());
     }
-    let (pre_samples, pre_native_corrupt) = if db_existed {
-        let guard = open_db_readonly_without_sidecars(&db_path)
-            .map_err(|e| format!("cannot open {}: {e}", db_path.display()))?;
-        match crate::keychain::collect_ciphertext_samples(Some(guard.connection()), params.app_dir)
-        {
-            Ok(samples) => (samples, false),
-            Err(err) if err.starts_with("failed to parse native/state.json:") => (Vec::new(), true),
-            Err(err) => return Err(err),
-        }
+    let pre_db_guard = if db_existed {
+        Some(
+            open_db_readonly_without_sidecars(&db_path)
+                .map_err(|e| format!("cannot open {}: {e}", db_path.display()))?,
+        )
     } else {
-        match crate::keychain::collect_ciphertext_samples(None, params.app_dir) {
-            Ok(samples) => (samples, false),
-            Err(err) if err.starts_with("failed to parse native/state.json:") => (Vec::new(), true),
-            Err(err) => return Err(err),
-        }
+        None
     };
-    let _resolved_key = crate::keychain::resolve_master_key_with_samples(
+    let (pre_samples, pre_native_corrupt) = match crate::keychain::collect_ciphertext_samples(
+        pre_db_guard.as_ref().map(ReadOnlyDbGuard::connection),
+        params.app_dir,
+    ) {
+        Ok(samples) => (samples, false),
+        Err(err) if err.starts_with("failed to parse native/state.json:") => (Vec::new(), true),
+        Err(err) => return Err(err),
+    };
+    let resolved_key = crate::keychain::resolve_master_key_with_samples(
         params.keychain,
         params.app_dir,
         !pre_samples.is_empty() || pre_native_corrupt,
@@ -740,6 +747,17 @@ pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<Client
         true,
     )
     .map_err(|e| e.to_string())?;
+    let undecryptable_rows = crate::keychain::count_undecryptable_ciphertexts(
+        &resolved_key.key,
+        pre_db_guard.as_ref().map(ReadOnlyDbGuard::connection),
+        params.app_dir,
+    )?;
+    drop(pre_db_guard);
+    if undecryptable_rows > 0 {
+        eprintln!(
+            "CashPilotClub Desktop warning: {undecryptable_rows} encrypted row(s) could not be decrypted with the active master key and were preserved verbatim"
+        );
+    }
 
     // 3. For a fresh install, initialize `data/.client_id` (merged=true) before creating
     //    config.json or the database so a transient error cannot leave newly created files
@@ -805,7 +823,10 @@ pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<Client
         ClientIdentity::load_or_init(params.app_dir, legacy_host.as_deref())?
     };
 
-    Ok(client_id)
+    Ok(MigrationOutput {
+        client_id,
+        undecryptable_rows,
+    })
 }
 
 pub(crate) struct ReadOnlyDbGuard {

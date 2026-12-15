@@ -3975,3 +3975,355 @@ fn r4_f2_completed_install_ignores_transient_read_error_and_added_column() {
         }
     }
 }
+
+#[test]
+fn r4_f4_mixed_key_accepted_preserves_stale_row_backup_and_surfaces_count() {
+    use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey, encrypt_column_value};
+    use cashpilot_desktop_runtime::takeover::{
+        CallerRole, Clock, HelperRegistrar, ProcProbe, ProcessTable, RewriteResult, StopSignal,
+        TakeoverContext, TakeoverState, run as run_takeover,
+    };
+    use cashpilot_desktop_runtime::upgrade::{BackupState, inspect_pre_300_backup};
+    use cashpilot_store_desktop::{DATABASE_NAME, Store};
+    use rusqlite::Connection;
+    use sha2::{Digest, Sha256};
+    use std::time::Duration;
+
+    struct StaticClock;
+    impl Clock for StaticClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-15T00:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_700_000_000_000
+        }
+        fn sleep(&self, _dur: Duration) {}
+    }
+
+    struct EmptyProcs;
+    impl ProcessTable for EmptyProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![])
+        }
+        fn probe(&self, _: u32) -> ProcProbe {
+            ProcProbe::Gone
+        }
+        fn signal(&self, _: u32, _: StopSignal) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    struct NoopReg;
+    impl HelperRegistrar for NoopReg {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn rewrite_in_place(
+            &self,
+            _: &str,
+            _: &[String],
+            _: bool,
+        ) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Unchanged)
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let app_dir = tmp.path().join("CashPilot");
+    let data_dir = app_dir.join("data");
+    fs::create_dir_all(&data_dir).unwrap();
+    let cfg_path = app_dir.join("config.json");
+    fs::write(
+        &cfg_path,
+        r#"{"firstRunComplete":true,"mode":"standalone"}"#,
+    )
+    .unwrap();
+
+    // Active key encrypts row 2; stale key encrypts row 1.
+    let active_key = MasterKey::generate().unwrap();
+    let stale_key = MasterKey::generate().unwrap();
+    let stale_plain = format!("stale-row-{}", std::process::id());
+    let active_plain = format!("active-row-{}", std::process::id());
+    let stale_ct = encrypt_column_value(
+        &stale_key,
+        EncryptedColumn::CredentialsValue,
+        stale_plain.as_bytes(),
+    )
+    .unwrap();
+    let active_ct = encrypt_column_value(
+        &active_key,
+        EncryptedColumn::CredentialsValue,
+        active_plain.as_bytes(),
+    )
+    .unwrap();
+
+    let store = Store::open(&data_dir).unwrap();
+    store
+        .connection()
+        .execute(
+            "INSERT INTO credentials (slug, value, updated_at) VALUES ('stale-svc', ?1, '2026-01-01')",
+            [&stale_ct],
+        )
+        .unwrap();
+    store
+        .connection()
+        .execute(
+            "INSERT INTO credentials (slug, value, updated_at) VALUES ('active-svc', ?1, '2026-01-02')",
+            [&active_ct],
+        )
+        .unwrap();
+    drop(store);
+
+    // Valid pre-3.0.0 backup covering config.json and the database.
+    let bdir = app_dir.join("backups").join("pre-3.0.0");
+    fs::create_dir_all(bdir.join("data")).unwrap();
+    let cfg_bytes = fs::read(&cfg_path).unwrap();
+    let db_bytes = fs::read(data_dir.join(DATABASE_NAME)).unwrap();
+    fs::write(bdir.join("config.json"), &cfg_bytes).unwrap();
+    fs::write(bdir.join("data").join(DATABASE_NAME), &db_bytes).unwrap();
+    let cfg_hash = format!("{:x}", Sha256::digest(&cfg_bytes));
+    let db_hash = format!("{:x}", Sha256::digest(&db_bytes));
+    fs::write(
+        bdir.join("manifest.json"),
+        format!(
+            r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}","data/{DATABASE_NAME}":"{db_hash}"}}}}"#
+        ),
+    )
+    .unwrap();
+
+    let env = BTreeMap::new();
+    let kc = MemKeychain::with_entry(
+        KEYRING_SERVICE,
+        ACCOUNT_MASTER_KEY,
+        &active_key.to_base64(),
+    );
+    let clock = StaticClock;
+    let procs = EmptyProcs;
+    let reg = NoopReg;
+    let ctx = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        &app_dir,
+        None,
+        &env,
+        9300,
+        None,
+        "/opt/cashpilot/cashpilot-desktop",
+        500,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+
+    let out = run_takeover(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert!(out.migrated);
+
+    // (a) Stale row ciphertext must be byte-identical after takeover and after reopening the store.
+    let read_cred = |slug: &str| -> String {
+        let conn = Connection::open(data_dir.join(DATABASE_NAME)).unwrap();
+        conn.query_row(
+            "SELECT value FROM credentials WHERE slug = ?1",
+            [slug],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        read_cred("stale-svc"),
+        stale_ct,
+        "stale undecryptable row must be preserved byte-for-byte after takeover"
+    );
+    assert_eq!(
+        String::from_utf8(active_key.decrypt(&read_cred("active-svc")).unwrap()).unwrap(),
+        active_plain
+    );
+    let reopened = Store::open_with_accounts(&data_dir).unwrap();
+    drop(reopened);
+    assert_eq!(
+        read_cred("stale-svc"),
+        stale_ct,
+        "stale undecryptable row must remain byte-for-byte identical after reopen"
+    );
+
+    // (b) Pre-takeover backup stays intact and still verifies.
+    assert_eq!(inspect_pre_300_backup(&app_dir), BackupState::Complete);
+
+    // (c) Undecryptable row count (1) must be surfaced in the takeover outcome/detail
+    //     and preserved on subsequent Done fast-path launches.
+    assert_eq!(out.undecryptable_rows, 1, "{out:?}");
+    assert!(
+        out.detail.contains("1") && out.detail.contains("undecryptable"),
+        "takeover detail must surface undecryptable row count (1): {out:?}"
+    );
+    let fast = run_takeover(&ctx).unwrap();
+    assert_eq!(fast.state, TakeoverState::Done);
+    assert!(!fast.migrated);
+    assert_eq!(fast.undecryptable_rows, 1);
+    assert!(fast.detail.contains("1") && fast.detail.contains("undecryptable"));
+}
+
+#[test]
+fn r4_f4_pure_wrong_key_refused_before_stop_with_files_untouched() {
+    use cashpilot_desktop_runtime::client_id::ClientIdentity;
+    use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey, encrypt_column_value};
+    use cashpilot_desktop_runtime::takeover::{
+        CallerRole, Clock, HelperRegistrar, ObservedProcessRole, ProcIdentity, ProcProbe,
+        ProcessTable, RewriteResult, StopSignal, TakeoverContext, TakeoverState,
+        run as run_takeover,
+    };
+    use cashpilot_store_desktop::{DATABASE_NAME, Store};
+    use sha2::{Digest, Sha256};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    struct StaticClock;
+    impl Clock for StaticClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-15T00:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_700_000_000_000
+        }
+        fn sleep(&self, _dur: Duration) {}
+    }
+
+    struct RecordingProcs {
+        signals: AtomicUsize,
+    }
+    impl ProcessTable for RecordingProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![4242])
+        }
+        fn probe(&self, pid: u32) -> ProcProbe {
+            if pid == 4242 {
+                ProcProbe::Alive(ProcIdentity {
+                    exe_path: "/opt/cashpilot/cashpilot-desktop".to_owned(),
+                    start_time_ms: 100,
+                    role: ObservedProcessRole::Daemon,
+                })
+            } else {
+                ProcProbe::Gone
+            }
+        }
+        fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
+            self.signals.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    struct NoopReg;
+    impl HelperRegistrar for NoopReg {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn rewrite_in_place(
+            &self,
+            _: &str,
+            _: &[String],
+            _: bool,
+        ) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Unchanged)
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let app_dir = tmp.path().join("CashPilot");
+    let data_dir = app_dir.join("data");
+    fs::create_dir_all(&data_dir).unwrap();
+    let cfg_path = app_dir.join("config.json");
+    fs::write(
+        &cfg_path,
+        r#"{"firstRunComplete":true,"mode":"standalone","timezone":"UTC"}"#,
+    )
+    .unwrap();
+
+    let data_key = MasterKey::generate().unwrap();
+    let wrong_key = MasterKey::generate().unwrap();
+    let ct1 = encrypt_column_value(
+        &data_key,
+        EncryptedColumn::CredentialsValue,
+        format!("secret-a-{}", std::process::id()).as_bytes(),
+    )
+    .unwrap();
+    let ct2 = encrypt_column_value(
+        &data_key,
+        EncryptedColumn::CredentialsValue,
+        format!("secret-b-{}", std::process::id()).as_bytes(),
+    )
+    .unwrap();
+
+    let store = Store::open(&data_dir).unwrap();
+    store
+        .connection()
+        .execute(
+            "INSERT INTO credentials (slug, value, updated_at) VALUES ('svc-a', ?1, '2026-01-01')",
+            [&ct1],
+        )
+        .unwrap();
+    store
+        .connection()
+        .execute(
+            "INSERT INTO credentials (slug, value, updated_at) VALUES ('svc-b', ?1, '2026-01-02')",
+            [&ct2],
+        )
+        .unwrap();
+    drop(store);
+
+    let bdir = app_dir.join("backups").join("pre-3.0.0");
+    fs::create_dir_all(&bdir).unwrap();
+    let cfg_bytes_before = fs::read(&cfg_path).unwrap();
+    let db_bytes_before = fs::read(data_dir.join(DATABASE_NAME)).unwrap();
+    fs::write(bdir.join("config.json"), &cfg_bytes_before).unwrap();
+    let cfg_hash = format!("{:x}", Sha256::digest(&cfg_bytes_before));
+    fs::write(
+        bdir.join("manifest.json"),
+        format!(
+            r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
+        ),
+    )
+    .unwrap();
+
+    let env = BTreeMap::new();
+    let kc = MemKeychain::with_entry(
+        KEYRING_SERVICE,
+        ACCOUNT_MASTER_KEY,
+        &wrong_key.to_base64(),
+    );
+    let clock = StaticClock;
+    let procs = RecordingProcs {
+        signals: AtomicUsize::new(0),
+    };
+    let reg = NoopReg;
+    let ctx = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        &app_dir,
+        None,
+        &env,
+        9301,
+        None,
+        "/opt/cashpilot/cashpilot-desktop",
+        500,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+
+    let out = run_takeover(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "key_unreadable");
+    assert_eq!(
+        procs.signals.load(Ordering::SeqCst),
+        0,
+        "pure wrong key must refuse before signalling any process"
+    );
+    assert_eq!(fs::read(&cfg_path).unwrap(), cfg_bytes_before);
+    assert_eq!(fs::read(data_dir.join(DATABASE_NAME)).unwrap(), db_bytes_before);
+    assert!(
+        !ClientIdentity::file_path(&app_dir).exists(),
+        "pure wrong key refusal must not create data/.client_id"
+    );
+}

@@ -2043,6 +2043,7 @@ fn f05_daemon_refusal_backs_off_without_rapid_restart_storm() {
                     registration: RegistrationStatus::Unchanged,
                     migrated: false,
                     stopped_pids: Vec::new(),
+                    undecryptable_rows: 0,
                 })
             } else {
                 Ok(takeover::TakeoverOutcome {
@@ -2052,6 +2053,7 @@ fn f05_daemon_refusal_backs_off_without_rapid_restart_storm() {
                     registration: RegistrationStatus::Rewritten,
                     migrated: true,
                     stopped_pids: Vec::new(),
+                    undecryptable_rows: 0,
                 })
             }
         },

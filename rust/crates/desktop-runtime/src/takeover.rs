@@ -91,6 +91,10 @@ pub struct DataGeneration {
     pub config_present: bool,
 }
 
+fn is_zero_usize(v: &usize) -> bool {
+    *v == 0
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TakeoverRecord {
@@ -106,6 +110,10 @@ pub struct TakeoverRecord {
     /// Data generation bound to `Done` so restored/rolled-back installs re-run preflight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generation: Option<DataGeneration>,
+    /// Count of encrypted rows that could not be decrypted with the active master key
+    /// and were preserved verbatim (F4).
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub undecryptable_rows: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,6 +124,8 @@ pub struct TakeoverOutcome {
     pub registration: RegistrationStatus,
     pub migrated: bool,
     pub stopped_pids: Vec<u32>,
+    /// Number of undecryptable encrypted rows preserved verbatim during takeover (F4).
+    pub undecryptable_rows: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -870,6 +880,7 @@ fn verify_registration_when_done_locked(
             registration: RegistrationStatus::Unchanged,
             migrated: false,
             stopped_pids: Vec::new(),
+            undecryptable_rows: prev.undecryptable_rows,
         });
     }
 
@@ -920,6 +931,7 @@ fn verify_registration_when_done(
         registration: reg_status,
         migrated: false,
         stopped_pids: Vec::new(),
+        undecryptable_rows: prev.undecryptable_rows,
     })
 }
 
@@ -937,6 +949,7 @@ fn refuse(
         at_ms: Some(ctx.clock.now_ms()),
         registration: RegistrationStatus::Unchanged,
         generation: None,
+        undecryptable_rows: 0,
     };
     write_takeover_record(ctx.app_dir, &rec)?;
     Ok(TakeoverOutcome {
@@ -946,6 +959,7 @@ fn refuse(
         registration: RegistrationStatus::Unchanged,
         migrated: false,
         stopped_pids,
+        undecryptable_rows: 0,
     })
 }
 
@@ -1032,6 +1046,7 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             registration: RegistrationStatus::Unchanged,
             migrated: false,
             stopped_pids: Vec::new(),
+            undecryptable_rows: 0,
         });
     }
 
@@ -1109,6 +1124,7 @@ fn wait_for_lock_holder(
                             registration: rec.registration,
                             migrated: false,
                             stopped_pids: Vec::new(),
+                            undecryptable_rows: rec.undecryptable_rows,
                         }),
                     };
                 }
@@ -1120,6 +1136,7 @@ fn wait_for_lock_holder(
                         registration: rec.registration,
                         migrated: false,
                         stopped_pids: Vec::new(),
+                        undecryptable_rows: 0,
                     });
                 }
                 TakeoverState::Pending => {}
@@ -1148,6 +1165,7 @@ fn wait_for_lock_holder(
                 registration: RegistrationStatus::Unchanged,
                 migrated: false,
                 stopped_pids: Vec::new(),
+                undecryptable_rows: 0,
             });
         }
         ctx.clock.sleep(ctx.poll_interval);
@@ -1177,6 +1195,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             at_ms: Some(ctx.clock.now_ms()),
             registration: RegistrationStatus::Unchanged,
             generation: Some(capture_data_generation(ctx.app_dir, true)),
+            undecryptable_rows: 0,
         };
         write_takeover_record(ctx.app_dir, &rec)?;
         return Ok(TakeoverOutcome {
@@ -1186,6 +1205,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             registration: RegistrationStatus::Unchanged,
             migrated: false,
             stopped_pids: Vec::new(),
+            undecryptable_rows: 0,
         });
     }
 
@@ -1201,6 +1221,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             at_ms: Some(ctx.clock.now_ms()),
             registration: RegistrationStatus::Unchanged,
             generation: None,
+            undecryptable_rows: 0,
         },
     )?;
 
@@ -1252,13 +1273,16 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     };
 
     // Step 7: Migrate under lock (idempotent).
-    if let Err(err) = step_migrate(ctx) {
-        #[cfg(any(test, feature = "fault-injection"))]
-        if ctx.fault == TakeoverFault::AfterMigrate {
-            return Err(err);
+    let undecryptable_rows = match step_migrate(ctx) {
+        Ok(count) => count,
+        Err(err) => {
+            #[cfg(any(test, feature = "fault-injection"))]
+            if ctx.fault == TakeoverFault::AfterMigrate {
+                return Err(err);
+            }
+            return refuse(ctx, "migration_failed", err, stopped_pids);
         }
-        return refuse(ctx, "migration_failed", err, stopped_pids);
-    }
+    };
 
     // Step 8: Rewrite registration on disk without stopping/restarting the job.
     let registration = match step_rewrite_registration(ctx) {
@@ -1273,14 +1297,20 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     };
 
     // Step 9: Done.
+    let detail = if undecryptable_rows > 0 {
+        format!("preserved {undecryptable_rows} undecryptable row(s) verbatim")
+    } else {
+        String::new()
+    };
     let done_rec = TakeoverRecord {
         state: TakeoverState::Done,
         reason: "ok".to_owned(),
-        detail: String::new(),
+        detail,
         at: ctx.clock.now_rfc3339(),
         at_ms: Some(ctx.clock.now_ms()),
         registration,
         generation: Some(capture_data_generation(ctx.app_dir, false)),
+        undecryptable_rows,
     };
     write_takeover_record(ctx.app_dir, &done_rec)?;
 
@@ -1291,6 +1321,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         registration,
         migrated: true,
         stopped_pids,
+        undecryptable_rows,
     })
 }
 
@@ -1731,7 +1762,7 @@ fn step_stop_old_helpers(
     Ok(stopped_pids)
 }
 
-fn step_migrate(ctx: &TakeoverContext<'_>) -> Result<(), String> {
+fn step_migrate(ctx: &TakeoverContext<'_>) -> Result<usize, String> {
     #[cfg(any(test, feature = "fault-injection"))]
     let fault = match ctx.fault {
         TakeoverFault::DuringSchemaStep => FaultPoint::DuringSchemaStep,
@@ -1742,7 +1773,7 @@ fn step_migrate(ctx: &TakeoverContext<'_>) -> Result<(), String> {
     };
     // Delegate to the single migration routine under `.takeover.lock` (#54).
     // Backup was already verified in Step 5 before stopping old helpers.
-    let _ = run_migration_locked(MigrationParams {
+    let out = run_migration_locked(MigrationParams {
         app_dir: ctx.app_dir,
         env: ctx.env,
         keychain: ctx.keychain,
@@ -1756,7 +1787,7 @@ fn step_migrate(ctx: &TakeoverContext<'_>) -> Result<(), String> {
         return Err("fault injected after Step 7 (Migrate)".to_owned());
     }
 
-    Ok(())
+    Ok(out.undecryptable_rows)
 }
 
 fn step_rewrite_registration(ctx: &TakeoverContext<'_>) -> Result<RegistrationStatus, String> {

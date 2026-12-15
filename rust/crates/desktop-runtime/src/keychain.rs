@@ -420,6 +420,75 @@ pub fn collect_ciphertext_samples(
     Ok(samples)
 }
 
+/// Count all non-empty ciphertext values across SQLite (`ENCRYPTED_COLUMNS`) and
+/// `<appDir>/native/state.json` (`envEnc`) that cannot be decrypted with `key`.
+///
+/// Strictly read-only: never modifies, deletes, or re-encrypts any row.
+pub fn count_undecryptable_ciphertexts(
+    key: &MasterKey,
+    db: Option<&Connection>,
+    app_dir: &Path,
+) -> Result<usize, String> {
+    let mut undecryptable = 0usize;
+    if let Some(conn) = db {
+        for &col in ENCRYPTED_COLUMNS {
+            let table = col.table();
+            let column = col.column();
+            let table_exists: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+                    [table],
+                    |row| row.get(0),
+                )
+                .map_err(|e| e.to_string())?;
+            if !table_exists {
+                continue;
+            }
+            let col_exists: bool = conn
+                .query_row(
+                    &format!(
+                        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table}') WHERE name='{column}')"
+                    ),
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(|e| e.to_string())?;
+            if !col_exists {
+                continue;
+            }
+            let mut stmt = conn
+                .prepare(&format!(
+                    "SELECT {column} FROM {table} WHERE {column} IS NOT NULL AND trim({column}) != ''"
+                ))
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(|e| e.to_string())?;
+            for val in rows.flatten() {
+                if key.decrypt(&val).is_err() {
+                    undecryptable += 1;
+                }
+            }
+        }
+    }
+    match crate::crypto::load_native_registry(app_dir) {
+        Ok(Some(reg)) => {
+            for entry in reg.entries.values() {
+                if let Some(enc) = entry.env_enc.as_deref()
+                    && !enc.trim().is_empty()
+                    && key.decrypt(enc).is_err()
+                {
+                    undecryptable += 1;
+                }
+            }
+        }
+        Ok(None) => {}
+        Err(err) if err.starts_with("failed to parse native/state.json:") => {}
+        Err(err) => return Err(err),
+    }
+    Ok(undecryptable)
+}
+
 /// Return the first non-empty ciphertext across SQLite (`ENCRYPTED_COLUMNS`)
 /// and `<appDir>/native/state.json` (`envEnc`).
 pub fn first_ciphertext_sample(
