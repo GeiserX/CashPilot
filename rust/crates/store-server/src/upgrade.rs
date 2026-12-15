@@ -146,7 +146,7 @@ pub fn upgrade_to_v4_with_fault(
     )
 }
 
-fn check_v4_version(db: &Connection) -> Result<i32, MigrationError> {
+pub(crate) fn check_v4_version(db: &Connection) -> Result<i32, MigrationError> {
     let version: i32 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if !(0..=SCHEMA_VERSION).contains(&version) {
         return Err(MigrationError::UnsupportedVersion(version));
@@ -154,17 +154,24 @@ fn check_v4_version(db: &Connection) -> Result<i32, MigrationError> {
     Ok(version)
 }
 
-/// Validate that an existing database has the CashPilot server layout before mutating
-/// journal mode or running any DDL. Empty databases are permitted only when `allow_empty`
-/// is true (`upgrade_to_v4`); `upgrade_existing_to_v4` rejects empty or unrelated databases.
-fn validate_cashpilot_layout(db: &Connection, allow_empty: bool) -> Result<(), MigrationError> {
-    let user_tables: HashSet<String> = db
-        .prepare(
-            "SELECT name FROM main.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
-        )?
-        .query_map([], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
-    if user_tables.is_empty() {
+/// Validate that an existing database has a supported historical CashPilot server layout before
+/// mutating journal mode, generating a key, or running any DDL.
+///
+/// - Empty-database creation (`allow_empty == true`) requires a genuinely empty user schema
+///   (zero user tables, views, indexes, or triggers, escaping `_` in `sqlite\_%`).
+/// - Non-empty databases must have typed primary-keyed `earnings` and `config` tables plus
+///   independent CashPilot server markers (`deployments` and `workers`/`workers_new`), compatible
+///   index ownership, and compatible pre-existing v22 constraints/triggers.
+pub(crate) fn validate_cashpilot_layout(
+    db: &Connection,
+    allow_empty: bool,
+) -> Result<(), MigrationError> {
+    let user_objects: i64 = db.query_row(
+        "SELECT COUNT(*) FROM main.sqlite_master WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
+        [],
+        |row| row.get(0),
+    )?;
+    if user_objects == 0 {
         if allow_empty {
             return Ok(());
         }
@@ -172,23 +179,163 @@ fn validate_cashpilot_layout(db: &Connection, allow_empty: bool) -> Result<(), M
             "database is empty and does not contain CashPilot tables",
         ));
     }
-    if !user_tables.contains("earnings") || !user_tables.contains("config") {
+
+    let user_tables: HashSet<String> = db
+        .prepare(
+            "SELECT name FROM main.sqlite_master
+             WHERE type='table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
+        )?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+
+    if !user_tables.contains("earnings")
+        || !user_tables.contains("config")
+        || !user_tables.contains("deployments")
+        || (!user_tables.contains("workers") && !user_tables.contains("workers_new"))
+    {
         return Err(MigrationError::IncompatibleSchema(
             "database does not have the CashPilot server layout",
         ));
     }
-    let earnings_cols = columns(db, "earnings")?;
-    let has_earnings_core = ["id", "platform", "date", "balance"]
-        .iter()
-        .all(|col| earnings_cols.contains(*col));
-    let config_cols = columns(db, "config")?;
-    let has_config_core = ["key", "value"]
-        .iter()
-        .all(|col| config_cols.contains(*col));
-    if !has_earnings_core || !has_config_core {
+
+    let earnings_valid: bool = db.query_row(
+        "SELECT (SELECT count(*) FROM pragma_table_info('earnings','main')
+                 WHERE (name='id' AND UPPER(type)='INTEGER' AND pk=1)
+                    OR (name='platform' AND UPPER(type)='TEXT' AND [notnull]=1)
+                    OR (name='balance' AND UPPER(type)='REAL' AND [notnull]=1)
+                    OR (name='currency' AND UPPER(type)='TEXT' AND [notnull]=1)
+                    OR (name='date' AND UPPER(type)='TEXT' AND [notnull]=1)
+                    OR (name='created_at' AND UPPER(type)='TEXT')) = 6",
+        [],
+        |row| row.get(0),
+    )?;
+    let config_valid: bool = db.query_row(
+        "SELECT (SELECT count(*) FROM pragma_table_info('config','main')
+                 WHERE (name='key' AND UPPER(type)='TEXT' AND pk=1)
+                    OR (name='value' AND UPPER(type)='TEXT' AND [notnull]=1)) = 2",
+        [],
+        |row| row.get(0),
+    )?;
+    let deployments_valid: bool = db.query_row(
+        "SELECT (SELECT count(*) FROM pragma_table_info('deployments','main')
+                 WHERE (name='slug' AND UPPER(type)='TEXT' AND pk=1)
+                    OR (name='container_id' AND UPPER(type)='TEXT')
+                    OR (name='status' AND UPPER(type)='TEXT')) = 3",
+        [],
+        |row| row.get(0),
+    )?;
+    let workers_valid: bool = if user_tables.contains("workers") {
+        db.query_row(
+            "SELECT (SELECT count(*) FROM pragma_table_info('workers','main')
+                     WHERE (name='id' AND UPPER(type)='INTEGER' AND pk=1)
+                        OR (name='name' AND UPPER(type)='TEXT')
+                        OR (name='url' AND UPPER(type)='TEXT')) = 3",
+            [],
+            |row| row.get(0),
+        )?
+    } else {
+        true
+    };
+    if !earnings_valid || !config_valid || !deployments_valid || !workers_valid {
         return Err(MigrationError::IncompatibleSchema(
             "database does not have the CashPilot server layout",
         ));
+    }
+
+    // Check pre-existing v22 constraints & ownership before any journal mode change.
+    check_earnings_index_ownership(db)?;
+    validate_existing_account_column(db)?;
+    if user_tables.contains("source_accounts") {
+        validate_source_accounts_table(db)?;
+    }
+    validate_existing_v22_triggers(db)?;
+
+    Ok(())
+}
+
+fn check_earnings_index_ownership(db: &Connection) -> Result<(), MigrationError> {
+    let conflict: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM main.sqlite_master WHERE type='index'
+             AND name COLLATE NOCASE IN ('idx_earnings_platform_date','idx_earnings_platform_source_date')
+             AND tbl_name <> 'earnings')",
+        [],
+        |row| row.get(0),
+    )?;
+    if conflict {
+        return Err(MigrationError::IncompatibleSchema(
+            "earnings index name belongs to another table",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_existing_account_column(db: &Connection) -> Result<(), MigrationError> {
+    let valid: Option<bool> = db
+        .query_row(
+            "SELECT UPPER(type)='TEXT' AND [notnull]=1 AND dflt_value IS quote('') AND hidden=0
+             FROM pragma_table_xinfo('earnings','main') WHERE name='account_id'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if valid == Some(false) {
+        return Err(MigrationError::IncompatibleSchema(
+            "earnings.account_id has incompatible type, nullability, or default",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_source_accounts_table(db: &Connection) -> Result<(), MigrationError> {
+    let cols_ok: bool = db.query_row(
+        "SELECT (SELECT count(*) FROM pragma_table_info('source_accounts','main')
+                 WHERE (name='id' AND UPPER(type)='TEXT' AND pk=1)
+                    OR (name IN ('platform','source','account_id') AND UPPER(type)='TEXT' AND [notnull]=1)
+                    OR (name='retired' AND UPPER(type)='INTEGER' AND [notnull]=1)) = 5",
+        [],
+        |row| row.get(0),
+    )?;
+    let has_unique_triple: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_index_list('source_accounts','main') il
+             WHERE il.[unique]=1 AND il.partial=0
+               AND (SELECT count(*)=3 AND min(coll='BINARY' AND [desc]=0 AND
+                         name IS CASE seqno WHEN 0 THEN 'platform'
+                                           WHEN 1 THEN 'source'
+                                           WHEN 2 THEN 'account_id' END)
+                    FROM pragma_index_xinfo(il.name,'main')
+                    WHERE [key]=1))",
+        [],
+        |row| row.get(0),
+    )?;
+    if !cols_ok || !has_unique_triple {
+        return Err(MigrationError::IncompatibleSchema(
+            "source_accounts is missing required columns or UNIQUE(platform, source, account_id)",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_existing_v22_triggers(db: &Connection) -> Result<(), MigrationError> {
+    for &(name, expected_table, body) in V22_TRIGGERS {
+        let existing: Option<(String, Option<String>)> = db
+            .query_row(
+                "SELECT tbl_name, sql FROM main.sqlite_master
+                 WHERE type='trigger' AND name=?1 COLLATE NOCASE",
+                [name],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if let Some((tbl_name, sql_opt)) = existing {
+            let expected_sql = format!("CREATE TRIGGER {name} {body}");
+            let sql_matches = sql_opt
+                .as_deref()
+                .is_some_and(|sql| sql.split_whitespace().eq(expected_sql.split_whitespace()));
+            if !tbl_name.eq_ignore_ascii_case(expected_table) || !sql_matches {
+                return Err(MigrationError::IncompatibleSchema(
+                    "existing account trigger has unexpected target or definition",
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -216,7 +363,12 @@ fn upgrade_to_v4_inner(
     if pages == 0 {
         db.execute_batch("PRAGMA auto_vacuum=INCREMENTAL;")?;
     }
-    db.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))?;
+    let journal_mode: String = db.query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))?;
+    if journal_mode.eq_ignore_ascii_case("off") {
+        return Err(MigrationError::IncompatibleSchema(
+            "SQLite rollback requires journaling",
+        ));
+    }
     db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL;")?;
 
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -334,24 +486,6 @@ pub(crate) fn upgrade_in_tx(
     if registered > 0 {
         applied.push(format!("v22.register_source_accounts({registered})"));
     }
-    // CR-12: Verify every earnings stream is now registered before stamping v23 (catches silent
-    // `BEFORE INSERT` trigger skips while preserving valid zero-insert retries).
-    let unregistered: i64 = tx.query_row(
-        "SELECT COUNT(*) FROM (
-             SELECT DISTINCT e.platform, e.source, e.account_id FROM earnings e
-             WHERE NOT EXISTS (
-                 SELECT 1 FROM source_accounts a
-                 WHERE a.platform = e.platform
-                   AND a.source = e.source
-                   AND a.account_id = e.account_id
-             )
-         )",
-        [],
-        |r| r.get(0),
-    )?;
-    if unregistered > 0 {
-        return Err(MigrationError::IncompleteAccountRegistration(unregistered));
-    }
 
     // 4. v23 (4.0) migrations table (records what ran, gates nothing)
     let had_migrations = tables.contains("migrations");
@@ -373,6 +507,39 @@ pub(crate) fn upgrade_in_tx(
     // Record every applied step; a clean no-op retry writes zero rows.
     for step in &applied {
         tx.execute("INSERT INTO migrations (name) VALUES (?1)", [step])?;
+    }
+
+    // CR-12 / A22-7: Verify every earnings stream is registered AFTER the last mutating step
+    // (catches both `BEFORE INSERT` trigger skips and late config-delete triggers), and reject
+    // any foreign triggers on `source_accounts` that could suppress future registrations.
+    let unregistered: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM (
+             SELECT DISTINCT e.platform, e.source, e.account_id FROM earnings e
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM source_accounts a
+                 WHERE a.platform = e.platform
+                   AND a.source = e.source
+                   AND a.account_id = e.account_id
+             )
+         )",
+        [],
+        |r| r.get(0),
+    )?;
+    if unregistered > 0 {
+        return Err(MigrationError::IncompleteAccountRegistration(unregistered));
+    }
+    let has_registry_trigger: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM main.sqlite_master
+                       WHERE type='trigger' AND tbl_name='source_accounts')
+             OR EXISTS(SELECT 1 FROM temp.sqlite_master
+                       WHERE type='trigger' AND tbl_name='source_accounts')",
+        [],
+        |row| row.get(0),
+    )?;
+    if has_registry_trigger {
+        return Err(MigrationError::IncompatibleSchema(
+            "unexpected trigger on source_accounts",
+        ));
     }
 
     if previous != SCHEMA_VERSION {
@@ -422,61 +589,68 @@ fn ensure_v22_triggers(tx: &Connection, applied: &mut Vec<String>) -> Result<(),
     Ok(())
 }
 
-/// CR #14 / R1-M3 / R1-N14: Validate index ownership, uniqueness, non-partiality, key column
-/// order, BINARY collation, and ascending direction via `pragma_index_xinfo`. Reject a name
-/// collision on another table; repair noncanonical `earnings` indexes inside the transaction.
+/// CR #14 / R1-M3 / R1-N14 / A22-5 / A22-6: Validate ownership of both earnings index names
+/// case-insensitively, drop any case-variant legacy `idx_earnings_platform_date` owned by
+/// `earnings`, verify canonical BINARY 4-column index via `pragma_index_xinfo`, rebuild if
+/// needed, and re-verify after rebuild so column-level non-BINARY collations cannot slip through.
 fn ensure_v22_earnings_index(
     tx: &Connection,
     applied: &mut Vec<String>,
 ) -> Result<(), MigrationError> {
-    let foreign_index: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM main.sqlite_master WHERE type='index'
-             AND name COLLATE NOCASE = 'idx_earnings_platform_source_date'
-             AND tbl_name <> 'earnings')",
-        [],
-        |row| row.get(0),
-    )?;
-    if foreign_index {
-        return Err(MigrationError::IncompatibleSchema(
-            "idx_earnings_platform_source_date belongs to another table",
-        ));
-    }
+    check_earnings_index_ownership(tx)?;
 
-    let mut has_legacy_index_on_earnings = false;
-    {
-        let mut stmt = tx.prepare("PRAGMA index_list(earnings)")?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let name: String = row.get(1)?;
-            if name == "idx_earnings_platform_date" {
-                has_legacy_index_on_earnings = true;
-            }
-        }
-    }
-    // CR-14: Drop legacy `idx_earnings_platform_date` whenever it belongs to `earnings`,
-    // independently of whether the 4-column replacement index is already valid.
-    if has_legacy_index_on_earnings {
-        tx.execute_batch("DROP INDEX IF EXISTS main.idx_earnings_platform_date;")?;
+    let legacy_names: Vec<String> = tx
+        .prepare(
+            "SELECT name FROM main.sqlite_master
+             WHERE type='index'
+               AND tbl_name = 'earnings'
+               AND name COLLATE NOCASE = 'idx_earnings_platform_date'",
+        )?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for legacy_name in legacy_names {
+        let quoted = format!("\"{}\"", legacy_name.replace('"', "\"\""));
+        tx.execute_batch(&format!("DROP INDEX IF EXISTS main.{quoted};"))?;
         applied.push("v22.drop_idx_earnings_platform_date".to_owned());
     }
 
-    let current: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_index_list('earnings','main')
-            WHERE name='idx_earnings_platform_source_date' AND [unique]=1 AND partial=0
-              AND (SELECT count(*)=4 AND min(coll='BINARY' AND [desc]=0 AND
-                        name IS CASE seqno WHEN 0 THEN 'platform' WHEN 1 THEN 'source'
-                                          WHEN 2 THEN 'account_id' WHEN 3 THEN 'date' END)
-                   FROM pragma_index_xinfo('idx_earnings_platform_source_date','main')
-                   WHERE [key]=1))",
-        [],
-        |row| row.get(0),
-    )?;
-    if !current {
+    let is_canonical = |conn: &Connection| -> rusqlite::Result<bool> {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_index_list('earnings','main')
+                WHERE name='idx_earnings_platform_source_date' AND [unique]=1 AND partial=0
+                  AND (SELECT count(*)=4 AND min(coll='BINARY' AND [desc]=0 AND
+                            name IS CASE seqno WHEN 0 THEN 'platform' WHEN 1 THEN 'source'
+                                              WHEN 2 THEN 'account_id' WHEN 3 THEN 'date' END)
+                       FROM pragma_index_xinfo('idx_earnings_platform_source_date','main')
+                       WHERE [key]=1))",
+            [],
+            |row| row.get(0),
+        )
+    };
+
+    if !is_canonical(tx)? {
+        let existing_names: Vec<String> = tx
+            .prepare(
+                "SELECT name FROM main.sqlite_master
+                 WHERE type='index'
+                   AND tbl_name = 'earnings'
+                   AND name COLLATE NOCASE = 'idx_earnings_platform_source_date'",
+            )?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for idx_name in existing_names {
+            let quoted = format!("\"{}\"", idx_name.replace('"', "\"\""));
+            tx.execute_batch(&format!("DROP INDEX IF EXISTS main.{quoted};"))?;
+        }
         tx.execute_batch(
-            "DROP INDEX IF EXISTS main.idx_earnings_platform_source_date;
-             CREATE UNIQUE INDEX main.idx_earnings_platform_source_date
+            "CREATE UNIQUE INDEX main.idx_earnings_platform_source_date
                  ON earnings(platform, source, account_id, date);",
         )?;
+        if !is_canonical(tx)? {
+            return Err(MigrationError::IncompatibleSchema(
+                "earnings key columns do not use BINARY collation",
+            ));
+        }
         applied.push("v22.idx_earnings_platform_source_date".to_owned());
     }
     Ok(())

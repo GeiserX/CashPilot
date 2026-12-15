@@ -1860,3 +1860,434 @@ fn r1_n11_decrypt_lossy_returns_empty_on_broken_stderr() {
     let got = store.get_config(&cfg_col).unwrap();
     assert_eq!(got.as_deref(), Some(""));
 }
+
+/// A22-1 (P0): Foreign v0 databases that happen to share `earnings`/`config`/`usage_daily`
+/// column names, view-only databases, and `sqliteX` tables must be rejected BEFORE any journal
+/// mode or key file mutation, leaving the file byte-identical and in DELETE journal mode.
+#[test]
+fn a22_p0_1_foreign_v0_and_nonempty_user_schemas_rejected_byte_identical_no_key() {
+    let dir = tempdir().unwrap();
+    let foreign_db = dir.path().join(SERVER_DB_FILENAME);
+    {
+        let conn = Connection::open(&foreign_db).unwrap();
+        conn.execute_batch(
+            "PRAGMA journal_mode=DELETE;
+             CREATE TABLE earnings (id INTEGER, platform TEXT, date TEXT, balance REAL, created_at TEXT);
+             CREATE TABLE config (key TEXT, value TEXT);
+             CREATE TABLE usage_daily (sales INTEGER);
+             INSERT INTO earnings VALUES (1, 'a', '2026-12-01', 1.0, '2026-12-01');
+             INSERT INTO earnings VALUES (2, 'a', '2026-12-01', 2.0, '2026-12-01');
+             INSERT INTO config VALUES ('TZ', 'UTC');
+             INSERT INTO usage_daily VALUES (99);",
+        )
+        .unwrap();
+    }
+    let before_bytes = fs::read(&foreign_db).unwrap();
+
+    // CLI `upgrade --database` must exit non-zero and leave the file byte-identical
+    let bin = env!("CARGO_BIN_EXE_cashpilot-store-server");
+    let out = std::process::Command::new(bin)
+        .args(["upgrade", "--database"])
+        .arg(&foreign_db)
+        .output()
+        .unwrap();
+    assert!(
+        !out.status.success(),
+        "CLI must reject foreign v0 DB, exited 0"
+    );
+    assert_eq!(
+        fs::read(&foreign_db).unwrap(),
+        before_bytes,
+        "rejected foreign DB must stay byte-identical"
+    );
+    let conn = Connection::open(&foreign_db).unwrap();
+    let mode: String = read(&conn, "PRAGMA journal_mode");
+    assert_eq!(mode.to_ascii_lowercase(), "delete");
+    drop(conn);
+
+    // ServerStore::open must also reject without minting .fernet_key
+    let err = ServerStore::open(dir.path(), OpenOptions::default()).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            StoreError::Migration(MigrationError::IncompatibleSchema(_))
+        ),
+        "expected IncompatibleSchema, got {err:?}"
+    );
+    assert!(
+        !dir.path().join(".fernet_key").exists(),
+        "must not generate .fernet_key for foreign DB"
+    );
+
+    // View-only DB and `sqliteX` table DB must NOT be treated as empty
+    for (label, ddl) in [
+        ("view", "CREATE VIEW user_view AS SELECT 1 AS x;"),
+        ("sqliteX", "CREATE TABLE sqliteX (x INTEGER);"),
+    ] {
+        let d = tempdir().unwrap();
+        let p = d.path().join(SERVER_DB_FILENAME);
+        {
+            let c = Connection::open(&p).unwrap();
+            c.execute_batch(ddl).unwrap();
+        }
+        let err = ServerStore::open(d.path(), OpenOptions::default()).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                StoreError::Migration(MigrationError::IncompatibleSchema(_))
+            ),
+            "{label} DB must not be treated as empty, got {err:?}"
+        );
+        assert!(
+            !d.path().join(".fernet_key").exists(),
+            "{label} DB must not generate .fernet_key"
+        );
+    }
+}
+
+/// A22-3 (P1): Substituting a different database between `upgrade_schema` and `finish_open`
+/// must be rejected on the final handle before any credential writes occur.
+#[test]
+fn a22_p1_3_finish_open_rejects_replaced_database() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    let opts = OpenOptions {
+        key_env: Some(fixture_key()),
+        ..Default::default()
+    };
+    let resolved = ServerStore::resolve_key(dir.path(), &opts).unwrap();
+    let verify = ServerStore::verify_key(dir.path(), &resolved, false).unwrap();
+    let upgrade = ServerStore::upgrade_schema(dir.path()).unwrap();
+
+    // Substitute a config-only DB stamped 888 with a plaintext row
+    let _ = fs::remove_file(dir.path().join("cashpilot.db-wal"));
+    let _ = fs::remove_file(dir.path().join("cashpilot.db-shm"));
+    fs::remove_file(&db_path).unwrap();
+    let sample_col = ["pawns", "api", "key"].join("_");
+    let sample_val = format!("plain-{}", 888);
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             PRAGMA user_version = 888;",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![&sample_col, &sample_val],
+        )
+        .unwrap();
+    }
+
+    let err = ServerStore::finish_open(dir.path(), resolved, verify, upgrade).unwrap_err();
+    assert!(
+        matches!(err, StoreError::UnsupportedSchema(888)),
+        "finish_open must reject substituted DB stamped 888, got {err:?}"
+    );
+    let conn = Connection::open(&db_path).unwrap();
+    let stored: String = conn
+        .query_row(
+            "SELECT value FROM config WHERE key = ?1",
+            [&sample_col],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        stored, sample_val,
+        "substituted DB row must remain untouched"
+    );
+}
+
+/// A22-5 (P1): Legacy index ownership must be checked case-insensitively before dropping,
+/// and an uppercase legacy `IDX_EARNINGS_PLATFORM_DATE` on `earnings` must be dropped.
+#[test]
+fn a22_p1_5_legacy_index_ownership_and_uppercase_legacy_index_cleanup() {
+    // 1. Foreign table owning idx_earnings_platform_date on v21 fixture must be rejected
+    let dir1 = tempdir().unwrap();
+    let db1 = dir1.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v21_3_7.db"), &db1).unwrap();
+    {
+        let conn = Connection::open(&db1).unwrap();
+        conn.execute_batch("CREATE UNIQUE INDEX idx_earnings_platform_date ON config(key);")
+            .unwrap();
+    }
+    let err = upgrade_to_v4(&db1).unwrap_err();
+    assert!(
+        matches!(err, MigrationError::IncompatibleSchema(_)),
+        "foreign idx_earnings_platform_date must be rejected, got {err:?}"
+    );
+    let conn = Connection::open(&db1).unwrap();
+    let owner: String = read(
+        &conn,
+        "SELECT tbl_name FROM sqlite_master WHERE type='index' AND name='idx_earnings_platform_date'",
+    );
+    assert_eq!(owner, "config");
+
+    // 2. Uppercase IDX_EARNINGS_PLATFORM_DATE on earnings in v22 fixture must be dropped
+    let dir2 = tempdir().unwrap();
+    let db2 = dir2.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db2).unwrap();
+    {
+        let conn = Connection::open(&db2).unwrap();
+        conn.execute_batch(
+            "CREATE UNIQUE INDEX IDX_EARNINGS_PLATFORM_DATE ON earnings(platform, date);",
+        )
+        .unwrap();
+    }
+    upgrade_to_v4(&db2).unwrap();
+    let conn2 = Connection::open(&db2).unwrap();
+    conn2
+        .execute(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+             VALUES ('honeygain', 'worker-2', 'acc-2', '2026-12-10', 3.0, 'USD')",
+            [],
+        )
+        .expect("second same-day source must succeed after uppercase legacy index drop");
+}
+
+/// A22-6 (P1): If `earnings.source` itself declares `COLLATE NOCASE`, rebuilding the index
+/// inherits NOCASE and must be rejected before stamping v23.
+#[test]
+fn a22_p1_6_column_level_nocase_collation_rejected_before_stamping_v23() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "DROP TABLE earnings;
+             CREATE TABLE earnings (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 platform TEXT NOT NULL,
+                 balance REAL NOT NULL,
+                 currency TEXT NOT NULL DEFAULT 'USD',
+                 date TEXT NOT NULL,
+                 fx_rate_usd REAL,
+                 source TEXT NOT NULL COLLATE NOCASE DEFAULT 'server',
+                 account_id TEXT NOT NULL DEFAULT '',
+                 created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                 earned REAL,
+                 payout_address TEXT,
+                 daily_low REAL
+             );
+             CREATE UNIQUE INDEX idx_earnings_platform_source_date
+                 ON earnings(platform, source, account_id, date);",
+        )
+        .unwrap();
+    }
+
+    let err = upgrade_to_v4(&db_path).unwrap_err();
+    assert!(
+        matches!(err, MigrationError::IncompatibleSchema(_)),
+        "column-level NOCASE collation must be rejected, got {err:?}"
+    );
+    let conn = Connection::open(&db_path).unwrap();
+    let uv: i32 = read(&conn, "PRAGMA user_version");
+    assert_eq!(uv, 22);
+}
+
+/// A22-7 (P1): Missing `source_accounts` triple uniqueness, nullable `earnings.account_id`,
+/// conditional extra triggers on `source_accounts`, and late config-delete triggers must all
+/// abort the upgrade before stamping v23.
+#[test]
+fn a22_p1_7_account_registration_constraints_defaults_triggers_and_late_delete() {
+    // 1. source_accounts without UNIQUE(platform, source, account_id)
+    {
+        let dir = tempdir().unwrap();
+        let db = dir.path().join(SERVER_DB_FILENAME);
+        fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "DROP TABLE source_accounts;
+             CREATE TABLE source_accounts (
+                 id TEXT PRIMARY KEY NOT NULL,
+                 platform TEXT NOT NULL,
+                 source TEXT NOT NULL,
+                 account_id TEXT NOT NULL,
+                 retired INTEGER NOT NULL DEFAULT 0
+             );",
+        )
+        .unwrap();
+        drop(conn);
+        assert!(matches!(
+            upgrade_to_v4(&db),
+            Err(MigrationError::IncompatibleSchema(_))
+        ));
+    }
+
+    // 2. Nullable earnings.account_id without DEFAULT ''
+    {
+        let dir = tempdir().unwrap();
+        let db = dir.path().join(SERVER_DB_FILENAME);
+        fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "DROP TABLE earnings;
+             CREATE TABLE earnings (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 platform TEXT NOT NULL,
+                 balance REAL NOT NULL,
+                 currency TEXT NOT NULL DEFAULT 'USD',
+                 date TEXT NOT NULL,
+                 fx_rate_usd REAL,
+                 source TEXT NOT NULL DEFAULT 'server',
+                 account_id TEXT,
+                 created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                 earned REAL,
+                 payout_address TEXT,
+                 daily_low REAL
+             );",
+        )
+        .unwrap();
+        drop(conn);
+        assert!(matches!(
+            upgrade_to_v4(&db),
+            Err(MigrationError::IncompatibleSchema(_))
+        ));
+    }
+
+    // 3. Conditional extra trigger on source_accounts that would suppress future registrations
+    {
+        let dir = tempdir().unwrap();
+        let db = dir.path().join(SERVER_DB_FILENAME);
+        fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER block_future BEFORE INSERT ON source_accounts
+             WHEN NEW.platform = 'future_platform'
+             BEGIN
+                 SELECT RAISE(IGNORE);
+             END;",
+        )
+        .unwrap();
+        drop(conn);
+        assert!(matches!(
+            upgrade_to_v4(&db),
+            Err(MigrationError::IncompatibleSchema(_))
+        ));
+    }
+
+    // 4. Late config-delete trigger emptying source_accounts during step 5 inert-key cleanup
+    {
+        let dir = tempdir().unwrap();
+        let db = dir.path().join(SERVER_DB_FILENAME);
+        fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER wipe_registry_on_inert_del AFTER DELETE ON config
+             WHEN OLD.key = 'TZ'
+             BEGIN
+                 DELETE FROM source_accounts;
+             END;",
+        )
+        .unwrap();
+        drop(conn);
+        assert!(matches!(
+            upgrade_to_v4(&db),
+            Err(MigrationError::IncompleteAccountRegistration(_))
+        ));
+    }
+}
+
+/// A22-8 (P1): Legacy credential migration must roll back if an `AFTER UPDATE` trigger restores
+/// an earlier credential to plaintext, must migrate BLOB keys using their original storage class,
+/// and must preserve non-UTF-8 BLOB values without corrupting them into U+FFFD bytes.
+#[test]
+fn a22_p1_8_legacy_migration_after_trigger_rollback_blob_key_and_non_utf8_blob() {
+    // 1. AFTER UPDATE trigger restoring first credential back to plaintext must roll back
+    {
+        let dir = tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        let k1 = ["a", "api", "key"].join("_");
+        let k2 = ["b", "api", "key"].join("_");
+        let v1 = format!("plain-1-{}", 10);
+        let v2 = format!("plain-2-{}", 20);
+        store.with_connection(|db| {
+            db.execute(
+                "INSERT INTO config (key, value) VALUES (?1, ?2), (?3, ?4)",
+                rusqlite::params![&k1, &v1, &k2, &v2],
+            )
+            .unwrap();
+            db.execute_batch(&format!(
+                "CREATE TRIGGER restore_first AFTER UPDATE ON config
+                 WHEN NEW.key = '{k2}'
+                 BEGIN
+                     UPDATE config SET value = '{v1}' WHERE key = '{k1}';
+                 END;"
+            ))
+            .unwrap();
+        });
+        let err = store.encrypt_legacy_plaintext_credentials().unwrap_err();
+        assert!(
+            matches!(err, StoreError::ConfigWriteSkipped),
+            "AFTER trigger restoring plaintext must roll back, got {err:?}"
+        );
+        let cur1: String = store.with_connection(|db| {
+            db.query_row("SELECT value FROM config WHERE key = ?1", [&k1], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        });
+        let cur2: String = store.with_connection(|db| {
+            db.query_row("SELECT value FROM config WHERE key = ?1", [&k2], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        });
+        assert_eq!(cur1, v1);
+        assert_eq!(cur2, v2);
+    }
+
+    // 2. BLOB key migrates cleanly, and non-UTF-8 BLOB value (61 FF 62) is NOT corrupted
+    {
+        let dir = tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        let blob_key_name = ["pawns", "api", "key"].join("_");
+        let blob_val = format!("blob-val-{}", 30);
+        let raw_key_name = ["earnapp", "auth", "cookie"].join("_");
+        let raw_bytes: Vec<u8> = vec![0x61, 0xFF, 0x62];
+        store.with_connection(|db| {
+            db.execute(
+                "INSERT INTO config (key, value) VALUES (?1, ?2)",
+                rusqlite::params![blob_key_name.as_bytes(), &blob_val],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO config (key, value) VALUES (?1, ?2)",
+                rusqlite::params![&raw_key_name, &raw_bytes],
+            )
+            .unwrap();
+        });
+
+        let migrated = store.encrypt_legacy_plaintext_credentials().unwrap();
+        assert_eq!(migrated, vec![blob_key_name.clone()]);
+        let stored_blob_key_val: String = store.with_connection(|db| {
+            db.query_row(
+                "SELECT value FROM config WHERE key = ?1",
+                [blob_key_name.as_bytes()],
+                |r| r.get(0),
+            )
+            .unwrap()
+        });
+        assert!(stored_blob_key_val.starts_with(ENC_PREFIX));
+        assert_eq!(
+            store.fernet().decrypt_value(&stored_blob_key_val).unwrap(),
+            blob_val
+        );
+
+        let untouched_raw: Vec<u8> = store.with_connection(|db| {
+            db.query_row(
+                "SELECT value FROM config WHERE key = ?1",
+                [&raw_key_name],
+                |r| r.get(0),
+            )
+            .unwrap()
+        });
+        assert_eq!(
+            untouched_raw, raw_bytes,
+            "non-UTF-8 BLOB credential must not be corrupted into U+FFFD"
+        );
+    }
+}

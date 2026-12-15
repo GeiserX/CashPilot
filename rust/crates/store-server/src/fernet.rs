@@ -20,10 +20,9 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use aes::Aes128;
-use base64::engine::DecodePaddingMode;
-use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, URL_SAFE};
-use base64::{Engine, alphabet};
-use cashpilot_config::secrets::read_key_file;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE;
+use cashpilot_config::secrets::{decode_fernet_base64, read_key_file};
 use cbc::cipher::block_padding::Pkcs7;
 use cbc::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
 use hmac::{Hmac, KeyInit, Mac};
@@ -45,14 +44,38 @@ const HMAC_LEN: usize = 32;
 const BLOCK_LEN: usize = 16;
 const MIN_TOKEN_BYTES: usize = 1 + TIMESTAMP_LEN + IV_LEN + BLOCK_LEN + HMAC_LEN;
 
-/// Python `cryptography.fernet.Fernet` key decoder: URL-safe base64, indifferent to `=` padding,
-/// and ignoring non-zero trailing bits in the 43rd character (32 bytes = 256 bits).
-const FERNET_KEY_DECODER: GeneralPurpose = GeneralPurpose::new(
-    &alphabet::URL_SAFE,
-    GeneralPurposeConfig::new()
-        .with_decode_padding_mode(DecodePaddingMode::Indifferent)
-        .with_decode_allow_trailing_bits(true),
-);
+#[cfg(unix)]
+pub(crate) type FileIdentity = (u64, u64);
+#[cfg(not(unix))]
+pub(crate) type FileIdentity = ();
+
+fn file_identity_no_follow(path: &Path) -> Option<FileIdentity> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some((meta.dev(), meta.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        Some(())
+    }
+}
+
+fn file_identity_follow(path: &Path) -> Option<FileIdentity> {
+    let meta = fs::metadata(path).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some((meta.dev(), meta.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        Some(())
+    }
+}
 
 /// Prefix written before Fernet tokens in the `config` table and `*_enc` / `*_encrypted` columns.
 pub const ENC_PREFIX: &str = "enc:";
@@ -280,26 +303,15 @@ impl FernetKey {
         })
     }
 
-    /// Parse a Fernet key, stripping ASCII whitespace (including interior line breaks),
-    /// normalizing standard Base64 `+`/`/` to URL-safe `-`/`_`, and accepting unpadded 43-char
-    /// keys or non-zero trailing bits to match Python `cryptography.fernet.Fernet` key decoding,
-    /// while requiring exactly 32 decoded bytes.
+    /// Parse a Fernet key using the shared `cashpilot_config::secrets::decode_fernet_base64`
+    /// normalization (matching Python `cryptography.fernet.Fernet` key decoding), while requiring
+    /// exactly 32 decoded bytes.
     pub fn from_base64(input: &str) -> Result<Self, FernetError> {
-        let compact: String = input
-            .chars()
-            .filter(|c| !c.is_ascii_whitespace())
-            .map(|c| match c {
-                '+' => '-',
-                '/' => '_',
-                other => other,
-            })
-            .collect();
-        if compact.is_empty() {
+        if input.trim().is_empty() {
             return Err(FernetError::InvalidKey("key is empty"));
         }
-        let decoded = FERNET_KEY_DECODER
-            .decode(compact.as_bytes())
-            .map_err(|_| FernetError::InvalidKey("invalid urlsafe base64"))?;
+        let decoded =
+            decode_fernet_base64(input).ok_or(FernetError::InvalidKey("invalid urlsafe base64"))?;
         if decoded.len() != 32 {
             return Err(FernetError::InvalidKey("must decode to 32 bytes"));
         }
@@ -354,10 +366,10 @@ impl FernetKey {
     }
 
     /// Decrypt a raw Fernet token (without `enc:` prefix). No TTL check, matching Python 3.x.
+    /// Uses Python-compatible Base64 decoding (whitespace, standard alphabet, padding tolerance)
+    /// while keeping version, constant-time HMAC-SHA256, and PKCS#7 verification strict.
     pub fn decrypt(&self, token: &str) -> Result<Vec<u8>, FernetError> {
-        let raw = URL_SAFE
-            .decode(token.as_bytes())
-            .map_err(|_| FernetError::InvalidToken)?;
+        let raw = decode_fernet_base64(token).ok_or(FernetError::InvalidToken)?;
         if raw.len() < MIN_TOKEN_BYTES || raw[0] != VERSION {
             return Err(FernetError::InvalidToken);
         }
@@ -413,6 +425,7 @@ pub struct ResolvedKey {
     pub data_key_path: PathBuf,
     pub external_file_path: Option<PathBuf>,
     pub(crate) env_key_matches: bool,
+    pub(crate) published_identity: Option<FileIdentity>,
 }
 
 impl fmt::Debug for ResolvedKey {
@@ -499,7 +512,9 @@ pub fn encryption_key_status(resolved: &ResolvedKey) -> EncryptionKeyStatus {
         && !has_leftover_tmp;
     let removable = (data_copy == DataKeyCopy::Same
         || (data_copy == DataKeyCopy::None && has_leftover_tmp))
-        && (file_outside || env_same);
+        && (file_outside
+            || env_same
+            || (reported_source == KeySource::Env && data_copy == DataKeyCopy::None));
     EncryptionKeyStatus {
         source: reported_source,
         file: if reported_source == KeySource::File {
@@ -517,17 +532,32 @@ pub fn encryption_key_status(resolved: &ResolvedKey) -> EncryptionKeyStatus {
 }
 
 /// Returns `true` if resolving `path` (following directory and file symlinks step by step)
-/// traverses `forbidden_entry`, or if resolution cannot be verified. Used so `remove_data_folder_key`
-/// never deletes `<data_dir>/.fernet_key` while `CASHPILOT_ENCRYPTION_KEY_FILE` still depends on it.
+/// traverses `forbidden_entry`, or if resolution cannot be verified. Compares filesystem
+/// identity of the parent directory and each traversed entry without following the final symlink
+/// so case aliases (e.g. `data/.FERNET_KEY` or `DaTa/.fernet_key` on case-insensitive APFS)
+/// are caught while independent external files remain removable.
 fn path_depends_on_entry(path: &Path, forbidden_entry: &Path) -> bool {
     const MAX_SYMLINK_HOPS: usize = 64;
 
     let Some(forbidden_parent) = forbidden_entry.parent() else {
         return true;
     };
+    let forbidden_entry_id = match fs::symlink_metadata(forbidden_entry) {
+        Ok(_) => match file_identity_no_follow(forbidden_entry) {
+            Some(id) => id,
+            None => return true,
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return false,
+        Err(_) => return true,
+    };
+    let Some(forbidden_parent_id) = file_identity_follow(forbidden_parent) else {
+        return true;
+    };
+    #[cfg(not(unix))]
     let Ok(forbidden_parent_canon) = fs::canonicalize(forbidden_parent) else {
         return true;
     };
+    #[cfg(not(unix))]
     let Some(forbidden_name) = forbidden_entry.file_name() else {
         return true;
     };
@@ -579,10 +609,34 @@ fn path_depends_on_entry(path: &Path, forbidden_entry: &Path) -> bool {
                 resolved.pop();
             }
             Step::Normal(name) => {
-                if resolved == forbidden_parent_canon && name.as_os_str() == forbidden_name {
-                    return true;
-                }
                 let next = resolved.join(&name);
+                #[cfg(unix)]
+                {
+                    let Some(cur_parent_id) = file_identity_follow(&resolved) else {
+                        return true;
+                    };
+                    let Some(next_entry_id) = file_identity_no_follow(&next) else {
+                        return true;
+                    };
+                    if cur_parent_id == forbidden_parent_id && next_entry_id == forbidden_entry_id {
+                        return true;
+                    }
+                }
+                #[cfg(not(unix))]
+                {
+                    let _ = (forbidden_parent_id, forbidden_entry_id);
+                    if let Ok(cur_parent_canon) = fs::canonicalize(&resolved) {
+                        if cur_parent_canon == forbidden_parent_canon
+                            && name
+                                .to_string_lossy()
+                                .eq_ignore_ascii_case(&forbidden_name.to_string_lossy())
+                        {
+                            return true;
+                        }
+                    } else {
+                        return true;
+                    }
+                }
                 match fs::symlink_metadata(&next) {
                     Ok(meta) if meta.file_type().is_symlink() => {
                         hops += 1;
@@ -722,10 +776,12 @@ fn resolve_fernet_key_for_db_inner(
             data_key_path,
             external_file_path: Some(ext_path.to_path_buf()),
             env_key_matches,
+            published_identity: None,
         });
     }
 
     // 2. Existing <data_dir>/.fernet_key
+    let mut data_key_was_empty = false;
     if data_key_path.exists() {
         let raw = read_key_file(&data_key_path).map_err(|e| FernetError::DataKeyUnusable {
             reason: e.to_string(),
@@ -762,9 +818,11 @@ fn resolve_fernet_key_for_db_inner(
                 data_key_path,
                 external_file_path: None,
                 env_key_matches,
+                published_identity: None,
             });
         }
         // Empty .fernet_key file: fall through, matching Python app/database.py:243-244.
+        data_key_was_empty = true;
     }
 
     // 3. CASHPILOT_ENCRYPTION_KEY
@@ -780,14 +838,21 @@ fn resolve_fernet_key_for_db_inner(
             data_key_path,
             external_file_path: None,
             env_key_matches: true,
+            published_identity: None,
         });
     }
 
-    // 4. M7 + N1 + CR-3 ("can't tell -> refuse"): Always inspect db_path BEFORE minting or
-    // replacing a `.fernet_key`, even when `accept_unreadable` is set. `accept_unreadable`
-    // tolerates only a known ciphertext mismatch, never an inspection error or replacing an
-    // empty `.fernet_key` while ciphertexts exist.
+    // 4. M7 + N1 + CR-3 + A22-12 ("can't tell -> refuse"): Always inspect db_path BEFORE minting
+    // or replacing a `.fernet_key`, even when `accept_unreadable` is set. If `.fernet_key` was
+    // observed empty while ciphertexts exist, diagnose EmptyDataKeyForExistingCiphertexts on the
+    // very first refusal so the operator immediately sees the two-step recovery instructions.
     let existing_ciphertext_count = check_db_ciphertexts(db_path)?.map_or(0, |c| c.len());
+    if existing_ciphertext_count > 0 && data_key_was_empty {
+        return Err(FernetError::EmptyDataKeyForExistingCiphertexts {
+            checked: existing_ciphertext_count,
+            data_key_path,
+        });
+    }
     if !accept_unreadable && existing_ciphertext_count > 0 {
         return Err(FernetError::MissingKeyForExistingCiphertexts {
             checked: existing_ciphertext_count,
@@ -817,7 +882,7 @@ fn persist_or_load_minted_key_inner(
     #[cfg(not(feature = "fault-injection"))] fault: Option<()>,
 ) -> Result<ResolvedKey, FernetError> {
     match write_key_file_inner(&data_key_path, key.as_base64(), None, fault) {
-        Ok(WriteKeyOutcome::Written) => Ok(ResolvedKey {
+        Ok(WriteKeyOutcome::Written(published_identity)) => Ok(ResolvedKey {
             key,
             source: KeySource::Generated,
             warnings,
@@ -825,6 +890,7 @@ fn persist_or_load_minted_key_inner(
             data_key_path,
             external_file_path: None,
             env_key_matches: false,
+            published_identity,
         }),
         Ok(WriteKeyOutcome::AlreadyExists) => {
             // Another process created .fernet_key concurrently (N4), or an empty .fernet_key was
@@ -842,7 +908,7 @@ fn persist_or_load_minted_key_inner(
                     });
                 }
                 match replace_empty_key_file_inner(&data_key_path, key.as_base64(), fault) {
-                    Ok(WriteKeyOutcome::Written) => {
+                    Ok(WriteKeyOutcome::Written(published_identity)) => {
                         return Ok(ResolvedKey {
                             key,
                             source: KeySource::Generated,
@@ -851,6 +917,7 @@ fn persist_or_load_minted_key_inner(
                             data_key_path,
                             external_file_path: None,
                             env_key_matches: false,
+                            published_identity,
                         });
                     }
                     Ok(WriteKeyOutcome::AlreadyExists) => {
@@ -875,6 +942,7 @@ fn persist_or_load_minted_key_inner(
                             data_key_path,
                             external_file_path: None,
                             env_key_matches: false,
+                            published_identity: None,
                         });
                     }
                     Err(reason) => return Err(FernetError::KeyPersistFailed { reason }),
@@ -894,6 +962,7 @@ fn persist_or_load_minted_key_inner(
                 data_key_path,
                 external_file_path: None,
                 env_key_matches: false,
+                published_identity: None,
             })
         }
         Err(WriteKeyError::BeforePublish(_reason)) if allow_ephemeral => {
@@ -909,6 +978,7 @@ fn persist_or_load_minted_key_inner(
                 data_key_path,
                 external_file_path: None,
                 env_key_matches: false,
+                published_identity: None,
             })
         }
         Err(WriteKeyError::BeforePublish(reason) | WriteKeyError::AfterPublishDirSync(reason)) => {
@@ -931,7 +1001,7 @@ fn warn_if_existing_dir_sync_fails(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WriteKeyOutcome {
-    Written,
+    Written(Option<FileIdentity>),
     AlreadyExists,
 }
 
@@ -1213,6 +1283,7 @@ fn write_key_file_inner(
             path.display()
         ))
     })?;
+    let published_id = file_identity_no_follow(&tmp_path);
 
     #[cfg(feature = "fault-injection")]
     let link_res: io::Result<()> = match fault {
@@ -1231,12 +1302,12 @@ fn write_key_file_inner(
         Ok(()) => {
             #[cfg(feature = "fault-injection")]
             if fault == Some(KeyPublishFault::CrashAfterLinkBeforeUnlink) {
-                return Ok(WriteKeyOutcome::Written);
+                return Ok(WriteKeyOutcome::Written(published_id));
             }
             let _ = fs::remove_file(&tmp_path);
             sync_parent_dir_with_fault(parent, fault)
                 .map_err(WriteKeyError::AfterPublishDirSync)?;
-            Ok(WriteKeyOutcome::Written)
+            Ok(WriteKeyOutcome::Written(published_id))
         }
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
             let _ = fs::remove_file(&tmp_path);
@@ -1282,7 +1353,7 @@ fn write_key_file_inner(
                     }
                     sync_parent_dir_with_fault(parent, fault)
                         .map_err(WriteKeyError::AfterPublishDirSync)?;
-                    Ok(WriteKeyOutcome::Written)
+                    Ok(WriteKeyOutcome::Written(published_id))
                 }
                 Err(meta_err) => {
                     let _ = fs::remove_file(&tmp_path);
@@ -1356,6 +1427,7 @@ fn replace_empty_key_file_inner(
     }
 
     let tmp_path = write_synced_temp_key(parent, encoded)?;
+    let published_id = file_identity_no_follow(&tmp_path);
     if let Err(err) = fs::rename(&tmp_path, path) {
         let _ = fs::remove_file(&tmp_path);
         return Err(format!(
@@ -1365,7 +1437,7 @@ fn replace_empty_key_file_inner(
         ));
     }
     sync_parent_dir_with_fault(parent, fault)?;
-    Ok(WriteKeyOutcome::Written)
+    Ok(WriteKeyOutcome::Written(published_id))
 }
 
 /// Inspect `db_path` for stored `enc:` ciphertexts.
@@ -1441,10 +1513,33 @@ pub fn verify_encryption_key_matches(
     let Some(ciphertexts) = check_db_ciphertexts(db_path)? else {
         return Ok(KeyVerifyOutcome::NoneStored);
     };
+    verify_ciphertexts_with_key(&ciphertexts, resolved, accept_unreadable)
+}
+
+/// Verify that `resolved.key` decrypts at least one stored ciphertext on an already-open
+/// SQLite connection (used by `ServerStore::finish_open` so a replaced database cannot bypass
+/// key verification).
+pub(crate) fn verify_encryption_key_matches_conn(
+    conn: &Connection,
+    resolved: &ResolvedKey,
+    accept_unreadable: bool,
+) -> Result<KeyVerifyOutcome, FernetError> {
+    let ciphertexts =
+        collect_stored_ciphertexts(conn).map_err(|e| FernetError::DatabaseCheckFailed {
+            sqlite: SqliteErrorKind::from(&e),
+        })?;
+    verify_ciphertexts_with_key(&ciphertexts, resolved, accept_unreadable)
+}
+
+fn verify_ciphertexts_with_key(
+    ciphertexts: &[String],
+    resolved: &ResolvedKey,
+    accept_unreadable: bool,
+) -> Result<KeyVerifyOutcome, FernetError> {
     if ciphertexts.is_empty() {
         return Ok(KeyVerifyOutcome::NoneStored);
     }
-    for value in &ciphertexts {
+    for value in ciphertexts {
         if let Some(token) = value.strip_prefix(ENC_PREFIX)
             && resolved.key.decrypt(token).is_ok()
         {
@@ -1455,15 +1550,53 @@ pub fn verify_encryption_key_matches(
     if accept_unreadable {
         return Ok(KeyVerifyOutcome::AcceptedUnreadable { checked });
     }
-    let mut generated_removed = false;
-    if resolved.source == KeySource::Generated && !resolved.ephemeral {
-        generated_removed = fs::remove_file(&resolved.data_key_path).is_ok();
-    }
+    let generated_removed = remove_owned_generated_key(resolved);
     Err(FernetError::KeyMismatch {
         checked,
         source: resolved.source,
         generated_removed,
     })
+}
+
+/// A22-2: Remove `<data_dir>/.fernet_key` on mismatch ONLY when this exact `ResolvedKey`
+/// published it and we can prove under `.fernet_key.lock` that the path is still a regular file
+/// with the exact same filesystem identity and key bytes. Preserves any restored or replaced key.
+fn remove_owned_generated_key(resolved: &ResolvedKey) -> bool {
+    if resolved.source != KeySource::Generated || resolved.ephemeral {
+        return false;
+    }
+    let Some(expected_id) = resolved.published_identity else {
+        return false;
+    };
+    let parent = resolved
+        .data_key_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."));
+    let Ok(_lock) = lock_fernet_key_file(parent) else {
+        return false;
+    };
+    let Ok(meta) = fs::symlink_metadata(&resolved.data_key_path) else {
+        return false;
+    };
+    if !meta.file_type().is_file() {
+        return false;
+    }
+    let Some(current_id) = file_identity_no_follow(&resolved.data_key_path) else {
+        return false;
+    };
+    if current_id != expected_id {
+        return false;
+    }
+    let Ok(raw) = read_key_file(&resolved.data_key_path) else {
+        return false;
+    };
+    let Ok(current_key) = FernetKey::from_base64(raw.trim()) else {
+        return false;
+    };
+    if current_key != resolved.key {
+        return false;
+    }
+    fs::remove_file(&resolved.data_key_path).is_ok()
 }
 
 fn quote_ident(name: &str) -> String {
@@ -1546,10 +1679,10 @@ mod tests {
         let first = FernetKey::generate().unwrap();
         let second = FernetKey::generate().unwrap();
 
-        assert_eq!(
+        assert!(matches!(
             write_key_file(&path, first.as_base64()).unwrap(),
-            WriteKeyOutcome::Written
-        );
+            WriteKeyOutcome::Written(_)
+        ));
         assert_eq!(
             write_key_file(&path, second.as_base64()).unwrap(),
             WriteKeyOutcome::AlreadyExists
@@ -1683,7 +1816,7 @@ mod tests {
             Some(KeyPublishFault::LinkUnsupported),
         )
         .expect("LinkUnsupported must fall back to no-replace rename");
-        assert_eq!(outcome, WriteKeyOutcome::Written);
+        assert!(matches!(outcome, WriteKeyOutcome::Written(_)));
         assert_eq!(fs::read_to_string(&data_key).unwrap(), k1.as_base64());
         assert!(!has_temp_key_files(dir.path()));
 
@@ -1756,7 +1889,7 @@ mod tests {
                 "replace_empty_key_file deadlocked when NotFound fell back under LinkUnsupported",
             )
             .expect("replace_empty_key_file should succeed via locked no-replace rename");
-        assert_eq!(outcome, WriteKeyOutcome::Written);
+        assert!(matches!(outcome, WriteKeyOutcome::Written(_)));
         assert_eq!(fs::read_to_string(&data_key).unwrap(), key.as_base64());
         assert!(!has_temp_key_files(dir.path()));
     }

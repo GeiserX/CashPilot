@@ -417,11 +417,34 @@ pub(crate) fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Resul
     // On v22+ databases (where account_id exists), the 4-column index is managed
     // by ensure_v22_earnings_index so two accounts on the same day never collide.
     if !earnings.contains("account_id") {
-        db.execute_batch(
-            "DROP INDEX IF EXISTS idx_earnings_platform_date;
-             CREATE UNIQUE INDEX IF NOT EXISTS idx_earnings_platform_source_date
-                 ON earnings (platform, source, date);",
+        let legacy_on_earnings: Option<String> = db
+            .query_row(
+                "SELECT name FROM main.sqlite_master
+                 WHERE type='index'
+                   AND name COLLATE NOCASE = 'idx_earnings_platform_date'
+                   AND tbl_name = 'earnings'",
+                [],
+                |row| row.get(0),
+            )
+            .ok();
+        if let Some(legacy_name) = legacy_on_earnings {
+            let quoted = format!("\"{}\"", legacy_name.replace('"', "\"\""));
+            db.execute_batch(&format!("DROP INDEX IF EXISTS main.{quoted};"))?;
+        }
+        let foreign_current: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM main.sqlite_master
+                 WHERE type='index'
+                   AND name COLLATE NOCASE = 'idx_earnings_platform_source_date'
+                   AND tbl_name <> 'earnings')",
+            [],
+            |row| row.get(0),
         )?;
+        if !foreign_current {
+            db.execute_batch(
+                "CREATE UNIQUE INDEX IF NOT EXISTS main.idx_earnings_platform_source_date
+                     ON earnings (platform, source, date);",
+            )?;
+        }
     }
 
     add_missing_recorded(

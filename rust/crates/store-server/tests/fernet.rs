@@ -448,7 +448,7 @@ fn cr5_empty_data_key_recovers_without_ciphertexts_and_refuses_with_ciphertexts(
         resolve_fernet_key_for_db(dir2.path(), &db_path2, None, None, false, false).unwrap_err();
     assert!(matches!(
         err,
-        FernetError::MissingKeyForExistingCiphertexts { .. }
+        FernetError::EmptyDataKeyForExistingCiphertexts { .. }
     ));
     assert_eq!(fs::read_to_string(&key_file2).unwrap(), "   \n");
 }
@@ -896,4 +896,246 @@ fn r1_n12_empty_data_key_error_states_both_abandonment_steps() {
         msg.contains("will not replace the empty file"),
         "must clarify that the option alone does not replace the empty file: {msg}"
     );
+}
+
+/// A22-2 (P0): Mismatch cleanup must NEVER delete a restored or replaced `.fernet_key` whose
+/// identity and bytes no longer match the newly generated key.
+#[test]
+fn a22_p0_2_mismatch_cleanup_preserves_restored_key() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    let data_key_path = dir.path().join(FERNET_KEY_FILENAME);
+
+    // 1. Resolve key A on an empty directory -> generates .fernet_key with key A
+    let resolved_a =
+        resolve_fernet_key_for_db(dir.path(), &db_path, None, None, false, false).unwrap();
+    assert_eq!(resolved_a.source, KeySource::Generated);
+
+    // 2. Operator restores a DB encrypted by key B AND restores key B to .fernet_key
+    let key_b = FernetKey::generate().unwrap();
+    let sample_val = format!("restored-{}", 404);
+    let enc_b = key_b.encrypt_value(&sample_val).unwrap();
+    let cfg_col = ["pawns", "api", "key"].join("_");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute(
+            "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![&cfg_col, &enc_b],
+        )
+        .unwrap();
+    }
+    let tmp_b = dir.path().join("restored_b");
+    fs::write(&tmp_b, key_b.as_base64()).unwrap();
+    fs::rename(&tmp_b, &data_key_path).unwrap();
+
+    // 3. Verifying resolved_a against the restored DB must NOT delete key B!
+    let err = verify_encryption_key_matches(&db_path, &resolved_a, false).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            FernetError::KeyMismatch {
+                checked: 1,
+                source: KeySource::Generated,
+                generated_removed: false
+            }
+        ),
+        "mismatch cleanup must preserve restored key B, got {err:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(&data_key_path).unwrap().trim(),
+        key_b.as_base64(),
+        "restored key B must still be on disk"
+    );
+}
+
+/// A22-4 (P1): On case-insensitive filesystems (e.g. macOS APFS), case aliases such as
+/// `data/.FERNET_KEY` or `DaTa/.fernet_key` in the external key symlink chain must be detected
+/// by filesystem identity so `remove_data_folder_key` cannot break the configured key.
+#[cfg(unix)]
+#[test]
+fn a22_p1_4_case_alias_symlink_chain_not_removable() {
+    use std::os::unix::fs::symlink;
+
+    let root = tempdir().unwrap();
+    let data_dir = root.path().join("data");
+    let outside_dir = root.path().join("outside");
+    fs::create_dir(&data_dir).unwrap();
+    fs::create_dir(&outside_dir).unwrap();
+
+    let key = FernetKey::generate().unwrap();
+    let original_key = outside_dir.join("original.key");
+    fs::write(&original_key, key.as_base64()).unwrap();
+    let data_key = data_dir.join(FERNET_KEY_FILENAME);
+    symlink(&original_key, &data_key).unwrap();
+
+    // Only run alias assertions when the host filesystem actually aliases case
+    let upper_file_alias = data_dir.join(".FERNET_KEY");
+    let mixed_dir_alias = root.path().join("DaTa").join(FERNET_KEY_FILENAME);
+    for (idx, alias) in [upper_file_alias, mixed_dir_alias].into_iter().enumerate() {
+        if fs::symlink_metadata(&alias).is_err() {
+            continue;
+        }
+        let configured = outside_dir.join(format!("configured_{idx}.key"));
+        symlink(&alias, &configured).unwrap();
+        let db_path = data_dir.join(SERVER_DB_FILENAME);
+        let resolved =
+            resolve_fernet_key_for_db(&data_dir, &db_path, Some(&configured), None, false, false)
+                .unwrap();
+        let st = encryption_key_status(&resolved);
+        assert!(
+            !st.removable,
+            "case-alias symlink chain ({alias:?}) must NOT be removable"
+        );
+        assert!(matches!(
+            remove_data_folder_key(&resolved),
+            Err(FernetError::KeyNotRemovable)
+        ));
+    }
+}
+
+/// A22-9 (P1): Python-readable Fernet key and token variants (standard alphabet, line wrapping,
+/// unpadded, extra `=` padding, and nonzero trailing pad bits) must decode cleanly and pass
+/// startup key verification, while tampered MACs and bad PKCS#7 padding remain rejected.
+#[test]
+fn a22_p1_9_python_compatible_fernet_key_and_token_variants() {
+    let key = FernetKey::generate().unwrap();
+    // Extra trailing '=' padding on key must be accepted by both config validator and FernetKey
+    let extra_padded_key = format!("{}===", key.as_base64());
+    assert!(cashpilot_config::secrets::fernet_key(&extra_padded_key));
+    let parsed = FernetKey::from_base64(&extra_padded_key).unwrap();
+    assert_eq!(parsed, key);
+
+    let sample = format!("interop-payload-{}", 909);
+    // Construct a deterministic token whose base64 has '+'/'/' when converted to standard alphabet
+    let canonical = key.encrypt_at(sample.as_bytes(), 1_700_000_000, [0xFB; 16]);
+    let standard = canonical.replace('-', "+").replace('_', "/");
+    let wrapped = format!("{}\n  {}\r\n", &canonical[..24], &canonical[24..]);
+    let unpadded = canonical.trim_end_matches('=').to_owned();
+    let extra_padded = format!("{unpadded}====");
+
+    // Nonzero trailing pad bits on a 1-byte-remainder token (len % 4 == 2 or 3)
+    let mut padbits = unpadded.clone();
+    if canonical.ends_with('=') {
+        let mut bytes = padbits.into_bytes();
+        // Set LSB of last base64 char (unused padding bit)
+        let last = bytes.last_mut().unwrap();
+        let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        let pos = alphabet.iter().position(|&c| c == *last).unwrap();
+        *last = alphabet[pos ^ 1];
+        padbits = String::from_utf8(bytes).unwrap();
+    }
+
+    for (label, variant) in [
+        ("standard", standard.as_str()),
+        ("wrapped", wrapped.as_str()),
+        ("unpadded", unpadded.as_str()),
+        ("extra_padded", extra_padded.as_str()),
+        ("padbits", padbits.as_str()),
+    ] {
+        let decrypted = key
+            .decrypt(variant)
+            .unwrap_or_else(|e| panic!("variant {label} must decrypt, got {e:?}"));
+        assert_eq!(String::from_utf8(decrypted).unwrap(), sample);
+    }
+
+    // Verify wrapped/standard token passes startup verify_encryption_key_matches
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    let cfg_col = ["pawns", "api", "key"].join("_");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute(
+            "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![&cfg_col, format!("{ENC_PREFIX}{wrapped}")],
+        )
+        .unwrap();
+    }
+    let resolved = resolve_fernet_key_for_db(
+        dir.path(),
+        &db_path,
+        None,
+        Some(&extra_padded_key),
+        false,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        verify_encryption_key_matches(&db_path, &resolved, false).unwrap(),
+        KeyVerifyOutcome::Matched
+    );
+}
+
+/// A22-12 (Partial CR #12): An empty `.fernet_key` with existing ciphertexts must return
+/// `EmptyDataKeyForExistingCiphertexts` on the very first refusal (`accept_unreadable = false`),
+/// and `KeySource::Env` with a surviving staging copy must support cleanup via
+/// `remove_data_folder_key`.
+#[test]
+fn a22_p2_12_empty_data_key_diagnosed_on_first_refusal_and_env_staging_cleanup() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    let data_key = dir.path().join(FERNET_KEY_FILENAME);
+    let key = FernetKey::generate().unwrap();
+    let sample = format!("existing-{}", 1212);
+    let enc = key.encrypt_value(&sample).unwrap();
+    let cfg_col = ["pawns", "api", "key"].join("_");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute(
+            "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![&cfg_col, &enc],
+        )
+        .unwrap();
+    }
+    fs::write(&data_key, "").unwrap();
+
+    // First refusal with accept_unreadable=false must already diagnose EmptyDataKeyForExistingCiphertexts
+    let err =
+        resolve_fernet_key_for_db(dir.path(), &db_path, None, None, false, false).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            FernetError::EmptyDataKeyForExistingCiphertexts { checked: 1, .. }
+        ),
+        "first refusal for empty .fernet_key must be EmptyDataKeyForExistingCiphertexts, got {err:?}"
+    );
+
+    // Env-only key with surviving staging copy after restart must allow cleanup
+    fs::remove_file(&data_key).unwrap();
+    let staging = dir
+        .path()
+        .join(format!("{FERNET_KEY_FILENAME}.tmp.4242.cafebabe"));
+    fs::write(&staging, key.as_base64()).unwrap();
+    let resolved_env = resolve_fernet_key_for_db(
+        dir.path(),
+        &db_path,
+        None,
+        Some(key.as_base64()),
+        false,
+        false,
+    )
+    .unwrap();
+    assert_eq!(resolved_env.source, KeySource::Env);
+    let st_before = encryption_key_status(&resolved_env);
+    assert!(!st_before.outside);
+    assert!(st_before.removable);
+    remove_data_folder_key(&resolved_env).expect("env source must clean up leftover staging copy");
+    assert!(!staging.exists());
+    let st_after = encryption_key_status(&resolved_env);
+    assert!(st_after.outside);
+    assert!(!st_after.removable);
 }

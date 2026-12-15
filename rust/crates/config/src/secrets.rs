@@ -486,8 +486,10 @@ impl<'e> Reader<'e> {
     }
 }
 
-/// A Fernet key: 32 bytes in urlsafe or standard base64 (matching Python `cryptography.fernet.Fernet`).
-pub fn fernet_key(raw: &str) -> bool {
+/// Decode a Fernet key or token using Python `cryptography.fernet` / `base64.urlsafe_b64decode`
+/// tolerance: strips ASCII whitespace, maps standard Base64 `+`/`/` to `-`/`_`, trims trailing
+/// `=` padding (including extra trailing `=`), and allows non-zero trailing pad bits.
+pub fn decode_fernet_base64(raw: &str) -> Option<Vec<u8>> {
     use base64::alphabet;
     use base64::engine::DecodePaddingMode;
     use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig};
@@ -508,12 +510,16 @@ pub fn fernet_key(raw: &str) -> bool {
             other => other,
         })
         .collect();
-    if normalized.is_empty() {
-        return false;
+    let trimmed = normalized.trim_end_matches('=');
+    if trimmed.is_empty() || trimmed.contains('=') {
+        return None;
     }
-    DECODER
-        .decode(normalized.as_bytes())
-        .is_ok_and(|bytes| bytes.len() == 32)
+    DECODER.decode(trimmed.as_bytes()).ok()
+}
+
+/// A Fernet key: 32 bytes in urlsafe or standard base64 (matching Python `cryptography.fernet.Fernet`).
+pub fn fernet_key(raw: &str) -> bool {
+    decode_fernet_base64(raw).is_some_and(|bytes| bytes.len() == 32)
 }
 
 /// The largest key or secret file read. Real ones hold a few hundred bytes.

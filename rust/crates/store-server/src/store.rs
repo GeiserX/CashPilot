@@ -21,9 +21,10 @@ pub use crate::SqliteErrorKind;
 use crate::fernet::{
     ENC_PREFIX, FernetError, FernetKey, KeySource, KeyVerifyOutcome, ResolvedKey,
     is_secret_config_key, resolve_fernet_key_for_db, verify_encryption_key_matches,
+    verify_encryption_key_matches_conn,
 };
-use crate::upgrade::{UpgradeReport, upgrade_to_v4};
-use crate::{MigrationError, is_supported_reader_version};
+use crate::upgrade::{UpgradeReport, check_v4_version, upgrade_to_v4, validate_cashpilot_layout};
+use crate::{MigrationError, SCHEMA_VERSION, is_supported_reader_version};
 
 /// Default server database filename inside the data directory.
 pub const SERVER_DB_FILENAME: &str = "cashpilot.db";
@@ -238,6 +239,16 @@ impl ServerStore {
         db.busy_timeout(Duration::from_secs(5))?;
         db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL;")?;
 
+        // A22-3: Re-validate version, CashPilot layout, and encryption key on the final handle
+        // before any writes so a database substituted between upgrade and finish_open is rejected.
+        let version: i32 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if version != SCHEMA_VERSION {
+            return Err(StoreError::UnsupportedSchema(version));
+        }
+        validate_cashpilot_layout(&db, false)?;
+        let accept_unreadable = matches!(key_verify, KeyVerifyOutcome::AcceptedUnreadable { .. });
+        let key_verify = verify_encryption_key_matches_conn(&db, &resolved, accept_unreadable)?;
+
         let ephemeral = resolved.ephemeral;
         let key_source = resolved.source;
         let key_warnings = resolved.warnings;
@@ -267,12 +278,21 @@ impl ServerStore {
         Ok((store, report))
     }
 
-    /// Full open sequence: `resolve_key` -> `verify_key` -> `upgrade_schema` -> `finish_open`.
+    /// Full open sequence: preflight -> `resolve_key` -> `verify_key` -> `upgrade_schema` -> `finish_open`.
     pub fn open(
         data_dir: impl AsRef<Path>,
         options: OpenOptions<'_>,
     ) -> Result<(Self, OpenReport), StoreError> {
         let data_dir = data_dir.as_ref();
+        // A22-1: Reject foreign / non-empty incompatible databases BEFORE generating `.fernet_key`.
+        let db_path = data_dir.join(SERVER_DB_FILENAME);
+        if let Ok(meta) = std::fs::metadata(&db_path)
+            && meta.file_type().is_file()
+            && let Ok(ro) = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        {
+            check_v4_version(&ro)?;
+            validate_cashpilot_layout(&ro, true)?;
+        }
         let resolved = Self::resolve_key(data_dir, &options)?;
         let key_verify =
             Self::verify_key(data_dir, &resolved, options.accept_unreadable_credentials)?;
@@ -511,32 +531,34 @@ impl ServerStore {
         }
         let mut db = self.connection_lock();
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let rows: Vec<(String, Option<(String, SqlValue)>)> = {
+        type Utf8Cell = Option<(String, SqlValue)>;
+        let rows: Vec<(Utf8Cell, Utf8Cell)> = {
             let mut stmt = tx.prepare("SELECT key, value FROM config")?;
             let mapped = stmt.query_map([], |row| {
-                let key = value_ref_to_string(row.get_ref(0)?);
-                let val_ref = row.get_ref(1)?;
-                let cell =
-                    try_value_ref_to_owned(val_ref).map(|raw| (value_ref_to_string(val_ref), raw));
-                Ok((key, cell))
+                let key_cell = try_value_ref_to_utf8_owned(row.get_ref(0)?);
+                let val_cell = try_value_ref_to_utf8_owned(row.get_ref(1)?);
+                Ok((key_cell, val_cell))
             })?;
             mapped.collect::<rusqlite::Result<Vec<_>>>()?
         };
 
-        let mut stale: Vec<(String, String, SqlValue)> = Vec::new();
-        for (k, cell) in rows {
+        let mut stale: Vec<(String, SqlValue, String, SqlValue)> = Vec::new();
+        for (key_cell, val_cell) in rows {
+            let Some((k, orig_key)) = key_cell else {
+                continue;
+            };
             if !is_secret_config_key(&k) {
                 continue;
             }
-            let Some((v, raw)) = cell else {
+            let Some((v, orig_val)) = val_cell else {
                 let _ = writeln!(
                     std::io::stderr(),
-                    "warning: skipping malformed non-UTF-8 TEXT credential for '{k}'"
+                    "warning: skipping malformed non-UTF-8 credential for '{k}'"
                 );
                 continue;
             };
             if !v.is_empty() && !v.starts_with(ENC_PREFIX) {
-                stale.push((k, v, raw));
+                stale.push((k, orig_key, v, orig_val));
             }
         }
         if stale.is_empty() {
@@ -546,29 +568,42 @@ impl ServerStore {
         stale.sort_by(|a, b| a.0.cmp(&b.0));
 
         let mut encrypted_names = Vec::with_capacity(stale.len());
-        for (key, value_str, orig_value) in stale {
+        let mut checked_keys: Vec<SqlValue> = Vec::with_capacity(stale.len());
+        for (key, orig_key, value_str, orig_value) in stale {
             let enc = self.fernet.encrypt_value(&value_str)?;
-            // CR-10: Bind the original SqlValue in CAS so BLOB plaintext credentials migrate.
+            // CR-10 / A22-8: Bind both original key and value SqlValues in CAS so BLOB keys and
+            // BLOB plaintext credentials migrate with exact storage-class matching.
             let changed = tx.execute(
                 "UPDATE config SET value = ?1 WHERE key = ?2 AND value = ?3",
-                params![enc, key, orig_value],
+                params![enc, &orig_key, &orig_value],
             )?;
             if changed == 1 {
                 encrypted_names.push(key);
-            } else {
-                // R1-M9: Distinguish a concurrent save that already encrypted/cleared/deleted the
-                // row (CR #11) from a silent `BEFORE UPDATE` trigger skip that left plaintext behind.
-                let still_plaintext = tx
-                    .query_row("SELECT value FROM config WHERE key = ?1", [&key], |row| {
-                        Ok(value_ref_to_string(row.get_ref(0)?))
-                    })
-                    .optional()?
-                    .is_some_and(|cur| !cur.is_empty() && !cur.starts_with(ENC_PREFIX));
-                if still_plaintext || changed > 1 {
-                    return Err(StoreError::ConfigWriteSkipped);
-                }
+            } else if changed > 1 {
+                return Err(StoreError::ConfigWriteSkipped);
+            }
+            checked_keys.push(orig_key);
+        }
+
+        // R1-M9 / A22-8: Verify final row state for EVERY selected credential BEFORE commit.
+        // Catches both silent `BEFORE UPDATE` skips and `AFTER UPDATE` triggers that restore an
+        // earlier credential back to plaintext, while preserving legitimate concurrent saves
+        // that already wrote an `enc:` value or cleared/deleted the row (CR #11).
+        for orig_key in &checked_keys {
+            let still_plaintext = tx
+                .query_row(
+                    "SELECT value FROM config WHERE key = ?1",
+                    [orig_key],
+                    |row| Ok(try_value_ref_to_utf8_owned(row.get_ref(0)?)),
+                )
+                .optional()?
+                .flatten()
+                .is_some_and(|(cur, _)| !cur.is_empty() && !cur.starts_with(ENC_PREFIX));
+            if still_plaintext {
+                return Err(StoreError::ConfigWriteSkipped);
             }
         }
+
         tx.commit()?;
         Ok(encrypted_names)
     }
@@ -612,6 +647,24 @@ impl ServerStore {
             rows.collect::<rusqlite::Result<Vec<_>>>()
         })
         .map_err(StoreError::from)
+    }
+}
+
+/// Safely convert a SQLite `ValueRef` to `(String, SqlValue)` only when any TEXT or BLOB bytes
+/// are valid UTF-8 (preserving the exact `SqlValue::Text` vs `SqlValue::Blob` storage class).
+/// Returns `None` for non-UTF-8 TEXT or BLOB bytes so legacy migration never panics and never
+/// corrupts raw bytes into U+FFFD replacement characters before encrypting.
+fn try_value_ref_to_utf8_owned(val: ValueRef<'_>) -> Option<(String, SqlValue)> {
+    match val {
+        ValueRef::Null => Some((String::new(), SqlValue::Null)),
+        ValueRef::Integer(i) => Some((i.to_string(), SqlValue::Integer(i))),
+        ValueRef::Real(f) => Some((f.to_string(), SqlValue::Real(f))),
+        ValueRef::Text(b) => std::str::from_utf8(b)
+            .ok()
+            .map(|s| (s.to_owned(), SqlValue::Text(s.to_owned()))),
+        ValueRef::Blob(b) => std::str::from_utf8(b)
+            .ok()
+            .map(|s| (s.to_owned(), SqlValue::Blob(b.to_vec()))),
     }
 }
 
