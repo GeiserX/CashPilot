@@ -587,3 +587,28 @@ fn n3_forty_consecutive_starts_succeed_and_leave_one_verified_copy() {
     );
     assert_eq!(Some(entries[0].clone()), last_path);
 }
+
+#[cfg(unix)]
+#[test]
+fn verified_policy_refuses_a_symlink_before_cleanup() {
+    let dir = tempfile::tempdir().unwrap();
+    let (policy_path, baked_digest_path, _) = write_valid_policy_files(dir.path());
+    let run = dir.path().join("run");
+    let outside = dir.path().join("outside");
+    std::fs::create_dir(&run).unwrap();
+    std::fs::create_dir(&outside).unwrap();
+    let sentinel = outside.join("sockguard-1-2.yaml");
+    std::fs::write(&sentinel, "keep").unwrap();
+    std::os::unix::fs::symlink(&outside, run.join(".sockguard-verified")).unwrap();
+    let cfg = LaunchConfig {
+        baked_digest_path,
+        runtime_digest_path: run.join("policy.digest"),
+        policy_path,
+        sockguard_bin: PathBuf::from("/sockguard"),
+        env_vars: vec![],
+    };
+    let result = prepare(&cfg);
+    assert_eq!(std::fs::read_to_string(sentinel).unwrap(), "keep");
+    assert!(result.unwrap_err().contains("private verified policy copy"));
+    assert!(!outside.join("sockguard.yaml").exists());
+}

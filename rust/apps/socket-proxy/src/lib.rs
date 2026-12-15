@@ -221,60 +221,71 @@ fn write_verified_policy_copy(
         .map(Path::to_path_buf)
         .unwrap_or_else(env::temp_dir);
     let private_dir = base_dir.join(".sockguard-verified");
+    let final_name = "sockguard.yaml";
+    let tmp_name = ".sockguard.yaml.tmp";
+    let final_path = private_dir.join(final_name);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-        if !private_dir.exists() {
-            fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(&private_dir)?;
+        use rustix::fs::{
+            AtFlags, Dir, Mode, OFlags, fchmod, fstat, open, openat, renameat, unlinkat,
+        };
+        use std::os::unix::fs::DirBuilderExt;
+
+        fs::create_dir_all(&base_dir)?;
+        if let Err(err) = fs::DirBuilder::new().mode(0o700).create(&private_dir)
+            && err.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            return Err(err);
         }
-        fs::set_permissions(&private_dir, fs::Permissions::from_mode(0o700))?;
+        // The worker shares this volume. Anchor every write and removal to
+        // the same directory even if its name is replaced during startup.
+        let dir = open(
+            &private_dir,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+        if fstat(&dir)?.st_uid != rustix::process::geteuid().as_raw() {
+            return Err(std::io::Error::other("unexpected verified directory owner"));
+        }
+        fchmod(&dir, Mode::RWXU)?;
+        let _ = unlinkat(&dir, tmp_name, AtFlags::empty());
+        let mut file = fs::File::from(openat(
+            &dir,
+            tmp_name,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::RUSR | Mode::WUSR,
+        )?);
+        file.write_all(policy_bytes)?;
+        fchmod(&file, Mode::RUSR)?;
+        file.sync_all()?;
+        renameat(&dir, tmp_name, &dir, final_name)?;
+        for entry in Dir::read_from(&dir)?.flatten() {
+            let name = entry.file_name();
+            if name.to_bytes().starts_with(b"sockguard-") && name.to_bytes().ends_with(b".yaml") {
+                let _ = unlinkat(&dir, name, AtFlags::empty());
+            }
+        }
     }
     #[cfg(not(unix))]
     {
         fs::create_dir_all(&private_dir)?;
-    }
-
-    let final_name = "sockguard.yaml";
-    let final_path = private_dir.join(final_name);
-    let tmp_path = private_dir.join(".sockguard.yaml.tmp");
-
-    // Clear any leftover temp file from an interrupted previous start.
-    let _ = fs::remove_file(&tmp_path);
-
-    let mut opts = fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut file = opts.open(&tmp_path)?;
-    file.write_all(policy_bytes)?;
-    file.sync_all()?;
-    drop(file);
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o400))?;
-    }
-
-    // On Windows, rename fails if destination is read-only/existing; remove first there.
-    #[cfg(not(unix))]
-    {
-        if final_path.exists() {
-            let _ = fs::remove_file(&final_path);
+        if !fs::symlink_metadata(&private_dir)?.is_dir() {
+            return Err(std::io::Error::other(
+                "expected a verified policy directory",
+            ));
         }
-    }
-    fs::rename(&tmp_path, &final_path)?;
-
-    // Remove any stale copies (e.g. legacy sockguard-<pid>-<seq>.yaml files).
-    if let Ok(entries) = fs::read_dir(&private_dir) {
-        for entry in entries.flatten() {
-            if entry.file_name() != final_name {
+        let tmp_path = private_dir.join(tmp_name);
+        let _ = fs::remove_file(&tmp_path);
+        let mut file = fs::File::create_new(&tmp_path)?;
+        file.write_all(policy_bytes)?;
+        file.sync_all()?;
+        drop(file);
+        let _ = fs::remove_file(&final_path);
+        fs::rename(&tmp_path, &final_path)?;
+        for entry in fs::read_dir(&private_dir)?.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with("sockguard-") && name.ends_with(".yaml") {
                 let _ = fs::remove_file(entry.path());
             }
         }
