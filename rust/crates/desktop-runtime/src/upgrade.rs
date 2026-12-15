@@ -390,7 +390,7 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                 });
             }
             Ok(guard) => {
-                if let Err(err) = Store::validate_accounts_readonly(&guard.conn) {
+                if let Err(err) = Store::validate_accounts_readonly(guard.connection()) {
                     refused = true;
                     findings.push(CheckFinding {
                         level: "refuse".to_owned(),
@@ -398,7 +398,7 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                         message: format!("incompatible Desktop database: {err}"),
                     });
                 } else {
-                    match first_ciphertext_sample(Some(&guard.conn), ctx.app_dir) {
+                    match first_ciphertext_sample(Some(guard.connection()), ctx.app_dir) {
                         Ok(v) => sample_ciphertext = v,
                         Err(err) if err.starts_with("failed to parse native/state.json:") => {
                             // Corrupt native/state.json JSON is tolerated ONLY if a valid master
@@ -666,14 +666,24 @@ fn run_upgrade_locked(ctx: &UpgradeContext<'_>) -> Result<UpgradeOutcome, String
     })
 }
 
-struct ReadOnlyDbGuard {
-    conn: Connection,
-    _temp_dir: Option<PathBuf>,
+pub(crate) struct ReadOnlyDbGuard {
+    conn: Option<Connection>,
+    temp_dir: Option<PathBuf>,
+}
+
+impl ReadOnlyDbGuard {
+    pub(crate) fn connection(&self) -> &Connection {
+        self.conn
+            .as_ref()
+            .expect("SQLite connection is open until ReadOnlyDbGuard is dropped")
+    }
 }
 
 impl Drop for ReadOnlyDbGuard {
     fn drop(&mut self) {
-        if let Some(dir) = self._temp_dir.take() {
+        // Close SQLite before deleting staging files (prevents Windows sharing violations).
+        let _ = self.conn.take();
+        if let Some(dir) = self.temp_dir.take() {
             let _ = fs::remove_dir_all(dir);
         }
     }
@@ -684,7 +694,7 @@ impl Drop for ReadOnlyDbGuard {
 /// (with `%`, `?`, `#` encoded). When a `-wal` file exists, copies the DB and its sidecars
 /// to an isolated temporary directory so committed WAL frames are read without touching
 /// the live directory.
-fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOnlyDbGuard, String> {
+pub(crate) fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOnlyDbGuard, String> {
     let wal_path = db_path.with_file_name(format!("{DATABASE_NAME}-wal"));
     if !wal_path.exists() {
         let uri = format!(
@@ -701,8 +711,8 @@ fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOnlyDbGuard, 
         )
         .map_err(|e| e.to_string())?;
         return Ok(ReadOnlyDbGuard {
-            conn,
-            _temp_dir: None,
+            conn: Some(conn),
+            temp_dir: None,
         });
     }
 
@@ -734,8 +744,8 @@ fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOnlyDbGuard, 
         }
     };
     Ok(ReadOnlyDbGuard {
-        conn,
-        _temp_dir: Some(stage_dir),
+        conn: Some(conn),
+        temp_dir: Some(stage_dir),
     })
 }
 

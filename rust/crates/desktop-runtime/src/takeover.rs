@@ -25,10 +25,11 @@ use crate::keychain::{
 };
 use crate::paths::TargetOs;
 use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
-use crate::upgrade::{BackupState, inspect_pre_300_backup};
+use crate::upgrade::{BackupState, inspect_pre_300_backup, open_db_readonly_without_sidecars};
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions, TryLockError};
 use std::io::ErrorKind;
@@ -71,6 +72,24 @@ pub enum RegistrationStatus {
     Rewritten,
 }
 
+/// Snapshot of the installed data generation bound to a `TakeoverState::Done` record.
+///
+/// Ordinary 3.0 runtime writes (SQLite DML, normal settings changes) preserve this
+/// generation so completed launches stay on the fast path and never stop anything.
+/// A backup restore, Go 2.x rollback, or post-fresh-install legacy DB drop-in changes
+/// the generation and causes preflight/migration to re-run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataGeneration {
+    pub fresh_install: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    pub db_present: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub db_schema_hash: Option<String>,
+    pub config_present: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TakeoverRecord {
@@ -83,6 +102,9 @@ pub struct TakeoverRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at_ms: Option<u64>,
     pub registration: RegistrationStatus,
+    /// Data generation bound to `Done` so restored/rolled-back installs re-run preflight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<DataGeneration>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -580,6 +602,192 @@ fn has_legacy_install(app_dir: &Path) -> bool {
         || app_dir.join("data").join("desktop.db").exists()
 }
 
+/// Remove `data/takeover.json` so a restored or rolled-back installation re-runs
+/// preflight and migration on next launch.
+pub fn invalidate_takeover_marker(app_dir: &Path) -> Result<(), String> {
+    let path = app_dir.join(TAKEOVER_STATE_REL);
+    match fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("failed to invalidate {}: {e}", path.display())),
+    }
+}
+
+fn read_existing_client_id(app_dir: &Path) -> Result<Option<String>, String> {
+    let path = ClientIdentity::file_path(app_dir);
+    let raw = match fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("failed to read data/.client_id: {e}")),
+    };
+    let parsed: ClientIdentity =
+        serde_json::from_str(&raw).map_err(|e| format!("failed to parse data/.client_id: {e}"))?;
+    if uuid::Uuid::parse_str(&parsed.id).is_err() {
+        return Err(format!("invalid UUID in data/.client_id: {}", parsed.id));
+    }
+    Ok(Some(parsed.id))
+}
+
+fn compute_db_schema_hash(conn: &Connection) -> Result<String, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT type, name, tbl_name, COALESCE(sql, '') FROM sqlite_master \
+             WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name",
+        )
+        .map_err(|e| format!("failed to query sqlite_master: {e}"))?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })
+        .map_err(|e| format!("failed to read sqlite_master: {e}"))?;
+    let mut hasher = Sha256::new();
+    for row in rows {
+        let (kind, name, tbl, sql) =
+            row.map_err(|e| format!("failed to decode sqlite_master row: {e}"))?;
+        hasher.update(kind.as_bytes());
+        hasher.update(b"\0");
+        hasher.update(name.as_bytes());
+        hasher.update(b"\0");
+        hasher.update(tbl.as_bytes());
+        hasher.update(b"\0");
+        hasher.update(sql.as_bytes());
+        hasher.update(b"\n");
+    }
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(64);
+    for b in digest {
+        hex.push_str(&format!("{b:02x}"));
+    }
+    Ok(hex)
+}
+
+fn capture_data_generation(app_dir: &Path, fresh_install: bool) -> DataGeneration {
+    let db_path = app_dir.join("data").join(DATABASE_NAME);
+    let db_present = db_path.exists();
+    let db_schema_hash = if db_present {
+        open_db_readonly_without_sidecars(&db_path)
+            .ok()
+            .and_then(|guard| compute_db_schema_hash(guard.connection()).ok())
+    } else {
+        None
+    };
+    let client_id = read_existing_client_id(app_dir).ok().flatten();
+    let config_present = app_dir.join("config.json").exists();
+    DataGeneration {
+        fresh_install,
+        client_id,
+        db_present,
+        db_schema_hash,
+        config_present,
+    }
+}
+
+/// Check whether a `TakeoverState::Done` marker still matches the installed data
+/// generation. Returns `false` if a restore, Go 2.x rollback, or post-fresh-install
+/// legacy DB/config change occurred so preflight/migration will re-run.
+/// Ordinary completed 3.0 launches return `true` without stopping anything.
+fn done_record_matches_current_install(ctx: &TakeoverContext<'_>, rec: &TakeoverRecord) -> bool {
+    if ctx.app_dir.join("desktop.db").exists()
+        || ctx.app_dir.join("data").join("desktop.db").exists()
+    {
+        return false;
+    }
+
+    // Check config.json for 1.x markers, parse corruption, re-introduced dead fields
+    // from a Go 2.x rollback, or dropped carried-over env settings.
+    match load_config(ctx.app_dir) {
+        Err(_) => return false,
+        Ok((mut cfg, true)) => {
+            if detect_desktop_1x(ctx.app_dir, &cfg).is_some() {
+                return false;
+            }
+            if !cfg.legacy_timezone.is_empty() || cfg.legacy_auto_update {
+                return false;
+            }
+            if !carry_over_env_into_config(&mut cfg, ctx.env).is_empty() {
+                return false;
+            }
+        }
+        Ok((_, false)) => {}
+    }
+
+    let db_path = ctx.app_dir.join("data").join(DATABASE_NAME);
+    let db_exists = db_path.exists();
+    let current_client_id = match read_existing_client_id(ctx.app_dir) {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+
+    if let Some(generation) = &rec.generation {
+        if generation.fresh_install {
+            if has_legacy_install(ctx.app_dir) {
+                // If a legacy DB/config appeared after fresh_install without a valid 3.0
+                // .client_id, or if the DB schema is incompatible, re-run preflight/migration.
+                if current_client_id.is_none() {
+                    return false;
+                }
+                if db_exists {
+                    let Ok(guard) = open_db_readonly_without_sidecars(&db_path) else {
+                        return false;
+                    };
+                    if Store::validate_accounts_readonly(guard.connection()).is_err() {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        // Migrated install: bind to client_id and DB schema generation.
+        if let Some(expected_id) = &generation.client_id
+            && current_client_id.as_deref() != Some(expected_id.as_str())
+        {
+            return false;
+        }
+        if generation.db_present != db_exists {
+            return false;
+        }
+        if db_exists {
+            let Ok(guard) = open_db_readonly_without_sidecars(&db_path) else {
+                return false;
+            };
+            if Store::validate_accounts_readonly(guard.connection()).is_err() {
+                return false;
+            }
+            if let Some(expected_hash) = &generation.db_schema_hash {
+                let Ok(actual_hash) = compute_db_schema_hash(guard.connection()) else {
+                    return false;
+                };
+                if &actual_hash != expected_hash {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // Legacy Done marker without `generation`: still guard against post-fresh-install
+    // legacy drop-ins and incompatible databases.
+    if rec.reason == "fresh_install" && has_legacy_install(ctx.app_dir) && current_client_id.is_none()
+    {
+        return false;
+    }
+    if db_exists {
+        let Ok(guard) = open_db_readonly_without_sidecars(&db_path) else {
+            return false;
+        };
+        if Store::validate_accounts_readonly(guard.connection()).is_err() {
+            return false;
+        }
+    }
+    true
+}
+
 fn verify_registration_when_done(
     ctx: &TakeoverContext<'_>,
     prev: &TakeoverRecord,
@@ -625,6 +833,7 @@ fn refuse(
         at: ctx.clock.now_rfc3339(),
         at_ms: Some(ctx.clock.now_ms()),
         registration: RegistrationStatus::Unchanged,
+        generation: None,
     };
     write_takeover_record(ctx.app_dir, &rec)?;
     Ok(TakeoverOutcome {
@@ -694,6 +903,7 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // corrupt/unreadable completion record is never replaced with `Pending`.
     if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
         && rec.state == TakeoverState::Done
+        && done_record_matches_current_install(ctx, &rec)
     {
         if let Err(err) = record_self_process(ctx) {
             eprintln!("CashPilotClub Desktop warning: could not update 3x-processes.json: {err}");
@@ -832,6 +1042,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // Re-check state now that we hold the lock (in case the previous holder just finished).
     if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
         && rec.state == TakeoverState::Done
+        && done_record_matches_current_install(ctx, &rec)
     {
         return verify_registration_when_done(ctx, &rec);
     }
@@ -845,6 +1056,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             at: ctx.clock.now_rfc3339(),
             at_ms: Some(ctx.clock.now_ms()),
             registration: RegistrationStatus::Unchanged,
+            generation: Some(capture_data_generation(ctx.app_dir, true)),
         };
         write_takeover_record(ctx.app_dir, &rec)?;
         return Ok(TakeoverOutcome {
@@ -868,6 +1080,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             at: ctx.clock.now_rfc3339(),
             at_ms: Some(ctx.clock.now_ms()),
             registration: RegistrationStatus::Unchanged,
+            generation: None,
         },
     )?;
 
@@ -947,6 +1160,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         at: ctx.clock.now_rfc3339(),
         at_ms: Some(ctx.clock.now_ms()),
         registration,
+        generation: Some(capture_data_generation(ctx.app_dir, false)),
     };
     write_takeover_record(ctx.app_dir, &done_rec)?;
 

@@ -633,6 +633,7 @@ fn t03_lock_held_by_another_thread_runs_exactly_one_migration() {
         at: "2026-12-14T16:00:00Z".to_owned(),
         at_ms: Some(clock.now_ms()),
         registration: RegistrationStatus::Rewritten,
+        generation: None,
     };
     fs::write(
         app_dir.join(TAKEOVER_STATE_REL),
@@ -2061,6 +2062,7 @@ fn f06_waiter_ignores_stale_refused_and_sees_pending_immediately() {
         at: "2026-12-14T10:00:00Z".to_owned(),
         at_ms: Some(1_600_000_000_000),
         registration: RegistrationStatus::Unchanged,
+        generation: None,
     };
     fs::write(
         tmp.path().join(TAKEOVER_STATE_REL),
@@ -2133,6 +2135,7 @@ fn f06_waiter_ignores_stale_refused_and_sees_pending_immediately() {
         at: "2026-12-14T16:00:01Z".to_owned(),
         at_ms: Some(clock.now_ms() + 100),
         registration: RegistrationStatus::Rewritten,
+        generation: None,
     };
     fs::write(
         app_dir.join(TAKEOVER_STATE_REL),

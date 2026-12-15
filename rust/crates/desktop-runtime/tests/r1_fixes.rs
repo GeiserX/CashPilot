@@ -1118,6 +1118,219 @@ fn r3_takeover_validates_registration_rewrite_before_stopping_helper() {
 }
 
 #[test]
+fn r3_stale_done_marker_detects_post_fresh_install_db_and_go_rollback_while_keeping_fast_path() {
+    use cashpilot_desktop_runtime::client_id::ClientIdentity;
+    use cashpilot_desktop_runtime::config::{ENV_PROXIED_ONLY, load_config};
+    use cashpilot_desktop_runtime::takeover::{
+        CallerRole, Clock, HelperRegistrar, ProcIdentity, ProcProbe, ProcessTable, RewriteResult,
+        StopSignal, TakeoverContext, TakeoverState, run as run_takeover,
+    };
+    use cashpilot_store_desktop::Store;
+    use rusqlite::Connection;
+    use sha2::{Digest, Sha256};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    struct StaticClock;
+    impl Clock for StaticClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-15T00:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_700_000_000_000
+        }
+        fn sleep(&self, _dur: Duration) {}
+    }
+
+    struct NoopRegistrar;
+    impl HelperRegistrar for NoopRegistrar {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn rewrite_in_place(
+            &self,
+            _exec_path: &str,
+            _args: &[String],
+            _force_reload: bool,
+        ) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Unchanged)
+        }
+    }
+
+    struct RecordingProcs {
+        signals: AtomicUsize,
+        has_other: bool,
+    }
+    impl ProcessTable for RecordingProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(if self.has_other { vec![4242] } else { vec![] })
+        }
+        fn probe(&self, _pid: u32) -> ProcProbe {
+            if self.has_other {
+                ProcProbe::Alive(ProcIdentity {
+                    exe_path: "/opt/cashpilot/cashpilot-desktop".to_owned(),
+                    start_time_ms: 100,
+                })
+            } else {
+                ProcProbe::Gone
+            }
+        }
+        fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
+            self.signals.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    let clock = StaticClock;
+    let reg = NoopRegistrar;
+    let kc = MemKeychain::default();
+    let empty_env = BTreeMap::new();
+
+    // 1. Fresh install writes Done/fresh_install; adding an incompatible DB afterwards
+    //    must invalidate the stale Done marker and refuse with database_incompatible.
+    let tmp1 = TempDir::new().unwrap();
+    let app1 = tmp1.path().join("CashPilot");
+    let procs_empty = RecordingProcs {
+        signals: AtomicUsize::new(0),
+        has_other: false,
+    };
+    let ctx1 = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        &app1,
+        None,
+        &empty_env,
+        9001,
+        None,
+        "/opt/cashpilot/cashpilot-desktop",
+        500,
+        &procs_empty,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let first = run_takeover(&ctx1).unwrap();
+    assert_eq!(first.state, TakeoverState::Done);
+    assert_eq!(first.reason, "fresh_install");
+
+    // Drop an incompatible DB (with an unexpected table) into data/.
+    let db1 = app1.join("data").join("cashpilot-desktop.db");
+    let conn = Connection::open(&db1).unwrap();
+    conn.execute_batch("CREATE TABLE unexpected_legacy_table (id INTEGER PRIMARY KEY);")
+        .unwrap();
+    drop(conn);
+
+    let after_drop = run_takeover(&ctx1).unwrap();
+    assert_eq!(after_drop.state, TakeoverState::Refused);
+    assert_eq!(after_drop.reason, "database_incompatible");
+
+    // 2. Migrated install -> ordinary completed launch stays on fast path (no stop signals),
+    //    while a Go 2.x rollback that drops carried-over env settings re-runs migration.
+    let tmp2 = TempDir::new().unwrap();
+    let app2 = tmp2.path().join("CashPilot");
+    let data2 = app2.join("data");
+    fs::create_dir_all(&data2).unwrap();
+    let cfg2 = app2.join("config.json");
+    fs::write(
+        &cfg2,
+        r#"{"firstRunComplete":true,"mode":"standalone","timezone":"UTC"}"#,
+    )
+    .unwrap();
+    let _s = Store::open(&data2).unwrap();
+    drop(_s);
+
+    // Valid pre-3.0.0 backup.
+    let bdir = app2.join("backups").join("pre-3.0.0");
+    fs::create_dir_all(&bdir).unwrap();
+    let cfg_bytes = fs::read(&cfg2).unwrap();
+    fs::write(bdir.join("config.json"), &cfg_bytes).unwrap();
+    let cfg_hash = format!("{:x}", Sha256::digest(&cfg_bytes));
+    fs::write(
+        bdir.join("manifest.json"),
+        format!(
+            r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
+        ),
+    )
+    .unwrap();
+
+    let mut env2 = BTreeMap::new();
+    env2.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
+    let ctx2 = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        &app2,
+        None,
+        &env2,
+        9002,
+        None,
+        "/opt/cashpilot/cashpilot-desktop",
+        500,
+        &procs_empty,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let migrated = run_takeover(&ctx2).unwrap();
+    assert_eq!(migrated.state, TakeoverState::Done, "{migrated:?}");
+    assert!(migrated.migrated);
+    let (loaded, _) = load_config(&app2).unwrap();
+    assert_eq!(loaded.proxied_only, Some(true));
+
+    // Ordinary completed launch: must use fast path and NEVER signal any process.
+    let procs_other = RecordingProcs {
+        signals: AtomicUsize::new(0),
+        has_other: true,
+    };
+    let ctx2_fast = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        &app2,
+        None,
+        &env2,
+        9003,
+        None,
+        "/opt/cashpilot/cashpilot-desktop",
+        600,
+        &procs_other,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let fast = run_takeover(&ctx2_fast).unwrap();
+    assert_eq!(fast.state, TakeoverState::Done);
+    assert!(!fast.migrated);
+    assert_eq!(
+        procs_other.signals.load(Ordering::SeqCst),
+        0,
+        "ordinary completed launches must never stop anything"
+    );
+
+    // Simulate Go 2.x rollback rewriting config.json and dropping proxiedOnly + restoring timezone.
+    fs::write(
+        &cfg2,
+        r#"{"firstRunComplete":true,"mode":"standalone","timezone":"UTC"}"#,
+    )
+    .unwrap();
+    let after_rollback = run_takeover(&ctx2).unwrap();
+    assert_eq!(after_rollback.state, TakeoverState::Done);
+    assert!(
+        after_rollback.migrated,
+        "Go rollback dropping carried settings must re-run migration"
+    );
+    let (reimported, _) = load_config(&app2).unwrap();
+    assert_eq!(reimported.proxied_only, Some(true));
+
+    // Simulate backup restore removing data/.client_id while Done marker remains.
+    fs::remove_file(ClientIdentity::file_path(&app2)).unwrap();
+    let after_restore = run_takeover(&ctx2).unwrap();
+    assert_eq!(after_restore.state, TakeoverState::Done);
+    assert!(
+        after_restore.migrated,
+        "restore removing .client_id must invalidate stale Done and re-run migration"
+    );
+}
+
+#[test]
 fn r1_m20_systemd_quote_escapes_percent_and_dollar_and_roundtrips() {
     use cashpilot_desktop_runtime::helper::{render_systemd_user_unit, systemd_quote};
     use cashpilot_desktop_runtime::takeover::extract_systemd_exec_start;
