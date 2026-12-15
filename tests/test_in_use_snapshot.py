@@ -714,6 +714,24 @@ def test_empty_system_info_does_not_block_removal_but_makes_docker_eligibility_u
     assert snap.state("grass") is False
 
 
+def test_missing_docker_flag_is_blind_even_with_a_complete_looking_listing():
+    """A worker that omits docker_available stays blind for eligibility even when
+    its listing looks complete, so it never proves a Docker earner is absent."""
+    from app import placement
+
+    worker = {
+        "id": 54,
+        "name": "old-agent",
+        "status": "online",
+        "system_info": '{"containers_listed": true}',
+        "containers": '[{"slug": "honeygain", "status": "running"}]',
+    }
+    assert placement.inventory_state(worker) == "blind"
+    assert placement.docker_lost(worker) is False
+    snap = snapshot(workers=[worker])
+    assert snap.state("earnapp") is None
+
+
 def test_removed_docker_slug_becomes_unknown_when_docker_worker_is_blind():
     """By design: any removed Docker slug (with or without a balance) becomes unknown while a Docker worker is blind."""
     blind = {
