@@ -10,7 +10,7 @@ use crate::client_id::{ClientIdentity, device_hostname};
 use crate::config::{carry_over_env_into_config, detect_desktop_1x, load_config, save_config};
 use crate::crypto::{load_native_registry_or_empty, write_private_atomic};
 #[cfg(target_os = "macos")]
-use crate::helper::{DEFAULT_LABEL, render_launch_agent_plist_preserving_env};
+use crate::helper::{DEFAULT_LABEL, try_render_launch_agent_plist_preserving_env};
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 use crate::helper::{HELPER_DESCRIPTION, LINUX_UNIT_NAME, render_systemd_user_unit};
 #[cfg(target_os = "windows")]
@@ -148,6 +148,12 @@ pub trait HelperRegistrar: Send + Sync {
     /// Return `Ok(Some(exe))` when registered, `Ok(None)` ONLY when the registration
     /// does not exist (`NotFound`), or `Err` on permission/IO/query errors (Finding 7).
     fn registered_exe(&self) -> Result<Option<String>, String>;
+
+    /// Prepare and validate the registration rewrite BEFORE stopping any old helper.
+    /// Defaults to `Ok(())` for test doubles that do not model pre-stop validation.
+    fn prepare_rewrite(&self, _exec_path: &str, _args: &[String]) -> Result<(), String> {
+        Ok(())
+    }
 
     /// Rewrite the helper registration on disk without stopping/restarting the job.
     /// When `force_reload` is true (takeover not yet `done`), Linux still runs
@@ -884,6 +890,24 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         }
         BackupState::CorruptManifest(msg) => {
             return refuse(ctx, "corrupt_backup", msg, Vec::new());
+        }
+    }
+
+    // Step 5b: Prepare and validate the registration rewrite BEFORE stopping any old helper
+    // so a malformed plist or missing HOME fails cleanly while the old helper is still alive.
+    let has_registration = match (
+        ctx.registrar.registered_exe(),
+        read_helper_record_strict(ctx.app_dir),
+    ) {
+        (Ok(reg), Ok(rec)) => reg.is_some() || rec.is_some(),
+        (Err(e), _) | (_, Err(e)) => {
+            return refuse(ctx, "registration_failed", e, Vec::new());
+        }
+    };
+    if has_registration {
+        let args = helper_args(ctx.custom_data_dir);
+        if let Err(err) = ctx.registrar.prepare_rewrite(ctx.own_exe, &args) {
+            return refuse(ctx, "registration_failed", err, Vec::new());
         }
     }
 
@@ -1681,6 +1705,51 @@ impl HelperRegistrar for OsHelperRegistrar {
         }
     }
 
+    fn prepare_rewrite(&self, exec_path: &str, args: &[String]) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        {
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set for LaunchAgent rewrite".to_owned())?;
+            let plist = Path::new(&home)
+                .join("Library")
+                .join("LaunchAgents")
+                .join(format!("{DEFAULT_LABEL}.plist"));
+            let existing = match fs::read_to_string(&plist) {
+                Ok(s) => Some(s),
+                Err(e) if e.kind() == ErrorKind::NotFound => None,
+                Err(e) => {
+                    return Err(format!(
+                        "cannot read existing LaunchAgent plist {}: {e}",
+                        plist.display()
+                    ));
+                }
+            };
+            let _ = try_render_launch_agent_plist_preserving_env(
+                DEFAULT_LABEL,
+                exec_path,
+                args,
+                &self.log_dir.join("helper.out.log").to_string_lossy(),
+                &self.log_dir.join("helper.err.log").to_string_lossy(),
+                existing.as_deref(),
+            )?;
+            Ok(())
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let user_id = std::env::var("USERNAME").unwrap_or_default();
+            let _ = render_windows_task_xml(exec_path, args, &user_id, HELPER_DESCRIPTION);
+            let _ = query_windows_task_xml()?;
+            Ok(())
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let _ = std::env::var("HOME")
+                .map_err(|_| "HOME not set for systemd user unit rewrite".to_owned())?;
+            let _ = render_systemd_user_unit(exec_path, args, HELPER_DESCRIPTION);
+            Ok(())
+        }
+    }
+
     fn rewrite_in_place(
         &self,
         exec_path: &str,
@@ -1710,14 +1779,14 @@ impl HelperRegistrar for OsHelperRegistrar {
                     ));
                 }
             };
-            let rendered = render_launch_agent_plist_preserving_env(
+            let rendered = try_render_launch_agent_plist_preserving_env(
                 DEFAULT_LABEL,
                 exec_path,
                 args,
                 &self.log_dir.join("helper.out.log").to_string_lossy(),
                 &self.log_dir.join("helper.err.log").to_string_lossy(),
                 existing.as_deref(),
-            );
+            )?;
             if existing.as_deref() == Some(rendered.as_str()) {
                 return Ok(RewriteResult::Unchanged);
             }

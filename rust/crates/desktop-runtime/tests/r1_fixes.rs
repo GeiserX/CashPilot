@@ -942,6 +942,182 @@ fn r1_m18_compact_single_line_plist_preserves_env_without_outer_markup() {
 }
 
 #[test]
+fn r3_plist_preserves_multibyte_utf8_env_values_and_rejects_malformed() {
+    use cashpilot_desktop_runtime::helper::{
+        render_launch_agent_plist_preserving_env, try_render_launch_agent_plist_preserving_env,
+    };
+
+    let unicode_plist = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+        r#"<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">"#,
+        r#"<plist version="1.0"><dict>"#,
+        r#"<key>Label</key><string>cloud.cashpilot.desktop.helper</string>"#,
+        r#"<!-- <key>EnvironmentVariables</key><dict><key>COMMENTED</key><string>ignored</string></dict> -->"#,
+        r#"<key>EnvironmentVariables</key>"#,
+        r#"<dict><key>HOME</key><string>/Users/José</string>"#,
+        r#"<key>NOTES</key><string>日本語/🚀</string></dict>"#,
+        r#"</dict></plist>"#
+    );
+    let rendered = render_launch_agent_plist_preserving_env(
+        "cloud.cashpilot.desktop.helper",
+        "/Applications/CashPilot.app/Contents/MacOS/CashPilot",
+        &["--daemon".to_owned()],
+        "/Users/José/Library/Logs/out.log",
+        "/Users/José/Library/Logs/err.log",
+        Some(unicode_plist),
+    );
+    assert!(rendered.contains("<key>HOME</key><string>/Users/José</string>"));
+    assert!(rendered.contains("<key>NOTES</key><string>日本語/🚀</string>"));
+    assert!(!rendered.contains("COMMENTED"));
+
+    let checked = try_render_launch_agent_plist_preserving_env(
+        "cloud.cashpilot.desktop.helper",
+        "/Applications/CashPilot.app/Contents/MacOS/CashPilot",
+        &["--daemon".to_owned()],
+        "/Users/José/Library/Logs/out.log",
+        "/Users/José/Library/Logs/err.log",
+        Some(unicode_plist),
+    )
+    .expect("valid UTF-8 plist should render");
+    assert_eq!(checked, rendered);
+
+    let malformed = r#"<?xml version="1.0"?><plist version="1.0"><dict><key>EnvironmentVariables</key><dict><key>HOME</key><string>/Users/José</string></plist>"#;
+    assert!(
+        try_render_launch_agent_plist_preserving_env(
+            "cloud.cashpilot.desktop.helper",
+            "/Applications/CashPilot.app/Contents/MacOS/CashPilot",
+            &["--daemon".to_owned()],
+            "/tmp/out.log",
+            "/tmp/err.log",
+            Some(malformed),
+        )
+        .is_err(),
+        "malformed plist must fail validation before any helper is stopped"
+    );
+}
+
+#[test]
+fn r3_takeover_validates_registration_rewrite_before_stopping_helper() {
+    use cashpilot_desktop_runtime::takeover::{
+        CallerRole, Clock, HelperRegistrar, ProcIdentity, ProcProbe, ProcessTable, RewriteResult,
+        StopSignal, TakeoverContext, TakeoverState, run as run_takeover,
+    };
+    use cashpilot_store_desktop::Store;
+    use sha2::{Digest, Sha256};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    let tmp = TempDir::new().unwrap();
+    let app_dir = tmp.path().join("CashPilot");
+    let data_dir = app_dir.join("data");
+    fs::create_dir_all(&data_dir).unwrap();
+    let cfg_path = app_dir.join("config.json");
+    fs::write(&cfg_path, r#"{"schema_version":2,"auto_start":true}"#).unwrap();
+    let _store = Store::open(&data_dir).unwrap();
+    drop(_store);
+
+    // Create a valid pre-3.0.0 backup so takeover reaches registration preflight.
+    let backup_dir = app_dir.join("backups").join("pre-3.0.0");
+    fs::create_dir_all(&backup_dir).unwrap();
+    let cfg_bytes = fs::read(&cfg_path).unwrap();
+    fs::write(backup_dir.join("config.json"), &cfg_bytes).unwrap();
+    let cfg_hash = format!("{:x}", Sha256::digest(&cfg_bytes));
+    let manifest = format!(
+        r#"{{"version":"1","created_at":"2026-01-01T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
+    );
+    fs::write(backup_dir.join("manifest.json"), manifest).unwrap();
+
+    struct CountingProcTable {
+        signals: AtomicUsize,
+    }
+    impl ProcessTable for CountingProcTable {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![4242])
+        }
+        fn probe(&self, _pid: u32) -> ProcProbe {
+            ProcProbe::Alive(ProcIdentity {
+                exe_path: "/Applications/CashPilot.app/Contents/MacOS/CashPilot".to_owned(),
+                start_time_ms: 100,
+            })
+        }
+        fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
+            self.signals.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    struct FailingPrepareRegistrar;
+    impl HelperRegistrar for FailingPrepareRegistrar {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(Some(
+                "/Applications/CashPilot.app/Contents/MacOS/CashPilot".to_owned(),
+            ))
+        }
+        fn prepare_rewrite(&self, _exec_path: &str, _args: &[String]) -> Result<(), String> {
+            Err("malformed existing LaunchAgent plist".to_owned())
+        }
+        fn rewrite_in_place(
+            &self,
+            _exec_path: &str,
+            _args: &[String],
+            _force_reload: bool,
+        ) -> Result<RewriteResult, String> {
+            panic!("rewrite_in_place must not run when prepare_rewrite failed");
+        }
+    }
+
+    struct FixedClock;
+    impl Clock for FixedClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-01-01T00:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_000
+        }
+        fn sleep(&self, _dur: Duration) {}
+    }
+
+    let procs = CountingProcTable {
+        signals: AtomicUsize::new(0),
+    };
+    let registrar = FailingPrepareRegistrar;
+    let kc = MemKeychain::default();
+    let clock = FixedClock;
+    let env = BTreeMap::new();
+    let ctx = TakeoverContext {
+        role: CallerRole::Daemon,
+        os: TargetOs::MacOs,
+        app_dir: &app_dir,
+        custom_data_dir: None,
+        env: &env,
+        own_pid: 9999,
+        parent_pid: None,
+        own_exe: "/Applications/CashPilot.app/Contents/MacOS/CashPilot",
+        own_start_time_ms: 500,
+        legacy_hostname: None,
+        processes: &procs,
+        registrar: &registrar,
+        keychain: &kc,
+        clock: &clock,
+        lock_wait_timeout: Duration::from_secs(5),
+        stop_timeout: Duration::from_secs(5),
+        poll_interval: Duration::from_millis(10),
+        free_disk_bytes_override: Some(Ok(1024 * 1024 * 1024)),
+        #[cfg(any(test, feature = "fault-injection"))]
+        fault: Default::default(),
+    };
+
+    let outcome = run_takeover(&ctx).unwrap();
+    assert_eq!(outcome.state, TakeoverState::Refused);
+    assert_eq!(outcome.reason, "registration_failed");
+    assert_eq!(
+        procs.signals.load(Ordering::SeqCst),
+        0,
+        "must not stop old helper when registration rewrite validation fails"
+    );
+}
+
+#[test]
 fn r1_m20_systemd_quote_escapes_percent_and_dollar_and_roundtrips() {
     use cashpilot_desktop_runtime::helper::{render_systemd_user_unit, systemd_quote};
     use cashpilot_desktop_runtime::takeover::extract_systemd_exec_start;

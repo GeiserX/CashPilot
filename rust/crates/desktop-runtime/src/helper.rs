@@ -309,6 +309,49 @@ pub fn render_launch_agent_plist_preserving_env(
     stderr_path: &str,
     existing_plist: Option<&str>,
 ) -> String {
+    let env_block = existing_plist.and_then(|p| try_extract_plist_env_block(p).ok().flatten());
+    render_launch_agent_plist_with_env_block(
+        label,
+        exec_path,
+        args,
+        stdout_path,
+        stderr_path,
+        env_block.as_deref(),
+    )
+}
+
+/// Checked variant of [`render_launch_agent_plist_preserving_env`] that validates any
+/// existing plist XML before rewriting, returning `Err` if the plist is malformed.
+pub fn try_render_launch_agent_plist_preserving_env(
+    label: &str,
+    exec_path: &str,
+    args: &[String],
+    stdout_path: &str,
+    stderr_path: &str,
+    existing_plist: Option<&str>,
+) -> Result<String, String> {
+    let env_block = match existing_plist {
+        Some(raw) => try_extract_plist_env_block(raw)?,
+        None => None,
+    };
+    Ok(render_launch_agent_plist_with_env_block(
+        label,
+        exec_path,
+        args,
+        stdout_path,
+        stderr_path,
+        env_block.as_deref(),
+    ))
+}
+
+fn render_launch_agent_plist_with_env_block(
+    label: &str,
+    exec_path: &str,
+    args: &[String],
+    stdout_path: &str,
+    stderr_path: &str,
+    env_block: Option<&str>,
+) -> String {
     let mut out = String::new();
     out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     out.push_str("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n");
@@ -335,8 +378,8 @@ pub fn render_launch_agent_plist_preserving_env(
         "\t<key>StandardErrorPath</key>\n\t<string>{}</string>\n",
         xml_escape(stderr_path)
     ));
-    if let Some(env_block) = existing_plist.and_then(extract_plist_env_block) {
-        out.push_str(&env_block);
+    if let Some(env_block) = env_block {
+        out.push_str(env_block);
         if !env_block.ends_with('\n') {
             out.push('\n');
         }
@@ -345,37 +388,166 @@ pub fn render_launch_agent_plist_preserving_env(
     out
 }
 
-fn extract_plist_env_block(plist: &str) -> Option<String> {
-    const KEY_TAG: &str = "<key>EnvironmentVariables</key>";
-    let key_pos = plist.find(KEY_TAG)?;
-    let after_key = plist[key_pos + KEY_TAG.len()..].trim_start();
-    if after_key.starts_with("<dict/>") {
-        return Some(format!("\t{KEY_TAG}\n\t<dict/>\n"));
-    }
-    if !after_key.starts_with("<dict>") {
-        return None;
-    }
-    // Walk `<dict>` / `</dict>` tags to find the matching closing tag without
-    // copying any surrounding `<plist><dict>` markup on compact single-line plists.
-    let mut depth = 0usize;
-    let mut idx = 0usize;
-    let bytes = after_key.as_bytes();
-    while idx < bytes.len() {
-        if after_key[idx..].starts_with("<dict>") {
-            depth += 1;
-            idx += "<dict>".len();
-        } else if after_key[idx..].starts_with("</dict>") {
-            depth = depth.saturating_sub(1);
-            idx += "</dict>".len();
-            if depth == 0 {
-                let dict_xml = &after_key[..idx];
-                return Some(format!("\t{KEY_TAG}\n\t{dict_xml}\n"));
-            }
+/// Skip XML whitespace, comments (`<!-- ... -->`), processing instructions (`<?...?>`),
+/// and DOCTYPE declarations (`<!DOCTYPE ...>`) in a UTF-8 char-boundary-safe manner.
+fn skip_xml_trivia(mut s: &str) -> Result<&str, String> {
+    loop {
+        s = s.trim_start();
+        if let Some(rest) = s.strip_prefix("<!--") {
+            let end = rest
+                .find("-->")
+                .ok_or_else(|| "unterminated XML comment in plist".to_owned())?;
+            s = &rest[end + 3..];
+        } else if let Some(rest) = s.strip_prefix("<?") {
+            let end = rest
+                .find("?>")
+                .ok_or_else(|| "unterminated XML processing instruction in plist".to_owned())?;
+            s = &rest[end + 2..];
+        } else if let Some(rest) = s.strip_prefix("<!DOCTYPE") {
+            let end = find_tag_close(rest)
+                .ok_or_else(|| "unterminated DOCTYPE declaration in plist".to_owned())?;
+            s = &rest[end + 1..];
         } else {
-            idx += 1;
+            return Ok(s);
+        }
+    }
+}
+
+/// Find the byte offset of the closing `>` of an XML tag, respecting quoted attributes
+/// and advancing strictly on UTF-8 character boundaries.
+fn find_tag_close(s: &str) -> Option<usize> {
+    let mut quote: Option<char> = None;
+    for (idx, ch) in s.char_indices() {
+        match quote {
+            Some(q) if ch == q => quote = None,
+            Some(_) => {}
+            None if ch == '"' || ch == '\'' => quote = Some(ch),
+            None if ch == '>' => return Some(idx),
+            None => {}
         }
     }
     None
+}
+
+/// Parse one complete XML element starting at `s` (after trivia) and return
+/// `(tag_name, full_element_slice, remaining_slice)`. Strictly UTF-8 char-boundary safe.
+fn parse_xml_element(input: &str) -> Result<(&str, &str, &str), String> {
+    let s = skip_xml_trivia(input)?;
+    if !s.starts_with('<') || s.starts_with("</") {
+        return Err("expected XML opening tag in plist".to_owned());
+    }
+    let close_idx = find_tag_close(s).ok_or_else(|| "unterminated XML opening tag".to_owned())?;
+    let open_tag = &s[1..close_idx];
+    let self_closing = open_tag.trim_end().ends_with('/');
+    let tag_name = open_tag
+        .trim_end_matches('/')
+        .split_whitespace()
+        .next()
+        .filter(|n| !n.is_empty())
+        .ok_or_else(|| "empty XML tag name in plist".to_owned())?;
+
+    let after_open = close_idx + 1;
+    if self_closing {
+        return Ok((tag_name, &s[..after_open], &s[after_open..]));
+    }
+
+    let mut depth = 1usize;
+    let mut pos = after_open;
+    let close_marker = format!("</{tag_name}>");
+    let open_prefix = format!("<{tag_name}");
+
+    while pos < s.len() {
+        let rem = &s[pos..];
+        if rem.starts_with("<!--") {
+            let end = rem[4..]
+                .find("-->")
+                .ok_or_else(|| "unterminated XML comment in plist".to_owned())?;
+            pos += 4 + end + 3;
+        } else if rem.starts_with("<![CDATA[") {
+            let end = rem[9..]
+                .find("]]>")
+                .ok_or_else(|| "unterminated CDATA section in plist".to_owned())?;
+            pos += 9 + end + 3;
+        } else if rem.starts_with(&close_marker) {
+            depth -= 1;
+            pos += close_marker.len();
+            if depth == 0 {
+                return Ok((tag_name, &s[..pos], &s[pos..]));
+            }
+        } else if rem.starts_with(&open_prefix)
+            && rem[open_prefix.len()..]
+                .chars()
+                .next()
+                .is_some_and(|c| c == '>' || c == '/' || c.is_whitespace())
+        {
+            let inner_close = find_tag_close(rem)
+                .ok_or_else(|| format!("unterminated <{tag_name}> tag in plist"))?;
+            let inner_self_closing = rem[1..inner_close].trim_end().ends_with('/');
+            if !inner_self_closing {
+                depth += 1;
+            }
+            pos += inner_close + 1;
+        } else {
+            let ch = rem.chars().next().expect("pos < s.len()");
+            pos += ch.len_utf8();
+        }
+    }
+
+    Err(format!("unclosed <{tag_name}> element in plist"))
+}
+
+/// Extract the top-level `<key>EnvironmentVariables</key>` + `<dict>...</dict>` block
+/// from an XML plist by parsing the top-level `<plist><dict>` key-value pairs.
+fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
+    const KEY_TAG: &str = "<key>EnvironmentVariables</key>";
+    let s = skip_xml_trivia(plist)?;
+    let (root_tag, root_elem, _) = parse_xml_element(s)?;
+    if root_tag != "plist" {
+        return Err(format!("expected <plist> root element, found <{root_tag}>"));
+    }
+    let open_end =
+        find_tag_close(root_elem).ok_or_else(|| "malformed <plist> opening tag".to_owned())?;
+    let plist_body = root_elem[open_end + 1..]
+        .strip_suffix("</plist>")
+        .ok_or_else(|| "malformed </plist> closing tag".to_owned())?;
+
+    let (dict_tag, dict_elem, _) = parse_xml_element(plist_body)?;
+    if dict_tag != "dict" {
+        return Err(format!(
+            "expected top-level <dict> in plist, found <{dict_tag}>"
+        ));
+    }
+    let dict_open_end =
+        find_tag_close(dict_elem).ok_or_else(|| "malformed <dict> opening tag".to_owned())?;
+    if dict_elem[1..dict_open_end].trim_end().ends_with('/') {
+        return Ok(None);
+    }
+    let mut cursor = dict_elem[dict_open_end + 1..]
+        .strip_suffix("</dict>")
+        .ok_or_else(|| "malformed </dict> closing tag".to_owned())?;
+
+    loop {
+        cursor = skip_xml_trivia(cursor)?;
+        if cursor.is_empty() {
+            return Ok(None);
+        }
+        let (key_tag, key_elem, after_key) = parse_xml_element(cursor)?;
+        if key_tag != "key" {
+            return Err(format!(
+                "expected <key> in top-level plist <dict>, found <{key_tag}>"
+            ));
+        }
+        let (val_tag, val_elem, after_val) = parse_xml_element(after_key)?;
+        if key_elem == KEY_TAG {
+            if val_tag != "dict" {
+                return Err(format!(
+                    "expected <dict> for EnvironmentVariables, found <{val_tag}>"
+                ));
+            }
+            return Ok(Some(format!("\t{KEY_TAG}\n\t{val_elem}\n")));
+        }
+        cursor = after_val;
+    }
 }
 
 /// Render a Linux systemd `--user` unit matching Go `internal/bgservice/render.go:53-66`.
