@@ -3525,6 +3525,7 @@ stand_in() {
   echo "$p" >>"$T/stand-ins"
   if ! wait_stand_in "$p" 'qemu-*' 'process=cashpilot-vm'; then
     builtin kill -9 "$p" 2>/dev/null || true
+    wait "$p" 2>/dev/null || true
     return 1
   fi
   echo "$p"
@@ -3536,6 +3537,7 @@ watcher() {
   echo "$p" >>"$T/stand-ins"
   if ! wait_stand_in "$p" 'bash' 'process=cashpilot-vm'; then
     builtin kill -9 "$p" 2>/dev/null || true
+    wait "$p" 2>/dev/null || true
     return 1
   fi
   echo "$p"
@@ -11215,7 +11217,7 @@ systemctl() {
   esac
 }
 STUB
-child '
+bash -c 'set -euo pipefail; source "$1"; DESKTOP=$2; source "$T/stubs.sh"; eval "$3"' child "$SCRIPT" "$MODE" '
 START_GUEST_WAIT=60
 guest_confirmed_running() { return 1; }
 sleep() {
@@ -11232,9 +11234,10 @@ desktop_start
 PA=$!
 read -r -t 30 msg child_pid sleep_pid <&4
 echo "$msg"
+[ "$PA" = "$child_pid" ] && echo "DIRECT_CHILD=yes" || echo "DIRECT_CHILD=no"
 trap 'builtin kill -9 "$sleep_pid" 2>/dev/null || true' EXIT
 flock -n "$RUN_DIR/start.lock" true && echo "LOCK_WHILE_ALIVE=free" || echo "LOCK_WHILE_ALIVE=held"
-kill -9 "$child_pid" "$PA" 2>/dev/null || true
+kill -9 "$PA" 2>/dev/null || true
 wait "$PA" 2>/dev/null || true
 kill -0 "$sleep_pid" 2>/dev/null && echo "SLEEP_STILL_ALIVE=yes" || echo "SLEEP_STILL_ALIVE=no"
 flock -n "$RUN_DIR/start.lock" true && echo "LOCK_AFTER_KILL=free" || echo "LOCK_AFTER_KILL=held"
@@ -11244,6 +11247,7 @@ trap - EXIT
     out = _two_process(body, desktop=True).splitlines()
     assert out == [
         "in_phase2",
+        "DIRECT_CHILD=yes",
         "LOCK_WHILE_ALIVE=held",
         "SLEEP_STILL_ALIVE=yes",
         "LOCK_AFTER_KILL=free",
@@ -11330,7 +11334,7 @@ rc=0
 echo "rc=$rc"
 [ -e "$STATE/leak" ] || [ -e "$RUN_DIR/leak" ] && echo "LEAK=present" || echo "LEAK=cleared"
 grep -q "the guest started" "$T/err" && echo "REPORTED_STARTED=yes" || echo "REPORTED_STARTED=no"
-grep -q "network watcher failed to start" "$T/err" && echo "REPORTED_NETWATCH=yes" || echo "REPORTED_NETWATCH=no"
+grep -q "could not confirm cashpilot-vm-netwatch.service started" "$T/err" && echo "REPORTED_NETWATCH=yes" || echo "REPORTED_NETWATCH=no"
 """
     out = _ok(_desktop(body)).splitlines()
     assert out == [
@@ -11338,4 +11342,223 @@ grep -q "network watcher failed to start" "$T/err" && echo "REPORTED_NETWATCH=ye
         "LEAK=cleared",
         "REPORTED_STARTED=yes",
         "REPORTED_NETWATCH=yes",
+    ], out
+
+
+@needs_flock
+def test_r8_1_start_netwatch_failure_does_not_claim_guest_cut_off():
+    # Finding 4924344610 (Minor): if systemctl start cashpilot-vm-netwatch.service
+    # fails while guard_pass still succeeds (e.g. watcher already running with a
+    # valid event count), Start must exit non-zero and report it could not confirm
+    # the watcher started without claiming the guest is cut off.
+    body = r"""
+mkdir -p "$STATE" "$RUN_DIR"
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+START_GUEST_WAIT=1
+load_conf() { :; }
+write_status() { :; }
+guard_pass() { return 0; }
+sleep() { :; }
+guest_confirmed_running() { return 0; }
+systemctl() {
+  case "$1" in
+    show)
+      case "$*" in
+        *"-p ActiveState"*) echo inactive ;;
+        *"-p UnitFileState"*) echo disabled ;;
+      esac
+      return 0 ;;
+    start)
+      if [ "${2:-}" = cashpilot-vm-netwatch.service ]; then return 1; fi
+      return 0 ;;
+    *) return 0 ;;
+  esac
+}
+rc=0
+(desktop_start) >/dev/null 2>"$T/err" || rc=$?
+echo "rc=$rc"
+grep -qi "cut off" "$T/err" && echo "CLAIMED_CUT_OFF=yes" || echo "CLAIMED_CUT_OFF=no"
+grep -q "could not confirm cashpilot-vm-netwatch.service started" "$T/err" && echo "REPORTED_UNCONFIRMED=yes" || echo "REPORTED_UNCONFIRMED=no"
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out == [
+        "rc=1",
+        "CLAIMED_CUT_OFF=no",
+        "REPORTED_UNCONFIRMED=yes",
+    ], out
+
+
+@needs_flock
+@pytest.mark.parametrize("path", ["phase2-timeout", "phase3-lock-lost"])
+def test_r8_2_start_rollback_does_not_restore_stop_markers_after_undo(path):
+    # Finding 4924344601 (Minor): when Desktop Undo removes the installation
+    # while Start is in Phase 2 (or waiting on link.lock in Phase 3), Start's
+    # rollback must share $RUN_DIR.install.lock (which survives RUN_DIR removal)
+    # and skip restoring Stop markers once the installation is gone.
+    body = r"""
+PATH_CASE=$1
+mkdir -p "$STATE" "$RUN_DIR" "$(dirname "$CONF")"
+printf 'WORKER_NAME=w\n' >"$CONF"
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+echo inactive >"$T/active"
+echo disabled >"$T/ufile"
+cat >>"$T/stubs.sh" <<'STUB'
+write_status() { echo "WROTE_STATUS" >>"$T/status_writes"; }
+guard_pass() { :; }
+guest_pid() { return 1; }
+guest_qemu_pids() { return 0; }
+systemctl() {
+  case "$1" in
+    show)
+      case "$*" in
+        *"-p ActiveState"*) cat "$T/active" ;;
+        *"-p UnitFileState"*) cat "$T/ufile" ;;
+      esac
+      return 0 ;;
+    *) return 0 ;;
+  esac
+}
+STUB
+child '
+PATH_CASE='"$PATH_CASE"'
+START_GUEST_WAIT=1
+if [ "$PATH_CASE" = phase2-timeout ]; then
+  guest_confirmed_running() { return 1; }
+  sleep() {
+    if [ ! -e "$T/p2" ]; then
+      touch "$T/p2"
+      echo p2 >"$T/main.fifo"
+      read -r -t 30 _ <"$T/a.fifo" || true
+    fi
+  }
+else
+  guest_confirmed_running() {
+    if [ ! -e "$T/p2" ]; then
+      touch "$T/p2"
+      echo p2 >"$T/main.fifo"
+      read -r -t 30 _ <"$T/a.fifo" || true
+    fi
+    return 0
+  }
+  sleep() { :; }
+fi
+rc=0
+desktop_start >/dev/null 2>"$T/err_start" || rc=$?
+echo "start_rc=$rc" >"$T/start_rc"
+' &
+PA=$!
+read -r -t 30 msg <&4
+echo "$msg"
+# Simulate Desktop Undo holding install_lock ($RUN_DIR.install.lock) while
+# deleting CONF, STATE, and RUN_DIR (including link.lock and start.lock).
+(
+  install_lock || exit 2
+  link_lock || exit 3
+  mv -fT "$CONF" "$CONF.removing"
+  echo go >&5
+  command sleep 0.2
+  rm -rf "$STATE" "$CONF.removing" "$RUN_DIR" "$RUN_DIR.lock"
+)
+wait "$PA" || true
+cat "$T/start_rc"
+[ -e "$RUN_DIR/stopped" ] && echo "RUN_STOPPED=yes" || echo "RUN_STOPPED=no"
+[ -e "$STATE/stopped" ] && echo "STATE_STOPPED=yes" || echo "STATE_STOPPED=no"
+[ -d "$RUN_DIR" ] && echo "RUN_DIR_EXISTS=yes" || echo "RUN_DIR_EXISTS=no"
+[ -e "$T/status_writes" ] && echo "WROTE_STATUS=yes" || echo "WROTE_STATUS=no"
+"""
+    out = _two_process(body, True, path).splitlines()
+    assert out == [
+        "p2",
+        "start_rc=1",
+        "RUN_STOPPED=no",
+        "STATE_STOPPED=no",
+        "RUN_DIR_EXISTS=no",
+        "WROTE_STATUS=no",
+    ], out
+
+
+@needs_flock
+def test_r8_3_daemonize_launch_serialized_and_lock_not_inherited():
+    # Finding 4924344594 (Minor): serialize detached `run --daemonize` across
+    # guest_qemu_pids -> qemu.pid publication using a dedicated flock that QEMU
+    # does not inherit, so a concurrent launch cannot remove qemu.pid or start a
+    # second QEMU during the first launch's `ip netns exec` window.
+    body = r"""
+mkdir -p "$STATE" "$RUN_DIR" "$(dirname "$CONF")"
+printf 'WORKER_NAME=w\n' >"$CONF"
+echo up >"$RUN_DIR/desired"
+echo "GOLDEN" >"$STATE/fence.golden"
+cat >>"$T/stubs.sh" <<'STUB'
+is_unraid() { return 0; }
+qemu_bin() { echo /usr/bin/qemu-system-x86_64; }
+ns_ready() { return 0; }
+tap_state() { echo down; }
+svc_uid() { echo 990; }
+chown() { :; }
+qemu_args() { printf '%s\0' -name cashpilot-vm; }
+guest_qemu_pids() {
+  if [ -f "$T/qemu_visible" ]; then
+    cat "$T/qemu_visible"
+  fi
+  return 0
+}
+guest_pid() {
+  [ -f "$RUN_DIR/qemu.pid" ] || return 1
+  cat "$RUN_DIR/qemu.pid"
+}
+STUB
+child '
+setsid() {
+  echo launch_a >>"$T/launches"
+  # Keep a long-lived child representing QEMU; it must NOT inherit launch.lock.
+  command sleep 30 &
+  local qpid=$!
+  echo "$qpid" >"$T/qemu_bg_pid"
+  echo a_launching >"$T/main.fifo"
+  read -r -t 30 _ <"$T/a.fifo" || true
+  echo "$qpid" >"$RUN_DIR/qemu.pid"
+  echo "$qpid" >"$T/qemu_visible"
+}
+guest_run --daemonize >/dev/null 2>"$T/err_a"
+echo "a_rc=$?" >"$T/a_rc"
+' &
+PA=$!
+read -r -t 30 msg <&4
+echo "$msg"
+trap 'q=$(cat "$T/qemu_bg_pid" 2>/dev/null || true); [ -z "$q" ] || builtin kill -9 "$q" 2>/dev/null || true' EXIT
+# While Launch A is in its `ip netns exec` window (after link_unlock, before
+# qemu.pid is written), start Launch B. It must wait on launch.lock, then see
+# Launch A'\''s QEMU in guest_qemu_pids and neither remove qemu.pid nor launch.
+child '
+setsid() {
+  echo launch_b >>"$T/launches"
+}
+guest_run --daemonize >/dev/null 2>"$T/err_b"
+echo "b_rc=$?" >"$T/b_rc"
+' &
+PB=$!
+# Give Launch B a moment to reach launch.lock (or race if unserialized).
+command sleep 0.3
+echo go >&5
+wait "$PA" || true
+wait "$PB" || true
+cat "$T/a_rc"
+cat "$T/b_rc"
+echo "LAUNCH_COUNT=$(wc -l <"$T/launches" | tr -d " ")"
+[ -f "$RUN_DIR/qemu.pid" ] && echo "PIDFILE=present" || echo "PIDFILE=missing"
+qpid=$(cat "$T/qemu_bg_pid")
+kill -0 "$qpid" 2>/dev/null && echo "QEMU_ALIVE=yes" || echo "QEMU_ALIVE=no"
+flock -n "$RUN_DIR/launch.lock" true && echo "LAUNCH_LOCK_AFTER=free" || echo "LAUNCH_LOCK_AFTER=held"
+builtin kill -9 "$qpid" 2>/dev/null || true
+trap - EXIT
+"""
+    out = _two_process(body, desktop=False).splitlines()
+    assert out == [
+        "a_launching",
+        "a_rc=0",
+        "b_rc=0",
+        "LAUNCH_COUNT=1",
+        "PIDFILE=present",
+        "QEMU_ALIVE=yes",
+        "LAUNCH_LOCK_AFTER=free",
     ], out

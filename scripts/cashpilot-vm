@@ -1847,10 +1847,11 @@ guard_fail() {
 # guest left cut, so no other process raises the tap between a proven cut
 # and the last change made under it.
 #
-# Order: the start lock (dynamic fd, fail-fast) first, then the guard lock
-# (fd 9), then the proof lock (fd 7), then this one (fd 8). Nothing waits for
-# an outer lock while it holds an inner one, and nothing holds fd 8 across a
-# systemctl call that starts a unit which takes it.
+# Order: install_lock (fd 6 / shared dynamic fd on $RUN_DIR.install.lock) ->
+# start.lock (dynamic fd, fail-fast) -> guard lock (fd 9) -> proof lock (fd 7)
+# -> this one (fd 8) -> launch.lock (dynamic fd, detached run --daemonize).
+# Nothing waits for an outer lock while it holds an inner one, and nothing holds
+# fd 8 across a systemctl call that starts a unit which takes it.
 #
 # A proof never waits on it before its probes: it reads the cut count, gen
 # and the tap under a try that does not wait (fence_snapshot). A lock that is
@@ -2906,16 +2907,31 @@ guest_run() {
     *) die "the guest's link could not be read, so the guest is not started" ;;
   esac
   if [ "${1:-}" = --check ]; then link_unlock; exit 0; fi
+  local launch_fd=""
   if [ "${1:-}" = --daemonize ]; then
+    # Serialize detached launches from the guest_qemu_pids scan until the first
+    # QEMU publishes qemu.pid or fails, so a second `run --daemonize` cannot
+    # unlink qemu.pid or start a duplicate QEMU during `ip netns exec`.
+    # Lock order: start.lock -> fd 9 (guard) -> fd 7 (proof.lock) -> fd 8
+    # (link.lock) -> launch.lock (innermost, so callers like
+    # guest_restart_if_wanted that already hold fd 9 / fd 8 cannot deadlock
+    # with a direct `run --daemonize`).
+    if ! exec {launch_fd}>"$RUN_DIR/launch.lock" || ! flock -w 30 "$launch_fd"; then
+      [ -z "$launch_fd" ] || exec {launch_fd}>&-
+      link_unlock
+      die "the launch lock could not be taken, so the guest is not started"
+    fi
     # A QEMU of the guest that runs already (one an older script started,
     # with no PID file yet, or one still running under a prior launch UID)
     # keeps its PID file, launch UID and log, and no second one starts beside it.
     local running
     if ! running=$(guest_qemu_pids); then
+      exec {launch_fd}>&-
       link_unlock
       die "the guest's processes could not be read, so the guest is not started"
     fi
     if [ -n "$running" ]; then
+      exec {launch_fd}>&-
       link_unlock
       log "a QEMU of the guest runs already, so no other one starts"
       return 0
@@ -2925,11 +2941,13 @@ guest_run() {
   # so an account UID change while QEMU runs still classifies the guest as ours.
   local launch_uid=""
   if ! launch_uid=$(svc_uid); then
+    [ -z "$launch_fd" ] || exec {launch_fd}>&-
     link_unlock
     die "could not look up $SVC_USER's uid, so the guest is not started"
   fi
   if [ -n "$launch_uid" ]; then
     printf '%s\n' "$launch_uid" | state_write --locked "$RUN_DIR/qemu.uid" || {
+      [ -z "$launch_fd" ] || exec {launch_fd}>&-
       link_unlock
       die "the guest's launch uid could not be recorded, so the guest is not started"
     }
@@ -2945,8 +2963,9 @@ guest_run() {
   if [ "${1:-}" = --daemonize ]; then
     # Not QEMU's -daemonize: it forks after the sandbox is on, spawn=deny
     # refuses that fork, and QEMU exits 1 without a word.
+    # Close launch_fd for the launched child so QEMU never inherits it.
     rm -f "$RUN_DIR/qemu.pid"
-    setsid ip netns exec "$NS" "$q" "${args[@]}" </dev/null >"$STATE/qemu.log" 2>&1 &
+    setsid ip netns exec "$NS" "$q" "${args[@]}" </dev/null >"$STATE/qemu.log" 2>&1 {launch_fd}>&- &
     local i pid
     for ((i = 0; i < 20; i++)); do
       if pid=$(guest_pid); then
@@ -2954,8 +2973,10 @@ guest_run() {
         # down first, so this read sees it, and the QEMU goes.
         if [ "$(desired_read)" = down ]; then
           kill -9 "$pid" 2>/dev/null || true
+          exec {launch_fd}>&-
           die "the guest was stopped while it started, so it is stopped again"
         fi
+        exec {launch_fd}>&-
         return 0
       fi
       kill -0 $! 2>/dev/null || break
@@ -2964,6 +2985,7 @@ guest_run() {
     # A QEMU with no PID file by now goes: nothing else would know it is
     # the guest's start. setsid and `ip netns exec` exec it, so $! is QEMU.
     kill -9 $! 2>/dev/null || true
+    exec {launch_fd}>&-
     die "QEMU did not start: $(tail -n 3 "$STATE/qemu.log" 2>/dev/null)"
   fi
   exec ip netns exec "$NS" "$q" "${args[@]}"
@@ -5362,6 +5384,13 @@ _start_stop_wait() {
 
 _ST_LEAK=0 _ST_HAD_STOP_STATE=0 _ST_HAD_STOP_RUN=0 _ST_REMOVED_STOPS=() _ST_FAIL="" _ST_ROLLBACK_OK=0
 _ST_PRIOR_ACTIVE="" _ST_PRIOR_UNIT_FILE="" _ST_PRIOR_WAS_STOPPED=0 _ST_NEED_STOP_VERIFY=0 _ST_UNIT_DISABLED=0
+_ST_HAD_CONF=0 _ST_HAD_STATE=0
+_start_install_gone() {
+  [ -e "$CONF.removing" ] && return 0
+  [ "$_ST_HAD_CONF" = 1 ] && [ ! -f "$CONF" ] && return 0
+  [ "$_ST_HAD_STATE" = 1 ] && [ ! -d "$STATE" ] && return 0
+  return 1
+}
 _start_restore_stopped() {
   local f rc=0
   if [ "$_ST_HAD_STOP_STATE" = 1 ]; then
@@ -5395,6 +5424,7 @@ _start_rollback_unit() {
   _ST_ROLLBACK_OK=0 _ST_NEED_STOP_VERIFY=0 _ST_UNIT_DISABLED=0
   [ "${1:-}" = --unlocked ] || link_lock_held || return 1
   if stop_held; then return 1; fi
+  if _start_install_gone; then return 1; fi
   _start_restore_stopped || rrc=1
   if [ "$_ST_HAD_STOP_STATE" = 1 ] || [ "$_ST_HAD_STOP_RUN" = 1 ]; then
     want_stop=1
@@ -5473,6 +5503,10 @@ _start_finish_rollback() {
     _start_verify_unit_stopped || rb_state=failed
   fi
   [ "$leak" = 0 ] || exec 7>&-
+  if [ "$rb_state" = removed ]; then
+    warn "Start was superseded by removal, so nothing was restored"
+    return 1
+  fi
   write_status || true
   case "$rb_state" in
     superseded)
@@ -5495,6 +5529,9 @@ _start_finish_rollback() {
 _start_submit_prepare() {
   _ST_HAD_STOP_STATE=0 _ST_HAD_STOP_RUN=0 _ST_REMOVED_STOPS=() _ST_FAIL=""
   _ST_PRIOR_ACTIVE="" _ST_PRIOR_UNIT_FILE="" _ST_PRIOR_WAS_STOPPED=0 _ST_NEED_STOP_VERIFY=0 _ST_UNIT_DISABLED=0
+  _ST_HAD_CONF=0 _ST_HAD_STATE=0
+  [ -f "$CONF" ] && _ST_HAD_CONF=1
+  [ -d "$STATE" ] && _ST_HAD_STATE=1
   if [ "$_ST_LEAK" = 1 ] && is_desktop; then
     if [ -d "$RUN_DIR/gen" ] && [ ! -L "$RUN_DIR/gen" ]; then
       _ST_FAIL=unhold
@@ -5534,7 +5571,7 @@ _start_submit_commit() {
   fi
 }
 _start_submit_rollback() {
-  if link_lock_held; then
+  if ! _start_install_gone && link_lock_held; then
     _start_restore_stopped
   fi
 }
@@ -5571,7 +5608,8 @@ _start_finalize_rollback() {
 # allocated fd ($RUN_DIR/start.lock, fail-fast) so two Starts can never overlap
 # or roll back each other. A crashed/SIGKILLed Start leaves no stale lock; the
 # next Start samples the live unit and marker state.
-# Lock order: start.lock -> fd 9 (guard) -> fd 7 (proof.lock) -> fd 8 (link.lock).
+# Lock order: install_lock ($RUN_DIR.install.lock) -> start.lock -> fd 9 (guard)
+# -> fd 7 (proof.lock) -> fd 8 (link.lock) -> launch.lock.
 # desktop_stop does not take start.lock, so Stop during Start still supersedes it.
 desktop_start() {
   local start_fd="" rc=0
@@ -5669,37 +5707,77 @@ _desktop_start_body() {
   fi
 
   if [ "$started" = 0 ]; then
-    local rb_state=failed
-    if link_lock 120; then
-      if stop_held; then
+    local rb_state=failed rb_fd=""
+    # Share $RUN_DIR.install.lock (which survives RUN_DIR removal) with Undo so
+    # Start rollback waits for any running Undo and never recreates Stop markers
+    # or RUN_DIR after an installation is removed.
+    if exec {rb_fd}>"$RUN_DIR.install.lock" && flock -s -w 120 "$rb_fd"; then
+      if _start_install_gone; then
+        rb_state=removed
+      elif link_lock 120; then
+        if stop_held; then
+          rb_state=superseded
+        elif _start_install_gone; then
+          rb_state=removed
+        elif _start_rollback_unit {rb_fd}>&-; then
+          rb_state=ok
+        fi
+        link_unlock
+      elif stop_held; then
         rb_state=superseded
-      elif _start_rollback_unit; then
+      elif _start_install_gone; then
+        rb_state=removed
+      elif _start_rollback_unit --unlocked {rb_fd}>&-; then
         rb_state=ok
       fi
-      link_unlock
-    elif stop_held; then
-      rb_state=superseded
-    elif _start_rollback_unit --unlocked; then
-      rb_state=ok
+      exec {rb_fd}>&-
+    else
+      [ -z "$rb_fd" ] || exec {rb_fd}>&-
+      if stop_held; then
+        rb_state=superseded
+      elif _start_install_gone; then
+        rb_state=removed
+      fi
     fi
     _start_finish_rollback "the guest did not start" "$leak" "$rb_state" || return 1
   fi
 
-  # Phase 3: re-take the fence lock, recheck Start preconditions and confirmed
-  # QEMU liveness, then commit gen_bump and release the leak hold.
+  # Phase 3: hold a shared lock on $RUN_DIR.install.lock (which survives
+  # RUN_DIR removal by Undo), re-take the fence lock, recheck Start
+  # preconditions and confirmed QEMU liveness, then commit gen_bump and
+  # release the leak hold.
+  local p3_fd=""
+  if ! exec {p3_fd}>"$RUN_DIR.install.lock" || ! flock -s -w 120 "$p3_fd"; then
+    [ -z "$p3_fd" ] || exec {p3_fd}>&-
+    local rb_state=failed
+    if stop_held; then
+      rb_state=superseded
+    elif _start_install_gone; then
+      rb_state=removed
+    fi
+    _start_finish_rollback "the install lock could not be taken" "$leak" "$rb_state" || return 1
+  fi
+  if _start_install_gone; then
+    exec {p3_fd}>&-
+    _start_finish_rollback "the installation was removed" "$leak" removed || return 1
+  fi
   if ! link_lock 120; then
     local rb_state=failed
     if stop_held; then
       rb_state=superseded
-    elif _start_rollback_unit --unlocked; then
+    elif _start_install_gone; then
+      rb_state=removed
+    elif _start_rollback_unit --unlocked {p3_fd}>&-; then
       rb_state=ok
     fi
+    exec {p3_fd}>&-
     _start_finish_rollback "the fence lock could not be taken" "$leak" "$rb_state" || return 1
   fi
   _ST_ROLLBACK_OK=0 _ST_NEED_STOP_VERIFY=0
-  if ! state_transition --locked _start_finalize_prepare _start_finalize_commit "" _start_finalize_rollback; then
+  if ! state_transition --locked _start_finalize_prepare _start_finalize_commit "" _start_finalize_rollback {p3_fd}>&-; then
     local why=$_ST_FAIL rb_ok=$_ST_ROLLBACK_OK need_v=$_ST_NEED_STOP_VERIFY
     link_unlock
+    exec {p3_fd}>&-
     if [ "$rb_ok" = 1 ] && [ "$need_v" = 1 ]; then
       _start_verify_unit_stopped || rb_ok=0
     fi
@@ -5737,6 +5815,7 @@ _desktop_start_body() {
     esac
   fi
   link_unlock
+  exec {p3_fd}>&-
   [ "$leak" = 0 ] || exec 7>&-
 
   # No pass connects the guest without the watcher; once it counts, it starts
@@ -5746,7 +5825,7 @@ _desktop_start_body() {
   guard_pass || rc=1
   write_status || rc=1
   if [ "$nw_rc" != 0 ]; then
-    warn "the guest started (and any leak hold was cleared), but the network watcher failed to start so the guest stays cut off until cashpilot-vm-netwatch.service runs"
+    warn "the guest started (and any leak hold was cleared), but Start could not confirm cashpilot-vm-netwatch.service started"
     rc=1
   fi
   return "$rc"
