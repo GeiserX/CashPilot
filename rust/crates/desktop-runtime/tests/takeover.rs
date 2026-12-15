@@ -1239,7 +1239,21 @@ fn row19_three_runs_are_byte_identical_then_check_exits_zero() {
     for _ in 0..2 {
         let retry = run_takeover_ctx(&ctx).unwrap();
         assert_eq!(retry.state, TakeoverState::Done);
-        assert!(!retry.migrated, "retry must be a no-op");
+        assert!(!retry.migrated, "fast-path retry must be a no-op");
+        assert_eq!(snap("config.json"), config1);
+        assert_eq!(snap("data/.client_id"), client_id1);
+    }
+
+    // F6: Also invalidate data/takeover.json so run_migration_locked itself runs twice
+    // and proves the migration routine is idempotent, not only the Done fast path.
+    for _ in 0..2 {
+        cashpilot_desktop_runtime::takeover::invalidate_takeover_marker(tmp.path()).unwrap();
+        let re_migrated = run_takeover_ctx(&ctx).unwrap();
+        assert_eq!(re_migrated.state, TakeoverState::Done, "{re_migrated:?}");
+        assert!(
+            re_migrated.migrated,
+            "invalidated marker must exercise run_migration_locked directly"
+        );
         assert_eq!(snap("config.json"), config1);
         assert_eq!(snap("data/.client_id"), client_id1);
     }
@@ -1411,10 +1425,27 @@ fn row30_rollback_to_230_and_reupgrade_to_30() {
 
     let ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
     add_complete_pre300_backup(tmp.path());
+    let assert_all_six_carried = |cfg: &cashpilot_desktop_runtime::config::DesktopConfig| {
+        assert_eq!(cfg.proxied_only, Some(true));
+        assert_eq!(cfg.earner_secrets.as_deref(), Some("file"));
+        assert_eq!(cfg.pids_limit, Some(256));
+        assert_eq!(
+            cfg.tunnel_image.as_deref(),
+            Some("ghcr.io/example/tunnel:1")
+        );
+        assert_eq!(
+            cfg.collector_keys.earnfm_supabase_anon_key.as_deref(),
+            Some(test_fixture_value("earnfm-1215").as_str())
+        );
+        assert_eq!(
+            cfg.collector_keys.repocket_firebase_key.as_deref(),
+            Some(test_fixture_value("repocket-1219").as_str())
+        );
+    };
     let out1 = run_takeover_ctx(&ctx).unwrap();
     assert_eq!(out1.state, TakeoverState::Done, "{out1:?}");
     let (cfg1, _) = load_config(tmp.path()).unwrap();
-    assert_eq!(cfg1.proxied_only, Some(true));
+    assert_all_six_carried(&cfg1);
     let uuid_before = ClientIdentity::validate_existing(tmp.path())
         .unwrap()
         .unwrap()
@@ -1472,7 +1503,7 @@ fn row30_rollback_to_230_and_reupgrade_to_30() {
         .id;
     assert_eq!(uuid_after, uuid_before);
     let (cfg2, _) = load_config(tmp.path()).unwrap();
-    assert_eq!(cfg2.proxied_only, Some(true));
+    assert_all_six_carried(&cfg2);
 }
 
 // =========================================================================

@@ -1066,15 +1066,20 @@ fn r3_takeover_validates_registration_rewrite_before_stopping_helper() {
         }
     }
 
-    struct FixedClock;
-    impl Clock for FixedClock {
+    struct AdvancingClock {
+        ms: std::sync::atomic::AtomicU64,
+    }
+    impl Clock for AdvancingClock {
         fn now_rfc3339(&self) -> String {
             "2026-01-01T00:00:00Z".to_owned()
         }
         fn now_ms(&self) -> u64 {
-            1_000
+            self.ms.load(Ordering::SeqCst)
         }
-        fn sleep(&self, _dur: Duration) {}
+        fn sleep(&self, dur: Duration) {
+            self.ms
+                .fetch_add(dur.as_millis().max(1) as u64, Ordering::SeqCst);
+        }
     }
 
     let procs = CountingProcTable {
@@ -1082,7 +1087,9 @@ fn r3_takeover_validates_registration_rewrite_before_stopping_helper() {
     };
     let registrar = FailingPrepareRegistrar;
     let kc = MemKeychain::default();
-    let clock = FixedClock;
+    let clock = AdvancingClock {
+        ms: std::sync::atomic::AtomicU64::new(1_000),
+    };
     let env = BTreeMap::new();
     let ctx = TakeoverContext {
         role: CallerRole::Daemon,

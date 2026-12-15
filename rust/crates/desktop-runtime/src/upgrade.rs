@@ -1,17 +1,17 @@
-//! Desktop 3.0 window takeover engine, preflight (`--check`), exclusive `.migrate.lock`,
-//! and fail-closed `backups/pre-3.0.0/` verification.
+//! Desktop 3.0 upgrade preflight (`--check`), fail-closed `backups/pre-3.0.0/` verification,
+//! read-only sidecar-free SQLite inspection, and the single migration routine (`run_migration_locked`).
 //!
-//! Takeover order (C1 lead decision):
-//! 1. Stop the 2.x helper (window only; `--daemon` refuses to stop its own job);
-//! 2. Verify it stopped (`stop_and_wait`);
-//! 3. Acquire exclusive `<appDir>/.migrate.lock`;
-//! 4. Verify pre-3.0.0 backup (M1: fail closed on corrupt/incomplete manifest; never overwrite
-//!    a backup with a manifest; `c2` wires B17b's shared `backup.rs` creation here);
-//! 5. Migrate (`Store::open_with_accounts` + atomic write tx, keychain + no-mint across all
-//!    `ENCRYPTED_COLUMNS` and `native/state.json`, `config.json` carry-over, preserve
-//!    `native/state.json` plaintext per M2, persisted UUID `data/.client_id` per M4);
-//! 6. Re-register the 3.0 helper with `--data-dir` (`helper.install(...)`) when a helper was
-//!    installed, and clear the daemon handoff marker.
+//! `takeover::run` is the sole entry point for Desktop 3.0 upgrades and serializes all
+//! migrations under `<appDir>/.takeover.lock`:
+//! 1. Preflight (`--check` / `takeover::run` step 4) validates 1.x refusal, `config.json`,
+//!    `data/.client_id`, free disk space, schema compatibility, master-key readability, and
+//!    `backups/pre-3.0.0/` integrity without modifying live files or creating `-shm` sidecars;
+//! 2. `takeover::run` stops verified old 2.x daemon helpers;
+//! 3. `run_migration_locked` runs under `.takeover.lock` (key verification before mutation,
+//!    `config.json` env carry-over and dead-field cleanup, atomic `Store::open_with_accounts`,
+//!    verbatim preservation of `native/state.json` and undecryptable rows, and persisted UUID
+//!    `data/.client_id` per M4);
+//! 4. `takeover::run` rewrites the helper registration on disk and records `data/takeover.json`.
 
 use crate::client_id::{ClientIdentity, device_hostname};
 use crate::config::{carry_over_env_into_config, detect_desktop_1x, load_config, save_config};
@@ -922,4 +922,117 @@ fn sha256_reader<R: std::io::Read>(reader: &mut R, path: &Path) -> Result<String
         hex.push_str(&format!("{b:02x}"));
     }
     Ok(hex)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::ENV_PROXIED_ONLY;
+    use crate::crypto::{EncryptedColumn, MasterKey, encrypt_column_value};
+    use crate::keychain::{ACCOUNT_MASTER_KEY, KEYRING_SERVICE, KeychainError, Secret};
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use tempfile::TempDir;
+
+    struct UnitKeychain(Mutex<HashMap<(String, String), String>>);
+
+    impl KeychainBackend for UnitKeychain {
+        fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+            self.0
+                .lock()
+                .unwrap()
+                .get(&(service.to_owned(), account.to_owned()))
+                .cloned()
+                .map(Secret::new)
+                .ok_or(KeychainError::NotFound)
+        }
+        fn set(&self, service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
+            self.0.lock().unwrap().insert(
+                (service.to_owned(), account.to_owned()),
+                value.expose().to_owned(),
+            );
+            Ok(())
+        }
+        fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
+            self.0
+                .lock()
+                .unwrap()
+                .remove(&(service.to_owned(), account.to_owned()));
+            Ok(())
+        }
+        fn is_always_present(&self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn r4_f7_run_migration_locked_refuses_wrong_key_before_mutating_files() {
+        let tmp = TempDir::new().unwrap();
+        let app_dir = tmp.path().join("CashPilot");
+        let data_dir = app_dir.join("data");
+        fs::create_dir_all(&data_dir).unwrap();
+        let cfg_path = app_dir.join("config.json");
+        fs::write(
+            &cfg_path,
+            r#"{"firstRunComplete":true,"mode":"standalone","timezone":"UTC"}"#,
+        )
+        .unwrap();
+
+        let data_key = MasterKey::generate().unwrap();
+        let wrong_key = MasterKey::generate().unwrap();
+        let ct = encrypt_column_value(
+            &data_key,
+            EncryptedColumn::CredentialsValue,
+            format!("unit-secret-{}", std::process::id()).as_bytes(),
+        )
+        .unwrap();
+        let store = Store::open(&data_dir).unwrap();
+        store
+            .connection()
+            .execute(
+                "INSERT INTO credentials (slug, value, updated_at) VALUES ('svc', ?1, '2026-01-01')",
+                [&ct],
+            )
+            .unwrap();
+        drop(store);
+
+        let cfg_before = fs::read(&cfg_path).unwrap();
+        let db_before = fs::read(data_dir.join(DATABASE_NAME)).unwrap();
+
+        let mut map = HashMap::new();
+        map.insert(
+            (KEYRING_SERVICE.to_owned(), ACCOUNT_MASTER_KEY.to_owned()),
+            wrong_key.to_base64(),
+        );
+        let kc = UnitKeychain(Mutex::new(map));
+        let mut env = BTreeMap::new();
+        env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
+
+        // Call run_migration_locked directly, bypassing takeover preflight 4d.
+        let res = run_migration_locked(MigrationParams {
+            app_dir: &app_dir,
+            env: &env,
+            keychain: &kc,
+            legacy_hostname: None,
+            fault: FaultPoint::None,
+        });
+        assert!(
+            res.is_err(),
+            "run_migration_locked must refuse a wrong master key on its own: {res:?}"
+        );
+        assert_eq!(
+            fs::read(&cfg_path).unwrap(),
+            cfg_before,
+            "config.json must remain untouched when migration key check fails"
+        );
+        assert_eq!(
+            fs::read(data_dir.join(DATABASE_NAME)).unwrap(),
+            db_before,
+            "database must remain untouched when migration key check fails"
+        );
+        assert!(
+            !ClientIdentity::file_path(&app_dir).exists(),
+            "data/.client_id must not be created when migration key check fails"
+        );
+    }
 }
