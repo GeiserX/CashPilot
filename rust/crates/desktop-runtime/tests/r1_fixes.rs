@@ -3780,7 +3780,11 @@ fn r4_f1_fresh_install_stays_done_after_30_writes_config_db_and_native_state() {
 
     // 4. 3.0 writes native/state.json -> relaunch must stay Done with 0 signals.
     fs::create_dir_all(app_dir.join("native")).unwrap();
-    fs::write(app_dir.join("native").join("state.json"), r#"{"entries":{}}"#).unwrap();
+    fs::write(
+        app_dir.join("native").join("state.json"),
+        r#"{"entries":{}}"#,
+    )
+    .unwrap();
     let after_native = run_takeover(&make_ctx(9103)).unwrap();
     assert_eq!(after_native.state, TakeoverState::Done, "{after_native:?}");
     assert_eq!(after_native.reason, "fresh_install");
@@ -4099,11 +4103,7 @@ fn r4_f4_mixed_key_accepted_preserves_stale_row_backup_and_surfaces_count() {
     .unwrap();
 
     let env = BTreeMap::new();
-    let kc = MemKeychain::with_entry(
-        KEYRING_SERVICE,
-        ACCOUNT_MASTER_KEY,
-        &active_key.to_base64(),
-    );
+    let kc = MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &active_key.to_base64());
     let clock = StaticClock;
     let procs = EmptyProcs;
     let reg = NoopReg;
@@ -4298,11 +4298,7 @@ fn r4_f4_pure_wrong_key_refused_before_stop_with_files_untouched() {
     .unwrap();
 
     let env = BTreeMap::new();
-    let kc = MemKeychain::with_entry(
-        KEYRING_SERVICE,
-        ACCOUNT_MASTER_KEY,
-        &wrong_key.to_base64(),
-    );
+    let kc = MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &wrong_key.to_base64());
     let clock = AdvClock {
         ms: std::sync::atomic::AtomicU64::new(1_700_000_000_000),
     };
@@ -4335,7 +4331,10 @@ fn r4_f4_pure_wrong_key_refused_before_stop_with_files_untouched() {
         "pure wrong key must refuse before signalling any process"
     );
     assert_eq!(fs::read(&cfg_path).unwrap(), cfg_bytes_before);
-    assert_eq!(fs::read(data_dir.join(DATABASE_NAME)).unwrap(), db_bytes_before);
+    assert_eq!(
+        fs::read(data_dir.join(DATABASE_NAME)).unwrap(),
+        db_bytes_before
+    );
     assert!(
         !ClientIdentity::file_path(&app_dir).exists(),
         "pure wrong key refusal must not create data/.client_id"

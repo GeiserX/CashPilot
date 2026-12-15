@@ -1185,9 +1185,7 @@ fn windows_query_process_command_line(
             if str_start < buf_start || str_end > buf_end {
                 return None;
             }
-            let units = unsafe {
-                std::slice::from_raw_parts(us.buffer, (us.length as usize) / 2)
-            };
+            let units = unsafe { std::slice::from_raw_parts(us.buffer, (us.length as usize) / 2) };
             return Some(String::from_utf16_lossy(units));
         }
         if ret_len > byte_len {

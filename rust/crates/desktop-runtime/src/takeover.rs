@@ -742,10 +742,7 @@ fn check_done_record_generation(
     let db_exists = match db_path.try_exists() {
         Ok(v) => v,
         Err(e) => {
-            return DoneGenerationCheck::Unknown(format!(
-                "cannot stat {}: {e}",
-                db_path.display()
-            ));
+            return DoneGenerationCheck::Unknown(format!("cannot stat {}: {e}", db_path.display()));
         }
     };
     let current_client_id = match read_existing_client_id(ctx.app_dir) {
@@ -807,10 +804,7 @@ fn check_done_record_generation(
             return DoneGenerationCheck::Changed;
         }
         if db_exists && let Err(e) = open_db_readonly_without_sidecars(&db_path) {
-            return DoneGenerationCheck::Unknown(format!(
-                "cannot open {}: {e}",
-                db_path.display()
-            ));
+            return DoneGenerationCheck::Unknown(format!("cannot open {}: {e}", db_path.display()));
         }
         return DoneGenerationCheck::Matches;
     }
@@ -1607,7 +1601,6 @@ fn step_stop_old_helpers(
     }
 
     for (pid, id) in daemon_candidates {
-
         // Re-read exe path, start time, role, and 3x-processes.json immediately before signalling.
         let ProcProbe::Alive(verified) = ctx.processes.probe(pid) else {
             continue;
