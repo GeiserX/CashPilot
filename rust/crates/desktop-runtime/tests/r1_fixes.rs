@@ -1630,6 +1630,82 @@ fn r3_migration_faults_after_config_after_db_before_id_and_during_registration_r
     assert!(second.migrated);
 }
 
+#[cfg(unix)]
+#[test]
+fn r3_backup_rejects_aliased_root_linked_manifest_and_hard_linked_live_file() {
+    use cashpilot_desktop_runtime::upgrade::{
+        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupState, inspect_pre_300_backup,
+    };
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::symlink;
+
+    let hash_bytes = |b: &[u8]| format!("{:x}", Sha256::digest(b));
+    let payload = br#"{"firstRunComplete":true,"mode":"standalone"}"#;
+    let payload_hash = hash_bytes(payload);
+    let manifest_json = format!(
+        r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{payload_hash}"}}}}"#
+    );
+
+    // 1. Symlinked backup root pointing to the live folder.
+    let tmp1 = TempDir::new().unwrap();
+    let app1 = tmp1.path().join("CashPilot");
+    fs::create_dir_all(app1.join("backups")).unwrap();
+    fs::write(app1.join("config.json"), payload).unwrap();
+    fs::write(app1.join(BACKUP_MANIFEST_FILE), &manifest_json).unwrap();
+    symlink(&app1, app1.join("backups").join(BACKUP_DIR_NAME)).unwrap();
+    assert!(
+        matches!(
+            inspect_pre_300_backup(&app1),
+            BackupState::CorruptManifest(_)
+        ),
+        "symlinked backup root must be rejected"
+    );
+
+    // 2. Symlinked manifest.json.
+    let tmp2 = TempDir::new().unwrap();
+    let app2 = tmp2.path().join("CashPilot");
+    let bdir2 = app2.join("backups").join(BACKUP_DIR_NAME);
+    fs::create_dir_all(&bdir2).unwrap();
+    fs::write(bdir2.join("config.json"), payload).unwrap();
+    let external_manifest = tmp2.path().join("outside-manifest.json");
+    fs::write(&external_manifest, &manifest_json).unwrap();
+    symlink(&external_manifest, bdir2.join(BACKUP_MANIFEST_FILE)).unwrap();
+    assert!(
+        matches!(
+            inspect_pre_300_backup(&app2),
+            BackupState::CorruptManifest(_)
+        ),
+        "symlinked manifest.json must be rejected"
+    );
+
+    // 3. Hard-linked live file inside backup directory.
+    let tmp3 = TempDir::new().unwrap();
+    let app3 = tmp3.path().join("CashPilot");
+    let bdir3 = app3.join("backups").join(BACKUP_DIR_NAME);
+    fs::create_dir_all(&bdir3).unwrap();
+    let live_cfg = app3.join("config.json");
+    fs::write(&live_cfg, payload).unwrap();
+    fs::hard_link(&live_cfg, bdir3.join("config.json")).unwrap();
+    fs::write(bdir3.join(BACKUP_MANIFEST_FILE), &manifest_json).unwrap();
+    assert!(
+        matches!(
+            inspect_pre_300_backup(&app3),
+            BackupState::CorruptManifest(_)
+        ),
+        "hard-linked live file in backup must be rejected"
+    );
+
+    // 4. Independent regular files must still pass.
+    let tmp4 = TempDir::new().unwrap();
+    let app4 = tmp4.path().join("CashPilot");
+    let bdir4 = app4.join("backups").join(BACKUP_DIR_NAME);
+    fs::create_dir_all(&bdir4).unwrap();
+    fs::write(app4.join("config.json"), payload).unwrap();
+    fs::write(bdir4.join("config.json"), payload).unwrap();
+    fs::write(bdir4.join(BACKUP_MANIFEST_FILE), &manifest_json).unwrap();
+    assert_eq!(inspect_pre_300_backup(&app4), BackupState::Complete);
+}
+
 #[test]
 fn r1_m20_systemd_quote_escapes_percent_and_dollar_and_roundtrips() {
     use cashpilot_desktop_runtime::helper::{render_systemd_user_unit, systemd_quote};

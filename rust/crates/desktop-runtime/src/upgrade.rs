@@ -159,20 +159,109 @@ impl<'a> UpgradeContext<'a> {
     }
 }
 
-/// Inspect `<appDir>/backups/pre-3.0.0/` without modifying anything (M1).
-/// A backup with `manifest.json` present is NEVER overwritten; if corrupt or
-/// missing listed files, returns `BackupState::CorruptManifest` so the upgrade refuses.
+/// Open a regular file without following a final symlink on Unix (`O_NOFOLLOW`),
+/// verifying on the opened handle that it is a regular file.
+fn open_regular_file_nofollow(path: &Path) -> Result<(fs::File, fs::Metadata), String> {
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = opts
+        .open(path)
+        .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("cannot stat {}: {e}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("{} is not a regular file", path.display()));
+    }
+    Ok((file, meta))
+}
+
+/// Inspect `<appDir>/backups/pre-3.0.0/` without modifying anything (M1, #48).
+/// A backup with `manifest.json` present is NEVER overwritten; if corrupt, aliased
+/// (symlinked root/manifest, hard-linked file), or missing listed files, returns
+/// `BackupState::CorruptManifest` so the upgrade refuses.
 pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
-    let backup_dir = app_dir.join("backups").join(BACKUP_DIR_NAME);
-    if !backup_dir.exists() {
-        return BackupState::Absent;
+    let backups_root = app_dir.join("backups");
+    match fs::symlink_metadata(&backups_root) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return BackupState::CorruptManifest(format!(
+                "backups directory {} is a symbolic link; refusing to trust non-independent backup root",
+                backups_root.display()
+            ));
+        }
+        Ok(meta) if !meta.is_dir() => {
+            return BackupState::CorruptManifest(format!(
+                "backups path {} is not a directory",
+                backups_root.display()
+            ));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return BackupState::Absent,
+        Err(e) => {
+            return BackupState::CorruptManifest(format!(
+                "backups directory {} is unreadable: {e}",
+                backups_root.display()
+            ));
+        }
     }
+
+    let backup_dir = backups_root.join(BACKUP_DIR_NAME);
+    match fs::symlink_metadata(&backup_dir) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return BackupState::CorruptManifest(format!(
+                "pre-3.0.0 backup root {} is a symbolic link; refusing to trust aliased backup root",
+                backup_dir.display()
+            ));
+        }
+        Ok(meta) if !meta.is_dir() => {
+            return BackupState::CorruptManifest(format!(
+                "pre-3.0.0 backup root {} is not a directory",
+                backup_dir.display()
+            ));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return BackupState::Absent,
+        Err(e) => {
+            return BackupState::CorruptManifest(format!(
+                "pre-3.0.0 backup root {} is unreadable: {e}",
+                backup_dir.display()
+            ));
+        }
+    }
+
     let manifest_path = backup_dir.join(BACKUP_MANIFEST_FILE);
-    if !manifest_path.exists() {
-        return BackupState::IncompleteNoManifest;
+    match fs::symlink_metadata(&manifest_path) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return BackupState::CorruptManifest(format!(
+                "pre-3.0.0 backup manifest {} is a symbolic link; refusing to trust aliased manifest",
+                manifest_path.display()
+            ));
+        }
+        Ok(meta) if !meta.is_file() => {
+            return BackupState::CorruptManifest(format!(
+                "pre-3.0.0 backup manifest {} is not a regular file",
+                manifest_path.display()
+            ));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return BackupState::IncompleteNoManifest;
+        }
+        Err(e) => {
+            return BackupState::CorruptManifest(format!(
+                "pre-3.0.0 backup manifest {} is unreadable: {e}",
+                manifest_path.display()
+            ));
+        }
     }
-    let raw = match fs::read_to_string(&manifest_path) {
-        Ok(s) => s,
+
+    let (mut manifest_file, manifest_meta) = match open_regular_file_nofollow(&manifest_path) {
+        Ok(v) => v,
         Err(e) => {
             return BackupState::CorruptManifest(format!(
                 "pre-3.0.0 backup manifest {} is unreadable: {e}; refusing to overwrite an existing backup",
@@ -180,6 +269,27 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
             ));
         }
     };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if manifest_meta.nlink() > 1 {
+            return BackupState::CorruptManifest(format!(
+                "pre-3.0.0 backup manifest {} is hard-linked (nlink={}); refusing to trust non-independent manifest",
+                manifest_path.display(),
+                manifest_meta.nlink()
+            ));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = manifest_meta;
+
+    let mut raw = String::new();
+    if let Err(e) = std::io::Read::read_to_string(&mut manifest_file, &mut raw) {
+        return BackupState::CorruptManifest(format!(
+            "pre-3.0.0 backup manifest {} is unreadable: {e}; refusing to overwrite an existing backup",
+            manifest_path.display()
+        ));
+    }
     let manifest: BackupManifest = match serde_json::from_str(&raw) {
         Ok(m) => m,
         Err(e) => {
@@ -204,11 +314,20 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
             ));
         }
     };
+    if let Ok(canonical_app_dir) = fs::canonicalize(app_dir)
+        && (canonical_backup_dir == canonical_app_dir
+            || canonical_app_dir.starts_with(&canonical_backup_dir))
+    {
+        return BackupState::CorruptManifest(format!(
+            "pre-3.0.0 backup directory {} aliases the live app folder; refusing to trust non-independent backup",
+            backup_dir.display()
+        ));
+    }
 
-    // C1B-SPEC manifest rule (T16/T17): check ONLY the manifest's own recorded entries
+    // C1B-SPEC manifest rule (T16/T17, #48): check ONLY the manifest's own recorded entries
     // against the backup's contents, never against the live app folder (which changes
-    // after the first launch). Confine every entry path to `backup_dir` (reject absolute
-    // paths, Windows roots/drive prefixes, `..` traversal, and symlink escapes).
+    // after the first launch). Confine every entry path to `backup_dir`, reject symlinks
+    // and hard-linked files, require independent regular files, and hash the opened handle.
     for (rel, expected_hash) in &manifest.files {
         let rel_path = Path::new(rel);
         let bytes = rel.as_bytes();
@@ -258,8 +377,8 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
             }
         }
         let file_path = backup_dir.join(rel_path);
-        let canonical_file = match fs::canonicalize(&file_path) {
-            Ok(p) if p.starts_with(&canonical_backup_dir) => p,
+        match fs::canonicalize(&file_path) {
+            Ok(p) if p.starts_with(&canonical_backup_dir) => {}
             Ok(_) => {
                 return BackupState::CorruptManifest(format!(
                     "pre-3.0.0 backup manifest {} entry {rel} resolves outside backup directory",
@@ -272,8 +391,41 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
                     manifest_path.display()
                 ));
             }
+        }
+        let (mut opened, file_meta) = match open_regular_file_nofollow(&file_path) {
+            Ok(v) => v,
+            Err(e) => {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 backup manifest {} entry {rel} is not an independent regular file: {e}",
+                    manifest_path.display()
+                ));
+            }
         };
-        match sha256_file(&canonical_file) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if file_meta.nlink() > 1 {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 backup manifest {} entry {rel} is hard-linked (nlink={}); refusing to trust non-independent backup",
+                    manifest_path.display(),
+                    file_meta.nlink()
+                ));
+            }
+            let live_candidate = app_dir.join(rel_path);
+            if let Ok(live_meta) = fs::symlink_metadata(&live_candidate)
+                && live_meta.dev() == file_meta.dev()
+                && live_meta.ino() == file_meta.ino()
+            {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 backup manifest {} entry {rel} aliases the live file; refusing to trust non-independent backup",
+                    manifest_path.display()
+                ));
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = file_meta;
+
+        match sha256_reader(&mut opened, &file_path) {
             Ok(actual) if &actual == expected_hash => {}
             Ok(_) => {
                 return BackupState::CorruptManifest(format!(
@@ -853,11 +1005,9 @@ pub(crate) fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOn
     })
 }
 
-fn sha256_file(path: &Path) -> Result<String, String> {
-    let mut file =
-        fs::File::open(path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+fn sha256_reader<R: std::io::Read>(reader: &mut R, path: &Path) -> Result<String, String> {
     let mut hasher = Sha256::new();
-    std::io::copy(&mut file, &mut hasher)
+    std::io::copy(reader, &mut hasher)
         .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
     let digest = hasher.finalize();
     let mut hex = String::with_capacity(64);
