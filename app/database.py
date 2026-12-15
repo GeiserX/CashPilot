@@ -4608,6 +4608,9 @@ async def upsert_worker(
         else:
             cursor = await db.execute("SELECT id FROM workers WHERE client_id = ?", (client_id,))
         row = await cursor.fetchone()
+        if row:
+            # A heartbeat wrote system_info: no cleanup before it may chain onto it.
+            _proxied_cleanup_rewrites.pop(row["id"], None)
         return row["id"] if row else None
     finally:
         await db.close()
@@ -4645,9 +4648,10 @@ async def forget_reported_service(worker_id: int, slug: str, reported: str | Non
 
 
 #: Per worker: the system_info texts this process's own proxied-copy cleanups
-#: wrote, each mapped from the text it replaced. A cleanup that read its
-#: snapshot before another cleanup's write follows this chain to the current
-#: text; a heartbeat's write is not in it, so the chain breaks there.
+#: wrote since the worker's last heartbeat, each mapped from the text it
+#: replaced. A cleanup that read its snapshot before another cleanup's write
+#: follows this chain to the current text; upsert_worker empties it, so a
+#: heartbeat breaks the chain even when its text equals a cleanup's.
 _proxied_cleanup_rewrites: dict[int, dict[str, str]] = {}
 _proxied_cleanup_locks: dict[int, asyncio.Lock] = {}
 
@@ -4712,15 +4716,18 @@ async def _forget_reported_proxied_copy(
         if len(kept) == len(proxied):
             return
         updated = json.dumps({**info, "proxied": kept})
+        # Recorded before the write, so a heartbeat that commits after it
+        # clears it (upsert_worker); a write that a heartbeat beat takes it back.
+        if len(rewrites) >= 64:
+            rewrites.clear()
+        rewrites[row["system_info"]] = updated
         cursor = await db.execute(
             "UPDATE workers SET system_info = ? WHERE id = ? AND system_info = ?",
             (updated, worker_id, row["system_info"]),
         )
         await db.commit()
-        if cursor.rowcount:
-            if len(rewrites) >= 64:
-                rewrites.clear()
-            rewrites[row["system_info"]] = updated
+        if not cursor.rowcount:
+            rewrites.pop(row["system_info"], None)
     finally:
         await db.close()
 
