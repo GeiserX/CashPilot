@@ -153,26 +153,32 @@ def _js_code(fn: str) -> str:
     return re.sub(r"^\s*//.*$", "", body, flags=re.M)
 
 
-@pytest.mark.parametrize(("fn", "buttons"), [("renderServiceSetupForm", 2), ("renderServiceDetail", 1)])
-def test_every_sign_up_button_in_the_app_carries_the_note(fn, buttons):
-    body = _js_code(fn)
-    assert body.count('href="${escapeHtml(signupUrl)}"') >= buttons, fn
-    assert len(re.findall(r"Sign up", body, flags=re.I)) >= buttons, fn
-    assert body.count("referralNote(svc)") >= buttons, fn
+# Every drawn signup button carries the note, and none is drawn once the service
+# is in use: tests/test_referral_render_matrix.py renders both on every surface.
 
 
-@pytest.mark.parametrize("fn", ["renderServiceSetupForm", "renderServiceDetail"])
-def test_a_deployed_service_keeps_its_sign_up_link(fn):
+def test_a_deployed_service_keeps_its_sign_up_link():
     """A deploy does not prove an account: a MystNodes node runs before anyone signs up.
 
     The setup form and the detail dialog used to swap Sign Up and its note for
     the dashboard once a service was deployed, so a user who deployed first and
-    signed up later never saw the referral link. Desktop keeps both.
+    signed up later never saw the referral link. Mysterium names its account
+    fields (referral.account_fields), so a deployed node with no MystNodes
+    sign-in saved still renders Sign Up and its note, and no account link.
     """
-    body = _js_code(fn)
-    assert not re.search(r"\?\s*''\s*:\s*referralNote\(svc\)", body), f"{fn}: the referral note is hidden on deploy"
-    assert not re.search(r"isDeployed[^\n]*:\s*signupUrl", body), f"{fn}: Sign Up turns into the dashboard on deploy"
-    assert "else if (!isDeployed)" not in body, f"{fn}: Sign Up is shown only before deploy"
+    from tests import test_referral_render_matrix as matrix
+
+    svc = catalog.get_service("mysterium")
+    signup = svc["referral"]["signup_url"]
+    with matrix.state({"mysterium"}, account={}) as client:
+        answers = matrix.api_answers(client, ["mysterium"])
+    rendered = matrix.render(answers, ["mysterium"])
+    for surface in ("setup", "detail"):
+        html = rendered[f"mysterium|{surface}"]
+        urls = {link["url"] for link in matrix.provider_links(svc, html)}
+        assert urls == {signup}, (surface, urls)
+        assert 'class="referral-note" data-signup="mysterium"' in html, f"{surface}: the referral note is gone"
+    assert not matrix.provider_links(svc, rendered["mysterium|row"]), "the deployed row links the account"
 
 
 def test_the_new_user_bonus_is_shown_next_to_the_sign_up_button():

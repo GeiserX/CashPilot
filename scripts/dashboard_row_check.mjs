@@ -57,7 +57,7 @@ const build = new Function(
    const capFirst = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
    ${grab('statusLabelOf')}
    ${src.slice(src.indexOf('  const STALE_READING_DAYS'), src.indexOf('  function readingAge('))}${grab('readingAge')}
-   ${grab('accountLink')}
+   ${grab('hasReferral')}${grab('accountLink')}${grab('dashboardLink')}
    ${grab('renderServiceRow')}
    ${grab('sortServices')}
    return {renderServiceRow, sortServices, setSort: (c, a) => { _sortCol = c; _sortAsc = a; }};`,
@@ -66,7 +66,7 @@ const rows = build(escapeHtml, formatCurrency, () => '', () => '', () => '', () 
 
 // What /api/services/deployed sends: the catalog's cashout block, raw.
 const deployed = (slug, min) => ({
-  slug, name: slug, container_status: 'running', instances: 1, instance_details: [],
+  slug, name: slug, container_status: 'running', instances: 1, instance_details: [], in_use: true,
   cashout: {min_amount: min, method: 'redirect', dashboard_url: `https://example.test/${slug}`},
 });
 // What /api/earnings/breakdown sends for the same service.
@@ -152,7 +152,7 @@ const routedRows = new Function(
    const capFirst = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
    ${grab('statusLabelOf')}
    ${src.slice(src.indexOf('  const STALE_READING_DAYS'), src.indexOf('  function readingAge('))}${grab('readingAge')}
-   ${grab('accountLink')}
+   ${grab('hasReferral')}${grab('accountLink')}${grab('dashboardLink')}
    ${grab('renderServiceRow')}
    return renderServiceRow;`,
 )(escapeHtml, formatCurrency, () => '', () => '', () => '', () => '', () => '', () => [], () => '', true, true, '', '', '', en);

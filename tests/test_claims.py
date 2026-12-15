@@ -567,8 +567,10 @@ def api(tmp_db):
     from app.routers import claims as router
 
     adapter = FakeAdapter()
+    in_use_set = frozenset({"honeygain", "mysterium", "teneo"})
     with (
-        patch.object(router, "in_use", AsyncMock(return_value={"honeygain", "mysterium", "teneo"})),
+        patch.object(router, "in_use", AsyncMock(return_value=set(in_use_set))),
+        patch.object(main, "_eligibility", AsyncMock(return_value=main.Eligibility(in_use=in_use_set))),
         patch.object(router, "local_now", AsyncMock(return_value=datetime.now(UTC))),
         patch.object(router.database, "get_config", AsyncMock(return_value=CONFIG)),
         patch.object(router.claim_adapters, "build", lambda slug, config: adapter),

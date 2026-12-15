@@ -20,6 +20,9 @@ referral:
   bonus:
     referrer: "1% to 5% of your qualified friends' monthly earnings, by level (a friend qualifies with 14 days of uptime in the month; residential IPs only)"
     referee: "5% bonus on your earnings in your first month (residential IPs only)"
+  # The node runs before it is on an account: the user claims it on mystnodes.com
+  # later. Until the MystNodes sign-in is saved, the card keeps the referral signup.
+  account_fields: [email, password]
 
 docker:
   # Pinned by digest: the node holds NET_ADMIN, so the catalog refuses it any
