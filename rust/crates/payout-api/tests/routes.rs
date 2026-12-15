@@ -55,7 +55,7 @@ fn fixture(seed: impl FnOnce(&Connection) -> rusqlite::Result<()>) -> Router {
         )?;
         assert!(path.is_empty());
         let version: i32 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        assert_eq!(version, cashpilot_store_server::SCHEMA_VERSION);
+        assert_eq!(version, cashpilot_store_server::LEGACY_3X_SCHEMA_PIN);
         seed(db)
     })
     .unwrap()

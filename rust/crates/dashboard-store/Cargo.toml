@@ -7,7 +7,6 @@ publish.workspace = true
 
 [dependencies]
 cashpilot-account-history = { path = "../account-history" }
-cashpilot-account-schema = { path = "../account-schema" }
 cashpilot-dashboard = { path = "../dashboard" }
 cashpilot-desktop-periods = { path = "../desktop-periods" }
 cashpilot-desktop-pools = { path = "../desktop-pools" }
@@ -22,6 +21,7 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 [dev-dependencies]
 cashpilot-account-decisions = { path = "../account-decisions" }
 cashpilot-account-readings = { path = "../account-readings" }
+cashpilot-account-schema = { path = "../account-schema" }
 cashpilot-collectors = { path = "../collectors" }
 serde_json = "1"
 tempfile = "3"

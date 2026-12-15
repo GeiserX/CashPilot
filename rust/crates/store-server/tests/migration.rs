@@ -2,7 +2,7 @@ use std::{fs, path::Path, process::Command};
 
 use cashpilot_store_server::{
     CredentialMigration::{RequireConversion, SkipForCompatibility},
-    MigrationError, SCHEMA_VERSION, migrate,
+    LEGACY_3X_SCHEMA_PIN as SCHEMA_VERSION, MigrationError, migrate,
 };
 use rusqlite::{Connection, types::FromSql};
 use tempfile::tempdir;

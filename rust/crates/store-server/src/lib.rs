@@ -3,13 +3,49 @@
 //! This is a blocking operation. Call it only on a private copy of a server
 //! database. Application startup also requires credential conversion.
 
-use std::{collections::HashSet, error::Error, fmt, path::Path, time::Duration};
+pub mod fernet;
+pub mod store;
+pub mod upgrade;
+
+pub use fernet::{
+    DataKeyCopy, ENC_PREFIX, EncryptionKeyStatus, FERNET_KEY_FILENAME, FernetError, FernetKey,
+    KeySource, KeyVerifyOutcome, ResolvedKey, encryption_key_status, encryption_key_value,
+    is_secret_config_key, remove_data_folder_key, resolve_fernet_key_for_db,
+    verify_encryption_key_matches,
+};
+pub use store::{
+    MigrationRecord, OpenOptions, OpenReport, SERVER_DB_FILENAME, ServerStore, StoreError,
+};
+#[cfg(feature = "fault-injection")]
+pub use upgrade::UpgradeFault;
+pub use upgrade::{INERT_CONFIG_KEYS, UpgradeReport, upgrade_existing_to_v4, upgrade_to_v4};
+
+use std::{collections::HashSet, error::Error, fmt, fs, io, path::Path, time::Duration};
 
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
-pub const SCHEMA_VERSION: i32 = 21;
+/// CashPilot 4.0.0 production schema version (strict additive superset of 21 and 22).
+pub const SCHEMA_VERSION: i32 = 23;
+/// Python main schema version with `earning_accounts`.
+pub const ACCOUNTS_SCHEMA_VERSION: i32 = 22;
+/// Legacy v21 baseline pin used ONLY by `migrate()` and `compat storage migrate`.
+pub const LEGACY_3X_SCHEMA_PIN: i32 = 21;
+
+/// True for any schema version that server reader crates accept (v21, v22, or 4.0 v23).
+pub const fn is_supported_reader_version(version: i32) -> bool {
+    matches!(
+        version,
+        LEGACY_3X_SCHEMA_PIN | ACCOUNTS_SCHEMA_VERSION | SCHEMA_VERSION
+    )
+}
+
+/// True for any schema version that account-aware crates accept (v22 or 4.0 v23).
+pub const fn is_supported_account_version(version: i32) -> bool {
+    matches!(version, ACCOUNTS_SCHEMA_VERSION | SCHEMA_VERSION)
+}
+
 const PAYOUT_EVIDENCE_SINCE: i32 = 21;
-const SCHEMA: &str = include_str!("schema.sql");
+pub(crate) const SCHEMA: &str = include_str!("schema.sql");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CredentialMigration {
@@ -19,13 +55,81 @@ pub enum CredentialMigration {
     RequireConversion,
 }
 
+/// Redacted SQLite error kind — exposes the SQLite error code and OS errno class
+/// without leaking trigger text or column values (N9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SqliteErrorKind {
+    pub code: Option<rusqlite::ErrorCode>,
+    pub extended: Option<i32>,
+    pub os_kind: Option<io::ErrorKind>,
+}
+
+impl SqliteErrorKind {
+    /// Construct a redacted error kind, probing the OS error kind for `path` when SQLite
+    /// reports an open/I/O/permission failure.
+    pub fn from_error_for_path(err: &rusqlite::Error, path: &Path) -> Self {
+        let mut kind = Self::from(err);
+        if kind.os_kind.is_none()
+            && matches!(
+                kind.code,
+                Some(
+                    rusqlite::ErrorCode::CannotOpen
+                        | rusqlite::ErrorCode::SystemIoFailure
+                        | rusqlite::ErrorCode::ReadOnly
+                        | rusqlite::ErrorCode::NotFound
+                        | rusqlite::ErrorCode::PermissionDenied
+                )
+            )
+            && let Err(io_err) = fs::File::open(path)
+        {
+            kind.os_kind = Some(io_err.kind());
+        }
+        kind
+    }
+}
+
+impl From<&rusqlite::Error> for SqliteErrorKind {
+    fn from(err: &rusqlite::Error) -> Self {
+        let (code, extended) = match err.sqlite_error() {
+            Some(ffi) => (Some(ffi.code), Some(ffi.extended_code)),
+            None => (err.sqlite_error_code(), None),
+        };
+        let os_kind = match code {
+            Some(rusqlite::ErrorCode::PermissionDenied) => Some(io::ErrorKind::PermissionDenied),
+            Some(rusqlite::ErrorCode::NotFound) => Some(io::ErrorKind::NotFound),
+            _ => None,
+        };
+        Self {
+            code,
+            extended,
+            os_kind,
+        }
+    }
+}
+
+impl fmt::Display for SqliteErrorKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SQLite operation failed")?;
+        match (self.code, self.os_kind) {
+            (Some(code), Some(os)) => write!(f, " ({code:?}, os: {os:?})"),
+            (Some(code), None) => write!(f, " ({code:?})"),
+            (None, Some(os)) => write!(f, " (os: {os:?})"),
+            (None, None) => Ok(()),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum MigrationError {
     CredentialConversionUnavailable,
     InvalidPath,
     UnsupportedVersion(i32),
     UnsupportedWorkers,
-    Sqlite(rusqlite::Error),
+    IncompatibleSchema(&'static str),
+    DuplicateEarningsReadings(i64),
+    IncompleteAccountRegistration(i64),
+    Interrupted,
+    Sqlite(SqliteErrorKind),
 }
 
 impl fmt::Display for MigrationError {
@@ -35,24 +139,31 @@ impl fmt::Display for MigrationError {
             Self::InvalidPath => write!(f, "expected a database file path"),
             Self::UnsupportedVersion(version) => write!(f, "unsupported schema version {version}"),
             Self::UnsupportedWorkers => write!(f, "cannot safely rebuild legacy workers"),
-            // SQLite errors can contain trigger text supplied by the database.
-            Self::Sqlite(_) => write!(f, "SQLite operation failed"),
+            Self::IncompatibleSchema(reason) => {
+                write!(f, "incompatible server database schema: {reason}")
+            }
+            Self::DuplicateEarningsReadings(n) => write!(
+                f,
+                "found {n} duplicate earnings reading(s) on an account-aware database; \
+                 remove the duplicate earnings readings, then rerun the upgrade"
+            ),
+            Self::IncompleteAccountRegistration(n) => write!(
+                f,
+                "earnings backfill left {n} stream(s) unregistered in source_accounts; \
+                 remove any trigger blocking source_accounts inserts, then rerun the upgrade"
+            ),
+            Self::Interrupted => write!(f, "migration interrupted before commit"),
+            // SQLite errors can contain trigger text supplied by the database; emit code + OS kind only.
+            Self::Sqlite(kind) => write!(f, "{kind}"),
         }
     }
 }
 
-impl Error for MigrationError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Sqlite(error) => Some(error),
-            _ => None,
-        }
-    }
-}
+impl Error for MigrationError {}
 
 impl From<rusqlite::Error> for MigrationError {
     fn from(error: rusqlite::Error) -> Self {
-        Self::Sqlite(error)
+        Self::Sqlite(SqliteErrorKind::from(&error))
     }
 }
 
@@ -71,7 +182,8 @@ pub fn migrate(
     }
     // Treat the argument as a filename, without SQLite URI options.
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE;
-    let mut db = Connection::open_with_flags(path, flags)?;
+    let mut db = Connection::open_with_flags(path, flags)
+        .map_err(|e| MigrationError::Sqlite(SqliteErrorKind::from_error_for_path(&e, path)))?;
     db.busy_timeout(Duration::from_secs(5))?;
     version(&db)?;
     let pages: i64 = db.query_row("PRAGMA page_count", [], |row| row.get(0))?;
@@ -112,48 +224,29 @@ pub fn migrate(
     }
     migrate_workers(&tx)?;
     migrate_columns(&tx, previous)?;
-    if previous != SCHEMA_VERSION {
-        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    if previous != LEGACY_3X_SCHEMA_PIN {
+        tx.pragma_update(None, "user_version", LEGACY_3X_SCHEMA_PIN)?;
     }
     tx.commit()?;
     db.close()
-        .map_err(|(_, error)| MigrationError::Sqlite(error))
+        .map_err(|(_, error)| MigrationError::Sqlite(SqliteErrorKind::from(&error)))
 }
 
 fn version(db: &Connection) -> Result<i32, MigrationError> {
     let version = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if !(0..=SCHEMA_VERSION).contains(&version) {
+    if !(0..=LEGACY_3X_SCHEMA_PIN).contains(&version) {
         return Err(MigrationError::UnsupportedVersion(version));
     }
     Ok(version)
 }
 
-fn columns(db: &Connection, table: &str) -> rusqlite::Result<HashSet<String>> {
+pub(crate) fn columns(db: &Connection, table: &str) -> rusqlite::Result<HashSet<String>> {
     db.prepare("SELECT name FROM pragma_table_info(?1)")?
         .query_map([table], |row| row.get(0))?
         .collect()
 }
 
-// Table names, column names and definitions are all internal SQL literals.
-// Return the original layout for migrations that depend on column presence.
-fn add_missing(
-    db: &Connection,
-    table: &str,
-    additions: &[(&str, &str)],
-) -> rusqlite::Result<HashSet<String>> {
-    let before = columns(db, table)?;
-    for &(name, definition) in additions {
-        if !before.contains(name) {
-            db.execute(
-                &format!("ALTER TABLE {table} ADD COLUMN {name} {definition}"),
-                [],
-            )?;
-        }
-    }
-    Ok(before)
-}
-
-fn deduplicate_earnings(db: &Connection) -> rusqlite::Result<()> {
+pub(crate) fn deduplicate_earnings(db: &Connection) -> rusqlite::Result<()> {
     let indexed: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master
          WHERE type='index' AND name='idx_earnings_platform_source_date')",
@@ -165,7 +258,10 @@ fn deduplicate_earnings(db: &Connection) -> rusqlite::Result<()> {
     }
     // Before source existed, every reading belonged to the server. Group
     // actual columns so delimiters in a platform or source cannot merge rows.
-    let group = if columns(db, "earnings")?.contains("source") {
+    let cols = columns(db, "earnings")?;
+    let group = if cols.contains("source") && cols.contains("account_id") {
+        "platform, source, account_id, date"
+    } else if cols.contains("source") {
         "platform, source, date"
     } else {
         "platform, date"
@@ -187,7 +283,8 @@ fn deduplicate_earnings(db: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-fn migrate_workers(db: &Connection) -> Result<(), MigrationError> {
+pub(crate) fn migrate_workers(db: &Connection) -> Result<Vec<String>, MigrationError> {
+    let mut applied = Vec::new();
     let before = columns(db, "workers")?;
     if !before.contains("client_id") {
         // Only the legacy layout can be projected without losing columns.
@@ -235,8 +332,9 @@ fn migrate_workers(db: &Connection) -> Result<(), MigrationError> {
              ALTER TABLE workers_new RENAME TO workers;
              CREATE INDEX IF NOT EXISTS idx_workers_status ON workers (status);"
         ))?;
+        applied.push("workers.client_id".to_owned());
     }
-    let old = add_missing(
+    let old = add_missing_recorded(
         db,
         "workers",
         &[
@@ -245,6 +343,7 @@ fn migrate_workers(db: &Connection) -> Result<(), MigrationError> {
             ("key_confirmed", "INTEGER NOT NULL DEFAULT 0"),
             ("key_issued_at", "TEXT"),
         ],
+        &mut applied,
     )?;
     if !old.contains("key_issued_at") {
         db.execute(
@@ -253,12 +352,37 @@ fn migrate_workers(db: &Connection) -> Result<(), MigrationError> {
             [],
         )?;
     }
-    Ok(())
+    Ok(applied)
 }
 
-fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Result<()> {
-    add_missing(db, "deployment_specs", &[("prior_spec_encrypted", "TEXT")])?;
-    add_missing(
+fn add_missing_recorded(
+    db: &Connection,
+    table: &str,
+    additions: &[(&str, &str)],
+    applied: &mut Vec<String>,
+) -> rusqlite::Result<HashSet<String>> {
+    let before = columns(db, table)?;
+    for &(name, definition) in additions {
+        if !before.contains(name) {
+            db.execute(
+                &format!("ALTER TABLE {table} ADD COLUMN {name} {definition}"),
+                [],
+            )?;
+            applied.push(format!("{table}.{name}"));
+        }
+    }
+    Ok(before)
+}
+
+pub(crate) fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Result<Vec<String>> {
+    let mut applied = Vec::new();
+    add_missing_recorded(
+        db,
+        "deployment_specs",
+        &[("prior_spec_encrypted", "TEXT")],
+        &mut applied,
+    )?;
+    add_missing_recorded(
         db,
         "proxied_copies",
         &[
@@ -267,14 +391,16 @@ fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Result<()> {
             ("acknowledged", "TEXT NOT NULL DEFAULT '[]'"),
             ("runs_alone", "INTEGER"),
         ],
+        &mut applied,
     )?;
-    add_missing(
+    add_missing_recorded(
         db,
         "user_preferences",
         &[("theme", "TEXT"), ("language", "TEXT")],
+        &mut applied,
     )?;
 
-    let earnings = add_missing(
+    let earnings = add_missing_recorded(
         db,
         "earnings",
         &[
@@ -284,21 +410,50 @@ fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Result<()> {
             ("payout_address", "TEXT"),
             ("daily_low", "REAL"),
         ],
+        &mut applied,
     )?;
     // Older volumes can still forbid a second source for the same day.
     // Both fresh and upgraded files need the index only after source exists.
-    db.execute_batch(
-        "DROP INDEX IF EXISTS idx_earnings_platform_date;
-         CREATE UNIQUE INDEX IF NOT EXISTS idx_earnings_platform_source_date
-             ON earnings (platform, source, date);",
-    )?;
+    // On v22+ databases (where account_id exists), the 4-column index is managed
+    // by ensure_v22_earnings_index so two accounts on the same day never collide.
+    if !earnings.contains("account_id") {
+        let legacy_on_earnings: Option<String> = db
+            .query_row(
+                "SELECT name FROM main.sqlite_master
+                 WHERE type='index'
+                   AND name COLLATE NOCASE = 'idx_earnings_platform_date'
+                   AND tbl_name = 'earnings'",
+                [],
+                |row| row.get(0),
+            )
+            .ok();
+        if let Some(legacy_name) = legacy_on_earnings {
+            let quoted = format!("\"{}\"", legacy_name.replace('"', "\"\""));
+            db.execute_batch(&format!("DROP INDEX IF EXISTS main.{quoted};"))?;
+        }
+        let foreign_current: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM main.sqlite_master
+                 WHERE type='index'
+                   AND name COLLATE NOCASE = 'idx_earnings_platform_source_date'
+                   AND tbl_name <> 'earnings')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !foreign_current {
+            db.execute_batch(
+                "CREATE UNIQUE INDEX IF NOT EXISTS main.idx_earnings_platform_source_date
+                     ON earnings (platform, source, date);",
+            )?;
+        }
+    }
 
-    add_missing(
+    add_missing_recorded(
         db,
         "health_events",
         &[("worker_id", "INTEGER"), ("instance", "INTEGER")],
+        &mut applied,
     )?;
-    add_missing(
+    add_missing_recorded(
         db,
         "alerts",
         &[
@@ -307,20 +462,23 @@ fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Result<()> {
             ("refused_at", "TEXT"),
             ("account_evidence", "TEXT"),
         ],
+        &mut applied,
     )?;
-    add_missing(
+    add_missing_recorded(
         db,
         "deployments",
         &[("spec_encrypted", "TEXT NOT NULL DEFAULT ''")],
+        &mut applied,
     )?;
     // Unknown config ages must stay NULL on upgrade.
-    add_missing(db, "config", &[("updated_at", "TEXT")])?;
-    add_missing(
+    add_missing_recorded(db, "config", &[("updated_at", "TEXT")], &mut applied)?;
+    add_missing_recorded(
         db,
         "device_identities",
         &[("holders", "INTEGER NOT NULL DEFAULT 1")],
+        &mut applied,
     )?;
-    add_missing(
+    add_missing_recorded(
         db,
         "claim_state",
         &[
@@ -328,9 +486,15 @@ fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Result<()> {
             ("login_fp", "TEXT"),
             ("status_fp", "TEXT"),
         ],
+        &mut applied,
     )?;
-    add_missing(db, "claim_log", &[("login_fp", "TEXT")])?;
-    add_missing(db, "users", &[("password_changed_at", "REAL DEFAULT 0")])?;
+    add_missing_recorded(db, "claim_log", &[("login_fp", "TEXT")], &mut applied)?;
+    add_missing_recorded(
+        db,
+        "users",
+        &[("password_changed_at", "REAL DEFAULT 0")],
+        &mut applied,
+    )?;
 
     // A stamped older writer could change balances without updating these
     // fields. An unstamped file or a partial column addition proves no such write.
@@ -338,11 +502,14 @@ fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Result<()> {
         && earnings.contains("payout_address")
         && earnings.contains("daily_low")
     {
-        db.execute(
+        let cleared = db.execute(
             "UPDATE earnings SET payout_address = NULL, daily_low = NULL
              WHERE payout_address IS NOT NULL OR daily_low IS NOT NULL",
             [],
         )?;
+        if cleared > 0 {
+            applied.push("earnings.payout_evidence_reset".to_owned());
+        }
     }
-    Ok(())
+    Ok(applied)
 }
