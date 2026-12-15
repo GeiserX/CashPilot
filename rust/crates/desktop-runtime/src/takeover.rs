@@ -1028,6 +1028,20 @@ fn record_is_fresh_for_waiter(
     }
 }
 
+/// Classify one non-blocking lock attempt in `wait_for_lock_holder`:
+/// - `Ok(())` -> `Ok(true)` (acquired)
+/// - `Err(TryLockError::WouldBlock)` -> `Ok(false)` (contention; keep waiting)
+/// - `Err(TryLockError::Error(e))` -> `Err(...)` (permanent/OS error; propagate immediately)
+pub fn classify_wait_lock_attempt(res: Result<(), TryLockError>) -> Result<bool, String> {
+    match res {
+        Ok(()) => Ok(true),
+        Err(TryLockError::WouldBlock) => Ok(false),
+        Err(TryLockError::Error(e)) => {
+            Err(format!("failed to acquire {TAKEOVER_LOCK_FILE}: {e}"))
+        }
+    }
+}
+
 fn wait_for_lock_holder(
     ctx: &TakeoverContext<'_>,
     lock_file: &fs::File,
@@ -1070,8 +1084,9 @@ fn wait_for_lock_holder(
         }
 
         // If the previous holder crashed and dropped the lock without writing a final state,
-        // take over cleanly rather than waiting forever.
-        if lock_file.try_lock().is_ok() {
+        // take over cleanly rather than waiting forever. Retry ONLY lock contention
+        // (`WouldBlock`) and propagate any permanent OS error immediately.
+        if classify_wait_lock_attempt(lock_file.try_lock())? {
             let res = run_locked(ctx);
             let _ = lock_file.unlock();
             return res;

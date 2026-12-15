@@ -2315,6 +2315,25 @@ fn r3_linux_paths_resolve_explicit_ignore_relative_xdg_unix_backslash_and_reject
 }
 
 #[test]
+fn r3_wait_lock_retries_only_contention_and_propagates_other_errors() {
+    use cashpilot_desktop_runtime::takeover::classify_wait_lock_attempt;
+    use std::fs::TryLockError;
+
+    assert_eq!(classify_wait_lock_attempt(Ok(())), Ok(true));
+    assert_eq!(
+        classify_wait_lock_attempt(Err(TryLockError::WouldBlock)),
+        Ok(false),
+        "contention must keep retrying"
+    );
+    let io_err = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "handle invalidated");
+    let err = classify_wait_lock_attempt(Err(TryLockError::Error(io_err))).unwrap_err();
+    assert!(
+        err.contains("handle invalidated"),
+        "non-contention lock error must propagate immediately: {err}"
+    );
+}
+
+#[test]
 fn r1_m20_systemd_quote_escapes_percent_and_dollar_and_roundtrips() {
     use cashpilot_desktop_runtime::helper::{render_systemd_user_unit, systemd_quote};
     use cashpilot_desktop_runtime::takeover::extract_systemd_exec_start;
