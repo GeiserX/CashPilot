@@ -121,9 +121,9 @@ exec(compile(code, "<entrypoint>", "exec"), {{"__name__": "__main__"}})
         env={
             "PATH": f"{bin_dir}:/usr/bin:/bin",
             "DOCKER_HOST": "unix:///run/cashpilot-docker/docker.sock",
-            "CASHPILOT_PYTHON_BIN": str(py_wrapper),
-            "CASHPILOT_MOUNTINFO_PATH": str(mountinfo),
-            "CASHPILOT_REPAIR_FROM_UID": str(os.getuid()),
+            "CP_PYTHON_BIN": str(py_wrapper),
+            "CP_MOUNTINFO_PATH": str(mountinfo),
+            "CP_REPAIR_FROM_UID": str(os.getuid()),
         },
         capture_output=True,
         text=True,
@@ -152,9 +152,9 @@ exec(compile(code, "<entrypoint>", "exec"), {{"__name__": "__main__"}})
         env={
             "PATH": f"{bin_dir}:/usr/bin:/bin",
             "DOCKER_HOST": "unix:///run/cashpilot-docker/docker.sock",
-            "CASHPILOT_PYTHON_BIN": str(py_wrapper),
-            "CASHPILOT_MOUNTINFO_PATH": str(tmp_path / "missing-mountinfo"),
-            "CASHPILOT_REPAIR_FROM_UID": str(os.getuid()),
+            "CP_PYTHON_BIN": str(py_wrapper),
+            "CP_MOUNTINFO_PATH": str(tmp_path / "missing-mountinfo"),
+            "CP_REPAIR_FROM_UID": str(os.getuid()),
         },
         capture_output=True,
         text=True,
@@ -204,9 +204,9 @@ exec(compile(sys.stdin.read(), "<entrypoint>", "exec"), {{"__name__": "__main__"
         env={
             "PATH": f"{bin_dir}:/usr/bin:/bin",
             "DOCKER_HOST": "unix:///run/cashpilot-docker/docker.sock",
-            "CASHPILOT_PYTHON_BIN": str(py_wrapper),
-            "CASHPILOT_MOUNTINFO_PATH": str(mountinfo),
-            "CASHPILOT_REPAIR_FROM_UID": str(os.getuid()),
+            "CP_PYTHON_BIN": str(py_wrapper),
+            "CP_MOUNTINFO_PATH": str(mountinfo),
+            "CP_REPAIR_FROM_UID": str(os.getuid()),
         },
         capture_output=True,
         text=True,
@@ -254,9 +254,9 @@ def test_whole_script_runs_repair_for_default_or_exact_data_dir(
     env = {
         "PATH": f"{bin_dir}:/usr/bin:/bin",
         "DOCKER_HOST": "unix:///run/cashpilot-docker/docker.sock",
-        "CASHPILOT_FIX_OWNER_BIN": str(bin_dir / "fix-owner-stub"),
-        "CASHPILOT_PYTHON_BIN": str(sys.executable),
-        "CASHPILOT_MOUNTINFO_PATH": str(tmp_path / "empty_mi"),
+        "CP_FIX_OWNER_BIN": str(bin_dir / "fix-owner-stub"),
+        "CP_PYTHON_BIN": str(sys.executable),
+        "CP_MOUNTINFO_PATH": str(tmp_path / "empty_mi"),
     }
     (tmp_path / "empty_mi").write_text("")
     if data_dir_env is not None:
@@ -290,7 +290,7 @@ def test_d1b_custom_data_dir_touches_nothing_logs_and_starts(
             "PATH": f"{bin_dir}:/usr/bin:/bin",
             "CASHPILOT_DATA_DIR": custom_data,
             "CASHPILOT_FLEET_DIR": "/mnt/custom-fleet",
-            "CASHPILOT_FIX_OWNER_BIN": str(bin_dir / "fix-owner-stub"),
+            "CP_FIX_OWNER_BIN": str(bin_dir / "fix-owner-stub"),
             "DOCKER_HOST": "unix:///run/cashpilot-docker/docker.sock",
         },
         capture_output=True,
@@ -321,9 +321,9 @@ def test_d1b_single_custom_var_only_skips_that_dir(entrypoint: Path, tmp_path: P
         env={
             "PATH": f"{bin_dir}:/usr/bin:/bin",
             "CASHPILOT_DATA_DIR": "/mnt/custom-data",
-            "CASHPILOT_FIX_OWNER_BIN": str(bin_dir / "fix-owner-stub"),
-            "CASHPILOT_PYTHON_BIN": str(sys.executable),
-            "CASHPILOT_MOUNTINFO_PATH": str(tmp_path / "mi"),
+            "CP_FIX_OWNER_BIN": str(bin_dir / "fix-owner-stub"),
+            "CP_PYTHON_BIN": str(sys.executable),
+            "CP_MOUNTINFO_PATH": str(tmp_path / "mi"),
             "DOCKER_HOST": "unix:///run/cashpilot-docker/docker.sock",
         },
         capture_output=True,
@@ -353,7 +353,7 @@ def test_d1c_symlink_at_data_or_fleet_dir_itself_is_not_followed(tmp_path: Path)
         ["/bin/sh", str(copy_script), "echo", "ok"],
         env={
             "PATH": f"{bin_dir}:/usr/bin:/bin",
-            "CASHPILOT_PYTHON_BIN": str(sys.executable),
+            "CP_PYTHON_BIN": str(sys.executable),
             "DOCKER_HOST": "unix:///run/cashpilot-docker/docker.sock",
         },
         capture_output=True,

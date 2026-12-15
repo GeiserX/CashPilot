@@ -26,8 +26,8 @@ if [ "$uid" != "0" ]; then
 fi
 
 _fix_owner_bin() {
-  if [ -n "${CASHPILOT_FIX_OWNER_BIN:-}" ]; then
-    printf '%s\n' "$CASHPILOT_FIX_OWNER_BIN"
+  if [ -n "${CP_FIX_OWNER_BIN:-}" ]; then
+    printf '%s\n' "$CP_FIX_OWNER_BIN"
     return 0
   fi
   if [ -x /app/cashpilot-worker ]; then

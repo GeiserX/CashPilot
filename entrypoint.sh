@@ -29,7 +29,7 @@ _run_fd_repair() {
   target="$1"
   recursive="$2"
   chmod_root="$3"
-  "${CASHPILOT_PYTHON_BIN:-python3}" -I - "$target" "$recursive" "$chmod_root" "${CASHPILOT_MOUNTINFO_PATH:-/proc/self/mountinfo}" "${CASHPILOT_REPAIR_FROM_UID:-0}" <<'PYEOF'
+  "${CP_PYTHON_BIN:-python3}" -I - "$target" "$recursive" "$chmod_root" "${CP_MOUNTINFO_PATH:-/proc/self/mountinfo}" "${CP_REPAIR_FROM_UID:-0}" <<'PYEOF'
 import errno
 import os
 import pwd
