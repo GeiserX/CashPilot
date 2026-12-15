@@ -6,10 +6,14 @@ same way the dashboard's own page does, then reads the account overview.
 The flow, as the dashboard runs it:
 
 1. ``GET /auth/login`` sets the ``ipaycsrf`` cookie.
-2. ``POST /api/auth/login`` with ``{"email", "password"}`` and that cookie's
-   value in the ``X-CSRF-Token`` header. A wrong password answers 401
-   ("Invalid email or password."), a missing header 400.
-3. ``GET /api/overview`` answers the balance in millionths of a US dollar:
+2. ``POST /api/auth/login`` with ``{"email", "password"}``, that cookie's
+   value in ``X-CSRF-Token``, and browser ``Origin``/``Referer`` headers.
+   A wrong password answers 401 ("Invalid email or password."), a verification
+   challenge answers 400 with "verification" in ``message``, a refused sign-in
+   answers 403, and any other 400 (such as a missing CSRF header) raises the
+   HTTP error.
+3. ``GET /api/overview`` with ``X-CSRF-Token``, ``Origin`` and ``Referer``
+   answers the balance in millionths of a US dollar:
    ``{"balance": {"available", "estimated", "paid"}, "min_payout": 10000000}``.
 
 The balance CashPilot records is ``available + estimated``: what is booked and
@@ -39,6 +43,16 @@ class _ShapeError(ValueError):
     """IdlePay answered, but not in the shape this collector reads."""
 
 
+def _response_message(resp: httpx.Response) -> str:
+    """Return the string ``message`` field from a JSON object reply, or empty."""
+    try:
+        payload = resp.json()
+    except ValueError:
+        return ""
+    message = payload.get("message") if isinstance(payload, dict) else None
+    return message if isinstance(message, str) else ""
+
+
 class IdlePayCollector(BaseCollector):
     """Collect the IdlePay balance with the account email and password."""
 
@@ -52,8 +66,8 @@ class IdlePayCollector(BaseCollector):
     def _auth_error(self, message: str) -> EarningsResult:
         return EarningsResult(platform=self.platform, balance=0.0, error=message, error_kind=base.KIND_AUTH)
 
-    async def _sign_in(self, client: httpx.AsyncClient) -> str | None:
-        """Sign in and return the CSRF token, or None when IdlePay rejects the login."""
+    async def _sign_in(self, client: httpx.AsyncClient) -> str | EarningsResult:
+        """Sign in and return the CSRF token, or an error result when IdlePay rejects the login."""
         page = await self._retry(lambda: client.get(f"{APP_BASE}/auth/login"))
         page.raise_for_status()
         token = client.cookies.get(CSRF_COOKIE)
@@ -61,11 +75,32 @@ class IdlePayCollector(BaseCollector):
             raise _ShapeError(f"IdlePay sent no {CSRF_COOKIE} cookie with its sign-in page")
         resp = await client.post(
             f"{APP_BASE}/api/auth/login",
-            headers={"X-CSRF-Token": token},
+            headers={
+                "X-CSRF-Token": token,
+                "Origin": APP_BASE,
+                "Referer": f"{APP_BASE}/auth/login",
+            },
             json={"email": self._email, "password": self._password},
         )
-        if resp.status_code in (401, 403):
-            return None
+        if resp.status_code == 401:
+            return self._auth_error("Invalid credentials — check the IdlePay email and password in Settings")
+        if resp.status_code == 400 and "verification" in _response_message(resp).lower():
+            return EarningsResult(
+                platform=self.platform,
+                balance=0.0,
+                error=(
+                    "IdlePay blocked the automatic sign-in with a verification check, "
+                    "so CashPilot can't read the balance. Your email and password are not the problem."
+                ),
+                error_kind=base.KIND_SHAPE,
+            )
+        if resp.status_code == 403:
+            return EarningsResult(
+                platform=self.platform,
+                balance=0.0,
+                error="IdlePay refused the sign-in (HTTP 403)",
+                error_kind=base.KIND_SHAPE,
+            )
         resp.raise_for_status()
         return token
 
@@ -82,11 +117,21 @@ class IdlePayCollector(BaseCollector):
             # week, and signing in again is one request, so nothing is cached.
             client = self._get_client(timeout=30)
             client.cookies.clear()
-            token = await self._sign_in(client)
-            if token is None:
-                return self._auth_error("Invalid credentials — check the IdlePay email and password in Settings")
+            signed_in = await self._sign_in(client)
+            if isinstance(signed_in, EarningsResult):
+                return signed_in
+            token = signed_in
 
-            resp = await self._retry(lambda: client.get(f"{APP_BASE}/api/overview", headers={"X-CSRF-Token": token}))
+            resp = await self._retry(
+                lambda: client.get(
+                    f"{APP_BASE}/api/overview",
+                    headers={
+                        "X-CSRF-Token": token,
+                        "Origin": APP_BASE,
+                        "Referer": f"{APP_BASE}/",
+                    },
+                )
+            )
             if resp.status_code in (401, 403):
                 return self._auth_error("IdlePay rejected the session — check the email and password in Settings")
             resp.raise_for_status()
