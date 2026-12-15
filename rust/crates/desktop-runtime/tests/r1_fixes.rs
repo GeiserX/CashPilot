@@ -1925,6 +1925,150 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
 }
 
 #[test]
+fn r3_uninstall_guards_native_cleanup_dangling_symlink_transition_states_and_deadline() {
+    use cashpilot_desktop_runtime::helper::{
+        classify_linux_systemctl_is_active, classify_macos_launchctl_print, stop_and_wait,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    // 1. Uninstall must NOT touch native earners when helper shutdown is unconfirmed.
+    let tmp1 = TempDir::new().unwrap();
+    let app1 = tmp1.path().join("CashPilot");
+    let native_dir = app1.join("native");
+    fs::create_dir_all(&native_dir).unwrap();
+    fs::write(app1.join("config.json"), "{}").unwrap();
+    let state_file = native_dir.join("state.json");
+    fs::write(&state_file, r#"{"earners":[]}"#).unwrap();
+
+    struct FailingStopHelper;
+    impl HelperManager for FailingStopHelper {
+        fn status(&self) -> Result<HelperStatus, String> {
+            Ok(HelperStatus {
+                installed: true,
+                running: true,
+                label: "test-helper".to_owned(),
+            })
+        }
+        fn stop(&self) -> Result<(), String> {
+            Err("stop failed".to_owned())
+        }
+        fn uninstall(&self) -> Result<(), String> {
+            panic!("must not uninstall when stop failed");
+        }
+        fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    let runtime_val = format!("mk-test-{}", std::process::id());
+    let kc = MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &runtime_val);
+    let hooks = DummyHooks {
+        home: tmp1.path().join("home"),
+        vm_dir: None,
+    };
+    let report = run_uninstall(
+        &app1,
+        &UninstallOptions {
+            remove_earners: true,
+            delete_data: true,
+        },
+        &FailingStopHelper,
+        &kc,
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 1);
+    assert!(
+        state_file.exists(),
+        "native/state.json must not be touched when helper shutdown is unconfirmed"
+    );
+    assert!(
+        kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok(),
+        "keychain must not be deleted when helper shutdown is unconfirmed"
+    );
+
+    // 2. Deletion guard must reject dangling app-dir symlinks.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let tmp2 = TempDir::new().unwrap();
+        let dangling = tmp2.path().join("CashPilot-dangling");
+        symlink(tmp2.path().join("does-not-exist"), &dangling).unwrap();
+        assert!(
+            safe_data_dir_for_delete(&dangling, Some(tmp2.path())).is_err(),
+            "dangling app-dir symlink must be rejected by deletion guard"
+        );
+    }
+
+    // 3. Transition states (`deactivating`, `activating`, `reloading`, macOS `spawning`)
+    //    must count as pending/active, NOT stopped.
+    for state in ["deactivating", "activating", "reloading", "maintenance"] {
+        assert_eq!(
+            classify_linux_systemctl_is_active(Ok((false, state.to_owned(), String::new()))),
+            Ok(true),
+            "systemd transition state {state:?} must count as pending, not stopped"
+        );
+    }
+    assert_eq!(
+        classify_linux_systemctl_is_active(Ok((false, "inactive\n".to_owned(), String::new()))),
+        Ok(false)
+    );
+    assert_eq!(
+        classify_macos_launchctl_print(Ok((
+            true,
+            "state = terminating\n".to_owned(),
+            String::new()
+        ))),
+        Ok(Some(true))
+    );
+
+    // 4. One remaining deadline must be passed through stop_with_timeout -> status_with_timeout,
+    //    and an already-expired stop must time out rather than returning success.
+    struct DeadlineCheckingHelper {
+        saw_status_timeout: AtomicUsize,
+    }
+    impl HelperManager for DeadlineCheckingHelper {
+        fn status(&self) -> Result<HelperStatus, String> {
+            Ok(HelperStatus {
+                installed: true,
+                running: false,
+                label: "test".to_owned(),
+            })
+        }
+        fn stop(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn uninstall(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+            Ok(())
+        }
+        fn stop_with_timeout(&self, _timeout: Duration) -> Result<(), String> {
+            std::thread::sleep(Duration::from_millis(40));
+            Ok(())
+        }
+        fn status_with_timeout(&self, _timeout: Duration) -> Result<HelperStatus, String> {
+            self.saw_status_timeout.fetch_add(1, Ordering::SeqCst);
+            Ok(HelperStatus {
+                installed: true,
+                running: false,
+                label: "test".to_owned(),
+            })
+        }
+    }
+
+    let slow = DeadlineCheckingHelper {
+        saw_status_timeout: AtomicUsize::new(0),
+    };
+    let res = stop_and_wait(&slow, Duration::from_millis(10), Duration::from_millis(5));
+    assert!(
+        res.is_err(),
+        "a 10ms budget whose stop exceeded the deadline must fail with timeout, not succeed"
+    );
+}
+
+#[test]
 fn r1_m20_systemd_quote_escapes_percent_and_dollar_and_roundtrips() {
     use cashpilot_desktop_runtime::helper::{render_systemd_user_unit, systemd_quote};
     use cashpilot_desktop_runtime::takeover::extract_systemd_exec_start;

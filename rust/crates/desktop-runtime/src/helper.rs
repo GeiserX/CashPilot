@@ -46,6 +46,16 @@ pub trait HelperManager {
     fn stop(&self) -> Result<(), String>;
     fn uninstall(&self) -> Result<(), String>;
     fn install(&self, exec_path: &str, args: &[String]) -> Result<(), String>;
+
+    /// Query helper status bounded by the caller's remaining deadline.
+    fn status_with_timeout(&self, _timeout: Duration) -> Result<HelperStatus, String> {
+        self.status()
+    }
+
+    /// Stop the helper bounded by the caller's remaining deadline.
+    fn stop_with_timeout(&self, _timeout: Duration) -> Result<(), String> {
+        self.stop()
+    }
 }
 
 /// Build the helper's argument list: `["--daemon"]` plus `["--data-dir", "<dir>"]`
@@ -91,21 +101,30 @@ pub fn write_helper_record(app_dir: &Path, record: &HelperRecord) -> Result<(), 
 
 /// Stop the registered helper and poll `status()` until it is no longer running
 /// (matching Go `internal/bgservice/agent_windows.go:96-125`), applying a single
-/// overall deadline across `stop()`, `status()`, and polling sleeps.
+/// overall remaining deadline across `stop()`, `status()`, and polling sleeps.
 pub fn stop_and_wait(
     manager: &dyn HelperManager,
     timeout: Duration,
     poll_interval: Duration,
 ) -> Result<(), String> {
     let deadline = Instant::now() + timeout;
-    manager.stop()?;
+    let remaining_for_stop = deadline.saturating_duration_since(Instant::now());
+    manager.stop_with_timeout(remaining_for_stop)?;
     loop {
-        let st = manager.status()?;
+        let now = Instant::now();
+        let remaining = deadline.saturating_duration_since(now);
+        if !timeout.is_zero() && remaining.is_zero() {
+            return Err(format!(
+                "the helper did not stop within {}ms",
+                timeout.as_millis()
+            ));
+        }
+        let st = manager.status_with_timeout(remaining)?;
         if !st.running {
             return Ok(());
         }
-        let now = Instant::now();
-        if now >= deadline {
+        let after_status = Instant::now();
+        if after_status >= deadline {
             return Err(format!(
                 "the helper ({}) did not stop within {}ms",
                 st.label,
@@ -113,8 +132,8 @@ pub fn stop_and_wait(
             ));
         }
         if !poll_interval.is_zero() {
-            let remaining = deadline.saturating_duration_since(now);
-            std::thread::sleep(poll_interval.min(remaining));
+            let sleep_for = deadline.saturating_duration_since(after_status);
+            std::thread::sleep(poll_interval.min(sleep_for));
         }
     }
 }
@@ -159,12 +178,18 @@ fn run_command_with_timeout(
 
 /// Classify macOS `launchctl print` result: `Ok(Some(running))` if loaded,
 /// `Ok(None)` if confirmed not loaded/absent, `Err` on indeterminate failure.
+/// Transition states (`spawning`, `activating`, `terminating`) count as pending/running.
 pub fn classify_macos_launchctl_print(
     result: Result<(bool, String, String), String>,
 ) -> Result<Option<bool>, String> {
     let (ok, stdout, stderr) = result?;
     if ok {
-        return Ok(Some(stdout.contains("state = running")));
+        let lower = stdout.to_ascii_lowercase();
+        let active_or_transitioning = lower.contains("state = running")
+            || lower.contains("state = spawning")
+            || lower.contains("state = activating")
+            || lower.contains("state = terminating");
+        return Ok(Some(active_or_transitioning));
     }
     let lower = format!("{stdout}\n{stderr}").to_ascii_lowercase();
     if lower.contains("could not find service")
@@ -193,8 +218,9 @@ pub fn classify_windows_schtasks_query(
     Err(format!("schtasks /query failed: {}", combined.trim()))
 }
 
-/// Classify Linux `systemctl --user is-active` result: `Ok(true)` if active,
-/// `Ok(false)` if confirmed inactive/failed/absent, `Err` on indeterminate failure.
+/// Classify Linux `systemctl --user is-active` result: `Ok(true)` if active or
+/// in a transition state (`deactivating`, `activating`, `reloading`, `maintenance`),
+/// `Ok(false)` if confirmed inactive/failed/dead/absent, `Err` on indeterminate failure.
 pub fn classify_linux_systemctl_is_active(
     result: Result<(bool, String, String), String>,
 ) -> Result<bool, String> {
@@ -206,8 +232,12 @@ pub fn classify_linux_systemctl_is_active(
     let err_lower = stderr.to_ascii_lowercase();
     if matches!(
         state.as_str(),
-        "inactive" | "failed" | "deactivating" | "dead" | "not-found"
-    ) || err_lower.contains("could not be found")
+        "deactivating" | "activating" | "reloading" | "maintenance"
+    ) {
+        return Ok(true);
+    }
+    if matches!(state.as_str(), "inactive" | "failed" | "dead" | "not-found")
+        || err_lower.contains("could not be found")
         || err_lower.contains("not-found")
     {
         return Ok(false);
@@ -652,6 +682,11 @@ impl OsHelperManager {
 
 impl HelperManager for OsHelperManager {
     fn status(&self) -> Result<HelperStatus, String> {
+        self.status_with_timeout(DEFAULT_STOP_TIMEOUT)
+    }
+
+    fn status_with_timeout(&self, timeout: Duration) -> Result<HelperStatus, String> {
+        let deadline = Instant::now() + timeout;
         #[cfg(target_os = "macos")]
         {
             let mut st = HelperStatus {
@@ -672,14 +707,14 @@ impl HelperManager for OsHelperManager {
             let target = format!("gui/{uid}/{DEFAULT_LABEL}");
             let mut cmd = Command::new("launchctl");
             cmd.args(["print", &target]);
-            let res =
-                run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "launchctl print").map(|out| {
-                    (
-                        out.status.success(),
-                        String::from_utf8_lossy(&out.stdout).into_owned(),
-                        String::from_utf8_lossy(&out.stderr).into_owned(),
-                    )
-                });
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let res = run_command_with_timeout(cmd, remaining, "launchctl print").map(|out| {
+                (
+                    out.status.success(),
+                    String::from_utf8_lossy(&out.stdout).into_owned(),
+                    String::from_utf8_lossy(&out.stderr).into_owned(),
+                )
+            });
             if let Some(running) = classify_macos_launchctl_print(res)? {
                 st.installed = true;
                 st.running = running;
@@ -695,17 +730,18 @@ impl HelperManager for OsHelperManager {
             };
             let mut cmd = Command::new("schtasks");
             cmd.args(["/query", "/tn", WINDOWS_TASK_NAME, "/fo", "list"]);
-            let res =
-                run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "schtasks /query").map(|out| {
-                    (
-                        out.status.success(),
-                        String::from_utf8_lossy(&out.stdout).into_owned(),
-                        String::from_utf8_lossy(&out.stderr).into_owned(),
-                    )
-                });
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let res = run_command_with_timeout(cmd, remaining, "schtasks /query").map(|out| {
+                (
+                    out.status.success(),
+                    String::from_utf8_lossy(&out.stdout).into_owned(),
+                    String::from_utf8_lossy(&out.stderr).into_owned(),
+                )
+            });
             if classify_windows_schtasks_query(res)? {
                 st.installed = true;
-                st.running = query_windows_task_running(WINDOWS_TASK_NAME)?;
+                let ps_remaining = deadline.saturating_duration_since(Instant::now());
+                st.running = query_windows_task_running(WINDOWS_TASK_NAME, ps_remaining)?;
             }
             Ok(st)
         }
@@ -728,15 +764,16 @@ impl HelperManager for OsHelperManager {
             }
             let mut cmd = Command::new("systemctl");
             cmd.args(["--user", "is-active", LINUX_UNIT_NAME]);
-            let res =
-                run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "systemctl --user is-active")
-                    .map(|out| {
-                        (
-                            out.status.success(),
-                            String::from_utf8_lossy(&out.stdout).into_owned(),
-                            String::from_utf8_lossy(&out.stderr).into_owned(),
-                        )
-                    });
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let res = run_command_with_timeout(cmd, remaining, "systemctl --user is-active").map(
+                |out| {
+                    (
+                        out.status.success(),
+                        String::from_utf8_lossy(&out.stdout).into_owned(),
+                        String::from_utf8_lossy(&out.stderr).into_owned(),
+                    )
+                },
+            );
             if classify_linux_systemctl_is_active(res)? {
                 st.installed = true;
                 st.running = true;
@@ -746,13 +783,17 @@ impl HelperManager for OsHelperManager {
     }
 
     fn stop(&self) -> Result<(), String> {
+        self.stop_with_timeout(DEFAULT_STOP_TIMEOUT)
+    }
+
+    fn stop_with_timeout(&self, timeout: Duration) -> Result<(), String> {
         #[cfg(target_os = "macos")]
         {
             let uid = current_uid_string();
             let target = format!("gui/{uid}/{DEFAULT_LABEL}");
             let mut cmd = Command::new("launchctl");
             cmd.args(["bootout", &target]);
-            let out = run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "launchctl bootout")?;
+            let out = run_command_with_timeout(cmd, timeout, "launchctl bootout")?;
             if !out.status.success() {
                 let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
                 // "could not find service" / "no such process" means already stopped.
@@ -769,7 +810,7 @@ impl HelperManager for OsHelperManager {
         {
             let mut cmd = Command::new("schtasks");
             cmd.args(["/end", "/tn", WINDOWS_TASK_NAME]);
-            let out = run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "schtasks /end")?;
+            let out = run_command_with_timeout(cmd, timeout, "schtasks /end")?;
             if !out.status.success() {
                 let combined = format!(
                     "{}{}",
@@ -790,7 +831,7 @@ impl HelperManager for OsHelperManager {
         {
             let mut cmd = Command::new("systemctl");
             cmd.args(["--user", "stop", LINUX_UNIT_NAME]);
-            let out = run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "systemctl --user stop")?;
+            let out = run_command_with_timeout(cmd, timeout, "systemctl --user stop")?;
             if !out.status.success() {
                 let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
                 if !stderr.contains("not loaded") && !stderr.contains("not found") {
@@ -956,7 +997,7 @@ fn current_uid_string() -> String {
 }
 
 #[cfg(target_os = "windows")]
-fn query_windows_task_running(task_name: &str) -> Result<bool, String> {
+fn query_windows_task_running(task_name: &str, timeout: Duration) -> Result<bool, String> {
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
 
@@ -990,10 +1031,9 @@ fn query_windows_task_running(task_name: &str) -> Result<bool, String> {
         utf16_bytes.extend_from_slice(&unit.to_le_bytes());
     }
     let encoded = STANDARD.encode(utf16_bytes);
-    let out = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded])
-        .output()
-        .map_err(|e| format!("failed to query Windows task state via PowerShell: {e}"))?;
+    let mut cmd = Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded]);
+    let out = run_command_with_timeout(cmd, timeout, "powershell.exe task state")?;
     if !out.status.success() {
         return Err(format!(
             "PowerShell task state query failed: {}",

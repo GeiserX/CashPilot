@@ -223,12 +223,31 @@ fn safe_data_dir_with_marker(
             dir.display()
         ));
     }
-    if require_marker && dir.exists() {
-        let has_config = dir.join("config.json").is_file();
-        let has_db = dir.join("data").join(DATABASE_NAME).is_file();
-        if !has_config && !has_db {
+    // Reject symlinks (including dangling symlinks whose `exists()` is false while
+    // `symlink_metadata()` succeeds) so uninstall cannot bypass the marker check or
+    // delete shared keychain secrets for an unverified target (#7/#17/#18/#45).
+    match std::fs::symlink_metadata(dir) {
+        Ok(meta) if meta.file_type().is_symlink() => {
             return Err(format!(
-                "refusing to delete {} because it contains neither config.json nor data/{DATABASE_NAME}",
+                "refusing data folder {} because it is a symbolic link",
+                dir.display()
+            ));
+        }
+        Ok(_) if require_marker => {
+            let has_config = dir.join("config.json").is_file();
+            let has_db = dir.join("data").join(DATABASE_NAME).is_file();
+            if !has_config && !has_db {
+                return Err(format!(
+                    "refusing to delete {} because it contains neither config.json nor data/{DATABASE_NAME}",
+                    dir.display()
+                ));
+            }
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(format!(
+                "refusing unreadable data folder {}: {e}",
                 dir.display()
             ));
         }

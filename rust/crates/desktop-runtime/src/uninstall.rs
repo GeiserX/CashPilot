@@ -782,6 +782,13 @@ pub fn run_uninstall(
                 st.label
             ));
         }
+        Ok(st) if st.running => {
+            helper_shutdown_unconfirmed = true;
+            report.failures.push(format!(
+                "background helper ({}) is still running after stop; keeping registration",
+                st.label
+            ));
+        }
         Ok(st) => match helper.uninstall() {
             Ok(()) => report
                 .lines
@@ -832,13 +839,20 @@ pub fn run_uninstall(
     }
 
     // 4. Stop verified native earners, remove their firewall rules, then remove their folders (M6).
-    //    Validate `app_dir` BEFORE native cleanup for BOTH `--remove-earners` and `--delete-data`
-    //    so pointing `--data-dir` at `$HOME`, `/`, or a Secure VM directory cannot touch `native/`.
+    //    Confirm helper shutdown BEFORE native cleanup (#7/#17/#18/#45), and validate `app_dir`
+    //    for BOTH `--remove-earners` and `--delete-data` so pointing `--data-dir` at `$HOME`,
+    //    `/`, a dangling symlink, or a Secure VM directory cannot touch `native/`.
     let mut native_removal_failed = false;
     if opts.remove_earners || opts.delete_data {
         let home = hooks.user_home();
         let vm_dir = hooks.secure_vm_dir();
-        if let Err(err) = safe_data_dir(app_dir, home.as_deref())
+        if helper_shutdown_unconfirmed {
+            native_removal_failed = true;
+            report.failures.push(
+                "skipped native earner cleanup because background helper shutdown could not be confirmed"
+                    .to_owned(),
+            );
+        } else if let Err(err) = safe_data_dir(app_dir, home.as_deref())
             .and_then(|()| check_not_containing_protected_vm_dir(app_dir, vm_dir.as_deref()))
         {
             native_removal_failed = true;
