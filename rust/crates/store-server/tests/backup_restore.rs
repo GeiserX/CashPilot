@@ -670,7 +670,15 @@ fn n3_restore_in_progress_blocks_open_until_restore_completes() {
     drop(store);
 
     let marker = dir.path().join(RESTORE_IN_PROGRESS_FILENAME);
-    fs::write(&marker, PRE_4_0_BACKUP_NAME).unwrap();
+    assert!(matches!(
+        restore_backup_with_fault(
+            dir.path(),
+            PRE_4_0_BACKUP_NAME,
+            Some(BackupFault::BeforeRestoreRenames),
+        ),
+        Err(BackupError::Interrupted)
+    ));
+    assert!(marker.is_file());
 
     let err = ServerStore::open(
         dir.path(),
@@ -964,4 +972,561 @@ fn n6_hot_rollback_journal_is_rolled_back_during_pre_upgrade_backup() {
         .unwrap();
     assert_eq!(committed_cnt, 20);
     assert_eq!(uncommitted_cnt, 0);
+}
+
+/// A23 P1 #8: `_setup_token` must be strictly single-use: concurrent callers race through one
+/// locked compare-and-delete transaction, and a skipped DELETE (0 rows deleted) must error.
+#[test]
+fn a23_p1_8_setup_token_is_single_use_under_concurrency_and_skipped_delete() {
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+
+    let dir = tempdir().unwrap();
+    let (store, _) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    // 1. Ten seed cycles with 8 concurrent consumers each: exactly 1 success per cycle (10 total).
+    let mut total_successes = 0usize;
+    for cycle in 0..10 {
+        let candidate = format!("derived-setup-cycle-{cycle:02}");
+        assert!(store.seed_setup_token_if_no_users(&candidate).unwrap());
+
+        let barrier = Arc::new(Barrier::new(8));
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            let s = store.clone();
+            let b = Arc::clone(&barrier);
+            let tok = candidate.clone();
+            handles.push(thread::spawn(move || {
+                b.wait();
+                s.verify_and_consume_setup_token(&tok).unwrap()
+            }));
+        }
+        let wins = handles
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .filter(|&ok| ok)
+            .count();
+        assert_eq!(
+            wins, 1,
+            "cycle {cycle}: setup token must succeed exactly once across 8 concurrent callers, got {wins}"
+        );
+        total_successes += wins;
+    }
+    assert_eq!(total_successes, 10);
+
+    // 2. Skipped DELETE (via BEFORE DELETE trigger raising IGNORE) must NOT return Ok(true).
+    let skip_val = format!("derived-skip-check-{}", std::process::id());
+    assert!(store.seed_setup_token_if_no_users(&skip_val).unwrap());
+    store.with_connection(|db| {
+        db.execute_batch(
+            "CREATE TRIGGER a23_skip_setup_delete
+             BEFORE DELETE ON config
+             WHEN OLD.key = '_setup_token'
+             BEGIN
+                 SELECT RAISE(IGNORE);
+             END;",
+        )
+        .unwrap();
+    });
+    let err = store
+        .verify_and_consume_setup_token(&skip_val)
+        .expect_err("skipped delete must fail instead of returning Ok(true)");
+    assert!(
+        matches!(err, StoreError::ConfigWriteSkipped),
+        "expected ConfigWriteSkipped on skipped delete, got {err:?}"
+    );
+    assert!(
+        store.has_setup_token().unwrap(),
+        "token row still present after skipped delete"
+    );
+}
+
+/// A23 P1 #1: `sqlite_files` is required in `manifest.json` (never defaulted to empty),
+/// and a valid restore removes live `-wal`/`-shm` sidecars so newer WAL rows never replay.
+#[test]
+fn a23_p1_1_restore_refuses_missing_sqlite_files_and_removes_live_wal() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    // Seed 1 row before backup.
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute("CREATE TABLE a1_probe (id INTEGER PRIMARY KEY)", [])
+            .unwrap();
+        conn.execute("INSERT INTO a1_probe VALUES (1)", []).unwrap();
+    }
+
+    let spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
+    create_pre_upgrade_backup(&spec).unwrap();
+
+    // Write a 2nd row into a live uncheckpointed WAL file.
+    {
+        let writer = Connection::open(&db_path).unwrap();
+        writer.pragma_update(None, "journal_mode", "WAL").unwrap();
+        writer.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+        // Hold a reader open so closing writer does not auto-checkpoint the WAL.
+        let reader = Connection::open(&db_path).unwrap();
+        reader.execute_batch("BEGIN DEFERRED; SELECT COUNT(*) FROM a1_probe;").unwrap();
+        writer.execute("INSERT INTO a1_probe VALUES (2)", []).unwrap();
+        let wal_bytes = fs::read(dir.path().join("cashpilot.db-wal")).unwrap();
+        assert!(!wal_bytes.is_empty(), "expected non-empty live WAL");
+        let shm_bytes = fs::read(dir.path().join("cashpilot.db-shm")).ok();
+        let main_bytes = fs::read(&db_path).unwrap();
+        drop(writer);
+        drop(reader);
+        // Re-plant the uncheckpointed main + wal (+ shm) snapshot.
+        fs::write(&db_path, main_bytes).unwrap();
+        fs::write(dir.path().join("cashpilot.db-wal"), wal_bytes).unwrap();
+        if let Some(shm) = shm_bytes {
+            fs::write(dir.path().join("cashpilot.db-shm"), shm).unwrap();
+        }
+    }
+
+    // Remove `sqlite_files` from manifest.json while keeping valid SHA-256 hashes.
+    let manifest_path = dir
+        .path()
+        .join("backups")
+        .join(PRE_4_0_BACKUP_NAME)
+        .join(MANIFEST_FILENAME);
+    let orig_manifest = fs::read(&manifest_path).unwrap();
+    let mut json_val: serde_json::Value = serde_json::from_slice(&orig_manifest).unwrap();
+    json_val.as_object_mut().unwrap().remove("sqlite_files");
+    fs::write(&manifest_path, serde_json::to_vec_pretty(&json_val).unwrap()).unwrap();
+
+    // Restore MUST refuse a manifest missing `sqlite_files`.
+    let err = restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap_err();
+    assert!(
+        matches!(err, BackupError::CorruptBackup(_)),
+        "manifest missing sqlite_files must fail with CorruptBackup, got {err:?}"
+    );
+
+    // Put back the valid manifest with `sqlite_files`, restore, and verify only row 1 exists.
+    fs::write(&manifest_path, orig_manifest).unwrap();
+    restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap();
+    assert!(!dir.path().join("cashpilot.db-wal").exists());
+    assert!(!dir.path().join("cashpilot.db-shm").exists());
+    let conn = Connection::open(&db_path).unwrap();
+    let count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM a1_probe", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(count, 1, "newer WAL row must not replay after restore");
+}
+
+/// A23 P1 #2: Startup must refuse a damaged or unrelated rollback snapshot instead of reusing it
+/// as `AlreadyExists` and migrating the live database.
+#[test]
+fn a23_p1_2_startup_refuses_damaged_or_unrelated_rollback_snapshot() {
+    // Part 1: Deleted backed-up database file must fail startup, not report AlreadyExists.
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+    create_pre_upgrade_backup(&BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME)).unwrap();
+    fs::remove_file(
+        dir.path()
+            .join("backups")
+            .join(PRE_4_0_BACKUP_NAME)
+            .join(SERVER_DB_FILENAME),
+    )
+    .unwrap();
+
+    let err = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, StoreError::Backup(BackupError::CorruptBackup(_))),
+        "missing file in existing backup must refuse startup, got {err:?}"
+    );
+    let uv: i32 = Connection::open(&db_path)
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(uv, 22, "live DB must not migrate when rollback snapshot is damaged");
+
+    // Part 2: Unrelated database planted inside `backups/pre-4.0.0/` with valid checksums must be refused.
+    let dir2 = tempdir().unwrap();
+    let backup_dir = dir2.path().join("backups").join(PRE_4_0_BACKUP_NAME);
+    fs::create_dir_all(&backup_dir).unwrap();
+    let unrelated_db = backup_dir.join(SERVER_DB_FILENAME);
+    {
+        let c = Connection::open(&unrelated_db).unwrap();
+        c.execute_batch("CREATE TABLE unrelated_app (id INTEGER PRIMARY KEY);")
+            .unwrap();
+    }
+    let digest = {
+        let bytes = fs::read(&unrelated_db).unwrap();
+        let d = Sha256::digest(&bytes);
+        d.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    };
+    let manifest_json = serde_json::json!({
+        "version": 1,
+        "name": PRE_4_0_BACKUP_NAME,
+        "files": { "cashpilot.db": digest },
+        "sqlite_files": ["cashpilot.db"],
+        "source_db_present": true,
+        "source_user_version": 0
+    });
+    fs::write(
+        backup_dir.join(MANIFEST_FILENAME),
+        serde_json::to_vec_pretty(&manifest_json).unwrap(),
+    )
+    .unwrap();
+
+    let live_db = dir2.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &live_db).unwrap();
+    let err2 = ServerStore::open(
+        dir2.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            err2,
+            StoreError::Backup(BackupError::CorruptBackup(_))
+                | StoreError::Migration(cashpilot_store_server::MigrationError::IncompatibleSchema(_))
+        ),
+        "unrelated rollback snapshot must be refused, got {err2:?}"
+    );
+    let uv2: i32 = Connection::open(&live_db)
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(uv2, 22, "live DB must not migrate when rollback snapshot is unrelated");
+}
+
+/// A23 P1 #3: A symlinked database must be refused before any mutation — never upgraded with
+/// zero files backed up.
+#[cfg(unix)]
+#[test]
+fn a23_p1_3_symlinked_database_is_refused_before_mutation() {
+    let ext = tempdir().unwrap();
+    let real_db = ext.path().join("real.db");
+    fs::copy(fixture_path("server_v22_main.db"), &real_db).unwrap();
+
+    let data_dir = tempdir().unwrap();
+    std::os::unix::fs::symlink(&real_db, data_dir.path().join(SERVER_DB_FILENAME)).unwrap();
+
+    let err = ServerStore::open(
+        data_dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    let _ = err;
+    let uv: i32 = Connection::open(&real_db)
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(uv, 22, "symlink target database must not be upgraded");
+    assert!(
+        !data_dir
+            .path()
+            .join("backups")
+            .join(PRE_4_0_BACKUP_NAME)
+            .join(MANIFEST_FILENAME)
+            .exists(),
+        "must not publish a zero-file backup for a symlinked database"
+    );
+}
+
+/// A23 P1 #4: Restore must validate every intermediate path component (symlinks) and never write
+/// outside the data directory.
+#[cfg(unix)]
+#[test]
+fn a23_p1_4_restore_validates_intermediate_symlinks_and_never_escapes_root() {
+    let dir = tempdir().unwrap();
+    let outside = tempdir().unwrap();
+    let sub = dir.path().join(".fence_gated_identity");
+    fs::create_dir_all(&sub).unwrap();
+    fs::write(sub.join("node1.id"), b"orig-id").unwrap();
+
+    let spec = BackupSpec::worker(dir.path(), PRE_4_0_BACKUP_NAME);
+    create_pre_upgrade_backup(&spec).unwrap();
+
+    // Replace the backed-up subdirectory with a symlink pointing outside `dir`.
+    fs::remove_dir_all(&sub).unwrap();
+    std::os::unix::fs::symlink(outside.path(), &sub).unwrap();
+
+    let err = restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap_err();
+    assert!(
+        matches!(err, BackupError::CorruptBackup(_)),
+        "symlinked intermediate directory must be refused, got {err:?}"
+    );
+    assert!(
+        !outside.path().join("node1.id").exists(),
+        "restore must never write outside the data directory"
+    );
+}
+
+/// A23 P1 #5: Backup creation must reject reserved `manifest.json` collision, backslashes,
+/// and avoid APFS case-insensitive duplicates.
+#[test]
+fn a23_p1_5_backup_rejects_reserved_manifest_backslash_and_case_collisions() {
+    // 1. Root `manifest.json` collision must be refused at backup creation time.
+    let dir1 = tempdir().unwrap();
+    fs::write(dir1.path().join("manifest.json"), b"user-file").unwrap();
+    let err1 = create_pre_upgrade_backup(&BackupSpec::server(dir1.path(), PRE_4_0_BACKUP_NAME))
+        .unwrap_err();
+    assert!(
+        matches!(err1, BackupError::CorruptBackup(_)),
+        "root manifest.json collision must fail backup creation, got {err1:?}"
+    );
+
+    // 2. Unix filename containing a backslash must be refused at backup creation time.
+    #[cfg(unix)]
+    {
+        let dir2 = tempdir().unwrap();
+        fs::write(dir2.path().join("bad\\name"), b"payload").unwrap();
+        let err2 =
+            create_pre_upgrade_backup(&BackupSpec::server(dir2.path(), PRE_4_0_BACKUP_NAME))
+                .unwrap_err();
+        assert!(
+            matches!(err2, BackupError::CorruptBackup(_)),
+            "backslash filename must fail backup creation, got {err2:?}"
+        );
+    }
+
+    // 3. Case-variant `CashPilot.DB` on case-insensitive FS (e.g. macOS APFS) must not double-collect.
+    let dir3 = tempdir().unwrap();
+    let upper_db = dir3.path().join("CashPilot.DB");
+    fs::copy(fixture_path("server_v22_main.db"), &upper_db).unwrap();
+    // Check if the filesystem is case-insensitive.
+    let is_case_insensitive = dir3.path().join("cashpilot.db").exists();
+    if is_case_insensitive {
+        let outcome =
+            create_pre_upgrade_backup(&BackupSpec::server(dir3.path(), PRE_4_0_BACKUP_NAME))
+                .unwrap();
+        assert!(matches!(outcome, BackupOutcome::Created { files_backed_up: 1, .. }));
+        restore_backup(dir3.path(), PRE_4_0_BACKUP_NAME).unwrap();
+    }
+}
+
+/// A23 P1 #6: Blank install must not back up a newly minted key; stale `.fernet_key.tmp.*` files
+/// must be excluded from backups; `encryption_key_status` must report `outside == false` while
+/// a backup or staging file still holds the active key.
+#[test]
+fn a23_p1_6_fernet_status_accounts_for_backup_and_staging_key_copies() {
+    use cashpilot_store_server::{
+        encryption_key_status, remove_data_folder_key, resolve_fernet_key_for_db,
+    };
+
+    // 1. Blank install: backup must have 0 files (must not back up freshly generated .fernet_key).
+    let blank = tempdir().unwrap();
+    let (_store, report) = ServerStore::open(blank.path(), OpenOptions::default()).unwrap();
+    assert!(
+        matches!(
+            report.backup,
+            BackupOutcome::Created {
+                files_backed_up: 0,
+                ..
+            }
+        ),
+        "blank install must produce 0-file backup, got {:?}",
+        report.backup
+    );
+
+    // 2. Existing 3.x install with `.fernet_key` and a stale `.fernet_key.tmp.*` file:
+    let dir = tempdir().unwrap();
+    fs::copy(
+        fixture_path("server_v22_main.db"),
+        dir.path().join(SERVER_DB_FILENAME),
+    )
+    .unwrap();
+    fs::write(dir.path().join(FERNET_KEY_FILENAME), fixture_key()).unwrap();
+    let stale_tmp = dir.path().join(".fernet_key.tmp.99999.deadbeef");
+    fs::write(&stale_tmp, fixture_key()).unwrap();
+
+    let (store, _rep) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    drop(store);
+
+    let backup_dir = dir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
+    assert!(
+        !backup_dir.join(".fernet_key.tmp.99999.deadbeef").exists(),
+        "stale .fernet_key.tmp.* must not be backed up"
+    );
+    assert!(
+        backup_dir.join(FERNET_KEY_FILENAME).is_file(),
+        "pre-existing 3.x .fernet_key must be backed up"
+    );
+
+    // 3. Switch to env key and remove local `.fernet_key` + stale tmp.
+    // While `backups/pre-4.0.0/.fernet_key` still holds the key, `outside` must be FALSE.
+    let resolved_data = resolve_fernet_key_for_db(
+        dir.path(),
+        &dir.path().join(SERVER_DB_FILENAME),
+        None,
+        Some(fixture_key()),
+        false,
+        false,
+    )
+    .unwrap();
+    remove_data_folder_key(&resolved_data).unwrap();
+    let resolved_env = resolve_fernet_key_for_db(
+        dir.path(),
+        &dir.path().join(SERVER_DB_FILENAME),
+        None,
+        Some(fixture_key()),
+        false,
+        false,
+    )
+    .unwrap();
+    let st_with_backup = encryption_key_status(&resolved_env);
+    assert!(
+        !st_with_backup.outside,
+        "outside must be false while backups/pre-4.0.0/.fernet_key still holds the key"
+    );
+
+    // Removing the backup copy makes `outside == true`.
+    fs::remove_file(backup_dir.join(FERNET_KEY_FILENAME)).unwrap();
+    let st_without_backup = encryption_key_status(&resolved_env);
+    assert!(
+        st_without_backup.outside,
+        "outside must be true once no copy remains in data dir or backups"
+    );
+}
+
+/// A23 P1 #7: A real hot rollback journal (that fails SQLITE_OPEN_READ_ONLY with
+/// SQLITE_READONLY_ROLLBACK = 776) must be recovered under `.migrate.lock` before verification.
+#[test]
+fn a23_p1_7_real_hot_journal_recovers_on_startup_instead_of_readonly_rollback_error() {
+    let src_dir = tempdir().unwrap();
+    let src_db = src_dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &src_db).unwrap();
+
+    let conn = Connection::open(&src_db).unwrap();
+    conn.pragma_update(None, "journal_mode", "DELETE").unwrap();
+    conn.execute(
+        "CREATE TABLE a7_probe (id INTEGER PRIMARY KEY, committed INTEGER NOT NULL, payload TEXT NOT NULL)",
+        [],
+    )
+    .unwrap();
+    for i in 1..=20 {
+        conn.execute(
+            "INSERT INTO a7_probe (id, committed, payload) VALUES (?1, 1, 'ok')",
+            [i],
+        )
+        .unwrap();
+    }
+    // Force dirty page spill into main DB + synced hot journal header.
+    conn.pragma_update(None, "cache_size", 1).unwrap();
+    conn.execute_batch("BEGIN IMMEDIATE;").unwrap();
+    let big = "x".repeat(2048);
+    for i in 21..=220 {
+        conn.execute(
+            "INSERT INTO a7_probe (id, committed, payload) VALUES (?1, 0, ?2)",
+            rusqlite::params![i, &big],
+        )
+        .unwrap();
+    }
+    let src_journal = src_dir.path().join("cashpilot.db-journal");
+    assert!(src_journal.is_file());
+
+    let crash_dir = tempdir().unwrap();
+    let crash_db = crash_dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(&src_db, &crash_db).unwrap();
+    fs::copy(&src_journal, crash_dir.path().join("cashpilot.db-journal")).unwrap();
+    drop(conn);
+
+    // Positive control: prove READ_ONLY open actually hits SQLITE_READONLY_ROLLBACK (776).
+    let ro = Connection::open_with_flags(&crash_db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .unwrap();
+    let ro_err = ro
+        .query_row("SELECT COUNT(*) FROM a7_probe", [], |r| r.get::<_, i64>(0))
+        .unwrap_err();
+    assert_eq!(
+        ro_err.sqlite_error().map(|e| e.extended_code),
+        Some(776),
+        "positive control must hit SQLITE_READONLY_ROLLBACK (776), got {ro_err:?}"
+    );
+    drop(ro);
+
+    // Startup must recover the hot journal cleanly and upgrade to v23.
+    let (store, report) = ServerStore::open(
+        crash_dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(matches!(report.backup, BackupOutcome::Created { .. }));
+    let (committed, uncommitted): (i64, i64) = store.with_connection(|db| {
+        let c: i64 = db
+            .query_row("SELECT COUNT(*) FROM a7_probe WHERE committed = 1", [], |r| r.get(0))
+            .unwrap();
+        let u: i64 = db
+            .query_row("SELECT COUNT(*) FROM a7_probe WHERE committed = 0", [], |r| r.get(0))
+            .unwrap();
+        (c, u)
+    });
+    assert_eq!(committed, 20);
+    assert_eq!(uncommitted, 0);
+}
+
+/// A23 P1 #10: Restoring a different backup must never clear an interrupted restore's
+/// `.restore-in-progress` marker; only completing the interrupted generation clears it.
+#[test]
+fn a23_p1_10_unrelated_restore_never_clears_interrupted_restore_marker() {
+    let dir = tempdir().unwrap();
+    fs::copy(
+        fixture_path("server_v22_main.db"),
+        dir.path().join(SERVER_DB_FILENAME),
+    )
+    .unwrap();
+    fs::write(dir.path().join("note.txt"), b"v1").unwrap();
+
+    create_pre_upgrade_backup(&BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME)).unwrap();
+    create_pre_upgrade_backup(&BackupSpec {
+        root: dir.path().to_path_buf(),
+        label: "other-backup".to_owned(),
+        entries: vec![cashpilot_store_server::EntryKind::PlainFile(
+            "note.txt".to_owned(),
+        )],
+        skip_if_user_version_at_least: None,
+        source_app_version: None,
+    })
+    .unwrap();
+
+    // Interrupt restore of `pre-4.0.0`, leaving `.restore-in-progress`.
+    let err = restore_backup_with_fault(
+        dir.path(),
+        PRE_4_0_BACKUP_NAME,
+        Some(BackupFault::BeforeRestoreRenames),
+    )
+    .unwrap_err();
+    assert!(matches!(err, BackupError::Interrupted));
+    let marker = dir.path().join(RESTORE_IN_PROGRESS_FILENAME);
+    assert!(marker.is_file());
+
+    // Restoring `other-backup` must refuse and leave `.restore-in-progress` intact.
+    let err2 = restore_backup(dir.path(), "other-backup").unwrap_err();
+    assert!(
+        matches!(err2, BackupError::RestoreInProgress(_)),
+        "unrelated restore must refuse with RestoreInProgress, got {err2:?}"
+    );
+    assert!(
+        marker.is_file(),
+        ".restore-in-progress must remain intact after refused unrelated restore"
+    );
+
+    // Completing the interrupted `pre-4.0.0` restore clears the marker.
+    restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap();
+    assert!(!marker.exists());
 }

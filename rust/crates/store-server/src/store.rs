@@ -18,15 +18,16 @@ use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 
 use cashpilot_backup::{
-    BackupOutcome, BackupSpec, MigrateLock, PRE_4_0_BACKUP_NAME, PreUpgradeError as BackupError,
-    check_no_restore_in_progress, create_pre_upgrade_backup,
+    BackupOutcome, BackupSpec, ExistingBackupState, MigrateLock, PRE_4_0_BACKUP_NAME,
+    PreUpgradeError as BackupError, check_no_restore_in_progress, create_pre_upgrade_backup,
+    inspect_existing_backup_readonly,
 };
 
 pub use crate::SqliteErrorKind;
 use crate::fernet::{
     ENC_PREFIX, FernetError, FernetKey, KeySource, KeyVerifyOutcome, ResolvedKey,
-    is_secret_config_key, resolve_fernet_key_for_db, verify_encryption_key_matches,
-    verify_encryption_key_matches_conn,
+    is_secret_config_key, preflight_no_ciphertexts_before_mint, resolve_fernet_key_for_db,
+    verify_encryption_key_matches, verify_encryption_key_matches_conn, will_mint_new_key,
 };
 use crate::upgrade::{UpgradeReport, check_v4_version, upgrade_to_v4, validate_cashpilot_layout};
 use crate::{MigrationError, SCHEMA_VERSION, is_supported_reader_version};
@@ -319,9 +320,12 @@ impl ServerStore {
     /// Full open sequence (§5.1, C1, N3):
     /// 1. Acquire process-lifetime `.migrate.lock` FIRST (before any key mint/write).
     /// 2. Refuse if `.restore-in-progress` exists (incomplete prior restore).
-    /// 3. Preflight layout check -> `resolve_key` -> `verify_key`
-    /// 4. One-time `pre-4.0.0` backup via [`BackupSpec::server`] (skipped if DB is already v23+)
-    /// 5. `upgrade_schema` -> `finish_open` (retaining `.migrate.lock` inside `ServerStore`).
+    /// 3. Read-only preflight of any existing `pre-4.0.0` backup (hashes + layout).
+    /// 4. Validate source DB path (refuse symlinks/non-regular), recover any real hot rollback
+    ///    journal under lock, and validate schema version + CashPilot layout.
+    /// 5. Separate read-only key verification from key publication so blank installs never back
+    ///    up a freshly minted `.fernet_key`; take one-time `pre-4.0.0` backup via [`BackupSpec::server`].
+    /// 6. `upgrade_schema` -> `finish_open` (retaining `.migrate.lock` inside `ServerStore`).
     pub fn open(
         data_dir: impl AsRef<Path>,
         options: OpenOptions<'_>,
@@ -329,20 +333,105 @@ impl ServerStore {
         let data_dir = data_dir.as_ref();
         let lock = MigrateLock::try_acquire(data_dir)?;
         check_no_restore_in_progress(data_dir)?;
-        // A22-1: Reject foreign / non-empty incompatible databases BEFORE generating `.fernet_key`.
-        let db_path = data_dir.join(SERVER_DB_FILENAME);
-        if let Ok(meta) = std::fs::metadata(&db_path)
-            && meta.file_type().is_file()
-            && let Ok(ro) = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+
+        // A2 + B: Validate any existing `pre-4.0.0` backup read-only BEFORE mutating anything.
+        if let ExistingBackupState::Valid(existing_manifest) =
+            inspect_existing_backup_readonly(data_dir, PRE_4_0_BACKUP_NAME)?
+            && existing_manifest.files.contains_key(SERVER_DB_FILENAME)
         {
-            check_v4_version(&ro)?;
-            validate_cashpilot_layout(&ro, true)?;
+            let backup_db = data_dir
+                .join("backups")
+                .join(PRE_4_0_BACKUP_NAME)
+                .join(SERVER_DB_FILENAME);
+            let bro = Connection::open_with_flags(&backup_db, OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .map_err(|_| {
+                    BackupError::CorruptBackup(
+                        "existing pre-4.0.0 backup database cannot be opened".to_owned(),
+                    )
+                })?;
+            check_v4_version(&bro).map_err(|_| {
+                BackupError::CorruptBackup(
+                    "existing pre-4.0.0 backup database has an unsupported schema version"
+                        .to_owned(),
+                )
+            })?;
+            validate_cashpilot_layout(&bro, false).map_err(|_| {
+                BackupError::CorruptBackup(
+                    "existing pre-4.0.0 backup database does not have the CashPilot server layout"
+                        .to_owned(),
+                )
+            })?;
         }
-        let resolved = Self::resolve_key(data_dir, &options)?;
-        let _key_verify =
-            Self::verify_key(data_dir, &resolved, options.accept_unreadable_credentials)?;
+        // A3 + A7 + A22-1: Validate `cashpilot.db` path (refuse symlinks/non-regular), recover any
+        // real hot rollback journal under `.migrate.lock` without creating a DB, then validate
+        // schema version and CashPilot layout BEFORE generating `.fernet_key` or creating a backup.
+        let db_path = data_dir.join(SERVER_DB_FILENAME);
+        match std::fs::symlink_metadata(&db_path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(StoreError::Sqlite(SqliteErrorKind {
+                    code: Some(rusqlite::ErrorCode::CannotOpen),
+                    extended: None,
+                    os_kind: Some(e.kind()),
+                }));
+            }
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+                    return Err(StoreError::Migration(MigrationError::IncompatibleSchema(
+                        "database path must be a regular file, not a symlink",
+                    )));
+                }
+                let journal_path = PathBuf::from(format!("{}-journal", db_path.display()));
+                if std::fs::symlink_metadata(&journal_path).is_ok() {
+                    // A7: A real hot rollback journal causes SQLITE_READONLY_ROLLBACK (776) on
+                    // READ_ONLY open. Recover it read-write (without CREATE) under `.migrate.lock`.
+                    let rw = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+                        .map_err(|e| {
+                            StoreError::Sqlite(SqliteErrorKind::from_error_for_path(&e, &db_path))
+                        })?;
+                    rw.busy_timeout(Duration::from_secs(5))?;
+                    let _: i32 = rw.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+                }
+                let ro = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+                    .map_err(|e| {
+                        StoreError::Fernet(FernetError::DatabaseCheckFailed {
+                            sqlite: SqliteErrorKind::from_error_for_path(&e, &db_path),
+                        })
+                    })?;
+                check_v4_version(&ro)?;
+                validate_cashpilot_layout(&ro, true)?;
+            }
+        }
+
         let spec = BackupSpec::server(data_dir, PRE_4_0_BACKUP_NAME);
-        let backup = create_pre_upgrade_backup(&spec)?;
+        let key_file_path = options
+            .key_file_env
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from);
+
+        // A6: Separate read-only checks from key publication so a blank install (or key-less DB)
+        // creates its pre-upgrade backup BEFORE minting a brand-new `.fernet_key`.
+        let (resolved, _key_verify, backup) =
+            if will_mint_new_key(data_dir, key_file_path.as_deref(), options.key_env) {
+                preflight_no_ciphertexts_before_mint(
+                    data_dir,
+                    &db_path,
+                    options.accept_unreadable_credentials,
+                )?;
+                let backup = create_pre_upgrade_backup(&spec)?;
+                let resolved = Self::resolve_key(data_dir, &options)?;
+                let key_verify =
+                    Self::verify_key(data_dir, &resolved, options.accept_unreadable_credentials)?;
+                (resolved, key_verify, backup)
+            } else {
+                let resolved = Self::resolve_key(data_dir, &options)?;
+                let key_verify =
+                    Self::verify_key(data_dir, &resolved, options.accept_unreadable_credentials)?;
+                let backup = create_pre_upgrade_backup(&spec)?;
+                (resolved, key_verify, backup)
+            };
+
         let upgrade = Self::upgrade_schema(data_dir)?;
         // R3-H: Pass `options.accept_unreadable_credentials` directly into final verification
         // so the explicit override is honored even if the earlier check matched an inert key

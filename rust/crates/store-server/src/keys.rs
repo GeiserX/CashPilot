@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use subtle::ConstantTimeEq;
 
 use crate::{ServerStore, StoreError};
@@ -86,18 +87,31 @@ impl ServerStore {
 
     /// Seed `_setup_token` from `CASHPILOT_UMBREL_SETUP_TOKEN` ONLY while no user exists
     /// (matching Umbrel's 3.x heredoc contract, §1.2 & §3.5).
+    /// Runs the user-count check and encrypted upsert in one `BEGIN IMMEDIATE` transaction.
     pub fn seed_setup_token_if_no_users(&self, token: &str) -> Result<bool, StoreError> {
         let trimmed = token.trim();
         if trimmed.is_empty() {
             return Ok(false);
         }
-        let user_count: i64 = self.with_connection(|db| {
-            db.query_row("SELECT count(*) FROM users", [], |row| row.get(0))
-        })?;
+        if self.is_ephemeral_key() {
+            return Err(StoreError::EphemeralKeyRefused);
+        }
+        let encrypted = self.fernet().encrypt_value(trimmed)?;
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let user_count: i64 = tx.query_row("SELECT count(*) FROM users", [], |row| row.get(0))?;
         if user_count > 0 {
             return Ok(false);
         }
-        self.set_config(KEY_SETUP_TOKEN, trimmed)?;
+        let changed = tx.execute(
+            "INSERT INTO config (key, value, updated_at) VALUES (?1, ?2, datetime('now'))
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            params![KEY_SETUP_TOKEN, encrypted],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::ConfigWriteSkipped);
+        }
+        tx.commit()?;
         Ok(true)
     }
 
@@ -108,9 +122,22 @@ impl ServerStore {
             .is_some_and(|v| !v.is_empty()))
     }
 
-    /// Verify a candidate setup token in constant time and consume (delete) it on match.
+    /// Verify a candidate setup token in constant time and consume (delete) it atomically
+    /// inside a single `BEGIN IMMEDIATE` transaction, requiring `deleted == 1`.
     pub fn verify_and_consume_setup_token(&self, candidate: &str) -> Result<bool, StoreError> {
-        let Some(stored) = self.get_config(KEY_SETUP_TOKEN)? else {
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let raw: Option<String> = tx
+            .query_row(
+                "SELECT value FROM config WHERE key = ?1",
+                [KEY_SETUP_TOKEN],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(raw) = raw else {
+            return Ok(false);
+        };
+        let Ok(stored) = self.fernet().decrypt_value(&raw) else {
             return Ok(false);
         };
         if stored.is_empty() {
@@ -118,11 +145,15 @@ impl ServerStore {
         }
         let matches = stored.len() == candidate.len()
             && bool::from(stored.as_bytes().ct_eq(candidate.as_bytes()));
-        if matches {
-            self.delete_config(KEY_SETUP_TOKEN)?;
-            return Ok(true);
+        if !matches {
+            return Ok(false);
         }
-        Ok(false)
+        let deleted = tx.execute("DELETE FROM config WHERE key = ?1", [KEY_SETUP_TOKEN])?;
+        if deleted != 1 {
+            return Err(StoreError::ConfigWriteSkipped);
+        }
+        tx.commit()?;
+        Ok(true)
     }
 
     /// Read `_background_locale` used by background notification/task formatting.

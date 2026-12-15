@@ -13,10 +13,12 @@ pub use cashpilot_backup::{
     BackupFault, create_pre_upgrade_backup_with_hooks, restore_backup_with_fault,
 };
 pub use cashpilot_backup::{
-    BackupManifest, BackupOutcome, BackupSpec, EntryKind, MANIFEST_FILENAME, MIGRATE_LOCK_FILENAME,
-    MigrateLock, PRE_4_0_BACKUP_NAME, PreUpgradeError as BackupError, RESTORE_IN_PROGRESS_FILENAME,
+    BACKUP_MANIFEST_VERSION, BackupManifest, BackupOutcome, BackupSpec, EntryKind,
+    ExistingBackupState, MANIFEST_FILENAME, MIGRATE_LOCK_FILENAME, MigrateLock,
+    PRE_4_0_BACKUP_NAME, PreUpgradeError as BackupError, RESTORE_IN_PROGRESS_FILENAME,
     check_free_space, check_no_restore_in_progress, create_pre_upgrade_backup,
-    estimate_backup_bytes, restore_backup,
+    estimate_backup_bytes, inspect_existing_backup_readonly, read_manifest, restore_backup,
+    validate_manifest, verify_backup_readonly, write_manifest,
 };
 pub use fernet::{
     DataKeyCopy, ENC_PREFIX, EncryptionKeyStatus, FERNET_KEY_FILENAME, FernetError, FernetKey,

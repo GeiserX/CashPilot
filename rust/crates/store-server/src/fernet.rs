@@ -440,6 +440,9 @@ pub struct EncryptionKeyStatus {
     pub data_file: PathBuf,
     pub data_copy: DataKeyCopy,
     pub env_same: bool,
+    /// True when a retained pre-upgrade backup under `<data_dir>/backups/` still holds a copy
+    /// of the active key (or cannot be scanned).
+    pub backup_copy: bool,
     pub outside: bool,
     pub removable: bool,
 }
@@ -492,9 +495,11 @@ pub fn encryption_key_status(resolved: &ResolvedKey) -> EncryptionKeyStatus {
         .unwrap_or_else(|| Path::new("."));
     let has_leftover_tmp = has_temp_key_files(parent_dir);
     let has_matching_tmp = has_matching_temp_key_files(parent_dir, &resolved.key);
+    let backup_copy = has_backup_key_copy(parent_dir, &resolved.key);
     let outside = (file_outside || reported_source == KeySource::Env)
         && data_copy == DataKeyCopy::None
-        && !has_leftover_tmp;
+        && !has_leftover_tmp
+        && !backup_copy;
     let removable = (data_copy == DataKeyCopy::Same
         || (data_copy == DataKeyCopy::None && has_matching_tmp))
         && (file_outside
@@ -511,6 +516,7 @@ pub fn encryption_key_status(resolved: &ResolvedKey) -> EncryptionKeyStatus {
         data_file: resolved.data_key_path.clone(),
         data_copy,
         env_same,
+        backup_copy,
         outside,
         removable,
     }
@@ -1044,8 +1050,13 @@ pub enum KeyPublishFault {
     LinkUnsupportedAndDirSyncFailed,
 }
 
+fn is_temp_or_staging_key_filename(name: &str) -> bool {
+    let tmp_prefix = format!("{FERNET_KEY_FILENAME}.tmp.");
+    let restore_tmp = format!("{FERNET_KEY_FILENAME}.restore.tmp");
+    name.starts_with(&tmp_prefix) || name.eq_ignore_ascii_case(&restore_tmp)
+}
+
 fn has_temp_key_files(dir: &Path) -> bool {
-    let prefix = format!("{FERNET_KEY_FILENAME}.tmp.");
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return false,
@@ -1058,7 +1069,7 @@ fn has_temp_key_files(dir: &Path) -> bool {
             return true;
         };
         let name = entry.file_name();
-        if name.to_string_lossy().starts_with(&prefix) {
+        if is_temp_or_staging_key_filename(&name.to_string_lossy()) {
             match entry.file_type() {
                 Ok(ft) if ft.is_file() => return true,
                 Ok(_) => {}
@@ -1078,7 +1089,6 @@ fn staging_file_matches_key(
 }
 
 fn has_matching_temp_key_files(dir: &Path, active_key: &FernetKey) -> bool {
-    let prefix = format!("{FERNET_KEY_FILENAME}.tmp.");
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return false,
@@ -1091,7 +1101,7 @@ fn has_matching_temp_key_files(dir: &Path, active_key: &FernetKey) -> bool {
             return true;
         };
         let name = entry.file_name();
-        if name.to_string_lossy().starts_with(&prefix) {
+        if is_temp_or_staging_key_filename(&name.to_string_lossy()) {
             match entry.file_type() {
                 Ok(ft) if ft.is_file() => match staging_file_matches_key(&entry.path(), active_key)
                 {
@@ -1110,8 +1120,62 @@ fn has_matching_temp_key_files(dir: &Path, active_key: &FernetKey) -> bool {
     false
 }
 
+/// Recursively scan `<data_dir>/backups/` for any retained copy of the active encryption key
+/// (or unreadable key file / unscannable backup directory).
+fn has_backup_key_copy(data_dir: &Path, active_key: &FernetKey) -> bool {
+    let backups_dir = data_dir.join("backups");
+    match fs::symlink_metadata(&backups_dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return false,
+        Err(_) => return true,
+        Ok(m) if !m.is_dir() => return false,
+        Ok(_) => {}
+    }
+    scan_backup_dir_for_key(&backups_dir, active_key)
+}
+
+fn scan_backup_dir_for_key(dir: &Path, active_key: &FernetKey) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return true;
+    };
+    for entry in entries {
+        let Ok(entry) = entry else {
+            return true;
+        };
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            return true;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            if scan_backup_dir_for_key(&path, active_key) {
+                return true;
+            }
+            continue;
+        }
+        if !meta.is_file() {
+            continue;
+        }
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if name_str.eq_ignore_ascii_case(FERNET_KEY_FILENAME)
+            || is_temp_or_staging_key_filename(&name_str)
+        {
+            match read_key_file(&path) {
+                Ok(_) => {
+                    if staging_file_matches_key(&path, active_key) {
+                        return true;
+                    }
+                }
+                Err(_) => return true,
+            }
+        }
+    }
+    false
+}
+
 fn cleanup_temp_key_files(dir: &Path, active_key: &FernetKey) -> Result<(), String> {
-    let prefix = format!("{FERNET_KEY_FILENAME}.tmp.");
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -1136,7 +1200,7 @@ fn cleanup_temp_key_files(dir: &Path, active_key: &FernetKey) -> Result<(), Stri
             }
         };
         let name = entry.file_name();
-        if name.to_string_lossy().starts_with(&prefix) {
+        if is_temp_or_staging_key_filename(&name.to_string_lossy()) {
             let is_file = match entry.file_type() {
                 Ok(ft) => ft.is_file(),
                 Err(e) => {
@@ -1469,9 +1533,59 @@ fn replace_empty_key_file_inner(
     Ok(WriteKeyOutcome::Written)
 }
 
+/// Returns `true` if `resolve_fernet_key_for_db` would mint a brand-new `.fernet_key`
+/// (i.e. neither `CASHPILOT_ENCRYPTION_KEY_FILE`, nor `CASHPILOT_ENCRYPTION_KEY`, nor a
+/// non-empty `<data_dir>/.fernet_key` is present). Used by `ServerStore::open` so a blank
+/// install creates its 0-file `pre-4.0.0` backup BEFORE minting a new key.
+pub(crate) fn will_mint_new_key(
+    data_dir: &Path,
+    key_file_env: Option<&Path>,
+    key_env: Option<&str>,
+) -> bool {
+    if key_file_env.is_some_and(|p| !p.as_os_str().is_empty()) {
+        return false;
+    }
+    if key_env.map(str::trim).is_some_and(|s| !s.is_empty()) {
+        return false;
+    }
+    let data_key_path = data_dir.join(FERNET_KEY_FILENAME);
+    match fs::symlink_metadata(&data_key_path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => true,
+        Ok(m) if m.is_file() && m.len() == 0 => true,
+        _ => false,
+    }
+}
+
+/// Read-only preflight check before minting a new key: refuses if `db_path` exists and
+/// holds stored `enc:` ciphertexts (unless `accept_unreadable` is true).
+pub(crate) fn preflight_no_ciphertexts_before_mint(
+    data_dir: &Path,
+    db_path: &Path,
+    accept_unreadable: bool,
+) -> Result<(), FernetError> {
+    if let Some(ciphertexts) = check_db_ciphertexts(db_path)?
+        && !ciphertexts.is_empty()
+        && !accept_unreadable
+    {
+        let data_key_path = data_dir.join(FERNET_KEY_FILENAME);
+        let checked = ciphertexts.len();
+        if data_key_path.exists() {
+            return Err(FernetError::EmptyDataKeyForExistingCiphertexts {
+                checked,
+                data_key_path,
+            });
+        }
+        return Err(FernetError::MissingKeyForExistingCiphertexts {
+            checked,
+            data_key_path,
+        });
+    }
+    Ok(())
+}
+
 /// Inspect `db_path` for stored `enc:` ciphertexts.
 /// - Returns `Ok(None)` ONLY when `db_path` definitely does not exist (`NotFound`).
-/// - Rejects non-regular files (FIFOs, sockets, devices, directories) BEFORE opening (CR #8).
+/// - Rejects symlinks and non-regular files (FIFOs, sockets, devices, directories) BEFORE opening (CR #8, A3).
 /// - Returns `Err(FernetError::DatabaseCheckFailed)` when `db_path` exists (or stat fails) and
 ///   cannot be opened or scanned ("can't tell -> refuse", N1).
 fn check_db_ciphertexts(db_path: &Path) -> Result<Option<Vec<String>>, FernetError> {
@@ -1488,18 +1602,7 @@ fn check_db_ciphertexts(db_path: &Path) -> Result<Option<Vec<String>>, FernetErr
         }
         Ok(m) => m,
     };
-    let meta = if smeta.file_type().is_symlink() {
-        fs::metadata(db_path).map_err(|e| FernetError::DatabaseCheckFailed {
-            sqlite: SqliteErrorKind {
-                code: Some(rusqlite::ErrorCode::CannotOpen),
-                extended: None,
-                os_kind: Some(e.kind()),
-            },
-        })?
-    } else {
-        smeta
-    };
-    if !meta.file_type().is_file() {
+    if smeta.file_type().is_symlink() || !smeta.file_type().is_file() {
         return Err(FernetError::DatabaseCheckFailed {
             sqlite: SqliteErrorKind {
                 code: Some(rusqlite::ErrorCode::CannotOpen),

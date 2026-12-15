@@ -14,10 +14,13 @@ notes for Vault, 1Password and Bitwarden.
 
 !!! warning "You now back up the key yourself"
 
-    Once the key lives outside the data folder, a backup of the data folder
-    no longer contains it. Keep a copy of the key in your secret manager or
-    your password manager. Without it, the database cannot be decrypted, and
-    nobody can recover it for you.
+    Once the key lives outside the data folder, new backups of the data folder
+    no longer contain it. Pre-upgrade rollback snapshots under `/data/backups/`
+    (such as `/data/backups/pre-4.0.0/.fernet_key`) and temporary staging files
+    still count as copies inside the data folder until you remove or move them.
+    Keep a copy of the key in your secret manager or your password manager.
+    Without it, the database cannot be decrypted, and nobody can recover it for
+    you.
 
 ## Where CashPilotClub reads the key { #where-cashpilot-reads-the-key }
 

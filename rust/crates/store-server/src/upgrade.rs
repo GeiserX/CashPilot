@@ -375,6 +375,23 @@ fn upgrade_to_v4_inner(
     if path.as_os_str().is_empty() || path == Path::new(":memory:") {
         return Err(MigrationError::InvalidPath);
     }
+    // A3: Refuse symlinked or non-regular database files before opening or mutating.
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err(MigrationError::IncompatibleSchema(
+                "database path must be a regular file, not a symlink",
+            ));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(MigrationError::Sqlite(SqliteErrorKind {
+                code: Some(rusqlite::ErrorCode::CannotOpen),
+                extended: None,
+                os_kind: Some(e.kind()),
+            }));
+        }
+    }
     let flags = if create_if_missing {
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE
     } else {
