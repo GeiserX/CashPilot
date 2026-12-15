@@ -389,11 +389,12 @@ def test_incomplete_online_worker_inventory_gives_unknown_and_keeps_consent(sys_
         assert not snap.link_shown("earnapp")
         assert snap.state("salad") is True, "positive evidence must be preserved"
 
-    # Consent must not lapse as not_listed when inventory is incomplete.
-    stored = {"honeygain": {"auto_enabled": 1, "login_fp": "fp-1"}}
+    # Consent must not lapse as not_listed when inventory is incomplete (for an allowed, adapted service).
+    stored = {"mysterium": {"auto_enabled": 1, "login_fp": "fp-1"}}
     lapsed = AsyncMock(return_value=True)
     with (
         patch.object(claims_router, "in_use", AsyncMock(return_value=internal)),
+        patch.object(claims_router.claim_adapters, "has_adapter", return_value=True),
         patch.object(claims_router.database, "get_claim_state", AsyncMock(return_value=stored)),
         patch.object(claims_router.database, "get_config", AsyncMock(return_value={})),
         patch.object(claims_router, "_marks", AsyncMock(return_value={})),
@@ -1202,3 +1203,426 @@ def test_catalog_disqualification_revokes_consent_even_when_inventory_unknown():
         asyncio.run(claims_router.items())
 
     lapsed.assert_awaited_once_with("mysterium", "not_listed", stored["mysterium"])
+
+
+def test_malformed_proxied_inventory_does_not_prove_absence():
+    """Malformed system_info.proxied shape or rows mark Docker inventory incomplete while keeping valid rows."""
+    import json
+
+    from app import main
+
+    bad_shape_worker = {
+        "id": 60,
+        "name": "box-bad-proxied-shape",
+        "status": "online",
+        "system_info": json.dumps({"docker_available": True, "containers_listed": True, "proxied": {}}),
+        "containers": "[]",
+    }
+    snap_shape = snapshot(workers=[bad_shape_worker])
+    assert snap_shape.state("earnapp") is None
+
+    mixed_rows_worker = {
+        "id": 61,
+        "name": "box-mixed-proxied",
+        "status": "online",
+        "system_info": json.dumps(
+            {
+                "docker_available": True,
+                "containers_listed": True,
+                "proxied": [{"slug": "earnapp", "routed": True, "status": "running"}, "bad-row"],
+            }
+        ),
+        "containers": "[]",
+    }
+    with (
+        patch.object(main.database, "get_deployments", AsyncMock(return_value=[])),
+        patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
+        patch.object(main.database, "removed_slugs", AsyncMock(return_value=set())),
+        patch.object(main.database, "get_config", AsyncMock(return_value={})),
+    ):
+        snap_mixed = asyncio.run(main._eligibility(workers=[mixed_rows_worker]))
+    assert snap_mixed.state("earnapp") is True
+    assert snap_mixed.state("honeygain") is None
+
+    # Valid empty list and legacy report without proxied still prove absence.
+    for extra in ({"proxied": []}, {}):
+        clean_worker = {
+            "id": 62,
+            "name": "box-clean",
+            "status": "online",
+            "system_info": json.dumps({"docker_available": True, "containers_listed": True, **extra}),
+            "containers": "[]",
+        }
+        assert snapshot(workers=[clean_worker]).state("earnapp") is False
+
+
+def test_online_worker_malformed_fence_keeps_valid_presence_evidence():
+    """Online eligibility must use presence-only parsing so display errors on one box do not drop valid rows."""
+    import json
+
+    from app import layers_ui, main
+
+    bad_fence_online = {
+        "id": 63,
+        "name": "box-bad-fence-online",
+        "status": "online",
+        "system_info": json.dumps(
+            {
+                "docker_available": True,
+                "containers_listed": True,
+                "isolation": {"mode": "on", "fence": "not-a-dict"},
+            }
+        ),
+        "containers": json.dumps([{"slug": "salad", "status": "running", "network": layers_ui.FENCE_NETWORK}]),
+    }
+    good_online = {
+        "id": 64,
+        "name": "box-good-online",
+        "status": "online",
+        "system_info": json.dumps({"docker_available": True, "containers_listed": True}),
+        "containers": json.dumps([{"slug": "earnapp", "status": "running"}]),
+    }
+    with (
+        patch.object(main.database, "get_deployments", AsyncMock(return_value=[])),
+        patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
+        patch.object(main.database, "removed_slugs", AsyncMock(return_value=set())),
+        patch.object(main.database, "get_config", AsyncMock(return_value={})),
+        patch.object(layers_ui, "fence", side_effect=RuntimeError("display parser should not run")),
+    ):
+        snap = asyncio.run(main._eligibility(workers=[bad_fence_online, good_online]))
+
+    assert snap.state("earnapp") is True
+    assert snap.state("salad") is True
+
+
+def test_confirmed_removed_route_is_not_counted_as_current_use(tmp_path, monkeypatch):
+    """Confirming removal of a routed copy invalidates its cached system_info.proxied entry with CAS protection."""
+    import json
+
+    from app import database, main
+
+    monkeypatch.setattr(database, "DB_DIR", tmp_path)
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "cashpilot.db")
+    asyncio.run(database.init_db())
+
+    w1_info = json.dumps(
+        {
+            "docker_available": True,
+            "containers_listed": True,
+            "proxied": [
+                {"slug": "earnapp", "proxy_id": 7, "routed": True, "status": "running"},
+                {"slug": "honeygain", "proxy_id": 8, "routed": True, "status": "running"},
+            ],
+        }
+    )
+    w2_info = json.dumps(
+        {
+            "docker_available": True,
+            "containers_listed": True,
+            "proxied": [{"slug": "salad", "proxy_id": 7, "routed": True, "status": "running"}],
+        }
+    )
+    w1_id = asyncio.run(
+        database.upsert_worker(
+            client_id="w1",
+            name="box-1",
+            url="http://box-1:8080",
+            containers="[]",
+            apps="[]",
+            system_info=w1_info,
+        )
+    )
+    w2_id = asyncio.run(
+        database.upsert_worker(
+            client_id="w2",
+            name="box-2",
+            url="http://box-2:8080",
+            containers="[]",
+            apps="[]",
+            system_info=w2_info,
+        )
+    )
+    asyncio.run(
+        database.save_deployment(
+            slug="earnapp",
+            container_id="remote",
+            spec={"route": {"proxy_id": 7}},
+            worker_id=w1_id,
+        )
+    )
+    asyncio.run(main._finish_copy_removal(7, w1_id, "earnapp"))
+
+    snap = asyncio.run(main._eligibility())
+    assert snap.state("earnapp") is False
+    assert snap.state("honeygain") is True
+    assert snap.state("salad") is True
+
+    # Newer heartbeat observation is preserved when CAS reported_info is stale.
+    newer_info = json.dumps(
+        {
+            "docker_available": True,
+            "containers_listed": True,
+            "proxied": [{"slug": "earnapp", "proxy_id": 7, "routed": True, "status": "running"}],
+        }
+    )
+    asyncio.run(
+        database.upsert_worker(
+            client_id="w1",
+            name="box-1",
+            url="http://box-1:8080",
+            containers="[]",
+            apps="[]",
+            system_info=newer_info,
+        )
+    )
+    asyncio.run(database.forget_reported_proxied_copy(w1_id, 7, "earnapp", w1_info))
+    assert asyncio.run(main._eligibility()).state("earnapp") is True
+    assert w2_id is not None
+
+
+def test_unreadable_account_credential_is_unknown_not_missing(tmp_path, monkeypatch):
+    """An undecryptable encrypted account field makes eligibility unknown, while a cleared field permits signup."""
+    from app import database, main
+
+    monkeypatch.setattr(database, "DB_DIR", tmp_path)
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "cashpilot.db")
+    asyncio.run(database.init_db())
+    asyncio.run(database.set_config("mysterium_email", "owner@example.com"))
+
+    # Write a ciphertext encrypted with another key (cannot be decrypted).
+    async def _write_bad_cipher():
+        db = await database._get_db()
+        try:
+            await db.execute(
+                "INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)",
+                ("mysterium_password", "enc:not-a-valid-fernet-token"),
+            )
+            await db.commit()
+        finally:
+            await db.close()
+
+    asyncio.run(_write_bad_cipher())
+
+    with (
+        patch.object(main.database, "get_deployments", AsyncMock(return_value=[{"slug": "mysterium"}])),
+        patch.object(main.database, "list_workers", AsyncMock(return_value=[])),
+        patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
+        patch.object(main.database, "removed_slugs", AsyncMock(return_value=set())),
+    ):
+        snap_unreadable = asyncio.run(main._eligibility())
+    assert snap_unreadable.state("mysterium") is None
+    assert "mysterium" in snap_unreadable.money
+
+    # Genuinely cleared password still permits referral signup.
+    asyncio.run(database.set_config("mysterium_password", ""))
+    with (
+        patch.object(main.database, "get_deployments", AsyncMock(return_value=[{"slug": "mysterium"}])),
+        patch.object(main.database, "list_workers", AsyncMock(return_value=[])),
+        patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
+        patch.object(main.database, "removed_slugs", AsyncMock(return_value=set())),
+    ):
+        snap_cleared = asyncio.run(main._eligibility())
+    assert snap_cleared.state("mysterium") is False
+
+
+def test_owner_bell_uses_one_eligibility_snapshot_for_deadlines_and_claims():
+    """GET /api/collector-alerts passes its single eligibility snapshot into claims_router.bell()."""
+    from fastapi.testclient import TestClient
+
+    from app import main
+    from app.routers import claims as claims_router
+
+    unknown_snap = main.Eligibility(
+        in_use=frozenset(),
+        unknown=frozenset({"mysterium"}),
+        all_unknown=False,
+        money=frozenset({"mysterium"}),
+    )
+    elig_mock = AsyncMock(return_value=unknown_snap)
+    with (
+        patch.object(main, "_require_auth_api", return_value={"uid": 1, "u": "admin", "r": "owner"}),
+        patch.object(main, "_eligibility", elig_mock),
+        patch.object(main.database, "get_obligation_state", AsyncMock(return_value={})),
+        patch.object(claims_router.database, "get_claim_state", AsyncMock(return_value={})),
+        patch.object(claims_router.database, "get_config", AsyncMock(return_value={})),
+        patch.object(claims_router.database, "get_claim_marks", AsyncMock(return_value={})),
+        patch.object(main, "_tax_reminder", AsyncMock(return_value=None)),
+    ):
+        client = TestClient(main.app)
+        resp = client.get("/api/collector-alerts")
+
+    assert resp.status_code == 200, resp.text
+    assert elig_mock.await_count == 1
+
+
+def test_manual_device_link_recovery_endpoint_after_eligibility_recovers():
+    """Signed-in owner can recover a stripped manual device-link URL once eligibility recovers."""
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    unknown_snap = main.Eligibility(in_use=frozenset(), unknown=frozenset({"earnapp"}), all_unknown=False)
+    known_snap = main.Eligibility(in_use=frozenset({"earnapp"}), unknown=frozenset(), all_unknown=False)
+    client = TestClient(main.app)
+
+    # While eligibility is unknown, URL stays hidden.
+    with (
+        patch.object(main, "_require_owner", return_value={"uid": 1, "u": "admin", "r": "owner"}),
+        patch.object(main, "_eligibility", AsyncMock(return_value=unknown_snap)),
+        patch.object(main, "_device_still_deployed", AsyncMock(return_value=True)),
+    ):
+        r_unknown = client.get("/api/services/earnapp/device-link", params={"device_id": "sdk-node-abc123"})
+    assert r_unknown.status_code == 200, r_unknown.text
+    assert r_unknown.json()["url"] == ""
+    assert r_unknown.json()["in_use"] is None
+
+    # Once eligibility recovers, URL is restored.
+    with (
+        patch.object(main, "_require_owner", return_value={"uid": 1, "u": "admin", "r": "owner"}),
+        patch.object(main, "_eligibility", AsyncMock(return_value=known_snap)),
+        patch.object(main, "_device_still_deployed", AsyncMock(return_value=True)),
+    ):
+        r_known = client.get("/api/services/earnapp/device-link", params={"device_id": "sdk-node-abc123"})
+    assert r_known.status_code == 200, r_known.text
+    assert "sdk-node-abc123" in r_known.json()["url"]
+    assert r_known.json()["in_use"] is True
+
+    # API-key owner (uid=0) is forbidden from reading claimable device links.
+    with patch.object(main, "_require_owner", return_value={"uid": 0, "u": "api", "r": "owner"}):
+        r_apikey = client.get("/api/services/earnapp/device-link", params={"device_id": "sdk-node-abc123"})
+    assert r_apikey.status_code == 403
+
+
+def test_forbidden_verdict_and_missing_adapter_lapse_consent_even_when_unknown():
+    """Known forbidden terms or missing adapter must lapse auto-claim consent even while in-use state is unknown."""
+    from app import main
+    from app.routers import claims as claims_router
+
+    stored = {"mysterium": {"auto_enabled": 1, "enabled_at": "2026-01-01T00:00:00+00:00", "login_fp": "fp"}}
+    unknown_snap = main.Eligibility(
+        in_use=frozenset(),
+        unknown=frozenset({"mysterium"}),
+        all_unknown=False,
+        money=frozenset({"mysterium"}),
+    )
+
+    def _catalog_with_verdict(verdict: str):
+        out = []
+        for svc in claims_router.catalog.get_services():
+            if svc.get("slug") == "mysterium":
+                reward = dict(svc.get("daily_reward") or {})
+                reward["auto_claim"] = {**(reward.get("auto_claim") or {}), "verdict": verdict}
+                out.append({**svc, "daily_reward": reward})
+            else:
+                out.append(svc)
+        return out
+
+    # 1. Forbidden verdict lapses consent immediately even while unknown.
+    lapsed_forbidden = AsyncMock(return_value=True)
+    with (
+        patch.object(claims_router, "_in_use", AsyncMock(return_value=unknown_snap)),
+        patch.object(claims_router.catalog, "get_services", return_value=_catalog_with_verdict("forbidden")),
+        patch.object(claims_router.claim_adapters, "has_adapter", return_value=True),
+        patch.object(claims_router.database, "get_claim_state", AsyncMock(return_value=stored)),
+        patch.object(claims_router.database, "get_config", AsyncMock(return_value={})),
+        patch.object(claims_router.database, "get_claim_marks", AsyncMock(return_value={})),
+        patch.object(claims_router, "_consent_lapsed", lapsed_forbidden),
+    ):
+        asyncio.run(claims_router.items())
+    lapsed_forbidden.assert_awaited_once_with("mysterium", "forbidden", stored["mysterium"])
+
+    # 2. Missing adapter lapses consent immediately even while unknown.
+    lapsed_adapter = AsyncMock(return_value=True)
+    with (
+        patch.object(claims_router, "_in_use", AsyncMock(return_value=unknown_snap)),
+        patch.object(claims_router.catalog, "get_services", return_value=_catalog_with_verdict("allowed")),
+        patch.object(claims_router.claim_adapters, "has_adapter", return_value=False),
+        patch.object(claims_router.database, "get_claim_state", AsyncMock(return_value=stored)),
+        patch.object(claims_router.database, "get_config", AsyncMock(return_value={})),
+        patch.object(claims_router.database, "get_claim_marks", AsyncMock(return_value={})),
+        patch.object(claims_router, "_consent_lapsed", lapsed_adapter),
+    ):
+        asyncio.run(claims_router.items())
+    lapsed_adapter.assert_awaited_once_with("mysterium", "no_adapter", stored["mysterium"])
+
+
+def test_disable_nonexistent_claim_returns_404():
+    """PUT /api/claims/missing/auto with enabled=false must return 404 when no reward or consent exists."""
+    from fastapi.testclient import TestClient
+
+    from app import main
+    from app.routers import claims as claims_router
+
+    with (
+        patch.object(claims_router.deps, "_require_owner", return_value={"uid": 1, "role": "owner"}),
+        patch.object(claims_router.database, "get_claim_state", AsyncMock(return_value={})),
+    ):
+        client = TestClient(main.app)
+        resp = client.put("/api/claims/missing/auto", json={"enabled": False})
+    assert resp.status_code == 404, resp.text
+
+
+def test_claim_enable_and_resume_do_not_return_404_when_post_write_lookup_fails():
+    """A failed post-write _item(slug) lookup must not turn a committed enable or resume into a 404."""
+    from fastapi import HTTPException
+    from fastapi.testclient import TestClient
+
+    from app import claims as claims_mod
+    from app import main
+    from app.routers import claims as claims_router
+
+    sample_item = claims_mod.Item(
+        slug="mysterium",
+        name="MystNodes",
+        what="Daily reward",
+        how="Click claim",
+        window="daily",
+        hours=24,
+        claim="manual",
+        url="https://mystnodes.com",
+        manual="call",
+        due=True,
+        state="due",
+        auto={"offered": True, "enabled": False, "paused": None, "reason": ""},
+    )
+    paused_item = claims_mod.Item(
+        slug="mysterium",
+        name="MystNodes",
+        what="Daily reward",
+        how="Click claim",
+        window="daily",
+        hours=24,
+        claim="manual",
+        url="https://mystnodes.com",
+        manual="call",
+        due=True,
+        state="needs_you",
+        auto={"offered": True, "enabled": True, "paused": "captcha", "reason": ""},
+    )
+    client = TestClient(main.app)
+
+    # Enable succeeds even when post-write _item raises 404.
+    with (
+        patch.object(claims_router.deps, "_require_owner", return_value={"uid": 1, "role": "owner"}),
+        patch.object(claims_router, "_item", AsyncMock(side_effect=[sample_item, HTTPException(status_code=404)])),
+        patch.object(claims_router.database, "get_claim_state", AsyncMock(return_value={})),
+        patch.object(claims_router.database, "get_config", AsyncMock(return_value={})),
+        patch.object(claims_router.database, "set_claim_state", AsyncMock()),
+        patch.object(claims_router.database, "add_audit_event", AsyncMock()),
+    ):
+        r_enable = client.put("/api/claims/mysterium/auto", json={"enabled": True})
+    assert r_enable.status_code == 200, r_enable.text
+    assert r_enable.json()["auto"]["enabled"] is True
+
+    # Resume succeeds even when post-write _item raises 404.
+    with (
+        patch.object(claims_router.deps, "_require_owner", return_value={"uid": 1, "role": "owner"}),
+        patch.object(claims_router, "_item", AsyncMock(side_effect=[paused_item, HTTPException(status_code=404)])),
+        patch.object(claims_router.database, "get_config", AsyncMock(return_value={})),
+        patch.object(claims_router, "_marks", AsyncMock(return_value={})),
+        patch.object(claims_router.database, "set_claim_state", AsyncMock()),
+        patch.object(claims_router.database, "add_audit_event", AsyncMock()),
+    ):
+        r_resume = client.post("/api/claims/mysterium/resume")
+    assert r_resume.status_code == 200, r_resume.text
+    assert r_resume.json()["auto"]["paused"] is None

@@ -515,12 +515,18 @@ def encrypt_value(value: str) -> str:
     return _ENC_PREFIX + _fernet.encrypt(value.encode()).decode()
 
 
-def decrypt_value(value: str) -> str:
-    """Decrypt an 'enc:' prefixed token back to plaintext."""
+class _ConfigDict(dict[str, Any]):
+    """Config mapping returned by ``get_config()`` that also tracks unreadable secret keys."""
+
+    unreadable_keys: frozenset[str] = frozenset()
+
+
+def _decrypt_checked(value: str) -> tuple[str, bool]:
+    """Decrypt an 'enc:' prefixed token back to plaintext, returning ``(plaintext, ok)``."""
     if not value.startswith(_ENC_PREFIX):
-        return value  # Not encrypted (legacy data)
+        return value, True  # Not encrypted (legacy data)
     try:
-        return _fernet.decrypt(value[len(_ENC_PREFIX) :].encode()).decode()
+        return _fernet.decrypt(value[len(_ENC_PREFIX) :].encode()).decode(), True
     except InvalidToken:
         # Deliberately ERROR, not WARNING: this is unattended software, and the
         # downstream symptom is a provider auth failure that points nowhere near
@@ -533,7 +539,13 @@ def decrypt_value(value: str) -> str:
             "or re-enter the affected credentials.",
             _FERNET_KEY_FILE,
         )
-        return ""
+        return "", False
+
+
+def decrypt_value(value: str) -> str:
+    """Decrypt an 'enc:' prefixed token back to plaintext."""
+    text, _ = _decrypt_checked(value)
+    return text
 
 
 _SCHEMA = """
@@ -2894,7 +2906,20 @@ async def get_config(key: str | None = None) -> dict[str, str] | str | None:
             return decrypt_value(val) if _is_secret_key(key) else val
         cursor = await db.execute("SELECT key, value FROM config")
         rows = await cursor.fetchall()
-        return {r["key"]: (decrypt_value(r["value"]) if _is_secret_key(r["key"]) else r["value"]) for r in rows}
+        out = _ConfigDict()
+        unreadable: set[str] = set()
+        for r in rows:
+            k = r["key"]
+            v = r["value"]
+            if _is_secret_key(k) and isinstance(v, str):
+                text, ok = _decrypt_checked(v)
+                out[k] = text
+                if not ok:
+                    unreadable.add(k)
+            else:
+                out[k] = v
+        out.unreadable_keys = frozenset(unreadable)
+        return out
     finally:
         await db.close()
 
@@ -4613,6 +4638,55 @@ async def forget_reported_service(worker_id: int, slug: str, reported: str | Non
         await db.execute(
             "UPDATE workers SET containers = ? WHERE id = ? AND containers = ?",
             (json.dumps(kept), worker_id, row["containers"]),
+        )
+        await db.commit()
+    finally:
+        await db.close()
+
+
+async def forget_reported_proxied_copy(
+    worker_id: int,
+    proxy_id: int | None,
+    slug: str,
+    reported_info: str | None,
+) -> None:
+    """Drop a confirmed-removed proxied copy from ``system_info.proxied`` on ``worker_id``.
+
+    Written only if no newer heartbeat replaced ``system_info`` since
+    (compare-and-swap on ``reported_info``), so newer observations and copies
+    on other workers or other proxies are preserved.
+    """
+    if reported_info is None:
+        return
+    from app import egress
+
+    db = await _get_db()
+    try:
+        cursor = await db.execute("SELECT system_info FROM workers WHERE id = ?", (worker_id,))
+        row = await cursor.fetchone()
+        if not row or row["system_info"] != reported_info:
+            return
+        info = json.loads(row["system_info"] or "{}")
+        if not isinstance(info, dict):
+            return
+        proxied = info.get("proxied")
+        if not isinstance(proxied, list):
+            return
+        kept = [
+            e
+            for e in proxied
+            if not (
+                isinstance(e, dict)
+                and egress.container_slug(e) == slug
+                and (proxy_id is None or e.get("proxy_id") == proxy_id)
+            )
+        ]
+        if len(kept) == len(proxied):
+            return
+        updated = {**info, "proxied": kept}
+        await db.execute(
+            "UPDATE workers SET system_info = ? WHERE id = ? AND system_info = ?",
+            (json.dumps(updated), worker_id, row["system_info"]),
         )
         await db.commit()
     finally:

@@ -1245,16 +1245,47 @@ const CP = (() => {
     const urls = _deviceLinkUrls.get(slug);
     box.querySelectorAll('.device-link-item').forEach(el => {
       const existing = el.querySelector('a[data-device-link], a[href]');
+      const deviceId = el.dataset.deviceId;
+      const readKey = `device-link:${slug}:${deviceId || ''}`;
       if (inUse !== true) {
+        _startRead(readKey);
         if (existing) existing.remove();
-      } else if (!existing && urls) {
-        const rawUrl = urls.get(el.dataset.deviceId);
-        const href = rawUrl ? accountLink(null, rawUrl) : '';
-        if (href) {
-          el.insertAdjacentHTML(
-            'beforeend',
-            `<a href="${escapeHtml(href)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" data-device-link="1">${t('app.link.open')}</a>`,
-          );
+      } else if (!existing && el.dataset.deviceDone !== '1') {
+        const rawUrl = urls && urls.get(deviceId);
+        if (rawUrl) {
+          const href = accountLink(null, rawUrl);
+          if (href) {
+            el.insertAdjacentHTML(
+              'beforeend',
+              `<a href="${escapeHtml(href)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" data-device-link="1">${t('app.link.open')}</a>`,
+            );
+          }
+        } else if (deviceId && !el.dataset.deviceLinkRecovering) {
+          el.dataset.deviceLinkRecovering = '1';
+          const read = _startRead(readKey);
+          api(`/api/services/${encodeURIComponent(slug)}/device-link?device_id=${encodeURIComponent(deviceId)}`)
+            .then(res => {
+              if (!_isLatest(readKey, read)) return;
+              if (!res || !res.url || res.in_use !== true) return;
+              let map = _deviceLinkUrls.get(slug);
+              if (!map) {
+                map = new Map();
+                _deviceLinkUrls.set(slug, map);
+              }
+              map.set(deviceId, res.url);
+              if (el.isConnected === false || el.querySelector('a[data-device-link], a[href]')) return;
+              const href = accountLink(null, res.url);
+              if (href) {
+                el.insertAdjacentHTML(
+                  'beforeend',
+                  `<a href="${escapeHtml(href)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" data-device-link="1">${t('app.link.open')}</a>`,
+                );
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              delete el.dataset.deviceLinkRecovering;
+            });
         }
       }
     });
@@ -5888,7 +5919,7 @@ const CP = (() => {
     });
     _deviceLinkUrls.set(slug, urls);
     const item = (l, linkBtn) => `
-      <div class="device-link-item" data-device-id="${escapeHtml(l.id)}">
+      <div class="device-link-item" data-device-id="${escapeHtml(l.id)}"${linkBtn ? '' : ' data-device-done="1"'}>
         <code class="device-link-id">${escapeHtml(l.id)}</code>
         <button class="btn btn-ghost btn-sm" data-action="copyText" data-a1="${escapeHtml(l.id)}">${t('app.ref.copy')}</button>
         ${linkBtn && l.url ? `<a href="${escapeHtml(accountLink(null, l.url))}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" data-device-link="1">${t('app.link.open')}</a>` : ''}

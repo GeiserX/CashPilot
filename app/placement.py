@@ -86,13 +86,28 @@ def can_see_docker(worker: dict[str, Any]) -> bool:
     return not is_android(info) and bool(info.get("docker_available", False))
 
 
+def _proxied_malformed(info: dict[str, Any]) -> bool:
+    """Whether ``system_info['proxied']`` is present with an invalid shape or malformed row."""
+    if "proxied" not in info:
+        return False
+    entries = info["proxied"]
+    if not isinstance(entries, list):
+        return True
+    return any(
+        not isinstance(e, dict)
+        or (e.get("slug") is not None and not isinstance(e.get("slug"), str))
+        or (e.get("service") is not None and not isinstance(e.get("service"), str))
+        for e in entries
+    )
+
+
 def heartbeat_partial(info: dict[str, Any]) -> bool:
     """Whether a worker's heartbeat said it could not list everything: its
     containers, its proxied copies, or which of those are routed services."""
     return (
         info.get("containers_listed") is False
         or info.get("proxied_listed") is False
-        or ("proxied" in info and info["proxied"] is None)
+        or _proxied_malformed(info)
         or info.get("routes_read") is False
     )
 

@@ -737,7 +737,15 @@ def proxied_entries(worker: dict[str, Any] | None) -> list[dict[str, Any]]:
     """The proxied copies a worker's last heartbeat reported."""
     info = (worker or {}).get("system_info") or {}
     entries = info.get("proxied") if isinstance(info, dict) else None
-    return [e for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
+    if not isinstance(entries, list):
+        return []
+    return [
+        e
+        for e in entries
+        if isinstance(e, dict)
+        and (e.get("slug") is None or isinstance(e.get("slug"), str))
+        and (e.get("service") is None or isinstance(e.get("service"), str))
+    ]
 
 
 def proxy_exits(workers: list[dict[str, Any]], rotating_ids: set[int] | None = None) -> list[dict[str, Any]]:
