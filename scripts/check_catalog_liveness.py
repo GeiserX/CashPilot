@@ -232,7 +232,7 @@ def published_platforms(image: str) -> tuple[str, set, str]:
 
 
 def published_manifests(image: str) -> tuple[str, dict, str]:
-    """Map each published platform to its immutable child digest."""
+    """Map each published platform to every distinct immutable child digest."""
     try:
         proc = subprocess.run(  # noqa: S603
             ["docker", "manifest", "inspect", "-v", "--", image],  # noqa: S607
@@ -270,8 +270,11 @@ def published_manifests(image: str) -> tuple[str, dict, str]:
             text += f"/{platform['variant']}"
         norm = normalise_platform(text)
         if norm:
-            published[norm] = entry["Descriptor"].get("digest")
-    return OK, published, ""
+            digest = entry["Descriptor"].get("digest")
+            digests = published.setdefault(norm, [])
+            if digest not in digests:
+                digests.append(digest)
+    return OK, {norm: tuple(digests) for norm, digests in published.items()}, ""
 
 
 def check_platforms(svc: dict) -> list[Finding]:

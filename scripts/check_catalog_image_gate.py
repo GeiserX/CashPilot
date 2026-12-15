@@ -257,6 +257,23 @@ def _cached(fn):
     return call
 
 
+# Audited exception: upstream publishes real ARM binaries for
+# traffmonetizer/cli_v2's arm64v8 and arm32v7 tags under linux/amd64 OCI
+# manifests (see services/bandwidth/traffmonetizer.yml and app/arch.py).
+# Every other image and non-override traffmonetizer image keeps strict
+# platform validation.
+_MISLABELED_ARCH_OVERRIDES: dict[tuple[str, str], str] = {
+    ("traffmonetizer", "arm64"): "amd64",
+    ("traffmonetizer", "arm"): "amd64",
+}
+
+
+def _manifest_platform_fallback(change: ImageChange, platform: str) -> str | None:
+    if not change.arch_family or liveness.platform_family(platform) != change.arch_family:
+        return None
+    return _MISLABELED_ARCH_OVERRIDES.get((change.slug, change.arch_family))
+
+
 class Checks:
     def __init__(self, published_fn: PublishedFn | None = None, scan_fn: ScanFn | None = None):
         def inspect(ref):
@@ -269,20 +286,36 @@ class Checks:
         self.scan = _cached(scan_fn or scan_image_critical_cves)
         self.live = published_fn is None
 
-    def child(self, image, platform):
+    def children(
+        self,
+        image: str,
+        platform: str,
+        *,
+        fallback_platform: str | tuple[str, int] | None = None,
+    ) -> tuple[tuple[str, str], ...]:
         ref = immutable(image)
-        status, children, detail = self.inspect(ref)
+        status, manifests, detail = self.inspect(ref)
         if status != liveness.OK:
             raise CheckError(f"could not resolve {ref}: {detail}")
         norm = liveness.normalise_platform(platform)
-        candidates = [p for p in children if liveness.covers({p}, norm)]
+        candidates = [p for p in manifests if liveness.covers({p}, norm)]
+        if not candidates and fallback_platform is not None:
+            candidates = [p for p in manifests if liveness.covers({p}, fallback_platform)]
         if not candidates:
-            raise CheckError(f"no baseline build for {platform} in {ref}")
+            raise CheckError(f"no build for {platform} in {ref}")
         actual = max(candidates)
-        digest = children[actual]
-        if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raw = manifests[actual]
+        digests = (raw,) if isinstance(raw, str) else tuple(raw) if isinstance(raw, (list, tuple)) else ()
+        if not digests:
             raise CheckError(f"missing or invalid child digest for {platform} in {ref}")
-        return (immutable(ref.split("@")[0] + "@" + digest), "linux/" + liveness.describe_platform(actual))
+        repo = ref.split("@")[0]
+        actual_platform = "linux/" + liveness.describe_platform(actual)
+        resolved = []
+        for digest in digests:
+            if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+                raise CheckError(f"missing or invalid child digest for {platform} in {ref}")
+            resolved.append((immutable(repo + "@" + digest), actual_platform))
+        return tuple(resolved)
 
 
 def check_image_platforms(
@@ -303,10 +336,16 @@ def check_image_platforms(
         return PlatformCheckResult(False, (), (), f"inconclusive: {exc}")
     if status != liveness.OK:
         return PlatformCheckResult(False, (), (), f"could not resolve {ref} ({status}: {detail})")
-    have = tuple(sorted(liveness.describe_platform(p) for p in published))
-    missing = tuple(
-        p for p in change.declared_platforms if not liveness.covers(set(published), liveness.normalise_platform(p))
-    )
+    published_set = set(published)
+    have = tuple(sorted(liveness.describe_platform(p) for p in published_set))
+
+    def _covered(platform: str) -> bool:
+        if liveness.covers(published_set, liveness.normalise_platform(platform)):
+            return True
+        fallback = _manifest_platform_fallback(change, platform)
+        return fallback is not None and liveness.covers(published_set, fallback)
+
+    missing = tuple(p for p in change.declared_platforms if not _covered(p))
     if missing:
         return PlatformCheckResult(False, have, missing, f"declares {', '.join(missing)} but registry publishes {have}")
     info = f"covers declared platforms (published: {have})"
@@ -401,11 +440,18 @@ def check_cve_regression(change: ImageChange, checks: Checks) -> tuple[PlatformC
         new = old = frozenset()
         error = None
         stage = "candidate"
+        fallback = _manifest_platform_fallback(change, platform)
         try:
-            new = frozenset(checks.scan(*checks.child(change.new_image, platform)))
+            new_cves: set[str] = set()
+            for child_ref, child_plat in checks.children(change.new_image, platform, fallback_platform=fallback):
+                new_cves.update(checks.scan(child_ref, child_plat))
+            new = frozenset(new_cves)
             if change.old_image:
                 stage = "baseline"
-                old = frozenset(checks.scan(*checks.child(change.old_image, platform)))
+                old_cves: set[str] = set()
+                for child_ref, child_plat in checks.children(change.old_image, platform, fallback_platform=fallback):
+                    old_cves.update(checks.scan(child_ref, child_plat))
+                old = frozenset(old_cves)
         except CheckError as exc:
             error = f"inconclusive {stage} scan: {exc}"
         introduced = new - old if change.old_image and not error else frozenset()

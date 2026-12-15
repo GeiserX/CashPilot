@@ -565,3 +565,170 @@ def test_git_read_failure_cannot_be_used_as_new_service(tmp_path):
     _commit_files(repo, {"services/demo.yml": _service_yaml(image=NEW_IMG)})
     with patch.object(gate, "_snapshot", side_effect=subprocess.CalledProcessError(1, "git")):
         assert gate.main(["--repo", str(repo), "--base", "main"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("arch_family", "declared_platform", "old_ref", "new_ref"),
+    [
+        (
+            "arm64",
+            "linux/arm64",
+            "traffmonetizer/cli_v2:arm64v8@sha256:" + "a" * 64,
+            "traffmonetizer/cli_v2:arm64v8@sha256:" + "b" * 64,
+        ),
+        (
+            "arm",
+            "linux/arm/v7",
+            "traffmonetizer/cli_v2:arm32v7@sha256:" + "c" * 64,
+            "traffmonetizer/cli_v2:arm32v7@sha256:" + "d" * 64,
+        ),
+    ],
+)
+def test_traffmonetizer_mislabeled_arm_overrides_pass_coverage_and_cve_scan(
+    arch_family, declared_platform, old_ref, new_ref
+):
+    old_svc = yaml.safe_load(
+        _service_yaml(
+            slug="traffmonetizer",
+            image="traffmonetizer/cli_v2@sha256:" + "0" * 64,
+            platforms=["linux/amd64", declared_platform],
+            image_by_arch={arch_family: old_ref},
+        )
+    )
+    new_svc = yaml.safe_load(
+        _service_yaml(
+            slug="traffmonetizer",
+            image="traffmonetizer/cli_v2@sha256:" + "0" * 64,
+            platforms=["linux/amd64", declared_platform],
+            image_by_arch={arch_family: new_ref},
+        )
+    )
+    (change,) = gate.extract_image_changes(old_svc, new_svc, "services/bandwidth/traffmonetizer.yml")
+    assert change.slug == "traffmonetizer"
+    assert change.arch_family == arch_family
+    assert change.declared_platforms == (declared_platform,)
+
+    def amd64_only(image):
+        return liveness.OK, {"amd64": image.split("@")[-1]}, ""
+
+    seen = []
+
+    def scan_unchanged(img, plat):
+        seen.append((img, plat))
+        return {"CVE-2024-0001 (libssl)"}
+
+    passed = gate.evaluate_change(change, published_fn=amd64_only, scan_fn=scan_unchanged)
+    assert passed.platform_check.ok
+    assert passed.passed
+    assert seen == [(_pin(new_ref), "linux/amd64"), (_pin(old_ref), "linux/amd64")]
+
+    def scan_regression(img, _plat):
+        return (
+            {"CVE-2024-0001 (libssl)", "CVE-2026-9999 (libssl)"} if img == _pin(new_ref) else {"CVE-2024-0001 (libssl)"}
+        )
+
+    regressed = gate.evaluate_change(change, published_fn=amd64_only, scan_fn=scan_regression)
+    assert regressed.platform_check.ok
+    assert not regressed.passed
+    assert regressed.cve_diffs[0].introduced == frozenset({"CVE-2026-9999 (libssl)"})
+
+
+def test_traffmonetizer_non_override_and_other_services_keep_strict_platform_validation():
+    old_tm = yaml.safe_load(
+        _service_yaml(
+            slug="traffmonetizer",
+            image=OLD_IMG,
+            platforms=["linux/amd64", "linux/arm64"],
+        )
+    )
+    new_tm = yaml.safe_load(
+        _service_yaml(
+            slug="traffmonetizer",
+            image=NEW_IMG,
+            platforms=["linux/amd64", "linux/arm64"],
+        )
+    )
+    (tm_base_change,) = gate.extract_image_changes(old_tm, new_tm, "services/bandwidth/traffmonetizer.yml")
+    assert tm_base_change.arch_family is None
+    tm_res = gate.evaluate_change(
+        tm_base_change,
+        published_fn=lambda img: (liveness.OK, {"amd64": img.split("@")[-1]}, ""),
+        skip_trivy=True,
+    )
+    assert not tm_res.platform_check.ok
+    assert tm_res.platform_check.missing == ("linux/arm64",)
+
+    other_old = yaml.safe_load(
+        _service_yaml(
+            slug="other",
+            image=OLD_IMG,
+            platforms=["linux/amd64", "linux/arm/v7"],
+            image_by_arch={"arm": ARM_OLD},
+        )
+    )
+    other_new = yaml.safe_load(
+        _service_yaml(
+            slug="other",
+            image=OLD_IMG,
+            platforms=["linux/amd64", "linux/arm/v7"],
+            image_by_arch={"arm": ARM_NEW},
+        )
+    )
+    (other_change,) = gate.extract_image_changes(other_old, other_new, "services/bandwidth/other.yml")
+    other_res = gate.evaluate_change(
+        other_change,
+        published_fn=lambda img: (liveness.OK, {"amd64": img.split("@")[-1]}, ""),
+        skip_trivy=True,
+    )
+    assert not other_res.platform_check.ok
+    assert other_res.platform_check.missing == ("linux/arm/v7",)
+
+
+def test_duplicate_platform_index_scans_every_distinct_child_digest():
+    old_digest = "sha256:" + "1" * 64
+    first_arm64_digest = "sha256:" + "a" * 64
+    second_arm64_digest = "sha256:" + "b" * 64
+    duplicate_index = json.dumps(
+        [
+            {"Descriptor": {"digest": first_arm64_digest, "platform": {"os": "linux", "architecture": "arm64"}}},
+            {
+                "Descriptor": {
+                    "digest": second_arm64_digest,
+                    "platform": {"os": "linux", "architecture": "arm64", "variant": "v8"},
+                }
+            },
+        ]
+    )
+    baseline_index = json.dumps(
+        [{"Descriptor": {"digest": old_digest, "platform": {"os": "linux", "architecture": "arm64"}}}]
+    )
+
+    def fake_docker(cmd, **_kw):
+        ref = cmd[-1]
+        stdout = duplicate_index if ref == _pin(NEW_IMG) else baseline_index
+        return MagicMock(returncode=0, stdout=stdout, stderr="")
+
+    scanned = []
+
+    def fake_scan(img, plat):
+        scanned.append((img, plat))
+        if img == f"example/earner@{first_arm64_digest}":
+            return frozenset({"CVE-2026-9999 (libssl)"})
+        return frozenset()
+
+    change = gate.ImageChange(
+        slug="demo",
+        path="services/bandwidth/demo.yml",
+        field="docker.image",
+        old_image=OLD_IMG,
+        new_image=NEW_IMG,
+        declared_platforms=("linux/arm64",),
+    )
+
+    with patch.object(liveness.subprocess, "run", side_effect=fake_docker):
+        result = gate.evaluate_change(change, published_fn=liveness.published_manifests, scan_fn=fake_scan)
+
+    assert not result.passed
+    assert result.cve_diffs[0].introduced == frozenset({"CVE-2026-9999 (libssl)"})
+    assert (f"example/earner@{first_arm64_digest}", "linux/arm64") in scanned
+    assert (f"example/earner@{second_arm64_digest}", "linux/arm64") in scanned

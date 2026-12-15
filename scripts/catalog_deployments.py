@@ -1,4 +1,11 @@
-"""Read web and effective Desktop service definitions from one snapshot."""
+"""Read web and effective Desktop service definitions from one snapshot.
+
+Desktop overlay coverage via ``services/_desktop/`` is forward-compatible and
+activates automatically once the Desktop catalog overlay lands in this
+repository. Until that monorepo migration lands, ``CashPilot-Desktop`` maintains
+``catalog-overlay/`` in its sibling repository, so Desktop-only pins are out of
+scope for this gate and are not checked here.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +15,10 @@ from pathlib import PurePosixPath
 
 import yaml
 
+# Forward-compatible Desktop overlay path: absent on main until the Desktop
+# catalog overlay moves from the sibling CashPilot-Desktop repo
+# (catalog-overlay/) into services/_desktop/. When absent, only web services/
+# definitions are checked.
 DESKTOP = "services/_desktop/"
 PINS = DESKTOP + "image-pins.yml"
 HOLDS = DESKTOP + "holds.yml"

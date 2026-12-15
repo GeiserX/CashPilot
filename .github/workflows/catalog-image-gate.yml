@@ -7,6 +7,11 @@ name: Catalog Image Gate
 #   2. Scanning the new pin with Trivy on every declared platform introduces
 #      no NEW fixable CRITICAL CVE compared to the old pin (pre-existing
 #      third-party CVEs do not block updates; brand-new services report theirs).
+#
+# Limitation: Desktop overlay coverage via services/_desktop/ is forward-compatible
+# and activates automatically once the Desktop catalog overlay lands in this
+# repository. Until then, CashPilot-Desktop maintains catalog-overlay/ in its
+# sibling repository, so Desktop-only pins are out of scope for this workflow.
 
 on:
   pull_request:
