@@ -287,11 +287,15 @@ fn validate_existing_account_column(db: &Connection) -> Result<(), MigrationErro
 }
 
 fn validate_source_accounts_table(db: &Connection) -> Result<(), MigrationError> {
+    // R3-D: Require canonical defaults on both omitted columns (`id` and `retired`) so
+    // `INSERT INTO source_accounts(platform, source, account_id)` succeeds for future streams.
     let cols_ok: bool = db.query_row(
         "SELECT (SELECT count(*) FROM pragma_table_info('source_accounts','main')
-                 WHERE (name='id' AND UPPER(type)='TEXT' AND pk=1)
+                 WHERE (name='id' AND UPPER(type)='TEXT' AND pk=1
+                        AND dflt_value IS NOT NULL
+                        AND LOWER(REPLACE(dflt_value, ' ', '')) = 'lower(hex(randomblob(16)))')
                     OR (name IN ('platform','source','account_id') AND UPPER(type)='TEXT' AND [notnull]=1)
-                    OR (name='retired' AND UPPER(type)='INTEGER' AND [notnull]=1)) = 5",
+                    OR (name='retired' AND UPPER(type)='INTEGER' AND [notnull]=1 AND dflt_value='0')) = 5",
         [],
         |row| row.get(0),
     )?;
@@ -309,8 +313,31 @@ fn validate_source_accounts_table(db: &Connection) -> Result<(), MigrationError>
     )?;
     if !cols_ok || !has_unique_triple {
         return Err(MigrationError::IncompatibleSchema(
-            "source_accounts is missing required columns or UNIQUE(platform, source, account_id)",
+            "source_accounts is missing required columns, defaults, or UNIQUE(platform, source, account_id)",
         ));
+    }
+    // R3-E: Validate column-level collations on registry key columns (not just index collations)
+    // so NOCASE/RTRIM/custom collations cannot diverge from BINARY account-history joins.
+    for col in ["platform", "source", "account_id"] {
+        let non_binary: bool = db
+            .query_row(
+                &format!(
+                    "SELECT (c = 'A') OR (c = 'a ')
+                     FROM (SELECT {col} AS c FROM source_accounts WHERE 0 UNION ALL SELECT 'a')"
+                ),
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|_| {
+                MigrationError::IncompatibleSchema(
+                    "source_accounts key column has non-BINARY collation",
+                )
+            })?;
+        if non_binary {
+            return Err(MigrationError::IncompatibleSchema(
+                "source_accounts key column has non-BINARY collation",
+            ));
+        }
     }
     Ok(())
 }
@@ -494,10 +521,16 @@ pub(crate) fn upgrade_in_tx(
         applied.push("v4.migrations_table".to_owned());
     }
 
-    // 5. Delete inert environment-named config rows (§1.7, §7 #3)
+    // 5. Delete inert environment-named config rows (§1.7, §7 #3), matching both TEXT and BLOB
+    // keys by exact bytes (R3-I).
     let mut removed_inert_keys = Vec::new();
     for &key in INERT_CONFIG_KEYS {
-        let deleted = tx.execute("DELETE FROM config WHERE key = ?1", [key])?;
+        let deleted = tx.execute(
+            "DELETE FROM config
+             WHERE (typeof(key) = 'text' AND key = ?1 COLLATE BINARY)
+                OR (typeof(key) = 'blob' AND key = ?2)",
+            rusqlite::params![key, key.as_bytes()],
+        )?;
         if deleted > 0 {
             removed_inert_keys.push(key.to_owned());
             applied.push(format!("v4.delete_inert_config({key})"));
@@ -505,8 +538,33 @@ pub(crate) fn upgrade_in_tx(
     }
 
     // Record every applied step; a clean no-op retry writes zero rows.
+    // R3-J: Each recorded step must insert exactly 1 row (fail if a trigger ignores the insert).
     for step in &applied {
-        tx.execute("INSERT INTO migrations (name) VALUES (?1)", [step])?;
+        let inserted = tx.execute("INSERT INTO migrations (name) VALUES (?1)", [step])?;
+        if inserted != 1 {
+            return Err(MigrationError::IncompatibleSchema(
+                "migrations insert did not record applied step",
+            ));
+        }
+    }
+
+    // R3-K: Verify zero inert config rows (TEXT or BLOB) survived all migration writes before
+    // stamping v23 (catches BEFORE DELETE RAISE(IGNORE) triggers or late re-inserts).
+    for &key in INERT_CONFIG_KEYS {
+        let surviving: bool = tx.query_row(
+            "SELECT EXISTS(
+                 SELECT 1 FROM config
+                 WHERE (typeof(key) = 'text' AND key = ?1 COLLATE BINARY)
+                    OR (typeof(key) = 'blob' AND key = ?2)
+             )",
+            rusqlite::params![key, key.as_bytes()],
+            |row| row.get(0),
+        )?;
+        if surviving {
+            return Err(MigrationError::IncompatibleSchema(
+                "inert config row survived deletion before stamping v23",
+            ));
+        }
     }
 
     // CR-12 / A22-7: Verify every earnings stream is registered AFTER the last mutating step

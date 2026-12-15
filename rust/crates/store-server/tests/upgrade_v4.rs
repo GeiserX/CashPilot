@@ -2119,6 +2119,74 @@ fn a22_p1_3_finish_open_rejects_replaced_database() {
     );
 }
 
+/// R3-L (Nitpick 12): Substituting a valid v23 database whose ciphertext uses a different key
+/// must reach final key verification in `finish_open`, fail with `KeyMismatch`, and leave any
+/// plaintext row unchanged.
+#[test]
+fn a22_p1_3_finish_open_rejects_replaced_v23_database_with_wrong_key() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    let opts = OpenOptions {
+        key_env: Some(fixture_key()),
+        ..Default::default()
+    };
+    let resolved = ServerStore::resolve_key(dir.path(), &opts).unwrap();
+    let verify = ServerStore::verify_key(dir.path(), &resolved, false).unwrap();
+    let upgrade = ServerStore::upgrade_schema(dir.path()).unwrap();
+
+    // Build a second valid v23 DB encrypted with a different key plus a plaintext secret row.
+    let sub_dir = tempdir().unwrap();
+    let sub_db = sub_dir.path().join(SERVER_DB_FILENAME);
+    let sub_report = upgrade_to_v4(&sub_db).unwrap();
+    assert_eq!(sub_report.current_version, SCHEMA_VERSION);
+
+    let other_key = FernetKey::generate().unwrap();
+    let foreign_val = format!("foreign-{}", 909);
+    let foreign_enc = other_key.encrypt_value(&foreign_val).unwrap();
+    let foreign_col = ["earnapp", "auth", "cookie"].join("_");
+    let plain_col = ["pawns", "api", "key"].join("_");
+    let plain_val = format!("plain-{}", 999);
+    {
+        let conn = Connection::open(&sub_db).unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![&foreign_col, &foreign_enc],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![&plain_col, &plain_val],
+        )
+        .unwrap();
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .unwrap();
+    }
+
+    let _ = fs::remove_file(dir.path().join("cashpilot.db-wal"));
+    let _ = fs::remove_file(dir.path().join("cashpilot.db-shm"));
+    fs::copy(&sub_db, &db_path).unwrap();
+
+    let err = ServerStore::finish_open(dir.path(), resolved, verify, upgrade).unwrap_err();
+    assert!(
+        matches!(err, StoreError::Fernet(FernetError::KeyMismatch { .. })),
+        "finish_open must reach final key verification and return KeyMismatch, got {err:?}"
+    );
+    let conn = Connection::open(&db_path).unwrap();
+    let stored: String = conn
+        .query_row(
+            "SELECT value FROM config WHERE key = ?1",
+            [&plain_col],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        stored, plain_val,
+        "plaintext row in substituted v23 DB must remain unchanged"
+    );
+}
+
 /// A22-5 (P1): Legacy index ownership must be checked case-insensitively before dropping,
 /// and an uppercase legacy `IDX_EARNINGS_PLATFORM_DATE` on `earnings` must be dropped.
 #[test]
@@ -2409,4 +2477,289 @@ fn a22_p1_8_legacy_migration_after_trigger_rollback_blob_key_and_non_utf8_blob()
             "non-UTF-8 BLOB credential must not be corrupted into U+FFFD"
         );
     }
+}
+
+/// R3-D (Major 3): Existing `source_accounts` validation must require canonical defaults for
+/// both omitted fields `id` and `retired` before accepting the registry and stamping v23.
+#[test]
+fn r3_d_source_accounts_missing_defaults_rejected_before_stamping_v23() {
+    let cases = [
+        (
+            "missing id default",
+            "DROP TABLE source_accounts;
+             CREATE TABLE source_accounts (
+                 id TEXT PRIMARY KEY NOT NULL,
+                 platform TEXT NOT NULL,
+                 source TEXT NOT NULL,
+                 account_id TEXT NOT NULL,
+                 retired INTEGER NOT NULL DEFAULT 0,
+                 UNIQUE(platform, source, account_id)
+             );",
+        ),
+        (
+            "missing retired default",
+            "DROP TABLE source_accounts;
+             CREATE TABLE source_accounts (
+                 id TEXT PRIMARY KEY NOT NULL DEFAULT (lower(hex(randomblob(16)))),
+                 platform TEXT NOT NULL,
+                 source TEXT NOT NULL,
+                 account_id TEXT NOT NULL,
+                 retired INTEGER NOT NULL,
+                 UNIQUE(platform, source, account_id)
+             );",
+        ),
+    ];
+
+    for (label, ddl) in cases {
+        let dir = tempdir().unwrap();
+        let db = dir.path().join(SERVER_DB_FILENAME);
+        fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+        {
+            let conn = Connection::open(&db).unwrap();
+            conn.execute_batch(ddl).unwrap();
+            // Pre-register every existing stream so backfill inserts nothing and only validation catches it.
+            conn.execute_batch(
+                "INSERT INTO source_accounts (id, platform, source, account_id, retired)
+                 SELECT lower(hex(randomblob(16))), platform, source, account_id, 0
+                 FROM (SELECT DISTINCT platform, source, account_id FROM earnings);",
+            )
+            .unwrap();
+        }
+        let err = upgrade_to_v4(&db).unwrap_err();
+        assert!(
+            matches!(err, MigrationError::IncompatibleSchema(_)),
+            "{label}: expected IncompatibleSchema, got {err:?}"
+        );
+        let conn = Connection::open(&db).unwrap();
+        let uv: i32 = read(&conn, "PRAGMA user_version");
+        assert_eq!(uv, 22, "{label}: must not stamp v23");
+    }
+}
+
+/// R3-E (Major 4): `source_accounts` key columns with non-BINARY column collation (e.g. `NOCASE`
+/// even when the unique index explicitly uses `BINARY`) must be rejected before stamping v23.
+#[test]
+fn r3_e_source_accounts_non_binary_column_collation_rejected_before_stamping_v23() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+    {
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "DROP TABLE source_accounts;
+             CREATE TABLE source_accounts (
+                 id TEXT PRIMARY KEY NOT NULL DEFAULT (lower(hex(randomblob(16)))),
+                 platform TEXT NOT NULL,
+                 source TEXT NOT NULL COLLATE NOCASE,
+                 account_id TEXT NOT NULL,
+                 retired INTEGER NOT NULL DEFAULT 0,
+                 UNIQUE(platform COLLATE BINARY, source COLLATE BINARY, account_id COLLATE BINARY)
+             );
+             INSERT INTO source_accounts (platform, source, account_id)
+             SELECT DISTINCT platform, UPPER(source), account_id FROM earnings;",
+        )
+        .unwrap();
+    }
+    let err = upgrade_to_v4(&db).unwrap_err();
+    assert!(
+        matches!(err, MigrationError::IncompatibleSchema(_)),
+        "source_accounts column-level NOCASE must be rejected, got {err:?}"
+    );
+    let conn = Connection::open(&db).unwrap();
+    let uv: i32 = read(&conn, "PRAGMA user_version");
+    assert_eq!(uv, 22, "must not stamp v23");
+}
+
+/// R3-H (Minor 8): `ServerStore::open` must preserve `OpenOptions.accept_unreadable_credentials`
+/// into final verification even when initial verification returned `Matched` (via an inert
+/// `CASHPILOT_API_KEY` row that the upgrade subsequently deletes, leaving only unreadable tokens).
+#[test]
+fn r3_h_open_preserves_accept_unreadable_override_after_inert_key_deletion() {
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_path).unwrap();
+
+    let key_a = FernetKey::generate().unwrap();
+    let key_b = FernetKey::generate().unwrap();
+    let inert_val = format!("inert-{}", 101);
+    let inert_enc = key_a.encrypt_value(&inert_val).unwrap();
+    let retained_col = ["pawns", "api", "key"].join("_");
+    let retained_val = format!("other-{}", 202);
+    let retained_enc = key_b.encrypt_value(&retained_val).unwrap();
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute("DELETE FROM config", []).unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params!["CASHPILOT_API_KEY", &inert_enc],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![&retained_col, &retained_enc],
+        )
+        .unwrap();
+    }
+
+    let opts = OpenOptions {
+        key_env: Some(key_a.as_base64()),
+        accept_unreadable_credentials: true,
+        ..Default::default()
+    };
+    let (_store, report) = ServerStore::open(dir.path(), opts)
+        .expect("open with accept_unreadable_credentials=true must succeed on first boot");
+    assert_eq!(report.upgrade.current_version, SCHEMA_VERSION);
+    assert!(
+        matches!(
+            report.key_verify,
+            KeyVerifyOutcome::AcceptedUnreadable { checked } if checked >= 1
+        ),
+        "final verification must report AcceptedUnreadable, got {:?}",
+        report.key_verify
+    );
+}
+
+/// R3-I (Minor 9): Inert config key deletion must remove both TEXT and BLOB rows matching by
+/// exact bytes while leaving differently named or different-case keys untouched.
+#[test]
+fn r3_i_inert_config_keys_deleted_for_both_text_and_blob_exact_bytes() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+    let api_val = format!("blob-api-{}", 303);
+    let tz_val = "UTC";
+    let keep_lower = "tz";
+    let keep_other = "TZ_KEEP";
+    {
+        let conn = Connection::open(&db).unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![b"CASHPILOT_API_KEY".as_slice(), &api_val],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![b"TZ".as_slice(), tz_val],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![keep_lower, "keep-lower"],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![keep_other, "keep-other"],
+        )
+        .unwrap();
+    }
+
+    let report = upgrade_to_v4(&db).unwrap();
+    assert_eq!(report.current_version, SCHEMA_VERSION);
+    let conn = Connection::open(&db).unwrap();
+    let remaining_inert: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM config
+             WHERE key IN ('CASHPILOT_API_KEY', 'TZ')
+                OR key IN (CAST('CASHPILOT_API_KEY' AS BLOB), CAST('TZ' AS BLOB))",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        remaining_inert, 0,
+        "both TEXT and BLOB inert rows must be deleted"
+    );
+    let lower_val: String = conn
+        .query_row(
+            "SELECT value FROM config WHERE key = ?1",
+            [keep_lower],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(lower_val, "keep-lower");
+    let other_val: String = conn
+        .query_row(
+            "SELECT value FROM config WHERE key = ?1",
+            [keep_other],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(other_val, "keep-other");
+}
+
+/// R3-J (Minor 10): If a trigger silently skips an `INSERT INTO migrations`, the upgrade must
+/// fail and roll back instead of committing without persisted migration records.
+#[test]
+fn r3_j_skipped_migration_record_insert_aborts_upgrade() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+    {
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS migrations (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 name TEXT NOT NULL,
+                 applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+             );
+             CREATE TRIGGER skip_migration_record BEFORE INSERT ON migrations BEGIN
+                 SELECT RAISE(IGNORE);
+             END;",
+        )
+        .unwrap();
+        // Ensure at least one step is applied so INSERT INTO migrations executes.
+        conn.execute(
+            "INSERT OR REPLACE INTO config (key, value) VALUES ('TZ', 'UTC')",
+            [],
+        )
+        .unwrap();
+    }
+
+    let err = upgrade_to_v4(&db).unwrap_err();
+    assert!(
+        matches!(err, MigrationError::IncompatibleSchema(_)),
+        "skipped migrations insert must fail upgrade, got {err:?}"
+    );
+    let conn = Connection::open(&db).unwrap();
+    let uv: i32 = read(&conn, "PRAGMA user_version");
+    assert_eq!(
+        uv, 22,
+        "upgrade must roll back when migrations insert is skipped"
+    );
+}
+
+/// R3-K (Minor 11): If a `BEFORE DELETE` trigger silently skips deletion of an inert config row,
+/// final validation must fail and roll back before stamping v23.
+#[test]
+fn r3_k_surviving_inert_config_row_aborts_and_rolls_back_upgrade() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+    {
+        let conn = Connection::open(&db).unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO config (key, value) VALUES ('TZ', 'UTC')",
+            [],
+        )
+        .unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER skip_tz_delete BEFORE DELETE ON config WHEN OLD.key = 'TZ' BEGIN
+                 SELECT RAISE(IGNORE);
+             END;",
+        )
+        .unwrap();
+    }
+
+    let err = upgrade_to_v4(&db).unwrap_err();
+    assert!(
+        matches!(err, MigrationError::IncompatibleSchema(_)),
+        "surviving inert config row must fail upgrade, got {err:?}"
+    );
+    let conn = Connection::open(&db).unwrap();
+    let uv: i32 = read(&conn, "PRAGMA user_version");
+    assert_eq!(
+        uv, 22,
+        "upgrade must roll back when inert config row survives"
+    );
 }

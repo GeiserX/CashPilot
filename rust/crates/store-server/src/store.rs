@@ -232,7 +232,17 @@ impl ServerStore {
         key_verify: KeyVerifyOutcome,
         upgrade: UpgradeReport,
     ) -> Result<(Self, OpenReport), StoreError> {
-        let db_path = data_dir.as_ref().join(SERVER_DB_FILENAME);
+        let accept_unreadable = matches!(key_verify, KeyVerifyOutcome::AcceptedUnreadable { .. });
+        Self::finish_open_inner(data_dir.as_ref(), resolved, upgrade, accept_unreadable)
+    }
+
+    fn finish_open_inner(
+        data_dir: &Path,
+        resolved: ResolvedKey,
+        upgrade: UpgradeReport,
+        accept_unreadable: bool,
+    ) -> Result<(Self, OpenReport), StoreError> {
+        let db_path = data_dir.join(SERVER_DB_FILENAME);
         // CR-6: Omit SQLITE_OPEN_CREATE here so a vanished DB fails instead of creating an empty file.
         let db = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
             .map_err(|e| StoreError::Sqlite(SqliteErrorKind::from_error_for_path(&e, &db_path)))?;
@@ -246,7 +256,6 @@ impl ServerStore {
             return Err(StoreError::UnsupportedSchema(version));
         }
         validate_cashpilot_layout(&db, false)?;
-        let accept_unreadable = matches!(key_verify, KeyVerifyOutcome::AcceptedUnreadable { .. });
         let key_verify = verify_encryption_key_matches_conn(&db, &resolved, accept_unreadable)?;
 
         let ephemeral = resolved.ephemeral;
@@ -294,10 +303,18 @@ impl ServerStore {
             validate_cashpilot_layout(&ro, true)?;
         }
         let resolved = Self::resolve_key(data_dir, &options)?;
-        let key_verify =
+        let _key_verify =
             Self::verify_key(data_dir, &resolved, options.accept_unreadable_credentials)?;
         let upgrade = Self::upgrade_schema(data_dir)?;
-        Self::finish_open(data_dir, resolved, key_verify, upgrade)
+        // R3-H: Pass `options.accept_unreadable_credentials` directly into final verification
+        // so the explicit override is honored even if the earlier check matched an inert key
+        // that the upgrade subsequently deleted.
+        Self::finish_open_inner(
+            data_dir,
+            resolved,
+            upgrade,
+            options.accept_unreadable_credentials,
+        )
     }
 
     /// Wrap an already-open SQLite connection (verifying it is at schema 21, 22, or 23).
