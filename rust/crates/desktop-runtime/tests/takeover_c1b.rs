@@ -649,6 +649,7 @@ fn t03_lock_held_by_another_thread_runs_exactly_one_migration() {
         at_ms: Some(clock.now_ms()),
         registration: RegistrationStatus::Rewritten,
         generation: None,
+        undecryptable_rows: 0,
     };
     fs::write(
         app_dir.join(TAKEOVER_STATE_REL),
@@ -2080,6 +2081,7 @@ fn f06_waiter_ignores_stale_refused_and_sees_pending_immediately() {
         at_ms: Some(1_600_000_000_000),
         registration: RegistrationStatus::Unchanged,
         generation: None,
+        undecryptable_rows: 0,
     };
     fs::write(
         tmp.path().join(TAKEOVER_STATE_REL),
@@ -2153,6 +2155,7 @@ fn f06_waiter_ignores_stale_refused_and_sees_pending_immediately() {
         at_ms: Some(clock.now_ms() + 100),
         registration: RegistrationStatus::Rewritten,
         generation: None,
+        undecryptable_rows: 0,
     };
     fs::write(
         app_dir.join(TAKEOVER_STATE_REL),
@@ -3052,9 +3055,10 @@ fn go_240_fixture_takeover_preflight_migrate_reopen_and_restore() {
 fn x13_window_vs_daemon_role_preservation_and_refusal() {
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
 
-    // Case 1: Same-path legacy 2.x window + genuine registered 2.x daemon.
-    // The daemon MUST be stopped, the 2.x window MUST NOT be signalled, and
-    // takeover MUST refuse with `old_helper_alive` until the window exits.
+    // Case 1 (M2): Same-path legacy 2.x window + genuine registered 2.x daemon.
+    // Takeover MUST refuse BEFORE stopping ANY helper when a live unrecorded
+    // Window/Unknown/Other process exists. Once the window exits, retry stops
+    // the daemon and completes takeover.
     {
         let tmp = TempDir::new().unwrap();
         let key = generate_master_key();
@@ -3089,18 +3093,14 @@ fn x13_window_vs_daemon_role_preservation_and_refusal() {
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "old_helper_alive");
         assert!(
-            out.detail.contains("window"),
-            "refusal detail should explain the running window was preserved: {}",
+            out.detail.contains("window") && out.detail.contains("quit CashPilot 2.x"),
+            "refusal detail should tell the user to quit CashPilot 2.x: {}",
             out.detail
         );
         let signalled = procs.signalled_pids();
         assert!(
-            signalled.iter().any(|(pid, _)| *pid == 7001),
-            "genuine 2.x daemon (7001) must be stopped"
-        );
-        assert!(
-            !signalled.iter().any(|(pid, _)| *pid == 7002),
-            "same-path legacy 2.x window (7002) must NEVER be signalled, got: {signalled:?}"
+            signalled.is_empty(),
+            "M2: must refuse BEFORE stopping any helper when a legacy window is alive, got: {signalled:?}"
         );
         assert_eq!(
             fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap(),
@@ -3108,10 +3108,14 @@ fn x13_window_vs_daemon_role_preservation_and_refusal() {
             "DB must stay untouched while legacy window is still running"
         );
 
-        // Once the legacy window exits safely, retry succeeds.
+        // Once the legacy window exits safely, retry stops the 2.x daemon and succeeds.
         procs.procs.lock().unwrap().remove(&7002);
         let out2 = takeover::run(&ctx).unwrap();
         assert_eq!(out2.state, TakeoverState::Done);
+        assert!(
+            procs.signalled_pids().iter().any(|(pid, _)| *pid == 7001),
+            "genuine 2.x daemon (7001) must be stopped once window is gone"
+        );
     }
 
     // Case 2: Uncertain-role process (`Unknown`) on same exe path.
@@ -3202,6 +3206,192 @@ fn x13_window_vs_daemon_role_preservation_and_refusal() {
             "recorded 3.0 window (7202) must NEVER be signalled"
         );
     }
+
+    // Case 4 (H1 + L1): TargetOs::Windows with an Unknown-role same-path process
+    // refuses with `old_helper_alive`, 0 signals, and names the Windows system tray icon.
+    {
+        let win_exe = r"C:\Program Files\CashPilot\CashPilot.exe";
+        let tmp = TempDir::new().unwrap();
+        let key = generate_master_key();
+        create_go_2x_fixture(tmp.path(), true, Some(&key));
+
+        let env = BTreeMap::new();
+        let procs = FakeProcessTable::default();
+        procs.insert_alive_with_role(7300, win_exe, 5000, ObservedProcessRole::Daemon);
+        procs.insert_alive_with_role(7301, win_exe, 1000, ObservedProcessRole::Unknown);
+        let reg = FakeRegistrar::with_2x(win_exe);
+        let kc = FakeKeychain::with_master_key(&key);
+        let clock = FakeClock::instant();
+
+        let ctx = TakeoverContext::new(
+            CallerRole::Daemon,
+            TargetOs::Windows,
+            tmp.path(),
+            None,
+            &env,
+            7300,
+            Some(1),
+            win_exe,
+            5000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(out.state, TakeoverState::Refused);
+        assert_eq!(out.reason, "old_helper_alive");
+        assert!(
+            out.detail.contains("system tray icon"),
+            "Windows refusal must name the system tray icon: {}",
+            out.detail
+        );
+        assert!(
+            procs.signalled_pids().is_empty(),
+            "Windows Unknown-role process must NEVER be signalled"
+        );
+    }
+}
+
+#[test]
+fn x13_role_rechecks_before_sigterm_and_sigkill() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+
+    // Fake process table whose target PID reports `Daemon` for the first `flip_after_probes`
+    // probes, then flips to `Window`, and ignores Term so Kill is reached when `flip_after_probes > 2`.
+    struct FlippingRoleProcs {
+        target_pid: u32,
+        exe: String,
+        flip_after_probes: usize,
+        probe_count: AtomicUsize,
+        signals: std::sync::Mutex<Vec<(u32, StopSignal)>>,
+    }
+
+    impl ProcessTable for FlippingRoleProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![self.target_pid])
+        }
+        fn probe(&self, pid: u32) -> ProcProbe {
+            if pid != self.target_pid {
+                return ProcProbe::Gone;
+            }
+            let n = self.probe_count.fetch_add(1, Ordering::SeqCst);
+            let role = if n < self.flip_after_probes {
+                ObservedProcessRole::Daemon
+            } else {
+                ObservedProcessRole::Window
+            };
+            ProcProbe::Alive(ProcIdentity {
+                exe_path: self.exe.clone(),
+                start_time_ms: 1000,
+                role,
+            })
+        }
+        fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {
+            self.signals.lock().unwrap().push((pid, sig));
+            Ok(())
+        }
+    }
+
+    // Subcase A: Role flips before SIGTERM (probe 0 = pre-stop scan Daemon, probe 1 = pre-SIGTERM Window).
+    // Neither Term nor Kill may be sent.
+    {
+        let tmp = TempDir::new().unwrap();
+        let key = generate_master_key();
+        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        let env = BTreeMap::new();
+        let procs = FlippingRoleProcs {
+            target_pid: 7401,
+            exe: exe.to_owned(),
+            flip_after_probes: 1,
+            probe_count: AtomicUsize::new(0),
+            signals: std::sync::Mutex::new(Vec::new()),
+        };
+        let reg = FakeRegistrar::with_2x(exe);
+        let kc = FakeKeychain::with_master_key(&key);
+        let clock = FakeClock::instant();
+        let ctx = TakeoverContext::new(
+            CallerRole::Daemon,
+            TargetOs::MacOs,
+            tmp.path(),
+            None,
+            &env,
+            7400,
+            Some(1),
+            exe,
+            5000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(out.state, TakeoverState::Refused);
+        assert_eq!(out.reason, "old_helper_alive");
+        assert!(
+            procs.signals.lock().unwrap().is_empty(),
+            "L3: must not send SIGTERM when role flips before SIGTERM, got: {:?}",
+            procs.signals.lock().unwrap()
+        );
+    }
+
+    // Subcase B: Role stays Daemon through pre-SIGTERM and graceful wait, then flips right before SIGKILL.
+    // SIGTERM is sent, SIGKILL must NOT be sent, and takeover refuses with `old_helper_alive`.
+    {
+        let tmp = TempDir::new().unwrap();
+        let key = generate_master_key();
+        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        let env = BTreeMap::new();
+        // With stop_timeout = 10ms and poll_interval = 10ms:
+        // probe 0: pre-stop scan (Daemon)
+        // probe 1: pre-SIGTERM re-check (Daemon) -> sends Term
+        // probe 2: graceful wait poll 1 (Daemon) -> elapsed >= 10ms -> breaks
+        // probe 3: pre-SIGKILL re-check (Window!) -> must NOT send Kill!
+        let procs = FlippingRoleProcs {
+            target_pid: 7402,
+            exe: exe.to_owned(),
+            flip_after_probes: 3,
+            probe_count: AtomicUsize::new(0),
+            signals: std::sync::Mutex::new(Vec::new()),
+        };
+        let reg = FakeRegistrar::with_2x(exe);
+        let kc = FakeKeychain::with_master_key(&key);
+        let clock = FakeClock::instant();
+        let ctx = TakeoverContext::new(
+            CallerRole::Daemon,
+            TargetOs::MacOs,
+            tmp.path(),
+            None,
+            &env,
+            7400,
+            Some(1),
+            exe,
+            5000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+        .with_timeouts(
+            Duration::from_secs(1),
+            Duration::from_millis(10),
+            Duration::from_millis(10),
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(out.state, TakeoverState::Refused);
+        assert_eq!(out.reason, "old_helper_alive");
+        let sigs = procs.signals.lock().unwrap().clone();
+        assert!(
+            sigs.iter().any(|(_, s)| *s == StopSignal::Term),
+            "expected Term before graceful wait, got: {sigs:?}"
+        );
+        assert!(
+            !sigs.iter().any(|(_, s)| *s == StopSignal::Kill),
+            "L3: must not send SIGKILL when role flips before SIGKILL, got: {sigs:?}"
+        );
+    }
 }
 
 #[test]
@@ -3227,6 +3417,38 @@ fn x13_classify_process_argv_and_live_probe_role() {
     assert_eq!(
         classify_process_argv(&["CashPilotClub", "--daemon=false"]),
         ObservedProcessRole::Window
+    );
+    // M1: Match Go's flag.NewFlagSet(ContinueOnError) + strconv.ParseBool exactly.
+    assert_eq!(
+        classify_process_argv(&["CashPilotClub", "-psn_0_1", "--daemon"]),
+        ObservedProcessRole::Window,
+        "undefined flag -psn_0_1 must stop flag parsing before --daemon"
+    );
+    assert_eq!(
+        classify_process_argv(&["CashPilotClub", "file", "--daemon"]),
+        ObservedProcessRole::Window,
+        "positional argument must stop flag parsing before --daemon"
+    );
+    assert_eq!(
+        classify_process_argv(&["CashPilotClub", "--daemon=tRuE"]),
+        ObservedProcessRole::Unknown,
+        "non-Go ParseBool value tRuE must fail closed (never Daemon)"
+    );
+    assert_eq!(
+        classify_process_argv(&["CashPilotClub", "--daemon=1"]),
+        ObservedProcessRole::Daemon
+    );
+    assert_eq!(
+        classify_process_argv(&["CashPilotClub", "--daemon=True"]),
+        ObservedProcessRole::Daemon
+    );
+    assert_eq!(
+        classify_process_argv(&["CashPilotClub", "--daemon=TRUE"]),
+        ObservedProcessRole::Daemon
+    );
+    assert_eq!(
+        classify_process_argv(&["CashPilotClub", "--vm-earner-password"]),
+        ObservedProcessRole::Other
     );
     assert_eq!(
         classify_process_argv(&["CashPilotClub", "-psn_0_12345", "--resume-setup"]),
@@ -3254,14 +3476,24 @@ fn x13_classify_process_argv_and_live_probe_role() {
         use cashpilot_desktop_runtime::process_probe::{LiveProcessProbe, probe_pid};
         use std::process::Command;
 
-        let mut win_child = Command::new("/bin/sh")
-            .args(["-c", "sleep 30", "CashPilotClub"])
-            .spawn()
-            .unwrap();
-        let mut daemon_child = Command::new("/bin/sh")
-            .args(["-c", "sleep 30", "CashPilotClub", "--daemon"])
-            .spawn()
-            .unwrap();
+        // L4: Build a tiny native helper binary in a TempDir so argv[1] is literally
+        // `--daemon` (matching Go's flag parser in M1) and there is no `/bin/sh -c` exec race.
+        let tmp = TempDir::new().unwrap();
+        let src = tmp.path().join("sleeper.c");
+        let bin = tmp.path().join("CashPilotClub");
+        fs::write(
+            &src,
+            "#include <unistd.h>\nint main(void) { sleep(30); return 0; }\n",
+        )
+        .unwrap();
+        let cc_status = Command::new("cc")
+            .args([src.to_str().unwrap(), "-o", bin.to_str().unwrap()])
+            .status()
+            .expect("cc must be available to compile test helper");
+        assert!(cc_status.success(), "cc failed to compile sleeper helper");
+
+        let mut win_child = Command::new(&bin).spawn().unwrap();
+        let mut daemon_child = Command::new(&bin).arg("--daemon").spawn().unwrap();
 
         let win_probe = probe_pid(win_child.id() as i32);
         let daemon_probe = probe_pid(daemon_child.id() as i32);

@@ -21,8 +21,25 @@ pub enum ObservedProcessRole {
     Unknown,
 }
 
+/// Wails v2 single-instance mutex name used by Go Desktop 2.x GUI windows on Windows
+/// (`UniqueId: "com.cashpilot.desktop.window"` -> `wails-app-com.cashpilot.desktop.windowsim`).
+pub const WAILS_WINDOW_MUTEX_NAME: &str = "wails-app-com.cashpilot.desktop.windowsim";
+
+/// Parse a boolean flag value using Go's exact `strconv.ParseBool` set.
+fn parse_go_bool(v: &str) -> Option<bool> {
+    match v {
+        "1" | "t" | "T" | "TRUE" | "true" | "True" => Some(true),
+        "0" | "f" | "F" | "FALSE" | "false" | "False" => Some(false),
+        _ => None,
+    }
+}
+
 /// Classify a Desktop process's role from its full `argv` (`args[0]` is argv[0],
-/// flags start at `args[1..]`), matching Go Desktop 2.x `main.go:48-107` and Rust Desktop CLI.
+/// flags start at `args[1..]`), matching Go Desktop 2.x `flag.NewFlagSet(..., ContinueOnError)`
+/// (`main.go:52-83`) and Rust Desktop CLI.
+///
+/// Stops at the first non-flag argument, at `--`, at an undefined flag, or at bad flag syntax.
+/// Returns `Unknown` on a malformed boolean value so ambiguous processes are never signalled.
 pub fn classify_process_argv<S: AsRef<str>>(args: &[S]) -> ObservedProcessRole {
     if args.is_empty() {
         return ObservedProcessRole::Unknown;
@@ -40,11 +57,17 @@ pub fn classify_process_argv<S: AsRef<str>>(args: &[S]) -> ObservedProcessRole {
         if arg == "--" {
             break;
         }
-        let Some(rest) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) else {
-            continue;
-        };
-        if rest.is_empty() {
-            continue;
+        // Go's flag package stops at the first non-flag argument (including bare "-").
+        if arg == "-" || !arg.starts_with('-') {
+            break;
+        }
+        let rest = arg
+            .strip_prefix("--")
+            .or_else(|| arg.strip_prefix('-'))
+            .unwrap_or("");
+        // Bad flag syntax (e.g. "---foo" or "-=foo"): Go stops parsing.
+        if rest.is_empty() || rest.starts_with('-') || rest.starts_with('=') {
+            break;
         }
         let (name, val) = match rest.split_once('=') {
             Some((k, v)) => (k, Some(v)),
@@ -53,28 +76,43 @@ pub fn classify_process_argv<S: AsRef<str>>(args: &[S]) -> ObservedProcessRole {
         match name {
             "daemon" => match val {
                 None => is_daemon = true,
-                Some(v) => match v.to_ascii_lowercase().as_str() {
-                    "1" | "t" | "true" => is_daemon = true,
-                    "0" | "f" | "false" => is_daemon = false,
-                    _ => return ObservedProcessRole::Unknown,
+                Some(v) => match parse_go_bool(v) {
+                    Some(b) => is_daemon = b,
+                    None => return ObservedProcessRole::Unknown,
                 },
             },
-            "macvm" | "vm-inspect" | "vm-guard" | "vm-setup" | "vm-remove"
-            | "uninstall-cleanup" => {
+            "macvm" | "uninstall-cleanup" | "vm-earner-password" => match val {
+                None => is_other = true,
+                Some(v) => match parse_go_bool(v) {
+                    Some(true) => is_other = true,
+                    Some(false) => {}
+                    None => return ObservedProcessRole::Unknown,
+                },
+            },
+            // Go's string flags for CLI sub-roles: consume a separate value when no `=`.
+            "vm-inspect" | "vm-guard" | "vm-setup" | "vm-remove" => {
                 is_other = true;
+                if val.is_none() {
+                    if idx < tail.len() {
+                        idx += 1;
+                    } else {
+                        break;
+                    }
+                }
             }
-            other
-                if other.strip_prefix("vm-earner-").is_some_and(|s| {
-                    s.starts_with("pass") && s.ends_with("word") && s.len() == 8
-                }) =>
-            {
-                is_other = true;
+            // Value-taking string flags whose separate argument must not be inspected as a flag.
+            "once" | "data-dir" => {
+                if val.is_none() {
+                    if idx < tail.len() {
+                        idx += 1;
+                    } else {
+                        break;
+                    }
+                }
             }
-            // Value-taking flags whose separate argument must not be inspected as a flag.
-            "data-dir" | "once" if val.is_none() && idx < tail.len() => {
-                idx += 1;
-            }
-            _ => {}
+            // Undefined flag (e.g. macOS `-psn_0_1`): Go's `flag.NewFlagSet(..., ContinueOnError)`
+            // stops parsing immediately and keeps only the flags parsed before it.
+            _ => break,
         }
     }
     if is_other {
@@ -84,6 +122,133 @@ pub fn classify_process_argv<S: AsRef<str>>(args: &[S]) -> ObservedProcessRole {
     } else {
         ObservedProcessRole::Window
     }
+}
+
+/// Split a Windows command-line string into `argv` tokens following standard
+/// Windows `CommandLineToArgvW` quoting and backslash-escaping rules.
+pub fn parse_windows_command_line(cmdline: &str) -> Vec<String> {
+    let mut args = Vec::new();
+    let chars: Vec<char> = cmdline.chars().collect();
+    let mut i = 0;
+    let n = chars.len();
+    while i < n {
+        while i < n && (chars[i] == ' ' || chars[i] == '\t') {
+            i += 1;
+        }
+        if i >= n {
+            break;
+        }
+        let mut arg = String::new();
+        let mut in_quotes = false;
+        while i < n {
+            if !in_quotes && (chars[i] == ' ' || chars[i] == '\t') {
+                break;
+            }
+            if chars[i] == '\\' {
+                let mut slashes = 0usize;
+                while i < n && chars[i] == '\\' {
+                    slashes += 1;
+                    i += 1;
+                }
+                if i < n && chars[i] == '"' {
+                    for _ in 0..(slashes / 2) {
+                        arg.push('\\');
+                    }
+                    if slashes % 2 == 1 {
+                        arg.push('"');
+                        i += 1;
+                    } else {
+                        in_quotes = !in_quotes;
+                        i += 1;
+                    }
+                } else {
+                    for _ in 0..slashes {
+                        arg.push('\\');
+                    }
+                }
+            } else if chars[i] == '"' {
+                if in_quotes && i + 1 < n && chars[i + 1] == '"' {
+                    arg.push('"');
+                    i += 2;
+                } else {
+                    in_quotes = !in_quotes;
+                    i += 1;
+                }
+            } else {
+                arg.push(chars[i]);
+                i += 1;
+            }
+        }
+        args.push(arg);
+    }
+    args
+}
+
+/// Resolve a Windows process's role from its command line (when readable) and
+/// the Wails single-instance window mutex fallback (H1).
+///
+/// - When `cmdline` is readable and classifies to `Daemon`, `Window`, or `Other`,
+///   that classification is authoritative.
+/// - Fallback when `cmdline` is unavailable or yields `Unknown`: if
+///   `window_mutex_exists == Some(false)` (confirmed no 2.x Wails window is open),
+///   a same-path process is treated as `ObservedProcessRole::Daemon`.
+/// - Otherwise fail closed as `ObservedProcessRole::Unknown`.
+pub fn resolve_windows_process_role(
+    cmdline: Option<&str>,
+    window_mutex_exists: Option<bool>,
+) -> ObservedProcessRole {
+    if let Some(raw) = cmdline {
+        let args = parse_windows_command_line(raw);
+        let role = classify_process_argv(&args);
+        if role != ObservedProcessRole::Unknown {
+            return role;
+        }
+    }
+    if window_mutex_exists == Some(false) {
+        ObservedProcessRole::Daemon
+    } else {
+        ObservedProcessRole::Unknown
+    }
+}
+
+/// Parse a macOS `KERN_PROCARGS2` buffer into `argv` strings (L5).
+///
+/// Rejects truncated buffers where any of the `argc` strings (including the last)
+/// is missing its terminating NUL byte, returning `None` (-> `Unknown`).
+pub fn parse_macos_procargs2(buf: &[u8]) -> Option<Vec<String>> {
+    if buf.len() < 4 {
+        return None;
+    }
+    let argc = i32::from_ne_bytes(buf[..4].try_into().ok()?);
+    if argc <= 0 {
+        return None;
+    }
+    let mut pos = 4usize;
+    while pos < buf.len() && buf[pos] != 0 {
+        pos += 1;
+    }
+    if pos >= buf.len() {
+        return None;
+    }
+    while pos < buf.len() && buf[pos] == 0 {
+        pos += 1;
+    }
+    let mut args = Vec::with_capacity(argc as usize);
+    for _ in 0..argc {
+        if pos >= buf.len() {
+            return None;
+        }
+        let start = pos;
+        while pos < buf.len() && buf[pos] != 0 {
+            pos += 1;
+        }
+        if pos >= buf.len() {
+            return None;
+        }
+        args.push(String::from_utf8_lossy(&buf[start..pos]).into_owned());
+        pos += 1;
+    }
+    Some(args)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -708,34 +873,7 @@ fn macos_proc_argv(pid: i32) -> Option<Vec<String>> {
         return None;
     }
     buf.truncate(size);
-    let argc = i32::from_ne_bytes(buf[..4].try_into().ok()?);
-    if argc <= 0 {
-        return None;
-    }
-    // Layout after argc: exec_path (NUL-terminated), 0+ NUL padding bytes,
-    // then argc NUL-terminated argv strings.
-    let mut pos = 4usize;
-    while pos < buf.len() && buf[pos] != 0 {
-        pos += 1;
-    }
-    while pos < buf.len() && buf[pos] == 0 {
-        pos += 1;
-    }
-    let mut args = Vec::with_capacity(argc as usize);
-    for _ in 0..argc {
-        if pos >= buf.len() {
-            return None;
-        }
-        let start = pos;
-        while pos < buf.len() && buf[pos] != 0 {
-            pos += 1;
-        }
-        args.push(String::from_utf8_lossy(&buf[start..pos]).into_owned());
-        if pos < buf.len() {
-            pos += 1;
-        }
-    }
-    Some(args)
+    parse_macos_procargs2(&buf)
 }
 
 #[cfg(target_os = "macos")]
@@ -975,6 +1113,123 @@ fn windows_list_pids_with_names() -> Result<Vec<(u32, Option<String>)>, String> 
 }
 
 #[cfg(target_os = "windows")]
+#[repr(C)]
+struct WindowsUnicodeString {
+    length: u16,
+    maximum_length: u16,
+    buffer: *const u16,
+}
+
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    fn NtQueryInformationProcess(
+        process_handle: windows_sys::Win32::Foundation::HANDLE,
+        process_information_class: u32,
+        process_information: *mut std::ffi::c_void,
+        process_information_length: u32,
+        return_length: *mut u32,
+    ) -> i32;
+}
+
+/// Read a Windows process's command line via `NtQueryInformationProcess(ProcessCommandLineInformation)`
+/// on an already-open `PROCESS_QUERY_LIMITED_INFORMATION` handle (H1).
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn windows_query_process_command_line(
+    handle: windows_sys::Win32::Foundation::HANDLE,
+) -> Option<String> {
+    const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
+
+    let mut needed: u32 = 0;
+    let _ = unsafe {
+        NtQueryInformationProcess(
+            handle,
+            PROCESS_COMMAND_LINE_INFORMATION,
+            std::ptr::null_mut(),
+            0,
+            &mut needed,
+        )
+    };
+    if (needed as usize) < std::mem::size_of::<WindowsUnicodeString>() {
+        needed = 4096;
+    }
+
+    for _ in 0..2 {
+        let cap = (needed as usize)
+            .max(std::mem::size_of::<WindowsUnicodeString>())
+            .min(1024 * 1024);
+        let words = cap.div_ceil(std::mem::size_of::<u64>());
+        let mut buf = vec![0u64; words];
+        let byte_len = (buf.len() * std::mem::size_of::<u64>()) as u32;
+        let mut ret_len: u32 = 0;
+        let status = unsafe {
+            NtQueryInformationProcess(
+                handle,
+                PROCESS_COMMAND_LINE_INFORMATION,
+                buf.as_mut_ptr().cast::<std::ffi::c_void>(),
+                byte_len,
+                &mut ret_len,
+            )
+        };
+        if status >= 0 {
+            let us = unsafe { &*(buf.as_ptr().cast::<WindowsUnicodeString>()) };
+            if us.buffer.is_null() || us.length == 0 || !us.length.is_multiple_of(2) {
+                return None;
+            }
+            let buf_start = buf.as_ptr() as usize;
+            let buf_end = buf_start + buf.len() * std::mem::size_of::<u64>();
+            let str_start = us.buffer as usize;
+            let str_end = str_start.checked_add(us.length as usize)?;
+            if str_start < buf_start || str_end > buf_end {
+                return None;
+            }
+            let units = unsafe {
+                std::slice::from_raw_parts(us.buffer, (us.length as usize) / 2)
+            };
+            return Some(String::from_utf16_lossy(units));
+        }
+        if ret_len > byte_len {
+            needed = ret_len;
+        } else {
+            return None;
+        }
+    }
+    None
+}
+
+/// Check whether the Go Desktop 2.x Wails single-instance window mutex exists (H1 fallback).
+/// Returns `Some(true)` if the mutex exists (or exists with `ERROR_ACCESS_DENIED`),
+/// `Some(false)` ONLY when `ERROR_FILE_NOT_FOUND` confirms no 2.x window is open,
+/// or `None` on any other error.
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn windows_wails_window_mutex_exists() -> Option<bool> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, GetLastError,
+    };
+    use windows_sys::Win32::System::Threading::OpenMutexW;
+
+    const SYNCHRONIZE_ACCESS: u32 = 0x0010_0000;
+    let wide: Vec<u16> = std::ffi::OsStr::new(WAILS_WINDOW_MUTEX_NAME)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let h = unsafe { OpenMutexW(SYNCHRONIZE_ACCESS, 0, wide.as_ptr()) };
+    if !h.is_null() {
+        unsafe { CloseHandle(h) };
+        return Some(true);
+    }
+    match unsafe { GetLastError() } {
+        ERROR_FILE_NOT_FOUND => Some(false),
+        ERROR_ACCESS_DENIED => Some(true),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "windows")]
 #[allow(unsafe_code)]
 fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
     use windows_sys::Win32::Foundation::{
@@ -1032,6 +1287,11 @@ fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
     } else {
         0
     };
+    let cmdline = if got_name != 0 && got_times != 0 {
+        windows_query_process_command_line(handle)
+    } else {
+        None
+    };
     unsafe {
         CloseHandle(handle);
     }
@@ -1061,11 +1321,22 @@ fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
             reason: format!("GetProcessTimes(pid={pid}) failed with Win32 error {times_err}"),
         };
     };
+    let role = {
+        let from_cmd = cmdline
+            .as_deref()
+            .map(|c| classify_process_argv(&parse_windows_command_line(c)))
+            .unwrap_or(ObservedProcessRole::Unknown);
+        if from_cmd != ObservedProcessRole::Unknown {
+            from_cmd
+        } else {
+            resolve_windows_process_role(cmdline.as_deref(), windows_wails_window_mutex_exists())
+        }
+    };
     LiveProcessProbe::Alive(LiveProcessIdentity {
         exe_path,
         create_time_ms,
         deleted_exe: false,
-        role: ObservedProcessRole::Unknown,
+        role,
     })
 }
 
@@ -1232,6 +1503,80 @@ mod windows_verified_kill_tests {
         assert!(
             res.is_ok(),
             "identity mismatch must cleanly skip termination without error: {res:?}"
+        );
+    }
+
+    #[test]
+    fn h1_windows_probe_reads_own_command_line() {
+        let own_pid = std::process::id() as i32;
+        let probe = probe_pid(own_pid);
+        let LiveProcessProbe::Alive(id) = probe else {
+            panic!("expected Alive for own process, got {probe:?}");
+        };
+        assert!(!id.exe_path.is_empty());
+        assert_ne!(
+            id.role,
+            ObservedProcessRole::Unknown,
+            "NtQueryInformationProcess(ProcessCommandLineInformation) must classify own process"
+        );
+    }
+}
+
+#[cfg(test)]
+mod r4_probe_unit_tests {
+    use super::*;
+
+    #[test]
+    fn h1_windows_cmdline_and_wails_mutex_fallback() {
+        // Quoted path with spaces + --daemon -> Daemon directly from command line.
+        assert_eq!(
+            resolve_windows_process_role(
+                Some(r#""C:\Program Files\CashPilot\CashPilot.exe" --daemon"#),
+                Some(true),
+            ),
+            ObservedProcessRole::Daemon
+        );
+        // Window command line stays Window even if mutex check says absent.
+        assert_eq!(
+            resolve_windows_process_role(
+                Some(r#""C:\Program Files\CashPilot\CashPilot.exe""#),
+                Some(false),
+            ),
+            ObservedProcessRole::Window
+        );
+        // Command line unavailable + Wails window mutex confirmed absent -> Daemon fallback.
+        assert_eq!(
+            resolve_windows_process_role(None, Some(false)),
+            ObservedProcessRole::Daemon
+        );
+        // Command line unavailable + Wails window mutex present or indeterminate -> Unknown (fail closed).
+        assert_eq!(
+            resolve_windows_process_role(None, Some(true)),
+            ObservedProcessRole::Unknown
+        );
+        assert_eq!(
+            resolve_windows_process_role(None, None),
+            ObservedProcessRole::Unknown
+        );
+    }
+
+    #[test]
+    fn l5_macos_procargs2_rejects_truncated_last_string_without_nul() {
+        // Valid buffer: argc=2, exec="/bin/sh\0", padding "\0\0", argv0="CashPilot\0", argv1="--daemon\0".
+        let mut valid = Vec::new();
+        valid.extend_from_slice(&2i32.to_ne_bytes());
+        valid.extend_from_slice(b"/bin/sh\0\0\0CashPilot\0--daemon\0");
+        assert_eq!(
+            parse_macos_procargs2(&valid),
+            Some(vec!["CashPilot".to_owned(), "--daemon".to_owned()])
+        );
+
+        // Truncated last argv string (missing trailing NUL) must return None -> Unknown.
+        let truncated = &valid[..valid.len() - 1];
+        assert_eq!(
+            parse_macos_procargs2(truncated),
+            None,
+            "truncated last KERN_PROCARGS2 string without NUL must be rejected"
         );
     }
 }

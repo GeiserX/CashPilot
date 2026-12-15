@@ -1473,6 +1473,47 @@ fn collect_target_exes(ctx: &TakeoverContext<'_>) -> Result<Vec<String>, String>
     Ok(targets)
 }
 
+fn role_refusal_detail(ctx: &TakeoverContext<'_>, id: &ProcIdentity, pid: u32) -> String {
+    match id.role {
+        ObservedProcessRole::Window => match ctx.os {
+            TargetOs::MacOs => format!(
+                "a CashPilot window ({}) is still running (pid={pid}) and was not stopped; quit CashPilot 2.x (menu-bar icon → Quit, or ⌘Q), then reopen CashPilot 3.0",
+                id.exe_path
+            ),
+            TargetOs::Windows => format!(
+                "a CashPilot window ({}) is still running (pid={pid}) and was not stopped; quit CashPilot 2.x (system tray icon → Quit), then reopen CashPilot 3.0",
+                id.exe_path
+            ),
+            TargetOs::Linux => format!(
+                "a CashPilot window ({}) is still running (pid={pid}) and was not stopped; quit CashPilot 2.x, then reopen CashPilot 3.0",
+                id.exe_path
+            ),
+        },
+        ObservedProcessRole::Unknown => match ctx.os {
+            TargetOs::Windows => format!(
+                "cannot verify whether CashPilot process ({}, pid={pid}) is a window or a daemon; quit CashPilot 2.x (system tray icon → Quit) and any running CashPilot processes, then reopen CashPilot 3.0",
+                id.exe_path
+            ),
+            _ => format!(
+                "cannot verify whether CashPilot process ({}, pid={pid}) is a window or a daemon; quit any running CashPilot processes, then reopen CashPilot 3.0",
+                id.exe_path
+            ),
+        },
+        ObservedProcessRole::Other => format!(
+            "another CashPilot process ({}) is still running (pid={pid}) and was not stopped; wait for it to finish or quit it, then reopen CashPilot 3.0",
+            id.exe_path
+        ),
+        ObservedProcessRole::Daemon if !same_path(&id.exe_path, ctx.own_exe, ctx.os) => format!(
+            "CashPilot 2.x helper ({}) is still running (pid={pid}) or was restarted by its supervisor; quit CashPilot 2.x, remove its login item / systemd unit / scheduled task for {}, then reopen CashPilot 3.0",
+            id.exe_path, id.exe_path
+        ),
+        ObservedProcessRole::Daemon => format!(
+            "an older CashPilot process ({}) is still running (pid={pid}) after stop; quit all running CashPilot processes, then reopen CashPilot 3.0",
+            id.exe_path
+        ),
+    }
+}
+
 fn step_stop_old_helpers(
     ctx: &TakeoverContext<'_>,
 ) -> Result<Vec<u32>, (String, String, Vec<u32>)> {
@@ -1487,43 +1528,85 @@ fn step_stop_old_helpers(
         .map_err(|e| ("old_helper_alive".to_owned(), e, Vec::new()))?;
 
     let mut stopped_pids = Vec::new();
+    let mut daemon_candidates: Vec<(u32, ProcIdentity)> = Vec::new();
 
+    // M2: Pre-stop scan. If ANY unrecorded Window, Unknown, Other, deleted-exe, or
+    // unreadable candidate process is alive, refuse immediately BEFORE stopping any helper.
     for pid in pids {
         if pid == ctx.own_pid || ctx.parent_pid == Some(pid) {
             continue;
         }
-        let ProcProbe::Alive(id) = ctx.processes.probe(pid) else {
-            continue;
-        };
-        if is_unclassifiable_deleted_exe(&id.exe_path, ctx.os) {
-            return Err((
-                "old_helper_alive".to_owned(),
-                format!(
-                    "an older process with an unclassifiable deleted executable (pid={pid}) is still running; quit any older CashPilot 2.x processes (or reboot), then reopen CashPilot 3.0"
-                ),
-                stopped_pids,
-            ));
+        match ctx.processes.probe(pid) {
+            ProcProbe::Gone => continue,
+            ProcProbe::Alive(id) => {
+                if is_unclassifiable_deleted_exe(&id.exe_path, ctx.os) {
+                    return Err((
+                        "old_helper_alive".to_owned(),
+                        format!(
+                            "an older process with an unclassifiable deleted executable (pid={pid}) is still running; quit any older CashPilot 2.x processes (or reboot), then reopen CashPilot 3.0"
+                        ),
+                        stopped_pids,
+                    ));
+                }
+                if !matches_any_target(&id.exe_path, &targets, ctx.os) {
+                    continue;
+                }
+                // Finding 3 + N1: Never signal a process started at or after our own start time
+                // ONLY when it runs our own 3.0 executable path. A 2.x helper relaunched by its
+                // supervisor from a different path is NOT exempt!
+                if id.start_time_ms >= ctx.own_start_time_ms
+                    && same_path(&id.exe_path, ctx.own_exe, ctx.os)
+                {
+                    continue;
+                }
+                if is_recorded_3x(&recorded, pid, id.start_time_ms) {
+                    continue;
+                }
+                // X13 + M2: Only stop processes positively identified as a `--daemon` helper.
+                // Any live unrecorded Window, Unknown, or Other process refuses immediately
+                // before any helper is signalled.
+                if id.role != ObservedProcessRole::Daemon {
+                    return Err((
+                        "old_helper_alive".to_owned(),
+                        role_refusal_detail(ctx, &id, pid),
+                        stopped_pids,
+                    ));
+                }
+                daemon_candidates.push((pid, id));
+            }
+            ProcProbe::Unreadable {
+                exe_path,
+                start_time_ms,
+                reason,
+            } => {
+                let is_positive_new_desktop = start_time_ms.is_some_and(|ct| {
+                    is_recorded_3x(&recorded, pid, ct)
+                        || (ct >= ctx.own_start_time_ms
+                            && exe_path
+                                .as_deref()
+                                .is_some_and(|p| same_path(p, ctx.own_exe, ctx.os)))
+                });
+                if is_positive_new_desktop {
+                    continue;
+                }
+                if unreadable_hint_matches_targets(exe_path.as_deref(), &targets, ctx.os) {
+                    let target_desc = match exe_path.as_deref() {
+                        Some(p) if !p.is_empty() => format!(" ({p})"),
+                        _ => String::new(),
+                    };
+                    return Err((
+                        "old_helper_alive".to_owned(),
+                        format!(
+                            "cannot verify identity of candidate process{target_desc} pid={pid} ({reason}); quit any running CashPilot 2.x processes (including under another user or elevated account), then reopen CashPilot 3.0"
+                        ),
+                        stopped_pids,
+                    ));
+                }
+            }
         }
-        if !matches_any_target(&id.exe_path, &targets, ctx.os) {
-            continue;
-        }
-        // Finding 3 + N1: Never signal a process started at or after our own start time
-        // ONLY when it runs our own 3.0 executable path. A 2.x helper relaunched by its
-        // supervisor from a different path is NOT exempt!
-        if id.start_time_ms >= ctx.own_start_time_ms && same_path(&id.exe_path, ctx.own_exe, ctx.os)
-        {
-            continue;
-        }
-        if is_recorded_3x(&recorded, pid, id.start_time_ms) {
-            continue;
-        }
-        // X13: Only signal a process positively identified as a `--daemon` helper.
-        // Never signal a GUI window (2.x or 3.0), another CLI sub-role, or an
-        // uncertain-role process; the post-stop re-scan below refuses takeover if
-        // any unrecorded legacy window or uncertain process is still alive.
-        if id.role != ObservedProcessRole::Daemon {
-            continue;
-        }
+    }
+
+    for (pid, id) in daemon_candidates {
 
         // Re-read exe path, start time, role, and 3x-processes.json immediately before signalling.
         let ProcProbe::Alive(verified) = ctx.processes.probe(pid) else {
@@ -1694,33 +1777,11 @@ fn step_stop_old_helpers(
                         || !same_path(&id.exe_path, ctx.own_exe, ctx.os))
                     && !is_recorded_3x(&recorded_after, pid, id.start_time_ms)
                 {
-                    let detail = match id.role {
-                        ObservedProcessRole::Window => format!(
-                            "a CashPilot window ({}) is still running (pid={pid}) and was not stopped; close the running CashPilot window, then reopen CashPilot 3.0",
-                            id.exe_path
-                        ),
-                        ObservedProcessRole::Unknown => format!(
-                            "cannot verify whether CashPilot process ({}, pid={pid}) is a window or a daemon; quit any running CashPilot processes, then reopen CashPilot 3.0",
-                            id.exe_path
-                        ),
-                        ObservedProcessRole::Other => format!(
-                            "another CashPilot process ({}, pid={pid}) is still running and was not stopped; wait for it to finish or quit it, then reopen CashPilot 3.0",
-                            id.exe_path
-                        ),
-                        ObservedProcessRole::Daemon
-                            if !same_path(&id.exe_path, ctx.own_exe, ctx.os) =>
-                        {
-                            format!(
-                                "CashPilot 2.x helper ({}) is still running (pid={pid}) or was restarted by its supervisor; quit CashPilot 2.x, remove its login item / systemd unit / scheduled task for {}, then reopen CashPilot 3.0",
-                                id.exe_path, id.exe_path
-                            )
-                        }
-                        ObservedProcessRole::Daemon => format!(
-                            "an older CashPilot process ({}) is still running (pid={pid}) after stop; quit all running CashPilot processes, then reopen CashPilot 3.0",
-                            id.exe_path
-                        ),
-                    };
-                    return Err(("old_helper_alive".to_owned(), detail, stopped_pids));
+                    return Err((
+                        "old_helper_alive".to_owned(),
+                        role_refusal_detail(ctx, &id, pid),
+                        stopped_pids,
+                    ));
                 }
             }
             ProcProbe::Unreadable {
