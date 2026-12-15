@@ -25,12 +25,11 @@ store, https://github.com/GeiserX/umbrel-app-store.
   versions is a support problem.
 - `cashpilot-socket-proxy` mounts `/var/run/docker.sock` read-only. The worker
   reaches Docker through the proxy's filtered socket (`DOCKER_HOST`).
-  `scripts/socket_proxy_policy.py` writes the proxy's policy
-  into these files along with the shipped compose files.
+  The proxy's policy is baked into `drumsergio/cashpilot-socket-proxy`; these
+  files carry no policy.
 - CasaOS interpolates its file twice (on import, then again when Compose loads
-  what it saved). So the CasaOS file writes each `$` in the policy as `$$$$`,
-  and uses no `${VAR:-default}`: CasaOS turns an unset variable into an empty
-  string, never the default.
+  what it saved). So the CasaOS file uses no `${VAR:-default}`: CasaOS turns
+  an unset variable into an empty string, never the default.
 - The worker's `/data` stays
   apart from the UI's `/data`, which holds the credential store and its key.
   `/fleet` is shared, because it holds only the enrolment key both sides need.

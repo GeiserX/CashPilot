@@ -125,7 +125,7 @@ The in-app updater also pulls `docker:27.5.1-cli`. Other programs use that image
 **Step 7.** Remove the files and folders you no longer need. `cashpilot-folders.txt` lists the host folders the services used, such as the Storj or Sia storage. Read it, and delete only the folders you no longer want.
 
 !!! warning "Keep the old volumes and this folder together"
-    If you kept `<project>_cashpilot_worker_data` or `<project>_cashpilot_fleet` in step 5, keep `cashpilot-migrate-state` too. Without the folder, the next install copies the old worker key and settings from those volumes into its new ones. Step 7 keeps the folder while either volume is on the machine, and when Docker does not answer.
+    If you kept `<project>_cashpilot_worker_data` or `<project>_cashpilot_fleet` in step 5, keep `cashpilot-migrate-state` too. Step 7 keeps the folder while either volume is on the machine, and when Docker does not answer.
 
 ```bash
 cat cashpilot-folders.txt
