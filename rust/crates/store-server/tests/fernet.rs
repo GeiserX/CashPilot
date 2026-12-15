@@ -1332,7 +1332,10 @@ fn p2_env_staging_cleanup_keeps_non_matching_and_removes_matching_key() {
     );
     remove_data_folder_key(&resolved_env)
         .expect("remove_data_folder_key must remove matching staging file");
-    assert!(!staging_a.exists(), "staging file holding key A must be removed");
+    assert!(
+        !staging_a.exists(),
+        "staging file holding key A must be removed"
+    );
     assert_eq!(
         fs::read_to_string(&staging_b).unwrap().trim(),
         key_b.as_base64(),
