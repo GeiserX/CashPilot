@@ -22,6 +22,8 @@ use crate::{
 
 const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 const LOCK_POLL: Duration = Duration::from_millis(50);
+const PLATFORM_UNSUPPORTED_ACL_DETAIL: &str =
+    "private key ACL hardening is not supported on this platform";
 
 #[derive(Debug)]
 pub enum IdentityError {
@@ -196,14 +198,15 @@ fn ensure_private(_path: &Path) -> Result<PrivateStatus, io::Error> {
 }
 
 #[cfg(unix)]
-fn fsync_dir(folder: &Path) {
-    if let Ok(dir) = File::open(folder) {
-        let _ = dir.sync_all();
-    }
+fn fsync_dir(folder: &Path) -> io::Result<()> {
+    let dir = File::open(folder)?;
+    dir.sync_all()
 }
 
 #[cfg(not(unix))]
-fn fsync_dir(_folder: &Path) {}
+fn fsync_dir(_folder: &Path) -> io::Result<()> {
+    Ok(())
+}
 
 fn write_atomic(
     path: &Path,
@@ -212,6 +215,20 @@ fn write_atomic(
     replace: bool,
     locked: bool,
 ) -> Result<bool, IdentityError> {
+    write_atomic_with_dir_sync(path, data, mode, replace, locked, fsync_dir)
+}
+
+fn write_atomic_with_dir_sync<F>(
+    path: &Path,
+    data: &[u8],
+    mode: u32,
+    replace: bool,
+    locked: bool,
+    dir_sync: F,
+) -> Result<bool, IdentityError>
+where
+    F: FnOnce(&Path) -> io::Result<()>,
+{
     let folder = path.parent().unwrap_or_else(|| Path::new("."));
     let mut rand_bytes = [0u8; 6];
     getrandom::fill(&mut rand_bytes).map_err(|e| IdentityError::Io {
@@ -315,7 +332,10 @@ fn write_atomic(
         }
     };
     if won {
-        fsync_dir(folder);
+        dir_sync(folder).map_err(|source| IdentityError::Io {
+            path: folder.to_path_buf(),
+            source,
+        })?;
     }
     Ok(won)
 }
@@ -354,7 +374,7 @@ where
         }),
         PrivateStatus::UnsupportedPlatform => Err(IdentityError::LooseKey {
             path: path.to_path_buf(),
-            detail: "private key ACL hardening is not supported on this platform".into(),
+            detail: PLATFORM_UNSUPPORTED_ACL_DETAIL.into(),
         }),
     }
 }
@@ -468,8 +488,27 @@ fn ensure_leaf(
     Ok((key_path, chain_path))
 }
 
+fn check_platform_acl_support(path: &Path, supported: bool) -> Result<(), IdentityError> {
+    if supported {
+        Ok(())
+    } else {
+        Err(IdentityError::LooseKey {
+            path: path.to_path_buf(),
+            detail: PLATFORM_UNSUPPORTED_ACL_DETAIL.into(),
+        })
+    }
+}
+
 /// Load or create the UI's fleet identity key and TLS leaf pair under `folder`.
 pub fn load_identity(folder: &Path) -> Result<Identity, IdentityError> {
+    load_identity_with_acl_support(folder, cfg!(unix))
+}
+
+fn load_identity_with_acl_support(
+    folder: &Path,
+    acl_supported: bool,
+) -> Result<Identity, IdentityError> {
+    check_platform_acl_support(&folder.join(IDENTITY_KEY_FILE), acl_supported)?;
     let lock = acquire_folder_lock(folder)?;
     let key = load_or_create_identity_key(folder, lock.locked)?;
     let raw_public_key: [u8; 32] =
@@ -568,6 +607,41 @@ mod tests {
         assert!(
             start.elapsed() < Duration::from_secs(1),
             "must not wait for LOCK_TIMEOUT on unsupported lock error"
+        );
+    }
+
+    #[test]
+    fn refuses_before_minting_when_platform_acl_unsupported() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = load_identity_with_acl_support(dir.path(), false).unwrap_err();
+        assert!(
+            matches!(err, IdentityError::LooseKey { .. }),
+            "expected LooseKey on unsupported platform, got {err:?}"
+        );
+        for name in [LOCK_FILE, IDENTITY_KEY_FILE, TLS_KEY_FILE, TLS_CHAIN_FILE] {
+            assert!(
+                !dir.path().join(name).exists(),
+                "must not mint {name} when platform ACL hardening is unsupported"
+            );
+        }
+    }
+
+    #[test]
+    fn write_atomic_refuses_when_dir_sync_fails_and_preserves_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(IDENTITY_KEY_FILE);
+        let err = write_atomic_with_dir_sync(&path, b"synthetic-key", 0o600, false, true, |_| {
+            Err(io::Error::other("injected dir sync failure"))
+        })
+        .unwrap_err();
+        assert!(
+            matches!(err, IdentityError::Io { .. }),
+            "expected Io error on dir sync failure, got {err:?}"
+        );
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            b"synthetic-key",
+            "published file must be preserved when parent directory sync fails"
         );
     }
 }

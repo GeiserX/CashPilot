@@ -2,7 +2,7 @@
 
 use std::{
     fs::File,
-    io::{self, BufReader},
+    io::{self, BufReader, Write as _},
     net::{IpAddr, SocketAddr},
     path::Path,
     sync::{
@@ -196,22 +196,19 @@ impl FleetListener {
         let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
         let acceptor = TlsAcceptor::from(tls_cfg);
 
-        eprintln!(
-            "Fleet port open: https://{}:{} (TLS 1.3). This UI's key (CASHPILOT_UI_KEY): {}",
-            bound_addr.ip(),
-            bound_port,
-            eid
-        );
+        log_fleet_port_open(&mut io::stderr(), bound_addr, &eid);
 
         let closed_task = Arc::clone(&closed);
         let status_task = Arc::clone(&status);
         let eid_task = eid;
         let task = tokio::spawn(async move {
             let mut accept_backoff = ACCEPT_BACKOFF_INITIAL;
+            let mut intentional_stop = false;
             loop {
                 tokio::select! {
-                    _ = shutdown_rx.changed() => {
-                        if *shutdown_rx.borrow() {
+                    res = shutdown_rx.changed() => {
+                        if res.is_err() || *shutdown_rx.borrow() {
+                            intentional_stop = true;
                             break;
                         }
                     }
@@ -220,8 +217,9 @@ impl FleetListener {
                             // Back off on accept errors (e.g. EMFILE) instead of busy-spinning.
                             tokio::select! {
                                 _ = tokio::time::sleep(accept_backoff) => {}
-                                _ = shutdown_rx.changed() => {
-                                    if *shutdown_rx.borrow() {
+                                res = shutdown_rx.changed() => {
+                                    if res.is_err() || *shutdown_rx.borrow() {
+                                        intentional_stop = true;
                                         break;
                                     }
                                 }
@@ -266,14 +264,19 @@ impl FleetListener {
             if let Ok(mut guard) = status_task.write()
                 && guard.state == StatusState::Running
             {
-                *guard = Status {
-                    state: StatusState::ListenerFailed,
-                    port: Some(bound_port),
-                    endpoint_id: Some(eid_task),
-                    path: None,
-                    error: Some(
-                        "the fleet server stopped; restart CashPilotClub to open it again".into(),
-                    ),
+                *guard = if intentional_stop {
+                    Status::off()
+                } else {
+                    Status {
+                        state: StatusState::ListenerFailed,
+                        port: Some(bound_port),
+                        endpoint_id: Some(eid_task),
+                        path: None,
+                        error: Some(
+                            "the fleet server stopped; restart CashPilotClub to open it again"
+                                .into(),
+                        ),
+                    }
                 };
             }
         });
@@ -319,6 +322,25 @@ impl FleetListener {
     }
 }
 
+impl Drop for FleetListener {
+    fn drop(&mut self) {
+        self.closed.store(true, Ordering::Release);
+        if let Some(tx) = self.shutdown_tx.take() {
+            let _ = tx.send(true);
+        }
+    }
+}
+
+fn log_fleet_port_open(writer: &mut impl io::Write, bound_addr: SocketAddr, eid: &str) {
+    let _ = writeln!(
+        writer,
+        "Fleet port open: https://{}:{} (TLS 1.3). This UI's key (CASHPILOT_UI_KEY): {}",
+        bound_addr.ip(),
+        bound_addr.port(),
+        eid
+    );
+}
+
 fn status_from_identity_error(port: u16, err: IdentityError) -> Status {
     match err {
         IdentityError::BrokenKey { path, detail } => Status {
@@ -356,5 +378,37 @@ fn status_from_identity_error(port: u16, err: IdentityError) -> Status {
             path: Some(path.display().to_string()),
             error: Some(source.to_string()),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::Ipv4Addr;
+
+    struct BrokenPipeWriter;
+
+    impl io::Write for BrokenPipeWriter {
+        fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+            Err(io::Error::from(io::ErrorKind::BrokenPipe))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::from(io::ErrorKind::BrokenPipe))
+        }
+    }
+
+    #[test]
+    fn log_fleet_port_open_ignores_broken_pipe_without_panicking() {
+        let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 8443);
+        let eid = "a".repeat(64);
+        let mut broken = BrokenPipeWriter;
+        log_fleet_port_open(&mut broken, addr, &eid);
+
+        let mut buf = Vec::new();
+        log_fleet_port_open(&mut buf, addr, &eid);
+        let line = String::from_utf8(buf).unwrap();
+        assert!(line.contains("https://127.0.0.1:8443 (TLS 1.3)"));
+        assert!(line.contains(&eid));
     }
 }

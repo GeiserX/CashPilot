@@ -1,8 +1,9 @@
+#[cfg(unix)]
+use std::sync::Arc;
 use std::{
     fs,
     net::{IpAddr, Ipv4Addr},
     path::PathBuf,
-    sync::Arc,
     sync::atomic::AtomicBool,
 };
 
@@ -19,17 +20,23 @@ use cashpilot_fleet_tls::{
     listener::{FleetListener, handle_fleet_request},
     parse_endpoint_id, short_id,
 };
+#[cfg(unix)]
 #[allow(deprecated)]
 use rustls::crypto::ring::default_provider;
+#[cfg(unix)]
 use rustls::{
     ClientConfig, DigitallySignedStruct, SignatureScheme,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-    pki_types::{CertificateDer, ServerName, UnixTime, pem::PemObject},
+    pki_types::{ServerName, UnixTime},
     version::TLS13,
 };
+use rustls_pki_types::{CertificateDer, pem::PemObject};
 use serde_json::json;
+#[cfg(unix)]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+#[cfg(unix)]
 use tokio::net::TcpStream;
+#[cfg(unix)]
 use tokio_rustls::TlsConnector;
 
 fn py3x_fixture_dir() -> PathBuf {
@@ -154,11 +161,19 @@ fn reads_real_python_3x_identity_and_chain_byte_compatibly() {
             fs::Permissions::from_mode(0o600),
         )
         .unwrap();
+        let ident = load_identity(tmp.path()).expect("load 3.x identity");
+        assert_eq!(ident.endpoint_id(), expected_eid);
+        assert_eq!(short_id(&ident.endpoint_id()).len(), 10);
     }
-
-    let ident = load_identity(tmp.path()).expect("load 3.x identity");
-    assert_eq!(ident.endpoint_id(), expected_eid);
-    assert_eq!(short_id(&ident.endpoint_id()).len(), 10);
+    #[cfg(not(unix))]
+    {
+        let err = load_identity(tmp.path()).unwrap_err();
+        assert!(
+            matches!(err, IdentityError::LooseKey { .. }),
+            "non-Unix must refuse existing identity without private ACL enforcement: {err:?}"
+        );
+        assert_eq!(short_id(&expected_eid).len(), 10);
+    }
 
     // Existing valid 3.x leaf & chain must be kept untouched.
     assert_eq!(
@@ -181,6 +196,7 @@ fn reads_real_python_3x_identity_and_chain_byte_compatibly() {
     assert!(verify_pinned_chain(&certs, |k| k == &wrong_pin).is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn identity_created_once_persists_and_broken_key_is_never_replaced() {
     let tmp = tempfile::tempdir().unwrap();
@@ -192,7 +208,6 @@ fn identity_created_once_persists_and_broken_key_is_never_replaced() {
     let bad_dir = tempfile::tempdir().unwrap();
     let bad_path = bad_dir.path().join(IDENTITY_KEY_FILE);
     fs::write(&bad_path, b"not a pem key\n").unwrap();
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&bad_path, fs::Permissions::from_mode(0o600)).unwrap();
@@ -202,11 +217,40 @@ fn identity_created_once_persists_and_broken_key_is_never_replaced() {
     assert_eq!(fs::read(&bad_path).unwrap(), b"not a pem key\n");
 }
 
+#[cfg(not(unix))]
+#[tokio::test]
+async fn non_unix_refuses_before_minting_and_keeps_listener_nonfatal() {
+    let tmp = tempfile::tempdir().unwrap();
+    let err = load_identity(tmp.path()).unwrap_err();
+    assert!(
+        matches!(err, IdentityError::LooseKey { .. }),
+        "expected LooseKey on non-Unix, got {err:?}"
+    );
+    assert!(!tmp.path().join(IDENTITY_KEY_FILE).exists());
+    assert!(!tmp.path().join(TLS_KEY_FILE).exists());
+    assert!(!tmp.path().join(TLS_CHAIN_FILE).exists());
+
+    // FleetListener::start records LooseKey without taking down the dashboard.
+    let listener = FleetListener::start(
+        tmp.path(),
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        Some(0),
+        Some(8080),
+        Router::new(),
+    )
+    .await;
+    assert_eq!(listener.status().state, StatusState::LooseKey);
+    assert!(listener.bound_addr().is_none());
+    assert!(!tmp.path().join(IDENTITY_KEY_FILE).exists());
+}
+
+#[cfg(unix)]
 #[derive(Debug)]
 struct PinnedVerifier {
     expected_pin: [u8; 32],
 }
 
+#[cfg(unix)]
 impl ServerCertVerifier for PinnedVerifier {
     fn verify_server_cert(
         &self,
@@ -251,7 +295,7 @@ impl ServerCertVerifier for PinnedVerifier {
 }
 
 #[tokio::test]
-async fn listener_speaks_tls13_verifies_pin_and_filters_routes() {
+async fn listener_off_conflict_and_route_filter_work_on_all_platforms() {
     let tmp = tempfile::tempdir().unwrap();
     let app = Router::new()
         .route(
@@ -284,6 +328,62 @@ async fn listener_speaks_tls13_verifies_pin_and_filters_routes() {
     )
     .await;
     assert_eq!(conflict.status().state, StatusState::ListenerFailed);
+
+    // Route filter unit checks: raw percent-encoded path and GET are rejected with 404; closed returns 503.
+    let open = AtomicBool::new(false);
+    let encoded = handle_fleet_request(
+        app.clone(),
+        &open,
+        Request::builder()
+            .method(Method::POST)
+            .uri("/api/workers/%68eartbeat")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(encoded.status(), StatusCode::NOT_FOUND);
+
+    let get_hb = handle_fleet_request(
+        app.clone(),
+        &open,
+        Request::builder()
+            .method(Method::GET)
+            .uri("/api/workers/heartbeat")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(get_hb.status(), StatusCode::NOT_FOUND);
+
+    let closed = AtomicBool::new(true);
+    let closed_resp = handle_fleet_request(
+        app,
+        &closed,
+        Request::builder()
+            .method(Method::POST)
+            .uri("/api/workers/heartbeat")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(closed_resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body = to_bytes(closed_resp.into_body(), 4096).await.unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("The fleet port is closed"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn listener_speaks_tls13_verifies_pin_and_filters_routes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = Router::new()
+        .route(
+            "/api/workers/heartbeat",
+            post(|| async { Json(json!({"status": "ok"})) }),
+        )
+        .route(
+            "/api/workers/earnings-import",
+            post(|| async { Json(json!({"imported": 1})) }),
+        );
 
     // Real TLS 1.3 listener on ephemeral port.
     let mut listener = FleetListener::start(
@@ -330,51 +430,117 @@ async fn listener_speaks_tls13_verifies_pin_and_filters_routes() {
         "unexpected body: {text}"
     );
 
-    // Route filter unit checks: raw percent-encoded path and GET are rejected with 404; closed returns 503.
-    let open = AtomicBool::new(false);
-    let encoded = handle_fleet_request(
-        app.clone(),
-        &open,
-        Request::builder()
-            .method(Method::POST)
-            .uri("/api/workers/%68eartbeat")
-            .body(Body::empty())
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(encoded.status(), StatusCode::NOT_FOUND);
-
-    let get_hb = handle_fleet_request(
-        app.clone(),
-        &open,
-        Request::builder()
-            .method(Method::GET)
-            .uri("/api/workers/heartbeat")
-            .body(Body::empty())
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(get_hb.status(), StatusCode::NOT_FOUND);
-
-    let closed = AtomicBool::new(true);
-    let closed_resp = handle_fleet_request(
-        app,
-        &closed,
-        Request::builder()
-            .method(Method::POST)
-            .uri("/api/workers/heartbeat")
-            .body(Body::empty())
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(closed_resp.status(), StatusCode::SERVICE_UNAVAILABLE);
-    let body = to_bytes(closed_resp.into_body(), 4096).await.unwrap();
-    assert!(String::from_utf8_lossy(&body).contains("The fleet port is closed"));
-
     listener.stop().await;
+    assert_eq!(
+        listener.status().state,
+        StatusState::Off,
+        "intentional stop must report Off, not ListenerFailed"
+    );
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn dropping_listener_without_stop_releases_port_and_closes_existing_connection() {
+    use std::time::Duration;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let app = Router::new().route(
+        "/api/workers/heartbeat",
+        post(|| async { Json(json!({"status": "ok"})) }),
+    );
+    let listener = FleetListener::start(
+        tmp.path(),
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        Some(0),
+        Some(8080),
+        app,
+    )
+    .await;
+    let status = listener.status();
+    assert_eq!(status.state, StatusState::Running);
+    let pin = parse_endpoint_id(&status.endpoint_id.unwrap()).unwrap();
+    let addr = listener.bound_addr().unwrap();
+
+    #[allow(deprecated)]
+    let provider = Arc::new(default_provider());
+    let client_cfg = ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&TLS13])
+        .unwrap()
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(PinnedVerifier { expected_pin: pin }))
+        .with_no_client_auth();
+    let connector = TlsConnector::from(Arc::new(client_cfg));
+    let stream = TcpStream::connect(addr).await.unwrap();
+    let mut tls = connector
+        .connect(ServerName::try_from("localhost").unwrap(), stream)
+        .await
+        .unwrap();
+
+    // First request on keep-alive connection succeeds.
+    tls.write_all(
+        b"POST /api/workers/heartbeat HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n",
+    )
+    .await
+    .unwrap();
+    let mut first_buf = [0u8; 512];
+    let n = tokio::time::timeout(Duration::from_secs(2), tls.read(&mut first_buf))
+        .await
+        .expect("first response timeout")
+        .unwrap();
+    let first_text = String::from_utf8_lossy(&first_buf[..n]);
+    assert!(
+        first_text.starts_with("HTTP/1.1 200 OK"),
+        "unexpected first response: {first_text}"
+    );
+
+    // Drop listener handle without calling stop().
+    drop(listener);
+
+    // Existing keep-alive connection must immediately get 503 with Connection: close.
+    tls.write_all(
+        b"POST /api/workers/heartbeat HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n",
+    )
+    .await
+    .unwrap();
+    let mut second_resp = Vec::new();
+    tokio::time::timeout(Duration::from_secs(2), tls.read_to_end(&mut second_resp))
+        .await
+        .expect("closed connection should finish after 503")
+        .unwrap();
+    let second_text = String::from_utf8_lossy(&second_resp);
+    assert!(
+        second_text.starts_with("HTTP/1.1 503 Service Unavailable"),
+        "expected 503 on existing connection after drop, got: {second_text}"
+    );
+    assert!(
+        second_text.contains("The fleet port is closed"),
+        "expected closed detail, got: {second_text}"
+    );
+    assert!(
+        second_text
+            .to_ascii_lowercase()
+            .contains("connection: close"),
+        "expected Connection: close header, got: {second_text}"
+    );
+
+    // Listening socket must be released promptly once the accept task observes channel closure.
+    let mut rebound = false;
+    for _ in 0..100 {
+        if tokio::net::TcpListener::bind(addr).await.is_ok() {
+            rebound = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        rebound,
+        "dropping FleetListener without stop() must release the bound TCP port {addr}"
+    );
+}
+
+#[cfg(unix)]
 #[test]
+#[ignore = "requires provisioned Python 3 with cryptography (run in CI step)"]
 fn rust_written_identity_and_chain_are_accepted_by_python_3x() {
     let tmp = tempfile::tempdir().unwrap();
     let ident = load_identity(tmp.path()).expect("create Rust identity");
@@ -385,8 +551,8 @@ fn rust_written_identity_and_chain_are_accepted_by_python_3x() {
         .canonicalize()
         .unwrap();
 
-    // Run real Python 3.x app/fleet_tls.py against the Rust-written files.
-    // Uses `uv run --with cryptography python3` when available, falling back to `python3`.
+    // Run real Python 3.x app/fleet_tls.py against the Rust-written files using the
+    // provisioned interpreter in CASHPILOT_PYTHON (or python3 for local dev).
     let script = r#"
 import sys
 from pathlib import Path
@@ -407,31 +573,14 @@ pin = fleet_tls.parse_endpoint_id(expected_eid)
 assert fleet_tls.verify_pinned_chain(der, {pin}) == expected_eid
 "#;
 
-    let output = std::process::Command::new("uv")
-        .args([
-            "run",
-            "--no-project",
-            "--with",
-            "cryptography",
-            "python3",
-            "-c",
-            script,
-        ])
+    let python = std::env::var_os("CASHPILOT_PYTHON").unwrap_or_else(|| "python3".into());
+    let output = std::process::Command::new(&python)
+        .args(["-c", script])
         .arg(tmp.path())
         .arg(&expected_eid)
         .env("PYTHONPATH", &repo_root)
-        .output();
-
-    let output = match output {
-        Ok(out) => out,
-        Err(_) => std::process::Command::new("python3")
-            .args(["-c", script])
-            .arg(tmp.path())
-            .arg(&expected_eid)
-            .env("PYTHONPATH", &repo_root)
-            .output()
-            .expect("run python3"),
-    };
+        .output()
+        .unwrap_or_else(|e| panic!("failed to run Python interpreter {:?}: {e}", python));
     assert!(
         output.status.success(),
         "Python 3.x fleet_tls.py rejected Rust-written files:\nstdout: {}\nstderr: {}",
@@ -442,20 +591,19 @@ assert fleet_tls.verify_pinned_chain(der, {pin}) == expected_eid
 
 #[test]
 fn certs_match_3x_not_after_and_sha1_ski_aki() {
+    use cashpilot_fleet_tls::cert::{build_identity_cert, build_leaf_cert};
+    use rcgen::{KeyPair, PKCS_ECDSA_P256_SHA256, PKCS_ED25519};
     use ring::digest::{SHA1_FOR_LEGACY_USE_ONLY, digest};
     use x509_parser::prelude::{FromDer, ParsedExtension, X509Certificate};
 
-    let dir = tempfile::tempdir().unwrap();
-    let ident = load_identity(dir.path()).unwrap();
-    let chain_file = std::fs::File::open(&ident.tls_chain_path).unwrap();
-    let certs: Vec<Vec<u8>> =
-        CertificateDer::pem_reader_iter(&mut std::io::BufReader::new(chain_file))
-            .map(|r| r.unwrap().as_ref().to_vec())
-            .collect();
-    assert_eq!(certs.len(), 2);
+    let ident_key = KeyPair::generate_for(&PKCS_ED25519).unwrap();
+    let raw_pub: [u8; 32] = ident_key.public_key_raw().try_into().unwrap();
+    let ident_cert = build_identity_cert(&ident_key).unwrap();
+    let leaf_key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
+    let leaf_cert = build_leaf_cert(&ident_key, &ident_cert, &leaf_key).unwrap();
 
-    let (_, leaf) = X509Certificate::from_der(&certs[0]).unwrap();
-    let (_, ca) = X509Certificate::from_der(&certs[1]).unwrap();
+    let (_, leaf) = X509Certificate::from_der(leaf_cert.der()).unwrap();
+    let (_, ca) = X509Certificate::from_der(ident_cert.der()).unwrap();
 
     // Finding 7: notAfter is 9999-12-31T23:59:59Z on both certs.
     for cert in [&leaf, &ca] {
@@ -469,7 +617,7 @@ fn certs_match_3x_not_after_and_sha1_ski_aki() {
     }
 
     // Finding 7: SKI/AKI use SHA-1 of the subjectPublicKey bit string.
-    let expected_ca_ski = digest(&SHA1_FOR_LEGACY_USE_ONLY, ident.raw_public_key());
+    let expected_ca_ski = digest(&SHA1_FOR_LEGACY_USE_ONLY, &raw_pub);
     let ca_ski = ca
         .extensions()
         .iter()
@@ -541,6 +689,7 @@ fn verify_pinned_chain_rejects_forged_leaf_bad_self_sig_and_non_p256_leaf() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn listener_refuses_tls12_client_hello() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -590,6 +739,7 @@ async fn listener_refuses_tls12_client_hello() {
     listener.stop().await;
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn listener_closes_idle_tcp_connection_after_handshake_timeout() {
     use std::time::Duration;
