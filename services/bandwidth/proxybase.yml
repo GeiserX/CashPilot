@@ -22,7 +22,7 @@ referral:
 docker:
   # Index digest of tag v2.0.3 (their v2.0.x tags re-package the same client, which
   # still reports itself as 1.0.4 — verified against ghcr 2026-08-19).
-  image: "ghcr.io/proxybaseorg/peer-cli@sha256:b78dda3969019eb9e0d3ba0aeba0929148337898b00d99cf780f4d8c99b31b0e"
+  image: "ghcr.io/proxybaseorg/peer-cli:v2.0.3@sha256:b78dda3969019eb9e0d3ba0aeba0929148337898b00d99cf780f4d8c99b31b0e"
   platforms: [linux/amd64, linux/arm64, linux/arm/v7]
   resources:
     mem_limit: "128m"

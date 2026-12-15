@@ -3994,7 +3994,9 @@ def catalog_image_matches(slug: str, image: str) -> bool:
 
     Same repository, and the same tag and digest wherever the catalog pins one:
     an untagged catalog image (``storjlabs/storagenode``) accepts any tag of that
-    repository, a pinned one only itself. Any build in ``image_by_arch`` counts.
+    repository. Older UIs can omit a tag when they supply the identical
+    catalog digest. Explicit tags must still agree with a tagged pin.
+    Any build in ``image_by_arch`` counts.
     """
     docker_conf = ((get_service(slug) if get_service is not None else None) or {}).get("docker") or {}
     candidates = [docker_conf.get("image")] + list((docker_conf.get("image_by_arch") or {}).values())
@@ -4003,7 +4005,9 @@ def catalog_image_matches(slug: str, image: str) -> bool:
         if not isinstance(candidate, str) or not candidate.strip():
             continue
         c_repo, c_tag, c_digest = _split_image(candidate)
-        if repo == c_repo and (not c_tag or tag == c_tag) and (not c_digest or digest == c_digest):
+        if repo != c_repo or (c_digest and digest != c_digest):
+            continue
+        if not c_tag or tag == c_tag or (not tag and c_digest and not image.partition("@")[0].endswith(":")):
             return True
     return False
 

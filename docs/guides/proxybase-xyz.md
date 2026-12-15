@@ -65,7 +65,7 @@ To resell external SOCKS5 proxies alongside your own bandwidth, run the containe
 
 ```bash
 docker run --rm -v proxybase-data:/home/proxybase/.proxybase \
-  ghcr.io/proxybasehq/proxybase-cli@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268 \
+  ghcr.io/proxybasehq/proxybase-cli:proxybase-cli-v0.1.60@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268 \
   proxybase-cli seller start --foreground \
   --upstream proxy-host:1080 --upstream-user user --upstream-pass pass
 ```
@@ -74,7 +74,7 @@ This saves the upstream config to the volume. Subsequent starts without `--upstr
 
 ## Docker Configuration
 
-- **Image:** `ghcr.io/proxybasehq/proxybase-cli@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268` (digest-pinned; the catalog entry is authoritative if they ever differ)
+- **Image:** `ghcr.io/proxybasehq/proxybase-cli:proxybase-cli-v0.1.60@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268` (digest-pinned; the catalog entry is authoritative if they ever differ)
 - **Platforms:** linux/amd64, linux/arm64
 
 ### Environment Variables
@@ -98,15 +98,15 @@ Payouts are managed via the CLI:
 ```bash
 # Check your seller credit balance
 docker run --rm -v proxybase-data:/home/proxybase/.proxybase \
-  ghcr.io/proxybasehq/proxybase-cli@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268 proxybase-cli seller status
+  ghcr.io/proxybasehq/proxybase-cli:proxybase-cli-v0.1.60@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268 proxybase-cli seller status
 
 # Lock earnings for payout (amount in microcredits, tempo_address = your Tempo wallet)
 docker run --rm -v proxybase-data:/home/proxybase/.proxybase \
-  ghcr.io/proxybasehq/proxybase-cli@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268 proxybase-cli seller payout create --amount 1000000 --tempo-address <your-tempo-address>
+  ghcr.io/proxybasehq/proxybase-cli:proxybase-cli-v0.1.60@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268 proxybase-cli seller payout create --amount 1000000 --tempo-address <your-tempo-address>
 
 # List payout history
 docker run --rm -v proxybase-data:/home/proxybase/.proxybase \
-  ghcr.io/proxybasehq/proxybase-cli@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268 proxybase-cli seller payout list
+  ghcr.io/proxybasehq/proxybase-cli:proxybase-cli-v0.1.60@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268 proxybase-cli seller payout list
 ```
 
 Payments settle in USDC on Tempo via the Machine Payments Protocol (MPP). Minimum payout is $1. Tempo is an EVM chain, so any EVM address whose key you hold, such as a MetaMask one, receives the USDC with nothing to sign. Add the Tempo network to the wallet to see it.
@@ -119,7 +119,7 @@ The entrypoint creates a default `seller_config.json` on first run. If you see t
 
 ```bash
 docker run --rm -v proxybase-data:/home/proxybase/.proxybase \
-  --entrypoint /bin/bash ghcr.io/proxybasehq/proxybase-cli@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268 \
+  --entrypoint /bin/bash ghcr.io/proxybasehq/proxybase-cli:proxybase-cli-v0.1.60@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268 \
   -c 'echo "{\"upstream_proxies\":[],\"no_direct\":false}" > /home/proxybase/.proxybase/seller_config.json && chown proxybase:proxybase /home/proxybase/.proxybase/seller_config.json'
 ```
 
