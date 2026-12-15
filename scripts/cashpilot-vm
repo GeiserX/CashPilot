@@ -2996,9 +2996,13 @@ guest_run() {
         # A stop that came after the read above found no QEMU yet: it said
         # down first, so this read sees it, and the QEMU goes.
         if [ "$(desired_read)" = down ]; then
-          if _daemonize_kill_and_wait "$pid"; then
-            [ "$pid" != "$child_pid" ] || wait "$child_pid" 2>/dev/null || true
+          # qemu.pid goes only once the QEMU is confirmed gone: it names a
+          # survivor, so no second QEMU starts beside it.
+          if ! _daemonize_kill_and_wait "$pid"; then
+            exec {launch_fd}>&-
+            die "the guest was stopped while it started, but its QEMU did not exit"
           fi
+          [ "$pid" != "$child_pid" ] || wait "$child_pid" 2>/dev/null || true
           rm -f "$RUN_DIR/qemu.pid"
           exec {launch_fd}>&-
           die "the guest was stopped while it started, so it is stopped again"
@@ -3011,9 +3015,11 @@ guest_run() {
     done
     # A QEMU with no PID file by now goes: nothing else would know it is
     # the guest's start. setsid and `ip netns exec` exec it, so child_pid is QEMU.
-    if _daemonize_kill_and_wait "$child_pid"; then
-      wait "$child_pid" 2>/dev/null || true
+    if ! _daemonize_kill_and_wait "$child_pid"; then
+      exec {launch_fd}>&-
+      die "QEMU did not start and did not exit: $(tail -n 3 "$STATE/qemu.log" 2>/dev/null)"
     fi
+    wait "$child_pid" 2>/dev/null || true
     rm -f "$RUN_DIR/qemu.pid"
     exec {launch_fd}>&-
     die "QEMU did not start: $(tail -n 3 "$STATE/qemu.log" 2>/dev/null)"

@@ -11679,8 +11679,8 @@ setsid() {
   echo "$qpid" >"$T/qemu_bg_pid"
   echo a_launching >"$T/main.fifo"
   read -r -t 30 _ <"$T/a.fifo" || true
-  echo "$qpid" >"$RUN_DIR/qemu.pid"
   echo "$qpid" >"$T/qemu_visible"
+  echo "$qpid" >"$RUN_DIR/qemu.pid"
   # Keep the polled process itself alive as QEMU; it must NOT inherit launch.lock.
   exec sleep 30
 }
@@ -11835,8 +11835,15 @@ guest_qemu_pids() { return 0; }
 if [ "$CASE" = timeout-exits ]; then
   guest_pid() { return 1; }
 else
+  # sleep() is a no-op here, so wait (bounded) for the stand-in to publish
+  # qemu.pid; the Stop path, not the timeout path, must answer.
   guest_pid() {
-    [ -f "$RUN_DIR/qemu.pid" ] || return 1
+    local n
+    for ((n = 0; n < 200; n++)); do
+      [ -s "$RUN_DIR/qemu.pid" ] && break
+      command sleep 0.05
+    done
+    [ -s "$RUN_DIR/qemu.pid" ] || return 1
     cat "$RUN_DIR/qemu.pid"
   }
 fi
@@ -11881,6 +11888,7 @@ echo "a_rc=$rc" >"$T/a_rc"
     [ -n "$qpid" ] && builtin kill -0 "$qpid" 2>/dev/null && echo "QEMU_ALIVE_AFTER=yes" || echo "QEMU_ALIVE_AFTER=no"
     [ -f "$RUN_DIR/qemu.pid" ] && echo "PIDFILE_AFTER=present" || echo "PIDFILE_AFTER=absent"
     flock -n "$RUN_DIR/launch.lock" true && echo "LAUNCH_LOCK_AFTER=free" || echo "LAUNCH_LOCK_AFTER=held"
+    grep -q "stopped while it started" "$T/err_a" && echo "STOP_PATH=yes" || echo "STOP_PATH=no"
     trap - EXIT
     ;;
   timeout-stuck|stop-stuck)
@@ -11891,8 +11899,15 @@ guest_qemu_pids() { return 0; }
 if [ "$CASE" = timeout-stuck ]; then
   guest_pid() { return 1; }
 else
+  # sleep() is a no-op here, so wait (bounded) for the stand-in to publish
+  # qemu.pid; the Stop path, not the timeout path, must answer.
   guest_pid() {
-    [ -f "$RUN_DIR/qemu.pid" ] || return 1
+    local n
+    for ((n = 0; n < 200; n++)); do
+      [ -s "$RUN_DIR/qemu.pid" ] && break
+      command sleep 0.05
+    done
+    [ -s "$RUN_DIR/qemu.pid" ] || return 1
     cat "$RUN_DIR/qemu.pid"
   }
 fi
@@ -11929,6 +11944,7 @@ echo "b_rc=$rc" >"$T/b_rc"
     cat "$T/b_rc"
     [ -f "$T/second" ] && echo "SECOND_LAUNCH=yes" || echo "SECOND_LAUNCH=no"
     [ -f "$RUN_DIR/qemu.pid" ] && echo "PIDFILE_AFTER=present" || echo "PIDFILE_AFTER=absent"
+    grep -q "stopped while it started" "$T/err_a" && echo "STOP_PATH=yes" || echo "STOP_PATH=no"
     builtin kill -9 "$qpid" 2>/dev/null || true
     trap - EXIT
     ;;
@@ -11942,6 +11958,17 @@ esac
             "QEMU_ALIVE_AFTER=no",
             "PIDFILE_AFTER=absent",
             "LAUNCH_LOCK_AFTER=free",
+            f"STOP_PATH={'yes' if case == 'stop-exits' else 'no'}",
+        ], out
+    elif case == "stop-stuck":
+        # The surviving QEMU keeps the PID file that names it, so a second
+        # launcher sees the guest running and starts nothing beside it.
+        assert out == [
+            "a_rc=1",
+            "b_rc=0",
+            "SECOND_LAUNCH=no",
+            "PIDFILE_AFTER=present",
+            "STOP_PATH=yes",
         ], out
     else:
         assert out == [
@@ -11949,4 +11976,5 @@ esac
             "b_rc=1",
             "SECOND_LAUNCH=no",
             "PIDFILE_AFTER=absent",
+            "STOP_PATH=no",
         ], out
