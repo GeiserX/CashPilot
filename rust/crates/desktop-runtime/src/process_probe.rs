@@ -1002,11 +1002,21 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
             reason: format!("malformed /proc/{pid}/stat"),
         };
     };
-    let Some(start_ticks) = after_comm
-        .split_whitespace()
-        .nth(19)
-        .and_then(|s| s.parse::<i64>().ok())
-    else {
+    let mut stat_fields = after_comm.split_whitespace();
+    let Some(state) = stat_fields.next() else {
+        return LiveProcessProbe::Unreadable {
+            exe_hint: None,
+            create_time_ms: None,
+            reason: format!("missing state in /proc/{pid}/stat"),
+        };
+    };
+    // A zombie (`Z`) or dead (`X`/`x`) process has already exited; `/proc/<pid>` remains
+    // until reaped and `readlink /proc/<pid>/exe` returns ENOENT, which would otherwise
+    // keep `wait_for_verified_pid_exit` spinning until timeout.
+    if matches!(state, "Z" | "X" | "x") {
+        return LiveProcessProbe::NotFound;
+    }
+    let Some(start_ticks) = stat_fields.nth(18).and_then(|s| s.parse::<i64>().ok()) else {
         return LiveProcessProbe::Unreadable {
             exe_hint: None,
             create_time_ms: None,
