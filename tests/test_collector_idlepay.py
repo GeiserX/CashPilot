@@ -163,10 +163,16 @@ async def test_login_and_overview_send_origin_and_referer_headers(read):
 
 
 @pytest.mark.asyncio
-async def test_a_session_rejected_after_login_is_an_auth_error(read):
-    result, _ = await read(_dashboard(overview_status=401))
+@pytest.mark.parametrize("status", [401, 403])
+async def test_a_refused_overview_after_login_is_not_an_auth_error(read, status):
+    result, requests = await read(_dashboard(overview_status=status))
 
-    assert result.error_kind == base.KIND_AUTH
+    assert result.balance == 0.0
+    assert result.error == f"IdlePay refused the balance request (HTTP {status})"
+    assert result.error_kind != base.KIND_AUTH
+    assert result.error_kind == base.KIND_SHAPE
+    assert credential_test.classify(result.error, result.error_kind) != credential_test.BAD_CREDENTIALS
+    assert [r.url.path for r in requests] == ["/auth/login", "/api/auth/login", "/api/overview"]
 
 
 @pytest.mark.asyncio

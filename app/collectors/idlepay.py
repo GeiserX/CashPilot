@@ -133,7 +133,12 @@ class IdlePayCollector(BaseCollector):
                 )
             )
             if resp.status_code in (401, 403):
-                return self._auth_error("IdlePay rejected the session — check the email and password in Settings")
+                return EarningsResult(
+                    platform=self.platform,
+                    balance=0.0,
+                    error=f"IdlePay refused the balance request (HTTP {resp.status_code})",
+                    error_kind=base.KIND_SHAPE,
+                )
             resp.raise_for_status()
 
             try:
