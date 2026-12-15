@@ -12,6 +12,7 @@ it from the architecture the worker reports in its heartbeat. The worker is
 untouched: it runs whatever image it is told, so no worker upgrade is needed.
 """
 
+import re
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -40,7 +41,10 @@ def _traffmonetizer_docker() -> dict:
 class TestTheCatalogNamesTheArmBuilds:
     def test_traffmonetizer_declares_a_tag_per_arm_family(self):
         docker = _traffmonetizer_docker()
-        assert docker["image"].startswith("traffmonetizer/cli_v2:latest@sha256:")
+        assert re.fullmatch(
+            r"traffmonetizer/cli_v2:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}@sha256:[0-9a-f]{64}",
+            docker["image"],
+        )
         assert set(docker["image_by_arch"].keys()) == {"arm64", "arm"}
         assert docker["image_by_arch"]["arm64"].startswith("traffmonetizer/cli_v2:arm64v8@sha256:")
         assert docker["image_by_arch"]["arm"].startswith("traffmonetizer/cli_v2:arm32v7@sha256:")
