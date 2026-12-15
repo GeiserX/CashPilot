@@ -10,10 +10,10 @@ fn main() -> std::io::Result<()> {
         "../../../../server/services",
     ];
     for root in roots {
-        println!("cargo:rerun-if-changed={root}");
         if !Path::new(root).is_dir() {
             continue;
         }
+        println!("cargo:rerun-if-changed={root}");
         let catalog = cashpilot_catalog::Catalog::load(root)?;
         for slug in ["proxybase-xyz", "mysterium", "anyone-protocol"] {
             let image = catalog
