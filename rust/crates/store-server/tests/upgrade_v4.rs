@@ -1980,6 +1980,90 @@ fn a22_p0_1_foreign_v0_and_nonempty_user_schemas_rejected_byte_identical_no_key(
     }
 }
 
+/// A22-1 (P3 r1b): Each layout-validation defence must independently reject non-CashPilot DBs:
+/// 1. Correctly typed `earnings` + `config` with no `deployments` or `workers`.
+/// 2. Correctly typed `earnings` + `config` + `deployments` with no `workers`/`workers_new`
+///    (caught ONLY by the required-tables check).
+/// 3. All four required tables present with wrong column types / missing PK or NOT NULL
+///    (caught ONLY by the column-type check).
+#[test]
+fn a22_p0_1_layout_defences_each_reject_independently() {
+    let cases = [
+        (
+            "typed_earnings_config_without_deployments_or_workers",
+            "PRAGMA journal_mode=DELETE;
+             CREATE TABLE earnings (
+                 id INTEGER PRIMARY KEY,
+                 platform TEXT NOT NULL,
+                 balance REAL NOT NULL,
+                 currency TEXT NOT NULL,
+                 date TEXT NOT NULL,
+                 created_at TEXT
+             );
+             CREATE TABLE config (
+                 key TEXT PRIMARY KEY,
+                 value TEXT NOT NULL
+             );",
+        ),
+        (
+            "typed_earnings_config_deployments_without_workers",
+            "PRAGMA journal_mode=DELETE;
+             CREATE TABLE earnings (
+                 id INTEGER PRIMARY KEY,
+                 platform TEXT NOT NULL,
+                 balance REAL NOT NULL,
+                 currency TEXT NOT NULL,
+                 date TEXT NOT NULL,
+                 created_at TEXT
+             );
+             CREATE TABLE config (
+                 key TEXT PRIMARY KEY,
+                 value TEXT NOT NULL
+             );
+             CREATE TABLE deployments (
+                 slug TEXT PRIMARY KEY,
+                 container_id TEXT,
+                 status TEXT
+             );",
+        ),
+        (
+            "all_four_tables_with_wrong_column_types",
+            "PRAGMA journal_mode=DELETE;
+             CREATE TABLE earnings (id INTEGER, platform TEXT, balance REAL, currency TEXT, date TEXT, created_at TEXT);
+             CREATE TABLE config (key TEXT, value TEXT);
+             CREATE TABLE deployments (slug TEXT, container_id TEXT, status TEXT);
+             CREATE TABLE workers (id INTEGER, name TEXT, url TEXT);",
+        ),
+    ];
+
+    for (label, ddl) in cases {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join(SERVER_DB_FILENAME);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(ddl).unwrap();
+        }
+        let before_bytes = fs::read(&db_path).unwrap();
+        let err = ServerStore::open(dir.path(), OpenOptions::default()).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                StoreError::Migration(MigrationError::IncompatibleSchema(_))
+            ),
+            "{label}: expected IncompatibleSchema, got {err:?}"
+        );
+        assert_eq!(
+            fs::read(&db_path).unwrap(),
+            before_bytes,
+            "{label}: rejected DB must stay byte-identical"
+        );
+        assert!(
+            !dir.path().join(".fernet_key").exists(),
+            "{label}: must not mint .fernet_key"
+        );
+    }
+}
+
 /// A22-3 (P1): Substituting a different database between `upgrade_schema` and `finish_open`
 /// must be rejected on the final handle before any credential writes occur.
 #[test]

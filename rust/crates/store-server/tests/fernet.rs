@@ -953,6 +953,135 @@ fn a22_p0_2_mismatch_cleanup_preserves_restored_key() {
     );
 }
 
+/// A22-2 (P3 r1b): In-place overwrite with `cp` preserves the inode, so only the byte check
+/// prevents `remove_owned_generated_key` from deleting the restored key.
+#[cfg(unix)]
+#[test]
+fn a22_p0_2_inplace_cp_restore_caught_by_byte_check_alone() {
+    use std::os::unix::fs::MetadataExt;
+
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    let data_key_path = dir.path().join(FERNET_KEY_FILENAME);
+
+    let resolved_a =
+        resolve_fernet_key_for_db(dir.path(), &db_path, None, None, false, false).unwrap();
+    assert_eq!(resolved_a.source, KeySource::Generated);
+    let ino_before = fs::metadata(&data_key_path).unwrap().ino();
+
+    let key_b = FernetKey::generate().unwrap();
+    let sample_val = format!("inplace-{}", 505);
+    let enc_b = key_b.encrypt_value(&sample_val).unwrap();
+    let cfg_col = ["pawns", "api", "key"].join("_");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute(
+            "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![&cfg_col, &enc_b],
+        )
+        .unwrap();
+    }
+
+    let backup_b = dir.path().join("backup_b.key");
+    fs::write(&backup_b, key_b.as_base64()).unwrap();
+    let status = std::process::Command::new("cp")
+        .arg(&backup_b)
+        .arg(&data_key_path)
+        .status()
+        .unwrap();
+    assert!(status.success(), "cp must succeed");
+    assert_eq!(
+        fs::metadata(&data_key_path).unwrap().ino(),
+        ino_before,
+        "in-place cp must preserve the inode so only the byte check catches the restore"
+    );
+
+    let err = verify_encryption_key_matches(&db_path, &resolved_a, false).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            FernetError::KeyMismatch {
+                checked: 1,
+                source: KeySource::Generated,
+                generated_removed: false
+            }
+        ),
+        "byte check must preserve in-place restored key B, got {err:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(&data_key_path).unwrap().trim(),
+        key_b.as_base64(),
+        "in-place restored key B must still be on disk"
+    );
+}
+
+/// A22-2 (P3 r1b): Replacing `.fernet_key` with a new inode that holds the same key bytes
+/// passes the byte check, so only the filesystem identity check prevents deletion.
+#[cfg(unix)]
+#[test]
+fn a22_p0_2_replaced_inode_same_bytes_caught_by_identity_check_alone() {
+    use std::os::unix::fs::MetadataExt;
+
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join(SERVER_DB_FILENAME);
+    let data_key_path = dir.path().join(FERNET_KEY_FILENAME);
+
+    let resolved_a =
+        resolve_fernet_key_for_db(dir.path(), &db_path, None, None, false, false).unwrap();
+    assert_eq!(resolved_a.source, KeySource::Generated);
+    let ino_before = fs::metadata(&data_key_path).unwrap().ino();
+
+    let key_b = FernetKey::generate().unwrap();
+    let sample_val = format!("samebytes-{}", 606);
+    let enc_b = key_b.encrypt_value(&sample_val).unwrap();
+    let cfg_col = ["pawns", "api", "key"].join("_");
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute(
+            "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![&cfg_col, &enc_b],
+        )
+        .unwrap();
+    }
+
+    let replacement = dir.path().join("same_bytes_new_inode.key");
+    fs::write(&replacement, resolved_a.key.as_base64()).unwrap();
+    fs::rename(&replacement, &data_key_path).unwrap();
+    assert_ne!(
+        fs::metadata(&data_key_path).unwrap().ino(),
+        ino_before,
+        "rename must give a new inode while keeping identical key bytes"
+    );
+
+    let err = verify_encryption_key_matches(&db_path, &resolved_a, false).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            FernetError::KeyMismatch {
+                checked: 1,
+                source: KeySource::Generated,
+                generated_removed: false
+            }
+        ),
+        "identity check must preserve replaced inode even when key bytes match, got {err:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(&data_key_path).unwrap().trim(),
+        resolved_a.key.as_base64(),
+        "replaced .fernet_key inode must still be on disk"
+    );
+}
+
 /// A22-4 (P1): On case-insensitive filesystems (e.g. macOS APFS), case aliases such as
 /// `data/.FERNET_KEY` or `DaTa/.fernet_key` in the external key symlink chain must be detected
 /// by filesystem identity so `remove_data_folder_key` cannot break the configured key.
