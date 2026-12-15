@@ -38,13 +38,10 @@
 
 Run the [verified Docker install command](https://github.com/GeiserX/CashPilot#quick-start) in Bash. It creates a `cashpilot` folder and starts the app. Run later Compose commands from that folder.
 
-This starts three long-running containers. Before them, a one-shot
-`cashpilot-migrate` runs and exits with code 0 on every `up`, so
-`docker compose ps -a` shows it as `Exited (0)`. That is normal.
+This starts three long-running containers.
 
 | Container | Port | Purpose |
 |-----------|------|---------|
-| **cashpilot-migrate** | none | Runs once and exits. It moves data an older release made onto volumes the socket proxy accepts, and finds nothing to do on a new install |
 | **cashpilot-ui** | 8080, 8443 | Web dashboard, earnings collection, service catalog. 8443 is the [fleet port](fleet.md#the-fleet-port): TLS only, for boxes to report to, never the dashboard |
 | **cashpilot-worker** | 8081 | Docker agent that deploys and monitors service containers |
 | **cashpilot-socket-proxy** | none | Holds the Docker socket and gives the worker a filtered copy ([Security defaults](security-defaults.md)) |

@@ -25,11 +25,7 @@ store, https://github.com/GeiserX/umbrel-app-store.
   versions is a support problem.
 - `cashpilot-socket-proxy` mounts `/var/run/docker.sock` read-only. The worker
   reaches Docker through the proxy's filtered socket (`DOCKER_HOST`).
-  `cashpilot-migrate` mounts the host socket read-write to move volumes and
-  recreate containers before the proxy starts. In CasaOS, it then exits. In
-  Runtipi, it sleeps with the socket still mounted because Runtipi treats an
-  exited service as a stopped app. It runs with no network or added
-  capabilities. `scripts/socket_proxy_policy.py` writes the proxy's policy
+  `scripts/socket_proxy_policy.py` writes the proxy's policy
   into these files along with the shipped compose files.
 - CasaOS interpolates its file twice (on import, then again when Compose loads
   what it saved). So the CasaOS file writes each `$` in the policy as `$$$$`,
