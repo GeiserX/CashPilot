@@ -974,17 +974,13 @@ mod fake {
                     )));
                 }
                 let key = (plan.slug.clone(), inst);
-                let expected_id = opts
-                    .container_id
-                    .as_deref()
-                    .filter(|id| !id.is_empty())
-                    .or_else(|| {
-                        if plan.container_id.is_empty() {
-                            None
-                        } else {
-                            Some(plan.container_id.as_str())
-                        }
-                    });
+                let expected_id = opts.container_id.as_deref().filter(|id| !id.is_empty()).or(
+                    if plan.container_id.is_empty() {
+                        None
+                    } else {
+                        Some(plan.container_id.as_str())
+                    },
+                );
                 if let Some(want_id) = expected_id {
                     match st.containers.get(&key) {
                         Some(live) if live.container_id == want_id => {}
