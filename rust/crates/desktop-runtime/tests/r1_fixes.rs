@@ -2268,6 +2268,53 @@ fn r3_audit_replay_persists_intent_first_and_dedupes_after_crash_before_pending_
 }
 
 #[test]
+fn r3_linux_paths_resolve_explicit_ignore_relative_xdg_unix_backslash_and_reject_unterminated_exec()
+{
+    use cashpilot_desktop_runtime::takeover::{extract_systemd_exec_start, same_path};
+
+    // 1. Relative XDG_DATA_HOME must be ignored on Linux (fall back to HOME/.local/share).
+    let mut env = BTreeMap::new();
+    env.insert("HOME".to_owned(), "/home/alice".to_owned());
+    env.insert("XDG_DATA_HOME".to_owned(), "relative/xdg".to_owned());
+    let resolved = resolve_app_dir_for(TargetOs::Linux, None, &env).unwrap();
+    assert_eq!(
+        resolved,
+        PathBuf::from("/home/alice/.local/share/cashpilot-desktop")
+    );
+
+    // 2. Explicit relative path must be resolved once to an absolute path.
+    let (app_dir, custom) =
+        resolve_app_dir_and_override_for(TargetOs::Linux, Some(Path::new("rel/data")), &env)
+            .unwrap();
+    assert!(app_dir.is_absolute(), "explicit path must be resolved once");
+    assert_eq!(custom.as_deref(), Some(app_dir.as_path()));
+
+    // 3. Unix path comparison must treat backslash as a literal character, not a separator.
+    assert!(
+        !same_path("/opt/a\\b", "/opt/a/b", TargetOs::Linux),
+        "backslash is a literal character on Linux"
+    );
+    assert!(
+        !same_path("/opt/a\\b", "/opt/a/b", TargetOs::MacOs),
+        "backslash is a literal character on macOS"
+    );
+    assert!(same_path(r"C:\Opt\App", "C:/Opt/App", TargetOs::Windows));
+
+    // 4. Unterminated quoted ExecStart must be rejected.
+    let unterminated = "[Service]\nExecStart=\"/opt/cashpilot/cashpilot-desktop --daemon\n";
+    assert_eq!(
+        extract_systemd_exec_start(unterminated),
+        None,
+        "unterminated quoted ExecStart must be rejected"
+    );
+    let terminated = "[Service]\nExecStart=\"/opt/cashpilot/cashpilot-desktop\" --daemon\n";
+    assert_eq!(
+        extract_systemd_exec_start(terminated).as_deref(),
+        Some("/opt/cashpilot/cashpilot-desktop")
+    );
+}
+
+#[test]
 fn r1_m20_systemd_quote_escapes_percent_and_dollar_and_roundtrips() {
     use cashpilot_desktop_runtime::helper::{render_systemd_user_unit, systemd_quote};
     use cashpilot_desktop_runtime::takeover::extract_systemd_exec_start;

@@ -506,8 +506,8 @@ pub fn same_path(a: &str, b: &str, os: TargetOs) -> bool {
     } else {
         (b, false)
     };
-    let ca = clean_path(a_norm);
-    let cb = clean_path(b_norm);
+    let ca = clean_path(a_norm, os);
+    let cb = clean_path(b_norm, os);
     if os == TargetOs::Windows {
         ca.eq_ignore_ascii_case(&cb)
     } else {
@@ -519,9 +519,8 @@ fn path_basename(raw: &str) -> &str {
     raw.rsplit(['/', '\\']).next().unwrap_or(raw)
 }
 
-fn clean_path(raw: &str) -> String {
-    let is_win = raw.contains('\\')
-        || (raw.len() >= 2 && raw.as_bytes()[0].is_ascii_alphabetic() && raw.as_bytes()[1] == b':');
+fn clean_path(raw: &str, os: TargetOs) -> String {
+    let is_win = os == TargetOs::Windows;
     let sep = if is_win { '\\' } else { '/' };
     let mut prefix = String::new();
     let rest = if is_win
@@ -545,7 +544,13 @@ fn clean_path(raw: &str) -> String {
     };
 
     let mut parts: Vec<&str> = Vec::new();
-    for seg in rest.split(['/', '\\']) {
+    let segments: Vec<&str> = if is_win {
+        rest.split(['/', '\\']).collect()
+    } else {
+        // On Unix, backslash is a literal filename character, never a path separator (#10).
+        rest.split('/').collect()
+    };
+    for seg in segments {
         match seg {
             "" | "." => {}
             ".." => {
@@ -1797,16 +1802,18 @@ pub fn extract_systemd_exec_start(unit: &str) -> Option<String> {
                 let mut chars = after_open.chars();
                 while let Some(ch) = chars.next() {
                     if ch == '\\' {
-                        if let Some(next) = chars.next() {
-                            out.push(next);
-                        }
+                        let Some(next) = chars.next() else {
+                            return None;
+                        };
+                        out.push(next);
                     } else if ch == '"' {
                         return Some(unescape_systemd_substitutions(&out));
                     } else {
                         out.push(ch);
                     }
                 }
-                return Some(unescape_systemd_substitutions(&out));
+                // Reject unterminated quoted ExecStart (#10).
+                return None;
             } else if let Some(first) = rest.split_whitespace().next() {
                 return Some(unescape_systemd_substitutions(first));
             }

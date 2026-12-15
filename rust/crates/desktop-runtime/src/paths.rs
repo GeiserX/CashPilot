@@ -86,7 +86,10 @@ pub fn resolve_app_dir_and_override_for(
             .map(PathBuf::from)
     });
 
-    if let Some(chosen) = explicit {
+    if let Some(chosen_raw) = explicit {
+        // Resolve relative explicit paths once against the current working directory
+        // so helper registrations (`--data-dir`) never depend on a service manager's cwd (#10).
+        let chosen = resolve_explicit_path(&chosen_raw)?;
         // Check if `chosen` happens to equal the OS default; if not (or if default cannot be computed),
         // treat it as a custom data dir so registrations carry `--data-dir <chosen>`.
         let mut env_without_override = env.clone();
@@ -106,6 +109,15 @@ pub fn resolve_app_dir_and_override_for(
     Ok((default_dir, None))
 }
 
+fn resolve_explicit_path(p: &Path) -> Result<PathBuf, String> {
+    if is_absolute_any_os(p) {
+        return Ok(p.to_path_buf());
+    }
+    let cwd = std::env::current_dir()
+        .map_err(|e| format!("cannot resolve relative data-dir {}: {e}", p.display()))?;
+    Ok(cwd.join(p))
+}
+
 /// Pure, testable resolver matching Go `internal/config/config.go:727-760`,
 /// extended with `--data-dir` precedence so the helper and uninstaller share
 /// the exact custom folder (including Windows paths with spaces).
@@ -117,12 +129,12 @@ pub fn resolve_app_dir_for(
     if let Some(dir) = cli_data_dir
         && !dir.to_string_lossy().trim().is_empty()
     {
-        return Ok(dir.to_path_buf());
+        return resolve_explicit_path(dir);
     }
     if let Some(override_dir) = env.get(DATA_DIR_ENV)
         && !override_dir.trim().is_empty()
     {
-        return Ok(PathBuf::from(override_dir));
+        return resolve_explicit_path(Path::new(override_dir));
     }
 
     match os {
@@ -153,8 +165,12 @@ pub fn resolve_app_dir_for(
             ))
         }
         TargetOs::Linux => {
+            // Per XDG Base Directory Specification, ignore relative XDG_DATA_HOME values (#10).
             if let Some(xdg) = env.get("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-                return Ok(PathBuf::from(xdg).join(LINUX_APP_DIR));
+                let xdg_path = Path::new(xdg);
+                if xdg_path.is_absolute() {
+                    return Ok(xdg_path.join(LINUX_APP_DIR));
+                }
             }
             let home = env
                 .get("HOME")
