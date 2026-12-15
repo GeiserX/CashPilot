@@ -1331,6 +1331,306 @@ fn r3_stale_done_marker_detects_post_fresh_install_db_and_go_rollback_while_keep
 }
 
 #[test]
+fn r3_unified_lock_and_malformed_client_id_refused_before_stop() {
+    use cashpilot_desktop_runtime::client_id::ClientIdentity;
+    use cashpilot_desktop_runtime::takeover::{
+        CallerRole, Clock, HelperRegistrar, ProcIdentity, ProcProbe, ProcessTable, RewriteResult,
+        StopSignal, TAKEOVER_LOCK_FILE, TakeoverContext, TakeoverState, run as run_takeover,
+    };
+    use cashpilot_desktop_runtime::upgrade::{MIGRATE_LOCK_FILE, UpgradeContext, run_upgrade};
+    use cashpilot_store_desktop::Store;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    assert_eq!(
+        MIGRATE_LOCK_FILE, TAKEOVER_LOCK_FILE,
+        "GUI, daemon, and public run_upgrade must share ONE lock file"
+    );
+
+    let tmp = TempDir::new().unwrap();
+    let app_dir = tmp.path().join("CashPilot");
+    let data_dir = app_dir.join("data");
+    fs::create_dir_all(&data_dir).unwrap();
+    let orig_cfg = r#"{"firstRunComplete":true,"mode":"standalone","timezone":"UTC"}"#;
+    fs::write(app_dir.join("config.json"), orig_cfg).unwrap();
+    let _s = Store::open(&data_dir).unwrap();
+    drop(_s);
+    // Malformed .client_id on a legacy install with NO backup.
+    fs::write(ClientIdentity::file_path(&app_dir), "{not valid json").unwrap();
+
+    let env = BTreeMap::new();
+    let kc = MemKeychain::default();
+    let upg_ctx = UpgradeContext::new(
+        &app_dir,
+        None,
+        &env,
+        &kc,
+        &NoopHelper,
+        "/opt/cashpilot/cashpilot-desktop",
+        "4.0.0",
+        None,
+        false,
+    );
+    let err = run_upgrade(&upg_ctx).unwrap_err();
+    assert!(
+        err.contains(".client_id"),
+        "malformed .client_id must be rejected under lock: {err}"
+    );
+    assert_eq!(
+        fs::read_to_string(app_dir.join("config.json")).unwrap(),
+        orig_cfg,
+        "config.json must not be mutated when .client_id is malformed"
+    );
+
+    struct CountingProcs {
+        signals: AtomicUsize,
+    }
+    impl ProcessTable for CountingProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![4242])
+        }
+        fn probe(&self, _pid: u32) -> ProcProbe {
+            ProcProbe::Alive(ProcIdentity {
+                exe_path: "/opt/cashpilot/cashpilot-desktop".to_owned(),
+                start_time_ms: 100,
+            })
+        }
+        fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
+            self.signals.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+    struct NoopReg;
+    impl HelperRegistrar for NoopReg {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Unchanged)
+        }
+    }
+    struct StaticClock;
+    impl Clock for StaticClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-15T00:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_700_000_000_000
+        }
+        fn sleep(&self, _: Duration) {}
+    }
+
+    let procs = CountingProcs {
+        signals: AtomicUsize::new(0),
+    };
+    let reg = NoopReg;
+    let clock = StaticClock;
+    let ctx = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        &app_dir,
+        None,
+        &env,
+        9010,
+        None,
+        "/opt/cashpilot/cashpilot-desktop",
+        500,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let outcome = run_takeover(&ctx).unwrap();
+    assert_eq!(outcome.state, TakeoverState::Refused);
+    assert_eq!(outcome.reason, "invalid_client_id");
+    assert_eq!(
+        procs.signals.load(Ordering::SeqCst),
+        0,
+        "malformed .client_id must be rejected BEFORE stopping any old helper"
+    );
+}
+
+#[test]
+fn r3_migration_faults_after_config_after_db_before_id_and_during_registration_recover() {
+    use cashpilot_desktop_runtime::client_id::ClientIdentity;
+    use cashpilot_desktop_runtime::config::ENV_PROXIED_ONLY;
+    use cashpilot_desktop_runtime::takeover::{
+        CallerRole, Clock, HelperRegistrar, ProcProbe, ProcessTable, RewriteResult, StopSignal,
+        TakeoverContext, TakeoverState, run as run_takeover,
+    };
+    use cashpilot_desktop_runtime::upgrade::{
+        FaultPoint, MIGRATIONS_LOG_FILE, UpgradeContext, run_upgrade,
+    };
+    use cashpilot_store_desktop::Store;
+    use sha2::{Digest, Sha256};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    let make_legacy = |root: &Path| {
+        let data = root.join("data");
+        fs::create_dir_all(&data).unwrap();
+        let cfg = root.join("config.json");
+        fs::write(
+            &cfg,
+            r#"{"firstRunComplete":true,"mode":"standalone","timezone":"UTC"}"#,
+        )
+        .unwrap();
+        let _s = Store::open(&data).unwrap();
+        drop(_s);
+        let bdir = root.join("backups").join("pre-3.0.0");
+        fs::create_dir_all(&bdir).unwrap();
+        let cfg_bytes = fs::read(&cfg).unwrap();
+        fs::write(bdir.join("config.json"), &cfg_bytes).unwrap();
+        let cfg_hash = format!("{:x}", Sha256::digest(&cfg_bytes));
+        fs::write(
+            bdir.join("manifest.json"),
+            format!(
+                r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
+            ),
+        )
+        .unwrap();
+    };
+
+    let mut env = BTreeMap::new();
+    env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
+
+    // 1. Failure immediately after config.json rename, before DB migration.
+    let tmp1 = TempDir::new().unwrap();
+    let app1 = tmp1.path().join("CashPilot");
+    make_legacy(&app1);
+    let kc1 = MemKeychain::default();
+    let mut ctx1 = UpgradeContext::new(
+        &app1,
+        None,
+        &env,
+        &kc1,
+        &NoopHelper,
+        "/opt/cashpilot/cashpilot-desktop",
+        "4.0.0",
+        None,
+        false,
+    );
+    ctx1.fault = FaultPoint::AfterConfigWrite;
+    assert!(run_upgrade(&ctx1).is_err());
+    assert!(
+        app1.join(".migrations-pending.json").exists(),
+        "migration intent must be recorded before mutation"
+    );
+    ctx1.fault = FaultPoint::None;
+    let out1 = run_upgrade(&ctx1).unwrap();
+    assert!(!out1.client_id.id.is_empty());
+    let log1: Vec<String> =
+        serde_json::from_str(&fs::read_to_string(app1.join(MIGRATIONS_LOG_FILE)).unwrap()).unwrap();
+    assert!(log1.contains(&"config:env-carry-over".to_owned()));
+    assert!(log1.contains(&"identity:uuid-client-id".to_owned()));
+
+    // 2. Failure immediately after DB commit, before .client_id persistence.
+    let tmp2 = TempDir::new().unwrap();
+    let app2 = tmp2.path().join("CashPilot");
+    make_legacy(&app2);
+    let kc2 = MemKeychain::default();
+    let mut ctx2 = UpgradeContext::new(
+        &app2,
+        None,
+        &env,
+        &kc2,
+        &NoopHelper,
+        "/opt/cashpilot/cashpilot-desktop",
+        "4.0.0",
+        None,
+        false,
+    );
+    ctx2.fault = FaultPoint::AfterDbCommit;
+    assert!(run_upgrade(&ctx2).is_err());
+    assert!(
+        !ClientIdentity::file_path(&app2).exists(),
+        "fault must trigger before .client_id persistence"
+    );
+    ctx2.fault = FaultPoint::None;
+    let out2 = run_upgrade(&ctx2).unwrap();
+    assert!(ClientIdentity::file_path(&app2).exists());
+    assert_eq!(
+        ClientIdentity::validate_existing(&app2)
+            .unwrap()
+            .unwrap()
+            .id,
+        out2.client_id.id
+    );
+
+    // 3. Failure during registration rewrite, then clean recovery on retry.
+    let tmp3 = TempDir::new().unwrap();
+    let app3 = tmp3.path().join("CashPilot");
+    make_legacy(&app3);
+    let kc3 = MemKeychain::default();
+
+    struct EmptyProcs;
+    impl ProcessTable for EmptyProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![])
+        }
+        fn probe(&self, _: u32) -> ProcProbe {
+            ProcProbe::Gone
+        }
+        fn signal(&self, _: u32, _: StopSignal) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    struct FlakyRegistrar {
+        fail_next: AtomicBool,
+    }
+    impl HelperRegistrar for FlakyRegistrar {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(Some("/opt/cashpilot/cashpilot-desktop".to_owned()))
+        }
+        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+            if self.fail_next.swap(false, Ordering::SeqCst) {
+                Err("transient registration write error".to_owned())
+            } else {
+                Ok(RewriteResult::Rewritten)
+            }
+        }
+    }
+    struct StaticClock;
+    impl Clock for StaticClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-15T00:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_700_000_000_000
+        }
+        fn sleep(&self, _: Duration) {}
+    }
+
+    let procs = EmptyProcs;
+    let reg = FlakyRegistrar {
+        fail_next: AtomicBool::new(true),
+    };
+    let clock = StaticClock;
+    let ctx3 = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        &app3,
+        None,
+        &env,
+        9011,
+        None,
+        "/opt/cashpilot/cashpilot-desktop",
+        500,
+        &procs,
+        &reg,
+        &kc3,
+        &clock,
+    );
+    let first = run_takeover(&ctx3).unwrap();
+    assert_eq!(first.state, TakeoverState::Refused);
+    assert_eq!(first.reason, "registration_failed");
+
+    let second = run_takeover(&ctx3).unwrap();
+    assert_eq!(second.state, TakeoverState::Done);
+    assert!(second.migrated);
+}
+
+#[test]
 fn r1_m20_systemd_quote_escapes_percent_and_dollar_and_roundtrips() {
     use cashpilot_desktop_runtime::helper::{render_systemd_user_unit, systemd_quote};
     use cashpilot_desktop_runtime::takeover::extract_systemd_exec_start;

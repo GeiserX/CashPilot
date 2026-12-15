@@ -6,9 +6,9 @@
 //!
 //! Never calls `launchctl bootout`, `systemctl stop`, or `schtasks /end`.
 
-use crate::client_id::{ClientIdentity, device_hostname};
-use crate::config::{carry_over_env_into_config, detect_desktop_1x, load_config, save_config};
-use crate::crypto::{load_native_registry_or_empty, write_private_atomic};
+use crate::client_id::ClientIdentity;
+use crate::config::{carry_over_env_into_config, detect_desktop_1x, load_config};
+use crate::crypto::write_private_atomic;
 #[cfg(target_os = "macos")]
 use crate::helper::{DEFAULT_LABEL, try_render_launch_agent_plist_preserving_env};
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -20,12 +20,15 @@ use crate::helper::{
 use crate::helper::{
     HELPER_RECORD_FILE, helper_args, quote_windows_arg, read_helper_record_strict, xml_unescape,
 };
-use crate::keychain::{
-    KeychainBackend, first_ciphertext_sample, preflight_master_key, resolve_master_key_with_sample,
-};
+use crate::keychain::{KeychainBackend, first_ciphertext_sample, preflight_master_key};
 use crate::paths::TargetOs;
 use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
-use crate::upgrade::{BackupState, inspect_pre_300_backup, open_db_readonly_without_sidecars};
+#[cfg(any(test, feature = "fault-injection"))]
+use crate::upgrade::FaultPoint;
+use crate::upgrade::{
+    BackupState, MigrationParams, inspect_pre_300_backup, open_db_readonly_without_sidecars,
+    run_migration_locked,
+};
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -1200,6 +1203,11 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
         }
     }
 
+    // 4b2. Validate any existing `data/.client_id` UNDER the lock before stopping helpers (#54).
+    if let Err(err) = ClientIdentity::validate_existing(ctx.app_dir) {
+        return Ok(Some(refuse(ctx, "invalid_client_id", err, Vec::new())?));
+    }
+
     // 4c. Real free disk space check (Finding 13: fail closed on query error or low space).
     #[cfg(any(test, feature = "fault-injection"))]
     if ctx.fault == TakeoverFault::InsufficientDiskSpace {
@@ -1519,47 +1527,17 @@ fn step_stop_old_helpers(
 }
 
 fn step_migrate(ctx: &TakeoverContext<'_>) -> Result<(), String> {
-    let data_dir = ctx.app_dir.join("data");
-    let db_existed = data_dir.join(DATABASE_NAME).exists();
-
-    // 7a. Carry over config.json (idempotent; only write if changed or absent).
-    let (mut cfg, cfg_existed) = load_config(ctx.app_dir)?;
-    let carry = carry_over_env_into_config(&mut cfg, ctx.env);
-    let had_dead_fields = !cfg.legacy_timezone.is_empty() || cfg.legacy_auto_update;
-    if !carry.is_empty() || had_dead_fields || !cfg_existed {
-        save_config(ctx.app_dir, &cfg)?;
-    }
-
-    // 7b. Open/upgrade Desktop DB via Store::open_with_accounts (idempotent).
-    let store = Store::open_with_accounts(&data_dir)
-        .map_err(|e| format!("failed to open Desktop database: {e}"))?;
-    let sample_ciphertext = first_ciphertext_sample(Some(store.connection()), ctx.app_dir)?;
-    drop(store);
-
-    // 7c. Verify/resolve master key (no-mint & AES-GCM authentication enforced).
-    let _key = resolve_master_key_with_sample(
-        ctx.keychain,
-        ctx.app_dir,
-        sample_ciphertext.is_some(),
-        sample_ciphertext.as_deref(),
-        true,
-    )
-    .map_err(|e| e.to_string())?;
-
-    // 7d. Preserve native/state.json plaintext (corrupt treated as empty).
-    let _ = load_native_registry_or_empty(ctx.app_dir);
-
-    // 7e. Initialize persisted UUID data/.client_id (idempotent).
-    let legacy_host = if cfg_existed || db_existed {
-        Some(
-            ctx.legacy_hostname
-                .map(str::to_owned)
-                .unwrap_or_else(device_hostname),
-        )
-    } else {
-        None
-    };
-    let _ = ClientIdentity::load_or_init(ctx.app_dir, legacy_host.as_deref())?;
+    // Delegate to the single shared migration routine under `.takeover.lock` (#54).
+    // Backup was already verified in Step 5 before stopping old helpers.
+    let _ = run_migration_locked(MigrationParams {
+        app_dir: ctx.app_dir,
+        env: ctx.env,
+        keychain: ctx.keychain,
+        legacy_hostname: ctx.legacy_hostname,
+        require_backup_for_legacy: false,
+        #[cfg(any(test, feature = "fault-injection"))]
+        fault: FaultPoint::None,
+    })?;
 
     #[cfg(any(test, feature = "fault-injection"))]
     if ctx.fault == TakeoverFault::AfterMigrate {

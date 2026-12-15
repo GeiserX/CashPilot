@@ -31,7 +31,7 @@ use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const MIGRATE_LOCK_FILE: &str = ".migrate.lock";
+pub const MIGRATE_LOCK_FILE: &str = crate::takeover::TAKEOVER_LOCK_FILE;
 pub const BACKUP_DIR_NAME: &str = "pre-3.0.0";
 pub const BACKUP_MANIFEST_FILE: &str = "manifest.json";
 pub const MIGRATIONS_LOG_FILE: &str = "migrations.json";
@@ -49,6 +49,10 @@ pub enum FaultPoint {
     DuringKeyRead,
     /// Simulate insufficient free disk space during preflight.
     InsufficientDiskSpace,
+    /// Fail immediately after `config.json` atomic rename, before DB migration.
+    AfterConfigWrite,
+    /// Fail immediately after DB schema commit, before `data/.client_id` persistence.
+    AfterDbCommit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -371,7 +375,17 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
         }
     }
 
-    // 3. Tolerate corrupt native/state.json as empty (matching Go readRegistry(), Item 7).
+    // 3. Validate any existing `data/.client_id` before mutation.
+    if let Err(err) = ClientIdentity::validate_existing(ctx.app_dir) {
+        refused = true;
+        findings.push(CheckFinding {
+            level: "refuse".to_owned(),
+            code: "invalid_client_id".to_owned(),
+            message: err,
+        });
+    }
+
+    // 3b. Tolerate corrupt native/state.json as empty (matching Go readRegistry(), Item 7).
     let _ = load_native_registry_or_empty(ctx.app_dir);
 
     // 4. Inspect DB compatibility & ciphertext (without creating -wal/-shm sidecars in the live dir)
@@ -486,95 +500,203 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
     }
 }
 
-/// Execute the Desktop data migration under `.migrate.lock` (preflight, fail-closed
-/// `backups/pre-3.0.0/` verification, schema tx, keychain + no-mint, config carry-over,
-/// native/state.json preservation, UUID `.client_id`).
+/// Parameters for the single shared migration routine used by GUI, daemon, and `run_upgrade`.
+pub(crate) struct MigrationParams<'a> {
+    pub app_dir: &'a Path,
+    pub env: &'a BTreeMap<String, String>,
+    pub keychain: &'a dyn KeychainBackend,
+    pub legacy_hostname: Option<&'a str>,
+    pub require_backup_for_legacy: bool,
+    #[cfg(any(test, feature = "fault-injection"))]
+    pub fault: FaultPoint,
+}
+
+pub(crate) struct MigrationResult {
+    pub carry_over_events: Vec<CarryOverEvent>,
+    pub client_id: ClientIdentity,
+    pub steps_applied: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PendingMigrationIntent {
+    op_id: String,
+    steps: Vec<String>,
+}
+
+/// Execute the Desktop data migration under the shared `.takeover.lock` (preflight,
+/// fail-closed `backups/pre-3.0.0/` verification, schema tx, keychain + no-mint,
+/// config carry-over, native/state.json preservation, UUID `.client_id`).
 ///
 /// Full takeover orchestration (process stop + registration rewrite) lives in `crate::takeover::run`.
 pub fn run_upgrade(ctx: &UpgradeContext<'_>) -> Result<UpgradeOutcome, String> {
-    // Preflight before creating any files or directories if refused.
-    let preflight = run_preflight(ctx);
-    if preflight.exit_code == 1 {
-        let msgs: Vec<&str> = preflight
-            .findings
-            .iter()
-            .filter(|f| f.level == "refuse")
-            .map(|f| f.message.as_str())
-            .collect();
-        return Err(msgs.join("; "));
+    // If app_dir does not exist yet, run preflight first so a refused preflight
+    // creates no directories on disk.
+    if !ctx.app_dir.exists() {
+        let preflight = run_preflight(ctx);
+        if preflight.exit_code == 1 {
+            let msgs: Vec<&str> = preflight
+                .findings
+                .iter()
+                .filter(|f| f.level == "refuse")
+                .map(|f| f.message.as_str())
+                .collect();
+            return Err(msgs.join("; "));
+        }
+        fs::create_dir_all(ctx.app_dir).map_err(|e| {
+            format!(
+                "failed to create app directory {}: {e}",
+                ctx.app_dir.display()
+            )
+        })?;
     }
 
-    fs::create_dir_all(ctx.app_dir).map_err(|e| {
-        format!(
-            "failed to create app directory {}: {e}",
-            ctx.app_dir.display()
-        )
-    })?;
-
-    // Exclusive `.migrate.lock`.
+    // Exclusive shared lock (`.takeover.lock`, same lock as GUI and daemon takeover).
     let lock_path = ctx.app_dir.join(MIGRATE_LOCK_FILE);
     let lock_file = OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(false)
         .open(&lock_path)
-        .map_err(|e| format!("failed to open .migrate.lock: {e}"))?;
+        .map_err(|e| format!("failed to open {MIGRATE_LOCK_FILE}: {e}"))?;
     lock_file
         .lock()
-        .map_err(|e| format!("failed to acquire exclusive .migrate.lock: {e}"))?;
+        .map_err(|e| format!("failed to acquire exclusive {MIGRATE_LOCK_FILE}: {e}"))?;
 
-    let result = run_upgrade_locked(ctx);
+    let result = (|| {
+        // Re-run preflight UNDER the shared lock so concurrent callers cannot race.
+        let preflight = run_preflight(ctx);
+        if preflight.exit_code == 1 {
+            let msgs: Vec<&str> = preflight
+                .findings
+                .iter()
+                .filter(|f| f.level == "refuse")
+                .map(|f| f.message.as_str())
+                .collect();
+            return Err(msgs.join("; "));
+        }
+        let res = run_migration_locked(MigrationParams {
+            app_dir: ctx.app_dir,
+            env: ctx.env,
+            keychain: ctx.keychain,
+            legacy_hostname: ctx.legacy_hostname,
+            require_backup_for_legacy: true,
+            #[cfg(any(test, feature = "fault-injection"))]
+            fault: ctx.fault,
+        })?;
+        Ok(UpgradeOutcome {
+            stopped_legacy_helper: false,
+            reregistered_helper: false,
+            carry_over_events: res.carry_over_events,
+            client_id: res.client_id,
+            steps_applied: res.steps_applied,
+        })
+    })();
     let _ = lock_file.unlock();
     result
 }
 
-fn run_upgrade_locked(ctx: &UpgradeContext<'_>) -> Result<UpgradeOutcome, String> {
-    let mut steps_applied = Vec::new();
+/// Single unified migration routine called under `.takeover.lock` by BOTH
+/// `takeover::run` (GUI + daemon) and `upgrade::run_upgrade`.
+pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<MigrationResult, String> {
+    // 1. Validate existing `data/.client_id` UNDER the lock before any mutation or backup skip.
+    let existing_client_id = ClientIdentity::validate_existing(params.app_dir)?;
+    let client_id_existed = existing_client_id.is_some();
 
-    // Track whether a 2.x DB or config already existed BEFORE opening/writing (M4).
-    // Once `data/.client_id` exists, the install is already 3.0/4.0 (e.g. a retry after
-    // a fresh install or an already-migrated install) and does not require a pre-3.0.0 backup.
-    let data_dir = ctx.app_dir.join("data");
-    let db_existed = data_dir.join(DATABASE_NAME).exists();
-    let (mut cfg, cfg_existed) = load_config(ctx.app_dir)?;
-    let client_id_existed = ClientIdentity::file_path(ctx.app_dir).exists();
+    let data_dir = params.app_dir.join("data");
+    let db_path = data_dir.join(DATABASE_NAME);
+    let db_existed = db_path.exists();
+    let (mut cfg, cfg_existed) = load_config(params.app_dir)?;
     let is_legacy = (cfg_existed || db_existed) && !client_id_existed;
 
-    // Step 4: Fail-closed pre-3.0.0 backup verification (M1; backup creation lives in c2).
-    // Require `BackupState::Complete` before mutating an existing legacy install;
-    // fresh installs (neither config.json nor DB) do not require a backup of nonexistent data.
-    match inspect_pre_300_backup(ctx.app_dir) {
-        BackupState::Complete => {}
-        BackupState::CorruptManifest(msg) => return Err(msg),
-        BackupState::Absent | BackupState::IncompleteNoManifest if is_legacy => {
-            return Err(
-                "complete backups/pre-3.0.0/ with manifest.json is required before upgrading an existing install"
-                    .to_owned(),
-            );
+    // 2. Fail-closed pre-3.0.0 backup verification before mutating a legacy install.
+    if params.require_backup_for_legacy {
+        match inspect_pre_300_backup(params.app_dir) {
+            BackupState::Complete => {}
+            BackupState::CorruptManifest(msg) => return Err(msg),
+            BackupState::Absent | BackupState::IncompleteNoManifest if is_legacy => {
+                return Err(
+                    "complete backups/pre-3.0.0/ with manifest.json is required before upgrading an existing install"
+                        .to_owned(),
+                );
+            }
+            BackupState::Absent | BackupState::IncompleteNoManifest => {}
         }
-        BackupState::Absent | BackupState::IncompleteNoManifest => {}
     }
 
-    // For a fresh install, resolve/mint the master key and initialize the fresh (merged=true)
-    // ClientIdentity BEFORE creating config.json or the database so a transient keychain error
-    // cannot leave newly created files behind that would cause a retry to misclassify as legacy.
+    // 3. Validate/resolve the master key BEFORE mutating config.json or the database
+    //    so a locked/missing/wrong key never leaves partially applied state.
+    #[cfg(any(test, feature = "fault-injection"))]
+    if params.fault == FaultPoint::DuringKeyRead {
+        return Err("fault injected during master key read".to_owned());
+    }
+    let (pre_sample, pre_native_corrupt) = if db_existed {
+        let guard = open_db_readonly_without_sidecars(&db_path)
+            .map_err(|e| format!("cannot open {}: {e}", db_path.display()))?;
+        match first_ciphertext_sample(Some(guard.connection()), params.app_dir) {
+            Ok(sample) => (sample, false),
+            Err(err) if err.starts_with("failed to parse native/state.json:") => (None, true),
+            Err(err) => return Err(err),
+        }
+    } else {
+        match first_ciphertext_sample(None, params.app_dir) {
+            Ok(sample) => (sample, false),
+            Err(err) if err.starts_with("failed to parse native/state.json:") => (None, true),
+            Err(err) => return Err(err),
+        }
+    };
+    let _resolved_key = resolve_master_key_with_sample(
+        params.keychain,
+        params.app_dir,
+        pre_sample.is_some() || pre_native_corrupt,
+        pre_sample.as_deref(),
+        true,
+    )
+    .map_err(|e| e.to_string())?;
+
+    // 4. Compute planned migration steps and persist intent BEFORE any mutation (#54, #55).
+    let carry_over_events = carry_over_env_into_config(&mut cfg, params.env);
+    let had_dead_fields = !cfg.legacy_timezone.is_empty() || cfg.legacy_auto_update;
+    let mut planned_steps = Vec::new();
+    if !client_id_existed {
+        planned_steps.push("identity:uuid-client-id".to_owned());
+    }
+    if !carry_over_events.is_empty() {
+        planned_steps.push("config:env-carry-over".to_owned());
+    }
+    if had_dead_fields {
+        planned_steps.push("config:drop-dead-fields".to_owned());
+    }
+
+    let pending_path = params.app_dir.join(MIGRATIONS_PENDING_FILE);
+    let mut intent = load_pending_migrations(&pending_path)?;
+    for step in &planned_steps {
+        if !intent.steps.contains(step) {
+            intent.steps.push(step.clone());
+        }
+    }
+    if !intent.steps.is_empty() {
+        let intent_bytes = serde_json::to_vec(&intent)
+            .map_err(|e| format!("failed to serialize pending migrations intent: {e}"))?;
+        write_private_atomic(&pending_path, &intent_bytes)
+            .map_err(|e| format!("failed to persist migration intent: {e}"))?;
+    }
+
+    let mut steps_applied = Vec::new();
+
+    // 5. For a fresh install, initialize `data/.client_id` (merged=true) before creating
+    //    config.json or the database so a transient error cannot leave newly created files
+    //    behind that would cause a retry to misclassify as legacy.
     let mut fresh_client_id: Option<ClientIdentity> = None;
     if !is_legacy && !client_id_existed {
-        let _resolved_key =
-            resolve_master_key_with_sample(ctx.keychain, ctx.app_dir, false, None, true)
-                .map_err(|e| e.to_string())?;
-        let id = ClientIdentity::load_or_init(ctx.app_dir, None)?;
-        if !client_id_existed {
-            steps_applied.push("identity:uuid-client-id".to_owned());
-        }
+        let id = ClientIdentity::load_or_init(params.app_dir, None)?;
+        steps_applied.push("identity:uuid-client-id".to_owned());
         fresh_client_id = Some(id);
     }
 
-    // Step 5a: `config.json` carry-over (6 env vars when absent, no marker).
-    let carry_over_events = carry_over_env_into_config(&mut cfg, ctx.env);
-    let had_dead_fields = !cfg.legacy_timezone.is_empty() || cfg.legacy_auto_update;
+    // 6. Write `config.json` atomically if changed or absent.
     if !carry_over_events.is_empty() || had_dead_fields || !cfg_existed {
-        save_config(ctx.app_dir, &cfg)?;
+        save_config(params.app_dir, &cfg)?;
         if !carry_over_events.is_empty() {
             steps_applied.push("config:env-carry-over".to_owned());
         }
@@ -582,11 +704,14 @@ fn run_upgrade_locked(ctx: &UpgradeContext<'_>) -> Result<UpgradeOutcome, String
             steps_applied.push("config:drop-dead-fields".to_owned());
         }
     }
-
-    // Step 5b: Schema open/upgrade via `store-desktop` (accepts 2.3.0 baseline & 968759f1 accounts),
-    // with `DuringSchemaStep` fault INSIDE the real schema migration transaction before commit (M8).
     #[cfg(any(test, feature = "fault-injection"))]
-    let store = if ctx.fault == FaultPoint::DuringSchemaStep {
+    if params.fault == FaultPoint::AfterConfigWrite {
+        return Err("fault injected after config.json rename".to_owned());
+    }
+
+    // 7. Schema open/upgrade via `store-desktop` (atomic transaction).
+    #[cfg(any(test, feature = "fault-injection"))]
+    let store = if params.fault == FaultPoint::DuringSchemaStep {
         Store::open_with_accounts_before_commit(&data_dir, |_tx| {
             Err(cashpilot_store_desktop::Error::Unsupported(
                 "fault injected inside schema transaction".to_owned(),
@@ -600,66 +725,45 @@ fn run_upgrade_locked(ctx: &UpgradeContext<'_>) -> Result<UpgradeOutcome, String
     #[cfg(not(any(test, feature = "fault-injection")))]
     let store = Store::open_with_accounts(&data_dir)
         .map_err(|e| format!("failed to open Desktop database: {e}"))?;
-
-    // Step 5c: Master key resolution with no-mint rule & AES-GCM authentication across ALL encrypted columns + native/state.json (C2, M3, M8).
-    let (sample_ciphertext, native_parse_corrupt) =
-        match first_ciphertext_sample(Some(store.connection()), ctx.app_dir) {
-            Ok(sample) => (sample, false),
-            Err(err) if err.starts_with("failed to parse native/state.json:") => (None, true),
-            Err(err) => return Err(err),
-        };
     drop(store);
-    if is_legacy || client_id_existed {
-        let _resolved_key = resolve_master_key_with_sample(
-            ctx.keychain,
-            ctx.app_dir,
-            sample_ciphertext.is_some() || native_parse_corrupt,
-            sample_ciphertext.as_deref(),
-            true,
-        )
-        .map_err(|e| e.to_string())?;
+
+    #[cfg(any(test, feature = "fault-injection"))]
+    if params.fault == FaultPoint::AfterDbCommit {
+        return Err("fault injected after DB commit, before client_id persistence".to_owned());
     }
 
-    // Step 5d: Preserve native/state.json plaintext (M2 lead decision: no envEnc; corrupt treated as empty).
-    let _ = load_native_registry_or_empty(ctx.app_dir);
+    // 8. Preserve `native/state.json` plaintext (corrupt treated as empty).
+    let _ = load_native_registry_or_empty(params.app_dir);
 
-    // Step 5e: Initialize persisted UUID `data/.client_id` using `is_legacy` (M4).
+    // 9. Initialize persisted UUID `data/.client_id` (idempotent).
     let client_id = if let Some(id) = fresh_client_id {
         id
+    } else if let Some(id) = existing_client_id {
+        id
     } else {
-        let legacy_host = Some(
-            ctx.legacy_hostname
-                .map(str::to_owned)
-                .unwrap_or_else(device_hostname),
-        );
-        let id = ClientIdentity::load_or_init(ctx.app_dir, legacy_host.as_deref())?;
-        if !client_id_existed {
-            steps_applied.push("identity:uuid-client-id".to_owned());
-        }
+        let legacy_host = if cfg_existed || db_existed {
+            Some(
+                params
+                    .legacy_hostname
+                    .map(str::to_owned)
+                    .unwrap_or_else(device_hostname),
+            )
+        } else {
+            None
+        };
+        let id = ClientIdentity::load_or_init(params.app_dir, legacy_host.as_deref())?;
+        steps_applied.push("identity:uuid-client-id".to_owned());
         id
     };
 
-    // Step 5f: Record newly applied steps (and any pending steps from an earlier failed log write)
-    // in `migrations.json`. Preserve pending steps on disk until `migrations.json` succeeds.
-    let pending_path = ctx.app_dir.join(MIGRATIONS_PENDING_FILE);
-    let mut to_record = load_pending_migrations(&pending_path)?;
-    for step in &steps_applied {
-        if !to_record.contains(step) {
-            to_record.push(step.clone());
-        }
-    }
-    if !to_record.is_empty() {
-        let pending_bytes = serde_json::to_vec(&to_record)
-            .map_err(|e| format!("failed to serialize pending migrations: {e}"))?;
-        write_private_atomic(&pending_path, &pending_bytes)
-            .map_err(|e| format!("failed to write pending migrations: {e}"))?;
-        record_migrations(ctx.app_dir, &to_record)?;
+    // 10. Commit audit log (`migrations.json`) deduplicated by migration operation,
+    //     then clear the intent file.
+    if !intent.steps.is_empty() {
+        record_migrations(params.app_dir, &intent.steps)?;
         let _ = fs::remove_file(&pending_path);
     }
 
-    Ok(UpgradeOutcome {
-        stopped_legacy_helper: false,
-        reregistered_helper: false,
+    Ok(MigrationResult {
         carry_over_events,
         client_id,
         steps_applied,
@@ -763,11 +867,24 @@ fn sha256_file(path: &Path) -> Result<String, String> {
     Ok(hex)
 }
 
-fn load_pending_migrations(path: &Path) -> Result<Vec<String>, String> {
+fn load_pending_migrations(path: &Path) -> Result<PendingMigrationIntent, String> {
     match fs::read_to_string(path) {
-        Ok(raw) => serde_json::from_str(&raw)
-            .map_err(|e| format!("failed to parse pending migrations log: {e}")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Ok(raw) => {
+            if let Ok(intent) = serde_json::from_str::<PendingMigrationIntent>(&raw) {
+                return Ok(intent);
+            }
+            // Backward compatibility with legacy Vec<String> pending file.
+            let steps: Vec<String> = serde_json::from_str(&raw)
+                .map_err(|e| format!("failed to parse pending migrations log: {e}"))?;
+            Ok(PendingMigrationIntent {
+                op_id: uuid::Uuid::new_v4().to_string(),
+                steps,
+            })
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(PendingMigrationIntent {
+            op_id: uuid::Uuid::new_v4().to_string(),
+            steps: Vec::new(),
+        }),
         Err(e) => Err(format!("failed to read pending migrations log: {e}")),
     }
 }
@@ -781,7 +898,11 @@ fn record_migrations(app_dir: &Path, applied: &[String]) -> Result<(), String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(e) => return Err(format!("failed to read migrations.json: {e}")),
     };
-    existing.extend(applied.iter().cloned());
+    for step in applied {
+        if !existing.contains(step) {
+            existing.push(step.clone());
+        }
+    }
     let bytes = serde_json::to_vec_pretty(&existing)
         .map_err(|e| format!("failed to serialize migrations.json: {e}"))?;
     write_private_atomic(&path, &bytes).map_err(|e| format!("failed to write migrations.json: {e}"))

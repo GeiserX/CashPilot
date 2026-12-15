@@ -43,6 +43,25 @@ impl ClientIdentity {
         app_dir.join("data").join(CLIENT_ID_FILE)
     }
 
+    /// Read-only validation of an existing `data/.client_id`.
+    /// Returns `Ok(None)` ONLY when the file does not exist (`NotFound`).
+    /// Returns `Err` if the file is unreadable, invalid JSON, or contains an invalid UUID.
+    pub fn validate_existing(app_dir: &Path) -> Result<Option<Self>, String> {
+        let path = Self::file_path(app_dir);
+        match fs::read_to_string(&path) {
+            Ok(raw) => {
+                let parsed: Self = serde_json::from_str(&raw)
+                    .map_err(|e| format!("failed to parse data/.client_id: {e}"))?;
+                if Uuid::parse_str(&parsed.id).is_err() {
+                    return Err(format!("invalid UUID in data/.client_id: {}", parsed.id));
+                }
+                Ok(Some(parsed))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("failed to read data/.client_id: {e}")),
+        }
+    }
+
     /// Load existing `.client_id` or initialize a new persisted UUID v4.
     ///
     /// When `legacy_hostname` is `Some(host)` (an upgraded 2.x install), the new
