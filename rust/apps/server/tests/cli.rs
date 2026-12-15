@@ -88,3 +88,69 @@ fn bare_start_prints_usage_and_leaves_data_dir_byte_equal() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// F6 (audit-23 P2): `cashpilot-server restore-backup` must redact credential-shaped
+/// `CASHPILOT_DATA_DIR` components on both stdout and stderr.
+#[test]
+fn f6_restore_backup_cli_redacts_credential_shaped_data_dir() {
+    let marker = ["synth", "cred", "9921"].join("-");
+    let cred_dir_name = format!("u:{marker}@host-data");
+    let root = std::env::temp_dir().join(format!("cashpilot-server-redact-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let data_dir = root.join(&cred_dir_name);
+    std::fs::create_dir_all(&data_dir).unwrap();
+
+    // 1. Error path (stderr): `.restore-in-progress` embeds the data_dir path in Display.
+    std::fs::write(data_dir.join(".restore-in-progress"), b"stale").unwrap();
+    let backup_dir = data_dir.join("backups").join("pre-4.0.0");
+    std::fs::create_dir_all(&backup_dir).unwrap();
+    let payload = b"hello-v3";
+    std::fs::write(backup_dir.join("note.txt"), payload).unwrap();
+    let digest = "8865d4f6b1e5a16a6c113d76d08398e333a44a756f891a2bb67b3648272be36d";
+    let manifest = format!(
+        r#"{{"version":1,"name":"pre-4.0.0","files":{{"note.txt":"{digest}"}},"sqlite_files":[],"source_db_present":false}}"#
+    );
+    std::fs::write(backup_dir.join("manifest.json"), manifest).unwrap();
+
+    let err_out = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .output()
+        .unwrap();
+    assert!(!err_out.status.success());
+    let stderr = String::from_utf8_lossy(&err_out.stderr);
+    assert!(
+        !stderr.contains(&marker),
+        "stderr leaked credential-shaped data_dir: {stderr}"
+    );
+
+    // 2. Success path (stdout): remove marker, compute real hash via restore, check stdout.
+    std::fs::remove_file(data_dir.join(".restore-in-progress")).unwrap();
+    // Write a valid empty-file manifest? restore_backup requires non-empty; compute SHA-256 of "" (e3b0c44...).
+    std::fs::write(backup_dir.join("note.txt"), b"").unwrap();
+    let empty_sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    let valid_manifest = format!(
+        r#"{{"version":1,"name":"pre-4.0.0","files":{{"note.txt":"{empty_sha}"}},"sqlite_files":[],"source_db_present":false}}"#
+    );
+    std::fs::write(backup_dir.join("manifest.json"), valid_manifest).unwrap();
+
+    let ok_out = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .output()
+        .unwrap();
+    assert!(
+        ok_out.status.success(),
+        "expected restore-backup success, stderr: {}",
+        String::from_utf8_lossy(&ok_out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&ok_out.stdout);
+    assert!(
+        !stdout.contains(&marker),
+        "stdout leaked credential-shaped data_dir: {stdout}"
+    );
+    assert!(stdout.contains("<address hidden>"), "{stdout}");
+    let _ = std::fs::remove_dir_all(&root);
+}

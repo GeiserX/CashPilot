@@ -3,7 +3,7 @@ mod base_path;
 mod demo;
 
 use axum::Router;
-use cashpilot_config::{Env, ServerSettings, check};
+use cashpilot_config::{Env, Redacted, ServerSettings, check};
 use cashpilot_health::{Server, run_disposable};
 use cashpilot_store_server::restore_backup;
 use ipnet::IpNet;
@@ -64,18 +64,20 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
         return Some(ExitCode::from(64));
     }
     let data_dir = ServerSettings::read(env).data_dir;
+    let display_dir = data_dir.display().to_string();
     match restore_backup(&data_dir, &name) {
         Ok(manifest) => {
             println!(
                 "Restored backup '{}' ({} files) into {}",
                 manifest.name,
                 manifest.files.len(),
-                data_dir.display()
+                Redacted(&display_dir)
             );
             Some(ExitCode::SUCCESS)
         }
         Err(error) => {
-            eprintln!("restore-backup failed: {error}");
+            let msg = error.to_string();
+            eprintln!("restore-backup failed: {}", Redacted(&msg));
             Some(ExitCode::FAILURE)
         }
     }

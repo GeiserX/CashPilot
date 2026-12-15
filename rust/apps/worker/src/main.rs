@@ -1,5 +1,5 @@
 use cashpilot_backup::restore_backup;
-use cashpilot_config::{Env, WorkerSettings, check};
+use cashpilot_config::{Env, Redacted, WorkerSettings, check};
 use cashpilot_health::{Worker, run_disposable};
 use std::process::ExitCode;
 
@@ -58,18 +58,20 @@ fn restore_backup_command(env: &Env, hostname: &str) -> Option<ExitCode> {
         return Some(ExitCode::from(64));
     }
     let data_dir = WorkerSettings::read(env, hostname).data_dir;
+    let display_dir = data_dir.display().to_string();
     match restore_backup(&data_dir, &name) {
         Ok(manifest) => {
             println!(
                 "Restored worker backup '{}' ({} files) into {}",
                 manifest.name,
                 manifest.files.len(),
-                data_dir.display()
+                Redacted(&display_dir)
             );
             Some(ExitCode::SUCCESS)
         }
         Err(error) => {
-            eprintln!("restore-backup failed: {error}");
+            let msg = error.to_string();
+            eprintln!("restore-backup failed: {}", Redacted(&msg));
             Some(ExitCode::FAILURE)
         }
     }

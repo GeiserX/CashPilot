@@ -115,30 +115,42 @@ impl Snapshot {
         }
         let stats = &self.raw["network_stats"];
         let mut out = json!({"estimate":true,"currency":"BTC","hashrate_hs":hashrate,"measured_at":observation["measured_at"]});
+        let btc_rate = self.usd_rate("BTC");
+        let covered_days = if measured {
+            self.raw["covered_days"][slug].as_u64().filter(|&d| d > 0)
+        } else {
+            None
+        };
         let inputs = number(&stats["difficulty"])
             .filter(|n| *n > 0.0)
             .zip(number(&stats["reward_btc_per_block"]).filter(|n| *n >= 0.0))
             .and_then(|(difficulty, reward)| {
                 let denom = difficulty * 4294967296.0;
                 let daily = hashrate * 86400.0 / denom * reward;
+                let monthly = daily * 30.0;
+                let monthly_usd_ok = btc_rate.is_none_or(|rate| (monthly * rate).is_finite());
+                let credit_ok = covered_days.is_none_or(|days| {
+                    let credit = daily * days as f64;
+                    credit.is_finite() && btc_rate.is_none_or(|rate| (credit * rate).is_finite())
+                });
                 (denom.is_finite()
                     && denom > 0.0
                     && daily.is_finite()
-                    && (daily * 30.0).is_finite())
-                .then_some(daily)
+                    && monthly.is_finite()
+                    && monthly_usd_ok
+                    && credit_ok)
+                    .then_some(daily)
             });
         if let Some(daily) = inputs
             && stats["state"] == "known"
         {
-            let usd = |coin: f64| self.usd_rate("BTC").map(|rate| money(coin * rate));
+            let usd = |coin: f64| btc_rate.map(|rate| money(coin * rate));
             out["state"] = json!("known");
             out["source"] = stats["source"].clone();
             out["monthly_coin"] = json!(round(daily * 30.0, 8));
             out["monthly_usd"] = json!(usd(daily * 30.0));
             out["credited_days"] = Value::Null;
-            if measured
-                && let Some(days) = self.raw["covered_days"][slug].as_u64().filter(|&d| d > 0)
-            {
+            if let Some(days) = covered_days {
                 let credit = daily * days as f64;
                 out["credited_days"] = json!(days);
                 out["credited_days_coin"] = json!(round(credit, 8));
@@ -340,16 +352,20 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// N12 (#53 regression): extreme difficulty/hashrate values that overflow `difficulty * 2^32`
-    /// or `daily * 30` to infinity must not emit NaN/Inf or a bogus `"known"` estimate.
+    /// N12 (#53 regression) + F6 (audit-23 P2): extreme difficulty/hashrate/rate/covered_days
+    /// values that overflow `difficulty * 2^32`, `daily * 30`, `monthly * rate`, or
+    /// `daily * covered_days` to infinity must not emit NaN/Inf or a bogus `"known"` estimate.
     #[test]
     fn btc_mining_estimate_overflow_does_not_emit_non_finite_estimate() {
-        let raw = json!({
+        let svc = json!({ "payment": { "currency": "BTC" } });
+
+        // 1. Denominator overflow: difficulty * 2^32 -> Inf
+        let raw_denom = json!({
             "config": {},
             "workers": [],
             "deployments": [],
             "earned": {},
-            "fx_rates": { "BTC": 60000.0 },
+            "rates_usd": { "BTC": 60000.0 },
             "pool_hashrate": {
                 "btcminer": {
                     "hashrate_hs": 1.0e14,
@@ -363,10 +379,57 @@ mod tests {
                 "reward_btc_per_block": 3.125
             }
         });
-        let snap = Snapshot::new(raw);
-        let svc = json!({ "payment": { "currency": "BTC" } });
-        let est = snap.expected("btcminer", &svc, false);
-        assert_ne!(est["state"], json!("known"));
-        assert!(est.get("monthly_usd").is_none());
+        let est_denom = Snapshot::new(raw_denom).expected("btcminer", &svc, false);
+        assert_eq!(est_denom["state"], json!("unreachable"));
+        assert!(est_denom.get("monthly_usd").is_none());
+
+        // 2. USD rate product overflow: daily * 30 finite, but daily * 30 * rate -> Inf
+        let raw_usd = json!({
+            "config": {},
+            "workers": [],
+            "deployments": [],
+            "earned": {},
+            "rates_usd": { "BTC": 1.0e200 },
+            "pool_hashrate": {
+                "btcminer": {
+                    "hashrate_hs": 1.0e150,
+                    "measured_at": "2026-12-14T00:00:00Z"
+                }
+            },
+            "network_stats": {
+                "state": "known",
+                "source": "test",
+                "difficulty": 1.0,
+                "reward_btc_per_block": 1.0
+            }
+        });
+        let est_usd = Snapshot::new(raw_usd).expected("btcminer", &svc, false);
+        assert_eq!(est_usd["state"], json!("unreachable"));
+        assert!(est_usd.get("monthly_usd").is_none());
+
+        // 3. Covered days product overflow: daily * 30 finite, but daily * covered_days -> Inf
+        let raw_days = json!({
+            "config": {},
+            "workers": [],
+            "deployments": [],
+            "earned": { "btcminer": 1.0 },
+            "covered_days": { "btcminer": 1000000 },
+            "rates_usd": { "BTC": 1.0 },
+            "pool_hashrate": {
+                "btcminer": {
+                    "hashrate_hs": 1.0e305,
+                    "measured_at": "2026-12-14T00:00:00Z"
+                }
+            },
+            "network_stats": {
+                "state": "known",
+                "source": "test",
+                "difficulty": 1.0e5,
+                "reward_btc_per_block": 1.0
+            }
+        });
+        let est_days = Snapshot::new(raw_days).expected("btcminer", &svc, true);
+        assert_eq!(est_days["state"], json!("unreachable"));
+        assert!(est_days.get("credited_days_usd").is_none());
     }
 }
