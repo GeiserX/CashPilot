@@ -2769,3 +2769,100 @@ fn r3_k_surviving_inert_config_row_aborts_and_rolls_back_upgrade() {
         "upgrade must roll back when inert config row survives"
     );
 }
+
+/// C (compat dispatch): `cashpilot-store-server` CLI `upgrade --database` and
+/// `compat upgrade --data-dir` must run schema 23 AND legacy plaintext credential conversion
+/// (never skipping either).
+#[test]
+fn compat_dispatch_cli_runs_schema_23_and_credential_conversion() {
+    let bin = env!("CARGO_BIN_EXE_cashpilot-store-server");
+
+    // 1. `upgrade --database <path>` upgrades v22 -> v23 AND encrypts plaintext `earnapp_token`.
+    let dir1 = tempdir().unwrap();
+    let db1 = dir1.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db1).unwrap();
+    {
+        let c = Connection::open(&db1).unwrap();
+        let before: String = c
+            .query_row(
+                "SELECT value FROM config WHERE key = 'earnapp_token'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            !before.starts_with(ENC_PREFIX),
+            "fixture earnapp_token should start as plaintext"
+        );
+    }
+
+    let out1 = std::process::Command::new(bin)
+        .args(["upgrade", "--database"])
+        .arg(&db1)
+        .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
+        .output()
+        .expect("run cashpilot-store-server upgrade");
+    assert!(
+        out1.status.success(),
+        "upgrade --database failed: {}",
+        String::from_utf8_lossy(&out1.stderr)
+    );
+    {
+        let c = Connection::open(&db1).unwrap();
+        assert_eq!(read::<i32>(&c, "PRAGMA user_version"), SCHEMA_VERSION);
+        let after: String = c
+            .query_row(
+                "SELECT value FROM config WHERE key = 'earnapp_token'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            after.starts_with(ENC_PREFIX),
+            "upgrade --database must convert plaintext credentials to enc:, got: {after}"
+        );
+    }
+
+    // 2. `compat upgrade --data-dir <dir>` runs full ServerStore::open (pre-4.0.0 backup +
+    // schema 23 + credential conversion) and is idempotent on a second run.
+    let dir2 = tempdir().unwrap();
+    let db2 = dir2.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db2).unwrap();
+
+    for attempt in 1..=2 {
+        let out2 = std::process::Command::new(bin)
+            .args(["compat", "upgrade", "--data-dir"])
+            .arg(dir2.path())
+            .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
+            .output()
+            .expect("run cashpilot-store-server compat upgrade");
+        assert!(
+            out2.status.success(),
+            "compat upgrade attempt {attempt} failed: {}",
+            String::from_utf8_lossy(&out2.stderr)
+        );
+    }
+    assert!(
+        dir2.path()
+            .join("backups")
+            .join("pre-4.0.0")
+            .join("manifest.json")
+            .is_file(),
+        "compat upgrade must create backups/pre-4.0.0/manifest.json"
+    );
+    {
+        let c = Connection::open(&db2).unwrap();
+        assert_eq!(read::<i32>(&c, "PRAGMA user_version"), SCHEMA_VERSION);
+        let after: String = c
+            .query_row(
+                "SELECT value FROM config WHERE key = 'earnapp_token'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            after.starts_with(ENC_PREFIX),
+            "compat upgrade must convert plaintext credentials to enc:"
+        );
+    }
+}
