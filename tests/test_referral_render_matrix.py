@@ -1198,41 +1198,93 @@ def test_drop_used_signups_restores_newly_eligible_catalog_signup():
     assert signup_url in drawn["after"], f"dropUsedSignups did not restore newly eligible signup: {drawn['after']}"
 
 
-def test_stale_signup_state_from_earlier_refresh_does_not_taint_later_load_catalog():
-    """An earlier dropUsedSignups(true) must not overwrite a later loadCatalog(false) when a newer read is in flight."""
+def test_older_load_catalog_resolving_last_does_not_overwrite_newer_load_or_refresh():
+    """An older loadCatalog resolving after a newer dropUsedSignups and newer loadCatalog must not overwrite fresh state."""
     cfx_on = {**catalog.get_service("kryptex-conflux"), "deployed": False, "in_use": True}
     cfx_off = {**cfx_on, "in_use": False}
     signup_url = cfx_off["referral"]["signup_url"]
     html = draw(
         [
             {
-                "name": "generation-stamp",
+                "name": "older-load-last",
                 "steps": [
                     {
-                        "call": "loadCatalog",
-                        "args": [],
-                        "api": {
-                            "/api/services/available": [cfx_on],
-                            "/api/workers": [],
-                            "/api/custom-services": [],
-                        },
-                    },
-                    {
-                        "call": "dropUsedSignups",
-                        "args": [],
-                        "api": {"/api/services/available": [cfx_on]},
-                    },
-                    {
-                        "call": "loadCatalog",
-                        "args": [],
-                        "api": {
-                            "/api/services/available": [cfx_off],
-                            "/api/workers": [],
-                            "/api/custom-services": [],
-                        },
-                    },
+                        "together": [
+                            {
+                                "call": "loadCatalog",
+                                "args": [],
+                                "api": {
+                                    "/api/services/available": [cfx_on],
+                                    "/api/workers": {"__delay": 80, "__body": []},
+                                    "/api/custom-services": [],
+                                },
+                            },
+                            {
+                                "call": "dropUsedSignups",
+                                "args": [],
+                                "api": {
+                                    "/api/services/available": {"__delay": 10, "__body": [cfx_on]},
+                                },
+                            },
+                            {
+                                "call": "loadCatalog",
+                                "args": [],
+                                "api": {
+                                    "/api/services/available": [cfx_off],
+                                    "/api/workers": {"__delay": 30, "__body": []},
+                                    "/api/custom-services": [],
+                                },
+                            },
+                        ]
+                    }
                 ],
             }
         ]
-    )["generation-stamp"]
-    assert signup_url in html, f"earlier dropUsedSignups tainted later loadCatalog: {html}"
+    )["older-load-last"]
+    assert signup_url in html, f"older loadCatalog overwrote newer loadCatalog(false): {html}"
+
+
+def test_overlapping_load_catalog_keeps_pending_counter_for_drop_used_signups():
+    """When two loadCatalog calls overlap and the first finishes early, _catalogPending stays >0 for dropUsedSignups."""
+    cfx_off = {**catalog.get_service("kryptex-conflux"), "deployed": False, "in_use": False}
+    cfx_on = {**cfx_off, "in_use": True}
+    signup_url = cfx_off["referral"]["signup_url"]
+    html = draw(
+        [
+            {
+                "name": "pending-counter",
+                "steps": [
+                    {
+                        "together": [
+                            {
+                                "call": "loadCatalog",
+                                "args": [],
+                                "api": {
+                                    "/api/services/available": [cfx_off],
+                                    "/api/workers": {"__delay": 5, "__body": []},
+                                    "/api/custom-services": [],
+                                },
+                            },
+                            {
+                                "call": "loadCatalog",
+                                "args": [],
+                                "api": {
+                                    "/api/services/available": [cfx_off],
+                                    "/api/workers": {"__delay": 80, "__body": []},
+                                    "/api/custom-services": [],
+                                },
+                            },
+                            {
+                                "call": "dropUsedSignups",
+                                "args": [],
+                                "api": {
+                                    "/api/services/available": {"__delay": 25, "__body": [cfx_on]},
+                                },
+                            },
+                        ]
+                    }
+                ],
+            }
+        ]
+    )["pending-counter"]
+    assert signup_url not in html, f"overlapping loadCatalog cleared pending state too early: {html}"
