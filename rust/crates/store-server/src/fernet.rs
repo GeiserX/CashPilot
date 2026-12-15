@@ -1164,7 +1164,7 @@ fn scan_backup_dir_for_key(dir: &Path, active_key: &FernetKey) -> bool {
         {
             match read_key_file(&path) {
                 Ok(_) => {
-                    if staging_file_matches_key(&path, active_key) {
+                    if staging_file_matches_key(&path, active_key).unwrap_or(true) {
                         return true;
                     }
                 }
