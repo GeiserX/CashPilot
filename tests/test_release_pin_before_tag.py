@@ -157,34 +157,36 @@ class TestTheOrder:
 
 
 class TestThePinCommits:
-    def test_the_tag_commit_pins_what_people_install_and_keeps_the_vm_files(self, tmp_path):
+    def test_the_tag_commit_pins_compose_worker_vm_and_unraid(self, tmp_path):
         build = _old_series_repo(tmp_path)
         out = _pin(tmp_path, "v7.3.0")
         assert out["build"] == build
         tag, main = out["tag"], out["main"]
         assert _git(tmp_path, "rev-parse", f"{tag}^") == build
-        assert _git(tmp_path, "rev-parse", f"{main}^") == tag
+        assert main == tag
         assert _git(tmp_path, "rev-parse", "HEAD") == tag
-        for name in ("docker-compose.yml",):
+        for name in ("docker-compose.yml", "docker-compose.worker.yml"):
             assert _series(_show(tmp_path, tag, name)) == {"7.3"}, name
         for name in UNRAID:
             assert "7.3.0" in _show(tmp_path, tag, name), name
-        # The UI image bakes scripts/cashpilot-vm from the build commit and
-        # checks the tag's copy against it: both must stay byte for byte.
-        for name in ("docker-compose.worker.yml", VM):
-            assert _show(tmp_path, tag, name) == _show(tmp_path, build, name), name
-        # main gets the worker pins and the hash that matches them.
-        worker = _show(tmp_path, main, "docker-compose.worker.yml")
-        assert _series(worker) == {"7.3"}
+        # The tag commit pins docker-compose.worker.yml and its COMPOSE_SHA256
+        # together so neither cashpilot-vm nor the update link selects an old series.
+        worker = _show(tmp_path, tag, "docker-compose.worker.yml")
+        assert "drumsergio/cashpilot-socket-proxy:7.3" in worker
+        assert "drumsergio/cashpilot-worker:7.3" in worker
         raw = subprocess.run(
-            ["git", "cat-file", "blob", f"{main}:docker-compose.worker.yml"],
+            ["git", "cat-file", "blob", f"{tag}:docker-compose.worker.yml"],
             cwd=tmp_path,
             capture_output=True,
             check=True,
         ).stdout
         digest = hashlib.sha256(raw).hexdigest()
-        assert f"readonly COMPOSE_SHA256={digest}" in _show(tmp_path, main, VM)
+        assert f"readonly COMPOSE_SHA256={digest}" in _show(tmp_path, tag, VM)
         assert _git(tmp_path, "log", "-1", "--format=%s", tag) == "chore(release): pin the install files to v7.3.0"
+
+    def test_recovery_images_verifies_socket_proxy(self):
+        run = _step("publish", id="recovery-images")["run"]
+        assert "cashpilot-socket-proxy" in run
 
     def test_a_rerun_makes_the_same_commits(self, tmp_path):
         """Otherwise a re-run finds its own tag 'moved' and fails."""

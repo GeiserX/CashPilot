@@ -125,7 +125,7 @@ async fn outdated_policy_uses_install_type_and_release_for_guidance() {
         guidance["url"]
             .as_str()
             .unwrap()
-            .ends_with("/v3.5.1/docker-compose.worker.yml")
+            .ends_with("/v3.5.1/docker-compose.yml")
     );
     f["worker"] = json!({});
     f["version"] = json!("4.0.0");

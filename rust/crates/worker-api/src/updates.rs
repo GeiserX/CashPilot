@@ -151,7 +151,7 @@ fn policy_fix(f: &Value) -> Value {
     json!({
         "kind": "compose", "release": release,
         "command": "docker compose pull cashpilot-socket-proxy cashpilot-worker",
-        "url": format!("{base}/docker-compose.worker.yml"),
+        "url": format!("{base}/docker-compose.yml"),
         "recreate": "docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker",
     })
 }

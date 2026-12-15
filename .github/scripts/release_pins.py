@@ -9,22 +9,15 @@
                                            main gets. Writes build=, tag= and main= to
                                            $GITHUB_OUTPUT (or prints them).
 
-Why two commits. A tag's docker-compose.yml used to pin the PREVIOUS series:
-the pins moved on main only after the tag (CashPilot-9fg), so v3.6.0's own
-compose file installed 3.5. The tag commit now carries the pins of the files
-people install from, docker-compose.yml, docker-compose.fleet.yml and the
-Unraid templates.
+Why a tag commit. A tag's docker-compose.yml and docker-compose.worker.yml used
+to pin the PREVIOUS series: the pins moved on main only after the tag
+(CashPilot-9fg), so v3.6.0's own compose file installed 3.5. The tag commit now
+carries the pins of all files people install from: docker-compose.yml,
+docker-compose.worker.yml (together with its COMPOSE_SHA256 in
+scripts/cashpilot-vm), and the Unraid templates.
 
-docker-compose.worker.yml and scripts/cashpilot-vm stay as built in the tag.
-The UI image bakes scripts/cashpilot-vm and shows a command that downloads
-the script from the tag and checks it against the baked sha256
-(app/layer_scripts.py). The script in turn pins docker-compose.worker.yml at
-the tag by hash. Moving either one in the tag commit would break the Secure VM
-install for that release. So they move in a second commit on top, for main
-only, as they did before.
-
-Both commits are deterministic: same author, same dates (the build commit's),
-same message. A re-run of the publish job makes the same SHAs, so it finds
+The commit is deterministic: same author, same dates (the build commit's),
+same message. A re-run of the publish job makes the same SHA, so it finds
 its own tag on the remote instead of a "moved" one.
 """
 
@@ -41,10 +34,9 @@ from pathlib import Path
 PIN = re.compile(r"(drumsergio/cashpilot(?:-worker|-socket-proxy)?):([0-9]+\.[0-9]+)")
 VERSION = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 #: The files a user installs from: pinned in the tag commit itself.
-TAG_FILES = ("docker-compose.yml",)
-UNRAID = ("unraid/cashpilot.xml", "unraid/cashpilot-worker.xml", "unraid/cashpilot-socket-proxy.xml")
-#: Pinned by hash in scripts/cashpilot-vm, which the UI image bakes: main only.
 WORKER_FILE = "docker-compose.worker.yml"
+TAG_FILES = ("docker-compose.yml", WORKER_FILE)
+UNRAID = ("unraid/cashpilot.xml", "unraid/cashpilot-worker.xml", "unraid/cashpilot-socket-proxy.xml")
 VM_SCRIPT = "scripts/cashpilot-vm"
 VM_HASH = re.compile(r"^readonly COMPOSE_SHA256=[0-9a-f]{64}$", re.M)
 BOT = ("github-actions[bot]", "github-actions[bot]@users.noreply.github.com")
@@ -138,13 +130,12 @@ def _pin_unraid(tag: str) -> list[str]:
 
 
 def tag_commit(tag: str) -> dict[str, str]:
-    """Make the tag commit and the main commit on HEAD. Any failure leaves HEAD as built."""
+    """Make the tag commit on HEAD (pinning compose, worker compose + VM hash, and Unraid). Any failure leaves HEAD as built."""
     build = _git("rev-parse", "HEAD")
     try:
         changed = bump(tag, list(TAG_FILES)) + _pin_unraid(tag)
         tagged = _commit(TAG_SUBJECT.format(tag=tag), changed, build) if changed else build
-        changed = bump(tag, [WORKER_FILE])
-        main = _commit(MAIN_SUBJECT.format(tag=tag), changed, build) if changed else tagged
+        main = tagged
     except (PinError, OSError, subprocess.CalledProcessError) as exc:
         print(
             f"::warning::could not pin the install files before tagging {tag} ({exc}); the tag goes on the build commit"
