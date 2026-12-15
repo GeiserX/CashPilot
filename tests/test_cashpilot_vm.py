@@ -2369,6 +2369,9 @@ cat "$CALLS"
         "marker=yes",
         # The unit under the fence lock, then the watcher's start after it,
         # under no lock: no pass connects the guest until the watcher counts.
+        "systemctl show -p LoadState --value cashpilot-vm.service",
+        "systemctl show -p ActiveState --value cashpilot-vm.service",
+        "systemctl show -p UnitFileState --value cashpilot-vm.service",
         "systemctl enable -q --now --no-block cashpilot-vm.service",
         "systemctl start cashpilot-vm-netwatch.service",
         "guard_pass stopped=no",
@@ -3520,7 +3523,10 @@ stand_in() {
   "$T/qemu-system-x86_64" -c 'while :; do sleep 0.2; done' qemu-system-x86_64 -name cashpilot-vm,process=cashpilot-vm >/dev/null 2>&1 &
   p=$!
   echo "$p" >>"$T/stand-ins"
-  wait_stand_in "$p" 'qemu-*' 'process=cashpilot-vm'
+  if ! wait_stand_in "$p" 'qemu-*' 'process=cashpilot-vm'; then
+    builtin kill -9 "$p" 2>/dev/null || true
+    return 1
+  fi
   echo "$p"
 }
 watcher() {
@@ -3528,7 +3534,10 @@ watcher() {
   bash -c 'while :; do sleep 0.2; done' watch pgrep -af process=cashpilot-vm >/dev/null 2>&1 &
   p=$!
   echo "$p" >>"$T/stand-ins"
-  wait_stand_in "$p" 'bash' 'process=cashpilot-vm'
+  if ! wait_stand_in "$p" 'bash' 'process=cashpilot-vm'; then
+    builtin kill -9 "$p" 2>/dev/null || true
+    return 1
+  fi
   echo "$p"
 }
 """
@@ -6705,6 +6714,10 @@ echo 3 >"$RUN_DIR/gen"; : >"$STATE/leak"; : >"$RUN_DIR/leak"; : >"$STATE/stopped
 cat >>"$T/stubs.sh" <<'STUB'
 write_status() { echo write_status >>"$T/calls"; }
 systemctl() {
+  if [ "$1" = show ]; then
+    [ -e "$T/live" ] && echo active || echo inactive
+    return 0
+  fi
   echo "systemctl $*" >>"$T/calls"
   if [ "$1" = enable ] && [ "$FAIL" != guest-never-starts ]; then touch "$T/live"; fi
   if [ "$1" = disable ]; then rm -f "$T/live"; fi
@@ -6787,6 +6800,7 @@ child '
 eval "real_$(declare -f link_lock)"
 link_lock() { echo "link_lock" >>"$T/calls"; real_link_lock "$@"; }
 systemctl() {
+  [ "$1" != show ] || return 0
   local proof=free hold=no
   flock -n "$RUN_DIR/proof.lock" true || proof=held
   leak_held && hold=yes
@@ -9021,10 +9035,11 @@ def test_kill_and_pkill_guard_recorders_work_when_temp_path_contains_spaces(tmp_
     test_the_kill_guard_passes_only_its_allowed_shapes(spaced_kill)
 
 
-@pytest.mark.parametrize("fail", ["stage-hook", "rename-hook", "rename-cron", "update-cron"])
+@pytest.mark.parametrize("fail", ["stage-hook", "rename-unmount", "rename-cron", "rename-hook", "update-cron"])
 def test_unraid_boot_transition_failure_leaves_no_partial_state(fail):
-    # Finding 4915722706 + transition primitive: a failure in staging, rename,
-    # or release fails unraid_boot and leaves no uncommitted staging files.
+    # Finding 4915722706 + 4922452635 + 4922452683: a failure in staging, rename,
+    # or release fails unraid_boot, leaves no uncommitted staging files, and on
+    # any staging or rename failure leaves neither hook nor cron installed.
     body = r"""
 FAIL=$1
 CONF_DIR=$T/conf; mkdir -p "$CONF_DIR"; printf '#!/bin/bash\n' >"$CONF_DIR/cashpilot-vm"
@@ -9034,6 +9049,8 @@ update_cron() { [ "$FAIL" != update-cron ]; }
 case "$FAIL" in
   stage-hook)
     mkdir -p "$UNRAID_EVENT_DIR/disks_mounted/cashpilot-vm" ;;
+  rename-unmount)
+    mv() { case "$*" in *unmounting_disks/cashpilot-vm) return 1 ;; esac; command mv "$@"; } ;;
   rename-hook)
     mv() { case "$*" in *disks_mounted/cashpilot-vm) return 1 ;; esac; command mv "$@"; } ;;
   rename-cron)
@@ -9044,14 +9061,15 @@ echo "rc=$rc"
 left_stage=$(find "$T" -name '*.new' 2>/dev/null | wc -l | tr -d ' ')
 echo "stage_left=$left_stage"
 [ -f "$UNRAID_CRON" ] && echo CRON-PRESENT || echo CRON-ABSENT
+[ -f "$UNRAID_EVENT_DIR/disks_mounted/cashpilot-vm" ] && echo MOUNT-PRESENT || echo MOUNT-ABSENT
+[ -f "$UNRAID_EVENT_DIR/unmounting_disks/cashpilot-vm" ] && echo UNMOUNT-PRESENT || echo UNMOUNT-ABSENT
 """
     out = _ok(_desktop(body, fail)).splitlines()
     assert out[0] == "rc=1", out
     assert out[1] == "stage_left=0", out
-    if fail in ("stage-hook", "rename-hook", "rename-cron"):
-        assert out[2] == "CRON-ABSENT", out
-    else:
-        assert out[2] == "CRON-PRESENT", out
+    assert out[2] == "CRON-ABSENT", out
+    assert out[3] == "MOUNT-ABSENT", out
+    assert out[4] == "UNMOUNT-ABSENT", out
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
@@ -9593,6 +9611,7 @@ write_status() { :; }
 guard_pass() { echo guard_pass >>"$T/calls"; }
 sleep() { :; }
 systemctl() {
+  if [ "$1" = show ]; then echo inactive; return 0; fi
   echo "systemctl $1" >>"$T/calls"
   if [ "$1" = enable ]; then
     Q=$(exec 7>&- 8>&-; stand_in)
@@ -9774,6 +9793,7 @@ write_status() { :; }
 guard_pass() { echo guard_pass >>"$T/calls"; }
 sleep() { :; }
 systemctl() {
+  if [ "$1" = show ]; then echo inactive; return 0; fi
   echo "systemctl $1" >>"$T/calls"
   if [ "$1" = enable ] && [ "$CASE" = phase3-not-running-rollback-fails ]; then
     Q=$(exec 7>&- 8>&-; stand_in)
@@ -9900,3 +9920,722 @@ cat "$T/calls"
     assert out[1] == "CUSTOM wait=85", out
     assert out[2] == "rc=0 ticks=42", out
     assert "guard_pass" in out, out
+
+
+@needs_flock
+@pytest.mark.parametrize("case", ["restore-ok", "restore-fails"])
+def test_fence_rewrite_keeps_rules_and_golden_on_same_revision_after_rules_commit_failure(case):
+    # Finding 4922452621 (Major): if committing fence.rules fails after
+    # fence.golden was committed, rollback must restore the previous golden (or
+    # mark the publish incomplete so the next pass re-renders) so a return to
+    # the old inputs never traps drift repair against a mismatched golden.
+    body = r"""
+CASE=$1
+mkdir -p "$STATE" "$RUN_DIR"
+printf '%s\n' "OLD_RULES" >"$STATE/fence.rules"
+printf '%s\n' "BASE" "OLD_FILTER" >"$STATE/fence.golden"
+echo 0 >"$RUN_DIR/cut.count"
+echo 1 >"$RUN_DIR/gen"
+echo "OLD_RULES" >"$T/live_rules"
+echo "NEW_RULES" >"$T/desired_rules"
+echo 1 >"$T/fail_rules_mv"
+[ "$CASE" = restore-fails ] && echo 1 >"$T/fail_golden_restore" || echo 0 >"$T/fail_golden_restore"
+touch "$T/down"
+guard_desired() { :; }
+ns_ready() { return 0; }
+guest_in_ns() { return 0; }
+path_inputs() { echo "p"; }
+status_path_json() { echo '{"iface":"eth0"}'; }
+path_json_ok() { return 0; }
+host_rules_ensure() { return 0; }
+net_conflict() { echo ""; }
+net_up() { return 0; }
+guard_earners() { return 0; }
+guard_guest_internet() { return 0; }
+guard_pass_current() { return 0; }
+write_guard_state() { :; }
+write_status() { :; }
+guest_restart_if_wanted() { :; }
+guard_fail() { echo "FAIL:$*" >>"$T/log"; }
+guard_cut() { touch "$T/down"; }
+guard_cut_published() { :; }
+record_cut() { :; }
+link_cut() { touch "$T/down"; }
+tap_state() { [ -e "$T/down" ] && echo down || echo up; }
+tap_up() { [ ! -e "$T/down" ]; }
+guard_raise() { rm -f "$T/down"; return 0; }
+render_ns_rules() { cat "$T/desired_rules"; }
+apply_ns_rules() { cat "$1" >"$T/live_rules"; }
+ns_base() { echo "BASE"; }
+ns_base_ok() { return 0; }
+ns_filter_matches() {
+  if [ "$1" = "OLD_RULES" ]; then echo "OLD_FILTER"; else echo "NEW_FILTER"; fi
+}
+ns_fingerprint() {
+  if [ "$(cat "$T/live_rules")" = "OLD_RULES" ]; then
+    printf '%s\n' "BASE" "OLD_FILTER"
+  else
+    printf '%s\n' "BASE" "NEW_FILTER"
+  fi
+}
+mv() {
+  case "$*" in
+    *"$STATE/fence.rules")
+      if [ "$(cat "$T/fail_rules_mv")" = 1 ]; then return 1; fi ;;
+    *"$STATE/fence.golden")
+      if [ "$(cat "$T/fail_golden_restore")" = 1 ] && [[ "$*" == *fence.golden.prev* ]]; then
+        return 1
+      fi ;;
+  esac
+  command mv "$@"
+}
+rc1=0; guard_check || rc1=$?
+echo "rc1=$rc1 tap1=$(tap_state)"
+# Network returns to OLD_RULES and write failure clears.
+echo 0 >"$T/fail_rules_mv"
+echo 0 >"$T/fail_golden_restore"
+echo "OLD_RULES" >"$T/desired_rules"
+rc2=0; guard_check || rc2=$?
+echo "rc2=$rc2 tap2=$(tap_state)"
+echo "rules=$(cat "$STATE/fence.rules" 2>/dev/null || echo MISSING)"
+echo "golden=$(tr '\n' '/' <"$STATE/fence.golden" 2>/dev/null || echo MISSING)"
+"""
+    out = _ok(_desktop(body, case)).splitlines()
+    assert out[0] == "rc1=1 tap1=down", out
+    assert out[1] == "rc2=0 tap2=up", out
+    assert out[2] == "rules=OLD_RULES", out
+    assert out[3] == "golden=BASE/OLD_FILTER/", out
+
+
+def test_unraid_boot_restores_previous_hooks_and_publishes_start_hook_last():
+    # Finding 4922452635 (Major): start hook (disks_mounted) is published only
+    # after stop hook (unmounting_disks) and cron are in place, and a commit
+    # failure restores pre-existing hook/cron contents instead of leaving
+    # partial state.
+    body = r"""
+CONF_DIR=$T/conf; mkdir -p "$CONF_DIR"; printf '#!/bin/bash\n' >"$CONF_DIR/cashpilot-vm"
+UNRAID_EVENT_DIR=$T/emhttp/event
+UNRAID_CRON=$T/cron/cashpilot-vm.cron
+mkdir -p "$UNRAID_EVENT_DIR/disks_mounted" "$UNRAID_EVENT_DIR/unmounting_disks" "$T/cron"
+printf 'OLD_MOUNT\n' >"$UNRAID_EVENT_DIR/disks_mounted/cashpilot-vm"
+printf 'OLD_UNMOUNT\n' >"$UNRAID_EVENT_DIR/unmounting_disks/cashpilot-vm"
+printf 'OLD_CRON\n' >"$UNRAID_CRON"
+update_cron() { return 0; }
+mv() {
+  case "$*" in *disks_mounted/cashpilot-vm) return 1 ;; esac
+  command mv "$@"
+}
+rc=0; (unraid_boot) 2>"$T/err" || rc=$?
+echo "fail_rc=$rc"
+echo "mount=$(cat "$UNRAID_EVENT_DIR/disks_mounted/cashpilot-vm")"
+echo "unmount=$(cat "$UNRAID_EVENT_DIR/unmounting_disks/cashpilot-vm")"
+echo "cron=$(cat "$UNRAID_CRON")"
+unset -f mv
+mv() {
+  for a in "$@"; do last=$a; done
+  echo "COMMIT:${last##$T/}" >>"$T/order"
+  command mv "$@"
+}
+rc2=0; (unraid_boot) 2>"$T/err2" || rc2=$?
+echo "ok_rc=$rc2"
+cat "$T/order"
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out[:5] == [
+        "fail_rc=1",
+        "mount=OLD_MOUNT",
+        "unmount=OLD_UNMOUNT",
+        "cron=OLD_CRON",
+        "ok_rc=0",
+    ], out
+    commits = [ln for ln in out[5:] if ln.startswith("COMMIT:")]
+    assert commits == [
+        "COMMIT:emhttp/event/unmounting_disks/cashpilot-vm",
+        "COMMIT:cron/cashpilot-vm.cron",
+        "COMMIT:emhttp/event/disks_mounted/cashpilot-vm",
+    ], commits
+
+
+@needs_flock
+@pytest.mark.parametrize("source", ["systemctl-show", "dropin-file"])
+def test_start_guest_wait_uses_systemd_effective_restart_sec_including_dropins(source):
+    # Finding 4922452646 (Major): start_guest_wait must use systemd's effective
+    # RestartSec (including drop-ins), not only the generated unit file value.
+    body = r"""
+SOURCE=$1
+mkdir -p "$UNIT_DIR"
+units_write
+if [ "$SOURCE" = systemctl-show ]; then
+  systemctl() {
+    case "$*" in
+      *"-p LoadState"*) echo "loaded" ;;
+      *"-p RestartUSec"*) echo "1min" ;;
+      *) return 0 ;;
+    esac
+  }
+else
+  mkdir -p "$UNIT_DIR/cashpilot-vm.service.d"
+  printf '[Service]\nRestartSec=60s\n' >"$UNIT_DIR/cashpilot-vm.service.d/override.conf"
+  systemctl() { return 0; }
+fi
+w=$(start_guest_wait)
+echo "WAIT=$w"
+write_status() { :; }
+guard_pass() { echo guard_pass >>"$T/calls"; }
+echo 0 >"$T/ticks"
+sleep() {
+  local n; n=$(cat "$T/ticks")
+  echo $((n + 1)) >"$T/ticks"
+}
+# First retry occurs at tick 62 (past the generated unit's 55s wait, within 135s).
+guest_confirmed_running() {
+  local n; n=$(cat "$T/ticks")
+  [ "$n" -ge 62 ]
+}
+rc=0; (desktop_start) >/dev/null 2>"$T/err" || rc=$?
+echo "rc=$rc ticks=$(cat "$T/ticks")"
+cat "$T/calls" 2>/dev/null || true
+"""
+    out = _ok(_desktop(body, source)).splitlines()
+    assert out[0] == "WAIT=135", out
+    assert out[1] == "rc=0 ticks=62", out
+    assert "guard_pass" in out, out
+
+
+@needs_flock
+def test_older_start_does_not_roll_back_newer_start():
+    # Finding 4922452662 (Major): an expired Start A must not restore its old
+    # Stop marker or disable the unit after Stop + Start B took ownership,
+    # while an expired Start that still owns the operation must still roll back.
+    body = r"""
+START_GUEST_WAIT=1
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+write_status() { :; }
+guard_pass() { :; }
+guest_confirmed_running() { return 1; }
+systemctl() {
+  case "$1" in
+    show) echo inactive; return 0 ;;
+    *) echo "systemctl $*" >>"$T/sys"; return 0 ;;
+  esac
+}
+sleep() {
+  # Simulate Stop then Start B while Start A is waiting in Phase 2.
+  if [ ! -e "$T/raced" ]; then
+    touch "$T/raced"
+    (
+      # Stop writes marker, then Start B clears it and submits a new Start.
+      : >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+      START_GUEST_WAIT=0
+      sleep() { :; }
+      # Run only Phase 1 of Start B by letting Start B submit and exit before rollback
+      # via taking ownership of start.op under link_lock.
+      link_lock 10
+      _ST_LEAK=0
+      state_transition --locked _start_submit_prepare _start_submit_commit "" _start_submit_rollback
+      link_unlock
+    )
+  fi
+}
+rc=0; (desktop_start) >/dev/null 2>"$T/err" || rc=$?
+echo "raced_rc=$rc"
+[ -e "$STATE/stopped" ] && echo "STATE_STOP=present" || echo "STATE_STOP=absent"
+[ -e "$RUN_DIR/stopped" ] && echo "RUN_STOP=present" || echo "RUN_STOP=absent"
+grep -c "^systemctl disable" "$T/sys" || true
+# Control: expired Start that still owns the operation DOES roll back.
+rm -f "$T/sys" "$T/err"
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+sleep() { :; }
+rc2=0; (desktop_start) >/dev/null 2>"$T/err" || rc2=$?
+echo "owned_rc=$rc2"
+[ -e "$STATE/stopped" ] && echo "OWNED_STATE_STOP=present" || echo "OWNED_STATE_STOP=absent"
+grep -c "^systemctl disable" "$T/sys" || true
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out[:4] == [
+        "raced_rc=1",
+        "STATE_STOP=absent",
+        "RUN_STOP=absent",
+        "0",
+    ], out
+    assert out[4:7] == [
+        "owned_rc=1",
+        "OWNED_STATE_STOP=present",
+        "1",
+    ], out
+
+
+@needs_flock
+@pytest.mark.parametrize("case", ["stopped-restore-ok", "stopped-restore-fails", "already-running"])
+def test_desktop_start_restores_and_verifies_prior_unit_state_without_stop_marker(case):
+    # Finding 4922452671 (Major): when a leak-held VM was stopped via
+    # `systemctl stop` (no Stop markers), Start rollback must stop and verify
+    # the unit before claiming restoration, while preserving an already-running
+    # guest.
+    body = r"""
+CASE=$1
+START_GUEST_WAIT=1
+echo 3 >"$RUN_DIR/gen"
+: >"$STATE/leak"; : >"$RUN_DIR/leak"
+rm -f "$STATE/stopped" "$RUN_DIR/stopped"
+if [ "$CASE" = already-running ]; then
+  echo active >"$T/unit_active"
+  echo 1 >"$T/guest_up"
+else
+  echo inactive >"$T/unit_active"
+  echo 0 >"$T/guest_up"
+fi
+write_status() { :; }
+guard_pass() { echo guard_pass >>"$T/calls"; }
+sleep() { :; }
+guest_confirmed_running() { [ "$(cat "$T/guest_up")" = 1 ]; }
+systemctl() {
+  case "$1" in
+    show)
+      case "$*" in
+        *"-p ActiveState"*) cat "$T/unit_active" ;;
+        *"-p UnitFileState"*) echo enabled ;;
+      esac
+      return 0 ;;
+    enable)
+      echo "systemctl enable" >>"$T/calls"
+      echo active >"$T/unit_active"
+      echo 1 >"$T/guest_up"
+      return 0 ;;
+    stop | disable)
+      echo "systemctl $1" >>"$T/calls"
+      if [ "$CASE" = stopped-restore-ok ]; then
+        echo inactive >"$T/unit_active"
+        echo 0 >"$T/guest_up"
+        return 0
+      fi
+      return 1 ;;
+  esac
+}
+# Fail leak_unhold in Phase 3 after Start brought QEMU up.
+rm() { [ "$*" != "-f $STATE/leak" ] || return 1; command rm "$@"; }
+rc=0; (desktop_start) >/dev/null 2>"$T/err" || rc=$?
+echo "rc=$rc"
+echo "UNIT_ACTIVE=$(cat "$T/unit_active")"
+echo "GUEST_UP=$(cat "$T/guest_up")"
+echo "CALLS=$(tr '\n' ',' <"$T/calls")"
+cat "$T/err"
+"""
+    out = _ok(_desktop(body, case)).splitlines()
+    err = "\n".join(out[4:])
+    assert out[0] == "rc=1", out
+    if case == "stopped-restore-ok":
+        assert out[1] == "UNIT_ACTIVE=inactive", out
+        assert out[2] == "GUEST_UP=0", out
+        assert "systemctl stop" in out[3], out
+        assert "the prior state was restored" in err, err
+    elif case == "stopped-restore-fails":
+        assert out[1] == "UNIT_ACTIVE=active", out
+        assert out[2] == "GUEST_UP=1", out
+        assert "systemctl stop" in out[3], out
+        assert "restored" not in err, err
+    else:
+        assert out[1] == "UNIT_ACTIVE=active", out
+        assert out[2] == "GUEST_UP=1", out
+        assert "systemctl stop" not in out[3] and "systemctl disable" not in out[3], out
+
+
+@needs_flock
+def test_undo_handles_guest_stop_indeterminate_status_and_reaches_fence_gate_and_json_report():
+    # Outside-diff Major (~5798): when pgrep returns 2 and /proc is unreadable,
+    # guest_stop returns 2. Under set -e, Undo must capture guest_stop's status
+    # and still reach the fence gate and emit its JSON report without claiming
+    # the guest was removed or dropping the fence.
+    body = r"""
+set -e
+mkdir -p "$STATE" "$RUN_DIR" "$(dirname "$CONF")"
+touch "$CONF"
+echo "DESKTOP=1" >"$CONF"
+echo "NET_BASE=10.213.0" >>"$CONF"
+echo "STATE=$STATE" >>"$CONF"
+need_root() { :; }
+units_present() { :; }
+svc_remove() { :; }
+nsx() { return 0; }
+pgrep() { return 2; }
+PROC_DIR="$T/no-such-proc"
+host_rules_remove() { echo "HOST_RULES_REMOVED" >>"$T/fence_dropped"; }
+ip() {
+  if [ "${1:-}" = netns ] && [ "${2:-}" = del ]; then
+    echo "NETNS_DELETED" >>"$T/fence_dropped"
+  fi
+  return 0
+}
+leftovers() { echo "network namespace $NS"; }
+set +e
+(set -e; cmd_remove --yes --json) >"$T/out" 2>"$T/err"
+rc=$?
+set -e
+echo "rc=$rc"
+[ -e "$T/fence_dropped" ] && echo "FENCE=dropped" || echo "FENCE=kept"
+cat "$T/out"
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out[0] == "rc=1", out
+    assert out[1] == "FENCE=kept", out
+    json_lines = [ln for ln in out[2:] if ln.startswith("{")]
+    assert json_lines, out
+    payload = json.loads(json_lines[0])
+    assert "the guest" not in payload["removed"], payload
+    assert any("the guest" in item for item in payload["left"]), payload
+
+
+@pytest.mark.parametrize("mode", ["unraid", "systemd-fallback"])
+@pytest.mark.parametrize("stop_rc", [1, 2])
+def test_install_failed_deletes_seed_img_when_guest_stop_returns_nonzero(mode, stop_rc):
+    # Outside-diff Major (~4529): install_failed runs under set -e and must
+    # delete seed.img (which holds the plaintext fleet key) even when
+    # guest_stop returns 1 or 2, on both Unraid and systemd fallback paths.
+    body = r"""
+set -e
+MODE=$1; S_RC=$2
+mkdir -p "$STATE"
+echo "plaintext-fleet-key" >"$STATE/seed.img"
+desired_set_locked() { return 0; }
+if [ "$MODE" = unraid ]; then
+  is_unraid() { return 0; }
+else
+  is_unraid() { return 1; }
+  systemctl() { return 1; }
+fi
+guest_stop() { return "$S_RC"; }
+set +e
+(set -e; install_failed) >"$T/out" 2>"$T/err"
+rc=$?
+set -e
+echo "rc=$rc"
+[ -e "$STATE/seed.img" ] && echo "SEED=kept" || echo "SEED=deleted"
+cat "$T/out"
+cat "$T/err"
+"""
+    out = _ok(_desktop(body, mode, str(stop_rc))).splitlines()
+    assert out[0] == "rc=0", out
+    assert out[1] == "SEED=deleted", out
+    combined = "\n".join(out[2:])
+    assert "The guest is stopped" not in combined, combined
+    assert f"exit {stop_rc}" in combined, combined
+    assert "first-boot disk" in combined and "deleted" in combined, combined
+
+
+def test_guest_proc_scan_fails_closed_on_unreadable_live_cmdline():
+    # Finding 4922452615 (Minor): _guest_proc_scan must return 2 when a live
+    # /proc/<pid> entry's cmdline cannot be opened, and skip vanished entries.
+    body = r"""
+PROC_DIR="$T/proc"
+mkdir -p "$PROC_DIR/$BASHPID" "$PROC_DIR/999999"
+printf 'bash\0' >"$PROC_DIR/$BASHPID/cmdline"
+printf 'Uid:\t0\t0\t0\t0\n' >"$PROC_DIR/$BASHPID/status"
+ln -s /nonexistent-cmdline-target "$PROC_DIR/999999/cmdline"
+rc=0
+_guest_proc_scan >/dev/null 2>&1 || rc=$?
+echo "unreadable_rc=$rc"
+rm -rf "$PROC_DIR/999999"
+rc2=0
+_guest_proc_scan >/dev/null 2>&1 || rc2=$?
+echo "clean_rc=$rc2"
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out == ["unreadable_rc=2", "clean_rc=1"], out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+def test_stand_in_and_watcher_propagate_readiness_failure():
+    # Finding 4922452679 (Minor): stand_in and watcher must propagate a failed
+    # wait_stand_in without publishing the PID, and kill the unready child.
+    body = (
+        'trap \'for q in $(cat "$T/stand-ins" 2>/dev/null); do builtin kill -9 "$q" 2>/dev/null || true; done; rm -rf "$T"\' EXIT\n'
+        + _STAND_IN_QEMU
+        + r"""
+wait_stand_in() { return 1; }
+rc1=0; out1=$(stand_in) || rc1=$?
+rc2=0; out2=$(watcher) || rc2=$?
+echo "stand_in rc=$rc1 out=$out1"
+echo "watcher rc=$rc2 out=$out2"
+"""
+    )
+    out = _ok(_desktop(body)).splitlines()
+    assert out == ["stand_in rc=1 out=", "watcher rc=1 out="], out
+
+
+@needs_flock
+@pytest.mark.parametrize("case", ["rm-hold-fails", "mid-run-abort"])
+def test_astra1_red_verify_exit_trap_repairs_even_when_hold_unlink_fails(case):
+    # Astra 1 (P0): if unlinking $RUN_DIR/hold fails under set -e during red
+    # verify (or an earlier step aborts into the EXIT trap), the trap must cut
+    # the guest and run guard_pass as the verified hold owner without aborting
+    # on a repeated fallible rm -f.
+    body = r"""
+CASE=$1
+mkdir -p "$STATE" "$RUN_DIR" "$(dirname "$CONF")"
+touch "$CONF"
+echo "GOLDEN" >"$STATE/fence.golden"
+need_root() { :; }
+load_conf() { :; }
+guest_pid() { echo 12345; return 0; }
+tap_up() { return 0; }
+verify_lock() { GUARD_LOCKED=1; }
+proof_lock_verify() { :; }
+gen_bump() { return 0; }
+write_guard_state() { :; }
+write_status() { :; }
+ns_fingerprint() { echo "GOLDEN"; }
+red_rule_gone() { return 0; }
+nsx() {
+  if [ "${1:-}" = ip ] && [ "${2:-}" = link ] && [ "${5:-}" = down ]; then
+    echo "TAP_DOWN" >>"$T/events"
+  fi
+  return 0
+}
+iptables() {
+  if [ "$CASE" = mid-run-abort ] && [[ "$*" == *CPVM-IN* ]]; then
+    return 1
+  fi
+  return 0
+}
+link_cut() { echo "LINK_CUT" >>"$T/events"; return 0; }
+selftest_once() { SELFTEST_LIVE=1; SELFTEST_ANSWERED=1; return 0; }
+units_refresh() { return 0; }
+net_events_read() { echo "ev 1"; }
+gen_read() { echo "1"; }
+guard_check() { echo "GUARD_REPAIRED" >>"$T/events"; return 0; }
+rm() {
+  case "$*" in *"$RUN_DIR/hold"*) return 1 ;; esac
+  command rm "$@"
+}
+set +e
+(set -e; cmd_verify --prove-red) >/dev/null 2>"$T/err"
+rc=$?
+set -e
+echo "rc=$rc"
+cat "$T/events" 2>/dev/null || true
+"""
+    out = _ok(_desktop(body, case)).splitlines()
+    assert "GUARD_REPAIRED" in out, out
+    if case == "mid-run-abort":
+        assert "TAP_DOWN" in out and "LINK_CUT" in out, out
+
+
+@needs_flock
+@pytest.mark.parametrize(
+    "case",
+    ["active-disabled-preserved", "indeterminate-not-absent", "failed-b-does-not-strand-a", "missing-op-no-id-reuse"],
+)
+def test_astra2_start_rollback_runtime_vs_enable_indeterminate_failed_b_and_op_id(case):
+    # Astra 2 (P1): Start rollback must (a) not stop an active disabled VM,
+    # (b) not certify stopped on indeterminate PID/scan or empty ActiveState,
+    # (c) not let a failed Start B overwrite start.op and strand A, and
+    # (d) not reuse op ID 1 when start.op is missing or unreadable.
+    body = r"""
+CASE=$1
+START_GUEST_WAIT=1
+echo 3 >"$RUN_DIR/gen"
+write_status() { :; }
+guard_pass() { :; }
+sleep() { :; }
+case "$CASE" in
+  active-disabled-preserved)
+    : >"$STATE/leak"; : >"$RUN_DIR/leak"
+    echo active >"$T/active"
+    guest_confirmed_running() { return 0; }
+    systemctl() {
+      case "$1" in
+        show)
+          case "$*" in
+            *"-p ActiveState"*) cat "$T/active" ;;
+            *"-p UnitFileState"*) echo disabled ;;
+          esac
+          return 0 ;;
+        *) echo "systemctl $*" >>"$T/sys"; return 0 ;;
+      esac
+    }
+    rm() { [ "$*" != "-f $STATE/leak" ] || return 1; command rm "$@"; }
+    rc=0; (desktop_start) >/dev/null 2>"$T/err" || rc=$?
+    echo "rc=$rc"
+    grep -q "disable -q --now" "$T/sys" && echo "STOPPED_ACTIVE=yes" || echo "STOPPED_ACTIVE=no"
+    grep -q "systemctl disable -q cashpilot-vm.service" "$T/sys" && echo "DISABLED_BOOT=yes" || echo "DISABLED_BOOT=no"
+    ;;
+  indeterminate-not-absent)
+    : >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+    guest_pid() { return 2; }
+    guest_qemu_pids() { return 2; }
+    guest_confirmed_running() { return 1; }
+    systemctl() {
+      case "$1" in
+        show) echo inactive; return 0 ;;
+        *) return 0 ;;
+      esac
+    }
+    rc=0; (desktop_start) >/dev/null 2>"$T/err" || rc=$?
+    echo "rc=$rc"
+    grep -q "the prior state was restored" "$T/err" && echo "CLAIMED_RESTORED=yes" || echo "CLAIMED_RESTORED=no"
+    ;;
+  failed-b-does-not-strand-a)
+    : >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+    guest_pid() { return 1; }
+    guest_qemu_pids() { return 0; }
+    guest_confirmed_running() { return 1; }
+    systemctl() {
+      case "$1" in
+        show) echo inactive; return 0 ;;
+        enable)
+          if [ -e "$T/fail_b_enable" ]; then return 1; fi
+          echo "systemctl $*" >>"$T/sys"
+          return 0 ;;
+        *) echo "systemctl $*" >>"$T/sys"; return 0 ;;
+      esac
+    }
+    sleep() {
+      if [ ! -e "$T/ran_b" ]; then
+        touch "$T/ran_b"
+        touch "$T/fail_b_enable"
+        (
+          link_lock 10
+          _ST_LEAK=0
+          state_transition --locked _start_submit_prepare _start_submit_commit "" _start_submit_rollback || true
+          link_unlock
+        )
+        rm -f "$T/fail_b_enable"
+      fi
+    }
+    rc=0; (desktop_start) >/dev/null 2>"$T/err" || rc=$?
+    echo "rc=$rc"
+    [ -e "$STATE/stopped" ] && echo "A_RESTORED_STOP=yes" || echo "A_RESTORED_STOP=no"
+    grep -q "systemctl disable" "$T/sys" && echo "A_DISABLED=yes" || echo "A_DISABLED=no"
+    ;;
+  missing-op-no-id-reuse)
+    systemctl() { return 0; }
+    guest_pid() { return 1; }
+    guest_qemu_pids() { return 0; }
+    link_lock 10
+    _ST_LEAK=0
+    state_transition --locked _start_submit_prepare _start_submit_commit "" _start_submit_rollback
+    op1=$(cat "$RUN_DIR/start.op")
+    rm -f "$RUN_DIR/start.op"
+    state_transition --locked _start_submit_prepare _start_submit_commit "" _start_submit_rollback
+    op2=$(cat "$RUN_DIR/start.op")
+    link_unlock
+    [ "$op1" != "$op2" ] && echo "UNIQUE=yes" || echo "UNIQUE=no ($op1 == $op2)"
+    ;;
+esac
+"""
+    out = _ok(_desktop(body, case)).splitlines()
+    if case == "active-disabled-preserved":
+        assert out == ["rc=1", "STOPPED_ACTIVE=no", "DISABLED_BOOT=yes"], out
+    elif case == "indeterminate-not-absent":
+        assert out == ["rc=1", "CLAIMED_RESTORED=no"], out
+    elif case == "failed-b-does-not-strand-a":
+        assert out == ["rc=1", "A_RESTORED_STOP=yes", "A_DISABLED=yes"], out
+    else:
+        assert out == ["UNIQUE=yes"], out
+
+
+@pytest.mark.parametrize("case", ["sort-fails-live-pid", "cmdline-dir-read-error", "unraid-restart-indeterminate-pid"])
+def test_astra3_process_evidence_guest_stop_cmdline_io_and_unraid_restart(case):
+    # Astra 3 (P1): (a) guest_stop must not drop PIDs if sort fails,
+    # (b) _guest_proc_scan must treat read(2) errors on an opened cmdline
+    # (e.g. directory) as status 2 rather than EOF, and
+    # (c) guest_restart_if_wanted must not launch a replacement VM when
+    # guest_pid returns 2 (indeterminate) and guest_qemu_pids is empty.
+    body = r"""
+CASE=$1
+case "$CASE" in
+  sort-fails-live-pid)
+    guest_pid() { return 1; }
+    guest_qemu_pids() { echo 424242; return 0; }
+    proc_id() { echo "424242 99999"; return 0; }
+    pids_gone() { return 1; }
+    guest_proc_state() { return 0; }
+    kill() { echo "KILL $*" >>"$T/kills"; return 0; }
+    sleep() { :; }
+    sort() { return 1; }
+    rc=0; guest_stop || rc=$?
+    echo "rc=$rc"
+    [ -s "$T/kills" ] && echo "SIGNALLED=yes" || echo "SIGNALLED=no"
+    ;;
+  cmdline-dir-read-error)
+    PROC_DIR="$T/proc"
+    mkdir -p "$PROC_DIR/$BASHPID" "$PROC_DIR/999998/cmdline"
+    printf 'bash\0' >"$PROC_DIR/$BASHPID/cmdline"
+    printf 'Uid:\t0\t0\t0\t0\n' >"$PROC_DIR/$BASHPID/status"
+    rc=0; _guest_proc_scan >/dev/null 2>&1 || rc=$?
+    echo "rc=$rc"
+    ;;
+  unraid-restart-indeterminate-pid)
+    is_unraid() { return 0; }
+    desired_read() { echo up; }
+    link_lock() { LINK_LOCKED=1; return 0; }
+    link_unlock() { LINK_LOCKED=0; return 0; }
+    guest_pid() { return 2; }
+    guest_qemu_pids() { return 0; }
+    guest_run() { echo "LAUNCHED" >>"$T/launched"; return 0; }
+    guest_restart_if_wanted
+    [ -e "$T/launched" ] && echo "LAUNCHED=yes" || echo "LAUNCHED=no"
+    ;;
+esac
+"""
+    out = _ok(_desktop(body, case)).splitlines()
+    if case == "sort-fails-live-pid":
+        assert out == ["rc=1", "SIGNALLED=yes"], out
+    elif case == "cmdline-dir-read-error":
+        assert out == ["rc=2"], out
+    else:
+        assert out == ["LAUNCHED=no"], out
+
+
+@needs_flock
+def test_astra4_failed_fence_prepare_preserves_inherited_publishing_marker():
+    # Astra 4 (P1): a recovery pass that fails during _fence_rewrite_prepare
+    # must NOT delete an inherited $STATE/fence.publishing marker left by an
+    # earlier crash.
+    body = r"""
+mkdir -p "$STATE" "$RUN_DIR"
+echo "OLD_RULES" >"$STATE/fence.rules"
+echo "DIRTY_GOLDEN" >"$STATE/fence.golden"
+: >"$STATE/fence.publishing"
+apply_ns_rules() { return 1; }
+link_lock 10
+_FR_DESIRED="OLD_RULES"
+rc=0
+state_transition --locked _fence_rewrite_prepare _fence_rewrite_commit _fence_rewrite_release _fence_rewrite_rollback || rc=$?
+link_unlock
+echo "rc=$rc"
+[ -e "$STATE/fence.publishing" ] && echo "MARKER=kept" || echo "MARKER=deleted"
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out == ["rc=1", "MARKER=kept"], out
+
+
+def test_astra5_unraid_boot_update_cron_failure_restores_previous_hooks_and_hides_start_hook():
+    # Astra 5 (P1): if update_cron fails during unraid_boot, backups must still
+    # exist so previous hooks/cron are restored and no newly published start
+    # hook is left executable.
+    body = r"""
+CONF_DIR=$T/conf; mkdir -p "$CONF_DIR"; printf '#!/bin/bash\n' >"$CONF_DIR/cashpilot-vm"
+UNRAID_EVENT_DIR=$T/emhttp/event
+UNRAID_CRON=$T/cron/cashpilot-vm.cron
+mkdir -p "$UNRAID_EVENT_DIR/disks_mounted" "$UNRAID_EVENT_DIR/unmounting_disks" "$T/cron"
+printf 'OLD_MOUNT\n' >"$UNRAID_EVENT_DIR/disks_mounted/cashpilot-vm"
+printf 'OLD_UNMOUNT\n' >"$UNRAID_EVENT_DIR/unmounting_disks/cashpilot-vm"
+printf 'OLD_CRON\n' >"$UNRAID_CRON"
+update_cron() { return 1; }
+rc=0; (unraid_boot) 2>"$T/err" || rc=$?
+echo "rc=$rc"
+echo "mount=$(cat "$UNRAID_EVENT_DIR/disks_mounted/cashpilot-vm")"
+echo "unmount=$(cat "$UNRAID_EVENT_DIR/unmounting_disks/cashpilot-vm")"
+echo "cron=$(cat "$UNRAID_CRON")"
+left_stage=$(find "$T" -name '*.new' 2>/dev/null | wc -l | tr -d ' ')
+echo "stage_left=$left_stage"
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out == [
+        "rc=1",
+        "mount=OLD_MOUNT",
+        "unmount=OLD_UNMOUNT",
+        "cron=OLD_CRON",
+        "stage_left=0",
+    ], out
