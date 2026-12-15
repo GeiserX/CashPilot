@@ -161,6 +161,17 @@ pub trait ProcessTable: Send + Sync {
     fn list_pids(&self) -> Result<Vec<u32>, String>;
     fn probe(&self, pid: u32) -> ProcProbe;
     fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String>;
+    /// Instance-bound signal verifying `expected` identity before delivering `sig`.
+    /// Defaults to `signal(pid, sig)` for simple test doubles; `OsProcessTable`
+    /// overrides this with the OS instance-bound verified stop path.
+    fn signal_verified(
+        &self,
+        pid: u32,
+        _expected: &ProcIdentity,
+        sig: StopSignal,
+    ) -> Result<(), String> {
+        self.signal(pid, sig)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -791,6 +802,45 @@ fn done_record_matches_current_install(ctx: &TakeoverContext<'_>, rec: &Takeover
     true
 }
 
+fn verify_registration_when_done_locked(
+    ctx: &TakeoverContext<'_>,
+    prev: &TakeoverRecord,
+) -> Result<TakeoverOutcome, String> {
+    // Fast read-only check before taking the lock: if no registration points at our exe,
+    // no disk write is needed.
+    let reg_exe = ctx.registrar.registered_exe()?;
+    let needs_repair_check = reg_exe
+        .as_deref()
+        .is_some_and(|existing| same_path(existing, ctx.own_exe, ctx.os));
+    if !needs_repair_check {
+        return Ok(TakeoverOutcome {
+            state: TakeoverState::Done,
+            reason: prev.reason.clone(),
+            detail: prev.detail.clone(),
+            registration: RegistrationStatus::Unchanged,
+            migrated: false,
+            stopped_pids: Vec::new(),
+        });
+    }
+
+    // Serialize registration repair on the Done path under `.takeover.lock`.
+    fs::create_dir_all(ctx.app_dir)
+        .map_err(|e| format!("failed to create {}: {e}", ctx.app_dir.display()))?;
+    let lock_path = ctx.app_dir.join(TAKEOVER_LOCK_FILE);
+    let lock_file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|e| format!("failed to open {TAKEOVER_LOCK_FILE}: {e}"))?;
+    lock_file
+        .lock()
+        .map_err(|e| format!("failed to acquire {TAKEOVER_LOCK_FILE} for registration repair: {e}"))?;
+    let res = verify_registration_when_done(ctx, prev);
+    let _ = lock_file.unlock();
+    res
+}
+
 fn verify_registration_when_done(
     ctx: &TakeoverContext<'_>,
     prev: &TakeoverRecord,
@@ -911,7 +961,7 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         if let Err(err) = record_self_process(ctx) {
             eprintln!("CashPilotClub Desktop warning: could not update 3x-processes.json: {err}");
         }
-        return verify_registration_when_done(ctx, &rec);
+        return verify_registration_when_done_locked(ctx, &rec);
     }
 
     // Step 0: Self-record BEFORE acquiring lock/scanning so concurrent 3.0 processes
@@ -989,7 +1039,7 @@ fn wait_for_lock_holder(
             match rec.state {
                 TakeoverState::Done => {
                     return match ctx.role {
-                        CallerRole::Daemon => verify_registration_when_done(ctx, &rec),
+                        CallerRole::Daemon => verify_registration_when_done_locked(ctx, &rec),
                         CallerRole::Window => Ok(TakeoverOutcome {
                             state: TakeoverState::Done,
                             reason: rec.reason,
@@ -1402,8 +1452,19 @@ fn step_stop_old_helpers(
             continue;
         }
 
-        let _ = ctx.processes.signal(pid, StopSignal::Term);
-        stopped_pids.push(pid);
+        if let Err(err) = ctx
+            .processes
+            .signal_verified(pid, &verified, StopSignal::Term)
+        {
+            return Err((
+                "old_helper_alive".to_owned(),
+                format!(
+                    "failed to send graceful stop signal to old helper pid={pid} ({}): {err}",
+                    verified.exe_path
+                ),
+                stopped_pids,
+            ));
+        }
 
         // Wait up to `stop_timeout` (10s) for exit using monotonic clock.
         let start_mono_ms = ctx.clock.monotonic_ms();
@@ -1416,8 +1477,8 @@ fn step_stop_old_helpers(
                     break;
                 }
                 ProcProbe::Alive(cur)
-                    if !same_path(&cur.exe_path, &id.exe_path, ctx.os)
-                        || cur.start_time_ms != id.start_time_ms =>
+                    if !same_path(&cur.exe_path, &verified.exe_path, ctx.os)
+                        || cur.start_time_ms != verified.start_time_ms =>
                 {
                     exited = true;
                     break;
@@ -1431,14 +1492,76 @@ fn step_stop_old_helpers(
         }
 
         if !exited {
-            // Re-verify identity before SIGKILL / TerminateProcess.
-            if let ProcProbe::Alive(cur) = ctx.processes.probe(pid)
-                && same_path(&cur.exe_path, &id.exe_path, ctx.os)
-                && cur.start_time_ms == id.start_time_ms
-            {
-                let _ = ctx.processes.signal(pid, StopSignal::Kill);
-                ctx.clock.sleep(ctx.poll_interval);
+            // Re-verify identity before SIGKILL / TerminateProcess and do not ignore errors.
+            match ctx.processes.probe(pid) {
+                ProcProbe::Gone => {
+                    exited = true;
+                }
+                ProcProbe::Alive(cur)
+                    if !same_path(&cur.exe_path, &verified.exe_path, ctx.os)
+                        || cur.start_time_ms != verified.start_time_ms =>
+                {
+                    exited = true;
+                }
+                ProcProbe::Alive(cur) => {
+                    if let Err(err) = ctx
+                        .processes
+                        .signal_verified(pid, &cur, StopSignal::Kill)
+                    {
+                        return Err((
+                            "old_helper_alive".to_owned(),
+                            format!(
+                                "failed to force-stop old helper pid={pid} ({}): {err}",
+                                cur.exe_path
+                            ),
+                            stopped_pids,
+                        ));
+                    }
+                    // Verify exit after force-stop.
+                    let kill_start = ctx.clock.monotonic_ms();
+                    let kill_wait_ms = timeout_ms.min(2_000).max(ctx.poll_interval.as_millis() as u64);
+                    loop {
+                        match ctx.processes.probe(pid) {
+                            ProcProbe::Gone => {
+                                exited = true;
+                                break;
+                            }
+                            ProcProbe::Alive(after)
+                                if !same_path(&after.exe_path, &verified.exe_path, ctx.os)
+                                    || after.start_time_ms != verified.start_time_ms =>
+                            {
+                                exited = true;
+                                break;
+                            }
+                            _ => {}
+                        }
+                        if ctx.clock.monotonic_ms().saturating_sub(kill_start) >= kill_wait_ms {
+                            break;
+                        }
+                        ctx.clock.sleep(ctx.poll_interval);
+                    }
+                }
+                ProcProbe::Unreadable { reason, .. } => {
+                    return Err((
+                        "old_helper_alive".to_owned(),
+                        format!("cannot verify old helper pid={pid} before force-stop: {reason}"),
+                        stopped_pids,
+                    ));
+                }
             }
+        }
+
+        if exited {
+            stopped_pids.push(pid);
+        } else {
+            return Err((
+                "old_helper_alive".to_owned(),
+                format!(
+                    "old helper pid={pid} ({}) did not exit after stop signals",
+                    verified.exe_path
+                ),
+                stopped_pids,
+            ));
         }
     }
 
@@ -2232,5 +2355,19 @@ impl ProcessTable for OsProcessTable {
 
     fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {
         process_probe::signal_pid(pid, matches!(sig, StopSignal::Kill))
+    }
+
+    fn signal_verified(
+        &self,
+        pid: u32,
+        expected: &ProcIdentity,
+        sig: StopSignal,
+    ) -> Result<(), String> {
+        process_probe::signal_verified_pid(
+            pid,
+            &expected.exe_path,
+            expected.start_time_ms,
+            matches!(sig, StopSignal::Kill),
+        )
     }
 }

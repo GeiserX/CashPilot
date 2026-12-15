@@ -1707,6 +1707,224 @@ fn r3_backup_rejects_aliased_root_linked_manifest_and_hard_linked_live_file() {
 }
 
 #[test]
+fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repair() {
+    use cashpilot_desktop_runtime::takeover::{
+        CallerRole, Clock, HelperRegistrar, ProcIdentity, ProcProbe, ProcessTable, RewriteResult,
+        StopSignal, TAKEOVER_LOCK_FILE, TakeoverContext, TakeoverState, run as run_takeover,
+    };
+    use cashpilot_store_desktop::Store;
+    use sha2::{Digest, Sha256};
+    use std::fs::OpenOptions;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::time::Duration;
+
+    struct AdvClock {
+        ms: AtomicU64,
+    }
+    impl Clock for AdvClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-15T00:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            self.ms.load(Ordering::SeqCst)
+        }
+        fn sleep(&self, dur: Duration) {
+            self.ms.fetch_add(dur.as_millis() as u64, Ordering::SeqCst);
+        }
+    }
+
+    struct StaticReg {
+        exe: Option<String>,
+        rewrote: Arc<AtomicBool>,
+    }
+    impl HelperRegistrar for StaticReg {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(self.exe.clone())
+        }
+        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+            self.rewrote.store(true, Ordering::SeqCst);
+            Ok(RewriteResult::Rewritten)
+        }
+    }
+
+    let make_legacy = |root: &Path| {
+        let data = root.join("data");
+        fs::create_dir_all(&data).unwrap();
+        let cfg = root.join("config.json");
+        fs::write(&cfg, r#"{"firstRunComplete":true,"mode":"standalone"}"#).unwrap();
+        let _s = Store::open(&data).unwrap();
+        drop(_s);
+        let bdir = root.join("backups").join("pre-3.0.0");
+        fs::create_dir_all(&bdir).unwrap();
+        let cfg_bytes = fs::read(&cfg).unwrap();
+        fs::write(bdir.join("config.json"), &cfg_bytes).unwrap();
+        let cfg_hash = format!("{:x}", Sha256::digest(&cfg_bytes));
+        fs::write(
+            bdir.join("manifest.json"),
+            format!(
+                r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
+            ),
+        )
+        .unwrap();
+    };
+
+    // 1. Signal error must NOT be ignored and must NOT record PID in stopped_pids.
+    struct FailingSignalProcs;
+    impl ProcessTable for FailingSignalProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![5555])
+        }
+        fn probe(&self, pid: u32) -> ProcProbe {
+            if pid == 5555 {
+                ProcProbe::Alive(ProcIdentity {
+                    exe_path: "/opt/cashpilot/cashpilot-desktop".to_owned(),
+                    start_time_ms: 100,
+                })
+            } else {
+                ProcProbe::Gone
+            }
+        }
+        fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
+            Err("EPERM".to_owned())
+        }
+    }
+
+    let tmp1 = TempDir::new().unwrap();
+    let app1 = tmp1.path().join("CashPilot");
+    make_legacy(&app1);
+    let env = BTreeMap::new();
+    let kc = MemKeychain::default();
+    let clock = AdvClock {
+        ms: AtomicU64::new(1_700_000_000_000),
+    };
+    let reg1 = StaticReg {
+        exe: None,
+        rewrote: Arc::new(AtomicBool::new(false)),
+    };
+    let procs1 = FailingSignalProcs;
+    let ctx1 = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        &app1,
+        None,
+        &env,
+        9020,
+        None,
+        "/opt/cashpilot/cashpilot-desktop",
+        500,
+        &procs1,
+        &reg1,
+        &kc,
+        &clock,
+    )
+    .with_timeouts(
+        Duration::from_secs(1),
+        Duration::from_millis(50),
+        Duration::from_millis(10),
+    );
+    let out1 = run_takeover(&ctx1).unwrap();
+    assert_eq!(out1.state, TakeoverState::Refused);
+    assert_eq!(out1.reason, "old_helper_alive");
+    assert!(out1.detail.contains("EPERM"));
+    assert!(
+        out1.stopped_pids.is_empty(),
+        "failed stop must not be recorded in stopped_pids"
+    );
+
+    // 2. Done-path registration repair must serialize under `.takeover.lock`.
+    let tmp2 = TempDir::new().unwrap();
+    let app2 = tmp2.path().join("CashPilot");
+    make_legacy(&app2);
+    struct EmptyProcs;
+    impl ProcessTable for EmptyProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![])
+        }
+        fn probe(&self, _: u32) -> ProcProbe {
+            ProcProbe::Gone
+        }
+        fn signal(&self, _: u32, _: StopSignal) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    let rewrote = Arc::new(AtomicBool::new(false));
+    let reg2 = Arc::new(StaticReg {
+        exe: Some("/opt/cashpilot/cashpilot-desktop".to_owned()),
+        rewrote: rewrote.clone(),
+    });
+    let procs2 = Arc::new(EmptyProcs);
+    let kc2 = Arc::new(MemKeychain::default());
+    let clock2 = Arc::new(AdvClock {
+        ms: AtomicU64::new(1_700_000_000_000),
+    });
+    let ctx2 = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        &app2,
+        None,
+        &env,
+        9021,
+        None,
+        "/opt/cashpilot/cashpilot-desktop",
+        500,
+        procs2.as_ref(),
+        reg2.as_ref(),
+        kc2.as_ref(),
+        clock2.as_ref(),
+    );
+    let initial = run_takeover(&ctx2).unwrap();
+    assert_eq!(initial.state, TakeoverState::Done);
+    rewrote.store(false, Ordering::SeqCst);
+
+    // Hold `.takeover.lock` in main thread while spawning Done-path takeover in a worker thread.
+    let lock_file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(app2.join(TAKEOVER_LOCK_FILE))
+        .unwrap();
+    lock_file.lock().unwrap();
+
+    let app2_clone = app2.clone();
+    let procs2_c = procs2.clone();
+    let reg2_c = reg2.clone();
+    let kc2_c = kc2.clone();
+    let clock2_c = clock2.clone();
+    let handle = std::thread::spawn(move || {
+        let env = BTreeMap::new();
+        let ctx = TakeoverContext::new(
+            CallerRole::Daemon,
+            TargetOs::MacOs,
+            &app2_clone,
+            None,
+            &env,
+            9022,
+            None,
+            "/opt/cashpilot/cashpilot-desktop",
+            600,
+            procs2_c.as_ref(),
+            reg2_c.as_ref(),
+            kc2_c.as_ref(),
+            clock2_c.as_ref(),
+        );
+        run_takeover(&ctx)
+    });
+
+    std::thread::sleep(Duration::from_millis(80));
+    assert!(
+        !rewrote.load(Ordering::SeqCst),
+        "Done-path registration repair must block until .takeover.lock is released"
+    );
+    let _ = lock_file.unlock();
+    drop(lock_file);
+
+    let done_repair = handle.join().unwrap().unwrap();
+    assert_eq!(done_repair.state, TakeoverState::Done);
+    assert!(rewrote.load(Ordering::SeqCst));
+}
+
+#[test]
 fn r1_m20_systemd_quote_escapes_percent_and_dollar_and_roundtrips() {
     use cashpilot_desktop_runtime::helper::{render_systemd_user_unit, systemd_quote};
     use cashpilot_desktop_runtime::takeover::extract_systemd_exec_start;

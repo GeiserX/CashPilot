@@ -398,6 +398,101 @@ pub fn list_candidate_pids() -> Result<Vec<(u32, Option<String>)>, String> {
     }
 }
 
+/// Instance-bound signal: verify `(expected_exe, expected_create_time_ms)` on the
+/// live process before signalling.
+/// - Windows: opens ONE handle with `PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE`
+///   and verifies image path + creation time on that handle before `TerminateProcess`
+///   (never reopens a terminate-only handle).
+/// - Linux: uses `pidfd_open` + `pidfd_send_signal` after verifying `/proc/<pid>`.
+/// - macOS: re-verifies identity immediately before `kill(SIGTERM/SIGKILL)`.
+pub fn signal_verified_pid(
+    pid: u32,
+    expected_exe: &str,
+    expected_create_time_ms: i64,
+    kill: bool,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = kill;
+        windows_stop_verified_pid(pid, expected_exe, expected_create_time_ms)
+    }
+    #[cfg(target_os = "linux")]
+    #[allow(unsafe_code)]
+    {
+        let signum = if kill { libc::SIGKILL } else { libc::SIGTERM };
+        let pidfd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0u32) } as i32;
+        if pidfd >= 0 {
+            let matches = match probe_pid(pid as i32) {
+                LiveProcessProbe::Alive(id) => {
+                    id.exe_path == expected_exe && id.create_time_ms == expected_create_time_ms
+                }
+                LiveProcessProbe::NotFound => false,
+                LiveProcessProbe::Unreadable { reason, .. } => {
+                    unsafe { libc::close(pidfd) };
+                    return Err(format!("cannot verify pid={pid} before signal: {reason}"));
+                }
+            };
+            if !matches {
+                unsafe { libc::close(pidfd) };
+                return Ok(());
+            }
+            let rc = unsafe {
+                libc::syscall(
+                    libc::SYS_pidfd_send_signal,
+                    pidfd,
+                    signum,
+                    std::ptr::null::<libc::siginfo_t>(),
+                    0u32,
+                )
+            };
+            let err = std::io::Error::last_os_error();
+            unsafe { libc::close(pidfd) };
+            if rc != 0 && err.raw_os_error() != Some(libc::ESRCH) {
+                return Err(format!("pidfd_send_signal({pid}, {signum}) failed: {err}"));
+            }
+            return Ok(());
+        }
+        let open_err = std::io::Error::last_os_error();
+        if open_err.raw_os_error() == Some(libc::ESRCH) {
+            return Ok(());
+        }
+        if open_err.raw_os_error() != Some(libc::ENOSYS) {
+            return Err(format!("pidfd_open({pid}) failed: {open_err}"));
+        }
+        // Fallback when pidfd_open is unavailable (ENOSYS): re-verify then kill.
+        match probe_pid(pid as i32) {
+            LiveProcessProbe::Alive(id)
+                if id.exe_path == expected_exe && id.create_time_ms == expected_create_time_ms =>
+            {
+                signal_pid(pid, kill)
+            }
+            LiveProcessProbe::NotFound | LiveProcessProbe::Alive(_) => Ok(()),
+            LiveProcessProbe::Unreadable { reason, .. } => {
+                Err(format!("cannot verify pid={pid} before signal: {reason}"))
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        match probe_pid(pid as i32) {
+            LiveProcessProbe::Alive(id)
+                if id.exe_path == expected_exe && id.create_time_ms == expected_create_time_ms =>
+            {
+                signal_pid(pid, kill)
+            }
+            LiveProcessProbe::NotFound | LiveProcessProbe::Alive(_) => Ok(()),
+            LiveProcessProbe::Unreadable { reason, .. } => {
+                Err(format!("cannot verify pid={pid} before signal: {reason}"))
+            }
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    {
+        let _ = (expected_exe, expected_create_time_ms);
+        signal_pid(pid, kill)
+    }
+}
+
 /// Send SIGTERM/SIGKILL on Unix or `TerminateProcess` on Windows.
 /// On Windows, `OpenProcess` failure returns `Err` for everything except `ERROR_INVALID_PARAMETER`
 /// (process already gone).
