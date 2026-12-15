@@ -1271,6 +1271,7 @@ const CP = (() => {
     if (!_isLatest('signups', read)) return;
     const bySlug = new Map((Array.isArray(list) ? list : []).map(s => [s.slug, s]));
     _latestSignupState = bySlug;
+    _latestSignupRead = read;
     let catalogChanged = false;
     if (Array.isArray(catalogServices) && catalogServices.length > 0) {
       catalogServices.forEach(s => {
@@ -5887,6 +5888,7 @@ const CP = (() => {
   let catalogOnlineWorkers = null;
   let _catalogPending = false;
   let _latestSignupState = null;
+  let _latestSignupRead = 0;
 
   async function loadCatalog() {
     const read = _startRead('signups');
@@ -5897,7 +5899,7 @@ const CP = (() => {
     ]);
     _catalogPending = false;
     if (!_isLatest('signups', read)) {
-      if (_latestSignupState) {
+      if (_latestSignupState && _latestSignupRead > read) {
         services.forEach(s => {
           const fresh = _latestSignupState.get(s.slug);
           s.in_use = fresh ? fresh.in_use : null;
@@ -5905,6 +5907,7 @@ const CP = (() => {
       }
     } else {
       _latestSignupState = null;
+      _latestSignupRead = 0;
     }
     catalogServices = services;
     catalogOnlineWorkers = Array.isArray(workers) ? onlineDeployWorkers(workers) : null;

@@ -1196,3 +1196,43 @@ def test_drop_used_signups_restores_newly_eligible_catalog_signup():
     )
     assert signup_url not in drawn["before"], f"signup should be absent while in_use=True: {drawn['before']}"
     assert signup_url in drawn["after"], f"dropUsedSignups did not restore newly eligible signup: {drawn['after']}"
+
+
+def test_stale_signup_state_from_earlier_refresh_does_not_taint_later_load_catalog():
+    """An earlier dropUsedSignups(true) must not overwrite a later loadCatalog(false) when a newer read is in flight."""
+    cfx_on = {**catalog.get_service("kryptex-conflux"), "deployed": False, "in_use": True}
+    cfx_off = {**cfx_on, "in_use": False}
+    signup_url = cfx_off["referral"]["signup_url"]
+    html = draw(
+        [
+            {
+                "name": "generation-stamp",
+                "steps": [
+                    {
+                        "call": "loadCatalog",
+                        "args": [],
+                        "api": {
+                            "/api/services/available": [cfx_on],
+                            "/api/workers": [],
+                            "/api/custom-services": [],
+                        },
+                    },
+                    {
+                        "call": "dropUsedSignups",
+                        "args": [],
+                        "api": {"/api/services/available": [cfx_on]},
+                    },
+                    {
+                        "call": "loadCatalog",
+                        "args": [],
+                        "api": {
+                            "/api/services/available": [cfx_off],
+                            "/api/workers": [],
+                            "/api/custom-services": [],
+                        },
+                    },
+                ],
+            }
+        ]
+    )["generation-stamp"]
+    assert signup_url in html, f"earlier dropUsedSignups tainted later loadCatalog: {html}"
