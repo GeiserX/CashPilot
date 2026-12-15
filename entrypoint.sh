@@ -4,49 +4,163 @@ set -eu
 # Ensure newly created files (DB, Fernet key, backups) are owner-only (0600/0700)
 umask 077
 
-# If already running as non-root (e.g. --user 1000:0), skip privilege setup
-if [ "$(id -u)" != "0" ]; then
+# P1-3: capture and validate numeric UID; a failed `id -u` must never leave the
+# process running as root.
+uid=$(id -u) || {
+  echo "entrypoint: id -u failed" >&2
+  exit 1
+}
+case "$uid" in
+  ''|*[!0-9]*)
+    echo "entrypoint: invalid uid '$uid'" >&2
+    exit 1
+    ;;
+esac
+if [ "$uid" != "0" ]; then
   exec "$@"
 fi
 
+# P1-1 / P1-2: descriptor-relative ownership repair using python3 (openat +
+# O_NOFOLLOW + fstat + fchown/fchmod on the opened fd). Never follows symlinks,
+# never crosses mounts, checks link count on the opened fd, chowns the top
+# folder only when owned by root, chmods only after a successful chown, skips
+# recursive repair when /proc/self/mountinfo cannot be read, and reports errors.
+_run_fd_repair() {
+  target="$1"
+  recursive="$2"
+  chmod_root="$3"
+  "${CASHPILOT_PYTHON_BIN:-python3}" -I - "$target" "$recursive" "$chmod_root" "${CASHPILOT_MOUNTINFO_PATH:-/proc/self/mountinfo}" "${CASHPILOT_REPAIR_FROM_UID:-0}" <<'PYEOF'
+import errno
+import os
+import pwd
+import re
+import stat
+import sys
+
+target, rec_flag, chmod_flag, mountinfo_path, from_uid_str = sys.argv[1:6]
+recursive = rec_flag == "1"
+chmod_root = int(chmod_flag, 8) if chmod_flag else None
+from_uid = int(from_uid_str)
+
+try:
+    to_uid = pwd.getpwnam("cashpilot").pw_uid
+except KeyError:
+    to_uid = 1000
+to_gid = 0
+
+
+def unescape_mountinfo(raw: str) -> str:
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), raw)
+
+
+def parse_submounts(text: str, root: str) -> set[str]:
+    prefix = root.rstrip("/") + "/"
+    mounts: set[str] = set()
+    for line in text.splitlines():
+        parts = line.split(" ")
+        if len(parts) > 4:
+            mp = unescape_mountinfo(parts[4])
+            if mp.startswith(prefix):
+                mounts.add(mp.rstrip("/"))
+    return mounts
+
+
+open_dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+open_child_flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0)
+
+try:
+    root_fd = os.open(target, open_dir_flags)
+except FileNotFoundError:
+    sys.exit(0)
+except OSError as exc:
+    if exc.errno == errno.ELOOP or (exc.errno == errno.ENOTDIR and os.path.islink(target)):
+        print(f"entrypoint: {target} is a symlink; ownership not changed", file=sys.stderr)
+        sys.exit(0)
+    if exc.errno == errno.ENOTDIR:
+        sys.exit(0)
+    print(f"entrypoint: cannot open {target}: {exc}", file=sys.stderr)
+    sys.exit(0)
+
+errors: list[str] = []
+try:
+    root_st = os.fstat(root_fd)
+    if root_st.st_uid == from_uid:
+        try:
+            os.fchown(root_fd, to_uid, to_gid)
+        except OSError as exc:
+            errors.append(f"fchown {target} failed: {exc}")
+        else:
+            if chmod_root is not None:
+                try:
+                    os.fchmod(root_fd, chmod_root)
+                except OSError as exc:
+                    errors.append(f"fchmod {target} failed: {exc}")
+
+    if recursive:
+        try:
+            with open(mountinfo_path, "r", encoding="utf-8", errors="replace") as fh:
+                mounts = parse_submounts(fh.read(), target)
+        except OSError as exc:
+            errors.append(f"cannot read {mountinfo_path} ({exc}); skipping recursive repair of {target}")
+        else:
+            root_dev = root_st.st_dev
+
+            def walk(dir_fd: int, cur_path: str) -> None:
+                try:
+                    names = os.listdir(dir_fd)
+                except OSError as exc:
+                    errors.append(f"cannot read directory {cur_path}: {exc}")
+                    return
+                for name in names:
+                    child_path = f"{cur_path}/{name}"
+                    if child_path in mounts:
+                        continue
+                    try:
+                        child_fd = os.open(name, open_child_flags, dir_fd=dir_fd)
+                    except OSError as exc:
+                        if exc.errno in (errno.ELOOP, errno.ENOENT):
+                            continue
+                        errors.append(f"cannot open {child_path}: {exc}")
+                        continue
+                    try:
+                        st = os.fstat(child_fd)
+                        if st.st_dev != root_dev:
+                            continue
+                        mode = stat.S_IFMT(st.st_mode)
+                        if mode == stat.S_IFDIR:
+                            if st.st_uid == from_uid:
+                                try:
+                                    os.fchown(child_fd, to_uid, to_gid)
+                                except OSError as exc:
+                                    errors.append(f"fchown {child_path} failed: {exc}")
+                            walk(child_fd, child_path)
+                        elif mode == stat.S_IFREG:
+                            if st.st_nlink == 1 and st.st_uid == from_uid:
+                                try:
+                                    os.fchown(child_fd, to_uid, to_gid)
+                                except OSError as exc:
+                                    errors.append(f"fchown {child_path} failed: {exc}")
+                    finally:
+                        os.close(child_fd)
+
+            walk(root_fd, target.rstrip("/"))
+finally:
+    os.close(root_fd)
+
+for err in errors:
+    print(f"entrypoint: {err}", file=sys.stderr)
+if errors:
+    print(f"entrypoint: ownership repair of {target} finished with {len(errors)} error(s)", file=sys.stderr)
+PYEOF
+}
+
 # D1: fix ownership only on exact /data (and /fleet below); never follow symlinks.
 fix_data_dir() {
-  target="$1"
-  if [ -L "$target" ]; then
-    echo "entrypoint: $target is a symlink; ownership not changed" >&2
-    return 0
-  fi
-  if [ ! -d "$target" ]; then
-    return 0
-  fi
-  chown -h cashpilot:root "$target" 2>/dev/null || true
-  chmod 700 "$target" 2>/dev/null || true
-  CP_DATA_MOUNTS=$(awk -v pfx="${target}/" 'substr($5, 1, length(pfx)) == pfx { print $5 }' /proc/self/mountinfo 2>/dev/null || true)
-  export CP_DATA_MOUNTS
-  find -P "$target" -xdev -user 0 ! -type l \( -type d -o \( -type f -links 1 \) \) -exec sh -c '
-    set -f
-    IFS="
-"
-    for f; do
-      for m in $CP_DATA_MOUNTS; do
-        m=$(printf "%bx" "$m")
-        m=${m%x}
-        case "$f" in "$m" | "$m"/*) continue 2 ;; esac
-      done
-      chown -h cashpilot:root "$f"
-    done' sh {} + 2>/dev/null || true
-  unset CP_DATA_MOUNTS
+  _run_fd_repair "$1" 1 0700
 }
 
 fix_fleet_dir() {
-  target="$1"
-  if [ -L "$target" ]; then
-    echo "entrypoint: $target is a symlink; ownership not changed" >&2
-    return 0
-  fi
-  if [ -d "$target" ]; then
-    chown -h cashpilot:root "$target" 2>/dev/null || true
-  fi
+  _run_fd_repair "$1" 0 ""
 }
 
 DATA_DIR="${CASHPILOT_DATA_DIR:-/data}"

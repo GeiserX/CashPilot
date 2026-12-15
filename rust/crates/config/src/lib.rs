@@ -9,6 +9,7 @@ mod addresses;
 pub mod check;
 mod containers;
 mod env;
+pub mod fix_owner;
 pub mod generate;
 mod grammar;
 mod miners;
