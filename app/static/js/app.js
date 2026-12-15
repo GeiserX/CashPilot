@@ -8878,7 +8878,6 @@ const CP = (() => {
       html += `
       <p class="form-hint text-warn">${escapeHtml(t('app.update.proxy_policy_unraid', { release: fix.release }))}</p>
       <pre class="mono">${escapeHtml(fix.command)}</pre>
-      <pre class="mono">${escapeHtml(fix.recreate)}</pre>
       <p class="form-hint">${proxyPolicyLink(fix.url)}</p>`;
     } else if (fix) {
       html += `

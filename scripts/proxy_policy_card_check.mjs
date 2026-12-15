@@ -64,17 +64,17 @@ check('a planted tag is escaped', !hostile.includes('<img'), hostile);
 const unraid = {
   kind: 'unraid',
   release: fix.release,
-  command: 'docker pull drumsergio/cashpilot-socket-proxy:4.0.0',
-  recreate: 'docker restart cashpilot-socket-proxy cashpilot-worker',
+  command: 'drumsergio/cashpilot-socket-proxy:4.0.0',
   url: 'https://github.com/GeiserX/CashPilot/blob/main/docs/app-stores.md#unraid-community-applications',
 };
 render({...base, compose_managed: false, proxy_policy_fix: unraid}, []);
 const unraidHtml = container.innerHTML;
 const blocks = Array.from(unraidHtml.matchAll(/<pre class="mono">([^<]*)<\/pre>/g), match => match[1]);
-check('Unraid pull and restart have two separate blocks in order (no promote block)',
-  JSON.stringify(blocks) === JSON.stringify([unraid.command, unraid.recreate]),
+check('Unraid shows one repository image block (no recreate or promote block)',
+  JSON.stringify(blocks) === JSON.stringify([unraid.command]),
   unraidHtml);
-check('Unraid points users to the Unraid Docker update flow', unraidHtml.includes('Check for Updates'),
+check('Unraid tells users to set Repository and remove 3.x Post Arguments',
+  unraidHtml.includes('set Repository'),
   unraidHtml);
 
 console.log(bad ? `\nRESULT: FAIL (${bad})` : '\nRESULT: PASS');

@@ -144,14 +144,13 @@ fn policy_fix(f: &Value) -> Value {
     if f["worker"].is_object() && string(&f["worker"]["project"]).is_empty() {
         return json!({
             "kind": "unraid", "release": release,
-            "command": format!("Set cashpilot-socket-proxy Repository to drumsergio/cashpilot-socket-proxy:{tag} in Unraid and click Apply"),
-            "recreate": "docker restart cashpilot-socket-proxy",
+            "command": format!("drumsergio/cashpilot-socket-proxy:{tag}"),
             "url": format!("{base}/docs/app-stores.md#unraid-community-applications"),
         });
     }
     json!({
         "kind": "compose", "release": release,
-        "command": format!("Update cashpilot-socket-proxy to drumsergio/cashpilot-socket-proxy:{tag} in your compose file"),
+        "command": "docker compose pull cashpilot-socket-proxy cashpilot-worker",
         "url": format!("{base}/docker-compose.worker.yml"),
         "recreate": "docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker",
     })

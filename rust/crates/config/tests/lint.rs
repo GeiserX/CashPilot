@@ -207,8 +207,7 @@ fn casaos_template_has_no_parameter_expansion() {
 /// CARRIED.md q8: Umbrel's PROXY_AUTH_WHITELIST covers every worker-key box route.
 #[test]
 fn umbrel_route_whitelist_matches_worker_box_routes() {
-    let reference =
-        fs::read_to_string(root().join("rust/compat/install/reference.yml")).unwrap();
+    let reference = fs::read_to_string(root().join("rust/compat/install/reference.yml")).unwrap();
     let re = Regex::new(r#"PROXY_AUTH_WHITELIST:\s*['"]?([^'"}\n]+)"#).unwrap();
     let caps = re
         .captures(&reference)

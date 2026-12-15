@@ -177,9 +177,9 @@ machine. In the shipped compose files that holder is a proxy, not the worker.
 
 The shipped compose files (`docker-compose.yml`,
 `docker-compose.worker.yml`, `docker-compose.build.yml`) run
-[sockguard](https://github.com/CodesWhat/sockguard) 3.0.0 as
-`cashpilot-socket-proxy`, pinned by digest
-(`codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a`).
+`drumsergio/cashpilot-socket-proxy` as `cashpilot-socket-proxy`, built on
+[sockguard](https://github.com/CodesWhat/sockguard) 3.0.0 pinned by digest
+(`rust/packaging/docker/Dockerfile.socket-proxy`).
 It holds the socket, runs as root with every capability dropped and no network,
 and serves a filtered socket in the `cashpilot-docker-api-owned` volume. Its
 filtering is the control. The socket is mounted `:ro`, but a read-only bind of a
@@ -381,18 +381,14 @@ exported, is invisible to the worker, so the dashboard no longer shows it as an
 external service.
 
 **Moving an existing install.** Docker cannot add a label to an existing
-volume or network, so the compose files run a one-shot `cashpilot-migrate`
-service before the proxy starts. It holds the raw socket only while it runs.
-For each earner the worker started it copies every unlabelled volume to a
-backup (`<volume>-pre-isolation`) and checks the copy, recreates the volume
-with the label, copies the data back and checks it against the backup, then
-recreates the earner as it was. It rebuilds `cashpilot-isolated` with the label
-and puts its members back. Its record of each finished step is a root-only
-folder, `cashpilot-migrate-state`, next to the compose file, so a run killed
-at any step is finished by the next one. It never deletes a backup. A volume
-another container also uses, or one with a driver or driver options, is left
-as it was with a warning. The worker still controls the earner, but refuses
-to redeploy it on that volume until you move the data yourself.
+volume or network. 4.0 compose files no longer run the one-shot
+`cashpilot-migrate` service: installs that upgraded through 3.x already use the
+labelled `cashpilot_worker_data_owned` and `cashpilot_fleet_owned` volumes, and
+older pre-isolation installs migrate their unlabelled volumes with the worker's
+one-shot `cashpilot-worker migrate-owners` subcommand before switching to the
+proxy. A volume another container also uses, or one with a driver or driver
+options, is left as it was with a warning; the worker still controls the earner
+but refuses to redeploy it on that volume until you move the data yourself.
 
 Two upstream gaps are not exploitable on current Docker: sockguard does not
 decode `HostConfig.Capabilities` (Docker 29 drops that field), and a lowercase
