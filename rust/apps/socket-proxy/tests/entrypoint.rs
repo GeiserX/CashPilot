@@ -541,3 +541,49 @@ fn p1_6_sockguard_receives_private_verified_copy_and_no_digest_on_failed_validat
     remove_digest_marker(&runtime_digest);
     assert!(!runtime_digest.exists());
 }
+
+#[test]
+fn n3_forty_consecutive_starts_succeed_and_leave_one_verified_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (policy_path, baked_digest_path, want_digest) = write_valid_policy_files(dir.path());
+    let runtime_digest = dir.path().join("run/policy.digest");
+    let verified_dir = dir.path().join("run/.sockguard-verified");
+    std::fs::create_dir_all(&verified_dir).unwrap();
+
+    // Simulate 32 prior container starts (PID 1 restarting with seq resetting to 0)
+    // leaving stale verified copies behind in the persistent socket volume.
+    let pid = std::process::id();
+    for seq in 0..64 {
+        std::fs::write(
+            verified_dir.join(format!("sockguard-{pid}-{seq}.yaml")),
+            "stale",
+        )
+        .unwrap();
+    }
+
+    let cfg = LaunchConfig {
+        baked_digest_path,
+        runtime_digest_path: runtime_digest,
+        policy_path,
+        sockguard_bin: PathBuf::from("/sockguard"),
+        env_vars: vec![],
+    };
+
+    let mut last_path = None;
+    for i in 0..40 {
+        let launch = prepare(&cfg).unwrap_or_else(|e| panic!("start {i} failed: {e}"));
+        assert_eq!(launch.policy_digest, want_digest);
+        last_path = Some(launch.verified_policy_path);
+    }
+
+    let entries: Vec<_> = std::fs::read_dir(&verified_dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert_eq!(
+        entries.len(),
+        1,
+        "expected exactly one verified policy copy, found: {entries:?}"
+    );
+    assert_eq!(Some(entries[0].clone()), last_path);
+}

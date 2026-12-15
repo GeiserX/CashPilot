@@ -21,10 +21,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::{AtomicU64, Ordering},
 };
-
-static VERIFIED_POLICY_SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub const COMPOSE_DIR_UNSET: &str = "/dev/null/cashpilot-compose-dir-unset";
 pub const BIND_MOUNTS_UNSET: &str = "/dev/null/cashpilot-bind-mounts-unset";
@@ -210,8 +207,10 @@ pub struct PreparedLaunch {
     pub log_lines: Vec<String>,
 }
 
-/// Write verified policy bytes to a fresh private 0400 file inside a 0700
-/// directory so sockguard never reopens the original `policy_path` (P1-6).
+/// Write verified policy bytes atomically to one fixed private 0400 file
+/// (`sockguard.yaml`) inside a 0700 directory so sockguard never reopens the
+/// original `policy_path` (P1-6) and repeated container restarts never
+/// accumulate stale copies in the persistent socket volume (N3).
 fn write_verified_policy_copy(
     runtime_digest_path: &Path,
     policy_bytes: &[u8],
@@ -238,37 +237,50 @@ fn write_verified_policy_copy(
         fs::create_dir_all(&private_dir)?;
     }
 
-    let pid = std::process::id();
-    for _ in 0..32 {
-        let seq = VERIFIED_POLICY_SEQ.fetch_add(1, Ordering::Relaxed);
-        let path = private_dir.join(format!("sockguard-{pid}-{seq}.yaml"));
-        let mut opts = fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        match opts.open(&path) {
-            Ok(mut file) => {
-                file.write_all(policy_bytes)?;
-                file.sync_all()?;
-                drop(file);
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    fs::set_permissions(&path, fs::Permissions::from_mode(0o400))?;
-                }
-                return Ok(path);
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e),
+    let final_name = "sockguard.yaml";
+    let final_path = private_dir.join(final_name);
+    let tmp_path = private_dir.join(".sockguard.yaml.tmp");
+
+    // Clear any leftover temp file from an interrupted previous start.
+    let _ = fs::remove_file(&tmp_path);
+
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(&tmp_path)?;
+    file.write_all(policy_bytes)?;
+    file.sync_all()?;
+    drop(file);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o400))?;
+    }
+
+    // On Windows, rename fails if destination is read-only/existing; remove first there.
+    #[cfg(not(unix))]
+    {
+        if final_path.exists() {
+            let _ = fs::remove_file(&final_path);
         }
     }
-    Err(std::io::Error::new(
-        std::io::ErrorKind::AlreadyExists,
-        "failed to allocate unique private verified policy path",
-    ))
+    fs::rename(&tmp_path, &final_path)?;
+
+    // Remove any stale copies (e.g. legacy sockguard-<pid>-<seq>.yaml files).
+    if let Ok(entries) = fs::read_dir(&private_dir) {
+        for entry in entries.flatten() {
+            if entry.file_name() != final_name {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+
+    Ok(final_path)
 }
 
 /// Remove any runtime digest marker (used when validation or exec fails so a
