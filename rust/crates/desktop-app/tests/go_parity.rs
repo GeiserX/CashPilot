@@ -1794,6 +1794,46 @@ async fn p2_a_first_pairing_save_leaves_firewall_prompt_untouched() {
     );
 }
 
+#[tokio::test]
+async fn p2_n1_lead_without_worker_keeps_fleet_server_choice_on_publish() {
+    let dir = TempDir::new().unwrap();
+    let (app, _) = started_app(&dir);
+    app.complete_onboarding().unwrap();
+
+    let values = BTreeMap::from([
+        ("upstreamKey".to_owned(), String::new()),
+        ("fleetServerEnabled".to_owned(), "true".to_owned()),
+    ]);
+    app.save_settings(&values).await.unwrap();
+
+    let (cfg, _) = cashpilot_desktop_runtime::config::load_config(dir.path()).unwrap();
+    assert_eq!(cfg.mode, "lead");
+    assert!(!cfg.pairing_revision.is_empty());
+    assert!(cfg.fleet_server_enabled);
+}
+
+#[tokio::test]
+async fn p3_follower_can_enable_fleet_server_when_leaving() {
+    let dir = TempDir::new().unwrap();
+    let (app, _) = started_app(&dir);
+    let join = BTreeMap::from([(
+        "upstreamUrl".to_owned(),
+        "https://hub.example.test:8443".to_owned(),
+    )]);
+    let joined = app.save_settings(&join).await.unwrap();
+    assert_eq!(joined.config.mode, "follower");
+
+    let leave = BTreeMap::from([
+        ("upstreamUrl".to_owned(), String::new()),
+        ("fleetServerEnabled".to_owned(), "true".to_owned()),
+    ]);
+    app.save_settings(&leave).await.unwrap();
+
+    let (cfg, _) = cashpilot_desktop_runtime::config::load_config(dir.path()).unwrap();
+    assert_eq!(cfg.mode, "lead");
+    assert!(cfg.fleet_server_enabled);
+}
+
 /// P3-C: A pairing save that keeps a server or key must retain the new credential
 /// in the new keychain slot and clear the old slot.
 #[tokio::test]

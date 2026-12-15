@@ -1541,7 +1541,12 @@ fn save_settings_locked_with(
         next_cfg.upstream_url = marker_cfg.upstream_url;
         next_cfg.pairing_revision = marker_cfg.pairing_revision;
         next_cfg.mode = marker_cfg.mode;
-        next_cfg.fleet_server_enabled = marker_cfg.fleet_server_enabled;
+        // Go applies this setting after publication, when Leave has switched back to lead.
+        if next_cfg.mode == "follower" {
+            next_cfg.fleet_server_enabled = false;
+        } else if let Some(raw) = values.get("fleetServerEnabled") {
+            next_cfg.fleet_server_enabled = raw.trim().eq_ignore_ascii_case("true");
+        }
         write_config_atomic(app_dir, &next_cfg)?;
         outcome.pairing_left = *left;
         published_rev = Some(rev);
