@@ -6766,7 +6766,11 @@ if [ -d "$RUN_DIR/gen" ]; then echo "GEN=dir"; else echo "GEN=$(cat "$RUN_DIR/ge
 """
     out = _two_process(body, True, fail).splitlines()
     assert out[0] == "RC=1", out
-    assert out[1].startswith("LAST=cashpilot-vm: ") and out[1].endswith("try Start again in a minute"), out
+    if fail == "second-fence-lock":
+        assert out[1].startswith("LAST=cashpilot-vm: ") and "rollback is pending" in out[1], out
+        assert "the leak's hold is still held" in out[1], out
+    else:
+        assert out[1].startswith("LAST=cashpilot-vm: ") and out[1].endswith("try Start again in a minute"), out
     assert "GUARD_PASSED=0" in out, out
     assert "HOLD kept" in out and "RUN-HOLD kept" in out, out
     assert (f"GEN={'dir' if fail == 'gen-is-dir' else '3'}") in out, out
@@ -10349,10 +10353,31 @@ rc1=0; out1=$(stand_in) || rc1=$?
 rc2=0; out2=$(watcher) || rc2=$?
 echo "stand_in rc=$rc1 out=$out1"
 echo "watcher rc=$rc2 out=$out2"
+pids=()
+while IFS= read -r q; do
+  [ -n "$q" ] && pids+=("$q")
+done <"$T/stand-ins"
+echo "recorded=${#pids[@]}"
+alive=0
+for q in "${pids[@]}"; do
+  for ((i = 0; i < 50; i++)); do
+    builtin kill -0 "$q" 2>/dev/null || break
+    command sleep 0.02
+  done
+  if builtin kill -0 "$q" 2>/dev/null; then
+    alive=$((alive + 1))
+  fi
+done
+echo "alive_before_trap=$alive"
 """
     )
     out = _ok(_desktop(body)).splitlines()
-    assert out == ["stand_in rc=1 out=", "watcher rc=1 out="], out
+    assert out == [
+        "stand_in rc=1 out=",
+        "watcher rc=1 out=",
+        "recorded=2",
+        "alive_before_trap=0",
+    ], out
 
 
 @needs_flock
@@ -10377,7 +10402,7 @@ gen_bump() { return 0; }
 write_guard_state() { :; }
 write_status() { :; }
 ns_fingerprint() { echo "GOLDEN"; }
-red_rule_gone() { return 0; }
+red_rule_gone() { echo "POST_REPAIR_CHECK" >>"$T/events"; return 0; }
 nsx() {
   if [ "${1:-}" = ip ] && [ "${2:-}" = link ] && [ "${5:-}" = down ]; then
     echo "TAP_DOWN" >>"$T/events"
@@ -10391,7 +10416,12 @@ iptables() {
   return 0
 }
 link_cut() { echo "LINK_CUT" >>"$T/events"; return 0; }
-selftest_once() { SELFTEST_LIVE=1; SELFTEST_ANSWERED=1; return 0; }
+selftest_once() {
+  if [ "${SELFTEST_HOLD_LEAK:-0}" = 1 ]; then
+    echo "GREEN_PROBE" >>"$T/events"
+  fi
+  SELFTEST_LIVE=1; SELFTEST_ANSWERED=1; return 0
+}
 units_refresh() { return 0; }
 net_events_read() { echo "ev 1"; }
 gen_read() { echo "1"; }
@@ -10411,6 +10441,10 @@ cat "$T/events" 2>/dev/null || true
     assert "GUARD_REPAIRED" in out, out
     if case == "mid-run-abort":
         assert "TAP_DOWN" in out and "LINK_CUT" in out, out
+        assert "POST_REPAIR_CHECK" not in out and "GREEN_PROBE" not in out, out
+    else:
+        assert "POST_REPAIR_CHECK" in out, out
+        assert "TAP_DOWN" not in out and "LINK_CUT" not in out, out
 
 
 @needs_flock
@@ -10898,3 +10932,300 @@ echo "rc=$rc"
 """
     out = _ok(_desktop(body)).splitlines()
     assert out == ["rc=1", "UNMOUNT=present"], out
+
+
+@needs_flock
+def test_r6_1_run_daemonize_preserves_existing_guest_uid_and_pidfile_on_svc_uid_change():
+    # Finding 4923427029 (Major): run --daemonize must check for an existing
+    # guest under the fence lock BEFORE overwriting qemu.uid with the new
+    # service UID, preserving the existing guest, its qemu.uid, and qemu.pid.
+    body = r"""
+mkdir -p "$STATE" "$RUN_DIR" "$(dirname "$CONF")"
+touch "$CONF"
+echo 1001 >"$RUN_DIR/qemu.uid"
+echo 9999 >"$RUN_DIR/qemu.pid"
+need_root() { :; }
+load_conf() { :; }
+qemu_bin() { echo /usr/bin/qemu-system-x86_64; }
+ns_ready() { return 0; }
+tap_state() { echo down; }
+svc_uid() { echo 1002; }
+chown() { :; }
+qemu_args() { printf '%s\0' -name cashpilot-vm; }
+setsid() { echo "SECOND_LAUNCH" >>"$T/events"; return 1; }
+guest_qemu_pids() {
+  local l=""
+  l=$(guest_launch_uid) || return 2
+  if [ "$l" = 1001 ]; then
+    echo 9999
+  fi
+  return 0
+}
+rc=0
+(guest_run --daemonize) >/dev/null 2>"$T/err" || rc=$?
+echo "rc=$rc"
+echo "uid=$(cat "$RUN_DIR/qemu.uid" 2>/dev/null || echo missing)"
+echo "pid=$(cat "$RUN_DIR/qemu.pid" 2>/dev/null || echo missing)"
+grep -q SECOND_LAUNCH "$T/events" 2>/dev/null && echo "LAUNCHED=yes" || echo "LAUNCHED=no"
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out == ["rc=0", "uid=1001", "pid=9999", "LAUNCHED=no"], out
+
+
+@needs_flock
+@pytest.mark.parametrize("case", ["recover-under-lock", "superseded-by-stop"])
+def test_r6_2_start_phase3_lock_timeout_recovers_stopped_state_and_respects_stop(case):
+    # Finding 4923427048 (Major): when Phase 3 link_lock 120 times out, Start
+    # must keep the pending Start recoverable and report pending restoration
+    # clearly. Subsequent cleanup under the fence lock restores and verifies
+    # the prior stopped state while keeping the leak hold, or skips late stop
+    # jobs if a Stop has superseded Start.
+    body = r"""
+CASE=$1
+mkdir -p "$STATE" "$RUN_DIR" "$(dirname "$CONF")"
+touch "$CONF"
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+: >"$STATE/leak"; : >"$RUN_DIR/leak"
+echo 3 >"$RUN_DIR/gen"
+echo 0 >"$T/ll_calls"
+echo inactive >"$T/active"
+echo disabled >"$T/ufile"
+echo 1 >"$T/running"
+START_GUEST_WAIT=1
+load_conf() { :; }
+write_status() { :; }
+sleep() { :; }
+units_refresh() { return 0; }
+net_events_read() { echo "ev 1"; }
+guard_check() { return 0; }
+proof_if_due() { return 0; }
+link_lock() {
+  local n; n=$(cat "$T/ll_calls")
+  echo $((n + 1)) >"$T/ll_calls"
+  if [ "$n" = 1 ]; then
+    return 1
+  fi
+  LINK_LOCKED=1
+  return 0
+}
+link_unlock() { LINK_LOCKED=0; return 0; }
+link_lock_held() { [ "$LINK_LOCKED" = 1 ]; }
+guest_confirmed_running() { [ "$(cat "$T/running")" = 1 ]; }
+guest_pid() { [ "$(cat "$T/running")" = 1 ] && { echo 4242; return 0; }; return 1; }
+guest_qemu_pids() { [ "$(cat "$T/running")" = 1 ] && echo 4242; return 0; }
+systemctl() {
+  case "$1" in
+    show)
+      case "$*" in
+        *"-p LoadState"*) echo loaded ;;
+        *"-p TimeoutStopUSec"*) echo 5s ;;
+        *"-p ActiveState"*) cat "$T/active" ;;
+        *"-p UnitFileState"*) cat "$T/ufile" ;;
+      esac
+      return 0 ;;
+    enable)
+      echo active >"$T/active"
+      echo enabled >"$T/ufile"
+      echo "systemctl $*" >>"$T/sys"
+      return 0 ;;
+    disable | stop)
+      echo inactive >"$T/active"
+      echo disabled >"$T/ufile"
+      echo 0 >"$T/running"
+      echo "systemctl $*" >>"$T/sys"
+      return 0 ;;
+    *) echo "systemctl $*" >>"$T/sys"; return 0 ;;
+  esac
+}
+rc=0
+(desktop_start) >/dev/null 2>"$T/err" || rc=$?
+echo "start_rc=$rc"
+grep -q "rollback is pending" "$T/err" && echo "MSG_PENDING=yes" || echo "MSG_PENDING=no"
+[ -e "$RUN_DIR/start.pending" ] && echo "PENDING_FILE=yes" || echo "PENDING_FILE=no"
+[ -e "$STATE/leak" ] && echo "LEAK_AFTER_START=yes" || echo "LEAK_AFTER_START=no"
+: >"$T/sys"
+if [ "$CASE" = superseded-by-stop ]; then
+  : >"$STATE/stopped"
+fi
+guard_pass >/dev/null 2>&1 || true
+[ -e "$RUN_DIR/start.pending" ] && echo "PENDING_AFTER_CLEANUP=yes" || echo "PENDING_AFTER_CLEANUP=no"
+[ -e "$STATE/stopped" ] && echo "STOP_MARKER=yes" || echo "STOP_MARKER=no"
+[ -e "$STATE/leak" ] && echo "LEAK_AFTER_CLEANUP=yes" || echo "LEAK_AFTER_CLEANUP=no"
+grep -qE "systemctl (disable|stop)" "$T/sys" && echo "LATE_STOP_JOB=yes" || echo "LATE_STOP_JOB=no"
+"""
+    out = _ok(_desktop(body, case)).splitlines()
+    if case == "recover-under-lock":
+        assert out == [
+            "start_rc=1",
+            "MSG_PENDING=yes",
+            "PENDING_FILE=yes",
+            "LEAK_AFTER_START=yes",
+            "PENDING_AFTER_CLEANUP=no",
+            "STOP_MARKER=yes",
+            "LEAK_AFTER_CLEANUP=yes",
+            "LATE_STOP_JOB=yes",
+        ], out
+    else:
+        assert out == [
+            "start_rc=1",
+            "MSG_PENDING=yes",
+            "PENDING_FILE=yes",
+            "LEAK_AFTER_START=yes",
+            "PENDING_AFTER_CLEANUP=no",
+            "STOP_MARKER=yes",
+            "LEAK_AFTER_CLEANUP=yes",
+            "LATE_STOP_JOB=no",
+        ], out
+
+
+@needs_flock
+def test_r6_3_start_killed_during_external_sleep_frees_start_lock():
+    # Finding 4923427041 (Minor): an external child (such as /bin/sleep in
+    # Phase 2) must not inherit start_fd, so SIGKILLing the Start shell frees
+    # $RUN_DIR/start.lock immediately even while the external sleep still runs.
+    body = r"""
+mkdir -p "$STATE" "$RUN_DIR"
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+echo inactive >"$T/active"
+echo disabled >"$T/ufile"
+cat >>"$T/stubs.sh" <<'STUB'
+write_status() { :; }
+guard_pass() { :; }
+guest_pid() { return 1; }
+guest_qemu_pids() { return 0; }
+systemctl() {
+  case "$1" in
+    show)
+      case "$*" in
+        *"-p ActiveState"*) cat "$T/active" ;;
+        *"-p UnitFileState"*) cat "$T/ufile" ;;
+      esac
+      return 0 ;;
+    *) return 0 ;;
+  esac
+}
+STUB
+child '
+START_GUEST_WAIT=60
+guest_confirmed_running() { return 1; }
+sleep() {
+  if [ ! -e "$T/in_phase2" ]; then
+    touch "$T/in_phase2"
+    command sleep 30 &
+    local sp=$!
+    echo "in_phase2 $$ $sp" >"$T/main.fifo"
+    wait "$sp"
+  fi
+}
+desktop_start
+' >/dev/null 2>"$T/err_a" &
+PA=$!
+read -r -t 30 msg child_pid sleep_pid <&4
+echo "$msg"
+trap 'builtin kill -9 "$sleep_pid" 2>/dev/null || true' EXIT
+flock -n "$RUN_DIR/start.lock" true && echo "LOCK_WHILE_ALIVE=free" || echo "LOCK_WHILE_ALIVE=held"
+kill -9 "$child_pid" "$PA" 2>/dev/null || true
+wait "$PA" 2>/dev/null || true
+kill -0 "$sleep_pid" 2>/dev/null && echo "SLEEP_STILL_ALIVE=yes" || echo "SLEEP_STILL_ALIVE=no"
+flock -n "$RUN_DIR/start.lock" true && echo "LOCK_AFTER_KILL=free" || echo "LOCK_AFTER_KILL=held"
+builtin kill -9 "$sleep_pid" 2>/dev/null || true
+trap - EXIT
+"""
+    out = _two_process(body, desktop=True).splitlines()
+    assert out == [
+        "in_phase2",
+        "LOCK_WHILE_ALIVE=held",
+        "SLEEP_STILL_ALIVE=yes",
+        "LOCK_AFTER_KILL=free",
+    ], out
+
+
+def test_r6_4_unraid_boot_failed_restore_keeps_backup_and_reports_path():
+    # Finding 4923427036 (Minor): if restoring a previous Unraid hook/cron
+    # fails during rollback, keep the backup file intact and report its path.
+    body = r"""
+CONF_DIR=$T/conf; mkdir -p "$CONF_DIR"; printf '#!/bin/bash\n' >"$CONF_DIR/cashpilot-vm"
+UNRAID_EVENT_DIR=$T/emhttp/event
+UNRAID_CRON=$T/cron/cashpilot-vm.cron
+mkdir -p "$UNRAID_EVENT_DIR/disks_mounted" "$UNRAID_EVENT_DIR/unmounting_disks" "$T/cron"
+printf 'OLD_MOUNT\n' >"$UNRAID_EVENT_DIR/disks_mounted/cashpilot-vm"
+printf 'OLD_UNMOUNT\n' >"$UNRAID_EVENT_DIR/unmounting_disks/cashpilot-vm"
+printf 'OLD_CRON\n' >"$UNRAID_CRON"
+update_cron() { return 1; }
+echo 0 >"$T/um_mv"
+mv() {
+  case "$*" in
+    *unmounting_disks/cashpilot-vm)
+      local n; n=$(cat "$T/um_mv")
+      echo $((n + 1)) >"$T/um_mv"
+      if [ "$n" -ge 1 ]; then return 1; fi ;;
+  esac
+  command mv "$@"
+}
+rc=0; (unraid_boot) 2>"$T/err" || rc=$?
+echo "rc=$rc"
+prev=$(find "$UNRAID_EVENT_DIR/unmounting_disks" -maxdepth 1 -type f ! -name cashpilot-vm 2>/dev/null | head -n 1)
+if [ -n "$prev" ] && [ -f "$prev" ]; then
+  echo "BACKUP=kept"
+  echo "BACKUP_BODY=$(cat "$prev")"
+  grep -qF "$prev" "$T/err" && echo "PATH_REPORTED=yes" || echo "PATH_REPORTED=no"
+else
+  echo "BACKUP=deleted"
+  echo "BACKUP_BODY=none"
+  echo "PATH_REPORTED=no"
+fi
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out == [
+        "rc=1",
+        "BACKUP=kept",
+        "BACKUP_BODY=OLD_UNMOUNT",
+        "PATH_REPORTED=yes",
+    ], out
+
+
+@needs_flock
+def test_r6_5_start_netwatch_failure_reports_guest_started_separately():
+    # Finding 4923427054 (Minor): when Start has already committed (leak hold
+    # removed and gen bumped) and cashpilot-vm-netwatch.service fails to start,
+    # report that the guest started but network setup failed rather than
+    # implying the prior stopped state is intact.
+    body = r"""
+mkdir -p "$STATE" "$RUN_DIR"
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+: >"$STATE/leak"; : >"$RUN_DIR/leak"
+echo 3 >"$RUN_DIR/gen"
+START_GUEST_WAIT=1
+load_conf() { :; }
+write_status() { :; }
+guard_pass() { return 1; }
+sleep() { :; }
+guest_confirmed_running() { return 0; }
+systemctl() {
+  case "$1" in
+    show)
+      case "$*" in
+        *"-p ActiveState"*) echo inactive ;;
+        *"-p UnitFileState"*) echo disabled ;;
+      esac
+      return 0 ;;
+    start)
+      if [ "${2:-}" = cashpilot-vm-netwatch.service ]; then return 1; fi
+      return 0 ;;
+    *) return 0 ;;
+  esac
+}
+rc=0
+(desktop_start) >/dev/null 2>"$T/err" || rc=$?
+echo "rc=$rc"
+[ -e "$STATE/leak" ] || [ -e "$RUN_DIR/leak" ] && echo "LEAK=present" || echo "LEAK=cleared"
+grep -q "the guest started" "$T/err" && echo "REPORTED_STARTED=yes" || echo "REPORTED_STARTED=no"
+grep -q "network watcher failed to start" "$T/err" && echo "REPORTED_NETWATCH=yes" || echo "REPORTED_NETWATCH=no"
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out == [
+        "rc=1",
+        "LEAK=cleared",
+        "REPORTED_STARTED=yes",
+        "REPORTED_NETWATCH=yes",
+    ], out
