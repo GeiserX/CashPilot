@@ -2069,6 +2069,140 @@ fn r3_uninstall_guards_native_cleanup_dangling_symlink_transition_states_and_dea
 }
 
 #[test]
+fn r3_readonly_preflight_and_daemon_refusal_create_no_shm_sidecars_on_wal_db() {
+    use cashpilot_desktop_runtime::takeover::{
+        CallerRole, Clock, HelperRegistrar, ProcProbe, ProcessTable, RewriteResult, StopSignal,
+        TakeoverContext, TakeoverState, run as run_takeover,
+    };
+    use cashpilot_desktop_runtime::upgrade::{UpgradeContext, run_preflight};
+    use cashpilot_store_desktop::{DATABASE_NAME, Store};
+    use rusqlite::Connection;
+    use std::time::Duration;
+
+    let tmp = TempDir::new().unwrap();
+    let app_dir = tmp.path().join("CashPilot");
+    let data_dir = app_dir.join("data");
+    fs::create_dir_all(&data_dir).unwrap();
+    fs::write(
+        app_dir.join("config.json"),
+        r#"{"firstRunComplete":true,"mode":"standalone"}"#,
+    )
+    .unwrap();
+    let _store = Store::open(&data_dir).unwrap();
+    drop(_store);
+
+    // Create a WAL-only commit with an incompatible table, then remove -shm while keeping -wal
+    // so both `--check` and daemon refusal see a live DB+WAL with no -shm sidecar.
+    let db_path = data_dir.join(DATABASE_NAME);
+    let wal_path = data_dir.join(format!("{DATABASE_NAME}-wal"));
+    let shm_path = data_dir.join(format!("{DATABASE_NAME}-shm"));
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        conn.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+        conn.execute_batch("CREATE TABLE wal_only_extra (id INTEGER PRIMARY KEY);")
+            .unwrap();
+        // Copy DB + WAL out before closing (closing checkpoints WAL).
+        let snap_db = tmp.path().join("snap.db");
+        let snap_wal = tmp.path().join("snap.db-wal");
+        fs::copy(&db_path, &snap_db).unwrap();
+        fs::copy(&wal_path, &snap_wal).unwrap();
+        drop(conn);
+        fs::copy(&snap_db, &db_path).unwrap();
+        fs::copy(&snap_wal, &wal_path).unwrap();
+    }
+    let _ = fs::remove_file(&shm_path);
+    assert!(wal_path.exists());
+    assert!(!shm_path.exists());
+
+    let env = BTreeMap::new();
+    let kc = MemKeychain::default();
+    let upg_ctx = UpgradeContext::new(
+        &app_dir,
+        None,
+        &env,
+        &kc,
+        &NoopHelper,
+        "/opt/cashpilot/cashpilot-desktop",
+        "4.0.0",
+        None,
+        false,
+    );
+    let report = run_preflight(&upg_ctx);
+    assert_eq!(report.exit_code, 1);
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|f| f.code == "database_incompatible"),
+        "preflight must read WAL-only commits: {:?}",
+        report.findings
+    );
+    assert!(
+        !shm_path.exists(),
+        "--check preflight must not create -shm in live data/"
+    );
+
+    struct EmptyProcs;
+    impl ProcessTable for EmptyProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![])
+        }
+        fn probe(&self, _: u32) -> ProcProbe {
+            ProcProbe::Gone
+        }
+        fn signal(&self, _: u32, _: StopSignal) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    struct NoopReg;
+    impl HelperRegistrar for NoopReg {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn rewrite_in_place(&self, _: &str, _: &[String], _: bool) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Unchanged)
+        }
+    }
+    struct StaticClock;
+    impl Clock for StaticClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-15T00:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_700_000_000_000
+        }
+        fn sleep(&self, _: Duration) {}
+    }
+
+    let procs = EmptyProcs;
+    let reg = NoopReg;
+    let clock = StaticClock;
+    let tk_ctx = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        &app_dir,
+        None,
+        &env,
+        9030,
+        None,
+        "/opt/cashpilot/cashpilot-desktop",
+        500,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let outcome = run_takeover(&tk_ctx).unwrap();
+    assert_eq!(outcome.state, TakeoverState::Refused);
+    assert_eq!(outcome.reason, "database_incompatible");
+    assert!(
+        !shm_path.exists(),
+        "daemon refusal must not create -shm sidecar in live data/"
+    );
+}
+
+#[test]
 fn r1_m20_systemd_quote_escapes_percent_and_dollar_and_roundtrips() {
     use cashpilot_desktop_runtime::helper::{render_systemd_user_unit, systemd_quote};
     use cashpilot_desktop_runtime::takeover::extract_systemd_exec_start;

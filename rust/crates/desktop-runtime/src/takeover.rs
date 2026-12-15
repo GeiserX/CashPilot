@@ -30,7 +30,7 @@ use crate::upgrade::{
     run_migration_locked,
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -1298,31 +1298,12 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
 
     // 4d. No-mint rule + key verification: check ciphertext sample and validate key
     // (refusing locked, malformed, unreadable, or non-authenticating keys BEFORE stopping helpers).
+    // Uses the shared sidecar-free read-only snapshot (`open_db_readonly_without_sidecars`) so
+    // daemon refusal and `--check` follow one consistent policy and never create `-shm` in live `data/`.
     let db_path = ctx.app_dir.join("data").join(DATABASE_NAME);
     let sample_ciphertext = if db_path.exists() {
-        let wal_exists = ctx
-            .app_dir
-            .join("data")
-            .join(format!("{DATABASE_NAME}-wal"))
-            .exists();
-        let conn_res = if wal_exists {
-            Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        } else {
-            let uri = format!(
-                "file:{}?mode=ro&immutable=1",
-                db_path
-                    .to_string_lossy()
-                    .replace('%', "%25")
-                    .replace('?', "%3f")
-                    .replace('#', "%23")
-            );
-            Connection::open_with_flags(
-                &uri,
-                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-            )
-        };
-        let conn = match conn_res {
-            Ok(c) => c,
+        let guard = match open_db_readonly_without_sidecars(&db_path) {
+            Ok(g) => g,
             Err(e) => {
                 return Ok(Some(refuse(
                     ctx,
@@ -1332,7 +1313,7 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
                 )?));
             }
         };
-        if let Err(e) = Store::validate_accounts_readonly(&conn) {
+        if let Err(e) = Store::validate_accounts_readonly(guard.connection()) {
             return Ok(Some(refuse(
                 ctx,
                 "database_incompatible",
@@ -1340,7 +1321,7 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
                 Vec::new(),
             )?));
         }
-        match first_ciphertext_sample(Some(&conn), ctx.app_dir) {
+        match first_ciphertext_sample(Some(guard.connection()), ctx.app_dir) {
             Ok(v) => v,
             Err(e) => {
                 return Ok(Some(refuse(ctx, "database_query_failed", e, Vec::new())?));
