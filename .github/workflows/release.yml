@@ -518,12 +518,12 @@ jobs:
 
       # The tag's own install files pin this release (G20). Before this, the
       # pins moved on main only after the tag, so every tag's docker-compose.yml
-      # installed the previous series: v3.6.0's pinned 3.5. Two commits on the
-      # checkout: the tag commit pins docker-compose.yml, docker-compose.fleet.yml
-      # and the Unraid templates; the commit for main also moves
-      # docker-compose.worker.yml and its hash in scripts/cashpilot-vm. Those two
-      # stay as built in the tag: the UI image bakes scripts/cashpilot-vm and
-      # checks the tag's copy against it (app/layer_scripts.py).
+      # installed the previous series: v3.6.0's pinned 3.5. One deterministic
+      # pin commit on the checkout moves docker-compose.yml,
+      # docker-compose.worker.yml (with its COMPOSE_SHA256 in
+      # scripts/cashpilot-vm) and the Unraid templates. build.yml runs the same
+      # deterministic tag-commit step before building each release image, so the
+      # UI image's baked scripts/cashpilot-vm matches the tag byte for byte.
       #
       # Main still never pins a series that has no tag (CashPilot-9fg): the next
       # step pushes the tag and main in ONE atomic push, and when that push is
