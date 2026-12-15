@@ -1430,6 +1430,76 @@ def test_two_cleanups_from_one_snapshot_both_land_and_a_heartbeat_still_wins(tmp
     assert proxied() == ["salad"]
 
 
+def _proxied_worker(tmp_path, monkeypatch, info):
+    from app import database
+
+    monkeypatch.setattr(database, "DB_DIR", tmp_path)
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "cashpilot.db")
+    monkeypatch.setattr(database, "_proxied_cleanup_rewrites", {})
+    monkeypatch.setattr(database, "_proxied_cleanup_locks", {})
+    asyncio.run(database.init_db())
+    return asyncio.run(
+        database.upsert_worker(
+            client_id="w1", name="box-1", url="http://box-1:8080", containers="[]", apps="[]", system_info=info
+        )
+    )
+
+
+def _proxied_slugs(wid):
+    from app import database
+
+    row = asyncio.run(database.get_worker(wid))
+    return sorted(e["slug"] for e in json.loads(row["system_info"])["proxied"])
+
+
+def _proxied_info(*slugs):
+    return json.dumps({"proxied": [{"slug": s, "proxy_id": 7, "routed": True, "status": "running"} for s in slugs]})
+
+
+def test_concurrent_cleanups_from_one_snapshot_both_land(tmp_path, monkeypatch):
+    """Two cleanups started together from the same snapshot both prune it (they take turns on the worker's lock)."""
+    from app import database
+
+    info = _proxied_info("earnapp", "honeygain", "salad")
+    wid = _proxied_worker(tmp_path, monkeypatch, info)
+
+    async def both():
+        await asyncio.gather(
+            database.forget_reported_proxied_copy(wid, 7, "earnapp", info),
+            database.forget_reported_proxied_copy(wid, 7, "honeygain", info),
+        )
+
+    asyncio.run(both())
+    assert _proxied_slugs(wid) == ["salad"]
+
+
+def test_a_heartbeat_landing_during_a_cleanup_is_never_pruned(tmp_path, monkeypatch):
+    """A heartbeat whose text equals an earlier cleanup's output, racing a later cleanup, keeps what it reports."""
+    from app import database
+
+    info = _proxied_info("earnapp", "honeygain", "salad")
+    wid = _proxied_worker(tmp_path, monkeypatch, info)
+    asyncio.run(database.forget_reported_proxied_copy(wid, 7, "earnapp", info))
+    after_first = asyncio.run(database.get_worker(wid))["system_info"]
+
+    async def race():
+        await asyncio.gather(
+            database.upsert_worker(
+                client_id="w1",
+                name="box-1",
+                url="http://box-1:8080",
+                containers="[]",
+                apps="[]",
+                system_info=after_first,
+                only_row=wid,
+            ),
+            database.forget_reported_proxied_copy(wid, 7, "honeygain", info),
+        )
+
+    asyncio.run(race())
+    assert _proxied_slugs(wid) == ["honeygain", "salad"]
+
+
 def test_unreadable_account_credential_is_unknown_not_missing(tmp_path, monkeypatch):
     """An undecryptable encrypted account field makes eligibility unknown, while a cleared field permits signup."""
     from app import database, main

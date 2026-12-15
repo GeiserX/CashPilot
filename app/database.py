@@ -4535,6 +4535,30 @@ async def upsert_worker(
     only_row: int | None = None,
     only_new: bool = False,
 ) -> int | None:
+    """Register or update a worker by client_id (see _upsert_worker).
+
+    A heartbeat for a known row writes system_info under that worker's
+    proxied-copy cleanup lock, so no cleanup runs between its write and the
+    reset of the cleanups' rewrite chain. A first enrolment has no chain.
+    """
+    lock = _proxied_cleanup_lock(only_row) if only_row is not None else contextlib.nullcontext()
+    async with lock:
+        return await _upsert_worker(
+            client_id, name, url, containers, apps, system_info, only_row=only_row, only_new=only_new
+        )
+
+
+async def _upsert_worker(
+    client_id: str,
+    name: str = "",
+    url: str = "",
+    containers: str = "[]",
+    apps: str = "[]",
+    system_info: str = "{}",
+    *,
+    only_row: int | None = None,
+    only_new: bool = False,
+) -> int | None:
     """Register or update a worker by client_id. Returns the worker ID.
 
     With ``only_new`` the row is created and nothing is updated: None means a
@@ -4656,6 +4680,13 @@ _proxied_cleanup_rewrites: dict[int, dict[str, str]] = {}
 _proxied_cleanup_locks: dict[int, asyncio.Lock] = {}
 
 
+def _proxied_cleanup_lock(worker_id: int) -> asyncio.Lock:
+    lock = _proxied_cleanup_locks.get(worker_id)
+    if lock is None:
+        lock = _proxied_cleanup_locks[worker_id] = asyncio.Lock()
+    return lock
+
+
 async def forget_reported_proxied_copy(
     worker_id: int,
     proxy_id: int | None,
@@ -4672,7 +4703,7 @@ async def forget_reported_proxied_copy(
     """
     if reported_info is None:
         return
-    async with _proxied_cleanup_locks.setdefault(worker_id, asyncio.Lock()):
+    async with _proxied_cleanup_lock(worker_id):
         await _forget_reported_proxied_copy(worker_id, proxy_id, slug, reported_info)
 
 
