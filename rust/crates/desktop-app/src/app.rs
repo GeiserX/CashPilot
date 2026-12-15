@@ -23,8 +23,9 @@ use crate::state::{
     RemindersView, RouteState,
 };
 use crate::traits::{
-    ContainerRuntime, Firewall, FirewallRuleGuard, JoinRequest, Keychain, KeychainBackendAdapter,
-    LanFence, PairingEnroller, ServiceRegistrar,
+    CatalogProvider, ContainerRuntime, Firewall, FirewallRuleGuard, JoinRequest, Keychain,
+    KeychainBackendAdapter, LanFence, PairingEnroller, SchedulerProvider, ServiceRegistrar,
+    UpstreamProvider,
 };
 use crate::window_fit::{DomReadyPlan, fit_window};
 use base64::Engine;
@@ -36,16 +37,44 @@ use cashpilot_desktop_runtime::config::{
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_FLEET_KEY, ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_FLEET_KEY, FALLBACK_PAIRING,
-    FALLBACK_PAIRING_ALT, Secret, has_any_ciphertext, read_secret, resolve_master_key,
-    write_secret,
+    FALLBACK_PAIRING_ALT, Secret, read_secret, resolve_master_key_verified, write_secret,
 };
 use cashpilot_store_desktop::Store;
+use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use tokio_util::sync::CancellationToken;
 
-/// Bundle of the Wave 0 engine trait objects.
+thread_local! {
+    static STORE_LOCK_HELD: Cell<bool> = const { Cell::new(false) };
+}
+
+struct StoreGuard<'a> {
+    guard: MutexGuard<'a, Option<Store>>,
+}
+
+impl Drop for StoreGuard<'_> {
+    fn drop(&mut self) {
+        STORE_LOCK_HELD.with(|flag| flag.set(false));
+    }
+}
+
+impl std::ops::Deref for StoreGuard<'_> {
+    type Target = Option<Store>;
+    fn deref(&self) -> &Self::Target {
+        &self.guard
+    }
+}
+
+impl std::ops::DerefMut for StoreGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.guard
+    }
+}
+
+/// Bundle of the Wave 0 engine and domain provider trait objects.
 #[derive(Clone)]
 pub struct Engines {
     pub runtime: Arc<dyn ContainerRuntime>,
@@ -54,6 +83,9 @@ pub struct Engines {
     pub registrar: Arc<dyn ServiceRegistrar>,
     pub firewall: Arc<dyn Firewall>,
     pub pairing: Arc<dyn PairingEnroller>,
+    pub catalog: Arc<dyn CatalogProvider>,
+    pub scheduler: Arc<dyn SchedulerProvider>,
+    pub upstream: Arc<dyn UpstreamProvider>,
 }
 
 /// Catalog device-link metadata needed by E14 unlinked and gave-up notifications.
@@ -78,7 +110,8 @@ pub struct CatalogEntryMeta {
 }
 
 /// Inputs to [`DesktopApp::startup`].
-#[derive(Debug, Clone)]
+/// Custom `Debug` prints only the `env` keys, never their values.
+#[derive(Clone)]
 pub struct StartupOptions {
     pub app_dir: PathBuf,
     pub env: BTreeMap<String, String>,
@@ -89,6 +122,21 @@ pub struct StartupOptions {
     /// Optional per-locale translation overrides; when empty, embedded Desktop
     /// translations from `9aeb83bc` are used automatically.
     pub translations: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+impl fmt::Debug for StartupOptions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let env_keys: Vec<&str> = self.env.keys().map(String::as_str).collect();
+        f.debug_struct("StartupOptions")
+            .field("app_dir", &self.app_dir)
+            .field("env_keys", &env_keys)
+            .field("os_locales", &self.os_locales)
+            .field("hostname", &self.hostname)
+            .field("allow_mint_master_key", &self.allow_mint_master_key)
+            .field("catalog_meta_len", &self.catalog_meta.len())
+            .field("translations_len", &self.translations.len())
+            .finish()
+    }
 }
 
 impl StartupOptions {
@@ -196,6 +244,7 @@ enum Lifecycle {
 }
 
 type ShutdownHook = Box<dyn FnOnce() + Send>;
+type PostSaveHook = Arc<dyn Fn(&crate::settings::SaveSettingsOutcome) + Send + Sync>;
 
 /// Shared Desktop application context owned by the GUI and headless daemon.
 ///
@@ -207,6 +256,7 @@ pub struct DesktopApp {
     state: Mutex<Lifecycle>,
     store: Mutex<Option<Store>>,
     shutdown_hooks: Mutex<Vec<ShutdownHook>>,
+    post_save_hooks: Mutex<Vec<PostSaveHook>>,
     cancel: CancellationToken,
 }
 
@@ -218,7 +268,18 @@ impl DesktopApp {
             state: Mutex::new(Lifecycle::Starting),
             store: Mutex::new(None),
             shutdown_hooks: Mutex::new(Vec::new()),
+            post_save_hooks: Mutex::new(Vec::new()),
             cancel: CancellationToken::new(),
+        }
+    }
+
+    /// Register a post-save hook invoked (with no locks held) after `save_settings` persists.
+    pub fn register_post_save_hook(
+        &self,
+        hook: impl Fn(&crate::settings::SaveSettingsOutcome) + Send + Sync + 'static,
+    ) {
+        if let Ok(mut guard) = self.post_save_hooks.lock() {
+            guard.push(Arc::new(hook));
         }
     }
 
@@ -228,6 +289,11 @@ impl DesktopApp {
 
     pub fn cancellation_token(&self) -> CancellationToken {
         self.cancel.child_token()
+    }
+
+    /// Signal cancellation to in-flight startup and background tasks without blocking.
+    pub fn cancel(&self) {
+        self.cancel.cancel();
     }
 
     /// Emit an `app:error` event (D12).
@@ -248,17 +314,22 @@ impl DesktopApp {
 
     /// Record a fatal startup failure, emit `app:error`, and store `"<scope>: <err>"`
     /// so every subsequent `ready()` call surfaces it immediately (D12).
+    /// `Stopped` is terminal and is never overwritten by `Failed`.
     pub fn fail_start(&self, scope: &str, err: &str) -> String {
         self.emit_error(scope, err);
         let formatted = format!("{scope}: {err}");
-        *self.state.lock().unwrap() = Lifecycle::Failed(formatted.clone());
+        if let Ok(mut guard) = self.state.lock()
+            && !matches!(*guard, Lifecycle::Stopped)
+        {
+            *guard = Lifecycle::Failed(formatted.clone());
+        }
         formatted
     }
 
     /// Check whether `Startup` has completed.
     /// Returns `ERR_STILL_STARTING` while starting, or the stored `fail_start` error.
     pub fn ready(&self) -> Result<(), String> {
-        let guard = self.state.lock().unwrap();
+        let guard = self.lock_state()?;
         match &*guard {
             Lifecycle::Ready(_) => Ok(()),
             Lifecycle::Starting => Err(ERR_STILL_STARTING.to_owned()),
@@ -267,8 +338,23 @@ impl DesktopApp {
         }
     }
 
+    /// Return the active locale if the app is ready, otherwise `None`.
+    pub fn active_locale(&self) -> Option<String> {
+        self.state.lock().ok().and_then(|guard| match &*guard {
+            Lifecycle::Ready(core) => Some(core.active_locale.clone()),
+            _ => None,
+        })
+    }
+
     /// L01: Initialize config, non-fatal logs folder, SQLite store, master key, and fleet key.
     pub fn startup(&self, opts: StartupOptions) -> Result<(), String> {
+        {
+            let guard = self.lock_state()?;
+            if matches!(*guard, Lifecycle::Stopped) || self.cancel.is_cancelled() {
+                return Err("app has stopped".to_owned());
+            }
+        }
+
         // D15: ensure <appDir>/logs non-fatally (Go never fails startup on logs).
         let logs_path = logs_dir(&opts.app_dir);
         let log_writer = match ensure_logs_dir(&opts.app_dir) {
@@ -324,22 +410,14 @@ impl DesktopApp {
             }
         };
 
-        // Resolve master key with the B17c no-mint rule.
+        // Resolve master key using B17c's verified resolver (checks candidate keys against
+        // stored ciphertext and enforces the no-mint rule).
         // Go reads MasterKey inside store.Open, so a master-key failure uses scope "store".
-        let has_ct = match has_any_ciphertext(Some(store.connection()), &opts.app_dir) {
-            Ok(v) => v,
-            Err(err) => {
-                if let Some(ref w) = log_writer {
-                    w.log_line(&format!("startup: ciphertext check error: {err}"));
-                }
-                return Err(self.fail_start("store", &err));
-            }
-        };
         let kc_adapter = KeychainBackendAdapter(self.engines.keychain.as_ref());
-        let resolved_key = match resolve_master_key(
+        let resolved_key = match resolve_master_key_verified(
             &kc_adapter,
             &opts.app_dir,
-            has_ct,
+            Some(store.connection()),
             opts.allow_mint_master_key,
         ) {
             Ok(k) => k,
@@ -347,6 +425,7 @@ impl DesktopApp {
                 if let Some(ref w) = log_writer {
                     w.log_line(&format!("startup: master key error: {err}"));
                 }
+                let _ = store.close();
                 return Err(self.fail_start("store", &err.to_string()));
             }
         };
@@ -370,24 +449,40 @@ impl DesktopApp {
             w.log_line("startup: ready");
         }
 
+        let mut catalog_meta = opts.catalog_meta;
+        if catalog_meta.is_empty() {
+            catalog_meta = self.engines.catalog.entries();
+        }
         let core = RunningCore {
             app_dir: opts.app_dir,
             logs_dir: logs_path,
-            log_writer,
+            log_writer: log_writer.clone(),
             config: cfg,
             master_key: Arc::new(resolved_key.key),
             fleet_key,
             os_locales: opts.os_locales,
             active_locale,
             hostname: opts.hostname,
-            catalog_meta: opts.catalog_meta,
+            catalog_meta,
             translations: opts.translations,
             unlinked_devices: BTreeMap::new(),
             reminders: Vec::new(),
         };
 
-        *self.store.lock().unwrap() = Some(store);
-        *self.state.lock().unwrap() = Lifecycle::Ready(Box::new(core));
+        // Publish store and Ready state atomically under a single state -> store lock transition,
+        // only if still Starting and not cancelled. Otherwise close the store cleanly.
+        let mut state_guard = self.lock_state()?;
+        if !matches!(*state_guard, Lifecycle::Starting) || self.cancel.is_cancelled() {
+            drop(state_guard);
+            if let Some(ref w) = log_writer {
+                let _ = w.close();
+            }
+            let _ = store.close();
+            return Err("app has stopped".to_owned());
+        }
+        let mut store_guard = self.lock_store()?;
+        *store_guard = Some(store);
+        *state_guard = Lifecycle::Ready(Box::new(core));
         Ok(())
     }
 
@@ -395,13 +490,9 @@ impl DesktopApp {
     pub fn dom_ready(&self, work_area: Option<(i32, i32)>) -> DomReadyPlan {
         let (work_w, work_h) = work_area.unwrap_or((0, 0));
         let (fit, resize_needed) = fit_window(work_w, work_h);
-        let active_locale = {
-            let guard = self.state.lock().unwrap();
-            match &*guard {
-                Lifecycle::Ready(core) => core.active_locale.clone(),
-                _ => cashpilot_i18n::SOURCE.to_owned(),
-            }
-        };
+        let active_locale = self
+            .active_locale()
+            .unwrap_or_else(|| cashpilot_i18n::SOURCE.to_owned());
         let (show_label, quit_label) = tray_labels_for(&active_locale);
         DomReadyPlan {
             fit,
@@ -415,33 +506,44 @@ impl DesktopApp {
 
     /// Register a background job stop/drain hook to be executed during `shutdown()` (L03).
     pub fn register_shutdown_hook(&self, hook: impl FnOnce() + Send + 'static) {
-        self.shutdown_hooks.lock().unwrap().push(Box::new(hook));
+        if let Ok(mut guard) = self.shutdown_hooks.lock() {
+            guard.push(Box::new(hook));
+        }
     }
 
-    /// L03: Cancel in-flight work, drain registered hooks, flush logs, and close the store.
-    /// Idempotent across repeated calls.
+    /// L03: Cancel in-flight work, mark `Stopped` (terminal), drain registered hooks,
+    /// flush logs, and close the store. Idempotent across repeated calls.
     pub fn shutdown(&self) -> Result<(), String> {
         self.cancel.cancel();
 
+        // Transition to terminal Stopped and take the store under the same state -> store
+        // lock order as startup(), so a concurrent startup cannot publish after shutdown.
+        let (prev, taken_store) = {
+            let mut state_guard = self.lock_state()?;
+            let prev = std::mem::replace(&mut *state_guard, Lifecycle::Stopped);
+            let mut store_guard = self.lock_store()?;
+            let taken = store_guard.take();
+            (prev, taken)
+        };
+
         let hooks: Vec<ShutdownHook> = {
-            let mut guard = self.shutdown_hooks.lock().unwrap();
+            let mut guard = self
+                .shutdown_hooks
+                .lock()
+                .map_err(|_| "desktop app shutdown_hooks lock poisoned".to_owned())?;
             std::mem::take(&mut *guard)
         };
         for hook in hooks {
             hook();
         }
 
-        let prev = {
-            let mut guard = self.state.lock().unwrap();
-            std::mem::replace(&mut *guard, Lifecycle::Stopped)
-        };
         if let Lifecycle::Ready(core) = prev
             && let Some(ref w) = core.log_writer
         {
             w.log_line("shutdown: closing desktop store");
             let _ = w.close();
         }
-        if let Some(store) = self.store.lock().unwrap().take() {
+        if let Some(store) = taken_store {
             store
                 .close()
                 .map_err(|e| format!("failed to close desktop store: {e}"))?;
@@ -451,21 +553,21 @@ impl DesktopApp {
 
     /// D15: Return `<appDir>/logs`.
     pub fn logs_dir(&self) -> Result<PathBuf, String> {
-        let guard = self.state.lock().unwrap();
+        let guard = self.lock_state()?;
         let core = require_ready(&guard)?;
         Ok(core.logs_dir.clone())
     }
 
     /// D15: Return the rotating log writer for `logs/desktop.log`, if writable.
     pub fn log_writer(&self) -> Result<Option<Arc<RotatingLogWriter>>, String> {
-        let guard = self.state.lock().unwrap();
+        let guard = self.lock_state()?;
         let core = require_ready(&guard)?;
         Ok(core.log_writer.clone())
     }
 
     /// L08: Return the active, saved, and system language state with full translations.
     pub fn get_language_state(&self, webview: &[String]) -> Result<LanguageState, String> {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state()?;
         let core = require_ready_mut(&mut guard)?;
         let (system, active) =
             resolve_active_locale(&core.config.language, &core.os_locales, webview);
@@ -481,12 +583,20 @@ impl DesktopApp {
 
     /// L09: Validate, persist, and immediately apply a language preference.
     pub fn set_language(&self, code: &str, webview: &[String]) -> Result<LanguageState, String> {
-        let mut guard = self.state.lock().unwrap();
+        let (app_dir, active_locale) = {
+            let guard = self.lock_state()?;
+            let core = require_ready(&guard)?;
+            (core.app_dir.clone(), core.active_locale.clone())
+        };
+        validate_language_code(&active_locale, code)?;
+        let updated = with_config_lock(&app_dir, || {
+            let (mut cfg, _) = load_config(&app_dir)?;
+            cfg.language = code.to_owned();
+            write_config_atomic(&app_dir, &cfg)?;
+            Ok(cfg)
+        })?;
+        let mut guard = self.lock_state()?;
         let core = require_ready_mut(&mut guard)?;
-        validate_language_code(&core.active_locale, code)?;
-        let mut updated = core.config.clone();
-        updated.language = code.to_owned();
-        save_config(&core.app_dir, &updated)?;
         core.config = updated;
         let (system, active) =
             resolve_active_locale(&core.config.language, &core.os_locales, webview);
@@ -504,7 +614,7 @@ impl DesktopApp {
     /// `upstreamKey` + 6 §3.7 rows + `ipChecks.lists`, and K06 collector checks).
     pub fn get_settings_state(&self) -> Result<SettingsState, String> {
         let (app_dir, cfg, fleet_key, locale, catalog_meta, master_key) = {
-            let guard = self.state.lock().unwrap();
+            let guard = self.lock_state()?;
             let core = require_ready(&guard)?;
             (
                 core.app_dir.clone(),
@@ -535,8 +645,9 @@ impl DesktopApp {
         );
 
         let mut collectors = Vec::new();
+        let mut cred_errors = Vec::new();
         {
-            let store_guard = self.store.lock().unwrap();
+            let store_guard = self.lock_store()?;
             let store = store_guard
                 .as_ref()
                 .ok_or_else(|| "desktop store is closed".to_owned())?;
@@ -548,7 +659,7 @@ impl DesktopApp {
                 {
                     Ok(creds) => creds_configured(&creds, &entry.required_credential_keys),
                     Err(err) => {
-                        self.emit_error("credentials", &err.to_string());
+                        cred_errors.push(err.to_string());
                         false
                     }
                 };
@@ -559,6 +670,10 @@ impl DesktopApp {
                     collector: entry.collector_type.clone(),
                 });
             }
+        }
+        // Emit credential errors AFTER dropping the store lock (P1 #7).
+        for err in cred_errors {
+            self.emit_error("credentials", &err);
         }
 
         let ip_checks = IpChecksView {
@@ -648,12 +763,13 @@ impl DesktopApp {
                 write_config_atomic(&app_dir, &disk_cfg)?;
                 Ok((disk_cfg, outcome))
             })?;
+            let collect_interval = updated.collect_interval_minutes;
             {
                 let mut guard = self.lock_state()?;
                 let core = require_ready_mut(&mut guard)?;
                 core.config = updated;
             }
-            self.run_post_save_effects(&locale, &app_dir, &outcome, None)
+            self.run_post_save_effects(&locale, &app_dir, &outcome, collect_interval, None)
                 .await;
             return self.get_settings_state();
         }
@@ -693,14 +809,21 @@ impl DesktopApp {
             Ok((disk_cfg, outcome, published_rev))
         })?;
 
+        let collect_interval = updated.collect_interval_minutes;
         {
             let mut guard = self.lock_state()?;
             let core = require_ready_mut(&mut guard)?;
             core.config = updated;
         }
 
-        self.run_post_save_effects(&locale, &app_dir, &outcome, new_pairing_rev.as_deref())
-            .await;
+        self.run_post_save_effects(
+            &locale,
+            &app_dir,
+            &outcome,
+            collect_interval,
+            new_pairing_rev.as_deref(),
+        )
+        .await;
         self.get_settings_state()
     }
 
@@ -709,6 +832,7 @@ impl DesktopApp {
         locale: &str,
         app_dir: &Path,
         outcome: &crate::settings::SaveSettingsOutcome,
+        collect_interval_minutes: i32,
         new_pairing_rev: Option<&str>,
     ) {
         if outcome.pairing_left && self.engines.firewall.rule_needed() {
@@ -738,6 +862,32 @@ impl DesktopApp {
             if let Err(err) = self.engines.lan_fence.reconcile(cancel).await {
                 self.emit_notice("isolation", &err.to_string());
             }
+        }
+
+        if let Err(err) = self
+            .engines
+            .scheduler
+            .on_settings_saved(outcome, collect_interval_minutes, self.cancellation_token())
+            .await
+        {
+            self.emit_notice("scheduler", &err);
+        }
+        if let Err(err) = self
+            .engines
+            .upstream
+            .on_settings_saved(outcome, self.cancellation_token())
+            .await
+        {
+            self.emit_notice("upstream", &err);
+        }
+
+        let hooks: Vec<PostSaveHook> = self
+            .post_save_hooks
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default();
+        for hook in hooks {
+            hook(outcome);
         }
     }
 
@@ -780,7 +930,7 @@ impl DesktopApp {
     /// K06: Read and decrypt stored credentials for `slug`.
     pub fn get_credentials(&self, slug: &str) -> Result<BTreeMap<String, String>, CredentialError> {
         let key = self.master_key().map_err(CredentialError::Sqlite)?;
-        let store_guard = self.store.lock().unwrap();
+        let store_guard = self.lock_store().map_err(CredentialError::Sqlite)?;
         let store = store_guard
             .as_ref()
             .ok_or_else(|| CredentialError::Sqlite("desktop store is closed".to_owned()))?;
@@ -804,7 +954,7 @@ impl DesktopApp {
         keep_key: &str,
     ) -> Result<(), CredentialError> {
         let key = self.master_key().map_err(CredentialError::Sqlite)?;
-        let mut store_guard = self.store.lock().unwrap();
+        let mut store_guard = self.lock_store().map_err(CredentialError::Sqlite)?;
         let store = store_guard
             .as_mut()
             .ok_or_else(|| CredentialError::Sqlite("desktop store is closed".to_owned()))?;
@@ -816,7 +966,7 @@ impl DesktopApp {
         &self,
         unlinked: BTreeMap<String, Vec<String>>,
     ) -> Result<(), String> {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state()?;
         let core = require_ready_mut(&mut guard)?;
         core.unlinked_devices = unlinked;
         Ok(())
@@ -824,7 +974,7 @@ impl DesktopApp {
 
     /// Set evaluated reminder items (for E01 / E14 notification bell).
     pub fn set_reminders(&self, reminders: Vec<ReminderItem>) -> Result<(), String> {
-        let mut guard = self.state.lock().unwrap();
+        let mut guard = self.lock_state()?;
         let core = require_ready_mut(&mut guard)?;
         core.reminders = reminders;
         Ok(())
@@ -837,7 +987,7 @@ impl DesktopApp {
         let runtime_status = self.engines.runtime.status(self.cancellation_token()).await;
 
         let (locale, joined, catalog_meta, unlinked_devices, reminders, master_key) = {
-            let guard = self.state.lock().unwrap();
+            let guard = self.lock_state()?;
             let core = require_ready(&guard)?;
             let joined = core.config.mode == "follower";
             let reminders = if joined {
@@ -856,7 +1006,7 @@ impl DesktopApp {
         };
 
         let (deployments, earnings, pending_links, running_device_ids) = {
-            let store_guard = self.store.lock().unwrap();
+            let store_guard = self.lock_store()?;
             let store = store_guard
                 .as_ref()
                 .ok_or_else(|| "desktop store is closed".to_owned())?;
@@ -896,7 +1046,7 @@ impl DesktopApp {
         );
 
         let (locale, cfg, hostname, catalog_meta, unlinked_devices, reminders, master_key) = {
-            let guard = self.state.lock().unwrap();
+            let guard = self.lock_state()?;
             let core = require_ready(&guard)?;
             (
                 core.active_locale.clone(),
@@ -910,7 +1060,7 @@ impl DesktopApp {
         };
 
         let (deployments, earnings, service_details, pending_links, running_device_ids) = {
-            let store_guard = self.store.lock().unwrap();
+            let store_guard = self.lock_store()?;
             let store = store_guard
                 .as_ref()
                 .ok_or_else(|| "desktop store is closed".to_owned())?;
@@ -1017,9 +1167,12 @@ impl DesktopApp {
     }
 
     /// Execute a read-only closure against the live SQLite store (for Wave 1 crates and tests).
+    ///
+    /// Callbacks receive the borrowed `&Store` directly and must not re-enter `DesktopApp`
+    /// store methods on the same thread (re-entrancy returns an error instead of deadlocking).
     pub fn with_store<T>(&self, f: impl FnOnce(&Store) -> T) -> Result<T, String> {
         self.ready()?;
-        let store_guard = self.store.lock().unwrap();
+        let store_guard = self.lock_store()?;
         let store = store_guard
             .as_ref()
             .ok_or_else(|| "desktop store is closed".to_owned())?;
@@ -1027,9 +1180,11 @@ impl DesktopApp {
     }
 
     /// Execute a mutable closure against the live SQLite store (for Wave 1 crates and tests).
+    ///
+    /// Callbacks receive `&mut Store` directly and must not re-enter `DesktopApp` store methods.
     pub fn with_store_mut<T>(&self, f: impl FnOnce(&mut Store) -> T) -> Result<T, String> {
         self.ready()?;
-        let mut store_guard = self.store.lock().unwrap();
+        let mut store_guard = self.lock_store()?;
         let store = store_guard
             .as_mut()
             .ok_or_else(|| "desktop store is closed".to_owned())?;
@@ -1038,12 +1193,15 @@ impl DesktopApp {
 
     /// Execute a read-only closure with both the SQLite store and the master key
     /// (for Wave 1 crates reading `proxies.value`, `fleet_devices.api_key_enc`, etc.).
+    ///
+    /// Callbacks receive `(&Store, &MasterKey)` directly and must not re-enter `DesktopApp`
+    /// store methods.
     pub fn with_store_and_key<T>(
         &self,
         f: impl FnOnce(&Store, &MasterKey) -> T,
     ) -> Result<T, String> {
         let key = self.master_key()?;
-        let store_guard = self.store.lock().unwrap();
+        let store_guard = self.lock_store()?;
         let store = store_guard
             .as_ref()
             .ok_or_else(|| "desktop store is closed".to_owned())?;
@@ -1051,22 +1209,40 @@ impl DesktopApp {
     }
 
     /// Execute a mutable closure with both the SQLite store and the master key.
+    ///
+    /// Callbacks receive `(&mut Store, &MasterKey)` directly and must not re-enter `DesktopApp`
+    /// store methods.
     pub fn with_store_and_key_mut<T>(
         &self,
         f: impl FnOnce(&mut Store, &MasterKey) -> T,
     ) -> Result<T, String> {
         let key = self.master_key()?;
-        let mut store_guard = self.store.lock().unwrap();
+        let mut store_guard = self.lock_store()?;
         let store = store_guard
             .as_mut()
             .ok_or_else(|| "desktop store is closed".to_owned())?;
         Ok(f(store, &key))
     }
 
-    fn lock_state(&self) -> Result<std::sync::MutexGuard<'_, Lifecycle>, String> {
+    fn lock_state(&self) -> Result<MutexGuard<'_, Lifecycle>, String> {
         self.state
             .lock()
             .map_err(|_| "desktop app lifecycle lock poisoned".to_owned())
+    }
+
+    fn lock_store(&self) -> Result<StoreGuard<'_>, String> {
+        if STORE_LOCK_HELD.with(Cell::get) {
+            return Err(
+                "re-entrant DesktopApp store access is not permitted; use the borrowed &Store directly"
+                    .to_owned(),
+            );
+        }
+        let guard = self
+            .store
+            .lock()
+            .map_err(|_| "desktop app store lock poisoned".to_owned())?;
+        STORE_LOCK_HELD.with(|flag| flag.set(true));
+        Ok(StoreGuard { guard })
     }
 
     fn master_key(&self) -> Result<Arc<MasterKey>, String> {

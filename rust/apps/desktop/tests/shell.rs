@@ -98,6 +98,7 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "save_settings",
             "set_language",
             "set_tray_locale",
+            "startup_status",
             "take_setup_resume",
             "takeover_status",
         ]

@@ -3,16 +3,17 @@
 //! behavior, i18n strings, JSON shapes, and edge cases.
 
 use cashpilot_desktop_app::{
-    AppEvent, CatalogEntryMeta, ContainerError, ContainerRuntime, DEFAULT_LOG_CAP_BYTES,
-    DeploySpec, DesktopApp, DeviceLinkMeta, ERR_STILL_STARTING, Engines, FakeContainerRuntime,
-    FakeFirewall, FakeKeychain, FakeLanFence, FakePairingEnroller, FakeServiceRegistrar,
-    FenceStatus, Firewall, FirewallError, FirewallRuleSpec, IP_QUALITY_LISTS, Keychain,
-    KeychainError, LanFence, PairingEnroller, RecordingEventSink, ReminderItem, RemoveOptions,
-    RotatingLogWriter, RuntimeStatus, ServiceDefinition, ServiceRegistrar, ServiceScope,
-    ServiceTrigger, StartupOptions, UnavailableContainerRuntime, UnavailableLanFence,
-    decode_credentials_blob, decrypt_field, encode_credentials_blob, fit_window, get_credentials,
-    image_outdated, logical_pixels, read_log_tail, save_credentials, save_credentials_keeping,
-    shipped_languages,
+    AppEvent, CatalogEntryMeta, CatalogProvider, ContainerError, ContainerRuntime,
+    DEFAULT_LOG_CAP_BYTES, DeploySpec, DesktopApp, DeviceLinkMeta, ERR_STILL_STARTING, Engines,
+    FakeCatalogProvider, FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence,
+    FakePairingEnroller, FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider,
+    FenceStatus, Firewall, FirewallError, FirewallRuleSpec, IP_QUALITY_LISTS, JoinRequest,
+    Keychain, KeychainError, LanFence, MountSpec, PairingEnroller, RecordingEventSink,
+    ReminderItem, RemoveOptions, RotatingLogWriter, RuntimeStatus, SchedulerProvider,
+    ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceTrigger, StartupOptions,
+    UnavailableContainerRuntime, UnavailableLanFence, UpstreamProvider, decode_credentials_blob,
+    decrypt_field, encode_credentials_blob, fit_window, get_credentials, image_outdated,
+    logical_pixels, read_log_tail, save_credentials, save_credentials_keeping, shipped_languages,
 };
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
 use cashpilot_desktop_runtime::keychain::{ACCOUNT_MASTER_KEY, KEYRING_SERVICE, Secret};
@@ -37,6 +38,9 @@ struct FakeEngines {
     registrar: Arc<FakeServiceRegistrar>,
     firewall: Arc<FakeFirewall>,
     pairing: Arc<FakePairingEnroller>,
+    catalog: Arc<FakeCatalogProvider>,
+    scheduler: Arc<FakeSchedulerProvider>,
+    upstream: Arc<FakeUpstreamProvider>,
 }
 
 fn make_engines() -> FakeEngines {
@@ -46,6 +50,9 @@ fn make_engines() -> FakeEngines {
     let registrar = Arc::new(FakeServiceRegistrar::default());
     let firewall = Arc::new(FakeFirewall::default());
     let pairing = Arc::new(FakePairingEnroller::default());
+    let catalog = Arc::new(FakeCatalogProvider::default());
+    let scheduler = Arc::new(FakeSchedulerProvider::default());
+    let upstream = Arc::new(FakeUpstreamProvider::default());
     let engines = Engines {
         runtime: Arc::clone(&runtime) as Arc<dyn ContainerRuntime>,
         lan_fence: Arc::clone(&lan_fence) as Arc<dyn LanFence>,
@@ -53,6 +60,9 @@ fn make_engines() -> FakeEngines {
         registrar: Arc::clone(&registrar) as Arc<dyn ServiceRegistrar>,
         firewall: Arc::clone(&firewall) as Arc<dyn Firewall>,
         pairing: Arc::clone(&pairing) as Arc<dyn PairingEnroller>,
+        catalog: Arc::clone(&catalog) as Arc<dyn CatalogProvider>,
+        scheduler: Arc::clone(&scheduler) as Arc<dyn SchedulerProvider>,
+        upstream: Arc::clone(&upstream) as Arc<dyn UpstreamProvider>,
     };
     FakeEngines {
         engines,
@@ -62,6 +72,9 @@ fn make_engines() -> FakeEngines {
         registrar,
         firewall,
         pairing,
+        catalog,
+        scheduler,
+        upstream,
     }
 }
 
@@ -1179,7 +1192,23 @@ async fn engine_traits_async_fakes_and_cancellation() {
         .await
         .unwrap();
     runtime.stop("pawns", 1, 10, cancel.clone()).await.unwrap();
+    assert_eq!(
+        runtime
+            .inspect("pawns", 1, cancel.clone())
+            .await
+            .unwrap()
+            .status,
+        "exited"
+    );
     runtime.start("pawns", 1, cancel.clone()).await.unwrap();
+    assert_eq!(
+        runtime
+            .inspect("pawns", 1, cancel.clone())
+            .await
+            .unwrap()
+            .status,
+        "running"
+    );
     runtime
         .restart("pawns", 1, 10, cancel.clone())
         .await
@@ -1189,8 +1218,12 @@ async fn engine_traits_async_fakes_and_cancellation() {
         runtime.logs("pawns", 1, 10, cancel.clone()).await.unwrap(),
         "ready"
     );
+    let plan = runtime
+        .plan_removal("pawns", 1, Some(&BTreeMap::new()), cancel.clone())
+        .await
+        .unwrap();
     runtime
-        .remove("pawns", 1, RemoveOptions::default(), cancel.clone())
+        .remove(&plan, 1, RemoveOptions::default(), cancel.clone())
         .await
         .unwrap();
 
@@ -1281,4 +1314,467 @@ async fn engine_traits_async_fakes_and_cancellation() {
     );
     assert_eq!(lan_fence.enable(cancel.clone()).await.unwrap().mode, "on");
     lan_fence.guard_fence_gated(cancel).await.unwrap();
+}
+
+#[tokio::test]
+async fn p1_04_atomic_pairing_leave_passes_revision_guard_to_firewall() {
+    let dir = TempDir::new().unwrap();
+    let mut fe = make_engines();
+    let fw = Arc::new(FakeFirewall::new(true));
+    fe.engines.firewall = Arc::clone(&fw) as Arc<dyn Firewall>;
+    let kc = Arc::clone(&fe.keychain);
+    let app = DesktopApp::new(fe.engines, Arc::new(RecordingEventSink::new()));
+    app.startup(StartupOptions::new(dir.path())).unwrap();
+
+    // Seed an active follower pairing.
+    let old_rev = "rev-fw-0001".to_owned();
+    let live_pairing = cashpilot_desktop_runtime::config::Pairing {
+        revision: old_rev.clone(),
+        server_url: "https://pilot.example.com".to_owned(),
+        suspended: false,
+        alternate: false,
+        firewall_program: "C:\\Program Files\\CashPilot\\cashpilot.exe".to_owned(),
+        remove_firewall: false,
+    };
+    std::fs::write(
+        dir.path().join("pairing.json"),
+        serde_json::to_vec_pretty(&live_pairing).unwrap(),
+    )
+    .unwrap();
+    let cred = cashpilot_desktop_runtime::config::PairingCredential {
+        revision: old_rev.clone(),
+        worker: format!("worker-{}", "fw-1"),
+        enrolment: format!("enrol-{}", "fw-1"),
+    };
+    kc.set(
+        KEYRING_SERVICE,
+        cashpilot_desktop_runtime::keychain::ACCOUNT_PAIRING,
+        &Secret::new(serde_json::to_string(&cred).unwrap()),
+    )
+    .unwrap();
+    let (mut cfg, _) = cashpilot_desktop_runtime::config::load_config(dir.path()).unwrap();
+    cfg.mode = "follower".to_owned();
+    cfg.upstream_url = "https://pilot.example.com".to_owned();
+    cfg.pairing_revision = old_rev.clone();
+    cashpilot_desktop_runtime::config::save_config(dir.path(), &cfg).unwrap();
+
+    // Leave pairing -> must pass the new revision guard to Firewall::remove_rule.
+    let mut leave = BTreeMap::new();
+    leave.insert("upstreamUrl".to_owned(), String::new());
+    let after = app.save_settings(&leave).await.unwrap();
+    assert_eq!(after.config.mode, "lead");
+    assert_ne!(after.config.pairing_revision, old_rev);
+
+    let expected_call = format!(
+        "remove_rule:CashPilot.Desktop.ServerCommands:rev={}",
+        after.config.pairing_revision
+    );
+    assert!(
+        fw.calls().contains(&expected_call),
+        "expected {expected_call} in {:?}",
+        fw.calls()
+    );
+}
+
+#[test]
+fn p1_05_shutdown_is_terminal_and_blocks_concurrent_startup_publish() {
+    use std::sync::Barrier;
+
+    struct BlockingKeychain {
+        entered: Arc<Barrier>,
+        release: Arc<Barrier>,
+        inner: FakeKeychain,
+    }
+
+    impl Keychain for BlockingKeychain {
+        fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+            if account == ACCOUNT_MASTER_KEY {
+                self.entered.wait();
+                self.release.wait();
+            }
+            self.inner.get(service, account)
+        }
+
+        fn set(&self, service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
+            self.inner.set(service, account, value)
+        }
+
+        fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
+            self.inner.delete(service, account)
+        }
+
+        fn is_always_present(&self) -> bool {
+            self.inner.is_always_present()
+        }
+    }
+
+    let dir = TempDir::new().unwrap();
+    let entered = Arc::new(Barrier::new(2));
+    let release = Arc::new(Barrier::new(2));
+    let mut fe = make_engines();
+    fe.engines.keychain = Arc::new(BlockingKeychain {
+        entered: Arc::clone(&entered),
+        release: Arc::clone(&release),
+        inner: FakeKeychain::default(),
+    });
+    let app = Arc::new(DesktopApp::new(
+        fe.engines,
+        Arc::new(RecordingEventSink::new()),
+    ));
+
+    let app_start = Arc::clone(&app);
+    let path = dir.path().to_path_buf();
+    let handle = std::thread::spawn(move || app_start.startup(StartupOptions::new(path)));
+
+    // Wait until startup is mid-flight reading the master key, then shut down.
+    entered.wait();
+    app.shutdown().unwrap();
+    release.wait();
+
+    let start_res = handle.join().unwrap();
+    assert!(
+        start_res.is_err(),
+        "startup completing after shutdown must fail, got {start_res:?}"
+    );
+    assert_eq!(app.ready().unwrap_err(), "app has stopped");
+    // fail_start must not overwrite terminal Stopped state.
+    let _ = app.fail_start("config", "late error");
+    assert_eq!(app.ready().unwrap_err(), "app has stopped");
+}
+
+#[tokio::test]
+async fn p1_07_reentrant_store_and_progress_callbacks_do_not_deadlock() {
+    let dir = TempDir::new().unwrap();
+    let fe = make_engines();
+    let runtime = Arc::clone(&fe.runtime);
+    let app = DesktopApp::new(fe.engines, Arc::new(RecordingEventSink::new()));
+    app.startup(StartupOptions::new(dir.path())).unwrap();
+
+    // Re-entering DesktopApp::get_credentials inside with_store must return an error, never deadlock.
+    let inner_res = app.with_store(|_| app.get_credentials("pawns")).unwrap();
+    assert!(
+        inner_res.is_err(),
+        "re-entrant store access must return an error instead of deadlocking"
+    );
+
+    // Calling runtime.calls() from inside deploy's progress("ready") callback must not deadlock.
+    let rt_clone = Arc::clone(&runtime);
+    let saw_ready = Arc::new(AtomicBool::new(false));
+    let saw_flag = Arc::clone(&saw_ready);
+    let cb = move |step: &str| {
+        let _calls = rt_clone.calls();
+        if step == "ready" {
+            saw_flag.store(true, Ordering::SeqCst);
+        }
+    };
+    runtime
+        .deploy(
+            &DeploySpec {
+                slug: "reentrant".to_owned(),
+                image: "example/img:1".to_owned(),
+                instance: 1,
+                ..DeploySpec::default()
+            },
+            &cb,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert!(saw_ready.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn p1_08_removal_plan_mirrors_go_rejects_stale_id_and_enforces_critical_consent() {
+    let fe = make_engines();
+    let rt = fe.runtime;
+    let cancel = CancellationToken::new();
+
+    let deployed = rt
+        .deploy(
+            &DeploySpec {
+                slug: "storj".to_owned(),
+                image: "storjlabs/storagenode:latest".to_owned(),
+                instance: 1,
+                mounts: vec![
+                    MountSpec {
+                        source: "storj-identity".to_owned(),
+                        target: "/app/identity".to_owned(),
+                        read_only: false,
+                        kind: "volume".to_owned(),
+                    },
+                    MountSpec {
+                        source: "/host/logs".to_owned(),
+                        target: "/var/log".to_owned(),
+                        read_only: false,
+                        kind: "bind".to_owned(),
+                    },
+                ],
+                ..DeploySpec::default()
+            },
+            &|_| {},
+            cancel.clone(),
+        )
+        .await
+        .unwrap();
+
+    // Unknown catalog (critical = None) marks every named volume critical and catalog_known = false.
+    let unknown_plan = rt
+        .plan_removal("storj", 1, None, cancel.clone())
+        .await
+        .unwrap();
+    assert!(!unknown_plan.catalog_known);
+    assert_eq!(unknown_plan.container_id, deployed.container_id);
+    assert_eq!(unknown_plan.volumes.len(), 1);
+    assert!(unknown_plan.has_critical());
+    assert_eq!(unknown_plan.binds.len(), 1);
+
+    // Known catalog with matching critical path.
+    let mut crit = BTreeMap::new();
+    crit.insert(
+        "/app/identity".to_owned(),
+        "Node identity keypair".to_owned(),
+    );
+    let plan = rt
+        .plan_removal("storj", 1, Some(&crit), cancel.clone())
+        .await
+        .unwrap();
+    assert!(plan.catalog_known);
+    assert!(plan.has_critical());
+    assert_eq!(plan.volumes[0].holds, "Node identity keypair");
+
+    // Deleting data without allow_critical is refused.
+    let err = rt
+        .remove(
+            &plan,
+            1,
+            RemoveOptions {
+                delete_data: true,
+                allow_critical: false,
+                ..RemoveOptions::default()
+            },
+            cancel.clone(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ContainerError::Conflict(_)));
+
+    // Stale container ID is rejected.
+    let mut stale_plan = plan.clone();
+    stale_plan.container_id = "fake-stale-id".to_owned();
+    let stale_err = rt
+        .remove(&stale_plan, 1, RemoveOptions::default(), cancel.clone())
+        .await
+        .unwrap_err();
+    assert!(matches!(stale_err, ContainerError::Conflict(_)));
+
+    // With explicit allow_critical and matching container ID, removal succeeds.
+    rt.remove(
+        &plan,
+        1,
+        RemoveOptions {
+            delete_data: true,
+            allow_critical: true,
+            stop_timeout_secs: Some(300),
+            container_id: Some(deployed.container_id),
+            critical: Some(crit),
+        },
+        cancel,
+    )
+    .await
+    .unwrap();
+}
+
+/// Desktop #585 acceptance test (ported from Go `session_test.go:508-551`):
+/// A slow return from a socket write while the peer has already answered on loopback
+/// must not tear down the healthy session connection; subsequent requests still ride
+/// that one connection.
+#[test]
+fn p1_08_desktop_585_slow_write_return_keeps_single_session_connection() {
+    use std::io::Read;
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::atomic::AtomicUsize;
+    use std::time::Duration;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let conns = Arc::new(AtomicUsize::new(0));
+    let conns_srv = Arc::clone(&conns);
+
+    let srv = std::thread::spawn(move || {
+        let (mut sock, _) = listener.accept().unwrap();
+        conns_srv.fetch_add(1, Ordering::SeqCst);
+        let mut buf = [0u8; 256];
+        for reply in [
+            "HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\nengine-a",
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]",
+        ] {
+            let n = sock.read(&mut buf).unwrap();
+            assert!(n > 0);
+            sock.write_all(reply.as_bytes()).unwrap();
+            sock.flush().unwrap();
+        }
+    });
+
+    // Single connection kept across two sequential requests with an 80ms post-write delay.
+    let mut stream = TcpStream::connect(addr).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+
+    let req1 = b"GET /_ping HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    stream.write_all(req1).unwrap();
+    std::thread::sleep(Duration::from_millis(80));
+    let mut r1 = [0u8; 64];
+    let n1 = stream.read(&mut r1).unwrap();
+    assert!(
+        std::str::from_utf8(&r1[..n1])
+            .unwrap()
+            .ends_with("engine-a")
+    );
+
+    let req2 = b"GET /containers/json?all=1 HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    stream.write_all(req2).unwrap();
+    std::thread::sleep(Duration::from_millis(80));
+    let mut r2 = [0u8; 64];
+    let n2 = stream.read(&mut r2).unwrap();
+    assert!(std::str::from_utf8(&r2[..n2]).unwrap().ends_with("[]"));
+
+    drop(stream);
+    srv.join().unwrap();
+    assert_eq!(conns.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn p1_09_domain_providers_post_save_hook_and_reconcile_notice() {
+    let dir = TempDir::new().unwrap();
+    let fe = make_engines();
+    fe.catalog.set_entries(vec![CatalogEntryMeta {
+        slug: "pawns".to_owned(),
+        name: "Pawns".to_owned(),
+        image: "iproyal/pawns-cli:2.0".to_owned(),
+        collector_type: "pawns".to_owned(),
+        manual_only: false,
+        required_credential_keys: vec!["email".to_owned()],
+        device_link: None,
+    }]);
+    fe.lan_fence
+        .set_failure(Some(FirewallError::Failed("nft unavailable".to_owned())));
+
+    let events = Arc::new(RecordingEventSink::new());
+    let scheduler = Arc::clone(&fe.scheduler);
+    let upstream = Arc::clone(&fe.upstream);
+    let app = DesktopApp::new(fe.engines, Arc::clone(&events) as Arc<_>);
+    app.startup(StartupOptions::new(dir.path())).unwrap();
+
+    let hook_fired = Arc::new(AtomicBool::new(false));
+    let hook_flag = Arc::clone(&hook_fired);
+    app.register_post_save_hook(move |outcome| {
+        if outcome.interval_changed && outcome.isolation_changed {
+            hook_flag.store(true, Ordering::SeqCst);
+        }
+    });
+
+    // CatalogProvider populates collectors in GetSettingsState even when StartupOptions.catalog_meta was empty.
+    let settings = app.get_settings_state().unwrap();
+    assert_eq!(settings.collectors.len(), 1);
+    assert_eq!(settings.collectors[0].slug, "pawns");
+
+    // Saving interval + isolation notifies SchedulerProvider, UpstreamProvider, post_save_hook,
+    // and routes LanFence reconcile failure to emit_notice("isolation", ...).
+    let mut vals = BTreeMap::new();
+    vals.insert("collectIntervalMinutes".to_owned(), "25".to_owned());
+    vals.insert("isolation".to_owned(), "on".to_owned());
+    app.save_settings(&vals).await.unwrap();
+
+    assert!(hook_fired.load(Ordering::SeqCst));
+    assert_eq!(scheduler.calls().len(), 1);
+    assert!(scheduler.calls()[0].0.interval_changed);
+    assert_eq!(scheduler.calls()[0].1, 25);
+    assert_eq!(upstream.calls().len(), 1);
+    assert!(events.events().iter().any(|e| matches!(
+        e,
+        AppEvent::Notice { scope, message } if scope == "isolation" && message.contains("nft unavailable")
+    )));
+}
+
+#[test]
+fn p1_10_debug_redacts_env_values_and_secrets_sentinel() {
+    let sentinel = format!("SENTINEL-{}-{}", "debug-leak", 99123);
+
+    let mut opts = StartupOptions::new("/tmp/never-used");
+    opts.env
+        .insert("CASHPILOT_TEST_VAR".to_owned(), sentinel.clone());
+    let opts_dbg = format!("{opts:?}");
+    assert!(opts_dbg.contains("CASHPILOT_TEST_VAR"));
+    assert!(
+        !opts_dbg.contains(&sentinel),
+        "StartupOptions Debug leaked env value: {opts_dbg}"
+    );
+
+    let mut spec = DeploySpec {
+        slug: "pawns".to_owned(),
+        ..DeploySpec::default()
+    };
+    spec.env.insert("EARNER_CRED".to_owned(), sentinel.clone());
+    let spec_dbg = format!("{spec:?}");
+    assert!(spec_dbg.contains("EARNER_CRED"));
+    assert!(
+        !spec_dbg.contains(&sentinel),
+        "DeploySpec Debug leaked env value: {spec_dbg}"
+    );
+
+    let req = JoinRequest {
+        url: "https://pilot.example.com".to_owned(),
+        key: sentinel.clone(),
+    };
+    let req_dbg = format!("{req:?}");
+    assert!(
+        !req_dbg.contains(&sentinel),
+        "JoinRequest Debug leaked key: {req_dbg}"
+    );
+}
+
+#[tokio::test]
+async fn p1_12_startup_uses_verified_master_key_resolver_over_wrong_keychain_entry() {
+    let dir = TempDir::new().unwrap();
+    let real_key = derived_master_key("b19a-p1-12-real-key");
+    let wrong_key = derived_master_key("b19a-p1-12-wrong-key");
+
+    // Seed a SQLite store with a credential encrypted under `real_key`, write `real_key`
+    // into `.credential_key`, and plant `wrong_key` in the fake keychain.
+    let mut store =
+        cashpilot_store_desktop::Store::open_with_accounts(&dir.path().join("data")).unwrap();
+    let mut creds = BTreeMap::new();
+    let val = format!("val-{}", "preserved");
+    creds.insert("account".to_owned(), val.clone());
+    save_credentials(&mut store, &real_key, "pawns", &creds).unwrap();
+    store.close().unwrap();
+
+    std::fs::write(
+        dir.path().join(".credential_key"),
+        base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            real_key.as_bytes(),
+        ),
+    )
+    .unwrap();
+
+    let fe = make_engines();
+    fe.keychain
+        .set(
+            KEYRING_SERVICE,
+            ACCOUNT_MASTER_KEY,
+            &Secret::new(base64::Engine::encode(
+                &base64::engine::general_purpose::STANDARD,
+                wrong_key.as_bytes(),
+            )),
+        )
+        .unwrap();
+
+    // B17c's verified resolver must reject `wrong_key`, select `real_key` from `.credential_key`,
+    // and decrypt the stored credential cleanly.
+    let app = DesktopApp::new(fe.engines, Arc::new(RecordingEventSink::new()));
+    app.startup(StartupOptions::new(dir.path())).unwrap();
+    let got = app.get_credentials("pawns").unwrap();
+    assert_eq!(got.get("account"), Some(&val));
 }

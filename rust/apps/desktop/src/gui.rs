@@ -3,10 +3,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cashpilot_desktop_app::{
-    AppEvent, AppState, DesktopApp, Engines, EventSink, LanguageState, Notification,
-    OsKeychainEngine, SettingsState, StartupOptions, UnavailableContainerRuntime,
-    UnavailableFirewall, UnavailableLanFence, UnavailablePairingEnroller,
-    UnavailableServiceRegistrar,
+    AppEvent, AppState, DesktopApp, EmptyCatalogProvider, Engines, EventSink, LanguageState,
+    NoopSchedulerProvider, NoopUpstreamProvider, Notification, OsKeychainEngine, SettingsState,
+    StartupOptions, UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
+    UnavailablePairingEnroller, UnavailableServiceRegistrar,
 };
 use serde::Serialize;
 use tauri::{
@@ -149,7 +149,33 @@ impl Default for TakeoverUiStatus {
 
 struct TakeoverStateStore(Mutex<TakeoverUiStatus>);
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StartupUiStatus {
+    state: String,
+    error: String,
+}
+
+impl Default for StartupUiStatus {
+    fn default() -> Self {
+        Self {
+            state: "starting".to_owned(),
+            error: String::new(),
+        }
+    }
+}
+
+struct StartupStateStore(Mutex<StartupUiStatus>);
+
+struct StartupThreadHandle(Mutex<Option<std::thread::JoinHandle<()>>>);
+
 struct DesktopAppState(Arc<DesktopApp>);
+
+fn allowlisted_startup_env() -> BTreeMap<String, String> {
+    std::env::vars()
+        .filter(|(k, _)| k.starts_with("CASHPILOT_"))
+        .collect()
+}
 
 struct TauriEventSink(AppHandle);
 
@@ -174,6 +200,11 @@ fn takeover_status(store: State<'_, TakeoverStateStore>) -> TakeoverUiStatus {
 }
 
 #[tauri::command]
+fn startup_status(store: State<'_, StartupStateStore>) -> StartupUiStatus {
+    store.0.lock().map(|g| g.clone()).unwrap_or_default()
+}
+
+#[tauri::command]
 async fn get_app_state(app_state: State<'_, DesktopAppState>) -> Result<AppState, String> {
     app_state.0.get_app_state().await
 }
@@ -183,7 +214,10 @@ async fn get_language_state(
     webview: Vec<String>,
     app_state: State<'_, DesktopAppState>,
 ) -> Result<LanguageState, String> {
-    app_state.0.get_language_state(&webview)
+    let app = Arc::clone(&app_state.0);
+    tauri::async_runtime::spawn_blocking(move || app.get_language_state(&webview))
+        .await
+        .map_err(|e| format!("language state task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -193,7 +227,10 @@ async fn set_language(
     app_state: State<'_, DesktopAppState>,
     items: State<'_, TrayItems>,
 ) -> Result<LanguageState, String> {
-    let state = app_state.0.set_language(&code, &webview)?;
+    let app = Arc::clone(&app_state.0);
+    let state = tauri::async_runtime::spawn_blocking(move || app.set_language(&code, &webview))
+        .await
+        .map_err(|e| format!("set language task failed: {e}"))??;
     if let Some((show, quit)) = tray::labels(&state.active) {
         let _ = items.show.set_text(show);
         let _ = items.quit.set_text(quit);
@@ -205,7 +242,10 @@ async fn set_language(
 async fn get_settings_state(
     app_state: State<'_, DesktopAppState>,
 ) -> Result<SettingsState, String> {
-    app_state.0.get_settings_state()
+    let app = Arc::clone(&app_state.0);
+    tauri::async_runtime::spawn_blocking(move || app.get_settings_state())
+        .await
+        .map_err(|e| format!("settings state task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -218,7 +258,10 @@ async fn save_settings(
 
 #[tauri::command]
 async fn complete_onboarding(app_state: State<'_, DesktopAppState>) -> Result<(), String> {
-    app_state.0.complete_onboarding()
+    let app = Arc::clone(&app_state.0);
+    tauri::async_runtime::spawn_blocking(move || app.complete_onboarding())
+        .await
+        .map_err(|e| format!("complete onboarding task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -234,6 +277,8 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
         .manage(AtomicBool::new(launch.resume_setup))
         .manage(Accounts::default())
         .manage(TakeoverStateStore(Mutex::new(TakeoverUiStatus::default())))
+        .manage(StartupStateStore(Mutex::new(StartupUiStatus::default())))
+        .manage(StartupThreadHandle(Mutex::new(None)))
         .plugin(
             tauri_plugin_single_instance::Builder::new()
                 .dbus_id(INSTANCE_ID)
@@ -260,6 +305,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             take_setup_resume,
             set_tray_locale,
             takeover_status,
+            startup_status,
             get_app_state,
             get_language_state,
             set_language,
@@ -277,6 +323,9 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 registrar: Arc::new(UnavailableServiceRegistrar),
                 firewall: Arc::new(UnavailableFirewall),
                 pairing: Arc::new(UnavailablePairingEnroller),
+                catalog: Arc::new(EmptyCatalogProvider),
+                scheduler: Arc::new(NoopSchedulerProvider),
+                upstream: Arc::new(NoopUpstreamProvider),
             };
             let desktop_app = Arc::new(DesktopApp::new(
                 engines,
@@ -332,7 +381,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             // OFF the main UI thread so the window stays responsive while waiting up to 120s,
             // emitting progress and final result (including refused / lock_timeout).
             let handle = app.handle().clone();
-            std::thread::spawn(move || {
+            let startup_join = std::thread::spawn(move || {
                 let progress = TakeoverUiStatus {
                     state: "pending".to_owned(),
                     reason: "in_progress".to_owned(),
@@ -343,26 +392,78 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 }
                 let _ = handle.emit_to(WINDOW, "takeover:progress", &progress);
 
-                let final_status = run_window_takeover(cli_data_dir.as_deref());
-                if final_status.state != "done" {
+                let mut final_status = run_window_takeover(cli_data_dir.as_deref());
+                let startup_ui = if final_status.state != "done" {
                     eprintln!(
                         "CashPilotClub Desktop takeover {}: {} ({})",
                         final_status.state, final_status.reason, final_status.detail
                     );
-                    let _ = desktop_app.fail_start(&final_status.reason, &final_status.detail);
-                } else if let Ok(app_dir) =
-                    cashpilot_desktop_runtime::paths::resolve_app_dir(cli_data_dir.as_deref())
-                {
-                    let mut opts = StartupOptions::new(app_dir);
-                    opts.env = std::env::vars().collect();
-                    opts.os_locales = sys_locale::get_locales().collect();
-                    let _ = desktop_app.startup(opts);
+                    let err = desktop_app.fail_start(&final_status.reason, &final_status.detail);
+                    StartupUiStatus {
+                        state: "failed".to_owned(),
+                        error: err,
+                    }
+                } else {
+                    match cashpilot_desktop_runtime::paths::resolve_app_dir(cli_data_dir.as_deref())
+                    {
+                        Ok(app_dir) => {
+                            let mut opts = StartupOptions::new(app_dir);
+                            opts.env = allowlisted_startup_env();
+                            opts.os_locales = sys_locale::get_locales().collect();
+                            match desktop_app.startup(opts) {
+                                Ok(()) => {
+                                    // P1 #11: relabel tray in the active language after startup.
+                                    if let Some(active) = desktop_app.active_locale()
+                                        && let Some((show, quit)) = tray::labels(&active)
+                                        && let Some(items) = handle.try_state::<TrayItems>()
+                                    {
+                                        let _ = items.show.set_text(show);
+                                        let _ = items.quit.set_text(quit);
+                                    }
+                                    StartupUiStatus {
+                                        state: "ready".to_owned(),
+                                        error: String::new(),
+                                    }
+                                }
+                                Err(err) => {
+                                    // P2 #13: fold startup failure into published status.
+                                    final_status = TakeoverUiStatus {
+                                        state: "failed".to_owned(),
+                                        reason: "startup_failed".to_owned(),
+                                        detail: err.clone(),
+                                    };
+                                    StartupUiStatus {
+                                        state: "failed".to_owned(),
+                                        error: err,
+                                    }
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            let formatted = desktop_app.fail_start("config", &err);
+                            final_status = TakeoverUiStatus {
+                                state: "failed".to_owned(),
+                                reason: "startup_failed".to_owned(),
+                                detail: formatted.clone(),
+                            };
+                            StartupUiStatus {
+                                state: "failed".to_owned(),
+                                error: formatted,
+                            }
+                        }
+                    }
+                };
+                if let Ok(mut guard) = handle.state::<StartupStateStore>().0.lock() {
+                    *guard = startup_ui;
                 }
                 if let Ok(mut guard) = handle.state::<TakeoverStateStore>().0.lock() {
                     *guard = final_status.clone();
                 }
                 let _ = handle.emit_to(WINDOW, "takeover:result", &final_status);
             });
+            if let Ok(mut guard) = app.state::<StartupThreadHandle>().0.lock() {
+                *guard = Some(startup_join);
+            }
             Ok(())
         })
         .build(tauri::generate_context!())?;
@@ -371,6 +472,14 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
         if let RunEvent::Exit = event
             && let Some(state) = app_handle.try_state::<DesktopAppState>()
         {
+            // P1 #5: cancel in-flight startup, join the startup thread, then shut down.
+            state.0.cancel();
+            if let Some(handle_store) = app_handle.try_state::<StartupThreadHandle>()
+                && let Ok(mut guard) = handle_store.0.lock()
+                && let Some(join) = guard.take()
+            {
+                let _ = join.join();
+            }
             let _ = state.0.shutdown();
         }
     });

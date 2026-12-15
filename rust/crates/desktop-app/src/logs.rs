@@ -76,7 +76,10 @@ impl RotatingLogWriter {
     }
 
     pub fn close(&self) -> io::Result<()> {
-        let mut st = self.inner.lock().unwrap();
+        let mut st = self
+            .inner
+            .lock()
+            .map_err(|_| io::Error::other("rotating log writer mutex poisoned"))?;
         st.closed = true;
         if let Some(mut f) = st.file.take() {
             f.flush()?;
@@ -142,7 +145,10 @@ impl Write for RotatingLogWriter {
 
 impl Write for &RotatingLogWriter {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let mut st = self.inner.lock().unwrap();
+        let mut st = self
+            .inner
+            .lock()
+            .map_err(|_| io::Error::other("rotating log writer mutex poisoned"))?;
         if st.closed {
             return Err(io::Error::new(
                 io::ErrorKind::BrokenPipe,
@@ -171,7 +177,10 @@ impl Write for &RotatingLogWriter {
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        let mut st = self.inner.lock().unwrap();
+        let mut st = self
+            .inner
+            .lock()
+            .map_err(|_| io::Error::other("rotating log writer mutex poisoned"))?;
         if let Some(ref mut f) = st.file {
             f.flush()?;
         }

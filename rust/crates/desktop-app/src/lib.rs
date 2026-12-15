@@ -52,19 +52,20 @@ pub use state::{
     RemindersView, RouteState,
 };
 pub use traits::{
-    BoxFuture, ContainerDetails, ContainerError, ContainerEvent, ContainerInfo, ContainerRuntime,
-    ContainerStats, DeploySpec, FenceStatus, Firewall, FirewallError, FirewallRuleGuard,
-    FirewallRuleSpec, FirewallRuleState, JoinRequest, JoinResult, Keychain, KeychainBackendAdapter,
-    KeychainError, LanFence, MountSpec, OsKeychainEngine, PairingEnroller, PairingError,
-    PortMapping, RegistrarError, RemovalPlan, RemoveOptions, RuntimeStatus, ServiceDefinition,
-    ServiceRegistrar, ServiceScope, ServiceStatus, ServiceTrigger, UnavailableContainerRuntime,
-    UnavailableFirewall, UnavailableLanFence, UnavailablePairingEnroller,
-    UnavailableServiceRegistrar,
+    BoxFuture, CatalogProvider, ContainerDetails, ContainerError, ContainerEvent, ContainerInfo,
+    ContainerRuntime, ContainerStats, DataMount, DeploySpec, EmptyCatalogProvider, FenceStatus,
+    Firewall, FirewallError, FirewallRuleGuard, FirewallRuleSpec, FirewallRuleState, JoinRequest,
+    JoinResult, Keychain, KeychainBackendAdapter, KeychainError, LanFence, MountSpec,
+    NoopSchedulerProvider, NoopUpstreamProvider, OsKeychainEngine, PairingEnroller, PairingError,
+    PortMapping, RegistrarError, RemovalPlan, RemoveOptions, RuntimeStatus, SchedulerProvider,
+    ServiceDefinition, ServiceRegistrar, ServiceScope, ServiceStatus, ServiceTrigger,
+    UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
+    UnavailablePairingEnroller, UnavailableServiceRegistrar, UpstreamProvider,
 };
 #[cfg(any(test, feature = "fakes"))]
 pub use traits::{
-    FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence, FakePairingEnroller,
-    FakeServiceRegistrar,
+    FakeCatalogProvider, FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence,
+    FakePairingEnroller, FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider,
 };
 pub use window_fit::{
     DomReadyPlan, WINDOW_HEIGHT, WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH, WINDOW_WIDTH, WindowFit,

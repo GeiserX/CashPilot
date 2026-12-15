@@ -16,6 +16,7 @@ pub mod firewall;
 pub mod keychain;
 pub mod lan_fence;
 pub mod pairing;
+pub mod providers;
 pub mod registrar;
 
 use std::future::Future;
@@ -28,8 +29,8 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub use container::FakeContainerRuntime;
 pub use container::{
     ContainerDetails, ContainerError, ContainerEvent, ContainerInfo, ContainerRuntime,
-    ContainerStats, DeploySpec, MountSpec, PortMapping, RemovalPlan, RemoveOptions, RuntimeStatus,
-    UnavailableContainerRuntime,
+    ContainerStats, DataMount, DeploySpec, MountSpec, PortMapping, RemovalPlan, RemoveOptions,
+    RuntimeStatus, UnavailableContainerRuntime,
 };
 
 #[cfg(any(test, feature = "fakes"))]
@@ -52,6 +53,13 @@ pub use pairing::FakePairingEnroller;
 pub use pairing::{
     JoinRequest, JoinResult, PairingEnroller, PairingError, UnavailablePairingEnroller,
 };
+
+pub use providers::{
+    CatalogProvider, EmptyCatalogProvider, NoopSchedulerProvider, NoopUpstreamProvider,
+    SchedulerProvider, UpstreamProvider,
+};
+#[cfg(any(test, feature = "fakes"))]
+pub use providers::{FakeCatalogProvider, FakeSchedulerProvider, FakeUpstreamProvider};
 
 #[cfg(any(test, feature = "fakes"))]
 pub use registrar::FakeServiceRegistrar;

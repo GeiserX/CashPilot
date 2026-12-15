@@ -83,7 +83,8 @@ pub struct MountSpec {
 }
 
 /// Full container deployment specification for B19b/B19c.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// Custom `Debug` prints only the `env` keys, never their values (earner credentials).
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct DeploySpec {
     pub slug: String,
     pub image: String,
@@ -106,6 +107,35 @@ pub struct DeploySpec {
     pub cap_add: Vec<String>,
     pub stop_timeout_secs: Option<u32>,
     pub user: Option<String>,
+}
+
+impl fmt::Debug for DeploySpec {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let env_keys: Vec<&str> = self.env.keys().map(String::as_str).collect();
+        f.debug_struct("DeploySpec")
+            .field("slug", &self.slug)
+            .field("image", &self.image)
+            .field("env_keys", &env_keys)
+            .field("instance", &self.instance)
+            .field("create_only", &self.create_only)
+            .field("follow_tag", &self.follow_tag)
+            .field("expect_image", &self.expect_image)
+            .field("expected_container", &self.expected_container)
+            .field("settle_seconds", &self.settle_seconds)
+            .field("ports", &self.ports)
+            .field("mounts", &self.mounts)
+            .field("command", &self.command)
+            .field("network", &self.network)
+            .field("labels", &self.labels)
+            .field("devices", &self.devices)
+            .field("gpus", &self.gpus)
+            .field("restart_policy", &self.restart_policy)
+            .field("hostname", &self.hostname)
+            .field("cap_add", &self.cap_add)
+            .field("stop_timeout_secs", &self.stop_timeout_secs)
+            .field("user", &self.user)
+            .finish()
+    }
 }
 
 /// Detailed container inspection snapshot for drift detection (R41, S24).
@@ -150,21 +180,61 @@ pub struct ContainerEvent {
     pub timestamp_secs: i64,
 }
 
-/// Options controlling container removal.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct RemoveOptions {
-    pub remove_volumes: bool,
-    pub force: bool,
+/// One place a deployed service keeps data on this machine (mirrors Go `runtime.DataMount`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataMount {
+    /// Path inside the container.
+    pub target: String,
+    /// Named volume or host folder for a bind mount.
+    pub source: String,
+    /// True for a named Docker volume (the only kind `remove` can delete).
+    pub volume: bool,
+    /// Marks data that cannot be recovered if destroyed.
+    pub critical: bool,
+    /// Plain description of what is lost if deleted.
+    pub holds: String,
 }
 
-/// Preview of what removing a container would delete (critical-volume guard).
+/// Options controlling container removal (mirrors Go `runtime.RemoveOptions`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RemoveOptions {
+    /// Also delete named Docker volumes mounted by the container. Host bind mounts are never deleted.
+    pub delete_data: bool,
+    /// Container paths whose contents cannot be recovered. `None` means no catalog entry was available,
+    /// so every volume is treated as critical. `Some(empty)` means catalog declared none critical.
+    pub critical: Option<BTreeMap<String, String>>,
+    /// Separate explicit consent to delete volumes marked critical.
+    pub allow_critical: bool,
+    /// Stop grace period in seconds (`0` / `None` falls back to container default).
+    pub stop_timeout_secs: Option<u32>,
+    /// When set, remove only the container with this exact ID (rejecting stale plans).
+    pub container_id: Option<String>,
+}
+
+/// Checked preview of what removing a container would delete (mirrors Go `runtime.RemovalPlan`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemovalPlan {
+    pub slug: String,
+    pub name: String,
+    /// Container ID captured when planning removal, checked during `remove` to reject stale targets.
     #[serde(default)]
-    pub volumes: Vec<String>,
+    pub container_id: String,
     #[serde(default)]
-    pub critical_paths: BTreeMap<String, String>,
+    pub volumes: Vec<DataMount>,
+    #[serde(default)]
+    pub binds: Vec<DataMount>,
+    /// False when the service is absent from the catalog, treating every volume as critical.
+    #[serde(default)]
+    pub catalog_known: bool,
+}
+
+impl RemovalPlan {
+    /// Report whether deleting data would destroy any critical volume (mirrors Go `HasCritical`).
+    pub fn has_critical(&self) -> bool {
+        self.volumes.iter().any(|v| v.critical)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -268,7 +338,7 @@ pub trait ContainerRuntime: Send + Sync {
     ) -> BoxFuture<'a, Result<(), ContainerError>>;
     fn remove<'a>(
         &'a self,
-        slug: &'a str,
+        plan: &'a RemovalPlan,
         instance: u32,
         opts: RemoveOptions,
         cancel: CancellationToken,
@@ -276,7 +346,8 @@ pub trait ContainerRuntime: Send + Sync {
     fn plan_removal<'a>(
         &'a self,
         slug: &'a str,
-        critical: &'a BTreeMap<String, String>,
+        instance: u32,
+        critical: Option<&'a BTreeMap<String, String>>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<RemovalPlan, ContainerError>>;
     fn logs<'a>(
@@ -418,7 +489,7 @@ impl ContainerRuntime for UnavailableContainerRuntime {
 
     fn remove<'a>(
         &'a self,
-        _slug: &'a str,
+        _plan: &'a RemovalPlan,
         _instance: u32,
         _opts: RemoveOptions,
         _cancel: CancellationToken,
@@ -429,7 +500,8 @@ impl ContainerRuntime for UnavailableContainerRuntime {
     fn plan_removal<'a>(
         &'a self,
         _slug: &'a str,
-        _critical: &'a BTreeMap<String, String>,
+        _instance: u32,
+        _critical: Option<&'a BTreeMap<String, String>>,
         _cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<RemovalPlan, ContainerError>> {
         Box::pin(async { Err(ContainerError::Unavailable("not implemented".to_owned())) })
@@ -632,6 +704,7 @@ mod fake {
                 };
                 st.containers.insert(key.clone(), info.clone());
                 st.details.insert(key, details);
+                drop(st);
                 progress("ready");
                 Ok(info)
             })
@@ -810,11 +883,15 @@ mod fake {
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
+                let key = (slug.to_owned(), inst);
                 let c = st
                     .containers
-                    .get_mut(&(slug.to_owned(), inst))
+                    .get_mut(&key)
                     .ok_or_else(|| ContainerError::NotFound(container_name(slug, inst)))?;
                 c.status = "running".to_owned();
+                if let Some(d) = st.details.get_mut(&key) {
+                    d.status = "running".to_owned();
+                }
                 Ok(())
             })
         }
@@ -834,11 +911,15 @@ mod fake {
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
+                let key = (slug.to_owned(), inst);
                 let c = st
                     .containers
-                    .get_mut(&(slug.to_owned(), inst))
+                    .get_mut(&key)
                     .ok_or_else(|| ContainerError::NotFound(container_name(slug, inst)))?;
                 c.status = "exited".to_owned();
+                if let Some(d) = st.details.get_mut(&key) {
+                    d.status = "exited".to_owned();
+                }
                 Ok(())
             })
         }
@@ -858,32 +939,70 @@ mod fake {
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
+                let key = (slug.to_owned(), inst);
                 let c = st
                     .containers
-                    .get_mut(&(slug.to_owned(), inst))
+                    .get_mut(&key)
                     .ok_or_else(|| ContainerError::NotFound(container_name(slug, inst)))?;
                 c.status = "running".to_owned();
+                if let Some(d) = st.details.get_mut(&key) {
+                    d.status = "running".to_owned();
+                }
                 Ok(())
             })
         }
 
         fn remove<'a>(
             &'a self,
-            slug: &'a str,
+            plan: &'a RemovalPlan,
             instance: u32,
-            _opts: RemoveOptions,
+            opts: RemoveOptions,
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<(), ContainerError>> {
             Box::pin(async move {
                 check_cancel(&cancel)?;
                 let mut st = self.inner.lock().unwrap();
                 let inst = normalize_instance(instance);
-                st.calls.push(format!("remove:{slug}:{inst}"));
+                st.calls.push(format!("remove:{}:{inst}", plan.slug));
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
-                st.containers.remove(&(slug.to_owned(), inst));
-                st.details.remove(&(slug.to_owned(), inst));
+                if opts.delete_data && plan.has_critical() && !opts.allow_critical {
+                    return Err(ContainerError::Conflict(format!(
+                        "refusing to delete critical volumes for {} without allow_critical",
+                        plan.slug
+                    )));
+                }
+                let key = (plan.slug.clone(), inst);
+                let expected_id = opts
+                    .container_id
+                    .as_deref()
+                    .filter(|id| !id.is_empty())
+                    .or_else(|| {
+                        if plan.container_id.is_empty() {
+                            None
+                        } else {
+                            Some(plan.container_id.as_str())
+                        }
+                    });
+                if let Some(want_id) = expected_id {
+                    match st.containers.get(&key) {
+                        Some(live) if live.container_id == want_id => {}
+                        Some(live) => {
+                            return Err(ContainerError::Conflict(format!(
+                                "stale removal plan for {}: expected container {}, found {}",
+                                plan.slug, want_id, live.container_id
+                            )));
+                        }
+                        None => {
+                            return Err(ContainerError::NotFound(format!(
+                                "container {want_id} not found"
+                            )));
+                        }
+                    }
+                }
+                st.containers.remove(&key);
+                st.details.remove(&key);
                 Ok(())
             })
         }
@@ -891,19 +1010,67 @@ mod fake {
         fn plan_removal<'a>(
             &'a self,
             slug: &'a str,
-            critical: &'a BTreeMap<String, String>,
+            instance: u32,
+            critical: Option<&'a BTreeMap<String, String>>,
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<RemovalPlan, ContainerError>> {
             Box::pin(async move {
                 check_cancel(&cancel)?;
                 let mut st = self.inner.lock().unwrap();
-                st.calls.push(format!("plan_removal:{slug}"));
+                let inst = normalize_instance(instance);
+                st.calls.push(format!("plan_removal:{slug}:{inst}"));
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
                 }
+                let key = (slug.to_owned(), inst);
+                let details = st.details.get(&key);
+                let name = details
+                    .map(|d| d.name.clone())
+                    .unwrap_or_else(|| container_name(slug, inst));
+                let container_id = details.map(|d| d.container_id.clone()).unwrap_or_default();
+                let catalog_known = critical.is_some();
+                let mut volumes = Vec::new();
+                let mut binds = Vec::new();
+                if let Some(det) = details {
+                    for m in &det.mounts {
+                        let is_vol = m.kind == "volume";
+                        if is_vol {
+                            let (is_crit, holds) = match critical {
+                                None => (
+                                    true,
+                                    "Catalog entry unavailable; volume treated as critical."
+                                        .to_owned(),
+                                ),
+                                Some(map) => match map.get(&m.target) {
+                                    Some(desc) => (true, desc.clone()),
+                                    None => (false, String::new()),
+                                },
+                            };
+                            volumes.push(DataMount {
+                                target: m.target.clone(),
+                                source: m.source.clone(),
+                                volume: true,
+                                critical: is_crit,
+                                holds,
+                            });
+                        } else {
+                            binds.push(DataMount {
+                                target: m.target.clone(),
+                                source: m.source.clone(),
+                                volume: false,
+                                critical: false,
+                                holds: String::new(),
+                            });
+                        }
+                    }
+                }
                 Ok(RemovalPlan {
-                    volumes: vec![format!("cashpilot-{slug}-data")],
-                    critical_paths: critical.clone(),
+                    slug: slug.to_owned(),
+                    name,
+                    container_id,
+                    volumes,
+                    binds,
+                    catalog_known,
                 })
             })
         }

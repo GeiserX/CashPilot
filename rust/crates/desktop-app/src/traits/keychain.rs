@@ -101,26 +101,55 @@ impl KeychainBackend for KeychainBackendAdapter<'_> {
 }
 
 /// Adapter exposing `cashpilot_desktop_runtime::keychain::OsKeychain` as [`Keychain`].
+///
+/// When called from inside a Tokio runtime (for example, an async Tauri command),
+/// each blocking OS keychain call is offloaded onto a plain OS thread so Linux
+/// Secret Service's internal `block_on` never panics with nested-runtime errors.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct OsKeychainEngine;
 
+fn run_off_tokio<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, KeychainError> + Send + 'static,
+) -> Result<T, KeychainError> {
+    if tokio::runtime::Handle::try_current().is_ok() {
+        std::thread::spawn(f)
+            .join()
+            .map_err(|_| KeychainError::Unavailable("keychain worker thread panicked".to_owned()))?
+    } else {
+        f()
+    }
+}
+
 impl Keychain for OsKeychainEngine {
     fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
-        cashpilot_desktop_runtime::keychain::OsKeychain
-            .get(service, account)
-            .map_err(Into::into)
+        let svc = service.to_owned();
+        let acct = account.to_owned();
+        run_off_tokio(move || {
+            cashpilot_desktop_runtime::keychain::OsKeychain
+                .get(&svc, &acct)
+                .map_err(Into::into)
+        })
     }
 
     fn set(&self, service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
-        cashpilot_desktop_runtime::keychain::OsKeychain
-            .set(service, account, value)
-            .map_err(Into::into)
+        let svc = service.to_owned();
+        let acct = account.to_owned();
+        let secret = Secret::new(value.expose().to_owned());
+        run_off_tokio(move || {
+            cashpilot_desktop_runtime::keychain::OsKeychain
+                .set(&svc, &acct, &secret)
+                .map_err(Into::into)
+        })
     }
 
     fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
-        cashpilot_desktop_runtime::keychain::OsKeychain
-            .delete(service, account)
-            .map_err(Into::into)
+        let svc = service.to_owned();
+        let acct = account.to_owned();
+        run_off_tokio(move || {
+            cashpilot_desktop_runtime::keychain::OsKeychain
+                .delete(&svc, &acct)
+                .map_err(Into::into)
+        })
     }
 
     fn is_always_present(&self) -> bool {
