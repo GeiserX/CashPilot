@@ -64,6 +64,48 @@ def test_worker_compose_honours_isolation_drift_and_drops_server_a_placeholder()
     assert "CASHPILOT_ISOLATION=${CASHPILOT_ISOLATION:-auto}" in worker_env
     assert "CASHPILOT_DRIFT_WARNINGS=${CASHPILOT_DRIFT_WARNINGS:-true}" in worker_env
     assert "CASHPILOT_EARNER_SECRETS=${CASHPILOT_EARNER_SECRETS:-}" in worker_env
+    assert "CASHPILOT_COMPOSE_DIR=${CASHPILOT_COMPOSE_DIR:-}" in worker_env
+    assert "CASHPILOT_PROXY_BIND_MOUNTS=${CASHPILOT_PROXY_BIND_MOUNTS:-}" in worker_env
+
+
+def test_worker_compose_proxy_and_worker_share_bind_env_vars(tmp_path: Path) -> None:
+    """P1-7: proxy and worker receive identical CASHPILOT_COMPOSE_DIR and CASHPILOT_PROXY_BIND_MOUNTS."""
+    import os
+
+    compose_file = tmp_path / "docker-compose.worker.yml"
+    shutil.copy2(ROOT / "docker-compose.worker.yml", compose_file)
+
+    def _render(extra_env: dict[str, str] | None = None, env_file: Path | None = None) -> dict:
+        cmd = ["docker", "compose", "-f", str(compose_file)]
+        if env_file is not None:
+            cmd.extend(["--env-file", str(env_file)])
+        cmd.append("config")
+        env = {k: v for k, v in os.environ.items() if k not in ("CASHPILOT_COMPOSE_DIR", "CASHPILOT_PROXY_BIND_MOUNTS")}
+        if extra_env:
+            env.update(extra_env)
+        proc = subprocess.run(cmd, cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, proc.stderr
+        return yaml.safe_load(proc.stdout)["services"]
+
+    # 1. Defaults (neither exported nor in .env)
+    svcs = _render()
+    for var in ("CASHPILOT_COMPOSE_DIR", "CASHPILOT_PROXY_BIND_MOUNTS"):
+        assert svcs["cashpilot-socket-proxy"]["environment"][var] == ""
+        assert svcs["cashpilot-worker"]["environment"][var] == ""
+
+    # 2. Shell exports with no .env
+    svcs = _render({"CASHPILOT_COMPOSE_DIR": "/srv/cp", "CASHPILOT_PROXY_BIND_MOUNTS": "/mnt/storj"})
+    for svc in ("cashpilot-socket-proxy", "cashpilot-worker"):
+        assert svcs[svc]["environment"]["CASHPILOT_COMPOSE_DIR"] == "/srv/cp"
+        assert svcs[svc]["environment"]["CASHPILOT_PROXY_BIND_MOUNTS"] == "/mnt/storj"
+
+    # 3. --env-file
+    ef = tmp_path / "custom.env"
+    ef.write_text("CASHPILOT_COMPOSE_DIR=/opt/cp\nCASHPILOT_PROXY_BIND_MOUNTS=/data/a,/data/b\n", encoding="utf-8")
+    svcs = _render(env_file=ef)
+    for svc in ("cashpilot-socket-proxy", "cashpilot-worker"):
+        assert svcs[svc]["environment"]["CASHPILOT_COMPOSE_DIR"] == "/opt/cp"
+        assert svcs[svc]["environment"]["CASHPILOT_PROXY_BIND_MOUNTS"] == "/data/a,/data/b"
 
 
 def test_unraid_templates_and_xml_to_docker_run_translation() -> None:
