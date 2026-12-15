@@ -11806,11 +11806,13 @@ grep -q "an install or a remove is still running" "$T/err2" && echo "BUSY_MSG=ye
 @pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
 @needs_flock
 @pytest.mark.parametrize("case", ["timeout-exits", "stop-exits", "timeout-stuck", "stop-stuck"])
-def test_r11_daemonize_waits_for_killed_qemu_and_second_launcher_refuses_straggler(case):
+def test_r11_daemonize_waits_for_killed_qemu_and_second_launcher_starts_none_beside_it(case):
     # Finding 4925312170 (Minor): on both timeout and Stop paths, guest_run
     # --daemonize must wait (bounded) for the signalled QEMU to exit before
-    # releasing launch.lock; if it still cannot be confirmed gone, a subsequent
-    # launcher must refuse (non-zero) rather than reporting success.
+    # releasing launch.lock. If it still cannot be confirmed gone, a later
+    # launcher starts no QEMU beside it: on the timeout path (no PID file) it
+    # refuses non-zero; on the Stop path the kept PID file names the survivor,
+    # so it reports the guest running.
     body = r"""
 CASE=$1
 mkdir -p "$STATE" "$RUN_DIR" "$(dirname "$CONF")"
@@ -11851,8 +11853,8 @@ setsid() {
   local qpid=$BASHPID
   echo "$qpid" >"$T/qemu_pid"
   if [ "$CASE" = stop-exits ]; then
-    echo "$qpid" >"$RUN_DIR/qemu.pid"
     echo down >"$RUN_DIR/desired"
+    echo "$qpid" >"$RUN_DIR/qemu.pid"
   fi
   exec "$(type -P sleep)" 30
 }
@@ -11888,7 +11890,7 @@ echo "a_rc=$rc" >"$T/a_rc"
     [ -n "$qpid" ] && builtin kill -0 "$qpid" 2>/dev/null && echo "QEMU_ALIVE_AFTER=yes" || echo "QEMU_ALIVE_AFTER=no"
     [ -f "$RUN_DIR/qemu.pid" ] && echo "PIDFILE_AFTER=present" || echo "PIDFILE_AFTER=absent"
     flock -n "$RUN_DIR/launch.lock" true && echo "LAUNCH_LOCK_AFTER=free" || echo "LAUNCH_LOCK_AFTER=held"
-    grep -q "stopped while it started" "$T/err_a" && echo "STOP_PATH=yes" || echo "STOP_PATH=no"
+    grep -q "so it is stopped again" "$T/err_a" && echo "STOP_PATH=yes" || echo "STOP_PATH=no"
     trap - EXIT
     ;;
   timeout-stuck|stop-stuck)
@@ -11915,8 +11917,8 @@ setsid() {
   local qpid=$BASHPID
   echo "$qpid" >"$T/qemu_pid"
   if [ "$CASE" = stop-stuck ]; then
-    echo "$qpid" >"$RUN_DIR/qemu.pid"
     echo down >"$RUN_DIR/desired"
+    echo "$qpid" >"$RUN_DIR/qemu.pid"
   fi
   exec "$(type -P sleep)" 30
 }
@@ -11944,7 +11946,7 @@ echo "b_rc=$rc" >"$T/b_rc"
     cat "$T/b_rc"
     [ -f "$T/second" ] && echo "SECOND_LAUNCH=yes" || echo "SECOND_LAUNCH=no"
     [ -f "$RUN_DIR/qemu.pid" ] && echo "PIDFILE_AFTER=present" || echo "PIDFILE_AFTER=absent"
-    grep -q "stopped while it started" "$T/err_a" && echo "STOP_PATH=yes" || echo "STOP_PATH=no"
+    grep -q "but its QEMU did not exit" "$T/err_a" && echo "STOP_PATH=yes" || echo "STOP_PATH=no"
     builtin kill -9 "$qpid" 2>/dev/null || true
     trap - EXIT
     ;;

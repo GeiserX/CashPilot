@@ -2867,7 +2867,9 @@ qemu_args() {
 }
 
 # Confirm a signalled detached QEMU has exited before releasing launch.lock,
-# so a waiting launcher never mistakes a dying QEMU for a running guest.
+# so a waiting launcher never mistakes a dying QEMU for a running guest. A
+# QEMU that does not exit keeps its PID file, so the next launcher finds it
+# and starts none beside it.
 _daemonize_kill_and_wait() {
   local target=$1 w st
   kill -9 "$target" 2>/dev/null || true
