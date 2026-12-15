@@ -571,6 +571,8 @@ async def api_claim_auto(slug: str, body: AutoBody, request: Request) -> dict[st
         return (await _item(slug)).as_dict()
     except HTTPException:
         out = item.as_dict()
+        # Eligibility could not be read again: no account link without it.
+        out["url"] = ""
         latest = (await database.get_claim_state()).get(slug) or {}
         out["auto"] = {**out["auto"], "enabled": bool(latest.get("auto_enabled")), "paused": latest.get("paused")}
         return out
@@ -604,6 +606,8 @@ async def api_claim_resume(slug: str, request: Request) -> dict[str, Any]:
         return (await _item(slug)).as_dict()
     except HTTPException:
         out = item.as_dict()
+        # Eligibility could not be read again: no account link without it.
+        out["url"] = ""
         latest = (await database.get_claim_state()).get(slug) or {}
         out["auto"] = {**out["auto"], "enabled": bool(latest.get("auto_enabled")), "paused": latest.get("paused")}
         if out.get("state") == "needs_you":

@@ -10,6 +10,7 @@ missing, the providers that share one account, and the reminder links.
 from __future__ import annotations
 
 import asyncio
+import json
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -1386,6 +1387,49 @@ def test_confirmed_removed_route_is_not_counted_as_current_use(tmp_path, monkeyp
     assert w2_id is not None
 
 
+def test_two_cleanups_from_one_snapshot_both_land_and_a_heartbeat_still_wins(tmp_path, monkeypatch):
+    """Two confirmed removals that read the same system_info both prune it; a newer heartbeat is never pruned."""
+    from app import database
+
+    monkeypatch.setattr(database, "DB_DIR", tmp_path)
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "cashpilot.db")
+    monkeypatch.setattr(database, "_proxied_cleanup_rewrites", {})
+    monkeypatch.setattr(database, "_proxied_cleanup_locks", {})
+    asyncio.run(database.init_db())
+    info = json.dumps(
+        {
+            "proxied": [
+                {"slug": "earnapp", "proxy_id": 7, "routed": True, "status": "running"},
+                {"slug": "honeygain", "proxy_id": 7, "routed": True, "status": "running"},
+                {"slug": "salad", "proxy_id": 7, "routed": True, "status": "running"},
+            ]
+        }
+    )
+    wid = asyncio.run(
+        database.upsert_worker(
+            client_id="w1", name="box-1", url="http://box-1:8080", containers="[]", apps="[]", system_info=info
+        )
+    )
+
+    def proxied():
+        row = asyncio.run(database.get_worker(wid))
+        return sorted(e["slug"] for e in json.loads(row["system_info"])["proxied"])
+
+    asyncio.run(database.forget_reported_proxied_copy(wid, 7, "earnapp", info))
+    asyncio.run(database.forget_reported_proxied_copy(wid, 7, "honeygain", info))
+    assert proxied() == ["salad"]
+
+    # A heartbeat replaces system_info: a cleanup holding an older snapshot leaves it alone.
+    newer = json.dumps({"proxied": [{"slug": "salad", "proxy_id": 7, "routed": True, "status": "running"}]})
+    asyncio.run(
+        database.upsert_worker(
+            client_id="w1", name="box-1", url="http://box-1:8080", containers="[]", apps="[]", system_info=newer
+        )
+    )
+    asyncio.run(database.forget_reported_proxied_copy(wid, 7, "salad", info))
+    assert proxied() == ["salad"]
+
+
 def test_unreadable_account_credential_is_unknown_not_missing(tmp_path, monkeypatch):
     """An undecryptable encrypted account field makes eligibility unknown, while a cleared field permits signup."""
     from app import database, main
@@ -1585,6 +1629,7 @@ def test_claim_enable_and_resume_do_not_return_404_when_post_write_lookup_fails(
         r_enable = client.put("/api/claims/mysterium/auto", json={"enabled": True})
     assert r_enable.status_code == 200, r_enable.text
     assert r_enable.json()["auto"]["enabled"] is True
+    assert r_enable.json()["url"] == "", "no account link once eligibility could not be read again"
 
     # If the post-write _item refresh lapsed consent before raising 404, fallback reflects auto_enabled=0.
     with (
@@ -1621,6 +1666,7 @@ def test_claim_enable_and_resume_do_not_return_404_when_post_write_lookup_fails(
     assert r_resume.status_code == 200, r_resume.text
     assert r_resume.json()["auto"]["paused"] is None
     assert r_resume.json()["auto"]["enabled"] is True
+    assert r_resume.json()["url"] == "", "no account link once eligibility could not be read again"
 
     # If the post-write _item refresh lapsed consent before raising 404, the resume fallback reflects auto_enabled=0.
     with (

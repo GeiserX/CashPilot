@@ -4644,6 +4644,14 @@ async def forget_reported_service(worker_id: int, slug: str, reported: str | Non
         await db.close()
 
 
+#: Per worker: the system_info texts this process's own proxied-copy cleanups
+#: wrote, each mapped from the text it replaced. A cleanup that read its
+#: snapshot before another cleanup's write follows this chain to the current
+#: text; a heartbeat's write is not in it, so the chain breaks there.
+_proxied_cleanup_rewrites: dict[int, dict[str, str]] = {}
+_proxied_cleanup_locks: dict[int, asyncio.Lock] = {}
+
+
 async def forget_reported_proxied_copy(
     worker_id: int,
     proxy_id: int | None,
@@ -4653,18 +4661,38 @@ async def forget_reported_proxied_copy(
     """Drop a confirmed-removed proxied copy from ``system_info.proxied`` on ``worker_id``.
 
     Written only if no newer heartbeat replaced ``system_info`` since
-    (compare-and-swap on ``reported_info``), so newer observations and copies
-    on other workers or other proxies are preserved.
+    ``reported_info`` was read, so newer observations and copies on other
+    workers or other proxies are preserved. Another cleanup's write since then
+    is no heartbeat: cleanups of one worker run one at a time, and each prunes
+    the text the one before it wrote.
     """
     if reported_info is None:
         return
+    async with _proxied_cleanup_locks.setdefault(worker_id, asyncio.Lock()):
+        await _forget_reported_proxied_copy(worker_id, proxy_id, slug, reported_info)
+
+
+async def _forget_reported_proxied_copy(
+    worker_id: int,
+    proxy_id: int | None,
+    slug: str,
+    reported_info: str,
+) -> None:
     from app import egress
 
+    rewrites = _proxied_cleanup_rewrites.setdefault(worker_id, {})
     db = await _get_db()
     try:
         cursor = await db.execute("SELECT system_info FROM workers WHERE id = ?", (worker_id,))
         row = await cursor.fetchone()
-        if not row or row["system_info"] != reported_info:
+        if not row:
+            return
+        seen = reported_info
+        for _ in range(len(rewrites)):
+            if seen == row["system_info"] or seen not in rewrites:
+                break
+            seen = rewrites[seen]
+        if seen != row["system_info"]:
             return
         info = json.loads(row["system_info"] or "{}")
         if not isinstance(info, dict):
@@ -4683,12 +4711,16 @@ async def forget_reported_proxied_copy(
         ]
         if len(kept) == len(proxied):
             return
-        updated = {**info, "proxied": kept}
-        await db.execute(
+        updated = json.dumps({**info, "proxied": kept})
+        cursor = await db.execute(
             "UPDATE workers SET system_info = ? WHERE id = ? AND system_info = ?",
-            (json.dumps(updated), worker_id, row["system_info"]),
+            (updated, worker_id, row["system_info"]),
         )
         await db.commit()
+        if cursor.rowcount:
+            if len(rewrites) >= 64:
+                rewrites.clear()
+            rewrites[row["system_info"]] = updated
     finally:
         await db.close()
 
