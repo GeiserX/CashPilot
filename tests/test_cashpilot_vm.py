@@ -11477,7 +11477,7 @@ echo "$msg"
 rm_rc=0
 (cmd_remove --yes) >/dev/null 2>"$T/err_rm" || rm_rc=$?
 echo "rm_rc=$rm_rc"
-grep -q "an install or a Start is still running; nothing was changed. Run remove again once it has ended" "$T/err_rm" && echo "RM_MSG_OK=yes" || echo "RM_MSG_OK=no"
+grep -q "an install, another remove or a Start is still running; nothing was changed. Run remove again once it has ended" "$T/err_rm" && echo "RM_MSG_OK=yes" || echo "RM_MSG_OK=no"
 [ -f "$CONF" ] && echo "CONF_EXISTS=yes" || echo "CONF_EXISTS=no"
 [ -e "$CONF.removing" ] && echo "REMOVING_EXISTS=yes" || echo "REMOVING_EXISTS=no"
 [ -d "$STATE" ] && echo "STATE_EXISTS=yes" || echo "STATE_EXISTS=no"
@@ -11617,7 +11617,7 @@ echo "$msg"
 rm_rc=0
 (cmd_remove --yes) >/dev/null 2>"$T/err_rm" || rm_rc=$?
 echo "rm_rc=$rm_rc"
-grep -q "an install or a Start is still running" "$T/err_rm" && echo "UNDO_REFUSED=yes" || echo "UNDO_REFUSED=no"
+grep -q "an install, another remove or a Start is still running" "$T/err_rm" && echo "UNDO_REFUSED=yes" || echo "UNDO_REFUSED=no"
 echo go >&5
 wait "$PA" || true
 cat "$T/start_rc"

@@ -1851,7 +1851,7 @@ guard_fail() {
 # install/remove, always non-blocking) -> start.lock (dynamic fd, non-blocking)
 # -> guard lock (fd 9) -> proof lock (fd 7) -> this one (fd 8) -> launch.lock
 # (dynamic fd, innermost). Install/remove hold the install lock and may then
-# wait on fd 9 and fd 8. All waits are bounded, nothing waits for an outer lock
+# wait on fd 9, fd 7 and fd 8. All waits are bounded, nothing waits for an outer lock
 # while it holds an inner one, and nothing holds fd 8 across a systemctl call
 # that starts a unit which takes it.
 #
@@ -6065,7 +6065,7 @@ cmd_remove() {
   # With --json, stdout carries the result alone; every message goes to stderr.
   if [ "$json" = 1 ]; then exec 3>&1 1>&2; fi
   # Before anything is read: an install or a Start that is still running holds it.
-  install_lock || die "an install or a Start is still running; nothing was changed. Run remove again once it has ended"
+  install_lock || die "an install, another remove or a Start is still running; nothing was changed. Run remove again once it has ended"
   local installed=0 have_ij=0 had_rules=0 had_fw=0 fw entry table chain hook
   REMOVED=() LEFT=""
   # A remove that stopped half way left its config as a marker, so this run
