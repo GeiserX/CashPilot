@@ -11389,21 +11389,58 @@ grep -q "could not confirm cashpilot-vm-netwatch.service started" "$T/err" && ec
 
 
 @needs_flock
-@pytest.mark.parametrize("path", ["phase2-timeout", "phase3-lock-lost"])
-def test_r8_2_start_rollback_does_not_restore_stop_markers_after_undo(path):
-    # Finding 4924344601 (Minor): when Desktop Undo removes the installation
-    # while Start is in Phase 2 (or waiting on link.lock in Phase 3), Start's
-    # rollback must share $RUN_DIR.install.lock (which survives RUN_DIR removal)
-    # and skip restoring Stop markers once the installation is gone.
+def test_r10_1_start_refuses_while_undo_holds_install_lock():
+    # Start takes $RUN_DIR.install.lock shared and non-blocking as its first
+    # lock, before creating RUN_DIR or taking start.lock. While Undo holds the
+    # install lock exclusively, Start fails fast and changes nothing.
     body = r"""
-PATH_CASE=$1
-mkdir -p "$STATE" "$RUN_DIR" "$(dirname "$CONF")"
+mkdir -p "$STATE" "$(dirname "$CONF")"
+rm -rf "$RUN_DIR"
+printf 'WORKER_NAME=w\n' >"$CONF"
+: >"$STATE/stopped"
+cat >>"$T/stubs.sh" <<'STUB'
+warn() { printf 'cashpilot-vm: %s\n' "$*" >&2; }
+write_status() { echo called >>"$T/status_log"; }
+systemctl() { echo "$*" >>"$T/systemctl_log"; return 0; }
+STUB
+install_lock || exit 2
+child '
+rc=0
+desktop_start >/dev/null 2>"$T/err_start" || rc=$?
+echo "start_rc=$rc" >"$T/start_rc"
+'
+exec 6>&-
+cat "$T/start_rc"
+grep -q "an install or a remove is still running; nothing was changed. Run start again once it has ended" "$T/err_start" && echo "MSG_OK=yes" || echo "MSG_OK=no"
+[ -d "$RUN_DIR" ] && echo "RUN_DIR_EXISTS=yes" || echo "RUN_DIR_EXISTS=no"
+[ -e "$STATE/stopped" ] && echo "STATE_STOPPED=yes" || echo "STATE_STOPPED=no"
+[ -e "$T/systemctl_log" ] && echo "SYSTEMCTL_CALLED=yes" || echo "SYSTEMCTL_CALLED=no"
+[ -e "$T/status_log" ] && echo "STATUS_WRITTEN=yes" || echo "STATUS_WRITTEN=no"
+"""
+    out = _two_process(body, desktop=True).splitlines()
+    assert out == [
+        "start_rc=1",
+        "MSG_OK=yes",
+        "RUN_DIR_EXISTS=no",
+        "STATE_STOPPED=yes",
+        "SYSTEMCTL_CALLED=no",
+        "STATUS_WRITTEN=no",
+    ], out
+
+
+@needs_flock
+def test_r10_2_undo_refuses_while_start_holds_install_lock():
+    # While Start is running, it holds $RUN_DIR.install.lock shared for its
+    # whole lifetime, so Desktop Undo (cmd_remove) refuses immediately and
+    # leaves the installation untouched.
+    body = r"""
+mkdir -p "$STATE" "$RUN_DIR" "$STATUS_DIR" "$(dirname "$CONF")"
 printf 'WORKER_NAME=w\n' >"$CONF"
 : >"$STATE/stopped"; : >"$RUN_DIR/stopped"
 echo inactive >"$T/active"
 echo disabled >"$T/ufile"
 cat >>"$T/stubs.sh" <<'STUB'
-write_status() { echo "WROTE_STATUS" >>"$T/status_writes"; }
+write_status() { :; }
 guard_pass() { :; }
 guest_pid() { return 1; }
 guest_qemu_pids() { return 0; }
@@ -11420,28 +11457,16 @@ systemctl() {
 }
 STUB
 child '
-PATH_CASE='"$PATH_CASE"'
 START_GUEST_WAIT=1
-if [ "$PATH_CASE" = phase2-timeout ]; then
-  guest_confirmed_running() { return 1; }
-  sleep() {
-    if [ ! -e "$T/p2" ]; then
-      touch "$T/p2"
-      echo p2 >"$T/main.fifo"
-      read -r -t 30 _ <"$T/a.fifo" || true
-    fi
-  }
-else
-  guest_confirmed_running() {
-    if [ ! -e "$T/p2" ]; then
-      touch "$T/p2"
-      echo p2 >"$T/main.fifo"
-      read -r -t 30 _ <"$T/a.fifo" || true
-    fi
-    return 0
-  }
-  sleep() { :; }
-fi
+sleep() { :; }
+guest_confirmed_running() {
+  if [ ! -e "$T/p2" ]; then
+    touch "$T/p2"
+    echo p2 >"$T/main.fifo"
+    read -r -t 30 _ <"$T/a.fifo" || true
+  fi
+  return 0
+}
 rc=0
 desktop_start >/dev/null 2>"$T/err_start" || rc=$?
 echo "start_rc=$rc" >"$T/start_rc"
@@ -11449,31 +11474,168 @@ echo "start_rc=$rc" >"$T/start_rc"
 PA=$!
 read -r -t 30 msg <&4
 echo "$msg"
-# Simulate Desktop Undo holding install_lock ($RUN_DIR.install.lock) while
-# deleting CONF, STATE, and RUN_DIR (including link.lock and start.lock).
-(
-  install_lock || exit 2
-  link_lock || exit 3
-  mv -fT "$CONF" "$CONF.removing"
-  echo go >&5
-  command sleep 0.2
-  rm -rf "$STATE" "$CONF.removing" "$RUN_DIR" "$RUN_DIR.lock"
-)
+rm_rc=0
+(cmd_remove --yes) >/dev/null 2>"$T/err_rm" || rm_rc=$?
+echo "rm_rc=$rm_rc"
+grep -q "an install or a Start is still running; nothing was changed. Run remove again once it has ended" "$T/err_rm" && echo "RM_MSG_OK=yes" || echo "RM_MSG_OK=no"
+[ -f "$CONF" ] && echo "CONF_EXISTS=yes" || echo "CONF_EXISTS=no"
+[ -e "$CONF.removing" ] && echo "REMOVING_EXISTS=yes" || echo "REMOVING_EXISTS=no"
+[ -d "$STATE" ] && echo "STATE_EXISTS=yes" || echo "STATE_EXISTS=no"
+[ -d "$RUN_DIR" ] && echo "RUN_DIR_EXISTS=yes" || echo "RUN_DIR_EXISTS=no"
+echo go >&5
 wait "$PA" || true
 cat "$T/start_rc"
-[ -e "$RUN_DIR/stopped" ] && echo "RUN_STOPPED=yes" || echo "RUN_STOPPED=no"
-[ -e "$STATE/stopped" ] && echo "STATE_STOPPED=yes" || echo "STATE_STOPPED=no"
-[ -d "$RUN_DIR" ] && echo "RUN_DIR_EXISTS=yes" || echo "RUN_DIR_EXISTS=no"
-[ -e "$T/status_writes" ] && echo "WROTE_STATUS=yes" || echo "WROTE_STATUS=no"
+flock -n "$RUN_DIR.install.lock" true && echo "INSTALL_LOCK_AFTER=free" || echo "INSTALL_LOCK_AFTER=held"
 """
-    out = _two_process(body, True, path).splitlines()
+    out = _two_process(body, desktop=True).splitlines()
     assert out == [
         "p2",
+        "rm_rc=1",
+        "RM_MSG_OK=yes",
+        "CONF_EXISTS=yes",
+        "REMOVING_EXISTS=no",
+        "STATE_EXISTS=yes",
+        "RUN_DIR_EXISTS=yes",
+        "start_rc=0",
+        "INSTALL_LOCK_AFTER=free",
+    ], out
+
+
+@needs_flock
+def test_r10_3_start_killed_during_external_sleep_frees_install_lock():
+    # An external child (such as /bin/sleep in Phase 2) must not inherit
+    # install_fd, so SIGKILLing the Start shell frees $RUN_DIR.install.lock
+    # immediately even while the external sleep still runs.
+    body = r"""
+mkdir -p "$STATE" "$RUN_DIR"
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+echo inactive >"$T/active"
+echo disabled >"$T/ufile"
+cat >>"$T/stubs.sh" <<'STUB'
+write_status() { :; }
+guard_pass() { :; }
+guest_pid() { return 1; }
+guest_qemu_pids() { return 0; }
+systemctl() {
+  case "$1" in
+    show)
+      case "$*" in
+        *"-p ActiveState"*) cat "$T/active" ;;
+        *"-p UnitFileState"*) cat "$T/ufile" ;;
+      esac
+      return 0 ;;
+    *) return 0 ;;
+  esac
+}
+STUB
+bash -c 'set -euo pipefail; source "$1"; DESKTOP=$2; source "$T/stubs.sh"; eval "$3"' child "$SCRIPT" "$MODE" '
+START_GUEST_WAIT=60
+guest_confirmed_running() { return 1; }
+sleep() {
+  if [ ! -e "$T/in_phase2" ]; then
+    touch "$T/in_phase2"
+    command sleep 30 &
+    local sp=$!
+    echo "in_phase2 $$ $sp" >"$T/main.fifo"
+    wait "$sp"
+  fi
+}
+desktop_start
+' >/dev/null 2>"$T/err_a" &
+PA=$!
+read -r -t 30 msg child_pid sleep_pid <&4
+echo "$msg"
+[ "$PA" = "$child_pid" ] && echo "DIRECT_CHILD=yes" || echo "DIRECT_CHILD=no"
+trap 'builtin kill -9 "$sleep_pid" 2>/dev/null || true' EXIT
+flock -n "$RUN_DIR.install.lock" true && echo "INSTALL_LOCK_WHILE_ALIVE=free" || echo "INSTALL_LOCK_WHILE_ALIVE=held"
+flock -n "$RUN_DIR/start.lock" true && echo "START_LOCK_WHILE_ALIVE=free" || echo "START_LOCK_WHILE_ALIVE=held"
+kill -9 "$PA" 2>/dev/null || true
+wait "$PA" 2>/dev/null || true
+kill -0 "$sleep_pid" 2>/dev/null && echo "SLEEP_STILL_ALIVE=yes" || echo "SLEEP_STILL_ALIVE=no"
+flock -n "$RUN_DIR.install.lock" true && echo "INSTALL_LOCK_AFTER_KILL=free" || echo "INSTALL_LOCK_AFTER_KILL=held"
+flock -n "$RUN_DIR/start.lock" true && echo "START_LOCK_AFTER_KILL=free" || echo "START_LOCK_AFTER_KILL=held"
+builtin kill -9 "$sleep_pid" 2>/dev/null || true
+trap - EXIT
+"""
+    out = _two_process(body, desktop=True).splitlines()
+    assert out == [
+        "in_phase2",
+        "DIRECT_CHILD=yes",
+        "INSTALL_LOCK_WHILE_ALIVE=held",
+        "START_LOCK_WHILE_ALIVE=held",
+        "SLEEP_STILL_ALIVE=yes",
+        "INSTALL_LOCK_AFTER_KILL=free",
+        "START_LOCK_AFTER_KILL=free",
+    ], out
+
+
+@needs_flock
+def test_r10_4_start_rollback_cannot_race_undo_because_undo_is_refused():
+    # Finding 4924344601 (Minor): a Start rollback can never restore Stop
+    # markers after a Desktop Undo removed the installation, because Undo is
+    # refused while Start holds $RUN_DIR.install.lock shared.
+    body = r"""
+mkdir -p "$STATE" "$RUN_DIR" "$STATUS_DIR" "$(dirname "$CONF")"
+printf 'WORKER_NAME=w\n' >"$CONF"
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+echo inactive >"$T/active"
+echo disabled >"$T/ufile"
+cat >>"$T/stubs.sh" <<'STUB'
+write_status() { :; }
+guard_pass() { :; }
+guest_pid() { return 1; }
+guest_qemu_pids() { return 0; }
+systemctl() {
+  case "$1" in
+    show)
+      case "$*" in
+        *"-p ActiveState"*) cat "$T/active" ;;
+        *"-p UnitFileState"*) cat "$T/ufile" ;;
+      esac
+      return 0 ;;
+    *) return 0 ;;
+  esac
+}
+STUB
+child '
+START_GUEST_WAIT=1
+guest_confirmed_running() { return 1; }
+sleep() {
+  if [ ! -e "$T/p2" ]; then
+    touch "$T/p2"
+    echo p2 >"$T/main.fifo"
+    read -r -t 30 _ <"$T/a.fifo" || true
+  fi
+}
+rc=0
+desktop_start >/dev/null 2>"$T/err_start" || rc=$?
+echo "start_rc=$rc" >"$T/start_rc"
+' &
+PA=$!
+read -r -t 30 msg <&4
+echo "$msg"
+rm_rc=0
+(cmd_remove --yes) >/dev/null 2>"$T/err_rm" || rm_rc=$?
+echo "rm_rc=$rm_rc"
+grep -q "an install or a Start is still running" "$T/err_rm" && echo "UNDO_REFUSED=yes" || echo "UNDO_REFUSED=no"
+echo go >&5
+wait "$PA" || true
+cat "$T/start_rc"
+[ -f "$CONF" ] && echo "CONF_EXISTS=yes" || echo "CONF_EXISTS=no"
+[ -e "$STATE/stopped" ] && echo "STATE_STOPPED=yes" || echo "STATE_STOPPED=no"
+[ -e "$RUN_DIR/stopped" ] && echo "RUN_STOPPED=yes" || echo "RUN_STOPPED=no"
+flock -n "$RUN_DIR.install.lock" true && echo "INSTALL_LOCK_AFTER=free" || echo "INSTALL_LOCK_AFTER=held"
+"""
+    out = _two_process(body, desktop=True).splitlines()
+    assert out == [
+        "p2",
+        "rm_rc=1",
+        "UNDO_REFUSED=yes",
         "start_rc=1",
-        "RUN_STOPPED=no",
-        "STATE_STOPPED=no",
-        "RUN_DIR_EXISTS=no",
-        "WROTE_STATUS=no",
+        "CONF_EXISTS=yes",
+        "STATE_STOPPED=yes",
+        "RUN_STOPPED=yes",
+        "INSTALL_LOCK_AFTER=free",
     ], out
 
 
@@ -11561,144 +11723,4 @@ trap - EXIT
         "PIDFILE=present",
         "QEMU_ALIVE=yes",
         "LAUNCH_LOCK_AFTER=free",
-    ], out
-
-
-@needs_flock
-@pytest.mark.parametrize("path", ["phase2-timeout", "phase3"])
-def test_r9_1_start_install_lock_timeout_reports_busy_and_skips_status_write(path):
-    # If the install lock is held exclusively past the timeout, Start must
-    # report rb_state=busy honestly (no "rolling back ... failed"), skip
-    # write_status so RUN_DIR is not recreated and status.json is not written,
-    # keep the leak hold, and exit non-zero.
-    body = r"""
-PATH_CASE=$1
-mkdir -p "$STATE" "$RUN_DIR" "$STATUS_DIR" "$(dirname "$CONF")"
-printf 'WORKER_NAME=w\n' >"$CONF"
-: >"$STATE/stopped"; : >"$RUN_DIR/stopped"; : >"$STATE/leak"
-echo inactive >"$T/active"
-echo disabled >"$T/ufile"
-cat >>"$T/stubs.sh" <<'STUB'
-status_json() { echo '{"ok":true}'; }
-guard_pass() { :; }
-guest_pid() { return 1; }
-guest_qemu_pids() { return 0; }
-systemctl() {
-  case "$1" in
-    show)
-      case "$*" in
-        *"-p ActiveState"*) cat "$T/active" ;;
-        *"-p UnitFileState"*) cat "$T/ufile" ;;
-      esac
-      return 0 ;;
-    *) return 0 ;;
-  esac
-}
-STUB
-child '
-PATH_CASE='"$PATH_CASE"'
-START_GUEST_WAIT=1
-flock() {
-  if [ "${1:-}" = -s ] && [ "${2:-}" = -w ]; then
-    command flock -s -w 0.1 "${@:4}"
-  else
-    command flock "$@"
-  fi
-}
-if [ "$PATH_CASE" = phase2-timeout ]; then
-  guest_confirmed_running() { return 1; }
-  sleep() {
-    if [ ! -e "$T/p2" ]; then
-      touch "$T/p2"
-      echo p2 >"$T/main.fifo"
-      read -r -t 30 _ <"$T/a.fifo" || true
-    fi
-  }
-else
-  guest_confirmed_running() {
-    if [ ! -e "$T/p2" ]; then
-      touch "$T/p2"
-      echo p2 >"$T/main.fifo"
-      read -r -t 30 _ <"$T/a.fifo" || true
-    fi
-    return 0
-  }
-  sleep() { :; }
-fi
-rc=0
-(desktop_start) >/dev/null 2>"$T/err_start" || rc=$?
-echo "start_rc=$rc" >"$T/start_rc"
-' &
-PA=$!
-read -r -t 30 msg <&4
-echo "$msg"
-# Hold install_lock exclusively past Start's timeout and remove RUN_DIR
-# (simulating Undo halfway through) before releasing Start.
-install_lock || exit 2
-rm -rf "$RUN_DIR"
-echo go >&5
-wait "$PA" || true
-exec 6>&-
-cat "$T/start_rc"
-grep -q "still held the install lock after 120 s" "$T/err_start" && echo "HONEST_MSG=yes" || echo "HONEST_MSG=no"
-grep -q "nothing was rolled back" "$T/err_start" && echo "NO_ROLLBACK_MSG=yes" || echo "NO_ROLLBACK_MSG=no"
-grep -q "rolling back .* failed" "$T/err_start" && echo "FALSE_FAIL_MSG=yes" || echo "FALSE_FAIL_MSG=no"
-[ -d "$RUN_DIR" ] && echo "RUN_DIR_EXISTS=yes" || echo "RUN_DIR_EXISTS=no"
-[ -e "$STATUS_DIR/status.json" ] && echo "STATUS_JSON=yes" || echo "STATUS_JSON=no"
-[ -e "$STATE/leak" ] && echo "LEAK_HELD=yes" || echo "LEAK_HELD=no"
-"""
-    out = _two_process(body, True, path).splitlines()
-    assert out == [
-        "p2",
-        "start_rc=1",
-        "HONEST_MSG=yes",
-        "NO_ROLLBACK_MSG=yes",
-        "FALSE_FAIL_MSG=no",
-        "RUN_DIR_EXISTS=no",
-        "STATUS_JSON=no",
-        "LEAK_HELD=yes",
-    ], out
-
-
-@needs_flock
-def test_r9_2_start_rollback_restores_markers_when_conf_and_conf_removing_both_exist():
-    # A remove that died after `cp -p "$CONF.removing" "$CONF"` leaves both
-    # files present; Start's rollback must not treat that as "removed" and must
-    # restore the prior Stop markers.
-    body = r"""
-mkdir -p "$STATE" "$RUN_DIR" "$(dirname "$CONF")"
-printf 'WORKER_NAME=w\n' >"$CONF"
-cp -p "$CONF" "$CONF.removing"
-: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
-START_GUEST_WAIT=1
-write_status() { :; }
-guard_pass() { :; }
-sleep() { :; }
-guest_confirmed_running() { return 1; }
-guest_pid() { return 1; }
-guest_qemu_pids() { return 0; }
-systemctl() {
-  case "$1" in
-    show)
-      case "$*" in
-        *"-p ActiveState"*) echo inactive ;;
-        *"-p UnitFileState"*) echo disabled ;;
-      esac
-      return 0 ;;
-    *) return 0 ;;
-  esac
-}
-rc=0
-(desktop_start) >/dev/null 2>"$T/err" || rc=$?
-echo "rc=$rc"
-[ -e "$STATE/stopped" ] && echo "STATE_STOPPED=yes" || echo "STATE_STOPPED=no"
-[ -e "$RUN_DIR/stopped" ] && echo "RUN_STOPPED=yes" || echo "RUN_STOPPED=no"
-grep -q "superseded by removal" "$T/err" && echo "SAID_REMOVED=yes" || echo "SAID_REMOVED=no"
-"""
-    out = _ok(_desktop(body)).splitlines()
-    assert out == [
-        "rc=1",
-        "STATE_STOPPED=yes",
-        "RUN_STOPPED=yes",
-        "SAID_REMOVED=no",
     ], out

@@ -1847,15 +1847,13 @@ guard_fail() {
 # guest left cut, so no other process raises the tap between a proven cut
 # and the last change made under it.
 #
-# Order: start.lock (dynamic fd, fail-fast) -> guard lock (fd 9) -> proof lock
-# (fd 7) -> install lock (shared dynamic fd on $RUN_DIR.install.lock, Start
-# rollback / Phase 3, up to 120 s) -> this one (fd 8) -> launch.lock (dynamic
-# fd, detached run --daemonize, innermost). Install and remove take the install
-# lock EXCLUSIVE, first, NON-blocking (flock -n on fd 6), and while holding it
-# never wait on any lock except fd 9 and fd 8; Start takes it SHARED, after
-# start.lock and fd 7 and before fd 8, waiting up to 120 s. Nothing waits for
-# an outer lock while it holds an inner one, and nothing holds fd 8 across a
-# systemctl call that starts a unit which takes it.
+# Order: install lock ($RUN_DIR.install.lock: shared for Start, exclusive for
+# install/remove, always non-blocking) -> start.lock (dynamic fd, non-blocking)
+# -> guard lock (fd 9) -> proof lock (fd 7) -> this one (fd 8) -> launch.lock
+# (dynamic fd, innermost). Install/remove hold the install lock and may then
+# wait on fd 9 and fd 8. All waits are bounded, nothing waits for an outer lock
+# while it holds an inner one, and nothing holds fd 8 across a systemctl call
+# that starts a unit which takes it.
 #
 # A proof never waits on it before its probes: it reads the cut count, gen
 # and the tap under a try that does not wait (fence_snapshot). A lock that is
@@ -2916,12 +2914,10 @@ guest_run() {
     # Serialize detached launches from the guest_qemu_pids scan until the first
     # QEMU publishes qemu.pid or fails, so a second `run --daemonize` cannot
     # unlink qemu.pid or start a duplicate QEMU during `ip netns exec`.
-    # The second launcher holds fd 8 while it waits on launch.lock (at most
-    # ~10 s, the first launcher's QEMU wait), within the fd 8 waiters' timeouts.
-    # Lock order: start.lock -> fd 9 (guard) -> fd 7 (proof.lock) -> fd 8
-    # (link.lock) -> launch.lock (innermost, so callers like
-    # guest_restart_if_wanted that already hold fd 9 / fd 8 cannot deadlock
-    # with a direct `run --daemonize`).
+    # The second launcher holds fd 8 while waiting on launch.lock (bounded by
+    # the first launcher's ~10 s QEMU wait; callers that only try fd 8 treat
+    # busy as retry). Lock order: install lock -> start.lock -> fd 9 -> fd 7
+    # -> fd 8 -> launch.lock (innermost; all waits are bounded).
     if ! exec {launch_fd}>"$RUN_DIR/launch.lock" || ! flock -w 30 "$launch_fd"; then
       [ -z "$launch_fd" ] || exec {launch_fd}>&-
       link_unlock
@@ -3638,12 +3634,13 @@ fw_lists_veth() {
 }
 firewalld_has_veth() { fw_lists_veth "$(firewalld_saved_trusted || true)"; }
 
-# The install lock. A Desktop install takes it before its first write and
-# holds it to its end; remove takes it before it reads any state. So remove
-# never takes a live install for one that stopped and deletes what it is
-# still using, and an install never starts under a remove. Neither waits:
-# the kernel frees it the moment its holder dies. On fd 6, which the
-# install closes for the package manager, so a daemon it starts never keeps it.
+# The install lock. A Desktop install takes it exclusive before its first write
+# and holds it to its end; remove takes it exclusive before it reads any state;
+# Start takes it shared (non-blocking) for its whole run. So remove never takes
+# a live install for one that stopped or collides with a running Start, and an
+# install never starts under a remove or Start. None of them waits: the kernel
+# frees it the moment its holder dies. Install/remove use fd 6, which install
+# closes for the package manager, so a daemon it starts never keeps it.
 install_lock() {
   exec 6>"$RUN_DIR.install.lock" && flock -n 6
 }
@@ -4516,7 +4513,7 @@ EOF
   local api_key
   if is_desktop; then
     # From here on Undo works. Root makes the worker's key, so none is asked for.
-    install_lock || die "another install or a remove is still running; nothing was changed"
+    install_lock || die "another install, a remove or a Start is still running; nothing was changed"
     install_absent
     desktop_persist_first
     api_key=$(desktop_make_key)
@@ -5390,13 +5387,6 @@ _start_stop_wait() {
 
 _ST_LEAK=0 _ST_HAD_STOP_STATE=0 _ST_HAD_STOP_RUN=0 _ST_REMOVED_STOPS=() _ST_FAIL="" _ST_ROLLBACK_OK=0
 _ST_PRIOR_ACTIVE="" _ST_PRIOR_UNIT_FILE="" _ST_PRIOR_WAS_STOPPED=0 _ST_NEED_STOP_VERIFY=0 _ST_UNIT_DISABLED=0
-_ST_HAD_CONF=0 _ST_HAD_STATE=0
-_start_install_gone() {
-  [ -e "$CONF.removing" ] && [ ! -f "$CONF" ] && return 0
-  [ "$_ST_HAD_CONF" = 1 ] && [ ! -f "$CONF" ] && return 0
-  [ "$_ST_HAD_STATE" = 1 ] && [ ! -d "$STATE" ] && return 0
-  return 1
-}
 _start_restore_stopped() {
   local f rc=0
   if [ "$_ST_HAD_STOP_STATE" = 1 ]; then
@@ -5430,7 +5420,6 @@ _start_rollback_unit() {
   _ST_ROLLBACK_OK=0 _ST_NEED_STOP_VERIFY=0 _ST_UNIT_DISABLED=0
   [ "${1:-}" = --unlocked ] || link_lock_held || return 1
   if stop_held; then return 1; fi
-  if _start_install_gone; then return 1; fi
   _start_restore_stopped || rrc=1
   if [ "$_ST_HAD_STOP_STATE" = 1 ] || [ "$_ST_HAD_STOP_RUN" = 1 ]; then
     want_stop=1
@@ -5509,17 +5498,6 @@ _start_finish_rollback() {
     _start_verify_unit_stopped || rb_state=failed
   fi
   [ "$leak" = 0 ] || exec 7>&-
-  if [ "$rb_state" = removed ]; then
-    warn "Start was superseded by removal, so nothing was restored"
-    return 1
-  fi
-  if [ "$rb_state" = busy ]; then
-    if [ "$leak" = 1 ]; then
-      die "a remove still held the install lock after 120 s, so nothing was rolled back and the leak's hold stays; run Start or Undo again"
-    fi
-    warn "a remove still held the install lock after 120 s, so nothing was rolled back; run Start or Undo again"
-    return 1
-  fi
   write_status || true
   case "$rb_state" in
     superseded)
@@ -5542,9 +5520,6 @@ _start_finish_rollback() {
 _start_submit_prepare() {
   _ST_HAD_STOP_STATE=0 _ST_HAD_STOP_RUN=0 _ST_REMOVED_STOPS=() _ST_FAIL=""
   _ST_PRIOR_ACTIVE="" _ST_PRIOR_UNIT_FILE="" _ST_PRIOR_WAS_STOPPED=0 _ST_NEED_STOP_VERIFY=0 _ST_UNIT_DISABLED=0
-  _ST_HAD_CONF=0 _ST_HAD_STATE=0
-  [ -f "$CONF" ] && _ST_HAD_CONF=1
-  [ -d "$STATE" ] && _ST_HAD_STATE=1
   if [ "$_ST_LEAK" = 1 ] && is_desktop; then
     if [ -d "$RUN_DIR/gen" ] && [ ! -L "$RUN_DIR/gen" ]; then
       _ST_FAIL=unhold
@@ -5584,7 +5559,7 @@ _start_submit_commit() {
   fi
 }
 _start_submit_rollback() {
-  if ! _start_install_gone && link_lock_held; then
+  if link_lock_held; then
     _start_restore_stopped
   fi
 }
@@ -5617,35 +5592,49 @@ _start_finalize_rollback() {
   esac
 }
 
-# Serialize Starts with a kernel-enforced exclusive flock on a dynamically
-# allocated fd ($RUN_DIR/start.lock, fail-fast) so two Starts can never overlap
-# or roll back each other. A crashed/SIGKILLed Start leaves no stale lock; the
-# next Start samples the live unit and marker state.
-# Lock order: start.lock -> fd 9 (guard) -> fd 7 (proof.lock) -> install lock
-# ($RUN_DIR.install.lock, SHARED in Start rollback / Phase 3, up to 120 s) ->
-# fd 8 (link.lock) -> launch.lock (innermost). Install and remove take the
-# install lock EXCLUSIVE, first, NON-blocking (flock -n), and while holding it
-# never wait on any lock except fd 9 and fd 8.
-# desktop_stop does not take start.lock, so Stop during Start still supersedes it.
+# Serialize Starts against install/remove (shared non-blocking flock on
+# $RUN_DIR.install.lock, taken first) and against other Starts (exclusive
+# non-blocking flock on $RUN_DIR/start.lock). A crashed/SIGKILLed Start leaves
+# no stale lock; the next Start samples the live unit and marker state.
+# Lock order: install lock -> start.lock -> fd 9 -> fd 7 -> fd 8 ->
+# launch.lock (all waits are bounded). desktop_stop takes neither lock, so
+# Stop during Start still supersedes it.
 desktop_start() {
-  local start_fd="" rc=0
-  mkdir -p "$RUN_DIR"
+  local install_fd="" start_fd="" rc=0
+  exec {install_fd}>"$RUN_DIR.install.lock" || {
+    warn "the install lock could not be opened"
+    return 1
+  }
+  if ! flock -n -s "$install_fd"; then
+    exec {install_fd}>&-
+    warn "an install or a remove is still running; nothing was changed. Run start again once it has ended"
+    return 1
+  fi
+  mkdir -p "$RUN_DIR" || {
+    exec {install_fd}>&-
+    warn "the start lock could not be opened"
+    return 1
+  }
   exec {start_fd}>"$RUN_DIR/start.lock" || {
+    exec {install_fd}>&-
     warn "the start lock could not be opened"
     return 1
   }
   if ! flock -n "$start_fd"; then
     exec {start_fd}>&-
+    exec {install_fd}>&-
     warn "a Start is already running; wait for it to finish and try again"
     return 1
   fi
   # Called plainly, not on the left of ||, so set -e still applies inside the
-  # body. Closing start_fd for the function call moves the lock onto Bash's
-  # internal FD_CLOEXEC saved descriptor, so Start keeps the flock in the same
-  # shell while no external child (sleep, systemctl, guard_pass, etc.) inherits it.
-  _desktop_start_body {start_fd}>&-
+  # body. Closing start_fd and install_fd for the function call moves both locks
+  # onto Bash's internal FD_CLOEXEC saved descriptors, so Start keeps the flocks
+  # in the same shell while no external child (sleep, systemctl, QEMU, etc.)
+  # inherits them.
+  _desktop_start_body {start_fd}>&- {install_fd}>&-
   rc=$?
   exec {start_fd}>&-
+  exec {install_fd}>&-
   return "$rc"
 }
 
@@ -5723,78 +5712,37 @@ _desktop_start_body() {
   fi
 
   if [ "$started" = 0 ]; then
-    local rb_state=failed rb_fd=""
-    # Share $RUN_DIR.install.lock (which survives RUN_DIR removal) with Undo so
-    # Start rollback waits for any running Undo and never recreates Stop markers
-    # or RUN_DIR after an installation is removed.
-    if exec {rb_fd}>"$RUN_DIR.install.lock" && flock -s -w 120 "$rb_fd"; then
-      if _start_install_gone; then
-        rb_state=removed
-      elif link_lock 120; then
-        if stop_held; then
-          rb_state=superseded
-        elif _start_install_gone; then
-          rb_state=removed
-        elif _start_rollback_unit {rb_fd}>&-; then
-          rb_state=ok
-        fi
-        link_unlock
-      elif stop_held; then
-        rb_state=superseded
-      elif _start_install_gone; then
-        rb_state=removed
-      elif _start_rollback_unit --unlocked {rb_fd}>&-; then
-        rb_state=ok
-      fi
-      exec {rb_fd}>&-
-    else
-      [ -z "$rb_fd" ] || exec {rb_fd}>&-
-      rb_state=busy
+    local rb_state=failed
+    if link_lock 120; then
       if stop_held; then
         rb_state=superseded
-      elif _start_install_gone; then
-        rb_state=removed
+      elif _start_rollback_unit; then
+        rb_state=ok
       fi
+      link_unlock
+    elif stop_held; then
+      rb_state=superseded
+    elif _start_rollback_unit --unlocked; then
+      rb_state=ok
     fi
     _start_finish_rollback "the guest did not start" "$leak" "$rb_state" || return 1
   fi
 
-  # Phase 3: hold a shared lock on $RUN_DIR.install.lock (which survives
-  # RUN_DIR removal by Undo), re-take the fence lock, recheck Start
-  # preconditions and confirmed QEMU liveness, then commit gen_bump and
-  # release the leak hold.
-  local p3_fd=""
-  if ! exec {p3_fd}>"$RUN_DIR.install.lock" || ! flock -s -w 120 "$p3_fd"; then
-    [ -z "$p3_fd" ] || exec {p3_fd}>&-
-    local rb_state=busy
-    if stop_held; then
-      rb_state=superseded
-    elif _start_install_gone; then
-      rb_state=removed
-    fi
-    _start_finish_rollback "the install lock could not be taken" "$leak" "$rb_state" || return 1
-  fi
-  if _start_install_gone; then
-    exec {p3_fd}>&-
-    _start_finish_rollback "the installation was removed" "$leak" removed || return 1
-  fi
+  # Phase 3: re-take the fence lock, recheck Start preconditions and confirmed
+  # QEMU liveness, then commit gen_bump and release the leak hold.
   if ! link_lock 120; then
     local rb_state=failed
     if stop_held; then
       rb_state=superseded
-    elif _start_install_gone; then
-      rb_state=removed
-    elif _start_rollback_unit --unlocked {p3_fd}>&-; then
+    elif _start_rollback_unit --unlocked; then
       rb_state=ok
     fi
-    exec {p3_fd}>&-
     _start_finish_rollback "the fence lock could not be taken" "$leak" "$rb_state" || return 1
   fi
   _ST_ROLLBACK_OK=0 _ST_NEED_STOP_VERIFY=0
-  if ! state_transition --locked _start_finalize_prepare _start_finalize_commit "" _start_finalize_rollback {p3_fd}>&-; then
+  if ! state_transition --locked _start_finalize_prepare _start_finalize_commit "" _start_finalize_rollback; then
     local why=$_ST_FAIL rb_ok=$_ST_ROLLBACK_OK need_v=$_ST_NEED_STOP_VERIFY
     link_unlock
-    exec {p3_fd}>&-
     if [ "$rb_ok" = 1 ] && [ "$need_v" = 1 ]; then
       _start_verify_unit_stopped || rb_ok=0
     fi
@@ -5832,7 +5780,6 @@ _desktop_start_body() {
     esac
   fi
   link_unlock
-  exec {p3_fd}>&-
   [ "$leak" = 0 ] || exec 7>&-
 
   # No pass connects the guest without the watcher; once it counts, it starts
