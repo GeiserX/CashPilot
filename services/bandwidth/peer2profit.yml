@@ -55,8 +55,8 @@ cashout:
 platforms: [docker, windows, macos, linux, android]
 
 collector:
-  type: api
-  notes: "Dashboard at peer2profit.com. API endpoints undocumented."
+  type: manual
+  notes: "Service is dead and CashPilot has no Peer2Profit collector. Earnings were previously viewed on the Peer2Profit dashboard."
 
 payout:
   model: unknown

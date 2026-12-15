@@ -63,8 +63,8 @@ cashout:
 platforms: [linux]
 
 collector:
-  type: api
-  notes: "REST API at https://console.vast.ai/api/v0/. API key auth. Endpoints for machine stats and earnings."
+  type: manual
+  notes: "Check host earnings in the Vast.ai host dashboard (cloud.vast.ai/host/earnings) or via the Vast.ai REST API (console.vast.ai/api/v0/). CashPilot has no Vast.ai collector."
 
 payout:
   model: unknown

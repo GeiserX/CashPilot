@@ -63,3 +63,19 @@ def test_storj_collector_respects_custom_url():
     collectors = make_collectors(deployments, config={"storj_api_url": "http://mynode:14002"})
     assert len(collectors) == 1
     assert collectors[0].api_url == "http://mynode:14002"
+
+
+def test_non_manual_catalog_services_have_registered_collector():
+    """Every catalog entry claiming a non-manual collector.type must exist in COLLECTOR_MAP."""
+    from app import catalog
+
+    missing: list[str] = []
+    for svc in catalog.load_services():
+        slug = svc["slug"]
+        ctype = (svc.get("collector") or {}).get("type")
+        if ctype is not None and ctype != "manual" and slug not in COLLECTOR_MAP:
+            missing.append(f"{slug} (collector.type={ctype!r})")
+    assert not missing, (
+        "Catalog entries declare a non-manual collector.type but have no registered collector "
+        f"in app.collectors.COLLECTOR_MAP: {', '.join(sorted(missing))}"
+    )

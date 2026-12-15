@@ -69,8 +69,8 @@ cashout:
 platforms: [docker, windows, linux]
 
 collector:
-  type: api
-  notes: "Dashboard at lk.proxylite.ru. User ID based authentication."
+  type: manual
+  notes: "Check earnings in the ProxyLite dashboard (lk.proxylite.ru). Login uses Google/VK OAuth only and there is no API, so CashPilot has no collector."
 
 payout:
   model: unknown
