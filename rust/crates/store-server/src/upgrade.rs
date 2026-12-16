@@ -9,7 +9,7 @@
 
 use std::collections::HashSet;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
@@ -399,7 +399,7 @@ pub fn validate_existing_db_readonly(path: &Path) -> Result<i32, MigrationError>
             }));
         }
     }
-    let journal_path = PathBuf::from(format!("{}-journal", path.display()));
+    let journal_path = cashpilot_backup::path_with_suffix(path, "-journal");
     if std::fs::symlink_metadata(&journal_path)
         .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file())
         && has_sqlite_header_magic(path)
