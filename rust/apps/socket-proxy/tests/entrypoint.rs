@@ -9,9 +9,37 @@ use cashpilot_socket_proxy::{
 };
 use std::path::PathBuf;
 
-fn write_stub_sockguard(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
-    let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+enum Validation {
+    Accept,
+    InvalidLogLevel,
+}
+
+fn write_stub_sockguard(dir: &std::path::Path, validation: Validation) -> PathBuf {
+    // Command launches batch files via cmd.exe on Windows. Keep both variants
+    // checking the same validate invocation and emitting the same diagnostic.
+    let path = if cfg!(windows) {
+        let path = dir.join("sockguard.cmd");
+        let result = match validation {
+            Validation::Accept => "exit /b 0",
+            Validation::InvalidLogLevel => "echo invalid log level 1>&2\r\nexit /b 2",
+        };
+        std::fs::write(
+            &path,
+            format!("@echo off\r\nif not \"%~1\"==\"validate\" exit /b 3\r\nif not \"%~2\"==\"--strict\" exit /b 3\r\nif not \"%~3\"==\"--config\" exit /b 3\r\nif not exist \"%~4\" exit /b 3\r\n{result}\r\n"),
+        ).unwrap();
+        path
+    } else {
+        let path = dir.join("sockguard");
+        let result = match validation {
+            Validation::Accept => "exit 0",
+            Validation::InvalidLogLevel => "echo 'invalid log level' >&2; exit 2",
+        };
+        std::fs::write(
+            &path,
+            format!("#!/bin/sh\n[ \"$1 $2 $3\" = 'validate --strict --config' ] && [ -f \"$4\" ] || exit 3\n{result}\n"),
+        ).unwrap();
+        path
+    };
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -171,7 +199,7 @@ fn d2_allows_upstream_socket_log_level_and_equal_bind_mounts_refuses_unequal() {
     let (policy_path, baked_digest_path, want_digest) = write_valid_policy_files(dir.path());
     let runtime_digest = dir.path().join("run/policy.digest");
 
-    let stub = write_stub_sockguard(dir.path(), "sockguard-ok", "exit 0");
+    let stub = write_stub_sockguard(dir.path(), Validation::Accept);
     let cfg_allowed = LaunchConfig {
         baked_digest_path: baked_digest_path.clone(),
         runtime_digest_path: runtime_digest.clone(),
@@ -318,7 +346,7 @@ fn f5_unset_compose_dir_always_uses_deny_placeholder_and_explicit_dir_is_honored
     let (policy_path, baked_digest_path, want_digest) = write_valid_policy_files(dir.path());
     let runtime_digest = dir.path().join("run/policy.digest");
 
-    let stub = write_stub_sockguard(dir.path(), "sockguard-ok", "exit 0");
+    let stub = write_stub_sockguard(dir.path(), Validation::Accept);
     // F5: when CASHPILOT_COMPOSE_DIR is unset/empty (e.g. Umbrel), never
     // auto-detect compose working_dir; always use COMPOSE_DIR_UNSET.
     let cfg_unset = LaunchConfig {
@@ -413,7 +441,7 @@ fn p1_5_accepts_saved_unraid_3x_lone_bind_placeholder_as_unset() {
     let dir = tempfile::tempdir().unwrap();
     let (policy_path, baked_digest_path, want_digest) = write_valid_policy_files(dir.path());
     let runtime_digest = dir.path().join("run/policy.digest");
-    let stub = write_stub_sockguard(dir.path(), "sockguard-ok", "exit 0");
+    let stub = write_stub_sockguard(dir.path(), Validation::Accept);
 
     // Replay the saved 3.x Unraid XML environment (82c82299:unraid/cashpilot-socket-proxy.xml:41):
     // SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS=/dev/null/cashpilot-bind-mounts-unset
@@ -466,11 +494,7 @@ fn p1_6_sockguard_receives_private_verified_copy_and_no_digest_on_failed_validat
     // Seed a stale digest to prove prepare() clears it before validation.
     write_digest_file(&runtime_digest, &want_digest).unwrap();
 
-    let stub_fail = write_stub_sockguard(
-        dir.path(),
-        "sockguard-fail",
-        "echo 'invalid log level' >&2; exit 2",
-    );
+    let stub_fail = write_stub_sockguard(dir.path(), Validation::InvalidLogLevel);
     let cfg_fail = LaunchConfig {
         baked_digest_path: baked_digest_path.clone(),
         runtime_digest_path: runtime_digest.clone(),
