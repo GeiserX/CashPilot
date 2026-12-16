@@ -1,0 +1,323 @@
+use cashpilot_desktop_app::{FakeFirewall, Firewall, FirewallError, FirewallRuleGuard};
+use cashpilot_desktop_firewall::{
+    FirewallCleanupStatus, FirewallStatus, OsFirewall, PRIVATE_SUBNETS, SERVER_COMMANDS_RULE_ID,
+    ServerCommandsFirewall, WORKER_API_PORT, linux, macos, same_program, server_commands_rule_name,
+    server_commands_rule_spec, windows,
+};
+use cashpilot_desktop_runtime::config::{PAIRING_FILE, Pairing};
+use std::fs;
+use std::path::Path;
+use tempfile::TempDir;
+use tokio_util::sync::CancellationToken;
+
+fn write_pairing(dir: &Path, pairing: &Pairing) {
+    let raw = serde_json::to_vec(pairing).unwrap();
+    fs::write(dir.join(PAIRING_FILE), raw).unwrap();
+}
+
+fn read_pairing(dir: &Path) -> Pairing {
+    let raw = fs::read_to_string(dir.join(PAIRING_FILE)).unwrap();
+    serde_json::from_str(&raw).unwrap()
+}
+
+/// Bug-shaped test: PowerShell treats Unicode curly quotes (U+2018..=U+201B) as string
+/// terminators inside single-quoted literals. Without doubling them, a Windows user path
+/// like `C:\Users\O’Brien\CashPilot.exe` breaks out of the literal and injects script text.
+#[test]
+fn ps_literal_escapes_ascii_and_unicode_curly_quotes() {
+    assert_eq!(windows::ps_literal("plain"), "'plain'");
+    assert_eq!(windows::ps_literal("a'b"), "'a''b'");
+    assert_eq!(
+        windows::ps_literal("C:\\Users\\O\u{2019}Brien\\CashPilot.exe"),
+        "'C:\\Users\\O\u{2019}\u{2019}Brien\\CashPilot.exe'"
+    );
+    assert_eq!(
+        windows::ps_literal("\u{2018}\u{2019}\u{201A}\u{201B}"),
+        "'\u{2018}\u{2018}\u{2019}\u{2019}\u{201A}\u{201A}\u{201B}\u{201B}'"
+    );
+}
+
+#[test]
+fn windows_add_and_guarded_scripts_include_block_cleanup_and_revision_check() {
+    let spec = server_commands_rule_spec("C:\\Program Files\\CashPilot\\cashpilot.exe");
+    let script = windows::add_rule_script(&spec);
+    assert!(script.contains("Test-CoversPort"));
+    assert!(script.contains("Remove-NetFirewallRule"));
+    assert!(script.contains(SERVER_COMMANDS_RULE_ID));
+    assert!(script.contains(&format!("-LocalPort {WORKER_API_PORT}")));
+    for subnet in PRIVATE_SUBNETS {
+        assert!(script.contains(subnet), "missing subnet {subnet}");
+    }
+
+    let guard = FirewallRuleGuard {
+        pairing_path: Path::new("C:\\Users\\O\u{2019}Brien\\pairing.json").to_path_buf(),
+        pairing_revision: "rev-42".to_owned(),
+    };
+    let guarded = windows::guarded_script(&script, &guard, Some(&spec.program));
+    assert!(guarded.contains("$pending.revision -cne 'rev-42'"));
+    assert!(guarded.contains("$pending.firewallProgram -eq"));
+    assert!(guarded.contains("O\u{2019}\u{2019}Brien"));
+
+    let remove = windows::remove_rule_script(SERVER_COMMANDS_RULE_ID);
+    let guarded_rm = windows::guarded_script(&remove, &guard, None);
+    assert!(guarded_rm.contains("$pending.removeFirewall -eq $true"));
+}
+
+/// Bug-shaped test: a disabled or edited Windows Firewall rule (wrong port, wrong profile,
+/// or broadened remote subnets) is still `found = true` (so Leave removes it), but must
+/// clear `program` so `status_for` reports `Different` rather than `Ready`.
+#[test]
+fn windows_parse_named_rule_json_clears_program_on_scope_mismatch() {
+    let valid = serde_json::json!({
+        "Found": true,
+        "Program": "C:\\CashPilot\\cashpilot.exe",
+        "Enabled": "True",
+        "Direction": "Inbound",
+        "Action": "Allow",
+        "Profile": "Private",
+        "Port": "8086",
+        "Protocol": "TCP",
+        "Remote": [
+            "10.0.0.0/255.0.0.0",
+            "172.16.0.0/12",
+            "192.168.0.0/16",
+            "100.64.0.0/10",
+            "fc00::/7"
+        ]
+    })
+    .to_string();
+    let st = windows::parse_named_rule_json(&valid, Some(WORKER_API_PORT), Some(PRIVATE_SUBNETS))
+        .unwrap();
+    assert!(st.found);
+    assert_eq!(st.program, "C:\\CashPilot\\cashpilot.exe");
+
+    // Broadened to Public profile -> found stays true, program cleared.
+    let widened = valid.replace("\"Private\"", "\"Public\"");
+    let st2 =
+        windows::parse_named_rule_json(&widened, Some(WORKER_API_PORT), Some(PRIVATE_SUBNETS))
+            .unwrap();
+    assert!(st2.found);
+    assert!(st2.program.is_empty());
+
+    // Wrong subnet -> found stays true, program cleared.
+    let any_remote = valid.replace("10.0.0.0/255.0.0.0", "0.0.0.0/0");
+    let st3 =
+        windows::parse_named_rule_json(&any_remote, Some(WORKER_API_PORT), Some(PRIVATE_SUBNETS))
+            .unwrap();
+    assert!(st3.found);
+    assert!(st3.program.is_empty());
+}
+
+#[test]
+fn macos_and_linux_parsers_and_builders_work_cross_platform() {
+    let mac_out = "\
+ALF: total number of apps = 1
+1 : /Applications/CashPilot.app/Contents/MacOS/CashPilot
+ \t(Allow incoming connections)
+";
+    let mac_st = macos::parse_listapps_output(
+        mac_out,
+        "/Applications/CashPilot.app/Contents/MacOS/CashPilot",
+    );
+    assert!(mac_st.found);
+    assert_eq!(mac_st.action, "Allow");
+    assert_eq!(
+        macos::allow_app_args("/app/cp"),
+        vec!["--add", "/app/cp", "--unblockapp", "/app/cp"]
+    );
+    assert_eq!(
+        macos::remove_app_args("/app/cp"),
+        vec!["--remove", "/app/cp"]
+    );
+
+    let spec = server_commands_rule_spec("/usr/bin/cashpilot");
+    let nft_args = linux::build_nft_rule_args(&spec).unwrap();
+    assert!(nft_args.contains(&"8086".to_owned()));
+    assert!(nft_args.iter().any(|a| a.contains("cashpilot:")));
+
+    let chain = format!(
+        "table inet cashpilot {{\n  chain input {{\n    tcp dport 8086 accept comment \"{}\" # handle 17\n  }}\n}}\n",
+        linux::nft_comment(SERVER_COMMANDS_RULE_ID)
+    );
+    let linux_st = linux::parse_nft_chain_output(&chain, SERVER_COMMANDS_RULE_ID);
+    assert!(linux_st.found);
+    assert_eq!(linux_st.action, "Allow");
+    assert_eq!(
+        linux::parse_nft_handles(&chain, SERVER_COMMANDS_RULE_ID),
+        vec!["17".to_owned()]
+    );
+
+    // OsFirewall compiles and reports rule_needed == cfg!(target_os = "windows").
+    let os_fw = OsFirewall;
+    assert_eq!(os_fw.rule_needed(), cfg!(target_os = "windows"));
+}
+
+#[test]
+fn same_program_is_case_insensitive_and_normalizes_separators() {
+    assert!(same_program(
+        "C:\\Program Files\\CashPilot\\cashpilot.exe",
+        "c:/program files/cashpilot/./cashpilot.exe"
+    ));
+    assert!(!same_program("", "C:\\cashpilot.exe"));
+    assert!(!same_program("C:\\a.exe", "C:\\b.exe"));
+}
+
+/// F09: AllowServerCommandsThroughFirewall sets firewall_program before elevation,
+/// installs the rule via FakeFirewall with the pairing guard, and confirms Ready.
+#[tokio::test]
+async fn f09_allow_server_commands_through_firewall_succeeds_and_confirms() {
+    let dir = TempDir::new().unwrap();
+    let pairing = Pairing {
+        revision: "rev-1".to_owned(),
+        server_url: "https://hub.example".to_owned(),
+        suspended: false,
+        alternate: false,
+        firewall_program: String::new(),
+        remove_firewall: false,
+    };
+    write_pairing(dir.path(), &pairing);
+
+    let fake = FakeFirewall::new(true);
+    let prog = "C:\\Program Files\\CashPilot\\cashpilot.exe";
+    let fw = ServerCommandsFirewall::new(dir.path(), &fake, prog);
+    let cancel = CancellationToken::new();
+
+    // Before allow: Absent.
+    assert_eq!(
+        fw.status_for(&pairing, cancel.clone()).await,
+        FirewallStatus::Absent
+    );
+
+    // Without worker key -> refused.
+    let err = fw
+        .allow_through_firewall(false, cancel.clone())
+        .await
+        .unwrap_err();
+    assert!(err.contains("join"), "unexpected error: {err}");
+
+    // With worker key -> succeeds and persists firewall_program.
+    fw.allow_through_firewall(true, cancel.clone())
+        .await
+        .unwrap();
+    let updated = read_pairing(dir.path());
+    assert_eq!(updated.firewall_program, prog);
+    assert_eq!(
+        fw.status_for(&updated, cancel.clone()).await,
+        FirewallStatus::Ready
+    );
+    assert!(
+        fake.calls()
+            .iter()
+            .any(|c| c == &format!("ensure_rule:{SERVER_COMMANDS_RULE_ID}:rev=rev-1"))
+    );
+    assert_eq!(
+        server_commands_rule_name(),
+        "CashPilot: server commands (TCP 8086)"
+    );
+}
+
+/// F09 bug-shaped test: UAC cancel or elevation failure returns an error and does not
+/// report Ready.
+#[tokio::test]
+async fn f09_allow_fails_on_elevation_cancel() {
+    let dir = TempDir::new().unwrap();
+    write_pairing(
+        dir.path(),
+        &Pairing {
+            revision: "rev-2".to_owned(),
+            server_url: "https://hub.example".to_owned(),
+            ..Pairing::default()
+        },
+    );
+    let fake = FakeFirewall::new(true);
+    fake.set_failure(Some(FirewallError::ElevationCancelled(
+        "user clicked No".to_owned(),
+    )));
+    let fw = ServerCommandsFirewall::new(dir.path(), &fake, "C:\\cp.exe");
+    let err = fw
+        .allow_through_firewall(true, CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert!(err.contains("elevation cancelled"), "unexpected: {err}");
+}
+
+/// F10: RetryServerCommandsFirewallRemoval removes the rule and clears `remove_firewall`
+/// only when the rule is confirmed absent; if removal fails, `remove_firewall` stays true.
+#[tokio::test]
+async fn f10_retry_firewall_removal_clears_flag_only_when_absent() {
+    let dir = TempDir::new().unwrap();
+    let prog = "C:\\cp.exe";
+    let fake = FakeFirewall::new(true);
+    let cancel = CancellationToken::new();
+
+    // Install a rule first.
+    fake.ensure_rule(&server_commands_rule_spec(prog), None, cancel.clone())
+        .await
+        .unwrap();
+
+    write_pairing(
+        dir.path(),
+        &Pairing {
+            revision: "rev-leave".to_owned(),
+            server_url: String::new(),
+            remove_firewall: true,
+            ..Pairing::default()
+        },
+    );
+    let fw = ServerCommandsFirewall::new(dir.path(), &fake, prog);
+
+    // Cleanup status reports Pending while rule is present.
+    assert_eq!(
+        fw.cleanup_status(cancel.clone()).await,
+        FirewallCleanupStatus::Pending
+    );
+
+    // Failed removal leaves remove_firewall = true.
+    fake.set_failure(Some(FirewallError::ElevationCancelled("No".to_owned())));
+    assert!(
+        fw.remove_rule_for_leave(false, cancel.clone())
+            .await
+            .is_err()
+    );
+    assert!(read_pairing(dir.path()).remove_firewall);
+
+    // Succeeding removal clears remove_firewall = false.
+    fake.set_failure(None);
+    fw.remove_rule_for_leave(false, cancel.clone())
+        .await
+        .unwrap();
+    assert!(!read_pairing(dir.path()).remove_firewall);
+    assert_eq!(fw.cleanup_status(cancel).await, FirewallCleanupStatus::None);
+}
+
+/// F33: Startup firewall recovery detects a leftover rule in lead mode with no pairing
+/// revision and publishes a removal revision; also clears `remove_firewall` if the rule
+/// was already removed externally.
+#[tokio::test]
+async fn f33_recover_server_commands_firewall_at_start() {
+    let dir = TempDir::new().unwrap();
+    let fake = FakeFirewall::new(true);
+    let cancel = CancellationToken::new();
+    let fw = ServerCommandsFirewall::new(dir.path(), &fake, "C:\\cp.exe");
+
+    // Leftover rule with no pairing.json in lead mode -> publishes removal revision.
+    fake.ensure_rule(
+        &server_commands_rule_spec("C:\\cp.exe"),
+        None,
+        cancel.clone(),
+    )
+    .await
+    .unwrap();
+    fw.recover_at_start(true, cancel.clone()).await.unwrap();
+    let published = read_pairing(dir.path());
+    assert!(!published.revision.is_empty());
+    assert!(published.remove_firewall);
+
+    // Now remove the rule externally; next recovery clears remove_firewall.
+    fake.remove_rule(SERVER_COMMANDS_RULE_ID, None, cancel.clone())
+        .await
+        .unwrap();
+    fw.recover_at_start(true, cancel).await.unwrap();
+    let cleared = read_pairing(dir.path());
+    assert!(!cleared.remove_firewall);
+}

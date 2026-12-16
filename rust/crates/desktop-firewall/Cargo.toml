@@ -1,0 +1,24 @@
+[package]
+name = "cashpilot-desktop-firewall"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+fakes = ["cashpilot-desktop-app/fakes"]
+
+[dependencies]
+base64 = "0.22"
+cashpilot-desktop-app = { path = "../desktop-app" }
+cashpilot-desktop-runtime = { path = "../desktop-runtime" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["process", "rt", "sync", "time"] }
+tokio-util = "0.7"
+
+[dev-dependencies]
+cashpilot-desktop-app = { path = "../desktop-app", features = ["fakes"] }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
