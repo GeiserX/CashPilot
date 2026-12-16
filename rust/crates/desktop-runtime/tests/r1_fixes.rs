@@ -2672,7 +2672,11 @@ fn r7_stop_and_wait_clamps_the_poll_sleep_to_the_remaining_budget() {
         status_calls: AtomicUsize::new(0),
     };
     let start = Instant::now();
-    let res = stop_and_wait(&mgr, Duration::from_millis(60), Duration::from_millis(2_000));
+    let res = stop_and_wait(
+        &mgr,
+        Duration::from_millis(60),
+        Duration::from_millis(2_000),
+    );
     let elapsed = start.elapsed();
     assert!(res.is_err(), "a helper that stays running must time out");
     assert!(
@@ -2719,10 +2723,13 @@ fn r7_reload_marker_is_not_cleared_by_another_rewrite() {
     let (b_done_tx, b_done_rx) = mpsc::channel();
     let (unit_b, marker_b) = (unit.clone(), marker.clone());
     let b = std::thread::spawn(move || {
-        let res =
-            rewrite_systemd_unit_with_reload_marker(&unit_b, &marker_b, "new unit\n", false, || {
-                Err("daemon-reload failed".to_owned())
-            });
+        let res = rewrite_systemd_unit_with_reload_marker(
+            &unit_b,
+            &marker_b,
+            "new unit\n",
+            false,
+            || Err("daemon-reload failed".to_owned()),
+        );
         let _ = b_done_tx.send(());
         res
     });
@@ -5592,9 +5599,14 @@ fn r7_write_secret_refuses_fallback_when_keychain_state_is_unknown() {
     let value = Secret::new("replacement-value".to_owned());
 
     for (always_present, get_err) in [
-        (true, (|| KeychainError::LockedOrDenied("locked".to_owned())) as fn() -> KeychainError),
+        (
+            true,
+            (|| KeychainError::LockedOrDenied("locked".to_owned())) as fn() -> KeychainError,
+        ),
         (false, || KeychainError::LockedOrDenied("locked".to_owned())),
-        (true, || KeychainError::InvalidEncoding("bad entry".to_owned())),
+        (true, || {
+            KeychainError::InvalidEncoding("bad entry".to_owned())
+        }),
         (true, || KeychainError::Unavailable("no session".to_owned())),
     ] {
         let tmp = TempDir::new().unwrap();
@@ -5615,7 +5627,9 @@ fn r7_write_secret_refuses_fallback_when_keychain_state_is_unknown() {
     // falls back to the private file.
     for (always_present, get_err) in [
         (true, (|| KeychainError::NotFound) as fn() -> KeychainError),
-        (false, || KeychainError::Unavailable("no secret service".to_owned())),
+        (false, || {
+            KeychainError::Unavailable("no secret service".to_owned())
+        }),
     ] {
         let tmp = TempDir::new().unwrap();
         let kc = LockedKeychain {
@@ -5693,7 +5707,9 @@ fn r7_uninstall_keeps_data_folder_when_keychain_deletion_fails() {
             self.0.set(s, a, v)
         }
         fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
-            Err(KeychainError::Unavailable("Secret Service not running".to_owned()))
+            Err(KeychainError::Unavailable(
+                "Secret Service not running".to_owned(),
+            ))
         }
         fn is_always_present(&self) -> bool {
             true

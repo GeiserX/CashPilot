@@ -155,7 +155,9 @@ fn run_command_with_timeout(
     use std::sync::mpsc;
 
     if timeout.is_zero() {
-        return Err(format!("{desc} not started: the deadline has already passed"));
+        return Err(format!(
+            "{desc} not started: the deadline has already passed"
+        ));
     }
     let deadline = Instant::now() + timeout;
     let mut child = cmd
@@ -209,8 +211,7 @@ fn run_command_with_timeout(
         let remaining = deadline.saturating_duration_since(Instant::now());
         match rx.recv_timeout(remaining) {
             Ok((is_stdout, res)) => {
-                let bytes =
-                    res.map_err(|e| format!("failed to collect output of {desc}: {e}"))?;
+                let bytes = res.map_err(|e| format!("failed to collect output of {desc}: {e}"))?;
                 if is_stdout {
                     stdout = Some(bytes);
                 } else {
@@ -1166,7 +1167,10 @@ mod tests {
     #[test]
     fn r7_runner_drains_large_output_while_the_command_runs() {
         let mut cmd = Command::new("/bin/sh");
-        cmd.args(["-c", "head -c 1048576 /dev/zero; head -c 300000 /dev/zero >&2"]);
+        cmd.args([
+            "-c",
+            "head -c 1048576 /dev/zero; head -c 300000 /dev/zero >&2",
+        ]);
         let out = run_command_with_timeout(cmd, Duration::from_secs(20), "big writer")
             .expect("a 1 MiB writer must complete when its pipes are drained");
         assert!(out.status.success());

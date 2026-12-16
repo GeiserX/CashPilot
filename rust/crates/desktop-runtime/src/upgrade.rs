@@ -1044,7 +1044,11 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let writer = std::rc::Rc::new(wal_db_with_rows(tmp.path(), 2));
         let db_path = tmp.path().join("data").join(DATABASE_NAME);
-        assert!(db_path.with_file_name(format!("{DATABASE_NAME}-shm")).exists());
+        assert!(
+            db_path
+                .with_file_name(format!("{DATABASE_NAME}-shm"))
+                .exists()
+        );
 
         let w = std::rc::Rc::clone(&writer);
         set_between_copies_hook(Some(Box::new(move || {
@@ -1113,7 +1117,10 @@ mod tests {
         let guard = guard.expect("snapshot after retry");
         assert_eq!(staged_count(&guard), 50);
         assert!(calls.get() >= 2, "the changed copy must be retried");
-        assert!(!shm.exists(), "no -shm may be created in the live directory");
+        assert!(
+            !shm.exists(),
+            "no -shm may be created in the live directory"
+        );
     }
 
     /// CodeRabbit #1446 4949103189: the staged database is readable only by its owner.
@@ -1127,7 +1134,12 @@ mod tests {
         let guard = open_db_readonly_without_sidecars(&db_path).expect("snapshot");
         let dir = guard.temp_dir.clone().expect("a WAL snapshot is staged");
         let mode = fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o700, "staging dir {} has mode {mode:o}", dir.display());
+        assert_eq!(
+            mode,
+            0o700,
+            "staging dir {} has mode {mode:o}",
+            dir.display()
+        );
         drop(guard);
         assert!(!dir.exists(), "the staging dir is removed with the guard");
     }
@@ -1198,11 +1210,17 @@ mod tests {
             legacy_hostname: None,
             fault: FaultPoint::None,
         });
-        assert!(res.is_err(), "native ciphertext without its key must refuse: {res:?}");
+        assert!(
+            res.is_err(),
+            "native ciphertext without its key must refuse: {res:?}"
+        );
         assert!(kc.0.lock().unwrap().is_empty(), "no key may be minted");
         assert!(!app_dir.join(".credential_key").exists(), "no fallback key");
         assert!(!app_dir.join("config.json").exists(), "no config written");
-        assert!(!app_dir.join("data").join(DATABASE_NAME).exists(), "no database");
+        assert!(
+            !app_dir.join("data").join(DATABASE_NAME).exists(),
+            "no database"
+        );
     }
 
     #[test]

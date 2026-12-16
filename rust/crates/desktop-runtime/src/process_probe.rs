@@ -650,11 +650,7 @@ fn linux_stop_verified_pid(
 /// Wait until `pidfd` reports that its process exited (`POLLIN`), bounded by `timeout`.
 #[cfg(target_os = "linux")]
 #[allow(unsafe_code)]
-fn linux_wait_pidfd_exit(
-    pidfd: i32,
-    pid: i32,
-    timeout: std::time::Duration,
-) -> Result<(), String> {
+fn linux_wait_pidfd_exit(pidfd: i32, pid: i32, timeout: std::time::Duration) -> Result<(), String> {
     let deadline = std::time::Instant::now() + timeout;
     loop {
         let remaining = deadline.saturating_duration_since(std::time::Instant::now());
@@ -1076,7 +1072,9 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
     if matches!(state, "X" | "x")
         || (state == "Z"
             && linux_zombie_leader_has_exited(
-                std::fs::read_to_string(proc_dir.join("status")).ok().as_deref(),
+                std::fs::read_to_string(proc_dir.join("status"))
+                    .ok()
+                    .as_deref(),
             ))
     {
         return LiveProcessProbe::NotFound;
@@ -1658,9 +1656,15 @@ mod r4_probe_unit_tests {
     fn r7_zombie_leader_with_live_threads_is_not_reported_gone() {
         use super::linux_zombie_leader_has_exited;
         assert!(linux_zombie_leader_has_exited(None));
-        assert!(linux_zombie_leader_has_exited(Some("Name:\tx\nState:\tZ (zombie)\nThreads:\t1\n")));
-        assert!(linux_zombie_leader_has_exited(Some("Name:\tx\nState:\tZ (zombie)\n")));
-        assert!(!linux_zombie_leader_has_exited(Some("Name:\tx\nState:\tZ (zombie)\nThreads:\t3\n")));
+        assert!(linux_zombie_leader_has_exited(Some(
+            "Name:\tx\nState:\tZ (zombie)\nThreads:\t1\n"
+        )));
+        assert!(linux_zombie_leader_has_exited(Some(
+            "Name:\tx\nState:\tZ (zombie)\n"
+        )));
+        assert!(!linux_zombie_leader_has_exited(Some(
+            "Name:\tx\nState:\tZ (zombie)\nThreads:\t3\n"
+        )));
     }
     use super::*;
 
