@@ -417,17 +417,22 @@ mod tests {
             "rates_usd": { "BTC": 1.0 },
             "pool_hashrate": {
                 "btcminer": {
-                    "hashrate_hs": 1.0e305,
+                    "hashrate_hs": 1.0e300,
                     "measured_at": "2026-12-14T00:00:00Z"
                 }
             },
             "network_stats": {
                 "state": "known",
                 "source": "test",
-                "difficulty": 1.0e5,
-                "reward_btc_per_block": 1.0
+                "difficulty": 1.0,
+                "reward_btc_per_block": 1.0e10
             }
         });
+        // Control: the same rates over one covered day stay finite and known.
+        let mut raw_one_day = raw_days.clone();
+        raw_one_day["covered_days"]["btcminer"] = json!(1);
+        let est_one_day = Snapshot::new(raw_one_day).expected("btcminer", &svc, true);
+        assert_eq!(est_one_day["state"], json!("known"));
         let est_days = Snapshot::new(raw_days).expected("btcminer", &svc, true);
         assert_eq!(est_days["state"], json!("unreachable"));
         assert!(est_days.get("credited_days_usd").is_none());
