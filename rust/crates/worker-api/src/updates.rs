@@ -175,27 +175,24 @@ async fn info(Extension(Fixture(fixture)): Extension<Fixture>) -> Result<Json<Va
         "proxy"
     };
     let current = proxy.is_object().then(|| {
-        let Some(expected) = proxy["expected_policy"].as_str() else {
+        let Ok(expected) = cashpilot_socket_policy::digest() else {
             return false;
         };
-        let actual = if let Some(path) = proxy["digest_path"].as_str() {
-            std::fs::read_to_string(path)
-                .ok()
-                .map(|s| s.trim().to_owned())
-                .unwrap_or_default()
-        } else if let Some(policy) = proxy["policy"].as_str() {
-            policy.trim().to_owned()
-        } else {
-            let path = std::env::var("CASHPILOT_PROXY_DIGEST_PATH")
-                .ok()
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| DEFAULT_PROXY_DIGEST_PATH.to_owned());
-            std::fs::read_to_string(path)
-                .ok()
-                .map(|s| s.trim().to_owned())
-                .unwrap_or_default()
-        };
-        !actual.is_empty() && actual == expected.trim()
+        let path = proxy["digest_path"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .or_else(|| {
+                std::env::var("CP_PROXY_DIGEST_PATH")
+                    .ok()
+                    .filter(|s| !s.is_empty())
+            })
+            .unwrap_or_else(|| DEFAULT_PROXY_DIGEST_PATH.to_owned());
+        let actual = std::fs::read_to_string(path)
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .unwrap_or_default();
+        !actual.is_empty() && actual == expected
     });
     let mut body = json!({
         "compose_managed": !dir.is_empty(),

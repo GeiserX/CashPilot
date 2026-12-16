@@ -2145,6 +2145,7 @@ dependencies = [
  "cashpilot-catalog",
  "cashpilot-collectors",
  "cashpilot-health",
+ "cashpilot-socket-policy",
  "http-body-util",
  "regex",
  "serde",
