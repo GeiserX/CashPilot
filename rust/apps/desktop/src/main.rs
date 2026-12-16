@@ -86,7 +86,9 @@ fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
 /// - Never stops its own OS service job, never launches a window, never writes `helper-version`.
 /// - On refusal, idles with exponential backoff (30s -> 60s -> 120s -> 300s cap) rather than
 ///   exiting with FAILURE into a launchd KeepAlive / systemd Restart=always storm.
-/// - Continues as the 3.0 background helper once takeover reaches `done`.
+/// - After takeover it hands over to [`run_background_workload`]. This build has no 4.0
+///   background workload yet, so the daemon only holds the supervisor slot; no release
+///   ships this binary until the workload lands (`tests/release_gate.rs`).
 fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
     let (app_dir, custom_data_dir) = match resolve_app_dir_and_override(data_dir) {
         Ok(res) => res,
@@ -132,6 +134,17 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
         None,
     );
 
+    run_background_workload()
+}
+
+/// The continuation of the 4.0 daemon after takeover. The background workload (earner
+/// supervision, collection, fleet heartbeat) is a separate lane; until it lands the
+/// daemon says so once and holds the supervisor slot, because exiting would make
+/// KeepAlive / Restart=always start it again in a loop.
+fn run_background_workload() -> ExitCode {
+    eprintln!(
+        "CashPilotClub Desktop daemon: takeover finished; this build has no background workload, holding the helper slot"
+    );
     loop {
         std::thread::sleep(std::time::Duration::from_secs(60));
     }
