@@ -1107,6 +1107,22 @@
     "text": "请输入创建备份时使用的密码短语。",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "管理员 API 密钥",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "无需会话即可访问 API 的 Bearer 令牌。授予所有者权限",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "只读 API 密钥",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "仅用于报表的 Bearer 令牌，适用于少数只读端点",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "需要一个容器 ID 或 'none'。",
     "source": "aad676738705"
@@ -3191,6 +3207,10 @@
     "text": "工作节点 {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "CPU 架构",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "类别",
     "source": "292c06f0045a"
@@ -3210,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "已部署在每个可用的工作节点上。",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "付款时间",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "无法加载服务：{error}",
@@ -6970,6 +6994,10 @@
   "err.captcha.cashpilot_captcha_provider_not_provider": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} 不是 CashPilotClub 认识的提供商。请将其设为 {providers} 之一，或删除它以关闭登录 CAPTCHA。",
     "source": "c32a7252ecde"
+  },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER 为 {name}，但 {vars} 仍是文档中的示例值，而不是真实的密钥。请将{n, plural, =1 {它} other {它们}}设为 CAPTCHA 提供商给你的密钥，或删除 CASHPILOT_CAPTCHA_PROVIDER 以关闭登录 CAPTCHA。",
+    "source": "9d9a0ab03c36"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address} 不是 IPv4 地址",
@@ -10996,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "忘记 {slug} 的导入设置？正在运行的容器不受影响。",
-    "source": "0f1dd6a34618"
+    "text": "忘记 {slug} 的导入设置？正在运行的容器不受影响。再次导入同一文件即可恢复。",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "已忘记 {slug} 的导入设置。再次导入同一文件即可恢复。",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "这些文件没有设置任何 CashPilotClub 能迁移的服务。",
@@ -12446,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly 通用格式：付款（收付实现制）",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "此文件为该时间范围内每笔已确认的付款各列一行。如果没有已确认的付款，文件中只有列名。",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "未包含：{months}（尚未结束）。",

@@ -215,7 +215,7 @@ docker compose up -d
 
 للانتقال إلى سلسلة أحدث، عدّل الوسمين كليهما: على مضيف الواجهة أولًا، ثم على
 كل مضيف عامل. اقرأ
-[UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md)
+[UPGRADING.md](upgrading.md)
 أولًا، لأن الإصدار الرئيسي مثل 3.0 له خطواته الخاصة.
 
 ### أتمتة التحديثات (اختياري) { #automating-updates-optional }

@@ -1107,6 +1107,22 @@
     "text": "バックアップの作成時に使ったパスフレーズを入力してください。",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "管理者 API キー",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "セッションなしで API にアクセスするための Bearer トークン。所有者の権限を与えます",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "読み取り専用 API キー",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "レポート専用の Bearer トークン。一部の読み取り専用エンドポイントで使えます",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "コンテナ ID または 'none' が必要です。",
     "source": "aad676738705"
@@ -3191,6 +3207,10 @@
     "text": "ワーカー {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "CPU アーキテクチャ",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "カテゴリー",
     "source": "292c06f0045a"
@@ -3210,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "利用可能なすべてのワーカーにすでにあります。",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "支払い時期",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "サービスを読み込めませんでした: {error}",
@@ -6970,6 +6994,10 @@
   "err.captcha.cashpilot_captcha_provider_not_provider": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} は CashPilotClub が認識しているプロバイダーではありません。{providers} のいずれかに設定するか、削除してサインイン時の CAPTCHA をオフにしてください。",
     "source": "c32a7252ecde"
+  },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER は {name} ですが、{vars} はドキュメントの例のままで、本物のキーではありません。{n, plural, =1 {これを} other {これらを}} CAPTCHA プロバイダーから受け取ったキーに設定するか、CASHPILOT_CAPTCHA_PROVIDER を削除してサインイン時の CAPTCHA をオフにしてください。",
+    "source": "9d9a0ab03c36"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address} は IPv4 アドレスではありません",
@@ -10996,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "{slug} のインポートした設定を破棄しますか? 実行中のコンテナには影響しません。",
-    "source": "0f1dd6a34618"
+    "text": "{slug} のインポートした設定を破棄しますか? 実行中のコンテナには影響しません。同じファイルをもう一度インポートすると元に戻ります。",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "{slug} のインポートした設定を破棄しました。元に戻すには、同じファイルをもう一度インポートしてください。",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "これらのファイルには、CashPilotClub が引き継げるサービスの設定がありません。",
@@ -12446,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: 支払い (現金主義)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "このファイルには、この期間に確認済みの支払いごとに 1 行が入ります。確認済みの支払いがない場合は、列名だけになります。",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "除外: {months} (まだ終わっていません)。",

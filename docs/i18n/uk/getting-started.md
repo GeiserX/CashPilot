@@ -216,7 +216,7 @@ docker compose up -d
 
 Щоб перейти на новішу серію, змініть обидва теги: спершу на хості UI, потім на
 кожному хості воркера. Спочатку прочитайте
-[UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md),
+[UPGRADING.md](upgrading.md),
 бо мажорний випуск, як-от 3.0, має власні кроки.
 
 ### Автоматизація оновлень (необов'язково) { #automating-updates-optional }

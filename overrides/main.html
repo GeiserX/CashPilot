@@ -3,3 +3,12 @@
 {% block extrahead %}
   <script defer src="https://umami.geiser.cloud/script.js" data-website-id="a8721a86-d29b-42ca-b38e-fb0d7c158dc6" data-domains="geiserx.github.io" data-exclude-search="true" data-exclude-hash="true"></script>
 {% endblock %}
+
+{# The upgrade page includes the repository's release guide in every language. #}
+{% block content %}
+  {% if page.url == "upgrading/" and page.edit_url %}
+    {{ super() | replace(page.edit_url, config.repo_url ~ "/edit/main/UPGRADING.md") | safe }}
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}

@@ -6497,6 +6497,16 @@ const CP = (() => {
         <div class="detail-label">${t('app.detail.payout')}</div>
         <div class="detail-value">${t('app.detail.payout_value', { methods: escapeHtml((svc.payment?.methods || []).join(', ') || t('app.detail.na')), min: escapeHtml(svc.payment?.minimum_payout || t('app.detail.na')) })}</div>
       </div>
+      ${svc.payment?.frequency ? `
+      <div class="detail-item">
+        <div class="detail-label">${t('app.detail.frequency')}</div>
+        <div class="detail-value">${escapeHtml(svc.payment.frequency)}</div>
+      </div>` : ''}
+      ${(svc.docker?.platforms || []).length ? `
+      <div class="detail-item">
+        <div class="detail-label">${t('app.detail.arch')}</div>
+        <div class="detail-value">${escapeHtml(svc.docker.platforms.join(', '))}</div>
+      </div>` : ''}
       ${svc.payout_verified ? `
       <div class="detail-item">
         <div class="detail-label">${t('service_detail.payout_verified_label')}</div>
@@ -7891,7 +7901,8 @@ const CP = (() => {
     try {
       const view = await api('/api/notifications', { method: 'PUT', body });
       renderNotifications(view);
-      if (status) status.textContent = t('settings.notify.saved', { time: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) });
+      // The browser's clock, beside a schedule in the server's zone: name it.
+      if (status) status.textContent = t('settings.notify.saved', { time: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }) });
     } catch (err) {
       if (status) {
         status.textContent = t('settings.notify.save_failed', { error: err.message });
@@ -8841,7 +8852,10 @@ const CP = (() => {
     const container = document.getElementById('update-card-container');
     if (!container) return;
     const current = info.current_display || info.current || 'dev';
-    const latest = (info.known && info.latest) ? `v${String(info.latest).replace(/^v/, '')}` : null;
+    const fetched = info.latest ? `v${String(info.latest).replace(/^v/, '')}` : null;
+    // known is false for a build it cannot compare (dev): the fetched tag is
+    // still shown, but only a known one may say "newest" or "behind".
+    const latest = info.known ? fetched : null;
     const cell = (label, value) => `<div><div class="about-k">${escapeHtml(label)}</div><div class="about-v">${escapeHtml(value)}</div></div>`;
     let html = '';
     if ((onlineWorkers || []).length > 1) {
@@ -8854,7 +8868,7 @@ const CP = (() => {
         <select id="update-worker-select" class="form-input form-input-select">${options}</select>
       </div></div>`;
     }
-    html += `<div class="about-grid">${cell(t('app.update.running'), current)}${cell(t('app.update.latest'), latest || t('app.update.latest_unknown'))}${
+    html += `<div class="about-grid">${cell(t('app.update.running'), current)}${cell(t('app.update.latest'), fetched || t('app.update.latest_unknown'))}${
       info.worker_image ? cell(t('app.update.worker_image'), info.worker_image) : ''}${
       info.ui_image ? cell(t('app.update.ui_image'), info.ui_image) : ''}</div>`;
     // The proxy's policy lives in the compose file, which no image update
@@ -10047,6 +10061,12 @@ const CP = (() => {
       if (!dropdown.contains(e.target) && e.target !== toggle) {
         dropdown.classList.remove('open');
       }
+    });
+    // Escape closes the menu too, and gives the focus back to its button.
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !dropdown.classList.contains('open')) return;
+      dropdown.classList.remove('open');
+      if (dropdown.contains(document.activeElement) || document.activeElement === toggle) toggle.focus();
     });
   }
 

@@ -1107,6 +1107,22 @@
     "text": "Ilagay ang passphrase na ginamit sa paggawa ng backup.",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "Admin API key",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "Bearer token para sa API access nang walang session. Nagbibigay ng owner rights",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "Read-only API key",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "Bearer token para sa pag-uulat lang, sa ilang read-only na endpoint",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "Inaasahan ang isang container ID o 'none'.",
     "source": "aad676738705"
@@ -3191,6 +3207,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "Mga arkitektura ng CPU",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "Kategorya",
     "source": "292c06f0045a"
@@ -3210,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "Nasa bawat available na worker na.",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "Bayad",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "Hindi ma-load ang serbisyo: {error}",
@@ -6970,6 +6994,10 @@
   "err.captcha.cashpilot_captcha_provider_not_provider": {
     "text": "Hindi kilala ng CashPilotClub ang provider na CASHPILOT_CAPTCHA_PROVIDER={name}. I-set ito sa isa sa {providers}, o alisin ito para i-off ang CAPTCHA sa pag-sign in.",
     "source": "c32a7252ecde"
+  },
+  "err.captcha.placeholder_key": {
+    "text": "{name} ang CASHPILOT_CAPTCHA_PROVIDER, pero ang {vars} ay halimbawa pa rin mula sa docs, hindi totoong key. I-set {n, plural, =1 {ito} one {ang # na ito} other {ang mga ito}} sa mga key na ibinigay ng iyong CAPTCHA provider, o alisin ang CASHPILOT_CAPTCHA_PROVIDER para i-off ang CAPTCHA sa pag-sign in.",
+    "source": "9d9a0ab03c36"
   },
   "err.catalog.not_ipv4_address": {
     "text": "Hindi IPv4 address ang {address}",
@@ -10996,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Kalimutan ang mga na-import na setting para sa {slug}? Hindi gagalawin ang mga tumatakbong container.",
-    "source": "0f1dd6a34618"
+    "text": "Kalimutan ang mga na-import na setting para sa {slug}? Hindi gagalawin ang mga tumatakbong container. Maibabalik ang mga ito kapag in-import mo ulit ang parehong file.",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "Nakalimutan na ang mga na-import na setting para sa {slug}. I-import ulit ang parehong file para maibalik ang mga ito.",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "Walang sine-set up na serbisyo ang mga file na ito na kayang ilipat ng CashPilotClub.",
@@ -12446,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: mga payout (cash basis)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "May isang row ang file na ito para sa bawat kumpirmadong payout sa saklaw na ito. Kung walang kumpirmado, mga pangalan lang ng column ang laman nito.",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "Hindi isinama: {months} (hindi pa tapos).",

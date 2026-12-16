@@ -1107,6 +1107,22 @@
     "text": "Voer de wachtwoordzin in waarmee de back-up is gemaakt.",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "Admin-API-sleutel",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "Bearer-token voor API-toegang zonder sessie. Geeft eigenaarsrechten",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "Alleen-lezen-API-sleutel",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "Bearer-token alleen voor rapportage, op een paar alleen-lezen-endpoints",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "Een container-ID of 'none' verwacht.",
     "source": "aad676738705"
@@ -3191,6 +3207,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "CPU-architecturen",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "Categorie",
     "source": "292c06f0045a"
@@ -3210,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "Staat al op elke beschikbare worker.",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "Uitbetaling",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "Kon de dienst niet laden: {error}",
@@ -6970,6 +6994,10 @@
   "err.captcha.cashpilot_captcha_provider_not_provider": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} is geen aanbieder die CashPilotClub kent. Stel het in op een van {providers}, of verwijder het om de CAPTCHA bij het inloggen uit te zetten.",
     "source": "c32a7252ecde"
+  },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER is {name}, maar {vars} {n, plural, =1 {is} one {is} other {zijn}} nog het voorbeeld uit de documentatie, geen echte sleutel. Stel {n, plural, =1 {die} one {die} other {ze}} in op de sleutels van je CAPTCHA-aanbieder, of verwijder CASHPILOT_CAPTCHA_PROVIDER om de CAPTCHA bij het inloggen uit te zetten.",
+    "source": "9d9a0ab03c36"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address} is geen IPv4-adres",
@@ -10996,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "De geïmporteerde instellingen voor {slug} vergeten? Draaiende containers worden niet aangeraakt.",
-    "source": "0f1dd6a34618"
+    "text": "De geïmporteerde instellingen voor {slug} vergeten? Draaiende containers worden niet aangeraakt. Importeer hetzelfde bestand opnieuw om ze terug te krijgen.",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "De geïmporteerde instellingen voor {slug} zijn vergeten. Importeer hetzelfde bestand opnieuw om ze terug te krijgen.",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "Deze bestanden stellen geen dienst in die CashPilotClub kan overnemen.",
@@ -12446,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: uitbetalingen (op kasbasis)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "Dit bestand heeft één regel per bevestigde uitbetaling in deze periode. Zonder bevestigde uitbetaling bevat het alleen de kolomnamen.",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "Weggelaten: {months} (nog niet afgelopen).",

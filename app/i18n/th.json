@@ -1107,6 +1107,22 @@
     "text": "ป้อนวลีรหัสผ่านที่ใช้ตอนสร้างข้อมูลสำรอง",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "คีย์ API ของผู้ดูแล",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "โทเค็น Bearer สำหรับเข้าถึง API โดยไม่ต้องมีเซสชัน ให้สิทธิ์ของเจ้าของ",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "คีย์ API แบบอ่านอย่างเดียว",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "โทเค็น Bearer สำหรับการรายงานเท่านั้น ใช้กับเอนด์พอยต์แบบอ่านอย่างเดียวบางรายการ",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "ต้องเป็น ID คอนเทนเนอร์หรือ 'none'",
     "source": "aad676738705"
@@ -3191,6 +3207,10 @@
     "text": "เวิร์กเกอร์ {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "สถาปัตยกรรม CPU",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "หมวดหมู่",
     "source": "292c06f0045a"
@@ -3210,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "มีอยู่บนเวิร์กเกอร์ทุกตัวที่ใช้ได้แล้ว",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "การจ่ายเงิน",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "โหลดบริการไม่ได้: {error}",
@@ -6970,6 +6994,10 @@
   "err.captcha.cashpilot_captcha_provider_not_provider": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} ไม่ใช่ผู้ให้บริการที่ CashPilotClub รู้จัก โปรดตั้งค่าเป็นหนึ่งใน {providers} หรือลบออกเพื่อปิด CAPTCHA ตอนลงชื่อเข้าใช้",
     "source": "c32a7252ecde"
+  },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER เป็น {name} แต่ {vars} ยังเป็นค่าตัวอย่างจากเอกสาร ไม่ใช่คีย์จริง โปรดตั้งค่า{n, plural, =1 {ตัวแปรนี้} other {ตัวแปรเหล่านี้}}เป็นคีย์ที่ได้จากผู้ให้บริการ CAPTCHA หรือลบ CASHPILOT_CAPTCHA_PROVIDER ออกเพื่อปิด CAPTCHA ตอนลงชื่อเข้าใช้",
+    "source": "9d9a0ab03c36"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address} ไม่ใช่ที่อยู่ IPv4",
@@ -10996,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "ลืมการตั้งค่าที่นำเข้าสำหรับ {slug} หรือไม่? คอนเทนเนอร์ที่กำลังทำงานจะไม่ได้รับผลกระทบ",
-    "source": "0f1dd6a34618"
+    "text": "ลืมการตั้งค่าที่นำเข้าสำหรับ {slug} หรือไม่? คอนเทนเนอร์ที่กำลังทำงานจะไม่ได้รับผลกระทบ นำเข้าไฟล์เดิมอีกครั้งเพื่อเรียกคืน",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "ลืมการตั้งค่าที่นำเข้าสำหรับ {slug} แล้ว นำเข้าไฟล์เดิมอีกครั้งเพื่อเรียกคืน",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "ไฟล์เหล่านี้ไม่ได้ตั้งค่าบริการใดที่ CashPilotClub นำมาได้",
@@ -12446,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: การจ่ายเงิน (เกณฑ์เงินสด)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "ไฟล์นี้มีหนึ่งแถวต่อการจ่ายเงินที่ยืนยันแล้วแต่ละครั้งในช่วงนี้ หากไม่มีรายการที่ยืนยัน จะมีเพียงชื่อคอลัมน์",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "ไม่รวม: {months} (ยังไม่สิ้นสุด)",

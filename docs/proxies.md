@@ -359,7 +359,7 @@ Start must move or recreate it. A copy in a healthy shared tunnel starts
 without asking. The heartbeat does not replace the tunnel of a copy with no
 saved ID. It skips that tunnel, and the Fleet page shows a "skipped recovery"
 alert
-([UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#a-proxied-copy-may-ask-you-to-approve-its-containers-once)).
+([UPGRADING.md](upgrading.md#a-proxied-copy-may-ask-you-to-approve-its-containers-once)).
 
 A copy still in a legacy one-tunnel-per-copy pair never starts in its old
 tunnel either. The worker does not move these pairs when it starts. The
@@ -506,7 +506,7 @@ is down for a few seconds, once. So a provider that keeps its device id inside
 the container sees a new device once, and the old one goes offline. A worker
 on 2.2.0 to 2.10.2 moves the pairs of each proxy that has a running tunnel
 when it starts. So upgrading through 2.10.2 first does most moves without a
-start ([UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md)).
+start ([UPGRADING.md](upgrading.md)).
 A proxy with no running tunnel keeps its pairs until the next start of a copy.
 So does a proxy with an older worker's shared tunnel whose copies are not
 settled.

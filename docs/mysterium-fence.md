@@ -119,7 +119,7 @@ broken for good can be stopped from the dashboard first; a stopped node is
 replaced without the check, so have your backup ready.
 
 The
-[upgrade notes](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md)
+[upgrade notes](upgrading.md)
 cover the same move, including going back to 2.0.6.
 
 ## Check that it worked

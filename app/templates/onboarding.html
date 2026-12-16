@@ -129,6 +129,8 @@
         <li class="gate-step active"><span class="wizard-step-number">3</span>{{ t('onboarding.step.providers') }}</li>
         <li class="gate-step"><span class="wizard-step-number">4</span>{{ t('onboarding.step.done') }}</li>
         </ol>
+        {# Only a successful create opens this step: say so before the optional providers. #}
+        <p class="callout callout-ok" role="status">{{ t('onboarding.done.title') }}</p>
         <h1 class="gate-title">{{ t('onboarding.providers.title') }}</h1>
         <p class="gate-lede">{{ t('onboarding.providers.lede') }}</p>
         {% if providers %}
