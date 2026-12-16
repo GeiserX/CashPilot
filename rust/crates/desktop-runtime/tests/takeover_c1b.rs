@@ -3693,3 +3693,441 @@ fn r7_fresh_install_retry_after_locked_phase_key_failure_stays_fresh() {
         "the retry must still be a fresh install, not a legacy refusal: {retry:?}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// r8: the OS supervisor is fenced before Step 6 (Architecture Major, #1434 r7)
+// ---------------------------------------------------------------------------
+
+/// A supervisor model: the registration names the program it starts, and every stop of
+/// the running helper is followed at once by a start of whatever is registered then
+/// (KeepAlive / Restart=always / RestartOnFailure). `loaded == false` models a macOS
+/// job unloaded by `launchctl bootout`: nothing restarts until Step 8 loads it again.
+struct Supervisor {
+    registered: Mutex<String>,
+    loaded: Mutex<bool>,
+    fence_mode: SupervisorFence,
+    events: Mutex<Vec<String>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SupervisorFence {
+    /// Linux/Windows: rewrite the unit or task before the stop.
+    Rewrite,
+    /// macOS: unload the foreign job before the stop.
+    Unload,
+    /// The pre-r8 order: nothing is fenced.
+    None,
+}
+
+impl HelperRegistrar for Supervisor {
+    fn registered_exe(&self) -> Result<Option<String>, String> {
+        Ok(Some(self.registered.lock().unwrap().clone()))
+    }
+    fn fence_launch_authority(
+        &self,
+        exec_path: &str,
+        _args: &[String],
+    ) -> Result<RewriteResult, String> {
+        self.events.lock().unwrap().push("fence".to_owned());
+        match self.fence_mode {
+            SupervisorFence::Rewrite => {
+                *self.registered.lock().unwrap() = exec_path.to_owned();
+                Ok(RewriteResult::Rewritten)
+            }
+            SupervisorFence::Unload => {
+                *self.loaded.lock().unwrap() = false;
+                Ok(RewriteResult::Unchanged)
+            }
+            SupervisorFence::None => Ok(RewriteResult::Unchanged),
+        }
+    }
+    fn rewrite_in_place(
+        &self,
+        exec_path: &str,
+        _args: &[String],
+        _force_reload: bool,
+    ) -> Result<RewriteResult, String> {
+        self.events.lock().unwrap().push("rewrite".to_owned());
+        let mut reg = self.registered.lock().unwrap();
+        *self.loaded.lock().unwrap() = true;
+        if *reg == exec_path {
+            return Ok(RewriteResult::Unchanged);
+        }
+        *reg = exec_path.to_owned();
+        Ok(RewriteResult::Rewritten)
+    }
+}
+
+struct SupervisedTable<'a> {
+    supervisor: &'a Supervisor,
+    /// The old helper ignores every stop signal.
+    stubborn: bool,
+    own_start: i64,
+    state: Mutex<BTreeMap<u32, (String, i64)>>,
+    next_pid: AtomicU64,
+}
+
+impl ProcessTable for SupervisedTable<'_> {
+    fn list_pids(&self) -> Result<Vec<u32>, String> {
+        Ok(self.state.lock().unwrap().keys().copied().collect())
+    }
+    fn probe(&self, pid: u32) -> ProcProbe {
+        match self.state.lock().unwrap().get(&pid) {
+            Some((exe, st)) => ProcProbe::Alive(ProcIdentity {
+                exe_path: exe.clone(),
+                start_time_ms: *st,
+                role: ObservedProcessRole::Daemon,
+            }),
+            None => ProcProbe::Gone,
+        }
+    }
+    fn signal(&self, pid: u32, _sig: StopSignal) -> Result<(), String> {
+        self.supervisor
+            .events
+            .lock()
+            .unwrap()
+            .push(format!("stop {pid}"));
+        if self.stubborn {
+            return Ok(());
+        }
+        let mut g = self.state.lock().unwrap();
+        if g.remove(&pid).is_some() && *self.supervisor.loaded.lock().unwrap() {
+            let exe = self.supervisor.registered.lock().unwrap().clone();
+            let new_pid = self.next_pid.fetch_add(1, Ordering::SeqCst) as u32;
+            g.insert(new_pid, (exe, self.own_start + 50));
+        }
+        Ok(())
+    }
+}
+
+fn run_supervised(mode: SupervisorFence) -> (takeover::TakeoverOutcome, Vec<String>, TempDir) {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    let old_exe = "/Applications/CashPilot-2.3.0/CashPilotClub";
+    let own_exe = "/Applications/CashPilot-4.0.0/CashPilotClub";
+    let supervisor = Supervisor {
+        registered: Mutex::new(old_exe.to_owned()),
+        loaded: Mutex::new(true),
+        fence_mode: mode,
+        events: Mutex::new(Vec::new()),
+    };
+    let mut initial = BTreeMap::new();
+    initial.insert(5100, (own_exe.to_owned(), 5000));
+    initial.insert(5101, (old_exe.to_owned(), 1000));
+    let procs = SupervisedTable {
+        supervisor: &supervisor,
+        stubborn: false,
+        own_start: 5000,
+        state: Mutex::new(initial),
+        next_pid: AtomicU64::new(5200),
+    };
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::MacOs,
+        tmp.path(),
+        None,
+        &env,
+        5100,
+        Some(1),
+        own_exe,
+        5000,
+        &procs,
+        &supervisor,
+        &kc,
+        &clock,
+    )
+    .with_timeouts(
+        Duration::from_secs(5),
+        Duration::from_millis(20),
+        Duration::from_millis(5),
+    );
+    let out = takeover::run(&ctx).unwrap();
+    let events = supervisor.events.lock().unwrap().clone();
+    (out, events, tmp)
+}
+
+/// Linux and Windows: the unit or task names the new executable before the old helper
+/// is stopped, so the supervisor's restart starts the new daemon (which waits for the
+/// lock), and takeover completes.
+#[test]
+fn r8_fence_rewrites_the_registration_before_the_old_helper_stops() {
+    let (out, events, _tmp) = run_supervised(SupervisorFence::Rewrite);
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert_eq!(out.registration, RegistrationStatus::Rewritten);
+    let fence = events.iter().position(|e| e == "fence").unwrap();
+    let stop = events.iter().position(|e| e.starts_with("stop")).unwrap();
+    assert!(fence < stop, "fence must precede the stop: {events:?}");
+}
+
+/// macOS: launchd's loaded job is unloaded before the stop, so nothing restarts the old
+/// program; Step 8 loads the rewritten plist after the migration.
+#[test]
+fn r8_fence_unloads_the_old_launch_agent_before_the_old_helper_stops() {
+    let (out, events, _tmp) = run_supervised(SupervisorFence::Unload);
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    let fence = events.iter().position(|e| e == "fence").unwrap();
+    let stop = events.iter().position(|e| e.starts_with("stop")).unwrap();
+    let rewrite = events.iter().position(|e| e == "rewrite").unwrap();
+    assert!(fence < stop && stop < rewrite, "{events:?}");
+}
+
+/// Control: without the fence the supervisor restarts the old program after the stop.
+/// The rescan catches it here, but a restart after the final scan would not be caught,
+/// which is why the fence exists.
+#[test]
+fn r8_without_a_fence_the_supervisor_restarts_the_old_program() {
+    let (out, _events, _tmp) = run_supervised(SupervisorFence::None);
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "old_helper_alive");
+}
+
+/// A fence that fails refuses before anything is stopped or migrated.
+#[test]
+fn r8_failed_fence_refuses_before_any_stop() {
+    struct FailingFence(Supervisor);
+    impl HelperRegistrar for FailingFence {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            self.0.registered_exe()
+        }
+        fn fence_launch_authority(&self, _: &str, _: &[String]) -> Result<RewriteResult, String> {
+            Err("launchctl bootout failed: test".to_owned())
+        }
+        fn rewrite_in_place(
+            &self,
+            exec_path: &str,
+            args: &[String],
+            force_reload: bool,
+        ) -> Result<RewriteResult, String> {
+            self.0.rewrite_in_place(exec_path, args, force_reload)
+        }
+    }
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    let db_before = fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
+    let old_exe = "/Applications/CashPilot-2.3.0/CashPilotClub";
+    let own_exe = "/Applications/CashPilot-4.0.0/CashPilotClub";
+    let reg = FailingFence(Supervisor {
+        registered: Mutex::new(old_exe.to_owned()),
+        loaded: Mutex::new(true),
+        fence_mode: SupervisorFence::None,
+        events: Mutex::new(Vec::new()),
+    });
+    let mut initial = BTreeMap::new();
+    initial.insert(5100, (own_exe.to_owned(), 5000));
+    initial.insert(5101, (old_exe.to_owned(), 1000));
+    let procs = SupervisedTable {
+        supervisor: &reg.0,
+        stubborn: false,
+        own_start: 5000,
+        state: Mutex::new(initial),
+        next_pid: AtomicU64::new(5200),
+    };
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::MacOs,
+        tmp.path(),
+        None,
+        &env,
+        5100,
+        Some(1),
+        own_exe,
+        5000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused);
+    assert_eq!(out.reason, "registration_failed");
+    assert!(!out.migrated);
+    assert!(
+        reg.0.events.lock().unwrap().is_empty(),
+        "nothing was stopped"
+    );
+    assert_eq!(
+        fs::read(tmp.path().join("data").join(DATABASE_NAME)).unwrap(),
+        db_before
+    );
+}
+
+#[test]
+fn r8_loaded_launch_agent_program_is_read_from_launchctl_print() {
+    use cashpilot_desktop_runtime::helper::{LoadedLaunchAgent, classify_loaded_launch_agent};
+    let own = "/Applications/CashPilot.app/Contents/MacOS/CashPilot";
+    let print = |program: &str| {
+        Ok((
+            true,
+            format!(
+                "gui/501/club.cashpilot.helper = {{\n\tactive count = 1\n\tprogram = {program}\n\tstate = running\n}}\n"
+            ),
+            String::new(),
+        ))
+    };
+    assert_eq!(
+        classify_loaded_launch_agent(print(own), own).unwrap(),
+        LoadedLaunchAgent::Ours
+    );
+    assert_eq!(
+        classify_loaded_launch_agent(print("/Applications/Old.app/x"), own).unwrap(),
+        LoadedLaunchAgent::Foreign("/Applications/Old.app/x".to_owned())
+    );
+    let args_only = Ok((
+        true,
+        format!("job = {{\n\targuments = {{\n\t\t{own}\n\t\t--daemon\n\t}}\n}}\n"),
+        String::new(),
+    ));
+    assert_eq!(
+        classify_loaded_launch_agent(args_only, own).unwrap(),
+        LoadedLaunchAgent::Ours
+    );
+    let missing = Ok((
+        false,
+        String::new(),
+        "Could not find service \"club.cashpilot.helper\" in domain for user gui: 501".to_owned(),
+    ));
+    assert_eq!(
+        classify_loaded_launch_agent(missing, own).unwrap(),
+        LoadedLaunchAgent::NotLoaded
+    );
+    let unnamed = Ok((
+        true,
+        "job = {\n\tstate = running\n}\n".to_owned(),
+        String::new(),
+    ));
+    assert!(
+        classify_loaded_launch_agent(unnamed, own).is_err(),
+        "fails closed"
+    );
+    let denied = Ok((false, String::new(), "Operation not permitted".to_owned()));
+    assert!(
+        classify_loaded_launch_agent(denied, own).is_err(),
+        "fails closed"
+    );
+}
+
+/// A refusal after the fence (here: the old helper cannot be stopped) leaves the
+/// registration on the new executable; the retry must still stop helpers at the old
+/// path, which it reads from `fenced-from.json`.
+#[test]
+fn r8_retry_after_a_fenced_refusal_still_targets_the_old_helper() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    let old_exe = "/Applications/CashPilot-2.3.0/CashPilotClub";
+    let own_exe = "/Applications/CashPilot-4.0.0/CashPilotClub";
+    let supervisor = Supervisor {
+        registered: Mutex::new(old_exe.to_owned()),
+        loaded: Mutex::new(true),
+        fence_mode: SupervisorFence::Rewrite,
+        events: Mutex::new(Vec::new()),
+    };
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let make_procs = |stubborn: bool| {
+        let mut initial = BTreeMap::new();
+        initial.insert(5100, (own_exe.to_owned(), 5000));
+        initial.insert(5101, (old_exe.to_owned(), 1000));
+        SupervisedTable {
+            supervisor: &supervisor,
+            stubborn,
+            own_start: 5000,
+            state: Mutex::new(initial),
+            next_pid: AtomicU64::new(5200),
+        }
+    };
+    // First run: the old helper ignores the stop, so Step 6 refuses.
+    let procs = make_procs(true);
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::MacOs,
+        tmp.path(),
+        None,
+        &env,
+        5100,
+        Some(1),
+        own_exe,
+        5000,
+        &procs,
+        &supervisor,
+        &kc,
+        &clock,
+    )
+    .with_timeouts(
+        Duration::from_secs(5),
+        Duration::from_millis(20),
+        Duration::from_millis(5),
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "old_helper_alive", "{out:?}");
+    assert_eq!(*supervisor.registered.lock().unwrap(), own_exe);
+    let fenced_from = tmp
+        .path()
+        .join(TAKEOVER_RUN_DIR)
+        .join(takeover::FENCED_FROM_FILE);
+    assert!(fenced_from.exists());
+
+    // Retry while it still runs: the registration now names the new executable, yet
+    // Step 6 still targets the old path and refuses; nothing is migrated.
+    let procs = make_procs(true);
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::MacOs,
+        tmp.path(),
+        None,
+        &env,
+        5100,
+        Some(1),
+        own_exe,
+        5000,
+        &procs,
+        &supervisor,
+        &kc,
+        &clock,
+    )
+    .with_timeouts(
+        Duration::from_secs(5),
+        Duration::from_millis(20),
+        Duration::from_millis(5),
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "old_helper_alive", "{out:?}");
+    assert!(!out.migrated);
+
+    // Once it stops, the retry completes and drops the list.
+    let procs = make_procs(false);
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::MacOs,
+        tmp.path(),
+        None,
+        &env,
+        5100,
+        Some(1),
+        own_exe,
+        5000,
+        &procs,
+        &supervisor,
+        &kc,
+        &clock,
+    )
+    .with_timeouts(
+        Duration::from_secs(5),
+        Duration::from_millis(20),
+        Duration::from_millis(5),
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert!(!fenced_from.exists());
+}

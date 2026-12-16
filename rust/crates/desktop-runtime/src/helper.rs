@@ -233,6 +233,119 @@ fn run_command_with_timeout(
     })
 }
 
+/// Who owns the LaunchAgent job that launchd has loaded right now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoadedLaunchAgent {
+    /// launchd has no job under the label.
+    NotLoaded,
+    /// The loaded job starts this executable.
+    Ours,
+    /// The loaded job starts another executable (an older CashPilot).
+    Foreign(String),
+}
+
+/// Classify `launchctl print gui/<uid>/<label>` for the takeover fence. launchd keeps
+/// the program of a loaded job in memory, so the plist on disk does not say what a
+/// restart starts; this reads the loaded `program` (or the first `arguments` entry).
+/// An answer that names no program is an error: the fence fails closed.
+pub fn classify_loaded_launch_agent(
+    result: Result<(bool, String, String), String>,
+    own_exe: &str,
+) -> Result<LoadedLaunchAgent, String> {
+    let (ok, stdout, stderr) = result?;
+    if !ok {
+        return match classify_macos_launchctl_print(Ok((false, stdout, stderr)))? {
+            None => Ok(LoadedLaunchAgent::NotLoaded),
+            Some(_) => Err("launchctl print failed without naming the job".to_owned()),
+        };
+    }
+    let mut lines = stdout.lines().map(str::trim);
+    let mut program = None;
+    while let Some(line) = lines.next() {
+        if let Some(rest) = line.strip_prefix("program = ") {
+            program = Some(rest.trim().to_owned());
+            break;
+        }
+        if line == "arguments = {" {
+            program = lines
+                .find(|l| !l.is_empty())
+                .filter(|l| *l != "}")
+                .map(str::to_owned);
+            break;
+        }
+    }
+    match program {
+        Some(p) if p == own_exe => Ok(LoadedLaunchAgent::Ours),
+        Some(p) => Ok(LoadedLaunchAgent::Foreign(p)),
+        None => Err("launchctl print named no program for the loaded helper job".to_owned()),
+    }
+}
+
+/// Read which program launchd has loaded for the helper label.
+#[cfg(target_os = "macos")]
+pub(crate) fn loaded_launch_agent(
+    own_exe: &str,
+    timeout: Duration,
+) -> Result<LoadedLaunchAgent, String> {
+    let target = format!("gui/{}/{DEFAULT_LABEL}", current_uid_string());
+    let mut cmd = Command::new("launchctl");
+    cmd.args(["print", &target]);
+    let res = run_command_with_timeout(cmd, timeout, "launchctl print").map(|out| {
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    });
+    classify_loaded_launch_agent(res, own_exe)
+}
+
+/// Unload a loaded helper job that starts another executable, so launchd cannot start
+/// the old program again while takeover migrates. Returns `true` when a job was
+/// unloaded. A job that stays loaded is an error.
+#[cfg(target_os = "macos")]
+pub(crate) fn unload_foreign_launch_agent(
+    own_exe: &str,
+    timeout: Duration,
+) -> Result<bool, String> {
+    let deadline = Instant::now() + timeout;
+    let LoadedLaunchAgent::Foreign(_) = loaded_launch_agent(own_exe, timeout)? else {
+        return Ok(false);
+    };
+    let target = format!("gui/{}/{DEFAULT_LABEL}", current_uid_string());
+    let mut cmd = Command::new("launchctl");
+    cmd.args(["bootout", &target]);
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    let out = run_command_with_timeout(cmd, remaining, "launchctl bootout")?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
+        if !stderr.contains("could not find") && !stderr.contains("no such process") {
+            return Err(format!("launchctl bootout failed: {}", stderr.trim()));
+        }
+    }
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    match loaded_launch_agent(own_exe, remaining)? {
+        LoadedLaunchAgent::NotLoaded => Ok(true),
+        _ => Err("the old helper job is still loaded after launchctl bootout".to_owned()),
+    }
+}
+
+/// Load the helper plist into the user's launchd domain.
+#[cfg(target_os = "macos")]
+pub(crate) fn bootstrap_launch_agent(plist: &Path, timeout: Duration) -> Result<(), String> {
+    let mut cmd = Command::new("launchctl");
+    cmd.args(["bootstrap", &format!("gui/{}", current_uid_string())])
+        .arg(plist);
+    let out = run_command_with_timeout(cmd, timeout, "launchctl bootstrap")?;
+    if !out.status.success() {
+        return Err(format!(
+            "launchctl bootstrap failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(())
+}
+
 /// Classify macOS `launchctl print` result: `Ok(Some(running))` if loaded,
 /// `Ok(None)` if confirmed not loaded/absent, `Err` on indeterminate failure.
 /// Transition states (`spawning`, `activating`, `terminating`) count as pending/running.

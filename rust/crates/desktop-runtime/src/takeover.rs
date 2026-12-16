@@ -4,13 +4,18 @@
 //! and the GUI window (after single-instance check), under `<appDir>/.takeover.lock`,
 //! with `<appDir>/data/takeover.json` and `<appDir>/.takeover.run/3x-processes.json`.
 //!
-//! Never calls `launchctl bootout`, `systemctl stop`, or `schtasks /end`.
+//! Never calls `systemctl stop` or `schtasks /end`. On macOS it unloads (`launchctl
+//! bootout`) only a loaded helper job that starts another executable, before Step 6,
+//! so launchd cannot restart the old program while the data folder migrates.
 
 use crate::client_id::ClientIdentity;
 use crate::config::{carry_over_env_into_config, detect_desktop_1x, load_config};
 use crate::crypto::write_private_atomic;
 #[cfg(target_os = "macos")]
-use crate::helper::{DEFAULT_LABEL, try_render_launch_agent_plist_preserving_env};
+use crate::helper::{
+    DEFAULT_LABEL, LoadedLaunchAgent, bootstrap_launch_agent, loaded_launch_agent,
+    try_render_launch_agent_plist_preserving_env, unload_foreign_launch_agent,
+};
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 use crate::helper::{HELPER_DESCRIPTION, LINUX_UNIT_NAME, render_systemd_user_unit};
 #[cfg(target_os = "windows")]
@@ -42,6 +47,9 @@ pub const TAKEOVER_LOCK_FILE: &str = ".takeover.lock";
 pub const TAKEOVER_STATE_REL: &str = "data/takeover.json";
 pub const TAKEOVER_RUN_DIR: &str = ".takeover.run";
 pub const PROCESSES_3X_FILE: &str = "3x-processes.json";
+/// Executables the old registration named before the Step 5c fence rewrote it. Step 6
+/// of this run and of every retry stops helpers at these paths; removed at Done.
+pub const FENCED_FROM_FILE: &str = "fenced-from.json";
 const PROCESSES_3X_LOCK: &str = "3x-processes.lock";
 pub const DEFAULT_LOCK_WAIT_TIMEOUT: Duration = Duration::from_secs(120);
 pub const DEFAULT_HELPER_STOP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -203,6 +211,20 @@ pub trait HelperRegistrar: Send + Sync {
     /// Defaults to `Ok(())` for test doubles that do not model pre-stop validation.
     fn prepare_rewrite(&self, _exec_path: &str, _args: &[String]) -> Result<(), String> {
         Ok(())
+    }
+
+    /// Take the launch authority from the old version BEFORE Step 6 stops its helper, so
+    /// that any start the OS supervisor makes after the final scan runs `exec_path`, which
+    /// waits for `.takeover.lock`, and never the old program. Linux and Windows rewrite
+    /// the unit or task (and reload systemd) here; macOS unloads a loaded job that starts
+    /// another executable, and Step 8 loads the rewritten plist. Test doubles that do not
+    /// model a supervisor keep the default.
+    fn fence_launch_authority(
+        &self,
+        _exec_path: &str,
+        _args: &[String],
+    ) -> Result<RewriteResult, String> {
+        Ok(RewriteResult::Unchanged)
     }
 
     /// Rewrite the helper registration on disk without stopping/restarting the job.
@@ -1520,8 +1542,34 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         }
     }
 
+    // Step 5c: Fence the OS supervisor. From here on a supervisor start (KeepAlive,
+    // Restart=always, RestartOnFailure) runs our executable, which waits for this lock,
+    // or nothing at all on macOS until Step 8 loads the rewritten plist. A failure here
+    // refuses with nothing stopped and nothing migrated.
+    let fenced = if has_registration {
+        if let Err(err) = record_fenced_from(ctx) {
+            return refuse(ctx, "old_helper_alive", err, Vec::new());
+        }
+        let args = helper_args(ctx.custom_data_dir);
+        match ctx.registrar.fence_launch_authority(ctx.own_exe, &args) {
+            Ok(result) => result,
+            Err(err) => {
+                return refuse(
+                    ctx,
+                    "registration_failed",
+                    format!(
+                        "could not take the background helper registration from the old version before stopping it: {err}"
+                    ),
+                    Vec::new(),
+                );
+            }
+        }
+    } else {
+        RewriteResult::Unchanged
+    };
+
     // Step 6: Stop old helper process(es) — and ONLY unrecorded same-path processes
-    // started strictly before us. Never calls launchctl bootout, systemctl stop, or schtasks /end.
+    // started strictly before us. Never calls systemctl stop or schtasks /end.
     let stopped_pids = match step_stop_old_helpers(ctx) {
         Ok(pids) => pids,
         Err((reason, detail, pids)) => return refuse(ctx, &reason, detail, pids),
@@ -1541,6 +1589,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
 
     // Step 8: Rewrite registration on disk without stopping/restarting the job.
     let registration = match step_rewrite_registration(ctx) {
+        Ok(_) if fenced == RewriteResult::Rewritten => RegistrationStatus::Rewritten,
         Ok(status) => status,
         Err(err) => {
             #[cfg(any(test, feature = "fault-injection"))]
@@ -1568,6 +1617,8 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         undecryptable_rows,
     };
     write_takeover_record(ctx.app_dir, &done_rec)?;
+    // Every old helper is stopped; a stale list would only widen a later Step 6.
+    let _ = fs::remove_file(ctx.app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE));
 
     Ok(TakeoverOutcome {
         state: TakeoverState::Done,
@@ -1723,7 +1774,35 @@ fn collect_target_exes(ctx: &TakeoverContext<'_>) -> Result<Vec<String>, String>
     {
         targets.push(rec.exe);
     }
+    for exe in read_fenced_from(ctx.app_dir)? {
+        if !exe.trim().is_empty() && !matches_any_target(&exe, &targets, ctx.os) {
+            targets.push(exe);
+        }
+    }
     Ok(targets)
+}
+
+fn read_fenced_from(app_dir: &Path) -> Result<Vec<String>, String> {
+    let path = app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE);
+    match fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|e| format!("cannot parse {}: {e}", path.display())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+    }
+}
+
+/// Persist every old helper executable before the fence rewrites the registration, so
+/// a refusal and its retry still know which old helper to stop.
+fn record_fenced_from(ctx: &TakeoverContext<'_>) -> Result<(), String> {
+    let mut targets = collect_target_exes(ctx)?;
+    targets.retain(|exe| !matches_any_target(exe, &[ctx.own_exe.to_owned()], ctx.os));
+    let run_dir = ctx.app_dir.join(TAKEOVER_RUN_DIR);
+    fs::create_dir_all(&run_dir)
+        .map_err(|e| format!("failed to create {}: {e}", run_dir.display()))?;
+    let bytes = serde_json::to_vec(&targets).map_err(|e| e.to_string())?;
+    write_private_atomic(&run_dir.join(FENCED_FROM_FILE), &bytes)
+        .map_err(|e| format!("failed to write {FENCED_FROM_FILE}: {e}"))
 }
 
 fn role_refusal_detail(ctx: &TakeoverContext<'_>, id: &ProcIdentity, pid: u32) -> String {
@@ -2420,7 +2499,11 @@ fn format_unix_rfc3339(secs: u64) -> String {
     format!("{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
-/// Live OS registrar that rewrites the helper registration on disk WITHOUT
+#[cfg(target_os = "macos")]
+const LAUNCHCTL_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Live OS registrar. Step 5c fences the old launch authority (macOS: unloads a job
+/// that starts another executable); Step 8 rewrites the registration on disk WITHOUT
 /// stopping, booting out, or restarting the running job (`C1B-SPEC.md` Step 8).
 pub struct OsHelperRegistrar {
     pub log_dir: PathBuf,
@@ -2508,6 +2591,23 @@ impl HelperRegistrar for OsHelperRegistrar {
         }
     }
 
+    fn fence_launch_authority(
+        &self,
+        exec_path: &str,
+        args: &[String],
+    ) -> Result<RewriteResult, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let _ = args;
+            unload_foreign_launch_agent(exec_path, LAUNCHCTL_TIMEOUT)?;
+            Ok(RewriteResult::Unchanged)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.rewrite_in_place(exec_path, args, true)
+        }
+    }
+
     fn rewrite_in_place(
         &self,
         exec_path: &str,
@@ -2516,7 +2616,6 @@ impl HelperRegistrar for OsHelperRegistrar {
     ) -> Result<RewriteResult, String> {
         #[cfg(target_os = "macos")]
         {
-            let _ = force_reload;
             let home = std::env::var("HOME")
                 .map_err(|_| "HOME not set for LaunchAgent rewrite".to_owned())?;
             let plist = Path::new(&home)
@@ -2545,12 +2644,22 @@ impl HelperRegistrar for OsHelperRegistrar {
                 &self.log_dir.join("helper.err.log").to_string_lossy(),
                 existing.as_deref(),
             )?;
-            if existing.as_deref() == Some(rendered.as_str()) {
-                return Ok(RewriteResult::Unchanged);
+            let result = if existing.as_deref() == Some(rendered.as_str()) {
+                RewriteResult::Unchanged
+            } else {
+                // Write the plist only: a loaded job of ours keeps running.
+                write_private_atomic(&plist, rendered.as_bytes()).map_err(|e| e.to_string())?;
+                RewriteResult::Rewritten
+            };
+            // Takeover (force_reload): the Step 5c fence unloaded a foreign job, so load
+            // the rewritten plist now. Its daemon waits for `.takeover.lock`.
+            if force_reload
+                && loaded_launch_agent(exec_path, LAUNCHCTL_TIMEOUT)?
+                    == LoadedLaunchAgent::NotLoaded
+            {
+                bootstrap_launch_agent(&plist, LAUNCHCTL_TIMEOUT)?;
             }
-            // Write plist ONLY: no launchctl bootout and no launchctl bootstrap.
-            write_private_atomic(&plist, rendered.as_bytes()).map_err(|e| e.to_string())?;
-            Ok(RewriteResult::Rewritten)
+            Ok(result)
         }
         #[cfg(target_os = "windows")]
         {
