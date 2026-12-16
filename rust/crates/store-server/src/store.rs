@@ -964,13 +964,12 @@ fn sqlite_immutable_ro_uri_lossy(path: &Path) -> String {
     encoded
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod uri_tests {
     use super::*;
 
     /// CodeRabbit (#1451, store.rs:376/914): the snapshot URI keeps non-UTF-8 path bytes
     /// (percent-encoded), and reserved URI characters stay escaped.
-    #[cfg(unix)]
     #[test]
     fn cr_immutable_uri_keeps_non_utf8_bytes() {
         use std::os::unix::ffi::OsStringExt;
