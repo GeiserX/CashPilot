@@ -38,7 +38,8 @@ pub struct FleetState {
     pub ui_url: String,
     pub local_api_url: String,
     pub reach: FleetReach,
-    pub api_key: String,
+    #[serde(rename = "apiKey")]
+    pub key: String,
     pub api_listening: bool,
     pub worker_snippet: String,
     pub mobile_snippet: String,
@@ -197,6 +198,7 @@ pub fn get_fleet_state(inputs: &FleetStateInputs<'_>) -> Result<FleetState, Stri
         inputs.fleet_key
     );
 
+    let key = inputs.fleet_key.to_owned();
     Ok(FleetState {
         miners,
         workers,
@@ -207,7 +209,7 @@ pub fn get_fleet_state(inputs: &FleetStateInputs<'_>) -> Result<FleetState, Stri
         ui_url,
         local_api_url,
         reach,
-        api_key: inputs.fleet_key.to_owned(),
+        key,
         api_listening: !inputs.listen_addr.is_empty(),
         worker_snippet,
         mobile_snippet,
