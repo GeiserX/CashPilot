@@ -51,9 +51,7 @@ def _extract_shell_func(script: Path, func_name: str) -> str:
 
 
 @pytest.mark.parametrize("entrypoint", BOTH_ENTRYPOINTS)
-def test_d1a_symlink_inside_data_dir_is_not_followed_or_chowned(
-    entrypoint: Path, tmp_path: Path
-) -> None:
+def test_d1a_symlink_inside_data_dir_is_not_followed_or_chowned(entrypoint: Path, tmp_path: Path) -> None:
     """D1(a): /data/link -> /etc must never chown /data/link or anything under /etc."""
     outside_etc = tmp_path / "fake_etc"
     outside_etc.mkdir()
@@ -78,9 +76,7 @@ def test_d1a_symlink_inside_data_dir_is_not_followed_or_chowned(
 
     # Run the real `find` from /usr/bin with `-user <current_uid>` so we test
     # the exact `find -P ... ! -type l` invocation from entrypoint.sh without root.
-    func_src = _extract_shell_func(entrypoint, "fix_data_dir").replace(
-        "-user 0", f"-user {os.getuid()}"
-    )
+    func_src = _extract_shell_func(entrypoint, "fix_data_dir").replace("-user 0", f"-user {os.getuid()}")
     harness = tmp_path / "run_fix.sh"
     harness.write_text(f'#!/bin/sh\nset -eu\n{func_src}\nfix_data_dir "{fake_data}"\n')
     harness.chmod(0o755)
@@ -123,9 +119,9 @@ def test_whole_script_runs_chown_and_find_for_default_or_exact_data_dir(
     script_text = entrypoint.read_text()
     assert "fix_data_dir /data" in script_text
     assert "fix_fleet_dir /fleet" in script_text
-    patched = script_text.replace(
-        "fix_data_dir /data", f'fix_data_dir "{fake_data}"'
-    ).replace("fix_fleet_dir /fleet", f'fix_fleet_dir "{fake_fleet}"')
+    patched = script_text.replace("fix_data_dir /data", f'fix_data_dir "{fake_data}"').replace(
+        "fix_fleet_dir /fleet", f'fix_fleet_dir "{fake_fleet}"'
+    )
     copy_script = tmp_path / f"patched_{entrypoint.name}"
     copy_script.write_text(patched)
     copy_script.chmod(0o755)
@@ -147,7 +143,7 @@ def test_whole_script_runs_chown_and_find_for_default_or_exact_data_dir(
     )
     assert res.returncode == 0, res.stderr
     calls = log_file.read_text()
-    assert f"chown -h " in calls and str(fake_data) in calls, f"missing chown -h on data dir: {calls}"
+    assert "chown -h " in calls and str(fake_data) in calls, f"missing chown -h on data dir: {calls}"
     assert f"find -P {fake_data} " in calls, f"missing find -P on data dir: {calls}"
     assert str(fake_fleet) in calls, f"missing chown -h on fleet dir: {calls}"
     assert "is custom; ownership not changed" not in res.stderr
@@ -182,9 +178,7 @@ def test_d1b_custom_data_dir_touches_nothing_logs_and_starts(
 
 
 @pytest.mark.parametrize("entrypoint", BOTH_ENTRYPOINTS)
-def test_d1c_symlink_at_data_or_fleet_dir_itself_is_not_followed(
-    entrypoint: Path, tmp_path: Path
-) -> None:
+def test_d1c_symlink_at_data_or_fleet_dir_itself_is_not_followed(entrypoint: Path, tmp_path: Path) -> None:
     """D1(c): if /data or /fleet itself is a symlink, touch nothing and log."""
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -197,8 +191,7 @@ def test_d1c_symlink_at_data_or_fleet_dir_itself_is_not_followed(
     func_fleet = _extract_shell_func(entrypoint, "fix_fleet_dir")
     harness = tmp_path / "run_sym.sh"
     harness.write_text(
-        f'#!/bin/sh\nset -eu\n{func_data}\n{func_fleet}\n'
-        f'fix_data_dir "{data_link}"\nfix_fleet_dir "{data_link}"\n'
+        f'#!/bin/sh\nset -eu\n{func_data}\n{func_fleet}\nfix_data_dir "{data_link}"\nfix_fleet_dir "{data_link}"\n'
     )
     harness.chmod(0o755)
 
@@ -254,7 +247,6 @@ def test_rust_entrypoint_uses_setpriv_with_group_1000_and_no_new_privs(tmp_path:
     calls = log_file.read_text()
     assert "--clear-groups" not in calls
     assert (
-        "setpriv --no-new-privs --reuid=1000 --regid=0 --groups=0,1000 -- /app/cashpilot-worker --disposable"
-        in calls
+        "setpriv --no-new-privs --reuid=1000 --regid=0 --groups=0,1000 -- /app/cashpilot-worker --disposable" in calls
     ), f"unexpected setpriv args: {calls}"
     assert home_out.read_text().strip() == "/mnt/user"

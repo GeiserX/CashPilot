@@ -153,9 +153,7 @@ def test_cashpilot_cli_alias_dispatches_to_available_binary(tmp_path: Path) -> N
     _make_stub(worker, 'printf "wrk:%s\\n" "$*"')
 
     (tmp_path / "s").mkdir(exist_ok=True)
-    shim_srv = _copy_shim_with_test_bins(
-        CASHPILOT_CLI, tmp_path / "s", worker=tmp_path / "missing", server=server
-    )
+    shim_srv = _copy_shim_with_test_bins(CASHPILOT_CLI, tmp_path / "s", worker=tmp_path / "missing", server=server)
     res_srv = subprocess.run(
         ["/bin/sh", str(shim_srv), "check", "--json"],
         env={"PATH": os.environ["PATH"]},
@@ -167,9 +165,7 @@ def test_cashpilot_cli_alias_dispatches_to_available_binary(tmp_path: Path) -> N
     assert res_srv.stdout.strip() == "srv:check --json"
 
     (tmp_path / "w").mkdir(exist_ok=True)
-    shim_wrk = _copy_shim_with_test_bins(
-        CASHPILOT_CLI, tmp_path / "w", worker=worker, server=tmp_path / "missing"
-    )
+    shim_wrk = _copy_shim_with_test_bins(CASHPILOT_CLI, tmp_path / "w", worker=worker, server=tmp_path / "missing")
     res_wrk = subprocess.run(
         ["/bin/sh", str(shim_wrk), "check", "--json"],
         env={"PATH": os.environ["PATH"]},
