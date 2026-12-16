@@ -969,7 +969,7 @@ pub fn estimate_backup_bytes(spec: &BackupSpec) -> Result<u64, PreUpgradeError> 
             total = total.saturating_add(meta.len());
         }
         if entry.is_sqlite {
-            let wal = PathBuf::from(format!("{}-wal", entry.abs_path.display()));
+            let wal = path_with_suffix(&entry.abs_path, "-wal");
             if let Ok(meta) = fs::symlink_metadata(&wal) {
                 total = total.saturating_add(meta.len());
             }
@@ -1619,7 +1619,7 @@ fn restore_backup_inner(
     for (_, _, dest, _, is_sqlite) in &staged {
         if *is_sqlite {
             for suffix in ["-wal", "-shm", "-journal"] {
-                let sidecar = PathBuf::from(format!("{}{suffix}", dest.display()));
+                let sidecar = path_with_suffix(dest, suffix);
                 #[cfg(feature = "fault-injection")]
                 if fault == Some(BackupFault::SidecarRemoveFailed) && suffix == "-wal" {
                     for (_, prev_tmp, _, _, _) in &staged {
@@ -1696,8 +1696,14 @@ fn remove_sidecar_strict(path: &Path) -> io::Result<()> {
 }
 
 fn restore_tmp_path(dest: &Path) -> PathBuf {
-    let mut s = dest.as_os_str().to_os_string();
-    s.push(RESTORE_TMP_SUFFIX);
+    path_with_suffix(dest, RESTORE_TMP_SUFFIX)
+}
+
+/// `path` with `suffix` appended to its last component, keeping every native byte (a
+/// `display()` round trip would replace non-UTF-8 bytes and name another file).
+pub fn path_with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut s = path.as_os_str().to_os_string();
+    s.push(suffix);
     PathBuf::from(s)
 }
 
@@ -2770,5 +2776,22 @@ mod tests {
             "got {err:?}"
         );
         assert_eq!(fs::read(dir.path().join("settings.json")).unwrap(), b"new");
+    }
+
+    /// CodeRabbit (#1451, pre_upgrade.rs:955): sidecar paths keep non-UTF-8 bytes of the data
+    /// root, so restore removes the real `-wal` and the free-space estimate counts it.
+    #[cfg(unix)]
+    #[test]
+    fn cr_sidecar_paths_keep_non_utf8_bytes() {
+        use std::os::unix::ffi::{OsStrExt, OsStringExt};
+        let db = PathBuf::from(std::ffi::OsString::from_vec(
+            b"/data\xff/cashpilot.db".to_vec(),
+        ));
+        let wal = path_with_suffix(&db, "-wal");
+        assert_eq!(wal.as_os_str().as_bytes(), b"/data\xff/cashpilot.db-wal");
+        assert_eq!(
+            restore_tmp_path(&db).as_os_str().as_bytes(),
+            b"/data\xff/cashpilot.db.restore.tmp"
+        );
     }
 }

@@ -376,7 +376,7 @@ impl ServerStore {
                         "database path must be a regular file, not a symlink",
                     )));
                 }
-                let journal_path = PathBuf::from(format!("{}-journal", db_path.display()));
+                let journal_path = cashpilot_backup::path_with_suffix(&db_path, "-journal");
                 if std::fs::symlink_metadata(&journal_path).is_ok() {
                     // A7 + F7: A real hot rollback journal causes SQLITE_READONLY_ROLLBACK (776) on
                     // READ_ONLY open. SQLite requires a read-write open (without CREATE) to roll
@@ -921,6 +921,28 @@ fn value_ref_to_string(val: ValueRef<'_>) -> String {
 /// Build a SQLite `file:` URI with `mode=ro&immutable=1` so read-only snapshot inspection
 /// never creates `-wal`/`-shm` sidecars in the backup folder (F2).
 fn sqlite_immutable_ro_uri(path: &Path) -> String {
+    // Unix: percent-encode the native path bytes, so a non-UTF-8 byte reaches SQLite unchanged
+    // (SQLite decodes `%XX` in a URI filename back to the byte).
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let mut encoded = String::from("file:");
+        for &b in path.as_os_str().as_bytes() {
+            if b.is_ascii() && !matches!(b, b'%' | b'?' | b'#') && b != 0 {
+                encoded.push(char::from(b));
+            } else {
+                encoded.push_str(&format!("%{b:02X}"));
+            }
+        }
+        encoded.push_str("?mode=ro&immutable=1");
+        encoded
+    }
+    #[cfg(not(unix))]
+    sqlite_immutable_ro_uri_lossy(path)
+}
+
+#[cfg(not(unix))]
+fn sqlite_immutable_ro_uri_lossy(path: &Path) -> String {
     let raw = path.to_string_lossy();
     let mut encoded = String::with_capacity(raw.len() + 32);
     encoded.push_str("file:");
@@ -940,4 +962,24 @@ fn sqlite_immutable_ro_uri(path: &Path) -> String {
     }
     encoded.push_str("?mode=ro&immutable=1");
     encoded
+}
+
+#[cfg(test)]
+mod uri_tests {
+    use super::*;
+
+    /// CodeRabbit (#1451, store.rs:376/914): the snapshot URI keeps non-UTF-8 path bytes
+    /// (percent-encoded), and reserved URI characters stay escaped.
+    #[cfg(unix)]
+    #[test]
+    fn cr_immutable_uri_keeps_non_utf8_bytes() {
+        use std::os::unix::ffi::OsStringExt;
+        let path = PathBuf::from(std::ffi::OsString::from_vec(
+            b"/d\xff/a%b?c#d/cashpilot.db".to_vec(),
+        ));
+        assert_eq!(
+            sqlite_immutable_ro_uri(&path),
+            "file:/d%FF/a%25b%3Fc%23d/cashpilot.db?mode=ro&immutable=1"
+        );
+    }
 }
