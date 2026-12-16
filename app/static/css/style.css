@@ -813,7 +813,10 @@ img { max-width: 100%; }
   color: var(--text-primary);
 }
 
-.modal-body { overflow-y: auto; flex: 1; padding: 14px 16px 16px; }
+.modal-body { overflow-y: auto; flex: 1; padding: 14px 16px 16px; overscroll-behavior: contain; }
+/* The page behind an open modal stays put: a wheel over the overlay, or past
+   the end of the modal body, scrolled the catalog under the Details dialog. */
+html:has(.modal-overlay.open) { overflow: hidden; }
 
 /* Prose links inside a modal. Scoped with :not(.btn) because an anchor styled
    as a BUTTON is not a link to be underlined -- it already carries its own
@@ -1355,7 +1358,9 @@ img { max-width: 100%; }
 .enroll-field .form-input { width: 100%; }
 .enroll-mode-note, .enroll-error { grid-column: 1 / -1; margin: 0; font-size: var(--fs-2); }
 .enroll-error { color: var(--warning); }
-.enroll-command { background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 6px; padding: 10px 12px; overflow-x: auto; white-space: pre; font-size: var(--fs-2); margin: 8px 0; max-width: 980px; }
+/* Wrapped, not scrolled: a long curl line hid its end off to the side. A soft
+   wrap adds no character, so a copied or selected command stays the same. */
+.enroll-command { background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 6px; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-2); margin: 8px 0; max-width: 980px; }
 .enroll-status { margin: 8px 0 0; }
 .enroll-status.is-ok { color: var(--success); }
 .enroll-status.is-warn { color: var(--warning); }
@@ -2256,6 +2261,12 @@ input[type="checkbox"] { accent-color: var(--text-primary); }
 .flag-ok { color: var(--success); border-color: var(--success); }
 /* IP quality per egress (ip_quality.js): the badge keeps its words on one line. */
 .flag.ipq { white-space: nowrap; cursor: help; }
+/* The badge is a disclosure's summary: inline in its line, and a tap opens the
+   explanation under it (a phone has no hover for the title). */
+.ipq-disc { display: inline; }
+.ipq-disc > summary { display: inline; list-style: none; }
+.ipq-disc > summary::-webkit-details-marker { display: none; }
+.ipq-why { display: block; margin-top: 4px; white-space: pre-line; font-size: var(--fs-2); color: var(--text-secondary); }
 .fleet-table .w-egress { margin-top: 2px; }
 .fleet-table .w-egress .flag { margin-left: 4px; }
 .ipq-modes { border: 0; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
@@ -2615,6 +2626,13 @@ body.gate { display: flex; flex-direction: column; }
   }
   #services-table-container .breakdown-table .instance-row .c-name { padding-left: 0; }
 }
+/* Give the explanation its own line before the action buttons squeeze it
+   down to a single character on small tablets. */
+@media (max-width: 900px) {
+  .attn-row { grid-template-columns: auto minmax(0, 1fr); padding-right: 0; }
+  .attn-why { grid-column: 1 / -1; }
+  .attn-actions { grid-column: 1 / -1; justify-content: flex-start; }
+}
 @media (max-width: 768px) {
   .topbar { flex-wrap: wrap; height: auto; padding: 0 12px; gap: 0 12px; }
   .topbar-brand { height: 40px; }
@@ -2641,9 +2659,7 @@ body.gate { display: flex; flex-direction: column; }
     grid-column: 1 / -1; flex-direction: row; align-items: baseline; justify-content: space-between; gap: 8px;
     margin-left: 0; padding: 6px 0; border-top: 1px solid var(--border-color); border-right: none; text-align: left;
   }
-  .attn-row { grid-template-columns: auto minmax(0, 1fr); padding-right: 0; }
-  .attn-why { grid-column: 1 / -1; }
-  .attn-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  #services-table-container .c-status .badge-external { white-space: normal; overflow-wrap: anywhere; }
   /* Phones drop the host-resources row of the stacked services and the image
      line; they stay on wider screens and on the Fleet page. */
   #services-table-container .breakdown-table tr { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name bal" "status chg" "pay act"; }

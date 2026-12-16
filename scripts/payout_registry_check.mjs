@@ -448,6 +448,31 @@ check('last year refreshes both date limits', fields.start.max === '2027-01-02' 
   check('the Retry button runs the receipts request again', Boolean(retry));
 }
 
+// F63: a balance-only row (credentials, nothing deployed) was listed under
+// "Deployed" while the Deployed count beside it said 0. Run the real
+// applyFilter() and see which table each row lands in.
+{
+  const nodes = {};
+  const node = id => (nodes[id] = nodes[id] || {id, value: '', innerHTML: '', textContent: '', hidden: false, open: false});
+  const applyFilter = new Function('document', 't', `
+    var _entries = arguments[2], _balances = {}, _receipts = {}, _findings = {}, _restOpenBeforeFilter = null;
+    ${src}; ${extract('renderTable')}; ${extract('applyFilter')}; return applyFilter;`);
+  const entries = [
+    {slug: 'honeygain', name: 'Honeygain', deployed: false, recorded: true, tracked_only: true, runs_on: []},
+    {slug: 'earnapp', name: 'EarnApp', deployed: true, recorded: true, tracked_only: false, runs_on: [{name: 'a', status: 'running', online: true}]},
+    {slug: 'repocket', name: 'Repocket', deployed: false, recorded: true, tracked_only: false, runs_on: []},
+    {slug: 'grass', name: 'Grass', deployed: false, recorded: false, tracked_only: false, runs_on: []},
+  ];
+  applyFilter({getElementById: node}, globalThis.t, entries)();
+  const top = node('payout-table-container').innerHTML;
+  const fold = node('payout-rest-container').innerHTML;
+  check('a deployed service leads', top.includes('data-slug="earnapp"'), top);
+  check('a recorded service no box runs stays up top, to be fixed', top.includes('data-slug="repocket"'), top);
+  check('a balance-only row is not listed under Deployed', !top.includes('data-slug="honeygain"'), top);
+  check('it is listed with the services not deployed', fold.includes('data-slug="honeygain"'), fold);
+  check('the fold counts it', node('payout-rest-count').textContent === '2', node('payout-rest-count').textContent);
+}
+
 if (failures) {
   console.error(`\n${failures} payout-registry render check(s) failed`);
   process.exit(1);

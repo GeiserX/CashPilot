@@ -56,7 +56,7 @@ const CP = (() => {
         const refusal = detail && typeof detail === 'object' ? detail : {};
         if (detail && typeof detail === 'object') detail = detail.message || JSON.stringify(detail);
         // The refusal's code and fields go with it, for a caller that offers a way out.
-        throw Object.assign(new Error(detail || t('app.api.error_status', { status: res.status })), { code: refusal.error, refusal });
+        throw Object.assign(new Error(detail || t('app.api.error_status', { status: res.status })), { code: refusal.error, refusal, status: res.status });
       }
       return data;
     } catch (err) {
@@ -162,7 +162,7 @@ const CP = (() => {
     return dlg;
   }
 
-  function showAsk({ text = '', title = '', ok, danger = false, typed = '' }) {
+  function showAsk({ text = '', title = '', ok, danger = false, typed = '', help }) {
     const dlg = _askDialogEl();
     const titleEl = dlg.querySelector('.ask-title');
     const textEl = dlg.querySelector('.ask-text');
@@ -176,6 +176,14 @@ const CP = (() => {
     titleEl.textContent = title;
     titleEl.hidden = !title;
     textEl.textContent = text;
+    if (help) {
+      const link = document.createElement('a');
+      link.href = help.href;
+      link.textContent = help.label;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      textEl.append('\n\n', link);
+    }
     dlg.setAttribute('aria-labelledby', title ? 'ask-dialog-title' : 'ask-dialog-text');
     if (title) dlg.setAttribute('aria-describedby', 'ask-dialog-text');
     else dlg.removeAttribute('aria-describedby');
@@ -542,7 +550,7 @@ const CP = (() => {
       if (!_ratesLoaded) await loadExchangeRates();
       if (revision !== topbarEarningsRevision) return;
       const data = await api('/api/earnings/summary', { cache: 'no-store' });
-      if (revision === topbarEarningsRevision && Number.isFinite(data?.total)) {
+      if (revision === topbarEarningsRevision && data?.has_readings !== false && Number.isFinite(data?.total)) {
         setTextContent('topbar-total', formatCurrency(data.total));
       }
     } catch (err) {
@@ -2297,8 +2305,10 @@ const CP = (() => {
       // (CashPilot-45k).
       setTextContent('active-services', data.active_services == null ? '\u2014' : data.active_services);
 
-      const nothingYet = document.getElementById('no-readings-note');
-      if (nothingYet) nothingYet.style.display = data.has_readings === false ? '' : 'none';
+      for (const id of ['no-readings-note', 'today-no-readings-note', 'month-no-readings-note']) {
+        const note = document.getElementById(id);
+        if (note) note.style.display = data.has_readings === false ? '' : 'none';
+      }
 
       // A balance keeps its last reading, so a collection that stopped still
       // shows a full total. Say when it was read, and warn once it is old.
@@ -2346,9 +2356,10 @@ const CP = (() => {
       // Update topbar
       setTextContent('topbar-total', money(displayTotal));
 
-      // Change indicators
+      // Change indicators. With no readings, today_change is 0.0 against a
+      // yesterday that was never measured: show no comparison, not "+0.0%".
       if (data.today_change !== undefined) {
-        setChangeIndicator('today-change', data.today_change);
+        setChangeIndicator('today-change', data.has_readings === false ? null : data.today_change);
       }
       if (data.month_change !== undefined) {
         setChangeIndicator('month-change', data.month_change);
@@ -2656,6 +2667,13 @@ const CP = (() => {
     return `<div class="inline-note inline-note-warn">${escapeHtml(text)} <a href="${globalThis.CP_BASE || ''}/fleet">${t('app.services.check_fleet')}</a></div>`;
   }
 
+  // "Click a row with several instances" only while such a row is listed:
+  // above an empty list it told people to click rows that were not there.
+  function syncServicesHint(services) {
+    const hint = document.getElementById('services-hint');
+    if (hint) hint.hidden = !(services || []).some(svc => (svc.instance_details || []).length > 1);
+  }
+
   async function loadServicesTable() {
     const container = document.getElementById('services-table-container');
     if (!container) return;
@@ -2696,6 +2714,7 @@ const CP = (() => {
       container.classList.toggle('no-gpu', workers !== null && !Object.values(_hostResources || {}).some(h => h.gpu && h.gpu.available === true));
       renderPlacement(services || [], workers);
       renderAttention(services || [], workers, seq);
+      syncServicesHint(services);
 
       if (!services || services.length === 0) {
         // The deployed list only includes workers marked online. An empty list
@@ -6478,6 +6497,16 @@ const CP = (() => {
         <div class="detail-label">${t('app.detail.payout')}</div>
         <div class="detail-value">${t('app.detail.payout_value', { methods: escapeHtml((svc.payment?.methods || []).join(', ') || t('app.detail.na')), min: escapeHtml(svc.payment?.minimum_payout || t('app.detail.na')) })}</div>
       </div>
+      ${svc.payment?.frequency ? `
+      <div class="detail-item">
+        <div class="detail-label">${t('app.detail.frequency')}</div>
+        <div class="detail-value">${escapeHtml(svc.payment.frequency)}</div>
+      </div>` : ''}
+      ${(svc.docker?.platforms || []).length ? `
+      <div class="detail-item">
+        <div class="detail-label">${t('app.detail.arch')}</div>
+        <div class="detail-value">${escapeHtml(svc.docker.platforms.join(', '))}</div>
+      </div>` : ''}
       ${svc.payout_verified ? `
       <div class="detail-item">
         <div class="detail-label">${t('service_detail.payout_verified_label')}</div>
@@ -7346,13 +7375,24 @@ const CP = (() => {
       }
     }
 
-    const parts = ['collectors', 'alerts', 'health', 'identities', 'key', 'earners', 'update', 'env', 'drafts'];
+    // A null read failed. A successful update read may have no release to
+    // compare against (for example when release checks are disabled).
+    const checks = {
+      collectors: t('settings.collection.title'), alerts: t('base.alerts'),
+      health: t('settings.health.title'), identities: t('settings.identities.title'),
+      key: t('settings.key.title'), earners: t('settings.earner_secrets.title'),
+      update: t('settings.about.title'), env: t('settings.env.title'), drafts: t('settings.index.import'),
+    };
+    const parts = Object.keys(checks);
+    const failures = parts.filter(p => s[p] === null).map(p => checks[p]);
     return {
       rows,
       fine,
       status,
       done: parts.every(p => s[p] !== undefined),
-      failed: parts.some(p => s[p] === null) || !!(up && (!up.info.known || !up.info.latest)),
+      failed: failures.length > 0,
+      failures,
+      releaseUnknown: !!(up && (!up.info.known || !up.info.latest)),
     };
   }
 
@@ -7395,7 +7435,8 @@ const CP = (() => {
       // "Nothing needs your attention" only once every check has answered and
       // none failed. A failed check is said even beside rows: they are not all.
       clear.hidden = !o.done || (!!o.rows.length && !o.failed);
-      clear.textContent = o.failed ? t('app.set.attn.partial') : t('app.set.attn.clear');
+      clear.textContent = o.failed ? t('app.set.attn.partial', { checks: joinAnd(o.failures) })
+        : o.releaseUnknown ? t('app.set.about.unknown') : t('app.set.attn.clear');
       clear.classList.toggle('attn-partial', !!o.failed);
     }
     const fine = document.getElementById('settings-attn-fine');
@@ -7408,7 +7449,8 @@ const CP = (() => {
       ? { text: t('app.set.idx.to_fix', { n: o.rows.length }), tone: 'warn' }
       : !o.done ? { text: '', tone: '' }
         : o.failed ? { text: t('app.set.idx.partial'), tone: 'warn' }
-          : { text: t('app.set.idx.nothing'), tone: 'ok' };
+          : o.releaseUnknown ? { text: t('app.set.about.unknown'), tone: '' }
+            : { text: t('app.set.idx.nothing'), tone: 'ok' };
     const all = { ...o.status, 'set-attention': attn };
     document.querySelectorAll('[data-idx-status]').forEach(el => {
       const st = all[el.dataset.idxStatus];
@@ -7859,9 +7901,22 @@ const CP = (() => {
     try {
       const view = await api('/api/notifications', { method: 'PUT', body });
       renderNotifications(view);
-      if (status) status.textContent = t('settings.notify.saved', { time: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) });
+      // The browser's clock, beside a schedule in the server's zone: name it.
+      if (status) status.textContent = t('settings.notify.saved', { time: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }) });
     } catch (err) {
-      if (status) status.textContent = t('settings.notify.save_failed', { error: err.message });
+      if (status) {
+        status.textContent = t('settings.notify.save_failed', { error: err.message });
+        // The session ended. Signing in on this page would reload it and drop
+        // the draft, so the sign-in opens in a new tab and Save here retries.
+        if (err.status === 401) {
+          const link = document.createElement('a');
+          link.href = `${globalThis.CP_BASE || ''}/login`;
+          link.target = '_blank';
+          link.rel = 'noopener';
+          link.textContent = t('settings.notify.sign_in_again');
+          status.append(' ', link);
+        }
+      }
     } finally {
       if (box) box.inert = false;
       if (saveBtn) saveBtn.disabled = false;
@@ -8797,7 +8852,10 @@ const CP = (() => {
     const container = document.getElementById('update-card-container');
     if (!container) return;
     const current = info.current_display || info.current || 'dev';
-    const latest = (info.known && info.latest) ? `v${String(info.latest).replace(/^v/, '')}` : null;
+    const fetched = info.latest ? `v${String(info.latest).replace(/^v/, '')}` : null;
+    // known is false for a build it cannot compare (dev): the fetched tag is
+    // still shown, but only a known one may say "newest" or "behind".
+    const latest = info.known ? fetched : null;
     const cell = (label, value) => `<div><div class="about-k">${escapeHtml(label)}</div><div class="about-v">${escapeHtml(value)}</div></div>`;
     let html = '';
     if ((onlineWorkers || []).length > 1) {
@@ -8810,7 +8868,7 @@ const CP = (() => {
         <select id="update-worker-select" class="form-input form-input-select">${options}</select>
       </div></div>`;
     }
-    html += `<div class="about-grid">${cell(t('app.update.running'), current)}${cell(t('app.update.latest'), latest || t('app.update.latest_unknown'))}${
+    html += `<div class="about-grid">${cell(t('app.update.running'), current)}${cell(t('app.update.latest'), fetched || t('app.update.latest_unknown'))}${
       info.worker_image ? cell(t('app.update.worker_image'), info.worker_image) : ''}${
       info.ui_image ? cell(t('app.update.ui_image'), info.ui_image) : ''}</div>`;
     // The proxy's policy lives in the compose file, which no image update
@@ -9044,8 +9102,13 @@ const CP = (() => {
   // open while the collector is not set up; Save sends only its own fields.
   function collectorHtml(col, config, state) {
     const secrets = config._secrets || {};
+    // An imported login waits for a deploy or a Save here: not "Configured",
+    // since no provider has been asked yet (database.IMPORT_WAITING_PREFIX).
+    const waiting = !!col.waiting && state === 'configured';
     const statusBadge = state === 'partial'
       ? `<span class="badge badge-warning" title="${t('app.coll.incomplete_title')}">${t('app.coll.incomplete')}</span>`
+      : waiting
+      ? `<span class="badge badge-warning">${t('app.coll.waiting')}</span>`
       : state === 'configured'
       ? `<span class="badge badge-deployed">${t('app.coll.configured')}</span>`
       : `<span class="badge badge-category">${t('app.coll.not_configured')}</span>`;
@@ -9083,6 +9146,7 @@ const CP = (() => {
           ${col.hint ? `<details class="mini-disc hint-disc" id="collector-hint-${escapeHtml(col.slug)}"${hintOpen}><summary>${t('app.set.coll.hint')}</summary>
             <div class="form-hint collector-hint">${sanitizeHint(col.hint)}</div></details>` : ''}
           ${fields}
+          ${waiting ? `<p class="form-hint coll-waiting">${t('app.coll.waiting_note', { name: escapeHtml(col.name) })}</p>` : ''}
           <div class="coll-foot">
             <button class="btn btn-primary btn-sm" data-action="saveCollectorCredentials" data-a1="${escapeHtml(col.slug)}">${t('app.set.coll.save', { name: escapeHtml(col.name) })}</button>
             ${clearBtn}
@@ -9246,8 +9310,14 @@ const CP = (() => {
     _collectorSaved.clear();
   }
 
-  async function loadCollectors() {
+  // { alerts: true } after a clear: the server dropped that login's alerts, so
+  // the bell and the overview read them now, not at the next poll a minute
+  // later. The alert read shares the health read and, sent after any poll on
+  // its way, is never drawn over by that poll's older answer.
+  async function loadCollectors(opts = {}) {
     const read = ++_collectorReads;
+    const health = opts.alerts ? loadCredentialHealth() : null;
+    if (health) loadCollectorAlerts({ health });
     try {
       const [config, meta] = await Promise.all([
         api('/api/config'),
@@ -9255,7 +9325,7 @@ const CP = (() => {
       ]);
       if (read !== _collectorReads) return;
       drawCollectors(meta, config);
-      loadCredentialHealth();
+      if (!health) loadCredentialHealth();
     } catch (err) {
       if (read !== _collectorReads) return;
       // Keep the cards as they are; the save itself already went through. The
@@ -9342,7 +9412,7 @@ const CP = (() => {
       // The caller used to close the modal in a second inline call; folded in
       // here so the button declares one action rather than two.
       closeModal('cred-modal');
-      if (document.getElementById('collectors-container')) loadCollectors();
+      if (document.getElementById('collectors-container')) loadCollectors({ alerts: true });
       else loadSettings();
       // A cleared account sign-in (referral.account_fields) can take a node
       // out of use: the panels on screen drop its account links now.
@@ -9912,6 +9982,8 @@ const CP = (() => {
       renderStaleRateNotice();
       const topbarSelect = document.getElementById('topbar-currency');
       if (topbarSelect) topbarSelect.value = select.value;
+      // The header total was drawn in the old currency; nothing else redraws it here.
+      loadTopbarEarnings();
     });
   }
 
@@ -9990,6 +10062,12 @@ const CP = (() => {
         dropdown.classList.remove('open');
       }
     });
+    // Escape closes the menu too, and gives the focus back to its button.
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !dropdown.classList.contains('open')) return;
+      dropdown.classList.remove('open');
+      if (dropdown.contains(document.activeElement) || document.activeElement === toggle) toggle.focus();
+    });
   }
 
   async function initTopbarCurrency() {
@@ -10029,6 +10107,9 @@ const CP = (() => {
         loadServicesTable();
         loadUsagePanel();
         refreshPayoutQueueCurrency();
+      } else {
+        // loadDashboardStats redraws the header total; other pages must ask.
+        loadTopbarEarnings();
       }
       // The catalog's estimates are drawn in the display currency too.
       if (document.body.dataset.page === 'catalog') filterCatalog();

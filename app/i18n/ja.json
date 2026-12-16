@@ -1107,6 +1107,22 @@
     "text": "バックアップの作成時に使ったパスフレーズを入力してください。",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "管理者 API キー",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "セッションなしで API にアクセスするための Bearer トークン。所有者の権限を与えます",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "読み取り専用 API キー",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "レポート専用の Bearer トークン。一部の読み取り専用エンドポイントで使えます",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "コンテナ ID または 'none' が必要です。",
     "source": "aad676738705"
@@ -1438,6 +1454,10 @@
   "api.pick_months_you_heat": {
     "text": "暖房を使う月を選んでください。",
     "source": "a345dbafb09c"
+  },
+  "api.power_currency_invalid": {
+    "text": "「{value}」は CashPilotClub が換算できる通貨ではありません。EUR、USD、GBP のような 3 文字の通貨コードを入力してください。",
+    "source": "7cc986b9b41b"
   },
   "api.proxied_copy_stopped": {
     "text": "プロキシ経由のコピーは停止しています。",
@@ -1996,12 +2016,12 @@
     "source": "5509dc678c23"
   },
   "app.attn.clear": {
-    "text": "対応が必要なものはありません。",
-    "source": "40a7b35b9aae"
+    "text": "サービスのアラートや保留中の支払いはありません。",
+    "source": "f09f1d275f75"
   },
   "app.attn.clear_boxes": {
-    "text": "対応が必要なものはありません。{total} 台中 {online} 台のマシンが報告しています。",
-    "source": "f2eb6922b73e"
+    "text": "サービスのアラートや保留中の支払いはありません。{total} 台中 {online} 台のマシンが報告しています。",
+    "source": "49c2e50e8d5b"
   },
   "app.attn.contact": {
     "text": "{name} に問い合わせる",
@@ -2751,6 +2771,14 @@
     "text": "収集を開始しました",
     "source": "9e734981a23c"
   },
+  "app.coll.waiting": {
+    "text": "インポート済み・待機中",
+    "source": "d2e755e2d6e0"
+  },
+  "app.coll.waiting_note": {
+    "text": "インポートしたログインで、まだ確認されていません。{name} をデプロイするか、ここで保存を押すと収集が始まります。",
+    "source": "b0afd184d7a1"
+  },
   "app.copied": {
     "text": "コピーしました",
     "source": "8d525e5f158b"
@@ -3179,6 +3207,10 @@
     "text": "ワーカー {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "CPU アーキテクチャ",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "カテゴリー",
     "source": "292c06f0045a"
@@ -3198,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "利用可能なすべてのワーカーにすでにあります。",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "支払い時期",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "サービスを読み込めませんでした: {error}",
@@ -4280,8 +4316,8 @@
     "source": "a7e7e2f59b12"
   },
   "app.place.external": {
-    "text": "フリートの外で動作 (アプリまたはブラウザー)",
-    "source": "0a99252807ba"
+    "text": "残高の追跡のみ。CashPilotClub は実行していないため、どこで動作しているかは不明です",
+    "source": "4f4736296b3a"
   },
   "app.place.no_workers": {
     "text": "ワーカーを読み取れなかったため、配置は不明です。",
@@ -4676,8 +4712,8 @@
     "source": "b544f3ca49f7"
   },
   "app.row.app_browser": {
-    "text": "アプリ / ブラウザー",
-    "source": "c20ff1163b70"
+    "text": "CashPilotClub ではデプロイしていません",
+    "source": "9d94632672d0"
   },
   "app.row.avg_title": {
     "text": "{n, plural, other {# 個のインスタンス}}の平均",
@@ -5080,8 +5116,8 @@
     "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
-    "text": "一部のチェックを読み込めませんでした。ページを再読み込みして、もう一度お試しください。",
-    "source": "d10c7e6d8f1a"
+    "text": "一部のチェックを読み込めませんでした（{checks}）。ページを再読み込みして、もう一度お試しください。",
+    "source": "513d85db627e"
   },
   "app.set.attn.run_failed": {
     "text": "前回の収集の実行に失敗しました",
@@ -5288,8 +5324,8 @@
     "source": "85fc46c17cd7"
   },
   "app.status.external": {
-    "text": "外部",
-    "source": "68c114ea9c8c"
+    "text": "追跡のみ",
+    "source": "8ff623207746"
   },
   "app.status.missing": {
     "text": "不在",
@@ -5951,6 +5987,10 @@
     "text": "このインスタンスにはすでにアカウントがあります。ログインしてください。",
     "source": "5bed05ff7aae"
   },
+  "auth.error.locked": {
+    "text": "サインインの試行回数が多すぎます。{minutes, plural, other {# 分}}待ってから、もう一度お試しください。",
+    "source": "6a34dfacb320"
+  },
   "auth.error.login": {
     "text": "ユーザー名またはパスワードが正しくありません",
     "source": "87703d685945"
@@ -5984,8 +6024,8 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "CashPilotClub にはメールによるリセット機能はありません。サーバーを運用している人が、CashPilotClub UI コンテナのコンソールからリセットできます。<code>python -m app.users list</code> でアカウントを表示し、<code>python -m app.users reset-password USERNAME</code> で新しいパスワードを設定します。サービス、収益、保存済みの認証情報には影響しません。データボリュームは削除しないでください。削除すると保存済みの認証情報が消えます。詳しい手順: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "08c4d8b21265"
+    "text": "CONTAINER は UI コンテナ名（Compose では <code>cashpilot-ui</code>）、USERNAME はユーザー名に置き換えてください。<br><strong>UI コンテナのコンソール</strong><br><code>python -m app.users list</code><br><code>python -m app.users reset-password USERNAME</code><br><strong>Docker ホスト</strong><br><code>docker exec -it CONTAINER python -m app.users list</code><br><code>docker exec -it CONTAINER python -m app.users reset-password USERNAME</code><br>データボリュームを削除すると、保存済みの認証情報が消えます。<br><a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">詳しい手順</a>",
+    "source": "b60ddc2407ec"
   },
   "auth.have_account_html": {
     "text": "アカウントをお持ちですか? <a href=\"{base}/login\">サインイン</a>",
@@ -6154,6 +6194,10 @@
   "base.pw.new_ph": {
     "text": "10 文字以上",
     "source": "4a33faf87790"
+  },
+  "base.pw.sessions_note": {
+    "text": "パスワードを変更しても、ここではログイン状態が続きます。このアカウントの他のセッションはすべてログアウトされます。",
+    "source": "f257bd89536a"
   },
   "base.role.owner": {
     "text": "オーナー",
@@ -6951,6 +6995,10 @@
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} は CashPilotClub が認識しているプロバイダーではありません。{providers} のいずれかに設定するか、削除してサインイン時の CAPTCHA をオフにしてください。",
     "source": "c32a7252ecde"
   },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER は {name} ですが、{vars} はドキュメントの例のままで、本物のキーではありません。{n, plural, =1 {これを} other {これらを}} CAPTCHA プロバイダーから受け取ったキーに設定するか、CASHPILOT_CAPTCHA_PROVIDER を削除してサインイン時の CAPTCHA をオフにしてください。",
+    "source": "9d9a0ab03c36"
+  },
   "err.catalog.not_ipv4_address": {
     "text": "{address} は IPv4 アドレスではありません",
     "source": "c4d80d144aa2"
@@ -7150,6 +7198,10 @@
   "err.importers_parse.not_valid_json": {
     "text": "{name} は有効な JSON ではありません。",
     "source": "98e585ac2c49"
+  },
+  "err.importers_parse.not_valid_json_at": {
+    "text": "{name} は {line} 行目、{column} 列目で有効な JSON ではありません。ファイルが途中で切れている可能性があります。以前のツールからファイル全体をもう一度コピーし、再度チェックしてください。",
+    "source": "639912c2854f"
   },
   "err.importers_parse.these_files_come_different_tools": {
     "text": "これらのファイルは別々のツールのものです。一度に 1 つのツールずつインポートしてください。",
@@ -8952,8 +9004,8 @@
     "source": "8524d85ef52d"
   },
   "fleet.costs.help": {
-    "text": "請求書に記載されている料金単価です。以下の数値は USD に換算されます。",
-    "source": "cb6d9ae5bb2c"
+    "text": "請求書に記載されている料金単価を入力してください。月額は為替レートが取得できれば表示通貨で、取得できなければ USD で表示されます。kWh あたりの価格は料金単価の通貨のままです。",
+    "source": "2761067d0e08"
   },
   "fleet.costs.load_failed": {
     "text": "稼働コストを読み込めませんでした。次回の更新で数値が戻ります。",
@@ -10395,6 +10447,10 @@
     "text": "ID: {id}",
     "source": "ef9f142780c6"
   },
+  "fleet.remove.uninstall": {
+    "text": "このマシンを完全に削除するには、そのマシンでワーカーをアンインストールしてください。",
+    "source": "4fa18d6d4221"
+  },
   "fleet.row.activity": {
     "text": "アクティビティ",
     "source": "38da1505ca83"
@@ -10932,8 +10988,8 @@
     "source": "befddff2cf06"
   },
   "import.extra.will_set": {
-    "text": "収益の追跡にもこのログインが使われます",
-    "source": "98addf78a73d"
+    "text": "収益のログインを保存しました。このサービスをデプロイするか、設定でログインを保存すると収集が始まります",
+    "source": "da20ec3f860a"
   },
   "import.field.imported": {
     "text": "インポート済み",
@@ -10968,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "{slug} のインポートした設定を破棄しますか? 実行中のコンテナには影響しません。",
-    "source": "0f1dd6a34618"
+    "text": "{slug} のインポートした設定を破棄しますか? 実行中のコンテナには影響しません。同じファイルをもう一度インポートすると元に戻ります。",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "{slug} のインポートした設定を破棄しました。元に戻すには、同じファイルをもう一度インポートしてください。",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "これらのファイルには、CashPilotClub が引き継げるサービスの設定がありません。",
@@ -11652,8 +11712,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "{name} の先月の収益は {gross} でした。{missing, select, price {あなたの電気料金} other {このマシンの消費電力}}がわからないと、CashPilotClub はそれで電気代をまかなえるかどうかを判断できません。推測するのは、何も言わないより悪いことです。",
-    "source": "e078c9d7e526"
+    "text": "{name} の先月の収益は {gross} でした。{missing, select, price {あなたの電気料金} rate {料金の通貨の為替レート} other {このマシンの消費電力}}がわからないと、CashPilotClub はそれで電気代をまかなえるかどうかを判断できません。推測するのは、何も言わないより悪いことです。",
+    "source": "5a47dac2f757"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "{name} は過去 30 日間に測定できる収益がなかったため、電気料金がいくらであっても損失になります。",
@@ -11724,8 +11784,8 @@
     "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "{name} の収益は月約 {gross} で、これに対してレンタル料は {rent} です。{missing, select, price {お使いの電気料金} other {このマシンの消費電力}}がわからないため、CashPilotClub は電気代を加算できません。{losing, select, yes {レンタル料だけで、すでに収益より月 {net} 多くかかっています。} other {そのため、このマシンが元を取れているかはまだ判断できません。}}",
-    "source": "65efc8d21ee9"
+    "text": "{name} の収益は月約 {gross} で、これに対してレンタル料は {rent} です。{missing, select, price {お使いの電気料金} rate {料金の通貨の為替レート} other {このマシンの消費電力}}がわからないため、CashPilotClub は電気代を加算できません。{losing, select, yes {レンタル料だけで、すでに収益より月 {net} 多くかかっています。} other {そのため、このマシンが元を取れているかはまだ判断できません。}}",
+    "source": "180ad875d729"
   },
   "mapping.after": {
     "text": "変更後",
@@ -12080,16 +12140,16 @@
     "source": "0e2226b5235f"
   },
   "onboarding.step1.aria": {
-    "text": "ステップ 1/3",
-    "source": "a56fdaed4612"
+    "text": "ステップ 1/4",
+    "source": "6f4ab0462d38"
   },
   "onboarding.step2.aria": {
-    "text": "ステップ 2/3",
-    "source": "a239df1b9493"
+    "text": "ステップ 2/4",
+    "source": "4c890b2ae510"
   },
   "onboarding.step3.aria": {
-    "text": "ステップ 3/3",
-    "source": "6ebbc7b1007b"
+    "text": "ステップ 3/4",
+    "source": "44f9ccfb9dc2"
   },
   "onboarding.step4.aria": {
     "text": "ステップ 4 / 4",
@@ -12418,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: 支払い (現金主義)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "このファイルには、この期間に確認済みの支払いごとに 1 行が入ります。確認済みの支払いがない場合は、列名だけになります。",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "除外: {months} (まだ終わっていません)。",
@@ -12984,8 +13048,8 @@
     "source": "08ca6684aa69"
   },
   "secure_vm.no_kvm": {
-    "text": "このホストには KVM がないため、Secure VM を実行できません。gVisor と LAN フェンスは、ここでも引き続き機能します。",
-    "source": "858c23823fbd"
+    "text": "このホストには KVM がないため、Secure VM を実行できません。gVisor と LAN フェンスには KVM は不要です。",
+    "source": "2c11f198e86c"
   },
   "secure_vm.remove": {
     "text": "Secure VM を削除",
@@ -13758,6 +13822,10 @@
   "settings.notify.saved": {
     "text": "{time} に保存しました。すでに有効です。",
     "source": "e27abfcdf60f"
+  },
+  "settings.notify.sign_in_again": {
+    "text": "新しいタブで再度ログインしてから、ここで保存してください。変更内容は保持されます。",
+    "source": "03459fd52b9d"
   },
   "settings.notify.start_from": {
     "text": "ベースにする設定",

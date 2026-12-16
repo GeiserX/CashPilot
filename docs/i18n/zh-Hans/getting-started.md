@@ -214,7 +214,7 @@ compose 文件以及它们旁边的 `.env`（或你通过
 
 要换到更新的系列，请修改两个标签：先在 UI 主机上改，再在
 每台工作节点主机上改。请先阅读
-[UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md)，
+[UPGRADING.md](upgrading.md)，
 因为像 3.0 这样的主版本有自己的步骤。
 
 ### 自动更新（可选） { #automating-updates-optional }

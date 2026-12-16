@@ -1107,6 +1107,22 @@
     "text": "ป้อนวลีรหัสผ่านที่ใช้ตอนสร้างข้อมูลสำรอง",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "คีย์ API ของผู้ดูแล",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "โทเค็น Bearer สำหรับเข้าถึง API โดยไม่ต้องมีเซสชัน ให้สิทธิ์ของเจ้าของ",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "คีย์ API แบบอ่านอย่างเดียว",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "โทเค็น Bearer สำหรับการรายงานเท่านั้น ใช้กับเอนด์พอยต์แบบอ่านอย่างเดียวบางรายการ",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "ต้องเป็น ID คอนเทนเนอร์หรือ 'none'",
     "source": "aad676738705"
@@ -1438,6 +1454,10 @@
   "api.pick_months_you_heat": {
     "text": "เลือกเดือนที่ใช้เครื่องทำความร้อน",
     "source": "a345dbafb09c"
+  },
+  "api.power_currency_invalid": {
+    "text": "\"{value}\" ไม่ใช่สกุลเงินที่ CashPilotClub แปลงได้ พิมพ์รหัสสามตัวอักษรของสกุลเงินนั้น เช่น EUR, USD หรือ GBP",
+    "source": "7cc986b9b41b"
   },
   "api.proxied_copy_stopped": {
     "text": "สำเนาผ่านพร็อกซีหยุดอยู่",
@@ -1996,12 +2016,12 @@
     "source": "5509dc678c23"
   },
   "app.attn.clear": {
-    "text": "ไม่มีอะไรต้องจัดการ",
-    "source": "40a7b35b9aae"
+    "text": "ไม่มีการแจ้งเตือนบริการหรือการจ่ายเงินที่รอดำเนินการ",
+    "source": "f09f1d275f75"
   },
   "app.attn.clear_boxes": {
-    "text": "ไม่มีอะไรต้องจัดการ เครื่องรายงานอยู่ {online} จาก {total} เครื่อง",
-    "source": "f2eb6922b73e"
+    "text": "ไม่มีการแจ้งเตือนบริการหรือการจ่ายเงินที่รอดำเนินการ เครื่องรายงานอยู่ {online} จาก {total} เครื่อง",
+    "source": "49c2e50e8d5b"
   },
   "app.attn.contact": {
     "text": "ติดต่อ {name}",
@@ -2751,6 +2771,14 @@
     "text": "สั่งเก็บข้อมูลแล้ว",
     "source": "9e734981a23c"
   },
+  "app.coll.waiting": {
+    "text": "นำเข้าแล้ว รออยู่",
+    "source": "d2e755e2d6e0"
+  },
+  "app.coll.waiting_note": {
+    "text": "การเข้าสู่ระบบที่นำเข้า ยังไม่ได้ตรวจสอบ การเก็บข้อมูลจะเริ่มเมื่อคุณติดตั้งใช้งาน {name} หรือกดบันทึกที่นี่",
+    "source": "b0afd184d7a1"
+  },
   "app.copied": {
     "text": "คัดลอกแล้ว",
     "source": "8d525e5f158b"
@@ -3179,6 +3207,10 @@
     "text": "เวิร์กเกอร์ {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "สถาปัตยกรรม CPU",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "หมวดหมู่",
     "source": "292c06f0045a"
@@ -3198,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "มีอยู่บนเวิร์กเกอร์ทุกตัวที่ใช้ได้แล้ว",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "การจ่ายเงิน",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "โหลดบริการไม่ได้: {error}",
@@ -4280,8 +4316,8 @@
     "source": "a7e7e2f59b12"
   },
   "app.place.external": {
-    "text": "ทำงานนอกกลุ่มเครื่อง (แอปหรือเบราว์เซอร์)",
-    "source": "0a99252807ba"
+    "text": "ติดตามเฉพาะยอดคงเหลือ CashPilotClub ไม่ได้รันบริการนี้ จึงไม่ทราบว่ารันอยู่ที่ใด",
+    "source": "4f4736296b3a"
   },
   "app.place.no_workers": {
     "text": "อ่านข้อมูลเวิร์กเกอร์ไม่ได้ จึงไม่ทราบตำแหน่งการวาง",
@@ -4676,8 +4712,8 @@
     "source": "b544f3ca49f7"
   },
   "app.row.app_browser": {
-    "text": "แอป / เบราว์เซอร์",
-    "source": "c20ff1163b70"
+    "text": "CashPilotClub ไม่ได้ติดตั้งใช้งาน",
+    "source": "9d94632672d0"
   },
   "app.row.avg_title": {
     "text": "ค่าเฉลี่ยจาก {n, plural, other {# อินสแตนซ์}}",
@@ -5080,8 +5116,8 @@
     "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
-    "text": "การตรวจสอบบางรายการโหลดไม่สำเร็จ โหลดหน้านี้ใหม่เพื่อลองอีกครั้ง",
-    "source": "d10c7e6d8f1a"
+    "text": "โหลดการตรวจสอบบางรายการไม่ได้ ({checks}) โหลดหน้านี้ใหม่เพื่อลองอีกครั้ง",
+    "source": "513d85db627e"
   },
   "app.set.attn.run_failed": {
     "text": "การเก็บข้อมูลรอบล่าสุดล้มเหลว",
@@ -5288,8 +5324,8 @@
     "source": "85fc46c17cd7"
   },
   "app.status.external": {
-    "text": "ภายนอก",
-    "source": "68c114ea9c8c"
+    "text": "ติดตามเท่านั้น",
+    "source": "8ff623207746"
   },
   "app.status.missing": {
     "text": "หายไป",
@@ -5951,6 +5987,10 @@
     "text": "มีบัญชีในอินสแตนซ์นี้อยู่แล้ว โปรดเข้าสู่ระบบ",
     "source": "5bed05ff7aae"
   },
+  "auth.error.locked": {
+    "text": "พยายามลงชื่อเข้าใช้หลายครั้งเกินไป รอ {minutes, plural, other {# นาที}} แล้วลองอีกครั้ง",
+    "source": "6a34dfacb320"
+  },
   "auth.error.login": {
     "text": "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง",
     "source": "87703d685945"
@@ -5984,8 +6024,8 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "CashPilotClub ไม่มีการรีเซ็ตทางอีเมล ผู้ที่ดูแลเซิร์ฟเวอร์รีเซ็ตได้จากคอนโซลของคอนเทนเนอร์ CashPilotClub UI: <code>python -m app.users list</code> แสดงรายการบัญชี จากนั้น <code>python -m app.users reset-password USERNAME</code> จะตั้งรหัสผ่านใหม่ บริการ รายได้ และข้อมูลรับรองที่บันทึกไว้ของคุณจะไม่ได้รับผลกระทบ อย่าลบวอลุ่มข้อมูล เพราะจะลบข้อมูลรับรองที่บันทึกไว้ของคุณ ขั้นตอนทั้งหมด: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "08c4d8b21265"
+    "text": "แทนที่ CONTAINER ด้วยชื่อคอนเทนเนอร์ UI (<code>cashpilot-ui</code> สำหรับ Compose) และ USERNAME ด้วยชื่อผู้ใช้ของคุณ<br><strong>คอนโซลของคอนเทนเนอร์ UI</strong><br><code>python -m app.users list</code><br><code>python -m app.users reset-password USERNAME</code><br><strong>โฮสต์ Docker</strong><br><code>docker exec -it CONTAINER python -m app.users list</code><br><code>docker exec -it CONTAINER python -m app.users reset-password USERNAME</code><br>อย่าลบวอลุ่มข้อมูล เพราะข้อมูลรับรองที่บันทึกไว้จะหายไป<br><a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">ขั้นตอนทั้งหมด</a>",
+    "source": "b60ddc2407ec"
   },
   "auth.have_account_html": {
     "text": "มีบัญชีอยู่แล้ว? <a href=\"{base}/login\">ลงชื่อเข้าใช้</a>",
@@ -6154,6 +6194,10 @@
   "base.pw.new_ph": {
     "text": "อย่างน้อย 10 อักขระ",
     "source": "4a33faf87790"
+  },
+  "base.pw.sessions_note": {
+    "text": "เมื่อเปลี่ยนรหัสผ่าน คุณจะยังอยู่ในระบบที่นี่ แต่เซสชันอื่นทั้งหมดของบัญชีนี้จะสิ้นสุดลง",
+    "source": "f257bd89536a"
   },
   "base.role.owner": {
     "text": "เจ้าของ",
@@ -6951,6 +6995,10 @@
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} ไม่ใช่ผู้ให้บริการที่ CashPilotClub รู้จัก โปรดตั้งค่าเป็นหนึ่งใน {providers} หรือลบออกเพื่อปิด CAPTCHA ตอนลงชื่อเข้าใช้",
     "source": "c32a7252ecde"
   },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER เป็น {name} แต่ {vars} ยังเป็นค่าตัวอย่างจากเอกสาร ไม่ใช่คีย์จริง โปรดตั้งค่า{n, plural, =1 {ตัวแปรนี้} other {ตัวแปรเหล่านี้}}เป็นคีย์ที่ได้จากผู้ให้บริการ CAPTCHA หรือลบ CASHPILOT_CAPTCHA_PROVIDER ออกเพื่อปิด CAPTCHA ตอนลงชื่อเข้าใช้",
+    "source": "9d9a0ab03c36"
+  },
   "err.catalog.not_ipv4_address": {
     "text": "{address} ไม่ใช่ที่อยู่ IPv4",
     "source": "c4d80d144aa2"
@@ -7150,6 +7198,10 @@
   "err.importers_parse.not_valid_json": {
     "text": "{name} ไม่ใช่ JSON ที่ถูกต้อง",
     "source": "98e585ac2c49"
+  },
+  "err.importers_parse.not_valid_json_at": {
+    "text": "{name} ไม่ใช่ JSON ที่ถูกต้องที่บรรทัด {line} คอลัมน์ {column} ไฟล์อาจถูกตัด: คัดลอกไฟล์ทั้งหมดจากเครื่องมือเดิมอีกครั้ง แล้วตรวจสอบอีกครั้ง",
+    "source": "639912c2854f"
   },
   "err.importers_parse.these_files_come_different_tools": {
     "text": "ไฟล์เหล่านี้มาจากเครื่องมือต่างกัน โปรดนำเข้าทีละเครื่องมือ",
@@ -8952,8 +9004,8 @@
     "source": "8524d85ef52d"
   },
   "fleet.costs.help": {
-    "text": "อัตราค่าไฟของคุณตามที่ปรากฏในใบแจ้งหนี้ ตัวเลขด้านล่างแปลงเป็น USD",
-    "source": "cb6d9ae5bb2c"
+    "text": "ป้อนอัตราค่าไฟตามที่ปรากฏในใบแจ้งหนี้ จำนวนเงินรายเดือนจะใช้สกุลเงินที่คุณเลือกแสดงเมื่อมีอัตราแลกเปลี่ยน มิฉะนั้นจะใช้ USD ราคาต่อ kWh ยังคงเป็นสกุลเงินของอัตราค่าไฟ",
+    "source": "2761067d0e08"
   },
   "fleet.costs.load_failed": {
     "text": "โหลดค่าใช้จ่ายในการทำงานไม่ได้ ตัวเลขจะกลับมาในการรีเฟรชครั้งถัดไป",
@@ -10395,6 +10447,10 @@
     "text": "Id: {id}",
     "source": "ef9f142780c6"
   },
+  "fleet.remove.uninstall": {
+    "text": "หากต้องการนำเครื่องนี้ออกถาวร ให้ถอนการติดตั้งเวิร์กเกอร์บนเครื่องนั้น",
+    "source": "4fa18d6d4221"
+  },
   "fleet.row.activity": {
     "text": "กิจกรรม",
     "source": "38da1505ca83"
@@ -10932,8 +10988,8 @@
     "source": "befddff2cf06"
   },
   "import.extra.will_set": {
-    "text": "การติดตามรายได้จะใช้ข้อมูลเข้าสู่ระบบนี้ด้วย",
-    "source": "98addf78a73d"
+    "text": "บันทึกการเข้าสู่ระบบสำหรับรายได้แล้ว การเก็บข้อมูลจะเริ่มเมื่อคุณติดตั้งใช้งานบริการนี้หรือบันทึกการเข้าสู่ระบบในการตั้งค่า",
+    "source": "da20ec3f860a"
   },
   "import.field.imported": {
     "text": "นำเข้าแล้ว",
@@ -10968,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "ลืมการตั้งค่าที่นำเข้าสำหรับ {slug} หรือไม่? คอนเทนเนอร์ที่กำลังทำงานจะไม่ได้รับผลกระทบ",
-    "source": "0f1dd6a34618"
+    "text": "ลืมการตั้งค่าที่นำเข้าสำหรับ {slug} หรือไม่? คอนเทนเนอร์ที่กำลังทำงานจะไม่ได้รับผลกระทบ นำเข้าไฟล์เดิมอีกครั้งเพื่อเรียกคืน",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "ลืมการตั้งค่าที่นำเข้าสำหรับ {slug} แล้ว นำเข้าไฟล์เดิมอีกครั้งเพื่อเรียกคืน",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "ไฟล์เหล่านี้ไม่ได้ตั้งค่าบริการใดที่ CashPilotClub นำมาได้",
@@ -11652,8 +11712,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "{name} สร้างรายได้ {gross} เมื่อเดือนที่แล้ว หากไม่มี{missing, select, price {ราคาค่าไฟของคุณ} other {กำลังไฟที่เครื่องนี้ใช้}} CashPilotClub ก็บอกไม่ได้ว่ารายได้นั้นคุ้มค่าไฟหรือไม่ และการเดาจะแย่กว่าการไม่บอก",
-    "source": "e078c9d7e526"
+    "text": "{name} สร้างรายได้ {gross} เมื่อเดือนที่แล้ว หากไม่มี{missing, select, price {ราคาค่าไฟของคุณ} rate {อัตราแลกเปลี่ยนของสกุลเงินค่าไฟ} other {กำลังไฟที่เครื่องนี้ใช้}} CashPilotClub ก็บอกไม่ได้ว่ารายได้นั้นคุ้มค่าไฟหรือไม่ และการเดาจะแย่กว่าการไม่บอก",
+    "source": "5a47dac2f757"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "{name} ไม่ได้สร้างรายได้ที่วัดได้เลยในช่วง 30 วันที่ผ่านมา จึงขาดทุนไม่ว่าค่าไฟจะราคาเท่าใด",
@@ -11724,8 +11784,8 @@
     "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "{name} มีรายได้ประมาณ {gross} ต่อเดือน เทียบกับค่าเช่า {rent} หากไม่มี{missing, select, price {ราคาค่าไฟ} other {ข้อมูลการใช้ไฟของเครื่องนี้}} CashPilotClub จะรวมค่าไฟเข้าไปไม่ได้ {losing, select, yes {ค่าเช่าอย่างเดียวก็สูงกว่ารายได้อยู่แล้ว {net} ต่อเดือน} other {จึงยังบอกไม่ได้ว่าเครื่องนี้คุ้มค่าใช้จ่ายหรือไม่}}",
-    "source": "65efc8d21ee9"
+    "text": "{name} มีรายได้ประมาณ {gross} ต่อเดือน เทียบกับค่าเช่า {rent} หากไม่มี{missing, select, price {ราคาค่าไฟ} rate {อัตราแลกเปลี่ยนของสกุลเงินค่าไฟ} other {ข้อมูลการใช้ไฟของเครื่องนี้}} CashPilotClub จะรวมค่าไฟเข้าไปไม่ได้ {losing, select, yes {ค่าเช่าอย่างเดียวก็สูงกว่ารายได้อยู่แล้ว {net} ต่อเดือน} other {จึงยังบอกไม่ได้ว่าเครื่องนี้คุ้มค่าใช้จ่ายหรือไม่}}",
+    "source": "180ad875d729"
   },
   "mapping.after": {
     "text": "หลัง",
@@ -12080,16 +12140,16 @@
     "source": "0e2226b5235f"
   },
   "onboarding.step1.aria": {
-    "text": "ขั้นตอนที่ 1 จาก 3",
-    "source": "a56fdaed4612"
+    "text": "ขั้นตอนที่ 1 จาก 4",
+    "source": "6f4ab0462d38"
   },
   "onboarding.step2.aria": {
-    "text": "ขั้นตอนที่ 2 จาก 3",
-    "source": "a239df1b9493"
+    "text": "ขั้นตอนที่ 2 จาก 4",
+    "source": "4c890b2ae510"
   },
   "onboarding.step3.aria": {
-    "text": "ขั้นตอนที่ 3 จาก 3",
-    "source": "6ebbc7b1007b"
+    "text": "ขั้นตอนที่ 3 จาก 4",
+    "source": "44f9ccfb9dc2"
   },
   "onboarding.step4.aria": {
     "text": "ขั้นตอนที่ 4 จาก 4",
@@ -12418,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: การจ่ายเงิน (เกณฑ์เงินสด)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "ไฟล์นี้มีหนึ่งแถวต่อการจ่ายเงินที่ยืนยันแล้วแต่ละครั้งในช่วงนี้ หากไม่มีรายการที่ยืนยัน จะมีเพียงชื่อคอลัมน์",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "ไม่รวม: {months} (ยังไม่สิ้นสุด)",
@@ -12984,8 +13048,8 @@
     "source": "08ca6684aa69"
   },
   "secure_vm.no_kvm": {
-    "text": "โฮสต์นี้ไม่มี KVM จึงเรียกใช้ Secure VM ไม่ได้ แต่ gVisor และรั้วกั้น LAN ยังใช้งานได้ที่นี่",
-    "source": "858c23823fbd"
+    "text": "โฮสต์นี้ไม่มี KVM จึงเรียกใช้ Secure VM ไม่ได้ gVisor และรั้วกั้น LAN ไม่ต้องใช้ KVM",
+    "source": "2c11f198e86c"
   },
   "secure_vm.remove": {
     "text": "ลบ Secure VM",
@@ -13758,6 +13822,10 @@
   "settings.notify.saved": {
     "text": "บันทึกเมื่อ {time} มีผลทันที",
     "source": "e27abfcdf60f"
+  },
+  "settings.notify.sign_in_again": {
+    "text": "ลงชื่อเข้าใช้อีกครั้งในแท็บใหม่ แล้วบันทึกที่นี่ การเปลี่ยนแปลงของคุณยังอยู่",
+    "source": "03459fd52b9d"
   },
   "settings.notify.start_from": {
     "text": "เริ่มจาก",

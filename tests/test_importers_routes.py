@@ -342,6 +342,37 @@ class TestApply:
         assert config.get("honeygain_password") == "fake-pass-honeygain"
         assert config.get("bitping_email") == "bp@example.com"
         assert not config.get("repocket_email")
+
+    def test_an_imported_login_alone_does_not_look_active_or_claimable(self, owner):
+        """An import is a draft waiting for its deploy, not a service running outside the fleet.
+
+        Tracking the imported login as an ``external`` deployment showed it on
+        the dashboard as "runs outside the fleet" and made its daily reward
+        "Claim now", while nothing ran and nothing had ever been read.
+        """
+        res = owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain"]})
+        assert res.json()["collectors_set"] == ["honeygain"]
+        assert _run(lambda: database.get_deployment("honeygain")) is None
+        assert "honeygain" not in {s["slug"] for s in owner.get("/api/services/deployed").json()}
+        assert "honeygain" not in _run(main._eligibility).in_use
+        # Nor on the next start: the backfill would track it all the same.
+        assert _run(main._track_fully_configured_services) == 0
+        assert _run(lambda: database.get_deployment("honeygain")) is None
+
+    def test_a_deployed_import_is_tracked_as_usual(self, owner):
+        _run(lambda: database.save_deployment(slug="honeygain", container_id="abc", status="running"))
+        res = owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain"]})
+        assert res.status_code == 200, res.text
+        assert res.json()["collectors_set"] == ["honeygain"]
+        assert _run(main._track_fully_configured_services) == 0
+        assert _run(lambda: database.get_deployment("honeygain"))["status"] == "running"
+        assert _waiting() == set()
+        assert "honeygain" in _collected()
+        assert "honeygain" in _run(main._eligibility).in_use
+
+    def test_a_login_typed_in_settings_is_still_tracked(self, owner):
+        res = owner.post("/api/config", json={"data": {"honeygain_email": "a@example.com", "honeygain_password": "x"}})
+        assert res.status_code == 200, res.text
         assert _run(lambda: database.get_deployment("honeygain"))["status"] == "external"
 
     def test_a_working_collector_login_is_never_overwritten(self, owner):
@@ -580,3 +611,224 @@ def test_the_router_reads_the_body_by_hand():
     for fn in (importers.api_import_preview, main.api_import_apply):
         params = inspect.signature(fn).parameters
         assert set(params) == {"request", "_auth"} or set(params) == {"request", "user"}
+
+
+# ---------------------------------------------------------------------------
+# What an imported login does, in every state it can reach
+# ---------------------------------------------------------------------------
+
+HG_LOGIN = {"honeygain_email": "hg@example.com", "honeygain_password": "fake-pass-honeygain"}
+
+
+def _collected() -> set[str]:
+    """The slugs a collection run would read now (main._run_collection builds the same list)."""
+    from app.collectors import make_collectors
+
+    async def go():
+        return make_collectors(await database.get_deployments(), await database.get_config() or {})
+
+    return {c.platform for c in _run(go)}
+
+
+def _claimable() -> set[str]:
+    return set(_run(main._claims_in_use).in_use)
+
+
+def _waiting() -> set[str]:
+    return _run(database.import_waiting_slugs)
+
+
+def _restart() -> int:
+    """What a restart does to the tracking rows: the startup backfill."""
+    return _run(main._track_fully_configured_services)
+
+
+def _read(slug: str, balance: float = 0.0) -> None:
+    _run(lambda: database.upsert_earnings(slug, balance))
+
+
+class TestImportedLoginStates:
+    """An imported login alone never shows as running or claimable, and the
+    owner's real collection never stops (F93: X17 and its review).
+
+    The login waits, persisted on the login itself, until the owner saves it in
+    Settings or deploys the service. A saved draft says nothing about who
+    typed a login, so it is not the signal.
+    """
+
+    def test_an_import_waits_on_the_login_and_says_so(self, owner):
+        res = owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain"]})
+        assert res.json()["collectors_set"] == ["honeygain"]
+        assert _waiting() == {"honeygain"}
+        assert _run(lambda: database.get_deployment("honeygain")) is None
+        assert "honeygain" not in _collected() | _claimable()
+        meta = {m["slug"]: m for m in owner.get("/api/collectors/meta").json()}
+        assert meta["honeygain"]["waiting"] is True
+        assert "waiting" not in meta["bitping"]
+        # No "in date" from a saved date while no provider has answered.
+        assert "honeygain" not in {r["service"] for r in _run(main._credential_report)}
+        assert _restart() == 0
+        assert _waiting() == {"honeygain"}
+
+    def test_saving_it_in_settings_starts_collection(self, owner):
+        owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain"]})
+        # Settings' Save sends the card's filled fields: the prefilled email.
+        res = owner.post("/api/config", json={"data": {"honeygain_email": "hg@example.com"}})
+        assert res.status_code == 200, res.text
+        assert _run(lambda: database.get_deployment("honeygain"))["status"] == "external"
+        assert _waiting() == set()
+        assert "honeygain" in _collected()
+        assert "honeygain" in {r["service"] for r in _run(main._credential_report)}
+        assert _restart() == 0
+        assert "honeygain" in _collected()
+
+    def test_a_partial_login_finished_by_hand_after_an_import_is_collected(self, owner):
+        _run(lambda: database.set_config_bulk({"honeygain_email": "keep@example.com"}))
+        owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain"]})
+        assert _waiting() == set()
+        res = owner.post("/api/config", json={"data": {"honeygain_password": "typed-by-hand"}})
+        assert res.status_code == 200, res.text
+        assert "honeygain" in _collected()
+        assert _restart() == 0
+        assert "honeygain" in _collected()
+
+    def test_a_login_cleared_and_typed_again_is_collected(self, owner):
+        owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain"]})
+        assert owner.delete("/api/config/honeygain").status_code == 200
+        assert _waiting() == set()
+        owner.post("/api/config", json={"data": HG_LOGIN})
+        assert "honeygain" in _collected()
+
+    def test_forget_then_restart_changes_nothing(self, owner):
+        owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain"]})
+        assert owner.delete("/api/import/drafts/honeygain").status_code == 200
+        for _ in range(2):
+            assert _restart() == 0
+            assert _run(lambda: database.get_deployment("honeygain")) is None
+            assert _waiting() == {"honeygain"}
+            assert "honeygain" not in _collected() | _claimable()
+
+    def test_an_existing_tracker_keeps_collecting(self, owner):
+        owner.post("/api/config", json={"data": HG_LOGIN})
+        _read("honeygain", 1.5)
+        owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain"]})
+        assert _waiting() == set()
+        assert _restart() == 0
+        assert _run(lambda: database.get_deployment("honeygain"))["status"] == "external"
+        assert "honeygain" in _collected() & _claimable()
+
+    def test_a_legacy_unread_external_row_is_kept_but_not_claimable(self, owner):
+        # An older import, or a login that never worked: an external row, no reading.
+        _run(lambda: database.set_config_bulk(HG_LOGIN))
+        _run(lambda: database.save_deployment(slug="honeygain", container_id="", status="external"))
+        assert _restart() == 0
+        assert _run(lambda: database.get_deployment("honeygain"))["status"] == "external"
+        assert "honeygain" in _collected()
+        assert "honeygain" not in _claimable()
+        deployed = {s["slug"]: s for s in owner.get("/api/services/deployed").json()}
+        assert deployed["honeygain"]["container_status"] == "external"
+        # The provider answered: the login works, so its reward is the owner's.
+        _read("honeygain", 0.0)
+        assert "honeygain" in _claimable()
+
+    def test_the_tracking_row_is_labelled_tracking_only(self):
+        en = json.loads((Path(main.__file__).parent / "i18n" / "en.json").read_text(encoding="utf-8"))
+        assert en["app.status.external"] == "Tracking only"
+        assert "runs outside" not in en["app.place.external"] and "tracked only" in en["app.place.external"]
+        assert "deploy" in en["import.extra.will_set"] and "Settings" in en["import.extra.will_set"]
+
+    def test_a_worker_report_alone_is_in_use_but_does_not_start_the_waiting_login(self, owner):
+        owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain"]})
+        worker = {
+            "status": "online",
+            "system_info": "{}",
+            "containers": json.dumps([{"slug": "honeygain", "status": "running"}]),
+        }
+        with patch.object(database, "list_workers", AsyncMock(return_value=[worker])):
+            assert "honeygain" in _claimable()
+            assert _restart() == 0
+            assert _waiting() == {"honeygain"}
+            assert "honeygain" not in _collected()
+
+    def test_a_real_deploy_ends_the_wait(self, owner):
+        owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain"]})
+
+        async def capture(worker_id, slug_, spec):
+            return {"container_id": "abc"}
+
+        with (
+            patch.object(main, "_resolve_worker_id", AsyncMock(return_value=7)),
+            patch.object(main, "_proxy_worker_deploy", capture),
+            patch.object(main, "_spawn", lambda coro: coro.close()),
+            patch.object(main, "_register_device", AsyncMock(return_value=False)),
+        ):
+            res = owner.post("/api/import/drafts/honeygain/deploy?worker_id=7")
+        assert res.status_code == 200, res.text
+        assert _run(lambda: database.get_deployment("honeygain"))["status"] != "external"
+        assert _waiting() == set()
+        assert "honeygain" in _collected() & _claimable()
+        assert _restart() == 0
+
+    def test_saving_a_cleared_then_reimported_login_starts_collection(self, owner):
+        """Re-check repro (F93 round 2): the old removal flag must not outrank an explicit Save."""
+        owner.post("/api/config", json={"data": HG_LOGIN})
+        assert _run(lambda: database.get_deployment("honeygain"))["status"] == "external"
+        # Clearing the tracked login records the removal.
+        assert owner.delete("/api/config/honeygain").status_code == 200
+        assert "honeygain" in _run(database.removed_slugs)
+        owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain"]})
+        assert _waiting() == {"honeygain"}
+        # The card's Save: the prefilled email unchanged, the password left blank.
+        res = owner.post("/api/config", json={"data": {"honeygain_email": "hg@example.com"}})
+        assert res.json() == {"status": "saved"}
+        assert _waiting() == set()
+        assert "honeygain" not in _run(database.removed_slugs)
+        assert "honeygain" in _collected()
+        assert _restart() == 0
+        assert "honeygain" in _collected()
+
+    def test_saving_another_login_leaves_a_waiting_one_waiting(self, owner):
+        owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain"]})
+        res = owner.post("/api/config", json={"data": {"bitping_email": "b@example.com", "bitping_password": "x"}})
+        assert res.status_code == 200, res.text
+        assert _waiting() == {"honeygain"}
+        assert "honeygain" not in _collected()
+        assert "bitping" in _collected()
+
+    def test_an_interrupted_import_stores_neither_the_login_nor_its_wait(self, owner, db):
+        """Re-check repro (F93 round 2): the login and its wait are one write.
+
+        A failure between them left a login with no wait: the retry found the
+        login set and skipped it, and the next start tracked and collected it.
+        """
+        import sqlite3
+
+        def trigger(sql: str) -> None:
+            con = sqlite3.connect(db / "cashpilot.db")
+            try:
+                con.execute(sql)
+                con.commit()
+            finally:
+                con.close()
+
+        # The write of the wait fails, as a full disk or a lock would.
+        trigger(
+            "CREATE TRIGGER fail_wait BEFORE INSERT ON config WHEN NEW.key LIKE '\\_import\\_waiting:%' ESCAPE '\\'"
+            " BEGIN SELECT RAISE(ABORT, 'injected'); END"
+        )
+        res = owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain"]})
+        assert res.status_code == 500
+        config = _run(database.get_config) or {}
+        assert not config.get("honeygain_email") and not config.get("honeygain_password")
+        assert _waiting() == set()
+        assert _restart() == 0
+        assert "honeygain" not in _collected()
+
+        trigger("DROP TRIGGER fail_wait")
+        res = owner.post("/api/import/apply", json={"files": M4B, "slugs": ["honeygain"]})
+        assert res.status_code == 200, res.text
+        assert res.json()["collectors_set"] == ["honeygain"]
+        assert _waiting() == {"honeygain"}
+        assert _restart() == 0
+        assert _run(lambda: database.get_deployment("honeygain")) is None
+        assert "honeygain" not in _collected() | _claimable()

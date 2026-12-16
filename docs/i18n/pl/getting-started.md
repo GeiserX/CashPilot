@@ -216,7 +216,7 @@ obu) i usuń `pull_policy: always`. Tagi przejrzysz na
 
 Aby przejść na nowszą serię, zmień oba tagi: najpierw na hoście UI, potem na
 każdym hoście workera. Najpierw przeczytaj
-[UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md),
+[UPGRADING.md](upgrading.md),
 ponieważ wydanie główne, takie jak 3.0, ma własne kroki.
 
 ### Automatyzacja aktualizacji (opcjonalnie) { #automating-updates-optional }

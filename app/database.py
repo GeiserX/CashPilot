@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import json
 import logging
 import math
@@ -1441,6 +1442,60 @@ class _BorrowedConnection:
         return False
 
 
+class _TransactionConnection:
+    """Handle bound by ``atomic()``: helpers share one SQLite transaction.
+
+    Individual ``commit()`` and ``close()`` calls are no-ops; ``atomic()``
+    commits once on clean exit and rolls back on any error or cancellation.
+    """
+
+    __slots__ = ("_conn",)
+
+    def __init__(self, conn: aiosqlite.Connection) -> None:
+        object.__setattr__(self, "_conn", conn)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(object.__getattribute__(self, "_conn"), name)
+
+    async def commit(self) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None
+
+    async def __aenter__(self) -> _TransactionConnection:
+        return self
+
+    async def __aexit__(self, *exc: object) -> bool:
+        return False
+
+
+_active_tx: contextvars.ContextVar[_TransactionConnection | None] = contextvars.ContextVar("_active_tx", default=None)
+
+
+@contextlib.asynccontextmanager
+async def atomic() -> AsyncIterator[None]:
+    """Run multiple database helpers in one SQLite ``BEGIN IMMEDIATE`` transaction."""
+    if _active_tx.get() is not None:
+        yield
+        return
+    DB_DIR.mkdir(parents=True, exist_ok=True)
+    async with aiosqlite.connect(str(DB_PATH), timeout=30) as conn:
+        conn.row_factory = aiosqlite.Row
+        await conn.execute("PRAGMA foreign_keys=ON")
+        await conn.execute("PRAGMA busy_timeout=5000")
+        await conn.execute("BEGIN IMMEDIATE")
+        token = _active_tx.set(_TransactionConnection(conn))
+        try:
+            yield
+            await conn.commit()
+        except BaseException:
+            await conn.rollback()
+            raise
+        finally:
+            _active_tx.reset(token)
+
+
 def _open_connection() -> aiosqlite.Connection:
     """Create an unawaited aiosqlite connection with row factory + PRAGMAs.
 
@@ -1459,6 +1514,9 @@ async def _get_db() -> _BorrowedConnection:
     loop, or whenever the cached connection has been closed. The returned
     ``_BorrowedConnection`` is safe to ``close()`` — it is a no-op.
     """
+    tx = _active_tx.get()
+    if tx is not None:
+        return tx  # type: ignore[return-value]
     loop = asyncio.get_running_loop()
     key = id(loop)
     conn = _shared_conns.get(key)
@@ -3028,7 +3086,30 @@ async def set_config_bulk(data: dict[str, str]) -> None:
         await db.close()
 
 
-async def set_tariff_config(data: dict[str, str], expected: dict[str, str] | None = None) -> dict[str, str]:
+async def _apply_import_waits(db: Any, *, wait: Collection[str] = (), end_wait: Collection[str] = ()) -> None:
+    """Set or clear import-wait markers inside an open transaction."""
+    for slug in wait:
+        await db.execute(
+            "INSERT OR REPLACE INTO config (key, value, updated_at)"
+            " SELECT ?, datetime('now'), datetime('now')"
+            " WHERE NOT EXISTS (SELECT 1 FROM deployments WHERE slug = ?)",
+            (import_waiting_key(slug), slug),
+        )
+    for slug in end_wait:
+        await db.execute(
+            "DELETE FROM config WHERE key = ? AND EXISTS (SELECT 1 FROM config WHERE key = ?)",
+            (_removed_key(slug), import_waiting_key(slug)),
+        )
+        await db.execute("DELETE FROM config WHERE key = ?", (import_waiting_key(slug),))
+
+
+async def set_tariff_config(
+    data: dict[str, str],
+    expected: dict[str, str] | None = None,
+    *,
+    wait: Collection[str] = (),
+    end_wait: Collection[str] = (),
+) -> dict[str, str]:
     """Check the tariff and apply the whole update under the same write lock.
 
     A matching precondition allows the update. A mismatch leaves every key
@@ -3053,6 +3134,7 @@ async def set_tariff_config(data: dict[str, str], expected: dict[str, str] | Non
                 _UPSERT_CONFIG,
                 pairs,
             )
+            await _apply_import_waits(db, wait=wait, end_wait=end_wait)
             await db.commit()
             updated = stored | data
             cleared = price and not any(updated.get(key) for key in TARIFF_PRICE_KEYS)
@@ -3154,6 +3236,8 @@ async def save_deployment(
         )
         # Deployed or re-added again: a removal recorded earlier no longer holds.
         await db.execute("DELETE FROM config WHERE key = ?", (_removed_key(slug),))
+        # Tracked or deployed now: an imported login no longer waits.
+        await db.execute("DELETE FROM config WHERE key = ?", (import_waiting_key(slug),))
         if spec is not None and spec_encrypted and worker_id is not None:
             # One prior spec, never a history: the one this replaces, unless it
             # is the same spec again (a retry), which keeps the prior it had.
@@ -4231,6 +4315,55 @@ async def _record_removed(db: Any, slug: str) -> None:
         "INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, datetime('now'), datetime('now'))",
         (_removed_key(slug),),
     )
+
+
+# An earnings login an import stored, waiting for the owner. The import writes
+# the login next to its draft, before anything runs, so tracking it at once
+# showed the service as running outside the fleet and its daily reward as due
+# while nothing ran and no provider had answered. Kept on the login, in config
+# like _REMOVED_PREFIX, so it outlives a forgotten draft and a restart. Set
+# only by set_earnings_login, in the transaction that writes the login. Ended
+# by saving the login in Settings (set_earnings_login again), by the next
+# save_deployment for the slug (a deploy) and by clearing the login.
+IMPORT_WAITING_PREFIX = "_import_waiting:"
+
+
+def import_waiting_key(slug: str) -> str:
+    return f"{IMPORT_WAITING_PREFIX}{slug}"
+
+
+async def set_earnings_login(
+    data: dict[str, str], *, wait: Collection[str] = (), end_wait: Collection[str] = ()
+) -> None:
+    """Store an earnings login and its wait in one transaction.
+
+    The only write that sets or ends a wait. ``wait`` names the services an
+    import wrote the login for: each waits, unless it already has a deployment
+    row, which collects it as before. ``end_wait`` names the services the owner
+    saved in Settings: those that wait stop waiting, and a removal recorded
+    before the import goes with it, so that Save tracks the login. A failure
+    writes none of it, so a retried import never finds a login without its wait.
+    """
+    DB_DIR.mkdir(parents=True, exist_ok=True)
+    async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        try:
+            await db.executemany(_UPSERT_CONFIG, await _collector_config_values(db, data))
+            await _apply_import_waits(db, wait=wait, end_wait=end_wait)
+            await db.commit()
+        except BaseException:
+            await db.rollback()
+            raise
+
+
+async def import_waiting_slugs() -> set[str]:
+    """Services whose earnings login came from an import and waits for a deploy or a save in Settings."""
+    db = await _get_db()
+    try:
+        cursor = await db.execute("SELECT key FROM config WHERE key LIKE ?", (IMPORT_WAITING_PREFIX + "%",))
+        return {row["key"][len(IMPORT_WAITING_PREFIX) :] for row in await cursor.fetchall()}
+    finally:
+        await db.close()
 
 
 async def removed_slugs() -> set[str]:

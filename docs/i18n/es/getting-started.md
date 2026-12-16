@@ -216,7 +216,7 @@ las dos), y quita `pull_policy: always`. Consulta las etiquetas en
 
 Para pasar a una serie más reciente, edita las dos etiquetas: primero en el host de la UI y después en
 cada host de worker. Lee antes
-[UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md),
+[UPGRADING.md](upgrading.md),
 porque una versión mayor como la 3.0 tiene sus propios pasos.
 
 ### Automatizar las actualizaciones (opcional) { #automating-updates-optional }
