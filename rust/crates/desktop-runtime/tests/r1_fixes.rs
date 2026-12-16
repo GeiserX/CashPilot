@@ -5440,7 +5440,7 @@ fn r6_r5_1_helper_or_daemon_only_refusal_preserves_fresh_install_done_record() {
     assert_eq!(fresh.state, TakeoverState::Done);
     assert_eq!(fresh.reason, "fresh_install");
 
-    let _store = Store::open(&app_dir.join("data")).unwrap();
+    let _store = Store::open(app_dir.join("data")).unwrap();
 
     // Unrecorded 2.x daemon appears with no backup: refuses without stopping anything AND
     // without overwriting the existing Done/fresh_install record.

@@ -729,6 +729,7 @@ fn capture_data_generation(app_dir: &Path, fresh_install: bool) -> DataGeneratio
 /// - a non-3.x `helper-version` record (or an unversioned record whose exe is not marked 3.0);
 /// - when legacy files are present, a live daemon at a different CashPilot executable path whose
 ///   `(pid, start_time_ms)` is NOT recorded in `3x-processes.json`.
+///
 /// Same-path `own_exe` and marked-3.0 helpers/daemons stay on the fast path.
 fn check_fresh_install_2x_helper_or_daemon(
     ctx: &TakeoverContext<'_>,
