@@ -1,9 +1,17 @@
-use std::sync::Mutex;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
+use cashpilot_desktop_app::{
+    AppEvent, AppState, DesktopApp, EmptyCatalogProvider, Engines, EventSink, LanguageState,
+    NoopSchedulerProvider, NoopUpstreamProvider, Notification, OsKeychainEngine, SettingsState,
+    StartupOptions, UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
+    UnavailablePairingEnroller, UnavailableServiceRegistrar,
+};
 use serde::Serialize;
 use tauri::{
-    AppHandle, Emitter, Manager, State, WebviewWindowBuilder, Wry,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Position, RunEvent, Size, State,
+    WebviewWindowBuilder, Wry,
     image::Image,
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -141,17 +149,136 @@ impl Default for TakeoverUiStatus {
 
 struct TakeoverStateStore(Mutex<TakeoverUiStatus>);
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StartupUiStatus {
+    state: String,
+    error: String,
+}
+
+impl Default for StartupUiStatus {
+    fn default() -> Self {
+        Self {
+            state: "starting".to_owned(),
+            error: String::new(),
+        }
+    }
+}
+
+struct StartupStateStore(Mutex<StartupUiStatus>);
+
+struct StartupThreadHandle(Mutex<Option<std::thread::JoinHandle<()>>>);
+
+struct DesktopAppState(Arc<DesktopApp>);
+
+fn allowlisted_startup_env() -> BTreeMap<String, String> {
+    std::env::vars()
+        .filter(|(k, _)| k.starts_with("CASHPILOT_"))
+        .collect()
+}
+
+struct TauriEventSink(AppHandle);
+
+impl EventSink for TauriEventSink {
+    fn emit(&self, event: AppEvent) {
+        match event {
+            AppEvent::Error { scope, error } => {
+                let payload = serde_json::json!({ "scope": scope, "error": error });
+                let _ = self.0.emit_to(WINDOW, "app:error", payload);
+            }
+            AppEvent::Notice { scope, message } => {
+                let payload = serde_json::json!({ "scope": scope, "message": message });
+                let _ = self.0.emit_to(WINDOW, "app:notice", payload);
+            }
+        }
+    }
+}
+
 #[tauri::command]
 fn takeover_status(store: State<'_, TakeoverStateStore>) -> TakeoverUiStatus {
     store.0.lock().map(|g| g.clone()).unwrap_or_default()
 }
 
+#[tauri::command]
+fn startup_status(store: State<'_, StartupStateStore>) -> StartupUiStatus {
+    store.0.lock().map(|g| g.clone()).unwrap_or_default()
+}
+
+#[tauri::command]
+async fn get_app_state(app_state: State<'_, DesktopAppState>) -> Result<AppState, String> {
+    app_state.0.get_app_state().await
+}
+
+#[tauri::command]
+async fn get_language_state(
+    webview: Vec<String>,
+    app_state: State<'_, DesktopAppState>,
+) -> Result<LanguageState, String> {
+    let app = Arc::clone(&app_state.0);
+    tauri::async_runtime::spawn_blocking(move || app.get_language_state(&webview))
+        .await
+        .map_err(|e| format!("language state task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn set_language(
+    code: String,
+    webview: Vec<String>,
+    app_state: State<'_, DesktopAppState>,
+    items: State<'_, TrayItems>,
+) -> Result<LanguageState, String> {
+    let app = Arc::clone(&app_state.0);
+    let state = tauri::async_runtime::spawn_blocking(move || app.set_language(&code, &webview))
+        .await
+        .map_err(|e| format!("set language task failed: {e}"))??;
+    if let Some((show, quit)) = tray::labels(&state.active) {
+        let _ = items.show.set_text(show);
+        let _ = items.quit.set_text(quit);
+    }
+    Ok(state)
+}
+
+#[tauri::command]
+async fn get_settings_state(
+    app_state: State<'_, DesktopAppState>,
+) -> Result<SettingsState, String> {
+    let app = Arc::clone(&app_state.0);
+    tauri::async_runtime::spawn_blocking(move || app.get_settings_state())
+        .await
+        .map_err(|e| format!("settings state task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn save_settings(
+    values: BTreeMap<String, String>,
+    app_state: State<'_, DesktopAppState>,
+) -> Result<SettingsState, String> {
+    app_state.0.save_settings(&values).await
+}
+
+#[tauri::command]
+async fn complete_onboarding(app_state: State<'_, DesktopAppState>) -> Result<(), String> {
+    let app = Arc::clone(&app_state.0);
+    tauri::async_runtime::spawn_blocking(move || app.complete_onboarding())
+        .await
+        .map_err(|e| format!("complete onboarding task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn get_notifications(
+    app_state: State<'_, DesktopAppState>,
+) -> Result<Vec<Notification>, String> {
+    app_state.0.notifications().await
+}
+
 pub fn run(launch: cli::Launch) -> tauri::Result<()> {
     let cli_data_dir = launch.data_dir.clone();
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(AtomicBool::new(launch.resume_setup))
         .manage(Accounts::default())
         .manage(TakeoverStateStore(Mutex::new(TakeoverUiStatus::default())))
+        .manage(StartupStateStore(Mutex::new(StartupUiStatus::default())))
+        .manage(StartupThreadHandle(Mutex::new(None)))
         .plugin(
             tauri_plugin_single_instance::Builder::new()
                 .dbus_id(INSTANCE_ID)
@@ -177,23 +304,84 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             desktop_info,
             take_setup_resume,
             set_tray_locale,
-            takeover_status
+            takeover_status,
+            startup_status,
+            get_app_state,
+            get_language_state,
+            set_language,
+            get_settings_state,
+            save_settings,
+            complete_onboarding,
+            get_notifications
         ])
         .setup(move |app| {
             install_tray(app.handle())?;
+            let engines = Engines {
+                runtime: Arc::new(UnavailableContainerRuntime),
+                lan_fence: Arc::new(UnavailableLanFence),
+                keychain: Arc::new(OsKeychainEngine),
+                registrar: Arc::new(UnavailableServiceRegistrar),
+                firewall: Arc::new(UnavailableFirewall),
+                pairing: Arc::new(UnavailablePairingEnroller),
+                catalog: Arc::new(EmptyCatalogProvider),
+                scheduler: Arc::new(NoopSchedulerProvider),
+                upstream: Arc::new(NoopUpstreamProvider),
+            };
+            let desktop_app = Arc::new(DesktopApp::new(
+                engines,
+                Arc::new(TauriEventSink(app.handle().clone())),
+            ));
+            app.manage(DesktopAppState(Arc::clone(&desktop_app)));
+
             let config = &app.config().app.windows[0];
-            WebviewWindowBuilder::from_config(app, config)?
+            let window = WebviewWindowBuilder::from_config(app, config)?
                 .prevent_overflow()
                 .on_navigation(is_local_navigation)
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .on_download(|_, _| false)
                 .build()?;
 
+            // L02: fit the window to the primary monitor work area (excluding taskbar)
+            // and center it on the primary monitor.
+            let primary_work = window.primary_monitor().ok().flatten().map(|m| {
+                let wa = m.work_area();
+                let scale = m.scale_factor();
+                let x = wa.position.x as f64 / scale;
+                let y = wa.position.y as f64 / scale;
+                let w = (wa.size.width as f64 / scale) as i32;
+                let h = (wa.size.height as f64 / scale) as i32;
+                (x, y, w, h)
+            });
+            let plan = desktop_app.dom_ready(primary_work.map(|(_, _, w, h)| (w, h)));
+            if plan.resize_needed {
+                let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(
+                    f64::from(plan.fit.min_w),
+                    f64::from(plan.fit.min_h),
+                ))));
+                let _ = window.set_size(Size::Logical(LogicalSize::new(
+                    f64::from(plan.fit.w),
+                    f64::from(plan.fit.h),
+                )));
+            }
+            if plan.position_primary {
+                if let Some((wx, wy, ww, wh)) = primary_work {
+                    let pos_x = wx + f64::from((ww - plan.fit.w).max(0)) / 2.0;
+                    let pos_y = wy + f64::from((wh - plan.fit.h).max(0)) / 2.0;
+                    let _ =
+                        window.set_position(Position::Logical(LogicalPosition::new(pos_x, pos_y)));
+                } else {
+                    let _ = window.center();
+                }
+            }
+            if plan.show {
+                let _ = window.show();
+            }
+
             // C1B-SPEC + Finding 14: run takeover::run AFTER the single-instance check,
             // OFF the main UI thread so the window stays responsive while waiting up to 120s,
             // emitting progress and final result (including refused / lock_timeout).
             let handle = app.handle().clone();
-            std::thread::spawn(move || {
+            let startup_join = std::thread::spawn(move || {
                 let progress = TakeoverUiStatus {
                     state: "pending".to_owned(),
                     reason: "in_progress".to_owned(),
@@ -204,21 +392,117 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 }
                 let _ = handle.emit_to(WINDOW, "takeover:progress", &progress);
 
-                let final_status = run_window_takeover(cli_data_dir.as_deref());
-                if final_status.state != "done" {
+                let mut final_status = run_window_takeover(cli_data_dir.as_deref());
+                let startup_ui = if final_status.state != "done" {
                     eprintln!(
                         "CashPilotClub Desktop takeover {}: {} ({})",
                         final_status.state, final_status.reason, final_status.detail
                     );
+                    let err = desktop_app.fail_start(&final_status.reason, &final_status.detail);
+                    StartupUiStatus {
+                        state: "failed".to_owned(),
+                        error: err,
+                    }
+                } else {
+                    match cashpilot_desktop_runtime::paths::resolve_app_dir(cli_data_dir.as_deref())
+                    {
+                        Ok(app_dir) => {
+                            let mut opts = StartupOptions::new(app_dir);
+                            opts.env = allowlisted_startup_env();
+                            opts.os_locales = sys_locale::get_locales().collect();
+                            match desktop_app.startup(opts) {
+                                Ok(()) => {
+                                    // P1 #11: relabel tray in the active language after startup.
+                                    if let Some(active) = desktop_app.active_locale()
+                                        && let Some((show, quit)) = tray::labels(&active)
+                                        && let Some(items) = handle.try_state::<TrayItems>()
+                                    {
+                                        let _ = items.show.set_text(show);
+                                        let _ = items.quit.set_text(quit);
+                                    }
+                                    StartupUiStatus {
+                                        state: "ready".to_owned(),
+                                        error: String::new(),
+                                    }
+                                }
+                                Err(err) => {
+                                    // P2-1: publish startup failure as refused/startup_failed so
+                                    // the web client treats it as terminal and never leaves a spinner.
+                                    final_status = startup_failure_takeover_status(err.clone());
+                                    StartupUiStatus {
+                                        state: "failed".to_owned(),
+                                        error: err,
+                                    }
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            let formatted = desktop_app.fail_start("config", &err);
+                            final_status = startup_failure_takeover_status(formatted.clone());
+                            StartupUiStatus {
+                                state: "failed".to_owned(),
+                                error: formatted,
+                            }
+                        }
+                    }
+                };
+                if let Ok(mut guard) = handle.state::<StartupStateStore>().0.lock() {
+                    *guard = startup_ui;
                 }
                 if let Ok(mut guard) = handle.state::<TakeoverStateStore>().0.lock() {
                     *guard = final_status.clone();
                 }
                 let _ = handle.emit_to(WINDOW, "takeover:result", &final_status);
             });
+            if let Ok(mut guard) = app.state::<StartupThreadHandle>().0.lock() {
+                *guard = Some(startup_join);
+            }
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())?;
+
+    app.run(|app_handle, event| {
+        if let RunEvent::Exit = event
+            && let Some(state) = app_handle.try_state::<DesktopAppState>()
+        {
+            // P1 #5, P3-7 & P3-D: cancel in-flight startup, wait up to 2 s so a takeover
+            // lock wait never hangs quit for 120 s, then shut down. Note that cancellation
+            // does not reach `takeover::run`; if takeover is still blocked after the 2 s
+            // exit wait, the startup thread is abandoned and exits with the process.
+            state.0.cancel();
+            if let Some(handle_store) = app_handle.try_state::<StartupThreadHandle>()
+                && let Ok(mut guard) = handle_store.0.lock()
+                && let Some(join) = guard.take()
+            {
+                let _ = join_with_timeout(join, std::time::Duration::from_secs(2));
+            }
+            let _ = state.0.shutdown();
+        }
+    });
+    Ok(())
+}
+
+/// Wait up to `timeout` for `join` to finish; if the deadline expires, the thread is
+/// abandoned (detached) so process exit is not blocked. `DesktopApp::cancel` does not
+/// propagate into `takeover::run`, so an in-flight takeover wait relies on this bound.
+fn join_with_timeout(join: std::thread::JoinHandle<()>, timeout: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    while !join.is_finished() {
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let _ = join.join();
+    true
+}
+
+fn startup_failure_takeover_status(detail: String) -> TakeoverUiStatus {
+    TakeoverUiStatus {
+        state: "refused".to_owned(),
+        reason: "startup_failed".to_owned(),
+        detail,
+    }
 }
 
 fn run_window_takeover(data_dir: Option<&std::path::Path>) -> TakeoverUiStatus {
@@ -338,5 +622,27 @@ mod tests {
             tauri::async_runtime::block_on(demo_dashboard()),
             Ok(snapshot)
         );
+    }
+
+    #[test]
+    fn startup_failure_publishes_refused_with_startup_failed_reason() {
+        let status = startup_failure_takeover_status("config corrupt".to_owned());
+        assert_eq!(status.state, "refused");
+        assert_eq!(status.reason, "startup_failed");
+        assert_eq!(status.detail, "config corrupt");
+    }
+
+    #[test]
+    fn exit_join_bound_returns_promptly_for_stuck_thread() {
+        let fast = std::thread::spawn(|| {});
+        assert!(join_with_timeout(fast, std::time::Duration::from_secs(1)));
+
+        let slow = std::thread::spawn(|| std::thread::sleep(std::time::Duration::from_secs(5)));
+        let start = std::time::Instant::now();
+        assert!(!join_with_timeout(
+            slow,
+            std::time::Duration::from_millis(80)
+        ));
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
     }
 }

@@ -1,0 +1,1110 @@
+//! L10 (`GetSettingsState`), L11 (`SaveSettings`), and L12 (`CompleteOnboarding`).
+//!
+//! Matches Go `9aeb83bc` (`app.go:1409-1641`, `mode.go:313-363`, `ipquality.go:60-66`,
+//! `miners/targets.go:245-305`, `upstream/serverurl.go:28-105`) with 4.0 proposal
+//! §3.7 and §7 #27/#28:
+//! - Dead `timezone` and `autoUpdate` settings are dropped (L29).
+//! - Broken `CASHPILOT_DATA_DIR` row is replaced by `"Data Directory"` showing `<appDir>` (L30).
+//! - All labels, sources, help, and error messages use Go's `go.app.settings.*` i18n strings.
+//! - `EnvSetting` and `SettingsState` use a redacting `Debug` impl (never log secrets).
+
+use crate::i18n;
+use cashpilot_desktop_runtime::config::DesktopConfig;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fmt;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::path::Path;
+use std::time::UNIX_EPOCH;
+
+/// Exact 44 supported display currencies from Go `app.go:2684-2691`.
+pub const SUPPORTED_CURRENCIES: &[&str] = &[
+    "USD", "EUR", "GBP", "JPY", "AUD", "BGN", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "HKD",
+    "HUF", "IDR", "ILS", "INR", "ISK", "KRW", "MXN", "MYR", "NOK", "NZD", "PHP", "PLN", "RON",
+    "SEK", "SGD", "THB", "TRY", "ZAR", "AED", "ARS", "CLP", "COP", "EGP", "MAD", "NGN", "PEN",
+    "SAR", "TWD", "UAH", "VND", "MYST",
+];
+
+/// Default IP-quality list definitions matching Go `internal/ipquality/lists.go:66-75`.
+pub const IP_QUALITY_LISTS: &[(&str, &str)] = &[
+    ("dc", "dc_list"),
+    ("dc_asn", "dc_list"),
+    ("vpn", "dc_list"),
+    ("vpn_asn", "dc_list"),
+    ("tor", "tor_list"),
+    ("drop", "drop_list"),
+    ("drop_asn", "drop_list"),
+    ("ipsum", "ipsum"),
+];
+
+pub const MAX_MINER_DEVICES: usize = 64;
+
+pub fn is_supported_currency(code: &str) -> bool {
+    SUPPORTED_CURRENCIES.contains(&code)
+}
+
+pub fn supported_currencies() -> Vec<String> {
+    SUPPORTED_CURRENCIES
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect()
+}
+
+/// One row in the Settings view (matches Go `EnvSetting` JSON shape).
+/// Custom `Debug` redacts `value` whenever `secret == true`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvSetting {
+    pub key: String,
+    pub label: String,
+    pub value: String,
+    pub source: String,
+    pub secret: bool,
+    pub read_only: bool,
+    pub help: String,
+}
+
+impl fmt::Debug for EnvSetting {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let displayed = if self.secret {
+            "<hidden>"
+        } else {
+            self.value.as_str()
+        };
+        f.debug_struct("EnvSetting")
+            .field("key", &self.key)
+            .field("label", &self.label)
+            .field("value", &displayed)
+            .field("source", &self.source)
+            .field("secret", &self.secret)
+            .field("read_only", &self.read_only)
+            .finish()
+    }
+}
+
+/// One collector configuration row (matches Go `CollectorSetting` JSON shape).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CollectorSetting {
+    pub slug: String,
+    pub name: String,
+    pub configured: bool,
+    pub collector: String,
+}
+
+/// Status of one local IP-quality list (matches Go `ipquality.ListStatus`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IpQualityListStatus {
+    pub id: String,
+    pub source: String,
+    pub present: bool,
+    pub rows: Option<i64>,
+    pub age_seconds: Option<i64>,
+}
+
+/// Network table status in `IpChecksView` (matches Go `activity.IPGeoStatus`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IpGeoStatus {
+    pub present: bool,
+    pub age_seconds: Option<i64>,
+    pub rows: Option<i64>,
+}
+
+/// IP checks card view in `SettingsState` (matches Go `IPChecksView`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IpChecksView {
+    pub mode: String,
+    #[serde(default)]
+    pub lists: Vec<IpQualityListStatus>,
+    /// Populated by B19i; serialized as `null` until then.
+    pub networks: Option<IpGeoStatus>,
+}
+
+/// Join `host` and `port` into a host:port string, bracketing IPv6 literals
+/// (matching Go `net.JoinHostPort`).
+pub fn join_host_port(host: &str, port: u16) -> String {
+    let trimmed = host.trim();
+    if trimmed.contains(':') && !trimmed.starts_with('[') {
+        format!("[{trimmed}]:{port}")
+    } else {
+        format!("{trimmed}:{port}")
+    }
+}
+
+fn split_host_port(listen: &str) -> Option<(&str, &str)> {
+    if let Some(rest) = listen.strip_prefix('[') {
+        let (host, after) = rest.split_once("]:")?;
+        Some((host, after))
+    } else {
+        let (host, port) = listen.rsplit_once(':')?;
+        // Unbracketed IPv6 has more than one colon; reject as ambiguous.
+        if host.contains(':') {
+            return None;
+        }
+        Some((host, port))
+    }
+}
+
+fn is_wildcard_host(host: &str) -> bool {
+    let trimmed = host.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    trimmed
+        .parse::<IpAddr>()
+        .is_ok_and(|ip| ip.is_unspecified())
+}
+
+/// Format the URL workers should use for `CASHPILOT_UI_URL` from a listener
+/// `"host:port"` (matching Go `fleetURLFor`, `fleet_reach.go:83-95`):
+/// - swaps a wildcard host (`0.0.0.0`, `::`, `""`) for `lan_address()`, falling back to `127.0.0.1`;
+/// - brackets IPv6 literals via `net.JoinHostPort` semantics.
+pub fn fleet_url_for(listen: &str, lan_address: impl FnOnce() -> String) -> String {
+    let Some((host, port)) = split_host_port(listen) else {
+        return format!("http://{listen}");
+    };
+    let effective_host = if is_wildcard_host(host) {
+        let lan = lan_address();
+        if lan.trim().is_empty() {
+            "127.0.0.1".to_owned()
+        } else {
+            lan.trim().to_owned()
+        }
+    } else {
+        host.to_owned()
+    };
+    if effective_host.contains(':') && !effective_host.starts_with('[') {
+        format!("http://[{effective_host}]:{port}")
+    } else {
+        format!("http://{effective_host}:{port}")
+    }
+}
+
+/// Best-effort local LAN IP discovery matching Go `firstLANAddress` (`fleet_server.go:569`).
+/// Tries a UDP route lookup first, then falls back to scanning up, non-loopback IPv4 interfaces
+/// so offline LAN-only machines still get their LAN address instead of `127.0.0.1`.
+pub fn first_lan_address() -> String {
+    if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0")
+        && sock.connect("8.8.8.8:80").is_ok()
+        && let Ok(local) = sock.local_addr()
+    {
+        return local.ip().to_string();
+    }
+    first_lan_address_from_interfaces().unwrap_or_default()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct InterfaceCandidate {
+    up: bool,
+    loopback: bool,
+    ip: IpAddr,
+}
+
+/// Select the first up, non-loopback, non-unspecified IPv4 address (mirrors Go
+/// `firstLANAddress` interface scan in `fleet_server.go:577-600`).
+fn select_lan_ipv4(candidates: &[InterfaceCandidate]) -> Option<String> {
+    for cand in candidates {
+        if !cand.up || cand.loopback {
+            continue;
+        }
+        if let IpAddr::V4(ip) = cand.ip
+            && !ip.is_loopback()
+            && !ip.is_unspecified()
+        {
+            return Some(ip.to_string());
+        }
+    }
+    None
+}
+
+fn first_lan_address_from_interfaces() -> Option<String> {
+    let ifaces = if_addrs::get_if_addrs().ok()?;
+    let candidates: Vec<InterfaceCandidate> = ifaces
+        .into_iter()
+        .map(|iface| InterfaceCandidate {
+            up: iface.is_oper_up(),
+            loopback: iface.is_loopback(),
+            ip: iface.ip(),
+        })
+        .collect();
+    select_lan_ipv4(&candidates)
+}
+
+/// Snapshot returned by `GetSettingsState` and `SaveSettings` (matches Go `SettingsState`).
+/// Custom `Debug` uses `EnvSetting`'s redacting `Debug` so fleet/pairing keys never log.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsState {
+    pub environment: Vec<EnvSetting>,
+    pub collectors: Vec<CollectorSetting>,
+    pub config: DesktopConfig,
+    pub ip_checks: IpChecksView,
+}
+
+impl fmt::Debug for SettingsState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SettingsState")
+            .field("environment", &self.environment)
+            .field("collectors", &self.collectors)
+            .field("config", &self.config)
+            .field("ip_checks", &self.ip_checks)
+            .finish()
+    }
+}
+
+/// Normalize the isolation setting to `"auto"`, `"on"`, or `"off"`.
+pub fn effective_isolation(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "on" => "on",
+        "off" => "off",
+        _ => "auto",
+    }
+}
+
+/// Read stored IP checks mode: `""` or anything other than `"off"` is `"local"` (Go `ipquality.Mode`).
+pub fn effective_ip_checks_mode(raw: &str) -> &'static str {
+    if raw.trim().eq_ignore_ascii_case("off") {
+        "off"
+    } else {
+        "local"
+    }
+}
+
+/// Validate a mode typed into Settings: ONLY `"off"` or `"local"` (Go `ipquality.CleanMode`).
+pub fn clean_ip_checks_mode(locale: &str, raw: &str) -> Result<String, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "off" => Ok("off".to_owned()),
+        "local" => Ok("local".to_owned()),
+        _ => {
+            let quoted = format!("{raw:?}");
+            Err(i18n::t(
+                locale,
+                "go.app.settings.error.ipChecks",
+                &[("value", &quoted)],
+            ))
+        }
+    }
+}
+
+/// Inspect `<appDir>/data/ipq-<id>.sqlite` files for Go's 8 IP-quality lists.
+pub fn inspect_ip_quality_lists(data_dir: &Path) -> Vec<IpQualityListStatus> {
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    IP_QUALITY_LISTS
+        .iter()
+        .map(|&(id, source)| {
+            let mut row = IpQualityListStatus {
+                id: id.to_owned(),
+                source: source.to_owned(),
+                present: false,
+                rows: None,
+                age_seconds: None,
+            };
+            let path = data_dir.join(format!("ipq-{id}.sqlite"));
+            if let Ok(meta) = std::fs::metadata(&path)
+                && let Ok(conn) = rusqlite::Connection::open_with_flags(
+                    &path,
+                    rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+                )
+                && let Ok(rows_str) =
+                    conn.query_row("SELECT v FROM meta WHERE k = 'rows'", [], |r| {
+                        r.get::<_, String>(0)
+                    })
+                && let Ok(n) = rows_str.parse::<i64>()
+            {
+                let mtime = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(now_secs);
+                row.present = true;
+                row.rows = Some(n);
+                row.age_seconds = Some((now_secs - mtime).max(0));
+            }
+            row
+        })
+        .collect()
+}
+
+/// Validate a comma-separated LAN miners target list matching Go `internal/miners/targets.go`.
+pub fn validate_miners_list(locale: &str, raw: &str) -> Result<(), String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let entries: Vec<&str> = trimmed.split(',').collect();
+    if entries.len() > MAX_MINER_DEVICES {
+        return Err(i18n::t(
+            locale,
+            "go.app.settings.error.minersTooMany",
+            &[("max", &MAX_MINER_DEVICES.to_string())],
+        ));
+    }
+    for (idx, raw_entry) in entries.iter().enumerate() {
+        let entry = raw_entry.trim();
+        let n = (idx + 1).to_string();
+        if entry.is_empty()
+            || entry.len() > 200
+            || !entry.is_ascii()
+            || entry.chars().any(|c| c.is_control() || c == ' ')
+        {
+            return Err(i18n::t(
+                locale,
+                "go.app.settings.error.minersEntry",
+                &[("n", &n)],
+            ));
+        }
+        let Some((scheme, rest)) = entry.split_once("://") else {
+            return Err(i18n::t(
+                locale,
+                "go.app.settings.error.minersEntry",
+                &[("n", &n)],
+            ));
+        };
+        let scheme_lc = scheme.to_ascii_lowercase();
+        if scheme_lc != "axeos" && scheme_lc != "cgminer" {
+            return Err(i18n::t(
+                locale,
+                "go.app.settings.error.minersEntry",
+                &[("n", &n)],
+            ));
+        }
+        if rest.is_empty() || rest.contains(['/', '?', '#', '@']) {
+            return Err(i18n::t(
+                locale,
+                "go.app.settings.error.minersEntry",
+                &[("n", &n)],
+            ));
+        }
+        let (host, port_opt) = if let Some(after_open) = rest.strip_prefix('[') {
+            let Some((h, tail)) = after_open.split_once(']') else {
+                return Err(i18n::t(
+                    locale,
+                    "go.app.settings.error.minersEntry",
+                    &[("n", &n)],
+                ));
+            };
+            let port_part = if tail.is_empty() {
+                None
+            } else if let Some(p) = tail.strip_prefix(':') {
+                Some(p)
+            } else {
+                return Err(i18n::t(
+                    locale,
+                    "go.app.settings.error.minersEntry",
+                    &[("n", &n)],
+                ));
+            };
+            (h, port_part)
+        } else if let Some((h, p)) = rest.split_once(':') {
+            (h, Some(p))
+        } else {
+            (rest, None)
+        };
+        if let Some(p) = port_opt {
+            let Ok(port_num) = p.parse::<u16>() else {
+                return Err(i18n::t(
+                    locale,
+                    "go.app.settings.error.minersEntry",
+                    &[("n", &n)],
+                ));
+            };
+            if port_num == 0 {
+                return Err(i18n::t(
+                    locale,
+                    "go.app.settings.error.minersEntry",
+                    &[("n", &n)],
+                ));
+            }
+        }
+        if host.is_empty() {
+            return Err(i18n::t(
+                locale,
+                "go.app.settings.error.minersEntry",
+                &[("n", &n)],
+            ));
+        }
+        if let Ok(ip) = host.parse::<IpAddr>() {
+            if !is_private_miner_ip(ip) {
+                return Err(i18n::t(
+                    locale,
+                    "go.app.settings.error.minersNotAllowed",
+                    &[("entry", entry)],
+                ));
+            }
+        } else if !is_valid_dns_host(host) {
+            return Err(i18n::t(
+                locale,
+                "go.app.settings.error.minersEntry",
+                &[("n", &n)],
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn is_private_miner_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_rfc1918_v4(v4),
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_rfc1918_v4(mapped);
+            }
+            if v6 == "fd00:ec2::254".parse::<Ipv6Addr>().unwrap() {
+                return false;
+            }
+            (v6.segments()[0] & 0xfe00) == 0xfc00
+        }
+    }
+}
+
+fn is_rfc1918_v4(v4: Ipv4Addr) -> bool {
+    let [a, b, _, _] = v4.octets();
+    a == 10 || (a == 172 && (16..=31).contains(&b)) || (a == 192 && b == 168)
+}
+
+fn is_valid_dns_host(host: &str) -> bool {
+    let trimmed = host.trim_end_matches('.');
+    if trimmed.is_empty() || trimmed.len() > 253 {
+        return false;
+    }
+    trimmed.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+    })
+}
+
+/// Validate an upstream pairing server URL matching Go `internal/upstream/serverurl.go`.
+pub fn validate_server_url(server_url: &str) -> Result<(), String> {
+    let trimmed = server_url.trim();
+    let parsed =
+        url::Url::parse(trimmed).map_err(|e| format!("server URL is not parseable: {e}"))?;
+    let host_raw = parsed
+        .host_str()
+        .ok_or_else(|| "server URL has no host".to_owned())?;
+    let host = host_raw
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if host.is_empty() {
+        return Err("server URL has no host".to_owned());
+    }
+    if host == "metadata.google.internal" || host == "metadata" {
+        return Err(format!(
+            "server URL host {host} is a cloud metadata endpoint"
+        ));
+    }
+    if let Ok(ip) = host.parse::<IpAddr>()
+        && is_metadata_ip(ip)
+    {
+        return Err(format!(
+            "server URL host {host} is a cloud metadata address"
+        ));
+    }
+    match parsed.scheme().to_ascii_lowercase().as_str() {
+        "https" => Ok(()),
+        "http" => {
+            if cleartext_allowed(&host) {
+                Ok(())
+            } else {
+                Err(format!(
+                    "server URL {server_url} is plain http to a host that is not provably private; \
+                     use https, or http only to an IP on this machine, the LAN or Tailscale, \
+                     a single-label name, or a .local, .lan, .home.arpa, .internal or .ts.net name, \
+                     so the pairing key is not sent in clear text"
+                ))
+            }
+        }
+        other => Err(format!(
+            "server URL scheme {other:?} is not allowed (only http and https)"
+        )),
+    }
+}
+
+fn is_metadata_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            v4 == Ipv4Addr::new(169, 254, 169, 254) || v4 == Ipv4Addr::new(169, 254, 170, 2)
+        }
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_metadata_ip(IpAddr::V4(mapped));
+            }
+            v6 == "fd00:ec2::254".parse::<Ipv6Addr>().unwrap()
+        }
+    }
+}
+
+fn cleartext_allowed(host: &str) -> bool {
+    if !host
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b':' | b'-'))
+    {
+        return false;
+    }
+    if host == "localhost" {
+        return true;
+    }
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return match ip {
+            IpAddr::V4(v4) => {
+                let [a, b, _, _] = v4.octets();
+                a == 127
+                    || a == 10
+                    || (a == 172 && (16..=31).contains(&b))
+                    || (a == 192 && b == 168)
+                    || (a == 169 && b == 254)
+                    || (a == 100 && (64..=127).contains(&b))
+            }
+            IpAddr::V6(v6) => {
+                if let Some(mapped) = v6.to_ipv4_mapped() {
+                    return cleartext_allowed(&mapped.to_string());
+                }
+                v6.is_loopback()
+                    || (v6.segments()[0] & 0xfe00) == 0xfc00
+                    || (v6.segments()[0] & 0xffc0) == 0xfe80
+            }
+        };
+    }
+    if host.contains('.') {
+        const PRIVATE_SUFFIXES: &[&str] = &[".local", ".lan", ".home.arpa", ".internal", ".ts.net"];
+        return PRIVATE_SUFFIXES
+            .iter()
+            .any(|s| host.ends_with(s) && host.len() > s.len());
+    }
+    let is_numeric = host.bytes().all(|b| b.is_ascii_digit())
+        || host
+            .strip_prefix("0x")
+            .is_some_and(|rest| rest.bytes().all(|b| b.is_ascii_hexdigit()));
+    !host.contains(':') && !is_numeric
+}
+
+fn parse_off_flag(raw: &str) -> bool {
+    matches!(
+        raw.trim().to_ascii_lowercase().as_str(),
+        "off" | "false" | "0" | "no"
+    )
+}
+
+/// Build the `environment` rows for `GetSettingsState` using Go's localized
+/// `go.app.settings.*` labels/sources/help, with dead settings (`timezone`,
+/// `autoUpdate`, `CASHPILOT_DATA_DIR`) dropped and the 6 §3.7 advanced rows included.
+pub fn build_env_settings(
+    locale: &str,
+    cfg: &DesktopConfig,
+    app_dir: &Path,
+    fleet_key: &str,
+    fleet_ui_url: &str,
+    upstream_key: &str,
+) -> Vec<EnvSetting> {
+    let src_cfg = i18n::t(locale, "go.app.settings.source.config", &[]);
+    let src_rt = i18n::t(locale, "go.app.settings.source.runtime", &[]);
+    let src_ro = i18n::t(locale, "go.app.settings.source.readOnly", &[]);
+    let update_check_off = cfg
+        .extra
+        .get("updateCheckOff")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+
+    vec![
+        EnvSetting {
+            key: "hostnamePrefix".to_owned(),
+            label: i18n::t(locale, "go.app.settings.hostnamePrefix.label", &[]),
+            value: cfg.hostname_prefix.clone(),
+            source: src_cfg.clone(),
+            secret: false,
+            read_only: false,
+            help: i18n::t(locale, "go.app.settings.hostnamePrefix.help", &[]),
+        },
+        EnvSetting {
+            key: "collectIntervalMinutes".to_owned(),
+            label: i18n::t(locale, "go.app.settings.collectInterval.label", &[]),
+            value: cfg.collect_interval_minutes.to_string(),
+            source: src_cfg.clone(),
+            secret: false,
+            read_only: false,
+            help: i18n::t(locale, "go.app.settings.collectInterval.help", &[]),
+        },
+        EnvSetting {
+            key: "displayCurrency".to_owned(),
+            label: i18n::t(locale, "go.app.settings.displayCurrency.label", &[]),
+            value: cfg.display_currency.clone(),
+            source: src_cfg.clone(),
+            secret: false,
+            read_only: false,
+            help: i18n::t(locale, "go.app.settings.displayCurrency.help", &[]),
+        },
+        EnvSetting {
+            key: "fleetApiKey".to_owned(),
+            label: i18n::t(locale, "go.app.settings.apiKey.label", &[]),
+            value: fleet_key.to_owned(),
+            source: src_cfg.clone(),
+            secret: true,
+            read_only: true,
+            help: i18n::t(locale, "go.app.settings.apiKey.help", &[]),
+        },
+        EnvSetting {
+            key: "fleetUiUrl".to_owned(),
+            label: i18n::t(locale, "go.app.settings.uiUrl.label", &[]),
+            value: fleet_ui_url.to_owned(),
+            source: src_rt,
+            secret: false,
+            read_only: true,
+            help: i18n::t(
+                locale,
+                "go.app.settings.uiUrl.help",
+                &[("var", "CASHPILOT_UI_URL")],
+            ),
+        },
+        EnvSetting {
+            key: "fleetServerEnabled".to_owned(),
+            label: i18n::t(locale, "go.app.settings.fleetServer.label", &[]),
+            value: cfg.fleet_server_enabled.to_string(),
+            source: src_cfg.clone(),
+            secret: false,
+            read_only: false,
+            help: i18n::t(locale, "go.app.settings.fleetServer.help", &[]),
+        },
+        EnvSetting {
+            key: "fleetBindAddress".to_owned(),
+            label: i18n::t(locale, "go.app.settings.fleetBind.label", &[]),
+            value: cfg.fleet_bind_address.clone(),
+            source: src_cfg.clone(),
+            secret: false,
+            read_only: false,
+            help: i18n::t(locale, "go.app.settings.fleetBind.help", &[]),
+        },
+        EnvSetting {
+            key: "fleetPort".to_owned(),
+            label: i18n::t(locale, "go.app.settings.fleetPort.label", &[]),
+            value: cfg.fleet_port.to_string(),
+            source: src_cfg.clone(),
+            secret: false,
+            read_only: false,
+            help: i18n::t(locale, "go.app.settings.fleetPort.help", &[]),
+        },
+        EnvSetting {
+            key: "updateCheck".to_owned(),
+            label: i18n::t(locale, "go.app.settings.updateCheck.label", &[]),
+            value: (!update_check_off).to_string(),
+            source: src_cfg.clone(),
+            secret: false,
+            read_only: false,
+            help: i18n::t(locale, "go.app.settings.updateCheck.help", &[]),
+        },
+        EnvSetting {
+            key: "driftWarnings".to_owned(),
+            label: i18n::t(locale, "go.app.settings.driftWarnings.label", &[]),
+            value: (!cfg.drift_warnings_off).to_string(),
+            source: src_cfg.clone(),
+            secret: false,
+            read_only: false,
+            help: i18n::t(locale, "go.app.settings.driftWarnings.help", &[]),
+        },
+        EnvSetting {
+            key: "isolation".to_owned(),
+            label: i18n::t(locale, "go.app.settings.isolation.label", &[]),
+            value: effective_isolation(&cfg.isolation).to_owned(),
+            source: src_cfg.clone(),
+            secret: false,
+            read_only: false,
+            help: i18n::t(locale, "go.app.settings.isolation.help", &[]),
+        },
+        EnvSetting {
+            key: "miners".to_owned(),
+            label: i18n::t(locale, "go.app.settings.miners.label", &[]),
+            value: cfg.miners.clone(),
+            source: src_cfg.clone(),
+            secret: false,
+            read_only: false,
+            help: i18n::t(locale, "go.app.settings.miners.help", &[]),
+        },
+        EnvSetting {
+            key: "upstreamUrl".to_owned(),
+            label: i18n::t(locale, "go.app.settings.upstreamUrl.label", &[]),
+            value: cfg.upstream_url.clone(),
+            source: src_cfg.clone(),
+            secret: false,
+            read_only: false,
+            help: i18n::t(locale, "go.app.settings.upstreamUrl.help", &[]),
+        },
+        EnvSetting {
+            key: "upstreamKey".to_owned(),
+            label: i18n::t(locale, "go.app.settings.upstreamKey.label", &[]),
+            value: upstream_key.to_owned(),
+            source: src_cfg.clone(),
+            secret: true,
+            read_only: false,
+            help: i18n::t(
+                locale,
+                "go.app.settings.upstreamKey.help",
+                &[("var", "CASHPILOT_API_KEY")],
+            ),
+        },
+        EnvSetting {
+            key: "dataDir".to_owned(),
+            label: i18n::t(locale, "go.app.settings.dataDir.label", &[]),
+            value: app_dir.display().to_string(),
+            source: src_ro.clone(),
+            secret: false,
+            read_only: true,
+            help: i18n::t(locale, "go.app.settings.dataDir.help", &[]),
+        },
+        EnvSetting {
+            key: "runtimeProvider".to_owned(),
+            label: i18n::t(locale, "go.app.settings.runtimeProvider.label", &[]),
+            value: cfg.runtime_provider.clone(),
+            source: src_ro,
+            secret: false,
+            read_only: true,
+            help: i18n::t(
+                locale,
+                "go.app.settings.runtimeProvider.help",
+                &[("provider", "existing-docker")],
+            ),
+        },
+        // Six §3.7 advanced settings carried over from environment into config.json.
+        EnvSetting {
+            key: "proxiedOnly".to_owned(),
+            label: i18n::t(locale, "go.app.settings.proxiedOnly.label", &[]),
+            value: cfg.proxied_only.unwrap_or(false).to_string(),
+            source: src_cfg.clone(),
+            secret: false,
+            read_only: false,
+            help: i18n::t(locale, "go.app.settings.proxiedOnly.help", &[]),
+        },
+        EnvSetting {
+            key: "earnerSecrets".to_owned(),
+            label: i18n::t(locale, "go.app.settings.earnerSecrets.label", &[]),
+            value: cfg
+                .earner_secrets
+                .clone()
+                .unwrap_or_else(|| "file".to_owned()),
+            source: src_cfg.clone(),
+            secret: false,
+            read_only: false,
+            help: i18n::t(locale, "go.app.settings.earnerSecrets.help", &[]),
+        },
+        EnvSetting {
+            key: "pidsLimit".to_owned(),
+            label: i18n::t(locale, "go.app.settings.pidsLimit.label", &[]),
+            value: cfg
+                .pids_limit
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "512".to_owned()),
+            source: src_cfg.clone(),
+            secret: false,
+            read_only: false,
+            help: i18n::t(locale, "go.app.settings.pidsLimit.help", &[]),
+        },
+        EnvSetting {
+            key: "tunnelImage".to_owned(),
+            label: i18n::t(locale, "go.app.settings.tunnelImage.label", &[]),
+            value: cfg.tunnel_image.clone().unwrap_or_default(),
+            source: src_cfg.clone(),
+            secret: false,
+            read_only: false,
+            help: i18n::t(locale, "go.app.settings.tunnelImage.help", &[]),
+        },
+        EnvSetting {
+            key: "earnfmSupabaseAnonKey".to_owned(),
+            label: i18n::t(locale, "go.app.settings.earnfmSupabaseAnonKey.label", &[]),
+            value: cfg
+                .collector_keys
+                .earnfm_supabase_anon_key
+                .clone()
+                .unwrap_or_default(),
+            source: src_cfg.clone(),
+            secret: true,
+            read_only: false,
+            help: i18n::t(locale, "go.app.settings.earnfmSupabaseAnonKey.help", &[]),
+        },
+        EnvSetting {
+            key: "repocketFirebaseKey".to_owned(),
+            label: i18n::t(locale, "go.app.settings.repocketFirebaseKey.label", &[]),
+            value: cfg
+                .collector_keys
+                .repocket_firebase_key
+                .clone()
+                .unwrap_or_default(),
+            source: src_cfg,
+            secret: true,
+            read_only: false,
+            help: i18n::t(locale, "go.app.settings.repocketFirebaseKey.help", &[]),
+        },
+    ]
+}
+
+/// Side-effect flags returned after validating and applying `SaveSettings`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SaveSettingsOutcome {
+    pub interval_changed: bool,
+    pub fleet_restart_needed: bool,
+    pub isolation_changed: bool,
+    pub pairing_left: bool,
+}
+
+/// Validate and apply a `SaveSettings` payload onto `cfg` (matches Go `app.go:1455-1595`).
+pub fn apply_settings(
+    locale: &str,
+    cfg: &mut DesktopConfig,
+    values: &BTreeMap<String, String>,
+) -> Result<SaveSettingsOutcome, String> {
+    let prev_interval = cfg.collect_interval_minutes;
+    let prev_fleet_port = cfg.fleet_port;
+    let prev_fleet_bind = cfg.fleet_bind_address.clone();
+    let prev_isolation = cfg.isolation.clone();
+
+    let mut next = cfg.clone();
+
+    if let Some(raw) = values.get("displayCurrency").map(|s| s.trim())
+        && !raw.is_empty()
+    {
+        let upper = raw.to_ascii_uppercase();
+        if !is_supported_currency(&upper) {
+            return Err(i18n::t(
+                locale,
+                "go.app.settings.error.currency",
+                &[("value", raw)],
+            ));
+        }
+        next.display_currency = upper;
+    }
+
+    if let Some(raw) = values.get("hostnamePrefix").map(|s| s.trim())
+        && !raw.is_empty()
+    {
+        next.hostname_prefix = raw.to_owned();
+    }
+
+    if let Some(raw) = values.get("fleetServerEnabled") {
+        let joined = next.mode == "follower";
+        next.fleet_server_enabled = raw.trim().eq_ignore_ascii_case("true") && !joined;
+    }
+
+    if let Some(raw) = values.get("driftWarnings") {
+        next.drift_warnings_off = parse_off_flag(raw);
+    }
+
+    if let Some(raw) = values.get("updateCheck") {
+        let off = parse_off_flag(raw);
+        if off {
+            next.extra
+                .insert("updateCheckOff".to_owned(), serde_json::Value::Bool(true));
+        } else {
+            next.extra.remove("updateCheckOff");
+        }
+    }
+
+    if let Some(raw) = values.get("isolation") {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "" | "auto" => next.isolation.clear(),
+            "on" => next.isolation = "on".to_owned(),
+            "off" => {
+                next.isolation = "off".to_owned();
+                next.isolation_on = false;
+            }
+            _ => {
+                let quoted = format!("{raw:?}");
+                return Err(i18n::t(
+                    locale,
+                    "go.app.settings.error.isolation",
+                    &[("value", &quoted)],
+                ));
+            }
+        }
+    }
+
+    if let Some(raw) = values.get("ipChecks") {
+        next.ip_checks = clean_ip_checks_mode(locale, raw)?;
+    }
+
+    if let Some(raw) = values.get("miners") {
+        let trimmed = raw.trim();
+        validate_miners_list(locale, trimmed)?;
+        next.miners = trimmed.to_owned();
+    }
+
+    if let Some(raw) = values.get("fleetBindAddress").map(|s| s.trim())
+        && !raw.is_empty()
+    {
+        if raw != "localhost" && raw.parse::<IpAddr>().is_err() {
+            let quoted = format!("{raw:?}");
+            return Err(i18n::t(
+                locale,
+                "go.app.settings.error.fleetBind",
+                &[("value", &quoted)],
+            ));
+        }
+        next.fleet_bind_address = raw.to_owned();
+    }
+
+    if let Some(raw) = values.get("collectIntervalMinutes").map(|s| s.trim())
+        && !raw.is_empty()
+    {
+        let minutes: i32 = raw
+            .parse()
+            .map_err(|_| i18n::t(locale, "go.app.settings.error.collectInterval", &[]))?;
+        if minutes <= 0 {
+            return Err(i18n::t(
+                locale,
+                "go.app.settings.error.collectInterval",
+                &[],
+            ));
+        }
+        next.collect_interval_minutes = minutes;
+    }
+
+    if let Some(raw) = values.get("fleetPort").map(|s| s.trim())
+        && !raw.is_empty()
+    {
+        let port: i32 = raw.parse().map_err(|_| {
+            i18n::t(
+                locale,
+                "go.app.settings.error.fleetPort",
+                &[("min", "1"), ("max", "65535")],
+            )
+        })?;
+        if !(1..=65535).contains(&port) {
+            return Err(i18n::t(
+                locale,
+                "go.app.settings.error.fleetPort",
+                &[("min", "1"), ("max", "65535")],
+            ));
+        }
+        next.fleet_port = port as u16;
+    }
+
+    // Six §3.7 advanced settings.
+    if let Some(raw) = values.get("proxiedOnly") {
+        next.proxied_only = Some(!parse_off_flag(raw));
+    }
+    if let Some(raw) = values.get("earnerSecrets") {
+        let norm = raw.trim().to_ascii_lowercase();
+        match norm.as_str() {
+            "env" | "file" => next.earner_secrets = Some(norm),
+            "" => next.earner_secrets = None,
+            _ => return Err(format!("invalid earnerSecrets mode: {raw:?}")),
+        }
+    }
+    if let Some(raw) = values.get("pidsLimit").map(|s| s.trim()) {
+        if raw.is_empty() {
+            next.pids_limit = None;
+        } else {
+            let limit: i64 = raw
+                .parse()
+                .map_err(|_| "pidsLimit must be a positive integer".to_owned())?;
+            if limit <= 0 {
+                return Err("pidsLimit must be a positive integer".to_owned());
+            }
+            next.pids_limit = Some(limit);
+        }
+    }
+    if let Some(raw) = values.get("tunnelImage") {
+        let trimmed = raw.trim();
+        next.tunnel_image = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_owned())
+        };
+    }
+    if let Some(raw) = values.get("earnfmSupabaseAnonKey") {
+        let trimmed = raw.trim();
+        next.collector_keys.earnfm_supabase_anon_key = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_owned())
+        };
+    }
+    if let Some(raw) = values.get("repocketFirebaseKey") {
+        let trimmed = raw.trim();
+        next.collector_keys.repocket_firebase_key = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_owned())
+        };
+    }
+
+    let outcome = SaveSettingsOutcome {
+        interval_changed: next.collect_interval_minutes != prev_interval,
+        fleet_restart_needed: next.fleet_port != prev_fleet_port
+            || next.fleet_bind_address != prev_fleet_bind,
+        isolation_changed: next.isolation != prev_isolation,
+        pairing_left: false,
+    };
+
+    *cfg = next;
+    Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{Ipv4Addr, Ipv6Addr};
+
+    #[test]
+    fn p3_b_select_lan_ipv4_skips_loopback_down_ipv6_and_unspecified() {
+        let candidates = [
+            InterfaceCandidate {
+                up: true,
+                loopback: true,
+                ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            },
+            InterfaceCandidate {
+                up: false,
+                loopback: false,
+                ip: IpAddr::V4(Ipv4Addr::new(10, 0, 0, 99)),
+            },
+            InterfaceCandidate {
+                up: true,
+                loopback: false,
+                ip: IpAddr::V6(Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 1)),
+            },
+            InterfaceCandidate {
+                up: true,
+                loopback: false,
+                ip: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            },
+            InterfaceCandidate {
+                up: true,
+                loopback: false,
+                ip: IpAddr::V4(Ipv4Addr::new(192, 168, 42, 17)),
+            },
+            InterfaceCandidate {
+                up: true,
+                loopback: false,
+                ip: IpAddr::V4(Ipv4Addr::new(10, 10, 0, 55)),
+            },
+        ];
+        assert_eq!(
+            select_lan_ipv4(&candidates).as_deref(),
+            Some("192.168.42.17")
+        );
+
+        let none_eligible = [
+            InterfaceCandidate {
+                up: true,
+                loopback: true,
+                ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
+            },
+            InterfaceCandidate {
+                up: false,
+                loopback: false,
+                ip: IpAddr::V4(Ipv4Addr::new(192, 168, 1, 5)),
+            },
+        ];
+        assert_eq!(select_lan_ipv4(&none_eligible), None);
+    }
+}
