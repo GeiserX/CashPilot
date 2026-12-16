@@ -572,6 +572,14 @@ fn is_known_sqlite_name(rel_key: &str) -> bool {
         || leaf.eq_ignore_ascii_case("cashpilot-desktop.db")
 }
 
+fn unlisted_known_sqlite_file(manifest: &BackupManifest) -> Option<&str> {
+    manifest
+        .files
+        .keys()
+        .find(|k| is_known_sqlite_name(k) && !manifest.sqlite_files.iter().any(|s| s == *k))
+        .map(String::as_str)
+}
+
 fn is_valid_manifest_name_for_folder(manifest_name: &str, folder_name: &str) -> bool {
     if manifest_name.is_empty() {
         return false;
@@ -647,6 +655,14 @@ pub fn validate_manifest(
 /// Validates `manifest` before writing and publishes it atomically (0600, synced) last.
 pub fn write_manifest(backup_dir: &Path, manifest: &BackupManifest) -> Result<(), PreUpgradeError> {
     validate_manifest(manifest, &manifest.name)?;
+    // A new manifest lists every file with a known database name in `sqlite_files`, so restore
+    // removes its `-wal`/`-shm`/`-journal`. Older manifests are not refused for this on read:
+    // restore treats a known database name as SQLite either way.
+    if let Some(db_key) = unlisted_known_sqlite_file(manifest) {
+        return Err(PreUpgradeError::CorruptBackup(format!(
+            "manifest lists database file '{db_key}' without a sqlite_files entry"
+        )));
+    }
     let manifest_path = backup_dir.join(MANIFEST_FILENAME);
     let manifest_json = serde_json::to_vec_pretty(manifest)?;
     atomic_write_synced(&manifest_path, &manifest_json, 0o600)?;
@@ -1177,6 +1193,11 @@ fn create_pre_upgrade_backup_inner(
             sqlite_files.push(entry.rel_key.clone());
         } else {
             copy_file_synced(&entry.abs_path, &dest, Some(0o600))?;
+            // A second file with a known database name, found by a folder walk: copied as a
+            // plain file, but listed so restore removes its sidecars too.
+            if is_known_sqlite_name(&entry.rel_key) {
+                sqlite_files.push(entry.rel_key.clone());
+            }
         }
         let (digest, len) = sha256_file(&dest)?;
         total_bytes = total_bytes.saturating_add(len);
@@ -1546,7 +1567,7 @@ fn restore_backup_inner(
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(PreUpgradeError::Io(e)),
         }
-        let is_sqlite = sqlite_set.contains(rel_key.as_str());
+        let is_sqlite = sqlite_set.contains(rel_key.as_str()) || is_known_sqlite_name(rel_key);
         targets.push((rel_key.clone(), src, dest, parent_id, is_sqlite));
     }
     // A staging path must never be a destination of the same restore: removing the stale
@@ -2793,5 +2814,46 @@ mod tests {
             restore_tmp_path(&db).as_os_str().as_bytes(),
             b"/data\xff/cashpilot.db.restore.tmp"
         );
+    }
+
+    /// CodeRabbit (#1451, pre_upgrade.rs:619): a second file with a known database name is
+    /// listed in `sqlite_files` by the producer, a new manifest that leaves one out is refused,
+    /// and restore removes the sidecars of a known database name even in an older manifest.
+    #[test]
+    fn cr_every_known_database_name_is_listed_and_its_sidecars_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let c = Connection::open(dir.path().join("cashpilot.db")).unwrap();
+            c.pragma_update(None, "user_version", 22).unwrap();
+        }
+        fs::write(dir.path().join(".node-accounts.db"), b"stray").unwrap();
+        let spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
+        {
+            let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+            create_pre_upgrade_backup(&spec, &lock).unwrap();
+        }
+        let backup_dir = dir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
+        let mut manifest = read_manifest(&backup_dir, PRE_4_0_BACKUP_NAME).unwrap();
+        assert!(
+            manifest
+                .sqlite_files
+                .contains(&".node-accounts.db".to_owned())
+        );
+
+        // A new manifest that leaves it out is refused.
+        manifest.sqlite_files.retain(|k| k != ".node-accounts.db");
+        let mut bad = manifest.clone();
+        let err = write_manifest(&backup_dir, &bad).unwrap_err();
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(".node-accounts.db"))
+        );
+
+        // An older manifest that left it out still restores, and its sidecar is removed.
+        bad.source_db_sha256 = None;
+        let json = serde_json::to_vec_pretty(&bad).unwrap();
+        fs::write(backup_dir.join(MANIFEST_FILENAME), json).unwrap();
+        fs::write(dir.path().join(".node-accounts.db-wal"), b"stale wal").unwrap();
+        restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap();
+        assert!(!dir.path().join(".node-accounts.db-wal").exists());
     }
 }
