@@ -1069,6 +1069,14 @@ mod fake {
                     .entry(network.to_owned())
                     .or_default()
                     .push(container_id.to_owned());
+                // Inspection reads `details`, so the attachment shows there too.
+                for det in st.details.values_mut() {
+                    if det.container_id == container_id
+                        && !det.networks.iter().any(|n| n == network)
+                    {
+                        det.networks.push(network.to_owned());
+                    }
+                }
                 Ok(())
             })
         }
@@ -1332,6 +1340,14 @@ mod fake {
             )));
         }
         let expected_id = opt_id.or(plan_id);
+        // A plan that never identified a container cannot prove that the live one is
+        // the container the caller saw: a primary deployed after planning would match.
+        if expected_id.is_none() && st.containers.contains_key(&key) {
+            return Err(ContainerError::Conflict(format!(
+                "stale removal plan for {}: the plan found no container, but one is running now",
+                plan.slug
+            )));
+        }
         if let Some(want_id) = expected_id {
             match st.containers.get(&key) {
                 Some(live) if live.container_id == want_id => {}
@@ -1421,6 +1437,12 @@ mod fake {
                 ));
                 if let Some(ref err) = st.fail_with {
                     return Err(err.clone());
+                }
+                // Instances 0 and 1 are the primary, which is never a copy.
+                if copy_index <= 1 {
+                    return Err(ContainerError::Conflict(format!(
+                        "copy index {copy_index} names the primary of {slug}, not a copy"
+                    )));
                 }
                 let key = (slug.to_owned(), copy_index);
                 st.containers.remove(&key);

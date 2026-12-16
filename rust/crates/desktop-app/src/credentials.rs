@@ -15,7 +15,7 @@ use cashpilot_desktop_runtime::crypto::{
 };
 use cashpilot_store_desktop::Store;
 use rusqlite::OptionalExtension;
-use rusqlite::types::Value;
+use rusqlite::types::ValueRef;
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -129,33 +129,37 @@ pub fn get_credentials(
     key: &MasterKey,
     slug: &str,
 ) -> Result<BTreeMap<String, String>, CredentialError> {
-    let stored: Option<Value> = store
+    let stored: Option<Result<String, CredentialError>> = store
         .connection()
         .query_row(
             "SELECT value FROM credentials WHERE slug = ?1",
             [slug],
-            |row| row.get(0),
+            |row| Ok(stored_text(row.get_ref(0)?)),
         )
         .optional()
         .map_err(|e| CredentialError::Sqlite(e.to_string()))?;
 
     match stored {
         None => Ok(BTreeMap::new()),
-        Some(value) => decode_credentials_blob(key, &stored_text(value)?),
+        Some(text) => decode_credentials_blob(key, &text?),
     }
 }
 
 /// Text of a stored `credentials.value`. The column is not STRICT, so a value written
 /// as a BLOB is read as its UTF-8 text, the same way the master-key scan reads it.
-fn stored_text(value: Value) -> Result<String, CredentialError> {
+/// The cell is read by reference: rusqlite's owned `Value` panics on TEXT that is not
+/// UTF-8, and a panic here would poison the store mutex.
+fn stored_text(value: ValueRef<'_>) -> Result<String, CredentialError> {
     match value {
-        Value::Text(text) => Ok(text),
-        Value::Blob(bytes) => String::from_utf8(bytes).map_err(|_| {
+        ValueRef::Text(bytes) => String::from_utf8(bytes.to_vec()).map_err(|_| {
+            CredentialError::InvalidPayload("stored value is TEXT that is not UTF-8".to_owned())
+        }),
+        ValueRef::Blob(bytes) => String::from_utf8(bytes.to_vec()).map_err(|_| {
             CredentialError::InvalidPayload("stored value is a BLOB that is not UTF-8".to_owned())
         }),
-        Value::Null => Ok(String::new()),
-        Value::Integer(n) => Ok(n.to_string()),
-        Value::Real(n) => Ok(n.to_string()),
+        ValueRef::Null => Ok(String::new()),
+        ValueRef::Integer(n) => Ok(n.to_string()),
+        ValueRef::Real(n) => Ok(n.to_string()),
     }
 }
 
@@ -218,18 +222,18 @@ fn write_credentials(
 ) -> Result<(), CredentialError> {
     let refused = store
         .write(|tx| {
-            let previous: Option<Value> = tx
+            let previous: Option<Result<String, CredentialError>> = tx
                 .query_row(
                     "SELECT value FROM credentials WHERE slug = ?1",
                     [slug],
-                    |row| row.get(0),
+                    |row| Ok(stored_text(row.get_ref(0)?)),
                 )
                 .optional()?;
 
             let mut current = BTreeMap::new();
             let mut read_err = false;
             if let Some(previous) = previous {
-                let decoded = match (stored_text(previous), key) {
+                let decoded = match (previous, key) {
                     (Ok(text), _) if text.is_empty() => Ok(None),
                     (Ok(text), Some(k)) => decode_credentials_blob(k, &text).map(Some),
                     (Ok(_), None) => Err(CredentialError::InvalidPayload(

@@ -123,7 +123,6 @@ fn r2_delete_still_removes_an_unreadable_credential() {
 fn r2_log_rotation_keeps_the_live_log_when_rename_fails() {
     use cashpilot_desktop_app::RotatingLogWriter;
     use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
 
     let dir = TempDir::new().unwrap();
     let logs = dir.path().join("logs");
@@ -135,10 +134,12 @@ fn r2_log_rotation_keeps_the_live_log_when_rename_fails() {
         .unwrap();
     writer.flush().unwrap();
 
-    // The file stays writable, but the folder refuses the rename.
-    std::fs::set_permissions(&logs, std::fs::Permissions::from_mode(0o500)).unwrap();
+    // A non-empty folder at the backup path makes the rename fail for every user,
+    // root included (folder permissions would not stop root).
+    let backup = logs.join("desktop.log.1");
+    std::fs::create_dir(&backup).unwrap();
+    std::fs::write(backup.join("occupied"), b"x").unwrap();
     let res = writer.write(&[b'x'; 60]);
-    std::fs::set_permissions(&logs, std::fs::Permissions::from_mode(0o700)).unwrap();
 
     assert!(res.is_err(), "the rotation error must reach the caller");
     let kept = std::fs::read_to_string(&path).unwrap();
@@ -146,12 +147,16 @@ fn r2_log_rotation_keeps_the_live_log_when_rename_fails() {
         kept.contains("first entry that must survive"),
         "live log was truncated: {kept:?}"
     );
-    assert!(!logs.join("desktop.log.1").exists());
+    assert!(
+        backup.is_dir(),
+        "the failed rotation must not replace the backup path"
+    );
 
-    // Once the folder allows it again, the next write rotates normally.
+    // Once the backup path is free again, the next write rotates normally.
+    std::fs::remove_dir_all(&backup).unwrap();
     writer.write_all(&[b'y'; 60]).unwrap();
     writer.flush().unwrap();
-    assert!(logs.join("desktop.log.1").exists());
+    assert!(backup.is_file());
 }
 
 /// A stale removal plan must be refused even when the options name the live container.
@@ -666,4 +671,178 @@ fn r2_credentials_stored_as_utf8_blob_are_read() {
         get_credentials(&store, &key, "earnapp").unwrap(),
         map(&[("user", "u-blob"), ("x", "1")])
     );
+}
+
+// ---- r3: #1452 r2 review fixes -------------------------------------------------
+
+/// A TEXT cell that is not UTF-8 is a read error, not a panic that poisons the store.
+#[test]
+fn r3_non_utf8_text_credential_is_an_error_not_a_panic() {
+    let dir = TempDir::new().unwrap();
+    let mut store = open_store(&dir);
+    let key = derived_key(&["r3", "text", "material"].join("-"));
+    store
+        .connection()
+        .execute(
+            "INSERT INTO credentials (slug, value, updated_at) VALUES ('bad', CAST(x'ff' AS TEXT), '')",
+            [],
+        )
+        .unwrap();
+    let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        get_credentials(&store, &key, "bad")
+    }))
+    .expect("reading a non-UTF-8 TEXT value must not panic");
+    assert!(read.is_err());
+    let save = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        save_credentials(&mut store, &key, "bad", &map(&[("region", "us")]))
+    }))
+    .expect("saving over a non-UTF-8 TEXT value must not panic");
+    assert!(save.is_err(), "an unreadable value must not be overwritten");
+}
+
+/// `log_line` makes one rotation decision for the whole line, so a line never splits
+/// across the two generations.
+#[test]
+fn r3_log_line_rotates_before_a_line_that_would_cross_the_cap() {
+    use cashpilot_desktop_app::RotatingLogWriter;
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("desktop.log");
+    std::fs::write(&path, b"old\n").unwrap();
+    let writer = RotatingLogWriter::new(path.clone(), 8);
+    writer.log_line("next");
+    writer.close().unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "next\n");
+    assert_eq!(
+        std::fs::read_to_string(writer.rotated_path()).unwrap(),
+        "old\n"
+    );
+}
+
+/// A network attached by the fake shows in its inspection.
+#[tokio::test]
+async fn r3_fake_network_attachment_is_visible_to_inspect() {
+    use cashpilot_desktop_app::{ContainerRuntime, DeploySpec, FakeContainerRuntime, HeldSlug};
+    use tokio_util::sync::CancellationToken;
+    let rt = FakeContainerRuntime::default();
+    let cancel = CancellationToken::new();
+    let held = HeldSlug::mint_for_test("storj");
+    let mut spec = DeploySpec::default();
+    spec.slug = "storj".to_owned();
+    spec.image = "storjlabs/storagenode:1.0.0".to_owned();
+    spec.instance = 1;
+    let info = rt
+        .deploy(&held, &spec, &|_| {}, cancel.clone())
+        .await
+        .unwrap();
+    rt.connect_network("cp-net", &info.container_id, cancel.clone())
+        .await
+        .unwrap();
+    let det = rt.inspect("storj", 1, cancel).await.unwrap();
+    assert!(
+        det.networks.iter().any(|n| n == "cp-net"),
+        "{:?}",
+        det.networks
+    );
+}
+
+/// A plan made when no primary existed never removes a primary deployed later.
+#[tokio::test]
+async fn r3_removal_plan_without_a_container_never_removes_a_later_primary() {
+    use cashpilot_desktop_app::{
+        ContainerRuntime, DeploySpec, FakeContainerRuntime, HeldSlug, RemoveOptions,
+    };
+    use tokio_util::sync::CancellationToken;
+    let rt = FakeContainerRuntime::default();
+    let cancel = CancellationToken::new();
+    let held = HeldSlug::mint_for_test("storj");
+    let plan = rt
+        .plan_removal("storj", 1, None, cancel.clone())
+        .await
+        .unwrap();
+    assert!(plan.container_id.is_empty());
+    let mut spec = DeploySpec::default();
+    spec.slug = "storj".to_owned();
+    spec.image = "storjlabs/storagenode:1.0.0".to_owned();
+    spec.instance = 1;
+    rt.deploy(&held, &spec, &|_| {}, cancel.clone())
+        .await
+        .unwrap();
+    let err = rt
+        .remove(&held, &plan, 1, RemoveOptions::default(), cancel.clone())
+        .await
+        .expect_err("the plan never saw this container");
+    assert!(err.to_string().contains("stale removal plan"), "{err}");
+    assert!(rt.inspect("storj", 1, cancel).await.is_ok());
+}
+
+/// `remove_copy` never removes the primary (instance 0 or 1).
+#[tokio::test]
+async fn r3_remove_copy_refuses_the_primary_index() {
+    use cashpilot_desktop_app::{ContainerRuntime, DeploySpec, FakeContainerRuntime, HeldSlug};
+    use tokio_util::sync::CancellationToken;
+    let rt = FakeContainerRuntime::default();
+    let cancel = CancellationToken::new();
+    let held = HeldSlug::mint_for_test("storj");
+    let mut spec = DeploySpec::default();
+    spec.slug = "storj".to_owned();
+    spec.image = "storjlabs/storagenode:1.0.0".to_owned();
+    spec.instance = 1;
+    rt.deploy(&held, &spec, &|_| {}, cancel.clone())
+        .await
+        .unwrap();
+    let session = rt.open_session(cancel.clone()).await.unwrap();
+    for index in [0, 1] {
+        assert!(
+            session
+                .remove_copy(&held, "storj", index, 10, &[], cancel.clone())
+                .await
+                .is_err(),
+            "index {index} names the primary"
+        );
+    }
+    assert!(rt.inspect("storj", 1, cancel).await.is_ok());
+}
+
+/// A guarded fake firewall write needs a readable pairing.json with the guard's revision.
+#[tokio::test]
+async fn r3_fake_firewall_guard_fails_without_a_readable_revision() {
+    use cashpilot_desktop_app::{FakeFirewall, Firewall, FirewallRuleGuard};
+    use tokio_util::sync::CancellationToken;
+    let dir = TempDir::new().unwrap();
+    let fw = FakeFirewall::new(true);
+    let guard = FirewallRuleGuard {
+        pairing_path: dir.path().join("pairing.json"),
+        pairing_revision: "rev-1".to_owned(),
+    };
+    for body in [
+        None,
+        Some("not json"),
+        Some("{}"),
+        Some(r#"{"revision":7}"#),
+    ] {
+        if let Some(body) = body {
+            std::fs::write(&guard.pairing_path, body).unwrap();
+        }
+        assert!(
+            fw.remove_rule("rule", Some(&guard), CancellationToken::new())
+                .await
+                .is_err(),
+            "pairing.json {body:?} must not pass the guard"
+        );
+    }
+    std::fs::write(&guard.pairing_path, r#"{"revision":"rev-1"}"#).unwrap();
+    fw.remove_rule("rule", Some(&guard), CancellationToken::new())
+        .await
+        .unwrap();
+}
+
+/// The logical-pixel conversion is exact across the `i32` range.
+#[test]
+fn r3_logical_pixels_never_overflows() {
+    use cashpilot_desktop_app::logical_pixels;
+    assert_eq!(logical_pixels(30_000_000, 96), 30_000_000);
+    assert_eq!(logical_pixels(i32::MAX, 96), i32::MAX);
+    assert_eq!(logical_pixels(i32::MAX, 48), i32::MAX);
+    assert_eq!(logical_pixels(i32::MIN, 48), i32::MIN);
+    assert_eq!(logical_pixels(1920, 192), 960);
 }

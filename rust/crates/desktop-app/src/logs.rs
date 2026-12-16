@@ -70,8 +70,15 @@ impl RotatingLogWriter {
 
     /// Append one log line (adding a trailing newline if absent) and flush.
     pub fn log_line(&self, line: &str) {
+        // One write per line, so the rotation check sees the whole record and a line
+        // never splits across the two generations.
+        let mut record = String::with_capacity(line.len() + 1);
+        record.push_str(line);
+        if !line.ends_with('\n') {
+            record.push('\n');
+        }
         let mut w = self;
-        let _ = writeln!(w, "{line}");
+        let _ = w.write_all(record.as_bytes());
         let _ = w.flush();
     }
 
@@ -177,9 +184,10 @@ impl Write for &RotatingLogWriter {
             st.size = 0;
         }
         let f = st.file.as_mut().expect("log file opened");
-        let n = f.write(buf)?;
-        st.size = st.size.saturating_add(n as u64);
-        Ok(n)
+        // The whole record lands in the generation the cap check chose.
+        f.write_all(buf)?;
+        st.size = st.size.saturating_add(buf.len() as u64);
+        Ok(buf.len())
     }
 
     fn flush(&mut self) -> io::Result<()> {

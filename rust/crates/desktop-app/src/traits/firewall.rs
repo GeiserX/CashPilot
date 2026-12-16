@@ -272,11 +272,19 @@ mod fake {
                 "firewall guard has empty pairing revision".to_owned(),
             ));
         }
-        if let Ok(raw) = std::fs::read_to_string(&guard.pairing_path)
-            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
-            && let Some(rev) = val.get("revision").and_then(|v| v.as_str())
-            && rev != guard.pairing_revision
-        {
+        // A guarded write needs proof that the pairing revision is current. A missing,
+        // unreadable or malformed pairing.json is no proof, so the write is refused.
+        let raw = std::fs::read_to_string(&guard.pairing_path).map_err(|e| {
+            FirewallError::Failed(format!("cannot read pairing.json for the guard: {e}"))
+        })?;
+        let val = serde_json::from_str::<serde_json::Value>(&raw).map_err(|e| {
+            FirewallError::Failed(format!("invalid pairing.json for the guard: {e}"))
+        })?;
+        let rev = val
+            .get("revision")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| FirewallError::Failed("pairing.json has no revision".to_owned()))?;
+        if rev != guard.pairing_revision {
             return Err(FirewallError::Failed(format!(
                 "stale pairing revision: expected {}, found {rev}",
                 guard.pairing_revision

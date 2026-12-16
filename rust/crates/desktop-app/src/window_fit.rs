@@ -61,7 +61,10 @@ pub fn fit_window(work_w: i32, work_h: i32) -> (WindowFit, bool) {
 }
 
 /// Convert physical screen pixels into 96-DPI logical pixels.
+/// The product is taken in `i64`, so no input overflows; a quotient outside `i32`
+/// saturates at its bound.
 pub fn logical_pixels(physical: i32, dpi: i32) -> i32 {
-    let effective_dpi = if dpi <= 0 { 96 } else { dpi };
-    physical * 96 / effective_dpi
+    let effective_dpi = if dpi <= 0 { 96 } else { i64::from(dpi) };
+    let logical = i64::from(physical) * 96 / effective_dpi;
+    logical.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
