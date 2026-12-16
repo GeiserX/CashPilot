@@ -60,6 +60,10 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+      - name: Hold releases until the install pins match the build
+        run: |
+          echo "::error::Release requires the matching Compose, VM and publish changes in B17d work."
+          exit 1
       - name: Compare main with the last release
         id: diff
         env:
