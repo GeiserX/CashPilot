@@ -186,6 +186,7 @@ pub struct BackupManifest {
     /// Raw SHA-256 of the checkpointed primary source SQLite database taken under `.migrate.lock`
     /// right before copying it into the backup. Used on retries to detect an unchanged live DB
     /// without being fooled by SQLite backup-API header resets (such as schema cookie bytes 40-43).
+    /// `None` when the checkpoint was busy, because the hash could then miss committed WAL frames.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_db_sha256: Option<String>,
 }
@@ -559,6 +560,9 @@ fn is_known_sqlite_name(rel_key: &str) -> bool {
 }
 
 fn is_valid_manifest_name_for_folder(manifest_name: &str, folder_name: &str) -> bool {
+    if manifest_name.is_empty() {
+        return false;
+    }
     if manifest_name == folder_name {
         return true;
     }
@@ -1123,6 +1127,7 @@ fn create_pre_upgrade_backup_inner(
     let mut files_map = BTreeMap::new();
     let mut sqlite_files = Vec::new();
     let mut source_db_sha256: Option<String> = None;
+    let mut source_db_hashed = false;
     let mut created_dirs = BTreeSet::new();
     created_dirs.insert(backup_dir.clone());
     let mut total_bytes: u64 = 0;
@@ -1148,9 +1153,12 @@ fn create_pre_upgrade_backup_inner(
             }
         }
         if entry.is_sqlite {
-            if source_db_sha256.is_none() {
-                let (live_raw_sha, _) = checkpoint_and_hash_sqlite(&entry.abs_path)?;
-                source_db_sha256 = Some(live_raw_sha);
+            if !source_db_hashed {
+                // Only the first SQLite entry (the live DB) is hashed. A busy checkpoint records
+                // `None`: the hash could miss WAL frames, so it cannot prove a later DB unchanged.
+                source_db_hashed = true;
+                source_db_sha256 = checkpoint_and_hash_sqlite(&entry.abs_path)?
+                    .map(|(live_raw_sha, _)| live_raw_sha);
             }
             sqlite_backup_file_synced(&entry.abs_path, &dest)?;
             sqlite_files.push(entry.rel_key.clone());
@@ -1264,7 +1272,10 @@ fn live_db_matches_snapshot(
         return Ok(false);
     };
     let live_db = spec.root.join(db_rel);
-    let (live_raw_sha, live_norm_sha) = checkpoint_and_hash_sqlite(&live_db)?;
+    // A busy checkpoint leaves WAL frames out of the hash, so nothing can prove the DB unchanged.
+    let Some((live_raw_sha, live_norm_sha)) = checkpoint_and_hash_sqlite(&live_db)? else {
+        return Ok(false);
+    };
     // Primary check: compare the checkpointed live DB directly against the recorded raw SHA-256
     // captured right before the backup copy (immune to SQLite backup-API header resets such as
     // schema cookie bytes 40-43).
@@ -1276,13 +1287,13 @@ fn live_db_matches_snapshot(
     if &live_raw_sha == expected_sha {
         return Ok(true);
     }
-    // Legacy manifest fallback (manifests written before `source_db_sha256` existed).
-    if existing_manifest.source_db_sha256.is_none() {
-        let backup_db = backup_dir.join(db_rel);
-        let backup_norm_sha = sha256_sqlite_normalized(&backup_db)?;
-        return Ok(live_norm_sha == backup_norm_sha);
-    }
-    Ok(false)
+    // Last fallback, for every manifest: compare with the header bytes that hold no row or
+    // schema data zeroed. It covers manifests written before `source_db_sha256` existed, and a
+    // restored snapshot whose header SQLite has since rewritten (for example the switch to WAL
+    // mode, bytes 18-19, before a refused upgrade).
+    let backup_db = backup_dir.join(db_rel);
+    let backup_norm_sha = sha256_sqlite_normalized(&backup_db)?;
+    Ok(live_norm_sha == backup_norm_sha)
 }
 
 fn archive_stale_backup(
@@ -1311,16 +1322,30 @@ fn archive_stale_backup(
     )))
 }
 
-fn checkpoint_and_hash_sqlite(path: &Path) -> Result<(String, String), PreUpgradeError> {
+/// How long a checkpoint waits for other connections. Unit tests use a short wait.
+const CHECKPOINT_BUSY_TIMEOUT: Duration = if cfg!(test) {
+    Duration::from_millis(200)
+} else {
+    Duration::from_secs(5)
+};
+
+/// Checkpoint the DB, then return its raw and normalized SHA-256. Returns `None` when the
+/// checkpoint is busy or incomplete: the main file may then lack committed WAL frames, so its
+/// hash cannot stand for the DB's content.
+fn checkpoint_and_hash_sqlite(path: &Path) -> Result<Option<(String, String)>, PreUpgradeError> {
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-    conn.busy_timeout(Duration::from_secs(5))?;
-    let _: (i64, i64, i64) = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
-        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-    })?;
+    conn.busy_timeout(CHECKPOINT_BUSY_TIMEOUT)?;
+    let (busy, log, checkpointed): (i64, i64, i64) =
+        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?;
     conn.close().map_err(|(_, e)| PreUpgradeError::Sqlite(e))?;
+    if busy != 0 || log != checkpointed {
+        return Ok(None);
+    }
     let (raw_sha, _) = sha256_file(path)?;
     let norm_sha = sha256_sqlite_normalized(path)?;
-    Ok((raw_sha, norm_sha))
+    Ok(Some((raw_sha, norm_sha)))
 }
 
 fn sha256_sqlite_normalized(path: &Path) -> Result<String, PreUpgradeError> {
@@ -2451,6 +2476,125 @@ mod tests {
         assert!(
             matches!(err, PreUpgradeError::CorruptBackup(ref msg) if msg.contains("does not match")),
             "non-numeric suffix folder must still be rejected, got {err:?}"
+        );
+    }
+    /// Finding 3 (p2v5 review): an empty manifest name must not match a folder named
+    /// `-<digits>`, even though `<label>` inside `<label>-<digits>` is accepted.
+    #[test]
+    fn nit3_empty_manifest_name_is_rejected_for_dash_digits_folder() {
+        assert!(!is_valid_manifest_name_for_folder("", "-1"));
+        assert!(!is_valid_manifest_name_for_folder("", "-12"));
+        assert!(!is_valid_manifest_name_for_folder("", ""));
+        assert!(is_valid_manifest_name_for_folder(
+            "pre-4.0.0",
+            "pre-4.0.0-1"
+        ));
+        assert!(is_valid_manifest_name_for_folder("pre-4.0.0", "pre-4.0.0"));
+
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let c = Connection::open(dir.path().join("cashpilot.db")).unwrap();
+            c.pragma_update(None, "user_version", 22).unwrap();
+        }
+        let spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
+        let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+        create_pre_upgrade_backup(&spec, &lock).unwrap();
+        let mut manifest = read_manifest(
+            &dir.path().join("backups").join(PRE_4_0_BACKUP_NAME),
+            PRE_4_0_BACKUP_NAME,
+        )
+        .unwrap();
+        manifest.name = String::new();
+        let err = validate_manifest(&manifest, "-1").unwrap_err();
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref msg) if msg.contains("does not match")),
+            "empty manifest name in folder '-1' must be refused, got {err:?}"
+        );
+    }
+
+    /// Finding 2 (p2v5 review): while another connection holds a read transaction, the
+    /// checkpoint is busy and the main file lacks committed WAL frames. The retry must not trust
+    /// the main file's hash: it takes a new snapshot that holds the new row, and records `None`.
+    #[test]
+    fn low2_busy_checkpoint_never_proves_db_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("cashpilot.db");
+        {
+            let c = Connection::open(&db).unwrap();
+            c.pragma_update(None, "journal_mode", "WAL").unwrap();
+            c.pragma_update(None, "user_version", 22).unwrap();
+            c.execute_batch(
+                "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT);
+                 INSERT INTO config VALUES ('k', 'orig');",
+            )
+            .unwrap();
+        }
+        let spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
+        let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+        assert!(matches!(
+            create_pre_upgrade_backup(&spec, &lock).unwrap(),
+            BackupOutcome::Created { .. }
+        ));
+        let backups_root = dir.path().join("backups");
+        let first =
+            read_manifest(&backups_root.join(PRE_4_0_BACKUP_NAME), PRE_4_0_BACKUP_NAME).unwrap();
+        assert!(first.source_db_sha256.is_some());
+
+        // A reader pins the WAL before the new commit, so no frame can be checkpointed.
+        let reader = Connection::open(&db).unwrap();
+        reader
+            .execute_batch("BEGIN; SELECT count(*) FROM config;")
+            .unwrap();
+        {
+            let w = Connection::open(&db).unwrap();
+            w.execute("INSERT INTO config VALUES ('new', 'row')", [])
+                .unwrap();
+        }
+        assert!(
+            checkpoint_and_hash_sqlite(&db).unwrap().is_none(),
+            "a busy checkpoint must not return a hash"
+        );
+
+        assert!(
+            matches!(
+                create_pre_upgrade_backup(&spec, &lock).unwrap(),
+                BackupOutcome::Created { .. }
+            ),
+            "a busy checkpoint must not prove the DB unchanged"
+        );
+        let mut names: Vec<String> = fs::read_dir(&backups_root)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec!["pre-4.0.0".to_owned(), "pre-4.0.0-1".to_owned()]
+        );
+        let fresh =
+            read_manifest(&backups_root.join(PRE_4_0_BACKUP_NAME), PRE_4_0_BACKUP_NAME).unwrap();
+        assert_eq!(
+            fresh.source_db_sha256, None,
+            "a busy checkpoint must record no source hash"
+        );
+        let rows: i64 =
+            Connection::open(backups_root.join(PRE_4_0_BACKUP_NAME).join("cashpilot.db"))
+                .unwrap()
+                .query_row("SELECT count(*) FROM config WHERE key = 'new'", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+        assert_eq!(
+            rows, 1,
+            "the new snapshot must hold the row committed to the WAL"
+        );
+
+        // Once the reader is gone the checkpoint completes, and the unchanged DB is reused.
+        reader.execute_batch("COMMIT;").unwrap();
+        drop(reader);
+        assert_eq!(
+            create_pre_upgrade_backup(&spec, &lock).unwrap(),
+            BackupOutcome::AlreadyExists
         );
     }
 }

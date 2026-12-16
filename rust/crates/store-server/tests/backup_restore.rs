@@ -2548,3 +2548,56 @@ fn major1_restart_loop_after_post_backup_refusal_keeps_single_snapshot() {
         "4 failed starts on an unchanged DB must leave only pre-4.0.0, got {names:?}"
     );
 }
+
+/// Minor 1 (p2v5 review): after a refused start, the documented rollback
+/// (`restore-backup pre-4.0.0`) writes the DELETE-mode snapshot back. The next start switches
+/// the DB to WAL mode before it refuses again. Later refused starts must still reuse the one
+/// snapshot and never take an extra full copy.
+#[test]
+fn minor1_restore_then_refused_retries_keep_single_snapshot() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+    {
+        let c = Connection::open(&db).unwrap();
+        c.execute_batch(
+            "DROP INDEX idx_earnings_platform_source_date;
+             INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+             VALUES ('honeygain', 'server', '11111111-1111-4111-8111-111111111111', '2026-12-10', 99.0, 'USD');",
+        )
+        .unwrap();
+    }
+    let refused_open = |label: &str| {
+        let err = ServerStore::open(
+            dir.path(),
+            OpenOptions {
+                key_env: Some(fixture_key()),
+                ..Default::default()
+            },
+        )
+        .expect_err("duplicate earnings reading must refuse upgrade");
+        assert!(
+            err.to_string().contains("duplicate earnings"),
+            "{label}: expected duplicate earnings refusal, got: {err}"
+        );
+    };
+    let names = || {
+        let mut names: Vec<String> = fs::read_dir(dir.path().join("backups"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    };
+
+    refused_open("start before rollback");
+    restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap();
+    for attempt in 1..=3 {
+        refused_open(&format!("start {attempt} after rollback"));
+        assert_eq!(
+            names(),
+            vec![PRE_4_0_BACKUP_NAME.to_owned()],
+            "start {attempt} after rollback must reuse the single pre-4.0.0 snapshot"
+        );
+    }
+}
