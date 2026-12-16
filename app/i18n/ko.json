@@ -1107,6 +1107,22 @@
     "text": "백업을 만들 때 사용한 암호 문구를 입력하십시오.",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "관리자 API 키",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "세션 없이 API에 접근하는 Bearer 토큰입니다. 소유자 권한을 부여합니다",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "읽기 전용 API 키",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "보고 전용 Bearer 토큰으로, 일부 읽기 전용 엔드포인트에서 사용합니다",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "컨테이너 ID 또는 'none'이 필요합니다.",
     "source": "aad676738705"
@@ -3191,6 +3207,10 @@
     "text": "워커 {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "CPU 아키텍처",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "카테고리",
     "source": "292c06f0045a"
@@ -3210,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "이미 사용 가능한 모든 워커에 있습니다.",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "지급 시기",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "서비스를 불러올 수 없습니다: {error}",
@@ -6970,6 +6994,10 @@
   "err.captcha.cashpilot_captcha_provider_not_provider": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name}은(는) CashPilotClub이 알고 있는 제공업체가 아닙니다. {providers} 중 하나로 설정하거나, 제거하여 로그인 CAPTCHA를 끄십시오.",
     "source": "c32a7252ecde"
+  },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER 값이 {name}(으)로 설정되어 있지만 {vars} {n, plural, =1 {변수가} other {변수들이}} 아직 문서의 예시 값이며 실제 키가 아닙니다. {n, plural, =1 {이 변수를} other {이 변수들을}} CAPTCHA 제공업체에서 받은 키로 설정하거나, CASHPILOT_CAPTCHA_PROVIDER 변수를 제거하여 로그인 CAPTCHA를 끄십시오.",
+    "source": "9d9a0ab03c36"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address}은(는) IPv4 주소가 아닙니다",
@@ -10996,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "{slug}에 대해 가져온 설정을 지우시겠습니까? 실행 중인 컨테이너는 건드리지 않습니다.",
-    "source": "0f1dd6a34618"
+    "text": "{slug}에 대해 가져온 설정을 지우시겠습니까? 실행 중인 컨테이너는 건드리지 않습니다. 같은 파일을 다시 가져오면 복원됩니다.",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "{slug}에 대해 가져온 설정을 지웠습니다. 되돌리려면 같은 파일을 다시 가져오세요.",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "이 파일들에는 CashPilotClub이 가져올 수 있는 서비스 설정이 없습니다.",
@@ -12446,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: 지급(현금주의)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "이 파일에는 이 기간에 확인된 지급마다 한 행이 들어갑니다. 확인된 지급이 없으면 열 이름만 들어 있습니다.",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "제외됨: {months}(아직 끝나지 않음).",

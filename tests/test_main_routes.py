@@ -1730,6 +1730,9 @@ class TestApiConfig:
         with (
             _auth_owner(),
             patch("app.main.database.set_config_bulk", new_callable=AsyncMock),
+            # The save also writes the earnings login; mock it so the Grass
+            # login does not leak into the shared test database.
+            patch("app.main.database.set_earnings_login", new_callable=AsyncMock),
             patch(
                 "app.main.database.get_config",
                 new_callable=AsyncMock,
@@ -2134,6 +2137,22 @@ class TestApiEnvInfo:
         with _auth_owner(), patch.dict(os.environ, {key: ""}, clear=False):
             row = {e["key"]: e for e in client.get("/api/env-info").json()}[key]
         assert row["is_set"] is False and row["set_via_env"] is False
+
+    @pytest.mark.parametrize(
+        ("key", "label", "words"),
+        [
+            ("CASHPILOT_ADMIN_API_KEY", "Clave de API de administrador", "propietario"),
+            ("CASHPILOT_READONLY_API_KEY", "Clave de API de solo lectura", "solo lectura"),
+        ],
+    )
+    def test_the_dashboard_api_key_rows_follow_the_reader_language(self, client, key, label, words):
+        """F85 review: the two new rows came back in English on a Spanish request."""
+        with _auth_owner():
+            rows = client.get("/api/env-info", headers={"Accept-Language": "es"}).json()
+        row = {e["key"]: e for e in rows}[key]
+        assert row["label"] == label
+        assert words in row["description"]
+        assert row["key"] == key
 
     def test_env_info_secret_key_never_leaks(self, client):
         """CASHPILOT_SECRET_KEY must never return a value; is_set + read_only true."""

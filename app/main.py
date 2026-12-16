@@ -14998,19 +14998,19 @@ async def api_env_info(request: Request) -> list[dict[str, Any]]:
         # and read-only, since a stored value would never be read.
         (
             "CASHPILOT_ADMIN_API_KEY",
-            "Admin API Key",
+            t("api.env.admin_key"),
             True,
             True,
             "",
-            "Bearer token for API access without a session. Grants owner rights",
+            t("api.env.admin_key_desc"),
         ),
         (
             "CASHPILOT_READONLY_API_KEY",
-            "Read-only API Key",
+            t("api.env.readonly_key"),
             True,
             True,
             "",
-            "Bearer token for reporting only, on a few read-only endpoints",
+            t("api.env.readonly_key_desc"),
         ),
         (
             "CASHPILOT_SECRET_KEY",

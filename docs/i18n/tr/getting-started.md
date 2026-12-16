@@ -216,7 +216,7 @@ etiket) ve `pull_policy: always` satırını kaldırın. Etiketlere
 
 Daha yeni bir seriye geçmek için iki etiketi de düzenleyin: önce arayüzün ana makinesinde,
 sonra her worker ana makinesinde. Önce
-[UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md)
+[UPGRADING.md](upgrading.md)
 dosyasını okuyun, çünkü 3.0 gibi büyük bir sürümün kendi adımları vardır.
 
 ### Güncellemeleri otomatikleştirme (isteğe bağlı) { #automating-updates-optional }

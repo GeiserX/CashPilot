@@ -10,9 +10,10 @@ token" kind: Cloudflare Turnstile, hCaptcha and Google reCAPTCHA v2 (the
 checkbox). reCAPTCHA v3 is score-based, needs a policy for what score is good
 enough, and is not supported.
 
-A provider with a key missing, or a provider we do not know, is a startup error
-(``check_startup``), never a silent fallback to no CAPTCHA: the operator asked
-for one. Every failure while checking a token fails closed.
+A provider with a key missing or still set to a placeholder, or a provider we
+do not know, is a startup error (``check_startup``), never a silent fallback to
+no CAPTCHA: the operator asked for one. Every failure while checking a token
+fails closed.
 """
 
 from __future__ import annotations
@@ -20,6 +21,8 @@ from __future__ import annotations
 import ipaddress
 import logging
 import os
+import re
+import time
 from dataclasses import dataclass
 
 import httpx
@@ -30,6 +33,22 @@ logger = logging.getLogger(__name__)
 
 #: How long one siteverify call may take. The user is waiting on the sign-in page.
 VERIFY_TIMEOUT_SECONDS = 10.0
+
+#: At most one "no CAPTCHA answer" log line per this many seconds. Any client
+#: can post a sign-in without an answer, so it must not be able to fill the log.
+MISSING_LOG_INTERVAL_SECONDS = 600.0
+
+#: The example values docs/security-defaults.md shows, compared without case
+#: and with the angle brackets removed. Any value with ``<`` or ``>`` is also a
+#: placeholder: no provider's key contains one.
+_PLACEHOLDER_KEYS = frozenset({"your site key", "your secret key"})
+
+#: The variables' own names, as when a template line is copied as is.
+_VARIABLE_NAMES = frozenset({"cashpilot_captcha_site_key", "cashpilot_captcha_secret_key"})
+
+#: A ``$NAME`` or ``${...}`` reference that no shell or Compose file expanded.
+#: Only a whole value matches, so a real key is never taken for one.
+_UNEXPANDED = re.compile(r"\$(?:[a-z_][a-z0-9_]*|\{[^}]*\})")
 
 
 @dataclass(frozen=True)
@@ -137,11 +156,36 @@ def load_config() -> Config | None:
                 n=len(missing),
             )
         )
+    placeholders = [
+        var
+        for var, value in (("CASHPILOT_CAPTCHA_SITE_KEY", site_key), ("CASHPILOT_CAPTCHA_SECRET_KEY", secret_key))
+        if _is_placeholder(value)
+    ]
+    if placeholders:
+        # The widget cannot draw with an example site key, so every sign-in
+        # would be refused. Name the variables, never the values.
+        raise CaptchaConfigError(
+            t(
+                "err.captcha.placeholder_key",
+                name=name,
+                vars=join_and(placeholders),
+                n=len(placeholders),
+            )
+        )
     return Config(provider=provider, site_key=site_key, secret_key=secret_key)
+
+
+def _is_placeholder(value: str) -> bool:
+    if "<" in value or ">" in value:
+        return True
+    bare = value.strip().strip("\"'").strip().lower()
+    return bare in _PLACEHOLDER_KEYS or bare in _VARIABLE_NAMES or _UNEXPANDED.fullmatch(bare) is not None
 
 
 _config: Config | None = None
 _config_error: str | None = None
+#: ``time.monotonic()`` of the last "no CAPTCHA answer" log line.
+_missing_logged_at: float | None = None
 
 
 def configure() -> None:
@@ -168,11 +212,13 @@ def required() -> bool:
 
 
 def check_startup() -> None:
-    """Refuse to start on a broken setting; say once that the CAPTCHA is on."""
+    """Refuse to start on a broken setting; say once whether the CAPTCHA is on."""
     if _config_error:
         raise RuntimeError(_config_error)
     if _config is not None:
         logger.info("Sign-in CAPTCHA is on: %s.", _config.provider.label)
+    else:
+        logger.info("Sign-in CAPTCHA is off.")
 
 
 @dataclass(frozen=True)
@@ -203,6 +249,7 @@ async def verify(token: str | None, remote_ip: str | None) -> Result:
     if cfg is None:
         return Result(False, "unavailable")
     if not token or not token.strip():
+        _log_missing(cfg)
         return Result(False, "missing")
     data = {"secret": cfg.secret_key, "response": token}
     if cfg.provider.send_sitekey:
@@ -228,6 +275,27 @@ async def verify(token: str | None, remote_ip: str | None) -> Result:
     codes = [str(c) for c in codes] if isinstance(codes, list) else []
     logger.info("Sign-in CAPTCHA rejected by %s: %s.", cfg.provider.label, ", ".join(codes) or "no error code")
     return Result(False, "rejected")
+
+
+def _log_missing(cfg: Config) -> None:
+    """Say, at most once per interval, that a sign-in came without an answer.
+
+    A bot does this too, so it is not proof of a fault. But when people cannot
+    sign in, this is the only trace: the request never reaches the provider.
+    It names the provider and the variable, never a key, a token or a user.
+    """
+    global _missing_logged_at
+    now = time.monotonic()
+    if _missing_logged_at is not None and now - _missing_logged_at < MISSING_LOG_INTERVAL_SECONDS:
+        return
+    _missing_logged_at = now
+    logger.warning(
+        "A sign-in arrived with no %s answer, so it was refused. If people cannot sign in, the browser "
+        "may be blocking the widget script (a content blocker, or no internet access), or "
+        "CASHPILOT_CAPTCHA_SITE_KEY may be wrong for this host name. Logged at most once every %d minutes.",
+        cfg.provider.label,
+        MISSING_LOG_INTERVAL_SECONDS // 60,
+    )
 
 
 configure()

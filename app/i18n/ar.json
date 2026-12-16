@@ -1107,6 +1107,22 @@
     "text": "أدخل عبارة المرور التي أُنشئت بها النسخة الاحتياطية.",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "مفتاح API الخاص بالمسؤول",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "رمز Bearer للوصول إلى API دون جلسة. يمنح صلاحيات المالك",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "مفتاح API للقراءة فقط",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "رمز Bearer للتقارير فقط، على بضع نقاط نهاية للقراءة فقط",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "المتوقع معرّف حاوية أو 'none'.",
     "source": "aad676738705"
@@ -3191,6 +3207,10 @@
     "text": "العامل {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "معماريات المعالج",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "الفئة",
     "source": "292c06f0045a"
@@ -3210,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "موجودة بالفعل على كل عامل متاح.",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "موعد الدفع",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "تعذّر تحميل الخدمة: {error}",
@@ -6970,6 +6994,10 @@
   "err.captcha.cashpilot_captcha_provider_not_provider": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} ليس مزوّدًا يعرفه CashPilotClub. اضبطه على واحد من {providers}، أو احذفه لإيقاف CAPTCHA تسجيل الدخول.",
     "source": "c32a7252ecde"
+  },
+  "err.captcha.placeholder_key": {
+    "text": "قيمة CASHPILOT_CAPTCHA_PROVIDER هي {name}، لكن {vars} {n, plural, =1 {ما زال} zero {ما زالت} one {ما زال} two {ما زالا} few {ما زالت} many {ما زالت} other {ما زالت}} المثال الوارد في الوثائق، وليس مفتاحًا حقيقيًا. {n, plural, =1 {اضبطه} zero {اضبطها} one {اضبطه} two {اضبطهما} few {اضبطها} many {اضبطها} other {اضبطها}} على المفاتيح التي أعطاك إياها مزوّد CAPTCHA، أو احذف CASHPILOT_CAPTCHA_PROVIDER لإيقاف CAPTCHA تسجيل الدخول.",
+    "source": "9d9a0ab03c36"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address} ليس عنوان IPv4",
@@ -10996,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "نسيان الإعدادات المستوردة لـ {slug}؟ لا تُمسّ الحاويات العاملة.",
-    "source": "0f1dd6a34618"
+    "text": "نسيان الإعدادات المستوردة لـ {slug}؟ لا تُمسّ الحاويات العاملة. استيراد الملف نفسه مرة أخرى يعيدها.",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "نُسيت الإعدادات المستوردة لـ {slug}. استورد الملف نفسه مرة أخرى لاستعادتها.",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "لا تُعِدّ هذه الملفات أي خدمة يمكن لـ CashPilotClub نقلها.",
@@ -12446,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly العام: الدفعات (الأساس النقدي)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "يحتوي هذا الملف على صف واحد لكل دفعة مؤكَّدة في هذا النطاق. إذا لم تكن هناك دفعات مؤكَّدة، فلن يحتوي إلا على أسماء الأعمدة.",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "مستبعدة: {months} (لم تنتهِ بعد).",

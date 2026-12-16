@@ -65,6 +65,122 @@ defensible on its own; together they are impossible to guess.
 | `CASHPILOT_ONCHAIN_URL_BITCOIN` | `https://mempool.space/api` | The Esplora or mempool API for Bitcoin payout addresses. A mining pool's network difficulty and block reward come from the same URL, and they need a mempool backend (its `/v1/mining` API). An empty value turns off both. See [Choose where the lookup goes](onchain.md#choose-where-the-lookup-goes). | - |
 | `CASHPILOT_ETHERSCAN_API_KEY` | unset | Your own Etherscan API key. With it, [Payouts](onchain.md) checks whether anything ever arrived at an Ethereum or Polygon payout address. Without it, those addresses say "receipts not checked". The key never appears in logs. | - |
 
+### Dashboard HTTPS with Caddy or nginx
+
+These examples run one reverse proxy on the Docker host. Keep the dashboard
+on loopback and replace
+`pilot.example.com` with your hostname. Use the published UI port if you
+changed 8080. The [fleet port](fleet.md#the-fleet-port) uses TCP passthrough
+and has its own certificate. Both examples allow private addresses and
+loopback. Narrow the ranges to your LAN if other networks can reach the proxy.
+
+For a LAN-only dashboard, use a [DNS challenge](https://caddyserver.com/docs/automatic-https#dns-challenge)
+with a domain you control, or use a private certificate authority. The HTTP
+challenge needs public access to port 80. To use Caddy's own authority, add
+`tls internal` inside the site block and trust its root certificate on each
+device you use to open the dashboard.
+
+**Caddy.** Put this in your Caddyfile. Caddy handles HTTPS and forwards
+the original host, client address and scheme.
+
+```text
+pilot.example.com {
+    @outside not remote_ip private_ranges
+    respond @outside 403
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+**nginx.** Use your certificate and key paths in this server block.
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name pilot.example.com;
+    ssl_certificate /etc/nginx/pilot.crt;
+    ssl_certificate_key /etc/nginx/pilot.key;
+
+    location / {
+        allow 192.168.0.0/16;
+        allow 10.0.0.0/8;
+        allow 172.16.0.0/12;
+        allow 127.0.0.1;
+        deny all;
+
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+    }
+}
+```
+
+Only if that proxy is the sole route to the UI, add
+`- CASHPILOT_TRUSTED_PROXY=1` to the `cashpilot-ui` service's
+`environment` list and run `docker compose up -d`. The shipped compose file
+does not pass that setting through from `.env` alone. Open
+`https://pilot.example.com/` and sign in.
+
+If the proxy runs in another container on the UI's Docker network, use
+`cashpilot-ui:8080` as the upstream. Its own loopback reaches only the proxy.
+
+#### A dashboard under a path prefix
+
+For `https://pilot.example.com/cashpilot/login`, strip `/cashpilot` and
+forward `/login` with `X-Forwarded-Prefix: /cashpilot`.
+
+**Caddy.** Use this site block instead. Keep any `tls` setting you added.
+`handle_path` strips the prefix before forwarding the request.
+
+```text
+pilot.example.com {
+    @outside not remote_ip private_ranges
+    route {
+        respond @outside 403
+        handle_path /cashpilot/* {
+            reverse_proxy 127.0.0.1:8080 {
+                header_up X-Forwarded-Prefix /cashpilot
+                header_up -X-Ingress-Path
+            }
+        }
+    }
+}
+```
+
+**nginx.** In the server block above, change `location /` to `location /cashpilot/`
+and use these lines in place of `proxy_pass`. Keep the access rules and other headers. The
+trailing slash on the upstream strips the prefix.
+
+```nginx
+proxy_pass http://127.0.0.1:8080/;
+proxy_set_header X-Forwarded-Prefix /cashpilot;
+proxy_set_header X-Ingress-Path "";
+```
+
+**Which address to trust.** With nginx or Caddy on the host forwarding to
+`127.0.0.1:8080`, the UI sees the Compose network gateway. Find it with
+the shipped single-network configuration.
+
+```bash
+NETWORK=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' cashpilot-ui) &&
+docker network inspect -f '{{range .IPAM.Config}}{{println .Gateway}}{{end}}' "$NETWORK"
+```
+
+If it prints `172.18.0.1`, add `- CASHPILOT_BASE_PATH_PROXIES=172.18.0.1`
+to the same environment list and recreate the UI. Use your actual gateway.
+**Do not combine gateway trust with a [LAN bind](#bind-the-dashboard-to-a-lan-address).**
+Keep `CASHPILOT_BIND_ADDR=127.0.0.1` so LAN clients cannot reach the
+published port directly and supply their own prefix.
+
+For a proxy container connecting directly to `cashpilot-ui:8080`, trust
+the proxy container's IP on the shared network instead. Find its name and
+address in the `Containers` section of `docker network inspect "$NETWORK"`.
+Use the single IP without the subnet suffix and recheck it after recreation.
+This setting is independent of `CASHPILOT_TRUSTED_PROXY`. Open
+`/cashpilot/` and check that links and redirects keep the prefix.
+
 ### The API schema
 
 The UI publishes no schema to anonymous callers: `/docs`, `/redoc` and `/openapi.json` answer 404. The owner gets it in two places instead:
@@ -178,11 +294,28 @@ These are read by the compose files, not by CashPilotClub itself.
 | `CASHPILOT_COMPOSE_DIR` | unset | Your compose folder, as an exact absolute path with no trailing slash (the path `pwd` prints there). The [socket proxy](security-defaults.md#docker-socket-proxy) lets containers bind it, which the in-app update needs. Unset, the **Update** button refuses and prints the line to add. |
 | `CASHPILOT_PROXY_BIND_MOUNTS` | unset | Other host paths the socket proxy lets containers bind, comma-separated with no spaces: each folder a service you deploy with a host path binds, such as Storj's two (`/mnt/user/storj/identity,/mnt/user/storj/data`). Write each entry as an exact absolute path, with no trailing slash, `//`, `.` or `..`: the proxy refuses to start on any other spelling. The proxy and the worker bind only a path listed here exactly, never a folder under one, and the worker binds neither of two entries where one is inside the other. Each entry also counts as a `CASHPILOT_ALLOWED_VOLUME_ROOTS` entry, so this one setting opens the path for both the worker and the proxy. Any other bind is refused before anything is touched, with a message that names the exact path to add. |
 | `CASHPILOT_PROXY_POLICY` | set by the compose file | The fingerprint of the socket proxy policy in the same compose file, written by `scripts/socket_proxy_policy.py`; the worker and the proxy both carry it. Do not edit it. The worker compares it with the policy its own catalog needs and, when they differ, its log, its status page and the update card give the command that updates the policy in your compose file ([how](security-defaults.md#docker-socket-proxy)). |
-| `CASHPILOT_MIGRATE_COMPOSE_VOLUMES` | set by the compose file | Read by the one-shot `cashpilot-migrate` service: pairs `old=new` of compose volumes whose data it copies, once, into the renamed volume that carries the worker's owner label. The old volume is kept. Do not edit it. See [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md). |
+| `CASHPILOT_MIGRATE_COMPOSE_VOLUMES` | set by the compose file | Read by the one-shot `cashpilot-migrate` service: pairs `old=new` of compose volumes whose data it copies, once, into the renamed volume that carries the worker's owner label. The old volume is kept. Do not edit it. See [UPGRADING.md](upgrading.md). |
 
 The UI's web port inside the container is fixed at `8080` (set via the container's `CMD`). `CASHPILOT_UI_PORT` and `CASHPILOT_BIND_ADDR` choose only the host side: which port and which interface it is published on.
 
 Put these in a `.env` file next to the compose file, not on the command line. The **Update** button in **Settings** reads `.env` but never sees your shell. If the published ports came from the command line, it refuses to update rather than move the dashboard back to `127.0.0.1:8080`.
+
+### Bind the dashboard to a LAN address
+
+For direct access on a trusted LAN, use the server's own LAN address.
+For example, if it owns `192.168.1.20`, set this line in `.env` beside
+`docker-compose.yml`.
+
+```dotenv
+CASHPILOT_BIND_ADDR=192.168.1.20
+```
+
+Run `docker compose up -d`, then open `http://192.168.1.20:8080` from
+another device. Use your chosen host port if you changed it. This moves
+**both** the dashboard and the fleet port (8443 by default) off loopback.
+Restrict both ports to trusted devices. Anyone who controls the dashboard
+can control the host. For access over an untrusted network, use a VPN or
+[HTTPS through a reverse proxy](#dashboard-https-with-caddy-or-nginx).
 
 ## Memory
 

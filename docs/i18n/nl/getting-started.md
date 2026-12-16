@@ -216,7 +216,7 @@ beide), en verwijder `pull_policy: always`. Blader door de tags op
 
 Wil je naar een nieuwere reeks, bewerk dan beide tags: eerst op de UI-host, daarna op
 elke worker-host. Lees eerst
-[UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md),
+[UPGRADING.md](upgrading.md),
 want een major release zoals 3.0 heeft eigen stappen.
 
 ### Updates automatiseren (optioneel) { #automating-updates-optional }

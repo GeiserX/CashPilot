@@ -31,7 +31,7 @@ Removal deletes data that nothing can bring back. Decide first what you keep.
 
 ## Remove a standard install
 
-This is for an install from `docker-compose.yml` ([Getting started](getting-started.md)). Run it on the machine itself, in a Linux or macOS shell (on Windows, in WSL). On macOS, type `bash` first: zsh, the default shell there, does not treat the `#` lines in the blocks as comments.
+This is for an install from `docker-compose.yml` ([Getting started](getting-started.md)). Run it on the machine itself, in a Linux or macOS shell (on Windows, in WSL). On macOS, paste the blocks directly into zsh.
 
 Go to the folder that holds `docker-compose.yml`. If you started CashPilotClub with `docker compose -p <name>`, or from a folder with another name, run `export COMPOSE_PROJECT_NAME=<name>` first. `docker compose ls` shows the name. Without it, step 2 finds nothing and still reports no error.
 
@@ -40,9 +40,7 @@ Paste steps 1 to 5 in one go, because steps 3 to 5 use values that step 1 sets. 
 A Storj node deployed before CashPilotClub 1.37.8, and not updated since, has no stop time of its own, so Docker stops it after 10 seconds. Stop that node first with `docker stop -t 300 cashpilot-storj`. A Storj image pulled before 7 October 2026 still stops the node after 10 seconds, whatever Docker's stop time, so a node you keep may report an unclean shutdown when it next starts.
 
 ```bash
-cd /path/to/cashpilot
-
-# 1. Write down what CashPilot's services use, before anything is removed.
+echo "Step 1. Record the containers, volumes, folders and images"
 docker ps -aq --filter label=cashpilot.managed=true > cashpilot-containers.txt
 xargs -r docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Name}}{{end}}{{end}}' < cashpilot-containers.txt | grep -Ev '^([0-9a-f]{64})?$' > cashpilot-volumes.txt
 xargs -r docker inspect -f '{{range .Mounts}}{{if eq .Type "bind"}}{{println .Source}}{{end}}{{end}}' < cashpilot-containers.txt | grep -v '^$' | sort -u > cashpilot-folders.txt
@@ -51,16 +49,16 @@ docker compose config --images >> cashpilot-images.txt
 project=$(docker compose config | sed -n 's/^name: //p')
 worker_image=$(docker compose config --images | grep -m 1 cashpilot-worker)
 
-# 2. Stop CashPilot. This removes its own containers, volumes and network.
+echo "Step 2. Stop CashPilotClub and remove its volumes and network"
 docker compose down -v
 
-# 3. Stop the services, then remove them and any helper container left over.
+echo "Step 3. Stop and remove the services and helpers"
 xargs -r docker stop < cashpilot-containers.txt
 for label in cashpilot.managed cashpilot.probe cashpilot.updater cashpilot.migrate; do
   docker ps -aq --filter label=$label
 done | sort -u | xargs -r docker rm -fv
 
-# 4. Remove the LAN fence: its network and its firewall tables.
+echo "Step 4. Remove the LAN fence"
 docker network ls -q --filter label=cashpilot.isolation=managed | xargs -r docker network rm
 docker network ls -q --filter label=cashpilot.deployed-by=worker | xargs -r docker network rm
 if managed=$(docker network ls -q --filter label=cashpilot.isolation=managed) && [ -z "$managed" ]; then
@@ -69,7 +67,7 @@ if managed=$(docker network ls -q --filter label=cashpilot.isolation=managed) &&
   done
 fi
 
-# 5. List the volumes that are left.
+echo "Step 5. List the remaining volumes"
 docker volume ls -q --filter label=cashpilot.deployed-by=worker >> cashpilot-volumes.txt
 docker volume ls -q --filter label=cashpilot.backup-of >> cashpilot-volumes.txt
 docker volume ls -q --filter label=com.docker.compose.project=$project >> cashpilot-volumes.txt
@@ -84,10 +82,38 @@ What the steps do:
 - Step 4 stops the services' traffic rules. If a line says `No such file or directory`, that table was not there, and you can ignore it. If Docker says the network `has active endpoints`, a container of yours still uses the fenced network. Step 4 then keeps the firewall tables, because that container needs them to stay fenced and to reach the internet. Disconnect or remove that container, then run step 4 again. Step 4 also keeps the tables when Docker cannot list the networks. On a host without nftables, step 4 removes only the network. A restart of the machine clears the rest ([Check that nothing is left](#check-that-nothing-is-left)). If you pointed `CASHPILOT_CONTAINER_NETWORK` at a network of your own, an upgrade may have labelled it as the worker's, and the second line removes it. To keep that network, leave out that line.
 - Step 5 prints every volume step 6 will delete. Read it now. It includes node identities such as `mysterium-data`, and the `-pre-isolation` copies of them that an upgrade made. The list holds every named volume a service used. That includes a volume you created yourself and gave to a custom service, or one that another program shares. To keep a volume, delete its line from `cashpilot-volumes.txt`.
 
-Then remove the volumes and the images:
+### Check the firewall on Docker Desktop or Colima
+
+Check before step 6, while the worker image is still available. Docker
+Desktop and Colima keep the rules inside their Linux VM. On Windows, a
+check inside your WSL distribution alone misses Docker Desktop's VM.
+Use the same terminal as step 1. This runs the worker image's firewall
+tools in the VM's host network.
 
 ```bash
-# 6. Remove the volumes and the images.
+if rules=$(docker run --rm --network host --user 0:0 --cap-add NET_ADMIN \
+  --entrypoint sh "$worker_image" -c '
+    nft list tables && iptables-legacy-save && ip6tables-legacy-save')
+then
+  printf '%s\n' "$rules" | grep -E 'cashpilot|CP6?-|MYST'
+else
+  echo "Firewall check incomplete" >&2
+fi
+```
+
+Expect no matches and no errors. Output such as `table ip cashpilot` or a
+line starting with `:CP-FWD` means a table or chain remains. If you see a
+match after the fenced network is gone, restart Docker Desktop or Colima
+when you can interrupt the other containers, then **repeat the check**.
+If host networking is unavailable or a tool fails, the result is inconclusive.
+Run the [Linux checks](#check-that-nothing-is-left) inside the VM if you have
+shell access.
+
+### Finish removal on all platforms
+
+**Step 6.** Remove the volumes and the images.
+
+```bash
 xargs -r docker volume rm < cashpilot-volumes.txt
 sort -u cashpilot-images.txt | xargs -r docker image rm
 ```
@@ -96,13 +122,12 @@ Docker refuses to remove an image that another container still uses, and prints 
 
 The in-app updater also pulls `docker:27.5.1-cli`. Other programs use that image too, so remove it only if nothing else on the machine does.
 
-Last, the files and folders. `cashpilot-folders.txt` lists the host folders the services used, such as the Storj or Sia storage. Read it, and delete only the folders you no longer want.
+**Step 7.** Remove the files and folders you no longer need. `cashpilot-folders.txt` lists the host folders the services used, such as the Storj or Sia storage. Read it, and delete only the folders you no longer want.
 
 !!! warning "Keep the old volumes and this folder together"
     If you kept `<project>_cashpilot_worker_data` or `<project>_cashpilot_fleet` in step 5, keep `cashpilot-migrate-state` too. Without the folder, the next install copies the old worker key and settings from those volumes into its new ones. Step 7 keeps the folder while either volume is on the machine, and when Docker does not answer.
 
 ```bash
-# 7. Remove the host folders you no longer want, then CashPilot's files.
 cat cashpilot-folders.txt
 vols=$(docker volume ls -q) && ! printf '%s\n' "$vols" | grep -qE '_cashpilot_(worker_data|fleet)$' && sudo rm -rf cashpilot-migrate-state
 ids=$(docker compose ps -aq) && [ -z "$ids" ] && rm -f "${COMPOSE_FILE:-docker-compose.yml}" .env cashpilot-containers.txt cashpilot-volumes.txt cashpilot-folders.txt cashpilot-images.txt
@@ -112,10 +137,10 @@ ids=$(docker compose ps -aq) && [ -z "$ids" ] && rm -f "${COMPOSE_FILE:-docker-c
 
 ### If you built from source, or run the fleet file
 
-Before step 1, tell `docker compose` which file you use, and every step then reads it:
+Before step 1, select your compose file. For a source build, substitute `docker-compose.build.yml` below.
 
 ```bash
-export COMPOSE_FILE=docker-compose.fleet.yml   # or docker-compose.build.yml
+export COMPOSE_FILE=docker-compose.fleet.yml
 ```
 
 Step 7 then deletes that file. On a source checkout, delete the whole checkout folder instead. A source build also leaves Docker's build cache. `docker builder prune` removes it, but it removes the cache of every other build on the machine too.
@@ -214,7 +239,7 @@ sudo ip6tables-legacy-save | grep -E 'CP6?-'
 
 On a clean machine each line prints nothing. Any error, such as a failed `sudo`, means the check did not run: fix it and run the check again. If a line prints `command not found`, that check cannot run on this host. The worker used its own copy of the tool, so the table or chains may still be there: restart the machine to clear them.
 
-On Docker Desktop and Colima, the firewall table lives in Docker's own virtual machine. Restarting Docker Desktop or Colima clears it.
+On Docker Desktop and Colima, use the VM check [before step 6](#check-the-firewall-on-docker-desktop-or-colima). A restart alone does not verify that the rules are gone.
 
 A host without nftables gets `CP-` and `CP6-` chains instead of the table, and step 4 does not remove them. A restart of the machine clears the table and the chains. It also clears the `MYST` chains and `myst` or `wg` interfaces that a Mysterium node deployed through 2.0.6 may have left on the host. The exception is a host that saves its whole firewall to a file, for example with `netfilter-persistent save`: remove the `cashpilot`, `CP-`, `CP6-` and `MYST` lines from that file too.
 
@@ -226,6 +251,7 @@ CashPilotClub does not create these. Some pages in these docs suggest them. Chec
 
 | What | Where it came from | How to check |
 |---|---|---|
+| Backups of the UI and workers | [Backing up and restoring](backup-restore.md) | Check where you ran the copies for `cashpilot-backup-*`, unfinished `.part` folders, `cashpilot-worker-backup-*`, `cashpilot-host-backup/.fleet_key.saved` and any other saved key files. Check other drives and remote copies too. |
 | Router port forwards for Mysterium, Storj, Sia or Anyone | the service guides | your router's port forwarding page |
 | A daily update entry in cron | [Getting started](getting-started.md#automating-updates-optional) | `crontab -l` |
 | Firewall rules for `cp-isolated`, and a boot hook that adds them (`earner-fence.service`, Unraid `go` file) | [Protecting your home network](home-network-security.md), [Test your isolation](isolation-check.md) | `sudo iptables -S DOCKER-USER`, `systemctl status earner-fence` |
@@ -233,6 +259,10 @@ CashPilotClub does not create these. Some pages in these docs suggest them. Chec
 | gVisor runtimes in `/etc/docker/daemon.json` | [Protecting your home network](home-network-security.md#7-gvisor-optional) | `docker info --format '{{json .Runtimes}}'` |
 | A Tailscale auth key, tag and exit node for proxied copies | [Proxied copies](proxies.md#tailscale-exit-nodes) | the Tailscale admin console |
 | A reverse proxy in front of the dashboard | your own setup | your proxy's configuration |
+
+The Docker checks and step 7 leave these backups in place. They can hold
+credentials, keys and copies of `.env`. Keep the ones you need encrypted
+and remove unwanted copies separately.
 
 The reserved port list is shared with other programs. Remove only the Mysterium range from it.
 

@@ -1107,6 +1107,22 @@
     "text": "Введите парольную фразу, с которой была создана резервная копия.",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "Административный API-ключ",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "Bearer-токен для доступа к API без сеанса. Даёт права владельца",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "API-ключ только для чтения",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "Bearer-токен только для отчётов, на нескольких конечных точках только для чтения",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "Ожидался ID контейнера или 'none'.",
     "source": "aad676738705"
@@ -3191,6 +3207,10 @@
     "text": "воркер {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "Архитектуры процессора",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "Категория",
     "source": "292c06f0045a"
@@ -3210,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "Уже на всех доступных воркерах.",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "Выплата",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "Не удалось загрузить сервис: {error}",
@@ -6970,6 +6994,10 @@
   "err.captcha.cashpilot_captcha_provider_not_provider": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} — провайдер, неизвестный CashPilotClub. Укажите один из следующих: {providers} — или удалите переменную, чтобы отключить CAPTCHA при входе.",
     "source": "c32a7252ecde"
+  },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER имеет значение {name}, но {n, plural, =1 {в переменной {vars} всё ещё пример} one {в переменных {vars} всё ещё пример} few {в переменных {vars} всё ещё пример} many {в переменных {vars} всё ещё пример} other {в переменных {vars} всё ещё пример}} из документации, а не настоящий ключ. Задайте {n, plural, =1 {её} one {их} few {их} many {их} other {их}} ключами от вашего провайдера CAPTCHA или удалите CASHPILOT_CAPTCHA_PROVIDER, чтобы отключить CAPTCHA при входе.",
+    "source": "9d9a0ab03c36"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address} не является адресом IPv4",
@@ -10996,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Забыть импортированные настройки для {slug}? Работающие контейнеры не затрагиваются.",
-    "source": "0f1dd6a34618"
+    "text": "Забыть импортированные настройки для {slug}? Работающие контейнеры не затрагиваются. Повторный импорт того же файла вернёт их.",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "Импортированные настройки для {slug} забыты. Импортируйте тот же файл снова, чтобы вернуть их.",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "Эти файлы не настраивают ни одного сервиса, который CashPilotClub может перенести.",
@@ -12446,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: выплаты (кассовый метод)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "В этом файле по одной строке на каждую подтверждённую выплату за этот период. Если подтверждённых выплат нет, в нём только названия столбцов.",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "Не включены: {months} (ещё не закончились).",

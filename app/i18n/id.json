@@ -1107,6 +1107,22 @@
     "text": "Masukkan frasa sandi yang dipakai saat membuat cadangan.",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "Kunci API admin",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "Token Bearer untuk akses API tanpa sesi. Memberi hak pemilik",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "Kunci API hanya-baca",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "Token Bearer khusus pelaporan, pada beberapa endpoint hanya-baca",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "Diharapkan ID kontainer atau 'none'.",
     "source": "aad676738705"
@@ -3191,6 +3207,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "Arsitektur CPU",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "Kategori",
     "source": "292c06f0045a"
@@ -3210,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "Sudah ada di setiap worker yang tersedia.",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "Dibayar",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "Tidak dapat memuat layanan: {error}",
@@ -6970,6 +6994,10 @@
   "err.captcha.cashpilot_captcha_provider_not_provider": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} bukan penyedia yang dikenal CashPilotClub. Atur ke salah satu dari {providers}, atau hapus untuk menonaktifkan CAPTCHA saat masuk.",
     "source": "c32a7252ecde"
+  },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER bernilai {name}, tetapi {vars} masih berisi contoh dari dokumentasi, bukan kunci asli. Atur {n, plural, =1 {variabel itu} other {variabel-variabel itu}} ke kunci dari penyedia CAPTCHA Anda, atau hapus CASHPILOT_CAPTCHA_PROVIDER untuk menonaktifkan CAPTCHA saat masuk.",
+    "source": "9d9a0ab03c36"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address} bukan alamat IPv4",
@@ -10996,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Lupakan pengaturan yang diimpor untuk {slug}? Kontainer yang berjalan tidak disentuh.",
-    "source": "0f1dd6a34618"
+    "text": "Lupakan pengaturan yang diimpor untuk {slug}? Kontainer yang berjalan tidak disentuh. Mengimpor file yang sama lagi akan mengembalikannya.",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "Pengaturan yang diimpor untuk {slug} telah dilupakan. Impor file yang sama lagi untuk mengembalikannya.",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "File-file ini tidak menyiapkan layanan apa pun yang dapat dipindahkan CashPilotClub.",
@@ -12446,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: pembayaran (basis kas)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "File ini berisi satu baris untuk setiap pembayaran yang dikonfirmasi dalam rentang ini. Jika tidak ada yang dikonfirmasi, isinya hanya nama kolom.",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "Tidak disertakan: {months} (belum berakhir).",

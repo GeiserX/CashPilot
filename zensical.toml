@@ -190,7 +190,7 @@ nav = [
       { "Backing up and restoring" = "backup-restore.md" },
       { "Backing up node identities" = "backup.md" },
       { "Prometheus metrics" = "guides/prometheus-metrics.md" },
-      { Upgrading = "https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md" },
+      { Upgrading = "upgrading.md" },
       { "Removing CashPilotClub completely" = "uninstall.md" },
     ] },
   { Reference = [
@@ -210,6 +210,7 @@ nav = [
   { Development = [
       { Development = "development.md" },
       { "Direction and roadmap" = "roadmap.md" },
+      { "User journeys" = "user-journeys.md" },
       { "Design notes" = [
           { "Fleet upgrades and onboarding" = "research/fleet-upgrades-and-onboarding.md" },
           { "Fleet transport: pinned keys and iroh" = "fleet-transport.md" },
@@ -305,9 +306,9 @@ link = "https://hub.docker.com/r/drumsergio/cashpilot"
 "contributing.md" = "development.md"
 "ecosystem.md" = "related.md"
 # The per-major pages moved into UPGRADING.md, one section per major.
-"whats-new-3.0.md" = "https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#30-upgrade-the-ui-first-then-change-the-image-tags"
-"whats-new-2.0.md" = "https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#20-change-the-image-tags"
-"upgrade-v1.md" = "https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#v100-per-worker-fleet-keys"
+"whats-new-3.0.md" = "upgrading.md#30-upgrade-the-ui-first-then-change-the-image-tags"
+"whats-new-2.0.md" = "upgrading.md#20-change-the-image-tags"
+"upgrade-v1.md" = "upgrading.md#v100-per-worker-fleet-keys"
 
 # The plugin writes site/llms.txt itself and overwrites a docs/llms.txt, so the
 # agent-facing pointer lives here: the first section is the page that tells an AI

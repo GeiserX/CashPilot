@@ -1107,6 +1107,22 @@
     "text": "Wpisz frazę hasła, z którą utworzono kopię zapasową.",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "Administracyjny klucz API",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "Token Bearer do dostępu do API bez sesji. Daje uprawnienia właściciela",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "Klucz API tylko do odczytu",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "Token Bearer tylko do raportowania, na kilku punktach końcowych tylko do odczytu",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "Oczekiwano identyfikatora kontenera lub 'none'.",
     "source": "aad676738705"
@@ -3191,6 +3207,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "Architektury procesora",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "Kategoria",
     "source": "292c06f0045a"
@@ -3210,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "Już na każdym dostępnym workerze.",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "Wypłata",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "Nie udało się wczytać usługi: {error}",
@@ -6970,6 +6994,10 @@
   "err.captcha.cashpilot_captcha_provider_not_provider": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} nie jest dostawcą znanym CashPilotClub. Ustaw jedną z wartości {providers} albo usuń tę zmienną, aby wyłączyć CAPTCHA przy logowaniu.",
     "source": "c32a7252ecde"
+  },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER ma wartość {name}, ale {vars} {n, plural, =1 {to nadal przykład} one {to nadal przykład} few {to nadal przykłady} many {to nadal przykłady} other {to nadal przykłady}} z dokumentacji, a nie prawdziwy klucz. Ustaw {n, plural, =1 {tę zmienną} one {tę zmienną} few {te zmienne} many {te zmienne} other {te zmienne}} na klucze od dostawcy CAPTCHA albo usuń CASHPILOT_CAPTCHA_PROVIDER, aby wyłączyć CAPTCHA przy logowaniu.",
+    "source": "9d9a0ab03c36"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address} nie jest adresem IPv4",
@@ -10996,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Zapomnieć zaimportowane ustawienia dla {slug}? Działających kontenerów to nie dotyczy.",
-    "source": "0f1dd6a34618"
+    "text": "Zapomnieć zaimportowane ustawienia dla {slug}? Działających kontenerów to nie dotyczy. Ponowny import tego samego pliku je przywraca.",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "Zapomniano zaimportowane ustawienia dla {slug}. Zaimportuj ten sam plik ponownie, aby je przywrócić.",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "Te pliki nie konfigurują żadnej usługi, którą CashPilotClub może przenieść.",
@@ -12446,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: wypłaty (metoda kasowa)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "Ten plik ma jeden wiersz na każdą potwierdzoną wypłatę w tym zakresie. Jeśli żadnej nie potwierdzono, zawiera tylko nazwy kolumn.",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "Pominięto: {months} (jeszcze się nie skończyły).",

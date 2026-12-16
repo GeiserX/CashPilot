@@ -216,7 +216,7 @@ docker compose up -d
 
 หากต้องการย้ายไปซีรีส์ที่ใหม่กว่า ให้แก้ทั้งสองแท็ก: ที่โฮสต์ UI ก่อน แล้วจึง
 ที่โฮสต์เวิร์กเกอร์ทุกเครื่อง อ่าน
-[UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md)
+[UPGRADING.md](upgrading.md)
 ก่อน เพราะรุ่นหลักอย่าง 3.0 มีขั้นตอนเฉพาะของตัวเอง
 
 ### การอัปเดตอัตโนมัติ (ไม่บังคับ) { #automating-updates-optional }
