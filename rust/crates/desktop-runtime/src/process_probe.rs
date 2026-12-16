@@ -1488,7 +1488,7 @@ fn windows_stop_verified_pid(
     wait_for_exit: Option<std::time::Duration>,
 ) -> Result<(), String> {
     use windows_sys::Win32::Foundation::{
-        CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError,
+        CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError, WAIT_OBJECT_0,
     };
     use windows_sys::Win32::System::Threading::{
         GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
@@ -1561,7 +1561,13 @@ fn windows_stop_verified_pid(
     let rc = unsafe { TerminateProcess(handle, 1) };
     if rc == 0 {
         let term_err = unsafe { GetLastError() };
+        // A process that is already exiting refuses termination with ACCESS_DENIED.
+        // A zero-wait check on the same verified handle tells an exit from a refusal.
+        let exited = unsafe { WaitForSingleObject(handle, 0) } == WAIT_OBJECT_0;
         unsafe { CloseHandle(handle) };
+        if exited {
+            return Ok(());
+        }
         return Err(format!(
             "TerminateProcess(pid={pid}) failed with Win32 error {term_err}"
         ));

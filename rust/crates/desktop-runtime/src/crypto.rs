@@ -616,12 +616,15 @@ pub(crate) fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<
         f.write_all(data)?;
         f.sync_all()?;
         drop(f);
+        // Open the parent before the rename so a missing or unreadable directory fails
+        // with nothing published. A sync failure after the rename is still returned,
+        // although the new file may already be visible; callers such as
+        // `write_takeover_record` treat that as a failed write.
+        let dir = path.parent().map(fs::File::open).transpose()?;
         fs::rename(&tmp, path)?;
         guard.disarm();
-        if let Some(parent) = path.parent()
-            && let Ok(dir) = fs::File::open(parent)
-        {
-            let _ = dir.sync_all();
+        if let Some(dir) = dir {
+            dir.sync_all()?;
         }
     }
 
