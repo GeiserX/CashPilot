@@ -28,13 +28,8 @@ use cashpilot_desktop_runtime::{
     upgrade::{UpgradeContext, run_preflight},
     vm_roles::{VmGuardOnce, check_macvm_root, parse_macvm_args, validate_guard_dir},
 };
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
-
-fn current_env_map() -> BTreeMap<String, String> {
-    std::env::vars().collect()
-}
 
 fn current_exe_string() -> String {
     std::env::current_exe()
@@ -50,7 +45,13 @@ fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let env = current_env_map();
+    let env = match cashpilot_desktop_runtime::config::current_env_map() {
+        Ok(env) => env,
+        Err(err) => {
+            eprintln!("CashPilotClub Desktop: {err}");
+            return ExitCode::from(1);
+        }
+    };
     let helper = OsHelperManager::new(&app_dir);
     let exe = current_exe_string();
     let ctx = UpgradeContext::new(
@@ -97,7 +98,13 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let env = current_env_map();
+    let env = match cashpilot_desktop_runtime::config::current_env_map() {
+        Ok(env) => env,
+        Err(err) => {
+            eprintln!("CashPilotClub Desktop: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
     let exe = current_exe_string();
     let procs = OsProcessTable::new();
     let registrar = OsHelperRegistrar::new(&app_dir);

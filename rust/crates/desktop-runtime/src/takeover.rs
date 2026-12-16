@@ -1267,7 +1267,7 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     if let Err(err) = record_self_process(ctx) {
         let abs_list_path = ctx.app_dir.join(TAKEOVER_RUN_DIR).join(PROCESSES_3X_FILE);
         let detail = format!(
-            "{err}; safe repair: once no other CashPilot 3.0 process is running, remove {} and restart",
+            "{err}; safe repair: once no other CashPilot 4.0 process is running, remove {} and restart",
             abs_list_path.display()
         );
         return Ok(TakeoverOutcome {
@@ -1809,38 +1809,38 @@ fn role_refusal_detail(ctx: &TakeoverContext<'_>, id: &ProcIdentity, pid: u32) -
     match id.role {
         ObservedProcessRole::Window => match ctx.os {
             TargetOs::MacOs => format!(
-                "a CashPilot window ({}) is still running (pid={pid}) and was not stopped; quit CashPilot 2.x (menu-bar icon → Quit, or ⌘Q), then reopen CashPilot 3.0",
+                "a CashPilot window ({}) is still running (pid={pid}) and was not stopped; quit CashPilot 2.x (menu-bar icon → Quit, or ⌘Q), then reopen CashPilot 4.0",
                 id.exe_path
             ),
             TargetOs::Windows => format!(
-                "a CashPilot window ({}) is still running (pid={pid}) and was not stopped; quit CashPilot 2.x (system tray icon → Quit), then reopen CashPilot 3.0",
+                "a CashPilot window ({}) is still running (pid={pid}) and was not stopped; quit CashPilot 2.x (system tray icon → Quit), then reopen CashPilot 4.0",
                 id.exe_path
             ),
             TargetOs::Linux => format!(
-                "a CashPilot window ({}) is still running (pid={pid}) and was not stopped; quit CashPilot 2.x, then reopen CashPilot 3.0",
+                "a CashPilot window ({}) is still running (pid={pid}) and was not stopped; quit CashPilot 2.x, then reopen CashPilot 4.0",
                 id.exe_path
             ),
         },
         ObservedProcessRole::Unknown => match ctx.os {
             TargetOs::Windows => format!(
-                "cannot verify whether CashPilot process ({}, pid={pid}) is a window or a daemon; quit CashPilot 2.x (system tray icon → Quit) and any running CashPilot processes, then reopen CashPilot 3.0",
+                "cannot verify whether CashPilot process ({}, pid={pid}) is a window or a daemon; quit CashPilot 2.x (system tray icon → Quit) and any running CashPilot processes, then reopen CashPilot 4.0",
                 id.exe_path
             ),
             _ => format!(
-                "cannot verify whether CashPilot process ({}, pid={pid}) is a window or a daemon; quit any running CashPilot processes, then reopen CashPilot 3.0",
+                "cannot verify whether CashPilot process ({}, pid={pid}) is a window or a daemon; quit any running CashPilot processes, then reopen CashPilot 4.0",
                 id.exe_path
             ),
         },
         ObservedProcessRole::Other => format!(
-            "another CashPilot process ({}) is still running (pid={pid}) and was not stopped; wait for it to finish or quit it, then reopen CashPilot 3.0",
+            "another CashPilot process ({}) is still running (pid={pid}) and was not stopped; wait for it to finish or quit it, then reopen CashPilot 4.0",
             id.exe_path
         ),
         ObservedProcessRole::Daemon if !same_path(&id.exe_path, ctx.own_exe, ctx.os) => format!(
-            "CashPilot 2.x helper ({}) is still running (pid={pid}) or was restarted by its supervisor; quit CashPilot 2.x, remove its login item / systemd unit / scheduled task for {}, then reopen CashPilot 3.0",
+            "CashPilot 2.x helper ({}) is still running (pid={pid}) or was restarted by its supervisor; quit CashPilot 2.x, remove its login item / systemd unit / scheduled task for {}, then reopen CashPilot 4.0",
             id.exe_path, id.exe_path
         ),
         ObservedProcessRole::Daemon => format!(
-            "an older CashPilot process ({}) is still running (pid={pid}) after stop; quit all running CashPilot processes, then reopen CashPilot 3.0",
+            "an older CashPilot process ({}) is still running (pid={pid}) after stop; quit all running CashPilot processes, then reopen CashPilot 4.0",
             id.exe_path
         ),
     }
@@ -1875,7 +1875,7 @@ fn step_stop_old_helpers(
                     return Err((
                         "old_helper_alive".to_owned(),
                         format!(
-                            "an older process with an unclassifiable deleted executable (pid={pid}) is still running; quit any older CashPilot 2.x processes (or reboot), then reopen CashPilot 3.0"
+                            "an older process with an unclassifiable deleted executable (pid={pid}) is still running; quit any older CashPilot 2.x processes (or reboot), then reopen CashPilot 4.0"
                         ),
                         stopped_pids,
                     ));
@@ -1929,7 +1929,7 @@ fn step_stop_old_helpers(
                     return Err((
                         "old_helper_alive".to_owned(),
                         format!(
-                            "cannot verify identity of candidate process{target_desc} pid={pid} ({reason}); quit any running CashPilot 2.x processes (including under another user or elevated account), then reopen CashPilot 3.0"
+                            "cannot verify identity of candidate process{target_desc} pid={pid} ({reason}); quit any running CashPilot 2.x processes (including under another user or elevated account), then reopen CashPilot 4.0"
                         ),
                         stopped_pids,
                     ));
@@ -2069,7 +2069,7 @@ fn step_stop_old_helpers(
             return Err((
                 "old_helper_alive".to_owned(),
                 format!(
-                    "an older CashPilot process ({}) is still running (pid={pid}) after stop; quit all running CashPilot processes, then reopen CashPilot 3.0",
+                    "an older CashPilot process ({}) is still running (pid={pid}) after stop; quit all running CashPilot processes, then reopen CashPilot 4.0",
                     verified.exe_path
                 ),
                 stopped_pids,
@@ -2098,7 +2098,7 @@ fn step_stop_old_helpers(
                     return Err((
                         "old_helper_alive".to_owned(),
                         format!(
-                            "an older process with an unclassifiable deleted executable (pid={pid}) is still running; quit any older CashPilot 2.x processes (or reboot), then reopen CashPilot 3.0"
+                            "an older process with an unclassifiable deleted executable (pid={pid}) is still running; quit any older CashPilot 2.x processes (or reboot), then reopen CashPilot 4.0"
                         ),
                         stopped_pids,
                     ));
@@ -2142,7 +2142,7 @@ fn step_stop_old_helpers(
                     return Err((
                         "old_helper_alive".to_owned(),
                         format!(
-                            "cannot verify identity of candidate process{target_desc} pid={pid} ({reason}); quit any running CashPilot 2.x processes (including under another user or elevated account), then reopen CashPilot 3.0"
+                            "cannot verify identity of candidate process{target_desc} pid={pid} ({reason}); quit any running CashPilot 2.x processes (including under another user or elevated account), then reopen CashPilot 4.0"
                         ),
                         stopped_pids,
                     ));

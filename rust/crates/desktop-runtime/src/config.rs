@@ -27,6 +27,37 @@ pub const LEGACY_1X_FILES: &[&str] = &[
 ];
 
 /// The six advanced environment variables carried over into `config.json` when absent (§3.6, §3.7).
+/// Collect the process environment for takeover and `--check` without panicking on a
+/// non-Unicode entry: unrelated entries that are not Unicode are skipped, while a
+/// `CASHPILOT_*` setting or a variable that locates the data folder must be Unicode.
+/// The error names the variable, never its value.
+pub fn env_map_from(
+    vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+) -> Result<BTreeMap<String, String>, String> {
+    const PATH_VARS: [&str; 4] = ["HOME", "APPDATA", "XDG_DATA_HOME", "USERPROFILE"];
+    let mut map = BTreeMap::new();
+    for (key, value) in vars {
+        let Ok(key) = key.into_string() else { continue };
+        match value.into_string() {
+            Ok(value) => {
+                map.insert(key, value);
+            }
+            Err(_) if key.starts_with("CASHPILOT_") || PATH_VARS.contains(&key.as_str()) => {
+                return Err(format!(
+                    "environment variable {key} is not valid Unicode; fix or unset it"
+                ));
+            }
+            Err(_) => {}
+        }
+    }
+    Ok(map)
+}
+
+/// [`env_map_from`] over the current process environment.
+pub fn current_env_map() -> Result<BTreeMap<String, String>, String> {
+    env_map_from(std::env::vars_os())
+}
+
 pub const ENV_PROXIED_ONLY: &str = "CASHPILOT_PROXIED_ONLY";
 pub const ENV_EARNER_SECRETS: &str = "CASHPILOT_EARNER_SECRETS";
 pub const ENV_PIDS_LIMIT: &str = "CASHPILOT_PIDS_LIMIT";

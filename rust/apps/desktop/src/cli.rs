@@ -93,14 +93,27 @@ fn parse_bool_flag(value: Option<&str>, flag_name: &'static str) -> Result<bool,
     }
 }
 
+/// Arguments as Unicode strings. A non-Unicode argument (a data folder path, say) is
+/// refused rather than rewritten with replacement characters, which would select a
+/// different folder.
+fn unicode_args(
+    args: impl IntoIterator<Item = impl AsRef<OsStr>>,
+) -> Result<Vec<String>, &'static str> {
+    args.into_iter()
+        .map(|a| {
+            a.as_ref()
+                .to_str()
+                .map(str::to_owned)
+                .ok_or("non-unicode-argument")
+        })
+        .collect()
+}
+
 /// Parse process arguments into a Desktop CLI command.
 /// Only a new process may opt into headless/service roles; the single-instance
 /// callback uses `route()` directly and rejects them.
 pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Command, &'static str> {
-    let raw: Vec<String> = args
-        .into_iter()
-        .map(|a| a.as_ref().to_string_lossy().into_owned())
-        .collect();
+    let raw = unicode_args(args)?;
 
     // Exact disposable pair (existing headless CI contract).
     #[cfg(feature = "headless")]
@@ -296,10 +309,7 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
 /// Rejects every headless/service role so it can never fall through to a GUI window.
 #[cfg(any(feature = "gui", test))]
 pub fn route(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Launch, &'static str> {
-    let raw: Vec<String> = args
-        .into_iter()
-        .map(|a| a.as_ref().to_string_lossy().into_owned())
-        .collect();
+    let raw = unicode_args(args)?;
     let mut launch = Launch::default();
     let mut requested = [false; NON_WINDOW_FLAGS.len()];
     let mut positional = false;
@@ -420,6 +430,20 @@ mod tests {
             );
         }
         assert_eq!(route(["--resume-setup=bad"]), Err("resume-setup"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn r8_non_unicode_data_dir_is_refused_not_rewritten() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let args = [
+            OsString::from("--check"),
+            OsString::from("--data-dir"),
+            OsString::from_vec(b"/tmp/caf\xe9".to_vec()),
+        ];
+        assert_eq!(command(args.clone()), Err("non-unicode-argument"));
+        assert_eq!(route(args), Err("non-unicode-argument"));
     }
 
     #[test]

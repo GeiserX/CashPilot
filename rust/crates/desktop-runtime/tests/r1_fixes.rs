@@ -6291,3 +6291,31 @@ fn r8_mint_after_unavailable_lookup_never_writes_the_shared_slot() {
     assert!(empty.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok());
     assert!(!tmp2.path().join(FALLBACK_MASTER_KEY).exists());
 }
+
+/// main.rs:36 / gui.rs:243: a non-Unicode environment entry no longer panics. An
+/// unrelated one is skipped; a CashPilot or data-folder variable is an error that
+/// names the variable but never prints its value.
+#[cfg(unix)]
+#[test]
+fn r8_env_map_skips_unrelated_non_unicode_and_rejects_ours() {
+    use cashpilot_desktop_runtime::config::env_map_from;
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    let bad = || OsString::from_vec(vec![0x66, 0xff, 0x6f]);
+    let map = env_map_from(vec![
+        (OsString::from("LANG"), OsString::from("C")),
+        (OsString::from("UNRELATED"), bad()),
+        (OsString::from_vec(vec![0xfe]), OsString::from("x")),
+    ])
+    .unwrap();
+    assert_eq!(map.len(), 1);
+    assert_eq!(map["LANG"], "C");
+    for key in ["CASHPILOT_DESKTOP_DATA_DIR", "HOME"] {
+        let err = env_map_from(vec![(OsString::from(key), bad())]).unwrap_err();
+        assert!(err.contains(key), "{err}");
+        assert!(
+            !err.contains('\u{fffd}'),
+            "the value is never printed: {err}"
+        );
+    }
+}

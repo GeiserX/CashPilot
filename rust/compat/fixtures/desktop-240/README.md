@@ -19,6 +19,14 @@ Go Desktop 2.4.0's `internal/store.Open` and `internal/store.Close` at pinned
 
 ## Regenerating
 
+The generator builds offline: it sets `GOTOOLCHAIN=local` and `GOPROXY=off`, so the
+checkout and the Go module cache must be ready first.
+
+1. Check out the pinned commit:
+   `git clone https://github.com/GeiserX/CashPilot-Desktop && git -C CashPilot-Desktop checkout 25918aafceb41cc288887eff348ba5c99922fd7f`.
+2. Install Go 1.26.0 or later as the local `go` (the module prefers Go 1.26.12).
+3. Fill the module cache while online: `cd CashPilot-Desktop && go mod download`.
+
 ```sh
 python3 rust/compat/fixtures/desktop-240/generate.py /path/to/CashPilot-Desktop
 ```

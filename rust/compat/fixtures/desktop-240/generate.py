@@ -202,7 +202,7 @@ def main() -> None:
                     "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type, name"
                 ).fetchall()
                 print(f"TOTAL OBJECTS: {len(rows)}")
-                for kind, name, tbl, sql in rows:
+                for kind, name, _tbl, sql in rows:
                     print(f"{kind:6} | {name:32} | {' '.join(sql.split())}")
         finally:
             conn.close()

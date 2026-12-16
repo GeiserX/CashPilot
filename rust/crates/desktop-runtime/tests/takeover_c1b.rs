@@ -1426,7 +1426,7 @@ fn t15_surviving_or_unreadable_same_path_process_refuses_old_helper_alive() {
         assert!(
             out.detail.contains(exe)
                 && out.detail.contains("quit all running CashPilot processes")
-                && out.detail.contains("reopen CashPilot 3.0"),
+                && out.detail.contains("reopen CashPilot 4.0"),
             "same-path refusal must name path and recovery action, got: {}",
             out.detail
         );
@@ -1488,7 +1488,7 @@ fn t15_surviving_or_unreadable_same_path_process_refuses_old_helper_alive() {
                 && out
                     .detail
                     .contains("cannot verify identity of candidate process")
-                && out.detail.contains("reopen CashPilot 3.0"),
+                && out.detail.contains("reopen CashPilot 4.0"),
             "unreadable-identity refusal must name path and recovery action, got: {}",
             out.detail
         );
@@ -1867,7 +1867,7 @@ fn f01_linux_deleted_exe_helper_is_stopped_and_unclassifiable_deleted_refuses() 
                 && out
                     .detail
                     .contains("quit any older CashPilot 2.x processes")
-                && out.detail.contains("reopen CashPilot 3.0"),
+                && out.detail.contains("reopen CashPilot 4.0"),
             "deleted-exe refusal must give actionable recovery guidance, got: {}",
             out.detail
         );
