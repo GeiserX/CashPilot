@@ -194,8 +194,12 @@ pub(crate) enum TakeoverView {
 pub(crate) fn takeover_view(status: Option<&TakeoverBanner>) -> TakeoverView {
     match status {
         Some(s) if s.state == "done" => TakeoverView::Done,
-        Some(s) if s.state == "refused" => TakeoverView::Refused {
-            reason: s.reason.clone(),
+        Some(s) if matches!(s.state.as_str(), "refused" | "failed") => TakeoverView::Refused {
+            reason: if s.reason.is_empty() && s.state == "failed" {
+                "startup_failed".to_owned()
+            } else {
+                s.reason.clone()
+            },
             detail: s.detail.clone(),
         },
         Some(s) => TakeoverView::Pending(s.detail.clone()),
@@ -205,7 +209,7 @@ pub(crate) fn takeover_view(status: Option<&TakeoverBanner>) -> TakeoverView {
 
 /// Forward-only merge rule for desktop takeover status updates.
 ///
-/// States only move forward: once `done` or `refused` has been observed, a late
+/// States only move forward: once `done`, `refused`, or `failed` has been observed, a late
 /// `pending` update (for example from an in-flight `takeover_status` pull or an
 /// out-of-order `takeover:progress` event) must never overwrite the terminal
 /// state.
@@ -215,7 +219,7 @@ pub(crate) fn merge_takeover_status(
 ) -> TakeoverBanner {
     match current {
         Some(existing)
-            if matches!(existing.state.as_str(), "done" | "refused")
+            if matches!(existing.state.as_str(), "done" | "refused" | "failed")
                 && incoming.state == "pending" =>
         {
             existing
@@ -428,6 +432,48 @@ mod tests {
                 detail: String::new(),
             })),
             TakeoverView::Done
+        );
+    }
+
+    #[test]
+    fn startup_failure_is_terminal_and_not_overwritten_by_late_pending() {
+        let pending = TakeoverBanner {
+            state: "pending".to_owned(),
+            reason: "in_progress".to_owned(),
+            detail: "Checking...".to_owned(),
+        };
+        let refused_startup = TakeoverBanner {
+            state: "refused".to_owned(),
+            reason: "startup_failed".to_owned(),
+            detail: "config unreadable".to_owned(),
+        };
+        assert_eq!(
+            takeover_view(Some(&refused_startup)),
+            TakeoverView::Refused {
+                reason: "startup_failed".to_owned(),
+                detail: "config unreadable".to_owned(),
+            }
+        );
+        assert_eq!(
+            merge_takeover_status(Some(refused_startup.clone()), pending.clone()),
+            refused_startup
+        );
+
+        let failed_startup = TakeoverBanner {
+            state: "failed".to_owned(),
+            reason: "startup_failed".to_owned(),
+            detail: "db locked".to_owned(),
+        };
+        assert_eq!(
+            takeover_view(Some(&failed_startup)),
+            TakeoverView::Refused {
+                reason: "startup_failed".to_owned(),
+                detail: "db locked".to_owned(),
+            }
+        );
+        assert_eq!(
+            merge_takeover_status(Some(failed_startup.clone()), pending),
+            failed_startup
         );
     }
 }
