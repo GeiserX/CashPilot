@@ -78,6 +78,10 @@ const REVIEWED: &[(&str, &[&str])] = &[
             // The body of quote() and of Redacted itself.
             "shown.escape_debug()",
             "&redact(self.0)",
+            // redact_message_naming_dir: a fixed placeholder, and each data
+            // directory spelling through redact itself.
+            "PLACEHOLDER",
+            "&redact(form)",
             "redact(self.0)",
         ],
     ),
