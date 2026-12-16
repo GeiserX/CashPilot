@@ -397,27 +397,57 @@ impl fmt::Debug for Redacted<'_> {
 
 /// An error message that names `dir` (a data directory from the environment), as logs show
 /// it: every spelling of `dir` (as given and canonical) goes through [`Redacted`], and the rest
-/// of the message shows as it is. When the rest could still carry a credential, nothing of the
-/// message shows.
+/// of the message shows as it is.
+///
+/// It fails closed. Only an absolute spelling with real path content is masked, and only where
+/// it starts at a word boundary, so a short or delimiter-only `dir` (`@`, `?`, `#`, `://`)
+/// cannot cut into another credential. The credential check then runs on the whole message
+/// with each masked spelling replaced by a neutral placeholder: anything that still looks like
+/// it could carry a credential hides the whole message.
 pub fn redact_message_naming_dir(msg: &str, dir: &std::path::Path) -> String {
+    const PLACEHOLDER: &str = "/data";
     let mut forms = vec![dir.display().to_string()];
     if let Ok(canonical) = std::fs::canonicalize(dir) {
         forms.push(canonical.display().to_string());
     }
-    forms.retain(|f| !f.is_empty());
+    forms.retain(|f| maskable_dir_form(f));
     forms.sort_by_key(|f| std::cmp::Reverse(f.len()));
     forms.dedup();
-    let mut rest = msg.to_owned();
-    let mut shown = msg.to_owned();
-    for form in &forms {
-        rest = rest.replace(form.as_str(), "");
-        shown = shown.replace(form.as_str(), &redact(form));
+    let mut masked = String::with_capacity(msg.len());
+    let mut shown = String::with_capacity(msg.len());
+    let mut i = 0;
+    'scan: while let Some(ch) = msg[i..].chars().next() {
+        let at_boundary = msg[..i]
+            .chars()
+            .next_back()
+            .is_none_or(|c| c.is_whitespace() || "'\"([{<=,".contains(c));
+        if at_boundary {
+            for form in &forms {
+                if msg[i..].starts_with(form.as_str()) {
+                    masked.push_str(PLACEHOLDER);
+                    shown.push_str(&redact(form));
+                    i += form.len();
+                    continue 'scan;
+                }
+            }
+        }
+        masked.push(ch);
+        shown.push(ch);
+        i += ch.len_utf8();
     }
-    if redact(&rest) == rest {
+    if redact(&masked) == masked {
         shown
     } else {
         HIDDEN_URL.into()
     }
+}
+
+/// An absolute path of at least 4 characters with a letter or digit in it.
+fn maskable_dir_form(form: &str) -> bool {
+    let absolute = form.starts_with('/')
+        || form.starts_with('\\')
+        || (form.as_bytes().get(1) == Some(&b':') && form.as_bytes()[0].is_ascii_alphabetic());
+    absolute && form.chars().count() >= 4 && form.chars().any(char::is_alphanumeric)
 }
 
 fn redact(raw: &str) -> String {

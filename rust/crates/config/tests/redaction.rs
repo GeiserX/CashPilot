@@ -1750,6 +1750,21 @@ fn message_naming_dir_hides_only_the_dir() {
     assert!(shown.contains(HIDDEN_URL), "{shown}");
     let leaky = format!("{msg} via https://user:other-pw@example.com");
     assert_eq!(redact_message_naming_dir(&leaky, dir), HIDDEN_URL);
+    // A delimiter-only or relative dir never masks: an unrelated credential hides it all.
+    for bare in ["@", "?", "#", "://", "data@x"] {
+        let msg = format!("restore failed for {bare} via admin:secret@host");
+        assert_eq!(
+            redact_message_naming_dir(&msg, Path::new(bare)),
+            HIDDEN_URL,
+            "dir {bare:?}"
+        );
+    }
+    // A dir spelling inside a credential (not at a word boundary) is not masked there.
+    let inner = Path::new("/d@host");
+    assert_eq!(
+        redact_message_naming_dir("clear /d@host/x; also user:pw/d@host", inner),
+        HIDDEN_URL
+    );
     let plain = Path::new("/srv/data");
     assert_eq!(
         redact_message_naming_dir("failed in /srv/data", plain),
