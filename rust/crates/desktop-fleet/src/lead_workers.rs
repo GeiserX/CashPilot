@@ -959,7 +959,7 @@ pub async fn deploy_to_worker(
         &BTreeMap::new(),
         "",
         &worker_dev_name,
-        &target.report.arch,
+        &target.device.arch,
         &req.image,
     )?;
 
