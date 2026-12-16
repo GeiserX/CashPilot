@@ -98,7 +98,7 @@ node.
 
 The proxy's policy must allow the GPU. If your compose file is older than this
 feature, the worker refuses a GPU service's deploy with the command that updates
-the policy ([upgrading](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md)).
+the policy ([upgrading](upgrading.md)).
 Nothing else is affected.
 
 A service exported as a Compose file carries the same request. For NVIDIA it

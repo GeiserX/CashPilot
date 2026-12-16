@@ -216,7 +216,7 @@ compose फ़ाइलें और उनके बगल की `.env` पढ
 
 किसी नई श्रृंखला पर जाने के लिए दोनों टैग बदलें: पहले UI होस्ट पर, फिर
 हर वर्कर होस्ट पर। पहले
-[UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md)
+[UPGRADING.md](upgrading.md)
 पढ़ें, क्योंकि 3.0 जैसे major रिलीज़ के अपने चरण होते हैं।
 
 ### अपडेट को स्वचालित करना (वैकल्पिक) { #automating-updates-optional }

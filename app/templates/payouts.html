@@ -460,9 +460,12 @@
         .some(function (v) { return v && String(v).toLowerCase().indexOf(q) !== -1; });
     });
     // Deployed services lead; the rest of the catalog sits folded beneath.
-    // A recorded service no box runs stays up here: it is the one to fix.
-    var deployed = rows.filter(function (e) { return e.deployed || e.recorded; });
-    var rest = rows.filter(function (e) { return !e.deployed && !e.recorded; });
+    // A recorded service no box runs stays up here: it is the one to fix. A
+    // balance-only row (a login, nothing deployed) is not deployed, so it
+    // sits in the fold, where the Deployed count above agrees with the list.
+    var leads = function (e) { return e.deployed || (e.recorded && !e.tracked_only); };
+    var deployed = rows.filter(leads);
+    var rest = rows.filter(function (e) { return !leads(e); });
     document.getElementById('payout-table-container').innerHTML = renderTable(deployed,
       q ? t('payouts.table.no_deployed_match') : t('payouts.table.none_deployed'));
     fold.hidden = !rest.length;
@@ -741,6 +744,13 @@
     var start = utcDay(form.elements.namedItem('start').value);
     var end = utcDay(form.elements.namedItem('end').value) || today;
     var blankStart = !form.elements.namedItem('start').value;
+    // The cash file lists confirmed payouts only: say so, or an empty one
+    // (just the column names) reads as a failed export.
+    if (form.elements.namedItem('format').value === 'koinly-cash') {
+      note.textContent = t('payouts.income.koinly_cash_rows');
+      note.hidden = false;
+      return;
+    }
     if (form.elements.namedItem('format').value !== 'koinly-accrual' || (!start && !blankStart) || (start && start > end)) {
       note.hidden = true;
       return;

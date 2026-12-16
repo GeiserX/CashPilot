@@ -1107,6 +1107,22 @@
     "text": "Введіть парольну фразу, з якою створено резервну копію.",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "Адміністративний API-ключ",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "Bearer-токен для доступу до API без сеансу. Надає права власника",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "API-ключ лише для читання",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "Bearer-токен лише для звітів, на кількох кінцевих точках лише для читання",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "Очікується ID контейнера або 'none'.",
     "source": "aad676738705"
@@ -3191,6 +3207,10 @@
     "text": "воркер {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "Архітектури процесора",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "Категорія",
     "source": "292c06f0045a"
@@ -3210,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "Уже є на кожному доступному воркері.",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "Виплата",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "Не вдалося завантажити сервіс: {error}",
@@ -6970,6 +6994,10 @@
   "err.captcha.cashpilot_captcha_provider_not_provider": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} — це не провайдер, відомий CashPilotClub. Задайте одне зі значень {providers} або вилучіть цю змінну, щоб вимкнути CAPTCHA під час входу.",
     "source": "c32a7252ecde"
+  },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER має значення {name}, але {vars} досі містить приклад із документації, а не справжній ключ. Задайте {n, plural, =1 {її} one {# змінну} few {# змінні} many {# змінних} other {# змінної}} ключами від вашого постачальника CAPTCHA або вилучіть CASHPILOT_CAPTCHA_PROVIDER, щоб вимкнути CAPTCHA під час входу.",
+    "source": "9d9a0ab03c36"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address} не є адресою IPv4",
@@ -10996,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Забути імпортовані налаштування для {slug}? Запущені контейнери не буде змінено.",
-    "source": "0f1dd6a34618"
+    "text": "Забути імпортовані налаштування для {slug}? Запущені контейнери не буде змінено. Повторний імпорт того самого файлу поверне їх.",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "Імпортовані налаштування для {slug} забуто. Імпортуйте той самий файл знову, щоб повернути їх.",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "Ці файли не налаштовують жодного сервісу, який CashPilotClub може перенести.",
@@ -12446,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: виплати (касовий метод)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "У цьому файлі по одному рядку на кожну підтверджену виплату за цей період. Якщо підтверджених виплат немає, у ньому лише назви стовпців.",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "Не включено: {months} (ще не завершилися).",

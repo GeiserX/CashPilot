@@ -1107,6 +1107,22 @@
     "text": "वह पासफ़्रेज़ डालें जिससे बैकअप बनाया गया था।",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "एडमिन API कुंजी",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "बिना सत्र के API एक्सेस के लिए Bearer टोकन। मालिक के अधिकार देता है",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "सिर्फ़ पढ़ने वाली API कुंजी",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "सिर्फ़ रिपोर्टिंग के लिए Bearer टोकन, कुछ सिर्फ़-पढ़ने वाले एंडपॉइंट पर",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "कंटेनर ID या 'none' अपेक्षित था।",
     "source": "aad676738705"
@@ -3191,6 +3207,10 @@
     "text": "वर्कर {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "CPU आर्किटेक्चर",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "श्रेणी",
     "source": "292c06f0045a"
@@ -3210,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "पहले से हर उपलब्ध वर्कर पर है।",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "भुगतान कब",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "सेवा लोड नहीं हो सकी: {error}",
@@ -6970,6 +6994,10 @@
   "err.captcha.cashpilot_captcha_provider_not_provider": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} ऐसा प्रदाता नहीं है जिसे CashPilotClub जानता हो। इसे {providers} में से किसी एक पर सेट करें, या साइन-इन CAPTCHA बंद करने के लिए इसे हटा दें।",
     "source": "c32a7252ecde"
+  },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER {name} है, लेकिन {vars} अभी भी दस्तावेज़ का उदाहरण {n, plural, =1 {है} one {हैं} other {हैं}}, असली key नहीं। {n, plural, =1 {इसे} one {इन्हें} other {इन्हें}} अपने CAPTCHA प्रदाता से मिली keys पर सेट करें, या साइन-इन CAPTCHA बंद करने के लिए CASHPILOT_CAPTCHA_PROVIDER हटा दें।",
+    "source": "9d9a0ab03c36"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address} कोई IPv4 पता नहीं है",
@@ -10996,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "{slug} की इंपोर्ट की गई सेटिंग्स भूल जाएँ? चल रहे कंटेनरों को छुआ नहीं जाता।",
-    "source": "0f1dd6a34618"
+    "text": "{slug} की इंपोर्ट की गई सेटिंग्स भूल जाएँ? चल रहे कंटेनरों को छुआ नहीं जाता। वही फ़ाइल फिर से इंपोर्ट करने पर वे वापस आ जाती हैं।",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "{slug} की इंपोर्ट की गई सेटिंग्स भुला दी गईं। उन्हें वापस लाने के लिए वही फ़ाइल फिर से इंपोर्ट करें।",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "ये फ़ाइलें ऐसी कोई सेवा सेट अप नहीं करतीं जिसे CashPilotClub ला सके।",
@@ -12446,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: भुगतान (नकद आधार)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "इस फ़ाइल में इस अवधि के हर पुष्ट भुगतान की एक पंक्ति होती है। कोई पुष्ट भुगतान न हो, तो इसमें सिर्फ़ कॉलम के नाम होते हैं।",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "छोड़े गए: {months} (अभी समाप्त नहीं हुए)।",

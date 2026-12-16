@@ -128,11 +128,13 @@ CASHPILOT_CAPTCHA_SITE_KEY=<your site key>
 CASHPILOT_CAPTCHA_SECRET_KEY=<your secret key>
 ```
 
-Then recreate the UI container: `docker compose up -d cashpilot-ui`. The log shows one line that names the provider.
+`<your site key>` and `<your secret key>` are placeholders. Replace each one, angle brackets included, with the key you copied from the provider. The UI refuses to start while a key still holds a placeholder, because the widget cannot work with it and nobody could sign in.
+
+Then recreate the UI container: `docker compose up -d cashpilot-ui`. The log shows one line that names the provider. Without a provider it shows `Sign-in CAPTCHA is off.`
 
 On Unraid, the three fields are under **Show more settings** in the CashPilotClub template. Apply the template to recreate the container.
 
-If the provider name is unknown, or a key is missing, the UI refuses to start. The error names the variable to fix. CashPilotClub never runs without the CAPTCHA after you asked for one.
+If the provider name is unknown, or a key is missing or still a placeholder, the UI refuses to start. The error names the variable to fix. CashPilotClub never runs without the CAPTCHA after you asked for one.
 
 ### What changes
 
@@ -146,7 +148,9 @@ The sign-in page now needs JavaScript. Your browser must also reach the provider
 
 ### If you are locked out
 
-Remove the three variables and recreate the UI container (`docker compose up -d cashpilot-ui`). A plain `docker restart` keeps the old variables. The sign-in page is then the same as before, with no CAPTCHA.
+If the sign-in page shows no widget, or every sign-in says "Complete the CAPTCHA check and try again.", look in the UI log for a line that starts with `A sign-in arrived with no`. It means the browser sent no answer: a content blocker may stop the provider's script, the browser may not reach the provider, or the site key may not match the host name. The line names no key, token or user, and it appears at most once every 10 minutes.
+
+To turn the CAPTCHA off, remove the three variables and recreate the UI container (`docker compose up -d cashpilot-ui`). A plain `docker restart` keeps the old variables. The sign-in page is then the same as before, with no CAPTCHA.
 
 ---
 
@@ -404,7 +408,7 @@ HTTP method skips body inspection (Docker's router answers 404 to it).
 worker installed before the proxy template, the TrueNAS app and a worker
 started with `docker run` still mount
 `/var/run/docker.sock` into the worker, so the worker is root on the host.
-[UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md)
+[UPGRADING.md](upgrading.md)
 says how to move an existing install, and
 [App stores](app-stores.md#unraid-community-applications) has the steps for an
 Unraid worker. The worker's status page says which one

@@ -1107,6 +1107,22 @@
     "text": "Hãy nhập cụm mật khẩu đã dùng để tạo bản sao lưu.",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "Khóa API quản trị",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "Token Bearer để truy cập API không cần phiên. Cấp quyền chủ sở hữu",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "Khóa API chỉ đọc",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "Token Bearer chỉ để báo cáo, trên một số endpoint chỉ đọc",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "Cần một ID container hoặc 'none'.",
     "source": "aad676738705"
@@ -3191,6 +3207,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "Kiến trúc CPU",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "Thể loại",
     "source": "292c06f0045a"
@@ -3210,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "Đã có trên mọi worker khả dụng.",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "Thời điểm trả",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "Không thể tải dịch vụ: {error}",
@@ -6970,6 +6994,10 @@
   "err.captcha.cashpilot_captcha_provider_not_provider": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} không phải là nhà cung cấp mà CashPilotClub biết. Hãy đặt nó thành một trong {providers}, hoặc xóa nó để tắt CAPTCHA khi đăng nhập.",
     "source": "c32a7252ecde"
+  },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER là {name}, nhưng {vars} {n, plural, =1 {vẫn là} one {đều vẫn là} other {đều vẫn là}} giá trị ví dụ trong tài liệu, không phải khóa thật. Hãy đặt {n, plural, =1 {biến đó} one {các biến đó} other {các biến đó}} thành các khóa mà nhà cung cấp CAPTCHA đã cấp, hoặc xóa CASHPILOT_CAPTCHA_PROVIDER để tắt CAPTCHA khi đăng nhập.",
+    "source": "9d9a0ab03c36"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address} không phải là địa chỉ IPv4",
@@ -10996,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Bỏ các thiết lập đã nhập cho {slug}? Các container đang chạy không bị động đến.",
-    "source": "0f1dd6a34618"
+    "text": "Bỏ các thiết lập đã nhập cho {slug}? Các container đang chạy không bị động đến. Nhập lại cùng tệp sẽ khôi phục chúng.",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "Đã bỏ các thiết lập đã nhập cho {slug}. Nhập lại cùng tệp để khôi phục chúng.",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "Các file này không thiết lập dịch vụ nào mà CashPilotClub có thể chuyển sang.",
@@ -12446,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: khoản thanh toán (cơ sở tiền mặt)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "Tệp này có một dòng cho mỗi khoản thanh toán đã xác nhận trong khoảng này. Nếu không có khoản nào được xác nhận, tệp chỉ có tên cột.",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "Không bao gồm: {months} (chưa kết thúc).",

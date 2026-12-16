@@ -540,7 +540,14 @@ async def registry(read_addresses: Any = None) -> dict[str, Any]:
         )
         entries.append(row)
 
-    entries.sort(key=lambda row: (not (row["deployed"] or row["recorded"]), (row["name"] or "").lower()))
+    # The page's order: deployed and recorded-not-running first, balance-only
+    # rows with the rest (payouts.html, applyFilter).
+    entries.sort(
+        key=lambda row: (
+            not (row["deployed"] or (row["recorded"] and not row["tracked_only"])),
+            (row["name"] or "").lower(),
+        )
+    )
     return {
         "entries": entries,
         "summary": {

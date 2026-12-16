@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import pathlib
 import re
 import urllib.parse
 from unittest.mock import AsyncMock, patch
@@ -60,6 +61,9 @@ def _captcha_off(monkeypatch):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(captcha, "_config", None)
     monkeypatch.setattr(captcha, "_config_error", None)
+    # The missing-answer diagnostic is rate-limited per process; each test
+    # starts as if it had never been logged.
+    monkeypatch.setattr(captcha, "_missing_logged_at", None, raising=False)
 
 
 def _turn_on(monkeypatch, provider: str = "turnstile", secret: str | None = None) -> captcha.Config:
@@ -186,6 +190,104 @@ class TestConfig:
         for var in missing:
             assert var in str(exc.value)
 
+    @pytest.mark.parametrize(
+        ("site", "secret", "bad"),
+        [
+            # The two values docs/security-defaults.md shows.
+            ("<your site key>", TURNSTILE_PASS, ["CASHPILOT_CAPTCHA_SITE_KEY"]),
+            (TURNSTILE_SITE, "<your secret key>", ["CASHPILOT_CAPTCHA_SECRET_KEY"]),
+            ("<your site key>", "<your secret key>", ["CASHPILOT_CAPTCHA_SITE_KEY", "CASHPILOT_CAPTCHA_SECRET_KEY"]),
+            # The same text with the brackets dropped, and any other bracketed value.
+            ("your site key", "Your Secret Key", ["CASHPILOT_CAPTCHA_SITE_KEY", "CASHPILOT_CAPTCHA_SECRET_KEY"]),
+            ("<site-key>", TURNSTILE_PASS, ["CASHPILOT_CAPTCHA_SITE_KEY"]),
+            (TURNSTILE_SITE, "secret>", ["CASHPILOT_CAPTCHA_SECRET_KEY"]),
+        ],
+    )
+    def test_a_placeholder_key_names_the_variable(self, monkeypatch, site, secret, bad):
+        """A docs example passes the empty check but can never draw a widget.
+
+        With it set, every sign-in was refused with "Complete the CAPTCHA
+        check" and the log said only that the CAPTCHA was on.
+        """
+        monkeypatch.setenv("CASHPILOT_CAPTCHA_PROVIDER", "turnstile")
+        monkeypatch.setenv("CASHPILOT_CAPTCHA_SITE_KEY", site)
+        monkeypatch.setenv("CASHPILOT_CAPTCHA_SECRET_KEY", secret)
+        with pytest.raises(captcha.CaptchaConfigError) as exc:
+            captcha.load_config()
+        message = str(exc.value)
+        for var in bad:
+            assert var in message
+        for var in {"CASHPILOT_CAPTCHA_SITE_KEY", "CASHPILOT_CAPTCHA_SECRET_KEY"} - set(bad):
+            assert var not in message
+        # It says what to do, and it never echoes a key.
+        assert "CASHPILOT_CAPTCHA_PROVIDER" in message
+        assert TURNSTILE_PASS not in message
+        assert TURNSTILE_SITE not in message
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            # The variable's own name, as when a template line is copied as is.
+            "CASHPILOT_CAPTCHA_SITE_KEY",
+            "cashpilot_captcha_site_key",
+            " 'CASHPILOT_CAPTCHA_SITE_KEY' ",
+            # A reference that no shell or Compose file expanded.
+            "$CASHPILOT_CAPTCHA_SITE_KEY",
+            "${CASHPILOT_CAPTCHA_SITE_KEY}",
+            "${TURNSTILE_SITE_KEY:-}",
+            '"$SITE_KEY"',
+        ],
+    )
+    def test_a_name_or_an_unexpanded_reference_is_a_placeholder(self, monkeypatch, value):
+        """Such a value passes the empty check, and no provider's key looks like it."""
+        monkeypatch.setenv("CASHPILOT_CAPTCHA_PROVIDER", "turnstile")
+        monkeypatch.setenv("CASHPILOT_CAPTCHA_SITE_KEY", value)
+        monkeypatch.setenv("CASHPILOT_CAPTCHA_SECRET_KEY", value.replace("SITE", "SECRET").replace("site", "secret"))
+        with pytest.raises(captcha.CaptchaConfigError) as exc:
+            captcha.load_config()
+        assert "CASHPILOT_CAPTCHA_SITE_KEY" in str(exc.value)
+        assert "CASHPILOT_CAPTCHA_SECRET_KEY" in str(exc.value)
+
+    @pytest.mark.parametrize("value", ["CASHPILOT_CAPTCHA_SITE_KEY1", "x$CASHPILOT", "$", "0x$1"])
+    def test_a_value_that_only_contains_a_name_or_a_dollar_is_not_refused(self, monkeypatch, value):
+        """Only the whole value is compared: a real key is never taken for a reference."""
+        monkeypatch.setenv("CASHPILOT_CAPTCHA_PROVIDER", "turnstile")
+        monkeypatch.setenv("CASHPILOT_CAPTCHA_SITE_KEY", value)
+        monkeypatch.setenv("CASHPILOT_CAPTCHA_SECRET_KEY", TURNSTILE_PASS)
+        assert captcha.load_config() is not None
+
+    def test_a_placeholder_is_still_required(self, monkeypatch):
+        """Refused at startup, and fail-closed if a request ever arrives."""
+        monkeypatch.setenv("CASHPILOT_CAPTCHA_PROVIDER", "hcaptcha")
+        monkeypatch.setenv("CASHPILOT_CAPTCHA_SITE_KEY", "<your site key>")
+        monkeypatch.setenv("CASHPILOT_CAPTCHA_SECRET_KEY", HCAPTCHA_SECRET)
+        captcha.configure()
+        assert captcha.config() is None
+        assert captcha.required()
+        with pytest.raises(RuntimeError, match="CASHPILOT_CAPTCHA_SITE_KEY"):
+            captcha.check_startup()
+
+    def test_the_docs_example_is_refused(self, monkeypatch):
+        """The block in docs/security-defaults.md, set as written, must not start."""
+        docs = (pathlib.Path(__file__).resolve().parent.parent / "docs" / "security-defaults.md").read_text()
+        block = re.search(r"```bash\n(CASHPILOT_CAPTCHA_PROVIDER=.*?)```", docs, re.S).group(1)
+        env = dict(line.split("=", 1) for line in block.splitlines() if line.strip())
+        assert set(env) == set(ENV_VARS)
+        for var, value in env.items():
+            monkeypatch.setenv(var, value)
+        with pytest.raises(captcha.CaptchaConfigError) as exc:
+            captcha.load_config()
+        assert "CASHPILOT_CAPTCHA_SITE_KEY" in str(exc.value)
+        assert "CASHPILOT_CAPTCHA_SECRET_KEY" in str(exc.value)
+
+    @pytest.mark.parametrize("name", sorted(KEYS))
+    def test_a_real_key_is_not_a_placeholder(self, monkeypatch, name):
+        site, secret = KEYS[name]
+        monkeypatch.setenv("CASHPILOT_CAPTCHA_PROVIDER", name)
+        monkeypatch.setenv("CASHPILOT_CAPTCHA_SITE_KEY", f" {site} ")
+        monkeypatch.setenv("CASHPILOT_CAPTCHA_SECRET_KEY", secret)
+        assert captcha.load_config() is not None
+
     def test_a_broken_setting_is_still_required(self, monkeypatch):
         """Broken is never off: sign-in must refuse rather than skip the check."""
         monkeypatch.setenv("CASHPILOT_CAPTCHA_PROVIDER", "turnstile")
@@ -239,11 +341,34 @@ class TestStartup:
         lines = [r.getMessage() for r in caplog.records if r.name == "app.captcha"]
         assert lines == ["Sign-in CAPTCHA is on: Cloudflare Turnstile."]
 
-    def test_off_logs_nothing(self, caplog):
+    def test_the_app_lifespan_refuses_a_placeholder(self, monkeypatch):
+        import app.main as main_mod
+
+        monkeypatch.setenv("CASHPILOT_CAPTCHA_PROVIDER", "turnstile")
+        monkeypatch.setenv("CASHPILOT_CAPTCHA_SITE_KEY", "<your site key>")
+        monkeypatch.setenv("CASHPILOT_CAPTCHA_SECRET_KEY", "<your secret key>")
+        captcha.configure()
+        init_db = AsyncMock()
+
+        async def _start():
+            async with main_mod.lifespan(main_mod.app):
+                pass
+
+        with (
+            patch("app.main.database.init_db", init_db),
+            pytest.raises(RuntimeError, match="CASHPILOT_CAPTCHA_SITE_KEY"),
+        ):
+            asyncio.run(_start())
+        init_db.assert_not_awaited()
+
+    def test_off_logs_one_line_saying_so(self, caplog):
+        """Off is stated, so an operator who set the variables on the wrong
+        container sees it in the log rather than by the missing widget."""
         captcha.configure()
         with caplog.at_level(logging.INFO, logger="app.captcha"):
             captcha.check_startup()
-        assert not [r for r in caplog.records if r.name == "app.captcha"]
+        lines = [r.getMessage() for r in caplog.records if r.name == "app.captcha"]
+        assert lines == ["Sign-in CAPTCHA is off."]
 
 
 # ---------------------------------------------------------------------------
@@ -365,6 +490,40 @@ class TestLoginRoute:
         assert resp.status_code == 400
         assert "Complete the CAPTCHA check and try again." in resp.text
         bcrypt.assert_not_awaited()
+
+    def test_no_token_logs_a_rate_limited_diagnostic_and_no_secrets(self, db, monkeypatch, caplog):
+        """A missing answer used to return before any log line, so a blocked
+        widget script or a wrong site key left the operator nothing to read."""
+        cfg = _turn_on(monkeypatch)
+        _no_network(monkeypatch)
+        c = _client()
+        typed_pw = "-".join(("pw", "in", "the", "form", "1"))
+        with caplog.at_level(logging.INFO, logger="app.captcha"):
+            first = _login(c, password=typed_pw)
+            second = _login(c, password=typed_pw)
+        assert first.status_code == second.status_code == 400
+        assert "Complete the CAPTCHA check and try again." in first.text
+        records = [r for r in caplog.records if r.name == "app.captcha"]
+        assert len(records) == 1, [r.getMessage() for r in records]
+        assert records[0].levelno == logging.WARNING
+        line = records[0].getMessage()
+        assert "Cloudflare Turnstile" in line
+        assert "script" in line
+        assert "CASHPILOT_CAPTCHA_SITE_KEY" in line
+        for leaked in (cfg.site_key, cfg.secret_key, "owner1", typed_pw):
+            assert leaked not in caplog.text
+
+    def test_the_missing_diagnostic_comes_back_after_the_interval(self, monkeypatch, caplog):
+        _turn_on(monkeypatch)
+        _no_network(monkeypatch)
+        with caplog.at_level(logging.INFO, logger="app.captcha"):
+            assert asyncio.run(captcha.verify(None, None)) == captcha.Result(False, "missing")
+            assert asyncio.run(captcha.verify("  ", None)) == captcha.Result(False, "missing")
+            monkeypatch.setattr(
+                captcha, "_missing_logged_at", captcha._missing_logged_at - captcha.MISSING_LOG_INTERVAL_SECONDS - 1
+            )
+            assert asyncio.run(captcha.verify("", None)) == captcha.Result(False, "missing")
+        assert len([r for r in caplog.records if r.name == "app.captcha"]) == 2
 
     def test_a_failing_check_is_400_and_never_reaches_bcrypt(self, db, monkeypatch):
         _turn_on(monkeypatch, secret=TURNSTILE_FAIL)

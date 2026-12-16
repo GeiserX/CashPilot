@@ -1107,6 +1107,22 @@
     "text": "Digite a frase-senha com que o backup foi feito.",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "Chave de API de administrador",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "Token Bearer para acessar a API sem sessão. Concede os direitos de proprietário",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "Chave de API somente leitura",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "Token Bearer só para relatórios, em alguns endpoints somente leitura",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "Era esperado um ID de contêiner ou 'none'.",
     "source": "aad676738705"
@@ -3191,6 +3207,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "Arquiteturas de CPU",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "Categoria",
     "source": "292c06f0045a"
@@ -3210,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "Já está em todos os workers disponíveis.",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "Pagamento",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "Não foi possível carregar o serviço: {error}",
@@ -6970,6 +6994,10 @@
   "err.captcha.cashpilot_captcha_provider_not_provider": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} não é um provedor que o CashPilotClub conhece. Defina-o como um destes: {providers}, ou remova-o para desativar o CAPTCHA de login.",
     "source": "c32a7252ecde"
+  },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER é {name}, mas {vars} {n, plural, =1 {ainda é} one {ainda são} other {ainda são}} o exemplo da documentação, não uma chave real. {n, plural, =1 {Defina-a} one {Defina-as} other {Defina-as}} com as chaves que seu provedor de CAPTCHA forneceu ou remova CASHPILOT_CAPTCHA_PROVIDER para desativar o CAPTCHA de login.",
+    "source": "9d9a0ab03c36"
   },
   "err.catalog.not_ipv4_address": {
     "text": "{address} não é um endereço IPv4",
@@ -10996,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Esquecer as configurações importadas de {slug}? Os contêineres em execução não são alterados.",
-    "source": "0f1dd6a34618"
+    "text": "Esquecer as configurações importadas de {slug}? Os contêineres em execução não são alterados. Importar o mesmo arquivo de novo as traz de volta.",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "As configurações importadas de {slug} foram esquecidas. Importe o mesmo arquivo de novo para trazê-las de volta.",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "Estes arquivos não configuram nenhum serviço que o CashPilotClub possa trazer.",
@@ -12446,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: pagamentos (regime de caixa)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "Este arquivo tem uma linha para cada pagamento confirmado neste período. Sem nenhum confirmado, ele tem apenas os nomes das colunas.",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "Deixados de fora: {months} (ainda não terminaram).",

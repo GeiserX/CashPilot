@@ -216,7 +216,7 @@ les deux), et supprimez `pull_policy: always`. Parcourez les tags sur
 
 Pour passer à une série plus récente, modifiez les deux tags : d'abord sur l'hôte de l'interface, puis sur
 chaque hôte de worker. Lisez d'abord
-[UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md),
+[UPGRADING.md](upgrading.md),
 car une version majeure comme la 3.0 a ses propres étapes.
 
 ### Automatiser les mises à jour (facultatif) { #automating-updates-optional }
