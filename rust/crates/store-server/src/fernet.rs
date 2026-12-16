@@ -1535,14 +1535,17 @@ fn replace_empty_key_file_inner(
 
 /// Shared predicate (F8): returns `true` when `<data_dir>/.fernet_key` is absent or empty
 /// (0 bytes or whitespace-only), matching `resolve_fernet_key_for_db`'s `raw.trim().is_empty()`.
+///
+/// It uses the resolver's own rule, so both agree on when a key is minted: `exists()` follows
+/// a symlink (a dangling link reads as absent), and `read_key_file` follows it too, so a
+/// symlink to a whitespace-only file reads as empty. An unreadable key never reads as empty.
 fn is_data_key_absent_or_empty(data_key_path: &Path) -> bool {
-    match fs::symlink_metadata(data_key_path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => true,
-        Ok(m) if m.is_file() => read_key_file(data_key_path)
-            .map(|raw| raw.trim().is_empty())
-            .unwrap_or(false),
-        _ => false,
+    if !data_key_path.exists() {
+        return true;
     }
+    read_key_file(data_key_path)
+        .map(|raw| raw.trim().is_empty())
+        .unwrap_or(false)
 }
 
 /// Returns `true` if `resolve_fernet_key_for_db` would mint a brand-new `.fernet_key`
@@ -2289,5 +2292,33 @@ mod tests {
         assert_eq!(resolved.source, KeySource::Data);
         assert_eq!(resolved.key, key);
         assert!(!resolved.warnings.is_empty());
+    }
+    /// CodeRabbit (#1451, fernet.rs:1544): a `.fernet_key` symlink to a whitespace-only file
+    /// is empty for the resolver (it follows the link and mints), so the backup-before-mint
+    /// predicate must say the same, and the backup is taken before the key is minted.
+    #[cfg(unix)]
+    #[test]
+    fn cr_symlinked_whitespace_data_key_counts_as_empty_like_the_resolver() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("blank-key");
+        fs::write(&target, b"  \n").unwrap();
+        std::os::unix::fs::symlink(&target, dir.path().join(FERNET_KEY_FILENAME)).unwrap();
+        assert!(will_mint_new_key(dir.path(), None, None));
+        // A dangling link is absent for `exists()`, so the resolver mints there too.
+        let dangling = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(
+            dangling.path().join("missing"),
+            dangling.path().join(FERNET_KEY_FILENAME),
+        )
+        .unwrap();
+        assert!(will_mint_new_key(dangling.path(), None, None));
+        // A valid key is never "empty".
+        let valid = tempfile::tempdir().unwrap();
+        fs::write(
+            valid.path().join(FERNET_KEY_FILENAME),
+            FernetKey::generate().unwrap().as_base64(),
+        )
+        .unwrap();
+        assert!(!will_mint_new_key(valid.path(), None, None));
     }
 }
