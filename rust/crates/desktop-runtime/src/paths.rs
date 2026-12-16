@@ -169,11 +169,11 @@ pub fn resolve_app_dir_for(
         }
         TargetOs::Linux => {
             // Per XDG Base Directory Specification, ignore relative XDG_DATA_HOME values (#10).
-            if let Some(xdg) = env.get("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-                let xdg_path = Path::new(xdg);
-                if xdg_path.is_absolute() {
-                    return Ok(xdg_path.join(LINUX_APP_DIR));
-                }
+            // Absolute means rooted at `/`, whatever OS runs the resolver.
+            if let Some(xdg) = env.get("XDG_DATA_HOME").filter(|v| !v.is_empty())
+                && xdg.starts_with('/')
+            {
+                return Ok(Path::new(xdg).join(LINUX_APP_DIR));
             }
             let home = env
                 .get("HOME")
