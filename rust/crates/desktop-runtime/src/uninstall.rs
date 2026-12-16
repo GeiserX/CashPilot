@@ -12,10 +12,10 @@
 //! - Validates `safe_data_dir_for_delete` BEFORE deleting keychain secrets or the folder (Minor 1 & 2).
 //! - Never removes the Secure VM data folder.
 
-use crate::crypto::{NativeRegistryEntry, load_native_registry};
+use crate::crypto::{NativeRegistryEntry, load_native_registry, write_private_atomic};
 use crate::helper::HelperManager;
 use crate::keychain::{KeychainBackend, delete_all_keychain_secrets};
-use crate::paths::{TargetOs, safe_data_dir, safe_data_dir_for_delete};
+use crate::paths::{ERASE_MARKER_FILE, TargetOs, safe_data_dir, safe_data_dir_for_delete};
 use crate::process_probe::PidLiveness;
 use crate::takeover::{TAKEOVER_LOCK_FILE, lock_file_still_linked};
 use crate::vm_roles::{MACVM_ROOT_DIR, WINVM_PRODUCT_DATA_DIR};
@@ -167,7 +167,31 @@ fn clean_program_path(raw: &str) -> String {
         || (raw.len() >= 2 && raw.as_bytes()[0].is_ascii_alphabetic() && raw.as_bytes()[1] == b':');
     let sep = if is_win { '\\' } else { '/' };
     let mut prefix = String::new();
-    let rest = if is_win
+    let bytes = raw.as_bytes();
+    let is_sep = |b: u8| b == b'\\' || b == b'/';
+    let unc =
+        if is_win && bytes.len() > 2 && is_sep(bytes[0]) && is_sep(bytes[1]) && !is_sep(bytes[2]) {
+            // Go keeps the `\\server\share` volume name of a UNC path whole.
+            let mut it = raw[2..].splitn(3, ['\\', '/']);
+            match (it.next(), it.next(), it.next()) {
+                (Some(server), Some(share), rest) if !server.is_empty() && !share.is_empty() => {
+                    Some((server, share, rest))
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+    let rest = if let Some((server, share, rest)) = unc {
+        prefix = format!("\\\\{server}\\{share}");
+        match rest {
+            Some(rest) => {
+                prefix.push('\\');
+                rest.trim_start_matches(['\\', '/'])
+            }
+            None => "",
+        }
+    } else if is_win
         && raw.len() >= 2
         && raw.as_bytes()[0].is_ascii_alphabetic()
         && raw.as_bytes()[1] == b':'
@@ -307,10 +331,19 @@ pub fn check_entry_ownership(
     }
     match hooks.process_identity(entry.pid) {
         ProcessProbe::Alive(live) => {
-            if live.exe_path == entry.exe_path && live.create_time_ms == entry.create_time {
-                EntryOwnership::Ours
-            } else {
+            // Only a recorded field that differs proves the PID is someone else's. A
+            // matching field with the other one missing cannot prove ownership either.
+            let exe_differs = !entry.exe_path.is_empty() && live.exe_path != entry.exe_path;
+            let time_differs = entry.create_time != 0 && live.create_time_ms != entry.create_time;
+            if exe_differs || time_differs {
                 EntryOwnership::NotOurs
+            } else if entry.exe_path.is_empty() || entry.create_time == 0 {
+                EntryOwnership::Unknown(format!(
+                    "entry for pid {} records only part of its identity; refusing to signal a process that may be ours",
+                    entry.pid
+                ))
+            } else {
+                EntryOwnership::Ours
             }
         }
         ProcessProbe::NotFound => EntryOwnership::NotOurs,
@@ -326,6 +359,31 @@ pub fn entry_is_ours(entry: &NativeRegistryEntry, hooks: &dyn UninstallHooks) ->
     matches!(check_entry_ownership(entry, hooks), EntryOwnership::Ours)
 }
 
+/// Delete the `!CashPilotResumeSetup` RunOnce value through the registry API, so an
+/// absent value is recognised by its error code (`ERROR_FILE_NOT_FOUND`) in every
+/// display language, and access-denied stays an error.
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn disarm_run_once_windows() -> Result<(), String> {
+    use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteKeyValueW};
+    let wide = |s: &str| {
+        s.encode_utf16()
+            .chain(std::iter::once(0))
+            .collect::<Vec<u16>>()
+    };
+    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\RunOnce");
+    let value = wide("!CashPilotResumeSetup");
+    // SAFETY: both strings are NUL-terminated UTF-16 buffers that outlive the call.
+    let rc = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr()) };
+    match rc {
+        ERROR_SUCCESS | ERROR_FILE_NOT_FOUND => Ok(()),
+        other => Err(format!(
+            "could not remove the RunOnce resume entry (Windows error {other})"
+        )),
+    }
+}
+
 /// Default live hooks for `--uninstall-cleanup`.
 pub struct LiveUninstallHooks;
 
@@ -333,23 +391,7 @@ impl UninstallHooks for LiveUninstallHooks {
     fn disarm_run_once(&self) -> Result<(), String> {
         #[cfg(target_os = "windows")]
         {
-            let out = std::process::Command::new("reg")
-                .args([
-                    "delete",
-                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\RunOnce",
-                    "/v",
-                    "!CashPilotResumeSetup",
-                    "/f",
-                ])
-                .output()
-                .map_err(|e| e.to_string())?;
-            if !out.status.success() {
-                let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
-                if !stderr.contains("unable to find") && !stderr.contains("not found") {
-                    return Err(stderr.trim().to_owned());
-                }
-            }
-            Ok(())
+            disarm_run_once_windows()
         }
         #[cfg(not(target_os = "windows"))]
         {
@@ -583,11 +625,28 @@ pub fn remove_native_earners_with_hooks(
     hooks: &dyn UninstallHooks,
 ) -> Result<NativeRemovalSummary, String> {
     let native_dir = app_dir.join("native");
-    if !native_dir.exists() {
-        return Ok(NativeRemovalSummary {
-            removed: Vec::new(),
-            notes: Vec::new(),
-        });
+    match fs::symlink_metadata(&native_dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(NativeRemovalSummary {
+                removed: Vec::new(),
+                notes: Vec::new(),
+            });
+        }
+        Err(e) => {
+            return Err(format!(
+                "cannot inspect {}: {e}; keeping native/ and state.json",
+                native_dir.display()
+            ));
+        }
+        // A symlinked native/ could point the registry read and the earner deletions
+        // anywhere; only a plain directory inside the data folder is cleaned.
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
+            return Err(format!(
+                "refusing {}: it is not a plain directory; keeping it",
+                native_dir.display()
+            ));
+        }
+        Ok(_) => {}
     }
     let mut removed = Vec::new();
     let mut notes = Vec::new();
@@ -644,11 +703,24 @@ pub fn remove_native_earners_with_hooks(
             }
         }
         let slug_dir = native_dir.join(slug);
-        if slug_dir.exists()
-            && let Err(e) = hooks.remove_dir_all(&slug_dir)
-        {
-            errors.push(format!("{slug} (delete): {e}"));
-            continue;
+        match fs::symlink_metadata(&slug_dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                errors.push(format!("{slug} (inspect): {e}"));
+                continue;
+            }
+            Ok(meta) if meta.file_type().is_symlink() => {
+                errors.push(format!(
+                    "{slug} (delete): refusing a symlinked earner folder"
+                ));
+                continue;
+            }
+            Ok(_) => {
+                if let Err(e) = hooks.remove_dir_all(&slug_dir) {
+                    errors.push(format!("{slug} (delete): {e}"));
+                    continue;
+                }
+            }
         }
         removed.push(slug.clone());
     }
@@ -1065,15 +1137,47 @@ fn lock_installation(
 }
 
 fn delete_data_folder(app_dir: &Path, hooks: &dyn UninstallHooks, report: &mut UninstallReport) {
-    match hooks.remove_dir_all(app_dir) {
+    match erase_data_folder(app_dir, hooks) {
         Ok(()) => report
             .lines
             .push(format!("Deleted data folder: {}", app_dir.display())),
         Err(err) => report.failures.push(format!(
-            "failed to delete data folder {}: {err}",
+            "failed to delete data folder {}: {err}; run the cleanup again to finish",
             app_dir.display()
         )),
     }
+}
+
+/// Erase a validated data folder so that a retry can always finish: the erase marker
+/// is written first and removed last, together with `.takeover.lock`, which this
+/// process holds until it returns.
+fn erase_data_folder(app_dir: &Path, hooks: &dyn UninstallHooks) -> Result<(), String> {
+    match fs::symlink_metadata(app_dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.to_string()),
+        Ok(_) => {}
+    }
+    write_private_atomic(&app_dir.join(ERASE_MARKER_FILE), b"--delete-data\n")
+        .map_err(|e| format!("cannot write {ERASE_MARKER_FILE}: {e}"))?;
+    let entries = fs::read_dir(app_dir).map_err(|e| e.to_string())?;
+    for entry in entries {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let name = entry.file_name();
+        if name == ERASE_MARKER_FILE || name == TAKEOVER_LOCK_FILE {
+            continue;
+        }
+        let path = entry.path();
+        let is_dir = entry
+            .file_type()
+            .map_err(|e| format!("{}: {e}", path.display()))?
+            .is_dir();
+        if is_dir {
+            hooks.remove_dir_all(&path)?;
+        } else {
+            fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+    }
+    hooks.remove_dir_all(app_dir)
 }
 
 #[cfg(target_os = "windows")]

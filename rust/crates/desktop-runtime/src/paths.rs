@@ -202,6 +202,10 @@ pub fn safe_data_dir(dir: &Path, home: Option<&Path>) -> Result<(), String> {
 
 /// Same as `safe_data_dir`, additionally verifying that `dir` contains a Desktop
 /// marker file (`config.json` or `data/cashpilot-desktop.db`) when it exists on disk.
+/// Written into a data folder right before `--delete-data` removes it, and removed
+/// last, so a retry after a partial deletion still finds the folder authorized.
+pub const ERASE_MARKER_FILE: &str = ".cashpilot-erasing";
+
 pub fn safe_data_dir_for_delete(dir: &Path, home: Option<&Path>) -> Result<(), String> {
     safe_data_dir_with_marker(dir, home, true)
 }
@@ -245,6 +249,10 @@ fn safe_data_dir_with_marker(
     // Reject symlinks (including dangling symlinks whose `exists()` is false while
     // `symlink_metadata()` succeeds) so uninstall cannot bypass the marker check or
     // delete shared keychain secrets for an unverified target (#7/#17/#18/#45).
+    // Inspect the final named component: `link/` or `link/.` would make the OS follow
+    // the link, so rebuild the path without trailing separators and `.` components.
+    let named: std::path::PathBuf = dir.components().collect();
+    let dir = named.as_path();
     match std::fs::symlink_metadata(dir) {
         Ok(meta) if meta.file_type().is_symlink() => {
             return Err(format!(
@@ -255,7 +263,8 @@ fn safe_data_dir_with_marker(
         Ok(_) if require_marker => {
             let has_config = dir.join("config.json").is_file();
             let has_db = dir.join("data").join(DATABASE_NAME).is_file();
-            if !has_config && !has_db {
+            let erasing = dir.join(ERASE_MARKER_FILE).is_file();
+            if !has_config && !has_db && !erasing {
                 return Err(format!(
                     "refusing to delete {} because it contains neither config.json nor data/{DATABASE_NAME}",
                     dir.display()

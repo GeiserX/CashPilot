@@ -6021,3 +6021,231 @@ fn r8_lock_identity_detects_an_erased_and_recreated_folder() {
         "a recreated lock file is a different lock"
     );
 }
+
+struct AliveHooks {
+    home: PathBuf,
+    exe: String,
+    create_time_ms: i64,
+}
+impl UninstallHooks for AliveHooks {
+    fn disarm_run_once(&self) -> Result<(), String> {
+        Ok(())
+    }
+    fn remove_containers(&self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+    fn process_identity(&self, _: i32) -> ProcessProbe {
+        ProcessProbe::Alive(cashpilot_desktop_runtime::uninstall::ProcessIdentity {
+            exe_path: self.exe.clone(),
+            create_time_ms: self.create_time_ms,
+        })
+    }
+    fn process_alive(&self, _: i32) -> bool {
+        true
+    }
+    fn stop_native_process(&self, _: &str, _: i32) -> Result<(), String> {
+        Ok(())
+    }
+    fn remove_native_firewall(&self, _: &str, _: &str) -> Result<FirewallRemoval, String> {
+        Ok(FirewallRemoval::NotFound(String::new()))
+    }
+    fn user_home(&self) -> Option<PathBuf> {
+        Some(self.home.clone())
+    }
+}
+
+/// uninstall.rs:289: an entry that records one identity field which matches the live
+/// process, and lacks the other, is not proof that the PID belongs to someone else.
+#[test]
+fn r8_partial_identity_that_matches_is_unknown_not_foreign() {
+    use cashpilot_desktop_runtime::crypto::NativeRegistryEntry;
+    use cashpilot_desktop_runtime::uninstall::{EntryOwnership, check_entry_ownership};
+    let hooks = AliveHooks {
+        home: PathBuf::from("/nonexistent"),
+        exe: "/opt/earner/bin".to_owned(),
+        create_time_ms: 1_700_000_000_000,
+    };
+    let entry = |exe: &str, ct: i64| NativeRegistryEntry {
+        pid: 4242,
+        exe_path: exe.to_owned(),
+        create_time: ct,
+        ..NativeRegistryEntry::default()
+    };
+    assert!(matches!(
+        check_entry_ownership(&entry("/opt/earner/bin", 0), &hooks),
+        EntryOwnership::Unknown(_)
+    ));
+    assert!(matches!(
+        check_entry_ownership(&entry("", 1_700_000_000_000), &hooks),
+        EntryOwnership::Unknown(_)
+    ));
+    assert_eq!(
+        check_entry_ownership(&entry("/opt/other/bin", 0), &hooks),
+        EntryOwnership::NotOurs
+    );
+    assert_eq!(
+        check_entry_ownership(&entry("", 5), &hooks),
+        EntryOwnership::NotOurs
+    );
+    assert_eq!(
+        check_entry_ownership(&entry("/opt/earner/bin", 1_700_000_000_000), &hooks),
+        EntryOwnership::Ours
+    );
+}
+
+/// uninstall.rs:576: a symlinked native/ is refused before its registry is read, and
+/// the folder it points to is untouched.
+#[cfg(unix)]
+#[test]
+fn r8_symlinked_native_folder_is_refused() {
+    use cashpilot_desktop_runtime::uninstall::remove_native_earners_with_hooks;
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("app");
+    let elsewhere = tmp.path().join("elsewhere");
+    fs::create_dir_all(elsewhere.join("earner")).unwrap();
+    fs::write(
+        elsewhere.join("state.json"),
+        r#"{"entries":{"earner":{"slug":"earner","pid":0}}}"#,
+    )
+    .unwrap();
+    fs::create_dir_all(&app).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, app.join("native")).unwrap();
+    let hooks = DummyHooks {
+        home: tmp.path().to_path_buf(),
+    };
+    let Err(err) = remove_native_earners_with_hooks(&app, &hooks) else {
+        panic!("a symlinked native/ must be refused");
+    };
+    assert!(err.contains("not a plain directory"), "{err}");
+    assert!(elsewhere.join("earner").exists());
+    assert!(elsewhere.join("state.json").exists());
+}
+
+/// uninstall.rs:165: Go's filepath.Clean keeps the `\\server\share` volume of a UNC
+/// path, so the firewall rule name hashes `\\server\share\...`.
+#[test]
+fn r8_firewall_rule_name_keeps_the_unc_volume() {
+    use cashpilot_desktop_runtime::uninstall::firewall_rule_name;
+    use sha2::{Digest, Sha256};
+    let go_clean = r"\\server\share\apps\cashpilot\earner.exe";
+    let digest = Sha256::digest(go_clean.as_bytes());
+    let expected = format!(
+        "CashPilot: block earner from private networks ({:02x}{:02x}{:02x}{:02x})",
+        digest[0], digest[1], digest[2], digest[3]
+    );
+    assert_eq!(
+        firewall_rule_name("earner", r"\\Server\Share\Apps\CashPilot\bin\..\earner.exe"),
+        expected
+    );
+    assert_eq!(
+        firewall_rule_name("earner", r"\\server\share\apps\.\cashpilot\\earner.exe"),
+        expected
+    );
+}
+
+/// uninstall.rs:339: an absent RunOnce value is success in every display language.
+#[cfg(windows)]
+#[test]
+fn r8_live_disarm_run_once_accepts_an_absent_value() {
+    use cashpilot_desktop_runtime::uninstall::LiveUninstallHooks;
+    LiveUninstallHooks.disarm_run_once().unwrap();
+    LiveUninstallHooks.disarm_run_once().unwrap();
+}
+
+struct FailingLogsHooks {
+    inner: DummyHooks,
+    fail: std::sync::atomic::AtomicBool,
+}
+impl UninstallHooks for FailingLogsHooks {
+    fn disarm_run_once(&self) -> Result<(), String> {
+        Ok(())
+    }
+    fn remove_containers(&self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+    fn process_identity(&self, pid: i32) -> ProcessProbe {
+        self.inner.process_identity(pid)
+    }
+    fn process_alive(&self, _: i32) -> bool {
+        false
+    }
+    fn stop_native_process(&self, _: &str, _: i32) -> Result<(), String> {
+        Ok(())
+    }
+    fn remove_native_firewall(&self, _: &str, _: &str) -> Result<FirewallRemoval, String> {
+        Ok(FirewallRemoval::NotFound(String::new()))
+    }
+    fn user_home(&self) -> Option<PathBuf> {
+        self.inner.user_home()
+    }
+    fn remove_dir_all(&self, dir: &Path) -> Result<(), String> {
+        if dir.file_name().is_some_and(|n| n == "logs")
+            && self.fail.load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return Err("injected failure".to_owned());
+        }
+        if dir.exists() {
+            fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+}
+
+/// Overflow uninstall.rs:942: a deletion that stops part way leaves the erase marker,
+/// so the retry is still authorized after config.json and the database are gone.
+#[test]
+fn r8_partial_erase_can_be_finished_by_a_retry() {
+    use cashpilot_desktop_runtime::paths::ERASE_MARKER_FILE;
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("app");
+    fs::create_dir_all(app.join("logs")).unwrap();
+    fs::create_dir_all(app.join("data")).unwrap();
+    fs::write(app.join("config.json"), "{}").unwrap();
+    fs::write(app.join("logs").join("helper.log"), "x").unwrap();
+    let hooks = FailingLogsHooks {
+        inner: DummyHooks {
+            home: tmp.path().to_path_buf(),
+        },
+        fail: std::sync::atomic::AtomicBool::new(true),
+    };
+    let helper = CountingHelper {
+        stops: std::sync::atomic::AtomicUsize::new(0),
+    };
+    let kc = MemKeychain::default();
+    let opts = UninstallOptions {
+        delete_data: true,
+        ..UninstallOptions::default()
+    };
+    let first = run_uninstall(&app, &opts, &helper, &kc, &hooks);
+    assert_eq!(first.exit_code, 1, "{first:?}");
+    assert!(app.join(ERASE_MARKER_FILE).is_file());
+    // The markers that authorized the first run may already be gone.
+    let _ = fs::remove_file(app.join("config.json"));
+    let _ = fs::remove_dir_all(app.join("data"));
+
+    hooks.fail.store(false, std::sync::atomic::Ordering::SeqCst);
+    let retry = run_uninstall(&app, &opts, &helper, &kc, &hooks);
+    assert_eq!(retry.exit_code, 0, "{retry:?}");
+    assert!(!app.exists());
+}
+
+/// paths.rs:248: `link/` and `link/.` name the symlink itself and are refused.
+#[cfg(unix)]
+#[test]
+fn r8_symlinked_data_folder_with_trailing_components_is_refused() {
+    let tmp = TempDir::new().unwrap();
+    let real = tmp.path().join("real");
+    fs::create_dir_all(&real).unwrap();
+    fs::write(real.join("config.json"), "{}").unwrap();
+    let link = tmp.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    for candidate in [
+        PathBuf::from(format!("{}/", link.display())),
+        PathBuf::from(format!("{}/.", link.display())),
+        PathBuf::from(format!("{}//./", link.display())),
+    ] {
+        let err = safe_data_dir_for_delete(&candidate, Some(&tmp.path().join("home")))
+            .expect_err("a symlinked data folder must be refused");
+        assert!(err.contains("symbolic link"), "{candidate:?}: {err}");
+    }
+}
