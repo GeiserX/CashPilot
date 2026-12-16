@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "rust/**"
+      # The Rust build embeds the web translations and the service catalog.
+      - "app/i18n/**"
+      - "services/**"
       - ".github/workflows/rust.yml"
   push:
     branches: ["rust/**"]
