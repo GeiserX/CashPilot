@@ -2501,6 +2501,78 @@ fn r1_m20_systemd_quote_escapes_percent_and_dollar_and_roundtrips() {
     );
 }
 
+/// CodeRabbit #1446 (helper.rs:282): systemd expands `$` in arguments but looks up
+/// the executable path as written. The path keeps a single `$`; arguments double it.
+#[test]
+fn r7_systemd_escapes_dollar_only_in_arguments() {
+    use cashpilot_desktop_runtime::helper::{
+        render_systemd_user_unit, systemd_quote, systemd_quote_exec,
+    };
+    use cashpilot_desktop_runtime::takeover::extract_systemd_exec_start;
+
+    let exe = "/opt/cashpilot$desktop/cashpilot-desktop";
+    assert_eq!(systemd_quote_exec(exe), exe);
+    assert_eq!(systemd_quote("/data/$HOME"), "/data/$$HOME");
+    let unit = render_systemd_user_unit(
+        exe,
+        &["--data-dir".to_owned(), "/data/$HOME".to_owned()],
+        "desc",
+    );
+    let exec_line = unit
+        .lines()
+        .find(|l| l.starts_with("ExecStart="))
+        .expect("ExecStart line");
+    assert_eq!(
+        exec_line,
+        "ExecStart=/opt/cashpilot$desktop/cashpilot-desktop --data-dir /data/$$HOME"
+    );
+    assert_eq!(extract_systemd_exec_start(&unit).as_deref(), Some(exe));
+    // A unit whose path really contains `$$` is read back as written, not collapsed.
+    let literal = "[Service]\nExecStart=/opt/a$$b/cashpilot-desktop --daemon\n";
+    assert_eq!(
+        extract_systemd_exec_start(literal).as_deref(),
+        Some("/opt/a$$b/cashpilot-desktop")
+    );
+}
+
+/// CodeRabbit #1446 (paths.rs:76, 85): a data folder whose name holds a newline must
+/// stay one `ExecStart=` line. The newline is written as the C escape `\n` inside
+/// quotes, which systemd decodes back to the same path.
+#[test]
+fn r7_systemd_encodes_newlines_in_arguments_and_path() {
+    use cashpilot_desktop_runtime::helper::{render_systemd_user_unit, systemd_quote};
+    use cashpilot_desktop_runtime::takeover::extract_systemd_exec_start;
+
+    let dir = "/home/u/CashPilot data \n";
+    assert_eq!(systemd_quote(dir), "\"/home/u/CashPilot data \\n\"");
+    let exe = "/opt/Cash\nPilot/cashpilot-desktop";
+    let unit = render_systemd_user_unit(
+        exe,
+        &[
+            "--daemon".to_owned(),
+            "--data-dir".to_owned(),
+            dir.to_owned(),
+        ],
+        "desc",
+    );
+    let exec_lines: Vec<&str> = unit
+        .lines()
+        .filter(|l| l.starts_with("ExecStart="))
+        .collect();
+    assert_eq!(exec_lines.len(), 1, "{unit}");
+    assert_eq!(
+        exec_lines[0],
+        "ExecStart=\"/opt/Cash\\nPilot/cashpilot-desktop\" --daemon --data-dir \"/home/u/CashPilot data \\n\""
+    );
+    assert!(
+        unit.lines().all(|l| !l.starts_with("Pilot")),
+        "no unit line may start inside the executable path: {unit}"
+    );
+    assert_eq!(extract_systemd_exec_start(&unit).as_deref(), Some(exe));
+    // Trailing spaces stay literal inside quotes.
+    assert_eq!(systemd_quote("/data/x  "), "\"/data/x  \"");
+}
+
 #[test]
 fn r1_minor45_stop_and_wait_deadline_covers_stop_and_clamps_sleep() {
     use cashpilot_desktop_runtime::helper::stop_and_wait;
@@ -2541,6 +2613,55 @@ fn r1_minor45_stop_and_wait_deadline_covers_stop_and_clamps_sleep() {
     assert!(
         elapsed < Duration::from_millis(300),
         "stop_and_wait must not sleep full 500ms poll interval past deadline (elapsed {elapsed:?})"
+    );
+}
+
+/// CodeRabbit #1446 (r1_fixes.rs:1008-1011): exercise the poll sleep itself.
+/// `stop()` returns at once, the helper stays running, and the remaining budget is
+/// far shorter than the poll interval: the sleep must be clamped to the budget.
+#[test]
+fn r7_stop_and_wait_clamps_the_poll_sleep_to_the_remaining_budget() {
+    use cashpilot_desktop_runtime::helper::stop_and_wait;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+
+    struct PromptStopStillRunning {
+        status_calls: AtomicUsize,
+    }
+    impl HelperManager for PromptStopStillRunning {
+        fn status(&self) -> Result<HelperStatus, String> {
+            self.status_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(HelperStatus {
+                installed: true,
+                running: true,
+                label: "test-helper".to_owned(),
+            })
+        }
+        fn stop(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn uninstall(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    let mgr = PromptStopStillRunning {
+        status_calls: AtomicUsize::new(0),
+    };
+    let start = Instant::now();
+    let res = stop_and_wait(&mgr, Duration::from_millis(60), Duration::from_millis(2_000));
+    let elapsed = start.elapsed();
+    assert!(res.is_err(), "a helper that stays running must time out");
+    assert!(
+        mgr.status_calls.load(Ordering::SeqCst) >= 1,
+        "the poll branch must be reached (status queried at least once)"
+    );
+    assert!(
+        elapsed < Duration::from_millis(1_000),
+        "the 2 s poll sleep must be clamped to the 60 ms budget (elapsed {elapsed:?})"
     );
 }
 

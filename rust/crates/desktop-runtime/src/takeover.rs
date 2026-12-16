@@ -2149,9 +2149,14 @@ pub fn extract_plist_first_program_arg(plist: &str) -> Option<String> {
 }
 
 /// Extract and unescape the executable path from a systemd `ExecStart=` line (Finding 15).
+///
+/// systemd expands `%` specifiers in the executable path but not environment
+/// variables, so only `%%` collapses; a `$$` in the path stays as written (the
+/// renderer never doubles `$` in the path). Inside quotes, the C escapes `\n`,
+/// `\r` and `\t` decode to their characters, as systemd decodes them.
 pub fn extract_systemd_exec_start(unit: &str) -> Option<String> {
     fn unescape_systemd_substitutions(s: &str) -> String {
-        s.replace("%%", "%").replace("$$", "$")
+        s.replace("%%", "%")
     }
     for line in unit.lines() {
         let trimmed = line.trim();
@@ -2163,7 +2168,12 @@ pub fn extract_systemd_exec_start(unit: &str) -> Option<String> {
                 while let Some(ch) = chars.next() {
                     if ch == '\\' {
                         let next = chars.next()?;
-                        out.push(next);
+                        out.push(match next {
+                            'n' => '\n',
+                            'r' => '\r',
+                            't' => '\t',
+                            other => other,
+                        });
                     } else if ch == '"' {
                         return Some(unescape_systemd_substitutions(&out));
                     } else {

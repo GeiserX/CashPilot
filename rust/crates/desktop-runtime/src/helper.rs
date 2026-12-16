@@ -140,32 +140,60 @@ pub fn stop_and_wait(
 
 /// Run a subprocess with a hard wall-clock timeout, killing and reaping the child
 /// if it stalls past `timeout`.
+///
+/// Both pipes are drained on reader threads while the child runs, so a command that
+/// writes more than one pipe buffer cannot block on a full pipe and look like a
+/// timeout. The same deadline also bounds collecting the output after the child
+/// exits (a grandchild may keep a pipe open). A spent budget never starts a command.
 fn run_command_with_timeout(
     mut cmd: Command,
     timeout: Duration,
     desc: &str,
 ) -> Result<std::process::Output, String> {
+    use std::io::Read;
     use std::process::Stdio;
+    use std::sync::mpsc;
+
+    if timeout.is_zero() {
+        return Err(format!("{desc} not started: the deadline has already passed"));
+    }
+    let deadline = Instant::now() + timeout;
     let mut child = cmd
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("failed to run {desc}: {e}"))?;
-    let deadline = Instant::now() + timeout;
-    loop {
+
+    // `true` marks stdout, `false` marks stderr.
+    let (tx, rx) = mpsc::channel::<(bool, std::io::Result<Vec<u8>>)>();
+    fn drain<R: Read + Send + 'static>(
+        pipe: Option<R>,
+        is_stdout: bool,
+        tx: mpsc::Sender<(bool, std::io::Result<Vec<u8>>)>,
+    ) {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let res = match pipe {
+                Some(mut p) => p.read_to_end(&mut buf).map(|_| buf),
+                None => Ok(Vec::new()),
+            };
+            let _ = tx.send((is_stdout, res));
+        });
+    }
+    drain(child.stdout.take(), true, tx.clone());
+    drain(child.stderr.take(), false, tx);
+
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => {
-                return child
-                    .wait_with_output()
-                    .map_err(|e| format!("failed to collect output of {desc}: {e}"));
-            }
+            Ok(Some(status)) => break status,
             Ok(None) => {
-                if Instant::now() >= deadline {
+                let now = Instant::now();
+                if now >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
                     return Err(format!("{desc} timed out after {}ms", timeout.as_millis()));
                 }
-                std::thread::sleep(Duration::from_millis(25));
+                std::thread::sleep(Duration::from_millis(25).min(deadline - now));
             }
             Err(e) => {
                 let _ = child.kill();
@@ -173,7 +201,35 @@ fn run_command_with_timeout(
                 return Err(format!("failed waiting on {desc}: {e}"));
             }
         }
+    };
+
+    let mut stdout: Option<Vec<u8>> = None;
+    let mut stderr: Option<Vec<u8>> = None;
+    while stdout.is_none() || stderr.is_none() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match rx.recv_timeout(remaining) {
+            Ok((is_stdout, res)) => {
+                let bytes =
+                    res.map_err(|e| format!("failed to collect output of {desc}: {e}"))?;
+                if is_stdout {
+                    stdout = Some(bytes);
+                } else {
+                    stderr = Some(bytes);
+                }
+            }
+            Err(_) => {
+                return Err(format!(
+                    "{desc} exited but its output was not closed within {}ms",
+                    timeout.as_millis()
+                ));
+            }
+        }
     }
+    Ok(std::process::Output {
+        status,
+        stdout: stdout.unwrap_or_default(),
+        stderr: stderr.unwrap_or_default(),
+    })
 }
 
 /// Classify macOS `launchctl print` result: `Ok(Some(running))` if loaded,
@@ -355,12 +411,30 @@ pub fn quote_windows_arg(arg: &str) -> String {
     out
 }
 
-/// Quote one token for systemd `ExecStart=` (escaping `%` as `%%` for specifier
-/// expansion and `$` as `$$` for environment expansion, plus whitespace/quotes/backslashes).
+/// Quote one argument for systemd `ExecStart=`: `%` becomes `%%` (specifier
+/// expansion) and `$` becomes `$$` (systemd expands environment variables in the
+/// argument list). Whitespace, quotes and backslashes force double quotes, and a
+/// newline or carriage return is written as the C escape `\n` / `\r` inside quotes,
+/// so the value stays on one unit-file line and systemd decodes it back.
 pub fn systemd_quote(s: &str) -> String {
-    let expanded = s.replace('%', "%%").replace('$', "$$");
-    if expanded.is_empty() || expanded.contains([' ', '\t', '"', '\\', '\'']) {
-        let escaped = expanded.replace('\\', r"\\").replace('"', r#"\""#);
+    systemd_quote_token(&s.replace('$', "$$"))
+}
+
+/// Quote the executable path for systemd `ExecStart=`. systemd expands `%`
+/// specifiers in the path but never environment variables: it looks up the path
+/// as written, so a `$` must stay a single `$`.
+pub fn systemd_quote_exec(s: &str) -> String {
+    systemd_quote_token(s)
+}
+
+fn systemd_quote_token(s: &str) -> String {
+    let expanded = s.replace('%', "%%");
+    if expanded.is_empty() || expanded.contains([' ', '\t', '"', '\\', '\'', '\n', '\r']) {
+        let escaped = expanded
+            .replace('\\', r"\\")
+            .replace('"', r#"\""#)
+            .replace('\n', r"\n")
+            .replace('\r', r"\r");
         format!("\"{escaped}\"")
     } else {
         expanded
@@ -632,7 +706,7 @@ fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
 /// Render a Linux systemd `--user` unit matching Go `internal/bgservice/render.go:53-66`.
 pub fn render_systemd_user_unit(exec_path: &str, args: &[String], description: &str) -> String {
     let mut exec_parts = Vec::with_capacity(args.len() + 1);
-    exec_parts.push(systemd_quote(exec_path));
+    exec_parts.push(systemd_quote_exec(exec_path));
     for arg in args {
         exec_parts.push(systemd_quote(arg));
     }
@@ -1079,4 +1153,46 @@ fn query_windows_task_state(task_name: &str, timeout: Duration) -> Result<Option
         )
     });
     parse_windows_ps_task_query(res)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// CodeRabbit #1446 4949085539: a command that writes more than one pipe buffer
+    /// must finish. Waiting for exit before reading blocks the writer on a full pipe,
+    /// so the old runner reported a timeout here.
+    #[cfg(unix)]
+    #[test]
+    fn r7_runner_drains_large_output_while_the_command_runs() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "head -c 1048576 /dev/zero; head -c 300000 /dev/zero >&2"]);
+        let out = run_command_with_timeout(cmd, Duration::from_secs(20), "big writer")
+            .expect("a 1 MiB writer must complete when its pipes are drained");
+        assert!(out.status.success());
+        assert_eq!(out.stdout.len(), 1_048_576);
+        assert_eq!(out.stderr.len(), 300_000);
+    }
+
+    /// The deadline still bounds a command that never exits.
+    #[cfg(unix)]
+    #[test]
+    fn r7_runner_kills_a_command_past_the_deadline() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "sleep 30"]);
+        let start = Instant::now();
+        let err = run_command_with_timeout(cmd, Duration::from_millis(200), "sleeper")
+            .expect_err("a command past its deadline must fail");
+        assert!(err.contains("timed out"), "{err}");
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    /// CodeRabbit #1446 4949103112: a spent budget never starts another OS query.
+    #[test]
+    fn r7_runner_does_not_start_a_command_with_no_budget_left() {
+        let cmd = Command::new("this-binary-does-not-exist-cashpilot-r7");
+        let err = run_command_with_timeout(cmd, Duration::ZERO, "probe")
+            .expect_err("a zero budget must refuse to start");
+        assert!(err.contains("not started"), "{err}");
+    }
 }
