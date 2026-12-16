@@ -58,8 +58,8 @@ cashout:
 platforms: [linux]
 
 collector:
-  type: api
-  notes: "Yagna REST API at localhost:7465. Provider earnings queryable via /payment/invoices. GLM on Polygon for on-chain tracking."
+  type: manual
+  notes: "Check provider earnings via the local Yagna CLI/REST API (localhost:7465/payment/invoices), on stats.golem.network, or on-chain in your Polygon GLM wallet. CashPilot has no Golem collector."
 
 payout:
   model: unknown

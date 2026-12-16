@@ -3506,8 +3506,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Путь на хосте на жёстком диске (HDD) для хранения данных Storj. Нужно не менее 550GB свободного места"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "Перед первым запуском инициализируйте конфигурацию узла хранения: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
-  source: "2d4cd46cc535"
+  text: "Перед первым запуском инициализируйте конфигурацию узла хранения: ${STORJ_SETUP_COMMAND}\n"
+  source: "7083af87c4c6"
 storj.docker.critical_volumes.0.holds:
   text: "Идентификатор узла. Его ID привязан к proof-of-work, на его повторное создание уходят часы, и его нельзя воссоздать из резервной копии чего-либо другого. Потеряв его, вы потеряете удерживаемый баланс выплат."
   source: "23b24ee72d12"

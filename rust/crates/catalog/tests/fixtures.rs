@@ -390,3 +390,77 @@ rating:
     assert_eq!(rating["band_grade"], "A");
     assert_eq!(rating["thin_evidence"], false);
 }
+
+#[test]
+fn storj_setup_template_extraction_substitution_and_placeholder_guards() {
+    use sha2::{Digest, Sha256};
+
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let english =
+        "1. Run the setup container:\n   docker run --rm storjlabs/storagenode:v1@sha256:aaa\n";
+    let expected_template = "1. Run the setup container:\n   ${STORJ_SETUP_COMMAND}\n";
+    let expected_cmd = "docker run --rm storjlabs/storagenode:v1@sha256:aaa";
+    let digest = format!("{:x}", Sha256::digest(expected_template.as_bytes()));
+    let source_hash = &digest[..12];
+
+    write(
+        root,
+        "storj.yml",
+        &service(
+            "storj",
+            "active",
+            "docker:\n  setup: |\n    1. Run the setup container:\n       docker run --rm storjlabs/storagenode:v1@sha256:aaa\n",
+        ),
+    );
+    write(
+        root,
+        "other.yml",
+        &service(
+            "other",
+            "active",
+            "docker:\n  setup: |\n    Run:\n    docker run --rm example/app:1\n",
+        ),
+    );
+    write(
+        root,
+        "_i18n/es.yml",
+        &format!(
+            "storj.docker.setup:\n  text: |\n    1. Ejecuta el contenedor:\n       ${{STORJ_SETUP_COMMAND}}\n  source: \"{source_hash}\"\n"
+        ),
+    );
+    write(
+        root,
+        "_i18n/fr.yml",
+        &format!("storj.docker.setup:\n  text: \"Sans marqueur\"\n  source: \"{source_hash}\"\n"),
+    );
+    write(
+        root,
+        "_i18n/de.yml",
+        &format!(
+            "storj.docker.setup:\n  text: \"${{STORJ_SETUP_COMMAND}} und ${{STORJ_SETUP_COMMAND}}\"\n  source: \"{source_hash}\"\n"
+        ),
+    );
+
+    let catalog = Catalog::load(root).unwrap();
+    let strings = catalog.strings();
+    assert_eq!(strings["storj.docker.setup"], expected_template);
+    assert_eq!(
+        strings["other.docker.setup"],
+        "Run:\ndocker run --rm example/app:1\n"
+    );
+
+    let storj = catalog.get("storj").unwrap();
+    let es = Overlay::load(root, "es").unwrap();
+    let expected_es = format!("1. Ejecuta el contenedor:\n   {expected_cmd}\n");
+    assert_eq!(es.translate("storj.docker.setup", english), expected_es);
+    assert_eq!(es.localized(storj)["docker"]["setup"], expected_es);
+    assert_eq!(es.service_strings(storj)["docker.setup"], expected_es);
+
+    // Zero or multiple placeholders must refuse substitution and fall back to English.
+    for locale in ["fr", "de"] {
+        let overlay = Overlay::load(root, locale).unwrap();
+        assert_eq!(overlay.translate("storj.docker.setup", english), english);
+        assert_eq!(overlay.localized(storj)["docker"]["setup"], english);
+    }
+}

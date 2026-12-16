@@ -5,7 +5,7 @@
 use cashpilot_collectors::{Output, State};
 use cashpilot_earnings::{Reading, Stream};
 use cashpilot_store_desktop::{Error as StoreError, Store};
-use cashpilot_store_server::SCHEMA_VERSION;
+use cashpilot_store_server::LEGACY_3X_SCHEMA_PIN;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::fmt;
 
@@ -79,7 +79,8 @@ fn check_server_schema(db: &Connection) -> Result<()> {
         [],
         |row| row.get(0),
     )?;
-    if actual != SCHEMA_VERSION || tagged {
+    // Legacy v21-only untagged reader. Tagged v22/v23 databases use cashpilot_account_history.
+    if actual != LEGACY_3X_SCHEMA_PIN || tagged {
         return Err(Error::UnsupportedSchema);
     }
     Ok(())

@@ -65,8 +65,8 @@ cashout:
 platforms: [docker, linux]
 
 collector:
-  type: api
-  notes: "Node dashboard at nodes.presearch.com. Shows earnings, uptime, and reliability score."
+  type: manual
+  notes: "Service shut down permanently in July 2026 and CashPilot has no Presearch collector. Earnings were previously shown on the node dashboard (nodes.presearch.com)."
 
 payout:
   model: external

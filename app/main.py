@@ -11,6 +11,7 @@ import base64
 import collections
 import contextlib
 import contextvars
+import dataclasses
 import hashlib
 import hmac
 import ipaddress
@@ -37,7 +38,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator, model_validator
 from starlette.applications import Starlette
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.gzip import GZipMiddleware
@@ -300,21 +301,16 @@ def _traffic_state(slug: str, containers: list[dict[str, Any]]) -> str | None:
     return net_activity.classify(max(rates))
 
 
-async def _get_all_worker_containers(workers: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-    """Collect container/app data from all online workers' heartbeat data in DB.
-
-    ``workers`` lets a caller that has ALREADY fetched the worker list hand it
-    in rather than causing a second `SELECT *` and a second full JSON decode of
-    every row in the same request. Everyone else keeps calling this with no
-    arguments and gets the fetch for free.
-    """
-    if workers is None:
-        workers = await database.list_workers()
+def _parse_worker_containers(workers: list[dict[str, Any]], *, online_only: bool = True) -> list[dict[str, Any]]:
+    """Parse container/app rows from workers' heartbeat data without touching DB or network."""
     result: list[dict[str, Any]] = []
     for w in workers:
-        if w.get("status") != "online":
+        if not isinstance(w, dict):
             continue
-        sys_info = _safe_json(w.get("system_info", "{}"), {})
+        if online_only and w.get("status") != "online":
+            continue
+        raw_sys_info = _safe_json(w.get("system_info", "{}"), {})
+        sys_info = raw_sys_info if isinstance(raw_sys_info, dict) else {}
         worker_has_docker = sys_info.get("docker_available", False)
         is_android = placement.is_android(sys_info)
         # Whether this box takes container commands (start, stop, restart, logs).
@@ -327,10 +323,13 @@ async def _get_all_worker_containers(workers: list[dict[str, Any]] | None = None
 
         # Docker containers (from Docker-based workers only — skip for Android)
         if not is_android:
-            containers = _safe_json(w.get("containers", "[]"))
+            raw_containers = _safe_json(w.get("containers", "[]"))
+            containers = raw_containers if isinstance(raw_containers, list) else []
             for c in containers:
+                if not isinstance(c, dict):
+                    continue
                 slug = c.get("slug", "")
-                if slug:
+                if isinstance(slug, str) and slug.strip():
                     result.append(
                         {
                             "slug": slug,
@@ -405,9 +404,14 @@ async def _get_all_worker_containers(workers: list[dict[str, Any]] | None = None
             # runs only as a proxied copy, which the containers list leaves out.
             # It is this box's copy of the service all the same.
             for e in proxies.routed_entries({"system_info": sys_info}):
+                if not isinstance(e, dict):
+                    continue
+                rslug = e.get("slug")
+                if not isinstance(rslug, str) or not rslug.strip():
+                    continue
                 result.append(
                     {
-                        "slug": str(e.get("slug")),
+                        "slug": rslug,
                         "name": str(e.get("name") or e.get("slug")),
                         "status": str(e.get("status") or "unknown"),
                         # A worker older than the field sends none.
@@ -442,10 +446,13 @@ async def _get_all_worker_containers(workers: list[dict[str, Any]] | None = None
 
         # Android apps (from Android workers)
         if is_android:
-            apps = _safe_json(w.get("apps", "[]"))
+            raw_apps = _safe_json(w.get("apps", "[]"))
+            apps = raw_apps if isinstance(raw_apps, list) else []
             for a in apps:
+                if not isinstance(a, dict):
+                    continue
                 slug = a.get("slug", "")
-                if slug:
+                if isinstance(slug, str) and slug.strip():
                     result.append(
                         {
                             "slug": slug,
@@ -476,6 +483,19 @@ async def _get_all_worker_containers(workers: list[dict[str, Any]] | None = None
                         }
                     )
     return result
+
+
+async def _get_all_worker_containers(workers: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Collect container/app data from all online workers' heartbeat data in DB.
+
+    ``workers`` lets a caller that has ALREADY fetched the worker list hand it
+    in rather than causing a second `SELECT *` and a second full JSON decode of
+    every row in the same request. Everyone else keeps calling this with no
+    arguments and gets the fetch for free.
+    """
+    if workers is None:
+        workers = await database.list_workers()
+    return _parse_worker_containers(workers)
 
 
 async def _resolve_worker_id(worker_id: int | None) -> int:
@@ -1567,7 +1587,7 @@ async def _worker_docker_check(workers: list[dict[str, Any]] | None = None) -> N
             cid = str(w.get("client_id") or w.get("name"))
             if w.get("status") != "online":
                 unjudged.add(cid)
-            elif placement.system_info(w).get("docker_available") is False and placement.is_blind(w):
+            elif placement.docker_lost(w):
                 blind[cid] = w
         for cid, w in blind.items():
             # The worker's own clock wins when it reports one: it runs on through
@@ -4529,7 +4549,7 @@ def _custom_image_outdated(deployed: str, wanted: str) -> bool:
     return (d_tag or "latest") != (w_tag or "latest")
 
 
-def _apply_service_meta(entry: dict[str, Any], svc: dict[str, Any] | None) -> None:
+def _apply_service_meta(entry: dict[str, Any], svc: dict[str, Any] | None, in_use: Eligibility) -> None:
     """Attach the catalog-derived cashout / referral / website fields to a deployed
     entry. Shared by the container-backed and external paths; a no-op when the catalog
     no longer lists the deployed slug."""
@@ -4541,8 +4561,14 @@ def _apply_service_meta(entry: dict[str, Any], svc: dict[str, Any] | None) -> No
     referral = svc.get("referral", {})
     if referral:
         entry["referral_url"] = referral.get("signup_url", "")
+        entry["referral"] = {"code": referral.get("code", ""), "signup_url": referral.get("signup_url", "")}
+    # Deployed is not always in use: a node whose account is not saved yet keeps
+    # its referral signup (_eligibility, referral.account_fields). None:
+    # unknown, so neither the signup nor the account links show.
+    entry["in_use"] = in_use.state(entry["slug"])
     entry["website"] = svc.get("website", "")
-    entry["support_url"] = svc.get("support_url", "")
+    # An account link (_eligibility): only while the service is surely in use.
+    entry["support_url"] = svc.get("support_url", "") if in_use.link_shown(entry["slug"]) else ""
 
 
 #: Config key holding the muted drift warnings: {"<slug>|<worker id>": catalog fingerprint}.
@@ -4631,6 +4657,7 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
     statuses = [status for status in statuses if status.get("status") != "missing"]
     _, account_disabled = await _account_disabled_evidence(statuses)
     account_disabled |= _account_disabled_clear_failed
+    in_use = await _eligibility(containers=statuses, workers=workers)
 
     # Get latest earnings per platform for balance display
     earnings = await database.get_earnings_summary()
@@ -4858,7 +4885,7 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
             # retired image doesn't keep looking healthy while it silently stops earning.
             "image_outdated": False,
         }
-        _apply_service_meta(entry, svc)
+        _apply_service_meta(entry, svc, in_use)
         if svc:
             # Each instance against the image it was deployed from: the catalog's,
             # or the one the operator chose for that worker, which is not drift.
@@ -4930,7 +4957,7 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
             "account_disabled": slug in account_disabled,
             "collector_notice": notice_map.get(slug, ""),
         }
-        _apply_service_meta(entry, svc)
+        _apply_service_meta(entry, svc, in_use)
         if not is_external and not svc and slug in customs:
             definition = customs[slug]
             entry["name"] = definition.get("name") or slug
@@ -4947,14 +4974,14 @@ async def api_services_available(request: Request) -> list[dict[str, Any]]:
     """Return available services from catalog, enriched with deployment status."""
     _require_auth_api(request)
     services = catalog.get_services()
-    deployments = await database.get_deployments()
-    deployed_slugs = {d["slug"] for d in deployments}
     # Imported here rather than at module scope: app.collectors pulls in every
     # collector module.
     from app.collectors import COLLECTOR_MAP as collector_map
 
-    # Also check worker containers for deployed status (catches externally-deployed services)
-    worker_containers = await _get_all_worker_containers()
+    # Check worker containers before reading deployments so a tracking deployment
+    # saved concurrently with a container-omitting heartbeat is never missed.
+    workers = await database.list_workers()
+    worker_containers = await _get_all_worker_containers(workers)
     worker_slugs: set[str] = set()
     worker_node_counts: dict[str, set[str]] = {}
     for c in worker_containers:
@@ -4968,6 +4995,9 @@ async def api_services_available(request: Request) -> list[dict[str, Any]]:
 
     recorded_routes = await _recorded_routes()
     worker_specs = await database.list_worker_specs()
+    deployments = await database.get_deployments()
+    deployed_slugs = {d["slug"] for d in deployments}
+    in_use = await _eligibility(deployments, worker_containers, workers=workers)
     locale = i18n.current()
     available = []
     for svc in services:
@@ -4979,6 +5009,10 @@ async def api_services_available(request: Request) -> list[dict[str, Any]]:
         has_image = bool(docker_conf and docker_conf.get("image"))
         slug = svc.get("slug", "")
         svc["deployed"] = slug in deployed_slugs or slug in worker_slugs
+        # Account links (dashboard, daily reward, device link, support) show only
+        # from here on: before it, a referral provider's card offers only its
+        # referral link (accountLink() in app.js). Same rule as the reminders.
+        svc["in_use"] = in_use.state(slug)
         svc["manual_only"] = not has_image
         svc["third_party_image"] = catalog.is_third_party_image(svc)
         svc["requires_third_party_secret_ack"] = catalog.requires_third_party_secret_ack(svc)
@@ -5011,17 +5045,22 @@ async def api_get_service(request: Request, slug: str) -> dict[str, Any]:
         svc = custom_services.redacted(svc)
     svc = catalog.localized_service(svc, i18n.current())
 
-    # Enrich with deployment status (same logic as /api/services/available)
-    deployments = await database.get_deployments()
-    deployed_slugs = {d["slug"] for d in deployments}
-    worker_containers = await _get_all_worker_containers()
+    # Enrich with deployment status (same logic as /api/services/available):
+    # read workers and containers before deployments so a tracking deployment
+    # saved concurrently with a container-omitting heartbeat is never missed.
+    workers = await database.list_workers()
+    worker_containers = await _get_all_worker_containers(workers)
     worker_slugs = {c["slug"] for c in worker_containers if c.get("slug")}
     worker_nodes: set[str] = set()
     for c in worker_containers:
         if c.get("slug") == slug:
             worker_nodes.add(c.get("_node", "unknown"))
 
+    deployments = await database.get_deployments()
+    deployed_slugs = {d["slug"] for d in deployments}
+
     svc["deployed"] = slug in deployed_slugs or slug in worker_slugs
+    svc["in_use"] = (await _eligibility(deployments, worker_containers, workers=workers)).state(slug)
     svc["third_party_image"] = catalog.is_third_party_image(svc)
     svc["requires_third_party_secret_ack"] = catalog.requires_third_party_secret_ack(svc)
     svc["node_count"] = len(worker_nodes)
@@ -6162,6 +6201,7 @@ async def _deploy(
         link["registered"] = registered is True
         link["retrying"] = registered is None
         response["device_link"] = _device_link_for(auth.get_current_user(request) if request else None, link)
+    await _stamp_in_use(response, slug)
     if stayed:
         response["failed_volumes"] = stayed
         divergence.append(f"volumes: Docker kept {', '.join(stayed)} of the copies removed; delete it by hand")
@@ -6649,6 +6689,7 @@ async def _deploy_routed(
         link["registered"] = registered is True
         link["retrying"] = registered is None
         response["device_link"] = _device_link_for(auth.get_current_user(request) if request else None, link)
+    await _stamp_in_use(response, slug)
     if divergence:
         response["kept_from_previous_deployment"] = divergence
     return response
@@ -8247,10 +8288,13 @@ async def _svc_remove(
     # The list the worker reported when it confirmed. A heartbeat after this
     # one is newer than the removal, so forget_reported_service leaves it alone.
     try:
-        reported = (await database.get_worker(worker_id) or {}).get("containers")
+        worker_row = await database.get_worker(worker_id) or {}
+        reported = worker_row.get("containers")
+        reported_info = worker_row.get("system_info")
     except Exception as exc:  # noqa: BLE001 - the removal itself happened
         logger.warning("Removed %s, but could not read worker %s's container list: %s", slug, worker_id, exc)
         reported = None
+        reported_info = None
     if delete_volumes and allow_delete_critical:
         answer = result if isinstance(result, dict) else {}
         # "deleted" only when a volume went and none stayed: a removal that
@@ -8285,6 +8329,7 @@ async def _svc_remove(
             logger.warning("Removed %s, but some proxied copies remain: %s", slug, result["proxied_error"])
         else:
             await database.delete_proxied_copies_of(worker_id, slug)
+            await database.forget_reported_proxied_copy(worker_id, None, slug, reported_info)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Removed %s, but could not drop its proxied copy records: %s", slug, exc)
     await database.record_health_event(slug, "remove", worker_id=worker_id)
@@ -10460,6 +10505,7 @@ async def api_add_proxied_copy(
         step["registered"] = registered is True
         step["retrying"] = registered is None
         response["device_link"] = _device_link_for(_auth, step)
+    await _stamp_in_use(response, slug)
     return response
 
 
@@ -10556,7 +10602,13 @@ def _copy_removal_pending(exc: HTTPException) -> bool:
 _copy_removals_running: set[tuple[int, int, str]] = set()
 
 
-async def _finish_copy_removal(proxy_id: int, worker_id: int, slug: str, *, leaving_route: bool = False) -> None:
+async def _finish_copy_removal(
+    proxy_id: int,
+    worker_id: int,
+    slug: str,
+    *,
+    leaving_route: bool = False,
+) -> None:
     """The worker confirmed the copy is gone: drop its record and its device's pending link.
 
     The ids the copy ran with stay in the identity ledger, retired: one with no
@@ -10572,6 +10624,17 @@ async def _finish_copy_removal(proxy_id: int, worker_id: int, slug: str, *, leav
     IP (_deploy): its record stays, without the route, so a direct deploy
     that fails can be tried again with the same settings.
     """
+    try:
+        reported_info = (await database.get_worker(worker_id) or {}).get("system_info")
+    except Exception as exc:  # noqa: BLE001 - the removal itself happened
+        logger.warning(
+            "Removed %s through proxy %s, but could not read worker %s's system_info: %s",
+            slug,
+            proxy_id,
+            worker_id,
+            exc,
+        )
+        reported_info = None
     await _record_removed_proxied_copies(worker_id, slug, proxy_id)
     await database.delete_proxied_copy(proxy_id, worker_id, slug)
     if leaving_route:
@@ -10581,6 +10644,16 @@ async def _finish_copy_removal(proxy_id: int, worker_id: int, slug: str, *, leav
             await database.save_deployment(slug=slug, container_id="remote", spec=direct, worker_id=worker_id)
     else:
         await database.remove_unkept_routed_deployment(slug, worker_id)
+    try:
+        await database.forget_reported_proxied_copy(worker_id, proxy_id, slug, reported_info)
+    except Exception as exc:  # noqa: BLE001 - the removal itself happened
+        logger.warning(
+            "Removed %s through proxy %s, but could not update worker %s's proxied list: %s",
+            slug,
+            proxy_id,
+            worker_id,
+            exc,
+        )
     await _drop_copy_device_links(proxy_id, slug)
 
 
@@ -11448,6 +11521,9 @@ async def api_earnings_breakdown(request: Request) -> list[dict[str, Any]]:
     if not isinstance(all_config, dict):
         all_config = {}
 
+    # The payout dialog's dashboard link is an account link: a removed referral
+    # service gets none (Eligibility.link_shown).
+    in_use = await _eligibility()
     result = []
     for row in rows:
         slug = row["platform"]
@@ -11495,7 +11571,7 @@ async def api_earnings_breakdown(request: Request) -> list[dict[str, Any]]:
                 "min_amount_comparable": comparable_min,
                 "min_amount_currency": payouts.min_payout_currency(svc),
                 "method": cashout.get("method", "redirect"),
-                "dashboard_url": cashout.get("dashboard_url", ""),
+                "dashboard_url": cashout.get("dashboard_url", "") if in_use.link_shown(slug) else "",
                 "notes": catalog.translate(f"{slug}.cashout.notes", cashout.get("notes", ""), i18n.current()),
             },
         }
@@ -11617,30 +11693,359 @@ def _readings_by_day(history: list[dict[str, Any]], currency: str | None) -> lis
     return sorted(by_day.items())
 
 
-async def _services_in_use(summary: dict[str, dict[str, Any]]) -> set[str]:
-    """Every slug this install uses, for the reminders (docs/reminders.md).
+@dataclasses.dataclass(frozen=True)
+class Eligibility:
+    """One read of what this install uses: the in-use decision every surface reads.
+
+    The service API's ``in_use``, the reminders (docs/reminders.md), the daily
+    rewards, the claims panel and the bell's account links all come from one
+    snapshot per request (_eligibility). A referral provider's account links
+    show only for a slug in ``in_use``, its referral signup only for a slug
+    that is surely not in use (``state`` False). A slug whose inputs could not
+    be read is unknown (``state`` None) and shows neither.
+    """
+
+    in_use: frozenset[str] = frozenset()
+    #: Slugs that may be in use but an input could not be read.
+    unknown: frozenset[str] = frozenset()
+    #: Every slug not in use is unknown: deployments, workers or balances failed.
+    all_unknown: bool = False
+    #: In use or holding a balance: the reminders and the inactivity clocks.
+    #: A removed service keeps its balance reminders here, never its links.
+    money: frozenset[str] = frozenset()
+
+    def state(self, slug: str) -> bool | None:
+        if slug in self.in_use:
+            return True
+        if self.all_unknown or slug in self.unknown:
+            return None
+        return False
+
+    def link_shown(self, slug: str) -> bool:
+        """Whether an account link of ``slug`` may show: always for a provider
+        without a referral link, else only while the service is surely in use."""
+        return not _is_referral(slug) or slug in self.in_use
+
+
+def _is_referral(slug: str) -> bool:
+    ref = (catalog.get_service(slug) or {}).get("referral") or {}
+    return bool(ref.get("code") and ref.get("signup_url"))
+
+
+def _docker_slugs() -> set[str]:
+    """Catalog slugs deployable on a Docker host (reusing catalog docker.image)."""
+    return {
+        svc["slug"]
+        for svc in catalog.get_services()
+        if svc.get("slug") and str((svc.get("docker") or {}).get("image") or "").strip()
+    }
+
+
+def _android_slugs() -> set[str]:
+    """Catalog slugs that can run on an Android phone (reusing catalog platforms)."""
+    return {
+        svc["slug"] for svc in catalog.get_services() if svc.get("slug") and "android" in (svc.get("platforms") or [])
+    }
+
+
+def _parse_json_strict(raw: Any, expected: type) -> tuple[Any, bool]:
+    """Decode a worker JSON column; return (value, ok). ok is False on bad JSON or wrong type."""
+    if isinstance(raw, expected):
+        return raw, True
+    if not isinstance(raw, str):
+        return expected(), False
+    try:
+        parsed = json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return expected(), False
+    if not isinstance(parsed, expected):
+        return expected(), False
+    return parsed, True
+
+
+def _worker_unknown_slugs(worker: Any) -> tuple[set[str], bool]:
+    """Slugs a worker row leaves unproven: ``(slugs, all_unknown)``.
+
+    Delegates inventory trust to ``placement.eligibility_inventory_incomplete``
+    (which shares ``heartbeat_partial`` and ``inventory_state`` with
+    ``fleet_inventory``), and adds malformed-shape handling on top. An offline
+    transition does not make a previously incomplete inventory complete. Blank
+    string slugs (``""``) from pre-upgrade rows are skipped rather than treated
+    as malformed.
+    """
+    if not isinstance(worker, dict):
+        return set(), True
+    info, info_ok = _parse_json_strict(worker.get("system_info", "{}"), dict)
+    if not info_ok:
+        return set(), True
+    is_android = placement.is_android(info)
+    field = "apps" if is_android else "containers"
+    items, items_ok = _parse_json_strict(worker.get(field, "[]"), list)
+    malformed = not items_ok or any(_is_malformed_heartbeat_entry(entry) for entry in items)
+    if malformed:
+        return (_android_slugs(), False) if is_android else (_docker_slugs(), False)
+    if is_android and info.get("apps_listed") is False:
+        return _android_slugs(), False
+    if placement.eligibility_inventory_incomplete(worker, info=info):
+        return _docker_slugs(), False
+    return set(), False
+
+
+def _worker_presence_slugs(worker: Any) -> tuple[set[str], set[str], bool]:
+    """Presence-only reader for one worker row: ``(present_slugs, unknown_slugs, all_unknown)``.
+
+    Avoids display-only parsers (such as ``layers_ui.fence`` and ``i18n.reword``)
+    so malformed display fields on one worker can never discard valid presence
+    evidence on that worker or another box.
+    """
+    if not isinstance(worker, dict):
+        return set(), set(), True
+    info, info_ok = _parse_json_strict(worker.get("system_info", "{}"), dict)
+    if not info_ok:
+        return set(), set(), True
+    is_android = placement.is_android(info)
+    present: set[str] = set()
+    unknown: set[str] = set()
+    if is_android:
+        apps, apps_ok = _parse_json_strict(worker.get("apps", "[]"), list)
+        if not apps_ok:
+            return set(), _android_slugs(), False
+        for a in apps:
+            if not isinstance(a, dict):
+                continue
+            slug = a.get("slug")
+            if isinstance(slug, str) and slug.strip():
+                present.add(slug)
+        return present, unknown, False
+    containers, containers_ok = _parse_json_strict(worker.get("containers", "[]"), list)
+    if not containers_ok:
+        unknown |= _docker_slugs()
+    else:
+        for c in containers:
+            if not isinstance(c, dict):
+                continue
+            slug = c.get("slug")
+            if isinstance(slug, str) and slug.strip() and c.get("status") != "missing":
+                present.add(slug)
+    try:
+        for e in proxies.routed_entries({"system_info": info}):
+            if not isinstance(e, dict):
+                continue
+            rslug = e.get("slug")
+            if isinstance(rslug, str) and rslug.strip() and e.get("status") != "missing":
+                present.add(rslug)
+    except Exception as exc:  # noqa: BLE001 - unreadable routed data degrades to unknown, never raises
+        logger.warning("In use: could not read worker routed entries: %s", type(exc).__name__)
+        unknown |= _docker_slugs()
+    return present, unknown, False
+
+
+def _offline_worker_slugs(worker: Any) -> tuple[set[str], bool]:
+    """Presence-only reader for an offline worker's last reported slugs: ``(slugs, all_unknown)``.
+
+    Avoids display-only parsers (such as ``layers_ui.fence``) so malformed
+    display fields on an offline worker can never fail eligibility or a
+    completed deploy. Any unreadable field preserves uncertainty for that worker.
+    """
+    present, unknown, all_unknown = _worker_presence_slugs(worker)
+    return present | unknown, all_unknown
+
+
+async def _eligibility(
+    deployments: list[dict[str, Any]] | None = None,
+    containers: list[dict[str, Any]] | None = None,
+    workers: list[dict[str, Any]] | None = None,
+) -> Eligibility:
+    """Read every input of the in-use decision once and decide it (Eligibility).
 
     In use: a deployment row (``external`` ones included: saving a complete
-    credential set creates one, and a removal deletes it while the credentials
-    stay), an online worker reporting it (containers and phone apps), or a
-    balance above 0, even after the service was removed: the inactivity
-    clocks start when it stops.
+    credential set creates one, and a removal deletes it while the
+    credentials stay), a worker reporting it (containers and phone apps; a
+    ``missing`` entry is a row the worker no longer runs, so it is not), or a
+    latest balance above 0 in any currency. A removal from the whole fleet
+    (database.removed_slugs) beats a balance: the account and signup links
+    follow the removal, while the balance still drives the reminders
+    (``money``). Callers that already read the deployments, containers or
+    workers pass them in.
+
+    A service whose catalog names account_fields (a node that runs before it
+    is on an account, such as MystNodes) is in use only once every one of them
+    is saved (_off_account): until then its card keeps the referral signup.
+
+    Services that share one provider account (referral.account_group) are in
+    use together: a Kryptex coin in use puts the account of every Kryptex coin
+    in use.
+
+    Any input that cannot be read makes the slugs it decides unknown, never
+    "not in use": an unknown slug shows no account link and no signup. Slugs
+    reported only by an offline worker are unknown until another input proves
+    them in use.
     """
-    in_use = {d["slug"] for d in await database.get_deployments()}
+    all_unknown = False
+    unknown: set[str] = set()
     try:
-        in_use |= {c["slug"] for c in await _get_all_worker_containers() if c.get("slug")}
-    except Exception as exc:  # noqa: BLE001 - a worker read must not hide the rest
-        logger.warning("Reminders: could not read worker containers: %s", type(exc).__name__)
-    in_use |= {slug for slug, r in summary.items() if (r.get("balance") or 0) > 0}
-    return in_use
+        if workers is None:
+            workers = await database.list_workers()
+    except Exception as exc:  # noqa: BLE001 - an unread input makes the rest unknown
+        logger.warning("In use: could not read workers: %s", type(exc).__name__)
+        workers, all_unknown = [], True
+    online_present: set[str] = set()
+    if containers is None:
+        containers = []
+        for w in workers:
+            if not isinstance(w, dict):
+                all_unknown = True
+                continue
+            if w.get("status") != "online":
+                continue
+            try:
+                w_present, w_unknown, w_all = _worker_presence_slugs(w)
+                online_present |= w_present
+                unknown |= w_unknown
+                if w_all:
+                    all_unknown = True
+            except Exception as exc:  # noqa: BLE001 - isolate malformed worker without dropping others
+                logger.warning("In use: could not read online worker presence: %s", type(exc).__name__)
+                all_unknown = True
+    try:
+        if deployments is None:
+            deployments = await database.get_deployments()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("In use: could not read deployments: %s", type(exc).__name__)
+        deployments, all_unknown = [], True
+    running: set[str] = set(online_present)
+    for d in deployments:
+        if not isinstance(d, dict):
+            all_unknown = True
+            continue
+        slug = d.get("slug")
+        if isinstance(slug, str) and slug.strip():
+            running.add(slug)
+        elif slug is not None:
+            all_unknown = True
+    for c in containers:
+        if not isinstance(c, dict):
+            all_unknown = True
+            continue
+        slug = c.get("slug")
+        if slug is not None and not isinstance(slug, str):
+            all_unknown = True
+            continue
+        if isinstance(slug, str) and slug.strip() and c.get("status") != "missing":
+            running.add(slug)
+    try:
+        # Every row, not one per platform: a platform with two currencies has two.
+        holding = {r["platform"] for r in await database.get_earnings_summary() if (r.get("balance") or 0) > 0}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("In use: could not read balances: %s", type(exc).__name__)
+        holding, all_unknown = set(), True
+    try:
+        removed = await database.removed_slugs()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("In use: could not read removals: %s", type(exc).__name__)
+        removed = set()
+        unknown |= holding - running
+    in_use = running | (holding - removed - unknown)
+    money = running | holding
+    # By design: every removed Docker slug (with or without a balance) becomes
+    # unknown (None) while a Docker/Desktop inventory is incomplete, because an
+    # untrusted worker could be running it again.
+    for w in workers:
+        w_unknown, w_all = _worker_unknown_slugs(w)
+        unknown |= w_unknown
+        if w_all:
+            all_unknown = True
+    # Slugs last reported by an offline worker are unknown unless another input proves them in use.
+    for w in workers:
+        if not isinstance(w, dict) or w.get("status") == "online":
+            continue
+        try:
+            o_unknown, o_all = _offline_worker_slugs(w)
+            unknown |= o_unknown
+            if o_all:
+                all_unknown = True
+        except Exception as exc:  # noqa: BLE001 - preserve uncertainty instead of failing the caller
+            logger.warning("In use: could not read offline worker slugs: %s", type(exc).__name__)
+            all_unknown = True
+    account_read_ok = True
+    unreadable_accounts: set[str] = set()
+    try:
+        off, unreadable_accounts = await _off_account(in_use | money)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("In use: could not read the account fields: %s", type(exc).__name__)
+        account_read_ok = False
+        off = {slug for slug in in_use | money if _account_fields(slug)}
+        unknown |= off & in_use
+    if unreadable_accounts:
+        unknown |= unreadable_accounts & in_use
+    in_use -= off | unreadable_accounts
+    # A balance keeps reminders even when the service is removed or its login is cleared.
+    # When the account read failed (or a required credential could not be decrypted),
+    # keep deployed slugs in money so due reminders still display (with unknown link
+    # eligibility, so without a URL).
+    if account_read_ok:
+        money -= off - holding
+    for members in _account_groups().values():
+        if members & in_use:
+            in_use |= members
+        elif all_unknown or members & unknown:
+            unknown |= members
+    return Eligibility(
+        in_use=frozenset(in_use),
+        unknown=frozenset(unknown - in_use),
+        all_unknown=all_unknown,
+        money=frozenset(money),
+    )
 
 
-async def _obligation_facts(now: datetime) -> dict[str, obligations.ServiceFacts]:
-    """What the engine needs, for every catalog service this install uses (_services_in_use)."""
+def _account_groups() -> dict[str, set[str]]:
+    """referral.account_group -> its catalog slugs (services/_schema.yml)."""
+    groups: dict[str, set[str]] = {}
+    for svc in catalog.get_services():
+        group = ((svc.get("referral") or {}).get("account_group") or "").strip()
+        if group and svc.get("slug"):
+            groups.setdefault(group, set()).add(svc["slug"])
+    return groups
+
+
+def _account_fields(slug: str) -> list[str]:
+    """The catalog's referral.account_fields of ``slug`` (services/_schema.yml)."""
+    ref = (catalog.get_service(slug) or {}).get("referral") or {}
+    return [str(name) for name in ref.get("account_fields") or []]
+
+
+async def _off_account(slugs: set[str]) -> tuple[set[str], set[str]]:
+    """Classify ``slugs`` with catalog ``account_fields`` as ``(off, unreadable)``.
+
+    Each name is a collector credential, saved in Settings as ``<slug>_<name>``.
+    A genuinely missing or blank value puts the slug in ``off``; an encrypted
+    value that could not be decrypted with the current key puts the slug in
+    ``unreadable`` so eligibility treats it as unknown rather than missing.
+    A slug without ``account_fields`` is in neither set.
+    """
+    marked = {slug: fields for slug in slugs if (fields := _account_fields(slug))}
+    if not marked:
+        return set(), set()
+    config = await database.get_config() or {}
+    unreadable_keys: frozenset[str] = getattr(config, "unreadable_keys", frozenset())
+    off: set[str] = set()
+    unreadable: set[str] = set()
+    for slug, fields in marked.items():
+        keys = [f"{slug}_{name}" for name in fields]
+        if any(k not in unreadable_keys and not str(config.get(k) or "").strip() for k in keys):
+            off.add(slug)
+        elif any(k in unreadable_keys for k in keys):
+            unreadable.add(slug)
+    return off, unreadable
+
+
+async def _obligation_facts(now: datetime, snapshot: Eligibility) -> dict[str, obligations.ServiceFacts]:
+    """What the engine needs, for every catalog service this install uses or holds a balance at
+    (Eligibility.money: a removed service keeps its inactivity clocks)."""
     from app.collectors import COLLECTOR_MAP
 
     summary = {r["platform"]: r for r in await database.get_earnings_summary()}
-    in_use = await _services_in_use(summary)
+    in_use = snapshot.money
 
     credentials: dict[str, list[dict[str, Any]]] = {}
     updated = await database.get_config_updated_at()
@@ -11694,6 +12099,14 @@ async def _obligation_facts(now: datetime) -> dict[str, obligations.ServiceFacts
     return facts
 
 
+def _drop_account_links(items: list[obligations.Item], snapshot: Eligibility) -> None:
+    """A reminder of a referral provider not surely in use (removed with a
+    balance left, or unknown) keeps its text and loses its link."""
+    for item in items:
+        if not snapshot.link_shown(item.slug):
+            item.url = ""
+
+
 async def _evaluate_obligations() -> tuple[obligations.Evaluation, datetime]:
     """Evaluate every reminder now, and store the clock starts seen for the first time.
 
@@ -11701,12 +12114,14 @@ async def _evaluate_obligations() -> tuple[obligations.Evaluation, datetime]:
     there is no cache to go stale and nothing to restore after a restart.
     """
     now = await _obligations_now()
-    facts = await _obligation_facts(now)
+    snapshot = await _eligibility()
+    facts = await _obligation_facts(now, snapshot)
     state = await database.get_obligation_state()
     # The panel reads it in the page's language, the hourly push in the owner's.
     locale = i18n.current()
     services = [catalog.localized_service(svc, locale) for svc in catalog.get_services()]
     evaluation = obligations.evaluate(services, facts, state, now.date())
+    _drop_account_links(evaluation.items, snapshot)
     if evaluation.anchors:
         await database.set_obligation_anchors(evaluation.anchors)
     return evaluation, now
@@ -11803,7 +12218,7 @@ def _tax_reminder_text(year: int) -> str:
     return t("reminders.tax.closed", year=year)
 
 
-async def _reminder_bell(owner: bool) -> list[dict[str, Any]]:
+async def _reminder_bell(owner: bool, snapshot: Eligibility | None = None) -> list[dict[str, Any]]:
     """The bell entries of kind ``reminder``, worked out on each read.
 
     ``deadline``: a catalog rule with a fixed date (``obligations:`` in the
@@ -11817,7 +12232,9 @@ async def _reminder_bell(owner: bool) -> list[dict[str, Any]]:
     """
     now = await _obligations_now()
     today = now.date()
-    in_use = await _services_in_use({r["platform"]: r for r in await database.get_earnings_summary()})
+    if snapshot is None:
+        snapshot = await _eligibility()
+    in_use = set(snapshot.money)
     locale = i18n.current()
     dated = [
         catalog.localized_service(svc, locale)
@@ -11827,7 +12244,9 @@ async def _reminder_bell(owner: bool) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     if dated:
         state = await database.get_obligation_state()
-        for item in obligations.deadlines(dated, in_use, state, today):
+        due = obligations.deadlines(dated, in_use, state, today)
+        _drop_account_links(due, snapshot)
+        for item in due:
             entries.append(
                 {
                     "kind": "reminder",
@@ -11849,7 +12268,7 @@ async def _reminder_bell(owner: bool) -> list[dict[str, Any]]:
         # Auto-claim stopped and waits for Resume: listed here even when the
         # push failed, waits for quiet hours or is switched off.
         try:
-            entries.extend(await claims_router.bell(locale))
+            entries.extend(await claims_router.bell(locale, eligibility=snapshot))
         except Exception as exc:  # noqa: BLE001 - the other reminders still show
             logger.warning("Bell: could not check auto-claim: %s", type(exc).__name__)
     if owner and (year := await _tax_reminder(today)) is not None:
@@ -13869,6 +14288,9 @@ async def api_collector_alerts(request: Request) -> dict[str, Any]:
     # them to the owner only, and only the owner can act on one.
     owner = auth.require_role(user, "owner")
     sanitized: list[dict[str, Any]] = []
+    # Checked on every read, never cached with the alert: a removed referral
+    # service loses its account links at once (Eligibility.link_shown).
+    in_use = await _eligibility()
     for alert in _collector_alerts:
         kind = str(alert.get("kind", ""))
         if not owner and (kind.startswith("activity_") or kind == "image_update"):
@@ -13894,7 +14316,10 @@ async def api_collector_alerts(request: Request) -> dict[str, Any]:
             # is unlinked the id claims its earnings, so only a signed-in owner
             # gets them, never an API key. Every other caller, and every push,
             # has the masked text.
-            entry["devices"] = [{"id": d["id"], "masked": d["masked"], "url": d["url"]} for d in alert["devices"]]
+            shown = in_use.link_shown(alert["platform"])
+            entry["devices"] = [
+                {"id": d["id"], "masked": d["masked"], "url": d["url"] if shown else ""} for d in alert["devices"]
+            ]
             entry["device_steps"] = alert.get("device_steps", "")
         if alert.get("kind") == "missing" and "everywhere" in alert:
             # What the dashboard's Forget buttons act on. Absent on an entry
@@ -13906,7 +14331,8 @@ async def api_collector_alerts(request: Request) -> dict[str, Any]:
             # With no deployment left, the dashboard's Contact link comes from
             # these catalog fields on the alert itself.
             entry["name"] = alert.get("name") or alert["platform"]
-            entry["support_url"] = alert.get("support_url", "")
+            shown = in_use.link_shown(alert["platform"])
+            entry["support_url"] = alert.get("support_url", "") if shown else ""
         sanitized.append(entry)
     # Reminders (_reminder_bell) are worked out on each read, so Done clears
     # them at once. A failed check drops only them: Money waiting says
@@ -13914,7 +14340,7 @@ async def api_collector_alerts(request: Request) -> dict[str, Any]:
     # errors: an empty list of errors with reminders in it is still "no
     # errors", and staleness is reported apart from the list below.
     try:
-        sanitized.extend(await _reminder_bell(owner))
+        sanitized.extend(await _reminder_bell(owner, in_use))
     except Exception as exc:  # noqa: BLE001 - the rest of the bell must still answer
         logger.warning("Bell: could not check the reminders: %s", type(exc).__name__)
     # The staleness flag is what keeps "All collectors healthy" honest: the
@@ -15030,6 +15456,11 @@ async def _authenticate_worker_heartbeat(request: Request, cid: str) -> str:
     raise HTTPException(status_code=401, detail=t("api.invalid_missing_per_worker_key"))
 
 
+def _is_malformed_heartbeat_entry(item: Any) -> bool:
+    """Whether a heartbeat container/app row is malformed (distinct from intentionally ignored blank slugs)."""
+    return not isinstance(item, dict) or (item.get("slug") is not None and not isinstance(item.get("slug"), str))
+
+
 class WorkerHeartbeat(BaseModel):
     name: str
     url: str = ""
@@ -15044,6 +15475,40 @@ class WorkerHeartbeat(BaseModel):
     #: random install id here; see ``_phone_move_target``. An older server
     #: ignores it, so the phone keeps the old name there.
     new_client_id: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _mark_filtered_partial(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        raw_containers = data.get("containers")
+        raw_apps = data.get("apps")
+        bad_containers = isinstance(raw_containers, list) and any(
+            _is_malformed_heartbeat_entry(item) for item in raw_containers
+        )
+        bad_apps = isinstance(raw_apps, list) and any(_is_malformed_heartbeat_entry(item) for item in raw_apps)
+        if not bad_containers and not bad_apps:
+            return data
+        raw_sys_info = data.get("system_info")
+        if "system_info" in data and not isinstance(raw_sys_info, dict):
+            return data
+        sys_info = dict(raw_sys_info) if isinstance(raw_sys_info, dict) else {}
+        if bad_containers:
+            sys_info["containers_listed"] = False
+        if bad_apps:
+            sys_info["apps_listed"] = False
+        return {**data, "system_info": sys_info}
+
+    @field_validator("containers", "apps", mode="before")
+    @classmethod
+    def _sanitize_entries(cls, items: Any) -> Any:
+        if not isinstance(items, list):
+            return items
+        return [
+            item
+            for item in items
+            if isinstance(item, dict) and isinstance(item.get("slug"), str) and item["slug"].strip()
+        ]
 
 
 def _android_app_status(running: object) -> str:
@@ -17100,6 +17565,17 @@ def _signed_in_owner(user: dict[str, Any] | None) -> bool:
     return auth.require_role(user, "owner") and isinstance(uid, int) and not isinstance(uid, bool) and uid > 0
 
 
+async def _stamp_in_use(response: dict[str, Any], slug: str) -> None:
+    """A deploy answer's ``in_use`` (Eligibility.state, read after the deploy),
+    so the page swaps the signup for the account links in one step. Its device
+    link keeps its url only when an account link of ``slug`` may show."""
+    snapshot = await _eligibility()
+    response["in_use"] = snapshot.state(slug)
+    link = response.get("device_link")
+    if isinstance(link, dict) and not snapshot.link_shown(slug):
+        response["device_link"] = {**link, "url": ""}
+
+
 def _device_link_for(user: dict[str, Any] | None, link: dict[str, Any]) -> dict[str, Any]:
     """A deploy answer's device_link: the id and the link that embeds it only for a signed-in owner."""
     if _signed_in_owner(user):
@@ -18132,9 +18608,8 @@ claims_router.local_now = lambda: _obligations_now()
 claims_router.push = lambda *args, **kwargs: _push_alert(*args, **kwargs)
 
 
-async def _claims_in_use() -> set[str]:
-    summary = {r["platform"]: r for r in await database.get_earnings_summary()}
-    return await _services_in_use(summary)
+async def _claims_in_use() -> Eligibility:
+    return await _eligibility()
 
 
 claims_router.in_use = lambda: _claims_in_use()

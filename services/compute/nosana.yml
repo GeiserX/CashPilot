@@ -57,8 +57,8 @@ cashout:
 platforms: [linux]
 
 collector:
-  type: api
-  notes: "Nosana explorer API on Solana. Node earnings queryable via Solana RPC and Nosana dashboard."
+  type: manual
+  notes: "Check node earnings in the Nosana host dashboard (host.nosana.com) or on-chain via your Solana wallet. CashPilot has no Nosana collector."
 
 payout:
   model: minted

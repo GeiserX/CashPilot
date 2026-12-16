@@ -1,5 +1,6 @@
 """Validate all YAML service definitions against the schema."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -156,9 +157,9 @@ def test_proxybase_container_contract():
         data = yaml.safe_load(f)
 
     image = data["docker"]["image"]
-    assert image.startswith("ghcr.io/proxybaseorg/peer-cli@sha256:"), (
-        f"ProxyBase must use the digest-pinned GHCR peer-cli image, got {image}"
-    )
+    assert re.fullmatch(
+        r"ghcr\.io/proxybaseorg/peer-cli:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}@sha256:[0-9a-f]{64}", image
+    ), f"ProxyBase must use the digest-pinned GHCR peer-cli image, got {image}"
     assert "linux/arm64" in data["docker"]["platforms"], (
         "ProxyBase must keep arm64 (the peer-cli image is multi-arch; Raspberry Pi support)"
     )
@@ -208,9 +209,9 @@ def test_proxybase_markets_referral_and_image_contract():
     )
 
     image = data["docker"]["image"]
-    assert image.startswith("ghcr.io/proxybasehq/proxybase-cli@sha256:"), (
-        f"ProxyBase Markets must stay digest-pinned to the GHCR image, got {image}"
-    )
+    assert re.fullmatch(
+        r"ghcr\.io/proxybasehq/proxybase-cli:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}@sha256:[0-9a-f]{64}", image
+    ), f"ProxyBase Markets must stay digest-pinned to the GHCR image, got {image}"
     assert "linux/arm64" in data["docker"]["platforms"], (
         "ProxyBase Markets must keep arm64 (the image is multi-arch; Raspberry Pi support)"
     )

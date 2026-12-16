@@ -167,6 +167,13 @@ STATUS_DIR=/run/cashpilot-vm-status
 # Where `ip netns exec` finds per-namespace files such as resolv.conf.
 NETNS_ETC=/etc/netns
 NSSWITCH_CONF=/etc/nsswitch.conf
+# The accounts file useradd writes, where svc_uid looks first.
+PASSWD_FILE=/etc/passwd
+# Procfs root, overridable in tests.
+PROC_DIR=/proc
+# Margin (seconds) added above 2 * RestartSec (read from cashpilot-vm.service /
+# units_write) when deriving Start's liveness wait.
+readonly START_GUEST_MARGIN=15
 is_desktop() { [ "${DESKTOP:-0}" = 1 ]; }
 
 # ---------------------------------------------------------------------------
@@ -680,11 +687,11 @@ link_cut() {
 # lock, so no write is ever lost or put back stale; a count that cannot be
 # moved fails the cut.
 cut_count_bump() {
-  [ "$LINK_LOCKED" = 1 ] || return 1
+  link_lock_held || return 1
   local n=""
   read -r n 2>/dev/null <"$RUN_DIR/cut.count" || n=0
   [[ "$n" =~ ^[0-9]+$ ]] || n=0
-  { echo $((10#$n + 1)) >"$RUN_DIR/cut.count.tmp" && mv -f "$RUN_DIR/cut.count.tmp" "$RUN_DIR/cut.count"; } 2>/dev/null
+  printf '%s\n' "$((10#$n + 1))" | state_write --locked "$RUN_DIR/cut.count"
 }
 
 link_cut_once() {
@@ -701,28 +708,231 @@ link_cut_once() {
 # or `ps | grep` carries it in the host's namespace, and so does `ip netns
 # exec` in the moment before it enters the guest's namespace. Fails when the
 # list cannot be known: pgrep itself failed (exit 2 or more; 1 is no match),
-# or a process that is still there has a program that cannot be read. A
-# process that exited since pgrep is simply gone.
+# or a process that is still there has a program or a user that cannot be
+# read. A process that exited since pgrep is simply gone.
+#
+# Root starts the guest's QEMU and it drops to $SVC_USER, so only a QEMU of
+# root, of the recorded launch UID, or of $SVC_USER counts. Any other known
+# user's copy of QEMU is rejected; if no launch UID was recorded and a QEMU's
+# UID matches no other account, fail closed (unknown) rather than absent.
 guest_qemu_pids() {
-  local pid exe pids rc=0
+  local pid pids rc=0 is
   pids=$(guest_pgrep 2>/dev/null) || rc=$?
   [ "$rc" -le 1 ] || return 1
   for pid in $pids; do
-    if ! exe=$(readlink "/proc/$pid/exe" 2>/dev/null); then
-      [ ! -e "/proc/$pid" ] || return 1
-      continue
-    fi
-    case "${exe##*/}" in qemu-*) echo "$pid" ;; esac
+    is=0; guest_qemu_proc "$pid" || is=$?
+    case "$is" in
+      0) echo "$pid" ;;
+      1) ;;
+      *) return 1 ;;
+    esac
   done
 }
 
-# pgrep for the guest's processes: 0 some, 1 none, 2 or more unknown. With
-# no pgrep on the host, none only when remove read a ledger that says host
-# firewall setup never started: the install had not started the guest yet
-# (an install that stopped in its package step, before procps was there).
+# Tri-state reader for the UID QEMU launched with ($RUN_DIR/qemu.uid):
+# 0 valid numeric UID printed, 1 file absent, 2 unreadable or corrupt.
+guest_launch_uid() {
+  local f="$RUN_DIR/qemu.uid" v=""
+  if [ ! -e "$f" ] && [ ! -L "$f" ]; then return 1; fi
+  [ -f "$f" ] || return 2
+  read -r v 2>/dev/null <"$f" || return 2
+  [[ "$v" =~ ^[0-9]+$ ]] || return 2
+  echo "$v"
+}
+
+# True when $1 is known to belong to another account (not $SVC_USER) in
+# $PASSWD_FILE or the name service. False when $1 is unmapped (e.g. an
+# orphaned UID after $SVC_USER's UID changed or the account was deleted)
+# or when the lookup cannot be read.
+uid_known_unrelated() {
+  local id=$1 name ent u_name u_id
+  name=$(awk -F: -v id="$id" -v u="$SVC_USER" '$3 == id && $1 != u {print $1; exit}' "$PASSWD_FILE" 2>/dev/null) || return 1
+  [ -z "$name" ] || return 0
+  if ent=$(getent passwd "$id" 2>/dev/null); then
+    u_name=$(cut -d: -f1 <<<"$ent")
+    u_id=$(cut -d: -f3 <<<"$ent")
+    [ "$u_id" = "$id" ] && [ -n "$u_name" ] && [ "$u_name" != "$SVC_USER" ] && return 0
+  fi
+  return 1
+}
+
+# Whether a process whose command line names the guest is the guest's QEMU:
+# its program is a QEMU, and root, the recorded launch UID, or $SVC_USER runs
+# it. 0 definite yes, 1 no or gone (a zombie, which runs nothing, too), 2
+# cannot tell: it is still there and its program, its user, its launch-UID
+# record, or the account lookup cannot be read (or the launch-UID record is
+# missing and the process UID is not a known unrelated account).
+#
+# Caller rule (pick the side for the decision being made):
+# - Every kill or wait decision requires a definite yes (0).
+# - Every "is anything left / may we tear down" decision treats 2 as yes.
+guest_qemu_proc() {
+  local pid=$1 exe uid st svc launch="" lrc=0
+  if ! exe=$(readlink "/proc/$pid/exe" 2>/dev/null); then
+    [ -e "/proc/$pid" ] || return 1
+    read -r st 2>/dev/null <"/proc/$pid/stat" || { [ -e "/proc/$pid" ] && return 2; return 1; }
+    st=${st##*) }
+    [ "${st%% *}" != Z ] || return 1
+    return 2
+  fi
+  # NixOS runs it as .qemu-system-x86_64-wrapped.
+  case "${exe##*/}" in qemu-* | .qemu-*) ;; *) return 1 ;; esac
+  if ! uid=$(proc_real_uid "$pid"); then
+    [ -e "/proc/$pid" ] && return 2
+    return 1
+  fi
+  [ "$uid" != 0 ] || return 0
+  launch=$(guest_launch_uid) || lrc=$?
+  case "$lrc" in
+    0)
+      [ "$uid" != "$launch" ] || return 0
+      svc=$(svc_uid) || return 2
+      [ -n "$svc" ] && [ "$uid" = "$svc" ] && return 0
+      return 1
+      ;;
+    1)
+      svc=$(svc_uid) || return 2
+      if [ -n "$svc" ] && [ "$uid" = "$svc" ]; then return 0; fi
+      if uid_known_unrelated "$uid"; then return 1; fi
+      return 2
+      ;;
+    *)
+      return 2
+      ;;
+  esac
+}
+
+# Same 3-state contract as guest_qemu_proc (0 definite yes, 1 no or gone,
+# 2 cannot tell) for a PID read from a file rather than from guest_pgrep:
+# checks /proc/$pid/cmdline first, then guest_qemu_proc.
+guest_pidfile_proc() {
+  local pid=$1 cmd
+  [[ "$pid" =~ ^[0-9]+$ ]] && [ -d "/proc/$pid" ] || return 1
+  if ! cmd=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null); then
+    [ -d "/proc/$pid" ] && return 2
+    return 1
+  fi
+  [[ "$cmd" == *process=cashpilot-vm* ]] || return 1
+  guest_qemu_proc "$pid"
+}
+
+# True only on a definite match of a live guest QEMU process (tri-state 0):
+# either the PID file names one, or the process scan finds one. Fails closed
+# (returns 1) on unreadable PID files, missing pgrep, or indeterminate PIDs.
+guest_confirmed_running() {
+  local pids
+  if guest_pid >/dev/null 2>&1; then return 0; fi
+  pids=$(guest_qemu_pids 2>/dev/null) && [ -n "$pids" ]
+}
+
+# Proves whether a previously observed PID with start time $2 (field 22 of
+# /proc/$1/stat) has exited:
+#   0: proven exited (/proc/$1 is gone, or field 22 start time changed)
+#   1: still the same process (same PID and start time)
+#   2: indeterminate (/proc/$1 exists but start time cannot be read)
+proc_exited() {
+  local pid=$1 orig_start=$2 now_id now_start
+  [ -e "/proc/$pid" ] || return 0
+  if ! now_id=$(proc_id "$pid"); then
+    [ -e "/proc/$pid" ] || return 0
+    return 2
+  fi
+  now_start=${now_id#* }
+  [ "$now_start" = "$orig_start" ] || return 0
+  return 1
+}
+
+# Tri-state check for a tracked QEMU PID and its recorded start time:
+#   0: definitely still our QEMU (same process and guest_pidfile_proc == 0)
+#   1: confirmed exited or confirmed no longer our QEMU
+#   2: indeterminate (start time or identity cannot be read)
+guest_proc_state() {
+  local pid=$1 orig_start=$2 ex=0
+  proc_exited "$pid" "$orig_start" || ex=$?
+  case "$ex" in
+    0) return 1 ;;
+    2) return 2 ;;
+  esac
+  guest_pidfile_proc "$pid"
+}
+
+# $SVC_USER's uid: from the file useradd wrote it to, else from the name
+# service, which is where QEMU's getpwnam found it: an account install found
+# there (ensure_user takes any that `id` knows) has its QEMU counted too.
+# Empty when no such account is anywhere: no QEMU can run as it. Fails when
+# the name service does not answer, so the list is unknown, never empty.
+svc_uid() {
+  local svc ent erc=0
+  svc=$(awk -F: -v u="$SVC_USER" '$1 == u {print $3; exit}' "$PASSWD_FILE") || return 1
+  if [ -z "$svc" ]; then
+    ent=$(getent passwd "$SVC_USER" 2>/dev/null) || erc=$?
+    case "$erc" in
+      0) svc=$(cut -d: -f3 <<<"$ent") ;;
+      2) ;;
+      *) return 1 ;;
+    esac
+  fi
+  echo "$svc"
+}
+
+# The real uid of a process. It cannot set that, nor hide it as it can its
+# /proc folder's owner: a process that makes itself non-dumpable reads as
+# root's there.
+proc_real_uid() { awk '/^Uid:/ {print $2; f = 1; exit} END {exit !f}' "$PROC_DIR/$1/status" 2>/dev/null; }
+
+# Fallback process scan when pgrep (procps) is unavailable: scans
+# $PROC_DIR/*/cmdline for 'process=cashpilot-vm' and verifies each matching
+# PID's $PROC_DIR/<pid>/status is readable. Returns 0 if any matched, 1 if
+# none matched, 2 if $PROC_DIR or any live process's cmdline/status cannot
+# be read (fail closed).
+_guest_proc_scan() {
+  local entry pid match found=0 cmd_lines=""
+  [ -d "$PROC_DIR" ] && [ -r "$PROC_DIR" ] && [ -x "$PROC_DIR" ] || return 2
+  [ -r "$PROC_DIR/$BASHPID/cmdline" ] && [ -r "$PROC_DIR/$BASHPID/status" ] || return 2
+  for entry in "$PROC_DIR"/[0-9]*; do
+    pid=${entry##*/}
+    [[ "$pid" =~ ^[0-9]+$ ]] || continue
+    if [ "$pid" = "$BASHPID" ] || [ "$pid" = "$$" ]; then continue; fi
+    match=0
+    if cmd_lines=$(tr '\0' '\n' <"$entry/cmdline" 2>/dev/null); then
+      [[ "$cmd_lines" == *process=cashpilot-vm* ]] && match=1
+    else
+      [ -e "$entry" ] && return 2
+      continue
+    fi
+    if [ "$match" = 1 ]; then
+      if ! proc_real_uid "$pid" >/dev/null; then
+        [ -e "$entry" ] && return 2
+        continue
+      fi
+      echo "$pid"
+      found=1
+    fi
+  done
+  [ "$found" = 1 ]
+}
+
+# pgrep for the guest's processes: 0 some, 1 none, 2 or more unknown.
+# When pgrep (procps) is missing (exit 127), falls back to scanning
+# /proc/*/cmdline (and /proc/*/status for the uid); fails closed (exit 2)
+# if /proc itself cannot be read.
 guest_pgrep() {
-  if [ "$HOST_FW_NEVER_STARTED" = 1 ] && ! has pgrep; then return 1; fi
-  pgrep -f 'process=cashpilot-vm'
+  local rc=0
+  pgrep -f 'process=cashpilot-vm' && return 0 || rc=$?
+  if [ "$rc" -eq 127 ]; then
+    _guest_proc_scan
+    return $?
+  fi
+  return "$rc"
+}
+
+# True when pgrep (procps) is missing (exit 127) and the $PROC_DIR fallback
+# cannot read procfs.
+pgrep_and_proc_unavailable() {
+  local rc=0
+  pgrep -f 'process=cashpilot-vm' >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 127 ] || return 1
+  ! { [ -d "$PROC_DIR" ] && [ -r "$PROC_DIR" ] && [ -x "$PROC_DIR" ] && [ -r "$PROC_DIR/$BASHPID/cmdline" ] && [ -r "$PROC_DIR/$BASHPID/status" ]; }
 }
 
 # Every QEMU of the guest runs in the namespace net_up recorded, and that is
@@ -765,12 +975,11 @@ desired_read() {
   case "$v" in up | down) echo "$v" ;; *) echo none ;; esac
 }
 desired_set() {
-  if [ "$LINK_LOCKED" != 1 ]; then
+  if ! link_lock_held; then
     warn "the guest's desired state is written only under the fence lock"
     return 1
   fi
-  mkdir -p "$RUN_DIR" && printf '%s\n' "$1" >"$RUN_DIR/desired.$BASHPID" &&
-    mv -f "$RUN_DIR/desired.$BASHPID" "$RUN_DIR/desired"
+  printf '%s\n' "$1" | state_write --locked "$RUN_DIR/desired"
 }
 # desired_set under a lock it takes and lets go of, unless the caller holds
 # it already.
@@ -791,12 +1000,14 @@ desired_set_locked() {
 # unit (its gate, `run --check`): that kill would end this process first.
 # There the halt fails, so the start fails, and systemd tries again.
 guest_halt() {
-  local pid i
+  local pid pids i
   if ! is_unraid && [ "$(systemctl show -p ActiveState --value cashpilot-vm.service 2>/dev/null)" = deactivating ]; then
     log "the guest's unit is stopping, so its own stop ends the guest"
     return 0
   fi
-  for pid in $(guest_qemu_pids); do kill -9 "$pid" 2>/dev/null || true; done
+  if pids=$(guest_qemu_pids); then
+    for pid in $pids; do kill -9 "$pid" 2>/dev/null || true; done
+  fi
   if ! is_unraid; then
     if in_guest_unit; then
       log "the guest's link could not be proven down while its unit starts; the start fails, and systemd tries again"
@@ -808,6 +1019,7 @@ guest_halt() {
     guest_gone && return 0
     sleep 0.5
   done
+  guest_gone
 }
 
 # This process runs in the guest's unit.
@@ -821,7 +1033,7 @@ in_guest_unit() { grep -qs '/cashpilot-vm\.service$' /proc/self/cgroup; }
 # down. Under the fence lock.
 legacy_adopt() {
   local pids
-  [ "$LINK_LOCKED" = 1 ] || return 1
+  link_lock_held || return 1
   if is_unraid; then
     if [ "$(desired_read)" = none ] && { [ -e "$RUN_DIR/halted" ] || { pids=$(guest_qemu_pids) && [ -n "$pids" ]; }; }; then
       desired_set up || return 1
@@ -869,9 +1081,10 @@ guard_desired() {
 # does a list of them that cannot be read.
 guest_restart_if_wanted() {
   is_unraid && [ "$(desired_read)" = up ] || return 0
-  local took=0 pids
+  local took=0 pids prc=0
   if [ "$LINK_LOCKED" != 1 ]; then link_lock || return 0; took=1; fi
-  if [ "$(desired_read)" = up ] && ! guest_pid >/dev/null 2>&1 &&
+  guest_pid >/dev/null 2>&1 || prc=$?
+  if [ "$(desired_read)" = up ] && [ "$prc" = 1 ] &&
     pids=$(guest_qemu_pids) && [ -z "$pids" ] &&
     (exec 6>&- 7>&- 9>&-; guest_run --daemonize) >/dev/null; then
     log "the guest was not running; the fence checks out, so the guest starts"
@@ -880,12 +1093,15 @@ guest_restart_if_wanted() {
   return 0
 }
 
-# Gone only on a list of the guest's processes that was read and is empty.
+# Gone only on a list of the guest's processes that was read and is empty,
+# with no confirmed or unreadable PID in qemu.pid.
 guest_gone() {
-  local pids
+  local pids prc=0
   if ! is_unraid; then
     [ "$(systemctl show -p MainPID --value cashpilot-vm.service 2>/dev/null)" = 0 ] || return 1
   fi
+  guest_pid >/dev/null 2>&1 || prc=$?
+  [ "$prc" = 1 ] || return 1
   pids=$(guest_qemu_pids) || return 1
   [ -z "$pids" ]
 }
@@ -895,7 +1111,7 @@ guest_gone() {
 # down in between, by a cut that may have left no trace of its own (one made
 # without the lock), and the proof drops its result.
 link_connect() {
-  [ "$LINK_LOCKED" = 1 ] || return 1
+  link_lock_held || return 1
   cut_count_bump || return 1
   nsx ip link set "$TAP" up || return 1
   CUT_HELD=0
@@ -922,6 +1138,52 @@ stop_held() { [ -e "$STATE/stopped" ] || [ -e "$RUN_DIR/stopped" ]; }
 
 # A leak's hold: on the disk, or under /run when the disk took no marker.
 leak_held() { [ -e "$STATE/leak" ] || [ -e "$RUN_DIR/leak" ]; }
+
+# Start's take-back of a leak's hold, under the fence lock, via state_transition:
+# Prepare validates the lock and destination path for gen; Commit bumps gen to
+# its exact path (mv -fT); Release removes the hold markers ONLY after Commit
+# succeeded. Any failure before or during Commit leaves all hold markers intact;
+# a release failure restores any removed marker and gen under the fence lock.
+_LU_OLD_GEN="" _LU_HAD_GEN=0
+_leak_unhold_prepare() {
+  _LU_OLD_GEN="" _LU_HAD_GEN=0
+  if is_desktop; then
+    [ ! -d "$RUN_DIR/gen" ] || [ -L "$RUN_DIR/gen" ] || return 1
+    if [ -f "$RUN_DIR/gen" ]; then
+      _LU_HAD_GEN=1
+      _LU_OLD_GEN=$(gen_read)
+    fi
+  fi
+  return 0
+}
+_leak_unhold_commit() {
+  gen_bump
+}
+_leak_unhold_release() {
+  local f gone=() all=1
+  for f in "$STATE/leak" "$RUN_DIR/leak"; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    if ! rm -f "$f" 2>/dev/null || [ -e "$f" ] || [ -L "$f" ]; then all=0; break; fi
+    gone+=("$f")
+  done
+  if [ "$all" = 1 ]; then return 0; fi
+  for f in "${gone[@]}"; do
+    { : >"$f"; } 2>/dev/null && continue
+    log "the leak's hold could not be put back at $f"
+    leak_held || leak_hold
+  done
+  if is_desktop && link_lock_held; then
+    if [ "$_LU_HAD_GEN" = 1 ]; then
+      printf '%s\n' "$_LU_OLD_GEN" | state_write --locked "$RUN_DIR/gen" 2>/dev/null || true
+    else
+      rm -f "$RUN_DIR/gen" 2>/dev/null || true
+    fi
+  fi
+  return 1
+}
+leak_unhold() {
+  state_transition --locked _leak_unhold_prepare _leak_unhold_commit _leak_unhold_release
+}
 
 # A leak a proof or a verify found. The tap goes down first, before anything
 # that can fail or wait; then the hold, on the disk or, when that write
@@ -1382,15 +1644,14 @@ write_guard_state() {
       state=failed reason="the guard's check recorded no network with its result, so the result is not trusted"
     fi
   fi
-  mkdir -p "$RUN_DIR"
   printf '{"state": %s, "reason": %s, "checked_at": %s}\n' \
-    "$(json_str "$state")" "$(json_str "$reason")" "$(date +%s)" >"$RUN_DIR/fence.json.tmp"
-  mv "$RUN_DIR/fence.json.tmp" "$RUN_DIR/fence.json"
+    "$(json_str "$state")" "$(json_str "$reason")" "$(date +%s)" | state_write "$RUN_DIR/fence.json" || return 1
   # The same, one line each, for write_status, with the boot-clock time of
   # the check: a later status write must not make an old result look fresh.
   # Then the path this result is about, in the same file.
   if is_desktop; then
-    printf '%s\n%s\n%s\n%s\n' "$state" "${reason//$'\n'/ }" "$(uptime_now || true)" "$path" >"$RUN_DIR/guard.state.tmp" && mv -f "$RUN_DIR/guard.state.tmp" "$RUN_DIR/guard.state"
+    printf '%s\n%s\n%s\n%s\n' "$state" "${reason//$'\n'/ }" "$(uptime_now || true)" "$path" |
+      state_write "$RUN_DIR/guard.state" || return 1
   fi
 }
 
@@ -1422,14 +1683,12 @@ json_file_or() {
 # (the running proof's process, see proof_running).
 write_status() {
   is_desktop || return 0
-  local tmp rc=1 took=0
+  local rc=1 took=0 json
   # Under the fence lock, so it never lands between a network change and its cut.
   if [ "$LINK_LOCKED" != 1 ]; then link_lock || return 1; took=1; fi
-  if mkdir -p "$STATUS_DIR" && chmod 0755 "$STATUS_DIR" && tmp=$(mktemp "$STATUS_DIR/.status.XXXXXX"); then
-    if status_json >"$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$STATUS_DIR/status.json"; then
+  if mkdir -p "$STATUS_DIR" && chmod 0755 "$STATUS_DIR" && json=$(status_json); then
+    if printf '%s\n' "$json" | state_write --locked "$STATUS_DIR/status.json" 0644; then
       rc=0
-    else
-      rm -f "$tmp"
     fi
   fi
   [ "$took" = 0 ] || link_unlock
@@ -1505,7 +1764,7 @@ path_json_ok() {
 
 status_json() {
   local install_id="" boot_id="" up="" gen=0 state=unknown reason="" host_rules=failed guest=stopped stopped=false
-  local inet=null ginet=null path="" running=false v
+  local inet=null ginet=null path="" running=false v grc=0
   [ -f "$DESKTOP_DIR/install.json" ] && install_id=$(ij_str install_id "$DESKTOP_DIR/install.json")
   boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)
   read -r v 2>/dev/null <"$RUN_DIR/gen" || v=""
@@ -1524,7 +1783,12 @@ status_json() {
   [[ "$up" =~ ^[0-9]+(\.[0-9]+)?$ ]] || up=null
   read -r v 2>/dev/null <"$RUN_DIR/host_rules" || v=""
   [ "$v" = ok ] && host_rules=ok
-  guest_pid >/dev/null 2>&1 && guest=running
+  guest_pid >/dev/null 2>&1 || grc=$?
+  case "$grc" in
+    0) guest=running ;;
+    1) guest=stopped ;;
+    *) guest=unknown ;;
+  esac
   stop_held && stopped=true
   read -r v 2>/dev/null <"$RUN_DIR/internet_ok_up" || v=""
   [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] && inet=$v
@@ -1583,9 +1847,13 @@ guard_fail() {
 # guest left cut, so no other process raises the tap between a proven cut
 # and the last change made under it.
 #
-# Order: the guard lock (fd 9) first, then the proof lock (fd 7), then this
-# one. Nothing waits for fd 9 or fd 7 while it holds this one, and nothing
-# holds it across a systemctl call that starts a unit which takes it.
+# Order: install lock ($RUN_DIR.install.lock: shared for Start, exclusive for
+# install/remove, always non-blocking) -> start.lock (dynamic fd, non-blocking)
+# -> guard lock (fd 9) -> proof lock (fd 7) -> this one (fd 8) -> launch.lock
+# (dynamic fd, innermost). Install/remove hold the install lock and may then
+# wait on fd 9, fd 7 and fd 8. All waits are bounded, nothing waits for an outer lock
+# while it holds an inner one, and nothing holds fd 8 across a systemctl call
+# that starts a unit which takes it.
 #
 # A proof never waits on it before its probes: it reads the cut count, gen
 # and the tap under a try that does not wait (fence_snapshot). A lock that is
@@ -1597,36 +1865,166 @@ guard_fail() {
 # ---------------------------------------------------------------------------
 
 LINK_LOCKED=0
+LINK_LOCK_INO=""
 # 1 from a cut (link_cut, net_up) until the raise: the lock stays held.
 CUT_HELD=0
+
+# True only while this process still holds the fence lock on the current
+# $RUN_DIR/link.lock inode (if acquired via link_lock/link_trylock). Losing
+# the lock (closed fd 8, replaced/unlinked lock file, or LINK_LOCKED != 1)
+# fails closed.
+link_lock_held() {
+  [ "$LINK_LOCKED" = 1 ] || return 1
+  if [ -n "$LINK_LOCK_INO" ]; then
+    local fd_ino path_ino
+    fd_ino=$(stat -Lc '%d:%i' "/proc/$BASHPID/fd/8" 2>/dev/null) || return 1
+    path_ino=$(stat -c '%d:%i' "$RUN_DIR/link.lock" 2>/dev/null) || return 1
+    [ "$fd_ino" = "$LINK_LOCK_INO" ] && [ "$path_ino" = "$LINK_LOCK_INO" ]
+  fi
+}
+
+_link_lock_record_ino() {
+  local fd_ino="" path_ino=""
+  if [ -e "/proc/$BASHPID/fd/8" ]; then
+    fd_ino=$(stat -Lc '%d:%i' "/proc/$BASHPID/fd/8" 2>/dev/null) || return 1
+    path_ino=$(stat -c '%d:%i' "$RUN_DIR/link.lock" 2>/dev/null) || return 1
+    [ "$fd_ino" = "$path_ino" ] || return 1
+  fi
+  LINK_LOCK_INO=$fd_ino
+  LINK_LOCKED=1
+}
+
 # Waits up to $1 seconds (30 by default).
 link_lock() {
-  [ "$LINK_LOCKED" = 1 ] && return 0
+  if [ "$LINK_LOCKED" = 1 ]; then
+    link_lock_held
+    return
+  fi
   mkdir -p "$RUN_DIR" || return 1
-  exec 8>"$RUN_DIR/link.lock"
+  exec 8>"$RUN_DIR/link.lock" || return 1
   flock -w "${1:-30}" 8 || { exec 8>&-; return 1; }
-  LINK_LOCKED=1
+  _link_lock_record_ino || { exec 8>&-; return 1; }
 }
 # The same, without waiting: fails when another process holds it.
 link_trylock() {
-  [ "$LINK_LOCKED" = 1 ] && return 0
+  if [ "$LINK_LOCKED" = 1 ]; then
+    link_lock_held
+    return
+  fi
   mkdir -p "$RUN_DIR" || return 1
-  exec 8>"$RUN_DIR/link.lock"
+  exec 8>"$RUN_DIR/link.lock" || return 1
   flock -n 8 || { exec 8>&-; return 1; }
-  LINK_LOCKED=1
+  _link_lock_record_ino || { exec 8>&-; return 1; }
 }
 link_unlock() {
   CUT_HELD=0
+  LINK_LOCK_INO=""
   [ "$LINK_LOCKED" = 1 ] || return 0
   exec 8>&-
   LINK_LOCKED=0
+}
+
+# ---------------------------------------------------------------------------
+# Shared Prepare -> Commit -> Release transition primitives
+# ---------------------------------------------------------------------------
+# state_stage TARGET [MODE] [OWNER] [STAGE_PATH]
+#   Reads replacement content from stdin and writes it to a sibling staging
+#   path next to TARGET (never into a directory at TARGET). Applies optional
+#   OWNER and MODE, prints the staged path, and cleans up on failure.
+state_stage() {
+  local target=$1 mode=${2:-} owner=${3:-} stage=${4:-} dir base
+  [ ! -d "$target" ] || [ -L "$target" ] || return 1
+  dir=$(dirname "$target")
+  base=$(basename "$target")
+  mkdir -p "$dir" 2>/dev/null || return 1
+  if [ -n "$stage" ]; then
+    [ ! -d "$stage" ] || [ -L "$stage" ] || return 1
+    rm -f "$stage" 2>/dev/null || return 1
+  else
+    stage=$(mktemp "$dir/.${base}.XXXXXX.new" 2>/dev/null) || return 1
+  fi
+  if ! cat >"$stage" 2>/dev/null; then
+    rm -f "$stage" 2>/dev/null || true
+    return 1
+  fi
+  if [ -n "$owner" ] && ! chown "$owner" "$stage" 2>/dev/null; then
+    rm -f "$stage" 2>/dev/null || true
+    return 1
+  fi
+  if [ -n "$mode" ] && ! chmod "$mode" "$stage" 2>/dev/null; then
+    rm -f "$stage" 2>/dev/null || true
+    return 1
+  fi
+  printf '%s\n' "$stage"
+}
+
+# state_commit [--locked] STAGED TARGET
+#   Atomically renames STAGED onto the exact path TARGET (mv -fT, so a
+#   directory at TARGET fails instead of acting as a container). With --locked,
+#   refuses if the fence lock was lost. Cleans up STAGED on failure.
+state_commit() {
+  local need_lock=0
+  if [ "${1:-}" = --locked ]; then need_lock=1; shift; fi
+  local staged=$1 target=$2
+  if [ "$need_lock" = 1 ] && ! link_lock_held; then
+    rm -f "$staged" 2>/dev/null || true
+    return 1
+  fi
+  if ! mv -fT "$staged" "$target" 2>/dev/null; then
+    rm -f "$staged" 2>/dev/null || true
+    return 1
+  fi
+}
+
+# state_write [--locked] TARGET [MODE] [OWNER] [STAGE_PATH]
+#   Single-file Prepare -> Commit shorthand over stdin.
+state_write() {
+  local lock_flag=()
+  if [ "${1:-}" = --locked ]; then lock_flag=(--locked); shift; fi
+  local target=$1 mode=${2:-} owner=${3:-} stage_path=${4:-} staged
+  if [ "${#lock_flag[@]}" -gt 0 ] && ! link_lock_held; then return 1; fi
+  staged=$(state_stage "$target" "$mode" "$owner" "$stage_path") || return 1
+  state_commit "${lock_flag[@]}" "$staged" "$target"
+}
+
+# state_transition [--locked] PREPARE_FN COMMIT_FN RELEASE_FN [ROLLBACK_FN]
+#   Shared transition driver:
+#   - With --locked, requires link_lock_held before Prepare, Commit and Release.
+#   - Prepare checks preconditions and stages all replacement content without
+#     releasing or destroying prior state.
+#   - Commit atomically moves staged content into place. Any failure in Prepare
+#     or Commit runs ROLLBACK_FN (if set) and skips Release, leaving prior state
+#     intact.
+#   - Release tears down old state ONLY after Commit succeeded.
+state_transition() {
+  local need_lock=0
+  if [ "${1:-}" = --locked ]; then need_lock=1; shift; fi
+  local prepare_fn=$1 commit_fn=$2 release_fn=${3:-} rollback_fn=${4:-}
+  if [ "$need_lock" = 1 ] && ! link_lock_held; then return 1; fi
+  if ! "$prepare_fn"; then
+    [ -z "$rollback_fn" ] || "$rollback_fn" || true
+    return 1
+  fi
+  if [ "$need_lock" = 1 ] && ! link_lock_held; then
+    [ -z "$rollback_fn" ] || "$rollback_fn" || true
+    return 1
+  fi
+  if ! "$commit_fn"; then
+    [ -z "$rollback_fn" ] || "$rollback_fn" || true
+    return 1
+  fi
+  if [ "$need_lock" = 1 ] && ! link_lock_held; then return 1; fi
+  if [ -n "$release_fn" ] && ! "$release_fn"; then
+    return 1
+  fi
+  return 0
 }
 
 # "count gen tap" for a holder of the lock; fails on any value it cannot
 # read. Server mode has no gen ("-").
 fence_values() {
   local c="" g=- t
-  [ "$LINK_LOCKED" = 1 ] || return 1
+  link_lock_held || return 1
   read -r c 2>/dev/null <"$RUN_DIR/cut.count" || return 1
   [[ "$c" =~ ^[0-9]+$ ]] || return 1
   if is_desktop; then
@@ -1669,12 +2067,12 @@ net_events_read() {
   echo "$v"
 }
 
-# Under the fence lock only.
+# Under the fence lock only. Targets $RUN_DIR/gen exactly (mv -fT), so a
+# directory there fails the write instead of acting as a container.
 gen_bump() {
   is_desktop || return 0
-  [ "$LINK_LOCKED" = 1 ] || return 1
-  mkdir -p "$RUN_DIR" || return 1
-  echo $(($(gen_read) + 1)) >"$RUN_DIR/gen.tmp" && mv -f "$RUN_DIR/gen.tmp" "$RUN_DIR/gen"
+  link_lock_held || return 1
+  printf '%s\n' "$(($(gen_read) + 1))" | state_write --locked "$RUN_DIR/gen"
 }
 
 # The guard's own increment (a rewrite, a repair, the first earner). The pass
@@ -1740,10 +2138,10 @@ record_cut() {
   local f="$RUN_DIR/cuts.lines" entry line out=""
   mkdir -p "$RUN_DIR" || return 0
   entry=$(printf '{"at": %s, "reason": %s}' "$(date +%s)" "$(json_str "$1")")
-  { tail -n 4 "$f" 2>/dev/null || true; printf '%s\n' "$entry"; } >"$f.tmp" && mv -f "$f.tmp" "$f"
+  { tail -n 4 "$f" 2>/dev/null || true; printf '%s\n' "$entry"; } | state_write "$f" || return 0
   while IFS= read -r line; do out+="${out:+, }$line"; done <"$f"
-  printf '[%s]\n' "$out" >"$RUN_DIR/cuts.json.tmp" && mv -f "$RUN_DIR/cuts.json.tmp" "$RUN_DIR/cuts.json"
-  printf '%s\n' "$entry" >"$RUN_DIR/last_cut.json.tmp" && mv -f "$RUN_DIR/last_cut.json.tmp" "$RUN_DIR/last_cut.json"
+  printf '[%s]\n' "$out" | state_write "$RUN_DIR/cuts.json" || true
+  printf '%s\n' "$entry" | state_write "$RUN_DIR/last_cut.json" || true
   return 0
 }
 
@@ -1787,10 +2185,14 @@ guard_pass() {
   # loaded the config before that must not put them back.
   [ -f "$CONF" ] || { link_down_unconfigured; return 0; }
   if [ -f "$RUN_DIR/hold" ]; then
-    # A red/green self-test owns the fence right now.
-    hold_is_live && return 0
-    rm -f "$RUN_DIR/hold"
-    log "a red test ended without putting the fence back; the guard repairs it now"
+    if [ "${_RED_REPAIR_OWNER:-0}" = 1 ]; then
+      rm -f "$RUN_DIR/hold" 2>/dev/null || true
+    else
+      # A red/green self-test owns the fence right now.
+      hold_is_live && return 0
+      rm -f "$RUN_DIR/hold" 2>/dev/null || true
+      log "a red test ended without putting the fence back; the guard repairs it now"
+    fi
   fi
   units_refresh || log "the units could not be checked against this script's; the next pass tries again"
   if ! is_desktop; then
@@ -1830,6 +2232,83 @@ guard_pass() {
 }
 
 # One pass of the guard. 2 (Desktop mode): gen moved, render again.
+_FR_DESIRED="" _FR_ERR="" _FR_RULES_STAGE="" _FR_GOLDEN_STAGE="" _FR_GOLDEN_PREV="" _FR_GOLDEN_COMMITTED=0
+_FR_INHERITED_DIRTY=0 _FR_MARKED_PUBLISHING=0
+_fence_rewrite_prepare() {
+  local live expected golden
+  _FR_ERR="" _FR_RULES_STAGE="" _FR_GOLDEN_STAGE="" _FR_GOLDEN_PREV="" _FR_GOLDEN_COMMITTED=0
+  _FR_INHERITED_DIRTY=0 _FR_MARKED_PUBLISHING=0
+  if [ -e "$STATE/fence.publishing" ]; then
+    _FR_INHERITED_DIRTY=1
+  elif [ -f "$STATE/fence.golden" ] && [ ! -L "$STATE/fence.golden" ]; then
+    local golden_src="$STATE/fence.golden"
+    if ! _FR_GOLDEN_PREV=$(state_stage "$STATE/fence.golden" "" "" "$STATE/fence.golden.prev" <"$golden_src"); then
+      _FR_ERR="the fence could not be saved to $STATE"
+      return 1
+    fi
+  fi
+  if ! _FR_RULES_STAGE=$(printf '%s\n' "$_FR_DESIRED" | state_stage "$STATE/fence.rules" "" "" "$STATE/fence.rules.new") ||
+    ! apply_ns_rules "$_FR_RULES_STAGE"; then
+    _FR_ERR="the fence could not be written"
+    return 1
+  fi
+  if ! live=$(ns_fingerprint) || ! expected=$(ns_filter_matches "$_FR_DESIRED") || ! ns_base_ok "$live"; then
+    _FR_ERR="the fence did not read back as written"
+    return 1
+  fi
+  golden="$(ns_base "$live")"$'\n'"$expected"
+  if ! _FR_GOLDEN_STAGE=$(printf '%s\n' "$golden" | state_stage "$STATE/fence.golden" "" "" "$STATE/fence.golden.new"); then
+    _FR_ERR="the fence could not be saved to $STATE"
+    return 1
+  fi
+}
+_fence_rewrite_commit() {
+  if ! printf '' | state_write --locked "$STATE/fence.publishing"; then
+    _FR_ERR="the fence could not be saved to $STATE"
+    return 1
+  fi
+  _FR_MARKED_PUBLISHING=1
+  if ! state_commit --locked "$_FR_GOLDEN_STAGE" "$STATE/fence.golden"; then
+    _FR_ERR="the fence could not be saved to $STATE"
+    return 1
+  fi
+  _FR_GOLDEN_STAGE="" _FR_GOLDEN_COMMITTED=1
+  if ! state_commit --locked "$_FR_RULES_STAGE" "$STATE/fence.rules"; then
+    _FR_ERR="the fence could not be saved to $STATE"
+    return 1
+  fi
+  _FR_RULES_STAGE=""
+}
+_fence_rewrite_release() {
+  rm -f "$STATE/fence.publishing" 2>/dev/null || true
+  [ -z "$_FR_GOLDEN_PREV" ] || rm -f "$_FR_GOLDEN_PREV" 2>/dev/null || true
+  _FR_GOLDEN_PREV="" _FR_GOLDEN_COMMITTED=0 _FR_INHERITED_DIRTY=0 _FR_MARKED_PUBLISHING=0
+}
+_fence_rewrite_rollback() {
+  [ -z "$_FR_GOLDEN_STAGE" ] || rm -f "$_FR_GOLDEN_STAGE" 2>/dev/null || true
+  [ -z "$_FR_RULES_STAGE" ] || rm -f "$_FR_RULES_STAGE" 2>/dev/null || true
+  if [ "$_FR_INHERITED_DIRTY" = 1 ]; then
+    # Preserve an inherited dirty marker until a complete, verified publish.
+    :
+  elif [ "$_FR_GOLDEN_COMMITTED" = 1 ]; then
+    if [ -n "$_FR_GOLDEN_PREV" ]; then
+      if state_commit --locked "$_FR_GOLDEN_PREV" "$STATE/fence.golden"; then
+        _FR_GOLDEN_PREV=""
+        [ "$_FR_MARKED_PUBLISHING" = 0 ] || rm -f "$STATE/fence.publishing" 2>/dev/null || true
+      else
+        # Keep fence.publishing so the next guard pass forces a fresh render.
+        rm -f "$STATE/fence.golden" 2>/dev/null || true
+      fi
+    elif rm -f "$STATE/fence.golden" 2>/dev/null && [ ! -e "$STATE/fence.golden" ]; then
+      [ "$_FR_MARKED_PUBLISHING" = 0 ] || rm -f "$STATE/fence.publishing" 2>/dev/null || true
+    fi
+  elif [ "$_FR_MARKED_PUBLISHING" = 1 ]; then
+    rm -f "$STATE/fence.publishing" 2>/dev/null || true
+  fi
+  [ -z "$_FR_GOLDEN_PREV" ] || rm -f "$_FR_GOLDEN_PREV" 2>/dev/null || true
+  _FR_GOLDEN_STAGE="" _FR_RULES_STAGE="" _FR_GOLDEN_PREV="" _FR_GOLDEN_COMMITTED=0
+  _FR_INHERITED_DIRTY=0 _FR_MARKED_PUBLISHING=0
+}
 guard_check() {
   local desired golden live reason expected was r inputs host_rules=ok
   guard_desired || log "the guest's desired state could not be read or enforced in full; its link stays as the pass leaves it"
@@ -1871,7 +2350,7 @@ guard_check() {
       guard_cut "the network changed" || { guard_fail "could not cut the guest"; return 1; }
       guard_gen_own || { guard_fail "the generation counter could not be written"; return 1; }
     fi
-    printf '%s\n' "$inputs" >"$RUN_DIR/path.inputs.tmp" && mv -f "$RUN_DIR/path.inputs.tmp" "$RUN_DIR/path.inputs"
+    printf '%s\n' "$inputs" | state_write "$RUN_DIR/path.inputs" || { guard_fail "the path inputs could not be written"; return 1; }
   fi
   host_rules_ensure || host_rules=failed
   if is_desktop; then
@@ -1901,32 +2380,20 @@ guard_check() {
     guard_fail "the host's addresses or the home's public IP could not be read, so the fence cannot drop them"
     return 1
   fi
-  if [ ! -f "$STATE/fence.rules" ] || [ ! -f "$STATE/fence.golden" ] || [ "$desired" != "$(cat "$STATE/fence.rules")" ]; then
+  if [ ! -f "$STATE/fence.rules" ] || [ ! -f "$STATE/fence.golden" ] || [ -e "$STATE/fence.publishing" ] || [ "$desired" != "$(cat "$STATE/fence.rules")" ]; then
     reason="fence written"
     [ -f "$STATE/fence.rules" ] && reason="the host's addresses changed; fence rewritten"
     guard_cut "$reason" || { guard_fail "the guest could not be cut off to rewrite the fence"; return 1; }
-    # The new rules count only once they read back: until then fence.rules
-    # still differs from them, so the next pass tries again with the guest cut off.
-    if ! printf '%s\n' "$desired" >"$STATE/fence.rules.new" || ! apply_ns_rules "$STATE/fence.rules.new"; then
-      rm -f "$STATE/fence.rules.new"
-      guard_fail "the fence could not be written"
-      return 1
-    fi
-    if ! live=$(ns_fingerprint) || ! expected=$(ns_filter_matches "$desired") || ! ns_base_ok "$live"; then
-      rm -f "$STATE/fence.rules.new"
-      guard_fail "the fence did not read back as written"
-      return 1
-    fi
-    # The golden copy: the namespace outside the packet filter as it is now
-    # (ns_base_ok checked it), and the packet filter as iptables itself reads
-    # the rendered rules. It goes first: a crash or a failed write between the
-    # two moves leaves fence.rules old, so the next pass rewrites again with
-    # the guest still cut off.
-    golden="$(ns_base "$live")"$'\n'"$expected"
-    if ! printf '%s\n' "$golden" >"$STATE/fence.golden.new" || ! mv -f "$STATE/fence.golden.new" "$STATE/fence.golden" ||
-      ! mv -f "$STATE/fence.rules.new" "$STATE/fence.rules"; then
-      rm -f "$STATE/fence.golden.new" "$STATE/fence.rules.new"
-      guard_fail "the fence could not be saved to $STATE"
+    link_lock || { guard_fail "the fence lock could not be taken"; return 1; }
+    # Fence rewrite transition (Prepare -> Commit -> Release) under the fence lock:
+    # Prepare stages fence.rules.new, applies and verifies readback, and stages
+    # fence.golden.new; Commit marks fence.publishing and atomically renames
+    # golden then rules (mv -fT); Release clears the marker and backup; Rollback
+    # restores the prior golden (or leaves fence.publishing to force a fresh
+    # render) so fence.rules and fence.golden never diverge.
+    _FR_DESIRED=$desired _FR_ERR="" _FR_RULES_STAGE="" _FR_GOLDEN_STAGE="" _FR_GOLDEN_PREV="" _FR_GOLDEN_COMMITTED=0
+    if ! state_transition --locked _fence_rewrite_prepare _fence_rewrite_commit _fence_rewrite_release _fence_rewrite_rollback; then
+      guard_fail "${_FR_ERR:-the fence could not be saved to $STATE}"
       return 1
     fi
     # Desktop mode: the host's chain drops what the new fence drops, so it is
@@ -2083,7 +2550,7 @@ cmd_net_changed() {
   # run that dies before it is done, leaves the old ones, so the next pass
   # sees the change and cuts.
   if guard_cut "the network changed" "$was"; then
-    printf '%s\n' "$live" >"$RUN_DIR/path.inputs.tmp" && mv -f "$RUN_DIR/path.inputs.tmp" "$RUN_DIR/path.inputs"
+    printf '%s\n' "$live" | state_write --locked "$RUN_DIR/path.inputs" || warn "the path inputs could not be written"
     write_guard_state failed "the network changed; the guard checks the new network"
   else
     write_guard_state failed "the network changed, and the guest could not be cut off"
@@ -2102,8 +2569,9 @@ cmd_net_changed() {
 # identity of its own, so a count from an earlier run never matches.
 NET_ID="" NET_EVENTS=0 NET_PARENT=""
 net_events_publish() {
-  { mkdir -p "$RUN_DIR" && printf '%s %s\n' "$NET_ID" "$NET_EVENTS" >"$RUN_DIR/net.events.tmp" &&
-    mv -f "$RUN_DIR/net.events.tmp" "$RUN_DIR/net.events"; } 2>/dev/null && return 0
+  if printf '%s %s\n' "$NET_ID" "$NET_EVENTS" | state_write "$RUN_DIR/net.events" 2>/dev/null; then
+    return 0
+  fi
   # A count left as it was would read as a quiet network: take it away, cut,
   # and end, so systemd starts a run with a new identity. The monitor goes
   # too: a quiet one would keep the run alive until its next event.
@@ -2270,10 +2738,9 @@ proof_desktop() {
   # Who runs the proof, so a run killed past its EXIT trap (the OOM killer,
   # kill -9, systemd's timeout) never reads as running.
   # Written whole or not at all: a reader never sees half a marker.
-  if proc_id "$BASHPID" >"$RUN_DIR/proof.running.tmp"; then
-    mv -f "$RUN_DIR/proof.running.tmp" "$RUN_DIR/proof.running" || true
-  else
-    rm -f "$RUN_DIR/proof.running.tmp"
+  local self_pid=$BASHPID pid_info
+  if pid_info=$(proc_id "$self_pid"); then
+    printf '%s\n' "$pid_info" | state_write "$RUN_DIR/proof.running" || true
   fi
   write_status || true
   trap 'rm -f "$RUN_DIR/proof.running"; canary_stop' EXIT
@@ -2308,9 +2775,8 @@ proof_desktop() {
     log "the fence changed during the proof, so its result is dropped"
     return 0
   fi
-  tmp="$RUN_DIR/proof.json.tmp"
   printf '{"checked_at": %s, "gen": %s, "ok": %s, "leak": %s, "earners": %s, "lines": %s}\n' \
-    "$(date +%s)" "$gen0" "$ok" "$leak" "$earners" "$(json_list "${plines[@]}")" >"$tmp" && mv -f "$tmp" "$RUN_DIR/proof.json"
+    "$(date +%s)" "$gen0" "$ok" "$leak" "$earners" "$(json_list "${plines[@]}")" | state_write "$RUN_DIR/proof.json" || true
   # The bookkeeping of the cut, under the lock: the count, the proven cut,
   # and the record for the page, by the tap as it was before this run
   # lowered it. Without the lock the next pass proves the cut.
@@ -2400,6 +2866,26 @@ qemu_args() {
     "${drop[@]}" "${sandbox[@]}"
 }
 
+# Confirm a signalled detached QEMU has exited before releasing launch.lock,
+# so a waiting launcher never mistakes a dying QEMU for a running guest. A
+# QEMU that does not exit keeps its PID file, so the next launcher finds it
+# and starts none beside it.
+_daemonize_kill_and_wait() {
+  local target=$1 w st
+  kill -9 "$target" 2>/dev/null || true
+  for ((w = 0; w <= 10; w++)); do
+    if ! kill -0 "$target" 2>/dev/null; then
+      return 0
+    fi
+    if read -r st 2>/dev/null <"/proc/$target/stat"; then
+      st=${st##*) }
+      [ "${st%% *}" != Z ] || return 0
+    fi
+    [ "$w" -eq 10 ] || sleep 0.5
+  done
+  return 1
+}
+
 # Runs in the foreground (systemd), detached with --daemonize (Unraid), or
 # with --check only its checks and no QEMU (the unit's ExecStartPre).
 guest_run() {
@@ -2443,6 +2929,55 @@ guest_run() {
     *) die "the guest's link could not be read, so the guest is not started" ;;
   esac
   if [ "${1:-}" = --check ]; then link_unlock; exit 0; fi
+  local launch_fd=""
+  if [ "${1:-}" = --daemonize ]; then
+    # Serialize detached launches from the guest_qemu_pids scan until the first
+    # QEMU publishes qemu.pid or fails, so a second `run --daemonize` cannot
+    # unlink qemu.pid or start a duplicate QEMU during `ip netns exec`.
+    # The second launcher holds fd 8 while waiting on launch.lock (bounded by
+    # the first launcher's ~15 s QEMU wait; callers that only try fd 8 treat
+    # busy as retry). Lock order: install lock -> start.lock -> fd 9 -> fd 7
+    # -> fd 8 -> launch.lock (innermost; all waits are bounded).
+    if ! exec {launch_fd}>"$RUN_DIR/launch.lock" || ! flock -w 30 "$launch_fd"; then
+      [ -z "$launch_fd" ] || exec {launch_fd}>&-
+      link_unlock
+      die "the launch lock could not be taken, so the guest is not started"
+    fi
+    # A QEMU of the guest that runs already (one still running under a prior
+    # launch UID) keeps its PID file, launch UID and log, and no second one
+    # starts beside it. One with no PID file (an older script's
+    # start, still starting) also blocks a second one, but the start fails.
+    local running
+    if ! running=$(guest_qemu_pids); then
+      exec {launch_fd}>&-
+      link_unlock
+      die "the guest's processes could not be read, so the guest is not started"
+    fi
+    if [ -n "$running" ]; then
+      exec {launch_fd}>&-
+      link_unlock
+      if [ -s "$RUN_DIR/qemu.pid" ]; then
+        log "a QEMU of the guest runs already, so no other one starts"
+        return 0
+      fi
+      die "a QEMU of the guest runs without a PID file, so no other one starts and the start is not confirmed"
+    fi
+  fi
+  # Record the UID QEMU will drop to under the fence lock before launching,
+  # so an account UID change while QEMU runs still classifies the guest as ours.
+  local launch_uid=""
+  if ! launch_uid=$(svc_uid); then
+    [ -z "$launch_fd" ] || exec {launch_fd}>&-
+    link_unlock
+    die "could not look up $SVC_USER's uid, so the guest is not started"
+  fi
+  if [ -n "$launch_uid" ]; then
+    printf '%s\n' "$launch_uid" | state_write --locked "$RUN_DIR/qemu.uid" || {
+      [ -z "$launch_fd" ] || exec {launch_fd}>&-
+      link_unlock
+      die "the guest's launch uid could not be recorded, so the guest is not started"
+    }
+  fi
   # QEMU must not inherit the fence lock: it would hold it for its whole life.
   link_unlock
   # The console log is for first-boot problems; keep it small.
@@ -2452,36 +2987,43 @@ guest_run() {
   touch "$STATE/console.log"; chown "$SVC_USER" "$STATE/console.log"
   while IFS= read -r -d '' a; do args+=("$a"); done < <(qemu_args "$q")
   if [ "${1:-}" = --daemonize ]; then
-    # A QEMU of the guest that runs already (one an older script started,
-    # with no PID file yet) keeps its PID file and its log, and no second
-    # one starts beside it.
-    local running
-    running=$(guest_qemu_pids) || die "the guest's processes could not be read, so the guest is not started"
-    if [ -n "$running" ]; then
-      log "a QEMU of the guest runs already, so no other one starts"
-      return 0
-    fi
     # Not QEMU's -daemonize: it forks after the sandbox is on, spawn=deny
     # refuses that fork, and QEMU exits 1 without a word.
+    # Close launch_fd for the launched child so QEMU never inherits it.
     rm -f "$RUN_DIR/qemu.pid"
-    setsid ip netns exec "$NS" "$q" "${args[@]}" </dev/null >"$STATE/qemu.log" 2>&1 &
-    local i pid
+    setsid ip netns exec "$NS" "$q" "${args[@]}" </dev/null >"$STATE/qemu.log" 2>&1 {launch_fd}>&- &
+    local child_pid=$! i pid
     for ((i = 0; i < 20; i++)); do
       if pid=$(guest_pid); then
         # A stop that came after the read above found no QEMU yet: it said
         # down first, so this read sees it, and the QEMU goes.
         if [ "$(desired_read)" = down ]; then
-          kill -9 "$pid" 2>/dev/null || true
+          # qemu.pid goes only once the QEMU is confirmed gone: it names a
+          # survivor, so no second QEMU starts beside it.
+          if ! _daemonize_kill_and_wait "$pid"; then
+            exec {launch_fd}>&-
+            die "the guest was stopped while it started, but its QEMU did not exit"
+          fi
+          [ "$pid" != "$child_pid" ] || wait "$child_pid" 2>/dev/null || true
+          rm -f "$RUN_DIR/qemu.pid"
+          exec {launch_fd}>&-
           die "the guest was stopped while it started, so it is stopped again"
         fi
+        exec {launch_fd}>&-
         return 0
       fi
-      kill -0 $! 2>/dev/null || break
+      kill -0 "$child_pid" 2>/dev/null || break
       sleep 0.5
     done
     # A QEMU with no PID file by now goes: nothing else would know it is
-    # the guest's start. setsid and `ip netns exec` exec it, so $! is QEMU.
-    kill -9 $! 2>/dev/null || true
+    # the guest's start. setsid and `ip netns exec` exec it, so child_pid is QEMU.
+    if ! _daemonize_kill_and_wait "$child_pid"; then
+      exec {launch_fd}>&-
+      die "QEMU did not start and did not exit: $(tail -n 3 "$STATE/qemu.log" 2>/dev/null)"
+    fi
+    wait "$child_pid" 2>/dev/null || true
+    rm -f "$RUN_DIR/qemu.pid"
+    exec {launch_fd}>&-
     die "QEMU did not start: $(tail -n 3 "$STATE/qemu.log" 2>/dev/null)"
   fi
   exec ip netns exec "$NS" "$q" "${args[@]}"
@@ -2490,35 +3032,119 @@ guest_run() {
 guest_pid() {
   local pid
   [ -f "$RUN_DIR/qemu.pid" ] || return 1
-  pid=$(cat "$RUN_DIR/qemu.pid" 2>/dev/null) || return 1
-  [ -n "$pid" ] && [ -d "/proc/$pid" ] && grep -q cashpilot-vm "/proc/$pid/cmdline" 2>/dev/null && echo "$pid"
+  pid=$(cat "$RUN_DIR/qemu.pid" 2>/dev/null) || { [ -e "$RUN_DIR/qemu.pid" ] && return 2; return 1; }
+  guest_pidfile_proc "$pid" && echo "$pid"
 }
 
 # Every QEMU of the guest goes: the one its PID file names, which is asked to
 # power off first, and any other (one still starting, with no PID file yet),
-# which is killed.
+# which is killed. Each PID's start time (field 22 of /proc/<pid>/stat) is
+# recorded before waiting or signalling, and re-checked right before each
+# signal (and during each wait) so a PID that exited and was reused, or whose
+# identity or start time cannot be confirmed, is never signalled.
+# Returns 0 only when every tracked QEMU is confirmed exited (/proc/<pid> gone,
+# start time changed, or confirmed no longer QEMU) and no read was
+# indeterminate; 2 when any PID or scan was indeterminate; 1 when a confirmed
+# QEMU still runs after SIGKILL.
 guest_stop() {
-  local pid="" i pids=()
-  pid=$(guest_pid) || pid=""
-  mapfile -t pids < <({ [ -z "$pid" ] || echo "$pid"; guest_qemu_pids 2>/dev/null || true; } | sort -u)
-  [ "${#pids[@]}" -gt 0 ] || return 0
+  local pid="" prc=0 grc=0 gpids="" i p st id_info indeterminate=0
+  local raw_pids=() tracked=()
+  local -A seen_pids=()
+  pid=$(guest_pid) || prc=$?
+  if [ "$prc" -ge 2 ]; then pid=""; indeterminate=1; fi
+  gpids=$(guest_qemu_pids 2>/dev/null) || grc=$?
+  if [ "$grc" != 0 ]; then gpids=""; indeterminate=1; fi
+  if [ -n "$pid" ]; then
+    seen_pids["$pid"]=1
+    raw_pids+=("$pid")
+  fi
+  for p in $gpids; do
+    if [ -z "${seen_pids[$p]:-}" ]; then
+      seen_pids["$p"]=1
+      raw_pids+=("$p")
+    fi
+  done
+  for p in "${raw_pids[@]}"; do
+    [ -n "$p" ] || continue
+    if id_info=$(proc_id "$p"); then
+      tracked+=("$p:${id_info#* }")
+    elif [ -e "/proc/$p" ]; then
+      indeterminate=1
+    fi
+  done
+  if [ "${#tracked[@]}" -eq 0 ]; then
+    [ "$indeterminate" = 0 ] || return 2
+    return 0
+  fi
   if [ -n "$pid" ]; then
     guest_ssh "sudo systemctl poweroff" >/dev/null 2>&1 || true
     for i in $(seq 1 60); do
-      pids_gone "${pids[@]}" && return 0
+      st=0; pids_gone "${tracked[@]}" || st=$?
+      case "$st" in
+        0) [ "$indeterminate" = 0 ] && return 0 || return 2 ;;
+        2) return 2 ;;
+      esac
       sleep 1
     done
   fi
-  kill "${pids[@]}" 2>/dev/null || true
+  for p in "${tracked[@]}"; do
+    st=0; guest_proc_state "${p%%:*}" "${p#*:}" || st=$?
+    case "$st" in
+      0) kill "${p%%:*}" 2>/dev/null || true ;;
+      2) indeterminate=1 ;;
+    esac
+  done
   for i in $(seq 1 10); do
-    pids_gone "${pids[@]}" && return 0
+    st=0; pids_gone "${tracked[@]}" || st=$?
+    case "$st" in
+      0) [ "$indeterminate" = 0 ] && return 0 || return 2 ;;
+      2) return 2 ;;
+    esac
     sleep 1
   done
-  kill -9 "${pids[@]}" 2>/dev/null || true
+  for p in "${tracked[@]}"; do
+    st=0; guest_proc_state "${p%%:*}" "${p#*:}" || st=$?
+    case "$st" in
+      0) kill -9 "${p%%:*}" 2>/dev/null || true ;;
+      2) indeterminate=1 ;;
+    esac
+  done
+  for i in $(seq 1 10); do
+    st=0; pids_gone "${tracked[@]}" || st=$?
+    case "$st" in
+      0) [ "$indeterminate" = 0 ] && return 0 || return 2 ;;
+      2) return 2 ;;
+    esac
+    sleep 0.5
+  done
+  st=0; pids_gone "${tracked[@]}" || st=$?
+  case "$st" in
+    0) [ "$indeterminate" = 0 ] && return 0 || return 2 ;;
+    2) return 2 ;;
+    *) return 1 ;;
+  esac
 }
+# Tri-state wait check over "pid:start" pairs (or bare pids):
+#   0: every tracked PID is confirmed gone (exited or no longer our QEMU)
+#   1: at least one tracked PID is still definitely our QEMU (keep waiting)
+#   2: none is definitely ours, and at least one is indeterminate (stop waiting,
+#      do not signal, report indeterminate to caller)
 pids_gone() {
-  local p
-  for p; do [ ! -d "/proc/$p" ] || return 1; done
+  local entry pid orig st saw_indet=0
+  for entry; do
+    if [[ "$entry" == *:* ]]; then
+      pid=${entry%%:*} orig=${entry#*:}
+      st=0; guest_proc_state "$pid" "$orig" || st=$?
+    else
+      st=0; guest_pidfile_proc "$entry" || st=$?
+    fi
+    case "$st" in
+      0) return 1 ;;
+      2) saw_indet=1 ;;
+    esac
+  done
+  [ "$saw_indet" = 0 ] || return 2
+  return 0
 }
 
 # ---------------------------------------------------------------------------
@@ -2540,9 +3166,11 @@ svc_install() {
   is_desktop || systemctl enable -q "${units[@]}"
 }
 
-# The units as this script writes them, into $UNIT_DIR.
+# The units as this script writes them, into $UNIT_DIR. Each write is checked:
+# a caller's `if !` turns errexit off in here, and a later write that works
+# would hide an earlier one that failed.
 units_write() {
-  cat >"$UNIT_DIR/cashpilot-vm-net.service" <<EOF
+  cat >"$UNIT_DIR/cashpilot-vm-net.service" <<EOF || return 1
 [Unit]
 Description=CashPilot Secure VM: network namespace and fence
 Wants=network-online.target
@@ -2563,7 +3191,7 @@ EOF
   # down or matches the fence. Every failure (the gate's, QEMU's, the guard's
   # kill) is tried again after RestartSec with no start limit, so no failure
   # is for good.
-  cat >"$UNIT_DIR/cashpilot-vm.service" <<EOF
+  cat >"$UNIT_DIR/cashpilot-vm.service" <<EOF || return 1
 [Unit]
 Description=CashPilot Secure VM: the guest
 Wants=cashpilot-vm-net.service
@@ -2574,7 +3202,7 @@ StartLimitIntervalSec=0
 Type=simple
 ExecStartPre=$BIN run --check
 ExecStart=$BIN run
-ExecStop=$BIN shutdown
+ExecStop=$BIN shutdown --exec-stop
 TimeoutStopSec=90
 Restart=on-failure
 RestartSec=20
@@ -2582,7 +3210,7 @@ RestartSec=20
 [Install]
 WantedBy=multi-user.target
 EOF
-  cat >"$UNIT_DIR/cashpilot-vm-guard.service" <<EOF
+  cat >"$UNIT_DIR/cashpilot-vm-guard.service" <<EOF || return 1
 [Unit]
 Description=CashPilot Secure VM: fence guard
 After=cashpilot-vm-net.service
@@ -2591,7 +3219,7 @@ After=cashpilot-vm-net.service
 Type=oneshot
 ExecStart=$BIN guard
 EOF
-  cat >"$UNIT_DIR/cashpilot-vm-guard.timer" <<EOF
+  cat >"$UNIT_DIR/cashpilot-vm-guard.timer" <<EOF || return 1
 [Unit]
 Description=CashPilot Secure VM: fence guard every 60 s
 
@@ -2608,7 +3236,7 @@ EOF
   # probes take, as it did inside the guard.
   local proof_cap=infinity
   is_desktop && proof_cap=120
-  cat >"$UNIT_DIR/cashpilot-vm-proof.service" <<EOF
+  cat >"$UNIT_DIR/cashpilot-vm-proof.service" <<EOF || return 1
 [Unit]
 Description=CashPilot Secure VM: proof of the fence
 After=cashpilot-vm-net.service
@@ -2619,7 +3247,7 @@ ExecStart=$BIN proof
 TimeoutStartSec=$proof_cap
 EOF
   if is_desktop; then
-    cat >"$UNIT_DIR/cashpilot-vm-netwatch.service" <<EOF
+    cat >"$UNIT_DIR/cashpilot-vm-netwatch.service" <<EOF || return 1
 [Unit]
 Description=CashPilot Secure VM: cut the guest on a network change
 After=cashpilot-vm-net.service
@@ -2649,18 +3277,26 @@ units_refresh() {
   for u in "$new"/*; do
     [ -e "$UNIT_DIR/${u##*/}" ] || continue
     [ "$(cat "$u")" != "$(cat "$UNIT_DIR/${u##*/}")" ] || continue
-    if ! { cp "$u" "$UNIT_DIR/${u##*/}.new" && mv -f "$UNIT_DIR/${u##*/}.new" "$UNIT_DIR/${u##*/}"; }; then
+    if ! state_write "$UNIT_DIR/${u##*/}" "" "" "$UNIT_DIR/${u##*/}.new" <"$u"; then
       rm -rf "$new"
       return 1
     fi
     changed=1
   done
   rm -rf "$new"
+  local need=0
   if [ "$changed" = 1 ]; then
     log "the units were an older script's; they are written as this one writes them"
-  elif ! units_need_reload; then
-    return 0
   else
+    units_need_reload || need=$?
+    # 1 is a confirmed no. A query systemd did not answer is no proof that
+    # the units it runs are the ones on disk: the pass says so and the next
+    # one asks again.
+    case "$need" in
+      1) return 0 ;;
+      0) ;;
+      *) return 1 ;;
+    esac
     # A reload that failed after the units were written: systemd says the
     # files on disk are not the ones it runs.
     log "systemd still runs units older than their files; it reloads them now"
@@ -2668,14 +3304,15 @@ units_refresh() {
   systemctl daemon-reload
 }
 
-# systemd runs a unit of the guest that differs from its file on disk.
+# systemd runs a unit of the guest that differs from its file on disk: 0
+# yes, 1 no, 2 systemd could not be asked.
 units_need_reload() {
   local u out units=()
   for u in "$UNIT_DIR"/cashpilot-vm*.service "$UNIT_DIR"/cashpilot-vm*.timer; do
     [ -e "$u" ] && units+=("${u##*/}")
   done
   [ "${#units[@]}" -gt 0 ] || return 1
-  out=$(systemctl show -p NeedDaemonReload --value "${units[@]}" 2>/dev/null) || return 1
+  out=$(systemctl show -p NeedDaemonReload --value "${units[@]}" 2>/dev/null) || return 2
   grep -qx yes <<<"$out"
 }
 
@@ -2737,10 +3374,10 @@ units_present() {
 }
 
 readonly UNRAID_GO_LINE="bash /boot/config/cashpilot-vm/cashpilot-vm unraid-boot # cashpilot-vm"
-readonly UNRAID_EVENT_DIR=/usr/local/emhttp/plugins/cashpilot-vm/event
+UNRAID_EVENT_DIR=/usr/local/emhttp/plugins/cashpilot-vm/event
 # Unraid rebuilds root's crontab from these files (update_cron), so a line
 # added with crontab - would vanish at the next plugin or settings change.
-readonly UNRAID_CRON=/boot/config/plugins/dynamix/cashpilot-vm.cron
+UNRAID_CRON=/boot/config/plugins/dynamix/cashpilot-vm.cron
 
 unraid_install() {
   cp "$BIN" "$CONF_DIR/cashpilot-vm"
@@ -2754,19 +3391,131 @@ unraid_install() {
 # From /boot/config/go at every boot: /usr/local is RAM, so the script, the
 # event hooks and the cron line are put back each time. The guest starts when
 # the array (which holds its disk) is mounted, and stops before it unmounts.
+# Uses state_transition: Prepare validates/installs $BIN and stages both hooks
+# and the cron file; Commit atomically renames them into place; Release runs
+# update_cron. Any failure leaves no partial hooks or cron file behind.
+_UB_MOUNT_STAGE="" _UB_UNMOUNT_STAGE="" _UB_CRON_STAGE=""
+_UB_MOUNT_PREV="" _UB_UNMOUNT_PREV="" _UB_CRON_PREV=""
+_UB_MOUNT_COMMITTED=0 _UB_UNMOUNT_COMMITTED=0 _UB_CRON_COMMITTED=0
+_UB_ERR=""
+_unraid_boot_prepare() {
+  local mount_dst="$UNRAID_EVENT_DIR/disks_mounted/cashpilot-vm"
+  local unmount_dst="$UNRAID_EVENT_DIR/unmounting_disks/cashpilot-vm"
+  _UB_MOUNT_STAGE="" _UB_UNMOUNT_STAGE="" _UB_CRON_STAGE=""
+  _UB_MOUNT_PREV="" _UB_UNMOUNT_PREV="" _UB_CRON_PREV=""
+  _UB_MOUNT_COMMITTED=0 _UB_UNMOUNT_COMMITTED=0 _UB_CRON_COMMITTED=0
+  _UB_ERR=""
+  if ! put_command "$CONF_DIR/cashpilot-vm" "$BIN"; then
+    _UB_ERR="could not write $BIN, so the guest's hooks and guard are not set up"
+    return 1
+  fi
+  local src
+  if [ -f "$unmount_dst" ] && [ ! -L "$unmount_dst" ]; then
+    src=$unmount_dst
+    _UB_UNMOUNT_PREV=$(state_stage "$unmount_dst" 0755 <"$src") || {
+      _UB_ERR="could not back up $unmount_dst"
+      return 1
+    }
+  fi
+  if [ -f "$UNRAID_CRON" ] && [ ! -L "$UNRAID_CRON" ]; then
+    src=$UNRAID_CRON
+    _UB_CRON_PREV=$(state_stage "$UNRAID_CRON" 0644 <"$src") || {
+      _UB_ERR="could not back up $UNRAID_CRON"
+      return 1
+    }
+  fi
+  if [ -f "$mount_dst" ] && [ ! -L "$mount_dst" ]; then
+    src=$mount_dst
+    _UB_MOUNT_PREV=$(state_stage "$mount_dst" 0755 <"$src") || {
+      _UB_ERR="could not back up $mount_dst"
+      return 1
+    }
+  fi
+  _UB_UNMOUNT_STAGE=$(printf '#!/bin/bash\n%s stop\n' "$BIN" |
+    state_stage "$unmount_dst" 0755) || {
+    _UB_ERR="could not stage $unmount_dst"
+    return 1
+  }
+  _UB_CRON_STAGE=$(printf '# cashpilot-vm: the Secure VM guard\n* * * * * %s guard >/dev/null 2>&1\n' "$BIN" |
+    state_stage "$UNRAID_CRON" 0644) || {
+    _UB_ERR="could not stage $UNRAID_CRON"
+    return 1
+  }
+  _UB_MOUNT_STAGE=$(printf '#!/bin/bash\n%s start >/dev/null 2>&1 &\n' "$BIN" |
+    state_stage "$mount_dst" 0755) || {
+    _UB_ERR="could not stage $mount_dst"
+    return 1
+  }
+}
+_unraid_boot_commit() {
+  local mount_dst="$UNRAID_EVENT_DIR/disks_mounted/cashpilot-vm"
+  local unmount_dst="$UNRAID_EVENT_DIR/unmounting_disks/cashpilot-vm"
+  # Publish stop hook, write and activate the guard schedule, and only then
+  # expose the start hook so a failed cron reload never leaves an executable
+  # start hook or discards backups before rollback can restore them.
+  state_commit "$_UB_UNMOUNT_STAGE" "$unmount_dst" || {
+    _UB_ERR="could not write $unmount_dst"
+    return 1
+  }
+  _UB_UNMOUNT_STAGE="" _UB_UNMOUNT_COMMITTED=1
+  state_commit "$_UB_CRON_STAGE" "$UNRAID_CRON" || {
+    _UB_ERR="could not write $UNRAID_CRON"
+    return 1
+  }
+  _UB_CRON_STAGE="" _UB_CRON_COMMITTED=1
+  update_cron || {
+    _UB_ERR="update_cron failed"
+    return 1
+  }
+  state_commit "$_UB_MOUNT_STAGE" "$mount_dst" || {
+    _UB_ERR="could not write $mount_dst"
+    return 1
+  }
+  _UB_MOUNT_STAGE="" _UB_MOUNT_COMMITTED=1
+}
+_unraid_boot_release() {
+  [ -z "$_UB_MOUNT_PREV" ] || rm -f "$_UB_MOUNT_PREV" 2>/dev/null || true
+  [ -z "$_UB_UNMOUNT_PREV" ] || rm -f "$_UB_UNMOUNT_PREV" 2>/dev/null || true
+  [ -z "$_UB_CRON_PREV" ] || rm -f "$_UB_CRON_PREV" 2>/dev/null || true
+  _UB_MOUNT_PREV="" _UB_UNMOUNT_PREV="" _UB_CRON_PREV=""
+}
+_unraid_boot_restore_one() {
+  local committed=$1 prev=$2 dst=$3
+  if [ "$committed" = 1 ]; then
+    if [ -n "$prev" ]; then
+      if ! mv -fT "$prev" "$dst" 2>/dev/null; then
+        warn "could not restore $dst from backup $prev; the backup was kept so you can retry: mv -fT \"$prev\" \"$dst\""
+      fi
+    else
+      rm -f "$dst" 2>/dev/null || true
+    fi
+  elif [ -n "$prev" ]; then
+    rm -f "$prev" 2>/dev/null || true
+  fi
+}
+_unraid_boot_rollback() {
+  local mount_dst="$UNRAID_EVENT_DIR/disks_mounted/cashpilot-vm"
+  local unmount_dst="$UNRAID_EVENT_DIR/unmounting_disks/cashpilot-vm"
+  local had_cron=$_UB_CRON_COMMITTED
+  [ -z "$_UB_MOUNT_STAGE" ] || rm -f "$_UB_MOUNT_STAGE" 2>/dev/null || true
+  [ -z "$_UB_UNMOUNT_STAGE" ] || rm -f "$_UB_UNMOUNT_STAGE" 2>/dev/null || true
+  [ -z "$_UB_CRON_STAGE" ] || rm -f "$_UB_CRON_STAGE" 2>/dev/null || true
+  _unraid_boot_restore_one "$_UB_MOUNT_COMMITTED" "$_UB_MOUNT_PREV" "$mount_dst"
+  _unraid_boot_restore_one "$_UB_CRON_COMMITTED" "$_UB_CRON_PREV" "$UNRAID_CRON"
+  _unraid_boot_restore_one "$_UB_UNMOUNT_COMMITTED" "$_UB_UNMOUNT_PREV" "$unmount_dst"
+  if [ "$had_cron" = 1 ]; then update_cron 2>/dev/null || true; fi
+  _UB_MOUNT_STAGE="" _UB_UNMOUNT_STAGE="" _UB_CRON_STAGE=""
+  _UB_MOUNT_PREV="" _UB_UNMOUNT_PREV="" _UB_CRON_PREV=""
+  _UB_MOUNT_COMMITTED=0 _UB_UNMOUNT_COMMITTED=0 _UB_CRON_COMMITTED=0
+}
 unraid_boot() {
-  install -m 755 "$CONF_DIR/cashpilot-vm" "$BIN"
-  mkdir -p "$UNRAID_EVENT_DIR/disks_mounted" "$UNRAID_EVENT_DIR/unmounting_disks"
-  printf '#!/bin/bash\n%s start >/dev/null 2>&1 &\n' "$BIN" >"$UNRAID_EVENT_DIR/disks_mounted/cashpilot-vm"
-  printf '#!/bin/bash\n%s stop\n' "$BIN" >"$UNRAID_EVENT_DIR/unmounting_disks/cashpilot-vm"
-  chmod 755 "$UNRAID_EVENT_DIR"/*/cashpilot-vm
-  printf '# cashpilot-vm: the Secure VM guard\n* * * * * %s guard >/dev/null 2>&1\n' "$BIN" >"$UNRAID_CRON"
-  update_cron
+  state_transition _unraid_boot_prepare _unraid_boot_commit _unraid_boot_release _unraid_boot_rollback ||
+    die "${_UB_ERR:-could not set up Unraid boot hooks}"
 }
 
 unraid_remove() {
-  local tmp
-  rm -rf /usr/local/emhttp/plugins/cashpilot-vm
+  local tmp plugin_dir="${UNRAID_EVENT_DIR%/event}"
+  rm -rf "$plugin_dir"
   if [ -f "$UNRAID_CRON" ]; then rm -f "$UNRAID_CRON"; update_cron; fi
   if grep -qxF "$UNRAID_GO_LINE" /boot/config/go; then
     tmp=$(mktemp)
@@ -2827,10 +3576,9 @@ json_num() { if [[ "$1" =~ ^[0-9]+$ ]]; then dec "$1"; else echo null; fi; }
 
 # Writes $DESKTOP_DIR/install.json from the fields above, atomically, 0644.
 write_install_json() {
-  local f="$DESKTOP_DIR/install.json" tmp pkgs=()
+  local f="$DESKTOP_DIR/install.json" pkgs=()
   read -ra pkgs <<<"$L_PKGS"
-  tmp=$(mktemp "$DESKTOP_DIR/.install.XXXXXX") || return 1
-  cat >"$tmp" <<JSON || { rm -f "$tmp"; return 1; }
+  state_write "$f" 0644 <<JSON
 {
   "schema": 1,
   "install_id": $(json_str "$INSTALL_ID"),
@@ -2857,10 +3605,6 @@ write_install_json() {
   }
 }
 JSON
-  if ! chmod 0644 "$tmp" || ! mv -f "$tmp" "$f"; then
-    rm -f "$tmp"
-    return 1
-  fi
 }
 
 # install_step NAME: a Desktop install's progress, for the page.
@@ -2926,33 +3670,45 @@ fw_lists_veth() {
 }
 firewalld_has_veth() { fw_lists_veth "$(firewalld_saved_trusted || true)"; }
 
-# The install lock. A Desktop install takes it before its first write and
-# holds it to its end; remove takes it before it reads any state. So remove
-# never takes a live install for one that stopped and deletes what it is
-# still using, and an install never starts under a remove. Neither waits:
-# the kernel frees it the moment its holder dies. On fd 6, which the
-# install closes for the package manager, so a daemon it starts never keeps it.
+# The install lock. A Desktop install takes it exclusive before its first write
+# and holds it to its end; remove takes it exclusive before it reads any state;
+# Start takes it shared (non-blocking) for its whole run. So remove never takes
+# a live install for one that stopped or collides with a running Start, and an
+# install never starts under a remove or Start. None of them waits: the kernel
+# frees it the moment its holder dies. Install/remove use fd 6, which install
+# closes for the package manager, so a daemon it starts never keeps it.
 install_lock() {
   exec 6>"$RUN_DIR.install.lock" && flock -n 6
 }
 
 # The first thing a Desktop install writes, before any package or file it may
 # have to take back. From here on Undo works: the folder, this script at $BIN,
-# the wrapper, and install.json with how the host was before.
+# the wrapper, and install.json with how the host was before. The folder
+# comes last: while it is there, install_absent refuses another install and
+# Desktop offers Undo, which runs the wrapper. Without the folder, a wrapper
+# or $BIN left by an install that stopped is inert, and the next install
+# writes both again.
 desktop_persist_first() {
   local self fw
-  self=$(readlink -f "$0")
-  grep -q '^readonly CPVM_VERSION=' "$self" 2>/dev/null || die "run this script from its file (sudo bash cashpilot-vm install ...), not from a pipe"
+  self=$(self_file) || die "run this script from its file (sudo bash cashpilot-vm install ...), not from a pipe"
   # Undo keeps a trusted entry that was there before: an unreadable list is
   # not "absent", so the install does not start on it.
   fw=$(firewalld_saved_trusted) || die "firewalld's trusted interfaces could not be read; try again once firewalld answers"
-  mkdir -p "$DESKTOP_DIR"
+  # Each to its exact path (-T): a folder there would take the file inside it
+  # and pass, and the folder below would then block the next install with no
+  # command to undo it.
+  put_command "$self" "$BIN" || die "could not write $BIN; nothing else was changed"
+  if ! render_wrapper | state_write "$WRAPPER" 0755 "" "$WRAPPER.new"; then
+    die "could not write $WRAPPER; nothing else was changed"
+  fi
+  if ! is_command "$BIN" || ! is_command "$WRAPPER"; then
+    die "$BIN and $WRAPPER must be executable files; nothing else was changed"
+  fi
+  # Made readable at once: under a umask of 077 it would be root's alone until
+  # the chmod, and Desktop could not read a folder an install stopped in.
+  [ -d "$DESKTOP_DIR" ] || mkdir -m 0755 "$DESKTOP_DIR"
   chown 0:0 "$DESKTOP_DIR"
   chmod 0755 "$DESKTOP_DIR"
-  install -m 755 "$self" "$BIN"
-  render_wrapper >"$WRAPPER.new"
-  chmod 0755 "$WRAPPER.new"
-  mv -f "$WRAPPER.new" "$WRAPPER"
   INSTALL_ID=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
   INSTALL_PHASE=installing INSTALL_PID=$$
   BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)
@@ -2971,11 +3727,7 @@ desktop_make_key() {
   local key f="$DESKTOP_DIR/worker.key"
   key=$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')
   [[ "$key" =~ ^[A-Za-z0-9_-]{43}$ ]] || die "could not make the worker key"
-  rm -f "$f.new"
-  (umask 077 && printf '%s' "$key" >"$f.new")
-  chown "$OWNER_UID" "$f.new"
-  chmod 0400 "$f.new"
-  mv -f "$f.new" "$f"
+  (umask 077 && printf '%s' "$key" | state_write "$f" 0400 "$OWNER_UID" "$f.new") || die "could not write the worker key"
   printf '%s' "$key"
 }
 
@@ -3263,8 +4015,49 @@ install_absent() {
   fi
   # One Secure VM per computer, whichever product set it up.
   if [ -e "$DESKTOP_DIR" ]; then
-    die "a Secure VM set up by CashPilot Desktop is here, or its removal did not finish. Undo it in Desktop first, or run: sudo $WRAPPER remove"
+    local undo
+    if undo=$(desktop_undo_command); then
+      die "a Secure VM set up by CashPilot Desktop is here, or its removal did not finish. Undo it in Desktop first, or run: $undo"
+    fi
+    die "a Secure VM set up by CashPilot Desktop is here, or its removal did not finish, and no command to undo it is left on this computer. Run remove with a saved copy of this script: sudo bash cashpilot-vm remove"
   fi
+}
+
+# The command that undoes a Desktop install from a shell, for a folder that
+# blocks the install. The wrapper runs $BIN, so it counts only with $BIN
+# there; $BIN alone runs the same remove. An older install that stopped
+# before both left the folder alone: then this script's own file, quoted for
+# the shell (it can sit in a folder named anything). Not in Desktop mode,
+# where that file is Desktop's temporary copy, gone once this run ends.
+# Fails when no command exists.
+desktop_undo_command() {
+  local self
+  if is_command "$WRAPPER" && is_command "$BIN"; then echo "sudo $WRAPPER remove"; return 0; fi
+  if is_command "$BIN"; then echo "sudo $BIN remove"; return 0; fi
+  is_desktop && return 1
+  self=$(self_file) || return 1
+  printf 'sudo bash %q remove\n' "$self"
+}
+
+# A file that runs as a command. -x alone also takes a folder, which can be
+# entered but not run.
+is_command() { [ -f "$1" ] && [ -x "$1" ]; }
+
+# Writes the script at SRC as the command at DEST, mode 755. To that exact
+# path (-T): a folder there would take the file inside it and pass. Fails
+# unless DEST is then a file that runs.
+put_command() { install -T -m 755 "$1" "$2" && is_command "$2"; }
+
+# This script's own file, when it runs from one (sudo bash cashpilot-vm ...).
+# Fails otherwise: run from a pipe or a string, $0 names the shell (bash), and
+# a file of that name in the working folder is anyone's. The file must be the
+# one bash reads this script from, and carry this script's marker.
+self_file() {
+  local self src
+  self=$(readlink -f "$0" 2>/dev/null) && [ -f "$self" ] || return 1
+  src=$(readlink -f "${BASH_SOURCE[-1]}" 2>/dev/null) && [ "$src" = "$self" ] || return 1
+  grep -q '^readonly CPVM_VERSION=' "$self" 2>/dev/null || return 1
+  echo "$self"
 }
 
 check_resources() {
@@ -3587,6 +4380,45 @@ write_conf() {
   done
 }
 
+# Server/Desktop install publish transition: validate and place $BIN BEFORE
+# committing $CONF, so an invalid $BIN (such as a directory there) never leaves
+# a published $CONF that blocks retries.
+_IP_SELF="" _IP_CONF_STAGE="" _IP_ERR=""
+_install_publish_prepare() {
+  _IP_SELF="" _IP_CONF_STAGE="" _IP_ERR=""
+  if ! is_desktop; then
+    if ! _IP_SELF=$(self_file); then
+      _IP_ERR="run this script from its file (sudo bash cashpilot-vm install ...), not from a pipe"
+      return 1
+    fi
+    if [ -d "$BIN" ] && [ ! -L "$BIN" ]; then
+      _IP_ERR="could not write $BIN, which the guest's units run"
+      return 1
+    fi
+  fi
+  _IP_CONF_STAGE=$(CPVM_HOME=$STATE write_conf | state_stage "$CONF") || {
+    _IP_ERR="could not stage $CONF"
+    return 1
+  }
+}
+_install_publish_commit() {
+  if ! is_desktop; then
+    if ! put_command "$_IP_SELF" "$BIN"; then
+      _IP_ERR="could not write $BIN, which the guest's units run"
+      return 1
+    fi
+  fi
+  if ! state_commit "$_IP_CONF_STAGE" "$CONF"; then
+    _IP_ERR="could not write $CONF"
+    return 1
+  fi
+  _IP_CONF_STAGE=""
+}
+_install_publish_rollback() {
+  [ -z "$_IP_CONF_STAGE" ] || rm -f "$_IP_CONF_STAGE" 2>/dev/null || true
+  _IP_CONF_STAGE=""
+}
+
 cmd_install() {
   local UI_URL="" HOST_WORKER="" WORKER_URL="" REF="main" VM_RAM_MB=2048 VM_CPUS=2 VM_DISK_GB=20 HOST_PORT="" yes=0
   local desktop=0 owner="" owner_given=0 net_given=0 server_only=()
@@ -3634,6 +4466,9 @@ cmd_install() {
   [[ "$NET_BASE" =~ ^10\.([0-9]{1,3})\.([0-9]{1,2})$ ]] && [ "${BASH_REMATCH[1]}" -le 255 ] && [ "${BASH_REMATCH[2]}" -lt 63 ] ||
     die "--net must be 10.x.y with y below 63 (the guest's Docker networks use 10.x.63.0 and up)"
   derive_net
+  # Before preflight: its message for a folder that blocks the install names
+  # this script's file, and an install copies it to $BIN.
+  self_file >/dev/null || die "run this script from its file (sudo bash cashpilot-vm install ...), not from a pipe"
   preflight
   if is_desktop; then
     HOST_WORKER=desktop
@@ -3714,7 +4549,7 @@ EOF
   local api_key
   if is_desktop; then
     # From here on Undo works. Root makes the worker's key, so none is asked for.
-    install_lock || die "another install or a remove is still running; nothing was changed"
+    install_lock || die "another install, a remove or a Start is still running; nothing was changed"
     install_absent
     desktop_persist_first
     api_key=$(desktop_make_key)
@@ -3795,13 +4630,8 @@ EOF
       chcon -R -t virt_image_t "$STATE" 2>/dev/null || true
     fi
   fi
-  CPVM_HOME=$STATE write_conf >"$CONF"
-  if ! is_desktop; then
-    local self
-    self=$(readlink -f "$0")
-    grep -q '^readonly CPVM_VERSION=' "$self" 2>/dev/null || die "run this script from its file (sudo bash cashpilot-vm install ...), not from a pipe"
-    install -m 755 "$self" "$BIN"
-  fi
+  state_transition _install_publish_prepare _install_publish_commit "" _install_publish_rollback ||
+    die "${_IP_ERR:-could not publish install configuration}"
   svc_install
   if is_desktop; then
     # The guest's path out is checked before it ever boots.
@@ -3879,9 +4709,31 @@ verify_lock() {
 # The EXIT trap of an install that stops before the first boot is over.
 install_failed() {
   [ -f "$STATE/seed.img" ] || return 0
-  if is_unraid; then desired_set_locked down || true; guest_stop; else systemctl stop cashpilot-vm.service >/dev/null 2>&1 || guest_stop; fi
-  rm -f "$STATE/seed.img"
-  say "The guest is stopped, and its first-boot disk, which held the fleet key, is deleted."
+  local stop_rc=0 seed_rm_rc=0
+  # Delete the first-boot disk (plaintext fleet key) first so a signal during a
+  # slow guest shutdown can never leave it on disk; QEMU keeps its open handle.
+  rm -f "$STATE/seed.img" 2>/dev/null || seed_rm_rc=$?
+  [ ! -e "$STATE/seed.img" ] || seed_rm_rc=1
+  if is_unraid; then
+    desired_set_locked down || true
+    guest_stop || stop_rc=$?
+  elif ! systemctl stop cashpilot-vm.service >/dev/null 2>&1; then
+    guest_stop || stop_rc=$?
+  fi
+  if [ "$stop_rc" = 0 ] && [ "$seed_rm_rc" = 0 ]; then
+    say "The guest is stopped, and its first-boot disk, which held the fleet key, is deleted."
+  else
+    if [ "$stop_rc" = 0 ]; then
+      say "The guest is stopped."
+    else
+      warn "The guest could not be confirmed stopped (exit $stop_rc)."
+    fi
+    if [ "$seed_rm_rc" = 0 ]; then
+      say "Its first-boot disk, which held the fleet key, is deleted."
+    else
+      warn "Its first-boot disk ($STATE/seed.img), which holds the fleet key, could not be deleted; remove it manually."
+    fi
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -4205,6 +5057,17 @@ red_rule_gone() {
   ! grep -q cpvm:red-test <<<"$out"
 }
 
+# EXIT cleanup for a red self-test: cut the guest first so an error never
+# leaves the test policy exposed, tolerate hold unlink failures under set -e,
+# and run guard_pass as the verified hold owner so an undeletable hold cannot
+# cause repair to skip.
+_red_cleanup() {
+  nsx ip link set "$TAP" down 2>/dev/null || true
+  link_cut 2>/dev/null || true
+  rm -f "$RUN_DIR/hold" 2>/dev/null || true
+  _RED_REPAIR_OWNER=1 guard_pass >/dev/null 2>&1 || true
+}
+
 cmd_verify() {
   local json=0 red=0
   while [ $# -gt 0 ]; do
@@ -4233,7 +5096,7 @@ cmd_verify() {
     # And no proof probes the open fence: one that runs now ends first.
     proof_lock_verify
     echo "$$ $(date +%s)" >"$RUN_DIR/hold"
-    trap 'rm -f "$RUN_DIR/hold"; guard_pass >/dev/null || true' EXIT
+    trap '_red_cleanup' EXIT
     # Opening the fence is a change of it: under the fence lock, let go once
     # it is open, so a network change can still cut the guest during the probes.
     link_lock || die "the fence lock could not be taken; nothing was opened"
@@ -4271,19 +5134,23 @@ cmd_verify() {
       say "RED FAILED: with the fence open ${SELFTEST_ANSWERED:-0} of the ${SELFTEST_LIVE:-0} targets with a live control answered the guest, so these probes cannot tell."
       red_failed=1
     fi
-    rm -f "$RUN_DIR/hold"
+    rm -f "$RUN_DIR/hold" 2>/dev/null || true
     # The repair runs under the lock this run holds. A pass that could not
     # write the fence checked nothing.
-    if ! guard_pass >/dev/null; then
+    if ! _RED_REPAIR_OWNER=1 guard_pass >/dev/null; then
+      nsx ip link set "$TAP" down 2>/dev/null || true
+      link_cut 2>/dev/null || true
       trap - EXIT
-      die "the guard could not check the fence after the red run; it writes it back within a minute (see: cashpilot-vm status)"
+      die "the guard could not check the fence after the red run; the guest is cut off and the guard writes it back within a minute (see: cashpilot-vm status)"
     fi
     trap - EXIT
     local live
     if ! live=$(ns_fingerprint) || ! fp_same "$live" "$(cat "$STATE/fence.golden" 2>/dev/null)" ||
       ! red_rule_gone -S CPVM-IN || ! tap_up ||
       { is_desktop && { ! red_rule_gone -S CPVM-FWD || ! red_rule_gone -t nat -S CPVM-POST; }; }; then
-      die "the fence is not back after the red run; the guard writes it back within a minute (see: cashpilot-vm status)"
+      nsx ip link set "$TAP" down 2>/dev/null || true
+      link_cut 2>/dev/null || true
+      die "the fence is not back after the red run; the guest is cut off and the guard writes it back within a minute (see: cashpilot-vm status)"
     fi
     say "Fence written back by the guard (exact match). GREEN run:"
     if [ "$json" = 1 ]; then exec 1>&3 3>&-; fi
@@ -4327,16 +5194,21 @@ cmd_verify() {
 # ---------------------------------------------------------------------------
 
 cmd_status() {
-  local json=0 pid rss="" disk="" fence="unknown" guest=stopped
+  local json=0 pid="" grc=0 rss="" disk="" fence="unknown" guest=stopped
   [ "${1:-}" = --json ] && json=1
   if ! load_conf; then
     if [ "$json" = 1 ]; then echo '{"installed": false}'; else say "No Secure VM is installed on this computer."; fi
     return 0
   fi
-  if pid=$(guest_pid); then
-    guest=running
-    rss=$(awk '/^VmRSS:/ {print int($2 / 1024)}' "/proc/$pid/status")
-  fi
+  pid=$(guest_pid) || grc=$?
+  case "$grc" in
+    0)
+      guest=running
+      rss=$(awk '/^VmRSS:/ {print int($2 / 1024)}' "/proc/$pid/status" 2>/dev/null) || rss=""
+      ;;
+    1) guest=stopped ;;
+    *) guest=unknown ;;
+  esac
   disk=$(du -sm "$STATE" 2>/dev/null | awk '{print $1}')
   [ -f "$RUN_DIR/fence.json" ] && fence=$(sed -E 's/.*"state": "([^"]*)".*/\1/' "$RUN_DIR/fence.json")
   if [ "$json" = 1 ]; then
@@ -4366,22 +5238,61 @@ cmd_status() {
 # lock too. The cut is never behind a wait: the link goes down first, and the
 # wait for the guest's shutdown (its ssh can take a minute) is outside the
 # lock, and ends early once a Start took the marker back. Stop succeeds only
-# once systemd reads the unit inactive (or failed: the unit's KillMode is
-# control-group, so its stop leaves no process of it), or a
-# Start took the marker back; a state it cannot read, or one still stopping
-# at the deadline, fails it.
-desktop_stop() {
-  local rc=0 i state=""
-  nsx ip link set "$TAP" down 2>/dev/null || true
-  link_lock 120 || rc=1
+# once systemd reads the unit inactive or failed and no process of it can be
+# left, or a Start took the marker back; a state it cannot read, or one still
+# stopping at the deadline, fails it. Whatever the unit's KillMode, only a
+# guest found gone counts: a drop-in can set process or none, and even with
+# control-group a QEMU stuck in I/O past the stop timeout outlives the
+# SIGKILL that ends the unit as failed.
+_DS_TARGET="" _DS_STAGE="" _DS_CUT_RC=0 _DS_UNIT_RC=0
+_desktop_stop_prepare() {
+  _DS_TARGET="" _DS_STAGE="" _DS_CUT_RC=0 _DS_UNIT_RC=0
   # A disk that takes no marker: under /run, so the guard keeps the link
   # down while the unit stops; the unit is disabled, so it stays down at boot.
-  if ! { : >"$STATE/stopped"; } 2>/dev/null; then
+  if [ -L "$STATE/stopped" ] || ! _DS_STAGE=$(printf '' | state_stage "$STATE/stopped"); then
     warn "Stop's marker could not be written to $STATE; it is held under $RUN_DIR until the next boot"
-    { mkdir -p "$RUN_DIR" && : >"$RUN_DIR/stopped"; } || rc=1
+    _DS_TARGET="$RUN_DIR/stopped"
+    _DS_STAGE=$(printf '' | state_stage "$RUN_DIR/stopped") || return 1
+  else
+    _DS_TARGET="$STATE/stopped"
   fi
-  link_cut || rc=1
-  systemctl disable -q --now --no-block cashpilot-vm.service || rc=1
+}
+_desktop_stop_commit() {
+  if ! state_commit --locked "$_DS_STAGE" "$_DS_TARGET"; then
+    _DS_STAGE=""
+    if [ "$_DS_TARGET" != "$RUN_DIR/stopped" ]; then
+      warn "Stop's marker could not be written to $STATE; it is held under $RUN_DIR until the next boot"
+      printf '' | state_write --locked "$RUN_DIR/stopped" || return 1
+    else
+      return 1
+    fi
+  else
+    _DS_STAGE=""
+  fi
+  link_cut || _DS_CUT_RC=1
+  systemctl disable -q --now --no-block cashpilot-vm.service || _DS_UNIT_RC=1
+  return 0
+}
+_desktop_stop_rollback() {
+  [ -z "$_DS_STAGE" ] || rm -f "$_DS_STAGE" 2>/dev/null || true
+  _DS_STAGE=""
+}
+
+desktop_stop() {
+  local rc=0 i state="" pids="" prc=0
+  nsx ip link set "$TAP" down 2>/dev/null || true
+  # Without the fence lock, the marker and the unit's stop are not written:
+  # a Start under the lock between them would be undone by a stop job that
+  # arrives after it. The link stays down until the next guard pass.
+  if ! link_lock 120; then
+    warn "the fence lock could not be taken, so nothing was recorded and the guest's link is down only until the next guard pass; try Stop again in a minute"
+    return 1
+  fi
+  if ! state_transition --locked _desktop_stop_prepare _desktop_stop_commit "" _desktop_stop_rollback; then
+    rc=1
+  fi
+  [ "$_DS_CUT_RC" = 0 ] || rc=1
+  [ "$_DS_UNIT_RC" = 0 ] || rc=1
   link_unlock
   for ((i = 0; i < 100; i++)); do
     stop_held || { state=superseded; break; }
@@ -4392,42 +5303,560 @@ desktop_stop() {
     esac
   done
   case "$state" in
-    inactive | failed | superseded) ;;
+    superseded) ;;
+    inactive | failed)
+      # Prove no guest QEMU remains: qemu.pid must not name a live or
+      # unreadable guest PID (guest_pid == 1), and guest_qemu_pids must read
+      # back empty. A Start that took the marker back meanwhile is no failed
+      # stop.
+      local exited_ok=1
+      prc=0; guest_pid >/dev/null 2>&1 || prc=$?
+      [ "$prc" = 1 ] || exited_ok=0
+      if [ "$exited_ok" = 1 ]; then
+        { pids=$(guest_qemu_pids) && [ -z "$pids" ]; } || exited_ok=0
+      fi
+      if [ "$exited_ok" != 1 ] && stop_held; then
+        warn "systemd reports the guest's unit stopped, but the guest's QEMU still runs or could not be read; its link stays down"
+        rc=1
+      fi
+      ;;
     *)
-      warn "systemd did not report the guest's unit stopped (${state:-no state read}); its link stays down"
-      rc=1
+      if stop_held; then
+        warn "systemd did not report the guest's unit stopped (${state:-no state read}); its link stays down"
+        rc=1
+      fi
       ;;
   esac
   write_status || rc=1
   return "$rc"
 }
 
-desktop_start() {
-  local rc=0
-  # No pass connects the guest without the watcher; once it counts, it starts
-  # one. Before the lock, which no wait on systemd is held under.
-  systemctl start cashpilot-vm-netwatch.service || rc=1
-  if link_lock 120; then
-    # Start also takes back the hold of a proof that found a leak: the guard
-    # proves the fence again once the guest is up. The leaking proof is of
-    # the current gen, so gen moves: the next pass proves at once, not 5
-    # minutes after the leak was found.
-    if leak_held; then
-      if gen_bump; then rm -f "$STATE/leak" "$RUN_DIR/leak"; else rc=1; fi
+# How long Start waits for a running proof. The proof unit's
+# TimeoutStartSec is 120 s (cashpilot-vm-proof.service, written by
+# svc_install); then systemd sends SIGTERM and, after the unit's stop timeout
+# (systemd's default of 90 s, the unit sets none), SIGKILL. A proof holds its
+# lock for 210 s at the most, and 20 s more is the margin. A verify holds it
+# as long as its probes run, which no unit caps.
+START_PROOF_WAIT=230
+# Optional explicit override (used by tests); when empty, start_guest_wait
+# derives 2 * RestartSec + START_GUEST_MARGIN from systemd's loaded effective
+# RestartUSec (including drop-ins), falling back to cashpilot-vm.service and
+# its drop-ins on disk, or units_write's template, so Start covers two
+# ExecStartPre gate retries plus margin.
+START_GUEST_WAIT=""
+_timespan_to_sec() {
+  local raw=${1:-}
+  [ -n "$raw" ] || return 1
+  case "$raw" in infinity | inf) return 1 ;; esac
+  awk -v s="$raw" '
+    BEGIN {
+      n = split(s, a, /[[:space:]]+/)
+      if (n == 0) exit 1
+      total = 0; seen = 0
+      for (i = 1; i <= n; i++) {
+        tok = a[i]
+        if (tok == "") continue
+        if (!match(tok, /^([0-9]+(\.[0-9]+)?)([a-zA-Z]*)$/)) exit 1
+        num = tok; sub(/[a-zA-Z]*$/, "", num)
+        unit = tok; sub(/^[0-9]+(\.[0-9]+)?/, "", unit)
+        if (unit == "" || unit == "s" || unit == "sec" || unit == "second" || unit == "seconds") mul = 1
+        else if (unit == "us" || unit == "usec") mul = 1e-6
+        else if (unit == "ms" || unit == "msec") mul = 1e-3
+        else if (unit == "m" || unit == "min" || unit == "minute" || unit == "minutes") mul = 60
+        else if (unit == "h" || unit == "hr" || unit == "hour" || unit == "hours") mul = 3600
+        else if (unit == "d" || unit == "day" || unit == "days") mul = 86400
+        else if (unit == "w" || unit == "week" || unit == "weeks") mul = 604800
+        else exit 1
+        total += (num + 0) * mul
+        seen = 1
+      }
+      if (!seen) exit 1
+      sec = int(total)
+      if (total > sec) sec++
+      print sec
+    }
+  '
+}
+_unit_timespan() {
+  local prop=$1 key=$2 def=$3
+  local sec="" load_state="" raw="" f val=""
+  load_state=$(systemctl show -p LoadState --value cashpilot-vm.service 2>/dev/null) || load_state=""
+  if [ "$load_state" = loaded ]; then
+    raw=$(systemctl show -p "$prop" --value cashpilot-vm.service 2>/dev/null) || raw=""
+    if [ -n "$raw" ]; then
+      sec=$(_timespan_to_sec "$raw") || sec=""
     fi
-    rm -f "$STATE/stopped" "$RUN_DIR/stopped"
-    systemctl enable -q --now --no-block cashpilot-vm.service || rc=1
-    link_unlock
-  else
-    rc=1
   fi
+  if [ -z "$sec" ]; then
+    raw=""
+    for f in "$UNIT_DIR/cashpilot-vm.service" "$UNIT_DIR/cashpilot-vm.service.d"/*.conf; do
+      [ -f "$f" ] || continue
+      val=$(sed -n "s/^[[:space:]]*${key}=\\(.*\\)$/\\1/p" "$f" 2>/dev/null | tail -n 1)
+      [ -n "$val" ] && raw=$val
+    done
+    if [ -n "$raw" ]; then
+      sec=$(_timespan_to_sec "$raw") || sec=""
+    fi
+  fi
+  if [ -z "$sec" ]; then
+    raw=$(declare -f units_write | sed -n "s/^[[:space:]]*${key}=\\(.*\\)$/\\1/p" | head -n 1)
+    if [ -n "$raw" ]; then
+      sec=$(_timespan_to_sec "$raw") || sec=""
+    fi
+  fi
+  echo "${sec:-$def}"
+}
+start_guest_wait() {
+  if [ -n "${START_GUEST_WAIT:-}" ]; then
+    echo "$START_GUEST_WAIT"
+    return 0
+  fi
+  local rsec
+  rsec=$(_unit_timespan RestartUSec RestartSec 20)
+  echo $((rsec * 2 + START_GUEST_MARGIN))
+}
+_start_stop_wait() {
+  local tsec
+  tsec=$(_unit_timespan TimeoutStopUSec TimeoutStopSec 90)
+  echo $((tsec + START_GUEST_MARGIN))
+}
+
+_ST_LEAK=0 _ST_HAD_STOP_STATE=0 _ST_HAD_STOP_RUN=0 _ST_REMOVED_STOPS=() _ST_FAIL="" _ST_ROLLBACK_OK=0
+_ST_PRIOR_ACTIVE="" _ST_PRIOR_UNIT_FILE="" _ST_PRIOR_WAS_STOPPED=0 _ST_NEED_STOP_VERIFY=0 _ST_UNIT_DISABLED=0
+_start_restore_stopped() {
+  local f rc=0
+  if [ "$_ST_HAD_STOP_STATE" = 1 ]; then
+    if ! { : >"$STATE/stopped"; } 2>/dev/null; then
+      if ! { mkdir -p "$RUN_DIR" && : >"$RUN_DIR/stopped"; } 2>/dev/null; then
+        rc=1
+      fi
+    fi
+  fi
+  if [ "$_ST_HAD_STOP_RUN" = 1 ]; then
+    if ! { mkdir -p "$RUN_DIR" && : >"$RUN_DIR/stopped"; } 2>/dev/null; then
+      rc=1
+    fi
+  fi
+  for f in "${_ST_REMOVED_STOPS[@]}"; do
+    if [ ! -e "$f" ]; then
+      { : >"$f"; } 2>/dev/null || rc=1
+    fi
+  done
+  return "$rc"
+}
+_start_guest_absent() {
+  local prc=0 pids=""
+  guest_pid >/dev/null 2>&1 || prc=$?
+  [ "$prc" = 1 ] || return 1
+  pids=$(guest_qemu_pids 2>/dev/null) || return 1
+  [ -z "$pids" ]
+}
+_start_rollback_unit() {
+  local rrc=0 want_stop=0 want_disable=0
+  _ST_ROLLBACK_OK=0 _ST_NEED_STOP_VERIFY=0 _ST_UNIT_DISABLED=0
+  [ "${1:-}" = --unlocked ] || link_lock_held || return 1
+  if stop_held; then return 1; fi
+  _start_restore_stopped || rrc=1
+  if [ "$_ST_HAD_STOP_STATE" = 1 ] || [ "$_ST_HAD_STOP_RUN" = 1 ]; then
+    want_stop=1
+    want_disable=1
+  else
+    [ "$_ST_PRIOR_WAS_STOPPED" = 1 ] && want_stop=1
+    [ "$_ST_PRIOR_UNIT_FILE" = disabled ] && want_disable=1
+  fi
+  if [ "$want_disable" = 1 ] && [ "$want_stop" = 1 ]; then
+    if systemctl disable -q --now --no-block cashpilot-vm.service >/dev/null 2>&1; then
+      _ST_UNIT_DISABLED=1
+    else
+      rrc=1
+    fi
+    _ST_NEED_STOP_VERIFY=1
+  elif [ "$want_disable" = 1 ]; then
+    if systemctl disable -q cashpilot-vm.service >/dev/null 2>&1; then
+      _ST_UNIT_DISABLED=1
+    else
+      rrc=1
+    fi
+  elif [ "$want_stop" = 1 ]; then
+    systemctl stop --no-block cashpilot-vm.service >/dev/null 2>&1 || rrc=1
+    _ST_NEED_STOP_VERIFY=1
+  fi
+  if [ "$rrc" = 0 ]; then
+    _ST_ROLLBACK_OK=1
+    return 0
+  fi
+  return 1
+}
+_start_verify_unit_stopped() {
+  local i wait_s state=""
+  wait_s=$(_start_stop_wait)
+  for ((i = 0; i < wait_s; i++)); do
+    state=$(systemctl show -p ActiveState --value cashpilot-vm.service 2>/dev/null) || state=""
+    case "$state" in
+      inactive | failed)
+        if ! guest_confirmed_running && _start_guest_absent; then
+          return 0
+        fi
+        sleep 1
+        ;;
+      *) sleep 1 ;;
+    esac
+  done
+  return 1
+}
+_start_rollback_fail_msg() {
+  local reason=$1 why=$2 stop_state hold_state unit_state
+  if [ "${#_ST_REMOVED_STOPS[@]}" -gt 0 ] || [ "$_ST_HAD_STOP_STATE" = 1 ] || [ "$_ST_HAD_STOP_RUN" = 1 ]; then
+    if stop_held; then
+      stop_state="the stop marker is back"
+    else
+      stop_state="the stop markers remain removed"
+    fi
+  else
+    stop_state="no stop markers were removed"
+  fi
+  if [ "$_ST_UNIT_DISABLED" = 1 ]; then
+    unit_state="cashpilot-vm.service was disabled (still stopping)"
+  else
+    unit_state="cashpilot-vm.service remains enabled"
+  fi
+  if leak_held; then
+    hold_state="the leak's hold is still held"
+  else
+    hold_state="no leak hold is held"
+  fi
+  printf '%s and rollback did not finish (%s): %s, %s, and %s; run "sudo %s stop" to stop the guest and put the stopped state back' \
+    "$reason" "$why" "$stop_state" "$unit_state" "$hold_state" "$BIN"
+}
+_start_finish_rollback() {
+  local reason=$1 leak=$2 rb_state=$3
+  if [ "$rb_state" = ok ] && [ "$_ST_NEED_STOP_VERIFY" = 1 ]; then
+    _start_verify_unit_stopped || rb_state=failed
+  fi
+  [ "$leak" = 0 ] || exec 7>&-
+  write_status || true
+  case "$rb_state" in
+    superseded)
+      warn "Start was superseded by Stop, so the guest stays stopped"
+      return 1 ;;
+    ok)
+      if [ "$leak" = 1 ]; then
+        die "$reason, so the prior state was restored and the leak's hold stays; try Start again in a minute"
+      fi
+      warn "$reason, so the prior state was restored"
+      return 1 ;;
+    *)
+      local msg
+      msg=$(_start_rollback_fail_msg "$reason" "rolling back the unit or stop markers failed")
+      if [ "$leak" = 1 ]; then die "$msg"; fi
+      warn "$msg"
+      return 1 ;;
+  esac
+}
+_start_submit_prepare() {
+  _ST_HAD_STOP_STATE=0 _ST_HAD_STOP_RUN=0 _ST_REMOVED_STOPS=() _ST_FAIL=""
+  _ST_PRIOR_ACTIVE="" _ST_PRIOR_UNIT_FILE="" _ST_PRIOR_WAS_STOPPED=0 _ST_NEED_STOP_VERIFY=0 _ST_UNIT_DISABLED=0
+  if [ "$_ST_LEAK" = 1 ] && is_desktop; then
+    if [ -d "$RUN_DIR/gen" ] && [ ! -L "$RUN_DIR/gen" ]; then
+      _ST_FAIL=unhold
+      return 1
+    fi
+  fi
+  if [ -e "$STATE/stopped" ] || [ -L "$STATE/stopped" ]; then _ST_HAD_STOP_STATE=1; fi
+  if [ -e "$RUN_DIR/stopped" ] || [ -L "$RUN_DIR/stopped" ]; then _ST_HAD_STOP_RUN=1; fi
+  _ST_PRIOR_ACTIVE=$(systemctl show -p ActiveState --value cashpilot-vm.service 2>/dev/null) || _ST_PRIOR_ACTIVE=""
+  _ST_PRIOR_UNIT_FILE=$(systemctl show -p UnitFileState --value cashpilot-vm.service 2>/dev/null) || _ST_PRIOR_UNIT_FILE=""
+  case "$_ST_PRIOR_ACTIVE" in
+    active | activating | reloading) _ST_PRIOR_WAS_STOPPED=0 ;;
+    inactive | failed | deactivating) _ST_PRIOR_WAS_STOPPED=1 ;;
+    *)
+      if [ "$_ST_HAD_STOP_STATE" = 1 ] || [ "$_ST_HAD_STOP_RUN" = 1 ]; then
+        _ST_PRIOR_WAS_STOPPED=1
+      elif _start_guest_absent; then
+        _ST_PRIOR_WAS_STOPPED=1
+      else
+        _ST_PRIOR_WAS_STOPPED=0
+      fi ;;
+  esac
+}
+_start_submit_commit() {
+  local f
+  for f in "$STATE/stopped" "$RUN_DIR/stopped"; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    if ! rm -f "$f" 2>/dev/null || [ -e "$f" ] || [ -L "$f" ]; then
+      _ST_FAIL="stop-marker"
+      return 1
+    fi
+    _ST_REMOVED_STOPS+=("$f")
+  done
+  if ! systemctl enable -q --now --no-block cashpilot-vm.service; then
+    _ST_FAIL=enable
+    return 1
+  fi
+}
+_start_submit_rollback() {
+  if link_lock_held; then
+    _start_restore_stopped
+  fi
+}
+_start_finalize_prepare() {
+  _ST_FAIL=""
+  if stop_held; then
+    _ST_FAIL=superseded
+    return 1
+  fi
+  if ! guest_confirmed_running; then
+    _ST_FAIL="not-running"
+    return 1
+  fi
+  if [ "$_ST_LEAK" = 0 ] && leak_held; then
+    _ST_FAIL="new-leak"
+    return 1
+  fi
+}
+_start_finalize_commit() {
+  if [ "$_ST_LEAK" = 1 ]; then
+    if ! leak_unhold; then
+      _ST_FAIL=unhold
+      return 1
+    fi
+  fi
+}
+_start_finalize_rollback() {
+  case "$_ST_FAIL" in
+    not-running | unhold) _start_rollback_unit ;;
+  esac
+}
+
+# Serialize Starts against install/remove (shared non-blocking flock on
+# $RUN_DIR.install.lock, taken first; the caller may already hold it shared) and against other Starts (exclusive
+# non-blocking flock on $RUN_DIR/start.lock). A crashed/SIGKILLed Start leaves
+# no stale lock; the next Start samples the live unit and marker state.
+# Lock order: install lock -> start.lock -> fd 9 -> fd 7 -> fd 8 ->
+# launch.lock (all waits are bounded). desktop_stop takes neither lock, so
+# Stop during Start still supersedes it.
+desktop_start() {
+  local install_fd="" start_fd="" rc=0
+  exec {install_fd}>"$RUN_DIR.install.lock" || {
+    warn "the install lock could not be opened"
+    return 1
+  }
+  if ! flock -n -s "$install_fd"; then
+    exec {install_fd}>&-
+    warn "an install or a remove is still running; nothing was changed. Run start again once it has ended"
+    return 1
+  fi
+  mkdir -p "$RUN_DIR" || {
+    exec {install_fd}>&-
+    warn "the start lock could not be opened"
+    return 1
+  }
+  exec {start_fd}>"$RUN_DIR/start.lock" || {
+    exec {install_fd}>&-
+    warn "the start lock could not be opened"
+    return 1
+  }
+  if ! flock -n "$start_fd"; then
+    exec {start_fd}>&-
+    exec {install_fd}>&-
+    warn "a Start is already running; wait for it to finish and try again"
+    return 1
+  fi
+  # Called plainly, not on the left of ||, so set -e still applies inside the
+  # body. Closing start_fd and install_fd for the function call moves both locks
+  # onto Bash's internal FD_CLOEXEC saved descriptors, so Start keeps the flocks
+  # in the same shell while no external child (sleep, systemctl, QEMU, etc.)
+  # inherits them.
+  _desktop_start_body {start_fd}>&- {install_fd}>&-
+  rc=$?
+  exec {start_fd}>&-
+  exec {install_fd}>&-
+  return "$rc"
+}
+
+_desktop_start_body() {
+  local rc=0 leak=0 i=0 started=0 superseded=0 wait_s=0
+  wait_s=$(start_guest_wait)
+  # Start also takes back the hold of a proof that found a leak: the guard
+  # proves the fence again once the guest is up. The leaking proof is of the
+  # current gen, so gen moves: the next pass proves at once, not 5 minutes
+  # after the leak was found.
+  #
+  # Never while a proof or verify runs: Start waits for the proof lock they
+  # hold to their end. The leak hold stays IN PLACE while the guest starts:
+  # Phase 1 (under the fence lock) clears Stop markers and submits the unit
+  # start job without touching the leak hold; Phase 2 waits OUTSIDE the fence
+  # lock for confirmed QEMU liveness; Phase 3 re-takes the fence lock, rechecks
+  # that Stop did not supersede Start and QEMU is confirmed running, and only
+  # then commits gen_bump and releases the leak hold (via leak_unhold). Any
+  # failure retains the leak hold and restores the prior stopped state.
+  if leak_held; then
+    leak=1
+    mkdir -p "$RUN_DIR"
+    exec 7>"$RUN_DIR/proof.lock"
+    flock -w "$START_PROOF_WAIT" 7 ||
+      die "a proof or verify still runs after $START_PROOF_WAIT s, so nothing was changed and the leak's hold stays; try Start again in a minute"
+  fi
+  if ! link_lock 120; then
+    [ "$leak" = 0 ] || exec 7>&-
+    [ "$leak" = 0 ] ||
+      die "the fence lock could not be taken, so nothing was changed and the leak's hold stays; try Start again in a minute"
+    return 1
+  fi
+  # If a leak hold appeared while waiting for the fence lock, acquire the proof
+  # lock first so lock order (fd 7 -> fd 8) is always preserved.
+  if [ "$leak" = 0 ] && leak_held; then
+    link_unlock
+    leak=1
+    mkdir -p "$RUN_DIR"
+    exec 7>"$RUN_DIR/proof.lock"
+    flock -w "$START_PROOF_WAIT" 7 ||
+      die "a proof or verify still runs after $START_PROOF_WAIT s, so nothing was changed and the leak's hold stays; try Start again in a minute"
+    if ! link_lock 120; then
+      exec 7>&-
+      die "the fence lock could not be taken, so nothing was changed and the leak's hold stays; try Start again in a minute"
+    fi
+  fi
+
+  _ST_LEAK=$leak
+  if ! state_transition --locked _start_submit_prepare _start_submit_commit "" _start_submit_rollback; then
+    link_unlock
+    [ "$leak" = 0 ] || exec 7>&-
+    if [ "$leak" = 1 ]; then
+      die "the leak's hold could not be taken back, so nothing was changed and it stays; try Start again in a minute"
+    fi
+    return 1
+  fi
+  link_unlock
+
+  # Phase 2: wait outside the fence lock for confirmed QEMU liveness.
+  for ((i = 0; i < wait_s; i++)); do
+    if stop_held; then superseded=1; break; fi
+    if guest_confirmed_running; then started=1; break; fi
+    sleep 1
+  done
+  if [ "$started" = 0 ] && [ "$superseded" = 0 ]; then
+    if stop_held; then superseded=1
+    elif guest_confirmed_running; then started=1
+    fi
+  fi
+
+  if [ "$superseded" = 1 ]; then
+    [ "$leak" = 0 ] || exec 7>&-
+    warn "Start was superseded by Stop, so the guest stays stopped"
+    return 1
+  fi
+
+  if [ "$started" = 0 ]; then
+    local rb_state=failed
+    if link_lock 120; then
+      if stop_held; then
+        rb_state=superseded
+      elif _start_rollback_unit; then
+        rb_state=ok
+      fi
+      link_unlock
+    elif stop_held; then
+      rb_state=superseded
+    elif _start_rollback_unit --unlocked; then
+      rb_state=ok
+    fi
+    _start_finish_rollback "the guest did not start" "$leak" "$rb_state" || return 1
+  fi
+
+  # Phase 3: re-take the fence lock, recheck Start preconditions and confirmed
+  # QEMU liveness, then commit gen_bump and release the leak hold.
+  if ! link_lock 120; then
+    local rb_state=failed
+    if stop_held; then
+      rb_state=superseded
+    elif _start_rollback_unit --unlocked; then
+      rb_state=ok
+    fi
+    _start_finish_rollback "the fence lock could not be taken" "$leak" "$rb_state" || return 1
+  fi
+  _ST_ROLLBACK_OK=0 _ST_NEED_STOP_VERIFY=0
+  if ! state_transition --locked _start_finalize_prepare _start_finalize_commit "" _start_finalize_rollback; then
+    local why=$_ST_FAIL rb_ok=$_ST_ROLLBACK_OK need_v=$_ST_NEED_STOP_VERIFY
+    link_unlock
+    if [ "$rb_ok" = 1 ] && [ "$need_v" = 1 ]; then
+      _start_verify_unit_stopped || rb_ok=0
+    fi
+    [ "$leak" = 0 ] || exec 7>&-
+    write_status || true
+    case "$why" in
+      unhold)
+        if [ "$rb_ok" = 1 ]; then
+          die "the leak's hold could not be taken back, so the prior state was restored and the leak's hold stays; try Start again in a minute"
+        fi
+        die "$(_start_rollback_fail_msg "the leak's hold could not be taken back" "rolling back the unit or stop markers failed")" ;;
+      not-running)
+        if [ "$rb_ok" = 1 ]; then
+          if [ "$leak" = 1 ]; then
+            die "the guest did not stay running, so the prior state was restored and the leak's hold stays; try Start again in a minute"
+          fi
+          warn "the guest did not stay running, so the prior state was restored"
+          return 1
+        fi
+        local msg
+        msg=$(_start_rollback_fail_msg "the guest did not stay running" "rolling back the unit or stop markers failed")
+        if [ "$leak" = 1 ]; then die "$msg"; fi
+        warn "$msg"
+        return 1 ;;
+      superseded)
+        warn "Start was superseded by Stop, so the guest stays stopped"
+        return 1 ;;
+      new-leak)
+        die "a leak hold appeared while the guest started, so it stays; try Start again in a minute" ;;
+      *)
+        if [ "$leak" = 1 ]; then
+          die "the fence lock was lost, so the leak's hold stays; try Start again in a minute"
+        fi
+        return 1 ;;
+    esac
+  fi
+  link_unlock
+  [ "$leak" = 0 ] || exec 7>&-
+
+  # No pass connects the guest without the watcher; once it counts, it starts
+  # one. After the locks: no wait on systemd is held under them.
+  local nw_rc=0
+  systemctl start cashpilot-vm-netwatch.service || nw_rc=$?
   guard_pass || rc=1
   write_status || rc=1
+  if [ "$nw_rc" != 0 ]; then
+    warn "the guest started (and any leak hold was cleared), but Start could not confirm cashpilot-vm-netwatch.service started"
+    rc=1
+  fi
   return "$rc"
 }
 
 # 1 when remove read a Desktop ledger that says host firewall setup never started.
 HOST_FW_NEVER_STARTED=0
+# Every PID the guest's PID file named while remove ran: QEMU's own record
+# of the guest, kept apart from the process list. Read before anything
+# stops, again once the units and the guest stopped (a QEMU that started
+# again, or wrote its file late), and once more before the file goes.
+QEMU_PF=""
+qemu_pf_note() {
+  local pid=""
+  pid=$(cat "$RUN_DIR/qemu.pid" 2>/dev/null) || return 0
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 0
+  [[ " $QEMU_PF " == *" $pid "* ]] || QEMU_PF+="${QEMU_PF:+ }$pid"
+}
+# A QEMU any of those PIDs named still runs: its PID is there, its command
+# line names the guest, and guest_qemu_proc takes it for the guest's QEMU,
+# as guest_qemu_pids does. A PID reused by anything else (an admin's
+# `watch pgrep -af process=cashpilot-vm`) is not the guest. A PID that is
+# there but cannot be read counts as the guest; a zombie does not.
+pidfile_guest_left() {
+  local pid is
+  for pid in $QEMU_PF; do
+    is=0; guest_pidfile_proc "$pid" || is=$?
+    [ "$is" = 1 ] || return 0
+  done
+  return 1
+}
 leftovers() {
   local left=() u units=(cashpilot-vm.service cashpilot-vm-net.service cashpilot-vm-guard.service cashpilot-vm-guard.timer cashpilot-vm-proof.service)
   is_desktop && units+=(cashpilot-vm-netwatch.service)
@@ -4457,14 +5886,18 @@ leftovers() {
   if ! is_desktop; then [ -e "$BIN" ] && left+=("file $BIN"); fi
   is_desktop && [ -e "$NETNS_ETC/$NS" ] && left+=("folder $NETNS_ETC/$NS")
   [ -e "$RUN_DIR" ] && left+=("folder $RUN_DIR")
-  # pgrep: 1 is no match; 2 or more is a list that could not be read.
-  local prc=0
-  guest_pgrep >/dev/null 2>&1 || prc=$?
-  case "$prc" in
-    0) left+=("a running guest") ;;
-    1) ;;
-    *) left+=("the guest's processes (they could not be read)") ;;
-  esac
+  # Only a QEMU counts: an admin's `pgrep -af process=cashpilot-vm` carries
+  # the guest's name too.
+  local gpids
+  if ! gpids=$(guest_qemu_pids 2>/dev/null); then
+    if pgrep_and_proc_unavailable; then
+      left+=("the guest's processes (they could not be read: install procps or check $PROC_DIR)")
+    else
+      left+=("the guest's processes (they could not be read)")
+    fi
+  elif [ -n "$gpids" ] || pidfile_guest_left; then
+    left+=("a running guest")
+  fi
   # Desktop mode leaves a user or a trusted-zone entry that was there before
   # the install: its ledger says what was its own.
   if id "$SVC_USER" >/dev/null 2>&1; then
@@ -4526,19 +5959,131 @@ desktop_kept() {
 # Desktop mode: {removed, kept, left} to $STATUS_DIR/remove.json, which stays
 # until the next boot, and to fd 3 with --json.
 desktop_remove_result() {
-  local json=$1 removed kept="" line out tmp left=()
+  local json=$1 removed kept="" line out left=()
   shift
   while IFS= read -r line; do [ -n "$line" ] && left+=("$line"); done <<<"$LEFT"
   while IFS= read -r line; do [ -n "$line" ] && kept+="${kept:+, }$line"; done < <(desktop_kept)
   removed=$(json_list "${REMOVED[@]}")
   out=$(printf '{"removed": %s, "kept": [%s], "left": %s}' "$removed" "$kept" "$(json_list "${left[@]}")")
-  if mkdir -p "$STATUS_DIR" && chmod 0755 "$STATUS_DIR" && tmp=$(mktemp "$STATUS_DIR/.remove.XXXXXX"); then
-    if ! printf '%s\n' "$out" >"$tmp" || ! chmod 0644 "$tmp" || ! mv -f "$tmp" "$STATUS_DIR/remove.json"; then
-      rm -f "$tmp"
-      warn "could not write $STATUS_DIR/remove.json"
-    fi
+  if ! { mkdir -p "$STATUS_DIR" && chmod 0755 "$STATUS_DIR" && printf '%s\n' "$out" | state_write "$STATUS_DIR/remove.json" 0644; }; then
+    warn "could not write $STATUS_DIR/remove.json"
   fi
   if [ "$json" = 1 ]; then printf '%s\n' "$out" >&3; fi
+}
+
+# Desktop mode: the entry points of the next Undo, the last thing remove
+# takes. Uses state_transition (Prepare -> Commit -> Release):
+#   Prepare: backs up $WRAPPER to $WRAPPER.keep (exact path cp -pT), or
+#            adopts a retained $WRAPPER.keep from a prior failed restore.
+#            A failed backup stops before touching $DESKTOP_DIR, $WRAPPER or $BIN.
+#   Commit:  removes $DESKTOP_DIR, then $WRAPPER, then $BIN. If $BIN stays after
+#            $WRAPPER was removed, restores $WRAPPER from $WRAPPER.keep (mv -fT).
+#            If restoration fails, RETAINS and reports $WRAPPER.keep instead of
+#            deleting it, so the next retry can recover it or finish removal.
+#   Release: deletes $WRAPPER.keep ONLY once BOTH $WRAPPER and $BIN are gone
+#            (or when $WRAPPER never left and we freshly created the backup).
+# When anything stays, recreates $DESKTOP_DIR so Undo can run again.
+# What stays is in ENTRY_LEFT, one per line; fails when anything stays.
+ENTRY_LEFT=""
+_EP_HAD_W=0 _EP_HAD_B=0 _EP_HAD_KEEP=0 _EP_CREATED_KEEP=0 _EP_KEEP=""
+_ep_remove_prepare() {
+  local f
+  _EP_HAD_W=0 _EP_HAD_B=0 _EP_HAD_KEEP=0 _EP_CREATED_KEEP=0
+  _EP_KEEP="$WRAPPER.keep"
+  ENTRY_LEFT=""
+  rm -f "$WRAPPER.new" 2>/dev/null || true
+  if [ -e "$WRAPPER" ]; then _EP_HAD_W=1; fi
+  if [ -e "$BIN" ]; then _EP_HAD_B=1; fi
+  if [ -f "$_EP_KEEP" ] && [ ! -L "$_EP_KEEP" ]; then _EP_HAD_KEEP=1; fi
+  if [ "$_EP_HAD_W" = 1 ]; then
+    # Remove any stale regular backup before taking a fresh copy; a directory
+    # at $_EP_KEEP stays so cp -pT refuses it.
+    if [ "$_EP_HAD_KEEP" = 1 ]; then rm -f "$_EP_KEEP" 2>/dev/null || true; fi
+    if ! cp -pT "$WRAPPER" "$_EP_KEEP" 2>/dev/null; then
+      warn "no copy of $WRAPPER could be made to put back, so the commands of the next Undo stay as they are"
+      [ ! -e "$DESKTOP_DIR" ] || ENTRY_LEFT="folder $DESKTOP_DIR"
+      for f in "$WRAPPER" "$BIN"; do
+        [ ! -e "$f" ] || ENTRY_LEFT+="${ENTRY_LEFT:+$'\n'}file $f"
+      done
+      return 1
+    fi
+    _EP_CREATED_KEEP=1
+  fi
+  return 0
+}
+_ep_remove_commit() {
+  if ! rm -rf "$DESKTOP_DIR" 2>/dev/null || [ -e "$DESKTOP_DIR" ]; then
+    ENTRY_LEFT="folder $DESKTOP_DIR"
+    if [ "$_EP_HAD_W" = 0 ] && [ "$_EP_HAD_KEEP" = 1 ] && [ -f "$_EP_KEEP" ]; then
+      if ! mv -fT "$_EP_KEEP" "$WRAPPER" 2>/dev/null; then
+        ENTRY_LEFT+=$'\n'"file $_EP_KEEP"
+      fi
+    fi
+    return 1
+  fi
+  REMOVED+=("folder $DESKTOP_DIR")
+  if [ -e "$WRAPPER" ]; then
+    rm -f "$WRAPPER" 2>/dev/null || true
+  fi
+  if [ ! -e "$WRAPPER" ]; then
+    if [ -e "$BIN" ]; then
+      rm -f "$BIN" 2>/dev/null || true
+    fi
+    if [ -e "$BIN" ] && { [ "$_EP_HAD_W" = 1 ] || [ "$_EP_HAD_KEEP" = 1 ]; } && [ -f "$_EP_KEEP" ]; then
+      if ! mv -fT "$_EP_KEEP" "$WRAPPER" 2>/dev/null; then
+        warn "$BIN could not be deleted, and the wrapper could not be put back beside it; backup kept at $_EP_KEEP"
+      fi
+    fi
+  fi
+  return 0
+}
+_ep_remove_release() {
+  local f
+  # Release the backup ONLY when both $WRAPPER and $BIN are confirmed gone,
+  # OR when $WRAPPER is still in place and we freshly created the backup.
+  # Never delete a backup when $WRAPPER is missing and $BIN still exists!
+  if [ ! -e "$WRAPPER" ] && [ ! -e "$BIN" ]; then
+    if [ -e "$_EP_KEEP" ] || [ -L "$_EP_KEEP" ]; then
+      if rm -f "$_EP_KEEP" 2>/dev/null && [ ! -e "$_EP_KEEP" ] && [ ! -L "$_EP_KEEP" ]; then
+        if [ "$_EP_HAD_W" = 0 ] && [ "$_EP_HAD_KEEP" = 1 ]; then
+          REMOVED+=("file $_EP_KEEP")
+        fi
+      else
+        warn "could not delete backup $_EP_KEEP"
+      fi
+    fi
+  elif [ -e "$WRAPPER" ] && [ "$_EP_CREATED_KEEP" = 1 ]; then
+    rm -f "$_EP_KEEP" 2>/dev/null || true
+  fi
+  for f in "$WRAPPER" "$BIN"; do
+    if [ -e "$f" ]; then
+      ENTRY_LEFT+="${ENTRY_LEFT:+$'\n'}file $f"
+    elif { [ "$f" = "$WRAPPER" ] && [ "$_EP_HAD_W" = 1 ]; } || { [ "$f" = "$BIN" ] && [ "$_EP_HAD_B" = 1 ]; }; then
+      REMOVED+=("file $f")
+    fi
+  done
+  if [ -e "$_EP_KEEP" ] && [ ! -d "$_EP_KEEP" ]; then
+    ENTRY_LEFT+="${ENTRY_LEFT:+$'\n'}file $_EP_KEEP"
+  fi
+  if [ -n "$ENTRY_LEFT" ]; then
+    if mkdir -m 0755 "$DESKTOP_DIR" 2>/dev/null; then
+      local r back=()
+      for r in "${REMOVED[@]}"; do [ "$r" = "folder $DESKTOP_DIR" ] || back+=("$r"); done
+      REMOVED=("${back[@]}")
+      ENTRY_LEFT="folder $DESKTOP_DIR"$'\n'"$ENTRY_LEFT"
+    else
+      warn "$DESKTOP_DIR could not be made again, so Desktop cannot run Undo for what stays; run: sudo $BIN remove"
+    fi
+  fi
+  [ -z "$ENTRY_LEFT" ]
+}
+_ep_remove_rollback() {
+  if [ "$_EP_CREATED_KEEP" = 1 ] && [ -e "$WRAPPER" ]; then
+    rm -f "$_EP_KEEP" 2>/dev/null || true
+  fi
+}
+desktop_entry_points_remove() {
+  state_transition _ep_remove_prepare _ep_remove_commit _ep_remove_release _ep_remove_rollback
 }
 
 cmd_remove() {
@@ -4550,13 +6095,13 @@ cmd_remove() {
     esac
   done
   need_root
+  # With --json, stdout carries the result alone; every message goes to stderr.
+  if [ "$json" = 1 ]; then exec 3>&1 1>&2; fi
+  # Before anything is read: an install or a Start that is still running holds it.
+  install_lock || die "an install, another remove or a Start is still running; nothing was changed. Run remove again once it has ended"
   # A result Desktop finds from now on is this run's: an earlier run's goes
   # before anything here can stop.
   rm -f "$STATUS_DIR/remove.json"
-  # With --json, stdout carries the result alone; every message goes to stderr.
-  if [ "$json" = 1 ]; then exec 3>&1 1>&2; fi
-  # Before anything is read: an install that is still running holds it.
-  install_lock || die "an install is still running; nothing was changed. Run remove again once it has ended"
   local installed=0 have_ij=0 had_rules=0 had_fw=0 fw entry table chain hook
   REMOVED=() LEFT=""
   # A remove that stopped half way left its config as a marker, so this run
@@ -4580,6 +6125,9 @@ cmd_remove() {
       # be an install whose rules are still loaded.
       [ "$L_HOST_FW_STARTED" != false ] || HOST_FW_NEVER_STARTED=1
     fi
+    # An install that stopped before its first install.json names no network:
+    # the default one, as load_conf takes it.
+    NET_BASE=${NET_BASE:-10.213.0}
     derive_net
   fi
   if [ "$json" = 1 ] && [ "$installed" = 1 ] && ! is_desktop; then
@@ -4600,13 +6148,19 @@ cmd_remove() {
     # these three. One that is there but cannot be read may come from an
     # install that went much further: the whole remove below runs, and the
     # three stay unless nothing else is left.
-    rm -f "$WRAPPER" "$BIN"
-    rm -rf "$DESKTOP_DIR" "$RUN_DIR" "$RUN_DIR.lock"
-    REMOVED+=("file $WRAPPER" "file $BIN" "folder $DESKTOP_DIR")
+    rm -rf "$RUN_DIR" "$RUN_DIR.lock"
+    if ! desktop_entry_points_remove; then
+      LEFT=$ENTRY_LEFT
+      desktop_remove_result "$json"
+      say "Removed, but these are still here:"
+      printf '  %s\n' "$LEFT"
+      return 1
+    fi
     desktop_remove_result "$json"
     say "Removed the unfinished install's wrapper, script and folder."
     return 0
   fi
+  QEMU_PF=""; qemu_pf_note
   if is_desktop && [ "$have_ij" = 1 ]; then
     INSTALL_PHASE=removing
     write_install_json || warn "could not write $DESKTOP_DIR/install.json"
@@ -4641,39 +6195,54 @@ cmd_remove() {
   # stops (the guest's shutdown can wait on its ssh for minutes).
   nsx ip link set "$TAP" down 2>/dev/null || true
   if [ "$installed" = 1 ] || is_desktop; then
-    local u had_units=() still had_guest=0 pids
+    local u had_units=() still had_guest=0 pids stop_rc=0
     mapfile -t had_units < <(units_present)
     # Only a list that was read names a guest, or its absence.
-    if pids=$(guest_qemu_pids) && [ -n "$pids" ]; then had_guest=1; fi
+    if { pids=$(guest_qemu_pids) && [ -n "$pids" ]; } || pidfile_guest_left; then had_guest=1; fi
     ! is_unraid || desired_set_locked down 2>/dev/null || true
     svc_remove
-    guest_stop
+    guest_stop || stop_rc=$?
     still=$(units_present)
     for u in "${had_units[@]}"; do
       grep -qxF "$u" <<<"$still" || REMOVED+=("unit $u")
     done
-    if [ "$had_guest" = 1 ] && pids=$(guest_qemu_pids) && [ -z "$pids" ]; then REMOVED+=("the guest"); fi
+    qemu_pf_note
+    if [ "$had_guest" = 1 ] && [ "$stop_rc" = 0 ] && pids=$(guest_qemu_pids) && [ -z "$pids" ] && ! pidfile_guest_left; then REMOVED+=("the guest"); fi
   fi
   # Everything below also runs for a half-finished install. A guard pass stops
   # when the config is gone; the marker keeps the disk path until the disk goes.
-  if [ -f "$CONF" ]; then mv -f "$CONF" "$CONF.removing"; fi
-  pkill -f 'process=cashpilot-vm' 2>/dev/null || true
+  if [ -f "$CONF" ]; then mv -fT "$CONF" "$CONF.removing"; fi
+  # The guest's QEMU only: a command that merely names the guest (an
+  # admin's `watch pgrep -af process=cashpilot-vm`) is not the guest's.
+  local qpid
+  for qpid in $(guest_qemu_pids 2>/dev/null || true); do
+    if guest_qemu_proc "$qpid"; then kill "$qpid" 2>/dev/null || true; fi
+  done
+  for qpid in $QEMU_PF; do
+    if guest_pidfile_proc "$qpid"; then kill "$qpid" 2>/dev/null || true; fi
+  done
   [ -n "${NET_BASE:-}" ] || { NET_BASE=10.213.0; derive_net; }
   HOST_PORT=${HOST_PORT:-0}
   # The host's rules and the namespace go under the fence lock, after the
   # units that take it are gone.
   link_lock || die "the fence lock is still held after 30 s; run remove again to finish"
-  # The fence goes only under a proven cut, or with no guest left at all: a
-  # unit that would not stop and a kill that is still on its way leave a
-  # guest that may run on. Without either, nothing of the fence goes, and
-  # the commands of the next Undo stay.
-  local gpids=""
-  if ! gpids=$(guest_qemu_pids) || { [ -n "$gpids" ] && ! link_cut; }; then
+  # A QEMU that wrote its PID file while this waited for the lock counts below.
+  qemu_pf_note
+  # The fence goes only under a proven cut, or with no guest left at all, while
+  # the fence lock is still held: an unreadable process table, an unreadable
+  # PID, a lost lock, or a running guest that cannot be cut keeps the entire
+  # fence and Undo commands in place.
+  local gpids="" gpids_rc=0
+  if ! link_lock_held || ! { gpids=$(guest_qemu_pids) || gpids_rc=$?; [ "$gpids_rc" = 0 ]; } || { { [ -n "$gpids" ] || pidfile_guest_left; } && ! link_cut; } || ! link_lock_held; then
     link_unlock
     LEFT=$(leftovers)
     LEFT+="${LEFT:+$'\n'}the guest (it could not be cut off, so its fence stays)"
     if is_desktop; then desktop_remove_result "$json"; fi
-    say "The guest could not be cut off or stopped, so its fence stays in place. Run remove again."
+    if [ "$gpids_rc" != 0 ] && pgrep_and_proc_unavailable; then
+      say "The guest's processes could not be read (pgrep from procps is missing and $PROC_DIR could not be read), so its fence stays in place. Install procps and run remove again."
+    else
+      say "The guest could not be cut off or stopped, so its fence stays in place. Run remove again."
+    fi
     return 1
   fi
   # The report names only what was there to take out.
@@ -4711,6 +6280,7 @@ cmd_remove() {
   else
     say "Could not delete $STATE. Run \"sudo $BIN remove\" again once it can be written: it still knows where the disk is."
   fi
+  qemu_pf_note
   rm -rf "$RUN_DIR" "$RUN_DIR.lock"
   # The domains share's folder is the user's: install never makes it, so remove never takes it.
   if is_unraid; then unraid_remove; fi
@@ -4734,9 +6304,9 @@ cmd_remove() {
   # The gate in Desktop opens at removed: once the disk is gone and no guest
   # process is left. install.json keeps its id, network and ledger, so a
   # later run can still read them.
-  local prc=0
-  guest_pgrep >/dev/null 2>&1 || prc=$?
-  if is_desktop && [ "$have_ij" = 1 ] && [ "$disk_gone" = 1 ] && [ "$prc" = 1 ]; then
+  local guest_left=1 qpids
+  if qpids=$(guest_qemu_pids 2>/dev/null) && [ -z "$qpids" ] && ! pidfile_guest_left; then guest_left=0; fi
+  if is_desktop && [ "$have_ij" = 1 ] && [ "$disk_gone" = 1 ] && [ "$guest_left" = 0 ]; then
     INSTALL_PHASE=removed
     write_install_json || warn "could not write $DESKTOP_DIR/install.json"
   fi
@@ -4747,16 +6317,9 @@ cmd_remove() {
     # The entry points of the next Undo go last, and only with nothing left:
     # the ledger first, and the commands only once it is gone, so a folder
     # that will not go keeps a way to run Undo again.
-    if [ -z "$left" ]; then
-      if rm -rf "$DESKTOP_DIR" && [ ! -e "$DESKTOP_DIR" ]; then
-        REMOVED+=("folder $DESKTOP_DIR")
-        rm -f "$WRAPPER" "$BIN"
-        [ -e "$WRAPPER" ] || REMOVED+=("file $WRAPPER")
-        [ -e "$BIN" ] || REMOVED+=("file $BIN")
-      else
-        left="folder $DESKTOP_DIR"
-        LEFT=$left
-      fi
+    if [ -z "$left" ] && ! desktop_entry_points_remove; then
+      left=$ENTRY_LEFT
+      LEFT=$left
     fi
     desktop_remove_result "$json"
   fi
@@ -4770,6 +6333,18 @@ cmd_remove() {
 }
 
 # ---------------------------------------------------------------------------
+
+_net_down_prepare() { :; }
+_net_down_commit() { :; }
+_net_down_release() {
+  if [ -e "$RUN_DIR/halted" ] || [ -L "$RUN_DIR/halted" ]; then
+    if ! rm -f "$RUN_DIR/halted" 2>/dev/null || [ -e "$RUN_DIR/halted" ] || [ -L "$RUN_DIR/halted" ]; then
+      log "the guest's link is cut, but the older halt marker at $RUN_DIR/halted could not be removed"
+      return 1
+    fi
+    log "an older script had halted the guest: its marker is gone and the guest's link is cut, so no guard pass starts the guest's unit; to keep a guest that still runs down, run: cashpilot-vm stop"
+  fi
+}
 
 main() {
   local cmd=${1:-help}
@@ -4802,12 +6377,60 @@ main() {
       guard_pass || warn "the fence is not checked yet; the guest starts cut off and the guard tries again every 60 s"
       write_status || warn "the status for Desktop could not be written"
       ;;
-    net-down) need_root; load_conf || { link_down_unconfigured; exit 0; }; link_cut ;;
+    net-down)
+      need_root
+      load_conf || { link_down_unconfigured; exit 0; }
+      # The fence goes down. An older script's halt marker would have the
+      # next guard pass start the guest's unit, whose Wants= brings this net
+      # unit back up (legacy_adopt); a cut ends it, as a stop does. Under the
+      # cut's lock, held to the exit. A cut or lock loss leaves the marker.
+      # The log says only what this proves: a QEMU that still runs is not
+      # stopped here, and the guard may connect it again once its fence checks out.
+      link_cut || exit 1
+      state_transition --locked _net_down_prepare _net_down_commit _net_down_release || exit 1
+      ;;
     run) need_root; guest_run "$@" ;;
-    shutdown) need_root; load_conf || exit 0; guest_stop ;;
+    shutdown)
+      need_root; load_conf || exit 0
+      # When invoked by systemd's ExecStop=, exit 0 after logging a non-zero
+      # guest_stop result: systemd.service(5) Restart= treats an ExecStop=
+      # non-zero exit as a service failure, which would make Restart=on-failure
+      # restart a guest that had powered itself off cleanly. Direct CLI
+      # invocations keep guest_stop's exact exit code (0, 1, or 2).
+      local exec_stop=0 s_rc=0
+      if [ "${1:-}" = --exec-stop ]; then exec_stop=1; shift; fi
+      guest_stop || s_rc=$?
+      if [ "$exec_stop" = 1 ]; then
+        if [ "$s_rc" != 0 ]; then
+          log "ExecStop: guest_stop exited $s_rc (could not confirm QEMU exit); returning 0 so Restart=on-failure does not restart a guest that powered itself off"
+        fi
+        exit 0
+      fi
+      exit "$s_rc"
+      ;;
     start)
-      need_root; load_conf || die "not installed"
-      if is_desktop; then desktop_start; else svc_start; fi
+      need_root
+      # Shared install lock before load_conf, so the config is read while no
+      # install or remove runs. It is closed before svc_start and for
+      # desktop_start, so the guard and QEMU never hold it; desktop_start takes
+      # it again, shared, on its own fd, to stay whole for direct callers.
+      local start_install_fd=""
+      exec {start_install_fd}>"$RUN_DIR.install.lock" || die "the install lock could not be opened"
+      if ! flock -n -s "$start_install_fd"; then
+        exec {start_install_fd}>&-
+        die "an install or a remove is still running; nothing was changed. Run start again once it has ended"
+      fi
+      if ! load_conf; then
+        exec {start_install_fd}>&-
+        die "not installed"
+      fi
+      if is_desktop; then
+        desktop_start {start_install_fd}>&-
+        exec {start_install_fd}>&-
+      else
+        exec {start_install_fd}>&-
+        svc_start
+      fi
       ;;
     stop)
       need_root
@@ -4817,7 +6440,7 @@ main() {
       # the record: its stop leaves the unit inactive, and also ends a start
       # or a restart that is under way. The cut and the lock are held through
       # the shutdown: a guard pass meanwhile cannot raise the link.
-      local recorded=0 unit_stop_failed=0
+      local recorded=0 unit_stop_failed=0 cut_failed=0 stop_rc=0 qpids
       if is_unraid; then
         if link_lock 120 && desired_set down; then recorded=1; fi
       fi
@@ -4833,19 +6456,28 @@ main() {
         desktop_stop
       else
         nsx ip link set "$TAP" down 2>/dev/null || true
-        link_cut || true
+        link_cut || cut_failed=1
         is_unraid || systemctl stop cashpilot-vm.service >/dev/null 2>&1 || unit_stop_failed=1
-        guest_stop
+        guest_stop || stop_rc=$?
       fi
       link_unlock
       if is_unraid && [ "$recorded" = 0 ]; then
         die "the stop could not be recorded under the fence lock, so the guard may start the guest again; run cashpilot-vm stop again"
+      fi
+      # A cut that failed, and a guest's QEMU list that is not a clean
+      # empty one: guest_stop finds nothing to stop in a list it could not
+      # read, so the guest may still run.
+      if [ "$cut_failed" = 1 ] && ! { qpids=$(guest_qemu_pids) && [ -z "$qpids" ]; }; then
+        die "the guest could not be cut and is not known to be gone, so it may still run; run cashpilot-vm stop again"
       fi
       # A unit systemd could not stop may still restart the guest (a restart
       # it has pending). Only a unit systemd does not know has none.
       if [ "$unit_stop_failed" = 1 ] &&
         [ "$(systemctl show -p LoadState --value cashpilot-vm.service 2>/dev/null)" != not-found ]; then
         die "systemd could not stop the guest's unit, so it may start the guest again; run cashpilot-vm stop again"
+      fi
+      if [ "$stop_rc" != 0 ]; then
+        die "the guest could not be confirmed stopped (exit $stop_rc); run cashpilot-vm stop again"
       fi
       ;;
     unraid-boot) need_root; unraid_boot ;;

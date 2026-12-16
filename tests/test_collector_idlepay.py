@@ -7,6 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from app import credential_test
 from app.collectors import base, build_one
 
 SLUG = "idlepay"
@@ -14,7 +15,7 @@ CONTRACT = json.loads((Path(__file__).parent / "fixtures/collectors/idlepay.json
 CSRF = "csrf-value-123"
 
 
-def _dashboard(overview=None, *, login_status=200, overview_status=200, csrf=True):
+def _dashboard(overview=None, *, login_status=200, login_body=None, overview_status=200, csrf=True):
     """A handler that answers like app.idlepay.io: sign-in page, login, overview."""
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -26,7 +27,8 @@ def _dashboard(overview=None, *, login_status=200, overview_status=200, csrf=Tru
             if request.headers.get("X-CSRF-Token") != CSRF:
                 return httpx.Response(400, json={"message": "missing csrf token in request header"})
             if login_status != 200:
-                return httpx.Response(login_status, json={"message": "Invalid email or password."})
+                body = {"message": "Invalid email or password."} if login_body is None else login_body
+                return httpx.Response(login_status, json=body)
             return httpx.Response(
                 200, json={"redirect": "/"}, headers={"set-cookie": "_nnsid=session; Path=/; HttpOnly; Secure"}
             )
@@ -102,10 +104,75 @@ async def test_a_rejected_password_is_an_auth_error(read):
 
 
 @pytest.mark.asyncio
-async def test_a_session_rejected_after_login_is_an_auth_error(read):
-    result, _ = await read(_dashboard(overview_status=401))
+async def test_verification_check_on_login_is_a_shape_error_not_bad_credentials(read):
+    result, requests = await read(
+        _dashboard(
+            login_status=400,
+            login_body={"message": "Please complete the verification check and try again."},
+        )
+    )
 
-    assert result.error_kind == base.KIND_AUTH
+    assert result.balance == 0.0
+    assert result.error_kind == base.KIND_SHAPE
+    assert result.error == (
+        "IdlePay blocked the automatic sign-in with a verification check, "
+        "so CashPilot can't read the balance. Your email and password are not the problem."
+    )
+    lower = result.error.lower()
+    assert "credentials" not in lower
+    assert "invalid" not in lower
+    assert "wrong" not in lower
+    assert credential_test.classify(result.error, result.error_kind) != credential_test.BAD_CREDENTIALS
+    assert [r.url.path for r in requests] == ["/auth/login", "/api/auth/login"]
+
+
+@pytest.mark.asyncio
+async def test_a_403_on_login_is_not_an_auth_error(read):
+    result, requests = await read(_dashboard(login_status=403, login_body={"message": "Forbidden"}))
+
+    assert result.balance == 0.0
+    assert result.error == "IdlePay refused the sign-in (HTTP 403)"
+    assert result.error_kind != base.KIND_AUTH
+    assert result.error_kind == base.KIND_SHAPE
+    assert credential_test.classify(result.error, result.error_kind) != credential_test.BAD_CREDENTIALS
+    assert [r.url.path for r in requests] == ["/auth/login", "/api/auth/login"]
+
+
+@pytest.mark.asyncio
+async def test_another_400_on_login_keeps_its_http_error(read):
+    result, requests = await read(
+        _dashboard(login_status=400, login_body={"message": "missing csrf token in request header"})
+    )
+
+    assert result.balance == 0.0
+    assert result.error and "HTTPStatusError" in result.error and "400" in result.error
+    assert result.error_kind is None
+    assert [r.url.path for r in requests] == ["/auth/login", "/api/auth/login"]
+
+
+@pytest.mark.asyncio
+async def test_login_and_overview_send_origin_and_referer_headers(read):
+    result, requests = await read(_dashboard())
+
+    assert result.error is None
+    login, overview = requests[1], requests[2]
+    assert login.headers["Origin"] == "https://app.idlepay.io"
+    assert login.headers["Referer"] == "https://app.idlepay.io/auth/login"
+    assert overview.headers["Origin"] == "https://app.idlepay.io"
+    assert overview.headers["Referer"] == "https://app.idlepay.io/"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [401, 403])
+async def test_a_refused_overview_after_login_is_not_an_auth_error(read, status):
+    result, requests = await read(_dashboard(overview_status=status))
+
+    assert result.balance == 0.0
+    assert result.error == f"IdlePay refused the balance request (HTTP {status})"
+    assert result.error_kind != base.KIND_AUTH
+    assert result.error_kind == base.KIND_SHAPE
+    assert credential_test.classify(result.error, result.error_kind) != credential_test.BAD_CREDENTIALS
+    assert [r.url.path for r in requests] == ["/auth/login", "/api/auth/login", "/api/overview"]
 
 
 @pytest.mark.asyncio

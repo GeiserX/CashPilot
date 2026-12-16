@@ -567,11 +567,9 @@ const CP = (() => {
     if (refreshTimer) clearInterval(refreshTimer);
     refreshTimer = setInterval(() => {
       loadDashboardStats();
-      loadServicesTable();
       loadPayoutQueue();
-      loadMoneyWaiting();
-      loadDailyRewards();
       loadUsagePanel();
+      refreshAccountLinks();
     }, 3600000);
   }
 
@@ -1053,6 +1051,47 @@ const CP = (() => {
     'keep-active': host => t('app.obl.rules.keep_active', { host }),
   };
 
+  // Which links to a provider a card may show. A provider with a referral link
+  // (referral.code and signup_url) is in one of three states that never mix,
+  // decided by the server from one snapshot per read (svc.in_use, app/main.py
+  // _eligibility):
+  //   false (not in use): its referral signup link only;
+  //   true (in use):      its account links only (cashout.dashboard_url,
+  //                       daily_reward.url, device_link.url, support_url, a
+  //                       reminder's page), and no signup button;
+  //   null (unknown, an input could not be read, or a field missing): no
+  //                       provider link at all.
+  // A provider without a referral link shows both. Every provider link renders
+  // through signupLink() or accountLink(); tests/test_referral_render_matrix.py
+  // renders every surface in both states and checks the links. Items the server
+  // builds only for services in use, with their links already checked there
+  // (reminders, claims, the bell, the payout dialog), pass svc = null.
+  function hasReferral(svc) {
+    return !!(svc && svc.referral && svc.referral.code && svc.referral.signup_url);
+  }
+
+  function signupLink(svc) {
+    if (!svc) return '';
+    if (hasReferral(svc)) return svc.in_use === false ? svc.referral.signup_url : '';
+    return (svc.referral && svc.referral.signup_url) || svc.website || '';
+  }
+
+  function accountLink(svc, url) {
+    return hasReferral(svc) && svc.in_use !== true ? '' : String(url || '');
+  }
+
+  // A deploy can make the service in use: then its signup buttons on screen go
+  // (every one carries data-signup="<slug>"). The server decides, not the
+  // deploy: a node whose catalog names account_fields (MystNodes) is in use only
+  // once its account sign-in is saved, and keeps the signup until then. The
+  // deploy answer carries that decision (in_use, read after the deploy), so the
+  // signup goes in the same step as the device link draws: true or null (unknown)
+  // drops it, only false keeps it.
+  function dropSignupLinks(slug, inUse) {
+    if (inUse === false) return;
+    document.querySelectorAll(`[data-signup="${CSS.escape(String(slug))}"]`).forEach(el => el.remove());
+  }
+
   // Every citation (a catalog *.source or mining.dev_fee_source: the page a
   // fact is taken from) renders here and nowhere else, as a plain text link,
   // never as a primary button. scripts/referral_text_lint.py checks both.
@@ -1111,8 +1150,9 @@ const CP = (() => {
     if (meta.length) parts.push(`<div class="mw-meta">${meta.join('')}</div>`);
 
     const bar = [];
+    // A reminder exists only for a service in use (docs/reminders.md).
     if (item.url) {
-      bar.push(`<span class="mw-c-open"><a class="btn btn-primary btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name })}</a></span>`);
+      bar.push(`<span class="mw-c-open"><a class="btn btn-primary btn-sm" href="${escapeHtml(accountLink(null, item.url))}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name })}</a></span>`);
     }
     if (_canWrite) {
       if (item.can_done) {
@@ -1162,7 +1202,134 @@ const CP = (() => {
     });
   });
 
+  // Each panel draws only its newest read: an older read still on its way
+  // when a removal re-reads the panel must not draw the links it held.
+  const _panelReads = {};
+  function _startRead(panel) { return (_panelReads[panel] = (_panelReads[panel] || 0) + 1); }
+  function _isLatest(panel, read) { return _panelReads[panel] === read; }
+
+  // After any change to what is in use (a deploy, a save or clear of
+  // credentials, a removal, a forget, and the hourly read that sees a new
+  // balance or a box's own container), every panel that draws a provider's
+  // links reads again at once: the services table, the bell, Money waiting,
+  // the daily rewards, and the signups still on screen. The server decides
+  // each from one fresh snapshot.
+  function refreshAccountLinks() {
+    return Promise.all([loadServicesTable(), loadCollectorAlerts(), loadMoneyWaiting(), loadDailyRewards(), dropUsedSignups(), refreshOpenServiceDetail()]);
+  }
+
+  function sdLinksHtml(svc) {
+    const isDeployed = svc.deployed || false;
+    // '' once a referral provider is in use: no signup button then.
+    const signupUrl = signupLink(svc);
+    const guideUrl = `https://geiserx.github.io/CashPilot/guides/${svc.slug}/`;
+    let html = `
+      <a href="${guideUrl}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
+        ${t('app.wiz.setup_guide')}
+      </a>`;
+    // A deployed service without a referral link may still need a signup
+    // link (for example, MystNodes).
+    if (signupUrl) html += `
+        <a href="${escapeHtml(signupUrl)}"${hasReferral(svc) ? ` data-signup="${escapeHtml(svc.slug)}"` : ''} target="_blank" rel="noopener" class="btn ${isDeployed ? 'btn-ghost' : 'btn-primary'} btn-sm">
+          ${!hasAccount(svc) ? t('app.wiz.visit_name', { name: escapeHtml(svc.name) }) : isDeployed ? t('app.detail.new_sign_up', { name: escapeHtml(svc.name) }) : t('app.detail.sign_up_or_in', { name: escapeHtml(svc.name) })}
+        </a>
+        ${referralNote(svc)}`;
+    return html;
+  }
+
+  const _deviceLinkUrls = new Map();
+
+  function _reconcileDeviceLink(slug, inUse) {
+    const box = document.getElementById(`device-link-${slug}`);
+    if (!box) return;
+    const urls = _deviceLinkUrls.get(slug);
+    box.querySelectorAll('.device-link-item').forEach(el => {
+      const existing = el.querySelector('a[data-device-link], a[href]');
+      if (inUse !== true) {
+        if (existing) existing.remove();
+      } else if (!existing && urls) {
+        const rawUrl = urls.get(el.dataset.deviceId);
+        const href = rawUrl ? accountLink(null, rawUrl) : '';
+        if (href) {
+          el.insertAdjacentHTML(
+            'beforeend',
+            `<a href="${escapeHtml(href)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" data-device-link="1">${t('app.link.open')}</a>`,
+          );
+        }
+      }
+    });
+  }
+
+  // If a service's detail modal is open when credentials or deployments change
+  // (e.g. clearing MystNodes's sign-in), refresh only its eligibility-dependent
+  // links and daily-reward card from fresh server state, keeping unsaved form
+  // inputs intact. A failed read is unknown and drops both.
+  async function refreshOpenServiceDetail() {
+    const modal = document.getElementById('service-detail-modal');
+    const slug = (_detailSvc && _detailSvc.slug) || _detailSlug;
+    if (!modal || !modal.classList.contains('open') || !slug) return;
+    const read = _startRead('detail-links');
+    let svc = null;
+    try { svc = await api(`/api/services/${encodeURIComponent(slug)}`); } catch { svc = null; }
+    if (!_isLatest('detail-links', read)) return;
+    if (!modal.classList.contains('open') || _detailSlug !== slug) return;
+    const fresh = svc || { ...(_detailSvc || { slug }), in_use: null };
+    _detailSvc = fresh;
+    const links = modal.querySelector('.sd-links');
+    if (links) links.innerHTML = sdLinksHtml(fresh);
+    _reconcileDeviceLink(slug, fresh.in_use);
+    await loadDailyRewardCard(fresh);
+  }
+
+  // A signup drawn earlier (a setup form, a catalog card, a detail page) stays
+  // only while its service is surely not in use. A failed read is unknown, and
+  // unknown shows no signup. Also updates cached catalogServices eligibility and
+  // redraws catalog actions and setup signup regions in both directions without
+  // touching form inputs.
+  async function dropUsedSignups() {
+    const shown = new Set(Array.from(document.querySelectorAll('[data-signup]')).map(el => el.dataset.signup));
+    const setupRegions = Array.from(document.querySelectorAll('[data-setup-signup]'));
+    const hasCatalog = Array.isArray(catalogServices) && catalogServices.length > 0;
+    if (!shown.size && !setupRegions.length && !hasCatalog && !_catalogPending) return;
+    const read = _startRead('signups');
+    let list = null;
+    try { list = await api('/api/services/available'); } catch { list = null; }
+    if (!_isLatest('signups', read)) return;
+    const bySlug = new Map((Array.isArray(list) ? list : []).map(s => [s.slug, s]));
+    _latestSignupState = bySlug;
+    _latestSignupRead = read;
+    let catalogChanged = false;
+    if (Array.isArray(catalogServices) && catalogServices.length > 0) {
+      catalogServices.forEach(s => {
+        const fresh = bySlug.get(s.slug);
+        const next = fresh ? fresh.in_use : null;
+        if (s.in_use !== next) catalogChanged = true;
+        s.in_use = next;
+      });
+    }
+    if (catalogChanged && document.getElementById('catalog-grid')) {
+      filterCatalog();
+    }
+    setupRegions.forEach(region => {
+      const slug = region.dataset.setupSignup;
+      const prev = _setupServices.get(slug);
+      const fresh = bySlug.get(slug);
+      const updated = fresh ? { ...(prev || {}), ...fresh } : prev ? { ...prev, in_use: null } : null;
+      if (updated) {
+        _setupServices.set(slug, updated);
+        region.innerHTML = _setupSignupHtml(updated);
+      }
+      _reconcileDeviceLink(slug, updated ? updated.in_use : null);
+    });
+    shown.forEach(slug => {
+      const fresh = bySlug.get(slug);
+      if (fresh && !hasReferral(fresh)) return;
+      dropSignupLinks(slug, fresh ? fresh.in_use : null);
+    });
+  }
+
   async function loadMoneyWaiting() {
+    const read = _startRead('money');
     const section = document.getElementById('money-waiting');
     const list = document.getElementById('money-waiting-list');
     const foot = document.getElementById('money-waiting-muted');
@@ -1172,6 +1339,7 @@ const CP = (() => {
     try {
       data = await api('/api/obligations');
     } catch (err) {
+      if (!_isLatest('money', read)) return;
       console.warn('Could not check the reminders:', err);
       section.hidden = false;
       if (count) count.textContent = '';
@@ -1179,6 +1347,7 @@ const CP = (() => {
       if (foot) foot.hidden = true;
       return;
     }
+    if (!_isLatest('money', read)) return;
     const items = (data.items || []).filter(i => i.kind !== 'credential');
     const muted = data.muted || [];
     list.innerHTML = items.map(obligationRow).join('');
@@ -1351,13 +1520,14 @@ const CP = (() => {
         // plain link, as on the detail: the Claim route would claim in place.
         const why = (item.auto || {}).paused;
         if (item.url && (why === 'captcha' || why === 'failures')) {
-          bar.push(`<a class="btn btn-ghost btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${t('claims.open', { name })}</a>`);
+          bar.push(`<a class="btn btn-ghost btn-sm" href="${escapeHtml(accountLink(null, item.url))}" target="_blank" rel="noopener noreferrer">${t('claims.open', { name })}</a>`);
         }
         bar.push(claimResumeButton(slug));
       }
     } else if (item.url && open) {
       // Opened from the click itself: a tab opened after an await is a popup.
-      bar.push(`<a class="btn btn-primary btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" data-action="claimRewardOpen" data-a1="${slug}">${t('claims.open', { name })}</a>`);
+      // The claims list holds only services in use (app/routers/claims.py items()).
+      bar.push(`<a class="btn btn-primary btn-sm" href="${escapeHtml(accountLink(null, item.url))}" target="_blank" rel="noopener noreferrer" data-action="claimRewardOpen" data-a1="${slug}">${t('claims.open', { name })}</a>`);
     } else if (open && item.claim !== 'dashboard') {
       parts.push(`<span class="mw-loss">${item.claim === 'extension' ? t('claims.in_extension', { name }) : t('claims.in_app', { name })}</span>`);
     }
@@ -1375,6 +1545,7 @@ const CP = (() => {
   }
 
   async function loadDailyRewards() {
+    const read = _startRead('rewards');
     const section = document.getElementById('daily-rewards');
     const list = document.getElementById('daily-rewards-list');
     const count = document.getElementById('daily-rewards-count');
@@ -1383,12 +1554,14 @@ const CP = (() => {
     try {
       data = await api('/api/claims');
     } catch (err) {
+      if (!_isLatest('rewards', read)) return;
       console.warn('Could not check the daily rewards:', err);
       section.hidden = false;
       if (count) count.textContent = '';
       list.innerHTML = `<div class="attn-row attn-unknown"><span class="attn-tag">${t('app.obl.unknown_tag')}</span><span class="attn-what">${t('claims.title')}</span><span class="attn-why">${t('claims.check_failed')}</span><span class="attn-actions"></span></div>`;
       return;
     }
+    if (!_isLatest('rewards', read)) return;
     const items = data.items || [];
     // Due first, then what needs a person, then the rest.
     const order = { needs_you: 0, due: 1, unknown: 2, waiting: 3, done: 4 };
@@ -1528,7 +1701,8 @@ const CP = (() => {
   // The service detail: what the reward is, how to claim it, why
   // CashPilotClub will or will not claim it by itself, the auto-claim
   // switch, and the claim log.
-  // Shown for any service the catalog lists a reward for, in use or not.
+  // Shown for any service the catalog lists a reward for, in use or not; the
+  // link to the provider's reward page only once it is in use (accountLink).
   let _dailyReward = null;
   // Each load's number: a load that a later one overtook draws nothing.
   let _dailyRewardLoad = 0;
@@ -1540,7 +1714,7 @@ const CP = (() => {
     const load = ++_dailyRewardLoad;
     const item = {
       slug: svc.slug, name: svc.name, what: reward.what || '', how: reward.how || '',
-      window: reward.window, hours: reward.hours, claim: reward.claim, url: reward.url || '',
+      window: reward.window, hours: reward.hours, claim: reward.claim, url: accountLink(svc, reward.url),
       // Without a live row (not in use here) "allowed" still needs the saved
       // login before CashPilotClub can claim; never fall through to "unclear".
       auto: { verdict: (reward.auto_claim || {}).verdict,
@@ -1573,7 +1747,7 @@ const CP = (() => {
     body.innerHTML = `
       <p class="claim-what">${escapeHtml(item.what)} <span class="mw-nb">(${claimWindow(item)})</span></p>
       ${item.how ? `<p class="claim-how">${escapeHtml(item.how)}</p>` : ''}
-      ${item.url ? `<p><a class="btn btn-ghost btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${t('claims.open', { name: escapeHtml(item.name) })}</a></p>` : ''}
+      ${item.url ? `<p><a class="btn btn-ghost btn-sm" href="${escapeHtml(accountLink(svc, item.url))}" target="_blank" rel="noopener noreferrer">${t('claims.open', { name: escapeHtml(item.name) })}</a></p>` : ''}
       ${listed.status === 'fulfilled'
         ? `${claimAutoSwitch(item)}
       <p class="claim-auto">${claimAutoReason(item)}</p>
@@ -2504,11 +2678,15 @@ const CP = (() => {
       // Taken before the requests, so an older refresh that answers last
       // cannot claim the newest number.
       const seq = ++_attentionSeq;
+      // Only the newest read draws: one sent before a removal that answers
+      // after it would draw the removed row and its dashboard link again.
+      const read = _startRead('services');
       const [services, breakdown, workers] = await Promise.all([
         api('/api/services/deployed'),
         api('/api/earnings/breakdown').catch(() => []),
         api('/api/workers').catch(() => null),
       ]);
+      if (!_isLatest('services', read)) return;
       _hostResources = buildHostResourceMap(workers);
       // The GPU column only earns its width when some box has a GPU: on a
       // fleet without one every row read "None" or a dash. The cells are still
@@ -3012,8 +3190,11 @@ const CP = (() => {
     if (_canWrite && !svc.unmanaged && stoppableCopies(svc).length) {
       actions += `<button class="btn btn-ghost btn-sm" data-action="stopEverywhere" data-a1="${escapeHtml(svc.slug)}">${t('app.attn.stop_everywhere')}</button>`;
     }
-    if (/^https:\/\//.test(String(svc.support_url || ''))) {
-      actions += ` <a class="btn btn-ghost btn-sm" href="${escapeHtml(svc.support_url)}" target="_blank" rel="noopener noreferrer">${t('app.attn.contact', { name })}</a>`;
+    // The server sends support_url only while the service is in use; the
+    // entry's in_use gates it here too.
+    const support = accountLink(svc, svc.support_url);
+    if (/^https:\/\//.test(support)) {
+      actions += ` <a class="btn btn-ghost btn-sm" href="${escapeHtml(support)}" target="_blank" rel="noopener noreferrer">${t('app.attn.contact', { name })}</a>`;
     }
     // The Services table keeps showing the last balance read, so say that
     // figure here too: "no balance can be read" next to "$7.62" read as a
@@ -3406,11 +3587,12 @@ const CP = (() => {
 
   // The page an account in use opens: the provider's dashboard, or nothing.
   // Never the website or signup_url: for a referral provider those are the
-  // referral link, which is for someone with no account yet. The server's
+  // referral link, which is for someone with no account yet. accountLink()
+  // still hides it until the service is in use. The server's
   // obligations.account_url() is the same rule; tests/test_account_link.py
   // holds the two to it on every catalog entry.
-  function accountLink(svc) {
-    return (svc && svc.cashout && svc.cashout.dashboard_url) || '';
+  function dashboardLink(svc) {
+    return accountLink(svc, svc && svc.cashout && svc.cashout.dashboard_url);
   }
 
   function renderServiceRow(svc, bk) {
@@ -3426,7 +3608,7 @@ const CP = (() => {
     // Every row here is deployed or marked external, so its user nearly always has an account;
     // one who deployed first (MystNodes) still finds Sign Up in the service's detail dialog.
     const name = escapeHtml(svc.name);
-    const nameLink = accountLink(svc);
+    const nameLink = dashboardLink(svc);
     const nameTitle = t('app.row.open_dashboard');
     const nameHtml = nameLink
       ? `<a href="${escapeHtml(nameLink)}" target="_blank" rel="noopener" title="${nameTitle}" class="svc-name">${name}</a>`
@@ -4029,6 +4211,8 @@ const CP = (() => {
     try {
       await api('/api/config', { method: 'POST', body: { data } });
       closeModal('cred-modal');
+      // Saved account sign-in fields (referral.account_fields) can put a node in use.
+      refreshAccountLinks();
 
       // Say whether the credentials WORK, not just that they were stored.
       //
@@ -4273,6 +4457,8 @@ const CP = (() => {
       };
       const extIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
 
+      // /api/earnings/breakdown sends dashboard_url only while the service is
+      // in use (app/main.py Eligibility.link_shown).
       let actionSection = '';
       if (co.method === 'auto') {
         // Auto-settle services — always show the dashboard link (e.g. rewards page)
@@ -4389,8 +4575,7 @@ const CP = (() => {
     try {
       await api(`/api/deployments/${encodeURIComponent(slug)}${q}`, { method: 'DELETE' });
       toast(t('app.svc.forgotten', { slug }), 'success');
-      loadServicesTable();
-      loadCollectorAlerts();
+      refreshAccountLinks();
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -4539,7 +4724,7 @@ const CP = (() => {
 
     function removed(result) {
       _removeToast(pinned ? t('app.svc.removed_from', { slug, box: fromBox }) : t('app.svc.removed', { slug }), result);
-      loadServicesTable();
+      refreshAccountLinks();
       if (pinned) openServiceDetail(slug);
     }
   }
@@ -5031,6 +5216,7 @@ const CP = (() => {
       ]);
       _wizardWorkers = workers;
       const selected = services.filter(s => wizardState.selectedServices.includes(s.slug));
+      _setupServices.clear();
       container.innerHTML = selected.map(svc => renderServiceSetupForm(svc, workers)).join('');
       loadDeployRisk();
       for (const svc of selected) loadRouteChoices(svc.slug, container);
@@ -5068,15 +5254,16 @@ const CP = (() => {
   // credits the referral.
   function referralNote(svc) {
     const ref = svc.referral || {};
-    if (!ref.code || !ref.signup_url) return '';
+    // The note goes with the signup link: none once the service is in use.
+    if (!signupLink(svc) || !ref.code || !ref.signup_url) return '';
     const referee = ref.bonus && ref.bonus.referee;
     const typed = ref.code_entry
-      ? `<p class="referral-code">${t('app.ref.type_code_html', { name: escapeHtml(svc.name), code: escapeHtml(ref.code_entry) })} ${codeEntryCopy(svc, t('app.ref.copy'))}</p>`
+      ? `<p class="referral-code" data-signup="${escapeHtml(svc.slug)}">${t('app.ref.type_code_html', { name: escapeHtml(svc.name), code: escapeHtml(ref.code_entry) })} ${codeEntryCopy(svc, t('app.ref.copy'))}</p>`
       : '';
     const note = referee
       ? t('app.ref.note_bonus_html', { bonus: escapeHtml(referee) })
       : t('app.ref.note');
-    return `${typed}<p class="referral-note">${note}</p>`;
+    return `${typed}<p class="referral-note" data-signup="${escapeHtml(svc.slug)}">${note}</p>`;
   }
 
   // The Copy button for a code typed by hand (referral.code_entry), or '' when the
@@ -5096,11 +5283,59 @@ const CP = (() => {
         </div>`;
   }
 
-  function renderServiceSetupForm(svc, workers) {
+  const _setupServices = new Map();
+
+  function _setupSignupHtml(svc) {
     const accountRequired = hasAccount(svc);
-    const signupUrl = svc.referral && svc.referral.signup_url
-      ? svc.referral.signup_url
-      : svc.website || '#';
+    // '' once a referral provider is in use: no signup button then.
+    const signupUrl = signupLink(svc);
+    const signupMark = hasReferral(svc) ? ` data-signup="${escapeHtml(svc.slug)}"` : '';
+    const signupAttrs = `href="${escapeHtml(signupUrl)}"${signupMark} target="_blank" rel="noopener"`;
+    if (svc.manual_only && svc.category === 'mining') {
+      return `
+          <a href="${globalThis.CP_BASE || ''}/settings#collector-${escapeHtml(svc.slug)}" class="btn btn-primary btn-sm">${t('app.wiz.add_payout_address')}</a>
+          ${signupUrl ? `<a ${signupAttrs} class="btn btn-ghost btn-sm">
+            ${t('app.wiz.start_mining', { name: escapeHtml(svc.name) })}
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          </a>` : ''}
+          <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
+            ${t('app.wiz.setup_guide')}
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
+          </a>
+          ${referralNote(svc)}`;
+    }
+    if (svc.manual_only) {
+      const manualBtnLabel = accountRequired ? t('app.wiz.sign_up_for', { name: escapeHtml(svc.name) }) : t('app.wiz.visit_name', { name: escapeHtml(svc.name) });
+      return `
+          ${signupUrl ? `<a ${signupAttrs} class="btn btn-primary btn-sm">
+            ${manualBtnLabel}
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          </a>` : ''}
+          <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
+            ${t('app.wiz.setup_guide')}
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
+          </a>
+          ${referralNote(svc)}`;
+    }
+    return `
+        <p class="setup-line setup-links">
+          ${signupUrl ? `<span${signupMark}>${t('app.wiz.new_to', { name: escapeHtml(svc.name) })}</span>
+          <a ${signupAttrs} class="btn btn-primary btn-sm">
+            ${accountRequired ? t('app.wiz.sign_up') : t('app.wiz.visit')}
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          </a>` : ''}
+          <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
+            ${t('app.wiz.setup_guide')}
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
+          </a>
+        </p>
+        ${referralNote(svc)}`;
+  }
+
+  function renderServiceSetupForm(svc, workers) {
+    _setupServices.set(svc.slug, svc);
+    const accountRequired = hasAccount(svc);
+    const signupRegion = `<div class="setup-signup-region" data-setup-signup="${escapeHtml(svc.slug)}">${_setupSignupHtml(svc)}</div>`;
 
     // A mining pool with no image is tracked by its payout address: CashPilot
     // runs nothing, and the address goes in Settings, where the collector reads it.
@@ -5115,16 +5350,7 @@ const CP = (() => {
           <p class="setup-line">
             ${t('app.wiz.pool_html')}
           </p>
-          <a href="${globalThis.CP_BASE || ''}/settings#collector-${escapeHtml(svc.slug)}" class="btn btn-primary btn-sm">${t('app.wiz.add_payout_address')}</a>
-          <a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
-            ${t('app.wiz.start_mining', { name: escapeHtml(svc.name) })}
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-          </a>
-          <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
-            ${t('app.wiz.setup_guide')}
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
-          </a>
-          ${referralNote(svc)}
+          ${signupRegion}
         </div>
       </div>`;
     }
@@ -5133,7 +5359,6 @@ const CP = (() => {
     if (svc.manual_only) {
       const platforms = (svc.platforms || []).map(platformName).join(', ');
       const manualEnvFields = envInputFields(svc, svc.docker && svc.docker.env);
-      const manualBtnLabel = accountRequired ? t('app.wiz.sign_up_for', { name: escapeHtml(svc.name) }) : t('app.wiz.visit_name', { name: escapeHtml(svc.name) });
       return `
       <div class="card setup-card" id="setup-${svc.slug}">
         <div class="card-header">
@@ -5147,15 +5372,7 @@ const CP = (() => {
           <p class="setup-line">
             ${t('app.wiz.install_app')}
           </p>
-          <a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
-            ${manualBtnLabel}
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-          </a>
-          <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
-            ${t('app.wiz.setup_guide')}
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
-          </a>
-          ${referralNote(svc)}
+          ${signupRegion}
           ${manualEnvFields ? `<div class="setup-fields">${manualEnvFields}</div>` : ''}
         </div>
       </div>`;
@@ -5173,18 +5390,7 @@ const CP = (() => {
       </div>
 
       <div class="setup-body">
-        <p class="setup-line setup-links">
-          <span>${t('app.wiz.new_to', { name: escapeHtml(svc.name) })}</span>
-          <a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
-            ${accountRequired ? t('app.wiz.sign_up') : t('app.wiz.visit')}
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-          </a>
-          <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
-            ${t('app.wiz.setup_guide')}
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
-          </a>
-        </p>
-        ${referralNote(svc)}
+        ${signupRegion}
         ${accountRequired ? `<p class="setup-line muted">${t('app.wiz.have_account')}</p>` : ''}
       </div>
 
@@ -5589,6 +5795,8 @@ const CP = (() => {
     }
 
     let ok = 0, fail = 0;
+    // The last successful answer's in_use: the state after every deploy so far.
+    let inUse = null;
     const links = new Map();
     const newWallets = [];
     for (const wid of workerIds) {
@@ -5605,6 +5813,7 @@ const CP = (() => {
         if (route > 0 || (route === undefined && routeAcks.length)) body.route_acknowledged = routeAcks;
         const res = await api(`/api/deploy/${slug}?worker_id=${wid}`, { method: 'POST', body });
         ok++;
+        inUse = res && 'in_use' in res ? res.in_use : null;
         if (res && res.wallet && res.wallet.phrase) newWallets.push({ wid, wallet: res.wallet });
         if (res && res.device_link && res.device_link.id) links.set(res.device_link.id, res.device_link);
         // A redeploy rebuilds from the RECORDED spec where it diverges from
@@ -5625,7 +5834,9 @@ const CP = (() => {
       statusEl.textContent = fail === 0 ? t('app.dep.deployed_to', { n: ok }) : t('app.dep.ok_failed', { ok, fail });
       statusEl.style.color = fail === 0 ? 'var(--success)' : 'var(--error)';
     }
-    _showDeviceLink(slug, statusEl, [...links.values()]);
+    // Both link groups change together: the signup goes and the device link
+    // (whose url the server blanked unless an account link may show) draws.
+    _applyDeployAnswer(slug, statusEl, ok, inUse, [...links.values()]);
     // Last, one at a time: each new wallet's phrase is on screen once.
     if (wallet) {
       const area = _walletBox(slug) && _walletBox(slug).querySelector('.wallet-phrase');
@@ -5648,6 +5859,16 @@ const CP = (() => {
     return ok;
   }
 
+  // What a deploy changes on screen, in one step from its answer: the signup
+  // goes unless the answer says the service is surely not in use, the device
+  // link draws (its url blanked by the server unless an account link may
+  // show), and every other panel reads the new state.
+  function _applyDeployAnswer(slug, statusEl, ok, inUse, links) {
+    if (ok > 0) dropSignupLinks(slug, inUse);
+    _showDeviceLink(slug, statusEl, links);
+    if (ok > 0) refreshAccountLinks();
+  }
+
   // Some providers pay a device only once the user adds its id to their
   // account (EarnApp, ProxyRack); a node left unlinked earns for nobody, and
   // nothing else on screen says so. The deploy API returns the step from the
@@ -5661,11 +5882,16 @@ const CP = (() => {
     // nothing left to do, so say so instead of asking for a manual step.
     const todo = links.filter(l => !l.registered);
     const done = links.filter(l => l.registered);
+    const urls = new Map();
+    todo.forEach(l => {
+      if (l.url) urls.set(String(l.id), l.url);
+    });
+    _deviceLinkUrls.set(slug, urls);
     const item = (l, linkBtn) => `
-      <div class="device-link-item">
+      <div class="device-link-item" data-device-id="${escapeHtml(l.id)}">
         <code class="device-link-id">${escapeHtml(l.id)}</code>
         <button class="btn btn-ghost btn-sm" data-action="copyText" data-a1="${escapeHtml(l.id)}">${t('app.ref.copy')}</button>
-        ${linkBtn && l.url ? `<a href="${escapeHtml(l.url)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">${t('app.link.open')}</a>` : ''}
+        ${linkBtn && l.url ? `<a href="${escapeHtml(accountLink(null, l.url))}" target="_blank" rel="noopener" class="btn btn-primary btn-sm" data-device-link="1">${t('app.link.open')}</a>` : ''}
       </div>`;
     row.insertAdjacentHTML('afterend', `
       <div class="device-link${todo.length ? '' : ' device-link-done'}" id="${id}">
@@ -5721,12 +5947,29 @@ const CP = (() => {
   // The deploy targets, so Add stays hidden when a service runs on all of them.
   // null when the targets are unknown: then Add stays visible.
   let catalogOnlineWorkers = null;
+  let _catalogPending = false;
+  let _latestSignupState = null;
+  let _latestSignupRead = 0;
 
   async function loadCatalog() {
+    const read = _startRead('signups');
+    _catalogPending = true;
     const [services, workers] = await Promise.all([
       api('/api/services/available').catch(() => []),
       _isOwner ? api('/api/workers').catch(() => null) : Promise.resolve(null),
     ]);
+    _catalogPending = false;
+    if (!_isLatest('signups', read)) {
+      if (_latestSignupState && _latestSignupRead > read) {
+        services.forEach(s => {
+          const fresh = _latestSignupState.get(s.slug);
+          s.in_use = fresh ? fresh.in_use : null;
+        });
+      }
+    } else {
+      _latestSignupState = null;
+      _latestSignupRead = 0;
+    }
     catalogServices = services;
     catalogOnlineWorkers = Array.isArray(workers) ? onlineDeployWorkers(workers) : null;
     filterCatalog();
@@ -5854,16 +6097,19 @@ const CP = (() => {
     } else if (hasDocker) {
       actionBtn = [addLink(t('app.cat.add_name', { name: svc.name })), detailsBtn].filter(Boolean).join(' ');
     } else {
-      const url = (svc.referral && svc.referral.signup_url) || svc.website || '#';
+      const url = signupLink(svc);
       // Visit opens the signup page. Where the signup never reads the code from
       // the link (Dawn's extension), the code sits right beside it, or a user
       // who signs up from this row credits nobody.
-      const code = svc.referral && svc.referral.code_entry;
+      // The code goes with the signup link: none once the service is in use or
+      // its state is unknown, and a deploy drops both (data-signup).
+      const code = url && svc.referral && svc.referral.code_entry;
+      const signupMark = hasReferral(svc) ? ` data-signup="${escapeHtml(svc.slug)}"` : '';
       actionBtn = [
-        `<a href="${escapeHtml(url)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">${t('app.wiz.visit')}</a>`,
+        url ? `<a href="${escapeHtml(url)}"${signupMark} target="_blank" rel="noopener" class="btn btn-ghost btn-sm">${t('app.wiz.visit')}</a>` : '',
         // On its own line: the action cell does not wrap, and both buttons on one
         // line push a phone-width table past the screen edge.
-        code ? `<span class="cat-act-code">${codeEntryCopy(svc, t('app.cat.code', { code: escapeHtml(code) }))}</span>` : '',
+        code ? `<span class="cat-act-code" data-signup="${escapeHtml(svc.slug)}">${codeEntryCopy(svc, t('app.cat.code', { code: escapeHtml(code) }))}</span>` : '',
       ].filter(Boolean).join(' ');
     }
 
@@ -5959,13 +6205,17 @@ const CP = (() => {
   // Cached workers for detail modal
   let _detailWorkers = [];
   let _detailSvc = null;
+  let _detailSlug = null;
 
   async function openServiceDetail(slug) {
+    const modal = document.getElementById('service-detail-modal');
     openModal('service-detail-modal');
     const body = document.getElementById('service-detail-body');
     const title = document.getElementById('service-detail-title');
     if (body) body.innerHTML = '<div class="spinner spinner-block"></div>';
     if (title) title.textContent = t('app.detail.loading');
+    const read = _startRead('detail-links');
+    _detailSlug = slug;
     _detailSvc = null;
 
     try {
@@ -5973,15 +6223,18 @@ const CP = (() => {
         api(`/api/services/${slug}`),
         api('/api/workers').catch(() => []),
       ]);
+      if ((modal && !modal.classList.contains('open')) || _detailSlug !== slug) return;
+      const stale = !_isLatest('detail-links', read);
+      const effective = (stale && _detailSvc && _detailSvc.slug === slug) ? { ...svc, ..._detailSvc } : svc;
       _detailWorkers = workers;
-      _detailSvc = svc;
-      if (title) title.textContent = svc.name;
-      if (body) body.innerHTML = renderServiceDetail(svc, workers);
+      _detailSvc = effective;
+      if (title) title.textContent = effective.name || svc.name;
+      if (body) body.innerHTML = renderServiceDetail(effective, workers);
       // After the markup is in the DOM, not before: the container it fills is
       // created by the line above. Not awaited, so a slow earnings query never
       // holds up the rest of the modal.
       loadPayoutProgress();
-      loadDailyRewardCard(svc);
+      loadDailyRewardCard(effective);
       loadDeployRisk();
       loadRouteChoices(svc.slug, body);
       loadDeviceRenames(slug);
@@ -6146,7 +6399,7 @@ const CP = (() => {
       const link = res && res.device_link;
       if (link && link.id && !link.registered) toast(t('app.redeploy.link_device', { slug, id: link.id, steps: link.steps || '' }), 'warning');
       toast(t('app.redeploy.done', { slug }), 'success');
-      loadServicesTable();
+      refreshAccountLinks();
     } catch (err) {
       toast(t('app.redeploy.failed', { error: err.message }), 'error');
     }
@@ -6180,6 +6433,7 @@ const CP = (() => {
       }
     }
     input.dataset.initial = image;
+    if (ok > 0) refreshAccountLinks();
     if (statusEl) {
       statusEl.textContent = fail === 0 ? t('app.image.redeployed', { n: ok }) : t('app.dep.ok_failed', { ok, fail });
       statusEl.style.color = fail === 0 ? 'var(--success)' : 'var(--error)';
@@ -6188,9 +6442,6 @@ const CP = (() => {
 
   function renderServiceDetail(svc, workers) {
     const isDeployed = svc.deployed || false;
-    const signupUrl = svc.referral && svc.referral.signup_url
-      ? svc.referral.signup_url
-      : svc.website || '#';
 
     // --- Info grid (no referral bonus) ---
     let html = `
@@ -6235,20 +6486,8 @@ const CP = (() => {
     </div>`;
 
     // --- Setup guide link ---
-    const guideUrl = `https://geiserx.github.io/CashPilot/guides/${svc.slug}/`;
     html += `
-    <div class="sd-links">
-      <a href="${guideUrl}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
-        ${t('app.wiz.setup_guide')}
-      </a>`;
-
-    // A deployed service may still need a signup link (for example, MystNodes).
-    html += `
-        <a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn ${isDeployed ? 'btn-ghost' : 'btn-primary'} btn-sm">
-          ${!hasAccount(svc) ? t('app.wiz.visit_name', { name: escapeHtml(svc.name) }) : isDeployed ? t('app.detail.new_sign_up', { name: escapeHtml(svc.name) }) : t('app.detail.sign_up_or_in', { name: escapeHtml(svc.name) })}
-        </a>
-        ${referralNote(svc)}`;
-    html += `</div>`;
+    <div class="sd-links">${sdLinksHtml(svc)}</div>`;
 
     // --- Deploy section (worker-aware) ---
     // Built separately so a service that already runs shows its instances
@@ -8408,6 +8647,9 @@ const CP = (() => {
         previewedFile = null;
       }
       loadIdentities();
+      // A restore saves the deployment even when the copy waits for the LAN
+      // fence, so the service may be in use now either way.
+      refreshAccountLinks();
     } catch (err) {
       toast(err.message, 'error');
     } finally {
@@ -9078,6 +9320,7 @@ const CP = (() => {
       toast(t('app.coll.saved'), 'success');
       if (document.getElementById('collectors-container')) loadCollectors();
       else loadSettings();
+      refreshAccountLinks();
     } catch (err) {
       toast(t('app.save_failed', { error: err.message }), 'error');
     }
@@ -9101,6 +9344,9 @@ const CP = (() => {
       closeModal('cred-modal');
       if (document.getElementById('collectors-container')) loadCollectors();
       else loadSettings();
+      // A cleared account sign-in (referral.account_fields) can take a node
+      // out of use: the panels on screen drop its account links now.
+      refreshAccountLinks();
     } catch (err) {
       toast(t('app.coll.clear_failed', { error: err.message }), 'error');
     }
@@ -9393,7 +9639,7 @@ const CP = (() => {
     const rows = a.devices.map(d => {
       const url = typeof d.url === 'string' && /^https:\/\//i.test(d.url) ? d.url : '';
       const link = url
-        ? ` <a data-poll-key="${pollKey(a.kind || 'collector', a.platform, d.id)}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${t('app.bell.add_to_account')}</a>`
+        ? ` <a data-poll-key="${pollKey(a.kind || 'collector', a.platform, d.id)}" href="${escapeHtml(accountLink(null, url))}" target="_blank" rel="noopener noreferrer">${t('app.bell.add_to_account')}</a>`
         : '';
       return `<li><code>${escapeHtml(d.id)}</code>${link}</li>`;
     }).join('');
@@ -9585,7 +9831,7 @@ const CP = (() => {
             <div class="notify-item-msg" title="${escapeHtml(msg)}">${escapeHtml(msg)}</div>
             ${notifyDevicesHtml(a)}
           </div>
-          ${isDeadline && a.url ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(a.url)}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name: escapeHtml(a.platform) })}</a>` : ''}
+          ${isDeadline && a.url ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(accountLink(null, a.url))}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name: escapeHtml(a.platform) })}</a>` : ''}
           ${isDeadline && a.can_done && _canWrite ? `<button class="btn btn-ghost btn-sm" data-action="obligationDone" data-stop="1" data-a1="${escapeHtml(a.slug)}" data-a2="${escapeHtml(a.rule)}" data-a3="${escapeHtml(a.occurrence)}">${t('app.obl.done')}</button>` : ''}
            ${isClaimPause ? `<a class="btn btn-ghost btn-sm" href="${globalThis.CP_BASE || ''}/#daily-rewards">${t('app.es.open_dashboard')}</a>` : ''}
           ${isTaxExport ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml((globalThis.CP_URL || (p => p))(a.url))}">${t('app.bell.tax_open')}</a><a class="btn btn-ghost btn-sm" href="${escapeHtml(a.doc)}" target="_blank" rel="noopener">${t('app.bell.tax_guide')}</a>` : ''}

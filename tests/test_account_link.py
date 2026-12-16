@@ -2,7 +2,7 @@
 
 A referral provider's website and signup_url are its referral link, which is
 for someone with no account yet. The dashboard row's name link (app.js
-accountLink()) and the reminders' Open button (obligations.account_url()) read
+dashboardLink()) and the reminders' Open button (obligations.account_url()) read
 only cashout.dashboard_url. This holds the two rules to the same answer on
 every catalog entry, so neither can start falling back to the website alone.
 """
@@ -24,12 +24,16 @@ APP_JS = ROOT / "app/static/js/app.js"
 _HARNESS = r"""
 const fs = require('fs');
 const src = fs.readFileSync(process.argv[1], 'utf8');
-const i = src.indexOf('  function accountLink(');
-if (i < 0) throw new Error('accountLink is not in app.js');
-const body = src.slice(i, src.indexOf('\n  }\n', i) + 4);
-const accountLink = new Function(`${body}\nreturn accountLink;`)();
+function lift(name) {
+  const i = src.indexOf(`  function ${name}(`);
+  if (i < 0) throw new Error(`${name} is not in app.js`);
+  return src.slice(i, src.indexOf('\n  }\n', i) + 4);
+}
+const body = ['hasReferral', 'accountLink', 'dashboardLink'].map(lift).join('\n');
+const dashboardLink = new Function(`${body}\nreturn dashboardLink;`)();
 const services = JSON.parse(fs.readFileSync(0, 'utf8'));
-process.stdout.write(JSON.stringify(services.map(accountLink)));
+// Every row on the dashboard is a service in use.
+process.stdout.write(JSON.stringify(services.map(s => dashboardLink({ ...s, in_use: true }))));
 """
 
 REFERRAL = "https://seller.example/?ref=CODE"
