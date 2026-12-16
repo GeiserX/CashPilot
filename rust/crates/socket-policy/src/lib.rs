@@ -445,6 +445,16 @@ pub fn compose_block(passes: u32) -> Result<String, PolicyError> {
 
 /// Patch a legacy 3.x compose file on stdin with the embedded policy and digest.
 pub fn patch_compose(text: &str, passes: Option<u32>) -> Result<String, PolicyError> {
+    // The embedded markers and rendered policy use LF. Preserve the input's
+    // line endings when patching a Windows checkout of the legacy installer.
+    if text.contains("\r\n") {
+        let patched = patch_compose_lf(&text.replace("\r\n", "\n"), passes)?;
+        return Ok(patched.replace('\n', "\r\n"));
+    }
+    patch_compose_lf(text, passes)
+}
+
+fn patch_compose_lf(text: &str, passes: Option<u32>) -> Result<String, PolicyError> {
     let passes = match passes {
         Some(p @ (1 | 2)) => p,
         Some(other) => {

@@ -129,3 +129,19 @@ fn write_digest_file_does_not_follow_preexisting_symlink() {
         Some(want.as_str())
     );
 }
+
+#[test]
+fn patch_compose_preserves_windows_line_endings() {
+    let legacy = format!(
+        "services:\n  proxy:\n    environment:\n      - SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS=/dev/null/a\n      - CASHPILOT_PROXY_POLICY=0000000000000000\nconfigs:\n  proxy:\n    content: |\n{}{}",
+        cashpilot_socket_policy::BEGIN_MARKER,
+        cashpilot_socket_policy::END_MARKER
+    );
+    let crlf = legacy.replace('\n', "\r\n");
+    let patched = patch_compose(&crlf, Some(1)).unwrap();
+    let expected = patch_compose(&legacy, Some(1))
+        .unwrap()
+        .replace('\n', "\r\n");
+    assert_eq!(patched, expected);
+    assert_eq!(patch_compose(&patched, None).unwrap(), patched);
+}
