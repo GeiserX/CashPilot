@@ -6379,3 +6379,41 @@ fn r8_base64_ignores_embedded_line_breaks_like_go() {
         .is_err()
     );
 }
+
+/// crypto.rs:286 and upgrade.rs:157: a FIFO in place of native/state.json or a backup
+/// entry fails at once instead of blocking for a writer.
+#[cfg(unix)]
+#[test]
+fn r8_fifo_state_and_backup_entries_fail_without_blocking() {
+    use cashpilot_desktop_runtime::upgrade::{
+        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupState, inspect_pre_300_backup,
+    };
+    let tmp = TempDir::new().unwrap();
+    let mkfifo = |p: &Path| {
+        let c = std::ffi::CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: a valid NUL-terminated path.
+        #[allow(unsafe_code)]
+        let rc = unsafe { libc::mkfifo(c.as_ptr(), 0o600) };
+        assert_eq!(rc, 0);
+    };
+    fs::create_dir_all(tmp.path().join("native")).unwrap();
+    mkfifo(&tmp.path().join("native").join("state.json"));
+    let backup = tmp.path().join("backups").join(BACKUP_DIR_NAME);
+    fs::create_dir_all(&backup).unwrap();
+    mkfifo(&backup.join(BACKUP_MANIFEST_FILE));
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let dir = tmp.path().to_path_buf();
+    std::thread::spawn(move || {
+        let state = load_native_registry(&dir).is_err();
+        let backup = matches!(
+            inspect_pre_300_backup(&dir),
+            BackupState::CorruptManifest(_)
+        );
+        tx.send((state, backup)).unwrap();
+    });
+    let (state, backup) = rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("reading a FIFO must not block");
+    assert!(state && backup);
+}

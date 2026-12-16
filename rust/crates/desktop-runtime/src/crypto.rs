@@ -289,10 +289,33 @@ impl fmt::Debug for NativeRegistryEntry {
     }
 }
 
+/// Read a file as text, refusing anything but a regular file. On Unix the open does
+/// not wait for a writer, so a FIFO planted in its place fails at once.
+fn read_regular_file_nonblocking(path: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NONBLOCK);
+    }
+    let mut file = opts.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text)?;
+    Ok(text)
+}
+
 /// Load `<appDir>/native/state.json` in Go's real `{"entries": {...}}` format.
 pub fn load_native_registry(app_dir: &Path) -> Result<Option<NativeRegistry>, String> {
     let path = app_dir.join("native").join("state.json");
-    let raw = match fs::read_to_string(&path) {
+    let raw = match read_regular_file_nonblocking(&path) {
         Ok(s) => s,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("failed to read native/state.json: {e}")),

@@ -146,7 +146,8 @@ impl<'a> UpgradeContext<'a> {
     }
 }
 
-/// Open a regular file without following a final symlink on Unix (`O_NOFOLLOW`),
+/// Open a regular file without following a final symlink on Unix (`O_NOFOLLOW`), and
+/// without waiting for a writer when the entry is a FIFO (`O_NONBLOCK`),
 /// verifying on the opened handle that it is a regular file.
 fn open_regular_file_nofollow(path: &Path) -> Result<(fs::File, fs::Metadata), String> {
     let mut opts = OpenOptions::new();
@@ -154,7 +155,7 @@ fn open_regular_file_nofollow(path: &Path) -> Result<(fs::File, fs::Metadata), S
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NOFOLLOW);
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     let file = opts
         .open(path)
