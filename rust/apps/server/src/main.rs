@@ -112,20 +112,57 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
     }
 }
 
-/// True unless `key_file` provably resolves inside `data_dir`. An empty value configures no file.
+/// True only when `key_file` provably resolves outside `data_dir`. The key resolver reads a
+/// relative path against the current directory, so this does too (an empty parent is the
+/// current directory). When either path cannot be resolved, the answer is false: restoring
+/// `.fernet_key` is the safe default, because skipping it could leave the DB without its key.
 fn is_outside_data_dir(key_file: &Path, data_dir: &Path) -> bool {
     if key_file.as_os_str().is_empty() {
         return false;
     }
     let resolve = |p: &Path| {
         std::fs::canonicalize(p).ok().or_else(|| {
-            let parent = p.parent().filter(|d| !d.as_os_str().is_empty())?;
+            let parent = p
+                .parent()
+                .filter(|d| !d.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
             Some(std::fs::canonicalize(parent).ok()?.join(p.file_name()?))
         })
     };
     match (resolve(key_file), std::fs::canonicalize(data_dir).ok()) {
         (Some(key), Some(data)) => !key.starts_with(data),
-        _ => true,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_outside_data_dir;
+    use std::path::Path;
+
+    /// A bare relative key file name that does not exist yet resolves against the current
+    /// directory, like the key resolver; one that cannot be resolved is never "outside".
+    #[test]
+    fn key_file_resolves_like_the_key_resolver() {
+        let cwd = std::env::current_dir().unwrap();
+        assert!(!is_outside_data_dir(
+            Path::new("no-such-key-file-1451"),
+            &cwd
+        ));
+        assert!(!is_outside_data_dir(
+            Path::new("/no/such/parent/1451/key.txt"),
+            &cwd
+        ));
+        // The same bare name, read against the current directory, is outside another folder.
+        assert!(is_outside_data_dir(
+            Path::new("no-such-key-file-1451"),
+            &std::env::temp_dir()
+        ));
+        // Control: a key file in another existing folder is outside.
+        assert!(is_outside_data_dir(
+            &std::env::temp_dir().join("key-1451.txt"),
+            &cwd
+        ));
     }
 }
 
