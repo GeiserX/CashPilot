@@ -601,7 +601,7 @@ async fn f11_f12_deploy_to_worker_and_command_worker_copy() {
     .unwrap();
     assert!(r_ok.ask.is_empty());
     assert_eq!(r_ok.container_id, "abcdef1234567890");
-    let sent_approval = &transport.deployed.lock().unwrap()[0].1.approval;
+    let sent_approval = transport.deployed.lock().unwrap()[0].1.approval.clone();
     let (body_b64, sig_hex) = sent_approval
         .split_once('.')
         .expect("step-up approval must be base64url.hex");
