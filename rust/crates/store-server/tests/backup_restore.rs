@@ -2679,3 +2679,30 @@ fn cr_upgrade_database_cli_takes_migrate_lock_and_refuses_unfinished_restore() {
     );
     assert_ne!(version(&db), 22);
 }
+
+/// CodeRabbit (#1451, store.rs:437): a start that snapshots a table-free SQLite file and stops
+/// before creating the schema must not block the next start. A table-free snapshot is still
+/// refused once the live DB holds tables.
+#[test]
+fn cr_table_free_snapshot_does_not_block_next_start() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join(SERVER_DB_FILENAME);
+    {
+        let c = Connection::open(&db).unwrap();
+        c.execute_batch("CREATE TABLE t(a); DROP TABLE t;").unwrap();
+    }
+    {
+        let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+        let spec = cashpilot_store_server::BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
+        create_pre_upgrade_backup(&spec, &lock).unwrap();
+    }
+    let (store, _report) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .expect("a table-free snapshot of a table-free live DB must not block startup");
+    drop(store);
+}

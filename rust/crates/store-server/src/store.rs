@@ -358,6 +358,9 @@ impl ServerStore {
         // schema version and CashPilot layout BEFORE inspecting backups, generating `.fernet_key`,
         // or creating a backup.
         let db_path = data_dir.join(SERVER_DB_FILENAME);
+        // True when the live DB exists and holds no table yet (a start cut off after its
+        // snapshot and before the schema was created).
+        let mut live_table_free = false;
         let live_user_version: Option<i32> = match std::fs::symlink_metadata(&db_path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => {
@@ -400,6 +403,12 @@ impl ServerStore {
                     })?;
                 let ver = check_v4_version(&ro)?;
                 validate_cashpilot_layout(&ro, true)?;
+                let tables: i64 = ro.query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+                    [],
+                    |r| r.get(0),
+                )?;
+                live_table_free = tables == 0;
                 Some(ver)
             }
         };
@@ -434,7 +443,8 @@ impl ServerStore {
                         .to_owned(),
                 )
             })?;
-            validate_cashpilot_layout(&bro, false).map_err(|_| {
+            // A table-free snapshot is valid only while the live DB is table-free too.
+            validate_cashpilot_layout(&bro, live_table_free).map_err(|_| {
                 BackupError::CorruptBackup(
                     "existing pre-4.0.0 backup database does not have the CashPilot server layout"
                         .to_owned(),
