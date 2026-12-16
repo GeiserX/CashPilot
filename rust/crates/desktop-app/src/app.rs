@@ -39,14 +39,16 @@ use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_FLEET_KEY, ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER, ACCOUNT_PAIRING,
     ACCOUNT_PAIRING_ALT, FALLBACK_FLEET_KEY, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT,
-    KEYRING_SERVICE, Secret, read_secret, resolve_master_key_verified, write_secret,
+    KEYRING_SERVICE, MasterKeyError, Secret, VerifyKeyError, read_secret, resolve_master_key_verified_with_stats,
+    write_secret,
 };
 use cashpilot_store_desktop::Store;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use tokio_util::sync::CancellationToken;
 
 thread_local! {
@@ -233,6 +235,23 @@ enum Lifecycle {
 }
 
 type ShutdownHook = Box<dyn FnOnce() + Send>;
+#[cfg(test)]
+type TestPause = (
+    tokio::sync::oneshot::Sender<()>,
+    tokio::sync::oneshot::Receiver<()>,
+);
+
+/// Shutdown progress. One caller owns the drain; the others wait for its result.
+enum ShutdownPhase {
+    Running,
+    Draining(std::thread::ThreadId),
+    Done(Result<(), String>),
+}
+
+struct ShutdownState {
+    hooks: Vec<ShutdownHook>,
+    phase: ShutdownPhase,
+}
 type PostSaveHook = Arc<dyn Fn(&crate::settings::SaveSettingsOutcome) + Send + Sync>;
 
 /// Shared Desktop application context owned by the GUI and headless daemon.
@@ -244,7 +263,15 @@ pub struct DesktopApp {
     events: Arc<dyn EventSink>,
     state: Mutex<Lifecycle>,
     store: Mutex<Option<Store>>,
-    shutdown_hooks: Mutex<Vec<ShutdownHook>>,
+    shutdown: Mutex<ShutdownState>,
+    shutdown_done: Condvar,
+    startup_claimed: AtomicBool,
+    /// Count of config installs; each install takes the next number under the config lock.
+    config_commits: AtomicU64,
+    /// Number of the newest commit whose post-save effects were delivered.
+    effects_delivered: tokio::sync::Mutex<u64>,
+    #[cfg(test)]
+    test_pause_before_effects: Mutex<Option<TestPause>>,
     post_save_hooks: Mutex<Vec<PostSaveHook>>,
     cancel: CancellationToken,
 }
@@ -256,7 +283,16 @@ impl DesktopApp {
             events,
             state: Mutex::new(Lifecycle::Starting),
             store: Mutex::new(None),
-            shutdown_hooks: Mutex::new(Vec::new()),
+            shutdown: Mutex::new(ShutdownState {
+                hooks: Vec::new(),
+                phase: ShutdownPhase::Running,
+            }),
+            shutdown_done: Condvar::new(),
+            startup_claimed: AtomicBool::new(false),
+            config_commits: AtomicU64::new(0),
+            effects_delivered: tokio::sync::Mutex::new(0),
+            #[cfg(test)]
+            test_pause_before_effects: Mutex::new(None),
             post_save_hooks: Mutex::new(Vec::new()),
             cancel: CancellationToken::new(),
         }
@@ -301,16 +337,24 @@ impl DesktopApp {
         });
     }
 
-    /// Record a fatal startup failure, emit `app:error`, and store `"<scope>: <err>"`
-    /// so every subsequent `ready()` call surfaces it immediately (D12).
-    /// `Stopped` is terminal and is never overwritten by `Failed`.
+    /// Record a fatal startup failure, store `"<scope>: <err>"` so every subsequent
+    /// `ready()` call surfaces it immediately, then emit `app:error` (D12).
+    ///
+    /// The failure is stored before the event is emitted and with no lock held, so a
+    /// listener that calls `ready()` sees it. Only a starting (or already failed) app
+    /// records a startup failure: `Ready` and the terminal `Stopped` are never replaced,
+    /// and no event is emitted for a transition that did not happen.
     pub fn fail_start(&self, scope: &str, err: &str) -> String {
-        self.emit_error(scope, err);
         let formatted = format!("{scope}: {err}");
-        if let Ok(mut guard) = self.state.lock()
-            && !matches!(*guard, Lifecycle::Stopped)
-        {
-            *guard = Lifecycle::Failed(formatted.clone());
+        let recorded = match self.state.lock() {
+            Ok(mut guard) if matches!(*guard, Lifecycle::Starting | Lifecycle::Failed(_)) => {
+                *guard = Lifecycle::Failed(formatted.clone());
+                true
+            }
+            _ => false,
+        };
+        if recorded {
+            self.emit_error(scope, err);
         }
         formatted
     }
@@ -343,6 +387,11 @@ impl DesktopApp {
                 return Err("app has stopped".to_owned());
             }
         }
+        // Claim the single startup attempt before any I/O. A second call never opens or
+        // writes anything and never replaces the state the first attempt published.
+        if self.startup_claimed.swap(true, Ordering::SeqCst) {
+            return Err("desktop app startup already ran".to_owned());
+        }
 
         // D15: ensure <appDir>/logs non-fatally (Go never fails startup on logs).
         let logs_path = logs_dir(&opts.app_dir);
@@ -360,6 +409,22 @@ impl DesktopApp {
                 None
             }
         };
+
+        // Complete a pairing publication that a crash left between the config marker
+        // and pairing.json, so the Desktop 1.x check below sees the committed pairing.
+        let kc_adapter = KeychainBackendAdapter(self.engines.keychain.as_ref());
+        if let Err(err) = with_config_lock(&opts.app_dir, || {
+            complete_interrupted_publication_locked(
+                &opts.app_dir,
+                &kc_adapter,
+                self.engines.firewall.rule_needed(),
+            )
+        }) {
+            if let Some(ref w) = log_writer {
+                w.log_line(&format!("startup: config error: {err}"));
+            }
+            return Err(self.fail_start("config", &err));
+        }
 
         // Load config.json and check Desktop 1.x refusal + 6-var carry-over.
         let (mut cfg, existed) = match load_config(&opts.app_dir) {
@@ -402,22 +467,40 @@ impl DesktopApp {
         // Resolve master key using B17c's verified resolver (checks candidate keys against
         // stored ciphertext and enforces the no-mint rule).
         // Go reads MasterKey inside store.Open, so a master-key failure uses scope "store".
-        let kc_adapter = KeychainBackendAdapter(self.engines.keychain.as_ref());
-        let resolved_key = match resolve_master_key_verified(
+        // The key is accepted when any stored value decrypts; the full scan also counts
+        // the values it cannot read, and startup reports that partial result.
+        let (resolved_key, key_stats) = match resolve_master_key_verified_with_stats(
             &kc_adapter,
             &opts.app_dir,
             Some(store.connection()),
             opts.allow_mint_master_key,
         ) {
-            Ok(k) => k,
+            Ok(res) => res,
             Err(err) => {
+                let err = match err {
+                    VerifyKeyError::ScanFailed(reason) => {
+                        MasterKeyError::RefusedNoMint { reason }.to_string()
+                    }
+                    VerifyKeyError::Key(e) => e.to_string(),
+                };
                 if let Some(ref w) = log_writer {
                     w.log_line(&format!("startup: master key error: {err}"));
                 }
                 let _ = store.close();
-                return Err(self.fail_start("store", &err.to_string()));
+                return Err(self.fail_start("store", &err));
             }
         };
+        let unreadable_notice = (key_stats.undecryptable > 0).then(|| {
+            format!(
+                "{} of {} stored encrypted values cannot be read with the active master key; \
+                 they are kept unchanged and saving over them is refused",
+                key_stats.undecryptable,
+                key_stats.total()
+            )
+        });
+        if let (Some(msg), Some(w)) = (&unreadable_notice, &log_writer) {
+            w.log_line(&format!("startup: master key: {msg}"));
+        }
 
         // Fleet API key is non-fatal (matches Go app.go:361-366).
         let fleet_key = match ensure_fleet_api_key(&kc_adapter, &opts.app_dir) {
@@ -472,6 +555,11 @@ impl DesktopApp {
         let mut store_guard = self.lock_store()?;
         *store_guard = Some(store);
         *state_guard = Lifecycle::Ready(Box::new(core));
+        drop(store_guard);
+        drop(state_guard);
+        if let Some(msg) = unreadable_notice {
+            self.emit_notice("store", &msg);
+        }
         Ok(())
     }
 
@@ -494,17 +582,60 @@ impl DesktopApp {
     }
 
     /// Register a background job stop/drain hook to be executed during `shutdown()` (L03).
+    /// Once shutdown has started, the hook runs at once on the calling thread instead,
+    /// so a late registration is never dropped.
     pub fn register_shutdown_hook(&self, hook: impl FnOnce() + Send + 'static) {
-        if let Ok(mut guard) = self.shutdown_hooks.lock() {
-            guard.push(Box::new(hook));
-        }
+        let late = match self.shutdown.lock() {
+            Ok(mut st) if matches!(st.phase, ShutdownPhase::Running) => {
+                st.hooks.push(Box::new(hook));
+                return;
+            }
+            _ => Box::new(hook) as ShutdownHook,
+        };
+        late();
     }
 
     /// L03: Cancel in-flight work, mark `Stopped` (terminal), drain registered hooks,
-    /// flush logs, and close the store. Idempotent across repeated calls.
+    /// flush logs, and close the store.
+    ///
+    /// The first caller owns the drain. Concurrent callers wait until it finishes and
+    /// return its result; later calls return that result at once. A hook that calls
+    /// `shutdown()` from the draining thread returns `Ok` instead of waiting for itself.
     pub fn shutdown(&self) -> Result<(), String> {
         self.cancel.cancel();
+        {
+            let mut st = self
+                .shutdown
+                .lock()
+                .map_err(|_| "desktop app shutdown lock poisoned".to_owned())?;
+            loop {
+                match &st.phase {
+                    ShutdownPhase::Running => {
+                        st.phase = ShutdownPhase::Draining(std::thread::current().id());
+                        break;
+                    }
+                    ShutdownPhase::Draining(owner) if *owner == std::thread::current().id() => {
+                        return Ok(());
+                    }
+                    ShutdownPhase::Draining(_) => {
+                        st = self
+                            .shutdown_done
+                            .wait(st)
+                            .map_err(|_| "desktop app shutdown lock poisoned".to_owned())?;
+                    }
+                    ShutdownPhase::Done(res) => return res.clone(),
+                }
+            }
+        }
+        let res = self.drain_for_shutdown();
+        if let Ok(mut st) = self.shutdown.lock() {
+            st.phase = ShutdownPhase::Done(res.clone());
+        }
+        self.shutdown_done.notify_all();
+        res
+    }
 
+    fn drain_for_shutdown(&self) -> Result<(), String> {
         // Transition to terminal Stopped under the state lock, drop it, then take the
         // store. Concurrent startup() checks Lifecycle::Stopped under the state lock
         // before publishing, and releasing the state lock first prevents AB-BA deadlocks
@@ -519,11 +650,11 @@ impl DesktopApp {
         };
 
         let hooks: Vec<ShutdownHook> = {
-            let mut guard = self
-                .shutdown_hooks
+            let mut st = self
+                .shutdown
                 .lock()
-                .map_err(|_| "desktop app shutdown_hooks lock poisoned".to_owned())?;
-            std::mem::take(&mut *guard)
+                .map_err(|_| "desktop app shutdown lock poisoned".to_owned())?;
+            std::mem::take(&mut st.hooks)
         };
         for hook in hooks {
             hook();
@@ -581,50 +712,77 @@ impl DesktopApp {
             (core.app_dir.clone(), core.active_locale.clone())
         };
         validate_language_code(&active_locale, code)?;
-        let updated = with_config_lock(&app_dir, || {
+        // Install the new config while the config lock is still held, so two saves
+        // reach memory in the same order they reached disk.
+        with_config_lock(&app_dir, || {
             let (mut cfg, _) = load_config(&app_dir)?;
             cfg.language = code.to_owned();
             write_config_atomic(&app_dir, &cfg)?;
-            Ok(cfg)
-        })?;
+            #[cfg(test)]
+            tests::run_after_config_commit_hook();
+            let mut guard = self.lock_state()?;
+            let core = require_ready_mut(&mut guard)?;
+            core.config = cfg;
+            self.config_commits.fetch_add(1, Ordering::SeqCst);
+            let (system, active) =
+                resolve_active_locale(&core.config.language, &core.os_locales, webview);
+            core.active_locale = active.clone();
+            let override_msgs = core.translations.get(&active).cloned();
+            Ok(build_language_state(
+                &core.config.language,
+                &system,
+                &active,
+                override_msgs,
+            ))
+        })
+    }
+
+    /// Install `cfg` as the live config. Callers hold the config lock, so installs
+    /// happen in the order their writes reached disk. Returns the commit number used
+    /// to order post-save effects.
+    fn install_config_locked(&self, cfg: DesktopConfig) -> Result<u64, String> {
         let mut guard = self.lock_state()?;
         let core = require_ready_mut(&mut guard)?;
-        core.config = updated;
-        let (system, active) =
-            resolve_active_locale(&core.config.language, &core.os_locales, webview);
-        core.active_locale = active.clone();
-        let override_msgs = core.translations.get(&active).cloned();
-        Ok(build_language_state(
-            &core.config.language,
-            &system,
-            &active,
-            override_msgs,
-        ))
+        core.config = cfg;
+        Ok(self.config_commits.fetch_add(1, Ordering::SeqCst) + 1)
     }
 
     /// L10: Return the current Settings state (localized Go labels, dead settings dropped,
     /// `upstreamKey` + 6 §3.7 rows + `ipChecks.lists`, and K06 collector checks).
     pub fn get_settings_state(&self) -> Result<SettingsState, String> {
-        let (app_dir, cfg, fleet_key, locale, catalog_meta, master_key) = {
+        let app_dir = {
             let guard = self.lock_state()?;
-            let core = require_ready(&guard)?;
-            (
-                core.app_dir.clone(),
-                core.config.clone(),
-                core.fleet_key.clone(),
-                core.active_locale.clone(),
-                core.catalog_meta.clone(),
-                Arc::clone(&core.master_key),
-            )
+            require_ready(&guard)?.app_dir.clone()
         };
-
         let kc_adapter = KeychainBackendAdapter(self.engines.keychain.as_ref());
-        let upstream_key = read_pairing(&app_dir, &kc_adapter)
-            .ok()
-            .flatten()
-            .and_then(|(_, cred)| cred)
-            .map(|c| c.enrolment)
-            .unwrap_or_default();
+        // Copy the live config and read the pairing credential under the config lock.
+        // Every publisher holds that lock from the pairing write through the config
+        // install, so both come from the same pairing revision. The key is shown only
+        // when pairing.json carries the revision the copied config names.
+        let (cfg, fleet_key, locale, catalog_meta, master_key, upstream_key) =
+            with_config_lock(&app_dir, || {
+                let (cfg, fleet_key, locale, catalog_meta, master_key) = {
+                    let guard = self.lock_state()?;
+                    let core = require_ready(&guard)?;
+                    (
+                        core.config.clone(),
+                        core.fleet_key.clone(),
+                        core.active_locale.clone(),
+                        core.catalog_meta.clone(),
+                        Arc::clone(&core.master_key),
+                    )
+                };
+                let upstream_key = read_pairing(&app_dir, &kc_adapter)
+                    .ok()
+                    .flatten()
+                    .filter(|(p, _)| {
+                        !cfg.pairing_revision.is_empty() && p.revision == cfg.pairing_revision
+                    })
+                    .and_then(|(_, cred)| cred)
+                    .map(|c| c.enrolment)
+                    .unwrap_or_default();
+                Ok((cfg, fleet_key, locale, catalog_meta, master_key, upstream_key))
+            })?;
 
         let listen = self
             .engines
@@ -712,6 +870,37 @@ impl DesktopApp {
         let has_addr = values.contains_key("upstreamUrl");
         let has_key = values.contains_key("upstreamKey");
         let kc_adapter = KeychainBackendAdapter(self.engines.keychain.as_ref());
+        let firewall_needed = self.engines.firewall.rule_needed();
+
+        // Finish a pairing publication that an earlier save or a crash left between the
+        // config marker and pairing.json, and deliver its effects (a Leave included),
+        // before this save plans against the disk state.
+        let recovered = with_config_lock(&app_dir, || {
+            match complete_interrupted_publication_locked(&app_dir, &kc_adapter, firewall_needed)? {
+                Some(rec) => {
+                    let (cfg, _) = load_config(&app_dir)?;
+                    let collect_interval = cfg.collect_interval_minutes;
+                    let seq = self.install_config_locked(cfg)?;
+                    Ok(Some((rec, collect_interval, seq)))
+                }
+                None => Ok(None),
+            }
+        })?;
+        if let Some((rec, collect_interval, seq)) = recovered {
+            let outcome = crate::settings::SaveSettingsOutcome {
+                pairing_left: rec.left,
+                ..Default::default()
+            };
+            self.run_post_save_effects(
+                seq,
+                &locale,
+                &app_dir,
+                &outcome,
+                collect_interval,
+                Some(&rec.revision),
+            )
+            .await;
+        }
 
         // Evaluate Go's saveSettingsPairing branches in order before acquiring config lock.
         let pairing_plan = if has_addr || has_key {
@@ -755,30 +944,27 @@ impl DesktopApp {
                     res.message
                 });
             }
-            // Enroller owns pairing publication; reload config and apply any non-pairing settings.
-            let (updated, outcome) = with_config_lock(&app_dir, || {
+            // The enroller owns pairing publication. Success counts only when it committed
+            // a new revision for the requested server; then apply the non-pairing settings.
+            let (outcome, collect_interval, seq) = with_config_lock(&app_dir, || {
+                verify_enrolled_pairing_locked(&app_dir, &kc_adapter, &req, current.as_ref())?;
                 let (mut disk_cfg, _) = load_config(&app_dir)?;
                 let outcome = apply_settings(&locale, &mut disk_cfg, values)?;
                 write_config_atomic(&app_dir, &disk_cfg)?;
-                Ok((disk_cfg, outcome))
+                let collect_interval = disk_cfg.collect_interval_minutes;
+                let seq = self.install_config_locked(disk_cfg)?;
+                Ok((outcome, collect_interval, seq))
             })?;
-            let collect_interval = updated.collect_interval_minutes;
-            {
-                let mut guard = self.lock_state()?;
-                let core = require_ready_mut(&mut guard)?;
-                core.config = updated;
-            }
-            self.run_post_save_effects(&locale, &app_dir, &outcome, collect_interval, None)
+            self.run_post_save_effects(seq, &locale, &app_dir, &outcome, collect_interval, None)
                 .await;
             return self.get_settings_state();
         }
 
         // Step 2: atomically reload config, verify pairing revision, write pairing.json
         // (via temp+rename) and config.json under config.json.lock, rolling back pairing.json
-        // on failure.
-        let firewall_needed = self.engines.firewall.rule_needed();
-        let (updated, outcome, new_pairing_rev) = with_config_lock(&app_dir, || {
-            save_settings_locked_with(
+        // on failure. The result is installed before the lock is released.
+        let (saved, seq) = with_config_lock(&app_dir, || {
+            let saved = save_settings_locked_with(
                 &app_dir,
                 &locale,
                 &kc_adapter,
@@ -786,35 +972,62 @@ impl DesktopApp {
                 values,
                 &pairing_plan,
                 write_file_atomic,
-            )
+                write_config_atomic,
+            )?;
+            let seq = self.install_config_locked(saved.cfg.clone())?;
+            Ok((saved, seq))
         })?;
 
-        let collect_interval = updated.collect_interval_minutes;
-        {
-            let mut guard = self.lock_state()?;
-            let core = require_ready_mut(&mut guard)?;
-            core.config = updated;
-        }
+        #[cfg(test)]
+        self.pause_before_effects_for_test().await;
 
+        // A committed pairing change delivers its effects even when the remaining
+        // settings failed to save; the caller then gets that error.
         self.run_post_save_effects(
+            seq,
             &locale,
             &app_dir,
-            &outcome,
-            collect_interval,
-            new_pairing_rev.as_deref(),
+            &saved.outcome,
+            saved.cfg.collect_interval_minutes,
+            saved.published_rev.as_deref(),
         )
         .await;
+        if let Some(err) = saved.incomplete {
+            return Err(err);
+        }
         self.get_settings_state()
     }
 
+    #[cfg(test)]
+    async fn pause_before_effects_for_test(&self) {
+        let pause = self
+            .test_pause_before_effects
+            .lock()
+            .ok()
+            .and_then(|mut g| g.take());
+        if let Some((paused, release)) = pause {
+            let _ = paused.send(());
+            let _ = release.await;
+        }
+    }
+
+    /// Deliver the effects of config commit `seq`. Effects run one commit at a time,
+    /// and a commit older than one already delivered is skipped, so an earlier Leave
+    /// never reaches upstream or the hooks after a newer save.
     async fn run_post_save_effects(
         &self,
+        seq: u64,
         locale: &str,
         app_dir: &Path,
         outcome: &crate::settings::SaveSettingsOutcome,
         collect_interval_minutes: i32,
         new_pairing_rev: Option<&str>,
     ) {
+        let mut delivered = self.effects_delivered.lock().await;
+        if seq < *delivered {
+            return;
+        }
+        *delivered = seq;
         if outcome.pairing_left && self.engines.firewall.rule_needed() {
             let cancel = self.cancellation_token();
             let guard = new_pairing_rev.map(|rev| FirewallRuleGuard {
@@ -878,7 +1091,7 @@ impl DesktopApp {
             let guard = self.lock_state()?;
             require_ready(&guard)?.app_dir.clone()
         };
-        let updated = with_config_lock(&app_dir, || {
+        with_config_lock(&app_dir, || {
             let (mut cfg, _) = load_config(&app_dir)?;
             cfg.first_run_complete = true;
             if cfg.mode.trim().is_empty() {
@@ -889,12 +1102,8 @@ impl DesktopApp {
                 };
             }
             write_config_atomic(&app_dir, &cfg)?;
-            Ok(cfg)
-        })?;
-        let mut guard = self.lock_state()?;
-        let core = require_ready_mut(&mut guard)?;
-        core.config = updated;
-        Ok(())
+            self.install_config_locked(cfg).map(|_| ())
+        })
     }
 
     /// K06: Decrypt any encrypted Desktop column with the active master key (for Wave 1 crates).
@@ -1340,6 +1549,8 @@ enum PairingPlan {
         expected_revision: String,
         server_url: String,
         key: String,
+        /// Worker credential carried into the new revision (same server, key cleared).
+        worker: String,
         left: bool,
     },
 }
@@ -1481,6 +1692,15 @@ fn plan_settings_pairing(
 
     let final_key = if left { String::new() } else { effective_key };
 
+    // Clearing only the enrolment key keeps the live worker for the same server. A new
+    // server, a Leave, or a suspended pairing never carries the old worker forward.
+    let worker = if !left && !effective_addr.is_empty() && effective_addr == before && !current_suspended
+    {
+        stored_worker.to_owned()
+    } else {
+        String::new()
+    };
+
     let expected_revision = current_pairing
         .as_ref()
         .map(|p| p.revision.clone())
@@ -1490,8 +1710,20 @@ fn plan_settings_pairing(
         expected_revision,
         server_url: effective_addr,
         key: final_key,
+        worker,
         left,
     })
+}
+
+/// Result of a settings save made under the config lock.
+struct LockedSave {
+    /// The config now on disk, to install as the live config.
+    cfg: DesktopConfig,
+    outcome: crate::settings::SaveSettingsOutcome,
+    published_rev: Option<String>,
+    /// Set when the pairing change committed but the other settings did not save.
+    /// The pairing effects still run; the caller then receives this error.
+    incomplete: Option<String>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1503,58 +1735,189 @@ fn save_settings_locked_with(
     values: &BTreeMap<String, String>,
     pairing_plan: &PairingPlan,
     write_pairing: impl FnOnce(&Path, &[u8]) -> Result<(), String>,
-) -> Result<
-    (
-        DesktopConfig,
-        crate::settings::SaveSettingsOutcome,
-        Option<String>,
-    ),
-    String,
-> {
+    write_final_config: impl FnOnce(&Path, &DesktopConfig) -> Result<(), String>,
+) -> Result<LockedSave, String> {
     let (disk_cfg, _) = load_config(app_dir)?;
     let mut next_cfg = disk_cfg.clone();
     let mut outcome = apply_settings(locale, &mut next_cfg, values)?;
-    let mut published_rev: Option<String> = None;
 
-    if let PairingPlan::Publish {
+    let PairingPlan::Publish {
         expected_revision,
         server_url,
         key,
+        worker,
         left,
     } = pairing_plan
-    {
-        // P3-A: Publish pairing against a clone of the pre-apply disk config so a failed
-        // pairing.json write leaves every non-pairing setting untouched on disk (mirrors
-        // Go app.go:1556-1565, which writes non-pairing settings only after PublishPairing).
-        let mut marker_cfg = disk_cfg;
-        let rev = publish_pairing_locked_with(
-            app_dir,
-            backend,
-            firewall_needed,
-            &mut marker_cfg,
-            expected_revision,
-            server_url,
-            key,
-            *left,
-            write_pairing,
-        )?;
-        next_cfg.upstream_url = marker_cfg.upstream_url;
-        next_cfg.pairing_revision = marker_cfg.pairing_revision;
-        next_cfg.mode = marker_cfg.mode;
-        // Go applies this setting after publication, when Leave has switched back to lead.
-        if next_cfg.mode == "follower" {
-            next_cfg.fleet_server_enabled = false;
-        } else if let Some(raw) = values.get("fleetServerEnabled") {
-            next_cfg.fleet_server_enabled = raw.trim().eq_ignore_ascii_case("true");
-        }
-        write_config_atomic(app_dir, &next_cfg)?;
-        outcome.pairing_left = *left;
-        published_rev = Some(rev);
-    } else {
-        write_config_atomic(app_dir, &next_cfg)?;
-    }
+    else {
+        write_final_config(app_dir, &next_cfg)?;
+        return Ok(LockedSave {
+            cfg: next_cfg,
+            outcome,
+            published_rev: None,
+            incomplete: None,
+        });
+    };
 
-    Ok((next_cfg, outcome, published_rev))
+    // P3-A: Publish pairing against a clone of the pre-apply disk config so a failed
+    // pairing.json write leaves every non-pairing setting untouched on disk (mirrors
+    // Go app.go:1556-1565, which writes non-pairing settings only after PublishPairing).
+    let mut marker_cfg = disk_cfg;
+    let rev = publish_pairing_locked_with(
+        app_dir,
+        backend,
+        firewall_needed,
+        &mut marker_cfg,
+        expected_revision,
+        server_url,
+        key,
+        worker,
+        *left,
+        write_pairing,
+    )?;
+    next_cfg.upstream_url = marker_cfg.upstream_url.clone();
+    next_cfg.pairing_revision = marker_cfg.pairing_revision.clone();
+    next_cfg.mode = marker_cfg.mode.clone();
+    // Go applies this setting after publication, when Leave has switched back to lead.
+    if next_cfg.mode == "follower" {
+        next_cfg.fleet_server_enabled = false;
+    } else if let Some(raw) = values.get("fleetServerEnabled") {
+        next_cfg.fleet_server_enabled = raw.trim().eq_ignore_ascii_case("true");
+    }
+    outcome.pairing_left = *left;
+
+    // The pairing is committed from here on. If the remaining settings fail to save,
+    // report the committed pairing state (the marker config on disk) and its Leave, so
+    // the caller still installs it and delivers its effects.
+    if let Err(err) = write_final_config(app_dir, &next_cfg) {
+        return Ok(LockedSave {
+            cfg: marker_cfg,
+            outcome: crate::settings::SaveSettingsOutcome {
+                pairing_left: *left,
+                ..Default::default()
+            },
+            published_rev: Some(rev),
+            incomplete: Some(format!(
+                "the pairing change was saved, but the other settings were not: {err}"
+            )),
+        });
+    }
+    Ok(LockedSave {
+        cfg: next_cfg,
+        outcome,
+        published_rev: Some(rev),
+        incomplete: None,
+    })
+}
+
+fn pairing_slot(alternate: bool) -> (&'static str, &'static str) {
+    if alternate {
+        (ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING_ALT)
+    } else {
+        (ACCOUNT_PAIRING, FALLBACK_PAIRING)
+    }
+}
+
+/// Pairing credential as Desktop 4.0 writes it: the runtime fields plus `owner`, the
+/// client ID of the data folder that wrote it. The OS keychain slots are shared by
+/// every data folder of one OS account; `owner` lets a folder leave another folder's
+/// credential alone. Readers that do not know `owner` ignore it.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OwnedPairingCredential<'a> {
+    revision: &'a str,
+    worker: &'a str,
+    enrolment: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    owner: &'a str,
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct StoredSlot {
+    #[serde(default)]
+    revision: String,
+    #[serde(default)]
+    owner: String,
+}
+
+/// Client ID of this data folder, used as the pairing credential owner. Empty when no
+/// identity can be read or created; an empty owner protects nothing and is never
+/// treated as foreign.
+fn pairing_owner_id(app_dir: &Path) -> String {
+    cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(app_dir, None)
+        .map(|id| id.id)
+        .unwrap_or_default()
+}
+
+/// The keychain entry in `alternate`'s slot, if it reads and parses. Unreadable or
+/// legacy entries count as unowned.
+fn read_keychain_slot(
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    alternate: bool,
+) -> Option<StoredSlot> {
+    let (account, _) = pairing_slot(alternate);
+    let secret = backend.get(KEYRING_SERVICE, account).ok()?;
+    Some(serde_json::from_str(secret.expose()).unwrap_or_default())
+}
+
+fn slot_owned_by_other(slot: Option<&StoredSlot>, owner: &str) -> bool {
+    slot.is_some_and(|s| !s.owner.is_empty() && !owner.is_empty() && s.owner != owner)
+}
+
+/// Delete this folder's credential in `alternate`'s slot. A keychain entry owned by
+/// another data folder stays in place; this folder's fallback file is always removed.
+fn clear_own_slot(
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    app_dir: &Path,
+    alternate: bool,
+    owner: &str,
+) {
+    let (account, fallback) = pairing_slot(alternate);
+    if !slot_owned_by_other(read_keychain_slot(backend, alternate).as_ref(), owner) {
+        let _ = backend.delete(KEYRING_SERVICE, account);
+    }
+    let _ = std::fs::remove_file(app_dir.join(fallback));
+}
+
+/// P2-4: After a publication commits, delete the previous slot's credential, delete the
+/// new slot too when it must stay empty, and retire legacy pre-revision credentials and
+/// files (Go pairing.go:114-130).
+fn retire_after_publication(
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    app_dir: &Path,
+    prev_alternate: bool,
+    new_alternate: bool,
+    clear_new_slot: bool,
+    owner: &str,
+) {
+    clear_own_slot(backend, app_dir, prev_alternate, owner);
+    if clear_new_slot {
+        clear_own_slot(backend, app_dir, new_alternate, owner);
+    }
+    for legacy_account in [ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER] {
+        let _ = backend.delete(KEYRING_SERVICE, legacy_account);
+    }
+    for legacy_file in [
+        ".upstream_worker_key",
+        ".upstream_worker_key.generation",
+        ".upstream_enrolment_key",
+    ] {
+        let _ = std::fs::remove_file(app_dir.join(legacy_file));
+    }
+    // B19e: Go's retireFirewallPrompt (pairing.go:88-95, 128-130, 348-366) locks
+    // server-commands-firewall.json on first publication, writes `{}` before publishing,
+    // sets removeFirewall on the new pairing, and deletes the file after publishing.
+    // Leave the file untouched here until B19e implements the full retirement sequence.
+}
+
+fn read_pairing_file(app_dir: &Path) -> Result<Option<Pairing>, String> {
+    match std::fs::read(app_dir.join(PAIRING_FILE)) {
+        Ok(b) => serde_json::from_slice(&b)
+            .map(Some)
+            .map_err(|e| format!("invalid pairing.json: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("failed to read pairing.json: {e}")),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1566,21 +1929,12 @@ fn publish_pairing_locked_with(
     expected_revision: &str,
     server_url: &str,
     key: &str,
+    worker: &str,
     left: bool,
     write_pairing: impl FnOnce(&Path, &[u8]) -> Result<(), String>,
 ) -> Result<String, String> {
     let pairing_path = app_dir.join(PAIRING_FILE);
-    let prev_bytes = match std::fs::read(&pairing_path) {
-        Ok(b) => Some(b),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(format!("failed to read pairing.json: {e}")),
-    };
-    let current_pairing: Option<Pairing> = match prev_bytes.as_deref() {
-        Some(b) => {
-            Some(serde_json::from_slice(b).map_err(|e| format!("invalid pairing.json: {e}"))?)
-        }
-        None => None,
-    };
+    let current_pairing = read_pairing_file(app_dir)?;
     let disk_rev = current_pairing
         .as_ref()
         .map(|p| p.revision.as_str())
@@ -1599,20 +1953,23 @@ fn publish_pairing_locked_with(
     // P3-2: Mirror Go `Alternate: !current.Alternate` (pairing.go:86), so the first
     // publication (where current is absent / alternate == false) uses the alternate slot.
     let alternate = !current_pairing.as_ref().is_some_and(|p| p.alternate);
+    let owner = pairing_owner_id(app_dir);
 
     if !server_url.is_empty() || !key.is_empty() {
-        let cred = PairingCredential {
-            revision: next_rev.clone(),
-            worker: String::new(),
-            enrolment: key.to_owned(),
-        };
-        let cred_json = serde_json::to_string(&cred)
-            .map_err(|e| format!("failed to serialize pairing credential: {e}"))?;
-        let (account, fallback) = if alternate {
-            (ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING_ALT)
-        } else {
-            (ACCOUNT_PAIRING, FALLBACK_PAIRING)
-        };
+        let (account, fallback) = pairing_slot(alternate);
+        if slot_owned_by_other(read_keychain_slot(backend, alternate).as_ref(), &owner) {
+            return Err(format!(
+                "the {account} keychain entry holds the pairing of another CashPilotClub \
+                 Desktop data folder; refusing to replace it"
+            ));
+        }
+        let cred_json = serde_json::to_string(&OwnedPairingCredential {
+            revision: &next_rev,
+            worker,
+            enrolment: key,
+            owner: &owner,
+        })
+        .map_err(|e| format!("failed to serialize pairing credential: {e}"))?;
         write_secret(backend, app_dir, account, fallback, &Secret::new(cred_json))?;
     }
 
@@ -1656,43 +2013,120 @@ fn publish_pairing_locked_with(
         cfg.pairing_revision = prev_pairing_revision;
         cfg.mode = prev_mode;
         cfg.fleet_server_enabled = prev_fleet_server_enabled;
-        let _ = write_config_atomic(app_dir, cfg);
-        return Err(format!("failed to write pairing.json: {err}"));
+        return Err(match write_config_atomic(app_dir, cfg) {
+            Ok(()) => format!("failed to write pairing.json: {err}"),
+            // The marker for the new revision stays on disk. The next save or startup
+            // completes this publication before it plans anything else.
+            Err(restore_err) => format!(
+                "failed to write pairing.json: {err}; restoring config.json also failed: \
+                 {restore_err}; the pairing change will be completed on the next save or start"
+            ),
+        });
     }
 
-    // P2-4: After a successful publish, delete the previous slot's credential, delete the
-    // new slot too when empty (Leave), and retire legacy pre-revision credentials and files
-    // (Go pairing.go:114-130).
-    let clear_slot = |alt: bool| {
-        let (account, fallback) = if alt {
-            (ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING_ALT)
-        } else {
-            (ACCOUNT_PAIRING, FALLBACK_PAIRING)
-        };
-        let _ = backend.delete(KEYRING_SERVICE, account);
-        let _ = std::fs::remove_file(app_dir.join(fallback));
-    };
     let prev_alt = current_pairing.as_ref().is_some_and(|p| p.alternate);
-    clear_slot(prev_alt);
-    if server_url.is_empty() && key.is_empty() {
-        clear_slot(alternate);
-    }
-    for legacy_account in [ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER] {
-        let _ = backend.delete(KEYRING_SERVICE, legacy_account);
-    }
-    for legacy_file in [
-        ".upstream_worker_key",
-        ".upstream_worker_key.generation",
-        ".upstream_enrolment_key",
-    ] {
-        let _ = std::fs::remove_file(app_dir.join(legacy_file));
-    }
-    // B19e: Go's retireFirewallPrompt (pairing.go:88-95, 128-130, 348-366) locks
-    // server-commands-firewall.json on first publication, writes `{}` before publishing,
-    // sets removeFirewall on the new pairing, and deletes the file after publishing.
-    // Leave the file untouched here until B19e implements the full retirement sequence.
+    retire_after_publication(
+        backend,
+        app_dir,
+        prev_alt,
+        alternate,
+        server_url.is_empty() && key.is_empty(),
+        &owner,
+    );
 
     Ok(next_rev)
+}
+
+/// A publication finished by [`complete_interrupted_publication_locked`].
+struct RecoveredPublication {
+    revision: String,
+    left: bool,
+}
+
+/// Complete a pairing publication whose config marker reached disk but whose
+/// pairing.json did not (a crash, or a failed write whose rollback also failed).
+///
+/// The marker names the new revision and server, and the credential for it was written
+/// before the marker, so finishing the publication needs no input from the user. The
+/// caller holds the config lock. Returns `None` when config and pairing.json agree.
+fn complete_interrupted_publication_locked(
+    app_dir: &Path,
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    firewall_needed: bool,
+) -> Result<Option<RecoveredPublication>, String> {
+    let (cfg, exists) = load_config(app_dir)?;
+    if !exists || cfg.pairing_revision.is_empty() {
+        return Ok(None);
+    }
+    let prev = read_pairing_file(app_dir)?;
+    if prev
+        .as_ref()
+        .is_some_and(|p| p.revision == cfg.pairing_revision)
+    {
+        return Ok(None);
+    }
+
+    let alternate = !prev.as_ref().is_some_and(|p| p.alternate);
+    let left = cfg.upstream_url.is_empty() && prev.as_ref().is_some_and(|p| !p.server_url.is_empty());
+    let prev_remove_firewall = prev
+        .as_ref()
+        .is_some_and(|p| p.remove_firewall || !p.firewall_program.is_empty());
+    let pairing = Pairing {
+        revision: cfg.pairing_revision.clone(),
+        server_url: cfg.upstream_url.clone(),
+        suspended: false,
+        alternate,
+        firewall_program: String::new(),
+        remove_firewall: (left && firewall_needed) || prev_remove_firewall,
+    };
+    let bytes = serde_json::to_vec_pretty(&pairing)
+        .map_err(|e| format!("failed to serialize pairing.json: {e}"))?;
+    write_file_atomic(&app_dir.join(PAIRING_FILE), &bytes)
+        .map_err(|e| format!("failed to complete the interrupted pairing change: {e}"))?;
+
+    let owner = pairing_owner_id(app_dir);
+    let new_slot_matches = read_keychain_slot(backend, alternate)
+        .is_some_and(|slot| slot.revision == cfg.pairing_revision);
+    retire_after_publication(
+        backend,
+        app_dir,
+        prev.as_ref().is_some_and(|p| p.alternate),
+        alternate,
+        cfg.upstream_url.is_empty() && !new_slot_matches,
+        &owner,
+    );
+    Ok(Some(RecoveredPublication {
+        revision: cfg.pairing_revision,
+        left,
+    }))
+}
+
+/// After an enroller reports success, require that it committed a new pairing revision
+/// for the requested server, with a credential for that revision. The caller holds the
+/// config lock.
+fn verify_enrolled_pairing_locked(
+    app_dir: &Path,
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    req: &JoinRequest,
+    previous: Option<&Pairing>,
+) -> Result<(), String> {
+    let (cfg, _) = load_config(app_dir)?;
+    let committed = match read_pairing(app_dir, backend)? {
+        Some((p, Some(cred))) => {
+            let server = p.server_url.trim_end_matches('/');
+            p.revision == cfg.pairing_revision
+                && previous.is_none_or(|prev| prev.revision != p.revision)
+                && server == req.url.trim_end_matches('/')
+                && cfg.upstream_url.trim_end_matches('/') == server
+                && (cred.enrolment == req.key || !cred.worker.is_empty())
+        }
+        _ => false,
+    };
+    if committed {
+        Ok(())
+    } else {
+        Err("pairing enrolment reported success, but no matching pairing was published".to_owned())
+    }
 }
 
 fn ensure_fleet_api_key(
@@ -1895,6 +2329,358 @@ mod tests {
     use super::*;
     use crate::traits::FakeKeychain;
 
+    thread_local! {
+        static AFTER_CONFIG_COMMIT: RefCell<Option<Box<dyn FnMut()>>> = const { RefCell::new(None) };
+    }
+
+    /// Test hook run after a config write reaches disk and before it is installed.
+    pub(super) fn run_after_config_commit_hook() {
+        AFTER_CONFIG_COMMIT.with(|h| {
+            if let Some(f) = h.borrow_mut().as_mut() {
+                f();
+            }
+        });
+    }
+
+    fn test_engines() -> (Engines, Arc<FakeKeychain>, Arc<crate::traits::FakeUpstreamProvider>) {
+        use crate::traits::*;
+        let keychain = Arc::new(FakeKeychain::default());
+        let upstream = Arc::new(FakeUpstreamProvider::default());
+        let engines = Engines {
+            runtime: Arc::new(FakeContainerRuntime::default()),
+            lan_fence: Arc::new(FakeLanFence::default()),
+            keychain: Arc::clone(&keychain) as Arc<dyn Keychain>,
+            registrar: Arc::new(FakeServiceRegistrar::default()),
+            firewall: Arc::new(FakeFirewall::default()),
+            pairing: Arc::new(FakePairingEnroller::default()),
+            catalog: Arc::new(FakeCatalogProvider::default()),
+            scheduler: Arc::new(FakeSchedulerProvider::default()),
+            upstream: Arc::clone(&upstream) as Arc<dyn UpstreamProvider>,
+        };
+        (engines, keychain, upstream)
+    }
+
+    fn live_config(app: &DesktopApp) -> DesktopConfig {
+        let guard = app.lock_state().unwrap();
+        require_ready(&guard).unwrap().config.clone()
+    }
+
+    /// Seed a follower pairing in slot 0 with a worker and enrolment credential.
+    fn seed_follower(dir: &Path, kc: &FakeKeychain) -> Pairing {
+        let pairing = Pairing {
+            revision: "rev-live-1".to_owned(),
+            server_url: "https://hub.example.test:8443".to_owned(),
+            suspended: false,
+            alternate: false,
+            firewall_program: String::new(),
+            remove_firewall: false,
+        };
+        std::fs::write(
+            dir.join(PAIRING_FILE),
+            serde_json::to_vec_pretty(&pairing).unwrap(),
+        )
+        .unwrap();
+        let cfg = DesktopConfig {
+            mode: "follower".to_owned(),
+            upstream_url: pairing.server_url.clone(),
+            pairing_revision: pairing.revision.clone(),
+            first_run_complete: true,
+            ..DesktopConfig::default()
+        };
+        save_config(dir, &cfg).unwrap();
+        let cred = PairingCredential {
+            revision: pairing.revision.clone(),
+            worker: format!("wk-{}", "live"),
+            enrolment: format!("en-{}", "live"),
+        };
+        crate::traits::Keychain::set(
+            kc,
+            KEYRING_SERVICE,
+            ACCOUNT_PAIRING,
+            &Secret::new(serde_json::to_string(&cred).unwrap()),
+        )
+        .unwrap();
+        pairing
+    }
+
+    #[test]
+    fn r2_set_language_installs_configs_in_disk_commit_order() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let dir = tempfile::TempDir::new().unwrap();
+        let app = Arc::new(DesktopApp::new(
+            test_engines().0,
+            Arc::new(crate::events::NoopEventSink),
+        ));
+        app.startup(StartupOptions::new(dir.path())).unwrap();
+
+        let (committed_tx, committed_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let first = {
+            let app = Arc::clone(&app);
+            std::thread::spawn(move || {
+                AFTER_CONFIG_COMMIT.with(|h| {
+                    *h.borrow_mut() = Some(Box::new(move || {
+                        committed_tx.send(()).unwrap();
+                        let _ = release_rx.recv_timeout(Duration::from_secs(10));
+                    }));
+                });
+                app.set_language("fr", &[]).map(|_| ())
+            })
+        };
+        committed_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("first save reached disk");
+
+        let (second_tx, second_rx) = mpsc::channel();
+        {
+            let app = Arc::clone(&app);
+            std::thread::spawn(move || {
+                second_tx.send(app.set_language("de", &[]).map(|_| ())).unwrap();
+            });
+        }
+        // The second save may finish only after the first one is installed.
+        let early = second_rx.recv_timeout(Duration::from_millis(300)).ok();
+        release_tx.send(()).unwrap();
+        first.join().unwrap().unwrap();
+        early
+            .or_else(|| second_rx.recv_timeout(Duration::from_secs(5)).ok())
+            .expect("second save finished")
+            .unwrap();
+
+        let (disk, _) = load_config(dir.path()).unwrap();
+        assert_eq!(disk.language, "de");
+        assert_eq!(
+            live_config(&app).language,
+            disk.language,
+            "the live config must match the newest config on disk"
+        );
+    }
+
+    /// A pairing that committed is reported, installed and its Leave delivered even when
+    /// the remaining settings fail to save.
+    #[test]
+    fn r2_final_config_failure_after_publish_still_reports_the_committed_leave() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let kc = FakeKeychain::default();
+        let pairing = seed_follower(dir.path(), &kc);
+        let backend = KeychainBackendAdapter(&kc);
+        let mut values = BTreeMap::new();
+        values.insert("upstreamUrl".to_owned(), String::new());
+        values.insert("collectIntervalMinutes".to_owned(), "15".to_owned());
+        let plan = PairingPlan::Publish {
+            expected_revision: pairing.revision.clone(),
+            server_url: String::new(),
+            key: String::new(),
+            worker: String::new(),
+            left: true,
+        };
+        let saved = save_settings_locked_with(
+            dir.path(),
+            "en",
+            &backend,
+            false,
+            &values,
+            &plan,
+            write_file_atomic,
+            |_path, _cfg| Err("injected final config write failure".to_owned()),
+        )
+        .expect("the committed pairing is reported, not an error");
+
+        assert!(saved.outcome.pairing_left, "the committed Leave must be delivered");
+        let err = saved.incomplete.expect("the settings failure is reported");
+        assert!(err.contains("injected final config write failure"), "{err}");
+        let (disk, _) = load_config(dir.path()).unwrap();
+        assert_eq!(saved.cfg.pairing_revision, disk.pairing_revision);
+        assert_eq!(saved.cfg.mode, "lead");
+        assert_eq!(disk.collect_interval_minutes, saved.cfg.collect_interval_minutes);
+        assert_eq!(saved.published_rev.as_deref(), Some(disk.pairing_revision.as_str()));
+    }
+
+    /// When pairing.json and the config rollback both fail, the error names both, and the
+    /// next save completes the Leave and delivers it instead of planning a no-op.
+    #[tokio::test]
+    async fn r2_failed_rollback_is_reported_and_the_next_save_completes_the_leave() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let (engines, kc, upstream) = test_engines();
+        let pairing = seed_follower(dir.path(), &kc);
+        let backend = KeychainBackendAdapter(kc.as_ref());
+
+        let mut cfg = load_config(dir.path()).unwrap().0;
+        let config_path = dir.path().join(CONFIG_FILE);
+        let err = publish_pairing_locked_with(
+            dir.path(),
+            &backend,
+            false,
+            &mut cfg,
+            &pairing.revision,
+            "",
+            "",
+            "",
+            true,
+            |_path, _bytes| {
+                // Make the rollback fail too: a folder now sits where config.json goes.
+                std::fs::remove_file(&config_path).unwrap();
+                std::fs::create_dir(&config_path).unwrap();
+                std::fs::write(config_path.join("keep"), b"x").unwrap();
+                Err("injected pairing.json write failure".to_owned())
+            },
+        )
+        .unwrap_err();
+        assert!(err.contains("injected pairing.json write failure"), "{err}");
+        assert!(err.contains("restoring config.json also failed"), "{err}");
+
+        // After the double failure the disk holds the Leave marker for the new revision
+        // and the old pairing.json. Restore that marker where the test broke config.json.
+        std::fs::remove_dir_all(&config_path).unwrap();
+        let marker = DesktopConfig {
+            mode: "lead".to_owned(),
+            upstream_url: String::new(),
+            pairing_revision: "rev-interrupted".to_owned(),
+            first_run_complete: true,
+            ..DesktopConfig::default()
+        };
+        save_config(dir.path(), &marker).unwrap();
+
+        let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+        app.startup(StartupOptions::new(dir.path())).unwrap();
+        // Startup completed the publication.
+        let p: Pairing =
+            serde_json::from_slice(&std::fs::read(dir.path().join(PAIRING_FILE)).unwrap())
+                .unwrap();
+        assert_eq!(p.revision, "rev-interrupted");
+        assert_eq!(p.server_url, "");
+        assert!(
+            crate::traits::Keychain::get(kc.as_ref(), KEYRING_SERVICE, ACCOUNT_PAIRING).is_err(),
+            "the old follower credential is retired"
+        );
+        let _ = upstream;
+    }
+
+    /// A Leave interrupted between the marker and pairing.json, found by the next save,
+    /// is completed and its Leave reaches upstream.
+    #[tokio::test]
+    async fn r2_next_save_delivers_an_interrupted_leave() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let (engines, kc, upstream) = test_engines();
+        seed_follower(dir.path(), &kc);
+        let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+        app.startup(StartupOptions::new(dir.path())).unwrap();
+
+        // The marker of a Leave reached disk; pairing.json did not.
+        let mut marker = load_config(dir.path()).unwrap().0;
+        marker.upstream_url = String::new();
+        marker.mode = "lead".to_owned();
+        marker.pairing_revision = "rev-interrupted".to_owned();
+        save_config(dir.path(), &marker).unwrap();
+
+        let mut leave = BTreeMap::new();
+        leave.insert("upstreamUrl".to_owned(), String::new());
+        app.save_settings(&leave).await.unwrap();
+
+        let calls = upstream.calls();
+        assert!(
+            calls.iter().any(|c| c.pairing_left),
+            "the interrupted Leave must reach upstream: {calls:?}"
+        );
+        let p: Pairing =
+            serde_json::from_slice(&std::fs::read(dir.path().join(PAIRING_FILE)).unwrap())
+                .unwrap();
+        assert_eq!(p.revision, "rev-interrupted");
+        assert_eq!(live_config(&app).pairing_revision, "rev-interrupted");
+        assert!(
+            crate::traits::Keychain::get(kc.as_ref(), KEYRING_SERVICE, ACCOUNT_PAIRING).is_err()
+        );
+    }
+
+    /// A first address-only publication that crashed before pairing.json is completed at
+    /// startup instead of being refused as a Desktop 1.x install.
+    #[test]
+    fn r2_startup_completes_a_first_publication_cut_before_pairing_json() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let (engines, kc, _) = test_engines();
+        let backend = KeychainBackendAdapter(kc.as_ref());
+        let mut cfg = DesktopConfig {
+            mode: "lead".to_owned(),
+            first_run_complete: true,
+            ..DesktopConfig::default()
+        };
+        save_config(dir.path(), &cfg).unwrap();
+        // The crash: the marker and credential land, pairing.json never does, and the
+        // process dies before any rollback.
+        let _ = publish_pairing_locked_with(
+            dir.path(),
+            &backend,
+            false,
+            &mut cfg,
+            "",
+            "https://hub.example.test:8443",
+            "",
+            "",
+            false,
+            |_path, _bytes| Err("crash".to_owned()),
+        );
+        let marker = DesktopConfig {
+            mode: "follower".to_owned(),
+            upstream_url: "https://hub.example.test:8443".to_owned(),
+            pairing_revision: {
+                let raw = crate::traits::Keychain::get(kc.as_ref(), KEYRING_SERVICE, ACCOUNT_PAIRING_ALT)
+                    .unwrap();
+                serde_json::from_str::<PairingCredential>(raw.expose()).unwrap().revision
+            },
+            first_run_complete: true,
+            ..DesktopConfig::default()
+        };
+        save_config(dir.path(), &marker).unwrap();
+        assert!(!dir.path().join(PAIRING_FILE).exists());
+
+        let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+        app.startup(StartupOptions::new(dir.path()))
+            .expect("startup completes the publication instead of refusing");
+        let (p, cred) = read_pairing(dir.path(), &backend).unwrap().unwrap();
+        assert_eq!(p.revision, marker.pairing_revision);
+        assert_eq!(p.server_url, marker.upstream_url);
+        assert!(p.alternate);
+        assert!(cred.is_some(), "the credential for the revision is readable");
+    }
+
+    /// An older commit's effects never reach upstream after a newer commit's effects.
+    #[tokio::test]
+    async fn r2_an_older_leave_never_reaches_upstream_after_a_newer_save() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let (engines, kc, upstream) = test_engines();
+        seed_follower(dir.path(), &kc);
+        let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+        app.startup(StartupOptions::new(dir.path())).unwrap();
+
+        let (paused_tx, paused_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+        *app.test_pause_before_effects.lock().unwrap() = Some((paused_tx, release_rx));
+
+        let mut leave = BTreeMap::new();
+        leave.insert("upstreamUrl".to_owned(), String::new());
+        let mut newer = BTreeMap::new();
+        newer.insert("collectIntervalMinutes".to_owned(), "15".to_owned());
+
+        let first = app.save_settings(&leave);
+        let second = async {
+            paused_rx.await.unwrap();
+            let res = app.save_settings(&newer).await;
+            release_tx.send(()).unwrap();
+            res
+        };
+        let (a, b) = tokio::join!(first, second);
+        a.unwrap();
+        b.unwrap();
+
+        let calls = upstream.calls();
+        assert!(!calls.is_empty());
+        assert!(
+            !calls.last().unwrap().pairing_left,
+            "the older Leave arrived after the newer save: {calls:?}"
+        );
+    }
+
     #[test]
     fn p2_03_publish_writes_config_marker_before_pairing_and_restores_on_crash() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -1931,6 +2717,7 @@ mod tests {
             &mut cfg,
             "rev-old",
             "https://hub.example.test:8443",
+            "",
             "",
             false,
             |_path, _bytes| {
@@ -1995,6 +2782,7 @@ mod tests {
             expected_revision: "rev-old".to_owned(),
             server_url: "https://hub.example.test:8443".to_owned(),
             key: String::new(),
+            worker: String::new(),
             left: false,
         };
 
@@ -2006,8 +2794,10 @@ mod tests {
             &values,
             &plan,
             |_path, _bytes| Err("injected pairing.json write failure".to_owned()),
+            write_config_atomic,
         )
-        .unwrap_err();
+        .err()
+        .expect("pairing write failure");
         assert!(err.contains("injected pairing.json write failure"));
 
         let (on_disk, _) = load_config(dir.path()).unwrap();
