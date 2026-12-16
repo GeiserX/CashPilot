@@ -146,12 +146,7 @@ def _snapshot(repo: Path, ref: str) -> dict:
 
 
 def immutable(ref: str) -> str:
-    name, sep, digest = ref.partition("@")
-    if not sep:
-        return ref
-    if ":" in name.rsplit("/", 1)[-1]:
-        name = name.rsplit(":", 1)[0]
-    return f"{name}@{digest}"
+    return liveness.digest_only(ref)
 
 
 def _effective(service: dict | None) -> dict[str, tuple[str, str | None]]:
