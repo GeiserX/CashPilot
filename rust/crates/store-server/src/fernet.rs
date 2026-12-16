@@ -1170,10 +1170,21 @@ fn scan_backup_dir_for_key(dir: &Path, active_key: &FernetKey) -> bool {
                 }
                 Err(_) => return true,
             }
+        } else if meta.len() <= KEY_COPY_CANDIDATE_MAX_BYTES {
+            // A key file kept under any other name (`CASHPILOT_ENCRYPTION_KEY_FILE` pointed at
+            // `/data/key.txt` during the upgrade): compare small files by content. A file that
+            // cannot be read counts as a copy, so `outside` is never claimed without proof.
+            match staging_file_matches_key(&path, active_key) {
+                Ok(false) => {}
+                Ok(true) | Err(_) => return true,
+            }
         }
     }
     false
 }
+
+/// A Fernet key file is 44 base64 characters plus whitespace; larger files are not key copies.
+const KEY_COPY_CANDIDATE_MAX_BYTES: u64 = 256;
 
 fn cleanup_temp_key_files(dir: &Path, active_key: &FernetKey) -> Result<(), String> {
     let entries = match fs::read_dir(dir) {
@@ -2320,5 +2331,20 @@ mod tests {
         )
         .unwrap();
         assert!(!will_mint_new_key(valid.path(), None, None));
+    }
+
+    /// CodeRabbit (#1451, fernet.rs:1164): a retained key copy under a custom filename (from
+    /// `CASHPILOT_ENCRYPTION_KEY_FILE=/data/key.txt` at upgrade time) is still found. Other
+    /// small files are not mistaken for it.
+    #[test]
+    fn cr_backup_key_copy_under_custom_name_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = FernetKey::generate().unwrap();
+        let snap = dir.path().join("backups").join("pre-4.0.0");
+        fs::create_dir_all(&snap).unwrap();
+        fs::write(snap.join("notes.txt"), b"not a key").unwrap();
+        assert!(!has_backup_key_copy(dir.path(), &key));
+        fs::write(snap.join("key.txt"), format!("{}\n", key.as_base64())).unwrap();
+        assert!(has_backup_key_copy(dir.path(), &key));
     }
 }
