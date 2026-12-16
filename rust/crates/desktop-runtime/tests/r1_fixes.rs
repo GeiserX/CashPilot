@@ -3363,6 +3363,13 @@ fn r1_minor50_preflight_rejects_incompatible_user_version_before_config_write() 
         report.exit_code, 1,
         "preflight must reject user_version=99: {report:?}"
     );
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|f| f.code == "database_incompatible"),
+        "the refusal must be the database one: {report:?}"
+    );
     let procs = EmptyProcs;
     let reg = NoopReg;
     let clock = StaticClock;
@@ -3381,7 +3388,9 @@ fn r1_minor50_preflight_rejects_incompatible_user_version_before_config_write() 
         &kc,
         &clock,
     );
-    assert_eq!(run_takeover(&tk).unwrap().state, TakeoverState::Refused);
+    let outcome = run_takeover(&tk).unwrap();
+    assert_eq!(outcome.state, TakeoverState::Refused);
+    assert_eq!(outcome.reason, "database_incompatible", "{outcome:?}");
     assert!(
         !tmp.path().join("config.json").exists(),
         "config.json must not be created when preflight rejects DB compatibility"

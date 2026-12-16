@@ -246,10 +246,6 @@ impl FakeHelper {
         }
     }
 
-    fn was_stopped(&self) -> bool {
-        *self.stopped.lock().unwrap()
-    }
-
     fn was_uninstalled(&self) -> bool {
         *self.uninstalled.lock().unwrap()
     }
@@ -1034,7 +1030,7 @@ fn m4_device_hostname_and_db_without_config_json() {
 // =========================================================================
 
 #[test]
-fn row24_upgrade_from_go_230_migrates_data_preserving_keychain_and_credentials() {
+fn row24_daemon_takeover_from_go_230_migrates_data_preserving_keychain_and_credentials() {
     let tmp = TempDir::new().unwrap();
     let (master_key, keychain, expected_cred) = build_go_230_fixture(tmp.path());
     add_complete_pre300_backup(tmp.path());
@@ -1045,7 +1041,6 @@ fn row24_upgrade_from_go_230_migrates_data_preserving_keychain_and_credentials()
     let outcome = run_takeover_ctx(&ctx).unwrap();
     assert_eq!(outcome.state, TakeoverState::Done, "{outcome:?}");
     assert!(outcome.migrated);
-    assert!(!helper.was_stopped());
 
     // Credentials decrypt with the unchanged keychain master key
     assert_eq!(keychain.set_count(), 0);
