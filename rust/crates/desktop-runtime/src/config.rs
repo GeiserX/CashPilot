@@ -355,7 +355,10 @@ pub fn detect_desktop_1x(app_dir: &Path, cfg: &DesktopConfig) -> Option<String> 
     }
     if !cfg.upstream_url.trim().is_empty() {
         let pairing_path = app_dir.join(PAIRING_FILE);
-        if !pairing_path.exists() {
+        // Desktop 1.x never writes `pairingRevision`. A config that names a revision but
+        // has no pairing.json is a 2.x/4.0 first pairing cut between its config marker and
+        // pairing.json; Desktop completes that publication at startup.
+        if !pairing_path.exists() && cfg.pairing_revision.trim().is_empty() {
             return Some(
                 "Desktop 1.x pairing detected (upstreamUrl without pairing.json); \
                  install Desktop 2.3.0 first, open it once, then upgrade to 4.0."

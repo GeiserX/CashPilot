@@ -705,6 +705,26 @@ fn r1_minor31_desktop_1x_messages_direct_to_4_0() {
 }
 
 #[test]
+fn r7_interrupted_first_pairing_is_not_refused_as_desktop_1x() {
+    use cashpilot_desktop_runtime::config::{DesktopConfig, detect_desktop_1x};
+    let tmp = TempDir::new().unwrap();
+    // 1.x: an upstream address with neither pairing.json nor a revision.
+    let legacy = DesktopConfig {
+        upstream_url: "https://hub.example.test:8443".to_owned(),
+        ..Default::default()
+    };
+    assert!(detect_desktop_1x(tmp.path(), &legacy).is_some());
+    // A first pairing cut after its config marker: the revision is set.
+    let interrupted = DesktopConfig {
+        upstream_url: "https://hub.example.test:8443".to_owned(),
+        pairing_revision: format!("rev-{}", "interrupted"),
+        mode: "follower".to_owned(),
+        ..Default::default()
+    };
+    assert_eq!(detect_desktop_1x(tmp.path(), &interrupted), None);
+}
+
+#[test]
 fn r1_minor39_metrics_bearer_scheme_is_case_insensitive() {
     use cashpilot_desktop_runtime::hub_metrics::{MetricsAuthResult, authorize_metrics};
     let expected = Secret::new(format!("fixture-{}-{}", "hub", 39));
