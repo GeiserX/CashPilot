@@ -118,6 +118,57 @@ async fn outdated_policy_uses_install_type_and_release_for_guidance() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn p1_4_update_info_reads_proxy_digest_file_current_mismatched_missing_and_custom() {
+    let expected = "bf36af85a1e0f393";
+    let base_dir = std::env::temp_dir().join(format!(
+        "cp-worker-api-p1-4-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&base_dir).unwrap();
+    let digest_path = base_dir.join("policy.digest");
+
+    let mut f = project();
+    f["version"] = json!("4.0.0");
+    f["proxy"] = json!({
+        "digest_path": digest_path.to_str().unwrap(),
+        "expected_policy": expected,
+    });
+
+    // 1. Missing digest file -> not current, fix guidance present.
+    let (status, facts) = call("GET", INFO, f.clone(), "").await;
+    assert_eq!(status, 200);
+    assert_eq!(facts["proxy_policy_current"], false);
+    assert!(facts["proxy_policy_fix"].is_object());
+
+    // 2. Current digest -> current, no fix guidance.
+    std::fs::write(&digest_path, format!("{expected}\n")).unwrap();
+    let (status, facts) = call("GET", INFO, f.clone(), "").await;
+    assert_eq!(status, 200);
+    assert_eq!(facts["proxy_policy_current"], true);
+    assert!(facts["proxy_policy_fix"].is_null());
+
+    // 3. Mismatched digest -> not current, fix guidance present.
+    std::fs::write(&digest_path, "0000000000000000\n").unwrap();
+    let (status, facts) = call("GET", INFO, f.clone(), "").await;
+    assert_eq!(status, 200);
+    assert_eq!(facts["proxy_policy_current"], false);
+    assert!(facts["proxy_policy_fix"].is_object());
+
+    // 4. Custom policy marker -> not current, fix guidance present.
+    std::fs::write(&digest_path, "custom policy\n").unwrap();
+    let (status, facts) = call("GET", INFO, f, "").await;
+    assert_eq!(status, 200);
+    assert_eq!(facts["proxy_policy_current"], false);
+    assert!(facts["proxy_policy_fix"].is_object());
+
+    let _ = std::fs::remove_dir_all(&base_dir);
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn worker_lock_precedes_busy_and_outage_but_info_reports_outage() {
     let mut f = json!({"runtime_error":"unavailable","busy":true});
     for mode in [
