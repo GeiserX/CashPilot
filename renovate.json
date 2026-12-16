@@ -105,7 +105,6 @@
     {
       "description": "Images that run with host-level power: NET_ADMIN or SYS_ADMIN, runtime runc, a GPU, privileged, host devices/serial devices, host networking, or a docker.sock mount. Their own PR, labelled for a security read. scripts/renovate_check.py fails when this list differs from the catalog.",
       "matchPackageNames": [
-        "mysteriumnetwork/myst",
         "drumsergio/cashpilot-srbminer-multi",
         "drumsergio/cashpilot-krig",
         "simeononsecurity/docker-rtklib-onocoy-rtkdirect"
@@ -223,9 +222,14 @@
       "enabled": false
     },
     {
-      "description": "Review the held Mysterium file and reconcile its web_sha256 before merging a bump.",
+      "description": "Mysterium runs with NET_ADMIN, so it is privileged too, but it gets its own PR: a bump waits for dashboard approval while the held Mysterium file and its web_sha256 are reconciled, and it must not block the other privileged images. scripts/renovate_check.py counts this group with the privileged earner images.",
       "matchPackageNames": [
         "mysteriumnetwork/myst"
+      ],
+      "groupName": "mysterium",
+      "groupSlug": "mysterium",
+      "addLabels": [
+        "security-review"
       ],
       "dependencyDashboardApproval": true
     },

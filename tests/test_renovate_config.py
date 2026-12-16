@@ -116,10 +116,17 @@ def _make_minimal_repo(tmp_path: pathlib.Path) -> pathlib.Path:
                 "minimumReleaseAgeBehaviour": "timestamp-optional",
             },
             {
-                "matchPackageNames": ["mysteriumnetwork/myst"],
+                "matchPackageNames": [],
                 "groupName": "privileged earner images",
                 "groupSlug": "privileged-earner-images",
                 "addLabels": ["security-review"],
+            },
+            {
+                "matchPackageNames": ["mysteriumnetwork/myst"],
+                "groupName": "mysterium",
+                "groupSlug": "mysterium",
+                "addLabels": ["security-review"],
+                "dependencyDashboardApproval": True,
             },
             {
                 "matchPackageNames": ["codeswhat/sockguard"],
@@ -174,11 +181,51 @@ def test_minimal_fixture_passes_cleanly(tmp_path: pathlib.Path):
 def test_planted_fault_missing_privileged_image(tmp_path: pathlib.Path):
     repo = _make_minimal_repo(tmp_path)
     cfg = json.loads((repo / "renovate.json").read_text(encoding="utf-8"))
-    _find_rule(cfg, lambda r: r.get("groupSlug") == "privileged-earner-images")["matchPackageNames"] = []
+    _find_rule(cfg, lambda r: r.get("groupSlug") == "mysterium")["matchPackageNames"] = []
     (repo / "renovate.json").write_text(json.dumps(cfg), encoding="utf-8")
 
     result = renovate_check.check_repo(repo)
     assert any("privileged-earner-images" in e and "mysteriumnetwork/myst" in e for e in result.errors)
+
+
+def test_planted_fault_mysterium_back_in_the_shared_privileged_group(tmp_path: pathlib.Path):
+    repo = _make_minimal_repo(tmp_path)
+    cfg = json.loads((repo / "renovate.json").read_text(encoding="utf-8"))
+    _find_rule(cfg, lambda r: r.get("groupSlug") == "privileged-earner-images")["matchPackageNames"] = [
+        "mysteriumnetwork/myst"
+    ]
+    (repo / "renovate.json").write_text(json.dumps(cfg), encoding="utf-8")
+
+    result = renovate_check.check_repo(repo)
+    assert any("repeats images" in e and "mysteriumnetwork/myst" in e for e in result.errors)
+
+
+def test_planted_fault_mysterium_group_missing(tmp_path: pathlib.Path):
+    repo = _make_minimal_repo(tmp_path)
+    cfg = json.loads((repo / "renovate.json").read_text(encoding="utf-8"))
+    cfg["packageRules"] = [r for r in cfg["packageRules"] if r.get("groupSlug") != "mysterium"]
+    (repo / "renovate.json").write_text(json.dumps(cfg), encoding="utf-8")
+
+    result = renovate_check.check_repo(repo)
+    assert any("exactly one mysterium packageRule" in e for e in result.errors)
+
+
+def test_real_renovate_json_gives_mysterium_its_own_group():
+    cfg = json.loads((ROOT / "renovate.json").read_text(encoding="utf-8"))
+    shared = _find_rule(cfg, lambda r: r.get("groupSlug") == "privileged-earner-images")
+    own = _find_rule(cfg, lambda r: r.get("groupSlug") == "mysterium")
+    assert "mysteriumnetwork/myst" not in shared["matchPackageNames"]
+    assert own["matchPackageNames"] == ["mysteriumnetwork/myst"]
+    assert own["dependencyDashboardApproval"] is True
+    assert "security-review" in own["addLabels"]
+
+
+@pytest.mark.parametrize("repo_name", ["example/foo__bar", "example/foo--bar", "example/a---b"])
+def test_pin_regex_keeps_oci_repeated_separators(repo_name: str):
+    digest = "sha256:" + "a" * 64
+    line = f"image: {repo_name}:1.2.3@{digest}"
+    found = [m.groups() for m in renovate_check.PIN_RE.finditer(line)]
+    assert found == [(repo_name, "1.2.3", digest)]
 
 
 def test_planted_fault_missing_retired_file(tmp_path: pathlib.Path):
@@ -263,6 +310,16 @@ def test_planted_fault_missing_security_review_label_privileged(tmp_path: pathli
 
     result = renovate_check.check_repo(repo)
     assert any("privileged-earner-images" in e and "security-review" in e for e in result.errors)
+
+
+def test_planted_fault_missing_security_review_label_mysterium(tmp_path: pathlib.Path):
+    repo = _make_minimal_repo(tmp_path)
+    cfg = json.loads((repo / "renovate.json").read_text(encoding="utf-8"))
+    _find_rule(cfg, lambda r: r.get("groupSlug") == "mysterium")["addLabels"] = []
+    (repo / "renovate.json").write_text(json.dumps(cfg), encoding="utf-8")
+
+    result = renovate_check.check_repo(repo)
+    assert any("mysterium rule" in e and "security-review" in e for e in result.errors)
 
 
 def test_planted_fault_missing_security_review_label_sockguard(tmp_path: pathlib.Path):

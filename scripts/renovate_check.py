@@ -42,7 +42,7 @@ SKIP_PREFIXES = ("changelog.d/", "rust/compat/")
 
 PIN_RE = re.compile(
     r"(?:(?<![A-Za-z0-9._/@:-])|:-)"
-    r"((?:[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?(?::[0-9]+)?/)*[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*)"
+    r"((?:[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?(?::[0-9]+)?/)*[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*)"
     r"(?::([A-Za-z0-9_][A-Za-z0-9_.-]{0,127}))?"
     r"@(sha256:[0-9a-f]{64})"
     r"(?![0-9a-f])"
@@ -51,6 +51,7 @@ PIN_RE = re.compile(
 DOCKERFILE_NAME_RE = re.compile(r"(?:^|/)(?:[Dd]ocker|[Cc]ontainer)file(?:\.[^/]+)?$")
 DOCKERFILE_INSTRUCTION_RE = re.compile(r"^\s*(?:FROM\s+|COPY\s+.*--from=)", re.IGNORECASE)
 NETNS_CAPS = frozenset({"NET_ADMIN", "SYS_ADMIN"})
+PRIVILEGED_GROUPS = {"privileged-earner-images": "privileged earner images", "mysterium": "mysterium"}
 FORBIDDEN_DEPENDABOT_ECOSYSTEMS = frozenset({"docker", "docker-compose"})
 REQUIRED_MANAGERS = frozenset({"dockerfile", "custom.regex"})
 RENOVATE_VERSION_SLOTS = ("major", "minor", "patch", "build", "revision")
@@ -378,25 +379,34 @@ def check_repo(root: pathlib.Path = ROOT) -> CheckResult:
 
     # 3. Privileged earner images rule matches catalog.
     expected_priv = _expected_privileged_images(service_entries)
-    priv_rules = [
-        r
-        for r in package_rules
-        if isinstance(r, dict)
-        and (r.get("groupSlug") == "privileged-earner-images" or r.get("groupName") == "privileged earner images")
-    ]
-    if len(priv_rules) != 1:
+    # Mysterium is privileged but has its own group (dashboard approval for the
+    # held file), so the privileged set is the union of both groups.
+    priv_rules = {
+        slug: [
+            r
+            for r in package_rules
+            if isinstance(r, dict) and (r.get("groupSlug") == slug or r.get("groupName") == name)
+        ]
+        for slug, name in PRIVILEGED_GROUPS.items()
+    }
+    configured_priv: set[str] = set()
+    for slug, rules in priv_rules.items():
+        if len(rules) != 1:
+            errors.append(f"renovate.json must have exactly one {slug} packageRule (found {len(rules)})")
+            continue
+        names = set(rules[0].get("matchPackageNames") or [])
+        overlap = sorted(configured_priv & names)
+        if overlap:
+            errors.append(f"{slug} rule repeats images from another privileged group: {overlap}")
+        configured_priv |= names
+        if "security-review" not in (rules[0].get("addLabels") or []):
+            errors.append(f"{slug} rule must add the 'security-review' label")
+    if all(len(rules) == 1 for rules in priv_rules.values()) and configured_priv != expected_priv:
+        missing = sorted(expected_priv - configured_priv)
+        extra = sorted(configured_priv - expected_priv)
         errors.append(
-            f"renovate.json must have exactly one privileged-earner-images packageRule (found {len(priv_rules)})"
+            f"privileged-earner-images and mysterium rules disagree with services/: missing={missing}, extra={extra}"
         )
-    else:
-        priv_rule = priv_rules[0]
-        configured_priv = set(priv_rule.get("matchPackageNames") or [])
-        if configured_priv != expected_priv:
-            missing = sorted(expected_priv - configured_priv)
-            extra = sorted(configured_priv - expected_priv)
-            errors.append(f"privileged-earner-images rule disagrees with services/: missing={missing}, extra={extra}")
-        if "security-review" not in (priv_rule.get("addLabels") or []):
-            errors.append("privileged-earner-images rule must add the 'security-review' label")
 
     # 3b. Socket proxy rule must carry the security-review label.
     sockguard_rules = [
