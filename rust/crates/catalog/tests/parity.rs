@@ -25,6 +25,44 @@ fn shipped_catalog_is_readable_and_lossless() {
     );
 }
 
+#[test]
+fn storj_setup_translates_across_all_non_english_locales() {
+    let catalog = Catalog::load(ROOT).unwrap();
+    let storj = catalog.get("storj").expect("storj service");
+    let english_setup = storj.data()["docker"]["setup"]
+        .as_str()
+        .expect("storj.docker.setup");
+    let image = storj.data()["docker"]["image"]
+        .as_str()
+        .expect("storj.docker.image");
+
+    assert_eq!(
+        catalog.strings()["storj.docker.setup"]
+            .as_str()
+            .expect("storj template")
+            .matches("${STORJ_SETUP_COMMAND}")
+            .count(),
+        1
+    );
+
+    for &locale in LOCALES.iter().filter(|&&l| l != "en") {
+        let overlay = Overlay::load(ROOT, locale).unwrap();
+        let localized = overlay.localized(storj);
+        let setup = localized["docker"]["setup"]
+            .as_str()
+            .expect("localized storj.docker.setup");
+        assert_ne!(setup, english_setup, "{locale} fell back to English");
+        assert!(
+            setup.contains(image),
+            "{locale} missing pinned storj image {image}"
+        );
+        assert!(
+            !setup.contains("${STORJ_SETUP_COMMAND}"),
+            "{locale} left unexpanded placeholder"
+        );
+    }
+}
+
 // Report the exact field, without dumping service contents on a mismatch.
 fn compare(path: &str, actual: &Value, expected: &Value) {
     match (actual, expected) {

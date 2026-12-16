@@ -27,6 +27,7 @@ referral:
   program: true
   signup_url: "https://pool.kryptex.com/?ref=2444cca8"
   code: "2444cca8"
+  account_group: kryptex
   bonus:
     referrer: Up to 20% of Kryptex's pool fee from referred users
     referee: No bonus, and the referral does not reduce your earnings

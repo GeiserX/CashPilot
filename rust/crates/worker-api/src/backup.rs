@@ -80,18 +80,18 @@ fn catalog(slug: &str, obs: &Value) -> Catalog {
         match slug {
             "proxybase-xyz" => json!({
                 "targets":{"/home/proxybase/.proxybase":"proxybase-data"},
-                "image":"ghcr.io/proxybasehq/proxybase-cli@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268",
+                "image": option_env!("REPLAY_PROXYBASE_XYZ").unwrap_or_default(),
                 "command":"proxybase-cli seller start --foreground", "env":["PROXYBASE_BACKEND"]
             }),
             "mysterium" => json!({
                 "targets":{"/var/lib/mysterium-node":"mysterium-data"},
-                "image":"mysteriumnetwork/myst:1.39.9-alpine@sha256:f89347d244efeeaf29555e876404cf8aebcd41561c5cbed06c365ba64beb8564",
+                "image": option_env!("REPLAY_MYSTERIUM").unwrap_or_default(),
                 "command":"--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=${UDP_PORTS} service --agreed-terms-and-conditions",
                 "env":["UI_ADDRESS","UDP_PORTS"], "cap_add":["NET_ADMIN","SETUID","SETGID"], "devices":["/dev/net/tun"], "fence_gated":true
             }),
             "anyone-protocol" => json!({
                 "targets":{"/var/lib/anon":"anon-data"}, "mounts":["/etc/anon","/run/anon"],
-                "image":"drumsergio/cashpilot-anyone:0.4.10.2-r2@sha256:f32eddfd84cbad4e11e89b92eda985c208f38957f7e3515e665fdbda453a5506"
+                "image": option_env!("REPLAY_ANYONE_PROTOCOL").unwrap_or_default()
             }),
             "storj" => json!({"targets":{"/app/identity":"","/app/config":""}}),
             "sia-hostd" => json!({"targets":{"/data":"sia-hostd-data","/storage":""}}),
@@ -737,7 +737,13 @@ fn validate_catalog(slug: &str, body: &Value, cat: &Catalog) -> Result<(), Error
     let (pinned, version, hash) = image_parts(&cat.image);
     if repo != pinned || pinned.is_empty() {
         found.push(format!("the image {image} is not the catalog's"));
-    } else if (!version.is_empty() && version != tag) || (!hash.is_empty() && hash != digest) {
+    } else if (!hash.is_empty() && hash != digest)
+        || (!version.is_empty()
+            && version != tag
+            && (hash.is_empty()
+                || !tag.is_empty()
+                || image.split('@').next().unwrap_or_default().ends_with(':')))
+    {
         found.push(format!("the image {image} is not the {} this worker's catalog pins. If the UI was updated and this worker was not, update the worker",cat.image));
     }
     let mut command = cat.command.clone();

@@ -10,6 +10,7 @@ input first (see the PR).
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
@@ -512,16 +513,28 @@ class TestWhatCountsAsInUse:
     def _facts_for(self, deployments, containers, summary):
         from app import main
 
+        worker = {
+            "id": 1,
+            "name": "local",
+            "status": "online",
+            "system_info": json.dumps({"docker_available": True, "containers_listed": True}),
+            "containers": json.dumps(containers),
+        }
         with (
             patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=summary)),
             patch.object(main.database, "get_deployments", AsyncMock(return_value=deployments)),
-            patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=containers)),
+            patch.object(main.database, "list_workers", AsyncMock(return_value=[worker])),
             patch.object(main, "_credential_report", AsyncMock(return_value=[])),
             patch.object(main.database, "get_config_updated_at", AsyncMock(return_value={})),
             patch.object(main.database, "get_balance_history", AsyncMock(return_value=[])),
             patch.object(main.database, "get_payouts", AsyncMock(return_value=[])),
+            patch.object(main.database, "removed_slugs", AsyncMock(return_value=set())),
         ):
-            return asyncio.run(main._obligation_facts(datetime(2026, 11, 24, 12, tzinfo=UTC)))
+
+            async def run():
+                return await main._obligation_facts(datetime(2026, 11, 24, 12, tzinfo=UTC), await main._eligibility())
+
+            return asyncio.run(run())
 
     def test_each_way_in(self):
         facts = self._facts_for(

@@ -132,7 +132,10 @@ def js_pages():
     if not node:
         pytest.skip("node is not installed")
     services = [
-        dict(service, deployed=deployed, manual_only=not (service.get("docker") or {}).get("image"))
+        # in_use is what the API sends (app/main.py _eligibility): False here, so a
+        # deployed row not yet in use (a node off its account) keeps its signup.
+        # Unknown (None) shows no signup: tests/test_referral_render_matrix.py.
+        dict(service, deployed=deployed, in_use=False, manual_only=not (service.get("docker") or {}).get("image"))
         for deployed in (False, True)
         for service in catalog.get_services()
         if _signup(service)
@@ -185,7 +188,8 @@ def test_detail_discloses_the_referral_and_bonus_beside_signup(js_pages):
         after_signup = links.split(f'href="{_signup(service)}"', 1)[1]
         bonus = (ref.get("bonus") or {}).get("referee")
         note = messages["app.ref.note_bonus_html"].format(bonus=bonus) if bonus else messages["app.ref.note"]
-        assert f'<p class="referral-note">{note}</p>' in after_signup, service["slug"]
+        # The note carries data-signup so a deploy that makes the service in use drops it with the link.
+        assert f'<p class="referral-note" data-signup="{service["slug"]}">{note}</p>' in after_signup, service["slug"]
         assert "N/A" not in after_signup, service["slug"]
 
 

@@ -1,0 +1,66 @@
+name: Catalog Image Gate
+
+# Every PR that bumps an earner image under services/** must prove two things
+# before merging:
+#   1. The new pin resolves in its registry and publishes every platform
+#      declared in that service's docker.platforms (respecting image_by_arch).
+#   2. Scanning the new pin with Trivy on every declared platform introduces
+#      no NEW fixable CRITICAL CVE compared to the old pin (pre-existing
+#      third-party CVEs do not block updates; brand-new services report theirs).
+#
+# Limitation: Desktop overlay coverage via services/_desktop/ is forward-compatible
+# and activates automatically once the Desktop catalog overlay lands in this
+# repository. Until then, CashPilot-Desktop maintains catalog-overlay/ in its
+# sibling repository, so Desktop-only pins are out of scope for this workflow.
+
+on:
+  pull_request:
+    paths:
+      - "services/**"
+      - "scripts/check_catalog_image_gate.py"
+      - "scripts/catalog_deployments.py"
+      - "tests/test_catalog_image_gate.py"
+      - "scripts/check_catalog_liveness.py"
+      - ".github/trivy/**"
+      - ".github/workflows/catalog-image-gate.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  image-gate:
+    # Public repo: GitHub-hosted runners are free, unlimited and ephemeral, and
+    # a fork PR cannot reach the self-hosted fleet from here.
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+
+      - name: Install dependencies
+        run: pip install pyyaml httpx
+
+      - name: Detect changed earner images
+        id: detect
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python scripts/check_catalog_image_gate.py --base "origin/$BASE_REF" --head HEAD --list-only
+
+      - name: Install pinned Trivy
+        if: steps.detect.outputs.has_changes == 'true'
+        run: .github/trivy/install.sh
+
+      - name: The Trivy control fixture must fail
+        if: steps.detect.outputs.has_changes == 'true'
+        run: .github/trivy/control.sh
+
+      - name: Verify changed earner images (platforms and CRITICAL CVE regression)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python scripts/check_catalog_image_gate.py --base "origin/$BASE_REF" --head HEAD

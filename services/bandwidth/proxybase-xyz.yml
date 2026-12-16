@@ -27,7 +27,7 @@ referral:
   account: false
 
 docker:
-  image: "ghcr.io/proxybasehq/proxybase-cli@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268"
+  image: "ghcr.io/proxybasehq/proxybase-cli:proxybase-cli-v0.1.60@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268"
   platforms: [linux/amd64, linux/arm64]
   resources:
     mem_limit: "128m"

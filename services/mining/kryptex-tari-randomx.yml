@@ -7,6 +7,7 @@ description: Mine Tari RandomX with XMRig on your CPU.
 referral:
   signup_url: https://pool.kryptex.com/?ref=2444cca8
   code: 2444cca8
+  account_group: kryptex
   program: true
   bonus:
     referrer: Up to 20% of Kryptex's pool fee from referred users

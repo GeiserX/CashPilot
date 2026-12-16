@@ -63,3 +63,40 @@ def test_storj_collector_respects_custom_url():
     collectors = make_collectors(deployments, config={"storj_api_url": "http://mynode:14002"})
     assert len(collectors) == 1
     assert collectors[0].api_url == "http://mynode:14002"
+
+
+def test_non_manual_catalog_services_have_registered_collector():
+    """Catalog collector.type and COLLECTOR_MAP must agree in both directions."""
+    from app import catalog
+
+    services = catalog.load_services()
+    by_slug = {svc["slug"]: svc for svc in services}
+
+    missing: list[str] = []
+    for svc in services:
+        slug = svc["slug"]
+        ctype = (svc.get("collector") or {}).get("type")
+        if ctype is not None and ctype != "manual" and slug not in COLLECTOR_MAP:
+            missing.append(f"{slug} (collector.type={ctype!r})")
+    assert not missing, (
+        "Catalog entries declare a non-manual collector.type but have no registered collector "
+        f"in app.collectors.COLLECTOR_MAP: {', '.join(sorted(missing))}"
+    )
+
+    absent_from_catalog: list[str] = []
+    marked_manual: list[str] = []
+    for slug in sorted(COLLECTOR_MAP):
+        svc = by_slug.get(slug)
+        if svc is None:
+            absent_from_catalog.append(slug)
+            continue
+        ctype = (svc.get("collector") or {}).get("type")
+        if ctype is None or ctype == "manual":
+            marked_manual.append(f"{slug} (collector.type={ctype!r})")
+    assert not absent_from_catalog, (
+        f"Registered collectors in app.collectors.COLLECTOR_MAP missing from catalog: {', '.join(absent_from_catalog)}"
+    )
+    assert not marked_manual, (
+        "Registered collectors in app.collectors.COLLECTOR_MAP have manual or missing collector.type: "
+        f"{', '.join(marked_manual)}"
+    )

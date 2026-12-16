@@ -141,14 +141,14 @@ To reinstall one worker and keep the rest of the fleet, remove that worker on th
 The app store installs keep their data in host folders, not in volumes. Change the steps like this:
 
 - In step 1, leave out the three lines that call `docker compose`. Read the worker image from the worker container instead: `worker_image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)`. On Runtipi the container has a generated name, and `docker ps` shows it.
-- Replace step 2 with the platform's own removal: on Unraid, **Remove** on both the `cashpilot` and `cashpilot-worker` containers in the Docker tab. On CasaOS, Runtipi and TrueNAS, uninstall the app.
+- Replace step 2 with the platform's own removal: on Unraid, **Remove** on the `cashpilot`, `cashpilot-worker` and `cashpilot-socket-proxy` containers in the Docker tab. On CasaOS, Runtipi and TrueNAS, uninstall the app.
 - Run steps 3 to 6 as written. In step 5, leave out the line with `com.docker.compose.project`.
 - Step 6 then leaves the CashPilotClub images. The check below lists them. Remove each with `docker image rm <name>`.
 - In step 7, delete the app's data folders instead of the compose files:
 
 | Platform | Folders |
 |---|---|
-| Unraid | `/mnt/user/appdata/cashpilot` and `/mnt/user/appdata/cashpilot-worker` |
+| Unraid | `/mnt/user/appdata/cashpilot`, `/mnt/user/appdata/cashpilot-worker`, `/mnt/user/appdata/cashpilot-socket-proxy`, `/var/run/cashpilot-docker` and, if you migrated a pre-proxy install, `/mnt/user/appdata/cashpilot-migrate` |
 | CasaOS | `/DATA/AppData/cashpilot` |
 | Runtipi | `app-data/<app store>/cashpilot/data` in the Runtipi folder (`app-data/cashpilot/data` before Runtipi 4) |
 | TrueNAS | the storage you chose when you installed the app |

@@ -44,9 +44,9 @@ async function run(fn, args, answer, {yes = () => true, workers = []} = {}) {
     return yes(text);
   };
   const toast = (text, type) => events.push({kind: 'toast', text, type});
-  const make = new Function('api', 'askConfirm', 'toast', '_isOwner', 'loadServicesTable', 'openServiceDetail',
+  const make = new Function('api', 'askConfirm', 'toast', '_isOwner', 'loadServicesTable', 'refreshAccountLinks', 'openServiceDetail',
     '_detailWorkers', `${code}; return {removeService, removeCustomFromBox};`);
-  const fns = make(api, askConfirm, toast, true, () => {}, () => {}, workers);
+  const fns = make(api, askConfirm, toast, true, () => {}, () => {}, () => {}, workers);
   await fns[fn](...args);
   return events;
 }

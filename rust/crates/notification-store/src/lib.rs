@@ -8,7 +8,7 @@ pub use bell::{Bell, Entry};
 pub use history::{Alert, COOLDOWN_HOURS, HistoryRow, RETENTION_DAYS, Settlement};
 
 use cashpilot_notifications::{CONFIG_KEY, DeviceMasks, Preferences};
-use cashpilot_store_server::SCHEMA_VERSION;
+use cashpilot_store_server::is_supported_reader_version;
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
@@ -77,7 +77,7 @@ impl<'a> Store<'a> {
             [],
             |row| row.get(0),
         )?;
-        if version != SCHEMA_VERSION || columns != 9 {
+        if !is_supported_reader_version(version) || columns != 9 {
             return Err(Error::UnsupportedSchema);
         }
         Ok(Self { db, masks })

@@ -108,10 +108,10 @@ docker run --rm --user 0 --entrypoint sh --volumes-from cashpilot-worker \
 docker start cashpilot-worker
 ```
 
-    The worker's `/data` is a **separate volume from the UI's, deliberately**.
-    The worker drives Docker, which is close to root on the host: through the
-    socket proxy with the shipped compose files, and with the raw socket, which
-    is root, in the [app-store listings](app-stores.md); it has no business being able to read the credential store. Do not consolidate them.
+The worker's `/data` is a **separate volume from the UI's, deliberately**.
+The worker drives Docker, which is close to root on the host: through the
+socket proxy with the shipped compose files, and with the raw socket, which
+is root, in the [app-store listings](app-stores.md); it has no business being able to read the credential store. Do not consolidate them.
 
 ---
 

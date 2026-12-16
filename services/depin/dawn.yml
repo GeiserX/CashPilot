@@ -59,8 +59,8 @@ cashout:
 platforms: [browser-extension]
 
 collector:
-  type: scrape
-  notes: "Points visible in extension popup and web dashboard. No public API documented."
+  type: manual
+  notes: "Check DAWN points in the DAWN Validator browser extension popup or web dashboard. No public API is documented and CashPilot has no Dawn collector."
 
 payout:
   model: unknown

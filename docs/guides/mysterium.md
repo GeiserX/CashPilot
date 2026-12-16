@@ -570,7 +570,7 @@ docker create --name cashpilot-mysterium \
   --device /dev/net/tun \
   --security-opt no-new-privileges:true \
   -v /path/to/your/myst/data:/var/lib/mysterium-node \
-  mysteriumnetwork/myst:1.39.9-alpine \
+  mysteriumnetwork/myst:1.42.0-alpine \
   --ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 \
   --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 \
   --udp.ports=23000:23029 \

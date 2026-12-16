@@ -221,7 +221,8 @@ def fence(container: dict[str, Any], info: dict[str, Any]) -> bool | None:
         # Fenced only once the worker applied the filter. "reduced" keeps just the
         # masquerade and "failed" has no filter; before the first apply ("n/a")
         # the worker cannot say yet.
-        state = (iso.get("fence") or {}).get("state")
+        fence_info = iso.get("fence")
+        state = fence_info.get("state") if isinstance(fence_info, dict) else None
         return True if state == "applied" else None if state in (None, "n/a") else False
     # The operator's own bridge (CASHPILOT_CONTAINER_NETWORK), with their own firewall.
     return bool(iso.get("mode") == "operator" and network == iso.get("network"))

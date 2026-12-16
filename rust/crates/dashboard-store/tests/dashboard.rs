@@ -1042,3 +1042,29 @@ fn overview_distinguishes_inventory_and_period_errors() {
     ));
     assert!(store.connection().is_autocommit());
 }
+
+#[test]
+fn server_reads_upgraded_v4_schema_23_via_account_history() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("v4.db");
+    cashpilot_store_server::upgrade_to_v4(&path).unwrap();
+    let db = Connection::open(&path).unwrap();
+    db.execute(
+        "INSERT INTO earnings(platform, source, account_id, date, balance, currency)
+         VALUES ('repocket', 'server', '', '2025-01-01', 5.0, 'USD')",
+        [],
+    )
+    .unwrap();
+    let result = dashboard(
+        Database::Server {
+            db: &db,
+            fiat_updated: None,
+            crypto_updated: None,
+        },
+        &[REPOCKET],
+        &Rates::default(),
+        NOW,
+    )
+    .unwrap();
+    assert_eq!(result.summary.unwrap().total, Some(5.0));
+}

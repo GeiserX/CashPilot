@@ -13,7 +13,35 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// A secret value. It never prints itself.
+/// A secret value. `Debug` and `Display` always print `[REDACTED]`, and there
+/// is no `Deref`, `AsRef`, `Into`, or `Serialize` conversion to the raw value.
+/// Callers must opt in via [`Secret::expose`].
+///
+/// None of these compile:
+///
+/// ```compile_fail
+/// # use cashpilot_config::secrets::Secret;
+/// let s = Secret::new("hunter2");
+/// let _: &str = &*s;
+/// ```
+///
+/// ```compile_fail
+/// # use cashpilot_config::secrets::Secret;
+/// let s = Secret::new("hunter2");
+/// let _: &str = s.as_ref();
+/// ```
+///
+/// ```compile_fail
+/// # use cashpilot_config::secrets::Secret;
+/// let s = Secret::new("hunter2");
+/// let _: String = s.into();
+/// ```
+///
+/// ```compile_fail
+/// # use cashpilot_config::secrets::Secret;
+/// let s = Secret::new("hunter2");
+/// let _ = serde_json::to_string(&s);
+/// ```
 #[derive(Clone, Eq, PartialEq)]
 pub struct Secret(String);
 
@@ -29,13 +57,13 @@ impl Secret {
 
 impl fmt::Debug for Secret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Secret(<hidden>)")
+        f.write_str("[REDACTED]")
     }
 }
 
 impl fmt::Display for Secret {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("<hidden>")
+        f.write_str("[REDACTED]")
     }
 }
 
@@ -490,11 +518,44 @@ impl<'e> Reader<'e> {
     }
 }
 
-/// A Fernet key: 32 bytes in urlsafe base64.
+/// Decode a Fernet key or token using a strict subset of Python 3.15
+/// `cryptography.fernet` / `base64.urlsafe_b64decode`: strips ASCII whitespace (excluding VT
+/// `\x0b`), maps standard Base64 `+`/`/` to `-`/`_`, trims missing or extra trailing `=` padding,
+/// and allows non-zero trailing pad bits. Unlike Python's lenient decoder, interior vertical tabs
+/// (`\x0b`) and other stray non-alphabet characters are rejected rather than silently discarded;
+/// hand-edited 3.x key files containing such bytes must have those stray characters removed.
+pub fn decode_fernet_base64(raw: &str) -> Option<Vec<u8>> {
+    use base64::alphabet;
+    use base64::engine::DecodePaddingMode;
+    use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig};
+
+    const DECODER: GeneralPurpose = GeneralPurpose::new(
+        &alphabet::URL_SAFE,
+        GeneralPurposeConfig::new()
+            .with_decode_padding_mode(DecodePaddingMode::Indifferent)
+            .with_decode_allow_trailing_bits(true),
+    );
+
+    let normalized: String = raw
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .map(|c| match c {
+            '+' => '-',
+            '/' => '_',
+            other => other,
+        })
+        .collect();
+    let trimmed = normalized.trim_end_matches('=');
+    if trimmed.is_empty() || trimmed.contains('=') {
+        return None;
+    }
+    DECODER.decode(trimmed.as_bytes()).ok()
+}
+
+/// A Fernet key: 32 bytes in urlsafe or standard base64, using the strict subset in
+/// [`decode_fernet_base64`] (rejects interior vertical tabs `\x0b` and other non-alphabet bytes).
 pub fn fernet_key(raw: &str) -> bool {
-    base64::engine::general_purpose::URL_SAFE
-        .decode(raw.trim())
-        .is_ok_and(|bytes| bytes.len() == 32)
+    decode_fernet_base64(raw).is_some_and(|bytes| bytes.len() == 32)
 }
 
 /// The largest key or secret file read. Real ones hold a few hundred bytes.
@@ -508,6 +569,14 @@ pub enum FileError {
     NotRegular,
     TooLarge,
 }
+
+impl fmt::Display for FileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        crate::grammar::SafeText::write(self, f)
+    }
+}
+
+impl std::error::Error for FileError {}
 
 impl FileError {
     fn missing(self) -> bool {
@@ -618,5 +687,26 @@ mod tests {
         assert!(read_key_file(Path::new("/dev/zero")) == Err(FileError::NotRegular));
         assert!(read_key_file(&zero_link) == Err(FileError::NotRegular));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn rejects_interior_vertical_tab_and_non_alphabet_bytes() {
+        use base64::Engine as _;
+        use base64::engine::general_purpose::URL_SAFE;
+
+        let raw_bytes: Vec<u8> = (0u8..32u8).collect();
+        let valid = URL_SAFE.encode(raw_bytes);
+        assert!(super::fernet_key(&valid));
+        assert!(super::decode_fernet_base64(&valid).is_some());
+
+        let mut with_vt = valid.clone();
+        with_vt.insert(12, '\x0b');
+        assert!(super::decode_fernet_base64(&with_vt).is_none());
+        assert!(!super::fernet_key(&with_vt));
+
+        let mut with_bang = valid.clone();
+        with_bang.insert(12, '!');
+        assert!(super::decode_fernet_base64(&with_bang).is_none());
+        assert!(!super::fernet_key(&with_bang));
     }
 }

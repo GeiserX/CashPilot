@@ -3506,8 +3506,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Шлях на хості на жорсткому диску (HDD) для зберігання даних Storj. Потрібно щонайменше 550GB вільного місця"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "Перед першим запуском ініціалізуйте конфігурацію вузла сховища: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
-  source: "2d4cd46cc535"
+  text: "Перед першим запуском ініціалізуйте конфігурацію вузла сховища: ${STORJ_SETUP_COMMAND}\n"
+  source: "7083af87c4c6"
 storj.docker.critical_volumes.0.holds:
   text: "Ідентифікатор вузла. Його ID прив'язаний до proof-of-work, на його повторне створення йдуть години, і його неможливо відтворити з резервної копії чогось іншого. Якщо його втратити, утримуваний баланс виплат буде анульовано."
   source: "23b24ee72d12"

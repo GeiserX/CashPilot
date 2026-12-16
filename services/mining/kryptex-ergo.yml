@@ -12,6 +12,7 @@ short_description: Mine Ergo on an NVIDIA GPU and get account credit in Bitcoin
 referral:
   signup_url: "https://pool.kryptex.com/?ref=2444cca8"
   code: "2444cca8"
+  account_group: kryptex
   program: true
   bonus:
     referrer: 20% of Kryptex's pool income from referred users

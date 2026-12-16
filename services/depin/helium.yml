@@ -58,8 +58,8 @@ cashout:
 platforms: []
 
 collector:
-  type: api
-  notes: "Helium Explorer API for network stats. Individual earnings via wallet on-chain."
+  type: manual
+  notes: "Check hotspot rewards in the Helium app (app.helium.com) or on-chain in your Solana wallet. CashPilot has no Helium collector."
 
 payout:
   model: unknown

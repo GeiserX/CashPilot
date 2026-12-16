@@ -29,7 +29,7 @@ const cut = (head) => {
   if (from < 0) { console.log(JSON.stringify({ error: `${head} moved` })); process.exit(0); }
   return src.slice(from, src.indexOf('\n  }\n', from) + 4);
 };
-const { deviceType, first, leftover } = JSON.parse(process.argv[process.argv.length - 1]);
+const { deviceType, first, leftover, succeed } = JSON.parse(process.argv[process.argv.length - 1]);
 const calls = [];
 const toasts = [];
 const env = {
@@ -37,10 +37,13 @@ const env = {
   _isOwner: true,
   askConfirm: async () => true,
   toast: (m, kind) => toasts.push([m, kind]),
-  removed: () => calls.push('removed'),
+  _removeToast: () => calls.push('remove_toast'),
+  refreshAccountLinks: () => calls.push('refresh_links'),
+  openServiceDetail: (slug) => calls.push(`open:${slug}`),
   confirmCriticalVolumes: () => { calls.push('review'); return 'critical_set='; },
   api: async (path) => {
     calls.push(path);
+    if (succeed) return { ok: true };
     // The first answer may be a partial restore's refusal; every other one is critical_volume.
     const code = first && calls.length === 1 ? first : 'critical_volume';
     const err = new Error(code); err.code = code;
@@ -58,7 +61,12 @@ const removeService = new Function(...Object.keys(env), `${body}; return removeS
 """
 
 
-def _remove(device_type: str | None, first: str | None = None, leftover: str | None = None) -> dict:
+def _remove(
+    device_type: str | None,
+    first: str | None = None,
+    leftover: str | None = None,
+    succeed: bool = False,
+) -> dict:
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
@@ -69,7 +77,7 @@ def _remove(device_type: str | None, first: str | None = None, leftover: str | N
             "-e",
             _HARNESS,
             str(APP_JS),
-            json.dumps({"deviceType": device_type, "first": first, "leftover": leftover}),
+            json.dumps({"deviceType": device_type, "first": first, "leftover": leftover, "succeed": succeed}),
         ],
         capture_output=True,
         text=True,
@@ -121,3 +129,10 @@ def test_a_desktop_partial_restore_row_gets_the_partial_restore_message():
     ]
     [(message, kind)] = result["toasts"]
     assert kind == "error" and "partial restore" in message and "press Remove again" not in message
+
+
+def test_a_successful_remove_refreshes_account_links_without_error():
+    result = _remove(None, succeed=True)
+    assert result["toasts"] == []
+    assert "refresh_links" in result["calls"]
+    assert "open:proxybase" in result["calls"]
