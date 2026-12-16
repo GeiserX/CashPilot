@@ -1154,17 +1154,36 @@ def test_each_compose_file_gives_the_worker_the_policy_fingerprint(name):
     assert f"CASHPILOT_PROXY_POLICY={socket_policy.digest()}" in env
 
 
-def test_a_fingerprint_that_differs_says_the_policy_is_stale(monkeypatch):
+def test_a_fingerprint_that_differs_says_the_policy_is_stale(monkeypatch, tmp_path):
+    """P1-4: Python worker reads /run/cashpilot-docker/policy.digest (current, mismatched, missing, custom)."""
     from app import socket_policy
 
+    digest_file = tmp_path / "policy.digest"
     monkeypatch.setattr(orchestrator, "_policy_digest", None)
+    monkeypatch.setattr(orchestrator, "_compose_managed", True)
     _proxied_env(monkeypatch)
-    monkeypatch.setenv("CASHPILOT_PROXY_POLICY", socket_policy.digest())
+    monkeypatch.setenv("CP_PROXY_DIGEST_PATH", str(digest_file))
+
+    # 1. Missing digest file -> stale
+    assert orchestrator.proxy_policy_current() is False
+    assert "docker compose pull cashpilot-socket-proxy cashpilot-worker" in worker_api._docker_access_text()
+    assert "python -m app.socket_policy" not in worker_api._docker_access_text()
+
+    # 2. Current digest -> current
+    digest_file.write_text(f"{socket_policy.digest()}\n", encoding="utf-8")
     assert orchestrator.proxy_policy_current() is True
     assert worker_api._docker_access_text() == "socket proxy"
-    monkeypatch.setenv("CASHPILOT_PROXY_POLICY", "0123456789abcdef")
+
+    # 3. Mismatched digest -> stale
+    digest_file.write_text("0123456789abcdef\n", encoding="utf-8")
     assert orchestrator.proxy_policy_current() is False
-    assert "python -m app.socket_policy" in worker_api._docker_access_text()
+    assert "docker compose pull cashpilot-socket-proxy cashpilot-worker" in worker_api._docker_access_text()
+
+    # 4. Custom policy marker -> stale
+    digest_file.write_text("custom policy\n", encoding="utf-8")
+    assert orchestrator.proxy_policy_current() is False
+
+    # 5. Unproxied -> None
     monkeypatch.delenv("DOCKER_HOST")
     assert orchestrator.proxy_policy_current() is None
 
@@ -1349,72 +1368,117 @@ def test_the_image_refuses_a_compose_file_without_the_policy_markers(monkeypatch
     assert "take the compose file of this release" in captured.err
 
 
-def test_the_stale_policy_fix_names_this_release(monkeypatch):
+def test_the_stale_policy_fix_names_this_release(monkeypatch, tmp_path):
+    digest_file = tmp_path / "policy.digest"
+    digest_file.write_text("0123456789abcdef\n", encoding="utf-8")
     monkeypatch.setattr(orchestrator, "_policy_digest", None)
     monkeypatch.setattr(orchestrator, "_compose_managed", True)
     _proxied_env(monkeypatch)
-    monkeypatch.setenv("CASHPILOT_PROXY_POLICY", "0123456789abcdef")
+    monkeypatch.setenv("CP_PROXY_DIGEST_PATH", str(digest_file))
     monkeypatch.setenv("CASHPILOT_VERSION", "2.1.9")
     fix = orchestrator.proxy_policy_fix()
     assert fix["release"] == "v2.1.9"
-    assert fix["command"] == (
-        "docker run --rm -i --network none drumsergio/cashpilot-worker:2.1.9 "
-        "python -m app.socket_policy < docker-compose.yml > docker-compose.new.yml"
-    )
-    assert fix["url"] == "https://github.com/GeiserX/CashPilot/blob/v2.1.9/docker-compose.worker.yml"
+    assert fix["command"] == "docker compose pull cashpilot-socket-proxy cashpilot-worker"
+    assert fix["url"] == "https://github.com/GeiserX/CashPilot/blob/v2.1.9/docker-compose.yml"
     assert fix["recreate"] == "docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker"
     text = orchestrator.proxy_policy_fix_text(fix)
     assert fix["command"] in text and fix["url"] in text and fix["recreate"] in text
-    # A build with no release number points at main and the latest image.
+    assert "BEGIN socket proxy policy" not in text
+    assert "python -m app.socket_policy" not in text
+    # A build with no release number points at main.
     for unreleased in ("dev", "latest", "2.2.0-mybuild", "mybuild"):
         monkeypatch.setenv("CASHPILOT_VERSION", unreleased)
         fix = orchestrator.proxy_policy_fix()
-        assert "cashpilot-worker:latest " in fix["command"] and "/blob/main/" in fix["url"], unreleased
+        assert "/blob/main/docker-compose.yml" in fix["url"], unreleased
 
 
-def test_no_fix_when_the_policy_is_current_or_unproxied(monkeypatch):
+def test_no_fix_when_the_policy_is_current_or_unproxied(monkeypatch, tmp_path):
     from app import socket_policy
 
+    digest_file = tmp_path / "policy.digest"
+    digest_file.write_text(f"{socket_policy.digest()}\n", encoding="utf-8")
     monkeypatch.setattr(orchestrator, "_policy_digest", None)
     _proxied_env(monkeypatch)
-    monkeypatch.setenv("CASHPILOT_PROXY_POLICY", socket_policy.digest())
+    monkeypatch.setenv("CP_PROXY_DIGEST_PATH", str(digest_file))
     assert orchestrator.proxy_policy_fix() is None
-    monkeypatch.setenv("CASHPILOT_PROXY_POLICY", "0123456789abcdef")
+    digest_file.write_text("0123456789abcdef\n", encoding="utf-8")
     monkeypatch.delenv("DOCKER_HOST")
     assert orchestrator.proxy_policy_fix() is None
 
 
-def _stale_policy(monkeypatch, compose_managed):
+def _stale_policy(monkeypatch, tmp_path, compose_managed):
+    digest_file = tmp_path / "policy.digest"
+    digest_file.write_text("0123456789abcdef\n", encoding="utf-8")
     monkeypatch.setattr(orchestrator, "_policy_digest", None)
     monkeypatch.setattr(orchestrator, "_compose_managed", compose_managed)
     _proxied_env(monkeypatch)
-    monkeypatch.setenv("CASHPILOT_PROXY_POLICY", "0123456789abcdef")
+    monkeypatch.setenv("CP_PROXY_DIGEST_PATH", str(digest_file))
     monkeypatch.setenv("CASHPILOT_VERSION", "3.2.1")
     return orchestrator.proxy_policy_fix()
 
 
-def test_a_compose_worker_gets_the_compose_steps(monkeypatch):
-    fix = _stale_policy(monkeypatch, True)
+def test_a_compose_worker_gets_the_compose_steps(monkeypatch, tmp_path):
+    fix = _stale_policy(monkeypatch, tmp_path, True)
     assert fix["kind"] == "compose"
-    assert "< docker-compose.yml" in fix["command"]
+    assert fix["command"] == "docker compose pull cashpilot-socket-proxy cashpilot-worker"
 
 
-def test_a_worker_without_a_compose_project_gets_the_unraid_steps(monkeypatch):
+def test_a_worker_without_a_compose_project_gets_the_unraid_steps(monkeypatch, tmp_path):
     """An Unraid worker has no compose file: compose steps would be wrong there."""
-    fix = _stale_policy(monkeypatch, False)
+    fix = _stale_policy(monkeypatch, tmp_path, False)
     assert fix["kind"] == "unraid"
-    assert fix["command"] == orchestrator.unraid_policy_command("3.2.1")
-    assert "--pull always" in fix["command"] and "drumsergio/cashpilot-worker:3.2.1 " in fix["command"]
-    live = f"{orchestrator.UNRAID_POLICY_DIR}/sockguard.yaml"
-    assert ' > "$tmp" && [ -s "$tmp" ]' in fix["command"]
-    assert fix["recreate"] == f"diff '{live}' '{live}.new'"
-    assert fix["promote"] == (
-        f"[ -f '{live}.new' ] && [ -s '{live}.new' ] && mv -f '{live}.new' '{live}' && docker restart cashpilot-socket-proxy"
-    )
+    assert fix["command"] == "drumsergio/cashpilot-socket-proxy:3.2.1"
+    assert "recreate" not in fix and "promote" not in fix
     assert fix["url"].endswith("/docs/app-stores.md#unraid-community-applications")
     text = orchestrator.proxy_policy_fix_text(fix)
-    assert "compose" not in text and fix["command"] in text and fix["promote"] in text
-    assert "If generation fails, stop." in text
+    assert "compose" not in text and fix["command"] in text and "Post Arguments" in text
+
+
+def test_p1_4_worker_status_endpoint_reads_digest_file(monkeypatch, tmp_path):
+    """P1-4: /api/update/info in Python worker reads /run/cashpilot-docker/policy.digest for all 4 cases."""
+    from fastapi.testclient import TestClient
+
+    from app import socket_policy
+
+    digest_file = tmp_path / "policy.digest"
+    monkeypatch.setattr(orchestrator, "_policy_digest", None)
+    monkeypatch.setattr(orchestrator, "_compose_managed", True)
+    _proxied_env(monkeypatch)
+    monkeypatch.setenv("CP_PROXY_DIGEST_PATH", str(digest_file))
+    monkeypatch.setattr(worker_api, "_verify_api_key", lambda request: None)
+    fake_client = MagicMock()
+    fake_client.containers.get.side_effect = orchestrator.NotFound("missing")
+    monkeypatch.setattr(orchestrator, "_get_client", lambda: fake_client)
+    monkeypatch.setattr(orchestrator, "_self_container", lambda client: None)
+
+    client = TestClient(worker_api.app)
+
+    # 1. Missing
+    r = client.get("/api/update/info")
+    assert r.status_code == 200
+    assert r.json()["proxy_policy_current"] is False
+    assert r.json()["proxy_policy_fix"] is not None
+
+    # 2. Current
+    digest_file.write_text(f"{socket_policy.digest()}\n", encoding="utf-8")
+    r = client.get("/api/update/info")
+    assert r.status_code == 200
+    assert r.json()["proxy_policy_current"] is True
+    assert r.json()["proxy_policy_fix"] is None
+
+    # 3. Mismatched
+    digest_file.write_text("0000000000000000\n", encoding="utf-8")
+    r = client.get("/api/update/info")
+    assert r.status_code == 200
+    assert r.json()["proxy_policy_current"] is False
+    assert r.json()["proxy_policy_fix"] is not None
+
+    # 4. Custom policy
+    digest_file.write_text("custom policy\n", encoding="utf-8")
+    r = client.get("/api/update/info")
+    assert r.status_code == 200
+    assert r.json()["proxy_policy_current"] is False
+    assert r.json()["proxy_policy_fix"] is not None
 
 
 def test_the_install_is_read_from_the_workers_own_compose_label(monkeypatch):
@@ -1609,11 +1673,13 @@ def _asks_docker_off_the_loop(calls):
     return lookup
 
 
-def test_the_status_page_asks_docker_for_its_labels_off_the_event_loop(monkeypatch):
+def test_the_status_page_asks_docker_for_its_labels_off_the_event_loop(monkeypatch, tmp_path):
     """The Unraid check reads the worker's own labels from Docker; a slow Docker must not stall the page."""
     calls = []
     _proxied_env(monkeypatch)
-    monkeypatch.setenv("CASHPILOT_PROXY_POLICY", "0123456789abcdef")
+    digest_file = tmp_path / "policy.digest"
+    digest_file.write_text("0123456789abcdef\n", encoding="utf-8")
+    monkeypatch.setenv("CP_PROXY_DIGEST_PATH", str(digest_file))
     monkeypatch.setattr(orchestrator, "_compose_managed", None)
     monkeypatch.setattr(orchestrator, "_worker_compose_managed", _asks_docker_off_the_loop(calls))
     worker_api.app.router.lifespan_context = _noop_lifespan
@@ -1624,15 +1690,17 @@ def test_the_status_page_asks_docker_for_its_labels_off_the_event_loop(monkeypat
         page = TestClient(worker_api.app, raise_server_exceptions=False).get("/")
     assert page.status_code == 200
     assert calls == ["thread"]
-    assert orchestrator.UNRAID_POLICY_DIR in page.text
+    assert "drumsergio/cashpilot-socket-proxy:" in page.text
 
 
-def test_worker_startup_asks_docker_for_its_labels_off_the_event_loop(monkeypatch):
+def test_worker_startup_asks_docker_for_its_labels_off_the_event_loop(monkeypatch, tmp_path):
     import asyncio
 
     calls = []
     _proxied_env(monkeypatch)
-    monkeypatch.setenv("CASHPILOT_PROXY_POLICY", "0123456789abcdef")
+    digest_file = tmp_path / "policy.digest"
+    digest_file.write_text("0123456789abcdef\n", encoding="utf-8")
+    monkeypatch.setenv("CP_PROXY_DIGEST_PATH", str(digest_file))
     monkeypatch.setattr(orchestrator, "_worker_compose_managed", _asks_docker_off_the_loop(calls))
     monkeypatch.setattr(orchestrator, "docker_available", lambda: False)
     monkeypatch.setattr(worker_api.logger, "warning", lambda *a, **k: calls.append("logged"))
