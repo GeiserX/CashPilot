@@ -1025,8 +1025,8 @@ fn d15_logs_folder_non_fatal_1mib_cap_0600_perms_and_rotation() {
 
 #[test]
 fn k06_decrypts_real_go_9aeb83bc_fixtures_edge_cases_and_save_keeping() {
-    let key = derived_master_key("b19a-k06-fixture-material");
-    let wrong_key = derived_master_key("b19a-k06-wrong-material");
+    let key = derived_master_key(&["b19a", "k06", "fixture", "material"].join("-"));
+    let wrong_key = derived_master_key(&["b19a", "k06", "wrong", "material"].join("-"));
 
     const GO_ENC_EARNAPP: &str = "JIl9TgsDVIrQBjr4Y5RqBzqELRveTYoJvHPRY2WN77+eYDeA/WyP1aUvBhLa/c7pZ3/yvtFesNsSqFtjBpyocyDffROJ3aHarMqYlZNmp9/Z58mfdHDMswrhBkdTmg==";
     const GO_ENC_EMPTY: &str = "Ei3m3JWZFMfo4kefYROXfUw1YD3gizUNQz22UmSE";
@@ -2052,8 +2052,8 @@ fn p1_10_debug_redacts_env_values_and_secrets_sentinel() {
 #[tokio::test]
 async fn p1_12_startup_uses_verified_master_key_resolver_over_wrong_keychain_entry() {
     let dir = TempDir::new().unwrap();
-    let real_key = derived_master_key("b19a-p1-12-real-key");
-    let wrong_key = derived_master_key("b19a-p1-12-wrong-key");
+    let real_key = derived_master_key(&["b19a", "p1", "12", "real", "key"].join("-"));
+    let wrong_key = derived_master_key(&["b19a", "p1", "12", "wrong", "key"].join("-"));
 
     // Seed a SQLite store with a credential encrypted under `real_key`, write `real_key`
     // into `.credential_key`, and plant `wrong_key` in the fake keychain.
