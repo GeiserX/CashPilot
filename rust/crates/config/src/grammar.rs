@@ -395,6 +395,31 @@ impl fmt::Debug for Redacted<'_> {
     }
 }
 
+/// An error message that names `dir` (a data directory from the environment), as logs show
+/// it: every spelling of `dir` (as given and canonical) goes through [`Redacted`], and the rest
+/// of the message shows as it is. When the rest could still carry a credential, nothing of the
+/// message shows.
+pub fn redact_message_naming_dir(msg: &str, dir: &std::path::Path) -> String {
+    let mut forms = vec![dir.display().to_string()];
+    if let Ok(canonical) = std::fs::canonicalize(dir) {
+        forms.push(canonical.display().to_string());
+    }
+    forms.retain(|f| !f.is_empty());
+    forms.sort_by_key(|f| std::cmp::Reverse(f.len()));
+    forms.dedup();
+    let mut rest = msg.to_owned();
+    let mut shown = msg.to_owned();
+    for form in &forms {
+        rest = rest.replace(form.as_str(), "");
+        shown = shown.replace(form.as_str(), &redact(form));
+    }
+    if redact(&rest) == rest {
+        shown
+    } else {
+        HIDDEN_URL.into()
+    }
+}
+
 fn redact(raw: &str) -> String {
     if !raw.contains(['@', '?', '#']) && !raw.contains("://") {
         return raw.to_owned();

@@ -723,7 +723,9 @@ fn n3_restore_in_progress_blocks_open_until_restore_completes() {
     );
     let err_msg = err.to_string();
     assert!(
-        err_msg.contains("never delete") && err_msg.contains(&marker.display().to_string()),
+        err_msg.contains("never delete")
+            && err_msg.contains("re-run restore-backup with the same backup")
+            && err_msg.contains(&marker.display().to_string()),
         "RestoreInProgress message must explain manual escape hatch naming marker path, got: {err_msg}"
     );
 
@@ -916,7 +918,9 @@ fn k3_commit_phase_fault_writes_restore_marker_and_blocks_open() {
     );
     let msg = open_err.to_string();
     assert!(
-        msg.contains("never delete") && msg.contains(&marker.display().to_string()),
+        msg.contains("never delete")
+            && msg.contains("re-run restore-backup with the same backup")
+            && msg.contains(&marker.display().to_string()),
         "marker refusal must include manual delete instructions, got: {msg}"
     );
 

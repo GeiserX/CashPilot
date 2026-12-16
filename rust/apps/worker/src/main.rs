@@ -77,7 +77,10 @@ fn restore_backup_command(env: &Env, hostname: &str) -> Option<ExitCode> {
         }
         Err(error) => {
             let msg = error.to_string();
-            eprintln!("restore-backup failed: {}", Redacted(&msg));
+            eprintln!(
+                "restore-backup failed: {}",
+                cashpilot_config::redact_message_naming_dir(&msg, &data_dir)
+            );
             Some(ExitCode::FAILURE)
         }
     }

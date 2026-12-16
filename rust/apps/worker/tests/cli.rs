@@ -141,6 +141,10 @@ fn f6_restore_backup_cli_redacts_credential_shaped_data_dir() {
     assert!(!err_out.status.success());
     let stderr = String::from_utf8_lossy(&err_out.stderr);
     assert!(
+        stderr.contains("a previous restore-backup did not finish"),
+        "restore must reach the marker error, with only its path redacted: {stderr}"
+    );
+    assert!(
         !stderr.contains(&marker),
         "stderr leaked credential-shaped data_dir: {stderr}"
     );

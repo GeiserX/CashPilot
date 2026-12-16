@@ -166,7 +166,9 @@ fn matrix_row_7_migrates_3_0_worker_without_worker_id_file() {
     );
     let msg = err.to_string();
     assert!(
-        msg.contains("never delete") && msg.contains(".restore-in-progress"),
+        msg.contains("never delete")
+            && msg.contains("re-run restore-backup with the same backup")
+            && msg.contains(".restore-in-progress"),
         "marker refusal must explain manual delete path, got: {msg}"
     );
 }

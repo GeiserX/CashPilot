@@ -122,7 +122,9 @@ fn f6_restore_backup_cli_redacts_credential_shaped_data_dir() {
     assert!(!err_out.status.success());
     let stderr = String::from_utf8_lossy(&err_out.stderr);
     assert!(
-        !stderr.contains("checksum mismatch") && stderr.contains("hidden"),
+        !stderr.contains("checksum mismatch")
+            && stderr.contains("hidden")
+            && stderr.contains("a previous restore-backup did not finish"),
         "restore must pass the hash check and reach the marker error, whose path is redacted: {stderr}"
     );
     assert!(
