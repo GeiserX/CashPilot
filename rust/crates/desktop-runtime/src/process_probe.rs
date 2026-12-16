@@ -661,7 +661,9 @@ fn linux_wait_pidfd_exit(pidfd: i32, pid: i32, timeout: std::time::Duration) -> 
         let remaining = deadline.saturating_duration_since(std::time::Instant::now());
         let ms = remaining
             .as_millis()
-            .saturating_add(u128::from(remaining.subsec_nanos() % 1_000_000 != 0))
+            .saturating_add(u128::from(
+                !remaining.subsec_nanos().is_multiple_of(1_000_000),
+            ))
             .min(i32::MAX as u128) as i32;
         let mut fds = libc::pollfd {
             fd: pidfd,
