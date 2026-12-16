@@ -858,13 +858,13 @@ pub(crate) fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOn
             temp_dir: Some(stage_dir.clone()),
         };
         let staged_db = stage_dir.join(DATABASE_NAME);
-        let staged = match snapshot_via_sqlite(db_path, &staged_db) {
-            Ok(()) => Ok(()),
-            Err(sqlite_err) if !shm_path.exists() => {
-                copy_quiescent_snapshot(db_path, &wal_path, &shm_path, &stage_dir)
-                    .map_err(|copy_err| format!("{sqlite_err}; {copy_err}"))
-            }
-            Err(sqlite_err) => Err(sqlite_err),
+        // Without `-shm` no connection has the database open, so copy the files and
+        // prove nothing changed. Opening through SQLite here is not safe: Windows
+        // SQLite creates the missing `-shm` in the live directory even read-only.
+        let staged = if shm_path.exists() {
+            snapshot_via_sqlite(db_path, &staged_db)
+        } else {
+            copy_quiescent_snapshot(db_path, &wal_path, &shm_path, &stage_dir)
         };
         match staged {
             Ok(()) => {
@@ -1081,7 +1081,7 @@ mod tests {
 
     /// With no `-shm` (no open connection), the copy path stages the WAL and proves
     /// the copy saw no writer: a change during the copy is retried, and nothing is
-    /// created in the live directory.
+    /// created in the live directory. Windows CI caught SQLite creating `-shm` here.
     #[test]
     fn r7_wal_snapshot_copy_path_retries_on_change_and_creates_no_sidecar() {
         let src = TempDir::new().unwrap();
@@ -1117,11 +1117,6 @@ mod tests {
         set_between_copies_hook(None);
         let guard = guard.expect("snapshot after retry");
         assert_eq!(staged_count(&guard), 50);
-        // On Unix SQLite refuses a read-only WAL open without `-shm`, so the copy
-        // path runs. Windows SQLite opens it read-only and snapshots in one read
-        // transaction, so the copy path may not run there; the copy check itself
-        // is covered on every OS by `r7_quiescent_copy_rejects_a_wal_changed_mid_copy`.
-        #[cfg(unix)]
         assert!(calls.get() >= 2, "the changed copy must be retried");
         assert!(
             !shm.exists(),
