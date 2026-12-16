@@ -54,6 +54,19 @@ pub const PRE_3_0_BACKUP_NAME: &str = "pre-3.0.0";
 pub const MANIFEST_FILENAME: &str = "manifest.json";
 /// Synced marker written before restore commit phase and removed on completion (N3).
 pub const RESTORE_IN_PROGRESS_FILENAME: &str = ".restore-in-progress";
+/// The Python worker's record of Docker-volume restores that did not finish
+/// (`app/orchestrator.py` `RESTORE_MARKER`). It describes Docker volumes, which a `/data` restore
+/// never rolls back, so restore always keeps the live record and never writes the snapshot's copy.
+pub const WORKER_RESTORE_RECORD_FILENAME: &str = ".restore_unfinished";
+
+/// What [`restore_backup_keeping_live`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoreReport {
+    /// The verified manifest of the restored backup.
+    pub manifest: BackupManifest,
+    /// Manifest files left as they are in the live data directory instead of being restored.
+    pub kept_live: Vec<String>,
+}
 
 const SAFETY_MARGIN_BYTES: u64 = 64 * 1024;
 const RESTORE_TMP_SUFFIX: &str = ".restore.tmp";
@@ -1425,7 +1438,17 @@ struct RestoreInProgressMarker {
 /// Uses tmp -> fsync -> remove SQLite sidecars -> rename -> fsync dir so a copy failure
 /// never deletes the live WAL or corrupts live files (M2, M3).
 pub fn restore_backup(root: &Path, backup_name: &str) -> Result<BackupManifest, PreUpgradeError> {
-    restore_backup_inner(root, backup_name, None)
+    restore_backup_inner(root, backup_name, &[], None).map(|r| r.manifest)
+}
+
+/// Restore like [`restore_backup`], but leave each manifest file named in `keep_live` (and
+/// always [`WORKER_RESTORE_RECORD_FILENAME`]) as it is in the live data directory.
+pub fn restore_backup_keeping_live(
+    root: &Path,
+    backup_name: &str,
+    keep_live: &[&str],
+) -> Result<RestoreReport, PreUpgradeError> {
+    restore_backup_inner(root, backup_name, keep_live, None)
 }
 
 /// Fault-injection test entry point for restore (`fault-injection` feature only).
@@ -1435,15 +1458,16 @@ pub fn restore_backup_with_fault(
     backup_name: &str,
     fault: Option<BackupFault>,
 ) -> Result<BackupManifest, PreUpgradeError> {
-    restore_backup_inner(root, backup_name, fault)
+    restore_backup_inner(root, backup_name, &[], fault).map(|r| r.manifest)
 }
 
 fn restore_backup_inner(
     root: &Path,
     backup_name: &str,
+    keep_live: &[&str],
     #[cfg(feature = "fault-injection")] fault: Option<BackupFault>,
     #[cfg(not(feature = "fault-injection"))] _fault: Option<()>,
-) -> Result<BackupManifest, PreUpgradeError> {
+) -> Result<RestoreReport, PreUpgradeError> {
     validate_backup_name(backup_name)?;
     // F4: Canonicalize the data root once; refuse symlinks only below it.
     let canonical_root = resolve_data_root(root)?;
@@ -1485,7 +1509,29 @@ fn restore_backup_inner(
     let mut created_ancestor_dirs = BTreeSet::new();
     let mut targets: Vec<(String, PathBuf, PathBuf, Option<FileIdentity>, bool)> =
         Vec::with_capacity(manifest.files.len());
+    let mut kept_live = Vec::new();
     for rel_key in manifest.files.keys() {
+        if rel_key.eq_ignore_ascii_case(WORKER_RESTORE_RECORD_FILENAME) {
+            // The live record is the only hold on a half-written Docker volume, and a `/data`
+            // restore never rolls volumes back: keep it. Fail closed when it cannot be kept
+            // as a plain file.
+            let live = root.join(rel_key);
+            match fs::symlink_metadata(&live) {
+                Ok(m) if !is_symlink_or_reparse(&m) && m.is_file() => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Ok(_) | Err(_) => {
+                    return Err(PreUpgradeError::CorruptBackup(format!(
+                        "the live {WORKER_RESTORE_RECORD_FILENAME} is not a readable regular file, so restore cannot keep the worker's holds on unfinished volume restores; make it a regular file (or remove it only after every service it lists is cleaned up) and retry"
+                    )));
+                }
+            }
+            kept_live.push(rel_key.clone());
+            continue;
+        }
+        if keep_live.iter().any(|k| rel_key.eq_ignore_ascii_case(k)) {
+            kept_live.push(rel_key.clone());
+            continue;
+        }
         let src = validate_existing_file_under(&backup_dir, rel_key)?;
         let (dest, parent_id) =
             ensure_restore_dest_safe(root, rel_key, true, Some(&mut created_ancestor_dirs))?;
@@ -1632,7 +1678,10 @@ fn restore_backup_inner(
     remove_sidecar_strict(&marker_path)?;
     sync_dir(root)?;
 
-    Ok(manifest)
+    Ok(RestoreReport {
+        manifest,
+        kept_live,
+    })
 }
 
 fn remove_sidecar_strict(path: &Path) -> io::Result<()> {
@@ -2665,5 +2714,61 @@ mod tests {
             "got {err:?}"
         );
         assert_eq!(fs::read(&live_tmp).unwrap(), b"live-tmp");
+    }
+    /// CodeRabbit (#1451, architecture Major): the worker's `.restore_unfinished` record holds
+    /// services whose Docker-volume restore did not finish. A `/data` restore never rolls those
+    /// volumes back, so it must keep the live record (a later hold included) and never write
+    /// the snapshot's older copy. It refuses when the live record is not a regular file.
+    #[test]
+    fn cr_worker_restore_keeps_live_restore_unfinished_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        let record = dir.path().join(WORKER_RESTORE_RECORD_FILENAME);
+        let older = b"slug-a vol-a:n1\n";
+        let later = b"slug-a vol-a:n1\nslug-b vol-b:n2\n";
+        fs::write(&record, older).unwrap();
+        fs::write(dir.path().join("settings.json"), b"old").unwrap();
+        let spec = BackupSpec::worker(dir.path(), PRE_4_0_BACKUP_NAME);
+        {
+            let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+            create_pre_upgrade_backup(&spec, &lock).unwrap();
+        }
+        let snap = dir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
+        assert_eq!(
+            fs::read(snap.join(WORKER_RESTORE_RECORD_FILENAME)).unwrap(),
+            older
+        );
+
+        // A later volume restore failed: its hold is only in the live record.
+        fs::write(&record, later).unwrap();
+        fs::write(dir.path().join("settings.json"), b"new").unwrap();
+        let report = restore_backup_keeping_live(dir.path(), PRE_4_0_BACKUP_NAME, &[]).unwrap();
+        assert_eq!(
+            report.kept_live,
+            vec![WORKER_RESTORE_RECORD_FILENAME.to_owned()]
+        );
+        assert_eq!(fs::read(dir.path().join("settings.json")).unwrap(), b"old");
+        assert_eq!(
+            fs::read(&record).unwrap(),
+            later,
+            "the later hold must survive"
+        );
+
+        // No live record means no live hold: the snapshot's older record is not written back.
+        fs::remove_file(&record).unwrap();
+        restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap();
+        assert!(
+            !record.exists(),
+            "a cleared hold must not come back from the snapshot"
+        );
+
+        // Fail closed: a live record restore cannot keep as a plain file refuses the restore.
+        fs::create_dir(&record).unwrap();
+        fs::write(dir.path().join("settings.json"), b"new").unwrap();
+        let err = restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap_err();
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(WORKER_RESTORE_RECORD_FILENAME)),
+            "got {err:?}"
+        );
+        assert_eq!(fs::read(dir.path().join("settings.json")).unwrap(), b"new");
     }
 }

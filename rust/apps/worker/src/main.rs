@@ -1,4 +1,4 @@
-use cashpilot_backup::restore_backup;
+use cashpilot_backup::restore_backup_keeping_live;
 use cashpilot_config::{Env, Redacted, WorkerSettings, check};
 use cashpilot_health::{Worker, run_disposable};
 use std::process::ExitCode;
@@ -59,14 +59,20 @@ fn restore_backup_command(env: &Env, hostname: &str) -> Option<ExitCode> {
     }
     let data_dir = WorkerSettings::read(env, hostname).data_dir;
     let display_dir = data_dir.display().to_string();
-    match restore_backup(&data_dir, &name) {
-        Ok(manifest) => {
+    match restore_backup_keeping_live(&data_dir, &name, &[]) {
+        Ok(report) => {
+            let manifest = &report.manifest;
             println!(
                 "Restored worker backup '{}' ({} files) into {}",
                 manifest.name,
-                manifest.files.len(),
+                manifest.files.len() - report.kept_live.len(),
                 Redacted(&display_dir)
             );
+            for kept in &report.kept_live {
+                println!(
+                    "Kept the live {kept}: it holds services whose volume restore did not finish, and restoring /data does not roll volumes back"
+                );
+            }
             Some(ExitCode::SUCCESS)
         }
         Err(error) => {

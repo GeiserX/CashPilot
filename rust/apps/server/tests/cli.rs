@@ -159,3 +159,82 @@ fn f6_restore_backup_cli_redacts_credential_shaped_data_dir() {
     assert!(stdout.contains("<address hidden>"), "{stdout}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// CodeRabbit (#1451): when `CASHPILOT_ENCRYPTION_KEY_FILE` points outside the data directory,
+/// `restore-backup` must not write the snapshot's `.fernet_key` back into the live directory,
+/// and must say so. Control: without an external key file the key is restored.
+#[test]
+fn restore_backup_skips_fernet_key_when_key_file_is_external() {
+    let root = std::env::temp_dir().join(format!("cashpilot-server-extkey-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let setup = |name: &str| {
+        let data_dir = root.join(name);
+        let backup_dir = data_dir.join("backups").join("pre-4.0.0");
+        std::fs::create_dir_all(&backup_dir).unwrap();
+        std::fs::write(backup_dir.join("note.txt"), b"hello-v3").unwrap();
+        std::fs::write(backup_dir.join(".fernet_key"), b"").unwrap();
+        let note_sha = "0005f12a6ca8277ba63364ad9a8a21e43bedea6f209373e27b662fcb7a93b11a";
+        let empty_sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        let key_name = ".fernet_key";
+        let manifest = format!(
+            r#"{{"version":1,"name":"pre-4.0.0","files":{{"note.txt":"{note_sha}","{key_name}":"{empty_sha}"}},"sqlite_files":[],"source_db_present":false}}"#
+        );
+        std::fs::write(backup_dir.join("manifest.json"), manifest).unwrap();
+        data_dir
+    };
+    let external = root.join("secrets");
+    std::fs::create_dir_all(&external).unwrap();
+    let key_file = external.join("key.txt");
+    std::fs::write(&key_file, b"external").unwrap();
+
+    let data_dir = setup("external");
+    let out = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .env("CASHPILOT_ENCRYPTION_KEY_FILE", &key_file)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        !data_dir.join(".fernet_key").exists(),
+        "external key: the live .fernet_key must stay absent"
+    );
+    assert_eq!(
+        std::fs::read(data_dir.join("note.txt")).unwrap(),
+        b"hello-v3"
+    );
+    assert!(stdout.contains("Skipped .fernet_key"), "{stdout}");
+
+    // A key file inside the data directory is not external: the key is restored.
+    let data_dir = setup("inside");
+    let out = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .env(
+            "CASHPILOT_ENCRYPTION_KEY_FILE",
+            data_dir.join(".fernet_key"),
+        )
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(data_dir.join(".fernet_key").is_file());
+
+    // Control: no key file configured restores the key too.
+    let data_dir = setup("none");
+    let out = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(data_dir.join(".fernet_key").is_file());
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -12,9 +12,10 @@ pub use cashpilot_backup::{
     BACKUP_MANIFEST_VERSION, BackupManifest, BackupOutcome, BackupSpec, EntryKind,
     ExistingBackupState, MANIFEST_FILENAME, MIGRATE_LOCK_FILENAME, MigrateLock,
     PRE_4_0_BACKUP_NAME, PreUpgradeError as BackupError, RESTORE_IN_PROGRESS_FILENAME,
-    check_free_space, check_no_restore_in_progress, create_pre_upgrade_backup,
-    estimate_backup_bytes, inspect_existing_backup_readonly, read_manifest, restore_backup,
-    validate_manifest, verify_backup_readonly, write_manifest,
+    RestoreReport, WORKER_RESTORE_RECORD_FILENAME, check_free_space, check_no_restore_in_progress,
+    create_pre_upgrade_backup, estimate_backup_bytes, inspect_existing_backup_readonly,
+    read_manifest, restore_backup, restore_backup_keeping_live, validate_manifest,
+    verify_backup_readonly, write_manifest,
 };
 #[cfg(feature = "fault-injection")]
 pub use cashpilot_backup::{

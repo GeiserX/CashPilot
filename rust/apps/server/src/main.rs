@@ -5,8 +5,9 @@ mod demo;
 use axum::Router;
 use cashpilot_config::{Env, Redacted, ServerSettings, check};
 use cashpilot_health::{Server, run_disposable};
-use cashpilot_store_server::restore_backup;
+use cashpilot_store_server::{FERNET_KEY_FILENAME, restore_backup_keeping_live};
 use ipnet::IpNet;
+use std::path::Path;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -65,14 +66,39 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
     }
     let data_dir = ServerSettings::read(env).data_dir;
     let display_dir = data_dir.display().to_string();
-    match restore_backup(&data_dir, &name) {
-        Ok(manifest) => {
+    // An operator who keeps the key outside the data directory removed the live copy on
+    // purpose: never write the snapshot's `.fernet_key` back into the live directory.
+    // Read the value the way the key resolver does: trimmed, and blank means unset.
+    let external_key = std::env::var_os("CASHPILOT_ENCRYPTION_KEY_FILE").is_some_and(|raw| {
+        let path = match raw.to_str() {
+            Some(text) => std::path::PathBuf::from(text.trim()),
+            None => std::path::PathBuf::from(raw),
+        };
+        is_outside_data_dir(&path, &data_dir)
+    });
+    let keep_live: &[&str] = if external_key {
+        &[FERNET_KEY_FILENAME]
+    } else {
+        &[]
+    };
+    match restore_backup_keeping_live(&data_dir, &name, keep_live) {
+        Ok(report) => {
+            let manifest = &report.manifest;
             println!(
                 "Restored backup '{}' ({} files) into {}",
                 manifest.name,
-                manifest.files.len(),
+                manifest.files.len() - report.kept_live.len(),
                 Redacted(&display_dir)
             );
+            for kept in &report.kept_live {
+                if kept.eq_ignore_ascii_case(FERNET_KEY_FILENAME) {
+                    println!(
+                        "Skipped {kept}: CASHPILOT_ENCRYPTION_KEY_FILE points outside the data directory, so the key stays there; the backup still holds its copy"
+                    );
+                } else {
+                    println!("Kept the live {kept}");
+                }
+            }
             Some(ExitCode::SUCCESS)
         }
         Err(error) => {
@@ -80,6 +106,23 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
             eprintln!("restore-backup failed: {}", Redacted(&msg));
             Some(ExitCode::FAILURE)
         }
+    }
+}
+
+/// True unless `key_file` provably resolves inside `data_dir`. An empty value configures no file.
+fn is_outside_data_dir(key_file: &Path, data_dir: &Path) -> bool {
+    if key_file.as_os_str().is_empty() {
+        return false;
+    }
+    let resolve = |p: &Path| {
+        std::fs::canonicalize(p).ok().or_else(|| {
+            let parent = p.parent().filter(|d| !d.as_os_str().is_empty())?;
+            Some(std::fs::canonicalize(parent).ok()?.join(p.file_name()?))
+        })
+    };
+    match (resolve(key_file), std::fs::canonicalize(data_dir).ok()) {
+        (Some(key), Some(data)) => !key.starts_with(data),
+        _ => true,
     }
 }
 
