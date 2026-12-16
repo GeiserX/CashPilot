@@ -1711,6 +1711,46 @@ mod r4_probe_unit_tests {
         assert!(!status.success());
     }
 
+    /// Linux: the verified stop returns only after the signalled process has exited,
+    /// not as soon as the signal is sent.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn r7_linux_verified_stop_returns_only_after_the_process_exits() {
+        // The shell needs about a second to exit after SIGTERM.
+        let mut child = std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg("trap 'sleep 1; exit 0' TERM; while :; do sleep 0.05; done")
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let id = match probe_pid(pid) {
+            LiveProcessProbe::Alive(id) => id,
+            other => panic!("child must be alive: {other:?}"),
+        };
+        stop_verified_pid(
+            pid,
+            &id.exe_path,
+            id.create_time_ms,
+            std::time::Duration::from_secs(10),
+        )
+        .expect("the verified stop succeeds once the child exits");
+        // The child has exited (a zombie until reaped) by the time stop returns.
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+        let state = stat
+            .rsplit_once(')')
+            .unwrap()
+            .1
+            .split_whitespace()
+            .next()
+            .unwrap();
+        assert_eq!(
+            state, "Z",
+            "stop returned while the process was still running"
+        );
+        let _ = child.wait();
+    }
+
     /// Windows: the verified stop returns only after the process has exited.
     #[cfg(target_os = "windows")]
     #[test]
