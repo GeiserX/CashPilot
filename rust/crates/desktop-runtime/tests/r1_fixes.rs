@@ -6359,3 +6359,23 @@ fn r8_write_secret_reports_a_stale_fallback_it_cannot_remove() {
     );
     assert!(kc.get(KEYRING_SERVICE, "pairing").is_ok());
 }
+
+/// crypto.rs:99 and :155: like Go's decoder, embedded CR/LF in a stored key or
+/// ciphertext are ignored; other inner characters still fail.
+#[test]
+fn r8_base64_ignores_embedded_line_breaks_like_go() {
+    use cashpilot_desktop_runtime::crypto::MasterKey;
+    let key = MasterKey::generate().unwrap();
+    let wrap = |s: &str| format!("{}\r\n{}\n", &s[..10], &s[10..]);
+    let again = MasterKey::from_base64(&wrap(&key.to_base64())).unwrap();
+    let ct = key.encrypt(b"secret").unwrap();
+    assert_eq!(again.decrypt(&wrap(&ct)).unwrap(), b"secret");
+    assert!(
+        MasterKey::from_base64(&format!(
+            "{} {}",
+            &key.to_base64()[..10],
+            &key.to_base64()[10..]
+        ))
+        .is_err()
+    );
+}

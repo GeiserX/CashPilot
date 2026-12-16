@@ -1019,19 +1019,20 @@ fn linux_list_user_pids() -> Result<Vec<(u32, Option<String>)>, String> {
     Ok(pids)
 }
 
-/// True when a `Z` thread-group leader has really exited: `/proc/<pid>/status` is gone,
-/// unreadable, or reports a single thread. A leader with more threads is still a live
-/// process whose main thread called `pthread_exit`.
+/// Whether a `Z` thread-group leader has really exited: `Some(true)` with one thread,
+/// `Some(false)` with more (a live process whose main thread called `pthread_exit`),
+/// `None` when no thread count can be read.
 #[cfg(any(target_os = "linux", test))]
-fn linux_zombie_leader_has_exited(status: Option<&str>) -> bool {
-    let Some(status) = status else {
-        return true;
-    };
-    status
-        .lines()
-        .find_map(|line| line.strip_prefix("Threads:"))
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .is_none_or(|threads| threads <= 1)
+fn linux_zombie_leader_has_exited(stat_threads: Option<u64>, status: Option<&str>) -> Option<bool> {
+    // `num_threads` from the already-read stat record first; `/proc/<pid>/status` only
+    // when that is missing. Neither readable means exit is not proven.
+    let threads = stat_threads.or_else(|| {
+        status?
+            .lines()
+            .find_map(|line| line.strip_prefix("Threads:"))
+            .and_then(|v| v.trim().parse::<u64>().ok())
+    })?;
+    Some(threads <= 1)
 }
 
 #[cfg(target_os = "linux")]
@@ -1077,15 +1078,27 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
     // keep `wait_for_verified_pid_exit` spinning until timeout. A `Z` leader whose other
     // threads still run (the main thread called `pthread_exit`) is a live process, so it
     // continues to the normal probe, which reports it as present.
-    if matches!(state, "X" | "x")
-        || (state == "Z"
-            && linux_zombie_leader_has_exited(
-                std::fs::read_to_string(proc_dir.join("status"))
-                    .ok()
-                    .as_deref(),
-            ))
-    {
+    if matches!(state, "X" | "x") {
         return LiveProcessProbe::NotFound;
+    }
+    if state == "Z" {
+        // Field 20 (`num_threads`) is the 18th after the state field.
+        let stat_threads = after_comm
+            .split_whitespace()
+            .nth(17)
+            .and_then(|s| s.parse::<u64>().ok());
+        let status = std::fs::read_to_string(proc_dir.join("status")).ok();
+        match linux_zombie_leader_has_exited(stat_threads, status.as_deref()) {
+            Some(true) => return LiveProcessProbe::NotFound,
+            Some(false) => {}
+            None => {
+                return LiveProcessProbe::Unreadable {
+                    exe_hint: None,
+                    create_time_ms: None,
+                    reason: format!("cannot count the threads of zombie leader {pid}"),
+                };
+            }
+        }
     }
     let Some(start_ticks) = stat_fields.nth(18).and_then(|s| s.parse::<i64>().ok()) else {
         return LiveProcessProbe::Unreadable {
@@ -1667,16 +1680,28 @@ mod r4_probe_unit_tests {
     #[test]
     fn r7_zombie_leader_with_live_threads_is_not_reported_gone() {
         use super::linux_zombie_leader_has_exited;
-        assert!(linux_zombie_leader_has_exited(None));
-        assert!(linux_zombie_leader_has_exited(Some(
-            "Name:\tx\nState:\tZ (zombie)\nThreads:\t1\n"
-        )));
-        assert!(linux_zombie_leader_has_exited(Some(
-            "Name:\tx\nState:\tZ (zombie)\n"
-        )));
-        assert!(!linux_zombie_leader_has_exited(Some(
-            "Name:\tx\nState:\tZ (zombie)\nThreads:\t3\n"
-        )));
+        // CodeRabbit #1434 process_probe.rs:1082: no readable thread count is not an exit.
+        assert_eq!(linux_zombie_leader_has_exited(None, None), None);
+        assert_eq!(
+            linux_zombie_leader_has_exited(None, Some("Name:\tx\nState:\tZ (zombie)\n")),
+            None
+        );
+        assert_eq!(linux_zombie_leader_has_exited(Some(1), None), Some(true));
+        assert_eq!(linux_zombie_leader_has_exited(Some(3), None), Some(false));
+        assert_eq!(
+            linux_zombie_leader_has_exited(
+                None,
+                Some("Name:\tx\nState:\tZ (zombie)\nThreads:\t1\n")
+            ),
+            Some(true)
+        );
+        assert_eq!(
+            linux_zombie_leader_has_exited(
+                None,
+                Some("Name:\tx\nState:\tZ (zombie)\nThreads:\t3\n")
+            ),
+            Some(false)
+        );
     }
     use super::*;
 

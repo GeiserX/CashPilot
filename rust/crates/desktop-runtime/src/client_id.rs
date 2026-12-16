@@ -5,7 +5,7 @@
 //!
 //! Legacy hostname lookup matches Go's `os.Hostname()` byte-for-byte:
 //! - Unix: `libc::gethostname`
-//! - Windows: `GetComputerNameExW(ComputerNameDnsHostname, ...)`
+//! - Windows: `GetComputerNameExW(ComputerNamePhysicalDnsHostname, ...)`
 //!
 //! Falling back to `"desktop"` only if the OS call fails or returns empty.
 
@@ -187,18 +187,23 @@ fn os_hostname() -> Option<String> {
 #[allow(unsafe_code)]
 fn os_hostname() -> Option<String> {
     use windows_sys::Win32::System::SystemInformation::{
-        ComputerNameDnsHostname, GetComputerNameExW,
+        ComputerNamePhysicalDnsHostname, GetComputerNameExW,
     };
 
     let mut len: u32 = 0;
     unsafe {
-        GetComputerNameExW(ComputerNameDnsHostname, std::ptr::null_mut(), &mut len);
+        GetComputerNameExW(
+            ComputerNamePhysicalDnsHostname,
+            std::ptr::null_mut(),
+            &mut len,
+        );
     }
     if len == 0 {
         return None;
     }
     let mut buf = vec![0u16; len as usize];
-    let ok = unsafe { GetComputerNameExW(ComputerNameDnsHostname, buf.as_mut_ptr(), &mut len) };
+    let ok =
+        unsafe { GetComputerNameExW(ComputerNamePhysicalDnsHostname, buf.as_mut_ptr(), &mut len) };
     if ok == 0 {
         return None;
     }

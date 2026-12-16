@@ -55,6 +55,20 @@ impl EncryptedColumn {
 }
 
 /// Every encrypted SQLite column in Go Desktop 2.3.0 (`internal/store/`).
+/// Decode standard base64 the way Go's `base64.StdEncoding.DecodeString` does after
+/// `strings.TrimSpace`: surrounding whitespace is trimmed and `\r`/`\n` anywhere in
+/// the text are ignored.
+fn go_base64_decode(encoded: &str) -> Result<Vec<u8>, CryptoError> {
+    let compact: String = encoded
+        .trim()
+        .chars()
+        .filter(|c| *c != '\r' && *c != '\n')
+        .collect();
+    STANDARD
+        .decode(compact)
+        .map_err(|_| CryptoError::InvalidBase64)
+}
+
 pub const ENCRYPTED_COLUMNS: &[EncryptedColumn] = &[
     EncryptedColumn::CredentialsValue,
     EncryptedColumn::FleetDevicesApiKeyEnc,
@@ -95,10 +109,7 @@ impl MasterKey {
     }
 
     pub fn from_base64(encoded: &str) -> Result<Self, CryptoError> {
-        let decoded = STANDARD
-            .decode(encoded.trim())
-            .map_err(|_| CryptoError::InvalidBase64)?;
-        Self::from_bytes(&decoded)
+        Self::from_bytes(&go_base64_decode(encoded)?)
     }
 
     pub fn generate() -> Result<Self, CryptoError> {
@@ -151,9 +162,7 @@ impl MasterKey {
 
     /// Decrypt a Go Desktop `store.encrypt` payload.
     pub fn decrypt(&self, encoded: &str) -> Result<Vec<u8>, CryptoError> {
-        let sealed = STANDARD
-            .decode(encoded.trim())
-            .map_err(|_| CryptoError::InvalidBase64)?;
+        let sealed = go_base64_decode(encoded)?;
         if sealed.len() < NONCE_LEN + 16 {
             return Err(CryptoError::PayloadTooShort);
         }
