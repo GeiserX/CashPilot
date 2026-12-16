@@ -42,7 +42,7 @@ jobs:
         with:
           persist-credentials: false
           repository: GeiserX/cashpilotclub-ha-addons
-          ref: eb7d191bbc03b06f5fbaba9881daa4363b72ebe5
+          ref: 2cf8629bc0e692653dd478cd70c879fc5703e0ce
           path: addons
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

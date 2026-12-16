@@ -51,3 +51,6 @@ docs/DEFERRED-QUESTIONS.md
 .owner-migration-live/
 # cashpilot-migrate's records, next to the compose file (root-owned)
 cashpilot-migrate-state/
+rust/packaging/docker/sockguard.yaml
+rust/packaging/docker/policy.digest
+rust/packaging/docker/cashpilot-socket-proxy
