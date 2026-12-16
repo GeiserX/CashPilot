@@ -220,21 +220,35 @@ async fn get_language_state(
         .map_err(|e| format!("language state task failed: {e}"))?
 }
 
+/// Relabel the tray in the app's active language. The labels are applied on the UI
+/// thread from the locale active when that task runs, not from a caller's result, so
+/// two language changes that finish out of order still leave the newest labels.
+fn relabel_tray(handle: &AppHandle, app: Arc<DesktopApp>) {
+    let ui = handle.clone();
+    let _ = handle.run_on_main_thread(move || {
+        if let Some(active) = app.active_locale()
+            && let Some((show, quit)) = tray::labels(&active)
+            && let Some(items) = ui.try_state::<TrayItems>()
+        {
+            let _ = items.show.set_text(show);
+            let _ = items.quit.set_text(quit);
+        }
+    });
+}
+
 #[tauri::command]
 async fn set_language(
     code: String,
     webview: Vec<String>,
     app_state: State<'_, DesktopAppState>,
-    items: State<'_, TrayItems>,
+    handle: AppHandle,
 ) -> Result<LanguageState, String> {
     let app = Arc::clone(&app_state.0);
-    let state = tauri::async_runtime::spawn_blocking(move || app.set_language(&code, &webview))
+    let worker = Arc::clone(&app);
+    let state = tauri::async_runtime::spawn_blocking(move || worker.set_language(&code, &webview))
         .await
         .map_err(|e| format!("set language task failed: {e}"))??;
-    if let Some((show, quit)) = tray::labels(&state.active) {
-        let _ = items.show.set_text(show);
-        let _ = items.quit.set_text(quit);
-    }
+    relabel_tray(&handle, app);
     Ok(state)
 }
 
@@ -352,7 +366,22 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 let h = (wa.size.height as f64 / scale) as i32;
                 (x, y, w, h)
             });
-            let plan = desktop_app.dom_ready(primary_work.map(|(_, _, w, h)| (w, h)));
+            // The fit sizes the client area, so the title bar and frame must fit in the
+            // work area too: subtract their logical extents before fitting.
+            let (deco_w, deco_h) = match (
+                window.outer_size(),
+                window.inner_size(),
+                window.scale_factor(),
+            ) {
+                (Ok(outer), Ok(inner), Ok(scale)) if scale > 0.0 => (
+                    (f64::from(outer.width.saturating_sub(inner.width)) / scale) as i32,
+                    (f64::from(outer.height.saturating_sub(inner.height)) / scale) as i32,
+                ),
+                _ => (0, 0),
+            };
+            let plan = desktop_app.dom_ready(
+                primary_work.map(|(_, _, w, h)| ((w - deco_w).max(0), (h - deco_h).max(0))),
+            );
             if plan.resize_needed {
                 let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(
                     f64::from(plan.fit.min_w),
@@ -365,8 +394,9 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             }
             if plan.position_primary {
                 if let Some((wx, wy, ww, wh)) = primary_work {
-                    let pos_x = wx + f64::from((ww - plan.fit.w).max(0)) / 2.0;
-                    let pos_y = wy + f64::from((wh - plan.fit.h).max(0)) / 2.0;
+                    // Center the outer window: client size plus decorations.
+                    let pos_x = wx + f64::from((ww - plan.fit.w - deco_w).max(0)) / 2.0;
+                    let pos_y = wy + f64::from((wh - plan.fit.h - deco_h).max(0)) / 2.0;
                     let _ =
                         window.set_position(Position::Logical(LogicalPosition::new(pos_x, pos_y)));
                 } else {
@@ -413,13 +443,13 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                             match desktop_app.startup(opts) {
                                 Ok(()) => {
                                     // P1 #11: relabel tray in the active language after startup.
-                                    if let Some(active) = desktop_app.active_locale()
-                                        && let Some((show, quit)) = tray::labels(&active)
-                                        && let Some(items) = handle.try_state::<TrayItems>()
-                                    {
-                                        let _ = items.show.set_text(show);
-                                        let _ = items.quit.set_text(quit);
-                                    }
+                                    relabel_tray(&handle, Arc::clone(&desktop_app));
+                                    // Deliver the effects of a pairing change that startup
+                                    // completed (a Leave's firewall removal included).
+                                    let effects_app = Arc::clone(&desktop_app);
+                                    tauri::async_runtime::spawn(async move {
+                                        effects_app.deliver_startup_effects().await;
+                                    });
                                     StartupUiStatus {
                                         state: "ready".to_owned(),
                                         error: String::new(),
