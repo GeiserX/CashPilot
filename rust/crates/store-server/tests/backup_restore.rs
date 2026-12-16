@@ -939,7 +939,7 @@ fn n6_hot_rollback_journal_is_rolled_back_during_pre_upgrade_backup() {
     let conn = Connection::open(&src_db).unwrap();
     conn.pragma_update(None, "journal_mode", "DELETE").unwrap();
     conn.execute(
-        "CREATE TABLE IF NOT EXISTS n6_probe (id INTEGER PRIMARY KEY, committed INTEGER NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS n6_probe (id INTEGER PRIMARY KEY, committed INTEGER NOT NULL, payload TEXT NOT NULL DEFAULT 'ok')",
         [],
     )
     .unwrap();
@@ -947,16 +947,16 @@ fn n6_hot_rollback_journal_is_rolled_back_during_pre_upgrade_backup() {
         conn.execute("INSERT INTO n6_probe (id, committed) VALUES (?1, 1)", [i])
             .unwrap();
     }
-    conn.execute_batch("BEGIN IMMEDIATE;").unwrap();
-    for i in 21..=30 {
-        conn.execute("INSERT INTO n6_probe (id, committed) VALUES (?1, 0)", [i])
-            .unwrap();
-    }
-    // Force SQLite to spill dirty pages to the DB + rollback journal without committing.
+    // Force SQLite to spill dirty pages to the DB + a synced hot journal without committing.
     conn.pragma_update(None, "cache_size", 1).unwrap();
-    for i in 31..=120 {
-        conn.execute("INSERT INTO n6_probe (id, committed) VALUES (?1, 0)", [i])
-            .unwrap();
+    conn.execute_batch("BEGIN IMMEDIATE;").unwrap();
+    let big = "x".repeat(2048);
+    for i in 21..=220 {
+        conn.execute(
+            "INSERT INTO n6_probe (id, committed, payload) VALUES (?1, 0, ?2)",
+            rusqlite::params![i, &big],
+        )
+        .unwrap();
     }
     let src_journal = src_dir.path().join("cashpilot.db-journal");
     assert!(
@@ -969,6 +969,23 @@ fn n6_hot_rollback_journal_is_rolled_back_during_pre_upgrade_backup() {
     fs::copy(&src_db, crash_dir.path().join(SERVER_DB_FILENAME)).unwrap();
     fs::copy(&src_journal, crash_dir.path().join("cashpilot.db-journal")).unwrap();
     drop(conn);
+
+    // Positive control: the crash copy's journal is hot, so a read-only open must hit
+    // SQLITE_READONLY_ROLLBACK (776) instead of reading the committed rows directly.
+    let ro = Connection::open_with_flags(
+        crash_dir.path().join(SERVER_DB_FILENAME),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let ro_err = ro
+        .query_row("SELECT COUNT(*) FROM n6_probe", [], |r| r.get::<_, i64>(0))
+        .unwrap_err();
+    assert_eq!(
+        ro_err.sqlite_error().map(|e| e.extended_code),
+        Some(776),
+        "positive control must hit SQLITE_READONLY_ROLLBACK (776), got {ro_err:?}"
+    );
+    drop(ro);
 
     let (store, report) = ServerStore::open(
         crash_dir.path(),
