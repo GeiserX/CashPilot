@@ -1,0 +1,174 @@
+//! Per-copy heartbeat traffic counters and cross-process send serialization (**F29**).
+//!
+//! Matches Go `heartbeat_traffic.go`:
+//! - Maps live container readings (`ContainerInfo`) and proxied copies (`ProxiedCopy`)
+//!   into the heartbeat payload shape (`HeartbeatContainer`, `HeartbeatProxied`).
+//! - Shortens full 64-char hex Docker IDs to 12 chars while keeping non-hex (native) IDs intact.
+//! - Serializes readings across the window and background helper via `<dataDir>/heartbeat.lock`
+//!   so the server receives traffic counter readings in the order they were taken.
+//! - If listing containers fails, keeps stored copies and sets `containers_listed = Some(false)`.
+//! - If listing proxied copies fails, sets `proxied = None` so the server does not treat them as gone.
+
+use crate::protocol::{HeartbeatContainer, HeartbeatPayload, HeartbeatProxied};
+use cashpilot_desktop_app::ContainerInfo;
+use std::fs::{File, OpenOptions};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// Snapshot of a proxied copy and its tunnel's traffic counters.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProxiedCopyInfo {
+    pub slug: String,
+    pub name: String,
+    pub status: String,
+    pub container_id: String,
+    pub tunnel_status: String,
+    pub tunnel_container_id: String,
+    pub tunnel_started_at: String,
+    pub exit_ip: String,
+    pub exit_country: String,
+    pub net_rx_bytes: Option<u64>,
+    pub net_tx_bytes: Option<u64>,
+    pub proxy_id: i64,
+}
+
+/// Shorten a 64-character hex Docker container ID to its 12-character short ID.
+/// Any non-64-hex ID (such as a native process identifier) is returned unchanged.
+pub fn short_container_id(id: &str) -> String {
+    if id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        id[..12].to_owned()
+    } else {
+        id.to_owned()
+    }
+}
+
+/// Convert live [`ContainerInfo`] readings into [`HeartbeatContainer`] entries.
+pub fn heartbeat_containers(infos: &[ContainerInfo]) -> Vec<HeartbeatContainer> {
+    let mut out = Vec::with_capacity(infos.len());
+    for c in infos {
+        if c.slug.is_empty() {
+            continue;
+        }
+        let (rx, tx) = match (c.net_rx_bytes, c.net_tx_bytes) {
+            (Some(r), Some(t)) => (Some(r), Some(t)),
+            _ => (None, None),
+        };
+        out.push(HeartbeatContainer {
+            slug: c.slug.clone(),
+            name: c.name.clone(),
+            status: c.status.clone(),
+            container_id: short_container_id(&c.container_id),
+            instance: c.instance.max(1) as i32,
+            cpu_percent: if c.cpu_known {
+                Some(c.cpu_percent)
+            } else {
+                None
+            },
+            memory_mb: if c.memory_known {
+                Some(c.memory_mb)
+            } else {
+                None
+            },
+            net_rx_bytes: rx,
+            net_tx_bytes: tx,
+        });
+    }
+    out
+}
+
+/// Convert live [`ProxiedCopyInfo`] readings into [`HeartbeatProxied`] entries.
+pub fn heartbeat_proxied(copies: &[ProxiedCopyInfo]) -> Vec<HeartbeatProxied> {
+    let mut out = Vec::with_capacity(copies.len());
+    for c in copies {
+        if c.slug.is_empty() {
+            continue;
+        }
+        let (rx, tx) = match (c.net_rx_bytes, c.net_tx_bytes) {
+            (Some(r), Some(t)) => (Some(r), Some(t)),
+            _ => (None, None),
+        };
+        out.push(HeartbeatProxied {
+            slug: c.slug.clone(),
+            name: c.name.clone(),
+            status: c.status.clone(),
+            container_id: short_container_id(&c.container_id),
+            tunnel_status: c.tunnel_status.clone(),
+            tunnel_container_id: short_container_id(&c.tunnel_container_id),
+            tunnel_started_at: c.tunnel_started_at.clone(),
+            exit_ip: c.exit_ip.clone(),
+            exit_country: c.exit_country.clone(),
+            net_rx_bytes: rx,
+            net_tx_bytes: tx,
+        });
+    }
+    out
+}
+
+/// RAII guard holding the cross-process `heartbeat.lock` turn.
+pub struct HeartbeatSendTurn {
+    file: Option<File>,
+}
+
+impl HeartbeatSendTurn {
+    pub fn acquired(&self) -> bool {
+        self.file.is_some()
+    }
+}
+
+impl Drop for HeartbeatSendTurn {
+    fn drop(&mut self) {
+        if let Some(f) = self.file.take() {
+            let _ = f.unlock();
+        }
+    }
+}
+
+/// Acquire `<data_dir>/heartbeat.lock` up to `wait` so the window and helper serialize sends.
+pub fn acquire_heartbeat_turn(lock_path: &Path, wait: Duration) -> HeartbeatSendTurn {
+    if let Some(parent) = lock_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let Ok(file) = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(lock_path)
+    else {
+        return HeartbeatSendTurn { file: None };
+    };
+    let deadline = Instant::now() + wait;
+    loop {
+        if file.try_lock().is_ok() {
+            return HeartbeatSendTurn { file: Some(file) };
+        }
+        if Instant::now() >= deadline {
+            return HeartbeatSendTurn { file: None };
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// Populate `payload` with live container and proxied traffic counters while holding the turn.
+pub fn apply_live_units(
+    lock_path: &Path,
+    wait: Duration,
+    payload: &mut HeartbeatPayload,
+    list_result: Result<Vec<ContainerInfo>, String>,
+    proxied_result: Result<Vec<ProxiedCopyInfo>, String>,
+) -> HeartbeatSendTurn {
+    payload.system_info.containers_listed = Some(false);
+    let turn = acquire_heartbeat_turn(lock_path, wait);
+    if !turn.acquired() {
+        return turn;
+    }
+    if let Ok(infos) = list_result {
+        payload.containers = heartbeat_containers(&infos);
+        payload.system_info.containers_listed = Some(true);
+    }
+    if let Ok(copies) = proxied_result {
+        payload.system_info.proxied = Some(heartbeat_proxied(&copies));
+    } else {
+        payload.system_info.proxied = None;
+    }
+    turn
+}

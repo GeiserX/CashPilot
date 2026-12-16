@@ -1,0 +1,544 @@
+use cashpilot_desktop_app::{
+    BoxFuture, ContainerInfo, FakeFirewall, FakeKeychain, JoinRequest, PairingEnroller,
+    SaveSettingsOutcome, UpstreamProvider,
+};
+use cashpilot_desktop_fleet::{
+    COMMAND_FEATURE, DEVICE_LINK_FIRST_RETRY, DEVICE_LINK_GIVE_UP, DEVICE_LINK_MAX_RETRY,
+    DesktopPairingEnroller, DesktopUpstreamManager, DeviceLinkRegistrar, DeviceLinkSpec,
+    FakeUpstreamTransport, HeartbeatPayload, HeartbeatResponse, MAX_HEARTBEAT_FOLLOW_UPS,
+    MODE_FOLLOWER, MODE_LEAD, MinerDevice, MinerProbe, MinerReader, MinerSnapshot, MinerTarget,
+    MinerTargetErrorKind, PairingStore, PairingStoreError, ProxiedCopyInfo, RegisterOutcome,
+    TransportError, UpstreamHealthSnapshot, acquire_heartbeat_turn, apply_live_units,
+    gave_up_notifications, get_mode_state, join_cashpilot, new_pending_device_link,
+    next_retry_wait, parse_join, parse_target_list, retry_device_links_once, short_container_id,
+    start_as_lead, switch_to_lead, upsert_pending_device_link,
+};
+use cashpilot_desktop_runtime::config::{CONFIG_FILE, DesktopConfig, PairingCredential};
+use cashpilot_store_desktop::Store;
+use chrono::Utc;
+use rusqlite::Connection;
+use std::collections::BTreeMap;
+use std::fs;
+use std::sync::Arc;
+use std::time::Duration;
+use tempfile::TempDir;
+use tokio_util::sync::CancellationToken;
+
+fn open_test_db() -> (TempDir, Connection) {
+    let dir = TempDir::new().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    drop(store);
+    let conn = Connection::open(dir.path().join(cashpilot_store_desktop::DATABASE_NAME)).unwrap();
+    (dir, conn)
+}
+
+/// K07: Pairing credentials alternate slots, mark config.json first, roll back config.json
+/// if pairing.json write fails, and return Superseded when config.json loses the marker.
+#[test]
+fn k07_pairing_revisions_alternate_slots_rollback_and_superseded() {
+    let dir = TempDir::new().unwrap();
+    let kc = FakeKeychain::new(true);
+    let store = PairingStore::new(dir.path(), &kc);
+
+    // 1. First publish writes slot A (alternate = true) and marks config.json.
+    let p1 = store
+        .publish_pairing(
+            "",
+            "https://hub1.example",
+            false,
+            PairingCredential {
+                revision: String::new(),
+                worker: "wk-1".to_owned(),
+                enrolment: "enr-1".to_owned(),
+            },
+        )
+        .unwrap();
+    assert!(p1.alternate);
+    let (read_p1, read_c1) = store.read_pairing_credential(false).unwrap();
+    assert_eq!(read_p1.revision, p1.revision);
+    assert_eq!(read_c1.worker, "wk-1");
+
+    // 2. Inject failure on pairing.json write -> config.json marker rolls back to p1.revision!
+    store.set_fail_pairing_writes(Some("disk full".to_owned()));
+    assert!(
+        store
+            .publish_pairing(
+                &p1.revision,
+                "https://hub2.example",
+                false,
+                PairingCredential {
+                    revision: String::new(),
+                    worker: "wk-2".to_owned(),
+                    enrolment: "enr-2".to_owned(),
+                },
+            )
+            .is_err()
+    );
+    store.set_fail_pairing_writes(None);
+    let (still_p1, still_c1) = store.read_pairing_credential(false).unwrap();
+    assert_eq!(still_p1.revision, p1.revision);
+    assert_eq!(still_c1.worker, "wk-1");
+
+    // 3. Simulate external config.json overwrite dropping pairingRevision -> Superseded!
+    let mut cfg: DesktopConfig =
+        serde_json::from_str(&fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap()).unwrap();
+    cfg.pairing_revision.clear();
+    fs::write(
+        dir.path().join(CONFIG_FILE),
+        serde_json::to_vec(&cfg).unwrap(),
+    )
+    .unwrap();
+    assert!(matches!(
+        store.read_pairing_credential(false),
+        Err(PairingStoreError::Superseded(_))
+    ));
+
+    // 4. keep_pairing restores the marker.
+    store.keep_pairing(&p1.revision).unwrap();
+    let (kept_p1, _) = store.read_pairing_credential(false).unwrap();
+    assert_eq!(kept_p1.revision, p1.revision);
+
+    // 5. Stale revision update is rejected with Changed.
+    assert_eq!(
+        store.update_pairing("wrong-rev", |_| Ok(())),
+        Err(PairingStoreError::Changed)
+    );
+}
+
+/// F04, F05, F06, F07: StartAsLead, JoinCashPilot (turns hub off, lists hub devices),
+/// GetModeState, SwitchToLead, and B19a PairingEnroller seam.
+#[tokio::test]
+async fn f04_f05_f06_f07_mode_lifecycle_and_pairing_enroller() {
+    let (dir, conn) = open_test_db();
+    let kc = Arc::new(FakeKeychain::new(true));
+    let fw = FakeFirewall::new(false);
+    let transport = Arc::new(FakeUpstreamTransport::default());
+    let cancel = CancellationToken::new();
+
+    // F05: StartAsLead sets mode = lead during first run.
+    start_as_lead(
+        dir.path(),
+        kc.as_ref(),
+        &fw,
+        "/app/cp",
+        "my-pc",
+        cancel.clone(),
+    )
+    .await
+    .unwrap();
+    let st = get_mode_state(
+        dir.path(),
+        &conn,
+        kc.as_ref(),
+        &fw,
+        "/app/cp",
+        "my-pc",
+        &UpstreamHealthSnapshot::default(),
+        cancel.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(st.mode, MODE_LEAD);
+    assert!(st.pairing.is_none());
+
+    // Turn hub on + add a remote device so JoinCashPilot reports hub_was_on + hub_devices.
+    let mut cfg: DesktopConfig =
+        serde_json::from_str(&fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap()).unwrap();
+    cfg.fleet_server_enabled = true;
+    fs::write(
+        dir.path().join(CONFIG_FILE),
+        serde_json::to_vec(&cfg).unwrap(),
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO fleet_devices(name,kind,created_at,updated_at) VALUES('pi-1','worker',datetime('now'),datetime('now'))",
+        [],
+    )
+    .unwrap();
+
+    // F06: JoinCashPilot via pasted "Add a box" block.
+    let block =
+        "export CASHPILOT_UI_URL='http://192.168.1.10:8080'\nCASHPILOT_API_KEY=enrol-secret-1\n";
+    let req = JoinRequest::from_block(block);
+    let res = join_cashpilot(
+        dir.path(),
+        Some(&conn),
+        kc.as_ref(),
+        transport.as_ref(),
+        &req,
+        "my-pc",
+        "cid-1",
+        cancel.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(res.ok);
+    assert!(res.hub_was_on);
+    assert_eq!(res.hub_devices, vec!["pi-1"]);
+    assert_eq!(res.worker_id, 1);
+
+    // Already joined -> second JoinCashPilot is refused.
+    assert!(
+        join_cashpilot(
+            dir.path(),
+            Some(&conn),
+            kc.as_ref(),
+            transport.as_ref(),
+            &req,
+            "my-pc",
+            "cid-1",
+            cancel.clone(),
+        )
+        .await
+        .is_err()
+    );
+
+    // F04: GetModeState now shows follower + pairing status.
+    let st2 = get_mode_state(
+        dir.path(),
+        &conn,
+        kc.as_ref(),
+        &fw,
+        "/app/cp",
+        "my-pc",
+        &UpstreamHealthSnapshot {
+            status_url: "http://192.168.1.10:8080".to_owned(),
+            last_heartbeat: "2026-12-16T12:00:00Z".to_owned(),
+            last_attempt: "2026-12-16T12:00:00Z".to_owned(),
+            ..UpstreamHealthSnapshot::default()
+        },
+        cancel.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(st2.mode, MODE_FOLLOWER);
+    assert!(!st2.hub_on);
+    assert_eq!(st2.pairing.unwrap().last_heartbeat, "2026-12-16T12:00:00Z");
+
+    // F07: SwitchToLead returns to lead mode.
+    let leave = switch_to_lead(
+        dir.path(),
+        kc.as_ref(),
+        &fw,
+        "/app/cp",
+        "my-pc",
+        cancel.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(leave.server_url, "http://192.168.1.10:8080");
+    assert!(leave.firewall_error.is_empty());
+
+    // B19a PairingEnroller trait implementation works directly.
+    let enroller =
+        DesktopPairingEnroller::new(dir.path(), kc.clone(), transport.clone(), "my-pc", "cid-1");
+    let current = PairingStore::new(dir.path(), kc.as_ref())
+        .read_pairing()
+        .unwrap();
+    let enrolled = enroller
+        .enrol(&req, current.as_ref(), None, cancel)
+        .await
+        .unwrap();
+    assert!(enrolled.ok);
+}
+
+#[test]
+fn parse_join_handles_blocks_hidden_keys_and_redacts_debug() {
+    let t = parse_join(
+        "- CASHPILOT_UI_URL: \"192.168.1.5:8080/\"\nexport CASHPILOT_API_KEY='secret-abc'",
+        "",
+        "",
+    )
+    .unwrap();
+    assert_eq!(t.url, "http://192.168.1.5:8080");
+    assert_eq!(t.key, "secret-abc");
+    assert!(!format!("{t:?}").contains("secret-abc"));
+
+    // Hidden placeholder key refused.
+    assert!(parse_join("", "http://192.168.1.5:8080", "••••••••").is_err());
+    // Spaces in key refused.
+    assert!(parse_join("", "http://192.168.1.5:8080", "bad key").is_err());
+}
+
+/// F24 & F25: Upstream heartbeat loop (follow-up bound, 401 suspension, stop-before-clear)
+/// and cross-process config sync + B19a UpstreamProvider.
+#[tokio::test]
+async fn f24_f25_upstream_loop_suspension_and_config_sync() {
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    let transport = Arc::new(FakeUpstreamTransport::default());
+
+    let ps = PairingStore::new(dir.path(), kc.as_ref());
+    let p = ps
+        .publish_pairing(
+            "",
+            "http://192.168.1.10:8080",
+            false,
+            PairingCredential {
+                revision: String::new(),
+                worker: "wk-live".to_owned(),
+                enrolment: "enr-live".to_owned(),
+            },
+        )
+        .unwrap();
+
+    // Flip desktop_commands on every reply to exercise MAX_HEARTBEAT_FOLLOW_UPS + withdrawal send.
+    for i in 0..5 {
+        let features = if i % 2 == 0 {
+            vec![COMMAND_FEATURE.to_owned()]
+        } else {
+            vec![]
+        };
+        transport.push_reply(Ok(HeartbeatResponse {
+            status: "ok".to_owned(),
+            worker_id: 7,
+            features,
+            fleet_exits: Some(serde_json::json!(["1.1.1.1", "10.0.0.1"])),
+            earnings: Some(serde_json::json!({"total": 12.5})),
+            ..HeartbeatResponse::default()
+        }));
+    }
+
+    let mgr = Arc::new(
+        DesktopUpstreamManager::new(dir.path(), "my-pc", kc.clone(), transport.clone())
+            .with_command_url_fn(Arc::new(|_| "http://192.168.1.20:8086".to_owned())),
+    );
+    mgr.send_turn("http://192.168.1.10:8080", CancellationToken::new())
+        .await
+        .unwrap();
+    // Initial + MAX_HEARTBEAT_FOLLOW_UPS + 1 withdrawal send = 5 sends.
+    assert_eq!(
+        transport.sent_payloads().len(),
+        MAX_HEARTBEAT_FOLLOW_UPS + 2
+    );
+    let snap = mgr.snapshot();
+    assert_eq!(snap.fleet_exits, vec!["1.1.1.1"]);
+    assert!(snap.stalls_judged);
+
+    // 401 suspends ONLY the revision that sent it.
+    transport.set_default(Err(TransportError::Status {
+        code: 401,
+        body: "unauthorized".to_owned(),
+        is_json: true,
+    }));
+    let _ = mgr
+        .send_once("http://192.168.1.10:8080", CancellationToken::new())
+        .await;
+    let reloaded = ps.read_pairing().unwrap().unwrap();
+    assert_eq!(reloaded.revision, p.revision);
+    assert!(reloaded.suspended);
+
+    // F25: sync_config_once detects upstreamUrl change in config.json.
+    assert!(mgr.sync_config_once(Some(Duration::from_secs(60))).await);
+    assert!(!mgr.sync_config_once(Some(Duration::from_secs(60))).await);
+
+    // B19a UpstreamProvider::on_settings_saved stops upstream and clears cached earnings.
+    mgr.on_settings_saved(
+        &SaveSettingsOutcome {
+            pairing_left: true,
+            ..SaveSettingsOutcome::default()
+        },
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert!(mgr.snapshot().fleet_earnings.is_none());
+    assert!(mgr.snapshot().link_url.is_empty());
+}
+
+struct SlowMinerProbe;
+
+impl MinerProbe for SlowMinerProbe {
+    fn read_all<'a>(
+        &'a self,
+        targets: &'a [MinerTarget],
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, MinerSnapshot> {
+        Box::pin(async move {
+            MinerSnapshot {
+                read_at: Some(Utc::now().to_rfc3339()),
+                devices: targets
+                    .iter()
+                    .map(|t| MinerDevice {
+                        url: t.url.clone(),
+                        protocol: t.protocol.clone(),
+                        model: "Bitaxe".to_owned(),
+                        online: true,
+                        hashrate_ghs: Some(500.0),
+                        ..MinerDevice::default()
+                    })
+                    .collect(),
+                errors: Vec::new(),
+            }
+        })
+    }
+}
+
+/// F27: LAN miner parser refuses public IPs and AWS IPv6 metadata, omits malformed raw
+/// entries (which may hold passwords), and MinerReader reads and tracks revisions.
+#[tokio::test]
+async fn f27_miners_parser_security_and_reader() {
+    let (targets, errs) = parse_target_list(
+        "axeos://192.168.1.50, cgminer://10.0.0.12, axeos://8.8.8.8, axeos://[fd00:ec2::254], axeos://user:supersecret@192.168.1.9",
+    );
+    assert_eq!(targets.len(), 2);
+    assert_eq!(targets[0].port, 80);
+    assert_eq!(targets[1].port, 4028);
+    assert_eq!(errs.len(), 3);
+    assert_eq!(errs[0].kind, MinerTargetErrorKind::NotAllowed);
+    assert_eq!(errs[1].kind, MinerTargetErrorKind::NotAllowed);
+    assert_eq!(errs[2].kind, MinerTargetErrorKind::Malformed);
+    // Bug-shaped: malformed entry error must NOT contain the password.
+    assert!(!errs[2].to_string().contains("supersecret"));
+
+    let reader = Arc::new(MinerReader::new(Arc::new(SlowMinerProbe)));
+    let snap = reader
+        .read_once("axeos://192.168.1.50", Utc::now(), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(snap.devices.len(), 1);
+    assert_eq!(snap.devices[0].hashrate_ghs, Some(500.0));
+}
+
+struct FakeRegistrar {
+    outcome: std::sync::Mutex<RegisterOutcome>,
+}
+
+impl DeviceLinkRegistrar for FakeRegistrar {
+    fn register_device<'a>(
+        &'a self,
+        _slug: &'a str,
+        _creds: &'a BTreeMap<String, String>,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, RegisterOutcome> {
+        Box::pin(async move { *self.outcome.lock().unwrap() })
+    }
+    fn unlinked_devices(&self, _slug: &str) -> Vec<String> {
+        vec!["dev-1".to_owned()]
+    }
+}
+
+/// F28: Device-link retry backoff (6 min -> 12 min -> ... -> 4 h cap -> 24 h give-up)
+/// and gave-up notification.
+#[tokio::test]
+async fn f28_device_link_retry_backoff_and_give_up() {
+    assert_eq!(next_retry_wait(0), DEVICE_LINK_FIRST_RETRY);
+    assert_eq!(next_retry_wait(1), Duration::from_secs(12 * 60));
+    assert_eq!(next_retry_wait(10), DEVICE_LINK_MAX_RETRY);
+
+    let (_dir, conn) = open_test_db();
+    conn.execute(
+        "INSERT INTO deployments(slug,container_id,name,image,status,runtime,created_at,updated_at) \
+         VALUES('earnapp','c1','ea','img','running','docker',datetime('now'),datetime('now'))",
+        [],
+    )
+    .unwrap();
+
+    let t0 = 1_700_000_000i64;
+    upsert_pending_device_link(&conn, &new_pending_device_link("earnapp", "dev-1", t0)).unwrap();
+
+    let mut specs = BTreeMap::new();
+    specs.insert(
+        "earnapp".to_owned(),
+        DeviceLinkSpec {
+            slug: "earnapp".to_owned(),
+            service_name: "EarnApp".to_owned(),
+            id_env: "EARNAPP_UUID".to_owned(),
+            url_template: "https://earnapp.com/r/${EARNAPP_UUID}".to_owned(),
+            steps: "Open link".to_owned(),
+        },
+    );
+    let mut creds = BTreeMap::new();
+    creds.insert(
+        "earnapp".to_owned(),
+        BTreeMap::from([("EARNAPP_UUID".to_owned(), "dev-1".to_owned())]),
+    );
+
+    let reg = FakeRegistrar {
+        outcome: std::sync::Mutex::new(RegisterOutcome::RetryLater),
+    };
+
+    // At t0 + 6m -> retries and advances attempts to 1.
+    let linked = retry_device_links_once(
+        &conn,
+        &specs,
+        &creds,
+        &reg,
+        t0 + DEVICE_LINK_FIRST_RETRY.as_secs() as i64,
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert!(linked.is_empty());
+
+    // At t0 + 24h -> gives up and emits notification.
+    let _ = retry_device_links_once(
+        &conn,
+        &specs,
+        &creds,
+        &reg,
+        t0 + DEVICE_LINK_GIVE_UP.as_secs() as i64,
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    let notes = gave_up_notifications(&conn, &specs, &creds, &reg).unwrap();
+    assert_eq!(notes.len(), 1);
+    assert!(notes[0].message.contains("https://earnapp.com/r/dev-1"));
+}
+
+/// F29: Heartbeat traffic counters per copy, short container IDs, and heartbeat.lock serialization.
+#[test]
+fn f29_heartbeat_traffic_counters_and_lock() {
+    let full_hex = "a".repeat(64);
+    assert_eq!(short_container_id(&full_hex), "aaaaaaaaaaaa");
+    assert_eq!(short_container_id("native-pid-42"), "native-pid-42");
+
+    let dir = TempDir::new().unwrap();
+    let lock_path = dir.path().join("heartbeat.lock");
+    let mut payload = HeartbeatPayload::default();
+
+    let turn = apply_live_units(
+        &lock_path,
+        Duration::from_secs(1),
+        &mut payload,
+        Ok(vec![ContainerInfo {
+            slug: "honeygain".to_owned(),
+            name: "cp-hg".to_owned(),
+            status: "running".to_owned(),
+            container_id: full_hex.clone(),
+            instance: 1,
+            cpu_known: true,
+            cpu_percent: 1.5,
+            memory_known: true,
+            memory_mb: 42.0,
+            net_rx_bytes: Some(1000),
+            net_tx_bytes: Some(2000),
+            ..ContainerInfo::default()
+        }]),
+        Ok(vec![ProxiedCopyInfo {
+            slug: "earnapp".to_owned(),
+            name: "cp-ea-p1".to_owned(),
+            status: "running".to_owned(),
+            container_id: full_hex,
+            tunnel_status: "running".to_owned(),
+            tunnel_container_id: "b".repeat(64),
+            net_rx_bytes: Some(300),
+            net_tx_bytes: Some(400),
+            ..ProxiedCopyInfo::default()
+        }]),
+    );
+    assert!(turn.acquired());
+    assert_eq!(payload.system_info.containers_listed, Some(true));
+    assert_eq!(payload.containers[0].container_id, "aaaaaaaaaaaa");
+    assert_eq!(payload.containers[0].net_rx_bytes, Some(1000));
+    let proxied = payload.system_info.proxied.as_ref().unwrap();
+    assert_eq!(proxied[0].tunnel_container_id, "bbbbbbbbbbbb");
+
+    // While `turn` is held, another process cannot acquire the lock within 50ms.
+    let second = acquire_heartbeat_turn(&lock_path, Duration::from_millis(50));
+    assert!(!second.acquired());
+    drop(turn);
+    let third = acquire_heartbeat_turn(&lock_path, Duration::from_millis(50));
+    assert!(third.acquired());
+}

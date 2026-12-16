@@ -1,0 +1,405 @@
+//! Upstream heartbeat loop (**F24**), cross-process config sync (**F25**), and
+//! B19a [`cashpilot_desktop_app::UpstreamProvider`] implementation.
+//!
+//! Matches Go `upstream_client.go`:
+//! - **F24**: Sends periodic heartbeats to `upstreamUrl`, enforces `MAX_HEARTBEAT_FOLLOW_UPS = 3`
+//!   when `desktop_commands` toggles (with one extra send if the server withdrew the feature
+//!   so a rolled-back server loses the command URL immediately).
+//! - Suspends ONLY the pairing revision that sent a 401-refused heartbeat.
+//! - Stops the previous loop BEFORE clearing cached `fleet_earnings` / `fleet_exits` so an
+//!   in-flight heartbeat cannot race and write an old server's figures under a new server.
+//! - Confirms `ClientIdentity` `new_client_id` merge only after server acknowledgement.
+//! - **F25**: `ConfigSyncRunner` periodically reloads `config.json` and restarts/stops the
+//!   upstream loop whenever `upstreamUrl` changes (keeping window and helper in step).
+
+use crate::mode::UpstreamHealthSnapshot;
+use crate::pairing::{PairingStore, PairingStoreError};
+use crate::protocol::{
+    FailureExplanation, HeartbeatPayload, HeartbeatSystemInfo, TransportError, UpstreamTransport,
+    auth_token, explain_error, parse_fleet_exits, server_host, takes_commands,
+};
+use cashpilot_desktop_app::{BoxFuture, Keychain, SaveSettingsOutcome, UpstreamProvider};
+use cashpilot_desktop_runtime::client_id::ClientIdentity;
+use cashpilot_desktop_runtime::config::{CONFIG_FILE, DesktopConfig};
+use chrono::Utc;
+use serde_json::Value;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+
+/// Bounds extra follow-up heartbeats when `desktop_commands` flips in a single turn.
+pub const MAX_HEARTBEAT_FOLLOW_UPS: usize = 3;
+pub const DEFAULT_UPSTREAM_INTERVAL_MINUTES: i32 = 1;
+pub const DEFAULT_CONFIG_SYNC_INTERVAL: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Clone, Default)]
+pub struct UpstreamSharedState {
+    pub link_url: String,
+    pub fleet_earnings: Option<Value>,
+    pub fleet_earnings_at: String,
+    pub fleet_exits: Vec<String>,
+    pub fleet_exits_known: bool,
+    pub stalls_judged: bool,
+    pub takes_commands: bool,
+    pub commands_known: bool,
+    pub health: UpstreamHealthSnapshot,
+}
+
+/// Manages the upstream heartbeat loop (F24), config sync (F25), and implements B19a's
+/// [`UpstreamProvider`] trait.
+pub struct DesktopUpstreamManager {
+    app_dir: PathBuf,
+    worker_name: String,
+    keychain: Arc<dyn Keychain>,
+    transport: Arc<dyn UpstreamTransport>,
+    state: Arc<Mutex<UpstreamSharedState>>,
+    fleet_listen_addr: Arc<Mutex<Option<String>>>,
+    command_url_fn: Arc<dyn Fn(&str) -> String + Send + Sync>,
+    loop_handle: Mutex<Option<(CancellationToken, JoinHandle<()>)>>,
+}
+
+impl DesktopUpstreamManager {
+    pub fn new(
+        app_dir: impl Into<PathBuf>,
+        worker_name: impl Into<String>,
+        keychain: Arc<dyn Keychain>,
+        transport: Arc<dyn UpstreamTransport>,
+    ) -> Self {
+        Self {
+            app_dir: app_dir.into(),
+            worker_name: worker_name.into(),
+            keychain,
+            transport,
+            state: Arc::new(Mutex::new(UpstreamSharedState::default())),
+            fleet_listen_addr: Arc::new(Mutex::new(None)),
+            command_url_fn: Arc::new(|_| String::new()),
+            loop_handle: Mutex::new(None),
+        }
+    }
+
+    pub fn with_command_url_fn(mut self, f: Arc<dyn Fn(&str) -> String + Send + Sync>) -> Self {
+        self.command_url_fn = f;
+        self
+    }
+
+    pub fn set_fleet_listen_addr(&self, addr: Option<String>) {
+        *self.fleet_listen_addr.lock().unwrap() = addr;
+    }
+
+    pub fn snapshot(&self) -> UpstreamSharedState {
+        self.state.lock().unwrap().clone()
+    }
+
+    /// Perform one heartbeat turn (including up to `MAX_HEARTBEAT_FOLLOW_UPS` follow-ups when
+    /// `desktop_commands` toggles, plus one final send if withdrawn).
+    pub async fn send_turn(
+        &self,
+        server_url: &str,
+        cancel: CancellationToken,
+    ) -> Result<(), String> {
+        let mut again = self.send_once(server_url, cancel.clone()).await;
+        let mut follow_ups = 0usize;
+        while again && follow_ups < MAX_HEARTBEAT_FOLLOW_UPS && !cancel.is_cancelled() {
+            again = self.send_once(server_url, cancel.clone()).await;
+            follow_ups += 1;
+        }
+        if again && !cancel.is_cancelled() {
+            let withdrawn = !self.state.lock().unwrap().takes_commands;
+            if withdrawn {
+                let _ = self.send_once(server_url, cancel).await;
+            }
+        }
+        Ok(())
+    }
+
+    /// Send a single heartbeat to `server_url` and return `true` if a follow-up should be sent
+    /// immediately because `takes_commands` changed and a `command_url` is available.
+    pub async fn send_once(&self, server_url: &str, cancel: CancellationToken) -> bool {
+        let pairing_store = PairingStore::new(&self.app_dir, self.keychain.as_ref());
+        let (pairing, cred) = match pairing_store.read_pairing_credential(true) {
+            Ok(pair) => pair,
+            Err(PairingStoreError::Superseded(_)) => return false,
+            Err(_) => {
+                self.record_pairing(
+                    server_url,
+                    FailureExplanation {
+                        code: "keychain".to_owned(),
+                        message: "Could not read the pairing key from the keychain.".to_owned(),
+                    },
+                );
+                return false;
+            }
+        };
+        if pairing.revision.is_empty() || pairing.suspended || pairing.server_url != server_url {
+            return false;
+        }
+        let token = auth_token(&cred.worker, &cred.enrolment).to_owned();
+        if token.is_empty() {
+            self.record_pairing(
+                server_url,
+                FailureExplanation {
+                    code: "no-key".to_owned(),
+                    message: "No pairing key is saved for this server.".to_owned(),
+                },
+            );
+            return false;
+        }
+
+        let mut client_identity =
+            ClientIdentity::load_or_init(&self.app_dir, None).unwrap_or_else(|_| ClientIdentity {
+                id: self.worker_name.clone(),
+                legacy_hostname: None,
+                merged: true,
+            });
+        let hb_id = client_identity.heartbeat_identity();
+
+        let command_url = if !cred.worker.trim().is_empty() {
+            (self.command_url_fn)(server_url)
+        } else {
+            String::new()
+        };
+        let prev_takes_commands = self.state.lock().unwrap().takes_commands;
+        let payload = HeartbeatPayload {
+            name: self.worker_name.clone(),
+            url: if prev_takes_commands {
+                command_url.clone()
+            } else {
+                String::new()
+            },
+            client_id: hb_id.client_id,
+            new_client_id: hb_id.new_client_id.clone(),
+            containers: Vec::new(),
+            system_info: HeartbeatSystemInfo {
+                os: std::env::consts::OS.to_owned(),
+                arch: std::env::consts::ARCH.to_owned(),
+                hostname: self.worker_name.clone(),
+                device_type: "desktop".to_owned(),
+                ..HeartbeatSystemInfo::default()
+            },
+        };
+
+        // Re-check revision right before sending.
+        match pairing_store.read_pairing() {
+            Ok(Some(cur)) if cur.revision == pairing.revision && !cur.suspended => {}
+            _ => return false,
+        }
+
+        let resp = match self
+            .transport
+            .send_heartbeat(server_url, &token, &payload, cancel.clone())
+            .await
+        {
+            Ok(r) => r,
+            Err(err) => {
+                {
+                    let mut st = self.state.lock().unwrap();
+                    st.takes_commands = false;
+                    st.commands_known = false;
+                }
+                if matches!(err, TransportError::Status { code: 401, .. }) {
+                    // Suspend ONLY the revision that sent this request.
+                    let _ = pairing_store.update_pairing(&pairing.revision, |p| {
+                        p.suspended = true;
+                        Ok(())
+                    });
+                    self.record_pairing(
+                        server_url,
+                        FailureExplanation {
+                            code: "unauthorized".to_owned(),
+                            message:
+                                "The server refused this computer's key. Join again to reconnect."
+                                    .to_owned(),
+                        },
+                    );
+                    return false;
+                }
+                if cancel.is_cancelled() {
+                    return false;
+                }
+                self.record_pairing(
+                    server_url,
+                    explain_error(&err, &server_host(server_url), &self.worker_name),
+                );
+                return false;
+            }
+        };
+
+        // Re-check revision after receiving response so a concurrent leave/re-pair is not overwritten.
+        match pairing_store.read_pairing() {
+            Ok(Some(cur)) if cur.revision == pairing.revision && !cur.suspended => {}
+            _ => return false,
+        }
+
+        if hb_id.new_client_id.is_some() && resp.client_id_merged {
+            let _ = client_identity.confirm_merge(&self.app_dir);
+        }
+
+        let (exits, exits_known, judged) = parse_fleet_exits(&resp.fleet_exits);
+        let takes = takes_commands(&resp.features);
+        {
+            let mut st = self.state.lock().unwrap();
+            st.stalls_judged = judged;
+            st.takes_commands = takes;
+            st.commands_known = true;
+            if exits_known {
+                st.fleet_exits = exits;
+                st.fleet_exits_known = true;
+            }
+            if let Some(earnings) = resp.earnings {
+                st.fleet_earnings = Some(earnings);
+                st.fleet_earnings_at = Utc::now().to_rfc3339();
+            }
+        }
+        self.record_pairing(server_url, FailureExplanation::default());
+        takes != prev_takes_commands && !command_url.is_empty()
+    }
+
+    fn record_pairing(&self, server_url: &str, failure: FailureExplanation) {
+        let now = Utc::now().to_rfc3339();
+        let mut st = self.state.lock().unwrap();
+        if st.health.status_url != server_url {
+            st.health.status_url = server_url.to_owned();
+            st.health.last_heartbeat.clear();
+        }
+        st.health.last_attempt = now.clone();
+        if failure.code.is_empty() {
+            st.health.last_heartbeat = now;
+        }
+        st.health.last_failure = failure;
+    }
+
+    /// Stop the running upstream loop and WAIT for it to exit BEFORE clearing cached
+    /// `fleet_earnings` / `fleet_exits` (prevents stale figures from overwriting a new server).
+    pub async fn stop_upstream(&self) {
+        let handle = self.loop_handle.lock().unwrap().take();
+        if let Some((token, join)) = handle {
+            token.cancel();
+            let _ = join.await;
+        }
+        let mut st = self.state.lock().unwrap();
+        st.fleet_earnings = None;
+        st.fleet_earnings_at.clear();
+        st.fleet_exits.clear();
+        st.fleet_exits_known = false;
+        st.stalls_judged = false;
+        st.takes_commands = false;
+        st.commands_known = false;
+    }
+
+    /// Start (or restart) the upstream heartbeat loop for the current `config.json` (F24).
+    pub async fn start_upstream(self: &Arc<Self>, interval_override: Option<Duration>) {
+        self.stop_upstream().await;
+        let cfg = read_config(&self.app_dir);
+        let server_url = cfg.upstream_url.trim().to_owned();
+        {
+            self.state.lock().unwrap().link_url = server_url.clone();
+        }
+        if server_url.is_empty() {
+            return;
+        }
+        let interval = interval_override.unwrap_or_else(|| {
+            let mins = if cfg.upstream_interval_minutes <= 0 {
+                DEFAULT_UPSTREAM_INTERVAL_MINUTES
+            } else {
+                cfg.upstream_interval_minutes
+            };
+            Duration::from_secs((mins as u64) * 60)
+        });
+
+        let token = CancellationToken::new();
+        let child_token = token.clone();
+        let mgr = Arc::clone(self);
+        let url_owned = server_url.clone();
+        let join = tokio::spawn(async move {
+            let _ = mgr.send_turn(&url_owned, child_token.clone()).await;
+            let mut ticker = tokio::time::interval(interval);
+            ticker.tick().await; // consume immediate tick
+            loop {
+                tokio::select! {
+                    _ = child_token.cancelled() => return,
+                    _ = ticker.tick() => {
+                        if read_config(&mgr.app_dir).upstream_url.trim() != url_owned {
+                            let mut st = mgr.state.lock().unwrap();
+                            st.fleet_exits.clear();
+                            st.fleet_exits_known = false;
+                            return;
+                        }
+                        let _ = mgr.send_turn(&url_owned, child_token.clone()).await;
+                    }
+                }
+            }
+        });
+        *self.loop_handle.lock().unwrap() = Some((token, join));
+    }
+
+    /// **F25**: One pass of config sync between the window and background helper.
+    ///
+    /// Re-reads `config.json` and starts/stops the upstream loop whenever `upstreamUrl`
+    /// differs from the loop's active `link_url`. Returns `true` if the loop was resynced.
+    pub async fn sync_config_once(self: &Arc<Self>, interval_override: Option<Duration>) -> bool {
+        let want = read_config(&self.app_dir).upstream_url.trim().to_owned();
+        let have = self.state.lock().unwrap().link_url.clone();
+        if want != have {
+            self.start_upstream(interval_override).await;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// **F25**: Spawn the background config-sync loop.
+    pub fn spawn_config_sync(
+        self: &Arc<Self>,
+        sync_interval: Duration,
+        heartbeat_interval_override: Option<Duration>,
+        cancel: CancellationToken,
+    ) -> JoinHandle<()> {
+        let mgr = Arc::clone(self);
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(sync_interval);
+            ticker.tick().await;
+            loop {
+                tokio::select! {
+                    _ = cancel.cancelled() => return,
+                    _ = ticker.tick() => {
+                        let _ = mgr.sync_config_once(heartbeat_interval_override).await;
+                    }
+                }
+            }
+        })
+    }
+}
+
+impl UpstreamProvider for DesktopUpstreamManager {
+    fn fleet_listen_addr(&self) -> Option<String> {
+        self.fleet_listen_addr.lock().unwrap().clone()
+    }
+
+    fn on_settings_saved<'a>(
+        &'a self,
+        outcome: &'a SaveSettingsOutcome,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            if cancel.is_cancelled() {
+                return Ok(());
+            }
+            if outcome.pairing_left {
+                self.stop_upstream().await;
+                self.state.lock().unwrap().link_url.clear();
+            }
+            Ok(())
+        })
+    }
+}
+
+fn read_config(app_dir: &Path) -> DesktopConfig {
+    let raw = match fs::read_to_string(app_dir.join(CONFIG_FILE)) {
+        Ok(s) => s,
+        Err(_) => return DesktopConfig::default(),
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
