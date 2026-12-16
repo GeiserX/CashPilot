@@ -239,6 +239,17 @@ written_digest=$(docker_local run --rm --pull=never --network=none \
     echo "socket-proxy runtime policy.digest ($written_digest) != worker digest ($worker_digest)" >&2
     exit 1
 }
+# The digest survives proxy shutdown. A fresh health probe on that volume
+# must reject the stopped listener, even if its socket inode survived too.
+stopped_rc=0
+stopped_err=$(docker_local run --rm --pull=never --network=none \
+    -v "${proxy_vol}:/run/cashpilot-docker:ro" \
+    cashpilot-rust-socket-proxy:disposable verify 2>&1) || stopped_rc=$?
+[[ $stopped_rc -eq 1 && $stopped_err == *"listener check failed"* ]] || {
+    docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
+    echo "socket-proxy verify did not reject a stopped listener (rc=$stopped_rc): $stopped_err" >&2
+    exit 1
+}
 # Stray SOCKGUARD_* env var must fail with the specific refusal message AND
 # overwrite policy.digest with "custom policy" (Item #4).
 stray_rc=0
