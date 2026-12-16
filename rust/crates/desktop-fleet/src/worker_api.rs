@@ -321,7 +321,7 @@ impl WorkerApiState {
         }
         #[cfg(any(test, feature = "fakes"))]
         {
-            return self.test_remote_addr.clone();
+            self.test_remote_addr.clone()
         }
         #[cfg(not(any(test, feature = "fakes")))]
         {

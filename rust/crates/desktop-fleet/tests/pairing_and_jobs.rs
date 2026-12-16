@@ -601,7 +601,7 @@ async fn m7_heartbeat_payload_carries_live_containers_and_go_fields() {
         .await;
     let sent = transport.sent_payloads();
     assert_eq!(sent.len(), 1);
-    let p = &sent[0];
+    let p = &sent[0].1;
     assert!(p.apps.is_empty());
     assert_eq!(p.containers.len(), 1);
     assert_eq!(p.containers[0].slug, "honeygain");
