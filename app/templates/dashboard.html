@@ -34,11 +34,13 @@
     <div class="stat-label">{{ t('dashboard.money.today') }}</div>
     <div class="stat-value" id="today-earnings">—</div>
     <div class="stat-change" id="today-change"></div>
+    <div id="today-no-readings-note" class="stat-note" style="display:none;">{{ t('dashboard.money.no_readings') }}</div>
   </div>
   <div class="stat-card">
     <div class="stat-label">{{ t('dashboard.money.month') }}</div>
     <div class="stat-value" id="month-earnings">—</div>
     <div class="stat-change" id="month-change"></div>
+    <div id="month-no-readings-note" class="stat-note" style="display:none;">{{ t('dashboard.money.no_readings') }}</div>
   </div>
   <div class="stat-card stat-card-ops">
     <div class="stat-label">{{ t('dashboard.money.containers_up') }}</div>
@@ -179,7 +181,7 @@
 <section class="services-block" aria-labelledby="services-title">
   <div class="block-head">
     <h2 class="block-title" id="services-title">{{ t('dashboard.services.title') }}</h2>
-    <span class="block-meta">{{ t('dashboard.services.hint') }}</span>
+    <span class="block-meta" id="services-hint" hidden>{{ t('dashboard.services.hint') }}</span>
   </div>
   <div id="services-table-container" class="table-scroll">
     <div class="loading-line"><div class="spinner"></div> {{ t('dashboard.services.loading') }}</div>

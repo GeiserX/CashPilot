@@ -590,7 +590,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
     // em dash says so. Everything else is USD from the API and is rendered in
     // whatever currency the viewer reads in.
     const money = v => (v == null ? '—' : CP.formatCurrency(v));
-    // A rent row's sentence, said again with each amount in the viewer's
+    // A machine's sentence, said again with each amount in the viewer's
     // currency. The API's own summary carries bare USD figures.
     const said = m => {
       const s = m.summary_i18n;
@@ -598,7 +598,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
       const params = {...s.params};
       for (const k of s.money) params[k] = money(params[k]);
       const tail = s.heat_assumption ? ' ' + t('machine_economics.heat_assumption') : '';
-      return t(s.key, params) + tail; // i18n-keys: machine_economics.rent_no_earnings_read, machine_economics.rent_power_unknown, machine_economics.rent_losing_money, machine_economics.rent_marginal, machine_economics.rent_earns_against, machine_economics.fleet_total, machine_economics.fleet_total_rent
+      return t(s.key, params) + tail; // i18n-keys: machine_economics.earned_last_month_without_cashpilot, machine_economics.rent_no_earnings_read, machine_economics.rent_power_unknown, machine_economics.rent_losing_money, machine_economics.rent_marginal, machine_economics.rent_earns_against, machine_economics.fleet_total, machine_economics.fleet_total_rent, machine_economics.losing_money, machine_economics.marginal, machine_economics.earns_against
     };
 
     // The break-even tariff is a price per kWh in the TARIFF's own unit, read
@@ -763,7 +763,11 @@ CASHPILOT_WORKER_NAME=server-name</code>
       const net = m.monthly_cost == null ? '<span class="c-dim">—</span>'
         : `<span class="${losing ? 'text-fail' : ''} econ-net" title="${t(beforePower ? 'fleet.econ.net_before_power_tip' : 'fleet.econ.net_tip')}">${money(m.monthly_net)}</span>${beforePower}${credit}`; // i18n-keys: fleet.econ.net_before_power_tip, fleet.econ.net_tip
       // A viewer has no heat form, so the heat line goes under the machine.
-      const lines = (saysMore(m) ? `<span class="verdict${losing || m.monthly_gross === 0 ? ' text-fail' : ''}">${esc(said(m))}</span>` : '')
+      // Red only for a known loss. Nothing earned against a measured draw (the
+      // break-even price is then set) loses money at any price; nothing earned
+      // with no price saved yet is a prompt for the price, not a failure.
+      const knownLoss = losing || (m.monthly_gross === 0 && m.break_even_price_per_kwh != null);
+      const lines = (saysMore(m) ? `<span class="verdict${knownLoss ? ' text-fail' : ''}">${esc(said(m))}</span>` : '')
         + breakEven(m) + expectedLine(m) + (heatable(m) ? '' : heatLine(m, 'verdict'));
       return `
         <tr class="econ-machine">
@@ -887,6 +891,9 @@ CASHPILOT_WORKER_NAME=server-name</code>
     const billingEdits = new Map(Array.from(container.querySelectorAll('.power-unmetered'))
       .filter(input => input.checked !== input.defaultChecked)
       .map(input => [input.dataset.clientId, input.checked]));
+    // The control being edited, so the rebuilt one can take the focus back:
+    // replacing the rows dropped it to <body> mid-edit.
+    const focus = focusedRowControl(container);
     const nameCounts = countWorkerNames(workers);
 
     if (workers.length === 0) {
@@ -966,8 +973,9 @@ CASHPILOT_WORKER_NAME=server-name</code>
       rows += `
         <tr class="worker-row${isLockedOut ? ' worker-locked-out' : isOnline ? '' : ' worker-off'}">
           <td class="w-name">
-            <span class="cell cell-${isOnline && !isLockedOut ? 'ok' : 'fail'}" aria-label="${isLockedOut ? t('fleet.row.locked_out') : isOnline ? t('fleet.row.online') : t('fleet.row.not_reporting')}"></span>
+            <span class="cell cell-${isOnline && !isLockedOut ? 'ok' : 'fail'}" aria-hidden="true"></span>
             <strong class="w-name-text">${brk(w.name)}</strong>${flags}
+            <div class="cell-sub w-state${isOnline && !isLockedOut ? '' : ' text-fail'}">${isLockedOut ? t('fleet.row.locked_out') : isOnline ? t('fleet.row.online') : t('fleet.row.not_reporting')}</div>
             <div class="cell-sub"><code class="worker-id" title="${esc(t('fleet.row.id_tip'))}">${brk(w.client_id || ('#' + w.id))}</code></div>
             ${w.url_refused ? `<div class="cell-sub text-warn">${esc(w.url_refused)}</div>` : ''}
           </td>
@@ -1041,6 +1049,39 @@ CASHPILOT_WORKER_NAME=server-name</code>
           const unit = input.nextElementSibling;
           if (unit) unit.textContent = t('fleet.row.rent_unit', { currency: draft.currency });
         }
+      }
+    }
+    restoreRowFocus(container, focus);
+
+    // A row control is found again by its id, or by its power-* class and box.
+    function focusedRowControl(container) {
+      const active = document.activeElement;
+      if (!active || active === document.body || !container.contains(active)) return null;
+      // A malformed number is not kept as a draft, so do not focus its saved value.
+      if (active.validity?.badInput) return null;
+      let selector = null;
+      if (active.id) {
+        selector = `#${CSS.escape(active.id)}`;
+      } else {
+        const kind = Array.from(active.classList).find(c => c.startsWith('power-'));
+        if (kind && active.dataset.clientId) {
+          selector = `.${CSS.escape(kind)}[data-client-id="${CSS.escape(active.dataset.clientId)}"]`;
+        }
+      }
+      if (!selector) return null;
+      // Null for a number input, which has no caret to read or set.
+      let start = null, end = null;
+      try { start = active.selectionStart; end = active.selectionEnd; } catch (e) { /* no caret */ }
+      return { selector, start, end };
+    }
+
+    function restoreRowFocus(container, focus) {
+      if (!focus) return;
+      const el = container.querySelector(focus.selector);
+      if (!el || el.disabled) return;
+      el.focus({ preventScroll: true });
+      if (focus.start != null) {
+        try { el.setSelectionRange(focus.start, focus.end); } catch (e) { /* no caret */ }
       }
     }
   }
@@ -1628,7 +1669,14 @@ CASHPILOT_WORKER_NAME=server-name</code>
     const after = desktop
       ? t('fleet.remove.after_desktop')
       : t('fleet.remove.after_worker');
-    if (!await CP.askConfirm({ text: `${t('fleet.remove.confirm', { name })}${which}\n\n${after}`, ok: t('fleet.row.remove'), danger: true })) return;
+    // Compose names the UI host's worker "local". Older workers also used
+    // that name as their id. Uninstalling that host would remove the UI data.
+    const local = name === 'local' || clientId === 'local';
+    const help = desktop || local ? null : {
+      label: t('fleet.remove.uninstall'),
+      href: 'https://geiserx.github.io/CashPilot/uninstall/#a-fleet-every-machine-runs-its-own-uninstall',
+    };
+    if (!await CP.askConfirm({ text: `${t('fleet.remove.confirm', { name })}${which}\n\n${after}`, help, ok: t('fleet.row.remove'), danger: true })) return;
     try {
       await CP.api(`/api/workers/${workerId}`, { method: 'DELETE' });
       CP.toast(t('fleet.remove.done', { name }), 'success');
@@ -1676,17 +1724,20 @@ CASHPILOT_WORKER_NAME=server-name</code>
     const clickedPrice = price.value;
     const clickedCurrency = currency.value;
     const raw = clickedPrice.trim();
-    const code = clickedCurrency.trim().toUpperCase();
+    // A lone unambiguous symbol means its code, as the server reads it (N02).
+    const typedCode = clickedCurrency.trim();
+    const code = ({ '€': 'EUR', '£': 'GBP' })[typedCode] || typedCode.toUpperCase();
     // A number field reads "0,25" as "", which must not count as an emptied price.
     if (price.validity?.badInput) {
       CP.toast(t('fleet.costs.bad_price'), 'error');
       return;
     }
-    // A currency edit alone must not relabel an existing tariff.
+    // Only an emptied price field removes the price. A currency edit alone
+    // saves the price shown with the new currency: it used to delete the
+    // saved price, with only a toast after the fact (N01).
     const storedPrice = price.dataset.stored || '';
     const storedCurrency = currency.dataset.stored || '';
-    const currencyChanged = (code || 'EUR') !== (storedCurrency.trim().toUpperCase() || 'EUR');
-    const clearsTariff = raw === '' || (currencyChanged && raw === storedPrice);
+    const clearsTariff = raw === '';
     const checkOnly = raw === '' && !code && !storedPrice;
     const value = Number(raw);
     if (!clearsTariff && (!Number.isFinite(value) || value < 0)) {
@@ -1699,8 +1750,10 @@ CASHPILOT_WORKER_NAME=server-name</code>
       data.power_currency = code || 'EUR';
       if (clearsTariff) data.electricity_price_per_kwh = '';
     }
-    const body = { data };
-    if (clearsTariff) body.expected_tariff = { price: storedPrice, currency: storedCurrency };
+    // Every tariff write names the tariff this tab loaded, so the server
+    // refuses it when another tab saved a newer one. Without it a
+    // currency-only edit in a stale tab replaced the newer price (N01-r2).
+    const body = { data, expected_tariff: { price: storedPrice, currency: storedCurrency } };
     powerSettingsRequest++;
     powerSavePending = true;
     try {
@@ -2057,6 +2110,12 @@ CASHPILOT_WORKER_NAME=server-name</code>
       box.textContent = message;
       box.hidden = !message;
     }
+    // Revoked, expired or used: the token no longer works, so neither its
+    // Revoke button nor its "works once, until" line stays.
+    function spent() {
+      el('enroll-revoke').hidden = true;
+      el('enroll-expires').hidden = true;
+    }
 
     async function poll() {
       if (!current) return;
@@ -2074,7 +2133,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
       if (current !== asked || asked.revoked) return;
       const w = view.worker;
       // Only a live token nobody used can be revoked.
-      if (view.state !== 'live') el('enroll-revoke').hidden = true;
+      if (view.state !== 'live') spent();
       if (view.state === 'revoked') { status(t('fleet.enroll.status.revoked'), 'muted'); return; }
       if (!w && view.state === 'expired') { status(t('fleet.enroll.status.expired'), 'warn'); return; }
       if (!w && view.state === 'used') {
@@ -2131,6 +2190,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
       btn.disabled = false;
       el('enroll-command').textContent = current.command;
       el('enroll-expires').textContent = t('fleet.enroll.expires', { time: time(current.expires_at) });
+      el('enroll-expires').hidden = false;
       el('enroll-revoke').hidden = false;
       el('enroll-revoke').disabled = false;
       form.hidden = true;
@@ -2174,7 +2234,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
       // A poll already on its way must not start a new wait for this token.
       asked.revoked = true;
       stop();
-      el('enroll-revoke').hidden = true;
+      spent();
       status(t('fleet.enroll.status.revoked'), 'muted');
     });
 

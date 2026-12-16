@@ -85,7 +85,8 @@ async def page_dashboard(request: Request):
     if not user:
         if not await database.has_any_users():
             return RedirectResponse(base_path.url(request, "/onboarding"), status_code=303)
-        return RedirectResponse(base_path.url(request, "/login"), status_code=303)
+        # Bare "/" goes to plain /login; "/?view=week" comes back with its query.
+        return deps._login_redirect(request)
     return await _page(request, "dashboard.html", user)
 
 

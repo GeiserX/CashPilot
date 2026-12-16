@@ -1439,6 +1439,10 @@
     "text": "Piliin ang mga buwan na nagpapainit ka.",
     "source": "a345dbafb09c"
   },
+  "api.power_currency_invalid": {
+    "text": "Ang \"{value}\" ay hindi currency na kayang i-convert ng CashPilotClub. I-type ang code nitong may tatlong letra, gaya ng EUR, USD o GBP.",
+    "source": "7cc986b9b41b"
+  },
   "api.proxied_copy_stopped": {
     "text": "Nakahinto ang proxied copy.",
     "source": "af37637b5585"
@@ -1996,12 +2000,12 @@
     "source": "5509dc678c23"
   },
   "app.attn.clear": {
-    "text": "Walang kailangang asikasuhin.",
-    "source": "40a7b35b9aae"
+    "text": "Walang alerto sa serbisyo o nakabinbing payout.",
+    "source": "f09f1d275f75"
   },
   "app.attn.clear_boxes": {
-    "text": "Walang kailangang asikasuhin. {online} sa {total} makina ang nag-uulat.",
-    "source": "f2eb6922b73e"
+    "text": "Walang alerto sa serbisyo o nakabinbing payout. {online} sa {total} makina ang nag-uulat.",
+    "source": "49c2e50e8d5b"
   },
   "app.attn.contact": {
     "text": "Makipag-ugnayan sa {name}",
@@ -2750,6 +2754,14 @@
   "app.coll.triggered": {
     "text": "Sinimulan ang pangongolekta",
     "source": "9e734981a23c"
+  },
+  "app.coll.waiting": {
+    "text": "Na-import, naghihintay",
+    "source": "d2e755e2d6e0"
+  },
+  "app.coll.waiting_note": {
+    "text": "Na-import na login, hindi pa nasusuri. Magsisimula ang pagkolekta kapag na-deploy mo ang {name} o pinindot ang I-save dito.",
+    "source": "b0afd184d7a1"
   },
   "app.copied": {
     "text": "Nakopya",
@@ -4280,8 +4292,8 @@
     "source": "a7e7e2f59b12"
   },
   "app.place.external": {
-    "text": "tumatakbo sa labas ng fleet (app o browser)",
-    "source": "0a99252807ba"
+    "text": "balanse lang ang sinusubaybayan; hindi ito pinapatakbo ng CashPilotClub, kaya hindi alam kung saan ito tumatakbo",
+    "source": "4f4736296b3a"
   },
   "app.place.no_workers": {
     "text": "Hindi mabasa ang mga worker, kaya hindi alam ang pagkakalagay.",
@@ -4676,8 +4688,8 @@
     "source": "b544f3ca49f7"
   },
   "app.row.app_browser": {
-    "text": "App / Browser",
-    "source": "c20ff1163b70"
+    "text": "Hindi na-deploy ng CashPilotClub",
+    "source": "9d94632672d0"
   },
   "app.row.avg_title": {
     "text": "Average ng {n, plural, one {# instance} other {# instance}}",
@@ -5080,8 +5092,8 @@
     "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
-    "text": "Hindi na-load ang ilang check. I-reload ang page para subukan ulit.",
-    "source": "d10c7e6d8f1a"
+    "text": "Hindi na-load ang ilang pagsusuri ({checks}). I-reload ang page para subukan ulit.",
+    "source": "513d85db627e"
   },
   "app.set.attn.run_failed": {
     "text": "Pumalya ang huling pagkolekta",
@@ -5288,8 +5300,8 @@
     "source": "85fc46c17cd7"
   },
   "app.status.external": {
-    "text": "External",
-    "source": "68c114ea9c8c"
+    "text": "Pagsubaybay lang",
+    "source": "8ff623207746"
   },
   "app.status.missing": {
     "text": "Nawawala",
@@ -5951,6 +5963,10 @@
     "text": "May account na sa instance na ito. Mag-log in ka.",
     "source": "5bed05ff7aae"
   },
+  "auth.error.locked": {
+    "text": "Masyadong maraming pagtatangkang mag-sign in. Maghintay ng {minutes, plural, one {# minuto} other {# minuto}}, pagkatapos ay subukang muli.",
+    "source": "6a34dfacb320"
+  },
   "auth.error.login": {
     "text": "Mali ang username o password",
     "source": "87703d685945"
@@ -5984,8 +6000,8 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "Walang e-mail reset ang CashPilotClub. Magagawa ito ng nagpapatakbo ng server mula sa console ng container ng CashPilotClub UI: ipinapakita ng <code>python -m app.users list</code> ang mga account, saka nagtatakda ng bagong password ang <code>python -m app.users reset-password USERNAME</code>. Hindi naaapektuhan ang mga serbisyo, kita at naka-save na credential mo. Huwag burahin ang data volume: binubura niyon ang mga naka-save mong credential. Buong hakbang: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "08c4d8b21265"
+    "text": "Palitan ang CONTAINER ng pangalan ng UI container (<code>cashpilot-ui</code> sa Compose) at ang USERNAME ng pangalan ng account mo.<br><strong>Console ng UI container</strong><br><code>python -m app.users list</code><br><code>python -m app.users reset-password USERNAME</code><br><strong>Docker host</strong><br><code>docker exec -it CONTAINER python -m app.users list</code><br><code>docker exec -it CONTAINER python -m app.users reset-password USERNAME</code><br>Huwag burahin ang data volume. Mawawala ang mga naka-save mong credential.<br><a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">Buong gabay</a>",
+    "source": "b60ddc2407ec"
   },
   "auth.have_account_html": {
     "text": "May account ka na? <a href=\"{base}/login\">Mag-sign in</a>",
@@ -6154,6 +6170,10 @@
   "base.pw.new_ph": {
     "text": "Hindi bababa sa 10 character",
     "source": "4a33faf87790"
+  },
+  "base.pw.sessions_note": {
+    "text": "Mananatili kang naka-sign in dito. Kapag binago mo ang password, masa-sign out ang lahat ng iba pang session ng account na ito.",
+    "source": "f257bd89536a"
   },
   "base.role.owner": {
     "text": "may-ari",
@@ -7150,6 +7170,10 @@
   "err.importers_parse.not_valid_json": {
     "text": "Hindi valid na JSON ang {name}.",
     "source": "98e585ac2c49"
+  },
+  "err.importers_parse.not_valid_json_at": {
+    "text": "Hindi valid na JSON ang {name} sa linya {line}, column {column}. Maaaring putol ang file: kopyahin ulit ang buong file mula sa lumang tool, pagkatapos ay suriin ulit.",
+    "source": "639912c2854f"
   },
   "err.importers_parse.these_files_come_different_tools": {
     "text": "Galing sa magkakaibang tool ang mga file na ito. Isang tool lang ang i-import bawat pagkakataon.",
@@ -8952,8 +8976,8 @@
     "source": "8524d85ef52d"
   },
   "fleet.costs.help": {
-    "text": "Ang taripa mo, gaya ng nakasulat sa bill mo. Kino-convert sa USD ang mga numero sa ibaba.",
-    "source": "cb6d9ae5bb2c"
+    "text": "Ilagay ang taripa gaya ng nakasulat sa bill mo. Nasa display currency mo ang mga buwanang halaga kapag may available na rate, kung wala ay USD. Nananatili sa currency ng taripa ang mga presyo bawat kWh.",
+    "source": "2761067d0e08"
   },
   "fleet.costs.load_failed": {
     "text": "Hindi ma-load ang mga gastos sa pagpapatakbo. Babalik ang mga numero sa susunod na refresh.",
@@ -10395,6 +10419,10 @@
     "text": "Id: {id}",
     "source": "ef9f142780c6"
   },
+  "fleet.remove.uninstall": {
+    "text": "Para permanenteng alisin ang makinang ito, i-uninstall ang worker sa makinang iyon.",
+    "source": "4fa18d6d4221"
+  },
   "fleet.row.activity": {
     "text": "Aktibidad",
     "source": "38da1505ca83"
@@ -10932,8 +10960,8 @@
     "source": "befddff2cf06"
   },
   "import.extra.will_set": {
-    "text": "gagamitin din ng pagsubaybay sa kita ang login na ito",
-    "source": "98addf78a73d"
+    "text": "na-save ang login sa kita; magsisimula ang pagkolekta kapag na-deploy mo ang serbisyong ito o na-save ang login sa Settings",
+    "source": "da20ec3f860a"
   },
   "import.field.imported": {
     "text": "na-import",
@@ -11652,8 +11680,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "Kumita ang {name} ng {gross} noong nakaraang buwan. Kung wala {missing, select, price {ang presyo mo ng kuryente} other {ang konsumo ng kuryente ng makinang ito}}, hindi masasabi ng CashPilotClub kung sapat iyon para sa kuryente, at mas masama ang manghula kaysa hindi magsabi.",
-    "source": "e078c9d7e526"
+    "text": "Kumita ang {name} ng {gross} noong nakaraang buwan. Kung wala {missing, select, price {ang presyo mo ng kuryente} rate {ang palitan para sa currency ng taripa mo} other {ang konsumo ng kuryente ng makinang ito}}, hindi masasabi ng CashPilotClub kung sapat iyon para sa kuryente, at mas masama ang manghula kaysa hindi magsabi.",
+    "source": "5a47dac2f757"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "Walang nasusukat na kinita ang {name} sa nakaraang 30 araw, kaya nalulugi ito sa anumang presyo ng kuryente.",
@@ -11724,8 +11752,8 @@
     "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "Kumikita ang {name} ng humigit-kumulang {gross} kada buwan laban sa {rent} na upa. Kung wala ang {missing, select, price {presyo mo ng kuryente} other {konsumo ng kuryente ng makinang ito}}, hindi maidagdag ng CashPilotClub ang kuryente. {losing, select, yes {Ang upa pa lang ay {net} na kada buwan na mas malaki kaysa sa kinikita nito.} other {Kaya hindi pa nito masabi kung nababayaran ng makina ang sarili nito.}}",
-    "source": "65efc8d21ee9"
+    "text": "Kumikita ang {name} ng humigit-kumulang {gross} kada buwan laban sa {rent} na upa. Kung wala ang {missing, select, price {presyo mo ng kuryente} rate {palitan para sa currency ng taripa mo} other {konsumo ng kuryente ng makinang ito}}, hindi maidagdag ng CashPilotClub ang kuryente. {losing, select, yes {Ang upa pa lang ay {net} na kada buwan na mas malaki kaysa sa kinikita nito.} other {Kaya hindi pa nito masabi kung nababayaran ng makina ang sarili nito.}}",
+    "source": "180ad875d729"
   },
   "mapping.after": {
     "text": "Pagkatapos",
@@ -12080,16 +12108,16 @@
     "source": "0e2226b5235f"
   },
   "onboarding.step1.aria": {
-    "text": "Hakbang 1 sa 3",
-    "source": "a56fdaed4612"
+    "text": "Hakbang 1 sa 4",
+    "source": "6f4ab0462d38"
   },
   "onboarding.step2.aria": {
-    "text": "Hakbang 2 sa 3",
-    "source": "a239df1b9493"
+    "text": "Hakbang 2 sa 4",
+    "source": "4c890b2ae510"
   },
   "onboarding.step3.aria": {
-    "text": "Hakbang 3 sa 3",
-    "source": "6ebbc7b1007b"
+    "text": "Hakbang 3 sa 4",
+    "source": "44f9ccfb9dc2"
   },
   "onboarding.step4.aria": {
     "text": "Hakbang 4 ng 4",
@@ -12984,8 +13012,8 @@
     "source": "08ca6684aa69"
   },
   "secure_vm.no_kvm": {
-    "text": "Walang KVM ang host na ito, kaya hindi ito makakapagpatakbo ng Secure VM. Gumagana pa rin dito ang gVisor at ang bakod sa LAN.",
-    "source": "858c23823fbd"
+    "text": "Walang KVM ang host na ito, kaya hindi ito makakapagpatakbo ng Secure VM. Hindi kailangan ng gVisor at ng bakod sa LAN ang KVM.",
+    "source": "2c11f198e86c"
   },
   "secure_vm.remove": {
     "text": "Alisin ang Secure VM",
@@ -13758,6 +13786,10 @@
   "settings.notify.saved": {
     "text": "Na-save noong {time}. May bisa na ngayon.",
     "source": "e27abfcdf60f"
+  },
+  "settings.notify.sign_in_again": {
+    "text": "Mag-sign in ulit sa bagong tab, pagkatapos ay mag-save dito. Nananatili ang iyong mga pagbabago.",
+    "source": "03459fd52b9d"
   },
   "settings.notify.start_from": {
     "text": "Magsimula mula sa",

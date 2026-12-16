@@ -49,6 +49,7 @@ from app import (
     arch,
     auth,
     base_path,
+    bearer,
     captcha,
     catalog,
     compose_generator,
@@ -123,6 +124,18 @@ scheduler = AsyncIOScheduler()
 
 # In-memory store for the latest collector alerts (errors from last run)
 _collector_alerts: list[dict[str, str]] = []
+#: Held by a login clear for the whole clear, and by a collection while it
+#: reads its deployments and config (_read_collection_config). An asyncio.Lock
+#: hands itself on in FIFO order, so overlapping clears run one after the other
+#: and a waiting read gets its turn between them. Never held across a provider
+#: call.
+_login_clear_lock = asyncio.Lock()
+#: Each service's earnings-login generation, one count per clear, bumped under
+#: _login_clear_lock. A collection reads it together with its config and drops
+#: what it holds for a service whose generation moved since that read: the
+#: reading and the alerts came from a login that no longer exists, and storing
+#: or publishing them put the cleared alerts back.
+_login_clears: collections.Counter[str] = collections.Counter()
 # Activity alerts of the last day, rebuilt from the alerts table, so the bell
 # keeps them across the hourly wholesale rebuild of _collector_alerts.
 _activity_bell: list[dict[str, str]] = []
@@ -2257,9 +2270,11 @@ async def _track_fully_configured_services() -> int:
         # retyped secret for it in Settings, lifts this (api_set_config,
         # database.save_deployment).
         removed = await database.removed_slugs()
+        # An imported login waits for its deploy or a save in Settings (api_set_config).
+        waiting = await database.import_waiting_slugs()
         tracked = 0
         for slug in sorted(fully_configured_slugs(config)):
-            if slug in existing or slug in removed or not catalog.get_service(slug):
+            if slug in existing or slug in removed or slug in waiting or not catalog.get_service(slug):
                 continue
             await database.save_deployment(slug=slug, container_id="", status="external")
             tracked += 1
@@ -2545,6 +2560,31 @@ def _set_collection_bell_alert(message: str) -> None:
     ]
 
 
+async def _read_collection_config() -> tuple[list[dict[str, Any]], dict[str, Any], collections.Counter[str]]:
+    """The deployments and config a collection uses, with the login generation they reflect.
+
+    Read under _login_clear_lock, so no clear is half done: a clear counts
+    against a run only if it came after what the run read. One that came
+    before is already in the read, and a login saved after it is the run's own.
+    """
+    async with _login_clear_lock:
+        deployments = await database.get_deployments()
+        config = await database.get_config() or {}
+        return deployments, config if isinstance(config, dict) else {}, _login_clears.copy()
+
+
+async def _kept_unless_cleared(kind: str, platform: str, cleared_since_start: Callable[[str], bool]) -> bool:
+    """After a collection stored an alert: False, and the row deleted again, when the login was cleared meanwhile.
+
+    The clear deletes the stored alerts first (api_clear_service_config), so a
+    row this run wrote after that would outlive it and return on a restart.
+    """
+    if not cleared_since_start(platform):
+        return True
+    await database.clear_alerts(kind, platform)
+    return False
+
+
 @i18n.owner_text
 async def _run_collection() -> None:
     """Collect earnings from all deployed services that have collectors."""
@@ -2566,6 +2606,12 @@ async def _run_collection() -> None:
             logger.info("Collection already in progress, skipping")
         return
     async with _collection_lock:
+        # Until the config is read, nothing this run holds came from a login.
+        read_generation: collections.Counter[str] | None = None
+
+        def cleared_since_start(platform: str) -> bool:
+            return read_generation is not None and _login_clears[platform] != read_generation[platform]
+
         # Clear any earlier success before starting. A failed or interrupted run
         # can then be restored even if SQLite cannot accept another write.
         try:
@@ -2586,10 +2632,7 @@ async def _run_collection() -> None:
         try:
             start_time = metrics.record_collection_start()
             async with timeout_cm:
-                deployments = await database.get_deployments()
-                config = await database.get_config() or {}
-                if not isinstance(config, dict):
-                    config = {}
+                deployments, config, read_generation = await _read_collection_config()
                 from app.collectors import _close_stale, account_setting, make_collectors
 
                 collectors = make_collectors(deployments, config)
@@ -2654,6 +2697,11 @@ async def _run_collection() -> None:
                     )
 
                 for result in results:
+                    if not isinstance(result, Exception) and cleared_since_start(result.platform):
+                        # Its login was cleared while this ran: nothing it says
+                        # is about a login that exists now (api_clear_service_config).
+                        logger.info("Skipped the %s result: its login was cleared during collection", result.platform)
+                        continue
                     if isinstance(result, Exception):
                         # Redacted BEFORE it is logged. A collector exception is
                         # usually an httpx error that embeds the offending header,
@@ -2711,9 +2759,11 @@ async def _run_collection() -> None:
                         # credentials, which are fine.
                         if says_disabled or result.platform in _account_disabled:
                             pass
-                        elif alert_id := await database.record_alert(
-                            "collector", result.platform, safe_error, category=error_kind
-                        ):
+                        elif (
+                            alert_id := await database.record_alert(
+                                "collector", result.platform, safe_error, category=error_kind
+                            )
+                        ) and await _kept_unless_cleared("collector", result.platform, cleared_since_start):
                             # The push is the only channel an unattended install
                             # has, so the taxonomy must reach it too: "rotate your
                             # cookie" and "provider hiccup" are different asks.
@@ -2804,8 +2854,10 @@ async def _run_collection() -> None:
                             # two consecutive collections: a single bad reading
                             # (one missed worker reply or one stale QUIC check)
                             # clears on the next run and must not page the owner.
-                            if result.platform in previously_noticing and (
-                                alert_id := await database.record_alert("notice", result.platform, safe_warning)
+                            if (
+                                result.platform in previously_noticing
+                                and (alert_id := await database.record_alert("notice", result.platform, safe_warning))
+                                and await _kept_unless_cleared("notice", result.platform, cleared_since_start)
                             ):
                                 _spawn(
                                     _push_alert(
@@ -2914,6 +2966,13 @@ async def _run_collection() -> None:
                 alerts.extend(_image_update_bell.values())
                 alerts.extend(_activity_bell)
                 alerts.extend(_retention_bell.values())
+                # A login cleared during this run took its collector and notice
+                # alerts with it; this run's copies must not put them back.
+                alerts = [
+                    a
+                    for a in alerts
+                    if not (a.get("kind") in ("collector", "notice") and cleared_since_start(a.get("platform") or ""))
+                ]
                 _collector_alerts = _with_account_disabled(alerts)
                 if collectors and platforms_ok == 0:
                     # A run in which EVERY collector failed used to be recorded as
@@ -4431,6 +4490,7 @@ from app.deps import (  # noqa: E402
     client_ip,  # noqa: F401  (re-exported for app.main.* router surface)
     require_step_up,
     templates,  # noqa: F401  (re-exported for app.main.* router/test surface)
+    unauthorized,
 )
 
 # ---------------------------------------------------------------------------
@@ -11631,7 +11691,11 @@ async def _credential_report() -> list[dict[str, Any]]:
         values = {}
     if not isinstance(values, dict):
         values = {}
-    return credential_expiry.report(updated, values, _rejected_credentials())
+    rows = credential_expiry.report(updated, values, _rejected_credentials())
+    # An imported login nobody has tried yet has no health: its saved date
+    # would read as "in date" with no provider ever asked.
+    waiting = await database.import_waiting_slugs()
+    return [row for row in rows if row.get("service") not in waiting]
 
 
 def _rejected_credentials() -> set[str]:
@@ -11713,6 +11777,20 @@ class Eligibility:
     #: In use or holding a balance: the reminders and the inactivity clocks.
     #: A removed service keeps its balance reminders here, never its links.
     money: frozenset[str] = frozenset()
+    #: Strict in-use view without unverified tracking-only rows, for claims bell.
+    claims_in_use: frozenset[str] | None = None
+    claims_unknown: frozenset[str] | None = None
+
+    def for_claims(self) -> Eligibility:
+        """Strict eligibility view for Daily rewards/bell without re-reading the DB."""
+        if self.claims_in_use is None:
+            return self
+        return Eligibility(
+            in_use=self.claims_in_use,
+            unknown=self.claims_unknown if self.claims_unknown is not None else self.unknown,
+            all_unknown=self.all_unknown,
+            money=self.money,
+        )
 
     def state(self, slug: str) -> bool | None:
         if slug in self.in_use:
@@ -11855,6 +11933,8 @@ async def _eligibility(
     deployments: list[dict[str, Any]] | None = None,
     containers: list[dict[str, Any]] | None = None,
     workers: list[dict[str, Any]] | None = None,
+    *,
+    tracking_rows: bool = True,
 ) -> Eligibility:
     """Read every input of the in-use decision once and decide it (Eligibility).
 
@@ -11880,8 +11960,15 @@ async def _eligibility(
     "not in use": an unknown slug shows no account link and no signup. Slugs
     reported only by an offline worker are unknown until another input proves
     them in use.
+
+    ``tracking_rows=False`` is the daily rewards' rule (_claims_in_use): an
+    ``external`` row only says a login is saved, and a login that never worked
+    (an older import, a typo) would make a reward due for an account nobody
+    has. Such a row counts once the provider has answered for it, a reading of
+    any balance.
     """
     all_unknown = False
+    tracking: set[str] = set()
     unknown: set[str] = set()
     try:
         if workers is None:
@@ -11914,13 +12001,20 @@ async def _eligibility(
         logger.warning("In use: could not read deployments: %s", type(exc).__name__)
         deployments, all_unknown = [], True
     running: set[str] = set(online_present)
+    strict_running: set[str] = set(online_present)
     for d in deployments:
         if not isinstance(d, dict):
             all_unknown = True
             continue
         slug = d.get("slug")
         if isinstance(slug, str) and slug.strip():
-            running.add(slug)
+            if d.get("status") == "external":
+                tracking.add(slug)
+                if tracking_rows:
+                    running.add(slug)
+            else:
+                running.add(slug)
+                strict_running.add(slug)
         elif slug is not None:
             all_unknown = True
     for c in containers:
@@ -11933,9 +12027,15 @@ async def _eligibility(
             continue
         if isinstance(slug, str) and slug.strip() and c.get("status") != "missing":
             running.add(slug)
+            strict_running.add(slug)
     try:
         # Every row, not one per platform: a platform with two currencies has two.
-        holding = {r["platform"] for r in await database.get_earnings_summary() if (r.get("balance") or 0) > 0}
+        summary = await database.get_earnings_summary()
+        holding = {r["platform"] for r in summary if (r.get("balance") or 0) > 0}
+        # A tracking-only row counts once the provider has answered for it.
+        answered = tracking & {r["platform"] for r in summary}
+        running |= answered
+        strict_running |= answered
     except Exception as exc:  # noqa: BLE001
         logger.warning("In use: could not read balances: %s", type(exc).__name__)
         holding, all_unknown = set(), True
@@ -11946,6 +12046,7 @@ async def _eligibility(
         removed = set()
         unknown |= holding - running
     in_use = running | (holding - removed - unknown)
+    claims_in_use = strict_running | (holding - removed - unknown)
     money = running | holding
     # By design: every removed Docker slug (with or without a balance) becomes
     # unknown (None) while a Docker/Desktop inventory is incomplete, because an
@@ -11979,6 +12080,8 @@ async def _eligibility(
     if unreadable_accounts:
         unknown |= unreadable_accounts & in_use
     in_use -= off | unreadable_accounts
+    claims_in_use -= off | unreadable_accounts
+    claims_unknown = set(unknown)
     # A balance keeps reminders even when the service is removed or its login is cleared.
     # When the account read failed (or a required credential could not be decrypted),
     # keep deployed slugs in money so due reminders still display (with unknown link
@@ -11990,11 +12093,17 @@ async def _eligibility(
             in_use |= members
         elif all_unknown or members & unknown:
             unknown |= members
+        if members & claims_in_use:
+            claims_in_use |= members
+        elif all_unknown or members & claims_unknown:
+            claims_unknown |= members
     return Eligibility(
         in_use=frozenset(in_use),
         unknown=frozenset(unknown - in_use),
         all_unknown=all_unknown,
         money=frozenset(money),
+        claims_in_use=frozenset(claims_in_use),
+        claims_unknown=frozenset(claims_unknown - claims_in_use),
     )
 
 
@@ -12266,9 +12375,11 @@ async def _reminder_bell(owner: bool, snapshot: Eligibility | None = None) -> li
             )
     if owner:
         # Auto-claim stopped and waits for Resume: listed here even when the
-        # push failed, waits for quiet hours or is switched off.
+        # push failed, waits for quiet hours or is switched off. Reuse the
+        # request's single snapshot with its strict claims view so the bell
+        # agrees with the panel without re-reading the DB.
         try:
-            entries.extend(await claims_router.bell(locale, eligibility=snapshot))
+            entries.extend(await claims_router.bell(locale, eligibility=snapshot.for_claims()))
         except Exception as exc:  # noqa: BLE001 - the other reminders still show
             logger.warning("Bell: could not check auto-claim: %s", type(exc).__name__)
     if owner and (year := await _tax_reminder(today)) is not None:
@@ -12480,7 +12591,7 @@ async def api_earnings_net(request: Request, days: int = 30) -> dict[str, Any]:
         price = _tariff_price(cfg)
     except (TypeError, ValueError):
         price = 0.0
-    currency = str(cfg.get("power_currency") or "EUR")
+    currency = _tariff_currency(cfg.get("power_currency")) or "EUR"
     try:
         host_tdp = float(cfg.get("power_host_tdp_watts") or power.DEFAULT_HOST_TDP_WATTS)
     except (TypeError, ValueError):
@@ -13452,7 +13563,7 @@ async def api_fleet_economics(request: Request) -> dict[str, Any]:
     # off by the whole FX spread, on a payload that carried no currency label at
     # all. Convert the TARIFF, so the endpoint stays canonical USD like the rest
     # of the API and the frontend's display-currency layer can render it.
-    tariff_currency = str(config.get("power_currency") or "EUR")
+    tariff_currency = _tariff_currency(config.get("power_currency")) or "EUR"
     # The tariff as typed, kept for the break-even line, which reads against it.
     tariff_local = price
     fx_ok = True
@@ -13565,6 +13676,7 @@ async def api_fleet_economics(request: Request) -> dict[str, Any]:
                 heating_share=_heating_share(heat, today),
                 rent=rent,
                 rent_unpriced=rent_local is not None and rent is None,
+                price_unpriced=bool(price) and not fx_ok,
             )
         )
         assessed[-1]["kind"] = "machine"
@@ -13585,6 +13697,7 @@ async def api_fleet_economics(request: Request) -> dict[str, Any]:
             monthly_gross=earned.get(slug, 0.0) if slug in measured else None,
             watts=watts,
             price_per_kwh=(price or None) if fx_ok else None,
+            price_unpriced=bool(price) and not fx_ok,
             dedicated=True,
             heat=heat,
             heating_share=_heating_share(heat, today),
@@ -14446,7 +14559,7 @@ def _rent_currency(config: dict[str, Any]) -> str | None:
         has_price = _tariff_price(config) > 0
     except (TypeError, ValueError):
         has_price = False
-    return str(config.get("power_currency") or "").upper() or ("EUR" if has_price else None)
+    return _tariff_currency(config.get("power_currency")) or ("EUR" if has_price else None)
 
 
 def _tariff_price(config: dict[str, Any]) -> float:
@@ -14881,6 +14994,24 @@ async def api_env_info(request: Request) -> list[dict[str, Any]]:
     # (key, label, secret, read_only, default, description)
     env_defs = [
         ("CASHPILOT_API_KEY", "Fleet API Key", True, False, "", "Bearer token for worker-to-UI authentication"),
+        # The two dashboard API keys (auth.get_current_user): presence only,
+        # and read-only, since a stored value would never be read.
+        (
+            "CASHPILOT_ADMIN_API_KEY",
+            "Admin API Key",
+            True,
+            True,
+            "",
+            "Bearer token for API access without a session. Grants owner rights",
+        ),
+        (
+            "CASHPILOT_READONLY_API_KEY",
+            "Read-only API Key",
+            True,
+            True,
+            "",
+            "Bearer token for reporting only, on a few read-only endpoints",
+        ),
         (
             "CASHPILOT_SECRET_KEY",
             "Session Secret Key",
@@ -14960,6 +15091,8 @@ async def api_collectors_meta(request: Request) -> list[dict[str, Any]]:
     meta = []
     saved: dict[str, str] | None = None
     deployed: set[str] = set()
+    # Imported logins nobody has tried yet: the card says when collection starts.
+    waiting = await database.import_waiting_slugs()
     for slug in sorted(COLLECTOR_MAP.keys()):
         args = _COLLECTOR_ARGS.get(slug, [])
         svc = catalog.get_service(slug)
@@ -14996,6 +15129,8 @@ async def api_collectors_meta(request: Request) -> list[dict[str, Any]]:
         hint = (svc.get("collector") or {}).get("credential_hint") if svc else None
         if hint:
             entry["hint"] = hint
+        if slug in waiting:
+            entry["waiting"] = True
         meta.append(entry)
     return meta
 
@@ -15038,6 +15173,39 @@ def _sanitize_credential(value: str) -> str:
 
 
 _CURRENCY_CODE = re.compile(r"[A-Z]{3}")
+
+
+#: The currency symbols that name one currency only. "$" and "¥" name several,
+#: so they are refused like any other text that is not a code.
+_CURRENCY_SYMBOLS = {"€": "EUR", "£": "GBP"}
+
+
+def _tariff_currency(value: Any) -> str:
+    """The tariff currency as a code: a lone unambiguous symbol becomes its code.
+
+    Read and written through this, so a tariff saved as "€" before the save
+    refused symbols is still read as EUR.
+    """
+    typed = str(value or "").strip()
+    return _CURRENCY_SYMBOLS.get(typed, typed.upper())
+
+
+def _check_power_currency(data: dict[str, str]) -> None:
+    """Save the tariff currency as a code the exchange rates can convert.
+
+    "€" was saved as typed, and every cost then read as unknown, because the
+    rates are looked up by code. Before the rates load, the code is checked
+    against the list Frankfurter prices: a rate that is down is not a
+    currency that does not exist, but "ABC" never had a rate.
+    """
+    if "power_currency" not in data:
+        return
+    code = _tariff_currency(data["power_currency"])
+    if code and (not _CURRENCY_CODE.fullmatch(code) or not exchange_rates.is_supported_fiat(code)):
+        raise HTTPException(
+            status_code=400, detail=t("api.power_currency_invalid", value=str(data["power_currency"]).strip())
+        )
+    data["power_currency"] = code
 
 
 def _pair_rent_currencies(data: dict[str, str]) -> None:
@@ -15110,6 +15278,11 @@ def _worker_upgrade_lock(info: dict[str, Any]) -> bool | None:
     return lock
 
 
+#: Set while the import route stores an earnings login through api_set_config,
+#: so the login waits instead of being tracked (database.IMPORT_WAITING_PREFIX).
+_importing_login: contextvars.ContextVar[bool] = contextvars.ContextVar("_importing_login", default=False)
+
+
 @app.post("/api/config")
 async def api_set_config(
     request: Request, body: ConfigUpdate, _auth: dict[str, Any] = Depends(_require_owner)
@@ -15125,6 +15298,7 @@ async def api_set_config(
             raise HTTPException(status_code=400, detail=t("api.ipq.bad_mode")) from None
     before = await database.get_config() or {}
     _pair_rent_currencies(sanitized)
+    _check_power_currency(sanitized)
     _check_upgrade_modes(sanitized)
     _refuse_heat_without_months(sanitized, before)
     clears_tariff = all(sanitized.get(key) == "" for key in database.TARIFF_PRICE_KEYS)
@@ -15134,13 +15308,17 @@ async def api_set_config(
     )
     response = {"status": "saved"}
     if clears_tariff or checks_tariff:
-        response = await database.set_tariff_config(sanitized, expected)
+        wait_slugs, end_wait_slugs = _login_wait_changes(sanitized, before)
+        if wait_slugs or end_wait_slugs:
+            response = await database.set_tariff_config(sanitized, expected, wait=wait_slugs, end_wait=end_wait_slugs)
+        else:
+            response = await database.set_tariff_config(sanitized, expected)
         if response["status"] == "conflict":
             return {**response, "saved": False}
         if not sanitized:
             return response
     else:
-        await database.set_config_bulk(sanitized)
+        await _write_config(sanitized, before)
     # Settings posts every prefilled field on the page, so a removed service's
     # unchanged email would bring it back as "balance only". A value that
     # changed counts as the user adding it again, and so does any secret: the
@@ -15169,6 +15347,9 @@ async def api_set_config(
     removed = {k[len(database._REMOVED_PREFIX) :] for k in stored if k.startswith(database._REMOVED_PREFIX)}
     for slug in fully_configured_slugs(stored):
         if not any(k.startswith(f"{slug}_") for k in sanitized):
+            continue
+        # An imported login waits: _write_config stored it with its wait.
+        if _importing_login.get():
             continue
         if slug in removed and not any(
             k.startswith(f"{slug}_") and v and (v != before.get(k) or database._is_secret_key(k))
@@ -15201,6 +15382,36 @@ async def api_set_config(
     return response
 
 
+def _login_wait_changes(data: dict[str, str], before: dict[str, str]) -> tuple[set[str], set[str]]:
+    """Return ``(wait, end_wait)`` slugs for earnings logins touched by ``data``."""
+    from app.collectors import _COLLECTOR_ARGS, fully_configured_slugs
+
+    logins = {slug for slug in _COLLECTOR_ARGS if any(k.startswith(f"{slug}_") for k in data)}
+    if not logins:
+        return set(), set()
+    if _importing_login.get():
+        return logins & fully_configured_slugs({**before, **data}), set()
+    return set(), logins
+
+
+async def _write_config(data: dict[str, str], before: dict[str, str]) -> None:
+    """Store a config update; an earnings login goes in one write with its wait.
+
+    A login an import stored waits, on the login itself, until the owner saves
+    it here or deploys the service (database.IMPORT_WAITING_PREFIX). Tracked at
+    once, it read on the dashboard as running outside the fleet and made its
+    daily reward due while nothing ran. A Save in Settings ends the wait of the
+    logins it sends, and only those: the card sends its own fields.
+    """
+    wait_slugs, end_wait_slugs = _login_wait_changes(data, before)
+    if not wait_slugs and not end_wait_slugs:
+        await database.set_config_bulk(data)
+    elif wait_slugs:
+        await database.set_earnings_login(data, wait=wait_slugs)
+    else:
+        await database.set_earnings_login(data, end_wait=end_wait_slugs)
+
+
 async def _recheck_claim_consent() -> None:
     """A login removed or changed to another account ends auto-claim consent now, not at the next tick.
 
@@ -15223,20 +15434,45 @@ async def api_clear_service_config(request: Request, slug: str) -> dict[str, str
     if not arg_keys:
         raise HTTPException(status_code=404, detail=t("api.unknown_service_3"))
 
-    config_keys = [f"{slug}_{a.lstrip('?')}" for a in arg_keys]
-    config_keys.append(f"{slug}_signup_bonus")
-    await database.delete_config_keys(config_keys)
+    global _collector_alerts
+    # One clear at a time, and never while a collection reads its config
+    # (_read_collection_config); async with lets go on an error or a cancel.
+    async with _login_clear_lock:
+        # First, before any delete: a collection that read the config before
+        # this clear drops what it holds for this service instead of storing or
+        # publishing it, including a result it checks while the delete runs.
+        _login_clears[slug] += 1
+        config_keys = [f"{slug}_{a.lstrip('?')}" for a in arg_keys]
+        config_keys.append(f"{slug}_signup_bonus")
+        # No login left to wait: one typed later is the owner's and is tracked.
+        config_keys.append(database.import_waiting_key(slug))
+        # Commit credential removal, placeholder removal, and stored alert
+        # cleanup together so a partial failure leaves the login available to
+        # retry; prune the in-memory bell only after the transaction commits.
+        async with database.atomic():
+            await database.delete_config_keys(config_keys)
 
-    # Remove the row only if it is the placeholder we auto-created.
-    #
-    # Gated on status == "external", NOT on whether the service has an image.
-    # Clearing credentials must never undeploy a container the user actually
-    # deployed through CashPilot — that row has a real container id and a
-    # status of its own, and removing it would orphan a running container from
-    # the dashboard.
-    existing = await database.get_deployment(slug)
-    if existing and (existing.get("status") or "") == "external":
-        await database.remove_deployment(slug)
+            # Remove the row only if it is the placeholder we auto-created.
+            #
+            # Gated on status == "external", NOT on whether the service has an image.
+            # Clearing credentials must never undeploy a container the user actually
+            # deployed through CashPilot — that row has a real container id and a
+            # status of its own, and removing it would orphan a running container from
+            # the dashboard.
+            existing = await database.get_deployment(slug)
+            if existing and (existing.get("status") or "") == "external":
+                await database.remove_deployment(slug)
+
+            # What the collector said about the login just removed. Stored, a
+            # restart would bring it back.
+            await database.clear_alerts("collector", slug)
+            await database.clear_alerts("notice", slug)
+
+        # Left in the bell, it offered "Fix credential" for a login that no
+        # longer exists until the next collection rebuilt the list.
+        _collector_alerts = [
+            a for a in _collector_alerts if not (a.get("platform") == slug and a.get("kind") in ("collector", "notice"))
+        ]
 
     await _recheck_claim_consent()
     logger.info("Cleared credentials for %s", slug)
@@ -15325,8 +15561,7 @@ async def api_admin_set_password(
 
 def _bearer_token(request: Request) -> str:
     """Extract the bearer token from an Authorization header (empty if absent)."""
-    h = request.headers.get("Authorization", "")
-    return h[7:] if h.startswith("Bearer ") else ""
+    return bearer.token(request.headers.get("Authorization"))
 
 
 WORKER_KEY_CONFIRM_WINDOW = timedelta(hours=24)
@@ -15422,16 +15657,16 @@ async def _authenticate_worker_heartbeat(request: Request, cid: str) -> str:
             if cid and await database.worker_enrolled_by_token(cid):
                 # Its stored key is gone (a new encryption key, a restore). The
                 # shared key never belonged to it, so it cannot mint a new one.
-                raise HTTPException(status_code=401, detail=t("api.invalid_missing_per_worker_key"))
+                raise unauthorized(t("api.invalid_missing_per_worker_key"))
             return "enroll"
-        raise HTTPException(status_code=401, detail=t("api.invalid_api_key"))
+        raise unauthorized(t("api.invalid_api_key"))
     if token and hmac.compare_digest(token.encode(), key.encode()):
         return "ok"
     if not confirmed and shared_ok:
         if await database.worker_enrolled_by_token(cid):
             # A token enrolled it, so the shared key never belonged to it. A
             # reissue here would hand its key to anyone holding the shared key.
-            raise HTTPException(status_code=401, detail=t("api.invalid_missing_per_worker_key"))
+            raise unauthorized(t("api.invalid_missing_per_worker_key"))
         if await _enrollment_window_open(cid):
             # The key this decision was made on: the reply delivers it, never a
             # key read later, which could belong to a worker that replaced this one.
@@ -15449,11 +15684,8 @@ async def _authenticate_worker_heartbeat(request: Request, cid: str) -> str:
             cid,
             _humanize_window(),
         )
-        raise HTTPException(
-            status_code=401,
-            detail=(t("api.enrollment_never_completed_worker_shared")),
-        )
-    raise HTTPException(status_code=401, detail=t("api.invalid_missing_per_worker_key"))
+        raise unauthorized(t("api.enrollment_never_completed_worker_shared"))
+    raise unauthorized(t("api.invalid_missing_per_worker_key"))
 
 
 def _is_malformed_heartbeat_entry(item: Any) -> bool:
@@ -15760,7 +15992,7 @@ async def _claim_enroll_token(bearer: str, body: WorkerHeartbeat) -> tuple[str, 
     name standing in for one: a token must not take over an existing identity.
     """
     cid = body.client_id
-    refused = HTTPException(status_code=401, detail=t("api.enroll_token_refused"))
+    refused = unauthorized(t("api.enroll_token_refused"))
     if not enrollment.client_id_ok(cid):
         raise refused
     claimed = await database.claim_enrollment_token(
@@ -15928,8 +16160,8 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
     )
     if worker_id is None:
         if state == "token":
-            raise HTTPException(status_code=401, detail=t("api.enroll_token_refused"))
-        raise HTTPException(status_code=401, detail=t("api.invalid_missing_per_worker_key"))
+            raise unauthorized(t("api.enroll_token_refused"))
+        raise unauthorized(t("api.invalid_missing_per_worker_key"))
     metrics.record_heartbeat(body.name)
     # The box's own line: look up its quality once per new address, in the
     # background. A phone is skipped: its carrier address moves with it.
@@ -16019,7 +16251,7 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
         new_key = secrets.token_urlsafe(32)
         if not await database.set_worker_key(cid, new_key, row_id=worker_id):
             # Removed between the upsert and here: the key would belong to no row.
-            raise HTTPException(status_code=401, detail=t("api.invalid_missing_per_worker_key"))
+            raise unauthorized(t("api.invalid_missing_per_worker_key"))
         resp["worker_key"] = new_key
         logger.info("Worker '%s' enrolled — per-worker key issued (awaiting confirmation)", cid)
     elif state == "reissue":
@@ -18609,7 +18841,7 @@ claims_router.push = lambda *args, **kwargs: _push_alert(*args, **kwargs)
 
 
 async def _claims_in_use() -> Eligibility:
-    return await _eligibility()
+    return await _eligibility(tracking_rows=False)
 
 
 claims_router.in_use = lambda: _claims_in_use()
@@ -18621,7 +18853,11 @@ claims_router.in_use = lambda: _claims_in_use()
 @app.post("/api/import/apply")
 async def api_import_apply(request: Request, user: dict[str, Any] = Depends(_require_owner)) -> dict[str, Any]:
     async def set_collector_config(data: dict[str, str]) -> None:
-        await api_set_config(request, ConfigUpdate(data=data), _auth=user)
+        token = _importing_login.set(True)
+        try:
+            await api_set_config(request, ConfigUpdate(data=data), _auth=user)
+        finally:
+            _importing_login.reset(token)
 
     return await importers_router.apply(request, set_collector_config)
 

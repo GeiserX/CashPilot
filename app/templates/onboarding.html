@@ -94,7 +94,8 @@
         </div>
         <div class="form-group">
           <label class="form-label" for="password">{{ t('auth.password') }}</label>
-          <input class="form-input" type="password" id="password" name="password" required autocomplete="new-password">
+          <input class="form-input" type="password" id="password" name="password" required autocomplete="new-password" aria-describedby="password-hint">
+          <div class="form-hint" id="password-hint">{{ t('base.pw.hint') }}</div>
         </div>
         <div class="form-group">
           <label class="form-label" for="password_confirm">{{ t('auth.password_confirm') }}</label>
@@ -199,6 +200,7 @@
           <p class="form-hint">{{ t('onboarding.alerts.other_html', base=base) }}</p>
         </section>
         <div class="gate-actions">
+          <a href="{{ base }}/" class="btn btn-ghost btn-lg">{{ t('setup.done.open') }}</a>
           <a href="{{ base }}/setup" class="btn btn-primary btn-lg">{{ t('onboarding.done.add') }}</a>
         </div>
       </div>
@@ -282,6 +284,16 @@
       }
     }
 
+    // One line per problem, so a message with no full stop still reads apart.
+    function showErrors(errEl, messages) {
+      errEl.replaceChildren(...messages.filter(Boolean).map((text) => {
+        const line = document.createElement('div');
+        line.textContent = text;
+        return line;
+      }));
+      errEl.classList.add('visible');
+    }
+
     async function handleRegister(e) {
       e.preventDefault();
       const errEl = document.getElementById('reg-error');
@@ -293,14 +305,13 @@
       const passwordConfirm = document.getElementById('password_confirm').value;
       const setupToken = (document.getElementById('setup_token')?.value || '').trim();
 
-      if (password !== passwordConfirm) {
-        errEl.textContent = t('auth.error.mismatch');
-        errEl.classList.add('visible');
-        return false;
-      }
-      if (password.length < 10) {
-        errEl.textContent = t('auth.error.short');
-        errEl.classList.add('visible');
+      // A password the form can already refuse is still sent when a token was
+      // typed: the server checks the token first and creates nothing with a bad
+      // password, so both problems show after one submit instead of two.
+      const passwordError = password !== passwordConfirm ? t('auth.error.mismatch')
+        : password.length < 10 ? t('auth.error.short') : '';
+      if (passwordError && !setupToken) {
+        showErrors(errEl, [passwordError, t('onboarding.token.missing', { marker: SETUP_TOKEN_MARKER })]);
         return false;
       }
 
@@ -332,9 +343,12 @@
         if (resp.status === 403) {
           // "Please try again" is the worst possible message here: trying again
           // with the same empty token fails identically, forever.
-          errEl.textContent = setupToken
+          const tokenError = setupToken
             ? t('onboarding.token.rejected', { marker: SETUP_TOKEN_MARKER })
             : t('onboarding.token.missing', { marker: SETUP_TOKEN_MARKER });
+          showErrors(errEl, [passwordError, tokenError]);
+        } else if (passwordError) {
+          errEl.textContent = passwordError;
         } else if (match) {
           errEl.textContent = match[1];
         } else {
@@ -342,8 +356,7 @@
         }
         errEl.classList.add('visible');
       } catch (err) {
-        errEl.textContent = t('onboarding.error.network');
-        errEl.classList.add('visible');
+        showErrors(errEl, [passwordError, t('onboarding.error.network')]);
       }
 
       btn.disabled = false;

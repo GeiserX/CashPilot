@@ -143,6 +143,7 @@ class TestBellStalenessContract:
             patch.object(main, "_require_auth_api", lambda request: None),
             patch.object(main, "_collector_alerts", list(alerts)),
             patch.object(main, "_collection_has_run", True),
+            patch.object(main, "_reminder_bell", AsyncMock(return_value=[])),
         ):
             return _client().get("/api/collector-alerts").json()
 

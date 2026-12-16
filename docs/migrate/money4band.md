@@ -118,6 +118,11 @@ account login, so CashPilotClub fills in their earnings credentials too, unless 
 already set them in Settings. For every other service, add the earnings login
 in **Settings > Earnings collection**.
 
+An imported login is saved but not used yet, because nothing has checked it.
+Collection starts when you deploy the service, or when you press **Save** on
+its card in **Settings > Earnings collection**. Until then the card says
+**Imported, waiting**.
+
 ## Mysterium
 
 Importing turns Mysterium on, but CashPilotClub starts a new node with a new

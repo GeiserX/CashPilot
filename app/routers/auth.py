@@ -16,6 +16,7 @@ import logging
 import re
 import secrets
 import time
+from math import ceil
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -79,7 +80,9 @@ _CAPTCHA_ERRORS = {
 }
 
 
-def _login_page(request: Request, error: str = "", status_code: int = 200):
+def _login_page(
+    request: Request, error: str = "", status_code: int = 200, next_path: str | None = None, *, username: str = ""
+):
     """The sign-in page, with the CAPTCHA widget when one is configured.
 
     Setting ``request.state.captcha`` is what tells the security-headers
@@ -98,8 +101,11 @@ def _login_page(request: Request, error: str = "", status_code: int = 200):
             "action": "/login",
             "button_text": i18n.t("auth.login.title"),
             "error": error,
+            "username": username,
             "is_first": False,
             "captcha": cfg,
+            # Where the sign-in returns to (deps.safe_next), carried by the form.
+            "next_path": deps.safe_next(next_path),
         },
         status_code=status_code,
     )
@@ -110,10 +116,11 @@ async def page_login(request: Request):
     # If no users exist, redirect to onboarding
     if not await database.has_any_users():
         return RedirectResponse(base_path.url(request, "/onboarding"), status_code=303)
-    # If already logged in, go to dashboard
+    back = deps.safe_next(request.query_params.get("next"))
+    # If already logged in, go where the link asked for, or to the dashboard
     if auth_module.get_current_user(request):
-        return RedirectResponse(base_path.url(request, "/"), status_code=303)
-    return _login_page(request)
+        return RedirectResponse(base_path.url(request, back or "/"), status_code=303)
+    return _login_page(request, next_path=back)
 
 
 @router.post("/login")
@@ -121,6 +128,7 @@ async def do_login(
     request: Request,
     username: str = Form(...),
     password: str = Form(...),
+    next: str = Form(""),  # noqa: A002 - the form field's name
 ):
     client_ip = deps.client_ip(request) or "unknown"
     # One bucket per (IP, username), and the attempt is counted before the
@@ -132,9 +140,24 @@ async def do_login(
     rate_key = login_rate_limit.key_for(client_ip, username)
     try:
         login_rate_limit.reserve_attempt(rate_key, ip=client_ip)
-    except HTTPException:
+    except HTTPException as exc:
         metrics.record_rate_limit()
-        raise
+        if exc.status_code != 429:
+            raise
+        # The sign-in page with the wait in words, not the bare JSON error: a
+        # browser posted this form and has no other way back to it.
+        headers = dict(exc.headers or {})
+        seconds = int(headers.get("Retry-After") or login_rate_limit.WINDOW_SECONDS)
+        page = _login_page(
+            request,
+            error=i18n.t("auth.error.locked", minutes=max(1, ceil(seconds / 60))),
+            status_code=429,
+            username=username,
+            # The page the sign-in is for survives the wait (deps.safe_next).
+            next_path=next,
+        )
+        page.headers.update(headers)
+        return page
     # The CAPTCHA after the rate limit, so a flood cannot make this server call
     # the provider without limit, and before the password, so a bot that did
     # not solve it never costs a bcrypt run. A failure stays counted as an
@@ -147,7 +170,9 @@ async def do_login(
         if not result.ok:
             metrics.record_login(success=False)
             metrics.record_captcha_failure(result.reason)
-            return _login_page(request, error=_CAPTCHA_ERRORS[result.reason](), status_code=400)
+            return _login_page(
+                request, username=username, error=_CAPTCHA_ERRORS[result.reason](), status_code=400, next_path=next
+            )
     user = await database.get_user_by_username(username)
     if user:
         ok = await auth_module.verify_password_async(password, user["password"])
@@ -156,12 +181,14 @@ async def do_login(
         ok = False
     if not ok:
         metrics.record_login(success=False)
-        return _login_page(request, error=i18n.t("auth.error.login"), status_code=401)
+        return _login_page(
+            request, username=username, error=i18n.t("auth.error.login"), status_code=401, next_path=next
+        )
 
     login_rate_limit.clear(rate_key)
     metrics.record_login(success=True)
     token = auth_module.create_session_token(user["id"], user["username"], user["role"])
-    response = RedirectResponse(base_path.url(request, "/"), status_code=303)
+    response = RedirectResponse(base_path.url(request, deps.safe_next(next) or "/"), status_code=303)
     return auth_module.set_session_cookie(response, token, request)
 
 

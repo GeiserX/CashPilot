@@ -728,6 +728,34 @@ class TestMainClearConfigWithDockerService:
             assert resp.status_code == 200
             mock_rm.assert_called_once()
 
+    def test_the_cleared_logins_collector_alerts_go_with_it(self, client):
+        """F65: the bell kept "Fix credential" for a login that no longer exists, until the next collection."""
+        from app import main
+
+        svc = {"slug": "honeygain", "docker": {"image": "hg:latest"}}
+        kept = [
+            {"kind": "collector", "platform": "earnapp", "error": "401 Unauthorized"},
+            {"kind": "container", "platform": "honeygain", "error": "exited"},
+        ]
+        stale = [
+            {"kind": "collector", "platform": "honeygain", "error": "401 Unauthorized", "category": "auth"},
+            {"kind": "notice", "platform": "honeygain", "error": "1 device is not linked"},
+        ]
+        with (
+            _auth_owner(),
+            patch.object(main, "_collector_alerts", [*kept, *stale]),
+            patch("app.main.database.delete_config_keys", new_callable=AsyncMock),
+            patch("app.main.catalog.get_service", return_value=svc),
+            patch("app.main.database.get_deployment", new_callable=AsyncMock, return_value=None),
+            patch("app.main.database.clear_alerts", new_callable=AsyncMock) as cleared,
+        ):
+            resp = client.delete("/api/config/honeygain")
+            assert resp.status_code == 200
+            assert main._collector_alerts == kept
+        # Stored too, or a restart would put them back in the bell.
+        assert len(cleared.await_args_list) == 2
+        assert {c.args for c in cleared.await_args_list} == {("collector", "honeygain"), ("notice", "honeygain")}
+
     def test_no_deployment_at_all_is_a_no_op(self, client):
         svc = {"slug": "honeygain", "docker": {"image": "hg:latest"}}
         with (

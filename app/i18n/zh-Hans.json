@@ -1439,6 +1439,10 @@
     "text": "请选择你开暖气的月份。",
     "source": "a345dbafb09c"
   },
+  "api.power_currency_invalid": {
+    "text": "“{value}”不是 CashPilotClub 能换算的货币。请输入三个字母的货币代码，例如 EUR、USD 或 GBP。",
+    "source": "7cc986b9b41b"
+  },
   "api.proxied_copy_stopped": {
     "text": "代理副本已停止。",
     "source": "af37637b5585"
@@ -1996,12 +2000,12 @@
     "source": "5509dc678c23"
   },
   "app.attn.clear": {
-    "text": "没有需要你处理的事项。",
-    "source": "40a7b35b9aae"
+    "text": "没有服务提醒或待处理的付款。",
+    "source": "f09f1d275f75"
   },
   "app.attn.clear_boxes": {
-    "text": "没有需要你处理的事项。{total} 台机器中有 {online} 台正在报告。",
-    "source": "f2eb6922b73e"
+    "text": "没有服务提醒或待处理的付款。{total} 台机器中有 {online} 台正在报告。",
+    "source": "49c2e50e8d5b"
   },
   "app.attn.contact": {
     "text": "联系 {name}",
@@ -2750,6 +2754,14 @@
   "app.coll.triggered": {
     "text": "已触发采集",
     "source": "9e734981a23c"
+  },
+  "app.coll.waiting": {
+    "text": "已导入，等待中",
+    "source": "d2e755e2d6e0"
+  },
+  "app.coll.waiting_note": {
+    "text": "导入的登录信息，尚未检查。部署 {name} 或在此处点击保存后开始收集。",
+    "source": "b0afd184d7a1"
   },
   "app.copied": {
     "text": "已复制",
@@ -4280,8 +4292,8 @@
     "source": "a7e7e2f59b12"
   },
   "app.place.external": {
-    "text": "在机群之外运行（应用或浏览器）",
-    "source": "0a99252807ba"
+    "text": "仅跟踪余额；CashPilotClub 不运行它，因此不知道它在哪里运行",
+    "source": "4f4736296b3a"
   },
   "app.place.no_workers": {
     "text": "无法读取工作节点，因此部署分布未知。",
@@ -4676,8 +4688,8 @@
     "source": "b544f3ca49f7"
   },
   "app.row.app_browser": {
-    "text": "应用 / 浏览器",
-    "source": "c20ff1163b70"
+    "text": "未由 CashPilotClub 部署",
+    "source": "9d94632672d0"
   },
   "app.row.avg_title": {
     "text": "{n, plural, other {# 个实例}}的平均值",
@@ -5080,8 +5092,8 @@
     "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
-    "text": "部分检查未能加载。请重新加载页面再试。",
-    "source": "d10c7e6d8f1a"
+    "text": "部分检查无法加载（{checks}）。请重新加载页面再试。",
+    "source": "513d85db627e"
   },
   "app.set.attn.run_failed": {
     "text": "上次采集运行失败",
@@ -5288,8 +5300,8 @@
     "source": "85fc46c17cd7"
   },
   "app.status.external": {
-    "text": "外部",
-    "source": "68c114ea9c8c"
+    "text": "仅跟踪",
+    "source": "8ff623207746"
   },
   "app.status.missing": {
     "text": "缺失",
@@ -5951,6 +5963,10 @@
     "text": "此实例上已存在账户。请登录。",
     "source": "5bed05ff7aae"
   },
+  "auth.error.locked": {
+    "text": "登录尝试次数过多。请等待 {minutes, plural, other {# 分钟}}后重试。",
+    "source": "6a34dfacb320"
+  },
   "auth.error.login": {
     "text": "用户名或密码无效",
     "source": "87703d685945"
@@ -5984,8 +6000,8 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "CashPilotClub 不提供电子邮件重置。运行服务器的人可以在 CashPilotClub UI 容器的控制台中操作：<code>python -m app.users list</code> 列出账户，然后 <code>python -m app.users reset-password USERNAME</code> 设置新密码。你的服务、收益和已保存的凭据不受影响。不要删除数据卷：那会清除你已保存的凭据。完整步骤：<a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "08c4d8b21265"
+    "text": "将 CONTAINER 替换为界面容器名（使用 Compose 时为 <code>cashpilot-ui</code>），将 USERNAME 替换为用户名。<br><strong>界面容器控制台</strong><br><code>python -m app.users list</code><br><code>python -m app.users reset-password USERNAME</code><br><strong>Docker 主机</strong><br><code>docker exec -it CONTAINER python -m app.users list</code><br><code>docker exec -it CONTAINER python -m app.users reset-password USERNAME</code><br>请勿删除数据卷，否则会丢失已保存的凭据。<br><a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">完整步骤</a>",
+    "source": "b60ddc2407ec"
   },
   "auth.have_account_html": {
     "text": "已有账户？<a href=\"{base}/login\">登录</a>",
@@ -6154,6 +6170,10 @@
   "base.pw.new_ph": {
     "text": "至少 10 个字符",
     "source": "4a33faf87790"
+  },
+  "base.pw.sessions_note": {
+    "text": "更改密码后，当前会话会保持登录，此账号的所有其他会话都将退出。",
+    "source": "f257bd89536a"
   },
   "base.role.owner": {
     "text": "所有者",
@@ -7150,6 +7170,10 @@
   "err.importers_parse.not_valid_json": {
     "text": "{name} 不是有效的 JSON。",
     "source": "98e585ac2c49"
+  },
+  "err.importers_parse.not_valid_json_at": {
+    "text": "{name} 在第 {line} 行第 {column} 列不是有效的 JSON。文件可能被截断了：请从旧工具重新复制整个文件，然后再检查一次。",
+    "source": "639912c2854f"
   },
   "err.importers_parse.these_files_come_different_tools": {
     "text": "这些文件来自不同的工具。请一次导入一个工具。",
@@ -8952,8 +8976,8 @@
     "source": "8524d85ef52d"
   },
   "fleet.costs.help": {
-    "text": "你的电价，与账单上显示的一致。下面的数字已换算为 USD。",
-    "source": "cb6d9ae5bb2c"
+    "text": "按账单上显示的内容输入电价。有汇率时，月度金额使用你的显示货币，否则使用 USD。每 kWh 价格保持电价的货币。",
+    "source": "2761067d0e08"
   },
   "fleet.costs.load_failed": {
     "text": "无法加载运行成本。下次刷新时数字会重新显示。",
@@ -10395,6 +10419,10 @@
     "text": "Id：{id}",
     "source": "ef9f142780c6"
   },
+  "fleet.remove.uninstall": {
+    "text": "要永久移除此机器，请在该机器上卸载工作程序。",
+    "source": "4fa18d6d4221"
+  },
   "fleet.row.activity": {
     "text": "活动",
     "source": "38da1505ca83"
@@ -10932,8 +10960,8 @@
     "source": "befddff2cf06"
   },
   "import.extra.will_set": {
-    "text": "收益跟踪也将使用此登录信息",
-    "source": "98addf78a73d"
+    "text": "已保存收益登录信息；部署此服务或在设置中保存该登录信息后开始收集",
+    "source": "da20ec3f860a"
   },
   "import.field.imported": {
     "text": "已导入",
@@ -11652,8 +11680,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "{name} 上个月赚了 {gross}。如果没有{missing, select, price {你的电价} other {这台机器的功耗}}，CashPilotClub 无法判断这是否足以支付电费，而猜测比不说更糟。",
-    "source": "e078c9d7e526"
+    "text": "{name} 上个月赚了 {gross}。如果没有{missing, select, price {你的电价} rate {你的电价货币的汇率} other {这台机器的功耗}}，CashPilotClub 无法判断这是否足以支付电费，而猜测比不说更糟。",
+    "source": "5a47dac2f757"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "{name} 在过去 30 天内没有任何可衡量的收益，因此无论电价多少都会亏钱。",
@@ -11724,8 +11752,8 @@
     "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "{name} 每月收益约 {gross}，而租金为 {rent}。由于缺少{missing, select, price {你的电价} other {这台机器的功耗}}，CashPilotClub 无法计入电费。{losing, select, yes {仅租金一项每月就已比收益多出 {net}。} other {因此目前还无法判断这台机器能否收回成本。}}",
-    "source": "65efc8d21ee9"
+    "text": "{name} 每月收益约 {gross}，而租金为 {rent}。由于缺少{missing, select, price {你的电价} rate {你的电价货币的汇率} other {这台机器的功耗}}，CashPilotClub 无法计入电费。{losing, select, yes {仅租金一项每月就已比收益多出 {net}。} other {因此目前还无法判断这台机器能否收回成本。}}",
+    "source": "180ad875d729"
   },
   "mapping.after": {
     "text": "更改后",
@@ -12080,16 +12108,16 @@
     "source": "0e2226b5235f"
   },
   "onboarding.step1.aria": {
-    "text": "第 1 步，共 3 步",
-    "source": "a56fdaed4612"
+    "text": "第 1 步，共 4 步",
+    "source": "6f4ab0462d38"
   },
   "onboarding.step2.aria": {
-    "text": "第 2 步，共 3 步",
-    "source": "a239df1b9493"
+    "text": "第 2 步，共 4 步",
+    "source": "4c890b2ae510"
   },
   "onboarding.step3.aria": {
-    "text": "第 3 步，共 3 步",
-    "source": "6ebbc7b1007b"
+    "text": "第 3 步，共 4 步",
+    "source": "44f9ccfb9dc2"
   },
   "onboarding.step4.aria": {
     "text": "第 4 步，共 4 步",
@@ -12984,8 +13012,8 @@
     "source": "08ca6684aa69"
   },
   "secure_vm.no_kvm": {
-    "text": "此主机没有 KVM，因此无法运行 Secure VM。gVisor 和局域网隔离墙在这里仍然可用。",
-    "source": "858c23823fbd"
+    "text": "此主机没有 KVM，因此无法运行 Secure VM。gVisor 和局域网隔离墙不需要 KVM。",
+    "source": "2c11f198e86c"
   },
   "secure_vm.remove": {
     "text": "移除 Secure VM",
@@ -13758,6 +13786,10 @@
   "settings.notify.saved": {
     "text": "已于 {time} 保存。现已生效。",
     "source": "e27abfcdf60f"
+  },
+  "settings.notify.sign_in_again": {
+    "text": "请在新标签页中重新登录，然后在此处保存。你的更改会保留。",
+    "source": "03459fd52b9d"
   },
   "settings.notify.start_from": {
     "text": "起始预设",

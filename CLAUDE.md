@@ -198,7 +198,7 @@ filtered on `service` silently matched nothing in production. Use
 - **Per-instance actions**: Sub-row buttons target the correct node via `?worker_id=X` query parameter.
 - **CPU/Memory averaging**: Multi-instance services show average (prefixed with `~`) in main row, individual in sub-rows.
 - **Notification bell**: Polls `/api/collector-alerts` every 60s. Red badge with count on collector failures.
-- **External services**: Services deployed outside Docker appear with "External" badge, no container actions.
+- **External services**: Services tracked from a saved login, with nothing deployed, appear with a "Tracking only" badge and no container actions. An imported login waits (`database.IMPORT_WAITING_PREFIX`) until a deploy or a Save in Settings; a tracking row alone never makes a daily reward due (`main._claims_in_use`).
 
 ### Multi-Currency & Exchange Rates
 

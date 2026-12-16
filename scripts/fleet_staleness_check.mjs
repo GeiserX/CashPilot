@@ -668,6 +668,14 @@ await workerPower.refresh();
 check('a box row shows its miners next to its billing setting',
   workerPower.markup().includes('Miners this worker reads') && workerPower.markup().includes('power-unmetered'),
   workerPower.markup());
+// F98: the row's status is a word as well as a colour. The square is then
+// decoration, so a screen reader hears the word once.
+const statusWord = markup => markup.match(/<div class="cell-sub w-state[^"]*">([^<]*)<\/div>/)?.[1];
+check('a box not reporting says so in words', statusWord(workerPower.markup()) === t('fleet.row.not_reporting'),
+  workerPower.markup());
+check('the status square is not read on top of the word',
+  /<span class="cell cell-fail" aria-hidden="true"><\/span>/.test(workerPower.markup()), workerPower.markup());
+
 workerPower.fields().unmetered.checked = true;
 await workerPower.refresh();
 check('refresh preserves an unsaved billing edit', workerPower.fields().unmetered.checked, 'the checked draft was lost');
@@ -847,6 +855,15 @@ check('a currency saves without a kWh price', currencyOnly.config.power_currency
   && currencyOnly.currentPrice() === '' && currencyOnly.toasts[0]?.[0] === t('fleet.costs.currency_saved'),
   currencyOnly.details());
 
+// N02: the euro sign is saved as EUR, the code the exchange rates know.
+const euroSign = powerSettingsFixture();
+await euroSign.load();
+euroSign.edit('0.32', '€');
+await euroSign.save();
+await euroSign.flush();
+check('a euro sign is saved as EUR', euroSign.config.power_currency === 'EUR' && euroSign.currentPrice() === '0.32',
+  euroSign.details());
+
 const nothing = powerSettingsFixture();
 await nothing.load();
 await nothing.save();
@@ -935,9 +952,35 @@ const switchedCurrency = powerSettingsFixture({power_price_per_kwh: '0.25', powe
 await switchedCurrency.load();
 switchedCurrency.edit('0.25', 'gbp');
 await switchedCurrency.save();
-check('changing only the tariff currency clears the price and says so',
-  switchedCurrency.currentPrice() === '' && switchedCurrency.price.value === ''
-  && switchedCurrency.toasts[0]?.[0] === t('fleet.costs.price_cleared'), switchedCurrency.details());
+// N01: a currency-only change keeps the saved price. It used to post both
+// price keys empty and delete the price, with only a toast afterwards.
+check('changing only the tariff currency keeps the price and saves the new currency',
+  switchedCurrency.currentPrice() === '0.25' && switchedCurrency.config.power_currency === 'GBP'
+  && switchedCurrency.price.value === '0.25' && !('electricity_price_per_kwh' in switchedCurrency.posts[0])
+  && switchedCurrency.toasts[0]?.[0] === t('fleet.costs.saved'), switchedCurrency.details());
+
+// N01-r2: tab A loaded 0.32 EUR, tab B then saved 0.49 EUR. A currency-only
+// edit in tab A posted 0.32 with no expected tariff and replaced B's price.
+const staleCurrency = powerSettingsFixture({power_price_per_kwh: '0.32', power_currency: 'EUR'});
+await staleCurrency.load();
+Object.assign(staleCurrency.config, {power_price_per_kwh: '0.49', power_currency: 'EUR'});
+staleCurrency.edit('0.32', 'GBP');
+await staleCurrency.save();
+await staleCurrency.flush();
+check('a currency-only edit in a stale tab keeps the price another tab saved',
+  staleCurrency.currentPrice() === '0.49' && staleCurrency.config.power_currency === 'EUR'
+  && staleCurrency.price.value === '0.49' && staleCurrency.currency.value === 'EUR'
+  && staleCurrency.toasts[0]?.[0] === t('fleet.costs.already_saved'), staleCurrency.details());
+
+const stalePrice = powerSettingsFixture({power_price_per_kwh: '0.32', power_currency: 'EUR'});
+await stalePrice.load();
+Object.assign(stalePrice.config, {power_price_per_kwh: '0.49', power_currency: 'EUR'});
+stalePrice.edit('0.40', 'EUR');
+await stalePrice.save();
+await stalePrice.flush();
+check('a price saved from a stale tab is checked against the tariff it loaded',
+  stalePrice.currentPrice() === '0.49' && stalePrice.toasts[0]?.[0] === t('fleet.costs.already_saved'),
+  stalePrice.details());
 
 const alreadyCleared = powerSettingsFixture({power_price_per_kwh: '0.25', power_currency: 'GBP'}, {savedResponse: true});
 await alreadyCleared.load();

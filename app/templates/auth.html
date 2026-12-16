@@ -64,6 +64,12 @@
       {% endif %}
 
       <form method="POST" action="{{ base }}{{ action }}">
+        {%- if mode == "login" and next_path %}
+        <input type="hidden" name="next" value="{{ next_path }}">
+        {#- A fragment (#set-notifications) never reaches the server; the redirect
+            to this page kept it in the address, so it goes back from here. -#}
+        <script nonce="{{ csp_nonce(request) }}">(function(){var n=document.querySelector('input[name=next]');if(n&&location.hash&&n.value.indexOf('#')<0){n.value+=location.hash}})();</script>
+        {%- endif %}
         {% if mode == "register" and is_first %}
         <div class="form-group">
           <label class="form-label" for="setup_token">{{ t('auth.setup_token') }}</label>
@@ -72,11 +78,12 @@
         {% endif %}
         <div class="form-group">
           <label class="form-label" for="username">{{ t('auth.username') }}</label>
-          <input class="form-input" type="text" id="username" name="username" required autocomplete="username" autofocus>
+          <input class="form-input" type="text" id="username" name="username" value="{{ username | default('') }}" required autocomplete="username"{% if not username %} autofocus{% endif %}>
         </div>
         <div class="form-group">
           <label class="form-label" for="password">{{ t('auth.password') }}</label>
-          <input class="form-input" type="password" id="password" name="password" required autocomplete="{{ 'new-password' if mode == 'register' else 'current-password' }}">
+          <input class="form-input" type="password" id="password" name="password" required autocomplete="{{ 'new-password' if mode == 'register' else 'current-password' }}"{% if username %} autofocus{% endif %}{% if mode == "register" %} aria-describedby="password-hint"{% endif %}>
+          {% if mode == "register" %}<div class="form-hint" id="password-hint">{{ t('base.pw.hint') }}</div>{% endif %}
         </div>
         {% if mode == "register" %}
         <div class="form-group">

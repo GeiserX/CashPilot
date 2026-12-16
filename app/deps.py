@@ -13,6 +13,7 @@ from __future__ import annotations
 import ipaddress
 import os
 from typing import Any
+from urllib.parse import unquote, urlencode, urlsplit
 
 from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -95,8 +96,66 @@ templates.env.globals["lang_dir"] = i18n.direction
 templates.env.globals["languages"] = i18n.languages
 
 
+# Where a sign-in may send the browser back to: a path on this server, never
+# another site. "//host" and "/\host" are other sites to a browser, and a
+# control character could split the Location header.
+_NO_RETURN_TO = ("/login", "/logout", "/register", "/onboarding")
+_MAX_RETURN_PATH = 512
+
+
+def _names_another_site(value: str) -> bool:
+    return (
+        not value.startswith("/")
+        or value.startswith("//")
+        or "\\" in value
+        or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value)
+    )
+
+
+def safe_next(value: str | None) -> str | None:
+    """``value`` if it is a path on this server a sign-in may return to, else None.
+
+    Checked as sent and once decoded: a proxy or a browser that decodes
+    "/%2F%2Fhost" or "/%5Chost" before following it would go to another site,
+    and "%0d%0a" decoded splits a header.
+    """
+    if not value or len(value) > _MAX_RETURN_PATH:
+        return None
+    if _names_another_site(value) or _names_another_site(unquote(value)):
+        return None
+    parts = urlsplit(value)
+    if parts.scheme or parts.netloc:
+        return None
+    if any(parts.path == p or parts.path.startswith(p + "/") for p in _NO_RETURN_TO):
+        return None
+    return value
+
+
 def _login_redirect(request: Request | None = None) -> RedirectResponse:
-    return RedirectResponse(base_path.url(request, "/login"), status_code=303)
+    """To the sign-in page, naming the page asked for so the sign-in can return to it."""
+    target = "/login"
+    if request is not None and request.method == "GET":
+        path = base_path.route_path(request)
+        if request.url.query:
+            path += "?" + request.url.query
+        back = safe_next(path)
+        if back and back != "/":
+            target += "?" + urlencode({"next": back})
+    return RedirectResponse(base_path.url(request, target), status_code=303)
+
+
+# RFC 7235 section 3.1: a 401 names the scheme the client should use. Without
+# it an API client had nothing in the answer to say it wants a Bearer key.
+UNAUTHORIZED_HEADERS = {"WWW-Authenticate": "Bearer"}
+
+
+def unauthorized(detail: str) -> HTTPException:
+    """A 401 for an API caller, naming the Bearer scheme (UNAUTHORIZED_HEADERS).
+
+    For API routes only: the sign-in form's wrong password is a page, and a
+    Bearer challenge there would tell a browser to send a token instead.
+    """
+    return HTTPException(status_code=401, detail=detail, headers=dict(UNAUTHORIZED_HEADERS))
 
 
 def _require_auth_api(request: Request) -> dict[str, Any]:
@@ -113,7 +172,7 @@ def _require_auth_api(request: Request) -> dict[str, Any]:
     """
     user = auth.get_current_user(request)
     if not user:
-        raise HTTPException(status_code=401, detail=t("api.not_authenticated"))
+        raise unauthorized(t("api.not_authenticated"))
     if user.get("r") == "reader":
         raise HTTPException(status_code=403, detail=t("api.read_only_token"))
     _refuse_fleet_key(user)
@@ -143,7 +202,7 @@ def _require_reader(request: Request) -> dict[str, Any]:
     """
     user = auth.get_current_user(request)
     if not user:
-        raise HTTPException(status_code=401, detail=t("api.not_authenticated"))
+        raise unauthorized(t("api.not_authenticated"))
     _refuse_fleet_key(user)
     return user
 
