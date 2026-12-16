@@ -34,7 +34,7 @@ LOCALES: list[str] = [
     "fil",
     "zh-Hans",
     "ja",
-    "ko"
+    "ko",
 ]
 
 # 13 Desktop 4.0 Settings keys added on top of Go Desktop 9aeb83bc.
@@ -52,7 +52,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "Optional override key for the Repocket balance collector.",
         "go.app.settings.repocketFirebaseKey.label": "Repocket collector key",
         "go.app.settings.tunnelImage.help": "Override container image for proxy tunnel sidecars.",
-        "go.app.settings.tunnelImage.label": "Proxy tunnel image"
+        "go.app.settings.tunnelImage.label": "Proxy tunnel image",
     },
     "es": {
         "go.app.settings.earnerSecrets.help": "Cómo se entregan las credenciales a los contenedores (file o env).",
@@ -67,7 +67,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "Clave opcional para el recolector de saldo de Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "Clave del recolector de Repocket",
         "go.app.settings.tunnelImage.help": "Imagen de contenedor alternativa para los túneles proxy.",
-        "go.app.settings.tunnelImage.label": "Imagen del túnel proxy"
+        "go.app.settings.tunnelImage.label": "Imagen del túnel proxy",
     },
     "pt-BR": {
         "go.app.settings.earnerSecrets.help": "Como as credenciais são entregues aos contêineres (file ou env).",
@@ -82,7 +82,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "Chave opcional para o coletor de saldo do Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "Chave do coletor Repocket",
         "go.app.settings.tunnelImage.help": "Substitui a imagem de contêiner dos túneis proxy.",
-        "go.app.settings.tunnelImage.label": "Imagem do túnel proxy"
+        "go.app.settings.tunnelImage.label": "Imagem do túnel proxy",
     },
     "fr": {
         "go.app.settings.earnerSecrets.help": "Méthode de transmission des identifiants aux conteneurs (file ou env).",
@@ -97,7 +97,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "Clé facultative pour le collecteur de solde Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "Clé du collecteur Repocket",
         "go.app.settings.tunnelImage.help": "Image de conteneur personnalisée pour les tunnels proxy.",
-        "go.app.settings.tunnelImage.label": "Image du tunnel proxy"
+        "go.app.settings.tunnelImage.label": "Image du tunnel proxy",
     },
     "de": {
         "go.app.settings.earnerSecrets.help": "Wie Zugangsdaten an Container übergeben werden (file oder env).",
@@ -112,7 +112,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "Optionaler Schlüssel für den Repocket-Guthaben-Collector.",
         "go.app.settings.repocketFirebaseKey.label": "Repocket-Collector-Schlüssel",
         "go.app.settings.tunnelImage.help": "Container-Image für Proxy-Tunnel-Sidecars überschreiben.",
-        "go.app.settings.tunnelImage.label": "Proxy-Tunnel-Image"
+        "go.app.settings.tunnelImage.label": "Proxy-Tunnel-Image",
     },
     "it": {
         "go.app.settings.earnerSecrets.help": "Come le credenziali vengono passate ai container (file o env).",
@@ -127,7 +127,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "Chiave facoltativa per il collector del saldo Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "Chiave collector Repocket",
         "go.app.settings.tunnelImage.help": "Immagine container personalizzata per i sidecar del tunnel proxy.",
-        "go.app.settings.tunnelImage.label": "Immagine tunnel proxy"
+        "go.app.settings.tunnelImage.label": "Immagine tunnel proxy",
     },
     "nl": {
         "go.app.settings.earnerSecrets.help": "Hoe inloggegevens aan containers worden doorgegeven (file of env).",
@@ -142,7 +142,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "Optionele sleutel voor de Repocket-saldocollector.",
         "go.app.settings.repocketFirebaseKey.label": "Repocket-collectorsleutel",
         "go.app.settings.tunnelImage.help": "Aangepaste containerimage voor proxy-tunnel-sidecars.",
-        "go.app.settings.tunnelImage.label": "Proxy-tunnelimage"
+        "go.app.settings.tunnelImage.label": "Proxy-tunnelimage",
     },
     "pl": {
         "go.app.settings.earnerSecrets.help": "Sposób przekazywania danych uwierzytelniających do kontenerów (file lub env).",
@@ -157,7 +157,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "Opcjonalny klucz dla kolektora salda Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "Klucz kolektora Repocket",
         "go.app.settings.tunnelImage.help": "Niestandardowy obraz kontenera dla kontenerów pomocniczych tunelu proxy.",
-        "go.app.settings.tunnelImage.label": "Obraz tunelu proxy"
+        "go.app.settings.tunnelImage.label": "Obraz tunelu proxy",
     },
     "ru": {
         "go.app.settings.earnerSecrets.help": "Способ передачи учётных данных в контейнеры (file или env).",
@@ -172,7 +172,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "Необязательный ключ для сборщика баланса Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "Ключ сборщика Repocket",
         "go.app.settings.tunnelImage.help": "Переопределение образа контейнера для прокси-туннелей.",
-        "go.app.settings.tunnelImage.label": "Образ прокси-туннеля"
+        "go.app.settings.tunnelImage.label": "Образ прокси-туннеля",
     },
     "uk": {
         "go.app.settings.earnerSecrets.help": "Спосіб передачі облікових даних у контейнери (file або env).",
@@ -187,7 +187,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "Необов'язковий ключ для збирача балансу Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "Ключ збирача Repocket",
         "go.app.settings.tunnelImage.help": "Перевизначення образу контейнера для проксі-тунелів.",
-        "go.app.settings.tunnelImage.label": "Образ проксі-тунелю"
+        "go.app.settings.tunnelImage.label": "Образ проксі-тунелю",
     },
     "tr": {
         "go.app.settings.earnerSecrets.help": "Kimlik bilgilerinin konteynerlere nasıl iletileceği (file veya env).",
@@ -202,7 +202,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "Repocket bakiye toplayıcısı için isteğe bağlı anahtar.",
         "go.app.settings.repocketFirebaseKey.label": "Repocket toplayıcı anahtarı",
         "go.app.settings.tunnelImage.help": "Proxy tünel yardımcı konteynerleri için özel görüntü.",
-        "go.app.settings.tunnelImage.label": "Proxy tünel görüntüsü"
+        "go.app.settings.tunnelImage.label": "Proxy tünel görüntüsü",
     },
     "ar": {
         "go.app.settings.earnerSecrets.help": "كيفية تمرير بيانات الاعتماد إلى الحاويات (file أو env).",
@@ -217,7 +217,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "مفتاح اختياري لجامع رصيد Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "مفتاح جامع Repocket",
         "go.app.settings.tunnelImage.help": "تخصيص صورة الحاوية لحاويات نفق الوكيل.",
-        "go.app.settings.tunnelImage.label": "صورة نفق الوكيل"
+        "go.app.settings.tunnelImage.label": "صورة نفق الوكيل",
     },
     "hi": {
         "go.app.settings.earnerSecrets.help": "कंटेनरों को क्रेडेंशियल कैसे भेजे जाएँ (file या env)।",
@@ -232,7 +232,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "Repocket बैलेंस कलेक्टर के लिए वैकल्पिक कुंजी।",
         "go.app.settings.repocketFirebaseKey.label": "Repocket कलेक्टर कुंजी",
         "go.app.settings.tunnelImage.help": "प्रॉक्सी टनल साइडकार के लिए कस्टम कंटेनर इमेज।",
-        "go.app.settings.tunnelImage.label": "प्रॉक्सी टनल इमेज"
+        "go.app.settings.tunnelImage.label": "प्रॉक्सी टनल इमेज",
     },
     "id": {
         "go.app.settings.earnerSecrets.help": "Cara kredensial dikirim ke kontainer (file atau env).",
@@ -247,7 +247,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "Kunci opsional untuk kolektor saldo Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "Kunci kolektor Repocket",
         "go.app.settings.tunnelImage.help": "Ganti citra kontainer untuk sidecar tunnel proxy.",
-        "go.app.settings.tunnelImage.label": "Citra tunnel proxy"
+        "go.app.settings.tunnelImage.label": "Citra tunnel proxy",
     },
     "vi": {
         "go.app.settings.earnerSecrets.help": "Cách truyền thông tin đăng nhập vào container (file hoặc env).",
@@ -262,7 +262,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "Khóa tùy chọn cho bộ thu thập số dư Repocket.",
         "go.app.settings.repocketFirebaseKey.label": "Khóa bộ thu thập Repocket",
         "go.app.settings.tunnelImage.help": "Image container tùy chỉnh cho sidecar đường hầm proxy.",
-        "go.app.settings.tunnelImage.label": "Image đường hầm proxy"
+        "go.app.settings.tunnelImage.label": "Image đường hầm proxy",
     },
     "th": {
         "go.app.settings.earnerSecrets.help": "วิธีส่งข้อมูลรับรองให้คอนเทนเนอร์ (file หรือ env)",
@@ -277,7 +277,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "คีย์เพิ่มเติมสำหรับตัวเก็บยอดเงิน Repocket",
         "go.app.settings.repocketFirebaseKey.label": "คีย์ตัวเก็บข้อมูล Repocket",
         "go.app.settings.tunnelImage.help": "กำหนดอิมเมจคอนเทนเนอร์เองสำหรับพร็อกซีทันเนล",
-        "go.app.settings.tunnelImage.label": "อิมเมจของพร็อกซีทันเนล"
+        "go.app.settings.tunnelImage.label": "อิมเมจของพร็อกซีทันเนล",
     },
     "fil": {
         "go.app.settings.earnerSecrets.help": "Paano ipinapasa ang mga kredensyal sa mga container (file o env).",
@@ -292,7 +292,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "Opsyonal na susi para sa Repocket balance collector.",
         "go.app.settings.repocketFirebaseKey.label": "Susi ng Repocket collector",
         "go.app.settings.tunnelImage.help": "Pamalit na container image para sa mga sidecar ng proxy tunnel.",
-        "go.app.settings.tunnelImage.label": "Image ng proxy tunnel"
+        "go.app.settings.tunnelImage.label": "Image ng proxy tunnel",
     },
     "zh-Hans": {
         "go.app.settings.earnerSecrets.help": "向容器传递凭据的方式（file 或 env）。",
@@ -307,7 +307,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "用于 Repocket 余额采集器的可选覆盖密钥。",
         "go.app.settings.repocketFirebaseKey.label": "Repocket 采集器密钥",
         "go.app.settings.tunnelImage.help": "覆盖代理隧道边车使用的容器镜像。",
-        "go.app.settings.tunnelImage.label": "代理隧道镜像"
+        "go.app.settings.tunnelImage.label": "代理隧道镜像",
     },
     "ja": {
         "go.app.settings.earnerSecrets.help": "コンテナへ認証情報を渡す方法（file または env）。",
@@ -322,7 +322,7 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "Repocket 残高コレクター用の任意の上書きキー。",
         "go.app.settings.repocketFirebaseKey.label": "Repocket コレクターキー",
         "go.app.settings.tunnelImage.help": "プロキシトンネル用サイドカーのコンテナイメージを上書きします。",
-        "go.app.settings.tunnelImage.label": "プロキシトンネルイメージ"
+        "go.app.settings.tunnelImage.label": "プロキシトンネルイメージ",
     },
     "ko": {
         "go.app.settings.earnerSecrets.help": "컨테이너에 자격 증명을 전달하는 방식(file 또는 env).",
@@ -337,8 +337,8 @@ OVERLAY_4_0: dict[str, dict[str, str]] = {
         "go.app.settings.repocketFirebaseKey.help": "Repocket 잔액 수집기용 선택적 재정의 키입니다.",
         "go.app.settings.repocketFirebaseKey.label": "Repocket 수집기 키",
         "go.app.settings.tunnelImage.help": "프록시 터널 사이드카용 컨테이너 이미지를 재정의합니다.",
-        "go.app.settings.tunnelImage.label": "프록시 터널 이미지"
-    }
+        "go.app.settings.tunnelImage.label": "프록시 터널 이미지",
+    },
 }
 
 
@@ -353,9 +353,7 @@ def build_messages(go_desktop: Path) -> bytes:
 
     out: dict[str, dict[str, str]] = {}
     for code in LOCALES:
-        messages: dict[str, str] = json.loads(
-            (locales_dir / f"{code}.json").read_text(encoding="utf-8")
-        )
+        messages: dict[str, str] = json.loads((locales_dir / f"{code}.json").read_text(encoding="utf-8"))
         if code != "en":
             hash_file = hashes_dir / f"{code}.json"
             if hash_file.exists():
@@ -394,9 +392,7 @@ def main() -> int:
     if args.check:
         existing = args.out.read_bytes()
         if generated != existing:
-            sys.stderr.write(
-                f"mismatch: regenerated {len(generated)} bytes vs existing {len(existing)} bytes\n"
-            )
+            sys.stderr.write(f"mismatch: regenerated {len(generated)} bytes vs existing {len(existing)} bytes\n")
             return 1
         print(f"OK: {args.out} matches byte-for-byte ({len(generated)} bytes)")
         return 0
