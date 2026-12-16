@@ -85,16 +85,61 @@ fn local_permission_exposes_only_the_desktop_commands() {
     assert_eq!(
         commands,
         [
+            "complete_onboarding",
             "demo_accounts",
             "demo_dashboard",
             "desktop_info",
             "desktop_locale",
+            "get_app_state",
+            "get_language_state",
+            "get_notifications",
+            "get_settings_state",
             "refresh_dashboard",
+            "save_settings",
+            "set_language",
             "set_tray_locale",
+            "startup_status",
             "take_setup_resume",
             "takeover_status",
         ]
     );
+}
+
+#[test]
+fn generate_handler_commands_are_subset_of_local_permission() {
+    let permission = include_str!("../permissions/local.toml");
+    let allow = permission
+        .lines()
+        .find_map(|line| line.strip_prefix("commands.allow = "))
+        .expect("local.toml must define commands.allow");
+    let allowed: std::collections::BTreeSet<String> = serde_json::from_str(allow).unwrap();
+
+    let gui_src = include_str!("../src/gui.rs");
+    let marker = "tauri::generate_handler![";
+    let start = gui_src
+        .find(marker)
+        .expect("gui.rs must contain tauri::generate_handler![")
+        + marker.len();
+    let end = gui_src[start..]
+        .find(']')
+        .expect("tauri::generate_handler![ must close with ]")
+        + start;
+    let registered: Vec<String> = gui_src[start..end]
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    assert!(
+        !registered.is_empty(),
+        "expected at least one registered Tauri command"
+    );
+    for cmd in &registered {
+        assert!(
+            allowed.contains(cmd),
+            "command `{cmd}` is registered in generate_handler! but missing from permissions/local.toml commands.allow"
+        );
+    }
 }
 
 #[test]

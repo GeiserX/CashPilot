@@ -12,6 +12,7 @@ gui = [
     "dep:cashpilot-account-ui",
     "dep:cashpilot-contracts",
     "dep:cashpilot-dashboard",
+    "dep:cashpilot-desktop-app",
     "dep:cashpilot-desktop-core",
     "dep:cashpilot-i18n",
     "dep:serde",
@@ -29,6 +30,7 @@ cashpilot-account-demo = { path = "../../crates/account-demo", default-features 
 cashpilot-account-ui = { path = "../../crates/account-ui", default-features = false, optional = true }
 cashpilot-contracts = { path = "../../crates/contracts", optional = true }
 cashpilot-dashboard = { path = "../../crates/dashboard", optional = true }
+cashpilot-desktop-app = { path = "../../crates/desktop-app", optional = true }
 cashpilot-desktop-core = { path = "../../crates/desktop-core", optional = true }
 cashpilot-desktop-runtime = { path = "../../crates/desktop-runtime" }
 cashpilot-i18n = { path = "../../crates/i18n", optional = true }

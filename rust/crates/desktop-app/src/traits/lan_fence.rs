@@ -1,0 +1,217 @@
+//! Async LAN-fence engine trait (split out of `Firewall`, implemented by Docker).
+//!
+//! Matches Go `internal/runtime/lanfence.go` (`FenceStatus`, `fenceController`,
+//! `knownEgress`) for B19b/B19c (`R37`, `R39`, `S25`).
+
+use crate::traits::{BoxFuture, FirewallError};
+use serde::{Deserialize, Serialize};
+use tokio_util::sync::CancellationToken;
+
+/// LAN fence status matching Go `runtime.FenceStatus` JSON fields verbatim.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FenceStatus {
+    /// `"off"`, `"on"`, `"legacy"`, `"unsupported"`, or `""` when Docker is unreachable.
+    pub mode: String,
+    /// `"auto"`, `"on"`, or `"off"`.
+    pub setting: String,
+    /// `"applied"`, `"reduced"`, `"failed"`, `"unsupported"`, or `"n/a"`.
+    pub state: String,
+    pub backend: String,
+    pub error: String,
+    #[serde(default)]
+    pub outside: Vec<String>,
+    #[serde(default)]
+    pub inside: Vec<String>,
+    #[serde(default)]
+    pub outside_stopped: Vec<String>,
+    #[serde(default)]
+    pub waiting: Vec<String>,
+}
+
+/// Async, cancellable LAN-fence engine trait.
+pub trait LanFence: Send + Sync {
+    fn status(&self, cancel: CancellationToken) -> BoxFuture<'_, FenceStatus>;
+    fn reconcile(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<FenceStatus, FirewallError>>;
+    fn enable(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<FenceStatus, FirewallError>>;
+    fn guard_fence_gated(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<(), FirewallError>>;
+    fn known_egress_ip(&self) -> Option<String>;
+}
+
+/// Honest production stub wired until B19c supplies the real LAN-fence implementation.
+/// Reports `mode: ""` and `state: "n/a"` so the UI never claims earners are fenced.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct UnavailableLanFence;
+
+impl LanFence for UnavailableLanFence {
+    fn status(&self, _cancel: CancellationToken) -> BoxFuture<'_, FenceStatus> {
+        Box::pin(async {
+            FenceStatus {
+                mode: String::new(),
+                setting: "auto".to_owned(),
+                state: "n/a".to_owned(),
+                ..FenceStatus::default()
+            }
+        })
+    }
+
+    fn reconcile(
+        &self,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<FenceStatus, FirewallError>> {
+        Box::pin(async { Err(FirewallError::Unsupported("not implemented".to_owned())) })
+    }
+
+    fn enable(
+        &self,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<FenceStatus, FirewallError>> {
+        Box::pin(async { Err(FirewallError::Unsupported("not implemented".to_owned())) })
+    }
+
+    fn guard_fence_gated(
+        &self,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<(), FirewallError>> {
+        Box::pin(async { Err(FirewallError::Unsupported("not implemented".to_owned())) })
+    }
+
+    fn known_egress_ip(&self) -> Option<String> {
+        None
+    }
+}
+
+#[cfg(any(test, feature = "fakes"))]
+mod fake {
+    use super::*;
+    use std::sync::Mutex;
+
+    struct FakeLanFenceState {
+        status: FenceStatus,
+        egress_ip: Option<String>,
+        fail_with: Option<FirewallError>,
+        calls: Vec<String>,
+    }
+
+    /// In-memory fake implementation of [`LanFence`].
+    pub struct FakeLanFence {
+        inner: Mutex<FakeLanFenceState>,
+    }
+
+    impl Default for FakeLanFence {
+        fn default() -> Self {
+            Self::new(FenceStatus {
+                mode: "on".to_owned(),
+                setting: "auto".to_owned(),
+                state: "applied".to_owned(),
+                backend: "nft".to_owned(),
+                ..FenceStatus::default()
+            })
+        }
+    }
+
+    impl FakeLanFence {
+        pub fn new(status: FenceStatus) -> Self {
+            Self {
+                inner: Mutex::new(FakeLanFenceState {
+                    status,
+                    egress_ip: None,
+                    fail_with: None,
+                    calls: Vec::new(),
+                }),
+            }
+        }
+
+        pub fn set_status(&self, status: FenceStatus) {
+            self.inner.lock().unwrap().status = status;
+        }
+
+        pub fn set_egress_ip(&self, ip: Option<String>) {
+            self.inner.lock().unwrap().egress_ip = ip;
+        }
+
+        pub fn set_failure(&self, err: Option<FirewallError>) {
+            self.inner.lock().unwrap().fail_with = err;
+        }
+
+        pub fn calls(&self) -> Vec<String> {
+            self.inner.lock().unwrap().calls.clone()
+        }
+    }
+
+    impl LanFence for FakeLanFence {
+        fn status(&self, _cancel: CancellationToken) -> BoxFuture<'_, FenceStatus> {
+            let st = self.inner.lock().unwrap().status.clone();
+            Box::pin(async move { st })
+        }
+
+        fn reconcile(
+            &self,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'_, Result<FenceStatus, FirewallError>> {
+            Box::pin(async move {
+                if cancel.is_cancelled() {
+                    return Err(FirewallError::Cancelled);
+                }
+                let mut st = self.inner.lock().unwrap();
+                st.calls.push("reconcile".to_owned());
+                if let Some(ref err) = st.fail_with {
+                    return Err(err.clone());
+                }
+                Ok(st.status.clone())
+            })
+        }
+
+        fn enable(
+            &self,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'_, Result<FenceStatus, FirewallError>> {
+            Box::pin(async move {
+                if cancel.is_cancelled() {
+                    return Err(FirewallError::Cancelled);
+                }
+                let mut st = self.inner.lock().unwrap();
+                st.calls.push("enable".to_owned());
+                if let Some(ref err) = st.fail_with {
+                    return Err(err.clone());
+                }
+                st.status.mode = "on".to_owned();
+                st.status.state = "applied".to_owned();
+                Ok(st.status.clone())
+            })
+        }
+
+        fn guard_fence_gated(
+            &self,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'_, Result<(), FirewallError>> {
+            Box::pin(async move {
+                if cancel.is_cancelled() {
+                    return Err(FirewallError::Cancelled);
+                }
+                let mut st = self.inner.lock().unwrap();
+                st.calls.push("guard_fence_gated".to_owned());
+                if let Some(ref err) = st.fail_with {
+                    return Err(err.clone());
+                }
+                Ok(())
+            })
+        }
+
+        fn known_egress_ip(&self) -> Option<String> {
+            self.inner.lock().unwrap().egress_ip.clone()
+        }
+    }
+}
+
+#[cfg(any(test, feature = "fakes"))]
+pub use fake::FakeLanFence;
