@@ -42,10 +42,14 @@ pub const fn manual_docker_remove_cmd_for(os: TargetOs) -> &'static str {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UninstallOptions {
     pub remove_earners: bool,
     pub delete_data: bool,
+    /// Also delete the account-wide keychain entries (master key, fleet key, pairings).
+    /// They are shared by every data folder of this OS account, so a folder-scoped
+    /// `--delete-data` never removes them: another folder may still need the master key.
+    pub delete_shared_keychain: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -934,26 +938,29 @@ pub fn run_uninstall(
                     Err(err) => report
                         .failures
                         .push(format!("refused to delete unsafe data folder: {err}")),
+                    Ok(()) if !opts.delete_shared_keychain => {
+                        // The keychain entries are fixed per OS account, not per data
+                        // folder: another folder may hold ciphertext under the same master
+                        // key. A folder-scoped erase never proves it is the last consumer,
+                        // so it keeps them and needs no keychain access at all.
+                        report.lines.push(
+                            "Kept the shared keychain entries: other CashPilot Desktop data folders of this account may use them. Add --delete-shared-keychain to remove them too."
+                                .to_owned(),
+                        );
+                        delete_data_folder(app_dir, hooks, &mut report);
+                    }
                     Ok(()) => match delete_all_keychain_secrets(keychain) {
                         Ok(()) => {
-                            report
-                                .lines
-                                .push("Removed saved keychain entries.".to_owned());
-                            match hooks.remove_dir_all(app_dir) {
-                                Ok(()) => report
-                                    .lines
-                                    .push(format!("Deleted data folder: {}", app_dir.display())),
-                                Err(err) => report.failures.push(format!(
-                                    "failed to delete data folder {}: {err}",
-                                    app_dir.display()
-                                )),
-                            }
+                            report.lines.push(
+                                "Removed the shared keychain entries of this account.".to_owned(),
+                            );
+                            delete_data_folder(app_dir, hooks, &mut report);
                         }
                         // Keep the folder: it is the marker that makes a retry delete the
                         // keychain entries again. Without it, a retry takes the
                         // missing-folder no-op and reports success with secrets left.
                         Err(err) => report.failures.push(format!(
-                            "failed to remove keychain entries: {err}; kept data folder {} so a retry can finish the erasure",
+                            "could not confirm that the shared keychain entries were removed ({err}); kept data folder {} so a retry can finish the erasure, or omit --delete-shared-keychain to erase only this folder",
                             app_dir.display()
                         )),
                     },
@@ -978,6 +985,18 @@ pub fn run_uninstall(
 
     report.exit_code = if report.failures.is_empty() { 0 } else { 1 };
     report
+}
+
+fn delete_data_folder(app_dir: &Path, hooks: &dyn UninstallHooks, report: &mut UninstallReport) {
+    match hooks.remove_dir_all(app_dir) {
+        Ok(()) => report
+            .lines
+            .push(format!("Deleted data folder: {}", app_dir.display())),
+        Err(err) => report.failures.push(format!(
+            "failed to delete data folder {}: {err}",
+            app_dir.display()
+        )),
+    }
 }
 
 #[cfg(target_os = "windows")]

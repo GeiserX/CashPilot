@@ -153,6 +153,7 @@ fn r1_m05_uninstall_missing_data_dir_preserves_keychain() {
         &UninstallOptions {
             remove_earners: false,
             delete_data: true,
+            delete_shared_keychain: true,
         },
         &NoopHelper,
         &kc,
@@ -912,6 +913,7 @@ fn r1_m16_uninstall_keeps_registration_keys_and_data_when_helper_stop_fails() {
         &UninstallOptions {
             remove_earners: false,
             delete_data: true,
+            delete_shared_keychain: true,
         },
         &helper,
         &kc,
@@ -1991,6 +1993,7 @@ fn r3_uninstall_guards_native_cleanup_dangling_symlink_transition_states_and_dea
         &UninstallOptions {
             remove_earners: true,
             delete_data: true,
+            delete_shared_keychain: true,
         },
         &FailingStopHelper,
         &kc,
@@ -2027,6 +2030,7 @@ fn r3_uninstall_guards_native_cleanup_dangling_symlink_transition_states_and_dea
             &UninstallOptions {
                 remove_earners: false,
                 delete_data: true,
+                delete_shared_keychain: true,
             },
             &NoopHelper,
             &kc2,
@@ -3730,6 +3734,7 @@ fn r1_m24_uninstall_refuses_dir_containing_protected_secure_vm() {
         &UninstallOptions {
             remove_earners: false,
             delete_data: true,
+            delete_shared_keychain: true,
         },
         &NoopHelper,
         &kc,
@@ -3763,6 +3768,7 @@ fn r1_m25_uninstall_validates_data_dir_before_native_cleanup() {
         &UninstallOptions {
             remove_earners: true,
             delete_data: false,
+            delete_shared_keychain: false,
         },
         &NoopHelper,
         &kc,
@@ -4633,6 +4639,7 @@ fn r4_f5_windows_schtasks_nonzero_requires_ps_absence_before_uninstall_deletes_d
         &UninstallOptions {
             remove_earners: false,
             delete_data: true,
+            delete_shared_keychain: true,
         },
         &AccessDeniedWindowsHelper,
         &kc,
@@ -5731,6 +5738,7 @@ fn r7_uninstall_keeps_data_folder_when_keychain_deletion_fails() {
     let opts = UninstallOptions {
         remove_earners: false,
         delete_data: true,
+        delete_shared_keychain: true,
     };
     let first = run_uninstall(&app_dir, &opts, &NoopHelper, &kc, &hooks);
     assert_eq!(first.exit_code, 1, "{first:?}");
@@ -5744,4 +5752,138 @@ fn r7_uninstall_keeps_data_folder_when_keychain_deletion_fails() {
     let second = run_uninstall(&app_dir, &opts, &NoopHelper, &kc, &hooks);
     assert_eq!(second.exit_code, 1, "{second:?}");
     assert!(kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok());
+}
+
+// ===================== r8: CodeRabbit #1434 review of r7 =====================
+
+fn r8_two_folders_sharing_one_key() -> (TempDir, PathBuf, PathBuf, MemKeychain) {
+    let tmp = TempDir::new().unwrap();
+    let a = tmp.path().join("folder-a");
+    let b = tmp.path().join("folder-b");
+    for dir in [&a, &b] {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join("config.json"), b"{}").unwrap();
+    }
+    let key = format!("shared-{}", std::process::id());
+    let kc = MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &key);
+    (tmp, a, b, kc)
+}
+
+/// Architecture Major (#1434 r7): a folder-scoped erase must not delete the master key
+/// that another data folder of the same OS account still needs.
+#[test]
+fn r8_folder_scoped_erase_keeps_the_shared_master_key_for_other_folders() {
+    let (tmp, a, b, kc) = r8_two_folders_sharing_one_key();
+    let hooks = DummyHooks {
+        home: tmp.path().to_path_buf(),
+    };
+    let report = run_uninstall(
+        &a,
+        &UninstallOptions {
+            delete_data: true,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &kc,
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 0, "{report:?}");
+    assert!(!a.exists(), "the selected folder is erased");
+    assert!(b.join("config.json").exists(), "the other folder is untouched");
+    assert!(
+        kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok(),
+        "the shared master key stays for folder B"
+    );
+    assert!(
+        report
+            .lines
+            .iter()
+            .any(|l| l.contains("--delete-shared-keychain")),
+        "the report names the explicit account-wide erase: {report:?}"
+    );
+}
+
+#[test]
+fn r8_account_wide_keychain_erase_needs_the_explicit_flag() {
+    let (tmp, a, _b, kc) = r8_two_folders_sharing_one_key();
+    let hooks = DummyHooks {
+        home: tmp.path().to_path_buf(),
+    };
+    let report = run_uninstall(
+        &a,
+        &UninstallOptions {
+            delete_data: true,
+            delete_shared_keychain: true,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &kc,
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 0, "{report:?}");
+    assert!(!a.exists());
+    assert_eq!(
+        kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY),
+        Err(KeychainError::NotFound)
+    );
+}
+
+struct UnavailableKeychain;
+impl KeychainBackend for UnavailableKeychain {
+    fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+        Err(KeychainError::Unavailable("no Secret Service".to_owned()))
+    }
+    fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+        Err(KeychainError::Unavailable("no Secret Service".to_owned()))
+    }
+    fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+        Err(KeychainError::Unavailable("no Secret Service".to_owned()))
+    }
+    fn is_always_present(&self) -> bool {
+        false
+    }
+}
+
+/// CodeRabbit #1434 uninstall.rs:955: a file-backed install is erasable without Secret
+/// Service, and `Unavailable` is never reported as a confirmed keychain erase.
+#[test]
+fn r8_file_backed_folder_erases_without_secret_service() {
+    let (tmp, a, _b, _kc) = r8_two_folders_sharing_one_key();
+    let hooks = DummyHooks {
+        home: tmp.path().to_path_buf(),
+    };
+    let folder_only = run_uninstall(
+        &a,
+        &UninstallOptions {
+            delete_data: true,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &UnavailableKeychain,
+        &hooks,
+    );
+    assert_eq!(folder_only.exit_code, 0, "{folder_only:?}");
+    assert!(!a.exists());
+
+    let b = tmp.path().join("folder-b");
+    let account_wide = run_uninstall(
+        &b,
+        &UninstallOptions {
+            delete_data: true,
+            delete_shared_keychain: true,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &UnavailableKeychain,
+        &hooks,
+    );
+    assert_eq!(account_wide.exit_code, 1);
+    assert!(b.join("config.json").exists(), "kept for the retry");
+    assert!(
+        account_wide
+            .failures
+            .iter()
+            .any(|f| f.contains("could not confirm")),
+        "{account_wide:?}"
+    );
 }

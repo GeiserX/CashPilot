@@ -1529,6 +1529,7 @@ fn row31_m6_uninstall_stops_native_first_reports_docker_error_and_checks_path_be
         &UninstallOptions {
             remove_earners: false,
             delete_data: true,
+            delete_shared_keychain: true,
         },
         &helper0,
         &keychain,
@@ -1555,6 +1556,7 @@ fn row31_m6_uninstall_stops_native_first_reports_docker_error_and_checks_path_be
         &UninstallOptions {
             remove_earners: true,
             delete_data: false,
+            delete_shared_keychain: false,
         },
         &helper0,
         &keychain,
@@ -1587,6 +1589,7 @@ fn row31_m6_uninstall_stops_native_first_reports_docker_error_and_checks_path_be
         &UninstallOptions {
             remove_earners: true,
             delete_data: true,
+            delete_shared_keychain: true,
         },
         &helper2,
         &kc2,
@@ -1643,6 +1646,7 @@ fn row31_m6_uninstall_stops_native_first_reports_docker_error_and_checks_path_be
         &UninstallOptions {
             remove_earners: true,
             delete_data: false,
+            delete_shared_keychain: false,
         },
         &helper0,
         &kc3,
@@ -1919,6 +1923,7 @@ fn c1a_f2_live_process_probe_matches_child_and_stops_via_go_state_json() {
         &UninstallOptions {
             remove_earners: true,
             delete_data: false,
+            delete_shared_keychain: false,
         },
         &helper,
         &kc,
@@ -2069,6 +2074,7 @@ fn c1a_f7_uninstall_refuses_and_keeps_corrupt_native_state_json() {
         &UninstallOptions {
             remove_earners: true,
             delete_data: false,
+            delete_shared_keychain: false,
         },
         &helper,
         &kc,
@@ -2158,6 +2164,7 @@ fn c1a_add1_delete_data_skips_folder_and_keychain_when_native_removal_fails() {
             &UninstallOptions {
                 remove_earners: true,
                 delete_data: true,
+                delete_shared_keychain: true,
             },
             &helper,
             &kc,
@@ -2201,6 +2208,7 @@ fn c1a_add1_delete_data_skips_folder_and_keychain_when_native_removal_fails() {
             &UninstallOptions {
                 remove_earners: true,
                 delete_data: true,
+                delete_shared_keychain: true,
             },
             &helper,
             &kc,

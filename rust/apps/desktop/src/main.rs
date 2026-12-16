@@ -137,7 +137,12 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
     }
 }
 
-fn run_uninstall_cmd(remove_earners: bool, delete_data: bool, data_dir: Option<&Path>) -> ExitCode {
+fn run_uninstall_cmd(
+    remove_earners: bool,
+    delete_data: bool,
+    delete_shared_keychain: bool,
+    data_dir: Option<&Path>,
+) -> ExitCode {
     let app_dir = match resolve_app_dir(data_dir) {
         Ok(dir) => dir,
         Err(err) => {
@@ -151,6 +156,7 @@ fn run_uninstall_cmd(remove_earners: bool, delete_data: bool, data_dir: Option<&
         &UninstallOptions {
             remove_earners,
             delete_data,
+            delete_shared_keychain,
         },
         &helper,
         &OsKeychain,
@@ -253,8 +259,16 @@ fn main() -> ExitCode {
         Ok(cli::Command::UninstallCleanup {
             remove_earners,
             delete_data,
+            delete_shared_keychain,
             data_dir,
-        }) => return run_uninstall_cmd(remove_earners, delete_data, data_dir.as_deref()),
+        }) => {
+            return run_uninstall_cmd(
+                remove_earners,
+                delete_data,
+                delete_shared_keychain,
+                data_dir.as_deref(),
+            );
+        }
         Ok(cli::Command::MacVm { role, args }) => return run_macvm_cmd(&role, &args),
         Ok(cli::Command::VmGuard { dir, once }) => return run_vm_guard_cmd(&dir, once.as_deref()),
         Err(mode) => {

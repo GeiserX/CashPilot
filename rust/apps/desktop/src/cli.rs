@@ -23,6 +23,7 @@ pub enum Command {
     UninstallCleanup {
         remove_earners: bool,
         delete_data: bool,
+        delete_shared_keychain: bool,
         data_dir: Option<PathBuf>,
     },
     MacVm {
@@ -78,6 +79,7 @@ const NON_WINDOW_FLAGS: &[&str] = &[
     "once",
     "remove-earners",
     "delete-data",
+    "delete-shared-keychain",
     "disposable",
 ];
 
@@ -132,6 +134,7 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
     let mut uninstall = false;
     let mut remove_earners = false;
     let mut delete_data = false;
+    let mut delete_shared_keychain = false;
     let mut vm_guard: Option<String> = None;
     let mut once: Option<String> = None;
     let mut unsupported_hit: Option<&'static str> = None;
@@ -198,6 +201,9 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
             "delete-data" => {
                 delete_data = parse_bool_flag(value, "delete-data")?;
             }
+            "delete-shared-keychain" => {
+                delete_shared_keychain = parse_bool_flag(value, "delete-shared-keychain")?;
+            }
             "vm-guard" => {
                 let dir = if let Some(v) = value {
                     v.to_owned()
@@ -249,9 +255,15 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
         return Err("once");
     }
     if uninstall {
+        // The account-wide erase only extends a data erase; alone it would delete the
+        // master key while the folder's ciphertext stays behind.
+        if delete_shared_keychain && !delete_data {
+            return Err("delete-shared-keychain");
+        }
         return Ok(Command::UninstallCleanup {
             remove_earners,
             delete_data,
+            delete_shared_keychain,
             data_dir: launch.data_dir,
         });
     }
@@ -260,6 +272,9 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
     }
     if delete_data {
         return Err("delete-data");
+    }
+    if delete_shared_keychain {
+        return Err("delete-shared-keychain");
     }
     if check {
         return Ok(Command::Check {
@@ -327,7 +342,9 @@ pub fn route(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Launch
         } else if let Some(index) = NON_WINDOW_FLAGS.iter().position(|&mode| mode == name) {
             requested[index] = match name {
                 "daemon" | "uninstall-cleanup" | "vm-earner-password" | "remove-earners"
-                | "delete-data" | "check" => parse_bool_flag(value, NON_WINDOW_FLAGS[index])?,
+                | "delete-data" | "delete-shared-keychain" | "check" => {
+                    parse_bool_flag(value, NON_WINDOW_FLAGS[index])?
+                }
                 _ => true,
             };
         }
@@ -435,6 +452,7 @@ mod tests {
             Ok(Command::UninstallCleanup {
                 remove_earners: true,
                 delete_data: true,
+                delete_shared_keychain: false,
                 data_dir: Some(PathBuf::from(win_path)),
             })
         );
