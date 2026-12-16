@@ -509,6 +509,41 @@ pub fn xml_unescape(s: &str) -> String {
         .replace("&amp;", "&")
 }
 
+/// Decode XML character data: the five named entities and decimal or hex character
+/// references, as a plist parser reads a `<key>`. `None` for a malformed reference.
+fn decode_xml_text(s: &str) -> Option<String> {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let tail = &rest[amp + 1..];
+        let end = tail.find(';')?;
+        let entity = &tail[..end];
+        let ch = match entity {
+            "amp" => '&',
+            "lt" => '<',
+            "gt" => '>',
+            "quot" => '"',
+            "apos" => '\'',
+            _ => {
+                let code = if let Some(hex) = entity
+                    .strip_prefix("#x")
+                    .or_else(|| entity.strip_prefix("#X"))
+                {
+                    u32::from_str_radix(hex, 16).ok()?
+                } else {
+                    entity.strip_prefix('#')?.parse::<u32>().ok()?
+                };
+                char::from_u32(code)?
+            }
+        };
+        out.push(ch);
+        rest = &tail[end + 1..];
+    }
+    out.push_str(rest);
+    Some(out)
+}
+
 /// Escape text for XML / macOS plist nodes.
 pub fn xml_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -838,7 +873,11 @@ fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
             ));
         }
         let (val_tag, val_elem, after_val) = parse_xml_element(after_key)?;
-        if key_elem == KEY_TAG {
+        let key_text = key_elem
+            .strip_prefix("<key>")
+            .and_then(|k| k.strip_suffix("</key>"))
+            .and_then(decode_xml_text);
+        if key_text.as_deref() == Some("EnvironmentVariables") {
             if val_tag != "dict" {
                 return Err(format!(
                     "expected <dict> for EnvironmentVariables, found <{val_tag}>"

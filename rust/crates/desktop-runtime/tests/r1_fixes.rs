@@ -6451,3 +6451,72 @@ fn r8_systemd_uninstall_checks_disable_and_reload() {
     systemd_uninstall_with(&unit, not_loaded).unwrap();
     systemd_uninstall_with(&unit, ok).unwrap();
 }
+
+/// paths.rs:100: an explicit data folder that equals the current default is still
+/// carried as --data-dir; only the implicit default is omitted.
+#[test]
+fn r8_explicit_data_dir_equal_to_the_default_is_kept() {
+    let mut env = BTreeMap::new();
+    env.insert("HOME".to_owned(), "/home/alice".to_owned());
+    env.insert("XDG_DATA_HOME".to_owned(), "/srv/xdg".to_owned());
+    let (default_dir, implicit) =
+        resolve_app_dir_and_override_for(TargetOs::Linux, None, &env).unwrap();
+    assert_eq!(implicit, None);
+    let (dir, custom) =
+        resolve_app_dir_and_override_for(TargetOs::Linux, Some(&default_dir), &env).unwrap();
+    assert_eq!(dir, default_dir);
+    assert_eq!(custom.as_deref(), Some(default_dir.as_path()));
+}
+
+/// helper.rs:695: an EnvironmentVariables key written with a character reference is
+/// the same key to a plist parser, so its environment is preserved.
+#[test]
+fn r8_entity_spelled_environment_key_is_preserved() {
+    use cashpilot_desktop_runtime::helper::try_render_launch_agent_plist_preserving_env;
+    let existing = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>x</string>\n\t<key>Environment&#86;ariables</key>\n\t<dict>\n\t\t<key>KEEP_ME</key>\n\t\t<string>1</string>\n\t</dict>\n</dict>\n</plist>\n";
+    let out = try_render_launch_agent_plist_preserving_env(
+        "x",
+        "/Applications/CashPilot.app/Contents/MacOS/CashPilot",
+        &["--daemon".to_owned()],
+        "/tmp/out.log",
+        "/tmp/err.log",
+        Some(existing),
+    )
+    .unwrap();
+    assert!(out.contains("KEEP_ME"), "{out}");
+}
+
+/// upgrade.rs:539: --check refuses a Desktop 1.x database at either location even
+/// without config.json, as takeover does.
+#[test]
+fn r8_check_refuses_1x_databases_without_config() {
+    use cashpilot_desktop_runtime::upgrade::{UpgradeContext, run_preflight};
+    for rel in ["desktop.db", "data/desktop.db"] {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, b"SQLite format 3\0").unwrap();
+        let env = BTreeMap::new();
+        let kc = MemKeychain::default();
+        let ctx = UpgradeContext::new(
+            tmp.path(),
+            None,
+            &env,
+            &kc,
+            &NoopHelper,
+            "/usr/local/bin/cashpilot-desktop",
+            "4.0.0",
+            None,
+            false,
+        );
+        let report = run_preflight(&ctx);
+        assert_eq!(report.exit_code, 1, "{rel}: {report:?}");
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.code == "desktop_1x_unsupported"),
+            "{rel}: {report:?}"
+        );
+    }
+}

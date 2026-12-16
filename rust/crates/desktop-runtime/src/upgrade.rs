@@ -527,6 +527,20 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
     }
 
     // 2. Load config.json and check Desktop 1.x refusal (D5, matrix row 27).
+    // The same 1.x database locations takeover refuses (`takeover.rs` step 4a), with or
+    // without config.json.
+    if ctx.app_dir.join("desktop.db").exists()
+        || ctx.app_dir.join("data").join("desktop.db").exists()
+    {
+        refused = true;
+        findings.push(CheckFinding {
+            level: "refuse".to_owned(),
+            code: "desktop_1x_unsupported".to_owned(),
+            message:
+                "Desktop 1.x database (desktop.db) is unsupported; upgrade through Desktop 2.3 first"
+                    .to_owned(),
+        });
+    }
     match load_config(ctx.app_dir) {
         Err(err) => {
             refused = true;

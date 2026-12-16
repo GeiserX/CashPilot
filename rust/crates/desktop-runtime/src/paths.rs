@@ -90,19 +90,11 @@ pub fn resolve_app_dir_and_override_for(
         // Resolve relative explicit paths once against the current working directory
         // so helper registrations (`--data-dir`) never depend on a service manager's cwd (#10).
         let chosen = resolve_explicit_path(&chosen_raw, os)?;
-        // Check if `chosen` happens to equal the OS default; if not (or if default cannot be computed),
-        // treat it as a custom data dir so registrations carry `--data-dir <chosen>`.
-        let mut env_without_override = env.clone();
-        env_without_override.remove(DATA_DIR_ENV);
-        let is_default = resolve_app_dir_for(os, None, &env_without_override)
-            .map(|def| same_path_normalized_for(&chosen, &def, os))
-            .unwrap_or(false);
-        let custom = if is_default {
-            None
-        } else {
-            Some(chosen.clone())
-        };
-        return Ok((chosen, custom));
+        // An explicit choice is always carried as `--data-dir <chosen>`, even when it
+        // equals this session's default: the helper's supervisor may resolve the default
+        // from another environment (a systemd user manager without this shell's
+        // `XDG_DATA_HOME`, say) and would then open a different folder.
+        return Ok((chosen.clone(), Some(chosen)));
     }
 
     let default_dir = resolve_app_dir_for(os, None, env)?;
