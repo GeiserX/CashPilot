@@ -165,7 +165,13 @@ impl Write for &RotatingLogWriter {
                 let _ = old.flush();
             }
             let backup = rotated_path(&self.path);
-            let _ = fs::rename(&self.path, &backup);
+            // A failed rename must not reach `open_trunc`, which would erase the live
+            // log. The next write reopens the live log in append mode and retries.
+            match fs::rename(&self.path, &backup) {
+                Ok(()) => {}
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                Err(err) => return Err(err),
+            }
             let fresh = RotatingLogWriter::open_trunc(&self.path)?;
             st.file = Some(fresh);
             st.size = 0;

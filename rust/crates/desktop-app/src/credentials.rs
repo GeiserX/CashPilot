@@ -15,6 +15,7 @@ use cashpilot_desktop_runtime::crypto::{
 };
 use cashpilot_store_desktop::Store;
 use rusqlite::OptionalExtension;
+use rusqlite::types::Value;
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -23,6 +24,11 @@ pub enum CredentialError {
     Crypto(CryptoError),
     Sqlite(String),
     InvalidPayload(String),
+    /// A save found a stored value the active key cannot read and left it in place.
+    Unreadable {
+        slug: String,
+        source: Box<CredentialError>,
+    },
 }
 
 impl fmt::Display for CredentialError {
@@ -31,6 +37,11 @@ impl fmt::Display for CredentialError {
             Self::Crypto(e) => write!(f, "credential crypto error: {e}"),
             Self::Sqlite(msg) => write!(f, "credential store error: {msg}"),
             Self::InvalidPayload(msg) => write!(f, "invalid decrypted credential payload: {msg}"),
+            Self::Unreadable { slug, source } => write!(
+                f,
+                "stored credentials for {slug} cannot be read with the active key, \
+                 so they were not overwritten ({source})"
+            ),
         }
     }
 }
@@ -44,20 +55,31 @@ impl From<CryptoError> for CredentialError {
 }
 
 /// Decrypt an opaque base64 AES-256-GCM Go envelope from any encrypted Desktop column.
-/// Does NOT trim whitespace, matching Go `base64.StdEncoding.DecodeString`.
+/// Matches Go `base64.StdEncoding.DecodeString`: carriage returns and line feeds are
+/// skipped anywhere in the input, and every other whitespace byte is rejected.
 pub fn decrypt_field(
     key: &MasterKey,
     _column: EncryptedColumn,
     encoded: &str,
 ) -> Result<Vec<u8>, CredentialError> {
+    let normalized = strip_go_base64_newlines(encoded);
     // Validate strict base64 without trimming before delegating to MasterKey::decrypt.
     let raw = STANDARD
-        .decode(encoded)
+        .decode(normalized.as_bytes())
         .map_err(|_| CredentialError::Crypto(CryptoError::InvalidBase64))?;
     if raw.len() < NONCE_LEN + 16 {
         return Err(CredentialError::Crypto(CryptoError::PayloadTooShort));
     }
-    key.decrypt(encoded).map_err(CredentialError::Crypto)
+    key.decrypt(&normalized).map_err(CredentialError::Crypto)
+}
+
+/// Go's base64 decoder ignores `\r` and `\n`; drop exactly those bytes.
+fn strip_go_base64_newlines(encoded: &str) -> std::borrow::Cow<'_, str> {
+    if encoded.contains(['\r', '\n']) {
+        std::borrow::Cow::Owned(encoded.replace(['\r', '\n'], ""))
+    } else {
+        std::borrow::Cow::Borrowed(encoded)
+    }
 }
 
 /// Encrypt raw bytes into the Go-compatible base64 AES-256-GCM envelope.
@@ -107,7 +129,7 @@ pub fn get_credentials(
     key: &MasterKey,
     slug: &str,
 ) -> Result<BTreeMap<String, String>, CredentialError> {
-    let encoded: Option<String> = store
+    let stored: Option<Value> = store
         .connection()
         .query_row(
             "SELECT value FROM credentials WHERE slug = ?1",
@@ -117,9 +139,23 @@ pub fn get_credentials(
         .optional()
         .map_err(|e| CredentialError::Sqlite(e.to_string()))?;
 
-    match encoded {
+    match stored {
         None => Ok(BTreeMap::new()),
-        Some(blob) => decode_credentials_blob(key, &blob),
+        Some(value) => decode_credentials_blob(key, &stored_text(value)?),
+    }
+}
+
+/// Text of a stored `credentials.value`. The column is not STRICT, so a value written
+/// as a BLOB is read as its UTF-8 text, the same way the master-key scan reads it.
+fn stored_text(value: Value) -> Result<String, CredentialError> {
+    match value {
+        Value::Text(text) => Ok(text),
+        Value::Blob(bytes) => String::from_utf8(bytes).map_err(|_| {
+            CredentialError::InvalidPayload("stored value is a BLOB that is not UTF-8".to_owned())
+        }),
+        Value::Null => Ok(String::new()),
+        Value::Integer(n) => Ok(n.to_string()),
+        Value::Real(n) => Ok(n.to_string()),
     }
 }
 
@@ -164,9 +200,14 @@ pub fn delete_credentials_with_key(
 }
 
 /// Single write path mirroring Go `Store.writeCredentials` (`internal/store/store.go:314-367`):
-/// tracks `read_err` separately from `current` (empty when no row exists), preserves
-/// Go's overwrite-on-save semantics, and writes `earnings_currency_cutoffs` only when
-/// `read_err || current != to_store`.
+/// tracks `read_err` separately from `current` (empty when no row exists) and writes
+/// `earnings_currency_cutoffs` only when `read_err || current != to_store`.
+///
+/// One deliberate difference from Go: a save never overwrites a stored value that the
+/// active key cannot read. Startup accepts the key when any stored value decrypts, so
+/// another row can still be sealed under a different, recoverable key; overwriting it
+/// would destroy that value and drop the field `keep_key` asks to keep. The save
+/// returns the read error instead. An explicit delete still removes the row.
 fn write_credentials(
     store: &mut Store,
     key: Option<&MasterKey>,
@@ -175,24 +216,32 @@ fn write_credentials(
     keep_key: &str,
     del: bool,
 ) -> Result<(), CredentialError> {
-    store
+    let refused = store
         .write(|tx| {
-            let previous: String = tx
+            let previous: Option<Value> = tx
                 .query_row(
-                    "SELECT COALESCE((SELECT value FROM credentials WHERE slug = ?1), '')",
+                    "SELECT value FROM credentials WHERE slug = ?1",
                     [slug],
                     |row| row.get(0),
-                )?;
+                )
+                .optional()?;
 
             let mut current = BTreeMap::new();
             let mut read_err = false;
-            if !previous.is_empty() {
-                match key {
-                    Some(k) => match decode_credentials_blob(k, &previous) {
-                        Ok(map) => current = map,
-                        Err(_) => read_err = true,
-                    },
-                    None => read_err = true,
+            if let Some(previous) = previous {
+                let decoded = match (stored_text(previous), key) {
+                    (Ok(text), _) if text.is_empty() => Ok(None),
+                    (Ok(text), Some(k)) => decode_credentials_blob(k, &text).map(Some),
+                    (Ok(_), None) => Err(CredentialError::InvalidPayload(
+                        "no master key to read the stored value".to_owned(),
+                    )),
+                    (Err(err), _) => Err(err),
+                };
+                match decoded {
+                    Ok(Some(map)) => current = map,
+                    Ok(None) => {}
+                    Err(err) if !del && key.is_some() => return Ok(Some(err)),
+                    Err(_) => read_err = true,
                 }
             }
 
@@ -236,9 +285,16 @@ fn write_credentials(
                     [slug],
                 )?;
             }
-            Ok(())
+            Ok(None)
         })
-        .map_err(|e| CredentialError::Sqlite(e.to_string()))
+        .map_err(|e| CredentialError::Sqlite(e.to_string()))?;
+    match refused {
+        None => Ok(()),
+        Some(err) => Err(CredentialError::Unreadable {
+            slug: slug.to_owned(),
+            source: Box::new(err),
+        }),
+    }
 }
 
 /// List all slugs that have a row in `credentials`, ordered by slug.
