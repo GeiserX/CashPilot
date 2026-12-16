@@ -1174,8 +1174,10 @@ fn scan_backup_dir_for_key(dir: &Path, active_key: &FernetKey) -> bool {
             // A key file kept under any other name (`CASHPILOT_ENCRYPTION_KEY_FILE` pointed at
             // `/data/key.txt` during the upgrade): compare small files by content. A file that
             // cannot be read counts as a copy, so `outside` is never claimed without proof.
+            // Text that is not UTF-8 read fine and is not a key; only a failed read counts.
             match staging_file_matches_key(&path, active_key) {
-                Ok(false) => {}
+                Ok(false)
+                | Err(cashpilot_config::secrets::FileError::Io(io::ErrorKind::InvalidData)) => {}
                 Ok(true) | Err(_) => return true,
             }
         }
@@ -2343,6 +2345,8 @@ mod tests {
         let snap = dir.path().join("backups").join("pre-4.0.0");
         fs::create_dir_all(&snap).unwrap();
         fs::write(snap.join("notes.txt"), b"not a key").unwrap();
+        // A small binary file reads fine but is not key text: it is not a copy either.
+        fs::write(snap.join("blob.bin"), [0xff_u8, 0xfe, 0x00, 0x81]).unwrap();
         assert!(!has_backup_key_copy(dir.path(), &key));
         fs::write(snap.join("key.txt"), format!("{}\n", key.as_base64())).unwrap();
         assert!(has_backup_key_copy(dir.path(), &key));
