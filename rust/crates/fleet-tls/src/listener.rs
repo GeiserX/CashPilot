@@ -2,7 +2,7 @@
 
 use std::{
     fs::File,
-    io::{self, BufReader, Write as _},
+    io::{self, BufReader},
     net::{IpAddr, SocketAddr},
     path::Path,
     sync::{
@@ -200,15 +200,12 @@ impl FleetListener {
 
         let closed_task = Arc::clone(&closed);
         let status_task = Arc::clone(&status);
-        let eid_task = eid;
         let task = tokio::spawn(async move {
             let mut accept_backoff = ACCEPT_BACKOFF_INITIAL;
-            let mut intentional_stop = false;
             loop {
                 tokio::select! {
                     res = shutdown_rx.changed() => {
                         if res.is_err() || *shutdown_rx.borrow() {
-                            intentional_stop = true;
                             break;
                         }
                     }
@@ -219,7 +216,6 @@ impl FleetListener {
                                 _ = tokio::time::sleep(accept_backoff) => {}
                                 res = shutdown_rx.changed() => {
                                     if res.is_err() || *shutdown_rx.borrow() {
-                                        intentional_stop = true;
                                         break;
                                     }
                                 }
@@ -264,20 +260,7 @@ impl FleetListener {
             if let Ok(mut guard) = status_task.write()
                 && guard.state == StatusState::Running
             {
-                *guard = if intentional_stop {
-                    Status::off()
-                } else {
-                    Status {
-                        state: StatusState::ListenerFailed,
-                        port: Some(bound_port),
-                        endpoint_id: Some(eid_task),
-                        path: None,
-                        error: Some(
-                            "the fleet server stopped; restart CashPilotClub to open it again"
-                                .into(),
-                        ),
-                    }
-                };
+                *guard = Status::off();
             }
         });
 
