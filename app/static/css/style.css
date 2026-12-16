@@ -2615,6 +2615,13 @@ body.gate { display: flex; flex-direction: column; }
   }
   #services-table-container .breakdown-table .instance-row .c-name { padding-left: 0; }
 }
+/* Give the explanation its own line before the action buttons squeeze it
+   down to a single character on small tablets. */
+@media (max-width: 900px) {
+  .attn-row { grid-template-columns: auto minmax(0, 1fr); padding-right: 0; }
+  .attn-why { grid-column: 1 / -1; }
+  .attn-actions { grid-column: 1 / -1; justify-content: flex-start; }
+}
 @media (max-width: 768px) {
   .topbar { flex-wrap: wrap; height: auto; padding: 0 12px; gap: 0 12px; }
   .topbar-brand { height: 40px; }
@@ -2641,9 +2648,7 @@ body.gate { display: flex; flex-direction: column; }
     grid-column: 1 / -1; flex-direction: row; align-items: baseline; justify-content: space-between; gap: 8px;
     margin-left: 0; padding: 6px 0; border-top: 1px solid var(--border-color); border-right: none; text-align: left;
   }
-  .attn-row { grid-template-columns: auto minmax(0, 1fr); padding-right: 0; }
-  .attn-why { grid-column: 1 / -1; }
-  .attn-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  #services-table-container .c-status .badge-external { white-space: normal; overflow-wrap: anywhere; }
   /* Phones drop the host-resources row of the stacked services and the image
      line; they stay on wider screens and on the Fleet page. */
   #services-table-container .breakdown-table tr { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name bal" "status chg" "pay act"; }

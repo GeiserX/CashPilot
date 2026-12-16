@@ -146,8 +146,9 @@ async def apply(request: Request, set_collector_config: Callable[[dict[str, str]
     """Save the chosen rows as drafts. Only rows that end up ready are written.
 
     ``set_collector_config`` stores earnings credentials the way Settings does
-    (``api_set_config`` in main, which also starts tracking the service); main
-    passes it in because no module may import main.
+    (``api_set_config`` in main); main passes it in because no module may import
+    main. It does not start tracking the service: the draft saved first says it
+    waits for its deploy, and the deploy's row starts collection.
     """
     body = await _read_body(request)
     slugs = body.get("slugs")

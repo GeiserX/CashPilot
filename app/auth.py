@@ -6,7 +6,6 @@ Session-based auth using signed cookies (itsdangerous) and bcrypt password hashi
 from __future__ import annotations
 
 import asyncio
-import hmac
 import logging
 import os
 import secrets
@@ -19,7 +18,7 @@ from fastapi import Request
 from fastapi.responses import RedirectResponse
 from itsdangerous import BadData, URLSafeTimedSerializer
 
-from app import base_path
+from app import base_path, bearer
 from app import fleet_key as _fleet_key_mod
 from app.users import KNOWN_DEFAULT_SECRET_KEYS as _KNOWN_DEFAULTS
 
@@ -175,13 +174,13 @@ def get_current_user(request: Request) -> dict[str, Any] | None:
         # the admin path working, which is loud and harmless. Fail toward less
         # privilege.
         readonly_key = os.getenv("CASHPILOT_READONLY_API_KEY", "")
-        if readonly_key and hmac.compare_digest(auth_header.encode(), f"Bearer {readonly_key}".encode()):
+        if bearer.matches(auth_header, readonly_key):
             return {"uid": 0, "u": "readonly", "r": "reader"}
         admin_key = os.getenv("CASHPILOT_ADMIN_API_KEY", "")
-        if admin_key and hmac.compare_digest(auth_header.encode(), f"Bearer {admin_key}".encode()):
+        if bearer.matches(auth_header, admin_key):
             return {"uid": 0, "u": "api", "r": "owner"}
         resolved_fleet_key = _fleet_key_mod.resolve_fleet_key()
-        if resolved_fleet_key and hmac.compare_digest(auth_header.encode(), f"Bearer {resolved_fleet_key}".encode()):
+        if bearer.matches(auth_header, resolved_fleet_key):
             return {"uid": 0, "u": "fleet", "r": "fleet"}
 
     # Fall back to session cookie

@@ -16,6 +16,7 @@ isolating tests from each other.
 
 from __future__ import annotations
 
+from math import ceil
 from time import monotonic
 
 from fastapi import HTTPException
@@ -78,21 +79,36 @@ def _sweep(now: float) -> None:
             del _login_attempts[key]
 
 
-def check_login_rate(ip: str, limit: int = MAX_ATTEMPTS) -> None:
-    """Raise 429 when this key has reached ``limit`` attempts, recently.
+def _wait(key: str, limit: int, now: float) -> int:
+    """Seconds until ``key`` may try again, or 0 when it is under ``limit``.
 
     Also prunes the bucket as a side effect, which is what keeps the dict from
     growing: entries are dropped the next time their address is seen, and an
     address that never returns leaves nothing that a later lookup would revive.
     """
-    now = monotonic()
-    attempts = [t for t in _login_attempts.get(ip, []) if now - t < WINDOW_SECONDS]
+    attempts = [t for t in _login_attempts.get(key, []) if now - t < WINDOW_SECONDS]
     if attempts:
-        _login_attempts[ip] = attempts
+        _login_attempts[key] = attempts
     else:
-        _login_attempts.pop(ip, None)
-    if len(attempts) >= limit:
-        raise HTTPException(status_code=429, detail="Too many login attempts. Try again in a few minutes.")
+        _login_attempts.pop(key, None)
+    if len(attempts) < limit:
+        return 0
+    # The bucket opens again when the attempt that put it at the limit ages out.
+    return max(1, ceil(attempts[-limit] + WINDOW_SECONDS - now))
+
+
+def _refuse(wait: int) -> HTTPException:
+    return HTTPException(
+        status_code=429,
+        detail="Too many login attempts. Try again in a few minutes.",
+        headers={"Retry-After": str(wait)},
+    )
+
+
+def check_login_rate(ip: str, limit: int = MAX_ATTEMPTS) -> None:
+    """Raise 429 when this key has reached ``limit`` attempts, recently."""
+    if wait := _wait(ip, limit, monotonic()):
+        raise _refuse(wait)
 
 
 def reserve_attempt(key: str, ip: str | None = None) -> None:
@@ -100,16 +116,29 @@ def reserve_attempt(key: str, ip: str | None = None) -> None:
 
     Raises 429 when the key is already at the limit, or when ``ip`` is given and
     that client has used its per-IP budget. Both are checked before either is
-    counted, so a refused request costs nothing. The checks and the appends run
+    counted, so a refused request costs nothing. When both are full the 429
+    gives the longer wait: the per-IP budget can open first, and a retry then
+    would only meet the account's own limit. The checks and the appends run
     with no await between them, so concurrent requests cannot all pass the check
     before any of them is counted: the 6th request in a parallel burst is
     refused, not only the next batch. A successful login calls clear(key), which
     leaves the per-IP budget as it is.
     """
     _sweep(monotonic())
+    buckets = [(key, MAX_ATTEMPTS)]
     if ip is not None:
-        check_login_rate(ip_key(ip), MAX_ATTEMPTS_PER_IP)
-    check_login_rate(key)
+        buckets.append((ip_key(ip), MAX_ATTEMPTS_PER_IP))
+    waits = []
+    # Each through check_login_rate, the one check every caller and test hooks.
+    for bucket, limit in buckets:
+        try:
+            check_login_rate(bucket, limit)
+        except HTTPException as exc:
+            if exc.status_code != 429:
+                raise
+            waits.append(int((exc.headers or {}).get("Retry-After") or WINDOW_SECONDS))
+    if waits:
+        raise _refuse(max(waits))
     if ip is not None:
         record_failed_login(ip_key(ip))
     record_failed_login(key)

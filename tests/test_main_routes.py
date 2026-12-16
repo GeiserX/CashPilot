@@ -370,6 +370,8 @@ class TestLoginRoute:
         ):
             resp = client.get("/login")
             assert resp.status_code == 200
+            assert "autofocus" in resp.text.split('id="username"', 1)[1].split(">", 1)[0]
+            assert "autofocus" not in resp.text.split('id="password"', 1)[1].split(">", 1)[0]
 
     def test_login_success(self, client):
         user = {"id": 1, "username": "admin", "password": "hashed", "role": "owner"}
@@ -391,6 +393,17 @@ class TestLoginRoute:
         ):
             resp = client.post("/login", data={"username": "admin", "password": "wrong"})
             assert resp.status_code == 401
+
+    def test_failed_login_keeps_only_the_escaped_username(self, client):
+        secret = "-".join(("never", "echo", "this"))
+        with patch("app.main.database.get_user_by_username", new_callable=AsyncMock, return_value=None):
+            resp = client.post("/login", data={"username": 'walker"&', "password": secret})
+        assert resp.status_code == 401
+        username = resp.text.split('id="username"', 1)[1].split(">", 1)[0]
+        assert 'value="walker&#34;&amp;"' in username
+        assert "autofocus" not in username
+        assert "autofocus" in resp.text.split('id="password"', 1)[1].split(">", 1)[0]
+        assert secret not in resp.text
 
     def test_login_unknown_user(self, client):
         with patch("app.main.database.get_user_by_username", new_callable=AsyncMock, return_value=None):
@@ -1549,6 +1562,57 @@ class TestApiConfig:
             await database.close_shared()
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("data", "status", "after"),
+        [
+            pytest.param(
+                {"power_price_per_kwh": "0.32", "power_currency": "GBP"},
+                "conflict",
+                {"power_price_per_kwh": "0.49", "power_currency": "EUR"},
+                id="stale-currency-only",
+            ),
+            pytest.param(
+                {"power_price_per_kwh": "0.49", "power_currency": "GBP"},
+                "saved",
+                {"power_price_per_kwh": "0.49", "power_currency": "GBP"},
+                id="fresh-currency-only",
+            ),
+            pytest.param(
+                {"power_price_per_kwh": "", "power_currency": "EUR", "electricity_price_per_kwh": ""},
+                "cleared",
+                {"power_price_per_kwh": "", "power_currency": "EUR"},
+                id="deliberate-clear",
+            ),
+        ],
+    )
+    async def test_fleet_tariff_body_refuses_a_stale_currency_edit(self, tmp_path, monkeypatch, data, status, after):
+        """N01-r2: the Fleet tab posts the tariff it loaded with every tariff write.
+
+        The stale case is tab A (loaded 0.32 EUR) changing only the currency
+        after tab B saved 0.49 EUR. The fresh cases loaded 0.49 EUR.
+        """
+        from app import database
+
+        monkeypatch.setattr(database, "DB_DIR", tmp_path)
+        monkeypatch.setattr(database, "DB_PATH", tmp_path / "config.db")
+        seen = "0.32" if status == "conflict" else "0.49"
+        try:
+            await database.init_db()
+            await database.set_config_bulk({"power_price_per_kwh": "0.49", "power_currency": "EUR"})
+            with _auth_owner():
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as session:
+                    response = await session.post(
+                        "/api/config", json={"data": data, "expected_tariff": {"price": seen, "currency": "EUR"}}
+                    )
+
+            assert response.status_code == 200
+            assert response.json()["status"] == status
+            stored = await database.get_config()
+            assert {key: stored.get(key) for key in after} == after
+        finally:
+            await database.close_shared()
+
+    @pytest.mark.asyncio
     async def test_tariff_conflict_rejects_the_entire_config_write(self, tmp_path, monkeypatch):
         from app import database
         from app.collectors import fully_configured_slugs
@@ -2052,6 +2116,24 @@ class TestApiEnvInfo:
             prefix = rows["CASHPILOT_HOSTNAME_PREFIX"]
             assert "value" in prefix
             assert "is_set" not in prefix
+
+    @pytest.mark.parametrize("key", ["CASHPILOT_ADMIN_API_KEY", "CASHPILOT_READONLY_API_KEY"])
+    def test_the_dashboard_api_keys_are_listed_by_presence_only(self, client, key):
+        """F85: both keys authenticate dashboard API calls, so the inventory names them."""
+        sentinel = "test-placeholder-value"
+        with _auth_owner(), patch.dict(os.environ, {key: sentinel}, clear=False):
+            resp = client.get("/api/env-info")
+        row = {e["key"]: e for e in resp.json()}[key]
+        assert row["secret"] is True and row["read_only"] is True
+        assert row["is_set"] is True and row["set_via_env"] is True
+        assert "value" not in row
+        assert sentinel not in resp.text
+
+    @pytest.mark.parametrize("key", ["CASHPILOT_ADMIN_API_KEY", "CASHPILOT_READONLY_API_KEY"])
+    def test_an_unset_dashboard_api_key_reads_as_not_set(self, client, key):
+        with _auth_owner(), patch.dict(os.environ, {key: ""}, clear=False):
+            row = {e["key"]: e for e in client.get("/api/env-info").json()}[key]
+        assert row["is_set"] is False and row["set_via_env"] is False
 
     def test_env_info_secret_key_never_leaks(self, client):
         """CASHPILOT_SECRET_KEY must never return a value; is_set + read_only true."""

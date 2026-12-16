@@ -199,6 +199,15 @@ class TestLoginPage:
         assert "Do not delete the data volume" in html
         assert "https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password" in html
 
+    def test_login_recovery_works_in_the_ui_console_and_on_any_docker_host(self, client):
+        html = self._login_html(client)
+        for command in ("list", "reset-password USERNAME"):
+            assert f"<code>python -m app.users {command}</code>" in html
+            assert f"<code>docker exec -it CONTAINER python -m app.users {command}</code>" in html
+        assert "Replace CONTAINER" in html
+        assert "<code>cashpilot-ui</code> for Compose" in html
+        assert "docker exec -it cashpilot-ui" not in html
+
     def test_the_faq_anchor_exists(self):
         faq = (ROOT / "docs" / "faq.md").read_text(encoding="utf-8")
         assert '<a id="forgot-password"></a>' in faq

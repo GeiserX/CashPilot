@@ -163,6 +163,23 @@ class TestMoney4bandEnv:
         assert row["state"] == "missing_fields"
         assert _field(row, "HONEYGAIN_PASSWORD")["state"] == "placeholder"
 
+    def test_a_row_that_needs_a_value_starts_unticked(self):
+        """F78: such a row started ticked, and Save then refused every ready row with it."""
+        good = (FIX / "money4band/user-config.json").read_text(encoding="utf-8")
+        bad = [
+            {"name": "user-config.json", "content": good.replace("11111111-2222-4333-8444-555555555555", "not-a-key")}
+        ]
+        rows = _rows(_preview(bad))
+        assert rows["repocket"]["state"] == "invalid"
+        assert rows["repocket"]["selected"] is False
+        content = "COMPOSE_PROJECT_NAME=money4band\nHONEYGAIN_EMAIL=hg@example.com\nHONEYGAIN_PASSWD=yourHONEYGAINPw\n"
+        assert _rows(_preview([{"name": ".env", "content": content}]))["honeygain"]["selected"] is False
+        # The ready rows the old tool ran stay ticked.
+        assert rows["honeygain"]["state"] == "ready" and rows["honeygain"]["selected"] is True
+        # Once the value is typed the row is ready, and ticked again.
+        typed = _rows(_preview(bad, extra={"repocket": {"RP_API_KEY": "11111111-2222-4333-8444-555555555555"}}))
+        assert typed["repocket"]["state"] == "ready" and typed["repocket"]["selected"] is True
+
     def test_the_v3_template_dashboard_port_does_not_turn_mysterium_on(self):
         # money4band 3.x's .env.template always holds MYSTNODE_DASHBOARD_PORT=4449.
         assert "mysterium" not in _rows(_preview(_files("money4band/v3.env")))
@@ -563,3 +580,17 @@ class TestMappingIntegrity:
         page = (DOCS / f"{tool}.md").read_text(encoding="utf-8")
         for app_name in parse.SOURCES_DATA["tools"][tool]["apps"]:
             assert f"`{app_name}`" in page, f"docs/migrate/{tool}.md does not mention {app_name}"
+
+
+class TestDamagedJson:
+    """F102: a cut-off JSON file says where it breaks and how to get a whole one."""
+
+    def test_a_cut_off_file_names_the_line_and_column_and_the_way_out(self):
+        cut = '{\n  "apps": {\n    "honeygain": {"enabled": true},\n'
+        with pytest.raises(parse.ImportRefused) as err:
+            parse.read_files([{"name": "user-config.json", "content": cut}])
+        message = str(err.value)
+        assert message.startswith("user-config.json is not valid JSON")
+        assert "line 4, column 1" in message
+        assert "copy the whole file again" in message
+        assert err.value.status == 400
