@@ -1017,12 +1017,45 @@ fn verify_registration_when_done_locked(
         .truncate(false)
         .open(&lock_path)
         .map_err(|e| format!("failed to open {TAKEOVER_LOCK_FILE}: {e}"))?;
-    lock_file.lock().map_err(|e| {
-        format!("failed to acquire {TAKEOVER_LOCK_FILE} for registration repair: {e}")
-    })?;
-    let res = verify_registration_when_done(ctx, prev);
+    // CodeRabbit #1434 takeover.rs:1020: a window never blocks past its lock deadline,
+    // and the completion record is read again under the lock before any repair.
+    let wait_started_mono_ms = ctx.clock.monotonic_ms();
+    let timeout_ms = ctx.lock_wait_timeout.as_millis() as u64;
+    while !classify_wait_lock_attempt(lock_file.try_lock())? {
+        let elapsed = ctx
+            .clock
+            .monotonic_ms()
+            .saturating_sub(wait_started_mono_ms);
+        if ctx.role == CallerRole::Window && elapsed >= timeout_ms {
+            return Ok(lock_timeout_outcome());
+        }
+        ctx.clock.sleep(ctx.poll_interval);
+    }
+    if !lock_file_still_linked(&lock_file, &lock_path)? {
+        let _ = lock_file.unlock();
+        return Err(lost_lock_error());
+    }
+    let res = match read_takeover_record_strict(ctx.app_dir) {
+        Ok(Some(rec)) if rec.state == TakeoverState::Done => {
+            verify_registration_when_done(ctx, &rec)
+        }
+        Ok(_) => run_locked(ctx),
+        Err(e) => Err(e),
+    };
     let _ = lock_file.unlock();
     res
+}
+
+fn lock_timeout_outcome() -> TakeoverOutcome {
+    TakeoverOutcome {
+        state: TakeoverState::Refused,
+        reason: "lock_timeout".to_owned(),
+        detail: "timed out waiting for another CashPilot process to finish takeover".to_owned(),
+        registration: RegistrationStatus::Unchanged,
+        migrated: false,
+        stopped_pids: Vec::new(),
+        undecryptable_rows: 0,
+    }
 }
 
 fn verify_registration_when_done(
@@ -1084,6 +1117,59 @@ fn refuse(
         stopped_pids,
         undecryptable_rows: 0,
     })
+}
+
+/// Whether the locked `.takeover.lock` handle is still the file linked at `lock_path`.
+///
+/// `--uninstall-cleanup --delete-data` holds this lock while it erases the folder, so a
+/// waiter that opened the lock before the erase can acquire the lock of a deleted file
+/// while a newer takeover holds the lock of a recreated one. Every holder checks this
+/// right after locking and treats a mismatch as a lost lock.
+pub fn lock_file_still_linked(lock_file: &fs::File, lock_path: &Path) -> Result<bool, String> {
+    let linked = match fs::File::open(lock_path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(format!("cannot reopen {}: {e}", lock_path.display())),
+    };
+    Ok(file_identity(lock_file)? == file_identity(&linked)?)
+}
+
+#[cfg(unix)]
+fn file_identity(file: &fs::File) -> Result<(u64, u64), String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("cannot stat {TAKEOVER_LOCK_FILE}: {e}"))?;
+    Ok((meta.dev(), meta.ino()))
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn file_identity(file: &fs::File) -> Result<(u64, u64), String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, &mut info) } == 0 {
+        return Err(format!(
+            "cannot identify {TAKEOVER_LOCK_FILE}: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+    Ok((u64::from(info.dwVolumeSerialNumber), index))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn file_identity(_file: &fs::File) -> Result<(u64, u64), String> {
+    Ok((0, 0))
+}
+
+fn lost_lock_error() -> String {
+    format!(
+        "the data folder was erased or replaced while waiting for {TAKEOVER_LOCK_FILE}; start CashPilot again"
+    )
 }
 
 /// Run the `--daemon` takeover loop with exponential backoff on refusal (Finding 5).
@@ -1188,11 +1274,15 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     match lock_file.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => {
-            return wait_for_lock_holder(ctx, &lock_file);
+            return wait_for_lock_holder(ctx, &lock_file, &lock_path);
         }
         Err(TryLockError::Error(e)) => {
             return Err(format!("failed to acquire {TAKEOVER_LOCK_FILE}: {e}"));
         }
+    }
+    if !lock_file_still_linked(&lock_file, &lock_path)? {
+        let _ = lock_file.unlock();
+        return Err(lost_lock_error());
     }
 
     let result = run_locked(ctx);
@@ -1226,6 +1316,7 @@ pub fn classify_wait_lock_attempt(res: Result<(), TryLockError>) -> Result<bool,
 fn wait_for_lock_holder(
     ctx: &TakeoverContext<'_>,
     lock_file: &fs::File,
+    lock_path: &Path,
 ) -> Result<TakeoverOutcome, String> {
     let wait_started_wall_ms = ctx.clock.now_ms();
     let wait_started_mono_ms = ctx.clock.monotonic_ms();
@@ -1270,6 +1361,10 @@ fn wait_for_lock_holder(
         // take over cleanly rather than waiting forever. Retry ONLY lock contention
         // (`WouldBlock`) and propagate any permanent OS error immediately.
         if classify_wait_lock_attempt(lock_file.try_lock())? {
+            if !lock_file_still_linked(lock_file, lock_path)? {
+                let _ = lock_file.unlock();
+                return Err(lost_lock_error());
+            }
             let res = run_locked(ctx);
             let _ = lock_file.unlock();
             return res;
@@ -1280,16 +1375,7 @@ fn wait_for_lock_holder(
             .monotonic_ms()
             .saturating_sub(wait_started_mono_ms);
         if ctx.role == CallerRole::Window && elapsed >= timeout_ms {
-            return Ok(TakeoverOutcome {
-                state: TakeoverState::Refused,
-                reason: "lock_timeout".to_owned(),
-                detail: "timed out waiting for another CashPilot process to finish takeover"
-                    .to_owned(),
-                registration: RegistrationStatus::Unchanged,
-                migrated: false,
-                stopped_pids: Vec::new(),
-                undecryptable_rows: 0,
-            });
+            return Ok(lock_timeout_outcome());
         }
         ctx.clock.sleep(ctx.poll_interval);
     }

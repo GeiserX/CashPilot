@@ -5789,7 +5789,10 @@ fn r8_folder_scoped_erase_keeps_the_shared_master_key_for_other_folders() {
     );
     assert_eq!(report.exit_code, 0, "{report:?}");
     assert!(!a.exists(), "the selected folder is erased");
-    assert!(b.join("config.json").exists(), "the other folder is untouched");
+    assert!(
+        b.join("config.json").exists(),
+        "the other folder is untouched"
+    );
     assert!(
         kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok(),
         "the shared master key stays for folder B"
@@ -5885,5 +5888,136 @@ fn r8_file_backed_folder_erases_without_secret_service() {
             .iter()
             .any(|f| f.contains("could not confirm")),
         "{account_wide:?}"
+    );
+}
+
+struct CountingHelper {
+    stops: std::sync::atomic::AtomicUsize,
+}
+impl HelperManager for CountingHelper {
+    fn status(&self) -> Result<HelperStatus, String> {
+        Ok(HelperStatus::default())
+    }
+    fn stop(&self) -> Result<(), String> {
+        self.stops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+    fn uninstall(&self) -> Result<(), String> {
+        Ok(())
+    }
+    fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+struct NoWaitHooks(DummyHooks);
+impl UninstallHooks for NoWaitHooks {
+    fn disarm_run_once(&self) -> Result<(), String> {
+        self.0.disarm_run_once()
+    }
+    fn remove_containers(&self) -> Result<Vec<String>, String> {
+        self.0.remove_containers()
+    }
+    fn process_identity(&self, pid: i32) -> ProcessProbe {
+        self.0.process_identity(pid)
+    }
+    fn process_alive(&self, pid: i32) -> bool {
+        self.0.process_alive(pid)
+    }
+    fn stop_native_process(&self, slug: &str, pid: i32) -> Result<(), String> {
+        self.0.stop_native_process(slug, pid)
+    }
+    fn remove_native_firewall(&self, slug: &str, bin: &str) -> Result<FirewallRemoval, String> {
+        self.0.remove_native_firewall(slug, bin)
+    }
+    fn user_home(&self) -> Option<PathBuf> {
+        self.0.user_home()
+    }
+    fn installation_lock_wait(&self) -> std::time::Duration {
+        std::time::Duration::ZERO
+    }
+}
+
+/// Architecture Major (#1434 r7) and uninstall.rs:879: cleanup and takeover share
+/// `.takeover.lock`. While a takeover holds it, cleanup changes nothing at all.
+#[test]
+fn r8_cleanup_waits_for_a_running_takeover_and_changes_nothing() {
+    use cashpilot_desktop_runtime::takeover::TAKEOVER_LOCK_FILE;
+    let (tmp, a, _b, kc) = r8_two_folders_sharing_one_key();
+    let held = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(a.join(TAKEOVER_LOCK_FILE))
+        .unwrap();
+    held.lock().unwrap();
+    let helper = CountingHelper {
+        stops: std::sync::atomic::AtomicUsize::new(0),
+    };
+    let hooks = NoWaitHooks(DummyHooks {
+        home: tmp.path().to_path_buf(),
+    });
+    let report = run_uninstall(
+        &a,
+        &UninstallOptions {
+            remove_earners: true,
+            delete_data: true,
+            delete_shared_keychain: true,
+        },
+        &helper,
+        &kc,
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 1, "{report:?}");
+    assert!(
+        report.failures.iter().any(|f| f.contains("taking over")),
+        "{report:?}"
+    );
+    assert_eq!(
+        helper.stops.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "the helper is not touched"
+    );
+    assert!(a.join("config.json").exists(), "the folder is kept");
+    assert!(kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok());
+
+    held.unlock().unwrap();
+    let after = run_uninstall(
+        &a,
+        &UninstallOptions {
+            delete_data: true,
+            ..UninstallOptions::default()
+        },
+        &helper,
+        &kc,
+        &hooks,
+    );
+    assert_eq!(after.exit_code, 0, "{after:?}");
+    assert!(!a.exists());
+}
+
+/// A takeover that waited on the lock of an erased folder must not run on the lock of
+/// the recreated one.
+#[test]
+fn r8_lock_identity_detects_an_erased_and_recreated_folder() {
+    use cashpilot_desktop_runtime::takeover::{TAKEOVER_LOCK_FILE, lock_file_still_linked};
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("app");
+    fs::create_dir_all(&app).unwrap();
+    let path = app.join(TAKEOVER_LOCK_FILE);
+    let waiter = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&path)
+        .unwrap();
+    assert!(lock_file_still_linked(&waiter, &path).unwrap());
+    fs::remove_dir_all(&app).unwrap();
+    assert!(!lock_file_still_linked(&waiter, &path).unwrap());
+    fs::create_dir_all(&app).unwrap();
+    let _newer = fs::File::create(&path).unwrap();
+    assert!(
+        !lock_file_still_linked(&waiter, &path).unwrap(),
+        "a recreated lock file is a different lock"
     );
 }

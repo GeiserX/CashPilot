@@ -341,10 +341,13 @@ pub fn route(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Launch
             launch.data_dir = Some(PathBuf::from(dir));
         } else if let Some(index) = NON_WINDOW_FLAGS.iter().position(|&mode| mode == name) {
             requested[index] = match name {
-                "daemon" | "uninstall-cleanup" | "vm-earner-password" | "remove-earners"
-                | "delete-data" | "delete-shared-keychain" | "check" => {
-                    parse_bool_flag(value, NON_WINDOW_FLAGS[index])?
-                }
+                "daemon"
+                | "uninstall-cleanup"
+                | "vm-earner-password"
+                | "remove-earners"
+                | "delete-data"
+                | "delete-shared-keychain"
+                | "check" => parse_bool_flag(value, NON_WINDOW_FLAGS[index])?,
                 _ => true,
             };
         }

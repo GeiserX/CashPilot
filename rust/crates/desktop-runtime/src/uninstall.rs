@@ -17,6 +17,7 @@ use crate::helper::HelperManager;
 use crate::keychain::{KeychainBackend, delete_all_keychain_secrets};
 use crate::paths::{TargetOs, safe_data_dir, safe_data_dir_for_delete};
 use crate::process_probe::PidLiveness;
+use crate::takeover::{TAKEOVER_LOCK_FILE, lock_file_still_linked};
 use crate::vm_roles::{MACVM_ROOT_DIR, WINVM_PRODUCT_DATA_DIR};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -251,6 +252,10 @@ pub trait UninstallHooks {
     }
     fn secure_vm_dir(&self) -> Option<PathBuf> {
         None
+    }
+    /// How long cleanup waits for a running takeover to release `.takeover.lock`.
+    fn installation_lock_wait(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(30)
     }
     fn user_home(&self) -> Option<PathBuf> {
         user_home_dir()
@@ -752,6 +757,26 @@ pub fn run_uninstall(
 ) -> UninstallReport {
     let mut report = UninstallReport::default();
 
+    // 0. Takeover and cleanup act on the same installation. Hold the folder's
+    //    `.takeover.lock` for the whole cleanup, so a migration that already checked the
+    //    key never commits while this erase removes the folder (CodeRabbit #1434).
+    //    An unsafe folder (HOME, a root, a symlink) is never locked: no lock file is
+    //    created there, and every destructive step below refuses it anyway.
+    let lockable = safe_data_dir(app_dir, hooks.user_home().as_deref()).is_ok();
+    let lock_res = if lockable {
+        lock_installation(app_dir, hooks.installation_lock_wait())
+    } else {
+        Ok(None)
+    };
+    let _installation_lock = match lock_res {
+        Ok(lock) => lock,
+        Err(err) => {
+            report.failures.push(err);
+            report.exit_code = 1;
+            return report;
+        }
+    };
+
     // 1. Stop and uninstall background helper.
     //    Decide whether shutdown is confirmed from `status()` after `stop()` (as Go does),
     //    rather than trusting `stop()`'s localized error text when the service is already stopped.
@@ -985,6 +1010,58 @@ pub fn run_uninstall(
 
     report.exit_code = if report.failures.is_empty() { 0 } else { 1 };
     report
+}
+
+/// Lock `<app_dir>/.takeover.lock` (the takeover's lock) and keep it until the returned
+/// handle drops. A missing or non-directory `app_dir` has nothing a takeover could
+/// migrate, so it is not locked; the later safety checks still refuse unsafe folders.
+fn lock_installation(
+    app_dir: &Path,
+    wait: std::time::Duration,
+) -> Result<Option<fs::File>, String> {
+    match fs::symlink_metadata(app_dir) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => return Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(format!(
+                "cannot inspect data folder {}: {e}; nothing was changed",
+                app_dir.display()
+            ));
+        }
+    }
+    let lock_path = app_dir.join(TAKEOVER_LOCK_FILE);
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|e| format!("cannot open {}: {e}", lock_path.display()))?;
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(()) => break,
+            Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            Err(fs::TryLockError::WouldBlock) => {
+                return Err(format!(
+                    "another CashPilot process is taking over {}; nothing was changed. Run the cleanup again when it finishes",
+                    app_dir.display()
+                ));
+            }
+            Err(fs::TryLockError::Error(e)) => {
+                return Err(format!("cannot lock {}: {e}", lock_path.display()));
+            }
+        }
+    }
+    if !lock_file_still_linked(&file, &lock_path)? {
+        return Err(format!(
+            "{} was replaced while cleanup waited for it; nothing was changed",
+            lock_path.display()
+        ));
+    }
+    Ok(Some(file))
 }
 
 fn delete_data_folder(app_dir: &Path, hooks: &dyn UninstallHooks, report: &mut UninstallReport) {
