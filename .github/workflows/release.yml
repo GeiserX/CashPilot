@@ -577,10 +577,9 @@ jobs:
           export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes"
           # Publish the pinned tag first. A concurrent change on main can
           # refuse the fast-forward without changing the released files.
-          remote="git@github.com:${GITHUB_REPOSITORY}.git"
-          git push "$remote" "refs/tags/$TAG"
+          git push "git@github.com:${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
           tagged "$checkout"
-          if [ "$main" != "$build" ] && ! git push "$remote" "$main:refs/heads/main"; then
+          if [ "$main" != "$build" ] && ! git push "git@github.com:${GITHUB_REPOSITORY}.git" "$main:refs/heads/main"; then
             echo "::warning::Could not fast-forward main to $main. The post-release step will retry the pins for $TAG."
           fi
 

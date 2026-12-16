@@ -95,9 +95,8 @@ class TestTheOrder:
     def test_the_tag_is_pushed_before_main(self):
         run = _step("publish", name="Create and push tag")["run"]
         assert "--atomic" not in run
-        assert run.index('git push "$remote" "refs/tags/$TAG"') < run.index(
-            'git push "$remote" "$main:refs/heads/main"'
-        )
+        push = 'git push "git@github.com:${GITHUB_REPOSITORY}.git"'
+        assert run.index(f'{push} "refs/tags/$TAG"') < run.index(f'{push} "$main:refs/heads/main"')
 
     def test_the_old_post_tag_bump_still_backs_it_up(self):
         """When the main push is refused, the pins still reach main after the tag."""
