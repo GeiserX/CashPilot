@@ -89,7 +89,7 @@ pub fn resolve_app_dir_and_override_for(
     if let Some(chosen_raw) = explicit {
         // Resolve relative explicit paths once against the current working directory
         // so helper registrations (`--data-dir`) never depend on a service manager's cwd (#10).
-        let chosen = resolve_explicit_path(&chosen_raw)?;
+        let chosen = resolve_explicit_path(&chosen_raw, os)?;
         // Check if `chosen` happens to equal the OS default; if not (or if default cannot be computed),
         // treat it as a custom data dir so registrations carry `--data-dir <chosen>`.
         let mut env_without_override = env.clone();
@@ -109,8 +109,11 @@ pub fn resolve_app_dir_and_override_for(
     Ok((default_dir, None))
 }
 
-fn resolve_explicit_path(p: &Path) -> Result<PathBuf, String> {
-    if is_absolute_any_os(p) {
+fn resolve_explicit_path(p: &Path, os: TargetOs) -> Result<PathBuf, String> {
+    // A rooted path is absolute for a Unix target even on a Windows host, where
+    // joining it to the working directory would prepend the current drive.
+    let rooted_for_unix = os != TargetOs::Windows && p.to_string_lossy().starts_with('/');
+    if rooted_for_unix || is_absolute_any_os(p) {
         return Ok(p.to_path_buf());
     }
     let cwd = std::env::current_dir()
@@ -129,12 +132,12 @@ pub fn resolve_app_dir_for(
     if let Some(dir) = cli_data_dir
         && !dir.to_string_lossy().trim().is_empty()
     {
-        return resolve_explicit_path(dir);
+        return resolve_explicit_path(dir, os);
     }
     if let Some(override_dir) = env.get(DATA_DIR_ENV)
         && !override_dir.trim().is_empty()
     {
-        return resolve_explicit_path(Path::new(override_dir));
+        return resolve_explicit_path(Path::new(override_dir), os);
     }
 
     match os {
