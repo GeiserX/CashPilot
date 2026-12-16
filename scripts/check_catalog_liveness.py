@@ -159,10 +159,27 @@ def check_url(client: httpx.Client, url: str) -> tuple[str, str]:
         return UNREACHABLE, type(exc).__name__
 
 
+def digest_only(ref: str) -> str:
+    """``repo:tag@sha256:x`` -> ``repo@sha256:x``; any other ref is returned as is.
+
+    Given both, ``docker manifest inspect`` also checks that the tag still points
+    at the digest, and fails with "manifest verification failed" once upstream
+    moves a floating tag. The pinned digest is what we deploy, so it is what we
+    check (#1436).
+    """
+    name, sep, digest = ref.partition("@")
+    if not sep:
+        return ref
+    if ":" in name.rsplit("/", 1)[-1]:
+        name = name.rsplit(":", 1)[0]
+    return f"{name}@{digest}"
+
+
 def check_image(image: str) -> tuple[str, str]:
     """Return (status, detail) for a Docker image reference."""
     if not image:
         return SKIPPED, "no image (not Docker-deployable)"
+    image = digest_only(image)
     try:
         proc = subprocess.run(  # noqa: S603
             ["docker", "manifest", "inspect", "--", image],  # noqa: S607
@@ -233,6 +250,7 @@ def published_platforms(image: str) -> tuple[str, set, str]:
 
 def published_manifests(image: str) -> tuple[str, dict, str]:
     """Map each published platform to every distinct immutable child digest."""
+    image = digest_only(image)
     try:
         proc = subprocess.run(  # noqa: S603
             ["docker", "manifest", "inspect", "-v", "--", image],  # noqa: S607

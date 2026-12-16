@@ -539,6 +539,51 @@ class TestPublishedPlatforms:
             assert liveness.published_platforms("repo/img")[0] == liveness.UNREACHABLE
 
 
+class TestDigestPinnedRefsAreInspectedByDigest:
+    """#1436: ``repo:tag@sha256:x`` makes docker verify the tag still points at x.
+
+    Upstream moving a floating tag (``g4-latest``) then fails the inspect with
+    "manifest verification failed" while ``repo@sha256:x`` is alive. Liveness
+    is about the pinned digest, so the tag must not reach docker.
+    """
+
+    PINNED = "bringyour/community-provider:g4-latest@sha256:" + "a" * 64
+    BY_DIGEST = "bringyour/community-provider@sha256:" + "a" * 64
+
+    def _capture(self, stdout=""):
+        seen = []
+
+        def _run(cmd, **_kw):
+            seen.append(cmd[-1])
+            return MagicMock(returncode=0, stdout=stdout, stderr="")
+
+        return seen, _run
+
+    def test_published_manifests_drops_the_tag(self):
+        seen, run = self._capture(_manifest("linux/amd64"))
+        with patch.object(subprocess, "run", side_effect=run):
+            assert liveness.published_manifests(self.PINNED)[0] == liveness.OK
+        assert seen == [self.BY_DIGEST]
+
+    def test_check_image_drops_the_tag(self):
+        seen, run = self._capture()
+        with patch.object(subprocess, "run", side_effect=run):
+            assert liveness.check_image(self.PINNED)[0] == liveness.OK
+        assert seen == [self.BY_DIGEST]
+
+    @pytest.mark.parametrize(
+        ("ref", "want"),
+        [
+            ("repo/img:1.2", "repo/img:1.2"),
+            ("repo/img", "repo/img"),
+            ("localhost:5000/img@sha256:" + "b" * 64, "localhost:5000/img@sha256:" + "b" * 64),
+            ("localhost:5000/img:v1@sha256:" + "b" * 64, "localhost:5000/img@sha256:" + "b" * 64),
+        ],
+    )
+    def test_only_a_digest_pinned_tag_is_dropped(self, ref, want):
+        assert liveness.digest_only(ref) == want
+
+
 class TestArmVariantsAreDirectional:
     """A v7 board runs v5 and v6 builds; a Pi Zero (v6) cannot run a v7 build."""
 
