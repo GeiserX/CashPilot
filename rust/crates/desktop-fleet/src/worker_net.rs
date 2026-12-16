@@ -150,11 +150,12 @@ pub fn machine_addrs() -> Vec<IfaceAddr> {
     ifaces
         .into_iter()
         .map(|iface| {
+            let up = iface.is_oper_up();
             let loopback = iface.is_loopback();
             let addr = unmap(iface.ip());
             IfaceAddr {
                 iface: iface.name,
-                up: true,
+                up,
                 loopback,
                 addr,
             }

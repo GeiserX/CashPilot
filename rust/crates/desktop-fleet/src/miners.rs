@@ -13,15 +13,21 @@ use cashpilot_desktop_app::BoxFuture;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::collections::HashSet;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 pub const MAX_MINER_DEVICES: usize = 64;
 const MAX_ENTRY_LEN: usize = 200;
 pub const MINER_READ_INTERVAL: Duration = Duration::from_secs(60);
+pub const MINER_READ_TIMEOUT: Duration = Duration::from_secs(3);
+pub const MINER_READ_BUDGET: Duration = Duration::from_secs(10);
+const MAX_MINER_REPLY_BYTES: usize = 262_144;
 
 const IPV6_METADATA: Ipv6Addr = Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254);
 
@@ -453,6 +459,279 @@ impl MinerReader {
                     _ = tokio::time::sleep(interval) => {}
                     _ = reader.wake.notified() => {}
                 }
+            }
+        })
+    }
+}
+
+/// Optional custom DNS resolver hook for [`NetworkMinerProbe`] (defaults to OS DNS).
+pub type MinerResolver =
+    Arc<dyn Fn(&str, u16) -> BoxFuture<'static, Result<Vec<IpAddr>, String>> + Send + Sync>;
+
+/// Production LAN miner probe implementing Go `internal/miners/read.go`:
+/// - Resolves every hostname (or parses IP literal) and verifies that **every** resolved IP
+///   passes [`miner_addr_allowed`] (preventing DNS rebinding to public/metadata IPs).
+/// - Connects directly to the checked IP (never re-resolving and never following redirects).
+/// - Caps every AxeOS HTTP and CGMiner TCP response at 256 KiB with a 3 s per-exchange timeout.
+pub struct NetworkMinerProbe {
+    http: reqwest::Client,
+    resolver: Option<MinerResolver>,
+}
+
+impl NetworkMinerProbe {
+    pub fn new() -> Result<Self, String> {
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(MINER_READ_TIMEOUT)
+            .build()
+            .map_err(|e| format!("failed to build miner HTTP client: {e}"))?;
+        Ok(Self {
+            http,
+            resolver: None,
+        })
+    }
+
+    pub fn with_resolver(mut self, resolver: MinerResolver) -> Self {
+        self.resolver = Some(resolver);
+        self
+    }
+
+    /// Resolve `host` and verify that EVERY returned IP is allowed by [`miner_addr_allowed`].
+    pub async fn resolve_checked(&self, host: &str, port: u16) -> Result<Vec<IpAddr>, String> {
+        let raw_ips: Vec<IpAddr> = if let Ok(ip) = host.parse::<IpAddr>() {
+            vec![ip]
+        } else if let Some(ref custom) = self.resolver {
+            tokio::time::timeout(MINER_READ_TIMEOUT, custom(host, port))
+                .await
+                .map_err(|_| "timed out".to_owned())??
+        } else {
+            let addrs =
+                tokio::time::timeout(MINER_READ_TIMEOUT, tokio::net::lookup_host((host, port)))
+                    .await
+                    .map_err(|_| "timed out".to_owned())?
+                    .map_err(|_| "unreachable".to_owned())?;
+            addrs.map(|s| s.ip()).collect()
+        };
+
+        if raw_ips.is_empty() {
+            return Err("unreachable".to_owned());
+        }
+        let mut out = Vec::new();
+        for ip in raw_ips {
+            let unmapped = match ip {
+                IpAddr::V6(v6) => v6
+                    .to_ipv4_mapped()
+                    .map(IpAddr::V4)
+                    .unwrap_or(IpAddr::V6(v6)),
+                IpAddr::V4(v4) => IpAddr::V4(v4),
+            };
+            if !miner_addr_allowed(unmapped) {
+                return Err("address not allowed".to_owned());
+            }
+            if !out.contains(&unmapped) {
+                out.push(unmapped);
+            }
+        }
+        Ok(out)
+    }
+
+    async fn read_axeos(&self, ip: IpAddr, port: u16) -> Result<MinerDevice, String> {
+        let host = match ip {
+            IpAddr::V4(v4) => format!("{v4}:{port}"),
+            IpAddr::V6(v6) => format!("[{v6}]:{port}"),
+        };
+        let url = format!("http://{host}/api/system/info");
+        let resp = self
+            .http
+            .get(&url)
+            .header("Accept-Encoding", "identity")
+            .send()
+            .await
+            .map_err(|e| {
+                if e.is_timeout() {
+                    "timed out".to_owned()
+                } else {
+                    "unreachable".to_owned()
+                }
+            })?;
+        let status = resp.status().as_u16();
+        if status == 401 {
+            return Err("refused (401)".to_owned());
+        }
+        if status != 200 {
+            return Err(format!("HTTP {status}"));
+        }
+        let body = resp.bytes().await.map_err(|_| "unreachable".to_owned())?;
+        if body.len() > MAX_MINER_REPLY_BYTES {
+            return Err("too large".to_owned());
+        }
+        let val: Value = serde_json::from_slice(&body).map_err(|_| "invalid JSON".to_owned())?;
+        Ok(parse_axeos_device(&val))
+    }
+
+    async fn read_cgminer(&self, ip: IpAddr, port: u16) -> Result<MinerDevice, String> {
+        let summary = cgminer_exchange(ip, port, b"{\"command\":\"summary\"}").await?;
+        let _pools = cgminer_exchange(ip, port, b"{\"command\":\"pools\"}")
+            .await
+            .ok();
+        Ok(parse_cgminer_device(&summary))
+    }
+
+    async fn read_target(&self, target: &MinerTarget) -> (Option<IpAddr>, MinerDevice) {
+        let mut dev = MinerDevice {
+            url: target.url.clone(),
+            protocol: target.protocol.clone(),
+            ..MinerDevice::default()
+        };
+        let ips = match self.resolve_checked(&target.host, target.port).await {
+            Ok(ips) => ips,
+            Err(err) => {
+                dev.error = err;
+                return (None, dev);
+            }
+        };
+        let mut last_err = "unreachable".to_owned();
+        for ip in ips {
+            let res = if target.protocol == "axeos" {
+                self.read_axeos(ip, target.port).await
+            } else {
+                self.read_cgminer(ip, target.port).await
+            };
+            match res {
+                Ok(mut parsed) => {
+                    parsed.url = target.url.clone();
+                    parsed.protocol = target.protocol.clone();
+                    parsed.online = true;
+                    return (Some(ip), parsed);
+                }
+                Err(err) => {
+                    last_err = err;
+                }
+            }
+        }
+        dev.error = last_err;
+        (None, dev)
+    }
+}
+
+async fn cgminer_exchange(ip: IpAddr, port: u16, req: &[u8]) -> Result<Value, String> {
+    let sock = SocketAddr::new(ip, port);
+    let mut stream = tokio::time::timeout(MINER_READ_TIMEOUT, TcpStream::connect(sock))
+        .await
+        .map_err(|_| "timed out".to_owned())?
+        .map_err(|_| "unreachable".to_owned())?;
+    tokio::time::timeout(MINER_READ_TIMEOUT, stream.write_all(req))
+        .await
+        .map_err(|_| "timed out".to_owned())?
+        .map_err(|_| "unreachable".to_owned())?;
+
+    let mut body = Vec::with_capacity(4096);
+    let mut chunk = [0u8; 4096];
+    loop {
+        let n = tokio::time::timeout(MINER_READ_TIMEOUT, stream.read(&mut chunk))
+            .await
+            .map_err(|_| "timed out".to_owned())?
+            .map_err(|_| "unreachable".to_owned())?;
+        if n == 0 {
+            break;
+        }
+        if let Some(pos) = chunk[..n].iter().position(|&b| b == 0) {
+            body.extend_from_slice(&chunk[..pos]);
+            break;
+        }
+        body.extend_from_slice(&chunk[..n]);
+        if body.len() > MAX_MINER_REPLY_BYTES {
+            return Err("too large".to_owned());
+        }
+    }
+    if body.len() > MAX_MINER_REPLY_BYTES {
+        return Err("too large".to_owned());
+    }
+    serde_json::from_slice(&body).map_err(|_| "invalid JSON".to_owned())
+}
+
+fn parse_axeos_device(val: &Value) -> MinerDevice {
+    MinerDevice {
+        model: val
+            .get("ASICModel")
+            .or_else(|| val.get("hostname"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_owned(),
+        hashrate_ghs: val.get("hashRate").and_then(|v| v.as_f64()),
+        power_watts: val.get("power").and_then(|v| v.as_f64()),
+        temp_c: val.get("temp").and_then(|v| v.as_f64()),
+        ..MinerDevice::default()
+    }
+}
+
+fn parse_cgminer_device(val: &Value) -> MinerDevice {
+    let summary = val
+        .get("SUMMARY")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first());
+    let hashrate_ghs = summary.and_then(|s| {
+        s.get("GHS 5s")
+            .or_else(|| s.get("GHS av"))
+            .and_then(|v| v.as_f64())
+            .or_else(|| {
+                s.get("MHS 5s")
+                    .or_else(|| s.get("MHS av"))
+                    .and_then(|v| v.as_f64())
+                    .map(|mhs| mhs / 1000.0)
+            })
+    });
+    MinerDevice {
+        hashrate_ghs,
+        ..MinerDevice::default()
+    }
+}
+
+impl MinerProbe for NetworkMinerProbe {
+    fn read_all<'a>(
+        &'a self,
+        targets: &'a [MinerTarget],
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, MinerSnapshot> {
+        Box::pin(async move {
+            let mut seen: HashSet<(String, IpAddr, u16)> = HashSet::new();
+            let mut devices = Vec::with_capacity(targets.len());
+            for target in targets {
+                if cancel.is_cancelled() {
+                    break;
+                }
+                let (ip_opt, dev) = tokio::select! {
+                    _ = cancel.cancelled() => break,
+                    res = tokio::time::timeout(MINER_READ_BUDGET, self.read_target(target)) => {
+                        match res {
+                            Ok(pair) => pair,
+                            Err(_) => (
+                                None,
+                                MinerDevice {
+                                    url: target.url.clone(),
+                                    protocol: target.protocol.clone(),
+                                    error: "timed out".to_owned(),
+                                    ..MinerDevice::default()
+                                },
+                            ),
+                        }
+                    }
+                };
+                if dev.online
+                    && let Some(ip) = ip_opt
+                {
+                    let key = (target.protocol.clone(), ip, target.port);
+                    if !seen.insert(key) {
+                        continue;
+                    }
+                }
+                devices.push(dev);
+            }
+            MinerSnapshot {
+                read_at: Some(Utc::now().to_rfc3339()),
+                devices,
+                errors: Vec::new(),
             }
         })
     }

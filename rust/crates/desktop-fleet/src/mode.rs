@@ -9,7 +9,6 @@
 //!   removes Windows firewall rule if needed)
 //! - Implements B19a's [`cashpilot_desktop_app::PairingEnroller`] via [`DesktopPairingEnroller`].
 
-use crate::pairing::write_private_atomic;
 use crate::pairing::{MODE_FOLLOWER, MODE_LEAD, PairingStore, PairingStoreError};
 use crate::protocol::{
     FailureExplanation, HeartbeatPayload, HeartbeatSystemInfo, TransportError, UpstreamTransport,
@@ -21,6 +20,7 @@ use cashpilot_desktop_app::{
     validate_server_url,
 };
 use cashpilot_desktop_firewall::ServerCommandsFirewall;
+use cashpilot_desktop_firewall::fs_atomic::write_private_atomic;
 use cashpilot_desktop_runtime::config::{
     CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, Pairing, PairingCredential,
 };
@@ -325,6 +325,7 @@ pub async fn enrol_pairing(
         client_id: client_id.to_owned(),
         new_client_id: None,
         containers: Vec::new(),
+        apps: Vec::new(),
         system_info: HeartbeatSystemInfo {
             os: std::env::consts::OS.to_owned(),
             arch: std::env::consts::ARCH.to_owned(),

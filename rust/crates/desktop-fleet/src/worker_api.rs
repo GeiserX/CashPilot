@@ -17,25 +17,36 @@
 //!   per-worker key present (503), constant-time `Bearer <worker_key>` (401).
 
 use crate::hub::FleetRateLimiter;
-use crate::pairing::write_private_atomic;
-use crate::worker_net::source_allowed;
+use crate::worker_net::{listen_addrs, machine_addrs, pick_url_addr, source_allowed};
 use axum::body::Bytes;
-use axum::extract::{ConnectInfo, Path, Query, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use cashpilot_desktop_app::BoxFuture;
+use cashpilot_desktop_firewall::fs_atomic::write_private_atomic;
 use chrono::Utc;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path as StdPath, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use subtle::ConstantTimeEq;
+use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
+
+fn null_to_default<'de, D, T>(de: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(de)?.unwrap_or_default())
+}
 
 pub const NO_CONTAINER: &str = "none";
 pub const MAX_INSTANCES: i32 = 32;
@@ -281,6 +292,7 @@ pub struct WorkerApiState {
     pub data_dir: PathBuf,
     pub limiter: FleetRateLimiter,
     /// Optional override for tests (when `ConnectInfo` is not injected by a TCP socket).
+    #[cfg(any(test, feature = "fakes"))]
     pub test_remote_addr: Option<String>,
 }
 
@@ -290,29 +302,56 @@ impl WorkerApiState {
             backend,
             data_dir: data_dir.into(),
             limiter: FleetRateLimiter::new(120, Duration::from_secs(60)),
+            #[cfg(any(test, feature = "fakes"))]
             test_remote_addr: None,
         }
     }
 
+    #[cfg(any(test, feature = "fakes"))]
     pub fn with_test_remote_addr(mut self, addr: impl Into<String>) -> Self {
         self.test_remote_addr = Some(addr.into());
         self
     }
 
-    fn remote_addr(&self, extensions: &axum::http::Extensions) -> String {
+    /// Resolve the client's socket address. Fails closed (`None` -> 403) when
+    /// `ConnectInfo<SocketAddr>` is absent in production.
+    fn remote_addr(&self, extensions: &axum::http::Extensions) -> Option<String> {
         if let Some(ci) = extensions.get::<ConnectInfo<SocketAddr>>() {
-            return ci.0.to_string();
+            return Some(ci.0.to_string());
         }
-        self.test_remote_addr
-            .clone()
-            .unwrap_or_else(|| "192.168.1.10:50000".to_owned())
+        #[cfg(any(test, feature = "fakes"))]
+        {
+            return self.test_remote_addr.clone();
+        }
+        #[cfg(not(any(test, feature = "fakes")))]
+        {
+            None
+        }
     }
 }
 
+/// Middleware that enforces the worker API guard (private source, rate limit, wanted,
+/// key present, constant-time bearer match) BEFORE Axum extracts any request body.
+async fn worker_api_guard_middleware(
+    State(state): State<Arc<WorkerApiState>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if let Err(resp) = guard_check(&state, req.extensions(), req.headers()) {
+        return resp;
+    }
+    next.run(req).await
+}
+
+async fn handle_not_found() -> Response {
+    detail_resp(StatusCode::NOT_FOUND, json!("Not Found"))
+}
+
 /// Assemble the 9-route worker API Axum [`Router`] (F15–F23).
+///
+/// Guard middleware runs before any body extractor, and body size is capped at 1 MiB.
 pub fn worker_api_router(state: Arc<WorkerApiState>) -> Router {
-    Router::new()
-        .route("/api/health", get(handle_health))
+    let guarded = Router::new()
         .route("/api/status", get(handle_status))
         .route("/api/containers", get(handle_containers))
         .route("/api/containers/{slug}/deploy", post(handle_deploy))
@@ -320,9 +359,21 @@ pub fn worker_api_router(state: Arc<WorkerApiState>) -> Router {
             "/api/containers/{slug}/deploy-checked",
             get(handle_deploy_target).post(handle_deploy_checked),
         )
-        .route("/api/containers/{slug}/logs", get(handle_logs))
+        .route(
+            "/api/containers/{slug}/logs",
+            get(handle_logs).post(handle_not_found),
+        )
         .route("/api/containers/{slug}/{action}", post(handle_action))
         .route("/api/containers/{slug}", delete(handle_remove))
+        .layer(middleware::from_fn_with_state(
+            Arc::clone(&state),
+            worker_api_guard_middleware,
+        ));
+
+    Router::new()
+        .route("/api/health", get(handle_health))
+        .merge(guarded)
+        .layer(DefaultBodyLimit::max(MAX_BODY_LIMIT))
         .with_state(state)
 }
 
@@ -335,7 +386,12 @@ fn guard_check(
     extensions: &axum::http::Extensions,
     headers: &HeaderMap,
 ) -> Result<(), Response> {
-    let remote = state.remote_addr(extensions);
+    let Some(remote) = state.remote_addr(extensions) else {
+        return Err(detail_resp(
+            StatusCode::FORBIDDEN,
+            json!("Requests are accepted from private networks and Tailscale only"),
+        ));
+    };
     if !source_allowed(&remote) {
         return Err(detail_resp(
             StatusCode::FORBIDDEN,
@@ -380,7 +436,12 @@ async fn handle_health(
     State(state): State<Arc<WorkerApiState>>,
     extensions: axum::http::Extensions,
 ) -> Response {
-    let remote = state.remote_addr(&extensions);
+    let Some(remote) = state.remote_addr(&extensions) else {
+        return detail_resp(
+            StatusCode::FORBIDDEN,
+            json!("Requests are accepted from private networks and Tailscale only"),
+        );
+    };
     if !source_allowed(&remote) {
         return detail_resp(
             StatusCode::FORBIDDEN,
@@ -392,14 +453,7 @@ async fn handle_health(
 }
 
 /// F16: `GET /api/status`
-async fn handle_status(
-    State(state): State<Arc<WorkerApiState>>,
-    extensions: axum::http::Extensions,
-    headers: HeaderMap,
-) -> Response {
-    if let Err(resp) = guard_check(&state, &extensions, &headers) {
-        return resp;
-    }
+async fn handle_status(State(state): State<Arc<WorkerApiState>>) -> Response {
     let list = state.backend.list_containers().await.unwrap_or_default();
     let running = list.iter().filter(|c| c.status == "running").count();
     (
@@ -418,14 +472,7 @@ async fn handle_status(
 }
 
 /// F17: `GET /api/containers`
-async fn handle_containers(
-    State(state): State<Arc<WorkerApiState>>,
-    extensions: axum::http::Extensions,
-    headers: HeaderMap,
-) -> Response {
-    if let Err(resp) = guard_check(&state, &extensions, &headers) {
-        return resp;
-    }
+async fn handle_containers(State(state): State<Arc<WorkerApiState>>) -> Response {
     match state.backend.list_containers().await {
         Ok(list) => (StatusCode::OK, Json(list)).into_response(),
         Err(e) => detail_resp(StatusCode::SERVICE_UNAVAILABLE, json!(one_line(&e))),
@@ -434,11 +481,11 @@ async fn handle_containers(
 
 #[derive(Debug, Default, Deserialize)]
 struct WorkerDeploySpec {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     image: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     env: BTreeMap<String, String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     instance: i32,
 }
 
@@ -446,19 +493,8 @@ struct WorkerDeploySpec {
 async fn handle_deploy(
     State(state): State<Arc<WorkerApiState>>,
     Path(slug): Path<String>,
-    extensions: axum::http::Extensions,
-    headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Err(resp) = guard_check(&state, &extensions, &headers) {
-        return resp;
-    }
-    if body.len() > MAX_BODY_LIMIT {
-        return detail_resp(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            json!("Deploy request body too large"),
-        );
-    }
     let spec: WorkerDeploySpec = match serde_json::from_slice(&body) {
         Ok(s) => s,
         Err(_) => {
@@ -474,7 +510,7 @@ async fn handle_deploy(
         return detail_resp(
             StatusCode::FORBIDDEN,
             json!(format!(
-                "{} manages a wallet. Open CashPilotClub Desktop on that computer to deploy it. Nothing was deployed",
+                "{} keeps its wallet seed phrase in a file on the machine that runs it. Open CashPilotClub Desktop on that computer to deploy it. Nothing was deployed",
                 entry.name
             )),
         );
@@ -520,12 +556,7 @@ async fn handle_deploy_target(
     State(state): State<Arc<WorkerApiState>>,
     Path(slug): Path<String>,
     Query(q): Query<InstanceQuery>,
-    extensions: axum::http::Extensions,
-    headers: HeaderMap,
 ) -> Response {
-    if let Err(resp) = guard_check(&state, &extensions, &headers) {
-        return resp;
-    }
     let n = match parse_instance(q.instance.as_deref()) {
         Ok(v) => v,
         Err(e) => return detail_resp(StatusCode::BAD_REQUEST, json!(e)),
@@ -576,19 +607,8 @@ async fn handle_deploy_target(
 async fn handle_deploy_checked(
     State(state): State<Arc<WorkerApiState>>,
     Path(slug): Path<String>,
-    extensions: axum::http::Extensions,
-    headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Err(resp) = guard_check(&state, &extensions, &headers) {
-        return resp;
-    }
-    if body.len() > MAX_BODY_LIMIT {
-        return detail_resp(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            json!("Deploy request body too large"),
-        );
-    }
     let fields: serde_json::Map<String, Value> = match serde_json::from_slice(&body) {
         Ok(Value::Object(map)) => map,
         _ => {
@@ -640,7 +660,7 @@ async fn handle_deploy_checked(
         return detail_resp(
             StatusCode::FORBIDDEN,
             json!(format!(
-                "{} manages a wallet. Open CashPilotClub Desktop on that computer to deploy it. Nothing was deployed",
+                "{} keeps its wallet seed phrase in a file on the machine that runs it. Open CashPilotClub Desktop on that computer to deploy it. Nothing was deployed",
                 entry.name
             )),
         );
@@ -761,12 +781,7 @@ async fn handle_action(
     State(state): State<Arc<WorkerApiState>>,
     Path((slug, action)): Path<(String, String)>,
     Query(q): Query<InstanceQuery>,
-    extensions: axum::http::Extensions,
-    headers: HeaderMap,
 ) -> Response {
-    if let Err(resp) = guard_check(&state, &extensions, &headers) {
-        return resp;
-    }
     let done = match action.as_str() {
         "stop" => "stopped",
         "start" => "started",
@@ -833,12 +848,7 @@ async fn handle_remove(
     State(state): State<Arc<WorkerApiState>>,
     Path(slug): Path<String>,
     Query(q): Query<RemoveQuery>,
-    extensions: axum::http::Extensions,
-    headers: HeaderMap,
 ) -> Response {
-    if let Err(resp) = guard_check(&state, &extensions, &headers) {
-        return resp;
-    }
     if q.allow_delete_critical.as_deref() == Some("true") {
         let msg = "Deleting data that cannot be recovered is done on this computer, not from your CashPilotClub. Nothing was removed.";
         record_last_command(&state.data_dir, "remove", &slug, false, msg);
@@ -918,12 +928,7 @@ async fn handle_logs(
     State(state): State<Arc<WorkerApiState>>,
     Path(slug): Path<String>,
     Query(q): Query<LogsQuery>,
-    extensions: axum::http::Extensions,
-    headers: HeaderMap,
 ) -> Response {
-    if let Err(resp) = guard_check(&state, &extensions, &headers) {
-        return resp;
-    }
     let n = match parse_instance(q.instance.as_deref()) {
         Ok(v) => v,
         Err(e) => return detail_resp(StatusCode::BAD_REQUEST, json!(e)),
@@ -955,5 +960,173 @@ fn one_line(s: &str) -> String {
         out
     } else {
         collapsed
+    }
+}
+
+/// Format an IP + port as `http://ip:port` (bracketing IPv6 addresses).
+pub fn format_worker_api_url(ip: IpAddr, port: u16) -> String {
+    match ip {
+        IpAddr::V4(v4) => format!("http://{v4}:{port}"),
+        IpAddr::V6(v6) => format!("http://[{v6}]:{port}"),
+    }
+}
+
+/// Probe `GET http://{addr}/api/health` to check whether another CashPilot Desktop
+/// process is already serving the worker API with the same key identity digest
+/// (matches Go `otherProcessServes`).
+pub async fn other_process_serves(addr: SocketAddr, expected_worker_key: &str) -> bool {
+    let expected = worker_api_identity(expected_worker_key);
+    if expected.is_empty() {
+        return false;
+    }
+    let Ok(client) = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(2))
+        .build()
+    else {
+        return false;
+    };
+    let url = format!(
+        "{}/api/health",
+        format_worker_api_url(addr.ip(), addr.port())
+    );
+    let Ok(resp) = client.get(&url).send().await else {
+        return false;
+    };
+    if !resp.status().is_success() {
+        return false;
+    }
+    let Ok(val) = resp.json::<Value>().await else {
+        return false;
+    };
+    val.get("id")
+        .and_then(|v| v.as_str())
+        .is_some_and(|id| id == expected)
+}
+
+struct ActiveBinding {
+    addr: IpAddr,
+    cancel: CancellationToken,
+    handle: tokio::task::JoinHandle<()>,
+}
+
+/// Production listener manager for the server-commands worker API (F08, matches Go
+/// `syncWorkerAPI`, `listenWorkerAPI`, and `workerAPIURL`).
+///
+/// - Binds ONLY on private/Tailscale addresses returned by [`listen_addrs`] (never `0.0.0.0`).
+/// - Refuses to bind on Windows unless `firewall_ready` is `true`.
+/// - Serves [`worker_api_router`] with `into_make_service_with_connect_info::<SocketAddr>()`
+///   so the fail-closed source guard receives the real peer IP.
+pub struct WorkerApiListener {
+    port: u16,
+    bindings: Vec<ActiveBinding>,
+}
+
+impl WorkerApiListener {
+    pub fn new(port: u16) -> Self {
+        Self {
+            port,
+            bindings: Vec::new(),
+        }
+    }
+
+    /// Currently bound private IP addresses.
+    pub fn bound_addrs(&self) -> Vec<IpAddr> {
+        self.bindings.iter().map(|b| b.addr).collect()
+    }
+
+    /// Best URL to advertise in heartbeats, preferring the route to `to_server`.
+    pub fn worker_api_url(&self, to_server: Option<IpAddr>) -> Option<String> {
+        let addrs = self.bound_addrs();
+        pick_url_addr(&addrs, to_server).map(|ip| format_worker_api_url(ip, self.port))
+    }
+
+    /// Stop all active listeners.
+    pub fn stop(&mut self) {
+        for b in self.bindings.drain(..) {
+            b.cancel.cancel();
+            b.handle.abort();
+        }
+    }
+
+    /// Synchronize active listeners with the desired state (`wanted`, `firewall_ready`)
+    /// and the current machine's private interfaces (matches Go `syncWorkerAPI`).
+    pub async fn sync(
+        &mut self,
+        wanted: bool,
+        firewall_ready: bool,
+        state: Arc<WorkerApiState>,
+    ) -> Result<Vec<IpAddr>, String> {
+        let should_listen = wanted && (!cfg!(target_os = "windows") || firewall_ready);
+        if !should_listen {
+            self.stop();
+            return Ok(Vec::new());
+        }
+        let desired = listen_addrs(&machine_addrs());
+        self.sync_addrs(&desired, state).await
+    }
+
+    /// Bind exactly the private addresses in `desired` (testable with explicit addresses).
+    pub async fn sync_addrs(
+        &mut self,
+        desired: &[IpAddr],
+        state: Arc<WorkerApiState>,
+    ) -> Result<Vec<IpAddr>, String> {
+        // Stop any binding no longer in desired.
+        let mut keep = Vec::new();
+        for b in self.bindings.drain(..) {
+            if desired.contains(&b.addr) {
+                keep.push(b);
+            } else {
+                b.cancel.cancel();
+                b.handle.abort();
+            }
+        }
+        self.bindings = keep;
+
+        let mut last_err = None;
+        for &ip in desired {
+            if self.bindings.iter().any(|b| b.addr == ip) {
+                continue;
+            }
+            let sock = SocketAddr::new(ip, self.port);
+            match TcpListener::bind(sock).await {
+                Ok(listener) => {
+                    let cancel = CancellationToken::new();
+                    let stop_tok = cancel.clone();
+                    let router = worker_api_router(Arc::clone(&state));
+                    let handle = tokio::spawn(async move {
+                        let _ = axum::serve(
+                            listener,
+                            router.into_make_service_with_connect_info::<SocketAddr>(),
+                        )
+                        .with_graceful_shutdown(async move {
+                            stop_tok.cancelled().await;
+                        })
+                        .await;
+                    });
+                    self.bindings.push(ActiveBinding {
+                        addr: ip,
+                        cancel,
+                        handle,
+                    });
+                }
+                Err(e) => {
+                    last_err = Some(format!("failed to bind {sock}: {e}"));
+                }
+            }
+        }
+        if self.bindings.is_empty()
+            && let Some(err) = last_err
+        {
+            return Err(err);
+        }
+        Ok(self.bound_addrs())
+    }
+}
+
+impl Drop for WorkerApiListener {
+    fn drop(&mut self) {
+        self.stop();
     }
 }

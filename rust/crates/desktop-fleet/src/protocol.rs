@@ -8,18 +8,15 @@
 //! [`FakeUpstreamTransport`] for tests. Wiring B17e's mTLS / pinned-cert client later
 //! replaces only the transport implementation.
 
-use crate::pairing::write_private_atomic;
 use base64::Engine;
-use cashpilot_desktop_app::{BoxFuture, Keychain, validate_server_url};
-use cashpilot_desktop_runtime::config::{CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig};
+use cashpilot_desktop_app::{BoxFuture, Keychain, KeychainBackendAdapter, validate_server_url};
 use cashpilot_desktop_runtime::keychain::{
-    ACCOUNT_FLEET_KEY, FALLBACK_FLEET_KEY, KEYRING_SERVICE, Secret,
+    ACCOUNT_FLEET_KEY, FALLBACK_FLEET_KEY, Secret, read_secret, write_secret,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
 use std::fmt;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::path::Path;
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -66,6 +63,8 @@ pub struct HeartbeatPayload {
     pub new_client_id: Option<String>,
     #[serde(default)]
     pub containers: Vec<HeartbeatContainer>,
+    #[serde(default)]
+    pub apps: Vec<Value>,
     #[serde(default)]
     pub system_info: HeartbeatSystemInfo,
 }
@@ -129,17 +128,25 @@ pub struct HeartbeatSystemInfo {
     #[serde(default)]
     pub device_type: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub version: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub egress_ip: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub containers_listed: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxied: Option<Vec<HeartbeatProxied>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_grants: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earner_secrets: Option<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub miners: Option<Value>,
 }
 
 /// Server reply to `POST /api/workers/heartbeat`. Custom `Debug` redacts `worker_key`.
-#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Deserialize)]
 pub struct HeartbeatResponse {
     #[serde(default)]
     pub status: String,
@@ -652,55 +659,34 @@ fn explain_status(code: u16, body: &str, is_json: bool, name: &str) -> FailureEx
     }
 }
 
-/// **F31**: Ensure a fleet API key exists for this Desktop's hub, reusing an existing
-/// keychain/fallback key or migrating a legacy `config.json` `fleetApiKey`, or minting a
-/// fresh 32-byte `base64url` token. Strips any legacy plaintext key from `config.json`.
+/// **F31**: Ensure a fleet API key exists for this Desktop's hub, delegating to
+/// `cashpilot_desktop_runtime::keychain::{read_secret, write_secret}` via B19a's
+/// [`KeychainBackendAdapter`] (matching `desktop-app/src/app.rs::ensure_fleet_api_key`).
+///
+/// Refuses with an error when the OS keychain is locked or unavailable (`LockedOrDenied` /
+/// `NoLogonSession` 1312) — NEVER mints a replacement key when the keychain cannot be read,
+/// never mutates existing fallback files on read, and never touches legacy 1.x `fleetApiKey`
+/// markers (handled by `detect_desktop_1x`).
 pub fn ensure_fleet_api_key(app_dir: &Path, keychain: &dyn Keychain) -> Result<Secret, String> {
     fs::create_dir_all(app_dir).map_err(|e| format!("create app_dir: {e}"))?;
-    let fallback = app_dir.join(FALLBACK_FLEET_KEY);
-
-    // 1. Try keychain, then fallback file.
-    if let Ok(secret) = keychain.get(KEYRING_SERVICE, ACCOUNT_FLEET_KEY)
-        && !secret.expose().trim().is_empty()
+    let adapter = KeychainBackendAdapter(keychain);
+    if let Some(secret) = read_secret(&adapter, app_dir, ACCOUNT_FLEET_KEY, FALLBACK_FLEET_KEY)
+        .map_err(|e| e.to_string())?
     {
-        strip_legacy_fleet_key_from_config(app_dir)?;
-        return Ok(Secret::new(secret.expose().trim().to_owned()));
-    }
-    if let Ok(raw) = fs::read_to_string(&fallback)
-        && !raw.trim().is_empty()
-    {
-        let secret = Secret::new(raw.trim().to_owned());
-        if keychain
-            .set(KEYRING_SERVICE, ACCOUNT_FLEET_KEY, &secret)
-            .is_ok()
-        {
-            let _ = fs::remove_file(&fallback);
+        let val = secret.expose().trim().to_owned();
+        if !val.is_empty() {
+            return Ok(Secret::new(val));
         }
-        strip_legacy_fleet_key_from_config(app_dir)?;
-        return Ok(secret);
     }
-
-    // 2. Check legacy plaintext `fleetApiKey` in config.json, else mint a fresh 32-byte key.
-    let legacy = read_legacy_fleet_key(app_dir);
-    let key = match legacy {
-        Some(k) if !k.is_empty() => k,
-        _ => mint_fleet_key()?,
-    };
+    let key = mint_fleet_key()?;
     let secret = Secret::new(key);
-
-    // 3. Persist to keychain, falling back to private file.
-    if keychain
-        .set(KEYRING_SERVICE, ACCOUNT_FLEET_KEY, &secret)
-        .is_ok()
-    {
-        let _ = fs::remove_file(&fallback);
-    } else {
-        write_private_atomic(&fallback, secret.expose().as_bytes())
-            .map_err(|e| format!("write fleet key fallback: {e}"))?;
-    }
-
-    // 4. Strip legacy plaintext key from config.json.
-    strip_legacy_fleet_key_from_config(app_dir)?;
+    write_secret(
+        &adapter,
+        app_dir,
+        ACCOUNT_FLEET_KEY,
+        FALLBACK_FLEET_KEY,
+        &secret,
+    )?;
     Ok(secret)
 }
 
@@ -709,45 +695,6 @@ pub fn mint_fleet_key() -> Result<String, String> {
     let mut raw = [0u8; 32];
     getrandom::fill(&mut raw).map_err(|e| format!("generate fleet key: {e}"))?;
     Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw))
-}
-
-fn read_legacy_fleet_key(app_dir: &Path) -> Option<String> {
-    let raw = fs::read_to_string(app_dir.join(CONFIG_FILE)).ok()?;
-    let cfg: DesktopConfig = serde_json::from_str(&raw).ok()?;
-    let k = cfg.raw_fleet_api_key.trim();
-    if k.is_empty() {
-        None
-    } else {
-        Some(k.to_owned())
-    }
-}
-
-fn strip_legacy_fleet_key_from_config(app_dir: &Path) -> Result<(), String> {
-    let cfg_path = app_dir.join(CONFIG_FILE);
-    if !cfg_path.exists() {
-        return Ok(());
-    }
-    let lock = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(app_dir.join(CONFIG_LOCK_FILE))
-        .map_err(|e| format!("open config lock: {e}"))?;
-    lock.lock().map_err(|e| format!("lock config: {e}"))?;
-    let res = (|| {
-        let raw = fs::read_to_string(&cfg_path).map_err(|e| format!("read config.json: {e}"))?;
-        let mut obj: BTreeMap<String, Value> =
-            serde_json::from_str(&raw).map_err(|e| format!("parse config.json: {e}"))?;
-        if obj.remove("fleetApiKey").is_some() {
-            let updated =
-                serde_json::to_vec_pretty(&obj).map_err(|e| format!("encode config.json: {e}"))?;
-            write_private_atomic(&cfg_path, &updated)
-                .map_err(|e| format!("write config.json: {e}"))?;
-        }
-        Ok(())
-    })();
-    let _ = lock.unlock();
-    res
 }
 
 /// Parse `fleet_exits` from a heartbeat response (matches Go `upstream.ParseFleetExits`).

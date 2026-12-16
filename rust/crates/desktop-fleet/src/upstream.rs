@@ -12,13 +12,17 @@
 //! - **F25**: `ConfigSyncRunner` periodically reloads `config.json` and restarts/stops the
 //!   upstream loop whenever `upstreamUrl` changes (keeping window and helper in step).
 
+use crate::miners::MinerSnapshot;
 use crate::mode::UpstreamHealthSnapshot;
 use crate::pairing::{PairingStore, PairingStoreError};
 use crate::protocol::{
-    FailureExplanation, HeartbeatPayload, HeartbeatSystemInfo, TransportError, UpstreamTransport,
-    auth_token, explain_error, parse_fleet_exits, server_host, takes_commands,
+    FailureExplanation, HeartbeatContainer, HeartbeatPayload, HeartbeatSystemInfo, TransportError,
+    UpstreamTransport, auth_token, explain_error, parse_fleet_exits, server_host, takes_commands,
 };
-use cashpilot_desktop_app::{BoxFuture, Keychain, SaveSettingsOutcome, UpstreamProvider};
+use crate::traffic::{ProxiedCopyInfo, apply_live_units};
+use cashpilot_desktop_app::{
+    BoxFuture, ContainerInfo, Keychain, SaveSettingsOutcome, UpstreamProvider,
+};
 use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_runtime::config::{CONFIG_FILE, DesktopConfig};
 use chrono::Utc;
@@ -48,6 +52,28 @@ pub struct UpstreamSharedState {
     pub health: UpstreamHealthSnapshot,
 }
 
+/// Live host and container metadata attached to each outbound heartbeat (M7: F24, F27, F29).
+#[derive(Debug, Clone, Default)]
+pub struct HeartbeatExtras {
+    /// Stored first-copy deployments used when live Docker units are unavailable.
+    pub stored_containers: Vec<HeartbeatContainer>,
+    /// Live Docker containers with traffic counters (`Some` runs `traffic::apply_live_units`
+    /// under `heartbeat.lock`).
+    pub live_containers: Option<Result<Vec<ContainerInfo>, String>>,
+    /// Live proxied copies with tunnel traffic counters.
+    pub live_proxied: Option<Result<Vec<ProxiedCopyInfo>, String>>,
+    /// This machine's public IPv4 egress address (empty when unknown).
+    pub egress_ip: String,
+    /// Release version string (empty on unstamped builds).
+    pub version: String,
+    /// GPU grants declared by this Desktop's catalog.
+    pub gpu_grants: Option<Value>,
+    /// Earner secret-delivery capability report.
+    pub earner_secrets: Option<Value>,
+    /// Latest LAN miner snapshot (`Some` sets `features: ["miner_read"]` + `miners`).
+    pub miners: Option<MinerSnapshot>,
+}
+
 /// Manages the upstream heartbeat loop (F24), config sync (F25), and implements B19a's
 /// [`UpstreamProvider`] trait.
 pub struct DesktopUpstreamManager {
@@ -58,6 +84,7 @@ pub struct DesktopUpstreamManager {
     state: Arc<Mutex<UpstreamSharedState>>,
     fleet_listen_addr: Arc<Mutex<Option<String>>>,
     command_url_fn: Arc<dyn Fn(&str) -> String + Send + Sync>,
+    extras_fn: Arc<dyn Fn() -> HeartbeatExtras + Send + Sync>,
     loop_handle: Mutex<Option<(CancellationToken, JoinHandle<()>)>>,
 }
 
@@ -76,12 +103,18 @@ impl DesktopUpstreamManager {
             state: Arc::new(Mutex::new(UpstreamSharedState::default())),
             fleet_listen_addr: Arc::new(Mutex::new(None)),
             command_url_fn: Arc::new(|_| String::new()),
+            extras_fn: Arc::new(HeartbeatExtras::default),
             loop_handle: Mutex::new(None),
         }
     }
 
     pub fn with_command_url_fn(mut self, f: Arc<dyn Fn(&str) -> String + Send + Sync>) -> Self {
         self.command_url_fn = f;
+        self
+    }
+
+    pub fn with_extras_fn(mut self, f: Arc<dyn Fn() -> HeartbeatExtras + Send + Sync>) -> Self {
+        self.extras_fn = f;
         self
     }
 
@@ -162,7 +195,15 @@ impl DesktopUpstreamManager {
             String::new()
         };
         let prev_takes_commands = self.state.lock().unwrap().takes_commands;
-        let payload = HeartbeatPayload {
+        let extras = (self.extras_fn)();
+        let (features, miners_val) = match extras.miners {
+            Some(snap) => (
+                vec!["miner_read".to_owned()],
+                serde_json::to_value(snap).ok(),
+            ),
+            None => (Vec::new(), None),
+        };
+        let mut payload = HeartbeatPayload {
             name: self.worker_name.clone(),
             url: if prev_takes_commands {
                 command_url.clone()
@@ -171,15 +212,32 @@ impl DesktopUpstreamManager {
             },
             client_id: hb_id.client_id,
             new_client_id: hb_id.new_client_id.clone(),
-            containers: Vec::new(),
+            containers: extras.stored_containers,
+            apps: Vec::new(),
             system_info: HeartbeatSystemInfo {
                 os: std::env::consts::OS.to_owned(),
                 arch: std::env::consts::ARCH.to_owned(),
                 hostname: self.worker_name.clone(),
                 device_type: "desktop".to_owned(),
-                ..HeartbeatSystemInfo::default()
+                version: extras.version,
+                egress_ip: extras.egress_ip,
+                containers_listed: None,
+                proxied: None,
+                gpu_grants: extras.gpu_grants,
+                earner_secrets: extras.earner_secrets,
+                features,
+                miners: miners_val,
             },
         };
+        let _turn = extras.live_containers.map(|list_res| {
+            apply_live_units(
+                &self.app_dir.join("heartbeat.lock"),
+                Duration::from_secs(2),
+                &mut payload,
+                list_res,
+                extras.live_proxied.unwrap_or_else(|| Ok(Vec::new())),
+            )
+        });
 
         // Re-check revision right before sending.
         match pairing_store.read_pairing() {

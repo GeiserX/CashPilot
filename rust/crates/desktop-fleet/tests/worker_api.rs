@@ -519,3 +519,113 @@ fn worker_net_private_and_interface_filtering() {
         "honeygain/honeygain:v2"
     ));
 }
+
+/// M1, m2, m3 & m6: Source guard fails closed when ConnectInfo is absent, rejects public
+/// and IPv4-mapped public IPs on EVERY worker API route, serves through a real TcpListener
+/// with ConnectInfo, accepts null fields in deploy body, and returns 404 on POST /logs.
+#[tokio::test]
+async fn m1_m3_m6_source_guard_fail_closed_every_route_and_real_tcp() {
+    let dir = TempDir::new().unwrap();
+    let backend = Arc::new(FakeWorkerBackend::new("guard-key-99"));
+    let auth = Some("Bearer guard-key-99");
+
+    let routes: &[(&str, &str)] = &[
+        ("GET", "/api/health"),
+        ("GET", "/api/status"),
+        ("GET", "/api/containers"),
+        ("POST", "/api/containers/honeygain/deploy"),
+        ("GET", "/api/containers/honeygain/deploy-checked"),
+        ("POST", "/api/containers/honeygain/deploy-checked"),
+        ("POST", "/api/containers/honeygain/stop"),
+        ("DELETE", "/api/containers/honeygain"),
+        ("GET", "/api/containers/honeygain/logs"),
+    ];
+
+    // 1. Missing ConnectInfo (no test_remote_addr) MUST fail closed with 403 on every route.
+    let no_ci_app = worker_api_router(Arc::new(WorkerApiState::new(backend.clone(), dir.path())));
+    for &(method, uri) in routes {
+        let (st, _) = call(&no_ci_app, method, uri, auth, None).await;
+        assert_eq!(
+            st,
+            StatusCode::FORBIDDEN,
+            "missing ConnectInfo must return 403 on {method} {uri}"
+        );
+    }
+
+    // 2. Public IP and IPv4-mapped public IP MUST fail with 403 on every route.
+    for remote in ["1.1.1.1:50000", "[::ffff:1.1.1.1]:50000"] {
+        let pub_app = worker_api_router(Arc::new(
+            WorkerApiState::new(backend.clone(), dir.path()).with_test_remote_addr(remote),
+        ));
+        for &(method, uri) in routes {
+            let (st, _) = call(&pub_app, method, uri, auth, None).await;
+            assert_eq!(
+                st,
+                StatusCode::FORBIDDEN,
+                "public source {remote} must return 403 on {method} {uri}"
+            );
+        }
+    }
+
+    // 3. Real TcpListener with ConnectInfo<SocketAddr>: loopback 127.0.0.1 is NOT in private LAN,
+    // so connecting over real TCP exercises the ConnectInfo extractor and returns 403.
+    let real_app = worker_api_router(Arc::new(WorkerApiState::new(backend.clone(), dir.path())));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let local_addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            real_app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await;
+    });
+    let resp = reqwest::Client::new()
+        .get(format!("http://{local_addr}/api/health"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 403);
+    server.abort();
+
+    // 4. m3: POST /api/containers/honeygain/logs -> 404 {"detail":"Not Found"}, and
+    // deploy accepts explicit null env/image, and wallet refusal uses Go's exact wording.
+    let lan_app = worker_api_router(Arc::new(
+        WorkerApiState::new(backend.clone(), dir.path()).with_test_remote_addr("192.168.1.5:4321"),
+    ));
+    let (st, body) = call(
+        &lan_app,
+        "POST",
+        "/api/containers/honeygain/logs",
+        auth,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    assert_eq!(body["detail"], "Not Found");
+
+    let (st, _) = call(
+        &lan_app,
+        "POST",
+        "/api/containers/honeygain/deploy",
+        auth,
+        Some(json!({ "image": "honeygain/honeygain:latest", "env": null })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    let (st, body) = call(
+        &lan_app,
+        "POST",
+        "/api/containers/wallet-coin/deploy",
+        auth,
+        Some(json!({ "image": "wallet/coin:1" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    assert!(
+        body["detail"]
+            .as_str()
+            .unwrap()
+            .contains("keeps its wallet seed phrase in a file on the machine that runs it")
+    );
+}

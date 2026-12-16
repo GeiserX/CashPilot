@@ -542,3 +542,117 @@ fn f29_heartbeat_traffic_counters_and_lock() {
     let third = acquire_heartbeat_turn(&lock_path, Duration::from_millis(50));
     assert!(third.acquired());
 }
+
+/// M7: Outbound heartbeat payload carries Go's full fields (apps, live containers with traffic
+/// counters via apply_live_units, egress_ip, version, gpu_grants, earner_secrets, miner_read
+/// feature and miners snapshot).
+#[tokio::test]
+async fn m7_heartbeat_payload_carries_live_containers_and_go_fields() {
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    let transport = Arc::new(FakeUpstreamTransport::default());
+    let ps = PairingStore::new(dir.path(), kc.as_ref());
+    ps.publish_pairing(
+        "",
+        "http://192.168.1.10:8080",
+        false,
+        PairingCredential {
+            revision: String::new(),
+            worker: "wk-m7".to_owned(),
+            enrolment: "enr-m7".to_owned(),
+        },
+    )
+    .unwrap();
+
+    let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc, transport.clone())
+        .with_extras_fn(Arc::new(|| cashpilot_desktop_fleet::HeartbeatExtras {
+            stored_containers: Vec::new(),
+            live_containers: Some(Ok(vec![ContainerInfo {
+                slug: "honeygain".to_owned(),
+                name: "cp-hg".to_owned(),
+                status: "running".to_owned(),
+                container_id: "a".repeat(64),
+                instance: 1,
+                net_rx_bytes: Some(4200),
+                net_tx_bytes: Some(8400),
+                ..ContainerInfo::default()
+            }])),
+            live_proxied: Some(Ok(Vec::new())),
+            egress_ip: "1.1.1.1".to_owned(),
+            version: "2.3.0".to_owned(),
+            gpu_grants: Some(
+                serde_json::json!({"salad": {"vendor": "nvidia", "count": 1, "rocm": false}}),
+            ),
+            earner_secrets: Some(serde_json::json!({"mode": "env"})),
+            miners: Some(MinerSnapshot {
+                read_at: Some("2026-12-16T12:00:00Z".to_owned()),
+                devices: vec![MinerDevice {
+                    url: "axeos://192.168.1.50".to_owned(),
+                    protocol: "axeos".to_owned(),
+                    online: true,
+                    ..MinerDevice::default()
+                }],
+                errors: Vec::new(),
+            }),
+        }));
+
+    let _ = mgr
+        .send_once("http://192.168.1.10:8080", CancellationToken::new())
+        .await;
+    let sent = transport.sent_payloads();
+    assert_eq!(sent.len(), 1);
+    let p = &sent[0];
+    assert!(p.apps.is_empty());
+    assert_eq!(p.containers.len(), 1);
+    assert_eq!(p.containers[0].slug, "honeygain");
+    assert_eq!(p.containers[0].container_id, "aaaaaaaaaaaa");
+    assert_eq!(p.containers[0].net_rx_bytes, Some(4200));
+    assert_eq!(p.system_info.containers_listed, Some(true));
+    assert_eq!(p.system_info.egress_ip, "1.1.1.1");
+    assert_eq!(p.system_info.version, "2.3.0");
+    assert!(p.system_info.gpu_grants.is_some());
+    assert!(p.system_info.earner_secrets.is_some());
+    assert_eq!(p.system_info.features, vec!["miner_read".to_owned()]);
+    assert!(p.system_info.miners.is_some());
+}
+
+/// M8: NetworkMinerProbe enforces the resolve-time SSRF guard on DNS names (rejecting public
+/// IPs and fd00:ec2::254 even if a DNS name was accepted by the syntax parser).
+#[tokio::test]
+async fn m8_network_miner_probe_enforces_resolved_dns_ssrf_guard() {
+    let probe_public = cashpilot_desktop_fleet::NetworkMinerProbe::new()
+        .unwrap()
+        .with_resolver(Arc::new(|_host, _port| {
+            Box::pin(async { Ok(vec!["1.1.1.1".parse().unwrap()]) })
+        }));
+    assert_eq!(
+        probe_public
+            .resolve_checked("evil.example", 80)
+            .await
+            .unwrap_err(),
+        "address not allowed"
+    );
+
+    let probe_metadata = cashpilot_desktop_fleet::NetworkMinerProbe::new()
+        .unwrap()
+        .with_resolver(Arc::new(|_host, _port| {
+            Box::pin(async { Ok(vec!["fd00:ec2::254".parse().unwrap()]) })
+        }));
+    assert_eq!(
+        probe_metadata
+            .resolve_checked("meta.local", 80)
+            .await
+            .unwrap_err(),
+        "address not allowed"
+    );
+
+    let probe_lan = cashpilot_desktop_fleet::NetworkMinerProbe::new()
+        .unwrap()
+        .with_resolver(Arc::new(|_host, _port| {
+            Box::pin(async { Ok(vec!["192.168.1.50".parse().unwrap()]) })
+        }));
+    assert_eq!(
+        probe_lan.resolve_checked("bitaxe.local", 80).await.unwrap(),
+        vec!["192.168.1.50".parse::<std::net::IpAddr>().unwrap()]
+    );
+}

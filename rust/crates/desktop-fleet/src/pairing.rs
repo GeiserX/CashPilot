@@ -13,38 +13,19 @@
 //! - Retires `server-commands-firewall.json` (writing `{}` before deletion) on first publish.
 
 use base64::Engine;
-use cashpilot_desktop_app::Keychain;
+use cashpilot_desktop_app::{Keychain, KeychainBackendAdapter};
+use cashpilot_desktop_firewall::fs_atomic::write_private_atomic;
 use cashpilot_desktop_runtime::config::{
     CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, Pairing, PairingCredential,
 };
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE,
-    Secret,
+    Secret, write_secret,
 };
 use std::fmt;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-
-pub(crate) fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
-    let mut opts = OpenOptions::new();
-    opts.create(true).write(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts.open(&tmp)?;
-    f.write_all(data)?;
-    f.sync_all()?;
-    drop(f);
-    fs::rename(&tmp, path)
-}
 
 pub const MODE_LEAD: &str = "lead";
 pub const MODE_FOLLOWER: &str = "follower";
@@ -164,11 +145,19 @@ impl<'a> PairingStore<'a> {
         )
     }
 
-    fn credential_slot(&self, p: &Pairing) -> (&'static str, PathBuf) {
+    fn credential_slot(&self, p: &Pairing) -> (&'static str, &'static str, PathBuf) {
         if p.alternate {
-            (ACCOUNT_PAIRING_ALT, self.app_dir.join(FALLBACK_PAIRING_ALT))
+            (
+                ACCOUNT_PAIRING_ALT,
+                FALLBACK_PAIRING_ALT,
+                self.app_dir.join(FALLBACK_PAIRING_ALT),
+            )
         } else {
-            (ACCOUNT_PAIRING, self.app_dir.join(FALLBACK_PAIRING))
+            (
+                ACCOUNT_PAIRING,
+                FALLBACK_PAIRING,
+                self.app_dir.join(FALLBACK_PAIRING),
+            )
         }
     }
 
@@ -177,20 +166,22 @@ impl<'a> PairingStore<'a> {
         p: &Pairing,
         cred: &PairingCredential,
     ) -> Result<(), PairingStoreError> {
-        let (account, fallback) = self.credential_slot(p);
+        let (account, fallback_name, _fallback) = self.credential_slot(p);
         let raw = serde_json::to_string(cred)
             .map_err(|e| PairingStoreError::Io(format!("encode pairing credential: {e}")))?;
-        let secret = Secret::new(raw.clone());
-        if self.keychain.set(KEYRING_SERVICE, account, &secret).is_ok() {
-            let _ = fs::remove_file(&fallback);
-            return Ok(());
-        }
-        write_private_atomic(&fallback, raw.as_bytes())
-            .map_err(|e| PairingStoreError::Io(format!("write pairing fallback: {e}")))
+        let adapter = KeychainBackendAdapter(self.keychain);
+        write_secret(
+            &adapter,
+            &self.app_dir,
+            account,
+            fallback_name,
+            &Secret::new(raw),
+        )
+        .map_err(PairingStoreError::Io)
     }
 
     fn clear_credential(&self, p: &Pairing) {
-        let (account, fallback) = self.credential_slot(p);
+        let (account, _fallback_name, fallback) = self.credential_slot(p);
         let _ = self.keychain.delete(KEYRING_SERVICE, account);
         let _ = fs::remove_file(&fallback);
     }
@@ -378,7 +369,7 @@ impl<'a> PairingStore<'a> {
             if self.is_superseded(&p) {
                 return Err(PairingStoreError::Superseded(p));
             }
-            let (account, fallback) = self.credential_slot(&p);
+            let (account, _fallback_name, fallback) = self.credential_slot(&p);
             if let Ok(secret) = self.keychain.get(KEYRING_SERVICE, account)
                 && let Ok(cred) = serde_json::from_str::<PairingCredential>(secret.expose())
                 && cred.revision == p.revision

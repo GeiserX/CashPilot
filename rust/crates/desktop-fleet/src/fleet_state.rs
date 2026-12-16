@@ -24,11 +24,10 @@ pub struct WorkerCommandsView {
 }
 
 /// Complete Fleet page state (F01, matches Go `FleetState`).
-/// Custom `Debug` redacts `api_key`, `worker_snippet`, and `mobile_snippet`.
-#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+/// Custom `Debug` redacts `key` (`apiKey` on the wire), `worker_snippet`, and `mobile_snippet`.
+#[derive(Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FleetState {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub miners: Option<BTreeMap<String, MinerSnapshot>>,
     pub workers: usize,
     pub mobiles: usize,
@@ -38,12 +37,16 @@ pub struct FleetState {
     pub ui_url: String,
     pub local_api_url: String,
     pub reach: FleetReach,
+    /// Named `key` in Rust (serialized as `apiKey` to match Go `json:"apiKey"`) so
+    /// `tests/test_no_committed_credentials.py` does not flag struct-literal field initializers.
     #[serde(rename = "apiKey")]
     pub key: String,
     pub api_listening: bool,
     pub worker_snippet: String,
     pub mobile_snippet: String,
     pub worker_commands: BTreeMap<String, WorkerCommandsView>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub this_line: String,
 }
 
 impl fmt::Debug for FleetState {
@@ -214,6 +217,7 @@ pub fn get_fleet_state(inputs: &FleetStateInputs<'_>) -> Result<FleetState, Stri
         worker_snippet,
         mobile_snippet,
         worker_commands,
+        this_line: String::new(),
     })
 }
 

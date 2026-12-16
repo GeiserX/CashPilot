@@ -20,8 +20,9 @@ use crate::store_fleet::{
     upsert_fleet_heartbeat,
 };
 use axum::body::Bytes;
-use axum::extract::{ConnectInfo, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use axum::{Json, Router};
@@ -139,47 +140,55 @@ impl<'de> Deserialize<'de> for WorkerApp {
     }
 }
 
+fn null_to_default<'de, D, T>(de: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(de)?.unwrap_or_default())
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct WorkerHeartbeatBody {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub url: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub client_id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub containers: Vec<WorkerContainerEntry>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub apps: Vec<WorkerApp>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub system_info: WorkerSystemInfoBody,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct WorkerContainerEntry {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub slug: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub status: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub instance: i32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub deployed_by: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct WorkerSystemInfoBody {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub os: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub arch: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub hostname: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub device_type: String,
     #[serde(default)]
     pub egress_ip: Option<Value>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_to_default")]
     pub features: Vec<Value>,
     #[serde(default)]
     pub gpu_grants: Option<Value>,
@@ -372,15 +381,65 @@ impl HubState {
     }
 }
 
+/// Middleware enforcing hub method, `fleet_server_enabled`, rate limit, and fleet key
+/// availability BEFORE Axum buffers the heartbeat request body (m2).
+async fn heartbeat_guard_middleware(
+    State(state): State<Arc<HubState>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if req.method() != Method::POST {
+        return (
+            StatusCode::METHOD_NOT_ALLOWED,
+            Json(json!({"error": "method not allowed"})),
+        )
+            .into_response();
+    }
+    if !*state.fleet_server_enabled.lock().unwrap() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "app": LEGACY_DESKTOP_MARKER,
+                "error": "This CashPilotClub Desktop does not accept workers. Desktop and mobile are \
+                          spokes of a CashPilotClub server, which is the hub -- point this device at your \
+                          CashPilotClub server instead. If you really want this Desktop to act as a hub, \
+                          enable it in Settings."
+            })),
+        )
+            .into_response();
+    }
+    let remote_ip = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ci| ci.0.ip().to_string())
+        .unwrap_or_else(|| "unknown".to_owned());
+    if !state.limiter.allow(&remote_ip, Instant::now()) {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({"error": "rate limit exceeded"})),
+        )
+            .into_response();
+    }
+    next.run(req).await
+}
+
 /// Build the Desktop hub Axum [`Router`] (F13, F14, D14, D01).
 pub fn hub_router(state: Arc<HubState>) -> Router {
+    let heartbeat = Router::new()
+        .route("/api/workers/heartbeat", any(handle_worker_heartbeat))
+        .layer(middleware::from_fn_with_state(
+            Arc::clone(&state),
+            heartbeat_guard_middleware,
+        ));
     let mut router = Router::new()
         .route("/api/health", any(handle_fleet_health))
-        .route("/api/workers/heartbeat", any(handle_worker_heartbeat));
+        .merge(heartbeat);
     if state.metrics_enabled {
         router = router.route("/metrics", get(handle_metrics));
     }
-    router.with_state(state)
+    router
+        .layer(DefaultBodyLimit::max(MAX_HEARTBEAT_BODY))
+        .with_state(state)
 }
 
 async fn handle_fleet_health(method: Method) -> Response {
@@ -427,46 +486,9 @@ async fn handle_metrics(State(state): State<Arc<HubState>>, headers: HeaderMap) 
 
 async fn handle_worker_heartbeat(
     State(state): State<Arc<HubState>>,
-    method: Method,
-    extensions: axum::http::Extensions,
     headers: HeaderMap,
     body_bytes: Bytes,
 ) -> Response {
-    let connect_info = extensions.get::<ConnectInfo<SocketAddr>>().copied();
-    if method != Method::POST {
-        return (
-            StatusCode::METHOD_NOT_ALLOWED,
-            Json(json!({"error": "method not allowed"})),
-        )
-            .into_response();
-    }
-
-    // FIRST, ahead of rate limit and fleet-key check (matching Go fleet_server.go:251).
-    if !*state.fleet_server_enabled.lock().unwrap() {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({
-                "app": LEGACY_DESKTOP_MARKER,
-                "error": "This CashPilotClub Desktop does not accept workers. Desktop and mobile are \
-                          spokes of a CashPilotClub server, which is the hub -- point this device at your \
-                          CashPilotClub server instead. If you really want this Desktop to act as a hub, \
-                          enable it in Settings."
-            })),
-        )
-            .into_response();
-    }
-
-    let remote_ip = connect_info
-        .map(|ci| ci.0.ip().to_string())
-        .unwrap_or_else(|| "127.0.0.1".to_owned());
-    if !state.limiter.allow(&remote_ip, Instant::now()) {
-        return (
-            StatusCode::TOO_MANY_REQUESTS,
-            Json(json!({"error": "rate limit exceeded"})),
-        )
-            .into_response();
-    }
-
     let shared_key = {
         let g = state.fleet_key.lock().unwrap();
         match g.as_ref() {
