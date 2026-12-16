@@ -183,6 +183,11 @@ pub struct BackupManifest {
     /// Source SQLite `PRAGMA user_version` recorded when the backup was taken (N7).
     #[serde(default)]
     pub source_user_version: Option<i32>,
+    /// Raw SHA-256 of the checkpointed primary source SQLite database taken under `.migrate.lock`
+    /// right before copying it into the backup. Used on retries to detect an unchanged live DB
+    /// without being fooled by SQLite backup-API header resets (such as schema cookie bytes 40-43).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_db_sha256: Option<String>,
 }
 
 /// Result of read-only preflight inspection of `<root>/backups/<label>`.
@@ -499,6 +504,12 @@ fn set_unix_mode(path: &Path, mode: u32) -> io::Result<()> {
     Ok(())
 }
 
+/// Platform file identity (`(dev, ino)` on Unix).
+///
+/// Off Unix (including Windows), this is an empty struct and [`file_identity_no_follow`] always
+/// returns `None`, so identity-based checks (backup-dir root aliasing, restore parent-dir identity
+/// re-check before rename, and `claimed_ids` inode dedupe) are no-ops; Windows relies on the
+/// reparse-point checks alone (N7, carried to Desktop c2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct FileIdentity {
     #[cfg(unix)]
@@ -507,6 +518,8 @@ struct FileIdentity {
     ino: u64,
 }
 
+/// Return the `(dev, ino)` identity of `path` without following symlinks on Unix, or `None` off
+/// Unix (where identity checks are no-ops and Windows relies on reparse-point checks alone).
 fn file_identity_no_follow(path: &Path) -> Option<FileIdentity> {
     #[cfg(unix)]
     {
@@ -545,6 +558,19 @@ fn is_known_sqlite_name(rel_key: &str) -> bool {
         || leaf.eq_ignore_ascii_case("cashpilot-desktop.db")
 }
 
+fn is_valid_manifest_name_for_folder(manifest_name: &str, folder_name: &str) -> bool {
+    if manifest_name == folder_name {
+        return true;
+    }
+    // Minor 1: If a process crashes between renaming `<label>` to `<label>-<n>` and rewriting
+    // `manifest.json`, the archived folder still carries `manifest.name == <label>`. Accept
+    // `<label>` inside `<label>-<digits>` so `restore_backup` can still restore it.
+    folder_name
+        .strip_prefix(manifest_name)
+        .and_then(|rest| rest.strip_prefix('-'))
+        .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Validate a [`BackupManifest`] against the shared contract and `expected_name`.
 pub fn validate_manifest(
     manifest: &BackupManifest,
@@ -557,7 +583,7 @@ pub fn validate_manifest(
             manifest.version
         )));
     }
-    if manifest.name != expected_name {
+    if !is_valid_manifest_name_for_folder(&manifest.name, expected_name) {
         return Err(PreUpgradeError::CorruptBackup(format!(
             "manifest name '{}' does not match backup folder '{}'",
             manifest.name, expected_name
@@ -1096,6 +1122,7 @@ fn create_pre_upgrade_backup_inner(
 
     let mut files_map = BTreeMap::new();
     let mut sqlite_files = Vec::new();
+    let mut source_db_sha256: Option<String> = None;
     let mut created_dirs = BTreeSet::new();
     created_dirs.insert(backup_dir.clone());
     let mut total_bytes: u64 = 0;
@@ -1121,6 +1148,10 @@ fn create_pre_upgrade_backup_inner(
             }
         }
         if entry.is_sqlite {
+            if source_db_sha256.is_none() {
+                let (live_raw_sha, _) = checkpoint_and_hash_sqlite(&entry.abs_path)?;
+                source_db_sha256 = Some(live_raw_sha);
+            }
             sqlite_backup_file_synced(&entry.abs_path, &dest)?;
             sqlite_files.push(entry.rel_key.clone());
         } else {
@@ -1149,6 +1180,7 @@ fn create_pre_upgrade_backup_inner(
         sqlite_files,
         source_db_present,
         source_user_version,
+        source_db_sha256,
     };
     write_manifest(&backup_dir, &manifest)?;
     sync_dir(&backups_root)?;
@@ -1233,12 +1265,24 @@ fn live_db_matches_snapshot(
     };
     let live_db = spec.root.join(db_rel);
     let (live_raw_sha, live_norm_sha) = checkpoint_and_hash_sqlite(&live_db)?;
+    // Primary check: compare the checkpointed live DB directly against the recorded raw SHA-256
+    // captured right before the backup copy (immune to SQLite backup-API header resets such as
+    // schema cookie bytes 40-43).
+    if existing_manifest.source_db_sha256.as_deref() == Some(live_raw_sha.as_str()) {
+        return Ok(true);
+    }
+    // Rollback without new writes: `restore_backup` copied the snapshot bytes verbatim back to
+    // the live DB path, so its raw hash matches the snapshot's recorded hash in `files`.
     if &live_raw_sha == expected_sha {
         return Ok(true);
     }
-    let backup_db = backup_dir.join(db_rel);
-    let backup_norm_sha = sha256_sqlite_normalized(&backup_db)?;
-    Ok(live_norm_sha == backup_norm_sha)
+    // Legacy manifest fallback (manifests written before `source_db_sha256` existed).
+    if existing_manifest.source_db_sha256.is_none() {
+        let backup_db = backup_dir.join(db_rel);
+        let backup_norm_sha = sha256_sqlite_normalized(&backup_db)?;
+        return Ok(live_norm_sha == backup_norm_sha);
+    }
+    Ok(false)
 }
 
 fn archive_stale_backup(
@@ -1292,10 +1336,12 @@ fn sha256_sqlite_normalized(path: &Path) -> Result<String, PreUpgradeError> {
         header_len += n;
     }
     if header_len == 100 && &header[..16] == b"SQLite format 3\0" {
-        // Ignore header bytes that SQLite updates when converting WAL -> DELETE mode
-        // (write/read format versions, file change counter, version-valid-for, SQLite version).
+        // Ignore header bytes that SQLite updates when running the backup API and converting
+        // WAL -> DELETE mode (write/read format versions, file change counter, schema cookie,
+        // version-valid-for, SQLite version).
         header[18..20].fill(0);
         header[24..28].fill(0);
+        header[40..44].fill(0);
         header[92..100].fill(0);
     }
     hasher.update(&header[..header_len]);
@@ -2013,6 +2059,7 @@ mod tests {
             sqlite_files: Vec::new(),
             source_db_present: false,
             source_user_version: None,
+            source_db_sha256: None,
         };
         validate_manifest(&manifest, PRE_4_0_BACKUP_NAME)
             .expect("Notes.txt and notes.txt must be accepted by validate_manifest");
@@ -2133,6 +2180,7 @@ mod tests {
             sqlite_files: Vec::new(),
             source_db_present: false,
             source_user_version: None,
+            source_db_sha256: None,
         };
         write_manifest(&server_backup, &empty).unwrap();
 
@@ -2217,6 +2265,7 @@ mod tests {
             sqlite_files: Vec::new(),
             source_db_present: true,
             source_user_version: Some(22),
+            source_db_sha256: None,
         };
         let err = validate_manifest(&manifest, PRE_4_0_BACKUP_NAME).unwrap_err();
         assert!(
@@ -2239,6 +2288,7 @@ mod tests {
             sqlite_files: Vec::new(),
             source_db_present: false,
             source_user_version: None,
+            source_db_sha256: None,
         };
         let err = validate_manifest(&manifest, PRE_4_0_BACKUP_NAME).unwrap_err();
         assert!(
@@ -2272,6 +2322,135 @@ mod tests {
         assert!(
             matches!(err_collect, PreUpgradeError::CorruptBackup(ref msg) if msg.contains("symlink")),
             "layer 4 (collect_spec_entries) must refuse symlinked DB, got {err_collect:?}"
+        );
+    }
+
+    /// Major 1 (p2v4 review): A real 3.x DB has schema cookie > 1, while SQLite's backup API
+    /// resets the snapshot's schema cookie (bytes 40-43) to 1. Five retries on an unchanged live
+    /// DB must all return `AlreadyExists` and create zero archive copies.
+    #[test]
+    fn major1_unchanged_db_with_schema_cookie_gt_one_is_reused_on_retry() {
+        let cookie = |p: &Path| -> u32 {
+            let b = fs::read(p).unwrap();
+            u32::from_be_bytes([b[40], b[41], b[42], b[43]])
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("cashpilot.db");
+        {
+            let c = Connection::open(&db).unwrap();
+            c.pragma_update(None, "journal_mode", "WAL").unwrap();
+            c.pragma_update(None, "user_version", 22).unwrap();
+            c.execute_batch("CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT);")
+                .unwrap();
+            c.execute_batch("CREATE TABLE zz_probe(a);").unwrap();
+            c.execute_batch("DROP TABLE zz_probe;").unwrap();
+            c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
+        }
+        assert!(
+            cookie(&db) > 1,
+            "live DB must have schema cookie > 1, got {}",
+            cookie(&db)
+        );
+
+        let spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
+        let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+        assert!(matches!(
+            create_pre_upgrade_backup(&spec, &lock).unwrap(),
+            BackupOutcome::Created { .. }
+        ));
+
+        let snap = dir
+            .path()
+            .join("backups")
+            .join(PRE_4_0_BACKUP_NAME)
+            .join("cashpilot.db");
+        assert_eq!(
+            cookie(&snap),
+            1,
+            "SQLite backup API resets snapshot schema cookie to 1"
+        );
+
+        for attempt in 0..5 {
+            let outcome = create_pre_upgrade_backup(&spec, &lock).unwrap();
+            assert_eq!(
+                outcome,
+                BackupOutcome::AlreadyExists,
+                "retry {attempt} on unchanged DB must return AlreadyExists"
+            );
+        }
+
+        let mut names: Vec<String> = fs::read_dir(dir.path().join("backups"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec![PRE_4_0_BACKUP_NAME.to_owned()],
+            "unchanged retries must create zero archive folders"
+        );
+    }
+
+    /// Minor 1 (p2v4 review): If a process crashes between renaming `backups/pre-4.0.0` to
+    /// `backups/pre-4.0.0-1` and rewriting `manifest.name`, `restore_backup` must still accept
+    /// and restore `pre-4.0.0-1`, while still rejecting unrelated folder names.
+    #[test]
+    fn minor1_archived_backup_with_pre_rename_manifest_name_is_restorable() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("cashpilot.db");
+        {
+            let c = Connection::open(&db).unwrap();
+            c.pragma_update(None, "user_version", 22).unwrap();
+            c.execute_batch(
+                "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT);
+                 INSERT INTO config VALUES ('k', 'orig');",
+            )
+            .unwrap();
+        }
+        let spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
+        {
+            let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+            assert!(matches!(
+                create_pre_upgrade_backup(&spec, &lock).unwrap(),
+                BackupOutcome::Created { .. }
+            ));
+        }
+
+        // Simulate a crash immediately after fs::rename, before manifest.name is rewritten.
+        let backups_root = dir.path().join("backups");
+        fs::rename(
+            backups_root.join(PRE_4_0_BACKUP_NAME),
+            backups_root.join("pre-4.0.0-1"),
+        )
+        .unwrap();
+
+        // Mutate live DB so restore proves real data recovery.
+        {
+            let c = Connection::open(&db).unwrap();
+            c.execute("UPDATE config SET value = 'mutated' WHERE key = 'k'", [])
+                .unwrap();
+        }
+
+        // Restoring `pre-4.0.0-1` with manifest.name still "pre-4.0.0" MUST succeed.
+        restore_backup(dir.path(), "pre-4.0.0-1")
+            .expect("archived backup with pre-rename manifest.name must be restorable");
+        let val: String = Connection::open(&db)
+            .unwrap()
+            .query_row("SELECT value FROM config WHERE key = 'k'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(val, "orig");
+
+        // An unrelated non-numeric suffix folder name must still be rejected.
+        fs::rename(
+            backups_root.join("pre-4.0.0-1"),
+            backups_root.join("pre-4.0.0-evil"),
+        )
+        .unwrap();
+        let err = restore_backup(dir.path(), "pre-4.0.0-evil").unwrap_err();
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref msg) if msg.contains("does not match")),
+            "non-numeric suffix folder must still be rejected, got {err:?}"
         );
     }
 }

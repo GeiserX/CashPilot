@@ -2389,6 +2389,10 @@ fn n6_immutable_ro_uri_opens_legacy_wal_flagged_snapshot_without_sidecars() {
     let mut manifest_val: serde_json::Value =
         serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
     manifest_val["files"][SERVER_DB_FILENAME] = serde_json::Value::String(new_sha);
+    manifest_val
+        .as_object_mut()
+        .unwrap()
+        .remove("source_db_sha256");
     fs::write(
         &manifest_path,
         serde_json::to_vec_pretty(&manifest_val).unwrap(),
@@ -2497,5 +2501,50 @@ fn p3_inert_config_key_does_not_mask_wrong_key_before_upgrade() {
     assert_eq!(
         uv, 22,
         "wrong key masked only by inert CASHPILOT_API_KEY must refuse BEFORE v23 is committed"
+    );
+}
+
+/// Major 1 (p2v4 review): Through `ServerStore::open`, a v22 DB with a duplicate earnings reading
+/// (schema cookie > 1, refused in `upgrade_schema` after backup) must leave only `backups/pre-4.0.0`
+/// after 4 consecutive failed starts (never archiving and re-copying on every restart).
+#[test]
+fn major1_restart_loop_after_post_backup_refusal_keeps_single_snapshot() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+    {
+        let c = Connection::open(&db).unwrap();
+        c.execute_batch(
+            "DROP INDEX idx_earnings_platform_source_date;
+             INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+             VALUES ('honeygain', 'server', '11111111-1111-4111-8111-111111111111', '2026-12-10', 99.0, 'USD');",
+        )
+        .unwrap();
+    }
+
+    for attempt in 0..4 {
+        let err = ServerStore::open(
+            dir.path(),
+            OpenOptions {
+                key_env: Some(fixture_key()),
+                ..Default::default()
+            },
+        )
+        .expect_err("duplicate earnings reading must refuse upgrade");
+        assert!(
+            err.to_string().contains("duplicate earnings"),
+            "start {attempt}: expected duplicate earnings refusal, got: {err}"
+        );
+    }
+
+    let mut names: Vec<String> = fs::read_dir(dir.path().join("backups"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        vec![PRE_4_0_BACKUP_NAME.to_owned()],
+        "4 failed starts on an unchanged DB must leave only pre-4.0.0, got {names:?}"
     );
 }
