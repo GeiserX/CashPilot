@@ -6520,3 +6520,43 @@ fn r8_check_refuses_1x_databases_without_config() {
         );
     }
 }
+
+/// upgrade.rs:412: a backup entry hard-linked to another path is refused on every
+/// OS, Windows included; an independent copy is accepted.
+#[test]
+fn r8_hard_linked_backup_entry_is_refused_on_every_os() {
+    use cashpilot_desktop_runtime::upgrade::{
+        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupState, inspect_pre_300_backup,
+    };
+    use sha2::{Digest, Sha256};
+    let payload = br#"{"firstRunComplete":true,"mode":"standalone"}"#;
+    let manifest = format!(
+        r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{:x}"}}}}"#,
+        Sha256::digest(payload)
+    );
+    let build = |linked: bool| {
+        let tmp = TempDir::new().unwrap();
+        let app = tmp.path().join("CashPilot");
+        let bdir = app.join("backups").join(BACKUP_DIR_NAME);
+        fs::create_dir_all(&bdir).unwrap();
+        let elsewhere = tmp.path().join("elsewhere.json");
+        fs::write(&elsewhere, payload).unwrap();
+        if linked {
+            fs::hard_link(&elsewhere, bdir.join("config.json")).unwrap();
+        } else {
+            fs::write(bdir.join("config.json"), payload).unwrap();
+        }
+        fs::write(bdir.join(BACKUP_MANIFEST_FILE), &manifest).unwrap();
+        (tmp, app)
+    };
+    let (_t1, independent) = build(false);
+    assert_eq!(inspect_pre_300_backup(&independent), BackupState::Complete);
+    let (_t2, linked) = build(true);
+    assert!(
+        matches!(
+            inspect_pre_300_backup(&linked),
+            BackupState::CorruptManifest(_)
+        ),
+        "a hard-linked backup entry must be refused"
+    );
+}

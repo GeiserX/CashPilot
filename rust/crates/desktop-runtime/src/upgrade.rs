@@ -169,6 +169,24 @@ fn open_regular_file_nofollow(path: &Path) -> Result<(fs::File, fs::Metadata), S
     Ok((file, meta))
 }
 
+/// Number of hard links to an open file on Windows (`nNumberOfLinks`), so a backup
+/// entry that shares its data with another path is refused as on Unix.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn windows_link_count(file: &fs::File) -> Result<u32, String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    // SAFETY: a zeroed plain-data struct filled by the call on a handle we own.
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, &mut info) };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    Ok(info.nNumberOfLinks)
+}
+
 /// Inspect `<appDir>/backups/pre-3.0.0/` without modifying anything (M1, #48).
 /// A backup with `manifest.json` present is NEVER overwritten; if corrupt, aliased
 /// (symlinked root/manifest, hard-linked file), or missing listed files, returns
@@ -268,7 +286,26 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
             ));
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        let _ = manifest_meta;
+        match windows_link_count(&manifest_file) {
+            Ok(n) if n > 1 => {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 backup manifest {} is hard-linked (links={n}); refusing to trust non-independent manifest",
+                    manifest_path.display()
+                ));
+            }
+            Ok(_) => {}
+            Err(e) => {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 backup manifest {} link count is unreadable: {e}",
+                    manifest_path.display()
+                ));
+            }
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
     let _ = manifest_meta;
 
     let mut raw = String::new();
@@ -389,6 +426,22 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
                 ));
             }
         };
+        #[cfg(windows)]
+        match windows_link_count(&opened) {
+            Ok(n) if n > 1 => {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 backup manifest {} entry {rel} is hard-linked (links={n}); refusing to trust non-independent backup",
+                    manifest_path.display()
+                ));
+            }
+            Ok(_) => {}
+            Err(e) => {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 backup manifest {} entry {rel} link count is unreadable: {e}",
+                    manifest_path.display()
+                ));
+            }
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
