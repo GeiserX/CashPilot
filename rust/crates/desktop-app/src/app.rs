@@ -2096,8 +2096,20 @@ fn complete_interrupted_publication_locked(
         .map_err(|e| format!("failed to complete the interrupted pairing change: {e}"))?;
 
     let owner = pairing_owner_id(app_dir);
-    let new_slot_matches = read_keychain_slot(backend, alternate)
-        .is_some_and(|slot| slot.revision == cfg.pairing_revision);
+    // Read the new slot the way the app reads a credential, fallback file included: a
+    // headless Linux install keeps it only there. An unreadable slot counts as a match,
+    // so recovery never deletes a credential it could not see.
+    let (new_account, new_fallback) = pairing_slot(alternate);
+    let new_slot_matches = match read_secret(backend, app_dir, new_account, new_fallback) {
+        Ok(Some(secret)) => {
+            serde_json::from_str::<StoredSlot>(secret.expose())
+                .unwrap_or_default()
+                .revision
+                == cfg.pairing_revision
+        }
+        Ok(None) => false,
+        Err(_) => true,
+    };
     retire_after_publication(
         backend,
         app_dir,
@@ -2580,6 +2592,55 @@ mod tests {
             "the old follower credential is retired"
         );
         let _ = upstream;
+    }
+
+    /// NF-1: a headless Linux install keeps the new pairing credential only in its
+    /// fallback file. Recovery of an interrupted key-only save must see it there and
+    /// keep it, not delete it as a stale slot.
+    #[test]
+    fn r3_recovery_keeps_a_credential_held_only_in_the_fallback_file() {
+        use cashpilot_desktop_runtime::keychain::KeychainError;
+        struct NoSecretService;
+        impl cashpilot_desktop_runtime::keychain::KeychainBackend for NoSecretService {
+            fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+                Err(KeychainError::Unavailable("no Secret Service".to_owned()))
+            }
+            fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+                Err(KeychainError::Unavailable("no Secret Service".to_owned()))
+            }
+            fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+                Err(KeychainError::Unavailable("no Secret Service".to_owned()))
+            }
+            fn is_always_present(&self) -> bool {
+                false
+            }
+        }
+        let dir = tempfile::TempDir::new().unwrap();
+        let cfg = DesktopConfig {
+            mode: "lead".to_owned(),
+            upstream_url: String::new(),
+            pairing_revision: "rev-new".to_owned(),
+            first_run_complete: true,
+            ..DesktopConfig::default()
+        };
+        save_config(dir.path(), &cfg).unwrap();
+        // No pairing.json yet, so the new revision lives in the alternate slot.
+        let (_, fallback) = pairing_slot(true);
+        std::fs::write(
+            dir.path().join(fallback),
+            r#"{"revision":"rev-new","owner":""}"#,
+        )
+        .unwrap();
+
+        let recovered =
+            complete_interrupted_publication_locked(dir.path(), &NoSecretService, false)
+                .unwrap()
+                .expect("the interrupted publication is completed");
+        assert_eq!(recovered.revision, "rev-new");
+        assert!(
+            dir.path().join(fallback).exists(),
+            "the saved credential in the fallback file must survive recovery"
+        );
     }
 
     /// A Leave interrupted between the marker and pairing.json, found by the next save,
