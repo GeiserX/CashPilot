@@ -369,9 +369,27 @@ pub fn collect_db_ciphertext_samples(
         let mut stmt = db.prepare(&format!(
             "SELECT {column} FROM {table} WHERE {column} IS NOT NULL AND trim({column}) != '' LIMIT {remaining}"
         ))?;
-        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-        for val in rows.flatten() {
-            samples.push(val);
+        // Read the raw value and propagate every row error: a value that cannot be
+        // read as text (for example a BLOB in the non-STRICT column) is still stored
+        // ciphertext, never "no sample". UTF-8 BLOBs are sampled as their text, as Go's
+        // go-sqlite3 string scan does; other values are kept as an opaque sample that
+        // can never authenticate.
+        let rows = stmt.query_map([], |row| row.get::<_, rusqlite::types::Value>(0))?;
+        for row in rows {
+            let sample = match row? {
+                rusqlite::types::Value::Null => continue,
+                rusqlite::types::Value::Text(t) => t,
+                rusqlite::types::Value::Blob(b) => match String::from_utf8(b) {
+                    Ok(t) => t,
+                    Err(e) => format!("blob:{}", e.into_bytes().len()),
+                },
+                rusqlite::types::Value::Integer(i) => i.to_string(),
+                rusqlite::types::Value::Real(r) => r.to_string(),
+            };
+            if sample.trim().is_empty() {
+                continue;
+            }
+            samples.push(sample);
             if samples.len() >= limit {
                 break;
             }
@@ -1088,7 +1106,9 @@ pub fn read_secret(
 /// the keychain write succeeds (matching Go `writeSecret`).
 /// If the keychain write fails while a readable keychain entry still exists
 /// (which `read_secret` would prefer over the fallback), return an error rather
-/// than writing a shadowed fallback file.
+/// than writing a shadowed fallback file. The same holds when the entry's state
+/// cannot be read (locked, denied, undecodable): the fallback is written only for a
+/// confirmed missing entry or a backend known to be absent.
 pub fn write_secret(
     backend: &dyn KeychainBackend,
     app_dir: &Path,
@@ -1102,15 +1122,26 @@ pub fn write_secret(
             let _ = fs::remove_file(&path);
             return Ok(());
         }
-        Err(set_err) => {
-            if let Ok(existing) = backend.get(KEYRING_SERVICE, account)
-                && !existing.expose().trim().is_empty()
-            {
+        Err(set_err) => match backend.get(KEYRING_SERVICE, account) {
+            Ok(existing) if !existing.expose().trim().is_empty() => {
                 return Err(format!(
                     "failed to update keychain entry {account} ({set_err}); refusing to write fallback because existing keychain entry would still take precedence"
                 ));
             }
-        }
+            // Confirmed empty or missing: the fallback file is what readers will use.
+            Ok(_) | Err(KeychainError::NotFound) => {}
+            // No keychain backend at all (Linux without Secret Service): readers fall
+            // back to the file too, as `read_secret` does.
+            Err(KeychainError::Unavailable(_)) if !backend.is_always_present() => {}
+            // Locked, denied, undecodable or otherwise unknown: an existing entry may
+            // still be there and would shadow the fallback once the keychain unlocks,
+            // so publishing the new value now could not be read back. Refuse.
+            Err(get_err) => {
+                return Err(format!(
+                    "failed to update keychain entry {account} ({set_err}) and its current state is unknown ({get_err}); refusing to write fallback"
+                ));
+            }
+        },
     }
     write_private_atomic(&path, value.expose().as_bytes())
         .map_err(|e| format!("failed to write fallback secret file {fallback_file}: {e}"))

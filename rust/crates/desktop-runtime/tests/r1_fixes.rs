@@ -5544,3 +5544,96 @@ fn r6_r5_2_valid_utf8_blob_ciphertext_accepted_matching_go() {
     assert_eq!(stats_mixed.undecryptable, 1);
     assert!(stats_mixed.key_accepted());
 }
+
+/// CodeRabbit #1446 4949085584: when the keychain locks between reading the old
+/// credential and writing the new one, both `set` and the read-back fail. The
+/// replacement must not be published to the fallback file, because the old
+/// keychain entry would shadow it after unlock.
+#[test]
+fn r7_write_secret_refuses_fallback_when_keychain_state_is_unknown() {
+    struct LockedKeychain {
+        always_present: bool,
+        get_err: fn() -> KeychainError,
+    }
+    impl KeychainBackend for LockedKeychain {
+        fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+            Err((self.get_err)())
+        }
+        fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+            Err(KeychainError::LockedOrDenied("keychain locked".to_owned()))
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+            Ok(())
+        }
+        fn is_always_present(&self) -> bool {
+            self.always_present
+        }
+    }
+    let value = Secret::new("replacement-value".to_owned());
+
+    for (always_present, get_err) in [
+        (true, (|| KeychainError::LockedOrDenied("locked".to_owned())) as fn() -> KeychainError),
+        (false, || KeychainError::LockedOrDenied("locked".to_owned())),
+        (true, || KeychainError::InvalidEncoding("bad entry".to_owned())),
+        (true, || KeychainError::Unavailable("no session".to_owned())),
+    ] {
+        let tmp = TempDir::new().unwrap();
+        let kc = LockedKeychain {
+            always_present,
+            get_err,
+        };
+        let err = write_secret(&kc, tmp.path(), "fleet-api-key", ".fleet_api_key", &value)
+            .expect_err("unknown keychain state must refuse");
+        assert!(err.contains("state is unknown"), "{err}");
+        assert!(
+            !tmp.path().join(".fleet_api_key").exists(),
+            "no fallback may be published while the keychain state is unknown"
+        );
+    }
+
+    // A confirmed missing entry, or a Linux host with no Secret Service, still
+    // falls back to the private file.
+    for (always_present, get_err) in [
+        (true, (|| KeychainError::NotFound) as fn() -> KeychainError),
+        (false, || KeychainError::Unavailable("no secret service".to_owned())),
+    ] {
+        let tmp = TempDir::new().unwrap();
+        let kc = LockedKeychain {
+            always_present,
+            get_err,
+        };
+        write_secret(&kc, tmp.path(), "fleet-api-key", ".fleet_api_key", &value)
+            .expect("confirmed missing entry falls back");
+        assert_eq!(
+            fs::read_to_string(tmp.path().join(".fleet_api_key")).unwrap(),
+            "replacement-value"
+        );
+    }
+}
+
+/// CodeRabbit #1446 4949085577: a non-empty value that cannot be read as text (a
+/// non-UTF-8 BLOB in the non-STRICT `credentials.value` column) is still stored
+/// ciphertext. Sampling must not drop it and report "no ciphertext", which would
+/// let a missing key pass preflight.
+#[test]
+fn r7_ciphertext_samples_keep_values_that_are_not_text() {
+    use cashpilot_desktop_runtime::keychain::{
+        collect_db_ciphertext_samples, first_db_ciphertext, preflight_master_key_with_samples,
+    };
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE credentials (slug TEXT, key TEXT, value TEXT);
+         INSERT INTO credentials VALUES ('svc', 'k', x'ff00fe01');",
+    )
+    .unwrap();
+    let samples = collect_db_ciphertext_samples(&conn, 5).expect("sampling must not fail open");
+    assert_eq!(samples.len(), 1, "the BLOB row is ciphertext: {samples:?}");
+    assert!(first_db_ciphertext(&conn).unwrap().is_some());
+
+    let tmp = TempDir::new().unwrap();
+    let kc = MemKeychain::default();
+    assert!(
+        preflight_master_key_with_samples(&kc, tmp.path(), false, &samples).is_err(),
+        "a missing key with stored ciphertext must refuse"
+    );
+}
