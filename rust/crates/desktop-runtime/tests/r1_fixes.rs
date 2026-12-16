@@ -6319,3 +6319,43 @@ fn r8_env_map_skips_unrelated_non_unicode_and_rejects_ours() {
         );
     }
 }
+
+/// keychain.rs:377: a non-UTF-8 TEXT ciphertext no longer panics either scan; it is
+/// stored ciphertext that can never authenticate.
+#[test]
+fn r8_non_utf8_text_ciphertext_is_opaque_not_a_panic() {
+    use cashpilot_desktop_runtime::crypto::MasterKey;
+    use cashpilot_desktop_runtime::keychain::{
+        collect_db_ciphertext_samples, scan_ciphertexts_with_key,
+    };
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE credentials (slug TEXT, key TEXT, value TEXT);
+         INSERT INTO credentials VALUES ('svc', 'k', CAST(X'66FF6F' AS TEXT));",
+    )
+    .unwrap();
+    let samples = collect_db_ciphertext_samples(&conn, 4).unwrap();
+    assert_eq!(samples, vec!["bytes:3".to_owned()]);
+    let tmp = TempDir::new().unwrap();
+    let key = MasterKey::generate().unwrap();
+    let stats = scan_ciphertexts_with_key(&key, Some(&conn), tmp.path()).unwrap();
+    assert_eq!((stats.decryptable, stats.undecryptable), (0, 1));
+}
+
+/// keychain.rs:1122: a fallback copy that cannot be removed after the keychain update
+/// is reported, without naming the file; an absent one is fine.
+#[test]
+fn r8_write_secret_reports_a_stale_fallback_it_cannot_remove() {
+    let tmp = TempDir::new().unwrap();
+    let kc = MemKeychain::default();
+    let value = Secret::new("v".to_owned());
+    write_secret(&kc, tmp.path(), "pairing", ".pairing_fallback", &value).unwrap();
+    fs::create_dir_all(tmp.path().join(".pairing_fallback").join("x")).unwrap();
+    let err = write_secret(&kc, tmp.path(), "pairing", ".pairing_fallback", &value).unwrap_err();
+    assert!(err.contains("retry"), "{err}");
+    assert!(
+        !err.contains(".pairing_fallback"),
+        "no credential path in errors: {err}"
+    );
+    assert!(kc.get(KEYRING_SERVICE, "pairing").is_ok());
+}

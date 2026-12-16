@@ -333,6 +333,30 @@ pub const MAX_KEY_CHECK_SAMPLES: usize = 5;
 
 /// Inspect a Desktop SQLite database and collect up to `limit` non-empty ciphertext values
 /// across all authoritative `ENCRYPTED_COLUMNS`.
+/// One stored credential cell, read through `get_ref` so a non-UTF-8 TEXT value
+/// cannot panic the way converting it to `rusqlite::types::Value` does.
+enum StoredCell {
+    Null,
+    /// TEXT or a UTF-8 BLOB, read as text the way Go's go-sqlite3 string scan does;
+    /// numbers as their decimal text, which never authenticates.
+    Text(String),
+    /// Bytes that are not UTF-8 (TEXT or BLOB): stored ciphertext that never decrypts.
+    Opaque(usize),
+}
+
+fn read_stored_cell(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredCell> {
+    use rusqlite::types::ValueRef;
+    Ok(match row.get_ref(0)? {
+        ValueRef::Null => StoredCell::Null,
+        ValueRef::Text(bytes) | ValueRef::Blob(bytes) => match std::str::from_utf8(bytes) {
+            Ok(text) => StoredCell::Text(text.to_owned()),
+            Err(_) => StoredCell::Opaque(bytes.len()),
+        },
+        ValueRef::Integer(i) => StoredCell::Text(i.to_string()),
+        ValueRef::Real(r) => StoredCell::Text(r.to_string()),
+    })
+}
+
 pub fn collect_db_ciphertext_samples(
     db: &Connection,
     limit: usize,
@@ -374,17 +398,12 @@ pub fn collect_db_ciphertext_samples(
         // ciphertext, never "no sample". UTF-8 BLOBs are sampled as their text, as Go's
         // go-sqlite3 string scan does; other values are kept as an opaque sample that
         // can never authenticate.
-        let rows = stmt.query_map([], |row| row.get::<_, rusqlite::types::Value>(0))?;
+        let rows = stmt.query_map([], read_stored_cell)?;
         for row in rows {
             let sample = match row? {
-                rusqlite::types::Value::Null => continue,
-                rusqlite::types::Value::Text(t) => t,
-                rusqlite::types::Value::Blob(b) => match String::from_utf8(b) {
-                    Ok(t) => t,
-                    Err(e) => format!("blob:{}", e.into_bytes().len()),
-                },
-                rusqlite::types::Value::Integer(i) => i.to_string(),
-                rusqlite::types::Value::Real(r) => r.to_string(),
+                StoredCell::Null => continue,
+                StoredCell::Text(t) => t,
+                StoredCell::Opaque(len) => format!("bytes:{len}"),
             };
             if sample.trim().is_empty() {
                 continue;
@@ -555,36 +574,14 @@ pub fn scan_ciphertexts_with_key(
                 ))
                 .map_err(|e| e.to_string())?;
             let rows = stmt
-                .query_map([], |row| row.get::<_, rusqlite::types::Value>(0))
+                .query_map([], read_stored_cell)
                 .map_err(|e| e.to_string())?;
             for row_res in rows {
-                let val = row_res.map_err(|e| e.to_string())?;
-                match val {
-                    rusqlite::types::Value::Null => {}
-                    rusqlite::types::Value::Text(s) => {
-                        if !s.trim().is_empty() {
-                            if key.decrypt(&s).is_ok() {
-                                stats.decryptable += 1;
-                            } else {
-                                stats.undecryptable += 1;
-                            }
-                        }
-                    }
-                    rusqlite::types::Value::Blob(b) if b.is_empty() => {}
-                    rusqlite::types::Value::Blob(b) => {
-                        // Match Go's go-sqlite3 string scan: try decrypting a valid UTF-8 BLOB
-                        // as its text; non-UTF-8 or undecryptable BLOBs stay undecryptable.
-                        if let Ok(s) = std::str::from_utf8(&b)
-                            && key.decrypt(s).is_ok()
-                        {
-                            stats.decryptable += 1;
-                        } else {
-                            stats.undecryptable += 1;
-                        }
-                    }
-                    rusqlite::types::Value::Integer(_) | rusqlite::types::Value::Real(_) => {
-                        stats.undecryptable += 1;
-                    }
+                match row_res.map_err(|e| e.to_string())? {
+                    StoredCell::Null => {}
+                    StoredCell::Text(s) if s.trim().is_empty() => {}
+                    StoredCell::Text(s) if key.decrypt(&s).is_ok() => stats.decryptable += 1,
+                    StoredCell::Text(_) | StoredCell::Opaque(_) => stats.undecryptable += 1,
                 }
             }
         }
@@ -1124,8 +1121,16 @@ pub fn write_secret(
     let path = app_dir.join(fallback_file);
     match backend.set(KEYRING_SERVICE, account, value) {
         Ok(()) => {
-            let _ = fs::remove_file(&path);
-            return Ok(());
+            // The keychain holds the new value; a stale fallback that cannot be removed
+            // is reported so the caller retries instead of believing cleanup finished.
+            return match fs::remove_file(&path) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(format!(
+                    "updated keychain entry {account}, but could not remove its old fallback copy ({}); retry to finish the cleanup",
+                    e.kind()
+                )),
+            };
         }
         Err(set_err) => match backend.get(KEYRING_SERVICE, account) {
             Ok(existing) if !existing.expose().trim().is_empty() => {
