@@ -3612,3 +3612,84 @@ fn publish_record_atomically(path: &Path, rec: &TakeoverRecord) {
     fs::write(&staging, serde_json::to_vec(rec).unwrap()).unwrap();
     fs::rename(&staging, path).unwrap();
 }
+
+/// CodeRabbit #1446 (r1_fixes.rs:1595-1598), ported to `takeover::run` because r6
+/// removed `run_upgrade`: preflight reads the key as missing (NotFound), then the
+/// locked phase reads it as locked. Whatever the first run does, it must not leave
+/// a config or database behind that makes the retry look like an older install.
+#[test]
+fn r7_fresh_install_retry_after_locked_phase_key_failure_stays_fresh() {
+    struct FlipKeychain {
+        inner: FakeKeychain,
+        gets: AtomicUsize,
+        locked_after_first: std::sync::atomic::AtomicBool,
+    }
+    impl KeychainBackend for FlipKeychain {
+        fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+            let n = self.gets.fetch_add(1, Ordering::SeqCst);
+            if n >= 1 && self.locked_after_first.load(Ordering::SeqCst) {
+                return Err(KeychainError::LockedOrDenied("locked mid-run".into()));
+            }
+            self.inner.get(service, account)
+        }
+        fn set(&self, service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
+            self.inner.set(service, account, value)
+        }
+        fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
+            self.inner.delete(service, account)
+        }
+        fn is_always_present(&self) -> bool {
+            true
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    let reg = FakeRegistrar::empty();
+    let clock = FakeClock::instant();
+    let kc = FlipKeychain {
+        inner: FakeKeychain::default(),
+        gets: AtomicUsize::new(0),
+        locked_after_first: std::sync::atomic::AtomicBool::new(true),
+    };
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let make_ctx = || {
+        TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            tmp.path(),
+            None,
+            &env,
+            100,
+            Some(1),
+            exe,
+            1000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+    };
+
+    let first = takeover::run(&make_ctx());
+    let first_done = matches!(&first, Ok(out) if out.state == TakeoverState::Done);
+    if !first_done {
+        assert!(
+            !tmp.path().join("config.json").exists(),
+            "a locked key must not leave config.json behind: {first:?}"
+        );
+        assert!(
+            !tmp.path().join("data").join(DATABASE_NAME).exists(),
+            "a locked key must not leave a database behind: {first:?}"
+        );
+    }
+
+    kc.locked_after_first.store(false, Ordering::SeqCst);
+    let retry = takeover::run(&make_ctx()).expect("retry runs");
+    assert_eq!(
+        retry.state,
+        TakeoverState::Done,
+        "the retry must still be a fresh install, not a legacy refusal: {retry:?}"
+    );
+}
