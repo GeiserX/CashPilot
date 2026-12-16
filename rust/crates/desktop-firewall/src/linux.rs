@@ -6,8 +6,6 @@
 //! a rule comment so rules can be inspected and removed cleanly.
 
 use cashpilot_desktop_app::{FirewallError, FirewallRuleSpec, FirewallRuleState};
-#[cfg(target_os = "linux")]
-use tokio_util::sync::CancellationToken;
 
 /// Build an `nft` rule comment tag for `id`.
 pub fn nft_comment(id: &str) -> String {
@@ -18,7 +16,11 @@ pub fn nft_comment(id: &str) -> String {
     format!("cashpilot:{clean}")
 }
 
-/// Build an `nft` rule specification for an inbound TCP allow rule on `spec.port`.
+/// Build an `nft` rule specification for an inbound allow rule on `spec.port`.
+///
+/// Validates `protocol` (`tcp` or `udp` only) and every subnet in `remote_subnets`
+/// as a strict CIDR before emitting `nft` tokens so untrusted input can never inject
+/// `nft` syntax.
 pub fn build_nft_rule_args(spec: &FirewallRuleSpec) -> Result<Vec<String>, FirewallError> {
     if spec.port == 0 {
         return Err(FirewallError::Failed(
@@ -30,6 +32,12 @@ pub fn build_nft_rule_args(spec: &FirewallRuleSpec) -> Result<Vec<String>, Firew
     } else {
         spec.protocol.to_ascii_lowercase()
     };
+    if !matches!(proto.as_str(), "tcp" | "udp") {
+        return Err(FirewallError::Failed(format!(
+            "unsupported Linux firewall protocol {:?}",
+            spec.protocol
+        )));
+    }
     let mut args = vec![
         "add".to_owned(),
         "rule".to_owned(),
@@ -38,16 +46,32 @@ pub fn build_nft_rule_args(spec: &FirewallRuleSpec) -> Result<Vec<String>, Firew
         "input".to_owned(),
     ];
     if !spec.remote_subnets.is_empty() {
-        let v4: Vec<&str> = spec
-            .remote_subnets
-            .iter()
-            .map(String::as_str)
-            .filter(|s| !s.contains(':'))
-            .collect();
-        if !v4.is_empty() {
+        let mut v4: Vec<String> = Vec::new();
+        let mut v6: Vec<String> = Vec::new();
+        for raw in &spec.remote_subnets {
+            let norm = crate::windows::normalize_cidr_or_mask(raw).ok_or_else(|| {
+                FirewallError::Failed(format!("invalid Linux firewall subnet {raw:?}"))
+            })?;
+            if norm.contains(':') {
+                v6.push(norm);
+            } else {
+                v4.push(norm);
+            }
+        }
+        if !v4.is_empty() && !v6.is_empty() {
+            // `nft` cannot combine `ip saddr` and `ip6 saddr` in a single rule; use the IPv4
+            // set here and emit IPv6 separately if needed.
             args.push("ip".to_owned());
             args.push("saddr".to_owned());
             args.push(format!("{{ {} }}", v4.join(", ")));
+        } else if !v4.is_empty() {
+            args.push("ip".to_owned());
+            args.push("saddr".to_owned());
+            args.push(format!("{{ {} }}", v4.join(", ")));
+        } else if !v6.is_empty() {
+            args.push("ip6".to_owned());
+            args.push("saddr".to_owned());
+            args.push(format!("{{ {} }}", v6.join(", ")));
         }
     }
     args.push(proto);
@@ -97,112 +121,4 @@ pub fn parse_nft_handles(output: &str, id: &str) -> Vec<String> {
         }
     }
     handles
-}
-
-#[cfg(target_os = "linux")]
-pub(crate) async fn read_rule_os(
-    id: &str,
-    cancel: CancellationToken,
-) -> Result<FirewallRuleState, FirewallError> {
-    use tokio::process::Command;
-
-    if cancel.is_cancelled() {
-        return Err(FirewallError::Cancelled);
-    }
-    let child = Command::new("nft")
-        .args(["-a", "list", "chain", "inet", "cashpilot", "input"])
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| FirewallError::Unsupported(format!("nft unavailable: {e}")))?;
-    let output = tokio::select! {
-        _ = cancel.cancelled() => return Err(FirewallError::Cancelled),
-        res = child.wait_with_output() => {
-            res.map_err(|e| FirewallError::Failed(format!("nft failed: {e}")))?
-        }
-    };
-    if !output.status.success() {
-        return Ok(FirewallRuleState::default());
-    }
-    Ok(parse_nft_chain_output(
-        &String::from_utf8_lossy(&output.stdout),
-        id,
-    ))
-}
-
-#[cfg(target_os = "linux")]
-pub(crate) async fn ensure_rule_os(
-    spec: &FirewallRuleSpec,
-    cancel: CancellationToken,
-) -> Result<(), FirewallError> {
-    use tokio::process::Command;
-
-    let args = build_nft_rule_args(spec)?;
-    if cancel.is_cancelled() {
-        return Err(FirewallError::Cancelled);
-    }
-    let child = Command::new("nft")
-        .args(&args)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| FirewallError::Unsupported(format!("nft unavailable: {e}")))?;
-    let output = tokio::select! {
-        _ = cancel.cancelled() => return Err(FirewallError::Cancelled),
-        res = child.wait_with_output() => {
-            res.map_err(|e| FirewallError::Failed(format!("nft failed: {e}")))?
-        }
-    };
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        if stderr.contains("Operation not permitted") {
-            return Err(FirewallError::ElevationRequired(stderr));
-        }
-        return Err(FirewallError::Failed(stderr));
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "linux")]
-pub(crate) async fn remove_rule_os(
-    id: &str,
-    cancel: CancellationToken,
-) -> Result<(), FirewallError> {
-    use tokio::process::Command;
-
-    if cancel.is_cancelled() {
-        return Err(FirewallError::Cancelled);
-    }
-    let list = Command::new("nft")
-        .args(["-a", "list", "chain", "inet", "cashpilot", "input"])
-        .output()
-        .await
-        .map_err(|e| FirewallError::Unsupported(format!("nft unavailable: {e}")))?;
-    if !list.status.success() {
-        return Ok(());
-    }
-    let handles = parse_nft_handles(&String::from_utf8_lossy(&list.stdout), id);
-    for handle in handles {
-        let out = Command::new("nft")
-            .args([
-                "delete",
-                "rule",
-                "inet",
-                "cashpilot",
-                "input",
-                "handle",
-                &handle,
-            ])
-            .output()
-            .await
-            .map_err(|e| FirewallError::Failed(format!("nft delete failed: {e}")))?;
-        if !out.status.success() {
-            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-            if stderr.contains("Operation not permitted") {
-                return Err(FirewallError::ElevationRequired(stderr));
-            }
-            return Err(FirewallError::Failed(stderr));
-        }
-    }
-    Ok(())
 }

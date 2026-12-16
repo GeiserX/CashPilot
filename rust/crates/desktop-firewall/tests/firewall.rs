@@ -313,6 +313,16 @@ async fn f33_recover_server_commands_firewall_at_start() {
     assert!(!published.revision.is_empty());
     assert!(published.remove_firewall);
 
+    // M5: config.json must carry the matching pairingRevision marker so PairingStore
+    // never treats the removal revision as superseded.
+    let cfg_raw = fs::read_to_string(dir.path().join("config.json")).unwrap();
+    let cfg_val: serde_json::Value = serde_json::from_str(&cfg_raw).unwrap();
+    assert_eq!(
+        cfg_val.get("pairingRevision").and_then(|v| v.as_str()),
+        Some(published.revision.as_str())
+    );
+    assert_eq!(cfg_val.get("mode").and_then(|v| v.as_str()), Some("lead"));
+
     // Now remove the rule externally; next recovery clears remove_firewall.
     fake.remove_rule(SERVER_COMMANDS_RULE_ID, None, cancel.clone())
         .await
@@ -320,4 +330,63 @@ async fn f33_recover_server_commands_firewall_at_start() {
     fw.recover_at_start(true, cancel).await.unwrap();
     let cleared = read_pairing(dir.path());
     assert!(!cleared.remove_firewall);
+}
+
+/// M3: write_private_atomic creates a 0600 file on Unix, uses unique temp filenames,
+/// and leaves no stray temp files behind.
+#[test]
+fn m3_write_private_atomic_enforces_mode_and_cleans_up() {
+    let dir = TempDir::new().unwrap();
+    let target = dir.path().join("secret.json");
+    cashpilot_desktop_firewall::fs_atomic::write_private_atomic(&target, b"{\"ok\":true}").unwrap();
+    assert_eq!(fs::read(&target).unwrap(), b"{\"ok\":true}");
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "private file must be 0600, got {mode:o}");
+    }
+
+    let entries: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(entries, vec!["secret.json".to_owned()]);
+}
+
+/// M4: elevated_args wraps scripts in the UAC runas launcher when not elevated,
+/// passes -EncodedCommand directly when already elevated, and enforces MAX_COMMAND_LINE.
+#[test]
+fn m4_windows_elevated_args_wraps_with_runas_when_not_elevated() {
+    let direct = windows::elevated_args("exit 0", true).unwrap();
+    assert_eq!(direct[0], "-EncodedCommand");
+    assert_eq!(direct[1], windows::ps_encode("exit 0"));
+
+    let uac = windows::elevated_args("exit 0", false).unwrap();
+    assert_eq!(uac[0], "-Command");
+    assert!(uac[1].contains("$si.Verb = 'runas'"));
+    assert!(uac[1].contains("$e.NativeErrorCode"));
+    assert!(uac[1].contains(&windows::ps_encode("exit 0")));
+
+    // Oversized script exceeding CreateProcess 32767 UTF-16 limit is refused.
+    let huge = "a".repeat(20_000);
+    assert!(windows::elevated_args(&huge, false).is_err());
+}
+
+/// m4: Linux nft builder rejects invalid protocols and injected subnet tokens.
+#[test]
+fn m4_linux_nft_builder_rejects_injection_tokens() {
+    let mut bad_proto = server_commands_rule_spec("/usr/bin/cashpilot");
+    bad_proto.protocol = "tcp; flush ruleset".to_owned();
+    assert!(linux::build_nft_rule_args(&bad_proto).is_err());
+
+    let mut bad_subnet = server_commands_rule_spec("/usr/bin/cashpilot");
+    bad_subnet.remote_subnets = vec!["10.0.0.0/8 }; flush ruleset #".to_owned()];
+    assert!(linux::build_nft_rule_args(&bad_subnet).is_err());
+
+    let mut v6_only = server_commands_rule_spec("/usr/bin/cashpilot");
+    v6_only.remote_subnets = vec!["fc00::/7".to_owned()];
+    let args = linux::build_nft_rule_args(&v6_only).unwrap();
+    assert!(args.contains(&"ip6".to_owned()));
 }

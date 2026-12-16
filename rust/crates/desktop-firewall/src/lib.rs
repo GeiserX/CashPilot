@@ -9,8 +9,9 @@
 //! (NetFirewall/PowerShell), macOS (`socketfilterfw`), and Linux (`nft`), while keeping
 //! Go's parity rule that only Windows needs an inbound server-commands rule by default.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
+pub mod fs_atomic;
 pub mod linux;
 pub mod macos;
 pub mod windows;
@@ -19,30 +20,15 @@ use base64::Engine;
 use cashpilot_desktop_app::{
     BoxFuture, Firewall, FirewallError, FirewallRuleGuard, FirewallRuleSpec, FirewallRuleState,
 };
-use cashpilot_desktop_runtime::config::{PAIRING_FILE, Pairing};
+use cashpilot_desktop_runtime::config::{CONFIG_FILE, PAIRING_FILE, Pairing};
+use fs_atomic::write_private_atomic;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use tokio_util::sync::CancellationToken;
 
-fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
-    let mut opts = OpenOptions::new();
-    opts.create(true).write(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts.open(&tmp)?;
-    f.write_all(data)?;
-    f.sync_all()?;
-    drop(f);
-    fs::rename(&tmp, path)
-}
+/// Legacy prompt-state file retired whenever a new pairing revision is published
+/// (matches Go `firewallPromptFile`).
+const FIREWALL_PROMPT_FILE: &str = "server-commands-firewall.json";
 
 /// Unique firewall rule ID for the server-commands API (matches Go `serverCommandsRuleID`).
 pub const SERVER_COMMANDS_RULE_ID: &str = "CashPilot.Desktop.ServerCommands";
@@ -134,19 +120,11 @@ impl Firewall for OsFirewall {
                 };
                 windows::read_rule_os(id, port, subnets, cancel).await
             }
-            #[cfg(target_os = "macos")]
-            {
-                macos::read_rule_os(id, cancel).await
-            }
-            #[cfg(target_os = "linux")]
-            {
-                linux::read_rule_os(id, cancel).await
-            }
-            #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+            #[cfg(not(target_os = "windows"))]
             {
                 let _ = (id, cancel);
                 Err(FirewallError::Unsupported(
-                    "host firewall management is unsupported on this OS".to_owned(),
+                    "host firewall management is only required on Windows".to_owned(),
                 ))
             }
         })
@@ -163,21 +141,11 @@ impl Firewall for OsFirewall {
             {
                 windows::ensure_rule_os(spec, guard, cancel).await
             }
-            #[cfg(target_os = "macos")]
-            {
-                let _ = guard;
-                macos::ensure_rule_os(spec, cancel).await
-            }
-            #[cfg(target_os = "linux")]
-            {
-                let _ = guard;
-                linux::ensure_rule_os(spec, cancel).await
-            }
-            #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+            #[cfg(not(target_os = "windows"))]
             {
                 let _ = (spec, guard, cancel);
                 Err(FirewallError::Unsupported(
-                    "host firewall management is unsupported on this OS".to_owned(),
+                    "host firewall management is only required on Windows".to_owned(),
                 ))
             }
         })
@@ -194,21 +162,11 @@ impl Firewall for OsFirewall {
             {
                 windows::remove_rule_os(id, guard, cancel).await
             }
-            #[cfg(target_os = "macos")]
-            {
-                let _ = guard;
-                macos::remove_rule_os(id, cancel).await
-            }
-            #[cfg(target_os = "linux")]
-            {
-                let _ = guard;
-                linux::remove_rule_os(id, cancel).await
-            }
-            #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+            #[cfg(not(target_os = "windows"))]
             {
                 let _ = (id, guard, cancel);
                 Err(FirewallError::Unsupported(
-                    "host firewall management is unsupported on this OS".to_owned(),
+                    "host firewall management is only required on Windows".to_owned(),
                 ))
             }
         })
@@ -370,18 +328,69 @@ impl<'a> ServerCommandsFirewall<'a> {
             if self.read_pairing_file()?.is_some() {
                 return Err("the pairing changed".to_owned());
             }
+            let rev = random_revision()?;
             let next = Pairing {
-                revision: random_revision(),
+                revision: rev.clone(),
                 server_url: String::new(),
                 suspended: false,
                 alternate: true,
                 firewall_program: String::new(),
                 remove_firewall: true,
             };
+
+            // Mark config.json BEFORE writing pairing.json so PairingStore::is_superseded
+            // sees a matching pairingRevision marker (matching Go PublishPairing).
+            let cfg_path = self.app_dir.join(CONFIG_FILE);
+            let prev_cfg_bytes = match fs::read(&cfg_path) {
+                Ok(b) => Some(b),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(format!("failed to read config.json: {e}")),
+            };
+            let mut cfg_val: serde_json::Value = match &prev_cfg_bytes {
+                Some(b) => {
+                    serde_json::from_slice(b).map_err(|e| format!("invalid config.json: {e}"))?
+                }
+                None => serde_json::json!({}),
+            };
+            let obj = cfg_val
+                .as_object_mut()
+                .ok_or_else(|| "config.json is not a JSON object".to_owned())?;
+            obj.insert("pairingRevision".to_owned(), serde_json::Value::String(rev));
+            obj.insert(
+                "upstreamUrl".to_owned(),
+                serde_json::Value::String(String::new()),
+            );
+            obj.insert(
+                "mode".to_owned(),
+                serde_json::Value::String("lead".to_owned()),
+            );
+            let cfg_bytes = serde_json::to_vec_pretty(&cfg_val)
+                .map_err(|e| format!("failed to encode config.json: {e}"))?;
+            write_private_atomic(&cfg_path, &cfg_bytes)
+                .map_err(|e| format!("failed to write config.json: {e}"))?;
+
             let bytes = serde_json::to_vec(&next)
                 .map_err(|e| format!("failed to encode pairing.json: {e}"))?;
-            write_private_atomic(&path, &bytes)
-                .map_err(|e| format!("failed to write pairing.json: {e}"))?;
+            if let Err(err) = write_private_atomic(&path, &bytes) {
+                // Roll back config.json so no half-published marker remains on disk.
+                match prev_cfg_bytes {
+                    Some(prev) => {
+                        let _ = write_private_atomic(&cfg_path, &prev);
+                    }
+                    None => {
+                        let _ = fs::remove_file(&cfg_path);
+                    }
+                }
+                return Err(format!("failed to write pairing.json: {err}"));
+            }
+
+            // Retire legacy server-commands-firewall.json if present (Go retireFirewallPrompt).
+            let prompt_path = self.app_dir.join(FIREWALL_PROMPT_FILE);
+            if prompt_path.exists() {
+                let _ = write_private_atomic(&prompt_path, b"{}");
+                let _ = fs::remove_file(&prompt_path);
+            }
+
             Ok(next)
         })();
 
@@ -419,13 +428,26 @@ impl<'a> ServerCommandsFirewall<'a> {
 
     /// Probe whether the firewall rule is still present under the pairing lock.
     ///
-    /// Matches Go `probeFirewallRemoval`: a failed read retains `remove_firewall = true`,
-    /// and ONLY a confirmed absent rule clears `remove_firewall`.
+    /// Matches Go `probeFirewallRemoval`: holds the pairing lock across the firewall read
+    /// and pairing update so a failed read retains `remove_firewall = true`, and ONLY a
+    /// confirmed absent rule clears `remove_firewall`.
     pub async fn probe_removal(
         &self,
         revision: &str,
         cancel: CancellationToken,
     ) -> Result<bool, String> {
+        let path = self.pairing_path();
+        let lock_path = self.app_dir.join(format!("{PAIRING_FILE}.lock"));
+        let lock_file = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path)
+            .map_err(|e| format!("could not open pairing lock: {e}"))?;
+        lock_file
+            .lock()
+            .map_err(|e| format!("could not lock pairing: {e}"))?;
+
         let actual_res = self
             .firewall
             .read_rule(SERVER_COMMANDS_RULE_ID, cancel)
@@ -434,13 +456,29 @@ impl<'a> ServerCommandsFirewall<'a> {
             Ok(state) => (state.found, None),
             Err(e) => (true, Some(e.to_string())),
         };
-        let update_res = self.update_pairing_file(revision, |next| {
+
+        let update_res: Result<Pairing, String> = (|| {
+            let current = self
+                .read_pairing_file()?
+                .ok_or_else(|| "the pairing changed".to_owned())?;
+            if revision.is_empty() || current.revision != revision {
+                return Err("the pairing changed".to_owned());
+            }
+            let mut next = current.clone();
             if !next.server_url.is_empty() && !next.remove_firewall {
                 return Err("the pairing changed".to_owned());
             }
             next.remove_firewall = pending;
-            Ok(())
-        });
+            if next != current {
+                let bytes = serde_json::to_vec(&next)
+                    .map_err(|e| format!("failed to encode pairing.json: {e}"))?;
+                write_private_atomic(&path, &bytes)
+                    .map_err(|e| format!("failed to write pairing.json: {e}"))?;
+            }
+            Ok(next)
+        })();
+
+        let _ = lock_file.unlock();
         match (update_res, read_err) {
             (Ok(_), None) => Ok(pending),
             (Ok(_), Some(re)) => Err(re),
@@ -680,15 +718,8 @@ impl<'a> ServerCommandsFirewall<'a> {
     }
 }
 
-fn random_revision() -> String {
-    let mut buf = [0u8; 16];
-    // Best-effort OS randomness via SystemTime + PID fallback if getrandom isn't needed here.
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let pid = std::process::id() as u128;
-    let mixed = now ^ (pid << 64);
-    buf.copy_from_slice(&mixed.to_be_bytes());
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buf)
+fn random_revision() -> Result<String, String> {
+    let mut buf = [0u8; 20];
+    getrandom::fill(&mut buf).map_err(|e| format!("failed to generate pairing revision: {e}"))?;
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buf))
 }
