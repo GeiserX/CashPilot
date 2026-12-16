@@ -1319,13 +1319,19 @@ mod fake {
             )));
         }
         let key = (plan.slug.clone(), inst);
-        let expected_id = opts.container_id.as_deref().filter(|id| !id.is_empty()).or(
-            if plan.container_id.is_empty() {
-                None
-            } else {
-                Some(plan.container_id.as_str())
-            },
-        );
+        let opt_id = opts.container_id.as_deref().filter(|id| !id.is_empty());
+        let plan_id = Some(plan.container_id.as_str()).filter(|id| !id.is_empty());
+        // Both IDs name the container the caller expects; if they disagree, the plan is
+        // stale and nothing may be removed.
+        if let (Some(opt_id), Some(plan_id)) = (opt_id, plan_id)
+            && opt_id != plan_id
+        {
+            return Err(ContainerError::Conflict(format!(
+                "stale removal plan for {}: plan captured container {plan_id}, options name {opt_id}",
+                plan.slug
+            )));
+        }
+        let expected_id = opt_id.or(plan_id);
         if let Some(want_id) = expected_id {
             match st.containers.get(&key) {
                 Some(live) if live.container_id == want_id => {}
