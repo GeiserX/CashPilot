@@ -2665,6 +2665,68 @@ fn r7_stop_and_wait_clamps_the_poll_sleep_to_the_remaining_budget() {
     );
 }
 
+/// CodeRabbit #1446 4949103160: one caller's successful reload must not clear the
+/// pending marker another caller wrote for a newer unit whose reload then failed.
+/// A reloads the old unit and pauses; B writes a new unit and its reload fails.
+/// The retry with B's unit must still reload.
+#[test]
+fn r7_reload_marker_is_not_cleared_by_another_rewrite() {
+    use cashpilot_desktop_runtime::takeover::rewrite_systemd_unit_with_reload_marker;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, mpsc};
+    use std::time::Duration;
+
+    let tmp = TempDir::new().unwrap();
+    let unit = tmp.path().join("cashpilot-helper.service");
+    let marker = tmp.path().join("cashpilot-helper.service.reload-pending");
+    fs::write(&unit, "old unit\n").unwrap();
+    fs::write(&marker, "pending\n").unwrap(); // an earlier reload failed
+
+    let (entered_tx, entered_rx) = mpsc::channel::<()>();
+    let (go_tx, go_rx) = mpsc::channel::<()>();
+    let (unit_a, marker_a) = (unit.clone(), marker.clone());
+    let a = std::thread::spawn(move || {
+        rewrite_systemd_unit_with_reload_marker(&unit_a, &marker_a, "old unit\n", false, || {
+            entered_tx.send(()).unwrap();
+            go_rx.recv().unwrap();
+            Ok(())
+        })
+    });
+    entered_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("A must reach its reload");
+
+    let (b_done_tx, b_done_rx) = mpsc::channel();
+    let (unit_b, marker_b) = (unit.clone(), marker.clone());
+    let b = std::thread::spawn(move || {
+        let res =
+            rewrite_systemd_unit_with_reload_marker(&unit_b, &marker_b, "new unit\n", false, || {
+                Err("daemon-reload failed".to_owned())
+            });
+        let _ = b_done_tx.send(());
+        res
+    });
+    // Without serialization B finishes while A is paused; with it B waits for A.
+    let _ = b_done_rx.recv_timeout(Duration::from_millis(500));
+    go_tx.send(()).unwrap();
+    a.join().unwrap().expect("A's reload succeeds");
+    assert!(b.join().unwrap().is_err(), "B's reload fails");
+
+    let reloads = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&reloads);
+    rewrite_systemd_unit_with_reload_marker(&unit, &marker, "new unit\n", false, move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        reloads.load(Ordering::SeqCst),
+        1,
+        "B's failed reload must stay pending until the manager reloads B's unit"
+    );
+    assert!(!marker.exists(), "a successful reload clears the marker");
+}
+
 #[test]
 fn r1_m07_systemd_failed_reload_is_retried_even_when_unit_matches() {
     use cashpilot_desktop_runtime::takeover::{

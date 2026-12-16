@@ -2503,12 +2503,10 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join("systemd")
                 .join("user")
                 .join(LINUX_UNIT_NAME);
-            let reload_marker = self
-                .log_dir
-                .parent()
-                .unwrap_or(&self.log_dir)
-                .join(TAKEOVER_RUN_DIR)
-                .join("systemd-reload-pending");
+            // The reload state belongs to the per-user unit, not to one data folder:
+            // two Desktop data folders share this unit, so the marker and its lock
+            // sit next to the unit file.
+            let reload_marker = unit.with_file_name(format!("{LINUX_UNIT_NAME}.reload-pending"));
             let rendered = render_systemd_user_unit(exec_path, args, HELPER_DESCRIPTION);
             rewrite_systemd_unit_with_reload_marker(
                 &unit,
@@ -2594,6 +2592,11 @@ fn query_windows_task_xml() -> Result<Option<String>, String> {
 /// `force_reload` is false and the unit file is already byte-equal. When both file
 /// and manager are already in sync (no marker, unchanged file, `!force_reload`),
 /// `reload_fn` is NOT called.
+///
+/// The read, unit write, reload and marker removal run under an exclusive lock on
+/// `<reload_marker_path>.lock`. Without it, one caller's successful reload of an
+/// older unit could delete the marker another caller wrote for a newer unit whose
+/// reload then failed, and the retry would skip the reload.
 pub fn rewrite_systemd_unit_with_reload_marker<F>(
     unit_path: &Path,
     reload_marker_path: &Path,
@@ -2607,6 +2610,45 @@ where
     if let Some(parent) = unit_path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
+    if let Some(parent) = reload_marker_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let mut lock_name = reload_marker_path
+        .file_name()
+        .map(|n| n.to_os_string())
+        .unwrap_or_default();
+    lock_name.push(".lock");
+    let lock_path = reload_marker_path.with_file_name(lock_name);
+    let lock_file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?;
+    lock_file
+        .lock()
+        .map_err(|e| format!("failed to lock {}: {e}", lock_path.display()))?;
+    let res = rewrite_systemd_unit_with_reload_marker_locked(
+        unit_path,
+        reload_marker_path,
+        rendered,
+        force_reload,
+        reload_fn,
+    );
+    let _ = lock_file.unlock();
+    res
+}
+
+fn rewrite_systemd_unit_with_reload_marker_locked<F>(
+    unit_path: &Path,
+    reload_marker_path: &Path,
+    rendered: &str,
+    force_reload: bool,
+    reload_fn: F,
+) -> Result<RewriteResult, String>
+where
+    F: FnOnce() -> Result<(), String>,
+{
     let existing = match fs::read_to_string(unit_path) {
         Ok(s) => Some(s),
         Err(e) if e.kind() == ErrorKind::NotFound => None,
