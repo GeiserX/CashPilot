@@ -128,6 +128,7 @@ async fn l01_startup_opens_store_config_logs_and_master_key_scope_is_store() {
     assert_eq!(app.ready().unwrap_err(), ERR_STILL_STARTING);
 
     let mut opts = StartupOptions::new(dir.path());
+    opts.hostname = "l01-host".to_owned();
     opts.env
         .insert("CASHPILOT_PROXIED_ONLY".to_owned(), "true".to_owned());
     opts.env
@@ -150,8 +151,7 @@ async fn l01_startup_opens_store_config_logs_and_master_key_scope_is_store() {
     let state = app.get_app_state().await.unwrap();
     assert_eq!(state.config.proxied_only, Some(true));
     assert_eq!(state.config.earner_secrets.as_deref(), Some("file"));
-    assert!(!state.hostname.is_empty());
-    assert_ne!(state.hostname, "localhost");
+    assert_eq!(state.hostname, "l01-host");
     assert!(events.events().is_empty());
 
     // Master-key failure during startup must report scope "store" (matching Go store.Open).
@@ -993,8 +993,11 @@ fn d15_logs_folder_non_fatal_1mib_cap_0600_perms_and_rotation() {
 
     let log_path = logs.join("earner.log");
     let mut writer = RotatingLogWriter::new(&log_path, 40);
+    // One write per line: a line is one record, so rotation never splits it.
     for i in 0..10 {
-        writeln!(writer, "line-{i:02}-payload-bytes").unwrap();
+        writer
+            .write_all(format!("line-{i:02}-payload-bytes\n").as_bytes())
+            .unwrap();
     }
     writer.flush().unwrap();
     writer.close().unwrap();
@@ -1017,10 +1020,15 @@ fn d15_logs_folder_non_fatal_1mib_cap_0600_perms_and_rotation() {
         assert_eq!(rot_mode, 0o600);
     }
 
+    // Each 22-byte line fills a 40-byte generation, so the two files keep the last two
+    // lines whole: no fragment of an older line may lead the tail.
     let tail = read_log_tail(&log_path, 3, 4096).unwrap();
     let tail_lines: Vec<&str> = tail.lines().collect();
-    assert_eq!(tail_lines.len(), 3);
-    assert!(tail_lines[2].starts_with("line-09"));
+    assert_eq!(
+        tail_lines,
+        ["line-08-payload-bytes", "line-09-payload-bytes"]
+    );
+    assert!(tail_lines.iter().all(|l| l.starts_with("line-")));
 }
 
 #[test]
@@ -1692,9 +1700,11 @@ async fn p1_08_removal_plan_mirrors_go_rejects_stale_id_and_enforces_critical_co
 }
 
 /// P2-4: After a successful Leave publish, delete the old pairing keychain slot
-/// (and empty new slot), legacy keychain accounts, and legacy key files (Go pairing.go:114-129).
+/// (and empty new slot) and legacy key files (Go pairing.go:114-129). The shared legacy
+/// keychain accounts stay: no owner can be proven for them.
 #[tokio::test]
-async fn p2_04_leave_deletes_old_keychain_slot_and_legacy_key_files() {
+async fn p2_04_leave_deletes_old_keychain_slot_and_legacy_key_files_but_keeps_shared_legacy_entries()
+ {
     use cashpilot_desktop_runtime::config::{
         DesktopConfig, PAIRING_FILE, Pairing, PairingCredential,
     };
@@ -1774,7 +1784,8 @@ async fn p2_04_leave_deletes_old_keychain_slot_and_legacy_key_files() {
     vals.insert("upstreamUrl".to_owned(), String::new());
     app.save_settings(&vals).await.unwrap();
 
-    // Old pairing slot, empty new slot, legacy keychain entries, and legacy files must all be gone.
+    // The old pairing slot (untagged, with this folder's revision), the empty new slot and
+    // the legacy files are gone.
     assert!(
         keychain.get(KEYRING_SERVICE, ACCOUNT_PAIRING).is_err(),
         "old pairing slot must be deleted after Leave"
@@ -1783,15 +1794,15 @@ async fn p2_04_leave_deletes_old_keychain_slot_and_legacy_key_files() {
         keychain.get(KEYRING_SERVICE, ACCOUNT_PAIRING_ALT).is_err(),
         "empty new pairing slot must not hold a credential after Leave"
     );
+    // The legacy keychain accounts are shared by every data folder of the OS account
+    // and carry no owner or revision, so unlike Go they are kept.
     assert!(
-        keychain.get(KEYRING_SERVICE, ACCOUNT_LEGACY_ENROL).is_err(),
-        "legacy enrolment keychain entry must be deleted"
+        keychain.get(KEYRING_SERVICE, ACCOUNT_LEGACY_ENROL).is_ok(),
+        "a shared legacy enrolment entry this folder cannot prove is its own must stay"
     );
     assert!(
-        keychain
-            .get(KEYRING_SERVICE, ACCOUNT_LEGACY_WORKER)
-            .is_err(),
-        "legacy worker keychain entry must be deleted"
+        keychain.get(KEYRING_SERVICE, ACCOUNT_LEGACY_WORKER).is_ok(),
+        "a shared legacy worker entry this folder cannot prove is its own must stay"
     );
     for legacy_file in [
         ".upstream_enrolment_key",
