@@ -170,3 +170,54 @@ fn f6_restore_backup_cli_redacts_credential_shaped_data_dir() {
     assert!(stdout.contains("<address hidden>"), "{stdout}");
     let _ = fs::remove_dir_all(&root);
 }
+
+/// The worker's restore output tells the true state of `.restore_unfinished`: kept when a live
+/// record exists, not restored when there is none.
+#[test]
+fn restore_backup_reports_the_true_restore_record_state() {
+    let root = std::env::temp_dir().join(format!("cashpilot-worker-record-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let data_dir = root.join("data");
+    let backup_dir = data_dir.join("backups").join("pre-4.0.0");
+    fs::create_dir_all(&backup_dir).unwrap();
+    fs::write(backup_dir.join(".restore_unfinished"), b"hello-v3").unwrap();
+    let record_sha = "0005f12a6ca8277ba63364ad9a8a21e43bedea6f209373e27b662fcb7a93b11a";
+    let manifest = format!(
+        r#"{{"version":1,"name":"pre-4.0.0","files":{{".restore_unfinished":"{record_sha}"}},"sqlite_files":[],"source_db_present":false}}"#
+    );
+    fs::write(backup_dir.join("manifest.json"), manifest).unwrap();
+    let restore = || {
+        let out = Command::new(BIN)
+            .args(["restore-backup", "pre-4.0.0"])
+            .env_clear()
+            .env("CASHPILOT_DATA_DIR", &data_dir)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+
+    let stdout = restore();
+    assert!(
+        stdout.contains("Did not restore .restore_unfinished"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("Kept the live"), "{stdout}");
+    assert!(!data_dir.join(".restore_unfinished").exists());
+
+    fs::write(data_dir.join(".restore_unfinished"), b"slug vol:n\n").unwrap();
+    let stdout = restore();
+    assert!(
+        stdout.contains("Kept the live .restore_unfinished"),
+        "{stdout}"
+    );
+    assert_eq!(
+        fs::read(data_dir.join(".restore_unfinished")).unwrap(),
+        b"slug vol:n\n"
+    );
+    let _ = fs::remove_dir_all(&root);
+}

@@ -69,9 +69,15 @@ fn restore_backup_command(env: &Env, hostname: &str) -> Option<ExitCode> {
                 Redacted(&display_dir)
             );
             for kept in &report.kept_live {
-                println!(
-                    "Kept the live {kept}: it holds services whose volume restore did not finish, and restoring /data does not roll volumes back"
-                );
+                if data_dir.join(kept).exists() {
+                    println!(
+                        "Kept the live {kept}: it holds services whose volume restore did not finish, and restoring /data does not roll volumes back"
+                    );
+                } else {
+                    println!(
+                        "Did not restore {kept}: there is no live copy, so no volume restore is unfinished now, and restoring /data does not roll volumes back"
+                    );
+                }
             }
             Some(ExitCode::SUCCESS)
         }
