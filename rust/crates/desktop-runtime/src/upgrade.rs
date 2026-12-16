@@ -1117,11 +1117,49 @@ mod tests {
         set_between_copies_hook(None);
         let guard = guard.expect("snapshot after retry");
         assert_eq!(staged_count(&guard), 50);
+        // On Unix SQLite refuses a read-only WAL open without `-shm`, so the copy
+        // path runs. Windows SQLite opens it read-only and snapshots in one read
+        // transaction, so the copy path may not run there; the copy check itself
+        // is covered on every OS by `r7_quiescent_copy_rejects_a_wal_changed_mid_copy`.
+        #[cfg(unix)]
         assert!(calls.get() >= 2, "the changed copy must be retried");
         assert!(
             !shm.exists(),
             "no -shm may be created in the live directory"
         );
+    }
+
+    /// The copy path accepts a copy only if the database and WAL did not change
+    /// while they were copied.
+    #[test]
+    fn r7_quiescent_copy_rejects_a_wal_changed_mid_copy() {
+        let src = TempDir::new().unwrap();
+        let writer = wal_db_with_rows(src.path(), 5);
+        let live = TempDir::new().unwrap();
+        let db_path = live.path().join(DATABASE_NAME);
+        let wal = live.path().join(format!("{DATABASE_NAME}-wal"));
+        let shm = live.path().join(format!("{DATABASE_NAME}-shm"));
+        fs::copy(src.path().join("data").join(DATABASE_NAME), &db_path).unwrap();
+        fs::copy(
+            src.path().join("data").join(format!("{DATABASE_NAME}-wal")),
+            &wal,
+        )
+        .unwrap();
+        drop(writer);
+
+        let quiet = TempDir::new().unwrap();
+        copy_quiescent_snapshot(&db_path, &wal, &shm, quiet.path()).expect("unchanged copy");
+
+        let wal_hook = wal.clone();
+        set_between_copies_hook(Some(Box::new(move || {
+            let mut bytes = fs::read(&wal_hook).unwrap();
+            bytes.extend_from_slice(&[0u8; 8]);
+            fs::write(&wal_hook, bytes).unwrap();
+        })));
+        let changed = TempDir::new().unwrap();
+        let res = copy_quiescent_snapshot(&db_path, &wal, &shm, changed.path());
+        set_between_copies_hook(None);
+        assert!(res.is_err(), "a WAL changed mid-copy must be rejected");
     }
 
     /// CodeRabbit #1446 4949103189: the staged database is readable only by its owner.
