@@ -723,7 +723,7 @@ fn n3_restore_in_progress_blocks_open_until_restore_completes() {
     );
     let err_msg = err.to_string();
     assert!(
-        err_msg.contains("or delete") && err_msg.contains(&marker.display().to_string()),
+        err_msg.contains("never delete") && err_msg.contains(&marker.display().to_string()),
         "RestoreInProgress message must explain manual escape hatch naming marker path, got: {err_msg}"
     );
 
@@ -916,7 +916,7 @@ fn k3_commit_phase_fault_writes_restore_marker_and_blocks_open() {
     );
     let msg = open_err.to_string();
     assert!(
-        msg.contains("or delete") && msg.contains(&marker.display().to_string()),
+        msg.contains("never delete") && msg.contains(&marker.display().to_string()),
         "marker refusal must include manual delete instructions, got: {msg}"
     );
 
@@ -2600,4 +2600,65 @@ fn minor1_restore_then_refused_retries_keep_single_snapshot() {
             "start {attempt} after rollback must reuse the single pre-4.0.0 snapshot"
         );
     }
+}
+
+/// CodeRabbit (#1451, main.rs): `upgrade --database` must hold `.migrate.lock` and refuse an
+/// unfinished restore, so it never upgrades a half-restored or concurrently restored DB.
+#[test]
+fn cr_upgrade_database_cli_takes_migrate_lock_and_refuses_unfinished_restore() {
+    let bin = env!("CARGO_BIN_EXE_cashpilot-store-server");
+    let run = |db: &Path| {
+        std::process::Command::new(bin)
+            .args(["upgrade", "--database", db.to_str().unwrap()])
+            .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
+            .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+            .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
+            .output()
+            .expect("run cashpilot-store-server")
+    };
+    let version = |db: &Path| -> i32 {
+        Connection::open(db)
+            .unwrap()
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap()
+    };
+
+    // 1. An unfinished restore blocks the upgrade.
+    let dir = tempdir().unwrap();
+    let db = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+    fs::write(dir.path().join(RESTORE_IN_PROGRESS_FILENAME), b"x").unwrap();
+    let out = run(&db);
+    assert!(
+        !out.status.success(),
+        "unfinished restore must block upgrade"
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("restore-backup did not finish"),
+        "stderr must name the unfinished restore: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(version(&db), 22);
+
+    // 2. A held migrate lock (for example a running restore) blocks the upgrade.
+    let dir = tempdir().unwrap();
+    let db = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+    let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+    let out = run(&db);
+    assert!(
+        !out.status.success(),
+        "held migrate lock must block upgrade"
+    );
+    assert_eq!(version(&db), 22);
+    drop(lock);
+
+    // Control: with the lock free and no marker, the same command upgrades.
+    let out = run(&db);
+    assert!(
+        out.status.success(),
+        "upgrade must succeed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_ne!(version(&db), 22);
 }

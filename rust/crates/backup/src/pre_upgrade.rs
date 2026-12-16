@@ -274,7 +274,7 @@ impl fmt::Display for PreUpgradeError {
             Self::LockHeld => f.write_str("another CashPilot process holds .migrate.lock"),
             Self::RestoreInProgress(marker) => write!(
                 f,
-                "a previous restore-backup did not finish (.restore-in-progress exists); re-run restore-backup to complete it, or delete {} to start on the current data",
+                "a previous restore-backup did not finish (.restore-in-progress exists); re-run restore-backup with the same backup to complete it and clear {}; never delete that marker by hand, because the data may be half restored",
                 marker.display()
             ),
             Self::InsufficientSpace {

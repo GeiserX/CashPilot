@@ -1,8 +1,9 @@
 use std::{env, path::Path, process::ExitCode};
 
 use cashpilot_store_server::{
-    CredentialMigration, OpenOptions, ServerStore, migrate, resolve_fernet_key_for_db,
-    upgrade_existing_to_v4, validate_existing_db_readonly, verify_encryption_key_matches,
+    CredentialMigration, MigrateLock, OpenOptions, ServerStore, check_no_restore_in_progress,
+    migrate, resolve_fernet_key_for_db, upgrade_existing_to_v4, validate_existing_db_readonly,
+    verify_encryption_key_matches,
 };
 use rusqlite::{Connection, OpenFlags};
 
@@ -16,14 +17,20 @@ fn env_flag(name: &str) -> bool {
 }
 
 fn upgrade_database_and_credentials(db_path: &Path) -> Result<(), String> {
-    // Validate existing regular DB + CashPilot schema layout read-only BEFORE resolving or
-    // minting any key, so foreign or missing DBs never cause `.fernet_key` to be created.
-    validate_existing_db_readonly(db_path).map_err(|e| e.to_string())?;
-
     let data_dir = db_path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
+    // Hold `.migrate.lock` from validation through credential conversion, so a concurrent
+    // `restore-backup` cannot swap the DB or `.fernet_key` underneath, and refuse to upgrade
+    // a data directory whose last restore did not finish.
+    let _lock = MigrateLock::try_acquire(data_dir).map_err(|e| e.to_string())?;
+    check_no_restore_in_progress(data_dir).map_err(|e| e.to_string())?;
+
+    // Validate existing regular DB + CashPilot schema layout read-only BEFORE resolving or
+    // minting any key, so foreign or missing DBs never cause `.fernet_key` to be created.
+    validate_existing_db_readonly(db_path).map_err(|e| e.to_string())?;
+
     let key_file_env = env::var("CASHPILOT_ENCRYPTION_KEY_FILE").ok();
     let key_env = env::var("CASHPILOT_ENCRYPTION_KEY").ok();
     let allow_ephemeral = env_flag("CASHPILOT_ALLOW_EPHEMERAL_KEY");
