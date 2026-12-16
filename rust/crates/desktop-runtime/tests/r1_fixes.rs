@@ -5637,3 +5637,24 @@ fn r7_ciphertext_samples_keep_values_that_are_not_text() {
         "a missing key with stored ciphertext must refuse"
     );
 }
+
+/// CodeRabbit #1446 (client_id.rs:57-62): an existing identity must be readable
+/// without a write. When the data folder cannot take the lock file, reading the
+/// stored UUID still succeeds.
+#[cfg(unix)]
+#[test]
+fn r7_client_id_reads_existing_identity_without_writing_the_lock() {
+    use cashpilot_desktop_runtime::client_id::ClientIdentity;
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = TempDir::new().unwrap();
+    let first = ClientIdentity::load_or_init(tmp.path(), None).unwrap();
+    let data = tmp.path().join("data");
+    let _ = fs::remove_file(data.join(".client_id.lock"));
+    fs::set_permissions(&data, fs::Permissions::from_mode(0o500)).unwrap();
+    let res = ClientIdentity::load_or_init(tmp.path(), None);
+    fs::set_permissions(&data, fs::Permissions::from_mode(0o700)).unwrap();
+    let again = res.expect("an existing identity is read without creating the lock file");
+    assert_eq!(again.id, first.id);
+    assert!(!data.join(".client_id.lock").exists());
+}

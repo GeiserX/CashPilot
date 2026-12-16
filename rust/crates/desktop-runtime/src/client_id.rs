@@ -69,6 +69,12 @@ impl ClientIdentity {
     /// confirmed. On a fresh 3.0 install (`legacy_hostname = None`), `merged = true`.
     /// Idempotent: if `.client_id` already exists, it is returned unchanged.
     pub fn load_or_init(app_dir: &Path, legacy_hostname: Option<&str>) -> Result<Self, String> {
+        // An existing identity is returned without any write, so a read-only lock
+        // file or data folder never blocks reading it. Only a missing identity takes
+        // the lock, and the locked path reads again before generating one.
+        if let Some(existing) = Self::validate_existing(app_dir)? {
+            return Ok(existing);
+        }
         let data_dir = app_dir.join("data");
         fs::create_dir_all(&data_dir)
             .map_err(|e| format!("failed to create data directory: {e}"))?;
