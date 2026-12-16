@@ -824,22 +824,21 @@ impl Drop for ReadOnlyDbGuard {
 
 /// Open `db_path` read-only without creating `-wal` or `-shm` sidecar files in the live
 /// database directory. When no `-wal` file is present, uses SQLite's `immutable=1` URI
-/// (with `%`, `?`, `#` encoded). When a `-wal` file exists, copies the DB and its sidecars
-/// to an isolated temporary directory so committed WAL frames are read without touching
-/// the live directory.
+/// (with `%`, `?`, `#` encoded). When a `-wal` file exists, the database and its WAL are
+/// staged as ONE consistent snapshot in a new owner-only directory:
+///
+/// 1. While a connection holds the WAL open (its `-shm` exists), SQLite itself takes the
+///    snapshot: the live file is opened `mode=ro&readonly_shm=1`, which can neither create
+///    nor write any file in the live directory, and `VACUUM INTO` copies one read
+///    transaction into the staging directory. A checkpoint cannot split it.
+/// 2. With no `-shm` no connection is open, so nothing can checkpoint. The files are
+///    copied, and the copy is accepted only if the database and WAL are unchanged and no
+///    `-shm` appeared across the whole copy; otherwise the snapshot is retried.
 pub(crate) fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOnlyDbGuard, String> {
     let wal_path = db_path.with_file_name(format!("{DATABASE_NAME}-wal"));
     if !wal_path.exists() {
-        let uri = format!(
-            "file:{}?mode=ro&immutable=1",
-            db_path
-                .to_string_lossy()
-                .replace('%', "%25")
-                .replace('?', "%3f")
-                .replace('#', "%23")
-        );
         let conn = Connection::open_with_flags(
-            &uri,
+            sqlite_uri(db_path, "mode=ro&immutable=1"),
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
         )
         .map_err(|e| e.to_string())?;
@@ -849,37 +848,132 @@ pub(crate) fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOn
         });
     }
 
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
-    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let stage_dir =
-        std::env::temp_dir().join(format!("cashpilot-preflight-{}-{seq}", std::process::id()));
-    fs::create_dir_all(&stage_dir).map_err(|e| format!("failed to create staging dir: {e}"))?;
-    let staged_db = stage_dir.join(DATABASE_NAME);
-    if let Err(e) = fs::copy(db_path, &staged_db) {
-        let _ = fs::remove_dir_all(&stage_dir);
-        return Err(format!("failed to stage database for read-only check: {e}"));
-    }
-    let staged_wal = stage_dir.join(format!("{DATABASE_NAME}-wal"));
-    if let Err(e) = fs::copy(&wal_path, &staged_wal) {
-        let _ = fs::remove_dir_all(&stage_dir);
-        return Err(format!("failed to stage WAL for read-only check: {e}"));
-    }
+    const SNAPSHOT_ATTEMPTS: usize = 4;
     let shm_path = db_path.with_file_name(format!("{DATABASE_NAME}-shm"));
-    if shm_path.exists() {
-        let _ = fs::copy(&shm_path, stage_dir.join(format!("{DATABASE_NAME}-shm")));
-    }
-    let conn = match Connection::open_with_flags(&staged_db, OpenFlags::SQLITE_OPEN_READ_ONLY) {
-        Ok(c) => c,
-        Err(e) => {
-            let _ = fs::remove_dir_all(&stage_dir);
-            return Err(e.to_string());
+    let mut last_err = String::new();
+    for _ in 0..SNAPSHOT_ATTEMPTS {
+        let stage_dir = create_private_staging_dir()?;
+        let mut guard = ReadOnlyDbGuard {
+            conn: None,
+            temp_dir: Some(stage_dir.clone()),
+        };
+        let staged_db = stage_dir.join(DATABASE_NAME);
+        let staged = match snapshot_via_sqlite(db_path, &staged_db) {
+            Ok(()) => Ok(()),
+            Err(sqlite_err) if !shm_path.exists() => {
+                copy_quiescent_snapshot(db_path, &wal_path, &shm_path, &stage_dir)
+                    .map_err(|copy_err| format!("{sqlite_err}; {copy_err}"))
+            }
+            Err(sqlite_err) => Err(sqlite_err),
+        };
+        match staged {
+            Ok(()) => {
+                let conn =
+                    Connection::open_with_flags(&staged_db, OpenFlags::SQLITE_OPEN_READ_ONLY)
+                        .map_err(|e| e.to_string())?;
+                guard.conn = Some(conn);
+                return Ok(guard);
+            }
+            Err(e) => last_err = e,
         }
-    };
-    Ok(ReadOnlyDbGuard {
-        conn: Some(conn),
-        temp_dir: Some(stage_dir),
-    })
+        drop(guard);
+    }
+    Err(format!(
+        "could not take a consistent read-only snapshot of the database: {last_err}"
+    ))
+}
+
+fn sqlite_uri(path: &Path, params: &str) -> String {
+    format!(
+        "file:{}?{params}",
+        path.to_string_lossy()
+            .replace('%', "%25")
+            .replace('?', "%3f")
+            .replace('#', "%23")
+    )
+}
+
+/// Snapshot the live WAL database through SQLite in one read transaction.
+fn snapshot_via_sqlite(db_path: &Path, staged_db: &Path) -> Result<(), String> {
+    let live = Connection::open_with_flags(
+        sqlite_uri(db_path, "mode=ro&readonly_shm=1"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+    )
+    .map_err(|e| format!("cannot read the live database without writing: {e}"))?;
+    let target = staged_db
+        .to_str()
+        .ok_or_else(|| "staging path is not valid UTF-8".to_owned())?;
+    live.execute("VACUUM INTO ?1", [target])
+        .map_err(|e| format!("cannot snapshot the live database: {e}"))?;
+    Ok(())
+}
+
+/// Length and modification time of a file, used to prove a copy saw no writer.
+fn file_stamp(path: &Path) -> Result<(u64, Option<std::time::SystemTime>), String> {
+    let meta = fs::metadata(path).map_err(|e| format!("cannot stat {}: {e}", path.display()))?;
+    Ok((meta.len(), meta.modified().ok()))
+}
+
+/// Copy the database and its WAL when no connection holds them open, and accept the
+/// copy only if neither changed and no `-shm` appeared while copying.
+fn copy_quiescent_snapshot(
+    db_path: &Path,
+    wal_path: &Path,
+    shm_path: &Path,
+    stage_dir: &Path,
+) -> Result<(), String> {
+    let before = (file_stamp(db_path)?, file_stamp(wal_path)?);
+    fs::copy(db_path, stage_dir.join(DATABASE_NAME))
+        .map_err(|e| format!("failed to stage database for read-only check: {e}"))?;
+    #[cfg(test)]
+    tests::run_between_copies_hook();
+    fs::copy(wal_path, stage_dir.join(format!("{DATABASE_NAME}-wal")))
+        .map_err(|e| format!("failed to stage WAL for read-only check: {e}"))?;
+    let after = (file_stamp(db_path)?, file_stamp(wal_path)?);
+    if before != after || shm_path.exists() {
+        return Err("the database changed while it was being copied".to_owned());
+    }
+    Ok(())
+}
+
+/// Create a new staging directory that only the current user can enter. The name
+/// is random and creation fails on an existing path, so a directory planted in the
+/// shared temp root is never reused.
+fn create_private_staging_dir() -> Result<PathBuf, String> {
+    let root = std::env::temp_dir();
+    for _ in 0..16 {
+        let mut rand = [0u8; 8];
+        getrandom::fill(&mut rand)
+            .map_err(|e| format!("failed to create staging dir name: {e}"))?;
+        let suffix: String = rand.iter().map(|b| format!("{b:02x}")).collect();
+        let dir = root.join(format!(
+            "cashpilot-preflight-{}-{suffix}",
+            std::process::id()
+        ));
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        match builder.create(&dir) {
+            Ok(()) => {
+                #[cfg(unix)]
+                {
+                    // The mode passed to mkdir is masked by the umask; pin it.
+                    use std::os::unix::fs::PermissionsExt;
+                    if let Err(e) = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)) {
+                        let _ = fs::remove_dir(&dir);
+                        return Err(format!("failed to secure staging dir: {e}"));
+                    }
+                }
+                return Ok(dir);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("failed to create staging dir: {e}")),
+        }
+    }
+    Err("failed to create a unique staging dir".to_owned())
 }
 
 fn sha256_reader<R: std::io::Read>(reader: &mut R, path: &Path) -> Result<String, String> {
@@ -898,6 +992,145 @@ fn sha256_reader<R: std::io::Read>(reader: &mut R, path: &Path) -> Result<String
 mod tests {
     use super::*;
     use crate::config::ENV_PROXIED_ONLY;
+
+    thread_local! {
+        static BETWEEN_COPIES: std::cell::RefCell<Option<Box<dyn FnMut()>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// Called by the copy path between copying the database and its WAL.
+    pub(super) fn run_between_copies_hook() {
+        BETWEEN_COPIES.with(|h| {
+            if let Some(f) = h.borrow_mut().as_mut() {
+                f();
+            }
+        });
+    }
+
+    fn set_between_copies_hook(f: Option<Box<dyn FnMut()>>) {
+        BETWEEN_COPIES.with(|h| *h.borrow_mut() = f);
+    }
+
+    fn wal_db_with_rows(dir: &Path, rows: usize) -> Connection {
+        let data = dir.join("data");
+        fs::create_dir_all(&data).unwrap();
+        let w = Connection::open(data.join(DATABASE_NAME)).unwrap();
+        w.pragma_update(None, "journal_mode", "WAL").unwrap();
+        w.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+        w.execute_batch("CREATE TABLE credentials (slug TEXT, key TEXT, value TEXT);")
+            .unwrap();
+        for i in 0..rows {
+            w.execute(
+                "INSERT INTO credentials VALUES ('svc', ?1, 'ciphertext')",
+                [i.to_string()],
+            )
+            .unwrap();
+        }
+        w
+    }
+
+    fn staged_count(guard: &ReadOnlyDbGuard) -> i64 {
+        guard
+            .connection()
+            .query_row("SELECT count(*) FROM credentials", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    /// CodeRabbit #1446 4949085602: a checkpoint between copying the main file and
+    /// the WAL moved committed rows into the main file and truncated the WAL, so the
+    /// staged copy lost them. With a live writer the snapshot is one SQLite read.
+    #[test]
+    fn r7_wal_snapshot_survives_a_checkpoint_during_staging() {
+        let tmp = TempDir::new().unwrap();
+        let writer = std::rc::Rc::new(wal_db_with_rows(tmp.path(), 2));
+        let db_path = tmp.path().join("data").join(DATABASE_NAME);
+        assert!(db_path.with_file_name(format!("{DATABASE_NAME}-shm")).exists());
+
+        let w = std::rc::Rc::clone(&writer);
+        set_between_copies_hook(Some(Box::new(move || {
+            w.execute(
+                "INSERT INTO credentials VALUES ('svc', 'late', 'ciphertext')",
+                [],
+            )
+            .unwrap();
+            w.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+                .unwrap();
+        })));
+        let guard = open_db_readonly_without_sidecars(&db_path);
+        set_between_copies_hook(None);
+        let guard = guard.expect("snapshot");
+        let count = staged_count(&guard);
+        assert!(
+            count >= 2,
+            "the snapshot must contain every committed row (got {count})"
+        );
+        let live: Vec<_> = fs::read_dir(tmp.path().join("data"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            live.iter().all(|n| n.starts_with(DATABASE_NAME)),
+            "nothing new in the live directory: {live:?}"
+        );
+    }
+
+    /// With no `-shm` (no open connection), the copy path stages the WAL and proves
+    /// the copy saw no writer: a change during the copy is retried, and nothing is
+    /// created in the live directory.
+    #[test]
+    fn r7_wal_snapshot_copy_path_retries_on_change_and_creates_no_sidecar() {
+        let src = TempDir::new().unwrap();
+        let writer = wal_db_with_rows(src.path(), 50);
+        let crash = TempDir::new().unwrap();
+        let data = crash.path().join("data");
+        fs::create_dir_all(&data).unwrap();
+        let db_path = data.join(DATABASE_NAME);
+        fs::copy(src.path().join("data").join(DATABASE_NAME), &db_path).unwrap();
+        let wal = data.join(format!("{DATABASE_NAME}-wal"));
+        fs::copy(
+            src.path().join("data").join(format!("{DATABASE_NAME}-wal")),
+            &wal,
+        )
+        .unwrap();
+        drop(writer);
+        let shm = data.join(format!("{DATABASE_NAME}-shm"));
+        assert!(!shm.exists());
+
+        let calls = std::rc::Rc::new(std::cell::Cell::new(0usize));
+        let c = std::rc::Rc::clone(&calls);
+        let wal_hook = wal.clone();
+        set_between_copies_hook(Some(Box::new(move || {
+            c.set(c.get() + 1);
+            if c.get() == 1 {
+                // A writer touched the WAL mid-copy: this attempt must be discarded.
+                let mut bytes = fs::read(&wal_hook).unwrap();
+                bytes.extend_from_slice(&[0u8; 8]);
+                fs::write(&wal_hook, bytes).unwrap();
+            }
+        })));
+        let guard = open_db_readonly_without_sidecars(&db_path);
+        set_between_copies_hook(None);
+        let guard = guard.expect("snapshot after retry");
+        assert_eq!(staged_count(&guard), 50);
+        assert!(calls.get() >= 2, "the changed copy must be retried");
+        assert!(!shm.exists(), "no -shm may be created in the live directory");
+    }
+
+    /// CodeRabbit #1446 4949103189: the staged database is readable only by its owner.
+    #[cfg(unix)]
+    #[test]
+    fn r7_wal_snapshot_staging_dir_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = TempDir::new().unwrap();
+        let _writer = wal_db_with_rows(tmp.path(), 1);
+        let db_path = tmp.path().join("data").join(DATABASE_NAME);
+        let guard = open_db_readonly_without_sidecars(&db_path).expect("snapshot");
+        let dir = guard.temp_dir.clone().expect("a WAL snapshot is staged");
+        let mode = fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700, "staging dir {} has mode {mode:o}", dir.display());
+        drop(guard);
+        assert!(!dir.exists(), "the staging dir is removed with the guard");
+    }
     use crate::crypto::{EncryptedColumn, MasterKey, encrypt_column_value};
     use crate::keychain::{ACCOUNT_MASTER_KEY, KEYRING_SERVICE, KeychainError, Secret};
     use std::collections::HashMap;
@@ -933,6 +1166,43 @@ mod tests {
         fn is_always_present(&self) -> bool {
             true
         }
+    }
+
+    /// CodeRabbit #1446 4949103176: a data folder holding only `native/state.json`
+    /// with an `envEnc` value passed preflight with its key; the key then vanished
+    /// before the locked phase. The locked phase samples native state itself and must
+    /// refuse to mint a replacement key, leaving nothing behind.
+    #[test]
+    fn r7_locked_phase_refuses_mint_when_only_native_ciphertext_exists() {
+        let tmp = TempDir::new().unwrap();
+        let app_dir = tmp.path().join("CashPilot");
+        fs::create_dir_all(app_dir.join("native")).unwrap();
+        let key = MasterKey::generate().unwrap();
+        let ct = key.encrypt(b"[\"SECRET=unit\"]").unwrap();
+        let state = serde_json::json!({
+            "entries": {"earnapp": {"slug": "earnapp", "pid": 0, "envEnc": ct, "desired": "stopped"}}
+        });
+        fs::write(
+            app_dir.join("native").join("state.json"),
+            serde_json::to_vec(&state).unwrap(),
+        )
+        .unwrap();
+
+        // The key is gone by the time the locked phase reads it.
+        let kc = UnitKeychain(Mutex::new(HashMap::new()));
+        let env = BTreeMap::new();
+        let res = run_migration_locked(MigrationParams {
+            app_dir: &app_dir,
+            env: &env,
+            keychain: &kc,
+            legacy_hostname: None,
+            fault: FaultPoint::None,
+        });
+        assert!(res.is_err(), "native ciphertext without its key must refuse: {res:?}");
+        assert!(kc.0.lock().unwrap().is_empty(), "no key may be minted");
+        assert!(!app_dir.join(".credential_key").exists(), "no fallback key");
+        assert!(!app_dir.join("config.json").exists(), "no config written");
+        assert!(!app_dir.join("data").join(DATABASE_NAME).exists(), "no database");
     }
 
     #[test]
