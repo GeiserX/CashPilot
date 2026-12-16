@@ -480,7 +480,12 @@ pub fn stop_verified_pid(
     }
     #[cfg(target_os = "windows")]
     {
-        windows_stop_verified_pid(pid as u32, expected_exe, expected_create_time_ms, timeout)
+        windows_stop_verified_pid(
+            pid as u32,
+            expected_exe,
+            expected_create_time_ms,
+            Some(timeout),
+        )
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
@@ -721,8 +726,9 @@ pub fn signal_verified_pid(
 ) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
+        // A signal only asks for termination; the caller polls for the exit itself.
         let _ = kill;
-        windows_stop_verified_pid(pid, expected_exe, expected_create_time_ms)
+        windows_stop_verified_pid(pid, expected_exe, expected_create_time_ms, None)
     }
     #[cfg(target_os = "linux")]
     #[allow(unsafe_code)]
@@ -1464,7 +1470,7 @@ fn windows_stop_verified_pid(
     pid: u32,
     expected_exe: &str,
     expected_create_time_ms: i64,
-    timeout: std::time::Duration,
+    wait_for_exit: Option<std::time::Duration>,
 ) -> Result<(), String> {
     use windows_sys::Win32::Foundation::{
         CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError,
@@ -1547,6 +1553,10 @@ fn windows_stop_verified_pid(
     }
     // TerminateProcess returns before the process has necessarily exited. Wait on
     // the verified handle within the caller's budget before reporting success.
+    let Some(timeout) = wait_for_exit else {
+        unsafe { CloseHandle(handle) };
+        return Ok(());
+    };
     let ms = timeout.as_millis().min(u128::from(u32::MAX - 1)) as u32;
     let wait = unsafe { WaitForSingleObject(handle, ms) };
     let wait_err = unsafe { GetLastError() };

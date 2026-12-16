@@ -950,6 +950,7 @@ fn create_private_staging_dir() -> Result<PathBuf, String> {
             "cashpilot-preflight-{}-{suffix}",
             std::process::id()
         ));
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
         {
