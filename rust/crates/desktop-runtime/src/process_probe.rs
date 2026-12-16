@@ -1015,6 +1015,21 @@ fn linux_list_user_pids() -> Result<Vec<(u32, Option<String>)>, String> {
     Ok(pids)
 }
 
+/// True when a `Z` thread-group leader has really exited: `/proc/<pid>/status` is gone,
+/// unreadable, or reports a single thread. A leader with more threads is still a live
+/// process whose main thread called `pthread_exit`.
+#[cfg(any(target_os = "linux", test))]
+fn linux_zombie_leader_has_exited(status: Option<&str>) -> bool {
+    let Some(status) = status else {
+        return true;
+    };
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix("Threads:"))
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .is_none_or(|threads| threads <= 1)
+}
+
 #[cfg(target_os = "linux")]
 #[allow(unsafe_code)]
 fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
@@ -1055,8 +1070,15 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
     };
     // A zombie (`Z`) or dead (`X`/`x`) process has already exited; `/proc/<pid>` remains
     // until reaped and `readlink /proc/<pid>/exe` returns ENOENT, which would otherwise
-    // keep `wait_for_verified_pid_exit` spinning until timeout.
-    if matches!(state, "Z" | "X" | "x") {
+    // keep `wait_for_verified_pid_exit` spinning until timeout. A `Z` leader whose other
+    // threads still run (the main thread called `pthread_exit`) is a live process, so it
+    // continues to the normal probe, which reports it as present.
+    if matches!(state, "X" | "x")
+        || (state == "Z"
+            && linux_zombie_leader_has_exited(
+                std::fs::read_to_string(proc_dir.join("status")).ok().as_deref(),
+            ))
+    {
         return LiveProcessProbe::NotFound;
     }
     let Some(start_ticks) = stat_fields.nth(18).and_then(|s| s.parse::<i64>().ok()) else {
@@ -1631,6 +1653,15 @@ mod windows_verified_kill_tests {
 
 #[cfg(test)]
 mod r4_probe_unit_tests {
+
+    #[test]
+    fn r7_zombie_leader_with_live_threads_is_not_reported_gone() {
+        use super::linux_zombie_leader_has_exited;
+        assert!(linux_zombie_leader_has_exited(None));
+        assert!(linux_zombie_leader_has_exited(Some("Name:\tx\nState:\tZ (zombie)\nThreads:\t1\n")));
+        assert!(linux_zombie_leader_has_exited(Some("Name:\tx\nState:\tZ (zombie)\n")));
+        assert!(!linux_zombie_leader_has_exited(Some("Name:\tx\nState:\tZ (zombie)\nThreads:\t3\n")));
+    }
     use super::*;
 
     /// CodeRabbit #1446 4949085597: a successful termination request is not an
