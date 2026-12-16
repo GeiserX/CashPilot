@@ -1,24 +1,23 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use cashpilot_desktop_app::{BoxFuture, FakeKeychain};
+use cashpilot_desktop_app::{BoxFuture, FakeKeychain, KeychainError};
 use cashpilot_desktop_fleet::{
-    ASK_IDENTITY, ASK_REPLACE, ASK_STEP_UP, ASK_WORKER_CHANGED, CMD_REMOVE, CMD_STOP,
-    FleetAuthAction, FleetStateInputs, HubState, LEGACY_DESKTOP_MARKER, LeadServiceMeta,
-    RemoteDeployAnswer, RemoteDeploySpec, RemoteDeployState, WorkerClientError,
-    WorkerCommandTransport, WorkerDeployRequest, add_fleet_device, classify_fleet_auth,
-    command_worker_copy, deploy_to_worker, ensure_fleet_api_key, fleet_reach, fleet_reports,
-    fleet_url_for, get_fleet_state, hash_fleet_key, hub_router, remove_fleet_device,
-    sign_step_up_approval,
+    ACTION_CUSTOM_IMAGE, ASK_IDENTITY, ASK_REPLACE, ASK_STEP_UP, ASK_WORKER_CHANGED, CMD_REMOVE,
+    CMD_STOP, EnvVarMeta, FleetAuthAction, FleetStateInputs, HubState, LEGACY_DESKTOP_MARKER,
+    LeadServiceMeta, MountSpec, RemoteDeployAnswer, RemoteDeploySpec, RemoteDeployState,
+    WorkerClientError, WorkerCommandTransport, WorkerDeployRequest, add_fleet_device,
+    build_remote_deploy_spec, classify_fleet_auth, command_worker_copy, deploy_to_worker,
+    ensure_fleet_api_key, fleet_reach, fleet_reports, fleet_url_for, get_fleet_state,
+    hash_fleet_key, hub_router, remove_fleet_device, sign_step_up_with_nonce,
+    step_up_deploy_target, valid_worker_base_url,
 };
-use cashpilot_desktop_runtime::config::CONFIG_FILE;
-use cashpilot_desktop_runtime::keychain::Secret;
+use cashpilot_desktop_runtime::keychain::{FALLBACK_FLEET_KEY, Secret};
 use cashpilot_store_desktop::Store;
 use chrono::Utc;
 use http_body_util::BodyExt;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::fs;
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
@@ -315,33 +314,32 @@ fn f30_fleet_reach_and_url() {
     );
 }
 
-/// F31: Fleet API key creation, reuse, and migration from legacy config.json `fleetApiKey`.
+/// F31 / M2: Fleet API key creation, reuse, and refusal when keychain is locked (never mints).
 #[test]
-fn f31_ensure_fleet_api_key_migrates_legacy_and_reuses() {
+fn f31_ensure_fleet_api_key_refuses_locked_keychain_and_reuses() {
     let dir = TempDir::new().unwrap();
     let kc = FakeKeychain::new(true);
 
-    // Legacy plaintext fleetApiKey in config.json is preserved and stripped from config.json.
-    fs::write(
-        dir.path().join(CONFIG_FILE),
-        r#"{"fleetApiKey":"legacy-token-123","displayCurrency":"USD"}"#,
-    )
-    .unwrap();
-    let k1 = ensure_fleet_api_key(dir.path(), &kc).unwrap();
-    assert_eq!(k1.expose(), "legacy-token-123");
-    let cfg_after = fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap();
-    assert!(!cfg_after.contains("legacy-token-123"));
-    assert!(!cfg_after.contains("fleetApiKey"));
+    // Locked keychain MUST refuse and MUST NOT mint a replacement key or write a fallback file.
+    kc.set_get_error(Some(KeychainError::LockedOrDenied(
+        "keychain locked".to_owned(),
+    )));
+    let err = ensure_fleet_api_key(dir.path(), &kc).unwrap_err();
+    assert!(
+        err.to_ascii_lowercase().contains("locked") || err.to_ascii_lowercase().contains("denied"),
+        "expected lock refusal, got: {err}"
+    );
+    assert!(
+        !dir.path().join(FALLBACK_FLEET_KEY).exists(),
+        "locked keychain must never write a fallback fleet key"
+    );
 
-    // Subsequent calls reuse the stored key.
-    let k2 = ensure_fleet_api_key(dir.path(), &kc).unwrap();
-    assert_eq!(k2.expose(), "legacy-token-123");
-
-    // Fresh install mints a 32-byte base64url key (43 chars).
-    let fresh_dir = TempDir::new().unwrap();
-    let fresh_kc = FakeKeychain::new(true);
-    let minted = ensure_fleet_api_key(fresh_dir.path(), &fresh_kc).unwrap();
+    // Once unlocked, fresh install mints a 32-byte base64url key (43 chars) and reuses it.
+    kc.set_get_error(None);
+    let minted = ensure_fleet_api_key(dir.path(), &kc).unwrap();
     assert_eq!(minted.expose().len(), 43);
+    let reused = ensure_fleet_api_key(dir.path(), &kc).unwrap();
+    assert_eq!(reused.expose(), minted.expose());
 }
 
 struct FakeWorkerTransport {
@@ -464,6 +462,7 @@ async fn f11_f12_deploy_to_worker_and_command_worker_copy() {
         default_image: "earnapp/earnapp:latest".to_owned(),
         keeps_identity: true,
         per_device_keys: vec!["EARNAPP_UUID".to_owned()],
+        ..LeadServiceMeta::default()
     };
     drop(app);
     let conn_guard = Arc::try_unwrap(hub)
@@ -602,17 +601,13 @@ async fn f11_f12_deploy_to_worker_and_command_worker_copy() {
     .unwrap();
     assert!(r_ok.ask.is_empty());
     assert_eq!(r_ok.container_id, "abcdef1234567890");
-    let expected_sig = sign_step_up_approval(
-        &worker_key,
-        "earnapp",
-        "custom/earnapp:dev",
-        now.timestamp(),
-    )
-    .unwrap();
-    assert_eq!(
-        transport.deployed.lock().unwrap()[0].1.approval,
-        expected_sig
-    );
+    let sent_approval = &transport.deployed.lock().unwrap()[0].1.approval;
+    let (body_b64, sig_hex) = sent_approval
+        .split_once('.')
+        .expect("step-up approval must be base64url.hex");
+    assert!(!body_b64.is_empty());
+    assert_eq!(sig_hex.len(), 64);
+    assert!(sig_hex.bytes().all(|b| b.is_ascii_hexdigit()));
 
     // F12: CommandWorkerCopy stop -> marks exited; remove -> drops copy from report.
     let msg = command_worker_copy(
@@ -653,4 +648,175 @@ async fn f11_f12_deploy_to_worker_and_command_worker_copy() {
     .unwrap();
     let reps2 = fleet_reports(&conn_guard).unwrap();
     assert!(reps2[&worker_id].containers.is_empty());
+}
+
+/// C1: Step-up HMAC must be byte-identical to Go `workerapi.Sign` / Python `app/step_up.py`
+/// (verified against an independent Python-computed fixed vector, NOT our own Rust signer).
+#[test]
+fn c1_step_up_hmac_matches_python_and_go_vector() {
+    let mut env = BTreeMap::new();
+    env.insert("B".to_owned(), "2".to_owned());
+    env.insert("A".to_owned(), "1\n\"\\".to_owned());
+    let mut volumes = BTreeMap::new();
+    volumes.insert(
+        "/srv/data".to_owned(),
+        MountSpec {
+            bind: "/data".to_owned(),
+            mode: "rw".to_owned(),
+        },
+    );
+    let target = step_up_deploy_target(
+        "mystnode",
+        "custom/myst:1",
+        Some("run --flag <x> & \u{00e9} \u{1f680}"),
+        &env,
+        &volumes,
+    );
+    assert_eq!(
+        target,
+        "mystnode|custom/myst:1|85a6a73db85b603eb4f91bfbc183b6fc9a4cf5e18dffc40d7a72b998273bc1a7"
+    );
+
+    let approval = sign_step_up_with_nonce(
+        "worker-key-xyz",
+        ACTION_CUSTOM_IMAGE,
+        &target,
+        1_700_000_000,
+        "00112233445566778899aabbccddeeff",
+    )
+    .unwrap();
+    assert_eq!(
+        approval,
+        "eyJhIjoiZGVwbG95LWN1c3RvbS1pbWFnZSIsImV4cCI6MTcwMDAwMDMwMCwibiI6IjAwMTEyMjMzNDQ1NTY2Nzc4ODk5YWFiYmNjZGRlZWZmIiwidCI6Im15c3Rub2RlfGN1c3RvbS9teXN0OjF8ODVhNmE3M2RiODViNjAzZWI0ZjkxYmZiYzE4M2I2ZmM5YTRjZjVlMThkZmZjNDBkN2E3MmI5OTgyNzNiYzFhNyJ9.864102020fbb9e9c926598fdcdacde3dc0d6a4e76a42deae27b66a49a6d22eef"
+    );
+}
+
+/// M6 & m1: Lead deploy refuses wallet-seed-file services, builds full catalog spec
+/// (env defaults, {hostname} -> device_name, volumes, ports, command, moved_mounts), and
+/// valid_worker_base_url rejects IPv6 loopback, IPv4-mapped loopback, user-info, and query.
+#[test]
+fn m6_and_m1_catalog_spec_wallet_refusal_and_worker_url_validation() {
+    let wallet_svc = LeadServiceMeta {
+        slug: "seed-wallet".to_owned(),
+        name: "SeedWallet".to_owned(),
+        default_image: "wallet/seed:1".to_owned(),
+        wallet_seed_file: true,
+        ..LeadServiceMeta::default()
+    };
+    let err = build_remote_deploy_spec(
+        &wallet_svc,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        "my-mac",
+        "cashpilot-12345678",
+        "amd64",
+        "",
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("keeps its wallet seed phrase in a file on the machine that runs it"),
+        "unexpected wallet refusal: {err}"
+    );
+
+    let mut volumes = BTreeMap::new();
+    volumes.insert(
+        "${DATA_DIR}".to_owned(),
+        MountSpec {
+            bind: "/data".to_owned(),
+            mode: "rw".to_owned(),
+        },
+    );
+    let mut ports = BTreeMap::new();
+    ports.insert("8080/tcp".to_owned(), json!(8080));
+    let svc = LeadServiceMeta {
+        slug: "honeygain".to_owned(),
+        name: "Honeygain".to_owned(),
+        default_image: "honeygain/honeygain:latest".to_owned(),
+        env_vars: vec![
+            EnvVarMeta {
+                key: "DEVICE_NAME".to_owned(),
+                label: "Device name".to_owned(),
+                default: "cp-{hostname}".to_owned(),
+                required: true,
+                per_device: false,
+            },
+            EnvVarMeta {
+                key: "DATA_DIR".to_owned(),
+                label: "Data dir".to_owned(),
+                default: "/var/lib/hg".to_owned(),
+                required: false,
+                per_device: false,
+            },
+        ],
+        ports,
+        volumes,
+        cap_add: vec!["NET_BIND_SERVICE".to_owned()],
+        command: Some("--dir ${DATA_DIR}".to_owned()),
+        ..LeadServiceMeta::default()
+    };
+    let mut typed = BTreeMap::new();
+    typed.insert("DATA_DIR".to_owned(), "/mnt/custom".to_owned());
+    let spec = build_remote_deploy_spec(
+        &svc,
+        &typed,
+        &BTreeMap::new(),
+        "my-mac",
+        "cashpilot-abcd1234",
+        "amd64",
+        "",
+    )
+    .unwrap();
+    assert_eq!(spec.env["DEVICE_NAME"], "cp-cashpilot-abcd1234");
+    assert_eq!(spec.command.as_deref(), Some("--dir /mnt/custom"));
+    assert!(spec.volumes.contains_key("/mnt/custom"));
+    assert_eq!(spec.moved_mounts, vec!["/data".to_owned()]);
+    assert_eq!(spec.cap_add, vec!["NET_BIND_SERVICE".to_owned()]);
+
+    // m1: URL validator rejects IPv6 loopback, IPv4-mapped loopback, user-info, query, fragment.
+    for bad in [
+        "http://[::1]:8086",
+        "http://[::ffff:127.0.0.1]:8086",
+        "http://user:pass@192.168.1.5:8086",
+        "http://192.168.1.5:8086/?a=1",
+        "http://192.168.1.5:8086/#frag",
+    ] {
+        assert!(
+            valid_worker_base_url(bad).is_err(),
+            "expected {bad} to be rejected"
+        );
+    }
+    assert_eq!(
+        valid_worker_base_url(" http://192.168.1.5:8086/ ").unwrap(),
+        "http://192.168.1.5:8086"
+    );
+}
+
+/// m3: Hub heartbeat accepts explicit JSON nulls for scalar and list fields (200, matching Go).
+#[tokio::test]
+async fn m3_hub_heartbeat_accepts_null_scalars_and_lists() {
+    let (_dir, conn) = open_test_db();
+    let hub = Arc::new(HubState::new(
+        conn,
+        [8u8; 32],
+        true,
+        false,
+        Some(Secret::new("fleet-null-test".to_owned())),
+    ));
+    let app = hub_router(hub);
+    let (st, _) = send_json(
+        &app,
+        "POST",
+        "/api/workers/heartbeat",
+        Some("Bearer fleet-null-test"),
+        Some(json!({
+            "name": "worker-nulls",
+            "url": null,
+            "client_id": null,
+            "containers": [{ "slug": "honeygain", "status": "running", "instance": null, "deployed_by": null }],
+            "apps": null,
+            "system_info": { "os": null, "arch": null, "features": null }
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
 }

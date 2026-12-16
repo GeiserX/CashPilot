@@ -35,8 +35,8 @@ pub mod upstream;
 pub mod worker_api;
 pub mod worker_net;
 
-use crate::pairing::write_private_atomic;
 use cashpilot_desktop_app::Firewall;
+use cashpilot_desktop_firewall::fs_atomic::write_private_atomic;
 use cashpilot_desktop_firewall::{PRIVATE_SUBNETS, ServerCommandsFirewall, WORKER_API_PORT};
 use cashpilot_desktop_runtime::config::{CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig};
 use std::fs::{self, OpenOptions};
@@ -58,15 +58,19 @@ pub use hub::{
     heartbeat_kind, heartbeat_report, heartbeat_services, hub_router, reject_desktop_spoke,
 };
 pub use lead_workers::{
-    ASK_IDENTITY, ASK_REPLACE, ASK_STEP_UP, ASK_WORKER_CHANGED, CMD_REMOVE, CMD_RESTART, CMD_START,
-    CMD_STOP, CODE_TARGET_CHANGED, LeadServiceMeta, RemoteDeployAnswer, RemoteDeploySpec,
-    RemoteDeployState, WorkerClientError, WorkerCommandTransport, WorkerDeployRequest,
-    WorkerDeployResult, WorkerTarget, command_worker_copy, deploy_to_worker, sign_step_up_approval,
-    valid_worker_base_url, worker_identity, worker_reason,
+    ACTION_CUSTOM_IMAGE, APPROVAL_TTL_SECS, ASK_IDENTITY, ASK_REPLACE, ASK_STEP_UP,
+    ASK_WORKER_CHANGED, CMD_REMOVE, CMD_RESTART, CMD_START, CMD_STOP, CODE_TARGET_CHANGED,
+    EnvVarMeta, HttpWorkerCommandTransport, LeadServiceMeta, MountSpec, RemoteDeployAnswer,
+    RemoteDeploySpec, RemoteDeployState, WorkerClientError, WorkerCommandTransport,
+    WorkerDeployRequest, WorkerDeployResult, WorkerTarget, build_remote_deploy_spec,
+    check_remote_wallet_deploy, command_worker_copy, deploy_to_worker, device_name, py_string,
+    sign_step_up_approval, sign_step_up_with_nonce, step_up_deploy_target, valid_worker_base_url,
+    validate_custom_image, worker_identity, worker_reason,
 };
 pub use miners::{
-    MAX_MINER_DEVICES, MINER_READ_INTERVAL, MinerDevice, MinerProbe, MinerReader, MinerSnapshot,
-    MinerTarget, MinerTargetError, MinerTargetErrorKind, miner_addr_allowed, parse_target_list,
+    MAX_MINER_DEVICES, MINER_READ_BUDGET, MINER_READ_INTERVAL, MINER_READ_TIMEOUT, MinerDevice,
+    MinerProbe, MinerReader, MinerResolver, MinerSnapshot, MinerTarget, MinerTargetError,
+    MinerTargetErrorKind, NetworkMinerProbe, miner_addr_allowed, parse_target_list,
     sanitize_snapshot, start_list,
 };
 pub use mode::{
@@ -96,13 +100,14 @@ pub use traffic::{
 };
 pub use upstream::{
     DEFAULT_CONFIG_SYNC_INTERVAL, DEFAULT_UPSTREAM_INTERVAL_MINUTES, DesktopUpstreamManager,
-    MAX_HEARTBEAT_FOLLOW_UPS, UpstreamSharedState,
+    HeartbeatExtras, MAX_HEARTBEAT_FOLLOW_UPS, UpstreamSharedState,
 };
 pub use worker_api::{
     DeployTargetError, MAX_INSTANCES, NO_CONTAINER, RemovalVolumeInfo, ServerCommand,
-    ServerCommandsState, WorkerActionError, WorkerApiBackend, WorkerApiContainer, WorkerApiState,
-    WorkerCatalogEntry, WorkerDeployError, WorkerRemovalPlan, catalog_image_matches,
-    image_repository, key_matches, read_last_command, record_last_command, worker_api_identity,
+    ServerCommandsState, WorkerActionError, WorkerApiBackend, WorkerApiContainer,
+    WorkerApiListener, WorkerApiState, WorkerCatalogEntry, WorkerDeployError, WorkerRemovalPlan,
+    catalog_image_matches, format_worker_api_url, image_repository, key_matches,
+    other_process_serves, read_last_command, record_last_command, worker_api_identity,
     worker_api_router,
 };
 pub use worker_net::{
