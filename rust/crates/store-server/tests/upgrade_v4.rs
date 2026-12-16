@@ -2139,9 +2139,10 @@ fn a22_p1_3_finish_open_rejects_replaced_v23_database_with_wrong_key() {
         key_env: Some(fixture_key()),
         ..Default::default()
     };
+    let lock = cashpilot_store_server::MigrateLock::try_acquire(dir.path()).unwrap();
     let resolved = ServerStore::resolve_key(dir.path(), &opts).unwrap();
     let verify = ServerStore::verify_key(dir.path(), &resolved, false).unwrap();
-    let upgrade = ServerStore::upgrade_schema(dir.path()).unwrap();
+    let upgrade = ServerStore::upgrade_schema(dir.path(), &lock).unwrap();
 
     // Build a second valid v23 DB encrypted with a different key plus a plaintext secret row.
     let sub_dir = tempdir().unwrap();
@@ -2175,7 +2176,15 @@ fn a22_p1_3_finish_open_rejects_replaced_v23_database_with_wrong_key() {
     let _ = fs::remove_file(dir.path().join("cashpilot.db-shm"));
     fs::copy(&sub_db, &db_path).unwrap();
 
-    let err = ServerStore::finish_open(dir.path(), resolved, verify, upgrade).unwrap_err();
+    let err = ServerStore::finish_open(
+        dir.path(),
+        lock,
+        resolved,
+        verify,
+        cashpilot_store_server::BackupOutcome::AlreadyExists,
+        upgrade,
+    )
+    .unwrap_err();
     assert!(
         matches!(err, StoreError::Fernet(FernetError::KeyMismatch { .. })),
         "finish_open must reach final key verification and return KeyMismatch, got {err:?}"
