@@ -78,8 +78,12 @@ def main() -> int:
         payload = bytes.fromhex("".join(doc["payload_hex_chunks"]))
         pass_bundle = bytes.fromhex("".join(doc["pass_bundle_hex_chunks"]))
         recip_bundle = bytes.fromhex("".join(doc["recip_bundle_hex_chunks"]))
-        assert state_backup.open_bundle(pass_bundle, passphrase=p_val) == payload
-        assert state_backup.open_bundle(recip_bundle, recipient_private_key=priv_hex) == payload
+        if state_backup.open_bundle(pass_bundle, passphrase=p_val) != payload:
+            print(f"FAIL: {out_path.name} passphrase bundle does not open to the payload", file=sys.stderr)
+            return 1
+        if state_backup.open_bundle(recip_bundle, recipient_private_key=priv_hex) != payload:
+            print(f"FAIL: {out_path.name} recipient bundle does not open to the payload", file=sys.stderr)
+            return 1
         print(f"Verified {out_path.name} against {TAG}:app/state_backup.py")
         return 0
 
@@ -87,8 +91,12 @@ def main() -> int:
     p_val = derive_p(LABEL_P)
     pass_bundle = state_backup.seal(PAYLOAD, passphrase=p_val, metadata=METADATA)
     recip_bundle = state_backup.seal(PAYLOAD, recipient_public_key=pub_hex, metadata=METADATA)
-    assert state_backup.open_bundle(pass_bundle, passphrase=p_val) == PAYLOAD
-    assert state_backup.open_bundle(recip_bundle, recipient_private_key=priv_hex) == PAYLOAD
+    if state_backup.open_bundle(pass_bundle, passphrase=p_val) != PAYLOAD:
+        print("FAIL: passphrase bundle does not round-trip", file=sys.stderr)
+        return 1
+    if state_backup.open_bundle(recip_bundle, recipient_private_key=priv_hex) != PAYLOAD:
+        print("FAIL: recipient bundle does not round-trip", file=sys.stderr)
+        return 1
 
     doc = {
         "seed_label": SEED_LABEL,

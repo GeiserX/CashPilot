@@ -1354,6 +1354,8 @@ fn r1_cr11_account_aware_v22_duplicates_fail_without_deleting_rows() {
     let cli_out = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-store-server"))
         .args(["upgrade", "--database", db_path.to_str().unwrap()])
         .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
+        .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+        .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
         .output()
         .expect("run cashpilot-store-server upgrade");
     assert!(!cli_out.status.success());
@@ -2810,6 +2812,8 @@ fn compat_dispatch_cli_runs_schema_23_and_credential_conversion() {
         .args(["upgrade", "--database"])
         .arg(&db1)
         .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
+        .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+        .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
         .output()
         .expect("run cashpilot-store-server upgrade");
     assert!(
@@ -2844,6 +2848,8 @@ fn compat_dispatch_cli_runs_schema_23_and_credential_conversion() {
             .args(["compat", "upgrade", "--data-dir"])
             .arg(dir2.path())
             .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
+            .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+            .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
             .output()
             .expect("run cashpilot-store-server compat upgrade");
         assert!(

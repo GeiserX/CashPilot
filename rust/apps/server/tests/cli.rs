@@ -107,7 +107,7 @@ fn f6_restore_backup_cli_redacts_credential_shaped_data_dir() {
     std::fs::create_dir_all(&backup_dir).unwrap();
     let payload = b"hello-v3";
     std::fs::write(backup_dir.join("note.txt"), payload).unwrap();
-    let digest = "8865d4f6b1e5a16a6c113d76d08398e333a44a756f891a2bb67b3648272be36d";
+    let digest = "0005f12a6ca8277ba63364ad9a8a21e43bedea6f209373e27b662fcb7a93b11a";
     let manifest = format!(
         r#"{{"version":1,"name":"pre-4.0.0","files":{{"note.txt":"{digest}"}},"sqlite_files":[],"source_db_present":false}}"#
     );
@@ -121,6 +121,10 @@ fn f6_restore_backup_cli_redacts_credential_shaped_data_dir() {
         .unwrap();
     assert!(!err_out.status.success());
     let stderr = String::from_utf8_lossy(&err_out.stderr);
+    assert!(
+        !stderr.contains("checksum mismatch") && stderr.contains("hidden"),
+        "restore must pass the hash check and reach the marker error, whose path is redacted: {stderr}"
+    );
     assert!(
         !stderr.contains(&marker),
         "stderr leaked credential-shaped data_dir: {stderr}"
