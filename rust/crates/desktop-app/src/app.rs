@@ -39,8 +39,8 @@ use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_FLEET_KEY, ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER, ACCOUNT_PAIRING,
     ACCOUNT_PAIRING_ALT, FALLBACK_FLEET_KEY, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT,
-    KEYRING_SERVICE, MasterKeyError, Secret, VerifyKeyError, read_secret, resolve_master_key_verified_with_stats,
-    write_secret,
+    KEYRING_SERVICE, MasterKeyError, Secret, VerifyKeyError, read_secret,
+    resolve_master_key_verified_with_stats, write_secret,
 };
 use cashpilot_store_desktop::Store;
 use std::cell::RefCell;
@@ -781,7 +781,14 @@ impl DesktopApp {
                     .and_then(|(_, cred)| cred)
                     .map(|c| c.enrolment)
                     .unwrap_or_default();
-                Ok((cfg, fleet_key, locale, catalog_meta, master_key, upstream_key))
+                Ok((
+                    cfg,
+                    fleet_key,
+                    locale,
+                    catalog_meta,
+                    master_key,
+                    upstream_key,
+                ))
             })?;
 
         let listen = self
@@ -875,8 +882,12 @@ impl DesktopApp {
         // Finish a pairing publication that an earlier save or a crash left between the
         // config marker and pairing.json, and deliver its effects (a Leave included),
         // before this save plans against the disk state.
-        let recovered = with_config_lock(&app_dir, || {
-            match complete_interrupted_publication_locked(&app_dir, &kc_adapter, firewall_needed)? {
+        let recovered =
+            with_config_lock(&app_dir, || match complete_interrupted_publication_locked(
+                &app_dir,
+                &kc_adapter,
+                firewall_needed,
+            )? {
                 Some(rec) => {
                     let (cfg, _) = load_config(&app_dir)?;
                     let collect_interval = cfg.collect_interval_minutes;
@@ -884,8 +895,7 @@ impl DesktopApp {
                     Ok(Some((rec, collect_interval, seq)))
                 }
                 None => Ok(None),
-            }
-        })?;
+            })?;
         if let Some((rec, collect_interval, seq)) = recovered {
             let outcome = crate::settings::SaveSettingsOutcome {
                 pairing_left: rec.left,
@@ -1694,12 +1704,12 @@ fn plan_settings_pairing(
 
     // Clearing only the enrolment key keeps the live worker for the same server. A new
     // server, a Leave, or a suspended pairing never carries the old worker forward.
-    let worker = if !left && !effective_addr.is_empty() && effective_addr == before && !current_suspended
-    {
-        stored_worker.to_owned()
-    } else {
-        String::new()
-    };
+    let worker =
+        if !left && !effective_addr.is_empty() && effective_addr == before && !current_suspended {
+            stored_worker.to_owned()
+        } else {
+            String::new()
+        };
 
     let expected_revision = current_pairing
         .as_ref()
@@ -2067,7 +2077,8 @@ fn complete_interrupted_publication_locked(
     }
 
     let alternate = !prev.as_ref().is_some_and(|p| p.alternate);
-    let left = cfg.upstream_url.is_empty() && prev.as_ref().is_some_and(|p| !p.server_url.is_empty());
+    let left =
+        cfg.upstream_url.is_empty() && prev.as_ref().is_some_and(|p| !p.server_url.is_empty());
     let prev_remove_firewall = prev
         .as_ref()
         .is_some_and(|p| p.remove_firewall || !p.firewall_program.is_empty());
@@ -2342,7 +2353,11 @@ mod tests {
         });
     }
 
-    fn test_engines() -> (Engines, Arc<FakeKeychain>, Arc<crate::traits::FakeUpstreamProvider>) {
+    fn test_engines() -> (
+        Engines,
+        Arc<FakeKeychain>,
+        Arc<crate::traits::FakeUpstreamProvider>,
+    ) {
         use crate::traits::*;
         let keychain = Arc::new(FakeKeychain::default());
         let upstream = Arc::new(FakeUpstreamProvider::default());
@@ -2436,7 +2451,9 @@ mod tests {
         {
             let app = Arc::clone(&app);
             std::thread::spawn(move || {
-                second_tx.send(app.set_language("de", &[]).map(|_| ())).unwrap();
+                second_tx
+                    .send(app.set_language("de", &[]).map(|_| ()))
+                    .unwrap();
             });
         }
         // The second save may finish only after the first one is installed.
@@ -2487,14 +2504,23 @@ mod tests {
         )
         .expect("the committed pairing is reported, not an error");
 
-        assert!(saved.outcome.pairing_left, "the committed Leave must be delivered");
+        assert!(
+            saved.outcome.pairing_left,
+            "the committed Leave must be delivered"
+        );
         let err = saved.incomplete.expect("the settings failure is reported");
         assert!(err.contains("injected final config write failure"), "{err}");
         let (disk, _) = load_config(dir.path()).unwrap();
         assert_eq!(saved.cfg.pairing_revision, disk.pairing_revision);
         assert_eq!(saved.cfg.mode, "lead");
-        assert_eq!(disk.collect_interval_minutes, saved.cfg.collect_interval_minutes);
-        assert_eq!(saved.published_rev.as_deref(), Some(disk.pairing_revision.as_str()));
+        assert_eq!(
+            disk.collect_interval_minutes,
+            saved.cfg.collect_interval_minutes
+        );
+        assert_eq!(
+            saved.published_rev.as_deref(),
+            Some(disk.pairing_revision.as_str())
+        );
     }
 
     /// When pairing.json and the config rollback both fail, the error names both, and the
@@ -2546,8 +2572,7 @@ mod tests {
         app.startup(StartupOptions::new(dir.path())).unwrap();
         // Startup completed the publication.
         let p: Pairing =
-            serde_json::from_slice(&std::fs::read(dir.path().join(PAIRING_FILE)).unwrap())
-                .unwrap();
+            serde_json::from_slice(&std::fs::read(dir.path().join(PAIRING_FILE)).unwrap()).unwrap();
         assert_eq!(p.revision, "rev-interrupted");
         assert_eq!(p.server_url, "");
         assert!(
@@ -2584,8 +2609,7 @@ mod tests {
             "the interrupted Leave must reach upstream: {calls:?}"
         );
         let p: Pairing =
-            serde_json::from_slice(&std::fs::read(dir.path().join(PAIRING_FILE)).unwrap())
-                .unwrap();
+            serde_json::from_slice(&std::fs::read(dir.path().join(PAIRING_FILE)).unwrap()).unwrap();
         assert_eq!(p.revision, "rev-interrupted");
         assert_eq!(live_config(&app).pairing_revision, "rev-interrupted");
         assert!(
@@ -2624,9 +2648,12 @@ mod tests {
             mode: "follower".to_owned(),
             upstream_url: "https://hub.example.test:8443".to_owned(),
             pairing_revision: {
-                let raw = crate::traits::Keychain::get(kc.as_ref(), KEYRING_SERVICE, ACCOUNT_PAIRING_ALT)
-                    .unwrap();
-                serde_json::from_str::<PairingCredential>(raw.expose()).unwrap().revision
+                let raw =
+                    crate::traits::Keychain::get(kc.as_ref(), KEYRING_SERVICE, ACCOUNT_PAIRING_ALT)
+                        .unwrap();
+                serde_json::from_str::<PairingCredential>(raw.expose())
+                    .unwrap()
+                    .revision
             },
             first_run_complete: true,
             ..DesktopConfig::default()
@@ -2641,7 +2668,10 @@ mod tests {
         assert_eq!(p.revision, marker.pairing_revision);
         assert_eq!(p.server_url, marker.upstream_url);
         assert!(p.alternate);
-        assert!(cred.is_some(), "the credential for the revision is readable");
+        assert!(
+            cred.is_some(),
+            "the credential for the revision is readable"
+        );
     }
 
     /// An older commit's effects never reach upstream after a newer commit's effects.

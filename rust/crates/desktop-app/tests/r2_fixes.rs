@@ -24,7 +24,7 @@ fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
 }
 
 fn open_store(dir: &TempDir) -> Store {
-    Store::open_with_accounts(&dir.path().join("data")).expect("open store")
+    Store::open_with_accounts(dir.path().join("data")).expect("open store")
 }
 
 fn row_value(store: &Store, slug: &str) -> String {
@@ -130,7 +130,9 @@ fn r2_log_rotation_keeps_the_live_log_when_rename_fails() {
     std::fs::create_dir(&logs).unwrap();
     let path = logs.join("desktop.log");
     let mut writer = RotatingLogWriter::new(path.clone(), 64);
-    writer.write_all(b"first entry that must survive\n").unwrap();
+    writer
+        .write_all(b"first entry that must survive\n")
+        .unwrap();
     writer.flush().unwrap();
 
     // The file stays writable, but the folder refuses the rename.
@@ -168,14 +170,23 @@ async fn r2_removal_rejects_a_stale_plan_whose_options_name_the_replacement() {
     spec.image = "storjlabs/storagenode:1.0.0".to_owned();
     spec.instance = 1;
 
-    let a = rt.deploy(&held, &spec, &|_| {}, cancel.clone()).await.unwrap();
-    let plan_a = rt.plan_removal("storj", 1, None, cancel.clone()).await.unwrap();
+    let a = rt
+        .deploy(&held, &spec, &|_| {}, cancel.clone())
+        .await
+        .unwrap();
+    let plan_a = rt
+        .plan_removal("storj", 1, None, cancel.clone())
+        .await
+        .unwrap();
     assert_eq!(plan_a.container_id, a.container_id);
 
     rt.remove(&held, &plan_a, 1, RemoveOptions::default(), cancel.clone())
         .await
         .unwrap();
-    let b = rt.deploy(&held, &spec, &|_| {}, cancel.clone()).await.unwrap();
+    let b = rt
+        .deploy(&held, &spec, &|_| {}, cancel.clone())
+        .await
+        .unwrap();
     assert_ne!(a.container_id, b.container_id);
 
     let mut opts = RemoveOptions::default();
@@ -187,7 +198,10 @@ async fn r2_removal_rejects_a_stale_plan_whose_options_name_the_replacement() {
     assert!(err.to_string().contains("stale removal plan"), "{err}");
 
     // B is still deployed, and a fresh plan with the matching ID removes it.
-    let plan_b = rt.plan_removal("storj", 1, None, cancel.clone()).await.unwrap();
+    let plan_b = rt
+        .plan_removal("storj", 1, None, cancel.clone())
+        .await
+        .unwrap();
     assert_eq!(plan_b.container_id, b.container_id);
     let mut opts = RemoveOptions::default();
     opts.container_id = Some(b.container_id.clone());
@@ -251,7 +265,11 @@ mod lifecycle {
 
         let err = app.startup(StartupOptions::new(dir.path())).unwrap_err();
         let seen = sink.seen.lock().unwrap().clone();
-        assert_eq!(seen, vec![Err(err)], "the listener must see the stored failure");
+        assert_eq!(
+            seen,
+            vec![Err(err)],
+            "the listener must see the stored failure"
+        );
     }
 
     #[test]
@@ -263,7 +281,10 @@ mod lifecycle {
         events.clear();
 
         app.fail_start("late", "ignored while ready");
-        assert!(app.ready().is_ok(), "a ready app is not replaced by a late failure");
+        assert!(
+            app.ready().is_ok(),
+            "a ready app is not replaced by a late failure"
+        );
         app.shutdown().unwrap();
         app.fail_start("late", "ignored after stop");
         assert_eq!(app.ready().unwrap_err(), "app has stopped");
@@ -283,9 +304,12 @@ mod lifecycle {
         let err = app.startup(StartupOptions::new(dir.path())).unwrap_err();
         assert!(err.contains("already ran"), "{err}");
         assert!(app.ready().is_ok());
-        app.with_store(|st| st.connection().query_row("SELECT 1", [], |r| r.get::<_, i64>(0)))
-            .unwrap()
-            .unwrap();
+        app.with_store(|st| {
+            st.connection()
+                .query_row("SELECT 1", [], |r| r.get::<_, i64>(0))
+        })
+        .unwrap()
+        .unwrap();
         assert!(events.events().is_empty());
     }
 
@@ -481,10 +505,16 @@ mod pairing {
 
         // B's first pairing would also use the alternate slot: it must refuse.
         let err = app_b
-            .save_settings(&values(&[("upstreamUrl", "https://other.example.test:8443")]))
+            .save_settings(&values(&[(
+                "upstreamUrl",
+                "https://other.example.test:8443",
+            )]))
             .await
             .expect_err("B must not replace A's credential");
-        assert!(err.contains("another CashPilotClub Desktop data folder"), "{err}");
+        assert!(
+            err.contains("another CashPilotClub Desktop data folder"),
+            "{err}"
+        );
         let (_, still_a) = read_pairing(dir_a.path(), &backend).unwrap().unwrap();
         assert!(still_a.is_some(), "A's credential is intact");
 
@@ -514,7 +544,10 @@ mod pairing {
             .await
             .unwrap();
         let (_, after_b_leave) = read_pairing(dir_a.path(), &backend).unwrap().unwrap();
-        assert!(after_b_leave.is_some(), "B's Leave must not delete A's credential");
+        assert!(
+            after_b_leave.is_some(),
+            "B's Leave must not delete A's credential"
+        );
     }
 
     /// An enroller that reports success without publishing a pairing is not a success.
@@ -528,7 +561,10 @@ mod pairing {
 
         let key = format!("en-{}", "join");
         let err = app
-            .save_settings(&values(&[("upstreamUrl", HUB), ("upstreamKey", key.as_str())]))
+            .save_settings(&values(&[
+                ("upstreamUrl", HUB),
+                ("upstreamKey", key.as_str()),
+            ]))
             .await
             .expect_err("nothing was published");
         assert!(err.contains("no matching pairing was published"), "{err}");
@@ -570,10 +606,11 @@ mod pairing {
         let dir = TempDir::new().unwrap();
         {
             let mut store =
-                cashpilot_store_desktop::Store::open_with_accounts(&dir.path().join("data"))
+                cashpilot_store_desktop::Store::open_with_accounts(dir.path().join("data"))
                     .unwrap();
-            let one: BTreeMap<String, String> =
-                [("user".to_owned(), "u-1".to_owned())].into_iter().collect();
+            let one: BTreeMap<String, String> = [("user".to_owned(), "u-1".to_owned())]
+                .into_iter()
+                .collect();
             save_credentials(&mut store, &active, "earnapp", &one).unwrap();
             save_credentials(&mut store, &other, "myst", &one).unwrap();
             store.close().unwrap();
