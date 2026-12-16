@@ -372,6 +372,64 @@ pub(crate) fn windows_private_file_sddl(user_sid: &str) -> String {
     format!("D:P(A;;FA;;;{user_sid})")
 }
 
+/// Paths shorter than this many UTF-16 units pass to Win32 unchanged; std uses the
+/// same threshold (`MAX_PATH - 12`, the limit for a directory name).
+#[cfg(any(windows, test))]
+const WINDOWS_LEGACY_PATH_LIMIT: usize = 248;
+
+/// Apply std's long-path rule to an absolute Windows path: below the legacy limit,
+/// or already verbatim (`\\?\`) or a device path (`\\.\`), it is unchanged; a UNC
+/// path `\\server\share\...` becomes `\\?\UNC\server\share\...`; a drive path
+/// `C:\...` becomes `\\?\C:\...`.
+#[cfg(any(windows, test))]
+fn windows_long_path_str(abs: &str) -> String {
+    if abs.encode_utf16().count() < WINDOWS_LEGACY_PATH_LIMIT
+        || abs.starts_with(r"\\?\")
+        || abs.starts_with(r"\\.\")
+    {
+        return abs.to_owned();
+    }
+    if let Some(unc) = abs.strip_prefix(r"\\") {
+        return format!(r"\\?\UNC\{unc}");
+    }
+    format!(r"\\?\{abs}")
+}
+
+/// Make `path` absolute and normalized (as `GetFullPathNameW` does), then apply
+/// [`windows_long_path_str`]. A verbatim path is used as given, because
+/// normalizing would change its meaning.
+#[cfg(windows)]
+fn windows_long_path(path: &Path) -> std::io::Result<std::ffi::OsString> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    let raw: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let verbatim: Vec<u16> = r"\\?\".encode_utf16().collect();
+    if raw.starts_with(&verbatim) {
+        return Ok(path.as_os_str().to_owned());
+    }
+    let abs = std::path::absolute(path)?;
+    match abs.to_str() {
+        Some(s) => Ok(OsString::from(windows_long_path_str(s))),
+        None => {
+            // Unpaired surrogates: apply the same rule on the raw UTF-16 units.
+            let units: Vec<u16> = abs.as_os_str().encode_wide().collect();
+            if units.len() < WINDOWS_LEGACY_PATH_LIMIT {
+                return Ok(abs.into_os_string());
+            }
+            let unc: Vec<u16> = r"\\".encode_utf16().collect();
+            let mut out: Vec<u16>;
+            if units.starts_with(&unc) {
+                out = r"\\?\UNC\".encode_utf16().collect();
+                out.extend_from_slice(&units[2..]);
+            } else {
+                out = verbatim.clone();
+                out.extend_from_slice(&units);
+            }
+            Ok(OsString::from_wide(&out))
+        }
+    }
+}
+
 #[cfg(windows)]
 #[allow(unsafe_code)]
 fn create_private_windows_file(path: &Path) -> std::io::Result<fs::File> {
@@ -462,7 +520,10 @@ fn create_private_windows_file(path: &Path) -> std::io::Result<fs::File> {
         lpSecurityDescriptor: sd,
         bInheritHandle: 0,
     };
-    let path_wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    // `CreateFileW` gets no long-path conversion, unlike std's `OpenOptions`. Apply
+    // std's rule so a staging path at or above the legacy limit still opens.
+    let long_path = windows_long_path(path)?;
+    let path_wide: Vec<u16> = long_path.encode_wide().chain(Some(0)).collect();
     let handle = unsafe {
         CreateFileW(
             path_wide.as_ptr(),
@@ -587,6 +648,57 @@ pub(crate) fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// CodeRabbit #1446 4949085529: the raw `CreateFileW` path gets std's long-path
+    /// conversion. Short paths are unchanged; long drive and UNC paths gain the
+    /// verbatim prefix; verbatim and device paths are left alone.
+    #[test]
+    fn r7_windows_long_path_rule_matches_std() {
+        let short = r"C:\Users\Jane\AppData\Roaming\CashPilot\.config.json.1.0.tmp";
+        assert_eq!(windows_long_path_str(short), short);
+
+        let long_dir = format!(r"C:\Users\Jane\{}", "d".repeat(240));
+        let long = format!(r"{long_dir}\.config.json.1234.5.tmp");
+        assert!(long.encode_utf16().count() >= WINDOWS_LEGACY_PATH_LIMIT);
+        assert_eq!(windows_long_path_str(&long), format!(r"\\?\{long}"));
+
+        let unc = format!(r"\\server\share\{}\x.tmp", "u".repeat(250));
+        assert_eq!(
+            windows_long_path_str(&unc),
+            format!(r"\\?\UNC\server\share\{}\x.tmp", "u".repeat(250))
+        );
+
+        let verbatim = format!(r"\\?\C:\{}", "v".repeat(300));
+        assert_eq!(windows_long_path_str(&verbatim), verbatim);
+        let device = format!(r"\\.\pipe\{}", "p".repeat(300));
+        assert_eq!(windows_long_path_str(&device), device);
+
+        // Exactly one unit below the limit stays unchanged; at the limit it converts.
+        let below = format!(r"C:\{}", "b".repeat(WINDOWS_LEGACY_PATH_LIMIT - 4));
+        assert_eq!(below.encode_utf16().count(), WINDOWS_LEGACY_PATH_LIMIT - 1);
+        assert_eq!(windows_long_path_str(&below), below);
+        let at = format!(r"C:\{}", "b".repeat(WINDOWS_LEGACY_PATH_LIMIT - 3));
+        assert_eq!(windows_long_path_str(&at), format!(r"\\?\{at}"));
+    }
+
+    /// End to end on Windows: a staging path past the legacy limit still writes.
+    /// Fails with ERROR_PATH_NOT_FOUND when `CreateFileW` receives the raw path.
+    #[cfg(windows)]
+    #[test]
+    fn r7_write_private_atomic_handles_long_staging_paths() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let mut dir = tmp.path().to_path_buf();
+        // Grow the directory with std (which handles long paths) until the staging
+        // name pushes the full path past the legacy limit, while the destination
+        // directory itself stays under MAX_PATH.
+        while dir.as_os_str().len() < 215 {
+            dir.push("cashpilot-long-dir");
+        }
+        fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("config.json");
+        write_private_atomic(&dest, b"{}").expect("long staging path must be created");
+        assert_eq!(fs::read(&dest).unwrap(), b"{}");
+    }
 
     #[test]
     fn r1_m02_windows_private_sddl_is_protected_and_owner_only() {
