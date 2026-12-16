@@ -6249,3 +6249,45 @@ fn r8_symlinked_data_folder_with_trailing_components_is_refused() {
         assert!(err.contains("symbolic link"), "{candidate:?}: {err}");
     }
 }
+
+/// keychain.rs:906: a lookup that failed as Unavailable does not prove the shared
+/// slot empty, so minting writes only this folder's fallback file, never the slot.
+#[test]
+fn r8_mint_after_unavailable_lookup_never_writes_the_shared_slot() {
+    use cashpilot_desktop_runtime::keychain::{FALLBACK_MASTER_KEY, KeyOrigin, resolve_master_key};
+    struct FlakyRead {
+        sets: std::sync::atomic::AtomicUsize,
+    }
+    impl KeychainBackend for FlakyRead {
+        fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+            Err(KeychainError::Unavailable("dbus timeout".to_owned()))
+        }
+        fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+            self.sets.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+            Ok(())
+        }
+        fn is_always_present(&self) -> bool {
+            false
+        }
+    }
+    let tmp = TempDir::new().unwrap();
+    let kc = FlakyRead {
+        sets: std::sync::atomic::AtomicUsize::new(0),
+    };
+    let Ok(resolved) = resolve_master_key(&kc, tmp.path(), false, true) else {
+        panic!("a fresh Linux folder without Secret Service mints into its fallback file");
+    };
+    assert_eq!(resolved.origin, KeyOrigin::Minted);
+    assert_eq!(kc.sets.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(tmp.path().join(FALLBACK_MASTER_KEY).is_file());
+
+    // A confirmed NotFound still stores the new key in the keychain.
+    let empty = MemKeychain::default();
+    let tmp2 = TempDir::new().unwrap();
+    assert!(resolve_master_key(&empty, tmp2.path(), false, true).is_ok());
+    assert!(empty.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok());
+    assert!(!tmp2.path().join(FALLBACK_MASTER_KEY).exists());
+}

@@ -903,9 +903,14 @@ fn finish_missing_master_key(
     let key =
         MasterKey::generate().map_err(|e| MasterKeyError::PersistenceFailed(e.to_string()))?;
     let encoded = Secret::new(key.to_base64());
-    if backend
-        .set(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &encoded)
-        .is_err()
+    // Only a confirmed NotFound proves the shared slot is empty. After Unavailable the
+    // slot may hold another data folder's key, so the new key goes to this folder's
+    // fallback file and the slot is never written.
+    let slot_confirmed_empty = matches!(kc_err, KeychainError::NotFound);
+    if !slot_confirmed_empty
+        || backend
+            .set(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, &encoded)
+            .is_err()
     {
         write_private_atomic(fallback_path, encoded.expose().as_bytes())
             .map_err(|e| MasterKeyError::PersistenceFailed(e.to_string()))?;

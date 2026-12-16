@@ -823,33 +823,22 @@ impl Drop for ReadOnlyDbGuard {
 }
 
 /// Open `db_path` read-only without creating `-wal` or `-shm` sidecar files in the live
-/// database directory. When no `-wal` file is present, uses SQLite's `immutable=1` URI
-/// (with `%`, `?`, `#` encoded). When a `-wal` file exists, the database and its WAL are
-/// staged as ONE consistent snapshot in a new owner-only directory:
+/// database directory. The check always reads ONE consistent snapshot staged in a new
+/// owner-only directory, so a WAL that appears after the check cannot hide a commit:
 ///
 /// 1. While a connection holds the WAL open (its `-shm` exists), SQLite itself takes the
 ///    snapshot: the live file is opened `mode=ro&readonly_shm=1`, which can neither create
 ///    nor write any file in the live directory, and `VACUUM INTO` copies one read
 ///    transaction into the staging directory. A checkpoint cannot split it.
-/// 2. With no `-shm` no connection is open, so nothing can checkpoint. The files are
-///    copied, and the copy is accepted only if the database and WAL are unchanged and no
-///    `-shm` appeared across the whole copy; otherwise the snapshot is retried.
+/// 2. Otherwise no connection has the WAL open, so the database (and its WAL, if any) is
+///    copied, and the copy is accepted only if neither changed, the WAL neither appeared
+///    nor vanished, and no `-shm` or hot `-journal` appeared across the whole copy;
+///    otherwise the snapshot is retried. Each attempt looks at the WAL afresh.
 pub(crate) fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOnlyDbGuard, String> {
-    let wal_path = db_path.with_file_name(format!("{DATABASE_NAME}-wal"));
-    if !wal_path.exists() {
-        let conn = Connection::open_with_flags(
-            sqlite_uri(db_path, "mode=ro&immutable=1"),
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(|e| e.to_string())?;
-        return Ok(ReadOnlyDbGuard {
-            conn: Some(conn),
-            temp_dir: None,
-        });
-    }
-
     const SNAPSHOT_ATTEMPTS: usize = 4;
+    let wal_path = db_path.with_file_name(format!("{DATABASE_NAME}-wal"));
     let shm_path = db_path.with_file_name(format!("{DATABASE_NAME}-shm"));
+    let journal_path = db_path.with_file_name(format!("{DATABASE_NAME}-journal"));
     let mut last_err = String::new();
     for _ in 0..SNAPSHOT_ATTEMPTS {
         let stage_dir = create_private_staging_dir()?;
@@ -858,13 +847,21 @@ pub(crate) fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOn
             temp_dir: Some(stage_dir.clone()),
         };
         let staged_db = stage_dir.join(DATABASE_NAME);
+        let wal_present = wal_path.exists();
         // Without `-shm` no connection has the database open, so copy the files and
         // prove nothing changed. Opening through SQLite here is not safe: Windows
         // SQLite creates the missing `-shm` in the live directory even read-only.
-        let staged = if shm_path.exists() {
+        let staged = if wal_present && shm_path.exists() {
             snapshot_via_sqlite(db_path, &staged_db)
         } else {
-            copy_quiescent_snapshot(db_path, &wal_path, &shm_path, &stage_dir)
+            copy_quiescent_snapshot(
+                db_path,
+                &wal_path,
+                wal_present,
+                &shm_path,
+                &journal_path,
+                &stage_dir,
+            )
         };
         match staged {
             Ok(()) => {
@@ -908,29 +905,53 @@ fn snapshot_via_sqlite(db_path: &Path, staged_db: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Length and modification time of a file, used to prove a copy saw no writer.
-fn file_stamp(path: &Path) -> Result<(u64, Option<std::time::SystemTime>), String> {
+/// Length and modification time of a file, used to prove a copy saw no writer. An
+/// unreadable modification time is an error, never a wildcard that always matches.
+fn file_stamp(path: &Path) -> Result<(u64, std::time::SystemTime), String> {
     let meta = fs::metadata(path).map_err(|e| format!("cannot stat {}: {e}", path.display()))?;
-    Ok((meta.len(), meta.modified().ok()))
+    let modified = meta.modified().map_err(|e| {
+        format!(
+            "cannot read the modification time of {}: {e}",
+            path.display()
+        )
+    })?;
+    Ok((meta.len(), modified))
 }
 
-/// Copy the database and its WAL when no connection holds them open, and accept the
-/// copy only if neither changed and no `-shm` appeared while copying.
+/// Copy the database, and its WAL when present, while no connection holds them open,
+/// and accept the copy only if nothing changed while copying.
 fn copy_quiescent_snapshot(
     db_path: &Path,
     wal_path: &Path,
+    wal_present: bool,
     shm_path: &Path,
+    journal_path: &Path,
     stage_dir: &Path,
 ) -> Result<(), String> {
-    let before = (file_stamp(db_path)?, file_stamp(wal_path)?);
+    let wal_stamp = |present: bool| -> Result<_, String> {
+        if present {
+            file_stamp(wal_path).map(Some)
+        } else {
+            Ok(None)
+        }
+    };
+    if journal_path.exists() {
+        return Err("a write transaction is in progress (hot journal)".to_owned());
+    }
+    let before = (file_stamp(db_path)?, wal_stamp(wal_present)?);
     fs::copy(db_path, stage_dir.join(DATABASE_NAME))
         .map_err(|e| format!("failed to stage database for read-only check: {e}"))?;
     #[cfg(test)]
     tests::run_between_copies_hook();
-    fs::copy(wal_path, stage_dir.join(format!("{DATABASE_NAME}-wal")))
-        .map_err(|e| format!("failed to stage WAL for read-only check: {e}"))?;
-    let after = (file_stamp(db_path)?, file_stamp(wal_path)?);
-    if before != after || shm_path.exists() {
+    if wal_present {
+        fs::copy(wal_path, stage_dir.join(format!("{DATABASE_NAME}-wal")))
+            .map_err(|e| format!("failed to stage WAL for read-only check: {e}"))?;
+    }
+    if wal_path.exists() != wal_present || shm_path.exists() || journal_path.exists() {
+        return Err("the database changed while it was being copied".to_owned());
+    }
+    let after = (file_stamp(db_path)?, wal_stamp(wal_present)?);
+    if before != after {
         return Err("the database changed while it was being copied".to_owned());
     }
     Ok(())
@@ -1142,8 +1163,10 @@ mod tests {
         .unwrap();
         drop(writer);
 
+        let journal = live.path().join(format!("{DATABASE_NAME}-journal"));
         let quiet = TempDir::new().unwrap();
-        copy_quiescent_snapshot(&db_path, &wal, &shm, quiet.path()).expect("unchanged copy");
+        copy_quiescent_snapshot(&db_path, &wal, true, &shm, &journal, quiet.path())
+            .expect("unchanged copy");
 
         let wal_hook = wal.clone();
         set_between_copies_hook(Some(Box::new(move || {
@@ -1152,9 +1175,91 @@ mod tests {
             fs::write(&wal_hook, bytes).unwrap();
         })));
         let changed = TempDir::new().unwrap();
-        let res = copy_quiescent_snapshot(&db_path, &wal, &shm, changed.path());
+        let res = copy_quiescent_snapshot(&db_path, &wal, true, &shm, &journal, changed.path());
         set_between_copies_hook(None);
         assert!(res.is_err(), "a WAL changed mid-copy must be rejected");
+    }
+
+    /// CodeRabbit #1434 upgrade.rs:839: a database with no WAL is staged too, and a WAL
+    /// that appears while it is copied is not missed: the attempt is discarded and the
+    /// next one reads the new commit.
+    #[test]
+    fn r8_a_wal_that_appears_during_the_check_is_not_missed() {
+        let tmp = TempDir::new().unwrap();
+        drop(wal_db_with_rows(tmp.path(), 3));
+        let db_path = tmp.path().join("data").join(DATABASE_NAME);
+        let wal = db_path.with_file_name(format!("{DATABASE_NAME}-wal"));
+        assert!(!wal.exists(), "closing the last connection removes the WAL");
+
+        let late: std::rc::Rc<std::cell::RefCell<Option<Connection>>> = Default::default();
+        let keep = std::rc::Rc::clone(&late);
+        let live = db_path.clone();
+        set_between_copies_hook(Some(Box::new(move || {
+            if keep.borrow().is_some() {
+                return;
+            }
+            let w = Connection::open(&live).unwrap();
+            w.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+            w.execute(
+                "INSERT INTO credentials VALUES ('svc', 'late', 'ciphertext')",
+                [],
+            )
+            .unwrap();
+            *keep.borrow_mut() = Some(w);
+        })));
+        let guard = open_db_readonly_without_sidecars(&db_path);
+        set_between_copies_hook(None);
+        let guard = guard.expect("snapshot");
+        assert_eq!(staged_count(&guard), 4, "the late commit must be read");
+        assert!(guard.temp_dir.is_some(), "a database without WAL is staged");
+    }
+
+    /// NF-2: a WAL that vanishes between attempts (a writer checkpointed and closed)
+    /// sends the next attempt down the no-WAL path instead of failing every attempt.
+    #[test]
+    fn r8_a_wal_that_vanishes_between_attempts_is_retried_without_it() {
+        let src = TempDir::new().unwrap();
+        let writer = wal_db_with_rows(src.path(), 7);
+        let live = TempDir::new().unwrap();
+        let data = live.path().join("data");
+        fs::create_dir_all(&data).unwrap();
+        let db_path = data.join(DATABASE_NAME);
+        let wal = data.join(format!("{DATABASE_NAME}-wal"));
+        fs::copy(src.path().join("data").join(DATABASE_NAME), &db_path).unwrap();
+        fs::copy(
+            src.path().join("data").join(format!("{DATABASE_NAME}-wal")),
+            &wal,
+        )
+        .unwrap();
+        drop(writer);
+
+        let live_db = db_path.clone();
+        let fired = std::rc::Rc::new(std::cell::Cell::new(false));
+        let once = std::rc::Rc::clone(&fired);
+        set_between_copies_hook(Some(Box::new(move || {
+            if once.replace(true) {
+                return;
+            }
+            // A writer opens, reads, and closes: SQLite checkpoints and removes -wal/-shm.
+            let w = Connection::open(&live_db).unwrap();
+            w.query_row("SELECT count(*) FROM credentials", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap();
+            drop(w);
+        })));
+        let guard = open_db_readonly_without_sidecars(&db_path);
+        set_between_copies_hook(None);
+        let guard = guard.expect("snapshot after the WAL vanished");
+        assert!(!wal.exists());
+        assert_eq!(staged_count(&guard), 7);
+    }
+
+    /// NF-2: an unreadable modification time is an error, never a match.
+    #[test]
+    fn r8_file_stamp_of_a_missing_file_is_an_error() {
+        let tmp = TempDir::new().unwrap();
+        assert!(file_stamp(&tmp.path().join("absent")).is_err());
     }
 
     /// CodeRabbit #1446 4949103189: the staged database is readable only by its owner.
