@@ -934,25 +934,29 @@ pub fn run_uninstall(
                     Err(err) => report
                         .failures
                         .push(format!("refused to delete unsafe data folder: {err}")),
-                    Ok(()) => {
-                        match delete_all_keychain_secrets(keychain) {
-                            Ok(()) => report
+                    Ok(()) => match delete_all_keychain_secrets(keychain) {
+                        Ok(()) => {
+                            report
                                 .lines
-                                .push("Removed saved keychain entries.".to_owned()),
-                            Err(err) => report
-                                .failures
-                                .push(format!("failed to remove keychain entries: {err}")),
+                                .push("Removed saved keychain entries.".to_owned());
+                            match hooks.remove_dir_all(app_dir) {
+                                Ok(()) => report
+                                    .lines
+                                    .push(format!("Deleted data folder: {}", app_dir.display())),
+                                Err(err) => report.failures.push(format!(
+                                    "failed to delete data folder {}: {err}",
+                                    app_dir.display()
+                                )),
+                            }
                         }
-                        match hooks.remove_dir_all(app_dir) {
-                            Ok(()) => report
-                                .lines
-                                .push(format!("Deleted data folder: {}", app_dir.display())),
-                            Err(err) => report.failures.push(format!(
-                                "failed to delete data folder {}: {err}",
-                                app_dir.display()
-                            )),
-                        }
-                    }
+                        // Keep the folder: it is the marker that makes a retry delete the
+                        // keychain entries again. Without it, a retry takes the
+                        // missing-folder no-op and reports success with secrets left.
+                        Err(err) => report.failures.push(format!(
+                            "failed to remove keychain entries: {err}; kept data folder {} so a retry can finish the erasure",
+                            app_dir.display()
+                        )),
+                    },
                 },
             }
         }

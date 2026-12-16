@@ -5658,3 +5658,54 @@ fn r7_client_id_reads_existing_identity_without_writing_the_lock() {
     assert_eq!(again.id, first.id);
     assert!(!data.join(".client_id.lock").exists());
 }
+
+/// CodeRabbit #1446 (uninstall.rs:916) and the uninstall architecture finding: when
+/// keychain deletion fails, the data folder must stay so a retry deletes the keychain
+/// entries again instead of taking the missing-folder no-op and exiting 0.
+#[test]
+fn r7_uninstall_keeps_data_folder_when_keychain_deletion_fails() {
+    struct FailingDeleteKeychain(MemKeychain);
+    impl KeychainBackend for FailingDeleteKeychain {
+        fn get(&self, s: &str, a: &str) -> Result<Secret, KeychainError> {
+            self.0.get(s, a)
+        }
+        fn set(&self, s: &str, a: &str, v: &Secret) -> Result<(), KeychainError> {
+            self.0.set(s, a, v)
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+            Err(KeychainError::Unavailable("Secret Service not running".to_owned()))
+        }
+        fn is_always_present(&self) -> bool {
+            true
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let home = tmp.path().join("home");
+    let app_dir = home.join("CashPilot");
+    fs::create_dir_all(app_dir.join("data")).unwrap();
+    fs::write(app_dir.join("config.json"), b"{}").unwrap();
+    let kc_val = format!("fixture-{}-{}", "r7u", 707);
+    let kc = FailingDeleteKeychain(MemKeychain::with_entry(
+        KEYRING_SERVICE,
+        ACCOUNT_MASTER_KEY,
+        &kc_val,
+    ));
+    let hooks = DummyHooks { home: home.clone() };
+    let opts = UninstallOptions {
+        remove_earners: false,
+        delete_data: true,
+    };
+    let first = run_uninstall(&app_dir, &opts, &NoopHelper, &kc, &hooks);
+    assert_eq!(first.exit_code, 1, "{first:?}");
+    assert!(
+        app_dir.exists(),
+        "the data folder is the retry marker and must be kept: {first:?}"
+    );
+
+    // The retry still sees the folder, tries the keychain again and still fails:
+    // it never reports success while the secrets remain.
+    let second = run_uninstall(&app_dir, &opts, &NoopHelper, &kc, &hooks);
+    assert_eq!(second.exit_code, 1, "{second:?}");
+    assert!(kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok());
+}
