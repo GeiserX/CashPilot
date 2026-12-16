@@ -90,6 +90,11 @@ impl Store {
     /// Open or upgrade a Desktop database with the account schema installed,
     /// running `before_commit` inside the schema migration write transaction
     /// right before it commits (for fault-injection rollback testing).
+    ///
+    /// `before_commit` can run more than once: when the commit returns
+    /// `SQLITE_BUSY`, `Store::write` retries the whole transaction, hook
+    /// included. Keep external side effects out of the hook; it may only act
+    /// through the transaction it is given.
     pub fn open_with_accounts_before_commit<F>(
         data_dir: impl AsRef<Path>,
         before_commit: F,

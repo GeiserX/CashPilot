@@ -651,11 +651,7 @@ fn t03_lock_held_by_another_thread_runs_exactly_one_migration() {
         generation: None,
         undecryptable_rows: 0,
     };
-    fs::write(
-        app_dir.join(TAKEOVER_STATE_REL),
-        serde_json::to_vec(&done_rec).unwrap(),
-    )
-    .unwrap();
+    publish_record_atomically(&app_dir.join(TAKEOVER_STATE_REL), &done_rec);
     let _ = lock_file.unlock();
     drop(lock_file);
 
@@ -2157,11 +2153,7 @@ fn f06_waiter_ignores_stale_refused_and_sees_pending_immediately() {
         generation: None,
         undecryptable_rows: 0,
     };
-    fs::write(
-        app_dir.join(TAKEOVER_STATE_REL),
-        serde_json::to_vec(&fresh_done).unwrap(),
-    )
-    .unwrap();
+    publish_record_atomically(&app_dir.join(TAKEOVER_STATE_REL), &fresh_done);
     let _ = lock_file.unlock();
     drop(lock_file);
 
@@ -3607,4 +3599,16 @@ fn r5_r4_4_go2x_flag_parity_table() {
             "mismatch for argv={argv:?}"
         );
     }
+}
+
+/// Publish a takeover record the way production does: write a staging file in the
+/// same directory, then rename it over the record. A waiter polling the record can
+/// never read a created-but-empty or half-written file.
+fn publish_record_atomically(path: &Path, rec: &TakeoverRecord) {
+    let staging = path.with_file_name(format!(
+        ".{}.test-staging",
+        path.file_name().unwrap().to_string_lossy()
+    ));
+    fs::write(&staging, serde_json::to_vec(rec).unwrap()).unwrap();
+    fs::rename(&staging, path).unwrap();
 }
