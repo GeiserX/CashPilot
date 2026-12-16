@@ -1491,9 +1491,7 @@ fn restore_backup_inner(
             ensure_restore_dest_safe(root, rel_key, true, Some(&mut created_ancestor_dirs))?;
         let tmp = restore_tmp_path(&dest);
         match fs::symlink_metadata(&tmp) {
-            Ok(m) if !is_symlink_or_reparse(&m) && m.is_file() => {
-                let _ = fs::remove_file(&tmp);
-            }
+            Ok(m) if !is_symlink_or_reparse(&m) && m.is_file() => {}
             Ok(_) => {
                 return Err(PreUpgradeError::CorruptBackup(format!(
                     "unsafe symlink or non-file at restore staging path: {rel_key}"
@@ -1505,18 +1503,49 @@ fn restore_backup_inner(
         let is_sqlite = sqlite_set.contains(rel_key.as_str());
         targets.push((rel_key.clone(), src, dest, parent_id, is_sqlite));
     }
+    // A staging path must never be a destination of the same restore: removing the stale
+    // staging file would then delete a live file this manifest restores.
+    let dests: BTreeSet<&Path> = targets.iter().map(|t| t.2.as_path()).collect();
+    for (rel_key, _, dest, _, _) in &targets {
+        if dests.contains(restore_tmp_path(dest).as_path()) {
+            return Err(PreUpgradeError::CorruptBackup(format!(
+                "manifest lists both '{rel_key}' and its restore staging path"
+            )));
+        }
+    }
+    // Only after every destination validated: clear leftover staging files for our targets.
+    for (_, _, dest, _, _) in &targets {
+        let tmp = restore_tmp_path(dest);
+        if fs::symlink_metadata(&tmp).is_ok_and(|m| !is_symlink_or_reparse(&m) && m.is_file()) {
+            let _ = fs::remove_file(&tmp);
+        }
+    }
 
     // Stage ALL files to exclusive *.restore.tmp files and fsync them BEFORE touching any live file or WAL (M2, M3).
     let mut staged: Vec<(String, PathBuf, PathBuf, Option<FileIdentity>, bool)> =
         Vec::with_capacity(targets.len());
     for (rel_key, src, dest, parent_id, is_sqlite) in targets {
         let tmp = restore_tmp_path(&dest);
-        if let Err(err) = copy_file_synced_exclusive(&src, &tmp, 0o600) {
+        // The staged copy must still match the verified manifest digest, so a backup file
+        // changed after the hash pass is never restored.
+        let staged_ok = copy_file_synced_exclusive(&src, &tmp, 0o600)
+            .map_err(PreUpgradeError::Io)
+            .and_then(|()| {
+                let (digest, _) = sha256_file(&tmp)?;
+                if manifest.files.get(&rel_key) == Some(&digest) {
+                    Ok(())
+                } else {
+                    Err(PreUpgradeError::CorruptBackup(format!(
+                        "backup file '{rel_key}' changed after verification"
+                    )))
+                }
+            });
+        if let Err(err) = staged_ok {
             let _ = fs::remove_file(&tmp);
             for (_, prev_tmp, _, _, _) in &staged {
                 let _ = fs::remove_file(prev_tmp);
             }
-            return Err(PreUpgradeError::Io(err));
+            return Err(err);
         }
         staged.push((rel_key, tmp, dest, parent_id, is_sqlite));
 
@@ -2596,5 +2625,45 @@ mod tests {
             create_pre_upgrade_backup(&spec, &lock).unwrap(),
             BackupOutcome::AlreadyExists
         );
+    }
+
+    /// CodeRabbit (#1451): a manifest that lists both `a.txt` and `a.txt.restore.tmp` must be
+    /// refused before restore deletes anything, so the live `a.txt.restore.tmp` survives.
+    #[test]
+    fn cr_restore_never_deletes_a_live_destination_as_a_stale_staging_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let backup_dir = dir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
+        fs::create_dir_all(&backup_dir).unwrap();
+        let mut files = BTreeMap::new();
+        for (name, bytes) in [
+            ("a.txt", b"old-a".as_slice()),
+            ("a.txt.restore.tmp", b"old-tmp"),
+        ] {
+            fs::write(backup_dir.join(name), bytes).unwrap();
+            files.insert(
+                name.to_owned(),
+                sha256_file(&backup_dir.join(name)).unwrap().0,
+            );
+        }
+        let manifest = BackupManifest {
+            version: BACKUP_MANIFEST_VERSION,
+            name: PRE_4_0_BACKUP_NAME.to_owned(),
+            source_app_version: None,
+            files,
+            sqlite_files: Vec::new(),
+            source_db_present: false,
+            source_user_version: None,
+            source_db_sha256: None,
+        };
+        write_manifest(&backup_dir, &manifest).unwrap();
+        let live_tmp = dir.path().join("a.txt.restore.tmp");
+        fs::write(&live_tmp, b"live-tmp").unwrap();
+
+        let err = restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap_err();
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains("staging path")),
+            "got {err:?}"
+        );
+        assert_eq!(fs::read(&live_tmp).unwrap(), b"live-tmp");
     }
 }
