@@ -94,6 +94,17 @@ WIRED = [
 ]
 
 
+def test_password_dialog_explains_which_sessions_end():
+    modal = english_source("app/templates/base.html").split('id="password-modal"', 1)[1].split('id="pwd-submit"', 1)[0]
+    assert "You stay signed in here" in modal
+    assert "other sessions for this account are signed out" in modal
+    # Its own key: the owner form and /register share the minimum's hint (F19 regression).
+    raw = (ROOT / "app/templates/base.html").read_text(encoding="utf-8")
+    raw_modal = raw.split('id="password-modal"', 1)[1].split('id="pwd-submit"', 1)[0]
+    # A line of its own: joined with a space, it put one after the stop in Japanese and Chinese.
+    assert "<div class=\"form-hint\">{{ t('base.pw.sessions_note') }}</div>" in raw_modal
+
+
 class TestTheseEndpointsHaveAConsumer:
     @pytest.mark.parametrize(("needle", "why"), WIRED, ids=lambda v: v if v.startswith("/") or "$" in v else "")
     def test_the_frontend_actually_calls_it(self, needle, why):
@@ -713,3 +724,10 @@ class TestTheWizardSelectionIsVisible:
         for path in [*JS, *TEMPLATES]:
             text = without_comments(path.read_text(encoding="utf-8"))
             assert not re.search(r'data-a[123]="this"', text), f"{path.name} passes the string 'this' as an argument"
+
+
+def test_dashboard_all_clear_is_scoped_to_service_alerts_and_payouts():
+    summary = js_function("updateAttentionSummary")
+    assert "Nothing needs you" not in summary
+    assert summary.count("No service alerts or pending payouts.") == 2
+    assert "boxes reporting" in summary

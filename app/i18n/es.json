@@ -1439,6 +1439,10 @@
     "text": "Elige los meses en que usas calefacción.",
     "source": "a345dbafb09c"
   },
+  "api.power_currency_invalid": {
+    "text": "\"{value}\" no es una moneda que CashPilotClub pueda convertir. Escribe su código de tres letras, como EUR, USD o GBP.",
+    "source": "7cc986b9b41b"
+  },
   "api.proxied_copy_stopped": {
     "text": "La copia por proxy está detenida.",
     "source": "af37637b5585"
@@ -1996,12 +2000,12 @@
     "source": "5509dc678c23"
   },
   "app.attn.clear": {
-    "text": "Nada requiere tu atención.",
-    "source": "40a7b35b9aae"
+    "text": "No hay alertas de servicios ni pagos pendientes.",
+    "source": "f09f1d275f75"
   },
   "app.attn.clear_boxes": {
-    "text": "Nada requiere tu atención. {online} de {total} equipos informando.",
-    "source": "f2eb6922b73e"
+    "text": "No hay alertas de servicios ni pagos pendientes. {online} de {total} equipos informando.",
+    "source": "49c2e50e8d5b"
   },
   "app.attn.contact": {
     "text": "Contactar con {name}",
@@ -2750,6 +2754,14 @@
   "app.coll.triggered": {
     "text": "Recolección lanzada",
     "source": "9e734981a23c"
+  },
+  "app.coll.waiting": {
+    "text": "Importado, en espera",
+    "source": "d2e755e2d6e0"
+  },
+  "app.coll.waiting_note": {
+    "text": "Inicio de sesión importado, aún sin comprobar. La recolección empieza cuando despliegues {name} o pulses Guardar aquí.",
+    "source": "b0afd184d7a1"
   },
   "app.copied": {
     "text": "Copiado",
@@ -4280,8 +4292,8 @@
     "source": "a7e7e2f59b12"
   },
   "app.place.external": {
-    "text": "se ejecuta fuera de la flota (app o navegador)",
-    "source": "0a99252807ba"
+    "text": "solo se sigue el saldo; CashPilotClub no lo ejecuta, así que no se sabe dónde se ejecuta",
+    "source": "4f4736296b3a"
   },
   "app.place.no_workers": {
     "text": "No se pudieron leer los workers, así que no se sabe dónde está colocado cada servicio.",
@@ -4676,8 +4688,8 @@
     "source": "b544f3ca49f7"
   },
   "app.row.app_browser": {
-    "text": "App / Navegador",
-    "source": "c20ff1163b70"
+    "text": "No desplegado por CashPilotClub",
+    "source": "9d94632672d0"
   },
   "app.row.avg_title": {
     "text": "Media de {n, plural, one {# instancia} other {# instancias}}",
@@ -5080,8 +5092,8 @@
     "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
-    "text": "Algunas comprobaciones no se pudieron cargar. Recarga la página para volver a intentarlo.",
-    "source": "d10c7e6d8f1a"
+    "text": "No se pudieron cargar algunas comprobaciones ({checks}). Recarga la página para volver a intentarlo.",
+    "source": "513d85db627e"
   },
   "app.set.attn.run_failed": {
     "text": "Falló la última ejecución de recolección",
@@ -5288,8 +5300,8 @@
     "source": "85fc46c17cd7"
   },
   "app.status.external": {
-    "text": "Externo",
-    "source": "68c114ea9c8c"
+    "text": "Solo seguimiento",
+    "source": "8ff623207746"
   },
   "app.status.missing": {
     "text": "Ausente",
@@ -5951,6 +5963,10 @@
     "text": "Ya existe una cuenta en esta instancia. Inicia sesión.",
     "source": "5bed05ff7aae"
   },
+  "auth.error.locked": {
+    "text": "Demasiados intentos de inicio de sesión. Espera {minutes, plural, one {# minuto} other {# minutos}} y vuelve a intentarlo.",
+    "source": "6a34dfacb320"
+  },
   "auth.error.login": {
     "text": "Nombre de usuario o contraseña no válidos",
     "source": "87703d685945"
@@ -5984,8 +6000,8 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "CashPilotClub no permite restablecerla por correo electrónico. Quien administra el servidor puede hacerlo desde la consola del contenedor de la UI de CashPilotClub: <code>python -m app.users list</code> muestra las cuentas y después <code>python -m app.users reset-password USERNAME</code> establece una contraseña nueva. Tus servicios, tus ganancias y tus credenciales guardadas no se ven afectados. No borres el volumen de datos: eso elimina tus credenciales guardadas. Pasos completos: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "08c4d8b21265"
+    "text": "Sustituye CONTAINER por el nombre del contenedor de la interfaz (<code>cashpilot-ui</code> con Compose) y USERNAME por tu nombre de usuario.<br><strong>Consola del contenedor de la interfaz</strong><br><code>python -m app.users list</code><br><code>python -m app.users reset-password USERNAME</code><br><strong>Host de Docker</strong><br><code>docker exec -it CONTAINER python -m app.users list</code><br><code>docker exec -it CONTAINER python -m app.users reset-password USERNAME</code><br>No borres el volumen de datos. Perderías las credenciales guardadas.<br><a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">Pasos completos</a>",
+    "source": "b60ddc2407ec"
   },
   "auth.have_account_html": {
     "text": "¿Ya tienes una cuenta? <a href=\"{base}/login\">Iniciar sesión</a>",
@@ -6154,6 +6170,10 @@
   "base.pw.new_ph": {
     "text": "Al menos 10 caracteres",
     "source": "4a33faf87790"
+  },
+  "base.pw.sessions_note": {
+    "text": "Al cambiar la contraseña, mantendrás esta sesión y se cerrarán las demás sesiones de esta cuenta.",
+    "source": "f257bd89536a"
   },
   "base.role.owner": {
     "text": "propietario",
@@ -7150,6 +7170,10 @@
   "err.importers_parse.not_valid_json": {
     "text": "{name} no es un JSON válido.",
     "source": "98e585ac2c49"
+  },
+  "err.importers_parse.not_valid_json_at": {
+    "text": "{name} no es JSON válido en la línea {line}, columna {column}. Puede que el archivo esté cortado: vuelve a copiar el archivo completo desde la herramienta anterior y compruébalo de nuevo.",
+    "source": "639912c2854f"
   },
   "err.importers_parse.these_files_come_different_tools": {
     "text": "Estos archivos vienen de herramientas distintas. Importa una herramienta cada vez.",
@@ -8952,8 +8976,8 @@
     "source": "8524d85ef52d"
   },
   "fleet.costs.help": {
-    "text": "Tu tarifa, tal como aparece en tu factura. Las cifras de abajo se convierten a USD.",
-    "source": "cb6d9ae5bb2c"
+    "text": "Introduce la tarifa tal como aparece en tu factura. Los importes mensuales usan tu moneda de visualización cuando hay un tipo de cambio disponible; si no, USD. Los precios por kWh se quedan en la moneda de la tarifa.",
+    "source": "2761067d0e08"
   },
   "fleet.costs.load_failed": {
     "text": "No se pudieron cargar los costes de funcionamiento. Las cifras volverán en la próxima actualización.",
@@ -10395,6 +10419,10 @@
     "text": "Id: {id}",
     "source": "ef9f142780c6"
   },
+  "fleet.remove.uninstall": {
+    "text": "Para quitar este equipo de forma permanente, desinstala el worker en ese equipo.",
+    "source": "4fa18d6d4221"
+  },
   "fleet.row.activity": {
     "text": "Actividad",
     "source": "38da1505ca83"
@@ -10932,8 +10960,8 @@
     "source": "befddff2cf06"
   },
   "import.extra.will_set": {
-    "text": "el seguimiento de ganancias también usará este inicio de sesión",
-    "source": "98addf78a73d"
+    "text": "inicio de sesión de ganancias guardado; la recolección empieza cuando despliegues este servicio o guardes el inicio de sesión en Ajustes",
+    "source": "da20ec3f860a"
   },
   "import.field.imported": {
     "text": "importado",
@@ -11652,8 +11680,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "{name} ganó {gross} el mes pasado. Sin {missing, select, price {tu precio de la electricidad} other {el consumo eléctrico de esta máquina}}, CashPilotClub no puede decir si eso cubre la electricidad, y adivinarlo sería peor que no decir nada.",
-    "source": "e078c9d7e526"
+    "text": "{name} ganó {gross} el mes pasado. Sin {missing, select, price {tu precio de la electricidad} rate {un tipo de cambio para la moneda de tu tarifa} other {el consumo eléctrico de esta máquina}}, CashPilotClub no puede decir si eso cubre la electricidad, y adivinarlo sería peor que no decir nada.",
+    "source": "5a47dac2f757"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "{name} no ganó nada medible en los últimos 30 días, así que pierde dinero con cualquier precio de la electricidad.",
@@ -11724,8 +11752,8 @@
     "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "{name} gana unos {gross} al mes frente a {rent} de alquiler. Sin {missing, select, price {el precio de tu electricidad} other {el consumo eléctrico de este equipo}}, CashPilotClub no puede sumar la electricidad. {losing, select, yes {Solo el alquiler ya cuesta {net} al mes más de lo que gana.} other {Así que aún no puede decir si el equipo se paga solo.}}",
-    "source": "65efc8d21ee9"
+    "text": "{name} gana unos {gross} al mes frente a {rent} de alquiler. Sin {missing, select, price {el precio de tu electricidad} rate {un tipo de cambio para la moneda de tu tarifa} other {el consumo eléctrico de este equipo}}, CashPilotClub no puede sumar la electricidad. {losing, select, yes {Solo el alquiler ya cuesta {net} al mes más de lo que gana.} other {Así que aún no puede decir si el equipo se paga solo.}}",
+    "source": "180ad875d729"
   },
   "mapping.after": {
     "text": "Después",
@@ -12080,16 +12108,16 @@
     "source": "0e2226b5235f"
   },
   "onboarding.step1.aria": {
-    "text": "Paso 1 de 3",
-    "source": "a56fdaed4612"
+    "text": "Paso 1 de 4",
+    "source": "6f4ab0462d38"
   },
   "onboarding.step2.aria": {
-    "text": "Paso 2 de 3",
-    "source": "a239df1b9493"
+    "text": "Paso 2 de 4",
+    "source": "4c890b2ae510"
   },
   "onboarding.step3.aria": {
-    "text": "Paso 3 de 3",
-    "source": "6ebbc7b1007b"
+    "text": "Paso 3 de 4",
+    "source": "44f9ccfb9dc2"
   },
   "onboarding.step4.aria": {
     "text": "Paso 4 de 4",
@@ -12984,8 +13012,8 @@
     "source": "08ca6684aa69"
   },
   "secure_vm.no_kvm": {
-    "text": "Este host no tiene KVM, así que no puede ejecutar una Secure VM. gVisor y la barrera de LAN siguen funcionando aquí.",
-    "source": "858c23823fbd"
+    "text": "Este host no tiene KVM, así que no puede ejecutar una Secure VM. gVisor y la barrera de LAN no necesitan KVM.",
+    "source": "2c11f198e86c"
   },
   "secure_vm.remove": {
     "text": "Quitar la Secure VM",
@@ -13758,6 +13786,10 @@
   "settings.notify.saved": {
     "text": "Guardado a las {time}. Ya está en vigor.",
     "source": "e27abfcdf60f"
+  },
+  "settings.notify.sign_in_again": {
+    "text": "Vuelve a iniciar sesión en una pestaña nueva y luego guarda aquí. Tus cambios se conservan.",
+    "source": "03459fd52b9d"
   },
   "settings.notify.start_from": {
     "text": "Partir de",

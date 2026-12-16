@@ -40,6 +40,26 @@ def _request(headers=None, cookies=None):
     return req
 
 
+class TestUnauthorizedNamesTheScheme:
+    """F69: a 401 must say which scheme to use (RFC 7235 section 3.1), and said none."""
+
+    @pytest.mark.parametrize("guard", [deps._require_auth_api, deps._require_reader])
+    def test_the_api_guards_name_bearer(self, guard):
+        with patch.dict(os.environ, {"CASHPILOT_READONLY_API_KEY": READONLY}), pytest.raises(HTTPException) as exc:
+            guard(_request({"Authorization": "Bearer wrong"}))
+        assert exc.value.status_code == 401
+        assert (exc.value.headers or {}).get("WWW-Authenticate") == "Bearer"
+
+    def test_a_real_route_sends_it(self):
+        from fastapi.testclient import TestClient
+
+        from app.main import app
+
+        res = TestClient(app, raise_server_exceptions=False).get("/api/earnings/summary")
+        assert res.status_code == 401
+        assert res.headers.get("WWW-Authenticate") == "Bearer"
+
+
 class TestTokenRecognition:
     def test_readonly_key_returns_reader_role(self):
         with patch.dict(os.environ, {"CASHPILOT_READONLY_API_KEY": READONLY}):
@@ -69,6 +89,20 @@ class TestTokenRecognition:
             user = auth.get_current_user(_request({"Authorization": f"Bearer {both}"}))
             assert user is not None
             assert user["r"] == "reader", "ambiguity must resolve DOWN, never up to owner"
+
+    @pytest.mark.parametrize("scheme", ["bearer", "BEARER", "Bearer"])
+    def test_the_scheme_is_case_insensitive(self, scheme):
+        """F70: RFC 7235 auth schemes are case-insensitive; "bearer KEY" was refused with 401."""
+        env = {"CASHPILOT_READONLY_API_KEY": READONLY, "CASHPILOT_ADMIN_API_KEY": "admin-secret"}
+        with patch.dict(os.environ, env):
+            assert auth.get_current_user(_request({"Authorization": f"{scheme} {READONLY}"}))["r"] == "reader"
+            assert auth.get_current_user(_request({"Authorization": f"{scheme} admin-secret"}))["r"] == "owner"
+
+    def test_the_token_itself_stays_case_sensitive(self):
+        with patch.dict(os.environ, {"CASHPILOT_READONLY_API_KEY": READONLY}):
+            assert auth.get_current_user(_request({"Authorization": f"bearer {READONLY.upper()}"})) is None
+            assert auth.get_current_user(_request({"Authorization": f"Basic {READONLY}"})) is None
+            assert auth.get_current_user(_request({"Authorization": READONLY})) is None
 
     def test_admin_key_still_returns_owner_when_distinct(self):
         with patch.dict(

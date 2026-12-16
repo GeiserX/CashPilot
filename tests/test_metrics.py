@@ -165,10 +165,16 @@ class TestMetricsSetup:
             # No / wrong token -> 401 (rejected before any gauge/DB work).
             assert client.get("/metrics").status_code == 401
             assert client.get("/metrics", headers={"Authorization": "Bearer wrong"}).status_code == 401
+            # F69: the 401 names the scheme it wants.
+            assert client.get("/metrics").headers.get("WWW-Authenticate") == "Bearer"
             # Correct token -> 200 (stub the gauge refresh to avoid DB).
             with patch("app.metrics._refresh_gauges", new_callable=AsyncMock):
                 ok = client.get("/metrics", headers={"Authorization": "Bearer sekret"})
             assert ok.status_code == 200
+            # F70: the scheme is case-insensitive (RFC 7235), the token is not.
+            with patch("app.metrics._refresh_gauges", new_callable=AsyncMock):
+                assert client.get("/metrics", headers={"Authorization": "bearer sekret"}).status_code == 200
+            assert client.get("/metrics", headers={"Authorization": "bearer SEKRET"}).status_code == 401
         finally:
             metrics.METRICS_ENABLED, metrics.METRICS_TOKEN, metrics._registry, metrics._metrics = orig
 

@@ -1439,6 +1439,10 @@
     "text": "Escolha os meses em que você usa aquecimento.",
     "source": "a345dbafb09c"
   },
+  "api.power_currency_invalid": {
+    "text": "\"{value}\" não é uma moeda que o CashPilotClub consiga converter. Digite o código de três letras, como EUR, USD ou GBP.",
+    "source": "7cc986b9b41b"
+  },
   "api.proxied_copy_stopped": {
     "text": "A cópia via proxy está parada.",
     "source": "af37637b5585"
@@ -1996,12 +2000,12 @@
     "source": "5509dc678c23"
   },
   "app.attn.clear": {
-    "text": "Nada precisa de você.",
-    "source": "40a7b35b9aae"
+    "text": "Não há alertas de serviços nem pagamentos pendentes.",
+    "source": "f09f1d275f75"
   },
   "app.attn.clear_boxes": {
-    "text": "Nada precisa de você. {online} de {total} máquinas se reportando.",
-    "source": "f2eb6922b73e"
+    "text": "Não há alertas de serviços nem pagamentos pendentes. {online} de {total} máquinas se reportando.",
+    "source": "49c2e50e8d5b"
   },
   "app.attn.contact": {
     "text": "Contatar {name}",
@@ -2750,6 +2754,14 @@
   "app.coll.triggered": {
     "text": "Coleta acionada",
     "source": "9e734981a23c"
+  },
+  "app.coll.waiting": {
+    "text": "Importado, aguardando",
+    "source": "d2e755e2d6e0"
+  },
+  "app.coll.waiting_note": {
+    "text": "Login importado, ainda não verificado. A coleta começa quando você implantar {name} ou clicar em Salvar aqui.",
+    "source": "b0afd184d7a1"
   },
   "app.copied": {
     "text": "Copiado",
@@ -4280,8 +4292,8 @@
     "source": "a7e7e2f59b12"
   },
   "app.place.external": {
-    "text": "roda fora da frota (app ou navegador)",
-    "source": "0a99252807ba"
+    "text": "só o saldo é acompanhado; o CashPilotClub não o executa, então não se sabe onde ele roda",
+    "source": "4f4736296b3a"
   },
   "app.place.no_workers": {
     "text": "Não foi possível ler os workers, então a distribuição é desconhecida.",
@@ -4676,8 +4688,8 @@
     "source": "b544f3ca49f7"
   },
   "app.row.app_browser": {
-    "text": "App / Navegador",
-    "source": "c20ff1163b70"
+    "text": "Não implantado pelo CashPilotClub",
+    "source": "9d94632672d0"
   },
   "app.row.avg_title": {
     "text": "Média de {n, plural, one {# instância} other {# instâncias}}",
@@ -5080,8 +5092,8 @@
     "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
-    "text": "Algumas verificações não puderam ser carregadas. Recarregue a página para tentar novamente.",
-    "source": "d10c7e6d8f1a"
+    "text": "Não foi possível carregar algumas verificações ({checks}). Recarregue a página para tentar novamente.",
+    "source": "513d85db627e"
   },
   "app.set.attn.run_failed": {
     "text": "A última execução da coleta falhou",
@@ -5288,8 +5300,8 @@
     "source": "85fc46c17cd7"
   },
   "app.status.external": {
-    "text": "Externo",
-    "source": "68c114ea9c8c"
+    "text": "Só acompanhamento",
+    "source": "8ff623207746"
   },
   "app.status.missing": {
     "text": "Ausente",
@@ -5951,6 +5963,10 @@
     "text": "Já existe uma conta nesta instância. Faça login.",
     "source": "5bed05ff7aae"
   },
+  "auth.error.locked": {
+    "text": "Muitas tentativas de entrar. Aguarde {minutes, plural, one {# minuto} other {# minutos}} e tente de novo.",
+    "source": "6a34dfacb320"
+  },
   "auth.error.login": {
     "text": "Nome de usuário ou senha inválidos",
     "source": "87703d685945"
@@ -5984,8 +6000,8 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "O CashPilotClub não redefine senhas por e-mail. Quem administra o servidor pode fazer isso pelo console do contêiner da UI do CashPilotClub: <code>python -m app.users list</code> mostra as contas e depois <code>python -m app.users reset-password USERNAME</code> define uma nova senha. Seus serviços, ganhos e credenciais salvas não são afetados. Não exclua o volume de dados: isso apaga suas credenciais salvas. Passo a passo completo: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "08c4d8b21265"
+    "text": "Substitua CONTAINER pelo nome do contêiner da interface (<code>cashpilot-ui</code> no Compose) e USERNAME pelo seu nome de usuário.<br><strong>Console do contêiner da interface</strong><br><code>python -m app.users list</code><br><code>python -m app.users reset-password USERNAME</code><br><strong>Host Docker</strong><br><code>docker exec -it CONTAINER python -m app.users list</code><br><code>docker exec -it CONTAINER python -m app.users reset-password USERNAME</code><br>Não exclua o volume de dados. Você perderá as credenciais salvas.<br><a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">Passo a passo completo</a>",
+    "source": "b60ddc2407ec"
   },
   "auth.have_account_html": {
     "text": "Já tem uma conta? <a href=\"{base}/login\">Entrar</a>",
@@ -6154,6 +6170,10 @@
   "base.pw.new_ph": {
     "text": "Pelo menos 10 caracteres",
     "source": "4a33faf87790"
+  },
+  "base.pw.sessions_note": {
+    "text": "Você continuará conectado aqui. Ao alterar a senha, todas as outras sessões desta conta serão encerradas.",
+    "source": "f257bd89536a"
   },
   "base.role.owner": {
     "text": "proprietário",
@@ -7150,6 +7170,10 @@
   "err.importers_parse.not_valid_json": {
     "text": "{name} não é um JSON válido.",
     "source": "98e585ac2c49"
+  },
+  "err.importers_parse.not_valid_json_at": {
+    "text": "{name} não é um JSON válido na linha {line}, coluna {column}. O arquivo pode estar cortado: copie o arquivo inteiro novamente da ferramenta antiga e verifique de novo.",
+    "source": "639912c2854f"
   },
   "err.importers_parse.these_files_come_different_tools": {
     "text": "Esses arquivos vêm de ferramentas diferentes. Importe uma ferramenta por vez.",
@@ -8952,8 +8976,8 @@
     "source": "8524d85ef52d"
   },
   "fleet.costs.help": {
-    "text": "Sua tarifa, como aparece na sua conta de luz. Os valores abaixo são convertidos para USD.",
-    "source": "cb6d9ae5bb2c"
+    "text": "Informe a tarifa como aparece na sua conta de luz. Os valores mensais usam a sua moeda de exibição quando há uma cotação disponível; caso contrário, USD. Os preços por kWh ficam na moeda da tarifa.",
+    "source": "2761067d0e08"
   },
   "fleet.costs.load_failed": {
     "text": "Não foi possível carregar os custos de operação. Os números voltarão na próxima atualização.",
@@ -10395,6 +10419,10 @@
     "text": "Id: {id}",
     "source": "ef9f142780c6"
   },
+  "fleet.remove.uninstall": {
+    "text": "Para remover esta máquina permanentemente, desinstale o worker nela.",
+    "source": "4fa18d6d4221"
+  },
   "fleet.row.activity": {
     "text": "Atividade",
     "source": "38da1505ca83"
@@ -10932,8 +10960,8 @@
     "source": "befddff2cf06"
   },
   "import.extra.will_set": {
-    "text": "o acompanhamento de ganhos também vai usar este login",
-    "source": "98addf78a73d"
+    "text": "login de ganhos salvo; a coleta começa quando você implantar este serviço ou salvar o login em Configurações",
+    "source": "da20ec3f860a"
   },
   "import.field.imported": {
     "text": "importado",
@@ -11652,8 +11680,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "{name} ganhou {gross} no mês passado. Sem {missing, select, price {o seu preço de eletricidade} other {o consumo de energia desta máquina}}, o CashPilotClub não consegue dizer se isso cobre a eletricidade, e chutar seria pior do que não dizer.",
-    "source": "e078c9d7e526"
+    "text": "{name} ganhou {gross} no mês passado. Sem {missing, select, price {o seu preço de eletricidade} rate {uma taxa de câmbio para a moeda da sua tarifa} other {o consumo de energia desta máquina}}, o CashPilotClub não consegue dizer se isso cobre a eletricidade, e chutar seria pior do que não dizer.",
+    "source": "5a47dac2f757"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "{name} não ganhou nada mensurável nos últimos 30 dias, então perde dinheiro a qualquer preço de eletricidade.",
@@ -11724,8 +11752,8 @@
     "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "{name} ganha cerca de {gross} por mês contra {rent} de aluguel. Sem {missing, select, price {o preço da sua eletricidade} other {o consumo de energia desta máquina}}, o CashPilotClub não consegue incluir a eletricidade. {losing, select, yes {Só o aluguel já custa {net} por mês a mais do que ela ganha.} other {Por isso, ainda não dá para dizer se a máquina se paga.}}",
-    "source": "65efc8d21ee9"
+    "text": "{name} ganha cerca de {gross} por mês contra {rent} de aluguel. Sem {missing, select, price {o preço da sua eletricidade} rate {uma taxa de câmbio para a moeda da sua tarifa} other {o consumo de energia desta máquina}}, o CashPilotClub não consegue incluir a eletricidade. {losing, select, yes {Só o aluguel já custa {net} por mês a mais do que ela ganha.} other {Por isso, ainda não dá para dizer se a máquina se paga.}}",
+    "source": "180ad875d729"
   },
   "mapping.after": {
     "text": "Depois",
@@ -12080,16 +12108,16 @@
     "source": "0e2226b5235f"
   },
   "onboarding.step1.aria": {
-    "text": "Etapa 1 de 3",
-    "source": "a56fdaed4612"
+    "text": "Etapa 1 de 4",
+    "source": "6f4ab0462d38"
   },
   "onboarding.step2.aria": {
-    "text": "Etapa 2 de 3",
-    "source": "a239df1b9493"
+    "text": "Etapa 2 de 4",
+    "source": "4c890b2ae510"
   },
   "onboarding.step3.aria": {
-    "text": "Etapa 3 de 3",
-    "source": "6ebbc7b1007b"
+    "text": "Etapa 3 de 4",
+    "source": "44f9ccfb9dc2"
   },
   "onboarding.step4.aria": {
     "text": "Etapa 4 de 4",
@@ -12984,8 +13012,8 @@
     "source": "08ca6684aa69"
   },
   "secure_vm.no_kvm": {
-    "text": "Este host não tem KVM, então não pode executar uma Secure VM. O gVisor e a barreira da LAN continuam funcionando aqui.",
-    "source": "858c23823fbd"
+    "text": "Este host não tem KVM, então não pode executar uma Secure VM. O gVisor e a barreira da LAN não precisam de KVM.",
+    "source": "2c11f198e86c"
   },
   "secure_vm.remove": {
     "text": "Remover a Secure VM",
@@ -13758,6 +13786,10 @@
   "settings.notify.saved": {
     "text": "Salvo às {time}. Já em vigor.",
     "source": "e27abfcdf60f"
+  },
+  "settings.notify.sign_in_again": {
+    "text": "Entre novamente em uma nova aba e depois salve aqui. Suas alterações são mantidas.",
+    "source": "03459fd52b9d"
   },
   "settings.notify.start_from": {
     "text": "Começar com",

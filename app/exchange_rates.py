@@ -303,6 +303,33 @@ def is_fiat(currency: str | None) -> bool:
     return str(currency or "USD").strip().upper() in _fiat_rates
 
 
+def fiat_rates_loaded() -> bool:
+    """True once Frankfurter has priced any currency besides USD's own 1.0."""
+    return len(_fiat_rates) > 1
+
+
+#: The currencies Frankfurter v1 prices (api.frankfurter.dev/v1/currencies): the
+#: ECB reference rates, EUR, and USD. BGN is not among them.
+#: A typed currency is checked against this list while the live rates have
+#: not loaded, so an offline save of a real code still works and a code no
+#: rate will ever price ("ABC") is refused either way. Once the rates load,
+#: they decide (:func:`is_supported_fiat`).
+FRANKFURTER_CURRENCIES: frozenset[str] = frozenset(
+    {
+        "AUD", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EUR", "GBP", "HKD",
+        "HUF", "IDR", "ILS", "INR", "ISK", "JPY", "KRW", "MXN", "MYR", "NOK", "NZD",
+        "PHP", "PLN", "RON", "SEK", "SGD", "THB", "TRY", "USD", "ZAR",
+    }
+)  # fmt: skip
+
+
+def is_supported_fiat(currency: str) -> bool:
+    """True for a code the loaded rates price, or before they load, one Frankfurter prices."""
+    if fiat_rates_loaded():
+        return is_fiat(currency)
+    return currency.strip().upper() in FRANKFURTER_CURRENCIES
+
+
 def get_all() -> dict[str, Any]:
     """Return all cached rates for the frontend."""
     return {

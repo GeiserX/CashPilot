@@ -162,7 +162,7 @@ def _public_base_url(request: Request) -> str:
 async def page_api_docs(request: Request):
     user = auth_module.get_current_user(request)
     if not user:
-        return deps._login_redirect()
+        return deps._login_redirect(request)
     if not auth_module.require_role(user, "owner"):
         raise HTTPException(status_code=403, detail=t("api.owner_access_required"))
     groups = _operations(request.app.openapi())
