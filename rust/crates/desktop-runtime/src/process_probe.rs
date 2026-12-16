@@ -480,8 +480,7 @@ pub fn stop_verified_pid(
     }
     #[cfg(target_os = "windows")]
     {
-        let _ = timeout;
-        windows_stop_verified_pid(pid as u32, expected_exe, expected_create_time_ms)
+        windows_stop_verified_pid(pid as u32, expected_exe, expected_create_time_ms, timeout)
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
@@ -621,19 +620,20 @@ fn linux_stop_verified_pid(
                 0u32,
             )
         };
-        let err = if r != 0 {
-            Some(std::io::Error::last_os_error())
-        } else {
-            None
-        };
-        unsafe { libc::close(pidfd) };
-        if let Some(e) = err {
+        if r != 0 {
+            let e = std::io::Error::last_os_error();
+            unsafe { libc::close(pidfd) };
             if e.raw_os_error() == Some(libc::ESRCH) {
                 return Ok(());
             }
             return Err(format!("pidfd_send_signal(pid={pid}) failed: {e}"));
         }
-        0
+        // Keep the same pidfd through the exit wait: it becomes readable when this
+        // exact process instance exits, even while it stays an unreaped zombie whose
+        // `exe` link is gone and whose `/proc` entry still shows its start time.
+        let waited = linux_wait_pidfd_exit(pidfd, pid, timeout);
+        unsafe { libc::close(pidfd) };
+        return waited;
     } else {
         unsafe { libc::kill(pid, libc::SIGTERM) }
     };
@@ -645,6 +645,49 @@ fn linux_stop_verified_pid(
         return Err(format!("failed to stop pid {pid}: {err}"));
     }
     wait_for_verified_pid_exit(pid, expected_exe, expected_create_time_ms, timeout)
+}
+
+/// Wait until `pidfd` reports that its process exited (`POLLIN`), bounded by `timeout`.
+#[cfg(target_os = "linux")]
+#[allow(unsafe_code)]
+fn linux_wait_pidfd_exit(
+    pidfd: i32,
+    pid: i32,
+    timeout: std::time::Duration,
+) -> Result<(), String> {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        let ms = remaining
+            .as_millis()
+            .saturating_add(u128::from(remaining.subsec_nanos() % 1_000_000 != 0))
+            .min(i32::MAX as u128) as i32;
+        let mut fds = libc::pollfd {
+            fd: pidfd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let rc = unsafe { libc::poll(&mut fds, 1, ms) };
+        if rc > 0 {
+            if fds.revents & libc::POLLIN != 0 {
+                return Ok(());
+            }
+            return Err(format!(
+                "waiting for pid={pid} to exit failed: poll revents {:#x}",
+                fds.revents
+            ));
+        }
+        if rc == 0 {
+            return Err(format!(
+                "native process pid={pid} did not exit within {}ms after SIGTERM",
+                timeout.as_millis()
+            ));
+        }
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() != Some(libc::EINTR) {
+            return Err(format!("waiting for pid={pid} to exit failed: {err}"));
+        }
+    }
 }
 
 /// List visible candidate PIDs along with an optional exe basename hint (Windows ToolHelp).
@@ -1401,22 +1444,24 @@ fn windows_stop_verified_pid(
     pid: u32,
     expected_exe: &str,
     expected_create_time_ms: i64,
+    timeout: std::time::Duration,
 ) -> Result<(), String> {
     use windows_sys::Win32::Foundation::{
         CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError,
     };
     use windows_sys::Win32::System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
-        QueryFullProcessImageNameW, TerminateProcess,
+        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+        PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
     };
 
     const WINDOWS_EPOCH_DIFF_100NS: u64 = 116_444_736_000_000_000;
 
-    // Open one handle with both QUERY and TERMINATE so the verified process instance
-    // cannot be swapped by PID reuse before TerminateProcess runs.
+    // Open one handle with QUERY, TERMINATE and SYNCHRONIZE so the verified process
+    // instance cannot be swapped by PID reuse before TerminateProcess runs, and so the
+    // exit wait observes that same instance.
     let handle = unsafe {
         OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | PROCESS_SYNCHRONIZE,
             0,
             pid,
         )
@@ -1473,18 +1518,43 @@ fn windows_stop_verified_pid(
     }
 
     let rc = unsafe { TerminateProcess(handle, 1) };
-    let term_err = if rc == 0 {
-        unsafe { GetLastError() }
-    } else {
-        0
-    };
-    unsafe { CloseHandle(handle) };
     if rc == 0 {
+        let term_err = unsafe { GetLastError() };
+        unsafe { CloseHandle(handle) };
         return Err(format!(
             "TerminateProcess(pid={pid}) failed with Win32 error {term_err}"
         ));
     }
-    Ok(())
+    // TerminateProcess returns before the process has necessarily exited. Wait on
+    // the verified handle within the caller's budget before reporting success.
+    let ms = timeout.as_millis().min(u128::from(u32::MAX - 1)) as u32;
+    let wait = unsafe { WaitForSingleObject(handle, ms) };
+    let wait_err = unsafe { GetLastError() };
+    unsafe { CloseHandle(handle) };
+    classify_windows_exit_wait(wait, wait_err, pid, timeout)
+}
+
+/// Classify `WaitForSingleObject` on a terminated process handle: exited, timed out
+/// (the termination request succeeded but the process is still there), or failed.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn classify_windows_exit_wait(
+    wait: u32,
+    last_error: u32,
+    pid: u32,
+    timeout: std::time::Duration,
+) -> Result<(), String> {
+    const WAIT_OBJECT_0: u32 = 0;
+    const WAIT_TIMEOUT: u32 = 258;
+    match wait {
+        WAIT_OBJECT_0 => Ok(()),
+        WAIT_TIMEOUT => Err(format!(
+            "process pid={pid} was asked to terminate but did not exit within {}ms",
+            timeout.as_millis()
+        )),
+        other => Err(format!(
+            "waiting for process pid={pid} to exit failed (wait result {other:#x}, Win32 error {last_error})"
+        )),
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -1562,6 +1632,75 @@ mod windows_verified_kill_tests {
 #[cfg(test)]
 mod r4_probe_unit_tests {
     use super::*;
+
+    /// CodeRabbit #1446 4949085597: a successful termination request is not an
+    /// exit. Timeout and failure are reported separately from success.
+    #[test]
+    fn r7_windows_exit_wait_reports_timeout_separately() {
+        let t = std::time::Duration::from_millis(1500);
+        assert!(classify_windows_exit_wait(0, 0, 7, t).is_ok());
+        let timeout = classify_windows_exit_wait(258, 0, 7, t).unwrap_err();
+        assert!(timeout.contains("did not exit within 1500ms"), "{timeout}");
+        let failed = classify_windows_exit_wait(u32::MAX, 6, 7, t).unwrap_err();
+        assert!(failed.contains("Win32 error 6"), "{failed}");
+        assert!(!failed.contains("did not exit"), "{failed}");
+    }
+
+    /// CodeRabbit #1446 4949103142: stopping an unreaped child must succeed once it
+    /// exits. The verified stop waits on the pidfd it signalled, so the zombie (whose
+    /// `exe` link is gone and whose start time still matches) counts as exited.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn r7_linux_verified_stop_waits_for_exit_of_unreaped_child() {
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        let id = match probe_pid(pid) {
+            LiveProcessProbe::Alive(id) => id,
+            other => panic!("child must be alive: {other:?}"),
+        };
+        let start = std::time::Instant::now();
+        stop_verified_pid(
+            pid,
+            &id.exe_path,
+            id.create_time_ms,
+            std::time::Duration::from_secs(10),
+        )
+        .expect("the verified stop succeeds once the child exits, before it is reaped");
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+        // Not reaped yet: the exit was observed without the parent's wait.
+        assert!(std::path::Path::new(&format!("/proc/{pid}")).exists());
+        let status = child.wait().unwrap();
+        assert!(!status.success());
+    }
+
+    /// Windows: the verified stop returns only after the process has exited.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn r7_windows_verified_stop_returns_after_exit() {
+        let mut child = std::process::Command::new("cmd.exe")
+            .args(["/C", "ping -n 60 127.0.0.1 > NUL"])
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        let id = match probe_pid(pid) {
+            LiveProcessProbe::Alive(id) => id,
+            other => panic!("child must be alive: {other:?}"),
+        };
+        stop_verified_pid(
+            pid,
+            &id.exe_path,
+            id.create_time_ms,
+            std::time::Duration::from_secs(10),
+        )
+        .expect("verified stop");
+        assert!(
+            child.try_wait().unwrap().is_some(),
+            "the process must already have exited when the stop returns"
+        );
+    }
 
     #[test]
     fn h1_windows_cmdline_and_wails_mutex_fallback() {
