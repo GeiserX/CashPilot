@@ -6417,3 +6417,28 @@ fn r8_fifo_state_and_backup_entries_fail_without_blocking() {
         .expect("reading a FIFO must not block");
     assert!(state && backup);
 }
+
+/// helper.rs:995: systemd uninstall checks both systemctl calls; a failed reload is
+/// an error a retry can finish, and a missing unit is not a failure.
+#[test]
+fn r8_systemd_uninstall_checks_disable_and_reload() {
+    use cashpilot_desktop_runtime::helper::systemd_uninstall_with;
+    let tmp = TempDir::new().unwrap();
+    let unit = tmp.path().join("cashpilot.service");
+    let ok = |_: &[&str]| Ok((true, String::new()));
+
+    fs::write(&unit, "x").unwrap();
+    let disable_fails = |a: &[&str]| Ok((a[0] != "disable", "denied".to_owned()));
+    assert!(systemd_uninstall_with(&unit, disable_fails).is_err());
+    assert!(unit.exists(), "a unit that could not be disabled is kept");
+
+    let reload_fails = |a: &[&str]| Ok((a[0] != "daemon-reload", "bus".to_owned()));
+    let err = systemd_uninstall_with(&unit, reload_fails).unwrap_err();
+    assert!(err.contains("run the cleanup again"), "{err}");
+    assert!(!unit.exists());
+
+    // The retry: the unit is gone, so a failing disable is fine and the reload runs.
+    let not_loaded = |a: &[&str]| Ok((a[0] != "disable", "not loaded".to_owned()));
+    systemd_uninstall_with(&unit, not_loaded).unwrap();
+    systemd_uninstall_with(&unit, ok).unwrap();
+}

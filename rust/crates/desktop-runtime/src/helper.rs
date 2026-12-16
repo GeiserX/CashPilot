@@ -233,6 +233,39 @@ fn run_command_with_timeout(
     })
 }
 
+/// Remove the systemd user unit and report what did not happen. `disable --now` may
+/// fail only when the unit file is already gone (nothing left to disable); the final
+/// `daemon-reload` must succeed, and when it fails a retry repeats it, because the
+/// absent unit makes the earlier steps no-ops.
+pub fn systemd_uninstall_with(
+    unit: &Path,
+    mut systemctl: impl FnMut(&[&str]) -> Result<(bool, String), String>,
+) -> Result<(), String> {
+    let unit_present = unit
+        .try_exists()
+        .map_err(|e| format!("cannot inspect the systemd user unit: {e}"))?;
+    let (disabled, stderr) = systemctl(&["disable", "--now", LINUX_UNIT_NAME])?;
+    if !disabled && unit_present {
+        return Err(format!(
+            "systemctl --user disable --now {LINUX_UNIT_NAME} failed: {stderr}"
+        ));
+    }
+    if unit_present {
+        match fs::remove_file(unit) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("failed to remove systemd unit: {e}")),
+        }
+    }
+    let (reloaded, stderr) = systemctl(&["daemon-reload"])?;
+    if !reloaded {
+        return Err(format!(
+            "removed the systemd user unit, but systemctl --user daemon-reload failed ({stderr}); run the cleanup again to finish"
+        ));
+    }
+    Ok(())
+}
+
 /// Who owns the LaunchAgent job that launchd has loaded right now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoadedLaunchAgent {
@@ -1105,24 +1138,24 @@ impl HelperManager for OsHelperManager {
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
-            let _ = Command::new("systemctl")
-                .args(["--user", "disable", "--now", LINUX_UNIT_NAME])
-                .output();
-            if let Ok(home) = std::env::var("HOME") {
-                let unit = Path::new(&home)
-                    .join(".config")
-                    .join("systemd")
-                    .join("user")
-                    .join(LINUX_UNIT_NAME);
-                if unit.exists() {
-                    fs::remove_file(&unit)
-                        .map_err(|e| format!("failed to remove systemd unit: {e}"))?;
-                }
-            }
-            let _ = Command::new("systemctl")
-                .args(["--user", "daemon-reload"])
-                .output();
-            Ok(())
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set while removing the systemd user unit".to_owned())?;
+            let unit = Path::new(&home)
+                .join(".config")
+                .join("systemd")
+                .join("user")
+                .join(LINUX_UNIT_NAME);
+            systemd_uninstall_with(&unit, |args| {
+                let out = Command::new("systemctl")
+                    .arg("--user")
+                    .args(args)
+                    .output()
+                    .map_err(|e| format!("failed to run systemctl: {e}"))?;
+                Ok((
+                    out.status.success(),
+                    String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+                ))
+            })
         }
     }
 
