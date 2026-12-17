@@ -1779,31 +1779,38 @@ fn inspect_source_sqlite_version(
 }
 
 /// True when the existing manifest's scope matches what `spec` requests so file-mode
-/// (`database-only`) and folder-mode (`data-dir`) snapshots never substitute for each other.
+/// (`database-only`) and folder-mode (`data-dir`) snapshots do not substitute for each other.
 fn manifest_matches_scope(spec: &BackupSpec, existing: &BackupManifest) -> bool {
     let requested = spec.scope();
     match existing.scope {
         Some(recorded) => recorded == requested,
-        None => match requested {
-            // Legacy manifests created before `scope` existed came from folder-mode backups;
-            // allow folder-mode reuse, and allow database-only reuse only when the manifest
-            // lists no non-database sibling files.
-            BackupScope::DataDir => true,
-            BackupScope::DatabaseOnly => {
-                let spec_sqlite: BTreeSet<&str> = spec
-                    .entries
-                    .iter()
-                    .filter_map(|e| match e {
-                        EntryKind::SqliteFile(rel) => Some(rel.as_str()),
-                        _ => None,
-                    })
-                    .collect();
-                existing
+        None => {
+            // Legacy manifests written before `scope` was recorded could come from either
+            // file-mode (`database-only`) or folder-mode (`data-dir`) backups, so never assume
+            // a scope-less manifest is full-folder. Infer scope from the manifest's file list:
+            // - `data-dir` matches only when at least one non-SQLite file is listed (which keeps
+            //   legacy worker folder snapshots intact while rejecting legacy DB-only snapshots).
+            // - `database-only` matches only when every listed file is one of the spec's SQLite
+            //   entries.
+            let spec_sqlite: BTreeSet<&str> = spec
+                .entries
+                .iter()
+                .filter_map(|e| match e {
+                    EntryKind::SqliteFile(rel) => Some(rel.as_str()),
+                    _ => None,
+                })
+                .collect();
+            match requested {
+                BackupScope::DataDir => existing
                     .files
                     .keys()
-                    .all(|k| spec_sqlite.contains(k.as_str()))
+                    .any(|k| !spec_sqlite.contains(k.as_str())),
+                BackupScope::DatabaseOnly => existing
+                    .files
+                    .keys()
+                    .all(|k| spec_sqlite.contains(k.as_str())),
             }
-        },
+        }
     }
 }
 
@@ -1835,7 +1842,7 @@ fn snapshot_protects_live_db(
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
     )?;
     let tables: i64 = conn.query_row(
-        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
         [],
         |r| r.get(0),
     )?;
@@ -1904,7 +1911,7 @@ fn source_db_has_tables(spec: &BackupSpec) -> Result<bool, PreUpgradeError> {
     let conn = Connection::open_with_flags(spec.root.join(rel), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     conn.busy_timeout(Duration::from_secs(5))?;
     let tables: i64 = conn.query_row(
-        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
         [],
         |r| r.get(0),
     )?;
@@ -4756,6 +4763,100 @@ mod tests {
             assert!(
                 !cs_root.join(".worker_key").exists(),
                 "hard-linked .worker_key must be removed on case-sensitive FS"
+            );
+        }
+    }
+
+    /// Round 8b (Minor 1): a scope-less `pre-4.0.0` manifest written by a pre-round-8 file-mode
+    /// (`database-only`) run must NOT be reused by folder-mode (`BackupSpec::server`), which must
+    /// archive it under `pre-4.0.0-1` and take a fresh `data-dir` snapshot including `.fernet_key`.
+    /// Conversely, a scope-less worker folder manifest containing non-DB files must still be
+    /// reused (`AlreadyExists`) so workers do not re-snapshot their live 4.0 state.
+    #[test]
+    fn r8b_scopeless_db_only_manifest_not_reused_for_data_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("cashpilot.db");
+        {
+            let conn = Connection::open(&db).unwrap();
+            conn.execute_batch("CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT);")
+                .unwrap();
+            conn.pragma_update(None, "user_version", 22).unwrap();
+        }
+        fs::write(dir.path().join(".fernet_key"), b"local-key-bytes").unwrap();
+
+        let manifest_path = dir
+            .path()
+            .join("backups")
+            .join(PRE_4_0_BACKUP_NAME)
+            .join("manifest.json");
+        {
+            let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+            let file_spec =
+                BackupSpec::database_only(dir.path(), "cashpilot.db", PRE_4_0_BACKUP_NAME);
+            assert!(matches!(
+                create_pre_upgrade_backup(&file_spec, &lock).unwrap(),
+                BackupOutcome::Created { .. }
+            ));
+
+            // Strip `scope` from manifest.json to reproduce a pre-round-8 file-mode manifest.
+            let mut raw: serde_json::Value =
+                serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+            raw.as_object_mut().unwrap().remove("scope");
+            fs::write(&manifest_path, serde_json::to_vec_pretty(&raw).unwrap()).unwrap();
+
+            let dir_spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
+            assert!(
+                matches!(
+                    create_pre_upgrade_backup(&dir_spec, &lock).unwrap(),
+                    BackupOutcome::Created { .. }
+                ),
+                "folder-mode must not reuse a scope-less database-only manifest"
+            );
+        }
+
+        let m_new = read_manifest(
+            &dir.path().join("backups").join(PRE_4_0_BACKUP_NAME),
+            PRE_4_0_BACKUP_NAME,
+        )
+        .unwrap();
+        assert_eq!(m_new.scope, Some(BackupScope::DataDir));
+        assert!(m_new.files.contains_key("cashpilot.db"));
+        assert!(m_new.files.contains_key(".fernet_key"));
+
+        let arch_name = format!("{PRE_4_0_BACKUP_NAME}-1");
+        let m_arch =
+            read_manifest(&dir.path().join("backups").join(&arch_name), &arch_name).unwrap();
+        assert_eq!(m_arch.scope, None);
+        assert_eq!(
+            m_arch.files.keys().map(String::as_str).collect::<Vec<_>>(),
+            vec!["cashpilot.db"]
+        );
+
+        // Worker control: a scope-less worker manifest with non-DB files must still return
+        // AlreadyExists so workers running 4.0 do not overwrite `pre-4.0.0`.
+        let wdir = tempfile::tempdir().unwrap();
+        fs::write(wdir.path().join(".worker_key"), b"worker-key-bytes").unwrap();
+        let w_manifest_path = wdir
+            .path()
+            .join("backups")
+            .join(PRE_4_0_BACKUP_NAME)
+            .join("manifest.json");
+        {
+            let lock = MigrateLock::try_acquire(wdir.path()).unwrap();
+            let worker_spec = BackupSpec::worker(wdir.path(), PRE_4_0_BACKUP_NAME);
+            assert!(matches!(
+                create_pre_upgrade_backup(&worker_spec, &lock).unwrap(),
+                BackupOutcome::Created { .. }
+            ));
+            let mut raw: serde_json::Value =
+                serde_json::from_slice(&fs::read(&w_manifest_path).unwrap()).unwrap();
+            raw.as_object_mut().unwrap().remove("scope");
+            fs::write(&w_manifest_path, serde_json::to_vec_pretty(&raw).unwrap()).unwrap();
+
+            assert_eq!(
+                create_pre_upgrade_backup(&worker_spec, &lock).unwrap(),
+                BackupOutcome::AlreadyExists,
+                "scope-less worker manifest with non-DB files must still be reused"
             );
         }
     }
