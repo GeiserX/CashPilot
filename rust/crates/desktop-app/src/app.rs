@@ -2442,12 +2442,16 @@ fn complete_interrupted_publication_locked(
     };
     let bytes = serde_json::to_vec_pretty(&pairing)
         .map_err(|e| format!("failed to serialize pairing.json: {e}"))?;
+
+    // The check and the retirement below read and change account-wide entries. Take
+    // the lock before pairing.json moves to the new revision: once it has, this
+    // recovery is no longer pending, so a lock failure after that point would skip the
+    // retirement and the Leave delivery for good. The owner is resolved first because
+    // it takes its own lock.
+    let owner = pairing_owner_id(app_dir);
+    let account_lock = lock_account_keychain(keychain_lock)?;
     write_file_atomic(&app_dir.join(PAIRING_FILE), &bytes)
         .map_err(|e| format!("failed to complete the interrupted pairing change: {e}"))?;
-
-    let owner = pairing_owner_id(app_dir);
-    // The check and the retirement read and change account-wide entries.
-    let account_lock = lock_account_keychain(keychain_lock)?;
     // A credential for the recovered revision may sit in the shared keychain entry or
     // only in this folder's fallback file (a headless Linux install). Each store is
     // checked on its own; an unreadable store counts as a match, so recovery never
@@ -3970,6 +3974,68 @@ mod tests {
                 .iter()
                 .any(|c| c == "remove_rule:CashPilot.Desktop.ServerCommands:rev=rev-left"),
             "{calls:?}"
+        );
+    }
+
+    /// A start whose account keychain lock fails leaves an interrupted Leave pending.
+    /// The next start completes it, retires the old credential and delivers the Leave.
+    #[tokio::test]
+    async fn r5_failed_account_lock_keeps_an_interrupted_leave_for_the_next_start() {
+        use crate::traits::Keychain;
+        let dir = tempfile::TempDir::new().unwrap();
+        seed_pairing(
+            dir.path(),
+            "rev-joined",
+            "https://hub.example.test:8443",
+            false,
+        );
+        let marker = DesktopConfig {
+            mode: "lead".to_owned(),
+            pairing_revision: "rev-left".to_owned(),
+            first_run_complete: true,
+            ..DesktopConfig::default()
+        };
+        save_config(dir.path(), &marker).unwrap();
+        let kc = Arc::new(FakeKeychain::default());
+        kc.set(
+            KEYRING_SERVICE,
+            ACCOUNT_PAIRING,
+            &Secret::new(untagged_credential("rev-joined")),
+        )
+        .unwrap();
+        // A regular file where the lock folder should be: the lock cannot be created.
+        let locks = tempfile::TempDir::new().unwrap();
+        std::fs::write(locks.path().join("not-a-folder"), b"").unwrap();
+        kc.set_account_lock_path(Some(locks.path().join("not-a-folder").join("k.lock")));
+        let firewall = Arc::new(crate::traits::FakeFirewall::new(true));
+        let mut engines = engines_with(
+            Arc::new(crate::traits::FakeLanFence::default()),
+            Arc::clone(&firewall),
+        );
+        engines.keychain = Arc::clone(&kc) as Arc<dyn Keychain>;
+
+        let first = DesktopApp::new(engines.clone(), Arc::new(crate::events::NoopEventSink));
+        assert!(first.startup(StartupOptions::new(dir.path())).is_err());
+        let pending = read_pairing_file(dir.path()).unwrap().unwrap();
+        assert_eq!(pending.revision, "rev-joined", "the Leave is still pending");
+
+        kc.set_account_lock_path(Some(locks.path().join("k.lock")));
+        let next = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+        next.startup(StartupOptions::new(dir.path())).unwrap();
+        next.deliver_startup_effects().await;
+        let calls = firewall.calls();
+        assert!(
+            calls
+                .iter()
+                .any(|c| c == "remove_rule:CashPilot.Desktop.ServerCommands:rev=rev-left"),
+            "the next start delivers the Leave: {calls:?}"
+        );
+        assert!(
+            matches!(
+                kc.get(KEYRING_SERVICE, ACCOUNT_PAIRING),
+                Err(crate::traits::KeychainError::NotFound)
+            ),
+            "the next start retires the old credential"
         );
     }
 
