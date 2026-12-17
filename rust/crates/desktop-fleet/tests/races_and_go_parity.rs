@@ -1408,3 +1408,48 @@ fn the_heartbeat_rechecks_do_not_wait_for_the_pairing_lock() {
     );
     assert!(known, "the reply was dropped by a failed re-check");
 }
+
+/// A shared keychain slot that holds this pairing's revision with no worker key must
+/// not shadow the worker key saved later in this folder's own file.
+#[tokio::test]
+async fn a_shared_slot_does_not_shadow_a_worker_key_issued_later() {
+    use cashpilot_desktop_app::Keychain;
+    use cashpilot_desktop_runtime::keychain::{
+        ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, KEYRING_SERVICE, Secret,
+    };
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    let store = PairingStore::new(dir.path(), kc.as_ref());
+    let p = store.publish_pairing("", SERVER, false, cred("")).unwrap();
+    let account = if p.alternate {
+        ACCOUNT_PAIRING_ALT
+    } else {
+        ACCOUNT_PAIRING
+    };
+    let shared = serde_json::json!({
+        "revision": p.revision, "worker": "", "enrolment": "enr",
+    });
+    kc.set(
+        KEYRING_SERVICE,
+        account,
+        &Secret::new(serde_json::to_string(&shared).unwrap()),
+    )
+    .unwrap();
+    assert_eq!(store.read_pairing_credential(false).unwrap().1.worker, "");
+
+    // Through the heartbeat, as a server that issues the key after the join does it.
+    let transport = Arc::new(FakeUpstreamTransport::ok(issuing("wk-issued")));
+    let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc.clone(), transport);
+    mgr.send_once(SERVER, CancellationToken::new()).await;
+    let (_, got) = store.read_pairing_credential(false).unwrap();
+    assert_eq!(
+        got.worker, "wk-issued",
+        "the shared slot shadowed the issued key"
+    );
+    assert_eq!(got.enrolment, "enr");
+    // The shared slot itself is never written.
+    assert_eq!(
+        kc.get(KEYRING_SERVICE, account).unwrap().expose(),
+        serde_json::to_string(&shared).unwrap()
+    );
+}

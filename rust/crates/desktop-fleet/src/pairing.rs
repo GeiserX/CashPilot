@@ -448,7 +448,15 @@ impl<'a> PairingStore<'a> {
                 && let Ok(cred) = serde_json::from_str::<PairingCredential>(secret.expose())
                 && cred.revision == p.revision
             {
-                return Ok((p, cred));
+                // This folder's own file wins when it holds a worker key for the same
+                // revision. A worker key issued after the join is saved only there
+                // (`save_issued_worker_key_async`), and the shared slot is not proven
+                // to be this folder's, so it must not shadow that key.
+                let own = fs::read_to_string(&fallback)
+                    .ok()
+                    .and_then(|raw| serde_json::from_str::<PairingCredential>(&raw).ok())
+                    .filter(|own| own.revision == p.revision && !own.worker.trim().is_empty());
+                return Ok((p, own.unwrap_or(cred)));
             }
             match fs::read_to_string(&fallback) {
                 Ok(raw) => {
