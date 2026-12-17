@@ -110,10 +110,29 @@ pub fn resolve_app_dir_and_override_for(
 }
 
 fn resolve_explicit_path(p: &Path, os: TargetOs) -> Result<PathBuf, String> {
-    // A rooted path is absolute for a Unix target even on a Windows host, where
-    // joining it to the working directory would prepend the current drive.
-    let rooted_for_unix = os != TargetOs::Windows && p.to_string_lossy().starts_with('/');
-    if rooted_for_unix || is_absolute_any_os(p) {
+    // The target OS's own rules decide what is absolute: the helper gets the same
+    // string and must open the same folder from any working directory. On a Unix
+    // target `C:\x` is a relative name; on Windows `C:x` depends on the drive's
+    // current directory, so it is refused instead of guessed.
+    let s = p.to_string_lossy();
+    let absolute = match os {
+        TargetOs::Windows => {
+            let b = s.as_bytes();
+            if b.len() >= 2
+                && b[0].is_ascii_alphabetic()
+                && b[1] == b':'
+                && !(b.len() >= 3 && matches!(b[2], b'\\' | b'/'))
+            {
+                return Err(format!(
+                    "data-dir {} is relative to a drive's current folder; pass a full path such as C:\\CashPilot",
+                    p.display()
+                ));
+            }
+            is_absolute_any_os(p)
+        }
+        TargetOs::MacOs | TargetOs::Linux => s.starts_with('/'),
+    };
+    if absolute {
         return Ok(p.to_path_buf());
     }
     let cwd = std::env::current_dir()

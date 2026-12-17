@@ -6895,3 +6895,23 @@ fn r9_delete_data_refuses_before_native_cleanup_on_a_folder_it_cannot_erase() {
         "{report:?}"
     );
 }
+
+/// paths.rs:108/113: an explicit data folder follows the target OS's path rules. A
+/// Windows-looking name is relative on Linux, and a drive-relative Windows path is refused.
+#[test]
+fn r9_explicit_data_dir_follows_the_target_os_path_rules() {
+    let env = BTreeMap::new();
+    let cwd = std::env::current_dir().unwrap();
+    let (linux, _) =
+        resolve_app_dir_and_override_for(TargetOs::Linux, Some(Path::new(r"C:\CashPilot")), &env)
+            .unwrap();
+    assert_eq!(linux, cwd.join(r"C:\CashPilot"));
+    let err =
+        resolve_app_dir_and_override_for(TargetOs::Windows, Some(Path::new("C:cp-data")), &env)
+            .unwrap_err();
+    assert!(err.contains("drive's current folder"), "{err}");
+    let (win, _) =
+        resolve_app_dir_and_override_for(TargetOs::Windows, Some(Path::new(r"D:\cp-data")), &env)
+            .unwrap();
+    assert_eq!(win, PathBuf::from(r"D:\cp-data"));
+}
