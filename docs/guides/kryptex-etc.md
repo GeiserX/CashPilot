@@ -1,6 +1,6 @@
 # Kryptex Pool (Ethereum Classic)
 
-> **Category:** mining | **Status:** Beta
+> **Category:** mining | **Status:** Active
 >
 > **Website:** [Kryptex Pool](https://pool.kryptex.com/?ref=2444cca8)
 >
@@ -51,9 +51,9 @@ Kryptex Ravencoin or Ergo use the same image and the same GPU; see [Kryptex Pool
 
 Ethash miners keep the whole DAG in GPU memory, and the DAG grows with every epoch. On 2026-12-09 it was 4,472 MB (epoch 431), so 4 GB cards can no longer mine ETC. Kryptex's [DAG calculator](https://pool.kryptex.com/etc/dag-size-calculator) puts the end of 5 GB cards at about 13 December 2028 and of 6 GB cards at about 12 February 2032. Use a card with 6 GB or more if you can.
 
-## What is not tested yet
+## Login notes
 
-The entry is beta. CashPilotClub has not run it on its own machines yet. Kryptex's account-mining table lists ETC with the mining username (`krxXXXXXX`), and says that not every miner accepts an email as the login. The [Ergo](kryptex-ergo.md) entry uses the same email/worker login, but it has not been tested there either. If your worker does not appear under **Pool Workers** within a few minutes, check the miner's log on the dashboard. The login may be the cause.
+Kryptex's account-mining table lists ETC with the mining username (`krxXXXXXX`), and says that not every miner accepts an email as the login. If your worker does not appear under **Pool Workers** within a few minutes, check the miner's log on the dashboard. The login may be the cause.
 
 The deployment uses the same SRBMiner-Multi image as the [SRBMiner-Multi](srbminer-multi.md) entry. The first start downloads the pinned SRBMiner-Multi release and checks its SHA-256. The worker needs outbound HTTPS to GitHub and its release asset host. Keep the cache volume to reuse the download. SRBMiner-Multi is closed source, and antivirus tools can flag mining executables.
 

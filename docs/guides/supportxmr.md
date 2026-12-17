@@ -1,6 +1,6 @@
 # SupportXMR
 
-> **Category:** Mining | **Status:** Beta
+> **Category:** Mining | **Status:** Active
 >
 > **Website:** [supportxmr.com](https://www.supportxmr.com)
 

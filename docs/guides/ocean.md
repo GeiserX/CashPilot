@@ -1,6 +1,6 @@
 # OCEAN
 
-> **Category:** Mining | **Status:** Beta
+> **Category:** Mining | **Status:** Active
 >
 > **Website:** [ocean.xyz](https://ocean.xyz)
 

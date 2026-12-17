@@ -1,8 +1,7 @@
 name: Kryptex Pool (Ethereum Classic)
 slug: kryptex-etc
 category: mining
-# beta until the entry has run on our own fleet.
-status: beta
+status: active
 website: https://pool.kryptex.com/en/etc
 description: >-
   Mine Ethereum Classic (ETC) with SRBMiner-Multi on one NVIDIA GPU with at

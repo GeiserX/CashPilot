@@ -1,7 +1,7 @@
 name: Kryptex Pool (Quai)
 slug: kryptex-quai
 category: mining
-status: beta
+status: active
 website: https://pool.kryptex.com/?ref=2444cca8
 description: >-
   Mine Quai with SRBMiner-Multi on one NVIDIA GPU. Kryptex Pool does not

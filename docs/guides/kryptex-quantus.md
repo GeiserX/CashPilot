@@ -23,7 +23,7 @@ your Kryptex account and holds it until you request a withdrawal.
    `email/worker`. Check **Pool Workers** in your Kryptex account after the
    miner starts.
 
-The deployment is beta. It uses the same KRig image as
+This entry uses the same KRig image as
 [Kryptex Pool (Pearl)](kryptex-pearl.md). The first start downloads the pinned
 KRig release and checks its SHA-256. The worker needs outbound HTTPS to GitHub
 and its release asset host. Keep the cache volume to reuse the download.
