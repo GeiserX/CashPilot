@@ -368,7 +368,7 @@ pub fn read_pairing(
             // folder's fallback, as Go's ReadPairingCredential does, and keep the
             // redacted error only when the fallback has no matching credential.
             Err(_) => Some(
-                matching_fallback_credential(app_dir, fallback, &pairing.revision)
+                matching_fallback_credential(app_dir, fallback, &pairing.revision)?
                     .ok_or_else(|| "invalid pairing credential JSON".to_owned())?,
             ),
             Ok(_) => {
@@ -376,7 +376,8 @@ pub fn read_pairing(
                 // another data folder's). The publisher may have committed this
                 // revision to this folder's fallback file while the keychain was down,
                 // so the credential is the one whose revision matches, in either store.
-                matching_fallback_credential(app_dir, fallback, &pairing.revision)
+                // An unreadable or malformed fallback is an error, never absence.
+                matching_fallback_credential(app_dir, fallback, &pairing.revision)?
             }
         },
         None => None,
@@ -385,14 +386,35 @@ pub fn read_pairing(
 }
 
 /// This folder's fallback pairing credential, when it reads and carries `revision`.
+/// Distinguishes a genuinely missing fallback (`Ok(None)`) from an unreadable or
+/// malformed fallback (`Err`).
 fn matching_fallback_credential(
     app_dir: &Path,
     fallback: &str,
     revision: &str,
-) -> Option<PairingCredential> {
-    let raw = cashpilot_config::secrets::read_key_file(&app_dir.join(fallback)).ok()?;
-    let parsed: PairingCredential = serde_json::from_str(raw.trim()).ok()?;
-    (parsed.revision == revision).then_some(parsed)
+) -> Result<Option<PairingCredential>, String> {
+    let raw = match cashpilot_config::secrets::read_key_file(&app_dir.join(fallback)) {
+        Ok(raw) => raw,
+        Err(cashpilot_config::secrets::FileError::Io(std::io::ErrorKind::NotFound)) => {
+            return Ok(None);
+        }
+        Err(cashpilot_config::secrets::FileError::NotRegular) => {
+            return Err(format!("failed to read {fallback}: not a regular file"));
+        }
+        Err(cashpilot_config::secrets::FileError::TooLarge) => {
+            return Err(format!("failed to read {fallback}: exceeds 64 KiB limit"));
+        }
+        Err(cashpilot_config::secrets::FileError::Io(kind)) => {
+            return Err(format!("failed to read {fallback}: {kind}"));
+        }
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let parsed: PairingCredential = serde_json::from_str(trimmed)
+        .map_err(|_| format!("invalid pairing credential JSON in {fallback}"))?;
+    Ok((parsed.revision == revision).then_some(parsed))
 }
 
 /// Detect whether `app_dir` looks like a Desktop 1.x install (D5, matrix row 27).

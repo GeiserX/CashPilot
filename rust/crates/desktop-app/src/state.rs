@@ -1,8 +1,8 @@
 //! E01 (`GetAppState`) data structures matching Go `9aeb83bc` JSON schemas.
 
 use crate::notifications::Notification;
+use crate::settings::DesktopConfigView;
 use crate::traits::{ContainerInfo, FenceStatus, RuntimeStatus};
-use cashpilot_desktop_runtime::config::DesktopConfig;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -187,7 +187,7 @@ pub struct RouteState {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppState {
-    pub config: DesktopConfig,
+    pub config: DesktopConfigView,
     pub runtime: RuntimeStatus,
     pub services: Vec<serde_json::Value>,
     pub deployments: Vec<DeploymentRecord>,

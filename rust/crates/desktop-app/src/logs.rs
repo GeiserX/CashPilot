@@ -35,7 +35,7 @@ pub fn ensure_logs_dir(app_dir: &Path) -> io::Result<PathBuf> {
 }
 
 struct WriterInner {
-    file: Option<File>,
+    file: Option<Box<dyn Write + Send>>,
     size: u64,
     closed: bool,
 }
@@ -138,20 +138,7 @@ impl RotatingLogWriter {
         }
         Ok(f)
     }
-}
-
-impl Write for RotatingLogWriter {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        (&*self).write(buf)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        (&*self).flush()
-    }
-}
-
-impl Write for &RotatingLogWriter {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+    fn write_locked(&self, buf: &[u8]) -> io::Result<(usize, Option<io::Error>)> {
         let mut st = self
             .inner
             .lock()
@@ -164,7 +151,7 @@ impl Write for &RotatingLogWriter {
         }
         if st.file.is_none() {
             let (f, size) = RotatingLogWriter::open_append(&self.path)?;
-            st.file = Some(f);
+            st.file = Some(Box::new(f));
             st.size = size;
         }
         if self.cap > 0 && st.size.saturating_add(buf.len() as u64) > self.cap {
@@ -180,18 +167,47 @@ impl Write for &RotatingLogWriter {
                 Err(err) => return Err(err),
             }
             let fresh = RotatingLogWriter::open_trunc(&self.path)?;
-            st.file = Some(fresh);
+            st.file = Some(Box::new(fresh));
             st.size = 0;
         }
         // The whole record lands in the generation the cap check chose. Every byte the
         // file accepted counts toward its size, even when a later write fails, so the
         // next cap check sees the real file length.
         let f = st.file.as_mut().expect("log file opened");
-        let (written, failure) = write_counted(f, buf);
+        let (written, failure) = write_counted(f.as_mut(), buf);
         st.size = st.size.saturating_add(written as u64);
+        Ok((written, failure))
+    }
+}
+
+impl Write for RotatingLogWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        (&*self).write(buf)
+    }
+
+    fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
+        (&*self).write_all(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        (&*self).flush()
+    }
+}
+
+impl Write for &RotatingLogWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let (written, failure) = self.write_locked(buf)?;
         match failure {
             Some(err) if written == 0 => Err(err),
             _ => Ok(written),
+        }
+    }
+
+    fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
+        let (_written, failure) = self.write_locked(buf)?;
+        match failure {
+            Some(err) => Err(err),
+            None => Ok(()),
         }
     }
 
@@ -248,7 +264,7 @@ fn read_tail_bytes(path: &Path, max_bytes: u64) -> io::Result<String> {
 
 /// Write `buf` in full, returning how many bytes the writer accepted and the error
 /// that stopped it early, if any.
-fn write_counted(w: &mut impl Write, buf: &[u8]) -> (usize, Option<io::Error>) {
+fn write_counted<W: Write + ?Sized>(w: &mut W, buf: &[u8]) -> (usize, Option<io::Error>) {
     let mut written = 0;
     while written < buf.len() {
         match w.write(&buf[written..]) {
@@ -292,5 +308,80 @@ mod write_counted_tests {
         assert!(err.is_some());
         let (n, err) = write_counted(&mut Short { room: 10 }, b"abcdef");
         assert_eq!((n, err.is_none()), (6, true));
+    }
+
+    /// `write_all` must hold the mutex through one rotation decision and fail on
+    /// partial progress instead of looping back through `write` (which could rotate
+    /// between prefix and suffix). `write` itself still reports the accepted prefix.
+    #[test]
+    fn r8_write_all_holds_single_rotation_decision_on_partial_write() {
+        use std::sync::{Arc, Mutex as StdMutex};
+
+        struct TransientShort {
+            room: usize,
+            failed_once: bool,
+            calls: Arc<StdMutex<Vec<Vec<u8>>>>,
+        }
+
+        impl Write for TransientShort {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                if self.room > 0 {
+                    let n = buf.len().min(self.room);
+                    self.room -= n;
+                    self.calls.lock().unwrap().push(buf[..n].to_vec());
+                    return Ok(n);
+                }
+                if !self.failed_once {
+                    self.failed_once = true;
+                    return Err(io::Error::other("transient write failure"));
+                }
+                self.calls.lock().unwrap().push(buf.to_vec());
+                Ok(buf.len())
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("desktop.log");
+        let writer = RotatingLogWriter::new(&path, 8);
+        let calls = Arc::new(StdMutex::new(Vec::new()));
+        {
+            let mut st = writer.inner.lock().unwrap();
+            st.file = Some(Box::new(TransientShort {
+                room: 3,
+                failed_once: false,
+                calls: Arc::clone(&calls),
+            }));
+            st.size = 0;
+        }
+
+        let mut w = &writer;
+        let err = w.write_all(b"abcdef\n").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::Other);
+        // Only the 3-byte prefix landed; `write_all` did NOT re-enter `write` with the suffix.
+        assert_eq!(*calls.lock().unwrap(), vec![b"abc".to_vec()]);
+        assert_eq!(writer.inner.lock().unwrap().size, 3);
+        assert!(
+            !writer.rotated_path().exists(),
+            "partial write_all must not rotate between prefix and suffix"
+        );
+
+        // Callers of `Write::write` still get the short-write byte count.
+        let calls2 = Arc::new(StdMutex::new(Vec::new()));
+        {
+            let mut st = writer.inner.lock().unwrap();
+            st.file = Some(Box::new(TransientShort {
+                room: 2,
+                failed_once: false,
+                calls: Arc::clone(&calls2),
+            }));
+            st.size = 0;
+        }
+        let n = w.write(b"12345").unwrap();
+        assert_eq!(n, 2);
+        assert_eq!(writer.inner.lock().unwrap().size, 2);
     }
 }
