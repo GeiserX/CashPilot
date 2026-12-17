@@ -6166,14 +6166,16 @@ fn r10d_j1_env_or_xdg_folder_never_claims_a_bare_default_folder_helper() {
         )
     };
     type Setup<'a> = &'a dyn Fn(&Path) -> (BTreeMap<String, String>, BTreeMap<String, String>);
-    let cases: [(&str, TargetOs, Setup<'_>); 2] = [
-        (
-            "macOS CASHPILOT_DESKTOP_DATA_DIR",
-            TargetOs::MacOs,
-            &macos_env_var,
-        ),
-        ("Linux XDG_DATA_HOME", TargetOs::Linux, &linux_xdg),
-    ];
+    let mut cases: Vec<(&str, TargetOs, Setup<'_>)> = vec![(
+        "macOS CASHPILOT_DESKTOP_DATA_DIR",
+        TargetOs::MacOs,
+        &macos_env_var,
+    )];
+    // An `XDG_DATA_HOME` counts only when rooted at `/`, which a Windows host's
+    // temporary folder never is.
+    if cfg!(unix) {
+        cases.push(("Linux XDG_DATA_HOME", TargetOs::Linux, &linux_xdg));
+    }
     for (label, os, setup) in cases {
         for with_registration in [true, false] {
             let tmp = TempDir::new().unwrap();
