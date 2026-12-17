@@ -2879,33 +2879,19 @@ pub fn available_disk_space(path: &Path) -> Result<u64, String> {
 // Registration XML / plist / systemd parsers (Findings 7, 11, 15)
 // ---------------------------------------------------------------------------
 
-/// Extract and XML-unescape the first `<string>` inside `<key>ProgramArguments</key>`
-/// from a macOS LaunchAgent plist (Finding 15).
+/// The first `<string>` of `<key>ProgramArguments</key>` in a macOS LaunchAgent plist
+/// (Finding 15), decoded as a plist string. `None` when the plist cannot be read exactly.
 pub fn extract_plist_first_program_arg(plist: &str) -> Option<String> {
-    let idx = plist.find("<key>ProgramArguments</key>")?;
-    let after = &plist[idx..];
-    let start = after.find("<string>")? + "<string>".len();
-    let rest = &after[start..];
-    let end = rest.find("</string>")?;
-    Some(xml_unescape(&rest[..end]))
+    extract_plist_program_args(plist)?.into_iter().next()
 }
 
-/// Every `<string>` of `<key>ProgramArguments</key>`, XML-unescaped: the executable,
-/// then its arguments.
+/// Every `<string>` of `<key>ProgramArguments</key>`, decoded as plist strings through the
+/// validated plist reader: the executable, then its arguments. `None` when the plist
+/// cannot be read exactly, so callers fail closed.
 pub fn extract_plist_program_args(plist: &str) -> Option<Vec<String>> {
-    let idx = plist.find("<key>ProgramArguments</key>")?;
-    let after = &plist[idx..];
-    let open = after.find("<array>")? + "<array>".len();
-    let close = open + after[open..].find("</array>")?;
-    let mut body = &after[open..close];
-    let mut out = Vec::new();
-    while let Some(start) = body.find("<string>") {
-        let rest = &body[start + "<string>".len()..];
-        let end = rest.find("</string>")?;
-        out.push(xml_unescape(&rest[..end]));
-        body = &rest[end + "</string>".len()..];
-    }
-    Some(out)
+    crate::helper::try_extract_plist_program_args(plist)
+        .ok()
+        .flatten()
 }
 
 pub use crate::helper::try_extract_plist_env_var;

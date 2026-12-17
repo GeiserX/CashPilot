@@ -6881,3 +6881,48 @@ fn r11_changed_generation_under_the_lock_goes_back_through_preflight() {
     );
     assert_eq!(out.reason, "database_incompatible", "{out:?}");
 }
+
+/// R11 m5: LaunchAgent arguments are compared as launchd reads them. A numeric character
+/// reference (`&#32;`, `&#x20;`) decodes to its character, CDATA stays literal, and
+/// literal whitespace is kept; a plist this reader cannot read exactly gives no
+/// arguments, so callers fail closed.
+#[test]
+fn r11_launch_agent_arguments_are_read_as_plist_strings() {
+    use cashpilot_desktop_runtime::takeover::{
+        extract_plist_first_program_arg, extract_plist_program_args,
+    };
+    let wrap = |args: &str| {
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>cloud.geiser.cashpilot.desktop</string>\n\t<key>ProgramArguments</key>\n\t<array>{args}</array>\n</dict>\n</plist>\n"
+        )
+    };
+    let plist = wrap(
+        "<string>/Applications/R&#x26;D/CashPilot</string><string>--daemon</string><string>--data-dir</string><string>/tmp/My&#32;Data <![CDATA[&amp;]]></string>",
+    );
+    assert_eq!(
+        extract_plist_program_args(&plist),
+        Some(vec![
+            "/Applications/R&D/CashPilot".to_owned(),
+            "--daemon".to_owned(),
+            "--data-dir".to_owned(),
+            "/tmp/My Data &amp;".to_owned(),
+        ])
+    );
+    assert_eq!(
+        extract_plist_first_program_arg(&plist).as_deref(),
+        Some("/Applications/R&D/CashPilot")
+    );
+    // Forms that cannot be read exactly give no arguments.
+    for bad in [
+        wrap("<string>/x</string><integer>1</integer>"),
+        wrap("<string>/x&#0;</string>"),
+        wrap("<string>/x&unknown;</string>"),
+        format!(
+            "{}<!-- trailing -->junk",
+            wrap("<string>/x</string>").trim_end()
+        ),
+        "<plist><dict><key>ProgramArguments</key><array><string>/a</string></array><key>ProgramArguments</key><array><string>/b</string></array></dict></plist>".to_owned(),
+    ] {
+        assert_eq!(extract_plist_program_args(&bad), None, "{bad}");
+    }
+}

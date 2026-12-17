@@ -1066,11 +1066,13 @@ fn validate_plist_value_at(elem: &str, depth: usize) -> Result<(), String> {
 
 /// Extract the top-level `<key>EnvironmentVariables</key>` + `<dict>...</dict>` block
 /// from an XML plist by parsing the top-level `<plist><dict>` key-value pairs.
-fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
+/// Every `(key, value tag, value element)` of the plist's top-level `<dict>`, after the
+/// whole document is validated: only trivia may follow the root and its dictionary, every
+/// nested value must be a well-formed plist value, and every key must decode.
+fn plist_top_level_entries(plist: &str) -> Result<Vec<(String, &str, &str)>, String> {
     if !plist.chars().all(is_valid_xml10_char) {
         return Err("plist contains characters forbidden by XML 1.0".to_owned());
     }
-    const KEY_TAG: &str = "<key>EnvironmentVariables</key>";
     let s = skip_xml_trivia(plist)?;
     let (root_tag, root_elem, after_root) = parse_xml_element(s)?;
     if root_tag != "plist" {
@@ -1088,9 +1090,8 @@ fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
             "expected top-level <dict> in plist, found <{dict_tag}>"
         ));
     }
-    // Parse the whole document before any of it is reused: only trivia may follow the
-    // root and its dictionary, and every nested value must be a well-formed plist value,
-    // so a malformed block can never be copied into the rewritten LaunchAgent.
+    // Parse the whole document before any of it is used: a malformed block can never be
+    // copied into the rewritten LaunchAgent or read as an argument.
     if !skip_xml_trivia(after_root)?.is_empty() || !skip_xml_trivia(after_dict)?.is_empty() {
         return Err("unexpected content after the plist root <dict>".to_owned());
     }
@@ -1098,17 +1099,17 @@ fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
     let dict_open_end =
         find_tag_close(dict_elem).ok_or_else(|| "malformed <dict> opening tag".to_owned())?;
     if dict_elem[1..dict_open_end].trim_end().ends_with('/') {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     let mut cursor = dict_elem[dict_open_end + 1..]
         .strip_suffix("</dict>")
         .ok_or_else(|| "malformed </dict> closing tag".to_owned())?;
 
-    let mut found = None;
+    let mut entries = Vec::new();
     loop {
         cursor = skip_xml_trivia(cursor)?;
         if cursor.is_empty() {
-            break;
+            return Ok(entries);
         }
         let (key_tag, key_elem, after_key) = parse_xml_element(cursor)?;
         if key_tag != "key" {
@@ -1117,29 +1118,89 @@ fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
             ));
         }
         let (val_tag, val_elem, after_val) = parse_xml_element(after_key)?;
+        // A key we cannot decode might be one we read; refusing is safer than guessing.
         let key_text = key_elem
             .strip_prefix("<key>")
             .and_then(|k| k.strip_suffix("</key>"))
-            .and_then(decode_xml_text);
-        // A key we cannot decode might be EnvironmentVariables; refusing is safer
-        // than rewriting the plist without the user's environment.
-        if key_text.is_none() {
-            return Err("unsupported markup in a top-level plist <key>".to_owned());
-        }
-        if key_text.as_deref() == Some("EnvironmentVariables") {
-            if val_tag != "dict" {
-                return Err(format!(
-                    "expected <dict> for EnvironmentVariables, found <{val_tag}>"
-                ));
-            }
-            if found.is_some() {
-                return Err("plist has more than one EnvironmentVariables key".to_owned());
-            }
-            found = Some(format!("\t{KEY_TAG}\n\t{val_elem}\n"));
-        }
+            .and_then(decode_xml_text)
+            .ok_or_else(|| "unsupported markup in a top-level plist <key>".to_owned())?;
+        entries.push((key_text, val_tag, val_elem));
         cursor = after_val;
     }
+}
+
+/// The one top-level value of `key`, or `None` when absent; `Err` when it appears twice.
+fn plist_top_level_value<'p>(
+    plist: &'p str,
+    key: &str,
+) -> Result<Option<(&'p str, &'p str)>, String> {
+    let mut found = None;
+    for (name, tag, elem) in plist_top_level_entries(plist)? {
+        if name == key {
+            if found.is_some() {
+                return Err(format!("plist has more than one {key} key"));
+            }
+            found = Some((tag, elem));
+        }
+    }
     Ok(found)
+}
+
+fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
+    const KEY_TAG: &str = "<key>EnvironmentVariables</key>";
+    match plist_top_level_value(plist, "EnvironmentVariables")? {
+        None => Ok(None),
+        Some(("dict", elem)) => Ok(Some(format!("\t{KEY_TAG}\n\t{elem}\n"))),
+        Some((tag, _)) => Err(format!(
+            "expected <dict> for EnvironmentVariables, found <{tag}>"
+        )),
+    }
+}
+
+/// The LaunchAgent's `ProgramArguments`, read through the validated plist parser and
+/// decoded the way launchd reads them: named entities, numeric character references and
+/// CDATA, with literal whitespace kept. `Ok(None)` when the key is absent. Fails on a
+/// malformed plist, a duplicate key, a value that is not an `<array>` of `<string>`s, or
+/// a string with markup this reader does not decode.
+pub fn try_extract_plist_program_args(plist: &str) -> Result<Option<Vec<String>>, String> {
+    let Some((tag, elem)) = plist_top_level_value(plist, "ProgramArguments")? else {
+        return Ok(None);
+    };
+    if tag != "array" {
+        return Err(format!(
+            "expected <array> for ProgramArguments, found <{tag}>"
+        ));
+    }
+    let open_end =
+        find_tag_close(elem).ok_or_else(|| "malformed <array> opening tag".to_owned())?;
+    if elem[1..open_end].trim_end().ends_with('/') {
+        return Ok(Some(Vec::new()));
+    }
+    let mut cursor = elem[open_end + 1..]
+        .strip_suffix("</array>")
+        .ok_or_else(|| "malformed </array> closing tag".to_owned())?;
+    let mut args = Vec::new();
+    loop {
+        cursor = skip_xml_trivia(cursor)?;
+        if cursor.is_empty() {
+            return Ok(Some(args));
+        }
+        let (val_tag, val_elem, after) = parse_xml_element(cursor)?;
+        if val_tag != "string" {
+            return Err(format!("ProgramArguments holds a <{val_tag}>"));
+        }
+        let close = find_tag_close(val_elem).ok_or_else(|| "malformed <string>".to_owned())?;
+        let value = if val_elem[1..close].trim_end().ends_with('/') {
+            String::new()
+        } else {
+            val_elem[close + 1..]
+                .strip_suffix("</string>")
+                .and_then(decode_xml_text)
+                .ok_or_else(|| "unsupported markup in a ProgramArguments <string>".to_owned())?
+        };
+        args.push(value);
+        cursor = after;
+    }
 }
 
 /// Read `key` from the LaunchAgent's `EnvironmentVariables`, through the validated
