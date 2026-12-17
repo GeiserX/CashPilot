@@ -191,7 +191,10 @@ pub struct HeartbeatResponse {
     pub worker_key: String,
     #[serde(default)]
     pub features: Vec<String>,
-    #[serde(default)]
+    /// Go `json.RawMessage` (upstream.go:168): `None` only when the key is absent. An
+    /// explicit `null` is `Some(Value::Null)`, which [`parse_fleet_exits`] reads as a
+    /// key that was sent.
+    #[serde(default, deserialize_with = "present_value")]
     pub fleet_exits: Option<Value>,
     #[serde(default)]
     pub earnings: Option<Value>,
@@ -199,6 +202,12 @@ pub struct HeartbeatResponse {
     pub earnings_account_ids: bool,
     #[serde(default)]
     pub client_id_merged: bool,
+}
+
+/// A field that is present decodes to `Some`, `null` included; `#[serde(default)]`
+/// leaves an absent one `None`.
+fn present_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
 }
 
 impl fmt::Debug for HeartbeatResponse {
@@ -280,9 +289,26 @@ impl Default for HttpUpstreamTransport {
     }
 }
 
+/// A `reqwest` client builder with TLS from rustls on the `ring` provider, the one
+/// crypto provider this workspace builds, and the platform's own root store (Go
+/// `net/http` trusts the system roots too). Every HTTP client of this crate starts
+/// here: a heartbeat or a join to an `https://` server must be able to connect.
+pub fn http_client_builder() -> reqwest::ClientBuilder {
+    static PROVIDER: std::sync::Once = std::sync::Once::new();
+    PROVIDER.call_once(|| {
+        // Err means another provider is already the process default; keep it. rustls
+        // marks `ring` deprecated for lacking post-quantum key exchange; it stays the
+        // one provider here, as in `fleet-tls`.
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        let _ = provider.install_default();
+    });
+    reqwest::Client::builder()
+}
+
 impl HttpUpstreamTransport {
     pub fn new() -> Self {
-        let client = reqwest::Client::builder()
+        let client = crate::protocol::http_client_builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(std::time::Duration::from_secs(30))
             .build()
@@ -314,25 +340,31 @@ impl UpstreamTransport for HttpUpstreamTransport {
                 .json(payload)
                 .send();
 
-            let resp = tokio::select! {
-                _ = cancel.cancelled() => return Err(TransportError::Cancelled),
-                res = req => res.map_err(classify_reqwest_error)?,
+            // Go `http.NewRequestWithContext` (upstream.go:366): the context covers the
+            // reply body too, so a server that sends its headers and then stalls cannot
+            // keep a cancelled heartbeat (and `stop_upstream`) waiting.
+            let exchange = async {
+                let resp = req.await.map_err(classify_reqwest_error)?;
+                let status = resp.status().as_u16();
+                if (300..400).contains(&status) {
+                    return Err(TransportError::Redirect(format!("HTTP {status}")));
+                }
+                let is_json = resp
+                    .headers()
+                    .get(reqwest::header::CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|ct| ct.to_ascii_lowercase().contains("application/json"));
+                // Go reads at most 1 MiB of the reply and drops the rest (upstream.go:383-385).
+                let mut resp = resp;
+                let raw = read_at_most(&mut resp, HEARTBEAT_MAX_REPLY)
+                    .await
+                    .map_err(|e| TransportError::Unreachable(e.to_string()))?;
+                Ok((status, is_json, raw))
             };
-
-            let status = resp.status().as_u16();
-            if (300..400).contains(&status) {
-                return Err(TransportError::Redirect(format!("HTTP {status}")));
-            }
-            let is_json = resp
-                .headers()
-                .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .is_some_and(|ct| ct.to_ascii_lowercase().contains("application/json"));
-            // Go reads at most 1 MiB of the reply and drops the rest (upstream.go:383-385).
-            let mut resp = resp;
-            let raw = read_at_most(&mut resp, HEARTBEAT_MAX_REPLY)
-                .await
-                .map_err(|e| TransportError::Unreachable(e.to_string()))?;
+            let (status, is_json, raw) = tokio::select! {
+                _ = cancel.cancelled() => return Err(TransportError::Cancelled),
+                res = exchange => res?,
+            };
             let body = String::from_utf8_lossy(&raw).into_owned();
 
             if !(200..300).contains(&status) {
@@ -587,7 +619,14 @@ fn normalize_url(raw: &str) -> Result<String, String> {
     {
         return Err(bad());
     }
-    Ok(parsed.as_str().trim_end_matches('/').to_owned())
+    // Go keeps `u.String()`: the scheme lowercased, the host's case and an explicit
+    // default port as typed (join.go:119-136). The `url` crate would lowercase the host
+    // and drop `:80`, and the desktop app's check of the published address would then
+    // not match the address it asked for.
+    let (scheme, rest) = candidate.split_once("://").ok_or_else(bad)?;
+    Ok(format!("{}://{rest}", scheme.to_ascii_lowercase())
+        .trim_end_matches('/')
+        .to_owned())
 }
 
 /// Extract host (with port if present) from a server URL (matches Go `upstream.Host`).

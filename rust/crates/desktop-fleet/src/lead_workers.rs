@@ -1171,7 +1171,7 @@ pub struct HttpWorkerCommandTransport {
 
 impl HttpWorkerCommandTransport {
     pub fn new() -> Result<Self, String> {
-        let client = reqwest::Client::builder()
+        let client = crate::protocol::http_client_builder()
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
             .build()

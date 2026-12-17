@@ -6,13 +6,14 @@ use cashpilot_desktop_fleet::{
     COMMAND_FEATURE, DEVICE_LINK_CALL_TIMEOUT, DEVICE_LINK_FIRST_RETRY, DEVICE_LINK_GIVE_UP,
     DEVICE_LINK_MAX_RETRY, DEVICE_LINK_TICK, DesktopPairingEnroller, DesktopUpstreamManager,
     DeviceLinkPassFn, DeviceLinkRegistrar, DeviceLinkRetry, DeviceLinkSpec, FakeUpstreamTransport,
-    HeartbeatPayload, HeartbeatResponse, MAX_HEARTBEAT_FOLLOW_UPS, MODE_FOLLOWER, MODE_LEAD,
-    MinerDevice, MinerProbe, MinerReader, MinerSnapshot, MinerTarget, MinerTargetErrorKind,
-    PairingStore, PairingStoreError, ProxiedCopyInfo, RegisterOutcome, TransportError,
-    UpstreamHealthSnapshot, acquire_heartbeat_turn, apply_live_units, gave_up_notifications,
-    get_mode_state, join_cashpilot, list_pending_device_links, new_pending_device_link,
-    next_retry_wait, parse_join, parse_target_list, retry_device_links_once, short_container_id,
-    start_as_lead, switch_to_lead, upsert_pending_device_link,
+    HeartbeatPayload, HeartbeatResponse, LiveReading, MAX_HEARTBEAT_FOLLOW_UPS, MODE_FOLLOWER,
+    MODE_LEAD, MinerDevice, MinerProbe, MinerReader, MinerSnapshot, MinerTarget,
+    MinerTargetErrorKind, PairingStore, PairingStoreError, ProxiedCopyInfo, RegisterOutcome,
+    TransportError, UpstreamHealthSnapshot, acquire_heartbeat_turn, apply_live_units,
+    gave_up_notifications, get_mode_state, join_cashpilot, list_pending_device_links,
+    new_pending_device_link, next_retry_wait, parse_join, parse_target_list,
+    retry_device_links_once, short_container_id, start_as_lead, switch_to_lead,
+    upsert_pending_device_link,
 };
 use cashpilot_desktop_runtime::config::{CONFIG_FILE, DesktopConfig, PairingCredential};
 use cashpilot_store_desktop::Store;
@@ -504,31 +505,35 @@ fn f29_heartbeat_traffic_counters_and_lock() {
         &lock_path,
         Duration::from_secs(1),
         &mut payload,
-        Ok(vec![ContainerInfo {
-            slug: "honeygain".to_owned(),
-            name: "cp-hg".to_owned(),
-            status: "running".to_owned(),
-            container_id: full_hex.clone(),
-            instance: 1,
-            cpu_known: true,
-            cpu_percent: 1.5,
-            memory_known: true,
-            memory_mb: 42.0,
-            net_rx_bytes: Some(1000),
-            net_tx_bytes: Some(2000),
-            ..ContainerInfo::default()
-        }]),
-        Ok(vec![ProxiedCopyInfo {
-            slug: "earnapp".to_owned(),
-            name: "cp-ea-p1".to_owned(),
-            status: "running".to_owned(),
-            container_id: full_hex,
-            tunnel_status: "running".to_owned(),
-            tunnel_container_id: "b".repeat(64),
-            net_rx_bytes: Some(300),
-            net_tx_bytes: Some(400),
-            ..ProxiedCopyInfo::default()
-        }]),
+        || {
+            Ok(vec![ContainerInfo {
+                slug: "honeygain".to_owned(),
+                name: "cp-hg".to_owned(),
+                status: "running".to_owned(),
+                container_id: full_hex.clone(),
+                instance: 1,
+                cpu_known: true,
+                cpu_percent: 1.5,
+                memory_known: true,
+                memory_mb: 42.0,
+                net_rx_bytes: Some(1000),
+                net_tx_bytes: Some(2000),
+                ..ContainerInfo::default()
+            }])
+        },
+        || {
+            Ok(vec![ProxiedCopyInfo {
+                slug: "earnapp".to_owned(),
+                name: "cp-ea-p1".to_owned(),
+                status: "running".to_owned(),
+                container_id: full_hex.clone(),
+                tunnel_status: "running".to_owned(),
+                tunnel_container_id: "b".repeat(64),
+                net_rx_bytes: Some(300),
+                net_tx_bytes: Some(400),
+                ..ProxiedCopyInfo::default()
+            }])
+        },
     );
     assert!(turn.acquired());
     assert_eq!(payload.system_info.containers_listed, Some(true));
@@ -569,17 +574,19 @@ async fn m7_heartbeat_payload_carries_live_containers_and_go_fields() {
     let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc, transport.clone())
         .with_extras_fn(Arc::new(|| cashpilot_desktop_fleet::HeartbeatExtras {
             stored_containers: Vec::new(),
-            live_containers: Some(Ok(vec![ContainerInfo {
-                slug: "honeygain".to_owned(),
-                name: "cp-hg".to_owned(),
-                status: "running".to_owned(),
-                container_id: "a".repeat(64),
-                instance: 1,
-                net_rx_bytes: Some(4200),
-                net_tx_bytes: Some(8400),
-                ..ContainerInfo::default()
-            }])),
-            live_proxied: Some(Ok(Vec::new())),
+            live_containers: Some(LiveReading::new(|| {
+                Ok(vec![ContainerInfo {
+                    slug: "honeygain".to_owned(),
+                    name: "cp-hg".to_owned(),
+                    status: "running".to_owned(),
+                    container_id: "a".repeat(64),
+                    instance: 1,
+                    net_rx_bytes: Some(4200),
+                    net_tx_bytes: Some(8400),
+                    ..ContainerInfo::default()
+                }])
+            })),
+            live_proxied: Some(LiveReading::new(|| Ok(Vec::new()))),
             egress_ip: "1.1.1.1".to_owned(),
             version: "2.3.0".to_owned(),
             gpu_grants: Some(

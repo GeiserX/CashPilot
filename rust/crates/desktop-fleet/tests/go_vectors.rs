@@ -6,8 +6,8 @@
 use cashpilot_desktop_fleet::catalog_spec::image_for_arch;
 use cashpilot_desktop_fleet::{
     LeadServiceMeta, SpecInput, arch_family, build_deploy_spec, command_timeout, decode_object,
-    deploy_timeout, device_name, parse_axeos, parse_cgminer, parse_targets, py_iso, sanitize_row,
-    sanitize_snapshot_bytes, validate_image,
+    deploy_timeout, device_name, parse_axeos, parse_cgminer, parse_join, parse_targets, py_iso,
+    sanitize_row, sanitize_snapshot_bytes, validate_image,
 };
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -30,6 +30,37 @@ fn catalog() -> cashpilot_catalog::Catalog {
         catalog.services().len()
     );
     catalog
+}
+
+/// SHA-256 of `services/<category>/<slug>.yml`, as the generator records it.
+fn source_hash(slug: &str) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../services");
+    for entry in std::fs::read_dir(&root).ok()? {
+        let file = entry.ok()?.path().join(format!("{slug}.yml"));
+        if let Ok(raw) = std::fs::read(&file) {
+            return Some(hex::encode(Sha256::digest(raw)));
+        }
+    }
+    None
+}
+
+/// The rows whose service file is unchanged since Go made them. A catalog edit (a new
+/// service, an image bump) leaves its rows out instead of failing the workspace tests.
+/// Most rows must still be checked, so the sweep cannot quietly shrink to nothing:
+/// when more than a quarter are stale, regenerate the vectors with the generator.
+fn fresh_rows<'a>(rows: &'a [Value], what: &str) -> Vec<&'a Value> {
+    let (fresh, stale): (Vec<&Value>, Vec<&Value>) = rows.iter().partition(|row| {
+        source_hash(row["slug"].as_str().unwrap()).as_deref() == row["source_sha256"].as_str()
+    });
+    assert!(
+        stale.len() * 4 <= rows.len(),
+        "{what}: {} of {} rows are for service files changed since the vectors were made; \
+         rerun tests/vectors/gen/zz_b19e_r3_vectors_test.go",
+        stale.len(),
+        rows.len()
+    );
+    fresh
 }
 
 fn string_map(v: &Value) -> BTreeMap<String, String> {
@@ -56,7 +87,7 @@ fn mc_build_deploy_spec_matches_go_cases() {
     let cases = vector("go_deploy_spec_cases.json");
     let cases = cases.as_array().unwrap();
     assert_eq!(cases.len(), 29);
-    for case in cases {
+    for case in fresh_rows(cases, "go_deploy_spec_cases.json") {
         let name = case["name"].as_str().unwrap();
         let svc =
             LeadServiceMeta::from_catalog(catalog.get(case["slug"].as_str().unwrap()).unwrap());
@@ -92,7 +123,8 @@ fn mc_build_deploy_spec_matches_go_cases() {
     }
 }
 
-/// M-C: every service in the real catalog, with nothing typed (x86_64) and with every
+/// M-C: every service in the real catalog whose file is unchanged since Go saw it
+/// ([`fresh_rows`]), with nothing typed (x86_64) and with every
 /// declared key typed "v" (aarch64), plus Go's `KeepsIdentity`, `PerDeviceKeys`,
 /// stop timeout and fence flag for it.
 #[test]
@@ -102,13 +134,8 @@ fn mc_build_deploy_spec_matches_go_over_the_whole_catalog() {
         serde_json::from_value(vector("go_gpu_grants.json")).unwrap();
     let rows = vector("go_deploy_spec_sweep.json");
     let rows = rows.as_array().unwrap();
-    assert_eq!(
-        rows.len(),
-        catalog.services().len(),
-        "Go saw the same catalog"
-    );
     let features = vec!["fence_gated".to_owned()];
-    for row in rows {
+    for row in fresh_rows(rows, "go_deploy_spec_sweep.json") {
         let slug = row["slug"].as_str().unwrap();
         let svc = LeadServiceMeta::from_catalog(catalog.get(slug).unwrap());
         assert_eq!(svc.keeps_identity(), row["keeps_identity"], "{slug}");
@@ -190,16 +217,43 @@ fn mb_arch_family_and_image_match_go() {
     }
 }
 
-/// M-C: Go `services.ValidateImage`.
+/// M-C: Go `services.ValidateImage`, including the registry-port, tag-and-digest rows
+/// from `zz_b19e_r6_vectors_test.go`.
 #[test]
 fn mc_validate_image_matches_go() {
-    for row in vector("go_validate_image.json").as_array().unwrap() {
+    let mut rows = vector("go_validate_image.json").as_array().unwrap().clone();
+    rows.extend(
+        vector("go_validate_image_r6.json")
+            .as_array()
+            .unwrap()
+            .clone(),
+    );
+    for row in &rows {
         let image = row["Image"].as_str().unwrap();
         assert_eq!(
             validate_image(image).is_ok(),
             row["OK"].as_bool().unwrap(),
             "{image:?}"
         );
+    }
+}
+
+/// Go `upstream.ParseJoin` with a URL field (`join.go:119-136`, `zz_b19e_r6_vectors_test.go`):
+/// the address kept keeps the host's case and an explicit default port, so the desktop
+/// app's check of the published pairing sees the address it asked for.
+#[test]
+fn join_address_matches_go() {
+    for row in vector("go_join_urls.json").as_array().unwrap() {
+        let input = row["in"].as_str().unwrap();
+        let got = parse_join("", input, "k");
+        assert_eq!(
+            got.is_ok(),
+            row["ok"].as_bool().unwrap(),
+            "{input:?}: {got:?}"
+        );
+        if let Ok(target) = got {
+            assert_eq!(target.url, row["url"].as_str().unwrap(), "{input:?}");
+        }
     }
 }
 

@@ -579,7 +579,9 @@ async fn m1_m3_m6_source_guard_fail_closed_every_route_and_real_tcp() {
         )
         .await;
     });
-    let resp = reqwest::Client::new()
+    let resp = cashpilot_desktop_fleet::protocol::http_client_builder()
+        .build()
+        .unwrap()
         .get(format!("http://{local_addr}/api/health"))
         .send()
         .await
@@ -965,6 +967,29 @@ mod listener_sync {
         assert!(
             took >= Duration::from_millis(4500) && took < Duration::from_millis(6500),
             "{took:?}"
+        );
+    }
+    /// Go `closeWorkerListeners` closes each listener before it returns, so the same
+    /// address binds again at once (a sync that moves the listener, or a restart).
+    #[tokio::test]
+    async fn shutdown_frees_the_address_before_it_returns() {
+        let dir = TempDir::new().unwrap();
+        let kc = FakeKeychain::new(true);
+        let store = PairingStore::new(dir.path(), &kc);
+        joined(&store, "wk-1");
+        let on = || true;
+        let ip: IpAddr = "127.0.0.1".parse().unwrap();
+        let port = free_port();
+        let mut l = WorkerApiListener::new(port);
+        l.sync_with_addrs(&ctx(&store, &on, None, "en"), &[ip], state(&dir, "wk-1"))
+            .await;
+        assert_eq!(l.bound_addrs(), vec![ip], "{}", l.problem());
+        l.shutdown().await;
+        assert!(!l.listening());
+        let again = std::net::TcpListener::bind((ip, port));
+        assert!(
+            again.is_ok(),
+            "the address was still bound after shutdown: {again:?}"
         );
     }
 }

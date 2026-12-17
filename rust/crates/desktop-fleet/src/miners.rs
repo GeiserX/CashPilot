@@ -844,8 +844,21 @@ impl MinerReader {
         self.state.lock().unwrap().snap.clone()
     }
 
-    /// Go `syncMinerList` (`app_miners.go:75-96`).
+    /// Settings saved `list`: Go `syncMinerList` (`app_miners.go:75-96`), then
+    /// `wakeMinerReader` (`app_miners.go:42-53`, called from `app.go:1650`) when the
+    /// list changed, so the reader reads it at once.
     pub fn sync_list(&self, list: &str, now: DateTime<Utc>) -> (u64, bool) {
+        let (rev, changed) = self.install_list(list, now);
+        if changed {
+            self.wake.notify_one();
+        }
+        (rev, changed)
+    }
+
+    /// Go `syncMinerList` alone. The reader's own pass uses this and never wakes itself:
+    /// with no miners listed there is no snapshot, so every pass counts as a change,
+    /// and a wake there would make the reader loop without pause.
+    fn install_list(&self, list: &str, now: DateTime<Utc>) -> (u64, bool) {
         let mut st = self.state.lock().unwrap();
         if st.snap.is_some() && st.list == list {
             return (st.rev, false);
@@ -853,10 +866,7 @@ impl MinerReader {
         st.rev += 1;
         st.list = list.to_owned();
         st.snap = start_list(list, now);
-        let rev = st.rev;
-        drop(st);
-        self.wake.notify_one();
-        (rev, true)
+        (st.rev, true)
     }
 
     /// Go `readMiners` (`app_miners.go:106-133`): one read, stored only if no list change
@@ -867,7 +877,7 @@ impl MinerReader {
         now: DateTime<Utc>,
         cancel: CancellationToken,
     ) -> Option<MinerSnapshot> {
-        let (rev, _) = self.sync_list(list, now);
+        let (rev, _) = self.install_list(list, now);
         let (targets, errs) = parse_targets(list);
         if targets.is_empty() {
             return self.snapshot();
@@ -937,7 +947,7 @@ pub struct NetworkMinerProbe {
 
 impl NetworkMinerProbe {
     pub fn new() -> Result<Self, String> {
-        let http = reqwest::Client::builder()
+        let http = crate::protocol::http_client_builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .pool_max_idle_per_host(0)

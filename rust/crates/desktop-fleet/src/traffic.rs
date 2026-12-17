@@ -13,6 +13,7 @@ use crate::protocol::{HeartbeatContainer, HeartbeatPayload, HeartbeatProxied};
 use cashpilot_desktop_app::ContainerInfo;
 use std::fs::{File, OpenOptions};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Snapshot of a proxied copy and its tunnel's traffic counters.
@@ -148,24 +149,54 @@ pub fn acquire_heartbeat_turn(lock_path: &Path, wait: Duration) -> HeartbeatSend
     }
 }
 
+/// A live reading taken only once the heartbeat turn is held (the `list` and `proxied`
+/// functions Go `withLiveUnits` takes).
+pub struct LiveReading<T>(Arc<dyn Fn() -> Result<Vec<T>, String> + Send + Sync>);
+
+impl<T> LiveReading<T> {
+    pub fn new(read: impl Fn() -> Result<Vec<T>, String> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(read))
+    }
+
+    pub fn read(&self) -> Result<Vec<T>, String> {
+        (self.0)()
+    }
+}
+
+impl<T> Clone for LiveReading<T> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<T> std::fmt::Debug for LiveReading<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LiveReading")
+    }
+}
+
 /// Populate `payload` with live container and proxied traffic counters while holding the turn.
+///
+/// The counters are read only after the turn is taken (Go `withLiveUnits`,
+/// heartbeat_traffic.go:50-70). Read before it, a reading could be older than the one
+/// the other process already sent, and the server would see the counters go backwards.
 pub fn apply_live_units(
     lock_path: &Path,
     wait: Duration,
     payload: &mut HeartbeatPayload,
-    list_result: Result<Vec<ContainerInfo>, String>,
-    proxied_result: Result<Vec<ProxiedCopyInfo>, String>,
+    list: impl FnOnce() -> Result<Vec<ContainerInfo>, String>,
+    proxied: impl FnOnce() -> Result<Vec<ProxiedCopyInfo>, String>,
 ) -> HeartbeatSendTurn {
     payload.system_info.containers_listed = Some(false);
     let turn = acquire_heartbeat_turn(lock_path, wait);
     if !turn.acquired() {
         return turn;
     }
-    if let Ok(infos) = list_result {
+    if let Ok(infos) = list() {
         payload.containers = heartbeat_containers(&infos);
         payload.system_info.containers_listed = Some(true);
     }
-    if let Ok(copies) = proxied_result {
+    if let Ok(copies) = proxied() {
         payload.system_info.proxied = Some(heartbeat_proxied(&copies));
     } else {
         payload.system_info.proxied = None;

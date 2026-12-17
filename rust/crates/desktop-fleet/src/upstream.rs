@@ -19,7 +19,7 @@ use crate::protocol::{
     FailureExplanation, HeartbeatContainer, HeartbeatPayload, HeartbeatSystemInfo, TransportError,
     UpstreamTransport, auth_token, explain_error, parse_fleet_exits, server_host, takes_commands,
 };
-use crate::traffic::{ProxiedCopyInfo, apply_live_units};
+use crate::traffic::{LiveReading, ProxiedCopyInfo, apply_live_units};
 use cashpilot_desktop_app::{
     BoxFuture, ContainerInfo, Keychain, SaveSettingsOutcome, UpstreamProvider,
 };
@@ -57,11 +57,11 @@ pub struct UpstreamSharedState {
 pub struct HeartbeatExtras {
     /// Stored first-copy deployments used when live Docker units are unavailable.
     pub stored_containers: Vec<HeartbeatContainer>,
-    /// Live Docker containers with traffic counters (`Some` runs `traffic::apply_live_units`
-    /// under `heartbeat.lock`).
-    pub live_containers: Option<Result<Vec<ContainerInfo>, String>>,
-    /// Live proxied copies with tunnel traffic counters.
-    pub live_proxied: Option<Result<Vec<ProxiedCopyInfo>, String>>,
+    /// Reads the live Docker containers with traffic counters. `Some` runs
+    /// `traffic::apply_live_units`, which calls it under `heartbeat.lock`.
+    pub live_containers: Option<LiveReading<ContainerInfo>>,
+    /// Reads the live proxied copies with tunnel traffic counters, under the same lock.
+    pub live_proxied: Option<LiveReading<ProxiedCopyInfo>>,
     /// This machine's public IPv4 egress address (empty when unknown).
     pub egress_ip: String,
     /// Release version string (empty on unstamped builds).
@@ -86,6 +86,10 @@ pub struct DesktopUpstreamManager {
     command_url_fn: Arc<dyn Fn(&str) -> String + Send + Sync>,
     extras_fn: Arc<dyn Fn() -> HeartbeatExtras + Send + Sync>,
     loop_handle: Mutex<Option<(CancellationToken, JoinHandle<()>)>>,
+    /// Go `upstreamState.run`: serialises [`Self::start_upstream`] and
+    /// [`Self::stop_upstream`], so a config sync and a join or a Settings save that
+    /// restart the loop at the same moment cannot leave two loops running.
+    run: tokio::sync::Mutex<()>,
 }
 
 impl DesktopUpstreamManager {
@@ -105,6 +109,7 @@ impl DesktopUpstreamManager {
             command_url_fn: Arc::new(|_| String::new()),
             extras_fn: Arc::new(HeartbeatExtras::default),
             loop_handle: Mutex::new(None),
+            run: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -229,13 +234,14 @@ impl DesktopUpstreamManager {
                 miners: miners_val,
             },
         };
-        let _turn = extras.live_containers.map(|list_res| {
+        let _turn = extras.live_containers.map(|list| {
+            let proxied = extras.live_proxied;
             apply_live_units(
                 &self.app_dir.join("heartbeat.lock"),
                 Duration::from_secs(2),
                 &mut payload,
-                list_res,
-                extras.live_proxied.unwrap_or_else(|| Ok(Vec::new())),
+                || list.read(),
+                || proxied.map_or_else(|| Ok(Vec::new()), |p| p.read()),
             )
         });
 
@@ -258,24 +264,25 @@ impl DesktopUpstreamManager {
                     st.commands_known = false;
                 }
                 if matches!(err, TransportError::Status { code: 401, .. }) {
-                    // Suspend ONLY the revision that sent this request.
+                    // Go `suspendRefusedPairing` (upstream_client.go:424-443): suspend ONLY
+                    // the revision that sent this request. Nothing is recorded by URL: the
+                    // suspended pairing itself is what Settings shows (mode.go:68-76), and a
+                    // refusal of a revision that was replaced meanwhile says nothing about
+                    // the new one.
                     let _ = pairing_store.update_pairing(&pairing.revision, |p| {
                         p.suspended = true;
                         Ok(())
                     });
-                    self.record_pairing(
-                        server_url,
-                        FailureExplanation {
-                            code: "unauthorized".to_owned(),
-                            message:
-                                "The server refused this computer's key. Join again to reconnect."
-                                    .to_owned(),
-                        },
-                    );
                     return false;
                 }
                 if cancel.is_cancelled() {
                     return false;
+                }
+                // Go upstream_client.go:375-378: a failure belongs to the revision that
+                // sent it. After a leave or a re-pair it is not this pairing's to show.
+                match pairing_store.read_pairing() {
+                    Ok(Some(cur)) if cur.revision == pairing.revision && !cur.suspended => {}
+                    _ => return false,
                 }
                 self.record_pairing(
                     server_url,
@@ -332,6 +339,12 @@ impl DesktopUpstreamManager {
     /// Stop the running upstream loop and WAIT for it to exit BEFORE clearing cached
     /// `fleet_earnings` / `fleet_exits` (prevents stale figures from overwriting a new server).
     pub async fn stop_upstream(&self) {
+        let _run = self.run.lock().await;
+        self.stop_upstream_locked().await;
+    }
+
+    /// Go `stopUpstreamLocked`: the caller holds `run`.
+    async fn stop_upstream_locked(&self) {
         let handle = self.loop_handle.lock().unwrap().take();
         if let Some((token, join)) = handle {
             token.cancel();
@@ -349,7 +362,8 @@ impl DesktopUpstreamManager {
 
     /// Start (or restart) the upstream heartbeat loop for the current `config.json` (F24).
     pub async fn start_upstream(self: &Arc<Self>, interval_override: Option<Duration>) {
-        self.stop_upstream().await;
+        let _run = self.run.lock().await;
+        self.stop_upstream_locked().await;
         let cfg = read_config(&self.app_dir);
         let server_url = cfg.upstream_url.trim().to_owned();
         {

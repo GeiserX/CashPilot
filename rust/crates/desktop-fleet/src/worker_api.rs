@@ -988,7 +988,7 @@ pub async fn other_process_serves(addr: SocketAddr, expected_worker_key: &str) -
     if expected.is_empty() {
         return false;
     }
-    let Ok(client) = reqwest::Client::builder()
+    let Ok(client) = crate::protocol::http_client_builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(2))
@@ -1184,8 +1184,17 @@ impl WorkerApiListener {
         pick_url_addr(&serving, to_server).map(|ip| format_worker_api_url(ip, self.port))
     }
 
-    /// Stop all active listeners. Each closes its socket at once; open connections
-    /// finish their request (Go `closeWorkerListeners` → `Shutdown`).
+    /// Stop all active listeners and wait until each accept loop has returned, so its
+    /// socket is closed and the same address can be bound again at once (Go
+    /// `closeWorkerListeners` closes each listener before it returns). Open
+    /// connections still finish their request.
+    pub async fn shutdown(&mut self) {
+        self.close_except(&[]).await;
+    }
+
+    /// Ask all active listeners to stop, without waiting. For `Drop`, which cannot
+    /// await: a socket may stay open for a moment after this returns. Use
+    /// [`Self::shutdown`] where the address is bound again.
     pub fn stop(&mut self) {
         for b in self.bindings.drain(..) {
             b.cancel.cancel();

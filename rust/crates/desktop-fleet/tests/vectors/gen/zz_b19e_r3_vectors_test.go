@@ -16,11 +16,13 @@ package zzvectors
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sort"
 	goruntime "runtime"
+	"sort"
 	"testing"
 	"time"
 
@@ -45,6 +47,10 @@ type specCase struct {
 	Features      []string                   `json:"features"`
 	GPUGrants     map[string]json.RawMessage `json:"gpu_grants"`
 	CustomImage   string                     `json:"custom_image"`
+	// SHA-256 of services/<category>/<slug>.yml when this row was made. The Rust test
+	// checks a row only while the service file is unchanged, so a catalog edit does
+	// not break it.
+	Source string `json:"source_sha256"`
 	// Outputs.
 	DeviceName string          `json:"device_name"`
 	Spec       json.RawMessage `json:"spec"`
@@ -60,11 +66,27 @@ func mustJSON(t *testing.T, v any) json.RawMessage {
 	return raw
 }
 
+// sourceHash is the SHA-256 of the service's YAML file under services/ (cwd is CP_REPO).
+func sourceHash(t *testing.T, slug string) string {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join("services", "*", slug+".yml"))
+	if err != nil || len(matches) != 1 {
+		t.Fatalf("%s: want one services/*/%s.yml, got %v (%v)", slug, slug, matches, err)
+	}
+	raw, err := os.ReadFile(matches[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
 func runSpec(t *testing.T, cat *catalog.Catalog, c specCase) specCase {
 	svc, ok := cat.Get(c.Slug)
 	if !ok {
 		t.Fatalf("%s: slug %q not in the real catalog", c.Name, c.Slug)
 	}
+	c.Source = sourceHash(t, c.Slug)
 	c.DeviceName = workerapi.DeviceName(c.Prefix, c.ClientID, c.WorkerID)
 	spec, err := workerapi.BuildDeploySpec(svc, workerapi.SpecInput{
 		Typed: c.Typed, Stored: c.Stored, LocalHostname: c.LocalHostname,
@@ -145,6 +167,7 @@ func TestB19eR3Vectors(t *testing.T) {
 	// key typed "v". Features and grants a current worker would report.
 	type sweepRow struct {
 		Slug          string          `json:"slug"`
+		Source        string          `json:"source_sha256"`
 		KeepsIdentity bool            `json:"keeps_identity"`
 		PerDeviceKeys []string        `json:"per_device_keys"`
 		StopTimeout   int             `json:"stop_timeout"`
@@ -163,7 +186,7 @@ func TestB19eR3Vectors(t *testing.T) {
 	sort.Strings(slugs)
 	for _, slug := range slugs {
 		svc, _ := cat.Get(slug)
-		row := sweepRow{Slug: slug, KeepsIdentity: workerapi.KeepsIdentity(svc), PerDeviceKeys: workerapi.PerDeviceKeys(svc), StopTimeout: svc.Docker.StopTimeout, FenceGated: svc.Docker.FenceGated}
+		row := sweepRow{Slug: slug, Source: sourceHash(t, slug), KeepsIdentity: workerapi.KeepsIdentity(svc), PerDeviceKeys: workerapi.PerDeviceKeys(svc), StopTimeout: svc.Docker.StopTimeout, FenceGated: svc.Docker.FenceGated}
 		in := workerapi.SpecInput{LocalHostname: "lead-host", DeviceName: workerapi.DeviceName("cashpilot", "sweep-"+slug, 1), WorkerArch: "x86_64", WorkerFeatures: []string{"fence_gated"}, WorkerGPUGrants: grantRaw}
 		row.DeviceName = in.DeviceName
 		if spec, err := workerapi.BuildDeploySpec(svc, in); err != nil {
@@ -276,7 +299,7 @@ func writeHeartbeat(t *testing.T, write func(string, any)) {
 		SystemInfo: upstream.SystemInfo{
 			OS: "windows", Arch: "amd64", Hostname: "my-mac", DeviceType: "desktop", Version: "2.4.0",
 			EgressIP: "1.1.1.1", ContainersListed: &listed,
-			Proxied: []upstream.Proxied{{Slug: "repocket", Name: "Repocket", Status: "running", NetTxBytes: &rx, ExitIP: "2.2.2.2"}},
+			Proxied:       []upstream.Proxied{{Slug: "repocket", Name: "Repocket", Status: "running", NetTxBytes: &rx, ExitIP: "2.2.2.2"}},
 			GPUGrants:     map[string]catalog.GPUSpec{"salad": {Vendor: "nvidia", Count: 1}},
 			EarnerSecrets: "env", Features: []string{"miner_read"},
 			Miners: &miners.Snapshot{ReadAt: &at, Errors: []string{}, Devices: []miners.Device{}},

@@ -164,11 +164,29 @@ pub fn machine_addrs() -> Vec<IfaceAddr> {
 }
 
 /// Determine the local IP the OS would use to reach `host` without sending packets.
+///
+/// Go `net.Dial("udp", host:80)` (`worker_api_net.go:151`) dials each resolved address
+/// with a socket of that address's family, so an IPv6-only destination gets an IPv6
+/// source.
 pub fn route_addr(host: &str) -> Option<IpAddr> {
+    use std::net::ToSocketAddrs;
     if host.is_empty() {
         return None;
     }
-    let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
-    sock.connect((host, 80)).ok()?;
-    Some(unmap(sock.local_addr().ok()?.ip()))
+    for dest in (host, 80).to_socket_addrs().ok()? {
+        let local = if dest.is_ipv4() {
+            "0.0.0.0:0"
+        } else {
+            "[::]:0"
+        };
+        let Ok(sock) = UdpSocket::bind(local) else {
+            continue;
+        };
+        if sock.connect(dest).is_ok()
+            && let Ok(addr) = sock.local_addr()
+        {
+            return Some(unmap(addr.ip()));
+        }
+    }
+    None
 }

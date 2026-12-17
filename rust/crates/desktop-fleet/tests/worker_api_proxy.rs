@@ -185,7 +185,9 @@ fn n1_elsewhere_holds_with_http_proxy_set() {
 
         // Control: a client that reads the environment does go through the proxy, so
         // the variables are in effect and this test can fail.
-        let via_env = reqwest::Client::new()
+        let via_env = cashpilot_desktop_fleet::protocol::http_client_builder()
+            .build()
+            .unwrap()
             .get(format!("http://{ip}:{port}/api/health"))
             .send()
             .await

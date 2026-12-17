@@ -38,10 +38,11 @@ pub mod worker_api;
 pub mod worker_net;
 
 use cashpilot_desktop_app::Firewall;
+use cashpilot_desktop_firewall::file_lock::{self, LOCK_WAIT};
 use cashpilot_desktop_firewall::fs_atomic::write_private_atomic;
 use cashpilot_desktop_firewall::{PRIVATE_SUBNETS, ServerCommandsFirewall, WORKER_API_PORT};
 use cashpilot_desktop_runtime::config::{CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig};
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::path::Path;
 use tokio_util::sync::CancellationToken;
 
@@ -107,7 +108,7 @@ pub use store_fleet::{
     upsert_fleet_heartbeat, upsert_pending_device_link,
 };
 pub use traffic::{
-    HeartbeatSendTurn, ProxiedCopyInfo, acquire_heartbeat_turn, apply_live_units,
+    HeartbeatSendTurn, LiveReading, ProxiedCopyInfo, acquire_heartbeat_turn, apply_live_units,
     heartbeat_containers, heartbeat_proxied, short_container_id,
 };
 pub use upstream::{
@@ -128,6 +129,12 @@ pub use worker_net::{
     skipped_interface, source_allowed, unmap,
 };
 
+fn read_config(app_dir: &Path) -> Result<DesktopConfig, String> {
+    let raw = fs::read_to_string(app_dir.join(CONFIG_FILE))
+        .map_err(|e| format!("read config.json: {e}"))?;
+    serde_json::from_str(&raw).map_err(|e| format!("parse config.json: {e}"))
+}
+
 /// **F08**: `SetServerCommands(on)` — toggle server commands while joined, persist
 /// `serverCommandsOff` and `serverCommandsChosen`, and return the updated [`ServerCommandsState`].
 #[allow(clippy::too_many_arguments)]
@@ -142,19 +149,15 @@ pub async fn set_server_commands(
     server_too_old: bool,
     cancel: CancellationToken,
 ) -> Result<ServerCommandsState, String> {
-    let lock = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(app_dir.join(CONFIG_LOCK_FILE))
-        .map_err(|e| format!("open config lock: {e}"))?;
-    lock.lock().map_err(|e| format!("lock config: {e}"))?;
+    // Wait for the config lock on the async timer, as Go `filelock.Acquire` does, so a
+    // holder that awaits on this thread can still finish.
+    let lock = file_lock::acquire(&app_dir.join(CONFIG_LOCK_FILE), LOCK_WAIT, &cancel)
+        .await
+        .map_err(|e| format!("lock config: {e}"))?;
 
     let cfg_res = (|| -> Result<DesktopConfig, String> {
         let cfg_path = app_dir.join(CONFIG_FILE);
-        let raw = fs::read_to_string(&cfg_path).map_err(|e| format!("read config.json: {e}"))?;
-        let mut cfg: DesktopConfig =
-            serde_json::from_str(&raw).map_err(|e| format!("parse config.json: {e}"))?;
+        let mut cfg = read_config(app_dir)?;
         if cfg.mode != MODE_FOLLOWER {
             return Err("this computer is not joined to a CashPilotClub server".to_owned());
         }
@@ -168,13 +171,17 @@ pub async fn set_server_commands(
     let _ = lock.unlock();
     let cfg = cfg_res?;
 
-    let server_url = cfg.upstream_url.trim().trim_end_matches('/');
     let fw = ServerCommandsFirewall::new(app_dir, firewall, program_path);
     let pairing = fs::read_to_string(app_dir.join("pairing.json"))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
     let fw_status = fw.status_for(&pairing, cancel).await;
+    // Go serverCommandsState reads the config again: another change may have landed
+    // while the firewall was read.
+    let cfg = read_config(app_dir).unwrap_or(cfg);
+    let on = !cfg.server_commands_off;
+    let server_url = cfg.upstream_url.trim().trim_end_matches('/');
     let fw_needed = firewall.rule_needed();
     let fw_ready = fw_status.as_str() == "ready";
     let listening = on && has_worker_key && (!fw_needed || fw_ready) && !listening_url.is_empty();

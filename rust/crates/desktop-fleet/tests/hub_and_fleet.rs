@@ -1168,7 +1168,9 @@ async fn mg_serve_hub_gives_every_request_its_peer_address() {
         Arc::clone(&state),
         cancel.clone(),
     ));
-    let resp = reqwest::Client::new()
+    let resp = cashpilot_desktop_fleet::protocol::http_client_builder()
+        .build()
+        .unwrap()
         .post(format!("http://{addr}/api/workers/heartbeat"))
         .json(&json!({"name": "w"}))
         .send()

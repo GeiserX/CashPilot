@@ -14,6 +14,7 @@
 
 use base64::Engine;
 use cashpilot_desktop_app::{Keychain, KeychainBackendAdapter};
+use cashpilot_desktop_firewall::file_lock;
 use cashpilot_desktop_firewall::fs_atomic::write_private_atomic;
 use cashpilot_desktop_runtime::config::{
     CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, Pairing, PairingCredential,
@@ -23,7 +24,7 @@ use cashpilot_desktop_runtime::keychain::{
     FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE, Secret, write_secret,
 };
 use std::fmt;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -186,19 +187,14 @@ impl<'a> PairingStore<'a> {
         let _ = fs::remove_file(&fallback);
     }
 
+    /// Go `lockPairing` (`pairing.go:43-50`): wait up to 10 s for `pairing.json.lock`,
+    /// polling, and fail rather than wait forever.
     fn lock_pairing(&self) -> Result<fs::File, PairingStoreError> {
         fs::create_dir_all(&self.app_dir)
             .map_err(|e| PairingStoreError::Io(format!("create app_dir: {e}")))?;
         let lock_path = self.app_dir.join(format!("{PAIRING_FILE}.lock"));
-        let file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(&lock_path)
-            .map_err(|e| PairingStoreError::Io(format!("open pairing lock: {e}")))?;
-        file.lock()
-            .map_err(|e| PairingStoreError::Io(format!("lock pairing: {e}")))?;
-        Ok(file)
+        file_lock::acquire_blocking(&lock_path, file_lock::LOCK_WAIT)
+            .map_err(|e| PairingStoreError::Io(format!("could not lock the pairing: {e}")))
     }
 
     fn write_pairing_atomic(&self, p: &Pairing) -> Result<(), PairingStoreError> {
@@ -214,15 +210,9 @@ impl<'a> PairingStore<'a> {
     }
 
     fn mark_config(&self, p: &Pairing) -> Result<(String, String, String), PairingStoreError> {
-        let cfg_lock = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(self.app_dir.join(CONFIG_LOCK_FILE))
-            .map_err(|e| PairingStoreError::Io(format!("open config lock: {e}")))?;
-        cfg_lock
-            .lock()
-            .map_err(|e| PairingStoreError::Io(format!("lock config: {e}")))?;
+        let cfg_lock =
+            file_lock::acquire_blocking(&self.app_dir.join(CONFIG_LOCK_FILE), file_lock::LOCK_WAIT)
+                .map_err(|e| PairingStoreError::Io(format!("lock config: {e}")))?;
 
         let res = (|| {
             let mut cfg = load_or_default_config(&self.config_path())?;
@@ -252,17 +242,11 @@ impl<'a> PairingStore<'a> {
     }
 
     fn rollback_config_marker(&self, prev: (String, String, String)) {
-        let Ok(cfg_lock) = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(self.app_dir.join(CONFIG_LOCK_FILE))
+        let Ok(cfg_lock) =
+            file_lock::acquire_blocking(&self.app_dir.join(CONFIG_LOCK_FILE), file_lock::LOCK_WAIT)
         else {
             return;
         };
-        if cfg_lock.lock().is_err() {
-            return;
-        }
         if let Ok(mut cfg) = load_or_default_config(&self.config_path()) {
             cfg.pairing_revision = prev.0;
             cfg.upstream_url = prev.1;
@@ -277,15 +261,11 @@ impl<'a> PairingStore<'a> {
         if !path.exists() {
             return Ok(false);
         }
-        let lock_file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(self.app_dir.join(format!("{FIREWALL_PROMPT_FILE}.lock")))
-            .map_err(|e| PairingStoreError::Io(format!("open firewall prompt lock: {e}")))?;
-        lock_file
-            .lock()
-            .map_err(|e| PairingStoreError::Io(format!("lock firewall prompt: {e}")))?;
+        let lock_file = file_lock::acquire_blocking(
+            &self.app_dir.join(format!("{FIREWALL_PROMPT_FILE}.lock")),
+            file_lock::LOCK_WAIT,
+        )
+        .map_err(|e| PairingStoreError::Io(format!("lock firewall prompt: {e}")))?;
         let res = write_private_atomic(&path, b"{}")
             .map(|()| true)
             .map_err(|e| PairingStoreError::Io(format!("retire firewall prompt: {e}")));
@@ -378,6 +358,16 @@ impl<'a> PairingStore<'a> {
             };
             if self.is_superseded(&p) {
                 return Err(PairingStoreError::Superseded(p));
+            }
+            // Go keeps the marker it last read in its long-lived Manager and checks
+            // that copy when config.json cannot be read (`pairing.go:215-235`). This
+            // store keeps no such copy, so an unreadable marker proves nothing: the
+            // credential is not handed out, and the next read retries.
+            if self.marker_on_disk().is_none() {
+                return Err(PairingStoreError::Io(
+                    "config.json cannot be read, so the pairing's marker cannot be checked"
+                        .to_owned(),
+                ));
             }
             let (account, _fallback_name, fallback) = self.credential_slot(&p);
             if let Ok(secret) = self.keychain.get(KEYRING_SERVICE, account)

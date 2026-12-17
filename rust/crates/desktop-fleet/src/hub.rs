@@ -469,6 +469,22 @@ async fn heartbeat_guard_middleware(
         )
             .into_response();
     }
+    // Go fleet_server.go:275-278: with no fleet key there is nothing to check a
+    // heartbeat against, and Go says so before it reads the body. The handler checks
+    // again for a key removed after this point.
+    let key_set = state
+        .fleet_key
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|k| !k.expose().is_empty());
+    if !key_set {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "fleet key not configured"})),
+        )
+            .into_response();
+    }
     next.run(req).await
 }
 

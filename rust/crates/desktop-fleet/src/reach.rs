@@ -46,7 +46,10 @@ pub fn is_loopback_host(host: &str) -> bool {
     if host.eq_ignore_ascii_case("localhost") {
         return true;
     }
-    host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+    // Go `net.IP.IsLoopback` tests the IPv4 form of an IPv4-mapped address
+    // (`::ffff:127.0.0.1`), so the canonical form is tested here.
+    host.parse::<IpAddr>()
+        .is_ok_and(|ip| ip.to_canonical().is_loopback())
 }
 
 /// Reports whether `host` is a wildcard bind (`""`, `"0.0.0.0"`, `"::"`).
@@ -54,7 +57,8 @@ pub fn is_wildcard_host(host: &str) -> bool {
     if host.is_empty() {
         return true;
     }
-    host.parse::<IpAddr>().is_ok_and(|ip| ip.is_unspecified())
+    host.parse::<IpAddr>()
+        .is_ok_and(|ip| ip.to_canonical().is_unspecified())
 }
 
 /// Reports whether the live listener host matches the configured bind host.
@@ -63,7 +67,8 @@ pub fn same_bind(live: &str, bind: &str) -> bool {
         return true;
     }
     if let (Ok(a), Ok(b)) = (live.parse::<IpAddr>(), bind.parse::<IpAddr>()) {
-        return a == b;
+        // Go `net.IP.Equal`: an IPv4 address equals its IPv4-mapped IPv6 form.
+        return a.to_canonical() == b.to_canonical();
     }
     live.eq_ignore_ascii_case(bind)
 }
