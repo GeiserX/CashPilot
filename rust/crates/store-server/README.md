@@ -34,17 +34,38 @@ cashpilot-store-server compat upgrade --data-dir /data
 ```
 
 Both commands take a pre-upgrade snapshot before they write, as the server's
-first 4.0 start does. For the canonical `cashpilot.db`, that snapshot is
-`backups/pre-4.0.0` of the database's folder; `upgrade --database` on any other
-filename takes a separate single-file snapshot under `backups/pre-4.0.0-db-*` so
-it never overwrites the server's `pre-4.0.0` rollback target. If a version-23
-database still holds plaintext credentials (for example from an earlier
-schema-only upgrade), both commands still take a pre-conversion snapshot before
-encrypting them. Then they upgrade the schema to 23 and encrypt any credential
-still stored as plaintext. Because of that second step, both need the encryption
-key the server runs with: `CASHPILOT_ENCRYPTION_KEY_FILE`,
-`CASHPILOT_ENCRYPTION_KEY` or the folder's `.fernet_key`. A missing or wrong key
-stops them before the schema changes.
+first 4.0 start does. `compat upgrade --data-dir` captures the full server data
+folder under `backups/pre-4.0.0`. File-mode `upgrade --database` backs up only
+the selected database (and its SQLite sidecars via SQLite backup), without
+copying sibling files: it uses `backups/pre-4.0.0` when the target resolves to
+the folder's canonical `cashpilot.db`, and a separate `backups/pre-4.0.0-db-*`
+label for any other filename so it never overwrites `pre-4.0.0`. When a custom
+database backup is created, `upgrade --database` prints its label; restore it
+with:
+
+```sh
+CASHPILOT_DATA_DIR=/path/to/folder cashpilot-server restore-backup pre-4.0.0-db-<name>-<sha8>
+```
+
+If a version-23 database still holds plaintext credentials (for example from an
+earlier schema-only upgrade), both commands still take a pre-conversion snapshot
+before encrypting them (unless a verified pre-4.0.0 snapshot from a schema
+below 23 already exists, in which case that original 3.x snapshot is kept).
+Then they upgrade the schema to 23 and encrypt any credential still stored as
+plaintext.
+
+Because of that second step, both commands resolve the encryption key the
+server runs with (`CASHPILOT_ENCRYPTION_KEY_FILE`, `.fernet_key` in the data
+folder, or `CASHPILOT_ENCRYPTION_KEY`) before changing the schema:
+
+- If the database already holds encrypted credentials (`enc:`), a missing or
+  non-matching key stops the command before the schema changes, unless
+  `CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS=true` explicitly permits proceeding.
+- If no key is configured and the database holds only plaintext credentials (no
+  existing `enc:` rows), both commands generate `.fernet_key` in the data
+  folder and proceed.
+- When there are no existing ciphertexts to decrypt, a syntactically valid
+  configured key cannot be verified as a match against prior data.
 
 ## Verification
 

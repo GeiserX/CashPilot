@@ -367,7 +367,7 @@ impl ServerStore {
         } else {
             store.encrypt_legacy_plaintext_credentials()?
         };
-        crate::fernet::sync_recorded_key_policy(data_dir, &resolved);
+        crate::fernet::sync_recorded_key_policy(data_dir, &resolved)?;
 
         let report = OpenReport {
             backup,
@@ -518,8 +518,9 @@ impl ServerStore {
         let mut spec = BackupSpec::server(data_dir, PRE_4_0_BACKUP_NAME);
         if live_has_plaintext_credentials {
             // Even when `user_version` is already 23 (e.g. from an older schema-only upgrade),
-            // pending plaintext credential conversion must still take a pre-conversion snapshot.
-            spec.skip_if_user_version_at_least = Some(SCHEMA_VERSION + 1);
+            // pending plaintext credential conversion must still take a pre-conversion snapshot
+            // when no verified pre-upgrade (< 23) snapshot already exists.
+            spec.allow_target_version_backup = true;
         }
         let key_file_path = options
             .key_file_env
@@ -548,6 +549,10 @@ impl ServerStore {
                 let backup = create_pre_upgrade_backup(&spec, &lock)?;
                 (resolved, key_verify, backup)
             };
+
+        // Persist the verified key separation policy BEFORE fallible schema upgrade or credential
+        // conversion so an offline restore after a mid-upgrade failure still preserves it.
+        crate::fernet::sync_recorded_key_policy(data_dir, &resolved)?;
 
         let upgrade = Self::upgrade_schema(data_dir, &lock)?;
         // R3-H: Pass `options.accept_unreadable_credentials` directly into final verification

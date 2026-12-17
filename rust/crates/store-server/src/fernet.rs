@@ -142,6 +142,9 @@ pub enum FernetError {
     KeyRemoveFailed {
         reason: String,
     },
+    KeyPolicySyncFailed {
+        reason: String,
+    },
 }
 
 impl fmt::Display for FernetError {
@@ -208,6 +211,12 @@ impl fmt::Display for FernetError {
             ),
             Self::KeyRemoveFailed { reason } => {
                 write!(f, "could not delete data folder key file: {reason}")
+            }
+            Self::KeyPolicySyncFailed { reason } => {
+                write!(
+                    f,
+                    "could not update backups/{KEY_POLICY_FILENAME}: {reason}"
+                )
             }
         }
     }
@@ -660,10 +669,17 @@ pub fn encryption_key_value(resolved: &ResolvedKey) -> &str {
 
 /// Remove `<data_dir>/.fernet_key` once an external copy (external file or equal env var) is verified
 /// by re-reading at removal time (`app/database.py:490-501`).
+///
+/// Persists the updated key separation policy (`backups/.key_policy`) BEFORE unlinking the live
+/// key file so a read-only `backups/` directory fails without deleting `.fernet_key` and can be
+/// retried cleanly once permissions are fixed.
 pub fn remove_data_folder_key(resolved: &ResolvedKey) -> Result<(), FernetError> {
     let status = encryption_key_status(resolved);
     if !status.removable {
         return Err(FernetError::KeyNotRemovable);
+    }
+    if let Some(parent) = resolved.data_key_path.parent() {
+        sync_recorded_key_policy_with_live_copy(parent, resolved, false)?;
     }
     if status.data_copy != DataKeyCopy::None {
         match fs::remove_file(&resolved.data_key_path) {
@@ -679,7 +695,6 @@ pub fn remove_data_folder_key(resolved: &ResolvedKey) -> Result<(), FernetError>
     if let Some(parent) = resolved.data_key_path.parent() {
         cleanup_temp_key_files(parent, &resolved.key)
             .map_err(|reason| FernetError::KeyRemoveFailed { reason })?;
-        sync_recorded_key_policy(parent, resolved);
     }
     Ok(())
 }
@@ -713,16 +728,34 @@ pub fn read_recorded_key_policy(data_dir: &Path) -> Option<RecordedKeyPolicy> {
 
 /// Update or clear `<data_dir>/backups/.key_policy` to reflect the active key separation policy.
 /// Only writes when `<data_dir>/backups` exists as a regular directory and the value changes.
-pub fn sync_recorded_key_policy(data_dir: &Path, resolved: &ResolvedKey) {
+/// Returns an error if persisting or clearing the marker fails so callers can surface or retry it.
+pub fn sync_recorded_key_policy(
+    data_dir: &Path,
+    resolved: &ResolvedKey,
+) -> Result<(), FernetError> {
+    let live_copy = fs::symlink_metadata(&resolved.data_key_path).is_ok();
+    sync_recorded_key_policy_with_live_copy(data_dir, resolved, live_copy)
+}
+
+fn sync_recorded_key_policy_with_live_copy(
+    data_dir: &Path,
+    resolved: &ResolvedKey,
+    live_copy: bool,
+) -> Result<(), FernetError> {
     let backups_dir = data_dir.join("backups");
-    let Ok(meta) = fs::symlink_metadata(&backups_dir) else {
-        return;
+    let meta = match fs::symlink_metadata(&backups_dir) {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => {
+            return Err(FernetError::KeyPolicySyncFailed {
+                reason: e.kind().to_string(),
+            });
+        }
     };
     if meta.file_type().is_symlink() || !meta.is_dir() {
-        return;
+        return Ok(());
     }
     let policy_path = backups_dir.join(KEY_POLICY_FILENAME);
-    let live_copy = fs::symlink_metadata(&resolved.data_key_path).is_ok();
     let desired: Option<&str> = if live_copy || resolved.ephemeral {
         None
     } else if resolved.source == KeySource::File {
@@ -745,13 +778,23 @@ pub fn sync_recorded_key_policy(data_dir: &Path, resolved: &ResolvedKey) {
     match desired {
         Some(want) => {
             if fs::read_to_string(&policy_path).ok().as_deref() != Some(want) {
-                let _ = cashpilot_backup::atomic_write_synced(&policy_path, want.as_bytes(), 0o600);
+                cashpilot_backup::atomic_write_synced(&policy_path, want.as_bytes(), 0o600)
+                    .map_err(|e| FernetError::KeyPolicySyncFailed {
+                        reason: e.kind().to_string(),
+                    })?;
             }
         }
-        None => {
-            let _ = fs::remove_file(&policy_path);
-        }
+        None => match fs::remove_file(&policy_path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(FernetError::KeyPolicySyncFailed {
+                    reason: e.kind().to_string(),
+                });
+            }
+        },
     }
+    Ok(())
 }
 
 /// True when `path` is a regular non-symlink file up to [`KEY_COPY_CANDIDATE_MAX_BYTES`]

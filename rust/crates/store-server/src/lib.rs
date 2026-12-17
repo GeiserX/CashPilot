@@ -16,7 +16,7 @@ pub use cashpilot_backup::{
     check_no_restore_in_progress, create_pre_upgrade_backup, custom_database_backup_label,
     estimate_backup_bytes, inspect_existing_backup_readonly, is_live_docker_record, read_manifest,
     restore_backup, restore_backup_keeping_live, restore_backup_keeping_live_where,
-    validate_manifest, verify_backup_readonly, write_manifest,
+    same_file_identity, validate_manifest, verify_backup_readonly, write_manifest,
 };
 #[cfg(feature = "fault-injection")]
 pub use cashpilot_backup::{

@@ -187,7 +187,8 @@ fn restore_backup_skips_fernet_key_when_key_file_is_external() {
     let external = root.join("secrets");
     std::fs::create_dir_all(&external).unwrap();
     let key_file = external.join("key.txt");
-    std::fs::write(&key_file, b"external").unwrap();
+    let valid_key = cashpilot_store_server::FernetKey::generate().unwrap();
+    std::fs::write(&key_file, valid_key.as_base64()).unwrap();
 
     let data_dir = setup("external");
     let out = Command::new(BIN)
@@ -430,6 +431,157 @@ fn r5_restore_skips_custom_named_key_copy() {
     assert_eq!(
         std::fs::read(data_dir.join("note.txt")).unwrap(),
         b"v3-note"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// CodeRabbit (#1451, round 6, security 4960642948): if `CASHPILOT_ENCRYPTION_KEY_FILE` points
+/// outside the data directory but cannot be read or does not contain a valid Fernet key,
+/// `restore-backup` must fail BEFORE staging rather than silently writing custom-named key copies
+/// from the snapshot back beside the database.
+#[test]
+fn r6_restore_refuses_unreadable_or_invalid_external_key_file_before_staging() {
+    let root = std::env::temp_dir().join(format!(
+        "cashpilot-server-r6-bad-extkey-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let data_dir = root.join("data");
+    let secrets_dir = root.join("secrets");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&secrets_dir).unwrap();
+
+    let key = cashpilot_store_server::FernetKey::generate()
+        .unwrap()
+        .as_base64()
+        .to_owned();
+    std::fs::write(data_dir.join("custom_key.txt"), &key).unwrap();
+    std::fs::write(data_dir.join("note.txt"), b"v3-note").unwrap();
+    let lock = cashpilot_store_server::MigrateLock::try_acquire(&data_dir).unwrap();
+    cashpilot_store_server::create_pre_upgrade_backup(
+        &cashpilot_store_server::BackupSpec::server(&data_dir, "pre-4.0.0"),
+        &lock,
+    )
+    .unwrap();
+    drop(lock);
+
+    std::fs::remove_file(data_dir.join("custom_key.txt")).unwrap();
+    std::fs::write(data_dir.join("note.txt"), b"v4-note").unwrap();
+
+    // 1. Missing external key file whose parent resolves outside data_dir.
+    let missing_key = secrets_dir.join("missing.key");
+    let out = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .env("CASHPILOT_ENCRYPTION_KEY_FILE", &missing_key)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success(),
+        "missing external key file must fail restore before staging"
+    );
+    assert!(
+        stderr.contains("CASHPILOT_ENCRYPTION_KEY_FILE"),
+        "stderr must mention CASHPILOT_ENCRYPTION_KEY_FILE: {stderr}"
+    );
+    assert!(
+        !data_dir.join("custom_key.txt").exists(),
+        "custom_key.txt must not be restored when external key file is missing"
+    );
+    assert_eq!(
+        std::fs::read(data_dir.join("note.txt")).unwrap(),
+        b"v4-note",
+        "live files must be untouched when restore refuses before staging"
+    );
+
+    // 2. Unparseable external key file.
+    let invalid_key = secrets_dir.join("invalid.key");
+    std::fs::write(&invalid_key, b"not-a-valid-fernet-key").unwrap();
+    let out2 = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .env("CASHPILOT_ENCRYPTION_KEY_FILE", &invalid_key)
+        .output()
+        .unwrap();
+    let stderr2 = String::from_utf8_lossy(&out2.stderr);
+    assert!(
+        !out2.status.success(),
+        "invalid external key file must fail restore before staging"
+    );
+    assert!(
+        stderr2.contains("valid Fernet key"),
+        "stderr must report invalid Fernet key: {stderr2}"
+    );
+    assert!(
+        !data_dir.join("custom_key.txt").exists(),
+        "custom_key.txt must not be restored when external key file is invalid"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Round 5 review N1: an invalid `CASHPILOT_ENCRYPTION_KEY` must not override a recorded
+/// `backups/.key_policy` and silently restore `.fernet_key` back into `/data`.
+#[test]
+fn r6_invalid_env_key_refuses_when_recorded_policy_exists() {
+    let root = std::env::temp_dir().join(format!(
+        "cashpilot-server-r6-bad-envkey-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let data_dir = root.join("data");
+    std::fs::create_dir_all(&data_dir).unwrap();
+
+    let key = cashpilot_store_server::FernetKey::generate()
+        .unwrap()
+        .as_base64()
+        .to_owned();
+    std::fs::write(data_dir.join(".fernet_key"), &key).unwrap();
+    std::fs::write(data_dir.join("note.txt"), b"v3-note").unwrap();
+    let lock = cashpilot_store_server::MigrateLock::try_acquire(&data_dir).unwrap();
+    cashpilot_store_server::create_pre_upgrade_backup(
+        &cashpilot_store_server::BackupSpec::server(&data_dir, "pre-4.0.0"),
+        &lock,
+    )
+    .unwrap();
+    drop(lock);
+
+    std::fs::remove_file(data_dir.join(".fernet_key")).unwrap();
+    std::fs::write(data_dir.join("note.txt"), b"v4-note").unwrap();
+    std::fs::write(
+        data_dir
+            .join("backups")
+            .join(cashpilot_store_server::KEY_POLICY_FILENAME),
+        b"environment-only\n",
+    )
+    .unwrap();
+
+    let out = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .env("CASHPILOT_ENCRYPTION_KEY", "garbage")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success(),
+        "invalid CASHPILOT_ENCRYPTION_KEY with recorded policy must refuse restore"
+    );
+    assert!(
+        stderr.contains("CASHPILOT_ENCRYPTION_KEY") && stderr.contains(".key_policy"),
+        "stderr must explain the conflict with recorded key policy: {stderr}"
+    );
+    assert!(
+        !data_dir.join(".fernet_key").exists(),
+        ".fernet_key must not be written back when invalid env key conflicts with recorded policy"
+    );
+    assert_eq!(
+        std::fs::read(data_dir.join("note.txt")).unwrap(),
+        b"v4-note",
+        "live files must stay untouched when restore refuses"
     );
     let _ = std::fs::remove_dir_all(&root);
 }

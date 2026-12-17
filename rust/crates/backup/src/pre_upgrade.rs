@@ -154,6 +154,13 @@ pub struct BackupSpec {
     /// When set, skip creating a fresh backup if the spec's SQLite database already exists
     /// at `PRAGMA user_version >= this value` (N7: pre-4.0.0 is taken only when DB < 23 or absent).
     pub skip_if_user_version_at_least: Option<i32>,
+    /// When true alongside `skip_if_user_version_at_least = Some(target)`, a live database at
+    /// `user_version == target` still takes a backup if no verified pre-upgrade (`< target`)
+    /// snapshot already exists (e.g. a schema-only v23 database that still holds plaintext
+    /// credentials). If a verified snapshot with `source_user_version < target` already exists
+    /// (e.g. retrying after schema 23 committed and credential conversion failed), that original
+    /// pre-upgrade snapshot is kept under `spec.label` instead of being archived and replaced.
+    pub allow_target_version_backup: bool,
     /// Optional source application version (e.g. `"3.7.0"` or `"2.3.0"`), stored separately
     /// from the numeric manifest format version [`BACKUP_MANIFEST_VERSION`].
     pub source_app_version: Option<String>,
@@ -202,10 +209,21 @@ impl BackupSpec {
     /// `upgrade --database <path>`, using its own backup label so it never touches the
     /// canonical server `pre-4.0.0` rollback snapshot or copies `cashpilot.db`.
     pub fn custom_database(data_dir: impl Into<PathBuf>, db_name: &str) -> Self {
+        Self::database_only(data_dir, db_name, custom_database_backup_label(db_name))
+    }
+
+    /// Single-file spec for one SQLite database (and its `-wal`/`-shm`/`-journal` via SQLite
+    /// backup), without capturing arbitrary sibling files in `data_dir`.
+    pub fn database_only(
+        data_dir: impl Into<PathBuf>,
+        db_name: &str,
+        label: impl Into<String>,
+    ) -> Self {
         Self {
             root: data_dir.into(),
-            label: custom_database_backup_label(db_name),
+            label: label.into(),
             skip_if_user_version_at_least: Some(23),
+            allow_target_version_backup: false,
             source_app_version: None,
             entries: vec![EntryKind::SqliteFile(db_name.into())],
         }
@@ -220,18 +238,13 @@ impl BackupSpec {
         label: impl Into<String>,
     ) -> Self {
         if db_name != "cashpilot.db" {
-            return Self {
-                root: data_dir.into(),
-                label: label.into(),
-                skip_if_user_version_at_least: Some(23),
-                source_app_version: None,
-                entries: vec![EntryKind::SqliteFile(db_name.into())],
-            };
+            return Self::database_only(data_dir, db_name, label);
         }
         Self {
             root: data_dir.into(),
             label: label.into(),
             skip_if_user_version_at_least: Some(23),
+            allow_target_version_backup: false,
             source_app_version: None,
             entries: vec![
                 EntryKind::SqliteFile(db_name.into()),
@@ -266,6 +279,7 @@ impl BackupSpec {
             root: data_dir.into(),
             label: label.into(),
             skip_if_user_version_at_least: None,
+            allow_target_version_backup: false,
             source_app_version: None,
             entries: vec![
                 EntryKind::SqliteFile(".node-accounts.db".into()),
@@ -662,22 +676,27 @@ fn set_unix_mode(path: &Path, mode: u32) -> io::Result<()> {
     Ok(())
 }
 
-/// Platform file identity (`(dev, ino)` on Unix).
+/// Platform file identity (`(dev, ino)` on Unix; `(volume_serial, file_index)` on Windows).
 ///
-/// Off Unix (including Windows), this is an empty struct and [`file_identity_no_follow`] always
-/// returns `None`, so identity-based checks (backup-dir root aliasing, restore parent-dir identity
-/// re-check before rename, and `claimed_ids` inode dedupe) are no-ops; Windows relies on the
-/// reparse-point checks alone (N7, carried to Desktop c2).
+/// Off Unix and Windows, this is an empty struct and [`file_identity_no_follow`] always returns
+/// `None`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct FileIdentity {
     #[cfg(unix)]
     dev: u64,
     #[cfg(unix)]
     ino: u64,
+    #[cfg(windows)]
+    volume_serial: u32,
+    #[cfg(windows)]
+    file_index_high: u32,
+    #[cfg(windows)]
+    file_index_low: u32,
 }
 
-/// Return the `(dev, ino)` identity of `path` without following symlinks on Unix, or `None` off
-/// Unix (where identity checks are no-ops and Windows relies on reparse-point checks alone).
+/// Return the filesystem identity of `path` without following symlinks (`(dev, ino)` on Unix,
+/// `(volume_serial, file_index)` via `GetFileInformationByHandle` on Windows), or `None` if the
+/// path cannot be inspected.
 fn file_identity_no_follow(path: &Path) -> Option<FileIdentity> {
     #[cfg(unix)]
     {
@@ -688,10 +707,72 @@ fn file_identity_no_follow(path: &Path) -> Option<FileIdentity> {
             ino: meta.ino(),
         })
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+
+        #[repr(C)]
+        struct FileTime {
+            low: u32,
+            high: u32,
+        }
+        #[repr(C)]
+        struct ByHandleFileInformation {
+            file_attributes: u32,
+            creation_time: FileTime,
+            last_access_time: FileTime,
+            last_write_time: FileTime,
+            volume_serial_number: u32,
+            file_size_high: u32,
+            file_size_low: u32,
+            number_of_links: u32,
+            file_index_high: u32,
+            file_index_low: u32,
+        }
+        unsafe extern "system" {
+            fn GetFileInformationByHandle(
+                h_file: *mut std::ffi::c_void,
+                lp_file_information: *mut ByHandleFileInformation,
+            ) -> i32;
+        }
+
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+
+        let file = fs::OpenOptions::new()
+            .access_mode(0)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)
+            .ok()?;
+        let mut info = std::mem::MaybeUninit::<ByHandleFileInformation>::zeroed();
+        // SAFETY: `file` is a valid open handle and `info` points to aligned, writable storage
+        // matching Win32 `BY_HANDLE_FILE_INFORMATION`.
+        let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle(), info.as_mut_ptr()) };
+        if ok == 0 {
+            return None;
+        }
+        // SAFETY: `GetFileInformationByHandle` succeeded (returned non-zero).
+        let info = unsafe { info.assume_init() };
+        Some(FileIdentity {
+            volume_serial: info.volume_serial_number,
+            file_index_high: info.file_index_high,
+            file_index_low: info.file_index_low,
+        })
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = path;
         None
+    }
+}
+
+/// True when `a` and `b` both exist (without following symlinks) and refer to the same
+/// filesystem object (same `(dev, ino)` on Unix, or same volume serial and file index on Windows).
+pub fn same_file_identity(a: &Path, b: &Path) -> bool {
+    match (file_identity_no_follow(a), file_identity_no_follow(b)) {
+        (Some(id_a), Some(id_b)) => id_a == id_b,
+        _ => false,
     }
 }
 
@@ -1242,10 +1323,11 @@ fn create_pre_upgrade_backup_inner(
     let (source_db_present, source_user_version) = inspect_source_sqlite_version(spec)?;
 
     // F1: When the live DB is already at or above the target schema version, skip inspecting
-    // or creating the old pre-upgrade snapshot so a pruned/damaged snapshot never bricks startup.
+    // or creating the old pre-upgrade snapshot so a pruned/damaged snapshot never bricks startup
+    // (unless `allow_target_version_backup` is set for a target-version DB with pending work).
     if let (Some(min_ver), Some(actual_ver)) =
         (spec.skip_if_user_version_at_least, source_user_version)
-        && actual_ver >= min_ver
+        && (actual_ver > min_ver || (actual_ver == min_ver && !spec.allow_target_version_backup))
     {
         return Ok(BackupOutcome::SkippedUpToDate {
             user_version: actual_ver,
@@ -1291,6 +1373,20 @@ fn create_pre_upgrade_backup_inner(
                 "existing backup manifest '{}' is empty and cannot protect an existing database; delete the empty backups/{} folder and retry",
                 spec.label, spec.label
             )));
+        }
+        // Round 6 (Arch Minor a): When retrying a failed upgrade after the target schema version
+        // already committed (e.g. schema 23 committed, credential conversion failed, so live DB
+        // is at `>= min_ver` with pending plaintext), keep the original verified pre-upgrade
+        // (`< min_ver`) snapshot under `spec.label` instead of archiving it and replacing
+        // `pre-4.0.0` with the schema-23 intermediate state.
+        if let (Some(min_ver), Some(live_ver), Some(snap_ver)) = (
+            spec.skip_if_user_version_at_least,
+            source_user_version,
+            existing_manifest.source_user_version,
+        ) && live_ver >= min_ver
+            && snap_ver < min_ver
+        {
+            return Ok(BackupOutcome::AlreadyExists);
         }
         // N4: If a pre-upgrade live DB differs from the existing snapshot (e.g. after a
         // rollback followed by new 3.x writes), preserve the old snapshot under a new label
@@ -1886,12 +1982,12 @@ fn restore_backup_inner(
     // Validate any live files to remove because the snapshot omits them (e.g. 4.0 worker
     // identity files when restoring a snapshot that did not have them) BEFORE staging or
     // touching anything on disk. Refuse symlinks/non-regular files using the same safety checks.
+    // Match manifest entries by exact name or filesystem identity (not ASCII case folding), so
+    // distinct files like `.WORKER_KEY` and `.worker_key` on case-sensitive filesystems are not
+    // conflated while genuine aliases on case-insensitive filesystems are preserved.
     let mut omitted_to_remove: Vec<(PathBuf, bool)> = Vec::new();
     for &rel_key in remove_omitted {
-        if manifest
-            .files
-            .keys()
-            .any(|k| k.eq_ignore_ascii_case(rel_key))
+        if manifest_covers_omitted_key(root, &manifest.files, rel_key)
             || is_live_docker_record(rel_key)
         {
             continue;
@@ -2033,9 +2129,21 @@ fn restore_backup_inner(
             synced_dirs.insert(parent.to_path_buf());
         }
     }
+    // Collect the filesystem identities of every manifest entry now in place (restored or kept
+    // live) so that on case-insensitive filesystems a newly restored case-variant entry (e.g.
+    // `.WORKER_KEY`) is never deleted by an omitted-identity removal (e.g. `.worker_key`), while
+    // distinct files on case-sensitive filesystems are still removed.
+    let manifest_dest_ids: BTreeSet<FileIdentity> = manifest
+        .files
+        .keys()
+        .filter_map(|k| file_identity_no_follow(&root.join(k)))
+        .collect();
     // Remove omitted live identity files (and any SQLite sidecars) so the restored state matches
     // the snapshot's identity file set rather than keeping 4.0-created files.
     for (dest, is_sqlite) in &omitted_to_remove {
+        if file_identity_no_follow(dest).is_some_and(|id| manifest_dest_ids.contains(&id)) {
+            continue;
+        }
         if *is_sqlite {
             for suffix in ["-wal", "-shm", "-journal"] {
                 remove_sidecar_strict(&path_with_suffix(dest, suffix))?;
@@ -2058,6 +2166,19 @@ fn restore_backup_inner(
         manifest,
         kept_live,
     })
+}
+
+/// True when `rel_key` is already represented in `manifest_files` by exact key or by pointing
+/// to the same existing filesystem object under `root` (never by ASCII case folding alone).
+fn manifest_covers_omitted_key(
+    root: &Path,
+    manifest_files: &BTreeMap<String, String>,
+    rel_key: &str,
+) -> bool {
+    manifest_files.contains_key(rel_key)
+        || manifest_files
+            .keys()
+            .any(|k| same_file_identity(&root.join(rel_key), &root.join(k)))
 }
 
 fn remove_sidecar_strict(path: &Path) -> io::Result<()> {
@@ -2570,6 +2691,7 @@ mod tests {
                 EntryKind::PlainFile("config.json".to_owned()),
             ],
             skip_if_user_version_at_least: None,
+            allow_target_version_backup: false,
             source_app_version: Some("2.3.0".to_owned()),
         };
 
@@ -4109,5 +4231,73 @@ mod tests {
             matches!(err, PreUpgradeError::CorruptBackup(_)),
             "backup against retargeted symlink must be refused, got {err:?}"
         );
+    }
+
+    /// CodeRabbit (#1451, round 6, 4960642959): omitted worker identity removal must use
+    /// filesystem identity rather than ASCII case folding. On case-sensitive filesystems, a
+    /// snapshot holding `.WORKER_KEY` (and no `.worker_key`) must still remove a 4.0-created
+    /// `.worker_key`; on case-insensitive filesystems, the restored `.WORKER_KEY` alias must not
+    /// be deleted.
+    #[test]
+    fn r6_omitted_identity_removal_respects_file_identity() {
+        let dir = tempfile::tempdir().unwrap();
+        let probe_lo = dir.path().join(".cp_case_probe");
+        let probe_hi = dir.path().join(".CP_CASE_PROBE");
+        fs::write(&probe_lo, b"p").unwrap();
+        let case_insensitive = same_file_identity(&probe_lo, &probe_hi);
+        let _ = fs::remove_file(&probe_lo);
+
+        // Verify `same_file_identity` distinguishes two different files and equates hard links.
+        let file_a = dir.path().join("file_a");
+        let file_b = dir.path().join("file_b");
+        let file_a_link = dir.path().join("file_a_link");
+        fs::write(&file_a, b"a").unwrap();
+        fs::write(&file_b, b"b").unwrap();
+        fs::hard_link(&file_a, &file_a_link).unwrap();
+        assert!(same_file_identity(&file_a, &file_a));
+        assert!(same_file_identity(&file_a, &file_a_link));
+        assert!(!same_file_identity(&file_a, &file_b));
+        let _ = fs::remove_file(&file_a);
+        let _ = fs::remove_file(&file_b);
+        let _ = fs::remove_file(&file_a_link);
+
+        // Distinct-case key must not be treated as covered by ASCII case folding alone when
+        // no alias exists on disk.
+        let mut only_upper = BTreeMap::new();
+        only_upper.insert(".WORKER_KEY".to_owned(), "0".repeat(64));
+        assert!(
+            !manifest_covers_omitted_key(dir.path(), &only_upper, ".worker_key"),
+            "case-folded key without an existing filesystem alias must not suppress removal"
+        );
+
+        // Snapshot contains `.WORKER_KEY` only (no `.worker_key`).
+        let backup_root = dir.path().join("worker");
+        fs::create_dir_all(&backup_root).unwrap();
+        fs::write(backup_root.join(".WORKER_KEY"), b"upper-payload").unwrap();
+        {
+            let lock = MigrateLock::try_acquire(&backup_root).unwrap();
+            create_pre_upgrade_backup(
+                &BackupSpec::worker(&backup_root, PRE_4_0_BACKUP_NAME),
+                &lock,
+            )
+            .unwrap();
+        }
+        // Remove `.WORKER_KEY` and simulate 4.0 creating `.worker_key`.
+        fs::remove_file(backup_root.join(".WORKER_KEY")).unwrap();
+        fs::write(backup_root.join(".worker_key"), b"v4-enrolled-key").unwrap();
+
+        restore_worker_backup(&backup_root, PRE_4_0_BACKUP_NAME).unwrap();
+
+        assert_eq!(
+            fs::read(backup_root.join(".WORKER_KEY")).unwrap(),
+            b"upper-payload",
+            "restored .WORKER_KEY must be present with snapshot contents"
+        );
+        if !case_insensitive {
+            assert!(
+                !backup_root.join(".worker_key").exists(),
+                "on a case-sensitive filesystem, distinct 4.0 .worker_key must be removed"
+            );
+        }
     }
 }

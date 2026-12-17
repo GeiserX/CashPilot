@@ -1379,6 +1379,7 @@ fn a23_p1_5_backup_rejects_reserved_manifest_backslash_and_case_collisions() {
             "manifest.json".to_owned(),
         )],
         skip_if_user_version_at_least: None,
+        allow_target_version_backup: false,
         source_app_version: None,
     };
     let err1 = create_pre_upgrade_backup(&explicit_manifest_spec, &lock1).unwrap_err();
@@ -1417,6 +1418,7 @@ fn a23_p1_5_backup_rejects_reserved_manifest_backslash_and_case_collisions() {
                 "bad\\name".to_owned(),
             )],
             skip_if_user_version_at_least: None,
+            allow_target_version_backup: false,
             source_app_version: None,
         };
         let err2 = create_pre_upgrade_backup(&explicit_backslash_spec, &lock2).unwrap_err();
@@ -1658,6 +1660,7 @@ fn a23_p1_10_unrelated_restore_never_clears_interrupted_restore_marker() {
                     "note.txt".to_owned(),
                 )],
                 skip_if_user_version_at_least: None,
+                allow_target_version_backup: false,
                 source_app_version: None,
             },
             &lock,
@@ -2565,7 +2568,13 @@ fn major1_restart_loop_after_post_backup_refusal_keeps_single_snapshot() {
 
     let mut names: Vec<String> = fs::read_dir(dir.path().join("backups"))
         .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter_map(|e| {
+            let e = e.unwrap();
+            e.file_type()
+                .ok()
+                .filter(|t| t.is_dir())
+                .map(|_| e.file_name().to_string_lossy().into_owned())
+        })
         .collect();
     names.sort();
     assert_eq!(
@@ -2610,7 +2619,13 @@ fn minor1_restore_then_refused_retries_keep_single_snapshot() {
     let names = || {
         let mut names: Vec<String> = fs::read_dir(dir.path().join("backups"))
             .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter_map(|e| {
+                let e = e.unwrap();
+                e.file_type()
+                    .ok()
+                    .filter(|t| t.is_dir())
+                    .map(|_| e.file_name().to_string_lossy().into_owned())
+            })
             .collect();
         names.sort();
         names
@@ -3143,5 +3158,312 @@ fn r5_table_free_snapshot_is_archived_when_live_db_has_3x_data() {
     assert!(
         matches!(err, StoreError::Backup(BackupError::CorruptBackup(_))),
         "nonempty unrelated snapshot must still be refused as CorruptBackup, got {err:?}"
+    );
+}
+
+/// CodeRabbit (#1451, round 6, Arch Minor a): retrying a failed upgrade after schema 23 already
+/// committed (with pending plaintext credentials) must keep the original verified 3.x `pre-4.0.0`
+/// snapshot instead of archiving it and replacing `pre-4.0.0` with the schema-23 middle state.
+#[test]
+fn r6_retry_after_failed_conversion_keeps_original_pre_4_0_0_snapshot() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+    // Block `enc:%` updates so schema 23 commits and credential conversion fails.
+    Connection::open(&db)
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER r6_block_enc BEFORE UPDATE ON config
+             WHEN NEW.value LIKE 'enc:%' BEGIN SELECT RAISE(ABORT, 'conversion blocked'); END;",
+        )
+        .unwrap();
+
+    let key = fixture_key();
+    let first_err = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(key),
+            ..Default::default()
+        },
+    )
+    .expect_err("first open must fail during credential conversion");
+    let _ = first_err;
+
+    let pre_dir = dir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
+    let manifest_before: serde_json::Value =
+        serde_json::from_slice(&fs::read(pre_dir.join(MANIFEST_FILENAME)).unwrap()).unwrap();
+    assert_eq!(manifest_before["source_user_version"], 22);
+
+    // Schema 23 committed, plaintext still pending. Drop the trigger and retry.
+    Connection::open(&db)
+        .unwrap()
+        .execute_batch("DROP TRIGGER r6_block_enc;")
+        .unwrap();
+
+    let (_store, report) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(key),
+            ..Default::default()
+        },
+    )
+    .expect("retry after dropping trigger must succeed");
+    assert!(
+        matches!(report.backup, BackupOutcome::AlreadyExists),
+        "retry must reuse the original 3.x pre-4.0.0 snapshot, got {:?}",
+        report.backup
+    );
+
+    let manifest_after: serde_json::Value =
+        serde_json::from_slice(&fs::read(pre_dir.join(MANIFEST_FILENAME)).unwrap()).unwrap();
+    assert_eq!(
+        manifest_after["source_user_version"], 22,
+        "pre-4.0.0 must still name the original v22 3.x snapshot, not the schema-23 middle state"
+    );
+    assert!(
+        !dir.path()
+            .join("backups")
+            .join(format!("{PRE_4_0_BACKUP_NAME}-1"))
+            .exists(),
+        "original pre-4.0.0 snapshot must not be moved to a numbered archive"
+    );
+}
+
+/// CodeRabbit (#1451, round 6, Arch Minor b): file-mode `upgrade --database` must scope its
+/// backup strictly to the selected database (and its SQLite sidecars), never capturing or
+/// restoring unrelated sibling files even when the basename is `cashpilot.db`.
+#[test]
+fn r6_file_mode_upgrade_does_not_capture_sibling_files() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+    let sibling = dir.path().join("sibling_secret.txt");
+    fs::write(&sibling, b"do-not-capture-me").unwrap();
+
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-store-server"))
+        .args(["upgrade", "--database", db.to_str().unwrap()])
+        .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
+        .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+        .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
+        .output()
+        .expect("run cashpilot-store-server");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "upgrade --database failed: {stderr}");
+
+    let pre_dir = dir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(pre_dir.join(MANIFEST_FILENAME)).unwrap()).unwrap();
+    let files = manifest["files"].as_object().unwrap();
+    assert!(
+        files.contains_key(SERVER_DB_FILENAME),
+        "backup must contain cashpilot.db"
+    );
+    assert!(
+        !files.contains_key("sibling_secret.txt"),
+        "file-mode upgrade --database must not capture sibling files: {files:?}"
+    );
+    assert!(
+        !pre_dir.join("sibling_secret.txt").exists(),
+        "sibling file must not be copied into backups/pre-4.0.0"
+    );
+
+    // Restoring `pre-4.0.0` rolls back cashpilot.db while leaving modified sibling files alone.
+    fs::write(&sibling, b"modified-after-upgrade").unwrap();
+    restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap();
+    assert_eq!(fs::read(&sibling).unwrap(), b"modified-after-upgrade");
+}
+
+/// CodeRabbit (#1451, round 6, 4960642980): `upgrade --database` must classify the canonical
+/// `cashpilot.db` by filesystem identity (not filename spelling), so aliases resolving to the
+/// same file use `pre-4.0.0` while distinct files use `pre-4.0.0-db-*` and print their label.
+#[test]
+fn r6_upgrade_database_classifies_canonical_by_file_identity() {
+    let dir = tempdir().unwrap();
+    let canonical = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &canonical).unwrap();
+    let alias = dir.path().join("ALIAS_CASHPILOT.DB");
+    fs::hard_link(&canonical, &alias).unwrap();
+
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-store-server"))
+        .args(["upgrade", "--database", alias.to_str().unwrap()])
+        .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
+        .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+        .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
+        .output()
+        .expect("run cashpilot-store-server");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "alias upgrade failed: {stderr}");
+
+    assert!(
+        dir.path()
+            .join("backups")
+            .join(PRE_4_0_BACKUP_NAME)
+            .join(MANIFEST_FILENAME)
+            .is_file(),
+        "alias with same file identity as cashpilot.db must use standard pre-4.0.0 label"
+    );
+    let custom_label = cashpilot_store_server::custom_database_backup_label("ALIAS_CASHPILOT.DB");
+    assert!(
+        !dir.path().join("backups").join(&custom_label).exists(),
+        "alias must not create a custom backup label {custom_label}"
+    );
+
+    // Control: a distinct database file uses a custom label and prints it on stdout.
+    let other = dir.path().join("other.db");
+    fs::copy(fixture_path("server_v22_main.db"), &other).unwrap();
+    let out2 = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-store-server"))
+        .args(["upgrade", "--database", other.to_str().unwrap()])
+        .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
+        .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+        .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
+        .output()
+        .expect("run cashpilot-store-server");
+    let stdout2 = String::from_utf8_lossy(&out2.stdout);
+    let stderr2 = String::from_utf8_lossy(&out2.stderr);
+    assert!(out2.status.success(), "other.db upgrade failed: {stderr2}");
+    let other_label = cashpilot_store_server::custom_database_backup_label("other.db");
+    assert!(
+        stdout2.contains(&other_label),
+        "custom DB upgrade must print its backup label '{other_label}', got: {stdout2}"
+    );
+}
+
+/// CodeRabbit (#1451, round 6, 4960642969 + N3): `sync_recorded_key_policy` must surface I/O
+/// errors when persisting or clearing `backups/.key_policy`, and `remove_data_folder_key` must
+/// persist the policy BEFORE unlinking `.fernet_key` so a read-only `backups/` directory leaves
+/// `.fernet_key` intact and retryable.
+#[cfg(unix)]
+#[test]
+fn r6_key_policy_sync_error_propagates_and_preserves_live_key() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempdir().unwrap();
+    let backups_dir = dir.path().join("backups");
+    fs::create_dir_all(&backups_dir).unwrap();
+    let ext_dir = tempdir().unwrap();
+    let ext_key = ext_dir.path().join("ext.key");
+    let key = fixture_key();
+    fs::write(&ext_key, key).unwrap();
+    fs::write(
+        dir.path().join(cashpilot_store_server::FERNET_KEY_FILENAME),
+        key,
+    )
+    .unwrap();
+
+    let resolved = cashpilot_store_server::resolve_fernet_key_for_db(
+        dir.path(),
+        &dir.path().join(SERVER_DB_FILENAME),
+        Some(&ext_key),
+        None,
+        false,
+        false,
+    )
+    .unwrap();
+
+    // Make `backups/` read-only so writing `.key_policy` fails.
+    fs::set_permissions(&backups_dir, fs::Permissions::from_mode(0o500)).unwrap();
+    let err = cashpilot_store_server::remove_data_folder_key(&resolved)
+        .expect_err("remove_data_folder_key must fail when backups/ is read-only");
+    assert!(
+        matches!(
+            err,
+            cashpilot_store_server::FernetError::KeyPolicySyncFailed { .. }
+        ),
+        "expected KeyPolicySyncFailed, got {err:?}"
+    );
+    assert!(
+        dir.path()
+            .join(cashpilot_store_server::FERNET_KEY_FILENAME)
+            .exists(),
+        ".fernet_key must remain intact when policy persistence fails so removal can be retried"
+    );
+
+    // Restore write permission and retry: removal succeeds and policy is recorded.
+    fs::set_permissions(&backups_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    cashpilot_store_server::remove_data_folder_key(&resolved)
+        .expect("retry after restoring backups/ permissions must succeed");
+    assert!(
+        !dir.path()
+            .join(cashpilot_store_server::FERNET_KEY_FILENAME)
+            .exists()
+    );
+    assert_eq!(
+        cashpilot_store_server::read_recorded_key_policy(dir.path()),
+        Some(cashpilot_store_server::RecordedKeyPolicy::ExternalFile)
+    );
+
+    // Also verify clearing a stale `.key_policy` surfaces errors when `backups/` is read-only.
+    fs::write(
+        dir.path().join(cashpilot_store_server::FERNET_KEY_FILENAME),
+        key,
+    )
+    .unwrap();
+    fs::set_permissions(&backups_dir, fs::Permissions::from_mode(0o500)).unwrap();
+    let clear_err = cashpilot_store_server::sync_recorded_key_policy(dir.path(), &resolved)
+        .expect_err("clearing stale .key_policy must fail when backups/ is read-only");
+    fs::set_permissions(&backups_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(
+        matches!(
+            clear_err,
+            cashpilot_store_server::FernetError::KeyPolicySyncFailed { .. }
+        ),
+        "expected KeyPolicySyncFailed on clear, got {clear_err:?}"
+    );
+}
+
+/// CodeRabbit (#1451, round 6, Carried 1): `backups/.key_policy` must be persisted BEFORE
+/// fallible schema upgrade or credential conversion in both `ServerStore::open` and canonical
+/// `upgrade --database`, so an offline restore after a mid-upgrade failure still preserves key
+/// separation.
+#[test]
+fn r6_key_policy_recorded_before_fallible_upgrade_work() {
+    // 1. Guarded open fails during credential conversion; `.key_policy` is already recorded.
+    let dir_open = tempdir().unwrap();
+    let db_open = dir_open.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_open).unwrap();
+    Connection::open(&db_open)
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER r6_block_enc BEFORE UPDATE ON config
+             WHEN NEW.value LIKE 'enc:%' BEGIN SELECT RAISE(ABORT, 'conversion blocked'); END;",
+        )
+        .unwrap();
+    let _ = ServerStore::open(
+        dir_open.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .expect_err("conversion must fail");
+    assert_eq!(
+        cashpilot_store_server::read_recorded_key_policy(dir_open.path()),
+        Some(cashpilot_store_server::RecordedKeyPolicy::EnvironmentOnly),
+        "guarded open must record .key_policy before fallible upgrade/conversion work"
+    );
+
+    // 2. Canonical `upgrade --database` CLI also records `.key_policy` before conversion.
+    let dir_cli = tempdir().unwrap();
+    let db_cli = dir_cli.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db_cli).unwrap();
+    Connection::open(&db_cli)
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER r6_block_enc BEFORE UPDATE ON config
+             WHEN NEW.value LIKE 'enc:%' BEGIN SELECT RAISE(ABORT, 'conversion blocked'); END;",
+        )
+        .unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-store-server"))
+        .args(["upgrade", "--database", db_cli.to_str().unwrap()])
+        .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
+        .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+        .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
+        .output()
+        .expect("run cashpilot-store-server");
+    assert!(!out.status.success(), "conversion must fail");
+    assert_eq!(
+        cashpilot_store_server::read_recorded_key_policy(dir_cli.path()),
+        Some(cashpilot_store_server::RecordedKeyPolicy::EnvironmentOnly),
+        "canonical upgrade --database must record .key_policy before fallible conversion"
     );
 }
