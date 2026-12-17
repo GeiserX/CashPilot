@@ -113,6 +113,16 @@ impl Store {
         expected.validate(conn)
     }
 
+    /// For an already-migrated install (the takeover `Done` path): like
+    /// `validate_accounts_readonly`, but every Desktop table must exist, and a known
+    /// table may also carry plain columns appended by `ALTER TABLE ... ADD COLUMN`.
+    /// Any other change to a table's definition, unknown objects, and non-zero
+    /// `application_id`/`user_version` are refused.
+    pub fn validate_accounts_readonly_allowing_additive_columns(conn: &Connection) -> Result<()> {
+        let expected = schema::Reference::new(Layout::Accounts)?;
+        expected.validate_allowing_additive_columns(conn)
+    }
+
     /// Whether this handle opened with the account schema installed.
     pub fn has_accounts(&self) -> bool {
         matches!(self.layout, Layout::Accounts)

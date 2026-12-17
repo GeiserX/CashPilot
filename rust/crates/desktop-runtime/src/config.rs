@@ -10,7 +10,7 @@ use cashpilot_config::{Redacted, Shown};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const CONFIG_FILE: &str = "config.json";
@@ -34,10 +34,24 @@ pub const LEGACY_1X_FILES: &[&str] = &[
 pub fn env_map_from(
     vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
 ) -> Result<BTreeMap<String, String>, String> {
+    env_map_from_for_cli(vars, None)
+}
+
+/// Like [`env_map_from`], but when an explicit `--data-dir` CLI path is supplied,
+/// excludes the superseded `CASHPILOT_DESKTOP_DATA_DIR` variable from Unicode
+/// validation so `--data-dir` can rescue a shell with an undecodable override.
+pub fn env_map_from_for_cli(
+    vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+    cli_data_dir: Option<&Path>,
+) -> Result<BTreeMap<String, String>, String> {
     const PATH_VARS: [&str; 4] = ["HOME", "APPDATA", "XDG_DATA_HOME", "USERPROFILE"];
+    let skip_data_dir_env = cli_data_dir.is_some_and(|d| !d.to_string_lossy().trim().is_empty());
     let mut map = BTreeMap::new();
     for (key, value) in vars {
         let Ok(key) = key.into_string() else { continue };
+        if skip_data_dir_env && key == crate::paths::DATA_DIR_ENV {
+            continue;
+        }
         match value.into_string() {
             Ok(value) => {
                 map.insert(key, value);
@@ -56,6 +70,13 @@ pub fn env_map_from(
 /// [`env_map_from`] over the current process environment.
 pub fn current_env_map() -> Result<BTreeMap<String, String>, String> {
     env_map_from(std::env::vars_os())
+}
+
+/// [`env_map_from_for_cli`] over the current process environment.
+pub fn current_env_map_for_cli(
+    cli_data_dir: Option<&Path>,
+) -> Result<BTreeMap<String, String>, String> {
+    env_map_from_for_cli(std::env::vars_os(), cli_data_dir)
 }
 
 pub const ENV_PROXIED_ONLY: &str = "CASHPILOT_PROXIED_ONLY";
@@ -368,7 +389,7 @@ pub fn read_pairing(
             // folder's fallback, as Go's ReadPairingCredential does, and keep the
             // redacted error only when the fallback has no matching credential.
             Err(_) => Some(
-                matching_fallback_credential(app_dir, fallback, &pairing.revision)
+                matching_fallback_credential(app_dir, fallback, &pairing.revision)?
                     .ok_or_else(|| "invalid pairing credential JSON".to_owned())?,
             ),
             Ok(_) => {
@@ -376,7 +397,8 @@ pub fn read_pairing(
                 // another data folder's). The publisher may have committed this
                 // revision to this folder's fallback file while the keychain was down,
                 // so the credential is the one whose revision matches, in either store.
-                matching_fallback_credential(app_dir, fallback, &pairing.revision)
+                // An unreadable or malformed fallback is an error, never absence.
+                matching_fallback_credential(app_dir, fallback, &pairing.revision)?
             }
         },
         None => None,
@@ -385,14 +407,35 @@ pub fn read_pairing(
 }
 
 /// This folder's fallback pairing credential, when it reads and carries `revision`.
+/// Distinguishes a genuinely missing fallback (`Ok(None)`) from an unreadable or
+/// malformed fallback (`Err`).
 fn matching_fallback_credential(
     app_dir: &Path,
     fallback: &str,
     revision: &str,
-) -> Option<PairingCredential> {
-    let raw = cashpilot_config::secrets::read_key_file(&app_dir.join(fallback)).ok()?;
-    let parsed: PairingCredential = serde_json::from_str(raw.trim()).ok()?;
-    (parsed.revision == revision).then_some(parsed)
+) -> Result<Option<PairingCredential>, String> {
+    let raw = match cashpilot_config::secrets::read_key_file(&app_dir.join(fallback)) {
+        Ok(raw) => raw,
+        Err(cashpilot_config::secrets::FileError::Io(std::io::ErrorKind::NotFound)) => {
+            return Ok(None);
+        }
+        Err(cashpilot_config::secrets::FileError::NotRegular) => {
+            return Err(format!("failed to read {fallback}: not a regular file"));
+        }
+        Err(cashpilot_config::secrets::FileError::TooLarge) => {
+            return Err(format!("failed to read {fallback}: exceeds 64 KiB limit"));
+        }
+        Err(cashpilot_config::secrets::FileError::Io(kind)) => {
+            return Err(format!("failed to read {fallback}: {kind}"));
+        }
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let parsed: PairingCredential = serde_json::from_str(trimmed)
+        .map_err(|_| format!("invalid pairing credential JSON in {fallback}"))?;
+    Ok((parsed.revision == revision).then_some(parsed))
 }
 
 /// Detect whether `app_dir` looks like a Desktop 1.x install (D5, matrix row 27).
@@ -568,11 +611,7 @@ pub fn load_config(app_dir: &Path) -> Result<(DesktopConfig, bool), String> {
 pub fn save_config(app_dir: &Path, cfg: &DesktopConfig) -> Result<(), String> {
     fs::create_dir_all(app_dir).map_err(|e| format!("failed to create app dir: {e}"))?;
     let lock_path = app_dir.join(CONFIG_LOCK_FILE);
-    let lock_file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
+    let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("failed to open config.json.lock: {e}"))?;
     lock_file
         .lock()

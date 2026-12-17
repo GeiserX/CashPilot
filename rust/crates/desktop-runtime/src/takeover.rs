@@ -31,13 +31,13 @@ use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
 #[cfg(any(test, feature = "fault-injection"))]
 use crate::upgrade::FaultPoint;
 use crate::upgrade::{
-    BackupState, MigrationParams, inspect_pre_300_backup, open_db_readonly_without_sidecars,
-    run_migration_locked,
+    BackupState, MigrationParams, check_db_compatible_no_copy, inspect_pre_300_backup,
+    open_db_readonly_without_sidecars, run_migration_locked,
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions, TryLockError};
+use std::fs::{self, TryLockError};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -160,6 +160,17 @@ pub struct ProcIdentity {
     pub exe_path: String,
     pub start_time_ms: i64,
     pub role: ObservedProcessRole,
+    /// True when the process's OS command line (`argv`) was actually read.
+    pub argv_known: bool,
+    /// Explicit `--data-dir` / `-data-dir` binding parsed from the process's `argv`, if any.
+    pub data_dir: Option<String>,
+    /// True when the process's OS environment (`envp`) was read in full, so `env_vars`
+    /// is authoritative.
+    pub env_known: bool,
+    /// The folder-locating variables (`CASHPILOT_DESKTOP_DATA_DIR`, `HOME`,
+    /// `XDG_DATA_HOME`, `APPDATA`, `USERPROFILE`) from the process's own OS environment,
+    /// verbatim. Read only when `env_known` is true.
+    pub env_vars: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -233,6 +244,13 @@ pub trait HelperRegistrar: Send + Sync {
     /// arguments keep the default.
     fn registered_args_match(&self, _args: &[String]) -> Result<bool, String> {
         Ok(true)
+    }
+
+    /// Return `CASHPILOT_DESKTOP_DATA_DIR` set in the registration's environment
+    /// (macOS LaunchAgent `<key>EnvironmentVariables</key>` or Linux systemd `Environment=`),
+    /// or `Ok(None)` when absent or not applicable.
+    fn registered_env_data_dir(&self) -> Result<Option<String>, String> {
+        Ok(None)
     }
 
     /// Take the launch authority when no registration is on disk. On macOS launchd can
@@ -461,6 +479,7 @@ pub fn record_current_process_at_startup(app_dir: &Path) -> Result<(), String> {
         own_exe.as_deref(),
         TargetOs::current(),
         &procs,
+        false,
     )
 }
 
@@ -479,6 +498,7 @@ pub fn record_self_process(ctx: &TakeoverContext<'_>) -> Result<(), String> {
         Some(ctx.own_exe),
         ctx.os,
         ctx.processes,
+        true,
     )
 }
 
@@ -489,16 +509,21 @@ fn record_process_entry(
     own_exe: Option<&str>,
     os: TargetOs,
     processes: &dyn ProcessTable,
+    create_app_dir: bool,
 ) -> Result<(), String> {
     let run_dir = app_dir.join(TAKEOVER_RUN_DIR);
-    fs::create_dir_all(&run_dir)
-        .map_err(|e| format!("failed to create {}: {e}", run_dir.display()))?;
+    if create_app_dir {
+        fs::create_dir_all(&run_dir)
+            .map_err(|e| format!("failed to create {}: {e}", run_dir.display()))?;
+    } else {
+        match fs::create_dir(&run_dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("failed to create {}: {e}", run_dir.display())),
+        }
+    }
 
-    let lock_file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(run_dir.join(PROCESSES_3X_LOCK))
+    let lock_file = crate::crypto::open_regular_lock_file(&run_dir.join(PROCESSES_3X_LOCK), true)
         .map_err(|e| format!("failed to open 3x-processes lock: {e}"))?;
     lock_file
         .lock()
@@ -567,7 +592,7 @@ fn read_recorded_3x_list(app_dir: &Path) -> Result<RecordedProcessList, String> 
 }
 
 fn read_recorded_3x_list_unlocked(list_path: &Path) -> Result<RecordedProcessList, String> {
-    match fs::read_to_string(list_path) {
+    match crate::crypto::read_regular_file_nonblocking(list_path) {
         Ok(raw) => serde_json::from_str::<RecordedProcessList>(&raw)
             .map_err(|e| format!("corrupt {}: {e}", list_path.display())),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(RecordedProcessList::default()),
@@ -739,6 +764,10 @@ fn read_existing_client_id(app_dir: &Path) -> Result<Option<String>, String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum DoneGenerationCheck {
     Matches,
+    /// Matches, and a newly-present DB on `fresh_install` or a legacy record without
+    /// `generation` was validated once; persist the updated generation under lock so
+    /// subsequent launches do not stage another database snapshot.
+    MatchesRefreshGeneration,
     Changed,
     /// Demoted only by a 2.x helper registration, `helper-version`, or live daemon signal
     /// after a `fresh_install` Done record (R5-1 defence in depth).
@@ -914,6 +943,7 @@ fn check_done_record_generation(
     if let Some(generation) = &rec.generation {
         if generation.fresh_install {
             let legacy_present = has_legacy_install(ctx.app_dir);
+            let mut needs_refresh = false;
             if legacy_present {
                 // If a legacy DB/config appeared after fresh_install without a matching 3.0
                 // .client_id, or if an incompatible DB was dropped in, re-run preflight/migration.
@@ -925,7 +955,7 @@ fn check_done_record_generation(
                 {
                     return DoneGenerationCheck::Changed;
                 }
-                if db_exists {
+                if db_exists && !generation.db_present {
                     let guard = match open_db_readonly_without_sidecars(&db_path) {
                         Ok(g) => g,
                         Err(e) => {
@@ -936,7 +966,9 @@ fn check_done_record_generation(
                         }
                     };
                     match Store::validate_accounts_readonly(guard.connection()) {
-                        Ok(()) => {}
+                        Ok(()) => {
+                            needs_refresh = true;
+                        }
                         Err(cashpilot_store_desktop::Error::Unsupported(_)) => {
                             return DoneGenerationCheck::Changed;
                         }
@@ -947,9 +979,24 @@ fn check_done_record_generation(
                             ));
                         }
                     }
+                } else if db_exists {
+                    // Cheap zero-copy read-only check so an incompatible database swapped
+                    // in after the first recorded launch is still caught without snapshotting.
+                    match check_db_compatible_no_copy(&db_path, true) {
+                        Ok(true) => {}
+                        Ok(false) => return DoneGenerationCheck::Changed,
+                        Err(e) => return DoneGenerationCheck::Unknown(e),
+                    }
+                } else if generation.db_present {
+                    return DoneGenerationCheck::Changed;
                 }
             }
-            return check_fresh_install_2x_helper_or_daemon(ctx, legacy_present);
+            return match check_fresh_install_2x_helper_or_daemon(ctx, legacy_present) {
+                DoneGenerationCheck::Matches if needs_refresh => {
+                    DoneGenerationCheck::MatchesRefreshGeneration
+                }
+                other => other,
+            };
         }
 
         // Migrated install: bind to stable identifiers (`.client_id`, `db_present`) rather
@@ -962,14 +1009,19 @@ fn check_done_record_generation(
         if generation.db_present != db_exists {
             return DoneGenerationCheck::Changed;
         }
-        // No snapshot here: a restore or replacement changes `.client_id` or the
-        // database's presence, and an open failure could only have warned.
+        if db_exists {
+            // Cheap zero-copy read-only check so a later incompatible DB swap is still caught.
+            match check_db_compatible_no_copy(&db_path, false) {
+                Ok(true) => {}
+                Ok(false) => return DoneGenerationCheck::Changed,
+                Err(e) => return DoneGenerationCheck::Unknown(e),
+            }
+        }
         return DoneGenerationCheck::Matches;
     }
 
-    // Legacy Done marker without `generation`: still guard against post-fresh-install
-    // legacy drop-ins, 2.x helpers/daemons, and incompatible databases, without demoting
-    // on transient read errors.
+    // Legacy Done marker without `generation`: validate once and backfill `generation`
+    // under `.takeover.lock` so later launches stay on the snapshot-free fast path.
     let legacy_present = if rec.reason == "fresh_install" {
         let lp = has_legacy_install(ctx.app_dir);
         if lp && current_client_id.is_none() {
@@ -1003,37 +1055,59 @@ fn check_done_record_generation(
         }
     }
     if let Some(lp) = legacy_present {
-        return check_fresh_install_2x_helper_or_daemon(ctx, lp);
+        return match check_fresh_install_2x_helper_or_daemon(ctx, lp) {
+            DoneGenerationCheck::Matches => DoneGenerationCheck::MatchesRefreshGeneration,
+            other => other,
+        };
     }
-    DoneGenerationCheck::Matches
+    DoneGenerationCheck::MatchesRefreshGeneration
 }
 
-fn should_take_done_fast_path(ctx: &TakeoverContext<'_>, rec: &TakeoverRecord) -> bool {
+fn persist_refreshed_done_generation(ctx: &TakeoverContext<'_>, rec: &TakeoverRecord) {
+    let mut updated = rec.clone();
+    let is_fresh = rec
+        .generation
+        .as_ref()
+        .map_or(rec.reason == "fresh_install", |g| g.fresh_install);
+    updated.generation = Some(capture_data_generation(ctx.app_dir, is_fresh));
+    if let Err(err) = write_takeover_record(ctx.app_dir, &updated) {
+        eprintln!(
+            "CashPilotClub Desktop warning: could not refresh Done generation in takeover.json: {err}"
+        );
+    }
+}
+
+fn done_fast_path_decision(ctx: &TakeoverContext<'_>, rec: &TakeoverRecord) -> Option<bool> {
     match check_done_record_generation(ctx, rec) {
-        DoneGenerationCheck::Matches => true,
+        DoneGenerationCheck::Matches => Some(false),
+        DoneGenerationCheck::MatchesRefreshGeneration => Some(true),
         DoneGenerationCheck::Unknown(reason) => {
             eprintln!(
                 "CashPilotClub Desktop warning: could not verify Done generation ({reason}); treating install as completed"
             );
-            true
+            Some(false)
         }
-        DoneGenerationCheck::Changed | DoneGenerationCheck::HelperOrDaemonChanged => false,
+        DoneGenerationCheck::Changed | DoneGenerationCheck::HelperOrDaemonChanged => None,
     }
 }
 
 fn verify_registration_when_done_locked(
     ctx: &TakeoverContext<'_>,
     prev: &TakeoverRecord,
+    refresh_generation: bool,
 ) -> Result<TakeoverOutcome, String> {
+    if erase_marker_present(ctx.app_dir) {
+        return Ok(erasing_refusal_outcome(ctx.app_dir));
+    }
     // Fast read-only check before taking the lock: if no registration points at our exe,
-    // no disk write is needed.
+    // and we do not need to backfill `generation`, no disk write is needed.
     let reg_exe = ctx.registrar.registered_exe()?;
     let needs_repair_check = reg_exe
         .as_deref()
         .is_some_and(|existing| same_path(existing, ctx.own_exe, ctx.os));
     // NF-R8-1: an unregistered helper is also what an uninstall erase leaves behind
     // while it holds `.takeover.lock`, so the read-only return needs the lock free.
-    if !needs_repair_check && !takeover_lock_is_held(ctx.app_dir)? {
+    if !refresh_generation && !needs_repair_check && !takeover_lock_is_held(ctx.app_dir)? {
         return Ok(TakeoverOutcome {
             state: TakeoverState::Done,
             reason: prev.reason.clone(),
@@ -1045,15 +1119,11 @@ fn verify_registration_when_done_locked(
         });
     }
 
-    // Serialize registration repair on the Done path under `.takeover.lock`.
+    // Serialize registration repair and generation refresh on the Done path under `.takeover.lock`.
     fs::create_dir_all(ctx.app_dir)
         .map_err(|e| format!("failed to create {}: {e}", ctx.app_dir.display()))?;
     let lock_path = ctx.app_dir.join(TAKEOVER_LOCK_FILE);
-    let lock_file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
+    let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("failed to open {TAKEOVER_LOCK_FILE}: {e}"))?;
     // CodeRabbit #1434 takeover.rs:1020: a window never blocks past its lock deadline,
     // and the completion record is read again under the lock before any repair.
@@ -1075,8 +1145,20 @@ fn verify_registration_when_done_locked(
         let _ = lock_file.unlock();
         return Err(lost_lock_error());
     }
+    if erase_marker_present(ctx.app_dir) {
+        let _ = lock_file.unlock();
+        return Ok(erasing_refusal_outcome(ctx.app_dir));
+    }
     let res = match read_takeover_record_strict(ctx.app_dir) {
         Ok(Some(rec)) if rec.state == TakeoverState::Done => {
+            if refresh_generation
+                && matches!(
+                    check_done_record_generation(ctx, &rec),
+                    DoneGenerationCheck::MatchesRefreshGeneration
+                )
+            {
+                persist_refreshed_done_generation(ctx, &rec);
+            }
             verify_registration_when_done(ctx, &rec)
         }
         Ok(_) => run_locked(ctx),
@@ -1089,19 +1171,37 @@ fn verify_registration_when_done_locked(
 /// Whether another process holds `.takeover.lock`, probed without creating the file:
 /// a missing lock file has no holder.
 fn takeover_lock_is_held(app_dir: &Path) -> Result<bool, String> {
-    let lock_file = match OpenOptions::new()
-        .write(true)
-        .open(app_dir.join(TAKEOVER_LOCK_FILE))
-    {
-        Ok(f) => f,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(format!("failed to open {TAKEOVER_LOCK_FILE}: {e}")),
-    };
+    let lock_file =
+        match crate::crypto::open_regular_lock_file(&app_dir.join(TAKEOVER_LOCK_FILE), false) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(format!("failed to open {TAKEOVER_LOCK_FILE}: {e}")),
+        };
     let acquired = classify_wait_lock_attempt(lock_file.try_lock())?;
     if acquired {
         let _ = lock_file.unlock();
     }
     Ok(!acquired)
+}
+
+fn erase_marker_present(app_dir: &Path) -> bool {
+    fs::symlink_metadata(app_dir.join(crate::paths::ERASE_MARKER_FILE)).is_ok()
+}
+
+fn erasing_refusal_outcome(app_dir: &Path) -> TakeoverOutcome {
+    TakeoverOutcome {
+        state: TakeoverState::Refused,
+        reason: "erasing".to_owned(),
+        detail: format!(
+            "data folder {} is being erased by an uninstall ({}); finish uninstall cleanup or remove the folder before reopening CashPilot",
+            app_dir.display(),
+            crate::paths::ERASE_MARKER_FILE
+        ),
+        registration: RegistrationStatus::Unchanged,
+        migrated: false,
+        stopped_pids: Vec::new(),
+        undecryptable_rows: 0,
+    }
 }
 
 fn lock_timeout_outcome() -> TakeoverOutcome {
@@ -1116,25 +1216,259 @@ fn lock_timeout_outcome() -> TakeoverOutcome {
     }
 }
 
-/// Whether the registration serves another data folder. The OS keeps one
-/// registration per account, so a folder only rewrites the one that serves it. The
-/// arguments decide, not the executable: Go 2.x only ever registers `[exe, --daemon]`,
-/// so a binding that names another folder with `--data-dir` belongs to another 3.x
-/// install wherever its binary lives. A completed folder (`done_path`) leaves any other
-/// arguments alone. A takeover may still take the 2.x form (C1B step 8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FolderComparison {
+    Same,
+    Different,
+    Indeterminate(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TargetFolderMatch {
+    ThisFolder,
+    AnotherFolder,
+    Unknown(String),
+}
+
+/// Canonicalize `path` by resolving its deepest existing ancestor and re-appending
+/// any non-existent trailing components. Non-`NotFound` errors (e.g. `PermissionDenied`)
+/// are returned so callers fail closed.
+fn canonicalize_best_effort(path: &Path) -> Result<PathBuf, String> {
+    let mut cur = path.to_path_buf();
+    let mut tail = Vec::new();
+    loop {
+        match fs::canonicalize(&cur) {
+            Ok(mut base) => {
+                for comp in tail.into_iter().rev() {
+                    base.push(comp);
+                }
+                return Ok(base);
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                let Some(name) = cur.file_name().map(std::ffi::OsString::from) else {
+                    return Ok(path.to_path_buf());
+                };
+                tail.push(name);
+                if !cur.pop() {
+                    return Ok(path.to_path_buf());
+                }
+            }
+            Err(e) => return Err(format!("cannot resolve {}: {e}", cur.display())),
+        }
+    }
+}
+
+/// Compare two data-folder paths by real filesystem identity, never by text alone:
+/// - a `..` component in either path is `Indeterminate` (it may cross a symlink);
+/// - on Unix, when both folders exist, their `(dev, ino)` decides;
+/// - otherwise both are canonicalized (`canonicalize_best_effort`: the deepest existing
+///   ancestor resolved through symlinks and junctions, the missing tail kept) and the
+///   results compared component by component (Windows: case-insensitively).
+///
+/// The exe-path quirks of `same_path` (Linux `" (deleted)"` stripping, lexical `..`
+/// cleaning) never apply. A resolve error is `Indeterminate`, so callers refuse.
+fn compare_folders(a: &Path, b: &Path, os: TargetOs) -> FolderComparison {
+    let has_parent = |p: &Path| p.to_string_lossy().split(['/', '\\']).any(|c| c == "..");
+    if has_parent(a) || has_parent(b) {
+        return FolderComparison::Indeterminate(format!(
+            "{} or {} contains '..'",
+            a.display(),
+            b.display()
+        ));
+    }
+    #[cfg(unix)]
+    if os != TargetOs::Windows {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(ma), Ok(mb)) = (fs::metadata(a), fs::metadata(b)) {
+            return if ma.dev() == mb.dev() && ma.ino() == mb.ino() {
+                FolderComparison::Same
+            } else {
+                FolderComparison::Different
+            };
+        }
+    }
+    match (canonicalize_best_effort(a), canonicalize_best_effort(b)) {
+        (Ok(ca), Ok(cb)) => {
+            let equal = if os == TargetOs::Windows {
+                same_path(&ca.to_string_lossy(), &cb.to_string_lossy(), os)
+            } else {
+                ca == cb
+            };
+            if equal {
+                FolderComparison::Same
+            } else {
+                FolderComparison::Different
+            }
+        }
+        (Err(e), _) | (_, Err(e)) => FolderComparison::Indeterminate(e),
+    }
+}
+
+fn folder_match_of(comparison: FolderComparison) -> TargetFolderMatch {
+    match comparison {
+        FolderComparison::Same => TargetFolderMatch::ThisFolder,
+        FolderComparison::Different => TargetFolderMatch::AnotherFolder,
+        FolderComparison::Indeterminate(err) => TargetFolderMatch::Unknown(err),
+    }
+}
+
+/// Which folder a bare registration (`--daemon`, no `--data-dir`, no environment keys
+/// of its own) serves. Its helper takes the folder from the OS supervisor's environment
+/// (launchd, the systemd user manager, Task Scheduler), which takeover cannot read.
+/// Takeover therefore lists every folder that environment can plausibly resolve to and
+/// decides only when all of them agree:
+/// - the OS default from this user's `HOME` / `APPDATA` without any override (Go 2.4
+///   never writes one into a registration);
+/// - on Linux, both the `XDG_DATA_HOME` folder and `~/.local/share` when this
+///   takeover's environment sets `XDG_DATA_HOME`, since a user manager may not have it;
+/// - this takeover's own `CASHPILOT_DESKTOP_DATA_DIR`, when set, since a supervisor
+///   started from the same session (`launchctl setenv`, user environment variables) may
+///   carry it too.
+///
+/// When the takeover has no explicit folder (`custom_data_dir` is `None`), `app_dir` is
+/// by construction this environment's OS default with no override, so the list is
+/// just `app_dir`.
+fn bare_registration_folder_match(ctx: &TakeoverContext<'_>) -> TargetFolderMatch {
+    if ctx.custom_data_dir.is_none() {
+        return TargetFolderMatch::ThisFolder;
+    }
+    let mut without_override = ctx.env.clone();
+    without_override.remove(crate::paths::DATA_DIR_ENV);
+    let mut candidates = Vec::new();
+    match crate::paths::resolve_app_dir_for(ctx.os, None, &without_override) {
+        Ok(dir) => candidates.push(dir),
+        Err(err) => {
+            return TargetFolderMatch::Unknown(format!(
+                "cannot resolve the OS default data folder to compare against {}: {err}",
+                ctx.app_dir.display()
+            ));
+        }
+    }
+    if ctx.os == TargetOs::Linux && without_override.contains_key("XDG_DATA_HOME") {
+        let mut no_xdg = without_override.clone();
+        no_xdg.remove("XDG_DATA_HOME");
+        match crate::paths::resolve_app_dir_for(ctx.os, None, &no_xdg) {
+            Ok(dir) => candidates.push(dir),
+            Err(err) => {
+                return TargetFolderMatch::Unknown(format!(
+                    "cannot resolve ~/.local/share without XDG_DATA_HOME: {err}"
+                ));
+            }
+        }
+    }
+    if ctx
+        .env
+        .get(crate::paths::DATA_DIR_ENV)
+        .is_some_and(|v| !v.trim().is_empty())
+    {
+        match crate::paths::resolve_app_dir_for(ctx.os, None, ctx.env) {
+            Ok(dir) => candidates.push(dir),
+            Err(err) => return TargetFolderMatch::Unknown(err),
+        }
+    }
+    let mut this = Vec::new();
+    let mut other = Vec::new();
+    for dir in &candidates {
+        match folder_match_of(compare_folders(dir, ctx.app_dir, ctx.os)) {
+            TargetFolderMatch::ThisFolder => this.push(dir),
+            TargetFolderMatch::AnotherFolder => other.push(dir),
+            TargetFolderMatch::Unknown(err) => return TargetFolderMatch::Unknown(err),
+        }
+    }
+    match (this.is_empty(), other.is_empty()) {
+        (false, true) => TargetFolderMatch::ThisFolder,
+        (true, false) => TargetFolderMatch::AnotherFolder,
+        _ => TargetFolderMatch::Unknown(format!(
+            "its environment decides between {} and {}, and takeover cannot read that environment; quit CashPilot 2.x and remove its login item / systemd unit / scheduled task, or open CashPilot 4.0 for the folder the helper serves",
+            this.first()
+                .map_or_else(String::new, |d| d.display().to_string()),
+            other
+                .first()
+                .map_or_else(String::new, |d| d.display().to_string()),
+        )),
+    }
+}
+
+/// Whether this folder's `helper-version` names exactly this live process: the record a
+/// helper writes into the folder it serves when it starts (Go 2.4.0 `writeHelperRecord`),
+/// matched by PID, a non-zero start time and executable. A process that wrote this
+/// folder's record serves this folder, whatever its environment says. Read errors fail
+/// closed.
+fn helper_record_names_process(
+    ctx: &TakeoverContext<'_>,
+    pid: u32,
+    id: &ProcIdentity,
+) -> Result<bool, String> {
+    Ok(read_helper_record_strict(ctx.app_dir)?.is_some_and(|rec| {
+        rec.pid == pid
+            && rec.started != 0
+            && rec.started == id.start_time_ms
+            && !rec.exe.trim().is_empty()
+            && same_path(&rec.exe, &id.exe_path, ctx.os)
+    }))
+}
+
+/// Determine whether the OS registration serves this folder, another folder, or cannot
+/// be determined (fail closed). An explicit `--data-dir` in the registration decides;
+/// a bare `--daemon` registration takes its folder from its own environment keys, else
+/// from the supervisor's environment (`bare_registration_folder_match`). On the `done`
+/// path nothing is stopped, so a registration whose folder cannot be determined is left
+/// unchanged (treated as another folder's) instead of failing the launch.
+fn registration_folder_match(
+    ctx: &TakeoverContext<'_>,
+    reg_exe: Option<&str>,
+    done_path: bool,
+) -> Result<TargetFolderMatch, String> {
+    if reg_exe.is_none() {
+        return Ok(TargetFolderMatch::ThisFolder);
+    }
+    let decided = (|| -> Result<TargetFolderMatch, String> {
+        if ctx.custom_data_dir.is_some()
+            && ctx
+                .registrar
+                .registered_args_match(&helper_args(ctx.custom_data_dir))?
+        {
+            return Ok(TargetFolderMatch::ThisFolder);
+        }
+        if !ctx.registrar.registered_args_match(&helper_args(None))? {
+            return Ok(TargetFolderMatch::AnotherFolder);
+        }
+        if let Some(env_dir) = ctx.registrar.registered_env_data_dir()? {
+            if !crate::paths::is_absolute_for(ctx.os, &env_dir) {
+                return Ok(TargetFolderMatch::Unknown(format!(
+                    "the registration sets CASHPILOT_DESKTOP_DATA_DIR to a relative path ({env_dir})"
+                )));
+            }
+            return Ok(folder_match_of(compare_folders(
+                Path::new(&env_dir),
+                ctx.app_dir,
+                ctx.os,
+            )));
+        }
+        Ok(bare_registration_folder_match(ctx))
+    })();
+    match decided {
+        Ok(TargetFolderMatch::Unknown(_)) | Err(_) if done_path => {
+            Ok(TargetFolderMatch::AnotherFolder)
+        }
+        other => other,
+    }
+}
+
+/// Whether the registration is proven to serve another data folder. Returns `Err` when
+/// the folder cannot be determined so callers fail closed rather than guessing.
 fn registration_serves_another_folder(
     ctx: &TakeoverContext<'_>,
     reg_exe: Option<&str>,
     done_path: bool,
 ) -> Result<bool, String> {
-    if reg_exe.is_none()
-        || ctx
-            .registrar
-            .registered_args_match(&helper_args(ctx.custom_data_dir))?
-    {
-        return Ok(false);
+    match registration_folder_match(ctx, reg_exe, done_path)? {
+        TargetFolderMatch::ThisFolder => Ok(false),
+        TargetFolderMatch::AnotherFolder => Ok(true),
+        TargetFolderMatch::Unknown(reason) => Err(format!(
+            "cannot determine which data folder the registered helper serves ({reason}); quit any running CashPilot processes and set HOME/APPDATA or pass the matching data folder, then reopen CashPilot 4.0"
+        )),
     }
-    Ok(done_path || !ctx.registrar.registered_args_match(&helper_args(None))?)
 }
 
 fn verify_registration_when_done(
@@ -1307,18 +1641,21 @@ where
 
 /// Execute the unified Desktop 3.0 takeover (`C1B-SPEC.md` steps 0–9).
 pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
+    if erase_marker_present(ctx.app_dir) {
+        return Ok(erasing_refusal_outcome(ctx.app_dir));
+    }
     // Step 1 (checked first per N2): if takeover is already `done`, a self-record
     // error is only a warning and must NEVER overwrite `takeover.json`.
     // Propagate I/O or JSON parse errors on an existing `takeover.json` so a
     // corrupt/unreadable completion record is never replaced with `Pending`.
     if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
         && rec.state == TakeoverState::Done
-        && should_take_done_fast_path(ctx, &rec)
+        && let Some(refresh_generation) = done_fast_path_decision(ctx, &rec)
     {
         if let Err(err) = record_self_process(ctx) {
             eprintln!("CashPilotClub Desktop warning: could not update 3x-processes.json: {err}");
         }
-        return verify_registration_when_done_locked(ctx, &rec);
+        return verify_registration_when_done_locked(ctx, &rec, refresh_generation);
     }
 
     // Step 0: Self-record BEFORE acquiring lock/scanning so concurrent 3.0 processes
@@ -1348,11 +1685,7 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     fs::create_dir_all(ctx.app_dir)
         .map_err(|e| format!("failed to create {}: {e}", ctx.app_dir.display()))?;
     let lock_path = ctx.app_dir.join(TAKEOVER_LOCK_FILE);
-    let lock_file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
+    let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("failed to open {TAKEOVER_LOCK_FILE}: {e}"))?;
 
     match lock_file.try_lock() {
@@ -1439,7 +1772,9 @@ fn wait_for_lock_holder(
             match rec.state {
                 TakeoverState::Done => {
                     return match ctx.role {
-                        CallerRole::Daemon => verify_registration_when_done_locked(ctx, &rec),
+                        CallerRole::Daemon => {
+                            verify_registration_when_done_locked(ctx, &rec, false)
+                        }
                         CallerRole::Window => Ok(TakeoverOutcome {
                             state: TakeoverState::Done,
                             reason: rec.reason,
@@ -1493,6 +1828,9 @@ fn wait_for_lock_holder(
 }
 
 fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
+    if erase_marker_present(ctx.app_dir) {
+        return Ok(erasing_refusal_outcome(ctx.app_dir));
+    }
     // Re-check state now that we hold the lock (in case the previous holder just finished).
     let mut helper_or_daemon_only_demotion = false;
     if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
@@ -1500,6 +1838,10 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     {
         match check_done_record_generation(ctx, &rec) {
             DoneGenerationCheck::Matches => return verify_registration_when_done(ctx, &rec),
+            DoneGenerationCheck::MatchesRefreshGeneration => {
+                persist_refreshed_done_generation(ctx, &rec);
+                return verify_registration_when_done(ctx, &rec);
+            }
             DoneGenerationCheck::Unknown(reason) => {
                 eprintln!(
                     "CashPilotClub Desktop warning: could not verify Done generation ({reason}); treating install as completed"
@@ -1907,9 +2249,10 @@ fn collect_target_exes(ctx: &TakeoverContext<'_>) -> Result<Vec<String>, String>
 
 fn read_fenced_from(app_dir: &Path) -> Result<Vec<String>, String> {
     let path = app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE);
-    match fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map_err(|e| format!("cannot parse {}: {e}", path.display())),
+    match crate::crypto::read_regular_file_nonblocking(&path) {
+        Ok(raw) => {
+            serde_json::from_str(&raw).map_err(|e| format!("cannot parse {}: {e}", path.display()))
+        }
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(format!("cannot read {}: {e}", path.display())),
     }
@@ -1969,6 +2312,60 @@ fn role_refusal_detail(ctx: &TakeoverContext<'_>, id: &ProcIdentity, pid: u32) -
     }
 }
 
+/// Which folder a live daemon serves. Only what is read from that process decides:
+/// an explicit `--data-dir` in its `argv`; else its own environment, resolved the way
+/// Go 2.4.0 `appDataDir` does (`helper_env_app_dir_for`); else, when its environment
+/// cannot be read (always on Windows; Linux without access to `/proc/<pid>/environ`), a
+/// `helper-version` record in this folder that names this exact process. Anything else
+/// is `Unknown`, so takeover refuses rather than stops or skips it.
+fn process_folder_match(
+    ctx: &TakeoverContext<'_>,
+    id: &ProcIdentity,
+    pid: u32,
+) -> TargetFolderMatch {
+    let unknown = |why: String| {
+        TargetFolderMatch::Unknown(format!(
+            "cannot determine which data folder CashPilot helper ({}, pid={pid}) serves ({why}); quit it, then reopen CashPilot 4.0",
+            id.exe_path
+        ))
+    };
+    if !id.argv_known {
+        return TargetFolderMatch::Unknown(format!(
+            "cannot read command-line arguments of CashPilot process ({}, pid={pid}); quit any running CashPilot processes, then reopen CashPilot 4.0",
+            id.exe_path
+        ));
+    }
+    let folder = if let Some(proc_dir) = id.data_dir.as_deref() {
+        if !crate::paths::is_absolute_for(ctx.os, proc_dir) {
+            return unknown(format!("its --data-dir {proc_dir} is a relative path"));
+        }
+        PathBuf::from(proc_dir)
+    } else if id.env_known {
+        match crate::paths::helper_env_app_dir_for(ctx.os, &id.env_vars) {
+            Ok(dir) => dir,
+            Err(err) => return unknown(format!("its environment does not name one folder: {err}")),
+        }
+    } else {
+        return match helper_record_names_process(ctx, pid, id) {
+            Ok(true) => TargetFolderMatch::ThisFolder,
+            Ok(false) => unknown(
+                "its environment cannot be read and this folder's helper-version record does not name it"
+                    .to_owned(),
+            ),
+            Err(err) => unknown(err),
+        };
+    };
+    match compare_folders(&folder, ctx.app_dir, ctx.os) {
+        FolderComparison::Same => TargetFolderMatch::ThisFolder,
+        FolderComparison::Different => TargetFolderMatch::AnotherFolder,
+        FolderComparison::Indeterminate(err) => unknown(format!(
+            "cannot compare {} with {}: {err}",
+            folder.display(),
+            ctx.app_dir.display()
+        )),
+    }
+}
+
 /// The pre-stop scan: refuse when any unrecorded Window, Unknown, Other, deleted-exe
 /// or unreadable candidate process is alive, and return the daemon candidates. It
 /// signals nothing, so takeover also runs it before Step 5c changes the registration.
@@ -2021,9 +2418,9 @@ fn scan_old_helpers(
                 if is_recorded_3x(&recorded, pid, id.start_time_ms) {
                     continue;
                 }
-                // X13 + M2: Only stop processes positively identified as a `--daemon` helper.
-                // Any live unrecorded Window, Unknown, or Other process refuses immediately
-                // before any helper is signalled.
+                // X13 + M2 + R10c J1: Run the role check BEFORE the folder check so any
+                // unrecorded Window, Unknown (unreadable argv), or Other process refuses
+                // immediately and is never mistaken for a default-folder helper.
                 if id.role != ObservedProcessRole::Daemon {
                     return Err((
                         "old_helper_alive".to_owned(),
@@ -2031,7 +2428,13 @@ fn scan_old_helpers(
                         stopped_pids,
                     ));
                 }
-                daemon_candidates.push((pid, id));
+                match process_folder_match(ctx, &id, pid) {
+                    TargetFolderMatch::ThisFolder => daemon_candidates.push((pid, id)),
+                    TargetFolderMatch::AnotherFolder => continue,
+                    TargetFolderMatch::Unknown(detail) => {
+                        return Err(("old_helper_alive".to_owned(), detail, stopped_pids));
+                    }
+                }
             }
             ProcProbe::Unreadable {
                 exe_path,
@@ -2084,8 +2487,18 @@ fn step_stop_old_helpers(
         if !same_path(&verified.exe_path, &id.exe_path, ctx.os)
             || verified.start_time_ms != id.start_time_ms
             || verified.role != ObservedProcessRole::Daemon
+            || verified.data_dir != id.data_dir
+            || verified.env_known != id.env_known
+            || verified.env_vars != id.env_vars
         {
             continue;
+        }
+        match process_folder_match(ctx, &verified, pid) {
+            TargetFolderMatch::ThisFolder => {}
+            TargetFolderMatch::AnotherFolder => continue,
+            TargetFolderMatch::Unknown(detail) => {
+                return Err(("old_helper_alive".to_owned(), detail, stopped_pids));
+            }
         }
         let recorded_now = read_recorded_3x(ctx.app_dir)
             .map_err(|e| ("old_helper_alive".to_owned(), e, stopped_pids.clone()))?;
@@ -2246,11 +2659,26 @@ fn step_stop_old_helpers(
                         || !same_path(&id.exe_path, ctx.own_exe, ctx.os))
                     && !is_recorded_3x(&recorded_after, pid, id.start_time_ms)
                 {
-                    return Err((
-                        "old_helper_alive".to_owned(),
-                        role_refusal_detail(ctx, &id, pid),
-                        stopped_pids,
-                    ));
+                    if id.role != ObservedProcessRole::Daemon {
+                        return Err((
+                            "old_helper_alive".to_owned(),
+                            role_refusal_detail(ctx, &id, pid),
+                            stopped_pids,
+                        ));
+                    }
+                    match process_folder_match(ctx, &id, pid) {
+                        TargetFolderMatch::AnotherFolder => {}
+                        TargetFolderMatch::ThisFolder => {
+                            return Err((
+                                "old_helper_alive".to_owned(),
+                                role_refusal_detail(ctx, &id, pid),
+                                stopped_pids,
+                            ));
+                        }
+                        TargetFolderMatch::Unknown(detail) => {
+                            return Err(("old_helper_alive".to_owned(), detail, stopped_pids));
+                        }
+                    }
                 }
             }
             ProcProbe::Unreadable {
@@ -2450,7 +2878,7 @@ pub fn extract_plist_first_program_arg(plist: &str) -> Option<String> {
     let start = after.find("<string>")? + "<string>".len();
     let rest = &after[start..];
     let end = rest.find("</string>")?;
-    Some(xml_unescape(rest[..end].trim()))
+    Some(xml_unescape(&rest[..end]))
 }
 
 /// Every `<string>` of `<key>ProgramArguments</key>`, XML-unescaped: the executable,
@@ -2465,10 +2893,147 @@ pub fn extract_plist_program_args(plist: &str) -> Option<Vec<String>> {
     while let Some(start) = body.find("<string>") {
         let rest = &body[start + "<string>".len()..];
         let end = rest.find("</string>")?;
-        out.push(xml_unescape(rest[..end].trim()));
+        out.push(xml_unescape(&rest[..end]));
         body = &rest[end + "</string>".len()..];
     }
     Some(out)
+}
+
+pub use crate::helper::try_extract_plist_env_var;
+
+/// The first systemd drop-in (`*.conf`) that applies to the helper unit, if any: the
+/// unit's own `.d` folder or the `service.d` folder for every service, in the user and
+/// the system configuration. Takeover does not merge drop-ins, so one that exists makes
+/// the registration's environment unknown. Read errors other than `NotFound` fail.
+pub fn systemd_dropin_for(home: &Path) -> Result<Option<PathBuf>, String> {
+    let user = home.join(".config").join("systemd").join("user");
+    let system = Path::new("/etc/systemd/user");
+    let unit_d = format!("{}.d", crate::helper::LINUX_UNIT_NAME);
+    for dir in [
+        user.join(&unit_d),
+        user.join("service.d"),
+        system.join(&unit_d),
+        system.join("service.d"),
+    ] {
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("cannot read {}: {e}", dir.display())),
+        };
+        for entry in entries {
+            let path = entry
+                .map_err(|e| format!("cannot read {}: {e}", dir.display()))?
+                .path();
+            if path.extension().is_some_and(|ext| ext == "conf") {
+                return Ok(Some(path));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Read `key` from `Environment=` lines in the `[Service]` section of a Linux systemd
+/// user unit: later assignments win and an empty `Environment=` clears earlier ones,
+/// as in systemd. The value is returned verbatim (`None` when absent or empty). Fails,
+/// so takeover refuses, on any form this reader does not decode exactly: a line
+/// continuation, `EnvironmentFile=` or `UnsetEnvironment=`, `Environment=` outside
+/// `[Service]`, an unterminated quote, a backslash escape or a `%` specifier on a line
+/// that names a folder variable, or another variable that decides the helper's data
+/// folder (`HOME`, `XDG_DATA_HOME`, `APPDATA`, `USERPROFILE`). Drop-in files are
+/// checked by the caller.
+pub fn try_extract_systemd_env_var(unit: &str, key: &str) -> Result<Option<String>, String> {
+    use crate::process_probe::FOLDER_ENV_KEYS;
+    let mut found: Option<String> = None;
+    let mut section = "";
+    for raw_line in unit.lines() {
+        let line = raw_line.trim();
+        if line.ends_with('\\') {
+            return Err(
+                "the systemd unit uses a line continuation, which takeover does not read"
+                    .to_owned(),
+            );
+        }
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        if line.starts_with('[') {
+            section = line;
+            continue;
+        }
+        let Some((name, rest)) = line.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        if name == "EnvironmentFile" || name == "UnsetEnvironment" {
+            return Err(format!(
+                "the systemd unit uses {name}=, which takeover does not read"
+            ));
+        }
+        if name != "Environment" {
+            continue;
+        }
+        if section != "[Service]" {
+            return Err(format!("the systemd unit sets Environment= in {section}"));
+        }
+        let rest = rest.trim();
+        if rest.is_empty() {
+            found = None;
+            continue;
+        }
+        let names_folder_key = FOLDER_ENV_KEYS.iter().any(|k| rest.contains(k));
+        if names_folder_key && rest.contains('\\') {
+            return Err("the systemd unit escapes characters in an Environment= line that sets a folder variable".to_owned());
+        }
+        let mut words = Vec::new();
+        let mut word = String::new();
+        let mut in_word = false;
+        let mut quote: Option<char> = None;
+        for ch in rest.chars() {
+            match quote {
+                Some(q) if ch == q => quote = None,
+                Some(_) => word.push(ch),
+                None if ch == '"' || ch == '\'' => {
+                    quote = Some(ch);
+                    in_word = true;
+                }
+                None if ch.is_whitespace() => {
+                    if in_word {
+                        words.push(std::mem::take(&mut word));
+                        in_word = false;
+                    }
+                }
+                None => {
+                    word.push(ch);
+                    in_word = true;
+                }
+            }
+        }
+        if quote.is_some() {
+            return Err("the systemd unit has an unterminated quote in Environment=".to_owned());
+        }
+        if in_word {
+            words.push(word);
+        }
+        for word in words {
+            let Some((var, value)) = word.split_once('=') else {
+                continue;
+            };
+            if !FOLDER_ENV_KEYS.contains(&var) {
+                continue;
+            }
+            if var != key {
+                return Err(format!(
+                    "the systemd unit sets {var}, which decides the helper's data folder"
+                ));
+            }
+            if value.replace("%%", "").contains('%') {
+                return Err(format!("the systemd unit sets {var} with a % specifier"));
+            }
+            let value = value.replace("%%", "%");
+            found = (!value.is_empty()).then_some(value);
+        }
+    }
+    Ok(found)
 }
 
 /// The executable and arguments of a systemd `ExecStart=` line, decoded the way
@@ -2800,6 +3365,58 @@ impl HelperRegistrar for OsHelperRegistrar {
         }
     }
 
+    fn registered_env_data_dir(&self) -> Result<Option<String>, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set while reading LaunchAgent plist".to_owned())?;
+            let plist = Path::new(&home)
+                .join("Library")
+                .join("LaunchAgents")
+                .join(format!("{DEFAULT_LABEL}.plist"));
+            match fs::read_to_string(&plist) {
+                Ok(raw) => try_extract_plist_env_var(&raw, crate::paths::DATA_DIR_ENV)
+                    .map_err(|e| format!("LaunchAgent plist {}: {e}", plist.display())),
+                Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(format!(
+                    "cannot read LaunchAgent plist {}: {e}",
+                    plist.display()
+                )),
+            }
+        }
+        #[cfg(target_os = "windows")]
+        {
+            Ok(None)
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set while reading systemd user unit".to_owned())?;
+            let unit = Path::new(&home)
+                .join(".config")
+                .join("systemd")
+                .join("user")
+                .join(LINUX_UNIT_NAME);
+            match fs::read_to_string(&unit) {
+                Ok(raw) => {
+                    if let Some(dropin) = systemd_dropin_for(Path::new(&home))? {
+                        return Err(format!(
+                            "systemd drop-in {} may change the helper's environment, which takeover does not read",
+                            dropin.display()
+                        ));
+                    }
+                    try_extract_systemd_env_var(&raw, crate::paths::DATA_DIR_ENV)
+                        .map_err(|e| format!("systemd user unit {}: {e}", unit.display()))
+                }
+                Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(format!(
+                    "cannot read systemd user unit {}: {e}",
+                    unit.display()
+                )),
+            }
+        }
+    }
+
     fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<(), String> {
         #[cfg(target_os = "macos")]
         {
@@ -3081,11 +3698,7 @@ where
         .unwrap_or_default();
     lock_name.push(".lock");
     let lock_path = reload_marker_path.with_file_name(lock_name);
-    let lock_file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
+    let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?;
     lock_file
         .lock()
@@ -3200,6 +3813,10 @@ impl ProcessTable for OsProcessTable {
                 exe_path: id.exe_path,
                 start_time_ms: id.create_time_ms,
                 role: id.role,
+                argv_known: id.argv_known,
+                data_dir: id.data_dir,
+                env_known: id.env_known,
+                env_vars: id.env_vars,
             }),
             LiveProcessProbe::NotFound => ProcProbe::Gone,
             LiveProcessProbe::Unreadable {

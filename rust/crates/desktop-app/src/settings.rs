@@ -9,7 +9,7 @@
 //! - `EnvSetting` and `SettingsState` use a redacting `Debug` impl (never log secrets).
 
 use crate::i18n;
-use cashpilot_desktop_runtime::config::DesktopConfig;
+use cashpilot_desktop_runtime::config::{DesktopConfig, ImageUpdates};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -233,6 +233,121 @@ fn first_lan_address_from_interfaces() -> Option<String> {
     select_lan_ipv4(&candidates)
 }
 
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+fn is_zero_i32(v: &i32) -> bool {
+    *v == 0
+}
+
+/// Explicit renderer-facing projection of [`DesktopConfig`].
+///
+/// Omits persisted collector keys (`collectorKeys`), legacy key fields, and any
+/// unknown flattened fields from `config.json` so the renderer only receives
+/// established UI settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopConfigView {
+    #[serde(default)]
+    pub first_run_complete: bool,
+    #[serde(default)]
+    pub display_currency: String,
+    #[serde(default)]
+    pub runtime_provider: String,
+    #[serde(default)]
+    pub hostname_prefix: String,
+    #[serde(default)]
+    pub collect_interval_minutes: i32,
+    #[serde(default)]
+    pub retention_days: i32,
+    #[serde(default)]
+    pub fleet_bind_address: String,
+    #[serde(default)]
+    pub fleet_port: u16,
+    #[serde(default)]
+    pub metrics_enabled: bool,
+    #[serde(default)]
+    pub fleet_server_enabled: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub upstream_url: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub miners: String,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub upstream_interval_minutes: i32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub upstream_history_pushed_to: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub drift_warnings_off: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub drift_ignored: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub isolation: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub isolation_on: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub activity_enabled: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ip_checks: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mode: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub language: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub server_commands_off: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub server_commands_chosen: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pairing_revision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_updates: Option<ImageUpdates>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxied_only: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earner_secrets: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pids_limit: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tunnel_image: Option<String>,
+}
+
+impl From<&DesktopConfig> for DesktopConfigView {
+    fn from(cfg: &DesktopConfig) -> Self {
+        Self {
+            first_run_complete: cfg.first_run_complete,
+            display_currency: cfg.display_currency.clone(),
+            runtime_provider: cfg.runtime_provider.clone(),
+            hostname_prefix: cfg.hostname_prefix.clone(),
+            collect_interval_minutes: cfg.collect_interval_minutes,
+            retention_days: cfg.retention_days,
+            fleet_bind_address: cfg.fleet_bind_address.clone(),
+            fleet_port: cfg.fleet_port,
+            metrics_enabled: cfg.metrics_enabled,
+            fleet_server_enabled: cfg.fleet_server_enabled,
+            upstream_url: cfg.upstream_url.clone(),
+            miners: cfg.miners.clone(),
+            upstream_interval_minutes: cfg.upstream_interval_minutes,
+            upstream_history_pushed_to: cfg.upstream_history_pushed_to.clone(),
+            drift_warnings_off: cfg.drift_warnings_off,
+            drift_ignored: cfg.drift_ignored.clone(),
+            isolation: cfg.isolation.clone(),
+            isolation_on: cfg.isolation_on,
+            activity_enabled: cfg.activity_enabled,
+            ip_checks: cfg.ip_checks.clone(),
+            mode: cfg.mode.clone(),
+            language: cfg.language.clone(),
+            server_commands_off: cfg.server_commands_off,
+            server_commands_chosen: cfg.server_commands_chosen,
+            pairing_revision: cfg.pairing_revision.clone(),
+            image_updates: cfg.image_updates.clone(),
+            proxied_only: cfg.proxied_only,
+            earner_secrets: cfg.earner_secrets.clone(),
+            pids_limit: cfg.pids_limit,
+            tunnel_image: cfg.tunnel_image.clone(),
+        }
+    }
+}
+
 /// Snapshot returned by `GetSettingsState` and `SaveSettings` (matches Go `SettingsState`).
 /// Custom `Debug` uses `EnvSetting`'s redacting `Debug` so fleet/pairing keys never log.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -240,7 +355,7 @@ fn first_lan_address_from_interfaces() -> Option<String> {
 pub struct SettingsState {
     pub environment: Vec<EnvSetting>,
     pub collectors: Vec<CollectorSetting>,
-    pub config: DesktopConfig,
+    pub config: DesktopConfigView,
     pub ip_checks: IpChecksView,
 }
 
@@ -818,14 +933,14 @@ pub fn build_env_settings(
             read_only: false,
             help: i18n::t(locale, "go.app.settings.tunnelImage.help", &[]),
         },
+        // Collector override keys are write-only in the settings bridge: never serialize
+        // persisted values back to the renderer. Blank/omitted values on save keep the
+        // stored key; clearing requires `clearEarnfmSupabaseAnonKey=true` or
+        // `clearRepocketFirebaseKey=true`.
         EnvSetting {
             key: "earnfmSupabaseAnonKey".to_owned(),
             label: i18n::t(locale, "go.app.settings.earnfmSupabaseAnonKey.label", &[]),
-            value: cfg
-                .collector_keys
-                .earnfm_supabase_anon_key
-                .clone()
-                .unwrap_or_default(),
+            value: String::new(),
             source: src_cfg.clone(),
             secret: true,
             read_only: false,
@@ -834,11 +949,7 @@ pub fn build_env_settings(
         EnvSetting {
             key: "repocketFirebaseKey".to_owned(),
             label: i18n::t(locale, "go.app.settings.repocketFirebaseKey.label", &[]),
-            value: cfg
-                .collector_keys
-                .repocket_firebase_key
-                .clone()
-                .unwrap_or_default(),
+            value: String::new(),
             source: src_cfg,
             secret: true,
             read_only: false,
@@ -1020,21 +1131,31 @@ pub fn apply_settings(
             Some(trimmed.to_owned())
         };
     }
-    if let Some(raw) = values.get("earnfmSupabaseAnonKey") {
-        let trimmed = raw.trim();
-        next.collector_keys.earnfm_supabase_anon_key = if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_owned())
-        };
+    // Collector override keys are write-only: `build_env_settings` blanks their rows so
+    // persisted keys never reach the renderer. A blank or omitted value therefore keeps
+    // the stored key; clearing requires an explicit `clearEarnfmSupabaseAnonKey=true`
+    // or `clearRepocketFirebaseKey=true` flag.
+    if values
+        .get("clearEarnfmSupabaseAnonKey")
+        .is_some_and(|raw| raw.trim().eq_ignore_ascii_case("true"))
+    {
+        next.collector_keys.earnfm_supabase_anon_key = None;
     }
-    if let Some(raw) = values.get("repocketFirebaseKey") {
-        let trimmed = raw.trim();
-        next.collector_keys.repocket_firebase_key = if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_owned())
-        };
+    if let Some(raw) = values.get("earnfmSupabaseAnonKey").map(|s| s.trim())
+        && !raw.is_empty()
+    {
+        next.collector_keys.earnfm_supabase_anon_key = Some(raw.to_owned());
+    }
+    if values
+        .get("clearRepocketFirebaseKey")
+        .is_some_and(|raw| raw.trim().eq_ignore_ascii_case("true"))
+    {
+        next.collector_keys.repocket_firebase_key = None;
+    }
+    if let Some(raw) = values.get("repocketFirebaseKey").map(|s| s.trim())
+        && !raw.is_empty()
+    {
+        next.collector_keys.repocket_firebase_key = Some(raw.to_owned());
     }
 
     let outcome = SaveSettingsOutcome {

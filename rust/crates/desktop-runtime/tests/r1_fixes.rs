@@ -160,8 +160,8 @@ fn r1_m05_uninstall_missing_data_dir_preserves_keychain() {
         &hooks,
     );
     assert_eq!(
-        report.exit_code, 0,
-        "missing folder should be a clean no-op: {report:?}"
+        report.exit_code, 1,
+        "explicit --delete-shared-keychain on missing folder must fail while preserving keychain: {report:?}"
     );
     assert!(
         kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok(),
@@ -424,6 +424,10 @@ fn r1_m00_m09_m21_preflight_refuses_malformed_and_locked_key_without_stopping_or
                     exe_path: "/opt/old/cashpilot-desktop".to_owned(),
                     start_time_ms: 1000,
                     role: ObservedProcessRole::Daemon,
+                    argv_known: true,
+                    data_dir: None,
+                    env_known: true,
+                    env_vars: BTreeMap::new(),
                 })
             } else {
                 ProcProbe::Gone
@@ -1060,6 +1064,10 @@ fn r3_takeover_validates_registration_rewrite_before_stopping_helper() {
                 exe_path: "/Applications/CashPilot.app/Contents/MacOS/CashPilot".to_owned(),
                 start_time_ms: 100,
                 role: cashpilot_desktop_runtime::takeover::ObservedProcessRole::Daemon,
+                argv_known: true,
+                data_dir: None,
+                env_known: true,
+                env_vars: BTreeMap::new(),
             })
         }
         fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
@@ -1200,6 +1208,10 @@ fn r3_stale_done_marker_detects_post_fresh_install_db_and_go_rollback_while_keep
                     exe_path: "/opt/cashpilot/cashpilot-desktop".to_owned(),
                     start_time_ms: 100,
                     role: cashpilot_desktop_runtime::takeover::ObservedProcessRole::Daemon,
+                    argv_known: true,
+                    data_dir: None,
+                    env_known: true,
+                    env_vars: BTreeMap::new(),
                 })
             } else {
                 ProcProbe::Gone
@@ -1397,6 +1409,10 @@ fn r3_unified_lock_and_malformed_client_id_refused_before_stop() {
                 exe_path: "/opt/cashpilot/cashpilot-desktop".to_owned(),
                 start_time_ms: 100,
                 role: cashpilot_desktop_runtime::takeover::ObservedProcessRole::Daemon,
+                argv_known: true,
+                data_dir: None,
+                env_known: true,
+                env_vars: BTreeMap::new(),
             })
         }
         fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
@@ -1791,7 +1807,8 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
     };
 
     // 1. Signal error must NOT be ignored and must NOT record PID in stopped_pids.
-    struct FailingSignalProcs;
+    /// Its live helper's environment names this folder.
+    struct FailingSignalProcs(BTreeMap<String, String>);
     impl ProcessTable for FailingSignalProcs {
         fn list_pids(&self) -> Result<Vec<u32>, String> {
             Ok(vec![5555])
@@ -1802,6 +1819,10 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
                     exe_path: "/opt/cashpilot/cashpilot-desktop".to_owned(),
                     start_time_ms: 100,
                     role: cashpilot_desktop_runtime::takeover::ObservedProcessRole::Daemon,
+                    argv_known: true,
+                    data_dir: None,
+                    env_known: true,
+                    env_vars: self.0.clone(),
                 })
             } else {
                 ProcProbe::Gone
@@ -1824,7 +1845,10 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
         exe: None,
         rewrote: Arc::new(AtomicBool::new(false)),
     };
-    let procs1 = FailingSignalProcs;
+    let procs1 = FailingSignalProcs(BTreeMap::from([(
+        "CASHPILOT_DESKTOP_DATA_DIR".to_owned(),
+        app1.to_string_lossy().into_owned(),
+    )]));
     let ctx1 = TakeoverContext::new(
         CallerRole::Daemon,
         TargetOs::MacOs,
@@ -3938,6 +3962,10 @@ fn r4_f1_fresh_install_stays_done_after_30_writes_config_db_and_native_state() {
                     exe_path: "/opt/cashpilot/cashpilot-desktop".to_owned(),
                     start_time_ms: 100,
                     role: ObservedProcessRole::Daemon,
+                    argv_known: true,
+                    data_dir: None,
+                    env_known: true,
+                    env_vars: BTreeMap::new(),
                 })
             } else {
                 ProcProbe::Gone
@@ -4076,6 +4104,10 @@ fn r4_f2_completed_install_ignores_transient_read_error_and_added_column() {
                     exe_path: "/opt/cashpilot/cashpilot-desktop".to_owned(),
                     start_time_ms: 100,
                     role: ObservedProcessRole::Daemon,
+                    argv_known: true,
+                    data_dir: None,
+                    env_known: true,
+                    env_vars: BTreeMap::new(),
                 })
             } else {
                 ProcProbe::Gone
@@ -4445,6 +4477,10 @@ fn r4_f4_pure_wrong_key_refused_before_stop_with_files_untouched() {
                     exe_path: "/opt/cashpilot/cashpilot-desktop".to_owned(),
                     start_time_ms: 100,
                     role: ObservedProcessRole::Daemon,
+                    argv_known: true,
+                    data_dir: None,
+                    env_known: true,
+                    env_vars: BTreeMap::new(),
                 })
             } else {
                 ProcProbe::Gone
@@ -4940,6 +4976,7 @@ fn r5_r4_2_go2x_after_fresh_install_triggers_full_takeover() {
     }
 
     struct Fake2xDaemonProcs {
+        helper_env: BTreeMap<String, String>,
         exe_2x: String,
         alive: AtomicBool,
         signals: AtomicUsize,
@@ -4958,6 +4995,10 @@ fn r5_r4_2_go2x_after_fresh_install_triggers_full_takeover() {
                     exe_path: self.exe_2x.clone(),
                     start_time_ms: 100,
                     role: ObservedProcessRole::Daemon,
+                    argv_known: true,
+                    data_dir: None,
+                    env_known: true,
+                    env_vars: self.helper_env.clone(),
                 })
             } else {
                 ProcProbe::Gone
@@ -4996,6 +5037,10 @@ fn r5_r4_2_go2x_after_fresh_install_triggers_full_takeover() {
             rewrites: AtomicUsize::new(0),
         };
         let procs = Fake2xDaemonProcs {
+            helper_env: BTreeMap::from([(
+                "CASHPILOT_DESKTOP_DATA_DIR".to_owned(),
+                app_dir.to_string_lossy().into_owned(),
+            )]),
             exe_2x: exe_2x.to_owned(),
             alive: AtomicBool::new(false),
             signals: AtomicUsize::new(0),
@@ -5071,6 +5116,10 @@ fn r5_r4_2_go2x_after_fresh_install_triggers_full_takeover() {
             rewrites: AtomicUsize::new(0),
         };
         let procs = Fake2xDaemonProcs {
+            helper_env: BTreeMap::from([(
+                "CASHPILOT_DESKTOP_DATA_DIR".to_owned(),
+                app_dir.to_string_lossy().into_owned(),
+            )]),
             exe_2x: exe_2x.to_owned(),
             alive: AtomicBool::new(false),
             signals: AtomicUsize::new(0),
@@ -5246,6 +5295,10 @@ fn r6_r5_1_fresh_install_moved_3x_helper_and_daemon_stay_on_fast_path() {
                     exe_path: self.old_exe.clone(),
                     start_time_ms: self.daemon_start_ms,
                     role: ObservedProcessRole::Daemon,
+                    argv_known: true,
+                    data_dir: None,
+                    env_known: true,
+                    env_vars: BTreeMap::new(),
                 })
             } else {
                 ProcProbe::Gone
@@ -5439,6 +5492,10 @@ fn r6_r5_1_helper_or_daemon_only_refusal_preserves_fresh_install_done_record() {
                     exe_path: self.exe_2x.clone(),
                     start_time_ms: 100,
                     role: ObservedProcessRole::Daemon,
+                    argv_known: true,
+                    data_dir: None,
+                    env_known: true,
+                    env_vars: BTreeMap::new(),
                 })
             } else {
                 ProcProbe::Gone
@@ -6478,7 +6535,6 @@ fn r8_systemd_uninstall_checks_disable_and_reload() {
 fn r8_explicit_data_dir_equal_to_the_default_is_kept() {
     let mut env = BTreeMap::new();
     env.insert("HOME".to_owned(), "/home/alice".to_owned());
-    env.insert("XDG_DATA_HOME".to_owned(), "/srv/xdg".to_owned());
     let (default_dir, implicit) =
         resolve_app_dir_and_override_for(TargetOs::Linux, None, &env).unwrap();
     assert_eq!(implicit, None);
@@ -6861,11 +6917,29 @@ fn r9_exec_after_sigterm_is_not_an_exit() {
         id.create_time_ms,
         std::time::Duration::from_millis(1500),
     );
+    let after_probe = probe_pid(pid);
     let still_alive = child.try_wait().unwrap().is_none();
     let _ = child.kill();
     let _ = child.wait();
     assert!(still_alive, "the child execs and keeps running");
-    assert!(res.is_err(), "an exec is not an exit: {res:?}");
+    match after_probe {
+        LiveProcessProbe::Alive(after) => {
+            assert_ne!(
+                after.exe_path, id.exe_path,
+                "child must have exec'd into a replacement executable"
+            );
+            assert_eq!(
+                after.create_time_ms, id.create_time_ms,
+                "exec must keep the original process start time"
+            );
+        }
+        other => panic!("child must still be probeable before cleanup: {other:?}"),
+    }
+    let err = res.expect_err("an exec is not an exit");
+    assert!(
+        err.contains("did not exit within"),
+        "expected timeout error after exec, got: {err}"
+    );
 }
 
 /// uninstall.rs:972: `--delete-data` alone validates the erase target before it
@@ -7048,29 +7122,87 @@ fn r9_malformed_shared_pairing_value_takes_the_matching_fallback() {
     assert!(read_pairing(tmp.path(), &kc).is_err());
 }
 
-/// uninstall.rs:1198: when the final removal fails on the folder itself (read-only
-/// parent), the erase marker stays, so a retry after the fix still finishes.
-#[cfg(unix)]
+/// uninstall.rs:1198: when the final removal fails on the folder itself (injected via
+/// UninstallHooks so it is independent of runner privileges like CAP_DAC_OVERRIDE),
+/// the erase marker is restored so a retry still finishes.
 #[test]
 fn r9_failed_final_removal_keeps_the_erase_authorization() {
-    use std::os::unix::fs::PermissionsExt;
+    use cashpilot_desktop_runtime::uninstall::ProcessProbe;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    struct FailFinalDirHooks {
+        home: PathBuf,
+        app_dir: PathBuf,
+        fail_app_dir: AtomicBool,
+    }
+    impl UninstallHooks for FailFinalDirHooks {
+        fn disarm_run_once(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_containers(&self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+        fn process_alive(&self, _pid: i32) -> bool {
+            false
+        }
+        fn process_identity(&self, _pid: i32) -> ProcessProbe {
+            ProcessProbe::NotFound
+        }
+        fn stop_native_process(&self, _slug: &str, _pid: i32) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_native_firewall(
+            &self,
+            _slug: &str,
+            _bin_path: &str,
+        ) -> Result<FirewallRemoval, String> {
+            Ok(FirewallRemoval::Removed(String::new()))
+        }
+        fn user_home(&self) -> Option<PathBuf> {
+            Some(self.home.clone())
+        }
+        fn remove_dir_all(&self, path: &Path) -> Result<(), String> {
+            if path == self.app_dir && self.fail_app_dir.load(Ordering::SeqCst) {
+                // Simulate a partial removal that deletes contents (including the erase marker)
+                // but fails to unlink the app directory itself.
+                if let Ok(entries) = fs::read_dir(path) {
+                    for entry in entries.flatten() {
+                        let p = entry.path();
+                        let _ = if p.is_dir() {
+                            fs::remove_dir_all(&p)
+                        } else {
+                            fs::remove_file(&p)
+                        };
+                    }
+                }
+                return Err("injected failure removing app directory".to_owned());
+            }
+            fs::remove_dir_all(path).map_err(|e| e.to_string())
+        }
+        fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), String> {
+            if from == self.app_dir && self.fail_app_dir.load(Ordering::SeqCst) {
+                return Err("injected failure renaming app directory".to_owned());
+            }
+            fs::rename(from, to).map_err(|e| e.to_string())
+        }
+    }
+
     let tmp = TempDir::new().unwrap();
-    let parent = tmp.path().join("parent");
-    let app = parent.join("CashPilot");
+    let app = tmp.path().join("CashPilot");
     fs::create_dir_all(app.join("data")).unwrap();
     fs::write(app.join("config.json"), b"{}").unwrap();
-    let hooks = DummyHooks {
+    let hooks = FailFinalDirHooks {
         home: tmp.path().to_path_buf(),
+        app_dir: app.clone(),
+        fail_app_dir: AtomicBool::new(true),
     };
     let opts = UninstallOptions {
         delete_data: true,
         ..UninstallOptions::default()
     };
-    fs::set_permissions(&parent, fs::Permissions::from_mode(0o555)).unwrap();
     let first = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &hooks);
-    fs::set_permissions(&parent, fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(first.exit_code, 1, "{first:?}");
     assert!(app.exists());
+    hooks.fail_app_dir.store(false, Ordering::SeqCst);
     let retry = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &hooks);
     assert_eq!(retry.exit_code, 0, "{retry:?}");
     assert!(!app.exists());
@@ -7150,4 +7282,889 @@ fn r9d_malformed_nested_plist_xml_is_refused_before_rewrite() {
     let out = render(&wrap(&format!("<key>EnvironmentVariables</key>{env}")))
         .expect("a valid environment must render");
     assert!(out.contains(env), "{out}");
+}
+
+#[cfg(unix)]
+fn mkfifo_for_test(path: &Path) {
+    let status = std::process::Command::new("mkfifo")
+        .arg(path)
+        .status()
+        .expect("mkfifo must exist on Unix");
+    assert!(status.success(), "mkfifo failed for {}", path.display());
+}
+
+/// M1 + M15: non-regular lock files (e.g. a FIFO with no reader) fail immediately
+/// instead of blocking in save_config, ClientIdentity::load_or_init, and uninstall.
+#[cfg(unix)]
+#[test]
+fn r10_nonregular_lock_files_fail_without_blocking() {
+    use cashpilot_desktop_runtime::client_id::ClientIdentity;
+    use cashpilot_desktop_runtime::config::{DesktopConfig, save_config};
+
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(app.join("data")).unwrap();
+
+    // 1. config.json.lock FIFO
+    let cfg_lock = app.join("config.json.lock");
+    mkfifo_for_test(&cfg_lock);
+    let err = save_config(&app, &DesktopConfig::default()).unwrap_err();
+    assert!(err.contains("config.json.lock"), "{err}");
+
+    // 2. data/.client_id.lock FIFO
+    let cid_lock = app.join("data").join(".client_id.lock");
+    mkfifo_for_test(&cid_lock);
+    let err = ClientIdentity::load_or_init(&app, None).unwrap_err();
+    assert!(err.contains(".client_id.lock"), "{err}");
+
+    // 3. .takeover.lock FIFO during uninstall
+    let takeover_lock = app.join(".takeover.lock");
+    mkfifo_for_test(&takeover_lock);
+    let hooks = DummyHooks {
+        home: tmp.path().to_path_buf(),
+    };
+    let report = run_uninstall(
+        &app,
+        &UninstallOptions {
+            delete_data: true,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &MemKeychain::default(),
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 1, "{report:?}");
+    assert!(
+        report.failures.iter().any(|f| f.contains(".takeover.lock")),
+        "{report:?}"
+    );
+}
+
+/// M7: non-regular process metadata files (FIFO at 3x-processes.json or fenced-from.json)
+/// are rejected immediately without blocking.
+#[cfg(unix)]
+#[test]
+fn r10_nonregular_process_metadata_files_fail_without_blocking() {
+    use cashpilot_desktop_runtime::takeover::record_current_process_at_startup;
+
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    let run_dir = app.join(".takeover.run");
+    fs::create_dir_all(&run_dir).unwrap();
+    mkfifo_for_test(&run_dir.join("3x-processes.json"));
+
+    let err = record_current_process_at_startup(&app).unwrap_err();
+    assert!(err.contains("3x-processes.json"), "{err}");
+}
+
+/// PRRT_kwDORwZVOM7FWo4j: standalone Linux systemd install holds the per-unit
+/// `<unit>.reload-pending.lock` across write, daemon-reload, and enable --now.
+#[test]
+fn r10_systemd_install_holds_the_unit_lock_across_write_reload_and_enable() {
+    use cashpilot_desktop_runtime::helper::{
+        LINUX_UNIT_NAME, systemd_install_with, systemd_reload_marker, systemd_removal_pending,
+    };
+    use std::fs::TryLockError;
+
+    let tmp = TempDir::new().unwrap();
+    let unit = tmp.path().join(LINUX_UNIT_NAME);
+    let marker = systemd_reload_marker(&unit);
+    let lock_path = marker.with_file_name(format!(
+        "{}.lock",
+        marker.file_name().unwrap().to_string_lossy()
+    ));
+
+    // No other handle holds `lock_path`, so the only way a fresh `try_lock()` inside
+    // every `systemctl` call can return `WouldBlock` is if `systemd_install_with` itself
+    // holds the exclusive per-unit lock across write, `daemon-reload`, and `enable --now`.
+    let mut calls: Vec<Vec<String>> = Vec::new();
+    systemd_install_with(&unit, "[Unit]\nDescription=test\n", |args| {
+        let probe = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            .expect("per-unit lock file must exist during systemctl");
+        let lock_res = probe.try_lock();
+        assert!(
+            matches!(lock_res, Err(TryLockError::WouldBlock)),
+            "per-unit lock must be held during systemctl {args:?}, got {lock_res:?}"
+        );
+        if args == ["daemon-reload"] {
+            assert!(
+                unit.exists(),
+                "unit file must be written before daemon-reload"
+            );
+            assert!(
+                systemd_removal_pending(&unit),
+                "reload-pending marker must exist during daemon-reload"
+            );
+        }
+        calls.push(args.iter().map(|s| (*s).to_owned()).collect());
+        Ok((true, String::new()))
+    })
+    .expect("install succeeds");
+
+    // After install finishes, the per-unit lock must be released.
+    let post_probe = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+        .unwrap();
+    post_probe
+        .try_lock()
+        .expect("per-unit lock must be released after systemd_install_with returns");
+    post_probe.unlock().unwrap();
+    assert_eq!(
+        fs::read_to_string(&unit).unwrap(),
+        "[Unit]\nDescription=test\n"
+    );
+    assert!(!systemd_removal_pending(&unit));
+    assert_eq!(
+        calls,
+        vec![
+            vec!["daemon-reload".to_owned()],
+            vec![
+                "enable".to_owned(),
+                "--now".to_owned(),
+                LINUX_UNIT_NAME.to_owned()
+            ],
+        ]
+    );
+}
+
+/// M11: startup process recording creates only `.takeover.run` and never recreates
+/// a missing installation folder that cleanup just erased.
+#[test]
+fn r10_startup_recorder_does_not_recreate_erased_app_dir() {
+    use cashpilot_desktop_runtime::takeover::record_current_process_at_startup;
+
+    let tmp = TempDir::new().unwrap();
+    let erased = tmp.path().join("erased-install");
+    assert!(!erased.exists());
+    let err = record_current_process_at_startup(&erased).unwrap_err();
+    assert!(
+        !erased.exists(),
+        "erased folder must not be recreated: {err}"
+    );
+}
+
+/// M12: when `--data-dir` is supplied explicitly, an undecodable `CASHPILOT_DESKTOP_DATA_DIR`
+/// is excluded from env validation, while other invalid `CASHPILOT_*` vars are still rejected.
+#[cfg(unix)]
+#[test]
+fn r10_cli_data_dir_overrides_undecodable_env_var() {
+    use cashpilot_desktop_runtime::config::env_map_from_for_cli;
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+
+    let bad = OsString::from_vec(vec![0xff, 0xfe]);
+    let vars = vec![
+        (OsString::from("CASHPILOT_DESKTOP_DATA_DIR"), bad.clone()),
+        (OsString::from("HOME"), OsString::from("/home/alice")),
+    ];
+    // Without --data-dir, invalid CASHPILOT_DESKTOP_DATA_DIR is still rejected.
+    assert!(env_map_from_for_cli(vars.clone(), None).is_err());
+    // With explicit --data-dir, CASHPILOT_DESKTOP_DATA_DIR is skipped.
+    let map = env_map_from_for_cli(vars, Some(Path::new("/tmp/custom"))).unwrap();
+    assert_eq!(map.get("HOME").map(String::as_str), Some("/home/alice"));
+    assert!(!map.contains_key("CASHPILOT_DESKTOP_DATA_DIR"));
+
+    // Other undecodable CASHPILOT_* variables are still rejected even with --data-dir.
+    let other_bad = vec![(OsString::from("CASHPILOT_PROXIED_ONLY"), bad)];
+    assert!(env_map_from_for_cli(other_bad, Some(Path::new("/tmp/custom"))).is_err());
+}
+
+/// M13: `--delete-data --delete-shared-keychain` on an already-missing folder fails
+/// instead of silently returning exit code 0 without erasing the shared keychain.
+#[test]
+fn r10_delete_shared_keychain_on_missing_folder_fails() {
+    let tmp = TempDir::new().unwrap();
+    let missing = tmp.path().join("CashPilot");
+    let hooks = DummyHooks {
+        home: tmp.path().to_path_buf(),
+    };
+    // Without --delete-shared-keychain, missing folder stays a no-op (exit 0).
+    let ok = run_uninstall(
+        &missing,
+        &UninstallOptions {
+            delete_data: true,
+            delete_shared_keychain: false,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &MemKeychain::default(),
+        &hooks,
+    );
+    assert_eq!(ok.exit_code, 0, "{ok:?}");
+
+    // With --delete-shared-keychain, missing folder must fail (exit 1).
+    let fail = run_uninstall(
+        &missing,
+        &UninstallOptions {
+            delete_data: true,
+            delete_shared_keychain: true,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &MemKeychain::default(),
+        &hooks,
+    );
+    assert_eq!(fail.exit_code, 1, "{fail:?}");
+    assert!(
+        fail.failures
+            .iter()
+            .any(|f| f.contains("--delete-shared-keychain")),
+        "{fail:?}"
+    );
+}
+
+/// M14: if a live process keeps the recorded creation time but changed its executable,
+/// ownership is Unknown (not NotOurs), so native state and earner folder are preserved.
+#[test]
+fn r10_same_create_time_changed_exe_is_unknown_and_preserves_native_state() {
+    use cashpilot_desktop_runtime::crypto::NativeRegistryEntry;
+    use cashpilot_desktop_runtime::uninstall::{
+        EntryOwnership, ProcessIdentity, ProcessProbe, check_entry_ownership,
+    };
+
+    struct ChangedExeHooks {
+        home: PathBuf,
+    }
+    impl UninstallHooks for ChangedExeHooks {
+        fn disarm_run_once(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_containers(&self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+        fn process_alive(&self, _pid: i32) -> bool {
+            true
+        }
+        fn stop_native_process(&self, _slug: &str, _pid: i32) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_native_firewall(
+            &self,
+            _slug: &str,
+            _bin_path: &str,
+        ) -> Result<FirewallRemoval, String> {
+            Ok(FirewallRemoval::Removed(String::new()))
+        }
+        fn user_home(&self) -> Option<PathBuf> {
+            Some(self.home.clone())
+        }
+        fn process_identity(&self, pid: i32) -> ProcessProbe {
+            assert_eq!(pid, 4242);
+            ProcessProbe::Alive(ProcessIdentity {
+                exe_path: "/bin/sleep".to_owned(),
+                create_time_ms: 999_000,
+            })
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let hooks = ChangedExeHooks {
+        home: tmp.path().to_path_buf(),
+    };
+    let entry = NativeRegistryEntry {
+        slug: "demo".to_owned(),
+        pid: 4242,
+        bin_path: "/opt/demo/earner".to_owned(),
+        exe_path: "/opt/demo/earner".to_owned(),
+        create_time: 999_000,
+        ..Default::default()
+    };
+    assert!(
+        matches!(
+            check_entry_ownership(&entry, &hooks),
+            EntryOwnership::Unknown(_)
+        ),
+        "same creation time with changed exe must be Unknown, not NotOurs"
+    );
+}
+
+/// M16: a symlink at `native/state.json` pointing to another installation's registry
+/// is refused instead of followed to stop another installation's live earner.
+#[cfg(unix)]
+#[test]
+fn r10_native_state_symlink_is_refused_without_stopping_linked_earner() {
+    use cashpilot_desktop_runtime::crypto::load_native_registry;
+
+    let tmp = TempDir::new().unwrap();
+    let other = tmp.path().join("other");
+    let app = tmp.path().join("app");
+    fs::create_dir_all(other.join("native")).unwrap();
+    fs::create_dir_all(app.join("native")).unwrap();
+    let other_state = other.join("native").join("state.json");
+    fs::write(
+        &other_state,
+        r#"{"entries":{"demo":{"slug":"demo","pid":1234,"binPath":"/bin/x","exePath":"/bin/x","createTime":100}}}"#,
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&other_state, app.join("native").join("state.json")).unwrap();
+
+    let err = load_native_registry(&app).unwrap_err();
+    assert!(err.contains("native/state.json"), "{err}");
+}
+
+/// M14 (stop recheck): on macOS/Linux, `stop_verified_pid` must return Err (not Ok(()))
+/// when the live process has the same creation time but a different executable path.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn r10_stop_verified_pid_rejects_same_create_time_changed_exe() {
+    use cashpilot_desktop_runtime::process_probe::{
+        LiveProcessProbe, probe_pid, stop_verified_pid,
+    };
+
+    let mut child = std::process::Command::new("/bin/sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let pid = child.id() as i32;
+    let LiveProcessProbe::Alive(id) = probe_pid(pid) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("child must be alive");
+    };
+    let res = stop_verified_pid(
+        pid,
+        "/nonexistent/original/earner",
+        id.create_time_ms,
+        std::time::Duration::from_millis(500),
+    );
+    let still_alive = child.try_wait().unwrap().is_none();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(still_alive, "must not signal a process whose exe changed");
+    let err = res.expect_err("same create_time with changed exe must return Err, not Ok(())");
+    assert!(err.contains("changed executable"), "{err}");
+}
+
+/// M17: on Windows, `--delete-data` removes directory symlinks via `remove_dir` instead
+/// of failing on `remove_file`.
+#[cfg(windows)]
+#[test]
+fn r10_windows_delete_data_removes_directory_symlink() {
+    let tmp = TempDir::new().unwrap();
+    let target = tmp.path().join("external-target");
+    fs::create_dir_all(&target).unwrap();
+    fs::write(target.join("keep.txt"), b"keep").unwrap();
+
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(app.join("data")).unwrap();
+    fs::write(app.join("config.json"), b"{}").unwrap();
+    let link = app.join("dir-link");
+    if std::os::windows::fs::symlink_dir(&target, &link).is_err() {
+        // Unprivileged Windows without Developer Mode cannot create symlinks.
+        return;
+    }
+
+    let hooks = DummyHooks {
+        home: tmp.path().to_path_buf(),
+    };
+    let report = run_uninstall(
+        &app,
+        &UninstallOptions {
+            delete_data: true,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &MemKeychain::default(),
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 0, "{report:?}");
+    assert!(!app.exists());
+    assert!(
+        target.join("keep.txt").exists(),
+        "symlink target must not be deleted"
+    );
+}
+
+/// R10b J3 (PRRT_kwDORwZVOM7FRiru follow-up): the plist validator must reject characters
+/// forbidden by XML 1.0 (both raw and as numeric character references such as `&#0;`,
+/// `&#x1;`, `&#xFFFE;`) as well as bare `]]>` in character data.
+#[test]
+fn r10b_plist_validator_rejects_xml10_forbidden_chars_and_bare_cdata_end() {
+    use cashpilot_desktop_runtime::helper::{
+        DEFAULT_LABEL, try_render_launch_agent_plist_preserving_env,
+    };
+
+    let render = |val: &str| {
+        let plist = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <plist version=\"1.0\"><dict>\n\
+             <key>Label</key><string>{DEFAULT_LABEL}</string>\n\
+             <key>EnvironmentVariables</key><dict><key>FOO</key><string>{val}</string></dict>\n\
+             </dict></plist>\n"
+        );
+        try_render_launch_agent_plist_preserving_env(
+            DEFAULT_LABEL,
+            "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub",
+            &["--daemon".to_owned()],
+            "/tmp/out.log",
+            "/tmp/err.log",
+            Some(&plist),
+        )
+    };
+
+    for (label, bad_val) in [
+        ("nul_char_ref", "&#0;"),
+        ("soh_hex_ref", "&#x1;"),
+        ("soh_raw", "a\u{0001}b"),
+        ("soh_in_cdata", "<![CDATA[a\u{0001}b]]>"),
+        ("bare_cdata_end", "a]]>b"),
+        ("nonchar_fffe_ref", "&#xFFFE;"),
+        ("plus_dec_char_ref", "&#+65;"),
+        ("plus_hex_char_ref", "&#x+41;"),
+    ] {
+        let res = render(bad_val);
+        assert!(
+            res.is_err(),
+            "{label}: invalid XML 1.0 value {bad_val:?} must be refused, got {res:?}"
+        );
+    }
+
+    // Positive control: valid XML 1.0 char refs (tab, LF, BMP, astral) and valid CDATA pass.
+    let ok = render("&#9;&#xA;&#x20;&#x1F600;<![CDATA[ok]]>").expect("valid XML 1.0 plist passes");
+    assert!(ok.contains("<key>FOO</key>"));
+}
+
+/// R10b J4 (PRRT_kwDORwZVOM7FRkdI follow-up): when `erase_data_folder`'s first
+/// `remove_dir_all` fails and it drops `.takeover.lock` to retry, a takeover starting
+/// between lock release and final removal must see `.cashpilot-erasing` and refuse
+/// (`reason == "erasing"`) without recreating `takeover.json` or `data/.client_id`.
+#[test]
+fn r10b_takeover_refuses_during_uninstall_erase_retry_window() {
+    use cashpilot_desktop_runtime::paths::TargetOs;
+    use cashpilot_desktop_runtime::takeover::{
+        self, CallerRole, Clock, HelperRegistrar, ProcProbe, ProcessTable, RewriteResult,
+        StopSignal, TakeoverContext, TakeoverState,
+    };
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    struct NoProcs;
+    impl ProcessTable for NoProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(Vec::new())
+        }
+        fn probe(&self, _: u32) -> ProcProbe {
+            ProcProbe::Gone
+        }
+        fn signal(&self, _: u32, _: StopSignal) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    struct NoReg;
+    impl HelperRegistrar for NoReg {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn rewrite_in_place(
+            &self,
+            _: &str,
+            _: &[String],
+            _: bool,
+        ) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Unchanged)
+        }
+    }
+    struct StaticClock;
+    impl Clock for StaticClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-17T00:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_797_465_600_000
+        }
+        fn monotonic_ms(&self) -> u64 {
+            0
+        }
+        fn sleep(&self, _: Duration) {}
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(app.join("data")).unwrap();
+    fs::write(app.join("config.json"), b"{}").unwrap();
+
+    struct RaceRetryHooks {
+        app: PathBuf,
+        attempts: AtomicUsize,
+        takeover_outcome: Mutex<Option<takeover::TakeoverOutcome>>,
+    }
+    impl UninstallHooks for RaceRetryHooks {
+        fn disarm_run_once(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_containers(&self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+        fn process_identity(&self, _: i32) -> ProcessProbe {
+            ProcessProbe::NotFound
+        }
+        fn process_alive(&self, _: i32) -> bool {
+            false
+        }
+        fn stop_native_process(&self, _: &str, _: i32) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_native_firewall(&self, _: &str, _: &str) -> Result<FirewallRemoval, String> {
+            Ok(FirewallRemoval::Removed(String::new()))
+        }
+        fn remove_dir_all(&self, path: &Path) -> Result<(), String> {
+            if path == self.app {
+                self.attempts.fetch_add(1, Ordering::SeqCst);
+                // Simulate Windows/SMB refusing removal while `.takeover.lock` is open.
+                return Err("simulated sharing violation while lock is open".to_owned());
+            }
+            fs::remove_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))
+        }
+        fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), String> {
+            if from == self.app {
+                return Err("simulated sharing violation on tombstone rename".to_owned());
+            }
+            fs::rename(from, to).map_err(|e| format!("{}: {e}", from.display()))
+        }
+    }
+
+    let hooks = RaceRetryHooks {
+        app: app.clone(),
+        attempts: AtomicUsize::new(0),
+        takeover_outcome: Mutex::new(None),
+    };
+    let report = run_uninstall(
+        &app,
+        &UninstallOptions {
+            delete_data: true,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &MemKeychain::default(),
+        &hooks,
+    );
+    assert_eq!(
+        report.exit_code, 1,
+        "when tombstone rename fails, uninstall must fail rather than retry unlocked: {report:?}"
+    );
+    assert_eq!(
+        hooks.attempts.load(Ordering::SeqCst),
+        1,
+        "uninstall must not retry remove_dir_all(app) without the lock when tombstone rename fails"
+    );
+    assert!(
+        app.join(".cashpilot-erasing").exists(),
+        "erase marker must remain on disk so takeover refuses"
+    );
+
+    // Competing takeover sees `.cashpilot-erasing` and refuses without writing files.
+    let env = BTreeMap::new();
+    let procs = NoProcs;
+    let reg = NoReg;
+    let kc = MemKeychain::default();
+    let clock = StaticClock;
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::current(),
+        &app,
+        None,
+        &env,
+        7777,
+        Some(1),
+        "/opt/cashpilot/cashpilot-desktop",
+        5000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let out = takeover::run(&ctx).expect("takeover returns refused outcome");
+    assert!(
+        !app.join("data").join("takeover.json").exists(),
+        "refused takeover must not write takeover.json during erase"
+    );
+    assert!(
+        !app.join("data").join(".client_id").exists(),
+        "refused takeover must not write .client_id during erase"
+    );
+    assert_eq!(
+        out.state,
+        TakeoverState::Refused,
+        "takeover during erase must be refused: {out:?}"
+    );
+    assert_eq!(
+        out.reason, "erasing",
+        "takeover during erase must report reason=erasing: {out:?}"
+    );
+    let _ = hooks.takeover_outcome;
+}
+
+/// R10c J4 (uninstall side): when initial `remove_dir_all(app_dir)` fails while
+/// `.takeover.lock` is held, `erase_data_folder` atomically renames `app_dir` to a
+/// sibling tombstone WHILE `.takeover.lock` is still held, then drops the lock and
+/// deletes ONLY the tombstone. Even when the retry unlinks `.cashpilot-erasing` first
+/// and a competing `takeover::run(&app_dir)` starts before the retry finishes, the
+/// competing takeover creates a separate fresh `app_dir` whose `takeover.json` and
+/// `.client_id` survive the retry intact.
+#[test]
+fn r10c_j4_uninstall_tombstone_rename_closes_marker_unlink_takeover_window() {
+    use cashpilot_desktop_runtime::paths::TargetOs;
+    use cashpilot_desktop_runtime::takeover::{
+        self, CallerRole, Clock, HelperRegistrar, ProcProbe, ProcessTable, RewriteResult,
+        StopSignal, TakeoverContext, TakeoverState,
+    };
+    use cashpilot_desktop_runtime::uninstall::ProcessProbe;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    struct NoProcs;
+    impl ProcessTable for NoProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(Vec::new())
+        }
+        fn probe(&self, _: u32) -> ProcProbe {
+            ProcProbe::Gone
+        }
+        fn signal(&self, _: u32, _: StopSignal) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    struct NoReg;
+    impl HelperRegistrar for NoReg {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn rewrite_in_place(
+            &self,
+            _: &str,
+            _: &[String],
+            _: bool,
+        ) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Unchanged)
+        }
+    }
+    struct StaticClock;
+    impl Clock for StaticClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-17T00:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_797_465_600_000
+        }
+        fn monotonic_ms(&self) -> u64 {
+            0
+        }
+        fn sleep(&self, _: Duration) {}
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(app.join("data")).unwrap();
+    fs::write(app.join("config.json"), b"{}").unwrap();
+
+    struct TombstoneRaceHooks {
+        app: PathBuf,
+        attempts: AtomicUsize,
+        retry_target: Mutex<Option<PathBuf>>,
+        renamed_from_to: Mutex<Option<(PathBuf, PathBuf)>>,
+        lock_held_during_rename: std::sync::atomic::AtomicBool,
+    }
+    impl UninstallHooks for TombstoneRaceHooks {
+        fn disarm_run_once(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_containers(&self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+        fn process_identity(&self, _: i32) -> ProcessProbe {
+            ProcessProbe::NotFound
+        }
+        fn process_alive(&self, _: i32) -> bool {
+            false
+        }
+        fn stop_native_process(&self, _: &str, _: i32) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_native_firewall(&self, _: &str, _: &str) -> Result<FirewallRemoval, String> {
+            Ok(FirewallRemoval::Removed(String::new()))
+        }
+        fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), String> {
+            // Verify `.takeover.lock` is still held by uninstall at the exact moment of rename.
+            let lock_path = from.join(".takeover.lock");
+            if let Ok(f) = fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&lock_path)
+            {
+                let held = matches!(f.try_lock(), Err(fs::TryLockError::WouldBlock));
+                self.lock_held_during_rename.store(held, Ordering::SeqCst);
+            }
+            *self.renamed_from_to.lock().unwrap() = Some((from.to_path_buf(), to.to_path_buf()));
+            fs::rename(from, to).map_err(|e| format!("{}: {e}", from.display()))
+        }
+        fn remove_dir_all(&self, path: &Path) -> Result<(), String> {
+            // Ignore inner subdir removals like `app/data`.
+            if path.parent() == Some(self.app.as_path()) {
+                return fs::remove_dir_all(path).map_err(|e| format!("{}: {e}", path.display()));
+            }
+            let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
+            if attempt == 0 {
+                return Err("simulated sharing violation while lock is open".to_owned());
+            }
+            *self.retry_target.lock().unwrap() = Some(path.to_path_buf());
+            // Repro of the real recursive removal interleaving: unlink `.cashpilot-erasing`
+            // first, then let a competing takeover run at `self.app`, then finish removal.
+            let _ = fs::remove_file(path.join(".cashpilot-erasing"));
+            let env = BTreeMap::new();
+            let procs = NoProcs;
+            let reg = NoReg;
+            let kc = MemKeychain::default();
+            let clock = StaticClock;
+            let ctx = TakeoverContext::new(
+                CallerRole::Window,
+                TargetOs::current(),
+                &self.app,
+                None,
+                &env,
+                7778,
+                Some(1),
+                "/opt/cashpilot/cashpilot-desktop",
+                5000,
+                &procs,
+                &reg,
+                &kc,
+                &clock,
+            );
+            let out = takeover::run(&ctx).expect("competing takeover runs");
+            assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+            fs::remove_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))
+        }
+    }
+
+    let hooks = TombstoneRaceHooks {
+        app: app.clone(),
+        attempts: AtomicUsize::new(0),
+        retry_target: Mutex::new(None),
+        renamed_from_to: Mutex::new(None),
+        lock_held_during_rename: std::sync::atomic::AtomicBool::new(false),
+    };
+    let report = run_uninstall(
+        &app,
+        &UninstallOptions {
+            delete_data: true,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &MemKeychain::default(),
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 0, "{report:?}");
+    assert_eq!(hooks.attempts.load(Ordering::SeqCst), 2);
+    #[cfg(unix)]
+    assert!(
+        hooks.lock_held_during_rename.load(Ordering::SeqCst),
+        ".takeover.lock must still be held during tombstone rename on Unix"
+    );
+    let tombstone = hooks
+        .retry_target
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("retry must run on tombstone");
+    assert_ne!(
+        tombstone, app,
+        "retry must delete the tombstone, never app_dir itself"
+    );
+    assert!(!tombstone.exists(), "tombstone must be removed");
+    // The competing takeover created a fresh install in the new `app` folder;
+    // uninstall's retry on `tombstone` must NOT have deleted it.
+    assert!(
+        app.join("data").join("takeover.json").exists(),
+        "new takeover.json created after atomic tombstone rename must survive retry"
+    );
+    assert!(
+        app.join("data").join(".client_id").exists(),
+        "new .client_id created after atomic tombstone rename must survive retry"
+    );
+
+    // N2 subcase: if rewriting `.cashpilot-erasing` before releasing the lock fails,
+    // `erase_data_folder` must return an error without renaming or dropping the lock to retry.
+    {
+        let tmp_n2 = TempDir::new().unwrap();
+        let app_n2 = tmp_n2.path().join("CashPilot");
+        fs::create_dir_all(app_n2.join("data")).unwrap();
+        fs::write(app_n2.join("config.json"), b"{}").unwrap();
+
+        struct FailMarkerRewriteHooks {
+            app: PathBuf,
+            renames: AtomicUsize,
+            attempts: AtomicUsize,
+        }
+        impl UninstallHooks for FailMarkerRewriteHooks {
+            fn disarm_run_once(&self) -> Result<(), String> {
+                Ok(())
+            }
+            fn remove_containers(&self) -> Result<Vec<String>, String> {
+                Ok(Vec::new())
+            }
+            fn process_identity(&self, _: i32) -> ProcessProbe {
+                ProcessProbe::NotFound
+            }
+            fn process_alive(&self, _: i32) -> bool {
+                false
+            }
+            fn stop_native_process(&self, _: &str, _: i32) -> Result<(), String> {
+                Ok(())
+            }
+            fn remove_native_firewall(&self, _: &str, _: &str) -> Result<FirewallRemoval, String> {
+                Ok(FirewallRemoval::Removed(String::new()))
+            }
+            fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), String> {
+                self.renames.fetch_add(1, Ordering::SeqCst);
+                fs::rename(from, to).map_err(|e| format!("{}: {e}", from.display()))
+            }
+            fn remove_dir_all(&self, path: &Path) -> Result<(), String> {
+                if path == self.app {
+                    self.attempts.fetch_add(1, Ordering::SeqCst);
+                    // Replace `.cashpilot-erasing` with a directory so `write_private_atomic` fails.
+                    let marker = self.app.join(".cashpilot-erasing");
+                    let _ = fs::remove_file(&marker);
+                    fs::create_dir(&marker).unwrap();
+                    return Err("simulated failure before marker rewrite".to_owned());
+                }
+                fs::remove_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))
+            }
+        }
+
+        let n2_hooks = FailMarkerRewriteHooks {
+            app: app_n2.clone(),
+            renames: AtomicUsize::new(0),
+            attempts: AtomicUsize::new(0),
+        };
+        let n2_report = run_uninstall(
+            &app_n2,
+            &UninstallOptions {
+                delete_data: true,
+                ..UninstallOptions::default()
+            },
+            &NoopHelper,
+            &MemKeychain::default(),
+            &n2_hooks,
+        );
+        assert_eq!(
+            n2_report.exit_code, 1,
+            "failed marker rewrite before lock drop must fail uninstall: {n2_report:?}"
+        );
+        assert_eq!(
+            n2_hooks.renames.load(Ordering::SeqCst),
+            0,
+            "must not proceed to tombstone rename after failed marker rewrite"
+        );
+        assert_eq!(
+            n2_hooks.attempts.load(Ordering::SeqCst),
+            1,
+            "must not retry remove_dir_all after failed marker rewrite"
+        );
+    }
 }
