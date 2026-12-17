@@ -32,14 +32,16 @@ fn catalog() -> cashpilot_catalog::Catalog {
     catalog
 }
 
-/// SHA-256 of `services/<category>/<slug>.yml`, as the generator records it.
+/// SHA-256 of `services/<category>/<slug>.yml` with LF line ends, as the generator
+/// records it. A Windows checkout may turn the file's line ends into CRLF.
 fn source_hash(slug: &str) -> Option<String> {
     use sha2::{Digest, Sha256};
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../services");
     for entry in std::fs::read_dir(&root).ok()? {
         let file = entry.ok()?.path().join(format!("{slug}.yml"));
         if let Ok(raw) = std::fs::read(&file) {
-            return Some(hex::encode(Sha256::digest(raw)));
+            let text = String::from_utf8(raw).ok()?.replace("\r\n", "\n");
+            return Some(hex::encode(Sha256::digest(text)));
         }
     }
     None

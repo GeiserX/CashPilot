@@ -66,7 +66,8 @@ func mustJSON(t *testing.T, v any) json.RawMessage {
 	return raw
 }
 
-// sourceHash is the SHA-256 of the service's YAML file under services/ (cwd is CP_REPO).
+// sourceHash is the SHA-256 of the service's YAML file under services/ (cwd is CP_REPO),
+// with LF line ends.
 func sourceHash(t *testing.T, slug string) string {
 	t.Helper()
 	matches, err := filepath.Glob(filepath.Join("services", "*", slug+".yml"))
@@ -77,7 +78,8 @@ func sourceHash(t *testing.T, slug string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256(raw)
+	// LF line ends, so a Windows checkout (CRLF) hashes the same.
+	sum := sha256.Sum256(bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n")))
 	return hex.EncodeToString(sum[:])
 }
 
