@@ -1134,12 +1134,13 @@ pub fn apply_settings(
     // Collector override keys are write-only: `build_env_settings` blanks their rows so
     // persisted keys never reach the renderer. A blank or omitted value therefore keeps
     // the stored key; clearing requires an explicit `clearEarnfmSupabaseAnonKey=true`
-    // or `clearRepocketFirebaseKey=true` flag.
+    // or `clearRepocketFirebaseKey=true` flag, which persists `Some("")` so startup env
+    // carry-over does not re-import the cleared key on restart.
     if values
         .get("clearEarnfmSupabaseAnonKey")
         .is_some_and(|raw| raw.trim().eq_ignore_ascii_case("true"))
     {
-        next.collector_keys.earnfm_supabase_anon_key = None;
+        next.collector_keys.earnfm_supabase_anon_key = Some(String::new());
     }
     if let Some(raw) = values.get("earnfmSupabaseAnonKey").map(|s| s.trim())
         && !raw.is_empty()
@@ -1150,7 +1151,7 @@ pub fn apply_settings(
         .get("clearRepocketFirebaseKey")
         .is_some_and(|raw| raw.trim().eq_ignore_ascii_case("true"))
     {
-        next.collector_keys.repocket_firebase_key = None;
+        next.collector_keys.repocket_firebase_key = Some(String::new());
     }
     if let Some(raw) = values.get("repocketFirebaseKey").map(|s| s.trim())
         && !raw.is_empty()

@@ -204,6 +204,9 @@ impl Write for &RotatingLogWriter {
     }
 
     fn write_all(&mut self, buf: &[u8]) -> io::Result<()> {
+        if buf.is_empty() {
+            return Ok(());
+        }
         let (_written, failure) = self.write_locked(buf)?;
         match failure {
             Some(err) => Err(err),
@@ -383,5 +386,32 @@ mod write_counted_tests {
         let n = w.write(b"12345").unwrap();
         assert_eq!(n, 2);
         assert_eq!(writer.inner.lock().unwrap().size, 2);
+    }
+
+    #[test]
+    fn r9_empty_write_all_does_not_rotate_or_fail_when_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("desktop.log");
+        // Seed an already over-cap live log (11 bytes > 8-byte cap) with no backup yet.
+        std::fs::write(&path, b"0123456789\n").unwrap();
+        let writer = RotatingLogWriter::new(&path, 8);
+        let mut w = &writer;
+
+        // Empty write_all must return Ok(()) immediately without rotating.
+        w.write_all(&[]).unwrap();
+        assert!(
+            !writer.rotated_path().exists(),
+            "empty write_all must not rotate an over-cap log"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"0123456789\n");
+
+        // Non-empty write still rotates as usual.
+        w.write_all(b"next\n").unwrap();
+        assert!(writer.rotated_path().exists());
+        assert_eq!(std::fs::read(&path).unwrap(), b"next\n");
+
+        // Empty write_all on a closed writer must also return Ok(()), matching std::io::Write::write_all.
+        writer.close().unwrap();
+        w.write_all(&[]).unwrap();
     }
 }

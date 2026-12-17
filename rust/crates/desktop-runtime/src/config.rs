@@ -109,13 +109,7 @@ pub struct CollectorKeys {
 
 impl CollectorKeys {
     pub fn is_empty(&self) -> bool {
-        self.earnfm_supabase_anon_key
-            .as_deref()
-            .is_none_or(|s| s.is_empty())
-            && self
-                .repocket_firebase_key
-                .as_deref()
-                .is_none_or(|s| s.is_empty())
+        self.earnfm_supabase_anon_key.is_none() && self.repocket_firebase_key.is_none()
     }
 }
 
@@ -124,11 +118,23 @@ impl fmt::Debug for CollectorKeys {
         f.debug_struct("CollectorKeys")
             .field(
                 "earnfm_supabase_anon_key",
-                &self.earnfm_supabase_anon_key.as_ref().map(|_| "<hidden>"),
+                &self.earnfm_supabase_anon_key.as_deref().map(|s| {
+                    if s.is_empty() {
+                        "<cleared>"
+                    } else {
+                        "<hidden>"
+                    }
+                }),
             )
             .field(
                 "repocket_firebase_key",
-                &self.repocket_firebase_key.as_ref().map(|_| "<hidden>"),
+                &self.repocket_firebase_key.as_deref().map(|s| {
+                    if s.is_empty() {
+                        "<cleared>"
+                    } else {
+                        "<hidden>"
+                    }
+                }),
             )
             .finish()
     }
@@ -607,6 +613,15 @@ pub fn load_config(app_dir: &Path) -> Result<(DesktopConfig, bool), String> {
     Ok((cfg, true))
 }
 
+/// Write `config.json` atomically with owner-only permissions (0600 on Unix, protected
+/// owner-only DACL on Windows). Caller must already hold `config.json.lock`.
+pub fn write_config_unlocked(app_dir: &Path, cfg: &DesktopConfig) -> Result<(), String> {
+    let path = app_dir.join(CONFIG_FILE);
+    let bytes = serde_json::to_vec_pretty(cfg)
+        .map_err(|e| format!("failed to serialize config.json: {e}"))?;
+    write_private_atomic(&path, &bytes).map_err(|e| format!("failed to write config.json: {e}"))
+}
+
 /// Save `config.json` atomically while holding `config.json.lock` (matching Go `config.go:496`).
 pub fn save_config(app_dir: &Path, cfg: &DesktopConfig) -> Result<(), String> {
     fs::create_dir_all(app_dir).map_err(|e| format!("failed to create app dir: {e}"))?;
@@ -617,11 +632,7 @@ pub fn save_config(app_dir: &Path, cfg: &DesktopConfig) -> Result<(), String> {
         .lock()
         .map_err(|e| format!("failed to lock config.json.lock: {e}"))?;
 
-    let path = app_dir.join(CONFIG_FILE);
-    let bytes = serde_json::to_vec_pretty(cfg)
-        .map_err(|e| format!("failed to serialize config.json: {e}"))?;
-    let res = write_private_atomic(&path, &bytes)
-        .map_err(|e| format!("failed to write config.json: {e}"));
+    let res = write_config_unlocked(app_dir, cfg);
     let _ = lock_file.unlock();
     res
 }
