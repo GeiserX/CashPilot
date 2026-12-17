@@ -2127,50 +2127,61 @@ struct StoredSlot {
     owner: String,
 }
 
-/// Owner tag of this data folder's pairing credential: its client ID plus the
-/// identity of the folder itself. A copied folder keeps the client ID file but is a
-/// different folder, so it never proves the original's credential its own. Empty
-/// when either part cannot be read; an empty owner matches no tag.
+/// Owner tag of this data folder's pairing credential: `<client ID>@<folder path>`.
+/// A copy keeps the client ID file but lives at another path, so it never proves the
+/// original's credential its own. A folder restored from a backup to the same path
+/// keeps its tag. A folder moved to another path reclaims its old tag once no folder
+/// at the old path holds its client ID ([`tag_folder_left`]). Empty when either part
+/// cannot be read; an empty owner matches no tag.
 fn pairing_owner_id(app_dir: &Path) -> String {
     let id = cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(app_dir, None)
         .map(|id| id.id)
         .unwrap_or_default();
-    match folder_identity(app_dir) {
+    match folder_path(app_dir) {
         Some(folder) if !id.is_empty() => format!("{id}@{folder}"),
         _ => String::new(),
     }
 }
 
-/// The file-system identity of a folder: device and inode on Unix, which a rename on
-/// one volume keeps and a copy does not.
-#[cfg(unix)]
-fn folder_identity(dir: &Path) -> Option<String> {
-    use std::os::unix::fs::MetadataExt;
-    let meta = std::fs::metadata(dir).ok()?;
-    Some(format!("{:x}:{:x}", meta.dev(), meta.ino()))
+/// The canonical path of a folder, or its absolute path when it cannot be resolved.
+fn folder_path(dir: &Path) -> Option<String> {
+    let path = std::fs::canonicalize(dir)
+        .or_else(|_| std::path::absolute(dir))
+        .ok()?;
+    Some(path.to_string_lossy().into_owned())
 }
 
-/// The file-system identity of a folder: its creation time on Windows, which a rename
-/// keeps and a copy does not.
-#[cfg(windows)]
-fn folder_identity(dir: &Path) -> Option<String> {
-    use std::os::windows::fs::MetadataExt;
-    let meta = std::fs::metadata(dir).ok()?;
-    Some(format!("{:x}", meta.creation_time()))
-}
-
-#[cfg(not(any(unix, windows)))]
-fn folder_identity(_: &Path) -> Option<String> {
-    None
+/// Whether `tag` names this folder's client ID under another path that no longer
+/// holds that client ID: this folder was moved, and the folder that wrote the tag is
+/// gone. A live copy at the old path still holds the client ID, so it keeps its
+/// credential. A path that is not valid Unicode, or that cannot be read, proves
+/// nothing.
+fn tag_folder_left(tag: &str, owner: &str) -> bool {
+    let (Some((tag_id, tag_dir)), Some((own_id, own_dir))) =
+        (tag.split_once('@'), owner.split_once('@'))
+    else {
+        return false;
+    };
+    if tag_id.is_empty() || tag_id != own_id || tag_dir == own_dir || tag_dir.contains('\u{FFFD}') {
+        return false;
+    }
+    match cashpilot_desktop_runtime::client_id::ClientIdentity::validate_existing(Path::new(
+        tag_dir,
+    )) {
+        Ok(None) => true,
+        Ok(Some(found)) => found.id != tag_id,
+        Err(_) => false,
+    }
 }
 
 /// Who holds a pairing slot, as far as this data folder can prove it.
 ///
 /// The keychain slots are shared by every data folder of one OS account, and only
 /// this folder's own fallback files are private to it. A shared entry is mutated only
-/// when it is confirmed empty or proven to be this folder's: tagged with its owner ID,
-/// or untagged (written by Go or an older build) with a revision this folder
-/// published. Anything else is kept, and a publication into it is refused.
+/// when it is confirmed empty or proven to be this folder's: tagged with its owner ID
+/// (or with its client ID under a path this folder left), or untagged (written by Go
+/// or an older build) with a revision this folder published. Anything else is kept,
+/// and a publication into it is refused.
 #[derive(Debug, PartialEq, Eq)]
 enum SlotOwnership {
     /// Confirmed empty.
@@ -2199,7 +2210,8 @@ fn slot_ownership(
         Ok(secret) if secret.expose().trim().is_empty() => SlotOwnership::Absent,
         Ok(secret) => match serde_json::from_str::<StoredSlot>(secret.expose()) {
             Ok(slot) if !slot.owner.is_empty() => {
-                if !owner.is_empty() && slot.owner == owner {
+                if !owner.is_empty() && (slot.owner == owner || tag_folder_left(&slot.owner, owner))
+                {
                     SlotOwnership::Ours(secret)
                 } else {
                     SlotOwnership::NotProvenOurs
@@ -4712,6 +4724,104 @@ mod tests {
             "the staged entry stayed"
         );
         assert_eq!(kc.entry(ACCOUNT_PAIRING), None);
+    }
+
+    /// One publication from `dir` through the shared keychain `kc`.
+    fn publish_from(
+        dir: &Path,
+        kc: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+        expected: &str,
+        server: &str,
+        worker: &str,
+    ) -> Result<String, String> {
+        let (mut cfg, _) = load_config(dir).unwrap();
+        publish_pairing_locked_with(
+            dir,
+            kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            expected,
+            server,
+            "",
+            worker,
+            false,
+            write_file_atomic,
+        )
+    }
+
+    /// A data folder restored from a backup to the same path is a new directory on
+    /// disk. It still owns its credentials: the next publications alternate between
+    /// both slots without refusing either.
+    #[test]
+    fn r6c_a_restored_folder_keeps_publishing() {
+        let parent = tempfile::TempDir::new().unwrap();
+        let dir = parent.path().join("data");
+        std::fs::create_dir_all(&dir).unwrap();
+        fresh_lead(&dir);
+        let kc = SharedSlots::default();
+        let rev1 = publish_from(&dir, &kc, "", "https://a.example.test:8443", "wk-1").unwrap();
+        // Back up, delete, and restore the folder in place.
+        let backup = parent.path().join("backup");
+        std::fs::create_dir_all(&backup).unwrap();
+        copy_tree(&dir, &backup);
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::rename(&backup, &dir).unwrap();
+        let rev2 = publish_from(&dir, &kc, &rev1, "https://a.example.test:8443", "wk-2")
+            .expect("the first publication after the restore");
+        let rev3 = publish_from(&dir, &kc, &rev2, "https://a.example.test:8443", "wk-3")
+            .expect("the second publication after the restore was refused");
+        let (p, cred) = read_pairing(&dir, &kc).unwrap().unwrap();
+        assert_eq!(p.revision, rev3);
+        assert_eq!(cred.expect("credential").worker, "wk-3");
+    }
+
+    /// A data folder moved to another path reclaims the credential it left under its
+    /// old path: the old folder is gone, so no other folder can own it.
+    #[test]
+    fn r6c_a_moved_folder_reclaims_its_old_credential() {
+        let parent = tempfile::TempDir::new().unwrap();
+        let old = parent.path().join("old");
+        std::fs::create_dir_all(&old).unwrap();
+        fresh_lead(&old);
+        let kc = SharedSlots::default();
+        let rev1 = publish_from(&old, &kc, "", "https://a.example.test:8443", "wk-1").unwrap();
+        let new = parent.path().join("new");
+        std::fs::rename(&old, &new).unwrap();
+        let rev2 = publish_from(&new, &kc, &rev1, "https://a.example.test:8443", "wk-2")
+            .expect("the first publication after the move");
+        let rev3 = publish_from(&new, &kc, &rev2, "https://a.example.test:8443", "wk-3")
+            .expect("the second publication after the move was refused");
+        let (p, cred) = read_pairing(&new, &kc).unwrap().unwrap();
+        assert_eq!(p.revision, rev3);
+        assert_eq!(cred.expect("credential").worker, "wk-3");
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING),
+            None,
+            "the credential under the old path stayed"
+        );
+    }
+
+    /// A copy of a joined data folder, with the original still in place, never
+    /// replaces or deletes the original's shared credential, however often it publishes.
+    #[test]
+    fn r6c_a_live_copy_never_takes_the_originals_slot() {
+        let parent = tempfile::TempDir::new().unwrap();
+        let orig = parent.path().join("orig");
+        let copy = parent.path().join("copy");
+        std::fs::create_dir_all(&orig).unwrap();
+        std::fs::create_dir_all(&copy).unwrap();
+        fresh_lead(&orig);
+        let kc = SharedSlots::default();
+        let rev_a = publish_from(&orig, &kc, "", "https://a.example.test:8443", "wk-a").unwrap();
+        copy_tree(&orig, &copy);
+        let rev_b = publish_from(&copy, &kc, &rev_a, "https://b.example.test:8443", "wk-b")
+            .expect("the copy's first publication uses the free slot");
+        let err = publish_from(&copy, &kc, &rev_b, "https://b.example.test:8443", "wk-b2")
+            .expect_err("the copy replaced the original's credential");
+        assert!(err.contains("not proven to belong"), "{err}");
+        let (_, cred_a) = read_pairing(&orig, &kc).unwrap().unwrap();
+        assert_eq!(cred_a.expect("original credential").worker, "wk-a");
     }
 
     /// A publication whose pairing.json write fails, with config.json restored, puts
