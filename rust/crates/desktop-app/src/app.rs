@@ -2132,7 +2132,8 @@ struct StoredSlot {
 /// original's credential its own. A folder restored from a backup to the same path
 /// keeps its tag. A folder moved to another path reclaims its old tag once no folder
 /// at the old path holds its client ID ([`tag_folder_left`]). Empty when either part
-/// cannot be read; an empty owner matches no tag.
+/// cannot be read; an empty owner proves no shared entry its own and writes none
+/// ([`SlotOwnership::OwnerUnknown`]).
 fn pairing_owner_id(app_dir: &Path) -> String {
     let id = cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(app_dir, None)
         .map(|id| id.id)
@@ -2197,6 +2198,10 @@ enum SlotOwnership {
     /// transient Secret Service error). The entry may still be another folder's, so it
     /// is never written or deleted; only this folder's fallback file is.
     BackendUnavailable,
+    /// This folder's own owner tag could not be read (a damaged client ID file). It
+    /// can prove no entry its own and can tag none it writes, so the shared entry is
+    /// never written or deleted; only this folder's fallback file is.
+    OwnerUnknown,
 }
 
 fn slot_ownership(
@@ -2205,13 +2210,15 @@ fn slot_ownership(
     owner: &str,
     own_revisions: &[&str],
 ) -> SlotOwnership {
+    if owner.is_empty() {
+        return SlotOwnership::OwnerUnknown;
+    }
     let (account, _) = pairing_slot(alternate);
     match backend.get(KEYRING_SERVICE, account) {
         Ok(secret) if secret.expose().trim().is_empty() => SlotOwnership::Absent,
         Ok(secret) => match serde_json::from_str::<StoredSlot>(secret.expose()) {
             Ok(slot) if !slot.owner.is_empty() => {
-                if !owner.is_empty() && (slot.owner == owner || tag_folder_left(&slot.owner, owner))
-                {
+                if slot.owner == owner || tag_folder_left(&slot.owner, owner) {
                     SlotOwnership::Ours(secret)
                 } else {
                     SlotOwnership::NotProvenOurs
@@ -2406,7 +2413,7 @@ fn publish_pairing_locked_with(
                 });
                 backend
             }
-            SlotOwnership::BackendUnavailable => &FallbackOnly,
+            SlotOwnership::BackendUnavailable | SlotOwnership::OwnerUnknown => &FallbackOnly,
             SlotOwnership::NotProvenOurs => {
                 return Err(format!(
                     "the {account} keychain entry is not proven to belong to this data folder \
@@ -4916,6 +4923,45 @@ mod tests {
             Some(untagged_credential("rev-old")),
             "the rollback did not restore the previous entry"
         );
+    }
+
+    /// A folder whose own owner tag cannot be read (a damaged client ID file) proves
+    /// no shared entry its own: it never writes an untagged shared entry, and never
+    /// deletes one because its revision matches. Its credential goes to its own
+    /// fallback file.
+    #[test]
+    fn r6c_an_unreadable_local_owner_never_mutates_a_shared_entry() {
+        let dir = tempfile::TempDir::new().unwrap();
+        // Folder state: paired on the primary slot at rev-old, whose untagged entry
+        // (an older build) is in the shared keychain.
+        seed_pairing(dir.path(), "rev-old", "https://a.example.test:8443", false);
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, &untagged_credential("rev-old"));
+        let id_file = cashpilot_desktop_runtime::client_id::ClientIdentity::file_path(dir.path());
+        std::fs::create_dir_all(id_file.parent().unwrap()).unwrap();
+        std::fs::write(&id_file, "not json").unwrap();
+        assert_eq!(pairing_owner_id(dir.path()), "");
+
+        let rev = publish_from(
+            dir.path(),
+            &kc,
+            "rev-old",
+            "https://a.example.test:8443",
+            "wk-new",
+        )
+        .expect("the publication goes to the fallback file");
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING_ALT),
+            None,
+            "an untagged shared entry was written"
+        );
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING),
+            Some(untagged_credential("rev-old")),
+            "the shared entry was deleted by revision"
+        );
+        let (p, cred) = read_pairing(dir.path(), &kc).unwrap().unwrap();
+        assert_eq!(p.revision, rev);
+        assert_eq!(cred.expect("credential").worker, "wk-new");
     }
 
     /// A newer unrelated save delivers its effects before an older committed Leave.
