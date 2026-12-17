@@ -49,6 +49,46 @@ fn headline_counts_come_from_the_summary_and_exclude_stale_inventory() {
 }
 
 #[test]
+fn fleet_identity_prints_ui_key_and_worker_fields_without_ui_fleet_url() {
+    let eid = "a".repeat(64);
+    let data = json!({
+        "total_workers": 1,
+        "online_workers": 1,
+        "fleet_identity": {
+            "state": "running",
+            "port": 8443,
+            "endpoint_id": eid,
+            "ui_url": "https://cp.example.internal"
+        },
+        "workers": []
+    });
+    let html = render(&data, false);
+    assert!(html.contains(&format!("CASHPILOT_UI_KEY={eid}")));
+    assert!(html.contains("CASHPILOT_WORKER_URL="));
+    assert!(html.contains("CASHPILOT_WORKER_BIND_ADDR="));
+    assert!(!html.contains("CASHPILOT_UI_FLEET_URL"));
+
+    let failed = render(
+        &json!({
+            "fleet_identity": {"state": "listener_failed", "endpoint_id": eid},
+            "workers": []
+        }),
+        false,
+    );
+    // 3.x fleet.html:251-258,293: label shows whenever endpoint_id is known,
+    // but the CASHPILOT_UI_KEY= env block appears ONLY when state == "running".
+    assert!(failed.contains(&eid));
+    assert!(!failed.contains("CASHPILOT_UI_KEY="));
+
+    let off = render(
+        &json!({"fleet_identity": {"state": "off"}, "workers": []}),
+        false,
+    );
+    assert!(off.contains("CASHPILOT_FLEET_PORT=off"));
+    assert!(!off.contains("CASHPILOT_UI_KEY="));
+}
+
+#[test]
 fn unknown_inventory_and_an_empty_inventory_are_distinct() {
     let rows = json!([
         {"id": 1, "status": "online", "system_info": {"containers_listed": false},

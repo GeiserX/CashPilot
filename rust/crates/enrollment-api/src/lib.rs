@@ -1,6 +1,8 @@
 //! In-memory public enrollment metadata for synthetic scenarios only.
 #![forbid(unsafe_code)]
 
+pub mod cleartext;
+pub mod command;
 pub mod model;
 
 use std::{
@@ -273,4 +275,289 @@ async fn revoke(f: Observations, State(store): State<Store>, Path(id): Path<Stri
         row.revoked = true;
         Ok(Json(json!({"status":"revoked"})))
     })
+}
+
+/// Optional audit hook invoked by 4.0 enrollment routes (`action`, `subject`).
+/// Returning `Err(_)` causes `create_v4` to fail closed and revoke the minted token.
+pub type AuditHook = Arc<dyn Fn(&str, &str) -> Result<(), String> + Send + Sync>;
+
+/// Configuration for the 4.0 Add-a-box enrollment command builder.
+#[derive(Clone, Default)]
+pub struct EnrollmentConfig {
+    /// Server `CASHPILOT_BASE_URL` used when the caller omits `ui_url`.
+    pub base_url: Option<String>,
+    /// Running server version for `docker-compose.worker.yml` git ref (`vX.Y.Z` or `main`).
+    pub running_version: Option<String>,
+    /// Whether the fleet key is configured (tokens cannot be claimed without it).
+    pub fleet_key_configured: bool,
+    /// Audit callback (fail-closed on create and revoke).
+    pub audit: Option<AuditHook>,
+}
+
+impl std::fmt::Debug for EnrollmentConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EnrollmentConfig")
+            .field("base_url", &self.base_url.as_ref().map(|_| "<configured>"))
+            .field("running_version", &self.running_version)
+            .field("fleet_key_configured", &self.fleet_key_configured)
+            .field("audit", &self.audit.as_ref().map(|_| "<hook>"))
+            .finish()
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateV4 {
+    name: String,
+    #[serde(default = "announce")]
+    upgrade_mode: String,
+    #[serde(default)]
+    ui_url: String,
+    address: String,
+    #[serde(default)]
+    hostname: String,
+}
+
+#[derive(Clone)]
+struct V4State {
+    config: EnrollmentConfig,
+    records: Arc<Mutex<BTreeMap<i64, (Record, String)>>>,
+}
+
+/// 4.0 enrollment routes that mint one-time tokens and build the Add-a-box command.
+///
+/// Mounted under `/api/v4/fleet/enrollment-tokens` so mounting alongside the synthetic
+/// compat `routes()` cannot panic. Part 3 wires the store-backed 4.0 routes directly at
+/// `/api/fleet/enrollment-tokens` in `apps/server`.
+/// Uses `EnrollmentConfig::base_url` (`CASHPILOT_BASE_URL`) when `ui_url` is omitted.
+///
+/// Not for a live listener yet: nothing mounts this router, and nothing may until the durable
+/// SQLite worker move, the worker-bound move acknowledgment and the store-backed token
+/// lifecycle land. Until then it serves tests and the staged rollout only.
+pub fn routes_v4(config: EnrollmentConfig) -> Router {
+    let state = V4State {
+        config,
+        records: Arc::new(Mutex::new(BTreeMap::new())),
+    };
+    Router::new()
+        .route(
+            "/api/v4/fleet/enrollment-tokens",
+            get(list_v4).post(create_v4).head(unsupported_method),
+        )
+        .route(
+            "/api/v4/fleet/enrollment-tokens/{token_id}",
+            delete_v4_route(),
+        )
+        .with_state(state)
+}
+
+fn delete_v4_route() -> axum::routing::MethodRouter<V4State> {
+    axum::routing::delete(revoke_v4).head(unsupported_method)
+}
+
+fn field_error(field: &str) -> Error {
+    let message = match field {
+        "name" => {
+            "Use 1 to 64 Latin letters (A–Z), digits, dots, hyphens or underscores for the name."
+        }
+        "ui_url" => {
+            "Enter a valid http(s) dashboard URL reachable from the new box (never localhost, and plain http only on private/LAN/Tailscale addresses)."
+        }
+        "address" => {
+            "Enter the new box's private IPv4 address (10.x, 172.16-31.x, 192.168.x, or 100.64-127.x)."
+        }
+        "hostname" => "Enter a private hostname or leave blank to use the IP address.",
+        _ => "Invalid enrollment field.",
+    };
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!({"detail": {"field": field, "message": message}})),
+    )
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+
+async fn list_v4(caller: Observations, State(state): State<V4State>) -> Reply {
+    let now = caller.now.unwrap_or_else(unix_now);
+    let guard = state
+        .records
+        .lock()
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Metadata unavailable."))?;
+    Ok(Json(Value::Array(
+        guard
+            .values()
+            .rev()
+            .take(50)
+            .map(|(r, _hash)| r.view(now))
+            .collect(),
+    )))
+}
+
+async fn create_v4(
+    caller: Observations,
+    State(state): State<V4State>,
+    body: Result<Json<CreateV4>, JsonRejection>,
+) -> Reply {
+    if !state.config.fleet_key_configured {
+        return Err(error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Fleet key not configured — set CASHPILOT_API_KEY or mount shared /fleet volume",
+        ));
+    }
+    let Json(body) = body.map_err(|_| invalid())?;
+    let mode = match body.upgrade_mode.as_str() {
+        "announce" => Mode::Announce,
+        "managed" => Mode::Managed,
+        _ => {
+            return Err(error(
+                StatusCode::BAD_REQUEST,
+                "The update mode must be announce or managed.",
+            ));
+        }
+    };
+    let name = command::check_name(&body.name).map_err(|e| field_error(e.field))?;
+    let from_base_url = body.ui_url.trim().is_empty();
+    let raw_ui_url = if from_base_url {
+        state.config.base_url.as_deref().unwrap_or("")
+    } else {
+        &body.ui_url
+    };
+    let ui_url = command::check_ui_url(raw_ui_url).map_err(|e| {
+        if from_base_url {
+            error(
+                StatusCode::BAD_REQUEST,
+                "CASHPILOT_BASE_URL is not a valid dashboard URL reachable from the new box; fix CASHPILOT_BASE_URL or pass ui_url explicitly.",
+            )
+        } else {
+            field_error(e.field)
+        }
+    })?;
+    let bind_ip = command::check_bind_ip(&body.address).map_err(|e| field_error(e.field))?;
+    let worker_host =
+        command::check_worker_host(&body.hostname, &bind_ip).map_err(|e| field_error(e.field))?;
+    let git_ref = command::compose_ref(state.config.running_version.as_deref());
+    let token = command::new_token().map_err(|_| {
+        error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Token generation failed.",
+        )
+    })?;
+    let hash = command::token_hash(&token);
+    let cmd = command::build_command(&command::CommandSpec {
+        token: &token,
+        name: &name,
+        ui_url: &ui_url,
+        bind_ip: &bind_ip,
+        worker_host: &worker_host,
+        managed: matches!(mode, Mode::Managed),
+        git_ref: &git_ref,
+    })
+    .map_err(|e| field_error(e.field))?;
+
+    let now = caller.now.unwrap_or_else(unix_now);
+    let mut guard = state
+        .records
+        .lock()
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Metadata unavailable."))?;
+    let live = guard.values().filter(|(r, _)| r.state(now) == "live");
+    if live.take(MAX_LIVE).count() == MAX_LIVE {
+        let message = format!(
+            "There are already {MAX_LIVE} unused enrollment tokens. Revoke one or wait for one to expire."
+        );
+        return Err(error(StatusCode::CONFLICT, &message));
+    }
+    let id = guard
+        .keys()
+        .next_back()
+        .copied()
+        .unwrap_or(0)
+        .checked_add(1)
+        .ok_or_else(invalid)?;
+    let record = Record::new(id, name.clone(), mode, now).ok_or_else(invalid)?;
+    let mut view = record.view(now);
+    guard.insert(id, (record, hash));
+    // Fail-closed audit matching 3.x: if the audit row fails, revoke/remove the token
+    // immediately and never hand out the plaintext token.
+    let audit_ok = caller.audit_ok != Some(false)
+        && state
+            .config
+            .audit
+            .as_ref()
+            .is_none_or(|hook| hook("enrollment_token_created", &name).is_ok());
+    if !audit_ok {
+        guard.remove(&id);
+        return Err(error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not write the audit log entry; enrollment token was not issued.",
+        ));
+    }
+    view["token"] = json!(token);
+    view["command"] = json!(cmd);
+    Ok(Json(view))
+}
+
+async fn revoke_v4(
+    caller: Observations,
+    State(state): State<V4State>,
+    Path(id): Path<String>,
+) -> Reply {
+    let id = id.parse::<i64>().map_err(|_| invalid())?;
+    let mut guard = state
+        .records
+        .lock()
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Metadata unavailable."))?;
+    let (row, _) = guard.get_mut(&id).ok_or_else(missing)?;
+    if row.used_at.is_some() || row.revoked {
+        return Err(error(
+            StatusCode::CONFLICT,
+            "This token has already been used or revoked. To undo an enrollment, remove the server on the fleet page.",
+        ));
+    }
+    let audit_ok = caller.audit_ok != Some(false)
+        && state
+            .config
+            .audit
+            .as_ref()
+            .is_none_or(|hook| hook("enrollment_token_revoked", &row.name).is_ok());
+    if !audit_ok {
+        return Err(error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not write the audit log entry; enrollment token was not revoked.",
+        ));
+    }
+    row.revoked = true;
+    Ok(Json(json!({"status": "revoked"})))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enrollment_config_debug_redacts_base_url() {
+        let user = ["op", "user"].join("-");
+        let pass = ["derived", "cred", "marker"].join("-");
+        let url = format!("https://{user}:{pass}@cp.example.invalid:8443/ui?k={pass}");
+        let cfg = EnrollmentConfig {
+            base_url: Some(url),
+            running_version: Some("4.0.0".into()),
+            fleet_key_configured: true,
+            audit: None,
+        };
+        let rendered = format!("{cfg:?}");
+        assert!(rendered.contains("<configured>"), "{rendered}");
+        assert!(
+            !rendered.contains(&pass),
+            "leaked URL query/userinfo: {rendered}"
+        );
+        assert!(
+            !rendered.contains("cp.example.invalid"),
+            "leaked raw URL: {rendered}"
+        );
+    }
 }

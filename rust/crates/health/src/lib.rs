@@ -12,6 +12,7 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
     routing::any,
 };
+use cashpilot_contracts::VersionInfo;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -107,4 +108,25 @@ async fn missing(uri: Uri) -> Response {
         return Redirect::temporary(&target).into_response();
     }
     (StatusCode::NOT_FOUND, Json(json!({"detail":"Not Found"}))).into_response()
+}
+
+/// Serve `GET /api/version` with `{product, version, protocol, features}`.
+pub fn version_routes(info: VersionInfo) -> Router {
+    Router::new().route(
+        "/api/version",
+        any(move |method: Method| {
+            let info = info.clone();
+            async move {
+                if method != Method::GET {
+                    return (
+                        StatusCode::METHOD_NOT_ALLOWED,
+                        [(header::ALLOW, "GET")],
+                        Json(json!({"detail":"Method Not Allowed"})),
+                    )
+                        .into_response();
+                }
+                (StatusCode::OK, Json(info)).into_response()
+            }
+        }),
+    )
 }
