@@ -2201,7 +2201,8 @@ fn sqlite_backup_file_synced(src: &Path, dest: &Path) -> Result<(), PreUpgradeEr
 /// Refuse a known database that SQLite might not read correctly while recovery data sits beside
 /// it: a non-empty `-wal` or `-journal`, or a `-shm`. SQLite deletes a WAL when it opens a main
 /// file with no whole page, and a damaged main cannot be copied with its WAL. So the main must
-/// be a regular file with SQLite's header, a valid page size, and at least one page. Only plain
+/// be a regular file with SQLite's header, a valid page size, and whole pages, no fewer than its
+/// header counts. Only plain
 /// file reads happen here; nothing is opened through SQLite and nothing changes.
 fn check_database_recoverable(main: &Path) -> Result<(), PreUpgradeError> {
     let leaf = main
@@ -2210,7 +2211,9 @@ fn check_database_recoverable(main: &Path) -> Result<(), PreUpgradeError> {
         .unwrap_or_default();
     let holds_data = |suffix: &str, any_size: bool| -> Result<bool, PreUpgradeError> {
         match fs::symlink_metadata(path_with_suffix(main, suffix)) {
-            Ok(m) => Ok(any_size || m.len() > 0),
+            // A symlink or reparse point counts as present whatever its own size: on Windows
+            // its metadata length is 0 even when the file it points at holds data.
+            Ok(m) => Ok(any_size || is_symlink_or_reparse(&m) || m.len() > 0),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
             Err(e) => Err(PreUpgradeError::Io(e)),
         }
@@ -2266,6 +2269,18 @@ fn check_database_recoverable(main: &Path) -> Result<(), PreUpgradeError> {
     }
     if meta.len() < page_size {
         return refuse("is shorter than one page");
+    }
+    if meta.len() % page_size != 0 {
+        return refuse("ends partway through a page");
+    }
+    // The header's page count is valid when it is non-zero and its version-valid-for number
+    // matches the change counter. A file shorter than that count was cut short.
+    let header_pages = u32::from_be_bytes([header[28], header[29], header[30], header[31]]);
+    if header_pages != 0
+        && header[24..28] == header[92..96]
+        && meta.len() < u64::from(header_pages) * page_size
+    {
+        return refuse("is shorter than the page count in its header");
     }
     Ok(())
 }
@@ -3739,5 +3754,55 @@ mod tests {
         .query_row("SELECT count(*) FROM t", [], |r| r.get(0))
         .unwrap();
         assert_eq!(rows, 1);
+    }
+
+    /// Round 3c review: a main file with a valid header but cut short (fewer pages than its
+    /// header counts, or partway through a page) passed the check, took the WAL in a checkpoint
+    /// and was published as a malformed backup. It is refused and its WAL stays as it was.
+    #[test]
+    fn r3c_truncated_database_with_wal_is_refused() {
+        let probe = tempfile::tempdir().unwrap();
+        copy_wal_pair(probe.path(), "p.db", true);
+        let full = fs::read(probe.path().join("p.db")).unwrap();
+        let page = u64::from(u16::from_be_bytes([full[16], full[17]]));
+        let pages = u32::from_be_bytes([full[28], full[29], full[30], full[31]]);
+        assert!(pages >= 2, "the fixture needs a page to cut");
+        for cut in [u64::from(pages - 1) * page, u64::from(pages) * page - 100] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            {
+                let c = Connection::open(root.join("cashpilot.db")).unwrap();
+                c.pragma_update(None, "user_version", 22).unwrap();
+            }
+            copy_wal_pair(root, ".node-accounts.db", true);
+            let main = root.join(".node-accounts.db");
+            let bytes = fs::read(&main).unwrap();
+            fs::write(&main, &bytes[..usize::try_from(cut).unwrap()]).unwrap();
+            let spec = BackupSpec::server(root, PRE_4_0_BACKUP_NAME);
+            assert_refused_untouched(root, &spec, &root.join(".node-accounts.db-wal"));
+        }
+    }
+
+    /// Round 3c review: on Windows a symlinked `-wal` reports length 0 through its own metadata,
+    /// so it looked absent and a zero-byte main beside it was not refused. A symlinked sidecar
+    /// now counts as present. Skipped when this Windows account may not create symlinks.
+    #[cfg(windows)]
+    #[test]
+    fn r3c_symlinked_wal_counts_as_present_on_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let target = root.join("elsewhere-wal");
+        fs::write(&target, b"wal bytes").unwrap();
+        fs::write(root.join(".node-accounts.db"), b"").unwrap();
+        let link = root.join(".node-accounts.db-wal");
+        if let Err(e) = std::os::windows::fs::symlink_file(&target, &link) {
+            eprintln!("skipped: cannot create a symlink here: {e}");
+            return;
+        }
+        let result = check_database_recoverable(&root.join(".node-accounts.db"));
+        assert!(
+            matches!(result, Err(PreUpgradeError::UnsafeDatabase(_))),
+            "got {result:?}"
+        );
     }
 }
