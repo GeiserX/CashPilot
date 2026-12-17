@@ -64,7 +64,11 @@ fn assert_upgrade_refuses_and_keeps_the_wal(data: &Path) {
         !data.join("backups/pre-4.0.0/manifest.json").exists(),
         "no backup may be published: {stderr}"
     );
-    assert_eq!(fs::read(&wal).unwrap(), before, "the WAL must stay as it was");
+    assert_eq!(
+        fs::read(&wal).unwrap(),
+        before,
+        "the WAL must stay as it was"
+    );
 }
 
 /// Round 3b review, reproduction 1: the second database's header is damaged and the main file is
