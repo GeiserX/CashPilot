@@ -13,11 +13,16 @@
 //! - Retires `server-commands-firewall.json` (writing `{}` before deletion) on first publish.
 //!
 //! Two rules go beyond Go, to fail closed:
-//! - The OS keychain entries are shared by every data folder of one OS account, and this
-//!   store cannot prove which folder wrote an entry. So it never writes, replaces or
-//!   deletes a shared keychain entry. A credential it publishes goes to this folder's own
-//!   fallback file, and cleanup removes only this folder's files. A shared entry is still
-//!   read, and used only when its revision is this pairing's.
+//! - The OS keychain entries are shared by every data folder of one OS account. So this
+//!   store never writes, replaces or deletes a shared keychain entry. A credential it
+//!   publishes goes to this folder's own fallback file, tagged with this folder's owner
+//!   ID (`<client ID>@<folder path>`, the desktop app's format), and cleanup removes
+//!   only this folder's files.
+//! - A credential is used only when it is this pairing's revision and is proven to be
+//!   this folder's: its owner tag is this folder's, or names this folder at a path it
+//!   has left. An explicitly foreign tag is never used. An untagged credential (Go
+//!   writes none) is taken once, by a migration that rewrites it into this folder's own
+//!   file with the tag; after that the folder no longer depends on the shared entry.
 //! - Every transaction holds `pairing.json.lock` and then this folder's
 //!   `config.json.lock` (Go's order). The desktop app publishes while it holds the
 //!   config lock, so holding it here too keeps the two writers from both accepting the
@@ -182,10 +187,28 @@ impl<'a> PairingStore<'a> {
         cred: &PairingCredential,
     ) -> Result<(), PairingStoreError> {
         let (_account, _fallback_name, fallback) = self.credential_slot(p);
-        let raw = serde_json::to_string(cred)
-            .map_err(|e| PairingStoreError::Io(format!("encode pairing credential: {e}")))?;
+        let owner = self.owner_id();
+        let raw = serde_json::to_string(&StoredCredential {
+            revision: cred.revision.clone(),
+            worker: cred.worker.clone(),
+            enrolment: cred.enrolment.clone(),
+            owner,
+        })
+        .map_err(|e| PairingStoreError::Io(format!("encode pairing credential: {e}")))?;
         write_private_atomic(&fallback, raw.as_bytes())
             .map_err(|e| PairingStoreError::Io(format!("write pairing credential: {e}")))
+    }
+
+    /// This folder's owner ID for credential tags, `<client ID>@<folder path>`
+    /// (`cashpilot_desktop_app::pairing_slot_owner_id`). Empty when it cannot be
+    /// proven: no `data/.client_id` yet (the desktop app's lookup would create one, so
+    /// it is not called then), an unreadable one, or a folder path that is not UTF-8.
+    fn owner_id(&self) -> String {
+        match cashpilot_desktop_runtime::client_id::ClientIdentity::validate_existing(&self.app_dir)
+        {
+            Ok(Some(_)) => cashpilot_desktop_app::pairing_slot_owner_id(&self.app_dir),
+            _ => String::new(),
+        }
     }
 
     /// Remove `p`'s credential from this folder's own fallback file. The shared keychain
@@ -444,41 +467,72 @@ impl<'a> PairingStore<'a> {
                 ));
             }
             let (account, _fallback_name, fallback) = self.credential_slot(&p);
-            if let Ok(secret) = self.keychain.get(KEYRING_SERVICE, account)
-                && let Ok(cred) = serde_json::from_str::<PairingCredential>(secret.expose())
-                && cred.revision == p.revision
-            {
-                // This folder's own file wins when it holds a worker key for the same
-                // revision. A worker key issued after the join is saved only there
-                // (`save_issued_worker_key_async`), and the shared slot is not proven
-                // to be this folder's, so it must not shadow that key.
-                let own = fs::read_to_string(&fallback)
+            let owner = self.owner_id();
+            let own_read = fs::read_to_string(&fallback);
+            let own_missing =
+                matches!(&own_read, Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+            // This folder's own file: this revision, and not tagged for another folder.
+            let own = own_read
+                .ok()
+                .and_then(|raw| serde_json::from_str::<StoredCredential>(&raw).ok())
+                .filter(|c| c.revision == p.revision)
+                .and_then(|c| match credential_owner(&c.owner, &owner) {
+                    CredentialOwner::Ours { retag } => Some((c, retag)),
+                    CredentialOwner::Untagged => Some((c, !owner.is_empty())),
+                    CredentialOwner::Foreign => None,
+                });
+            // The shared entry: only with a known owner, this revision, and a tag that
+            // is this folder's or none (Go's).
+            let shared = if owner.is_empty() {
+                None
+            } else {
+                self.keychain
+                    .get(KEYRING_SERVICE, account)
                     .ok()
-                    .and_then(|raw| serde_json::from_str::<PairingCredential>(&raw).ok())
-                    .filter(|own| own.revision == p.revision && !own.worker.trim().is_empty());
-                return Ok((p, own.unwrap_or(cred)));
-            }
-            match fs::read_to_string(&fallback) {
-                Ok(raw) => {
-                    let cred = serde_json::from_str::<PairingCredential>(&raw)
-                        .map_err(|_| PairingStoreError::CredentialUnavailable)?;
-                    if cred.revision != p.revision {
-                        return Err(PairingStoreError::CredentialUnavailable);
-                    }
-                    Ok((p, cred))
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound && p.server_url.is_empty() => {
-                    Ok((
+                    .and_then(|secret| {
+                        serde_json::from_str::<StoredCredential>(secret.expose()).ok()
+                    })
+                    .filter(|c| c.revision == p.revision)
+                    .and_then(|c| match credential_owner(&c.owner, &owner) {
+                        CredentialOwner::Ours { .. } => Some((c, false)),
+                        CredentialOwner::Untagged => Some((c, true)),
+                        CredentialOwner::Foreign => None,
+                    })
+            };
+            let has_worker = |c: &StoredCredential| !c.worker.trim().is_empty();
+            // This folder's file wins when it holds a worker key (a key issued after
+            // the join is saved only there). A tagged shared entry of this folder's
+            // (the desktop app writes them) is used next. An untagged shared entry is
+            // used only when this folder has no file for the revision, and only by
+            // migrating it into that file.
+            let (chosen, migrate) = match (own, shared) {
+                (Some((o, retag)), _) if has_worker(&o) => (o, retag),
+                (Some(_), Some((sh, false))) if has_worker(&sh) => (sh, false),
+                (Some((o, retag)), _) => (o, retag),
+                (None, Some((sh, migrate))) => (sh, migrate),
+                (None, None) if own_missing && p.server_url.is_empty() => {
+                    return Ok((
                         p,
                         PairingCredential {
                             revision: String::new(),
                             worker: String::new(),
                             enrolment: String::new(),
                         },
-                    ))
+                    ));
                 }
-                Err(_) => Err(PairingStoreError::CredentialUnavailable),
+                (None, None) => return Err(PairingStoreError::CredentialUnavailable),
+            };
+            let cred = PairingCredential {
+                revision: chosen.revision,
+                worker: chosen.worker,
+                enrolment: chosen.enrolment,
+            };
+            if migrate {
+                // The one-time migration: this folder's own file, with its tag. A
+                // failed write hands out nothing, and the next read tries again.
+                self.save_credential(&p, &cred)?;
             }
+            Ok((p, cred))
         })()
     }
 
@@ -638,5 +692,65 @@ impl cashpilot_desktop_firewall::RemovalPublisher for PairingStore<'_> {
                 .map(|_| ())
                 .map_err(|e| e.to_string())
         })
+    }
+}
+
+/// A pairing credential as stored: the desktop app's owned format
+/// (`revision`, `worker`, `enrolment`, `owner`). Go writes no `owner`.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredCredential {
+    #[serde(default)]
+    revision: String,
+    #[serde(default)]
+    worker: String,
+    #[serde(default)]
+    enrolment: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    owner: String,
+}
+
+enum CredentialOwner {
+    /// This folder's tag; `retag` when it names this folder at a path it has left.
+    Ours { retag: bool },
+    /// No tag: written by Go, or by this store with no owner ID to write.
+    Untagged,
+    /// Another folder's tag, or any tag when this folder's own ID is unknown.
+    Foreign,
+}
+
+/// Whose credential `tag` is, for this folder's owner ID `owner` (empty when unknown).
+fn credential_owner(tag: &str, owner: &str) -> CredentialOwner {
+    if tag.is_empty() {
+        CredentialOwner::Untagged
+    } else if owner.is_empty() {
+        CredentialOwner::Foreign
+    } else if tag == owner {
+        CredentialOwner::Ours { retag: false }
+    } else if tag_folder_left(tag, owner) {
+        CredentialOwner::Ours { retag: true }
+    } else {
+        CredentialOwner::Foreign
+    }
+}
+
+/// The desktop app's moved-folder rule (`desktop-app` `tag_folder_left`, private there):
+/// `tag` names this folder's client ID at another path, and that path no longer holds
+/// the same client ID. A live copy at the old path keeps its credential.
+fn tag_folder_left(tag: &str, owner: &str) -> bool {
+    let (Some((tag_id, tag_dir)), Some((own_id, own_dir))) =
+        (tag.split_once('@'), owner.split_once('@'))
+    else {
+        return false;
+    };
+    if tag_id.is_empty() || tag_id != own_id || tag_dir == own_dir || tag_dir.contains('\u{FFFD}') {
+        return false;
+    }
+    match cashpilot_desktop_runtime::client_id::ClientIdentity::validate_existing(Path::new(
+        tag_dir,
+    )) {
+        Ok(None) => true,
+        Ok(Some(found)) => found.id != tag_id,
+        Err(_) => false,
     }
 }

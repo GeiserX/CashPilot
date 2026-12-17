@@ -822,6 +822,9 @@ async fn a_refused_revision_sends_no_more_heartbeats() {
     use std::os::unix::fs::PermissionsExt;
     let dir = TempDir::new().unwrap();
     let kc = Arc::new(FakeKeychain::new(true));
+    // Warm the client identity first, so the credential is written with this folder's
+    // tag and needs no migration write once the folder is read-only.
+    let _ = cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(dir.path(), None);
     PairingStore::new(dir.path(), kc.as_ref())
         .publish_pairing("", SERVER, false, cred("wk-1"))
         .unwrap();
@@ -831,8 +834,7 @@ async fn a_refused_revision_sends_no_more_heartbeats() {
         is_json: false,
     }));
     let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc.clone(), transport.clone());
-    // Warm the client identity and lock files while the folder is writable.
-    let _ = cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(dir.path(), None);
+    // Warm the lock files while the folder is writable.
     std::fs::write(dir.path().join("heartbeat.lock"), b"").unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
     if std::fs::write(dir.path().join("probe"), b"").is_ok() {
@@ -1452,4 +1454,144 @@ async fn a_shared_slot_does_not_shadow_a_worker_key_issued_later() {
         kc.get(KEYRING_SERVICE, account).unwrap().expose(),
         serde_json::to_string(&shared).unwrap()
     );
+}
+
+// ---------------------------------------------------------------------------
+// Round 5: credentials are used only when they are proven to be this folder's.
+
+const FOREIGN_OWNER: &str = "00000000-0000-4000-8000-000000000001@/some/other/folder";
+
+/// A data folder with its client ID, as the desktop app makes it, and its owner ID.
+fn owned_folder() -> (TempDir, String) {
+    let dir = TempDir::new().unwrap();
+    cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(dir.path(), None).unwrap();
+    let owner = cashpilot_desktop_app::pairing_slot_owner_id(dir.path());
+    assert!(!owner.is_empty());
+    (dir, owner)
+}
+
+fn slot_names(alternate: bool) -> (&'static str, &'static str) {
+    use cashpilot_desktop_runtime::keychain::{
+        ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT,
+    };
+    if alternate {
+        (ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING_ALT)
+    } else {
+        (ACCOUNT_PAIRING, FALLBACK_PAIRING)
+    }
+}
+
+fn stored(revision: &str, worker: &str, enrolment: &str, owner: &str) -> String {
+    let mut v =
+        serde_json::json!({ "revision": revision, "worker": worker, "enrolment": enrolment });
+    if !owner.is_empty() {
+        v["owner"] = serde_json::json!(owner);
+    }
+    serde_json::to_string(&v).unwrap()
+}
+
+fn set_shared(kc: &FakeKeychain, account: &str, raw: &str) {
+    use cashpilot_desktop_app::Keychain;
+    use cashpilot_desktop_runtime::keychain::{KEYRING_SERVICE, Secret};
+    kc.set(KEYRING_SERVICE, account, &Secret::new(raw.to_owned()))
+        .unwrap();
+}
+
+/// Another folder's shared entry for the same revision, with a worker key, is not
+/// used: this folder keeps its own credential, and a key issued to it later is saved.
+#[tokio::test]
+async fn a_foreign_shared_worker_key_is_not_used() {
+    let (dir, _) = owned_folder();
+    let kc = Arc::new(FakeKeychain::new(true));
+    let store = PairingStore::new(dir.path(), kc.as_ref());
+    let p = store.publish_pairing("", SERVER, false, cred("")).unwrap();
+    let (account, _) = slot_names(p.alternate);
+    set_shared(
+        &kc,
+        account,
+        &stored(&p.revision, "wk-foreign", "enr-foreign", FOREIGN_OWNER),
+    );
+
+    let (_, got) = store.read_pairing_credential(false).unwrap();
+    assert_eq!(got.worker, "", "another folder's worker key was used");
+    assert_eq!(got.enrolment, "enr");
+
+    let transport = Arc::new(FakeUpstreamTransport::ok(issuing("wk-issued")));
+    let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc.clone(), transport);
+    mgr.send_once(SERVER, CancellationToken::new()).await;
+    let (_, got) = store.read_pairing_credential(false).unwrap();
+    assert_eq!(
+        got.worker, "wk-issued",
+        "the key issued to this folder was not saved"
+    );
+}
+
+/// A same-revision fallback file tagged for another folder (a copy of another
+/// folder's file) does not win over this folder's own shared entry, and is not used on
+/// its own either.
+#[test]
+fn a_foreign_fallback_file_does_not_win() {
+    let (dir, owner) = owned_folder();
+    let kc = FakeKeychain::new(true);
+    let store = PairingStore::new(dir.path(), &kc);
+    let p = store.publish_pairing("", SERVER, false, cred("")).unwrap();
+    let (account, fallback) = slot_names(p.alternate);
+    std::fs::write(
+        dir.path().join(fallback),
+        stored(&p.revision, "wk-copied", "enr-copied", FOREIGN_OWNER),
+    )
+    .unwrap();
+    set_shared(&kc, account, &stored(&p.revision, "wk-ours", "enr", &owner));
+    let (_, got) = store.read_pairing_credential(false).unwrap();
+    assert_eq!(got.worker, "wk-ours", "a copied fallback file won");
+
+    set_shared(&kc, account, "");
+    assert_eq!(
+        store.read_pairing_credential(false).err(),
+        Some(cashpilot_desktop_fleet::pairing::PairingStoreError::CredentialUnavailable),
+        "a fallback file tagged for another folder was used"
+    );
+}
+
+/// A credential Go wrote (no owner tag) keeps working without a new join. Taken from
+/// the shared entry, it is migrated once into this folder's own file with this
+/// folder's tag, and the folder no longer depends on the shared entry. An untagged
+/// fallback file is tagged in place.
+#[test]
+fn a_go_credential_migrates_once_and_keeps_working() {
+    let (dir, owner) = owned_folder();
+    let kc = FakeKeychain::new(true);
+    let store = PairingStore::new(dir.path(), &kc);
+    let p = store.publish_pairing("", SERVER, false, cred("")).unwrap();
+    let (account, fallback) = slot_names(p.alternate);
+    let own_file = dir.path().join(fallback);
+
+    // Go's shared entry, and no file of this folder's.
+    std::fs::remove_file(&own_file).unwrap();
+    set_shared(&kc, account, &stored(&p.revision, "wk-go", "enr-go", ""));
+    let (_, got) = store.read_pairing_credential(false).unwrap();
+    assert_eq!(
+        (got.worker.as_str(), got.enrolment.as_str()),
+        ("wk-go", "enr-go")
+    );
+    let migrated: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&own_file).expect("not migrated")).unwrap();
+    assert_eq!(migrated["owner"], serde_json::json!(owner));
+    assert_eq!(migrated["worker"], serde_json::json!("wk-go"));
+    // The shared entry is never written, and is no longer needed.
+    set_shared(
+        &kc,
+        account,
+        &stored(&p.revision, "wk-foreign", "enr-x", FOREIGN_OWNER),
+    );
+    let (_, got) = store.read_pairing_credential(false).unwrap();
+    assert_eq!(got.worker, "wk-go");
+
+    // Go's fallback file: tagged in place.
+    std::fs::write(&own_file, stored(&p.revision, "wk-go-file", "enr-f", "")).unwrap();
+    let (_, got) = store.read_pairing_credential(false).unwrap();
+    assert_eq!(got.worker, "wk-go-file");
+    let tagged: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&own_file).unwrap()).unwrap();
+    assert_eq!(tagged["owner"], serde_json::json!(owner));
 }
