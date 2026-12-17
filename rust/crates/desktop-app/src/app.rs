@@ -2433,15 +2433,18 @@ fn publish_pairing_locked_with(
             return Err("the pairing key is too long to store".to_owned());
         }
         if let Some(slot) = staged.as_mut() {
+            write_staged_marker(app_dir, slot.account, &next_rev, &owner)?;
             slot.written = cred_json.clone();
         }
         if let Err(err) = write_secret(target, app_dir, account, fallback, &Secret::new(cred_json))
         {
             if let Some(slot) = staged.take() {
-                slot.roll_back(backend);
+                slot.roll_back(app_dir, backend);
             }
             return Err(err);
         }
+        #[cfg(test)]
+        tests::run_after_shared_slot_write_hook();
     }
 
     let prev_remove_firewall = current_pairing
@@ -2479,7 +2482,7 @@ fn publish_pairing_locked_with(
 
     if let Err(err) = write_config_atomic(app_dir, cfg) {
         if let Some(slot) = staged.take() {
-            slot.roll_back(backend);
+            slot.roll_back(app_dir, backend);
         }
         return Err(err);
     }
@@ -2494,7 +2497,7 @@ fn publish_pairing_locked_with(
                 // config.json no longer names the new revision, so nothing completes
                 // this publication later: put the shared entry back now.
                 if let Some(slot) = staged.take() {
-                    slot.roll_back(backend);
+                    slot.roll_back(app_dir, backend);
                 }
                 format!("failed to write pairing.json: {err}")
             }
@@ -2517,8 +2520,117 @@ fn publish_pairing_locked_with(
         server_url.is_empty() && key.is_empty(),
         &owner,
     );
+    clear_staged_marker(app_dir);
 
     Ok(next_rev)
+}
+
+/// Pending shared-slot publication marker written before `write_secret` and cleared
+/// once the publication commits or rolls back. Contains no secrets.
+const STAGED_PAIRING_FILE: &str = ".pairing-staged.json";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PendingStagedSlot {
+    account: String,
+    revision: String,
+    owner: String,
+}
+
+fn write_staged_marker(
+    app_dir: &Path,
+    account: &str,
+    revision: &str,
+    owner: &str,
+) -> Result<(), String> {
+    let record = PendingStagedSlot {
+        account: account.to_owned(),
+        revision: revision.to_owned(),
+        owner: owner.to_owned(),
+    };
+    let bytes = serde_json::to_vec(&record)
+        .map_err(|e| format!("failed to serialize staged pairing marker: {e}"))?;
+    write_file_atomic(&app_dir.join(STAGED_PAIRING_FILE), &bytes)
+        .map_err(|e| format!("failed to write staged pairing marker: {e}"))
+}
+
+fn clear_staged_marker(app_dir: &Path) {
+    let _ = std::fs::remove_file(app_dir.join(STAGED_PAIRING_FILE));
+}
+
+fn read_staged_marker(app_dir: &Path) -> Option<PendingStagedSlot> {
+    let raw = std::fs::read(app_dir.join(STAGED_PAIRING_FILE)).ok()?;
+    match serde_json::from_slice::<PendingStagedSlot>(&raw) {
+        Ok(record) => Some(record),
+        Err(_) => {
+            clear_staged_marker(app_dir);
+            None
+        }
+    }
+}
+
+fn recover_staged_slot_with_lock(
+    _account_lock: &AccountKeychainGuard,
+    app_dir: &Path,
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    record: &PendingStagedSlot,
+    committed_revs: &[&str],
+) {
+    if record.revision.is_empty()
+        || record.owner.is_empty()
+        || committed_revs.contains(&record.revision.as_str())
+        || (record.account != ACCOUNT_PAIRING && record.account != ACCOUNT_PAIRING_ALT)
+    {
+        clear_staged_marker(app_dir);
+        return;
+    }
+    match backend.get(KEYRING_SERVICE, &record.account) {
+        Ok(secret) => {
+            let matches_staged = serde_json::from_str::<StoredSlot>(secret.expose())
+                .is_ok_and(|slot| slot.revision == record.revision && slot.owner == record.owner);
+            if !matches_staged {
+                // Tag or revision mismatch: another folder's or a different revision's
+                // entry sits in this slot, so hands off.
+                clear_staged_marker(app_dir);
+                return;
+            }
+            if matches!(
+                backend.delete(KEYRING_SERVICE, &record.account),
+                Ok(()) | Err(KeychainError::NotFound)
+            ) {
+                clear_staged_marker(app_dir);
+            }
+        }
+        Err(KeychainError::NotFound) => {
+            clear_staged_marker(app_dir);
+        }
+        Err(_) => {
+            // The store could not be read right now; keep the marker so a later start
+            // or save retries cleanup once the store is readable.
+        }
+    }
+}
+
+fn recover_staged_slot_locked(
+    app_dir: &Path,
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    keychain_lock: &KeychainLockPath,
+    committed_revs: &[&str],
+) -> Result<(), String> {
+    let Some(record) = read_staged_marker(app_dir) else {
+        return Ok(());
+    };
+    if record.revision.is_empty()
+        || record.owner.is_empty()
+        || committed_revs.contains(&record.revision.as_str())
+        || (record.account != ACCOUNT_PAIRING && record.account != ACCOUNT_PAIRING_ALT)
+    {
+        clear_staged_marker(app_dir);
+        return Ok(());
+    }
+    let account_lock = lock_account_keychain(keychain_lock)?;
+    recover_staged_slot_with_lock(&account_lock, app_dir, backend, &record, committed_revs);
+    Ok(())
 }
 
 /// A shared pairing entry written by a publication that has not committed yet.
@@ -2531,18 +2643,33 @@ struct StagedSlot {
 impl StagedSlot {
     /// Put back what the entry held before, if it still holds this publication's
     /// value. The caller holds the account lock, so no other folder wrote in between.
-    fn roll_back(self, backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend) {
-        let ours = matches!(
-            backend.get(KEYRING_SERVICE, self.account),
-            Ok(current) if current.expose() == self.written
-        );
-        if !ours {
-            return;
+    /// Clears the durable staging marker once the shared entry no longer holds this
+    /// staged value; keeps the marker if rollback fails so startup recovery retries.
+    fn roll_back(
+        self,
+        app_dir: &Path,
+        backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    ) {
+        match backend.get(KEYRING_SERVICE, self.account) {
+            Ok(current) if current.expose() == self.written => {}
+            Ok(_) | Err(KeychainError::NotFound) => {
+                clear_staged_marker(app_dir);
+                return;
+            }
+            Err(_) => return,
         }
-        let _ = match self.previous {
-            Some(previous) => backend.set(KEYRING_SERVICE, self.account, &previous),
-            None => backend.delete(KEYRING_SERVICE, self.account),
+        let restored = match self.previous {
+            Some(previous) => backend
+                .set(KEYRING_SERVICE, self.account, &previous)
+                .is_ok(),
+            None => matches!(
+                backend.delete(KEYRING_SERVICE, self.account),
+                Ok(()) | Err(KeychainError::NotFound)
+            ),
         };
+        if restored {
+            clear_staged_marker(app_dir);
+        }
     }
 }
 
@@ -2597,6 +2724,7 @@ fn complete_interrupted_publication_locked(
 ) -> Result<Option<RecoveredPublication>, String> {
     let (cfg, exists) = load_config(app_dir)?;
     if !exists || cfg.pairing_revision.is_empty() {
+        recover_staged_slot_locked(app_dir, backend, keychain_lock, &[])?;
         return Ok(None);
     }
     let prev = read_pairing_file(app_dir)?;
@@ -2604,6 +2732,12 @@ fn complete_interrupted_publication_locked(
         .as_ref()
         .is_some_and(|p| p.revision == cfg.pairing_revision)
     {
+        recover_staged_slot_locked(
+            app_dir,
+            backend,
+            keychain_lock,
+            &[cfg.pairing_revision.as_str()],
+        )?;
         return Ok(None);
     }
 
@@ -2649,6 +2783,15 @@ fn complete_interrupted_publication_locked(
         retire_new,
         &owner,
     );
+    if let Some(record) = read_staged_marker(app_dir) {
+        recover_staged_slot_with_lock(
+            &account_lock,
+            app_dir,
+            backend,
+            &record,
+            &[cfg.pairing_revision.as_str()],
+        );
+    }
     Ok(Some(RecoveredPublication {
         revision: cfg.pairing_revision,
         left,
@@ -2939,12 +3082,21 @@ mod tests {
     thread_local! {
         static AFTER_CONFIG_COMMIT: RefCell<Option<Box<dyn FnMut()>>> = const { RefCell::new(None) };
         static AFTER_SHARED_SLOT_READ: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+        static AFTER_SHARED_SLOT_WRITE: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
     }
 
     /// Test hook run once, on the thread that set it, after a shared keychain entry was
     /// read and before the decision based on that read is written.
     pub(super) fn run_after_shared_slot_read_hook() {
         if let Some(f) = AFTER_SHARED_SLOT_READ.with(|h| h.borrow_mut().take()) {
+            f();
+        }
+    }
+
+    /// Test hook run once, on the thread that set it, after a shared keychain entry was
+    /// written and before the config marker is written.
+    pub(super) fn run_after_shared_slot_write_hook() {
+        if let Some(f) = AFTER_SHARED_SLOT_WRITE.with(|h| h.borrow_mut().take()) {
             f();
         }
     }
@@ -5052,6 +5204,211 @@ mod tests {
             Some(prev),
             "the rollback did not restore the previous entry"
         );
+    }
+
+    /// A crash between the shared keychain write and the config marker, or a rollback
+    /// whose delete fails, leaves a durable staging marker on disk. Startup recovery
+    /// removes the uncommitted shared entry and frees the slot for another folder.
+    #[test]
+    fn r7_crash_before_marker_and_failed_rollback_recover_staged_slot() {
+        // Case 1: simulated crash right after write_secret, before config.json marker.
+        let kc = SharedSlots::default();
+        let dir_a = tempfile::TempDir::new().unwrap();
+        let mut cfg_a = fresh_lead(dir_a.path());
+        AFTER_SHARED_SLOT_WRITE.with(|h| {
+            *h.borrow_mut() = Some(Box::new(|| panic!("simulated crash before config marker")));
+        });
+        let crashed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = publish_pairing_locked_with(
+                dir_a.path(),
+                &kc,
+                &Ok(None),
+                false,
+                &mut cfg_a,
+                "",
+                "https://a.example.test:8443",
+                "",
+                "",
+                false,
+                write_file_atomic,
+            );
+        }));
+        AFTER_SHARED_SLOT_WRITE.with(|h| {
+            let _ = h.borrow_mut().take();
+        });
+        assert!(crashed.is_err(), "crash hook should have panicked");
+        assert!(
+            kc.entry(ACCOUNT_PAIRING_ALT).is_some(),
+            "staged shared entry should exist before recovery"
+        );
+        assert!(
+            dir_a.path().join(STAGED_PAIRING_FILE).exists(),
+            "durable staging marker should exist after crash"
+        );
+
+        complete_interrupted_publication_locked(dir_a.path(), &kc, &Ok(None), false).unwrap();
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING_ALT),
+            None,
+            "startup recovery must clear the uncommitted staged entry after a crash"
+        );
+        assert!(
+            !dir_a.path().join(STAGED_PAIRING_FILE).exists(),
+            "staging marker must be cleared after recovery"
+        );
+
+        let dir_b = tempfile::TempDir::new().unwrap();
+        let mut cfg_b = fresh_lead(dir_b.path());
+        publish_pairing_locked_with(
+            dir_b.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg_b,
+            "",
+            "https://b.example.test:8443",
+            "",
+            "",
+            false,
+            write_file_atomic,
+        )
+        .expect("another fresh folder must be able to use the recovered slot");
+
+        // Case 2: marker write fails AND rollback delete fails; startup recovery retries.
+        struct FailFirstDelete {
+            inner: SharedSlots,
+            fail_delete: AtomicBool,
+        }
+        impl cashpilot_desktop_runtime::keychain::KeychainBackend for FailFirstDelete {
+            fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+                self.inner.get(service, account)
+            }
+            fn set(
+                &self,
+                service: &str,
+                account: &str,
+                value: &Secret,
+            ) -> Result<(), KeychainError> {
+                self.inner.set(service, account, value)
+            }
+            fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
+                if self.fail_delete.swap(false, Ordering::SeqCst) {
+                    return Err(KeychainError::Unavailable(
+                        "transient delete failure".to_owned(),
+                    ));
+                }
+                self.inner.delete(service, account)
+            }
+            fn is_always_present(&self) -> bool {
+                true
+            }
+        }
+
+        let kc2 = FailFirstDelete {
+            inner: SharedSlots::default(),
+            fail_delete: AtomicBool::new(true),
+        };
+        let dir_c = tempfile::TempDir::new().unwrap();
+        let mut cfg_c = fresh_lead(dir_c.path());
+        let config_path = dir_c.path().join(CONFIG_FILE);
+        std::fs::remove_file(&config_path).unwrap();
+        std::fs::create_dir_all(config_path.join("blocker")).unwrap();
+
+        let err = publish_pairing_locked_with(
+            dir_c.path(),
+            &kc2,
+            &Ok(None),
+            false,
+            &mut cfg_c,
+            "",
+            "https://c.example.test:8443",
+            "",
+            "",
+            false,
+            write_file_atomic,
+        )
+        .unwrap_err();
+        assert!(!err.is_empty());
+        assert!(
+            kc2.inner.entry(ACCOUNT_PAIRING_ALT).is_some(),
+            "failed rollback leaves staged entry until startup recovery"
+        );
+        assert!(
+            dir_c.path().join(STAGED_PAIRING_FILE).exists(),
+            "failed rollback must keep the staging marker for startup recovery"
+        );
+
+        std::fs::remove_dir_all(&config_path).unwrap();
+        fresh_lead(dir_c.path());
+        complete_interrupted_publication_locked(dir_c.path(), &kc2, &Ok(None), false).unwrap();
+        assert_eq!(
+            kc2.inner.entry(ACCOUNT_PAIRING_ALT),
+            None,
+            "startup recovery must clear the staged entry after a failed rollback"
+        );
+        assert!(!dir_c.path().join(STAGED_PAIRING_FILE).exists());
+    }
+
+    /// Staged-slot recovery never touches a shared entry whose owner tag or revision
+    /// does not match the folder's own uncommitted staged marker.
+    #[test]
+    fn r7_staged_recovery_hands_off_on_tag_or_revision_mismatch() {
+        let dir_a = tempfile::TempDir::new().unwrap();
+        fresh_lead(dir_a.path());
+        let owner_a = pairing_owner_id(dir_a.path());
+
+        let dir_b = tempfile::TempDir::new().unwrap();
+        fresh_lead(dir_b.path());
+        let owner_b = pairing_owner_id(dir_b.path());
+
+        // 1. Tag mismatch (another folder's credential with the same revision).
+        let other_folder_cred = serde_json::json!({
+            "revision": "rev-staged",
+            "worker": "wk-b",
+            "enrolment": "",
+            "owner": owner_b,
+        })
+        .to_string();
+        let kc = SharedSlots::with(ACCOUNT_PAIRING_ALT, &other_folder_cred);
+        write_staged_marker(dir_a.path(), ACCOUNT_PAIRING_ALT, "rev-staged", &owner_a).unwrap();
+        complete_interrupted_publication_locked(dir_a.path(), &kc, &Ok(None), false).unwrap();
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING_ALT),
+            Some(other_folder_cred),
+            "recovery must not delete another folder's credential on tag mismatch"
+        );
+        assert!(!dir_a.path().join(STAGED_PAIRING_FILE).exists());
+
+        // 2. Revision mismatch (same folder's different revision).
+        let other_rev_cred = serde_json::json!({
+            "revision": "rev-other",
+            "worker": "wk-a",
+            "enrolment": "",
+            "owner": owner_a,
+        })
+        .to_string();
+        let kc_rev = SharedSlots::with(ACCOUNT_PAIRING_ALT, &other_rev_cred);
+        write_staged_marker(dir_a.path(), ACCOUNT_PAIRING_ALT, "rev-staged", &owner_a).unwrap();
+        complete_interrupted_publication_locked(dir_a.path(), &kc_rev, &Ok(None), false).unwrap();
+        assert_eq!(
+            kc_rev.entry(ACCOUNT_PAIRING_ALT),
+            Some(other_rev_cred),
+            "recovery must not delete a credential with a different revision"
+        );
+        assert!(!dir_a.path().join(STAGED_PAIRING_FILE).exists());
+
+        // 3. Untagged legacy credential with the same revision.
+        let untagged = untagged_credential("rev-staged");
+        let kc_legacy = SharedSlots::with(ACCOUNT_PAIRING_ALT, &untagged);
+        write_staged_marker(dir_a.path(), ACCOUNT_PAIRING_ALT, "rev-staged", &owner_a).unwrap();
+        complete_interrupted_publication_locked(dir_a.path(), &kc_legacy, &Ok(None), false)
+            .unwrap();
+        assert_eq!(
+            kc_legacy.entry(ACCOUNT_PAIRING_ALT),
+            Some(untagged),
+            "recovery must not delete an untagged credential"
+        );
+        assert!(!dir_a.path().join(STAGED_PAIRING_FILE).exists());
     }
 
     /// A folder whose own owner tag cannot be read (a damaged client ID file) proves
