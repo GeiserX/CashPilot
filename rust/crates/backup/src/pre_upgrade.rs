@@ -1761,11 +1761,13 @@ pub fn restore_backup_with_fault(
     restore_backup_inner(root, backup_name, &[], None, &[], false, fault).map(|r| r.manifest)
 }
 
+type KeepLivePredicate<'a> = &'a dyn Fn(&str, &Path) -> bool;
+
 fn restore_backup_inner(
     root: &Path,
     backup_name: &str,
     keep_live: &[&str],
-    keep_if: Option<&dyn Fn(&str, &Path) -> bool>,
+    keep_if: Option<KeepLivePredicate<'_>>,
     remove_omitted: &[&str],
     stamp_restored: bool,
     #[cfg(feature = "fault-injection")] fault: Option<BackupFault>,

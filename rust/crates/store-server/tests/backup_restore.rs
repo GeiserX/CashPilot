@@ -2931,7 +2931,7 @@ fn r5_v23_with_plaintext_credentials_takes_pre_conversion_backup() {
     let (_store, report) = ServerStore::open(
         dir_open.path(),
         OpenOptions {
-            key_env: Some(&key),
+            key_env: Some(key),
             ..Default::default()
         },
     )
@@ -2954,7 +2954,7 @@ fn r5_custom_database_upgrade_preserves_default_server_rollback() {
     let (store, _) = ServerStore::open(
         dir.path(),
         OpenOptions {
-            key_env: Some(&key),
+            key_env: Some(key),
             ..Default::default()
         },
     )
@@ -2973,7 +2973,7 @@ fn r5_custom_database_upgrade_preserves_default_server_rollback() {
     fs::copy(fixture_path("server_v22_main.db"), &other_db).unwrap();
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-store-server"))
         .args(["upgrade", "--database", other_db.to_str().unwrap()])
-        .env("CASHPILOT_ENCRYPTION_KEY", &key)
+        .env("CASHPILOT_ENCRYPTION_KEY", key)
         .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
         .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
         .output()
@@ -3089,7 +3089,7 @@ fn r5_table_free_snapshot_is_archived_when_live_db_has_3x_data() {
     let (store, report) = ServerStore::open(
         dir.path(),
         OpenOptions {
-            key_env: Some(&key),
+            key_env: Some(key),
             ..Default::default()
         },
     )
@@ -3131,7 +3131,7 @@ fn r5_table_free_snapshot_is_archived_when_live_db_has_3x_data() {
     let err = ServerStore::open(
         dir_bad.path(),
         OpenOptions {
-            key_env: Some(&key),
+            key_env: Some(key),
             ..Default::default()
         },
     )
