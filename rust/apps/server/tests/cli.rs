@@ -483,8 +483,8 @@ fn r6_restore_refuses_unreadable_or_invalid_external_key_file_before_staging() {
         "missing external key file must fail restore before staging"
     );
     assert!(
-        stderr.contains("CASHPILOT_ENCRYPTION_KEY_FILE"),
-        "stderr must mention CASHPILOT_ENCRYPTION_KEY_FILE: {stderr}"
+        stderr.contains("CASHPILOT_ENCRYPTION_KEY_FILE") && stderr.contains("unset"),
+        "stderr must mention CASHPILOT_ENCRYPTION_KEY_FILE and next step: {stderr}"
     );
     assert!(
         !data_dir.join("custom_key.txt").exists(),
@@ -496,7 +496,40 @@ fn r6_restore_refuses_unreadable_or_invalid_external_key_file_before_staging() {
         "live files must be untouched when restore refuses before staging"
     );
 
-    // 2. Unparseable external key file.
+    // 2. Missing external key file whose parent folder is also missing (e.g. /run/secrets/...
+    // in a container started without the secret mount). Must refuse fail-closed before staging.
+    let missing_parent_key = root
+        .join("missing_run")
+        .join("secrets")
+        .join("cashpilot_encryption_key");
+    let out_missing_parent = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .env("CASHPILOT_ENCRYPTION_KEY_FILE", &missing_parent_key)
+        .output()
+        .unwrap();
+    let stderr_missing_parent = String::from_utf8_lossy(&out_missing_parent.stderr);
+    assert!(
+        !out_missing_parent.status.success(),
+        "external key file with missing parent folder must fail restore before staging"
+    );
+    assert!(
+        stderr_missing_parent.contains("CASHPILOT_ENCRYPTION_KEY_FILE")
+            && stderr_missing_parent.contains("unset"),
+        "stderr must mention CASHPILOT_ENCRYPTION_KEY_FILE and next step: {stderr_missing_parent}"
+    );
+    assert!(
+        !data_dir.join("custom_key.txt").exists(),
+        "custom_key.txt must not be restored when external key file parent is missing"
+    );
+    assert_eq!(
+        std::fs::read(data_dir.join("note.txt")).unwrap(),
+        b"v4-note",
+        "live files must be untouched when restore refuses missing parent before staging"
+    );
+
+    // 3. Unparseable external key file.
     let invalid_key = secrets_dir.join("invalid.key");
     std::fs::write(&invalid_key, b"not-a-valid-fernet-key").unwrap();
     let out2 = Command::new(BIN)

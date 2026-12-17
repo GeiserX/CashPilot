@@ -4300,4 +4300,33 @@ mod tests {
             );
         }
     }
+
+    /// Round 7 M2: when the snapshot holds `.WORKER_KEY` and live `/data` holds neither spelling,
+    /// the post-rename `manifest_dest_ids` filter must prevent omitted-identity removal of
+    /// `.worker_key` from deleting the `.WORKER_KEY` just restored on case-insensitive filesystems.
+    #[test]
+    fn r7_worker_restore_keeps_newly_restored_case_variant_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let backup_root = dir.path().join("worker");
+        fs::create_dir_all(&backup_root).unwrap();
+        fs::write(backup_root.join(".WORKER_KEY"), b"upper-payload").unwrap();
+        {
+            let lock = MigrateLock::try_acquire(&backup_root).unwrap();
+            create_pre_upgrade_backup(
+                &BackupSpec::worker(&backup_root, PRE_4_0_BACKUP_NAME),
+                &lock,
+            )
+            .unwrap();
+        }
+        // Leave live dir with neither `.WORKER_KEY` nor `.worker_key`.
+        fs::remove_file(backup_root.join(".WORKER_KEY")).unwrap();
+
+        restore_worker_backup(&backup_root, PRE_4_0_BACKUP_NAME).unwrap();
+
+        assert_eq!(
+            fs::read(backup_root.join(".WORKER_KEY")).unwrap(),
+            b"upper-payload",
+            "post-rename omitted-identity filter must not delete the restored .WORKER_KEY"
+        );
+    }
 }

@@ -169,6 +169,18 @@ enum KeyPolicy {
     Recorded(RecordedKeyPolicy),
 }
 
+/// Classification of `CASHPILOT_ENCRYPTION_KEY_FILE` relative to `data_dir`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KeyFileLocation {
+    /// Provably inside `data_dir`: restore puts the key back from the snapshot.
+    InsideDataDir,
+    /// Provably outside `data_dir`: restore must validate the external key file and keep copies out.
+    OutsideDataDir,
+    /// Path (or `data_dir`) could not be resolved (for example, a missing file whose parent folder
+    /// is also missing, such as `/run/secrets/...` when the secret mount is absent). Fail closed.
+    Unresolvable,
+}
+
 /// The key policy restore must keep, if any. A restore must not write the snapshot's
 /// `.fernet_key` back when the operator moved the key out of the data directory on purpose,
 /// either to an external file or to the environment variable alone (a restored file would
@@ -190,10 +202,23 @@ fn key_policy(
         })
         .filter(|path| !path.as_os_str().is_empty());
     // A key file setting is explicit: the resolver reads that file and nothing else, so the
-    // environment-only policy never applies beside it. One inside the data directory (or one
-    // that cannot be resolved) gets its key restored.
+    // environment-only policy never applies beside it. Only a path that provably resolves inside
+    // the data directory gets its key restored; an unresolvable path (e.g. missing parent folder
+    // like `/run/secrets/...`) refuses before staging.
     if let Some(path) = key_file {
-        return Ok(is_outside_data_dir(&path, data_dir).then_some(KeyPolicy::ExternalFile));
+        return match classify_key_file_location(&path, data_dir) {
+            KeyFileLocation::InsideDataDir => Ok(None),
+            KeyFileLocation::OutsideDataDir => Ok(Some(KeyPolicy::ExternalFile)),
+            KeyFileLocation::Unresolvable => Err(
+                match cashpilot_config::secrets::read_key_file(&path) {
+                    Err(e) => format!(
+                        "CASHPILOT_ENCRYPTION_KEY_FILE could not be read before restore: {e}; provide or mount the secret file, or unset CASHPILOT_ENCRYPTION_KEY_FILE before running restore-backup"
+                    ),
+                    Ok(_) => "CASHPILOT_ENCRYPTION_KEY_FILE path could not be resolved against the data directory; provide a resolvable key file path, or unset CASHPILOT_ENCRYPTION_KEY_FILE before running restore-backup"
+                        .to_owned(),
+                },
+            ),
+        };
     }
     let live_copy = std::fs::symlink_metadata(data_dir.join(FERNET_KEY_FILENAME)).is_ok();
     let trimmed_key_env = key_env.map(str::trim).filter(|k| !k.is_empty());
@@ -239,17 +264,19 @@ fn active_key_for_policy(
                 .filter(|path| !path.as_os_str().is_empty())
                 .ok_or_else(|| "CASHPILOT_ENCRYPTION_KEY_FILE is empty".to_owned())?;
             let raw = cashpilot_config::secrets::read_key_file(&path).map_err(|e| {
-                format!("CASHPILOT_ENCRYPTION_KEY_FILE could not be read before restore: {e}")
+                format!(
+                    "CASHPILOT_ENCRYPTION_KEY_FILE could not be read before restore: {e}; provide or mount the secret file, or unset CASHPILOT_ENCRYPTION_KEY_FILE before running restore-backup"
+                )
             })?;
             let trimmed = raw.trim();
             if trimmed.is_empty() {
                 return Err(
-                    "CASHPILOT_ENCRYPTION_KEY_FILE is empty; refusing restore before staging"
+                    "CASHPILOT_ENCRYPTION_KEY_FILE is empty; refusing restore before staging. Provide a valid key file or unset CASHPILOT_ENCRYPTION_KEY_FILE before running restore-backup"
                         .to_owned(),
                 );
             }
             let key = FernetKey::from_base64(trimmed).map_err(|_| {
-                "CASHPILOT_ENCRYPTION_KEY_FILE does not contain a valid Fernet key; refusing restore before staging"
+                "CASHPILOT_ENCRYPTION_KEY_FILE does not contain a valid Fernet key; refusing restore before staging. Fix the key file or unset CASHPILOT_ENCRYPTION_KEY_FILE before running restore-backup"
                     .to_owned()
             })?;
             Ok(Some(key))
@@ -262,33 +289,57 @@ fn active_key_for_policy(
     }
 }
 
-/// True only when `key_file` provably resolves outside `data_dir`. The key resolver reads a
-/// relative path against the current directory, so this does too (an empty parent is the
-/// current directory). When either path cannot be resolved, the answer is false: restoring
-/// `.fernet_key` is the safe default, because skipping it could leave the DB without its key.
-fn is_outside_data_dir(key_file: &Path, data_dir: &Path) -> bool {
+/// Classify `key_file` relative to `data_dir`. The key resolver reads a relative path against
+/// the current directory, so this does too (an empty parent is the current directory). Dangling
+/// symlinks are followed by target rather than classified by their parent folder. When either
+/// path cannot be resolved (for example, both the file and its parent folder are missing), this
+/// returns `KeyFileLocation::Unresolvable` so `restore-backup` fails closed.
+fn classify_key_file_location(key_file: &Path, data_dir: &Path) -> KeyFileLocation {
     if key_file.as_os_str().is_empty() {
-        return false;
+        return KeyFileLocation::Unresolvable;
     }
     let resolve = |p: &Path| {
-        std::fs::canonicalize(p).ok().or_else(|| {
-            // Only a path with no directory entry at all resolves through its parent. A
-            // dangling symlink has an entry: its target, not its parent, says where the key
-            // is, so it cannot be resolved here.
-            match std::fs::symlink_metadata(p) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        if let Ok(canon) = std::fs::canonicalize(p) {
+            return Some(canon);
+        }
+        let mut current = p.to_path_buf();
+        for _ in 0..40 {
+            match std::fs::symlink_metadata(&current) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    let parent = current
+                        .parent()
+                        .filter(|d| !d.as_os_str().is_empty())
+                        .unwrap_or(Path::new("."));
+                    return Some(
+                        std::fs::canonicalize(parent)
+                            .ok()?
+                            .join(current.file_name()?),
+                    );
+                }
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    let target = std::fs::read_link(&current).ok()?;
+                    current = if target.is_absolute() {
+                        target
+                    } else {
+                        current
+                            .parent()
+                            .filter(|d| !d.as_os_str().is_empty())
+                            .unwrap_or(Path::new("."))
+                            .join(target)
+                    };
+                    if let Ok(canon) = std::fs::canonicalize(&current) {
+                        return Some(canon);
+                    }
+                }
                 _ => return None,
             }
-            let parent = p
-                .parent()
-                .filter(|d| !d.as_os_str().is_empty())
-                .unwrap_or(Path::new("."));
-            Some(std::fs::canonicalize(parent).ok()?.join(p.file_name()?))
-        })
+        }
+        None
     };
     match (resolve(key_file), std::fs::canonicalize(data_dir).ok()) {
-        (Some(key), Some(data)) => !key.starts_with(data),
-        _ => false,
+        (Some(key), Some(data)) if key.starts_with(&data) => KeyFileLocation::InsideDataDir,
+        (Some(_), Some(_)) => KeyFileLocation::OutsideDataDir,
+        _ => KeyFileLocation::Unresolvable,
     }
 }
 
@@ -381,12 +432,13 @@ async fn default_build_serves_only_health() {
 
 #[cfg(test)]
 mod tests {
-    use super::{KeyPolicy, is_outside_data_dir, key_policy};
+    use super::{KeyFileLocation, KeyPolicy, classify_key_file_location, key_policy};
     use std::path::Path;
 
     /// A bare relative key file name that does not exist yet resolves against the current
-    /// directory, like the key resolver; one that cannot be resolved is never "outside". Every
-    /// data and key folder is made here, so the answer never depends on the checkout location.
+    /// directory, like the key resolver; one whose parent is also missing is `Unresolvable`
+    /// and causes `key_policy` to fail closed. Every data and key folder is made here, so the
+    /// answer never depends on the checkout location.
     #[test]
     fn key_file_resolves_like_the_key_resolver() {
         let cwd = std::env::current_dir().unwrap();
@@ -395,27 +447,44 @@ mod tests {
         let keys = base.path().join("keys");
         std::fs::create_dir_all(&data).unwrap();
         std::fs::create_dir_all(&keys).unwrap();
-        assert!(!is_outside_data_dir(
-            Path::new("no-such-key-file-1451"),
-            &cwd
-        ));
-        assert!(!is_outside_data_dir(
-            Path::new("/no/such/parent/1451/key.txt"),
-            &data
-        ));
+        assert_eq!(
+            classify_key_file_location(Path::new("no-such-key-file-1451"), &cwd),
+            KeyFileLocation::InsideDataDir
+        );
+        assert_eq!(
+            classify_key_file_location(Path::new("/no/such/parent/1451/key.txt"), &data),
+            KeyFileLocation::Unresolvable
+        );
+        let unresolvable_err = key_policy(
+            Some(std::ffi::OsStr::new("/no/such/parent/1451/key.txt")),
+            None,
+            &data,
+        )
+        .unwrap_err();
+        assert!(
+            unresolvable_err.contains("CASHPILOT_ENCRYPTION_KEY_FILE")
+                && unresolvable_err.contains("unset"),
+            "unexpected error: {unresolvable_err}"
+        );
         // The same bare name, read against the current directory, is outside a new folder.
-        assert!(is_outside_data_dir(
-            Path::new("no-such-key-file-1451"),
-            &data
-        ));
+        assert_eq!(
+            classify_key_file_location(Path::new("no-such-key-file-1451"), &data),
+            KeyFileLocation::OutsideDataDir
+        );
         // Control: a key file in a sibling folder is outside; one in the data folder is not.
-        assert!(is_outside_data_dir(&keys.join("key-1451.txt"), &data));
-        assert!(!is_outside_data_dir(&data.join("key-1451.txt"), &data));
+        assert_eq!(
+            classify_key_file_location(&keys.join("key-1451.txt"), &data),
+            KeyFileLocation::OutsideDataDir
+        );
+        assert_eq!(
+            classify_key_file_location(&data.join("key-1451.txt"), &data),
+            KeyFileLocation::InsideDataDir
+        );
     }
 
     /// CodeRabbit (#1451, main.rs:129): a dangling symlink is classified by where it points,
-    /// never by its parent folder. One that points at the data folder's missing key is not
-    /// outside, so restore puts the key back where the configured path reads it.
+    /// never by its parent folder. One that points at the data folder's missing key is inside,
+    /// so restore puts the key back where the configured path reads it.
     #[cfg(unix)]
     #[test]
     fn dangling_symlink_is_not_classified_by_its_parent() {
@@ -426,15 +495,31 @@ mod tests {
         std::fs::create_dir_all(&secrets).unwrap();
         let link = secrets.join("key");
         std::os::unix::fs::symlink(data.join(".fernet_key"), &link).unwrap();
-        assert!(!is_outside_data_dir(&link, &data));
+        assert_eq!(
+            classify_key_file_location(&link, &data),
+            KeyFileLocation::InsideDataDir
+        );
         // Control: once the target exists the link resolves, and it is inside.
         std::fs::write(data.join(".fernet_key"), b"k").unwrap();
-        assert!(!is_outside_data_dir(&link, &data));
+        assert_eq!(
+            classify_key_file_location(&link, &data),
+            KeyFileLocation::InsideDataDir
+        );
         // Control: a link to a real file outside is outside.
         std::fs::write(secrets.join("real"), b"k").unwrap();
         let outside = secrets.join("outside");
         std::os::unix::fs::symlink(secrets.join("real"), &outside).unwrap();
-        assert!(is_outside_data_dir(&outside, &data));
+        assert_eq!(
+            classify_key_file_location(&outside, &data),
+            KeyFileLocation::OutsideDataDir
+        );
+        // Control: a dangling link whose target parent is missing is unresolvable (fail closed).
+        let broken = secrets.join("broken");
+        std::os::unix::fs::symlink(Path::new("/no/such/parent/1451/key.txt"), &broken).unwrap();
+        assert_eq!(
+            classify_key_file_location(&broken, &data),
+            KeyFileLocation::Unresolvable
+        );
     }
 
     /// CodeRabbit (#1451, architecture Minor): with the key only in CASHPILOT_ENCRYPTION_KEY

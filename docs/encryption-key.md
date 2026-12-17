@@ -113,6 +113,21 @@ It says so in its output (`Skipped .fernet_key` or `Skipped <filename>`), and
 verifies that `/data/.fernet_key` stays absent after restore. The backup itself
 still holds its copy of the key.
 
+`restore-backup` refuses before changing any files in two cases:
+
+- `CASHPILOT_ENCRYPTION_KEY_FILE` is set, but the path cannot be resolved or the
+  file is missing, empty or invalid (for example, when `/run/secrets/...` is not
+  mounted). Mount the secret file or unset the variable, then run
+  `restore-backup` again.
+- `CASHPILOT_ENCRYPTION_KEY` holds an invalid value while `/data/.fernet_key` is
+  absent and `/data/backups/.key_policy` exists. Fix the variable or unset it,
+  then run `restore-backup` again.
+
+If the external key is lost and only the backup still holds a copy, unsetting the
+variable alone still skips `.fernet_key` while `/data/backups/.key_policy`
+exists. Copy `/data/backups/pre-4.0.0/.fernet_key` into `/data/.fernet_key` by
+hand, or remove `/data/backups/.key_policy` before running `restore-backup`.
+
 To roll back to 3.x:
 
 1. Stop CashPilot.
