@@ -736,33 +736,47 @@ fn t03_lock_held_by_another_thread_runs_exactly_one_migration() {
     entered_rx
         .recv_timeout(Duration::from_secs(5))
         .expect("second caller must enter the lock-wait loop before holder publishes Done");
-    // First holder completes Step 8 (rewrite) + Step 9 (`done`) and releases lock.
-    reg.rewrite_in_place(exe, &["--daemon".to_owned()], true)
-        .unwrap();
-    let done_rec = TakeoverRecord {
-        state: TakeoverState::Done,
-        reason: "ok".to_owned(),
-        detail: String::new(),
-        at: "2026-12-14T16:00:00Z".to_owned(),
-        at_ms: Some(clock.now_ms()),
-        registration: RegistrationStatus::Rewritten,
-        generation: None,
-        undecryptable_rows: 0,
-    };
-    publish_record_atomically(&app_dir.join(TAKEOVER_STATE_REL), &done_rec);
+    // The first holder releases its placeholder lock and runs a real takeover. Whichever
+    // run gets the lock migrates; the other waits and decides the published Done record
+    // under the lock, so exactly one migration and one registration rewrite happen. A
+    // Done record is never taken on trust by the waiter.
     let _ = lock_file.unlock();
     drop(lock_file);
-
+    let env = BTreeMap::new();
+    let holder_clock = FakeClock::real_sleep();
+    let holder_ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::Linux,
+        &app_dir,
+        None,
+        &env,
+        302,
+        Some(1),
+        exe,
+        6001,
+        procs.as_ref(),
+        reg.as_ref(),
+        kc.as_ref(),
+        &holder_clock,
+    )
+    .with_timeouts(
+        Duration::from_secs(5),
+        Duration::from_millis(50),
+        Duration::from_millis(10),
+    );
+    let holder = takeover::run(&holder_ctx).unwrap();
     let out = handle.join().unwrap().unwrap();
-    assert_eq!(out.state, TakeoverState::Done);
-    assert!(
-        !out.migrated,
-        "second caller must NOT migrate while lock held"
+    assert_eq!(holder.state, TakeoverState::Done, "{holder:?}");
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert_eq!(
+        u8::from(holder.migrated) + u8::from(out.migrated),
+        1,
+        "exactly one run migrates: {holder:?} {out:?}"
     );
     assert_eq!(
         reg.write_count(),
         1,
-        "only the first holder rewrote registration"
+        "exactly one run rewrote the registration"
     );
 }
 
@@ -7770,7 +7784,8 @@ fn r13_done_decision_rechecks_after_waiting_for_the_lock() {
 
 /// R13 item 2: a window that times out on the account-wide registration lock leaves
 /// `takeover.json` as it was (no `Pending` record). The only record it leaves is its own
-/// live entry in `3x-processes.json`, which every launch writes. A record another run
+/// entry in `3x-processes.json`, which every launch writes. Nothing removes that entry
+/// on exit; a later launch prunes it once the process is gone. A record another run
 /// writes meanwhile is never cleared.
 #[test]
 fn r13_account_lock_timeout_publishes_no_pending_record() {
@@ -7847,4 +7862,208 @@ fn r13_account_lock_timeout_publishes_no_pending_record() {
     assert_eq!(reg.inner.write_count(), 0);
     assert!(procs.signalled_pids().is_empty());
     drop(held);
+}
+
+// ---------------------------------------------------------------------------
+// Round 14
+// ---------------------------------------------------------------------------
+
+/// A migrated Done folder (a 2.x install taken over once), for the round-14 tests.
+struct MigratedDone {
+    home: TempDir,
+    app: PathBuf,
+    key: MasterKey,
+    exe: &'static str,
+}
+
+impl MigratedDone {
+    fn new() -> Self {
+        let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+        let home = TempDir::new().unwrap();
+        let app = home
+            .path()
+            .join("Library")
+            .join("Application Support")
+            .join("com.cashpilot.desktop");
+        fs::create_dir_all(&app).unwrap();
+        let key = generate_master_key();
+        create_go_2x_fixture(&app, true, Some(&key));
+        Self {
+            home,
+            app,
+            key,
+            exe,
+        }
+    }
+
+    fn registrar(&self) -> FakeRegistrar {
+        let reg = FakeRegistrar::with_2x(self.exe);
+        *reg.helper_env.lock().unwrap() = Some(BTreeMap::from([(
+            "HOME".to_owned(),
+            self.home.path().to_string_lossy().into_owned(),
+        )]));
+        reg
+    }
+
+    fn db(&self) -> PathBuf {
+        self.app.join("data").join(DATABASE_NAME)
+    }
+
+    fn run(
+        &self,
+        pid: u32,
+        procs: &dyn ProcessTable,
+        reg: &dyn HelperRegistrar,
+        clock: &dyn Clock,
+    ) -> takeover::TakeoverOutcome {
+        let env = BTreeMap::new();
+        let kc = FakeKeychain::with_master_key(&self.key);
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            &self.app,
+            None,
+            &env,
+            pid,
+            Some(1),
+            self.exe,
+            1000 + i64::from(pid),
+            procs,
+            reg,
+            &kc,
+            clock,
+        );
+        takeover::run(&ctx).unwrap()
+    }
+}
+
+/// A clock whose first sleep publishes a fresh copy of a Done record and then releases a
+/// held `.takeover.lock`: a holder that just finished, as a waiting window sees it.
+struct PublishDoneThenReleaseClock {
+    inner: FakeClock,
+    state_path: PathBuf,
+    record: TakeoverRecord,
+    held: Mutex<Option<fs::File>>,
+}
+
+impl Clock for PublishDoneThenReleaseClock {
+    fn now_rfc3339(&self) -> String {
+        self.inner.now_rfc3339()
+    }
+    fn now_ms(&self) -> u64 {
+        self.inner.now_ms()
+    }
+    fn sleep(&self, dur: Duration) {
+        if let Some(f) = self.held.lock().unwrap().take() {
+            let mut fresh = self.record.clone();
+            fresh.at_ms = Some(self.inner.now_ms());
+            publish_record_atomically(&self.state_path, &fresh);
+            f.unlock().unwrap();
+        }
+        self.inner.sleep(dur);
+    }
+}
+
+/// R14 item 1: a window waiting for `.takeover.lock` that sees a fresh Done record does
+/// not return it on trust. It takes the lock and decides under it; a database whose
+/// `user_version` no longer matches the record is not returned as Done.
+#[test]
+fn r14_window_waiter_decides_a_fresh_done_record_under_the_lock() {
+    let f = MigratedDone::new();
+    let procs = FakeProcessTable::serving(&f.app);
+    let reg = f.registrar();
+    let first = f.run(4000, &procs, &reg, &FakeClock::instant());
+    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
+    assert!(first.migrated);
+    let record = read_takeover_record(&f.app).unwrap();
+
+    // The database changes, and another process holds the lock while this window starts.
+    set_user_version(&f.db(), 99);
+    let held = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(f.app.join(TAKEOVER_LOCK_FILE))
+        .unwrap();
+    held.try_lock().unwrap();
+    let clock = PublishDoneThenReleaseClock {
+        inner: FakeClock::instant(),
+        state_path: f.app.join(TAKEOVER_STATE_REL),
+        record,
+        held: Mutex::new(Some(held)),
+    };
+    let out = f.run(4001, &procs, &reg, &clock);
+    assert!(
+        clock.held.lock().unwrap().is_none(),
+        "the holder published and released"
+    );
+    assert_ne!(
+        out.state,
+        TakeoverState::Done,
+        "a fresh Done record over a changed database must not return Done: {out:?}"
+    );
+    assert!(!out.migrated, "{out:?}");
+}
+
+/// A process table that restores the database's `user_version` on its first probe (the
+/// self-record step, between the unlocked check and `run_locked`), then behaves as
+/// `inner`.
+struct RestoreVersionOnProbe<'a> {
+    inner: &'a FakeProcessTable,
+    db: PathBuf,
+    version: i64,
+    armed: std::sync::atomic::AtomicBool,
+}
+
+impl ProcessTable for RestoreVersionOnProbe<'_> {
+    fn list_pids(&self) -> Result<Vec<u32>, String> {
+        self.inner.list_pids()
+    }
+    fn probe(&self, pid: u32) -> ProcProbe {
+        if self.armed.swap(false, Ordering::SeqCst) {
+            set_user_version(&self.db, self.version);
+        }
+        self.inner.probe(pid)
+    }
+    fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {
+        self.inner.signal(pid, sig)
+    }
+}
+
+/// R14 item 2: `run_locked` entered with a Done record confirms the generation after the
+/// registration step. The unlocked check sees a changed database and sends the run to
+/// `run_locked`; the database matches again by the time `run_locked` checks it, and
+/// changes once more during the first registration read. That is not returned as Done.
+#[test]
+fn r14_run_locked_confirms_the_generation_after_the_registration_step() {
+    let f = MigratedDone::new();
+    let procs = FakeProcessTable::serving(&f.app);
+    let reg = f.registrar();
+    let first = f.run(4000, &procs, &reg, &FakeClock::instant());
+    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
+    assert!(first.migrated);
+    let good = user_version(&f.db());
+
+    set_user_version(&f.db(), 99);
+    let restoring = RestoreVersionOnProbe {
+        inner: &procs,
+        db: f.db(),
+        version: good,
+        armed: std::sync::atomic::AtomicBool::new(true),
+    };
+    let bumping = VersionBumpOnRead {
+        inner: &reg,
+        db: f.db(),
+        armed: std::sync::atomic::AtomicBool::new(true),
+    };
+    let out = f.run(4001, &restoring, &bumping, &FakeClock::instant());
+    assert!(!restoring.armed.load(Ordering::SeqCst), "the restore ran");
+    assert!(!bumping.armed.load(Ordering::SeqCst), "the change ran");
+    assert_eq!(user_version(&f.db()), 99);
+    assert_ne!(
+        out.state,
+        TakeoverState::Done,
+        "a database changed during the registration step must not return Done: {out:?}"
+    );
+    assert!(!out.migrated, "{out:?}");
 }

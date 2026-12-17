@@ -1146,55 +1146,34 @@ fn verify_registration_when_done_locked(
         let _ = lock_file.unlock();
         return Ok(erasing_refusal_outcome(ctx.app_dir));
     }
-    let res = match read_takeover_record_strict(ctx.app_dir) {
-        Ok(Some(rec)) if rec.state == TakeoverState::Done => {
-            // Check the generation again under the lock and act on what it says now, as
-            // `run_locked` does: a changed folder is not repaired, it goes back through
-            // preflight.
-            match check_done_record_generation(ctx, &rec) {
-                DoneGenerationCheck::Changed | DoneGenerationCheck::HelperOrDaemonChanged => {
-                    run_locked(ctx)
-                }
-                DoneGenerationCheck::Unknown(reason) => Ok(done_unverified_outcome(&reason)),
-                DoneGenerationCheck::MatchesRefreshGeneration => {
-                    persist_refreshed_done_generation(ctx, &rec);
-                    verify_registration_when_done(ctx, &rec)
-                        .and_then(|out| confirm_done_generation(ctx, out))
-                }
-                DoneGenerationCheck::Matches => verify_registration_when_done(ctx, &rec)
-                    .and_then(|out| confirm_done_generation(ctx, out)),
-            }
-        }
-        Ok(_) => run_locked(ctx),
-        Err(e) => Err(e),
-    };
+    // `run_locked` is the one locked Done decision: it checks the generation, runs the
+    // registration step, and confirms the generation before it returns Done.
+    let res = run_locked(ctx);
     let _ = lock_file.unlock();
     res
 }
 
-/// The Done decision itself, still under `.takeover.lock` and after the registration
-/// step: return `out` as Done only when the folder still matches its Done record.
-/// A folder that changed meanwhile goes back through preflight; one that cannot be
-/// checked refuses without changing anything.
+/// The Done decision itself, made by `run_locked` while it holds `.takeover.lock` and
+/// after the registration step: `Ok(out)` keeps `out` (Done only when the folder still
+/// matches its Done record; any other outcome passes through). `Err(check)` is the
+/// check that failed, for `run_locked` to act on: a changed folder goes through the
+/// takeover, an unknown one refuses. A record that is no longer Done counts as changed.
 fn confirm_done_generation(
     ctx: &TakeoverContext<'_>,
     out: TakeoverOutcome,
-) -> Result<TakeoverOutcome, String> {
+) -> Result<Result<TakeoverOutcome, DoneGenerationCheck>, String> {
     if out.state != TakeoverState::Done {
-        return Ok(out);
+        return Ok(Ok(out));
     }
     let Some(rec) =
         read_takeover_record_strict(ctx.app_dir)?.filter(|rec| rec.state == TakeoverState::Done)
     else {
-        return run_locked(ctx);
+        return Ok(Err(DoneGenerationCheck::Changed));
     };
-    match check_done_record_generation(ctx, &rec) {
+    Ok(match check_done_record_generation(ctx, &rec) {
         DoneGenerationCheck::Matches | DoneGenerationCheck::MatchesRefreshGeneration => Ok(out),
-        DoneGenerationCheck::Changed | DoneGenerationCheck::HelperOrDaemonChanged => {
-            run_locked(ctx)
-        }
-        DoneGenerationCheck::Unknown(reason) => Ok(done_unverified_outcome(&reason)),
-    }
+        other => Err(other),
+    })
 }
 
 fn erase_marker_present(app_dir: &Path) -> bool {
@@ -1890,20 +1869,13 @@ fn wait_for_lock_holder(
             && record_is_fresh_for_waiter(&rec, wait_started_wall_ms, &wait_started_at)
         {
             match rec.state {
-                TakeoverState::Done => {
-                    return match ctx.role {
-                        CallerRole::Daemon => verify_registration_when_done_locked(ctx),
-                        CallerRole::Window => Ok(TakeoverOutcome {
-                            state: TakeoverState::Done,
-                            reason: rec.reason,
-                            detail: rec.detail,
-                            registration: rec.registration,
-                            migrated: false,
-                            stopped_pids: Vec::new(),
-                            undecryptable_rows: rec.undecryptable_rows,
-                        }),
-                    };
+                // A fresh Done record is not taken on trust: the daemon decides it under
+                // the lock now; a window keeps waiting for the lock it already polls
+                // and decides in `run_locked` once it holds it (or times out).
+                TakeoverState::Done if ctx.role == CallerRole::Daemon => {
+                    return verify_registration_when_done_locked(ctx);
                 }
+                TakeoverState::Done => {}
                 TakeoverState::Refused => {
                     return Ok(TakeoverOutcome {
                         state: TakeoverState::Refused,
@@ -1954,19 +1926,32 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
         && rec.state == TakeoverState::Done
     {
-        match check_done_record_generation(ctx, &rec) {
-            DoneGenerationCheck::Matches => return verify_registration_when_done(ctx, &rec),
-            DoneGenerationCheck::MatchesRefreshGeneration => {
-                persist_refreshed_done_generation(ctx, &rec);
-                return verify_registration_when_done(ctx, &rec);
+        // Every Done this path returns is decided here, under `.takeover.lock`: the
+        // generation matches before the registration step and again after it.
+        let after_registration = match check_done_record_generation(ctx, &rec) {
+            check @ (DoneGenerationCheck::Matches
+            | DoneGenerationCheck::MatchesRefreshGeneration) => {
+                if check == DoneGenerationCheck::MatchesRefreshGeneration {
+                    persist_refreshed_done_generation(ctx, &rec);
+                }
+                let out = verify_registration_when_done(ctx, &rec)?;
+                match confirm_done_generation(ctx, out)? {
+                    Ok(out) => return Ok(out),
+                    Err(check) => check,
+                }
             }
+            other => other,
+        };
+        match after_registration {
             DoneGenerationCheck::Unknown(reason) => {
                 return Ok(done_unverified_outcome(&reason));
             }
-            DoneGenerationCheck::Changed => {}
             DoneGenerationCheck::HelperOrDaemonChanged => {
                 helper_or_daemon_only_demotion = true;
             }
+            DoneGenerationCheck::Changed
+            | DoneGenerationCheck::Matches
+            | DoneGenerationCheck::MatchesRefreshGeneration => {}
         }
     }
 
@@ -2037,8 +2022,9 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // decision (Step 5b), the fence (Step 5c) and the rewrite (Step 8), so another
     // folder's takeover cannot replace the registration after this folder proved it
     // serves this folder. Taken before `Pending` so a timeout leaves `takeover.json` as
-    // it was; only this process's live entry in `3x-processes.json` (Step 0, written on
-    // every launch and pruned once the process exits) stays behind.
+    // it was; only this process's entry in `3x-processes.json` stays behind (Step 0
+    // writes it on every launch; nothing removes it on exit, and a later launch prunes
+    // it once the PID is gone or its start time no longer matches).
     let Some(_registration_lock) = acquire_registration_lock(ctx)? else {
         return Ok(lock_timeout_outcome());
     };
