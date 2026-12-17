@@ -4131,3 +4131,71 @@ fn r8_retry_after_a_fenced_refusal_still_targets_the_old_helper() {
     assert_eq!(out.state, TakeoverState::Done, "{out:?}");
     assert!(!fenced_from.exists());
 }
+
+#[test]
+fn r8_done_fast_path_with_no_registration_waits_for_a_held_takeover_lock() {
+    // NF-R8-1: an uninstall erase holds `.takeover.lock` after it removed the helper
+    // registration. A window that reads `takeover.json = Done` must not take the Done
+    // fast path past that lock just because nothing is registered any more.
+    let tmp = TempDir::new().unwrap();
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    let reg = FakeRegistrar::empty();
+    let kc = FakeKeychain::default();
+    let clock = FakeClock::instant();
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let make_ctx = |pid: u32| {
+        TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            tmp.path(),
+            None,
+            &env,
+            pid,
+            Some(1),
+            exe,
+            1000 + i64::from(pid),
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+        .with_timeouts(
+            Duration::from_millis(50),
+            Duration::from_millis(50),
+            Duration::from_millis(10),
+        )
+    };
+    assert_eq!(
+        takeover::run(&make_ctx(100)).unwrap().state,
+        TakeoverState::Done
+    );
+    assert_eq!(reg.registered_exe().unwrap(), None);
+
+    let lock_path = tmp.path().join(TAKEOVER_LOCK_FILE);
+    let held = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .unwrap();
+    held.try_lock().unwrap();
+    let out = takeover::run(&make_ctx(101)).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused);
+    assert_eq!(out.reason, "lock_timeout");
+
+    held.unlock().unwrap();
+    drop(held);
+    assert_eq!(
+        takeover::run(&make_ctx(102)).unwrap().state,
+        TakeoverState::Done
+    );
+
+    // No lock file means no holder: the fast path stays read-only and creates none.
+    fs::remove_file(&lock_path).unwrap();
+    assert_eq!(
+        takeover::run(&make_ctx(103)).unwrap().state,
+        TakeoverState::Done
+    );
+    assert!(!lock_path.exists());
+}
