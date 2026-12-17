@@ -6,16 +6,16 @@
 pub mod pre_upgrade;
 
 pub use pre_upgrade::{
-    BACKUP_MANIFEST_VERSION, BackupManifest, BackupOutcome, BackupScope, BackupSpec, EntryKind,
-    ExistingBackupState, MANIFEST_FILENAME, MIGRATE_LOCK_FILENAME, MigrateLock,
+    BACKUP_MANIFEST_VERSION, BackupManifest, BackupOutcome, BackupRole, BackupScope, BackupSpec,
+    EntryKind, ExistingBackupState, MANIFEST_FILENAME, MIGRATE_LOCK_FILENAME, MigrateLock,
     PRE_3_0_BACKUP_NAME, PRE_4_0_BACKUP_NAME, PreUpgradeError, RESTORE_IN_PROGRESS_FILENAME,
     RestoreReport, WORKER_IDENTITY_FILENAMES, WORKER_RESTORE_RECORD_FILENAME, atomic_write_synced,
     check_database_recoverable, check_free_space, check_no_restore_in_progress, copy_file_synced,
     create_pre_upgrade_backup, custom_database_backup_label, estimate_backup_bytes,
     inspect_existing_backup_readonly, is_live_docker_record, mark_snapshot_stale, path_with_suffix,
     read_manifest, restore_backup, restore_backup_keeping_live, restore_backup_keeping_live_where,
-    restore_worker_backup, same_file_identity, sync_dir, validate_manifest, validate_relative_key,
-    verify_backup_readonly, write_manifest,
+    restore_server_backup_keeping_live_where, restore_worker_backup, same_file_identity, sync_dir,
+    validate_manifest, validate_relative_key, verify_backup_readonly, write_manifest,
 };
 #[cfg(feature = "fault-injection")]
 pub use pre_upgrade::{
@@ -49,7 +49,13 @@ const KEY_BYTES: usize = 32;
 const HKDF_INFO: &[u8] = b"cashpilot-backup-v1";
 
 /// Unencrypted, AAD-authenticated header of a `.cpbackup` bundle.
-/// Fields are ordered alphabetically so `serde_json::to_vec` matches Python's `sort_keys=True`.
+///
+/// Fields are ordered alphabetically so `serde_json::to_vec` stays close to Python's
+/// `sort_keys=True` layout, but byte-for-byte identical JSON serialization across Rust and
+/// Python is NOT required (for example, non-ASCII characters are emitted as UTF-8 in Rust and
+/// `\uXXXX` escapes in Python). Both readers authenticate the exact stored header bytes from
+/// the bundle as AEAD AAD without reserializing; future readers must preserve this invariant
+/// and never reserialize the parsed header before authentication.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BundleHeader {
     #[serde(default, skip_serializing_if = "Option::is_none")]

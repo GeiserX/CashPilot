@@ -126,7 +126,7 @@ fn f6_restore_backup_cli_redacts_credential_shaped_data_dir() {
     fs::write(backup_dir.join("note.txt"), b"").unwrap();
     let empty_sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
     let manifest = format!(
-        r#"{{"version":1,"name":"pre-4.0.0","files":{{"note.txt":"{empty_sha}"}},"sqlite_files":[],"source_db_present":false}}"#
+        r#"{{"version":1,"name":"pre-4.0.0","files":{{"note.txt":"{empty_sha}"}},"sqlite_files":[],"source_db_present":false,"role":"worker"}}"#
     );
     fs::write(backup_dir.join("manifest.json"), manifest).unwrap();
 
@@ -278,7 +278,7 @@ fn restore_backup_names_the_restored_archive_folder() {
     fs::write(backup_dir.join("note.txt"), b"hello-v3").unwrap();
     let note_sha = "0005f12a6ca8277ba63364ad9a8a21e43bedea6f209373e27b662fcb7a93b11a";
     let manifest = format!(
-        r#"{{"version":1,"name":"pre-4.0.0","files":{{"note.txt":"{note_sha}"}},"sqlite_files":[],"source_db_present":false}}"#
+        r#"{{"version":1,"name":"pre-4.0.0","files":{{"note.txt":"{note_sha}"}},"sqlite_files":[],"source_db_present":false,"role":"worker"}}"#
     );
     fs::write(backup_dir.join("manifest.json"), manifest).unwrap();
     let out = Command::new(BIN)

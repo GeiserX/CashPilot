@@ -33,10 +33,10 @@ use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fs2::FileExt;
-use rusqlite::backup::Backup;
+use rusqlite::backup::{Backup, StepResult};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -59,13 +59,18 @@ pub const RESTORE_IN_PROGRESS_FILENAME: &str = ".restore-in-progress";
 /// never rolls back, so restore always keeps the live record and never writes the snapshot's copy.
 pub const WORKER_RESTORE_RECORD_FILENAME: &str = ".restore_unfinished";
 /// The Python worker's other records of Docker state (`app/orchestrator.py` `STOPPED_MARKER`,
-/// `FAILED_MARKER`, `IDENTITY_DIR`; `app/proxy_tunnel.py` `.proxied_*`, the copy-move and
-/// tunnel-promotion journals included). Each describes containers that a `/data` restore never
-/// rolls back, so restore keeps the live copy like [`WORKER_RESTORE_RECORD_FILENAME`] and never
-/// writes the snapshot's: an older copy would drop a later stop or pending move, and revive a
-/// mark or a promotion that Docker has since moved past.
-pub const WORKER_DOCKER_RECORD_FILENAMES: [&str; 2] =
-    [".fence_gated_stopped", ".fence_gated_failed"];
+/// `FAILED_MARKER`, `IDENTITY_DIR`; `app/lan_fence.py` `.isolation_on`; `app/route_gate.py`
+/// `.routed`; `app/proxy_tunnel.py` `.proxied_*`, the copy-move and tunnel-promotion journals
+/// included). Each describes containers or host network state that a `/data` restore never rolls
+/// back, so restore keeps the live copy like [`WORKER_RESTORE_RECORD_FILENAME`] and never writes
+/// the snapshot's: an older copy would drop a later stop or pending move, and revive a mark,
+/// route history, isolation flag, or promotion that Docker has since moved past.
+pub const WORKER_DOCKER_RECORD_FILENAMES: [&str; 4] = [
+    ".fence_gated_stopped",
+    ".fence_gated_failed",
+    ".isolation_on",
+    ".routed",
+];
 /// Folder of per-container records (see [`WORKER_DOCKER_RECORD_FILENAMES`]).
 pub const WORKER_DOCKER_RECORD_DIR: &str = ".fence_gated_identity";
 /// Prefix of the top-level proxy and tunnel records (see [`WORKER_DOCKER_RECORD_FILENAMES`]).
@@ -164,6 +169,9 @@ pub struct BackupSpec {
     /// Optional source application version (e.g. `"3.7.0"` or `"2.3.0"`), stored separately
     /// from the numeric manifest format version [`BACKUP_MANIFEST_VERSION`].
     pub source_app_version: Option<String>,
+    /// Service role that owns this snapshot (`server`, `worker`, or `desktop`), recorded in
+    /// [`BackupManifest::role`] so restore binaries refuse snapshots owned by another role.
+    pub role: Option<BackupRole>,
 }
 
 /// Worker identity files that `restore_worker_backup` brings back to the snapshot's state:
@@ -225,6 +233,7 @@ impl BackupSpec {
             skip_if_user_version_at_least: Some(23),
             allow_target_version_backup: false,
             source_app_version: None,
+            role: Some(BackupRole::Server),
             entries: vec![EntryKind::SqliteFile(db_name.into())],
         }
     }
@@ -246,6 +255,7 @@ impl BackupSpec {
             skip_if_user_version_at_least: Some(23),
             allow_target_version_backup: false,
             source_app_version: None,
+            role: Some(BackupRole::Server),
             entries: vec![
                 EntryKind::SqliteFile(db_name.into()),
                 EntryKind::Folder {
@@ -281,6 +291,7 @@ impl BackupSpec {
             skip_if_user_version_at_least: None,
             allow_target_version_backup: false,
             source_app_version: None,
+            role: Some(BackupRole::Worker),
             entries: vec![
                 EntryKind::SqliteFile(".node-accounts.db".into()),
                 EntryKind::Folder {
@@ -307,6 +318,12 @@ impl BackupSpec {
         self
     }
 
+    /// Attach the service role recorded in [`BackupManifest::role`].
+    pub fn with_role(mut self, role: BackupRole) -> Self {
+        self.role = Some(role);
+        self
+    }
+
     /// Snapshot scope implied by this spec's entries (`DataDir` when a folder entry is captured,
     /// `DatabaseOnly` when only SQLite database file(s) are captured).
     pub fn scope(&self) -> BackupScope {
@@ -330,6 +347,34 @@ impl BackupSpec {
 pub enum BackupScope {
     DatabaseOnly,
     DataDir,
+}
+
+impl BackupScope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::DatabaseOnly => "database-only",
+            Self::DataDir => "data-dir",
+        }
+    }
+}
+
+/// Service role that owns a pre-upgrade snapshot and its recovery transaction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BackupRole {
+    Server,
+    Worker,
+    Desktop,
+}
+
+impl BackupRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Server => "server",
+            Self::Worker => "worker",
+            Self::Desktop => "desktop",
+        }
+    }
 }
 
 /// Shared pre-upgrade manifest stored at `<root>/backups/<label>/manifest.json`.
@@ -367,6 +412,10 @@ pub struct BackupManifest {
     /// file-mode and folder-mode upgrades never reuse each other's snapshots.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<BackupScope>,
+    /// Service role that owns this snapshot (`server`, `worker`, or `desktop`). Recorded on every
+    /// new snapshot so restore binaries refuse snapshots owned by another role.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<BackupRole>,
 }
 
 /// Result of read-only preflight inspection of `<root>/backups/<label>`.
@@ -1409,27 +1458,41 @@ fn create_pre_upgrade_backup_inner(
                 spec.label, spec.label
             )));
         }
+        // Round 6 + Round 9 (Major, pre_upgrade.rs:1417 + Arch Minor): When retrying a partial
+        // upgrade after the target schema version already committed (e.g. schema 23 committed,
+        // credential conversion failed, so live DB is at `>= min_ver` with pending plaintext),
+        // keep the original verified pre-upgrade (`< min_ver`) snapshot under `spec.label`
+        // instead of archiving it and replacing `pre-4.0.0` with a v23 intermediate state.
+        // If the retry switches scope (`database-only` <-> `data-dir`), refuse fail-closed and
+        // direct the operator to retry in the original mode or restore `spec.label` first, so
+        // `pre-4.0.0` always stays the original pre-23 rollback point.
+        let is_pre_upgrade_conversion_retry =
+            matches!(
+                (
+                    spec.skip_if_user_version_at_least,
+                    source_user_version,
+                    existing_manifest.source_user_version,
+                ),
+                (Some(min_ver), Some(live_ver), Some(snap_ver))
+                    if live_ver >= min_ver && snap_ver < min_ver
+            ) && snapshot_protects_live_db(spec, &backup_dir, &existing_manifest)?;
+
         // File-mode (`database-only`) and folder-mode (`data-dir`) snapshots must not substitute
-        // for each other in either direction. Archive the existing snapshot under `<label>-<n>`
-        // so the original recovery point is preserved and take a fresh snapshot matching the
-        // requested scope.
+        // for each other in either direction. For databases not yet upgraded, archive the
+        // existing snapshot under `<label>-<n>` and take a fresh snapshot matching the requested
+        // scope.
         if !manifest_matches_scope(spec, &existing_manifest) {
+            if is_pre_upgrade_conversion_retry {
+                return Err(PreUpgradeError::CorruptBackup(format!(
+                    "cannot switch backup scope to '{}' while retrying a partial upgrade: existing backups/{} holds the verified pre-upgrade (schema v{}) rollback snapshot; retry in the original upgrade mode or restore '{}' first",
+                    spec.scope().as_str(),
+                    spec.label,
+                    existing_manifest.source_user_version.unwrap_or_default(),
+                    spec.label
+                )));
+            }
             archive_stale = true;
-        } else if let (Some(min_ver), Some(live_ver), Some(snap_ver)) = (
-            spec.skip_if_user_version_at_least,
-            source_user_version,
-            existing_manifest.source_user_version,
-        ) && live_ver >= min_ver
-            && snap_ver < min_ver
-            && snapshot_protects_live_db(spec, &backup_dir, &existing_manifest)?
-        {
-            // Round 6 (Arch Minor a): When retrying a failed upgrade after the target schema
-            // version already committed (e.g. schema 23 committed, credential conversion failed,
-            // so live DB is at `>= min_ver` with pending plaintext), keep the original verified
-            // pre-upgrade (`< min_ver`) snapshot under `spec.label` instead of archiving it and
-            // replacing `pre-4.0.0` with the schema-23 intermediate state.
-            // Require the older snapshot to actually protect the selected database (not a
-            // table-free v0 snapshot left by an interrupted first start).
+        } else if is_pre_upgrade_conversion_retry {
             return Ok(BackupOutcome::AlreadyExists);
         } else if source_db_present
             && !live_db_matches_snapshot(spec, &backup_dir, &existing_manifest)?
@@ -1452,9 +1515,10 @@ fn create_pre_upgrade_backup_inner(
         }
     }
 
-    // Preflight free-space check before writing anything (§5.1 item 2).
+    // Preflight free-space check on the filesystem where the backup will be written (§5.1 item 2).
     let required = estimate_backup_bytes(spec)?;
-    check_free_space(&spec.root, required, available_space_override)?;
+    let space_probe = free_space_probe_path(&backup_dir, &backups_root, &spec.root);
+    check_free_space(space_probe, required, available_space_override)?;
 
     if archive_stale {
         archive_stale_backup(&backups_root, &backup_dir, &spec.label)?;
@@ -1552,6 +1616,7 @@ fn create_pre_upgrade_backup_inner(
         source_user_version,
         source_db_sha256,
         scope: Some(spec.scope()),
+        role: spec.role,
     };
     write_manifest(&backup_dir, &manifest)?;
     // Only once the fresh snapshot is published: a crash before this archives it once more.
@@ -1932,6 +1997,78 @@ struct RestoreInProgressMarker {
     /// the first attempt already wrote (such as `.fernet_key`) would stay behind unreported.
     #[serde(default)]
     kept_live: Vec<String>,
+    /// Service role bound to this recovery transaction so another binary cannot resume or clear
+    /// an interrupted restore under different protections.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    role: Option<BackupRole>,
+}
+
+/// Nearest existing directory where the backup will be written (`backup_dir`, then
+/// `backups_root`, then `root`), so a separate mount at `/data/backups` is probed rather than
+/// `/data`.
+fn free_space_probe_path<'a>(
+    backup_dir: &'a Path,
+    backups_root: &'a Path,
+    root: &'a Path,
+) -> &'a Path {
+    if backup_dir.exists() {
+        backup_dir
+    } else if backups_root.exists() {
+        backups_root
+    } else {
+        root
+    }
+}
+
+/// Verify that `manifest` belongs to `expected` service role before any restore mutation.
+/// Recorded `manifest.role` is authoritative; legacy manifests without `role` must prove their
+/// role unambiguously from their contents, failing closed otherwise.
+fn verify_manifest_role(
+    manifest: &BackupManifest,
+    expected: BackupRole,
+) -> Result<(), PreUpgradeError> {
+    if let Some(recorded) = manifest.role {
+        if recorded == expected {
+            return Ok(());
+        }
+        return Err(PreUpgradeError::CorruptBackup(format!(
+            "backup '{}' belongs to '{}' and cannot be restored by '{}'; run the matching binary",
+            manifest.name,
+            recorded.as_str(),
+            expected.as_str()
+        )));
+    }
+    let has_server_marker = manifest.source_user_version.is_some()
+        || manifest.files.keys().any(|k| {
+            k.eq_ignore_ascii_case("cashpilot.db") || k.eq_ignore_ascii_case(".fernet_key")
+        });
+    let has_worker_marker = manifest.files.keys().any(|k| {
+        WORKER_IDENTITY_FILENAMES
+            .iter()
+            .any(|w| k.eq_ignore_ascii_case(w))
+            || is_live_docker_record(k)
+    });
+    let inferred = if has_server_marker && !has_worker_marker {
+        Some(BackupRole::Server)
+    } else if has_worker_marker && !has_server_marker && manifest.source_user_version.is_none() {
+        Some(BackupRole::Worker)
+    } else {
+        None
+    };
+    match inferred {
+        Some(role) if role == expected => Ok(()),
+        Some(other) => Err(PreUpgradeError::CorruptBackup(format!(
+            "backup '{}' belongs to '{}' and cannot be restored by '{}'; run the matching binary",
+            manifest.name,
+            other.as_str(),
+            expected.as_str()
+        ))),
+        None => Err(PreUpgradeError::CorruptBackup(format!(
+            "backup '{}' does not record a service role and its role cannot be proven; refusing to restore as '{}'",
+            manifest.name,
+            expected.as_str()
+        ))),
+    }
 }
 
 /// Restore `<root>/backups/<backup_name>` back into `<root>`.
@@ -1939,7 +2076,8 @@ struct RestoreInProgressMarker {
 /// Uses tmp -> fsync -> remove SQLite sidecars -> rename -> fsync dir so a copy failure
 /// never deletes the live WAL or corrupts live files (M2, M3).
 pub fn restore_backup(root: &Path, backup_name: &str) -> Result<BackupManifest, PreUpgradeError> {
-    restore_backup_inner(root, backup_name, &[], None, &[], false, None).map(|r| r.manifest)
+    restore_backup_inner(root, backup_name, &[], None, &[], false, true, None, None)
+        .map(|r| r.manifest)
 }
 
 /// Restore like [`restore_backup`], but leave each manifest file named in `keep_live` (and
@@ -1949,7 +2087,17 @@ pub fn restore_backup_keeping_live(
     backup_name: &str,
     keep_live: &[&str],
 ) -> Result<RestoreReport, PreUpgradeError> {
-    restore_backup_inner(root, backup_name, keep_live, None, &[], false, None)
+    restore_backup_inner(
+        root,
+        backup_name,
+        keep_live,
+        None,
+        &[],
+        false,
+        true,
+        None,
+        None,
+    )
 }
 
 /// Restore like [`restore_backup_keeping_live`], and also leave live any manifest file for which
@@ -1971,14 +2119,42 @@ where
         Some(&keep_if),
         &[],
         false,
+        true,
+        None,
         None,
     )
 }
 
-/// Restore a worker backup like [`restore_backup`]. It also removes live worker identity files
-/// (`.worker_key`, `.worker_id`, `.node-accounts.db` and its SQLite sidecars) that the snapshot
-/// does not hold, while keeping live Docker state records untouched. It marks the snapshot as
-/// restored so the worker's next start takes a fresh snapshot instead of trusting this one.
+/// Restore a server backup like [`restore_backup_keeping_live_where`], binding both the verified
+/// backup manifest and the `.restore-in-progress` recovery transaction to [`BackupRole::Server`].
+/// Refuses worker snapshots and manifests whose server role cannot be proven.
+pub fn restore_server_backup_keeping_live_where<F>(
+    root: &Path,
+    backup_name: &str,
+    keep_live: &[&str],
+    keep_if: F,
+) -> Result<RestoreReport, PreUpgradeError>
+where
+    F: Fn(&str, &Path) -> bool,
+{
+    restore_backup_inner(
+        root,
+        backup_name,
+        keep_live,
+        Some(&keep_if),
+        &[],
+        false,
+        true,
+        Some(BackupRole::Server),
+        None,
+    )
+}
+
+/// Restore a worker backup like [`restore_backup`]. It binds the verified snapshot and recovery
+/// transaction to [`BackupRole::Worker`], accepts verified empty fresh-install worker snapshots,
+/// removes live worker identity files (`.worker_key`, `.worker_id`, `.node-accounts.db` and its
+/// SQLite sidecars) that the snapshot does not hold, keeps live Docker state records untouched,
+/// and marks the snapshot as restored so the worker's next start takes a fresh snapshot.
 pub fn restore_worker_backup(
     root: &Path,
     backup_name: &str,
@@ -1990,6 +2166,8 @@ pub fn restore_worker_backup(
         None,
         WORKER_IDENTITY_FILENAMES,
         true,
+        false,
+        Some(BackupRole::Worker),
         None,
     )
 }
@@ -2027,11 +2205,13 @@ pub fn restore_backup_with_fault(
     backup_name: &str,
     fault: Option<BackupFault>,
 ) -> Result<BackupManifest, PreUpgradeError> {
-    restore_backup_inner(root, backup_name, &[], None, &[], false, fault).map(|r| r.manifest)
+    restore_backup_inner(root, backup_name, &[], None, &[], false, true, None, fault)
+        .map(|r| r.manifest)
 }
 
 type KeepLivePredicate<'a> = &'a dyn Fn(&str, &Path) -> bool;
 
+#[allow(clippy::too_many_arguments)]
 fn restore_backup_inner(
     root: &Path,
     backup_name: &str,
@@ -2039,6 +2219,8 @@ fn restore_backup_inner(
     keep_if: Option<KeepLivePredicate<'_>>,
     remove_omitted: &[&str],
     stamp_restored: bool,
+    require_non_empty: bool,
+    expected_role: Option<BackupRole>,
     #[cfg(feature = "fault-injection")] fault: Option<BackupFault>,
     #[cfg(not(feature = "fault-injection"))] _fault: Option<()>,
 ) -> Result<RestoreReport, PreUpgradeError> {
@@ -2050,7 +2232,10 @@ fn restore_backup_inner(
 
     // Verify EVERY manifest path, symlink safety, sqlite_files metadata, and SHA-256
     // BEFORE modifying anything in root.
-    let manifest = verify_backup_readonly(root, backup_name, true)?;
+    let manifest = verify_backup_readonly(root, backup_name, require_non_empty)?;
+    if let Some(role) = expected_role {
+        verify_manifest_role(&manifest, role)?;
+    }
     let backup_dir = root.join("backups").join(backup_name);
     let manifest_path = backup_dir.join(MANIFEST_FILENAME);
     let (manifest_sha256, _) = sha256_file(&manifest_path)?;
@@ -2104,6 +2289,7 @@ fn restore_backup_inner(
                 m.backup_name == backup_name
                     && m.manifest_sha256 == manifest_sha256
                     && m.kept_live == kept_live
+                    && m.role == expected_role
             });
             if !matches {
                 return Err(PreUpgradeError::RestoreInProgress(marker_path));
@@ -2232,11 +2418,12 @@ fn restore_backup_inner(
         }
     }
 
-    // N3 + A10: Write a synced `.restore-in-progress` marker bound to `(backup_name, manifest_sha256)`.
+    // N3 + A10: Write a synced `.restore-in-progress` marker bound to `(backup_name, manifest_sha256, role)`.
     let marker_payload = serde_json::to_vec(&RestoreInProgressMarker {
         backup_name: backup_name.to_owned(),
         manifest_sha256,
         kept_live: kept_live.clone(),
+        role: expected_role,
     })?;
     atomic_write_synced(&marker_path, &marker_payload, 0o600)?;
     // From here the live data may differ from what ran before, so the worker's next start takes
@@ -2647,14 +2834,69 @@ fn collect_folder(
     Ok(())
 }
 
+/// Maximum time `sqlite_backup_file_synced` waits on `SQLITE_BUSY` / `SQLITE_LOCKED`
+/// contention before failing closed without publishing a manifest (bounds startup wait while
+/// holding `.migrate.lock`).
+const SQLITE_BACKUP_CONTENTION_TIMEOUT: Duration = Duration::from_secs(5);
+
 fn sqlite_backup_file_synced(src: &Path, dest: &Path) -> Result<(), PreUpgradeError> {
+    sqlite_backup_file_synced_with_timeout(src, dest, SQLITE_BACKUP_CONTENTION_TIMEOUT)
+}
+
+fn sqlite_backup_file_synced_with_timeout(
+    src: &Path,
+    dest: &Path,
+    contention_timeout: Duration,
+) -> Result<(), PreUpgradeError> {
     // N6: Open source READ_WRITE so any 3.x hot rollback journal rolls back cleanly before backup.
     let reader = Connection::open_with_flags(src, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-    reader.busy_timeout(Duration::from_secs(5))?;
+    // Cap SQLite's internal busy wait so the outer contention deadline is enforced promptly.
+    reader.busy_timeout(contention_timeout.min(Duration::from_millis(250)))?;
     let mut writer = Connection::open(dest)?;
     {
         let backup = Backup::new(&reader, &mut writer)?;
-        backup.run_to_completion(100, Duration::from_millis(10), None)?;
+        let mut contention_since: Option<Instant> = None;
+        loop {
+            match backup.step(100) {
+                Ok(StepResult::Done) => break,
+                Ok(StepResult::More) => {
+                    contention_since = None;
+                }
+                Ok(StepResult::Busy) | Ok(StepResult::Locked) => {
+                    let start = *contention_since.get_or_insert_with(Instant::now);
+                    if start.elapsed() >= contention_timeout {
+                        return Err(PreUpgradeError::Sqlite(rusqlite::Error::SqliteFailure(
+                            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+                            Some(format!(
+                                "SQLite backup timed out after {}ms waiting for database lock",
+                                contention_timeout.as_millis()
+                            )),
+                        )));
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(rusqlite::Error::SqliteFailure(err, msg))
+                    if matches!(
+                        err.code,
+                        rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                    ) =>
+                {
+                    let start = *contention_since.get_or_insert_with(Instant::now);
+                    if start.elapsed() >= contention_timeout {
+                        return Err(PreUpgradeError::Sqlite(rusqlite::Error::SqliteFailure(
+                            err, msg,
+                        )));
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(err) => return Err(PreUpgradeError::Sqlite(err)),
+                Ok(other) => {
+                    return Err(PreUpgradeError::CorruptBackup(format!(
+                        "unexpected SQLite backup step result: {other:?}"
+                    )));
+                }
+            }
+        }
     }
     // F2: Switch the snapshot copy to DELETE journal mode BEFORE closing and hashing so
     // header bytes 18-19 are 01 01 (never WAL-flagged), read-only opens never create
@@ -2853,6 +3095,7 @@ mod tests {
             skip_if_user_version_at_least: None,
             allow_target_version_backup: false,
             source_app_version: Some("2.3.0".to_owned()),
+            role: Some(BackupRole::Desktop),
         };
 
         // 1. Read-only preflight before stopping writers: Missing, writes nothing.
@@ -2940,6 +3183,7 @@ mod tests {
             source_user_version: None,
             source_db_sha256: None,
             scope: None,
+            role: None,
         };
         validate_manifest(&manifest, PRE_4_0_BACKUP_NAME)
             .expect("Notes.txt and notes.txt must be accepted by validate_manifest");
@@ -3062,6 +3306,7 @@ mod tests {
             source_user_version: None,
             source_db_sha256: None,
             scope: None,
+            role: None,
         };
         write_manifest(&server_backup, &empty).unwrap();
 
@@ -3148,6 +3393,7 @@ mod tests {
             source_user_version: Some(22),
             source_db_sha256: None,
             scope: None,
+            role: None,
         };
         let err = validate_manifest(&manifest, PRE_4_0_BACKUP_NAME).unwrap_err();
         assert!(
@@ -3172,6 +3418,7 @@ mod tests {
             source_user_version: None,
             source_db_sha256: None,
             scope: None,
+            role: None,
         };
         let err = validate_manifest(&manifest, PRE_4_0_BACKUP_NAME).unwrap_err();
         assert!(
@@ -3484,6 +3731,7 @@ mod tests {
             source_user_version: None,
             source_db_sha256: None,
             scope: None,
+            role: None,
         };
         write_manifest(&backup_dir, &manifest).unwrap();
         let live_tmp = dir.path().join("a.txt.restore.tmp");
@@ -3750,6 +3998,7 @@ mod tests {
             source_user_version: None,
             source_db_sha256: None,
             scope: None,
+            role: None,
         }
     }
 
@@ -3911,6 +4160,7 @@ mod tests {
             backup_name: PRE_4_0_BACKUP_NAME.to_owned(),
             manifest_sha256,
             kept_live: Vec::new(),
+            role: None,
         };
         let marker_path = root.join(RESTORE_IN_PROGRESS_FILENAME);
         fs::write(&marker_path, serde_json::to_vec(&marker).unwrap()).unwrap();
@@ -4865,5 +5115,394 @@ mod tests {
                 "scope-less worker manifest with non-DB files must still be reused"
             );
         }
+    }
+
+    /// Round 9 (Major, pre_upgrade.rs:68): `.routed` and `.isolation_on` are live Docker state
+    /// records. When present in the snapshot and later modified or removed live, worker restore
+    /// must preserve the live state instead of overwriting or recreating them.
+    #[test]
+    fn r9_worker_restore_preserves_live_routed_and_isolation_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join(".worker_id"), b"snap-worker").unwrap();
+        fs::write(root.join(".routed"), b"old-route\n").unwrap();
+        fs::write(root.join(".isolation_on"), b"1\n").unwrap();
+        {
+            let lock = MigrateLock::try_acquire(root).unwrap();
+            create_pre_upgrade_backup(&BackupSpec::worker(root, PRE_4_0_BACKUP_NAME), &lock)
+                .unwrap();
+        }
+        // Mutate .routed and remove .isolation_on after the snapshot.
+        fs::write(root.join(".worker_id"), b"new-worker").unwrap();
+        fs::write(root.join(".routed"), b"live-route\n").unwrap();
+        fs::remove_file(root.join(".isolation_on")).unwrap();
+
+        let report = restore_worker_backup(root, PRE_4_0_BACKUP_NAME).unwrap();
+        assert_eq!(fs::read(root.join(".worker_id")).unwrap(), b"snap-worker");
+        assert_eq!(
+            fs::read(root.join(".routed")).unwrap(),
+            b"live-route\n",
+            "live .routed must not be overwritten by snapshot copy"
+        );
+        assert!(
+            !root.join(".isolation_on").exists(),
+            "removed .isolation_on must not be recreated from snapshot"
+        );
+        assert!(report.kept_live.iter().any(|k| k == ".routed"));
+        assert!(report.kept_live.iter().any(|k| k == ".isolation_on"));
+    }
+
+    /// Round 9 (Major, pre_upgrade.rs:1417 + Arch Minor): switching backup scope during a
+    /// conversion retry after schema 23 committed must refuse rather than archiving the v22
+    /// `pre-4.0.0` rollback point and replacing it with a v23 intermediate snapshot.
+    #[test]
+    fn r9_conversion_retry_scope_switch_keeps_pre23_rollback_point() {
+        // Direction 1: directory-mode v22 snapshot, schema 23 commits, retry in database-only mode.
+        let dir1 = tempfile::tempdir().unwrap();
+        let db1 = dir1.path().join("cashpilot.db");
+        {
+            let conn = Connection::open(&db1).unwrap();
+            conn.execute_batch("CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT);")
+                .unwrap();
+            conn.pragma_update(None, "user_version", 22).unwrap();
+        }
+        fs::write(dir1.path().join(".fernet_key"), b"key-bytes").unwrap();
+        {
+            let lock = MigrateLock::try_acquire(dir1.path()).unwrap();
+            let dir_spec = BackupSpec::server(dir1.path(), PRE_4_0_BACKUP_NAME);
+            assert!(matches!(
+                create_pre_upgrade_backup(&dir_spec, &lock).unwrap(),
+                BackupOutcome::Created { .. }
+            ));
+            // Simulate schema 23 committing while plaintext conversion has not finished.
+            let conn = Connection::open(&db1).unwrap();
+            conn.pragma_update(None, "user_version", 23).unwrap();
+            drop(conn);
+
+            let mut file_spec =
+                BackupSpec::database_only(dir1.path(), "cashpilot.db", PRE_4_0_BACKUP_NAME);
+            file_spec.allow_target_version_backup = true;
+            let err = create_pre_upgrade_backup(&file_spec, &lock)
+                .expect_err("scope switch on v23 conversion retry must refuse");
+            assert!(
+                matches!(err, PreUpgradeError::CorruptBackup(_)),
+                "unexpected error: {err:?}"
+            );
+        }
+        let m1 = read_manifest(
+            &dir1.path().join("backups").join(PRE_4_0_BACKUP_NAME),
+            PRE_4_0_BACKUP_NAME,
+        )
+        .unwrap();
+        assert_eq!(m1.source_user_version, Some(22));
+        assert_eq!(m1.scope, Some(BackupScope::DataDir));
+        assert!(
+            !dir1
+                .path()
+                .join("backups")
+                .join(format!("{PRE_4_0_BACKUP_NAME}-1"))
+                .exists(),
+            "original pre-23 snapshot must not be archived away"
+        );
+
+        // Direction 2: database-only v22 snapshot, schema 23 commits, retry in directory mode.
+        let dir2 = tempfile::tempdir().unwrap();
+        let db2 = dir2.path().join("cashpilot.db");
+        {
+            let conn = Connection::open(&db2).unwrap();
+            conn.execute_batch("CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT);")
+                .unwrap();
+            conn.pragma_update(None, "user_version", 22).unwrap();
+        }
+        {
+            let lock = MigrateLock::try_acquire(dir2.path()).unwrap();
+            let file_spec =
+                BackupSpec::database_only(dir2.path(), "cashpilot.db", PRE_4_0_BACKUP_NAME);
+            assert!(matches!(
+                create_pre_upgrade_backup(&file_spec, &lock).unwrap(),
+                BackupOutcome::Created { .. }
+            ));
+            let conn = Connection::open(&db2).unwrap();
+            conn.pragma_update(None, "user_version", 23).unwrap();
+            drop(conn);
+
+            let mut dir_spec = BackupSpec::server(dir2.path(), PRE_4_0_BACKUP_NAME);
+            dir_spec.allow_target_version_backup = true;
+            let err = create_pre_upgrade_backup(&dir_spec, &lock)
+                .expect_err("scope switch from database-only to data-dir on v23 retry must refuse");
+            assert!(
+                matches!(err, PreUpgradeError::CorruptBackup(_)),
+                "unexpected error: {err:?}"
+            );
+        }
+        let m2 = read_manifest(
+            &dir2.path().join("backups").join(PRE_4_0_BACKUP_NAME),
+            PRE_4_0_BACKUP_NAME,
+        )
+        .unwrap();
+        assert_eq!(m2.source_user_version, Some(22));
+        assert_eq!(m2.scope, Some(BackupScope::DatabaseOnly));
+        assert!(
+            !dir2
+                .path()
+                .join("backups")
+                .join(format!("{PRE_4_0_BACKUP_NAME}-1"))
+                .exists(),
+            "original pre-23 database-only snapshot must not be archived away"
+        );
+    }
+
+    /// Round 9 (Minor, pre_upgrade.rs:2053): worker restore must accept a verified empty
+    /// fresh-install snapshot and remove worker identity files (and SQLite sidecars) created
+    /// after that snapshot.
+    #[test]
+    fn r9_worker_restore_applies_verified_empty_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        {
+            let lock = MigrateLock::try_acquire(root).unwrap();
+            let outcome =
+                create_pre_upgrade_backup(&BackupSpec::worker(root, PRE_4_0_BACKUP_NAME), &lock)
+                    .unwrap();
+            assert!(matches!(
+                outcome,
+                BackupOutcome::Created {
+                    files_backed_up: 0,
+                    ..
+                }
+            ));
+        }
+        // Worker creates identity files and .node-accounts.db after the empty snapshot.
+        fs::write(root.join(".worker_key"), b"key").unwrap();
+        fs::write(root.join(".worker_id"), b"wid").unwrap();
+        {
+            let conn = Connection::open(root.join(".node-accounts.db")).unwrap();
+            let _: String = conn
+                .query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))
+                .unwrap();
+            conn.execute_batch(
+                "CREATE TABLE accounts (id TEXT); INSERT INTO accounts VALUES ('a');",
+            )
+            .unwrap();
+        }
+        let report = restore_worker_backup(root, PRE_4_0_BACKUP_NAME).unwrap();
+        assert!(report.manifest.files.is_empty());
+        assert!(!root.join(".worker_key").exists());
+        assert!(!root.join(".worker_id").exists());
+        assert!(!root.join(".node-accounts.db").exists());
+        assert!(!root.join(".node-accounts.db-wal").exists());
+        assert!(!root.join(".node-accounts.db-shm").exists());
+        assert!(root.join("backups").join(RESTORED_STAMP_FILENAME).is_file());
+    }
+
+    /// Round 9 (Arch Major): `restore_worker_backup` must refuse a server snapshot so pointing
+    /// the worker binary at a server data directory can never restore `.fernet_key` beside the DB.
+    #[test]
+    fn r9_worker_restore_refuses_server_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let db = root.join("cashpilot.db");
+        {
+            let conn = Connection::open(&db).unwrap();
+            conn.execute_batch("CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT);")
+                .unwrap();
+            conn.pragma_update(None, "user_version", 22).unwrap();
+        }
+        fs::write(root.join(".fernet_key"), b"secret-key-bytes").unwrap();
+        {
+            let lock = MigrateLock::try_acquire(root).unwrap();
+            create_pre_upgrade_backup(&BackupSpec::server(root, PRE_4_0_BACKUP_NAME), &lock)
+                .unwrap();
+        }
+        // Operator removed .fernet_key under external-key policy.
+        fs::remove_file(root.join(".fernet_key")).unwrap();
+
+        let err = restore_worker_backup(root, PRE_4_0_BACKUP_NAME)
+            .expect_err("worker restore must refuse a server snapshot");
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(_)),
+            "unexpected error: {err:?}"
+        );
+        assert!(
+            !root.join(".fernet_key").exists(),
+            "refused restore must not write .fernet_key back"
+        );
+    }
+
+    /// Round 9 (Arch Major): `restore_server_backup_keeping_live_where` must refuse a worker
+    /// snapshot, refuse a legacy manifest whose service role cannot be proven, and bind
+    /// `.restore-in-progress` to the role so the other binary cannot resume it.
+    #[test]
+    fn r9_server_restore_refuses_worker_and_unproven_snapshots() {
+        // 1. Worker snapshot refused by server restore.
+        let wdir = tempfile::tempdir().unwrap();
+        fs::write(wdir.path().join(".worker_key"), b"wkey").unwrap();
+        {
+            let lock = MigrateLock::try_acquire(wdir.path()).unwrap();
+            create_pre_upgrade_backup(&BackupSpec::worker(wdir.path(), PRE_4_0_BACKUP_NAME), &lock)
+                .unwrap();
+        }
+        let err = restore_server_backup_keeping_live_where(
+            wdir.path(),
+            PRE_4_0_BACKUP_NAME,
+            &[],
+            |_, _| false,
+        )
+        .expect_err("server restore must refuse a worker snapshot");
+        assert!(matches!(err, PreUpgradeError::CorruptBackup(_)));
+
+        // 2. Legacy role-less manifest with only an ambiguous file refused by both roles.
+        let adir = tempfile::tempdir().unwrap();
+        let bdir = adir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
+        fs::create_dir_all(&bdir).unwrap();
+        fs::write(bdir.join("note.txt"), b"ambiguous").unwrap();
+        let (sha, _) = sha256_file(&bdir.join("note.txt")).unwrap();
+        let mut files = BTreeMap::new();
+        files.insert("note.txt".to_owned(), sha);
+        let legacy = BackupManifest {
+            version: BACKUP_MANIFEST_VERSION,
+            name: PRE_4_0_BACKUP_NAME.to_owned(),
+            source_app_version: None,
+            files,
+            sqlite_files: Vec::new(),
+            source_db_present: false,
+            source_user_version: None,
+            source_db_sha256: None,
+            scope: None,
+            role: None,
+        };
+        write_manifest(&bdir, &legacy).unwrap();
+        assert!(matches!(
+            restore_server_backup_keeping_live_where(
+                adir.path(),
+                PRE_4_0_BACKUP_NAME,
+                &[],
+                |_, _| false
+            ),
+            Err(PreUpgradeError::CorruptBackup(_))
+        ));
+        assert!(matches!(
+            restore_worker_backup(adir.path(), PRE_4_0_BACKUP_NAME),
+            Err(PreUpgradeError::CorruptBackup(_))
+        ));
+
+        // 3. `.restore-in-progress` written by server role cannot be resumed by worker role.
+        let mdir = tempfile::tempdir().unwrap();
+        fs::write(mdir.path().join(".worker_key"), b"wkey").unwrap();
+        {
+            let lock = MigrateLock::try_acquire(mdir.path()).unwrap();
+            create_pre_upgrade_backup(&BackupSpec::worker(mdir.path(), PRE_4_0_BACKUP_NAME), &lock)
+                .unwrap();
+        }
+        let manifest_path = mdir
+            .path()
+            .join("backups")
+            .join(PRE_4_0_BACKUP_NAME)
+            .join(MANIFEST_FILENAME);
+        let (manifest_sha256, _) = sha256_file(&manifest_path).unwrap();
+        let wrong_role_marker = serde_json::to_vec(&RestoreInProgressMarker {
+            backup_name: PRE_4_0_BACKUP_NAME.to_owned(),
+            manifest_sha256,
+            kept_live: Vec::new(),
+            role: Some(BackupRole::Server),
+        })
+        .unwrap();
+        fs::write(
+            mdir.path().join(RESTORE_IN_PROGRESS_FILENAME),
+            wrong_role_marker,
+        )
+        .unwrap();
+        assert!(matches!(
+            restore_worker_backup(mdir.path(), PRE_4_0_BACKUP_NAME),
+            Err(PreUpgradeError::RestoreInProgress(_))
+        ));
+    }
+
+    /// Round 9 (Minor, pre_upgrade.rs:1457): free-space preflight probes the existing backup
+    /// directory or `backups/` parent when present, falling back to `spec.root` only when
+    /// neither exists yet.
+    #[test]
+    fn r9_free_space_probes_existing_backup_ancestor() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let backups_root = root.join("backups");
+        let backup_dir = backups_root.join(PRE_4_0_BACKUP_NAME);
+
+        // Neither exists -> falls back to root.
+        assert_eq!(
+            free_space_probe_path(&backup_dir, &backups_root, root),
+            root
+        );
+
+        // `backups/` exists (e.g. separate mount) -> probes `backups/`.
+        fs::create_dir_all(&backups_root).unwrap();
+        assert_eq!(
+            free_space_probe_path(&backup_dir, &backups_root, root),
+            backups_root.as_path()
+        );
+
+        // `backups/pre-4.0.0/` exists -> probes `backup_dir`.
+        fs::create_dir_all(&backup_dir).unwrap();
+        assert_eq!(
+            free_space_probe_path(&backup_dir, &backups_root, root),
+            backup_dir.as_path()
+        );
+    }
+
+    /// Round 9 (Major, pre_upgrade.rs:2657): SQLite backup bounds `Busy`/`Locked` retries with a
+    /// deadline instead of looping forever while holding `.migrate.lock`, and still succeeds when
+    /// a transient exclusive lock releases before the deadline.
+    #[test]
+    fn r9_sqlite_backup_bounds_contention_retries() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("secondary.db");
+        {
+            let conn = Connection::open(&src).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE t (id INTEGER PRIMARY KEY); INSERT INTO t VALUES (1);",
+            )
+            .unwrap();
+        }
+
+        // 1. Exclusive lock held past the deadline -> returns Sqlite busy error promptly.
+        let locker = Connection::open(&src).unwrap();
+        locker.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let dest_fail = dir.path().join("dest_fail.db");
+        let started = Instant::now();
+        let err =
+            sqlite_backup_file_synced_with_timeout(&src, &dest_fail, Duration::from_millis(120))
+                .expect_err("persistent exclusive lock must time out");
+        assert!(
+            matches!(err, PreUpgradeError::Sqlite(_)),
+            "unexpected error: {err:?}"
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "bounded retry must not hang: elapsed {:?}",
+            started.elapsed()
+        );
+        locker.execute_batch("ROLLBACK").unwrap();
+        drop(locker);
+
+        // 2. Transient exclusive lock released before the deadline -> backup finishes cleanly.
+        let src_clone = src.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let conn = Connection::open(&src_clone).unwrap();
+            conn.execute_batch("BEGIN EXCLUSIVE").unwrap();
+            tx.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(80));
+            conn.execute_batch("ROLLBACK").unwrap();
+        });
+        rx.recv().unwrap();
+        let dest_ok = dir.path().join("dest_ok.db");
+        sqlite_backup_file_synced_with_timeout(&src, &dest_ok, Duration::from_secs(2))
+            .expect("transient lock released before deadline must allow backup to finish");
+        handle.join().unwrap();
+        let verify = Connection::open(&dest_ok).unwrap();
+        let count: i64 = verify
+            .query_row("SELECT count(*) FROM t", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
     }
 }
