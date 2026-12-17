@@ -7180,3 +7180,354 @@ fn r11_launch_agent_folder_settings_are_read_structurally() {
         assert!(try_extract_plist_folder_env(&bad).is_err(), "{bad}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// Round 12
+// ---------------------------------------------------------------------------
+
+/// A registrar whose account-wide registration lock is a real file lock, and which
+/// records, at every fence and rewrite, whether that lock was held by someone else.
+struct LockingRegistrar {
+    inner: FakeRegistrar,
+    lock_path: PathBuf,
+    held_at_change: AtomicUsize,
+    free_at_change: AtomicUsize,
+}
+
+impl LockingRegistrar {
+    fn new(inner: FakeRegistrar, lock_path: PathBuf) -> Self {
+        Self {
+            inner,
+            lock_path,
+            held_at_change: AtomicUsize::new(0),
+            free_at_change: AtomicUsize::new(0),
+        }
+    }
+
+    fn note_lock(&self) {
+        use cashpilot_desktop_runtime::helper::try_lock_registration_at;
+        match try_lock_registration_at(&self.lock_path).unwrap() {
+            Some(_) => self.free_at_change.fetch_add(1, Ordering::SeqCst),
+            None => self.held_at_change.fetch_add(1, Ordering::SeqCst),
+        };
+    }
+}
+
+impl HelperRegistrar for LockingRegistrar {
+    fn registered_exe(&self) -> Result<Option<String>, String> {
+        self.inner.registered_exe()
+    }
+    fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
+        self.inner.registered_args_match(args)
+    }
+    fn registered_env_data_dir(&self) -> Result<Option<String>, String> {
+        self.inner.registered_env_data_dir()
+    }
+    fn registered_helper_env(&self) -> Result<Option<BTreeMap<String, String>>, String> {
+        self.inner.registered_helper_env()
+    }
+    fn try_lock_registration(
+        &self,
+    ) -> Result<Option<cashpilot_desktop_runtime::helper::RegistrationLock>, String> {
+        cashpilot_desktop_runtime::helper::try_lock_registration_at(&self.lock_path)
+    }
+    fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<(), String> {
+        self.note_lock();
+        self.inner.fence_unregistered_launch_authority(exec_path)
+    }
+    fn fence_launch_authority(
+        &self,
+        exec_path: &str,
+        args: &[String],
+    ) -> Result<RewriteResult, String> {
+        self.note_lock();
+        self.inner.fence_launch_authority(exec_path, args)
+    }
+    fn rewrite_in_place(
+        &self,
+        exec_path: &str,
+        args: &[String],
+        force_reload: bool,
+    ) -> Result<RewriteResult, String> {
+        self.note_lock();
+        self.inner.rewrite_in_place(exec_path, args, force_reload)
+    }
+}
+
+/// R12 item 1: the account-wide registration lock is held from the ownership decision
+/// through the fence and the Step 8 rewrite, so a sibling folder's takeover cannot
+/// replace the registration in between. While another process holds it, a window
+/// refuses and touches nothing.
+#[test]
+fn r12_registration_lock_covers_fence_and_rewrite() {
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let locks = TempDir::new().unwrap();
+    let lock_path = locks.path().join("registration.lock");
+    let home = TempDir::new().unwrap();
+    let app = home
+        .path()
+        .join("Library")
+        .join("Application Support")
+        .join("com.cashpilot.desktop");
+    fs::create_dir_all(&app).unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&app, true, Some(&key));
+    let procs = FakeProcessTable::serving(&app);
+    let inner = FakeRegistrar::with_2x(exe);
+    *inner.helper_env.lock().unwrap() = Some(BTreeMap::from([(
+        "HOME".to_owned(),
+        home.path().to_string_lossy().into_owned(),
+    )]));
+    let reg = LockingRegistrar::new(inner, lock_path.clone());
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let env = BTreeMap::new();
+    let ctx = || {
+        TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            &app,
+            None,
+            &env,
+            4000,
+            Some(1),
+            exe,
+            5000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+    };
+
+    // Another process holds the registration: the window refuses, nothing changes.
+    {
+        let held = cashpilot_desktop_runtime::helper::try_lock_registration_at(&lock_path)
+            .unwrap()
+            .unwrap();
+        let out = takeover::run(&ctx()).unwrap();
+        drop(held);
+        assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+        assert_eq!(out.reason, "lock_timeout");
+        assert_eq!(reg.inner.fences.load(Ordering::SeqCst), 0);
+        assert_eq!(reg.inner.write_count(), 0);
+        assert!(procs.signalled_pids().is_empty());
+    }
+
+    let out = takeover::run(&ctx()).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert_eq!(reg.inner.fences.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        reg.inner.write_count(),
+        1,
+        "Step 8 rewrote the registration"
+    );
+    assert_eq!(
+        reg.free_at_change.load(Ordering::SeqCst),
+        0,
+        "the registration lock was free during a fence or rewrite"
+    );
+    assert!(reg.held_at_change.load(Ordering::SeqCst) >= 2);
+}
+
+/// R12 items 1 and 4: on the Done path, the repair of this folder's registration runs
+/// under the registration lock; an unreadable registration refuses (it is not another
+/// folder's), and the registration and the Done record stay as they were.
+#[test]
+fn r12_done_path_repair_is_locked_and_unknown_refuses() {
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let locks = TempDir::new().unwrap();
+    let lock_path = locks.path().join("registration.lock");
+    let home = TempDir::new().unwrap();
+    let app = home
+        .path()
+        .join("Library")
+        .join("Application Support")
+        .join("com.cashpilot.desktop");
+    fs::create_dir_all(&app).unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&app, true, Some(&key));
+    let procs = FakeProcessTable::serving(&app);
+    let home_env = BTreeMap::from([(
+        "HOME".to_owned(),
+        home.path().to_string_lossy().into_owned(),
+    )]);
+    let inner = FakeRegistrar::with_2x(exe);
+    *inner.helper_env.lock().unwrap() = Some(home_env.clone());
+    let reg = LockingRegistrar::new(inner, lock_path.clone());
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let env = BTreeMap::new();
+    let ctx = || {
+        TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            &app,
+            None,
+            &env,
+            4000,
+            Some(1),
+            exe,
+            5000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+    };
+    let first = takeover::run(&ctx()).unwrap();
+    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
+    let record = read_takeover_record(&app).unwrap();
+
+    // The registration drifted back to an old form of this folder's helper: the Done
+    // path repairs it, under the lock.
+    *reg.inner.current_content.lock().unwrap() = Some(format!("2x:{exe} --daemon"));
+    let writes = reg.inner.write_count();
+    let before = reg.held_at_change.load(Ordering::SeqCst);
+    let out = takeover::run(&ctx()).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert_eq!(
+        reg.inner.write_count(),
+        writes + 1,
+        "the Done path repaired it"
+    );
+    assert_eq!(reg.held_at_change.load(Ordering::SeqCst), before + 1);
+    assert_eq!(reg.free_at_change.load(Ordering::SeqCst), 0);
+
+    // Its environment does not decide a folder: which folder it serves is unknown.
+    // Refuse.
+    *reg.inner.current_content.lock().unwrap() = Some(format!("2x:{exe} --daemon"));
+    *reg.inner.helper_env.lock().unwrap() = Some(BTreeMap::new());
+    let writes = reg.inner.write_count();
+    let out = takeover::run(&ctx()).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "registration_unknown");
+    assert_eq!(reg.inner.write_count(), writes, "nothing was rewritten");
+    assert_eq!(
+        reg.inner.current_content.lock().unwrap().as_deref(),
+        Some(format!("2x:{exe} --daemon").as_str())
+    );
+    assert_eq!(read_takeover_record(&app).unwrap(), record);
+    assert!(procs.signalled_pids().is_empty());
+
+    // The environment reads again and names another folder: unchanged success.
+    let other = TempDir::new().unwrap();
+    *reg.inner.helper_env.lock().unwrap() = Some(BTreeMap::from([(
+        DATA_DIR_ENV.to_owned(),
+        other.path().to_string_lossy().into_owned(),
+    )]));
+    let out = takeover::run(&ctx()).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert_eq!(reg.inner.write_count(), writes);
+}
+
+/// R12 item 1 (uninstall side): which folder the account's registration serves.
+#[test]
+fn r12_registration_binding_names_the_folder_or_unknown() {
+    use cashpilot_desktop_runtime::helper::RegistrationBinding;
+    use cashpilot_desktop_runtime::takeover::registration_binding_for;
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let home = TempDir::new().unwrap();
+    let app = home
+        .path()
+        .join("Library")
+        .join("Application Support")
+        .join("com.cashpilot.desktop");
+    fs::create_dir_all(&app).unwrap();
+    let reg = FakeRegistrar::empty();
+    assert_eq!(
+        registration_binding_for(&reg, TargetOs::MacOs, &app).unwrap(),
+        RegistrationBinding::NotRegistered
+    );
+    let reg = FakeRegistrar::with_2x(exe);
+    assert!(matches!(
+        registration_binding_for(&reg, TargetOs::MacOs, &app).unwrap(),
+        RegistrationBinding::Unknown(_)
+    ));
+    *reg.helper_env.lock().unwrap() = Some(BTreeMap::from([(
+        "HOME".to_owned(),
+        home.path().to_string_lossy().into_owned(),
+    )]));
+    assert_eq!(
+        registration_binding_for(&reg, TargetOs::MacOs, &app).unwrap(),
+        RegistrationBinding::ThisFolder
+    );
+    let other = TempDir::new().unwrap();
+    *reg.helper_env.lock().unwrap() = Some(BTreeMap::from([(
+        DATA_DIR_ENV.to_owned(),
+        other.path().to_string_lossy().into_owned(),
+    )]));
+    assert!(matches!(
+        registration_binding_for(&reg, TargetOs::MacOs, &app).unwrap(),
+        RegistrationBinding::AnotherFolder(_)
+    ));
+    *reg.current_content.lock().unwrap() = Some(format!("2x:{exe} --weird"));
+    assert!(matches!(
+        registration_binding_for(&reg, TargetOs::MacOs, &app).unwrap(),
+        RegistrationBinding::Unknown(_)
+    ));
+    assert!(
+        registration_binding_for(
+            &FakeRegistrar::failing_read("denied"),
+            TargetOs::MacOs,
+            &app
+        )
+        .is_err()
+    );
+}
+
+/// R12 items 3 and 6: a truncated or unknown `launchctl print`, and a malformed
+/// `systemctl --user show-environment` line, are refused, not read around.
+#[test]
+fn r12_supervisor_output_parsers_refuse_truncated_or_unknown_text() {
+    use cashpilot_desktop_runtime::takeover::{
+        parse_launchctl_print_job, parse_systemd_show_environment,
+    };
+    let full = "gui/501/x = {\n\tstate = running\n\tprogram = /a\n\targuments = {\n\t\t/a\n\t\t--daemon\n\t}\n\n\tendpoints = {\n\t\t\"x\" => {\n\t\t\tport = 0\n\t\t}\n\t}\n}\n";
+    assert!(parse_launchctl_print_job(full).is_ok());
+    // The outer job block never closes.
+    let truncated = full.trim_end().strip_suffix('}').unwrap();
+    assert!(parse_launchctl_print_job(truncated).is_err());
+    assert!(parse_launchctl_print_job("gui/501/x = {\n\targuments = {\n\t\t/a\n\t}\n").is_err());
+    // A job line that is not `key = value`, text after the block, a missing header,
+    // or a second arguments block.
+    for bad in [
+        full.replace("\tstate = running\n", "\tstate running\n"),
+        format!("{full}more = 1\n"),
+        full.replacen("gui/501/x = {\n", "", 1),
+        full.replace("\tendpoints", "\targuments = {\n\t\t/b\n\t}\n\tendpoints"),
+    ] {
+        assert!(parse_launchctl_print_job(&bad).is_err(), "{bad}");
+    }
+    assert!(parse_systemd_show_environment("HOME=/home/u\n\nLANG=C\n").is_ok());
+    assert!(parse_systemd_show_environment("HOME=/home/u\nXDG_DATA_HOME\n").is_err());
+}
+
+/// R12 item 7: the macOS fence checks the loaded job's folder whether it runs this
+/// executable or another one, and refuses a job it cannot prove serves this folder.
+#[test]
+fn r12_fence_verifies_a_loaded_job_of_this_executable_too() {
+    use cashpilot_desktop_runtime::helper::loaded_job_fence_needs_bootout;
+    let own = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let print = |prog: &str| {
+        Ok((
+            true,
+            format!(
+                "gui/501/x = {{\n\tprogram = {prog}\n\targuments = {{\n\t\t{prog}\n\t\t--daemon\n\t}}\n}}\n"
+            ),
+            String::new(),
+        ))
+    };
+    let refuse = |_: &str| Err("serves another folder".to_owned());
+    let accept = |_: &str| Ok(());
+    assert!(loaded_job_fence_needs_bootout(print(own), own, &refuse).is_err());
+    assert!(!loaded_job_fence_needs_bootout(print(own), own, &accept).unwrap());
+    assert!(
+        loaded_job_fence_needs_bootout(print("/Applications/Old.app/x"), own, &refuse).is_err()
+    );
+    assert!(
+        loaded_job_fence_needs_bootout(print("/Applications/Old.app/x"), own, &accept).unwrap()
+    );
+    let missing = Ok((false, String::new(), "Could not find service".to_owned()));
+    assert!(!loaded_job_fence_needs_bootout(missing, own, &refuse).unwrap());
+}

@@ -70,6 +70,10 @@ The reference is CashPilot-Desktop at `26eaf87a`, specifically
   There is no machine-wide entry.
 - Uninstall calls the installed executable with `--uninstall-cleanup` to stop
   and remove the helper and clear the `!CashPilotResumeSetup` RunOnce value.
+  The helper task is one per Windows user, so the cleanup removes it only when
+  it is proven to serve the cleaned data folder. `--remove-account-helper`
+  removes it whichever folder it serves. An uninstaller that deletes the
+  executable the task starts needs that flag.
   Default removal keeps earners and data. `/REMOVEEARNERS` adds
   `--remove-earners`. `/DELETEDATA` adds `--delete-data` for settings,
   stored app secrets and data. Either option removes the folder's native

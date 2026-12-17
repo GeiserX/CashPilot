@@ -2,7 +2,9 @@
 //! (§7 #26, M6, Minor 1, Minor 2, matrix rows 26 & 31).
 //!
 //! Mirrors Go `uninstall.go`:
-//! - Always stops & removes the background helper and disarms the Windows RunOnce entry.
+//! - Stops and removes the background helper only when it is proven to serve this data
+//!   folder, or with `--remove-account-helper` (the registration is one per OS account),
+//!   and disarms the Windows RunOnce entry.
 //! - Removes Docker earner containers only with `--remove-all-desktop-containers`, a
 //!   daemon-wide choice: their labels name no data folder, so `--remove-earners` keeps
 //!   them and prints the manual command (unreachable Docker is an error with that
@@ -15,7 +17,7 @@
 //! - Never removes the Secure VM data folder.
 
 use crate::crypto::{NativeRegistryEntry, load_native_registry, write_private_atomic};
-use crate::helper::HelperManager;
+use crate::helper::{HelperManager, RegistrationBinding};
 use crate::keychain::{KeychainBackend, delete_all_keychain_secrets};
 use crate::paths::{ERASE_MARKER_FILE, TargetOs, safe_data_dir, safe_data_dir_for_delete};
 use crate::process_probe::PidLiveness;
@@ -59,6 +61,11 @@ pub struct UninstallOptions {
     /// on the same daemon. `--remove-earners` therefore keeps them; this separate,
     /// daemon-wide choice removes them.
     pub remove_all_desktop_containers: bool,
+    /// Stop and remove the background helper even when it is not proven to serve this
+    /// data folder. The registration is one per OS account; without this choice,
+    /// cleanup leaves a helper that serves another folder, or whose folder it cannot
+    /// read, alone.
+    pub remove_account_helper: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -848,6 +855,60 @@ fn path_is_same_or_ancestor(ancestor: &Path, descendant: &Path) -> bool {
     d.strip_prefix(&a).is_some_and(|rest| rest.starts_with('/'))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum HelperScope {
+    Proceed,
+    AnotherFolder(String),
+    Refuse(String),
+}
+
+/// Decide whether cleanup for `app_dir` may stop and remove the account-wide helper.
+/// Returns the held registration lock with the decision, so the registration cannot
+/// change between this proof and the stop. Fails closed: a lock timeout, a lock error,
+/// an unreadable registration or an unproven folder all refuse.
+fn helper_scope_for_uninstall(
+    app_dir: &Path,
+    helper: &dyn HelperManager,
+    wait: std::time::Duration,
+    account_wide: bool,
+) -> (Option<crate::helper::RegistrationLock>, HelperScope) {
+    let deadline = std::time::Instant::now() + wait;
+    let lock = loop {
+        match helper.try_lock_registration() {
+            Ok(Some(lock)) => break lock,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            Ok(None) => {
+                return (
+                    None,
+                    HelperScope::Refuse(
+                        "another CashPilot process holds the helper registration; run the cleanup again when it finishes".to_owned(),
+                    ),
+                );
+            }
+            Err(e) => {
+                return (
+                    None,
+                    HelperScope::Refuse(format!("cannot lock the helper registration: {e}")),
+                );
+            }
+        }
+    };
+    if account_wide {
+        return (Some(lock), HelperScope::Proceed);
+    }
+    let scope = match helper.registration_binding(app_dir) {
+        Ok(None)
+        | Ok(Some(RegistrationBinding::NotRegistered))
+        | Ok(Some(RegistrationBinding::ThisFolder)) => HelperScope::Proceed,
+        Ok(Some(RegistrationBinding::AnotherFolder(dir))) => HelperScope::AnotherFolder(dir),
+        Ok(Some(RegistrationBinding::Unknown(reason))) => HelperScope::Refuse(reason),
+        Err(e) => HelperScope::Refuse(format!("cannot read the helper registration: {e}")),
+    };
+    (Some(lock), scope)
+}
+
 /// Execute the `--uninstall-cleanup` sequence. Every step runs even if an earlier
 /// step failed; exit code is 1 if any step failed, 0 otherwise.
 pub fn run_uninstall(
@@ -885,70 +946,98 @@ pub fn run_uninstall(
     //    When `stop()` succeeded and the helper is still winding down (e.g. systemd `deactivating`),
     //    poll `status()` up to the remaining `DEFAULT_STOP_TIMEOUT` deadline before deciding.
     let mut helper_shutdown_unconfirmed = false;
-    let deadline = std::time::Instant::now() + crate::helper::DEFAULT_STOP_TIMEOUT;
-    let stop_err = helper
-        .stop_with_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
-        .err();
-    let status_res = loop {
-        let now = std::time::Instant::now();
-        let remaining = deadline.saturating_duration_since(now);
-        match helper.status_with_timeout(remaining) {
-            Ok(st) if !st.running => break Ok(st),
-            Ok(st) => {
-                if stop_err.is_some() || now >= deadline {
-                    break Ok(st);
-                }
-                let sleep_for = crate::helper::DEFAULT_STOP_POLL.min(remaining);
-                if sleep_for.is_zero() {
-                    break Ok(st);
-                }
-                std::thread::sleep(sleep_for);
-            }
-            Err(e) => break Err(e),
-        }
-    };
-    match status_res {
-        Err(err) => {
-            helper_shutdown_unconfirmed = true;
-            if let Some(se) = stop_err {
-                report
-                    .failures
-                    .push(format!("failed to stop background helper: {se}"));
-            }
-            report
-                .failures
-                .push(format!("helper status check failed: {err}"));
-        }
-        Ok(st) if st.running => {
-            helper_shutdown_unconfirmed = true;
-            if let Some(se) = stop_err {
-                report
-                    .failures
-                    .push(format!("failed to stop background helper: {se}"));
-            }
-            report.failures.push(format!(
-                "background helper ({}) is still running after stop; keeping registration",
-                st.label
+    //    The registration is account-wide: a sibling data folder may own it. Hold the
+    //    account-wide registration lock (a takeover cannot swap the registration under
+    //    this check), and stop or remove the helper only when it is proven to serve
+    //    this folder. Another folder's helper is left alone. Unknown is a failure.
+    let (_registration_lock, helper_scope) = helper_scope_for_uninstall(
+        app_dir,
+        helper,
+        hooks.installation_lock_wait(),
+        opts.remove_account_helper,
+    );
+    match &helper_scope {
+        HelperScope::Proceed => {}
+        HelperScope::AnotherFolder(dir) => {
+            report.lines.push(format!(
+                "Kept the background helper: it serves another data folder ({dir}). Pass --remove-account-helper to remove it anyway."
             ));
         }
-        Ok(st) if !st.installed => {
-            report
-                .lines
-                .push("No background helper was registered.".to_owned());
+        HelperScope::Refuse(reason) => {
+            helper_shutdown_unconfirmed = true;
+            report.failures.push(format!(
+                "kept the background helper: cannot prove it serves {}: {reason}. Pass --remove-account-helper to remove it anyway",
+                app_dir.display()
+            ));
         }
-        Ok(st) => match helper.uninstall() {
-            Ok(()) => report
-                .lines
-                .push(format!("Removed background helper ({}).", st.label)),
+    }
+    if matches!(helper_scope, HelperScope::Proceed) {
+        let deadline = std::time::Instant::now() + crate::helper::DEFAULT_STOP_TIMEOUT;
+        let stop_err = helper
+            .stop_with_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            .err();
+        let status_res = loop {
+            let now = std::time::Instant::now();
+            let remaining = deadline.saturating_duration_since(now);
+            match helper.status_with_timeout(remaining) {
+                Ok(st) if !st.running => break Ok(st),
+                Ok(st) => {
+                    if stop_err.is_some() || now >= deadline {
+                        break Ok(st);
+                    }
+                    let sleep_for = crate::helper::DEFAULT_STOP_POLL.min(remaining);
+                    if sleep_for.is_zero() {
+                        break Ok(st);
+                    }
+                    std::thread::sleep(sleep_for);
+                }
+                Err(e) => break Err(e),
+            }
+        };
+        match status_res {
             Err(err) => {
                 helper_shutdown_unconfirmed = true;
+                if let Some(se) = stop_err {
+                    report
+                        .failures
+                        .push(format!("failed to stop background helper: {se}"));
+                }
+                report
+                    .failures
+                    .push(format!("helper status check failed: {err}"));
+            }
+            Ok(st) if st.running => {
+                helper_shutdown_unconfirmed = true;
+                if let Some(se) = stop_err {
+                    report
+                        .failures
+                        .push(format!("failed to stop background helper: {se}"));
+                }
                 report.failures.push(format!(
-                    "failed to remove background helper ({}): {err}",
+                    "background helper ({}) is still running after stop; keeping registration",
                     st.label
                 ));
             }
-        },
+            Ok(st) if !st.installed => {
+                report
+                    .lines
+                    .push("No background helper was registered.".to_owned());
+            }
+            Ok(st) => match helper.uninstall() {
+                Ok(()) => report
+                    .lines
+                    .push(format!("Removed background helper ({}).", st.label)),
+                Err(err) => {
+                    helper_shutdown_unconfirmed = true;
+                    report.failures.push(format!(
+                        "failed to remove background helper ({}): {err}",
+                        st.label
+                    ));
+                }
+            },
+        }
     }
+    drop(_registration_lock);
 
     // 2. Disarm RunOnce value.
     match hooks.disarm_run_once() {

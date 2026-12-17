@@ -285,6 +285,7 @@ fn main() -> ExitCode {
             delete_data,
             delete_shared_keychain,
             remove_all_desktop_containers,
+            remove_account_helper,
             data_dir,
         }) => {
             return run_uninstall_cmd(
@@ -293,6 +294,7 @@ fn main() -> ExitCode {
                     delete_data,
                     delete_shared_keychain,
                     remove_all_desktop_containers,
+                    remove_account_helper,
                 },
                 data_dir.as_deref(),
             );

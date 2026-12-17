@@ -23,7 +23,8 @@ use crate::helper::{
     HELPER_DESCRIPTION, WINDOWS_TASK_NAME, render_windows_task_xml, utf16le_with_bom,
 };
 use crate::helper::{
-    HELPER_RECORD_FILE, helper_args, quote_windows_arg, read_helper_record_strict, xml_unescape,
+    HELPER_RECORD_FILE, RegistrationBinding, RegistrationLock, helper_args, quote_windows_arg,
+    read_helper_record_strict, xml_unescape,
 };
 use crate::keychain::{KeychainBackend, VerifyKeyError, preflight_master_key_full_scan};
 use crate::paths::TargetOs;
@@ -262,6 +263,13 @@ pub trait HelperRegistrar: Send + Sync {
     /// `Ok(None)` is for test doubles that do not model a supervisor.
     fn registered_helper_env(&self) -> Result<Option<BTreeMap<String, String>>, String> {
         Ok(None)
+    }
+
+    /// Try to take the account-wide registration lock
+    /// ([`crate::helper::try_lock_registration_at`]); `Ok(None)` while another process
+    /// holds it. Test doubles that do not model it get an empty guard.
+    fn try_lock_registration(&self) -> Result<Option<RegistrationLock>, String> {
+        Ok(Some(RegistrationLock::unmodelled()))
     }
 
     /// Take the launch authority when no registration is on disk. On macOS launchd can
@@ -892,8 +900,9 @@ fn check_fresh_install_2x_helper_or_daemon(
 /// - `Matches`: stable identifiers match; take the fast path without stopping anything.
 /// - `Changed`: a positive 1.x/2.x signal, `.client_id` mismatch/absence, or rollback
 ///   occurred; re-run preflight and migration.
-/// - `Unknown`: a transient read/stat/open error prevented verification; NEVER act on
-///   `Unknown` (log it, treat as completed, and take the fast path).
+/// - `Unknown`: a read/stat/open error prevented verification; refuse with
+///   `done_unverified` without changing or recording anything, so a later launch checks
+///   again. Only a positive match takes the fast path.
 fn check_done_record_generation(
     ctx: &TakeoverContext<'_>,
     rec: &TakeoverRecord,
@@ -1092,13 +1101,10 @@ fn done_fast_path_decision(ctx: &TakeoverContext<'_>, rec: &TakeoverRecord) -> O
     match check_done_record_generation(ctx, rec) {
         DoneGenerationCheck::Matches => Some(false),
         DoneGenerationCheck::MatchesRefreshGeneration => Some(true),
-        DoneGenerationCheck::Unknown(reason) => {
-            eprintln!(
-                "CashPilotClub Desktop warning: could not verify Done generation ({reason}); treating install as completed"
-            );
-            Some(false)
-        }
-        DoneGenerationCheck::Changed | DoneGenerationCheck::HelperOrDaemonChanged => None,
+        // Unknown goes to the locked path, which refuses without changing anything.
+        DoneGenerationCheck::Unknown(_)
+        | DoneGenerationCheck::Changed
+        | DoneGenerationCheck::HelperOrDaemonChanged => None,
     }
 }
 
@@ -1174,6 +1180,7 @@ fn verify_registration_when_done_locked(
                 Some(DoneGenerationCheck::Changed | DoneGenerationCheck::HelperOrDaemonChanged) => {
                     run_locked(ctx)
                 }
+                Some(DoneGenerationCheck::Unknown(reason)) => Ok(done_unverified_outcome(&reason)),
                 Some(DoneGenerationCheck::MatchesRefreshGeneration) => {
                     persist_refreshed_done_generation(ctx, &rec);
                     verify_registration_when_done(ctx, &rec)
@@ -1431,13 +1438,11 @@ fn helper_record_names_process(
 /// Determine whether the OS registration serves this folder, another folder, or cannot
 /// be determined (fail closed). An explicit `--data-dir` in the registration decides;
 /// a bare `--daemon` registration takes its folder from its own environment keys, else
-/// from the supervisor's environment (`bare_registration_folder_match`). On the `done`
-/// path nothing is stopped, so a registration whose folder cannot be determined is left
-/// unchanged (treated as another folder's) instead of failing the launch.
+/// from the supervisor's environment (`bare_registration_folder_match`). A read error
+/// is returned as `Err`; callers treat it like `Unknown` and refuse.
 fn registration_folder_match(
     ctx: &TakeoverContext<'_>,
     reg_exe: Option<&str>,
-    done_path: bool,
 ) -> Result<TargetFolderMatch, String> {
     if reg_exe.is_none() {
         return Ok(TargetFolderMatch::ThisFolder);
@@ -1475,12 +1480,7 @@ fn registration_folder_match(
         }
         Ok(bare_registration_folder_match(ctx))
     })();
-    match decided {
-        Ok(TargetFolderMatch::Unknown(_)) | Err(_) if done_path => {
-            Ok(TargetFolderMatch::AnotherFolder)
-        }
-        other => other,
-    }
+    decided
 }
 
 /// Whether the registration is proven to serve another data folder. Returns `Err` when
@@ -1488,9 +1488,8 @@ fn registration_folder_match(
 fn registration_serves_another_folder(
     ctx: &TakeoverContext<'_>,
     reg_exe: Option<&str>,
-    done_path: bool,
 ) -> Result<bool, String> {
-    match registration_folder_match(ctx, reg_exe, done_path)? {
+    match registration_folder_match(ctx, reg_exe)? {
         TargetFolderMatch::ThisFolder => Ok(false),
         TargetFolderMatch::AnotherFolder => Ok(true),
         TargetFolderMatch::Unknown(reason) => Err(format!(
@@ -1506,18 +1505,40 @@ fn verify_registration_when_done(
     // Step 1 -> Step 9: Never stop anything, never migrate.
     // Finding 15: Never re-point an existing registration from a second app copy;
     // only verify/rewrite when we are the registered exe (not a different copy).
+    let done = |registration| TakeoverOutcome {
+        state: TakeoverState::Done,
+        reason: prev.reason.clone(),
+        detail: prev.detail.clone(),
+        registration,
+        migrated: false,
+        stopped_pids: Vec::new(),
+        undecryptable_rows: prev.undecryptable_rows,
+    };
+    let ours = |exe: &Option<String>| {
+        exe.as_deref()
+            .is_some_and(|e| same_path(e, ctx.own_exe, ctx.os))
+    };
+    if !ours(&ctx.registrar.registered_exe()?) {
+        return Ok(done(RegistrationStatus::Unchanged));
+    }
+    // The registration is one per OS account. Hold the account-wide registration lock
+    // from reading it through the rewrite, so another folder's takeover cannot replace
+    // it after this folder proved it its own.
+    let Some(_registration_lock) = acquire_registration_lock(ctx)? else {
+        return Ok(lock_timeout_outcome());
+    };
     let reg_exe = ctx.registrar.registered_exe()?;
-    let reg_status = match reg_exe {
-        None => RegistrationStatus::Unchanged,
-        Some(existing_exe) if !same_path(&existing_exe, ctx.own_exe, ctx.os) => {
-            RegistrationStatus::Unchanged
+    if !ours(&reg_exe) {
+        return Ok(done(RegistrationStatus::Unchanged));
+    }
+    let matched = registration_folder_match(ctx, reg_exe.as_deref())
+        .unwrap_or_else(TargetFolderMatch::Unknown);
+    let reg_status = match matched {
+        TargetFolderMatch::AnotherFolder => RegistrationStatus::Unchanged,
+        TargetFolderMatch::Unknown(reason) => {
+            return Ok(registration_unknown_outcome(&reason));
         }
-        Some(existing_exe)
-            if registration_serves_another_folder(ctx, Some(&existing_exe), true)? =>
-        {
-            RegistrationStatus::Unchanged
-        }
-        Some(_) => {
+        TargetFolderMatch::ThisFolder => {
             let args = helper_args(ctx.custom_data_dir);
             match ctx.registrar.rewrite_in_place(ctx.own_exe, &args, false)? {
                 RewriteResult::Rewritten => RegistrationStatus::Rewritten,
@@ -1525,15 +1546,103 @@ fn verify_registration_when_done(
             }
         }
     };
+    Ok(done(reg_status))
+}
 
-    Ok(TakeoverOutcome {
-        state: TakeoverState::Done,
-        reason: prev.reason.clone(),
-        detail: prev.detail.clone(),
-        registration: reg_status,
+/// A completed folder whose registration starts this executable but whose data folder
+/// cannot be established: nothing is changed and nothing is recorded, so the next launch
+/// checks again.
+fn registration_unknown_outcome(reason: &str) -> TakeoverOutcome {
+    TakeoverOutcome {
+        state: TakeoverState::Refused,
+        reason: "registration_unknown".to_owned(),
+        detail: format!(
+            "cannot determine which data folder the registered background helper serves ({reason}); the registration was left unchanged. Fix the registration or its environment, then reopen CashPilot 4.0"
+        ),
+        registration: RegistrationStatus::Unchanged,
         migrated: false,
         stopped_pids: Vec::new(),
-        undecryptable_rows: prev.undecryptable_rows,
+        undecryptable_rows: 0,
+    }
+}
+
+/// A completed folder whose data could not be checked against its completion record:
+/// nothing is changed and nothing is recorded, so the next launch checks again.
+fn done_unverified_outcome(reason: &str) -> TakeoverOutcome {
+    TakeoverOutcome {
+        state: TakeoverState::Refused,
+        reason: "done_unverified".to_owned(),
+        detail: format!(
+            "could not check this data folder against its completed takeover ({reason}); nothing was changed. Fix the cause, then reopen CashPilot 4.0"
+        ),
+        registration: RegistrationStatus::Unchanged,
+        migrated: false,
+        stopped_pids: Vec::new(),
+        undecryptable_rows: 0,
+    }
+}
+
+/// Take the account-wide registration lock, waiting like `.takeover.lock` does: a window
+/// gives up at its lock deadline (`Ok(None)`), a daemon keeps waiting.
+fn acquire_registration_lock(
+    ctx: &TakeoverContext<'_>,
+) -> Result<Option<RegistrationLock>, String> {
+    let wait_started_mono_ms = ctx.clock.monotonic_ms();
+    let timeout_ms = ctx.lock_wait_timeout.as_millis() as u64;
+    loop {
+        if let Some(lock) = ctx.registrar.try_lock_registration()? {
+            return Ok(Some(lock));
+        }
+        let elapsed = ctx
+            .clock
+            .monotonic_ms()
+            .saturating_sub(wait_started_mono_ms);
+        if ctx.role == CallerRole::Window && elapsed >= timeout_ms {
+            return Ok(None);
+        }
+        if sleep_until_next_poll(ctx, wait_started_mono_ms, timeout_ms) {
+            return Ok(None);
+        }
+    }
+}
+
+/// Which data folder the account's helper registration serves, compared with `app_dir`,
+/// for uninstall cleanup: an explicit `--data-dir` equal to `app_dir`, or a bare
+/// `--daemon` whose supervisor environment resolves to `app_dir`. Anything else is
+/// another folder or unknown, never this folder.
+pub fn registration_binding_for(
+    registrar: &dyn HelperRegistrar,
+    os: TargetOs,
+    app_dir: &Path,
+) -> Result<RegistrationBinding, String> {
+    if registrar.registered_exe()?.is_none() {
+        return Ok(RegistrationBinding::NotRegistered);
+    }
+    if registrar.registered_args_match(&helper_args(Some(app_dir)))? {
+        return Ok(RegistrationBinding::ThisFolder);
+    }
+    if !registrar.registered_args_match(&helper_args(None))? {
+        return Ok(RegistrationBinding::Unknown(
+            "the registration starts the helper with arguments that do not name this folder"
+                .to_owned(),
+        ));
+    }
+    let Some(env) = registrar.registered_helper_env()? else {
+        return Ok(RegistrationBinding::Unknown(
+            "the helper's environment cannot be read".to_owned(),
+        ));
+    };
+    Ok(match crate::paths::helper_env_app_dir_for(os, &env) {
+        Ok(dir) => match compare_folders(&dir, app_dir, os) {
+            FolderComparison::Same => RegistrationBinding::ThisFolder,
+            FolderComparison::Different => {
+                RegistrationBinding::AnotherFolder(dir.display().to_string())
+            }
+            FolderComparison::Indeterminate(e) => RegistrationBinding::Unknown(e),
+        },
+        Err(e) => RegistrationBinding::Unknown(format!(
+            "the helper's environment does not decide its data folder ({e})"
+        )),
     })
 }
 
@@ -1871,10 +1980,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
                 return verify_registration_when_done(ctx, &rec);
             }
             DoneGenerationCheck::Unknown(reason) => {
-                eprintln!(
-                    "CashPilotClub Desktop warning: could not verify Done generation ({reason}); treating install as completed"
-                );
-                return verify_registration_when_done(ctx, &rec);
+                return Ok(done_unverified_outcome(&reason));
             }
             DoneGenerationCheck::Changed => {}
             DoneGenerationCheck::HelperOrDaemonChanged => {
@@ -1983,6 +2089,14 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         }
     }
 
+    // Step 5a: the helper registration is one per OS account. Hold the account-wide
+    // registration lock from the ownership decision below through the fence (Step 5c)
+    // and the rewrite (Step 8), so another folder's takeover cannot replace the
+    // registration after this folder proved it serves this folder.
+    let Some(_registration_lock) = acquire_registration_lock(ctx)? else {
+        return Ok(lock_timeout_outcome());
+    };
+
     // Step 5b: Prepare and validate the registration rewrite BEFORE stopping any old helper
     // so a malformed plist or missing HOME fails cleanly while the old helper is still alive.
     // A registration that serves another folder belongs to another install: it is neither
@@ -1991,13 +2105,11 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         ctx.registrar.registered_exe(),
         read_helper_record_strict(ctx.app_dir),
     ) {
-        (Ok(reg), Ok(rec)) => {
-            match registration_serves_another_folder(ctx, reg.as_deref(), false) {
-                Ok(true) => (false, true),
-                Ok(false) => (reg.is_some() || rec.is_some(), false),
-                Err(e) => return refuse(ctx, "old_helper_alive", e, Vec::new()),
-            }
-        }
+        (Ok(reg), Ok(rec)) => match registration_serves_another_folder(ctx, reg.as_deref()) {
+            Ok(true) => (false, true),
+            Ok(false) => (reg.is_some() || rec.is_some(), false),
+            Err(e) => return refuse(ctx, "old_helper_alive", e, Vec::new()),
+        },
         (Err(e), _) | (_, Err(e)) => {
             return refuse(ctx, "old_helper_alive", e, Vec::new());
         }
@@ -2257,7 +2369,7 @@ fn collect_target_exes(ctx: &TakeoverContext<'_>) -> Result<Vec<String>, String>
     if let Some(reg_exe) = ctx.registrar.registered_exe()?
         && !reg_exe.trim().is_empty()
         && !matches_any_target(&reg_exe, &targets, ctx.os)
-        && !registration_serves_another_folder(ctx, Some(&reg_exe), false)?
+        && !registration_serves_another_folder(ctx, Some(&reg_exe))?
     {
         targets.push(reg_exe);
     }
@@ -2778,7 +2890,7 @@ fn step_migrate(ctx: &TakeoverContext<'_>) -> Result<usize, String> {
 
 fn step_rewrite_registration(ctx: &TakeoverContext<'_>) -> Result<RegistrationStatus, String> {
     let reg_exe = ctx.registrar.registered_exe()?;
-    let has_registration = !registration_serves_another_folder(ctx, reg_exe.as_deref(), false)?
+    let has_registration = !registration_serves_another_folder(ctx, reg_exe.as_deref())?
         && (reg_exe.is_some() || read_helper_record_strict(ctx.app_dir)?.is_some());
 
     // Finding 10: takeover is not yet `done`, so pass `force_reload = true` so Linux
@@ -3096,8 +3208,13 @@ fn systemd_folder_env_assignments(unit: &str) -> Result<Vec<Option<(String, Stri
 pub fn parse_systemd_show_environment(out: &str) -> Result<BTreeMap<String, String>, String> {
     let mut env = BTreeMap::new();
     for line in out.lines() {
-        let Some((var, value)) = line.split_once('=') else {
+        if line.is_empty() {
             continue;
+        }
+        let Some((var, value)) = line.split_once('=') else {
+            return Err(format!(
+                "systemctl --user show-environment printed a line that is not NAME=value: {line}"
+            ));
         };
         if !process_probe::FOLDER_ENV_KEYS.contains(&var) {
             continue;
@@ -3169,22 +3286,49 @@ pub struct LoadedJobBinding {
 
 /// Parse the job-level `program`, `arguments`, `environment` and `inherited
 /// environment` of `launchctl print gui/<uid>/<label>`. Fails on output it cannot read
-/// exactly: no arguments, an unterminated block, or a folder variable listed twice.
+/// exactly: no arguments, a block that does not close, text after the job block, a
+/// job line that is not `key = value`, or a program, arguments or folder variable
+/// listed twice.
 pub fn parse_launchctl_print_job(out: &str) -> Result<LoadedJobBinding, String> {
     let mut binding = LoadedJobBinding::default();
     let mut program: Option<String> = None;
     let mut saw_args = false;
+    // Depth 0 is outside the job block. The first line opens it (`gui/<uid>/<label> = {`),
+    // and its closing `}` must be the last non-empty line.
     let mut depth = 0usize;
+    let mut opened = false;
+    let mut closed = false;
     let mut lines = out.lines();
     while let Some(line) = lines.next() {
         let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if closed {
+            return Err(format!(
+                "launchctl print has text after the job block: {trimmed}"
+            ));
+        }
+        if !opened {
+            if !trimmed.ends_with(" = {") {
+                return Err(format!(
+                    "launchctl print does not start with a job block: {trimmed}"
+                ));
+            }
+            opened = true;
+            depth = 1;
+            continue;
+        }
         if trimmed == "}" {
-            depth = depth.saturating_sub(1);
+            depth -= 1;
+            closed = depth == 0;
             continue;
         }
         if depth == 1 {
             if let Some(p) = trimmed.strip_prefix("program = ") {
-                program = Some(p.to_owned());
+                if program.replace(p.to_owned()).is_some() {
+                    return Err("launchctl print lists the program twice".to_owned());
+                }
                 continue;
             }
             let block = match trimmed {
@@ -3194,10 +3338,13 @@ pub fn parse_launchctl_print_job(out: &str) -> Result<LoadedJobBinding, String> 
                 _ => None,
             };
             if let Some(kind) = block {
-                let mut closed = false;
+                if kind == 0 && saw_args {
+                    return Err("launchctl print lists the arguments twice".to_owned());
+                }
+                let mut block_closed = false;
                 for item in lines.by_ref() {
                     if item.trim() == "}" {
-                        closed = true;
+                        block_closed = true;
                         break;
                     }
                     if kind == 0 {
@@ -3220,16 +3367,24 @@ pub fn parse_launchctl_print_job(out: &str) -> Result<LoadedJobBinding, String> 
                         return Err(format!("launchctl print lists {var} twice"));
                     }
                 }
-                if !closed {
+                if !block_closed {
                     return Err("launchctl print output ends inside a block".to_owned());
                 }
                 saw_args |= kind == 0;
                 continue;
             }
+            if !trimmed.ends_with('{') && !trimmed.contains(" = ") {
+                return Err(format!(
+                    "launchctl print has a job line it does not read: {trimmed}"
+                ));
+            }
         }
-        if trimmed.ends_with(" = {") {
+        if trimmed.ends_with('{') {
             depth += 1;
         }
+    }
+    if !closed {
+        return Err("launchctl print output ends inside the job block".to_owned());
     }
     if !saw_args || binding.args.is_empty() {
         return Err("launchctl print lists no arguments for the loaded helper job".to_owned());
@@ -3678,6 +3833,10 @@ fn windows_user_folder_env() -> Result<BTreeMap<String, String>, String> {
 }
 
 impl HelperRegistrar for OsHelperRegistrar {
+    fn try_lock_registration(&self) -> Result<Option<RegistrationLock>, String> {
+        crate::helper::try_lock_registration_at(&crate::helper::registration_lock_path()?)
+    }
+
     fn registered_exe(&self) -> Result<Option<String>, String> {
         #[cfg(target_os = "macos")]
         {

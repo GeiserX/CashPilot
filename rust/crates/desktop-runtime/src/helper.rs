@@ -56,6 +56,110 @@ pub trait HelperManager {
     fn stop_with_timeout(&self, _timeout: Duration) -> Result<(), String> {
         self.stop()
     }
+
+    /// Try to take the account-wide registration lock ([`try_lock_registration_at`]);
+    /// `Ok(None)` while another process holds it. Test doubles that do not model it
+    /// get an empty guard.
+    fn try_lock_registration(&self) -> Result<Option<RegistrationLock>, String> {
+        Ok(Some(RegistrationLock::unmodelled()))
+    }
+
+    /// Which data folder the registered helper serves, compared with `app_dir`. The OS
+    /// manager always reads the registration or fails. `Ok(None)` is for test doubles
+    /// that do not model a registration.
+    fn registration_binding(&self, _app_dir: &Path) -> Result<Option<RegistrationBinding>, String> {
+        Ok(None)
+    }
+}
+
+/// Whether the account's helper registration (one per OS account) serves a data folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegistrationBinding {
+    /// No helper is registered.
+    NotRegistered,
+    /// The registration is proven to serve this folder.
+    ThisFolder,
+    /// The registration is proven to serve another folder (named in the text).
+    AnotherFolder(String),
+    /// The registration's folder cannot be established; the text says why.
+    Unknown(String),
+}
+
+/// The account-wide lock that serializes every change to the helper registration (the
+/// LaunchAgent, the systemd user unit, the scheduled task) across data folders. The
+/// per-folder `.takeover.lock` cannot do this: all folders of one account share one
+/// registration. Takers hold their folder's lock first, then this one, so two folders
+/// never wait on each other in opposite order. The lock is released when this drops.
+#[derive(Debug)]
+pub struct RegistrationLock {
+    _file: Option<fs::File>,
+}
+
+impl RegistrationLock {
+    /// A guard for test doubles that do not model the lock.
+    pub fn unmodelled() -> Self {
+        Self { _file: None }
+    }
+}
+
+/// Try to take the registration lock at `path` (created with its folder when missing).
+/// `Ok(None)` while another process holds it.
+pub fn try_lock_registration_at(path: &Path) -> Result<Option<RegistrationLock>, String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    let file = crate::crypto::open_regular_lock_file(path, true)
+        .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(RegistrationLock { _file: Some(file) })),
+        Err(fs::TryLockError::WouldBlock) => Ok(None),
+        Err(fs::TryLockError::Error(e)) => Err(format!("cannot lock {}: {e}", path.display())),
+    }
+}
+
+/// Where this account's registration lock lives: beside the LaunchAgent plist or the
+/// systemd unit (a hidden file, which launchd and systemd skip), or in the user's local
+/// application data on Windows. It depends on the account only, never on a data folder.
+pub fn registration_lock_path() -> Result<PathBuf, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var("HOME")
+            .map_err(|_| "HOME not set while locating the helper registration lock".to_owned())?;
+        Ok(Path::new(&home)
+            .join("Library")
+            .join("LaunchAgents")
+            .join(format!(".{DEFAULT_LABEL}.registration.lock")))
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let local = std::env::var("LOCALAPPDATA")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .or_else(|| {
+                std::env::var("USERPROFILE")
+                    .ok()
+                    .filter(|v| !v.trim().is_empty())
+                    .map(|p| format!("{p}\\AppData\\Local"))
+            })
+            .ok_or_else(|| {
+                "LOCALAPPDATA and USERPROFILE are not set while locating the helper registration lock"
+                    .to_owned()
+            })?;
+        Ok(Path::new(&local)
+            .join(crate::paths::WINDOWS_APP_DIR)
+            .join("helper-registration.lock"))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let home = std::env::var("HOME")
+            .map_err(|_| "HOME not set while locating the helper registration lock".to_owned())?;
+        Ok(Path::new(&home)
+            .join(".config")
+            .join("systemd")
+            .join("user")
+            .join(format!(".{LINUX_UNIT_NAME}.registration.lock")))
+    }
 }
 
 /// Build the helper's argument list: `["--daemon"]` plus `["--data-dir", "<dir>"]`
@@ -444,12 +548,39 @@ pub(crate) fn loaded_launch_agent(
     classify_loaded_launch_agent(launchctl_print_helper(timeout), own_exe)
 }
 
+/// The fence decision for the loaded helper job, from its `launchctl print` result.
+/// `Ok(false)`: nothing to unload (no job loaded, or a job of this executable that
+/// `verify` accepts). `Ok(true)`: a job of another executable that `verify` accepts,
+/// to be booted out. Every loaded job, ours or not, must pass `verify`: a job of this
+/// executable may still serve another data folder, so it fails closed too.
+pub fn loaded_job_fence_needs_bootout(
+    print: Result<(bool, String, String), String>,
+    own_exe: &str,
+    verify: &dyn Fn(&str) -> Result<(), String>,
+) -> Result<bool, String> {
+    let stdout = match &print {
+        Ok((_, out, _)) => out.clone(),
+        Err(_) => String::new(),
+    };
+    match classify_loaded_launch_agent(print, own_exe)? {
+        LoadedLaunchAgent::NotLoaded => Ok(false),
+        LoadedLaunchAgent::Ours => {
+            verify(&stdout)?;
+            Ok(false)
+        }
+        LoadedLaunchAgent::Foreign(_) => {
+            verify(&stdout)?;
+            Ok(true)
+        }
+    }
+}
+
 /// Unload a loaded helper job that starts another executable, so launchd cannot start
 /// the old program again while takeover migrates. Returns `true` when a job was
 /// unloaded. A job that stays loaded is an error. `verify` gets the `launchctl print`
-/// output of that job and must accept it first: the plist on disk does not prove which
-/// data folder the loaded job serves, so a job whose folder is not proven to be the
-/// takeover's is refused and stays loaded.
+/// output of any loaded job, this executable's included, and must accept it first: the
+/// plist on disk does not prove which data folder the loaded job serves, so a job whose
+/// folder is not proven to be the takeover's is refused and stays loaded.
 #[cfg(target_os = "macos")]
 pub(crate) fn unload_foreign_launch_agent(
     own_exe: &str,
@@ -457,12 +588,9 @@ pub(crate) fn unload_foreign_launch_agent(
     timeout: Duration,
 ) -> Result<bool, String> {
     let deadline = Instant::now() + timeout;
-    let print = launchctl_print_helper(timeout)?;
-    let stdout = print.1.clone();
-    let LoadedLaunchAgent::Foreign(_) = classify_loaded_launch_agent(Ok(print), own_exe)? else {
+    if !loaded_job_fence_needs_bootout(launchctl_print_helper(timeout), own_exe, verify)? {
         return Ok(false);
-    };
-    verify(&stdout)?;
+    }
     let target = format!("gui/{}/{DEFAULT_LABEL}", current_uid_string());
     let mut cmd = Command::new("launchctl");
     cmd.args(["bootout", &target]);
@@ -1429,17 +1557,33 @@ pub fn utf16le_with_bom(s: &str) -> Vec<u8> {
 /// Live OS helper manager.
 pub struct OsHelperManager {
     pub log_dir: PathBuf,
+    pub app_dir: PathBuf,
 }
 
 impl OsHelperManager {
     pub fn new(app_dir: &Path) -> Self {
         Self {
             log_dir: app_dir.join("logs"),
+            app_dir: app_dir.to_path_buf(),
         }
     }
 }
 
 impl HelperManager for OsHelperManager {
+    fn try_lock_registration(&self) -> Result<Option<RegistrationLock>, String> {
+        try_lock_registration_at(&registration_lock_path()?)
+    }
+
+    fn registration_binding(&self, app_dir: &Path) -> Result<Option<RegistrationBinding>, String> {
+        let registrar = crate::takeover::OsHelperRegistrar::new(&self.app_dir);
+        crate::takeover::registration_binding_for(
+            &registrar,
+            crate::paths::TargetOs::current(),
+            app_dir,
+        )
+        .map(Some)
+    }
+
     fn status(&self) -> Result<HelperStatus, String> {
         self.status_with_timeout(DEFAULT_STOP_TIMEOUT)
     }

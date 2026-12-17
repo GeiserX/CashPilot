@@ -155,6 +155,7 @@ fn r1_m05_uninstall_missing_data_dir_preserves_keychain() {
             delete_data: true,
             delete_shared_keychain: true,
             remove_all_desktop_containers: false,
+            remove_account_helper: false,
         },
         &NoopHelper,
         &kc,
@@ -920,6 +921,7 @@ fn r1_m16_uninstall_keeps_registration_keys_and_data_when_helper_stop_fails() {
             delete_data: true,
             delete_shared_keychain: true,
             remove_all_desktop_containers: false,
+            remove_account_helper: false,
         },
         &helper,
         &kc,
@@ -2021,6 +2023,7 @@ fn r3_uninstall_guards_native_cleanup_dangling_symlink_transition_states_and_dea
             delete_data: true,
             delete_shared_keychain: true,
             remove_all_desktop_containers: true,
+            remove_account_helper: false,
         },
         &FailingStopHelper,
         &kc,
@@ -2059,6 +2062,7 @@ fn r3_uninstall_guards_native_cleanup_dangling_symlink_transition_states_and_dea
                 delete_data: true,
                 delete_shared_keychain: true,
                 remove_all_desktop_containers: false,
+                remove_account_helper: false,
             },
             &NoopHelper,
             &kc2,
@@ -3779,6 +3783,7 @@ fn r1_m24_uninstall_refuses_dir_containing_protected_secure_vm() {
             delete_data: true,
             delete_shared_keychain: true,
             remove_all_desktop_containers: false,
+            remove_account_helper: false,
         },
         &NoopHelper,
         &kc,
@@ -3814,6 +3819,7 @@ fn r1_m25_uninstall_validates_data_dir_before_native_cleanup() {
             delete_data: false,
             delete_shared_keychain: false,
             remove_all_desktop_containers: true,
+            remove_account_helper: false,
         },
         &NoopHelper,
         &kc,
@@ -4058,11 +4064,11 @@ fn r4_f1_fresh_install_stays_done_after_30_writes_config_db_and_native_state() {
 }
 
 #[test]
-fn r4_f2_completed_install_ignores_transient_read_error_and_added_column() {
+fn r4_f2_completed_install_refuses_unreadable_files_and_keeps_added_column() {
     use cashpilot_desktop_runtime::takeover::{
         CallerRole, Clock, HelperRegistrar, ObservedProcessRole, ProcIdentity, ProcProbe,
         ProcessTable, RewriteResult, StopSignal, TakeoverContext, TakeoverState,
-        run as run_takeover,
+        read_takeover_record, run as run_takeover,
     };
     use cashpilot_store_desktop::{DATABASE_NAME, Store};
     use rusqlite::Connection;
@@ -4222,36 +4228,37 @@ fn r4_f2_completed_install_ignores_transient_read_error_and_added_column() {
     assert!(!after_col.migrated);
     assert_eq!(procs_other.signals.load(Ordering::SeqCst), 0);
 
-    // 2. Transient read error on a completed install must return Unknown -> fast path (never re-run).
+    // 2. A read error on a completed install cannot prove the folder is unchanged, so
+    //    takeover refuses without re-running, signalling or touching the Done record.
+    //    Once the file reads again, the fast path returns Done.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         if unsafe { libc::geteuid() } != 0 {
-            let orig_mode = fs::metadata(&db_path).unwrap().permissions().mode();
-            fs::set_permissions(&db_path, fs::Permissions::from_mode(0o000)).unwrap();
-            let after_unreadable_db = run_takeover(&make_fast_ctx(9202));
-            fs::set_permissions(&db_path, fs::Permissions::from_mode(orig_mode)).unwrap();
-            let out_db = after_unreadable_db.unwrap();
-            assert_eq!(
-                out_db.state,
-                TakeoverState::Done,
-                "transient DB read error must treat Done as completed: {out_db:?}"
-            );
-            assert!(!out_db.migrated);
-            assert_eq!(procs_other.signals.load(Ordering::SeqCst), 0);
-
-            let orig_cfg_mode = fs::metadata(&cfg_path).unwrap().permissions().mode();
-            fs::set_permissions(&cfg_path, fs::Permissions::from_mode(0o000)).unwrap();
-            let after_unreadable_cfg = run_takeover(&make_fast_ctx(9203));
-            fs::set_permissions(&cfg_path, fs::Permissions::from_mode(orig_cfg_mode)).unwrap();
-            let out_cfg = after_unreadable_cfg.unwrap();
-            assert_eq!(
-                out_cfg.state,
-                TakeoverState::Done,
-                "transient config.json read error must treat Done as completed: {out_cfg:?}"
-            );
-            assert!(!out_cfg.migrated);
-            assert_eq!(procs_other.signals.load(Ordering::SeqCst), 0);
+            let record_before = read_takeover_record(&app_dir).unwrap();
+            for (path, pid) in [(&db_path, 9202), (&cfg_path, 9203)] {
+                let orig_mode = fs::metadata(path).unwrap().permissions().mode();
+                fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+                let res = run_takeover(&make_fast_ctx(pid));
+                fs::set_permissions(path, fs::Permissions::from_mode(orig_mode)).unwrap();
+                let out = res.unwrap();
+                assert_eq!(
+                    out.state,
+                    TakeoverState::Refused,
+                    "an unreadable {} must not count as a completed takeover: {out:?}",
+                    path.display()
+                );
+                assert_eq!(out.reason, "done_unverified");
+                assert!(!out.migrated);
+                assert_eq!(procs_other.signals.load(Ordering::SeqCst), 0);
+                assert_eq!(
+                    read_takeover_record(&app_dir).unwrap(),
+                    record_before,
+                    "the refusal must not overwrite the Done record"
+                );
+                let again = run_takeover(&make_fast_ctx(pid)).unwrap();
+                assert_eq!(again.state, TakeoverState::Done, "{again:?}");
+            }
         }
     }
 }
@@ -4698,6 +4705,7 @@ fn r4_f5_windows_schtasks_nonzero_requires_ps_absence_before_uninstall_deletes_d
             delete_data: true,
             delete_shared_keychain: true,
             remove_all_desktop_containers: false,
+            remove_account_helper: false,
         },
         &AccessDeniedWindowsHelper,
         &kc,
@@ -5819,6 +5827,7 @@ fn r7_uninstall_keeps_data_folder_when_keychain_deletion_fails() {
         delete_data: true,
         delete_shared_keychain: true,
         remove_all_desktop_containers: false,
+        remove_account_helper: false,
     };
     let first = run_uninstall(&app_dir, &opts, &NoopHelper, &kc, &hooks);
     assert_eq!(first.exit_code, 1, "{first:?}");
@@ -6044,6 +6053,7 @@ fn r8_cleanup_waits_for_a_running_takeover_and_changes_nothing() {
             delete_data: true,
             delete_shared_keychain: true,
             remove_all_desktop_containers: true,
+            remove_account_helper: false,
         },
         &helper,
         &kc,
@@ -8527,6 +8537,7 @@ fn r11_containers_go_only_with_the_daemon_wide_flag() {
             &UninstallOptions {
                 remove_earners: true,
                 remove_all_desktop_containers: all,
+                remove_account_helper: false,
                 ..UninstallOptions::default()
             },
             helper,
@@ -8556,4 +8567,130 @@ fn r11_containers_go_only_with_the_daemon_wide_flag() {
     let (all, calls) = run(&NoopHelper, true);
     assert_eq!(calls, 1, "{all:?}");
     assert_eq!(all.exit_code, 0, "{all:?}");
+}
+
+/// R12 item 2: the helper registration is account-wide. Cleanup for one data folder
+/// stops and removes it only when it is proven to serve that folder. Another folder's
+/// helper is left alone; an unknown one is left alone and the cleanup fails, keeping
+/// the data folder. While another process holds the registration, nothing is stopped.
+#[test]
+fn r12_uninstall_keeps_a_helper_it_cannot_prove_is_this_folders() {
+    use cashpilot_desktop_runtime::helper::{RegistrationBinding, RegistrationLock};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct BoundHelper {
+        binding: Result<RegistrationBinding, String>,
+        busy: bool,
+        stops: AtomicUsize,
+        uninstalls: AtomicUsize,
+    }
+    impl HelperManager for BoundHelper {
+        fn status(&self) -> Result<HelperStatus, String> {
+            Ok(HelperStatus {
+                installed: true,
+                running: false,
+                label: "test-helper".to_owned(),
+            })
+        }
+        fn stop(&self) -> Result<(), String> {
+            self.stops.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn uninstall(&self) -> Result<(), String> {
+            self.uninstalls.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+            Ok(())
+        }
+        fn try_lock_registration(&self) -> Result<Option<RegistrationLock>, String> {
+            Ok((!self.busy).then(RegistrationLock::unmodelled))
+        }
+        fn registration_binding(
+            &self,
+            _app_dir: &Path,
+        ) -> Result<Option<RegistrationBinding>, String> {
+            self.binding.clone().map(Some)
+        }
+    }
+    let run = |binding: Result<RegistrationBinding, String>, busy: bool, account_wide: bool| {
+        let tmp = TempDir::new().unwrap();
+        let app = tmp.path().join("CashPilot");
+        fs::create_dir_all(app.join("data")).unwrap();
+        fs::write(app.join("config.json"), b"{}").unwrap();
+        let helper = BoundHelper {
+            binding,
+            busy,
+            stops: AtomicUsize::new(0),
+            uninstalls: AtomicUsize::new(0),
+        };
+        let hooks = NoWaitHooks(DummyHooks {
+            home: tmp.path().join("home"),
+        });
+        let report = run_uninstall(
+            &app,
+            &UninstallOptions {
+                delete_data: true,
+                remove_account_helper: account_wide,
+                ..UninstallOptions::default()
+            },
+            &helper,
+            &MemKeychain::default(),
+            &hooks,
+        );
+        let changed =
+            helper.stops.load(Ordering::SeqCst) + helper.uninstalls.load(Ordering::SeqCst);
+        (report, changed, app.join("config.json").exists())
+    };
+
+    let (r, changed, kept) = run(Ok(RegistrationBinding::ThisFolder), false, false);
+    assert_eq!(
+        changed, 2,
+        "this folder's helper is stopped and removed: {r:?}"
+    );
+    assert_eq!(r.exit_code, 0, "{r:?}");
+    assert!(!kept);
+
+    let (r, changed, _) = run(
+        Ok(RegistrationBinding::AnotherFolder("/elsewhere".to_owned())),
+        false,
+        false,
+    );
+    assert_eq!(changed, 0, "another folder's helper is left alone: {r:?}");
+    assert_eq!(r.exit_code, 0, "{r:?}");
+    assert!(
+        r.lines.iter().any(|l| l.contains("another data folder")),
+        "{r:?}"
+    );
+
+    for (binding, busy) in [
+        (
+            Ok(RegistrationBinding::Unknown("unreadable".to_owned())),
+            false,
+        ),
+        (Err("denied".to_owned()), false),
+        (Ok(RegistrationBinding::ThisFolder), true),
+    ] {
+        let (r, changed, kept) = run(binding, busy, false);
+        assert_eq!(changed, 0, "an unproven helper is left alone: {r:?}");
+        assert_eq!(r.exit_code, 1, "{r:?}");
+        assert!(
+            kept,
+            "the data folder stays while the helper may still run: {r:?}"
+        );
+    }
+
+    // The explicit account-wide choice removes it whichever folder it serves, but
+    // still waits for the registration lock.
+    for binding in [
+        Ok(RegistrationBinding::AnotherFolder("/elsewhere".to_owned())),
+        Ok(RegistrationBinding::Unknown("unreadable".to_owned())),
+        Err("denied".to_owned()),
+    ] {
+        let (r, changed, _) = run(binding, false, true);
+        assert_eq!(changed, 2, "{r:?}");
+        assert_eq!(r.exit_code, 0, "{r:?}");
+    }
+    let (r, changed, _) = run(Ok(RegistrationBinding::ThisFolder), true, true);
+    assert_eq!(changed, 0, "{r:?}");
+    assert_eq!(r.exit_code, 1, "{r:?}");
 }
