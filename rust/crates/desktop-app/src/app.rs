@@ -2175,8 +2175,8 @@ fn folder_identity(_: &Path) -> Option<String> {
 enum SlotOwnership {
     /// Confirmed empty.
     Absent,
-    /// Proven to be this folder's credential.
-    Ours,
+    /// Proven to be this folder's credential, with the entry as it was read.
+    Ours(Secret),
     /// Readable, but not proven to be this folder's: another folder's tag, or an
     /// untagged entry with a revision this folder cannot account for.
     NotProvenOurs,
@@ -2200,7 +2200,7 @@ fn slot_ownership(
         Ok(secret) => match serde_json::from_str::<StoredSlot>(secret.expose()) {
             Ok(slot) if !slot.owner.is_empty() => {
                 if !owner.is_empty() && slot.owner == owner {
-                    SlotOwnership::Ours
+                    SlotOwnership::Ours(secret)
                 } else {
                     SlotOwnership::NotProvenOurs
                 }
@@ -2208,7 +2208,7 @@ fn slot_ownership(
             Ok(slot)
                 if !slot.revision.is_empty() && own_revisions.contains(&slot.revision.as_str()) =>
             {
-                SlotOwnership::Ours
+                SlotOwnership::Ours(secret)
             }
             _ => SlotOwnership::NotProvenOurs,
         },
@@ -2260,7 +2260,10 @@ fn clear_own_slot(
     own_revisions: &[&str],
 ) {
     let (account, fallback) = pairing_slot(alternate);
-    if slot_ownership(backend, alternate, owner, own_revisions) == SlotOwnership::Ours {
+    if matches!(
+        slot_ownership(backend, alternate, owner, own_revisions),
+        SlotOwnership::Ours(_)
+    ) {
         let _ = backend.delete(KEYRING_SERVICE, account);
     }
     let _ = std::fs::remove_file(app_dir.join(fallback));
@@ -2375,10 +2378,18 @@ fn publish_pairing_locked_with(
         let target: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend = match slot_ownership(
             backend, alternate, &owner, &own_revs,
         ) {
-            SlotOwnership::Absent | SlotOwnership::Ours => {
+            SlotOwnership::Absent => {
                 staged = Some(StagedSlot {
                     account,
-                    previous: backend.get(KEYRING_SERVICE, account).ok(),
+                    previous: None,
+                    written: String::new(),
+                });
+                backend
+            }
+            SlotOwnership::Ours(previous) => {
+                staged = Some(StagedSlot {
+                    account,
+                    previous: Some(previous),
                     written: String::new(),
                 });
                 backend
@@ -2469,7 +2480,14 @@ fn publish_pairing_locked_with(
         cfg.mode = prev_mode;
         cfg.fleet_server_enabled = prev_fleet_server_enabled;
         return Err(match write_config_atomic(app_dir, cfg) {
-            Ok(()) => format!("failed to write pairing.json: {err}"),
+            Ok(()) => {
+                // config.json no longer names the new revision, so nothing completes
+                // this publication later: put the shared entry back now.
+                if let Some(slot) = staged.take() {
+                    slot.roll_back(backend);
+                }
+                format!("failed to write pairing.json: {err}")
+            }
             // The marker for the new revision stays on disk. The next save or startup
             // completes this publication before it plans anything else.
             Err(restore_err) => format!(
@@ -3261,20 +3279,22 @@ mod tests {
         };
         save_config(dir.path(), &cfg).unwrap();
         // The crash: the marker and credential land, pairing.json never does, and the
-        // process dies before any rollback.
-        let _ = publish_pairing_locked_with(
-            dir.path(),
-            &backend,
-            &Ok(None),
-            false,
-            &mut cfg,
-            "",
-            "https://hub.example.test:8443",
-            "",
-            "",
-            false,
-            |_path, _bytes| Err("crash".to_owned()),
-        );
+        // process dies before any rollback: nothing after the pairing.json write runs.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            publish_pairing_locked_with(
+                dir.path(),
+                &backend,
+                &Ok(None),
+                false,
+                &mut cfg,
+                "",
+                "https://hub.example.test:8443",
+                "",
+                "",
+                false,
+                |_path, _bytes| panic!("crash"),
+            )
+        }));
         let marker = DesktopConfig {
             mode: "follower".to_owned(),
             upstream_url: "https://hub.example.test:8443".to_owned(),
@@ -4692,6 +4712,100 @@ mod tests {
             "the staged entry stayed"
         );
         assert_eq!(kc.entry(ACCOUNT_PAIRING), None);
+    }
+
+    /// A publication whose pairing.json write fails, with config.json restored, puts
+    /// the shared entry back as it found it.
+    #[test]
+    fn r6c_a_failed_pairing_write_rolls_back_the_shared_entry() {
+        let kc = SharedSlots::default();
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = fresh_lead(dir.path());
+        let res = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "",
+            "https://a.example.test:8443",
+            "en-key",
+            "",
+            false,
+            |_, _| Err("disk full".to_owned()),
+        );
+        assert!(res.is_err(), "the pairing write was expected to fail");
+        let (on_disk, _) = load_config(dir.path()).unwrap();
+        assert_eq!(on_disk.pairing_revision, "", "config.json was not restored");
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING_ALT),
+            None,
+            "the staged entry stayed"
+        );
+    }
+
+    /// Fails a read of the shared entry that directly follows another read, the way a
+    /// transient keychain error between two reads would.
+    struct FlakyRereads {
+        inner: SharedSlots,
+        last_was_get: Mutex<bool>,
+    }
+
+    impl cashpilot_desktop_runtime::keychain::KeychainBackend for FlakyRereads {
+        fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+            let mut last = self.last_was_get.lock().unwrap();
+            if *last {
+                *last = false;
+                return Err(KeychainError::LockedOrDenied("transient".to_owned()));
+            }
+            *last = true;
+            self.inner.get(service, account)
+        }
+        fn set(&self, service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
+            *self.last_was_get.lock().unwrap() = false;
+            self.inner.set(service, account, value)
+        }
+        fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
+            *self.last_was_get.lock().unwrap() = false;
+            self.inner.delete(service, account)
+        }
+        fn is_always_present(&self) -> bool {
+            true
+        }
+    }
+
+    /// The rollback restores the entry the ownership check read, so a transient error
+    /// on a second read never turns the rollback into a delete.
+    #[test]
+    fn r6c_rollback_restores_the_entry_the_ownership_check_read() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = seed_pairing(dir.path(), "rev-old", "https://a.example.test:8443", false);
+        let kc = FlakyRereads {
+            inner: SharedSlots::with(ACCOUNT_PAIRING_ALT, &untagged_credential("rev-old")),
+            last_was_get: Mutex::new(false),
+        };
+        let config = dir.path().join("config.json");
+        let _ = std::fs::remove_file(&config);
+        std::fs::create_dir_all(config.join("blocker")).unwrap();
+        let res = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-old",
+            "https://a.example.test:8443",
+            "en-key",
+            "",
+            false,
+            write_file_atomic,
+        );
+        assert!(res.is_err(), "the marker write was expected to fail");
+        assert_eq!(
+            kc.inner.entry(ACCOUNT_PAIRING_ALT),
+            Some(untagged_credential("rev-old")),
+            "the rollback did not restore the previous entry"
+        );
     }
 
     /// A newer unrelated save delivers its effects before an older committed Leave.
