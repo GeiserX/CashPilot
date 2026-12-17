@@ -305,27 +305,153 @@ fn rust_ci_workflow_runs_release_gate_when_any_workflow_changes() {
     );
 }
 
+/// Whether a workflow publishes a release.
+fn publishes(text: &str) -> bool {
+    text.contains("release:")
+        || text.contains("tags:")
+        || text.contains("softprops/action-gh-release")
+        || text.contains("gh release")
+}
+
+/// The local reusable workflows a workflow calls (`uses: ./.github/workflows/<file>`).
+fn local_workflow_calls(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|l| {
+            let l = l.trim().trim_start_matches("- ").trim();
+            let rest = l.strip_prefix("uses:")?.trim().trim_matches(['"', '\'']);
+            let file = rest.strip_prefix("./.github/workflows/")?;
+            Some(file.split(['@', ' ', '#']).next()?.to_owned())
+        })
+        .collect()
+}
+
+/// Whether a workflow takes artifacts or a trigger from another workflow's run.
+fn imports_other_runs(text: &str) -> bool {
+    text.contains("workflow_run")
+        || text.contains("run-id:")
+        || text.contains("run_id:")
+        || text.contains("gh run download")
+        || text.contains("action-download-artifact")
+}
+
+/// Every workflow file (by name) that publishes the Desktop app, however the build and
+/// the publish step are split: in one file, through local reusable workflows it calls
+/// (followed transitively), or through artifacts or triggers taken from another run of
+/// a workflow that builds Desktop and uploads artifacts.
+fn workflows_publishing_desktop(files: &[(String, String)]) -> Vec<String> {
+    let text_of = |name: &str| {
+        files
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, t)| t.as_str())
+    };
+    let desktop_exporters: Vec<&str> = files
+        .iter()
+        .filter(|(_, t)| builds_desktop(t) && t.contains("upload-artifact"))
+        .map(|(n, _)| n.as_str())
+        .collect();
+    let mut bad = Vec::new();
+    for (name, _) in files {
+        // The workflow and every local workflow it calls, transitively.
+        let mut seen = vec![name.clone()];
+        let mut i = 0;
+        while i < seen.len() {
+            let calls = text_of(&seen[i])
+                .map(local_workflow_calls)
+                .unwrap_or_default();
+            for call in calls {
+                if !seen.contains(&call) {
+                    seen.push(call);
+                }
+            }
+            i += 1;
+        }
+        let texts: Vec<&str> = seen.iter().filter_map(|n| text_of(n)).collect();
+        if !texts.iter().any(|t| publishes(t)) {
+            continue;
+        }
+        let builds = texts.iter().any(|t| builds_desktop(t));
+        let imports = texts.iter().any(|t| imports_other_runs(t))
+            && desktop_exporters
+                .iter()
+                .any(|e| !seen.iter().any(|s| s == e));
+        if builds || imports {
+            bad.push(name.clone());
+        }
+    }
+    bad
+}
+
 #[test]
 fn no_release_workflow_ships_the_desktop_daemon_before_its_workload() {
     let workflows = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.github/workflows");
-    let mut checked = 0;
+    let mut files = Vec::new();
     for entry in std::fs::read_dir(&workflows).expect("workflows folder") {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         if !(name.ends_with(".yml") || name.ends_with(".yaml")) {
             continue;
         }
-        let text = std::fs::read_to_string(&path).unwrap();
-        checked += 1;
-        let publishes = text.contains("release:")
-            || text.contains("tags:")
-            || text.contains("softprops/action-gh-release")
-            || text.contains("gh release");
-        let builds_desktop = builds_desktop(&text);
-        assert!(
-            !(publishes && builds_desktop),
-            "{name} publishes the desktop app, whose daemon has no background workload yet"
+        files.push((name, std::fs::read_to_string(&path).unwrap()));
+    }
+    assert!(!files.is_empty(), "no workflow was read");
+    let bad = workflows_publishing_desktop(&files);
+    assert!(
+        bad.is_empty(),
+        "{bad:?} publish the desktop app, whose daemon has no background workload yet"
+    );
+}
+
+#[test]
+fn desktop_publish_check_follows_builds_split_across_workflows() {
+    let f = |n: &str, t: &str| (n.to_owned(), t.to_owned());
+    let build = "jobs:\n  b:\n    steps:\n      - run: cargo build --release -p cashpilot-desktop\n      - uses: actions/upload-artifact@v7\n";
+    let publish = "on:\n  push:\n    tags: ['v*']\njobs:\n  p:\n    steps:\n      - uses: softprops/action-gh-release@v2\n";
+    // One file that builds and publishes.
+    assert_eq!(
+        workflows_publishing_desktop(&[f("one.yml", &format!("{publish}{build}"))]),
+        vec!["one.yml".to_owned()]
+    );
+    // A publishing workflow that calls a reusable Desktop build.
+    let caller = format!("{publish}  build:\n    uses: ./.github/workflows/desk.yml\n");
+    assert_eq!(
+        workflows_publishing_desktop(&[f("rel.yml", &caller), f("desk.yml", build)]),
+        vec!["rel.yml".to_owned()]
+    );
+    // Through a second level of reusable workflows.
+    let mid = "jobs:\n  m:\n    uses: \"./.github/workflows/desk.yml\"\n";
+    let caller = format!("{publish}  m:\n    uses: ./.github/workflows/mid.yml\n");
+    assert_eq!(
+        workflows_publishing_desktop(&[
+            f("rel.yml", &caller),
+            f("mid.yml", mid),
+            f("desk.yml", build)
+        ]),
+        vec!["rel.yml".to_owned()]
+    );
+    // A publishing workflow that takes artifacts from another run of a Desktop build.
+    for import in [
+        "on:\n  workflow_run:\n    workflows: [desk]\n",
+        "      - uses: actions/download-artifact@v8\n        with:\n          run-id: 1\n",
+        "      - run: gh run download 1\n",
+    ] {
+        assert_eq!(
+            workflows_publishing_desktop(&[
+                f("rel.yml", &format!("{publish}{import}")),
+                f("desk.yml", build)
+            ]),
+            vec!["rel.yml".to_owned()],
+            "{import:?}"
         );
     }
-    assert!(checked > 0, "no workflow was read");
+    // Publishing without Desktop, and building Desktop without publishing, both pass.
+    let server =
+        "jobs:\n  s:\n    steps:\n      - run: cargo build --release -p cashpilot-server\n";
+    assert!(
+        workflows_publishing_desktop(&[
+            f("rel.yml", &format!("{publish}{server}")),
+            f("desk.yml", build)
+        ])
+        .is_empty()
+    );
 }
