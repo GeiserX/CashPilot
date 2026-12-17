@@ -1219,7 +1219,7 @@ dependencies = [
  "chrono",
  "getrandom 0.3.4",
  "hex",
- "hmac",
+ "hmac 0.12.1",
  "http-body-util",
  "if-addrs",
  "regex",
