@@ -662,10 +662,8 @@ fn decode_xml_entities(s: &str) -> Option<String> {
             "quot" => '"',
             "apos" => '\'',
             _ => {
-                let code = if let Some(hex) = entity
-                    .strip_prefix("#x")
-                    .or_else(|| entity.strip_prefix("#X"))
-                {
+                // XML 1.0 `CharRef` allows only a lowercase `x` for hex references.
+                let code = if let Some(hex) = entity.strip_prefix("#x") {
                     if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
                         return None;
                     }
@@ -1081,10 +1079,11 @@ fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
         .strip_suffix("</dict>")
         .ok_or_else(|| "malformed </dict> closing tag".to_owned())?;
 
+    let mut found = None;
     loop {
         cursor = skip_xml_trivia(cursor)?;
         if cursor.is_empty() {
-            return Ok(None);
+            break;
         }
         let (key_tag, key_elem, after_key) = parse_xml_element(cursor)?;
         if key_tag != "key" {
@@ -1108,9 +1107,77 @@ fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
                     "expected <dict> for EnvironmentVariables, found <{val_tag}>"
                 ));
             }
-            return Ok(Some(format!("\t{KEY_TAG}\n\t{val_elem}\n")));
+            if found.is_some() {
+                return Err("plist has more than one EnvironmentVariables key".to_owned());
+            }
+            found = Some(format!("\t{KEY_TAG}\n\t{val_elem}\n"));
         }
         cursor = after_val;
+    }
+    Ok(found)
+}
+
+/// Read `key` from the LaunchAgent's `EnvironmentVariables`, through the validated
+/// plist parser. The value is returned verbatim (`None` when absent or empty, which Go
+/// treats as unset). Fails, so takeover refuses, on any form it does not read exactly:
+/// a malformed plist, a duplicate key, a value that is not a `<string>`, or another
+/// variable that decides the helper's data folder (`HOME`, `XDG_DATA_HOME`, `APPDATA`,
+/// `USERPROFILE`).
+pub fn try_extract_plist_env_var(plist: &str, key: &str) -> Result<Option<String>, String> {
+    let Some(block) = try_extract_plist_env_block(plist)? else {
+        return Ok(None);
+    };
+    let after_key = block
+        .trim_start()
+        .strip_prefix("<key>EnvironmentVariables</key>")
+        .ok_or_else(|| "malformed EnvironmentVariables block".to_owned())?;
+    let (_, dict_elem, _) = parse_xml_element(after_key)?;
+    let open_end =
+        find_tag_close(dict_elem).ok_or_else(|| "malformed <dict> opening tag".to_owned())?;
+    if dict_elem[1..open_end].trim_end().ends_with('/') {
+        return Ok(None);
+    }
+    let mut cursor = dict_elem[open_end + 1..]
+        .strip_suffix("</dict>")
+        .ok_or_else(|| "malformed </dict> closing tag".to_owned())?;
+    let mut found: Option<Option<String>> = None;
+    loop {
+        cursor = skip_xml_trivia(cursor)?;
+        if cursor.is_empty() {
+            return Ok(found.flatten());
+        }
+        let (_, key_elem, after_key) = parse_xml_element(cursor)?;
+        let name = key_elem
+            .strip_prefix("<key>")
+            .and_then(|k| k.strip_suffix("</key>"))
+            .and_then(decode_xml_text)
+            .ok_or_else(|| "unsupported markup in an EnvironmentVariables <key>".to_owned())?;
+        let (val_tag, val_elem, after_val) = parse_xml_element(after_key)?;
+        cursor = after_val;
+        if !crate::process_probe::FOLDER_ENV_KEYS.contains(&name.as_str()) {
+            continue;
+        }
+        if name != key {
+            return Err(format!(
+                "the LaunchAgent sets {name}, which decides the helper's data folder"
+            ));
+        }
+        if found.is_some() {
+            return Err(format!("the LaunchAgent sets {name} more than once"));
+        }
+        if val_tag != "string" {
+            return Err(format!("the LaunchAgent sets {name} to a <{val_tag}>"));
+        }
+        let close = find_tag_close(val_elem).ok_or_else(|| "malformed <string>".to_owned())?;
+        let value = if val_elem[1..close].trim_end().ends_with('/') {
+            String::new()
+        } else {
+            val_elem[close + 1..]
+                .strip_suffix("</string>")
+                .and_then(decode_xml_text)
+                .ok_or_else(|| format!("unsupported markup in the LaunchAgent's {name}"))?
+        };
+        found = Some((!value.is_empty()).then_some(value));
     }
 }
 

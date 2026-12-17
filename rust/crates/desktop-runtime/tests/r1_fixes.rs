@@ -427,7 +427,7 @@ fn r1_m00_m09_m21_preflight_refuses_malformed_and_locked_key_without_stopping_or
                     argv_known: true,
                     data_dir: None,
                     env_known: true,
-                    env_data_dir: None,
+                    env_vars: BTreeMap::new(),
                 })
             } else {
                 ProcProbe::Gone
@@ -1067,7 +1067,7 @@ fn r3_takeover_validates_registration_rewrite_before_stopping_helper() {
                 argv_known: true,
                 data_dir: None,
                 env_known: true,
-                env_data_dir: None,
+                env_vars: BTreeMap::new(),
             })
         }
         fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
@@ -1211,7 +1211,7 @@ fn r3_stale_done_marker_detects_post_fresh_install_db_and_go_rollback_while_keep
                     argv_known: true,
                     data_dir: None,
                     env_known: true,
-                    env_data_dir: None,
+                    env_vars: BTreeMap::new(),
                 })
             } else {
                 ProcProbe::Gone
@@ -1412,7 +1412,7 @@ fn r3_unified_lock_and_malformed_client_id_refused_before_stop() {
                 argv_known: true,
                 data_dir: None,
                 env_known: true,
-                env_data_dir: None,
+                env_vars: BTreeMap::new(),
             })
         }
         fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
@@ -1807,7 +1807,8 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
     };
 
     // 1. Signal error must NOT be ignored and must NOT record PID in stopped_pids.
-    struct FailingSignalProcs;
+    /// Its live helper's environment names this folder.
+    struct FailingSignalProcs(BTreeMap<String, String>);
     impl ProcessTable for FailingSignalProcs {
         fn list_pids(&self) -> Result<Vec<u32>, String> {
             Ok(vec![5555])
@@ -1821,7 +1822,7 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
                     argv_known: true,
                     data_dir: None,
                     env_known: true,
-                    env_data_dir: None,
+                    env_vars: self.0.clone(),
                 })
             } else {
                 ProcProbe::Gone
@@ -1844,7 +1845,10 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
         exe: None,
         rewrote: Arc::new(AtomicBool::new(false)),
     };
-    let procs1 = FailingSignalProcs;
+    let procs1 = FailingSignalProcs(BTreeMap::from([(
+        "CASHPILOT_DESKTOP_DATA_DIR".to_owned(),
+        app1.to_string_lossy().into_owned(),
+    )]));
     let ctx1 = TakeoverContext::new(
         CallerRole::Daemon,
         TargetOs::MacOs,
@@ -3961,7 +3965,7 @@ fn r4_f1_fresh_install_stays_done_after_30_writes_config_db_and_native_state() {
                     argv_known: true,
                     data_dir: None,
                     env_known: true,
-                    env_data_dir: None,
+                    env_vars: BTreeMap::new(),
                 })
             } else {
                 ProcProbe::Gone
@@ -4103,7 +4107,7 @@ fn r4_f2_completed_install_ignores_transient_read_error_and_added_column() {
                     argv_known: true,
                     data_dir: None,
                     env_known: true,
-                    env_data_dir: None,
+                    env_vars: BTreeMap::new(),
                 })
             } else {
                 ProcProbe::Gone
@@ -4476,7 +4480,7 @@ fn r4_f4_pure_wrong_key_refused_before_stop_with_files_untouched() {
                     argv_known: true,
                     data_dir: None,
                     env_known: true,
-                    env_data_dir: None,
+                    env_vars: BTreeMap::new(),
                 })
             } else {
                 ProcProbe::Gone
@@ -4972,6 +4976,7 @@ fn r5_r4_2_go2x_after_fresh_install_triggers_full_takeover() {
     }
 
     struct Fake2xDaemonProcs {
+        helper_env: BTreeMap<String, String>,
         exe_2x: String,
         alive: AtomicBool,
         signals: AtomicUsize,
@@ -4993,7 +4998,7 @@ fn r5_r4_2_go2x_after_fresh_install_triggers_full_takeover() {
                     argv_known: true,
                     data_dir: None,
                     env_known: true,
-                    env_data_dir: None,
+                    env_vars: self.helper_env.clone(),
                 })
             } else {
                 ProcProbe::Gone
@@ -5032,6 +5037,10 @@ fn r5_r4_2_go2x_after_fresh_install_triggers_full_takeover() {
             rewrites: AtomicUsize::new(0),
         };
         let procs = Fake2xDaemonProcs {
+            helper_env: BTreeMap::from([(
+                "CASHPILOT_DESKTOP_DATA_DIR".to_owned(),
+                app_dir.to_string_lossy().into_owned(),
+            )]),
             exe_2x: exe_2x.to_owned(),
             alive: AtomicBool::new(false),
             signals: AtomicUsize::new(0),
@@ -5107,6 +5116,10 @@ fn r5_r4_2_go2x_after_fresh_install_triggers_full_takeover() {
             rewrites: AtomicUsize::new(0),
         };
         let procs = Fake2xDaemonProcs {
+            helper_env: BTreeMap::from([(
+                "CASHPILOT_DESKTOP_DATA_DIR".to_owned(),
+                app_dir.to_string_lossy().into_owned(),
+            )]),
             exe_2x: exe_2x.to_owned(),
             alive: AtomicBool::new(false),
             signals: AtomicUsize::new(0),
@@ -5285,7 +5298,7 @@ fn r6_r5_1_fresh_install_moved_3x_helper_and_daemon_stay_on_fast_path() {
                     argv_known: true,
                     data_dir: None,
                     env_known: true,
-                    env_data_dir: None,
+                    env_vars: BTreeMap::new(),
                 })
             } else {
                 ProcProbe::Gone
@@ -5482,7 +5495,7 @@ fn r6_r5_1_helper_or_daemon_only_refusal_preserves_fresh_install_done_record() {
                     argv_known: true,
                     data_dir: None,
                     env_known: true,
-                    env_data_dir: None,
+                    env_vars: BTreeMap::new(),
                 })
             } else {
                 ProcProbe::Gone

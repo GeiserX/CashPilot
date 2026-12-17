@@ -216,6 +216,92 @@ pub fn resolve_app_dir_for(
     }
 }
 
+/// Whether `s` is absolute, so it names the same folder from any working directory:
+/// rooted at `/` on Unix; `X:\`, `X:/` or a UNC `\\` prefix on Windows. The host's own
+/// rule (`Path::is_absolute`) is accepted too: in production the host is the target and
+/// both rules agree, while a test that simulates another target keeps its host's
+/// absolute temporary folders.
+pub fn is_absolute_for(os: TargetOs, s: &str) -> bool {
+    Path::new(s).is_absolute() || is_absolute_on_target(os, s)
+}
+
+fn is_absolute_on_target(os: TargetOs, s: &str) -> bool {
+    match os {
+        TargetOs::MacOs | TargetOs::Linux => s.starts_with('/'),
+        TargetOs::Windows => {
+            let b = s.as_bytes();
+            (b.len() >= 3
+                && b[0].is_ascii_alphabetic()
+                && b[1] == b':'
+                && matches!(b[2], b'\\' | b'/'))
+                || s.starts_with("\\\\")
+                || s.starts_with("//")
+        }
+    }
+}
+
+/// The data folder that a helper whose own environment is `vars` opens when it has no
+/// `--data-dir`, resolved the way Go 2.4.0 `appDataDir` does: a non-empty
+/// `CASHPILOT_DESKTOP_DATA_DIR` verbatim, else the OS default from the helper's own
+/// `HOME` / `XDG_DATA_HOME` / `APPDATA` / `USERPROFILE`. It fails rather than guesses
+/// whenever the answer would depend on the helper's working folder or on a rule where
+/// Go 2.4 and 3.x differ: a relative or blank value, a `..` component, or a missing base.
+pub fn helper_env_app_dir_for(
+    os: TargetOs,
+    vars: &BTreeMap<String, String>,
+) -> Result<PathBuf, String> {
+    fn checked<'v>(os: TargetOs, name: &str, value: &'v str) -> Result<&'v str, String> {
+        if value.trim().is_empty() {
+            return Err(format!("{name} is blank"));
+        }
+        if !is_absolute_for(os, value) {
+            return Err(format!("{name} is not an absolute path"));
+        }
+        if value.split(['/', '\\']).any(|c| c == "..") {
+            return Err(format!("{name} contains '..'"));
+        }
+        Ok(value)
+    }
+    let get = |k: &str| vars.get(k).map(String::as_str).filter(|v| !v.is_empty());
+    if let Some(dir) = get(DATA_DIR_ENV) {
+        return Ok(PathBuf::from(checked(os, DATA_DIR_ENV, dir)?));
+    }
+    match os {
+        TargetOs::MacOs => {
+            let home = get("HOME").ok_or_else(|| "HOME is not set".to_owned())?;
+            Ok(PathBuf::from(checked(os, "HOME", home)?)
+                .join("Library")
+                .join("Application Support")
+                .join(MACOS_APP_ID))
+        }
+        TargetOs::Linux => {
+            if let Some(xdg) = get("XDG_DATA_HOME") {
+                return Ok(PathBuf::from(checked(os, "XDG_DATA_HOME", xdg)?).join(LINUX_APP_DIR));
+            }
+            let home = get("HOME").ok_or_else(|| "HOME is not set".to_owned())?;
+            Ok(PathBuf::from(checked(os, "HOME", home)?)
+                .join(".local")
+                .join("share")
+                .join(LINUX_APP_DIR))
+        }
+        TargetOs::Windows => {
+            if let Some(appdata) = get("APPDATA") {
+                return Ok(join_windows_path(
+                    checked(os, "APPDATA", appdata)?,
+                    WINDOWS_APP_DIR,
+                ));
+            }
+            let home = get("USERPROFILE")
+                .ok_or_else(|| "APPDATA and USERPROFILE are not set".to_owned())?;
+            Ok(join_windows_path(
+                &join_windows_path(checked(os, "USERPROFILE", home)?, "AppData\\Roaming")
+                    .to_string_lossy(),
+                WINDOWS_APP_DIR,
+            ))
+        }
+    }
+}
+
 fn join_windows_path(base: &str, leaf: &str) -> PathBuf {
     let base = base.trim_end_matches(['\\', '/']);
     PathBuf::from(format!("{base}\\{leaf}"))

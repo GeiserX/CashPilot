@@ -5,6 +5,8 @@
 //! - Linux: `/proc/<pid>/exe` (handling `" (deleted)"`) + `/proc/<pid>/stat` starttime + `/proc/stat` btime
 //! - Windows: `CreateToolhelp32Snapshot` basename hints + `QueryFullProcessImageNameW` + `GetProcessTimes`
 
+use std::collections::BTreeMap;
+
 /// Observed role of a live process sharing the Desktop executable path, derived
 /// from its OS command line (`argv`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,20 +181,38 @@ pub fn extract_process_data_dir<S: AsRef<str>>(argv: &[S]) -> Option<String> {
     found
 }
 
-/// Extract `CASHPILOT_DESKTOP_DATA_DIR` from a process's `KEY=VALUE` environment list.
-pub fn extract_env_data_dir<S: AsRef<str>>(envp: &[S]) -> Option<String> {
-    let mut found = None;
+/// The environment variables Go 2.4.0 `appDataDir` (and the 3.x resolver) read to
+/// choose a data folder. A helper's copy of these decides which folder it serves.
+pub const FOLDER_ENV_KEYS: [&str; 5] = [
+    crate::paths::DATA_DIR_ENV,
+    "HOME",
+    "XDG_DATA_HOME",
+    "APPDATA",
+    "USERPROFILE",
+];
+
+/// Extract the folder-locating variables ([`FOLDER_ENV_KEYS`]) from a process's
+/// `KEY=VALUE` environment list. Values are kept verbatim (never trimmed), and the
+/// first entry for a key wins, as Go's `syscall.Getenv` (`copyenv`) resolves duplicates.
+pub fn extract_folder_env<S: AsRef<str>>(envp: &[S]) -> BTreeMap<String, String> {
+    let mut found = BTreeMap::new();
     for entry in envp {
-        if let Some(val) = entry.as_ref().strip_prefix("CASHPILOT_DESKTOP_DATA_DIR=") {
-            let trimmed = val.trim();
-            if trimmed.is_empty() {
-                found = None;
-            } else {
-                found = Some(trimmed.to_owned());
-            }
+        let Some((key, val)) = entry.as_ref().split_once('=') else {
+            continue;
+        };
+        if FOLDER_ENV_KEYS.contains(&key) && !found.contains_key(key) {
+            found.insert(key.to_owned(), val.to_owned());
         }
     }
     found
+}
+
+/// Extract `CASHPILOT_DESKTOP_DATA_DIR` from a process's `KEY=VALUE` environment list,
+/// verbatim, first entry wins; `None` when absent or empty (Go ignores an empty value).
+pub fn extract_env_data_dir<S: AsRef<str>>(envp: &[S]) -> Option<String> {
+    extract_folder_env(envp)
+        .remove(crate::paths::DATA_DIR_ENV)
+        .filter(|v| !v.is_empty())
 }
 
 /// Split a Windows command-line string into `argv` tokens following standard
@@ -348,6 +368,45 @@ pub fn parse_macos_procargs2_with_env(buf: &[u8]) -> Option<(Vec<String>, Vec<St
     Some((args, envp))
 }
 
+/// Parse a macOS `KERN_PROCARGS2` buffer into `argv` and the folder-locating
+/// environment ([`extract_folder_env`]). The environment list ends at its first empty
+/// string, so an empty entry inside `envp` hides every entry after it; when a later
+/// string still names a folder variable the environment is reported unknown (`None`)
+/// rather than read short.
+pub fn parse_macos_procargs2_argv_and_folder_env(
+    buf: &[u8],
+) -> Option<(Vec<String>, Option<BTreeMap<String, String>>)> {
+    let (argv, envp) = parse_macos_procargs2_with_env(buf)?;
+    // Locate the end of the parsed environment, then scan the rest of the buffer.
+    let mut pos = 4usize;
+    while pos < buf.len() && buf[pos] != 0 {
+        pos += 1;
+    }
+    while pos < buf.len() && buf[pos] == 0 {
+        pos += 1;
+    }
+    let mut skip = argv.len() + envp.len();
+    while skip > 0 && pos < buf.len() {
+        while pos < buf.len() && buf[pos] != 0 {
+            pos += 1;
+        }
+        pos += 1;
+        skip -= 1;
+    }
+    let rest = buf.get(pos..).unwrap_or_default();
+    let hidden = rest.split(|&b| b == 0).any(|part| {
+        let part = String::from_utf8_lossy(part);
+        FOLDER_ENV_KEYS.iter().any(|k| {
+            part.strip_prefix(k)
+                .is_some_and(|tail| tail.starts_with('='))
+        })
+    });
+    if hidden {
+        return Some((argv, None));
+    }
+    Some((argv, Some(extract_folder_env(&envp))))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiveProcessIdentity {
     pub exe_path: String,
@@ -360,10 +419,11 @@ pub struct LiveProcessIdentity {
     pub argv_known: bool,
     /// Explicit `--data-dir` / `-data-dir` binding parsed from `argv`, if any.
     pub data_dir: Option<String>,
-    /// True when the process's OS environment (`envp`) was read, so `env_data_dir` is authoritative.
+    /// True when the process's OS environment (`envp`) was read in full, so `env_vars` is authoritative.
     pub env_known: bool,
-    /// `CASHPILOT_DESKTOP_DATA_DIR` parsed from the process's OS environment, if any.
-    pub env_data_dir: Option<String>,
+    /// The folder-locating variables ([`FOLDER_ENV_KEYS`]) from the process's OS
+    /// environment, verbatim. Authoritative only when `env_known` is true.
+    pub env_vars: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1004,7 +1064,7 @@ fn macos_sysctl_create_time_ms(pid: i32) -> Result<Option<i64>, String> {
 /// a `--daemon` helper from a GUI window and identify its data folder.
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
-fn macos_proc_argv_and_env(pid: i32) -> Option<(Vec<String>, Vec<String>)> {
+fn macos_proc_argv_and_env(pid: i32) -> Option<(Vec<String>, Option<BTreeMap<String, String>>)> {
     let mut mib: [libc::c_int; 3] = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut size: libc::size_t = 0;
     let rc = unsafe {
@@ -1035,7 +1095,7 @@ fn macos_proc_argv_and_env(pid: i32) -> Option<(Vec<String>, Vec<String>)> {
         return None;
     }
     buf.truncate(size);
-    parse_macos_procargs2_with_env(&buf)
+    parse_macos_procargs2_argv_and_folder_env(&buf)
 }
 
 #[cfg(target_os = "macos")]
@@ -1078,7 +1138,7 @@ fn macos_probe_pid(pid: i32) -> LiveProcessProbe {
     let exe_path = String::from_utf8_lossy(&path_buf[..path_len as usize]).into_owned();
     let argv_and_env = macos_proc_argv_and_env(pid);
     let argv_known = argv_and_env.is_some();
-    let env_known = argv_and_env.is_some();
+    let env_known = argv_and_env.as_ref().is_some_and(|(_, env)| env.is_some());
     let role = argv_and_env
         .as_ref()
         .map(|(argv, _)| classify_process_argv(argv))
@@ -1086,9 +1146,10 @@ fn macos_probe_pid(pid: i32) -> LiveProcessProbe {
     let data_dir = argv_and_env
         .as_ref()
         .and_then(|(argv, _)| extract_process_data_dir(argv));
-    let env_data_dir = argv_and_env
+    let env_vars = argv_and_env
         .as_ref()
-        .and_then(|(_, envp)| extract_env_data_dir(envp));
+        .and_then(|(_, env)| env.clone())
+        .unwrap_or_default();
 
     LiveProcessProbe::Alive(LiveProcessIdentity {
         exe_path,
@@ -1098,7 +1159,7 @@ fn macos_probe_pid(pid: i32) -> LiveProcessProbe {
         argv_known,
         data_dir,
         env_known,
-        env_data_dir,
+        env_vars,
     })
 }
 
@@ -1296,7 +1357,7 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
             .collect()
     });
     let env_known = envp.is_some();
-    let env_data_dir = envp.as_deref().and_then(extract_env_data_dir);
+    let env_vars = envp.as_deref().map(extract_folder_env).unwrap_or_default();
 
     LiveProcessProbe::Alive(LiveProcessIdentity {
         exe_path,
@@ -1306,7 +1367,7 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
         argv_known,
         data_dir,
         env_known,
-        env_data_dir,
+        env_vars,
     })
 }
 
@@ -1581,7 +1642,7 @@ fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
         argv_known,
         data_dir,
         env_known: false,
-        env_data_dir: None,
+        env_vars: BTreeMap::new(),
     })
 }
 

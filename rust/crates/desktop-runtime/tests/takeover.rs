@@ -1042,6 +1042,8 @@ fn row24_daemon_takeover_from_go_230_migrates_data_preserving_keychain_and_crede
     struct LegacyRegistrar {
         exe: Mutex<Option<String>>,
         args: Mutex<Vec<String>>,
+        /// The registration's own `CASHPILOT_DESKTOP_DATA_DIR`.
+        env_data_dir: Option<String>,
     }
     impl HelperRegistrar for LegacyRegistrar {
         fn registered_exe(&self) -> Result<Option<String>, String> {
@@ -1049,6 +1051,9 @@ fn row24_daemon_takeover_from_go_230_migrates_data_preserving_keychain_and_crede
         }
         fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
             Ok(*self.args.lock().unwrap() == args)
+        }
+        fn registered_env_data_dir(&self) -> Result<Option<String>, String> {
+            Ok(self.env_data_dir.clone())
         }
         fn rewrite_in_place(
             &self,
@@ -1074,6 +1079,8 @@ fn row24_daemon_takeover_from_go_230_migrates_data_preserving_keychain_and_crede
     let reg = LegacyRegistrar {
         exe: Mutex::new(Some("/old/2.3/cashpilot-desktop".to_owned())),
         args: Mutex::new(vec!["--daemon".to_owned()]),
+        // The 2.3 registration started its helper with the folder in its environment.
+        env_data_dir: Some(tmp.path().display().to_string()),
     };
     let clock = FixedTestClock;
     let tk = TakeoverContext::new(
