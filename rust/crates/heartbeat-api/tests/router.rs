@@ -157,3 +157,22 @@ async fn partial_reads_override_listed_inventory_and_only_post_is_supported() {
         StatusCode::METHOD_NOT_ALLOWED
     );
 }
+
+#[tokio::test]
+async fn malformed_protocol_is_accepted_not_422() {
+    let app = app();
+    for bad in [
+        json!("1"),
+        json!(-1),
+        json!(1.0),
+        json!(4294967296_u64),
+        json!({}),
+    ] {
+        let response = post(&app, Some("box"), &json!({"name": "box", "protocol": bad})).await;
+        assert_eq!(
+            response.status(),
+            StatusCode::OK,
+            "malformed protocol {bad} must not be rejected with 422"
+        );
+    }
+}

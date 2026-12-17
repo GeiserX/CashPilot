@@ -2,13 +2,49 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cashpilot_contracts::{VersionComparison, compare_versions};
-use serde::{Deserialize, Serialize};
+use cashpilot_contracts::{
+    PROTOCOL_VERSION, VersionComparison, compare_protocol, compare_versions,
+};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 use crate::{COMMAND_FEATURE, Rejection};
 
 type Object = BTreeMap<String, Value>;
+
+/// Top-level `protocol` field on a heartbeat, deserialized leniently so a
+/// malformed value (`"1"`, `-1`, `1.0`, `2^32`, `{}`) triggers a skew warning
+/// instead of a 422 rejection.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ReportedProtocol {
+    #[default]
+    Missing,
+    Valid(u32),
+    Malformed,
+}
+
+impl<'de> Deserialize<'de> for ReportedProtocol {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        Ok(match value {
+            Value::Null => Self::Missing,
+            Value::Number(num) => match num.as_u64().and_then(|v| u32::try_from(v).ok()) {
+                Some(p) => Self::Valid(p),
+                None => Self::Malformed,
+            },
+            _ => Self::Malformed,
+        })
+    }
+}
+
+impl Serialize for ReportedProtocol {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Valid(p) => serializer.serialize_some(p),
+            Self::Missing | Self::Malformed => serializer.serialize_none(),
+        }
+    }
+}
 
 #[derive(Deserialize, Serialize)]
 pub struct Heartbeat {
@@ -26,6 +62,8 @@ pub struct Heartbeat {
     pub activity: Option<Object>,
     #[serde(default)]
     pub new_client_id: String,
+    #[serde(default)]
+    pub protocol: ReportedProtocol,
 }
 
 impl Heartbeat {
@@ -144,6 +182,8 @@ pub struct Reply {
     pub activity: ActivitySetting,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub earnings: Option<Earnings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<u32>,
 }
 
 pub struct Registry {
@@ -194,6 +234,53 @@ impl Registry {
                 fleet_exits: Vec::new(),
                 activity: ActivitySetting::default(),
                 earnings: account.earnings(report),
+                protocol: None,
+            },
+        })
+    }
+
+    /// Receive a 4.0 heartbeat using the top-level `protocol` integer for skew detection.
+    ///
+    /// Missing `protocol` (3.7 worker, Desktop 2.3) is `Unknown` (no skew warning).
+    /// A concrete mismatch sets `version_skew = true` (warn) and never refuses.
+    /// `system_info.protocol` is intentionally ignored so there is one source of truth.
+    pub fn receive_v4(
+        &mut self,
+        report: &Heartbeat,
+        account: &Account,
+    ) -> Result<Registration, Rejection> {
+        let client_id = report.identity()?.to_owned();
+        let worker_id = match self.ids.get(&client_id) {
+            Some(id) => *id,
+            None => {
+                let id = self
+                    .first_id
+                    .checked_add(self.ids.len() as u64)
+                    .ok_or(Rejection::InvalidBody)?;
+                self.ids.insert(client_id.clone(), id);
+                id
+            }
+        };
+        let skew = match report.protocol {
+            ReportedProtocol::Missing => false,
+            ReportedProtocol::Valid(p) => {
+                compare_protocol(PROTOCOL_VERSION, Some(p)) == VersionComparison::Skewed
+            }
+            ReportedProtocol::Malformed => true,
+        };
+        Ok(Registration {
+            client_id,
+            complete: report.complete(),
+            reference_version: None,
+            version_skew: skew,
+            body: Reply {
+                status: "ok",
+                worker_id,
+                features: vec![COMMAND_FEATURE],
+                fleet_exits: Vec::new(),
+                activity: ActivitySetting::default(),
+                earnings: account.earnings(report),
+                protocol: Some(PROTOCOL_VERSION),
             },
         })
     }
