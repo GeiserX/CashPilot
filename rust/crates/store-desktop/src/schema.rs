@@ -357,7 +357,11 @@ fn appended_columns(original: &str, actual: &str) -> Option<String> {
     let head = head.trim_end();
     let tail = tail.trim_start();
     let rest = actual.strip_prefix(head)?.trim_start();
-    let inner = rest.strip_prefix(',')?.trim_end().strip_suffix(tail)?.trim();
+    let inner = rest
+        .strip_prefix(',')?
+        .trim_end()
+        .strip_suffix(tail)?
+        .trim();
     (!inner.is_empty()).then(|| inner.to_owned())
 }
 
