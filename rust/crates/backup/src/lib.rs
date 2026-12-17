@@ -6,7 +6,7 @@
 pub mod pre_upgrade;
 
 pub use pre_upgrade::{
-    BACKUP_MANIFEST_VERSION, BackupManifest, BackupOutcome, BackupSpec, EntryKind,
+    BACKUP_MANIFEST_VERSION, BackupManifest, BackupOutcome, BackupScope, BackupSpec, EntryKind,
     ExistingBackupState, MANIFEST_FILENAME, MIGRATE_LOCK_FILENAME, MigrateLock,
     PRE_3_0_BACKUP_NAME, PRE_4_0_BACKUP_NAME, PreUpgradeError, RESTORE_IN_PROGRESS_FILENAME,
     RestoreReport, WORKER_IDENTITY_FILENAMES, WORKER_RESTORE_RECORD_FILENAME, atomic_write_synced,

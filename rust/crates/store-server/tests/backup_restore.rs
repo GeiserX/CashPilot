@@ -3328,18 +3328,17 @@ fn r6_upgrade_database_classifies_canonical_by_file_identity() {
     );
 }
 
-/// CodeRabbit (#1451, round 6, 4960642969 + N3): `sync_recorded_key_policy` must surface I/O
-/// errors when persisting or clearing `backups/.key_policy`, and `remove_data_folder_key` must
-/// persist the policy BEFORE unlinking `.fernet_key` so a read-only `backups/` directory leaves
-/// `.fernet_key` intact and retryable.
-#[cfg(unix)]
+/// CodeRabbit (#1451, round 6, 4960642969 + N3; round 8, 4962335583): `sync_recorded_key_policy`
+/// must surface I/O errors when persisting or clearing `backups/.key_policy`, and
+/// `remove_data_folder_key` must persist the policy BEFORE unlinking `.fernet_key` so an I/O
+/// failure leaves `.fernet_key` intact and retryable. Uses a directory at the marker path as a
+/// deterministic conflict independent of runner privileges (`CAP_DAC_OVERRIDE`).
 #[test]
 fn r6_key_policy_sync_error_propagates_and_preserves_live_key() {
-    use std::os::unix::fs::PermissionsExt;
-
     let dir = tempdir().unwrap();
     let backups_dir = dir.path().join("backups");
     fs::create_dir_all(&backups_dir).unwrap();
+    let policy_path = backups_dir.join(cashpilot_store_server::KEY_POLICY_FILENAME);
     let ext_dir = tempdir().unwrap();
     let ext_key = ext_dir.path().join("ext.key");
     let key = fixture_key();
@@ -3360,10 +3359,11 @@ fn r6_key_policy_sync_error_propagates_and_preserves_live_key() {
     )
     .unwrap();
 
-    // Make `backups/` read-only so writing `.key_policy` fails.
-    fs::set_permissions(&backups_dir, fs::Permissions::from_mode(0o500)).unwrap();
+    // Place a directory at `.key_policy` so atomic rename fails deterministically regardless of
+    // runner privileges.
+    fs::create_dir(&policy_path).unwrap();
     let err = cashpilot_store_server::remove_data_folder_key(&resolved)
-        .expect_err("remove_data_folder_key must fail when backups/ is read-only");
+        .expect_err("remove_data_folder_key must fail when .key_policy is a directory");
     assert!(
         matches!(
             err,
@@ -3378,10 +3378,10 @@ fn r6_key_policy_sync_error_propagates_and_preserves_live_key() {
         ".fernet_key must remain intact when policy persistence fails so removal can be retried"
     );
 
-    // Restore write permission and retry: removal succeeds and policy is recorded.
-    fs::set_permissions(&backups_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    // Remove the conflict and retry: removal succeeds and policy is recorded.
+    fs::remove_dir(&policy_path).unwrap();
     cashpilot_store_server::remove_data_folder_key(&resolved)
-        .expect("retry after restoring backups/ permissions must succeed");
+        .expect("retry after removing conflicting directory must succeed");
     assert!(
         !dir.path()
             .join(cashpilot_store_server::FERNET_KEY_FILENAME)
@@ -3392,22 +3392,30 @@ fn r6_key_policy_sync_error_propagates_and_preserves_live_key() {
         Some(cashpilot_store_server::RecordedKeyPolicy::ExternalFile)
     );
 
-    // Also verify clearing a stale `.key_policy` surfaces errors when `backups/` is read-only.
+    // Also verify clearing `.key_policy` surfaces errors deterministically when a directory
+    // occupies the marker path, then succeeds once removed.
     fs::write(
         dir.path().join(cashpilot_store_server::FERNET_KEY_FILENAME),
         key,
     )
     .unwrap();
-    fs::set_permissions(&backups_dir, fs::Permissions::from_mode(0o500)).unwrap();
+    fs::remove_file(&policy_path).unwrap();
+    fs::create_dir(&policy_path).unwrap();
     let clear_err = cashpilot_store_server::sync_recorded_key_policy(dir.path(), &resolved)
-        .expect_err("clearing stale .key_policy must fail when backups/ is read-only");
-    fs::set_permissions(&backups_dir, fs::Permissions::from_mode(0o700)).unwrap();
+        .expect_err("clearing .key_policy must fail when a directory occupies the marker path");
+    fs::remove_dir(&policy_path).unwrap();
     assert!(
         matches!(
             clear_err,
             cashpilot_store_server::FernetError::KeyPolicySyncFailed { .. }
         ),
         "expected KeyPolicySyncFailed on clear, got {clear_err:?}"
+    );
+    cashpilot_store_server::sync_recorded_key_policy(dir.path(), &resolved)
+        .expect("retry clearing policy after removing conflicting directory must succeed");
+    assert_eq!(
+        cashpilot_store_server::read_recorded_key_policy(dir.path()),
+        None
     );
 }
 
@@ -3465,5 +3473,310 @@ fn r6_key_policy_recorded_before_fallible_upgrade_work() {
         cashpilot_store_server::read_recorded_key_policy(dir_cli.path()),
         Some(cashpilot_store_server::RecordedKeyPolicy::EnvironmentOnly),
         "canonical upgrade --database must record .key_policy before fallible conversion"
+    );
+}
+
+/// CodeRabbit (#1451, round 8, Major): if an interrupted first start leaves a table-free v0
+/// snapshot and a populated schema-only v23 DB with plaintext credentials later occupies that
+/// directory, `ServerStore::open` must archive the blank snapshot and snapshot the populated v23
+/// DB before converting credentials.
+#[test]
+fn r8_store_open_replaces_blank_v0_snapshot_for_populated_v23_db() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join(SERVER_DB_FILENAME);
+
+    // 1. Leave a verified table-free v0 snapshot under `backups/pre-4.0.0`.
+    {
+        let conn = Connection::open(&db).unwrap();
+        conn.pragma_update(None, "user_version", 0).unwrap();
+    }
+    {
+        let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+        let spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
+        create_pre_upgrade_backup(&spec, &lock).unwrap();
+    }
+
+    // 2. Place a populated schema-only v23 DB with plaintext credentials in the data dir.
+    fs::remove_file(&db).unwrap();
+    fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+    cashpilot_store_server::upgrade_existing_to_v4(&db).unwrap();
+
+    // 3. Guarded open must archive the blank v0 snapshot to `pre-4.0.0-1` and take a fresh
+    //    pre-conversion snapshot of the populated v23 DB under `pre-4.0.0`.
+    let (_store, report) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(fixture_key()),
+            ..Default::default()
+        },
+    )
+    .expect("guarded open must archive blank v0 snapshot and convert credentials");
+    assert!(
+        matches!(report.backup, BackupOutcome::Created { .. }),
+        "expected fresh snapshot of populated v23 DB, got {:?}",
+        report.backup
+    );
+    assert!(
+        dir.path()
+            .join("backups")
+            .join(format!("{PRE_4_0_BACKUP_NAME}-1"))
+            .join(MANIFEST_FILENAME)
+            .is_file(),
+        "blank v0 snapshot must be archived under pre-4.0.0-1"
+    );
+    let snap_db = dir
+        .path()
+        .join("backups")
+        .join(PRE_4_0_BACKUP_NAME)
+        .join(SERVER_DB_FILENAME);
+    let conn =
+        Connection::open_with_flags(&snap_db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let tables: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(
+        tables > 0,
+        "new pre-4.0.0 snapshot must contain the populated v23 database tables"
+    );
+}
+
+/// CodeRabbit (#1451, round 8, Major + Architecture context): file-mode (`upgrade --database`) and
+/// folder-mode (`compat upgrade --data-dir`) must never reuse each other's `pre-4.0.0` snapshot
+/// in either direction, and must preserve the original recovery point under `pre-4.0.0-1`.
+#[test]
+fn r8_file_mode_and_folder_mode_upgrades_do_not_reuse_each_others_snapshot() {
+    // Direction 1: file-mode creates DB-only `pre-4.0.0` and fails key preflight; folder-mode
+    // then runs with a valid key and MUST archive the DB-only snapshot and capture siblings.
+    let dir1 = tempdir().unwrap();
+    let db1 = dir1.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db1).unwrap();
+    fs::write(
+        dir1.path()
+            .join(cashpilot_store_server::FERNET_KEY_FILENAME),
+        fixture_key(),
+    )
+    .unwrap();
+    fs::write(dir1.path().join("sibling.txt"), b"original-sibling").unwrap();
+
+    let out_file_fail = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-store-server"))
+        .args(["upgrade", "--database", db1.to_str().unwrap()])
+        .env("CASHPILOT_ENCRYPTION_KEY_FILE", "/nonexistent/r8-bad.key")
+        .env_remove("CASHPILOT_ENCRYPTION_KEY")
+        .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
+        .output()
+        .expect("run file-mode upgrade");
+    assert!(
+        !out_file_fail.status.success(),
+        "file-mode upgrade must fail with invalid key file"
+    );
+
+    let out_dir_ok = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-store-server"))
+        .args([
+            "compat",
+            "upgrade",
+            "--data-dir",
+            dir1.path().to_str().unwrap(),
+        ])
+        .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+        .env_remove("CASHPILOT_ENCRYPTION_KEY")
+        .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
+        .output()
+        .expect("run folder-mode upgrade");
+    let stderr1 = String::from_utf8_lossy(&out_dir_ok.stderr);
+    assert!(
+        out_dir_ok.status.success(),
+        "folder-mode upgrade failed: {stderr1}"
+    );
+
+    let pre1: serde_json::Value = serde_json::from_slice(
+        &fs::read(
+            dir1.path()
+                .join("backups")
+                .join(PRE_4_0_BACKUP_NAME)
+                .join(MANIFEST_FILENAME),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(pre1["scope"].as_str(), Some("data-dir"));
+    assert!(
+        pre1["files"]
+            .as_object()
+            .unwrap()
+            .contains_key(cashpilot_store_server::FERNET_KEY_FILENAME),
+        "folder-mode pre-4.0.0 must include .fernet_key"
+    );
+    assert!(
+        pre1["files"]
+            .as_object()
+            .unwrap()
+            .contains_key("sibling.txt"),
+        "folder-mode pre-4.0.0 must include sibling files"
+    );
+    let arch1: serde_json::Value = serde_json::from_slice(
+        &fs::read(
+            dir1.path()
+                .join("backups")
+                .join(format!("{PRE_4_0_BACKUP_NAME}-1"))
+                .join(MANIFEST_FILENAME),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(arch1["scope"].as_str(), Some("database-only"));
+
+    // Direction 2: folder-mode creates full-folder `pre-4.0.0` (e.g. before a failed key check or
+    // via pre-upgrade backup); file-mode then runs and MUST archive the folder-mode snapshot and
+    // create a DB-only `pre-4.0.0` so restoring `pre-4.0.0` leaves sibling files untouched.
+    let dir2 = tempdir().unwrap();
+    let db2 = dir2.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db2).unwrap();
+    let sibling2 = dir2.path().join("sibling.txt");
+    fs::write(&sibling2, b"original-sibling").unwrap();
+    {
+        let lock = MigrateLock::try_acquire(dir2.path()).unwrap();
+        let spec = BackupSpec::server(dir2.path(), PRE_4_0_BACKUP_NAME);
+        create_pre_upgrade_backup(&spec, &lock).unwrap();
+    }
+
+    let out_file_ok = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-store-server"))
+        .args(["upgrade", "--database", db2.to_str().unwrap()])
+        .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
+        .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+        .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
+        .output()
+        .expect("run file-mode upgrade");
+    let stderr2 = String::from_utf8_lossy(&out_file_ok.stderr);
+    assert!(
+        out_file_ok.status.success(),
+        "file-mode upgrade failed: {stderr2}"
+    );
+
+    let pre2: serde_json::Value = serde_json::from_slice(
+        &fs::read(
+            dir2.path()
+                .join("backups")
+                .join(PRE_4_0_BACKUP_NAME)
+                .join(MANIFEST_FILENAME),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(pre2["scope"].as_str(), Some("database-only"));
+    assert!(
+        !pre2["files"]
+            .as_object()
+            .unwrap()
+            .contains_key("sibling.txt"),
+        "file-mode pre-4.0.0 must not capture sibling files"
+    );
+    let arch2: serde_json::Value = serde_json::from_slice(
+        &fs::read(
+            dir2.path()
+                .join("backups")
+                .join(format!("{PRE_4_0_BACKUP_NAME}-1"))
+                .join(MANIFEST_FILENAME),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(arch2["scope"].as_str(), Some("data-dir"));
+    assert!(
+        arch2["files"]
+            .as_object()
+            .unwrap()
+            .contains_key("sibling.txt"),
+        "original folder-mode snapshot must be preserved at pre-4.0.0-1"
+    );
+
+    // Restoring file-mode `pre-4.0.0` leaves modified sibling files alone.
+    fs::write(&sibling2, b"modified-after-upgrade").unwrap();
+    restore_backup(dir2.path(), PRE_4_0_BACKUP_NAME).unwrap();
+    assert_eq!(fs::read(&sibling2).unwrap(), b"modified-after-upgrade");
+}
+
+/// CodeRabbit (#1451, round 8, Minor, fernet.rs:797): when `backups/` cannot be opened for
+/// directory sync (mode `0300` — writable + searchable, not readable), retrying key removal when
+/// `.key_policy` already matches (or clearing `.key_policy`) must still sync `backups/`,
+/// propagate `KeyPolicySyncFailed`, and keep `.fernet_key` intact.
+#[cfg(unix)]
+#[test]
+fn r8_key_policy_syncs_backups_dir_on_matching_and_cleared_retry() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempdir().unwrap();
+    let backups_dir = dir.path().join("backups");
+    fs::create_dir_all(&backups_dir).unwrap();
+    let ext_dir = tempdir().unwrap();
+    let ext_key = ext_dir.path().join("ext.key");
+    let key = fixture_key();
+    fs::write(&ext_key, key).unwrap();
+    let data_key = dir.path().join(cashpilot_store_server::FERNET_KEY_FILENAME);
+    fs::write(&data_key, key).unwrap();
+
+    let resolved = cashpilot_store_server::resolve_fernet_key_for_db(
+        dir.path(),
+        &dir.path().join(SERVER_DB_FILENAME),
+        Some(&ext_key),
+        None,
+        false,
+        false,
+    )
+    .unwrap();
+
+    // Mode 0300 allows creating/renaming/unlinking entries by name, but blocks opening the
+    // directory itself for fsync (unless the runner holds CAP_DAC_OVERRIDE).
+    fs::set_permissions(&backups_dir, fs::Permissions::from_mode(0o300)).unwrap();
+    if fs::File::open(&backups_dir).is_ok() {
+        // Privileged runner (e.g. root with CAP_DAC_OVERRIDE): restore mode and skip.
+        fs::set_permissions(&backups_dir, fs::Permissions::from_mode(0o700)).unwrap();
+        return;
+    }
+
+    // Attempt 1: marker rename succeeds, `sync_dir` fails -> error returned, `.fernet_key` kept.
+    let err1 = cashpilot_store_server::remove_data_folder_key(&resolved)
+        .expect_err("first attempt must fail when backups/ cannot be synced");
+    assert!(matches!(
+        err1,
+        cashpilot_store_server::FernetError::KeyPolicySyncFailed { .. }
+    ));
+    assert!(
+        data_key.exists(),
+        ".fernet_key must stay intact after sync failure"
+    );
+
+    // Attempt 2 (retry while backups/ is still 0300): `.key_policy` already contains
+    // "external-file\n", so the matching-text branch MUST still sync `backups/` and fail.
+    let err2 = cashpilot_store_server::remove_data_folder_key(&resolved)
+        .expect_err("retry with matching marker text must still sync backups/ and fail");
+    assert!(matches!(
+        err2,
+        cashpilot_store_server::FernetError::KeyPolicySyncFailed { .. }
+    ));
+    assert!(
+        data_key.exists(),
+        ".fernet_key must stay intact on retry until backups/ sync succeeds"
+    );
+
+    // Clearing `.key_policy` under mode 0300 unlinks the marker by name, then MUST fail sync.
+    let clear_err = cashpilot_store_server::sync_recorded_key_policy(dir.path(), &resolved)
+        .expect_err("clearing .key_policy must sync backups/ and fail under mode 0300");
+    assert!(matches!(
+        clear_err,
+        cashpilot_store_server::FernetError::KeyPolicySyncFailed { .. }
+    ));
+
+    // Restoring 0700 allows retry to succeed cleanly.
+    fs::set_permissions(&backups_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    cashpilot_store_server::remove_data_folder_key(&resolved)
+        .expect("retry after restoring backups/ permissions must succeed");
+    assert!(!data_key.exists());
+    assert_eq!(
+        cashpilot_store_server::read_recorded_key_policy(dir.path()),
+        Some(cashpilot_store_server::RecordedKeyPolicy::ExternalFile)
     );
 }

@@ -35,13 +35,28 @@ cashpilot-store-server compat upgrade --data-dir /data
 
 Both commands take a pre-upgrade snapshot before they write, as the server's
 first 4.0 start does. `compat upgrade --data-dir` captures the full server data
-folder under `backups/pre-4.0.0`. File-mode `upgrade --database` backs up only
-the selected database (and its SQLite sidecars via SQLite backup), without
-copying sibling files: it uses `backups/pre-4.0.0` when the target resolves to
-the folder's canonical `cashpilot.db`, and a separate `backups/pre-4.0.0-db-*`
-label for any other filename so it never overwrites `pre-4.0.0`. When a custom
-database backup is created, `upgrade --database` prints its label; restore it
-with:
+folder under `backups/pre-4.0.0` (scope `data-dir`). File-mode
+`upgrade --database` backs up only the selected database (and its SQLite
+sidecars via SQLite backup, scope `database-only`), without copying sibling
+files: it uses `backups/pre-4.0.0` when the target resolves to the folder's
+canonical `cashpilot.db`, and a separate `backups/pre-4.0.0-db-*` label for any
+other filename so it never overwrites `pre-4.0.0`. The two scopes do not
+substitute for each other: if one mode finds an existing `pre-4.0.0` snapshot
+created by the other mode, it preserves that snapshot under
+`backups/pre-4.0.0-<n>` and writes a fresh snapshot matching its own scope under
+`backups/pre-4.0.0`.
+
+If you pass a separate hard-linked alias of `cashpilot.db` to
+`upgrade --database`, it shares filesystem identity with `cashpilot.db`, so the
+snapshot is stored under `backups/pre-4.0.0` as `cashpilot.db` while the
+upgrade modifies the shared inode. Running `restore-backup pre-4.0.0` then
+atomically replaces the `cashpilot.db` directory entry (rolling back what the
+server opens), while the separate hard-linked alias name still points to the
+upgraded inode until you remove or replace that link. Pass `cashpilot.db`
+directly if you want the upgraded and restored pathnames to be identical.
+
+When a custom database backup is created, `upgrade --database` prints its label;
+restore it with:
 
 ```sh
 CASHPILOT_DATA_DIR=/path/to/folder cashpilot-server restore-backup pre-4.0.0-db-<name>-<sha8>

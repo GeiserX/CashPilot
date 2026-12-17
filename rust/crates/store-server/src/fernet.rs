@@ -782,17 +782,30 @@ fn sync_recorded_key_policy_with_live_copy(
                     .map_err(|e| FernetError::KeyPolicySyncFailed {
                         reason: e.kind().to_string(),
                     })?;
+            } else {
+                cashpilot_backup::sync_dir(&backups_dir).map_err(|e| {
+                    FernetError::KeyPolicySyncFailed {
+                        reason: e.kind().to_string(),
+                    }
+                })?;
             }
         }
-        None => match fs::remove_file(&policy_path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => {
-                return Err(FernetError::KeyPolicySyncFailed {
-                    reason: e.kind().to_string(),
-                });
+        None => {
+            match fs::remove_file(&policy_path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    return Err(FernetError::KeyPolicySyncFailed {
+                        reason: e.kind().to_string(),
+                    });
+                }
             }
-        },
+            cashpilot_backup::sync_dir(&backups_dir).map_err(|e| {
+                FernetError::KeyPolicySyncFailed {
+                    reason: e.kind().to_string(),
+                }
+            })?;
+        }
     }
     Ok(())
 }

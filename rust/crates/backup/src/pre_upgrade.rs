@@ -306,6 +306,30 @@ impl BackupSpec {
         self.source_app_version = Some(version.into());
         self
     }
+
+    /// Snapshot scope implied by this spec's entries (`DataDir` when a folder entry is captured,
+    /// `DatabaseOnly` when only SQLite database file(s) are captured).
+    pub fn scope(&self) -> BackupScope {
+        if self
+            .entries
+            .iter()
+            .any(|e| matches!(e, EntryKind::Folder { .. }))
+        {
+            BackupScope::DataDir
+        } else {
+            BackupScope::DatabaseOnly
+        }
+    }
+}
+
+/// Scope of a pre-upgrade snapshot: either a single SQLite database file (`database-only`,
+/// created by file-mode `upgrade --database`) or a full data directory (`data-dir`, created by
+/// `ServerStore::open`, `compat upgrade --data-dir`, or worker startup).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BackupScope {
+    DatabaseOnly,
+    DataDir,
 }
 
 /// Shared pre-upgrade manifest stored at `<root>/backups/<label>/manifest.json`.
@@ -339,6 +363,10 @@ pub struct BackupManifest {
     /// `None` when the checkpoint was busy, because the hash could then miss committed WAL frames.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_db_sha256: Option<String>,
+    /// Snapshot scope (`database-only` vs `data-dir`). Recorded on every new snapshot so
+    /// file-mode and folder-mode upgrades never reuse each other's snapshots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<BackupScope>,
 }
 
 /// Result of read-only preflight inspection of `<root>/backups/<label>`.
@@ -1345,12 +1373,16 @@ fn create_pre_upgrade_backup_inner(
     //   archive the old snapshot under `<label>-<n>` and take a fresh snapshot.
     let mut archive_stale = false;
     if spec.skip_if_user_version_at_least.is_none() {
-        if inspect_existing_backup_manifest_only(&spec.root, &spec.label)?.is_some() {
+        if let Some(existing_manifest) =
+            inspect_existing_backup_manifest_only(&spec.root, &spec.label)?
+        {
             // Without a schema version there is no telling a new upgrade attempt from a
             // restart, except this: once the snapshot was restored, what ran after the
             // rollback may have written newer files (a new worker key, new account IDs), so
             // this attempt needs its own snapshot. The old one is kept under `<label>-<n>`.
-            if !restored_stamp_path(&backups_root).exists() {
+            if manifest_matches_scope(spec, &existing_manifest)
+                && !restored_stamp_path(&backups_root).exists()
+            {
                 return Ok(BackupOutcome::AlreadyExists);
             }
             archive_stale = true;
@@ -1366,7 +1398,10 @@ fn create_pre_upgrade_backup_inner(
         {
             // A blank database holds nothing to protect: it is what a first start leaves when
             // it stops before its schema commits, and the retry must not fail on it.
-            if source_user_version == Some(0) && !source_db_has_tables(spec)? {
+            if source_user_version == Some(0)
+                && !source_db_has_tables(spec)?
+                && manifest_matches_scope(spec, &existing_manifest)
+            {
                 return Ok(BackupOutcome::AlreadyExists);
             }
             return Err(PreUpgradeError::CorruptBackup(format!(
@@ -1374,24 +1409,34 @@ fn create_pre_upgrade_backup_inner(
                 spec.label, spec.label
             )));
         }
-        // Round 6 (Arch Minor a): When retrying a failed upgrade after the target schema version
-        // already committed (e.g. schema 23 committed, credential conversion failed, so live DB
-        // is at `>= min_ver` with pending plaintext), keep the original verified pre-upgrade
-        // (`< min_ver`) snapshot under `spec.label` instead of archiving it and replacing
-        // `pre-4.0.0` with the schema-23 intermediate state.
-        if let (Some(min_ver), Some(live_ver), Some(snap_ver)) = (
+        // File-mode (`database-only`) and folder-mode (`data-dir`) snapshots must not substitute
+        // for each other in either direction. Archive the existing snapshot under `<label>-<n>`
+        // so the original recovery point is preserved and take a fresh snapshot matching the
+        // requested scope.
+        if !manifest_matches_scope(spec, &existing_manifest) {
+            archive_stale = true;
+        } else if let (Some(min_ver), Some(live_ver), Some(snap_ver)) = (
             spec.skip_if_user_version_at_least,
             source_user_version,
             existing_manifest.source_user_version,
         ) && live_ver >= min_ver
             && snap_ver < min_ver
+            && snapshot_protects_live_db(spec, &backup_dir, &existing_manifest)?
         {
+            // Round 6 (Arch Minor a): When retrying a failed upgrade after the target schema
+            // version already committed (e.g. schema 23 committed, credential conversion failed,
+            // so live DB is at `>= min_ver` with pending plaintext), keep the original verified
+            // pre-upgrade (`< min_ver`) snapshot under `spec.label` instead of archiving it and
+            // replacing `pre-4.0.0` with the schema-23 intermediate state.
+            // Require the older snapshot to actually protect the selected database (not a
+            // table-free v0 snapshot left by an interrupted first start).
             return Ok(BackupOutcome::AlreadyExists);
-        }
-        // N4: If a pre-upgrade live DB differs from the existing snapshot (e.g. after a
-        // rollback followed by new 3.x writes), preserve the old snapshot under a new label
-        // and take a fresh snapshot so the new rows are protected.
-        if source_db_present && !live_db_matches_snapshot(spec, &backup_dir, &existing_manifest)? {
+        } else if source_db_present
+            && !live_db_matches_snapshot(spec, &backup_dir, &existing_manifest)?
+        {
+            // N4: If a pre-upgrade live DB differs from the existing snapshot (e.g. after a
+            // rollback followed by new 3.x writes), preserve the old snapshot under a new label
+            // and take a fresh snapshot so the new rows are protected.
             archive_stale = true;
         } else {
             return Ok(BackupOutcome::AlreadyExists);
@@ -1506,6 +1551,7 @@ fn create_pre_upgrade_backup_inner(
         source_db_present,
         source_user_version,
         source_db_sha256,
+        scope: Some(spec.scope()),
     };
     write_manifest(&backup_dir, &manifest)?;
     // Only once the fresh snapshot is published: a crash before this archives it once more.
@@ -1732,6 +1778,120 @@ fn inspect_source_sqlite_version(
     Ok((false, None))
 }
 
+/// True when the existing manifest's scope matches what `spec` requests so file-mode
+/// (`database-only`) and folder-mode (`data-dir`) snapshots never substitute for each other.
+fn manifest_matches_scope(spec: &BackupSpec, existing: &BackupManifest) -> bool {
+    let requested = spec.scope();
+    match existing.scope {
+        Some(recorded) => recorded == requested,
+        None => match requested {
+            // Legacy manifests created before `scope` existed came from folder-mode backups;
+            // allow folder-mode reuse, and allow database-only reuse only when the manifest
+            // lists no non-database sibling files.
+            BackupScope::DataDir => true,
+            BackupScope::DatabaseOnly => {
+                let spec_sqlite: BTreeSet<&str> = spec
+                    .entries
+                    .iter()
+                    .filter_map(|e| match e {
+                        EntryKind::SqliteFile(rel) => Some(rel.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                existing
+                    .files
+                    .keys()
+                    .all(|k| spec_sqlite.contains(k.as_str()))
+            }
+        },
+    }
+}
+
+/// True when an older (`< min_ver`) snapshot actually protects the selected live database:
+/// it must contain the spec's primary database file and, when the live database has tables,
+/// the snapshot database must also have tables (so a table-free v0 snapshot left by an
+/// interrupted first start is treated as stale rather than reused for a populated v23 DB).
+fn snapshot_protects_live_db(
+    spec: &BackupSpec,
+    backup_dir: &Path,
+    existing_manifest: &BackupManifest,
+) -> Result<bool, PreUpgradeError> {
+    let Some(db_rel) = spec.entries.iter().find_map(|kind| match kind {
+        EntryKind::SqliteFile(rel) => Some(rel.as_str()),
+        _ => None,
+    }) else {
+        return Ok(false);
+    };
+    if !existing_manifest.source_db_present || !existing_manifest.files.contains_key(db_rel) {
+        return Ok(false);
+    }
+    if !source_db_has_tables(spec)? {
+        return Ok(true);
+    }
+    let backup_db = backup_dir.join(db_rel);
+    let uri = sqlite_immutable_ro_uri(&backup_db);
+    let conn = Connection::open_with_flags(
+        &uri,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+    )?;
+    let tables: i64 = conn.query_row(
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(tables > 0)
+}
+
+/// Build a SQLite `file:` URI with `mode=ro&immutable=1` so read-only snapshot inspection
+/// never creates `-wal`/`-shm` sidecars in the backup folder.
+fn sqlite_immutable_ro_uri(path: &Path) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let mut encoded = String::from("file:");
+        for &b in path.as_os_str().as_bytes() {
+            if b.is_ascii() && !matches!(b, b'%' | b'?' | b'#') && b != 0 {
+                encoded.push(char::from(b));
+            } else {
+                encoded.push_str(&format!("%{b:02X}"));
+            }
+        }
+        encoded.push_str("?mode=ro&immutable=1");
+        encoded
+    }
+    #[cfg(not(unix))]
+    {
+        let raw = path.to_string_lossy();
+        let mut encoded = String::with_capacity(raw.len() + 32);
+        encoded.push_str("file:");
+        #[cfg(windows)]
+        let raw_owned = {
+            let stripped = if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+                format!(r"\\{unc}")
+            } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+                rest.to_owned()
+            } else {
+                raw.into_owned()
+            };
+            stripped.replace('\\', "/")
+        };
+        #[cfg(windows)]
+        let raw_str = raw_owned.as_str();
+        #[cfg(not(windows))]
+        let raw_str = raw.as_ref();
+        for ch in raw_str.chars() {
+            match ch {
+                '%' => encoded.push_str("%25"),
+                '?' => encoded.push_str("%3F"),
+                '#' => encoded.push_str("%23"),
+                _ => encoded.push(ch),
+            }
+        }
+        encoded.push_str("?mode=ro&immutable=1");
+        encoded
+    }
+}
+
 /// True when the spec's primary database has at least one table. Called only once
 /// [`inspect_source_sqlite_version`] found it as a regular file.
 fn source_db_has_tables(spec: &BackupSpec) -> Result<bool, PreUpgradeError> {
@@ -1744,7 +1904,7 @@ fn source_db_has_tables(spec: &BackupSpec) -> Result<bool, PreUpgradeError> {
     let conn = Connection::open_with_flags(spec.root.join(rel), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     conn.busy_timeout(Duration::from_secs(5))?;
     let tables: i64 = conn.query_row(
-        "SELECT count(*) FROM sqlite_master WHERE type = 'table'",
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
         [],
         |r| r.get(0),
     )?;
@@ -1982,14 +2142,14 @@ fn restore_backup_inner(
     // Validate any live files to remove because the snapshot omits them (e.g. 4.0 worker
     // identity files when restoring a snapshot that did not have them) BEFORE staging or
     // touching anything on disk. Refuse symlinks/non-regular files using the same safety checks.
-    // Match manifest entries by exact name or filesystem identity (not ASCII case folding), so
-    // distinct files like `.WORKER_KEY` and `.worker_key` on case-sensitive filesystems are not
-    // conflated while genuine aliases on case-insensitive filesystems are preserved.
+    // Skip only exact manifest keys (and live Docker records) at preflight — never skip based
+    // on pre-restore inode identity, because a separate hard link to a restored entry retains
+    // the pre-restore inode after `fs::rename` replaces the manifest pathname. Post-rename
+    // `manifest_dest_ids` distinguishes a genuine case-insensitive alias of a restored entry
+    // from a separate hard link.
     let mut omitted_to_remove: Vec<(PathBuf, bool)> = Vec::new();
     for &rel_key in remove_omitted {
-        if manifest_covers_omitted_key(root, &manifest.files, rel_key)
-            || is_live_docker_record(rel_key)
-        {
+        if manifest.files.contains_key(rel_key) || is_live_docker_record(rel_key) {
             continue;
         }
         let (dest, _) = ensure_restore_dest_safe(root, rel_key, false, None)?;
@@ -2166,19 +2326,6 @@ fn restore_backup_inner(
         manifest,
         kept_live,
     })
-}
-
-/// True when `rel_key` is already represented in `manifest_files` by exact key or by pointing
-/// to the same existing filesystem object under `root` (never by ASCII case folding alone).
-fn manifest_covers_omitted_key(
-    root: &Path,
-    manifest_files: &BTreeMap<String, String>,
-    rel_key: &str,
-) -> bool {
-    manifest_files.contains_key(rel_key)
-        || manifest_files
-            .keys()
-            .any(|k| same_file_identity(&root.join(rel_key), &root.join(k)))
 }
 
 fn remove_sidecar_strict(path: &Path) -> io::Result<()> {
@@ -2779,6 +2926,7 @@ mod tests {
             source_db_present: false,
             source_user_version: None,
             source_db_sha256: None,
+            scope: None,
         };
         validate_manifest(&manifest, PRE_4_0_BACKUP_NAME)
             .expect("Notes.txt and notes.txt must be accepted by validate_manifest");
@@ -2900,6 +3048,7 @@ mod tests {
             source_db_present: false,
             source_user_version: None,
             source_db_sha256: None,
+            scope: None,
         };
         write_manifest(&server_backup, &empty).unwrap();
 
@@ -2985,6 +3134,7 @@ mod tests {
             source_db_present: true,
             source_user_version: Some(22),
             source_db_sha256: None,
+            scope: None,
         };
         let err = validate_manifest(&manifest, PRE_4_0_BACKUP_NAME).unwrap_err();
         assert!(
@@ -3008,6 +3158,7 @@ mod tests {
             source_db_present: false,
             source_user_version: None,
             source_db_sha256: None,
+            scope: None,
         };
         let err = validate_manifest(&manifest, PRE_4_0_BACKUP_NAME).unwrap_err();
         assert!(
@@ -3319,6 +3470,7 @@ mod tests {
             source_db_present: false,
             source_user_version: None,
             source_db_sha256: None,
+            scope: None,
         };
         write_manifest(&backup_dir, &manifest).unwrap();
         let live_tmp = dir.path().join("a.txt.restore.tmp");
@@ -3584,6 +3736,7 @@ mod tests {
             source_db_present: false,
             source_user_version: None,
             source_db_sha256: None,
+            scope: None,
         }
     }
 
@@ -4261,15 +4414,6 @@ mod tests {
         let _ = fs::remove_file(&file_b);
         let _ = fs::remove_file(&file_a_link);
 
-        // Distinct-case key must not be treated as covered by ASCII case folding alone when
-        // no alias exists on disk.
-        let mut only_upper = BTreeMap::new();
-        only_upper.insert(".WORKER_KEY".to_owned(), "0".repeat(64));
-        assert!(
-            !manifest_covers_omitted_key(dir.path(), &only_upper, ".worker_key"),
-            "case-folded key without an existing filesystem alias must not suppress removal"
-        );
-
         // Snapshot contains `.WORKER_KEY` only (no `.worker_key`).
         let backup_root = dir.path().join("worker");
         fs::create_dir_all(&backup_root).unwrap();
@@ -4328,5 +4472,291 @@ mod tests {
             b"upper-payload",
             "post-rename omitted-identity filter must not delete the restored .WORKER_KEY"
         );
+    }
+
+    /// Round 8 (Major, pre_upgrade.rs:1389): a table-free v0 snapshot left by an interrupted
+    /// first start must NOT be reused for a populated v23 database with `allow_target_version_backup`.
+    /// It must be archived as stale and replaced by a fresh snapshot of the populated v23 DB,
+    /// while a populated v22 snapshot is still preserved on a failed-conversion retry.
+    #[test]
+    fn r8_blank_v0_snapshot_not_reused_for_populated_v23_db() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("cashpilot.db");
+
+        // 1. Create a table-free v0 database and snapshot it (simulating interrupted first start).
+        {
+            let conn = Connection::open(&db).unwrap();
+            conn.pragma_update(None, "user_version", 0).unwrap();
+        }
+        {
+            let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+            let spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
+            assert!(matches!(
+                create_pre_upgrade_backup(&spec, &lock).unwrap(),
+                BackupOutcome::Created { .. }
+            ));
+        }
+
+        // 2. Replace live DB with a populated schema-only v23 database.
+        fs::remove_file(&db).unwrap();
+        {
+            let conn = Connection::open(&db).unwrap();
+            conn.execute_batch("CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT);")
+                .unwrap();
+            conn.execute("INSERT INTO config VALUES ('k', 'plain')", [])
+                .unwrap();
+            conn.pragma_update(None, "user_version", 23).unwrap();
+        }
+
+        // 3. Running backup with `allow_target_version_backup = true` must NOT return AlreadyExists:
+        //    it must archive the blank v0 snapshot and capture the populated v23 DB.
+        {
+            let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+            let mut spec = BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME);
+            spec.allow_target_version_backup = true;
+            let outcome = create_pre_upgrade_backup(&spec, &lock).unwrap();
+            assert!(
+                matches!(outcome, BackupOutcome::Created { .. }),
+                "blank v0 snapshot must be archived and replaced for populated v23 DB, got {outcome:?}"
+            );
+        }
+        assert!(
+            dir.path()
+                .join("backups")
+                .join(format!("{PRE_4_0_BACKUP_NAME}-1"))
+                .join(MANIFEST_FILENAME)
+                .is_file(),
+            "old blank v0 snapshot must be archived under pre-4.0.0-1"
+        );
+        let manifest = read_manifest(
+            &dir.path().join("backups").join(PRE_4_0_BACKUP_NAME),
+            PRE_4_0_BACKUP_NAME,
+        )
+        .unwrap();
+        assert_eq!(manifest.source_user_version, Some(23));
+        let snap_db = dir
+            .path()
+            .join("backups")
+            .join(PRE_4_0_BACKUP_NAME)
+            .join("cashpilot.db");
+        let conn = Connection::open_with_flags(
+            sqlite_immutable_ro_uri(&snap_db),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+        )
+        .unwrap();
+        let val: String = conn
+            .query_row("SELECT value FROM config WHERE key = 'k'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(val, "plain");
+
+        // 4. Control (r6 Arch-a): a populated v22 snapshot MUST still be kept on v23 retry.
+        let dir2 = tempfile::tempdir().unwrap();
+        let db2 = dir2.path().join("cashpilot.db");
+        {
+            let conn = Connection::open(&db2).unwrap();
+            conn.execute_batch("CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT);")
+                .unwrap();
+            conn.execute("INSERT INTO config VALUES ('k', 'v22-row')", [])
+                .unwrap();
+            conn.pragma_update(None, "user_version", 22).unwrap();
+        }
+        {
+            let lock = MigrateLock::try_acquire(dir2.path()).unwrap();
+            let spec = BackupSpec::server(dir2.path(), PRE_4_0_BACKUP_NAME);
+            assert!(matches!(
+                create_pre_upgrade_backup(&spec, &lock).unwrap(),
+                BackupOutcome::Created { .. }
+            ));
+        }
+        {
+            let conn = Connection::open(&db2).unwrap();
+            conn.pragma_update(None, "user_version", 23).unwrap();
+        }
+        {
+            let lock = MigrateLock::try_acquire(dir2.path()).unwrap();
+            let mut spec = BackupSpec::server(dir2.path(), PRE_4_0_BACKUP_NAME);
+            spec.allow_target_version_backup = true;
+            assert_eq!(
+                create_pre_upgrade_backup(&spec, &lock).unwrap(),
+                BackupOutcome::AlreadyExists,
+                "populated v22 snapshot must be preserved on v23 retry"
+            );
+        }
+    }
+
+    /// Round 8 (Major, main.rs:76): `database_only` (file-mode) and `server` (folder-mode)
+    /// snapshots must never substitute for each other in either direction; the original recovery
+    /// point is preserved under `<label>-1` and a fresh snapshot matching the requested scope is
+    /// created under `<label>`.
+    #[test]
+    fn r8_database_only_and_data_dir_snapshots_do_not_substitute() {
+        // Direction 1: file-mode (`database-only`) followed by folder-mode (`data-dir`).
+        let dir1 = tempfile::tempdir().unwrap();
+        let db1 = dir1.path().join("cashpilot.db");
+        {
+            let conn = Connection::open(&db1).unwrap();
+            conn.execute_batch("CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT);")
+                .unwrap();
+            conn.pragma_update(None, "user_version", 22).unwrap();
+        }
+        fs::write(dir1.path().join(".fernet_key"), b"local-key-bytes").unwrap();
+        {
+            let lock = MigrateLock::try_acquire(dir1.path()).unwrap();
+            let file_spec =
+                BackupSpec::database_only(dir1.path(), "cashpilot.db", PRE_4_0_BACKUP_NAME);
+            assert!(matches!(
+                create_pre_upgrade_backup(&file_spec, &lock).unwrap(),
+                BackupOutcome::Created { .. }
+            ));
+            // Same-mode retry still returns AlreadyExists.
+            assert_eq!(
+                create_pre_upgrade_backup(&file_spec, &lock).unwrap(),
+                BackupOutcome::AlreadyExists
+            );
+            // Folder-mode must NOT reuse the database-only snapshot.
+            let dir_spec = BackupSpec::server(dir1.path(), PRE_4_0_BACKUP_NAME);
+            assert!(
+                matches!(
+                    create_pre_upgrade_backup(&dir_spec, &lock).unwrap(),
+                    BackupOutcome::Created { .. }
+                ),
+                "folder-mode must not reuse a database-only snapshot"
+            );
+        }
+        let m_dir1 = read_manifest(
+            &dir1.path().join("backups").join(PRE_4_0_BACKUP_NAME),
+            PRE_4_0_BACKUP_NAME,
+        )
+        .unwrap();
+        assert_eq!(m_dir1.scope, Some(BackupScope::DataDir));
+        assert!(m_dir1.files.contains_key(".fernet_key"));
+        let arch1_name = format!("{PRE_4_0_BACKUP_NAME}-1");
+        let m_arch1 =
+            read_manifest(&dir1.path().join("backups").join(&arch1_name), &arch1_name).unwrap();
+        assert_eq!(m_arch1.scope, Some(BackupScope::DatabaseOnly));
+        assert!(!m_arch1.files.contains_key(".fernet_key"));
+
+        // Direction 2: folder-mode (`data-dir`) followed by file-mode (`database-only`).
+        let dir2 = tempfile::tempdir().unwrap();
+        let db2 = dir2.path().join("cashpilot.db");
+        {
+            let conn = Connection::open(&db2).unwrap();
+            conn.execute_batch("CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT);")
+                .unwrap();
+            conn.pragma_update(None, "user_version", 22).unwrap();
+        }
+        fs::write(dir2.path().join("sibling.txt"), b"sibling-data").unwrap();
+        {
+            let lock = MigrateLock::try_acquire(dir2.path()).unwrap();
+            let dir_spec = BackupSpec::server(dir2.path(), PRE_4_0_BACKUP_NAME);
+            assert!(matches!(
+                create_pre_upgrade_backup(&dir_spec, &lock).unwrap(),
+                BackupOutcome::Created { .. }
+            ));
+            // File-mode must NOT reuse the folder-mode snapshot.
+            let file_spec =
+                BackupSpec::database_only(dir2.path(), "cashpilot.db", PRE_4_0_BACKUP_NAME);
+            assert!(
+                matches!(
+                    create_pre_upgrade_backup(&file_spec, &lock).unwrap(),
+                    BackupOutcome::Created { .. }
+                ),
+                "file-mode must not reuse a folder-mode snapshot"
+            );
+        }
+        let m_dir2 = read_manifest(
+            &dir2.path().join("backups").join(PRE_4_0_BACKUP_NAME),
+            PRE_4_0_BACKUP_NAME,
+        )
+        .unwrap();
+        assert_eq!(m_dir2.scope, Some(BackupScope::DatabaseOnly));
+        assert!(!m_dir2.files.contains_key("sibling.txt"));
+        let arch2_name = format!("{PRE_4_0_BACKUP_NAME}-1");
+        let m_arch2 =
+            read_manifest(&dir2.path().join("backups").join(&arch2_name), &arch2_name).unwrap();
+        assert_eq!(m_arch2.scope, Some(BackupScope::DataDir));
+        assert!(m_arch2.files.contains_key("sibling.txt"));
+    }
+
+    /// Round 8 (Minor, pre_upgrade.rs:1990): omitted worker identity files hard-linked to a
+    /// manifest entry before restore must NOT be skipped by pre-restore inode identity. After
+    /// `fs::rename` replaces the manifest entry with a new inode, the separate hard link still
+    /// points to the pre-restore inode and must be removed, while live Docker records stay live.
+    #[test]
+    fn r8_worker_restore_removes_hard_linked_omitted_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let backup_root = dir.path().join("worker");
+        fs::create_dir_all(&backup_root).unwrap();
+
+        // Snapshot contains `snapshot_key` (not `.worker_key`).
+        fs::write(backup_root.join("snapshot_key"), b"snapshot-payload").unwrap();
+        {
+            let lock = MigrateLock::try_acquire(&backup_root).unwrap();
+            create_pre_upgrade_backup(
+                &BackupSpec::worker(&backup_root, PRE_4_0_BACKUP_NAME),
+                &lock,
+            )
+            .unwrap();
+        }
+
+        // Before restore: mutate `snapshot_key` and hard-link `.worker_key` to it, plus add a
+        // live Docker record that must stay untouched.
+        fs::write(backup_root.join("snapshot_key"), b"old-live-payload").unwrap();
+        fs::hard_link(
+            backup_root.join("snapshot_key"),
+            backup_root.join(".worker_key"),
+        )
+        .unwrap();
+        fs::write(backup_root.join(".isolation_on"), b"1").unwrap();
+
+        restore_worker_backup(&backup_root, PRE_4_0_BACKUP_NAME).unwrap();
+
+        assert_eq!(
+            fs::read(backup_root.join("snapshot_key")).unwrap(),
+            b"snapshot-payload"
+        );
+        assert!(
+            !backup_root.join(".worker_key").exists(),
+            "hard-linked omitted .worker_key must be removed after restore replaces snapshot_key"
+        );
+        assert_eq!(
+            fs::read(backup_root.join(".isolation_on")).unwrap(),
+            b"1",
+            "live Docker record must remain unchanged"
+        );
+
+        // On case-sensitive filesystems (Linux), also test the exact `.WORKER_KEY` / `.worker_key`
+        // hard-link pair.
+        let probe_lo = dir.path().join(".r8_case_probe");
+        let probe_hi = dir.path().join(".R8_CASE_PROBE");
+        fs::write(&probe_lo, b"p").unwrap();
+        let case_insensitive = same_file_identity(&probe_lo, &probe_hi);
+        let _ = fs::remove_file(&probe_lo);
+        if !case_insensitive {
+            let cs_root = dir.path().join("worker_cs");
+            fs::create_dir_all(&cs_root).unwrap();
+            fs::write(cs_root.join(".WORKER_KEY"), b"upper-snap").unwrap();
+            {
+                let lock = MigrateLock::try_acquire(&cs_root).unwrap();
+                create_pre_upgrade_backup(
+                    &BackupSpec::worker(&cs_root, PRE_4_0_BACKUP_NAME),
+                    &lock,
+                )
+                .unwrap();
+            }
+            fs::write(cs_root.join(".WORKER_KEY"), b"old-live").unwrap();
+            fs::hard_link(cs_root.join(".WORKER_KEY"), cs_root.join(".worker_key")).unwrap();
+
+            restore_worker_backup(&cs_root, PRE_4_0_BACKUP_NAME).unwrap();
+
+            assert_eq!(
+                fs::read(cs_root.join(".WORKER_KEY")).unwrap(),
+                b"upper-snap"
+            );
+            assert!(
+                !cs_root.join(".worker_key").exists(),
+                "hard-linked .worker_key must be removed on case-sensitive FS"
+            );
+        }
     }
 }
