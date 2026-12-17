@@ -41,7 +41,40 @@ fn app() -> Router {
                 body
             }),
         )
-        .route("/big", get(|| async { Body::from(vec![b'x'; 32 << 20]) }))
+        .route(
+            "/endless",
+            get(|| async {
+                Body::new(Endless {
+                    pause: Box::pin(tokio::time::sleep(Duration::ZERO)),
+                })
+            }),
+        )
+}
+
+/// A response body without end: a 64 KiB chunk every 2 ms. Whatever the platform's
+/// socket buffers take, only the write deadline can end it.
+struct Endless {
+    pause: std::pin::Pin<Box<tokio::time::Sleep>>,
+}
+
+impl http_body::Body for Endless {
+    type Data = Bytes;
+    type Error = std::convert::Infallible;
+
+    fn poll_frame(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
+        if self.pause.as_mut().poll(cx).is_pending() {
+            return std::task::Poll::Pending;
+        }
+        let next = tokio::time::Instant::now() + Duration::from_millis(2);
+        self.pause.as_mut().reset(next);
+        std::task::Poll::Ready(Some(Ok(http_body::Frame::data(Bytes::from(vec![
+            b'x';
+            1 << 16
+        ])))))
+    }
 }
 
 async fn start(t: GoServerTimeouts) -> (SocketAddr, CancellationToken) {
@@ -197,29 +230,32 @@ async fn go_http_idle_keep_alive_uses_idle_timeout() {
     );
 }
 
-/// WriteTimeout: a response the client does not read is cut off at the write deadline.
+/// WriteTimeout: a response still being written at the write deadline is cut off (Go's
+/// writes fail after `WriteTimeout`). The body never ends, so only the deadline can end
+/// it, however much the platform's socket buffers take (Windows takes a lot).
 #[tokio::test(flavor = "multi_thread")]
 async fn go_http_unread_response_stops_at_write_timeout() {
     let (addr, _cancel) = start(SHORT).await;
     let mut s = TcpStream::connect(addr).await.unwrap();
-    s.write_all(b"GET /big HTTP/1.1\r\nhost: x\r\n\r\n")
+    s.write_all(b"GET /endless HTTP/1.1\r\nhost: x\r\n\r\n")
         .await
         .unwrap();
-    // Read nothing until well past the write deadline; the server must have given up.
+    // Read nothing until well past the write deadline (600 ms).
     tokio::time::sleep(Duration::from_millis(1500)).await;
-    let mut got = 0usize;
     let mut chunk = vec![0u8; 1 << 16];
     let res = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             match s.read(&mut chunk).await {
                 Ok(0) | Err(_) => return,
-                Ok(n) => got += n,
+                Ok(_) => {}
             }
         }
     })
     .await;
-    assert!(res.is_ok(), "the connection was still open");
-    assert!(got < 32 << 20, "the whole 32 MiB body arrived");
+    assert!(
+        res.is_ok(),
+        "the response was still being written 5 s after the write deadline"
+    );
 }
 
 /// Shutdown: the listener closes at once on cancel.
