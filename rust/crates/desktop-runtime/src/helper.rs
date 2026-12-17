@@ -904,12 +904,75 @@ fn parse_xml_element(input: &str) -> Result<(&str, &str, &str), String> {
     Err(format!("unclosed <{tag_name}> element in plist"))
 }
 
+/// Validate one complete plist value element (as returned by [`parse_xml_element`]):
+/// a known plist element with no attributes, text-only content for scalars, and a
+/// strictly alternating `<key>`/value sequence for every nested `<dict>`.
+fn validate_plist_value(elem: &str) -> Result<(), String> {
+    let close_idx = find_tag_close(elem).ok_or_else(|| "unterminated XML tag".to_owned())?;
+    let open_tag = &elem[1..close_idx];
+    let self_closing = open_tag.trim_end().ends_with('/');
+    let open_tag = open_tag.trim_end().trim_end_matches('/');
+    let name = open_tag.trim_end();
+    if name.is_empty() || name.contains(char::is_whitespace) {
+        return Err(format!("unsupported plist element <{open_tag}>"));
+    }
+    let inner = if self_closing {
+        ""
+    } else {
+        elem[close_idx + 1..]
+            .strip_suffix(&format!("</{name}>"))
+            .ok_or_else(|| format!("malformed </{name}> closing tag in plist"))?
+    };
+    match name {
+        "string" | "integer" | "real" | "date" | "data" => {
+            if decode_xml_text(inner).is_none() {
+                return Err(format!("unsupported markup inside a plist <{name}>"));
+            }
+        }
+        "true" | "false" => {
+            if !skip_xml_trivia(inner)?.is_empty() {
+                return Err(format!("unexpected content inside a plist <{name}>"));
+            }
+        }
+        "array" => {
+            let mut rest = skip_xml_trivia(inner)?;
+            while !rest.is_empty() {
+                let (_, value, after) = parse_xml_element(rest)?;
+                validate_plist_value(value)?;
+                rest = skip_xml_trivia(after)?;
+            }
+        }
+        "dict" => {
+            let mut rest = skip_xml_trivia(inner)?;
+            while !rest.is_empty() {
+                let (key_tag, key_elem, after_key) = parse_xml_element(rest)?;
+                if key_tag != "key" {
+                    return Err(format!("expected <key> in plist <dict>, found <{key_tag}>"));
+                }
+                key_elem
+                    .strip_prefix("<key>")
+                    .and_then(|k| k.strip_suffix("</key>"))
+                    .and_then(decode_xml_text)
+                    .ok_or_else(|| "unsupported markup in a plist <key>".to_owned())?;
+                if skip_xml_trivia(after_key)?.is_empty() {
+                    return Err("plist <key> without a value".to_owned());
+                }
+                let (_, value, after_value) = parse_xml_element(after_key)?;
+                validate_plist_value(value)?;
+                rest = skip_xml_trivia(after_value)?;
+            }
+        }
+        other => return Err(format!("unsupported plist element <{other}>")),
+    }
+    Ok(())
+}
+
 /// Extract the top-level `<key>EnvironmentVariables</key>` + `<dict>...</dict>` block
 /// from an XML plist by parsing the top-level `<plist><dict>` key-value pairs.
 fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
     const KEY_TAG: &str = "<key>EnvironmentVariables</key>";
     let s = skip_xml_trivia(plist)?;
-    let (root_tag, root_elem, _) = parse_xml_element(s)?;
+    let (root_tag, root_elem, after_root) = parse_xml_element(s)?;
     if root_tag != "plist" {
         return Err(format!("expected <plist> root element, found <{root_tag}>"));
     }
@@ -919,12 +982,19 @@ fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
         .strip_suffix("</plist>")
         .ok_or_else(|| "malformed </plist> closing tag".to_owned())?;
 
-    let (dict_tag, dict_elem, _) = parse_xml_element(plist_body)?;
+    let (dict_tag, dict_elem, after_dict) = parse_xml_element(plist_body)?;
     if dict_tag != "dict" {
         return Err(format!(
             "expected top-level <dict> in plist, found <{dict_tag}>"
         ));
     }
+    // Parse the whole document before any of it is reused: only trivia may follow the
+    // root and its dictionary, and every nested value must be a well-formed plist value,
+    // so a malformed block can never be copied into the rewritten LaunchAgent.
+    if !skip_xml_trivia(after_root)?.is_empty() || !skip_xml_trivia(after_dict)?.is_empty() {
+        return Err("unexpected content after the plist root <dict>".to_owned());
+    }
+    validate_plist_value(dict_elem)?;
     let dict_open_end =
         find_tag_close(dict_elem).ok_or_else(|| "malformed <dict> opening tag".to_owned())?;
     if dict_elem[1..dict_open_end].trim_end().ends_with('/') {
