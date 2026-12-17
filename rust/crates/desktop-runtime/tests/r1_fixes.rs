@@ -7019,3 +7019,25 @@ fn r9_tab_only_cell_is_not_ciphertext_anywhere() {
     );
     assert!(db_has_ciphertext(&conn).unwrap());
 }
+
+/// config.rs:356: a malformed shared pairing value falls back to this folder's
+/// credential when its revision matches, and stays an error when none does.
+#[test]
+fn r9_malformed_shared_pairing_value_takes_the_matching_fallback() {
+    use cashpilot_desktop_runtime::config::read_pairing;
+    use cashpilot_desktop_runtime::keychain::{ACCOUNT_PAIRING, FALLBACK_PAIRING};
+    let tmp = TempDir::new().unwrap();
+    fs::write(
+        tmp.path().join("pairing.json"),
+        r#"{"revision":"rev-mine"}"#,
+    )
+    .unwrap();
+    let kc = MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_PAIRING, "not json");
+    assert!(read_pairing(tmp.path(), &kc).is_err());
+    let fallback = tmp.path().join(FALLBACK_PAIRING);
+    fs::write(&fallback, r#"{"revision":"rev-mine","worker":"w-mine"}"#).unwrap();
+    let (_, cred) = read_pairing(tmp.path(), &kc).unwrap().unwrap();
+    assert_eq!(cred.expect("matching fallback").worker, "w-mine");
+    fs::write(&fallback, r#"{"revision":"rev-old","worker":"w-old"}"#).unwrap();
+    assert!(read_pairing(tmp.path(), &kc).is_err());
+}

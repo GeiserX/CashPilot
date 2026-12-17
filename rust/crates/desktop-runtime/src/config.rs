@@ -352,19 +352,23 @@ pub fn read_pairing(
     let secret: Option<Secret> = read_secret(backend, app_dir, account, fallback)
         .map_err(|e| format!("failed to read pairing credential: {e}"))?;
     let cred = match secret {
-        Some(s) => {
-            let parsed: PairingCredential = serde_json::from_str(s.expose())
-                .map_err(|_| "invalid pairing credential JSON".to_owned())?;
-            if parsed.revision == pairing.revision {
-                Some(parsed)
-            } else {
+        Some(s) => match serde_json::from_str::<PairingCredential>(s.expose()) {
+            Ok(parsed) if parsed.revision == pairing.revision => Some(parsed),
+            // A shared value that does not parse is no proof either way: try this
+            // folder's fallback, as Go's ReadPairingCredential does, and keep the
+            // redacted error only when the fallback has no matching credential.
+            Err(_) => Some(
+                matching_fallback_credential(app_dir, fallback, &pairing.revision)
+                    .ok_or_else(|| "invalid pairing credential JSON".to_owned())?,
+            ),
+            Ok(_) => {
                 // The shared keychain entry holds another generation (an older one, or
                 // another data folder's). The publisher may have committed this
                 // revision to this folder's fallback file while the keychain was down,
                 // so the credential is the one whose revision matches, in either store.
                 matching_fallback_credential(app_dir, fallback, &pairing.revision)
             }
-        }
+        },
         None => None,
     };
     Ok(Some((pairing, cred)))
