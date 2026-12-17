@@ -6657,21 +6657,115 @@ fn r10d_n2_folder_identity_is_never_decided_from_text() {
     );
 }
 
-/// R10d J1(a): the role check runs before the folder check. A window or another
-/// CashPilot role refuses even when its `--data-dir` names another folder, so it is
-/// never skipped as another install's helper.
+/// R10d J1(a): the role check runs before the folder check, in the pre-stop scan and in
+/// the post-stop rescan. A window or another CashPilot role refuses even when its
+/// `--data-dir` names another folder, so it is never skipped as another install's helper.
 #[test]
 fn r10d_j1a_role_check_runs_before_the_folder_check() {
+    // Pre-stop scan: a window that quits before the post-stop rescan (it is listed
+    // only once), so only the pre-stop scan can refuse it.
+    struct WindowListedOnce {
+        id: ProcIdentity,
+        lists: AtomicUsize,
+    }
+    impl ProcessTable for WindowListedOnce {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(if self.lists.fetch_add(1, Ordering::SeqCst) == 0 {
+                vec![5901]
+            } else {
+                Vec::new()
+            })
+        }
+        fn probe(&self, pid: u32) -> ProcProbe {
+            if pid == 5901 && self.lists.load(Ordering::SeqCst) == 1 {
+                ProcProbe::Alive(self.id.clone())
+            } else {
+                ProcProbe::Gone
+            }
+        }
+        fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
+            Ok(())
+        }
+    }
     for role in [ObservedProcessRole::Window, ObservedProcessRole::Other] {
         let tmp = TempDir::new().unwrap();
         let app = tmp.path().join("B");
-        let other = tmp.path().join("A");
-        let env = BTreeMap::new();
-        let procs = OneProc::new(5901, r10d_daemon(role, Some(&other), Some(BTreeMap::new())));
+        let procs = WindowListedOnce {
+            id: r10d_daemon(role, Some(&tmp.path().join("A")), Some(BTreeMap::new())),
+            lists: AtomicUsize::new(0),
+        };
         let reg = r10d_registrar(None);
-        let out = r10d_run(TargetOs::MacOs, &app, Some(&app), &env, &procs, &reg);
-        assert_eq!(out.state, TakeoverState::Refused, "{role:?}: {out:?}");
-        assert_eq!(out.reason, "old_helper_alive", "{role:?}: {out:?}");
-        assert!(procs.signals().is_empty(), "{role:?}: signalled");
+        let out = r10d_run(
+            TargetOs::MacOs,
+            &app,
+            Some(&app),
+            &BTreeMap::new(),
+            &procs,
+            &reg,
+        );
+        assert_eq!(
+            out.state,
+            TakeoverState::Refused,
+            "pre-stop {role:?}: {out:?}"
+        );
+        assert_eq!(out.reason, "old_helper_alive", "pre-stop {role:?}: {out:?}");
     }
+
+    // Post-stop rescan: this folder's old helper is stopped, and a window for another
+    // folder appears only then.
+    struct WindowAfterStop {
+        app: PathBuf,
+        other: PathBuf,
+        stopped: std::sync::atomic::AtomicBool,
+    }
+    impl ProcessTable for WindowAfterStop {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![if self.stopped.load(Ordering::SeqCst) {
+                5903
+            } else {
+                5902
+            }])
+        }
+        fn probe(&self, pid: u32) -> ProcProbe {
+            match (pid, self.stopped.load(Ordering::SeqCst)) {
+                (5902, false) => ProcProbe::Alive(r10d_daemon(
+                    ObservedProcessRole::Daemon,
+                    Some(&self.app),
+                    None,
+                )),
+                (5903, true) => ProcProbe::Alive(r10d_daemon(
+                    ObservedProcessRole::Window,
+                    Some(&self.other),
+                    Some(BTreeMap::new()),
+                )),
+                _ => ProcProbe::Gone,
+            }
+        }
+        fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
+            self.stopped.store(true, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("B");
+    let procs = WindowAfterStop {
+        app: app.clone(),
+        other: tmp.path().join("A"),
+        stopped: std::sync::atomic::AtomicBool::new(false),
+    };
+    let reg = r10d_registrar(None);
+    let out = r10d_run(
+        TargetOs::MacOs,
+        &app,
+        Some(&app),
+        &BTreeMap::new(),
+        &procs,
+        &reg,
+    );
+    assert!(
+        procs.stopped.load(Ordering::SeqCst),
+        "the old helper was stopped first"
+    );
+    assert_eq!(out.state, TakeoverState::Refused, "post-stop: {out:?}");
+    assert_eq!(out.reason, "old_helper_alive", "post-stop: {out:?}");
 }
