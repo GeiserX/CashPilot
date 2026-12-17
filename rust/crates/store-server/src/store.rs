@@ -30,7 +30,9 @@ use crate::fernet::{
     verify_encryption_key_matches, verify_encryption_key_matches_conn, will_mint_new_key,
 };
 use crate::upgrade::{UpgradeReport, check_v4_version, upgrade_to_v4, validate_cashpilot_layout};
-use crate::{MigrationError, SCHEMA_VERSION, is_supported_reader_version};
+use crate::{
+    MigrationError, SCHEMA_VERSION, is_supported_account_version, is_supported_reader_version,
+};
 
 /// Default server database filename inside the data directory.
 pub const SERVER_DB_FILENAME: &str = "cashpilot.db";
@@ -47,6 +49,42 @@ const UPSERT_CONFIG_SQL: &str = "
        OR config.value IS NOT excluded.value
        OR config.updated_at IS NULL
 ";
+
+/// Outcome of moving a worker row from an old legacy `client_id` to a new UUID `client_id`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveWorkerOutcome {
+    /// Moved atomically (or already moved on a lost-reply retry).
+    Moved,
+    /// No worker row exists under `old` (and none under `new`).
+    NotFound,
+    /// Both `old` and `new` already exist as distinct rows.
+    Collision,
+    /// Existing row's `device_type` does not match the caller's expected type.
+    TypeMismatch,
+    /// `"server"` is reserved and cannot be moved or overwritten.
+    Reserved,
+}
+
+fn device_type_matches(system_info_json: &str, expected: &str) -> bool {
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str(system_info_json) else {
+        return false;
+    };
+    let dt = map.get("device_type").and_then(serde_json::Value::as_str);
+    let os_is_android = map
+        .get("os")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|s| s.trim().eq_ignore_ascii_case("android"));
+    let detected = if dt == Some("android") || os_is_android {
+        Some("android")
+    } else if dt == Some("desktop") {
+        Some("desktop")
+    } else if dt == Some("docker") {
+        Some("docker")
+    } else {
+        None
+    };
+    detected == Some(expected)
+}
 
 /// One entry from the `migrations` history table.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +104,7 @@ pub enum StoreError {
     UnsupportedSchema(i32),
     EphemeralKeyRefused,
     ConfigWriteSkipped,
+    WorkerMoveIncomplete,
 }
 
 impl fmt::Display for StoreError {
@@ -88,6 +127,12 @@ impl fmt::Display for StoreError {
                     "config write was skipped without updating the target row"
                 )
             }
+            Self::WorkerMoveIncomplete => {
+                write!(
+                    f,
+                    "worker move did not complete atomically; transaction rolled back"
+                )
+            }
         }
     }
 }
@@ -101,7 +146,8 @@ impl std::error::Error for StoreError {
             Self::Sqlite(_)
             | Self::UnsupportedSchema(_)
             | Self::EphemeralKeyRefused
-            | Self::ConfigWriteSkipped => None,
+            | Self::ConfigWriteSkipped
+            | Self::WorkerMoveIncomplete => None,
         }
     }
 }
@@ -525,6 +571,10 @@ impl ServerStore {
     /// Offline/test constructor: wrap an already-open SQLite connection (verifying it is at
     /// schema 21, 22, or 23).
     ///
+    /// A schema-21 connection reads, but cannot move a worker: that needs `source_accounts`
+    /// (schema 22 or later), so [`Self::move_worker_client_id`] refuses it with
+    /// `UnsupportedSchema`. Run the upgrade path ([`Self::open`]) first.
+    ///
     /// **Important (F6):** This constructor holds NO `.migrate.lock` and must NOT be used for
     /// live server runtime opens. Runtime callers must use [`ServerStore::open`] or the
     /// lock-checked split sequence (`MigrateLock::try_acquire` -> `upgrade_schema` -> `finish_open`).
@@ -870,6 +920,236 @@ impl ServerStore {
             rows.collect::<rusqlite::Result<Vec<_>>>()
         })
         .map_err(StoreError::from)
+    }
+
+    /// Atomically move the authenticated worker `row_id` from `old` to `new` client_id
+    /// (port of `app/database.py:move_worker_client_id`).
+    ///
+    /// - Refuses `"server"` on either side (`Reserved`).
+    /// - When `old` exists, requires its `id == row_id` and matching `expected_device_type`.
+    /// - When `old` is absent and `new` exists, returns `Moved` (idempotent lost-reply retry)
+    ///   ONLY when that row's `id == row_id` and its `device_type` matches; otherwise refuses.
+    /// - Refuses collisions (`old` and `new` both exist) and `device_type` mismatches.
+    /// - Refuses (`Collision`) a move whose settings would land on another live worker's
+    ///   `worker_<new>_…` keys, leaving every setting unchanged.
+    /// - Requires schema 22 or later (`source_accounts`); an older connection gets
+    ///   `UnsupportedSchema` before anything is written.
+    pub fn move_worker_client_id(
+        &self,
+        row_id: i64,
+        old: &str,
+        new: &str,
+        expected_device_type: &str,
+    ) -> Result<MoveWorkerOutcome, StoreError> {
+        if old == "server" || new == "server" {
+            return Ok(MoveWorkerOutcome::Reserved);
+        }
+        if old.is_empty() || new.is_empty() || old == new {
+            return Ok(MoveWorkerOutcome::NotFound);
+        }
+
+        self.with_connection_mut(|db| -> Result<MoveWorkerOutcome, StoreError> {
+            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let version: i32 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+            if !is_supported_account_version(version) {
+                tx.rollback()?;
+                return Err(StoreError::UnsupportedSchema(version));
+            }
+            let old_row: Option<(i64, String)> = tx
+                .query_row(
+                    "SELECT id, system_info FROM workers WHERE client_id = ?1",
+                    params![old],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let new_row: Option<(i64, String)> = tx
+                .query_row(
+                    "SELECT id, system_info FROM workers WHERE client_id = ?1",
+                    params![new],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+
+            match (old_row, new_row) {
+                (None, Some((new_row_id, new_info))) => {
+                    tx.rollback()?;
+                    if new_row_id != row_id {
+                        Ok(MoveWorkerOutcome::Collision)
+                    } else if device_type_matches(&new_info, expected_device_type) {
+                        Ok(MoveWorkerOutcome::Moved)
+                    } else {
+                        Ok(MoveWorkerOutcome::TypeMismatch)
+                    }
+                }
+                (None, None) => {
+                    tx.rollback()?;
+                    Ok(MoveWorkerOutcome::NotFound)
+                }
+                (Some(_), Some(_)) => {
+                    tx.rollback()?;
+                    Ok(MoveWorkerOutcome::Collision)
+                }
+                (Some((old_row_id, old_info)), None) => {
+                    if old_row_id != row_id {
+                        tx.rollback()?;
+                        return Ok(MoveWorkerOutcome::NotFound);
+                    }
+                    if !device_type_matches(&old_info, expected_device_type) {
+                        tx.rollback()?;
+                        return Ok(MoveWorkerOutcome::TypeMismatch);
+                    }
+
+                    // A destination key under a live `<new>_…` worker's prefix is that worker's
+                    // setting: copying onto it would overwrite it, so refuse before any write.
+                    let new_prefix = format!("worker_{new}_");
+                    let new_others: Vec<String> = {
+                        let mut stmt = tx.prepare(
+                            "SELECT client_id FROM workers WHERE substr(client_id, 1, ?1) = ?2 AND id != ?3",
+                        )?;
+                        let owner_prefix = format!("{new}_");
+                        let rows = stmt.query_map(
+                            params![owner_prefix.chars().count() as i64, &owner_prefix, row_id],
+                            |r| Ok(format!("worker_{}_", r.get::<_, String>(0)?)),
+                        )?;
+                        rows.collect::<rusqlite::Result<Vec<_>>>()?
+                    };
+                    if !new_others.is_empty() {
+                        let old_prefix = format!("worker_{old}_");
+                        let mut stmt =
+                            tx.prepare("SELECT key FROM config WHERE substr(key, 1, ?1) = ?2")?;
+                        let old_keys = stmt
+                            .query_map(
+                                params![old_prefix.chars().count() as i64, &old_prefix],
+                                |r| r.get::<_, String>(0),
+                            )?
+                            .collect::<rusqlite::Result<Vec<_>>>()?;
+                        drop(stmt);
+                        let clobbers = old_keys.iter().any(|key| {
+                            let moved = format!("{new_prefix}{}", &key[old_prefix.len()..]);
+                            new_others.iter().any(|o| moved.starts_with(o))
+                        });
+                        if clobbers {
+                            tx.rollback()?;
+                            return Ok(MoveWorkerOutcome::Collision);
+                        }
+                    }
+
+                    let workers_updated = tx.execute(
+                        "UPDATE workers SET client_id = ?1 WHERE id = ?2 AND client_id = ?3",
+                        params![new, old_row_id, old],
+                    )?;
+                    if workers_updated != 1 {
+                        return Err(StoreError::WorkerMoveIncomplete);
+                    }
+                    let verified_cid: Option<String> = tx
+                        .query_row(
+                            "SELECT client_id FROM workers WHERE id = ?1",
+                            params![old_row_id],
+                            |r| r.get(0),
+                        )
+                        .optional()?;
+                    if verified_cid.as_deref() != Some(new) {
+                        return Err(StoreError::WorkerMoveIncomplete);
+                    }
+
+                    for (count_sql, update_sql) in [
+                        (
+                            "SELECT COUNT(*) FROM enrollment_tokens WHERE client_id = ?1",
+                            "UPDATE enrollment_tokens SET client_id = ?1 WHERE client_id = ?2",
+                        ),
+                        (
+                            "SELECT COUNT(*) FROM source_accounts WHERE source = ?1",
+                            "UPDATE source_accounts SET source = ?1 WHERE source = ?2",
+                        ),
+                        (
+                            "SELECT COUNT(*) FROM earnings WHERE source = ?1",
+                            "UPDATE earnings SET source = ?1 WHERE source = ?2",
+                        ),
+                        (
+                            "SELECT COUNT(*) FROM alerts WHERE kind IN ('worker', 'docker') AND subject = ?1",
+                            "UPDATE alerts SET subject = ?1 WHERE kind IN ('worker', 'docker') AND subject = ?2",
+                        ),
+                    ] {
+                        let expected: i64 = tx.query_row(count_sql, params![old], |r| r.get(0))?;
+                        let changed = tx.execute(update_sql, params![new, old])?;
+                        let remaining: i64 = tx.query_row(count_sql, params![old], |r| r.get(0))?;
+                        if changed as i64 != expected || remaining != 0 {
+                            return Err(StoreError::WorkerMoveIncomplete);
+                        }
+                    }
+
+                    let prefix = format!("worker_{old}_");
+                    let keys: Vec<String> = {
+                        let mut stmt = tx.prepare(
+                            "SELECT key FROM config WHERE substr(key, 1, ?1) = ?2",
+                        )?;
+                        let rows = stmt.query_map(
+                            params![prefix.chars().count() as i64, &prefix],
+                            |r| r.get::<_, String>(0),
+                        )?;
+                        rows.collect::<rusqlite::Result<Vec<_>>>()?
+                    };
+                    let other_prefix = format!("{old}_");
+                    let others: Vec<String> = {
+                        let mut stmt = tx.prepare(
+                            "SELECT client_id FROM workers WHERE substr(client_id, 1, ?1) = ?2 AND id != ?3",
+                        )?;
+                        let rows = stmt.query_map(
+                            params![other_prefix.chars().count() as i64, &other_prefix, row_id],
+                            |r| Ok(format!("worker_{}_", r.get::<_, String>(0)?)),
+                        )?;
+                        rows.collect::<rusqlite::Result<Vec<_>>>()?
+                    };
+                    for key in keys {
+                        if others.iter().any(|o| key.starts_with(o)) {
+                            continue;
+                        }
+                        let suffix = &key[prefix.len()..];
+                        let moved = format!("worker_{new}_{suffix}");
+                        let expected_row: Option<(SqlValue, SqlValue)> = tx
+                            .query_row(
+                                "SELECT value, updated_at FROM config WHERE key = ?1",
+                                params![key],
+                                |r| Ok((r.get(0)?, r.get(1)?)),
+                            )
+                            .optional()?;
+                        let Some(expected_row) = expected_row else {
+                            return Err(StoreError::WorkerMoveIncomplete);
+                        };
+                        let inserted = tx.execute(
+                            "INSERT OR REPLACE INTO config (key, value, updated_at) \
+                             SELECT ?1, value, updated_at FROM config WHERE key = ?2",
+                            params![moved, key],
+                        )?;
+                        if inserted != 1 {
+                            return Err(StoreError::WorkerMoveIncomplete);
+                        }
+                        let copied_row: Option<(SqlValue, SqlValue)> = tx
+                            .query_row(
+                                "SELECT value, updated_at FROM config WHERE key = ?1",
+                                params![moved],
+                                |r| Ok((r.get(0)?, r.get(1)?)),
+                            )
+                            .optional()?;
+                        if copied_row.as_ref() != Some(&expected_row) {
+                            return Err(StoreError::WorkerMoveIncomplete);
+                        }
+                        let deleted =
+                            tx.execute("DELETE FROM config WHERE key = ?1", params![key])?;
+                        let still_old: i64 = tx.query_row(
+                            "SELECT COUNT(*) FROM config WHERE key = ?1",
+                            params![key],
+                            |r| r.get(0),
+                        )?;
+                        if deleted != 1 || still_old != 0 {
+                            return Err(StoreError::WorkerMoveIncomplete);
+                        }
+                    }
+                    tx.commit()?;
+                    Ok(MoveWorkerOutcome::Moved)
+                }
+            }
+        })
     }
 }
 

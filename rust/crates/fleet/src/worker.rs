@@ -2,13 +2,49 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cashpilot_contracts::{VersionComparison, compare_versions};
-use serde::{Deserialize, Serialize};
+use cashpilot_contracts::{
+    PROTOCOL_VERSION, VersionComparison, compare_protocol, compare_versions,
+};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 use crate::{COMMAND_FEATURE, Rejection};
 
 type Object = BTreeMap<String, Value>;
+
+/// Top-level `protocol` field on a heartbeat, deserialized leniently so a
+/// malformed value (`"1"`, `-1`, `1.0`, `2^32`, `{}`) triggers a skew warning
+/// instead of a 422 rejection.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ReportedProtocol {
+    #[default]
+    Missing,
+    Valid(u32),
+    Malformed,
+}
+
+impl<'de> Deserialize<'de> for ReportedProtocol {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Value::deserialize(deserializer)?;
+        Ok(match value {
+            Value::Null => Self::Missing,
+            Value::Number(num) => match num.as_u64().and_then(|v| u32::try_from(v).ok()) {
+                Some(p) => Self::Valid(p),
+                None => Self::Malformed,
+            },
+            _ => Self::Malformed,
+        })
+    }
+}
+
+impl Serialize for ReportedProtocol {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Valid(p) => serializer.serialize_some(p),
+            Self::Missing | Self::Malformed => serializer.serialize_none(),
+        }
+    }
+}
 
 #[derive(Deserialize, Serialize)]
 pub struct Heartbeat {
@@ -26,6 +62,8 @@ pub struct Heartbeat {
     pub activity: Option<Object>,
     #[serde(default)]
     pub new_client_id: String,
+    #[serde(default)]
+    pub protocol: ReportedProtocol,
 }
 
 impl Heartbeat {
@@ -144,11 +182,42 @@ pub struct Reply {
     pub activity: ActivitySetting,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub earnings: Option<Earnings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
 pub struct Registry {
     first_id: u64,
     ids: BTreeMap<String, u64>,
+    device_types: BTreeMap<u64, String>,
+}
+
+fn is_uuid_hex(cid: &str) -> bool {
+    cid.len() == 32 && cid.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Match 3.x `app/placement.py` `is_android` / `is_desktop` with identical precedence
+/// (`is_android` checked before `is_desktop`) and case-sensitive top-level `device_type`.
+fn detected_device_type(info: &Object) -> Option<&'static str> {
+    let dt = info.get("device_type").and_then(Value::as_str);
+    let os_is_android = info
+        .get("os")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.trim().eq_ignore_ascii_case("android"));
+    if dt == Some("android") || os_is_android {
+        return Some("android");
+    }
+    if dt == Some("desktop") {
+        return Some("desktop");
+    }
+    if dt == Some("docker") {
+        return Some("docker");
+    }
+    None
 }
 
 impl Registry {
@@ -156,6 +225,7 @@ impl Registry {
         Self {
             first_id,
             ids: BTreeMap::new(),
+            device_types: BTreeMap::new(),
         }
     }
 
@@ -167,18 +237,8 @@ impl Registry {
         account: &Account,
     ) -> Result<Registration, Rejection> {
         let client_id = report.identity()?.to_owned();
-        let worker_id = match self.ids.get(&client_id) {
-            Some(id) => *id,
-            None => {
-                let id = self
-                    .first_id
-                    .checked_add(self.ids.len() as u64)
-                    .ok_or(Rejection::InvalidBody)?;
-                self.ids.insert(client_id.clone(), id);
-                id
-            }
-        };
         let info = &report.system_info;
+        let worker_id = self.allocate_id(&client_id, detected_device_type(info))?;
         let desktop = info.get("device_type").and_then(Value::as_str) == Some("desktop");
         let reference = (!desktop).then_some(ui_version);
         let reported = info.get("version").and_then(Value::as_str);
@@ -194,6 +254,151 @@ impl Registry {
                 fleet_exits: Vec::new(),
                 activity: ActivitySetting::default(),
                 earnings: account.earnings(report),
+                protocol: None,
+                client_id: None,
+                warning: None,
+            },
+        })
+    }
+
+    /// Whether a worker row currently exists under `client_id`.
+    pub fn has_worker(&self, client_id: &str) -> bool {
+        self.ids.contains_key(client_id)
+    }
+
+    /// The row id for `client_id`, creating it when absent. An accepted report that names a
+    /// recognised type records it, as the 3.x upsert stores the new `system_info`; a report
+    /// without one keeps the type already recorded.
+    fn allocate_id(
+        &mut self,
+        client_id: &str,
+        device_type: Option<&str>,
+    ) -> Result<u64, Rejection> {
+        if let Some(&id) = self.ids.get(client_id) {
+            if let Some(dt) = device_type {
+                self.device_types.insert(id, dt.to_owned());
+            }
+            return Ok(id);
+        }
+        let id = self
+            .first_id
+            .checked_add(self.ids.len() as u64)
+            .ok_or(Rejection::InvalidBody)?;
+        self.ids.insert(client_id.to_owned(), id);
+        if let Some(dt) = device_type {
+            self.device_types.insert(id, dt.to_owned());
+        }
+        Ok(id)
+    }
+
+    /// Receive a 4.0 heartbeat using the top-level `protocol` integer for skew detection
+    /// and supporting `new_client_id` merges for Android phones and Desktop 3.0.
+    ///
+    /// Missing `protocol` (3.7 worker, Desktop 2.3) is `Unknown` (no skew warning).
+    /// A concrete mismatch sets `version_skew = true` (warn) and never refuses.
+    /// `system_info.protocol` is intentionally ignored so there is one source of truth.
+    pub fn receive_v4(
+        &mut self,
+        report: &Heartbeat,
+        account: &Account,
+    ) -> Result<Registration, Rejection> {
+        let old_id = report.identity()?.to_owned();
+        let dt = detected_device_type(&report.system_info);
+        let mut warning: Option<String> = None;
+        let requested_new = !report.new_client_id.is_empty();
+
+        let (effective_id, worker_id) = if requested_new {
+            let new_id = &report.new_client_id;
+            // "server" is the dashboard's own reserved id: never a merge source.
+            let movable = old_id != "server" && is_uuid_hex(new_id) && new_id != &old_id;
+            let android_eligible = report.client_id.is_empty() && dt == Some("android") && movable;
+            let desktop_eligible = !report.client_id.is_empty() && dt == Some("desktop") && movable;
+            if let Some(expected_dt) = if android_eligible {
+                Some("android")
+            } else if desktop_eligible {
+                Some("desktop")
+            } else {
+                None
+            } {
+                match (
+                    self.ids.get(&old_id).copied(),
+                    self.ids.get(new_id).copied(),
+                ) {
+                    // Lost-reply retry: old is already gone and new exists with matching device_type.
+                    (None, Some(existing_new)) => {
+                        let stored_dt = self.device_types.get(&existing_new).map(String::as_str);
+                        if stored_dt == Some(expected_dt) {
+                            (new_id.clone(), existing_new)
+                        } else {
+                            // Never create a second worker under old_id when a merge is refused.
+                            return Err(Rejection::MergeRefused);
+                        }
+                    }
+                    // Zero matches: create a fresh row directly under the uuid.
+                    (None, None) => {
+                        let wid = self.allocate_id(new_id, Some(expected_dt))?;
+                        (new_id.clone(), wid)
+                    }
+                    // Collision: both old and new already exist.
+                    (Some(existing_old), Some(_)) => {
+                        warning = Some("merge refused: target client_id already exists".into());
+                        (old_id, existing_old)
+                    }
+                    // Exactly one row under old: merge only if device_type matches.
+                    (Some(existing_old), None) => {
+                        let stored_dt = self.device_types.get(&existing_old).map(String::as_str);
+                        if stored_dt == Some(expected_dt) {
+                            self.ids.remove(&old_id);
+                            self.ids.insert(new_id.clone(), existing_old);
+                            (new_id.clone(), existing_old)
+                        } else {
+                            warning =
+                                Some("merge refused: existing worker device_type mismatch".into());
+                            (old_id, existing_old)
+                        }
+                    }
+                }
+            } else if let Some(&existing_old) = self.ids.get(&old_id) {
+                warning =
+                    Some("merge refused: invalid new_client_id or unsupported device_type".into());
+                (old_id, existing_old)
+            } else {
+                return Err(Rejection::MergeRefused);
+            }
+        } else {
+            let wid = self.allocate_id(&old_id, dt)?;
+            (old_id, wid)
+        };
+        let skew = match report.protocol {
+            ReportedProtocol::Missing => false,
+            ReportedProtocol::Valid(p) => {
+                compare_protocol(PROTOCOL_VERSION, Some(p)) == VersionComparison::Skewed
+            }
+            ReportedProtocol::Malformed => true,
+        };
+        // 3.x withholds desktop_commands from Android phones. A report without a recognised
+        // type falls back to the type recorded for this worker.
+        let known_dt = dt.or_else(|| self.device_types.get(&worker_id).map(String::as_str));
+        let features = if known_dt == Some("android") {
+            Vec::new()
+        } else {
+            vec![COMMAND_FEATURE]
+        };
+        Ok(Registration {
+            client_id: effective_id.clone(),
+            complete: report.complete(),
+            reference_version: None,
+            version_skew: skew,
+            body: Reply {
+                status: "ok",
+                worker_id,
+                features,
+                fleet_exits: Vec::new(),
+                activity: ActivitySetting::default(),
+                earnings: account.earnings(report),
+                protocol: Some(PROTOCOL_VERSION),
+                client_id: requested_new.then_some(effective_id),
+                warning,
             },
         })
     }

@@ -45,10 +45,7 @@ impl<'a> Batch<'a> {
     pub fn validate(catalog: &'a Catalog, body: Import) -> Result<Self, Error> {
         let receipt = History::default()
             .import(catalog, &body)
-            .map_err(|reason| match reason {
-                Rejection::EmptyIdentity => Error::bad("client_id required"),
-                Rejection::InvalidBody => invalid_batch(&body, &catalog.today),
-            })?;
+            .map_err(|reason| rejection_error(reason, &body, &catalog.today))?;
         Ok(Self {
             catalog,
             body,
@@ -154,6 +151,14 @@ pub(super) fn parse(body: Value, today: &str) -> Result<Import, Error> {
     Import::deserialize(body).map_err(|_| invalid(vec![list_error()]))
 }
 
+fn rejection_error(reason: Rejection, body: &Import, today: &str) -> Error {
+    match reason {
+        Rejection::EmptyIdentity => Error::bad("client_id required"),
+        Rejection::InvalidBody => invalid_batch(body, today),
+        Rejection::MergeRefused => Error::conflict("client_id merge refused"),
+    }
+}
+
 fn invalid_batch(body: &Import, today: &str) -> Error {
     let mut errors = Vec::new();
     reading_errors(&body.readings, today, &mut errors);
@@ -245,4 +250,21 @@ fn date_error(date: &str, today: &str) -> Option<Problem> {
         "value_error",
         EN[key].as_str().expect("date message"),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::StatusCode;
+
+    #[test]
+    fn merge_refused_maps_to_conflict_409() {
+        let body = Import {
+            client_id: "worker-1".into(),
+            readings: Vec::new(),
+        };
+        let err = rejection_error(Rejection::MergeRefused, &body, "2026-12-15");
+        assert_eq!(err.0, StatusCode::CONFLICT);
+        assert_eq!(err.1, json!("client_id merge refused"));
+    }
 }

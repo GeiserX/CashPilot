@@ -173,6 +173,12 @@ jobs:
           cargo build --locked -p cashpilot-server -p cashpilot-worker
           ../reference/.venv/bin/python -IB compat/runtime/check.py --source ../reference --export "$RUNNER_TEMP/cashpilot-routes" | tee "$RUNNER_TEMP/http-results/runtime.txt"
 
+      - name: Verify Rust-written fleet TLS identity and chain with Python 3.x
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          python3 -m pip install --only-binary=:all: cryptography==50.0.2
+          CASHPILOT_PYTHON="$(command -v python3)" cargo test --locked -p cashpilot-fleet-tls --test identity_and_tls rust_written_identity_and_chain_are_accepted_by_python_3x -- --ignored --exact --nocapture
+
       - name: Compare demo chart data and CSV over the loopback listener
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |

@@ -11,6 +11,7 @@ pub const COMMAND_FEATURE: &str = "desktop_commands";
 pub enum Rejection {
     EmptyIdentity,
     InvalidBody,
+    MergeRefused,
 }
 
 impl Rejection {
@@ -18,6 +19,7 @@ impl Rejection {
         match self {
             Self::EmptyIdentity => 400,
             Self::InvalidBody => 422,
+            Self::MergeRefused => 409,
         }
     }
 }

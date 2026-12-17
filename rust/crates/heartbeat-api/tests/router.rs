@@ -31,6 +31,7 @@ async fn post(app: &Router, id: Option<&str>, body: &Value) -> Response {
         request.extensions_mut().insert(Caller {
             client_id: id.into(),
             activity: ActivityMode::Disabled,
+            key_kind: cashpilot_heartbeat_api::AuthKeyKind::OwnKey,
         });
     }
     app.clone().oneshot(request).await.unwrap()
@@ -131,6 +132,7 @@ async fn rejected_and_cancelled_reports_never_allocate_ids() {
     let caller = Caller {
         client_id: "cancelled".into(),
         activity: ActivityMode::Disabled,
+        key_kind: cashpilot_heartbeat_api::AuthKeyKind::OwnKey,
     };
     deliver(&app, Some(caller), Attempt { report, respond }).await;
     let valid = post(&app, Some("fresh"), &json!({"name":"fresh"})).await;
@@ -156,4 +158,23 @@ async fn partial_reads_override_listed_inventory_and_only_post_is_supported() {
         app.oneshot(request).await.unwrap().status(),
         StatusCode::METHOD_NOT_ALLOWED
     );
+}
+
+#[tokio::test]
+async fn malformed_protocol_is_accepted_not_422() {
+    let app = app();
+    for bad in [
+        json!("1"),
+        json!(-1),
+        json!(1.0),
+        json!(4294967296_u64),
+        json!({}),
+    ] {
+        let response = post(&app, Some("box"), &json!({"name": "box", "protocol": bad})).await;
+        assert_eq!(
+            response.status(),
+            StatusCode::OK,
+            "malformed protocol {bad} must not be rejected with 422"
+        );
+    }
 }
