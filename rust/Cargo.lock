@@ -1160,6 +1160,7 @@ dependencies = [
  "gethostname",
  "getrandom 0.3.4",
  "if-addrs",
+ "libc",
  "rusqlite",
  "serde",
  "serde_json",
@@ -1168,6 +1169,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

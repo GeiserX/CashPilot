@@ -82,39 +82,109 @@ pub trait Keychain: Send + Sync {
     fn account_lock_path(&self) -> Result<Option<PathBuf>, String>;
 }
 
-/// The account-wide keychain lock file of the OS user running this process.
+/// The account-wide keychain lock file of the OS account running this process.
 ///
-/// It depends only on the OS user's home folder, never on the data folder, the
-/// `--data-dir` flag, `CASHPILOT_DESKTOP_DATA_DIR`, `XDG_DATA_HOME` or `APPDATA`, so
-/// every data folder of one OS account finds the same file.
+/// The OS keychain belongs to the OS account, so its lock does too. The folder comes
+/// from the OS account record, never from the process environment: the home folder
+/// in the user database for the real user ID on Unix (`getpwuid_r`), and the
+/// LocalAppData known folder on Windows (`SHGetKnownFolderPath`). Two processes of one
+/// account therefore find the same file even when `HOME`, `USERPROFILE`, `APPDATA`,
+/// `LOCALAPPDATA`, the XDG variables, `--data-dir` or `CASHPILOT_DESKTOP_DATA_DIR`
+/// differ. When the account folder cannot be resolved, this returns an error and
+/// shared keychain entries are left alone.
 pub fn account_keychain_lock_path() -> Result<PathBuf, String> {
-    let home = std::env::home_dir()
-        .filter(|h| !h.as_os_str().is_empty())
-        .ok_or_else(|| "cannot find the home folder of this OS user".to_owned())?;
-    Ok(account_keychain_lock_path_in(&home))
+    let base = os_account_folder()
+        .filter(|p| p.is_absolute())
+        .ok_or_else(|| "cannot find the folder of this OS account".to_owned())?;
+    Ok(account_keychain_lock_path_in(&base))
 }
 
-/// [`account_keychain_lock_path`] for the home folder `home`.
-pub fn account_keychain_lock_path_in(home: &Path) -> PathBuf {
+/// [`account_keychain_lock_path`] under `base`: the OS account's home folder on Unix,
+/// its LocalAppData folder on Windows.
+pub fn account_keychain_lock_path_in(base: &Path) -> PathBuf {
     #[cfg(target_os = "macos")]
     {
-        home.join("Library")
+        base.join("Library")
             .join("Application Support")
             .join("com.cashpilot.desktop.keychain.lock")
     }
     #[cfg(target_os = "windows")]
     {
-        home.join("AppData")
-            .join("Local")
-            .join("CashPilot Desktop")
-            .join("keychain.lock")
+        base.join("CashPilot Desktop").join("keychain.lock")
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
-        home.join(".config")
+        base.join(".config")
             .join("cashpilot-desktop")
             .join("keychain.lock")
     }
+}
+
+/// Home folder of the real user ID, from the user database (not `HOME`).
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn os_account_folder() -> Option<PathBuf> {
+    use std::ffi::{CStr, OsStr};
+    use std::os::unix::ffi::OsStrExt;
+
+    // SAFETY: `getuid` has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    let mut buf: Vec<libc::c_char> = vec![0; 4096];
+    loop {
+        // SAFETY: an all-zero `passwd` is a valid value for the out-parameter.
+        let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
+        let mut result: *mut libc::passwd = std::ptr::null_mut();
+        // SAFETY: every pointer is valid for the call; `buf.len()` is the length of
+        // `buf`, which outlives every use of the strings `pwd` points into.
+        let rc =
+            unsafe { libc::getpwuid_r(uid, &mut pwd, buf.as_mut_ptr(), buf.len(), &mut result) };
+        if rc == libc::ERANGE && buf.len() < (1 << 20) {
+            buf.resize(buf.len() * 2, 0);
+            continue;
+        }
+        if rc != 0 || result.is_null() || pwd.pw_dir.is_null() {
+            return None;
+        }
+        // SAFETY: on success `pw_dir` is a NUL-terminated string inside `buf`.
+        let dir = unsafe { CStr::from_ptr(pwd.pw_dir) }.to_bytes();
+        if dir.is_empty() {
+            return None;
+        }
+        return Some(PathBuf::from(OsStr::from_bytes(dir)));
+    }
+}
+
+/// The LocalAppData known folder of the signed-in account (not `LOCALAPPDATA`).
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn os_account_folder() -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath};
+
+    let mut raw: windows_sys::core::PWSTR = std::ptr::null_mut();
+    // SAFETY: the GUID and the out-pointer are valid; a null token means the current
+    // user. The returned buffer is freed below with `CoTaskMemFree` in every case.
+    let hr =
+        unsafe { SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, std::ptr::null_mut(), &mut raw) };
+    let path = if hr >= 0 && !raw.is_null() {
+        // SAFETY: on success `raw` is a NUL-terminated UTF-16 string.
+        let len = (0..).take_while(|&i| unsafe { *raw.add(i) } != 0).count();
+        // SAFETY: `raw` holds `len` valid UTF-16 units before the terminator.
+        let wide = unsafe { std::slice::from_raw_parts(raw, len) };
+        Some(PathBuf::from(std::ffi::OsString::from_wide(wide)))
+    } else {
+        None
+    };
+    // SAFETY: `raw` came from `SHGetKnownFolderPath` (or is null, which is allowed).
+    unsafe { CoTaskMemFree(raw as *const core::ffi::c_void) };
+    path.filter(|p| !p.as_os_str().is_empty())
+}
+
+/// Other platforms have no per-account record this crate can read.
+#[cfg(not(any(unix, windows)))]
+fn os_account_folder() -> Option<PathBuf> {
+    None
 }
 
 /// Bridges any `&dyn Keychain` into `cashpilot_desktop_runtime::keychain::KeychainBackend`.

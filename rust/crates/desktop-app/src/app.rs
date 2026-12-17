@@ -3648,6 +3648,64 @@ mod tests {
         assert!(dir_b.path().join(FALLBACK_FLEET_KEY).exists());
     }
 
+    /// Two processes of one OS account share the account keychain lock even when their
+    /// home and app-data variables differ. The test holds the real account lock and
+    /// runs itself again in a child process whose `HOME`, `USERPROFILE`, `APPDATA`,
+    /// `LOCALAPPDATA` and XDG folders point at another folder. The child must resolve
+    /// the same file and find it locked.
+    #[test]
+    fn r5_account_lock_ignores_home_overrides() {
+        const PROBE: &str = "CASHPILOT_TEST_ACCOUNT_LOCK_PROBE";
+        if let Some(out) = std::env::var_os(PROBE) {
+            let path = crate::traits::account_keychain_lock_path().unwrap();
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            let file = std::fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(false)
+                .open(&path)
+                .unwrap();
+            let busy = matches!(file.try_lock(), Err(std::fs::TryLockError::WouldBlock));
+            std::fs::write(out, format!("{}\n{busy}", path.display())).unwrap();
+            return;
+        }
+
+        let path = crate::traits::account_keychain_lock_path().unwrap();
+        let guard = lock_account_keychain(&Ok(Some(path.clone()))).unwrap();
+        let other = tempfile::TempDir::new().unwrap();
+        let out = other.path().join("probe.txt");
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "app::tests::r5_account_lock_ignores_home_overrides",
+                "--test-threads=1",
+            ])
+            .env(PROBE, &out)
+            .env("HOME", other.path())
+            .env("USERPROFILE", other.path())
+            .env("APPDATA", other.path())
+            .env("LOCALAPPDATA", other.path())
+            .env("XDG_CONFIG_HOME", other.path())
+            .env("XDG_DATA_HOME", other.path())
+            .status()
+            .unwrap();
+        drop(guard);
+        assert!(status.success(), "the probe process failed: {status}");
+        let report = std::fs::read_to_string(&out).unwrap();
+        let (child_path, busy) = report.split_once('\n').unwrap();
+        assert_eq!(
+            child_path,
+            path.display().to_string(),
+            "a process with another HOME resolves another lock file"
+        );
+        assert_eq!(
+            busy, "true",
+            "the other process did not wait for the held lock"
+        );
+    }
+
     /// A shared keychain whose lock cannot be located is never changed.
     #[test]
     fn r4_unlocatable_account_lock_refuses_shared_mutation() {
