@@ -239,6 +239,44 @@ fn run_command_with_timeout(
 /// absent unit makes the earlier steps no-ops.
 pub fn systemd_uninstall_with(
     unit: &Path,
+    systemctl: impl FnMut(&[&str]) -> Result<(bool, String), String>,
+) -> Result<(), String> {
+    let marker = systemd_reload_marker(unit);
+    let mut lock_name = marker.file_name().unwrap_or_default().to_os_string();
+    lock_name.push(".lock");
+    let lock_path = marker.with_file_name(lock_name);
+    if let Some(parent) = lock_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?;
+    lock.lock()
+        .map_err(|e| format!("failed to lock {}: {e}", lock_path.display()))?;
+    let res = systemd_uninstall_locked(unit, &marker, systemctl);
+    let _ = lock.unlock();
+    res
+}
+
+/// The reload-pending marker of a systemd user unit. The takeover rewrite and the
+/// removal share it and its `.lock`, which sit next to the unit file.
+pub fn systemd_reload_marker(unit: &Path) -> std::path::PathBuf {
+    let mut name = unit.file_name().unwrap_or_default().to_os_string();
+    name.push(".reload-pending");
+    unit.with_file_name(name)
+}
+
+/// Whether a removal or rewrite of the unit still owes `systemctl --user daemon-reload`.
+pub fn systemd_removal_pending(unit: &Path) -> bool {
+    systemd_reload_marker(unit).exists()
+}
+
+fn systemd_uninstall_locked(
+    unit: &Path,
+    marker: &Path,
     mut systemctl: impl FnMut(&[&str]) -> Result<(bool, String), String>,
 ) -> Result<(), String> {
     let unit_present = unit
@@ -251,6 +289,9 @@ pub fn systemd_uninstall_with(
         ));
     }
     if unit_present {
+        // Persist the owed reload before the unit goes, so a failed reload is retried
+        // even though the unit is absent by then.
+        write_private_atomic(marker, b"pending\n").map_err(|e| e.to_string())?;
         match fs::remove_file(unit) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -263,7 +304,11 @@ pub fn systemd_uninstall_with(
             "removed the systemd user unit, but systemctl --user daemon-reload failed ({stderr}); run the cleanup again to finish"
         ));
     }
-    Ok(())
+    match fs::remove_file(marker) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("failed to clear {}: {e}", marker.display())),
+    }
 }
 
 /// Who owns the LaunchAgent job that launchd has loaded right now.
@@ -1077,7 +1122,9 @@ impl HelperManager for OsHelperManager {
                     .join("systemd")
                     .join("user")
                     .join(LINUX_UNIT_NAME);
-                if unit.exists() {
+                // A removal whose reload failed still counts as installed, so the
+                // next cleanup routes through the removal and finishes the reload.
+                if unit.exists() || systemd_removal_pending(&unit) {
                     st.installed = true;
                 }
             }

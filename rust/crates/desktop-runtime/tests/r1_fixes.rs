@@ -6726,7 +6726,60 @@ fn r9_native_registry_with_an_unknown_top_level_key_is_malformed() {
     assert!(native_state_has_ciphertext(tmp.path()).is_err());
 
     fs::write(&state, r#"{"entries":{}}"#).unwrap();
-    assert!(load_native_registry(tmp.path()).unwrap().unwrap().entries.is_empty());
+    assert!(
+        load_native_registry(tmp.path())
+            .unwrap()
+            .unwrap()
+            .entries
+            .is_empty()
+    );
     fs::remove_file(&state).unwrap();
     assert!(load_native_registry(tmp.path()).unwrap().is_none());
+}
+
+/// helper.rs:1196 and uninstall.rs:904: systemd removal runs under the unit's own
+/// lock, the one the takeover rewrite holds, and a reload that failed after the unit
+/// was removed stays pending, so the next cleanup still runs it.
+#[test]
+fn r9_systemd_removal_shares_the_unit_lock_and_keeps_a_failed_reload_pending() {
+    use cashpilot_desktop_runtime::helper::{systemd_removal_pending, systemd_uninstall_with};
+    let tmp = TempDir::new().unwrap();
+    let unit = tmp.path().join("cashpilot.service");
+    fs::write(&unit, "x").unwrap();
+    let reload_fails = |a: &[&str]| Ok((a[0] != "daemon-reload", "bus".to_owned()));
+    assert!(systemd_uninstall_with(&unit, reload_fails).is_err());
+    assert!(!unit.exists());
+    assert!(
+        systemd_removal_pending(&unit),
+        "the failed reload stays pending"
+    );
+    systemd_uninstall_with(&unit, |_: &[&str]| Ok((true, String::new()))).unwrap();
+    assert!(!systemd_removal_pending(&unit));
+
+    fs::write(&unit, "x").unwrap();
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(tmp.path().join("cashpilot.service.reload-pending.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (c, u) = (calls.clone(), unit.clone());
+    let worker = std::thread::spawn(move || {
+        systemd_uninstall_with(&u, |_: &[&str]| {
+            c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok((true, String::new()))
+        })
+    });
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(
+        calls.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "waits for the lock"
+    );
+    assert!(unit.exists());
+    lock.unlock().unwrap();
+    worker.join().unwrap().unwrap();
+    assert!(!unit.exists());
 }
