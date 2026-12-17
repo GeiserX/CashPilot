@@ -77,7 +77,8 @@ pub struct JoinResult {
     /// The pairing revision this enrolment committed: its commit receipt. A success
     /// counts only when the committed pairing on disk carries exactly this revision, so
     /// a concurrent enrolment for the same server is never taken as this one's.
-    #[serde(default)]
+    /// Rust-only: Go's `JoinResult` has no such key, so it never reaches JSON.
+    #[serde(skip)]
     pub revision: String,
 }
 
@@ -227,3 +228,22 @@ mod fake {
 
 #[cfg(any(test, feature = "fakes"))]
 pub use fake::FakePairingEnroller;
+
+#[cfg(test)]
+mod tests {
+    use super::JoinResult;
+
+    /// The commit receipt stays in Rust: the JSON shape is Go's `JoinResult`
+    /// (mode.go:165-183), which has no revision.
+    #[test]
+    fn join_result_json_has_no_revision() {
+        let result = JoinResult {
+            ok: true,
+            revision: "0011223344556677".to_owned(),
+            ..JoinResult::default()
+        };
+        let json = serde_json::to_value(&result).unwrap();
+        assert!(json.get("revision").is_none(), "{json}");
+        assert!(json.get("ok").is_some(), "{json}");
+    }
+}
