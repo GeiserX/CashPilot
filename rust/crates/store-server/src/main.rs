@@ -1,9 +1,11 @@
 use std::{env, path::Path, process::ExitCode};
 
 use cashpilot_store_server::{
-    BackupSpec, CredentialMigration, MigrateLock, OpenOptions, PRE_4_0_BACKUP_NAME, ServerStore,
-    check_no_restore_in_progress, create_pre_upgrade_backup, migrate, resolve_fernet_key_for_db,
-    upgrade_existing_to_v4, validate_existing_db_readonly, verify_encryption_key_matches,
+    BackupSpec, CredentialMigration, MigrateLock, OpenOptions, PRE_4_0_BACKUP_NAME, SCHEMA_VERSION,
+    SERVER_DB_FILENAME, ServerStore, check_database_recoverable, check_no_restore_in_progress,
+    create_pre_upgrade_backup, db_has_legacy_plaintext_credentials_readonly, migrate,
+    resolve_fernet_key_for_db, upgrade_existing_to_v4, validate_existing_db_readonly,
+    verify_encryption_key_matches,
 };
 use rusqlite::{Connection, OpenFlags};
 
@@ -34,29 +36,47 @@ fn shown_error(error: &str, data_dir: &Path) -> String {
 }
 
 fn upgrade_database_and_credentials(db_path: &Path) -> Result<(), String> {
-    let data_dir = db_data_dir(db_path);
-    // Hold `.migrate.lock` from validation through credential conversion, so a concurrent
-    // `restore-backup` cannot swap the DB or `.fernet_key` underneath, and refuse to upgrade
-    // a data directory whose last restore did not finish.
-    let lock = MigrateLock::try_acquire(data_dir).map_err(|e| e.to_string())?;
-    check_no_restore_in_progress(data_dir).map_err(|e| e.to_string())?;
-
-    // Validate existing regular DB + CashPilot schema layout read-only BEFORE resolving or
-    // minting any key, so foreign or missing DBs never cause `.fernet_key` to be created.
-    validate_existing_db_readonly(db_path).map_err(|e| e.to_string())?;
-
-    // The recovery point a guarded start takes, before anything here writes and before a key
-    // is minted. The schema commits before the credential conversion, so a conversion that
-    // fails leaves schema 23, and a later start sees nothing left to snapshot.
+    if db_path.as_os_str().is_empty() || db_path == Path::new(":memory:") {
+        return Err("expected a database file path".to_owned());
+    }
     let db_name = db_path
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| "database file name must be valid UTF-8".to_owned())?;
-    create_pre_upgrade_backup(
-        &BackupSpec::server_database(data_dir, db_name, PRE_4_0_BACKUP_NAME),
-        &lock,
-    )
-    .map_err(|e| e.to_string())?;
+    let data_dir = db_data_dir(db_path);
+    // Hold `.migrate.lock` from validation through credential conversion, bound to the canonical
+    // data directory captured at acquisition so a retargeted symlink cannot redirect the upgrade,
+    // and refuse to upgrade a data directory whose last restore did not finish.
+    let lock = MigrateLock::try_acquire(data_dir).map_err(|e| e.to_string())?;
+    let canonical_dir = lock.root().to_path_buf();
+    let data_dir = canonical_dir.as_path();
+    let db_path_buf = data_dir.join(db_name);
+    let db_path = db_path_buf.as_path();
+    check_no_restore_in_progress(data_dir).map_err(|e| e.to_string())?;
+
+    // Before any SQLite open: refuse a zero-byte or damaged DB with recovery sidecars so
+    // opening it cannot delete committed WAL frames.
+    check_database_recoverable(db_path).map_err(|e| e.to_string())?;
+
+    // Validate existing regular DB + CashPilot schema layout read-only BEFORE resolving or
+    // minting any key, so foreign or missing DBs never cause `.fernet_key` to be created.
+    validate_existing_db_readonly(db_path).map_err(|e| e.to_string())?;
+    let has_plaintext =
+        db_has_legacy_plaintext_credentials_readonly(db_path).map_err(|e| e.to_string())?;
+
+    // The recovery point a guarded start takes, before anything here writes and before a key
+    // is minted. Reserve `pre-4.0.0` for the canonical `cashpilot.db`; custom database files
+    // get their own single-file backup label so they never overwrite the server's rollback
+    // snapshot. Gate on pending plaintext conversion as well as schema version.
+    let mut spec = if db_name == SERVER_DB_FILENAME {
+        BackupSpec::server(data_dir, PRE_4_0_BACKUP_NAME)
+    } else {
+        BackupSpec::custom_database(data_dir, db_name)
+    };
+    if has_plaintext {
+        spec.skip_if_user_version_at_least = Some(SCHEMA_VERSION + 1);
+    }
+    create_pre_upgrade_backup(&spec, &lock).map_err(|e| e.to_string())?;
 
     let key_file_env = env::var("CASHPILOT_ENCRYPTION_KEY_FILE").ok();
     let key_env = env::var("CASHPILOT_ENCRYPTION_KEY").ok();

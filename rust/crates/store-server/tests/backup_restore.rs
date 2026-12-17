@@ -2857,3 +2857,287 @@ fn cr_upgrade_database_cli_names_the_key_prerequisite() {
         "the refusal must name the key prerequisite: {stderr}"
     );
 }
+
+/// CodeRabbit (#1451, round 5, Arch Minor): a database already at schema 23 that still holds
+/// plaintext credentials (e.g. from an earlier schema-only `upgrade --database`) must still get
+/// a pre-conversion recovery snapshot before credentials are encrypted.
+#[test]
+fn r5_v23_with_plaintext_credentials_takes_pre_conversion_backup() {
+    let make_v23_plaintext_db = |dir: &std::path::Path| -> (std::path::PathBuf, String) {
+        let db = dir.join(SERVER_DB_FILENAME);
+        fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+        // Upgrade schema to 23 WITHOUT encrypting credentials (simulates merge-base CLI).
+        cashpilot_store_server::upgrade_existing_to_v4(&db).unwrap();
+        let conn = Connection::open(&db).unwrap();
+        let ver: i32 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ver, SCHEMA_VERSION);
+        conn.execute(
+            "INSERT OR REPLACE INTO config (key, value) VALUES ('earnapp_auth_cookie', 'plain-token-v23')",
+            [],
+        )
+        .unwrap();
+        let plain = "plain-token-v23".to_owned();
+        assert!(!dir.join("backups").exists());
+        (db, plain)
+    };
+
+    // 1. `upgrade --database` CLI path
+    let dir_cli = tempdir().unwrap();
+    let (db_cli, plain_cli) = make_v23_plaintext_db(dir_cli.path());
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-store-server"))
+        .args(["upgrade", "--database", db_cli.to_str().unwrap()])
+        .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
+        .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+        .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
+        .output()
+        .expect("run cashpilot-store-server");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "upgrade CLI failed: {stderr}");
+    let cli_manifest = dir_cli
+        .path()
+        .join("backups")
+        .join(PRE_4_0_BACKUP_NAME)
+        .join(MANIFEST_FILENAME);
+    assert!(
+        cli_manifest.is_file(),
+        "v23 DB with plaintext credentials must get a pre-conversion snapshot on CLI upgrade"
+    );
+    let after_cli: String = Connection::open(&db_cli)
+        .unwrap()
+        .query_row(
+            "SELECT value FROM config WHERE key = 'earnapp_auth_cookie'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(after_cli.starts_with("enc:"));
+    restore_backup(dir_cli.path(), PRE_4_0_BACKUP_NAME).unwrap();
+    let restored_cli: String = Connection::open(&db_cli)
+        .unwrap()
+        .query_row(
+            "SELECT value FROM config WHERE key = 'earnapp_auth_cookie'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(restored_cli, plain_cli);
+
+    // 2. `ServerStore::open` guarded-start path
+    let dir_open = tempdir().unwrap();
+    let (_db_open, _plain_open) = make_v23_plaintext_db(dir_open.path());
+    let key = fixture_key();
+    let (_store, report) = ServerStore::open(
+        dir_open.path(),
+        OpenOptions {
+            key_env: Some(&key),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(
+        matches!(report.backup, BackupOutcome::Created { .. }),
+        "v23 DB with plaintext credentials must take a pre-conversion snapshot on open, got {:?}",
+        report.backup
+    );
+}
+
+/// CodeRabbit (#1451, round 5, Major): upgrading a separate custom database file in the server
+/// data directory must not overwrite or archive the canonical `pre-4.0.0` server rollback target.
+#[test]
+fn r5_custom_database_upgrade_preserves_default_server_rollback() {
+    let dir = tempdir().unwrap();
+    let main_db = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &main_db).unwrap();
+    let key = fixture_key();
+    let (store, _) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(&key),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    drop(store);
+
+    let pre_manifest_path = dir
+        .path()
+        .join("backups")
+        .join(PRE_4_0_BACKUP_NAME)
+        .join(MANIFEST_FILENAME);
+    let pre_before = fs::read(&pre_manifest_path).unwrap();
+
+    // Place a separate v22 `other.db` beside `cashpilot.db` and upgrade it via CLI.
+    let other_db = dir.path().join("other.db");
+    fs::copy(fixture_path("server_v22_main.db"), &other_db).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-store-server"))
+        .args(["upgrade", "--database", other_db.to_str().unwrap()])
+        .env("CASHPILOT_ENCRYPTION_KEY", &key)
+        .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+        .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
+        .output()
+        .expect("run cashpilot-store-server");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "custom DB upgrade failed: {stderr}");
+
+    // The canonical `pre-4.0.0` snapshot must be completely untouched and not archived.
+    assert_eq!(
+        fs::read(&pre_manifest_path).unwrap(),
+        pre_before,
+        "upgrading other.db must leave pre-4.0.0 manifest byte-identical"
+    );
+    assert!(
+        !dir.path()
+            .join("backups")
+            .join(format!("{PRE_4_0_BACKUP_NAME}-1"))
+            .exists(),
+        "upgrading other.db must not archive pre-4.0.0"
+    );
+
+    // `other.db` gets its own separate single-file backup label.
+    let custom_label = cashpilot_store_server::custom_database_backup_label("other.db");
+    let custom_dir = dir.path().join("backups").join(&custom_label);
+    let custom_manifest_path = custom_dir.join(MANIFEST_FILENAME);
+    assert!(
+        custom_manifest_path.is_file(),
+        "custom DB must have its own backup at backups/{custom_label}"
+    );
+    let custom_manifest =
+        cashpilot_store_server::read_manifest(&custom_dir, &custom_label).unwrap();
+    assert!(custom_manifest.files.contains_key("other.db"));
+    assert!(
+        !custom_manifest.files.contains_key(SERVER_DB_FILENAME),
+        "custom DB backup must not capture cashpilot.db"
+    );
+}
+
+/// CodeRabbit (#1451, round 5, Major): a zero-byte `cashpilot.db` with a non-empty `-wal` must
+/// be refused BEFORE any SQLite open in both `ServerStore::open` and `upgrade --database`, so
+/// SQLite cannot delete the WAL.
+#[test]
+fn r5_zero_byte_db_with_wal_refused_before_sqlite_open() {
+    let wal_payload = b"WAL-COMMITTED-BYTES-MUST-SURVIVE-REFUSAL";
+
+    // 1. `ServerStore::open` path
+    let dir_open = tempdir().unwrap();
+    let db_open = dir_open.path().join(SERVER_DB_FILENAME);
+    let wal_open = dir_open.path().join(format!("{SERVER_DB_FILENAME}-wal"));
+    fs::write(&db_open, b"").unwrap();
+    fs::write(&wal_open, wal_payload).unwrap();
+    let err = ServerStore::open(dir_open.path(), OpenOptions::default()).unwrap_err();
+    assert!(
+        matches!(err, StoreError::Backup(BackupError::UnsafeDatabase(_))),
+        "expected UnsafeDatabase before SQLite open, got {err:?}"
+    );
+    assert_eq!(
+        fs::read(&wal_open).expect("WAL must still exist after ServerStore::open refusal"),
+        wal_payload
+    );
+
+    // 2. `upgrade --database` CLI path (and `validate_existing_db_readonly`)
+    let dir_cli = tempdir().unwrap();
+    let db_cli = dir_cli.path().join(SERVER_DB_FILENAME);
+    let wal_cli = dir_cli.path().join(format!("{SERVER_DB_FILENAME}-wal"));
+    fs::write(&db_cli, b"").unwrap();
+    fs::write(&wal_cli, wal_payload).unwrap();
+    assert!(
+        cashpilot_store_server::validate_existing_db_readonly(&db_cli).is_err(),
+        "validate_existing_db_readonly must refuse zero-byte DB with WAL"
+    );
+    assert_eq!(
+        fs::read(&wal_cli).expect("WAL must still exist after validate_existing_db_readonly"),
+        wal_payload
+    );
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-store-server"))
+        .args(["upgrade", "--database", db_cli.to_str().unwrap()])
+        .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
+        .output()
+        .expect("run cashpilot-store-server");
+    assert!(
+        !out.status.success(),
+        "upgrade --database must refuse zero-byte DB with WAL"
+    );
+    assert_eq!(
+        fs::read(&wal_cli).expect("WAL must still exist after upgrade --database refusal"),
+        wal_payload
+    );
+}
+
+/// CodeRabbit (#1451, round 5, Minor): if a previous start snapshotted a table-free
+/// `cashpilot.db` and 3.x later initialized that file with real CashPilot tables, the next
+/// upgrade must archive the table-free snapshot as stale and capture the live 3.x data rather
+/// than failing with `CorruptBackup`. Nonempty unrelated snapshots must still be rejected.
+#[test]
+fn r5_table_free_snapshot_is_archived_when_live_db_has_3x_data() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join(SERVER_DB_FILENAME);
+    // 1. Create a table-free (v0, 0 tables) DB and snapshot it as `pre-4.0.0`.
+    {
+        let c = Connection::open(&db).unwrap();
+        c.execute_batch("PRAGMA user_version = 0;").unwrap();
+    }
+    {
+        let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+        create_pre_upgrade_backup(&BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME), &lock)
+            .unwrap();
+    }
+
+    // 2. 3.x initializes the live DB with a real v22 CashPilot schema and data.
+    fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+    let key = fixture_key();
+    let (store, report) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: Some(&key),
+            ..Default::default()
+        },
+    )
+    .expect("live v22 DB must archive stale table-free snapshot instead of CorruptBackup");
+    drop(store);
+    assert!(matches!(report.backup, BackupOutcome::Created { .. }));
+    assert!(
+        dir.path()
+            .join("backups")
+            .join(format!("{PRE_4_0_BACKUP_NAME}-1"))
+            .join(MANIFEST_FILENAME)
+            .is_file(),
+        "old table-free snapshot must be archived as pre-4.0.0-1"
+    );
+    let fresh_manifest = cashpilot_store_server::read_manifest(
+        &dir.path().join("backups").join(PRE_4_0_BACKUP_NAME),
+        PRE_4_0_BACKUP_NAME,
+    )
+    .unwrap();
+    assert_eq!(fresh_manifest.source_user_version, Some(22));
+
+    // Control: a nonempty unrelated snapshot is still rejected as CorruptBackup.
+    let dir_bad = tempdir().unwrap();
+    let db_bad = dir_bad.path().join(SERVER_DB_FILENAME);
+    {
+        let c = Connection::open(&db_bad).unwrap();
+        c.execute_batch("CREATE TABLE foreign_stuff(x INT); PRAGMA user_version = 0;")
+            .unwrap();
+    }
+    {
+        let lock = MigrateLock::try_acquire(dir_bad.path()).unwrap();
+        create_pre_upgrade_backup(
+            &BackupSpec::server(dir_bad.path(), PRE_4_0_BACKUP_NAME),
+            &lock,
+        )
+        .unwrap();
+    }
+    fs::copy(fixture_path("server_v22_main.db"), &db_bad).unwrap();
+    let err = ServerStore::open(
+        dir_bad.path(),
+        OpenOptions {
+            key_env: Some(&key),
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, StoreError::Backup(BackupError::CorruptBackup(_))),
+        "nonempty unrelated snapshot must still be refused as CorruptBackup, got {err:?}"
+    );
+}

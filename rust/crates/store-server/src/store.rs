@@ -352,12 +352,12 @@ impl ServerStore {
 
         let ephemeral = resolved.ephemeral;
         let key_source = resolved.source;
-        let key_warnings = resolved.warnings;
+        let key_warnings = resolved.warnings.clone();
         let store = Self {
             db: Arc::new(Mutex::new(db)),
             _lock: Some(Arc::new(lock)),
             db_path: Some(db_path),
-            fernet: resolved.key,
+            fernet: resolved.key.clone(),
             key_source,
             ephemeral,
         };
@@ -367,6 +367,7 @@ impl ServerStore {
         } else {
             store.encrypt_legacy_plaintext_credentials()?
         };
+        crate::fernet::sync_recorded_key_policy(data_dir, &resolved);
 
         let report = OpenReport {
             backup,
@@ -395,18 +396,24 @@ impl ServerStore {
         data_dir: impl AsRef<Path>,
         options: OpenOptions<'_>,
     ) -> Result<(Self, OpenReport), StoreError> {
-        let data_dir = data_dir.as_ref();
-        let lock = MigrateLock::try_acquire(data_dir)?;
+        let lock = MigrateLock::try_acquire(data_dir.as_ref())?;
+        // Use the canonical root captured at lock acquisition for every subsequent operation so a
+        // retargeted symlink alias cannot redirect the upgrade away from the locked directory.
+        let canonical_dir = lock.root().to_path_buf();
+        let data_dir = canonical_dir.as_path();
         check_no_restore_in_progress(data_dir)?;
 
-        // A3 + A7 + A22-1: Validate `cashpilot.db` path (refuse symlinks/non-regular), recover any
-        // real hot rollback journal under `.migrate.lock` without creating a DB, then validate
-        // schema version and CashPilot layout BEFORE inspecting backups, generating `.fernet_key`,
-        // or creating a backup.
+        // A3 + A7 + A22-1: Validate `cashpilot.db` path (refuse symlinks/non-regular), check
+        // recoverability BEFORE any SQLite open (so a zero-byte main file with a `-wal` cannot
+        // lose its WAL), recover any real hot rollback journal under `.migrate.lock` without
+        // creating a DB, then validate schema version and CashPilot layout BEFORE inspecting
+        // backups, generating `.fernet_key`, or creating a backup.
         let db_path = data_dir.join(SERVER_DB_FILENAME);
+        cashpilot_backup::check_database_recoverable(&db_path)?;
         // True when the live DB exists and holds no table yet (a start cut off after its
         // snapshot and before the schema was created).
         let mut live_table_free = false;
+        let mut live_has_plaintext_credentials = false;
         let live_user_version: Option<i32> = match std::fs::symlink_metadata(&db_path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => {
@@ -455,14 +462,18 @@ impl ServerStore {
                     |r| r.get(0),
                 )?;
                 live_table_free = tables == 0;
+                if !live_table_free {
+                    live_has_plaintext_credentials = db_has_legacy_plaintext_credentials(&ro)?;
+                }
                 Some(ver)
             }
         };
 
         // F1 + A2 + B: Only verify/reuse an existing `pre-4.0.0` snapshot when the live DB is
-        // missing or still below v23. An already-upgraded (v23+) install must never be bricked
-        // by a pruned or damaged old snapshot.
-        if live_user_version.is_none_or(|v| v < SCHEMA_VERSION)
+        // missing, still below v23, or still has legacy plaintext credentials waiting to be
+        // encrypted. An already-upgraded (v23+, no pending plaintext) install must never be
+        // bricked by a pruned or damaged old snapshot.
+        if (live_user_version.is_none_or(|v| v < SCHEMA_VERSION) || live_has_plaintext_credentials)
             && let ExistingBackupState::Valid(existing_manifest) =
                 inspect_existing_backup_readonly(data_dir, PRE_4_0_BACKUP_NAME)?
             && existing_manifest.files.contains_key(SERVER_DB_FILENAME)
@@ -483,14 +494,20 @@ impl ServerStore {
                     "existing pre-4.0.0 backup database cannot be opened".to_owned(),
                 )
             })?;
-            check_v4_version(&bro).map_err(|_| {
+            let bro_ver = check_v4_version(&bro).map_err(|_| {
                 BackupError::CorruptBackup(
                     "existing pre-4.0.0 backup database has an unsupported schema version"
                         .to_owned(),
                 )
             })?;
-            // A table-free snapshot is valid only while the live DB is table-free too.
-            validate_cashpilot_layout(&bro, live_table_free).map_err(|_| {
+            // A verified table-free snapshot (v0, 0 tables) is allowed when the live DB is
+            // table-free OR now holds a valid CashPilot layout (3.x initialized it after a cut-off
+            // start; `create_pre_upgrade_backup` will archive it as stale and snapshot the live
+            // DB). Nonempty unrelated snapshots, non-zero table-free snapshots, and table-free
+            // snapshots with a missing live DB are still rejected.
+            let allow_table_free_snapshot =
+                live_table_free || (live_user_version.is_some() && bro_ver == 0);
+            validate_cashpilot_layout(&bro, allow_table_free_snapshot).map_err(|_| {
                 BackupError::CorruptBackup(
                     "existing pre-4.0.0 backup database does not have the CashPilot server layout"
                         .to_owned(),
@@ -498,7 +515,12 @@ impl ServerStore {
             })?;
         }
 
-        let spec = BackupSpec::server(data_dir, PRE_4_0_BACKUP_NAME);
+        let mut spec = BackupSpec::server(data_dir, PRE_4_0_BACKUP_NAME);
+        if live_has_plaintext_credentials {
+            // Even when `user_version` is already 23 (e.g. from an older schema-only upgrade),
+            // pending plaintext credential conversion must still take a pre-conversion snapshot.
+            spec.skip_if_user_version_at_least = Some(SCHEMA_VERSION + 1);
+        }
         let key_file_path = options
             .key_file_env
             .map(str::trim)
@@ -548,10 +570,12 @@ impl ServerStore {
     pub fn open_with_key_read_fault(
         data_dir: impl AsRef<Path>,
     ) -> Result<(Self, OpenReport), StoreError> {
-        let data_dir = data_dir.as_ref();
-        let _lock = MigrateLock::try_acquire(data_dir)?;
+        let lock = MigrateLock::try_acquire(data_dir.as_ref())?;
+        let canonical_dir = lock.root().to_path_buf();
+        let data_dir = canonical_dir.as_path();
         check_no_restore_in_progress(data_dir)?;
         let db_path = data_dir.join(SERVER_DB_FILENAME);
+        cashpilot_backup::check_database_recoverable(&db_path)?;
         if db_path.exists() {
             let ro = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
                 .map_err(|e| {
@@ -1157,6 +1181,46 @@ impl ServerStore {
 /// are valid UTF-8 (preserving the exact `SqlValue::Text` vs `SqlValue::Blob` storage class).
 /// Returns `None` for non-UTF-8 TEXT or BLOB bytes so legacy migration never panics and never
 /// corrupts raw bytes into U+FFFD replacement characters before encrypting.
+/// Read-only check: true when `conn` has a `config` table with at least one secret key whose
+/// value is non-empty UTF-8 without the `enc:` prefix (i.e. pending legacy plaintext conversion).
+pub fn db_has_legacy_plaintext_credentials(conn: &Connection) -> Result<bool, StoreError> {
+    let has_config: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'config'",
+        [],
+        |row| row.get(0),
+    )?;
+    if has_config == 0 {
+        return Ok(false);
+    }
+    let mut stmt = conn.prepare("SELECT key, value FROM config")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let Some((k, _)) = try_value_ref_to_utf8_owned(row.get_ref(0)?) else {
+            continue;
+        };
+        if !is_secret_config_key(&k) {
+            continue;
+        }
+        let Some((v, _)) = try_value_ref_to_utf8_owned(row.get_ref(1)?) else {
+            continue;
+        };
+        if !v.is_empty() && !v.starts_with(ENC_PREFIX) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Open `path` read-only and report whether it still holds legacy plaintext credentials.
+pub fn db_has_legacy_plaintext_credentials_readonly(path: &Path) -> Result<bool, StoreError> {
+    let ro = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| {
+        StoreError::Fernet(FernetError::DatabaseCheckFailed {
+            sqlite: SqliteErrorKind::from_error_for_path(&e, path),
+        })
+    })?;
+    db_has_legacy_plaintext_credentials(&ro)
+}
+
 fn try_value_ref_to_utf8_owned(val: ValueRef<'_>) -> Option<(String, SqlValue)> {
     match val {
         ValueRef::Null => Some((String::new(), SqlValue::Null)),

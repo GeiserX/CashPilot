@@ -399,6 +399,13 @@ pub fn validate_existing_db_readonly(path: &Path) -> Result<i32, MigrationError>
             }));
         }
     }
+    // Before any SQLite open: refuse a zero-byte or damaged DB with recovery sidecars so
+    // opening it cannot delete committed WAL frames.
+    if cashpilot_backup::check_database_recoverable(path).is_err() {
+        return Err(MigrationError::IncompatibleSchema(
+            "database file cannot be safely opened while recovery sidecars are present",
+        ));
+    }
     let journal_path = cashpilot_backup::path_with_suffix(path, "-journal");
     if std::fs::symlink_metadata(&journal_path)
         .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file())

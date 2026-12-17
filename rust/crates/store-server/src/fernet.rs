@@ -679,8 +679,92 @@ pub fn remove_data_folder_key(resolved: &ResolvedKey) -> Result<(), FernetError>
     if let Some(parent) = resolved.data_key_path.parent() {
         cleanup_temp_key_files(parent, &resolved.key)
             .map_err(|reason| FernetError::KeyRemoveFailed { reason })?;
+        sync_recorded_key_policy(parent, resolved);
     }
     Ok(())
+}
+
+/// Non-secret marker under `<data_dir>/backups/` recording that the server runs with its
+/// encryption key outside `<data_dir>`, so an offline `restore-backup` run without the
+/// service's environment variables still does not write `.fernet_key` back into `<data_dir>`.
+pub const KEY_POLICY_FILENAME: &str = ".key_policy";
+
+/// Key separation policy recorded for `<data_dir>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecordedKeyPolicy {
+    ExternalFile,
+    EnvironmentOnly,
+}
+
+/// Read `<data_dir>/backups/.key_policy` if it is a regular non-symlink file.
+pub fn read_recorded_key_policy(data_dir: &Path) -> Option<RecordedKeyPolicy> {
+    let path = data_dir.join("backups").join(KEY_POLICY_FILENAME);
+    let meta = fs::symlink_metadata(&path).ok()?;
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > 64 {
+        return None;
+    }
+    let raw = fs::read_to_string(&path).ok()?;
+    match raw.trim() {
+        "external-file" => Some(RecordedKeyPolicy::ExternalFile),
+        "environment-only" => Some(RecordedKeyPolicy::EnvironmentOnly),
+        _ => None,
+    }
+}
+
+/// Update or clear `<data_dir>/backups/.key_policy` to reflect the active key separation policy.
+/// Only writes when `<data_dir>/backups` exists as a regular directory and the value changes.
+pub fn sync_recorded_key_policy(data_dir: &Path, resolved: &ResolvedKey) {
+    let backups_dir = data_dir.join("backups");
+    let Ok(meta) = fs::symlink_metadata(&backups_dir) else {
+        return;
+    };
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return;
+    }
+    let policy_path = backups_dir.join(KEY_POLICY_FILENAME);
+    let live_copy = fs::symlink_metadata(&resolved.data_key_path).is_ok();
+    let desired: Option<&str> = if live_copy || resolved.ephemeral {
+        None
+    } else if resolved.source == KeySource::File {
+        let outside = resolved
+            .external_file_path
+            .as_deref()
+            .is_some_and(|ext_path| {
+                matches!(
+                    (fs::canonicalize(ext_path), fs::canonicalize(data_dir)),
+                    (Ok(ext_c), Ok(par_c)) if !ext_c.starts_with(&par_c)
+                ) && !path_depends_on_entry(ext_path, &resolved.data_key_path)
+            });
+        outside.then_some("external-file\n")
+    } else if resolved.source == KeySource::Env || resolved.env_key_matches {
+        Some("environment-only\n")
+    } else {
+        None
+    };
+
+    match desired {
+        Some(want) => {
+            if fs::read_to_string(&policy_path).ok().as_deref() != Some(want) {
+                let _ = cashpilot_backup::atomic_write_synced(&policy_path, want.as_bytes(), 0o600);
+            }
+        }
+        None => {
+            let _ = fs::remove_file(&policy_path);
+        }
+    }
+}
+
+/// True when `path` is a regular non-symlink file up to [`KEY_COPY_CANDIDATE_MAX_BYTES`]
+/// whose trimmed content decodes to `active_key`.
+pub fn file_matches_fernet_key(path: &Path, active_key: &FernetKey) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > KEY_COPY_CANDIDATE_MAX_BYTES
+    {
+        return false;
+    }
+    matches!(staging_file_matches_key(path, active_key), Ok(true))
 }
 
 /// Resolve or generate the Fernet key using CashPilot 3.x precedence, with M7/N1 pre-mint
