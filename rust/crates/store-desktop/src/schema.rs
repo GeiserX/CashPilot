@@ -267,6 +267,34 @@ impl Reference {
         }
         Ok(())
     }
+
+    /// Like `validate`, but allows additive columns on already-known Desktop tables
+    /// while still rejecting non-zero `application_id`/`user_version`, unknown tables,
+    /// triggers, views, and unknown indexes.
+    pub(crate) fn validate_allowing_additive_columns(&self, db: &Connection) -> Result<()> {
+        if self.validate(db).is_ok() {
+            return Ok(());
+        }
+        for pragma in ["application_id", "user_version"] {
+            let value: i64 = db.pragma_query_value(None, pragma, |row| row.get(0))?;
+            if value != 0 {
+                return Err(Error::Unsupported(format!("{pragma}={value}")));
+            }
+        }
+        for (key, sql) in objects(db)? {
+            let (kind, name) = (&key.0, &key.1);
+            let Some(original) = self.objects.get(&key) else {
+                return Err(Error::Unsupported(name.clone()));
+            };
+            if original == &sql {
+                continue;
+            }
+            if kind != "table" || !sql.to_ascii_uppercase().starts_with("CREATE TABLE ") {
+                return Err(Error::Unsupported(name.clone()));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

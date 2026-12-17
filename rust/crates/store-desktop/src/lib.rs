@@ -113,6 +113,14 @@ impl Store {
         expected.validate(conn)
     }
 
+    /// Like `validate_accounts_readonly`, but permits additive columns on known Desktop
+    /// tables (for already-migrated installs running on the `Done` fast path) while still
+    /// rejecting non-zero `application_id`/`user_version`, unknown tables, views, and triggers.
+    pub fn validate_accounts_readonly_allowing_additive_columns(conn: &Connection) -> Result<()> {
+        let expected = schema::Reference::new(Layout::Accounts)?;
+        expected.validate_allowing_additive_columns(conn)
+    }
+
     /// Whether this handle opened with the account schema installed.
     pub fn has_accounts(&self) -> bool {
         matches!(self.layout, Layout::Accounts)

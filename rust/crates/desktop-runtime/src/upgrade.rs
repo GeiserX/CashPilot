@@ -1002,12 +1002,13 @@ pub(crate) fn check_db_compatible_no_copy(
     let hot_journal = is_hot_journal(&journal_path)?;
 
     let validate_conn = |conn: &Connection| -> Result<bool, String> {
-        match Store::validate_accounts_readonly(conn) {
+        let res = if strict_schema {
+            Store::validate_accounts_readonly(conn)
+        } else {
+            Store::validate_accounts_readonly_allowing_additive_columns(conn)
+        };
+        match res {
             Ok(()) => Ok(true),
-            Err(cashpilot_store_desktop::Error::Unsupported(_)) if !strict_schema => {
-                migrated_schema_allows_additive_columns(conn)
-                    .map_err(|e| format!("cannot validate {}: {e}", db_path.display()))
-            }
             Err(cashpilot_store_desktop::Error::Unsupported(_)) => Ok(false),
             Err(cashpilot_store_desktop::Error::Sqlite(rusqlite::Error::SqliteFailure(err, _)))
                 if matches!(
@@ -1071,52 +1072,6 @@ pub(crate) fn check_db_compatible_no_copy(
     let res = validate_conn(&conn);
     guard.conn = Some(conn);
     res
-}
-
-/// On an already-migrated install, permit future 3.x additive columns on known Desktop
-/// tables while still rejecting non-zero `application_id`/`user_version`, triggers,
-/// views, and unknown tables.
-fn migrated_schema_allows_additive_columns(conn: &Connection) -> rusqlite::Result<bool> {
-    const KNOWN_TABLES: &[&str] = &[
-        "credentials",
-        "deployments",
-        "earnings",
-        "fleet_devices",
-        "accounts",
-        "account_sessions",
-        "account_credentials",
-        "account_deployments",
-        "account_earnings",
-        "account_fleet_devices",
-        "removed_deployments",
-        "app_meta",
-    ];
-    for pragma in ["application_id", "user_version"] {
-        if conn.pragma_query_value(None, pragma, |row| row.get::<_, i64>(0))? != 0 {
-            return Ok(false);
-        }
-    }
-    let mut stmt = conn.prepare(
-        "SELECT type, name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' AND sql IS NOT NULL",
-    )?;
-    let rows = stmt.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    })?;
-    let mut has_known_table = false;
-    for row in rows {
-        let (kind, name) = row?;
-        match kind.as_str() {
-            "table" => {
-                if !KNOWN_TABLES.contains(&name.as_str()) {
-                    return Ok(false);
-                }
-                has_known_table = true;
-            }
-            "index" => {}
-            _ => return Ok(false),
-        }
-    }
-    Ok(has_known_table)
 }
 
 /// Whether `journal_path` is a non-empty (hot) rollback journal. A missing file or a
