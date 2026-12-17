@@ -18,9 +18,9 @@ use crate::catalog_spec::{
     deploy_timeout, device_name, go_quote, validate_image,
 };
 use crate::store_fleet::{
-    FleetDevice, FleetReport, clear_removed, effective_fleet_status, fleet_command_key,
-    fleet_offline_after_secs, fleet_reports, has_deployment, list_fleet_devices, mark_fleet_copy,
-    record_runtime_event,
+    FleetDevice, FleetReport, clear_removed, copies_left, drop_fleet_service,
+    effective_fleet_status, fleet_command_key, fleet_offline_after_secs, fleet_reports,
+    has_deployment, list_fleet_devices, mark_fleet_copy, mark_removed, record_runtime_event,
 };
 use crate::worker_api::NO_CONTAINER;
 use base64::Engine;
@@ -30,10 +30,11 @@ use hmac::{Hmac, Mac};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::net::IpAddr;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::Mutex as AsyncMutex;
 use tokio_util::sync::CancellationToken;
@@ -632,6 +633,7 @@ fn update_hint(worker: &str) -> String {
 #[allow(clippy::too_many_arguments)]
 pub async fn deploy_to_worker(
     conn: &Connection,
+    copies: &FleetCopies,
     master_key: &[u8; 32],
     shared_fleet_key: &str,
     joined: bool,
@@ -918,17 +920,28 @@ pub async fn deploy_to_worker(
                 .collect(),
         );
     }
-    let _ = mark_fleet_copy(conn, target.device.id, slug, 1, "running");
-    // Go Manager.ClearRemovedMark (services/manager.go:1185-1191).
-    let clear_err = clear_removed(conn, slug).err();
-    if let Some(err) = &clear_err {
-        let _ = record_runtime_event(conn, slug, "remove_mark_error", err);
-    }
-    if save_worker_credentials(host, slug, &req.values).is_err() {
+    // Go :466-478: under fleetMu, a deploy forgets a removal the worker's next heartbeat
+    // was to confirm, marks the copy running and clears the removal mark (Go
+    // Manager.ClearRemovedMark, services/manager.go:1185-1191).
+    let clear_err = {
+        let mut pending = copies.lock();
+        pending.remove(&(target.device.id, slug.to_owned()));
+        if let Err(err) = mark_fleet_copy(conn, target.device.id, slug, 1, "running") {
+            copies.emit_error("worker-deploy", &err);
+        }
+        let clear_err = clear_removed(conn, slug).err();
+        if let Some(err) = &clear_err {
+            let _ = record_runtime_event(conn, slug, "remove_mark_error", err);
+        }
+        clear_err
+    };
+    if let Err(err) = save_worker_credentials(host, slug, &req.values) {
         result.credential_warning =
             "CashPilotClub could not save the credentials on this computer.".to_owned();
+        copies.emit_error("credentials", &err);
     }
     if let Some(err) = clear_err {
+        copies.emit_error("worker-deploy", &err);
         let warning = format!("Could not clear the removal mark for {svc_name}: {err}");
         if result.credential_warning.is_empty() {
             result.credential_warning = warning;
@@ -939,17 +952,141 @@ pub async fn deploy_to_worker(
     Ok(result)
 }
 
+/// Called with no argument when what runs where changed outside a local deploy (Go
+/// `announceDeployments`, lead_workers.go:571-573): the window reads the state again.
+pub type AnnounceDeploymentsFn = dyn Fn() + Send + Sync;
+/// Called with Go's error source (`"worker-command"`, `"worker-deploy"`) and the error
+/// text (Go `a.emitError`).
+pub type EmitErrorFn = dyn Fn(&str, &str) + Send + Sync;
+
+/// The lead's in-memory state around a worker's copies, shared by the lead commands and
+/// the hub (Go `App.fleetRemovedCopy` under `fleetMu`, app.go:140-153).
+///
+/// It holds the (device, slug) pairs whose removal a worker just acknowledged, so a
+/// heartbeat the worker sent before the removal cannot bring the copy back and cancel
+/// the removal mark. The hub drops those slugs from the next heartbeat of that device,
+/// once ([`FleetCopies::take_device`]); a deploy to the device forgets the pair.
+///
+/// Its lock stands in for Go's `fleetMu` between a remote removal and a heartbeat: both
+/// hold it from their first read to their last write. Take it after the database
+/// connection's own lock, never before.
+pub struct FleetCopies {
+    removed: Mutex<HashSet<(i64, String)>>,
+    announce: Arc<AnnounceDeploymentsFn>,
+    emit_error: Arc<EmitErrorFn>,
+}
+
+impl Default for FleetCopies {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FleetCopies {
+    pub fn new() -> Self {
+        Self {
+            removed: Mutex::new(HashSet::new()),
+            announce: Arc::new(|| {}),
+            emit_error: Arc::new(|_, _| {}),
+        }
+    }
+
+    /// Tell the window when what runs where changed (Go `announceDeployments`).
+    pub fn with_announce(mut self, announce: Arc<AnnounceDeploymentsFn>) -> Self {
+        self.announce = announce;
+        self
+    }
+
+    /// Report the errors Go sends to the window with `emitError`.
+    pub fn with_emit_error(mut self, emit_error: Arc<EmitErrorFn>) -> Self {
+        self.emit_error = emit_error;
+        self
+    }
+
+    pub(crate) fn lock(&self) -> MutexGuard<'_, HashSet<(i64, String)>> {
+        self.removed.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Whether the removal of `slug` from device `device_id` waits for its next heartbeat.
+    pub fn is_removed(&self, device_id: i64, slug: &str) -> bool {
+        self.lock().contains(&(device_id, slug.to_owned()))
+    }
+
+    /// Take every slug whose removal from `device_id` waits for its next heartbeat (Go
+    /// `handleWorkerHeartbeat`, fleet_server.go:359-370). Hold `pending` for the whole
+    /// heartbeat.
+    pub(crate) fn take_device(
+        pending: &mut HashSet<(i64, String)>,
+        device_id: i64,
+    ) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        pending.retain(|(id, slug)| {
+            if *id == device_id {
+                out.insert(slug.clone());
+                false
+            } else {
+                true
+            }
+        });
+        out
+    }
+
+    fn emit_error(&self, source: &str, err: &str) {
+        (self.emit_error)(source, err);
+    }
+
+    fn announce(&self) {
+        (self.announce)();
+    }
+}
+
+/// Go `afterRemoteRemove` (lead_workers.go:580-611): a remove took every copy of `slug`
+/// off worker `device_id`.
+///
+/// - The worker's services drop `slug` at once (Go `DropFleetService`).
+/// - The pair waits in `copies` for the worker's next heartbeat, so a heartbeat sent
+///   before the removal cannot list `slug` again.
+/// - When no copy is left here or on a confirmed worker or phone ([`copies_left`]), the
+///   removal is marked (Go `MarkRemoved`), so a balance left on the account no longer
+///   brings its account links back. A read that fails marks nothing: an unknown copy may
+///   still run.
+/// - The window is told, unless the first write failed. Every error goes to Go's
+///   `"worker-command"` error source.
+pub fn after_remote_remove(conn: &Connection, copies: &FleetCopies, device_id: i64, slug: &str) {
+    let mut pending = copies.lock();
+    if let Err(err) = drop_fleet_service(conn, device_id, slug) {
+        drop(pending);
+        copies.emit_error("worker-command", &err);
+        return;
+    }
+    pending.insert((device_id, slug.to_owned()));
+    let left = match copies_left(conn, slug) {
+        Ok(left) => left,
+        Err(err) => {
+            drop(pending);
+            copies.announce();
+            copies.emit_error("worker-command", &err);
+            return;
+        }
+    };
+    if !left && let Err(err) = mark_removed(conn, slug) {
+        copies.emit_error("worker-command", &err);
+    }
+    drop(pending);
+    copies.announce();
+}
+
 /// **F12**: `CommandWorkerCopy` (Go `lead_workers.go:544-571`).
 ///
 /// `service` is the catalog entry for `slug` when there is one (Go `a.catalog.Get(slug)`;
 /// a missing entry times out as stop_timeout 0, not fence-gated).
 ///
-/// Seam: Go also runs `afterRemoteRemove` after `remove` of copy 1 (drops the slug from
-/// the worker's inventory, keeps it out until the next heartbeat, and marks the service
-/// removed when no copy is left). That needs the App's in-memory `fleetRemovedCopy`.
+/// After `remove` of copy 1 it runs [`after_remote_remove`] (Go `:564-566`). A failed
+/// write of the copy's new status goes to `copies`' error source, as Go's `emitError`.
 #[allow(clippy::too_many_arguments)]
 pub async fn command_worker_copy(
     conn: &Connection,
+    copies: &FleetCopies,
     master_key: &[u8; 32],
     shared_fleet_key: &str,
     joined: bool,
@@ -999,7 +1136,12 @@ pub async fn command_worker_copy(
         CMD_START | CMD_RESTART => "running",
         _ => "",
     };
-    let _ = mark_fleet_copy(conn, target.device.id, slug, instance, new_status);
+    if let Err(err) = mark_fleet_copy(conn, target.device.id, slug, instance, new_status) {
+        copies.emit_error("worker-command", &err);
+    }
+    if command == CMD_REMOVE && instance == 1 {
+        after_remote_remove(conn, copies, target.device.id, slug);
+    }
     let what = match command {
         CMD_STOP => "stopped",
         CMD_START => "started",

@@ -3,13 +3,14 @@ use axum::http::{Request, StatusCode};
 use cashpilot_desktop_app::{BoxFuture, FakeKeychain, KeychainError};
 use cashpilot_desktop_fleet::{
     ACTION_CUSTOM_IMAGE, ASK_IDENTITY, ASK_REPLACE, ASK_STEP_UP, ASK_WORKER_CHANGED, CMD_REMOVE,
-    CMD_STOP, FleetAuthAction, FleetStateInputs, HubState, KeptMount, LEGACY_DESKTOP_MARKER,
-    LeadDeployHost, LeadServiceMeta, MountSpec, RemoteDeployAnswer, RemoteDeploySpec,
-    RemoteDeployState, SpecInput, WorkerClientError, WorkerCommandTransport, WorkerDeployRequest,
-    WorkerDeployResult, add_fleet_device, build_deploy_spec, classify_fleet_auth,
-    command_worker_copy, deploy_to_worker, ensure_fleet_api_key, fleet_reach, fleet_reports,
-    fleet_url_for, get_fleet_state, hash_fleet_key, hub_router, remove_fleet_device,
-    sign_step_up_with_nonce, step_up_deploy_target, valid_worker_base_url,
+    CMD_STOP, FleetAuthAction, FleetCopies, FleetDevice, FleetStateInputs, HubState, KeptMount,
+    LEGACY_DESKTOP_MARKER, LeadDeployHost, LeadServiceMeta, MountSpec, RemoteDeployAnswer,
+    RemoteDeploySpec, RemoteDeployState, SpecInput, WorkerClientError, WorkerCommandTransport,
+    WorkerDeployRequest, WorkerDeployResult, add_fleet_device, after_remote_remove,
+    build_deploy_spec, classify_fleet_auth, command_worker_copy, copies_left, deploy_to_worker,
+    drop_fleet_service, ensure_fleet_api_key, fleet_reach, fleet_reports, fleet_url_for,
+    get_fleet_state, hash_fleet_key, hub_router, list_fleet_devices, remove_fleet_device,
+    sign_step_up_with_nonce, step_up_deploy_target, upsert_fleet_device, valid_worker_base_url,
 };
 use cashpilot_desktop_runtime::keychain::{FALLBACK_FLEET_KEY, Secret};
 use cashpilot_store_desktop::Store;
@@ -564,6 +565,7 @@ async fn deploy(
 ) -> Result<WorkerDeployResult, String> {
     deploy_to_worker(
         conn,
+        &FleetCopies::new(),
         &[5u8; 32],
         "shared-key",
         false,
@@ -768,6 +770,7 @@ async fn f11_f12_deploy_to_worker_and_command_worker_copy() {
     // the text is en.json `commandDone`.
     let msg = command_worker_copy(
         &conn,
+        &FleetCopies::new(),
         &[5u8; 32],
         "shared-key",
         false,
@@ -793,6 +796,7 @@ async fn f11_f12_deploy_to_worker_and_command_worker_copy() {
 
     let msg = command_worker_copy(
         &conn,
+        &FleetCopies::new(),
         &[5u8; 32],
         "shared-key",
         false,
@@ -814,6 +818,7 @@ async fn f11_f12_deploy_to_worker_and_command_worker_copy() {
     );
     let err = command_worker_copy(
         &conn,
+        &FleetCopies::new(),
         &[5u8; 32],
         "shared-key",
         false,
@@ -1172,4 +1177,402 @@ async fn mg_serve_hub_gives_every_request_its_peer_address() {
     let body: Value = resp.json().await.unwrap();
     assert_eq!(body["error"], "fleet key not configured");
     cancel.cancel();
+}
+
+/// Enrol worker `name` through the hub with `containers`, confirming its per-worker key.
+/// Returns its id and key.
+async fn enrol(app: &axum::Router, name: &str, containers: Value) -> (i64, String) {
+    let body = json!({
+        "name": name,
+        "url": format!("http://192.168.1.80:{}", 8000 + name.len()),
+        "client_id": format!("cid-{name}"),
+        "containers": containers,
+        "system_info": {"arch": "x86_64"},
+    });
+    let (st, resp) = send_json(
+        app,
+        "POST",
+        "/api/workers/heartbeat",
+        Some("Bearer shared-key"),
+        Some(body.clone()),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{resp}");
+    let key = resp["worker_key"].as_str().unwrap().to_owned();
+    let (st, resp) = heartbeat(app, &key, body).await;
+    assert_eq!(st, StatusCode::OK, "{resp}");
+    (resp["worker_id"].as_i64().unwrap(), key)
+}
+
+async fn heartbeat(app: &axum::Router, key: &str, body: Value) -> (StatusCode, Value) {
+    send_json(
+        app,
+        "POST",
+        "/api/workers/heartbeat",
+        Some(&format!("Bearer {key}")),
+        Some(body),
+    )
+    .await
+}
+
+fn running(slug: &str) -> Value {
+    json!([{"slug": slug, "status": "running", "instance": 1}])
+}
+
+fn services_of(conn: &Connection, id: i64) -> Vec<String> {
+    list_fleet_devices(conn)
+        .unwrap()
+        .into_iter()
+        .find(|d| d.id == id)
+        .unwrap()
+        .services
+}
+
+fn is_marked_removed(conn: &Connection, slug: &str) -> bool {
+    conn.query_row(
+        "SELECT count(*) FROM removed_services WHERE slug = ?1",
+        [slug],
+        |r| r.get::<_, i64>(0),
+    )
+    .unwrap()
+        == 1
+}
+
+fn lead_conn(dir: &TempDir) -> Connection {
+    Connection::open(dir.path().join(cashpilot_store_desktop::DATABASE_NAME)).unwrap()
+}
+
+/// Copies state that counts Go's `announceDeployments` and keeps every `emitError`.
+#[allow(clippy::type_complexity)]
+fn counted_copies() -> (
+    Arc<FleetCopies>,
+    Arc<std::sync::atomic::AtomicUsize>,
+    Arc<Mutex<Vec<(String, String)>>>,
+) {
+    let announced = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let errors = Arc::new(Mutex::new(Vec::new()));
+    let (a, e) = (Arc::clone(&announced), Arc::clone(&errors));
+    let copies = FleetCopies::new()
+        .with_announce(Arc::new(move || {
+            a.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }))
+        .with_emit_error(Arc::new(move |source: &str, err: &str| {
+            e.lock().unwrap().push((source.to_owned(), err.to_owned()));
+        }));
+    (Arc::new(copies), announced, errors)
+}
+
+fn device(name: &str, kind: &str, status: &str, last_seen: &str, services: &[&str]) -> FleetDevice {
+    FleetDevice {
+        id: 0,
+        name: name.to_owned(),
+        kind: kind.to_owned(),
+        endpoint: String::new(),
+        os: String::new(),
+        arch: String::new(),
+        status: status.to_owned(),
+        services: services.iter().map(|s| (*s).to_owned()).collect(),
+        last_seen: last_seen.to_owned(),
+        egress_ip: String::new(),
+    }
+}
+
+/// F12 `afterRemoteRemove` (lead_workers.go:580-611), ported from Go's
+/// `TestARemoteRemovalIsRecorded`, `TestARemoteRemovalWithACopyLeftIsNotARemoval`,
+/// `TestManualFleetListingDoesNotBlockRemovalMark` (eligibility_test.go) and
+/// `TestARemoteRemovalAnnouncesDeployments` (fleet_events_test.go).
+#[tokio::test]
+async fn f12_after_remote_remove_follows_go() {
+    // The last copy, on an online worker: the worker drops it and the removal is marked.
+    let (_dir, conn) = open_test_db();
+    let garage = upsert_fleet_device(
+        &conn,
+        device("garage", "worker", "online", "", &["honeygain"]),
+    )
+    .unwrap();
+    let (copies, announced, errors) = counted_copies();
+    after_remote_remove(&conn, &copies, garage.id, "honeygain");
+    assert!(is_marked_removed(&conn, "honeygain"));
+    assert!(services_of(&conn, garage.id).is_empty());
+    assert!(copies.is_removed(garage.id, "honeygain"));
+    assert_eq!(announced.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(errors.lock().unwrap().is_empty());
+
+    // A local copy is left: no removal.
+    let (_dir, conn) = open_test_db();
+    conn.execute(
+        "INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at) \
+         VALUES('honeygain', 'c1', 'cashpilot-honeygain', 'img', 'running', 'existing-docker', '', '')",
+        [],
+    )
+    .unwrap();
+    let garage = upsert_fleet_device(
+        &conn,
+        device("garage", "worker", "online", "", &["honeygain"]),
+    )
+    .unwrap();
+    after_remote_remove(&conn, &FleetCopies::new(), garage.id, "honeygain");
+    assert!(!is_marked_removed(&conn, "honeygain"));
+    assert!(copies_left(&conn, "honeygain").unwrap());
+
+    // A manual offline listing does not count; a worker once confirmed does.
+    let (_dir, conn) = open_test_db();
+    upsert_fleet_device(
+        &conn,
+        device("phone-manual", "mobile", "offline", "", &["honeygain"]),
+    )
+    .unwrap();
+    let garage = upsert_fleet_device(
+        &conn,
+        device("garage", "worker", "online", "", &["honeygain"]),
+    )
+    .unwrap();
+    after_remote_remove(&conn, &FleetCopies::new(), garage.id, "honeygain");
+    assert!(
+        is_marked_removed(&conn, "honeygain"),
+        "a manual listing must not block the mark"
+    );
+
+    let (_dir, conn) = open_test_db();
+    let an_hour_ago = (Utc::now() - chrono::Duration::hours(1)).to_rfc3339();
+    upsert_fleet_device(
+        &conn,
+        device(
+            "offline-confirmed",
+            "worker",
+            "offline",
+            &an_hour_ago,
+            &["honeygain"],
+        ),
+    )
+    .unwrap();
+    let garage = upsert_fleet_device(
+        &conn,
+        device("garage", "worker", "online", "", &["honeygain"]),
+    )
+    .unwrap();
+    after_remote_remove(&conn, &FleetCopies::new(), garage.id, "honeygain");
+    assert!(
+        !is_marked_removed(&conn, "honeygain"),
+        "a confirmed offline copy blocks the mark"
+    );
+
+    // A device list that does not read marks nothing, but the window still hears of it.
+    let (_dir, conn) = open_test_db();
+    let garage = upsert_fleet_device(
+        &conn,
+        device("garage", "worker", "online", "", &["honeygain"]),
+    )
+    .unwrap();
+    let broken = upsert_fleet_device(&conn, device("broken", "worker", "online", "", &[])).unwrap();
+    conn.execute(
+        "UPDATE fleet_devices SET services = 'not json' WHERE id = ?1",
+        [broken.id],
+    )
+    .unwrap();
+    let (copies, announced, errors) = counted_copies();
+    after_remote_remove(&conn, &copies, garage.id, "honeygain");
+    assert!(!is_marked_removed(&conn, "honeygain"));
+    assert_eq!(announced.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let errors = errors.lock().unwrap();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].0, "worker-command");
+    assert!(
+        errors[0]
+            .1
+            .contains("fleet device broken: its service list does not read"),
+        "{errors:?}"
+    );
+
+    // A device that is gone: an error, nothing announced, nothing waits for a heartbeat.
+    let (copies, announced, errors) = counted_copies();
+    after_remote_remove(&conn, &copies, 9999, "honeygain");
+    assert_eq!(announced.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(errors.lock().unwrap()[0].0, "worker-command");
+    assert!(!copies.is_removed(9999, "honeygain"));
+    assert!(drop_fleet_service(&conn, 9999, "honeygain").is_err());
+}
+
+/// F12 through `CommandWorkerCopy` and the hub, ported from Go's
+/// `TestPreRemovalHeartbeatDoesNotCancelRemovalMark` and
+/// `TestAcknowledgedWorkerDeployCountsBeforeFirstHeartbeat` (lead_workers_test.go:325-375).
+#[tokio::test]
+async fn f12_remote_removal_survives_a_pre_removal_heartbeat() {
+    let (dir, conn) = open_test_db();
+    // The lead commands use their own connection to the same database, as the hub
+    // holds its own behind its lock.
+    let lead = lead_conn(&dir);
+    let (copies, _, errors) = counted_copies();
+    let hub = Arc::new(
+        HubState::new(
+            conn,
+            [5u8; 32],
+            true,
+            false,
+            Some(Secret::new("shared-key".to_owned())),
+        )
+        .with_test_remote_addr(lan_peer())
+        .with_fleet_copies(Arc::clone(&copies)),
+    );
+    let app = hub_router(Arc::clone(&hub));
+    let (alpha, key_alpha) = enrol(&app, "alpha", running("traffmonetizer")).await;
+    let (beta, _) = enrol(&app, "beta", running("traffmonetizer")).await;
+    let transport = FakeWorkerTransport::default();
+    let remove = |worker_id: i64| {
+        let copies = Arc::clone(&copies);
+        let (transport, lead) = (&transport, &lead);
+        async move {
+            command_worker_copy(
+                lead,
+                &copies,
+                &[5u8; 32],
+                "shared-key",
+                false,
+                true,
+                worker_id,
+                "traffmonetizer",
+                CMD_REMOVE,
+                1,
+                None,
+                transport,
+                Utc::now(),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap()
+        }
+    };
+
+    remove(alpha).await;
+    assert!(!is_marked_removed(
+        &hub.conn.lock().unwrap(),
+        "traffmonetizer"
+    ));
+    assert!(services_of(&hub.conn.lock().unwrap(), alpha).is_empty());
+
+    // Alpha's heartbeat from before the removal arrives late, still listing the copy.
+    let stale = json!({
+        "name": "alpha",
+        "url": "http://192.168.1.80:8005",
+        "client_id": "cid-alpha",
+        "containers": running("traffmonetizer"),
+        "system_info": {"arch": "x86_64"},
+    });
+    let (st, _) = heartbeat(&app, &key_alpha, stale.clone()).await;
+    assert_eq!(st, StatusCode::OK);
+    {
+        let conn = hub.conn.lock().unwrap();
+        assert!(
+            services_of(&conn, alpha).is_empty(),
+            "the stale heartbeat brought the copy back"
+        );
+        assert!(fleet_reports(&conn).unwrap()[&alpha].containers.is_empty());
+    }
+
+    // Removing the last real copy, on beta, marks the removal.
+    remove(beta).await;
+    assert!(is_marked_removed(
+        &hub.conn.lock().unwrap(),
+        "traffmonetizer"
+    ));
+    assert!(
+        errors.lock().unwrap().is_empty(),
+        "{:?}",
+        errors.lock().unwrap()
+    );
+
+    // Only one heartbeat is held back: the next one is the worker's own reading again.
+    let (st, _) = heartbeat(&app, &key_alpha, stale).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        services_of(&hub.conn.lock().unwrap(), alpha),
+        vec!["traffmonetizer".to_owned()]
+    );
+}
+
+/// F12: a deploy a worker acknowledged counts as a copy before that worker's next
+/// heartbeat (Go `MarkFleetCopy` adds the slug to its services,
+/// internal/store/fleet_commands.go:207-221), and forgets a removal still waiting for a
+/// heartbeat (lead_workers.go:466-467).
+#[tokio::test]
+async fn f12_acknowledged_deploy_counts_before_the_first_heartbeat() {
+    let (dir, conn) = open_test_db();
+    let copies = Arc::new(FleetCopies::new());
+    let hub = Arc::new(
+        HubState::new(
+            conn,
+            [5u8; 32],
+            true,
+            false,
+            Some(Secret::new("shared-key".to_owned())),
+        )
+        .with_test_remote_addr(lan_peer())
+        .with_fleet_copies(Arc::clone(&copies)),
+    );
+    let app = hub_router(Arc::clone(&hub));
+    let (alpha, _) = enrol(&app, "alpha", running("traffmonetizer")).await;
+    let (beta, _) = enrol(&app, "beta", json!([])).await;
+    let transport = FakeWorkerTransport {
+        state: Mutex::new(RemoteDeployState {
+            checked: true,
+            exists: false,
+            container: "none".to_owned(),
+        }),
+        ..FakeWorkerTransport::default()
+    };
+    let host = FakeHost::new("my-mac", "cashpilot");
+    let mut values = BTreeMap::new();
+    values.insert("TRAFFMONETIZER_TOKEN".to_owned(), "tok".to_owned());
+    let svc = catalog_service("traffmonetizer");
+    let conn = lead_conn(&dir);
+
+    // A removal from beta waits for beta's next heartbeat; a deploy to beta forgets it.
+    after_remote_remove(&conn, &copies, beta, "traffmonetizer");
+    assert!(copies.is_removed(beta, "traffmonetizer"));
+    let r = deploy_to_worker(
+        &conn,
+        &copies,
+        &[5u8; 32],
+        "shared-key",
+        false,
+        true,
+        &svc,
+        &WorkerDeployRequest {
+            worker_id: beta,
+            values,
+            ..WorkerDeployRequest::default()
+        },
+        &host,
+        &transport,
+        Utc::now(),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.container_id, "abcdef1234567890");
+    assert!(!copies.is_removed(beta, "traffmonetizer"));
+    assert_eq!(services_of(&conn, beta), vec!["traffmonetizer".to_owned()]);
+
+    command_worker_copy(
+        &conn,
+        &copies,
+        &[5u8; 32],
+        "shared-key",
+        false,
+        true,
+        alpha,
+        "traffmonetizer",
+        CMD_REMOVE,
+        1,
+        None,
+        &transport,
+        Utc::now(),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        !is_marked_removed(&conn, "traffmonetizer"),
+        "beta's acknowledged deploy is a copy left"
+    );
 }

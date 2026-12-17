@@ -8,7 +8,7 @@ use crate::miners::MinerSnapshot;
 use cashpilot_desktop_app::{decrypt_field, encrypt_field};
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
 use chrono::{DateTime, Duration, Utc};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -364,9 +364,13 @@ pub fn fleet_reports(conn: &Connection) -> Result<BTreeMap<i64, FleetReport>, St
     Ok(out)
 }
 
-/// Update one copy's status in a worker's stored [`FleetReport`] immediately after a command.
+/// Update one copy's status in a worker's stored [`FleetReport`] immediately after a command
+/// (Go `Store.MarkFleetCopy`, internal/store/fleet_commands.go:162-226).
 ///
 /// Passing `status == ""` removes the copy (and when `instance == 1`, removes every copy of `slug`).
+/// A status for a copy the report does not list yet (a first deploy) adds it, and adds
+/// `slug` to the device's services, so a copy the worker acknowledged counts before its
+/// next heartbeat.
 pub fn mark_fleet_copy(
     conn: &Connection,
     id: i64,
@@ -375,11 +379,13 @@ pub fn mark_fleet_copy(
     status: &str,
 ) -> Result<(), String> {
     let instance = instance.max(1);
-    let raw: String = conn
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| format!("mark_fleet_copy begin: {e}"))?;
+    let (raw, raw_services): (String, String) = tx
         .query_row(
-            "SELECT report FROM fleet_devices WHERE id = ?1",
+            "SELECT report, services FROM fleet_devices WHERE id = ?1",
             params![id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .map_err(|e| format!("mark_fleet_copy select: {e}"))?;
     let mut report: FleetReport = if raw.is_empty() {
@@ -414,12 +420,109 @@ pub fn mark_fleet_copy(
     report.containers = kept;
     let updated =
         serde_json::to_string(&report).map_err(|e| format!("encode updated report: {e}"))?;
-    conn.execute(
-        "UPDATE fleet_devices SET report = ?1 WHERE id = ?2",
+    let mut new_services = None;
+    if !status.is_empty() {
+        let mut services: Vec<String> = if raw_services.is_empty() {
+            Vec::new()
+        } else {
+            serde_json::from_str(&raw_services)
+                .map_err(|e| format!("mark_fleet_copy services: {e}"))?
+        };
+        if !services.iter().any(|s| s == slug) {
+            services.push(slug.to_owned());
+            new_services = Some(
+                serde_json::to_string(&services).map_err(|e| format!("encode services: {e}"))?,
+            );
+        }
+    }
+    match new_services {
+        Some(services) => tx.execute(
+            "UPDATE fleet_devices SET report = ?1, services = ?2 WHERE id = ?3",
+            params![updated, services, id],
+        ),
+        None => tx.execute(
+            "UPDATE fleet_devices SET report = ?1 WHERE id = ?2",
+            params![updated, id],
+        ),
+    }
+    .map_err(|e| format!("mark_fleet_copy update: {e}"))?;
+    tx.commit()
+        .map_err(|e| format!("mark_fleet_copy commit: {e}"))
+}
+
+/// Go `Store.DropFleetService` (internal/store/fleet_commands.go:128-160): take `slug`
+/// off device `id`'s services at once, as removing its last copy there did.
+pub fn drop_fleet_service(conn: &Connection, id: i64, slug: &str) -> Result<(), String> {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| format!("drop_fleet_service begin: {e}"))?;
+    let raw: String = tx
+        .query_row(
+            "SELECT services FROM fleet_devices WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .map_err(|e| format!("drop_fleet_service select: {e}"))?;
+    let services: Vec<String> = if raw.is_empty() {
+        Vec::new()
+    } else {
+        serde_json::from_str(&raw).map_err(|e| format!("drop_fleet_service services: {e}"))?
+    };
+    let kept: Vec<&String> = services.iter().filter(|have| *have != slug).collect();
+    let updated = serde_json::to_string(&kept).map_err(|e| format!("encode services: {e}"))?;
+    tx.execute(
+        "UPDATE fleet_devices SET services = ?1 WHERE id = ?2",
         params![updated, id],
     )
-    .map_err(|e| format!("mark_fleet_copy update: {e}"))?;
+    .map_err(|e| format!("drop_fleet_service update: {e}"))?;
+    tx.commit()
+        .map_err(|e| format!("drop_fleet_service commit: {e}"))
+}
+
+/// Go `Store.MarkRemoved` (internal/store/removed.go:54-57): record that the user removed
+/// `slug`, so a balance left on its account no longer brings its account links back.
+pub fn mark_removed(conn: &Connection, slug: &str) -> Result<(), String> {
+    conn.execute(
+        "INSERT OR REPLACE INTO removed_services(slug, removed_at) VALUES(?1, datetime('now'))",
+        params![slug],
+    )
+    .map_err(|e| format!("mark removed: {e}"))?;
     Ok(())
+}
+
+/// Go `copiesLeft` (lead_workers.go:626-649): whether `slug` still has a copy, a local
+/// deployment or a confirmed worker or phone whose services list it, online or not.
+///
+/// A device is confirmed when it is online or was seen with a valid RFC 3339 time (Go
+/// `fleetInventoryConfirmed`, :613-624); a manual offline listing is not. Both reads
+/// are strict, as Go's `Deployments` and `FleetDevices` are: a row that does not read
+/// is an error, never "no copy".
+pub fn copies_left(conn: &Connection, slug: &str) -> Result<bool, String> {
+    if list_deployment_slugs(conn)?.iter().any(|s| s == slug) {
+        return Ok(true);
+    }
+    let mut stmt = conn
+        .prepare("SELECT name, status, services, last_seen FROM fleet_devices ORDER BY kind, name")
+        .map_err(|e| format!("prepare copies_left: {e}"))?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })
+        .map_err(|e| format!("query copies_left: {e}"))?;
+    for r in rows {
+        let (name, status, raw, last_seen) = r.map_err(|e| format!("scan fleet_device: {e}"))?;
+        let services: Vec<String> = serde_json::from_str(&raw)
+            .map_err(|e| format!("fleet device {name}: its service list does not read ({e})"))?;
+        let confirmed = status == "online" || DateTime::parse_from_rfc3339(&last_seen).is_ok();
+        if confirmed && services.iter().any(|s| s == slug) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// List local deployment slugs from `deployments`.

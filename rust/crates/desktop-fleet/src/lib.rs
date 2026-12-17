@@ -68,12 +68,13 @@ pub use hub::{
 };
 pub use lead_workers::{
     ACTION_CUSTOM_IMAGE, APPROVAL_TTL_SECS, ASK_IDENTITY, ASK_REPLACE, ASK_STEP_UP,
-    ASK_WORKER_CHANGED, CMD_REMOVE, CMD_RESTART, CMD_START, CMD_STOP, CODE_TARGET_CHANGED,
-    DesktopAppDeployHost, HttpWorkerCommandTransport, KeptMount, LeadDeployHost,
-    RemoteDeployAnswer, RemoteDeployState, WorkerClientError, WorkerCommandTransport,
-    WorkerDeployRequest, WorkerDeployResult, WorkerTarget, command_worker_copy, deploy_to_worker,
-    py_string, save_worker_credentials, sign_step_up_approval, sign_step_up_with_nonce,
-    step_up_deploy_target, valid_worker_base_url, worker_identity, worker_reason,
+    ASK_WORKER_CHANGED, AnnounceDeploymentsFn, CMD_REMOVE, CMD_RESTART, CMD_START, CMD_STOP,
+    CODE_TARGET_CHANGED, DesktopAppDeployHost, EmitErrorFn, FleetCopies,
+    HttpWorkerCommandTransport, KeptMount, LeadDeployHost, RemoteDeployAnswer, RemoteDeployState,
+    WorkerClientError, WorkerCommandTransport, WorkerDeployRequest, WorkerDeployResult,
+    WorkerTarget, after_remote_remove, command_worker_copy, deploy_to_worker, py_string,
+    save_worker_credentials, sign_step_up_approval, sign_step_up_with_nonce, step_up_deploy_target,
+    valid_worker_base_url, worker_identity, worker_reason,
 };
 pub use miners::{
     MAX_MINER_DEVICES, MINER_READ_BUDGET, MINER_READ_INTERVAL, MINER_READ_TIMEOUT, MinerDevice,
@@ -97,9 +98,10 @@ pub use protocol::{
 pub use reach::{FleetReach, fleet_reach, fleet_url_for, is_loopback_host, is_wildcard_host};
 pub use store_fleet::{
     FleetContainer, FleetDevice, FleetReport, MOBILE_OFFLINE_AFTER_SECS, PendingDeviceLinkRow,
-    WORKER_OFFLINE_AFTER_SECS, clear_removed, confirm_fleet_device_key, delete_fleet_device,
-    effective_fleet_status, fleet_command_key, fleet_device_key_state, fleet_offline_after_secs,
-    fleet_reports, hash_fleet_key, list_fleet_devices, list_pending_device_links, mark_fleet_copy,
+    WORKER_OFFLINE_AFTER_SECS, clear_removed, confirm_fleet_device_key, copies_left,
+    delete_fleet_device, drop_fleet_service, effective_fleet_status, fleet_command_key,
+    fleet_device_key_state, fleet_offline_after_secs, fleet_reports, hash_fleet_key,
+    list_fleet_devices, list_pending_device_links, mark_fleet_copy, mark_removed,
     record_runtime_event, set_fleet_device_issued_key, set_fleet_report, upsert_fleet_device,
     upsert_fleet_heartbeat, upsert_pending_device_link,
 };

@@ -12,6 +12,7 @@
 //! - `GET /metrics` (D01): mounted only when `metrics_enabled` is true, protected by
 //!   `cashpilot_desktop_runtime::hub_metrics::authorize_metrics`.
 
+use crate::lead_workers::FleetCopies;
 use crate::miners::sanitize_snapshot;
 use crate::protocol::{is_public_ipv4, mint_fleet_key};
 use crate::store_fleet::{
@@ -352,6 +353,9 @@ pub struct HubState {
     pub own_egress_ip: Mutex<String>,
     pub limiter: FleetRateLimiter,
     pub metrics_body: Arc<dyn Fn() -> String + Send + Sync>,
+    /// The lead's copies state, shared with [`crate::command_worker_copy`] and
+    /// [`crate::deploy_to_worker`] (Go `fleetRemovedCopy`).
+    pub fleet_copies: Arc<FleetCopies>,
     /// Test-only peer address for requests served without `ConnectInfo`.
     #[cfg(any(test, feature = "fakes"))]
     pub test_remote_addr: Option<SocketAddr>,
@@ -374,9 +378,16 @@ impl HubState {
             own_egress_ip: Mutex::new(String::new()),
             limiter: FleetRateLimiter::new(60, Duration::from_secs(60)),
             metrics_body: Arc::new(|| "# CashPilot Desktop metrics\n".to_owned()),
+            fleet_copies: Arc::new(FleetCopies::new()),
             #[cfg(any(test, feature = "fakes"))]
             test_remote_addr: None,
         }
+    }
+
+    /// Share the lead's copies state with the lead commands (Go `App.fleetRemovedCopy`).
+    pub fn with_fleet_copies(mut self, copies: Arc<FleetCopies>) -> Self {
+        self.fleet_copies = copies;
+        self
     }
 
     /// Serve requests that carry no `ConnectInfo` as if they came from `addr` (tests
@@ -621,6 +632,26 @@ async fn handle_worker_heartbeat(
             )
                 .into_response();
         }
+        // Go fleet_server.go:353-370: a removal a worker just acknowledged keeps its slug
+        // out of that worker's next heartbeat, once, so a heartbeat sent before the
+        // removal cannot bring the copy back. The lock is held until the report is
+        // written, as Go holds fleetMu.
+        let mut services = heartbeat_services(&body);
+        let mut report = (kind != "mobile").then(|| heartbeat_report(&body));
+        let mut pending = state.fleet_copies.lock();
+        if !pending.is_empty()
+            && let Some(before) = list_fleet_devices(&conn)
+                .ok()
+                .and_then(|all| all.into_iter().find(|d| d.kind == kind && d.name == name))
+        {
+            let suppressed = FleetCopies::take_device(&mut pending, before.id);
+            if !suppressed.is_empty() {
+                services.retain(|slug| !suppressed.contains(slug));
+                if let Some(report) = report.as_mut() {
+                    report.containers.retain(|c| !suppressed.contains(&c.slug));
+                }
+            }
+        }
         let device = match upsert_fleet_heartbeat(
             &conn,
             FleetDevice {
@@ -631,7 +662,7 @@ async fn handle_worker_heartbeat(
                 os: body.system_info.os.clone(),
                 arch: body.system_info.arch.clone(),
                 status: "online".to_owned(),
-                services: heartbeat_services(&body),
+                services,
                 last_seen: Utc::now().to_rfc3339(),
                 egress_ip: worker_exit(kind, &body.system_info.egress_ip),
             },
@@ -645,10 +676,10 @@ async fn handle_worker_heartbeat(
                     .into_response();
             }
         };
-        if kind != "mobile" {
-            let report = heartbeat_report(&body);
+        if let Some(report) = report {
             let _ = set_fleet_report(&conn, kind, &name, &report);
         }
+        drop(pending);
         let mut resp = serde_json::Map::new();
         resp.insert("status".to_owned(), json!("ok"));
         resp.insert("worker_id".to_owned(), json!(device.id));
